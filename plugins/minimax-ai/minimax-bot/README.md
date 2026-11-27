@@ -171,6 +171,15 @@ The hand-over between two Bots of a group carried the tail of the previous reply
 - The status is now published before that write, and the write's failure is logged instead of ending the turn. The report that posts the job's outcome into its chat had the same shape and is fixed the same way, so a disk that fails once no longer costs the page the job's ending or the chat its note.
 - What is on disk is unchanged: the write still happens before the report, and the status it writes is the same one. Only the order of that one broadcast and the handling of a failed write changed.
 
+## 0.7.42 A Bot that is busy says what it is doing, not just that it is busy
+
+- When another Bot is occupied, the work queues behind it. The brief said so and stopped there, so the answer a user got was a restatement of that line — 「这个 Bot 正在忙别的任务，已排队，轮到后自动发送」 — which does not say what the other Bot is doing, cannot be acted on, and is not what the plugin said: the plugin had no such string.
+- The tools to answer it were there the whole time. `get_tasks` reports the title and status of the queued work, `cancel_tasks` stops it, and the tasks page in the sidebar lists every one of them with a stop button. Nothing told the Bot to look before answering.
+- `brief.tool.tasks` and `brief.tool.message` now say what to do when the other Bot is busy: look it up with `get_tasks`, tell the user in one sentence what it is busy with, and use `cancel_tasks` if the user wants it stopped. The rule that the task ids are not read out to the user stays, with the part that was missing: the ids are for the tools, and what the query finds is told to the user.
+- `mcp.t.message_bot` carries the same instruction, because that is the description the model reads when it decides to hand work over.
+- `brief.tool.schedule` now answers the other half of the same question. A user who asks whether something is running on a timer, or why their usage keeps going, gets an answer from `list_schedules`, and `delete_schedule` stops it. The line also states the limit: only this team's scheduled tasks are in that list. A schedule the Host runs elsewhere is not in it and is not under the Bot's control — a cron attached to a session from the host side showed as zero rows in the Bot's own list while it kept spending the session's quota.
+- Only the wording changed. No tool, no state and no limit moved: the same calls with the same arguments do the same things.
+
 ## 0.7.10 Optional group notes
 
 - A group can keep a note of what it said. After every round the group records the closing lines of the replies, and every Bot of the group gets that record in its standing brief.
