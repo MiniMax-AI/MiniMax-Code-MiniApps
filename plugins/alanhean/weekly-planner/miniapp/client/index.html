@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>周计划</title>
+    <link rel="stylesheet" href="/plan/styles.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="page-header">
+        <div class="page-header__text">
+          <h1 class="page-title">周计划</h1>
+          <p class="page-subtitle">手动录入任务，按天查看安排，跟踪本周完成进度。数据保存在本机。</p>
+        </div>
+        <button type="button" class="btn btn-primary" id="add-task-button">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path d="M12 5v14" />
+            <path d="M5 12h14" />
+          </svg>
+          新建任务
+        </button>
+      </header>
+
+      <section class="panel toolbar" aria-label="周与视图控制">
+        <div class="week-nav" role="group" aria-label="切换周">
+          <button type="button" class="icon-btn" id="prev-week-button" aria-label="上一周">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path d="M15 18l-6-6 6-6" />
+            </svg>
+          </button>
+          <div class="week-nav__center">
+            <span class="week-range" id="week-range">本周</span>
+            <button type="button" class="btn btn-ghost btn-sm" id="this-week-button">回到本周</button>
+          </div>
+          <button type="button" class="icon-btn" id="next-week-button" aria-label="下一周">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path d="M9 18l6-6-6-6" />
+            </svg>
+          </button>
+        </div>
+
+        <div class="toolbar__spacer"></div>
+
+        <div class="segmented" role="tablist" aria-label="视图模式">
+          <button
+            type="button"
+            role="tab"
+            id="view-tab-day"
+            aria-selected="true"
+            aria-controls="day-panel"
+            data-view="day"
+          >
+            按天
+          </button>
+          <button
+            type="button"
+            role="tab"
+            id="view-tab-week"
+            aria-selected="false"
+            aria-controls="week-panel"
+            data-view="week"
+            tabindex="-1"
+          >
+            整周
+          </button>
+        </div>
+
+        <div class="segmented" role="group" aria-label="完成状态筛选" id="filter-group">
+          <button type="button" data-filter="all" aria-pressed="true">全部</button>
+          <button type="button" data-filter="todo" aria-pressed="false">未完成</button>
+          <button type="button" data-filter="done" aria-pressed="false">已完成</button>
+        </div>
+      </section>
+
+      <section class="panel progress-panel" aria-labelledby="progress-title">
+        <div class="panel__head">
+          <h2 class="panel__title" id="progress-title">本周进度</h2>
+          <span class="panel__meta" id="progress-summary">正在统计…</span>
+        </div>
+        <div class="kpi-row">
+          <div class="kpi">
+            <p class="kpi__label">本周任务</p>
+            <p class="kpi__value" id="kpi-total">0</p>
+          </div>
+          <div class="kpi">
+            <p class="kpi__label">已完成</p>
+            <p class="kpi__value" id="kpi-done">0</p>
+          </div>
+          <div class="kpi">
+            <p class="kpi__label">完成率</p>
+            <p class="kpi__value" id="kpi-rate">0%</p>
+          </div>
+        </div>
+        <div
+          class="progress-bar"
+          id="progress-bar"
+          role="progressbar"
+          aria-labelledby="progress-title"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          aria-valuenow="0"
+          aria-valuetext="本周暂无任务"
+        >
+          <div class="progress-bar__fill" id="progress-fill"></div>
+        </div>
+        <ul class="day-distribution" id="day-distribution"></ul>
+      </section>
+
+      <p class="banner banner--error" id="error-banner" role="alert" hidden>
+        <span id="error-text">加载失败。</span>
+        <button type="button" class="btn btn-secondary btn-sm" id="retry-button">重试</button>
+      </p>
+
+      <main class="content">
+        <section class="panel day-panel" id="day-panel" role="tabpanel" aria-labelledby="view-tab-day">
+          <div class="day-tabs" role="tablist" aria-label="选择日期" id="day-tabs"></div>
+          <div class="section-head">
+            <h2 class="section-title" id="day-title">本周</h2>
+            <p class="section-meta" id="day-meta">0 项任务</p>
+          </div>
+          <ul class="task-list" id="task-list"></ul>
+          <div class="empty-state" id="day-empty" hidden>
+            <svg class="icon icon--lg" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path d="M3 13h5l2 3h4l2-3h5" />
+              <path d="M5 5h14l2 8v6H3v-6z" />
+            </svg>
+            <p class="empty-state__title" id="empty-title">这一天还没有任务</p>
+            <p class="empty-state__text" id="empty-text">点击右上角“新建任务”，把要做的事情添加进来。</p>
+          </div>
+          <p class="loading-state" id="loading-state" role="status">正在加载本机计划…</p>
+        </section>
+
+        <section class="panel week-panel" id="week-panel" role="tabpanel" aria-labelledby="view-tab-week" hidden>
+          <div class="section-head">
+            <h2 class="section-title">整周安排</h2>
+            <p class="section-meta" id="week-meta">0 项任务</p>
+          </div>
+          <div id="week-groups"></div>
+        </section>
+      </main>
+    </div>
+
+    <div class="dialog-scrim" id="dialog-scrim" hidden></div>
+
+    <dialog class="dialog" id="task-dialog" aria-labelledby="task-dialog-title">
+      <form id="task-form" novalidate>
+        <h2 class="dialog__title" id="task-dialog-title">新建任务</h2>
+        <p class="dialog__subtitle" id="task-dialog-subtitle">记录一件本周要做的事。</p>
+
+        <div class="field">
+          <label class="field__label" for="task-title">
+            任务标题 <span class="field__hint">必填</span>
+          </label>
+          <input
+            class="input"
+            id="task-title"
+            name="title"
+            type="text"
+            maxlength="200"
+            required
+            autocomplete="off"
+            placeholder="例如：完成季度报告初稿"
+          />
+        </div>
+
+        <div class="field-row">
+          <div class="field field--date">
+            <label class="field__label" for="task-date">日期</label>
+            <input class="input" id="task-date" name="date" type="date" required />
+          </div>
+          <div class="field">
+            <span class="field__label" id="priority-label">优先级</span>
+            <div class="radio-group" role="radiogroup" aria-labelledby="priority-label">
+              <label class="radio">
+                <input type="radio" name="priority" value="high" />
+                <span>高</span>
+              </label>
+              <label class="radio">
+                <input type="radio" name="priority" value="medium" checked />
+                <span>中</span>
+              </label>
+              <label class="radio">
+                <input type="radio" name="priority" value="low" />
+                <span>低</span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div class="field">
+          <label class="field__label" for="task-note">备注 <span class="field__hint">可选</span></label>
+          <textarea
+            class="input"
+            id="task-note"
+            name="note"
+            rows="3"
+            maxlength="500"
+            placeholder="补充说明"
+          ></textarea>
+        </div>
+
+        <p class="banner banner--error dialog__error" id="dialog-error" role="alert" hidden></p>
+
+        <div class="dialog__actions">
+          <button type="button" class="btn btn-secondary" id="task-cancel-button">取消</button>
+          <button type="submit" class="btn btn-primary" id="task-submit-button">保存任务</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog class="dialog dialog--confirm" id="confirm-dialog" aria-labelledby="confirm-title">
+      <h2 class="dialog__title" id="confirm-title">删除任务</h2>
+      <p class="dialog__subtitle" id="confirm-text">删除后无法恢复，确认删除这条任务吗？</p>
+      <div class="dialog__actions">
+        <button type="button" class="btn btn-secondary" id="confirm-cancel-button">取消</button>
+        <button type="button" class="btn btn-danger" id="confirm-ok-button">确认删除</button>
+      </div>
+    </dialog>
+
+    <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+    <script src="/plan/app.js" defer></script>
+  </body>
+</html>
