@@ -1,0 +1,565 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>官网页面改版流水线</title>
+    <style>
+      :root,
+      [data-theme='light'] {
+        --mcode-bg: #ffffff;
+        --mcode-bg-secondary: #f5f5f5;
+        --mcode-surface: #ffffff;
+        --mcode-surface-muted: #fafafa;
+        --mcode-text: #171717;
+        --mcode-text-muted: #666666;
+        --mcode-text-subtle: #adadad;
+        --mcode-border: #0a0a0a14;
+        --mcode-border-strong: #0a0a0af2;
+        --mcode-accent: #0094fc;
+        --mcode-success: #04b54b;
+        --mcode-warning: #f56811;
+        --mcode-danger: #f73646;
+        --mcode-primary-action-bg: #171717;
+        --mcode-primary-action-text: #ffffff;
+      }
+      [data-theme='dark'] {
+        --mcode-bg: #171717;
+        --mcode-bg-secondary: #1c1c1c;
+        --mcode-surface: #262626;
+        --mcode-surface-muted: #262626;
+        --mcode-text: #ededed;
+        --mcode-text-muted: #949494;
+        --mcode-text-subtle: #666666;
+        --mcode-border: #ffffff14;
+        --mcode-border-strong: #fffffff2;
+        --mcode-accent: #0077d9;
+        --mcode-success: #009c3d;
+        --mcode-warning: #e25507;
+        --mcode-danger: #e31937;
+        --mcode-primary-action-bg: #ffffff;
+        --mcode-primary-action-text: #171717;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme='light']) {
+          --mcode-bg: #171717;
+          --mcode-bg-secondary: #1c1c1c;
+          --mcode-surface: #262626;
+          --mcode-surface-muted: #262626;
+          --mcode-text: #ededed;
+          --mcode-text-muted: #949494;
+          --mcode-text-subtle: #666666;
+          --mcode-border: #ffffff14;
+          --mcode-border-strong: #fffffff2;
+          --mcode-accent: #0077d9;
+          --mcode-success: #009c3d;
+          --mcode-warning: #e25507;
+          --mcode-danger: #e31937;
+          --mcode-primary-action-bg: #ffffff;
+          --mcode-primary-action-text: #171717;
+        }
+      }
+
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--mcode-bg-secondary);
+        color: var(--mcode-text);
+        font-family: ui-sans-serif, -apple-system, system-ui, 'Segoe UI', Helvetica, Arial, sans-serif;
+        font-size: 14px;
+        line-height: 1.6;
+      }
+      h1, h2, h3 { margin: 0; font-weight: 600; }
+      h1 { font-size: 18px; line-height: 28px; }
+      h2 { font-size: 16px; line-height: 24px; }
+      h3 { font-size: 14px; line-height: 22px; }
+      a { color: var(--mcode-accent); }
+      code, .mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+      .top {
+        display: flex; align-items: flex-start; justify-content: space-between; gap: 24px;
+        padding: 20px 24px; background: var(--mcode-bg); border-bottom: 1px solid var(--mcode-border);
+      }
+      .top p { margin: 4px 0 0; color: var(--mcode-text-muted); font-size: 13px; }
+      .site { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--mcode-text-muted); }
+      .site input[type='text'] { width: 340px; font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 12px; }
+      .sitenote { margin-top: 6px; font-size: 12px; color: var(--mcode-text-subtle); text-align: right; }
+      .sitenote.bad { color: var(--mcode-danger); }
+
+      .layout { display: grid; grid-template-columns: 380px minmax(0, 1fr); gap: 24px; padding: 24px; align-items: start; }
+      @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
+
+      .card { background: var(--mcode-surface); border: 1px solid var(--mcode-border); border-radius: 12px; padding: 20px; }
+      .stack { display: flex; flex-direction: column; gap: 24px; }
+      .field { display: flex; flex-direction: column; gap: 8px; }
+      .field > label { font-size: 13px; font-weight: 500; }
+      .hint { font-size: 12px; color: var(--mcode-text-subtle); line-height: 1.5; }
+
+      .seg { display: inline-flex; background: var(--mcode-surface-muted); border: 1px solid var(--mcode-border); border-radius: 8px; padding: 2px; gap: 2px; }
+      .seg label { position: relative; }
+      .seg input { position: absolute; opacity: 0; inset: 0; }
+      .seg span { display: block; padding: 6px 12px; border-radius: 6px; font-size: 13px; color: var(--mcode-text-muted); cursor: pointer; }
+      .seg input:checked + span { background: var(--mcode-surface); color: var(--mcode-text); box-shadow: 0 1px 2px rgb(10 10 10 / 8%); }
+      .seg input:focus-visible + span { outline: 2px solid var(--mcode-accent); outline-offset: 1px; }
+
+      textarea, input[type='text'], input[type='color'] {
+        font: inherit; color: var(--mcode-text); background: var(--mcode-surface);
+        border: 1px solid var(--mcode-border); border-radius: 8px; padding: 8px 10px; width: 100%;
+      }
+      textarea { min-height: 76px; resize: vertical; }
+      textarea:focus, input[type='text']:focus { outline: 2px solid var(--mcode-accent); outline-offset: -1px; }
+      input[type='color'] { width: 40px; height: 36px; padding: 3px; cursor: pointer; }
+
+      .colorrow { display: grid; grid-template-columns: 40px 1fr auto; align-items: center; gap: 10px; }
+      .colorrow label { font-size: 13px; color: var(--mcode-text-muted); }
+      .colorrow input[type='text'] { font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 12px; }
+      .tokenname { font-size: 11px; color: var(--mcode-text-subtle); font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; }
+
+      .order { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+      .order li { display: grid; grid-template-columns: 24px 1fr auto; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--mcode-border); border-radius: 8px; background: var(--mcode-surface-muted); }
+      .order .idx { font-size: 11px; color: var(--mcode-text-subtle); font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; }
+      .order .nm { font-size: 13px; }
+      .order .nm small { color: var(--mcode-text-subtle); margin-left: 6px; font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; }
+      .order .mv { display: flex; gap: 2px; }
+      .order button { width: 24px; height: 24px; border-radius: 6px; border: 1px solid var(--mcode-border); background: var(--mcode-surface); color: var(--mcode-text-muted); cursor: pointer; font-size: 12px; line-height: 1; }
+      .order button:hover:not(:disabled) { color: var(--mcode-text); border-color: var(--mcode-border-strong); }
+      .order button:disabled { opacity: .35; cursor: default; }
+
+      .btn { font: inherit; border-radius: 8px; border: 1px solid var(--mcode-border); background: var(--mcode-surface-muted); color: var(--mcode-text); padding: 8px 14px; cursor: pointer; }
+      .btn:hover:not(:disabled) { border-color: var(--mcode-border-strong); }
+      .btn:disabled { opacity: .5; cursor: default; }
+      .btn.primary { background: var(--mcode-primary-action-bg); color: var(--mcode-primary-action-text); border-color: transparent; width: 100%; padding: 10px 14px; font-weight: 500; }
+      .btn:focus-visible, a:focus-visible { outline: 2px solid var(--mcode-accent); outline-offset: 2px; }
+
+      .gate { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-radius: 12px; border: 1px solid var(--mcode-border); background: var(--mcode-surface-muted); }
+      .gate .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--mcode-text-subtle); flex: none; }
+      .gate.pass .dot { background: var(--mcode-success); }
+      .gate.fail .dot { background: var(--mcode-danger); }
+      .gate.run .dot { background: var(--mcode-accent); }
+      .gate strong { font-weight: 600; }
+      .gate .sub { color: var(--mcode-text-muted); font-size: 12px; }
+
+      .steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+      .steps li { display: grid; grid-template-columns: 16px 1fr; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--mcode-border); font-size: 13px; }
+      .steps li:last-child { border-bottom: 0; }
+      .steps .mark { font-size: 12px; line-height: 20px; }
+      .steps .mark.ok { color: var(--mcode-success); }
+      .steps .mark.fail { color: var(--mcode-danger); }
+      .steps .mark.warn { color: var(--mcode-warning); }
+      .steps .mark.skip, .steps .mark.run { color: var(--mcode-text-subtle); }
+      .steps .detail { color: var(--mcode-text-muted); font-size: 12px; word-break: break-word; }
+
+      table { width: 100%; border-collapse: collapse; font-size: 13px; }
+      th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--mcode-border); vertical-align: top; }
+      th { font-size: 12px; color: var(--mcode-text-muted); font-weight: 500; background: var(--mcode-surface-muted); }
+      td.detail { color: var(--mcode-text-muted); font-size: 12px; }
+      .tag { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; border: 1px solid var(--mcode-border); white-space: nowrap; }
+      .tag.ok { color: var(--mcode-success); border-color: color-mix(in srgb, var(--mcode-success) 40%, transparent); }
+      .tag.fail { color: var(--mcode-danger); border-color: color-mix(in srgb, var(--mcode-danger) 40%, transparent); }
+      .tag.err { color: var(--mcode-warning); border-color: color-mix(in srgb, var(--mcode-warning) 40%, transparent); }
+      .evidence { margin: 6px 0 0; padding-left: 16px; color: var(--mcode-text-muted); font-size: 12px; }
+
+      .arts { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
+      .art { border: 1px solid var(--mcode-border); border-radius: 12px; overflow: hidden; background: var(--mcode-surface-muted); }
+      .art img { display: block; width: 100%; height: 120px; object-fit: cover; object-position: top; background: var(--mcode-bg-secondary); }
+      .art .cap { padding: 8px 10px; font-size: 12px; }
+      .art .cap a { display: block; }
+      .links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+
+      iframe { width: 100%; height: 420px; border: 1px solid var(--mcode-border); border-radius: 12px; background: var(--mcode-bg); }
+
+      .empty { color: var(--mcode-text-subtle); font-size: 13px; padding: 12px 0; }
+      .err { color: var(--mcode-danger); font-size: 13px; }
+      section > .hd { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+      section > .hd .note { font-size: 12px; color: var(--mcode-text-subtle); }
+      .sec { margin-top: 24px; }
+      .sec:first-child { margin-top: 0; }
+    </style>
+  </head>
+  <body>
+    <header class="top">
+      <div>
+        <h1>官网页面改版流水线</h1>
+        <p>方向 → 色板 token → 章节顺序 → 待补占位 → 排版自检 → 出件。每次输入独立计算，不复用上一次结果。</p>
+      </div>
+      <div class="site">
+        <span>站点</span>
+        <input type="text" id="siteInput" aria-label="站点根目录" placeholder="站点根目录（含 assets/css/site-c.css）" />
+        <button class="btn" id="siteBtn" type="button">保存路径</button>
+      </div>
+      <div class="sitenote" id="siteNote"></div>
+    </header>
+
+    <div class="layout">
+      <section class="card">
+        <form id="form" class="stack">
+          <div class="field">
+            <label id="dirLabel">设计方向</label>
+            <div class="seg" role="radiogroup" aria-labelledby="dirLabel" id="directions"></div>
+            <p class="hint" id="dirHint"></p>
+          </div>
+
+          <div class="field">
+            <label for="designNote">设计方向说明</label>
+            <textarea id="designNote" placeholder="例：首屏再压紧一点，强调色换成偏冷的蓝，金额保持不变。留空则本轮只做体检与出件。"></textarea>
+            <p class="hint">自由描述交给模型翻译成 :root 取值与文案改动；口径数字与合规红线由规则拦住。</p>
+          </div>
+
+          <div class="field">
+            <label>色板 token</label>
+            <div id="tokenRows"></div>
+            <textarea id="moreTokens" placeholder="其他 token，每行一个：--gap: 120px" style="min-height: 60px"></textarea>
+            <p class="hint">只改带强调色的那一支；改过的值才写进构建副本的 :root，打印稿的同名变量跟着走。</p>
+          </div>
+
+          <div class="field">
+            <label>章节顺序</label>
+            <ol class="order" id="order"></ol>
+            <p class="hint">首屏固定在最前；改动只影响构建副本，线上 index.html 不动。</p>
+          </div>
+
+          <div class="field">
+            <label for="icp">待补占位 · ICP 备案号</label>
+            <input type="text" id="icp" placeholder="例：京ICP备2024000000号-1" />
+            <p class="hint">留空则「ICP 占位」门禁必然不通过——发布前必须补。</p>
+          </div>
+
+          <button class="btn primary" id="runBtn" type="submit">运行流水线</button>
+          <p class="hint" id="formMsg" role="status"></p>
+        </form>
+      </section>
+
+      <div class="stack">
+        <section class="card">
+          <div class="gate" id="gate" role="status" aria-live="polite">
+            <span class="dot"></span>
+            <div>
+              <strong id="gateTitle">还没有跑过</strong>
+              <div class="sub" id="gateSub">填好左侧参数，点「运行流水线」。</div>
+            </div>
+          </div>
+        </section>
+
+        <section class="card sec">
+          <div class="hd">
+            <h2>运行流水</h2>
+            <span class="note" id="runMeta"></span>
+          </div>
+          <ol class="steps" id="steps"></ol>
+          <p class="empty" id="stepsEmpty">运行后这里显示每一步：构建、模型方案、改动落地、四项自检、出件。</p>
+        </section>
+
+        <section class="card sec">
+          <div class="hd">
+            <h2>自检结果</h2>
+            <span class="note">任一项不通过，总闸不通过</span>
+          </div>
+          <table id="checksTable">
+            <thead>
+              <tr><th style="width: 34%">检查项</th><th style="width: 64px">结果</th><th>说明</th></tr>
+            </thead>
+            <tbody id="checksBody"></tbody>
+          </table>
+          <p class="empty" id="checksEmpty">还没有检查结果。</p>
+        </section>
+
+        <section class="card sec">
+          <div class="hd">
+            <h2>产物</h2>
+            <span class="note" id="artsNote"></span>
+          </div>
+          <div id="arts"></div>
+          <p class="empty" id="artsEmpty">出件后这里给可部署静态站预览、三档截图、打印稿 PDF 与交付包下载。</p>
+        </section>
+
+        <section class="card sec" id="diffSection" hidden>
+          <div class="hd">
+            <h2>逐行文案差异</h2>
+            <span class="note" id="diffNote"></span>
+          </div>
+          <div id="diff"></div>
+        </section>
+      </div>
+    </div>
+
+    <script>
+      const $ = (id) => document.getElementById(id);
+      const state = { site: null, tokens: {}, keyTokens: [], order: [], dirty: new Set(), runId: null, timer: null };
+      let outlineCache = [];
+
+      const api = async (path, options) => {
+        const res = await fetch(path, options);
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(body.message || body.error || `请求失败 ${res.status}`);
+        return body;
+      };
+
+      const isHex = (v) => /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(String(v || '').trim());
+
+      function renderDirections(directions) {
+        $('directions').innerHTML = directions.map((d) => `
+          <label>
+            <input type="radio" name="direction" value="${d.id}" ${d.id === 'C' ? 'checked' : ''} />
+            <span>${d.id} · ${d.name.split('· ')[1] || d.name}</span>
+          </label>`).join('');
+        $('directions').addEventListener('change', (e) => {
+          const d = directions.find((x) => x.id === e.target.value);
+          $('dirHint').textContent = d ? d.note : '';
+        });
+        const first = directions.find((x) => x.id === 'C') || directions[0];
+        if (first) $('dirHint').textContent = first.note;
+      }
+
+      function renderOrder() {
+        const titles = Object.fromEntries(outlineCache.map((s) => [s.id, s.title]));
+        $('order').innerHTML = state.order.map((id, i) => `
+          <li>
+            <span class="idx">${String(i + 1).padStart(2, '0')}</span>
+            <span class="nm">${titles[id] || id}<small>${id}</small></span>
+            <span class="mv">
+              <button type="button" data-move="up" data-i="${i}" aria-label="上移 ${titles[id] || id}" ${i === 0 ? 'disabled' : ''}>↑</button>
+              <button type="button" data-move="down" data-i="${i}" aria-label="下移 ${titles[id] || id}" ${i === state.order.length - 1 ? 'disabled' : ''}>↓</button>
+            </span>
+          </li>`).join('');
+      }
+
+      $('order').addEventListener('click', (e) => {
+        const btn = e.target.closest('button[data-move]');
+        if (!btn) return;
+        const i = Number(btn.dataset.i);
+        const j = btn.dataset.move === 'up' ? i - 1 : i + 1;
+        if (j < 0 || j >= state.order.length) return;
+        const [moved] = state.order.splice(i, 1);
+        state.order.splice(j, 0, moved);
+        renderOrder();
+      });
+
+      // 关键 token 由配置决定（pipeline.config.json 的 keyTokens），这里按配置渲染
+      function renderTokenRows(keyTokens) {
+        state.keyTokens = keyTokens && keyTokens.length ? keyTokens : [{ name: '--accent', label: '强调色' }];
+        $('tokenRows').innerHTML = state.keyTokens.map((k, i) => `
+          <div class="colorrow">
+            <input type="color" id="c-${i}" aria-label="${k.label} ${k.name}" />
+            <input type="text" id="t-${i}" aria-label="${k.label} ${k.name} 的取值" />
+            <span class="tokenname">${k.name}</span>
+          </div>`).join('');
+        state.keyTokens.forEach((k, i) => {
+          const color = $(`c-${i}`);
+          const text = $(`t-${i}`);
+          color.addEventListener('input', () => { text.value = color.value; state.dirty.add(k.name); });
+          text.addEventListener('input', () => {
+            const v = text.value.trim();
+            if (isHex(v)) color.value = v.length === 4 ? `#${v[1]}${v[1]}${v[2]}${v[2]}${v[3]}${v[3]}` : v;
+            state.dirty.add(k.name);
+          });
+        });
+      }
+
+      function fillTokens(tokens) {
+        (state.keyTokens ?? []).forEach((k, i) => {
+          const value = tokens[k.name];
+          $(`t-${i}`).value = value || '';
+          if (isHex(value)) $(`c-${i}`).value = value.length === 4 ? `#${value[1]}${value[1]}${value[2]}${value[2]}${value[3]}${value[3]}` : value;
+        });
+        state.dirty.clear();
+      }
+
+      function collectInput() {
+        const tokens = {};
+        for (const name of state.dirty) {
+          const i = (state.keyTokens ?? []).findIndex((k) => k.name === name);
+          if (i < 0) continue;
+          const raw = $(`t-${i}`).value.trim();
+          if (raw) tokens[name] = raw;
+        }
+        for (const line of $('moreTokens').value.split('\n')) {
+          const m = line.trim().match(/^(--[\w-]+)\s*:\s*(.+)$/);
+          if (m) tokens[m[1]] = m[2].trim();
+        }
+        return {
+          direction: document.querySelector('input[name="direction"]:checked')?.value || 'C',
+          designNote: $('designNote').value,
+          tokens,
+          sectionOrder: state.order,
+          icp: $('icp').value,
+        };
+      }
+
+      const MARK = { ok: '✓', fail: '✗', warn: '!', skip: '·', run: '·' };
+
+      function renderSteps(record) {
+        const steps = record?.steps ?? [];
+        $('stepsEmpty').hidden = steps.length > 0;
+        $('steps').innerHTML = steps.map((s) => `
+          <li>
+            <span class="mark ${s.status}">${MARK[s.status] ?? '·'}</span>
+            <div>
+              <div>${s.name}</div>
+              <div class="detail">${s.detail ?? ''}</div>
+            </div>
+          </li>`).join('');
+      }
+
+      function renderChecks(record) {
+        const checks = record?.checks ?? [];
+        $('checksEmpty').hidden = checks.length > 0;
+        $('checksBody').innerHTML = checks.map((c) => `
+          <tr>
+            <td>${c.name}</td>
+            <td><span class="tag ${c.ok ? 'ok' : 'fail'}">${c.ok ? '通过' : '不通过'}</span></td>
+            <td class="detail">
+              ${c.detail ?? ''}
+              ${(c.output ?? []).length ? `<ul class="evidence">${c.output.map((o) => `<li>${o}</li>`).join('')}</ul>` : ''}
+            </td>
+          </tr>`).join('');
+      }
+
+      function renderArtifacts(record) {
+        const a = record?.artifacts ?? {};
+        const runId = record?.runId;
+        const shots = a.shots ?? [];
+        const has = shots.length || a.pdf || a.zip;
+        $('artsEmpty').hidden = !!has;
+        $('artsNote').textContent = has ? `${shots.length} 张截图` : '';
+        if (!has) { $('arts').innerHTML = ''; return; }
+        const cards = shots.map((p) => {
+          const name = p.split('/').pop();
+          return `<div class="art">
+            <img loading="lazy" src="/api/file/${runId}/shots/${name}" alt="${name}" />
+            <div class="cap"><a href="/api/file/${runId}/shots/${name}" target="_blank" rel="noreferrer">${name}</a></div>
+          </div>`;
+        }).join('');
+        const links = [
+          a.zip ? `<a class="btn" href="/api/file/${runId}/${a.zip.split('/').pop()}?download=1">下载交付包</a>` : '',
+          a.pdf ? `<a class="btn" href="/api/file/${runId}/print/${a.pdf.split('/').pop()}" target="_blank" rel="noreferrer">打印稿 PDF</a>` : '',
+          a.report ? `<a class="btn" href="/api/file/${runId}/${a.report.split('/').pop()}" target="_blank" rel="noreferrer">运行报告</a>` : '',
+          a.site ? `<a class="btn" href="/preview/${runId}/index.html" target="_blank" rel="noreferrer">静态站新标签打开</a>` : '',
+        ].filter(Boolean).join('');
+        $('arts').innerHTML = `<div class="arts">${cards}</div><div class="links">${links}</div>
+          <h3 style="margin-top:20px">静态站预览</h3>
+          <iframe src="/preview/${runId}/index.html" title="构建后的静态站预览" loading="lazy"></iframe>`;
+      }
+
+      function renderDiff(record) {
+        const diff = record?.diff;
+        if (!diff || !diff.changedLines) { $('diffSection').hidden = true; return; }
+        $('diffSection').hidden = false;
+        $('diffNote').textContent = `${diff.changedLines} 行改动，${diff.sections.length} 个章节`;
+        $('diff').innerHTML = diff.detail.map((d) => `
+          <h3 style="margin:12px 0 4px">${d.section}</h3>
+          <pre class="mono" style="margin:0;white-space:pre-wrap;font-size:12px;color:var(--mcode-text-muted)">${d.lines.map((l) => (l.type === 'add' ? '+ ' : l.type === 'del' ? '- ' : '  ') + l.text).join('\n')}</pre>`).join('');
+      }
+
+      function renderGate(record) {
+        const gate = $('gate');
+        gate.className = 'gate';
+        if (!record) {
+          $('gateTitle').textContent = '还没有跑过';
+          $('gateSub').textContent = '填好左侧参数，点「运行流水线」。';
+          return;
+        }
+        if (record.status === 'running') {
+          gate.classList.add('run');
+          $('gateTitle').textContent = '正在跑';
+          $('gateSub').textContent = record.steps?.length ? record.steps[record.steps.length - 1].detail : '准备中…';
+          return;
+        }
+        const ok = record.gate?.ok;
+        gate.classList.add(ok ? 'pass' : 'fail');
+        $('gateTitle').textContent = ok ? '总闸通过' : '总闸不通过';
+        $('gateSub').textContent = ok
+          ? '自检全过，产物已就位。'
+          : `不通过：${(record.gate?.reasons ?? []).join('、')}${record.error ? ` ｜ ${record.error}` : ''}`;
+      }
+
+      function renderRecord(record) {
+        renderGate(record);
+        renderSteps(record);
+        renderChecks(record);
+        renderArtifacts(record);
+        renderDiff(record);
+        $('runMeta').textContent = record?.runId ? `${record.runId}${record.finishedAt ? ` ｜ ${new Date(record.finishedAt).toLocaleString('zh-CN')}` : ''}` : '';
+      }
+
+      async function loadState() {
+        const s = await api('/api/state');
+        state.site = s;
+        $('siteInput').value = s.siteRoot || '';
+        $('siteNote').textContent = s.siteFound ? '已定位站点' : '未找到站点目录，请填写上面的路径后保存';
+        $('siteNote').className = s.siteFound ? 'sitenote' : 'sitenote bad';
+        renderDirections(s.directions);
+        renderTokenRows(s.keyTokens);
+        outlineCache = s.sections;
+        state.order = s.sections.map((x) => x.id);
+        renderOrder();
+        fillTokens(s.tokens);
+        await restoreLastRun();
+      }
+
+      // 页面被回收或刷新后，把上一次运行的结论找回来
+      async function restoreLastRun() {
+        try {
+          const { runs } = await api('/api/runs');
+          if (!runs.length) return;
+          const record = await api(`/api/run/${runs[0].runId}`);
+          renderRecord(record);
+          if (record.status === 'running') poll(record.runId).catch(() => {});
+        } catch { /* 没有历史运行就算了 */ }
+      }
+
+      async function poll(runId) {
+        const record = await api(`/api/run/${runId}`);
+        renderRecord(record);
+        if (record.status === 'running') {
+          state.timer = setTimeout(() => poll(runId).catch((e) => { $('formMsg').textContent = e.message; }), 1500);
+        } else {
+          $('runBtn').disabled = false;
+          $('formMsg').textContent = record.status === 'failed' ? `流水线中断：${record.error}` : '';
+          const s = await api('/api/state');
+          state.site = s;
+        }
+      }
+
+      $('form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        $('runBtn').disabled = true;
+        $('formMsg').textContent = '已提交，正在构建…';
+        try {
+          const res = await api('/api/run', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(collectInput()),
+          });
+          state.runId = res.runId;
+          await poll(res.runId);
+        } catch (error) {
+          $('runBtn').disabled = false;
+          $('formMsg').textContent = error.message;
+        }
+      });
+
+      $('siteBtn').addEventListener('click', async () => {
+        const next = $('siteInput').value.trim();
+        if (!next) return;
+        try {
+          const s = await api('/api/site', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ siteRoot: next }) });
+          state.site = s;
+          $('siteInput').value = s.siteRoot;
+          $('siteNote').textContent = '已定位站点';
+          $('siteNote').className = 'sitenote';
+          renderTokenRows(s.keyTokens);
+          outlineCache = s.sections;
+          state.order = s.sections.map((x) => x.id);
+          renderOrder();
+          fillTokens(s.tokens);
+          $('formMsg').textContent = '站点路径已更新并记住';
+        } catch (error) {
+          $('siteNote').textContent = error.message;
+          $('siteNote').className = 'sitenote bad';
+        }
+      });
+
+      loadState().catch((e) => { $('siteNote').textContent = `读取失败：${e.message}`; $('siteNote').className = 'sitenote bad'; });
+    </script>
+  </body>
+</html>

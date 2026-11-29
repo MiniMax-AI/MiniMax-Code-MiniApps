@@ -1,0 +1,22 @@
+{
+  "_comment": "方向与工具配置。directions 描述站点里可选的设计方向；tools.source=package 用随包附带的检查脚本，site 用站点 .design/ 里的同名脚本。",
+  "directions": [
+    {
+      "id": "A",
+      "name": "方向 A · 深色",
+      "entry": "index.html",
+      "css": "assets/css/site.css",
+      "note": "深色底，适合夜景与实拍素材"
+    },
+    {
+      "id": "B",
+      "name": "方向 B · 浅色",
+      "entry": "index-b.html",
+      "css": "assets/css/site-b.css",
+      "note": "浅色底，适合纸质与文档感"
+    }
+  ],
+  "tools": {
+    "source": "package"
+  }
+}

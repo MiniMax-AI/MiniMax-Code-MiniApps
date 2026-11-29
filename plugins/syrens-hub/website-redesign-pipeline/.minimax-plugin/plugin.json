@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "name": "website-redesign-pipeline",
+  "displayName": "Website Redesign Pipeline",
+  "version": "1.0.0",
+  "description": "Turns a static-site redesign into a repeatable pipeline: design direction, palette tokens, section order and pending placeholders in; deployable site, three-viewport screenshots, print-ready PDF and a delivery zip out.",
+  "author": "syrens-hub",
+  "icon": "icon.png",
+  "category": "Business",
+  "exampleQueries": [
+    "Open the website redesign pipeline",
+    "Run a redesign pass with self-checks"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}

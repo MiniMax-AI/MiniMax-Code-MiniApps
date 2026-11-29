@@ -1,0 +1,28 @@
+{
+  "_comment": "上线前静态检查的规则与调参点，改这里不改脚本。站点 .design/publish-rules.json 存在时以站点那份为准。",
+  "icp": {
+    "label": "ICP 备案号",
+    "required": true,
+    "pattern": "[\\u4e00-\\u9fa5]ICP备\\d{6,}号(-\\d+)?",
+    "placeholderMarker": "class=\"todo\"",
+    "hint": "经营性网站须公示备案号；从备案系统按上线域名取号后填入。"
+  },
+  "og": {
+    "card": ".design/og-card.html",
+    "cover": "assets/img/og-cover.png",
+    "fontFamily": null,
+    "fontFile": null,
+    "fontDirs": [
+      "/System/Library/Fonts",
+      "/Library/Fonts",
+      "~/Library/Fonts"
+    ],
+    "hint": "分享卡文字如有约定字体就填 fontFamily 与 fontFile，脚本会检查声明与字体是否装上；留空则只检查分享卡是否与模板同步。"
+  },
+  "accent": {
+    "label": "单一强调色",
+    "maxHueSpread": 40,
+    "minChroma": 0.1,
+    "hint": "全站只允许一种强调色系。出现第二种彩色即说明设计跑偏了。"
+  }
+}
