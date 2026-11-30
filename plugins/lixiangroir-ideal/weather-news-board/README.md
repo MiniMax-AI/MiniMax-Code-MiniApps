@@ -8,7 +8,7 @@ switchable news columns in one dashboard page.
   (for example `南京`); **切换** cycles through the places that share that name.
 - **自选股** — a personal watchlist of A-share codes, index names (`沪深300`, `科创50`) and
   international symbols (gold, silver, crude oil, Bitcoin futures, SGE gold 9999). Prices refresh
-  on their own interval, separately from the weather and news interval, and the card ends with a
+  on their own interval, separately from the news interval, and the card ends with a
   count of the rising, falling and unchanged entries.
 - **按名称搜索** — the watchlist input also accepts a name. Typing `银行` lists 招商银行, 平安银行
   and the other matches; typing `沪深` puts 沪深300 first. The candidate list is picked with the
@@ -38,6 +38,11 @@ switchable news columns in one dashboard page.
   reading. A bar above the list says **↑ N 条新的** instead, and nothing moves until you click it;
   clicking it swaps in the new column. The refresh button in the top bar is an explicit request, so
   it applies the new column right away.
+- **三套刷新节奏** — the news follows the interval you pick in the top bar (15 s to 5 min), the
+  quotes follow their own, and the weather follows a fixed ten-minute round. A panel that is left
+  open for hours does not need the current conditions every minute, and asking the upstream that
+  often is what makes it fail in the first place. The refresh button in the top bar still fetches
+  everything at once.
 
 The whole page reacts to the width of its container rather than to the window size, so it looks the
 same whether it is opened in a narrow side panel or on a wide screen. The watchlist is laid out as a
@@ -259,6 +264,10 @@ against a fixed allow list on the server; anything else is rejected.
   new column, the first entry became the new article and the bar disappeared. Pressing the refresh
   button in the top bar applied the new column right away, without a bar, because that is an
   explicit request.
+- **Refresh cadences (1.0.19):** with the news interval set to 15 s, the requests that went out
+  over two and a half minutes were the news column and the quotes only — the weather endpoint was
+  not asked again, because it now has its own ten-minute round. The refresh button in the top bar
+  still fetched the weather, the news and the quotes together.
 - Not verified: the Baidu hot-board fallback and the Sina/Tencent quote fallbacks were exercised
   only against their endpoints directly, because the primary sources kept succeeding and the
   fallback branches never ran in the live app.

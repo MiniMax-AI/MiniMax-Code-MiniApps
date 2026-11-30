@@ -1392,8 +1392,8 @@
             <span>自动刷新</span>
           </label>
           <label class="switch">
-            <span class="sr-only" hidden>刷新间隔</span>
-            <select id="refresh-interval" aria-label="天气与新闻刷新间隔">
+            <span class="sr-only" hidden>新闻刷新间隔</span>
+            <select id="refresh-interval" aria-label="新闻刷新间隔">
               <option value="15">15 秒</option>
               <option value="30">30 秒</option>
               <option value="60" selected>1 分钟</option>
@@ -3971,19 +3971,35 @@
           chip.hidden = false;
         }
 
-        /* ================= 定时刷新 ================= */
+        /* ================= 定时刷新 =================
+           新闻按用户选的间隔刷；天气自己按十分钟一轮走——挂在旁边的面板看的是
+           当前状况，十分钟前的观测和现在差不了多少，而上游每分钟被问一次
+           只会更容易被掐。 */
         var contentTimer = null;
         var quoteTimer = null;
+        var weatherTimer = null;
+        var WEATHER_INTERVAL_SECONDS = 600;
 
         function scheduleContent() {
           if (contentTimer) clearTimeout(contentTimer);
           if (!state.autoRefresh) return;
           contentTimer = setTimeout(function () {
-            loadBoard({ refresh: true }).then(function () {
+            loadNews({ refresh: true }).then(function () {
               updateBrandStatus();
               scheduleContent();
             });
           }, state.interval * 1000);
+        }
+
+        function scheduleWeather() {
+          if (weatherTimer) clearTimeout(weatherTimer);
+          if (!state.autoRefresh) return;
+          weatherTimer = setTimeout(function () {
+            loadWeather({ refresh: true }).then(function () {
+              updateBrandStatus();
+              scheduleWeather();
+            });
+          }, WEATHER_INTERVAL_SECONDS * 1000);
         }
 
         function scheduleQuotes() {
@@ -4274,6 +4290,7 @@
           state.autoRefresh = el.autoRefresh.checked;
           saveViewState();
           scheduleContent();
+          scheduleWeather();
         });
 
         el.refreshInterval.addEventListener('change', function () {
@@ -4373,6 +4390,7 @@
         loadBoard().then(function () {
           updateBrandStatus();
           scheduleContent();
+          scheduleWeather();
         });
         loadStocks().then(function () {
           updateBrandStatus();
