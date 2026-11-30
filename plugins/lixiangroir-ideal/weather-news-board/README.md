@@ -34,6 +34,10 @@ switchable news columns in one dashboard page.
   is not there at all. While cached values are on screen a chip in the top bar says
   **缓存 · 多久之前**, so it is always clear how old the numbers are; the chip disappears as soon
   as live data arrives.
+- **新内容不打断阅读** — a refresh that brings new articles does not replace the list you are
+  reading. A bar above the list says **↑ N 条新的** instead, and nothing moves until you click it;
+  clicking it swaps in the new column. The refresh button in the top bar is an explicit request, so
+  it applies the new column right away.
 
 The whole page reacts to the width of its container rather than to the window size, so it looks the
 same whether it is opened in a narrow side panel or on a wide screen. The watchlist is laid out as a
@@ -249,16 +253,23 @@ against a fixed allow list on the server; anything else is rejected.
   down and then said 服务未就绪, and that the news badge switched to 来源异常; restored the
   connection and confirmed that the board returned to live data on its own; switched the news
   column and confirmed that the two columns were cached separately.
+- **News updates that do not interrupt (1.0.18):** one article was added to the column on the wire,
+  and the next automatic refresh put a bar reading `↑ 1 条新的` above the list while the list itself
+  stayed exactly as it was — the first entry was still the same one. Clicking the bar swapped in the
+  new column, the first entry became the new article and the bar disappeared. Pressing the refresh
+  button in the top bar applied the new column right away, without a bar, because that is an
+  explicit request.
 - Not verified: the Baidu hot-board fallback and the Sina/Tencent quote fallbacks were exercised
   only against their endpoints directly, because the primary sources kept succeeding and the
   fallback branches never ran in the live app.
 - The package's own self-tests live in `tests/` — `layout.test.mjs` for the layout arithmetic,
   `security-aliases.test.mjs` for the index and ETF names, `security-index.test.mjs` for the
   name search, `watchlist-order.test.mjs` for the reorder validation, `news-filter.test.mjs`
-  for the news filter, `stock-sort.test.mjs` for the change-percentage sort, and `cache.test.mjs`
-  for the cache rules — and run with
+  for the news filter, `stock-sort.test.mjs` for the change-percentage sort, `cache.test.mjs`
+  for the cache rules, and `news-update.test.mjs` for the "do not interrupt the reader" rules — and
+  run with
   Node's built-in test runner:
-  `node --test "plugins/lixiangroir-ideal/weather-news-board/tests/*.test.mjs"` — 101 cases, all
+  `node --test "plugins/lixiangroir-ideal/weather-news-board/tests/*.test.mjs"` — 112 cases, all
   passing on Node.js 24.16.0. The repository's `npm run check` only runs the repository's own
   tests, so this command has to be run separately.
 - The package declares no `agentAccess`, `toolAccess`, `deviceAccess`, `hostAccess`, or

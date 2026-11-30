@@ -896,6 +896,25 @@
         gap: 6px;
         margin-bottom: 8px;
       }
+      /* 有新内容时出现的提示条：点了才把新的一份换上。 */
+      .news-new {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 100%;
+        margin: 0 0 8px;
+        padding: 5px 10px;
+        border: 1px solid var(--mcode-border);
+        border-radius: 8px;
+        background: var(--mcode-surface-muted);
+        color: var(--mcode-accent);
+        font-size: 12px;
+        font-family: inherit;
+        cursor: pointer;
+      }
+      .news-new:hover {
+        border-color: var(--mcode-accent);
+      }
       .news-filter-input {
         flex: 1 1 auto;
         min-width: 0;
@@ -1520,6 +1539,7 @@
             </button>
             <span class="news-filter-count" id="news-filter-count" role="status" aria-live="polite"></span>
           </div>
+          <button class="news-new" id="news-new" type="button" hidden>↑ 0 条新的</button>
           <ul class="news-list" id="news-list" role="tabpanel" aria-labelledby="tab-headlines" style="margin-top: 10px"></ul>
           <button class="card-grip" type="button" aria-label="拖动调整「新闻」卡片大小，方向键微调宽高，Home 或单击恢复自适应" title="拖动调整大小，方向键微调，Home 或单击恢复自适应">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
@@ -1915,6 +1935,59 @@
       })(typeof globalThis !== 'undefined' ? globalThis : this);
     </script>
 
+    <!--
+      「新内容不自动插进来」的纯计算部分：这一段同样不碰浏览器 API，
+      所以这里不能出现 document / window 之类的浏览器 API。
+    -->
+    <script id="wnb-news-update">
+      (function (root) {
+        'use strict';
+
+        /* 一条新闻的标识：链接优先，没有链接就用标题。 */
+        function itemKey(item) {
+          if (!item || typeof item !== 'object') return '';
+          if (typeof item.url === 'string' && item.url) return item.url;
+          if (typeof item.title === 'string' && item.title) return item.title;
+          return '';
+        }
+
+        /* 新的一份里，有多少条是当前这份没有的。 */
+        function countNewItems(currentItems, nextItems) {
+          var seen = Object.create(null);
+          var current = Array.isArray(currentItems) ? currentItems : [];
+          var next = Array.isArray(nextItems) ? nextItems : [];
+          var i;
+          for (i = 0; i < current.length; i += 1) {
+            var currentKey = itemKey(current[i]);
+            if (currentKey) seen[currentKey] = true;
+          }
+          var count = 0;
+          for (i = 0; i < next.length; i += 1) {
+            var key = itemKey(next[i]);
+            if (!key) continue;
+            if (seen[key]) continue;
+            seen[key] = true;
+            count += 1;
+          }
+          return count;
+        }
+
+        /* 要不要先别动画面：画面上已经有内容、而新的一份多出了条目时，
+           先挂起来，等人点一下再换。 */
+        function shouldDefer(currentItems, nextItems) {
+          var current = Array.isArray(currentItems) ? currentItems : [];
+          if (!current.length) return false;
+          return countNewItems(current, nextItems) > 0;
+        }
+
+        root.WNB_NEWS_UPDATE = {
+          itemKey: itemKey,
+          countNewItems: countNewItems,
+          shouldDefer: shouldDefer,
+        };
+      })(typeof globalThis !== 'undefined' ? globalThis : this);
+    </script>
+
     <script>
       (function () {
         'use strict';
@@ -1999,6 +2072,8 @@
           newsStale: false,
           newsUpdatedAt: null,
           newsFilter: '',
+          newsTab: null,
+          pendingNews: null,
           stocks: [],
           watchlist: [],
           stocksUpdatedAt: null,
@@ -2044,6 +2119,7 @@
           newsFilter: document.getElementById('news-filter'),
           newsFilterClear: document.getElementById('news-filter-clear'),
           newsFilterCount: document.getElementById('news-filter-count'),
+          newsNew: document.getElementById('news-new'),
           toast: document.getElementById('toast'),
         };
 
@@ -2712,6 +2788,17 @@
           var data = state.news;
           var badge = el.newsBadge;
           var keywords = WNB_NEWS_FILTER.parseFilterQuery(state.newsFilter);
+          /* 有新的一份挂着时，列表顶上标一句「N 条新的」，点了才换。 */
+          var pending = state.pendingNews && state.pendingNews.tab === state.tab ? state.pendingNews : null;
+          if (el.newsNew) {
+            if (pending) {
+              el.newsNew.hidden = false;
+              el.newsNew.textContent = '↑ ' + pending.count + ' 条新的';
+            } else {
+              el.newsNew.hidden = true;
+              el.newsNew.textContent = '';
+            }
+          }
           if (!data) {
             el.newsList.innerHTML = '<li class="list-empty">暂无内容，请稍后重试。</li>';
             el.newsUpdated.textContent = '更新于 --/-- --:--';
@@ -2791,14 +2878,42 @@
 
         function loadNews(options) {
           var refresh = options && options.refresh ? '1' : '0';
+          var immediate = Boolean(options && options.immediate);
           var params = new URLSearchParams({ source: state.tab, refresh: refresh });
           return getJsonResilient('/api/board?' + params.toString())
             .then(function (payload) {
-              state.news = payload.data;
+              var next = payload.data;
+              var updatedAt = payload.updatedAt || (next && next.updatedAt) || null;
               state.newsStale = Boolean(payload.stale);
-              state.newsUpdatedAt = payload.updatedAt || (payload.data && payload.data.updatedAt) || null;
               cacheState.news = false;
-              if (state.news) writeCache(newsPatch(state.tab, state.news, state.newsUpdatedAt));
+              var nextItems = (next && next.items) || [];
+              var sameTab = state.newsTab === state.tab;
+              if (
+                !immediate &&
+                sameTab &&
+                WNB_NEWS_UPDATE.shouldDefer((state.news && state.news.items) || [], nextItems)
+              ) {
+                /* 正在读的时候不自动把列表换掉：新的一份挂起来，
+                   顶上只标一句「N 条新的」，点了才换。 */
+                state.pendingNews = {
+                  tab: state.tab,
+                  data: next,
+                  updatedAt: updatedAt,
+                  count: WNB_NEWS_UPDATE.countNewItems(
+                    (state.news && state.news.items) || [],
+                    nextItems
+                  ),
+                };
+              } else {
+                state.news = next;
+                state.newsUpdatedAt = updatedAt;
+                state.newsTab = state.tab;
+                state.pendingNews = null;
+              }
+              /* 缓存里放最新的一份，页面重开时看到的是最新的内容。 */
+              var fresh = state.pendingNews ? state.pendingNews.data : state.news;
+              var freshAt = state.pendingNews ? state.pendingNews.updatedAt : state.newsUpdatedAt;
+              if (fresh) writeCache(newsPatch(state.tab, fresh, freshAt));
               renderNews();
             })
             .catch(function () {
@@ -2806,6 +2921,7 @@
               if (!state.news && fallback) {
                 state.news = fallback.data;
                 state.newsUpdatedAt = fallback.updatedAt;
+                state.newsTab = state.tab;
                 cacheState.news = true;
               }
               state.newsStale = true;
@@ -3829,6 +3945,7 @@
           if (news) {
             state.news = news.data;
             state.newsUpdatedAt = news.updatedAt;
+            state.newsTab = state.tab;
             cacheState.news = true;
           }
           var stocks = WNB_CACHE.pickStocks(cacheEntry);
@@ -3897,9 +4014,22 @@
           var key = button.getAttribute('data-source');
           if (!key || key === state.tab) return;
           state.tab = key;
+          state.pendingNews = null;
           renderTabs();
           saveViewState();
           loadNews({ refresh: true }).then(updateBrandStatus);
+        });
+
+        /* 点「N 条新的」才把新的一份换上。 */
+        el.newsNew.addEventListener('click', function () {
+          var pending = state.pendingNews;
+          if (!pending || pending.tab !== state.tab) return;
+          state.news = pending.data;
+          state.newsUpdatedAt = pending.updatedAt;
+          state.newsTab = state.tab;
+          state.pendingNews = null;
+          renderNews();
+          el.newsList.scrollTop = 0;
         });
 
         /* 关键词筛选：纯本地过滤，不额外请求上游。 */
@@ -4172,8 +4302,11 @@
           sortStocksBy('asc');
         });
 
+        /* 手动刷新是明确的动作，直接把新的换上，不等标记。 */
         el.refreshBtn.addEventListener('click', function () {
-          Promise.all([loadBoard({ refresh: true }), loadStocks({ refresh: true })]).then(updateBrandStatus);
+          Promise.all([loadBoard({ refresh: true, immediate: true }), loadStocks({ refresh: true })]).then(
+            updateBrandStatus
+          );
         });
 
         /* ================= 启动 ================= */
