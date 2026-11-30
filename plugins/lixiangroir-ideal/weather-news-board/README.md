@@ -28,6 +28,12 @@ switchable news columns in one dashboard page.
 - **新闻** — six tabs: 要闻, 时政, 科技, 财经, 热榜 (Toutiao hot board) and 知乎日报. The refresh
   button in the top bar re-fetches the selected column right away, skipping the 60-second server
   cache.
+- **缓存优先渲染** — the page paints the values it saw last before it asks the service for new
+  ones. A panel that stays open next to the work window therefore shows its contents right away
+  instead of empty cards while the service starts up, and it keeps showing them when the service
+  is not there at all. While cached values are on screen a chip in the top bar says
+  **缓存 · 多久之前**, so it is always clear how old the numbers are; the chip disappears as soon
+  as live data arrives.
 
 The whole page reacts to the width of its container rather than to the window size, so it looks the
 same whether it is opened in a narrow side panel or on a wide screen. The watchlist is laid out as a
@@ -235,15 +241,24 @@ against a fixed allow list on the server; anything else is rejected.
   said so instead of sending a request; the Mini App was restarted and the sorted order came back the
   way it was left, and the watchlist was then put back into its original order; Console showed
   0 errors and 0 warnings; the network showed no failed requests.
+- Client acceptance for the cache: opened the page and confirmed that the board was already
+  painted with the previous values while the live request was still in flight, with the top-bar
+  chip reading 缓存 · 刚刚; confirmed that the chip disappeared and the status line went back to
+  天气已更新 · 新闻已更新 · 行情已更新 once the live data had arrived; cut the connection inside
+  the page and confirmed that the values stayed on screen, that the top bar counted the retries
+  down and then said 服务未就绪, and that the news badge switched to 来源异常; restored the
+  connection and confirmed that the board returned to live data on its own; switched the news
+  column and confirmed that the two columns were cached separately.
 - Not verified: the Baidu hot-board fallback and the Sina/Tencent quote fallbacks were exercised
   only against their endpoints directly, because the primary sources kept succeeding and the
   fallback branches never ran in the live app.
 - The package's own self-tests live in `tests/` — `layout.test.mjs` for the layout arithmetic,
   `security-aliases.test.mjs` for the index and ETF names, `security-index.test.mjs` for the
   name search, `watchlist-order.test.mjs` for the reorder validation, `news-filter.test.mjs`
-  for the news filter, and `stock-sort.test.mjs` for the change-percentage sort — and run with
+  for the news filter, `stock-sort.test.mjs` for the change-percentage sort, and `cache.test.mjs`
+  for the cache rules — and run with
   Node's built-in test runner:
-  `node --test "plugins/lixiangroir-ideal/weather-news-board/tests/*.test.mjs"` — 82 cases, all
+  `node --test "plugins/lixiangroir-ideal/weather-news-board/tests/*.test.mjs"` — 101 cases, all
   passing on Node.js 24.16.0. The repository's `npm run check` only runs the repository's own
   tests, so this command has to be run separately.
 - The package declares no `agentAccess`, `toolAccess`, `deviceAccess`, `hostAccess`, or
@@ -257,9 +272,14 @@ against a fixed allow list on the server; anything else is rejected.
   `context.dataDir`, written atomically (temporary file plus rename). The directory location is
   opaque and chosen by the Host. `security-index.json` holds the names the name search has looked
   up so far — code, exchange and name only — and is rewritten as new names come in.
-- **Browser storage** — `localStorage` holds view preferences only: the selected news tab, the news
-  filter keywords, the two refresh intervals, the current city, the light/dark theme, and the
-  per-card width and height that were dragged. No market or article data is stored there.
+- **Browser storage** — `localStorage` holds the view preferences (the selected news tab, the
+  news filter keywords, the two refresh intervals, the current city, the light/dark theme, and the
+  per-card width and height that were dragged) and one cache entry under
+  `weather-news-board:cache:v1`. That cache holds the last payloads that came back from the
+  service — the weather of the current city, the news columns that were opened, and the watchlist
+  with its quotes — so that the page can be painted before the service answers. It is replaced on
+  every successful fetch, it is ignored once it is older than seven days, and it holds at most
+  four news columns. It stays in the browser profile of this panel and is never sent anywhere.
 - **Network hosts** (all read-only, outbound HTTPS from the Node service):
   `wttr.in`, `geocoding-api.open-meteo.com`, `www.chinanews.com.cn`, `www.ithome.com`,
   `sspai.com`, `www.yicai.com`, `www.toutiao.com`, `top.baidu.com`, `news-at.zhihu.com`,

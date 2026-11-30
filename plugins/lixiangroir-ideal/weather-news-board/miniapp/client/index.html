@@ -137,6 +137,17 @@
         font-size: 11.5px;
         white-space: nowrap;
       }
+      /* 画面上的数据来自缓存时的提示：让人知道看到的是什么时候的数据 */
+      .cache-chip {
+        align-self: center;
+        padding: 2px 10px;
+        border: 1px solid var(--mcode-border);
+        border-radius: 12px;
+        background: var(--mcode-surface-muted);
+        color: var(--mcode-warning);
+        font-size: 11.5px;
+        white-space: nowrap;
+      }
       .topbar-actions {
         display: flex;
         align-items: center;
@@ -1353,6 +1364,7 @@
           <h1 class="brand-title">天气 · 新闻看板</h1>
           <span class="brand-sub" id="brand-sub" role="status">正在加载…</span>
           <span class="startup-chip" id="startup-chip" role="status" hidden>服务启动中…</span>
+          <span class="cache-chip" id="cache-chip" role="status" hidden>缓存</span>
         </div>
         <div class="topbar-actions">
           <label class="switch">
@@ -1741,6 +1753,168 @@
       })(typeof globalThis !== 'undefined' ? globalThis : this);
     </script>
 
+    <!--
+      缓存优先渲染的纯计算部分：这一段和布局、筛选一样不碰浏览器 API，
+      所以这里不能出现 document / window 之类的浏览器 API。
+    -->
+    <script id="wnb-cache">
+      (function (root) {
+        'use strict';
+
+        /* 缓存最多留七天：再旧的数据没有参考意义。 */
+        var CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+        /* 新闻缓存最多留几个栏目，免得 localStorage 越涨越大。 */
+        var CACHE_MAX_NEWS_TABS = 4;
+
+        /* 天气跟着城市走：换了城市就不该拿旧城市的天气顶上。 */
+        function weatherKey(city, pick) {
+          var name = city === null || city === undefined ? '' : String(city);
+          return name + '|' + String(pick || 0);
+        }
+
+        /* 解析本地缓存。坏数据一律当没有缓存，一段脏 JSON 不该把页面带崩。 */
+        function parseCache(raw) {
+          if (!raw) return null;
+          var data;
+          try {
+            data = JSON.parse(raw);
+          } catch (error) {
+            return null;
+          }
+          if (!data || typeof data !== 'object') return null;
+          if (typeof data.savedAt !== 'number' || !isFinite(data.savedAt)) return null;
+
+          var entry = { savedAt: data.savedAt, weather: null, news: {}, stocks: null };
+
+          if (
+            data.weather &&
+            typeof data.weather === 'object' &&
+            typeof data.weather.key === 'string' &&
+            data.weather.data &&
+            typeof data.weather.data === 'object'
+          ) {
+            entry.weather = { key: data.weather.key, data: data.weather.data };
+          }
+
+          if (data.news && typeof data.news === 'object') {
+            Object.keys(data.news).forEach(function (tab) {
+              var item = data.news[tab];
+              if (!item || typeof item !== 'object') return;
+              if (!item.data || typeof item.data !== 'object') return;
+              entry.news[tab] = {
+                data: item.data,
+                updatedAt: typeof item.updatedAt === 'string' ? item.updatedAt : null,
+              };
+            });
+          }
+
+          if (data.stocks && typeof data.stocks === 'object' && Array.isArray(data.stocks.items)) {
+            entry.stocks = {
+              items: data.stocks.items,
+              watchlist: Array.isArray(data.stocks.watchlist) ? data.stocks.watchlist : [],
+              updatedAt: typeof data.stocks.updatedAt === 'string' ? data.stocks.updatedAt : null,
+            };
+          }
+
+          if (!entry.weather && !Object.keys(entry.news).length && !entry.stocks) return null;
+          return entry;
+        }
+
+        /* 缓存有多旧（毫秒）；时间戳在将来就按 0 算。 */
+        function ageMs(entry, now) {
+          if (!entry || typeof entry.savedAt !== 'number' || !isFinite(entry.savedAt)) return null;
+          var diff = Number(now) - entry.savedAt;
+          if (!isFinite(diff)) return null;
+          return diff < 0 ? 0 : diff;
+        }
+
+        /* 把毫秒说成人话，标在界面上让人知道这份数据是什么时候的。 */
+        function describeAge(ms) {
+          if (typeof ms !== 'number' || !isFinite(ms) || ms < 0) return '';
+          if (ms < 60 * 1000) return '刚刚';
+          if (ms < 60 * 60 * 1000) return Math.floor(ms / 60000) + ' 分钟前';
+          if (ms < 24 * 60 * 60 * 1000) return Math.floor(ms / 3600000) + ' 小时前';
+          return Math.floor(ms / 86400000) + ' 天前';
+        }
+
+        /* 过期太久的缓存不再使用。 */
+        function isUsable(entry, now, maxAgeMs) {
+          if (!entry) return false;
+          var limit = typeof maxAgeMs === 'number' ? maxAgeMs : CACHE_MAX_AGE_MS;
+          var age = ageMs(entry, now);
+          return age !== null && age <= limit;
+        }
+
+        /* 取缓存里的某一部分，取不到就是 null，调用方自己决定怎么兜底。 */
+        function pickWeather(entry, key) {
+          if (!entry || !entry.weather) return null;
+          if (entry.weather.key !== key) return null;
+          return entry.weather.data;
+        }
+
+        function pickNews(entry, tab) {
+          if (!entry || !entry.news) return null;
+          return entry.news[tab] || null;
+        }
+
+        function pickStocks(entry) {
+          if (!entry || !entry.stocks) return null;
+          return entry.stocks;
+        }
+
+        /* 把新取到的数据并进缓存：拿到的部分覆盖旧值，没拿到的保留旧值。 */
+        function mergeEntry(entry, patch, savedAt) {
+          var base = entry && typeof entry === 'object' ? entry : null;
+          var next = {
+            savedAt: typeof savedAt === 'number' ? savedAt : base ? base.savedAt : 0,
+            weather: base && base.weather ? base.weather : null,
+            news: Object.assign({}, base && base.news ? base.news : {}),
+            stocks: base && base.stocks ? base.stocks : null,
+          };
+          if (patch && patch.weather && patch.weather.data) {
+            next.weather = { key: patch.weather.key, data: patch.weather.data };
+          }
+          if (patch && patch.news) {
+            Object.keys(patch.news).forEach(function (tab) {
+              next.news[tab] = patch.news[tab];
+            });
+          }
+          if (patch && patch.stocks) next.stocks = patch.stocks;
+          pruneNews(next.news);
+          return next;
+        }
+
+        /* 栏目太多时丢掉最旧的那个，缓存不会无限增长。 */
+        function pruneNews(news) {
+          var tabs = Object.keys(news);
+          if (tabs.length <= CACHE_MAX_NEWS_TABS) return;
+          tabs.sort(function (a, b) {
+            var av = news[a] && news[a].updatedAt ? Date.parse(news[a].updatedAt) : 0;
+            var bv = news[b] && news[b].updatedAt ? Date.parse(news[b].updatedAt) : 0;
+            if (av === bv) return a < b ? -1 : 1;
+            return av - bv;
+          });
+          while (tabs.length > CACHE_MAX_NEWS_TABS) {
+            delete news[tabs.shift()];
+          }
+        }
+
+        root.WNB_CACHE = {
+          CACHE_MAX_AGE_MS: CACHE_MAX_AGE_MS,
+          CACHE_MAX_NEWS_TABS: CACHE_MAX_NEWS_TABS,
+          weatherKey: weatherKey,
+          parseCache: parseCache,
+          ageMs: ageMs,
+          describeAge: describeAge,
+          isUsable: isUsable,
+          pickWeather: pickWeather,
+          pickNews: pickNews,
+          pickStocks: pickStocks,
+          mergeEntry: mergeEntry,
+        };
+      })(typeof globalThis !== 'undefined' ? globalThis : this);
+    </script>
+
     <script>
       (function () {
         'use strict';
@@ -1808,6 +1982,7 @@
 
         var VIEW_KEY = 'weather-news-board:view:v1';
         var THEME_KEY = 'weather-news-board:theme';
+        var CACHE_KEY = 'weather-news-board:cache:v1';
 
         var state = {
           tab: 'headlines',
@@ -1833,6 +2008,7 @@
         var el = {
           brandSub: document.getElementById('brand-sub'),
           startupChip: document.getElementById('startup-chip'),
+          cacheChip: document.getElementById('cache-chip'),
           autoRefresh: document.getElementById('auto-refresh'),
           refreshInterval: document.getElementById('refresh-interval'),
           refreshBtn: document.getElementById('refresh-btn'),
@@ -2484,6 +2660,8 @@
                 state.candidates = payload.data.candidates || [];
                 if (typeof payload.data.index === 'number') state.pick = payload.data.index;
                 state.weatherStale = Boolean(payload.stale);
+                cacheState.weather = false;
+                writeCache({ weather: { key: cacheWeatherKey(), data: state.weather } });
               } else {
                 state.weather = null;
                 state.weatherStale = true;
@@ -2491,7 +2669,14 @@
               renderWeather();
             })
             .catch(function () {
-              state.weather = null;
+              /* 服务没起来时：画面上还没有数据才用上次取到的顶着，
+                 已经有数据就继续留着，别用旧的盖掉刚拿到的。 */
+              var fallback = WNB_CACHE.pickWeather(cacheEntry, cacheWeatherKey());
+              if (!state.weather && fallback) {
+                state.weather = fallback;
+                state.candidates = fallback.candidates || state.candidates;
+                cacheState.weather = true;
+              }
               state.weatherStale = true;
               renderWeather();
             });
@@ -2612,10 +2797,17 @@
               state.news = payload.data;
               state.newsStale = Boolean(payload.stale);
               state.newsUpdatedAt = payload.updatedAt || (payload.data && payload.data.updatedAt) || null;
+              cacheState.news = false;
+              if (state.news) writeCache(newsPatch(state.tab, state.news, state.newsUpdatedAt));
               renderNews();
             })
             .catch(function () {
-              state.news = null;
+              var fallback = WNB_CACHE.pickNews(cacheEntry, state.tab);
+              if (!state.news && fallback) {
+                state.news = fallback.data;
+                state.newsUpdatedAt = fallback.updatedAt;
+                cacheState.news = true;
+              }
               state.newsStale = true;
               renderNews();
             });
@@ -2816,9 +3008,24 @@
               state.watchlist = payload.watchlist || [];
               state.stocks = payload.stocks || [];
               state.stocksUpdatedAt = payload.updatedAt || null;
+              cacheState.stocks = false;
+              writeCache({
+                stocks: {
+                  items: state.stocks,
+                  watchlist: state.watchlist,
+                  updatedAt: state.stocksUpdatedAt,
+                },
+              });
               renderStocks();
             })
             .catch(function () {
+              var fallback = WNB_CACHE.pickStocks(cacheEntry);
+              if (!state.stocks.length && !state.watchlist.length && fallback) {
+                state.stocks = fallback.items || [];
+                state.watchlist = fallback.watchlist || [];
+                state.stocksUpdatedAt = fallback.updatedAt;
+                cacheState.stocks = true;
+              }
               renderStocks();
             });
         }
@@ -2831,6 +3038,13 @@
               state.watchlist = payload.watchlist || [];
               state.stocks = payload.stocks || [];
               state.stocksUpdatedAt = new Date().toISOString();
+              writeCache({
+                stocks: {
+                  items: state.stocks,
+                  watchlist: state.watchlist,
+                  updatedAt: state.stocksUpdatedAt,
+                },
+              });
               renderStocks();
               showToast(payload.message || '已更新');
               return true;
@@ -3546,13 +3760,98 @@
           if (state.weather) parts.push('天气已更新');
           if (state.news) parts.push('新闻已更新');
           if (state.stocks.length) parts.push('行情已更新');
-          if (state.weatherStale || state.newsStale) {
+          var cached = [];
+          if (cacheState.weather) cached.push('天气');
+          if (cacheState.news) cached.push('新闻');
+          if (cacheState.stocks) cached.push('行情');
+          if (cached.length) {
+            el.brandSub.textContent = cached.join('、') + '显示的是上次取到的数据';
+          } else if (state.weatherStale || state.newsStale) {
             el.brandSub.textContent = '部分来源异常，已保留上一次数据';
           } else if (parts.length) {
             el.brandSub.textContent = parts.join(' · ');
           } else {
             el.brandSub.textContent = '正在加载…';
           }
+          updateCacheChip();
+        }
+
+        /* ================= 缓存优先渲染 =================
+           看板常常挂在屏幕一侧，服务可能刚被宿主停掉，或者正在启动。
+           页面先把上一次取到的数据画出来，再去取新的：服务在的时候很快被新数据
+           覆盖，服务不在的时候至少还有画面，并且明确标出这份数据是什么时候的。 */
+        var cacheEntry = null;
+        var cacheState = { weather: false, news: false, stocks: false };
+
+        function cacheWeatherKey() {
+          return WNB_CACHE.weatherKey(state.city, state.pick);
+        }
+
+        function readCache() {
+          var raw = null;
+          try {
+            raw = localStorage.getItem(CACHE_KEY);
+          } catch (error) {
+            return null;
+          }
+          var entry = WNB_CACHE.parseCache(raw);
+          if (!entry) return null;
+          if (!WNB_CACHE.isUsable(entry, Date.now())) return null;
+          return entry;
+        }
+
+        function writeCache(patch) {
+          try {
+            cacheEntry = WNB_CACHE.mergeEntry(cacheEntry, patch, Date.now());
+            localStorage.setItem(CACHE_KEY, JSON.stringify(cacheEntry));
+          } catch (error) {
+            /* 缓存写不进去不影响看板本身。 */
+          }
+        }
+
+        function newsPatch(tab, data, updatedAt) {
+          var patch = {};
+          patch[tab] = { data: data, updatedAt: updatedAt || null };
+          return { news: patch };
+        }
+
+        /* 页面一打开就把上次的数据画出来。 */
+        function applyCache() {
+          cacheEntry = readCache();
+          if (!cacheEntry) return;
+          var weather = WNB_CACHE.pickWeather(cacheEntry, cacheWeatherKey());
+          if (weather) {
+            state.weather = weather;
+            state.candidates = weather.candidates || [];
+            cacheState.weather = true;
+          }
+          var news = WNB_CACHE.pickNews(cacheEntry, state.tab);
+          if (news) {
+            state.news = news.data;
+            state.newsUpdatedAt = news.updatedAt;
+            cacheState.news = true;
+          }
+          var stocks = WNB_CACHE.pickStocks(cacheEntry);
+          if (stocks) {
+            state.stocks = stocks.items || [];
+            state.watchlist = stocks.watchlist || [];
+            state.stocksUpdatedAt = stocks.updatedAt;
+            cacheState.stocks = true;
+          }
+        }
+
+        /* 画面上的数据有多少来自缓存：有就标出来，让人知道看到的是什么时候的数据。 */
+        function updateCacheChip() {
+          var chip = el.cacheChip;
+          if (!chip) return;
+          var cached = cacheState.weather || cacheState.news || cacheState.stocks;
+          if (!cached || !cacheEntry) {
+            chip.hidden = true;
+            return;
+          }
+          var age = WNB_CACHE.ageMs(cacheEntry, Date.now());
+          chip.textContent = '缓存 · ' + (WNB_CACHE.describeAge(age) || '稍早');
+          chip.hidden = false;
         }
 
         /* ================= 定时刷新 ================= */
@@ -3928,9 +4227,12 @@
         applyTheme();
         renderTabs();
         syncControls();
+        /* 先把上次取到的数据画出来，再去取新的。 */
+        applyCache();
         renderWeather();
         renderNews();
         renderStocks();
+        updateCacheChip();
 
         /* 页面刚加载时给运行时留一段启动宽限期 */
         startupGraceUntil = Date.now() + 45000;
@@ -3943,6 +4245,9 @@
           updateBrandStatus();
           scheduleQuotes();
         });
+
+        /* 缓存提示上的"多久之前"要跟着时间走。 */
+        setInterval(updateCacheChip, 30000);
       })();
     </script>
   </body>

@@ -20,6 +20,9 @@
   涨跌幅相同的条目保持彼此的先后。
 - **新闻** —— 六个栏目：要闻、时政、科技、财经、热榜（今日头条）、知乎日报。顶栏的刷新按钮会立刻重取当前
   栏目，跳过服务端 60 秒的缓存。
+- **缓存优先渲染** —— 页面先把上一次取到的数据画出来，再去问服务要新的。挂在工作窗口旁边的面板因此一打开
+  就有内容，而不是在服务启动期间空着卡片；服务整个不在时，那份数据也继续留在屏幕上。画面上是缓存数据
+  时，顶栏会标出「缓存 · 多久之前」，一眼就知道这些数字是什么时候的；实时数据一到，这个标记就消失。
 
 贵金属一律以**人民币 / 克**显示。原始的美元 / 盎司报价和换算所用汇率放在该行的悬停提示里，
 方便和来源数值对照。
@@ -161,14 +164,19 @@ node --test "plugins/lixiangroir-ideal/weather-news-board/tests/*.test.mjs"
   在自选股文件里读到了新顺序；已经是涨幅序时再点一次「涨幅」，确认顺序没动、也没有多发请求，
   只是提示了一声；重启 Mini App，确认排好的顺序按离开时的样子回来，随后把自选股恢复成原来的顺序。
   控制台 0 error / 0 warn，网络无失败请求。
+- 缓存的客户端验收：打开页面，确认实时请求还在路上时看板已经是上一次的数据，顶栏标着「缓存 · 刚刚」；
+  确认实时数据到达后标记消失、状态行回到「天气已更新 · 新闻已更新 · 行情已更新」；在页面里断掉连接，
+  确认数据仍留在屏幕上、顶栏依次倒计时重试、之后提示「服务未就绪」，新闻角标变成「来源异常」；
+  恢复连接后确认看板自行回到实时数据；切换新闻栏目，确认两个栏目分别存在缓存里。
 - 未验证：百度热榜兜底与新浪 / 腾讯行情备源只针对其接口单独做过直连验证，因为主源一直可用，
   运行时并未真正走到兜底分支。
 - 包内自测在 `tests/`：`layout.test.mjs` 管布局算法，`security-aliases.test.mjs` 管指数与 ETF
   名称，`security-index.test.mjs` 管名称搜索，`watchlist-order.test.mjs` 管排序校验，
-  `news-filter.test.mjs` 管新闻筛选，`stock-sort.test.mjs` 管按涨跌幅排序，用 Node 自带的
+  `news-filter.test.mjs` 管新闻筛选，`stock-sort.test.mjs` 管按涨跌幅排序，`cache.test.mjs` 管缓存
+  规则，用 Node 自带的
   测试运行器执行：
   `node --test "plugins/lixiangroir-ideal/weather-news-board/tests/*.test.mjs"`，
-  共 82 个用例，在 Node.js 24.16.0 上全部通过。仓库的 `npm run check` 只跑仓库自带的测试，
+  共 101 个用例，在 Node.js 24.16.0 上全部通过。仓库的 `npm run check` 只跑仓库自带的测试，
   这条命令需要单独执行。
 - 本包未声明 `agentAccess`、`toolAccess`、`deviceAccess`、`hostAccess` 与 `surface.window`，
   因此除基础 Mini App 运行时外没有更高的客户端版本要求。
@@ -180,8 +188,11 @@ node --test "plugins/lixiangroir-ideal/weather-news-board/tests/*.test.mjs"
   采用「先写临时文件再改名」
   的原子写法。该目录位置由宿主决定，插件不感知。`security-index.json` 存的是名称搜索查过的名字——
   只有代码、市场与名称三项——查到新的就整体重写。
-- **浏览器存储** —— `localStorage` 只保存视图偏好：当前新闻栏目、新闻筛选词、两个刷新间隔、
-  当前城市、浅色 / 深色主题，以及逐张卡片拖动得到的宽与高。不存放任何行情或文章数据。
+- **浏览器存储** —— `localStorage` 保存视图偏好（当前新闻栏目、新闻筛选词、两个刷新间隔、当前城市、
+  浅色 / 深色主题，以及逐张卡片拖动得到的宽与高），以及 `weather-news-board:cache:v1` 下的
+  一份缓存。缓存里放的是服务最后一次返回的内容——当前城市的天气、打开过的新闻栏目、以及带行情的
+  自选股——好让页面能在服务应答之前先把画面画出来。每次成功取数都会覆盖它，超过七天就不再采用，
+  最多留四个新闻栏目。它只待在这个面板的浏览器配置里，不会被发送到别处。
 - **网络主机**（全部为 Node 侧发起的只读 HTTPS 出站请求）：`wttr.in`、
   `geocoding-api.open-meteo.com`、`www.chinanews.com.cn`、`www.ithome.com`、`sspai.com`、
   `www.yicai.com`、`www.toutiao.com`、`top.baidu.com`、`news-at.zhihu.com`、
