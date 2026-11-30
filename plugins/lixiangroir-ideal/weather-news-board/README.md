@@ -21,6 +21,10 @@ switchable news columns in one dashboard page.
   entries that mention the words you typed. Words separated by spaces are combined with "or", the
   match covers the title, the summary and the source, and it does not care about case. The field is
   a view preference, so the filter is still there after a reload.
+- **一键按涨跌幅排序** — two buttons above the watchlist sort the entries by what they did today:
+  **涨幅** puts the biggest gainers first, **跌幅** puts the biggest losers first. The new order is
+  written to the watchlist file like a dragged order, so it survives a reload. An entry whose quote
+  is unavailable is put at the end, and entries with the same change keep their relative order.
 - **新闻** — six tabs: 要闻, 时政, 科技, 财经, 热榜 (Toutiao hot board) and 知乎日报. The refresh
   button in the top bar re-fetches the selected column right away, skipping the 60-second server
   cache.
@@ -88,6 +92,13 @@ does not reliably deliver those; the move, the release and the cancel listeners 
 the drag keeps following the pointer when it leaves the card. If the server refuses the new order,
 the list is rendered again from the order the server still holds, so the board and the stored
 watchlist cannot drift apart.
+
+The one-click sort reuses that same route: the entries are ordered in the page by their change
+percentage and the result is sent as the new order, so nothing on the server had to change for it.
+Entries whose quote is unavailable carry no change percentage and are put at the end; entries with
+the same change keep the order they had, so one click never shuffles the list around. The comparison
+rules live in their own `<script id="wnb-stock-sort">` block, and `tests/stock-sort.test.mjs` takes
+that block apart and runs it under Node's built-in test runner, like the layout and the filter.
 
 The news filter runs entirely in the page. The column is fetched exactly as before and the filter
 only decides which of those entries are shown, so it never asks the upstream for less and never
@@ -203,16 +214,22 @@ against a fixed allow list on the server; anything else is rejected.
   anthropic and ANTHROPIC returned the same two entries, so the match does not care about case; the
   same filter worked on the 热榜 column, whose entries have no summary and are matched on their
   title alone; the Mini App was restarted and the filter, the column and the counter all came back
-  the way they were left; Console showed
+  the way they were left; with 上证指数 at +1.89 %, 伦敦金 at +0.01 %, 工商银行 at -1.10 %, 中科软 at
+  +1.70 % and 罗莱生活 at +2.47 %, the 涨幅 button put them in exactly that descending order and the
+  跌幅 button in exactly the reverse one; both requests answered 200 and the new order was in the
+  watchlist file afterwards; pressing 涨幅 again on an already sorted list left the order alone and
+  said so instead of sending a request; the Mini App was restarted and the sorted order came back the
+  way it was left, and the watchlist was then put back into its original order; Console showed
   0 errors and 0 warnings; the network showed no failed requests.
 - Not verified: the Baidu hot-board fallback and the Sina/Tencent quote fallbacks were exercised
   only against their endpoints directly, because the primary sources kept succeeding and the
   fallback branches never ran in the live app.
 - The package's own self-tests live in `tests/` — `layout.test.mjs` for the layout arithmetic,
   `security-aliases.test.mjs` for the index and ETF names, `security-index.test.mjs` for the
-  name search, `watchlist-order.test.mjs` for the reorder validation, and `news-filter.test.mjs`
-  for the news filter — and run with Node's built-in test runner:
-  `node --test "plugins/lixiangroir-ideal/weather-news-board/tests/*.test.mjs"` — 68 cases, all
+  name search, `watchlist-order.test.mjs` for the reorder validation, `news-filter.test.mjs`
+  for the news filter, and `stock-sort.test.mjs` for the change-percentage sort — and run with
+  Node's built-in test runner:
+  `node --test "plugins/lixiangroir-ideal/weather-news-board/tests/*.test.mjs"` — 82 cases, all
   passing on Node.js 24.16.0. The repository's `npm run check` only runs the repository's own
   tests, so this command has to be run separately.
 - The package declares no `agentAccess`, `toolAccess`, `deviceAccess`, `hostAccess`, or
