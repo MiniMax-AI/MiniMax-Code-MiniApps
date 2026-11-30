@@ -12,6 +12,9 @@
 - **拖动排序** —— 每条自选股左上角都有一个握把手柄，按住拖动就能把它挪到别的位置，两栏窄栏都
   适用。手柄本身是一个真正的按钮，获得焦点后用上下方向键也能上下移动。新顺序会写进自选股文件，
   刷新和重启之后仍然保持。
+- **新闻关键词筛选** —— 新闻栏目标签下面有一个筛选框，输入的词命中之后，当前栏目里只留下提到
+  这些词的条目。用空格分开的多个词按「或」匹配，标题、摘要与来源名都参与匹配，大小写不敏感。
+  筛选词属于视图偏好，刷新之后依然在。
 - **新闻** —— 六个栏目：要闻、时政、科技、财经、热榜（今日头条）、知乎日报。顶栏的刷新按钮会立刻重取当前
   栏目，跳过服务端 60 秒的缓存。
 
@@ -57,6 +60,10 @@
 用 pointer 事件自己实现，不依赖 HTML5 拖放——Mini App 运行的那个嵌入面板里，HTML5 拖放的事件并不可靠；
 移动、松手与取消的监听都挂在 window 上，指针离开卡片后依然跟得上。服务端若是不接受这个顺序，列表会
 按服务端仍然持有的顺序重画一遍，界面与存下来的自选股不会对不上。
+
+新闻筛选完全在页面里完成：栏目照旧抓取，筛选只决定其中哪些条目显示出来，因此既不会让上游少给，
+也不会让它多答一次。匹配规则单独放在 `<script id="wnb-news-filter">` 这一段里，
+`tests/news-filter.test.mjs` 把这一段原样取出来，用 Node 自带的测试运行器跑一遍——和布局算法一样，改规则不必先打开应用就能验证，测试与应用也不会走偏。
 
 宽度上的算术与 DOM 是分开的：客户端把纯函数放在 `<script id="wnb-layout">` 这一段里，
 `tests/layout.test.mjs` 把这一段原样取出来，用 Node 自带的测试运行器跑一遍。列数断点、同一行的
@@ -126,14 +133,21 @@ node --test "plugins/lixiangroir-ideal/weather-news-board/tests/*.test.mjs"
   200、随后在自选股文件里读到了新顺序；再用聚焦把手上的方向键把一条往下挪一位，确认条目确实移动、
   列表重画之后焦点仍留在同一个把手上、请求同样返回 200；重启 Mini App，确认顺序按离开时的样子回来；
   随后把自选股恢复成原来的顺序。
+  在新闻筛选框里输入「A股」，确认只剩提到它的那一条，计数显示「1 / 30 条」；用空格分开的两个词
+  按「或」匹配，返回三条，其中一条是靠摘要而不是标题命中的；输入一个谁也匹配不上的词，确认显示
+  「没有匹配「…」的新闻」而不是空白列表，计数为「0 / 30 条」；点清除按钮恢复全部三十条、计数消失；
+  切到「科技」栏目，筛选继续生效并按新栏目重新计数（「14 / 70 条」）；anthropic 与 ANTHROPIC
+  返回同样的两条，确认匹配不区分大小写；热榜栏目同样能筛（热榜条目没有摘要，只按标题匹配）；
+  重启 Mini App，确认筛选词、栏目与计数都按离开时的样子回来。
   控制台 0 error / 0 warn，网络无失败请求。
 - 未验证：百度热榜兜底与新浪 / 腾讯行情备源只针对其接口单独做过直连验证，因为主源一直可用，
   运行时并未真正走到兜底分支。
 - 包内自测在 `tests/`：`layout.test.mjs` 管布局算法，`security-aliases.test.mjs` 管指数与 ETF
-  名称，`security-index.test.mjs` 管名称搜索，`watchlist-order.test.mjs` 管排序校验，用 Node 自带的
+  名称，`security-index.test.mjs` 管名称搜索，`watchlist-order.test.mjs` 管排序校验，
+  `news-filter.test.mjs` 管新闻筛选，用 Node 自带的
   测试运行器执行：
   `node --test "plugins/lixiangroir-ideal/weather-news-board/tests/*.test.mjs"`，
-  共 49 个用例，在 Node.js 24.16.0 上全部通过。仓库的 `npm run check` 只跑仓库自带的测试，
+  共 68 个用例，在 Node.js 24.16.0 上全部通过。仓库的 `npm run check` 只跑仓库自带的测试，
   这条命令需要单独执行。
 - 本包未声明 `agentAccess`、`toolAccess`、`deviceAccess`、`hostAccess` 与 `surface.window`，
   因此除基础 Mini App 运行时外没有更高的客户端版本要求。
@@ -145,8 +159,8 @@ node --test "plugins/lixiangroir-ideal/weather-news-board/tests/*.test.mjs"
   采用「先写临时文件再改名」
   的原子写法。该目录位置由宿主决定，插件不感知。`security-index.json` 存的是名称搜索查过的名字——
   只有代码、市场与名称三项——查到新的就整体重写。
-- **浏览器存储** —— `localStorage` 只保存视图偏好：当前新闻栏目、两个刷新间隔、当前城市、浅色 /
-  深色主题，以及逐张卡片拖动得到的宽与高。不存放任何行情或文章数据。
+- **浏览器存储** —— `localStorage` 只保存视图偏好：当前新闻栏目、新闻筛选词、两个刷新间隔、
+  当前城市、浅色 / 深色主题，以及逐张卡片拖动得到的宽与高。不存放任何行情或文章数据。
 - **网络主机**（全部为 Node 侧发起的只读 HTTPS 出站请求）：`wttr.in`、
   `geocoding-api.open-meteo.com`、`www.chinanews.com.cn`、`www.ithome.com`、`sspai.com`、
   `www.yicai.com`、`www.toutiao.com`、`top.baidu.com`、`news-at.zhihu.com`、

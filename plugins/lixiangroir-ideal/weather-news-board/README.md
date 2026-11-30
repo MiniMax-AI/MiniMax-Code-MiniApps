@@ -17,6 +17,10 @@ switchable news columns in one dashboard page.
   the entry to another place in the list, in the two-column grid as well as in the narrow one. The
   handle is a real button, so with it focused the arrow keys move the entry up and down. The new
   order is written to the watchlist file, so it survives a reload and a restart.
+- **新闻关键词筛选** — a filter field under the news tabs narrows the current column down to the
+  entries that mention the words you typed. Words separated by spaces are combined with "or", the
+  match covers the title, the summary and the source, and it does not care about case. The field is
+  a view preference, so the filter is still there after a reload.
 - **新闻** — six tabs: 要闻, 时政, 科技, 财经, 热榜 (Toutiao hot board) and 知乎日报. The refresh
   button in the top bar re-fetches the selected column right away, skipping the 60-second server
   cache.
@@ -84,6 +88,13 @@ does not reliably deliver those; the move, the release and the cancel listeners 
 the drag keeps following the pointer when it leaves the card. If the server refuses the new order,
 the list is rendered again from the order the server still holds, so the board and the stored
 watchlist cannot drift apart.
+
+The news filter runs entirely in the page. The column is fetched exactly as before and the filter
+only decides which of those entries are shown, so it never asks the upstream for less and never
+makes it answer more often. The matching rules live in their own `<script id="wnb-news-filter">`
+block, and `tests/news-filter.test.mjs` takes that block apart and runs it under Node's built-in
+test runner, the same way the layout arithmetic is tested — so the rules can be checked without
+opening the app, and the tests cannot drift away from the code that runs.
 
 The width arithmetic is kept apart from the DOM: the client carries the pure functions in a
 `<script id="wnb-layout">` block, and `tests/layout.test.mjs` takes that block apart and runs it
@@ -183,16 +194,25 @@ against a fixed allow list on the server; anything else is rejected.
   on the focused handle and confirmed that it moved, that the focus stayed on that handle after the
   list was rendered again, and that the request answered 200 as well; restarted the Mini App and
   confirmed that the order came back the way it was left; put the watchlist back into its original
-  order afterwards; Console showed
+  order afterwards; typed A股 into the news filter and confirmed that the one entry mentioning it
+  stayed, the counter reading 1 / 30 条; two words separated by a space are combined with "or" and
+  returned three entries, one of which matched through its summary rather than its title; a word
+  that matches nothing produced the 没有匹配「…」的新闻 notice and a counter of 0 / 30 条 instead of
+  an empty list; the clear button brought all thirty entries back and the counter disappeared;
+  switching to the 科技 column kept the filter and recounted it against that column (14 / 70 条);
+  anthropic and ANTHROPIC returned the same two entries, so the match does not care about case; the
+  same filter worked on the 热榜 column, whose entries have no summary and are matched on their
+  title alone; the Mini App was restarted and the filter, the column and the counter all came back
+  the way they were left; Console showed
   0 errors and 0 warnings; the network showed no failed requests.
 - Not verified: the Baidu hot-board fallback and the Sina/Tencent quote fallbacks were exercised
   only against their endpoints directly, because the primary sources kept succeeding and the
   fallback branches never ran in the live app.
 - The package's own self-tests live in `tests/` — `layout.test.mjs` for the layout arithmetic,
   `security-aliases.test.mjs` for the index and ETF names, `security-index.test.mjs` for the
-  name search, and `watchlist-order.test.mjs` for the reorder validation — and run with Node's
-  built-in test runner:
-  `node --test "plugins/lixiangroir-ideal/weather-news-board/tests/*.test.mjs"` — 49 cases, all
+  name search, `watchlist-order.test.mjs` for the reorder validation, and `news-filter.test.mjs`
+  for the news filter — and run with Node's built-in test runner:
+  `node --test "plugins/lixiangroir-ideal/weather-news-board/tests/*.test.mjs"` — 68 cases, all
   passing on Node.js 24.16.0. The repository's `npm run check` only runs the repository's own
   tests, so this command has to be run separately.
 - The package declares no `agentAccess`, `toolAccess`, `deviceAccess`, `hostAccess`, or
@@ -206,9 +226,9 @@ against a fixed allow list on the server; anything else is rejected.
   `context.dataDir`, written atomically (temporary file plus rename). The directory location is
   opaque and chosen by the Host. `security-index.json` holds the names the name search has looked
   up so far — code, exchange and name only — and is rewritten as new names come in.
-- **Browser storage** — `localStorage` holds view preferences only: the selected news tab, the two
-  refresh intervals, the current city, the light/dark theme, and the per-card width and height that
-  were dragged. No market or article data is stored there.
+- **Browser storage** — `localStorage` holds view preferences only: the selected news tab, the news
+  filter keywords, the two refresh intervals, the current city, the light/dark theme, and the
+  per-card width and height that were dragged. No market or article data is stored there.
 - **Network hosts** (all read-only, outbound HTTPS from the Node service):
   `wttr.in`, `geocoding-api.open-meteo.com`, `www.chinanews.com.cn`, `www.ithome.com`,
   `sspai.com`, `www.yicai.com`, `www.toutiao.com`, `top.baidu.com`, `news-at.zhihu.com`,

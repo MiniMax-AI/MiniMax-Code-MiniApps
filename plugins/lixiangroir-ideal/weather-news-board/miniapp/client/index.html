@@ -859,6 +859,74 @@
         font-weight: 500;
         box-shadow: 0 1px 2px rgb(10 10 10 / 8%);
       }
+      /* ---------- 新闻筛选 ---------- */
+      .news-filter {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin-bottom: 8px;
+      }
+      .news-filter-input {
+        flex: 1 1 auto;
+        min-width: 0;
+        height: 28px;
+        padding: 0 8px;
+        border-radius: 8px;
+        border: 1px solid var(--mcode-border);
+        background: var(--mcode-surface-muted);
+        color: var(--mcode-text);
+        font: inherit;
+        font-size: 12.5px;
+      }
+      .news-filter-input::placeholder {
+        color: var(--mcode-text-subtle);
+      }
+      .news-filter-input:focus-visible {
+        outline: 2px solid var(--mcode-accent);
+        outline-offset: 1px;
+        border-color: var(--mcode-border-strong);
+      }
+      /* 清除按钮由页面自己画，不需要浏览器自带的那一个。 */
+      .news-filter-input::-webkit-search-cancel-button {
+        -webkit-appearance: none;
+        appearance: none;
+      }
+      .news-filter-clear {
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 26px;
+        height: 26px;
+        padding: 0;
+        border: none;
+        border-radius: 8px;
+        background: transparent;
+        color: var(--mcode-text-muted);
+        cursor: pointer;
+      }
+      .news-filter-clear[hidden] {
+        display: none;
+      }
+      .news-filter-clear:hover {
+        background: var(--mcode-surface-muted);
+        color: var(--mcode-text);
+      }
+      .news-filter-clear:focus-visible {
+        outline: 2px solid var(--mcode-accent);
+        outline-offset: 1px;
+      }
+      .news-filter-clear svg {
+        width: 12px;
+        height: 12px;
+      }
+      .news-filter-count {
+        flex: none;
+        font-size: 11.5px;
+        color: var(--mcode-text-muted);
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
       .news-status {
         display: flex;
         align-items: center;
@@ -1373,6 +1441,15 @@
             </div>
           </div>
           <div class="news-tabs" role="tablist" aria-label="新闻栏目" id="news-tabs"></div>
+          <div class="news-filter">
+            <input type="search" id="news-filter" class="news-filter-input" placeholder="按关键词筛选标题与摘要" aria-label="按关键词筛选新闻" autocomplete="off" spellcheck="false" />
+            <button class="news-filter-clear" type="button" id="news-filter-clear" aria-label="清除关键词筛选" title="清除筛选" hidden>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false">
+                <path d="M6 6l12 12M18 6L6 18" />
+              </svg>
+            </button>
+            <span class="news-filter-count" id="news-filter-count" role="status" aria-live="polite"></span>
+          </div>
           <ul class="news-list" id="news-list" role="tabpanel" aria-labelledby="tab-headlines" style="margin-top: 10px"></ul>
           <button class="card-grip" type="button" aria-label="拖动调整「新闻」卡片大小，方向键微调宽高，Home 或单击恢复自适应" title="拖动调整大小，方向键微调，Home 或单击恢复自适应">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
@@ -1485,6 +1562,76 @@
       })(typeof globalThis !== 'undefined' ? globalThis : this);
     </script>
 
+    <!--
+      新闻筛选纯函数：只做匹配，不碰 DOM。
+      tests/news-filter.test.mjs 会把这一段原样取出来在 Node 里跑，
+      所以这里不能出现 document / window 之类的浏览器 API。
+    -->
+    <script id="wnb-news-filter">
+      (function (root) {
+        'use strict';
+
+        /* 把输入框里的文字拆成关键词：空白与中英文逗号、分号、顿号都算分隔符。 */
+        function parseFilterQuery(text) {
+          if (typeof text !== 'string') return [];
+          var parts = text.split(/[\s,，;；、]+/);
+          var seen = Object.create(null);
+          var words = [];
+          for (var i = 0; i < parts.length; i += 1) {
+            var word = parts[i].trim();
+            if (!word) continue;
+            var key = word.toLowerCase();
+            if (seen[key]) continue;
+            seen[key] = true;
+            words.push(word);
+          }
+          return words;
+        }
+
+        /* 参与匹配的文本：标题、摘要、来源名。热榜条目没有摘要，就只剩标题。 */
+        function filterHaystack(item) {
+          if (!item || typeof item !== 'object') return '';
+          var parts = [item.title, item.description, item.source];
+          var text = '';
+          for (var i = 0; i < parts.length; i += 1) {
+            if (typeof parts[i] === 'string' && parts[i]) text += ' ' + parts[i];
+          }
+          return text.toLowerCase();
+        }
+
+        /* 多个关键词是"或"的关系：命中任意一个就算匹配。大小写不敏感。 */
+        function matchesFilter(haystack, keywords) {
+          if (!keywords || !keywords.length) return true;
+          var text = typeof haystack === 'string' ? haystack.toLowerCase() : '';
+          for (var i = 0; i < keywords.length; i += 1) {
+            var word = String(keywords[i] ?? '').toLowerCase();
+            if (!word) continue;
+            if (text.indexOf(word) !== -1) return true;
+          }
+          return false;
+        }
+
+        /* 过滤列表；没有关键词时原样返回。 */
+        function filterNewsItems(items, keywords) {
+          var list = Array.isArray(items) ? items : [];
+          var words = Array.isArray(keywords) ? keywords : [];
+          if (!words.length) return list.slice();
+          var kept = [];
+          for (var i = 0; i < list.length; i += 1) {
+            if (matchesFilter(filterHaystack(list[i]), words)) kept.push(list[i]);
+          }
+          return kept;
+        }
+
+        root.WNB_NEWS_FILTER = {
+          parseFilterQuery: parseFilterQuery,
+          filterHaystack: filterHaystack,
+          matchesFilter: matchesFilter,
+          filterNewsItems: filterNewsItems,
+        };
+      })(typeof globalThis !== 'undefined' ? globalThis : this);
+    </script>
+
     <script>
       (function () {
         'use strict';
@@ -1567,6 +1714,7 @@
           news: null,
           newsStale: false,
           newsUpdatedAt: null,
+          newsFilter: '',
           stocks: [],
           watchlist: [],
           stocksUpdatedAt: null,
@@ -1606,6 +1754,9 @@
           newsList: document.getElementById('news-list'),
           newsUpdated: document.getElementById('news-updated'),
           newsBadge: document.getElementById('news-badge'),
+          newsFilter: document.getElementById('news-filter'),
+          newsFilterClear: document.getElementById('news-filter-clear'),
+          newsFilterCount: document.getElementById('news-filter-count'),
           toast: document.getElementById('toast'),
         };
 
@@ -1741,6 +1892,7 @@
                 quoteInterval: state.quoteInterval,
                 city: state.city,
                 pick: state.pick,
+                newsFilter: state.newsFilter,
               }),
             );
           } catch (error) {
@@ -1761,6 +1913,7 @@
               if (typeof saved.quoteInterval === 'number') state.quoteInterval = saved.quoteInterval;
               if (typeof saved.city === 'string' && saved.city) state.city = saved.city;
               if (typeof saved.pick === 'number') state.pick = saved.pick;
+              if (typeof saved.newsFilter === 'string') state.newsFilter = saved.newsFilter;
             }
           } catch (error) {
             /* 忽略解析失败 */
@@ -2254,20 +2407,28 @@
           el.newsList.setAttribute('aria-labelledby', 'tab-' + state.tab);
         }
 
+        /* 清除按钮只在真的有关键词时出现。 */
+        function syncFilterControls() {
+          el.newsFilterClear.hidden = WNB_NEWS_FILTER.parseFilterQuery(state.newsFilter).length === 0;
+        }
+
         function renderNews() {
           var data = state.news;
           var badge = el.newsBadge;
+          var keywords = WNB_NEWS_FILTER.parseFilterQuery(state.newsFilter);
           if (!data) {
             el.newsList.innerHTML = '<li class="list-empty">暂无内容，请稍后重试。</li>';
             el.newsUpdated.textContent = '更新于 --/-- --:--';
             badge.textContent = '暂无数据';
             badge.className = 'status-badge is-warn';
+            el.newsFilterCount.textContent = '';
             return;
           }
 
           var items = data.items || [];
+          var shown = WNB_NEWS_FILTER.filterNewsItems(items, keywords);
           if (state.tab === 'hot') {
-            el.newsList.innerHTML = items
+            el.newsList.innerHTML = shown
               .map(function (item) {
                 return (
                   '<li class="hot-item">' +
@@ -2287,7 +2448,7 @@
               })
               .join('');
           } else {
-            el.newsList.innerHTML = items
+            el.newsList.innerHTML = shown
               .map(function (item) {
                 var time = fmtNewsTime(item.publishedAt);
                 return (
@@ -2314,8 +2475,14 @@
 
           if (!items.length) {
             el.newsList.innerHTML = '<li class="list-empty">该栏目暂时没有内容。</li>';
+          } else if (!shown.length) {
+            el.newsList.innerHTML =
+              '<li class="list-empty">没有匹配「' +
+              esc(keywords.join(' ')) +
+              '」的新闻，换个关键词或清空筛选框。</li>';
           }
 
+          el.newsFilterCount.textContent = keywords.length ? shown.length + ' / ' + items.length + ' 条' : '';
           el.newsUpdated.textContent = '更新于 ' + fmtStamp(state.newsUpdatedAt);
           if (state.newsStale) {
             badge.textContent = '来源异常';
@@ -3303,6 +3470,23 @@
           loadNews({ refresh: true }).then(updateBrandStatus);
         });
 
+        /* 关键词筛选：纯本地过滤，不额外请求上游。 */
+        el.newsFilter.addEventListener('input', function () {
+          state.newsFilter = el.newsFilter.value;
+          saveViewState();
+          syncFilterControls();
+          renderNews();
+        });
+
+        el.newsFilterClear.addEventListener('click', function () {
+          el.newsFilter.value = '';
+          state.newsFilter = '';
+          saveViewState();
+          syncFilterControls();
+          renderNews();
+          el.newsFilter.focus();
+        });
+
         el.cityForm.addEventListener('submit', function (event) {
           event.preventDefault();
           var value = el.cityInput.value.trim();
@@ -3559,6 +3743,8 @@
           el.quoteAuto.checked = state.quoteAuto;
           el.quoteInterval.value = String(state.quoteInterval);
           el.cityInput.value = state.city;
+          el.newsFilter.value = state.newsFilter;
+          syncFilterControls();
         }
 
         /* 容器宽度变化时重新排布自选股 */
