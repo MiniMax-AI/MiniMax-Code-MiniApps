@@ -83,6 +83,10 @@
       /* 布局按可用容器宽度自适应，而非视口宽度 */
       .app-shell {
         width: 100%;
+        /* shell 是 .app 的父级：容器查询对「容器自身」无效，
+           所以 .app 自己的 padding 变化必须查父级容器 */
+        container-type: inline-size;
+        container-name: shell;
       }
       .app {
         container-type: inline-size;
@@ -1179,9 +1183,43 @@
           grid-column: auto;
         }
       }
-      @container app (max-width: 559px) {
+      @container shell (max-width: 559px) {
         .app {
           padding: 14px 14px 24px;
+        }
+      }
+      /* ---------- 窄栏（堆叠）：压成扫视用的密度 ----------
+         看板是常驻在一边的面板，不是打开来用一次的工具。最常看的是股票价格，
+         所以堆叠时自选股排到最上面；天气收成「实况 + 三天预报」，逐时预报和
+         体感/湿度/风速让位；新闻只留标题流；自选股那段长说明在窄栏里是噪音。
+         宽栏（两栏、三栏）保持原来的完整形态——不为了窄栏牺牲信息。 */
+      @container app (max-width: 559px) {
+        .stocks-card {
+          order: -1;
+        }
+        .brand-sub {
+          display: none;
+        }
+        .weather-metrics,
+        .weather-hourly {
+          display: none;
+        }
+        .weather-forecast {
+          flex-direction: row;
+          gap: 6px;
+        }
+        .forecast-item {
+          flex: 1 1 0;
+          min-width: 0;
+        }
+        .forecast-item .forecast-rain {
+          display: none;
+        }
+        .news-desc {
+          display: none;
+        }
+        .hint {
+          display: none;
         }
       }
       @container tile (max-width: 190px) {

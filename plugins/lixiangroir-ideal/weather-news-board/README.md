@@ -34,6 +34,15 @@ same whether it is opened in a narrow side panel or on a wide screen. The watchl
 grid that reflows to the available width, so every entry stays on screen instead of pushing the rest
 below the fold.
 
+When the container is narrow enough that the board can only be one column, the page tightens itself
+into a scannable density on its own: the watchlist moves to the top, because a price is what is
+looked at most; the weather card keeps the current conditions and the three-day outlook but drops
+the hourly steps and the feels-like / humidity / wind row; the news column keeps the headlines and
+drops the summaries; and the long hint under the watchlist disappears. Below 560 px of panel width
+the page padding tightens as well, from 24 px to 14 px. There is no switch to flip and nothing to
+configure — the same board is a full dashboard on a wide screen and a side panel you can scan at a
+glance in a narrow one, while the two- and three-column layouts keep every element they had.
+
 Each card carries its own resize handle in its bottom-right corner. Drag it to set that one card's
 width and height: the weather card can be made narrow and short while the watchlist card stays wide,
 and every size is remembered separately. The current size is shown while dragging, the content
@@ -143,7 +152,12 @@ against a fixed allow list on the server; anything else is rejected.
   container queries at 420 px, 640 px, 1100 px, and 1440 px container widths and confirmed the
   dashboard reflows from one column to two to three, that every watchlist entry stays inside its
   card, that no width produces horizontal overflow, and that the watchlist packs into as many
-  columns as the available width allows; measured a height difference of 0 px between the weather
+  columns as the available width allows; repeated the check at 320 px, 400 px, 560 px and 900 px of
+  panel width to cover the compact mode and confirmed that the watchlist moves to the top, that the
+  hourly steps and the feels-like / humidity / wind row are gone, that the news summaries and the
+  hint under the watchlist are dropped, and that the page padding tightens from 24 px to 14 px below
+  560 px; confirmed that the wide layouts keep every element;
+  measured a height difference of 0 px between the weather
   card and the watchlist card in the two-column layout, with the hourly forecast growing and
   shrinking to the space that is actually free; confirmed the same 0 px difference in the
   three-column layout at 1100 px, where all six hourly steps stay visible; loaded a page with an
