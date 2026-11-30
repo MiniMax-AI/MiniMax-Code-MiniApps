@@ -24,6 +24,8 @@ Version **0.9.2** keeps the desktop window at its intended size while dragging b
 
 Version **0.9.3** moves the desktop pet using the Host-confirmed window position and the pointer's offset from the grab point. The page waits for each move to finish before using another pointer sample. If you release while a move is pending, the window stays at the last position accepted by the Host.
 
+Version **0.9.5** adds “潮音 · MiniMax 老师” (Chao Yin) as an optional community pet with nine animations and 16 look directions.
+
 Version **0.9.4** keeps the pet reachable when you choose **放到桌面**. It tries the saved position, then fits the window to the usable area of the screen it actually lands on. A valid position on another display stays put; when the window is taller than the available area, the pet stays at the bottom rather than being hidden below the screen.
 
 Version **0.8.1** fixes the desktop card: the title truncates to one line, only the reply scrolls, and the actions stay pinned, so a long title or reply no longer pushes 返回任务 / 打开对话 out of the card. Expanding the card also grows the window instead of squeezing the reply into one line.

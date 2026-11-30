@@ -58,4 +58,12 @@ Both running rows come from one continuous 360-degree run clip: the right-facing
 
 This pet ships the v1 layout, so it has the nine animation rows and no look directions; the player treats it accordingly, and the mouse-follow feature stays unavailable for it. The static, non-interlaced 8-bit RGBA PNG is 1536 × 1872 pixels with 57 valid cells. The packaged artwork validator decodes the actual PNG and checks every valid cell, the transparent background and the cell edges; this does not prove artistic quality or smooth motion. Model generation is not deterministic, so this atlas has no regeneration command; the PNG itself is the source. No third-party pet spritesheet was copied, and the source videos are not shipped.
 
+## Chao Yin (潮音 · MiniMax 老师)
+
+Chao Yin (octopus-chao-yin) is an optional chibi pet with black-framed glasses, waveform headphones and four tentacles beneath her skirt. This MiniMax-inspired fan character was contributed by [hhw247485038](https://github.com/hhw247485038). Copyright (c) 2026 hhw247485038. The atlas is distributed under the [MIT License](LICENSE).
+
+The art was made in November 2026 using the contributor’s three-view character sheet as a reference for OpenAI ImageGen. The generated poses were cut out, scaled to a shared character height and aligned at the feet. The right-facing run has eight gait phases, mirrored for the left-facing run. Jump frames retain their vertical lift. The layout combines 57 animation frames and 16 look directions in a static, transparent 1536 × 2288 RGBA PNG. The reference sheet and intermediate renders are omitted from the package.
+
+The artwork validator checks all 73 cells, and the service smoke test checks that the pet appears in the bundled catalog and its atlas is served. The same atlas was imported, selected and displayed in MiniMax Pet’s detached desktop window using MiniMax Code 3.1.19.232 on Windows.
+
 No externally sourced pet spritesheet is included. User-imported artwork is not part of this distribution and keeps its own license.

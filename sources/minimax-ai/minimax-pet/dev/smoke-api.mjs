@@ -16,14 +16,16 @@ const { readImageHeader, atlasVersionFromSize } = await import(resolve(packageRo
 const BUNDLED_PET = 'minimax-original';
 const MAIYATANG_PET = 'octopus-girl-v2';
 const MMX_OCTOPUS_PET = 'mmx-octopus';
+const CHAO_YIN_PET = 'octopus-chao-yin';
 // Bundled pets list in id order; the first one is the default for a fresh profile.
-const BUNDLED_PETS = [BUNDLED_PET, 'minimax-tako', MMX_OCTOPUS_PET, MAIYATANG_PET];
-// Atlas version per bundled pet. The original robot and the two v2 octopus girls ship
-// v2 (73 cells); the MMX octopus girl ships v1 (57 cells, nine animation rows).
+const BUNDLED_PETS = [BUNDLED_PET, 'minimax-tako', MMX_OCTOPUS_PET, CHAO_YIN_PET, MAIYATANG_PET];
+// Atlas version per bundled pet. The MMX octopus girl ships v1 (57 cells,
+// nine animation rows); the other pets ship v2 (73 cells).
 const BUNDLED_PET_VERSIONS = {
   [BUNDLED_PET]: 2,
   'minimax-tako': 2,
   [MMX_OCTOPUS_PET]: 1,
+  [CHAO_YIN_PET]: 2,
   [MAIYATANG_PET]: 2,
 };
 const petsRoot = join(packageRoot, 'miniapp/client/pets');
