@@ -170,15 +170,17 @@ test('the declared kinds are still accepted', async (t) => {
 test('an unknown reply mode is refused when a group is created', async (t) => {
   const { team, store } = await teamFixture(t);
   const bot = await writer(team);
-  await assert.rejects(
-    () => team.createGroup(undefined, { name: 'Crew', members: [bot.id], replyMode: 'ALL' }),
-    (error) => {
-      assert.equal(error.code, 'invalid');
-      assert.match(error.message, /admin/);
-      assert.match(error.message, /all/);
-      return true;
-    },
-  );
+  for (const replyMode of ['ALL', 'null']) {
+    await assert.rejects(
+      () => team.createGroup(undefined, { name: 'Crew', members: [bot.id], replyMode }),
+      (error) => {
+        assert.equal(error.code, 'invalid');
+        assert.match(error.message, /admin/);
+        assert.match(error.message, /all/);
+        return true;
+      },
+    );
+  }
   assert.deepEqual(store.state.groups, [], 'no group was created');
 });
 
@@ -187,7 +189,7 @@ test('a refused reply mode leaves the group with the setting it had', async (t) 
   const bot = await writer(team);
   const group = await team.createGroup(undefined, { name: 'Crew', members: [bot.id], replyMode: 'all' });
   assert.equal(group.replyMode, 'all');
-  for (const replyMode of ['ALL', 'everyone', ' all', 'Admin', '']) {
+  for (const replyMode of ['ALL', 'everyone', ' all', 'Admin', '', 'null']) {
     await assert.rejects(
       () => team.updateGroup(undefined, group.id, { replyMode }),
       (error) => { assert.equal(error.code, 'invalid', `replyMode=${JSON.stringify(replyMode)}`); return true; },

@@ -160,6 +160,7 @@ The hand-over between two Bots of a group carried the tail of the previous reply
 - The text that rides into the next Bot's prompt is cleaned of the marks a reply may not forge. The cleaning walked the text one code unit at a time, so a character that needs two units — one of the tag characters or the variation selectors in the Supplementary Multilingual Plane — was never recognised as the character that takes no space, and a mark split by one stayed a mark.
 - `</minimax-bot` followed by U+E0020 and `-context>` reached the next Bot whole: the closing tag of the block the plugin writes around the context. The words around it were kept, as they are for every other spelling.
 - The text is now walked by code point, so a character outside the Basic Multilingual Plane is read as the one character it is. The tag characters are named as well, because some of the slots in that block are not assigned in every Unicode version and are therefore not caught by the general categories.
+
 ## 0.7.40 A value that is not there is left out, not refused
 
 - The reply mode of a group and the kind of a scheduled task are checked against the values the catalogue offers, so a value that is not one of them is refused instead of quietly becoming another one. A value that is not there at all was refused too, when it arrived as null: many models write an optional field they did not fill in as null, and the call failed with "reply_mode must be one of: admin, all".
