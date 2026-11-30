@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gear Measurement Scheme Selector</title>
+  <link rel="stylesheet" href="/app.css" />
+</head>
+<body>
+  <div class="page">
+    <header class="page-head">
+      <div>
+        <h1>齿轮测量方案选型工具</h1>
+        <p>录入测量对象、目标精度、场地、环境与预算约束，系统统一整理标称精度、稳定性、技术特点与适用场景，对接触式与非接触式候选设备生成可筛选对比表，并输出主设备、场地、环境与辅助设备配置清单。</p>
+      </div>
+      <div class="head-actions">
+        <button id="btn-refresh" type="button" title="尝试抓取厂商页面最新规格，内置核实库的值不会被覆盖">
+          <span aria-hidden="true">↻</span> 在线刷新规格
+        </button>
+        <button id="btn-export-html" type="button">导出对比表 HTML</button>
+        <button id="btn-export-md" type="button">导出 Markdown</button>
+      </div>
+    </header>
+
+    <div id="global-status" class="notice" role="status" aria-live="polite">正在载入设备库…</div>
+
+    <nav class="tabs" role="tablist" aria-label="视图切换">
+      <button class="tab" role="tab" id="tab-compare" aria-selected="true" aria-controls="panel-compare">对比表</button>
+      <button class="tab" role="tab" id="tab-recommend" aria-selected="false" aria-controls="panel-recommend">方案建议</button>
+      <button class="tab" role="tab" id="tab-config" aria-selected="false" aria-controls="panel-config">配置清单</button>
+      <button class="tab" role="tab" id="tab-saved" aria-selected="false" aria-controls="panel-saved">已存方案</button>
+    </nav>
+
+    <div class="layout">
+      <aside class="card" aria-labelledby="req-title">
+        <h2 id="req-title">需求录入</h2>
+        <form id="req-form">
+          <fieldset>
+            <legend>项目与测量对象</legend>
+            <div class="field">
+              <label for="f-project">项目名称</label>
+              <input id="f-project" name="projectName" type="text" maxlength="80" />
+            </div>
+            <div class="field">
+              <label for="f-gear">测量对象</label>
+              <input id="f-gear" name="gearClass" type="text" maxlength="80" />
+            </div>
+            <div class="field">
+              <label for="f-judgement">判定类型</label>
+              <select id="f-judgement" name="judgementType"></select>
+              <p class="hint" id="judgement-hint"></p>
+            </div>
+            <div class="grid2">
+              <div class="field">
+                <label for="f-module">模数<span class="unit">mm</span></label>
+                <input id="f-module" name="moduleMm" type="number" min="0.05" max="100" step="0.1" />
+              </div>
+              <div class="field">
+                <label for="f-diameter">外径<span class="unit">mm</span></label>
+                <input id="f-diameter" name="diameterMm" type="number" min="1" max="3000" step="1" />
+              </div>
+              <div class="field">
+                <label for="f-face">齿宽<span class="unit">mm</span></label>
+                <input id="f-face" name="faceWidthMm" type="number" min="1" max="1000" step="1" />
+              </div>
+              <div class="field">
+                <label for="f-tolerance">目标允差<span class="unit">µm</span></label>
+                <input id="f-tolerance" name="toleranceUm" type="number" min="0.1" max="500" step="0.1" />
+              </div>
+              <div class="field">
+                <label for="f-volume">年产量<span class="unit">件</span></label>
+                <input id="f-volume" name="annualVolume" type="number" min="0" max="10000000" step="100" />
+              </div>
+            </div>
+            <label class="check">
+              <input id="f-final" name="needsFinalAcceptance" type="checkbox" />
+              <span>需要出具最终合格判定结论（ISO 1328-1 / AGMA）</span>
+            </label>
+          </fieldset>
+
+          <fieldset>
+            <legend>候选设备原理</legend>
+            <label class="check"><input type="checkbox" name="method" value="contact" checked /><span>接触式</span></label>
+            <label class="check"><input type="checkbox" name="method" value="non-contact" checked /><span>非接触式</span></label>
+            <label class="check"><input type="checkbox" name="method" value="hybrid" checked /><span>混合式</span></label>
+          </fieldset>
+
+          <fieldset>
+            <legend>实验室空间</legend>
+            <div class="grid2">
+              <div class="field">
+                <label for="f-len">长<span class="unit">m</span></label>
+                <input id="f-len" name="lengthM" type="number" min="1" max="100" step="0.5" />
+              </div>
+              <div class="field">
+                <label for="f-wid">宽<span class="unit">m</span></label>
+                <input id="f-wid" name="widthM" type="number" min="1" max="100" step="0.5" />
+              </div>
+              <div class="field">
+                <label for="f-hei">层高<span class="unit">m</span></label>
+                <input id="f-hei" name="heightM" type="number" min="1.5" max="30" step="0.1" />
+              </div>
+              <div class="field">
+                <label for="f-load">地坪承重<span class="unit">kg</span></label>
+                <input id="f-load" name="loadKg" type="number" min="100" max="100000" step="100" />
+              </div>
+              <div class="field">
+                <label for="f-power">供电<span class="unit">kW</span></label>
+                <input id="f-power" name="powerKw" type="number" min="0.5" max="500" step="0.5" />
+              </div>
+              <div class="field">
+                <label for="f-door">门洞净宽<span class="unit">mm</span></label>
+                <input id="f-door" name="doorWidthMm" type="number" min="300" max="5000" step="50" />
+              </div>
+            </div>
+          </fieldset>
+
+          <fieldset>
+            <legend>环境条件</legend>
+            <div class="grid2">
+              <div class="field">
+                <label for="f-temp">温度<span class="unit">°C</span></label>
+                <input id="f-temp" name="tempC" type="number" min="-10" max="60" step="0.5" />
+              </div>
+              <div class="field">
+                <label for="f-stab">温度稳定度<span class="unit">K</span></label>
+                <input id="f-stab" name="tempStabilityK" type="number" min="0.1" max="10" step="0.1" />
+              </div>
+              <div class="field">
+                <label for="f-hum">相对湿度<span class="unit">%</span></label>
+                <input id="f-hum" name="humidityPct" type="number" min="5" max="95" step="1" />
+              </div>
+              <div class="field">
+                <label for="f-vib">振动等级</label>
+                <select id="f-vib" name="vibration">
+                  <option value="低">低</option>
+                  <option value="中">中</option>
+                  <option value="高">高</option>
+                </select>
+              </div>
+            </div>
+            <div class="field">
+              <label for="f-clean">洁净度要求</label>
+              <input id="f-clean" name="cleanliness" type="text" maxlength="30" />
+            </div>
+          </fieldset>
+
+          <fieldset>
+            <legend>预算与验收指标</legend>
+            <div class="field">
+              <label for="f-budget">预算上限<span class="unit">CNY</span></label>
+              <input id="f-budget" name="amount" type="number" min="0" max="1000000000" step="10000" />
+              <p class="hint">厂商询价制、无公开报价源，报价一律标为待核实；此上限用于量级筛选。</p>
+            </div>
+            <label class="check"><input id="a-mpe" name="mpeRequired" type="checkbox" /><span>要求提供该配置 MPE 报告</span></label>
+            <label class="check"><input id="a-trace" name="requireTraceability" type="checkbox" /><span>要求量值溯源与不确定度评估</span></label>
+            <label class="check"><input id="a-grr" name="requireGrR" type="checkbox" /><span>要求 GR&R 与量值比对报告</span></label>
+            <label class="check"><input id="a-cal" name="requireThirdPartyCalibration" type="checkbox" /><span>要求第三方校准与等级证明</span></label>
+            <div class="field" style="margin-top:10px">
+              <label for="a-notes">验收补充条款</label>
+              <textarea id="a-notes" name="notes" rows="3" maxlength="400" style="width:100%;padding:8px 10px;font:inherit;border:1px solid var(--mcode-border);border-radius:var(--radius-ctl);background:var(--mcode-surface);color:var(--mcode-text)"></textarea>
+            </div>
+          </fieldset>
+
+          <div class="head-actions" style="margin-top:4px">
+            <button class="primary" id="btn-analyze" type="submit">生成方案建议</button>
+            <button id="btn-reset" type="button">恢复缺省值</button>
+          </div>
+        </form>
+      </aside>
+
+      <main>
+        <section id="panel-compare" role="tabpanel" aria-labelledby="tab-compare">
+          <div class="card" style="padding:14px 16px">
+            <div class="toolbar">
+              <div class="field grow">
+                <label for="q-search">搜索设备</label>
+                <input id="q-search" type="search" placeholder="品牌、型号或用途" />
+              </div>
+              <div class="field">
+                <label for="f-filter-role">角色</label>
+                <select id="f-filter-role">
+                  <option value="all">全部</option>
+                  <option value="primary">主设备候选</option>
+                  <option value="complementary">配套设备</option>
+                  <option value="excluded">不满足约束</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="f-filter-method">原理</label>
+                <select id="f-filter-method">
+                  <option value="all">全部</option>
+                  <option value="contact">接触式</option>
+                  <option value="non-contact">非接触式</option>
+                  <option value="hybrid">混合式</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="f-filter-grade">证据等级</label>
+                <select id="f-filter-grade">
+                  <option value="all">全部</option>
+                  <option value="verified">A/B 级已核实</option>
+                  <option value="pending">含待核实项</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="f-mode">决策模式</label>
+                <div class="segmented" role="group" aria-label="决策模式">
+                  <button type="button" id="mode-accuracy" aria-pressed="true">精度优先</button>
+                  <button type="button" id="mode-stability" aria-pressed="false">综合稳定性</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div id="compare-status" class="status" role="status" aria-live="polite" style="margin-bottom:8px"></div>
+
+          <div class="table-wrap">
+            <table id="compare-table">
+              <caption style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">齿轮测量候选设备对比表</caption>
+              <thead>
+                <tr>
+                  <th scope="col" class="sortable" data-sort="name">设备</th>
+                  <th scope="col" class="sortable" data-sort="method">测量原理</th>
+                  <th scope="col">标称精度与标准</th>
+                  <th scope="col" class="sortable" data-sort="accuracy">精度分</th>
+                  <th scope="col" class="sortable" data-sort="stability">稳定性分</th>
+                  <th scope="col" class="sortable" data-sort="fit">适配分</th>
+                  <th scope="col" class="sortable" data-sort="cost">成本分</th>
+                  <th scope="col" class="sortable" data-sort="composite">综合分</th>
+                  <th scope="col">稳定性与技术特点</th>
+                  <th scope="col">适用场景与限制</th>
+                  <th scope="col">证据</th>
+                </tr>
+              </thead>
+              <tbody id="compare-body"></tbody>
+            </table>
+          </div>
+          <p class="hint" id="compare-count" style="margin-top:8px"></p>
+        </section>
+
+        <section id="panel-recommend" role="tabpanel" aria-labelledby="tab-recommend" hidden>
+          <div class="kpi-row" id="rec-kpis"></div>
+          <div id="rec-body"></div>
+        </section>
+
+        <section id="panel-config" role="tabpanel" aria-labelledby="tab-config" hidden>
+          <div id="config-body"></div>
+        </section>
+
+        <section id="panel-saved" role="tabpanel" aria-labelledby="tab-saved" hidden>
+          <div class="card">
+            <h2>已存方案</h2>
+            <p class="hint" style="margin:0 0 10px">方案保存在本机运行数据目录，关闭页面后仍可恢复。</p>
+            <div id="saved-body"></div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <div id="dialog-root"></div>
+  <div id="toast-root" aria-live="polite"></div>
+  <script src="/app.js"></script>
+</body>
+</html>
