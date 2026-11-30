@@ -13,6 +13,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { resolveSecurityAlias } from './security-aliases.mjs';
+import { createSecurityIndexStore } from './security-index.mjs';
 
 /** @typedef {import('./miniapp-api.js').MiniAppContext} MiniAppContext */
 /** @typedef {import('./miniapp-api.js').MiniAppLifecycle} MiniAppLifecycle */
@@ -1145,10 +1146,11 @@ async function readBody(request) {
 /**
  * @param {MiniAppContext} context
  * @param {{list: () => string[], save: (next: string[]) => Promise<void>}} watchlist
+ * @param {ReturnType<typeof createSecurityIndexStore>} securityIndex
  * @param {import('node:http').IncomingMessage} request
  * @param {import('node:http').ServerResponse} response
  */
-async function handleRequest(context, watchlist, request, response) {
+async function handleRequest(context, watchlist, securityIndex, request, response) {
   const url = new URL(request.url ?? '/', 'http://miniapp.local');
   const path = url.pathname;
   const method = request.method ?? 'GET';
@@ -1251,6 +1253,17 @@ async function handleRequest(context, watchlist, request, response) {
     return;
   }
 
+  if (method === 'GET' && path === '/api/search') {
+    const query = (url.searchParams.get('q') ?? '').trim();
+    if (!query || query.length > 32) {
+      sendJson(response, 200, { ok: true, items: [] });
+      return;
+    }
+    const items = await securityIndex.search(query, 12);
+    sendJson(response, 200, { ok: true, items });
+    return;
+  }
+
   if (method === 'POST' && path === '/api/watchlist') {
     let payload;
     try {
@@ -1273,7 +1286,7 @@ async function handleRequest(context, watchlist, request, response) {
       sendJson(response, 400, {
         ok: false,
         error: 'invalid_code',
-        message: '仅支持 6 位 A 股代码、sh/sz/bj 前缀代码、指数名称或黄金、原油等预定义品种',
+        message: '仅支持 6 位 A 股代码、sh/sz/bj 前缀代码，或在输入框里输入名称后从候选中选择',
       });
       return;
     }
@@ -1324,9 +1337,14 @@ async function handleRequest(context, watchlist, request, response) {
 export async function start(context) {
   const watchlist = createWatchlistStore(context.dataDir, context);
   await watchlist.load();
+  const securityIndex = createSecurityIndexStore({
+    dataDir: context.dataDir,
+    logger: context.logger,
+    httpJson,
+  });
 
   const server = createServer((request, response) => {
-    handleRequest(context, watchlist, request, response).catch((error) => {
+    handleRequest(context, watchlist, securityIndex, request, response).catch((error) => {
       context.logger.warn('miniapp.request.failed', {});
       if (!response.headersSent) {
         sendJson(response, 500, { ok: false, error: 'invalid_code', message: '服务内部异常，请稍后重试' });

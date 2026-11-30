@@ -566,6 +566,67 @@
       .stocks-options {
         justify-content: space-between;
       }
+      .stock-suggest {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        max-height: 208px;
+        overflow-y: auto;
+        padding: 4px;
+        border: 1px solid var(--mcode-border);
+        border-radius: 12px;
+        background: var(--mcode-surface);
+        box-shadow: var(--mcode-shadow);
+      }
+      .stock-suggest[hidden] {
+        display: none;
+      }
+      .stock-suggest-item {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+        padding: 6px 8px;
+        border: 1px solid transparent;
+        border-radius: 10px;
+        background: transparent;
+        color: var(--mcode-text);
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+      }
+      .stock-suggest-item:hover,
+      .stock-suggest-item.is-active {
+        background: var(--mcode-surface-muted);
+        border-color: var(--mcode-border);
+      }
+      .stock-suggest-name {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .stock-suggest-code {
+        flex: none;
+        font-size: 12px;
+        color: var(--mcode-text-muted);
+        font-variant-numeric: tabular-nums;
+      }
+      .stock-suggest-kind {
+        flex: none;
+        font-size: 12px;
+        line-height: 18px;
+        color: var(--mcode-text-subtle);
+        border: 1px solid var(--mcode-border);
+        border-radius: 8px;
+        padding: 0 6px;
+      }
+      .stock-suggest-empty {
+        padding: 8px;
+        font-size: 12px;
+        color: var(--mcode-text-muted);
+      }
       .stock-list {
         list-style: none;
         margin: 0;
@@ -1226,9 +1287,10 @@
           </div>
           <form class="stocks-form" id="stock-form">
             <div class="stocks-row">
-              <input type="text" id="stock-input" placeholder="代码、指数或品种" aria-label="股票代码、指数或品种" autocomplete="off" />
+              <input type="text" id="stock-input" placeholder="代码或名称（可模糊搜索）" aria-label="股票代码或名称，可模糊搜索" autocomplete="off" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="stock-suggest" />
               <button class="btn btn-primary" type="submit">添加</button>
             </div>
+            <div class="stock-suggest" id="stock-suggest" role="listbox" aria-label="名称搜索候选" hidden></div>
             <div class="stocks-row stocks-options">
               <label class="switch">
                 <input type="checkbox" id="quote-auto" checked />
@@ -1245,7 +1307,7 @@
           </form>
           <ul class="stock-list" id="stock-list"></ul>
           <div class="stocks-summary" id="stocks-summary"></div>
-          <p class="hint">支持 A 股代码、指数（沪深300、科创50）与黄金、原油等国际品种，非交易时段为最近成交价。</p>
+          <p class="hint">支持 6 位 A 股代码、按名称模糊搜索（平安银行、沪深300、科创50ETF），以及黄金、原油等国际品种；非交易时段为最近成交价。</p>
           <button class="card-grip" type="button" aria-label="拖动调整「自选股」卡片大小，方向键微调宽高，Home 或单击恢复自适应" title="拖动调整大小，方向键微调，Home 或单击恢复自适应">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
               <path d="M14 4h6v6" />
@@ -1494,6 +1556,7 @@
           weatherExtra: null,
           stockForm: document.getElementById('stock-form'),
           stockInput: document.getElementById('stock-input'),
+          stockSuggest: document.getElementById('stock-suggest'),
           quoteAuto: document.getElementById('quote-auto'),
           quoteInterval: document.getElementById('quote-interval'),
           stockList: document.getElementById('stock-list'),
@@ -2318,7 +2381,7 @@
 
           if (!items.length) {
             el.stockList.innerHTML =
-              '<li class="stock-empty">还没有自选股。输入 6 位 A 股代码，或输入「黄金」「原油」等品种名称后点击「添加」。</li>';
+              '<li class="stock-empty">还没有自选股。输入 6 位 A 股代码，或直接输入名称（平安银行、沪深300）从候选里选，或输入「黄金」「原油」等国际品种。</li>';
             layoutStockList();
             renderStocksSummary();
             scheduleWeatherTune();
@@ -3033,12 +3096,197 @@
           loadWeather({ refresh: true }).then(updateBrandStatus);
         });
 
+        /* ================= 自选股名称搜索 =================
+           输入名称时向 /api/search 要候选（服务端在本地全市场索引里做模糊匹配），
+           列表支持鼠标点选和上下键 + 回车。 */
+        var suggestItems = [];
+        var suggestIndex = -1;
+        var suggestTimer = null;
+        var suggestSeq = 0;
+        var SUGGEST_KIND_TEXT = { stock: '个股', etf: 'ETF', index: '指数' };
+
+        function closeSuggest() {
+          suggestItems = [];
+          suggestIndex = -1;
+          if (el.stockSuggest) {
+            el.stockSuggest.hidden = true;
+            el.stockSuggest.innerHTML = '';
+          }
+          if (el.stockInput) el.stockInput.setAttribute('aria-expanded', 'false');
+        }
+
+        function renderSuggest(items) {
+          suggestItems = items || [];
+          suggestIndex = suggestItems.length ? 0 : -1;
+          if (!el.stockSuggest) return;
+          el.stockSuggest.innerHTML = '';
+          if (!suggestItems.length) {
+            var empty = document.createElement('div');
+            empty.className = 'stock-suggest-empty';
+            empty.textContent = '没有匹配的名称';
+            el.stockSuggest.appendChild(empty);
+            el.stockSuggest.hidden = false;
+            el.stockInput.setAttribute('aria-expanded', 'true');
+            return;
+          }
+          suggestItems.forEach(function (item, index) {
+            var button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'stock-suggest-item' + (index === 0 ? ' is-active' : '');
+            button.setAttribute('role', 'option');
+            button.setAttribute('aria-selected', index === 0 ? 'true' : 'false');
+            button.setAttribute('data-code', item.code);
+            var name = document.createElement('span');
+            name.className = 'stock-suggest-name';
+            name.textContent = item.name;
+            var code = document.createElement('span');
+            code.className = 'stock-suggest-code';
+            code.textContent = item.code.slice(2);
+            var kind = document.createElement('span');
+            kind.className = 'stock-suggest-kind';
+            kind.textContent = SUGGEST_KIND_TEXT[item.kind] || '证券';
+            button.appendChild(name);
+            button.appendChild(code);
+            button.appendChild(kind);
+            el.stockSuggest.appendChild(button);
+          });
+          el.stockSuggest.hidden = false;
+          el.stockInput.setAttribute('aria-expanded', 'true');
+        }
+
+        function moveSuggest(step) {
+          if (!suggestItems.length || !el.stockSuggest) return;
+          var next = suggestIndex + step;
+          if (next < 0) next = suggestItems.length - 1;
+          if (next >= suggestItems.length) next = 0;
+          suggestIndex = next;
+          var buttons = el.stockSuggest.querySelectorAll('.stock-suggest-item');
+          for (var i = 0; i < buttons.length; i++) {
+            var active = i === suggestIndex;
+            buttons[i].classList.toggle('is-active', active);
+            buttons[i].setAttribute('aria-selected', active ? 'true' : 'false');
+          }
+          if (buttons[suggestIndex] && buttons[suggestIndex].scrollIntoView) {
+            buttons[suggestIndex].scrollIntoView({ block: 'nearest' });
+          }
+        }
+
+        function renderSuggestHint(text) {
+          if (!el.stockSuggest) return;
+          el.stockSuggest.innerHTML = '';
+          var hint = document.createElement('div');
+          hint.className = 'stock-suggest-empty';
+          hint.textContent = text;
+          el.stockSuggest.appendChild(hint);
+          el.stockSuggest.hidden = false;
+          el.stockInput.setAttribute('aria-expanded', 'true');
+        }
+
+        function runSuggest() {
+          var value = el.stockInput.value.trim();
+          if (!value) {
+            closeSuggest();
+            return;
+          }
+          /* 代码类输入直接走原来的添加路径，不用搜名字。 */
+          if (/^(sh|sz|bj)?[0-9]{6}$/i.test(value.replace(/\s+/g, ''))) {
+            closeSuggest();
+            return;
+          }
+          var seq = ++suggestSeq;
+          /* 名称搜索要等上游回应，先给个提示。 */
+          var hintTimer = setTimeout(function () {
+            if (seq === suggestSeq && !suggestItems.length) {
+              renderSuggestHint('正在搜索名称，请稍候…');
+            }
+          }, 1200);
+          getJsonResilient('/api/search?q=' + encodeURIComponent(value))
+            .then(function (payload) {
+              if (seq !== suggestSeq) return;
+              var items = (payload && payload.items) || [];
+              if (!items.length) {
+                closeSuggest();
+                return;
+              }
+              renderSuggest(items);
+            })
+            .catch(function () {
+              if (seq !== suggestSeq) return;
+              closeSuggest();
+            })
+            .then(function () {
+              clearTimeout(hintTimer);
+            });
+        }
+
+        function pickSuggest(item) {
+          if (!item || !item.code) return;
+          closeSuggest();
+          el.stockInput.value = '';
+          mutateWatchlist('add', item.code);
+        }
+
+        el.stockInput.addEventListener('input', function () {
+          if (suggestTimer) clearTimeout(suggestTimer);
+          suggestTimer = setTimeout(runSuggest, 260);
+        });
+
+        el.stockInput.addEventListener('keydown', function (event) {
+          if (event.key === 'ArrowDown') {
+            if (suggestItems.length) {
+              event.preventDefault();
+              moveSuggest(1);
+            }
+            return;
+          }
+          if (event.key === 'ArrowUp') {
+            if (suggestItems.length) {
+              event.preventDefault();
+              moveSuggest(-1);
+            }
+            return;
+          }
+          if (event.key === 'Escape') {
+            closeSuggest();
+            return;
+          }
+          if (event.key === 'Enter' && suggestItems.length && suggestIndex >= 0) {
+            event.preventDefault();
+            pickSuggest(suggestItems[suggestIndex]);
+          }
+        });
+
+        el.stockSuggest.addEventListener('mousedown', function (event) {
+          var button = event.target.closest('.stock-suggest-item');
+          if (!button) return;
+          event.preventDefault();
+          var code = button.getAttribute('data-code');
+          var item = null;
+          for (var i = 0; i < suggestItems.length; i++) {
+            if (suggestItems[i].code === code) {
+              item = suggestItems[i];
+              break;
+            }
+          }
+          pickSuggest(item);
+        });
+
+        el.stockInput.addEventListener('blur', function () {
+          setTimeout(closeSuggest, 120);
+        });
+
         el.stockForm.addEventListener('submit', function (event) {
           event.preventDefault();
           var value = el.stockInput.value.trim();
           if (!value) return;
           mutateWatchlist('add', value).then(function (ok) {
-            if (ok) el.stockInput.value = '';
+            if (ok) {
+              el.stockInput.value = '';
+              closeSuggest();
+              return;
+            }
+            /* 服务端不认这个名字时，列出名称搜索的候选让用户挑。 */
+            if (!suggestItems.length) runSuggest();
           });
         });
 

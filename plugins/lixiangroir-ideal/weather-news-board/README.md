@@ -10,6 +10,9 @@ switchable news columns in one dashboard page.
   international symbols (gold, silver, crude oil, Bitcoin futures, SGE gold 9999). Prices refresh
   on their own interval, separately from the weather and news interval, and the card ends with a
   count of the rising, falling and unchanged entries.
+- **按名称搜索** — the watchlist input also accepts a name. Typing `银行` lists 招商银行, 平安银行
+  and the other matches; typing `沪深` puts 沪深300 first. The candidate list is picked with the
+  mouse or with the arrow keys and Enter.
 - **新闻** — six tabs: 要闻, 时政, 科技, 财经, 热榜 (Toutiao hot board) and 知乎日报. The refresh
   button in the top bar re-fetches the selected column right away, skipping the 60-second server
   cache.
@@ -55,6 +58,19 @@ service. Once the retries are used up the title bar says the service is not read
 automatic refresh picks the board up again. Adding or removing a watchlist entry is retried the
 same way, which is safe because both operations are idempotent on the server.
 
+The name search runs against the market's public search endpoint, not against a downloaded list.
+One request returns the candidates for what was typed, and the names it finds are written to
+`security-index.json` in the Host-provided data directory, so a name that was looked up before is
+matched locally and offline. Downloading the whole market list was the obvious alternative, but
+that takes close to a hundred pages of requests, and the upstream drops the connection after that
+much traffic — and once it does, the quote endpoint the dashboard itself uses stops answering as
+well. One request per search cannot do that. The upstream address is fixed: one path, a fixed set
+of query parameters, and only the code, the name and the kind of each match are kept. The user
+input is never forwarded anywhere else. A name is matched as a substring, and the candidates are
+ordered by an exact name first, then a name prefix, then a name substring, with everything else
+keeping the upstream order. When the upstream is unreachable the search falls back to the locally
+known names and the built-in index and ETF names, so the input keeps working.
+
 The width arithmetic is kept apart from the DOM: the client carries the pure functions in a
 `<script id="wnb-layout">` block, and `tests/layout.test.mjs` takes that block apart and runs it
 under Node's built-in test runner. The tests cover the column breakpoints, the per-row width
@@ -78,9 +94,10 @@ live from public sources at runtime.
 In the watchlist, add a six-digit A-share code (`600519`), a prefixed code (`sh600519`, `sz000001`,
 `bj430047`), the name of an index (`上证指数`, `沪深300`, `创业板指`, `科创50`, `中证500`, `北证50`) or
 of one of the common ETFs (`沪深300ETF`, `创业板ETF`, `科创50ETF`), or the name of a supported symbol
-(`黄金`, `伦敦金`, `黄金9999`, `白银`, `原油`, `比特币`). Index codes carry their exchange explicitly,
-because `000001` is 平安银行 in Shenzhen and 上证指数 in Shanghai. Codes are validated against a fixed
-allow list on the server; anything else is rejected.
+(`黄金`, `伦敦金`, `黄金9999`, `白银`, `原油`, `比特币`). Any other name is searched: the input then
+lists the matching securities and the one that is picked is added. Index codes carry their exchange
+explicitly, because `000001` is 平安银行 in Shenzhen and 上证指数 in Shanghai. Codes are validated
+against a fixed allow list on the server; anything else is rejected.
 
 ## Tested environment
 
@@ -138,15 +155,23 @@ allow list on the server; anything else is rejected.
   北证50 (bj899050), 沪深300ETF (sh510300), 上证50ETF (sh510050), 创业板ETF (sz159915),
   科创50ETF (sh588000), 证券ETF (sh512880) and 中概互联网ETF (sh513050) each returned a quote;
   confirmed that an unknown name is rejected with the allow-list message and that the watchlist was
-  left unchanged afterwards. Console showed 0 errors and 0
-  warnings; the network showed no failed requests.
+  left unchanged afterwards; typed 银行 into the watchlist and confirmed the candidate list came
+  back with twelve matches — 浦发银行 (sh600000), 华夏银行 (sh600015), 民生银行, 招商银行, 无锡银行
+  and the rest, with the sector result (银行Ⅱ) filtered out — that ArrowDown moved the selection to
+  华夏银行 and that Enter added it, the new row showing sh600015 with a live quote and the count
+  moving to five entries; removed that entry again and confirmed the watchlist went back to four;
+  queried the search endpoint directly and confirmed 银行 returns twelve candidates in about 0.2 s;
+  checked the fallback with the upstream unreachable and confirmed the locally cached names, the
+  cached index names and the built-in index and ETF names are each returned in turn; Console showed
+  0 errors and 0 warnings; the network showed no failed requests.
 - Not verified: the Baidu hot-board fallback and the Sina/Tencent quote fallbacks were exercised
   only against their endpoints directly, because the primary sources kept succeeding and the
   fallback branches never ran in the live app.
-- The package's own self-tests live in `tests/` — `layout.test.mjs` for the layout arithmetic and
-  `security-aliases.test.mjs` for the index and ETF names — and run with Node's built-in test
-  runner: `node --test "plugins/lixiangroir-ideal/weather-news-board/tests/*.test.mjs"` — 24 cases,
-  all passing on Node.js 24.16.0. The repository's `npm run check` only runs the repository's own
+- The package's own self-tests live in `tests/` — `layout.test.mjs` for the layout arithmetic,
+  `security-aliases.test.mjs` for the index and ETF names, and `security-index.test.mjs` for the
+  name search — and run with Node's built-in test runner:
+  `node --test "plugins/lixiangroir-ideal/weather-news-board/tests/*.test.mjs"` — 36 cases, all
+  passing on Node.js 24.16.0. The repository's `npm run check` only runs the repository's own
   tests, so this command has to be run separately.
 - The package declares no `agentAccess`, `toolAccess`, `deviceAccess`, `hostAccess`, or
   `surface.window`, so no minimum client version beyond the base Mini App runtime is required.
@@ -155,16 +180,20 @@ allow list on the server; anything else is rejected.
 
 - **Files read** — `miniapp/client/index.html` from the installed package, served on the assigned
   loopback port.
-- **Files written** — `watchlist.json` in the Host-provided `context.dataDir`, written atomically
-  (temporary file plus rename). The directory location is opaque and chosen by the Host.
+- **Files written** — `watchlist.json` and `security-index.json` in the Host-provided
+  `context.dataDir`, written atomically (temporary file plus rename). The directory location is
+  opaque and chosen by the Host. `security-index.json` holds the names the name search has looked
+  up so far — code, exchange and name only — and is rewritten as new names come in.
 - **Browser storage** — `localStorage` holds view preferences only: the selected news tab, the two
   refresh intervals, the current city, the light/dark theme, and the per-card width and height that
   were dragged. No market or article data is stored there.
 - **Network hosts** (all read-only, outbound HTTPS from the Node service):
   `wttr.in`, `geocoding-api.open-meteo.com`, `www.chinanews.com.cn`, `www.ithome.com`,
   `sspai.com`, `www.yicai.com`, `www.toutiao.com`, `top.baidu.com`, `news-at.zhihu.com`,
-  `push2.eastmoney.com`, `hq.sinajs.cn`, `qt.gtimg.cn`.
+  `push2.eastmoney.com`, `hq.sinajs.cn`, `qt.gtimg.cn`, `searchapi.eastmoney.com`.
 - **Spawned processes** — none. All upstream calls are made with the Node runtime's own `fetch`.
+  The Node process prefers IPv4 when it resolves a host, because the quote host is sometimes
+  reachable only over IPv4 on desktop networks.
 - **Agent turns** — none. The app never starts an Agent run.
 - **Conversations read** — none.
 - **Tools called** — none.
