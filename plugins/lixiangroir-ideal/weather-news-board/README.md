@@ -13,6 +13,10 @@ switchable news columns in one dashboard page.
 - **按名称搜索** — the watchlist input also accepts a name. Typing `银行` lists 招商银行, 平安银行
   and the other matches; typing `沪深` puts 沪深300 first. The candidate list is picked with the
   mouse or with the arrow keys and Enter.
+- **拖动排序** — every watchlist entry carries a grip handle in its top-left corner. Drag it to move
+  the entry to another place in the list, in the two-column grid as well as in the narrow one. The
+  handle is a real button, so with it focused the arrow keys move the entry up and down. The new
+  order is written to the watchlist file, so it survives a reload and a restart.
 - **新闻** — six tabs: 要闻, 时政, 科技, 财经, 热榜 (Toutiao hot board) and 知乎日报. The refresh
   button in the top bar re-fetches the selected column right away, skipping the 60-second server
   cache.
@@ -70,6 +74,16 @@ input is never forwarded anywhere else. A name is matched as a substring, and th
 ordered by an exact name first, then a name prefix, then a name substring, with everything else
 keeping the upstream order. When the upstream is unreachable the search falls back to the locally
 known names and the built-in index and ETF names, so the input keeps working.
+
+The reorder is sent to the server as a new order for the list that is already there, and the server
+only accepts a permutation of it: the same entries, none of them twice, and nothing that is not
+already in the watchlist. The reorder endpoint therefore cannot be used to add or remove entries
+behind the allow list, and `tests/watchlist-order.test.mjs` pins that down. The drag itself is built
+on pointer events instead of the HTML5 drag-and-drop API, because the panel the Mini App runs in
+does not reliably deliver those; the move, the release and the cancel listeners sit on the window, so
+the drag keeps following the pointer when it leaves the card. If the server refuses the new order,
+the list is rendered again from the order the server still holds, so the board and the stored
+watchlist cannot drift apart.
 
 The width arithmetic is kept apart from the DOM: the client carries the pure functions in a
 `<script id="wnb-layout">` block, and `tests/layout.test.mjs` takes that block apart and runs it
@@ -162,15 +176,23 @@ against a fixed allow list on the server; anything else is rejected.
   moving to five entries; removed that entry again and confirmed the watchlist went back to four;
   queried the search endpoint directly and confirmed 银行 returns twelve candidates in about 0.2 s;
   checked the fallback with the upstream unreachable and confirmed the locally cached names, the
-  cached index names and the built-in index and ETF names are each returned in turn; Console showed
+  cached index names and the built-in index and ETF names are each returned in turn; dragged the grip
+  handle of the last watchlist entry up to the first place in the two-column grid and confirmed that
+  the entry moved to the front, that the request that stores the new order answered 200, and that the
+  new order was in the watchlist file afterwards; moved an entry down one place with the arrow keys
+  on the focused handle and confirmed that it moved, that the focus stayed on that handle after the
+  list was rendered again, and that the request answered 200 as well; restarted the Mini App and
+  confirmed that the order came back the way it was left; put the watchlist back into its original
+  order afterwards; Console showed
   0 errors and 0 warnings; the network showed no failed requests.
 - Not verified: the Baidu hot-board fallback and the Sina/Tencent quote fallbacks were exercised
   only against their endpoints directly, because the primary sources kept succeeding and the
   fallback branches never ran in the live app.
 - The package's own self-tests live in `tests/` — `layout.test.mjs` for the layout arithmetic,
-  `security-aliases.test.mjs` for the index and ETF names, and `security-index.test.mjs` for the
-  name search — and run with Node's built-in test runner:
-  `node --test "plugins/lixiangroir-ideal/weather-news-board/tests/*.test.mjs"` — 36 cases, all
+  `security-aliases.test.mjs` for the index and ETF names, `security-index.test.mjs` for the
+  name search, and `watchlist-order.test.mjs` for the reorder validation — and run with Node's
+  built-in test runner:
+  `node --test "plugins/lixiangroir-ideal/weather-news-board/tests/*.test.mjs"` — 49 cases, all
   passing on Node.js 24.16.0. The repository's `npm run check` only runs the repository's own
   tests, so this command has to be run separately.
 - The package declares no `agentAccess`, `toolAccess`, `deviceAccess`, `hostAccess`, or

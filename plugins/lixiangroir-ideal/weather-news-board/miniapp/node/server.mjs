@@ -14,6 +14,7 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { resolveSecurityAlias } from './security-aliases.mjs';
 import { createSecurityIndexStore } from './security-index.mjs';
+import { resolveReorder } from './watchlist-order.mjs';
 
 /** @typedef {import('./miniapp-api.js').MiniAppContext} MiniAppContext */
 /** @typedef {import('./miniapp-api.js').MiniAppLifecycle} MiniAppLifecycle */
@@ -1276,8 +1277,32 @@ async function handleRequest(context, watchlist, securityIndex, request, respons
 
     const action = String(payload?.action ?? '');
     const rawCode = String(payload?.code ?? '');
-    if (action !== 'add' && action !== 'remove') {
+    if (action !== 'add' && action !== 'remove' && action !== 'reorder') {
       sendJson(response, 400, { ok: false, error: 'invalid_code', message: '不支持的操作' });
+      return;
+    }
+
+    const codes = watchlist.list();
+
+    /* 排序：只能对现有清单重新排列，不允许增删或塞入别的代码。 */
+    if (action === 'reorder') {
+      const next = resolveReorder(payload?.codes, codes);
+      if (!next) {
+        sendJson(response, 400, {
+          ok: false,
+          error: 'invalid_code',
+          message: '排序参数无效：必须与当前自选股完全一致',
+        });
+        return;
+      }
+      await watchlist.save(next);
+      let stocks = [];
+      try {
+        stocks = await fetchAllQuotes(next, context, true);
+      } catch (error) {
+        context.logger.warn('miniapp.watchlist.quote_failed', {});
+      }
+      sendJson(response, 200, { ok: true, message: '已调整顺序', watchlist: next, stocks });
       return;
     }
 
@@ -1291,7 +1316,6 @@ async function handleRequest(context, watchlist, securityIndex, request, respons
       return;
     }
 
-    const codes = watchlist.list();
     if (action === 'add') {
       if (codes.includes(resolved.code)) {
         const stocks = await fetchAllQuotes(codes, context, true);

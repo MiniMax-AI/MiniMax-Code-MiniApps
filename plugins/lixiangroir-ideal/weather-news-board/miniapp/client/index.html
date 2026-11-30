@@ -693,6 +693,43 @@
         width: 13px;
         height: 13px;
       }
+      .stock-drag {
+        flex: none;
+        width: 18px;
+        height: 22px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0;
+        border: none;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--mcode-text-subtle);
+        cursor: grab;
+        touch-action: none;
+        transition: color 150ms ease-out, background 150ms ease-out;
+      }
+      .stock-drag:hover {
+        color: var(--mcode-text-muted);
+        background: var(--mcode-surface-muted);
+      }
+      .stock-drag:focus-visible {
+        outline: 2px solid var(--mcode-accent);
+        outline-offset: 1px;
+      }
+      .stock-drag svg {
+        width: 12px;
+        height: 12px;
+      }
+      .stock-list.is-sorting {
+        user-select: none;
+        cursor: grabbing;
+      }
+      .stock-row.is-dragging {
+        background: var(--mcode-surface);
+        box-shadow: var(--mcode-shadow);
+        opacity: 0.92;
+      }
       .stock-bottom {
         display: flex;
         align-items: baseline;
@@ -2392,8 +2429,18 @@
             .map(function (item) {
               if (item.error) {
                 return (
-                  '<li class="stock-row">' +
-                  '<div class="stock-top"><span class="stock-name">' +
+                  '<li class="stock-row" data-code="' +
+                  esc(item.code) +
+                  '">' +
+                  '<div class="stock-top">' +
+                  '<button class="stock-drag" type="button" data-code="' +
+                  esc(item.code) +
+                  '" aria-label="调整「' +
+                  esc(item.code) +
+                  '」在自选股中的顺序，可拖动或用上下方向键移动">' +
+                  DRAG_ICON +
+                  '</button>' +
+                  '<span class="stock-name">' +
                   esc(item.code) +
                   '</span>' +
                   '<button class="stock-remove" type="button" data-code="' +
@@ -2415,9 +2462,19 @@
               var title = item.title ? ' title="' + esc(item.title) + '"' : '';
               return (
                 '<li class="stock-row"' +
+                ' data-code="' +
+                esc(item.code) +
+                '"' +
                 title +
                 '>' +
                 '<div class="stock-top">' +
+                '<button class="stock-drag" type="button" data-code="' +
+                esc(item.code) +
+                '" aria-label="调整「' +
+                esc(item.name || item.code) +
+                '」在自选股中的顺序，可拖动或用上下方向键移动">' +
+                DRAG_ICON +
+                '</button>' +
                 '<span class="stock-name">' +
                 esc(item.name || item.code) +
                 '</span>' +
@@ -2466,6 +2523,13 @@
         var REMOVE_ICON =
           '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18"/></svg>';
 
+        var DRAG_ICON =
+          '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false">' +
+          '<circle cx="9" cy="6" r="1.7" /><circle cx="15" cy="6" r="1.7" />' +
+          '<circle cx="9" cy="12" r="1.7" /><circle cx="15" cy="12" r="1.7" />' +
+          '<circle cx="9" cy="18" r="1.7" /><circle cx="15" cy="18" r="1.7" />' +
+          '</svg>';
+
         function loadStocks(options) {
           var refresh = options && options.refresh ? '1' : '0';
           var params = new URLSearchParams({ refresh: refresh });
@@ -2481,8 +2545,10 @@
             });
         }
 
-        function mutateWatchlist(action, code) {
-          return postJsonResilient('/api/watchlist', { action: action, code: code })
+        function mutateWatchlist(action, code, extra) {
+          var body = { action: action, code: code };
+          if (extra) Object.assign(body, extra);
+          return postJsonResilient('/api/watchlist', body)
             .then(function (payload) {
               state.watchlist = payload.watchlist || [];
               state.stocks = payload.stocks || [];
@@ -2500,6 +2566,167 @@
               return false;
             });
         }
+
+        /* ================= 自选股拖动排序 =================
+           每张卡左下角有一个拖动把手，按住拖动即可调整顺序；把手本身是按钮，
+           聚焦后用上下方向键也能移动。拖动用 pointer 事件自己实现，
+           不依赖 HTML5 拖放，这样在嵌入式面板里也能跟手。 */
+        var stockDrag = null;
+
+        function stockRows() {
+          return Array.prototype.slice.call(el.stockList.querySelectorAll('.stock-row'));
+        }
+
+        function readStockOrder() {
+          return stockRows()
+            .map(function (node) {
+              return node.getAttribute('data-code');
+            })
+            .filter(function (code) {
+              return !!code;
+            });
+        }
+
+        function persistStockOrder(focusCode) {
+          var order = readStockOrder();
+          var current = (state.watchlist || []).slice();
+          if (order.length !== current.length) return;
+          var same = order.every(function (code, index) {
+            return code === current[index];
+          });
+          if (same) return;
+          mutateWatchlist('reorder', '', { codes: order }).then(function (ok) {
+            if (!ok) {
+              /* 服务端没接受就回滚到服务端给的顺序，避免界面和存储对不上。 */
+              renderStocks();
+              return;
+            }
+            if (!focusCode) return;
+            var handle = el.stockList.querySelector('.stock-drag[data-code="' + focusCode + '"]');
+            if (handle) handle.focus();
+          });
+        }
+
+        /* 指针落在哪个位置 → 插到第几个之前。
+           自选股是网格，所以先按竖直方向把条目分行，再在行内按横坐标找插入点。 */
+        function insertionIndex(items, x, y) {
+          if (!items.length) return 0;
+          var rows = [];
+          for (var i = 0; i < items.length; i++) {
+            var rect = items[i].rect;
+            var row = null;
+            for (var j = 0; j < rows.length; j++) {
+              var candidate = rows[j];
+              if (rect.top < candidate.bottom && rect.bottom > candidate.top) {
+                row = candidate;
+                break;
+              }
+            }
+            if (!row) {
+              row = { top: rect.top, bottom: rect.bottom, items: [] };
+              rows.push(row);
+            }
+            row.items.push({ index: i, rect: rect });
+            row.top = Math.min(row.top, rect.top);
+            row.bottom = Math.max(row.bottom, rect.bottom);
+          }
+
+          var target = rows[0];
+          var distance = Infinity;
+          for (var k = 0; k < rows.length; k++) {
+            var current = rows[k];
+            var gap = y < current.top ? current.top - y : y > current.bottom ? y - current.bottom : 0;
+            if (gap < distance) {
+              distance = gap;
+              target = current;
+            }
+          }
+
+          target.items.sort(function (a, b) {
+            return a.rect.left - b.rect.left;
+          });
+          for (var m = 0; m < target.items.length; m++) {
+            var middle = target.items[m].rect.left + target.items[m].rect.width / 2;
+            if (x < middle) return target.items[m].index;
+          }
+          return target.items[target.items.length - 1].index + 1;
+        }
+
+        function moveStockDrag(x, y) {
+          var node = stockDrag.node;
+          var items = stockRows()
+            .filter(function (row) {
+              return row !== node;
+            })
+            .map(function (row) {
+              return { node: row, rect: row.getBoundingClientRect() };
+            });
+          var target = insertionIndex(items, x, y);
+          var reference = target < items.length ? items[target].node : null;
+          if (reference) {
+            if (reference.previousSibling !== node) el.stockList.insertBefore(node, reference);
+          } else if (el.stockList.lastElementChild !== node) {
+            el.stockList.appendChild(node);
+          }
+        }
+
+        function onStockDragMove(event) {
+          if (!stockDrag) return;
+          var dx = event.clientX - stockDrag.x;
+          var dy = event.clientY - stockDrag.y;
+          if (!stockDrag.started) {
+            if (Math.abs(dx) < 3 && Math.abs(dy) < 3) return;
+            stockDrag.started = true;
+            stockDrag.node.classList.add('is-dragging');
+            el.stockList.classList.add('is-sorting');
+          }
+          event.preventDefault();
+          moveStockDrag(event.clientX, event.clientY);
+        }
+
+        function onStockDragEnd() {
+          window.removeEventListener('pointermove', onStockDragMove);
+          window.removeEventListener('pointerup', onStockDragEnd);
+          window.removeEventListener('pointercancel', onStockDragEnd);
+          if (!stockDrag) return;
+          var node = stockDrag.node;
+          var started = stockDrag.started;
+          stockDrag = null;
+          node.classList.remove('is-dragging');
+          el.stockList.classList.remove('is-sorting');
+          if (started) persistStockOrder();
+        }
+
+        el.stockList.addEventListener('pointerdown', function (event) {
+          var handle = event.target.closest('.stock-drag');
+          if (!handle) return;
+          var node = handle.closest('.stock-row');
+          if (!node) return;
+          event.preventDefault();
+          stockDrag = { node: node, started: false, x: event.clientX, y: event.clientY };
+          window.addEventListener('pointermove', onStockDragMove);
+          window.addEventListener('pointerup', onStockDragEnd);
+          window.addEventListener('pointercancel', onStockDragEnd);
+        });
+
+        /* 把手聚焦后用上下方向键调整顺序，和拖动走同一套保存逻辑。 */
+        el.stockList.addEventListener('keydown', function (event) {
+          var handle = event.target.closest('.stock-drag');
+          if (!handle) return;
+          if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+          var node = handle.closest('.stock-row');
+          if (!node) return;
+          var rows = stockRows();
+          var index = rows.indexOf(node);
+          var target = event.key === 'ArrowUp' ? index - 1 : index + 1;
+          if (target < 0 || target >= rows.length) return;
+          event.preventDefault();
+          var code = node.getAttribute('data-code');
+          if (event.key === 'ArrowUp') el.stockList.insertBefore(node, rows[target]);
+          else el.stockList.insertBefore(rows[target], node);
+          handle.focus();
+          persistStockOrder(code);
+        });
 
         /* ================= 卡片尺寸 ================= */
         var SIZES_KEY = 'weather-news-board:sizes:v1';
