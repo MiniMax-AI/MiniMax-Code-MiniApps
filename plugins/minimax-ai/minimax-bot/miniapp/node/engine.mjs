@@ -2036,8 +2036,15 @@ export class Engine {
     const result = await this.runBotTurn({ bot, chatId, text, kind: group ? 'group' : 'helper' });
     if (result.messageId) {
       helper.resultMessageId = result.messageId;
-      await this.store.save();
+      // The page has to hear that the job is over before the write, not after it: the status is
+      // already final in memory, and a write that fails is no reason to leave the row reading
+      // "running" for good. The write itself still has to happen, and its failure is reported.
       this.broadcastHelpers();
+      try {
+        await this.store.save();
+      } catch (error) {
+        this.logger.warn('minimax_bot.helper_report_save_failed', { helperId: helper.id, code: error?.code ?? 'unknown' });
+      }
     }
     // In a group the relay is a normal member turn: hand off to whoever it @mentions.
     if (!group || result.status !== 'done' || result.pendingQuestion || PASS_RE.test(result.text)) return;

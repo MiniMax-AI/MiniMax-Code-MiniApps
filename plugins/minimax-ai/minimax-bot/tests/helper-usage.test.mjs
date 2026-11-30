@@ -294,16 +294,32 @@ test('a background job whose closing write fails still stops reading as running'
 
   await engine.runBotTurn({ bot, chatId, text: 'START_BACKGROUND', kind: 'private' });
   await until(() => store.state.helpers[0]?.status === 'running');
-  // The job finishes, and the write that follows it fails. The status is already final in
-  // memory; the page has to hear it, or the row reads "running" for good — the job never runs
-  // again, so nothing else would ever correct it.
-  store.save = async () => { throw Object.assign(new Error('no space left'), { code: 'ENOSPC' }); };
+  // The job finishes, and the writes that close it out fail. Only those fail: the ones before
+  // them still have to land, or the job never reaches its final state at all and the test
+  // would be measuring something else.
+  const realSave = store.save.bind(store);
+  const saves = { total: 0, failed: 0 };
+  store.save = async (...args) => {
+    saves.total += 1;
+    const settled = (store.state.helpers ?? []).some((helper) => helper.status === 'done' || helper.status === 'stopped');
+    if (settled) {
+      saves.failed += 1;
+      throw Object.assign(new Error('no space left'), { code: 'ENOSPC' });
+    }
+    return realSave(...args);
+  };
   helperDone.resolve();
+
+  // The closing write has to be reached, or none of this says anything: the job's own turn
+  // (calls[1]) and the relay turn that follows it (calls[2]) are both before it.
   await until(() => store.state.helpers[0]?.status === 'done');
-  await until(() => seen.includes('done'));
+  await until(() => calls.length >= 3, 'the relay turn ran');
+  await until(() => saves.failed >= 1, 'the closing write failed');
 
   assert.equal(store.state.helpers[0].status, 'done');
   assert.ok(seen.includes('done'), `the page was never told the job finished: saw ${seen.join(',')}`);
-  // The failure is still reported rather than swallowed.
-  assert.ok(calls.length >= 2);
+  // The relay turn is the third one: the user's, the job's own, and the one that hands the
+  // report over. The write under test is the one after it.
+  assert.ok(calls.length >= 3, `the relay turn never ran: saw ${calls.length} calls`);
+  assert.ok(saves.failed >= 1, 'the closing write was never attempted');
 });
