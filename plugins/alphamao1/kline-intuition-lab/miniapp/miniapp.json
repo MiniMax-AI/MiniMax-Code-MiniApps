@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "artifacts": {
+    "client": [
+      "./miniapp/client"
+    ],
+    "node": [
+      "./miniapp/node"
+    ]
+  },
+  "runtime": {
+    "kind": "process",
+    "entry": "./miniapp/node/server.mjs",
+    "lifecycle": "on-demand"
+  },
+  "surface": {
+    "path": "/dashboard",
+    "window": {
+      "width": 1440,
+      "height": 940,
+      "minWidth": 1080,
+      "minHeight": 700,
+      "resizable": true
+    }
+  },
+  "mcpEndpoints": [],
+  "hostConnectorAccess": {
+    "providers": [
+      "thsifind"
+    ]
+  }
+}

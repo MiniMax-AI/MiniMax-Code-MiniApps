@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "name": "kline-intuition-lab",
+  "displayName": "K线价格行为实战台",
+  "version": "2.0.0",
+  "description": "以 Al Brooks 价格行为学为理论底座的逐日动态推理训练台：PA-LightGBM 用 20 维纯价格行为特征逐日给出多头胜算分与 TreeSHAP 中文归因；闯关模式 5 关盲判对决（玩家与机器同 T+1、同手续费、10% 颗粒自由调仓，机器决策同拍后置亮牌），形态练习模式按 5 大母题刻意练习并支持 iFinD 动态出题，赛后给出价格行为结构诊断、操作诊断与机器学习对照复盘。",
+  "author": "AlphaMao1",
+  "icon": "icon.png",
+  "category": "Business",
+  "exampleQueries": [
+    "打开 K线价格行为实战台，开始一局 5 关连续盲判对决。",
+    "来一组「强趋势回踩 20EMA」专项练习，把正反形态对比着打。",
+    "看看我在 5 大价格行为母题上的识别准确率与跑赢机器的胜率。",
+    "把上一局错题整理成一段提问，发给 Agent 做深度复盘。",
+    "用 002415.SZ 动态生成一局价格行为关卡。"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
