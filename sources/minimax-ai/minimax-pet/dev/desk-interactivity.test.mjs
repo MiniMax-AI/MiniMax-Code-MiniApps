@@ -18,7 +18,7 @@ function slice(from, to) {
 const geometry = slice('function isOverPet(', 'function isOverOverlay(');
 const overlays = slice('function isOverOverlay(', 'function refreshInteractivity(');
 const interactivity = slice('function refreshInteractivity()', 'function armForwardingWatchdog()');
-const animation = slice('function desiredAnimation()', 'function availabilityText()');
+const hover = slice('function resetHoverJump()', 'function followPointer()');
 
 function harness({ overrides = {} } = {}) {
   const updates = [];
@@ -35,6 +35,14 @@ function harness({ overrides = {} } = {}) {
     quickbar: { hidden: true, getBoundingClientRect: () => ({ x: 0, y: 0, width: 0, height: 0 }) },
     menu: { hidden: true, getBoundingClientRect: () => ({ x: 0, y: 0, width: 0, height: 0 }) },
     workbench: { hidden: true, getBoundingClientRect: () => ({ x: 8, y: 209, width: 284, height: 147 }) },
+    sprite: { getBoundingClientRect: () => ({ x: 78, y: 360, width: 144, height: 156 }) },
+  };
+  const player = {
+    pose: 'idle',
+    isOpaqueAt: (x, y) => x >= 78 && x <= 222 && y >= 360 && y <= 516,
+    wakeFromSleep: () => false,
+    playHoverJump() { this.pose = 'jumping'; },
+    stopHoverJump() { this.pose = 'idle'; },
   };
   const context = vm.createContext({
     app, els: elements, win: { update: async (patch) => { updates.push(patch); } },
@@ -42,15 +50,13 @@ function harness({ overrides = {} } = {}) {
     console: { warn() {}, info() {}, error() {} }, errCode: (error) => error?.code ?? 'unknown',
     armForwardingWatchdog() {}, clearForwardingWatchdog() {},
     callBridge: (run) => Promise.resolve(run()),
-    player: { isOpaqueAt: (x, y) => x >= 78 && x <= 222 && y >= 360 && y <= 516 },
+    player, bellView: '', disposed: false, document: { hidden: false }, reducedMotion: { matches: false },
     pointInRect: (rect, x, y) => x >= rect.x && x <= rect.x + rect.width && y >= rect.y && y <= rect.y + rect.height,
-    reminders: { getState: () => ({ primary: null, animationKey: 'k' }) },
-    activity: () => ({ status: 'idle', session: null, key: 'k' }),
-    activityAnim: () => 'idle', animationGate: { apply: () => {} }, stopLook() {},
+    stopLook() {},
   });
-  vm.runInContext(`${geometry}\n${overlays}\n${interactivity}\n${animation}
-    globalThis.api = { refreshInteractivity, desiredAnimation, isOverOverlay };`, context);
-  return { app, elements, updates, api: context.api };
+  vm.runInContext(`${geometry}\n${overlays}\n${interactivity}\n${hover}
+    globalThis.api = { refreshInteractivity, updateHoverJump, isOverOverlay };`, context);
+  return { app, elements, updates, player, api: context.api };
 }
 
 test('an open card keeps only its own pixels interactive', () => {
@@ -93,16 +99,16 @@ test('a drag or an open menu keeps the whole window interactive', () => {
 });
 
 test('opening the card does not cut the hover animation short', () => {
-  const h = harness({ overrides: { hovered: true, workbenchOpen: true } });
-  // Reverting to the base state restarts the sprite at frame 0, which reads as a flicker.
-  // The objects come from the sandbox realm, so compare the fields rather than the prototype.
-  const state = () => { const a = h.api.desiredAnimation(); return `${a.state}:${a.key}`; };
-  assert.equal(state(), 'jumping:hover');
+  const h = harness();
+  h.app.pointer = { x: 150, y: 430 };
+  h.api.updateHoverJump();
+  assert.equal(h.player.pose, 'jumping');
+  h.app.workbenchOpen = true;
+  h.api.updateHoverJump();
+  assert.equal(h.player.pose, 'jumping');
   h.app.menuOpen = true;
-  assert.equal(state(), 'idle:k', 'the menu still owns the pet');
-  h.app.menuOpen = false;
-  h.app.hovered = false;
-  assert.equal(state(), 'idle:k');
+  h.api.updateHoverJump();
+  assert.equal(h.player.pose, 'idle', 'the menu still owns the pet');
 });
 
 test('the card never resizes the window, and the fixed height always fits it', async () => {
@@ -126,7 +132,8 @@ function dragHarness({ nativeStarted = true } = {}) {
   const commands = [], directions = [], states = [], panels = [], errors = [];
   const app = { mode: 'window', workbenchOpen: true, pet: {}, oneShotToken: 0 };
   const context = vm.createContext({
-    app, DRAG_THRESHOLD: 4, DIRECTION_HYSTERESIS: 12, disposed: false,
+    app, DRAG_THRESHOLD: 4, DIRECTION_HYSTERESIS: 12, HOLD_DELAY: 320, disposed: false,
+    setTimeout: () => 1, clearTimeout() {},
     els: { sprite: { setPointerCapture() {}, hasPointerCapture: () => false, classList: { add() {}, remove() {} } } },
     win: {
       getState: async () => ({ mode: 'window', window: { x: -65, y: 178 } }),
@@ -137,9 +144,12 @@ function dragHarness({ nativeStarted = true } = {}) {
       return nativeStarted;
     },
     callBridge: (run) => Promise.resolve(run()), onWindowState: (state) => states.push(state),
-    player: { play: async (direction) => { directions.push(direction); } },
+    player: {
+      playDrag: async (direction) => { directions.push(direction); },
+      skipStretch() {}, stopHoverJump() {}, resumeAfterDrag() {},
+    },
     noteInteraction() {}, stopLook() {}, renderDeskShortcuts() {}, refreshInteractivity() {},
-    desiredAnimation: () => ({ state: 'idle' }), applyActivity() {}, animationGate: null,
+    applyActivity() {},
     logError: () => (error) => assert.fail(error), t: (key) => key,
     showTransient: (text) => errors.push(text), openWorkbench: (view) => panels.push(view),
   });

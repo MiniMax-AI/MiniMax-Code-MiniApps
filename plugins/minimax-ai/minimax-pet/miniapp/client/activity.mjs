@@ -26,6 +26,7 @@ export function createActivitySource({ agent, onChange, onSettled, refreshCatalo
   let sequence = 0;
   let detailSequence = 0;
   let inFlight = null;
+  let catalogRefresh = null;
   let observer = null;
   let started = false;
   let disposed = false;
@@ -158,6 +159,14 @@ export function createActivitySource({ agent, onChange, onSettled, refreshCatalo
     rows.set(event.sessionId, { ...previous, sessionId: event.sessionId, title: typeof event.title === 'string' && event.title ? event.title.slice(0, 1000) : previous?.title || t('desk.untitled'), status, updatedAtMs: now(), liveCompleted: outcome === 'finished' });
     if (event.type === 'turn.finished') onSettled?.(event);
     emit({});
+    if (event.type === 'turn.started' && !allowSession(event.sessionId) && refreshCatalog && !catalogRefresh) {
+      // A newly created desktop chat may not be in the last sidebar snapshot.
+      catalogRefresh = Promise.resolve().then(refreshCatalog);
+      void catalogRefresh.then(() => {
+        catalogRefresh = null;
+        if (current(epoch)) emit({});
+      }, () => { catalogRefresh = null; });
+    }
     if (state.selectedSessionId === event.sessionId) void readDetail(epoch);
   }
   function startObserver(epoch) {

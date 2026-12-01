@@ -666,7 +666,8 @@ html.mode-window .pet-sprite {
 }
 .chat-inline-project { display: flex; flex: none; align-items: center; gap: 6px; font-size: 12px; line-height: 18px; color: var(--mcode-text-muted); }
 .chat-inline-project select { min-width: 0; max-width: calc(100% - 32px); height: 24px; color: var(--mcode-text); background: var(--mcode-bg-secondary); border: 1px solid var(--mcode-border); border-radius: 5px; font: inherit; }
-html.mode-window .pet-sprite.is-dragging {
+html.mode-window .pet-sprite.is-dragging,
+html.mode-window .pet-sprite.is-held {
   cursor: grabbing;
 }
 html.mode-window .pet-sprite:focus-visible {

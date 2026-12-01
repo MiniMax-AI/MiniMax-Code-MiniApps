@@ -2,13 +2,15 @@
 
 English | [简体中文](README.zh-CN.md)
 
-MiniMax Pet **0.10.0** is a desktop companion for MiniMax Code. Hover over the pet or focus its shortcuts to open chats, check MiniMax subscription limits, or review task activity.
+MiniMax Pet **0.10.1** is a desktop companion for MiniMax Code. Hover over the pet or focus its shortcuts to open chats, check MiniMax subscription limits, or review task activity.
 
 - **Chats:** choose a project to see its unarchived desktop chats, then read the latest reply and live activity. Continue a chat in the main window with its original tools, or send a draft to the pet's bound chat after Host confirmation. Choose **+** to compose a new draft and hand it to MiniMax Code via the clipboard. Paste and send it in the main window to create the desktop chat.
 - **Tasks:** the bell opens a stack above the pet. Click the stack to expand the cards, or use the arrow on a card to open its chat. Active cards show progress such as tool activity. The stop shortcut takes you to the running chat, where you can stop it. Completed cards animate in and out and dismiss individually after five seconds. An unread completion stays in the bell count across restarts until you view its reply.
 - **Deliveries:** view image thumbnails in chat and open images, Markdown, and text files in a larger preview on Windows with Microsoft Edge. Closing the preview returns you to the same chat. Other formats can be viewed in the main window.
 - **Quota:** the ring shows the five-hour remaining percentage for the signed-in MiniMax account. The details show the five-hour and weekly limits.
 - **Appearance:** choose a bundled pet or import an atlas. The mint robot remains the default. The five included appearances are the mint robot, MiniMax Code 章鱼娘, 麦芽糖, MMX 章鱼娘, and 潮音 · MiniMax 老师 (Chao Yin). The pet can blink and briefly follow the nearby pointer when its atlas supports these poses. Language, theme, pet size, and error-card timing are available in the panel. See [artwork and attribution](ARTWORK.md).
+
+- **Chao Yin animations:** thinking and typing follow the active chat turn. During idle time she cools her coffee before sipping, takes a one-minute nap, or listens to music for five seconds. Waking leads to a three-second stretch. A click or drag can interrupt the stretch, and hovering over the pet only starts jumping after the stretch ends.
 
 ## Install and open
 
@@ -18,7 +20,7 @@ MiniMax Pet **0.10.0** is a desktop companion for MiniMax Code. Hover over the p
 ## Tested environment
 
 - The manifest's API baseline is MiniMax Code **3.1.6**. Chat navigation and Host theme/language detection use APIs available from **3.1.11**. Desktop selection and deliveries also depend on the current local desktop database and a Host Node runtime with `node:sqlite`.
-- The 0.10.0 package was checked on Windows with Node.js 26 using synthetic session, quota, and preview data. A local precursor was exercised in the Windows desktop client. This exact version has not been reinstalled for live account or GUI acceptance. macOS and Linux floating windows were not re-tested.
+- The 0.10.1 regression tests use synthetic sessions, quota responses, and preview data on Windows 11 with Node.js 26. The current animation build was loaded in a MiniMax Code 3.1.20.234 desktop window. A clean install, real-account acceptance, and macOS and Linux detached-window behavior were not tested for this release.
 - The earlier Windows drag fix and Chao Yin atlas were checked with MiniMax Code **3.1.19.232** on Windows 11 x64. Independent preview windows are available on Windows with Edge.
 
 ## Data & access

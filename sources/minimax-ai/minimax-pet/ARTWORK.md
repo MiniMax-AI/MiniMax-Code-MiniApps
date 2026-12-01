@@ -67,3 +67,17 @@ The art was made in November 2026 using the contributor’s three-view character
 The artwork validator checks all 73 cells, and the service smoke test checks that the pet appears in the bundled catalog and its atlas is served. The same atlas was imported, selected and displayed in MiniMax Pet’s detached desktop window using MiniMax Code 3.1.19.232 on Windows.
 
 No externally sourced pet spritesheet is included. User-imported artwork is not part of this distribution and keeps its own license.
+
+## Chao Yin activity sheet
+
+`miniapp/client/pets/chao-yin-activity.png` extends the Chao Yin artwork contributed by hhw247485038. The regular atlas still supplies her base actions and gaze poses. The transparent activity sheet is 2304 × 2288 pixels with twelve 192 × 208 cells per row. From the top, the rows are thinking, glancing at the screen, typing, drinking coffee, dozing off, adjusting her glasses on completion, dangling when picked up, breathing asleep, stretching, listening to her headphones, and waking with a start.
+
+OpenAI ImageGen used a standing frame of the current Chao Yin as its reference. The prompt called for the same front-facing character and proportions, a shared open rose-colored laptop in the first three actions, then lifting and lowering a coffee mug and dozing before waking. Frames were separated from the transparent sheet and aligned to the existing character's scale and foot baseline.
+
+The completion row was generated with ImageGen from a neutral frame in the doze row. The four frames use the same silhouette and camera angle and show Chao Yin lifting one hand, nudging her glasses with a small smile, and returning to rest.
+
+ImageGen supplied the dangling pose for the held row, with loose arms and bent legs. Twelve frames carry the sway through a full cycle around a fixed point at the center of her belt. The head and legs lean in opposite directions around the waist, and the feet lift slightly near the ends of the sway.
+
+The sleeping row applies a small breathing motion to the original closed-eye pose. The stretch, headphones, and startled wake rows use ImageGen key poses referenced to the existing standing and sleeping frames. The key poses share the existing foot baseline and character scale, with interpolated frames between them.
+
+The coffee row adds two puffs of breath over the mug before the original sip. The stretch row adds a longer overhead reach, a yawn and the release. The headphones action loops its nod frames between the raise and lower gestures.

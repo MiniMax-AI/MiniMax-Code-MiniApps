@@ -27,6 +27,34 @@ const ALPHA_THRESHOLD = 24;
 const FAST_BLINK = [42, 55, 48];
 const CHAO_YIN_IDLE = [1700, 850, 1670, ...FAST_BLINK];
 const CHAO_YIN_EYES = { x: 63, y: 69, width: 70, height: 25 };
+const CHAO_YIN_IDS = new Set(['chao-yin-soundwave-teacher-smooth', 'octopus-chao-yin']);
+const ACTIVITY_COLUMNS = 12;
+const ACTIVITY_ROWS = 11;
+const BASE_POSES = { thinking: 'running', typing: 'running', held: 'idle' };
+const IDLE_ACTIONS = ['coffee', 'doze', 'music'];
+const IDLE_AFTER = { coffee: 'idle', doze: 'sleeping', sleeping: 'stretch', wake: 'stretch', music: 'idle' };
+const WORK_STATES = new Set(['thinking', 'typing', 'waiting', 'running']);
+const SLEEP_ROUNDS = 24; // 24 breathing cycles of 2.5 seconds.
+const MUSIC_NOD_COUNT = 6;
+const MUSIC_NODS = Array.from({ length: MUSIC_NOD_COUNT }, () => [4, 5, 6, 5]).flat();
+const MUSIC_NOD_TIMES = Array.from({ length: MUSIC_NOD_COUNT }, () => [175, 165, 175, 165]).flat();
+const ACTIVITY_ANIMATIONS = {
+  thinking: { row: 0, durations: [470, 390, 450, 430] },
+  glance: { row: 1, durations: [85, 95, 95, 100] },
+  typing: { row: 2, durations: [105, 110, 105, 110] },
+  coffee: { row: 3, durations: [160, 210, 250, 330, 550, 280, 550, 300, 250, 650, 250, 180] },
+  doze: { row: 4, durations: [230, 330] },
+  review: { row: 5, durations: [135, 150, 220, 175] },
+  held: { row: 6, durations: Array(ACTIVITY_COLUMNS).fill(72) },
+  sleeping: { row: 7, durations: [208, 208, 209, 208, 208, 209, 208, 208, 209, 208, 208, 209] },
+  stretch: { row: 8, durations: [130, 145, 175, 180, 210, 220, 285, 450, 415, 360, 235, 195] },
+  music: {
+    row: 9,
+    sequence: [0, 1, 2, 3, ...MUSIC_NODS, 8, 9, 10, 11],
+    durations: [105, 110, 120, 135, ...MUSIC_NOD_TIMES, 145, 130, 100, 75],
+  },
+  wake: { row: 10, durations: [36, 50, 58, 64, 75, 75, 78, 75] },
+};
 
 /** 1536×1872 → 1, 1536×2288 → 2, otherwise null. */
 export function atlasVersionFromSize(width, height) {
@@ -71,7 +99,8 @@ function loadImage(url) {
 }
 
 /**
- * @typedef {{ id: string, displayName: string, description: string, spriteUrl: string, version: 1|2, image: HTMLImageElement }} LoadedPet
+ * @typedef {{ spriteUrl: string, image: HTMLImageElement }} Atlas
+ * @typedef {Atlas & { id: string, displayName: string, description: string, version: 1|2, activityAtlas: Atlas|null }} LoadedPet
  * @param {any} petJson parsed pet.json object
  * @param {string} spriteUrl directly loadable image URL (http(s):, blob:, data:)
  * @returns {Promise<LoadedPet>}
@@ -87,6 +116,16 @@ export async function loadPetFromParts(petJson, spriteUrl) {
   if (actual !== declared) {
     throw petError('sprite_version_mismatch', `pet.json declares v${declared} but spritesheet size ${w}×${h} is v${actual}`);
   }
+  let activityAtlas = null;
+  if (CHAO_YIN_IDS.has(petJson.id)) {
+    const url = new URL('./pets/chao-yin-activity.png', import.meta.url).href;
+    const activityImage = await loadImage(url);
+    if (activityImage.naturalWidth !== ACTIVITY_COLUMNS * CELL.width ||
+        activityImage.naturalHeight !== ACTIVITY_ROWS * CELL.height) {
+      throw petError('sprite_size_invalid', 'Chao Yin activity spritesheet has invalid dimensions');
+    }
+    activityAtlas = { spriteUrl: url, image: activityImage };
+  }
   return {
     id: petJson.id,
     displayName: petJson.displayName,
@@ -94,6 +133,7 @@ export async function loadPetFromParts(petJson, spriteUrl) {
     spriteUrl,
     version: actual,
     image,
+    activityAtlas,
   };
 }
 
@@ -140,12 +180,12 @@ function pixelsFor(image) {
 }
 
 const assertState = (state) => {
-  if (!STATES.includes(state)) throw new RangeError(`Unknown pet state: ${state}`);
+  if (!STATES.includes(state) && !Object.hasOwn(BASE_POSES, state)) throw new RangeError(`Unknown pet state: ${state}`);
 };
 
 export class SpritePlayer {
   /** @param {HTMLElement} element empty element; player owns its width/height/background-* */
-  constructor(element, { scale = 1 } = {}) {
+  constructor(element, { scale = 1, idleVariety = false, onStretchEnd } = {}) {
     this._el = element;
     this._pet = null;
     this._scale = clampScale(scale);
@@ -159,7 +199,13 @@ export class SpritePlayer {
     this._loop = false;
     this._repeat = 3;
     this._round = 0;
+    this._idleVariety = idleVariety;
+    this._onStretchEnd = onStretchEnd;
+    this._nextIdleAction = 0;
     this._transientThen = null;
+    this._afterStretch = null;
+    this._dragTrack = null;
+    this._hoverTrack = null;
     this._col = 0;
     this._resolve = null; // pending transient resolver
     this._timer = null;
@@ -174,6 +220,7 @@ export class SpritePlayer {
   setPet(loadedPet) {
     if (this._destroyed) return;
     this._clearBlink();
+    this._hoverTrack = null;
     this._pet = loadedPet;
     if (loadedPet.version !== 2) this._lookIndex = null;
     this._restart();
@@ -188,13 +235,15 @@ export class SpritePlayer {
   }
 
   get frame() {
-    if (this._reduced) return { row: ANIMATIONS[this._state].row, col: 0 };
+    if (this._reduced) return { row: this._animation(this._state).row, col: 0 };
     if (this._lookIndex !== null) return { row: LOOK_ROW + Math.floor(this._lookIndex / 8), col: this._lookIndex % 8 };
-    return { row: ANIMATIONS[this._pose].row, col: this._col };
+    const { row, sequence } = this._animation(this._pose);
+    return { row, col: sequence?.[this._col] ?? this._col };
   }
 
   get supportsLook() { return this._pet?.version === 2; }
-  get _hasShortBlink() { return this._pet?.id === 'chao-yin-soundwave-teacher-smooth'; }
+  get isSleeping() { return this._pose === 'doze' || this._pose === 'sleeping'; }
+  get _hasShortBlink() { return CHAO_YIN_IDS.has(this._pet?.id); }
 
   /**
    * Request a normal playback track. Non-idle actions play three cycles, then
@@ -202,13 +251,68 @@ export class SpritePlayer {
    * their task/event identity; an explicit repeat call intentionally restarts.
    * @returns {Promise<void>} resolves immediately
    */
-  play(state, { loop = false } = {}) {
+  play(state, { loop = false, glance = false } = {}) {
     assertState(state);
     if (this._destroyed) return Promise.resolve();
     this._settle();
+    this._hoverTrack = null;
+    const nextPose = glance && state === 'typing' && this._pet?.activityAtlas && !this._reduced ? 'glance' : state;
+    if (!this._dragTrack && (this._pose === 'wake' || this._pose === 'stretch')) {
+      this._state = state;
+      this._loop = !!loop;
+      if (state !== 'typing' || this._afterStretch !== 'glance') this._afterStretch = nextPose;
+      return Promise.resolve();
+    }
+    const wasSleeping = this.isSleeping && !this._dragTrack;
+    if (wasSleeping && !WORK_STATES.has(state)) {
+      this._state = state;
+      this._loop = !!loop;
+      return Promise.resolve();
+    }
     this._setNormal(state, loop);
-    this._restart();
+    if (wasSleeping) this._afterStretch = nextPose;
+    this._restart(wasSleeping ? 'wake' : nextPose);
     return Promise.resolve();
+  }
+
+  wakeFromSleep() {
+    if (!this.isSleeping || this._destroyed) return false;
+    this._afterStretch = 'idle';
+    this._restart('wake');
+    return true;
+  }
+
+  playDrag(state) {
+    this.stopHoverJump();
+    this.skipStretch();
+    this._dragTrack ??= this._captureTrack();
+    return this.play(state, { loop: true });
+  }
+
+  skipStretch() {
+    if (this._pose !== 'stretch') return;
+    const next = this._afterStretch ?? 'idle';
+    this._afterStretch = null;
+    this._restart(next);
+  }
+
+  resumeAfterDrag() {
+    if (!this._dragTrack || this._destroyed) return;
+    this._restoreTrack(this._dragTrack);
+    this._dragTrack = null;
+  }
+
+  playHoverJump() {
+    if (this._destroyed || this._reduced || this._hoverTrack || this._lookIndex !== null ||
+        this.isSleeping || this._pose === 'wake' || this._pose === 'stretch') return;
+    this._hoverTrack = this._captureTrack();
+    this._restart('jumping');
+  }
+
+  stopHoverJump() {
+    if (!this._hoverTrack || this._destroyed) return;
+    this._restoreTrack(this._hoverTrack);
+    this._hoverTrack = null;
   }
 
   /**
@@ -238,16 +342,20 @@ export class SpritePlayer {
       if (this._lookIndex === null) return;
       this._lookIndex = null;
       this._clearBlink();
-      this._restart();
+      this._render();
+      if (this._pet && !this._reduced) this._schedule(this._remaining ?? this._durations()[this._col]);
       return;
     }
+    if (this.isSleeping || this._pose === 'wake' || this._pose === 'stretch') return;
     const index = ((Math.round(angleDegOrNull / 22.5) % 16) + 16) % 16;
     if (this._lookIndex === index) return;
     const wasLooking = this._lookIndex !== null;
     this._lookIndex = index;
     if (!wasLooking) {
+      const remaining = this._frameTimeLeft();
       this._stopTimer();
       if (this._transientThen !== null) this._finishTransient();
+      else this._remaining = remaining;
       this._scheduleBlink();
     }
     this._render();
@@ -261,6 +369,7 @@ export class SpritePlayer {
   setReducedMotion(enabled) {
     if (this._destroyed || this._reduced === !!enabled) return;
     this._reduced = !!enabled;
+    this.stopHoverJump();
     this._restart();
   }
 
@@ -270,7 +379,7 @@ export class SpritePlayer {
     const x = clientX - rect.left;
     const y = clientY - rect.top;
     if (x < 0 || y < 0 || x >= rect.width || y >= rect.height) return false;
-    const pixels = pixelsFor(this._pet.image);
+    const pixels = pixelsFor((this._displayedActivityAtlas() ?? this._pet).image);
     if (!pixels) return true; // bounding-box fallback
     const { row, col } = this.frame;
     const px = col * CELL.width + Math.min(CELL.width - 1, Math.floor((x * CELL.width) / rect.width));
@@ -305,6 +414,26 @@ export class SpritePlayer {
     this._remaining = null;
   }
 
+  _frameTimeLeft() { return this._timer === null ? this._remaining : Math.max(0, this._due - performance.now()); }
+
+  _captureTrack() {
+    return {
+      _state: this._state, _pose: this._pose, _loop: this._loop,
+      _round: this._round, _col: this._col, _repeat: this._repeat,
+      _afterStretch: this._afterStretch,
+      _remaining: this._frameTimeLeft(),
+    };
+  }
+
+  _restoreTrack(track) {
+    this._stopTimer();
+    Object.assign(this, track);
+    this._render();
+    if (this._pet && !this._reduced && this._lookIndex === null) {
+      this._schedule(this._remaining ?? this._durations()[this._col]);
+    }
+  }
+
   _setNormal(state, loop = false) {
     this._state = state;
     this._pose = state;
@@ -312,6 +441,7 @@ export class SpritePlayer {
     this._repeat = 3;
     this._round = 0;
     this._transientThen = null;
+    this._afterStretch = null;
     this._col = 0;
   }
 
@@ -322,10 +452,10 @@ export class SpritePlayer {
     this._settle();
   }
 
-  /** Rebuild the requested track from its first frame (also used on look exit). */
-  _restart() {
+  /** Rebuild a track from its first frame. */
+  _restart(pose = this._state) {
     this._stopTimer();
-    this._pose = this._state;
+    this._pose = pose;
     this._round = 0;
     this._col = 0;
     if (!this._pet || this._reduced || this._lookIndex !== null) {
@@ -339,7 +469,18 @@ export class SpritePlayer {
     this._schedule(this._durations()[0]);
   }
 
-  _durations() { return this._pose === 'idle' && this._hasShortBlink ? CHAO_YIN_IDLE : ANIMATIONS[this._pose].durations; }
+  _animation(state) {
+    if (this._pet?.activityAtlas && Object.hasOwn(ACTIVITY_ANIMATIONS, state)) return ACTIVITY_ANIMATIONS[state];
+    return ANIMATIONS[BASE_POSES[state] ?? state];
+  }
+
+  _displayedActivityAtlas() {
+    const state = this._reduced ? this._state : this._pose;
+    return (this._reduced || this._lookIndex === null) && Object.hasOwn(ACTIVITY_ANIMATIONS, state)
+      ? this._pet?.activityAtlas : null;
+  }
+
+  _durations() { return this._pose === 'idle' && this._hasShortBlink ? CHAO_YIN_IDLE : this._animation(this._pose).durations; }
 
   _clearBlink() {
     clearTimeout(this._blinkTimer);
@@ -386,6 +527,7 @@ export class SpritePlayer {
       this._remaining = ms;
       return;
     }
+    this._remaining = null;
     this._due = performance.now() + ms;
     this._timer = setTimeout(() => this._tick(), ms);
   }
@@ -393,21 +535,46 @@ export class SpritePlayer {
   _tick() {
     this._timer = null;
     if (this._destroyed) return;
+    const previousPose = this._pose;
     this._col += 1;
     if (this._col >= this._durations().length) {
       this._col = 0;
-      this._round += 1;
-      if (!this._loop && this._round >= this._repeat) {
-        if (this._transientThen !== null) this._finishTransient();
-        else this._pose = 'idle';
+      if (!this._hoverTrack) {
+        this._advanceRound();
       }
     }
     this._render();
     this._schedule(this._durations()[this._col]);
+    if (previousPose === 'stretch' && this._pose !== 'stretch') this._onStretchEnd?.();
+  }
+
+  _advanceRound() {
+    this._round += 1;
+    if (this._pose === 'sleeping' && this._round < SLEEP_ROUNDS) return;
+    const next = this._pose === 'glance' ? this._state
+      : this._pose === 'stretch' ? (this._afterStretch ?? 'idle')
+      : IDLE_AFTER[this._pose];
+    if (next) {
+      if (this._pose === 'stretch') this._afterStretch = null;
+      this._pose = next;
+      this._round = 0;
+    } else if (this._pose === 'idle' && this._idleVariety && this._pet?.activityAtlas &&
+        !WORK_STATES.has(this._state) && this._round >= 3) {
+      this._pose = IDLE_ACTIONS[this._nextIdleAction++ % IDLE_ACTIONS.length];
+      this._round = 0;
+    } else if (this._pose !== 'idle' && !this._loop && this._round >= this._repeat) {
+      if (this._transientThen !== null) this._finishTransient();
+      else { this._pose = 'idle'; this._round = 0; }
+    }
   }
 
   _handleVisibility() {
     if (this._destroyed) return;
+    if (this._lookIndex !== null) {
+      if (document.hidden) this._clearBlink();
+      else this._scheduleBlink();
+      return;
+    }
     if (document.hidden) {
       this._clearBlink();
       if (this._timer === null) return;
@@ -426,11 +593,14 @@ export class SpritePlayer {
     const k = this._scale;
     const { row, col } = this.frame;
     const s = this._el.style;
+    const activityAtlas = this._displayedActivityAtlas();
+    const columns = activityAtlas ? ACTIVITY_COLUMNS : CELL.columns;
+    const rows = activityAtlas ? ACTIVITY_ROWS : ROWS[this._pet.version];
     s.width = `${CELL.width * k}px`;
     s.height = `${CELL.height * k}px`;
-    s.backgroundImage = `url("${this._pet.spriteUrl}")`;
+    s.backgroundImage = `url("${(activityAtlas ?? this._pet).spriteUrl}")`;
     s.backgroundRepeat = 'no-repeat';
-    s.backgroundSize = `${ATLAS_WIDTH * k}px ${ROWS[this._pet.version] * CELL.height * k}px`;
+    s.backgroundSize = `${columns * CELL.width * k}px ${rows * CELL.height * k}px`;
     s.backgroundPosition = `-${col * CELL.width * k}px -${row * CELL.height * k}px`;
     this._paintBlink();
   }

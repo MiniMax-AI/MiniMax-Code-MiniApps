@@ -16,6 +16,8 @@ export function createAskObserver({ agent, onChange, onProgress, maxSubscription
   function getState() {
     return {
       needsAnswerIds: [...watches.values()].filter((watch) => watch.needsAnswer).map((watch) => watch.id),
+      outputTurns: [...watches.values()].filter((watch) => watch.outputting)
+        .map((watch) => ({ sessionId: watch.id, turnId: watch.turnId })),
       watchingIds: [...watches.keys()],
       runningCount: running.size,
     };
@@ -43,7 +45,7 @@ export function createAskObserver({ agent, onChange, onProgress, maxSubscription
       watch.retiredTurns.add(watch.turnId);
       if (watch.retiredTurns.size > 16) watch.retiredTurns.delete(watch.retiredTurns.values().next().value);
     }
-    clearAsk(watch); watch.turnId = turnId; watch.terminal = false;
+    clearAsk(watch); watch.turnId = turnId; watch.terminal = false; watch.outputting = false;
   }
   function retire(watch) {
     watches.delete(watch.id); clearAsk(watch); retiring.add(watch);
@@ -80,7 +82,7 @@ export function createAskObserver({ agent, onChange, onProgress, maxSubscription
   function start(row) {
     const watch = {
       id: row.sessionId, requestId: `pet-ask-observer-${Date.now().toString(36)}-${++requestSequence}`,
-      turnId: turnOf(row), retiredTurns: new Set(), terminal: false,
+      turnId: turnOf(row), retiredTurns: new Set(), terminal: false, outputting: false,
       askCount: 0, needsAnswer: false, timer: null,
     };
     watches.set(watch.id, watch);
@@ -96,6 +98,18 @@ export function createAskObserver({ agent, onChange, onProgress, maxSubscription
       if (!watch.turnId) enterTurn(watch, turnId);
       if (watch.turnId !== turnId || watch.terminal) return;
       onProgress?.(event);
+      if (event.type === 'text.delta') {
+        if (!watch.outputting && typeof event.text === 'string' && event.text.trim()) {
+          watch.outputting = true;
+          notify();
+        }
+        return;
+      }
+      // The Host reports boundaries between output bursts, not pauses between tokens.
+      if (watch.outputting && event.type !== 'tool.finished') {
+        watch.outputting = false;
+        notify();
+      }
       if (event.type === 'turn.finished') {
         watch.terminal = true; clearAsk(watch); notify(); return;
       }

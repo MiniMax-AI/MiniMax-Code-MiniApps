@@ -209,7 +209,7 @@ test('a second transient settles the previous one and owns the final target', as
   assert.equal(player.state, 'review');
 });
 
-test('v2 look is a static sixteen-direction frame and exit rebuilds the requested track', async (t) => {
+test('v2 look is a static sixteen-direction frame and exit restores the displayed idle pose', async (t) => {
   const h = harness(t), { player } = h.player();
   await player.play('running');
   h.advance(duration('running') * 3);
@@ -224,8 +224,8 @@ test('v2 look is a static sixteen-direction frame and exit rebuilds the requeste
   player.look(90);
   assert.deepEqual(player.frame, { row: 9, col: 4 });
   player.look(null);
-  assert.equal(player.pose, 'running');
-  assert.deepEqual(player.frame, { row: 7, col: 0 });
+  assert.equal(player.pose, 'idle');
+  assert.deepEqual(player.frame, { row: 0, col: 0 });
   assert.equal(h.timers.size, 1);
 });
 

@@ -42,12 +42,16 @@ export function notificationText(item, previews = {}) {
 // A task snapshot may refresh while its animation has already settled into calm idle.
 export function createAnimationGate(player, onError = () => {}) {
   let previous = null;
+  const lastGlancedTurn = new Map();
   return {
-    apply(state, key, { loop = false } = {}) {
+    apply(state, key, { loop = false, outputTurn } = {}) {
       const identity = `${key}:${state}:${loop}`;
-      if (previous === identity && player.state === state) return false;
+      // A tool or committed message can pause output without starting a new turn.
+      const glance = state === 'typing' && outputTurn != null && lastGlancedTurn.get(outputTurn.sessionId) !== outputTurn.turnId;
+      if (previous === identity && player.state === state && !glance) return false;
       previous = identity;
-      void player.play(state, { loop }).catch(onError);
+      if (glance) lastGlancedTurn.set(outputTurn.sessionId, outputTurn.turnId);
+      void player.play(state, glance ? { loop, glance } : { loop }).catch(onError);
       return true;
     },
     invalidate() { previous = null; },

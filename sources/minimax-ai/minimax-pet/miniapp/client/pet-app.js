@@ -38,7 +38,8 @@ const THUMB_SCALE = 0.375;
 const DRAG_THRESHOLD = 4;
 const DIRECTION_HYSTERESIS = 12;
 const LOOK_DEAD_ZONE = 1;
-const LOOK_MARGIN = 12;
+const LOOK_MARGIN = 100;
+const HOLD_DELAY = 320;
 const WINDOWS_DESKTOP = /^win/i.test(navigator.userAgentData?.platform ?? navigator.platform ?? '');
 let desktopDragWarm;
 let desktopDragReady = false;
@@ -159,8 +160,6 @@ const app = {
   menuCloseTimer: null,
   transient: null,
   transientTimer: null,
-  oneShot: false,
-  oneShotToken: 0,
   looking: false,
   workbenchNodded: false,
 };
@@ -288,13 +287,16 @@ let petQuota = null;
 let liveProgress = null;
 let notificationTask = null;
 const reminders = createReminderStore();
-// Keep room for the panel below the pet and task notifications above it.
-// Both panels open inside the existing bounds without moving the sprite.
-const DESK_WIDTH = 280;
+// Reserve the gaze area around the 192px sprite at full size.
+const DESK_WIDTH = 192 + 2 * LOOK_MARGIN + 8;
 const deskHeight = (scale) => Math.ceil(208 * scale) + 422;
-// Positions use the bottom-right anchor of the native window.
+// Keep the same center and bottom anchor for positions saved with the original window size.
+const LEGACY_DESK_WIDTH = 280;
 const LEGACY_DESK_HEIGHT = 340;
-const savedTopLeft = (position, height) => ({ x: position.x, y: position.y + LEGACY_DESK_HEIGHT - height });
+const savedTopLeft = (position, height) => ({
+  x: position.x + (LEGACY_DESK_WIDTH - DESK_WIDTH) / 2,
+  y: position.y + LEGACY_DESK_HEIGHT - height,
+});
 let notificationPreviews = null;
 let askObserver = null;
 let detailOpenToken = 0;
@@ -319,23 +321,21 @@ let player = null;
 function activity() {
   if (app.source === 'real') {
     if (app.availability !== 'ready') return { status: null, session: null, key: `unavailable:${app.availability}` };
+    // Use live sessions for work. Dismissing a reminder does not end its turn.
+    const active = app.sessions.find((row) => row.needsAnswer)
+      ?? app.sessions.find((row) => row.status === 'running' && row.outputTurn)
+      ?? app.sessions.find((row) => row.status === 'running');
+    if (active) return { status: 'running', session: active, key: active.needsAnswer ? 'waiting-for-answer' : 'working' };
     const notice = reminders.getState();
     return { status: notice.primary?.displayStatus ?? 'idle', session: notice.primary, key: notice.animationKey };
   }
   return { status: app.demoStatus, session: null, key: `demo:${app.demoStatus}` };
 }
 
-function activityAnim() {
-  return activity().session?.needsAnswer ? 'waiting' : STATUS_ANIM[activity().status] ?? 'idle';
-}
-
-function desiredAnimation() {
-  if (activity().session?.needsAnswer) return { state: 'waiting', key: activity().key };
-  const base = { state: activityAnim(), key: activity().key };
-  // Opening the card must not cut the hover animation short: switching rows restarts
-  // the sprite at frame 0, which reads as a flicker on every click.
-  if (app.hovered && app.mode === 'window' && !app.menuOpen) return { state: 'jumping', key: 'hover' };
-  return base;
+function activityAnim(current = activity()) {
+  if (current.session?.needsAnswer) return 'waiting';
+  if (current.status === 'running') return current.session?.outputTurn || app.source === 'demo' ? 'typing' : 'thinking';
+  return STATUS_ANIM[current.status] ?? 'idle';
 }
 
 function availabilityText() {
@@ -347,10 +347,9 @@ function availabilityText() {
 
 function applyActivity() {
   renderVisibleActivity();
-  if (!app.pet || app.dragging || petNod) return;
-  if (app.workbenchOpen && !app.workbenchNodded && player.supportsLook && !reducedMotion.matches && !document.hidden) {
-    app.oneShotToken++;
-    app.oneShot = false;
+  if (!app.pet || app.dragging || app.drag?.held || petNod) return;
+  if (app.workbenchOpen && !app.workbenchNodded && player.supportsLook &&
+      (player.pose === 'idle' || player.pose === 'look') && !reducedMotion.matches && !document.hidden) {
     player.look(180);
     app.looking = app.workbenchNodded = true;
     petNod = els.sprite.animate([{ transform: 'none' }, { transform: 'translateY(2px) scaleY(.985)', offset: .55 },
@@ -361,9 +360,11 @@ function applyActivity() {
     };
     return;
   }
-  if (app.oneShot) return;
-  const desired = desiredAnimation();
-  animationGate?.apply(desired.state, desired.key, { loop: app.source === 'demo' });
+  const current = activity();
+  const state = activityAnim(current);
+  const outputTurn = app.source === 'demo' ? { sessionId: 'demo', turnId: current.key } : current.session?.outputTurn;
+  animationGate?.apply(state, current.key, { loop: state === 'thinking' || state === 'typing' || app.source === 'demo', outputTurn });
+  updateHoverJump();
   followPointer();
 }
 
@@ -381,24 +382,11 @@ function renderVisibleActivity() {
   }
 }
 
-function playOneShot(state) {
-  if (!app.pet) return;
-  stopLook();
-  const token = ++app.oneShotToken;
-  app.oneShot = true;
-  player.playTransient(state, { then: activityAnim(), repeat: 3 }).then(() => {
-    if (disposed || token !== app.oneShotToken) return;
-    app.oneShot = false;
-    animationGate?.invalidate();
-    applyActivity();
-  }, logError('play_one_shot'));
-}
-
 async function initActivitySource() {
   if (explicitDemo) return;
   askObserver = createAskObserver({ agent, maxSubscriptions: 3, onChange: () => {
     if (disposed) return;
-    syncObservedAsks();
+    syncObservedSessionState();
     applyActivity();
   }, onProgress: (event) => {
     if (desktopCatalog?.bySession.has(event.sessionId)) liveProgress?.receive(event);
@@ -430,7 +418,7 @@ async function initActivitySource() {
       });
       if (snapshot.availability === 'not_permitted') liveProgress?.clear();
       syncAskWatches();
-      syncObservedAsks();
+      syncObservedSessionState();
       if (app.mode !== 'window' && !document.hidden) renderHeader();
       applyActivity();
     },
@@ -449,10 +437,13 @@ async function initActivitySource() {
   void activitySource.start();
 }
 
-function syncObservedAsks() {
-  const ids = new Set(askObserver?.getState().needsAnswerIds ?? []);
+function syncObservedSessionState() {
+  const observed = askObserver?.getState();
+  const needsAnswer = new Set(observed?.needsAnswerIds);
+  const output = new Map(observed?.outputTurns.map((turn) => [turn.sessionId, turn]));
   app.sessions = app.rawSessions.filter((row) => desktopCatalog?.bySession.has(row.sessionId))
-    .map((row) => ({ ...row, needsAnswer: row.status === 'running' && ids.has(row.sessionId) }));
+    .map((row) => ({ ...row, needsAnswer: row.status === 'running' && needsAnswer.has(row.sessionId),
+      outputTurn: row.status === 'running' ? output.get(row.sessionId) : undefined }));
   reminders.update(app.sessions);
 }
 
@@ -740,12 +731,11 @@ function onWindowState(state) {
 
 function rememberPosition() {
   if (!app.winPos || disposed || app.compacting || app.mode !== 'window') return;
-  // Stored as the bottom-right anchor: the window keeps its bottom edge while its height
-  // follows the pet scale, so the pet returns to the same screen spot.
+  // Store the position in the original window coordinates, preserving the center and bottom edge.
   const bounds = app.winBounds;
   const position = bounds
-    ? { x: Math.round(bounds.x + bounds.width - DESK_WIDTH), y: Math.round(bounds.y + bounds.height - LEGACY_DESK_HEIGHT) }
-    : { x: Math.round(app.winPos.x), y: Math.round(app.winPos.y) };
+    ? { x: Math.round(bounds.x + (bounds.width - LEGACY_DESK_WIDTH) / 2), y: Math.round(bounds.y + bounds.height - LEGACY_DESK_HEIGHT) }
+    : { x: Math.round(app.winPos.x + (DESK_WIDTH - LEGACY_DESK_WIDTH) / 2), y: Math.round(app.winPos.y) };
   if (prefs.windowPosition?.x === position.x && prefs.windowPosition?.y === position.y) return;
   prefs.windowPosition = position;
   clearTimeout(app.positionTimer);
@@ -872,6 +862,7 @@ function refreshInteractivity() {
   // With no pointer sample (opened from the keyboard) the card must stay clickable.
   const interactive =
     app.dragging ||
+    app.drag?.held ||
     app.menuOpen ||
     (p ? isOverPet(p.x, p.y) || isOverOverlay(p.x, p.y) : app.workbenchOpen || Boolean(bellView));
   setClickThrough(!interactive);
@@ -973,6 +964,7 @@ function onDocumentMouseMove(e) {
     syncQuickbar();
     refreshInteractivity();
     trackMenuHover(point.x, point.y);
+    updateHoverJump();
     followPointer();
   });
 }
@@ -983,6 +975,7 @@ function onPointerLeave() {
   deskPointerFrame = null;
   app.pointer = null;
   app.hovered = false;
+  resetHoverJump();
   syncQuickbar();
   followPointer();
   refreshInteractivity(); // stays interactive while menu/drag force it
@@ -993,15 +986,33 @@ function onPointerLeave() {
 // Look direction (v2) + idle liveliness
 // ---------------------------------------------------------------------------
 
+function resetHoverJump() {
+  player?.stopHoverJump();
+}
+
+function updateHoverJump() {
+  const point = app.pointer;
+  if (disposed || app.mode !== 'window' || !app.pet || !point || app.drag || app.menuOpen || document.hidden ||
+      reducedMotion.matches || !pointInRect(els.sprite.getBoundingClientRect(), point.x, point.y)) {
+    resetHoverJump();
+    return;
+  }
+  if (player.pose === 'jumping' || !isOverPet(point.x, point.y)) return;
+  stopLook();
+  if (!player.wakeFromSleep()) player.playHoverJump();
+}
+
 function followPointer() {
   if (petNod || !app.pet || !player.supportsLook) return;
   const point = app.pointer;
   if (
     !point ||
     app.mode !== 'window' ||
+    player.state === 'thinking' || player.state === 'typing' || player.state === 'waiting' ||
+    (player.pose !== 'idle' && player.pose !== 'look') ||
     app.dragging ||
+    app.drag?.held ||
     app.menuOpen ||
-    app.oneShot ||
     reducedMotion.matches ||
     document.hidden
   ) {
@@ -1069,15 +1080,25 @@ function onSpritePointerDown(e) {
     console.warn('[pet] pointer_capture_failed:', errCode(error), error);
   }
   const startX = e.screenX;
-  app.drag = {
+  player.stopHoverJump();
+  const drag = app.drag = {
     pointerId: e.pointerId,
     grabX: e.clientX,
     grabY: e.clientY,
     startX,
     active: false,
+    held: false,
     dir: null,
     extreme: startX,
   };
+  drag.holdTimer = setTimeout(() => {
+    if (app.drag !== drag || drag.active || disposed) return;
+    drag.held = true;
+    stopLook();
+    els.sprite.classList.add('is-held');
+    void player.playDrag('held').catch(logError('play_held'));
+    refreshInteractivity();
+  }, HOLD_DELAY);
 }
 
 function onSpritePointerMove(e) {
@@ -1087,10 +1108,10 @@ function onSpritePointerMove(e) {
   const dy = e.clientY - d.grabY;
   if (!d.active) {
     if (Math.hypot(dx, dy) <= DRAG_THRESHOLD) return;
+    clearTimeout(d.holdTimer);
     d.active = true;
     app.dragging = true;
-    app.oneShotToken++;
-    app.oneShot = false;
+    player.skipStretch();
     stopLook();
     renderDeskShortcuts();
     els.sprite.classList.add('is-dragging');
@@ -1102,7 +1123,7 @@ function onSpritePointerMove(e) {
       }
     });
   }
-  updateDragDirection(d, e.screenX);
+  if (!d.held) updateDragDirection(d, e.screenX);
 }
 
 function updateDragDirection(d, sx) {
@@ -1124,13 +1145,14 @@ function updateDragDirection(d, sx) {
     d.extreme = sx;
   }
   if (d.dir !== before) {
-    player.play(d.dir === 'right' ? 'running-right' : 'running-left').catch(logError('play_drag'));
+    player.playDrag(d.dir === 'right' ? 'running-right' : 'running-left').catch(logError('play_drag'));
   }
 }
 
 function finishDrag(e, cancelled) {
   const d = app.drag;
   if (!d || e.pointerId !== d.pointerId) return;
+  clearTimeout(d.holdTimer);
   if (cancelled && d.active) void requestDesktopDrag('stop');
   else if (d.active) onSpritePointerMove(e);
   app.drag = null;
@@ -1139,16 +1161,16 @@ function finishDrag(e, cancelled) {
   } catch (error) {
     console.warn('[pet] pointer_release_failed:', errCode(error), error);
   }
-  els.sprite.classList.remove('is-dragging');
+  els.sprite.classList.remove('is-dragging', 'is-held');
+  if (d.active || d.held) player.resumeAfterDrag();
   if (d.active) {
     app.dragging = false;
-    renderDeskShortcuts();
-    if (app.workbenchOpen || cancelled || desiredAnimation().state === 'jumping') {
-      // Hover already owns the same three-cycle jump; release must not queue it twice.
-      animationGate?.invalidate(); applyActivity();
-    } else playOneShot('jumping');
+    applyActivity();
     callBridge(() => win.getState()).then(onWindowState, logError('get_state_after_drag'));
+  } else if (d.held) {
+    applyActivity();
   } else if (!cancelled) {
+    player.skipStretch();
     void openWorkbench('chat');
   }
   refreshInteractivity();
@@ -1156,10 +1178,12 @@ function finishDrag(e, cancelled) {
 
 function cancelDrag() {
   if (!app.drag && !app.dragging) return undefined;
+  clearTimeout(app.drag?.holdTimer);
   const stopped = app.drag?.active ? requestDesktopDrag('stop') : undefined;
+  if (app.dragging || app.drag?.held) player?.resumeAfterDrag();
   app.drag = null;
   app.dragging = false;
-  els.sprite.classList.remove('is-dragging');
+  els.sprite.classList.remove('is-dragging', 'is-held');
   return stopped;
 }
 
@@ -1782,8 +1806,6 @@ async function selectPet(id) {
     app.pet = loaded;
     app.petSummary = summary;
     player.setPet(loaded);
-    app.oneShot = false;
-    app.oneShotToken++;
     animationGate?.invalidate(); applyActivity();
     prefs.petId = id;
     savePreferences({ petId: id });
@@ -1856,12 +1878,11 @@ function setScale(value) {
     if (app.workbenchOpen) await closeWorkbench();
     if (!current()) return;
     if (app.mode === 'window') {
-      // The window height follows the pet size so the open card still fits. Anchor the
-      // bottom-right corner, which is what the stored position and the pet's slot use.
+      // Keep the pet centered above the same bottom edge as the window changes size.
       const height = deskHeight(value);
       const patch = { width: DESK_WIDTH, height };
       if (app.winBounds) {
-        patch.x = Math.round(app.winBounds.x + app.winBounds.width - DESK_WIDTH);
+        patch.x = Math.round(app.winBounds.x + (app.winBounds.width - DESK_WIDTH) / 2);
         patch.y = Math.round(app.winBounds.y + app.winBounds.height - height);
       }
       let state = null;
@@ -2733,8 +2754,17 @@ function bindDesk() {
     }
   });
 
-  listen(els.sprite, 'pointerenter', () => { if (app.mode !== 'window') return; app.hovered = true; applyActivity(); });
-  listen(els.sprite, 'pointerleave', () => { app.hovered = false; applyActivity(); });
+  listen(els.sprite, 'pointerenter', (e) => {
+    if (app.mode !== 'window') return;
+    app.hovered = true;
+    if (e.pointerType === 'mouse') app.pointer = { x: e.clientX, y: e.clientY };
+    applyActivity();
+  });
+  listen(els.sprite, 'pointerleave', (e) => {
+    app.hovered = false;
+    if (!pointInRect(els.sprite.getBoundingClientRect(), e.clientX, e.clientY)) resetHoverJump();
+    syncQuickbar();
+  });
   listen(els.sprite, 'focusin', () => syncQuickbar());
   listen(els.sprite, 'focusout', () => queueMicrotask(() => !disposed && syncQuickbar()));
   listen(els.quickbar, 'focusin', () => syncQuickbar());
@@ -2748,6 +2778,7 @@ function bindDesk() {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       noteInteraction();
+      player.skipStretch();
       void openWorkbench('chat');
     } else if (e.key === 'F10' && e.shiftKey) {
       e.preventDefault();
@@ -2835,7 +2866,11 @@ function showFatal(text) {
 }
 
 async function boot() {
-  player = new SpritePlayer(els.sprite, { scale: 1 });
+  player = new SpritePlayer(els.sprite, {
+    scale: 1,
+    idleVariety: true,
+    onStretchEnd: () => { if (player.pose === 'idle') updateHoverJump(); },
+  });
   animationGate = createAnimationGate(player, logError('play_activity'));
   player.setReducedMotion(reducedMotion.matches);
   panelNavigation = createPanelNavigation({
@@ -2883,6 +2918,7 @@ async function boot() {
 function disposeApp() {
   if (disposed) return;
   disposed = true;
+  resetHoverJump();
   stopLook();
   if (deskPointerFrame !== null) cancelAnimationFrame(deskPointerFrame);
   clearTimeout(shortcutHideTimer);

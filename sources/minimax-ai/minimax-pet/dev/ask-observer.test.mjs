@@ -38,10 +38,10 @@ function harness(t, options = {}) {
 test('only ready running sessions are watched, and observation alone never invents an ask', async (t) => {
   const h = harness(t);
   h.update([row('a'), row('b', 't1', 2, 'idle')], { availability: 'connecting' });
-  assert.deepEqual(h.state(), { needsAnswerIds: [], watchingIds: [], runningCount: 0 });
+  assert.deepEqual(h.state(), { needsAnswerIds: [], outputTurns: [], watchingIds: [], runningCount: 0 });
   h.update([row('a'), row('b', 't1', 2, 'idle')]);
   assert.equal(h.streams.length, 1);
-  assert.deepEqual(h.state(), { needsAnswerIds: [], watchingIds: ['a'], runningCount: 1 });
+  assert.deepEqual(h.state(), { needsAnswerIds: [], outputTurns: [], watchingIds: ['a'], runningCount: 1 });
   assert.deepEqual(Object.keys(h.streams[0].input).sort(), ['requestId', 'sessionId']);
   assert.equal(h.changes.length, 0, 'onChange is never synchronous with update');
   await settle(); assert.equal(h.changes.length, 1);
@@ -50,7 +50,7 @@ test('only ready running sessions are watched, and observation alone never inven
 test('selected running session wins a slot; recent order fills only the bounded remainder', (t) => {
   const h = harness(t);
   h.update([row('a', 't1', 1), row('b', 't1', 2), row('c', 't1', 3), row('d', 't1', 4)], { selectedSessionId: 'a' });
-  assert.deepEqual(h.state(), { needsAnswerIds: [], watchingIds: ['a', 'd', 'c'], runningCount: 4 });
+  assert.deepEqual(h.state(), { needsAnswerIds: [], outputTurns: [], watchingIds: ['a', 'd', 'c'], runningCount: 4 });
 });
 
 test('live ask becomes visible after the delay and stays visible through running snapshots', async (t) => {
@@ -129,7 +129,7 @@ test('snapshot non-running or removal clears and cancels, without retaining fact
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const h = harness(t); h.update(); h.event('tool.started'); t.mock.timers.tick(120);
   const old = h.streamFor('a'); h.update([row('a', 't1', 2, 'idle')]);
-  assert.deepEqual(h.state(), { needsAnswerIds: [], watchingIds: [], runningCount: 0 });
+  assert.deepEqual(h.state(), { needsAnswerIds: [], outputTurns: [], watchingIds: [], runningCount: 0 });
   h.event('tool.started', { stream: old }); t.mock.timers.tick(120);
   assert.equal(h.cancelled.length, 1); await settle();
   h.update(); assert.equal(h.streams.length, 2, 'a removed and re-entered row may watch again');
@@ -192,7 +192,7 @@ test('inactive and removed sessions release slots for waiting active sessions af
   h.event('tool.started', { id: 'a' }); t.mock.timers.tick(120);
   const active = [row('a', 't1', 6, 'idle'), row('c', 't1', 3), row('d', 't1', 2), row('e', 't1', 1)];
   h.update(active);
-  assert.deepEqual(h.state(), { needsAnswerIds: [], watchingIds: ['c'], runningCount: 3 });
+  assert.deepEqual(h.state(), { needsAnswerIds: [], outputTurns: [], watchingIds: ['c'], runningCount: 3 });
   assert.deepEqual(new Set(h.cancelled), new Set([oldA.input.requestId, oldB.input.requestId]));
   h.update(active); assert.equal(h.streams.length, 3, 'cancel acknowledgement alone cannot admit a replacement');
   h.event('tool.started', { id: 'a', stream: oldA }); t.mock.timers.tick(120);
@@ -253,15 +253,15 @@ test('dispose cancels timers and streams and emits no delayed or terminal callba
   const count = h.changes.length, old = h.streamFor('a'); h.observer.dispose();
   h.event('tool.started', { stream: old }); t.mock.timers.tick(1000); await settle();
   h.update(); assert.equal(h.changes.length, count); assert.equal(h.cancelled.length, 1);
-  assert.deepEqual(h.state(), { needsAnswerIds: [], watchingIds: [], runningCount: 0 });
+  assert.deepEqual(h.state(), { needsAnswerIds: [], outputTurns: [], watchingIds: [], runningCount: 0 });
 });
 
 test('unsupported API and zero quota do not create observations', (t) => {
   const h = harness(t, { maxSubscriptions: 0 }); h.update();
-  assert.deepEqual(h.state(), { needsAnswerIds: [], watchingIds: [], runningCount: 1 });
+  assert.deepEqual(h.state(), { needsAnswerIds: [], outputTurns: [], watchingIds: [], runningCount: 1 });
   const unsupported = createAskObserver({ agent: {}, onChange() {} });
   unsupported.update({ availability: 'ready', sessions: [row('a')] });
-  assert.deepEqual(unsupported.getState(), { needsAnswerIds: [], watchingIds: [], runningCount: 0 });
+  assert.deepEqual(unsupported.getState(), { needsAnswerIds: [], outputTurns: [], watchingIds: [], runningCount: 0 });
   unsupported.dispose();
 });
 

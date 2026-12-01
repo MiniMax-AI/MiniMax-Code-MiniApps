@@ -22,14 +22,22 @@ test('observes the selected idle chat before a turn and filters old or foreign p
   const listener = subscriptions.get('selected').onEvent;
   const push = (type, fields = {}) => listener({ type, sessionId: 'selected', turnId: 'next', ...fields });
   push('turn.started');
+  assert.deepEqual(observer.getState().outputTurns, []);
   push('text.delta', { text: 'active reply' });
+  assert.deepEqual(observer.getState().outputTurns, [{ sessionId: 'selected', turnId: 'next' }]);
   push('tool.started', { name: 'Shell' });
+  assert.deepEqual(observer.getState().outputTurns, []);
   push('tool.finished', { name: 'Shell', ok: true });
+  assert.deepEqual(observer.getState().outputTurns, []);
+  push('text.delta', { text: 'writing again' });
+  assert.deepEqual(observer.getState().outputTurns, [{ sessionId: 'selected', turnId: 'next' }]);
   push('message.committed', { text: 'final reply' });
+  assert.deepEqual(observer.getState().outputTurns, []);
   push('text.delta', { sessionId: 'other', text: 'foreign' });
   push('text.delta', { turnId: 'old', text: 'late' });
   push('turn.finished', { status: 'finished' });
   push('text.delta', { text: 'late after finish' });
+  assert.deepEqual(observer.getState().outputTurns, []);
   assert.deepEqual(events.map((event) => event.type),
-    ['turn.started', 'text.delta', 'tool.started', 'tool.finished', 'message.committed', 'turn.finished']);
+    ['turn.started', 'text.delta', 'tool.started', 'tool.finished', 'text.delta', 'message.committed', 'turn.finished']);
 });
