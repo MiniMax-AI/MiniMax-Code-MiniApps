@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "tlk1973-gear-measurement-selector",
+  "displayName": "Gear Measurement Scheme Selector",
+  "version": "1.0.0",
+  "description": "Selects contact and non-contact gear measurement equipment: records workpiece, accuracy, space, environment and budget constraints, then produces a filterable comparison table, a ranked recommendation, site/environment/auxiliary configuration lists, and a shareable HTML or Markdown comparison sheet.",
+  "author": "TLK1973",
+  "icon": "icon.png",
+  "category": "Business",
+  "exampleQueries": [
+    "Open the gear measurement scheme selector",
+    "Enter an aerospace gear accuracy and space constraint and generate a selection recommendation",
+    "Export the gear measurement equipment comparison table"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
