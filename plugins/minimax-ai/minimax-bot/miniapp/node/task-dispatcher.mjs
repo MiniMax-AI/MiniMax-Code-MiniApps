@@ -263,7 +263,16 @@ export class TaskDispatcher {
         const batch = this.batches.find((item) => item.id === dependency.id);
         this.deliveryControllers.get(dependency.id)?.abort();
         for (const child of batch?.tasks ?? []) this.cancelTask(child);
+        // The child batch has to close with the cancel. Its tasks are settled now, and a batch
+        // whose notification is still pending counts as active, so it is never trimmed and it
+        // stays in the state file for good. The delivery closes it — that is the branch that
+        // marks a batch whose parent was cancelled as posted.
+        if (batch) void this.deliver(batch);
       }
+      // The dependency is answered by the cancel, so it is no longer owed. A dependency that
+      // stays pending keeps its batch active for good: the parent was cancelled and will never
+      // consume it, and a batch whose parent still owes it is never trimmed.
+      dependency.consumed = true;
     }
   }
 
