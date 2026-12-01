@@ -170,15 +170,17 @@ test('the declared kinds are still accepted', async (t) => {
 test('an unknown reply mode is refused when a group is created', async (t) => {
   const { team, store } = await teamFixture(t);
   const bot = await writer(team);
-  await assert.rejects(
-    () => team.createGroup(undefined, { name: 'Crew', members: [bot.id], replyMode: 'ALL' }),
-    (error) => {
-      assert.equal(error.code, 'invalid');
-      assert.match(error.message, /admin/);
-      assert.match(error.message, /all/);
-      return true;
-    },
-  );
+  for (const replyMode of ['ALL', 'null']) {
+    await assert.rejects(
+      () => team.createGroup(undefined, { name: 'Crew', members: [bot.id], replyMode }),
+      (error) => {
+        assert.equal(error.code, 'invalid');
+        assert.match(error.message, /admin/);
+        assert.match(error.message, /all/);
+        return true;
+      },
+    );
+  }
   assert.deepEqual(store.state.groups, [], 'no group was created');
 });
 
@@ -187,7 +189,7 @@ test('a refused reply mode leaves the group with the setting it had', async (t) 
   const bot = await writer(team);
   const group = await team.createGroup(undefined, { name: 'Crew', members: [bot.id], replyMode: 'all' });
   assert.equal(group.replyMode, 'all');
-  for (const replyMode of ['ALL', 'everyone', ' all', 'Admin', '']) {
+  for (const replyMode of ['ALL', 'everyone', ' all', 'Admin', '', 'null']) {
     await assert.rejects(
       () => team.updateGroup(undefined, group.id, { replyMode }),
       (error) => { assert.equal(error.code, 'invalid', `replyMode=${JSON.stringify(replyMode)}`); return true; },
@@ -272,4 +274,33 @@ test('the refusals are written in the user\'s language', async (t) => {
     () => team.createGroup(undefined, { name: '小组', members: [bot.id], replyMode: 'ALL' }),
     (error) => { assert.equal(error.code, 'invalid'); assert.match(error.message, /admin/); return true; },
   );
+});
+
+test('a value that is not there at all is left out, not refused', async (t) => {
+  const { team } = await teamFixture(t);
+  const bot = await writer(team);
+  // A model that leaves an optional field out often writes it as null. That is the same as
+  // leaving it out, so the default applies. A value that is there but wrong is still refused.
+  const group = await team.createGroup(undefined, { name: 'NullMode', members: [bot.id], replyMode: null });
+  assert.equal(group.replyMode, 'admin', 'the default applies to a reply mode sent as null');
+  const schedule = await team.saveSchedule({ botId: bot.id, prompt: 'Daily digest', kind: null });
+  assert.equal(schedule.kind, 'daily', 'the default applies to a kind sent as null');
+
+  // A value that is there but not one of the allowed ones is still refused.
+  await assert.rejects(
+    () => team.createGroup(undefined, { name: 'WrongMode', members: [bot.id], replyMode: 'everyone' }),
+    (error) => { assert.equal(error.code, 'invalid'); return true; },
+  );
+  await assert.rejects(
+    () => team.saveSchedule({ botId: bot.id, prompt: 'Report', kind: 'hourly' }),
+    (error) => { assert.equal(error.code, 'invalid'); return true; },
+  );
+});
+
+test('a reply mode sent as null leaves an existing group with the setting it had', async (t) => {
+  const { team } = await teamFixture(t);
+  const bot = await writer(team);
+  const group = await team.createGroup(undefined, { name: 'Crew', members: [bot.id], replyMode: 'all' });
+  const updated = await team.updateGroup(undefined, group.id, { replyMode: null });
+  assert.equal(updated.replyMode, 'all', 'the mode the group had is kept');
 });
