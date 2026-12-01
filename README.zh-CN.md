@@ -57,6 +57,7 @@ MiniMax Code Agent 通过宿主 MCP 客户端与 MiniApp 协作。业务请求�
 
 | MiniApp | 功能 | 作者 |
 | --- | --- | --- |
+| [提示词增强器](plugins/skypata/prompt-enhancer/) | 把一句话改写成可以直接交给编码助手的完整提示词，模型清单与推理等级取自 MiniMax Code 自己的配置，改写走你已登录的账号 | [skypata](https://github.com/skypata) |
 | [Postman Lite](plugins/ssugarr/postman-lite/README.zh-CN.md) | 轻量的本地 API 请求工具：构建请求、通过本地代理转发（绕过浏览器 CORS 限制）、查看响应，集合以纯 JSON 保存 | [ssugarr](https://github.com/ssugarr) |
 | [周计划](plugins/alanhean/weekly-planner/README.zh-CN.md) | 本地周计划：手动录入任务、日期与优先级，按天查看安排，勾选完成并跟踪本周完成率 | [Alanhean](https://github.com/Alanhean) |
 | [天气 · 新闻看板](plugins/lixiangroir-ideal/weather-news-board/) | 一个看板页同时看实时天气、A 股与黄金白银原油比特币行情、六个可切换的新闻栏目，贵金属统一按人民币每克显示 | [lixiangroir-Ideal](https://github.com/lixiangroir-Ideal) |

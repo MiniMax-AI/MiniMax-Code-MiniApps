@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>提示词增强器</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <main class="stage">
+      <div class="input-wrap">
+        <textarea
+          id="input-text"
+          placeholder="写一句话，Ctrl / ⌘ + Enter 增强"
+          autofocus
+        ></textarea>
+        <button
+          class="undo-btn"
+          id="undo-btn"
+          type="button"
+          title="撤销增强，恢复原文"
+          aria-label="撤销增强，恢复原文"
+          hidden
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+            <path
+              d="M3 7h6.5a3.5 3.5 0 0 1 0 7H6M3 7l3-3M3 7l3 3"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+        </button>
+      </div>
+      <div class="composer">
+        <span class="status" id="run-status" role="status"></span>
+        <div class="picker" id="picker">
+          <button class="pick-btn" type="button" id="pick-btn" aria-haspopup="true" aria-expanded="false">
+            <span id="pick-label">选择模型</span>
+            <span class="caret">▾</span>
+          </button>
+          <div class="pick-menu" id="pick-menu" role="dialog" aria-label="选择模型" hidden>
+            <div class="pick-head" id="pick-head" hidden></div>
+            <div class="pick-list" id="pick-models"></div>
+            <div class="pick-list" id="pick-levels" hidden></div>
+          </div>
+        </div>
+        <button class="btn primary" type="button" id="send-btn">发送</button>
+      </div>
+    </main>
+    <script src="/app.js"></script>
+  </body>
+</html>
