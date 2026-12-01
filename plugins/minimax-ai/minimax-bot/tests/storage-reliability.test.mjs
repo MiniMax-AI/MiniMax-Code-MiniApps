@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Store } from '../miniapp/node/store.mjs';
@@ -170,6 +170,64 @@ test('a schedule update that cannot be saved keeps the values the user was shown
   // The in-memory object must go back to what is still on disk, not keep the refused values.
   const current = store.state.schedules.find((item) => item.id === schedule.id);
   assert.equal(current.prompt, 'Original prompt');
+});
+
+test('a schedule delete that cannot be saved keeps the schedule in memory and on disk', async (t) => {
+  const { dir, store } = await fixture(t);
+  const { Team } = await import('../miniapp/node/team.mjs');
+  const team = new Team({ store, memory: undefined, engine: { cancelBot() {}, cancelChat() {} }, broadcast() {} });
+  const bot = store.state.bots[0];
+  const schedule = await team.saveSchedule({ botId: bot.id, prompt: 'Keep me', kind: 'daily', time: '09:00' });
+  await store.writeChain;
+
+  const statePath = join(dir, 'state.json');
+  const savedPath = join(dir, 'state.saved.json');
+  await rename(statePath, savedPath);
+  await mkdir(statePath); // real EISDIR at rename(tmp, statePath)
+  await assert.rejects(team.deleteSchedule(schedule.id));
+
+  // The delete was refused, so the schedule must still be in memory and in the copy that is
+  // still on disk. A later unrelated save must not publish the refused delete.
+  assert.equal(store.state.schedules.some((item) => item.id === schedule.id), true);
+  const onDisk = JSON.parse(await readFile(savedPath, 'utf8'));
+  assert.equal(onDisk.schedules.some((item) => item.id === schedule.id), true);
+
+  await rm(statePath, { recursive: true });
+  await rename(savedPath, statePath);
+  await store.save();
+  const reloaded = new Store(dir);
+  await reloaded.init();
+  assert.equal(reloaded.state.schedules.some((item) => item.id === schedule.id), true);
+});
+
+test('a refused schedule delete does not undo another change made while the save was in flight', async (t) => {
+  const { store } = await fixture(t);
+  const { Team } = await import('../miniapp/node/team.mjs');
+  const team = new Team({ store, memory: undefined, engine: { cancelBot() {}, cancelChat() {} }, broadcast() {} });
+  const bot = store.state.bots[0];
+  const schedule = await team.saveSchedule({ botId: bot.id, prompt: 'Delete me', kind: 'daily', time: '09:00' });
+  await store.writeChain;
+
+  const realSave = store.save.bind(store);
+  let rejectSave;
+  let saveStarted;
+  const started = new Promise((resolve) => { saveStarted = resolve; });
+  store.save = () => {
+    saveStarted();
+    return new Promise((resolve, reject) => { rejectSave = reject; });
+  };
+  const deleting = team.deleteSchedule(schedule.id);
+  await started;
+  const other = { ...schedule, id: 'sch_other', prompt: 'Added while the delete was waiting' };
+  store.state.schedules.push(other);
+  rejectSave(Object.assign(new Error('storage unavailable'), { code: 'EIO' }));
+  await assert.rejects(deleting);
+  store.save = realSave;
+
+  assert.equal(store.state.schedules.some((item) => item.id === schedule.id), true,
+    'the refused delete is rolled back');
+  assert.equal(store.state.schedules.some((item) => item.id === other.id), true,
+    'the other change is kept');
 });
 test('legacy sequence migration preserves text/tool order and stable cursors across restarts', async (t) => {
   const { dir, store, chat } = await fixture(t);

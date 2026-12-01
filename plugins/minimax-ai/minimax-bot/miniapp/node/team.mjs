@@ -681,9 +681,25 @@ export class Team {
   }
 
   async deleteSchedule(id) {
-    this.store.state.schedules = this.store.state.schedules.filter((s) => s.id !== id);
-    await this.store.save();
-    this.changed();
+    const list = this.store.state.schedules;
+    const index = list.findIndex((schedule) => schedule.id === id);
+    if (index < 0) return;
+    const schedule = list[index];
+    this.store.state.schedules = list.filter((item) => item.id !== id);
+    try {
+      await this.store.save();
+    } catch (error) {
+      // The user was told the delete failed, so the schedule has to still be there. Put back
+      // only this schedule: another caller may have changed the list while the write was in
+      // flight, and restoring the old array would throw that change away.
+      const current = this.store.state.schedules;
+      if (!current.some((item) => item.id === id)) {
+        current.splice(Math.min(index, current.length), 0, schedule);
+      }
+      throw error;
+    } finally {
+      this.changed();
+    }
   }
 
   // ---------------------------------------------------------------- read models
