@@ -122,129 +122,81 @@ test('the card never resizes the window, and the fixed height always fits it', a
   }
 });
 
-function dragHarness(scale, screenMode = 'local') {
-  const updates = [];
-  const directions = [];
-  let nativeBounds = { x: -100, y: 160 };
-  let pending;
-  const app = { mode: 'window', workbenchOpen: true, pet: {}, winPos: nativeBounds, oneShotToken: 0 };
-  const state = () => ({ mode: 'window', window: nativeBounds });
+function dragHarness({ nativeStarted = true } = {}) {
+  const commands = [], directions = [], states = [], panels = [], errors = [];
+  const app = { mode: 'window', workbenchOpen: true, pet: {}, oneShotToken: 0 };
   const context = vm.createContext({
-    app, prefs: { scale }, DRAG_THRESHOLD: 4, DIRECTION_HYSTERESIS: 12,
+    app, DRAG_THRESHOLD: 4, DIRECTION_HYSTERESIS: 12, disposed: false,
     els: { sprite: { setPointerCapture() {}, hasPointerCapture: () => false, classList: { add() {}, remove() {} } } },
     win: {
-      getState: async () => state(),
-      update: (patch) => {
-        assert.equal(pending, undefined, 'only one move reaches the Host at a time');
-        updates.push({ ...patch });
-        return new Promise((resolve, reject) => { pending = { patch, resolve, reject }; });
-      },
+      getState: async () => ({ mode: 'window', window: { x: -65, y: 178 } }),
+      update: () => assert.fail('native dragging must not write Host geometry'),
     },
-    console: { warn() {}, debug() {} }, errCode: (error) => error.message, logError: () => () => {},
-    callBridge: (run) => Promise.resolve(run()),
-    onWindowState: ({ window }) => { app.winPos = { x: window.x, y: window.y }; },
+    requestDesktopDrag: async (action, offset) => {
+      commands.push(offset ? { action, ...offset } : { action });
+      return nativeStarted;
+    },
+    callBridge: (run) => Promise.resolve(run()), onWindowState: (state) => states.push(state),
     player: { play: async (direction) => { directions.push(direction); } },
-    noteInteraction() {}, stopLook() {}, hideQuickbar() {}, refreshInteractivity() {},
-    desiredAnimation: () => ({ state: 'idle' }), playOneShot() {}, openWorkbench() {},
+    noteInteraction() {}, stopLook() {}, renderDeskShortcuts() {}, refreshInteractivity() {},
+    desiredAnimation: () => ({ state: 'idle' }), applyActivity() {}, animationGate: null,
+    logError: () => (error) => assert.fail(error), t: (key) => key,
+    showTransient: (text) => errors.push(text), openWorkbench: (view) => panels.push(view),
   });
-  vm.runInContext(`${slice('const DESK_WIDTH', '// Saved positions')}\n${slice('function onSpritePointerDown(', 'function cancelDrag(')}
-    globalThis.api = { onSpritePointerDown, onSpritePointerMove, finishDrag };`, context);
-  const pointer = (dx, dy) => {
-    const x = -50 + dx;
-    const y = 230 + dy;
-    const clientX = x - nativeBounds.x;
-    const clientY = y - nativeBounds.y;
-    return { pointerId: 1, button: 0, preventDefault() {}, clientX, clientY,
-      screenX: screenMode === 'local' ? clientX : x, screenY: screenMode === 'local' ? clientY : y };
-  };
+  vm.runInContext(`${slice('function onSpritePointerDown(', 'function showTransient(')}
+    globalThis.api = { onSpritePointerDown, onSpritePointerMove, finishDrag, cancelDrag };`, context);
+  const pointer = (dx, dy) => ({
+    pointerId: 1, button: 0, preventDefault() {}, clientX: 50 + dx, clientY: 70 + dy,
+    screenX: -50 + dx,
+  });
   context.api.onSpritePointerDown(pointer(0, 0));
-  const apply = () => { nativeBounds = { ...pending.patch }; };
-  async function settle(reject = false) {
-    const request = pending;
-    if (!reject) apply();
-    pending = undefined;
-    if (reject) request.reject(new Error('not_permitted'));
-    else request.resolve(state());
-    await app.dragMove;
-  }
-  return { app, updates, directions, apply, settle,
+  return {
+    app, commands, directions, states, panels, errors, cancel: context.api.cancelDrag,
     move: (dx, dy) => context.api.onSpritePointerMove(pointer(dx, dy)),
-    release: (dx, dy) => context.api.finishDrag(pointer(dx, dy), false) };
+    release: (dx, dy) => context.api.finishDrag(pointer(dx, dy), false),
+  };
 }
 
-test('desktop drag gives the Host absolute position and the same size on every move', async () => {
-  // A position-only request was followed by growing native bounds on Windows. The page must
-  // keep requesting the designed size, not feed back whatever bounds the Host last reported.
-  for (const [scale, height] of [[0.5, 436], [0.75, 488], [1, 540]]) {
-    const h = dragHarness(scale);
-    h.move(1, 1); // Below the click/drag threshold.
-    assert.deepEqual(h.updates, []);
-    h.move(35, 18);
-    await h.settle();
-    h.app.winBounds = { width: 975, height: 1090 };
-    h.move(-22, -10);
-    await h.settle();
-    assert.deepEqual(h.updates, [
-      { x: -65, y: 178, width: 280, height },
-      { x: -122, y: 150, width: 280, height },
-    ]);
-    assert.equal(h.app.workbenchOpen, true);
-  }
+test('desktop drag starts once at the grab threshold and never sends repeated geometry', async () => {
+  const h = dragHarness();
+  h.move(1, 1);
+  assert.deepEqual(h.commands, []);
+  h.move(35, 18);
+  h.move(60, 18);
+  h.move(-22, -10);
+  h.release(-22, -10);
+  await Promise.resolve();
+  assert.deepEqual(h.commands, [{ action: 'drag', dx: 35, dy: 18 }]);
+  assert.deepEqual(h.directions, ['running-right', 'running-left']);
+  assert.deepEqual(h.states, [{ mode: 'window', window: { x: -65, y: 178 } }]);
+  assert.equal(h.app.drag, null);
+  assert.deepEqual(h.panels, []);
 });
 
-test('a drag cannot send its size while an intentional scale change owns the window', () => {
-  const h = dragHarness(0.5);
+test('a size change blocks drag movement and stops a running native drag', async () => {
+  const h = dragHarness();
   h.app.scaleChanging = true;
   h.move(35, 18);
-  assert.deepEqual(h.updates, []);
+  assert.deepEqual(h.commands, []);
+  h.app.scaleChanging = false;
+  h.move(35, 18);
+  await h.cancel();
+  assert.deepEqual(h.commands, [{ action: 'drag', dx: 35, dy: 18 }, { action: 'stop' }]);
+  assert.equal(h.app.drag, null);
+  assert.equal(h.app.dragging, false);
 });
 
-for (const screenMode of ['local', 'absolute']) {
-  test(`a held pointer does not resend the same position (${screenMode} screenX)`, async () => {
-    const h = dragHarness(0.75, screenMode);
-    h.move(30, 20);
-    await h.settle();
-    h.move(30, 20);
-    h.move(30, 20);
-    assert.deepEqual(h.updates, [{ x: -70, y: 180, width: 280, height: 488 }]);
-    assert.deepEqual(h.directions, ['running-right']);
-  });
-}
+test('clicking the sprite opens chat without starting a native drag', () => {
+  const h = dragHarness();
+  h.move(1, 1);
+  h.release(1, 1);
+  assert.deepEqual(h.commands, []);
+  assert.deepEqual(h.panels, ['chat']);
+});
 
-for (const applied of [false, true]) {
-  const phase = applied ? 'after the Host moves but before its reply' : 'before the Host moves';
-  test(`a pointer move ${phase} is not replayed against a different origin`, async () => {
-    const h = dragHarness(0.75);
-    h.move(30, 0);
-    if (applied) h.apply();
-    h.move(60, 0);
-    await h.settle();
-    assert.deepEqual(h.updates.map(({ x }) => x), [-70]);
-    h.move(60, 0);
-    await h.settle();
-    assert.deepEqual(h.updates.map(({ x }) => x), [-70, -40]);
-  });
-
-  test(`releasing ${phase} keeps the last Host-confirmed target`, async () => {
-    const h = dragHarness(0.75);
-    h.move(30, 0);
-    if (applied) h.apply();
-    h.release(60, 0);
-    await h.settle();
-    assert.deepEqual(h.updates.map(({ x }) => x), [-70]);
-    assert.deepEqual(h.app.winPos, { x: -70, y: 160 });
-    assert.equal(h.app.drag, null);
-  });
-}
-
-test('a rejected move keeps the confirmed origin for the final release', async () => {
-  const h = dragHarness(0.75);
-  h.move(30, 0);
-  await h.settle();
-  h.move(60, 0);
-  await h.settle(true);
-  h.release(10, 0);
-  await h.settle();
-  assert.deepEqual(h.updates.map(({ x }) => x), [-70, -40, -90]);
-  assert.deepEqual(h.directions, ['running-right', 'running-left']);
+test('failed native drag startup is reported during the gesture', async () => {
+  const h = dragHarness({ nativeStarted: false });
+  h.move(35, 18);
+  await Promise.resolve();
+  assert.deepEqual(h.errors, ['mode.positionFailed']);
 });

@@ -24,6 +24,9 @@ const ATLAS_WIDTH = CELL.width * CELL.columns; // 1536
 const ROWS = { 1: 9, 2: 11 };
 const LOOK_ROW = 9;
 const ALPHA_THRESHOLD = 24;
+const FAST_BLINK = [42, 55, 48];
+const CHAO_YIN_IDLE = [1700, 850, 1670, ...FAST_BLINK];
+const CHAO_YIN_EYES = { x: 63, y: 69, width: 70, height: 25 };
 
 /** 1536×1872 → 1, 1536×2288 → 2, otherwise null. */
 export function atlasVersionFromSize(width, height) {
@@ -148,6 +151,9 @@ export class SpritePlayer {
     this._scale = clampScale(scale);
     this._reduced = false;
     this._lookIndex = null;
+    this._blinkTimer = null;
+    this._blinkStep = null;
+    this._eyelids = null;
     this._state = 'idle'; // requested semantic state, independent of the rendered pose
     this._pose = 'idle';
     this._loop = false;
@@ -167,6 +173,7 @@ export class SpritePlayer {
   /** @param {LoadedPet} loadedPet */
   setPet(loadedPet) {
     if (this._destroyed) return;
+    this._clearBlink();
     this._pet = loadedPet;
     if (loadedPet.version !== 2) this._lookIndex = null;
     this._restart();
@@ -187,6 +194,7 @@ export class SpritePlayer {
   }
 
   get supportsLook() { return this._pet?.version === 2; }
+  get _hasShortBlink() { return this._pet?.id === 'chao-yin-soundwave-teacher-smooth'; }
 
   /**
    * Request a normal playback track. Non-idle actions play three cycles, then
@@ -229,15 +237,18 @@ export class SpritePlayer {
     if (angleDegOrNull === null || angleDegOrNull === undefined || !Number.isFinite(angleDegOrNull)) {
       if (this._lookIndex === null) return;
       this._lookIndex = null;
+      this._clearBlink();
       this._restart();
       return;
     }
     const index = ((Math.round(angleDegOrNull / 22.5) % 16) + 16) % 16;
+    if (this._lookIndex === index) return;
     const wasLooking = this._lookIndex !== null;
     this._lookIndex = index;
     if (!wasLooking) {
       this._stopTimer();
       if (this._transientThen !== null) this._finishTransient();
+      this._scheduleBlink();
     }
     this._render();
   }
@@ -269,6 +280,8 @@ export class SpritePlayer {
 
   destroy() {
     if (this._destroyed) return;
+    this._clearBlink();
+    this._eyelids?.remove();
     this._stopTimer();
     this._settle();
     document.removeEventListener('visibilitychange', this._onVisibility);
@@ -317,11 +330,55 @@ export class SpritePlayer {
     this._col = 0;
     if (!this._pet || this._reduced || this._lookIndex !== null) {
       if (this._transientThen !== null) this._finishTransient();
+      if (this._reduced) this._clearBlink();
+      else this._scheduleBlink();
       this._render();
       return;
     }
     this._render();
-    this._schedule(ANIMATIONS[this._pose].durations[0]);
+    this._schedule(this._durations()[0]);
+  }
+
+  _durations() { return this._pose === 'idle' && this._hasShortBlink ? CHAO_YIN_IDLE : ANIMATIONS[this._pose].durations; }
+
+  _clearBlink() {
+    clearTimeout(this._blinkTimer);
+    this._blinkTimer = this._blinkStep = null;
+    if (this._eyelids) this._eyelids.hidden = true;
+  }
+
+  _scheduleBlink(delay = 3900) {
+    if (this._blinkTimer !== null || !this._hasShortBlink || this._lookIndex === null || this._reduced || document.hidden) return;
+    this._blinkTimer = setTimeout(() => {
+      this._blinkTimer = null;
+      this._blinkStep = this._blinkStep === null ? 0 : this._blinkStep + 1;
+      if (this._blinkStep === FAST_BLINK.length) this._blinkStep = null;
+      this._paintBlink();
+      this._scheduleBlink(this._blinkStep === null ? 3900 : FAST_BLINK[this._blinkStep]);
+    }, delay);
+  }
+
+  _paintBlink() {
+    if (this._blinkStep === null) {
+      if (this._eyelids) this._eyelids.hidden = true;
+      return;
+    }
+    if (!this._eyelids) {
+      this._eyelids = this._el.ownerDocument.createElement('span');
+      this._eyelids.className = 'pet-blink-overlay';
+      this._eyelids.setAttribute('aria-hidden', 'true');
+      this._el.append(this._eyelids);
+    }
+    const { x, y, width, height } = CHAO_YIN_EYES, scale = this._scale;
+    const style = this._eyelids.style;
+    style.left = `${x * scale}px`;
+    style.top = `${y * scale}px`;
+    style.width = `${width * scale}px`;
+    style.height = `${height * scale}px`;
+    style.backgroundImage = this._el.style.backgroundImage;
+    style.backgroundSize = this._el.style.backgroundSize;
+    style.backgroundPosition = `-${((this._blinkStep + 3) * CELL.width + x) * scale}px -${y * scale}px`;
+    this._eyelids.hidden = false;
   }
 
   _schedule(ms) {
@@ -337,7 +394,7 @@ export class SpritePlayer {
     this._timer = null;
     if (this._destroyed) return;
     this._col += 1;
-    if (this._col >= ANIMATIONS[this._pose].durations.length) {
+    if (this._col >= this._durations().length) {
       this._col = 0;
       this._round += 1;
       if (!this._loop && this._round >= this._repeat) {
@@ -346,12 +403,13 @@ export class SpritePlayer {
       }
     }
     this._render();
-    this._schedule(ANIMATIONS[this._pose].durations[this._col]);
+    this._schedule(this._durations()[this._col]);
   }
 
   _handleVisibility() {
     if (this._destroyed) return;
     if (document.hidden) {
+      this._clearBlink();
       if (this._timer === null) return;
       clearTimeout(this._timer);
       this._timer = null;
@@ -360,7 +418,7 @@ export class SpritePlayer {
       const ms = this._remaining;
       this._remaining = null;
       this._schedule(ms);
-    }
+    } else this._scheduleBlink();
   }
 
   _render() {
@@ -374,6 +432,7 @@ export class SpritePlayer {
     s.backgroundRepeat = 'no-repeat';
     s.backgroundSize = `${ATLAS_WIDTH * k}px ${ROWS[this._pet.version] * CELL.height * k}px`;
     s.backgroundPosition = `-${col * CELL.width * k}px -${row * CELL.height * k}px`;
+    this._paintBlink();
   }
 }
 

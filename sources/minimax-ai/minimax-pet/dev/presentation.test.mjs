@@ -38,8 +38,8 @@ test('the aggregate status text includes every category and keeps local completi
 
 const notice = (n, extra = {}) => ({ sessionId: `s-${n}`, title: `任务 ${n}`, displayStatus: 'completed', ...extra });
 
-test('a notification hides after its timeout and an answer request never does', () => {
-  const items = [notice(1), notice(2, { needsAnswer: true })];
+test('an error notification follows its setting and an answer request stays visible', () => {
+  const items = [notice(1, { displayStatus: 'error' }), notice(2, { needsAnswer: true })];
   const shownAt = new Map([['s-1', 1000], ['s-2', 1000]]);
   assert.deepEqual(visibleNotices(items, { shownAt, now: 5000, timeoutSeconds: 10 }).map((i) => i.sessionId), ['s-1', 's-2']);
   assert.deepEqual(visibleNotices(items, { shownAt, now: 11_000, timeoutSeconds: 10 }).map((i) => i.sessionId), ['s-2']);
@@ -47,7 +47,7 @@ test('a notification hides after its timeout and an answer request never does', 
 });
 
 test('an unknown start counts as just shown and remaining time shrinks to zero', () => {
-  const items = [notice(1), notice(2, { needsAnswer: true })];
+  const items = [notice(1, { displayStatus: 'error' }), notice(2, { needsAnswer: true })];
   assert.equal(visibleNotices(items, { shownAt: new Map(), now: 1e9, timeoutSeconds: 3 }).length, 2);
   assert.equal(noticeRemaining(items[0], { shownAt: new Map(), now: 0, timeoutSeconds: 30 }), 30_000);
   const shownAt = new Map([['s-1', 0]]);

@@ -4,13 +4,14 @@ let requestSequence = 0;
 const idOf = (value) => typeof value === 'string' && value.length > 0 && value.length <= 256 ? value : null;
 const turnOf = (row) => idOf(row?.observedTurnId);
 
-export function createAskObserver({ agent, onChange, maxSubscriptions = 3, askDelayMs = 120 }) {
+export function createAskObserver({ agent, onChange, onProgress, maxSubscriptions = 3, askDelayMs = 120 }) {
   // The fourth Host observer slot belongs to the global lifecycle subscription.
   const limit = Number.isSafeInteger(maxSubscriptions) ? Math.min(3, Math.max(0, maxSubscriptions)) : 3;
   const delay = Number.isFinite(askDelayMs) ? Math.max(0, askDelayMs) : 120;
   const watches = new Map(), retiring = new Set(), failed = new Map();
-  let disposed = false, ready = false, running = new Map(), selectedId = null;
+  let disposed = false, ready = false, running = new Map(), selectedId = null, pinned = null;
   let queued = false, emitted = null;
+  const tracked = (id) => running.get(id) || (pinned?.sessionId === id ? pinned : null);
 
   function getState() {
     return {
@@ -60,7 +61,7 @@ export function createAskObserver({ agent, onChange, maxSubscriptions = 3, askDe
     if (disposed || !ready) return;
     const desired = [];
     const add = (id) => {
-      const row = running.get(id);
+      const row = tracked(id);
       if (row && desired.length < limit && !desired.includes(id) && !failedFor(row)) desired.push(id);
     };
     // Never evict a question just because another session became selected.
@@ -72,7 +73,7 @@ export function createAskObserver({ agent, onChange, maxSubscriptions = 3, askDe
     for (const watch of [...watches.values()]) if (!desired.includes(watch.id)) retire(watch);
     for (const id of desired) {
       if (watches.has(id) || watches.size + retiring.size >= limit) continue;
-      start(running.get(id));
+      start(tracked(id));
     }
     notify();
   }
@@ -89,11 +90,12 @@ export function createAskObserver({ agent, onChange, maxSubscriptions = 3, askDe
       if (!turnId || watch.retiredTurns.has(turnId)) return;
       if (event.type === 'turn.started') {
         if (watch.turnId === turnId && watch.terminal) return;
-        enterTurn(watch, turnId); notify(); return;
+        enterTurn(watch, turnId); onProgress?.(event); notify(); return;
       }
-      if (!['tool.started', 'tool.finished', 'turn.finished'].includes(event.type)) return;
+      if (!['tool.started', 'tool.finished', 'turn.finished', 'text.delta', 'message.committed'].includes(event.type)) return;
       if (!watch.turnId) enterTurn(watch, turnId);
       if (watch.turnId !== turnId || watch.terminal) return;
+      onProgress?.(event);
       if (event.type === 'turn.finished') {
         watch.terminal = true; clearAsk(watch); notify(); return;
       }
@@ -124,7 +126,7 @@ export function createAskObserver({ agent, onChange, maxSubscriptions = 3, askDe
     if (wasCurrent) {
       watches.delete(watch.id); clearAsk(watch);
       // Do not retry a failing stream on every 5s snapshot of the same turn.
-      const turnIds = new Set([watch.turnId, turnOf(running.get(watch.id))].filter(Boolean));
+      const turnIds = new Set([watch.turnId, turnOf(tracked(watch.id))].filter(Boolean));
       failed.set(watch.id, { turnIds });
     }
     if (!disposed) reconcile();
@@ -137,8 +139,10 @@ export function createAskObserver({ agent, onChange, maxSubscriptions = 3, askDe
         && typeof agent?.observe === 'function' && typeof agent?.cancel === 'function';
       selectedId = idOf(snapshot.selectedSessionId);
       running = new Map();
+      pinned = null;
       if (nextReady) for (const row of Array.isArray(snapshot.sessions) ? snapshot.sessions : []) {
         if (idOf(row?.sessionId) && row.status === 'running') running.set(row.sessionId, row);
+        if (snapshot.trackSelected && selectedId && row?.sessionId === selectedId) pinned = row;
       }
       if (!nextReady) {
         ready = false; failed.clear();
@@ -147,11 +151,11 @@ export function createAskObserver({ agent, onChange, maxSubscriptions = 3, askDe
       }
       ready = true;
       for (const [id, entry] of failed) {
-        const row = running.get(id), turnId = turnOf(row);
+        const row = tracked(id), turnId = turnOf(row);
         if (!row || (turnId && !entry.turnIds.has(turnId))) failed.delete(id);
       }
       for (const watch of [...watches.values()]) {
-        const row = running.get(watch.id);
+        const row = tracked(watch.id);
         if (!row) { retire(watch); continue; }
         const turnId = turnOf(row);
         if (turnId && !watch.retiredTurns.has(turnId)) enterTurn(watch, turnId);
@@ -161,7 +165,7 @@ export function createAskObserver({ agent, onChange, maxSubscriptions = 3, askDe
     getState,
     dispose() {
       if (disposed) return;
-      disposed = true; ready = false; running.clear(); failed.clear();
+      disposed = true; ready = false; pinned = null; running.clear(); failed.clear();
       for (const watch of [...watches.values()]) retire(watch);
     },
   };

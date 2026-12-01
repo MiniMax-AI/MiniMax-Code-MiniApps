@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-Hans" class="delivery-preview-page">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>MiniMax Pet</title>
+    <link rel="stylesheet" href="/assets/pet.css" />
+    <script type="module" src="/assets/delivery-preview.mjs"></script>
+  </head>
+  <body>
+    <main class="delivery-preview" aria-labelledby="delivery-preview-title">
+      <header class="delivery-preview-header">
+        <h1 id="delivery-preview-title"></h1>
+        <button class="compact-button delivery-preview-scale" type="button" aria-pressed="false" hidden></button>
+      </header>
+      <div class="delivery-preview-body" tabindex="0">
+        <p class="delivery-preview-status" role="status">正在加载…</p>
+        <div class="delivery-preview-content"></div>
+      </div>
+    </main>
+  </body>
+</html>

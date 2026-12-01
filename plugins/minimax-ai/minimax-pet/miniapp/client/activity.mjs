@@ -15,11 +15,13 @@ export function normalizeSession(raw, { detail = false } = {}) {
   if (detail) {
     if (typeof raw.error?.message === 'string') session.error = raw.error.message;
     if (typeof raw.lastAssistantText === 'string') session.lastAssistantText = raw.lastAssistantText;
+  } else if (typeof raw.workspaceDir === 'string') {
+    session.projectPath = raw.isDefaultWorkspace ? '' : raw.workspaceDir;
   }
   return session;
 }
 
-export function createActivitySource({ agent, onChange, pollIntervalMs = 5000, now = Date.now, makeRequestId = () => `pet-observe-${globalThis.crypto.randomUUID()}` }) {
+export function createActivitySource({ agent, onChange, onSettled, refreshCatalog, allowSession = () => true, pollIntervalMs = 5000, pollingEnabled = true, now = Date.now, makeRequestId = () => `pet-observe-${globalThis.crypto.randomUUID()}` }) {
   let generation = 0;
   let sequence = 0;
   let detailSequence = 0;
@@ -103,7 +105,7 @@ export function createActivitySource({ agent, onChange, pollIntervalMs = 5000, n
   async function readDetail(epoch = generation) {
     const id = state.selectedSessionId;
     const ticket = ++detailSequence;
-    if (!id || !current(epoch)) return;
+    if (!id || !current(epoch) || !allowSession(id)) return;
     // A background refresh of the same visible task must not replace its long
     // reply with a short loading placeholder, which collapses native scrollTop.
     // Selection changes and visibility/error paths still clear the old detail.
@@ -153,7 +155,8 @@ export function createActivitySource({ agent, onChange, pollIntervalMs = 5000, n
     removedAt.delete(event.sessionId);
     const previous = rows.get(event.sessionId);
     const status = outcome === 'finished' ? 'idle' : outcome;
-    rows.set(event.sessionId, { sessionId: event.sessionId, title: typeof event.title === 'string' && event.title ? event.title.slice(0, 1000) : previous?.title || t('desk.untitled'), status, updatedAtMs: now(), liveCompleted: outcome === 'finished' });
+    rows.set(event.sessionId, { ...previous, sessionId: event.sessionId, title: typeof event.title === 'string' && event.title ? event.title.slice(0, 1000) : previous?.title || t('desk.untitled'), status, updatedAtMs: now(), liveCompleted: outcome === 'finished' });
+    if (event.type === 'turn.finished') onSettled?.(event);
     emit({});
     if (state.selectedSessionId === event.sessionId) void readDetail(epoch);
   }
@@ -205,7 +208,7 @@ export function createActivitySource({ agent, onChange, pollIntervalMs = 5000, n
       const [result, originRaw] = await Promise.all([agent.sessions(), agent.session().catch((error) => {
         if (codeOf(error) === 'session_not_found') return null;
         throw error;
-      })]);
+      }), refreshCatalog?.()]);
       if (!current(epoch)) return;
       if (!result || !Array.isArray(result.sessions)) throw invalid();
       const incoming = result.sessions.map((raw) => normalizeSession(raw));
@@ -213,14 +216,14 @@ export function createActivitySource({ agent, onChange, pollIntervalMs = 5000, n
       const origin = originRaw ? normalizeSession(originRaw) : null;
       if (origin && !incoming.some((s) => s.sessionId === origin.sessionId)) incoming.push(origin);
       const incomingIds = new Set(incoming.map((row) => row.sessionId));
-      const outsideIds = [...rows.keys()].filter((id) => !incomingIds.has(id) && activity.get(id)?.retainOutsideList);
+      const outsideIds = [...rows.keys()].filter((id) => !incomingIds.has(id) && allowSession(id) && activity.get(id)?.retainOutsideList);
       const outside = await readOutsideList(outsideIds, epoch);
       if (!current(epoch)) return;
       const next = new Map();
       for (const row of incoming) {
         if ((removedAt.get(row.sessionId) ?? 0) > before) continue;
         const previous = rows.get(row.sessionId);
-        next.set(row.sessionId, eventSequence(row.sessionId) > before && previous ? previous : mergeSnapshot(row));
+        next.set(row.sessionId, eventSequence(row.sessionId) > before && previous ? { ...row, ...previous } : mergeSnapshot(row));
       }
       for (const [id, checked] of outside) {
         if (!rows.has(id)) continue;
@@ -273,8 +276,20 @@ export function createActivitySource({ agent, onChange, pollIntervalMs = 5000, n
     inFlight = operation;
     return operation.promise;
   }
+  function syncTimer() {
+    clearInterval(timer);
+    timer = started && !disposed && pollingEnabled && pollIntervalMs > 0
+      ? setInterval(() => { void refresh(); }, pollIntervalMs) : null;
+  }
+
   return {
-    start() { if (started || disposed) return inFlight?.promise ?? Promise.resolve(); started = true; emit({}); if (pollIntervalMs > 0) timer = setInterval(() => { void refresh(); }, pollIntervalMs); return refresh(); },
+    start() { if (started || disposed) return inFlight?.promise ?? Promise.resolve(); started = true; emit({}); syncTimer(); return refresh(); },
+    setPollingEnabled(enabled) {
+      if (disposed || pollingEnabled === enabled) return;
+      pollingEnabled = enabled;
+      syncTimer();
+      if (started && enabled) void refresh();
+    },
     refresh,
     selectSession(id) {
       if (state.availability !== 'ready' || !rows.has(id)) throw Object.assign(new Error('session_not_found'), { code: 'session_not_found' });

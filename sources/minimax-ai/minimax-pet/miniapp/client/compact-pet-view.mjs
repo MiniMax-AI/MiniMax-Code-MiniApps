@@ -1,5 +1,6 @@
 import { markdownToPlainText, renderMarkdown, resetMarkdown } from './markdown.mjs';
-import { t } from './i18n.mjs';
+import { getLanguage, t } from './i18n.mjs';
+import { createCompactChat } from './compact-chat.mjs';
 
 const STATUS_KEYS = { running: 'desk.statusRunning', error: 'status.error', completed: 'status.completed', aborted: 'status.aborted', idle: 'status.idle', needs_answer: 'status.needsAnswer' };
 const statusLabel = (status) => (STATUS_KEYS[status] ? t(STATUS_KEYS[status]) : t('desk.toView'));
@@ -13,15 +14,50 @@ export const taskStatus = (row) => row?.needsAnswer === true ? 'needs_answer'
 
 /** Task notifications and their complete replies stay beside the pet. */
 export function createCompactPetView({
-  container, onClose, onSelectTask, onOpenSession,
+  container, getAnchor, onClose, onSelectTask, onOpenSession, onChangeView, onSelectChat, onAppendDraft, onOpenProject, onOpenDelivery, quota,
 }) {
   if (!container?.ownerDocument) throw new TypeError('A compact pet container is required.');
   const doc = container.ownerDocument;
   const hadRootClass = container.classList.contains('compact-pet-card');
   container.classList.add('compact-pet-card');
+  container.hidden = true;
   let disposed = false, opened = false, view = 'tasks', reminders = { items: [] };
-  let allSessions = null, taskSelection = {}, detailBackView = 'tasks';
+  let allSessions = null, taskSelection = {}, detailBackView = 'tasks', originId = null;
+  let notificationSelection = null;
+  let chatSessions = [], projects = [];
   let paintedDetailId = null, openToken = 0;
+  let language;
+  let panelMotion;
+  const restFrame = { clipPath: 'inset(0 0 0 0 round 12px)' };
+
+  function reveal(show, animate = true) {
+    const liveStyle = panelMotion ? doc.defaultView.getComputedStyle(container) : null;
+    const interrupted = liveStyle && { clipPath: liveStyle.clipPath };
+    panelMotion?.cancel();
+    panelMotion = undefined;
+    container.inert = !show;
+    if (show) container.hidden = false;
+    if (!animate || !container.animate || doc.defaultView.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      container.hidden = !show;
+      return;
+    }
+    const anchor = getAnchor?.() || { width: 84, height: 42 };
+    const side = Math.max(0, (container.offsetWidth - anchor.width) / 2);
+    const bottom = Math.max(0, container.offsetHeight - anchor.height);
+    const narrow = { clipPath: `inset(0 ${side}px ${bottom}px ${side}px round 12px)` };
+    const wide = { clipPath: `inset(0 0 ${bottom}px 0 round 12px)`, offset: .45 };
+    const frames = interrupted ? [interrupted, show ? restFrame : narrow] :
+      show ? [narrow, wide, restFrame] : [restFrame, wide, narrow];
+    const motion = container.animate(frames,
+      { duration: show ? 220 : 155, easing: 'cubic-bezier(.2,.65,.25,1)', fill: 'both' });
+    panelMotion = motion;
+    motion.onfinish = () => {
+      if (panelMotion !== motion) return;
+      panelMotion = undefined;
+      container.hidden = !show;
+      motion.cancel();
+    };
+  }
   const rows = new Map();
   const setText = (node, value) => { const next = String(value ?? ''); if (node.textContent !== next) node.textContent = next; };
   const element = (tag, className, text) => {
@@ -38,11 +74,16 @@ export function createCompactPetView({
     return node;
   };
   const selection = () => {
-    const id = textOf(taskSelection.selectedSessionId);
+    const source = view === 'detail' && notificationSelection ? notificationSelection : taskSelection;
+    const id = textOf(source.selectedSessionId);
     return { id,
-      session: id && taskSelection.session?.sessionId === id ? taskSelection.session : null,
-      detail: id && taskSelection.detail?.sessionId === id ? taskSelection.detail : null,
-      available: taskSelection.availability === 'ready',
+      session: id && source.session?.sessionId === id ? source.session : null,
+      detail: id && source.detail?.sessionId === id ? source.detail : null,
+      available: source.availability === 'ready',
+      steps: source.steps || [],
+      loading: source.detailLoading,
+      error: source.detailError,
+      canOpenHost: source.canOpenHost !== false,
     };
   };
   const call = async (callback, ...args) => {
@@ -55,9 +96,15 @@ export function createCompactPetView({
   const state = element('span', 'compact-state'); state.setAttribute('role', 'status');
   const closeButton = button('×', 'compact-close', () => {
     if (disposed) return;
-    api.close(); void call(onClose);
+    if (onClose) void call(onClose);
+    else api.close();
   });
-  header.append(state, closeButton);
+  const switchView = button('', 'compact-switch', () => {
+    const next = view === 'chat' ? 'tasks' : 'chat';
+    if (onChangeView) void call(onChangeView, next);
+    else api.open(next);
+  });
+  header.append(state, switchView, closeButton);
 
   const tasksPane = element('div', 'compact-tasks compact-body');
   const taskList = element('ul', 'compact-task-list');
@@ -74,17 +121,18 @@ export function createCompactPetView({
   // Only the reply scrolls; the title and the actions stay pinned so a long title or a
   // long reply can never push the buttons out of the 280px card.
   const detailBody = element('div', 'compact-detail-body');
+  const detailSteps = element('ul', 'compact-detail-steps');
   const detailReply = element('div', 'compact-detail-reply md');
   detailReply.tabIndex = 0;
-  detailBody.append(detailReply);
+  detailBody.append(detailSteps, detailReply);
   const detailFooter = element('div', 'compact-footer');
   const back = button('', 'compact-detail-back compact-link', () => api.open(detailBackView));
   const openHint = element('p', 'compact-hint'); openHint.setAttribute('role', 'status'); openHint.hidden = true;
   const setHint = (text, kind = 'info') => { setText(openHint, text); openHint.dataset.kind = kind; openHint.hidden = !openHint.textContent; };
   // The Host checks user activation, so the callback must run synchronously inside this click.
   const openSession = button(t('tasks.open'), 'compact-open', () => {
-    const { id } = selection();
-    if (disposed || !id || typeof onOpenSession !== 'function') return;
+    const { id, canOpenHost } = selection();
+    if (disposed || !id || !canOpenHost || typeof onOpenSession !== 'function') return;
     const token = ++openToken;
     openSession.disabled = true; setHint(t('desk.openHint'));
     void call(onOpenSession, id).then((result) => {
@@ -96,7 +144,11 @@ export function createCompactPetView({
   });
   detailFooter.append(back, openSession);
   detailPane.append(detailHead, detailBody, detailFooter, openHint);
-  container.append(header, tasksPane, detailPane);
+  const chat = createCompactChat({
+    document: doc, onSelect: onSelectChat, onOpen: onOpenSession, onAppend: onAppendDraft, onOpenProject, onOpenDelivery,
+  });
+  container.append(header, tasksPane, detailPane, chat.root);
+  if (quota) container.append(quota.panel);
 
   function paintTasks() {
     const reminderItems = Array.isArray(reminders?.items) ? reminders.items : Array.isArray(reminders) ? reminders : [];
@@ -134,7 +186,7 @@ export function createCompactPetView({
   }
 
   function paintDetail() {
-    const { id, session, detail, available } = selection();
+    const { id, session, detail, available, steps, loading, error, canOpenHost } = selection();
     const needsAnswer = available && session?.needsAnswer === true;
     const status = taskStatus(session) || taskStatus(detail);
     setText(detailTitle, textOf(session?.title) || textOf(detail?.title) || t('desk.reply'));
@@ -145,25 +197,29 @@ export function createCompactPetView({
     else if (needsAnswer) text = t('status.needsAnswer');
     // A background refresh keeps the matching reply mounted; a short loading
     // placeholder would shrink its scroll range and reset a reader's position.
-    else if (taskSelection.detailLoading && !detail) text = t('desk.loading');
-    else if (taskSelection.detailError) text = t('desk.replyFailed', { code: failureCode(taskSelection.detailError) });
+    else if (loading && !detail) text = t('desk.loading');
+    else if (error) text = t('desk.replyFailed', { code: failureCode(error) });
     else if (!id) text = t('desk.chooseTask');
     else if (!detail) text = t('desk.loading');
     else text = (detail.status === 'error' && textOf(detail.error)) || textOf(detail.lastAssistantText) || t('desk.replyEmpty');
     // Status copy stays plain text; an actual reply is markdown. renderMarkdown keeps
     // the DOM when the text is unchanged and restores the scroll offset when a
     // streaming reply replaces it.
-    if (needsAnswer || !available || taskSelection.detailLoading && !detail) {
+    if (needsAnswer || !available || loading && !detail) {
       if (detailReply.dataset.mdSource !== text) { resetMarkdown(detailReply); setText(detailReply, text); }
     } else {
-      renderMarkdown(detailReply, text);
+      renderMarkdown(detailReply, text, { sessionId: available && canOpenHost ? id : undefined, onOpenDelivery });
     }
-    detailPane.setAttribute('aria-busy', String(available && !needsAnswer && taskSelection.detailLoading === true));
+    if (steps.length !== detailSteps.children.length || steps.some((label, index) => detailSteps.children[index].textContent !== label)) {
+      detailSteps.replaceChildren(...steps.map((label) => element('li', '', label)));
+    }
+    detailSteps.hidden = steps.length === 0;
+    detailPane.setAttribute('aria-busy', String(available && !needsAnswer && loading === true));
     if (paintedDetailId !== id) {
       detailReply.scrollTop = 0; detailBody.scrollTop = 0; paintedDetailId = id;
       openToken++; openSession.disabled = false; setHint('');
     }
-    openSession.hidden = typeof onOpenSession !== 'function' || !available || !id;
+    openSession.hidden = typeof onOpenSession !== 'function' || !available || !canOpenHost || !id;
     setText(openSession, needsAnswer ? t('tasks.goAnswer') : t('tasks.open'));
     openSession.setAttribute('aria-label', t('desk.openAria', {
       action: needsAnswer ? t('tasks.goAnswer') : t('tasks.open'),
@@ -172,37 +228,74 @@ export function createCompactPetView({
   }
 
   function paint() {
-    if (disposed) return;
+    if (disposed || !opened) return;
     // Labels follow the interface language, which the page resolves after this view exists.
     closeButton.setAttribute('aria-label', t('desk.closePanel'));
     detailReply.setAttribute('aria-label', t('desk.replyAria'));
     setText(allTasks, t('tasks.all'));
     setText(back, t('tasks.back'));
-    container.hidden = !opened;
     tasksPane.hidden = !['tasks', 'allTasks'].includes(view); detailPane.hidden = view !== 'detail';
-    setText(state, view === 'tasks' ? t('desk.panelState.tasks') : view === 'allTasks' ? t('desk.panelState.allTasks') : t('desk.panelState.detail'));
-    paintTasks(); paintDetail();
+    const chatting = view === 'chat';
+    setText(state, chatting ? t('chat.title') : view === 'tasks' ? t('desk.panelState.tasks') : view === 'allTasks' ? t('desk.panelState.allTasks') : t('desk.panelState.detail'));
+    setText(switchView, chatting ? t('app.tabTasks') : t('chat.title'));
+    if (language !== getLanguage()) {
+      language = getLanguage();
+      chat.translate();
+      quota?.translate();
+    }
+    if (quota) quota.panel.hidden = !chatting;
+    if (chatting) {
+      const { id, session, detail } = selection();
+      const allowed = chatSessions.some((row) => row.sessionId === id);
+      chat.update({ sessions: chatSessions, id: allowed ? id : '', session: allowed ? session : null, detail: allowed ? detail : null, originId, projects, availability: taskSelection.availability,
+        loading: taskSelection.detailLoading, error: taskSelection.detailError });
+    }
+    chat.setVisible(chatting);
+    if (view === 'detail') paintDetail();
+    else if (!chatting) paintTasks();
   }
 
   const api = {
     get opened() { return opened && !disposed; },
     get view() { return view; },
+    get progressSlot() { return header; },
+    viewing(id) {
+      return opened && (view === 'chat' ? chat.viewing(id) : view === 'detail' &&
+        selection().id === id && Boolean(selection().available && selection().detail));
+    },
     update(next = {}) {
       if (disposed) return;
       reminders = next.reminders || { items: [] };
       allSessions = Array.isArray(next.allSessions) ? next.allSessions : null;
+      chatSessions = next.chatSessions || [];
+      projects = next.projects || [];
       taskSelection = next.taskSelection || {};
+      notificationSelection = next.notificationSelection || null;
+      originId = next.originId || null;
       paint();
     },
     open(next = 'tasks') {
-      if (disposed || !['tasks', 'allTasks', 'detail'].includes(next)) return false;
+      if (disposed || !['tasks', 'allTasks', 'detail', 'chat'].includes(next)) return false;
       if (next === 'detail' && ['tasks', 'allTasks'].includes(view)) detailBackView = view;
-      view = next; opened = true; paint(); return true;
+      const entering = !opened;
+      view = next;
+      opened = true;
+      paint();
+      if (entering) reveal(true);
+      return true;
     },
-    close() { if (!disposed) { opened = false; paint(); } },
+    close({ animate = true } = {}) {
+      if (disposed || (!opened && (animate || container.hidden))) return;
+      opened = false;
+      // Freeze the last layout while the panel exits. Reset the picker for the next open.
+      chat.suspend();
+      reveal(false, animate);
+    },
     dispose() {
       if (disposed) return;
       disposed = true; opened = false;
+      panelMotion?.cancel(); panelMotion = undefined;
+      chat.dispose();
       for (const unbind of callbacks) unbind();
       header.remove(); tasksPane.remove(); detailPane.remove(); rows.clear();
       container.hidden = true;

@@ -2,9 +2,11 @@
 import { STATUS_ANIM, createActivitySource } from './activity.mjs';
 import { DEFAULT_PREFERENCES, MAX_NOTICE_TIMEOUT_SECONDS, loadPreferences, preferenceRequest } from './preferences.mjs';
 import { restoreWindowPosition, fitWindowToScreen } from './window-position.mjs';
-import { aggregateText, notificationItems, noticeRemaining, notificationText, visibleNotices, createAnimationGate } from './pet-presentation.mjs';
+import { aggregateText, notificationItems, noticeKey, noticeRemaining, notificationText, visibleNotices, createAnimationGate } from './pet-presentation.mjs';
 import { createReminderStore } from './activity-reminders.mjs';
 import { createCompactPetView, taskStatus } from './compact-pet-view.mjs';
+import { createPetQuota } from './pet-quota.mjs';
+import { createLiveProgress } from './live-progress.mjs';
 import { createNotificationPreviews } from './notification-previews.mjs';
 import { createAskObserver } from './ask-observer.mjs';
 import { createPanelNavigation } from './panel-navigation.mjs';
@@ -36,6 +38,11 @@ const THUMB_SCALE = 0.375;
 const DRAG_THRESHOLD = 4;
 const DIRECTION_HYSTERESIS = 12;
 const LOOK_DEAD_ZONE = 1;
+const LOOK_MARGIN = 12;
+const WINDOWS_DESKTOP = /^win/i.test(navigator.userAgentData?.platform ?? navigator.platform ?? '');
+let desktopDragWarm;
+let desktopDragReady = false;
+let deskPointerFrame = null;
 
 // ---------------------------------------------------------------------------
 // Small helpers
@@ -79,6 +86,7 @@ const params = new URLSearchParams(location.search);
 const host = window.mcode?.miniapp ?? null;
 const win = host?.window ?? null;
 const agent = host?.agent ?? null;
+const hostMessage = host?.message ?? null;
 const hostNavigation = host?.host?.navigation ?? null;
 const canOpenSession = typeof hostNavigation?.open === 'function';
 const explicitDemo = params.get('demo') === '1';
@@ -144,19 +152,17 @@ const app = {
   ctFailures: 0,
   pointer: null,
   drag: null,
-  dragMove: null,
   dragging: false,
   menuOpen: false,
   menuView: 'root',
   menuAnchor: { x: 0, y: 0 },
   menuCloseTimer: null,
-  quickbarTimer: null,
   transient: null,
   transientTimer: null,
-  bubbleSessionId: null,
   oneShot: false,
   oneShotToken: 0,
   looking: false,
+  workbenchNodded: false,
 };
 
 const importState = {
@@ -246,23 +252,47 @@ const els = {
   bubbleTitle: $('bubble-title'),
   bubbleText: $('bubble-text'),
   notificationStack: $('notification-stack'),
+  noticeList: $('pet-notice-list'),
   quickbar: $('quickbar'),
-  quickTasks: $('quick-tasks'),
-  quickMenu: $('quick-menu'),
+  quickChat: $('quick-chat'),
+  quickQuota: $('quick-quota'),
+  quotaRing: $('quick-quota-ring'),
+  quickBell: $('quick-bell'),
   menu: $('menu'),
 };
 let animationGate = null;
 let workbenchView = null;
+let previewBlurDeadline = 0;
+let bellView = '';
+let petNod;
+let shortcutHideTimer;
+let shortcutSize = { width: 84, height: 42 };
+let completionSequence = 0;
+let desktopCatalog;
+
+async function refreshDesktopCatalog() {
+  try {
+    const response = await fetch('/api/desktop-catalog', { cache: 'no-store' });
+    if (!response.ok) throw new Error('desktop_catalog_unavailable');
+    const { sessions, projects } = await response.json();
+    const bySession = new Map();
+    const firstSession = new Map();
+    for (const row of sessions) {
+      bySession.set(row.id, row.projectId);
+      if (!firstSession.has(row.projectId)) firstSession.set(row.projectId, row.id);
+    }
+    desktopCatalog = { bySession, firstSession, projects };
+  } catch { desktopCatalog = undefined; }
+}
+let petQuota = null;
+let liveProgress = null;
+let notificationTask = null;
 const reminders = createReminderStore();
-// The desktop window is one fixed size that already fits the open card. Toggling the card
-// by resizing the native window moves its origin and repaints the old layout at the new
-// top-left, so the pet visibly jumped up (and left, while the card was wider). Keeping the
-// geometry constant removes that class of flicker entirely; the area above the pet is
-// transparent and forwards clicks.
+// Keep room for the panel below the pet and task notifications above it.
+// Both panels open inside the existing bounds without moving the sprite.
 const DESK_WIDTH = 280;
-const deskHeight = (scale) => Math.max(380, Math.ceil(208 * scale) + 332);
-// Saved positions are the top-left a 280x340 window would have had, so they keep working
-// after the window grows: the bottom edge is what must stay fixed on screen.
+const deskHeight = (scale) => Math.ceil(208 * scale) + 422;
+// Positions use the bottom-right anchor of the native window.
 const LEGACY_DESK_HEIGHT = 340;
 const savedTopLeft = (position, height) => ({ x: position.x, y: position.y + LEGACY_DESK_HEIGHT - height });
 let notificationPreviews = null;
@@ -316,13 +346,39 @@ function availabilityText() {
 }
 
 function applyActivity() {
-  renderActivityUI();
-  renderBubble();
-  renderMenuIfOpen();
-  if (!app.pet || app.oneShot || app.dragging) return;
+  renderVisibleActivity();
+  if (!app.pet || app.dragging || petNod) return;
+  if (app.workbenchOpen && !app.workbenchNodded && player.supportsLook && !reducedMotion.matches && !document.hidden) {
+    app.oneShotToken++;
+    app.oneShot = false;
+    player.look(180);
+    app.looking = app.workbenchNodded = true;
+    petNod = els.sprite.animate([{ transform: 'none' }, { transform: 'translateY(2px) scaleY(.985)', offset: .55 },
+      { transform: 'none' }], { duration: 175, easing: 'ease-out' });
+    petNod.onfinish = () => {
+      petNod = undefined;
+      applyActivity();
+    };
+    return;
+  }
+  if (app.oneShot) return;
   const desired = desiredAnimation();
-  if (!['idle', 'running', 'waving'].includes(desired.state)) stopLook();
   animationGate?.apply(desired.state, desired.key, { loop: app.source === 'demo' });
+  followPointer();
+}
+
+function renderVisibleActivity() {
+  if (document.hidden) return;
+  if (app.mode === 'window') {
+    renderDeskShortcuts();
+    renderSpriteActivityLabel();
+    syncNotificationPreviews();
+    renderBubble();
+    renderMenuIfOpen();
+    if (app.workbenchOpen) renderCompactView();
+  } else {
+    renderActivityUI();
+  }
 }
 
 function playOneShot(state) {
@@ -344,10 +400,27 @@ async function initActivitySource() {
     if (disposed) return;
     syncObservedAsks();
     applyActivity();
+  }, onProgress: (event) => {
+    if (desktopCatalog?.bySession.has(event.sessionId)) liveProgress?.receive(event);
   } });
   disposers.push(() => askObserver.dispose());
   activitySource = createActivitySource({
     agent,
+    refreshCatalog: refreshDesktopCatalog,
+    allowSession: (id) => Boolean(desktopCatalog?.bySession.has(id)),
+    onSettled: (event) => {
+      if (desktopCatalog?.bySession.has(event.sessionId)) liveProgress?.receive(event);
+      if (event.status === 'finished') {
+        const row = app.sessions.find((item) => item.sessionId === event.sessionId);
+        const completion = { sessionId: event.sessionId, turnId: event.turnId || row?.observedTurnId || `observed-${++completionSequence}`,
+          title: event.title || row?.title, text: typeof event.text === 'string' ? event.text : '', updatedAtMs: Date.now() };
+        if (desktopCatalog?.bySession.has(event.sessionId)) liveProgress?.complete(completion);
+        else void refreshDesktopCatalog().then(() => {
+          if (!disposed && desktopCatalog?.bySession.has(event.sessionId)) liveProgress?.complete(completion);
+        });
+      }
+    },
+    pollingEnabled: !document.hidden,
     onChange(snapshot) {
       Object.assign(app, {
         availability: snapshot.availability, sessionsError: snapshot.error,
@@ -355,20 +428,38 @@ async function initActivitySource() {
         selectedSessionId: snapshot.selectedSessionId, detail: snapshot.detail,
         detailLoading: snapshot.detailLoading, detailError: snapshot.detailError,
       });
-      askObserver.update({ availability: snapshot.availability, sessions: snapshot.sessions, selectedSessionId: snapshot.selectedSessionId });
+      if (snapshot.availability === 'not_permitted') liveProgress?.clear();
+      syncAskWatches();
       syncObservedAsks();
-      renderHeader();
+      if (app.mode !== 'window' && !document.hidden) renderHeader();
       applyActivity();
     },
   });
   disposers.push(() => activitySource.dispose());
+  listen(document, 'visibilitychange', () => {
+    activitySource.setPollingEnabled(!document.hidden);
+    petQuota?.setActive(app.mode === 'window' && !document.hidden);
+    if (document.hidden) stopNoticeTimer();
+    else {
+      void liveProgress?.refresh();
+      if (app.mode !== 'window') renderHeader();
+      applyActivity();
+    }
+  });
   void activitySource.start();
 }
 
 function syncObservedAsks() {
   const ids = new Set(askObserver?.getState().needsAnswerIds ?? []);
-  app.sessions = app.rawSessions.map((row) => ({ ...row, needsAnswer: row.status === 'running' && ids.has(row.sessionId) }));
+  app.sessions = app.rawSessions.filter((row) => desktopCatalog?.bySession.has(row.sessionId))
+    .map((row) => ({ ...row, needsAnswer: row.status === 'running' && ids.has(row.sessionId) }));
   reminders.update(app.sessions);
+}
+
+function syncAskWatches() {
+  const eligible = app.rawSessions.filter((row) => desktopCatalog?.bySession.has(row.sessionId));
+  askObserver?.update({ availability: app.availability, sessions: eligible, trackSelected: app.mode === 'window',
+    selectedSessionId: app.selectedSessionId || eligible.find((row) => row.status === 'running')?.sessionId });
 }
 
 function setDemoStatus(status) {
@@ -440,17 +531,36 @@ function describeOpenError(code) {
 
 /** Must be called synchronously from a click or key handler: the Host checks user activation. */
 function openSessionInHost(sessionId) {
+  return openInHost({ id: 'session', sessionId, source: 'local' });
+}
+
+function openInHost(target) {
   if (!canOpenSession) return Promise.resolve({ kind: 'error', text: t('tasks.openNoApi') });
-  return callBridge(() => hostNavigation.open({ id: 'session', sessionId, source: 'local' })).then(
+  return callBridge(() => hostNavigation.open(target)).then(
     (result) => {
-      if (result?.status === 'opened') return { kind: 'ok', text: t('tasks.openOpened') };
+      if (result?.status === 'opened') return { kind: 'ok', text: target.id === 'session' ? t('tasks.openOpened') : '' };
       if (result?.reason === 'user_cancelled') return { kind: 'info', text: t('tasks.openCancelled') };
       return { kind: 'info', text: t('tasks.openSuperseded') };
     },
     (error) => {
       const code = errCode(error);
-      console.warn('[pet] open_session_failed:', code, error);
+      console.warn('[pet] open_host_target_failed:', code, error);
       return { kind: 'error', text: describeOpenError(code) };
+    },
+  );
+}
+
+function appendDraftToHost(text) {
+  if (app.availability !== 'ready' || !app.selectedSessionId || app.selectedSessionId !== app.originSession?.sessionId) {
+    return { kind: 'error', text: t('tasks.openTargetUnavailable') };
+  }
+  return callBridge(() => hostMessage.append(text)).then(
+    () => ({ kind: 'ok', text: t('chat.draftAdded') }),
+    (error) => {
+      const code = errCode(error);
+      if (code === 'user_cancelled') return { kind: 'info', text: t('common.cancelled') };
+      if (code === 'result_unknown') return { kind: 'error', text: t('chat.draftUnknown') };
+      return { kind: 'error', text: t('chat.actionError', { code }) };
     },
   );
 }
@@ -479,6 +589,8 @@ function applyLanguage(tag) {
   root.lang = next;
   applyStaticText();
   document.title = t('app.title');
+  petQuota?.translate();
+  liveProgress?.translate();
   renderAll();
   renderNoticeTimeout();
   return next;
@@ -621,7 +733,7 @@ function onWindowState(state) {
       });
       return;
     }
-    if (!app.restoringPosition) rememberPosition();
+    if (!app.restoringPosition && !app.dragging) rememberPosition();
   }
   if (state.mode !== app.mode) applyMode(state.mode);
 }
@@ -644,10 +756,15 @@ function applyMode(mode) {
   const leavingWindow = app.mode === 'window' && mode !== 'window';
   if (leavingWindow) { app.hovered = false; animationGate?.invalidate(); }
   app.mode = mode;
+  bellView = '';
+  previewBlurDeadline = 0;
+  notificationTask = null;
+  syncAskWatches();
   app.workbenchOpen = false;
+  app.workbenchNodded = false;
   app.compacting = false;
   app.workbenchRevision++;
-  workbenchView?.close();
+  workbenchView?.close({ animate: false });
   root.classList.remove('workbench-open');
   if (mode !== 'window') { app.positionRestoreToken++; app.restoringPosition = false; app.awaitingPointer = false; }
   root.classList.toggle('mode-window', mode === 'window');
@@ -657,15 +774,16 @@ function applyMode(mode) {
   els.desk.hidden = mode !== 'window';
 
   closeMenu();
-  hideQuickbar();
   cancelDrag();
   stopLook();
+  renderDeskShortcuts();
   app.pointer = null;
   clearForwardingWatchdog();
   app.ctSafeHold = false;
   if (leavingWindow) app.clickThrough = null;
 
   if (mode === 'window') {
+    warmDesktopDrag();
     els.deskPetSlot.append(els.sprite);
     els.sprite.tabIndex = 0;
     els.sprite.setAttribute('role', 'button');
@@ -742,7 +860,7 @@ function isOverPet(x, y) {
 
 function isOverOverlay(x, y) {
   return [els.bubble, els.notificationStack, els.quickbar, els.menu, els.workbench].some(
-    (el) => !el.hidden && pointInRect(el.getBoundingClientRect(), x, y),
+    (el) => !el.hidden && !el.inert && pointInRect(el.getBoundingClientRect(), x, y),
   );
 }
 
@@ -755,7 +873,7 @@ function refreshInteractivity() {
   const interactive =
     app.dragging ||
     app.menuOpen ||
-    (p ? isOverPet(p.x, p.y) || isOverOverlay(p.x, p.y) : app.workbenchOpen);
+    (p ? isOverPet(p.x, p.y) || isOverOverlay(p.x, p.y) : app.workbenchOpen || Boolean(bellView));
   setClickThrough(!interactive);
 }
 
@@ -838,20 +956,35 @@ function onDocumentMouseMove(e) {
   if (app.restoringPosition) return;
   app.awaitingPointer = false;
   noteForwardedMove(e);
-  if (!app.dragging && !insideDesk(e.clientX, e.clientY)) {
-    onPointerLeave();
+  if (app.dragging) {
+    app.pointer = { x: e.clientX, y: e.clientY };
     return;
   }
   app.pointer = { x: e.clientX, y: e.clientY };
-  refreshInteractivity();
-  trackMenuHover(e.clientX, e.clientY);
-  updateLook(e.clientX, e.clientY);
+  if (deskPointerFrame !== null) return;
+  deskPointerFrame = requestAnimationFrame(() => {
+    deskPointerFrame = null;
+    const point = app.pointer;
+    if (disposed || app.mode !== 'window' || app.dragging || !point) return;
+    if (!insideDesk(point.x, point.y)) {
+      onPointerLeave();
+      return;
+    }
+    syncQuickbar();
+    refreshInteractivity();
+    trackMenuHover(point.x, point.y);
+    followPointer();
+  });
 }
 
 function onPointerLeave() {
   if (app.mode !== 'window') return;
+  if (deskPointerFrame !== null) cancelAnimationFrame(deskPointerFrame);
+  deskPointerFrame = null;
   app.pointer = null;
-  stopLook();
+  app.hovered = false;
+  syncQuickbar();
+  followPointer();
   refreshInteractivity(); // stays interactive while menu/drag force it
   if (app.menuOpen) armMenuClose();
 }
@@ -860,25 +993,26 @@ function onPointerLeave() {
 // Look direction (v2) + idle liveliness
 // ---------------------------------------------------------------------------
 
-function updateLook(x, y) {
-  if (!app.pet || !player.supportsLook) return;
+function followPointer() {
+  if (petNod || !app.pet || !player.supportsLook) return;
+  const point = app.pointer;
   if (
+    !point ||
     app.mode !== 'window' ||
-    app.hovered ||
     app.dragging ||
     app.menuOpen ||
     app.oneShot ||
-    app.workbenchOpen ||
     reducedMotion.matches ||
-    !['idle', 'running', 'waving'].includes(activityAnim())
+    document.hidden
   ) {
     stopLook();
     return;
   }
   const r = els.sprite.getBoundingClientRect();
-  const dx = x - (r.left + r.width / 2);
-  const dy = y - (r.top + r.height / 2);
-  if (Math.hypot(dx, dy) <= LOOK_DEAD_ZONE) {
+  const dx = point.x - (r.left + r.width / 2);
+  const dy = point.y - (r.top + r.height / 2);
+  if (Math.abs(dx) > r.width / 2 + LOOK_MARGIN || Math.abs(dy) > r.height / 2 + LOOK_MARGIN ||
+      Math.hypot(dx, dy) <= LOOK_DEAD_ZONE) {
     stopLook();
     return;
   }
@@ -889,6 +1023,8 @@ function updateLook(x, y) {
 }
 
 function stopLook() {
+  petNod?.cancel();
+  petNod = undefined;
   if (!app.looking) return;
   app.looking = false;
   player?.look(null);
@@ -902,6 +1038,26 @@ function noteInteraction() {
 // Dragging
 // ---------------------------------------------------------------------------
 
+async function requestDesktopDrag(action, offset = {}) {
+  try {
+    const response = await fetch('/api/desktop-drag', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action, ...offset }),
+      keepalive: action === 'stop',
+    });
+    return response.ok && (await response.json()).ok === true;
+  } catch {
+    return false;
+  }
+}
+
+function warmDesktopDrag() {
+  if (!WINDOWS_DESKTOP || desktopDragReady || desktopDragWarm) return;
+  desktopDragWarm = requestDesktopDrag('warm').then((ready) => { desktopDragReady = ready; })
+    .finally(() => { desktopDragWarm = null; });
+}
+
 function onSpritePointerDown(e) {
   if (app.mode !== 'window' || app.restoringPosition || app.scaleChanging || e.button !== 0 || !app.pet) return;
   noteInteraction();
@@ -912,7 +1068,7 @@ function onSpritePointerDown(e) {
   } catch (error) {
     console.warn('[pet] pointer_capture_failed:', errCode(error), error);
   }
-  const startX = app.winPos?.x ?? e.clientX;
+  const startX = e.screenX;
   app.drag = {
     pointerId: e.pointerId,
     grabX: e.clientX,
@@ -926,10 +1082,7 @@ function onSpritePointerDown(e) {
 
 function onSpritePointerMove(e) {
   const d = app.drag;
-  // While the Host is moving the window, client coordinates may be relative to either origin.
-  // Resume from the next pointer event after the Host confirms the new bounds.
-  if (!d || e.pointerId !== d.pointerId || app.scaleChanging || app.dragMove) return;
-  const origin = app.winPos;
+  if (!d || e.pointerId !== d.pointerId || app.scaleChanging) return;
   const dx = e.clientX - d.grabX;
   const dy = e.clientY - d.grabY;
   if (!d.active) {
@@ -939,25 +1092,17 @@ function onSpritePointerMove(e) {
     app.oneShotToken++;
     app.oneShot = false;
     stopLook();
-    hideQuickbar();
+    renderDeskShortcuts();
     els.sprite.classList.add('is-dragging');
     refreshInteractivity();
-    if (!origin) console.warn('[pet] drag_without_window_position: no window position yet, animation only');
+    const limit = (offset) => Math.max(-512, Math.min(512, Math.round(offset)));
+    void requestDesktopDrag('drag', { dx: limit(dx), dy: limit(dy) }).then((started) => {
+      if (!started && app.drag === d && !disposed && app.mode === 'window') {
+        showTransient(t('mode.positionFailed', { code: 'desktop_drag_unavailable' }), 'error');
+      }
+    });
   }
-  const x = origin ? Math.round(origin.x + dx) : e.clientX;
-  updateDragDirection(d, x);
-  if (!origin) return;
-  const y = Math.round(origin.y + dy);
-  if (x === origin.x && y === origin.y) return;
-  // On Windows a position-only update can return enlarged native bounds. Send the
-  // design size with the move, rather than carrying the enlarged bounds into the next one.
-  app.dragMove = callBridge(() => win.update({ x, y, width: DESK_WIDTH, height: deskHeight(prefs.scale) })).then((state) => {
-    if (app.mode === 'window') onWindowState(state);
-  }).catch((error) => {
-    const code = errCode(error);
-    if (code === 'not_permitted') console.debug('[pet] drag_move_rejected: not_permitted (target is off every display)');
-    else console.warn('[pet] drag_move_failed:', code, error);
-  }).finally(() => { app.dragMove = null; });
+  updateDragDirection(d, e.screenX);
 }
 
 function updateDragDirection(d, sx) {
@@ -986,7 +1131,8 @@ function updateDragDirection(d, sx) {
 function finishDrag(e, cancelled) {
   const d = app.drag;
   if (!d || e.pointerId !== d.pointerId) return;
-  if (!cancelled && d.active) onSpritePointerMove(e);
+  if (cancelled && d.active) void requestDesktopDrag('stop');
+  else if (d.active) onSpritePointerMove(e);
   app.drag = null;
   try {
     if (els.sprite.hasPointerCapture(e.pointerId)) els.sprite.releasePointerCapture(e.pointerId);
@@ -996,22 +1142,25 @@ function finishDrag(e, cancelled) {
   els.sprite.classList.remove('is-dragging');
   if (d.active) {
     app.dragging = false;
-    if (cancelled || desiredAnimation().state === 'jumping') {
+    renderDeskShortcuts();
+    if (app.workbenchOpen || cancelled || desiredAnimation().state === 'jumping') {
       // Hover already owns the same three-cycle jump; release must not queue it twice.
       animationGate?.invalidate(); applyActivity();
     } else playOneShot('jumping');
-    if (!app.dragMove) callBridge(() => win.getState()).then(onWindowState, logError('get_state_after_drag'));
+    callBridge(() => win.getState()).then(onWindowState, logError('get_state_after_drag'));
   } else if (!cancelled) {
-    void openWorkbench('tasks');
+    void openWorkbench('chat');
   }
   refreshInteractivity();
 }
 
 function cancelDrag() {
-  if (!app.drag && !app.dragging) return;
+  if (!app.drag && !app.dragging) return undefined;
+  const stopped = app.drag?.active ? requestDesktopDrag('stop') : undefined;
   app.drag = null;
   app.dragging = false;
   els.sprite.classList.remove('is-dragging');
+  return stopped;
 }
 
 // ---------------------------------------------------------------------------
@@ -1034,15 +1183,12 @@ function renderBubble() {
   renderNotificationStack();
   if (app.workbenchOpen) {
     els.bubble.hidden = true;
-    app.bubbleSessionId = null;
     refreshInteractivity();
     return;
   }
-  const a = activity();
   let title = '';
   let text = '';
   let kind = 'info';
-  let clickable = false;
   if (app.transient) {
     ({ text, kind } = app.transient);
   } else if (!app.pet && app.loadError) {
@@ -1051,30 +1197,20 @@ function renderBubble() {
   } else if (app.source === 'real' && app.availability !== 'ready') {
     text = availabilityText();
     kind = app.availability === 'connecting' ? 'info' : 'error';
-  } else {
-    if (a.session) {
-      text = a.session.needsAnswer ? t('status.needsAnswer') : a.status === 'running' ? '' : statusText(a.status);
-      title = a.session.title;
-      clickable = !!text;
-    }
-
   }
   if (app.source === 'demo') {
     title = t('tasks.demoTitle');
     text = statusText(app.demoStatus) ? t('tasks.demoStatus', { status: statusText(app.demoStatus) }) : '';
-    clickable = false;
   }
   els.bubbleTitle.textContent = title;
   els.bubbleTitle.hidden = !title;
   els.bubbleText.textContent = text;
   els.bubble.dataset.kind = kind;
-  els.bubble.classList.toggle('is-clickable', clickable);
   els.bubble.tabIndex = text ? 0 : -1;
   els.bubble.setAttribute('aria-label', text
     ? (title ? t('desk.bubbleAriaTitle', { title, text }) : t('desk.bubbleAria', { text }))
     : t('desk.bubbleIdle'));
   els.bubble.hidden = !text || (!app.transient && !els.notificationStack.hidden);
-  app.bubbleSessionId = clickable && a.session ? a.session.sessionId : null;
   refreshInteractivity();
 }
 
@@ -1083,96 +1219,273 @@ function stopNoticeTimer() {
   noticeTimer = null;
 }
 
-function armNoticeTimer(shown) {
+function armNoticeTimer(shown, options) {
   stopNoticeTimer();
-  if (!(prefs.noticeTimeout > 0) || noticePaused || !shown.length) return;
   let next = Infinity;
   for (const item of shown) {
-    const remaining = noticeRemaining(item, { shownAt: noticeShownAt, now: Date.now(), timeoutSeconds: prefs.noticeTimeout });
+    if (noticePaused && item.displayStatus !== 'completed') continue;
+    const remaining = noticeRemaining(item, options);
     if (remaining !== null) next = Math.min(next, remaining);
   }
   if (!Number.isFinite(next)) return;
   noticeTimer = setTimeout(() => {
     noticeTimer = null;
     renderBubble();
-  }, Math.max(250, next + 50));
+  }, Math.max(16, next));
 }
 
 function pauseNotices(paused) {
   if (paused === noticePaused) return;
   const now = Date.now();
   noticePaused = paused;
-  if (paused) { noticePauseAt = now; return; }
-  // Shift every card's start by the paused span so the remaining time is exact.
-  const pausedMs = now - noticePauseAt;
-  noticePauseAt = 0;
-  if (pausedMs > 0) for (const [id, since] of noticeShownAt) noticeShownAt.set(id, since + pausedMs);
+  if (paused) noticePauseAt = now;
+  else {
+    for (const item of notificationItems(reminders.getState().items)) {
+      const key = noticeKey(item);
+      const since = noticeShownAt.get(key);
+      if (item.displayStatus !== 'completed' && Number.isFinite(since)) {
+        noticeShownAt.set(key, since + Math.max(0, now - Math.max(noticePauseAt, since)));
+      }
+    }
+    noticePauseAt = 0;
+  }
   renderBubble();
+}
+
+function bellTasks() {
+  const running = app.sessions.filter((row) => row.status === 'running')
+    .sort((a, b) => Number(b.needsAnswer === true) - Number(a.needsAnswer === true) || b.updatedAtMs - a.updatedAtMs);
+  const runningIds = new Set(running.map((row) => row.sessionId));
+  const finished = (liveProgress?.unread ?? []).filter((row) => !runningIds.has(row.sessionId));
+  const included = new Set([...runningIds, ...finished.map((row) => row.sessionId)]);
+  const previews = notificationPreviews?.getState().previews ?? {};
+  const errors = reminders.getState().items.filter((row) => row.displayStatus === 'error' && !included.has(row.sessionId));
+  return [
+    ...running.map((row) => {
+      const progress = liveProgress?.progress(row.sessionId);
+      const preview = row.needsAnswer ? t('status.needsAnswer')
+        : progress?.steps.at(-1) || progress?.text || t('status.runningText');
+      return { ...row, displayStatus: 'running', preview };
+    }),
+    ...finished.map((row) => ({ ...row, displayStatus: 'completed', preview: row.text || t('desk.noticeCompleted') })),
+    ...errors.map((row) => ({ ...row, preview: notificationText(row, previews) })),
+  ];
+}
+
+function closeBellStack() {
+  if (!bellView) return false;
+  bellView = '';
+  syncQuickbar();
+  renderBubble();
+  return true;
+}
+
+function openNoticeInHost(id, toStop = false) {
+  if (app.availability !== 'ready' || !desktopCatalog?.bySession.has(id)) return;
+  if (toStop && !app.sessions.some((row) => row.sessionId === id && row.status === 'running')) return;
+  const completion = !toStop && liveProgress?.unread.find((row) => row.sessionId === id);
+  void openSessionInHost(id).then((result) => {
+    if (disposed) return;
+    if (result.kind === 'error') {
+      showTransient(result.text, 'error');
+      return;
+    }
+    if (result.kind !== 'ok' || !completion) return;
+    const native = app.sessions.find((row) => row.sessionId === id);
+    if (native?.liveCompleted && (!native.observedTurnId || native.observedTurnId === completion.turnId)) reminders.dismiss(id);
+    liveProgress?.viewed(id, completion.turnId);
+    applyActivity();
+  });
+}
+
+function createNoticeCard(id) {
+  const node = document.createElement('div');
+  node.className = 'pet-notice';
+  node.dataset.sessionId = id;
+  node.setAttribute('role', 'listitem');
+  const open = document.createElement('button');
+  open.type = 'button';
+  open.className = 'pet-notice-open';
+  const title = document.createElement('strong');
+  const preview = document.createElement('span');
+  preview.className = 'pet-notice-preview';
+  open.append(title, preview);
+  open.addEventListener('click', () => {
+    if (node.dataset.expand === 'true') {
+      bellView = 'expanded';
+      syncQuickbar();
+      renderBubble();
+      els.noticeList.querySelector('.pet-notice-open')?.focus({ preventScroll: true });
+    } else openTaskPreview(id);
+  });
+  const actions = document.createElement('span');
+  actions.className = 'pet-notice-actions';
+  const button = (className, text, action) => {
+    const element = document.createElement('button');
+    element.type = 'button';
+    element.className = className;
+    element.textContent = text;
+    element.addEventListener('click', action);
+    actions.append(element);
+  };
+  button('pet-notice-action pet-notice-jump', '↵', () => openNoticeInHost(id));
+  button('pet-notice-action pet-notice-stop', '■', () => openNoticeInHost(id, true));
+  button('pet-notice-dismiss', '×', () => { reminders.dismiss(id); applyActivity(); });
+  const count = document.createElement('span');
+  count.className = 'pet-stack-count';
+  count.setAttribute('aria-hidden', 'true');
+  actions.append(count);
+  node.append(open, actions);
+  return node;
+}
+
+function animateNotice(node, leaving) {
+  const resting = { opacity: 1, transform: 'translateY(0) scale(1)' };
+  const tucked = { opacity: 0, transform: 'translateY(9px) scale(.94)' };
+  return node.animate(leaving ? [resting, tucked] : [tucked, resting],
+    { duration: leaving ? 155 : 190, easing: leaving ? 'ease-in' : 'ease-out', fill: leaving ? 'forwards' : 'none' });
+}
+
+function syncNoticeCards(nodes, animate) {
+  const list = els.noticeList;
+  const wanted = new Set(nodes);
+  for (const node of [...list.children]) {
+    if (wanted.has(node)) continue;
+    if (!animate || node.dataset.automatic !== 'true') { node.remove(); continue; }
+    if (node.dataset.leaving === 'true') continue;
+    node.dataset.leaving = 'true';
+    node.inert = true;
+    node.getAnimations().forEach((animation) => animation.cancel());
+    animateNotice(node, true).onfinish = () => {
+      node.remove();
+      if (!disposed) renderBubble();
+    };
+  }
+  nodes.forEach((node, index) => {
+    const entering = node.parentElement !== list;
+    if (node.dataset.leaving === 'true') {
+      node.getAnimations().forEach((animation) => animation.cancel());
+      delete node.dataset.leaving;
+    }
+    if (list.children[index] !== node) list.insertBefore(node, list.children[index] || null);
+    if (animate && entering) animateNotice(node, false);
+  });
+}
+
+function layoutExpandedNotices(count) {
+  const expanded = count > 0;
+  els.desk.classList.toggle('show-all-notices', expanded);
+  if (!expanded) return;
+  const lower = app.workbenchOpen ? Math.max(100, Math.min(els.workbench.offsetHeight, 220)) : 48;
+  const available = Math.max(40, els.desk.clientHeight - els.sprite.offsetHeight - lower - 24);
+  const columns = Math.ceil(count / Math.max(1, Math.floor(available / 41)));
+  els.desk.style.setProperty('--notice-lower-reserve', `${lower}px`);
+  els.noticeList.style.setProperty('--notice-columns', String(columns));
 }
 
 function renderNotificationStack() {
   const container = els.notificationStack;
+  const list = els.noticeList;
   const all = notificationItems(reminders.getState().items);
   const now = Date.now();
-  // Records the moment a card first appeared; a card that stays hidden by the
-  // workbench keeps its original start instead of restarting on every paint.
-  for (const item of all) if (!noticeShownAt.has(item.sessionId)) noticeShownAt.set(item.sessionId, now);
-  for (const id of [...noticeShownAt.keys()]) if (!all.some((item) => item.sessionId === id)) noticeShownAt.delete(id);
-  const items = visibleNotices(all, { shownAt: noticeShownAt, now, timeoutSeconds: prefs.noticeTimeout });
-  const visible = app.mode === 'window' && app.availability === 'ready' && items.length
-    && !app.workbenchOpen && !app.transient;
-  container.hidden = !visible;
-  // Keep a timer running only while cards can actually expire on screen.
-  if (visible) armNoticeTimer(items); else stopNoticeTimer();
-  if (!visible) return;
+  const ready = app.mode === 'window' && app.availability === 'ready' && !app.transient;
+  const tasks = bellView ? bellTasks() : [];
+  if (!tasks.length) bellView = '';
+  const manual = Boolean(bellView);
+  const keys = new Set(all.map(noticeKey));
+  for (const key of noticeShownAt.keys()) if (!keys.has(key)) noticeShownAt.delete(key);
+  if (ready) for (const key of keys) if (!noticeShownAt.has(key)) noticeShownAt.set(key, now);
+  const timing = { shownAt: noticeShownAt, now, timeoutSeconds: prefs.noticeTimeout, pausedAt: noticePauseAt };
+  const items = !ready ? [] : manual ? tasks : visibleNotices(all, timing);
+  const expanded = manual && bellView === 'expanded';
+  const stacked = !expanded && items.length > 1;
+  const animate = ready && !manual && !reducedMotion.matches;
+  container.classList.toggle('is-manual', manual);
+  container.classList.toggle('is-expanded', expanded);
+  if (ready && !manual) armNoticeTimer(items, timing); else stopNoticeTimer();
   const previews = notificationPreviews?.getState().previews ?? {};
-  const existing = new Map([...container.children].map((node) => [node.dataset.sessionId, node]));
-  const nodes = items.map((item) => {
-    let node = existing.get(item.sessionId);
-    if (!node) {
-      node = document.createElement('div'); node.className = 'pet-notice'; node.dataset.sessionId = item.sessionId;
-      const open = document.createElement('button'); open.type = 'button'; open.className = 'pet-notice-open';
-      const title = document.createElement('strong'), preview = document.createElement('span'); preview.className = 'pet-notice-preview';
-      open.append(title, preview);
-      open.addEventListener('click', () => { openTaskPreview(node.dataset.sessionId); });
-      const dismiss = document.createElement('button'); dismiss.type = 'button'; dismiss.className = 'pet-notice-dismiss'; dismiss.textContent = '×';
-      dismiss.addEventListener('click', () => { reminders.dismiss(node.dataset.sessionId); applyActivity(); });
-      node.append(open, dismiss);
-    }
-    const open = node.children[0];
-    open.children[0].textContent = item.title;
-    // A notification shows a five-line preview, so markdown is flattened, not rendered.
-    open.children[1].textContent = markdownToPlainText(notificationText(item, previews));
-    open.setAttribute('aria-label', t('desk.noticeView', { title: item.title }));
-    node.children[1].setAttribute('aria-label', t('desk.noticeClose', { title: item.title }));
+  const existing = new Map([...list.children].map((node) => [node.dataset.noticeKey, node]));
+  const nodes = (stacked ? items.slice(0, 3) : items).map((item, index) => {
+    const key = manual ? item.sessionId : noticeKey(item);
+    const node = existing.get(key) || createNoticeCard(item.sessionId);
+    const [open, actions] = node.children;
+    const [jump, stop, dismiss, count] = actions.children;
+    const title = item.title || t('chat.untitled');
+    const expand = stacked && index === 0;
+    node.dataset.noticeKey = key;
+    node.dataset.automatic = String(!manual);
+    node.dataset.layer = String(stacked ? index : 0);
+    node.dataset.expand = String(expand);
+    node.inert = stacked && index > 0;
+    node.dataset.status = item.displayStatus;
+    open.children[0].textContent = title;
+    open.children[1].textContent = markdownToPlainText(manual ? item.preview : notificationText(item, previews));
+    open.setAttribute('aria-label', expand ? t('live.expandTasks', { count: items.length }) : t('desk.noticeView', { title }));
+    count.hidden = !expand;
+    count.textContent = expand ? String(items.length) : '';
+    jump.hidden = stacked || !canOpenSession;
+    jump.title = t('live.jumpTask', { title });
+    jump.setAttribute('aria-label', jump.title);
+    stop.hidden = stacked || !canOpenSession || item.displayStatus !== 'running';
+    stop.title = t('live.stopInHost', { title });
+    stop.setAttribute('aria-label', stop.title);
+    dismiss.hidden = stacked || manual;
+    dismiss.setAttribute('aria-label', t('desk.noticeClose', { title }));
     return node;
   });
-  if (nodes.length !== container.children.length || nodes.some((node, i) => node !== container.children[i])) container.replaceChildren(...nodes);
+  syncNoticeCards(nodes, animate);
+  container.classList.toggle('is-stacked', stacked || (!expanded && list.children.length > 1));
+  const visible = ready && list.children.length > 0;
+  container.hidden = !visible;
+  if (!visible && noticePaused) queueMicrotask(() => { if (!disposed && container.hidden) pauseNotices(false); });
+  els.quickBell.setAttribute('aria-expanded', String(visible && manual));
+  layoutExpandedNotices(visible && expanded ? items.length : 0);
 }
 
-function toggleQuickbar() {
-  if (els.quickbar.hidden) showQuickbar();
-  else hideQuickbar();
+function renderDeskShortcuts() {
+  const desktop = app.mode === 'window';
+  const available = desktop && !app.dragging && !app.menuOpen;
+  const expanded = app.workbenchOpen && !els.workbench.hidden;
+  const bellParent = expanded ? workbenchView?.progressSlot : els.quickbar;
+  if (bellParent && els.quickBell.parentElement !== bellParent) {
+    if (expanded) bellParent.insertBefore(els.quickBell, bellParent.lastElementChild);
+    else bellParent.append(els.quickBell);
+  }
+  petQuota?.setActive(desktop && !document.hidden);
+  liveProgress?.update(app.sessions.some((row) => row.status === 'running') ||
+    reminders.getState().items.some((row) => row.displayStatus === 'error'), available);
+  syncQuickbar();
 }
-function showQuickbar() {
-  if (app.mode !== 'window') return;
-  els.quickbar.hidden = false;
-  armQuickbarHide();
-  refreshInteractivity();
-}
-function hideQuickbar() {
-  clearTimeout(app.quickbarTimer);
-  if (els.quickbar.hidden) return;
-  els.quickbar.hidden = true;
-  refreshInteractivity();
-}
-function armQuickbarHide() {
-  clearTimeout(app.quickbarTimer);
-  app.quickbarTimer = setTimeout(() => {
-    const p = app.pointer;
-    if (p && pointInRect(els.quickbar.getBoundingClientRect(), p.x, p.y)) armQuickbarHide();
-    else hideQuickbar();
-  }, 6000);
+
+function syncQuickbar(hideNow = false) {
+  const available = app.mode === 'window' && !app.workbenchOpen && !app.dragging && !app.menuOpen;
+  if (!available) {
+    clearTimeout(shortcutHideTimer); shortcutHideTimer = undefined;
+    els.quickbar.hidden = true;
+    return;
+  }
+  const pointer = app.pointer;
+  const focus = document.activeElement;
+  const buttonFocused = focus?.matches(':focus-visible') && (els.quickbar.contains(focus) || focus === els.sprite);
+  const overPet = pointer && isOverPet(pointer.x, pointer.y);
+  let overShortcuts = false;
+  if (pointer && !els.quickbar.hidden) {
+    const rect = els.quickbar.getBoundingClientRect();
+    const sprite = els.sprite.getBoundingClientRect();
+    overShortcuts = pointer.x >= rect.left - 4 && pointer.x <= rect.right + 4 &&
+      pointer.y >= sprite.bottom - 22 && pointer.y <= rect.bottom + 3;
+  }
+  if (bellView || app.hovered || overPet || overShortcuts || buttonFocused) {
+    clearTimeout(shortcutHideTimer); shortcutHideTimer = undefined;
+    els.quickbar.hidden = false;
+    return;
+  }
+  if (hideNow) {
+    clearTimeout(shortcutHideTimer); shortcutHideTimer = undefined;
+    els.quickbar.hidden = true;
+  } else if (!els.quickbar.hidden && shortcutHideTimer === undefined) {
+    shortcutHideTimer = setTimeout(() => { shortcutHideTimer = undefined; syncQuickbar(true); refreshInteractivity(); }, 210);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1335,10 +1648,10 @@ function positionMenu() {
 function openMenu(x, y) {
   if (app.mode !== 'window') return;
   noteInteraction();
-  hideQuickbar();
   stopLook();
   disarmMenuClose();
   app.menuOpen = true;
+  renderDeskShortcuts();
   app.menuView = 'root';
   app.menuAnchor = { x, y };
   renderMenu(0);
@@ -1347,6 +1660,7 @@ function openMenu(x, y) {
 function closeMenu({ restoreFocus = false } = {}) {
   if (!app.menuOpen) return;
   app.menuOpen = false;
+  renderDeskShortcuts();
   disarmMenuClose();
   els.menu.hidden = true;
   els.menu.replaceChildren();
@@ -1534,10 +1848,10 @@ function setScale(value) {
   const intent = ++scaleIntent;
   // Geometry stays with the size setting until its bounds and preference agree.
   app.scaleChanging = true;
-  cancelDrag();
+  const stopped = cancelDrag();
   const current = () => !disposed && intent === scaleIntent;
   scaleUpdates = scaleUpdates.then(async () => {
-    if (app.dragMove) await app.dragMove;
+    if (stopped) await stopped;
     if (!current()) return;
     if (app.workbenchOpen) await closeWorkbench();
     if (!current()) return;
@@ -1824,12 +2138,11 @@ async function confirmImport() {
 
 function renderAll() {
   renderHeader();
-  renderActivityUI();
+  renderVisibleActivity();
   renderScale();
   renderNoticeTimeout();
   renderLanguage();
   renderGallery();
-  renderBubble();
 }
 
 function renderHeader() {
@@ -1880,6 +2193,10 @@ function renderActivityUI() {
   const text = real && !available ? availabilityText() : a.session?.needsAnswer ? t('status.needsAnswer') : a.session || !real ? statusText(a.status) || t('status.idleNow') : t('tasks.noCurrent');
   els.panelStatus.textContent = a.session?.needsAnswer ? t('status.needsAnswerFor', { title: a.session.title }) : a.session && statusText(a.status) ? `「${a.session.title}」${text}` : text;
   renderDetail();
+  renderSpriteActivityLabel(a);
+}
+
+function renderSpriteActivityLabel(a = activity()) {
   const name = app.pet?.displayName ?? t('desk.pet');
   const stateLabel = a.session?.needsAnswer ? t('status.needsAnswer') : statusLabel(a.status) || sourceLabelForActivity();
   els.sprite.setAttribute('aria-label', app.mode === 'window'
@@ -1968,34 +2285,163 @@ function renderDetailOpen(needsAnswer) {
   els.detailOpen.textContent = needsAnswer ? t('tasks.goAnswer') : t('tasks.open');
 }
 
+async function openDeliveryWindow({ asset, title }) {
+  // The separate viewer can focus itself after the spawn request has returned.
+  const deadline = performance.now() + 5000;
+  previewBlurDeadline = deadline;
+  try {
+    const response = await fetch('/api/delivery-preview', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        asset, title, language: root.lang, theme: root.dataset.theme,
+        area: { x: screen.availLeft, y: screen.availTop, width: screen.availWidth, height: screen.availHeight },
+      }),
+    });
+    if (!response.ok) throw new Error('preview_window_unavailable');
+  } catch {
+    if (previewBlurDeadline === deadline) previewBlurDeadline = 0;
+    if (!disposed) showTransient(t('delivery.windowFailed'), 'error');
+  }
+}
+
 function initWorkbench() {
+  petQuota = createPetQuota({ document, ring: els.quotaRing, button: els.quickQuota });
+  liveProgress = createLiveProgress({ button: els.quickBell, isVisibleSession: (id) => desktopCatalog?.bySession.has(id),
+    onChange: () => {
+      syncQuickbar();
+      if (app.mode === 'window' && !document.hidden) {
+        renderBubble();
+        if (app.workbenchOpen) renderCompactView();
+      }
+    },
+  });
   workbenchView = createCompactPetView({ container: els.workbench,
+    getAnchor: () => shortcutSize,
     onClose: () => { void closeWorkbench(); },
+    onChangeView: openWorkbench,
     onSelectTask: openTaskPreview,
     onOpenSession: canOpenSession ? openSessionInHost : null,
+    onSelectChat: (sessionId) => activitySource?.selectSession(sessionId),
+    onOpenDelivery: openDeliveryWindow,
+    onOpenProject: typeof hostNavigation?.open === 'function' ? (projectId) => {
+      const project = desktopCatalog?.projects.find((item) => item.id === projectId);
+      if (!project) return { kind: 'error', text: t('chat.project.unavailable') };
+      if (!project.path) return openInHost({ id: 'home' });
+      const sessionId = desktopCatalog.firstSession.get(projectId);
+      return sessionId ? openSessionInHost(sessionId) : openInHost({ id: 'home' });
+    } : null,
+    onAppendDraft: typeof hostMessage?.append === 'function' ? appendDraftToHost : null,
+    quota: petQuota,
   });
-  notificationPreviews = createNotificationPreviews({ agent, onChange: () => { renderBubble(); renderCompactView(); } });
-  disposers.push(() => { notificationPreviews.dispose(); workbenchView.dispose(); });
+  const resizeWorkbench = new ResizeObserver(() => {
+    if (app.workbenchOpen && !app.restoringPosition) keepDeskPartVisible(els.workbench);
+  });
+  resizeWorkbench.observe(els.workbench);
+  notificationPreviews = createNotificationPreviews({ agent, onChange: () => {
+    if (document.hidden || app.mode !== 'window') return;
+    renderBubble();
+    if (app.workbenchOpen) renderCompactView();
+  } });
+  disposers.push(() => { resizeWorkbench.disconnect(); notificationPreviews.dispose(); workbenchView.dispose(); petQuota.dispose(); liveProgress.dispose(); });
+}
+
+function syncNotificationPreviews() {
+  notificationPreviews?.update({ availability: app.availability, items: notificationItems(reminders.getState().items) });
 }
 
 function renderCompactView() {
   const notice = reminders.getState();
-  notificationPreviews?.update({ availability: app.availability, items: notificationItems(notice.items) });
   const previews = notificationPreviews?.getState().previews ?? {};
-  workbenchView?.update({ reminders: { ...notice, items: notice.items.map((item) => ({ ...item, previewText: item.needsAnswer ? t('status.needsAnswer') : markdownToPlainText(previews[item.sessionId] || '') })) }, allSessions: app.sessions,
-    taskSelection: { availability: app.availability, selectedSessionId: app.selectedSessionId, session: app.sessions.find((row) => row.sessionId === app.selectedSessionId), detail: app.detail, detailLoading: app.detailLoading, detailError: app.detailError } });
+  const selected = app.sessions.find((row) => row.sessionId === app.selectedSessionId);
+  const unread = liveProgress?.unread ?? [];
+  const unreadIds = new Set(unread.map((row) => row.sessionId));
+  const finishedRows = unread.map((row) => ({ ...row, status: 'idle', liveCompleted: true, previewText: row.text }));
+  const recent = [...finishedRows, ...notice.items.filter((item) => !unreadIds.has(item.sessionId)).map((item) => ({
+    ...item, previewText: previews[item.sessionId] || '',
+  }))];
+  const task = workbenchView?.view === 'detail' ? notificationTask : null;
+  const detailState = task ? taskPreviewState(task, unread.find((row) => row.sessionId === task.sessionId)) : null;
+  const chatSessions = app.sessions.map((row) => ({ ...row, projectId: desktopCatalog?.bySession.get(row.sessionId) }));
+  const projects = app.availability === 'ready' ? desktopCatalog?.projects || [] : [];
+  workbenchView?.update({ reminders: { ...notice, items: recent },
+    allSessions: [...finishedRows, ...app.sessions.filter((row) => !unreadIds.has(row.sessionId))],
+    chatSessions, projects,
+    originId: app.originSession?.sessionId,
+    notificationSelection: detailState,
+    taskSelection: { availability: app.availability, selectedSessionId: app.selectedSessionId, session: selected, detail: app.detail, detailLoading: app.detailLoading, detailError: app.detailError } });
+  if (detailState?.readable && workbenchView.viewing(task.sessionId)) {
+    const turn = task.completion?.turnId || detailState.session?.observedTurnId || detailState.session?.updatedAtMs;
+    if (task.readTurn !== turn) {
+      task.readTurn = turn;
+      if (detailState.reminderCompleted) reminders.dismiss(task.sessionId);
+      liveProgress?.viewed(task.sessionId, task.completion?.turnId);
+    }
+  } else if (!task && selected?.liveCompleted && app.detail?.sessionId === selected.sessionId &&
+      app.detail.updatedAtMs >= selected.updatedAtMs && workbenchView?.viewing(selected.sessionId)) {
+    reminders.dismiss(selected.sessionId);
+    liveProgress?.viewed(selected.sessionId, selected.observedTurnId);
+  }
+}
+
+function taskPreviewState(task, completion) {
+  const id = task.sessionId;
+  if (completion) task.completion = completion;
+  const saved = task.completion;
+  const native = app.sessions.find((row) => row.sessionId === id);
+  const allowed = app.availability === 'ready';
+  const observed = liveProgress?.progress(id);
+  const progress = saved && observed?.turnId !== saved.turnId ? null : observed;
+  const session = saved ? { ...saved, status: 'idle', liveCompleted: true } : native || task.row;
+  const hostDetail = app.detail?.sessionId === id ? app.detail : task.detail;
+  const hasReply = Boolean(saved?.text || hostDetail || progress?.text);
+  const detailLoading = Boolean(task.waiting || app.selectedSessionId === id && app.detailLoading);
+  const detail = hasReply || saved && !detailLoading ? { ...session, sessionId: id, status: session?.status,
+    lastAssistantText: saved?.text || progress?.text || hostDetail?.lastAssistantText || '' } : null;
+  return { availability: allowed || saved || progress ? 'ready' : app.availability, selectedSessionId: id, session, detail,
+    detailLoading, detailError: saved ? null : task.error || (app.selectedSessionId === id ? app.detailError : null),
+    steps: progress?.steps, canOpenHost: allowed && !id.startsWith('pet:'),
+    reminderCompleted: native?.liveCompleted && (!saved || !native.observedTurnId || native.observedTurnId === saved.turnId),
+    readable: Boolean(detail && (saved || native?.liveCompleted && hostDetail && hostDetail.updatedAtMs >= native.updatedAtMs)) };
 }
 
 function openTaskPreview(sessionId) {
-  if (!activitySource || app.availability !== 'ready') { showTransient(availabilityText(), 'error'); return; }
-  try { void activitySource.selectSession(sessionId).catch((error) => showTransient(t('desk.replyFailed', { code: errCode(error) }), 'error')); }
-  catch (error) { showTransient(t('desk.replyFailed', { code: errCode(error) }), 'error'); return; }
+  const completion = liveProgress?.unread.find((row) => row.sessionId === sessionId);
+  const row = app.sessions.find((item) => item.sessionId === sessionId);
+  if (!row && !completion) return;
+  bellView = '';
+  if (row?.liveCompleted) reminders.dismiss(sessionId);
+  const task = { sessionId, row, completion, waiting: false };
+  notificationTask = task;
+  if (!sessionId.startsWith('pet:') && app.availability === 'ready') {
+    if (row && activitySource) {
+      task.waiting = !completion?.text;
+      void callBridge(() => activitySource.selectSession(sessionId)).catch((error) => { task.error = errCode(error); })
+        .finally(() => { task.waiting = false; if (notificationTask === task && app.workbenchOpen) renderCompactView(); });
+    } else if (typeof agent?.session === 'function' && !completion?.text) {
+      task.waiting = true;
+      void callBridge(() => agent.session(sessionId)).then((detail) => { task.detail = detail; }, (error) => { task.error = errCode(error); })
+        .finally(() => { task.waiting = false; if (notificationTask === task && app.workbenchOpen) renderCompactView(); });
+    }
+  }
   void openWorkbench('detail');
 }
 
 function focusFullPanel(view) {
   if (view === 'detail') panelNavigation?.showTaskDetail();
   else { panelNavigation?.showTab('tasks'); panelNavigation?.showTaskList(); }
+}
+
+function keepDeskPartVisible(element) {
+  const bounds = app.winBounds;
+  const top = screen.availTop, height = screen.availHeight;
+  if (app.mode !== 'window' || app.dragging || element.hidden || !bounds || !Number.isFinite(top) || !(height > 0)) return;
+  const rect = element.getBoundingClientRect();
+  const minY = Math.ceil(top - rect.top + 4);
+  const maxY = Math.floor(top + height - rect.bottom - 4);
+  if (minY > maxY) return;
+  const y = clamp(bounds.y, minY, maxY);
+  if (y !== bounds.y) void callBridge(() => win.update({ y })).then(onWindowState, logError('show_card_in_work_area'));
 }
 
 async function openWorkbench(view = 'tasks') {
@@ -2007,8 +2453,14 @@ async function openWorkbench(view = 'tasks') {
   }
   const token = ++app.workbenchRevision;
   app.compacting = false;
+  const entering = !app.workbenchOpen;
+  if (entering && !els.quickbar.hidden) {
+    const { width, height } = els.quickbar.getBoundingClientRect();
+    shortcutSize = { width, height };
+  }
   app.workbenchOpen = true;
-  closeMenu(); hideQuickbar(); stopLook();
+  closeMenu();
+  if (entering) stopLook();
   setClickThrough(false);
   const waitingAt = Date.now();
   while (app.restoringPosition && token === app.workbenchRevision && !disposed && Date.now() - waitingAt < 3000) await new Promise((resolve) => setTimeout(resolve, 20));
@@ -2016,14 +2468,20 @@ async function openWorkbench(view = 'tasks') {
   workbenchView.open(view);
   root.classList.add('workbench-open');
   applyActivity();
+  keepDeskPartVisible(els.workbench);
 }
 
-async function closeWorkbench() {
+async function closeWorkbench({ restoreFocus = true } = {}) {
   const token = ++app.workbenchRevision;
+  previewBlurDeadline = 0;
   app.compacting = true;
   app.workbenchOpen = false;
+  app.workbenchNodded = false;
+  notificationTask = null;
+  if (restoreFocus && els.workbench.contains(document.activeElement)) els.sprite.focus({ preventScroll: true });
   workbenchView.close();
   root.classList.remove('workbench-open');
+  stopLook();
   applyActivity();
   app.compacting = false;
   if (!disposed && token === app.workbenchRevision && app.mode === 'window' && !app.workbenchOpen) refreshInteractivity();
@@ -2031,7 +2489,6 @@ async function closeWorkbench() {
 
 function renderReminders() {
   const state = reminders.getState();
-  renderCompactView();
   els.reminderNote.textContent = state.items.length ? t('tasks.reminderNote.active') : t('tasks.reminderNote.idle');
   const existing = new Map([...els.reminderList.children].map((node) => [node.dataset.sessionId, node]));
   const nodes = state.items.slice(0, 10).map((item) => {
@@ -2088,10 +2545,11 @@ function setNoticeTimeout(raw) {
   els.noticeInput.value = String(next);
   if (next === prefs.noticeTimeout) { setMsg(els.noticeMsg, ''); return; }
   prefs.noticeTimeout = next;
-  // Restart every card's clock so the new duration applies from now.
   const at = Date.now();
-  for (const id of noticeShownAt.keys()) noticeShownAt.set(id, at);
-  // Keep counting from now if the input is focused while the pointer stays on a card.
+  for (const item of notificationItems(reminders.getState().items)) {
+    const key = noticeKey(item);
+    if (item.displayStatus === 'error' && noticeShownAt.has(key)) noticeShownAt.set(key, at);
+  }
   noticePauseAt = noticePaused ? at : 0;
   setMsg(els.noticeMsg, next === 0 ? t('settings.noticeNever') : t('settings.noticeSaved', { seconds: next }), 'ok');
   savePreferences({ noticeTimeout: next });
@@ -2258,12 +2716,29 @@ function bindDesk() {
     if (!e.relatedTarget) onPointerLeave();
   });
   listen(root, 'mouseleave', onPointerLeave);
+  listen(document, 'visibilitychange', () => {
+    if (!document.hidden) return;
+    onPointerLeave();
+    stopLook();
+  });
   listen(window, 'blur', () => {
-    if (app.mode === 'window') closeMenu();
+    if (app.mode !== 'window') return;
+    const openingPreview = performance.now() < previewBlurDeadline;
+    previewBlurDeadline = 0;
+    onPointerLeave();
+    closeMenu();
+    if (!openingPreview) closeBellStack();
+    if (app.workbenchOpen && !openingPreview && !app.dragging && !app.modeSwitching) {
+      void closeWorkbench({ restoreFocus: false });
+    }
   });
 
   listen(els.sprite, 'pointerenter', () => { if (app.mode !== 'window') return; app.hovered = true; applyActivity(); });
   listen(els.sprite, 'pointerleave', () => { app.hovered = false; applyActivity(); });
+  listen(els.sprite, 'focusin', () => syncQuickbar());
+  listen(els.sprite, 'focusout', () => queueMicrotask(() => !disposed && syncQuickbar()));
+  listen(els.quickbar, 'focusin', () => syncQuickbar());
+  listen(els.quickbar, 'focusout', () => queueMicrotask(() => !disposed && syncQuickbar()));
   listen(els.sprite, 'pointerdown', onSpritePointerDown);
   listen(els.sprite, 'pointermove', onSpritePointerMove);
   listen(els.sprite, 'pointerup', (e) => finishDrag(e, false));
@@ -2273,7 +2748,7 @@ function bindDesk() {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       noteInteraction();
-      void openWorkbench('tasks');
+      void openWorkbench('chat');
     } else if (e.key === 'F10' && e.shiftKey) {
       e.preventDefault();
       const r = els.sprite.getBoundingClientRect();
@@ -2298,35 +2773,54 @@ function bindDesk() {
 
   listen(document, 'pointerdown', (e) => {
     if (app.mode !== 'window') return;
+    previewBlurDeadline = 0;
     noteInteraction();
     if (app.menuOpen && !els.menu.contains(e.target)) closeMenu();
+    if (bellView && !els.quickBell.contains(e.target) && !els.notificationStack.contains(e.target)) closeBellStack();
+    if (app.workbenchOpen && e.button === 0 &&
+        ![els.workbench, els.sprite, els.quickbar, els.bubble, els.notificationStack, els.menu].some((element) => element.contains(e.target))) {
+      void closeWorkbench({ restoreFocus: false });
+    }
   });
 
   listen(document, 'keydown', (e) => {
     if (app.mode !== 'window' || e.key !== 'Escape') return;
+    if (closeBellStack()) {
+      els.quickBell.focus({ preventScroll: true });
+      return;
+    }
     if (app.workbenchOpen) { void closeWorkbench(); }
-    else hideQuickbar();
   });
 
   listen(els.menu, 'keydown', onMenuKeyDown);
 
-  listen(els.quickTasks, 'click', () => { void openWorkbench('tasks'); });
-  listen(els.bubble, 'click', () => { void openWorkbench('tasks'); });
+  listen(els.quickChat, 'click', () => {
+    if (app.workbenchOpen && workbenchView.view === 'chat') void closeWorkbench();
+    else void openWorkbench('chat');
+  });
+  listen(els.quickQuota, 'click', () => {
+    void openWorkbench('chat').then(() => petQuota.panel.focus({ preventScroll: true }));
+  });
+  const previewBubble = () => { void openWorkbench('tasks'); };
+  listen(els.bubble, 'click', previewBubble);
   listen(els.bubble, 'keydown', (event) => {
-    if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); void openWorkbench('tasks'); }
+    if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); previewBubble(); }
   });
-  listen(els.quickMenu, 'click', () => {
-    const r = els.quickMenu.getBoundingClientRect();
-    openMenu(r.left + r.width / 2, r.bottom);
+  listen(els.quickBell, 'click', () => {
+    if (closeBellStack()) return;
+    if (!bellTasks().length) return;
+    bellView = 'stacked';
+    syncQuickbar();
+    renderBubble();
   });
-  listen(els.quickbar, 'pointerenter', armQuickbarHide);
+  listen(window, 'resize', () => { if (bellView === 'expanded') renderBubble(); });
 
-  // Reading a card, with a pointer or a keyboard, must outlast the timeout.
+  // Hover or keyboard focus pauses dismissible error cards.
   listen(els.notificationStack, 'pointerenter', () => pauseNotices(true));
   listen(els.notificationStack, 'pointerleave', () => pauseNotices(false));
   listen(els.notificationStack, 'focusin', () => pauseNotices(true));
   listen(els.notificationStack, 'focusout', (e) => {
-    if (!els.notificationStack.contains(e.relatedTarget)) pauseNotices(false);
+    if (!els.notificationStack.contains(e.relatedTarget)) queueMicrotask(() => { if (!disposed) pauseNotices(false); });
   });
 }
 
@@ -2356,6 +2850,7 @@ async function boot() {
     player.setReducedMotion(e.matches);
     importState.player?.setReducedMotion(e.matches);
     if (e.matches) stopLook();
+    else applyActivity();
   });
 
   initHostUi();
@@ -2388,12 +2883,16 @@ async function boot() {
 function disposeApp() {
   if (disposed) return;
   disposed = true;
+  stopLook();
+  if (deskPointerFrame !== null) cancelAnimationFrame(deskPointerFrame);
+  clearTimeout(shortcutHideTimer);
+  cancelDrag();
   for (const dispose of disposers.splice(0).reverse()) {
     try { dispose(); } catch (error) { console.warn('[pet] dispose_failed:', errCode(error), error); }
   }
   stopNoticeTimer();
   noticeShownAt.clear();
-  for (const key of ['positionTimer', 'ctWatchdog', 'menuCloseTimer', 'quickbarTimer', 'transientTimer']) {
+  for (const key of ['positionTimer', 'ctWatchdog', 'menuCloseTimer', 'transientTimer']) {
     clearTimeout(app[key]);
     clearInterval(app[key]);
     app[key] = null;

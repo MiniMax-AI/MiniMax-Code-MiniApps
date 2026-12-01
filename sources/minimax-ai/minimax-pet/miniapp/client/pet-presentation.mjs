@@ -13,32 +13,25 @@ export function aggregateText(counts, locale) {
 
 export function notificationItems(items) {
   return items.filter((item) => item.needsAnswer === true || ['completed', 'error'].includes(item.displayStatus))
-    .sort((a, b) => Number(b.needsAnswer === true) - Number(a.needsAnswer === true)).slice(0, 3);
+    .sort((a, b) => Number(b.needsAnswer === true) - Number(a.needsAnswer === true));
 }
 
-/**
- * Notification cards hide themselves; they never dismiss the reminder. `needsAnswer`
- * cards ignore the timeout because they are the one thing the user must act on.
- * A zero or negative timeout keeps every card until the user closes it.
- */
-export function visibleNotices(items, { shownAt = new Map(), now = Date.now(), timeoutSeconds = 0 } = {}) {
-  const list = Array.isArray(items) ? items : [];
-  if (!(timeoutSeconds > 0)) return list;
-  const limit = timeoutSeconds * 1000;
-  return list.filter((item) => {
-    if (item?.needsAnswer === true) return true;
-    const since = shownAt instanceof Map ? shownAt.get(item?.sessionId) : shownAt?.[item?.sessionId];
-    // An unknown start counts as just shown; the next paint records it.
-    return !Number.isFinite(since) || now - since < limit;
-  });
+export const noticeKey = (item) => item?.reminderKey || item?.sessionId;
+
+export function visibleNotices(items, options) {
+  return (Array.isArray(items) ? items : []).filter((item) => noticeRemaining(item, options) !== 0);
 }
 
 /** Milliseconds left before `item` hides, or null when it never does. */
-export function noticeRemaining(item, { shownAt = new Map(), now = Date.now(), timeoutSeconds = 0 } = {}) {
-  if (!(timeoutSeconds > 0) || item?.needsAnswer === true) return null;
-  const since = shownAt instanceof Map ? shownAt.get(item?.sessionId) : shownAt?.[item?.sessionId];
-  if (!Number.isFinite(since)) return timeoutSeconds * 1000;
-  return Math.max(0, timeoutSeconds * 1000 - (now - since));
+export function noticeRemaining(item, { shownAt = new Map(), now = Date.now(), timeoutSeconds = 0, pausedAt = 0 } = {}) {
+  const completed = item?.displayStatus === 'completed';
+  const duration = (completed ? 5 : timeoutSeconds) * 1000;
+  if (!(duration > 0) || item?.needsAnswer === true) return null;
+  const key = noticeKey(item);
+  const since = shownAt instanceof Map ? shownAt.get(key) : shownAt?.[key];
+  if (!Number.isFinite(since)) return duration;
+  const clock = !completed && pausedAt ? Math.max(since, pausedAt) : now;
+  return Math.max(0, duration - (clock - since));
 }
 
 export function notificationText(item, previews = {}) {

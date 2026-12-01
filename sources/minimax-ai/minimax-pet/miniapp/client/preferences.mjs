@@ -1,6 +1,5 @@
-// noticeTimeout: seconds a desktop notification card stays before it hides itself.
-// 0 keeps the card until the user closes it. The card hiding never dismisses the
-// reminder itself, so the task list keeps showing the same round.
+// noticeTimeout controls error cards. Zero keeps errors visible until dismissed.
+// Completion cards use their own five-second timer and keep the reminder unread.
 export const DEFAULT_PREFERENCES = Object.freeze({ petId: null, scale: 0.75, autoCycle: false, windowPosition: null, noticeTimeout: 10, language: 'auto' });
 export const LANGUAGES = Object.freeze(['auto', 'zh-Hans', 'en']);
 export const MAX_NOTICE_TIMEOUT_SECONDS = 3600;
