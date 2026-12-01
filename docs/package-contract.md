@@ -293,6 +293,14 @@ A path in `plugin.json` (`icon`, `darkIcon`, `apps`, `mcpServers`, `hooks`, `ski
 them as `MANIFEST_FIELD_INVALID` for `icon` and `darkIcon`, and as `MANIFEST_REFERENCE_INVALID` for
 the other six fields, and it checks the path before it looks for the file on disk.
 
+## Text encoding
+
+Every file the Host reads as text must be UTF-8. The Host decodes those with a decoder that
+refuses anything else, so a manifest saved in another encoding is not repaired on the way in: the
+package does not install. `npm run check` decodes the manifests, and the app files they point at,
+the same way — `MANIFEST_UNREADABLE`, `MCODE_UNREADABLE`, `MINIAPP_UNREADABLE`, or
+`MANIFEST_APP_INVALID`, depending on which file it was reading.
+
 ## Package limits
 
 At most 1024 files, 16 MiB per file, and 64 MiB in total.
