@@ -132,7 +132,10 @@ export async function listAvailable(page) {
   const auth = readAuth(resp.value); if (auth) return fail(auth);
   const got = readStrictList(resp.value, LIST_KEYS);
   if (!got.ok) return fail(shelfError('malformed', got.message));
-  return ok(scanRows(got.list, parsePromotion));
+  return ok(scanRows(got.list, (e) => {
+    const i = parsePromotion(e);
+    return i ? { id: i.promotionId, name: i.title } : null;
+  }));
 }
 export async function listLive(page) {
   const ew = await readEwid(page);
@@ -395,7 +398,11 @@ async function removeOne(deps, page, target, signal, logger) {
   let item = found.value;
   if (target.name) {
     const title = await readCardTitle(item);
-    if (title && !title.includes(target.name) && !target.name.includes(title)) {
+    // 标题读不到时不能跳过校验后照点——那会在序号漂移时移错商品（不可逆）。
+    if (!title) {
+      return { status: 'failed', message: `序号 ${target.seq} 的卡片标题读不到，无法与「${target.name}」核对：已停止，请人工核对` };
+    }
+    if (!title.includes(target.name) && !target.name.includes(title)) {
       const alt = await findCardByTitle(page, deps.itemSelectors, target.name);
       if (!alt) {
         return {
@@ -484,7 +491,11 @@ export async function removeGoods(page, ids, { signal, logger, itemFinder, actio
   const timer = setTimeout(() => controller.abort(), REMOVE_TIMEOUT_MS);
   try {
     for (const id of toRemove) {
-      if (combined.aborted) { statusById.set(id, { id, status: 'unknown-needs-check', message: '操作已取消或超时，请回查车内商品' }); continue; }
+      if (combined.aborted) {
+        const t = targets.get(id);
+        statusById.set(id, { id, promotionId: t?.promotionId, seq: t?.seq, status: 'cancelled', message: '操作已取消或超时，未执行移出' });
+        continue;
+      }
       const target = targets.get(id);
       try {
         const outcome = await removeOne(deps, page, target, combined, logger);
@@ -514,7 +525,7 @@ export async function removeGoods(page, ids, { signal, logger, itemFinder, actio
           message: '已点击移出，但回查车内商品失败（' + recheckReason + '）：请到中控台人工确认该商品是否已移出',
         };
       }
-      if (!liveSet.has(String(st.promotionId))) return { id, promotionId: st.promotionId, seq: st.seq, status: 'removed' };
+      if (st.promotionId && !liveSet.has(String(st.promotionId))) return { id, promotionId: st.promotionId, seq: st.seq, status: 'removed' };
       return { id, promotionId: st.promotionId, seq: st.seq, status: 'failed', message: st.message || '已点击移出，但回查显示商品仍在车内' };
     }
     return st;

@@ -453,7 +453,7 @@ export async function performSendRedPacket(page, { duration, expectation, signal
       // 若基线是假空，旧行的键不会等于本次预期，因此不会把旧行误认成「本次新增」。
     }
     let baselineKeys = new Set(baselineRecheck.candidates.map(c => c.key));
-    const choice = selectVoidTarget(baselineSnap.candidates, duration);
+    const choice = selectVoidTarget(baselineRecheck.candidates, duration);
     if (choice.action === 'stop') return fail(new Error(choice.reason));
     let voided = 0;
     if (choice.action === 'void' && choice.target) {
