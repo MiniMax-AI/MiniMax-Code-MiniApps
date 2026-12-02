@@ -36,6 +36,13 @@
       </div>
       <div class="composer">
         <span class="status" id="run-status" role="status"></span>
+        <label
+          class="toggle"
+          title="默认关闭。开启后 mcode exec 会加上 --permission off，代理想执行的操作不再逐项确认；CLI 文档说明该策略只适合隔离环境。"
+        >
+          <input type="checkbox" id="unrestricted" />
+          <span>免确认执行</span>
+        </label>
         <div class="picker" id="picker">
           <button class="pick-btn" type="button" id="pick-btn" aria-haspopup="true" aria-expanded="false">
             <span id="pick-label">选择模型</span>

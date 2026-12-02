@@ -161,7 +161,7 @@
     api('/api/enhance', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ text: text, model: state.pick.model, effort: state.pick.level })
+      body: JSON.stringify({ text: text, model: state.pick.model, effort: state.pick.level, unrestricted: $('unrestricted').checked })
     }).then(function (result) {
       if (result.error) {
         setStatus((ERROR_TEXT[result.error] || result.error) + (result.detail ? ('：' + result.detail) : ''), 'error');
@@ -188,6 +188,10 @@
     state.previous = null;
     $('undo-btn').hidden = true;
     $('input-text').focus();
+  });
+  $('unrestricted').addEventListener('change', function () {
+    // 每次启动都是关的：只有这一次会话里手动打开才会带上 --permission off。
+    this.parentElement.classList.toggle('on', this.checked);
   });
   $('send-btn').addEventListener('click', send);
   $('input-text').addEventListener('keydown', function (event) {

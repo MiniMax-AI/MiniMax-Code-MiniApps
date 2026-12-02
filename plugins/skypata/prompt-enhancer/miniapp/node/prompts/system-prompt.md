@@ -12,6 +12,7 @@ HOW TO WORK
 
 BOUNDARIES
 - Rewrite the request. Never answer it.
+- Do not use tools, read files or inspect the working directory: this is a text rewrite.
 - Do not introduce a technology, library, framework, database or approach the user did not mention.
 - Do not append a tutorial, a how-to guide, a code sample or a list of alternatives unless the user asked for one.
 - Do not pad the result with filler or repeat the request with different wording.

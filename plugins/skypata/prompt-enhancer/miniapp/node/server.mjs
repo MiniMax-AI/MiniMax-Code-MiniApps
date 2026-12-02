@@ -99,7 +99,8 @@ async function handle(context, request, response, url, paths) {
     const requestedEffort = typeof body?.effort === 'string' ? body.effort.trim() : '';
     const effort = requestedEffort && (entry?.efforts ?? []).includes(requestedEffort) ? requestedEffort : '';
     const userTemplate = await readFile(paths.userTemplatePath, 'utf-8');
-    const result = await runEnhance(context, model.id, effort, userTemplate.replace('{input}', text), paths.systemPromptPath);
+    const unrestricted = body?.unrestricted === true;
+    const result = await runEnhance(context, model.id, effort, unrestricted, renderUserPrompt(userTemplate, text), paths.systemPromptPath);
     json(response, 200, result);
     return;
   }
@@ -107,25 +108,37 @@ async function handle(context, request, response, url, paths) {
   json(response, 404, { error: 'not_found' });
 }
 
+// 组装 mcode exec 的命令行。--permission off 默认不传：只有用户在页面上
+// 主动打开开关时才加，避免代理未经确认就执行操作。
+export function buildMcodeArgs({ modelId, effort, unrestricted, systemPromptPath, workDir, outFile }) {
+  return [
+    'exec',
+    '--model', modelId,
+    '--system-prompt-file', systemPromptPath,
+    '--input', '-',
+    '--input-format', 'text',
+    '--cwd', workDir,
+    ...(unrestricted ? ['--permission', 'off'] : []),
+    ...(effort && effort !== 'default' ? ['--effort', effort] : []),
+    '--max-steps', '2',
+    '--output-format', 'text',
+    '-o', outFile,
+  ];
+}
+
+// 用户输入原样插入模板。用函数式替换，避免 $&、$1、$'、$`、$$ 被当成
+// String.replace 的替换模式，导致输入被改写。
+export function renderUserPrompt(template, text) {
+  return template.replace('{input}', () => text);
+}
+
 // 调 mcode exec：模型走 MiniMax Code 自己的配置与登录，提示词模板固定内置。
-function runEnhance(context, modelId, effort, userPrompt, systemPromptPath) {
+function runEnhance(context, modelId, effort, unrestricted, userPrompt, systemPromptPath) {
   return new Promise((resolve) => {
     const workDir = join(context.dataDir, 'work');
     const outFile = join(workDir, 'last-message-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) + '.txt');
     const bin = resolveMcodeBin();
-    const args = [
-      'exec',
-      '--model', modelId,
-      '--system-prompt-file', systemPromptPath,
-      '--input', '-',
-      '--input-format', 'text',
-      '--cwd', workDir,
-      '--permission', 'off',
-      ...(effort && effort !== 'default' ? ['--effort', effort] : []),
-      '--max-steps', '1',
-      '--output-format', 'text',
-      '-o', outFile,
-    ];
+    const args = buildMcodeArgs({ modelId, effort, unrestricted, systemPromptPath, workDir, outFile });
 
     const startedAt = Date.now();
     let child;

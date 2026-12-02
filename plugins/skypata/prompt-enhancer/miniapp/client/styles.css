@@ -113,6 +113,22 @@ textarea:focus {
   gap: 8px;
   flex: 0 0 auto;
 }
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--mcode-text-muted);
+  cursor: pointer;
+}
+.toggle input {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--mcode-warning);
+}
+.toggle.on { color: var(--mcode-warning); }
+
 .status {
   margin-right: auto;
   font-size: 12px;
