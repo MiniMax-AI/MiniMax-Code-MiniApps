@@ -94,9 +94,10 @@ export class DouyinDomain {
     this.authControllers = new Map(); // key: identity::accountId -> AbortController
     this.liveWatchers = new Map();    // key: identity::accountId -> LiveStatusWatcher（每会话一个）
     this.liveTransitions = new Map(); // 开播边沿去重表
+    this.autoStartConfigEpoch = 0; // autoStart 关→开的用户动作代次：主动求值去重用（P1-6）
     this.liveLastActions = new Map(); // 最近一次自动启停动作（供界面回放）
     this.pendingRedPacket = new Map();// token -> 预览快照（一次性、不可跨身份复用）
-    this.obstacleGuards = new Map();  // page -> 遮挡守卫（有任务时轮询）
+    this.obstacleGuards = new Map();  // sessionKey -> 遮挡守卫（有任务时轮询；页面替换定向重建）
     // 已停过的任务键：用来区分「本来就没在跑」与「刚刚已经停过」，
     // 两者都不能报成成功，但错误文案要能让用户判断该做什么。
     this.stoppedTaskKeys = new Set();
@@ -388,14 +389,29 @@ export class DouyinDomain {
     return this.failResult(message, code);
   }
 
+  // 写回前复检：会话已被断开/切换/清除，或对象已释放，立即作废在途链。
+  // 必须与 upsertAccount 紧邻调用，中间不许夹 await——否则 epoch 可能在 await
+  // 期间被别的路径递增，作废判定就形同虚设（P1-1 TOCTOU）。
+  #staleForWrite(tokenEpoch) {
+    return this.disposed || tokenEpoch !== this.runtimeEpoch;
+  }
+  // 会话已关的出栈账号必须把连接状态复位；会话仍存活则保持现值，
+  // 不许为了整齐把活着的会话标成断开（P1-5）。
+  #resetConnectStateByKey(key) {
+    if (!this.connectStates.has(key)) return;
+    const s = this.runtime.contexts.get(key);
+    const alive = Boolean(s && s.page && !s.page.isClosed?.() && !s.context?.isClosed?.());
+    if (!alive) this.setConnectState(key, 'disconnected');
+  }
+
   // authorize/connect 前确保「这次操作的身份 + 账号」就是活动身份与活动账号。
   // 只在真的需要切换时才走 switchIdentity（它负责 409 阻断与清理）。
   async ensureActive(identity, accountId, { force = false } = {}) {
     const active = this.activeIdentity();
-    if (active === identity && this.activeAccountId() === accountId) return { ok: true };
+    if (active === identity && this.activeAccountId() === accountId) return { ok: true, epoch: this.runtimeEpoch };
     const r = await this.switchIdentity(identity, accountId, { force });
     if (!isOk(r)) return { ok: false, message: r.error.message, code: r.error.code };
-    return { ok: true, switched: true };
+    return { ok: true, switched: true, epoch: this.runtimeEpoch };
   }
   // 业务动作守卫：只能操作当前活动身份，绝不串到另一身份
   assertActive(identity) {
@@ -471,6 +487,7 @@ export class DouyinDomain {
       }
       this.runtimeEpoch += 1; // 作废在途 connect/authorize
       const t = await this.teardownAccount(identity, curAccount, { reason: 'account-switched' });
+      this.#resetConnectStateByKey(this.sessionKey(identity, curAccount));
       this.state.runtime.accountId = accountId;
       this.state.runtime.connected = false;
       this.state.runtime.authorized = false;
@@ -507,6 +524,10 @@ export class DouyinDomain {
     }
     await this.waitAuthIdle();
     await this.closeSessionsOf(active);
+    // 旧身份的出栈账号：会话真关了才复位状态，仍存活则保持（P1-5）
+    for (const k of [...this.connectStates.keys()]) {
+      if (k.startsWith(`${active}::`)) this.#resetConnectStateByKey(k);
+    }
     if (this.ai?.bind?.identity === active) { try { this.ai.stop(); } catch {} }
     // 切换活动身份 = 换中控台：旧身份的待确认回复随切换作废并清空，
     // 不允许「切回来再发」这种跨身份滞留（用户 2026-12-01 明确）。
@@ -539,7 +560,7 @@ export class DouyinDomain {
     try {
       const gate = await this.ensureActive(identity, accountId, { force });
       if (!gate.ok) return this.resetConnectStateAfterFailure(identity, accountId, gate.message, 'failed', gate.code);
-      token.epoch = this.runtimeEpoch; // ensureActive 内的主动切换不算「被取消」
+      token.epoch = gate.epoch; // ensureActive 内的主动切换不算「被取消」
       const existing = this.sessionOf(identity, accountId);
       const healthy = Boolean(existing && existing.page && !existing.page.isClosed?.() && !existing.context?.isClosed?.());
       if (healthy && this.state.runtime.connected && this.activeIdentity() === identity && this.activeAccountId() === accountId) {
@@ -556,7 +577,11 @@ export class DouyinDomain {
       if (running.length && force) await this.stopAllFor(identity, accountId);
       const r = await this.runtime.getSession(key, { headless });
       if (!isOk(r)) return this.resetConnectStateAfterFailure(identity, accountId, r.error.message);
-      if (token.epoch !== this.runtimeEpoch) { await this.runtime.closeSession(key); return fail(Object.assign(new Error('连接已被取消（期间发生了断开或切换）'), { code: 'ABORTED' })); }
+      if (token.epoch !== this.runtimeEpoch) {
+        await this.runtime.closeSession(key);
+        this.setConnectState(key, 'disconnected');
+        return fail(Object.assign(new Error('连接已被取消（期间发生了断开或切换）'), { code: 'ABORTED' }));
+      }
       const { page } = r.value;
       // 按身份打开并校验各自中控台；跨身份地址不会被判成功
       const guard = await this.deps.connectPage(page, undefined, { identity });
@@ -566,11 +591,17 @@ export class DouyinDomain {
       }
       if (token.epoch !== this.runtimeEpoch) {
         await this.runtime.closeSession(key);
+        this.setConnectState(key, 'disconnected');
         return fail(Object.assign(new Error('连接已被取消（期间发生了断开或切换）'), { code: 'ABORTED' }));
       }
       // 同一身份只保留一条会话：换账号即关闭旧会话（登录态保留在磁盘）
       await this.keepOnlySession(identity, key);
       const name = await this.deps.getAccountName(page, { identity });
+      if (this.#staleForWrite(token.epoch)) {
+        await this.runtime.closeSession(key);
+        this.setConnectState(key, 'disconnected');
+        return fail(Object.assign(new Error('连接已被取消（期间发生了断开或切换）'), { code: 'ABORTED' }));
+      }
       const acc = this.upsertAccount(identity, accountId, name.value, def);
       this.state.runtime.connected = true;
       this.state.runtime.identity = identity;
@@ -616,7 +647,7 @@ export class DouyinDomain {
     const controller = new AbortController();
     controller.identityLabel = def.label;
     controller.identity = identity;
-    const epoch = this.runtimeEpoch;
+    const epoch = gate.epoch;
     this.authControllers.set(key, controller);
     this.setConnectState(key, 'authorizing');
     try {
@@ -641,6 +672,7 @@ export class DouyinDomain {
       if (this.runtimeEpoch !== epoch) {
         // 期间发生了断开/切换：绝不回写账号或 authorization 状态
         await this.runtime.closeSession(key);
+        this.setConnectState(key, 'disconnected');
         return fail(Object.assign(new Error('授权已被取消（期间发生了断开或切换）'), { code: 'ABORTED' }));
       }
       if (!isOk(loginR)) {
@@ -656,6 +688,11 @@ export class DouyinDomain {
       const authPage = loginR.value && typeof loginR.value === 'object' && loginR.value.page ? loginR.value.page : null;
       if (authPage) r.value.page = authPage;
       const name = await this.deps.getAccountName(r.value.page, { identity });
+      if (this.#staleForWrite(epoch)) {
+        await this.runtime.closeSession(key);
+        this.setConnectState(key, 'disconnected');
+        return fail(Object.assign(new Error('授权已被取消（期间发生了断开或切换）'), { code: 'ABORTED' }));
+      }
       const acc = this.upsertAccount(identity, accountId, name.value, def);
       // 授权成功不等于连上中控台：身份已知，但 connected 必须为 false，
       // 用户要再点「连接中控台」按身份校验（旧实现在已连接状态重新授权后会残留 connected=true）
@@ -706,10 +743,13 @@ export class DouyinDomain {
     // 先停开播探测，再停任务——两者都持有页面句柄，页面关掉后再停会空转
     this.stopAllLiveWatchers();
     await this.stopAllTasks();
+    this.stopAllObstacles();
     try { this.ai?.stop?.(); } catch {}
     try { this.ai?.discardPending?.('disconnected'); } catch {}
     const targets = this.runtime.listSessions();
     for (const id of targets) await this.runtime.closeSession(id);
+    // 全部断开：所有账号的连接状态都必须显式复位，不能让界面继续显示已连接（P1-5）
+    for (const k of [...this.connectStates.keys()]) this.setConnectState(k, 'disconnected');
     this.state.runtime.connected = false;
     this.state.runtime.identity = null;
     this.state.runtime.accountId = null;
@@ -766,7 +806,7 @@ export class DouyinDomain {
     // 2) 停任务/探测/遮挡/AI，并作废该账号的红包快照
     await this.stopAllFor(identity, accountId);
     this.stopLiveWatcherKey(key);
-    this.stopAllObstacles();
+    this.stopObstacleFor(identity, accountId);
     if (this.ai?.bind && this.ai.bind.identity === identity && this.ai.bind.accountId === accountId) {
       try { this.ai.stop(); } catch {}
     }
@@ -794,6 +834,8 @@ export class DouyinDomain {
     // 4) 磁盘确认已删除后才改状态
     this.state.accounts = this.state.accounts.filter(a => !(a.id === accountId && a.identity === identity));
     delete this.state.configs[key];
+    // 账号已删：连接状态一并移除，账号都不存在了不该留状态（P1-5）
+    this.connectStates.delete(key);
     // 该账号的任务状态一并清掉：账号已删除，界面不该再显示它的任务
     this.clearTaskStates(`${key}:`);
     if (this.state.runtime.identity === identity && this.state.runtime.accountId === accountId) {
@@ -815,12 +857,15 @@ export class DouyinDomain {
   // 没打开会话的账号，磁盘登录态同样必须被删掉，否则就是假清除。
   async purgeAll() {
     this.runtimeEpoch += 1; // 作废在途 connect/authorize
+    // 账号全部清除：不留任何连接状态（P1-5）
+    this.connectStates.clear();
     // 1) 中止全部在途授权并等它们退出（避免授权完成后再写回账号/profile）
     this.cancelAllAuth();
     const authIdle = await this.waitAuthIdle();
     // 2) 停一切任务/探测/遮挡/AI/评论分区/红包 token
     this.stopAllLiveWatchers();
     await this.stopAllTasks();
+    this.stopAllObstacles();
     try { this.ai?.stop?.(); } catch {}
     try { this.ai?.discardPending?.('purged-all'); } catch {}
     this.discardRedPackets('purged-all');
@@ -868,6 +913,9 @@ export class DouyinDomain {
     const k = this.key(identity, accountId, 'popup');
     if (this.tasks.get(k)?.isRunning()) return ok({ already: true });
     let index = -1, round = 0;
+    // 点名并发/代次：jumpDepth 保证只有全部点名结束才恢复轮播；activeJumpEpoch 标记最新代次（P2-1）
+    let jumpDepth = 0, activeJumpEpoch = 0;
+    const jumpControllers = new Set(); // 在途点名的 controller，供 stop 中止（P2-1）
     // 记录「当前真正在讲解的商品」：只由 performPopup 成功置位、收尾/被取消后清空。
     // 停止时按它取消，绝不用 index 猜（index=-1 时旧实现会去取消 queue[0]，误杀用户手动开的讲解）。
     let activeItem = null;
@@ -879,11 +927,18 @@ export class DouyinDomain {
       logger: this.logger,
       // 「空档」必须真的进入调度间隔：旧实现让 gapMs 只影响「要不要取消」，
       // 实际两轮之间恒为 1 秒（createIntervalTask 的默认值），用户设 5000ms 也无效。
-      // gapMs=0 表示「不取消当前讲解、立即切下一个」，用 1ms 间隔表达连续切换。
-      getConfig: () => ({
-        ...config,
-        scheduler: { interval: Math.max(1, Number.isFinite(config?.gapMs) && config.gapMs >= 0 ? config.gapMs : FALLBACK_GAP_MS) },
-      }),
+      getConfig: () => {
+        // 单品空档优先（P2-1）：sequential 下预知下一轮将选中的商品，用它的 gapMs；
+        // 否则退回全局 config.gapMs，再兜底 FALLBACK_GAP_MS；最小 1ms 保护不突破全局下限。
+        const loopMode = config.loopMode || 'sequential';
+        let g;
+        if (loopMode === 'sequential' && queue.length) {
+          const next = queue[(index + 1) % queue.length];
+          if (next && Number.isFinite(next.gapMs) && next.gapMs >= 0) g = next.gapMs;
+        }
+        if (g === undefined) g = Number.isFinite(config?.gapMs) && config.gapMs >= 0 ? config.gapMs : FALLBACK_GAP_MS;
+        return { ...config, scheduler: { interval: Math.max(1, g) } };
+      },
       execute: async (signal, cfg) => {
         // 越过过去的执行一律跳过（点名/跳转已接手页面）
         if (signal?.aborted) return fail(Abort());
@@ -936,6 +991,8 @@ export class DouyinDomain {
       // 停止清理：只取消「确实在讲解」的那一件，并且走页面锁 + 5 秒上限。
       // 失败要抛出（由 createIntervalTask 记录 stopCleanupFailed），不能悄悄当作已停干净。
       onStop: async () => {
+        // 停止必须中止在途点名：否则用户点停止后，点名仍会跑完 90s 并继续点击（P2-1）
+        for (const c of jumpControllers) { try { c.abort(); } catch {} }
         const target = activeItem;
         activeItem = null;
         if (!target) return;
@@ -952,8 +1009,11 @@ export class DouyinDomain {
       // 抢占当前轮播：递增代次使在飞轮播的收尾作废，并「暂停」而不是立刻起新一轮——
       // 旧实现用 updateConfig()，新 tick 会立刻和点名抢同一把页面锁，可能先讲一次别的商品。
       const myEpoch = gate.bumpJump();
+      activeJumpEpoch = myEpoch; // 最新点名代次：只有它结束时才恢复轮播（P2-1）
+      jumpDepth += 1;
       task.suspend();
       const controller = new AbortController();
+      jumpControllers.add(controller); // 登记：stop 时一并中止（P2-1）
       const timer = setTimeout(() => controller.abort(), 90000);
       try {
         const r = await withPageLock(() => performJump({
@@ -961,6 +1021,8 @@ export class DouyinDomain {
           performPopup: this.deps.performPopup, cancelPopup: this.deps.cancelPopup,
           emit: this.emit, identity, accountId, logger: this.logger,
         }));
+        // 被 stop 中止：立即以 Abort 收尾，不再执行后续点击、不写回结果（P2-1）
+        if (controller.signal.aborted || (r && r.error && isAbort(r.error))) return fail(Abort());
         if (jumpIsPreempted(myEpoch, gate)) return fail(new Error('点名被新的操作抢占，已作废'));
         if (isOk(r)) {
           index = r.value.position - 1;
@@ -971,7 +1033,11 @@ export class DouyinDomain {
         return r;
       } finally {
         clearTimeout(timer);
-        task.resume(); // 点名结束才恢复轮播（index/round 已在成功分支更新）
+        jumpControllers.delete(controller);
+        jumpDepth -= 1;
+        // 只有全部点名都结束、且本次代次未被更新的点名抢占时才恢复轮播（P2-1）：
+        // 旧实现每次 finally 无条件 resume，导致并发点名时先完成的那个提前恢复轮播。
+        if (jumpDepth === 0 && myEpoch === activeJumpEpoch) task.resume();
       }
     };
     this.tasks.set(k, task);
@@ -1401,9 +1467,16 @@ export class DouyinDomain {
     try { requireIdentityDef(identity); } catch (e) { return this.failResult(e?.message || '身份无效'); }
     const act = this.assertActive(identity);
     if (!act.ok) return this.failResult(act.message);
-    const next = { ...this.liveConfigOf(identity, accountId), ...(patch || {}) };
+    const prev = this.liveConfigOf(identity, accountId);
+    const next = { ...prev, ...(patch || {}) };
     const saved = await this.saveConfig(identity, accountId, { autoStart: next });
     if (!isOk(saved)) return saved;
+    // autoStart 从关→开：递增用户动作代次；watcher 已锁存直播中则主动求值一次（P1-6）。
+    // 已开播后才启用时 watcher.confirmed 已锁存 true、边沿不再触发，必须在这里补一次编排。
+    if (prev.enabled !== true && next.enabled === true) {
+      this.autoStartConfigEpoch += 1;
+      await this.#evaluateAutoStartNow(identity, accountId);
+    }
     return ok(next);
   }
   async startLiveWatch(identity, accountId, patch) {
@@ -1448,8 +1521,31 @@ export class DouyinDomain {
     return ok({ watching: false, status: 'stopped' });
   }
 
-  // 开播/下播边沿 → 一次编排（去重后）
+  // 开播/下播边沿 → 一次编排（去重后）。真实边沿用会话键去重。
   async handleLiveEdge(key, live, meta) {
+    return this.#runAutoStart(key, live, meta, key);
+  }
+
+  // 启用 autoStart 时，若 watcher 已锁存直播中，按「用户动作代次」主动求值一次（P1-6）。
+  // 去重键带 configEpoch：同一次关→开内的重复调用被去重，用户再次关→开才放行——不清空去重表。
+  async #evaluateAutoStartNow(identity, accountId) {
+    const key = this.liveKeyOf(identity, accountId);
+    const w = this.liveWatchers.get(key);
+    if (!w) return null;
+    if (w.stateOf(key).confirmed !== true) return null; // 未确认在播 → 空操作
+    const cfg = this.liveConfigOf(identity, accountId);
+    if (!cfg.enabled) return null; // autoStart 关闭 → 空操作
+    const plans = planAutoStartActions(cfg, true);
+    if (!plans.length) return null;
+    // 幂等：目标任务都已在运行则不动，不消耗去重键
+    if (plans.every(p => this.tasks.get(this.key(identity, accountId, p.type))?.isRunning() === true)) return null;
+    const dedupKey = key + '::cfg' + this.autoStartConfigEpoch;
+    return this.#runAutoStart(key, true, { baseline: false }, dedupKey);
+  }
+
+  // 开播/下播编排的共用决策链：plan → claim → 起停 → 发一次动作事件。
+  // dedupKey 默认用会话键（真实边沿）；主动求值传带 configEpoch 的键，使同一用户动作只放行一次。
+  async #runAutoStart(key, live, meta, dedupKey) {
     const idx = key.indexOf('::');
     if (idx <= 0) return null;
     const identity = key.slice(0, idx);
@@ -1457,13 +1553,10 @@ export class DouyinDomain {
     if (!isKnownIdentity(identity)) return null;
     // 只编排活动身份：切换身份时旧身份的监听已被停掉，这里再兜一层
     if (this.activeIdentity() !== identity) return null;
-    // 先算「这次边沿要不要做点什么」，再消耗边沿：
-    // 旧顺序会把边沿吞掉——用户开播时才打开自动启停，之后一直直播中，就再也不会有边沿，
-    // 任务永远不会被自动启动（直到下一次真实上下播）。
     const cfg = this.liveConfigOf(identity, accountId);
     const plans = planAutoStartActions(cfg, live);
     if (!plans.length) return null;
-    if (!claimLiveTransition(this.liveTransitions, key, live)) return null;
+    if (!claimLiveTransition(this.liveTransitions, dedupKey || key, live)) return null;
 
     const failed = [];
     const savedCfg = this.state.configs[this.configKey(identity, accountId)] || {};
@@ -1664,9 +1757,16 @@ export class DouyinDomain {
 
   // ===== 弹窗遮挡守卫（讲解录制引导）=====
   // 只在「该会话有任务在跑」时轮询；无任务立即停，绝不在空闲页面乱点。
-  obstacleGuardFor(page) {
+  obstacleGuardFor(identity, accountId, page) {
     if (!page) return null;
-    let g = this.obstacleGuards.get(page);
+    const key = this.sessionKey(identity, accountId);
+    let g = this.obstacleGuards.get(key);
+    // 页面被替换（重连换页 / 授权换标签）：先停旧守卫再按新页重建，
+    // 绝不出现「旧守卫靠 getter 漂移 + 新建守卫」两个守卫同时点同一引导（P1-2）。
+    if (g && g.boundPage !== page) {
+      try { g.stop(); } catch {}
+      g = null;
+    }
     if (!g) {
       g = createObstacleGuard(page, [OBSTACLE_SELECTORS.RECORDING_GUIDE], {
         logger: {
@@ -1675,7 +1775,8 @@ export class DouyinDomain {
           warn: (m) => this.logger.warn?.(m),
         },
       });
-      this.obstacleGuards.set(page, g);
+      g.boundPage = page; // 守卫只轮询绑定那一刻的页；换页必须显式重建，不靠 getter 漂移
+      this.obstacleGuards.set(key, g);
     }
     return g;
   }
@@ -1684,10 +1785,19 @@ export class DouyinDomain {
     if (!s || !s.page) return;
     const prefix = this.sessionKey(identity, accountId) + ':';
     const running = [...this.tasks.entries()].some(([k, t]) => k.startsWith(prefix) && t.isRunning());
-    const g = this.obstacleGuardFor(s.page);
+    const g = this.obstacleGuardFor(identity, accountId, s.page);
     if (!g) return;
-    if (running) g.startPolling(() => this.sessionOf(identity, accountId)?.page || null);
+    // getter 固定返回守卫创建时绑定的那一页，不再漂移去读「会话当前页」
+    if (running) g.startPolling(() => g.boundPage || null);
     else g.stop();
+  }
+  // 定向停某账号的遮挡守卫并从表移除（账号移除/换页兜底）；整表清由 stopAllObstacles 负责
+  stopObstacleFor(identity, accountId) {
+    const key = this.sessionKey(identity, accountId);
+    const g = this.obstacleGuards.get(key);
+    if (!g) return;
+    try { g.stop(); } catch {}
+    this.obstacleGuards.delete(key);
   }
   stopAllObstacles() {
     for (const g of this.obstacleGuards.values()) { try { g.stop(); } catch {} }
