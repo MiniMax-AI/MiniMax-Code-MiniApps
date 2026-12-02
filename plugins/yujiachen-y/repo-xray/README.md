@@ -69,10 +69,9 @@ section). Restart MiniMax Code, then open the Mini App listed as 仓库透视 (t
   switches the whole interface, the English interface shows `(root)` in the New files list and in the
   contributors' Top directories column with no Chinese left on any of the six views, an error message
   is in English, switching back to Chinese shows `（根目录）` in the same two places, the choice
-  survives a reload, and the console and network are clean.
+  survives a reload, the page pops out into its own window, and the console and network are clean.
 - Not exercised: the append into the conversation input, which asks the Host for confirmation;
-  `prefers-reduced-motion`; the pop-out window on Windows, which is a Host panel control and has to
-  be clicked by a human; Linux. The Chinese and English interfaces were both checked in
+  `prefers-reduced-motion`; Linux. The Chinese and English interfaces were both checked in
   MiniMax Code on a local build: the landing page, the keyboard shortcut list, the local repository
   scan, both themes, and a full analysis of a local repository read in each language, including the
   language button and the choice surviving a reload. The Overview, Code Map, Contributors and Rhythm
@@ -144,7 +143,9 @@ section). Restart MiniMax Code, then open the Mini App listed as 仓库透视 (t
 - Browser storage: `localStorage` keeps only the theme, the last opened repository, the identity
   merge preference, and the interface language under the key `rr-lang` (`zh` or `en`); when the
   browser will not write to `localStorage`, `sessionStorage` takes the language over and the stale
-  `localStorage` entry is dropped so it cannot shadow the new one. The page states that language in
+  `localStorage` entry is dropped so it cannot shadow the new one. `sessionStorage` also holds the
+  repositories whose removal is waiting out its undo window, under the key `rr-pending-removals`, so that
+  a reload does not cancel a removal that was already asked for. The page states that language in
   the `x-rr-lang` header of every request it makes to the local server, and in the
   `lang` query parameter of the event stream; the server writes its messages in that language.
 - Reset: remove a repository with the Remove button on its page; access tokens can be cleared in
@@ -179,9 +180,10 @@ tests/i18n.test.mjs          Checks that every string the page and the Node side
 
 ## Development
 
-`node --test tests/` checks that every string the page and the Node side show has a translation, and
-that the two layers word the messages they share the same way. The repository CI checks the package
-manifest, not these tests, so run them yourself before you open a pull request.
+`node --test tests/` checks that every string the page and the Node side show has a translation, that
+the two layers word the messages they share the same way, and that the queue of repositories waiting
+to be deleted survives a reload. The repository CI checks the package manifest, not these tests, so
+run them yourself before you open a pull request.
 
 ## License
 

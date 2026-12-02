@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p) => readFileSync(join(root, p), 'utf8');
 
-const CLIENT = ['miniapp/client/app.js', 'miniapp/client/charts.js'];
+const CLIENT = ['miniapp/client/app.js', 'miniapp/client/charts.js', 'miniapp/client/pending.js'];
 const NODE = ['miniapp/node/git.mjs', 'miniapp/node/server.mjs', 'miniapp/node/analyze.mjs'];
 // These two carry the canonical Chinese category names and the punctuation the page
 // translates by name, so their Chinese is not a message of their own.

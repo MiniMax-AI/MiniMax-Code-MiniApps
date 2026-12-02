@@ -1,5 +1,6 @@
 import * as C from './charts.js';
 import { displayText, getLang, localeTag, plainName, t as tr, tAlt as trAlt, toggleLang } from './i18n.js';
+import { PENDING_KEY, UNDO_MS, decodePending, encodePending, pendingLeft } from './pending.js';
 
 const { esc, fmt } = C;
 const $ = (s, r = document) => r.querySelector(s);
@@ -2161,31 +2162,71 @@ async function syncCurrent() {
     toast(e.message);
   }
 }
+// Write the queue of pending removals where a reload can find it. The page can
+// be reloaded at any time - the language switch reloads it, and the Host may
+// reload it on its own - and the reload would otherwise drop the timer and
+// the queued DELETE, leaving the repository and its cached clone in place.
+function savePendingRemovals() {
+  try {
+    if (state.pendingRemoval.size) sessionStorage.setItem(PENDING_KEY, encodePending(state.pendingRemoval));
+    else sessionStorage.removeItem(PENDING_KEY);
+  } catch {}
+}
+// Delete a repository for good, once its undo window has closed.
+async function commitRemoval(id) {
+  state.pendingRemoval.delete(id);
+  savePendingRemovals();
+  try {
+    await api(`/api/repos/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    await loadState();
+  } catch (e) {
+    toast(e.message);
+    await loadState().catch(() => {});
+  }
+}
+// Queue a removal, and keep it until it is deleted or undone.
+function queueRemoval(repo, until) {
+  const id = repo.id;
+  const left = pendingLeft(until);
+  state.pendingRemoval.set(id, { until });
+  savePendingRemovals();
+  const timer = setTimeout(() => commitRemoval(id), left);
+  toast(repo.kind === 'local' ? tr("已移除 {0}（不会动本地仓库）", repo.name) : tr("已移除 {0}，8 秒后删除缓存的 clone", repo.name), {
+    label: tr("撤销"),
+    ms: Math.max(left, 1),
+    run: () => {
+      clearTimeout(timer);
+      state.pendingRemoval.delete(id);
+      savePendingRemovals();
+      go({ repo: id, tab: 'overview', file: null, person: null, filter: null });
+    },
+  });
+}
+// Pick up the queue a reload left behind, and finish what it started.
+function resumePendingRemovals() {
+  let saved = [];
+  try {
+    saved = decodePending(sessionStorage.getItem(PENDING_KEY));
+  } catch {
+    saved = [];
+  }
+  for (const { id, until } of saved) {
+    const repo = state.repos.find((r) => r.id === id);
+    if (!repo) {
+      state.pendingRemoval.delete(id);
+      continue;
+    }
+    queueRemoval(repo, until);
+  }
+  savePendingRemovals();
+  renderSidebar();
+}
 function removeCurrent() {
   const r = current();
   if (!r) return;
-  state.pendingRemoval.set(r.id, true);
+  queueRemoval(r, Date.now() + UNDO_MS);
   const next = visibleRepos()[0];
   go({ repo: next?.id || null, tab: 'overview', file: null, person: null, filter: null });
-  const timer = setTimeout(async () => {
-    state.pendingRemoval.delete(r.id);
-    try {
-      await api(`/api/repos/${encodeURIComponent(r.id)}`, { method: 'DELETE' });
-      await loadState();
-    } catch (e) {
-      toast(e.message);
-      await loadState().catch(() => {});
-    }
-  }, 8000);
-  toast(r.kind === 'local' ? tr("已移除 {0}（不会动本地仓库）", r.name) : tr("已移除 {0}，8 秒后删除缓存的 clone", r.name), {
-    label: tr("撤销"),
-    ms: 8000,
-    run: () => {
-      clearTimeout(timer);
-      state.pendingRemoval.delete(r.id);
-      go({ repo: r.id, tab: 'overview', file: null, person: null, filter: null });
-    },
-  });
 }
 async function setIdentity(v) {
   if (state.identity === v) return;
@@ -2552,6 +2593,7 @@ applyLang();
 (async () => {
   try {
     await loadState();
+    resumePendingRemovals();
     connect();
     if (!route.repo && !location.search) {
       const last = localStorage.getItem('rr-repo');
