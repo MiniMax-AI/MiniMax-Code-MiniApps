@@ -63,13 +63,19 @@ export async function start(context, { launchPreview = createPreviewLauncher(con
   const completions = createCompletionStore(context.dataDir);
   const previews = new Map();
   const desktopDrag = process.platform === 'win32' ? createDesktopDrag(context.pluginRoot) : null;
-  const quota = createMiniMaxQuota();
+  let quota;
   /** @type {string | null} */
   let clientRootReal = null;
 
   async function getClientRootReal() {
     if (!clientRootReal) clientRootReal = await realpath(clientRoot);
     return clientRootReal;
+  }
+
+  async function requireDataAccess(key) {
+    if (!(await preferences.get()).preferences[key]) {
+      throw new HttpError(403, 'access_disabled', 'enable this access in MiniMax Pet settings');
+    }
   }
 
   const server = createServer((request, response) => {
@@ -103,11 +109,13 @@ export async function start(context, { launchPreview = createPreviewLauncher(con
     if (path === '/api/session-asset') {
       requireMethod(method, ['GET']);
       requireLocalOrigin(request);
+      await requireDataAccess('desktopDataEnabled');
       return serveSessionAsset(response, new URLSearchParams(queryAt === -1 ? '' : rawUrl.slice(queryAt + 1)));
     }
     if (path === '/api/delivery-preview') {
       requireMethod(method, ['POST']);
       const origin = requireLocalOrigin(request);
+      await requireDataAccess('desktopDataEnabled');
       const body = await readJsonBody(request, 16 * 1024);
       const params = new URLSearchParams();
       for (const field of ['session', 'node', 'file']) {
@@ -133,6 +141,7 @@ export async function start(context, { launchPreview = createPreviewLauncher(con
       const route = /^\/preview\/([\w-]{32})(?:\/(info|content))?$/u.exec(path);
       const preview = route && previews.get(route[1]);
       if (!preview || preview.expires <= Date.now()) throw notFound();
+      await requireDataAccess('desktopDataEnabled');
       if (!route[2]) {
         const html = await readFile(join(clientRoot, 'delivery-preview.html'));
         response.writeHead(200, {
@@ -156,6 +165,7 @@ export async function start(context, { launchPreview = createPreviewLauncher(con
       }
       if (path === '/api/desktop-catalog') {
         requireMethod(method, ['GET']);
+        await requireDataAccess('desktopDataEnabled');
         const catalog = await readDesktopCatalog();
         if (!catalog) throw new HttpError(503, 'desktop_catalog_unavailable', 'desktop catalog unavailable');
         return sendJson(response, 200, catalog);
@@ -172,6 +182,8 @@ export async function start(context, { launchPreview = createPreviewLauncher(con
       if ((fetchSite && fetchSite !== 'same-origin') || (origin && origin !== `http://${request.headers.host}`)) {
         throw new HttpError(403, 'origin_not_allowed', 'cross-origin access not allowed');
       }
+      await requireDataAccess('quotaEnabled');
+      quota ??= createMiniMaxQuota();
       return sendJson(response, 200, await quota.get());
     }
     if (path === '/api/preferences') {
@@ -182,7 +194,15 @@ export async function start(context, { launchPreview = createPreviewLauncher(con
       if (origin && origin !== `http://${request.headers.host}`) throw new HttpError(403, 'origin_not_allowed', 'cross-origin write not allowed');
       const condition = request.headers['if-none-match'];
       if (condition !== undefined && condition !== '*') throw new HttpError(400, 'invalid_preferences_condition', 'only If-None-Match: * is supported');
-      return sendJson(response, 200, await preferences.patch(await readJsonBody(request, 16 * 1024), { onlyIfUnpersisted: condition === '*' }));
+      const patch = await readJsonBody(request, 16 * 1024);
+      if (patch && (Object.hasOwn(patch, 'desktopDataEnabled') || Object.hasOwn(patch, 'quotaEnabled'))) requireLocalOrigin(request);
+      const result = await preferences.patch(patch, { onlyIfUnpersisted: condition === '*' });
+      if (patch.quotaEnabled === false) {
+        quota?.dispose();
+        quota = undefined;
+      }
+      if (patch.desktopDataEnabled === false) previews.clear();
+      return sendJson(response, 200, result);
     }
     if (path === '/api/desktop-drag') {
       requireMethod(method, ['POST']);
@@ -288,7 +308,7 @@ export async function start(context, { launchPreview = createPreviewLauncher(con
     disposing ??= (async () => {
       context.signal.removeEventListener('abort', onAbort);
       server.closeAllConnections();
-      quota.dispose();
+      quota?.dispose();
       await Promise.all([close(server), desktopDrag?.dispose(), completions.flush()]);
       logger.info('pet.runtime.disposed');
     })();

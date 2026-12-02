@@ -37,7 +37,7 @@ async function openPet(t, { refreshCatalog, allowSession = () => true } = {}) {
     animationGate: createAnimationGate(player, (error) => assert.fail(error)),
     reducedMotion: { matches: false }, petNod: undefined,
     renderVisibleActivity() {}, stopLook: () => player.look(null),
-    DRAG_THRESHOLD: 4, DIRECTION_HYSTERESIS: 12, disposed: false, noteInteraction() {},
+    DRAG_THRESHOLD: 4, DIRECTION_HYSTERESIS: 12, WINDOWS_DESKTOP: true, disposed: false, noteInteraction() {},
     requestDesktopDrag: async () => true, renderDeskShortcuts() {}, refreshInteractivity() {},
     logError: () => (error) => assert.fail(error),
     win: { getState: async () => ({}) }, callBridge: (fn) => fn(), onWindowState() {},

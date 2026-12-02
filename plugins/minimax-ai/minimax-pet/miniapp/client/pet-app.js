@@ -225,6 +225,9 @@ const els = {
   detailNote: $('detail-note'),
   activityRetry: $('activity-retry'),
   preferenceMsg: $('preference-msg'),
+  desktopDataToggle: $('desktop-data-enabled'),
+  quotaToggle: $('subscription-quota-enabled'),
+  accessMsg: $('access-msg'),
   noticeInput: $('notice-timeout'),
   noticeMsg: $('notice-msg'),
   languageGroup: $('language-group'),
@@ -268,12 +271,16 @@ let shortcutHideTimer;
 let shortcutSize = { width: 84, height: 42 };
 let completionSequence = 0;
 let desktopCatalog;
+let catalogAccess;
 
 async function refreshDesktopCatalog() {
+  if (disposed || document.hidden || !prefs.desktopDataEnabled) return;
+  const { signal } = catalogAccess ??= new AbortController();
   try {
-    const response = await fetch('/api/desktop-catalog', { cache: 'no-store' });
+    const response = await fetch('/api/desktop-catalog', { cache: 'no-store', signal });
     if (!response.ok) throw new Error('desktop_catalog_unavailable');
     const { sessions, projects } = await response.json();
+    if (signal.aborted) return;
     const bySession = new Map();
     const firstSession = new Map();
     for (const row of sessions) {
@@ -281,7 +288,7 @@ async function refreshDesktopCatalog() {
       if (!firstSession.has(row.projectId)) firstSession.set(row.projectId, row.id);
     }
     desktopCatalog = { bySession, firstSession, projects };
-  } catch { desktopCatalog = undefined; }
+  } catch { if (!signal.aborted) desktopCatalog = undefined; }
 }
 let petQuota = null;
 let liveProgress = null;
@@ -474,20 +481,63 @@ async function initPreferences() {
   }
 }
 
-function savePreferences(patch) {
+function savePreferences(patch, message = els.preferenceMsg) {
   const version = ++preferenceWriteVersion;
-  setMsg(els.preferenceMsg, t('settings.saving'));
+  setMsg(message, t('settings.saving'));
   preferenceWrites = preferenceWrites.catch(() => {}).then(() => preferenceRequest(fetch, patch)).then((result) => {
     if (!result.persisted) throw new Error('preferences_not_persisted');
-    if (version === preferenceWriteVersion && !disposed) setMsg(els.preferenceMsg, t('settings.remembered'), 'ok');
+    if (version === preferenceWriteVersion && !disposed) setMsg(message, t('settings.remembered'), 'ok');
+    return result;
   }).catch((error) => {
     console.warn('[pet] preferences_save_failed:', errCode(error), error);
     if (disposed) return;
     const text = t('settings.saveFailed', { code: errCode(error) });
-    setMsg(els.preferenceMsg, text, 'error');
+    setMsg(message, text, 'error');
     if (app.mode === 'window') showTransient(text, 'error');
   });
   return preferenceWrites;
+}
+
+function renderDataAccess() {
+  els.desktopDataToggle.checked = prefs.desktopDataEnabled;
+  els.quotaToggle.checked = prefs.quotaEnabled;
+  petQuota?.setEnabled(prefs.quotaEnabled);
+}
+
+function updateDataAccess(key, enabled) {
+  prefs[key] = enabled;
+  renderDataAccess();
+  if (key === 'quotaEnabled') return;
+  if (enabled) {
+    void refreshDesktopCatalog().then(() => {
+      if (disposed || !prefs.desktopDataEnabled) return;
+      syncAskWatches();
+      syncObservedSessionState();
+      applyActivity();
+      if (app.mode !== 'window') renderHeader();
+    });
+  } else {
+    catalogAccess?.abort();
+    catalogAccess = desktopCatalog = undefined;
+    notificationTask = null;
+    syncAskWatches();
+    syncObservedSessionState();
+    applyActivity();
+    if (app.mode !== 'window') renderHeader();
+  }
+}
+
+async function setDataAccess(key, input) {
+  const enabled = input.checked;
+  const before = prefs[key];
+  if (enabled === before || input.disabled) return;
+  input.disabled = true;
+  if (!enabled) updateDataAccess(key, false);
+  const saved = await savePreferences({ [key]: enabled }, els.accessMsg);
+  if (disposed) return;
+  input.disabled = false;
+  if (prefs[key] !== (saved ? enabled : before)) updateDataAccess(key, saved ? enabled : before);
+  else renderDataAccess();
 }
 
 function selectSession(sessionId, report = (text, kind) => setMsg(els.sessionMsg, text, kind)) {
@@ -1103,7 +1153,7 @@ function onSpritePointerDown(e) {
 
 function onSpritePointerMove(e) {
   const d = app.drag;
-  if (!d || e.pointerId !== d.pointerId || app.scaleChanging) return;
+  if (!d || e.pointerId !== d.pointerId || app.scaleChanging || (!WINDOWS_DESKTOP && app.dragMove)) return;
   const dx = e.clientX - d.grabX;
   const dy = e.clientY - d.grabY;
   if (!d.active) {
@@ -1116,14 +1166,29 @@ function onSpritePointerMove(e) {
     renderDeskShortcuts();
     els.sprite.classList.add('is-dragging');
     refreshInteractivity();
-    const limit = (offset) => Math.max(-512, Math.min(512, Math.round(offset)));
-    void requestDesktopDrag('drag', { dx: limit(dx), dy: limit(dy) }).then((started) => {
-      if (!started && app.drag === d && !disposed && app.mode === 'window') {
-        showTransient(t('mode.positionFailed', { code: 'desktop_drag_unavailable' }), 'error');
-      }
-    });
+    if (WINDOWS_DESKTOP) {
+      const limit = (offset) => Math.max(-512, Math.min(512, Math.round(offset)));
+      void requestDesktopDrag('drag', { dx: limit(dx), dy: limit(dy) }).then((started) => {
+        if (!started && app.drag === d && !disposed && app.mode === 'window') {
+          showTransient(t('mode.positionFailed', { code: 'desktop_drag_unavailable' }), 'error');
+        }
+      });
+    }
   }
   if (!d.held) updateDragDirection(d, e.screenX);
+  if (!WINDOWS_DESKTOP && app.winPos) {
+    const origin = app.winPos;
+    const x = Math.round(origin.x + dx), y = Math.round(origin.y + dy);
+    if (x === origin.x && y === origin.y) return;
+    // Wait for the Host's new bounds before using another window-relative pointer sample.
+    const modeToken = app.positionRestoreToken;
+    app.dragMove = callBridge(() => win.update({ x, y, width: DESK_WIDTH, height: deskHeight(prefs.scale) }))
+      .then((state) => {
+        if (!disposed && app.mode === 'window' && modeToken === app.positionRestoreToken) onWindowState(state);
+      }).catch((error) => {
+        if (errCode(error) !== 'not_permitted') console.warn('[pet] drag_move_failed:', errCode(error));
+      }).finally(() => { app.dragMove = null; });
+  }
 }
 
 function updateDragDirection(d, sx) {
@@ -1153,8 +1218,8 @@ function finishDrag(e, cancelled) {
   const d = app.drag;
   if (!d || e.pointerId !== d.pointerId) return;
   clearTimeout(d.holdTimer);
-  if (cancelled && d.active) void requestDesktopDrag('stop');
-  else if (d.active) onSpritePointerMove(e);
+  if (cancelled && d.active && WINDOWS_DESKTOP) void requestDesktopDrag('stop');
+  if (!cancelled && d.active) onSpritePointerMove(e);
   app.drag = null;
   try {
     if (els.sprite.hasPointerCapture(e.pointerId)) els.sprite.releasePointerCapture(e.pointerId);
@@ -1166,7 +1231,7 @@ function finishDrag(e, cancelled) {
   if (d.active) {
     app.dragging = false;
     applyActivity();
-    callBridge(() => win.getState()).then(onWindowState, logError('get_state_after_drag'));
+    if (!app.dragMove) callBridge(() => win.getState()).then(onWindowState, logError('get_state_after_drag'));
   } else if (d.held) {
     applyActivity();
   } else if (!cancelled) {
@@ -1179,7 +1244,7 @@ function finishDrag(e, cancelled) {
 function cancelDrag() {
   if (!app.drag && !app.dragging) return undefined;
   clearTimeout(app.drag?.holdTimer);
-  const stopped = app.drag?.active ? requestDesktopDrag('stop') : undefined;
+  const stopped = app.drag?.active && WINDOWS_DESKTOP ? requestDesktopDrag('stop') : app.dragMove;
   if (app.dragging || app.drag?.held) player?.resumeAfterDrag();
   app.drag = null;
   app.dragging = false;
@@ -2158,6 +2223,7 @@ async function confirmImport() {
 // ---------------------------------------------------------------------------
 
 function renderAll() {
+  renderDataAccess();
   renderHeader();
   renderVisibleActivity();
   renderScale();
@@ -2390,7 +2456,8 @@ function renderCompactView() {
     chatSessions, projects,
     originId: app.originSession?.sessionId,
     notificationSelection: detailState,
-    taskSelection: { availability: app.availability, selectedSessionId: app.selectedSessionId, session: selected, detail: app.detail, detailLoading: app.detailLoading, detailError: app.detailError } });
+    taskSelection: { availability: app.availability, desktopDataDisabled: !prefs.desktopDataEnabled,
+      selectedSessionId: app.selectedSessionId, session: selected, detail: app.detail, detailLoading: app.detailLoading, detailError: app.detailError } });
   if (detailState?.readable && workbenchView.viewing(task.sessionId)) {
     const turn = task.completion?.turnId || detailState.session?.observedTurnId || detailState.session?.updatedAtMs;
     if (task.readTurn !== turn) {
@@ -2701,6 +2768,8 @@ function bindPanel() {
   listen(els.detailOpen, 'click', openSelectedSession);
   listen(els.noticeInput, 'change', () => setNoticeTimeout(els.noticeInput.value));
   listen(els.noticeInput, 'blur', () => setNoticeTimeout(els.noticeInput.value));
+  listen(els.desktopDataToggle, 'change', () => { void setDataAccess('desktopDataEnabled', els.desktopDataToggle); });
+  listen(els.quotaToggle, 'change', () => { void setDataAccess('quotaEnabled', els.quotaToggle); });
   listen(window, 'languagechange', () => { if (prefs.language === 'auto' && !hostTag()) applyLanguage(); });
 
   listen(els.importPick, 'click', () => els.importInput.click());
@@ -2918,6 +2987,7 @@ async function boot() {
 function disposeApp() {
   if (disposed) return;
   disposed = true;
+  catalogAccess?.abort();
   resetHoverJump();
   stopLook();
   if (deskPointerFrame !== null) cancelAnimationFrame(deskPointerFrame);

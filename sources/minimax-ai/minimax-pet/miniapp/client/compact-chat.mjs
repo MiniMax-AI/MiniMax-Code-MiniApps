@@ -112,7 +112,7 @@ export function createCompactChat({ document: doc, onSelect, onOpen, onAppend, o
 
   function paint() {
     if (!visible || disposed) return;
-    const { sessions = [], projects = [], availability, loading, error, originId } = current;
+    const { sessions = [], projects = [], availability, desktopDataDisabled, loading, error, originId } = current;
     const ready = availability === 'ready';
     paintProjectPicker(projects);
     const project = projectId();
@@ -152,7 +152,8 @@ export function createCompactChat({ document: doc, onSelect, onOpen, onAppend, o
     preview.hidden = !text;
     if (replyId !== id) { replyId = id; preview.scrollTop = 0; }
     renderMarkdown(preview, text || '', { sessionId: ready ? id : undefined, onOpenDelivery });
-    const hint = notice?.text || (!ready ? t(availability === 'connecting' ? 'availability.connectingShort' : 'chat.hostUnavailable')
+    const hint = notice?.text || (desktopDataDisabled ? t('chat.desktopDataDisabled')
+      : !ready ? t(availability === 'connecting' ? 'availability.connectingShort' : 'chat.hostUnavailable')
       : error ? t('desk.replyFailed', { code: error })
       : loading && !text ? t('desk.loading')
       : id && !text ? t('desk.replyEmpty') : '');

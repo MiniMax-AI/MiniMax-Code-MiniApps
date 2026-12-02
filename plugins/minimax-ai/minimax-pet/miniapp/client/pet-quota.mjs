@@ -14,7 +14,7 @@ export function createPetQuota({ document: doc, ring, button }) {
   const panel = make('section', 'chat-quota');
   panel.tabIndex = -1;
   panel.hidden = true;
-  let snapshot, active = false, pending = false, timer, updated = 0, disposed = false;
+  let snapshot, enabled = false, active = false, pending, timer, updated = 0, disposed = false;
 
   function paint() {
     const windows = snapshot?.windows || [];
@@ -24,7 +24,8 @@ export function createPetQuota({ document: doc, ring, button }) {
     const heading = make('strong', 'chat-quota-title', snapshot?.tier ? 'MiniMax ' + snapshot.tier : 'MiniMax');
     panel.replaceChildren(heading);
     if (!windows.length || snapshot?.stale) {
-      panel.append(make('span', 'chat-quota-status', t(`chat.quota.${snapshot?.stale ? 'stale' : snapshot?.status || 'loading'}`)));
+      const status = enabled ? (snapshot?.stale ? 'stale' : snapshot?.status || 'loading') : 'disabled';
+      panel.append(make('span', 'chat-quota-status', t(`chat.quota.${status}`)));
     }
     for (const item of windows) {
       const cell = make('div', 'chat-quota-cell');
@@ -48,24 +49,27 @@ export function createPetQuota({ document: doc, ring, button }) {
   }
 
   async function refresh() {
-    if (!active || pending || disposed) return;
-    pending = true;
+    if (!enabled || !active || pending || disposed) return;
+    const request = pending = new AbortController();
     try {
-      const response = await fetch('/api/minimax-quota', { cache: 'no-store' });
+      const response = await fetch('/api/minimax-quota', { cache: 'no-store', signal: request.signal });
       if (!response.ok) throw new Error('quota');
-      snapshot = await response.json();
+      const value = await response.json();
+      if (!request.signal.aborted) snapshot = value;
     } catch {
-      snapshot = snapshot?.windows?.length ? { ...snapshot, stale: true } : { status: 'error', windows: [] };
+      if (!request.signal.aborted) snapshot = snapshot?.windows?.length ? { ...snapshot, stale: true } : { status: 'error', windows: [] };
     } finally {
-      pending = false;
-      updated = Date.now();
-      if (!disposed) { paint(); schedule(); }
+      if (pending === request) {
+        pending = undefined;
+        updated = Date.now();
+        if (!disposed) { paint(); schedule(); }
+      }
     }
   }
 
   function schedule() {
     clearTimeout(timer);
-    if (!active) return;
+    if (!enabled || !active || disposed) return;
     const interval = snapshot?.stale || snapshot?.status === 'error' ? 15_000 : 60_000;
     const remaining = (updated + interval) - Date.now();
     if (!updated || remaining <= 0) void refresh();
@@ -76,11 +80,22 @@ export function createPetQuota({ document: doc, ring, button }) {
   return {
     panel,
     translate: paint,
+    setEnabled(value) {
+      if (value === enabled) return;
+      enabled = value;
+      if (!enabled) {
+        pending?.abort();
+        pending = snapshot = undefined;
+        updated = 0;
+      }
+      paint();
+      schedule();
+    },
     setActive(value) {
       if (value === active) return;
       active = value;
       schedule();
     },
-    dispose() { disposed = true; active = false; clearTimeout(timer); panel.remove(); },
+    dispose() { disposed = true; clearTimeout(timer); pending?.abort(); panel.remove(); },
   };
 }

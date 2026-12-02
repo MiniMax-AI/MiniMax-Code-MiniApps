@@ -72,6 +72,7 @@ export function createMiniMaxQuota({ fetch: request = globalThis.fetch, readToke
   async function fetchQuota() {
     try {
       const token = await readToken();
+      controller.signal.throwIfAborted();
       if (!token) return { status: 'signedOut', windows: [] };
       const now = Date.now(), second = Math.floor(now / 1000);
       const url = new URL(MEMBERSHIP_URL);
@@ -90,6 +91,7 @@ export function createMiniMaxQuota({ fetch: request = globalThis.fetch, readToke
       });
       if (!membershipResponse.ok) throw new Error('membership request failed');
       const membership = await membershipResponse.json();
+      controller.signal.throwIfAborted();
       const groupId = tokenText(membership?.op_group_id ?? membership?.data?.op_group_id);
       if (!groupId) return { status: 'unavailable', windows: [] };
       const quotaUrl = new URL(QUOTA_URL);

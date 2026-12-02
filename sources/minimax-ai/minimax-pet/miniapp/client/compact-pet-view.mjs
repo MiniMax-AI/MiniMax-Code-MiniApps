@@ -247,7 +247,8 @@ export function createCompactPetView({
     if (chatting) {
       const { id, session, detail } = selection();
       const allowed = chatSessions.some((row) => row.sessionId === id);
-      chat.update({ sessions: chatSessions, id: allowed ? id : '', session: allowed ? session : null, detail: allowed ? detail : null, originId, projects, availability: taskSelection.availability,
+      chat.update({ sessions: chatSessions, id: allowed ? id : '', session: allowed ? session : null, detail: allowed ? detail : null, originId, projects,
+        availability: taskSelection.availability, desktopDataDisabled: taskSelection.desktopDataDisabled,
         loading: taskSelection.detailLoading, error: taskSelection.detailError });
     }
     chat.setVisible(chatting);
