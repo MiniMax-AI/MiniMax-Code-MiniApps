@@ -4,14 +4,27 @@ import { createHash } from 'node:crypto';
 import { realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
+import { getLang, msgBoth } from './i18n.mjs';
 
 export class GitError extends Error {
-  /** @param {string} code @param {string} message */
-  constructor(code, message) {
+  /**
+   * @param {string} code
+   * @param {string} message
+   * @param {{ zh: string, en: string }} [messages] The message in both languages.
+   */
+  constructor(code, message, messages) {
     super(message);
     this.code = code;
+    /** The message in both languages, for text that outlives the request that asked for it. */
+    this.messages = messages || null;
   }
 }
+
+/** An error whose message the server can also show in the other language. */
+const fail = (code, key, ...args) => {
+  const messages = msgBoth(key, ...args);
+  return new GitError(code, messages[getLang() === 'en' ? 'en' : 'zh'], messages);
+};
 
 /** Child processes owned by this runtime (killed on dispose). */
 export const children = new Set();
@@ -58,7 +71,7 @@ export function killTree(child) {
  */
 export function git(args, opts = {}) {
   return new Promise((resolvePromise, reject) => {
-    if (opts.signal?.aborted) return reject(new GitError('aborted', '已取消'));
+    if (opts.signal?.aborted) return reject(fail('aborted', '已取消'));
     const env = {
       ...inheritedEnv(),
       GIT_TERMINAL_PROMPT: '0',
@@ -102,16 +115,19 @@ export function git(args, opts = {}) {
     child.on('error', (e) => {
       clearTimeout(timer);
       children.delete(child);
-      reject(new GitError(e.code === 'ENOENT' ? 'git_missing' : 'git', e.code === 'ENOENT' ? '本机没有找到 git，请先安装 git' : 'git 启动失败'));
+      reject(e.code === 'ENOENT' ? fail('git_missing', '本机没有找到 git，请先安装 git') : fail('git', 'git 启动失败'));
     });
     child.on('close', (code) => {
       clearTimeout(timer);
       children.delete(child);
       opts.signal?.removeEventListener('abort', onAbort);
-      if (killedFor === 'aborted') return reject(new GitError('aborted', '已取消'));
-      if (killedFor === 'timeout') return reject(new GitError('timeout', 'git 执行超时'));
-      if (killedFor === 'overflow') return reject(new GitError('overflow', 'git 输出过大'));
-      if (code !== 0) return reject(new GitError(classify(err), friendly(err)));
+      if (killedFor === 'aborted') return reject(fail('aborted', '已取消'));
+      if (killedFor === 'timeout') return reject(fail('timeout', 'git 执行超时'));
+      if (killedFor === 'overflow') return reject(fail('overflow', 'git 输出过大'));
+      if (code !== 0) {
+        const f = friendly(err);
+        return reject(new GitError(f.code, f.messages[getLang() === 'en' ? 'en' : 'zh'], f.messages));
+      }
       resolvePromise(Buffer.concat(out).toString('utf8'));
     });
     if (opts.input != null) child.stdin.end(opts.input);
@@ -130,16 +146,18 @@ function classify(stderr) {
   return 'git';
 }
 
+/** The message for a failed git command, in both languages. */
 function friendly(stderr) {
   const code = classify(stderr);
-  if (code === 'redirect') return '服务器要求跳转到另一个地址（仓库可能改名或迁移了）。带着访问令牌时不会跟随跳转，以免令牌发到别处：请在网页上确认仓库的新地址，用新地址重新添加';
-  if (code === 'auth') return '没有权限访问这个仓库：请确认已用 gh / glab 登录，或在设置里为这个主机填写访问令牌';
-  if (code === 'not_found') return '仓库不存在，或当前账号看不到它';
-  if (code === 'network') return '网络连接失败：内网地址可能需要在设置里配置代理';
-  if (code === 'not_repo') return '这个目录不是 git 仓库';
-  if (code === 'empty') return '仓库还没有任何提交';
+  if (code === 'redirect') return { code, messages: msgBoth('服务器要求跳转到另一个地址（仓库可能改名或迁移了）。带着访问令牌时不会跟随跳转，以免令牌发到别处：请在网页上确认仓库的新地址，用新地址重新添加') };
+  if (code === 'auth') return { code, messages: msgBoth('没有权限访问这个仓库：请确认已用 gh / glab 登录，或在设置里为这个主机填写访问令牌') };
+  if (code === 'not_found') return { code, messages: msgBoth('仓库不存在，或当前账号看不到它') };
+  if (code === 'network') return { code, messages: msgBoth('网络连接失败：内网地址可能需要在设置里配置代理') };
+  if (code === 'not_repo') return { code, messages: msgBoth('这个目录不是 git 仓库') };
+  if (code === 'empty') return { code, messages: msgBoth('仓库还没有任何提交') };
   const line = stderr.split('\n').map((s) => s.trim()).filter((s) => /^(fatal|error):/.test(s))[0];
-  return line ? line.replace(/https?:\/\/[^\s@]*@/g, 'https://').slice(0, 200) : 'git 执行失败';
+  const text = line ? line.replace(/https?:\/\/[^\s@]*@/g, 'https://').slice(0, 200) : null;
+  return { code, messages: text ? { zh: text, en: text } : msgBoth('git 执行失败') };
 }
 
 // ---------------------------------------------------------------------------
@@ -152,8 +170,8 @@ function friendly(stderr) {
  */
 export async function parseTarget(raw) {
   const input = String(raw || '').trim();
-  if (!input) throw new GitError('invalid', '请输入仓库地址或本地路径');
-  if (input.length > 500) throw new GitError('invalid', '输入过长');
+  if (!input) throw fail('invalid', '请输入仓库地址或本地路径');
+  if (input.length > 500) throw fail('invalid', '输入过长');
 
   // Local path
   if (input.startsWith('/') || input.startsWith('~') || /^[A-Za-z]:[\\/]/.test(input)) {
@@ -163,7 +181,7 @@ export async function parseTarget(raw) {
       dir = await realpath(dir);
       if (!(await stat(dir)).isDirectory()) throw new Error();
     } catch {
-      throw new GitError('invalid', '找不到这个目录');
+      throw fail('invalid', '找不到这个目录');
     }
     let top;
     try {
@@ -175,7 +193,7 @@ export async function parseTarget(raw) {
         if (isBare !== 'true') throw new Error();
         top = dir;
       } catch {
-        throw new GitError('not_repo', '这个目录不是 git 仓库');
+        throw fail('not_repo', '这个目录不是 git 仓库');
       }
     }
     const name = top.split(/[\\/]/).filter(Boolean).pop() || top;
@@ -196,7 +214,7 @@ export async function parseTarget(raw) {
     try {
       u = new URL(input);
     } catch {
-      throw new GitError('invalid', '地址格式不对');
+      throw fail('invalid', '地址格式不对');
     }
     host = u.host;
     path = decodeURIComponent(u.pathname);
@@ -207,18 +225,18 @@ export async function parseTarget(raw) {
     host = m[1];
     path = m[2];
   } else {
-    throw new GitError('invalid', '无法识别：请输入 https 地址、owner/repo，或本地仓库的绝对路径');
+    throw fail('invalid', '无法识别：请输入 https 地址、owner/repo，或本地仓库的绝对路径');
   }
   host = host.toLowerCase();
   // One rule for every form: rejects "git@github.com@evil.example:…" and similar.
-  if (!HOST_RE.test(host)) throw new GitError('invalid', '主机名不合法');
+  if (!HOST_RE.test(host)) throw fail('invalid', '主机名不合法');
   path = path.replace(/^\/+|\/+$/g, '').replace(/\.git$/i, '');
   // Strip web UI suffixes.
   path = path.split('/-/')[0];
   const provider = host === 'github.com' || host.startsWith('github.') ? 'github' : host.includes('gitlab') ? 'gitlab' : 'other';
   if (provider === 'github') path = path.split('/').slice(0, 2).join('/');
   else path = path.replace(/\/(tree|blob|commits?|merge_requests|issues)(\/.*)?$/, '');
-  if (!/^[A-Za-z0-9._~-]+(\/[A-Za-z0-9._~-]+)+$/.test(path)) throw new GitError('invalid', '仓库路径不合法');
+  if (!/^[A-Za-z0-9._~-]+(\/[A-Za-z0-9._~-]+)+$/.test(path)) throw fail('invalid', '仓库路径不合法');
   const key = `${host}/${path}`.toLowerCase();
   return {
     kind: 'remote',

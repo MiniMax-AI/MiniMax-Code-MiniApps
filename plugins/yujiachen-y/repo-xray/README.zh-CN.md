@@ -4,7 +4,7 @@
 
 读代码之前，先从 Git 历史看懂一个陌生的代码仓库。添加一个 GitHub / GitLab 仓库，或者选一个本机仓库，仓库透视会把提交记录变成一张可以逐层下钻的代码地图、一份高风险文件清单，告诉你谁在维护哪里、团队怎么交付、项目用了哪些技术。
 
-分析用你本机的 `git` 在本地完成：不上传任何内容，页面也不加载任何远程资源。指标口径沿用 [codebase-recon-skill](https://github.com/yujiachen-y/codebase-recon-skill)，导出的 Markdown 也是这个 skill 的报告格式。界面为中文。
+分析用你本机的 `git` 在本地完成：不上传任何内容，页面也不加载任何远程资源。指标口径沿用 [codebase-recon-skill](https://github.com/yujiachen-y/codebase-recon-skill)，导出的 Markdown 也是这个 skill 的报告格式。界面有中文和英文两种：侧边栏的按钮可以切换。默认中文，选择会被记住，下次启动仍然生效。
 
 ![仓库透视代码地图（虚构数据）](docs/preview.jpg)
 
@@ -20,6 +20,7 @@
 - **技术栈**：从 `package.json`、`go.mod`、`Cargo.toml`、`pyproject.toml`、`pom.xml`、`Gemfile` 等清单文件识别语言、框架和工具。
 - ⌘K 搜索仓库、全部历史文件和贡献者；把报告复制或下载为 Markdown；或者把一段准备好的提示词放进对话输入框，让 Agent 帮你读最高风险的文件，内容由你确认后自己发送。
 - 推荐最近用过的本机仓库，支持浅色和深色主题、键盘快捷键（按 `?` 查看），以及系统的“减弱动态效果”设置。
+- **语言**：在侧边栏切换中文和英文界面。默认中文，选择会被记住，下次启动仍然生效。
 
 ## 运行要求
 
@@ -28,13 +29,13 @@
 
 ## 安装
 
-把整个目录（包括隐藏的 `.minimax-plugin/`）复制到 MiniMax Code 的插件目录，命名为 `repo-xray/`（默认是 `~/.minimax/plugins/repo-xray/`，详见根目录 README 的安装说明）。重启 MiniMax Code，然后从右侧面板的 Mini App 入口打开仓库透视，或者对 Agent 说“打开仓库透视”。
+把整个目录（包括隐藏的 `.minimax-plugin/`）复制到 MiniMax Code 的插件目录，命名为 `repo-xray/`（默认是 `~/.minimax/plugins/repo-xray/`，详见根目录 README 的安装说明）。重启 MiniMax Code，然后从右侧面板的 Mini App 入口打开仓库透视（Repo X-Ray），或者对 Agent 说“打开仓库透视”（Open Repo X-Ray）。
 
 ## Tested environment
 
 - 在 macOS 27 上的 MiniMax Code 3.1.3-preview.4675 中测试，Git 版本 2.54：通过宿主的发布流程安装（也从本仓库目录重新安装过），在右侧面板打开。
 - 实测过：一个公开的 GitHub 仓库、一个通过 `glab` 登录访问的自建 GitLab 仓库和本机仓库，包括重新分析；所有分区；代码地图的全部着色、面积和时间范围选项，用鼠标和键盘逐层进入与返回；⌘K 搜索；Markdown 导出；浅色和深色主题。控制台没有报错，也没有失败的请求。
-- 未实测：把页面弹出到独立窗口（`surface.window`，尺寸 1360×900）；追加到对话输入框（需要宿主弹窗确认）；“减弱动态效果”；Windows 和 Linux。
+- 未实测：追加到对话输入框（需要宿主弹窗确认）；“减弱动态效果”；Windows 和 Linux。中英文两种界面都在 MiniMax Code 里验证过（本地构建）：落地页、快捷键面板、本机仓库扫描、深浅两套主题，以及分别用两种语言读同一个本机仓库的完整分析报告，包括语言按钮和刷新后仍然记住选择；概览、代码地图、贡献者、节奏与救火这几个分区都分别用两种语言读过，并发请求也分别用两种语言测过；把页面弹出到独立窗口（`surface.window`，尺寸 1360×900）也能正常工作。风险文件分区、Markdown 导出、搜索面板和设置没有在两种语言下逐个走一遍。
 
 ## Data & access
 
@@ -55,10 +56,10 @@
   - `gh auth token --hostname <host>`（`github.com` 和 `gh` 的 `hosts.yml` 里的主机）和 `glab config get token --host <host>`（`glab` 配置里的主机），仅在装了这两个 CLI 时调用，用来复用已有登录。
   - macOS 上的 `/usr/sbin/scutil --proxy`，仅在设置和环境变量里都没有代理时调用。
 - 凭据：来自 `gh`、`glab` 或设置的令牌只留在 Node 进程里，通过 `GIT_CONFIG_*` 环境变量以 `http.extraHeader` 的形式交给 git，不会出现在命令行参数、仓库配置、页面、日志或事件流里。带着令牌时 git 不跟随 HTTP 跳转（`http.followRedirects=false`），令牌只会发给你添加的那台主机；会跳转的仓库（改名或迁移过）需要用新地址重新添加。来自 `gh` 和 `glab` 的令牌只缓存在内存中。这些 git 命令会关闭凭据助手和交互式提示。
-- Agent：不运行 Agent，没有声明 `agentAccess`，也没有 MCP 端点。“发到对话…”“让 Agent 讲解…”“让 Agent 读高风险文件…”会调用 `window.mcode.miniapp.message.append`，在宿主弹窗确认后把一段准备好的提示词（报告摘要和部分文件路径）放进对话输入框，由你决定是否发送。环境不支持这个接口时，改为复制到剪贴板。
+- Agent：不运行 Agent，没有声明 `agentAccess`，也没有 MCP 端点。“发到对话…”（Send to chat…）、“让 Agent 讲解…”（Have the Agent explain…）、“发到对话，让 Agent 读高风险文件…”（Send to chat — have the Agent read the high-risk files…）会调用 `window.mcode.miniapp.message.append`，在宿主弹窗确认后把一段准备好的提示词（报告摘要和部分文件路径）放进对话输入框，由你决定是否发送。环境不支持这个接口时，改为复制到剪贴板。
 - 剪贴板：只在你点击复制类操作（SHA、路径、Markdown 报告）时写入。
-- 浏览器存储：`localStorage` 只保存主题、上次打开的仓库和身份合并偏好。
-- 重置：在仓库页面点“移除”删除单个仓库；访问令牌可以在设置里清除。删除应用的数据目录即可清空它保存的全部内容。
+- 浏览器存储：`localStorage` 只保存主题、上次打开的仓库、身份合并偏好，以及界面语言（键名 `rr-lang`，值为 `zh` 或 `en`）；浏览器不肯写入 `localStorage` 时改用 `sessionStorage`，并删掉 `localStorage` 里的旧值，免得它盖住新选择。页面会在每次请求本机服务时用 `x-rr-lang` 头说明当前语言，事件流则用 `lang` 查询参数说明；服务端按这个语言给出提示。
+- 重置：在仓库页面点“移除”（Remove）删除单个仓库；访问令牌可以在设置里清除。删除应用的数据目录即可清空它保存的全部内容。
 
 ## License
 

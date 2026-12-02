@@ -10,7 +10,7 @@ what the project is built with.
 Analysis runs locally with your own `git`. Nothing is uploaded, and the page loads no remote
 resources. The metrics follow the rules of
 [codebase-recon-skill](https://github.com/yujiachen-y/codebase-recon-skill), and the Markdown export
-uses that skill's report format. The interface is in Chinese.
+uses that skill's report format. The interface is in Chinese and English: the language button in the sidebar switches between them. Chinese is the default, and the choice is remembered for the next launch.
 
 ![Repo X-Ray code map with synthetic data](docs/preview.jpg)
 
@@ -38,6 +38,8 @@ uses that skill's report format. The interface is in Chinese.
   files for you; you review the text and send it yourself.
 - Suggestions of recently used local repositories, light and dark themes, keyboard shortcuts (press
   `?`), and `prefers-reduced-motion` support.
+- **Language**: switch the interface between Chinese and English from the sidebar. Chinese is the
+  default; the choice is remembered for the next launch.
 
 ## Requirements
 
@@ -50,8 +52,8 @@ uses that skill's report format. The interface is in Chinese.
 
 Copy this directory, including the hidden `.minimax-plugin/`, into the MiniMax Code plugins
 directory as `repo-xray/` (`~/.minimax/plugins/repo-xray/` by default; see the root README's Install
-section). Restart MiniMax Code, then open 仓库透视 from the Mini App entry in the right panel or ask
-the Agent to "打开仓库透视".
+section). Restart MiniMax Code, then open the Mini App listed as 仓库透视 (the page itself is titled
+"Repo X-Ray") from the right panel, or ask the Agent to open Repo X-Ray.
 
 ## Tested environment
 
@@ -61,9 +63,15 @@ the Agent to "打开仓库透视".
   local repositories, including re-analysis; every tab; every code-map colouring, size, and time
   option, drilling in and out with the mouse and the keyboard; the ⌘K search; the Markdown export;
   light and dark themes. No console errors or failed requests.
-- Not exercised: popping the page out into its own window (`surface.window`, sized 1360×900); the
-  append into the conversation input, which asks the Host for confirmation; `prefers-reduced-motion`;
-  Windows and Linux.
+- Not exercised: the append into the conversation input, which asks the Host for confirmation;
+  `prefers-reduced-motion`; Windows and Linux. The Chinese and English interfaces were both checked in
+  MiniMax Code on a local build: the landing page, the keyboard shortcut list, the local repository
+  scan, both themes, and a full analysis of a local repository read in each language, including the
+  language button and the choice surviving a reload. The Overview, Code Map, Contributors and Rhythm
+  and Firefighting panels were read in both languages, and the server was asked for both languages at
+  the same time. Popping the page out into its own window (`surface.window`, sized 1360×900) works on
+  that local build. The High-Risk Files panel, the Markdown export, the search palette and the
+  settings were not walked in both languages.
 
 ## Data & access
 
@@ -118,15 +126,21 @@ the Agent to "打开仓库透视".
   you added; a repository that redirects (renamed or moved) has to be added again with its new
   address. Tokens from `gh` and `glab` are cached in memory only. Git credential helpers and
   interactive prompts are turned off for these commands.
-- Agent turns: none. No `agentAccess` and no MCP endpoints. "发到对话…", "让 Agent 讲解…", and
-  "让 Agent 读高风险文件…" call `window.mcode.miniapp.message.append` to place a prepared prompt (a
+- Agent turns: none. No `agentAccess` and no MCP endpoints. "Send to chat…", "Have the Agent
+  explain…", and "Send to chat — have the Agent read the high-risk files…" call
+  `window.mcode.miniapp.message.append` to place a prepared prompt (a
   summary of the report and some file paths) in the conversation input after the Host asks you to
   confirm; you decide whether to send it. Where that API is unavailable, the text is copied to the
   clipboard instead.
 - Clipboard: written only when you click a copy action (a SHA, a path, the Markdown report).
-- Browser storage: `localStorage` keeps only the theme, the last opened repository, and the identity
-  merge preference.
-- Reset: remove a repository with 移除 on its page; access tokens can be cleared in Settings. Deleting
+- Browser storage: `localStorage` keeps only the theme, the last opened repository, the identity
+  merge preference, and the interface language under the key `rr-lang` (`zh` or `en`); when the
+  browser will not write to `localStorage`, `sessionStorage` takes the language over and the stale
+  `localStorage` entry is dropped so it cannot shadow the new one. The page states that language in
+  the `x-rr-lang` header of every request it makes to the local server, and in the
+  `lang` query parameter of the event stream; the server writes its messages in that language.
+- Reset: remove a repository with the Remove button on its page; access tokens can be cleared in
+  Settings. Deleting
   the app's data directory removes everything it stored.
 
 ## Files
@@ -139,17 +153,27 @@ miniapp/client/index.html     Page shell served at /dashboard
 miniapp/client/app.js         Page logic: routing, tabs, code map, dialogs (no dependencies)
 miniapp/client/charts.js      Hand-written SVG charts and the treemap layout
 miniapp/client/styles.css     Styles, light and dark themes
+miniapp/client/i18n.js         Language selection: which language, remembered in localStorage
+miniapp/client/strings.js      The English for every Chinese string the page shows
 miniapp/client/icon.svg       App icon used inside the page
 miniapp/node/server.mjs       Node entry: start(context) → { dispose }, routes, jobs, SSE
 miniapp/node/git.mjs          git runner, address parsing, clone and fetch, credentials and proxy
 miniapp/node/analyze.mjs      Reads the history and computes the report
 miniapp/node/codemap.mjs      Code map: directory tree, colourings, directory descriptions
 miniapp/node/techstack.mjs    Tech stack detection from manifests
+miniapp/node/i18n.mjs           Bilingual messages for the Node side
 miniapp/node/util.mjs         Date helpers, JSON read and atomic write
 miniapp/node/miniapp-api.ts   Type declarations for the runtime context
 icon.png                      Plugin icon
 docs/preview.jpg              README preview (synthetic data)
+tests/i18n.test.mjs          Checks that every string the page and the Node side show has a translation
 ```
+
+## Development
+
+`node --test tests/` checks that every string the page and the Node side show has a translation, and
+that the two layers word the messages they share the same way. The repository CI checks the package
+manifest, not these tests, so run them yourself before you open a pull request.
 
 ## License
 

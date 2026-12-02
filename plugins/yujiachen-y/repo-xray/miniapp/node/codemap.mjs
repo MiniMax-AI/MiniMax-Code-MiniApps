@@ -8,6 +8,8 @@
  * - per-directory descriptions taken from the repository's own manifests and READMEs
  */
 
+import { msgBoth } from './i18n.mjs';
+
 /** code-maat defaults: --max-changeset-size 30, --min-revs 5, --min-shared-revs 5, --min-coupling 30 */
 export const COUPLE = Object.freeze({ maxChangeset: 30, minRevs: 5, minShared: 5, minDegree: 0.3 });
 const RANGE_MONTHS = { 3: 3, 6: 6, 12: 12 };
@@ -474,7 +476,7 @@ export function mapView(model, o = {}) {
     const kind = l.other ? 'other' : node.file ? 'file' : 'dir';
     const b = {
       path: node.path,
-      name: l.other ? `其他 ${l.rest.length} 项` : node.name,
+      name: l.other ? msgBoth('其他 {0} 项', l.rest.length) : node.name,
       kind,
       group: groupOf(l.other ? l.parent : l),
       zoom: kind === 'dir' ? node.path : kind === 'other' && l.parent !== fnode ? l.parent.path : null,
