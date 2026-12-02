@@ -215,7 +215,8 @@ export class DouyinDomain {
       if (owners.length === 1) moved[`${owners[0]}::${k}`] = v;
       delete cfg[k];
     }
-    for (const [k, v] of Object.entries(moved)) cfg[k] = { ...(cfg[k] || {}), ...v };
+    // 已存在的新作用域配置优先：旧的无身份配置不能覆盖它。
+    for (const [k, v] of Object.entries(moved)) cfg[k] = { ...v, ...(cfg[k] || {}) };
   }
 
   snapshot() {
@@ -674,8 +675,9 @@ export class DouyinDomain {
 
   // 释放时中止全部进行中的授权等待（不阻塞 dispose）
   cancelAllAuth() {
+    // 只 abort，不 clear：紧随的 waitAuthIdle() 要等 authorize 的 finally 真正删除键，
+    // 立刻 clear 会让「浏览器还没关闭就并发删盘」的竞态重新出现。
     for (const [, controller] of this.authControllers) { try { controller.abort(); } catch {} }
-    this.authControllers.clear();
   }
   // 取消进行中的扫码授权：只中止「本身份+本账号」的等待并回收其浏览器
   async cancelAuthorize(identity, accountId) {
@@ -769,8 +771,20 @@ export class DouyinDomain {
       try { this.ai.stop(); } catch {}
     }
     this.discardRedPacketsFor(identity, accountId, 'account-purged');
-    // 3) 先删磁盘并回读校验
-    const r = await this.runtime.purgeAccount(key);
+    // 3) 先删磁盘并回读校验。
+    // 历史目录名是纯字符替换（中文/特殊字符→下划线），不同账号可能撞到同一名字；
+    // 若目标 legacy 目录同时是另一个账号的历史目录，宁可保留它也不误删别人的登录态。
+    let keepLegacy = false;
+    try {
+      const legacy = this.runtime.legacyUserDataDir(key);
+      keepLegacy = this.state.accounts.some(a => {
+        if (!a || a.id === accountId && a.identity === identity) return false;
+        try { return this.runtime.legacyUserDataDir(this.sessionKey(a.identity, a.id)) === legacy; }
+        catch { return false; }
+      });
+      if (keepLegacy) this.logger.warn?.('历史登录目录与其他账号重名，已保留该目录（未删除）：' + key);
+    } catch {}
+    const r = await this.runtime.purgeAccount(key, { keepLegacy });
     if (!isOk(r)) {
       const acc = this.findAccount(identity, accountId);
       if (acc) acc.purgeFailed = { at: Date.now(), message: r.error.message };
@@ -1048,12 +1062,14 @@ export class DouyinDomain {
             shouldRetry: (e) => !isSendUnconfirmed(e) && e?.name !== 'EmptyCommentError',
           },
         );
-        if (isOk(r)) this.emit('comment', { identity, accountId, content, index: idx + 1, total: cfg.messages.length, pinned: r.value });
+        if (isOk(r)) this.emit('comment', { identity, accountId, content, index: idx + 1, total: execConfig.messages.length, pinned: r.value });
         if (isFail(r) && isSendUnconfirmed(r.error)) {
           // 结果未确认：立刻停掉本任务（不继续发），把这条标成待人工核查，绝不当成已发送
           this.setTaskState(identity, accountId, 'comment', 'stopped', { reason: 'unconfirmed', error: r.error.message });
           this.emit('comment', { identity, accountId, content, unconfirmed: true, message: r.error.message });
-          try { await task.stop(); } catch {}
+          // 不能在 execute 内 await stop()：stop 会等本轮 inFlight（正是自己）→ 15s 自锁。
+          // 异步触发且 waitIdle=false，reason 保留 unconfirmed，不用 manual 覆盖告警态。
+          try { void task.stop({ waitIdle: false, reason: 'unconfirmed', error: r.error.message }); } catch {}
           return ok({ unconfirmed: true });
         }
         return r;
@@ -1161,7 +1177,13 @@ export class DouyinDomain {
       execute: async (signal) => {
         // 监听器在 response 事件上工作；这里保持任务态并检查页面存活
         if (!s.page || s.page.isClosed()) return fail(new Error('监听页面已关闭'));
-        await new Promise(r => setTimeout(r, 3000));
+        // 保活等待必须可中断：否则停止监听要卡顿最多 3 秒，期间页面还在收评论。
+        await new Promise((resolve, reject) => {
+          if (signal?.aborted) return reject(new DOMException('已取消', 'AbortError'));
+          const onAbort = () => { clearTimeout(t); reject(new DOMException('已取消', 'AbortError')); };
+          const t = setTimeout(() => { signal?.removeEventListener?.('abort', onAbort); resolve(); }, 3000);
+          signal?.addEventListener?.('abort', onAbort, { once: true });
+        });
         return ok(true);
       },
       onEvent: (e) => {
@@ -1272,7 +1294,10 @@ export class DouyinDomain {
     this.emit('ai-config', { config: snap });
   }
   async aiSetConfig(patch) {
-    try { this.ai.setConfig(patch || {}); }
+    // 剥离 enabled：保存配置绝不能绕过 aiStart()/aiStop() 的身份/会话/绑定校验。
+    const safe = { ...(patch || {}) };
+    delete safe.enabled;
+    try { this.ai.setConfig(safe); }
     catch (e) { return this.failResult(e?.message || 'AI 配置无效'); }
     await this.persistAi();
     return ok(this.ai.snapshot());
@@ -1605,7 +1630,8 @@ export class DouyinDomain {
     // 账号也必须对上：同身份下另一个账号不能清掉这条警告（标记属于某个账号的具体事实）。
     // 历史数据缺 accountId 时按当前活动账号兼容。
     const ownerAccount = typeof flag.accountId === 'string' && flag.accountId ? flag.accountId : this.activeAccountId();
-    if (ownerAccount && accountId && ownerAccount !== accountId) {
+    // 标记有归属账号时，调用方省略/传空 accountId 一律拒绝：不能绕过账号归属校验。
+    if (ownerAccount && (!accountId || ownerAccount !== accountId)) {
       return this.failResult('当前不可逆标记属于账号 ' + ownerAccount + '：请切回该账号、人工核查后再清除，不能用账号 ' + accountId + ' 清掉它的警告');
     }
     this.state.runtime.irreversible = null;
@@ -1780,6 +1806,8 @@ export class DouyinDomain {
   async dispose() {
     if (this.disposed) return;
     this.disposed = true;
+    this.runtimeEpoch += 1; // 作废在途 connect/authorize
+    try { this.cancelAllAuth(); } catch {} // 中止在途扫码，别让它 dispose 后回写账号
     // 探测器/遮挡轮询/红包快照必须最先停：它们都持有页面句柄，页面关掉后再停会空转或报错
     try { this.stopAllLiveWatchers(); } catch {}
     try { this.stopAllObstacles(); } catch {}

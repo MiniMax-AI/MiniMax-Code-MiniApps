@@ -67,6 +67,8 @@ export function makeRateLimiter(perMinute = 6) {
       tokens -= 1;
       return true;
     },
+    // 校验失败（如重复评论）时归还令牌，避免误扣额度。
+    refund() { tokens = Math.min(perMinute, tokens + 1); },
   };
 }
 
@@ -169,7 +171,7 @@ export class AIReplyEngine {
       else this.logger?.warn?.( `已保存的模型选择无效，回退到 Host 默认：${checked.error}` );
     }
     this.config = { ...this.config, ...patch, enabled: false };
-    if (Number.isFinite(patch.perMinute)) this.limiter = makeRateLimiter(Math.min(30, Math.floor(patch.perMinute)));
+    if (Number.isFinite(patch.perMinute) && patch.perMinute > 0) this.limiter = makeRateLimiter(Math.min(30, Math.max(1, Math.floor(patch.perMinute))));
     this.stopped = true;
     this.generation += 1;
     return this.config;
@@ -183,7 +185,7 @@ export class AIReplyEngine {
       next.model = checked.value;
     }
     this.config = next;
-    if (Number.isFinite(patch.perMinute) && patch.perMinute > 0) this.limiter = makeRateLimiter(Math.min(30, Math.floor(patch.perMinute)));
+    if (Number.isFinite(patch.perMinute) && patch.perMinute > 0) this.limiter = makeRateLimiter(Math.min(30, Math.max(1, Math.floor(patch.perMinute))));
     // 启停只能由 start()/stop() 改变，避免「保存配置」把已停止的任务重新拉起
     if (patch.enabled === true) this.start();
     else if (patch.enabled === false) this.stop();
@@ -193,7 +195,7 @@ export class AIReplyEngine {
     return { enabled: this.config.enabled, running: !this.stopped, bind: this.bind, autoSend: this.config.autoSend, model: this.config.model, prompt: this.config.prompt, triggerKeywords: this.config.triggerKeywords, excludeKeywords: this.config.excludeKeywords, perMinute: this.config.perMinute, maxConcurrent: this.config.maxConcurrent, generation: this.generation, stats: { ...this.stats }, pending: this.pending.slice(0, 20) };
   }
   // 生成回复：优先内置 Agent；自定义模式若未提供可用凭据则明确失败（不回退到假文案）
-  async generate(comment, { signal } = {}) {
+  async generate(comment, { signal, generation } = {}) {
     const prompt = buildPrompt(this.config.prompt, comment.content, { nickName: comment.nick_name });
     if (!this.agent) return fail(new Error('当前 Host 未提供 Agent 能力，无法生成回复'));
     const input = { text: prompt };
@@ -201,26 +203,40 @@ export class AIReplyEngine {
     if (this.config.model) input.model = { ...this.config.model };
     const budget = Number.isFinite(this.budgetMs) && this.budgetMs > 0 ? this.budgetMs : AI_GENERATE_BUDGET_MS;
     let timer = null;
+    // 单次生成本地控制器：超时时真正中止在途推理，而不只是放弃等待。
+    const local = new AbortController();
+    const outer = signal ?? this.controller?.signal;
+    const relay = () => { try { local.abort(); } catch {} };
+    outer?.addEventListener?.('abort', relay, { once: true });
+    if (outer?.aborted) relay();
     try {
-      // signal 来自本次运行的 AbortController：停止时真正取消订阅调用。
-      // 另有总预算兜底：Host 不响应 signal 时必须自己放弃，否则这一条会永久占着并发额度。
+      // 延迟 rejection 必须有监听者：超时后 agent.run 才 reject 时不至于变成未捕获异常打崩进程。
+      const guarded = Promise.resolve(this.agent.run(input, { signal: local.signal }))
+        .then(v => ({ value: v }), e => ({ error: e }));
       const result = await Promise.race([
-        this.agent.run(input, { signal: signal ?? this.controller?.signal }),
-        // 注意不能 unref：没有其它句柄时 unref 的定时器不会触发，
-        // 超时兜底就永远等不到（测试里表现为 unsettled top-level await）。
-        new Promise((resolve) => { timer = setTimeout(() => resolve({ __budgetExceeded: true }), budget); }),
+        guarded,
+        new Promise((resolve) => {
+          timer = setTimeout(() => { try { local.abort(); } catch {} resolve({ __budgetExceeded: true }); }, budget);
+        }),
       ]);
       if (result && result.__budgetExceeded) {
         return fail(new Error(`AI 生成超时（${Math.round(budget / 1000)} 秒未返回）：本条已放弃，不会自动重试`));
       }
-      if (result.sessionId) this.sessionId = result.sessionId;
-      const text = (result.text || '').trim();
-      if (!text) return fail(new Error(`AI 未返回可用文本（status=${result.status}）`));
+      if (result && result.error) throw result.error;
+      const r = result?.value || {};
+      const text = (r.text || '').trim();
+      if (!text) return fail(new Error(`AI 未返回可用文本（status=${r.status}）`));
+      // 写回 sessionId 供下一轮复用；传入 generation 时先核对代次，
+      // 切号/停止导致的旧代次结果不得污染新账号（P1-13）。
+      if (r.sessionId && (generation === undefined || generation === this.generation)) {
+        this.sessionId = r.sessionId;
+      }
       return ok(text);
     } catch (e) {
       const code = e && typeof e === 'object' && 'code' in e ? String(e.code) : 'agent_call_failed';
       return fail(new Error(`AI 调用失败[${code}]：${e?.message || String(e)}`));
     } finally {
+      outer?.removeEventListener?.('abort', relay);
       if (timer) clearTimeout(timer);
     }
   }
@@ -240,9 +256,11 @@ export class AIReplyEngine {
     }
     const gate = shouldReply(this.config, comment);
     if (!gate.reply) { this.stats.skipped++; return; }
-    if (this.deduper.isDuplicate(comment)) { this.stats.skipped++; this.emit('ai', { phase: 'skipped', reason: 'duplicate' }); return; }
+    // 先做并发/限频校验再写去重表：被限流跳过的评论不该占用 10 分钟去重名额，
+    // 否则同一条稍后重试会被误判为重复而永久不回。
     if (this.inflight >= (this.config.maxConcurrent || 1)) { this.stats.skipped++; this.emit('ai', { phase: 'skipped', reason: 'concurrency' }); return; }
     if (!this.limiter.tryTake()) { this.stats.skipped++; this.emit('ai', { phase: 'skipped', reason: 'rate-limited' }); return; }
+    if (this.deduper.isDuplicate(comment)) { this.stats.skipped++; this.emit('ai', { phase: 'skipped', reason: 'duplicate' }); this.limiter.refund?.(); return; }
     // token 集合是唯一的计数来源：stop() 不清零，finally 只删自己这一枚，永不出现负数
     const token = Symbol('ai-inflight');
     this.active.add(token);
@@ -250,7 +268,7 @@ export class AIReplyEngine {
     const generation = this.generation;
     try {
       this.emit('ai', { phase: 'generating', comment: { nick: comment.nick_name, content: comment.content } });
-      const gen = await this.generate(comment);
+      const gen = await this.generate(comment, { generation });
       // 停止/重启会递增代次：旧代次的在途结果一律作废，绝不继续发送
       if (this.stopped || generation !== this.generation) {
         this.stats.skipped++;
@@ -304,7 +322,8 @@ export class AIReplyEngine {
     // 用候选回复自己的 bind，而不是「当前绑定」：换绑后确认旧候选也不会串身份
     const sender = this.senderFor(item.bind || null);
     if (!sender) { this.stats.failed++; return fail(new Error('候选回复所属账号已断开，无法发送')); }
-    const sent = await sender(item.reply);
+    // 透传取消信号：点「停止 AI」后，尚未发出的确认回复也能被中断。
+    const sent = await sender(item.reply, { signal: this.controller?.signal });
     if (isOk(sent)) { this.stats.sent++; this.emit('ai', { phase: 'sent', candidate: item }); return ok(item); }
     if (isSendUnconfirmed(sent.error)) {
       // 人工确认的这条结果未知：放回列表并标记待核查，绝不报「已发送」

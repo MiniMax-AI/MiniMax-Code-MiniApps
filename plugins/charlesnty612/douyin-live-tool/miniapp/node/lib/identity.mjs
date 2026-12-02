@@ -106,9 +106,11 @@ export const RISK_OR_ERROR_PATH_PATTERN =
 export function isControlUrlFor(identity, url) {
   const def = requireIdentityDef(identity);
   if (typeof url !== 'string' || !url) return false;
-  if (def.loginUrlRegex.test(url)) return false;
   let parsed;
   try { parsed = new URL(url); } catch { return false; }
+  // 只对 origin+pathname 匹配登录正则：完整 URL 的 query 常带 login_status 等正常字段，
+  // 对整串匹配会把已进中控台的页面误杀成「未连接」。
+  if (def.loginUrlRegex.test(parsed.origin + parsed.pathname)) return false;
   if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
   // 风控/错误词只对 pathname 判定：中控台 URL 的 query 里常带 login_status、error_code=0
   // 这类正常字段，对整串匹配会把已经进中控台的页面误杀成「未连接」。
@@ -119,6 +121,7 @@ export function isControlUrlFor(identity, url) {
 
 // 跨身份判否：一个身份的地址绝不能判成另一个身份
 export function crossIdentityRejected(identity, url) {
+  if (!isKnownIdentity(identity)) return false; // 非法身份不推断「另一身份」，交调用方按错误处理
   const other = identity === IDENTITY.TALENT ? IDENTITY.MERCHANT : IDENTITY.TALENT;
   return isControlUrlFor(other, url) || isAuthorizeLandingFor(other, url);
 }

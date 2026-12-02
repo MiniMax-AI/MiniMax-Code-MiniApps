@@ -60,18 +60,22 @@ export class Store {
     }
   }
 
-  // 串行写入：返回的 Promise 表示「本次写已落盘」，异常只影响本次调用，不打断后续队列
+  // 串行写入：返回的 Promise 表示「本次写已落盘」，异常只影响本次调用，不打断后续队列。
+  // 入口同步序列化：绝不能延迟到队列执行时才 stringify(state)——调用方随后修改同一个
+  // state 引用会让「这次写」落盘成修改后的内容（P2-13）。
   write(state) {
-    const run = () => this.#writeOnce(state);
+    const body = JSON.stringify(state, null, 2);
+    const run = () => this.#writeOnce(body);
     const next = this.queue.then(run, run);
     this.queue = next.then(() => {}, () => {});
     return next;
   }
 
-  async #writeOnce(state) {
+  async #writeOnce(body) {
     await fs.mkdir(this.dataDir, { recursive: true });
-    const tmp = `${this.file}.${process.pid}.${++this.seq}.tmp`;
-    const body = JSON.stringify(state, null, 2);
+    // 临时文件名加随机后缀：同进程多实例共享 dataDir 时 pid 相同、seq 各自从 0 起，
+    // 仅靠 pid+seq 仍会碰撞（P2-13）。
+    const tmp = `${this.file}.${process.pid}.${++this.seq}.${Math.random().toString(36).slice(2)}.tmp`;
     let handle = null;
     try {
       handle = await fs.open(tmp, 'w');

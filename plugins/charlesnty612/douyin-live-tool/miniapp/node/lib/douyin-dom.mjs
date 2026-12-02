@@ -58,6 +58,7 @@ const sleep = (ms, signal) => new Promise((resolve, reject) => {
   signal?.addEventListener?.('abort', onAbort, { once: true });
 });
 // 让不接受 signal 的 Playwright 操作也能被中断
+const sleepOk = async (ms, signal) => { try { await sleep(ms, signal); return ok(true); } catch (e) { return isAbort(e) ? fail(Abort()) : fail(e); } };
 const abortable = (promise, signal) => {
   if (!signal) return promise;
   if (signal.aborted) return Promise.reject(Abort());
@@ -228,7 +229,9 @@ export async function login(page, signal, { timeoutMs = LOGIN_TIMEOUT_MS, identi
   }
   try {
     // 各自身份的登录态元素（达人 [class^="header"]，商家 [class^="index_userName"]）
-    await target.waitForSelector(def.selectors.LOGGED_IN, { timeout: timeoutMs, signal });
+    // 纵深防御：signal 继续透传（新版 Playwright v1.62+ 原生支持），
+    // 同时用 abortable 包裹兜底——旧版 vendor 忽略该选项时，取消授权仍可立即中断，不必挂到 5 分钟超时。
+    await abortable(target.waitForSelector(def.selectors.LOGGED_IN, { timeout: timeoutMs, signal }), signal);
   } catch (e) {
     if (signal?.aborted || isAbort(e)) return fail(Abort());
     if (e?.name === 'TimeoutError') {
@@ -278,7 +281,7 @@ export async function findGoodsItem(page, finder, targetId, signal) {
     if (items.length === 0) {
       // 虚拟列表首屏可能尚未渲染：短轮询 3×500ms 再判，而不是立刻说「找不到」
       for (let i = 0; i < 3 && items.length === 0; i++) {
-        await sleep(500, signal);
+        const sl = await sleepOk(500, signal); if (!isOk(sl)) return sl;
         items = await current();
       }
       if (items.length === 0) return fail(ElementNotFound(`id=${targetId} 的商品`));
@@ -292,7 +295,7 @@ export async function findGoodsItem(page, finder, targetId, signal) {
     const anchor = (!reversed && targetId < first.id) || (reversed && targetId > first.id) ? items[0] : items[items.length - 1];
     const scrolled = await guard(() => abortable(anchor.scrollIntoViewIfNeeded({ timeout: 5000 }), signal), '滚动商品列表');
     if (!isOk(scrolled)) return scrolled;
-    await sleep(LOAD_WAIT_MS, signal);
+    const sl = await sleepOk(LOAD_WAIT_MS, signal); if (!isOk(sl)) return sl;
     const container = await page.$(GOODS_LIST_CONTAINER);
     const top = container ? await container.evaluate(el => el.scrollTop).catch(() => NaN) : NaN;
     if (!Number.isNaN(lastTop) && Math.abs(lastTop - top) <= SCROLL_TOLERANCE) return fail(ElementNotFound(`id=${targetId} 的商品`));
@@ -336,14 +339,16 @@ export async function togglePopup(page, item, signal) {
     if (disabled) return fail(ElementDisabled('讲解按钮'));
     const clicked = await guard(() => abortable(btn.dispatchEvent('click'), signal), '点击讲解按钮');
     if (!isOk(clicked)) return clicked;
-    await sleep(1000, signal);
+    const sl = await sleepOk(1000, signal); if (!isOk(sl)) return sl;
   }
   return fail(MaxRetry('toggleButton', 5));
 }
 
 // 取消讲解：先读文案，只有「讲解中」才点
 export async function closePopup(page, item, signal) {
-  const btn = await findActionButton(item, [TEXTS.POPUP_CANCEL]);
+  // 同时搜「取消讲解」与「讲解」：讲解中按钮文案可能是任一形态，
+  // 只搜取消会在文案是「讲解」时误报 ElementNotFound 阻断点名切换。
+  const btn = await findActionButton(item, [TEXTS.POPUP_CANCEL, TEXTS.POPUP]);
   if (!btn) return fail(ElementNotFound('取消讲解按钮'));
   const text = ((await btn.textContent().catch(() => '')) || '').trim();
   if (text.includes(TEXTS.POPUP_CANCEL)) { /* 正在讲解：可以取消 */ }
@@ -353,7 +358,7 @@ export async function closePopup(page, item, signal) {
   if (disabled) return fail(ElementDisabled('取消讲解按钮'));
   const clicked = await guard(() => abortable(btn.dispatchEvent('click'), signal), '点击取消讲解');
   if (!isOk(clicked)) return clicked;
-  await sleep(1000, signal);
+  const sl = await sleepOk(1000, signal); if (!isOk(sl)) return sl;
   return ok(true);
 }
 
@@ -677,7 +682,7 @@ export function startControlListener(page, onComment, emit) {
     const text = String(title ?? '');
     const now = Date.now();
     if (text === lastSkipText && now - lastSkipAt < 5 * 60 * 1000) {
-      lastSkipAt = now;
+      // 不重置 lastSkipAt：否则常驻弹窗每 3 秒命中都会续期抑制窗口，永久静音。
       return;
     }
     lastSkipText = text; lastSkipAt = now;
@@ -714,7 +719,9 @@ export async function startCompassListener(page, context, onComment, emit) {
     page.on('response', onResp);
     const timer = setTimeout(() => { page.off('response', onResp); reject(new PlatformError('CompassTimeout', '找不到直播间 ID，可能直播间已关闭')); }, 10000);
   });
-  const roomId = await findRoom();
+  let roomId;
+  try { roomId = await findRoom(); }
+  catch (e) { return fail(e); }
   const compass = await context.newPage();
   // goto / 登录态等待失败时必须关掉这个新标签页，否则重复启动会把标签页越堆越多
   try {
@@ -745,5 +752,5 @@ export async function startCompassListener(page, context, onComment, emit) {
     } catch (e) { emit?.('warn', `罗盘响应解析失败：${e.message}`); }
   };
   compass.on('response', handler);
-  return { stop: async () => { compass.off('response', handler); await compass.close().catch(() => {}); } };
+  return ok({ stop: async () => { compass.off('response', handler); await compass.close().catch(() => {}); } });
 }

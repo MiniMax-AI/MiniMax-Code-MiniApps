@@ -303,6 +303,7 @@
   };
   let activeIdentity = null;     // 服务端确认的身份：所有业务请求只用它
   let pendingIdentity = null;    // 正在扫码授权的身份：只用于「取消授权」
+  let pendingAccountId = null;   // 正在扫码授权的账号：取消授权必须打这一条，而非当前活动账号
   let currentAuthorizeUrl = null;
 
   // 业务请求一律带「已确认」的身份，绝不回退到刚点的按钮：
@@ -334,15 +335,34 @@
     if (currentAuthorizeUrl) parts.push('授权地址：' + currentAuthorizeUrl);
     el.textContent = parts.join(' ');
   }
-  // 两条账号记录必须同时可见：同一 accountId 在达人/商家下是两条独立记录
+  // 两条账号记录必须同时可见：同一 accountId 在达人/商家下是两条独立记录。
+  // P0-13：渲染为可点击项——「全部断开」后 activeIdentity 为空，用户点已授权账号
+  // 即可恢复活动身份/账号（复用本地登录态），再点「连接中控台」，无需重新扫码。
   function renderAccounts(snap) {
     const el = $('auth-accounts');
     if (!el) return;
     const list = (snap && snap.accounts) || [];
     if (!list.length) { el.textContent = '本机尚无已授权账号记录'; return; }
-    el.textContent = '本机账号记录（可分别保存，运行时只有一个活动身份）：' + list
-      .map(a => `${identityLabel(a.identity)}/${a.id}${a.name ? '（' + a.name + '）' : ''}${a.active ? '【当前活动】' : ''}`)
-      .join('；');
+    el.textContent = '';
+    const label = document.createElement('span');
+    label.textContent = '本机账号记录（点击选中为活动账号，再点「连接中控台」复用本地登录态）：';
+    el.appendChild(label);
+    for (const a of list) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn-ghost';
+      btn.textContent = identityLabel(a.identity) + '/' + a.id + (a.name ? '（' + a.name + '）' : '') + (a.active ? '【当前活动】' : '');
+      btn.onclick = async () => {
+        const d = await api('/api/identity/switch', { identity: a.identity, accountId: a.id });
+        if (!d.ok) { setError('auth-error', d.error); return; }
+        activeIdentity = a.identity;
+        activeAccountId = d.data?.accountId || a.id;
+        renderAccountDisplay(); renderIdentityState();
+        setStatus('auth-status', '已选中 ' + identityLabel(a.identity) + '/' + activeAccountId + '，请点「连接中控台」', 'ok');
+        const s = await api('/api/state'); if (s.ok) applyState(s.data);
+      };
+      el.appendChild(btn);
+    }
   }
   // ---- 常驻状态条：身份 / 连接 / 运行中任务 / 不可逆标记，任何页签都看得见 ----
   // 只读展示，不参与业务判断；数据全部来自服务端快照，不做本地推测
@@ -393,7 +413,8 @@
       const why = on ? '' : blockedReason(snap);
       if (start) {
         start.hidden = on;
-        start.disabled = Boolean(why);
+        // 忙碌态（点击请求期间）优先于 blockedReason：绝不能被 syncTaskUi 覆写回可点。
+        start.disabled = Boolean(why) || start.dataset.busy === '1';
         if (why) start.setAttribute('aria-describedby', t.reason);
         else start.removeAttribute('aria-describedby');
       }
@@ -478,6 +499,7 @@
     if (!await switchTo(identity)) return;
     const target = targetAccountId();
     pendingIdentity = identity;
+    pendingAccountId = target;
     renderIdentityState();
     setError('auth-error', '');
     setStatus('auth-status', `正在启动${identityLabel(identity)}授权窗口（账号 ${target}），请在窗口内扫码…`);
@@ -505,6 +527,7 @@
       setStatus('auth-status', `${identityLabel(activeIdentity)}授权成功：${d.data?.name || '抖音账号'}（账号 ${activeAccountId}）。请点「连接中控台」`);
     } finally {
       pendingIdentity = null;
+      pendingAccountId = null;
       renderAccountDisplay();
       renderIdentityState();
     }
@@ -532,7 +555,9 @@
   $('btn-authorize-cancel').onclick = async () => {
     setError('auth-error', '');
     const target = pendingIdentity || activeIdentity;
-    const d = await api('/api/authorize/cancel', { identity: target || undefined, accountId: accountId() });
+    // 打「正在授权的那条账号」：同身份为另一账号授权时，活动账号还是旧的，
+    // 用 accountId() 会取消失败（服务端按 身份::账号 定位在途授权）。
+    const d = await api('/api/authorize/cancel', { identity: target || undefined, accountId: pendingAccountId || accountId() });
     setStatus('auth-status', d.ok ? `已取消${identityLabel(target)}授权` : '');
     if (!d.ok) setError('auth-error', d.error);
   };
@@ -625,7 +650,7 @@
       config: {
         loopMode: $('popup-mode').value,
         displayMs: Number($('popup-display').value) || 3000,
-        gapMs: Number($('popup-gap').value) || 500,
+        gapMs: (() => { const raw = $('popup-gap').value; const n = Number(raw); return raw !== '' && Number.isFinite(n) && n >= 0 ? n : 500; })(),
         goodsItems: goodsItems.map(it => ({ id: it.id, name: it.name })),
         goodsSequences: goodsItems.map(it => it.id),
       },
@@ -850,7 +875,8 @@
     const sel = $('ai-model');
     if (!sel) return;
     const want = modelKey(model);
-    if (!want) return;
+    // 服务端回到 Host 默认（model=null）：apply 时必须把选择框清空，否则无法切回。
+    if (!want) { if (apply && [...sel.options].some(o => o.value === '')) sel.value = ''; return; }
     const keys = [...sel.options].map((o) => o.value);
     if (!keys.includes(want)) {
       const opt = document.createElement('option');
@@ -879,8 +905,9 @@
     renderAI(d.data);
   };
   $('btn-ai-start').onclick = async () => {
-    const identity = requireIdentity();
-    if (!identity) return;
+    // 缺身份的错误写 AI 自己的面板，不能跑到中控台授权告警框（P2-16）。
+    const identity = activeIdentity;
+    if (!identity) { setError('ai-error', '请先完成授权并连接中控台，再启用 AI 回复'); return; }
     setError('ai-error', ''); setStatus('ai-status', '启动中…');
     // AI 绑定到明确的中控台：只处理该身份+账号的评论
     const d = await api('/api/ai/start', { identity, accountId: accountId() });
@@ -970,7 +997,11 @@
       const origin = p.bind ? identityLabel(p.bind.identity) + '/' + (p.bind.accountId || '未知账号') + ' · ' : '';
       li.textContent = `${p.unconfirmed ? '［待核查］' : ''}${origin}${p.nick || '观众'}：${p.comment} → ${p.reply} `;
       const noBtn = document.createElement('button'); noBtn.textContent = '忽略';
-      noBtn.onclick = async () => { await api('/api/ai/reject', { id: p.id }); };
+      noBtn.onclick = async () => {
+        // 请求期间禁用，杜绝重复忽略；返回后刷新列表（含服务端最终状态）。
+        noBtn.disabled = true;
+        try { await api('/api/ai/reject', { id: p.id }); } finally { refreshStateSoon(); }
+      };
       if (p.unconfirmed) {
         // 未确认的候选绝不允许再点「发送」：再发一次可能重复对外发言，只提示去中控台核查
         const hint = document.createElement('span');
@@ -984,7 +1015,10 @@
         okBtn.disabled = !snap.enabled;
         if (!snap.enabled) okBtn.title = 'AI 回复已停止：重新启用后才能发送候选';
         okBtn.onclick = async () => {
+          // 待确认发送不可逆：点击后立即禁用两个按钮，返回后按服务端状态重绘。
+          okBtn.disabled = true; noBtn.disabled = true;
           const d = await api('/api/ai/confirm', { id: p.id });
+          refreshStateSoon();
           if (!d.ok) {
             if (d.code === 'SEND_UNCONFIRMED' || /未确认/.test(d.error || '')) {
               setError('ai-error', '待人工核查：' + d.error);
@@ -1005,12 +1039,23 @@
   }
 
   // ---- SSE：真实状态推送 ----
+  // AI 候选变化服务端只发事件不带快照：关键阶段主动拉取快照刷新列表（防抖），
+  // 否则关闭自动发送后新候选不显示、确认后不重绘为待核查/禁用态。
+  let refreshTimer = null;
+  function refreshStateSoon() {
+    clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(async () => { const d = await api('/api/state'); if (d.ok) applyState(d.data); }, 60);
+  }
   let es = null;
   function connectSSE() {
     try { es?.close(); } catch {}
     es = new EventSource('/api/events');
     es.onopen = () => { $('sse-state').textContent = '事件流已连接'; };
-    es.onerror = () => { $('sse-state').textContent = '事件流断开（尝试重连）'; };
+    es.onerror = () => {
+      $('sse-state').textContent = '事件流断开（尝试重连）';
+      // EventSource 进入 CLOSED 终态后原生不会重连：显式重建，避免界面永久卡在「尝试重连」。
+      if (es && es.readyState === 2) { try { es.close(); } catch {} connectSSE(); }
+    };
     es.onmessage = (ev) => {
       let msg; try { msg = JSON.parse(ev.data); } catch { return; }
       const { type, payload } = msg;
@@ -1040,6 +1085,8 @@
           return;
         }
         setStatus('ai-status', `AI ${payload.phase}` + (payload.error ? `（${payload.error}）` : ''));
+        // 候选新增/确认/忽略/待核查/发送结果都要重绘列表，避免界面与服务端脱节。
+        if (['generated', 'pending-confirm', 'unconfirmed', 'sent', 'rejected', 'failed'].includes(payload.phase)) refreshStateSoon();
         return;
       }
       if (type === 'ai-config') { renderAI(payload.config); return; }
@@ -1055,9 +1102,19 @@
         }
         return;
       }
-      if (type === 'error') { setError('auth-error', payload.message); return; }
+      // 全站错误不挂到中控台授权告警框：只记运行日志，避免误导为授权失败。
+      if (type === 'error') { logLine('服务端错误：' + payload.message, 'warn'); return; }
       if (type === 'auth') {
-        setStatus('auth-status', payload.status === 'awaiting_scan' ? '等待扫码授权…' : payload.status === 'authorized' ? `授权成功：${payload.name || ''}` : '已断开');
+        // 完整状态映射：cancelled/failed/purged 各自文案，绝不都报「已断开」。
+        const authText = {
+          awaiting_scan: '等待扫码授权…',
+          authorized: '授权成功：' + (payload.name || ''),
+          cancelled: '授权已取消',
+          failed: '授权失败：' + (payload.message || ''),
+          purged: '本机登录数据已清除，请重新授权',
+          disconnected: '已断开',
+        };
+        setStatus('auth-status', authText[payload.status] || ('授权状态：' + (payload.status || '未知')));
       }
     };
   }
@@ -1075,8 +1132,10 @@
     const act = (snap && snap.active) || null;
     const serverActive = (act && act.identity) || (r.connected || r.authorized ? r.identity : null);
     if (serverActive) {
-      if (activeIdentity !== serverActive) renderIdentityState();
+      // 必须先更新活动身份再渲染：否则界面显示的是上一次的身份（永久滞后一拍）。
+      const changed = activeIdentity !== serverActive;
       activeIdentity = serverActive;
+      if (changed) renderIdentityState();
     } else if (activeIdentity) {
       activeIdentity = null;
       renderIdentityState();
@@ -1092,6 +1151,12 @@
     if (cfgKey !== lastConfigKey) {
       lastConfigKey = cfgKey;
       clearAllDirty();
+      // 换作用域 = 换了一套商品/预览：必须清空，否则新账号会串到旧账号的商品与红包 token。
+      goodsItems = [];
+      const gl = $('goods-list'); if (gl) gl.innerHTML = '';
+      rpToken = null;
+      const rpPrev = $('rp-preview'); if (rpPrev) rpPrev.textContent = '';
+      const rpSend = $('btn-rp-send'); if (rpSend) rpSend.disabled = true;
     }
     fillFormsFromState(snap);
     // 业务错误只留在它自己的操作页与运行日志里，不再长期挂在中控台的红色告警上
@@ -1183,6 +1248,8 @@
     setError('live-error', ''); setStatus('live-status', '启动中…');
     const d = await api('/api/live/watch', { identity: ident(), accountId: accountId(), enabled: true, config: liveConfigFromForm() });
     if (!d.ok) { setError('live-error', d.error); setStatus('live-status', ''); return; }
+    // 开播启动已把当前表单值提交：清 dirty，避免后续快照回填被误判为「用户正在编辑」。
+    clearDirty('live');
     setStatus('live-status', '已开始探测：首次检测到「直播中」会立即按已保存配置启动勾选的任务；首次检测到「未直播」只建立基线', 'ok');
   };
   $('btn-live-stop').onclick = async () => {
@@ -1197,8 +1264,14 @@
   // 预览拿到一次性 token；投放必须带这个 token + 显式确认，二者缺一不可
   let rpToken = null;
   function renderRedPacket(rp) {
-    if (!rp) return;
     const box = $('rp-preview');
+    if (!rp) {
+      // 没有预览态必须清空旧预览：否则切号后仍显示上一账号的金额/份数。
+      if (box) box.textContent = '';
+      rpToken = null;
+      const send = $('btn-rp-send'); if (send) send.disabled = true;
+      return;
+    }
     if (rp.irreversible) {
       const el = $('rp-irreversible'); if (el) {
         el.hidden = false;
@@ -1237,10 +1310,13 @@
     // 第二次确认：作废与投放都即时提交且不可逆，只点一次不足以表达后果
     if (!confirm('再次确认：作废与投放一经提交都无法撤回，只能到中控台人工核查。现在真正提交投放？')) return;
     setError('rp-error', ''); setStatus('rp-status', '投放中…');
+    // 不可逆操作：发请求前立即消耗 token 并禁用按钮，杜绝请求期间的二次点击/重复投放。
+    const token = rpToken;
+    rpToken = null;
+    $('btn-rp-send').disabled = true;
     const d = await api('/api/redpacket/send', {
-      identity: ident(), accountId: accountId(), token: rpToken, duration: $('rp-duration').value, confirm: true,
+      identity: ident(), accountId: accountId(), token, duration: $('rp-duration').value, confirm: true,
     });
-    rpToken = null; $('btn-rp-send').disabled = true;
     if (!d.ok) { setError('rp-error', d.error); setStatus('rp-status', '投放未确认成功，请以中控台实际状态为准'); return; }
     setStatus('rp-status', '投放已提交流程完成：请到中控台核对红包状态' + (d.data?.irreversible ? '（本次包含不可逆操作）' : ''));
   };

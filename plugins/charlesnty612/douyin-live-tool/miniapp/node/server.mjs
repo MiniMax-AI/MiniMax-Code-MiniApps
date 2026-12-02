@@ -55,7 +55,13 @@ async function readBody(req) {
   }
   const raw = Buffer.concat(chunks).toString('utf8');
   if (!raw) return {};
-  try { return JSON.parse(raw); } catch { throw new HttpError(400, 'bad_json', '请求体不是合法 JSON'); }
+  let parsed;
+  try { parsed = JSON.parse(raw); } catch { throw new HttpError(400, 'bad_json', '请求体不是合法 JSON'); }
+  // 顶层必须是普通对象：null/数组/标量会让后续 readIdentity(body) 抛 TypeError。
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new HttpError(400, 'bad_json', '请求体顶层必须是 JSON 对象');
+  }
+  return parsed;
 }
 
 // 请求边界校验：不通过就抛 HttpError（由外层统一回状态码）
@@ -126,6 +132,7 @@ export async function start(context) {
     const code = r.error?.code || null;
     return sendJson(res, failStatus(code, fallback), {
       ok: false, code, error: r.error.message, status: r.error?.status || null, failed: r.error?.failed || undefined,
+      blockers: r.error?.blockers || undefined,
     });
   };
 
@@ -357,9 +364,6 @@ export async function start(context) {
     // 必须吞掉流上的 error，否则 IncomingMessage 的 'error' 会成为未捕获异常打崩进程。
     req.on('error', () => {});
     res.on('error', () => {});
-    // 客户端在上传中途断开（例如超限被 413 后主动取消）时，socket 自身也会报错；
-    // 只挂 req/res 的 error 监听不够——socket 上的 error 没有监听者会直接打崩进程。
-    req.socket?.on?.('error', () => {});
     const done = new Promise((resolve) => {
       res.on('finish', resolve);
       res.on('close', resolve);
@@ -390,14 +394,19 @@ export async function start(context) {
     try { await domain.dispose(); } catch {}
     throw e;
   }
+  // Keep-Alive 下同一 socket 服务多个请求：error 监听必须每连接注册一次，
+  // 而不是每请求都往 req.socket 挂（那会随请求数累积监听器导致内存泄漏）。
+  server.on('connection', (socket) => socket.on('error', () => {}));
   log.info('miniapp.douyin.listening');
 
   const delay = (ms) => new Promise((r) => { const t = setTimeout(r, ms); t.unref?.(); });
 
   let disposed = false;
-  const dispose = async () => {
-    if (disposed) return;
+  let disposePromise = null;
+  const dispose = () => {
+    if (disposed) return disposePromise || Promise.resolve();
     disposed = true;
+    disposePromise = (async () => {
     // 先中止进行中的扫码授权等待，否则 dispose 会被未完成的 login 拖住
     try { domain.cancelAllAuth(); } catch {}
     signal.removeEventListener('abort', onAbort);
@@ -414,6 +423,8 @@ export async function start(context) {
     // 4) 最后释放 domain（浏览器进程/任务/落盘）
     await domain.dispose();
     log.info('miniapp.douyin.disposed');
+    })();
+    return disposePromise;
   };
   const onAbort = () => { void dispose(); };
   signal.addEventListener('abort', onAbort, { once: true });

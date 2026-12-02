@@ -80,6 +80,7 @@ export class BrowserRuntime {
     this.logger = logger || { info(){}, warn(){}, error(){} };
     this.executablePath = executablePath || null;
     this.contexts = new Map(); // accountId -> { context, page, userDataDir, headless, sessionId }
+    this.launchFlights = new Map(); // accountId -> 启动中的 Promise（单飞，防并发双窗口）
     this.sessionSeq = 0;
     this.disposed = false;
   }
@@ -91,10 +92,14 @@ export class BrowserRuntime {
   }
   // 会话隔离：每个「身份:账号」一个独立 userDataDir，达人/商家绝不共用 cookie 目录
   userDataDir(accountId) {
-    return path.join(this.profilesRoot(), profileDirName(accountId));
+    const raw = String(accountId ?? '').trim();
+    if (!raw) throw new Error('accountId 不能为空：拒绝把账号目录指向 profiles 根目录');
+    return path.join(this.profilesRoot(), profileDirName(raw));
   }
   legacyUserDataDir(accountId) {
-    return path.join(this.profilesRoot(), legacyProfileDirName(accountId));
+    const raw = String(accountId ?? '').trim();
+    if (!raw) throw new Error('accountId 不能为空：拒绝把历史账号目录指向 profiles 根目录');
+    return path.join(this.profilesRoot(), legacyProfileDirName(raw));
   }
   profilesRoot() { return path.join(this.dataDir, 'browser-profiles'); }
   // 磁盘上实际存在的 profile 目录名（不依赖「是否打开过会话」）
@@ -133,27 +138,44 @@ export class BrowserRuntime {
   }
   // 删除一个目录并回读校验：只有确认目录已不存在才算删掉（绝不先报告成功）
   async #removeDirVerified(dir) {
+    // 不可逆删除的硬边界：目标必须严格位于 profilesRoot 的子目录内。
+    // 空 accountId 曾让 legacyUserDataDir('') 指向 profilesRoot 本身，
+    // 一步删掉全部账号的登录态——这里在删除前再兜一层，纵深防御。
+    const root = path.resolve(this.profilesRoot());
+    const resolved = path.resolve(dir);
+    if (resolved === root || !resolved.startsWith(root + path.sep)) {
+      return { ok: false, message: '拒绝删除 profiles 根目录或越界路径' };
+    }
     const fs = fsPromises();
     try {
       await fs.rm(dir, { recursive: true, force: true, maxRetries: 3 });
     } catch (e) {
+      if (e && e.code === 'ENOENT') return { ok: true };
       return { ok: false, message: '删除目录失败：' + (e?.message || String(e)) };
     }
     try {
       await fs.access(dir);
       return { ok: false, message: '删除后目录仍存在（可能被占用）' };
-    } catch {
-      return { ok: true };
+    } catch (e) {
+      // 只有 ENOENT 才能证明「目录真的没了」；EACCES/EPERM 等权限异常
+      // 不是删除成功的证据，必须如实报失败，绝不误判为已删除。
+      if (e && e.code === 'ENOENT') return { ok: true };
+      return { ok: false, message: '删除后回读失败，无法确认已删除：' + (e?.message || String(e)) };
     }
   }
   async getSession(accountId, { headless = false } = {}) {
     if (this.disposed) return fail(new Error('运行时已释放'));
+    // 单飞：同一 accountId 的并发启动共享同一个 Promise，绝不拉起双窗口/双进程。
+    const inflight = this.launchFlights.get(accountId);
+    if (inflight) return inflight;
+    const flight = this.#getSessionOnce(accountId, headless);
+    this.launchFlights.set(accountId, flight);
+    try { return await flight; }
+    finally { if (this.launchFlights.get(accountId) === flight) this.launchFlights.delete(accountId); }
+  }
+  async #getSessionOnce(accountId, headless) {
     const existing = this.contexts.get(accountId);
     if (existing) {
-      // 复用前必须确认「上下文、页面、可见性」三者都还成立：
-      //   · 上下文已关 → 再用就是在死句柄上 goto；
-      //   · 页面被用户手动关掉 → 同上（旧实现只查 context，会返回死页面）；
-      //   · headless 与本次要求不同 → 扫码需要可见窗口，复用后台窗口会让用户没法扫码。
       const verdict = sessionNeedsRebuild(existing, headless);
       if (!verdict.rebuild) return ok(existing);
       this.logger.info('重建浏览器会话：' + accountId + '（' + verdict.reason + '）');
@@ -161,18 +183,22 @@ export class BrowserRuntime {
     }
     const exe = this.resolveExecutable();
     if (!exe) return fail(new Error('未找到本机 Chromium/Chrome/Edge，请先安装浏览器'));
-    // 旧版本用过「纯字符替换」的目录名：先迁移过来，避免升级后登录态看起来丢了
     await this.migrateLegacyDir(accountId);
     const dir = this.userDataDir(accountId);
+    let context = null;
     try {
-      const context = await chromium.launchPersistentContext(dir, {
+      context = await chromium.launchPersistentContext(dir, {
         executablePath: exe,
         headless,
         args: ['--no-sandbox', '--disable-blink-features=AutomationControlled'],
         viewport: { width: 1280, height: 800 },
       });
+      // dispose() 可能在 await launch 期间发生：绝不能把新拉起的进程留在池外变孤儿。
+      if (this.disposed) {
+        try { await context.close(); } catch {}
+        return fail(new Error('运行时已释放'));
+      }
       const page = context.pages()[0] || await context.newPage();
-      // sessionId 让 close 回调只清理「自己这一代」：重建后旧上下文的 close 不能把新会话从池里删掉
       const session = { context, page, userDataDir: dir, accountId, headless, sessionId: ++this.sessionSeq };
       context.on('close', () => {
         const cur = this.contexts.get(accountId);
@@ -182,6 +208,8 @@ export class BrowserRuntime {
       this.logger.info(`浏览器会话已建立：${accountId}`);
       return ok(session);
     } catch (e) {
+      // 启动链路任一步失败（含 newPage）都要关掉刚拉起的上下文，不留孤儿进程。
+      if (context) { try { await context.close(); } catch {} }
       return fail(new Error(`浏览器启动失败：${e.message}`));
     }
   }
@@ -189,11 +217,16 @@ export class BrowserRuntime {
   async newTab(accountId, url) {
     const s = this.contexts.get(accountId);
     if (!s) return fail(new Error('账号尚未连接'));
+    let page = null;
     try {
-      const page = await s.context.newPage();
+      page = await s.context.newPage();
       if (url && url !== 'about:blank') await page.goto(url, { waitUntil: 'domcontentloaded' });
       return ok(page);
-    } catch (e) { return fail(new Error(`新开标签失败：${e.message}`)); }
+    } catch (e) {
+      // goto 失败时关掉刚新建的标签，绝不把空页/半加载页留在上下文里泄漏。
+      if (page) { try { await page.close(); } catch {} }
+      return fail(new Error(`新开标签失败：${e.message}`));
+    }
   }
   // 当前持有浏览器上下文的账号列表（供失败路径与断开时全量回收）
   listSessions() { return [...this.contexts.keys()]; }
@@ -206,10 +239,13 @@ export class BrowserRuntime {
   }
   // 删除账号：先关会话，再清磁盘登录态，最后回读确认
   // 新目录与历史目录都要删；删完逐个回读，只有都不存在才返回成功。
-  async purgeAccount(accountId) {
+  async purgeAccount(accountId, { keepLegacy = false } = {}) {
     await this.closeSession(accountId);
-    const targets = [...new Set([this.userDataDir(accountId), this.legacyUserDataDir(accountId)]
-      .map((p) => path.resolve(p)))];
+    const dirs = [this.userDataDir(accountId)];
+    // 历史目录名是纯字符替换，可能与其他账号碰撞；调用方判定有碰撞时
+    // 要求保留 legacy 目录，宁可留下残留也不误删另一个账号的登录态。
+    if (!keepLegacy) dirs.push(this.legacyUserDataDir(accountId));
+    const targets = [...new Set(dirs.map((p) => path.resolve(p)))];
     for (const dir of targets) {
       const r = await this.#removeDirVerified(dir);
       if (!r.ok) return fail(new Error(`清除登录数据失败：${r.message}`));
