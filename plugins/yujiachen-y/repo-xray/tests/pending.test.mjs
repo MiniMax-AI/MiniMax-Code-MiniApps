@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PENDING_KEY, UNDO_MS, decodePending, encodePending, pendingLeft } from '../miniapp/client/pending.js';
@@ -32,6 +32,16 @@ test('the undo window keeps its length and never runs backwards', () => {
   assert.equal(pendingLeft(1000, 500), 500);
   assert.equal(pendingLeft(1000, 1000), 0);
   assert.equal(pendingLeft(500, 1000), 0);
+});
+
+test('every client file is served by the server', () => {
+  const server = read('miniapp/node/server.mjs');
+  const served = new Set([...server.matchAll(/'\/assets\/([^']+)':/g)].map((m) => m[1]));
+  const files = readdirSync(join(root, 'miniapp/client')).filter((f) => f !== 'index.html');
+  const missing = files.filter((f) => !served.has(f));
+  const stale = [...served].filter((f) => !files.includes(f));
+  assert.deepEqual(missing, [], `client files the server does not serve: ${missing.join(', ')}`);
+  assert.deepEqual(stale, [], `served client files that are gone: ${stale.join(', ')}`);
 });
 
 test('the page keeps the queue where a reload can find it', () => {

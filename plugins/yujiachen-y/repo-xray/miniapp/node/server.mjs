@@ -20,6 +20,7 @@ const CLIENT_FILES = {
   '/assets/app.js': ['app.js', 'text/javascript; charset=utf-8'],
   '/assets/charts.js': ['charts.js', 'text/javascript; charset=utf-8'],
   '/assets/i18n.js': ['i18n.js', 'text/javascript; charset=utf-8'],
+  '/assets/pending.js': ['pending.js', 'text/javascript; charset=utf-8'],
   '/assets/strings.js': ['strings.js', 'text/javascript; charset=utf-8'],
   '/assets/styles.css': ['styles.css', 'text/css; charset=utf-8'],
   '/assets/icon.svg': ['icon.svg', 'image/svg+xml'],
