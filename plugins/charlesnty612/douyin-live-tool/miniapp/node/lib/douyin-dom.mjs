@@ -113,22 +113,21 @@ async function connectOnce(page, signal, { timeoutMs, identity, def, selectors }
   }
   let hit = null;
   try {
-    // 有界等待：既可能是登录页（未授权），也可能已进入中控台（已授权）。
-    // 竞速里落败的分支仍会跑满自己的超时后才 reject —— 必须各自 catch 掉，
-    // 否则那些 rejection 没有监听者（未捕获拒绝），也不会被这里的 catch 接住。
-    const controlWait = Promise.race(selectors.map(s =>
-      page.waitForSelector(s, { timeout: timeoutMs, state: 'visible' }).then(() => 'control').catch(() => null)));
-    hit = await Promise.race([
-      page.waitForURL(def.loginUrlRegex, { timeout: timeoutMs, waitUntil: 'domcontentloaded' }).then(() => 'login').catch(() => null),
-      controlWait,
-    ]);
-    if (hit === null) {
-      return fail(new PlatformError('ConnectTimeout',
-        `连接超时：${Math.round(timeoutMs / 1000)} 秒内页面既不在登录页也未进入中控台，平台可能已改版`));
-    }
+    // 有界等待：登录页或中控台元素任一命中即就绪（P1-10）。
+    // 用 Promise.any：单支瞬时失败（SPA 导航销毁上下文等）不再短路成超时，
+    // 只有所有候选都失败才报 ConnectTimeout；每支套 abortable，取消立即结束而不等满 timeoutMs。
+    const loginWait = abortable(
+      page.waitForURL(def.loginUrlRegex, { timeout: timeoutMs, waitUntil: 'domcontentloaded' }).then(() => 'login'),
+      signal,
+    );
+    const controlWaits = selectors.map(s =>
+      abortable(page.waitForSelector(s, { timeout: timeoutMs, state: 'visible' }).then(() => 'control'), signal));
+    hit = await Promise.any([loginWait, ...controlWaits]);
   } catch (e) {
     if (signal?.aborted || isAbort(e)) return fail(Abort());
-    return fail(new PlatformError('ConnectTimeout', `连接超时：${Math.round(timeoutMs / 1000)} 秒内页面既不在登录页也未进入中控台，平台可能已改版`));
+    // AggregateError = 所有候选都失败；保留「既不在登录页也未进入中控台」原文案
+    return fail(new PlatformError('ConnectTimeout',
+      `连接超时：${Math.round(timeoutMs / 1000)} 秒内页面既不在登录页也未进入中控台，平台可能已改版`));
   }
   const url = page.url();
   if (!isControlUrlFor(identity, url) || hit === 'login') {
