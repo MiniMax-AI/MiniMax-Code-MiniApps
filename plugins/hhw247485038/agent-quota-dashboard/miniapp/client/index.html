@@ -1,0 +1,2246 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Agent 额度看板</title>
+    <style>
+      :root,
+      [data-theme='light'] {
+        --mcode-bg: #ffffff;
+        --mcode-bg-secondary: #f5f5f5;
+        --mcode-surface: #ffffff;
+        --mcode-surface-muted: #fafafa;
+        --mcode-text: #171717;
+        --mcode-text-muted: #666666;
+        --mcode-text-subtle: #adadad;
+        --mcode-border: #0a0a0a14;
+        --mcode-border-strong: #0a0a0af2;
+        --mcode-accent: #0094fc;
+        --mcode-success: #04b54b;
+        --mcode-warning: #f56811;
+        --mcode-danger: #f73646;
+        --mcode-primary-action-bg: #171717;
+        --mcode-primary-action-text: #ffffff;
+      }
+
+      [data-theme='dark'] {
+        --mcode-bg: #171717;
+        --mcode-bg-secondary: #1c1c1c;
+        --mcode-surface: #262626;
+        --mcode-surface-muted: #262626;
+        --mcode-text: #ededed;
+        --mcode-text-muted: #949494;
+        --mcode-text-subtle: #666666;
+        --mcode-border: #ffffff14;
+        --mcode-border-strong: #fffffff2;
+        --mcode-accent: #0077d9;
+        --mcode-success: #009c3d;
+        --mcode-warning: #e25507;
+        --mcode-danger: #e31937;
+        --mcode-primary-action-bg: #ffffff;
+        --mcode-primary-action-text: #171717;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme='light']) {
+          --mcode-bg: #171717;
+          --mcode-bg-secondary: #1c1c1c;
+          --mcode-surface: #262626;
+          --mcode-surface-muted: #262626;
+          --mcode-text: #ededed;
+          --mcode-text-muted: #949494;
+          --mcode-text-subtle: #666666;
+          --mcode-border: #ffffff14;
+          --mcode-border-strong: #fffffff2;
+          --mcode-accent: #0077d9;
+          --mcode-success: #009c3d;
+          --mcode-warning: #e25507;
+          --mcode-danger: #e31937;
+          --mcode-primary-action-bg: #ffffff;
+          --mcode-primary-action-text: #171717;
+        }
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      [hidden] {
+        display: none !important;
+      }
+
+      html,
+      body {
+        height: 100%;
+      }
+
+      body {
+        margin: 0;
+        background: var(--mcode-bg);
+        color: var(--mcode-text);
+        font-family: ui-sans-serif, -apple-system, system-ui, 'Segoe UI', Helvetica, Arial,
+          sans-serif;
+        font-size: 14px;
+        line-height: 1.6;
+      }
+
+      .page {
+        max-width: 1080px;
+        margin: 0 auto;
+        padding: 24px;
+      }
+
+      .page-header {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 16px;
+        flex-wrap: wrap;
+        margin-bottom: 24px;
+      }
+
+      .header-actions {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+
+      h1 {
+        font-size: 18px;
+        line-height: 28px;
+        font-weight: 600;
+        margin: 0 0 4px;
+      }
+
+      .page-header p {
+        margin: 0;
+        color: var(--mcode-text-muted);
+        font-size: 13px;
+      }
+
+      h2 {
+        font-size: 16px;
+        line-height: 24px;
+        font-weight: 500;
+        margin: 0;
+      }
+
+      button {
+        height: 36px;
+        padding: 0 14px;
+        border-radius: 8px;
+        border: 1px solid var(--mcode-border);
+        background: var(--mcode-surface-muted);
+        color: var(--mcode-text);
+        font: inherit;
+        font-size: 13px;
+        cursor: pointer;
+        transition: opacity 150ms ease-out;
+      }
+
+      button:hover {
+        opacity: 0.85;
+      }
+
+      button:focus-visible {
+        outline: 2px solid var(--mcode-accent);
+        outline-offset: 2px;
+      }
+
+      button.primary {
+        background: var(--mcode-primary-action-bg);
+        color: var(--mcode-primary-action-text);
+        border-color: transparent;
+      }
+
+      section {
+        margin-bottom: 24px;
+      }
+
+      .kpi-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+        gap: 12px;
+      }
+
+      .card {
+        background: var(--mcode-surface);
+        border: 1px solid var(--mcode-border);
+        border-radius: 12px;
+        padding: 16px;
+      }
+
+      .kpi-label {
+        font-size: 12px;
+        line-height: 16px;
+        color: var(--mcode-text-muted);
+        margin: 0 0 6px;
+      }
+
+      .kpi-value {
+        font-size: 24px;
+        line-height: 32px;
+        font-weight: 600;
+        margin: 0;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .kpi-note {
+        font-size: 12px;
+        line-height: 16px;
+        color: var(--mcode-text-subtle);
+        margin: 4px 0 0;
+      }
+
+      .panel {
+        background: var(--mcode-surface);
+        border: 1px solid var(--mcode-border);
+        border-radius: 12px;
+        padding: 20px;
+      }
+
+      .panel-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+        margin-bottom: 16px;
+      }
+
+      .panel-head p {
+        margin: 2px 0 0;
+        font-size: 12px;
+        color: var(--mcode-text-muted);
+      }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13px;
+      }
+
+      th {
+        text-align: left;
+        font-weight: 500;
+        color: var(--mcode-text-muted);
+        font-size: 12px;
+        padding: 8px 12px;
+        border-bottom: 1px solid var(--mcode-border);
+        white-space: nowrap;
+      }
+
+      td {
+        padding: 10px 12px;
+        border-bottom: 1px solid var(--mcode-border);
+        vertical-align: middle;
+      }
+
+      tbody tr:last-child td {
+        border-bottom: none;
+      }
+
+      tbody tr:hover {
+        background: var(--mcode-surface-muted);
+      }
+
+      .num {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+
+      .agent-name {
+        font-weight: 500;
+      }
+
+      .agent-meta {
+        color: var(--mcode-text-subtle);
+        font-size: 12px;
+      }
+
+      code {
+        font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 12px;
+        color: var(--mcode-text-muted);
+      }
+
+      .tag {
+        display: inline-block;
+        padding: 2px 8px;
+        border-radius: 999px;
+        font-size: 12px;
+        line-height: 18px;
+        border: 1px solid var(--mcode-border);
+        color: var(--mcode-text-muted);
+        white-space: nowrap;
+      }
+
+      .tag.ok {
+        color: var(--mcode-success);
+        border-color: color-mix(in srgb, var(--mcode-success) 40%, transparent);
+      }
+
+      .tag.warn {
+        color: var(--mcode-warning);
+        border-color: color-mix(in srgb, var(--mcode-warning) 40%, transparent);
+      }
+
+      .tag.danger {
+        color: var(--mcode-danger);
+        border-color: color-mix(in srgb, var(--mcode-danger) 40%, transparent);
+      }
+
+      .bar {
+        height: 6px;
+        border-radius: 999px;
+        background: var(--mcode-bg-secondary);
+        overflow: hidden;
+        min-width: 80px;
+      }
+
+      .bar > span {
+        display: block;
+        height: 100%;
+        background: var(--mcode-accent);
+      }
+
+      .bar > span.warn {
+        background: var(--mcode-warning);
+      }
+
+      .bar > span.danger {
+        background: var(--mcode-danger);
+      }
+
+      .bar > span.ok {
+        background: var(--mcode-success);
+      }
+
+      .quota-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+        gap: 16px;
+      }
+
+      .quota-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 8px;
+      }
+
+      .quota-row .label {
+        font-size: 13px;
+        color: var(--mcode-text);
+      }
+
+      .quota-row .value {
+        font-size: 13px;
+        font-variant-numeric: tabular-nums;
+        color: var(--mcode-text-muted);
+      }
+
+      .client-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+        gap: 16px;
+      }
+
+      .client {
+        border: 1px solid var(--mcode-border);
+        border-radius: 12px;
+        padding: 14px;
+      }
+
+      .client-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 4px;
+      }
+
+      .client-name {
+        font-size: 14px;
+        font-weight: 600;
+      }
+
+      .client-source {
+        font-size: 11px;
+        color: var(--mcode-text-subtle);
+        margin: 0;
+      }
+
+      .client-window {
+        margin-top: 10px;
+      }
+
+      .client-note {
+        font-size: 12px;
+        color: var(--mcode-text-muted);
+        margin: 8px 0 0;
+      }
+
+      .chart {
+        display: flex;
+        align-items: flex-end;
+        gap: 3px;
+        height: 96px;
+        padding-top: 8px;
+      }
+
+      .chart-col {
+        flex: 1 1 0;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+        height: 100%;
+      }
+
+      .chart-col > span {
+        display: block;
+        background: var(--mcode-accent);
+        border-radius: 3px 3px 0 0;
+        min-height: 2px;
+      }
+
+      .chart-labels {
+        display: flex;
+        justify-content: space-between;
+        margin-top: 8px;
+        font-size: 11px;
+        color: var(--mcode-text-subtle);
+      }
+
+      .state {
+        padding: 32px 16px;
+        text-align: center;
+        color: var(--mcode-text-muted);
+      }
+
+      .state.error {
+        color: var(--mcode-danger);
+      }
+
+      .table-scroll {
+        overflow-x: auto;
+      }
+
+      /* Floating widget: the page is popped out into its own always-on-top window. */
+      html[data-mode='window'] body {
+        background: transparent;
+        overflow: hidden;
+        padding: 8px;
+      }
+
+      .widget {
+        position: relative;
+        container-type: inline-size;
+        --widget-opacity: .82;
+        --widget-text: #f3f4f6;
+        --widget-muted: #c0c1c5;
+        --widget-line: rgb(255 255 255 / .14);
+        --widget-surface: 32 33 36;
+        --widget-edge: rgb(255 255 255 / .18);
+        --widget-rail: rgb(255 255 255 / .12);
+        --widget-shadow: rgb(0 0 0 / .3);
+        --widget-popover: #292a2d;
+        --widget-control: #e4e4e7;
+        --widget-fill-base: #202328;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        height: 100%;
+        padding: 10px 14px 8px;
+        color-scheme: dark;
+        color: var(--widget-text);
+        line-height: 1.4;
+        border: 1px solid var(--widget-edge);
+        border-radius: 15px;
+        background: rgb(var(--widget-surface) / var(--widget-opacity));
+        backdrop-filter: blur(22px);
+        box-shadow: 0 7px 20px var(--widget-shadow);
+      }
+
+      .widget[data-palette='light'] {
+        color-scheme: light;
+        --widget-text: #171717;
+        --widget-muted: #595959;
+        --widget-line: rgb(0 0 0 / .10);
+        --widget-surface: 255 255 255;
+        --widget-edge: rgb(0 0 0 / .12);
+        --widget-rail: rgb(0 0 0 / .09);
+        --widget-shadow: rgb(0 0 0 / .16);
+        --widget-popover: #fff;
+        --widget-control: #383838;
+        --widget-fill-base: #fff;
+      }
+
+      .widget[data-docked='true'] {
+        display: grid;
+        place-items: end;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        box-shadow: none;
+        backdrop-filter: none;
+      }
+
+      .widget[data-docked='true'] > :not(.widget-orbs) {
+        display: none;
+      }
+
+      .widget-orbs {
+        display: flex;
+        gap: 4px;
+      }
+
+      .widget-orb {
+        position: relative;
+        display: grid;
+        align-content: center;
+        justify-items: center;
+        gap: 2px;
+        width: 40px;
+        height: 40px;
+        padding: 0;
+        border: 1px solid var(--widget-edge);
+        border-radius: 50%;
+        background: rgb(var(--widget-surface) / var(--widget-opacity));
+        color: var(--widget-text);
+        font-size: 11px;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+        line-height: 1;
+        cursor: grab;
+        touch-action: none;
+        backdrop-filter: blur(12px);
+      }
+
+      .widget[data-orb-dragging='true'] .widget-orb {
+        cursor: grabbing;
+      }
+
+      .widget-orb-name {
+        max-width: 33px;
+        overflow: hidden;
+        color: var(--widget-muted);
+        font-size: 7px;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .widget-orb::before {
+        content: '';
+        position: absolute;
+        inset: 1px;
+        border-radius: inherit;
+        pointer-events: none;
+        background: conic-gradient(var(--orb-ring, var(--widget-muted)) var(--orb-fill, 0%),
+          var(--widget-rail) var(--orb-fill, 0%) 100%);
+        mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px));
+      }
+
+      .widget-orb:hover,
+      .widget-orb:focus-visible,
+      .widget-orb[data-priority='true'] {
+        border-color: var(--orb-ring, var(--widget-muted));
+        outline: none;
+      }
+
+      .widget-head {
+        position: relative;
+        z-index: 1;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        cursor: move;
+        user-select: none;
+        touch-action: none;
+      }
+
+      .widget-title {
+        font-size: 14px;
+        font-weight: 700;
+      }
+
+      .widget-actions {
+        display: flex;
+        align-items: center;
+        gap: 3px;
+        cursor: default;
+      }
+
+      .widget-button {
+        height: 27px;
+        padding: 0 7px;
+        border: 1px solid transparent;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--widget-muted);
+        font-size: 12px;
+      }
+
+      .widget-button:hover,
+      .widget-button:focus-visible,
+      .widget-button[aria-expanded='true'] {
+        background: var(--widget-rail);
+        border-color: var(--widget-line);
+        color: var(--widget-text);
+      }
+
+      .widget-icon-button {
+        width: 27px;
+        padding: 0;
+        font-size: 18px;
+        line-height: 1;
+      }
+
+      .widget-dock {
+        font-family: 'Segoe UI Symbol', system-ui, sans-serif;
+      }
+
+      .widget-appearance-control {
+        position: relative;
+        display: flex;
+      }
+
+      .widget-settings {
+        position: absolute;
+        top: calc(100% + 7px);
+        right: 0;
+        width: 208px;
+        padding: 12px;
+        border: 1px solid var(--widget-edge);
+        border-radius: 10px;
+        background: var(--widget-popover);
+        box-shadow: 0 6px 18px var(--widget-shadow);
+        touch-action: auto;
+      }
+
+      .widget-setting-line {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        font-size: 12px;
+        font-weight: 550;
+      }
+
+      .widget-theme-options {
+        display: flex;
+        gap: 2px;
+        padding: 2px;
+        border-radius: 7px;
+        background: var(--widget-rail);
+      }
+
+      .widget-theme-option {
+        height: 24px;
+        padding: 0 8px;
+        border: 1px solid transparent;
+        border-radius: 5px;
+        background: transparent;
+        color: var(--widget-muted);
+        font: inherit;
+      }
+
+      .widget-theme-option[aria-pressed='true'] {
+        border-color: var(--widget-line);
+        background: var(--widget-popover);
+        color: var(--widget-text);
+      }
+
+      .widget-opacity-row {
+        margin-top: 11px;
+      }
+
+      .widget-opacity-row output {
+        color: var(--widget-muted);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .widget-opacity-range {
+        display: block;
+        width: 100%;
+        margin: 7px 0 0;
+        accent-color: var(--widget-control);
+      }
+
+      .widget-body {
+        display: flex;
+        flex: 1;
+        flex-direction: column;
+        min-height: 0;
+        overflow-y: auto;
+        overflow-x: hidden;
+        scrollbar-width: thin;
+        scrollbar-color: var(--widget-muted) transparent;
+        border-top: 1px solid var(--widget-line);
+      }
+
+      .widget-row {
+        flex: none;
+        min-width: 0;
+        padding: 7px 0 8px;
+      }
+
+      .widget-row + .widget-row {
+        border-top: 1px solid var(--widget-line);
+      }
+
+      .widget-row-head,
+      .widget-quota-line {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+      }
+
+      .widget-row-head {
+        justify-content: space-between;
+        margin-bottom: 2px;
+      }
+
+      .widget-name {
+        font-size: 13px;
+        font-weight: 650;
+      }
+
+      .widget-plan,
+      .widget-reset {
+        color: var(--widget-muted);
+        font-size: 10px;
+        white-space: nowrap;
+      }
+
+      .widget-quota {
+        margin-top: 3px;
+      }
+
+      .widget-window-name {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        font-size: 11px;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .widget-value {
+        color: var(--widget-text);
+        font-size: 13px;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .widget-track {
+        display: block;
+        height: 4px;
+        margin-top: 3px;
+        overflow: hidden;
+        border-radius: 999px;
+        background: var(--widget-rail);
+      }
+
+      .widget-track > span {
+        display: block;
+        height: 100%;
+        border-radius: inherit;
+        background: linear-gradient(90deg, color-mix(in srgb, var(--quota-color) 85%, var(--widget-fill-base)), var(--quota-color));
+      }
+
+      .widget[data-compact='true'] .widget-row {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 2px 12px;
+        padding: 4px 0;
+      }
+
+      .widget[data-compact='true'] .widget-row-head {
+        margin: 0;
+        justify-content: flex-start;
+        gap: 6px;
+      }
+
+      .widget-compact-period {
+        display: none;
+      }
+
+      .widget[data-compact='true'] .widget-compact-period {
+        display: block;
+        overflow: hidden;
+        color: var(--widget-muted);
+        font-size: 10px;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .widget[data-compact='true'] .widget-quota,
+      .widget[data-compact='true'] .widget-quota-line {
+        display: contents;
+      }
+
+      .widget[data-compact='true'] .widget-plan,
+      .widget[data-compact='true'] .widget-window-name {
+        display: none;
+      }
+
+      .widget[data-compact='true'] .widget-value,
+      .widget[data-compact='true'] .widget-reset {
+        grid-column: 2;
+        justify-self: end;
+      }
+
+      .widget[data-compact='true'] .widget-value {
+        grid-row: 1;
+      }
+
+      .widget[data-compact='true'] .widget-reset {
+        grid-row: 2;
+      }
+
+      .widget[data-compact='true'] .widget-track {
+        grid-area: 2 / 1;
+        margin: 0;
+      }
+
+      .widget[data-compact='true'] .widget-row > .widget-meta {
+        grid-column: 1 / -1;
+      }
+
+      .widget-meta,
+      .widget-foot {
+        margin: 0;
+        color: var(--widget-muted);
+        font-size: 10px;
+      }
+
+      .widget-foot {
+        padding: 5px 24px 0 0;
+        border-top: 1px solid var(--widget-line);
+      }
+
+      .widget-resize {
+        position: absolute;
+        right: 3px;
+        bottom: 2px;
+        width: 25px;
+        height: 23px;
+        padding: 0;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--widget-muted);
+        cursor: nwse-resize;
+        touch-action: none;
+      }
+
+      .widget-resize::after {
+        content: '';
+        display: block;
+        width: 11px;
+        height: 11px;
+        margin: 4px 0 0 7px;
+        background: linear-gradient(135deg, transparent 47%, currentColor 48% 55%,
+          transparent 56% 70%, currentColor 71% 78%, transparent 79%);
+      }
+
+      .widget-resize:hover,
+      .widget-resize:focus-visible {
+        background: var(--widget-rail);
+        color: var(--widget-text);
+      }
+
+      @container (min-width: 550px) {
+        .widget[data-compact='false'] .widget-body {
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          align-content: start;
+          gap: 0 18px;
+          border-top: 0;
+        }
+
+        .widget[data-compact='false'] .widget-row {
+          border-top: 1px solid var(--widget-line);
+        }
+      }
+
+      @media (max-width: 768px) {
+        .page {
+          padding: 16px;
+        }
+
+        .kpi-grid {
+          grid-template-columns: 1fr;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        * {
+          transition: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page" id="panel">
+      <header class="page-header">
+        <div>
+          <h1>Agent 额度看板</h1>
+          <p id="subtitle">查看各客户端剩余订阅额度和 MiniMax Code 本机用量。</p>
+        </div>
+        <div class="header-actions">
+          <button id="float" type="button" hidden>悬浮窗</button>
+          <button id="refresh" class="primary" type="button" disabled>刷新</button>
+        </div>
+      </header>
+
+      <section class="panel" aria-labelledby="access-heading">
+        <div class="panel-head">
+          <div>
+            <h2 id="access-heading">数据访问</h2>
+            <p id="access-explanation">开启后会读取本机客户端的登录凭据及 MiniMax Code 用量，并向各服务查询额度。</p>
+          </div>
+          <label><input id="quota-enabled" type="checkbox" aria-describedby="access-explanation" disabled> 启用读取</label>
+        </div>
+        <p id="access-error" role="status" hidden></p>
+      </section>
+
+      <section aria-labelledby="clients-heading">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2 id="clients-heading">客户端额度</h2>
+              <p id="clients-note">本机已安装的编程客户端，各自账户的额度，每分钟自动刷新。</p>
+            </div>
+          </div>
+          <div id="clients-body" class="state" role="status">加载中…</div>
+        </div>
+      </section>
+
+      <section aria-labelledby="kpi-heading">
+        <h2 id="kpi-heading" class="sr-only" hidden>总览</h2>
+        <div class="kpi-grid" id="kpis" hidden></div>
+      </section>
+
+      <section aria-labelledby="quota-heading">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2 id="quota-heading">MiniMax Code 额度窗口（按模型）</h2>
+              <p id="quota-note">读取账号的实时额度中…</p>
+            </div>
+          </div>
+          <div id="quota-body" class="state" role="status">加载中…</div>
+        </div>
+      </section>
+
+      <section aria-labelledby="agents-heading">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2 id="agents-heading">各 Agent 用量</h2>
+              <p id="agents-note">按本机 Runtime 记录的 Token 消耗统计。</p>
+            </div>
+          </div>
+          <div id="agents-body" class="state" role="status">加载中…</div>
+        </div>
+      </section>
+
+      <section aria-labelledby="trend-heading">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2 id="trend-heading">每日消耗趋势</h2>
+              <p id="trend-note">近 30 天全部 Agent 的 Token 消耗。</p>
+            </div>
+          </div>
+          <div id="trend-body" class="state" role="status">加载中…</div>
+        </div>
+      </section>
+    </div>
+
+    <div class="widget" id="widget" hidden>
+      <div class="widget-head">
+        <span class="widget-title">客户端额度</span>
+        <div class="widget-actions">
+          <button id="widget-compact" class="widget-button" type="button" aria-pressed="false">精简</button>
+          <div class="widget-appearance-control">
+            <button id="widget-appearance" class="widget-button" type="button" aria-controls="widget-settings" aria-expanded="false">外观</button>
+            <div class="widget-settings" id="widget-settings" role="group" aria-label="悬浮窗外观" hidden>
+              <div class="widget-setting-line">
+                <span id="widget-theme-label">配色</span>
+                <div class="widget-theme-options" role="group" aria-labelledby="widget-theme-label">
+                  <button class="widget-theme-option" type="button" data-widget-theme="dark" aria-pressed="true">深灰</button>
+                  <button class="widget-theme-option" type="button" data-widget-theme="light" aria-pressed="false">浅色</button>
+                </div>
+              </div>
+              <div class="widget-setting-line widget-opacity-row">
+                <label for="widget-opacity">背景不透明度</label>
+                <output id="widget-opacity-value" for="widget-opacity">82%</output>
+              </div>
+              <input class="widget-opacity-range" id="widget-opacity" type="range" min="35" max="100" value="82">
+            </div>
+          </div>
+          <button id="widget-dock" class="widget-button widget-icon-button widget-dock" type="button" aria-label="移到右下角并缩小" title="移到右下角并缩小">↘</button>
+          <button id="widget-close" class="widget-button widget-icon-button" type="button" aria-label="回到面板">×</button>
+        </div>
+      </div>
+      <div class="widget-body" id="widget-body"></div>
+      <div class="widget-foot" id="widget-foot">加载中…</div>
+      <button class="widget-resize" id="widget-resize" type="button" aria-label="调整窗口大小" title="拖动调整大小，也可使用方向键"></button>
+      <div class="widget-orbs" id="widget-orbs" aria-label="订阅剩余额度" role="group" hidden>
+        <button class="widget-orb" type="button" aria-label="恢复窗口大小">—</button>
+      </div>
+    </div>
+
+    <script>
+      (function () {
+        'use strict';
+
+        var REFRESH_INTERVAL_MS = 60000;
+
+        var els = {
+          panel: document.getElementById('panel'),
+          widget: document.getElementById('widget'),
+          widgetBody: document.getElementById('widget-body'),
+          widgetFoot: document.getElementById('widget-foot'),
+          widgetClose: document.getElementById('widget-close'),
+          widgetDock: document.getElementById('widget-dock'),
+          widgetOrbs: document.getElementById('widget-orbs'),
+          widgetCompact: document.getElementById('widget-compact'),
+          widgetAppearance: document.getElementById('widget-appearance'),
+          widgetSettings: document.getElementById('widget-settings'),
+          widgetOpacity: document.getElementById('widget-opacity'),
+          widgetOpacityValue: document.getElementById('widget-opacity-value'),
+          widgetResize: document.getElementById('widget-resize'),
+          subtitle: document.getElementById('subtitle'),
+          quotaEnabled: document.getElementById('quota-enabled'),
+          accessError: document.getElementById('access-error'),
+          refresh: document.getElementById('refresh'),
+          float: document.getElementById('float'),
+          clientsBody: document.getElementById('clients-body'),
+          clientsNote: document.getElementById('clients-note'),
+          kpis: document.getElementById('kpis'),
+          quotaBody: document.getElementById('quota-body'),
+          quotaNote: document.getElementById('quota-note'),
+          agentsBody: document.getElementById('agents-body'),
+          agentsNote: document.getElementById('agents-note'),
+          trendBody: document.getElementById('trend-body'),
+          trendNote: document.getElementById('trend-note'),
+        };
+
+        var windowHandle =
+          window.mcode && window.mcode.miniapp ? window.mcode.miniapp.window : undefined;
+        var mode = 'panel';
+        var providers = null;
+        var providerRequest;
+        var panelQuota;
+        var quotaRequest;
+        var quotaEnabled = false;
+        var lastRefreshAttempt = 0;
+        // The window's own position on the desktop, kept so a drag can move it.
+        var windowPos = null;
+        var reportedWindowSize = null;
+        var windowAlwaysOnTop = false;
+        var dragState = null;
+        var windowWrite = Promise.resolve();
+        var widgetSizes = { expanded: { width: 480, height: 400 }, compact: { width: 360, height: 272 } };
+        var widgetCompact = false;
+        var dockMinimized = false;
+        var orbClipCount;
+        var orbClipWrite = Promise.resolve();
+        var ignoreOrbClick = false;
+        var nativePositionChanged = false;
+        var refreshOrbsAfterDrag = false;
+        var widgetPalette = 'dark';
+        var widgetLayoutApplied = null;
+        var widgetSettingsLoaded = false;
+        var savedOpacity = 82;
+        var settingsWrite = Promise.resolve();
+        var settingsRequest = 0;
+        var themeButtons = document.querySelectorAll('[data-widget-theme]');
+        var quotaColorStops = [
+          { percent: 0, dark: [250, 102, 116], light: [184, 35, 63] },
+          { percent: 32, dark: [246, 158, 94], light: [163, 70, 25] },
+          { percent: 65, dark: [242, 213, 110], light: [133, 99, 0] },
+          { percent: 100, dark: [68, 214, 126], light: [16, 122, 66] },
+        ];
+
+        function formatTokens(value) {
+          var n = Number(value) || 0;
+          if (n >= 1e9) return (n / 1e9).toFixed(2) + 'B';
+          if (n >= 1e6) return (n / 1e6).toFixed(2) + 'M';
+          if (n >= 1e3) return (n / 1e3).toFixed(1) + 'K';
+          return String(n);
+        }
+
+        function formatNumber(value) {
+          return (Number(value) || 0).toLocaleString('zh-CN');
+        }
+
+        function formatDuration(seconds) {
+          var total = Math.max(0, Math.floor(Number(seconds) || 0));
+          var hours = Math.floor(total / 3600);
+          var minutes = Math.floor((total % 3600) / 60);
+          if (hours > 0) return hours + ' 小时 ' + minutes + ' 分';
+          return minutes + ' 分钟';
+        }
+
+        function formatDate(value) {
+          if (!value) return '—';
+          var d = new Date(value);
+          if (isNaN(d.getTime())) return '—';
+          return d.toLocaleString('zh-CN', {
+            month: '2-digit',
+            day: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit',
+          });
+        }
+
+        function element(tag, className, text) {
+          var node = document.createElement(tag);
+          if (className) node.className = className;
+          if (text !== undefined && text !== null) node.textContent = String(text);
+          return node;
+        }
+
+        function percentTone(percent) {
+          if (typeof percent !== 'number') return '';
+          if (percent <= 15) return 'danger';
+          if (percent <= 40) return 'warn';
+          return 'ok';
+        }
+
+        function quotaTag(percent) {
+          if (percent === 'unlimited') return element('span', 'tag ok', '不限');
+          if (percent === 'unknown' || percent === undefined) {
+            return element('span', 'tag', '未知');
+          }
+          return element(
+            'span',
+            'tag ' + percentTone(percent),
+            percent.toFixed(percent % 1 === 0 ? 0 : 1) + '% 剩余',
+          );
+        }
+
+        function bar(percent, tone) {
+          var track = element('div', 'bar');
+          var fill = element('span');
+          fill.style.width = Math.max(0, Math.min(100, Number(percent) || 0)) + '%';
+          if (tone) fill.className = tone;
+          track.appendChild(fill);
+          return track;
+        }
+
+        function widgetQuotaColor(percent) {
+          var upperIndex = quotaColorStops.findIndex(function (stop) {
+            return stop.percent >= percent;
+          });
+          var upper = quotaColorStops[upperIndex];
+          var lower = quotaColorStops[upperIndex - 1] || upper;
+          var ratio = upper === lower ? 0 : (percent - lower.percent) / (upper.percent - lower.percent);
+          var rgb = lower[widgetPalette].map(function (channel, index) {
+            return Math.round(channel + ratio * (upper[widgetPalette][index] - channel));
+          });
+          return 'rgb(' + rgb.join(' ') + ')';
+        }
+
+        function providerStatusTag(provider) {
+          if (provider.status === 'ok') {
+            return provider.plan
+              ? element('span', 'tag ok', provider.plan)
+              : element('span', 'tag ok', '可用');
+          }
+          if (provider.status === 'signed-out') return element('span', 'tag warn', '未登录');
+          if (provider.status === 'not-installed') return element('span', 'tag', '未安装');
+          if (provider.status === 'auth-only') return element('span', 'tag', '已登录');
+          return element('span', 'tag danger', '不可用');
+        }
+
+        function renderProviders(snapshot) {
+          providers = snapshot;
+          var list = snapshot.providers || [];
+          els.clientsBody.innerHTML = '';
+          els.clientsBody.className = '';
+
+          if (!list.length) {
+            els.clientsBody.className = 'state';
+            els.clientsBody.textContent = '没有检测到已安装的编程客户端。';
+            return;
+          }
+
+          els.clientsNote.textContent =
+            list.length + ' 个客户端 · 数据读取于 ' + formatDate(snapshot.generatedAt) + ' · 每分钟自动刷新';
+
+          var grid = element('div', 'client-grid');
+          list.forEach(function (provider) {
+            var box = element('div', 'client');
+
+            var head = element('div', 'client-head');
+            head.appendChild(element('span', 'client-name', provider.name));
+            head.appendChild(providerStatusTag(provider));
+            box.appendChild(head);
+            box.appendChild(element('p', 'client-source', provider.source));
+
+            (provider.windows || []).forEach(function (item) {
+              var wrap = element('div', 'client-window');
+              var row = element('div', 'quota-row');
+              row.appendChild(element('span', 'label', item.label));
+              row.appendChild(quotaTag(item.remainingPercent));
+              wrap.appendChild(row);
+              wrap.appendChild(bar(item.remainingPercent, percentTone(item.remainingPercent)));
+              if (item.resetsInSeconds) {
+                wrap.appendChild(
+                  element('p', 'kpi-note', '约 ' + formatDuration(item.resetsInSeconds) + ' 后重置'),
+                );
+              }
+              box.appendChild(wrap);
+            });
+
+            if (provider.note) {
+              box.appendChild(element('p', 'client-note', provider.note));
+            }
+
+            grid.appendChild(box);
+          });
+          els.clientsBody.appendChild(grid);
+        }
+
+        function shortestQuota(windows) {
+          var shortest;
+          var length = Infinity;
+          (windows || []).forEach(function (item) {
+            var duration = item.durationSeconds;
+            if (!shortest || (Number.isFinite(duration) && duration > 0 && duration < length)) {
+              shortest = item;
+              length = Number.isFinite(duration) && duration > 0 ? duration : Infinity;
+            }
+          });
+          return shortest;
+        }
+
+        function widgetQuotaPercent(item) {
+          return item && Number.isFinite(item.remainingPercent) && !item.unlimited && !item.unknown
+            ? Math.max(0, Math.min(100, item.remainingPercent))
+            : null;
+        }
+
+        function renderQuotaOrbs(list) {
+          if (dragState?.orb) {
+            refreshOrbsAfterDrag = true;
+            return;
+          }
+          var names = { 'MiniMax Code': 'MiniMax', Codex: 'Codex', OpenCode: 'OC', OpenDesign: 'OD' };
+          var entries = list.map(function (provider) {
+            var item = shortestQuota(provider.windows);
+            return { provider: provider.name, label: item?.label, percent: widgetQuotaPercent(item) };
+          });
+          if (!entries.length) entries.push({ percent: null });
+          var lowest = entries.reduce(function (urgent, entry) {
+            return entry.percent !== null && (!urgent || entry.percent < urgent.percent) ? entry : urgent;
+          }, null);
+          els.widgetOrbs.replaceChildren(...entries.map(function (entry) {
+            var value = entry.percent === null ? '—' : Math.round(entry.percent) + '%';
+            var description = [entry.provider, entry.label, entry.percent === null ? '暂无可用额度' : value]
+              .filter(Boolean).join(' · ');
+            var button = element('button', 'widget-orb');
+            button.type = 'button';
+            button.appendChild(element('span', 'widget-orb-value', value));
+            if (entry.provider) button.appendChild(element('span', 'widget-orb-name', names[entry.provider] ?? entry.provider));
+            button.style.setProperty('--orb-fill', (entry.percent ?? 0) + '%');
+            if (entry.percent !== null) button.style.setProperty('--orb-ring', widgetQuotaColor(entry.percent));
+            if (entry === lowest) button.dataset.priority = 'true';
+            button.title = description + '（单击恢复，拖动移动）';
+            button.setAttribute('aria-label', '恢复窗口大小 · ' + description);
+            return button;
+          }));
+          if (dockMinimized && mode === 'window' && !els.widgetDock.disabled && orbClipCount !== undefined) {
+            void updateOrbClip(entries.length).catch(function () {});
+          }
+        }
+
+        function renderWidget(snapshot) {
+          var list = snapshot.providers || [];
+          if (dockMinimized) {
+            renderQuotaOrbs(list);
+            return;
+          }
+          els.widgetBody.innerHTML = '';
+
+          if (!list.length) {
+            els.widgetBody.appendChild(element('p', 'widget-meta', '没有检测到已安装的编程客户端'));
+            els.widgetFoot.textContent = '每分钟自动刷新';
+            return;
+          }
+
+          var compact = els.widget.dataset.compact === 'true';
+          list.forEach(function (provider) {
+            var row = element('div', 'widget-row');
+            var head = element('div', 'widget-row-head');
+            head.appendChild(element('span', 'widget-name', provider.name));
+            if (provider.plan) head.appendChild(element('span', 'widget-plan', provider.plan));
+            row.appendChild(head);
+
+            var windows = provider.windows || [];
+            if (compact && windows.length) {
+              var shortest = shortestQuota(windows);
+              windows = [shortest];
+              var period = element('span', 'widget-compact-period', shortest.label);
+              period.title = shortest.label;
+              head.appendChild(period);
+            }
+            windows.forEach(function (item) {
+              var quota = element('div', 'widget-quota');
+              var line = element('div', 'widget-quota-line');
+              line.appendChild(element('span', 'widget-window-name', item.label));
+              var percent = widgetQuotaPercent(item);
+              var value = percent === null
+                ? (item.unlimited ? '不限' : '未知')
+                : Number(percent.toFixed(1)) + '%';
+              line.appendChild(element('span', 'widget-value', value));
+              if (item.resetsInSeconds > 0) {
+                line.appendChild(element('span', 'widget-reset', formatDuration(item.resetsInSeconds) + ' 后重置'));
+              }
+              quota.appendChild(line);
+
+              if (percent !== null) {
+                quota.style.setProperty('--quota-color', widgetQuotaColor(percent));
+                var track = element('div', 'widget-track');
+                track.setAttribute('role', 'progressbar');
+                track.setAttribute('aria-label', provider.name + ' ' + item.label);
+                track.setAttribute('aria-valuenow', String(percent));
+                var fill = element('span');
+                fill.style.width = percent + '%';
+                track.appendChild(fill);
+                quota.appendChild(track);
+              }
+              row.appendChild(quota);
+            });
+            if (!windows.length || (provider.status !== 'ok' && provider.note)) {
+              row.appendChild(element('p', 'widget-meta', provider.note || '暂无额度数据'));
+            }
+            els.widgetBody.appendChild(row);
+          });
+
+          els.widgetFoot.textContent =
+            '更新于 ' + formatDate(snapshot.generatedAt) + ' · 每分钟自动刷新';
+        }
+
+        function renderKpis(snapshot) {
+          var totals = snapshot.totals || {};
+          var plan = snapshot.plan || {};
+          var general = null;
+          for (var i = 0; i < (plan.models || []).length; i += 1) {
+            if (plan.models[i].name === 'general') general = plan.models[i];
+          }
+          var intervalPercent = general && general.interval
+            ? general.interval.remainingPercent
+            : undefined;
+
+          var cards = [
+            {
+              label: '5 小时额度窗口',
+              value:
+                typeof intervalPercent === 'number'
+                  ? intervalPercent.toFixed(0) + '%'
+                  : intervalPercent === 'unlimited'
+                    ? '不限'
+                    : '—',
+              note: general && general.intervalResetSeconds
+                ? '约 ' + formatDuration(general.intervalResetSeconds) + ' 后重置'
+                : 'Token Plan 通用额度',
+            },
+            {
+              label: '近 ' + snapshot.windowDays + ' 天消耗',
+              value: formatTokens(totals.totalTokens),
+              note: formatNumber(totals.turns) + ' 次请求 · ' + formatTokens(totals.cacheReadTokens) + ' 缓存读取',
+            },
+            {
+              label: '活跃 Agent',
+              value: String(
+                (snapshot.agents || []).filter(function (agent) {
+                  return agent.turns > 0;
+                }).length,
+              ),
+              note: '共 ' + (snapshot.agents || []).length + ' 个已配置',
+            },
+            {
+              label: '订阅档位',
+              value: plan.status === 'available' ? plan.tier || '已订阅' : '不可用',
+              note:
+                plan.status === 'available'
+                  ? plan.hasTokenPlan === false
+                    ? '当前套餐不含 Token Plan'
+                    : '账号实时额度'
+                  : plan.reason === 'account-unavailable'
+                    ? '未找到登录凭证'
+                    : '额度接口暂不可用',
+            },
+          ];
+
+          els.kpis.innerHTML = '';
+          cards.forEach(function (card) {
+            var box = element('div', 'card');
+            box.appendChild(element('p', 'kpi-label', card.label));
+            box.appendChild(element('p', 'kpi-value', card.value));
+            box.appendChild(element('p', 'kpi-note', card.note));
+            els.kpis.appendChild(box);
+          });
+          els.kpis.hidden = false;
+        }
+
+        function renderQuota(snapshot) {
+          var plan = snapshot.plan || {};
+          els.quotaBody.innerHTML = '';
+          els.quotaBody.className = '';
+
+          if (plan.status !== 'available' || !(plan.models || []).length) {
+            els.quotaBody.className = 'state';
+            els.quotaBody.setAttribute('role', 'alert');
+            els.quotaBody.textContent =
+              plan.reason === 'account-unavailable'
+                ? '未找到可用的登录凭证，无法读取账号额度。'
+                : '账号额度接口当前不可用，已保留本机用量数据。';
+            els.quotaNote.textContent = '账号额度读取失败。';
+            return;
+          }
+
+          els.quotaNote.textContent = plan.tier
+            ? '当前套餐 ' + plan.tier + ' · 由账号接口实时读取'
+            : '由账号接口实时读取';
+
+          var grid = element('div', 'quota-grid');
+          plan.models.forEach(function (model) {
+            var box = element('div');
+            var title = element('div', 'quota-row');
+            title.appendChild(element('span', 'label', model.name === 'general' ? '通用额度' : model.name));
+            title.appendChild(quotaTag(model.interval.remainingPercent));
+            box.appendChild(title);
+
+            var weekly = element('div', 'quota-row');
+            weekly.appendChild(element('span', 'label', '每周额度'));
+            weekly.appendChild(quotaTag(model.weekly.remainingPercent));
+            box.appendChild(weekly);
+
+            var pct = model.interval.remainingPercent;
+            box.appendChild(bar(pct, percentTone(pct)));
+
+            if (model.intervalResetSeconds) {
+              box.appendChild(
+                element('p', 'kpi-note', '约 ' + formatDuration(model.intervalResetSeconds) + ' 后重置'),
+              );
+            }
+            grid.appendChild(box);
+          });
+          els.quotaBody.appendChild(grid);
+        }
+
+        function renderAgents(snapshot) {
+          var agents = snapshot.agents || [];
+          els.agentsBody.innerHTML = '';
+          els.agentsBody.className = '';
+
+          if (!agents.length) {
+            els.agentsBody.className = 'state';
+            els.agentsBody.textContent = '本机没有读取到任何 Agent 定义。';
+            return;
+          }
+
+          els.agentsNote.textContent =
+            '统计窗口：近 ' + snapshot.windowDays + ' 天 · 合计 ' + formatTokens(snapshot.totals.totalTokens) + ' tokens';
+
+          var scroll = element('div', 'table-scroll');
+          var table = document.createElement('table');
+          var thead = document.createElement('thead');
+          var headRow = document.createElement('tr');
+          [
+            'Agent',
+            '模型',
+            '请求数',
+            '输入',
+            '输出',
+            '缓存读取',
+            '总 Tokens',
+            '占比',
+            '最近活跃',
+          ].forEach(function (label) {
+            var th = document.createElement('th');
+            th.textContent = label;
+            if (label !== 'Agent' && label !== '模型') th.className = 'num';
+            headRow.appendChild(th);
+          });
+          thead.appendChild(headRow);
+          table.appendChild(thead);
+
+          var tbody = document.createElement('tbody');
+          agents.forEach(function (agent) {
+            var tr = document.createElement('tr');
+
+            var nameCell = document.createElement('td');
+            nameCell.appendChild(element('div', 'agent-name', agent.displayName || agent.name));
+            var meta = [];
+            if (agent.effort) meta.push('effort: ' + agent.effort);
+            if (agent.sessions) meta.push(agent.sessions + ' 个会话');
+            if (agent.contextWindow) meta.push(formatNumber(agent.contextWindow) + ' 上下文');
+            if (meta.length) nameCell.appendChild(element('div', 'agent-meta', meta.join(' · ')));
+            tr.appendChild(nameCell);
+
+            var modelCell = document.createElement('td');
+            modelCell.appendChild(element('code', null, agent.model || '默认模型'));
+            tr.appendChild(modelCell);
+
+            [
+              formatNumber(agent.turns),
+              formatTokens(agent.inputTokens),
+              formatTokens(agent.outputTokens),
+              formatTokens(agent.cacheReadTokens),
+              formatTokens(agent.totalTokens),
+            ].forEach(function (value) {
+              var td = element('td', 'num', value);
+              tr.appendChild(td);
+            });
+
+            var shareCell = element('td', 'num');
+            shareCell.appendChild(bar(agent.share || 0, ''));
+            shareCell.appendChild(element('div', 'agent-meta', (agent.share || 0).toFixed(1) + '%'));
+            tr.appendChild(shareCell);
+
+            tr.appendChild(element('td', 'num', formatDate(agent.lastActiveTs)));
+            tbody.appendChild(tr);
+          });
+          table.appendChild(tbody);
+          scroll.appendChild(table);
+          els.agentsBody.appendChild(scroll);
+        }
+
+        function renderTrend(snapshot) {
+          var daily = snapshot.daily || [];
+          els.trendBody.innerHTML = '';
+          els.trendBody.className = '';
+
+          if (!daily.length) {
+            els.trendBody.className = 'state';
+            els.trendBody.textContent = '统计窗口内没有 Token 用量记录。';
+            return;
+          }
+
+          var max = daily.reduce(function (acc, item) {
+            return Math.max(acc, item.totalTokens || 0);
+          }, 0);
+          var chart = element('div', 'chart');
+          daily.forEach(function (item) {
+            var col = element('div', 'chart-col');
+            var fill = element('span');
+            fill.style.height = (max > 0 ? ((item.totalTokens || 0) / max) * 100 : 0) + '%';
+            fill.title = item.day + ' · ' + formatTokens(item.totalTokens) + ' tokens';
+            col.appendChild(fill);
+            chart.appendChild(col);
+          });
+          els.trendBody.appendChild(chart);
+
+          var labels = element('div', 'chart-labels');
+          labels.appendChild(element('span', null, daily[0].day));
+          labels.appendChild(element('span', null, daily[daily.length - 1].day));
+          els.trendBody.appendChild(labels);
+        }
+
+        function showError(message) {
+          els.kpis.hidden = true;
+          [els.quotaBody, els.agentsBody, els.trendBody].forEach(function (node) {
+            node.className = 'state error';
+            node.setAttribute('role', 'alert');
+            node.textContent = message;
+          });
+          els.subtitle.textContent = '读取失败';
+        }
+
+        function renderPanelQuota(snapshot) {
+          renderKpis(snapshot);
+          renderQuota(snapshot);
+          renderAgents(snapshot);
+          renderTrend(snapshot);
+          els.subtitle.textContent =
+            '数据读取于 ' + formatDate(snapshot.generatedAt) + ' · 统计窗口近 ' + snapshot.windowDays + ' 天';
+        }
+
+        function clearQuota() {
+          providers = null;
+          panelQuota = null;
+          els.kpis.hidden = true;
+          [els.clientsBody, els.quotaBody, els.agentsBody, els.trendBody].forEach(function (node) {
+            node.className = 'state';
+            node.setAttribute('role', 'status');
+            node.textContent = '在数据访问中启用读取后显示。';
+          });
+          els.subtitle.textContent = '查看各客户端剩余订阅额度和 MiniMax Code 本机用量。';
+          els.widgetBody.replaceChildren();
+          els.widgetFoot.textContent = '请在看板内启用额度读取。';
+          renderQuotaOrbs([]);
+        }
+
+        function loadQuota() {
+          quotaRequest ??= (async function () {
+            var response = await fetch('/api/quota', { headers: { accept: 'application/json' } });
+            if (!response.ok) throw new Error('HTTP ' + response.status);
+            var snapshot = await response.json();
+            if (!quotaEnabled) return;
+            panelQuota = snapshot;
+            if (mode === 'panel') renderPanelQuota(snapshot);
+          })().finally(function () { quotaRequest = undefined; });
+          return quotaRequest;
+        }
+
+        function renderVisibleProviders() {
+          if (!providers) return;
+          if (mode === 'window') renderWidget(providers);
+          else renderProviders(providers);
+        }
+
+        function loadProviders() {
+          providerRequest ??= (async function () {
+            var response = await fetch('/api/providers', { headers: { accept: 'application/json' } });
+            if (!response.ok) throw new Error('HTTP ' + response.status);
+            var snapshot = await response.json();
+            if (!quotaEnabled) return;
+            providers = snapshot;
+            renderVisibleProviders();
+          })().finally(function () { providerRequest = undefined; });
+          return providerRequest;
+        }
+
+        async function load() {
+          if (!quotaEnabled) return;
+          els.refresh.disabled = true;
+          els.refresh.textContent = '读取中…';
+          try {
+            await Promise.all([loadQuota(), loadProviders()]);
+          } catch (error) {
+            if (quotaEnabled && mode === 'panel') showError('读取额度数据失败：' + (error && error.message ? error.message : String(error)));
+          } finally {
+            els.refresh.disabled = !quotaEnabled;
+            els.refresh.textContent = '刷新';
+          }
+        }
+
+        /** The floating window only needs the client quotas, so it polls on its own. */
+        async function refreshVisible() {
+          if (document.hidden || !quotaEnabled) return;
+          lastRefreshAttempt = Date.now();
+          if (mode === 'window') {
+            try {
+              await loadProviders();
+            } catch (error) {
+              if (quotaEnabled) els.widgetFoot.textContent = '刷新失败：' + (error && error.message ? error.message : String(error));
+            }
+            return;
+          }
+          await load();
+        }
+
+        /** Keep the latest window settings reported by the host. */
+        function rememberWindow(state) {
+          var bounds = state && state.window;
+          windowAlwaysOnTop = !!bounds && bounds.alwaysOnTop === true;
+          if (bounds && Number.isFinite(bounds.x) && Number.isFinite(bounds.y)) {
+            windowPos = { x: bounds.x, y: bounds.y };
+          }
+          if (bounds && Number.isFinite(bounds.width) && Number.isFinite(bounds.height)) {
+            reportedWindowSize = { width: bounds.width, height: bounds.height };
+          }
+        }
+
+        /** Screen coordinates stay stable while the viewport moves. */
+        function startDrag(event) {
+          if (!windowHandle || mode !== 'window' || !windowPos || dragState || els.widgetDock.disabled) return;
+          if (event.button !== 0 || event.isPrimary === false) return;
+          var resizing = event.currentTarget === els.widgetResize;
+          var orb = event.currentTarget === els.widgetOrbs ? event.target.closest('.widget-orb') : null;
+          if (event.currentTarget === els.widgetOrbs && !orb) return;
+          if (orb) ignoreOrbClick = false;
+          if (resizing) els.widgetResize.focus({ preventScroll: true });
+          if (!resizing && !orb) {
+            // Check the controls even when the webview retargets the event.
+            if (event.target?.closest?.('.widget-actions')) return;
+            var actions = document.querySelector('.widget-actions');
+            var controls = actions.getBoundingClientRect();
+            if (
+              event.clientX >= controls.left &&
+              event.clientX <= controls.right &&
+              event.clientY >= controls.top &&
+              event.clientY <= controls.bottom
+            ) return;
+          }
+          var origin = { ...windowPos, ...widgetBounds() };
+          dragState = {
+            pointerId: event.pointerId,
+            pointerX: event.screenX,
+            pointerY: event.screenY,
+            layout: widgetLayout(),
+            resizing: resizing,
+            orb: orb,
+            origin: origin,
+            requested: origin,
+          };
+          var capture = orb || event.currentTarget;
+          if (capture.setPointerCapture) {
+            try {
+              capture.setPointerCapture(event.pointerId);
+            } catch (error) {
+              // The capture is a convenience; the move still works without it.
+            }
+          }
+          if (!orb) event.preventDefault();
+        }
+
+        function moveDrag(event) {
+          var gesture = dragState;
+          if (!gesture || gesture.finished || gesture.moving || event.pointerId !== gesture.pointerId) return;
+          var dx = event.screenX - gesture.pointerX;
+          var dy = event.screenY - gesture.pointerY;
+          if (gesture.requested === gesture.origin && Math.abs(dx) < 3 && Math.abs(dy) < 3) return;
+          if (!gesture.resizing) {
+            gesture.moving = true;
+            if (gesture.orb) {
+              ignoreOrbClick = true;
+              els.widget.dataset.orbDragging = 'true';
+            }
+            void startNativeMove(gesture, dx, dy);
+            return;
+          }
+          var bounds = { ...gesture.origin, ...clampWidgetSize(gesture.origin.width + dx, gesture.origin.height + dy) };
+          var previous = gesture.requested;
+          if (bounds.width === previous.width && bounds.height === previous.height) return;
+          gesture.requested = bounds;
+          gesture.pending = bounds;
+          scheduleResize(gesture);
+        }
+
+        async function requestNativeMove(payload) {
+          try {
+            var response = await fetch('/api/widget-settings/move', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify(payload),
+              keepalive: payload.action === 'stop',
+            });
+            return response.ok && (await response.json()).started === true;
+          } catch {
+            return false;
+          }
+        }
+
+        async function startNativeMove(gesture, dx, dy) {
+          var limit = function (offset) { return Math.max(-512, Math.min(512, Math.round(offset))); };
+          var started = await requestNativeMove({ dx: limit(dx), dy: limit(dy) });
+          if (started) {
+            nativePositionChanged = true;
+            if (gesture.finished) void refreshNativePosition();
+          } else if (dragState === gesture) {
+            els.widgetFoot.textContent = '窗口移动失败，请再试一次。';
+          }
+        }
+
+        function scheduleResize(gesture) {
+          if (gesture.scheduled) return;
+          gesture.scheduled = true;
+          window.requestAnimationFrame(function () { void flushResize(gesture); });
+        }
+
+        async function flushResize(gesture) {
+          var bounds = gesture.pending;
+          gesture.pending = null;
+          try {
+            if (bounds && mode === 'window') {
+              var patch = gesture.applied ? bounds : { ...bounds, resizable: true };
+              var state = await queueWindowWrite(function () { return windowHandle.update(patch); });
+              rememberAppliedBounds(state, bounds);
+              gesture.applied = bounds;
+            }
+          } catch {
+            els.widgetFoot.textContent = '窗口尺寸调整失败。';
+          }
+          gesture.scheduled = false;
+          if (gesture.pending) {
+            scheduleResize(gesture);
+          } else if (gesture.finished) {
+            finishDrag(gesture);
+            if (!gesture.applied || mode !== 'window') return;
+            void queueWindowWrite(function () { return windowHandle.update({ resizable: false }); })
+              .catch(function () {});
+            recordWidgetSize(gesture.layout, clampWidgetSize(gesture.applied.width, gesture.applied.height));
+          }
+        }
+
+        function endDrag(event) {
+          if (!dragState || dragState.finished || event.pointerId !== dragState.pointerId) return;
+          dragState.finished = true;
+          if (dragState.moving) {
+            if (event.type === 'pointercancel' || event.type === 'lostpointercapture') void requestNativeMove({ action: 'stop' });
+            void refreshNativePosition();
+          }
+          if (dragState.scheduled) return;
+          if (dragState.applied) scheduleResize(dragState);
+          else finishDrag(dragState);
+        }
+
+        function finishDrag(gesture) {
+          dragState = null;
+          if (!gesture.orb) return;
+          delete els.widget.dataset.orbDragging;
+          if (refreshOrbsAfterDrag && providers) {
+            refreshOrbsAfterDrag = false;
+            renderQuotaOrbs(providers.providers || []);
+          }
+        }
+
+        function applyMode(next) {
+          var previous = mode;
+          mode = next === 'window' ? 'window' : 'panel';
+          document.documentElement.dataset.mode = mode;
+          var floating = mode === 'window';
+          els.panel.hidden = floating;
+          els.widget.hidden = !floating;
+          els.float.hidden = floating || !windowHandle;
+          if (!floating) setAppearanceOpen(false);
+          if (previous !== mode) {
+            widgetLayoutApplied = null;
+            if (floating) {
+              void requestNativeMove({ action: 'warm' });
+              updateWidgetDensity();
+              adjustWidgetSize();
+            } else {
+              orbClipCount = undefined;
+              nativePositionChanged = false;
+              if (panelQuota) renderPanelQuota(panelQuota);
+            }
+            renderVisibleProviders();
+          }
+        }
+
+        async function syncMode() {
+          if (!windowHandle) {
+            applyMode('panel');
+            return;
+          }
+          try {
+            var state = await windowHandle.getState();
+            rememberWindow(state);
+            applyMode(state && state.mode ? state.mode : 'panel');
+          } catch (error) {
+            applyMode('panel');
+          }
+        }
+
+        function widgetLayout() {
+          return widgetCompact ? 'compact' : 'expanded';
+        }
+
+        function widgetBounds() {
+          return dockMinimized ? dockSize : widgetSizes[widgetLayout()];
+        }
+
+        function clampWidgetSize(width, height) {
+          return {
+            width: Math.max(320, Math.min(720, Math.round(width))),
+            height: Math.max(220, Math.min(640, Math.round(height))),
+          };
+        }
+
+        function widgetWorkArea() {
+          var display = window.screen;
+          if (!display || display.availWidth <= 0 || display.availHeight <= 0) return null;
+          var left = Number.isFinite(display.availLeft) ? display.availLeft : 0;
+          var top = Number.isFinite(display.availTop) ? display.availTop : 0;
+          return { left: left, top: top, right: left + display.availWidth, bottom: top + display.availHeight };
+        }
+
+        function fitWidgetToWorkArea(size, position, area) {
+          var gap = 12;
+          return {
+            ...size,
+            x: Math.round(Math.max(area.left, Math.min(position.x, area.right - size.width - gap))),
+            y: Math.round(Math.max(area.top, Math.min(position.y, area.bottom - size.height - gap))),
+          };
+        }
+
+        var dockSize = { width: 200, height: 200 };
+
+        function dockBounds(area = widgetWorkArea()) {
+          return area ? fitWidgetToWorkArea(dockSize, { x: area.right, y: area.bottom }, area) : dockSize;
+        }
+
+        function setDockMinimized(minimized) {
+          dockMinimized = minimized;
+          els.widget.dataset.docked = String(minimized);
+          els.widgetOrbs.hidden = !minimized;
+          if (minimized) setAppearanceOpen(false);
+        }
+
+        function updateWidgetDensity() {
+          var compact = widgetCompact || (!dockMinimized && (window.innerWidth <= 348 || window.innerHeight <= 248));
+          var value = String(compact);
+          if (els.widget.dataset.compact === value) return false;
+          els.widget.dataset.compact = value;
+          return true;
+        }
+
+        function queueWindowWrite(write) {
+          var task = windowWrite.then(function () {
+            if (mode === 'window') return write();
+          });
+          windowWrite = task.catch(function () {});
+          return task;
+        }
+
+        function updateOrbClip(count) {
+          if (orbClipCount === count) return orbClipWrite;
+          orbClipCount = count;
+          var task = orbClipWrite.catch(function () {}).then(async function () {
+            var response = await fetch('/api/widget-settings/clip', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ count: count }),
+            });
+            if (!response.ok) throw new Error('badge_clip_failed');
+          }).catch(function (error) {
+            if (orbClipCount === count) orbClipCount = undefined;
+            throw error;
+          });
+          orbClipWrite = task;
+          return task;
+        }
+
+        function rememberAppliedBounds(state, bounds) {
+          if (state?.window) rememberWindow(state);
+          else if (Number.isFinite(bounds.x) && Number.isFinite(bounds.y)) {
+            windowPos = { x: bounds.x, y: bounds.y };
+          }
+        }
+
+        async function refreshNativePosition() {
+          if (!nativePositionChanged || mode !== 'window') return;
+          try { rememberWindow(await windowHandle.getState()); }
+          catch { return; }
+          nativePositionChanged = false;
+        }
+
+        function applyWindowSize(bounds, onApplied) {
+          return queueWindowWrite(async function () {
+            var state = await windowHandle.update({ ...bounds, resizable: true });
+            rememberAppliedBounds(state, bounds);
+            if (onApplied) onApplied();
+            await windowHandle.update({ resizable: false });
+          });
+        }
+
+        function recordWidgetSize(layout, size) {
+          widgetSizes[layout] = size;
+          setDockMinimized(false);
+          void saveWidgetSettings({ size: { layout: layout, ...size }, dockMinimized: false }).catch(function () {
+            els.widgetFoot.textContent = '窗口尺寸未保存。';
+          });
+        }
+
+        function adjustWidgetSize() {
+          if (mode !== 'window' || !windowHandle || !widgetSettingsLoaded || widgetLayoutApplied === widgetCompact) return;
+          widgetLayoutApplied = widgetCompact;
+          // Windows' transparent Mini App frame can grow on move while resizable.
+          // Enable resizing only while applying a requested layout.
+          var alreadyDockSized = reportedWindowSize &&
+            Math.abs(reportedWindowSize.width - dockSize.width) <= 2 &&
+            Math.abs(reportedWindowSize.height - dockSize.height) <= 2;
+          var bounds = dockMinimized && !alreadyDockSized ? dockBounds() : widgetBounds();
+          void applyWindowSize(bounds).then(function () {
+            if (dockMinimized) return updateOrbClip(els.widgetOrbs.childElementCount);
+          }).catch(function () {
+            widgetLayoutApplied = null;
+            els.widgetFoot.textContent = '窗口尺寸调整失败。';
+          });
+        }
+
+        function applyWidgetSettings(settings) {
+          quotaEnabled = settings.quotaEnabled === true;
+          els.quotaEnabled.checked = quotaEnabled;
+          els.refresh.disabled = !quotaEnabled;
+          if (!quotaEnabled) clearQuota();
+          var nextPalette = settings.theme === 'light' ? 'light' : 'dark';
+          var nextCompact = settings.compact === true;
+          var changed = widgetCompact !== nextCompact || widgetPalette !== nextPalette;
+          if (!widgetSettingsLoaded) {
+            if (settings.sizes) widgetSizes = settings.sizes;
+            changed ||= dockMinimized !== (settings.dockMinimized === true);
+            setDockMinimized(settings.dockMinimized === true);
+          }
+          widgetSettingsLoaded = true;
+          widgetCompact = nextCompact;
+          widgetPalette = nextPalette;
+          changed = updateWidgetDensity() || changed;
+          els.widget.dataset.palette = widgetPalette;
+          els.widgetCompact.textContent = widgetCompact ? '展开' : '精简';
+          els.widgetCompact.setAttribute('aria-pressed', String(widgetCompact));
+          themeButtons.forEach(function (button) {
+            button.setAttribute('aria-pressed', String(button.dataset.widgetTheme === widgetPalette));
+          });
+          if (Number.isInteger(settings.opacity)) {
+            savedOpacity = settings.opacity;
+            els.widgetOpacity.value = String(savedOpacity);
+            previewOpacity(savedOpacity);
+          }
+          if (changed && providers && mode === 'window') renderWidget(providers);
+          adjustWidgetSize();
+        }
+
+        async function loadWidgetSettings() {
+          var sequence = ++settingsRequest;
+          try {
+            var response = await fetch('/api/widget-settings');
+            if (!response.ok) return;
+            var settings = await response.json();
+            if (sequence === settingsRequest) applyWidgetSettings(settings);
+            return settings;
+          } catch {
+            // The widget can still use its defaults when settings are unavailable.
+          }
+        }
+
+        function previewOpacity(value) {
+          els.widget.style.setProperty('--widget-opacity', String(value / 100));
+          els.widgetOpacityValue.value = value + '%';
+        }
+
+        function saveWidgetSettings(patch) {
+          settingsRequest += 1;
+          var write = settingsWrite.then(async function () {
+            var response = await fetch('/api/widget-settings', {
+              method: 'PUT',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify(patch),
+              keepalive: true,
+            });
+            if (!response.ok) throw new Error('save_failed');
+            applyWidgetSettings(await response.json());
+          });
+          settingsWrite = write.catch(function () {});
+          return write;
+        }
+
+        function setAppearanceOpen(open) {
+          els.widgetSettings.hidden = !open;
+          els.widgetAppearance.setAttribute('aria-expanded', String(open));
+        }
+
+        els.widgetAppearance.addEventListener('click', function () {
+          setAppearanceOpen(els.widgetSettings.hidden);
+        });
+
+        document.addEventListener('pointerdown', function (event) {
+          if (!els.widgetSettings.hidden &&
+              !els.widgetSettings.contains(event.target) &&
+              !els.widgetAppearance.contains(event.target)) {
+            setAppearanceOpen(false);
+          }
+        });
+
+        document.addEventListener('keydown', function (event) {
+          if (event.key === 'Escape' && !els.widgetSettings.hidden) {
+            setAppearanceOpen(false);
+            els.widgetAppearance.focus();
+            event.preventDefault();
+          }
+        });
+
+        themeButtons.forEach(function (button) {
+          button.addEventListener('click', function () {
+            void saveWidgetSettings({ theme: button.dataset.widgetTheme }).catch(function () {
+              els.widgetFoot.textContent = '配色未保存，请再试一次。';
+            });
+          });
+        });
+
+        els.widgetOpacity.addEventListener('input', function () {
+          previewOpacity(els.widgetOpacity.valueAsNumber);
+        });
+
+        els.widgetOpacity.addEventListener('change', async function () {
+          try {
+            await saveWidgetSettings({ opacity: els.widgetOpacity.valueAsNumber });
+          } catch {
+            els.widgetOpacity.value = String(savedOpacity);
+            previewOpacity(savedOpacity);
+            els.widgetFoot.textContent = '透明度未保存，请再试一次。';
+          }
+        });
+
+        els.widgetCompact.addEventListener('click', async function () {
+          els.widgetCompact.disabled = true;
+          try {
+            await saveWidgetSettings({ compact: !widgetCompact });
+          } catch {
+            els.widgetFoot.textContent = '窗口布局未保存，请再试一次。';
+          } finally {
+            els.widgetCompact.disabled = false;
+          }
+        });
+
+        async function toggleDockWindow() {
+          if (!windowHandle || mode !== 'window' || dragState || els.widgetDock.disabled) return;
+          var restoring = dockMinimized;
+          els.widgetDock.disabled = true;
+          els.widgetOrbs.inert = true;
+          try {
+            await refreshNativePosition();
+            var area = widgetWorkArea();
+            if (!area || !windowPos) throw new Error('window_position_unavailable');
+            var bounds = restoring ? fitWidgetToWorkArea(widgetSizes[widgetLayout()], windowPos, area) : dockBounds(area);
+            if (restoring) await updateOrbClip(0);
+            await applyWindowSize(bounds, function () {
+              setDockMinimized(!restoring);
+              updateWidgetDensity();
+              renderVisibleProviders();
+            });
+            if (!restoring) await updateOrbClip(els.widgetOrbs.childElementCount);
+            await saveWidgetSettings({ dockMinimized: dockMinimized }).catch(function () {
+              els.widgetFoot.textContent = '窗口停靠状态未保存。';
+            });
+          } catch {
+            els.widgetFoot.textContent = '窗口位置或尺寸调整失败。';
+          } finally {
+            els.widgetDock.disabled = false;
+            els.widgetOrbs.inert = false;
+          }
+        }
+
+        els.widgetDock.addEventListener('click', toggleDockWindow);
+        els.widgetOrbs.addEventListener('click', function (event) {
+          if (!event.target.closest('.widget-orb')) return;
+          var fromDrag = ignoreOrbClick && event.detail > 0;
+          ignoreOrbClick = false;
+          if (!fromDrag) void toggleDockWindow();
+        });
+        window.addEventListener('resize', function () {
+          if (mode === 'window' && updateWidgetDensity() && providers) renderWidget(providers);
+        });
+
+        els.refresh.addEventListener('click', function () {
+          void load();
+        });
+
+        els.quotaEnabled.addEventListener('change', async function () {
+          els.quotaEnabled.disabled = true;
+          els.accessError.hidden = true;
+          try {
+            await saveWidgetSettings({ quotaEnabled: els.quotaEnabled.checked });
+            if (quotaEnabled) {
+              await Promise.allSettled([quotaRequest, providerRequest]);
+              await refreshVisible();
+            }
+          } catch {
+            els.quotaEnabled.checked = quotaEnabled;
+            els.accessError.textContent = '无法保存数据访问设置，请重试。';
+            els.accessError.hidden = false;
+          } finally {
+            els.quotaEnabled.disabled = false;
+          }
+        });
+
+        els.float.addEventListener('click', function () {
+          if (!windowHandle) return;
+          // Changing the mode needs the gesture of this click.
+          windowHandle
+            .update({ mode: 'window' })
+            .then(function () {
+              return syncMode();
+            })
+            .catch(function (error) {
+              els.clientsNote.textContent =
+                '无法打开悬浮窗：' + (error && error.message ? error.message : String(error));
+            });
+        });
+
+        els.widgetClose.addEventListener('click', async function () {
+          if (!windowHandle || mode !== 'window' || els.widgetClose.disabled) return;
+          els.widgetClose.disabled = true;
+          var restoreTop = false;
+          try {
+            // Give the host confirmation space above the floating window.
+            if (windowAlwaysOnTop) {
+              await windowHandle.update({ alwaysOnTop: false });
+              restoreTop = true;
+            }
+            var state = await windowHandle.update({ mode: 'inline' });
+            if (state.mode === 'inline') restoreTop = false;
+            rememberWindow(state);
+            applyMode(state.mode);
+          } catch (error) {
+            els.widgetFoot.textContent = '收回窗口失败，请再点一次 ×。';
+          } finally {
+            if (restoreTop) {
+              try {
+                await windowHandle.update({ alwaysOnTop: true });
+              } catch (error) {
+                els.widgetFoot.textContent = '未能恢复窗口置顶。';
+              }
+            }
+            els.widgetClose.disabled = false;
+          }
+        });
+
+        [document.querySelector('.widget-head'), els.widgetResize, els.widgetOrbs].forEach(function (element) {
+          element.addEventListener('pointerdown', startDrag);
+          element.addEventListener('pointermove', moveDrag);
+          element.addEventListener('pointerup', endDrag);
+          element.addEventListener('pointercancel', endDrag);
+          element.addEventListener('lostpointercapture', endDrag);
+        });
+
+        els.widgetResize.addEventListener('keydown', function (event) {
+          var offsets = { ArrowLeft: [-16, 0], ArrowRight: [16, 0], ArrowUp: [0, -16], ArrowDown: [0, 16] };
+          if (!Object.hasOwn(offsets, event.key) || dragState || mode !== 'window' || els.widgetDock.disabled) return;
+          event.preventDefault();
+          var layout = widgetLayout();
+          var current = widgetBounds();
+          var offset = offsets[event.key];
+          var size = clampWidgetSize(current.width + offset[0], current.height + offset[1]);
+          if (size.width === current.width && size.height === current.height) return;
+          widgetSizes[layout] = size;
+          void applyWindowSize(size).then(function () {
+            if (widgetSizes[layout] === size) recordWidgetSize(layout, size);
+          }).catch(function () {
+            if (widgetSizes[layout] === size) widgetSizes[layout] = current;
+            els.widgetFoot.textContent = '窗口尺寸调整失败。';
+          });
+        });
+
+        if (windowHandle && typeof windowHandle.onDidChangeState === 'function') {
+          windowHandle.onDidChangeState(function (state) {
+            rememberWindow(state);
+            applyMode(state && state.mode ? state.mode : 'panel');
+          });
+        }
+
+        clearQuota();
+        void Promise.all([loadWidgetSettings(), syncMode()]).then(function () {
+          els.quotaEnabled.disabled = false;
+          return refreshVisible();
+        });
+
+        window.setInterval(function () {
+          void refreshVisible();
+        }, REFRESH_INTERVAL_MS);
+        document.addEventListener('visibilitychange', function () {
+          if (!document.hidden && Date.now() - lastRefreshAttempt >= REFRESH_INTERVAL_MS) {
+            void refreshVisible();
+          }
+        });
+      })();
+    </script>
+  </body>
+</html>
