@@ -63,12 +63,16 @@ section). Restart MiniMax Code, then open the Mini App listed as 仓库透视 (t
   local repositories, including re-analysis; every tab; every code-map colouring, size, and time
   option, drilling in and out with the mouse and the keyboard; the ⌘K search; the Markdown export;
   light and dark themes. No console errors or failed requests.
-- Windows 11 Pro (build 26300) with Git 2.56.1 and Node 26.14.0: the package copies from the repository
-  directory into the plugins folder, `npm run check` reports the package as OK there, and the package
-  tests pass 17/17. MiniMax Code was not restarted on that machine, so the English interface was not
-  walked there.
+- Windows 11 Pro (build 26300) with Git 2.56.1 and Node 26.14.0, in MiniMax Code 3.1.21.235: the
+  package installs from the repository directory, `npm run check` reports the package as OK there, and
+  the package tests pass 17/17. Both interfaces were walked on that machine: the language control
+  switches the whole interface, the English interface shows `(root)` in the New files list and in the
+  contributors' Top directories column with no Chinese left on any of the six views, an error message
+  is in English, switching back to Chinese shows `（根目录）` in the same two places, the choice
+  survives a reload, and the console and network are clean.
 - Not exercised: the append into the conversation input, which asks the Host for confirmation;
-  `prefers-reduced-motion`; Linux. The Chinese and English interfaces were both checked in
+  `prefers-reduced-motion`; the pop-out window on Windows, which is a Host panel control and has to
+  be clicked by a human; Linux. The Chinese and English interfaces were both checked in
   MiniMax Code on a local build: the landing page, the keyboard shortcut list, the local repository
   scan, both themes, and a full analysis of a local repository read in each language, including the
   language button and the choice surviving a reload. The Overview, Code Map, Contributors and Rhythm
