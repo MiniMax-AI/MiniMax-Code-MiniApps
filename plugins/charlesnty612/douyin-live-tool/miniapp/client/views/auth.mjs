@@ -28,6 +28,15 @@
     setError('auth-error', '请先完成授权并连接中控台：达人（巨量百应）或抖店商家');
     return null;
   }
+  // 落盘回执提示：登录态没写进本机时，必须说清「重启后要重新扫码 + 原因 + 怎么办」。
+  // 只报一句「连接失败」会让用户以为下次还能自动恢复，实际只能再扫一次码。
+  function persistWarning(data) {
+    const dir = (data && data.persistDir) || '本机登录态目录';
+    const reason = (data && data.persistReason) || '未知原因';
+    return '登录态没能写入本机：' + reason + '。重启或重新打开 Mini App 后需要重新扫码授权。' +
+      '处理：检查 ' + dir + ' 的写权限与磁盘空间，关闭可能锁定该目录的杀毒/同步软件后重新连接；' +
+      '仍不行就在「授权登录」点「清除本机登录数据」后重新授权。';
+  }
   function identityLabel(k) {
     return (IDENTITY_META[k] && IDENTITY_META[k].fullLabel) || '未选择身份';
   }
@@ -230,6 +239,8 @@
       activeAccountId = d.data?.accountId || target;
       currentAuthorizeUrl = d.data?.authorizeUrl || null;
       setStatus('auth-status', `${identityLabel(activeIdentity)}授权成功：${d.data?.name || '抖音账号'}（账号 ${activeAccountId}）。请点「连接中控台」`);
+      // 授权正是写 cookie 的时刻：这里没落盘就等于下次必须重扫，当场说清
+      if (d.data && d.data.persisted === false) setError('auth-error', persistWarning(d.data));
     } finally {
       pendingIdentity = null;
       pendingAccountId = null;
@@ -302,6 +313,11 @@
     renderIdentityState();
     setStatus('auth-status', (d.data?.already ? '已连接（无需重复连接）' : '已连接') +
       `${identityLabel(activeIdentity)}：${d.data?.name || '抖音账号'}（账号 ${activeAccountId}）`, 'ok');
+    // 连上了但没存住：会话仍可用，但必须当场告诉用户重启后要重扫，并给出处置办法
+    if (d.data && d.data.persisted === false) {
+      setError('auth-error', persistWarning(d.data));
+      setStatus('auth-status', '已连接，但登录态没能写入本机：重启后需要重新扫码授权', 'warn');
+    }
   };
   $('btn-disconnect').onclick = async () => {
     setError('auth-error', '');
