@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>显微图比例尺工作台</title>
+    <link rel="stylesheet" id="theme-css" href="styles.css" />
+    <script>
+      // Resolve assets relative to the page directory so the app also works
+      // when the Host serves it behind a path prefix.
+      (function () {
+        var base = window.location.pathname.replace(/[^/]*$/, '');
+        document.getElementById('theme-css').href = base + 'styles.css';
+      })();
+    </script>
+  </head>
+  <body>
+    <header class="app-header">
+      <div class="app-header__text">
+        <h1>显微图比例尺工作台</h1>
+        <p>读取图像元数据样本，按倍率与像素尺寸计算比例尺长度，为每张图叠加纯白无文字标尺，并导出处理副本与 PPT。</p>
+      </div>
+      <div class="app-header__status">
+        <span id="env-badge" class="badge badge--muted" role="status">正在检测本机图像处理环境…</span>
+      </div>
+    </header>
+
+    <main>
+      <section class="card" aria-labelledby="step-folder-title">
+        <h2 id="step-folder-title" class="card__title"><span class="step-index">1</span>选择图像文件夹</h2>
+        <div class="field-row">
+          <label class="field field--grow" for="folder-input">
+            <span class="field__label">文件夹绝对路径</span>
+            <input id="folder-input" type="text" inputmode="text" spellcheck="false"
+                   placeholder="例如 D:\20261121" autocomplete="off" />
+          </label>
+          <button id="pick-folder" type="button" class="button button--secondary">浏览…</button>
+          <button id="scan" type="button" class="button button--primary">扫描图像</button>
+        </div>
+        <div class="field-row field-row--tight">
+          <label class="checkbox">
+            <input id="recursive" type="checkbox" />
+            <span>包含子文件夹</span>
+          </label>
+          <p class="hint" id="folder-hint">只读取所选文件夹内的图像文件，不会修改原图。</p>
+        </div>
+        <p class="status" id="folder-status" role="status"></p>
+      </section>
+
+      <section class="card" aria-labelledby="step-consent-title">
+        <h2 id="step-consent-title" class="card__title"><span class="step-index">2</span>操作授权</h2>
+        <p class="hint">以下三项需逐项确认后，相应操作才会被允许执行。</p>
+        <div class="consent-list">
+          <label class="checkbox">
+            <input id="consent-read" type="checkbox" />
+            <span>允许读取本地图像元数据（OME-XML / Olympus SIS 标签）</span>
+          </label>
+          <label class="checkbox">
+            <input id="consent-write" type="checkbox" />
+            <span>允许写入导出目录（保存叠加标尺后的图像副本）</span>
+          </label>
+          <label class="checkbox">
+            <input id="consent-pptx" type="checkbox" />
+            <span>允许创建演示文稿（.pptx）</span>
+          </label>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="step-sample-title">
+        <h2 id="step-sample-title" class="card__title"><span class="step-index">3</span>元数据样本</h2>
+        <p class="hint">
+          在下方清单中为参数正确的一张图点击「设为样本」。样本提供各图使用的像素尺寸与倍率基准。
+        </p>
+        <div id="sample-panel" class="sample-panel">
+          <p class="empty">尚未指定样本图像。</p>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="step-bar-title">
+        <h2 id="step-bar-title" class="card__title"><span class="step-index">4</span>比例尺与输出设置</h2>
+        <div class="grid">
+          <label class="field" for="bar-length">
+            <span class="field__label">标尺长度（µm）</span>
+            <input id="bar-length" type="number" min="0" step="1" value="500" />
+          </label>
+          <label class="field" for="bar-mode">
+            <span class="field__label">长度模式</span>
+            <select id="bar-mode">
+              <option value="fixed">统一物理长度</option>
+              <option value="auto">自动取整（1-2-5）</option>
+            </select>
+          </label>
+          <label class="field" for="bar-corner">
+            <span class="field__label">标尺位置</span>
+            <select id="bar-corner">
+              <option value="br">右下角</option>
+              <option value="bl">左下角</option>
+              <option value="tr">右上角</option>
+              <option value="tl">左上角</option>
+            </select>
+          </label>
+          <label class="field" for="bar-thickness">
+            <span class="field__label">标尺粗细（占图宽 %）</span>
+            <input id="bar-thickness" type="number" min="0.1" max="2" step="0.05" value="0.35" />
+          </label>
+          <label class="field" for="bar-margin">
+            <span class="field__label">边距（占图宽 %）</span>
+            <input id="bar-margin" type="number" min="0.2" max="10" step="0.1" value="3" />
+          </label>
+          <label class="field" for="output-format">
+            <span class="field__label">导出图像格式</span>
+            <select id="output-format">
+              <option value="png">PNG（无损）</option>
+              <option value="jpg">JPEG（体积小）</option>
+            </select>
+          </label>
+          <label class="field" for="missing-policy">
+            <span class="field__label">元数据缺失时</span>
+            <select id="missing-policy">
+              <option value="inherit">继承样本参数</option>
+              <option value="manual">要求人工确认</option>
+            </select>
+          </label>
+          <label class="field" for="export-dir">
+            <span class="field__label">导出目录</span>
+            <input id="export-dir" type="text" spellcheck="false" placeholder="默认在源文件夹下新建「带标尺输出」" />
+          </label>
+        </div>
+        <p class="hint" style="margin-top: 12px">
+          「统一物理长度」：各图使用相同的 µm 长度，像素长度随 µm/px 而变；「自动取整」：按 1-2-5 系列为每张图就近取整，视觉长度更一致。
+        </p>
+        <div class="field-row field-row--tight">
+          <label class="checkbox">
+            <input id="pptx-enabled" type="checkbox" checked />
+            <span>生成 PPT（按文件名排序）</span>
+          </label>          <label class="checkbox">
+            <input id="pptx-title" type="checkbox" checked />
+            <span>PPT 含标题页</span>
+          </label>
+          <label class="checkbox">
+            <input id="pptx-pagenum" type="checkbox" checked />
+            <span>PPT 显示页码</span>
+          </label>
+          <label class="checkbox">
+            <input id="bar-outline" type="checkbox" checked />
+            <span>标尺加深色细描边</span>
+          </label>
+        </div>
+        <p class="status" id="settings-status" role="status"></p>
+      </section>
+
+      <section class="card" aria-labelledby="step-images-title">
+        <h2 id="step-images-title" class="card__title"><span class="step-index">5</span>图像清单</h2>
+        <div class="table-toolbar">
+          <button id="apply-sample-all" type="button" class="button button--secondary" disabled>
+            全部使用样本参数
+          </button>
+          <span id="image-count" class="hint">尚未扫描</span>
+        </div>
+        <div class="table-scroll">
+          <table id="image-table">
+            <caption class="visually-hidden">图像元数据与比例尺计算结果</caption>
+            <thead>
+              <tr>
+                <th scope="col">纳入</th>
+                <th scope="col">文件名</th>
+                <th scope="col">尺寸</th>
+                <th scope="col">自身 µm/px</th>
+                <th scope="col">倍率</th>
+                <th scope="col">采用 µm/px</th>
+                <th scope="col">标尺</th>
+                <th scope="col">状态</th>
+                <th scope="col">样本</th>
+              </tr>
+            </thead>
+            <tbody id="image-body">
+              <tr class="table-empty">
+                <td colspan="9">扫描后在此列出每一张图像的元数据与标尺计算结果。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div id="preview-panel" class="preview-panel" hidden>
+          <div class="preview-panel__head">
+            <h3 id="preview-title">预览</h3>
+            <button id="preview-close" type="button" class="button button--ghost" aria-label="关闭预览">关闭</button>
+          </div>
+          <img id="preview-image" alt="叠加比例尺后的图像预览" />
+          <p id="preview-caption" class="hint"></p>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="step-export-title">
+        <h2 id="step-export-title" class="card__title"><span class="step-index">6</span>导出</h2>
+        <div class="field-row">
+          <button id="export" type="button" class="button button--primary">开始处理并生成 PPT</button>
+          <button id="open-export" type="button" class="button button--secondary" disabled>打开导出目录</button>
+          <span id="export-progress" class="status" role="status"></span>
+        </div>
+        <div id="export-result" class="result" hidden>
+          <h3>处理结果</h3>
+          <ul id="export-list" class="result-list"></ul>
+        </div>
+      </section>
+    </main>
+
+    <footer class="app-footer">
+      <p>原图不会被修改。所有产物写入导出目录，PPT 按文件名自然顺序排列。</p>
+    </footer>
+
+    <script type="module" src="app.js"></script>
+  </body>
+</html>
