@@ -150,6 +150,7 @@ a silently dead channel, so the config shape has to be changed in **three** plac
 | Rust (`daemon/rust`) | **25/25** |
 | Python decision unit tests | **20/20** |
 | Mini App (`tests/`) | **102/102** |
+| Mini App start lifecycle (`tests/start-lifecycle.test.mjs`) | **6/6** |
 | Three-way parity | **19/19** |
 | Upstream `npm run validate` | **OK** for this plugin (0 errors, 0 warnings); `repository: OK` |
 | Upstream `npm test` | 69/69 |
@@ -160,6 +161,13 @@ a typo in the dashboard's data layer made the whole snapshot throw, so the panel
 (quota, decision, cards) was **completely broken**, while the unit tests kept passing
 because they only cover the pure `decide()` function. The data layer itself was never
 executed. The guard makes that class of error fail loudly.
+
+A second Mini App test (`tests/start-lifecycle.test.mjs`) starts the plugin for real: it
+calls `start(context)` and requires it to resolve, to listen, and to dispose. It exists
+because no test ever called `start()`, so nothing noticed that its first statement
+assigned to `hostLogger` — an identifier the module never declared. An ES module is
+strict, so that assignment threw a `ReferenceError` and the Host could not load this
+plugin at all.
 
 ## What v1.x used to do
 
