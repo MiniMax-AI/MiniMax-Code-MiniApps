@@ -179,8 +179,9 @@ export function createObstacleGuard(page, handlers, options = {}) {
       // 点击前最后一次校验：超时取消或页面已关，绝不发迟到点击
       if (aborted() || isDead(target)) return 'none';
 
-      await handle.dispatchEvent('click');
+      // 点击前先写冷却：慢点击触发超时并提前释放 inFlight 时，防止下一轮重入对同一弹窗重复点击
       recentDismissed.set(descriptor.key, Date.now());
+      await handle.dispatchEvent('click');
       logger.info('[遮罩拦截] 已关闭 ' + truncate(modalText || descriptor.key));
       return 'dismissed';
     }

@@ -481,7 +481,8 @@ export async function removeGoods(page, ids, { signal, logger, itemFinder, actio
     targets.set(id, t);
     statusById.set(id, { id, status: 'pending' });
   }
-  const toRemove = [...targets.keys()];
+  // 按 seq 降序移出：先移大序号，避免移出前面商品后后续卡片序号前移导致错位/找不到
+  const toRemove = [...targets.keys()].sort((a, b) => (targets.get(b)?.seq ?? 0) - (targets.get(a)?.seq ?? 0));
   if (!toRemove.length) {
     return ok({ items: inputIds.map(i => statusById.get(i)), currentLiveIds: liveItems.map(i => String(i.promotionId ?? i.id)) });
   }
