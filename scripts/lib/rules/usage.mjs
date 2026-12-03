@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { createContext, Script } from 'node:vm';
+import { Script } from 'node:vm';
 
 import { BROWSER_PERMISSION_GATE_VERSION, MINIAPP_API_VERSION } from '../contract.mjs';
 import { collectPayloadFiles, pathExists, readText } from '../fs.mjs';
@@ -211,10 +211,13 @@ async function resolveClientScriptSrc(packageDir, clientRoots, htmlRelativePath,
   return undefined;
 }
 
-// Exercises V8's own GlobalDeclarationInstantiation against a non-configurable read-only `miniapp`
-// global, then throws before statement #1 of `code` ever executes: top-level `const`, `let`,
-// `class`, and `function` named `miniapp` fail (as on Electron's preload), while `var miniapp` and
-// inner-scope bindings succeed.
+const EXPR_BEFORE_FUNCTION = new Set(['=', '(', '[', ',', ':', '?', '!', '~', '+', '-', '*', '%', '&', '|', '^', '<', '>', 'return', 'throw', 'typeof', 'void', 'delete', 'new', 'await', 'yield', 'in', 'of', 'instanceof']);
+
+// Pure parse-time check (never executes plugin code, and works identically across Node 22+ V8 versions):
+// 1. `;var miniapp;` fails at parse time for any top-level `const` / `let` / `class` binding named `miniapp`.
+// 2. `;const miniapp = 0;` fails only for top-level `var` or `function` bindings; `hasTopLevelFunctionDeclaration`
+//    then separates top-level `function miniapp` declarations (which fail on Electron's non-configurable global)
+//    from `var miniapp` and named function expressions (`const x = function miniapp() {}`).
 function declaresTopLevelMiniapp(code) {
   if (!/\bminiapp\b/u.test(code)) return false;
   try {
@@ -222,16 +225,61 @@ function declaresTopLevelMiniapp(code) {
   } catch {
     return false;
   }
-  const stop = {};
-  const context = createContext({ __stop: stop });
-  Object.defineProperty(context, 'miniapp', { value: {}, writable: false, configurable: false });
   const body = code.replace(/^#!.*\r?\n/u, '');
   try {
-    new Script(`throw __stop;\n${body}`).runInContext(context);
-    return false;
-  } catch (error) {
-    return error !== stop;
+    new Script(`${body}\n;var miniapp;`);
+  } catch {
+    return true;
   }
+  try {
+    new Script(`${body}\n;const miniapp = 0;`);
+    return false;
+  } catch {
+    return hasTopLevelFunctionDeclaration(stripCommentsAndRegexes(body));
+  }
+}
+
+function hasTopLevelFunctionDeclaration(stripped) {
+  let depth = 0;
+  let prevToken = '';
+  for (let index = 0; index < stripped.length; index += 1) {
+    const char = stripped[index];
+    if (/\s/u.test(char)) continue;
+    if (char === '"' || char === "'") {
+      const end = quotedEnd(stripped, index);
+      if (end === -1) break;
+      index = end;
+      prevToken = 'lit';
+    } else if (char === '`') {
+      for (index += 1; index < stripped.length; index += 1) {
+        if (stripped[index] === '\\') index += 1;
+        else if (stripped[index] === '`') break;
+        else if (stripped[index] === '$' && stripped[index + 1] === '{') {
+          depth += 1;
+          index += 1;
+        }
+      }
+      prevToken = 'lit';
+    } else if (char === '{' || char === '(' || char === '[') {
+      depth += 1;
+      prevToken = char;
+    } else if (char === '}' || char === ')' || char === ']') {
+      depth = Math.max(0, depth - 1);
+      prevToken = char;
+    } else if (/[A-Za-z0-9_$]/u.test(char)) {
+      let end = index;
+      while (/[A-Za-z0-9_$]/u.test(stripped[end + 1] ?? '')) end += 1;
+      const word = stripped.slice(index, end + 1);
+      if (depth === 0 && word === 'function' && !EXPR_BEFORE_FUNCTION.has(prevToken)) {
+        if (/^\s*\*?\s*miniapp\b/u.test(stripped.slice(end + 1))) return true;
+      }
+      if (word !== 'async') prevToken = word;
+      index = end;
+    } else {
+      prevToken = char;
+    }
+  }
+  return false;
 }
 
 function reportGlobalMiniapp(report, relativePath) {

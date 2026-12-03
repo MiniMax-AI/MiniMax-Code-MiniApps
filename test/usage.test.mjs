@@ -254,6 +254,7 @@ test('usage: classic scripts declaring a top-level miniapp binding are errors; m
     '<script type="module">const miniapp = window.miniapp;</script>\n',
     '<script>var miniapp = window.miniapp;</script>\n',
     '<script>"use strict";\nvar miniapp;</script>\n',
+    '<script>var miniapp = window.miniapp; const fn = function miniapp() {};</script>\n',
     '<script>(function () { const re = /\\}/; const miniapp = window.miniapp; })();</script>\n',
     '<script>function init() { const miniapp = window.miniapp; }</script>\n',
     '<script type="application/json">{"miniapp": true}</script>\n',
