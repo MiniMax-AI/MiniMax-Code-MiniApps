@@ -10,6 +10,7 @@
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
+import { loadClientSource } from './lib/client-source.mjs';
 import { DouyinDomain } from './lib/domain.mjs';
 import { isOk } from './lib/result.mjs';
 
@@ -137,11 +138,10 @@ export async function start(context) {
   };
 
   const clientHtml = await readFile(join(context.pluginRoot, 'miniapp/client/index.html'));
-  // 前端已按能力拆成 api.mjs + views/*.mjs + 瘦入口 app.js；拼装顺序由 miniapp/client/parts.json 统一登记，
-  // server 与 tests/_client-source.mjs 共读同一份清单，消除两处顺序表漂移。
+  // 前端已按能力拆成 api.mjs + views/*.mjs + 瘦入口 app.js；拼装顺序由 miniapp/client/parts.json 统一登记。
+  // 拼接实现收口到 lib/client-source.mjs，server 与 tests/_client-source.mjs 共用，消除两处实现漂移。
   // 对浏览器 URL（/app.js）与行为零变更；登记守卫见 tests/client-parts.test.mjs。
-  const CLIENT_PARTS = JSON.parse(await readFile(join(context.pluginRoot, 'miniapp/client/parts.json'), 'utf8'));
-  const clientJs = (await Promise.all(CLIENT_PARTS.map(f => readFile(join(context.pluginRoot, 'miniapp/client', f))))).join('');
+  const clientJs = loadClientSource(join(context.pluginRoot, 'miniapp/client'));
   const clientCss = await readFile(join(context.pluginRoot, 'miniapp/client/app.css'));
 
   async function handle(req, res) {

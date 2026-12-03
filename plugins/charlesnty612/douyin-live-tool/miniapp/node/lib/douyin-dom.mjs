@@ -61,7 +61,7 @@ const sleep = (ms, signal) => new Promise((resolve, reject) => {
 const sleepOk = async (ms, signal) => { try { await sleep(ms, signal); return ok(true); } catch (e) { return isAbort(e) ? fail(Abort()) : fail(e); } };
 const abortable = (promise, signal) => {
   if (!signal) return promise;
-  if (signal.aborted) return Promise.reject(Abort());
+  if (signal.aborted) { Promise.resolve(promise).catch(() => {}); return Promise.reject(Abort()); }
   return new Promise((resolve, reject) => {
     const onAbort = () => reject(Abort());
     signal.addEventListener('abort', onAbort, { once: true });
