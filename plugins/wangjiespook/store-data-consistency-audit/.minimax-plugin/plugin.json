@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "store-data-consistency-audit",
+  "displayName": "门店数据一致性体检台",
+  "version": "1.0.0",
+  "description": "Offline consistency checker for store, membership, identity and product-publication tables. Reports duplicate stores, zero-member stores, role conflicts, empty filters and mismatched publish scopes with correction suggestions for manual review.",
+  "author": "wangjiespook",
+  "icon": "icon.png",
+  "category": "Business",
+  "exampleQueries": [
+    "Import four exported tables and find duplicate stores and zero-member stores",
+    "Diagnose role conflicts in store memberships and suggest fixes for manual review",
+    "Check whether a product-template publish scope matches store membership"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}

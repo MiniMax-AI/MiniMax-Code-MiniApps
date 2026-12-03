@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>门店数据一致性体检台</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="page">
+      <header class="page-head">
+        <div class="head-text">
+          <p class="eyebrow">门店盘点系统 · 离线诊断</p>
+          <h1>门店数据一致性体检台</h1>
+          <p class="lede">
+            导入门店、成员关系、经营身份、商品发布记录四张表，自动查出重复门店、有关联却显示零成员、角色冲突、筛选无结果与发布范围不一致的问题，并给出待人工确认的修正建议。
+            <strong>只做离线诊断，不改动原系统任何数据。</strong>
+          </p>
+        </div>
+        <div class="head-actions">
+          <button type="button" class="btn" id="btn-sample">载入示例数据</button>
+          <button type="button" class="btn" id="btn-export-csv">导出 CSV</button>
+          <button type="button" class="btn" id="btn-export-md">导出 Markdown</button>
+          <button type="button" class="btn btn-primary" id="btn-run">开始诊断</button>
+        </div>
+      </header>
+
+      <div class="notice" role="note">
+        <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5 15 14H1L8 1.5Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M8 6v4M8 11.6v.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+        <span>本工具只读取你导入的表格并生成诊断建议，不会连接、写入或修改盘点系统。每条结论都需人工确认后再决定是否处理。</span>
+      </div>
+
+      <section class="section" aria-labelledby="h-input">
+        <div class="section-head">
+          <h2 id="h-input">1 · 导入数据</h2>
+          <p class="section-desc">从盘点系统导出 CSV / Excel 后上传，或直接粘贴表格内容。字段会自动识别，也可手动调整。</p>
+        </div>
+        <div class="table-grid" id="table-grid"></div>
+      </section>
+
+      <section class="section" aria-labelledby="h-result">
+        <div class="section-head">
+          <h2 id="h-result">2 · 诊断结果</h2>
+          <p class="section-desc" id="result-desc">导入数据后点击右上角「开始诊断」。</p>
+        </div>
+
+        <div class="kpi-row" id="kpi-row" hidden></div>
+
+        <div class="toolbar" id="toolbar" hidden>
+          <div class="filters" role="group" aria-label="问题筛选">
+            <label class="filter">
+              <span>类别</span>
+              <select id="filter-category"><option value="">全部</option></select>
+            </label>
+            <label class="filter">
+              <span>严重度</span>
+              <select id="filter-severity">
+                <option value="">全部</option>
+                <option value="high">高</option>
+                <option value="medium">中</option>
+                <option value="low">低</option>
+              </select>
+            </label>
+            <label class="filter">
+              <span>确认状态</span>
+              <select id="filter-status">
+                <option value="">全部</option>
+                <option value="pending">待人工确认</option>
+                <option value="accepted">已确认需修正</option>
+                <option value="ignored">已确认无需处理</option>
+              </select>
+            </label>
+            <label class="filter filter-grow">
+              <span>搜索</span>
+              <input type="search" id="filter-keyword" placeholder="门店名、账号或问题标题" />
+            </label>
+          </div>
+          <p class="result-count" id="result-count" role="status"></p>
+        </div>
+
+        <div id="issue-list" class="issue-list" aria-live="polite"></div>
+      </section>
+
+      <footer class="page-foot">
+        <p>判定口径：店长（归属门店）唯一归属一家门店；老板（名下门店）与合伙人（参与门店）可挂多家门店；同一账号在不同门店可以是不同身份。</p>
+      </footer>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+    <script src="/app.js"></script>
+  </body>
+</html>
