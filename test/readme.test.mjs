@@ -70,6 +70,9 @@ test('readme: each feature names the first release with installers for both plat
     [['agentAccess.session.read', 'toolAccess', 'deviceAccess', 'engines'], '3.1.6', ['3.1.4-preview.4773', '3.1.5']],
     [['deviceAccess.camera', 'deviceAccess.notifications'], '3.1.9', ['3.1.8']],
     [['hostAccess'], '3.1.11', ['3.1.10', '3.1.11-preview.4900']],
+    [['surface.widget'], '3.1.15', ['3.1.14']],
+    [['fileHandlers'], '3.1.18', ['3.1.17']],
+    [['permissions'], '3.1.20', ['3.1.19', '3.1.20-preview.1']],
   ];
   for (const [features, minimum, tooOld] of cases) {
     for (const feature of features) {

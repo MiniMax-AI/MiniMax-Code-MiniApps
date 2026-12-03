@@ -41,7 +41,8 @@ export async function validatePackage(packageDir, { requireLowercaseAuthor = tru
   await checkNode(report, { packageDir: dir, entry: resolved.entry, nodeRoots: resolved.nodeRoots });
   await checkAccessUsage(report, {
     packageDir: dir,
-    roots: [...resolved.clientRoots, ...resolved.nodeRoots],
+    clientRoots: resolved.clientRoots,
+    nodeRoots: resolved.nodeRoots,
     access: resolved.access,
     minimum: requiredHostVersion(features, resolved.engines),
   });

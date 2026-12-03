@@ -96,3 +96,20 @@ test('package: an engines bound decides the minimum version for both the README 
   const [readme] = diagnostics.filter((d) => d.code === 'README_MIN_VERSION_MISSING');
   assert.match(readme.message, /MiniMax Code 3\.2\.0/u);
 });
+
+test('package: a 3.1.20 package with permissions, engines, and window.miniapp passes cleanly', async () => {
+  const root = await makeTmpRoot();
+  const { dir } = await copyExample(root);
+  await editJson(path.join(dir, 'miniapp', 'miniapp.json'), (m) => ({
+    ...m,
+    permissions: { agent: ['run'], session: ['read'] },
+    engines: { mcode: '>=3.1.20' },
+  }));
+  await writeFile(
+    path.join(dir, 'miniapp', 'client', 'app.js'),
+    'export const go = async () => { await window.miniapp.agent.list(); return window.miniapp.session.list(); };\n',
+  );
+  const readme = path.join(dir, 'README.md');
+  await writeFile(readme, (await readFile(readme, 'utf8')).replace('MiniMax Code 3.0.73', 'MiniMax Code 3.1.20'));
+  assert.deepEqual(await validatePackage(dir), []);
+});
