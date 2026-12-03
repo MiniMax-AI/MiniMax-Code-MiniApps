@@ -10,7 +10,7 @@ import { createObstacleGuard, OBSTACLE_SELECTORS } from '../obstacle.mjs';
     const key = this.sessionKey(identity, accountId);
     let g = this.obstacleGuards.get(key);
     // 页面被替换（重连换页 / 授权换标签）：先停旧守卫再按新页重建，
-    // 绝不出现「旧守卫靠 getter 漂移 + 新建守卫」两个守卫同时点同一引导（P1-2）。
+    // 绝不出现「旧守卫靠 getter 漂移 + 新建守卫」两个守卫同时点同一引导。
     if (g && g.boundPage !== page) {
       try { g.stop(); } catch {}
       g = null;

@@ -113,7 +113,7 @@ async function connectOnce(page, signal, { timeoutMs, identity, def, selectors }
   }
   let hit = null;
   try {
-    // 有界等待：登录页或中控台元素任一命中即就绪（P1-10）。
+    // 有界等待：登录页或中控台元素任一命中即就绪。
     // 用 Promise.any：单支瞬时失败（SPA 导航销毁上下文等）不再短路成超时，
     // 只有所有候选都失败才报 ConnectTimeout；每支套 abortable，取消立即结束而不等满 timeoutMs。
     const loginWait = abortable(

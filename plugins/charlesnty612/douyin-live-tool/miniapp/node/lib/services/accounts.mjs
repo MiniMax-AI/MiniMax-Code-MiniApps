@@ -150,12 +150,12 @@ const TASK_LABELS = { popup: '商品讲解', comment: '自动发言', listener: 
 
   // 写回前复检：会话已被断开/切换/清除，或对象已释放，立即作废在途链。
   // 必须与 upsertAccount 紧邻调用，中间不许夹 await——否则 epoch 可能在 await
-  // 期间被别的路径递增，作废判定就形同虚设（P1-1 TOCTOU）。
+  // 期间被别的路径递增，作废判定就形同虚设（TOCTOU）。
   function _staleForWrite(tokenEpoch) {
     return this.disposed || tokenEpoch !== this.runtimeEpoch;
   }
   // 会话已关的出栈账号必须把连接状态复位；会话仍存活则保持现值，
-  // 不许为了整齐把活着的会话标成断开（P1-5）。
+  // 不许为了整齐把活着的会话标成断开。
   function _resetConnectStateByKey(key) {
     if (!this.connectStates.has(key)) return;
     const s = this.runtime.contexts.get(key);
@@ -295,7 +295,7 @@ const TASK_LABELS = { popup: '商品讲解', comment: '自动发言', listener: 
     }
     await this.waitAuthIdle();
     await this.closeSessionsOf(active);
-    // 旧身份的出栈账号：会话真关了才复位状态，仍存活则保持（P1-5）
+    // 旧身份的出栈账号：会话真关了才复位状态，仍存活则保持
     for (const k of [...this.connectStates.keys()]) {
       if (k.startsWith(`${active}::`)) this._resetConnectStateByKey(k);
     }
@@ -525,7 +525,7 @@ const TASK_LABELS = { popup: '商品讲解', comment: '自动发言', listener: 
     try { this.ai?.discardPending?.('disconnected'); } catch {}
     const targets = this.runtime.listSessions();
     for (const id of targets) await this.runtime.closeSession(id);
-    // 全部断开：所有账号的连接状态都必须显式复位，不能让界面继续显示已连接（P1-5）
+    // 全部断开：所有账号的连接状态都必须显式复位，不能让界面继续显示已连接
     for (const k of [...this.connectStates.keys()]) this.setConnectState(k, 'disconnected');
     this.state.runtime.connected = false;
     this.state.runtime.identity = null;
@@ -611,7 +611,7 @@ const TASK_LABELS = { popup: '商品讲解', comment: '自动发言', listener: 
     // 4) 磁盘确认已删除后才改状态
     this.state.accounts = this.state.accounts.filter(a => !(a.id === accountId && a.identity === identity));
     delete this.state.configs[key];
-    // 账号已删：连接状态一并移除，账号都不存在了不该留状态（P1-5）
+    // 账号已删：连接状态一并移除，账号都不存在了不该留状态
     this.connectStates.delete(key);
     // 该账号的任务状态一并清掉：账号已删除，界面不该再显示它的任务
     this.clearTaskStates(`${key}:`);
@@ -634,7 +634,7 @@ const TASK_LABELS = { popup: '商品讲解', comment: '自动发言', listener: 
   // 没打开会话的账号，磁盘登录态同样必须被删掉，否则就是假清除。
   async function purgeAll() {
     this.runtimeEpoch += 1; // 作废在途 connect/authorize
-    // 账号全部清除：不留任何连接状态（P1-5）
+    // 账号全部清除：不留任何连接状态
     this.connectStates.clear();
     // 1) 中止全部在途授权并等它们退出（避免授权完成后再写回账号/profile）
     this.cancelAllAuth();

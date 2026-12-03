@@ -181,6 +181,27 @@ export async function start(context) {
     try {
       if (req.method === 'GET' && p === '/api/state') return sendJson(res, 200, { ok: true, data: domain.snapshot() });
 
+      // ===== 配置备份（只含白名单内的配置，不含凭据与运行态）=====
+      // 两个接口都必须显式带身份：本应用所有业务请求的身份都由用户选择传入，不由服务端猜。
+      // 备份本身是全量配置（不按身份裁剪），因此「当前没有活动身份」时也能导入——
+      // 清除本机数据后正是要导入的时刻。
+      if (req.method === 'POST' && p === '/api/config/export') {
+        const body = await readBody(req);
+        const r = domain.configBackupExport(readIdentity(body));
+        return isOk(r) ? sendJson(res, 200, { ok: true, data: r.value }) : sendFail(res, r);
+      }
+      if (req.method === 'POST' && p === '/api/config/import') {
+        const body = await readBody(req);
+        // dryRun：只校验并返回「将覆盖哪些配置」，不写任何状态；界面确认后再发一次真正应用。
+        const r = await domain.configBackupImport(readIdentity(body), body.backup, { dryRun: body.dryRun === true });
+        if (isOk(r)) return sendJson(res, 200, { ok: true, data: r.value });
+        // 版本不匹配与字段级错误要能被界面区分：code + 全部字段级错误一起回，提示不丢细节
+        return sendJson(res, failStatus(r.error?.code, 400), {
+          ok: false, code: r.error?.code || null, error: r.error.message,
+          errors: Array.isArray(r.error?.errors) ? r.error.errors : undefined,
+        });
+      }
+
       if (req.method === 'POST' && p === '/api/connect') {
         const body = await readBody(req);
         const r = await domain.connect(readIdentity(body), String(body.accountId || 'default'), {

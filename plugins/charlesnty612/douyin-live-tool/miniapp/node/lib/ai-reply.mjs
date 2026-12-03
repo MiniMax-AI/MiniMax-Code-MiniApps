@@ -241,7 +241,7 @@ export class AIReplyEngine {
       const text = (r.text || '').trim();
       if (!text) return fail(new Error(`AI 未返回可用文本（status=${r.status}）`));
       // 写回 sessionId 供下一轮复用；传入 generation 时先核对代次，
-      // 切号/停止导致的旧代次结果不得污染新账号（P1-13）。
+      // 切号/停止导致的旧代次结果不得污染新账号。
       if (r.sessionId && (generation === undefined || generation === this.generation)) {
         this.sessionId = r.sessionId;
       }

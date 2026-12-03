@@ -53,7 +53,7 @@
     renderAI(d.data);
   };
   $('btn-ai-start').onclick = async () => {
-    // 缺身份的错误写 AI 自己的面板，不能跑到中控台授权告警框（P2-16）。
+    // 缺身份的错误写 AI 自己的面板，不能跑到中控台授权告警框。
     const identity = activeIdentity;
     if (!identity) { setError('ai-error', '请先完成授权并连接中控台，再启用 AI 回复'); return; }
     setError('ai-error', ''); setStatus('ai-status', '启动中…');
@@ -187,7 +187,7 @@
     // 上限是服务端下发的数值，只在页面上用来禁用「添加」与显示计数
     if (snap.keywordLimits) keywordLimits = snap.keywordLimits;
     // 表单回填：未编辑时跟随服务端快照；正在编辑时只补「已保存模型」这一个选项，
-    // 绝不覆盖用户已输入/已勾选的内容（P1-03 / P1-18）。
+    // 绝不覆盖用户已输入/已勾选的内容。
     if (!FORM_DIRTY.ai) {
       $('ai-auto').checked = snap.autoSend === true;
       const rate = Number(snap.perMinute);
