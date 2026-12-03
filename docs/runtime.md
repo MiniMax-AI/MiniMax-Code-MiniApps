@@ -32,7 +32,7 @@ to your entry for editor type checking; it is never imported at runtime.
 | `session` | Reads and observes conversations when `miniapp.json` declares `permissions.session: ["read"]` (or `permissions.agent: ["run"]` for the Mini App's own sessions). Present from MiniMax Code 3.1.20; see `docs/agent.md`. |
 | `tool` | Calls installed MCP and Connector tools when `miniapp.json` declares `permissions.tool: ["call"]`. Always present on 3.1.20 or later; see `docs/tool.md`. |
 | `connector` | Calls Connector providers declared in `permissions.connector` (`hostConnector` remains a deprecated alias). Provider-specific use is outside the scope of this repository. |
-| `capabilities` | `has(name)` answers synchronously whether this client offers a Node API method (`agent.run`, `agent.list`, `session.list`, `session.get`, `session.observe`, `tool.call`, `tool.list`, `tool.request`, `connector.call`, `connector.list`); page-only names return `false`. Absent before MiniMax Code 3.1.6, so write `context.capabilities?.has(...)`. |
+| `capabilities` | `has(name)` answers synchronously whether this client offers a Node API method (`agent.run`, `agent.reply`, `agent.answer`, `agent.models`, `agent.list`, `agent.create`, `session.list`, `session.get`, `session.observe`, `tool.call`, `tool.list`, `tool.request`, `connector.call`, `connector.list`, plus deprecated aliases while they remain); page-only names return `false`. Absent before MiniMax Code 3.1.6, so write `context.capabilities?.has(...)`. |
 
 On MiniMax Code 3.1.20 and later, `agent`, `session`, `tool`, and `connector` are always present:
 undeclared calls reject with `NOT_PERMITTED`, and switching a declared permission off rejects new

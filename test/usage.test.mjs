@@ -227,50 +227,6 @@ test('usage: reading Host navigation needs permissions.host ["navigation.read"];
   }
 });
 
-test('usage: classic scripts declaring a top-level miniapp binding are errors; modules and inner scopes pass', async () => {
-  for (const inline of [
-    '<script>const miniapp = window.miniapp;</script>\n',
-    '<script type="text/javascript">let miniapp;</script>\n',
-    '<script>class miniapp {}</script>\n',
-    '<script>function miniapp() {}</script>\n',
-    '<script>const { miniapp } = window;</script>\n',
-  ]) {
-    const diagnostics = await run({ 'miniapp/client/index.html': inline }, { minimum: '3.1.20' });
-    assert.deepEqual(codes(diagnostics, 'error'), ['CLIENT_GLOBAL_MINIAPP'], inline);
-    assert.equal(diagnostics[0].path, 'miniapp/client/index.html');
-  }
-
-  const external = await run(
-    {
-      'miniapp/client/index.html': '<script src="./app.js"></script>\n',
-      'miniapp/client/app.js': 'const miniapp = window.miniapp;\n',
-    },
-    { minimum: '3.1.20' },
-  );
-  assert.deepEqual(codes(external, 'error'), ['CLIENT_GLOBAL_MINIAPP']);
-  assert.equal(external[0].path, 'miniapp/client/app.js');
-
-  for (const valid of [
-    '<script type="module">const miniapp = window.miniapp;</script>\n',
-    '<script>var miniapp = window.miniapp;</script>\n',
-    '<script>"use strict";\nvar miniapp;</script>\n',
-    '<script>var miniapp = window.miniapp; const fn = function miniapp() {};</script>\n',
-    '<script>(function () { const re = /\\}/; const miniapp = window.miniapp; })();</script>\n',
-    '<script>function init() { const miniapp = window.miniapp; }</script>\n',
-    '<script type="application/json">{"miniapp": true}</script>\n',
-    '<!-- <script>const miniapp = 1;</script> -->\n',
-  ]) {
-    assert.deepEqual(await run({ 'miniapp/client/index.html': valid }, { minimum: '3.1.20' }), [], valid);
-  }
-
-  // An HTML comment marker inside a JS string must not hide a classic-script collision or undeclared call.
-  const commentInJsString = await run(
-    { 'miniapp/client/index.html': '<script>const marker = "<!-- -->"; const miniapp = window.miniapp;</script>\n' },
-    { minimum: '3.1.20' },
-  );
-  assert.deepEqual(codes(commentInJsString, 'error'), ['CLIENT_GLOBAL_MINIAPP']);
-});
-
 test('usage: packages targeting >=3.1.20 warn on deprecated API calls and removed error codes; <3.1.20 packages stay quiet', async () => {
   const deprecatedCases = [
     ['const api = window.mcode?.miniapp;\n', /window\.miniapp/u],

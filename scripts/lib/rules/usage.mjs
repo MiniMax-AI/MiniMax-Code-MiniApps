@@ -1,22 +1,13 @@
 import path from 'node:path';
-import { Script } from 'node:vm';
 
 import { BROWSER_PERMISSION_GATE_VERSION, MINIAPP_API_VERSION } from '../contract.mjs';
-import { collectPayloadFiles, pathExists, readText } from '../fs.mjs';
-import { isCoveredBy } from '../paths.mjs';
+import { collectPayloadFiles, readText } from '../fs.mjs';
+import { parseHtmlScriptsAndHandlers, quotedEnd, readTemplateChunk, stripCommentsAndRegexes } from '../js-source.mjs';
 import { compareVersions } from '../version.mjs';
 
 // Files that run in the page or in Node. Declaration files (.ts) never run and are skipped.
 const SCANNED_EXTENSIONS = new Set(['.js', '.mjs', '.cjs', '.html', '.htm']);
 const HTML_EXTENSIONS = new Set(['.html', '.htm']);
-const CLASSIC_SCRIPT_TYPES = new Set([
-  '',
-  'text/javascript',
-  'application/javascript',
-  'text/ecmascript',
-  'application/ecmascript',
-  'javascript',
-]);
 
 // Mini App APIs that never work without their declaration, on any client.
 // `agent.cancel(requestId)` is omitted on purpose: it needs no grant and also cancels `session.observe`.
@@ -98,23 +89,17 @@ const DEVICE_ORDER = ['microphone', 'camera', 'notifications'];
 const FALSE_LIKE = new Set(['false', '!1', '0', 'null', 'undefined']);
 const EITHER_MEDIA_DEVICE = '"microphone" or "camera"';
 
-export async function checkAccessUsage(report, { packageDir, roots, clientRoots = [], nodeRoots = [], access, minimum }) {
-  const allRoots = roots ?? [...clientRoots, ...nodeRoots];
+export async function checkAccessUsage(report, { packageDir, clientRoots = [], nodeRoots = [], access, minimum }) {
   const gated = minimum !== undefined && compareVersions(minimum, BROWSER_PERMISSION_GATE_VERSION) >= 0;
   const targetsCurrentApi = minimum !== undefined && compareVersions(minimum, MINIAPP_API_VERSION) >= 0;
 
-  const files = await collectPayloadFiles(packageDir, allRoots, SCANNED_EXTENSIONS);
-  const sources = [];
+  const files = await collectPayloadFiles(packageDir, [...clientRoots, ...nodeRoots], SCANNED_EXTENSIONS);
   for (const relativePath of files) {
     const raw = await readText(path.join(packageDir, ...relativePath.split('/')));
     if (raw === undefined) continue;
     const isHtml = HTML_EXTENSIONS.has(path.extname(relativePath).toLowerCase());
-    const htmlScripts = isHtml ? parseHtmlScriptsAndHandlers(raw) : undefined;
-    const code = stripCommentsAndRegexes(isHtml ? htmlScripts.executableCode : raw);
-    sources.push({ relativePath, isHtml, htmlScripts, code });
-  }
+    const code = stripCommentsAndRegexes(isHtml ? parseHtmlScriptsAndHandlers(raw).executableCode : raw);
 
-  for (const { relativePath, code } of sources) {
     checkAgentAndSessionUsage(report, code, access, relativePath);
     for (const rule of API_RULES) {
       if (!rule.granted(access) && rule.pattern.test(code)) report.error('ACCESS_UNDECLARED', rule.message, relativePath);
@@ -128,166 +113,6 @@ export async function checkAccessUsage(report, { packageDir, roots, clientRoots 
       checkMissingCurrentEngines(report, code, relativePath);
     }
   }
-
-  const effectiveClientRoots = clientRoots.length > 0 ? clientRoots : allRoots;
-  await checkClassicScriptsForGlobalMiniapp(report, packageDir, effectiveClientRoots, sources);
-}
-
-// Single-pass HTML tokenizer: `<!-- ... -->` comments outside `<script>` are skipped, while raw
-// `<script>` bodies keep strings like `"<!-- -->"` intact.
-const HTML_TOKEN = /<!--[\s\S]*?-->|<script\b((?:[^>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/script>/giu;
-const INLINE_HANDLER_ATTR = /\bon[a-z]+\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"'=<>`]+))/giu;
-
-function parseHtmlScriptsAndHandlers(html) {
-  const scripts = [];
-  const chunks = [];
-  let cursor = 0;
-  for (const match of html.matchAll(HTML_TOKEN)) {
-    collectInlineHandlers(html.slice(cursor, match.index), chunks);
-    cursor = match.index + match[0].length;
-    if (match[0].startsWith('<!--')) continue;
-    const attributes = match[1];
-    const body = match[2];
-    const type = scriptMimeEssence(attributes);
-    scripts.push({ attributes, body, type });
-    if (type === 'module' || CLASSIC_SCRIPT_TYPES.has(type)) chunks.push(body);
-  }
-  collectInlineHandlers(html.slice(cursor), chunks);
-  return { scripts, executableCode: chunks.join('\n') };
-}
-
-function collectInlineHandlers(markup, chunks) {
-  for (const match of markup.matchAll(INLINE_HANDLER_ATTR)) {
-    chunks.push(match[1] ?? match[2] ?? match[3] ?? '');
-  }
-}
-
-function scriptMimeEssence(attributes) {
-  const match = /\btype\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/iu.exec(attributes);
-  if (!match) return '';
-  return (match[1] ?? match[2] ?? match[3] ?? '').trim().toLowerCase().split(';', 1)[0].trim();
-}
-
-function scriptSrcAttribute(attributes) {
-  const match = /\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/iu.exec(attributes);
-  return match ? (match[1] ?? match[2] ?? match[3] ?? '').trim() : undefined;
-}
-
-async function checkClassicScriptsForGlobalMiniapp(report, packageDir, clientRoots, sources) {
-  const checkedExternal = new Set();
-  for (const { relativePath, isHtml, htmlScripts } of sources) {
-    if (!isHtml || !isCoveredBy(relativePath, clientRoots)) continue;
-    let reportedInline = false;
-    for (const { attributes, body, type } of htmlScripts.scripts) {
-      if (!CLASSIC_SCRIPT_TYPES.has(type)) continue;
-      const src = scriptSrcAttribute(attributes);
-      if (src !== undefined) {
-        const target = await resolveClientScriptSrc(packageDir, clientRoots, relativePath, src);
-        if (!target || checkedExternal.has(target)) continue;
-        checkedExternal.add(target);
-        const externalCode = await readText(path.join(packageDir, ...target.split('/')));
-        if (externalCode !== undefined && declaresTopLevelMiniapp(externalCode)) {
-          reportGlobalMiniapp(report, target);
-        }
-      } else if (!reportedInline && declaresTopLevelMiniapp(body)) {
-        reportedInline = true;
-        reportGlobalMiniapp(report, relativePath);
-      }
-    }
-  }
-}
-
-async function resolveClientScriptSrc(packageDir, clientRoots, htmlRelativePath, src) {
-  if (!src || /^(?:https?:|\/\/|data:|blob:|javascript:)/iu.test(src)) return undefined;
-  const clean = src.split(/[?#]/u, 1)[0];
-  if (!clean) return undefined;
-  const candidates = clean.startsWith('/')
-    ? clientRoots.map((root) => path.posix.normalize(`${root}${clean}`))
-    : [path.posix.normalize(path.posix.join(path.posix.dirname(htmlRelativePath), clean))];
-  for (const candidate of candidates) {
-    if (!isCoveredBy(candidate, clientRoots)) continue;
-    if (await pathExists(path.join(packageDir, ...candidate.split('/')), 'file')) return candidate;
-  }
-  return undefined;
-}
-
-const EXPR_BEFORE_FUNCTION = new Set(['=', '(', '[', ',', ':', '?', '!', '~', '+', '-', '*', '%', '&', '|', '^', '<', '>', 'return', 'throw', 'typeof', 'void', 'delete', 'new', 'await', 'yield', 'in', 'of', 'instanceof']);
-
-// Pure parse-time check (never executes plugin code, and works identically across Node 22+ V8 versions):
-// 1. `;var miniapp;` fails at parse time for any top-level `const` / `let` / `class` binding named `miniapp`.
-// 2. `;const miniapp = 0;` fails only for top-level `var` or `function` bindings; `hasTopLevelFunctionDeclaration`
-//    then separates top-level `function miniapp` declarations (which fail on Electron's non-configurable global)
-//    from `var miniapp` and named function expressions (`const x = function miniapp() {}`).
-function declaresTopLevelMiniapp(code) {
-  if (!/\bminiapp\b/u.test(code)) return false;
-  try {
-    new Script(code);
-  } catch {
-    return false;
-  }
-  const body = code.replace(/^#!.*\r?\n/u, '');
-  try {
-    new Script(`${body}\n;var miniapp;`);
-  } catch {
-    return true;
-  }
-  try {
-    new Script(`${body}\n;const miniapp = 0;`);
-    return false;
-  } catch {
-    return hasTopLevelFunctionDeclaration(stripCommentsAndRegexes(body));
-  }
-}
-
-function hasTopLevelFunctionDeclaration(stripped) {
-  let depth = 0;
-  let prevToken = '';
-  for (let index = 0; index < stripped.length; index += 1) {
-    const char = stripped[index];
-    if (/\s/u.test(char)) continue;
-    if (char === '"' || char === "'") {
-      const end = quotedEnd(stripped, index);
-      if (end === -1) break;
-      index = end;
-      prevToken = 'lit';
-    } else if (char === '`') {
-      for (index += 1; index < stripped.length; index += 1) {
-        if (stripped[index] === '\\') index += 1;
-        else if (stripped[index] === '`') break;
-        else if (stripped[index] === '$' && stripped[index + 1] === '{') {
-          depth += 1;
-          index += 1;
-        }
-      }
-      prevToken = 'lit';
-    } else if (char === '{' || char === '(' || char === '[') {
-      depth += 1;
-      prevToken = char;
-    } else if (char === '}' || char === ')' || char === ']') {
-      depth = Math.max(0, depth - 1);
-      prevToken = char;
-    } else if (/[A-Za-z0-9_$]/u.test(char)) {
-      let end = index;
-      while (/[A-Za-z0-9_$]/u.test(stripped[end + 1] ?? '')) end += 1;
-      const word = stripped.slice(index, end + 1);
-      if (depth === 0 && word === 'function' && !EXPR_BEFORE_FUNCTION.has(prevToken)) {
-        if (/^\s*\*?\s*miniapp\b/u.test(stripped.slice(end + 1))) return true;
-      }
-      if (word !== 'async') prevToken = word;
-      index = end;
-    } else {
-      prevToken = char;
-    }
-  }
-  return false;
-}
-
-function reportGlobalMiniapp(report, relativePath) {
-  report.error(
-    'CLIENT_GLOBAL_MINIAPP',
-    'declares a top-level "miniapp" binding in a classic script, which collides with the read-only window.miniapp global on MiniMax Code 3.1.20 and later; rename the binding or use <script type="module">',
-    relativePath,
-  );
 }
 
 function checkDeprecatedApis(report, code, relativePath) {
@@ -321,158 +146,6 @@ function checkMissingCurrentEngines(report, code, relativePath) {
   );
 }
 
-const REGEX_PRECEDING_KEYWORDS = new Set([
-  'return',
-  'throw',
-  'case',
-  'typeof',
-  'void',
-  'delete',
-  'in',
-  'of',
-  'instanceof',
-  'new',
-  'yield',
-  'await',
-  'else',
-]);
-const CONDITION_PAREN_KEYWORDS = new Set(['if', 'while', 'for', 'with']);
-const REGEX_PRECEDING_CHARS = new Set('(,=:[!&|?{};+-*%~^<>');
-
-// Strips `//` and `/* ... */` comments and blanks `/.../` regex bodies so neither comments nor
-// regex patterns trigger API-call checks, while keeping string and template literals intact.
-function stripCommentsAndRegexes(source) {
-  let out = '';
-  let canStartRegex = true;
-  let nextParenIsCondition = false;
-  const parenStack = [];
-  const templateBraceDepths = [];
-  for (let index = 0; index < source.length; index += 1) {
-    const char = source[index];
-    const next = source[index + 1];
-    if (char === '"' || char === "'") {
-      const end = quotedEnd(source, index);
-      if (end === -1) {
-        out += source.slice(index);
-        break;
-      }
-      out += source.slice(index, end + 1);
-      index = end;
-      canStartRegex = false;
-      nextParenIsCondition = false;
-    } else if (char === '`') {
-      const chunk = readTemplateChunk(source, index + 1);
-      out += source.slice(index, chunk.end + 1);
-      index = chunk.end;
-      nextParenIsCondition = false;
-      if (chunk.openedExpression) {
-        templateBraceDepths.push(0);
-        canStartRegex = true;
-      } else {
-        canStartRegex = false;
-      }
-    } else if (char === '{' && templateBraceDepths.length > 0) {
-      templateBraceDepths[templateBraceDepths.length - 1] += 1;
-      out += char;
-      canStartRegex = true;
-      nextParenIsCondition = false;
-    } else if (char === '}' && templateBraceDepths.length > 0 && templateBraceDepths.at(-1) === 0) {
-      templateBraceDepths.pop();
-      const chunk = readTemplateChunk(source, index + 1);
-      out += source.slice(index, chunk.end + 1);
-      index = chunk.end;
-      nextParenIsCondition = false;
-      if (chunk.openedExpression) {
-        templateBraceDepths.push(0);
-        canStartRegex = true;
-      } else {
-        canStartRegex = false;
-      }
-    } else if (char === '}' && templateBraceDepths.length > 0) {
-      templateBraceDepths[templateBraceDepths.length - 1] -= 1;
-      out += char;
-      canStartRegex = true;
-      nextParenIsCondition = false;
-    } else if (char === '/' && next === '/') {
-      const newline = source.indexOf('\n', index + 2);
-      if (newline === -1) break;
-      out += '\n';
-      index = newline;
-    } else if (char === '/' && next === '*') {
-      const close = source.indexOf('*/', index + 2);
-      if (close === -1) break;
-      out += ' ';
-      index = close + 1;
-    } else if (char === '/' && canStartRegex) {
-      const end = regexEnd(source, index);
-      if (end !== -1) {
-        out += '/ /';
-        index = end;
-        canStartRegex = false;
-        nextParenIsCondition = false;
-      } else {
-        out += char;
-      }
-    } else if (char === '(') {
-      parenStack.push(nextParenIsCondition);
-      nextParenIsCondition = false;
-      canStartRegex = true;
-      out += char;
-    } else if (char === ')') {
-      canStartRegex = parenStack.pop() ?? false;
-      nextParenIsCondition = false;
-      out += char;
-    } else {
-      out += char;
-      if (/[A-Za-z0-9_$]/u.test(char)) {
-        let wordEnd = index;
-        while (/[A-Za-z0-9_$]/u.test(source[wordEnd + 1] ?? '')) wordEnd += 1;
-        const word = source.slice(index, wordEnd + 1);
-        out += source.slice(index + 1, wordEnd + 1);
-        index = wordEnd;
-        canStartRegex = REGEX_PRECEDING_KEYWORDS.has(word);
-        nextParenIsCondition = CONDITION_PAREN_KEYWORDS.has(word);
-      } else if (!/\s/u.test(char)) {
-        canStartRegex = REGEX_PRECEDING_CHARS.has(char);
-        nextParenIsCondition = false;
-      }
-    }
-  }
-  return out;
-}
-
-function quotedEnd(source, start) {
-  const quote = source[start];
-  for (let index = start + 1; index < source.length; index += 1) {
-    if (source[index] === '\\') index += 1;
-    else if (source[index] === quote) return index;
-  }
-  return -1;
-}
-
-function readTemplateChunk(source, start) {
-  for (let index = start; index < source.length; index += 1) {
-    const char = source[index];
-    if (char === '\\') index += 1;
-    else if (char === '`') return { end: index, openedExpression: false };
-    else if (char === '$' && source[index + 1] === '{') return { end: index + 1, openedExpression: true };
-  }
-  return { end: source.length - 1, openedExpression: false };
-}
-
-function regexEnd(source, start) {
-  let inCharClass = false;
-  for (let index = start + 1; index < source.length; index += 1) {
-    const char = source[index];
-    if (char === '\\') index += 1;
-    else if (char === '\n' || char === '\r') return -1;
-    else if (char === '[') inCharClass = true;
-    else if (char === ']') inCharClass = false;
-    else if (char === '/' && !inCharClass) return index;
-  }
-  return -1;
-}
-
 // The devices each getUserMedia call asks for: its literal constraints when it has them, or
 // undefined when the request cannot be read (not an object literal, or one naming neither key).
 function requestedMediaDevices(source) {
@@ -493,23 +166,39 @@ function objectLiteralAt(source, start) {
   while (/\s/u.test(source[index] ?? '')) index += 1;
   if (source[index] !== '{') return undefined;
   let depth = 0;
+  const templates = [];
   for (let end = index; end < source.length; end += 1) {
     const char = source[end];
-    if (char === '"' || char === "'" || char === '`') {
-      end = stringEnd(source, end);
+    if (char === '"' || char === "'") {
+      end = quotedEnd(source, end);
       if (end === -1) return undefined;
-    } else if (char === '{') depth += 1;
-    else if (char === '}' && (depth -= 1) === 0) return source.slice(index, end + 1);
+    } else if (char === '`') {
+      const chunk = readTemplateChunk(source, end + 1);
+      end = chunk.end;
+      if (chunk.openedExpression) {
+        templates.push(0);
+        depth += 1;
+      }
+    } else if (char === '{') {
+      if (templates.length > 0) templates[templates.length - 1] += 1;
+      depth += 1;
+    } else if (char === '}') {
+      if (templates.length > 0 && templates.at(-1) === 0) {
+        templates.pop();
+        depth -= 1;
+        const chunk = readTemplateChunk(source, end + 1);
+        end = chunk.end;
+        if (chunk.openedExpression) {
+          templates.push(0);
+          depth += 1;
+        }
+      } else {
+        if (templates.length > 0) templates[templates.length - 1] -= 1;
+        if ((depth -= 1) === 0) return source.slice(index, end + 1);
+      }
+    }
   }
   return undefined;
-}
-
-function stringEnd(source, start) {
-  for (let index = start + 1; index < source.length; index += 1) {
-    if (source[index] === '\\') index += 1;
-    else if (source[index] === source[start]) return index;
-  }
-  return -1;
 }
 
 // `{ audio: true }`, `{ "audio": !0 }`, and shorthand `{ audio }` ask for the device; false-like

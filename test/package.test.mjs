@@ -112,4 +112,7 @@ test('package: a 3.1.20 package with permissions, engines, and window.miniapp pa
   const readme = path.join(dir, 'README.md');
   await writeFile(readme, (await readFile(readme, 'utf8')).replace('MiniMax Code 3.0.73', 'MiniMax Code 3.1.20'));
   assert.deepEqual(await validatePackage(dir), []);
+
+  await writeFile(path.join(dir, 'miniapp', 'client', 'index.html'), '<script>const miniapp = window.miniapp;</script>\n');
+  assert.deepEqual(codes(await validatePackage(dir)), ['CLIENT_GLOBAL_MINIAPP']);
 });

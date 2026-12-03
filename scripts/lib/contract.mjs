@@ -1,10 +1,6 @@
 // Constants shared by every rule. Values mirror the MiniMax Code package reader.
-
-// The latest MiniMax Code release verified against the production CDN. Features that ship first in
-// an upcoming release use NEXT_RELEASE so a late renumbering is a one-line change.
-const NEXT_RELEASE = '3.1.21';
-
-export const HOST_VERSION = NEXT_RELEASE;
+// When a feature ships first in the next unreleased version, hold its version in NEXT_RELEASE here
+// so a late renumbering is a one-line change.
 
 // The release that introduced the grouped `permissions` manifest field, `window.miniapp`,
 // `session.*`, `agent.list`, `host.composer.append`, `context.connector`, `{ code, message }` page
