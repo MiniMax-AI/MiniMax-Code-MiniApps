@@ -187,5 +187,7 @@ test('the receipt names the Bot that took the work and the state of that work', 
   await new Promise((done) => setTimeout(done, 150));
   await engine.dispose?.();
   await memory.dispose?.();
-  await rm(dir, { recursive: true, force: true });
+  // The turn the release ended is still writing its state, so the directory is not empty yet.
+  await store.writeChain;
+  await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });

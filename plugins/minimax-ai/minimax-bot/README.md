@@ -1,3 +1,7 @@
+# MiniMax Bot
+
+Turn MiniMax Code into an always-on team of Bots. Create your own Bots, chat with them one-on-one, and pull them into groups to work together.
+
 ## Install and open
 
 Requires MiniMax Code 3.1.2 or later. If MiniMax Bot is already installed from the MiniMax Code plugin marketplace, keep using that copy; do not install both.

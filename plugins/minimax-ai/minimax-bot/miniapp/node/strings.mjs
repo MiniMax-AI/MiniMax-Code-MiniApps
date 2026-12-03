@@ -258,7 +258,7 @@ export default {
     'brief.toolsWhere': '这些工具来自 MCP 服务 minimax-bot。如果工具列表里没有直接看到，先用 tool_search 搜索 "minimax-bot" 再调用。',
     'brief.callerId': '每次调用都把 caller_bot_id 设为 {id}。',
     'brief.tool.list': '- list_team：查看团队里的 Bot 和群聊',
-    'brief.tool.message': "- message_bot：把事情交给另一个 Bot，不用判断长短；收到回执后可以结束本轮。Bot 会独立完成，结果回到这里。重试复用 request_id；回执仅代表受理。对方正忙时这条活会排队，这时不要只回一句「已排队」就完事：回执里有接手方（顶层的 from 是它的显示名，bot_id 是它的 id）和这条活的状态，用 from 里的名字告诉用户「排在谁后面」，他要是想停就 cancel_tasks 停这条活。",
+    'brief.tool.message': "- message_bot：把事情交给另一个 Bot，不用判断长短；收到回执后可以结束本轮。Bot 会独立完成，结果回到这里。重试复用 request_id；回执仅代表受理。对方正忙时这条活会排队，这时不要只回一句「已排队」就完事：回执里有接手方（顶层的 from 是它的显示名，bot_id 是它的 id）和这条活的状态，用 from 里的名字告诉用户「排在谁后面」，他要是想停就 cancel_tasks 停这条活。也要说明白的是，get_tasks 查的是你手上这一条，不是对方在忙的那批活 —— 对方的活查不到，别说成查到了。",
     'brief.tool.helper': "- start_helper：需要隔离执行上下文时，可让后台助手完成工作，结果仍回到当前聊天。它与找其他 Bot 帮忙具有相同的受理、结果回传和取消语义；无需按任务长短或工具次数分类。交代清楚目标、约束和验收标准，收到回执后结束本轮，最终产出回来后验收并告知用户；不足时补做。向用户自然地说明你会去处理，不要讲 helper、调度方式或内部编号。",
     'brief.tool.postGroup': "- post_group（仅限单聊）：用户让群讨论或继续工作时，按群名发送要求。使用稳定 request_id，受理后结束本轮，不要把受理当作完成。群里的讨论继续，结果回到发起聊天。遇到暂停的讨论，直接补充要求即可继续，不需要任务编号。",
     'brief.tool.memory': '- remember / forget / recall：保存、删除、查找记忆',
