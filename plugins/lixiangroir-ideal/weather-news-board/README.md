@@ -86,13 +86,18 @@ figure can be compared.
 
 The board also keeps working while its own service is still coming up. The Host stops the Mini App
 process whenever the page is hidden, so a page that is brought back to the front can find the
-service gone. A request that cannot reach the service — no response at all, or a response that is
-not JSON — is retried with a growing backoff of 0.4 s, 0.8 s, 1.6 s, 3.2 s, 6.4 s and 10 s, and
-the title bar shows how long the next attempt will take. A request that does reach the service but
-fails because of an upstream source is not retried, so a broken source never looks like a broken
-service. Once the retries are used up the title bar says the service is not ready, and the next
-automatic refresh picks the board up again. Adding or removing a watchlist entry is retried the
-same way, which is safe because both operations are idempotent on the server.
+service gone. The page's requests share one backoff sequence instead of retrying on their own:
+while the service's reachability is still unknown only the first request is actually sent, the
+others wait for it to find out whether the service is there, and once the service is known to be
+down no further request is sent at all — a single shared recovery chain probes it once per round.
+A service that never comes up therefore costs seven requests in total (one first try plus six
+backoff probes) instead of the twenty-one three endpoints would spend retrying separately. The
+backoff is 0.4 s, 0.8 s, 1.6 s, 3.2 s, 6.4 s and 10 s, and after that it drops to one probe every
+30 s, so the title bar's "service not ready, still retrying" notice stays true. A request that does
+reach the service but fails because of an upstream source is not retried, so a broken source never
+looks like a broken service. When the service comes back the page re-fetches all three endpoints by
+itself. Adding or removing a watchlist entry waits for the same recovery, which is safe because
+both operations are idempotent on the server.
 
 The name search runs against the market's public search endpoint, not against a downloaded list.
 One request returns the candidates for what was typed, and the names it finds are written to
@@ -197,14 +202,19 @@ against a fixed allow list on the server; anything else is rejected.
   timestamp and the price; confirmed that two news requests without the refresh flag return the
   same timestamp while the same request with it returns a new one; read back all six news columns
   and the quote list and confirmed every returned link starts with https; reloaded the page and
-  confirmed the watchlist, the selected tab, and the theme persisted; made the service unreachable
-  and confirmed the board fell back to the backoff retries — the title bar counted down 1 s, 2 s,
-  4 s, 7 s and 10 s, then reported the service as not ready once the retries were used up, and the
-  board recovered on the next refresh with `/api/board` and `/api/stocks` answering 200 and the
-  notice disappearing; repeated that with the service down for 25 s and confirmed the notice never
-  settled on a state that did not match reality; added a watchlist entry while the service was down
-  for 3 s and confirmed the write was retried and applied once the service came back, then removed
-  the entry again; entered focus mode on the weather card and confirmed that the other two cards
+  confirmed the watchlist, the selected tab, and the theme persisted; made the service
+  unreachable and confirmed the request count did not triple — that round cost nine requests (the
+  three concurrent failures while the service was still believed up, plus six backoff probes that
+  used a single address), and the title bar said the service was not ready and still retrying; put
+  the real requests back and confirmed the probe succeeded, the page re-fetched all three
+  endpoints by itself, the notice disappeared and the status line went back to "weather updated ·
+  news updated · quotes updated"; the never-came-up path is covered by the package's own tests —
+  seven requests in total (one first try plus six backoff probes) with a 0.4/0.8/1.6/3.2/6.4/10 s
+  backoff that drops to one probe every 30 s; checked the release order on a cold start in the
+  network log — the first request (weather, 2.7 s) went out on its own and news and quotes only
+  started after it finished, so nothing was held up; added a watchlist entry while the service was down
+  for 3 s and confirmed the write waited for the service and was applied once it came back, then
+  removed the entry again; entered focus mode on the weather card and confirmed that the other two cards
   were hidden, that the focused card took the full 734 px board width, that the top bar offered
   **Exit focus**, and that leaving focus mode brought all three cards back; dragged a card handle
   and confirmed that every card in the same row showed the width range it could still take
@@ -268,6 +278,14 @@ against a fixed allow list on the server; anything else is rejected.
   over two and a half minutes were the news column and the quotes only — the weather endpoint was
   not asked again, because it now has its own ten-minute round. The refresh button in the top bar
   still fetched the weather, the news and the quotes together.
+- **One shared backoff (1.0.20):** while the service was unreachable the page stopped retrying
+  each endpoint on its own. The three endpoints now share one backoff sequence: the first request
+  goes out on its own to find out whether the service is there, the others wait for that answer,
+  and once it is known to be down nothing is sent at all except one probe per backoff round. A
+  service that never comes up costs seven requests in total instead of twenty-one. The title bar
+  can therefore say 「服务未就绪，正在重试…」 truthfully, because the probing never stops: after the
+  six backoff steps it drops to one probe every 30 s, and when the service returns the page
+  re-fetches the weather, the news and the quotes by itself.
 - Not verified: the Baidu hot-board fallback and the Sina/Tencent quote fallbacks were exercised
   only against their endpoints directly, because the primary sources kept succeeding and the
   fallback branches never ran in the live app.
@@ -275,10 +293,11 @@ against a fixed allow list on the server; anything else is rejected.
   `security-aliases.test.mjs` for the index and ETF names, `security-index.test.mjs` for the
   name search, `watchlist-order.test.mjs` for the reorder validation, `news-filter.test.mjs`
   for the news filter, `stock-sort.test.mjs` for the change-percentage sort, `cache.test.mjs`
-  for the cache rules, and `news-update.test.mjs` for the "do not interrupt the reader" rules — and
+  for the cache rules, `news-update.test.mjs` for the "do not interrupt the reader" rules, and
+  `retry.test.mjs` for the service connectivity and backoff rules — and
   run with
   Node's built-in test runner:
-  `node --test "plugins/lixiangroir-ideal/weather-news-board/tests/*.test.mjs"` — 112 cases, all
+  `node --test "plugins/lixiangroir-ideal/weather-news-board/tests/*.test.mjs"` — 124 cases, all
   passing on Node.js 24.16.0. The repository's `npm run check` only runs the repository's own
   tests, so this command has to be run separately.
 - The package declares no `agentAccess`, `toolAccess`, `deviceAccess`, `hostAccess`, or

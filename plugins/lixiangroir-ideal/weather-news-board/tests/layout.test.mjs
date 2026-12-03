@@ -42,6 +42,7 @@ test('页面主脚本确实用到了这一段布局代码', () => {
   const main = html.slice(html.indexOf('<script id="wnb-layout">'));
   assert.match(main, /WNB_LAYOUT\.layoutColumnsFor/);
   assert.match(main, /WNB_LAYOUT\.shrinkRowToFit/);
+  assert.match(main, /WNB_LAYOUT\.clampRowWidths/);
 });
 
 test('看板宽度决定列数', () => {
@@ -107,7 +108,46 @@ test('三张卡各 900px 放在 1052px 的栏里等比收成 340px', () => {
   assert.deepEqual(result, { weather: 340, stocks: 340, news: 340 });
 });
 
-test('收回时按各自宽度分摊，不偏向行里的第一张', () => {
+test('逐张先夹到自己在那一行里的上限', () => {
+  const sizes = { weather: { w: 900 }, stocks: { w: 600 }, news: { w: 300 } };
+  const result = layout.clampRowWidths(
+    sizes,
+    ['weather', 'stocks', 'news'],
+    1052,
+    BOARD_GAP,
+    MIN_CARD_W,
+  );
+  /* 上限 = 1052 - 两个 16 的间隙 - 兄弟各 260 的最小宽度 = 500。
+     900 与 600 被夹到 500，300 本来就在区间里，不动。 */
+  assert.deepEqual(result, { weather: 500, stocks: 500 });
+});
+
+test('页面上的顺序是「先逐张夹紧，再收整行」', () => {
+  /* 页面上 clampCardSizes() 先调 clampRowWidths 把每张卡夹到自己的上限，
+     再由 fitCardWidths() 按渲染出来的宽度收整行。
+     这里按同样的顺序走一遍，测的就是页面真正执行的两步。 */
+  const row = ['weather', 'stocks', 'news'];
+  const sizes = { weather: { w: 900 }, stocks: { w: 600 }, news: { w: 300 } };
+  const clamped = layout.clampRowWidths(sizes, row, 1052, BOARD_GAP, MIN_CARD_W);
+  const after = { weather: { w: 900 }, stocks: { w: 600 }, news: { w: 300 } };
+  Object.keys(clamped).forEach((key) => {
+    after[key].w = clamped[key];
+  });
+  /* 夹紧之后渲染出来的宽度就是存下来的宽度 */
+  const measured = {
+    weather: after.weather.w,
+    stocks: after.stocks.w,
+    news: after.news.w,
+  };
+  const result = layout.shrinkRowToFit(after, measured, row, 1052, BOARD_GAP, 260, null);
+  /* 500 + 500 + 300 超出 1052 的部分按各自宽度分摊，
+     news 分到 235 但不低于最小宽度 260。 */
+  assert.deepEqual(result, { weather: 392, stocks: 392, news: 260 });
+});
+
+test('收行这一步本身按各自宽度分摊，不偏向行里的第一张', () => {
+  /* 这是收行单独的行为。页面在调它之前已经逐张夹紧过，
+     所以 900/600/300 这种状态在页面上不会走到这一步。 */
   const sizes = { weather: { w: 900 }, stocks: { w: 600 }, news: { w: 300 } };
   const measured = { weather: 900, stocks: 600, news: 300 };
   const result = layout.shrinkRowToFit(
