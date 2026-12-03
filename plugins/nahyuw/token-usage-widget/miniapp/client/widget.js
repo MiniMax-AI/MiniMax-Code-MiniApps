@@ -172,6 +172,9 @@ const TREND_HEIGHT = 34;
 const TREND_PADDING = 3;
 const TREND_SMOOTH_RADIUS = 2;
 const TREND_FLOOR = 0.12;
+/** 标度兜底值：整窗都没有消耗时数据最大值是 0，标度必须有上界曲线才画得出来。
+ * 零值除以兜底值仍是 0，所以曲线照样平贴在基线上，不会因为兜底而变形。 */
+const TREND_PEAK_FLOOR = 1;
 
 /**
  * 生成平滑面积曲线：只表达趋势，没有坐标轴与刻度。
@@ -198,7 +201,9 @@ function trendPaths(values) {
   });
   // 平方根标度：单分钟尖峰不会把其余分钟压成一条直线，整体仍能看出趋势走向。
   const roots = list.map((value) => Math.sqrt(Math.max(0, Number(value) || 0)));
-  const peak = roots.reduce((top, value) => Math.max(top, value), 0);
+  // 纵轴最小固定是 0（零值永远落在基线上），最大取数据峰值；
+  // 整窗没有消耗时峰值是 0，用兜底值兜住，免得标度退化成除以零。
+  const peak = Math.max(roots.reduce((top, value) => Math.max(top, value), 0), TREND_PEAK_FLOOR);
   const top = TREND_PADDING;
   const bottom = TREND_HEIGHT - TREND_PADDING;
   // 零值落在基线上而不是卡片底边，空闲的那几分钟就不会把曲线压成贴边的一条直线。
@@ -207,7 +212,7 @@ function trendPaths(values) {
   const step = count > 1 ? TREND_WIDTH / (count - 1) : TREND_WIDTH;
   const points = roots.map((value, index) => ({
     x: count > 1 ? index * step : TREND_WIDTH / 2,
-    y: peak > 0 ? baseline - (value / peak) * usable : baseline,
+    y: baseline - (value / peak) * usable,
   }));
   let line = 'M ' + points[0].x.toFixed(2) + ' ' + points[0].y.toFixed(2);
   for (let index = 0; index < points.length - 1; index += 1) {

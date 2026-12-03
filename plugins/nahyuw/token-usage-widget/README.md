@@ -62,6 +62,10 @@ widget says so under **Data sources** instead of showing a number it cannot stan
 - The trend window was exercised at all four settings. The service returns one bucket per minute of
   the chosen window (10, 30, 60 or 120 buckets), the curve is redrawn with that many points, and
   the accessible label names the window.
+- An idle stretch was exercised as well. While the account's live Token counter reports no change,
+  the minutes of that stretch stay at zero: the curve lies flat on its baseline with no area under
+  it. The delta the counter reports when it catches up afterwards is attributed to the minutes just
+  before it was seen, not spread across the whole gap.
 - Both languages were exercised. With the language set to follow the system the page renders in
   the system language; switching the setting to 简体中文 or English re-renders the dial, the detail
   panel, the settings page, the metric names and the accessible labels in place.

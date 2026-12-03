@@ -503,6 +503,13 @@ const ACCOUNT_RATE_MIN_SPAN_MINUTES = 1;
 const ACCOUNT_SCALE_MIN_SPAN_MS = 5 * 60 * 1000;
 /** 计数器采样保留条数：画 30 分钟趋势只需要几十条，留 600 条足够，状态文件才不会越跑越大。 */
 const ACCOUNT_COUNTER_KEEP = 600;
+/** 采样空档里，增量最多往回摊多少分钟。
+ * 计数器只在累计值变化时才新增采样：空档越长，说明它这段时间根本没上报，
+ * 中间那些分钟并不存在任何可归因的消耗。
+ * 把整段增量摊到空档里的每一分钟，「长时间没用模型」会被画成一条满负荷曲线，
+ * 所以只把增量归到空档末尾的这几分钟，其余分钟按 0 计。
+ * 正常使用时的采样间隔是 40~80 秒，远小于这个上限，所以正常曲线不受影响。 */
+const COUNTER_ATTRIBUTION_MAX_MS = 2 * 60 * 1000;
 
 /** @returns {{samples: any[], daily: any[], counter: any[], tokensPerPoint: number, tokensPerPointAt: number, tokensPerPointDay: string}} */
 function emptyAccountRateState() {
@@ -684,11 +691,15 @@ function computeCounterSeries(samples, now, windowMinutes) {
     const delta = to.tokens - from.tokens;
     const span = to.t - from.t;
     if (delta <= 0 || span <= 0) continue;
+    // 增量只归到空档末尾：空档中间那些分钟没有任何上报，摊开等于凭空造出消耗
+    const effectiveFrom = Math.max(from.t, to.t - COUNTER_ATTRIBUTION_MAX_MS);
+    const effectiveSpan = to.t - effectiveFrom;
+    if (effectiveSpan <= 0) continue;
     moved = true;
     for (let bucket = 0; bucket < minutes; bucket += 1) {
       const bucketStart = now - (minutes - bucket) * 60000;
-      const overlap = Math.min(to.t, bucketStart + 60000) - Math.max(from.t, bucketStart);
-      if (overlap > 0) buckets[bucket] += delta * (overlap / span);
+      const overlap = Math.min(to.t, bucketStart + 60000) - Math.max(effectiveFrom, bucketStart);
+      if (overlap > 0) buckets[bucket] += delta * (overlap / effectiveSpan);
     }
   }
   if (!moved) return empty;
@@ -916,10 +927,14 @@ function computeAccountRate(state, now, account, windowMinutes) {
     const points = to.used - from.used;
     const span = to.t - from.t;
     if (points <= 0 || span <= 0) continue;
+    // 与实时计数器同一口径：长空档里的百分点增量只归到空档末尾，其余分钟按 0 计
+    const effectiveFrom = Math.max(from.t, to.t - COUNTER_ATTRIBUTION_MAX_MS);
+    const effectiveSpan = to.t - effectiveFrom;
+    if (effectiveSpan <= 0) continue;
     for (let bucket = 0; bucket < minutes; bucket += 1) {
       const bucketStart = now - (minutes - bucket) * 60000;
-      const overlap = Math.min(to.t, bucketStart + 60000) - Math.max(from.t, bucketStart);
-      if (overlap > 0) buckets[bucket] += points * (overlap / span);
+      const overlap = Math.min(to.t, bucketStart + 60000) - Math.max(effectiveFrom, bucketStart);
+      if (overlap > 0) buckets[bucket] += points * (overlap / effectiveSpan);
     }
   }
   const estimatedBuckets = buckets.map((value) => value * scale);
