@@ -28,12 +28,12 @@ function harness(t, callbacks = {}) {
   return { dom, container, calls, view, button, update };
 }
 
-domTest('default is task notifications with no independent chat, form, draft or generic Host entry', (t) => {
+domTest('default opens task notifications with the chat forms hidden', (t) => {
   const h = harness(t, { onSubmit: () => assert.fail('No free request'), onDraftChange: () => assert.fail('No free draft') });
   assert.equal(h.view.opened, false); assert.equal(h.container.hidden, true);
   h.update({ draft: '旧的自由问答草稿', agentSnapshot: { text: '旧的独立聊天回复' } }); h.view.open();
   assert.equal(h.view.opened, true); assert.equal(h.view.view, 'tasks');
-  assert.equal(h.container.querySelector('textarea,input,form,[role=tab],h1,h2,fieldset'), null);
+  assert.ok([...h.container.querySelectorAll('textarea, input, form')].every((node) => node.closest('[hidden]')));
   assert.deepEqual([...h.container.querySelectorAll('.compact-tasks .compact-footer button:not([hidden])')].map((node) => node.textContent), ['全部任务']);
   assert.equal(h.container.textContent.includes('旧的独立聊天回复'), false);
   for (const label of ['发送', '提问', '新对话', '主窗口', '点评这条会话', '查看点评详情', '停止点评']) assert.equal(h.button(label), undefined);
@@ -222,11 +222,11 @@ domTest('legacy review state and callback arguments never create an entry or ren
   const h = harness(t, { onReviewTask: noCall, onCancelReview: noCall, onOpenReview: noCall });
   h.update({ taskSelection: selection(1), reviewSnapshot: { target: { sessionId: 'task-1', title: '任务 1' }, text: '旧点评结果', busy: true, canOpen: true, canCancel: true } });
   h.view.open();
-  assert.equal(h.container.querySelector('[class*=review]'), null);
+  assert.ok([...h.container.querySelectorAll('[class]')].every((node) => ![...node.classList].some((name) => /(?:^|-)review(?:-|$)/u.test(name))));
   assert.equal(h.container.textContent.includes('点评'), false); assert.equal(h.container.textContent.includes('旧点评结果'), false);
   assert.equal(h.view.open('review'), false); assert.equal(h.view.view, 'tasks');
   h.view.open('detail');
-  assert.equal(h.container.textContent.includes('点评'), false); assert.equal(h.container.querySelector('input,textarea,form'), null);
+  assert.equal(h.container.textContent.includes('点评'), false); assert.ok([...h.container.querySelectorAll('textarea, input, form')].every((node) => node.closest('[hidden]')));
   assert.deepEqual(h.calls, []);
 });
 
@@ -234,7 +234,8 @@ domTest('close callbacks are explicit and reopening defaults to tasks without hi
   const h = harness(t); h.update({ taskSelection: selection(1) }); h.view.open('detail'); h.view.close();
   assert.equal(h.view.opened, false); assert.deepEqual(h.calls, []);
   h.view.open(); assert.equal(h.view.view, 'tasks'); h.container.querySelector('.compact-close').click();
-  assert.equal(h.view.opened, false); assert.deepEqual(h.calls, [['close']]);
+  assert.deepEqual(h.calls, [['close']]);
+  h.view.close(); assert.equal(h.view.opened, false);
   h.view.open(); assert.equal(h.view.opened, true); assert.equal(h.container.parentNode, h.dom.window.document.body);
 });
 
@@ -308,7 +309,10 @@ domTest('a markdown reply renders as structure in the detail, previews stay flat
   assert.equal(node.querySelector('strong').textContent, '留存');
   assert.equal(node.querySelectorAll('.md-li').length, 2);
   assert.equal(node.querySelector('.md-pre code').textContent, 'const x = 1');
+  h.view.open('tasks');
+  assert.match(h.container.querySelector('.compact-task-preview').textContent, /留存 41%/u);
   assert.equal(h.container.querySelector('.compact-task-preview').textContent.includes('**'), false);
+  h.view.open('detail');
   h.update({ taskSelection: { ...selection(1), session: { ...task(1), needsAnswer: true } } });
   assert.equal(node.textContent, '需要你回答');
   assert.equal(node.querySelector('.md-heading'), null);
@@ -334,10 +338,13 @@ domTest('the desktop task card caps its width and keeps its side gutters', async
 
   // jsdom checks which declarations apply; it does not calculate layout dimensions.
   const style = dom.window.getComputedStyle(card);
-  assert.equal(style.maxWidth, '264px');
-  assert.equal(style.marginInline, 'auto');
-  assert.equal(style.left, '8px');
-  assert.equal(style.right, '8px');
+  assert.equal(style.width, '100%');
+  assert.equal(style.gridArea, '1 / 1');
+  assert.equal(card.parentElement.classList.contains('desk-lower'), true);
+  assert.match(css, /\.desk-lower\s*\{[^}]*width:\s*min\(100%,\s*264px\)/u);
+  const desk = dom.window.getComputedStyle(document.getElementById('desk'));
+  assert.equal(desk.paddingLeft, '8px');
+  assert.equal(desk.paddingRight, '8px');
   assert.equal(style.boxSizing, 'border-box');
 });
 
