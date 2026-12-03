@@ -3,6 +3,7 @@ import path from 'node:path';
 import {
   AGENT_ACCESS_CAPABILITIES,
   AGENT_CONCURRENCY_MAX,
+  AGENT_PERMISSION_ITEMS,
   ARTIFACT_FIELDS,
   CONNECTOR_PROVIDER,
   DEVICE_ACCESS_ITEMS,
@@ -10,15 +11,28 @@ import {
   ENGINES_REQUIREMENT,
   ENTRY_EXTENSION,
   EXCLUDED_DIRECTORY,
+  FILE_EXTENSION,
+  FILE_HANDLERS_MAX,
+  FILE_HANDLER_EXTENSIONS_MAX,
+  FILE_HANDLER_FIELDS,
+  FILE_HANDLER_ID,
+  FILE_HANDLER_PATH_MAX_LENGTH,
+  FILE_HANDLER_TOTAL_EXTENSIONS_MAX,
   HOST_ACCESS_CAPABILITIES,
   HOST_CONNECTOR_ACCESS_FIELDS,
+  LEGACY_ACCESS_FIELDS,
   MCP_ENDPOINT_FIELDS,
   MCP_SERVER_NAME,
   MINIAPP_FIELDS,
   PAYLOAD_DIRECTORY,
+  PERMISSION_DOMAINS,
   RESERVED_ROUTE_PREFIX,
   RUNTIME_FIELDS,
+  SESSION_PERMISSION_ITEMS,
   SURFACE_FIELDS,
+  SURFACE_WIDGET_FIELDS,
+  SURFACE_WIDGET_KINDS,
+  SURFACE_WIDGET_SIZES,
   SURFACE_WINDOW_BOOLEAN_FIELDS,
   SURFACE_WINDOW_DIMENSION_FIELDS,
   SURFACE_WINDOW_DIMENSION_MAX,
@@ -30,9 +44,13 @@ import { isCoveredBy, normalizePluginPath, normalizeRoutePath } from '../paths.m
 
 const FILE = 'miniapp/miniapp.json';
 
+function emptyAccess() {
+  return { agent: [], session: [], tool: false, device: [], host: [], connector: [] };
+}
+
 // What a package without a readable miniapp.json resolves to: no payload, no features, no access.
 export function emptyMiniApp() {
-  return { nodeRoots: [], clientRoots: [], features: [], access: { agent: [], tool: false, device: [], host: [] } };
+  return { nodeRoots: [], clientRoots: [], features: [], access: emptyAccess() };
 }
 
 export async function checkMiniApp(report, { packageDir, manifest }) {
@@ -53,26 +71,20 @@ export async function checkMiniApp(report, { packageDir, manifest }) {
   if (entry) resolved.entry = entry;
   checkSurface(report, manifest.surface);
   checkMcpEndpoints(report, manifest.mcpEndpoints);
-  checkHostConnectorAccess(report, manifest.hostConnectorAccess);
-  const agent = checkAccessList(report, manifest.agentAccess, 'agentAccess', AGENT_ACCESS_CAPABILITIES, 'MINIAPP_AGENT_ACCESS_INVALID');
+  resolved.access =
+    manifest.permissions === undefined
+      ? checkLegacyAccess(report, manifest, resolved.features)
+      : checkPermissions(report, manifest, resolved.features);
   checkAgentConcurrency(report, manifest.agentConcurrency);
-  const tool = checkAccessList(report, manifest.toolAccess, 'toolAccess', TOOL_ACCESS_CAPABILITIES, 'MINIAPP_TOOL_ACCESS_INVALID');
-  const device = checkAccessList(report, manifest.deviceAccess, 'deviceAccess', DEVICE_ACCESS_ITEMS, 'MINIAPP_DEVICE_ACCESS_INVALID');
-  const host = checkAccessList(report, manifest.hostAccess, 'hostAccess', HOST_ACCESS_CAPABILITIES, 'MINIAPP_HOST_ACCESS_INVALID');
   const engines = checkEngines(report, manifest.engines);
   if (engines) resolved.engines = engines;
-  resolved.access = { agent, tool: tool.includes('call'), device, host };
+  checkFileHandlers(report, manifest.fileHandlers);
 
-  if (manifest.agentAccess !== undefined) resolved.features.push('agentAccess');
-  if (Array.isArray(manifest.agentAccess) && manifest.agentAccess.includes('session.read')) resolved.features.push('agentAccess.session.read');
   if (manifest.agentConcurrency !== undefined) resolved.features.push('agentConcurrency');
   if (isRecord(manifest.surface) && manifest.surface.window !== undefined) resolved.features.push('surface.window');
-  for (const field of ['engines', 'toolAccess', 'deviceAccess', 'hostAccess']) {
-    if (manifest[field] !== undefined) resolved.features.push(field);
-  }
-  for (const item of ['camera', 'notifications']) {
-    if (device.includes(item)) resolved.features.push(`deviceAccess.${item}`);
-  }
+  if (isRecord(manifest.surface) && manifest.surface.widget !== undefined) resolved.features.push('surface.widget');
+  if (manifest.engines !== undefined) resolved.features.push('engines');
+  if (manifest.fileHandlers !== undefined) resolved.features.push('fileHandlers');
   return resolved;
 }
 
@@ -149,13 +161,14 @@ async function checkRuntime(report, packageDir, value, nodeRoots) {
 
 function checkSurface(report, value) {
   if (!isRecord(value) || Object.keys(value).some((k) => !SURFACE_FIELDS.has(k))) {
-    report.error('MINIAPP_SURFACE_INVALID', 'surface must be an object with only "path" and "window"', FILE);
+    report.error('MINIAPP_SURFACE_INVALID', 'surface must be an object with only "path", "window", and "widget"', FILE);
     return;
   }
   const route = normalizeRoutePath(value.path);
   if (!route.ok) report.error('MINIAPP_SURFACE_INVALID', `surface.path ${route.reason}`, FILE);
   else checkRouteNotReserved(report, route.value, 'surface.path');
   if (value.window !== undefined) checkSurfaceWindow(report, value.window);
+  if (value.widget !== undefined) checkSurfaceWidget(report, value.widget);
 }
 
 // Same rule set as the Host's validateMiniAppSurfaceWindow.
@@ -190,6 +203,17 @@ function checkSurfaceWindow(report, value) {
   }
   if (value.transparent === true && value.frame !== false) {
     report.error('MINIAPP_SURFACE_INVALID', 'surface.window.transparent requires surface.window.frame to be false', FILE);
+  }
+}
+
+function checkSurfaceWidget(report, value) {
+  if (
+    !isRecord(value) ||
+    Object.keys(value).some((k) => !SURFACE_WIDGET_FIELDS.has(k)) ||
+    !SURFACE_WIDGET_KINDS.has(value.kind) ||
+    !SURFACE_WIDGET_SIZES.has(value.size)
+  ) {
+    report.error('MINIAPP_SURFACE_INVALID', 'surface.widget must be { "kind": "display" | "interactive", "size": "small" | "medium" }', FILE);
   }
 }
 
@@ -230,13 +254,105 @@ function checkMcpEndpoints(report, value) {
   }
 }
 
+const PERMISSION_ITEMS_BY_GROUP = new Map([
+  ['agent', (item) => AGENT_PERMISSION_ITEMS.has(item)],
+  ['session', (item) => SESSION_PERMISSION_ITEMS.has(item)],
+  ['tool', (item) => TOOL_ACCESS_CAPABILITIES.has(item)],
+  ['device', (item) => DEVICE_ACCESS_ITEMS.has(item)],
+  ['host', (item) => HOST_ACCESS_CAPABILITIES.has(item)],
+  ['connector', (item) => typeof item === 'string' && CONNECTOR_PROVIDER.test(item)],
+]);
+
+function checkPermissions(report, manifest, features) {
+  features.push('permissions');
+  const mixed = LEGACY_ACCESS_FIELDS.filter((field) => manifest[field] !== undefined);
+  if (mixed.length > 0) {
+    report.error('MINIAPP_PERMISSIONS_INVALID', `permissions replaces ${mixed.join(', ')}; declare one spelling or the other`, FILE);
+    return emptyAccess();
+  }
+  const value = manifest.permissions;
+  if (!isRecord(value)) {
+    report.error('MINIAPP_PERMISSIONS_INVALID', 'permissions must be a grouped object', FILE);
+    return emptyAccess();
+  }
+  for (const group of Object.keys(value)) {
+    if (!PERMISSION_DOMAINS.includes(group)) {
+      report.error('MINIAPP_PERMISSIONS_INVALID', `permissions contains an unknown group "${group}"`, FILE);
+      return emptyAccess();
+    }
+  }
+  const parsed = new Map();
+  for (const group of PERMISSION_DOMAINS) {
+    const list = value[group];
+    if (list === undefined) continue;
+    if (!Array.isArray(list)) {
+      report.error('MINIAPP_PERMISSIONS_INVALID', `permissions.${group} must be an array`, FILE);
+      return emptyAccess();
+    }
+    const isOwnItem = PERMISSION_ITEMS_BY_GROUP.get(group);
+    const seen = new Set();
+    for (const item of list) {
+      if (!isOwnItem(item)) {
+        report.error('MINIAPP_PERMISSIONS_INVALID', `permissions.${group} contains an invalid item: ${JSON.stringify(item)}`, FILE);
+        return emptyAccess();
+      }
+      if (seen.has(item)) {
+        report.error('MINIAPP_PERMISSIONS_INVALID', `permissions.${group} contains a duplicate: "${item}"`, FILE);
+        return emptyAccess();
+      }
+      seen.add(item);
+    }
+    parsed.set(group, [...seen]);
+  }
+  const connector = parsed.get('connector') ?? [];
+  if (connector.length > 0) warnConnectorUnverified(report);
+  return {
+    agent: parsed.get('agent') ?? [],
+    session: parsed.get('session') ?? [],
+    tool: (parsed.get('tool') ?? []).includes('call'),
+    device: [...(parsed.get('device') ?? [])].sort(),
+    host: [...(parsed.get('host') ?? [])].sort(),
+    connector,
+  };
+}
+
+function checkLegacyAccess(report, manifest, features) {
+  const connector = checkHostConnectorAccess(report, manifest.hostConnectorAccess);
+  const legacyAgent = checkAccessList(report, manifest.agentAccess, 'agentAccess', AGENT_ACCESS_CAPABILITIES, 'MINIAPP_AGENT_ACCESS_INVALID');
+  const tool = checkAccessList(report, manifest.toolAccess, 'toolAccess', TOOL_ACCESS_CAPABILITIES, 'MINIAPP_TOOL_ACCESS_INVALID');
+  const device = checkAccessList(report, manifest.deviceAccess, 'deviceAccess', DEVICE_ACCESS_ITEMS, 'MINIAPP_DEVICE_ACCESS_INVALID');
+  const host = checkAccessList(report, manifest.hostAccess, 'hostAccess', HOST_ACCESS_CAPABILITIES, 'MINIAPP_HOST_ACCESS_INVALID');
+
+  if (manifest.agentAccess !== undefined) features.push('agentAccess');
+  if (Array.isArray(manifest.agentAccess) && manifest.agentAccess.includes('session.read')) features.push('agentAccess.session.read');
+  for (const field of ['toolAccess', 'deviceAccess', 'hostAccess']) {
+    if (manifest[field] !== undefined) features.push(field);
+  }
+  for (const item of ['camera', 'notifications']) {
+    if (device.includes(item)) features.push(`deviceAccess.${item}`);
+  }
+  return {
+    agent: legacyAgent.includes('session.run') ? ['run'] : [],
+    session: legacyAgent.includes('session.read') ? ['read'] : [],
+    tool: tool.includes('call'),
+    device,
+    host,
+    connector,
+  };
+}
+
 function checkHostConnectorAccess(report, value) {
-  if (value === undefined) return;
+  if (value === undefined) return [];
   const providers = isRecord(value) && !Object.keys(value).some((k) => !HOST_CONNECTOR_ACCESS_FIELDS.has(k)) ? value.providers : undefined;
   if (!Array.isArray(providers) || providers.some((p) => typeof p !== 'string' || !CONNECTOR_PROVIDER.test(p)) || new Set(providers).size !== providers.length) {
     report.error('MINIAPP_HOST_CONNECTOR_INVALID', `hostConnectorAccess.providers must be unique strings matching ${CONNECTOR_PROVIDER.source}`, FILE);
-    return;
+    return [];
   }
+  if (providers.length > 0) warnConnectorUnverified(report);
+  return [...providers];
+}
+
+function warnConnectorUnverified(report) {
   report.warning('HOST_CONNECTOR_UNVERIFIED', 'declared providers are granted by the Host at install time and are not checked here', FILE);
 }
 
@@ -269,4 +385,61 @@ function checkEngines(report, value) {
     return undefined;
   }
   return match.slice(1, 4).map(Number).join('.');
+}
+
+// Same rule set as the Host's validateMiniAppFileHandlers plus reserved-route rejection.
+function checkFileHandlers(report, value) {
+  if (value === undefined) return;
+  if (!Array.isArray(value) || value.length === 0) {
+    report.error('MINIAPP_FILE_HANDLERS_INVALID', 'fileHandlers must be a non-empty array', FILE);
+    return;
+  }
+  if (value.length > FILE_HANDLERS_MAX) {
+    report.error('MINIAPP_FILE_HANDLERS_INVALID', `fileHandlers supports at most ${FILE_HANDLERS_MAX} handlers`, FILE);
+    return;
+  }
+  const ids = new Set();
+  const extensions = new Set();
+  for (const [index, item] of value.entries()) {
+    const label = `fileHandlers[${index}]`;
+    if (!isRecord(item) || Object.keys(item).some((k) => !FILE_HANDLER_FIELDS.has(k))) {
+      report.error('MINIAPP_FILE_HANDLERS_INVALID', `${label} must contain only "id", "path", and "extensions"`, FILE);
+      return;
+    }
+    if (typeof item.id !== 'string' || !FILE_HANDLER_ID.test(item.id) || ids.has(item.id)) {
+      report.error('MINIAPP_FILE_HANDLERS_INVALID', `${label}.id must match ${FILE_HANDLER_ID.source} and be unique`, FILE);
+      return;
+    }
+    ids.add(item.id);
+    const route = normalizeRoutePath(item.path);
+    if (!route.ok || route.value.length > FILE_HANDLER_PATH_MAX_LENGTH || /[\u0000-\u001f\u007f]/u.test(route.value)) {
+      report.error(
+        'MINIAPP_ROUTE_PATH_INVALID',
+        `${label}.path must be a canonical host-relative route of at most ${FILE_HANDLER_PATH_MAX_LENGTH} characters without an origin, query, fragment, backslash, or control characters`,
+        FILE,
+      );
+      return;
+    }
+    if (!Array.isArray(item.extensions) || item.extensions.length === 0 || item.extensions.length > FILE_HANDLER_EXTENSIONS_MAX) {
+      report.error('MINIAPP_FILE_HANDLERS_INVALID', `${label}.extensions must be a non-empty array of at most ${FILE_HANDLER_EXTENSIONS_MAX} extensions`, FILE);
+      return;
+    }
+    for (const [extIndex, extension] of item.extensions.entries()) {
+      const extLabel = `${label}.extensions[${extIndex}]`;
+      if (typeof extension !== 'string' || !FILE_EXTENSION.test(extension)) {
+        report.error('MINIAPP_FILE_HANDLERS_INVALID', `${extLabel} must match ${FILE_EXTENSION.source} (for example ".stl")`, FILE);
+        return;
+      }
+      if (extensions.has(extension)) {
+        report.error('MINIAPP_FILE_HANDLERS_INVALID', `${extLabel} repeats "${extension}"`, FILE);
+        return;
+      }
+      if (extensions.size === FILE_HANDLER_TOTAL_EXTENSIONS_MAX) {
+        report.error('MINIAPP_FILE_HANDLERS_INVALID', `fileHandlers supports at most ${FILE_HANDLER_TOTAL_EXTENSIONS_MAX} extensions in total`, FILE);
+        return;
+      }
+      extensions.add(extension);
+    }
+    checkRouteNotReserved(report, route.value, `${label}.path`);
+  }
 }

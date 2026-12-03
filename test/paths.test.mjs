@@ -5,6 +5,7 @@ import {
   normalizePluginPath,
   normalizeRoutePath,
   portablePathIssue,
+  registerPortablePrefix,
 } from '../scripts/lib/paths.mjs';
 
 test('normalizePluginPath strips ./ and rejects non-canonical input', () => {
@@ -41,4 +42,12 @@ test('isCoveredBy matches a root itself and its descendants only', () => {
   assert.equal(isCoveredBy('miniapp/node/server.mjs', ['miniapp/node']), true);
   assert.equal(isCoveredBy('miniapp/node', ['miniapp/node']), true);
   assert.equal(isCoveredBy('miniapp/nodejs/x.mjs', ['miniapp/node']), false);
+});
+
+test('registerPortablePrefix flags paths or prefixes that differ only in letter case', () => {
+  const prefixes = new Map();
+  assert.equal(registerPortablePrefix(prefixes, 'README.md'), undefined);
+  assert.deepEqual(registerPortablePrefix(prefixes, 'Readme.md'), ['README.md', 'Readme.md']);
+  assert.equal(registerPortablePrefix(prefixes, 'Docs/guide.md'), undefined);
+  assert.deepEqual(registerPortablePrefix(prefixes, 'docs/other.md'), ['Docs', 'docs']);
 });

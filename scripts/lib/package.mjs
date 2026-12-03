@@ -2,6 +2,7 @@ import path from 'node:path';
 
 import { readJsonFile } from './fs.mjs';
 import { createReport } from './report.mjs';
+import { checkClient } from './rules/client.mjs';
 import { checkFiles } from './rules/files.mjs';
 import { checkImageFile, checkLayout, checkNameMatchesDirectory } from './rules/layout.mjs';
 import { checkManifest } from './rules/manifest.mjs';
@@ -39,9 +40,11 @@ export async function validatePackage(packageDir, { requireLowercaseAuthor = tru
   await checkFiles(report, { packageDir: dir });
   await checkReadme(report, { packageDir: dir, features, engines: resolved.engines });
   await checkNode(report, { packageDir: dir, entry: resolved.entry, nodeRoots: resolved.nodeRoots });
+  await checkClient(report, { packageDir: dir, clientRoots: resolved.clientRoots });
   await checkAccessUsage(report, {
     packageDir: dir,
-    roots: [...resolved.clientRoots, ...resolved.nodeRoots],
+    clientRoots: resolved.clientRoots,
+    nodeRoots: resolved.nodeRoots,
     access: resolved.access,
     minimum: requiredHostVersion(features, resolved.engines),
   });

@@ -9,18 +9,15 @@ package at `plugins/<github-username>/<plugin-id>/`; the rest change the checks 
 1. New package: copy `examples/hello-miniapp/` to `plugins/<you>/<plugin-id>/`, then replace
    `name`, `displayName`, `description`, `author`, `exampleQueries`, the `<title>`, the README, and
    the LICENSE holder. Update: open the existing package, keep its plugin ID, and raise `version`
-   in `plugin.json`. A newly declared field that raises the minimum client version
-   (`docs/package-contract.md`) drops older clients; say so in the README and the PR. Read
-   `docs/package-contract.md` before editing any manifest.
-2. Read `docs/runtime.md` before editing `miniapp/node/*`. Read `docs/security.md` before the
-   Node code reads or writes files, spawns processes, or makes network requests. Read
-   `docs/client.md` before the page calls `window.mcode` or a browser permission such as
-   `getUserMedia` or `Notification`, `docs/agent.md` before declaring `agentAccess`, and
-   `docs/tool.md` before declaring `toolAccess`.
+   in `plugin.json`. A newly declared field or `engines.mcode` bound that raises the minimum client
+   version (`docs/package-contract.md`) drops older clients; say so in the README and the PR.
+2. Before editing manifests, `miniapp/node/*`, `miniapp/client/*`, or permissions, read the
+   matching document in "Navigation" below.
 3. Write `README.md` (English; `README.zh-CN.md` optional): what it does, how to install and open
    it, and the headings `## Tested environment` and `## Data & access` (files read/written,
-   network hosts, spawned processes, Agent turns, conversations read, tools called, microphone,
-   camera, and notification use, Host navigation read, where state is stored). When the package uses a feature with a minimum client version
+   network hosts, spawned processes, Agent turns, conversations read, tools and Connectors called,
+   microphone, camera, and notification use, Host navigation read, file extensions handled, where
+   state is stored). When the package uses a feature with a minimum client version
    (`docs/package-contract.md`), name a MiniMax Code version at or above it under
    `## Tested environment`.
 4. Add one row to the table in both root READMEs.
@@ -52,22 +49,31 @@ package at `plugins/<github-username>/<plugin-id>/`; the rest change the checks 
   on top of it); `https`, `http2`, `tls`, raw `net`, or a child process on that port never becomes
   ready. Serve `surface.path` plus your own routes, none under `/__mavis/`.
 - A Mini App package is a MiniMax Plugin. Skills, subagents (`agents`), MCP servers, hooks, host
-  bindings, MCP endpoints, and `hostConnectorAccess` may all be declared; `npm run check` validates
-  their shape only, and the Host validates them at install time. This repository documents the Mini
-  App payload, the page APIs, the Agent API, and the tool API; treat `context.hostConnector` and the
-  other capabilities as outside its scope.
-- Declare exactly the access the code uses: `agentAccess` (`session.run`, `session.read`),
-  `toolAccess`, `deviceAccess` (`microphone`, `camera`, `notifications`), `hostAccess`
-  (`navigation.read`). A call without its declaration fails at runtime, and
-  `npm run check` reports it as `ACCESS_UNDECLARED`; do not declare access the app does not use.
-- `agentAccess` gives an Agent with files, shell, and MCP, and `session.read` exposes every user
-  conversation. Never answer a `permission.requested` with `allowOnce` unless the user chose it.
-- The user can switch any declared access off at any time. Handle `NOT_PERMITTED`
-  (`not_permitted` on the page), `TOOL_NOT_PERMITTED`, and `NotAllowedError` where the call is made,
-  and keep the app running.
+  bindings, MCP endpoints, and `permissions.connector` may all be declared; `npm run check`
+  validates their shape, and the Host validates Connector providers at install time. This repository
+  documents the Mini App payload (`fileHandlers` included), the page APIs, the Agent/session APIs,
+  and the tool API; treat `context.connector` provider details and the other plugin capabilities as
+  outside its scope.
+- Declare in `permissions` (`docs/package-contract.md`) exactly the grants the code uses, and pair
+  3.1.20 names with `"engines": { "mcode": ">=3.1.20" }`. Keep legacy `*Access` fields and
+  `window.mcode.miniapp` only when a package intentionally supports clients before 3.1.20; mixing
+  `permissions` with any legacy `*Access` field fails with `MINIAPP_PERMISSIONS_INVALID`, and
+  undeclared calls fail `npm run check` with `ACCESS_UNDECLARED`.
+- Hold `window.miniapp` in another variable name (such as `const api = window.miniapp`) or use
+  `<script type="module">`: `window.miniapp` is a read-only, non-configurable global, so a classic
+  script with a top-level `const`, `let`, `class`, or `function` named `miniapp` fails before
+  running (`CLIENT_GLOBAL_MINIAPP`).
+- `permissions.agent: ["run"]` gives an Agent with files, shell, and MCP, and
+  `permissions.session: ["read"]` exposes every user conversation. Show every
+  `permission.requested` to the user and send `allowOnce` only after they choose it.
+- The user can switch any declared permission off at any time. Handle `PERMISSION_DENIED` and
+  browser `NotAllowedError` where the call is made, explain what can be re-enabled in the plugin
+  settings, and keep the app running; treat `NOT_PERMITTED` as an author-fixable error. Page
+  promises reject with plain `{ code, message }` objects (`docs/client.md`).
 - The runtime payload is exactly `miniapp/client` and `miniapp/node`. Keep tests and docs outside
   `miniapp/`. Vendor third-party code inside the payload; `node_modules` is never committed.
-- Paths are portable: ASCII, no symlinks, no `..`. `npm run check` enforces the full rule set.
+- Paths are portable: ASCII, case-distinct, no symlinks, no `..`. `npm run check` enforces the full
+  rule set.
 - Secrets stay in the Node process: never in HTML, Client JavaScript, logs, or error responses.
 - Plugin ID = directory name = `plugin.json.name`, unique across the repository.
 
@@ -86,7 +92,8 @@ suggestion.
   field and has installers for both macOS and Windows on the production CDN. A tag, a preview
   build, or a release on one platform only is not evidence: 3.1.5 shipped no installers and 3.1.8
   none for Windows. Check that `MiniMax%20Code-<version>-arm64.dmg` and
-  `MiniMax%20Code%20Setup%20<version>.exe` answer 200 under both
+  `MiniMax%20Code%20Setup%20<version>-x64.exe` (and `-arm64.exe`; releases before 3.1.15 used
+  `MiniMax%20Code%20Setup%20<version>.exe`) answer 200 under both
   `https://filecdn.minimax.chat/public/minimax-agent-prod/release/` and
   `https://file.cdn.minimax.io/public/minimax-agent-prod/release/`.
 - A feature that ships first in the next release uses `NEXT_RELEASE` in `scripts/lib/contract.mjs`.
@@ -102,17 +109,19 @@ suggestion.
 
 ## Navigation
 
-- `docs/package-contract.md` — layout, the three manifests, portable paths, limits, permission
-  switches, minimum client versions, declared access versus code
-- `docs/runtime.md` — `start(context)`, `dispose`, logger, lifecycle and reclaim, loopback
-  authentication
-- `docs/client.md` — page APIs: `capabilities`, browser permissions (microphone, camera,
-  notifications), `message.append`, `agent`, `speech.transcribe`, `tool.request`, `host`, `window`
-- `docs/agent.md` — `agentAccess`, sessions, calls, `whenBusy`, reading and observing sessions,
-  events, errors
-- `docs/tool.md` — `toolAccess`, `context.tool`, permission prompts, errors
-- `docs/security.md` — process boundary, state, writing outside `dataDir`, spawning, network, Agent
-  turns, reading conversations, calling tools, microphone and camera, notifications, Host navigation
+- `docs/package-contract.md` — editing any manifest: layout, the three manifests, `permissions`,
+  `fileHandlers`, `surface.window`, switches, minimum client versions, static checks, legacy
+  `<3.1.20` compatibility
+- `docs/runtime.md` — editing `miniapp/node/*`: `start(context)`, `dispose`, `context` namespaces,
+  logger, lifecycle and reclaim, loopback authentication
+- `docs/client.md` — calling `window.miniapp`, handling file opens, or using browser permissions:
+  `capabilities`, `getUserMedia` / `Notification`, `host.composer.append`, `speech.transcribe`,
+  `tool.request`, `host`, `files.subscribe`, `window`, `{ code, message }` page errors
+- `docs/agent.md` — declaring `permissions.agent` or `permissions.session`: sessions, `agent.*` and
+  `session.*` calls, `whenBusy`, events, errors
+- `docs/tool.md` — declaring `permissions.tool`: `context.tool`, `tool.request`, prompts, errors
+- `docs/security.md` — reading or writing files, spawning processes, making network requests, or
+  handling sensitive data across any capability
 - `docs/snippets/audio-capture.ts` — microphone capture in the format `speech.transcribe` takes
 - `examples/hello-miniapp/` — the copyable starting point
 - `CONTRIBUTING.md` — fork, pull request, and license steps for people

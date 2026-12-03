@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, stat, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { checkFiles } from '../scripts/lib/rules/files.mjs';
 import { createReport } from '../scripts/lib/report.mjs';
@@ -53,7 +53,15 @@ test('files: a package root that is itself a symlink is rejected before walking'
   assert.deepEqual(codes(diagnostics), ['PACKAGE_ROOT_SYMLINK']);
 });
 
-test('files: two paths that differ only in letter case collide', async () => {
+async function isCaseSensitiveFs() {
+  const probe = await makeTmpRoot();
+  await writeFile(path.join(probe, 'probe'), '');
+  const insensitive = await stat(path.join(probe, 'PROBE')).then(() => true, () => false);
+  return !insensitive;
+}
+
+test('files: two paths that differ only in letter case collide', async (t) => {
+  if (!(await isCaseSensitiveFs())) return t.skip('temp directory is case-insensitive');
   const diagnostics = await run(async (dir) => {
     await writeFile(path.join(dir, 'Readme.md'), '');
     await mkdir(path.join(dir, 'docs'), { recursive: true });
@@ -63,7 +71,8 @@ test('files: two paths that differ only in letter case collide', async () => {
   assert.deepEqual(codes(diagnostics).sort(), ['PATH_CASE_COLLISION', 'PATH_CASE_COLLISION']);
 });
 
-test('files: a directory and a file that differ only in letter case collide', async () => {
+test('files: a directory and a file that differ only in letter case collide', async (t) => {
+  if (!(await isCaseSensitiveFs())) return t.skip('temp directory is case-insensitive');
   const diagnostics = await run(async (dir) => {
     await mkdir(path.join(dir, 'Docs'), { recursive: true });
     await writeFile(path.join(dir, 'docs'), '');

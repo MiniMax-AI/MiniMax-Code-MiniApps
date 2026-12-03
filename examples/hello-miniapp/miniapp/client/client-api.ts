@@ -1,9 +1,10 @@
 /**
  * Copyable Mini App Client declarations for TypeScript and JavaScript/JSDoc authoring.
- * No Host implementation or runtime import: Electron preload provides window.mcode.
+ * No Host implementation or runtime import: the Electron preload provides window.miniapp.
  * Keep the .ts filename because Electron dependency packaging filters out .d.ts assets.
  * Node start(context) uses miniapp-api.ts instead. See docs/client.md for usage and errors.
  */
+/** @deprecated `window.miniapp.host.composer`, which has the same `append(text)`. */
 export interface MiniAppMessageAPI {
   /**
    * Ask the user to append plain text to this Mini App's conversation input.
@@ -278,7 +279,7 @@ export interface MiniAppAgentRunInput {
    */
   readonly model?: MiniAppAgentModelSelection;
   /**
-   * Only when starting a session (no `sessionId`): an agent `name` from `agents()`. A session
+   * Only when starting a session (no `sessionId`): an agent `name` from `list()`. A session
    * never changes its agent, so passing it with `sessionId` is `invalid_request`.
    */
   readonly agent?: string;
@@ -318,12 +319,15 @@ export interface MiniAppAgentRunOptions {
 }
 
 /**
- * Absent on older Hosts. `run` / `reply` / `answer` / `open` / `models` / `agents` / `create` reject
- * with `not_permitted` unless the manifest declares `agentAccess: ["session.run"]`; `observe` /
- * `sessions` need `"session.read"` for anything but this Mini App's own sessions (see
- * docs/agent.md). A new session uses the Agent of the chat this page is open in;
- * a page without a host chat uses the primary Agent unless `run({ agent })` / `create({ agent })`
- * names one from `agents()`. Continuing a session keeps its Agent.
+ * Absent on older Hosts. `run` / `reply` / `answer` / `open` / `models` / `list` / `create`
+ * require `permissions.agent: ["run"]` (or the older `agentAccess: ["session.run"]`).
+ * They reject with `NOT_PERMITTED` if the grant is undeclared and `PERMISSION_DENIED` if the
+ * user switched it off. `cancel` needs no grant and stops this page's own
+ * in-flight run or observer; the deprecated `observe` / `sessions` / `session` are the
+ * `miniapp.session` methods and follow its rule (see docs/agent.md). A new session uses
+ * the Agent of the chat this page is open in; a page without a host chat uses the primary Agent
+ * unless `run({ agent })` / `create({ agent })` names one from `list()`. Continuing a session
+ * keeps its Agent.
  * The Agent works in the host chat's project directory when it has one, otherwise in this Mini
  * App's own Agent directory; a continued session keeps its directory. A new session takes the
  * model and thinking level of the host chat (the runtime default when the chat has none) and keeps
@@ -338,11 +342,12 @@ export interface MiniAppAgentRunOptions {
  * `cancel` or the page closes; there is no timeout. Up to `agentConcurrency` runs (default 4) per
  * Mini App run at once, one per session; further `run` / `answer` calls wait in order (up to four
  * times that many, see `run.queued`), and `cancel` on a waiting call rejects it with `cancelled`.
- * `busy` means the session already has a run in progress (never with `whenBusy`) or the wait
- * queue is full.
- * Failures reject with an `Error` whose `message` is `invalid_request`, `not_permitted`, `busy`,
- * `session_not_found`, `runtime_unavailable`, `cancelled`, `result_unknown`, or
- * `request_not_found`. `runtime_unavailable` means nothing was started; `result_unknown` means
+ * `busy` means the session is running a turn, compacting, or has messages queued ahead (never with
+ * `whenBusy`; the text reached no turn) or the wait queue is full.
+ * Failures reject with `{ code, message }`: `code` is `INVALID_ARGUMENTS`, `NOT_PERMITTED`, `PERMISSION_DENIED`, `BUSY`,
+ * `SESSION_NOT_FOUND`, `RUNTIME_UNAVAILABLE`, `CANCELLED`, `RESULT_UNKNOWN` or `REQUEST_NOT_FOUND`,
+ * and `message` keeps the old lower-case string.
+ * `RUNTIME_UNAVAILABLE` means nothing was started; `RESULT_UNKNOWN` means
  * the turn may have run (or ended without the Host knowing whether a question is pending), so
  * never repeat it automatically.
  */
@@ -380,44 +385,66 @@ export interface MiniAppAgentAPI {
    */
   models(): Promise<MiniAppAgentModels>;
   /** The agents the user has configured; `agent` of `create` / a first `run` must be one of them. */
+  list(): Promise<MiniAppAgentAgents>;
+  /** @deprecated Use `list()`; the Host warns once and removes this name in a later version. */
   agents(): Promise<MiniAppAgentAgents>;
   /**
    * Create a session bound to this chat (agent, project directory, model) without running a
    * turn, and return its `sessionId`; continue it with `run({ sessionId })` here or hand it to
-   * Node code. `agent` picks the session's agent from `agents()`; a session never changes it.
+   * Node code. `agent` picks the session's agent from `list()`; a session never changes it.
    * Takes no run slot. If the Host's 60 s deadline passes it rejects with `runtime_unavailable`
    * although the session may already exist.
    */
   create(input?: { readonly agent?: string }): Promise<{ readonly sessionId: string }>;
+  /** @deprecated Use `miniapp.session.observe`; the Host warns once and removes this name in a later version. */
+  observe(
+    target: MiniAppAgentObserveTarget & { readonly requestId?: string },
+    options: { readonly onEvent: (event: MiniAppAgentObservedEvent) => void },
+  ): Promise<void>;
+  /** @deprecated Use `miniapp.session.list`; the Host warns once and removes this name in a later version. */
+  sessions(): Promise<MiniAppAgentSessions>;
+  /** @deprecated Use `miniapp.session.get`; the Host warns once and removes this name in a later version. */
+  session(): Promise<MiniAppAgentSessionDetail | undefined>;
+  /** @deprecated Use `miniapp.session.get`; the Host warns once and removes this name in a later version. */
+  session(sessionId: string): Promise<MiniAppAgentSessionDetail>;
+}
+
+/**
+ * The user's own conversations (the Desktop chat list), read-only. Absent on Hosts that predate
+ * it: check `capabilities?.has('session.list')`. Every method needs `permissions.session: ["read"]`,
+ * except that this Mini App's own sessions (those `agent.create` / `agent.run` made) are readable
+ * under `permissions.agent: ["run"]` alone; while the user has `read` switched off, calls on other
+ * sessions reject with `PERMISSION_DENIED` and running observers end.
+ * Neither grant implies the other; `observe({ all: true })` always needs `permissions.session: ["read"]`.
+ */
+export interface MiniAppSessionAPI {
+  /** The user's visible root conversations, most recently updated first (at most 50). */
+  list(): Promise<MiniAppAgentSessions>;
+  /**
+   * The chat this page is open in; undefined when the page is not in a chat tab. The Agent's
+   * `run` / `create` cannot target it: it is the user's conversation, not this Mini App's.
+   */
+  get(): Promise<MiniAppAgentSessionDetail | undefined>;
+  /** One conversation with its model and latest reply. */
+  get(sessionId: string): Promise<MiniAppAgentSessionDetail>;
   /**
    * Watch the user's Agent at work (see `MiniAppAgentObserveTarget`). Pass a `requestId` to be
-   * able to stop it with `cancel(requestId)`. Resolves when the subscription ended: cancelled, the
-   * session was deleted, the page or Mini App stopped, or `session.read` was switched off. Rejects
-   * with `invalid_request` (not exactly one target), `not_permitted`, `session_not_found`, or
-   * `busy` past 4 observers per Mini App; observers use no run slots. Check
-   * `capabilities?.has('agent.observe')` first: older Hosts lack it.
+   * able to stop it with `agent.cancel(requestId)`. Resolves when the subscription ended:
+   * cancelled, the session was deleted, the page or Mini App stopped, or `read` was switched off.
+   * Rejects with `INVALID_ARGUMENTS` (not exactly one target), `NOT_PERMITTED`, `PERMISSION_DENIED`,
+   * `SESSION_NOT_FOUND`, or `BUSY` past 4 observers per Mini App. Observers use no run slots.
    */
   observe(
     target: MiniAppAgentObserveTarget & { readonly requestId?: string },
     options: { readonly onEvent: (event: MiniAppAgentObservedEvent) => void },
   ): Promise<void>;
-  /** Check `capabilities?.has('agent.sessions')` first: older Hosts lack it. */
-  sessions(): Promise<MiniAppAgentSessions>;
-  /**
-   * The chat this page is open in (needs `session.read`: it is the user's conversation, not this
-   * Mini App's); undefined when the page is not in a chat tab. Check
-   * `capabilities?.has('agent.session')` first.
-   */
-  session(): Promise<MiniAppAgentSessionDetail | undefined>;
-  /** One conversation with its model and latest reply. */
-  session(sessionId: string): Promise<MiniAppAgentSessionDetail>;
 }
 
 /**
  * Page entry for asking "always allow" ahead of time, while the user is present, so later Node
  * calls need no prompt. Listing and calling tools is Node `context.tool` only. Needs
- * `"toolAccess": ["call"]` and a running Node process; check
- * `capabilities.has('tool.request')`.
+ * `permissions.tool: ["call"]` (or the older `"toolAccess": ["call"]`) and a running Node
+ * process; check `capabilities.has('tool.request')` (see docs/tool.md).
  */
 export interface MiniAppToolRequestAPI {
   /**
@@ -425,29 +452,55 @@ export interface MiniAppToolRequestAPI {
    * that are still `ask`; the user ticks which to always allow. Resolves each name's state
    * afterwards; the Host never trusts this map back. Only inside a user gesture
    * (`navigator.userActivation.isActive`), 1–10 distinct names, else `invalid_request`.
-   * Other rejections: `not_permitted` (no `toolAccess`), `approval_required` (no Host window
-   * can show the prompt), `runtime_unavailable` (Node process not running), `result_unknown`.
+   * With `tool:call` switched off, resolves with `deny` for every name. Other rejections:
+   * `NOT_PERMITTED` (no `permissions.tool`), `APPROVAL_REQUIRED` (no Host window can show the prompt),
+   * `RUNTIME_UNAVAILABLE` (Node process not running), `RESULT_UNKNOWN`. If the switch turns off
+   * while the names are being resolved, the request rejects with `PERMISSION_DENIED`; a change
+   * after that leaves the open prompt alone.
    */
   request(names: readonly string[]): Promise<Record<string, 'allow' | 'ask' | 'deny'>>;
 }
 
+export interface MiniAppOpenedFile {
+  readonly path: string;
+  readonly name: string;
+  readonly extension: string;
+}
+
+export interface MiniAppFileOpen {
+  readonly handlerId: string;
+  readonly files: readonly MiniAppOpenedFile[];
+}
+
+export interface MiniAppFilesAPI<Failure = MiniAppHostError> {
+  subscribe(
+    listener: (open: MiniAppFileOpen) => void,
+    options?: MiniAppHostSubscribeOptions<Failure>,
+  ): MiniAppHostDisposable;
+}
+
 export interface MiniAppClientAPI {
-  readonly message: MiniAppMessageAPI;
+  /** @deprecated `host.composer`; ABSENT on a Host that dropped the alias. */
+  readonly message?: MiniAppMessageAPI;
   readonly agent?: MiniAppAgentAPI;
+  /** Absent on Hosts that predate it; check `capabilities?.has('session.list')`. */
+  readonly session?: MiniAppSessionAPI;
   /** Absent on Hosts without `tool.request`. */
   readonly tool?: MiniAppToolRequestAPI;
   /**
    * Proposed: shape may still change. Feature-detect with
-   * `window.mcode?.miniapp?.window` before use.
+   * `window.miniapp?.window` before use.
    */
   readonly window?: MiniAppWindowHandle;
   /** Absent on older Hosts; check `capabilities.has('speech.transcribe')`. */
   readonly speech?: MiniAppSpeechAPI;
   /** Effective Host preferences and bounded navigation; absent on older Hosts. */
   readonly host?: MiniAppHostAPI;
+  /** Absent on older Hosts; check `capabilities.has('files.subscribe')`. */
+  readonly files?: MiniAppFilesAPI;
   /**
    * Synchronous probe of Host features, fixed per Host version; independent of this Mini App's
-   * manifest or grants. Absent on older Hosts: check `window.mcode?.miniapp?.capabilities?.has`.
+   * manifest or grants. Absent on older Hosts: check `window.miniapp?.capabilities?.has`.
    */
   readonly capabilities?: MiniAppHostCapabilities;
 }
@@ -459,7 +512,7 @@ export interface MiniAppHostCapabilities {
 /**
  * The only PCM the Host transcribes. Capture at exactly this (an `AudioContext` created with
  * `sampleRate: 16000`, one channel, samples converted to `Int16Array`) and pass the object
- * verbatim; any other value is `invalid_request`. See `audio-capture.ts` for a capture helper.
+ * verbatim; any other value is `invalid_request`. See `docs/snippets/audio-capture.ts` for a capture helper.
  */
 export interface MiniAppSpeechAudioFormat {
   readonly sampleRate: 16000;
@@ -484,14 +537,16 @@ export interface MiniAppSpeechTranscribeOptions {
 
 /**
  * Speech recognition of audio the page captured. Requires the manifest to declare
- * `deviceAccess: ["microphone"]` and the user's "Use the microphone" switch to be on (the same
- * switch that lets `getUserMedia` succeed); otherwise calls reject with `not_permitted`.
+ * `permissions.device: ["microphone"]` and the user's "Use the microphone" switch to be on (the same
+ * switch that lets `getUserMedia` succeed). Undeclared grants reject with `NOT_PERMITTED`.
+ * Switched-off grants reject with `PERMISSION_DENIED`.
  * The Host transcribes after it has the whole utterance: decide the utterance boundary in the
  * page (release of a push-to-talk button, a stop button, a silence detector), then call once
  * per utterance. One call per Mini App runs at a time; a second is `busy`.
- * Failures reject with an `Error` whose `message` is `invalid_request`, `not_permitted`,
- * `audio_too_large`, `busy`, `runtime_unavailable` (speech recognition is disabled or the user
- * is signed out), `transcription_failed`, or `result_unknown`.
+ * Failures reject with `{ code, message }`: `code` is `INVALID_ARGUMENTS`, `NOT_PERMITTED`, `PERMISSION_DENIED`,
+ * `AUDIO_TOO_LARGE`, `BUSY`, `RUNTIME_UNAVAILABLE` (speech recognition is disabled or the user is
+ * signed out), `TRANSCRIPTION_FAILED` or `RESULT_UNKNOWN`, and `message` keeps the old lower-case
+ * string.
  */
 export interface MiniAppSpeechAPI {
   transcribe(
@@ -544,8 +599,8 @@ export interface MiniAppWindowDisposable {
 }
 
 /**
- * Page-side handle for this Mini App's own window (proposed). Separate from
- * `message`; the Host injects both under the same `mcode.miniapp` namespace.
+ * Page-side handle for this Mini App's own window (proposed). The Host injects it under
+ * `window.miniapp.window` (see docs/package-contract.md for `surface.window`).
  */
 export interface MiniAppWindowHandle {
   /** Opaque and stable across pop-out and return; never a Session or launch identifier. */
@@ -592,50 +647,99 @@ export type MiniAppHostOpenResult =
   | { readonly status: 'opened' }
   | { readonly status: 'cancelled'; readonly reason: 'user_cancelled' | 'superseded' };
 
+/** The upper-case `code` of a `host.*` or `files.*` failure; `message` keeps the lower-case string. */
 export type MiniAppHostErrorCode =
-  | 'invalid_request'
-  | 'not_permitted'
-  | 'host_unavailable'
-  | 'unsupported_source'
-  | 'unsupported_target'
-  | 'target_unavailable'
-  | 'result_unknown';
+  | 'INVALID_ARGUMENTS'
+  | 'NOT_PERMITTED'
+  | 'PERMISSION_DENIED'
+  | 'HOST_UNAVAILABLE'
+  | 'UNSUPPORTED_SOURCE'
+  | 'UNSUPPORTED_TARGET'
+  | 'TARGET_UNAVAILABLE'
+  | 'RESULT_UNKNOWN';
 export interface MiniAppHostError {
   readonly code: MiniAppHostErrorCode;
+  readonly message: string;
+}
+/**
+ * What the deprecated `window.mcode.miniapp` shell hands a `host.*` / `files.*` failure as: the
+ * lower-case string the shell was published with, in both fields. `permission_denied` never
+ * reaches it; the shell reports `not_permitted` for a switched-off grant too.
+ */
+export interface MiniAppLegacyHostError {
+  readonly code:
+    | 'invalid_request'
+    | 'not_permitted'
+    | 'host_unavailable'
+    | 'unsupported_source'
+    | 'unsupported_target'
+    | 'target_unavailable'
+    | 'result_unknown';
   readonly message: string;
 }
 export interface MiniAppHostDisposable {
   dispose(): void;
 }
-export interface MiniAppHostSubscribeOptions {
-  readonly onError?: (error: MiniAppHostError) => void;
+export interface MiniAppHostSubscribeOptions<Failure = MiniAppHostError> {
+  readonly onError?: (error: Failure) => void;
 }
 
-export interface MiniAppHostAPI {
+export interface MiniAppHostAPI<Failure = MiniAppHostError> {
+  /**
+   * The host chat's unsent draft. `append` asks the user to confirm, then appends; sent messages
+   * are never writable. Was `miniapp.message.append`.
+   */
+  readonly composer: {
+    append(text: string): Promise<void>;
+  };
   readonly ui: {
     getState(): Promise<MiniAppHostUIState>;
     subscribe(
       listener: (state: MiniAppHostUIState) => void,
-      options?: MiniAppHostSubscribeOptions,
+      options?: MiniAppHostSubscribeOptions<Failure>,
     ): MiniAppHostDisposable;
   };
   readonly navigation: {
     getState(): Promise<MiniAppHostNavigationState>;
     subscribe(
       listener: (state: MiniAppHostNavigationState) => void,
-      options?: MiniAppHostSubscribeOptions,
+      options?: MiniAppHostSubscribeOptions<Failure>,
     ): MiniAppHostDisposable;
     open(target: MiniAppHostOpenTarget): Promise<MiniAppHostOpenResult>;
   };
 }
 
-export interface McodeClientAPI {
+export interface MiniAppGlobalAPI {
   readonly miniapp: MiniAppClientAPI;
+}
+
+/**
+ * The API as the deprecated `window.mcode.miniapp` shell hands it out: the same methods, but
+ * `host.*` / `files.*` failures (Promise rejections and `onError`) keep the published lower-case
+ * `{ code, message }`, and every other namespace rejects with an `Error` whose `message` is the
+ * lower-case string. Only the shell is old; write new code against `window.miniapp`.
+ */
+export type MiniAppLegacyClientAPI = Omit<MiniAppClientAPI, 'host' | 'files'> & {
+  readonly host?: MiniAppHostAPI<MiniAppLegacyHostError>;
+  readonly files?: MiniAppFilesAPI<MiniAppLegacyHostError>;
+};
+
+/**
+ * `window.mcode`: the old entry under its shell. Kept as its own name for code that typed the
+ * whole object, and so `McodeClientAPI['miniapp']` still means the API the shell hands out.
+ */
+export interface McodeClientAPI {
+  readonly miniapp: MiniAppLegacyClientAPI;
 }
 
 declare global {
   interface Window {
     /** Absent outside a supported managed Mini App main page. Check before use. */
+    readonly miniapp?: MiniAppClientAPI;
+    /**
+     * @deprecated `window.miniapp`, under the shell the old entry had. Only the shell is old:
+     * every method warns once when called and is removed in a later version.
+     */
     readonly mcode?: McodeClientAPI;
   }
 }

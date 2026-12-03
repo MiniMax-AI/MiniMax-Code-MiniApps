@@ -1,10 +1,11 @@
 // Constants shared by every rule. Values mirror the MiniMax Code package reader.
+// When a feature ships first in the next unreleased version, hold its version in NEXT_RELEASE here
+// so a late renumbering is a one-line change.
 
-// The next MiniMax Code release, frozen from preview_train. Features that ship first in it use this
-// constant, so a late renumbering is a one-line change.
-const NEXT_RELEASE = '3.1.11';
-
-export const HOST_VERSION = NEXT_RELEASE;
+// The release that introduced the grouped `permissions` manifest field, `window.miniapp`,
+// `session.*`, `agent.list`, `host.composer.append`, `context.connector`, `{ code, message }` page
+// errors, and `PERMISSION_DENIED`.
+export const MINIAPP_API_VERSION = '3.1.20';
 
 // A feature's minimum is the first version with released installers for both macOS and Windows.
 // Clients older than it reject the whole package when it declares the feature. 3.1.5 shipped no
@@ -19,7 +20,10 @@ export const FEATURE_MIN_HOST_VERSION = Object.freeze({
   'deviceAccess.camera': '3.1.9',
   'deviceAccess.notifications': '3.1.9',
   engines: '3.1.6',
-  hostAccess: NEXT_RELEASE,
+  fileHandlers: '3.1.18',
+  hostAccess: '3.1.11',
+  permissions: MINIAPP_API_VERSION,
+  'surface.widget': '3.1.15',
   'surface.window': '3.1.2',
   toolAccess: '3.1.6',
 });
@@ -89,6 +93,7 @@ export const MINIAPP_FIELDS = new Set([
   'runtime',
   'surface',
   'mcpEndpoints',
+  'permissions',
   'hostConnectorAccess',
   'agentAccess',
   'agentConcurrency',
@@ -96,14 +101,22 @@ export const MINIAPP_FIELDS = new Set([
   'toolAccess',
   'deviceAccess',
   'hostAccess',
+  'fileHandlers',
 ]);
 export const ARTIFACT_FIELDS = new Set(['client', 'node']);
 export const RUNTIME_FIELDS = new Set(['kind', 'entry', 'lifecycle']);
-export const SURFACE_FIELDS = new Set(['path', 'window']);
+export const SURFACE_FIELDS = new Set(['path', 'window', 'widget']);
+export const SURFACE_WIDGET_FIELDS = new Set(['kind', 'size']);
+export const SURFACE_WIDGET_KINDS = new Set(['display', 'interactive']);
+export const SURFACE_WIDGET_SIZES = new Set(['small', 'medium']);
 export const SURFACE_WINDOW_DIMENSION_FIELDS = ['width', 'height', 'minWidth', 'minHeight'];
 export const SURFACE_WINDOW_BOOLEAN_FIELDS = ['resizable', 'frame', 'transparent', 'alwaysOnTop', 'skipTaskbar', 'clickThrough'];
 export const SURFACE_WINDOW_DIMENSION_MIN = 200;
 export const SURFACE_WINDOW_DIMENSION_MAX = 10_000;
+export const LEGACY_ACCESS_FIELDS = ['agentAccess', 'toolAccess', 'deviceAccess', 'hostAccess', 'hostConnectorAccess'];
+export const PERMISSION_DOMAINS = ['agent', 'session', 'tool', 'device', 'host', 'connector'];
+export const AGENT_PERMISSION_ITEMS = new Set(['run']);
+export const SESSION_PERMISSION_ITEMS = new Set(['read']);
 export const AGENT_ACCESS_CAPABILITIES = new Set(['session.run', 'session.read']);
 export const AGENT_CONCURRENCY_MAX = 32;
 export const TOOL_ACCESS_CAPABILITIES = new Set(['call']);
@@ -115,6 +128,13 @@ export const ENGINES_REQUIREMENT = /^>=\s*(\d+)\.(\d+)\.(\d+)$/u;
 // The Host answers requests under this prefix itself; plugin routes there never work.
 export const RESERVED_ROUTE_PREFIX = '/__mavis';
 export const MCP_ENDPOINT_FIELDS = new Set(['server', 'path']);
+export const FILE_HANDLER_FIELDS = new Set(['id', 'path', 'extensions']);
+export const FILE_HANDLER_ID = /^[a-z0-9-]{1,32}$/u;
+export const FILE_EXTENSION = /^\.[a-z0-9]{1,16}$/u;
+export const FILE_HANDLERS_MAX = 256;
+export const FILE_HANDLER_EXTENSIONS_MAX = 256;
+export const FILE_HANDLER_TOTAL_EXTENSIONS_MAX = 512;
+export const FILE_HANDLER_PATH_MAX_LENGTH = 4096;
 export const HOST_CONNECTOR_ACCESS_FIELDS = new Set(['providers']);
 export const MCP_SERVER_NAME = /^[a-zA-Z0-9_-]{1,128}$/u;
 export const CONNECTOR_PROVIDER = /^[a-z0-9_-]{1,64}$/u;

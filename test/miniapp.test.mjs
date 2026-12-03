@@ -26,7 +26,7 @@ test('miniapp: baseline passes and resolves entry and roots', async () => {
     nodeRoots: ['miniapp/node'],
     clientRoots: ['miniapp/client'],
     features: [],
-    access: { agent: [], tool: false, device: [], host: [] },
+    access: { agent: [], session: [], tool: false, device: [], host: [], connector: [] },
   });
 });
 
@@ -80,10 +80,14 @@ test('miniapp: mcpEndpoints shape and uniqueness', async () => {
   assert.deepEqual(codes(badServer.report.diagnostics), ['MINIAPP_MCP_ENDPOINT_INVALID']);
 });
 
-test('miniapp: hostConnectorAccess is validated for shape and reported as unverified', async () => {
+test('miniapp: hostConnectorAccess is validated for shape and reported as unverified when non-empty', async () => {
   const ok = await run((m) => { m.hostConnectorAccess = { providers: ['notion'] }; return m; });
   assert.deepEqual(codes(ok.report.diagnostics), ['HOST_CONNECTOR_UNVERIFIED']);
   assert.equal(ok.report.diagnostics[0].level, 'warning');
+  assert.deepEqual(ok.resolved.access.connector, ['notion']);
+  const empty = await run((m) => { m.hostConnectorAccess = { providers: [] }; return m; });
+  assert.deepEqual(empty.report.diagnostics, []);
+  assert.deepEqual(empty.resolved.access.connector, []);
   const bad = await run((m) => { m.hostConnectorAccess = { providers: ['Bad!'] }; return m; });
   assert.deepEqual(codes(bad.report.diagnostics), ['MINIAPP_HOST_CONNECTOR_INVALID']);
 });
@@ -245,11 +249,147 @@ test('miniapp: hostAccess allows only "navigation.read", reports the feature, an
   }
 });
 
-test('miniapp: access lists only the valid agentAccess values', async () => {
+test('miniapp: access normalizes valid legacy agentAccess values into agent and session grants', async () => {
   const both = await run((m) => { m.agentAccess = ['session.read', 'session.run']; return m; });
-  assert.deepEqual(both.resolved.access.agent, ['session.read', 'session.run']);
+  assert.deepEqual(both.resolved.access.agent, ['run']);
+  assert.deepEqual(both.resolved.access.session, ['read']);
   const bad = await run((m) => { m.agentAccess = ['session.run', 'session.write']; return m; });
   assert.deepEqual(bad.resolved.access.agent, []);
+  assert.deepEqual(bad.resolved.access.session, []);
+});
+
+test('miniapp: permissions accepts all six groups, reports the feature, and normalizes grants', async () => {
+  const full = await run((m) => {
+    m.permissions = {
+      agent: ['run'],
+      session: ['read'],
+      tool: ['call'],
+      device: ['notifications', 'microphone', 'camera'],
+      host: ['navigation.read'],
+      connector: ['notion', 'slack'],
+    };
+    return m;
+  });
+  assert.deepEqual(codes(full.report.diagnostics), ['HOST_CONNECTOR_UNVERIFIED']);
+  assert.equal(full.report.diagnostics[0].level, 'warning');
+  assert.deepEqual(full.resolved.features, ['permissions']);
+  assert.deepEqual(full.resolved.access, {
+    agent: ['run'],
+    session: ['read'],
+    tool: true,
+    device: ['camera', 'microphone', 'notifications'],
+    host: ['navigation.read'],
+    connector: ['notion', 'slack'],
+  });
+
+  const emptyGroups = await run((m) => {
+    m.permissions = { agent: [], connector: [] };
+    return m;
+  });
+  assert.deepEqual(emptyGroups.report.diagnostics, []);
+  assert.deepEqual(emptyGroups.resolved.features, ['permissions']);
+  assert.deepEqual(emptyGroups.resolved.access, {
+    agent: [],
+    session: [],
+    tool: false,
+    device: [],
+    host: [],
+    connector: [],
+  });
+});
+
+test('miniapp: permissions rejects non-objects, unknown groups, foreign items, duplicates, and mixing with legacy fields', async () => {
+  const badPermissions = [
+    null,
+    [],
+    'all',
+    { filesystem: ['read'] },
+    { agent: 'run' },
+    { agent: ['session.run'] },
+    { session: ['run'] },
+    { tool: ['list'] },
+    { device: ['camera', 'camera'] },
+    { host: ['ui.read'] },
+    { connector: { providers: ['notion'] } },
+    { connector: ['Bad!'] },
+    { connector: ['notion', 'notion'] },
+  ];
+  for (const permissions of badPermissions) {
+    const bad = await run((m) => { m.permissions = permissions; return m; });
+    assert.deepEqual(codes(bad.report.diagnostics), ['MINIAPP_PERMISSIONS_INVALID'], JSON.stringify(permissions));
+  }
+
+  for (const [legacyField, legacyValue] of [
+    ['agentAccess', ['session.run']],
+    ['toolAccess', ['call']],
+    ['deviceAccess', ['microphone']],
+    ['hostAccess', ['navigation.read']],
+    ['hostConnectorAccess', { providers: ['notion'] }],
+  ]) {
+    const mixed = await run((m) => {
+      m.permissions = { agent: ['run'] };
+      m[legacyField] = legacyValue;
+      return m;
+    });
+    assert.deepEqual(codes(mixed.report.diagnostics), ['MINIAPP_PERMISSIONS_INVALID'], legacyField);
+  }
+});
+
+test('miniapp: surface.widget accepts valid kind/size pairs and reports the feature', async () => {
+  for (const kind of ['display', 'interactive']) {
+    for (const size of ['small', 'medium']) {
+      const ok = await run((m) => { m.surface.widget = { kind, size }; return m; });
+      assert.deepEqual(ok.report.diagnostics, [], `${kind}/${size}`);
+      assert.deepEqual(ok.resolved.features, ['surface.widget']);
+    }
+  }
+  for (const widget of [null, [], {}, { kind: 'display' }, { kind: 'display', size: 'large' }, { kind: 'card', size: 'small' }, { kind: 'display', size: 'small', extra: true }]) {
+    const bad = await run((m) => { m.surface.widget = widget; return m; });
+    assert.deepEqual(codes(bad.report.diagnostics), ['MINIAPP_SURFACE_INVALID'], JSON.stringify(widget));
+  }
+});
+
+test('miniapp: fileHandlers validates handlers, paths, reserved routes, and extension limits', async () => {
+  const ok = await run((m) => {
+    m.fileHandlers = [
+      { id: 'model-3d', path: 'viewer', extensions: ['.stl', '.step'] },
+      { id: 'mesh', path: '/mesh/', extensions: ['.obj'] },
+    ];
+    return m;
+  });
+  assert.deepEqual(ok.report.diagnostics, []);
+  assert.deepEqual(ok.resolved.features, ['fileHandlers']);
+
+  const badHandlers = [
+    [],
+    'viewer',
+    Array.from({ length: 257 }, (_v, i) => ({ id: `h-${i}`, path: '/v', extensions: [`.e${i}`] })),
+    [{ id: 'model', path: '/v', extensions: ['.stl'], extra: true }],
+    [{ id: 'Bad_Id', path: '/v', extensions: ['.stl'] }],
+    [{ id: 'dup', path: '/v', extensions: ['.stl'] }, { id: 'dup', path: '/w', extensions: ['.obj'] }],
+    [{ id: 'empty-ext', path: '/v', extensions: [] }],
+    [{ id: 'no-dot', path: '/v', extensions: ['stl'] }],
+    [{ id: 'upper', path: '/v', extensions: ['.STL'] }],
+    [{ id: 'dup-ext-a', path: '/v', extensions: ['.stl'] }, { id: 'dup-ext-b', path: '/w', extensions: ['.stl'] }],
+    [{ id: 'too-many-ext', path: '/v', extensions: Array.from({ length: 257 }, (_v, i) => `.e${i}`) }],
+    [
+      { id: 'half-a', path: '/v', extensions: Array.from({ length: 256 }, (_v, i) => `.a${i}`) },
+      { id: 'half-b', path: '/w', extensions: Array.from({ length: 256 }, (_v, i) => `.b${i}`) },
+      { id: 'over', path: '/x', extensions: ['.c0'] },
+    ],
+  ];
+  for (const fileHandlers of badHandlers) {
+    const bad = await run((m) => { m.fileHandlers = fileHandlers; return m; });
+    assert.deepEqual(codes(bad.report.diagnostics), ['MINIAPP_FILE_HANDLERS_INVALID'], JSON.stringify(fileHandlers).slice(0, 80));
+  }
+
+  for (const route of ['https://x/y', '/v?x=1', '/a/../b', `/${'a'.repeat(4096)}`, '/v\u0000']) {
+    const badRoute = await run((m) => { m.fileHandlers = [{ id: 'model', path: route, extensions: ['.stl'] }]; return m; });
+    assert.deepEqual(codes(badRoute.report.diagnostics), ['MINIAPP_ROUTE_PATH_INVALID'], route.slice(0, 40));
+  }
+
+  const reserved = await run((m) => { m.fileHandlers = [{ id: 'model', path: '/__mavis/open', extensions: ['.stl'] }]; return m; });
+  assert.deepEqual(codes(reserved.report.diagnostics), ['MINIAPP_ROUTE_RESERVED']);
 });
 
 test('miniapp: unknown field and wrong schemaVersion', async () => {
