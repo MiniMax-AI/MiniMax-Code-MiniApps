@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "name": "microscopy-scale-bar-studio",
+  "displayName": "显微图比例尺工作台",
+  "version": "1.0.0",
+  "description": "批量为显微图像叠加纯白无文字比例尺，并按文件名顺序导出处理副本与 PPT。",
+  "author": "guan858",
+  "icon": "icon.png",
+  "category": "Productivity",
+  "exampleQueries": [
+    "给这个文件夹里的显微图像批量加白色比例尺并生成 PPT",
+    "读取 Olympus TIF 的元数据样本，计算每张图的比例尺长度"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
