@@ -50,7 +50,7 @@
     el.textContent = parts.join(' ');
   }
   // 两条账号记录必须同时可见：同一 accountId 在达人/商家下是两条独立记录。
-  // P0-13：渲染为可点击项——「全部断开」后 activeIdentity 为空，用户点已授权账号
+  // 渲染为可点击项——「全部断开」后 activeIdentity 为空，用户点已授权账号
   // 即可恢复活动身份/账号（复用本地登录态），再点「连接中控台」，无需重新扫码。
   function renderAccounts(snap) {
     const el = $('auth-accounts');
@@ -352,3 +352,127 @@
     renderIdentityState();
   };
 
+
+  // ---- ④ 配置备份：导出 / 导入（不含登录态、凭据与运行态）----
+  // 字段白名单、校验与版本号只有服务端一份（miniapp/node/lib/config-backup.mjs）：
+  // 页面不复制任何字段清单，只负责选文件、展示服务端返回的「将覆盖哪些配置」，确认后再整包提交。
+  let pendingBackup = null; // 已通过服务端预检的备份原文：确认后原样提交，不在页面里改字段
+  function backupFileName(date) {
+    const d = date || new Date();
+    const p = (n) => String(n).padStart(2, '0');
+    return 'douyin-live-config-' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) +
+      '-' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()) + '.json';
+  }
+  // 下载：内容就是服务端返回的信封，不在这里增删字段
+  function downloadJson(name, obj) {
+    const text = JSON.stringify(obj, null, 2);
+    const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => { try { URL.revokeObjectURL(url); } catch {} }, 1000);
+  }
+  function backupSummaryLines(data) {
+    const scopes = (data && Array.isArray(data.scopes)) ? data.scopes : [];
+    if (!scopes.length) return ['备份里没有可导入的配置'];
+    return scopes.map((s) => {
+      const detail = (s.items || []).map((i) => i.label + ' ' + i.count + ' ' + (i.unit || '项')).join('、');
+      return (s.label || s.scope) + '：' + (s.fields || 0) + ' 项' + (detail ? '（' + detail + '）' : '');
+    });
+  }
+  function renderBackupPreview(data) {
+    const box = $('cfg-import-preview');
+    if (!box) return;
+    box.textContent = '';
+    const head = document.createElement('div');
+    head.textContent = '将覆盖以下配置（合计 ' + ((data && data.totalFields) || 0) + ' 项）：';
+    box.appendChild(head);
+    for (const line of backupSummaryLines(data)) {
+      const row = document.createElement('div');
+      row.textContent = '· ' + line;
+      box.appendChild(row);
+    }
+    const ignored = (data && Array.isArray(data.ignored)) ? data.ignored : [];
+    if (ignored.length) {
+      const warn = document.createElement('div');
+      warn.textContent = '已忽略 ' + ignored.length + ' 处不在备份范围内的内容：' + ignored.join('；');
+      box.appendChild(warn);
+    }
+    const apply = $('btn-cfg-import-apply');
+    if (apply) apply.disabled = !(data && data.totalFields > 0);
+  }
+  function resetBackupUi() {
+    pendingBackup = null;
+    const preview = $('cfg-import-preview'); if (preview) preview.textContent = '';
+    const apply = $('btn-cfg-import-apply'); if (apply) apply.disabled = true;
+    const file = $('cfg-import-file'); if (file) file.value = '';
+  }
+  function backupErrorText(data) {
+    const list = (data && Array.isArray(data.errors)) ? data.errors : [];
+    if (!list.length) return (data && data.error) || '导入失败';
+    return ((data && data.error) || '导入失败') + '；' + list.join('；');
+  }
+  $('btn-cfg-export').onclick = async () => {
+    setError('cfg-error', '');
+    setStatus('cfg-status', '正在生成备份…');
+    // 导出同样显式声明身份：本应用的业务请求都由用户选择的身份发起；没有活动身份时也允许导出
+    const d = await api('/api/config/export', { identity: ident() });
+    if (!d.ok) { setError('cfg-error', d.error); setStatus('cfg-status', ''); return; }
+    const name = backupFileName();
+    downloadJson(name, d.data);
+    const scopes = (d.data && d.data.data && d.data.data.configs) ? Object.keys(d.data.data.configs).length : 0;
+    setStatus('cfg-status', '已导出 ' + name + '（AI 配置 + ' + scopes + ' 个账号的配置；不含登录态与运行态）', 'ok');
+  };
+  const cfgFile = $('cfg-import-file');
+  if (cfgFile) {
+    cfgFile.addEventListener('change', async () => {
+      const file = cfgFile.files && cfgFile.files[0];
+      if (!file) return;
+      pendingBackup = null;
+      const apply = $('btn-cfg-import-apply'); if (apply) apply.disabled = true;
+      const preview = $('cfg-import-preview'); if (preview) preview.textContent = '';
+      setError('cfg-error', '');
+      setStatus('cfg-status', '正在校验备份文件…');
+      let text = '';
+      try { text = await file.text(); }
+      catch (e) { setError('cfg-error', '读取文件失败：' + (e && e.message ? e.message : e)); setStatus('cfg-status', ''); return; }
+      let parsed = null;
+      try { parsed = JSON.parse(text); }
+      catch (e) { setError('cfg-error', '不是合法 JSON 文件：' + (e && e.message ? e.message : e)); setStatus('cfg-status', ''); return; }
+      // 预检（dryRun）：服务端整包校验后返回「将覆盖哪些配置」，此时不写任何状态
+      const d = await api('/api/config/import', { identity: ident(), backup: parsed, dryRun: true });
+      if (!d.ok) {
+        setError('cfg-error', backupErrorText(d));
+        setStatus('cfg-status', '校验未通过，未写入任何配置');
+        return;
+      }
+      pendingBackup = parsed;
+      renderBackupPreview(d.data);
+      setStatus('cfg-status', d.data && d.data.totalFields
+        ? '校验通过：确认后会覆盖上面列出的配置'
+        : '校验通过，但备份里没有可导入的配置');
+    });
+  }
+  $('btn-cfg-import-apply').onclick = async () => {
+    if (!pendingBackup) { setError('cfg-error', '请先选择备份文件'); return; }
+    const apply = $('btn-cfg-import-apply'); if (apply) apply.disabled = true;
+    setError('cfg-error', '');
+    setStatus('cfg-status', '正在导入…');
+    const d = await api('/api/config/import', { identity: ident(), backup: pendingBackup, dryRun: false });
+    if (!d.ok) {
+      setError('cfg-error', backupErrorText(d));
+      setStatus('cfg-status', '导入失败，未写入任何配置');
+      if (apply) apply.disabled = false;
+      return;
+    }
+    // 导入会改写配置：清掉表单 dirty，让回填跟随服务端新值（否则用户看到的是旧编辑态）
+    clearAllDirty();
+    const ignored = (d.data && d.data.ignored) ? d.data.ignored.length : 0;
+    resetBackupUi();
+    setStatus('cfg-status', '导入完成：已覆盖 ' + ((d.data && d.data.totalFields) || 0) + ' 项配置' +
+      (ignored ? '，忽略 ' + ignored + ' 处不在备份范围内的内容' : ''), 'ok');
+    refreshStateSoon();
+  };

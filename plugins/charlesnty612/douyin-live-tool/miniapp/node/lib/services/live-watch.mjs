@@ -67,7 +67,7 @@ import {
     const next = { ...prev, ...(patch || {}) };
     const saved = await this.saveConfig(identity, accountId, { autoStart: next });
     if (!isOk(saved)) return saved;
-    // autoStart 从关→开：递增用户动作代次；watcher 已锁存直播中则主动求值一次（P1-6）。
+    // autoStart 从关→开：递增用户动作代次；watcher 已锁存直播中则主动求值一次。
     // 已开播后才启用时 watcher.confirmed 已锁存 true、边沿不再触发，必须在这里补一次编排。
     if (prev.enabled !== true && next.enabled === true) {
       this.autoStartConfigEpoch += 1;
@@ -122,7 +122,7 @@ import {
     return this._runAutoStart(key, live, meta, key);
   }
 
-  // 启用 autoStart 时，若 watcher 已锁存直播中，按「用户动作代次」主动求值一次（P1-6）。
+  // 启用 autoStart 时，若 watcher 已锁存直播中，按「用户动作代次」主动求值一次。
   // 去重键带 configEpoch：同一次关→开内的重复调用被去重，用户再次关→开才放行——不清空去重表。
   async function _evaluateAutoStartNow(identity, accountId) {
     const key = this.liveKeyOf(identity, accountId);

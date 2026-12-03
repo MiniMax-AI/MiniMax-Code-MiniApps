@@ -1,8 +1,15 @@
-// lifecycle 服务：停止/清理与配置落盘（stopTask / stopAllFor / stopAllTasks / saveConfig / dispose）。
-// 纯搬迁——函数体逐字取自 domain.mjs，install 装回 domain 实例，所有 this.X 仍指向同一份状态。
-// 服务之间不互相 import；只依赖 ports / 纯工具（result / identity）。
+// lifecycle 服务：停止/清理与配置落盘（stopTask / stopAllFor / stopAllTasks / saveConfig /
+// configBackupExport / configBackupImport / dispose）。
+// 前五个纯搬迁——函数体逐字取自 domain.mjs，install 装回 domain 实例，所有 this.X 仍指向同一份状态。
+// 配置备份（导出/导入）归在这里：它属于「配置落盘」这条职责，与 saveConfig 共用同一段配置语义；
+// 字段白名单、schemaVersion 与字段校验在 lib/config-backup.mjs（单一事实源），本服务只管
+// 「谁在什么状态下可以应用」与「怎么原子地应用」，不复制任何字段清单或校验规则。
+// 服务之间不互相 import；只依赖 ports / 纯工具（result / identity / config-backup）。
 import { ok, fail } from '../result.mjs';
 import { requireIdentityDef } from '../identity.mjs';
+import {
+  buildBackup, parseBackup, summarizeBackup, deepMergeConfig, BACKUP_SCHEMA_VERSION,
+} from '../config-backup.mjs';
 
 // 任务类型中文标签：从 domain 模块级常量随 stopTask 一并迁入，值未变。
 const TASK_LABELS = { popup: '商品讲解', comment: '自动发言', listener: '评论监听' };
@@ -98,6 +105,102 @@ const TASK_LABELS = { popup: '商品讲解', comment: '自动发言', listener: 
     await this.publish();
     return ok(true);
   }
+  // ===== 配置备份：导出 / 导入 =====
+  // 导出：只读，不因任务在跑而拒绝（备份本身不改任何配置）。
+  // 返回的信封严格是 { schemaVersion, exportedAt, data }——多一个字段都会变成文件内容，
+  // 所以「谁导出的」只进事件/日志，不进备份文件。
+  function configBackupExport(identity) {
+    const backup = buildBackup(this.state, { aiConfig: this.ai && this.ai.config, now: Date.now() });
+    this.emit('config-backup', {
+      phase: 'export',
+      identity: identity || null,
+      scopes: Object.keys(backup.data.configs).length,
+      at: Date.now(),
+    });
+    return ok(backup);
+  }
+  // 导入前的前置条件：有任务在跑时拒绝。
+  // 依据既有语义「运行中的任务仍使用旧配置」——导入会改写配置，若允许在跑时导入，
+  // 新配置会在下一次启动时突然生效，用户无从判断当前跑的是哪一版。
+  function runningTaskLabels(domain) {
+    const out = [];
+    for (const [key, task] of domain.tasks.entries()) {
+      if (!task || typeof task.isRunning !== 'function' || !task.isRunning()) continue;
+      const type = key.slice(key.lastIndexOf(':') + 1);
+      out.push(TASK_LABELS[type] || type);
+    }
+    if (domain.ai && domain.ai.config && domain.ai.config.enabled === true) out.push('AI 自动回复');
+    return [...new Set(out)];
+  }
+  /**
+   * 导入：dryRun=true 只做校验与预览，不写任何状态。
+   * 返回 { dryRun, applied, scopes, totalFields, ignored } 或 fail(带 code)
+   * code：BACKUP_VERSION_MISMATCH / BACKUP_INVALID / TASK_RUNNING / BACKUP_APPLY_FAILED
+   */
+  async function configBackupImport(identity, rawBackup, { dryRun = false } = {}) {
+    // 1) 整体校验（纯函数）：版本、字段类型与字段级规则全部检查完再动手
+    const parsed = parseBackup(rawBackup);
+    if (!parsed.ok) {
+      return fail(Object.assign(new Error(parsed.errors.join('；')), {
+        code: parsed.code || 'BACKUP_INVALID', errors: parsed.errors,
+      }));
+    }
+    const summary = summarizeBackup(parsed.value, parsed.ignored);
+
+    // 2) 运行态守卫：有任务在跑时拒绝导入（导出不受影响）
+    const running = runningTaskLabels(this);
+    if (running.length) {
+      return fail(Object.assign(new Error(
+        '有任务正在运行（' + running.join('、') + '）：导入会改写配置，运行中的任务仍会使用旧配置，请先停止再导入',
+      ), { code: 'TASK_RUNNING' }));
+    }
+
+    const receipt = {
+      dryRun: Boolean(dryRun),
+      schemaVersion: BACKUP_SCHEMA_VERSION,
+      scopes: summary.scopes,
+      totalFields: summary.totalFields,
+      ignored: summary.ignored,
+      operator: identity || null,
+      applied: false,
+    };
+    if (dryRun) return ok(receipt);
+
+    // 3) 应用：先算出完整的新配置，再一次性替换；失败整体回滚（内存与磁盘保持一致）
+    const prevConfigs = this.state.configs;
+    const prevAi = this.ai ? { ...this.ai.config } : null;
+    // 空 ai 段视为「这份备份不含 AI 配置」：空配置导入必须是真正的无操作
+    const aiPatch = parsed.value.ai && Object.keys(parsed.value.ai).length ? parsed.value.ai : null;
+    try {
+      const nextConfigs = { ...prevConfigs };
+      for (const [scopeKey, patch] of Object.entries(parsed.value.configs || {})) {
+        nextConfigs[scopeKey] = deepMergeConfig(prevConfigs[scopeKey], patch);
+      }
+      this.state.configs = nextConfigs;
+      // 复用 AI 引擎自己的配置校验与限频重建（此处已先整体校验，正常不会再抛）
+      if (aiPatch && this.ai) this.ai.setConfig(aiPatch);
+      // 一次落盘：persistAi 同时写入 ai 段（含 bind/enabled 等运行态）并广播
+      if (aiPatch && this.ai) await this.persistAi();
+      else await this.publish();
+    } catch (e) {
+      this.state.configs = prevConfigs;
+      if (this.ai && prevAi) this.ai.config = prevAi;
+      return fail(Object.assign(new Error('导入失败，配置未写入：' + (e && e.message ? e.message : String(e))), {
+        code: 'BACKUP_APPLY_FAILED',
+      }));
+    }
+
+    this.emit('config-backup', {
+      phase: 'import',
+      identity: identity || null,
+      scopes: Object.keys(parsed.value.configs || {}).length + (aiPatch ? 1 : 0),
+      fields: summary.totalFields,
+      ignored: summary.ignored.length,
+      at: Date.now(),
+    });
+    return ok({ ...receipt, applied: true });
+  }
+
   async function dispose() {
     if (this.disposed) return;
     this.disposed = true;
@@ -119,6 +222,6 @@ const TASK_LABELS = { popup: '商品讲解', comment: '自动发言', listener: 
   }
 
 export function installLifecycleService(domain) {
-  Object.assign(domain, { stopTask, stopAllFor, stopAllTasks, saveConfig, dispose });
+  Object.assign(domain, { stopTask, stopAllFor, stopAllTasks, saveConfig, configBackupExport, configBackupImport, dispose });
   return domain;
 }

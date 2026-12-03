@@ -115,6 +115,19 @@
           <p class="card-note">「清除本身份」只影响当前身份的这一条账号记录；「清除全部」才会同时清掉两边。清除后必须重新扫码授权。</p>
         </div>
 
+        <div class="card">
+          <h2 class="card-title">4. 配置备份（导出 / 导入）</h2>
+          <div class="row">
+            <button id="btn-cfg-export" class="btn-ghost">导出配置（JSON）</button>
+            <label>选择备份文件 <input type="file" id="cfg-import-file" /></label>
+          </div>
+          <p class="card-note">只备份配置：AI 回复策略与关键词固定话术、自动发言话术与节奏、商品讲解参数、开播编排开关。不含 cookie、登录态、令牌、账号凭据、本机路径与运行态（连接、绑定、任务、评论流）；商品队列与评论流属于单场直播数据，也不在备份内。导入会覆盖备份里出现的字段，未出现在备份里的保持不变。</p>
+          <div class="status" id="cfg-import-preview" role="status" aria-live="polite"></div>
+          <div class="row"><button id="btn-cfg-import-apply" class="btn-primary" disabled>确认覆盖并导入</button></div>
+          <div class="status" id="cfg-status" role="status" aria-live="polite"></div>
+          <div class="error" id="cfg-error" role="alert" hidden></div>
+        </div>
+
         <div class="status" id="auth-identity-state" role="status" aria-live="polite"></div>
         <div class="status" id="auth-accounts" role="status" aria-live="polite"></div>
         <div class="status" id="auth-status" role="status" aria-live="polite"></div>

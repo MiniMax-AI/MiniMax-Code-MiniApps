@@ -285,7 +285,7 @@ export class LiveStatusWatcher {
         const r = await withProbeTimeout(this.deps.isLive(page));
         // 探测失败（Result 失败 / 超时）按读数无效处理，不冒泡打断轮询
         if (r === TIMED_OUT || !r || r.ok !== true) {
-          // 超时与异步异常必须分开记，日志不能把异常说成 TIMED_OUT（P2-3）。
+          // 超时与异步异常必须分开记，日志不能把异常说成 TIMED_OUT。
           if (r === TIMED_OUT) this.deps.logger.warn('探测开播状态超时（' + PROBE_TIMEOUT_MS + 'ms），本次读数作废');
           else if (r && r.__probeError) this.deps.logger.warn('探测开播状态异常：' + (r.message || String(r)));
           nextDelay = this.#backoff(state);
