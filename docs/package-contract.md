@@ -1,6 +1,6 @@
 # Mini App package contract
 
-Verified against MiniMax Code 3.1.11.
+Verified against MiniMax Code 3.1.21.
 
 A Mini App is a MiniMax Plugin whose `package.json` declares a Mini App payload. MiniMax Code
 enforces the manifest, payload, and path rules below when the package is installed. `npm run check`
@@ -8,8 +8,8 @@ enforces the same rules here, plus this repository's own requirements: `README.m
 a real image file behind `icon`, `lifecycle` limited to `on-demand`, no hard links, no committed
 `node_modules`, routes outside the Host-reserved `/__mavis/` prefix, the Node entry conventions in
 `docs/runtime.md`, a stated minimum client version for newer features (see
-[Minimum client version](#minimum-client-version)), and code that only calls what the manifest
-declares (see [Declared access must match the code](#declared-access-must-match-the-code)).
+[Minimum client version](#minimum-client-version)), and code that matches the declared permissions
+and target version (see [Declared access must match the code](#declared-access-must-match-the-code)).
 
 ## Layout
 
@@ -19,7 +19,7 @@ declares (see [Declared access must match the code](#declared-access-must-match-
   package.json                  Mini App declaration (see below)
   icon.png                      Plugin icon (PNG, JPEG, or WebP)
   miniapp/
-    miniapp.json                Payload roots, Node entry, page route
+    miniapp.json                Payload roots, Node entry, page route, permissions
     client/                     Runtime payload: files served to the page
     node/                       Runtime payload: the Node entry and what it imports
   README.md                     Required by this repository
@@ -110,70 +110,120 @@ No other keys are allowed inside `mcode`. Other top-level keys (`name`, `type`, 
   `docs/runtime.md`).
 - `surface.path` is the route the Node entry serves the page on. It is relative to the Host and
   must not contain an origin, query, fragment, or backslash. A missing leading `/` is added.
-- `surface.window` is optional; see [`surface.window`](#surfacewindow).
+- `surface.window` is optional; see [`surface.window`](#surfacewindow). `surface.widget`
+  (`{ "kind": "display" | "interactive", "size": "small" | "medium" }`) is accepted from MiniMax
+  Code 3.1.15, though the desktop Mini App Pad currently opens `surface.path` directly and renders
+  no compact widget view, so new packages should omit it.
 - `mcpEndpoints` is an array of `{ "server": string, "path": string }`. `server` matches
   `^[a-zA-Z0-9_-]{1,128}$` and must name a server declared through `plugin.json.mcpServers`; MiniMax
   Code checks that reference at install time. `server` and `path` are each unique. Use `[]` when
   there are none.
-- No route (`surface.path` or an MCP endpoint `path`) may be `/__mavis` or start with `/__mavis/`.
-  The Host owns that prefix and answers some of it itself.
-- `hostConnectorAccess` is optional: `{ "providers": string[] }`, each matching
-  `^[a-z0-9_-]{1,64}$` and unique. Declared providers are granted by the Host at install time; this
-  repository does not document their use.
-- `agentAccess` is optional: an array of `"session.run"` (run Agent turns) and `"session.read"`
-  (list, read, and observe the user's own conversations). Neither implies the other; declare both
-  when the Mini App needs both. Absent or `[]` means no Agent access. See `docs/agent.md` before
-  declaring it. Requires MiniMax Code 3.1.2 or later; `"session.read"` requires 3.1.6 or later.
-- `agentConcurrency` is optional: an integer from 1 to 32, default 4. It caps how many Agent turns
-  of this Mini App run at once; it has no effect without `agentAccess`. Requires MiniMax Code 3.1.2
-  or later.
-- `toolAccess` is optional. The only allowed value is `["call"]`, which gives the Node entry
-  `context.tool` to call the MCP and Connector tools installed on the user's MiniMax Code, each call
-  judged by the user's permission rules. See `docs/tool.md`. Requires MiniMax Code 3.1.6 or later.
-- `deviceAccess` is optional: an array of the browser permissions the page may hold. Absent or `[]`
-  means none. See "Browser permissions" in `docs/client.md`.
-  - `"microphone"`: `getUserMedia({ audio })` and `window.mcode.miniapp.speech.transcribe`.
-    Requires MiniMax Code 3.1.6 or later.
-  - `"camera"`: `getUserMedia({ video })`. Requires MiniMax Code 3.1.9 or later.
-  - `"notifications"`: `new Notification(...)`. Requires MiniMax Code 3.1.9 or later.
+- `fileHandlers` is optional (MiniMax Code 3.1.18 or later); see [`fileHandlers`](#filehandlers).
+- No route (`surface.path`, an MCP endpoint `path`, or a `fileHandlers` `path`) may be `/__mavis`
+  or start with `/__mavis/`. The Host owns that prefix and answers some of it itself.
+- `permissions` is optional (MiniMax Code 3.1.20 or later) and declares every switchable grant as
+  plain string arrays grouped by namespace:
 
-  A request for audio and video together needs both `"microphone"` and `"camera"`. Requests from an
-  iframe are denied, and so is every other permission a browser would prompt for. Clients that
-  predate a value reject the package with `MINIAPP_DEVICE_ACCESS_INVALID`.
-- `hostAccess` is optional. The only allowed value is `["navigation.read"]`, which lets the page
-  read which part of MiniMax Code the user is looking at through
-  `window.mcode.miniapp.host.navigation` (see `docs/client.md`). Reading the Host's theme and
-  language, and opening Host pages, need no declaration. Other values fail with
-  `MINIAPP_HOST_ACCESS_INVALID`. Requires MiniMax Code 3.1.11 or later.
-- `engines` is optional: `{ "mcode": ">=MAJOR.MINOR.PATCH" }`, nothing else. A client at 3.1.6 or
-  later but older than the bound keeps the plugin with its Skills and MCP servers, and withholds
-  the Mini App and its `mcpEndpoints`; publishing such a package from a workspace fails with
-  `MINIAPP_HOST_TOO_OLD`. Clients before 3.1.6 do not know the field and reject the whole package,
-  so the bound only matters above 3.1.6. Write it only when the package needs a specific newer
-  client; it is not required for the features in the table below. Requires MiniMax Code 3.1.6 or
-  later.
+  ```json
+  {
+    "permissions": {
+      "agent": ["run"],
+      "session": ["read"],
+      "tool": ["call"],
+      "device": ["microphone", "camera", "notifications"],
+      "host": ["navigation.read"],
+      "connector": ["notion"]
+    },
+    "engines": { "mcode": ">=3.1.20" }
+  }
+  ```
+
+  - `agent`: `["run"]` — run Agent turns in this Mini App's own sessions through `context.agent`
+    or `window.miniapp.agent` (see `docs/agent.md`).
+  - `session`: `["read"]` — list, read, and observe the user's own conversations through
+    `context.session` or `window.miniapp.session` (see `docs/agent.md`). Neither grant implies the
+    other; declare both when the Mini App needs both. Reading or observing this Mini App's own
+    sessions works with either `agent: ["run"]` or `session: ["read"]`.
+  - `tool`: `["call"]` — call installed MCP and Connector tools through `context.tool`, judged by
+    the user's permission rules (see `docs/tool.md`).
+  - `device`: `"microphone"` (`getUserMedia({ audio })` and `window.miniapp.speech.transcribe`),
+    `"camera"` (`getUserMedia({ video })`), and/or `"notifications"` (`new Notification(...)`). See
+    "Browser permissions" in `docs/client.md`.
+  - `host`: `["navigation.read"]` — observe which public Host view the user is on through
+    `window.miniapp.host.navigation` (see `docs/client.md`). Reading theme and language, and opening
+    known Host entries from a user gesture, need no grant.
+  - `connector`: unique provider IDs matching `^[a-z0-9_-]{1,64}$`, granted by the Host at install
+    time for `context.connector` (provider runtime details are outside this repository's docs).
+
+  Unknown groups, unknown items, or duplicate items fail with `MINIAPP_PERMISSIONS_INVALID`. Declare
+  `permissions` **or** the legacy `*Access` fields (see [Legacy `<3.1.20` compatibility](#legacy-3120-compatibility)),
+  never both: mixing `permissions` with any legacy `*Access` field fails with
+  `MINIAPP_PERMISSIONS_INVALID`.
+- `agentConcurrency` is optional: an integer from 1 to 32, default 4. It caps how many Agent turns
+  of this Mini App run at once; it has no effect without an Agent grant. Requires MiniMax Code 3.1.2
+  or later.
+- `engines` is optional: `{ "mcode": ">=MAJOR.MINOR.PATCH" }`, nothing else. Write
+  `"engines": { "mcode": ">=3.1.20" }` whenever the manifest or code uses a 3.1.20 name
+  (`permissions`, `window.miniapp`, `session.*`, `agent.list`, `host.composer.append`,
+  `context.connector`); omit it when the package uses none of them or intentionally targets older
+  clients with legacy spellings. A client that knows `engines` (3.1.6 or later) and can parse the
+  rest of the manifest, but is older than the bound, keeps the plugin's standalone Skills and MCP
+  servers, withholds the Mini App and its `mcpEndpoints`, and fails workspace publishing with
+  `MINIAPP_HOST_TOO_OLD`. Note that unknown manifest fields such as `permissions` fail earlier in
+  the reader with `MINIAPP_MANIFEST_FIELD_UNSUPPORTED` on clients before 3.1.20, whereas a package
+  without 3.1.20 manifest fields that calls `window.miniapp` relies on `engines.mcode` to keep
+  older clients from installing a broken page.
 
 ### Permission switches
 
-From MiniMax Code 3.1.6 the user can switch off, item by item in the plugin details, what the
-manifest declares: each `hostConnectorAccess` provider, each `agentAccess` value, `toolAccess`
-`"call"`, each `deviceAccess` value, and `hostAccess` `"navigation.read"`. Everything starts on,
-with no first-use prompt and no browser permission prompt. A switch
-applies at once and does not restart the Mini App: `context.agent` and `context.tool` stay present,
-and their calls fail until the user switches the item back on:
+The user can switch off, item by item in the plugin details, every item the manifest declares:
+`agent:run`, `session:read`, `tool:call`, `device:<item>`, `host:navigation.read`, and
+`connector:<provider>`. Everything starts on, with no first-use prompt and no browser permission
+prompt. A switch applies at once without restarting the Mini App.
 
-| Switched off | What fails |
+On MiniMax Code 3.1.20 and later, every namespace stays present and distinguishes **undeclared**
+grants (`NOT_PERMITTED` — an author-fixable packaging or call-context mistake) from **switched-off
+or denied** grants (`PERMISSION_DENIED` — the user's choice):
+
+| State or switched-off item | What happens on 3.1.20 and later |
 | --- | --- |
-| `session.run` | Running turns end as `aborted`; `run`, `reply`, `answer`, `cancel`, `open`, `models`, `agents`, `create` fail with `NOT_PERMITTED` (`not_permitted` on the page). |
-| `session.read` | Observers end; `sessions()`, `observe({ all: true })`, and reading or observing the user's sessions fail the same way. |
-| `tool:call` | `context.tool.call` fails with `TOOL_NOT_PERMITTED`; `list()` reports every tool as `deny`. |
-| `microphone` | The next `getUserMedia` fails with `NotAllowedError` and `speech.transcribe` with `not_permitted`; a recording already open keeps its stream until the page stops it. |
-| `camera` | The next `getUserMedia` that asks for video fails with `NotAllowedError`; a stream already open keeps running until the page stops it. |
-| `notifications` | New notifications are not shown, and `Notification.permission` reads `denied`. |
-| `navigation.read` | Navigation subscriptions end through `onError`; `getState()` and new subscriptions fail with `not_permitted`. Subscribe again once it is back on. |
+| Grant not declared in `miniapp.json` | Node calls reject with `NOT_PERMITTED`; page calls reject with `{ code: 'NOT_PERMITTED', message: 'not_permitted' }` (including `tool.request()`). |
+| `agent:run` switched off | Running turns end as `aborted`; `run`, `reply`, `answer`, `open`, `models`, `list`, `create` reject with `PERMISSION_DENIED` (`permission_denied` in `message`). Page `agent.cancel` still works. |
+| `session:read` switched off | Observers end; `session.list()`, `session.observe({ all: true })`, and reading or observing the user's sessions reject with `PERMISSION_DENIED`. Own sessions stay readable when `agent:run` is on. |
+| `tool:call` switched off | `context.tool.call` rejects with `PERMISSION_DENIED` (and so does a tool denied by a rule or prompt); `list()` and `request()` resolve with `deny` for every tool without prompting. |
+| `connector:<provider>` switched off | `context.connector.list()` omits that provider; `call()` rejects with `PERMISSION_DENIED`. |
+| `device:microphone` switched off | The next `getUserMedia` rejects with `NotAllowedError` and `speech.transcribe` rejects with `PERMISSION_DENIED`; an open stream keeps running until the page stops it. |
+| `device:camera` switched off | The next `getUserMedia` asking for video rejects with `NotAllowedError`; an open stream keeps running until the page stops it. |
+| `device:notifications` switched off | New notifications are not shown, and `Notification.permission` reads `denied`. |
+| `host:navigation.read` switched off | Navigation subscriptions end through `onError` with `PERMISSION_DENIED`; `getState()` and new subscriptions reject with `PERMISSION_DENIED`. Subscribe again once it is back on. |
 
-Handle these errors where the call is made and explain in the page what the user can turn back on.
-`surface.window` flags are not switches.
+Handle `PERMISSION_DENIED` and `NotAllowedError` where the call is made and explain in the page
+what the user can turn back on in the plugin settings. `surface.window` flags are not switches.
+
+### `fileHandlers`
+
+Optional (MiniMax Code 3.1.18 or later). Declares which file extensions can open in this Mini App
+and which route a newly opened tab starts on:
+
+```json
+{
+  "fileHandlers": [
+    { "id": "model-3d", "path": "/viewer", "extensions": [".stl", ".step"] }
+  ]
+}
+```
+
+- Non-empty array of at most 256 handlers; each entry has only `id`, `path`, and `extensions`
+  (`MINIAPP_FILE_HANDLERS_INVALID`).
+- `id` matches `^[a-z0-9-]{1,32}$` and is unique across the manifest.
+- `path` follows the `surface.path` rules, is at most 4096 characters without control characters
+  (`MINIAPP_ROUTE_PATH_INVALID`), and stays outside `/__mavis/` (`MINIAPP_ROUTE_RESERVED`).
+- `extensions` is a non-empty array of at most 256 lowercase dotted extensions matching
+  `^\.[a-z0-9]{1,16}$`, unique across the entire manifest, with at most 512 extensions in total.
+- Files are delivered to the page through `window.miniapp.files.subscribe` (see `docs/client.md`).
+  Code-editor extensions (`.json`, `.yaml`, `.ts`, `Makefile`, etc.) stay with the built-in editor;
+  extensions that already have a built-in preview show an "Open with" chooser unless the user saved
+  a default.
 
 ### `surface.window`
 
@@ -213,8 +263,35 @@ panel into its own window. Requires MiniMax Code 3.1.2 or later.
 | Any other field | Rejected. Title, position, parent window, and close behaviour are always set by the Host. | |
 
 The window never opens at launch: it opens when the user pops the page out, or when the page
-switches to it from a user gesture through `window.mcode.miniapp.window` (see `docs/client.md`).
+switches to it from a user gesture through `window.miniapp.window` (see `docs/client.md`).
 Closing it, or Cmd/Ctrl+W, returns the page to the side panel.
+
+### Legacy `<3.1.20` compatibility
+
+Packages that must keep loading on MiniMax Code before 3.1.20 omit `permissions` and any `>=3.1.20`
+`engines.mcode` bound, and use the legacy manifest fields and runtime aliases consistently:
+
+| Legacy spelling (`<3.1.20`) | 3.1.20 replacement | Minimum when using legacy field |
+| --- | --- | --- |
+| `agentAccess: ["session.run"]` | `permissions.agent: ["run"]` | 3.1.2 |
+| `agentAccess` with `"session.read"` | `permissions.session: ["read"]` | 3.1.6 |
+| `toolAccess: ["call"]` | `permissions.tool: ["call"]` | 3.1.6 |
+| `deviceAccess: ["microphone"]` | `permissions.device: ["microphone"]` | 3.1.6 |
+| `deviceAccess` with `"camera"` or `"notifications"` | `permissions.device` | 3.1.9 |
+| `hostAccess: ["navigation.read"]` | `permissions.host: ["navigation.read"]` | 3.1.11 |
+| `hostConnectorAccess: { "providers": [...] }` | `permissions.connector: [...]` | 3.1.2 |
+| `window.mcode.miniapp.*` | `window.miniapp.*` | — |
+| `message.append(text)` | `host.composer.append(text)` | — |
+| `agent.agents()` | `agent.list()` | — |
+| `agent.sessions()`, `agent.session(id?)`, `agent.observe(...)` | `session.list()`, `session.get(id?)`, `session.observe(...)` | 3.1.6 |
+| `context.hostConnector` | `context.connector` | — |
+| `TOOL_NOT_PERMITTED`, `CONNECTOR_NOT_PERMITTED` | `PERMISSION_DENIED` (removed without aliases in 3.1.20) | — |
+
+MiniMax Code 3.1.20 and later still accept the legacy manifest fields without reader diagnostics
+(unless mixed with `permissions`), keep the legacy runtime method aliases with a one-time warning,
+and preserve the legacy `Error` / lower-case `{ code, message }` rejection shapes behind
+`window.mcode.miniapp`. Node `TOOL_NOT_PERMITTED` and `CONNECTOR_NOT_PERMITTED` were removed in
+3.1.20 in favour of `PERMISSION_DENIED`.
 
 ## Minimum client version
 
@@ -224,15 +301,16 @@ the package cannot be installed there at all.
 | Feature | Declared in | Minimum MiniMax Code |
 | --- | --- | --- |
 | `agents` | `plugin.json` | 3.1.2 |
-| `agentAccess` | `miniapp/miniapp.json` | 3.1.2 |
-| `agentAccess` with `"session.read"` | `miniapp/miniapp.json` | 3.1.6 |
-| `agentConcurrency` | `miniapp/miniapp.json` | 3.1.2 |
-| `deviceAccess` | `miniapp/miniapp.json` | 3.1.6 |
-| `deviceAccess` with `"camera"` or `"notifications"` | `miniapp/miniapp.json` | 3.1.9 |
-| `engines` | `miniapp/miniapp.json` | 3.1.6, or its own bound when higher |
-| `hostAccess` | `miniapp/miniapp.json` | 3.1.11 |
 | `surface.window` | `miniapp/miniapp.json` | 3.1.2 |
-| `toolAccess` | `miniapp/miniapp.json` | 3.1.6 |
+| `agentConcurrency` | `miniapp/miniapp.json` | 3.1.2 |
+| `agentAccess` (legacy) | `miniapp/miniapp.json` | 3.1.2 (`3.1.6` with `"session.read"`) |
+| `engines` | `miniapp/miniapp.json` | 3.1.6, or its own bound when higher |
+| `toolAccess` (legacy) | `miniapp/miniapp.json` | 3.1.6 |
+| `deviceAccess` (legacy) | `miniapp/miniapp.json` | 3.1.6 (`3.1.9` with `"camera"` or `"notifications"`) |
+| `hostAccess` (legacy) | `miniapp/miniapp.json` | 3.1.11 |
+| `surface.widget` | `miniapp/miniapp.json` | 3.1.15 |
+| `fileHandlers` | `miniapp/miniapp.json` | 3.1.18 |
+| `permissions` | `miniapp/miniapp.json` | 3.1.20 |
 
 Each minimum is the first MiniMax Code release with installers for both macOS and Windows. 3.1.5
 shipped no installers and 3.1.8 none for Windows, so neither is ever a minimum. Preview builds do
@@ -240,40 +318,40 @@ not count either: they can accept a field before the release that ships it.
 
 The package's minimum is the highest entry it declares. When it has one, name a MiniMax Code
 version at or above it under `## Tested environment` in its README, for example
-`- MiniMax Code 3.1.6 on macOS 15`. `npm run check` warns until it finds one there. A pre-release
-such as `3.1.11-preview.4900` ranks below `3.1.11`.
+`- MiniMax Code 3.1.20 on macOS 15`. `npm run check` warns until it finds one there. A pre-release
+such as `3.1.20-preview.1` ranks below `3.1.20`.
 
 To use a newer page or Node API only where it exists, without raising the minimum, feature-detect
-it: `capabilities?.has('agent.observe')` (MiniMax Code 3.1.6 and later), or test that the method
-exists. A manifest field cannot be feature-detected: declaring it is what raises the minimum.
+it: `capabilities?.has('session.list')`, or fall back across `window.miniapp ?? window.mcode?.miniapp`.
+A manifest field cannot be feature-detected: declaring it is what raises the minimum.
 
 ## Declared access must match the code
 
-`npm run check` scans the files that run in the page or in Node (`.js`, `.mjs`, `.cjs`, `.html`,
-`.htm` under `artifacts.client` and `artifacts.node`, outside `node_modules`) for calls that need a
-grant the manifest does not make, and reports them as `ACCESS_UNDECLARED`.
+`npm run check` scans the files that run in the page or in Node (`.js`, `.mjs`, `.cjs`, and
+executable `<script>` / `on*` code in `.html` and `.htm` under `artifacts.client` and
+`artifacts.node`, outside `node_modules`) and reports mismatches:
 
-| Call | Needs | Level |
+| Check | Diagnostic | Level |
 | --- | --- | --- |
-| `context.agent` / page `agent` `run`, `answer`, `reply`, `cancel`, `open`, `models`, `agents`, `create` | `agentAccess` `"session.run"` | error |
-| `agent.sessions()`, `agent.observe({ all: true })`, page `agent.session()` without an id | `agentAccess` `"session.read"` | error |
-| `agent.session(id)`, `agent.observe({ sessionId })` on the Mini App's own sessions | either `agentAccess` value | error |
-| `context.tool.*`, page `tool.request()` | `toolAccess: ["call"]` | error |
-| `speech.transcribe()` | `deviceAccess: ["microphone"]` | error |
-| page `host.navigation.getState()`, `host.navigation.subscribe()` | `hostAccess: ["navigation.read"]` | error |
-| `getUserMedia({ audio })`, `getUserMedia({ video })` | `deviceAccess` `"microphone"`, `"camera"`; either one when the constraints are not an object literal | error when the package's minimum is 3.1.6 or later; warning otherwise |
-| `new Notification()`, `Notification.requestPermission()` | `deviceAccess: ["notifications"]` | error when the package's minimum is 3.1.6 or later; warning otherwise |
+| `agent` `run`, `answer`, `reply`, `open`, `models`, `list` (`agents`), `create` without `permissions.agent: ["run"]` | `ACCESS_UNDECLARED` | error |
+| `session.list()`, `session.observe({ all: true })`, page `session.get()` without an id (or their legacy `agent.*` forms) without `permissions.session: ["read"]` | `ACCESS_UNDECLARED` | error |
+| `session.get(id)`, `session.observe({ sessionId })` (or legacy `agent.session(id)`, `agent.observe({ sessionId })`) on own sessions with neither `agent: ["run"]` nor `session: ["read"]` | `ACCESS_UNDECLARED` | error |
+| `context.tool.*`, page `tool.request()` without `permissions.tool: ["call"]` | `ACCESS_UNDECLARED` | error |
+| `context.connector.*` (`context.hostConnector.*`) without `permissions.connector` | `ACCESS_UNDECLARED` | error |
+| `speech.transcribe()` without `permissions.device: ["microphone"]` | `ACCESS_UNDECLARED` | error |
+| page `host.navigation.getState()`, `host.navigation.subscribe()` without `permissions.host: ["navigation.read"]` | `ACCESS_UNDECLARED` | error |
+| `getUserMedia({ audio })`, `getUserMedia({ video })` without matching `permissions.device` | `ACCESS_UNDECLARED` | error when minimum >= 3.1.6; warning otherwise |
+| `new Notification()`, `Notification.requestPermission()` without `permissions.device: ["notifications"]` | `ACCESS_UNDECLARED` | error when minimum >= 3.1.6; warning otherwise |
+| Classic `<script>` (no `type="module"`) declaring a top-level `miniapp` binding | `CLIENT_GLOBAL_MINIAPP` | error |
+| Package minimum >= 3.1.20 still calling deprecated `window.mcode.miniapp`, `message.append`, `agent.agents/sessions/session/observe`, or `context.hostConnector` | `DEPRECATED_API` | warning |
+| Package minimum >= 3.1.20 checking removed `TOOL_NOT_PERMITTED` or `CONNECTOR_NOT_PERMITTED` | `REMOVED_ERROR_CODE` | warning |
+| Package minimum < 3.1.20 using 3.1.20 APIs (`window.miniapp`, `session.*`, `agent.list`, `host.composer.append`, `context.connector`) with no `window.mcode` or `capabilities.has` fallback | `ENGINES_MIN_VERSION_MISSING` | warning |
 
-The Agent rows are reported once per file, naming every missing value, and so are the browser
-permission rows. The rows marked error never work without the grant, on any client. Browser
-permissions worked without a grant before MiniMax Code 3.1.6, which denies every permission the
-manifest does not declare. A package whose minimum is below 3.1.6 still installs on those earlier
-clients, so the check only warns; declaring the `deviceAccess` value fixes the call and raises the
-minimum to 3.1.6, or 3.1.9 for `"camera"` and `"notifications"`.
-
-The scan matches source text, so it misses calls through a renamed variable and can flag dormant
-code, such as an engine's audio input that the app never turns on. Explain a warning in the pull
-request instead of declaring a permission the app does not use.
+Page `agent.cancel(requestId)` needs no grant so read-only session observers can cancel cleanly.
+The scan matches source text (and parses classic `<script>` bindings with V8 without executing
+code), so it misses calls through renamed variables and can flag dormant code, such as an engine's
+audio input that the app never turns on. Explain a warning in the pull request instead of declaring
+a permission the app does not use.
 
 ## Portable paths
 
