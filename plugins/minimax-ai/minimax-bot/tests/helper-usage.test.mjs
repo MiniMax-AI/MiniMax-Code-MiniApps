@@ -262,3 +262,64 @@ test('a job stopped and then killed still leaves its turn in the ledger', async 
   assert.equal(background.status, 'aborted');
   assert.equal(background.turnId, store.state.helpers[0].id);
 });
+
+test('a background job whose closing write fails still stops reading as running', async (t) => {
+  const { store, engine } = await fixture(t);
+  const bot = { id: 'bot_a', name: 'Alice', role: 'Writer' };
+  store.state.bots = [bot];
+  const chatId = `bot:${bot.id}`;
+  const helperDone = deferred();
+  const seen = [];
+  const calls = [];
+  engine.agent = { async run(input, options) {
+    calls.push(input.text);
+    const ids = { sessionId: `session-${calls.length}`, turnId: `turn-${calls.length}` };
+    options.onEvent({ type: 'turn.started', ...ids });
+    if (input.text.startsWith(HELPER_PROMPT)) {
+      await helperDone.promise;
+      return { ...ids, status: 'finished', text: 'BACKGROUND_ANSWER' };
+    }
+    if (input.text.endsWith('START_BACKGROUND')) {
+      await engine.startHelper(bot, { task: 'Look this up' });
+      return { ...ids, status: 'finished', text: 'Started' };
+    }
+    return { ...ids, status: 'finished', text: 'Relay' };
+  } };
+  // The panel is told the job's status through these broadcasts, and nothing else updates it.
+  const realBroadcastHelpers = engine.broadcastHelpers.bind(engine);
+  engine.broadcastHelpers = (...args) => {
+    realBroadcastHelpers(...args);
+    seen.push(...(store.state.helpers ?? []).map((helper) => helper.status));
+  };
+
+  await engine.runBotTurn({ bot, chatId, text: 'START_BACKGROUND', kind: 'private' });
+  await until(() => store.state.helpers[0]?.status === 'running');
+  // The job finishes, and the writes that close it out fail. Only those fail: the ones before
+  // them still have to land, or the job never reaches its final state at all and the test
+  // would be measuring something else.
+  const realSave = store.save.bind(store);
+  const saves = { total: 0, failed: 0 };
+  store.save = async (...args) => {
+    saves.total += 1;
+    const settled = (store.state.helpers ?? []).some((helper) => helper.status === 'done' || helper.status === 'stopped');
+    if (settled) {
+      saves.failed += 1;
+      throw Object.assign(new Error('no space left'), { code: 'ENOSPC' });
+    }
+    return realSave(...args);
+  };
+  helperDone.resolve();
+
+  // The closing write has to be reached, or none of this says anything: the job's own turn
+  // (calls[1]) and the relay turn that follows it (calls[2]) are both before it.
+  await until(() => store.state.helpers[0]?.status === 'done');
+  await until(() => calls.length >= 3, 'the relay turn ran');
+  await until(() => saves.failed >= 1, 'the closing write failed');
+
+  assert.equal(store.state.helpers[0].status, 'done');
+  assert.ok(seen.includes('done'), `the page was never told the job finished: saw ${seen.join(',')}`);
+  // The relay turn is the third one: the user's, the job's own, and the one that hands the
+  // report over. The write under test is the one after it.
+  assert.ok(calls.length >= 3, `the relay turn never ran: saw ${calls.length} calls`);
+  assert.ok(saves.failed >= 1, 'the closing write was never attempted');
+});
