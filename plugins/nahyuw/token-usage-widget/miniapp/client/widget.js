@@ -201,9 +201,13 @@ function trendPaths(values) {
   });
   // 平方根标度：单分钟尖峰不会把其余分钟压成一条直线，整体仍能看出趋势走向。
   const roots = list.map((value) => Math.sqrt(Math.max(0, Number(value) || 0)));
+  const dataMax = roots.reduce((top, value) => Math.max(top, value), 0);
+  // 整窗一次消耗都没有：没有内容可画，直接把曲线藏掉。
+  // 留一条贴底的横杠反而像还有用量，空着更诚实。
+  if (dataMax <= 0) return { line: '', area: '' };
   // 纵轴最小固定是 0（零值永远落在基线上），最大取数据峰值；
-  // 整窗没有消耗时峰值是 0，用兜底值兜住，免得标度退化成除以零。
-  const peak = Math.max(roots.reduce((top, value) => Math.max(top, value), 0), TREND_PEAK_FLOOR);
+  // 兜底值保证标度不会退化成除以零。
+  const peak = Math.max(dataMax, TREND_PEAK_FLOOR);
   const top = TREND_PADDING;
   const bottom = TREND_HEIGHT - TREND_PADDING;
   // 零值落在基线上而不是卡片底边，空闲的那几分钟就不会把曲线压成贴边的一条直线。
@@ -242,6 +246,8 @@ function trendPaths(values) {
 function trendSummary(values) {
   const list = (Array.isArray(values) ? values : []).map((value) => Number(value) || 0);
   if (list.length < 4) return t('trend.noData');
+  // 整窗没有消耗：说「无消耗」，不说「平稳」——平稳听着像还有用量在走。
+  if (!list.some((value) => value > 0)) return t('trend.idle');
   const half = Math.floor(list.length / 2);
   const average = (chunk) => chunk.reduce((sum, value) => sum + value, 0) / (chunk.length || 1);
   const first = average(list.slice(0, half));
