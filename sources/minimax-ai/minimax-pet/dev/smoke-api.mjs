@@ -18,8 +18,9 @@ const BUNDLED_PET = 'minimax-original';
 const MAIYATANG_PET = 'octopus-girl-v2';
 const MMX_OCTOPUS_PET = 'mmx-octopus';
 const CHAO_YIN_PET = 'octopus-chao-yin';
+const FUZHU_MINIMAX_PET = 'octopus-minimax-fuzhu';
 // Bundled pets list in id order; the first one is the default for a fresh profile.
-const BUNDLED_PETS = [BUNDLED_PET, 'minimax-tako', MMX_OCTOPUS_PET, CHAO_YIN_PET, MAIYATANG_PET];
+const BUNDLED_PETS = [BUNDLED_PET, 'minimax-tako', MMX_OCTOPUS_PET, CHAO_YIN_PET, MAIYATANG_PET, FUZHU_MINIMAX_PET];
 // Atlas version per bundled pet. The MMX octopus girl ships v1 (57 cells,
 // nine animation rows); the other pets ship v2 (73 cells).
 const BUNDLED_PET_VERSIONS = {
@@ -28,6 +29,7 @@ const BUNDLED_PET_VERSIONS = {
   [MMX_OCTOPUS_PET]: 1,
   [CHAO_YIN_PET]: 2,
   [MAIYATANG_PET]: 2,
+  [FUZHU_MINIMAX_PET]: 2,
 };
 const petsRoot = join(packageRoot, 'miniapp/client/pets');
 
