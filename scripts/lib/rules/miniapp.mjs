@@ -53,7 +53,7 @@ export function emptyMiniApp() {
   return { nodeRoots: [], clientRoots: [], features: [], access: emptyAccess() };
 }
 
-export async function checkMiniApp(report, { packageDir, manifest }) {
+export async function checkMiniApp(report, { packageDir, manifest, mcpServerNames }) {
   const resolved = emptyMiniApp();
   if (!isRecord(manifest)) {
     report.error('MINIAPP_NOT_OBJECT', 'miniapp.json must be a JSON object', FILE);
@@ -70,7 +70,7 @@ export async function checkMiniApp(report, { packageDir, manifest }) {
   const entry = await checkRuntime(report, packageDir, manifest.runtime, artifacts.node);
   if (entry) resolved.entry = entry;
   checkSurface(report, manifest.surface);
-  checkMcpEndpoints(report, manifest.mcpEndpoints);
+  checkMcpEndpoints(report, manifest.mcpEndpoints, mcpServerNames);
   resolved.access =
     manifest.permissions === undefined
       ? checkLegacyAccess(report, manifest, resolved.features)
@@ -223,12 +223,16 @@ function checkRouteNotReserved(report, route, label) {
   }
 }
 
-function checkMcpEndpoints(report, value) {
+function checkMcpEndpoints(report, value, mcpServerNames) {
   if (value === undefined) return;
   if (!Array.isArray(value)) {
     report.error('MINIAPP_MCP_ENDPOINT_INVALID', 'mcpEndpoints must be an array (use [] when empty)', FILE);
     return;
   }
+  // The Host resolves an endpoint against the servers the plugin declares and refuses one that
+  // names a server nobody declared. `undefined` means the declared names are not known, and then
+  // there is nothing to compare against.
+  const declared = mcpServerNames === undefined ? undefined : new Set(mcpServerNames);
   const servers = new Set();
   const paths = new Set();
   for (const item of value) {
@@ -243,6 +247,10 @@ function checkMcpEndpoints(report, value) {
     const route = normalizeRoutePath(item.path);
     if (!route.ok) {
       report.error('MINIAPP_MCP_ENDPOINT_INVALID', `MCP endpoint path ${route.reason}`, FILE);
+      continue;
+    }
+    if (declared && !declared.has(item.server)) {
+      report.error('MINIAPP_MCP_ENDPOINT_UNDECLARED', `MCP endpoint server "${item.server}" is not declared by the plugin's mcpServers`, FILE);
       continue;
     }
     if (servers.has(item.server) || paths.has(route.value)) {
