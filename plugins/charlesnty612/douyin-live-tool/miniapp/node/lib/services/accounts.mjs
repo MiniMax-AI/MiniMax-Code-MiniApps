@@ -163,6 +163,18 @@ const TASK_LABELS = { popup: '商品讲解', comment: '自动发言', listener: 
     if (!alive) this.setConnectState(key, 'disconnected');
   }
 
+  // 落盘回执：把 runtime 的落盘校验结果摊平成四个字段给客户端。
+  // 未知（没有会话记录）时不谎报成功——客户端只会因此多一句提示，不会误以为已保存。
+  // override：授权路径传入「登录之后」才做的落盘复检结果，绝不回落到启动瞬间的旧事实
+  function persistReceipt(key, override) {
+    const p = override || this.runtime.persistenceOf(key) || { persisted: false, reason: '未执行落盘校验' };
+    return {
+      persisted: p.persisted === true,
+      persistReason: p.persisted === true ? null : (p.reason || '未知原因'),
+      persistDir: p.dir || null,
+    };
+  }
+
   // authorize/connect 前确保「这次操作的身份 + 账号」就是活动身份与活动账号。
   // 只在真的需要切换时才走 switchIdentity（它负责 409 阻断与清理）。
   async function ensureActive(identity, accountId, { force = false } = {}) {
@@ -324,7 +336,7 @@ const TASK_LABELS = { popup: '商品讲解', comment: '自动发言', listener: 
       const healthy = Boolean(existing && existing.page && !existing.page.isClosed?.() && !existing.context?.isClosed?.());
       if (healthy && this.state.runtime.connected && this.activeIdentity() === identity && this.activeAccountId() === accountId) {
         this.setConnectState(key, 'connected');
-        return ok({ identity, accountId, name: this.state.runtime.accountName, controlUrl: def.controlUrl, already: true });
+        return ok({ identity, accountId, name: this.state.runtime.accountName, controlUrl: def.controlUrl, already: true, ...this.persistReceipt(key) });
       }
       // 目标账号有在跑的任务：刷新页面会打断它们，必须由用户显式确认
       const running = this.runningTasksOf(identity, accountId).filter(b => b.kind === 'task');
@@ -335,7 +347,8 @@ const TASK_LABELS = { popup: '商品讲解', comment: '自动发言', listener: 
       }
       if (running.length && force) await this.stopAllFor(identity, accountId);
       const r = await this.runtime.getSession(key, { headless });
-      if (!isOk(r)) return this.resetConnectStateAfterFailure(identity, accountId, r.error.message);
+      // code 必须透传：目录不可写（PROFILE_NOT_WRITABLE）要和「浏览器没装」分开，客户端据此给不同处置
+      if (!isOk(r)) return this.resetConnectStateAfterFailure(identity, accountId, r.error.message, 'failed', r.error.code || null);
       if (token.epoch !== this.runtimeEpoch) {
         await this.runtime.closeSession(key);
         this.setConnectState(key, 'disconnected');
@@ -369,7 +382,8 @@ const TASK_LABELS = { popup: '商品讲解', comment: '自动发言', listener: 
       this.state.runtime.lastError = null;
       this.setConnectState(key, 'connected');
       await this.publish();
-      return ok({ identity, accountId, name: acc.name, controlUrl: def.controlUrl });
+      // 登录态能不能跨重启，必须由落盘事实回答，不能因为"连上了"就默认它存住了
+      return ok({ identity, accountId, name: acc.name, controlUrl: def.controlUrl, ...this.persistReceipt(key) });
     } finally {
       if (this.flights.get(key) === token) this.flights.delete(key);
     }
@@ -412,7 +426,8 @@ const TASK_LABELS = { popup: '商品讲解', comment: '自动发言', listener: 
     try {
       // 授权必须可见窗口；会话按「身份+账号」独立分区，达人/商家不共用 cookie
       const r = await this.runtime.getSession(key, { headless: false });
-      if (!isOk(r)) return this.resetConnectStateAfterFailure(identity, accountId, r.error.message);
+      // 同上：目录不可写要能让客户端分辨，不能退化成一句「授权失败」
+      if (!isOk(r)) return this.resetConnectStateAfterFailure(identity, accountId, r.error.message, 'failed', r.error.code || null);
       this.emit('auth', {
         identity, accountId,
         status: 'awaiting_scan',
@@ -463,7 +478,10 @@ const TASK_LABELS = { popup: '商品讲解', comment: '自动发言', listener: 
       this.setConnectState(key, 'disconnected');
       await this.publish();
       this.emit('auth', { identity, accountId, status: 'authorized', label: def.label, name: acc.name });
-      return ok({ identity, accountId, name: acc.name, authorizeUrl: def.authorizeUrl });
+      // 授权正是写 cookie 的时刻：回执必须在「登录之后」重算——启动瞬间的目录可写不代表这次 cookie 落盘。
+      // 复检会关闭会话再用同一目录重开读回 cookie（唯一能强制 flush 的时点），窗口会闪一下。
+      const persist = await this.runtime.verifyAuthorizationPersisted(key);
+      return ok({ identity, accountId, name: acc.name, authorizeUrl: def.authorizeUrl, ...this.persistReceipt(key, persist) });
     } finally {
       this.authControllers.delete(key);
     }
@@ -661,6 +679,6 @@ const TASK_LABELS = { popup: '商品讲解', comment: '自动发言', listener: 
   }
 
 export function installAccountsService(domain) {
-  Object.assign(domain, { sessionKey, taskKey, key, configKey, sessionOf, findAccount, upsertAccount, senderFor, activeIdentity, activeAccountId, blockersFor, describeBlockers, closeSessionsOf, keepOnlySession, stopAllOfIdentity, flightOf, connectStateOf, setConnectState, runningTasksOf, teardownAccount, resetConnectStateAfterFailure, _staleForWrite, _resetConnectStateByKey, ensureActive, assertActive, accountScopeError, clearTaskStates, setTaskState, failResult, sendUnconfirmed, switchIdentity, connect, authorize, cancelAllAuth, cancelAuthorize, cancelAnyAuthorize, disconnect, waitAuthIdle, dropListenerPartition, resetRuntimeAfterPurge, purgeAccount, purgeAll });
+  Object.assign(domain, { persistReceipt, sessionKey, taskKey, key, configKey, sessionOf, findAccount, upsertAccount, senderFor, activeIdentity, activeAccountId, blockersFor, describeBlockers, closeSessionsOf, keepOnlySession, stopAllOfIdentity, flightOf, connectStateOf, setConnectState, runningTasksOf, teardownAccount, resetConnectStateAfterFailure, _staleForWrite, _resetConnectStateByKey, ensureActive, assertActive, accountScopeError, clearTaskStates, setTaskState, failResult, sendUnconfirmed, switchIdentity, connect, authorize, cancelAllAuth, cancelAuthorize, cancelAnyAuthorize, disconnect, waitAuthIdle, dropListenerPartition, resetRuntimeAfterPurge, purgeAccount, purgeAll });
   return domain;
 }
