@@ -3,6 +3,7 @@
 // 可自定义的只有：模型选择（来自 agent.models() 的真实目录）、提示词、触发/排除关键词、限频。
 import { ok, fail, isOk, isSendUnconfirmed } from './result.mjs';
 import { createMessageDeduper } from './dedupe.mjs';
+import { normalizeKeywordReply, matchKeywordReply, keywordReplyLimits } from './keyword-reply.mjs';
 
 // AI 生成总预算：Host 不响应 signal 时必须自己兜底，否则 inflight 永久占用，
 // maxConcurrent=1 下后续评论全部被跳过（表现是「AI 突然不再回复」）。
@@ -89,7 +90,7 @@ export class AIReplyEngine {
     // 本次运行绑定的中控台：{ identity, accountId }。只允许处理同一路评论，
     // 避免「后一次启动改了绑定」把回复发到另一身份的直播间。
     this.bind = null;
-    this.config = { enabled: false, autoSend: false, model: null, prompt: '', triggerKeywords: [], excludeKeywords: [], perMinute: 6, maxConcurrent: 1 };
+    this.config = { enabled: false, autoSend: false, model: null, prompt: '', triggerKeywords: [], excludeKeywords: [], keywordReply: [], perMinute: 6, maxConcurrent: 1 };
     this.sessionId = undefined;
     this.deduper = makeDeduper();
     this.limiter = makeRateLimiter(6);
@@ -104,6 +105,7 @@ export class AIReplyEngine {
     this.budgetMs = AI_GENERATE_BUDGET_MS; // 单条生成的总预算（Host 不响应 signal 时的兜底）
     this.controller = null;  // 本次运行的 AbortController：停止时取消在途 agent.run
     this.generation = 0;     // 代次：停止即递增，旧代次的在途结果一律作废
+    this.seq = 0;            // 固定话术候选的本地序号：只为 id 唯一，不参与任何统计
   }
 
   // 独立启动：建立新的取消域与代次，并绑定身份+账号。
@@ -165,6 +167,12 @@ export class AIReplyEngine {
     if (typeof saved.autoSend === 'boolean') patch.autoSend = saved.autoSend;
     if (Number.isFinite(saved.perMinute) && saved.perMinute > 0) patch.perMinute = saved.perMinute;
     if (Number.isFinite(saved.maxConcurrent) && saved.maxConcurrent > 0) patch.maxConcurrent = saved.maxConcurrent;
+    // 固定话术：坏数据只丢弃并留痕，绝不让状态文件里的一条脏配置阻塞启动
+    if ('keywordReply' in saved) {
+      const kw = normalizeKeywordReply(saved.keywordReply);
+      if (kw.ok) patch.keywordReply = kw.value;
+      else this.logger?.warn?.( `已保存的关键词固定话术无效，已忽略：${kw.error}` );
+    }
     if ('model' in saved) {
       const checked = normalizeModelSelection(saved.model);
       if (checked.ok) patch.model = checked.value;
@@ -184,6 +192,12 @@ export class AIReplyEngine {
       if (!checked.ok) throw new Error(checked.error);
       next.model = checked.value;
     }
+    // 固定话术与模型同一个口径：校验失败即抛错，坏配置绝不落盘
+    if ('keywordReply' in patch) {
+      const kw = normalizeKeywordReply(patch.keywordReply);
+      if (!kw.ok) throw new Error(kw.error);
+      next.keywordReply = kw.value;
+    }
     this.config = next;
     if (Number.isFinite(patch.perMinute) && patch.perMinute > 0) this.limiter = makeRateLimiter(Math.min(30, Math.max(1, Math.floor(patch.perMinute))));
     // 启停只能由 start()/stop() 改变，避免「保存配置」把已停止的任务重新拉起
@@ -192,7 +206,7 @@ export class AIReplyEngine {
     return this.config;
   }
   snapshot() {
-    return { enabled: this.config.enabled, running: !this.stopped, bind: this.bind, autoSend: this.config.autoSend, model: this.config.model, prompt: this.config.prompt, triggerKeywords: this.config.triggerKeywords, excludeKeywords: this.config.excludeKeywords, perMinute: this.config.perMinute, maxConcurrent: this.config.maxConcurrent, generation: this.generation, stats: { ...this.stats }, pending: this.pending.slice(0, 20) };
+    return { enabled: this.config.enabled, running: !this.stopped, bind: this.bind, autoSend: this.config.autoSend, model: this.config.model, prompt: this.config.prompt, triggerKeywords: this.config.triggerKeywords, excludeKeywords: this.config.excludeKeywords, keywordReply: this.config.keywordReply.map(it => ({ ...it })), keywordLimits: keywordReplyLimits(), perMinute: this.config.perMinute, maxConcurrent: this.config.maxConcurrent, generation: this.generation, stats: { ...this.stats }, pending: this.pending.slice(0, 20) };
   }
   // 生成回复：优先内置 Agent；自定义模式若未提供可用凭据则明确失败（不回退到假文案）
   async generate(comment, { signal, generation } = {}) {
@@ -240,6 +254,35 @@ export class AIReplyEngine {
       if (timer) clearTimeout(timer);
     }
   }
+  // 交付候选：自动发送 / 待确认这两条既有出口，AI 生成与关键词固定话术共用。
+  // 失败与「未确认」的分类、统计口径、提示文案全部沿用原实现，不另开一条重试链。
+  async deliver(candidate, origin = candidate.bind || null) {
+    if (!this.config.autoSend) {
+      // 未开启自动发送：固定话术与 AI 候选一样只进待确认，绝不越过用户的确认偏好
+      this.pending.push(candidate);
+      if (this.pending.length > 20) this.pending = this.pending.slice(-20);
+      this.stats.pendingConfirm++;
+      this.emit('ai', { phase: 'pending-confirm', candidate });
+      return;
+    }
+    const sender = this.senderFor(origin);
+    if (!sender) { this.stats.failed++; this.emit('ai', { phase: 'failed', error: '候选回复所属账号已断开，未发送', candidate }); return; }
+    // 把本次运行的 signal 传进发送端：点「停止 AI」后，尚未发出的那条会被真正取消
+    const sent = await sender(candidate.reply, { signal: this.controller?.signal });
+    if (isOk(sent)) { this.stats.sent++; this.emit('ai', { phase: 'sent', candidate }); return; }
+    if (isSendUnconfirmed(sent.error)) {
+      // 未确认：不算已发、也不自动重试（重试可能重复发言）；交给人工核查后决定
+      this.stats.failed++;
+      const item = { ...candidate, unconfirmed: true, message: sent.error.message };
+      this.pending.push(item);
+      if (this.pending.length > 20) this.pending = this.pending.slice(-20);
+      this.stats.pendingConfirm++;
+      this.emit('ai', { phase: 'unconfirmed', candidate: item });
+      return;
+    }
+    this.stats.failed++;
+    this.emit('ai', { phase: 'failed', error: sent.error.message, candidate });
+  }
   // 评论入口：由 listener 回调触发，必须带「评论来源身份+账号」
   async onComment(comment, bind = null) {
     if (!this.config.enabled || this.stopped) return;
@@ -254,8 +297,17 @@ export class AIReplyEngine {
       this.emit?.('ai', { phase: 'skipped', reason: 'no-session' });
       return;
     }
-    const gate = shouldReply(this.config, comment);
-    if (!gate.reply) { this.stats.skipped++; return; }
+    // 两套回复共用同一道前置闸：空内容与排除词先挡掉。排除词是用户显式设的安全阀，
+    // 固定话术同样不得绕过它；触发词只决定「要不要走 AI」，不拦固定话术。
+    const baseGate = shouldReply({ excludeKeywords: this.config.excludeKeywords }, comment);
+    if (!baseGate.reply) { this.stats.skipped++; return; }
+    // 关键词固定话术：命中即短路 AI 生成。判定放在去重之前不影响同评论只回一次（去重仍在下方），
+    // 放在限频/并发之后的位置不变——两类回复共用同一份额度。
+    const keywordHit = matchKeywordReply(this.config.keywordReply, comment.content);
+    if (!keywordHit) {
+      const gate = shouldReply(this.config, comment);
+      if (!gate.reply) { this.stats.skipped++; return; }
+    }
     // 先做并发/限频校验再写去重表：被限流跳过的评论不该占用 10 分钟去重名额，
     // 否则同一条稍后重试会被误判为重复而永久不回。
     if (this.inflight >= (this.config.maxConcurrent || 1)) { this.stats.skipped++; this.emit('ai', { phase: 'skipped', reason: 'concurrency' }); return; }
@@ -267,6 +319,19 @@ export class AIReplyEngine {
     this.inflight = this.active.size;
     const generation = this.generation;
     try {
+      // 候选回复记住自己的来源中控台：确认发送时只回这一路
+      const origin = bind ? { identity: bind.identity, accountId: bind.accountId } : null;
+      if (keywordHit) {
+        // 命中固定话术：直接发预设文本，不进入 AI 生成（agent 一次都不调用）。
+        // 发送/失败/未确认/待确认全部复用 deliver，与 AI 候选同一条通道与同一套提示。
+        const kwCandidate = {
+          id: `kw-${Date.now()}-${++this.seq}`,
+          nick: comment.nick_name, comment: comment.content,
+          reply: keywordHit.text, at: Date.now(), bind: origin, keyword: keywordHit.keyword,
+        };
+        await this.deliver(kwCandidate, origin);
+        return;
+      }
       this.emit('ai', { phase: 'generating', comment: { nick: comment.nick_name, content: comment.content } });
       const gen = await this.generate(comment, { generation });
       // 停止/重启会递增代次：旧代次的在途结果一律作废，绝不继续发送
@@ -280,32 +345,9 @@ export class AIReplyEngine {
         this.stats.failed++; this.emit('ai', { phase: 'failed', error: gen.error.message }); return;
       }
       this.stats.generated++;
-      // 候选回复记住自己的来源中控台：确认发送时只回这一路
-      const origin = bind ? { identity: bind.identity, accountId: bind.accountId } : null;
       const candidate = { id: `${Date.now()}-${this.stats.generated}`, nick: comment.nick_name, comment: comment.content, reply: gen.value, at: Date.now(), bind: origin };
       this.emit('ai', { phase: 'generated', candidate });
-      if (this.config.autoSend) {
-        const sender = this.senderFor(origin);
-        if (!sender) { this.stats.failed++; this.emit('ai', { phase: 'failed', error: '候选回复所属账号已断开，未发送', candidate }); return; }
-        // 把本次运行的 signal 传进发送端：点「停止 AI」后，尚未发出的那条会被真正取消
-        const sent = await sender(gen.value, { signal: this.controller?.signal });
-        if (isOk(sent)) { this.stats.sent++; this.emit('ai', { phase: 'sent', candidate }); }
-        else if (isSendUnconfirmed(sent.error)) {
-          // 未确认：不算已发、也不自动重试（重试可能重复发言）；交给人工核查后决定
-          this.stats.failed++;
-          const item = { ...candidate, unconfirmed: true, message: sent.error.message };
-          this.pending.push(item);
-          if (this.pending.length > 20) this.pending = this.pending.slice(-20);
-          this.stats.pendingConfirm++;
-          this.emit('ai', { phase: 'unconfirmed', candidate: item });
-        }
-        else { this.stats.failed++; this.emit('ai', { phase: 'failed', error: sent.error.message, candidate }); }
-      } else {
-        this.pending.push(candidate);
-        if (this.pending.length > 20) this.pending = this.pending.slice(-20);
-        this.stats.pendingConfirm++;
-        this.emit('ai', { phase: 'pending-confirm', candidate });
-      }
+      await this.deliver(candidate, origin);
     } finally {
       this.active.delete(token);
       this.inflight = this.active.size;

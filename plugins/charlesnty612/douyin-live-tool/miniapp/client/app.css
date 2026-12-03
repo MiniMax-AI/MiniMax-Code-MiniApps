@@ -111,6 +111,10 @@ button.link{background:none;border:none;color:var(--brand);padding:0;text-decora
 .list.pending li button.primary{background:var(--brand);border-color:var(--brand);color:var(--brand-ink)}
 .list-empty{margin:10px 0 0;padding:14px 12px;border:1px dashed var(--line);border-radius:9px;color:var(--muted);font-size:13px;text-align:center}
 .count{font-size:12px;color:var(--muted);white-space:nowrap}
+/* 关键词固定话术：一行一条，关键词与文本并排，窄屏自动换行 */
+.list.kw li{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.list.kw li input{flex:1 1 120px;min-width:96px}
+.list.kw li label.check{flex:0 0 auto;font-size:12.5px;color:var(--muted)}
 
 .status{margin-top:10px;font-size:13px;color:var(--muted);min-height:18px}
 .status[data-tone="ok"]{color:var(--ok)}

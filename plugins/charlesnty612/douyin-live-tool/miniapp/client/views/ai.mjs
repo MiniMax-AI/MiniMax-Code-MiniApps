@@ -40,6 +40,7 @@
       prompt: $('ai-prompt').value.trim(),
       triggerKeywords: $('ai-trigger').value.split(',').map(s => s.trim()).filter(Boolean),
       excludeKeywords: $('ai-exclude').value.split(',').map(s => s.trim()).filter(Boolean),
+      keywordReply: collectKeywordReply(),
       model: selectedModel(),
     };
   }
@@ -110,8 +111,81 @@
   window.aiDiscardNotice = aiDiscardNotice;
   window.clearAiPending = clearAiPending;
 
+  // ---- 关键词固定话术 ----
+  // 规则只有一份：服务端 lib/keyword-reply.mjs（上限 / 空值 / 归一化 / 首个命中）。
+  // 页面只负责增删改与启停：上限数值从快照 keywordLimits 读，不在这里写第二份规则，
+  // 提交时原样上传，合规与否一律以服务端返回的提示为准。
+  let keywordLimits = null;
+  const keywordField = (row, name) => row.querySelector('[data-kw="' + name + '"]');
+  function collectKeywordReply() {
+    const ul = $('ai-keyword-list');
+    if (!ul) return [];
+    return [...ul.children].map((li) => {
+      const on = keywordField(li, 'enabled');
+      return {
+        keyword: keywordField(li, 'keyword')?.value || '',
+        text: keywordField(li, 'text')?.value || '',
+        enabled: !on || on.checked,
+      };
+    });
+  }
+  function syncKeywordUi() {
+    const ul = $('ai-keyword-list');
+    if (!ul) return;
+    const n = ul.children.length;
+    const max = keywordLimits && Number.isFinite(keywordLimits.maxItems) ? keywordLimits.maxItems : 0;
+    // 没拿到上限就不拦：宁可让服务端在保存时报错，也不在页面里猜一个数值当规则
+    const add = $('btn-ai-keyword-add');
+    if (add) add.disabled = max > 0 && n >= max;
+    const count = $('ai-keyword-count');
+    if (count) count.textContent = max > 0 ? n + '/' + max : String(n);
+    const empty = $('ai-keyword-empty');
+    if (empty) empty.hidden = n > 0;
+  }
+  function addKeywordRow(item) {
+    const ul = $('ai-keyword-list');
+    if (!ul) return;
+    const v = item || {};
+    const li = document.createElement('li');
+    const wrap = document.createElement('label');
+    wrap.className = 'check';
+    const on = document.createElement('input');
+    on.type = 'checkbox'; on.setAttribute('data-kw', 'enabled'); on.checked = v.enabled !== false;
+    wrap.appendChild(on);
+    wrap.appendChild(document.createTextNode('启用'));
+    const kw = document.createElement('input');
+    kw.setAttribute('data-kw', 'keyword'); kw.placeholder = '关键词'; kw.setAttribute('aria-label', '关键词');
+    kw.value = typeof v.keyword === 'string' ? v.keyword : '';
+    const tx = document.createElement('input');
+    tx.setAttribute('data-kw', 'text'); tx.placeholder = '命中后发送的文本'; tx.setAttribute('aria-label', '命中后发送的文本');
+    tx.value = typeof v.text === 'string' ? v.text : '';
+    const del = document.createElement('button');
+    del.className = 'btn-ghost'; del.setAttribute('data-kw', 'remove'); del.textContent = '删除';
+    for (const el of [on, kw, tx]) el.addEventListener('input', () => window.markFormDirty('ai'));
+    on.addEventListener('change', () => window.markFormDirty('ai'));
+    del.onclick = () => { li.remove(); window.markFormDirty('ai'); syncKeywordUi(); };
+    li.appendChild(wrap); li.appendChild(kw); li.appendChild(tx); li.appendChild(del);
+    ul.appendChild(li);
+  }
+  function renderKeywordReply(items) {
+    const ul = $('ai-keyword-list');
+    if (!ul) return;
+    ul.innerHTML = '';
+    for (const it of Array.isArray(items) ? items : []) addKeywordRow(it);
+    syncKeywordUi();
+  }
+  const kwAddBtn = $('btn-ai-keyword-add');
+  if (kwAddBtn) kwAddBtn.onclick = () => {
+    // 加一行空行也算编辑：SSE 回填不得把用户正在加的行冲掉
+    window.markFormDirty('ai');
+    addKeywordRow({ enabled: true });
+    syncKeywordUi();
+  };
+
   function renderAI(snap) {
     if (!snap) return;
+    // 上限是服务端下发的数值，只在页面上用来禁用「添加」与显示计数
+    if (snap.keywordLimits) keywordLimits = snap.keywordLimits;
     // 表单回填：未编辑时跟随服务端快照；正在编辑时只补「已保存模型」这一个选项，
     // 绝不覆盖用户已输入/已勾选的内容（P1-03 / P1-18）。
     if (!FORM_DIRTY.ai) {
@@ -121,9 +195,11 @@
       $('ai-prompt').value = typeof snap.prompt === 'string' ? snap.prompt : '';
       $('ai-trigger').value = Array.isArray(snap.triggerKeywords) ? snap.triggerKeywords.join(',') : '';
       $('ai-exclude').value = Array.isArray(snap.excludeKeywords) ? snap.excludeKeywords.join(',') : '';
+      renderKeywordReply(snap.keywordReply);
       ensureModelOption(snap.model || null, { apply: true });
     } else {
       ensureModelOption(snap.model || null, { apply: false });
+      syncKeywordUi();
     }
     const bind = snap.bind || null;
     const bindEl = $('ai-bind-state');
