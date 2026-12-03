@@ -10,6 +10,7 @@ import { requireIdentityDef } from '../identity.mjs';
     this.state.configs = { ...this.state.configs, ai: {
       enabled: snap.enabled, autoSend: snap.autoSend, model: snap.model, prompt: snap.prompt,
       triggerKeywords: snap.triggerKeywords, excludeKeywords: snap.excludeKeywords,
+      keywordReply: snap.keywordReply,
       perMinute: snap.perMinute, maxConcurrent: snap.maxConcurrent,
       bind: this.ai.bind || null,
     } };
