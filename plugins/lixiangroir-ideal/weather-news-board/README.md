@@ -67,7 +67,7 @@ card and the watchlist card sit side by side and neither was sized by hand, they
 height and the space that frees up is filled row by row with the hourly forecast. The three-column
 layout applies the same rule explicitly, and there the two cards end up exactly as tall as the
 taller of the two. Sizes restored from the browser storage are clamped to the current container, so
-a size saved on a wide screen can never squash a card on a narrow one. The cards that share a row are kept inside the container as well: when their widths no longer fit, the overflow is taken back proportionally, so equally wide cards shrink evenly instead of one of them always giving way first, and while a card is being dragged its neighbour gives way instead of letting the board run past the edge. The size shown while dragging is the size that is actually applied.
+a size saved on a wide screen can never squash a card on a narrow one. The cards that share a row are kept inside the container as well: when their widths no longer fit, the part that sticks out over the minimum width is taken back in proportion, so equally wide cards still shrink evenly and a wide card stays wider than a narrow one instead of both being clamped to the same ceiling, and while a card is being dragged its neighbour gives way instead of letting the board run past the edge. The widths that come out of that are rounded with the largest-remainder method, so the row fills the container exactly instead of ending one pixel too wide and losing that pixel at the right edge. The size shown while dragging is the size that is actually applied.
 
 Each card carries a focus button in its header: it hides the other two and gives that card the
 whole board, and the same button — or **Exit focus** in the top bar — brings the full board back.
@@ -139,8 +139,8 @@ opening the app, and the tests cannot drift away from the code that runs.
 The width arithmetic is kept apart from the DOM: the client carries the pure functions in a
 `<script id="wnb-layout">` block, and `tests/layout.test.mjs` takes that block apart and runs it
 under Node's built-in test runner. The tests cover the column breakpoints, the per-row width
-ceiling, the proportional pull-back and the clamping, so a change to the layout rules can be
-checked without opening the app:
+ceiling, the proportional pull-back, the exact rounding of the result and the clamping, so a
+change to the layout rules can be checked without opening the app:
 
 ```sh
 node --test "plugins/lixiangroir-ideal/weather-news-board/tests/*.test.mjs"
@@ -286,6 +286,7 @@ against a fixed allow list on the server; anything else is rejected.
   can therefore say 「服务未就绪，正在重试…」 truthfully, because the probing never stops: after the
   six backoff steps it drops to one probe every 30 s, and when the service returns the page
   re-fetches the weather, the news and the quotes by itself.
+- **Widths that keep their proportion (1.0.21):** a board 754 px wide with the three cards stored at 900, 600 and 300 px settled at 402, 336 and 300 px — the wide card stayed wider than the narrow one instead of both cards in the row being clamped to the same ceiling, and the two cards in the first row filled the board exactly (402 + 336 + 16 px of gap = 754 px) with the board's scroll width matching its client width, so nothing was cut off on the right. Dragging the weather card's handle to the right edge settled it at 478 px, exactly the upper bound the badge had shown (260–478), sent the neighbour card down to its 260 px minimum and left the scroll width equal to the client width. The default layout was measured the same way: the two columns came out at 226.198 px and 511.802 px, which is the board width minus the 16 px gap, with the fractional widths kept and no overflow. The Console showed 0 errors and 0 warnings.
 - Not verified: the Baidu hot-board fallback and the Sina/Tencent quote fallbacks were exercised
   only against their endpoints directly, because the primary sources kept succeeding and the
   fallback branches never ran in the live app.
@@ -297,7 +298,7 @@ against a fixed allow list on the server; anything else is rejected.
   `retry.test.mjs` for the service connectivity and backoff rules — and
   run with
   Node's built-in test runner:
-  `node --test "plugins/lixiangroir-ideal/weather-news-board/tests/*.test.mjs"` — 124 cases, all
+  `node --test "plugins/lixiangroir-ideal/weather-news-board/tests/*.test.mjs"` — 127 cases, all
   passing on Node.js 24.16.0. The repository's `npm run check` only runs the repository's own
   tests, so this command has to be run separately.
 - The package declares no `agentAccess`, `toolAccess`, `deviceAccess`, `hostAccess`, or

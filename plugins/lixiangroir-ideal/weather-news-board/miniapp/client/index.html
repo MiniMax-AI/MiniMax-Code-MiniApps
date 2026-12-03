@@ -1597,6 +1597,104 @@
         }
 
         /*
+         * 按比例分配一段宽度，每张卡都有下限。
+         *
+         * weights 是 [{ key, weight }]，weight 是这张卡现在有多宽；
+         * budget 是这一组卡一共能占多宽；floor 是每张的最小宽度。
+         * 返回 { key: 精确值 }，各张之和等于 budget——
+         * 除非连最小宽度都放不下（Σfloor > budget），那时才会超出，
+         * 那是物理上放不下，不是算错了。
+         *
+         * 某张卡按纯比例分到的宽度低于下限时，先把它按下限固定，
+         * 剩下的宽度在余下的卡之间重新按比例分——这样既不突破下限，
+         * 又能让整组正好占满 budget。
+         */
+        function shareProportionally(weights, budget, floor) {
+          var out = {};
+          var active = [];
+          var locked = 0;
+          weights.forEach(function (item) {
+            if (item.weight > floor) {
+              active.push(item);
+            } else {
+              out[item.key] = Math.min(item.weight, floor);
+              locked += Math.min(item.weight, floor);
+            }
+          });
+          var room = budget - locked;
+          if (room <= 0 || !active.length) {
+            /* 连最小宽度都放不下：能动的一张都不多给 */
+            active.forEach(function (item) {
+              out[item.key] = floor;
+            });
+            return out;
+          }
+          var pending = active.slice();
+          var fixed = 0;
+          var guard = 0;
+          while (pending.length && guard < 20) {
+            guard += 1;
+            var weightSum = 0;
+            pending.forEach(function (item) {
+              weightSum += item.weight;
+            });
+            var roomLeft = room - fixed;
+            var below = [];
+            pending.forEach(function (item) {
+              if ((item.weight * roomLeft) / weightSum < floor) below.push(item);
+            });
+            if (!below.length) {
+              pending.forEach(function (item) {
+                out[item.key] = (item.weight * roomLeft) / weightSum;
+              });
+              break;
+            }
+            below.forEach(function (item) {
+              out[item.key] = floor;
+              fixed += floor;
+            });
+            pending = pending.filter(function (item) {
+              return out[item.key] === undefined;
+            });
+          }
+          return out;
+        }
+
+        /*
+         * 把精确值取整，用最大余数法：先都往下取整，
+         * 余下的像素按小数部分从大到小补回去。
+         * 这样取整后的总和正好等于目标值，不会多出 1 px 被裁掉。
+         */
+        function roundShares(values, target) {
+          var out = {};
+          var order = [];
+          var sum = 0;
+          Object.keys(values).forEach(function (key) {
+            var exact = values[key];
+            out[key] = Math.floor(exact);
+            sum += out[key];
+            order.push({ key: key, exact: exact, frac: exact - Math.floor(exact) });
+          });
+          var remainder = target - sum;
+          if (remainder > 0) {
+            order.sort(function (a, b) {
+              return b.frac - a.frac;
+            });
+            var i = 0;
+            while (remainder > 0 && order.length) {
+              var item = order[i % order.length];
+              if (out[item.key] < item.exact) {
+                out[item.key] += 1;
+                remainder -= 1;
+              }
+              i += 1;
+              if (i > order.length * 4) break;
+            }
+          }
+          return out;
+        }
+
+        /*
          * 同一行的实际宽度加起来超出看板时，按比例收回。
          * measured 是渲染出来的真实宽度，sizes 是手动指定的宽度。
          * keepKey 是正在拖动的那张卡：先让兄弟让位，兄弟都到底了才动它。
@@ -1625,12 +1723,18 @@
           pool.forEach(function (key) {
             sum += sizes[key].w;
           });
+          /* 这一组卡应该占的宽度：现在这么多，减去超出来的部分 */
+          var exact = shareProportionally(
+            pool.map(function (key) {
+              return { key: key, weight: sizes[key].w };
+            }),
+            sum - over,
+            floor,
+          );
+          var values = roundShares(exact, sum - over);
           var next = {};
-          pool.forEach(function (key) {
-            var size = sizes[key];
-            var share = over * (size.w / sum);
-            var value = Math.max(floor, Math.round(size.w - share));
-            if (value < size.w) next[key] = value;
+          Object.keys(values).forEach(function (key) {
+            if (values[key] < sizes[key].w) next[key] = values[key];
           });
           return Object.keys(next).length ? next : null;
         }
@@ -1643,21 +1747,58 @@
         }
 
         /*
-         * 把一行里每张卡的手动宽度夹到各自的上限。
-         * 上限由这一行的宽度和兄弟卡的最小宽度算出（见 maxCardWidthFor），
-         * 与处理顺序无关。返回要改动的宽度 { key: newWidth }，
-         * 不需要改动时返回 null。
+         * 把一行里手动指定宽度的卡按比例收进这一行能给的额度。
+         *
+         * 以前是每张卡各自夹到自己的上限，超上限的几张于是都变成同一个宽度，
+         * 用户拖出来的宽窄关系就没了。现在改成按比例分享"超出最小宽度的那部分"：
+         * 每张多出来的宽度按同样的比例缩放，谁宽谁还是宽，
+         * 而且收完之后这一行刚好放得下，不会多出被裁掉的 1 px。
+         *
+         * 自适应宽度的卡（没有手动指定）按最小宽度占位。
+         * 返回要改动的宽度 { key: newWidth }，不需要改动时返回 null。
          */
         function clampRowWidths(sizes, row, width, gap, minCardW) {
           if (!row || !row.length || !width) return null;
           var low = Math.min(minCardW, width);
-          var next = {};
+          var sized = [];
           row.forEach(function (key) {
             var size = sizes[key];
-            if (!size || !size.w) return;
-            var high = maxCardWidthFor(width, row, key, minCardW, gap);
-            var clamped = clampWidth(size.w, low, high);
-            if (clamped !== null && clamped !== size.w) next[key] = clamped;
+            if (size && size.w) sized.push(key);
+          });
+          if (!sized.length) return null;
+
+          var gaps = gap * (row.length - 1);
+          var autoCount = row.length - sized.length;
+          /* 手动指定宽度的卡一共能用多宽 */
+          var budget = width - gaps - autoCount * low;
+          /* 其中"超出最小宽度"的部分能用多少 */
+          var budgetExtra = budget - sized.length * low;
+          if (budgetExtra <= 0) {
+            /* 连最小宽度都放不下：每张都收到最小宽度 */
+            var squeezed = {};
+            sized.forEach(function (key) {
+              if (sizes[key].w !== low) squeezed[key] = low;
+            });
+            return Object.keys(squeezed).length ? squeezed : null;
+          }
+
+          var extraSum = 0;
+          sized.forEach(function (key) {
+            extraSum += Math.max(0, sizes[key].w - low);
+          });
+          /* 放得下就不动 */
+          if (extraSum <= budgetExtra) return null;
+
+          /* 只分配"超出最小宽度"的那部分：谁宽谁还是宽 */
+          var extras = sized.map(function (key) {
+            return { key: key, weight: Math.max(0, sizes[key].w - low) };
+          });
+          var exactExtra = shareProportionally(extras, budgetExtra, 0);
+          var values = roundShares(exactExtra, budgetExtra);
+          var next = {};
+          sized.forEach(function (key) {
+            var value = low + (values[key] || 0);
+            if (value !== sizes[key].w) next[key] = value;
           });
           return Object.keys(next).length ? next : null;
         }
@@ -1666,6 +1807,8 @@
           layoutColumnsFor: layoutColumnsFor,
           layoutRowsFor: layoutRowsFor,
           maxCardWidthFor: maxCardWidthFor,
+          shareProportionally: shareProportionally,
+          roundShares: roundShares,
           shrinkRowToFit: shrinkRowToFit,
           clampWidth: clampWidth,
           clampRowWidths: clampRowWidths,

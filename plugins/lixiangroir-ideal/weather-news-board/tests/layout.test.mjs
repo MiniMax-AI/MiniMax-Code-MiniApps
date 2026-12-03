@@ -108,7 +108,7 @@ test('三张卡各 900px 放在 1052px 的栏里等比收成 340px', () => {
   assert.deepEqual(result, { weather: 340, stocks: 340, news: 340 });
 });
 
-test('逐张先夹到自己在那一行里的上限', () => {
+test('逐张先按比例收进这一行的额度，而不是各夹到同一个上限', () => {
   const sizes = { weather: { w: 900 }, stocks: { w: 600 }, news: { w: 300 } };
   const result = layout.clampRowWidths(
     sizes,
@@ -117,13 +117,26 @@ test('逐张先夹到自己在那一行里的上限', () => {
     BOARD_GAP,
     MIN_CARD_W,
   );
-  /* 上限 = 1052 - 两个 16 的间隙 - 兄弟各 260 的最小宽度 = 500。
-     900 与 600 被夹到 500，300 本来就在区间里，不动。 */
-  assert.deepEqual(result, { weather: 500, stocks: 500 });
+  /* 超出最小宽度的那部分按 640 : 340 : 40 的比例分掉，
+     分到 1052 - 32 = 1020 的额度里，于是是 411 / 340 / 269。 */
+  assert.deepEqual(result, { weather: 411, stocks: 340, news: 269 });
+  /* 宽窄关系保持住了：谁宽谁还是宽，不会被抹成同一个宽度 */
+  assert.notEqual(result.weather, result.stocks);
+  assert.notEqual(result.stocks, result.news);
+  /* 加起来正好是这一行的额度，一点不多 */
+  assert.equal(result.weather + result.stocks + result.news + BOARD_GAP * 2, 1052);
+});
+
+test('放得下的时候不动任何一张卡', () => {
+  const sizes = { weather: { w: 300 }, stocks: { w: 300 } };
+  assert.equal(
+    layout.clampRowWidths(sizes, ['weather', 'stocks'], 1052, BOARD_GAP, MIN_CARD_W),
+    null,
+  );
 });
 
 test('页面上的顺序是「先逐张夹紧，再收整行」', () => {
-  /* 页面上 clampCardSizes() 先调 clampRowWidths 把每张卡夹到自己的上限，
+  /* 页面上 clampCardSizes() 先调 clampRowWidths 把这一行收进额度，
      再由 fitCardWidths() 按渲染出来的宽度收整行。
      这里按同样的顺序走一遍，测的就是页面真正执行的两步。 */
   const row = ['weather', 'stocks', 'news'];
@@ -140,13 +153,13 @@ test('页面上的顺序是「先逐张夹紧，再收整行」', () => {
     news: after.news.w,
   };
   const result = layout.shrinkRowToFit(after, measured, row, 1052, BOARD_GAP, 260, null);
-  /* 500 + 500 + 300 超出 1052 的部分按各自宽度分摊，
-     news 分到 235 但不低于最小宽度 260。 */
-  assert.deepEqual(result, { weather: 392, stocks: 392, news: 260 });
+  /* 夹紧之后这一行已经正好放下，收整行没有活干了 */
+  assert.equal(result, null);
+  assert.equal(after.weather.w + after.stocks.w + after.news.w + BOARD_GAP * 2, 1052);
 });
 
 test('收行这一步本身按各自宽度分摊，不偏向行里的第一张', () => {
-  /* 这是收行单独的行为。页面在调它之前已经逐张夹紧过，
+  /* 这是收行单独的行为。页面在调它之前已经按比例收过一遍，
      所以 900/600/300 这种状态在页面上不会走到这一步。 */
   const sizes = { weather: { w: 900 }, stocks: { w: 600 }, news: { w: 300 } };
   const measured = { weather: 900, stocks: 600, news: 300 };
@@ -159,7 +172,46 @@ test('收行这一步本身按各自宽度分摊，不偏向行里的第一张',
     260,
     null,
   );
-  assert.deepEqual(result, { weather: 510, stocks: 340, news: 260 });
+  /* news 分到的宽度低于最小宽度，按最小宽度 260 收住，
+     多出来的部分由另外两张按比例让出，于是是 456 / 304 / 260。 */
+  assert.deepEqual(result, { weather: 456, stocks: 304, news: 260 });
+});
+
+test('取整之后不差那一像素', () => {
+  /* 各自 Math.round 会在除不尽时多出 1 px，看板右边就被裁掉。
+     现在用最大余数法取整，总和正好等于该有的宽度。 */
+  const sizes = { weather: { w: 500 }, stocks: { w: 400 }, news: { w: 300 } };
+  const measured = { weather: 500, stocks: 400, news: 300 };
+  const result = layout.shrinkRowToFit(
+    sizes,
+    measured,
+    ['weather', 'stocks', 'news'],
+    1052,
+    BOARD_GAP,
+    260,
+    null,
+  );
+  const total = result.weather + result.stocks + result.news + BOARD_GAP * 2;
+  assert.equal(total, 1052, '这一行应该正好放下，不多出 1 px');
+});
+
+test('分摊时哪张都不超过最小宽度，溢出只来自真的放不下', () => {
+  const sizes = { weather: { w: 700 }, stocks: { w: 350 }, news: { w: 260 } };
+  const measured = { weather: 700, stocks: 350, news: 260 };
+  const result = layout.shrinkRowToFit(
+    sizes,
+    measured,
+    ['weather', 'stocks', 'news'],
+    1052,
+    BOARD_GAP,
+    260,
+    null,
+  );
+  assert.equal(result.news ?? 260, 260, 'news 已经到最小宽度，不再让');
+  assert.equal(result.stocks, 260, 'stocks 让到最小宽度');
+  const total =
+    (result.weather ?? 700) + (result.stocks ?? 350) + (result.news ?? 260) + BOARD_GAP * 2;
+  assert.equal(total, 1052);
 });
 
 test('拖动中的那张卡先不动，让兄弟卡片让出空间', () => {
