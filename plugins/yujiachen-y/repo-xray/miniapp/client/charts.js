@@ -1,5 +1,7 @@
 // Hand-written SVG charts. Every function returns markup; tooltips use data-tip.
 
+import { localeTag, t as tr } from './i18n.js';
+
 export const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
@@ -15,8 +17,8 @@ export const addDays = (s, n) => {
 };
 export const dayDiff = (a, b) => Math.round((parseYmd(b) - parseYmd(a)) / 86_400_000);
 export const mondayOf = (s) => addDays(s, -((parseYmd(s).getDay() + 6) % 7));
-export const WD = ['日', '一', '二', '三', '四', '五', '六'];
-export const fmt = (n) => (n == null ? '–' : Number(n).toLocaleString('zh-CN'));
+export const WD = [tr("日"), tr("一"), tr("二"), tr("三"), tr("四"), tr("五"), tr("六")];
+export const fmt = (n) => (n == null ? '–' : Number(n).toLocaleString(localeTag()));
 
 let uid = 0;
 const nextId = (p) => `${p}${++uid}`;
@@ -38,11 +40,11 @@ function quantiles(values) {
 const levelOf = (t, v) => (!v ? 0 : v <= t[0] ? 1 : v <= t[1] ? 2 : v <= t[2] ? 3 : 4);
 
 export function heatLegend() {
-  return `<span class="heat-legend" aria-hidden="true">少 ${[0, 1, 2, 3, 4].map((l) => `<i style="background:var(--heat-${l})"></i>`).join('')} 多</span>`;
+  return tr("<span class=\"heat-legend\" aria-hidden=\"true\">少 {0} 多</span>", [0, 1, 2, 3, 4].map((l) => `<i style="background:var(--heat-${l})"></i>`).join(''));
 }
 
 /** GitHub-style calendar, Monday-first rows. */
-export function calendar({ daily, start, end, cell = 12, gap = 3, label = '活动热力图', unit = '条活动' }) {
+export function calendar({ daily, start, end, cell = 12, gap = 3, label = tr("活动热力图"), unit = tr("条活动") }) {
   const startMon = mondayOf(start);
   const nWeeks = Math.floor(dayDiff(startMon, end) / 7) + 1;
   const t = quantiles(Object.values(daily));
@@ -65,11 +67,11 @@ export function calendar({ daily, start, end, cell = 12, gap = 3, label = '活�
       const inRange = date >= start;
       const v = daily[date] || 0;
       const lv = inRange ? levelOf(t, v) : 0;
-      cells += `<rect class="heat-cell cell-in" style="--i:${w};fill:var(--heat-${lv})" x="${left + w * stepX}" y="${top + d * step}" width="${cw}" height="${cell}" rx="3"${inRange ? '' : ' opacity="0.3"'} data-tip="${date} 周${WD[parseYmd(date).getDay()]}&#10;${inRange ? `${fmt(v)} ${unit}` : '不在统计范围内'}"/>`;
+      cells += tr("<rect class=\"heat-cell cell-in\" style=\"--i:{0};fill:var(--heat-{1})\" x=\"{2}\" y=\"{3}\" width=\"{4}\" height=\"{5}\" rx=\"3\"{6} data-tip=\"{7} 周{8}&#10;{9}\"/>", w, lv, left + w * stepX, top + d * step, cw, cell, inRange ? '' : ' opacity="0.3"', date, WD[parseYmd(date).getDay()], inRange ? `${fmt(v)} ${unit}` : tr("不在统计范围内"));
     }
     const mDate = parseYmd(weekStart);
     if (mDate.getMonth() !== lastMonth && (w - lastLabelW) * stepX >= 3 * step) {
-      months += `<text x="${left + w * stepX}" y="10">${mDate.getMonth() + 1}月</text>`;
+      months += tr("<text x=\"{0}\" y=\"10\">{1}月</text>", left + w * stepX, mDate.getMonth() + 1);
       lastLabelW = w;
     }
     lastMonth = mDate.getMonth();
@@ -164,7 +166,7 @@ export function stackedArea({ weeks, series, kinds, labels, colors, hidden, end,
   weeks.forEach((wk, i) => {
     const m = parseYmd(wk).getMonth();
     if (m !== lastM && x(i) - lastX > 34) {
-      xl += `<text x="${x(i)}" y="${H - 6}" text-anchor="middle">${m + 1}月</text>`;
+      xl += tr("<text x=\"{0}\" y=\"{1}\" text-anchor=\"middle\">{2}月</text>", x(i), H - 6, m + 1);
       lastX = x(i);
     }
     lastM = m;
@@ -174,13 +176,13 @@ export function stackedArea({ weeks, series, kinds, labels, colors, hidden, end,
     .map((wk, i) => {
       const wEnd = addDays(wk, 6) > end ? end : addDays(wk, 6);
       const lines = vis.filter(([, k]) => series[i][k] > 0).map(([k, ki]) => `${labels[k]} ${fmt(series[i][ki])}`);
-      const tip = `${wk.slice(5)} – ${wEnd.slice(5)}  共 ${fmt(totals[i])}${lines.length ? '&#10;' + lines.join('&#10;') : ''}`;
+      const tip = tr("{0} – {1}  共 {2}{3}", wk.slice(5), wEnd.slice(5), fmt(totals[i]), lines.length ? '&#10;' + lines.join('&#10;') : '');
       return `<rect class="hover-col" x="${x(i) - colW / 2}" y="${T}" width="${colW}" height="${H - T - B}" fill="transparent" data-tip="${esc(tip).replace(/&amp;#10;/g, '&#10;')}" data-hl="1"/>`;
     })
     .join('');
   const peak = totals.indexOf(Math.max(...totals));
-  const peakMark = totals[peak] > 0 ? `<circle cx="${x(peak)}" cy="${y(totals[peak])}" r="3.5" style="fill:var(--mcode-surface);stroke:var(--mcode-text)" stroke-width="1.5"/><text x="${x(peak)}" y="${y(totals[peak]) - 8}" text-anchor="middle" style="font-weight:600;fill:var(--mcode-text)">峰值 ${fmt(totals[peak])}</text>` : '';
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="每周活动趋势，峰值 ${fmt(totals[peak] || 0)}"><defs>${defs}</defs>${grid}${layers}${line}${peakMark}${xl}${hits}</svg>`;
+  const peakMark = totals[peak] > 0 ? tr("<circle cx=\"{0}\" cy=\"{1}\" r=\"3.5\" style=\"fill:var(--mcode-surface);stroke:var(--mcode-text)\" stroke-width=\"1.5\"/><text x=\"{2}\" y=\"{3}\" text-anchor=\"middle\" style=\"font-weight:600;fill:var(--mcode-text)\">峰值 {4}</text>", x(peak), y(totals[peak]), x(peak), y(totals[peak]) - 8, fmt(totals[peak])) : '';
+  return tr("<svg class=\"chart\" viewBox=\"0 0 {0} {1}\" role=\"img\" aria-label=\"每周活动趋势，峰值 {2}\"><defs>{3}</defs>{4}{5}{6}{7}{8}{9}</svg>", W, H, fmt(totals[peak] || 0), defs, grid, layers, line, peakMark, xl, hits);
 }
 
 export function donut({ items, center, sub }) {
@@ -197,12 +199,12 @@ export function donut({ items, center, sub }) {
     const p = (a, rad) => `${(75 + rad * Math.cos(a)).toFixed(2)},${(75 + rad * Math.sin(a)).toFixed(2)}`;
     paths +=
       frac >= 0.999
-        ? `<circle cx="75" cy="75" r="${(R + r) / 2}" fill="none" style="stroke:${it.color}" stroke-width="${R - r}" data-tip="${esc(it.label)} ${fmt(it.value)}（100%）"/>`
-        : `<path d="M${p(a0, R)}A${R},${R} 0 ${large} 1 ${p(a1, R)}L${p(a1, r)}A${r},${r} 0 ${large} 0 ${p(a0, r)}Z" style="fill:${it.color}" data-tip="${esc(it.label)} ${fmt(it.value)}（${Math.round(frac * 100)}%）"/>`;
+        ? tr("<circle cx=\"75\" cy=\"75\" r=\"{0}\" fill=\"none\" style=\"stroke:{1}\" stroke-width=\"{2}\" data-tip=\"{3} {4}（100%）\"/>", (R + r) / 2, it.color, R - r, esc(it.label), fmt(it.value))
+        : tr("<path d=\"M{0}A{1},{2} 0 {3} 1 {4}L{5}A{6},{7} 0 {8} 0 {9}Z\" style=\"fill:{10}\" data-tip=\"{11} {12}（{13}%）\"/>", p(a0, R), R, R, large, p(a1, R), p(a1, r), r, r, large, p(a0, r), it.color, esc(it.label), fmt(it.value), Math.round(frac * 100));
     a0 += frac * Math.PI * 2;
   }
   if (!total) paths = `<circle cx="75" cy="75" r="${(R + r) / 2}" fill="none" style="stroke:var(--heat-0)" stroke-width="${R - r}"/>`;
-  return `<svg viewBox="0 0 150 150" role="img" aria-label="活动构成">${paths}<text class="donut-center" x="75" y="78" text-anchor="middle">${esc(center)}</text><text x="75" y="96" text-anchor="middle">${esc(sub)}</text></svg>`;
+  return tr("<svg viewBox=\"0 0 150 150\" role=\"img\" aria-label=\"活动构成\">{0}<text class=\"donut-center\" x=\"75\" y=\"78\" text-anchor=\"middle\">{1}</text><text x=\"75\" y=\"96\" text-anchor=\"middle\">{2}</text></svg>", paths, esc(center), esc(sub));
 }
 
 /** Members × weeks matrix. rows: [{ username, label, weekly }] */
@@ -223,7 +225,7 @@ export function swimlane({ rows, weeks, end }) {
     const m = parseYmd(wk).getMonth();
     const xx = labelW + i * (cell + gap);
     if (m !== lastM && xx - lastX > 30) {
-      out += `<text x="${xx}" y="10">${m + 1}月</text>`;
+      out += tr("<text x=\"{0}\" y=\"10\">{1}月</text>", xx, m + 1);
       lastX = xx;
     }
     lastM = m;
@@ -233,15 +235,15 @@ export function swimlane({ rows, weeks, end }) {
     out += `<g class="lane" data-member="${esc(r.username)}" style="cursor:pointer"><text x="${labelW - 8}" y="${yy + ch - 1}" text-anchor="end" style="font-size:11px;fill:var(--mcode-text)">${esc(r.label.length > 9 ? r.label.slice(0, 8) + '…' : r.label)}</text>`;
     r.weekly.forEach((v, i) => {
       const wEnd = addDays(weeks[i], 6) > end ? end : addDays(weeks[i], 6);
-      out += `<rect class="cell-in" style="--i:${i};fill:var(--heat-${levelOf(t, v)})" x="${labelW + i * (cell + gap)}" y="${yy}" width="${cell}" height="${ch}" rx="2.5" data-tip="${esc(r.label)}&#10;${weeks[i].slice(5)} – ${wEnd.slice(5)}：${fmt(v)} 条"/>`;
+      out += tr("<rect class=\"cell-in\" style=\"--i:{0};fill:var(--heat-{1})\" x=\"{2}\" y=\"{3}\" width=\"{4}\" height=\"{5}\" rx=\"2.5\" data-tip=\"{6}&#10;{7} – {8}：{9} 条\"/>", i, levelOf(t, v), labelW + i * (cell + gap), yy, cell, ch, esc(r.label), weeks[i].slice(5), wEnd.slice(5), fmt(v));
     });
     out += '</g>';
   });
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" style="min-width:${Math.min(W, 640)}px;max-width:${Math.round(W * 1.25)}px" role="img" aria-label="成员每周活动矩阵，共 ${rows.length} 人">${out}</svg>`;
+  return tr("<svg class=\"chart\" viewBox=\"0 0 {0} {1}\" style=\"min-width:{2}px;max-width:{3}px\" role=\"img\" aria-label=\"成员每周活动矩阵，共 {4} 人\">{5}</svg>", W, H, Math.min(W, 640), Math.round(W * 1.25), rows.length, out);
 }
 
 /** 7 × 24 punch card, Monday-first rows. */
-export function punchcard({ punch, color = 'var(--k-code)', label = '作息打卡图' }) {
+export function punchcard({ punch, color = 'var(--k-code)', label = tr("作息打卡图") }) {
   const L = 22;
   const T = 6;
   const step = 26;
@@ -257,10 +259,10 @@ export function punchcard({ punch, color = 'var(--k-code)', label = '作息打�
       const v = punch[d * 24 + h] || 0;
       const r = v ? 2 + Math.sqrt(v / max) * 8.5 : 1.2;
       const night = h >= 22 || h < 6;
-      out += `<circle cx="${L + h * step + step / 2}" cy="${yy}" r="${r.toFixed(1)}" style="fill:${v ? (night ? 'var(--k-mr)' : color) : 'var(--heat-0)'};fill-opacity:${v ? (0.35 + 0.65 * (v / max)).toFixed(2) : 1}" data-tip="周${WD[(d + 1) % 7]} ${h}:00–${h + 1}:00&#10;${fmt(v)} 条"/>`;
+      out += tr("<circle cx=\"{0}\" cy=\"{1}\" r=\"{2}\" style=\"fill:{3};fill-opacity:{4}\" data-tip=\"周{5} {6}:00–{7}:00&#10;{8} 条\"/>", L + h * step + step / 2, yy, r.toFixed(1), v ? (night ? 'var(--k-mr)' : color) : 'var(--heat-0)', v ? (0.35 + 0.65 * (v / max)).toFixed(2) : 1, WD[(d + 1) % 7], h, h + 1, fmt(v));
     }
   }
-  for (let h = 0; h < 24; h += 3) out += `<text x="${L + h * step + step / 2}" y="${H - 2}" text-anchor="middle">${h}时</text>`;
+  for (let h = 0; h < 24; h += 3) out += tr("<text x=\"{0}\" y=\"{1}\" text-anchor=\"middle\">{2}时</text>", L + h * step + step / 2, H - 2, h);
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}">${out}</svg>`;
 }
 
@@ -288,14 +290,14 @@ export function scatter({ points }) {
   const qy = Y(my);
   let out = `<rect x="${qx}" y="${T}" width="${W - R - qx}" height="${qy - T}" style="fill:var(--glow)" rx="6"/>`;
   out += `<line class="grid-line" x1="${qx}" x2="${qx}" y1="${T}" y2="${H - B}" stroke-dasharray="4 4"/><line class="grid-line" x1="${L}" x2="${W - R}" y1="${qy}" y2="${qy}" stroke-dasharray="4 4"/>`;
-  const q = (x, y, anchor, t) => `<text x="${x}" y="${y}" text-anchor="${anchor}" style="font-size:11px;font-weight:600;fill:var(--mcode-text-subtle)">${t}</text>`;
-  out += q(W - R, T - 10, 'end', '全能型 ↗') + q(L, T - 10, 'start', '协作型') + q(W - R, H - 4, 'end', '产出型') + q(L, H - 4, 'start', '轻量参与');
-  out += `<text x="${(L + W - R) / 2}" y="${H - 4}" text-anchor="middle">产出（推送 + 发起 + 合入）→</text><text x="10" y="${(T + H - B) / 2}" text-anchor="middle" transform="rotate(-90 10 ${(T + H - B) / 2})">协作（Review + 评论）→</text>`;
+  const q = (x, y, anchor, label) => `<text x="${x}" y="${y}" text-anchor="${anchor}" style="font-size:11px;font-weight:600;fill:var(--mcode-text-subtle)">${label}</text>`;
+  out += q(W - R, T - 10, 'end', tr("全能型 ↗")) + q(L, T - 10, 'start', tr("协作型")) + q(W - R, H - 4, 'end', tr("产出型")) + q(L, H - 4, 'start', tr("轻量参与"));
+  out += tr("<text x=\"{0}\" y=\"{1}\" text-anchor=\"middle\">产出（推送 + 发起 + 合入）→</text><text x=\"10\" y=\"{2}\" text-anchor=\"middle\" transform=\"rotate(-90 10 {3})\">协作（Review + 评论）→</text>", (L + W - R) / 2, H - 4, (T + H - B) / 2, (T + H - B) / 2);
   const placed = [];
   const nodes = [...points].sort((a, b) => b.r - a.r).map((p) => ({ ...p, cx: X(p.x), cy: Y(p.y), rad: 4 + 12 * Math.sqrt(p.r / maxR) }));
   let circles = '';
   for (const p of nodes) {
-    circles += `<g data-member="${esc(p.username)}" style="cursor:pointer"><circle cx="${p.cx.toFixed(1)}" cy="${p.cy.toFixed(1)}" r="${p.rad.toFixed(1)}" style="fill:${p.color};fill-opacity:0.55;stroke:${p.color}" stroke-width="1.2" data-tip="${esc(p.label)}&#10;产出 ${fmt(p.x)} · 协作 ${fmt(p.y)}&#10;活跃 ${fmt(p.r)} 天"/></g>`;
+    circles += tr("<g data-member=\"{0}\" style=\"cursor:pointer\"><circle cx=\"{1}\" cy=\"{2}\" r=\"{3}\" style=\"fill:{4};fill-opacity:0.55;stroke:{5}\" stroke-width=\"1.2\" data-tip=\"{6}&#10;产出 {7} · 协作 {8}&#10;活跃 {9} 天\"/></g>", esc(p.username), p.cx.toFixed(1), p.cy.toFixed(1), p.rad.toFixed(1), p.color, p.color, esc(p.label), fmt(p.x), fmt(p.y), fmt(p.r));
   }
   let labels = '';
   const byImportance = [...nodes].sort((a, b) => b.x + b.y - (a.x + a.y));
@@ -319,7 +321,7 @@ export function scatter({ points }) {
       break;
     }
   }
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="工作风格散点图">${out}${circles}${labels}</svg>`;
+  return tr("<svg class=\"chart\" viewBox=\"0 0 {0} {1}\" role=\"img\" aria-label=\"工作风格散点图\">{2}{3}{4}</svg>", W, H, out, circles, labels);
 }
 
 export function sparkline(values, { w = 96, h = 26, color = 'var(--k-code)', stretch = false } = {}) {
@@ -361,7 +363,7 @@ export function monthBars({ months, partial, bands = [], height = 220, color = '
     const h = y(0) - y(x.n);
     const isPartial = x.m === partial;
     const gap = Math.min(3, bw * 0.25);
-    out += `<rect class="grow-y mb" x="${(L + i * bw + gap / 2).toFixed(1)}" y="${y(x.n).toFixed(1)}" width="${Math.max(1, bw - gap).toFixed(1)}" height="${Math.max(0, h).toFixed(1)}" rx="${Math.min(3, bw / 4).toFixed(1)}" style="fill:url(#${gid});fill-opacity:${isPartial ? 0.35 : 1}" data-tip="${x.m}${isPartial ? '（当月未结束）' : ''}&#10;${fmt(x.n)} 个 commit"/>`;
+    out += tr("<rect class=\"grow-y mb\" x=\"{0}\" y=\"{1}\" width=\"{2}\" height=\"{3}\" rx=\"{4}\" style=\"fill:url(#{5});fill-opacity:{6}\" data-tip=\"{7}{8}&#10;{9} 个 commit\"/>", (L + i * bw + gap / 2).toFixed(1), y(x.n).toFixed(1), Math.max(1, bw - gap).toFixed(1), Math.max(0, h).toFixed(1), Math.min(3, bw / 4).toFixed(1), gid, isPartial ? 0.35 : 1, x.m, isPartial ? tr("（当月未结束）") : '', fmt(x.n));
   });
   const placed = [];
   for (const b of bands) {
@@ -380,9 +382,9 @@ export function monthBars({ months, partial, bands = [], height = 220, color = '
   months.forEach((x, i) => {
     if (i % every && i !== n - 1) return;
     const [yy, mm] = x.m.split('-');
-    out += `<text x="${L + i * bw + bw / 2}" y="${H - 6}" text-anchor="middle">${mm === '01' || i === 0 ? `${yy.slice(2)}/` : ''}${Number(mm)}月</text>`;
+    out += tr("<text x=\"{0}\" y=\"{1}\" text-anchor=\"middle\">{2}{3}月</text>", L + i * bw + bw / 2, H - 6, mm === '01' || i === 0 ? `${yy.slice(2)}/` : '', Number(mm));
   });
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="按月提交数">${out}</svg>`;
+  return tr("<svg class=\"chart\" viewBox=\"0 0 {0} {1}\" role=\"img\" aria-label=\"按月提交数\">{2}</svg>", W, H, out);
 }
 
 export function niceMaxPublic(v) {
@@ -393,12 +395,12 @@ export function niceMaxPublic(v) {
 }
 
 /** Stacked horizontal share bar. items: [{label, value, color}] */
-export function shareBar(items, { height = 14, label = '占比' } = {}) {
+export function shareBar(items, { height = 14, label = tr("占比") } = {}) {
   const total = items.reduce((s, i) => s + i.value, 0) || 1;
-  return `<div class="share-bar" style="height:${height}px" role="img" aria-label="${esc(label)}">${items
+  return tr("<div class=\"share-bar\" style=\"height:{0}px\" role=\"img\" aria-label=\"{1}\">{2}</div>", height, esc(label), items
     .filter((i) => i.value > 0)
-    .map((i) => `<span style="width:${((100 * i.value) / total).toFixed(2)}%;background:${i.color}" data-tip="${esc(i.label)}&#10;${fmt(i.value)}（${((100 * i.value) / total).toFixed(1)}%）"></span>`)
-    .join('')}</div>`;
+    .map((i) => tr("<span style=\"width:{0}%;background:{1}\" data-tip=\"{2}&#10;{3}（{4}%）\"></span>", ((100 * i.value) / total).toFixed(2), i.color, esc(i.label), fmt(i.value), ((100 * i.value) / total).toFixed(1)))
+    .join(''));
 }
 
 // ---------------------------------------------------------------------------
@@ -488,7 +490,7 @@ const RISK_BINS = [0.1, 0.2, 0.3, 0.4];
 const RISK_LABELS = ['<10%', '10–20%', '20–30%', '30–40%', '≥40%'];
 export const riskLevel = (ratio) => RISK_BINS.filter((b) => ratio >= b).length;
 export function riskLegend() {
-  return `<span class="heat-legend" aria-hidden="true">修 bug 占比 <span class="mono">${RISK_LABELS[0]}</span>${RISK_LABELS.map((l, i) => `<i style="background:var(--risk-${i})" title="${l}"></i>`).join('')}<span class="mono">${RISK_LABELS[4]}</span></span>`;
+  return tr("<span class=\"heat-legend\" aria-hidden=\"true\">修 bug 占比 <span class=\"mono\">{0}</span>{1}<span class=\"mono\">{2}</span></span>", RISK_LABELS[0], RISK_LABELS.map((l, i) => `<i style="background:var(--risk-${i})" title="${l}"></i>`).join(''), RISK_LABELS[4]);
 }
 
 /**
@@ -522,7 +524,7 @@ export function mapLayout(blocks, { width, height, value }) {
 }
 
 /** Structure only (frames, tiles, labels); colours, values and tooltips are painted by the caller. */
-export function mapSvg(layout, { blocks, groupLabel, groupValue = fmtK, nameOf, action = 'map-cell', label = '代码地图' }) {
+export function mapSvg(layout, { blocks, groupLabel, groupValue = fmtK, nameOf, action = 'map-cell', label = tr("代码地图") }) {
   const id = nextId('mp');
   let frames = '';
   const heads = new Set();
