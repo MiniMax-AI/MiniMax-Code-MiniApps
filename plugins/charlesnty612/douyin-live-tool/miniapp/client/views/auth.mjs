@@ -1,0 +1,338 @@
+// views/auth.mjs：授权登录/连接/账号切换/清除（从 app.js 纯拆出）
+
+  // ---- ① 授权登录（达人与抖店商家两个独立入口）----
+  // 身份只由用户点哪个按钮决定；普通用户不需要填任何 URL 或技术 ID
+  const IDENTITY_META = {
+    talent: { label: '达人', fullLabel: '达人（巨量百应）' },
+    merchant: { label: '抖店商家', fullLabel: '抖店商家' },
+  };
+  let activeIdentity = null;     // 服务端确认的身份：所有业务请求只用它
+  let pendingIdentity = null;    // 正在扫码授权的身份：只用于「取消授权」
+  let pendingAccountId = null;   // 正在扫码授权的账号：取消授权必须打这一条，而非当前活动账号
+  let currentAuthorizeUrl = null;
+
+  // 业务请求一律带「已确认」的身份，绝不回退到刚点的按钮：
+  // 用户点了另一身份但没完成授权时，回退会把业务打到错误的中控台。
+  function ident() { return activeIdentity || undefined; }
+  // 业务动作必须先有「服务端确认的活动身份」。没有就当场提示，
+  // 不要发一个注定被拒的请求——那样用户只会看到「未知身份：undefined」这种技术错误，
+  // 既不知道原因也不知道下一步该做什么。
+  function requireActiveIdentity(errorId, statusId) {
+    if (ident()) return true;
+    setError(errorId, '请先在「① 授权登录」完成达人（巨量百应）或抖店商家的授权，并连接中控台');
+    if (statusId) setStatus(statusId, '');
+    return false;
+  }
+  function requireIdentity() {
+    if (activeIdentity) return activeIdentity;
+    setError('auth-error', '请先完成授权并连接中控台：达人（巨量百应）或抖店商家');
+    return null;
+  }
+  function identityLabel(k) {
+    return (IDENTITY_META[k] && IDENTITY_META[k].fullLabel) || '未选择身份';
+  }
+  function renderIdentityState() {
+    const el = $('auth-identity-state');
+    if (!el) return;
+    const parts = [];
+    parts.push('当前活动身份：' + identityLabel(activeIdentity) + '（同一时间只运行一个身份）');
+    if (pendingIdentity && pendingIdentity !== activeIdentity) parts.push('（正在授权：' + identityLabel(pendingIdentity) + '）');
+    if (currentAuthorizeUrl) parts.push('授权地址：' + currentAuthorizeUrl);
+    el.textContent = parts.join(' ');
+  }
+  // 两条账号记录必须同时可见：同一 accountId 在达人/商家下是两条独立记录。
+  // P0-13：渲染为可点击项——「全部断开」后 activeIdentity 为空，用户点已授权账号
+  // 即可恢复活动身份/账号（复用本地登录态），再点「连接中控台」，无需重新扫码。
+  function renderAccounts(snap) {
+    const el = $('auth-accounts');
+    if (!el) return;
+    const list = (snap && snap.accounts) || [];
+    if (!list.length) { el.textContent = '本机尚无已授权账号记录'; return; }
+    el.textContent = '';
+    const label = document.createElement('span');
+    label.textContent = '本机账号记录（点击选中为活动账号，再点「连接中控台」复用本地登录态）：';
+    el.appendChild(label);
+    for (const a of list) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn-ghost';
+      btn.textContent = identityLabel(a.identity) + '/' + a.id + (a.name ? '（' + a.name + '）' : '') + (a.active ? '【当前活动】' : '');
+      btn.onclick = async () => {
+        const d = await api('/api/identity/switch', { identity: a.identity, accountId: a.id });
+        if (!d.ok) { setError('auth-error', d.error); return; }
+        activeIdentity = a.identity;
+        activeAccountId = d.data?.accountId || a.id;
+        renderAccountDisplay(); renderIdentityState();
+        setStatus('auth-status', '已选中 ' + identityLabel(a.identity) + '/' + activeAccountId + '，请点「连接中控台」', 'ok');
+        const s = await api('/api/state'); if (s.ok) applyState(s.data);
+      };
+      el.appendChild(btn);
+    }
+  }
+  // ---- 常驻状态条：身份 / 连接 / 运行中任务 / 不可逆标记，任何页签都看得见 ----
+  // 只读展示，不参与业务判断；数据全部来自服务端快照，不做本地推测
+  function runningTaskCount(runtime) {
+    const tasks = (runtime && runtime.tasks) || {};
+    return Object.values(tasks).filter(v => v === 'running').length;
+  }
+  function renderIrrevChip(flag) {
+    const btn = $('sb-irrev');
+    const rpItem = tabButtons.find(b => b.dataset.tab === 'redpacket');
+    if (rpItem) rpItem.dataset.running = flag ? '1' : '';
+    if (!btn) return;
+    if (!flag) { btn.hidden = true; btn.textContent = ''; return; }
+    btn.hidden = false;
+    btn.textContent = '不可逆操作待人工核查' + (flag.identity ? '（' + identityLabel(flag.identity) + '）' : '') + ' · 去核查';
+  }
+
+  // ---- 主任务按钮：开始/停止同一位置随状态切换；前置条件不满足时禁用并说明原因 ----
+  // 禁用只是界面层的提示，真正的拦截仍在各处理器的 requireActiveIdentity 与 domain.assertActive
+  const TASK_TOGGLES = [
+    { type: 'popup', start: 'btn-popup-start', stop: 'btn-popup-stop', reason: 'popup-reason' },
+    { type: 'comment', start: 'btn-comment-start', stop: 'btn-comment-stop', reason: 'comment-reason' },
+    { type: 'ai', start: 'btn-ai-start', stop: 'btn-ai-stop', reason: 'ai-reason' },
+    { type: 'live', start: 'btn-live-start', stop: 'btn-live-stop', reason: 'live-reason' },
+  ];
+  function taskRunning(snap, type) {
+    const r = (snap && snap.runtime) || {};
+    if (type === 'ai') return Boolean(snap && snap.ai && snap.ai.enabled);
+    if (type === 'live') return Boolean(snap && snap.live && snap.live.watching);
+    const tasks = r.tasks || {};
+    return Object.keys(tasks).some(k => k.endsWith(':' + type) && tasks[k] === 'running');
+  }
+  function listenerRunning(snap) {
+    const tasks = ((snap && snap.runtime) || {}).tasks || {};
+    return Object.keys(tasks).some(k => k.endsWith(':listener') && tasks[k] === 'running');
+  }
+  function blockedReason(snap) {
+    const r = (snap && snap.runtime) || {};
+    const act = (snap && snap.active) || {};
+    if (!(act.identity || r.identity)) return '请先在「打开中控台」完成达人（巨量百应）或抖店商家的授权';
+    if (!r.connected) return '中控台尚未连接：先到「打开中控台」点「连接中控台」';
+    return '';
+  }
+  function syncTaskUi(snap) {
+    for (const t of TASK_TOGGLES) {
+      const on = taskRunning(snap, t.type);
+      const start = $(t.start), stop = $(t.stop), reason = $(t.reason);
+      const why = on ? '' : blockedReason(snap);
+      if (start) {
+        start.hidden = on;
+        // 忙碌态（点击请求期间）优先于 blockedReason：绝不能被 syncTaskUi 覆写回可点。
+        start.disabled = Boolean(why) || start.dataset.busy === '1';
+        if (why) start.setAttribute('aria-describedby', t.reason);
+        else start.removeAttribute('aria-describedby');
+      }
+      if (stop) stop.hidden = !on;
+      if (reason) { reason.hidden = !why; reason.textContent = why; }
+    }
+    for (const tab of ['popup', 'comment', 'ai', 'live']) {
+      const item = tabButtons.find(b => b.dataset.tab === tab);
+      if (!item) continue;
+      const on = tab === 'ai' ? (taskRunning(snap, 'ai') || listenerRunning(snap)) : taskRunning(snap, tab);
+      item.dataset.running = on ? '1' : '';
+    }
+  }
+  function renderStatusBar(snap) {
+    const r = (snap && snap.runtime) || {};
+    const act = (snap && snap.active) || {};
+    const idn = act.identity || ((r.connected || r.authorized) ? r.identity : null);
+    const idEl = $('sb-identity');
+    if (idEl) {
+      const acc = act.accountId || r.accountId || '';
+      idEl.textContent = idn ? identityLabel(idn) + (acc ? ' · ' + acc : '') : '未选择身份';
+      idEl.dataset.tone = idn ? 'ok' : 'warn';
+    }
+    const connEl = $('sb-conn');
+    if (connEl) {
+      connEl.textContent = r.connected ? '已连接中控台' : r.authorized ? '已授权未连接' : '未授权';
+      connEl.dataset.tone = r.connected ? 'ok' : r.authorized ? 'warn' : 'muted';
+    }
+    const taskEl = $('sb-tasks');
+    if (taskEl) {
+      const bits = [];
+      const n = runningTaskCount(r);
+      if (n) bits.push('任务 ' + n);
+      if (snap && snap.ai && snap.ai.enabled) bits.push('AI 回复');
+      if (snap && snap.live && snap.live.watching) bits.push('开播探测');
+      taskEl.textContent = bits.length ? '运行中：' + bits.join(' / ') : '无运行任务';
+      taskEl.dataset.tone = bits.length ? 'ok' : 'muted';
+    }
+    // 平台不支持时首屏就说清楚：不要等用户点了授权才抛「未找到浏览器」
+    const pb = $('platform-banner');
+    if (pb) {
+      if (r.platformBlocked) { pb.hidden = false; pb.textContent = r.platformBlocked; }
+      else { pb.hidden = true; pb.textContent = ''; }
+    }
+    renderIrrevChip(snap && snap.redPacket && snap.redPacket.irreversible);
+    syncTaskUi(snap);
+  }
+  $('sb-irrev').onclick = () => showTab('redpacket');
+
+  // 切换活动身份：有任务/授权时先提示，用户确认后才停旧身份再切
+  async function switchTo(identity) {
+    const cur = activeIdentity;
+    const target = targetAccountId();
+    if (!cur || cur === identity) return true;
+    const d = await api('/api/identity/switch', { identity, accountId: target });
+    if (d.ok) {
+      activeAccountId = d.data?.accountId || target;
+      renderAccountDisplay();
+      const n = d.data?.discardedPending || 0;
+      if (n) setStatus('auth-status', `已切换并作废 ${n} 条待确认 AI 回复`);
+      return true;
+    }
+    if (d.status === 409 || d.code === 'NEED_STOP') {
+      const stopped = (d.blockers || []).map(b => b.kind === 'task'
+        ? ({ popup: '商品讲解', comment: '自动发言', listener: '评论监听' }[b.type] || b.type)
+        : '扫码授权').join('、');
+      const ok2 = confirm(`当前活动身份是${identityLabel(cur)}，还有未结束的操作：${stopped || '（见提示）'}。\n是否停止它们并切换到${identityLabel(identity)}？`);
+      if (!ok2) return false;
+      const forced = await api('/api/identity/switch', { identity, accountId: target, force: true });
+      if (!forced.ok) { setError('auth-error', forced.error); return false; }
+      activeAccountId = forced.data?.accountId || target;
+      renderAccountDisplay();
+      const dp = forced.data?.discardedPending || 0;
+      setStatus('auth-status', `已停止${identityLabel(cur)}的未结束操作并切换到${identityLabel(identity)}` + (dp ? `，作废 ${dp} 条待确认 AI 回复` : ''));
+      return true;
+    }
+    setError('auth-error', d.error);
+    return false;
+  }
+  async function startAuthorize(identity) {
+    setError('auth-error', '');
+    if (!await switchTo(identity)) return;
+    const target = targetAccountId();
+    pendingIdentity = identity;
+    pendingAccountId = target;
+    renderIdentityState();
+    setError('auth-error', '');
+    setStatus('auth-status', `正在启动${identityLabel(identity)}授权窗口（账号 ${target}），请在窗口内扫码…`);
+    // 失败/超时/异常都必须清掉 pendingIdentity，否则界面一直显示「正在授权」，
+    // 而服务端其实早就没有在途授权了（再点「取消授权」只会得到「没有进行中的授权」）。
+    try {
+      let d = await api('/api/authorize', { identity, accountId: target });
+      // 重新授权会关闭当前中控台页面：有任务在跑时服务端拒绝，用户确认后才以 force 重试
+      if (!d.ok && d.code === 'NEED_STOP') {
+        if (!confirm(d.error + '\n\n是否停止这些任务并继续授权？')) {
+          setStatus('auth-status', '已取消授权：任务继续运行');
+          return;
+        }
+        setStatus('auth-status', '正在停止任务并重新打开授权窗口…');
+        d = await api('/api/authorize', { identity, accountId: target, force: true });
+      }
+      if (!d.ok) {
+        setError('auth-error', d.error);
+        setStatus('auth-status', `${identityLabel(identity)}授权未完成`);
+        return;
+      }
+      activeIdentity = d.data?.identity || identity;
+      activeAccountId = d.data?.accountId || target;
+      currentAuthorizeUrl = d.data?.authorizeUrl || null;
+      setStatus('auth-status', `${identityLabel(activeIdentity)}授权成功：${d.data?.name || '抖音账号'}（账号 ${activeAccountId}）。请点「连接中控台」`);
+    } finally {
+      pendingIdentity = null;
+      pendingAccountId = null;
+      renderAccountDisplay();
+      renderIdentityState();
+    }
+  }
+  // 显式切换账号：同身份下只允许一个活动账号，切换后旧账号的任务/候选必须已经收干净
+  $('btn-account-switch').onclick = async () => {
+    const identity = requireIdentity();
+    if (!identity) return;
+    const next = targetAccountId();
+    setError('auth-error', '');
+    if (activeAccountId === next) { setStatus('auth-status', `当前已是账号 ${next}`); return; }
+    const d = await api('/api/identity/switch', { identity, accountId: next });
+    if (!d.ok) {
+      setError('auth-error', d.error);
+      if (d.status === 409 || d.code === 'NEED_STOP') setStatus('auth-status', '还有未结束的操作，请先停止后再切换账号');
+      return;
+    }
+    activeAccountId = d.data?.accountId || next;
+    renderAccountDisplay();
+    const n = d.data?.discardedPending || 0;
+    setStatus('auth-status', `已切换到账号 ${activeAccountId}` + (n ? `，作废 ${n} 条待确认 AI 回复` : '') + '（需要重新点「连接中控台」）');
+  };
+  $('btn-authorize-talent').onclick = () => startAuthorize('talent');
+  $('btn-authorize-merchant').onclick = () => startAuthorize('merchant');
+  $('btn-authorize-cancel').onclick = async () => {
+    setError('auth-error', '');
+    const target = pendingIdentity || activeIdentity;
+    // 打「正在授权的那条账号」：同身份为另一账号授权时，活动账号还是旧的，
+    // 用 accountId() 会取消失败（服务端按 身份::账号 定位在途授权）。
+    const d = await api('/api/authorize/cancel', { identity: target || undefined, accountId: pendingAccountId || accountId() });
+    setStatus('auth-status', d.ok ? `已取消${identityLabel(target)}授权` : '');
+    if (!d.ok) setError('auth-error', d.error);
+  };
+  // 连接：目标账号有在跑的任务时，服务端返回 409 NEED_STOP（不悄悄刷新页面打断任务）。
+  // 用户确认后才以 force 重试——「停止任务并连接」是一个显式的二次决定。
+  async function requestConnect(identity, target, force) {
+    return api('/api/connect', { identity, accountId: target, headless: $('auth-headless').checked, force: force === true });
+  }
+  $('btn-connect').onclick = async () => {
+    const identity = requireIdentity();
+    if (!identity) return;
+    if (!await switchTo(identity)) return;
+    const target = targetAccountId();
+    setError('auth-error', ''); setStatus('auth-status', `正在连接${identityLabel(identity)}中控台（账号 ${target}）…`);
+    let d = await requestConnect(identity, target, false);
+    if (!d.ok && d.code === 'NEED_STOP') {
+      if (!confirm(d.error + '\n\n是否停止这些任务并继续连接？')) {
+        setStatus('auth-status', '已取消连接：任务继续运行');
+        return;
+      }
+      setStatus('auth-status', '正在停止任务并重新连接…');
+      d = await requestConnect(identity, target, true);
+    }
+    if (!d.ok) {
+      // 连接失败要用服务端真实状态刷新界面：绝不能继续显示「已连接」
+      activeAccountId = null;
+      renderAccountDisplay();
+      setError('auth-error', d.error);
+      setStatus('auth-status', `${identityLabel(identity)}连接失败`);
+      const fresh = await api('/api/state');
+      if (fresh.ok) applyState(fresh.data);
+      return;
+    }
+    activeIdentity = d.data?.identity || identity;
+    activeAccountId = d.data?.accountId || target;
+    renderAccountDisplay();
+    renderIdentityState();
+    setStatus('auth-status', (d.data?.already ? '已连接（无需重复连接）' : '已连接') +
+      `${identityLabel(activeIdentity)}：${d.data?.name || '抖音账号'}（账号 ${activeAccountId}）`, 'ok');
+  };
+  $('btn-disconnect').onclick = async () => {
+    setError('auth-error', '');
+    if (!confirm('「全部断开」会停止两个身份的所有任务并关闭浏览器窗口，不删除登录数据。确定继续？')) return;
+    const d = await api('/api/disconnect', {});
+    if (d.ok) { activeIdentity = null; pendingIdentity = null; currentAuthorizeUrl = null; activeAccountId = null; renderAccountDisplay(); }
+    setStatus('auth-status', d.ok ? '已全部断开' : ''); if (!d.ok) setError('auth-error', d.error);
+    renderIdentityState();
+  };
+  // 清除本身份：只影响当前身份这一条账号记录，另一身份完全不动
+  $('btn-purge').onclick = async () => {
+    const identity = requireIdentity();
+    if (!identity) return;
+    if (!confirm(`将只清除 ${identityLabel(identity)}/${accountId()} 在本机的登录数据（cookie/登录态），清除后必须重新扫码授权，不可恢复；另一身份不受影响。确定继续？`)) return;
+    setError('auth-error', '');
+    const d = await api('/api/purge', { identity, accountId: accountId() });
+    if (d.ok) {
+      if (activeIdentity === identity) { activeIdentity = null; currentAuthorizeUrl = null; }
+      activeAccountId = null;
+      renderAccountDisplay();
+    }
+    setStatus('auth-status', d.ok ? `已清除${identityLabel(identity)}本机登录数据` : ''); if (!d.ok) setError('auth-error', d.error);
+    renderIdentityState();
+  };
+  // 清除全部：必须显式点这个按钮才会连另一个身份一起清
+  $('btn-purge-all').onclick = async () => {
+    if (!confirm('将清除达人（巨量百应）与抖店商家两个身份在本机的全部登录数据，并停止所有任务。清除后两个身份都必须重新扫码授权，不可恢复。确定继续？')) return;
+    setError('auth-error', '');
+    const d = await api('/api/purge', { scope: 'all' });
+    if (d.ok) { activeIdentity = null; pendingIdentity = null; currentAuthorizeUrl = null; activeAccountId = null; renderAccountDisplay(); }
+    setStatus('auth-status', d.ok ? '已清除全部身份的本机登录数据' : ''); if (!d.ok) setError('auth-error', d.error);
+    renderIdentityState();
+  };
+
