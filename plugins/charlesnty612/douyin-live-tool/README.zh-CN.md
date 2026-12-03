@@ -132,6 +132,10 @@ Node 进程从不读取 cookie、token 或口令；页面用它自己的 `fetch(
 - 红包投放、商品上车、AI 自动发送都会对直播间产生真实可见的影响，未在生产账号上做过端到端验收。
 - 同一时间只运行一个身份；两种身份各自独立的浏览器分区，不共用登录态。
 
+## 致谢
+
+本 Mini App 由 MiniMax Code 的 MiniMax-M4 模型协助开发。
+
 ## 许可
 
 MIT，见 `LICENSE`。内置的 `playwright-core` 保留其自身的 Apache-2.0 许可，位于

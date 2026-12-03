@@ -161,6 +161,10 @@ does not call `window.mcode` at all; it talks to its own Node entry over the Hos
 - Only one identity runs at a time. The two identities have separate browser partitions and never
   share login state.
 
+## Credits
+
+This Mini App was developed with the assistance of the MiniMax-M4 model in MiniMax Code.
+
 ## License
 
 MIT. See `LICENSE`. The vendored `playwright-core` keeps its own Apache-2.0 license at
