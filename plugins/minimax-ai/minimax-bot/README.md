@@ -181,6 +181,13 @@ The hand-over between two Bots of a group carried the tail of the previous reply
 - `brief.tool.schedule` answers the other half of the same question. A user who asks whether something is running on a timer, or why their usage keeps going, gets an answer from `list_schedules`, and `delete_schedule` stops it. The line also states the limit: only this team's scheduled tasks are in that list. A schedule the Host runs elsewhere is not in it and is not under the Bot's control — a cron attached to a session from the host side showed as zero rows in the Bot's own list while it kept spending the session's quota.
 - Only the wording changed. No tool, no state and no limit moved: the same calls with the same arguments do the same things.
 
+## 0.7.47 A retry that answers a merged batch delivers every input of it
+
+- Two messages sent together are one batch, they fail together, and the reply answers both of them. The reply carries the first input in `sourceMessageId` and the rest in `sourceMessageIds`, but the retry only cleared the first one. The others kept the verdict the failed attempt left on them.
+- An input left uncertain holds every later request of the chat back. So after a retry that had worked, the user still could not send anything: the reply was there and the chat was stuck.
+- A retry that answers the batch now clears every input of it. An input that carries a later verdict — a newer supplement, a cancel — still outranks the retry and is left alone.
+- Only a retry that finished answers the batch. A retry that failed — or that the Host aborted, or whose retry wait was cancelled — answered nothing, so it clears nothing but the input it was made for. The other inputs of the batch keep their verdict and still hold the later requests back.
+
 ## 0.7.10 Optional group notes
 
 - A group can keep a note of what it said. After every round the group records the closing lines of the replies, and every Bot of the group gets that record in its standing brief.

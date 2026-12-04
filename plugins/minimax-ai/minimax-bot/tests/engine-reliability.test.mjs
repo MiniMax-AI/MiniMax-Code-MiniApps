@@ -1457,6 +1457,115 @@ test('a successful retry marks the request it answered as delivered', async (t) 
   await store.writeChain;
 });
 
+test('a successful retry marks every input of a merged batch as delivered', async (t) => {
+  const { store, engine } = await fixture(t);
+  const bot = store.state.bots[0];
+  const chatId = `bot:${bot.id}`;
+  engine.agent = { async run(input, options) {
+    return { ...started(input, options, 'merged-reply'), status: 'finished', text: 'The answer' };
+  } };
+  // Two inputs were sent together, so they failed together and the reply answers both of them.
+  // Only the first carries sourceMessageId; the second is in sourceMessageIds.
+  const first = await store.appendMessage(chatId, {
+    role: 'user', text: 'Do the first thing', clientMessageId: 'merged-1',
+    clientMessageHash: engine.userMessageFingerprint('Do the first thing', []), dispatchState: 'failed',
+  });
+  const second = await store.appendMessage(chatId, {
+    role: 'user', text: 'Do the second thing', clientMessageId: 'merged-2',
+    clientMessageHash: engine.userMessageFingerprint('Do the second thing', []), dispatchState: 'failed',
+  });
+  const failed = await store.appendMessage(chatId, {
+    role: 'bot', botId: bot.id, text: '', status: 'error',
+    sourceMessageId: first.id, sourceMessageIds: [first.id, second.id],
+    retryable: true, retryInput: 'Do the first thing', errorCode: 'agent_unavailable',
+  });
+  await store.writeChain;
+
+  await engine.retryMessage(chatId, failed.id);
+  await until(() => idle(engine));
+  await new Promise((resolve) => setTimeout(resolve, 60));
+
+  // The retry answered both inputs, so both of them are delivered now.
+  const history = await store.getMessages(chatId);
+  assert.equal(history.find((message) => message.id === first.id).dispatchState, 'delivered');
+  assert.equal(history.find((message) => message.id === second.id).dispatchState, 'delivered');
+  engine.dispose();
+  await store.writeChain;
+});
+
+test('a failed retry leaves the rest of a merged batch uncertain', async (t) => {
+  const { store, engine } = await fixture(t);
+  const bot = store.state.bots[0];
+  const chatId = `bot:${bot.id}`;
+  engine.agent = { async run(input, options) {
+    // The Host took the turn and then lost it: the reply is an error, but the turn was accepted.
+    started(input, options, 'merged-failed-reply');
+    throw Object.assign(new Error('Unobserved turn'), { code: 'AGENT_OUTCOME_UNKNOWN', retryable: false });
+  } };
+  const first = await store.appendMessage(chatId, {
+    role: 'user', text: 'Do the first thing', clientMessageId: 'merged-fail-1',
+    clientMessageHash: engine.userMessageFingerprint('Do the first thing', []), dispatchState: 'uncertain',
+  });
+  const second = await store.appendMessage(chatId, {
+    role: 'user', text: 'Do the second thing', clientMessageId: 'merged-fail-2',
+    clientMessageHash: engine.userMessageFingerprint('Do the second thing', []), dispatchState: 'uncertain',
+  });
+  const failed = await store.appendMessage(chatId, {
+    role: 'bot', botId: bot.id, text: '', status: 'error',
+    sourceMessageId: first.id, sourceMessageIds: [first.id, second.id],
+    retryable: true, retryInput: 'Do the first thing', errorCode: 'agent_unavailable',
+  });
+  await store.writeChain;
+
+  await engine.retryMessage(chatId, failed.id);
+  await until(() => idle(engine));
+  await new Promise((resolve) => setTimeout(resolve, 60));
+
+  // The retry failed, so it answered nothing: the second input keeps its verdict and still
+  // holds the later requests back. Only the input the retry was made for is settled.
+  const history = await store.getMessages(chatId);
+  assert.equal(history.find((message) => message.id === first.id).dispatchState, 'delivered');
+  assert.equal(history.find((message) => message.id === second.id).dispatchState, 'uncertain');
+  engine.dispose();
+  await store.writeChain;
+});
+
+test('an aborted retry leaves the rest of a merged batch uncertain', async (t) => {
+  const { store, engine } = await fixture(t);
+  const bot = store.state.bots[0];
+  const chatId = `bot:${bot.id}`;
+  engine.agent = { async run(input, options) {
+    // The Host took the turn and then aborted it. `accepted` is true and the status is
+    // `aborted`, not `error` — the turn answered nothing all the same.
+    const ids = started(input, options, 'merged-aborted-reply');
+    return { ...ids, status: 'aborted' };
+  } };
+  const first = await store.appendMessage(chatId, {
+    role: 'user', text: 'Do the first thing', clientMessageId: 'merged-abort-1',
+    clientMessageHash: engine.userMessageFingerprint('Do the first thing', []), dispatchState: 'uncertain',
+  });
+  const second = await store.appendMessage(chatId, {
+    role: 'user', text: 'Do the second thing', clientMessageId: 'merged-abort-2',
+    clientMessageHash: engine.userMessageFingerprint('Do the second thing', []), dispatchState: 'uncertain',
+  });
+  const failed = await store.appendMessage(chatId, {
+    role: 'bot', botId: bot.id, text: '', status: 'error',
+    sourceMessageId: first.id, sourceMessageIds: [first.id, second.id],
+    retryable: true, retryInput: 'Do the first thing', errorCode: 'agent_unavailable',
+  });
+  await store.writeChain;
+
+  await engine.retryMessage(chatId, failed.id);
+  await until(() => idle(engine));
+  await new Promise((resolve) => setTimeout(resolve, 60));
+
+  const history = await store.getMessages(chatId);
+  assert.equal(history.find((message) => message.id === first.id).dispatchState, 'delivered');
+  assert.equal(history.find((message) => message.id === second.id).dispatchState, 'uncertain');
+  engine.dispose();
+  await store.writeChain;
+});
+
 test('a group round whose members pass does not report a pass as its outcome', async (t) => {
   const { store, engine } = await fixture(t);
   const { a, chatId } = groupFixture(store);

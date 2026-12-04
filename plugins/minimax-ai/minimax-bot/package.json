@@ -1,6 +1,6 @@
 {
   "name": "minimax-bot",
-  "version": "0.7.42",
+  "version": "0.7.47",
   "private": true,
   "type": "module",
   "mcode": {

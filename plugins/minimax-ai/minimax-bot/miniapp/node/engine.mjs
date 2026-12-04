@@ -1502,12 +1502,34 @@ export class Engine {
         // The retry answers the same request, so the input it belongs to is delivered now. Without
         // this the user's line keeps the failed badge the first attempt set, and reads as "not sent"
         // next to a reply that did arrive.
-        if (result.accepted && message.sourceMessageId) {
+        // A batch may carry more than one input: they were sent together, they failed together, and
+        // this reply answers all of them. Only the first one carries `sourceMessageId`; the rest are
+        // in `sourceMessageIds`. Clearing just the first leaves the others uncertain, and an
+        // uncertain line holds every later request back.
+        const answered = message.sourceMessageIds?.length
+          ? message.sourceMessageIds
+          : message.sourceMessageId
+            ? [message.sourceMessageId]
+            : [];
+        if (result.accepted && answered.length) {
           const history = await this.store.getMessages(chatId);
-          const input = history.find((m) => m.id === message.sourceMessageId);
-          // Only a line that still carries the first attempt's verdict: a later state (a newer
-          // supplement, a cancel) outranks this retry and must not be overwritten.
-          if (input && (input.dispatchState === 'failed' || input.dispatchState === 'uncertain')) {
+          const inputs = history.filter((m) => answered.includes(m.id));
+          // `accepted` only says the Host took the turn: a turn that then failed is accepted too.
+          // Such a retry has answered nothing, so it may not clear the failure markers of the
+          // whole batch — an uncertain input holds the later requests back, and that is the
+          // point. A failed retry settles the input it was made for, as it always did.
+          //
+          // The gate is "the turn finished", not "no error": a turn the Host aborted, and a
+          // retry wait that was cancelled, both end as `aborted` with `accepted` still true.
+          // Neither answered anything, so neither may speak for the rest of the batch.
+          const finished = result.status === 'done';
+          const settled = finished
+            ? inputs
+            : inputs.filter((input) => input.id === (message.sourceMessageId ?? answered[0]));
+          for (const input of settled) {
+            // Only a line that still carries the first attempt's verdict: a later state (a newer
+            // supplement, a cancel) outranks this retry and must not be overwritten.
+            if (input.dispatchState !== 'failed' && input.dispatchState !== 'uncertain') continue;
             await this.store.updateMessage(chatId, input.id, { dispatchState: 'delivered' });
             this.broadcast({ type: 'message.upsert', chatId, message: input });
           }
