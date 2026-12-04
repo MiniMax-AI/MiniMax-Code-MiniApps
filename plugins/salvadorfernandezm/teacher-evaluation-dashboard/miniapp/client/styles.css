@@ -184,6 +184,43 @@ p {
   color: var(--mcode-text-muted);
 }
 
+.period-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.period-field label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--mcode-text-muted);
+}
+
+.period-field__input {
+  width: 120px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--mcode-border);
+  border-radius: 8px;
+  background: var(--mcode-surface-muted);
+  color: var(--mcode-text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.period-field__input:focus {
+  border-color: var(--mcode-accent);
+  outline: none;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--mcode-accent) 25%, transparent);
+}
+
+.period-field__hint {
+  font-size: 11px;
+  color: var(--mcode-text-subtle);
+}
+
 .page-header__actions {
   display: flex;
   flex-wrap: wrap;

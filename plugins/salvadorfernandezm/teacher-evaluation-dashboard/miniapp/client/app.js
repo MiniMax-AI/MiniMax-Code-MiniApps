@@ -16,10 +16,12 @@ const state = {
   theme: 'auto',
   period: '',
   currentLabel: 'Promedio',
+  periodEdited: false,
 };
 
 const elements = {
   sourceSummary: document.getElementById('source-summary'),
+  periodInput: document.getElementById('period-input'),
   errorBanner: document.getElementById('error-banner'),
   errorMessage: document.getElementById('error-message'),
   retryButton: document.getElementById('retry-button'),
@@ -226,8 +228,9 @@ async function loadDataset() {
     state.dataset = dataset;
     elements.loading.hidden = true;
     elements.dashboard.hidden = false;
-    elements.sourceSummary.textContent = describeSource(dataset);
+    syncPeriodInput(dataset);
     applyPeriodLabels(dataset);
+    elements.sourceSummary.textContent = describeSource(dataset);
     populateFilters(dataset);
     render();
   } catch (error) {
@@ -250,7 +253,7 @@ function describeSource(dataset) {
     `${meta.teachers} docentes`,
     `${meta.records} evaluaciones (${meta.courses} × ${meta.items} reactivos)`,
     `${meta.comments} comentarios`,
-    meta.evaluationPeriod ? `periodo ${meta.evaluationPeriod}` : 'periodo actual',
+    state.period ? `periodo ${state.period}` : 'periodo actual',
   ].join(' · ');
 }
 
@@ -260,8 +263,9 @@ function describeSource(dataset) {
  */
 function applyPeriodLabels(dataset) {
   const meta = dataset.meta ?? {};
-  const label = meta.currentLabel || 'Promedio';
-  const period = meta.evaluationPeriod || '';
+  const typed = (elements.periodInput.value ?? '').trim();
+  const period = typed || meta.evaluationPeriod || '';
+  const label = period ? `Promedio ${period}` : meta.currentLabel || 'Promedio';
   elements.kpiCurrentLabel.textContent = label;
   elements.hintTeachers.textContent =
     `${label} de los reactivos evaluados; la marca indica el promedio histórico del docente ` +
@@ -271,6 +275,18 @@ function applyPeriodLabels(dataset) {
   elements.heatmapCaption.textContent = `${label} de cada reactivo en cada curso seleccionado`;
   state.period = period;
   state.currentLabel = label;
+}
+
+/**
+ * Show the period of the loaded file, unless the user has renamed it.
+ * @param {object} dataset
+ */
+function syncPeriodInput(dataset) {
+  const meta = dataset.meta ?? {};
+  if (!state.periodEdited) {
+    elements.periodInput.value = meta.evaluationPeriod || '';
+  }
+  elements.periodInput.placeholder = meta.evaluationPeriod || 'sin período';
 }
 
 /**
@@ -1381,8 +1397,9 @@ async function importWorkbook(file) {
     state.dataset = dataset;
     state.filters = { term: 'all', specialty: 'all', teacher: 'all', item: 'all', text: '' };
     syncFilterControls();
-    elements.sourceSummary.textContent = describeSource(dataset);
+    syncPeriodInput(dataset);
     applyPeriodLabels(dataset);
+    elements.sourceSummary.textContent = describeSource(dataset);
     populateFilters(dataset);
     render();
     showToast(
@@ -1403,8 +1420,9 @@ async function resetWorkbook() {
   try {
     const dataset = await requestJson('/api/reset', { method: 'POST' });
     state.dataset = dataset;
-    elements.sourceSummary.textContent = describeSource(dataset);
+    syncPeriodInput(dataset);
     applyPeriodLabels(dataset);
+    elements.sourceSummary.textContent = describeSource(dataset);
     populateFilters(dataset);
     render();
     showToast('Se restauró el archivo de evaluaciones original.');
@@ -1421,7 +1439,11 @@ function saveViewState() {
   try {
     window.localStorage.setItem(
       VIEW_STATE_KEY,
-      JSON.stringify({ filters: state.filters, theme: state.theme }),
+      JSON.stringify({
+        filters: state.filters,
+        theme: state.theme,
+        period: elements.periodInput.value ?? '',
+      }),
     );
   } catch {
     // Private mode or storage disabled: filters simply will not be restored.
@@ -1437,6 +1459,10 @@ function loadViewState() {
       state.filters = { ...state.filters, ...saved.filters };
     }
     if (typeof saved.theme === 'string') state.theme = saved.theme;
+    if (typeof saved.period === 'string') {
+      elements.periodInput.value = saved.period;
+      state.periodEdited = saved.period.trim() !== '';
+    }
   } catch {
     // Ignore malformed state.
   }
@@ -1505,6 +1531,16 @@ elements.clearFilters.addEventListener('click', () => {
   state.filters = { term: 'all', specialty: 'all', teacher: 'all', item: 'all', text: '' };
   syncFilterControls();
   render();
+  saveViewState();
+});
+
+elements.periodInput.addEventListener('input', () => {
+  state.periodEdited = true;
+  if (state.dataset) {
+    applyPeriodLabels(state.dataset);
+    elements.sourceSummary.textContent = describeSource(state.dataset);
+    render();
+  }
   saveViewState();
 });
 

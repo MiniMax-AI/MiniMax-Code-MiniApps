@@ -15,6 +15,21 @@
         <p class="page-header__subtitle" id="source-summary">
           Cargando evaluaciones…
         </p>
+        <div class="period-field">
+          <label for="period-input">Período</label>
+          <input
+            type="text"
+            id="period-input"
+            class="period-field__input"
+            placeholder="2027A"
+            maxlength="24"
+            autocomplete="off"
+            aria-describedby="period-hint"
+          />
+          <span class="period-field__hint" id="period-hint">
+            Solo renombra las etiquetas del tablero
+          </span>
+        </div>
       </div>
       <div class="page-header__actions">
         <label class="button button--secondary" for="file-input">Importar Excel</label>

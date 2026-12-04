@@ -31,6 +31,11 @@ The preview uses synthetic data. The app interface is in Spanish.
 All filters — term, programme, teacher, item and a free-text search over teachers, courses and
 comments — apply at once and recompute every section.
 
+**Naming the round.** The page shows the period carried by the workbook. A *Período* field next
+to the title renames it for the whole page — the headline figure, the legends, the chart titles
+and the course detail — without touching the file. The value is remembered in the browser, and an
+empty field falls back to the period of the workbook.
+
 ## Install and open
 
 1. Download or clone this directory.
@@ -93,7 +98,8 @@ what is missing, so a wrong file never silently produces a wrong dashboard.
 - Client acceptance in that session: initial render and structure, cross-filtering by term,
   programme, teacher, item and free text, the course detail dialog, heatmap navigation, the
   empty state, the light and dark themes, importing a workbook and restoring the bundled one,
-  the template download, plus console and network checks. The Node service was exercised directly
+  the template download, the period field, plus console and network checks. The Node service was
+  exercised directly
   against the bundled workbook and its output was compared record by record with an independent
   read of the same file. A workbook renamed to a different period, with an extra column and a
   declared participation percentage, was imported and rendered as well.
@@ -104,8 +110,8 @@ what is missing, so a wrong file never silently produces a wrong dashboard.
   (read-only). A workbook you import is read once and then stored by the app, not read from
   anywhere else.
 - **Files written** — `context.dataDir` only: an imported workbook is stored there as
-  `imported-source.xlsx`, written atomically, and **Restore original data** deletes it. Filter
-  and theme choices are kept in the page's local storage.
+  `imported-source.xlsx`, written atomically, and **Restore original data** deletes it. Filter,
+  theme and period choices are kept in the page's local storage.
 - **Network hosts** — none. The Node service listens only on the Host-assigned loopback port and
   serves the page and its own routes, including `/api/template`, which returns the workbook in
   use as a download for editing.
