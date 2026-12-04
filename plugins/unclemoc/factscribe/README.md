@@ -131,7 +131,8 @@ On first use the page asks for your paper root directory: any directory that con
   the OpenAI-compatible endpoint you typed; the host Agent turn is run by the Host on your
   MiniMax Code account and plan.
 - **Processes spawned**: `<interpreter> -B -m factscribe workbench --root <your root> --port 0 --json
-  --no-browser` (the engine; killed when the Mini App stops; the interpreter is the Python ≥3.10
+  --no-browser` (the engine; killed when the Mini App stops, and also when a start attempt fails,
+  so a failed start leaves no engine behind; the interpreter is the Python ≥3.10
   the Mini App found on this machine, possibly `python3`, `py -3` or the absolute path named by
   `FS_PYTHON`), `factscribe audit` (read-only
   re-run of the check report), `tectonic` (only for the optional PDF render button) and macOS

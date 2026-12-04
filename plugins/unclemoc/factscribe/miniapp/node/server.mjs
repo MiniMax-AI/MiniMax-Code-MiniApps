@@ -543,13 +543,28 @@ function escapeHtml(s) {
 // ---------------------------------------------------------------- Python 引擎（vendored，子进程）
 
 /**
+ * 超时文案里的时限：整秒说秒，不足一秒说毫秒。
+ * 默认 20 秒 → 「20 秒」，与旧文案逐字相同。
+ * @param {number} ms
+ */
+function timeoutLimitText(ms) {
+  return ms >= 1000 ? Math.round(ms / 1000) + ' 秒' : ms + ' 毫秒';
+}
+
+/**
  * 引擎管理：spawn／探活／重启／收尸，全部收在这个闭包里。
  * 引擎 lazily 启动：首个业务请求（页面代理或 MCP 工具）需要时才拉起。
- * @param {{ context: { logger: Logger, dataDir: string, pluginRoot: string }, log: Logger }} env
+ *
+ * startTimeoutMs：握手超时的上限（毫秒）。默认 ENGINE_START_TIMEOUT_MS（20 秒）；
+ * 传别的值只影响本闭包自己的握手上限（测试要几秒级的阈值时用得上）。
+ * @param {{ context: { logger: Logger, dataDir: string, pluginRoot: string }, log: Logger, startTimeoutMs?: number }} env
  */
-function createEngine(env) {
+export function createEngine(env) {
   const { context, log } = env;
   const engineDir = join(context.pluginRoot, ENGINE_DIR);
+  const startTimeoutMs = Number.isFinite(Number(env.startTimeoutMs)) && Number(env.startTimeoutMs) > 0
+    ? Math.floor(Number(env.startTimeoutMs))
+    : ENGINE_START_TIMEOUT_MS;
 
   /** @type {import('node:child_process').ChildProcess | null} */
   let child = null;
@@ -590,7 +605,7 @@ function createEngine(env) {
       let buf = '';
       let tail = '';
       let settled = false;
-      const timer = setTimeout(() => finish(new HttpError(503, 'engine_start_timeout', 'Python 引擎启动超时（20 秒内没等到就绪握手）')), ENGINE_START_TIMEOUT_MS);
+      const timer = setTimeout(() => finish(new HttpError(503, 'engine_start_timeout', 'Python 引擎启动超时（' + timeoutLimitText(startTimeoutMs) + '内没等到就绪握手）')), startTimeoutMs);
       c.stderr?.setEncoding('utf8');
       c.stderr?.on('data', (chunk) => {
         for (const line of String(chunk).split('\n')) {
@@ -664,7 +679,18 @@ function createEngine(env) {
         if (!intentionalStop) log.warn(`factscribe.engine.exit ${signal || code}`);
       }
     });
-    const line = await readHandshake(c);
+    let line;
+    try {
+      line = await readHandshake(c);
+    } catch (error) {
+      /* 握手没成：引擎可能还在跑（它只是慢，或者宿主接了手而应答丢了）。
+         现在收掉它 —— 不收的话每失败一次就漏一个 Python 进程，而下一次拉起会把
+         句柄换成新的，漏掉的那个从此谁也收不到。 */
+      await stop();
+      failedAt = Date.now();
+      lastFailure = error?.userMessage ?? String(error?.message ?? error);
+      throw error;
+    }
     let realPort = 0;
     try {
       const handshake = JSON.parse(line);
