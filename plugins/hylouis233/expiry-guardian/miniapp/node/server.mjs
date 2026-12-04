@@ -661,6 +661,14 @@ function invalidateCache(slot) {
 let inflightSnapshot = null;
 /** 上一次成功的快照：取数失败时回退用，避免整页被打空。 */
 let lastGoodSnapshot = null;
+/**
+ * Host 日志出口：由 `start(context)` 注入，供**模块级**的辅助函数
+ * （重试等）打日志用 —— 模块级的函数拿不到 context，只能靠这个出口。
+ *
+ * ⚠️ 必须在模块作用域声明：本包是 ESM（严格模式），
+ *    给未声明的标识符赋值会抛 ReferenceError ⇒ 插件根本起不来。
+ */
+let hostLogger = null;
 
 function buildSnapshot() {
   if (inflightSnapshot) return inflightSnapshot;

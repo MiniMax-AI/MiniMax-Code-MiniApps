@@ -19,6 +19,7 @@ PAIRS=(
   "decision.test.mjs"
   "mcp.test.mjs"
   "server-lint.test.mjs"
+  "start-lifecycle.test.mjs"
 )
 
 fail=0
