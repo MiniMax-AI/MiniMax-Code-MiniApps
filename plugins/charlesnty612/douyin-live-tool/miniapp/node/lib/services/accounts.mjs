@@ -480,7 +480,13 @@ const TASK_LABELS = { popup: '商品讲解', comment: '自动发言', listener: 
       this.emit('auth', { identity, accountId, status: 'authorized', label: def.label, name: acc.name });
       // 授权正是写 cookie 的时刻：回执必须在「登录之后」重算——启动瞬间的目录可写不代表这次 cookie 落盘。
       // 复检会关闭会话再用同一目录重开读回 cookie（唯一能强制 flush 的时点），窗口会闪一下。
-      const persist = await this.runtime.verifyAuthorizationPersisted(key);
+      const persist = await this.runtime.verifyAuthorizationPersisted(key, { headless: true });
+      // 复检期间可能发生断开/切换/dispose：写回前再核对一次代次，绝不把已被作废的授权回执交给客户端
+      if (this._staleForWrite(epoch)) {
+        await this.runtime.closeSession(key);
+        this.setConnectState(key, 'disconnected');
+        return fail(Object.assign(new Error('授权已被取消或中断'), { code: 'ABORTED' }));
+      }
       return ok({ identity, accountId, name: acc.name, authorizeUrl: def.authorizeUrl, ...this.persistReceipt(key, persist) });
     } finally {
       this.authControllers.delete(key);

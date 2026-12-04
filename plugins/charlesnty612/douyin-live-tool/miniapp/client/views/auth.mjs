@@ -431,6 +431,8 @@
     cfgFile.addEventListener('change', async () => {
       const file = cfgFile.files && cfgFile.files[0];
       if (!file) return;
+      // 立即清空 value：校验失败后用户修改同一路径文件并重选时，浏览器才会再次触发 change
+      cfgFile.value = '';
       pendingBackup = null;
       const apply = $('btn-cfg-import-apply'); if (apply) apply.disabled = true;
       const preview = $('cfg-import-preview'); if (preview) preview.textContent = '';

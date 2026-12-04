@@ -256,7 +256,7 @@ export class AIReplyEngine {
   }
   // 交付候选：自动发送 / 待确认这两条既有出口，AI 生成与关键词固定话术共用。
   // 失败与「未确认」的分类、统计口径、提示文案全部沿用原实现，不另开一条重试链。
-  async deliver(candidate, origin = candidate.bind || null) {
+  async deliver(candidate, origin = candidate.bind || null, generation) {
     if (!this.config.autoSend) {
       // 未开启自动发送：固定话术与 AI 候选一样只进待确认，绝不越过用户的确认偏好
       this.pending.push(candidate);
@@ -273,6 +273,8 @@ export class AIReplyEngine {
     if (isSendUnconfirmed(sent.error)) {
       // 未确认：不算已发、也不自动重试（重试可能重复发言）；交给人工核查后决定
       this.stats.failed++;
+      // 代次已变（stop/切号）或已停止：旧代次的候选不得回插 pending，否则污染新会话的待确认列表
+      if (this.stopped || (generation !== undefined && generation !== this.generation)) return;
       const item = { ...candidate, unconfirmed: true, message: sent.error.message };
       this.pending.push(item);
       if (this.pending.length > 20) this.pending = this.pending.slice(-20);
@@ -329,7 +331,7 @@ export class AIReplyEngine {
           nick: comment.nick_name, comment: comment.content,
           reply: keywordHit.text, at: Date.now(), bind: origin, keyword: keywordHit.keyword,
         };
-        await this.deliver(kwCandidate, origin);
+        await this.deliver(kwCandidate, origin, generation);
         return;
       }
       this.emit('ai', { phase: 'generating', comment: { nick: comment.nick_name, content: comment.content } });
@@ -347,7 +349,7 @@ export class AIReplyEngine {
       this.stats.generated++;
       const candidate = { id: `${Date.now()}-${this.stats.generated}`, nick: comment.nick_name, comment: comment.content, reply: gen.value, at: Date.now(), bind: origin };
       this.emit('ai', { phase: 'generated', candidate });
-      await this.deliver(candidate, origin);
+      await this.deliver(candidate, origin, generation);
     } finally {
       this.active.delete(token);
       this.inflight = this.active.size;

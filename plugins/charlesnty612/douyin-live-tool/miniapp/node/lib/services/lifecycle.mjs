@@ -130,6 +130,14 @@ const TASK_LABELS = { popup: '商品讲解', comment: '自动发言', listener: 
       out.push(TASK_LABELS[type] || type);
     }
     if (domain.ai && domain.ai.config && domain.ai.config.enabled === true) out.push('AI 自动回复');
+    // 开播探测守卫：探测运行期间不允许导入覆写 autoStart 编排配置。
+    // 判据与 watcher 自己的 stateOf(key).watching 一致（stopLiveWatch 同口径），
+    // 只数 Map 条目会把残留但未在探测的 watcher 误当成运行中。
+    if (domain.liveWatchers) {
+      for (const [key, w] of domain.liveWatchers.entries()) {
+        try { if (w && typeof w.stateOf === 'function' && w.stateOf(key).watching) { out.push('开播探测'); break; } } catch {}
+      }
+    }
     return [...new Set(out)];
   }
   /**
@@ -169,6 +177,9 @@ const TASK_LABELS = { popup: '商品讲解', comment: '自动发言', listener: 
     // 3) 应用：先算出完整的新配置，再一次性替换；失败整体回滚（内存与磁盘保持一致）
     const prevConfigs = this.state.configs;
     const prevAi = this.ai ? { ...this.ai.config } : null;
+    // setConfig 会按 perMinute 重建 limiter：回滚必须连实例一起恢复，
+    // 否则「配置回滚了、限频桶却还是新配置的」——内存与磁盘不一致。
+    const prevLimiter = this.ai ? this.ai.limiter : null;
     // 空 ai 段视为「这份备份不含 AI 配置」：空配置导入必须是真正的无操作
     const aiPatch = parsed.value.ai && Object.keys(parsed.value.ai).length ? parsed.value.ai : null;
     try {
@@ -184,7 +195,10 @@ const TASK_LABELS = { popup: '商品讲解', comment: '自动发言', listener: 
       else await this.publish();
     } catch (e) {
       this.state.configs = prevConfigs;
-      if (this.ai && prevAi) this.ai.config = prevAi;
+      if (this.ai && prevAi) {
+        this.ai.config = prevAi;
+        this.ai.limiter = prevLimiter;
+      }
       return fail(Object.assign(new Error('导入失败，配置未写入：' + (e && e.message ? e.message : String(e))), {
         code: 'BACKUP_APPLY_FAILED',
       }));
