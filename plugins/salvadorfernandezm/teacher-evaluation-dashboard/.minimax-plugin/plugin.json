@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "name": "teacher-evaluation-dashboard",
+  "displayName": "Teacher Evaluation Dashboard",
+  "version": "1.4.0",
+  "description": "Turns a teaching-evaluation workbook into an interactive dashboard: the average of the round per teacher, term, programme and item, the historical average for comparison, the participation rate, and the students' written comments.",
+  "author": "salvadorfernandezm",
+  "icon": "icon.png",
+  "category": "Education",
+  "exampleQueries": [
+    "Open the teacher evaluation dashboard.",
+    "Show the evaluation analysis by item and by term."
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
