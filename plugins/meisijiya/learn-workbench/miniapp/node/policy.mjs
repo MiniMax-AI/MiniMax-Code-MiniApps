@@ -29,6 +29,7 @@ export const STATE_RELS = {
   curriculumBackup: `${WORKBENCH_DIR}/curriculum.backup.json`,
   rules: `${RULES_DIR}/teach.md`,
   context: `${WORKBENCH_DIR}/context`,
+  teacher: `${WORKBENCH_DIR}/teacher.json`,
 };
 
 /** Absolute paths for one workspace root; the only builder callers use. */
@@ -43,6 +44,7 @@ export function workbenchPaths(root) {
     sessions: path.join(root, STATE_RELS.sessions),
     context: path.join(root, STATE_RELS.context),
     rules: path.join(root, STATE_RELS.rules),
+    teacher: path.join(root, STATE_RELS.teacher),
   };
 }
 
@@ -81,6 +83,7 @@ export const ARTIFACTS = [
       STATE_RELS.annotations,
       STATE_RELS.notes,
       STATE_RELS.curriculumBackup,
+      STATE_RELS.teacher,
     ],
     writers: [],
   },

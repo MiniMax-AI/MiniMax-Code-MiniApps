@@ -18,6 +18,7 @@ import {
 } from './fsx.mjs';
 import { classify, STATE_RELS, workbenchPaths } from './policy.mjs';
 import { ensureScaffold } from './scaffold.mjs';
+import { normalizeTeacher } from './teacher-presets.mjs';
 
 export const EMPTY_CURRICULUM = {
   schemaVersion: 1,
@@ -205,12 +206,30 @@ export async function writeMeta(root, meta) {
   markNodeWrite(root, STATE_RELS.meta);
 }
 
+export async function readTeacher(root) {
+  const raw = await readJson(workbenchPaths(root).teacher, null);
+  return normalizeTeacher(raw);
+}
+
+export async function mutateTeacher(root, mutator) {
+  return withLock(`teacher:${root}`, async () => {
+    const current = await readTeacher(root);
+    const next = mutator(structuredClone(current));
+    if (!next) return current;
+    const saved = normalizeTeacher(next);
+    await writeJsonAtomic(workbenchPaths(root).teacher, saved);
+    markNodeWrite(root, STATE_RELS.teacher);
+    return saved;
+  });
+}
+
 async function initStateFiles(root) {
   const p = workbenchPaths(root);
   if (!existsSync(p.curriculum)) await writeJsonAtomic(p.curriculum, EMPTY_CURRICULUM);
   if (!existsSync(p.annotations)) await writeJsonAtomic(p.annotations, EMPTY_ANNOTATIONS);
   if (!existsSync(p.notes)) await writeJsonAtomic(p.notes, EMPTY_NOTES);
   if (!existsSync(p.sessions)) await writeJsonAtomic(p.sessions, EMPTY_SESSIONS);
+  if (!existsSync(p.teacher)) await writeJsonAtomic(p.teacher, normalizeTeacher(null));
 }
 
 export async function createWorkspace({ parentPath }) {
@@ -493,6 +512,20 @@ export async function mutateAnnotations(root, mutator) {
 
 /* ------------------------------------------------------------------ notes */
 
+export const NOTE_TAG_LIMIT = 6;
+const NOTE_TAG_CHARS = 24;
+
+/** One normaliser for both the AI-written tag line and the manual tag box. */
+export function normalizeTags(input) {
+  const out = [];
+  for (const raw of asArray(input)) {
+    const tag = text(raw).replace(/^#+/, '').trim().slice(0, NOTE_TAG_CHARS);
+    if (tag && !out.includes(tag)) out.push(tag);
+    if (out.length >= NOTE_TAG_LIMIT) break;
+  }
+  return out;
+}
+
 export async function readNotes(root) {
   const raw = await readJson(workbenchPaths(root).notes, EMPTY_NOTES);
   const items = asArray(raw.items)
@@ -504,6 +537,8 @@ export async function readNotes(root) {
       lessonIds: asArray(item.lessonIds).filter((id) => typeof id === 'string'),
       sessionId: text(item.sessionId),
       status: ['running', 'ready', 'failed'].includes(item.status) ? item.status : 'running',
+      templateId: text(item.templateId),
+      tags: normalizeTags(item.tags),
       createdAt: Number(item.createdAt) || 0,
       updatedAt: Number(item.updatedAt) || 0,
     }));
@@ -597,6 +632,41 @@ export async function saveSession(root, session) {
   });
 }
 
+/**
+ * A turn cannot survive a runtime restart: the host run is gone, so its running
+ * flag would keep the composer stuck forever. Mark those sessions interrupted
+ * and leave a visible line that points at 「继续」.
+ */
+export async function reconcileRunningSessions(root) {
+  const store = await readSessions(root);
+  let changed = 0;
+  for (const session of Object.values(store.sessions)) {
+    if (!session) continue;
+    const waiting =
+      Boolean(session.pending) || (Array.isArray(session.permissions) && session.permissions.length > 0);
+    if (!session.running && !waiting) continue;
+    const wasRunning = Boolean(session.running);
+    session.running = null;
+    session.pending = null;
+    session.permissions = [];
+    session.interrupted = true;
+    session.updatedAt = Date.now();
+    session.messages = Array.isArray(session.messages) ? session.messages : [];
+    session.messages.push(
+      makeMessage(
+        'system',
+        wasRunning
+          ? '这一轮因工作台重启中断。可以点「继续」接着做。'
+          : '上次等待回答的问题因工作台重启失效。可以点「继续」重新开始。',
+        { kind: 'policy' },
+      ),
+    );
+    await saveSession(root, session);
+    changed += 1;
+  }
+  return changed;
+}
+
 /** Shared session shape for every API response and SSE event. */
 export function sessionSummary(session) {
   const messages = Array.isArray(session.messages) ? session.messages : [];
@@ -608,6 +678,7 @@ export function sessionSummary(session) {
     updatedAt: session.updatedAt ?? 0,
     messageCount: messages.length,
     running: Boolean(session.running),
+    interrupted: Boolean(session.interrupted),
     pending: session.pending ?? null,
     permissions: Array.isArray(session.permissions) ? session.permissions : [],
     seeded: Boolean(session.seeded),
@@ -679,12 +750,13 @@ export function readMission(mission) {
 
 export async function loadSnapshot(ws) {
   const root = ws.root;
-  const [meta, curriculumRead, annotations, notes, sessions] = await Promise.all([
+  const [meta, curriculumRead, annotations, notes, sessions, teacher] = await Promise.all([
     readMeta(root),
     readCurriculum(root, { topic: ws.name }),
     readAnnotations(root),
     readNotes(root),
     readSessions(root),
+    readTeacher(root),
   ]);
   const [mission, resources, lessonFiles, noteFiles, records] = await Promise.all([
     readText(path.join(root, 'MISSION.md'), ''),
@@ -727,6 +799,7 @@ export async function loadSnapshot(ws) {
     annotations: annotations.items,
     notes: noteItems,
     sessions: sessionList,
+    teacher,
     mission,
     missionTitle: missionInfo.title,
     missionExcerpt: missionInfo.excerpt,

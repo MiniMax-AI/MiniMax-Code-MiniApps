@@ -25,8 +25,12 @@
     up: '<path d="M12 19V5M5 12l7-7 7 7"/>',
     left: '<path d="M15 5l-7 7 7 7"/>',
     stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
+    pause: '<rect x="7" y="5" width="3.5" height="14" rx="1"/><rect x="13.5" y="5" width="3.5" height="14" rx="1"/>',
+    menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+    panel: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
     refresh: '<path d="M20 11a8 8 0 10-2.3 5.7"/><path d="M20 5v6h-6"/>',
     trash: '<path d="M4 7h16"/><path d="M9 7V5h6v2"/><path d="M6 7l1 13h10l1-13"/>',
+    pencil: '<path d="M4 20h4l10-10-4-4L4 16z"/><path d="M14 6l4 4"/>',
   };
   const icon = (name) => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ICONS.dots}</svg>`;
 
@@ -37,6 +41,9 @@
     NO_QUESTION: '这个问题已经结束，刷新一下会话。',
     NO_PERMISSION: '这次授权请求已经结束。',
     NOT_FOUND: '对象不存在，可能已被移动或删除。',
+    note_not_found: '这份笔记已经不在了，刷新一下列表。',
+    empty_title: '标题不能为空。',
+    invalid_action: '这个笔记操作不认识，刷新后重试。',
     TARGET_NOT_EMPTY: '目标文件夹不是空的，换一个名字或目录。',
     NOT_A_WORKSPACE: '这个目录里没有学习工作台（缺少 .workbench/workspace.json）。',
     SETUP_REQUIRED: '先完成前置配置，再生成课纲。',
@@ -46,6 +53,10 @@
     not_a_directory: '这个路径不是一个文件夹。',
     path_must_be_absolute: '要填完整路径，例如 D:\\代码\\项目名。',
     NO_LESSONS: '选中的课程还没有生成文件，先生成课程。',
+    INVALID_TEMPLATE: '模板名称和提示词都要填。',
+    TEMPLATE_LIMIT: '自定义模板最多 12 个，先删一个。',
+    TEMPLATE_NOT_FOUND: '这个模板不存在，刷新后重试。',
+    INVALID_ACTION: '未知的模板操作。',
     SESSION_CREATE_FAILED: '无法创建会话，检查插件权限后重试。',
     internal_error: '内部错误，看一下插件诊断。',
   };
@@ -88,6 +99,13 @@
     toastTimer = window.setTimeout(() => {
       node.className = 'toast';
     }, 2800);
+  }
+
+  function clockLabel(ms) {
+    if (!ms) return '';
+    const date = new Date(ms);
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
   }
 
   function timeLabel(ms) {
@@ -168,10 +186,10 @@
         continue;
       }
 
-      if (/^\s*>\s?/.test(line)) {
+      if (/^\s*(?:>|&gt;)\s?/.test(line)) {
         const buffer = [];
-        while (index < lines.length && /^\s*>\s?/.test(lines[index])) {
-          buffer.push(lines[index].replace(/^\s*>\s?/, ''));
+        while (index < lines.length && /^\s*(?:>|&gt;)\s?/.test(lines[index])) {
+          buffer.push(lines[index].replace(/^\s*(?:>|&gt;)\s?/, ''));
           index += 1;
         }
         out.push(`<blockquote>${buffer.map(inline).join('<br />')}</blockquote>`);
@@ -197,7 +215,7 @@
         !/^```/.test(lines[index]) &&
         !/^(#{1,4})\s+/.test(lines[index]) &&
         !/^\s*([-*]|\d+\.)\s+/.test(lines[index]) &&
-        !/^\s*>\s?/.test(lines[index]) &&
+        !/^\s*(?:>|&gt;)\s?/.test(lines[index]) &&
         !/^(\s*)(---|\*\*\*|___)\s*$/.test(lines[index]) &&
         !/^\s*\|/.test(lines[index])
       ) {
@@ -222,6 +240,7 @@
     tab: 'lesson',
     noteId: null,
     noteText: '',
+    noteTagDraft: '',
     transcripts: new Map(),
     drafts: new Map(),
     live: new Map(),
@@ -229,6 +248,11 @@
     loads: new Map(),
     unread: new Set(),
     talkOpen: true,
+    railOpen: true,
+    topMenu: false,
+    fontMenu: false,
+    layout: null,
+    toolsSig: '',
     centerSig: '',
     railSig: '',
     topSig: '',
@@ -258,6 +282,43 @@
   const annotationsOf = (lessonId) =>
     S.snap ? S.snap.annotations.filter((item) => item.lessonId === lessonId) : [];
   const currentSession = () => (S.sessionId ? S.transcripts.get(S.sessionId) : null);
+
+  /* ------------------------------------------------------- template catalogs */
+
+  const teacherPresets = () =>
+    S.boot && Array.isArray(S.boot.teacherPresets) ? S.boot.teacherPresets : [];
+  const teacherCustom = () =>
+    S.snap && S.snap.teacher && Array.isArray(S.snap.teacher.custom) ? S.snap.teacher.custom : [];
+  const teacherEntries = () => [
+    ...teacherPresets().map((item) => ({ ...item, kind: 'preset' })),
+    ...teacherCustom().map((item) => ({ ...item, kind: 'custom', summary: '自定义风格' })),
+  ];
+  const activeTeacher = () => {
+    const selected = S.snap && S.snap.teacher ? S.snap.teacher.selected : '';
+    const entries = teacherEntries();
+    return entries.find((item) => item.id === selected) || entries[0] || null;
+  };
+  const noteTemplates = () =>
+    S.boot && Array.isArray(S.boot.noteTemplates) ? S.boot.noteTemplates : [];
+  const noteTemplateName = (id) => {
+    const found = noteTemplates().find((item) => item.id === id);
+    return found ? found.name : '';
+  };
+  const teacherOptionsHtml = () => {
+    const selected = S.snap && S.snap.teacher ? S.snap.teacher.selected : '';
+    const options = (items) =>
+      items
+        .map(
+          (item) =>
+            `<option value="${esc(item.id)}"${item.id === selected ? ' selected' : ''}>${esc(item.name)}</option>`,
+        )
+        .join('');
+    const presets = teacherPresets();
+    const custom = teacherCustom();
+    return `${presets.length ? `<optgroup label="预设">${options(presets)}</optgroup>` : ''}${
+      custom.length ? `<optgroup label="自定义">${options(custom)}</optgroup>` : ''
+    }`;
+  };
 
   function pickLesson() {
     const all = lessonsOf();
@@ -413,26 +474,202 @@
     }
   }
 
+  function preferredTalkOpen() {
+    return localStorage.getItem('wb.talkOpen') === '1';
+  }
+
+  function clampLayout(layout) {
+    const rail = Math.min(420, Math.max(200, Math.round(layout.rail)));
+    const overlay = window.innerWidth <= 1120;
+    const maxTalk = overlay
+      ? Math.max(300, Math.min(600, Math.round(window.innerWidth * 0.88)))
+      : Math.max(300, Math.min(600, window.innerWidth - rail - 380));
+    const talk = Math.min(maxTalk, Math.max(300, Math.round(layout.talk)));
+    return { rail, talk };
+  }
+
+  function readLayout() {
+    let saved = null;
+    try {
+      saved = JSON.parse(localStorage.getItem('wb.layout') || 'null');
+    } catch {
+      saved = null;
+    }
+    return clampLayout({
+      rail: (saved && saved.rail) || 248,
+      talk: (saved && saved.talk) || 372,
+    });
+  }
+
+  function applyLayout() {
+    const app = $('#app .app');
+    if (!app || !S.layout) return;
+    app.style.setProperty('--rail-w', S.layout.rail + 'px');
+    app.style.setProperty('--talk-w', S.layout.talk + 'px');
+  }
+
+  function setTalkOpen(open) {
+    S.talkOpen = Boolean(open);
+    localStorage.setItem('wb.talkOpen', S.talkOpen ? '1' : '0');
+    renderShell(false);
+  }
+
+  function setRailOpen(open) {
+    S.railOpen = Boolean(open);
+    S.topMenu = false;
+    localStorage.setItem('wb.railOpen', S.railOpen ? '1' : '0');
+    renderShell(false);
+  }
+
+  function setTopMenu(open) {
+    S.topMenu = Boolean(open);
+    updateTop();
+  }
+
+  function currentFontScale() {
+    const raw = Number(localStorage.getItem('wb.fontScale'));
+    return Number.isFinite(raw) && raw >= 0.85 && raw <= 1.3 ? Math.round(raw * 100) / 100 : 1;
+  }
+
+  function applyFontScale(scale = currentFontScale()) {
+    const frame = $('#lesson-frame');
+    const doc = frame && frame.contentDocument;
+    if (!doc) return;
+    try {
+      doc.documentElement.style.zoom = scale === 1 ? '' : String(scale);
+    } catch {
+      /* A missing document during navigation is not an error. */
+    }
+  }
+
+  function fontMenuHtml() {
+    const scale = currentFontScale();
+    return `<div class="menu-pop font-menu">
+      <div class="menu-label">课程字号</div>
+      <div class="font-row">
+        <button type="button" class="btn sm" data-act="font-step" data-step="-0.05" aria-label="减小课程字号" ${scale <= 0.85 ? 'disabled' : ''}>A−</button>
+        <span class="font-value">${Math.round(scale * 100)}%</span>
+        <button type="button" class="btn sm" data-act="font-step" data-step="0.05" aria-label="增大课程字号" ${scale >= 1.3 ? 'disabled' : ''}>A+</button>
+      </div>
+      <button type="button" class="menu-item" data-act="font-reset">恢复 100%</button>
+    </div>`;
+  }
+
+  function renderFontMenu() {
+    const root = $('#font-menu');
+    const button = $('#font-toggle');
+    if (button) button.setAttribute('aria-expanded', String(S.fontMenu));
+    if (root) root.innerHTML = S.fontMenu ? fontMenuHtml() : '';
+  }
+
+  function setFontScale(next) {
+    const scale = Math.min(1.3, Math.max(0.85, Math.round(next * 100) / 100));
+    localStorage.setItem('wb.fontScale', String(scale));
+    applyFontScale(scale);
+    renderFontMenu();
+  }
+
+  function stepFontScale(delta) {
+    setFontScale(currentFontScale() + delta);
+  }
+
+  function sendModeInterrupted(session) {
+    return Boolean(
+      session &&
+        session.interrupted &&
+        !session.running &&
+        !session.pending &&
+        !(session.permissions || []).length,
+    );
+  }
+
+  function applySendMode(continueMode) {
+    const send = $('#talk-send');
+    if (!send) return;
+    send.classList.toggle('continue', continueMode);
+    if (continueMode) {
+      send.innerHTML = `${icon('play')}<span class="label">继续</span>`;
+      send.title = '继续上次暂停的任务';
+      send.setAttribute('aria-label', '继续上次暂停的任务');
+    } else {
+      send.innerHTML = icon('send');
+      send.title = '发送（Enter）';
+      send.setAttribute('aria-label', '发送');
+    }
+  }
+
+  function syncSendMode() {
+    const session = currentSession();
+    const input = $('#talk-input');
+    if (!session || !input || input.disabled || S.sending) return;
+    if (session.running || session.pending || (session.permissions || []).length) return;
+    applySendMode(sendModeInterrupted(session) && !input.value.trim());
+  }
+
+  function bindResizers() {
+    $$('.resizer').forEach((handle) => {
+      handle.addEventListener('pointerdown', (event) => {
+        if (event.button !== 0) return;
+        event.preventDefault();
+        const kind = handle.dataset.resize;
+        const startX = event.clientX;
+        const start = { ...S.layout };
+        document.body.classList.add('resizing');
+        const move = (moveEvent) => {
+          const delta = moveEvent.clientX - startX;
+          S.layout = clampLayout({
+            rail: kind === 'rail' ? start.rail + delta : start.rail,
+            talk: kind === 'talk' ? start.talk - delta : start.talk,
+          });
+          applyLayout();
+        };
+        const stop = () => {
+          window.removeEventListener('pointermove', move);
+          window.removeEventListener('pointerup', stop);
+          document.body.classList.remove('resizing');
+          localStorage.setItem('wb.layout', JSON.stringify(S.layout));
+        };
+        window.addEventListener('pointermove', move);
+        window.addEventListener('pointerup', stop, { once: true });
+      });
+      handle.addEventListener('keydown', (event) => {
+        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+        const kind = handle.dataset.resize;
+        const step = event.shiftKey ? 48 : 16;
+        const delta = event.key === 'ArrowLeft' ? -step : step;
+        event.preventDefault();
+        S.layout = clampLayout({
+          ...S.layout,
+          [kind]: S.layout[kind] + (kind === 'talk' ? -delta : delta),
+        });
+        applyLayout();
+        localStorage.setItem('wb.layout', JSON.stringify(S.layout));
+      });
+    });
+  }
+
   function shellHtml() {
     return `
-      <div class="app${S.talkOpen ? '' : ' no-talk'}" data-ws="${esc(S.wsId)}">
+      <div class="app${S.talkOpen ? '' : ' no-talk'}${S.railOpen ? '' : ' rail-collapsed'}" data-ws="${esc(S.wsId)}">
         <header class="top" id="top"></header>
         <nav class="rail" id="rail" aria-label="课纲"></nav>
         <main class="center" id="center">
+          <div class="resizer rail-handle" data-resize="rail" role="separator" aria-orientation="vertical" tabindex="0" aria-label="调整课纲栏宽度" title="拖动调整课纲栏宽度"></div>
           <div class="center-head" id="center-head"></div>
           <div class="center-body" id="center-body"></div>
         </main>
         <aside class="talk" id="talk" aria-label="课程会话">
+          <div class="resizer talk-handle" data-resize="talk" role="separator" aria-orientation="vertical" tabindex="0" aria-label="调整会话栏宽度" title="拖动调整会话栏宽度"></div>
           <div class="talk-head" id="talk-head"></div>
           <div class="chat-scroll" id="talk-body" role="log" aria-live="polite"></div>
           <form class="composer" id="talk-form">
             <div class="box">
               <textarea id="talk-input" rows="2" placeholder="向这一课的老师追问…"></textarea>
               <div class="row">
-                <span class="hint" id="talk-hint">Enter 发送 · Shift+Enter 换行</span>
+                <div class="tools" id="talk-tools"></div>
                 <div class="actions">
-                  <button type="button" class="btn ghost sm hidden" id="talk-stop" data-act="cancel-turn">${icon('stop')}停止</button>
-                  <button type="submit" class="btn primary sm" id="talk-send">${icon('send')}发送</button>
+                  <button type="button" class="btn ghost sm icon hidden" id="talk-stop" data-act="cancel-turn" title="暂停这一轮（之后可继续）" aria-label="暂停这一轮">${icon('pause')}</button>
+                  <button type="submit" class="send" id="talk-send" aria-label="发送" title="发送（Enter）">${icon('send')}</button>
                 </div>
               </div>
             </div>
@@ -446,6 +683,7 @@
     const existing = $('#app .app');
     if (!force && existing && existing.dataset.ws === S.wsId) {
       existing.classList.toggle('no-talk', !S.talkOpen);
+      existing.classList.toggle('rail-collapsed', !S.railOpen);
       updateTop();
       updateRail();
       updateCenter();
@@ -454,6 +692,8 @@
     }
     host.innerHTML = shellHtml();
     bindComposer();
+    applyLayout();
+    bindResizers();
     updateTop();
     updateRail();
     updateCenter();
@@ -477,6 +717,7 @@
     input.addEventListener('input', () => {
       if (S.sessionId) S.drafts.set(S.sessionId, input.value);
       autoSize(input);
+      syncSendMode();
     });
   }
 
@@ -491,11 +732,50 @@
     const node = $('#top');
     if (!node || !S.snap) return;
     const summary = S.snap.summary;
-    const sig = `${S.wsId}|${S.snapKey}|${(S.boot && S.boot.workspaces ? S.boot.workspaces.map((w) => w.name).join(",") : '')}`;
+    const workspaces = (S.boot && S.boot.workspaces) || [];
+    const sig = [
+      S.wsId,
+      S.snapKey,
+      S.talkOpen ? 'talk' : '',
+      S.railOpen ? 'rail' : '',
+      S.topMenu ? 'menu' : '',
+      S.center,
+      workspaces.map((workspace) => workspace.id + ':' + workspace.name).join(','),
+    ].join('|');
     if (sig === S.topSig) return;
     S.topSig = sig;
-    const workspaces = (S.boot && S.boot.workspaces) || [];
+    const workspaceOptions = workspaces
+      .map(
+        (workspace) =>
+          `<option value="${esc(workspace.id)}"${workspace.id === S.wsId ? ' selected' : ''}>${esc(workspace.name)}</option>`,
+      )
+      .join('');
+    const menu = S.topMenu
+      ? `<div class="menu-pop" id="top-menu" role="menu">
+          ${
+            workspaces.length > 1
+              ? `<div class="menu-label">切换工作台</div>
+                <select class="field menu-select" id="ws-switch" aria-label="切换工作台">${workspaceOptions}</select>
+                <div class="menu-sep"></div>`
+              : ''
+          }
+          ${
+            S.snap.workspace.configured === false
+              ? `<button class="menu-item" data-act="open-setup">${icon('chat')}<span>配置会话（未完成）</span></button><div class="menu-sep"></div>`
+              : ''
+          }
+          <button class="menu-item${S.center === 'overview' ? ' on' : ''}" data-act="open-overview">${icon('book')}<span>概览</span></button>
+          <button class="menu-item${S.center === 'notes' || S.center === 'note' ? ' on' : ''}" data-act="open-notes">${icon('note')}<span>笔记</span><span class="menu-count">${summary.notes}</span></button>
+          <button class="menu-item" data-act="open-main">${icon('chat')}<span>主会话</span></button>
+          <div class="menu-sep"></div>
+          <button class="menu-item" data-act="open-picker" data-mode="create">${icon('plus')}<span>新建工作台</span></button>
+          <button class="menu-item" data-act="manage-ws">${icon('folder')}<span>管理工作台</span></button>
+          <div class="menu-sep"></div>
+          <button class="menu-item" data-act="show-rules">${icon('book')}<span>规则与目录</span></button>
+        </div>`
+      : '';
     node.innerHTML = `
+      <button class="btn sm ghost icon rail-toggle" data-act="toggle-rail" title="${S.railOpen ? '收起课纲栏' : '展开课纲栏'}" aria-expanded="${S.railOpen}">${icon('panel')}</button>
       <div class="ws-mark">学</div>
       <div style="min-width:0">
         <div class="ws-name">${esc(S.snap.workspace.name)}</div>
@@ -503,28 +783,17 @@
       </div>
       <div class="grow"></div>
       <span class="chip ok">已学 ${summary.done}/${summary.total} 课</span>
-      ${
-        workspaces.length > 1
-          ? `<select class="ws-switch" id="ws-switch" aria-label="切换工作台">
-              ${workspaces
-                .map(
-                  (workspace) =>
-                    `<option value="${esc(workspace.id)}"${workspace.id === S.wsId ? ' selected' : ''}>${esc(workspace.name)}</option>`,
-                )
-                .join('')}
-            </select>`
-          : ''
-      }
-      <button class="btn sm ghost" data-act="open-picker" data-mode="create" title="新建学习工作台">${icon('plus')}</button>
-      <button class="btn sm ghost" data-act="manage-ws" title="管理工作台目录">${icon('folder')}管理</button>
-      <button class="btn sm${S.center === 'overview' ? ' primary' : ''}" data-act="open-overview">${icon('book')}概览</button>
-      <button class="btn sm${S.center === 'notes' || S.center === 'note' ? ' primary' : ''}" data-act="open-notes">${icon('note')}笔记 ${S.snap.notes.length}</button>
-      <button class="btn sm" data-act="open-main">${icon('chat')}主会话</button>
+      <button class="btn sm ghost icon" data-act="toggle-talk" title="${S.talkOpen ? '收起会话栏' : '展开会话栏'}" aria-pressed="${S.talkOpen}">${icon(S.talkOpen ? 'x' : 'chat')}</button>
+      <div class="menu-wrap">
+        <button class="btn sm ghost icon" data-act="toggle-top-menu" title="更多功能" aria-expanded="${S.topMenu}" aria-haspopup="menu">${icon('menu')}</button>
+        ${menu}
+      </div>
     `;
     const select = $('#ws-switch');
     if (select) {
       select.addEventListener('change', () => {
-        S.talkOpen = window.innerWidth > 1120;
+        S.topMenu = false;
+        S.talkOpen = preferredTalkOpen();
         void openWorkspace(select.value);
       });
     }
@@ -574,22 +843,13 @@
                 .join('')
             : `<div class="hint-line" style="padding:8px 6px">还没有课纲。先在概览里让主会话写一份。</div>`
         }
-      </div>
-      <div class="rail-foot">
-        ${
-          S.snap.workspace.configured === false
-            ? `<button data-act="open-setup">${icon('chat')}配置会话（未完成）</button>`
-            : `<button data-act="open-main">${icon('chat')}主会话与全局配置</button>`
-        }
-        <button data-act="open-notes">${icon('note')}笔记<span class="count">${S.snap.notes.length}</span></button>
-        <button data-act="show-rules">${icon('dots')}规则与目录</button>
       </div>`;
   }
 
   /* ---------------------------------------------------------------- center */
 
   function centerSignature() {
-    return JSON.stringify([S.snapKey, S.center, S.lessonId, S.tab, S.noteId, S.talkOpen]);
+    return JSON.stringify([S.snapKey, S.center, S.lessonId, S.tab, S.noteId]);
   }
 
   function updateCenter() {
@@ -606,6 +866,10 @@
         <button class="btn sm" data-act="show-rules">${icon('book')}教学规则</button></div>
         <div class="objective">使命、课纲与资源都在这个目录里，随时可以改。</div>`;
       body.innerHTML = overviewHtml();
+      const teacherPick = $('#teacher-select', body);
+      if (teacherPick) {
+        teacherPick.addEventListener('change', () => void selectTeacher(teacherPick.value));
+      }
       return;
     }
 
@@ -614,6 +878,7 @@
         <button class="btn sm primary" data-act="open-notes-picker">${icon('plus')}提炼笔记</button></div>
         <div class="objective">按你选的课程范围，结合课程内容与批注，交给她在独立会话里完成。</div>`;
       body.innerHTML = S.center === 'note' ? noteHtml() : notesHtml();
+      if (S.center === 'note') bindNoteTags(body);
       return;
     }
 
@@ -634,12 +899,15 @@
         }</span>
         <span class="subtle" style="font-size:11.5px">约 ${lesson.minutes} 分钟</span>
         <div class="grow"></div>
+        <div class="font-wrap">
+          <button type="button" class="btn sm ghost font-btn" id="font-toggle" data-act="toggle-font-menu" title="课程字号" aria-expanded="${S.fontMenu}">Aa</button>
+          <div id="font-menu">${S.fontMenu ? fontMenuHtml() : ''}</div>
+        </div>
         ${
           lessonHasFile(lesson)
-            ? `<button class="btn sm ghost" data-act="regenerate-lesson" title="整节重写，会覆盖当前课程文件">${icon('refresh')}重新生成</button>`
+            ? `<button class="btn sm ghost icon" data-act="regenerate-lesson" title="整节重写，会覆盖当前课程文件" aria-label="重新生成这一课">${icon('refresh')}</button>`
             : ''
         }
-        <button class="btn sm ghost" data-act="toggle-talk">${icon('chat')}${S.talkOpen ? '收起会话' : '会话'}</button>
         <button class="btn sm" data-act="mark-lesson" data-status="${lesson.status === 'done' ? 'active' : 'done'}">
           ${icon('check')}${lesson.status === 'done' ? '标记未完成' : '标记完成'}
         </button>
@@ -659,7 +927,7 @@
     if (!lessonHasFile(lesson)) {
       body.classList.remove('flush');
       body.innerHTML = `<div class="empty">${icon('spark')}<h3>这一课还没有生成</h3>
-        <div>课程分支会话会读使命、课纲和前几课的学习记录，再写这节课的 HTML。</div>
+        <div>打开这一课不会自动开写。点下面的按钮，课程分支会话才会读使命、课纲和前几课的学习记录，再写这节课的 HTML。</div>
         <div class="actions">
           <button class="btn primary" data-act="start-lesson">${icon('play')}让老师开始这一课</button>
           <button class="btn" data-act="refresh-ws">${icon('refresh')}重新读取目录</button>
@@ -674,6 +942,11 @@
     body.innerHTML = `<div class="frame-wrap"><iframe id="lesson-frame" sandbox="allow-scripts allow-same-origin allow-popups allow-modals" title="${esc(
       lesson.title,
     )}" src="${src}"></iframe></div>`;
+    const frame = $('#lesson-frame');
+    if (frame) {
+      frame.addEventListener('load', () => applyFontScale());
+      applyFontScale();
+    }
   }
 
   function overviewHtml() {
@@ -682,6 +955,7 @@
     const hasLessons = summary.total > 0;
     const setupPending = S.snap.workspace.configured === false;
     const titleMissing = !setupPending && !S.snap.missionTitle;
+    const teacher = activeTeacher();
     return `<div class="pane">
       <div class="stat-grid">
         <div class="stat"><div class="k">已掌握</div><div class="v">${summary.done}<small> / ${summary.total} 课</small></div></div>
@@ -711,6 +985,33 @@
                 <button class="btn sm" style="margin-top:6px" data-act="refresh-ws">${icon('refresh')}重新读取</button>
               </div>`
             : ''
+        }
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h3>老师风格</h3>
+          ${
+            teacher
+              ? `<span class="chip ${teacher.kind === 'custom' ? 'live' : 'ok'}">${teacher.kind === 'custom' ? '自定义' : '预设'}</span>`
+              : ''
+          }
+          <div class="grow"></div>
+          <button class="btn sm ghost" data-act="teacher-new">${icon('plus')}新建模板</button>
+        </div>
+        ${
+          teacher
+            ? `<div class="teacher-controls">
+                <select class="field" id="teacher-select" aria-label="老师风格">${teacherOptionsHtml()}</select>
+                ${
+                  teacher.kind === 'custom'
+                    ? '<button class="btn sm" data-act="teacher-edit">编辑</button><button class="btn sm danger" data-act="teacher-delete">删除</button>'
+                    : ''
+                }
+              </div>
+              <div class="hint-line" style="margin-top:6px">${esc(teacher.summary || '')}</div>
+              <details class="teacher-preview"><summary>查看生效提示词</summary><pre>${esc(teacher.prompt || '')}</pre></details>
+              <div class="hint-line" style="margin-top:6px">影响新会话与下一轮的讲解、排版和对话语气；已生成的课件要重新生成才会换风格。</div>`
+            : '<div class="hint-line">风格模板尚未加载，刷新后重试。</div>'
         }
       </div>
 
@@ -765,8 +1066,8 @@
 
       <div class="card">
         <div class="card-head"><h3>目录与规则</h3><div class="grow"></div>
+          ${(S.snap.referenceFiles || []).includes('reference/视觉组件速查.html') ? `<button class="btn sm" data-act="show-components">${icon('book')}组件速查</button>` : ''}
           <button class="btn sm" data-act="copy-path">${icon('folder')}复制路径</button>
-          <button class="btn sm" data-act="show-rules">${icon('book')}查看规则</button>
         </div>
         <div class="prose mono" style="font-size:11.5px">${esc(S.snap.workspace.root)}</div>
         <div class="hint-line" style="margin-top:6px">规则文件：.workbench/rules/teach.md · 课纲：.workbench/curriculum.json · 课件：lessons/</div>
@@ -801,6 +1102,24 @@
     </div>`;
   }
 
+  function noteTagsHtml(note, limit) {
+    const tags = Array.isArray(note.tags) ? note.tags : [];
+    if (!tags.length) return '';
+    const shown = limit ? tags.slice(0, limit) : tags;
+    const rest = tags.length - shown.length;
+    return `<div class="note-tags">${shown
+      .map((tag) => `<span class="tag">${esc(tag)}</span>`)
+      .join('')}${rest > 0 ? `<span class="tag more">+${rest}</span>` : ''}</div>`;
+  }
+
+  function noteStatusChip(note) {
+    return note.status === 'ready'
+      ? '<span class="chip ok">已生成</span>'
+      : note.status === 'running'
+        ? '<span class="chip live">生成中</span>'
+        : '<span class="chip todo">未完成</span>';
+  }
+
   function notesHtml() {
     const items = S.snap.notes;
     if (!items.length) {
@@ -812,23 +1131,27 @@
       ${items
         .map((note) => {
           const scope = lessonNumberList(note.lessonIds);
-          const statusChip =
-            note.status === 'ready'
-              ? '<span class="chip ok">已生成</span>'
-              : note.status === 'running'
-                ? '<span class="chip live">生成中</span>'
-                : '<span class="chip todo">未完成</span>';
-          return `<button class="note-row" data-act="open-note" data-id="${esc(note.id)}">
-            <div style="color:var(--mcode-text-subtle)">${icon('note')}</div>
-            <div style="min-width:0;flex:1;text-align:left">
-              <div class="nt">${esc(note.title)}</div>
-              <div class="nm">${esc(scope)}${scope ? ' · ' : ''}${timeLabel(note.createdAt)}</div>
+          const template = noteTemplateName(note.templateId);
+          const busy = note.status === 'running';
+          return `<div class="note-row">
+            <button class="note-open" data-act="open-note" data-id="${esc(note.id)}">
+              <div style="color:var(--mcode-text-subtle)">${icon('note')}</div>
+              <div style="min-width:0;flex:1">
+                <div class="nt">${esc(note.title)}</div>
+                <div class="nm">${template ? esc(template) + ' · ' : ''}${esc(scope)}${scope ? ' · ' : ''}${timeLabel(note.createdAt)}</div>
+                ${noteTagsHtml(note, 3)}
+              </div>
+            </button>
+            ${noteStatusChip(note)}
+            <div class="note-actions">
+              <button class="btn sm ghost icon" data-act="rename-note" data-id="${esc(note.id)}" title="改标题" aria-label="重命名笔记">${icon('pencil')}</button>
+              <button class="btn sm ghost icon" data-act="regen-note" data-id="${esc(note.id)}" title="用同样的范围重新生成" aria-label="重新生成笔记"${busy ? ' disabled' : ''}>${icon('refresh')}</button>
+              <button class="btn sm ghost icon" data-act="delete-note" data-id="${esc(note.id)}" title="删除笔记与它的文件" aria-label="删除笔记"${busy ? ' disabled' : ''}>${icon('trash')}</button>
             </div>
-            ${statusChip}
-          </button>`;
+          </div>`;
         })
         .join('')}
-      <div class="hint-line" style="margin-top:12px">笔记写入 notes/*.md，可以继续编辑；再提炼时会重新生成一份。</div>
+      <div class="hint-line" style="margin-top:12px">笔记写入 notes/*.md，可以继续编辑；重新生成会覆盖同一份文件，标签由这次生成重写。</div>
     </div>`;
   }
 
@@ -837,13 +1160,37 @@
     if (!note) {
       return `<div class="empty">${icon('note')}<h3>笔记不存在</h3><div class="actions"><button class="btn" data-act="open-notes">返回笔记列表</button></div></div>`;
     }
+    const tags = Array.isArray(note.tags) ? note.tags : [];
+    const busy = note.status === 'running';
     return `<div class="pane">
-      <div class="row" style="margin-bottom:12px">
+      <div class="row" style="margin-bottom:10px">
         <button class="btn sm ghost" data-act="open-notes">${icon('left')}全部笔记</button>
+        ${
+          noteTemplateName(note.templateId)
+            ? `<span class="chip">${esc(noteTemplateName(note.templateId))}</span>`
+            : ''
+        }
+        ${noteStatusChip(note)}
         <div class="grow"></div>
         <span class="muted mono" style="font-size:11px">${esc(note.path)}</span>
+        <button class="btn sm ghost icon" data-act="rename-note" data-id="${esc(note.id)}" title="改标题" aria-label="重命名笔记">${icon('pencil')}</button>
+        <button class="btn sm ghost icon" data-act="regen-note" data-id="${esc(note.id)}" title="用同样的范围重新生成" aria-label="重新生成笔记"${busy ? ' disabled' : ''}>${icon('refresh')}</button>
+        <button class="btn sm ghost icon" data-act="delete-note" data-id="${esc(note.id)}" title="删除笔记与它的文件" aria-label="删除笔记"${busy ? ' disabled' : ''}>${icon('trash')}</button>
       </div>
-      <div class="md">${md(S.noteText)}</div>
+      <div class="tag-row">
+        ${tags
+          .map(
+            (tag) =>
+              `<span class="tag">${esc(tag)}<button class="tag-x" data-act="del-note-tag" data-tag="${esc(
+                tag,
+              )}" aria-label="移除标签 ${esc(tag)}">${icon('x')}</button></span>`,
+          )
+          .join('')}
+        <form class="tag-add" id="note-tag-form">
+          <input class="field tag-input" id="note-tag-input" maxlength="24" value="${esc(S.noteTagDraft)}" placeholder="加标签，回车确认" aria-label="新增标签" />
+        </form>
+      </div>
+      <div class="md note-md">${md(S.noteText)}</div>
     </div>`;
   }
 
@@ -851,6 +1198,16 @@
 
   const modelCatalog = () =>
     S.boot && S.boot.models && Array.isArray(S.boot.models.models) ? S.boot.models.models : [];
+  const modelLabel = (item) =>
+    String((item && (item.displayName || item.modelId)) || '').split(' · ')[0];
+  const EFFORT_LABELS = {
+    default: '默认',
+    low: '低',
+    medium: '中',
+    high: '高',
+    xhigh: '极高',
+    max: '最高',
+  };
   const fmtChars = (value) => (value >= 10000 ? (value / 1000).toFixed(1) + 'k' : String(value));
   const countTurns = (session) =>
     session && Array.isArray(session.messages)
@@ -861,7 +1218,23 @@
       ? session.messages.reduce((sum, message) => sum + String(message.text ?? '').length, 0)
       : 0;
 
-  async function switchModel(model) {
+  function selectionFor(item, level) {
+    if (!item) return null;
+    const selection = { providerId: item.providerId, modelId: item.modelId };
+    const current = currentSession() && currentSession().model;
+    const same = current && current.providerId === item.providerId && current.modelId === item.modelId;
+    const thinkingOnly =
+      (item.variants || []).includes('thinking') ||
+      Boolean(item.thinking && Array.isArray(item.thinking.efforts));
+    const variant = (same && current.variant) || (thinkingOnly ? 'thinking' : '');
+    if (variant) selection.variant = variant;
+    const efforts = item.thinking && Array.isArray(item.thinking.efforts) ? item.thinking.efforts : [];
+    const chosen = efforts.includes(level) ? level : item.thinking && item.thinking.default;
+    if (chosen && efforts.includes(chosen)) selection.thinking = { effort: chosen };
+    return selection;
+  }
+
+  async function switchModel(selection) {
     if (!S.sessionId) return;
     const url =
       '/api/ws/' +
@@ -870,7 +1243,7 @@
       encodeURIComponent(S.sessionId) +
       '/model';
     try {
-      const result = await api(url, { method: 'POST', body: { model } });
+      const result = await api(url, { method: 'POST', body: { model: selection } });
       const known = S.transcripts.get(S.sessionId);
       if (known && result && result.session) {
         known.model = result.session.model;
@@ -879,10 +1252,12 @@
       }
       updateTalk();
       const option = modelCatalog().find(
-        (item) => item.providerId === model.providerId && item.modelId === model.modelId,
+        (item) =>
+          item.providerId === selection.providerId && item.modelId === selection.modelId,
       );
-      toast('已切到 ' + ((option && option.displayName) || model.modelId) + '，下一轮生效');
+      toast('已切到 ' + ((option && option.displayName) || selection.modelId) + '，下一轮生效');
     } catch (error) {
+      S.toolsSig = '';
       toast(errorText(error), 'error');
       updateTalk();
     }
@@ -897,10 +1272,15 @@
 
     if (!S.sessionId) {
       head.innerHTML = `<div><div class="t">会话</div><div class="s">选一节课开始</div></div>`;
-      body.innerHTML = `<div class="empty" style="margin:30px auto">${icon('chat')}<h3>还没有会话</h3><div>点左侧任意一节课，她会带着使命和课纲开始备课。</div></div>`;
+      body.innerHTML = `<div class="empty" style="margin:30px auto">${icon('chat')}<h3>还没有会话</h3><div>点左侧任意一节课开始阅读；需要备课时，在课程页点「开始这一课」。</div></div>`;
       input.disabled = true;
       input.placeholder = '先选一节课';
-      $('#talk-send').disabled = true;
+      const tools = $('#talk-tools');
+      if (tools) tools.innerHTML = '';
+      S.toolsSig = '';
+      const send = $('#talk-send');
+      send.disabled = true;
+      send.title = '先选一节课';
       return;
     }
 
@@ -913,6 +1293,20 @@
     const running = session && (session.running || S.live.get(S.sessionId));
     const catalog = modelCatalog();
     const currentModel = (session && session.model) || (S.boot.models && S.boot.models.default) || null;
+    const currentItem = currentModel
+      ? catalog.find(
+          (entry) =>
+            entry.providerId === currentModel.providerId && entry.modelId === currentModel.modelId,
+        ) || null
+      : null;
+    const efforts =
+      currentItem && currentItem.thinking && Array.isArray(currentItem.thinking.efforts)
+        ? currentItem.thinking.efforts
+        : [];
+    const savedEffort = currentModel && currentModel.thinking && currentModel.thinking.effort;
+    const effort = efforts.includes(savedEffort)
+      ? savedEffort
+      : (currentItem && currentItem.thinking && currentItem.thinking.default) || efforts[0] || '';
     const modelOptions =
       catalog.length && currentModel
         ? catalog
@@ -920,16 +1314,22 @@
               const value = item.providerId + '|' + item.modelId;
               const selected =
                 currentModel.providerId === item.providerId && currentModel.modelId === item.modelId;
-              return '<option value="' + esc(value) + '"' + (selected ? ' selected' : '') + '>' + esc(item.displayName || item.modelId) + '</option>';
+              return '<option value="' + esc(value) + '"' + (selected ? ' selected' : '') + '>' + esc(modelLabel(item)) + '</option>';
             })
             .join('')
         : '';
+    const effortOptions = efforts
+      .map(
+        (level) =>
+          '<option value="' + esc(level) + '"' + (level === effort ? ' selected' : '') + '>' + esc(EFFORT_LABELS[level] || level) + '</option>',
+      )
+      .join('');
     const turns = session && typeof session.turns === 'number' ? session.turns : countTurns(session);
     const chars = session && typeof session.chars === 'number' ? session.chars : countChars(session);
     head.innerHTML = `
       <div style="min-width:0">
         <div class="t">${esc(title)}</div>
-        <div class="s">${
+        <div class="s" title="约 ${fmtChars(chars)} 字；上下文与压缩由 MCode 会话管理">${
           isSetup
             ? '前置配置 · 只搭环境，不产出课程与课纲'
             : isMain
@@ -937,29 +1337,46 @@
               : isNote
                 ? '独立提炼会话 · 只读课程与批注'
                 : '分支会话 · 只改这一课'
-        }${running ? ' · 正在生成' : ''}</div>
-        <div class="talk-meta">
-          ${
-            modelOptions
-              ? '<select id="model-pick" class="model-pick" title="切换模型（下一轮生效）" ' + (running ? 'disabled' : '') + '>' + modelOptions + '</select>'
-              : ''
-          }
-          <span class="talk-stat" title="应用里保存的对话量；上下文与压缩由 MCode 会话管理">${turns} 轮 · 约 ${fmtChars(chars)} 字</span>
-        </div>
-      </div>
-      <div class="grow"></div>
-      ${
-        !isSetup && !isMain && !isNote
-          ? '<button class="btn sm ghost" data-act="renew-lesson" title="新建追问会话，带上本课上下文与上次结论">新开追问</button>'
-          : ''
+        }${running ? ' · 正在生成' : ''}${turns ? ' · ' + turns + ' 轮' : ''}</div>
+      </div>`;
+    const tools = $('#talk-tools');
+    const toolsSig = [
+      session.id,
+      currentModel ? currentModel.providerId + '|' + currentModel.modelId : '',
+      effort,
+      running ? '1' : '0',
+      isSetup ? 's' : isMain ? 'm' : isNote ? 'n' : 'l',
+    ].join('~');
+    if (tools && toolsSig !== S.toolsSig) {
+      S.toolsSig = toolsSig;
+      tools.innerHTML =
+        (!isSetup && !isMain && !isNote
+          ? '<button type="button" class="btn ghost sm icon" data-act="renew-lesson" title="新开追问：带上本课上下文与上次结论">' + icon('plus') + '</button>'
+          : '') +
+        (modelOptions
+          ? '<select id="model-pick" class="pick" title="切换模型（下一轮生效）' + (currentItem ? '：' + esc(currentItem.displayName) : '') + '" ' + (running ? 'disabled' : '') + '>' + modelOptions + '</select>'
+          : '') +
+        (effortOptions
+          ? '<select id="effort-pick" class="pick effort" title="思考强度（下一轮生效）" ' + (running ? 'disabled' : '') + '>' + effortOptions + '</select>'
+          : '');
+      const modelPick = tools.querySelector('#model-pick');
+      if (modelPick) {
+        modelPick.addEventListener('change', () => {
+          const parts = modelPick.value.split('|');
+          const nextItem = catalog.find(
+            (entry) => entry.providerId === parts[0] && entry.modelId === parts[1],
+          );
+          const selection = selectionFor(nextItem, effort);
+          if (selection) void switchModel(selection);
+        });
       }
-      <button class="btn sm ghost" data-act="toggle-talk" title="${S.talkOpen ? '收起' : '展开'}会话">${icon(S.talkOpen ? 'x' : 'chat')}</button>`;
-    const pick = head.querySelector('#model-pick');
-    if (pick) {
-      pick.addEventListener('change', () => {
-        const parts = pick.value.split('|');
-        void switchModel({ providerId: parts[0], modelId: parts[1] });
-      });
+      const effortPick = tools.querySelector('#effort-pick');
+      if (effortPick) {
+        effortPick.addEventListener('change', () => {
+          const selection = selectionFor(currentItem, effortPick.value);
+          if (selection) void switchModel(selection);
+        });
+      }
     }
 
     const draft = S.drafts.get(S.sessionId);
@@ -971,12 +1388,15 @@
       session && (session.pending || (session.permissions || []).length),
     );
     const notStarted = Boolean(session && !(session.messages || []).length && !session.running);
+    const interrupted = sendModeInterrupted(session);
     input.disabled = !session || notStarted;
     input.placeholder = notStarted
       ? '先让老师开始'
       : hasPending
         ? '先回答上面的问题…'
-        : isSetup
+        : interrupted
+          ? '这一轮已暂停，点「继续」接着做，或输入新的要求…'
+          : isSetup
           ? '和老师讨论你想从这个目录学到什么…'
           : isMain
             ? '和主会话讨论使命、课纲或全局设置…'
@@ -985,17 +1405,26 @@
               : lesson
                 ? `追问第 ${lesson.no} 课…`
                 : '追问…';
-    $('#talk-send').disabled =
-      !session || notStarted || S.sending || Boolean(session.running) || hasPending;
-    $('#talk-hint').textContent = S.sending
+    const send = $('#talk-send');
+    send.disabled = !session || notStarted || S.sending || Boolean(session.running) || hasPending;
+    send.title = S.sending
       ? '正在发送…'
       : notStarted
         ? '这一课还没有开始'
         : session.running
           ? '正在生成 · 可随时停止'
           : hasPending
-            ? '回答上面的问题后继续'
-            : 'Enter 发送 · Shift+Enter 换行';
+            ? '先回答上面的问题'
+            : '发送（Enter）';
+    send.setAttribute('aria-label', send.title);
+    const idle = Boolean(session && !session.running && !notStarted && !hasPending && !S.sending);
+    if (idle) {
+      applySendMode(interrupted && !input.value.trim());
+    } else {
+      send.classList.remove('continue');
+      send.innerHTML = icon('send');
+      send.setAttribute('aria-label', send.title);
+    }
     $('#talk-stop').classList.toggle('hidden', !running);
 
     if (!session) {
@@ -1032,22 +1461,28 @@
 
     const live = S.live.get(sid);
     if (live) {
-      parts.push(`<div class="msg assistant" id="live-msg">
-        <div class="who">${icon('spark')}老师</div>
+      parts.push(`<div class="msg assistant live" id="live-msg">
+        <div class="who">${icon('spark')}老师<span class="live-dot" aria-hidden="true"></span></div>
         <div class="bubble" id="live-text">${md(live)}</div>
       </div>`);
     } else if (session.running) {
-      parts.push(`<div class="msg assistant" id="live-msg">
-        <div class="who">${icon('spark')}老师</div>
+      parts.push(`<div class="msg assistant live" id="live-msg">
+        <div class="who">${icon('spark')}老师<span class="live-dot" aria-hidden="true"></span></div>
         <div class="bubble"><span class="pending-dots">思考中</span></div>
       </div>`);
     }
 
-    const tools = S.tools.get(sid) || [];
-    for (const tool of tools.slice(-3)) {
-      parts.push(
-        `<div class="tool-line">${icon(tool.ok ? 'check' : 'x')}<span>${tool.phase === 'start' ? '调用' : '完成'}</span><span class="mono">${esc(tool.name)}</span></div>`,
-      );
+    const tools = (S.tools.get(sid) || []).slice(-3);
+    if (tools.length) {
+      parts.push(`<div class="tool-stack">
+        <div class="tool-stack-head">工具调用</div>
+        ${tools
+          .map((tool) => {
+            const state = tool.phase === 'start' ? 'start' : tool.ok ? 'ok' : 'fail';
+            return `<div class="tool-line ${state}">${icon(state === 'start' ? 'dots' : tool.ok ? 'check' : 'x')}<span class="tool-name mono" title="${esc(tool.name)}">${esc(tool.name)}</span><span class="tool-phase">${state === 'start' ? '调用中' : tool.ok ? '完成' : '失败'}</span></div>`;
+          })
+          .join('')}
+      </div>`);
     }
 
     for (const permission of session.permissions || []) {
@@ -1079,33 +1514,41 @@
   }
 
   function messageHtml(message, sessionKind) {
-    if (message.kind === 'seed' || message.kind === 'task' || message.kind === 'rewrite') {
+    if (message.kind === 'seed' || message.kind === 'task' || message.kind === 'rewrite' || message.kind === 'continue') {
       const label =
         message.kind === 'task'
           ? '已交给主会话：生成课纲'
           : message.kind === 'rewrite'
             ? '已让老师整节重写这一课'
-            : sessionKind === 'setup'
+            : message.kind === 'continue'
+              ? '继续上次暂停的任务'
+              : sessionKind === 'setup'
             ? '已把目录与规则交给配置会话'
             : sessionKind === 'note'
               ? '已把课程与批注交给提炼会话'
               : sessionKind === 'main'
                 ? '已把工作台的规则与现状交给主会话'
                 : '已把这一课的上下文交给老师';
-      return `<div class="msg system"><div class="bubble"><details><summary>${label}</summary><pre style="white-space:pre-wrap;margin:6px 0 0;font-size:11px">${esc(
-        message.text,
-      )}</pre></details></div></div>`;
+      return `<div class="msg system handoff"><div class="bubble">
+        <details>
+          <summary><span class="handoff-label">${label}</span><span class="chev">›</span></summary>
+          <pre class="handoff-pre">${esc(message.text)}</pre>
+        </details>
+      </div></div>`;
     }
+    const at = message.at
+      ? `<span class="at" title="${esc(timeLabel(message.at))}">${clockLabel(message.at)}</span>`
+      : '';
     if (message.role === 'system') {
       return `<div class="msg system${message.kind === 'error' ? ' error' : ''}"><div class="bubble">${esc(message.text)}</div></div>`;
     }
     if (message.role === 'user') {
-      return `<div class="msg user"><div class="who">你</div><div class="bubble">${esc(message.text)}</div></div>`;
+      return `<div class="msg user"><div class="who">你${at}</div><div class="bubble">${esc(message.text)}</div></div>`;
     }
     const clean = String(message.text || '')
       .replace(/<deliver-assets>[\s\S]*?<\/deliver-assets>/gi, '')
       .trim();
-    return `<div class="msg assistant"><div class="who">${icon('spark')}老师</div><div class="bubble">${md(
+    return `<div class="msg assistant"><div class="who">${icon('spark')}老师${at}</div><div class="bubble">${md(
       clean,
     )}</div></div>`;
   }
@@ -1167,6 +1610,7 @@
     S.center = 'lesson';
     S.tab = 'lesson';
     S.centerSig = '';
+    S.fontMenu = false;
     S.talkError = '';
     localStorage.setItem(`wb.lesson.${S.wsId}`, lessonId);
     updateCenter();
@@ -1215,8 +1659,7 @@
       S.centerSig = '';
       await refreshSnapshot();
       if (result && result.sessionId) {
-        S.talkOpen = true;
-        renderShell(false);
+        setTalkOpen(true);
         await openSession(result.sessionId);
       }
       toast('已新开追问，这一课的上下文重新带上');
@@ -1234,9 +1677,8 @@
         '/api/ws/' + encodeURIComponent(S.wsId) + '/lessons/' + encodeURIComponent(lesson.id) + '/regenerate',
         { method: 'POST', body: {} },
       );
-      S.talkOpen = true;
       S.centerSig = '';
-      renderShell(false);
+      setTalkOpen(true);
       if (result && result.sessionId) await openSession(result.sessionId);
       await refreshSnapshot();
       toast('正在整节重写这一课');
@@ -1265,6 +1707,11 @@
     const input = $('#talk-input');
     if (!input || !S.sessionId || S.sending) return;
     const text = input.value.trim();
+    const session = currentSession();
+    if (!text && sendModeInterrupted(session)) {
+      void continueTurn();
+      return;
+    }
     if (!text) return;
     const sid = S.sessionId;
     S.sending = true;
@@ -1357,9 +1804,34 @@
         `/api/ws/${encodeURIComponent(S.wsId)}/sessions/${encodeURIComponent(session.id)}/cancel`,
         { method: 'POST', body: {} },
       );
-      toast('已请求停止这一轮');
+      toast('已请求暂停这一轮，稍后可点「继续」');
     } catch (error) {
       toast(errorText(error), 'error');
+    }
+  }
+
+  async function continueTurn() {
+    if (!S.sessionId || S.sending) return;
+    const sid = S.sessionId;
+    S.sending = true;
+    try {
+      await api(`/api/ws/${encodeURIComponent(S.wsId)}/sessions/${encodeURIComponent(sid)}/continue`, {
+        method: 'POST',
+        body: {},
+      });
+      const known = S.transcripts.get(sid);
+      if (known) {
+        known.interrupted = false;
+        known.running = true;
+      }
+      S.live.delete(sid);
+      updateTalk();
+      toast('已继续上次暂停的任务');
+    } catch (error) {
+      toast(errorText(error), 'error');
+    } finally {
+      S.sending = false;
+      updateTalk();
     }
   }
 
@@ -1371,8 +1843,7 @@
         body: {},
       });
       if (result && result.sessionId) {
-        S.talkOpen = true;
-        renderShell(false);
+        setTalkOpen(true);
         await openSession(result.sessionId);
         toast('已打开主会话（右侧栏）');
       }
@@ -1392,8 +1863,7 @@
         method: 'POST',
         body: {},
       });
-      S.talkOpen = true;
-      renderShell(false);
+      setTalkOpen(true);
       if (result && result.sessionId) await openSession(result.sessionId);
       toast('主会话正在写课纲，完成后课纲会自动出现');
     } catch (error) {
@@ -1427,6 +1897,102 @@
     updateTalk();
   }
 
+  async function reloadTeacherView() {
+    setSnapshot(await api(`/api/ws/${encodeURIComponent(S.wsId)}`));
+    S.centerSig = '';
+    updateCenter();
+    updateTop();
+    updateRail();
+  }
+
+  async function selectTeacher(id) {
+    if (!id) return;
+    try {
+      await api(`/api/ws/${encodeURIComponent(S.wsId)}/teacher`, {
+        method: 'POST',
+        body: { action: 'select', id },
+      });
+      await reloadTeacherView();
+      toast('老师风格已切换，下一轮生效');
+    } catch (error) {
+      toast(errorText(error), 'error');
+    }
+  }
+
+  function teacherEditor(entry) {
+    const custom = Boolean(entry && entry.kind === 'custom');
+    const base = entry || activeTeacher();
+    const name = custom ? entry.name : '我的风格';
+    const prompt = base && base.prompt ? base.prompt : '';
+    openModal({
+      title: custom ? '编辑老师风格' : '新建老师风格',
+      wide: true,
+      body: `<div class="form-label">模板名称</div>
+        <input class="field" id="teacher-name" maxlength="24" value="${esc(name)}" />
+        <div class="form-label">风格提示词</div>
+        <textarea class="field note-input" id="teacher-prompt" maxlength="2000" style="min-height:180px">${esc(prompt)}</textarea>
+        <div class="hint-line">只影响讲解、排版与对话语气，不会改教学契约、会话边界和写权限。与契约冲突时以契约为准。</div>`,
+      footer: `<div class="left"><button class="btn ghost" data-act="close-modal">取消</button></div>
+        <button class="btn primary" data-act="teacher-save" data-id="${custom ? esc(entry.id) : ''}">${custom ? '保存' : '创建并启用'}</button>`,
+    });
+  }
+
+  async function saveTeacher(button) {
+    const name = $('#teacher-name') ? $('#teacher-name').value.trim() : '';
+    const prompt = $('#teacher-prompt') ? $('#teacher-prompt').value.trim() : '';
+    if (!name || !prompt) {
+      toast('模板名称和提示词都要填', 'error');
+      return;
+    }
+    const id = button && button.dataset ? button.dataset.id : '';
+    const label = id ? '保存' : '创建并启用';
+    if (button) {
+      button.disabled = true;
+      button.textContent = '保存中…';
+    }
+    try {
+      await api(`/api/ws/${encodeURIComponent(S.wsId)}/teacher`, {
+        method: 'POST',
+        body: id ? { action: 'update', id, name, prompt } : { action: 'create', name, prompt },
+      });
+      closeModal();
+      await reloadTeacherView();
+      toast(id ? '老师风格已更新' : '新模板已创建并启用');
+    } catch (error) {
+      if (button) {
+        button.disabled = false;
+        button.textContent = label;
+      }
+      toast(errorText(error), 'error');
+    }
+  }
+
+  function confirmTeacherDelete() {
+    const entry = activeTeacher();
+    if (!entry || entry.kind !== 'custom') return;
+    openModal({
+      title: '删除老师风格',
+      body: `<div>删除自定义模板「${esc(entry.name)}」。如果它正在生效，会回到「平衡讲解」。</div>`,
+      footer: `<div class="left"><button class="btn ghost" data-act="close-modal">取消</button></div>
+        <button class="btn danger" data-act="teacher-delete-confirm" data-id="${esc(entry.id)}">删除</button>`,
+    });
+  }
+
+  async function deleteTeacher(id) {
+    if (!id) return;
+    try {
+      await api(`/api/ws/${encodeURIComponent(S.wsId)}/teacher`, {
+        method: 'POST',
+        body: { action: 'delete', id },
+      });
+      closeModal();
+      await reloadTeacherView();
+      toast('已删除自定义风格');
+    } catch (error) {
+      toast(errorText(error), 'error');
+    }
+  }
+
   async function markLesson(status) {
     if (!S.lessonId) return;
     try {
@@ -1452,8 +2018,7 @@
         S.center = 'notes';
         S.centerSig = '';
         updateCenter();
-        S.talkOpen = true;
-        renderShell(false);
+        setTalkOpen(true);
         await openSession(note.sessionId);
         toast(note.status === 'running' ? '这份笔记还在生成，下面是提炼会话' : '这份笔记没写成功，可以在会话里追问');
       }
@@ -1469,6 +2034,175 @@
       S.centerSig = '';
       updateCenter();
       if (note.sessionId) await openSession(note.sessionId);
+    } catch (error) {
+      toast(errorText(error), 'error');
+    }
+  }
+
+  function bindNoteTags(root) {
+    const form = $('#note-tag-form', root);
+    if (!form) return;
+    const box = $('#note-tag-input', root);
+    if (box) {
+      box.addEventListener('input', () => {
+        // Kept on S so an SSE refresh does not wipe half-typed tags.
+        S.noteTagDraft = box.value;
+      });
+    }
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const input = $('#note-tag-input', root);
+      void addNoteTag(input ? input.value : '');
+    });
+  }
+
+  const noteEndpoint = (noteId) =>
+    `/api/ws/${encodeURIComponent(S.wsId)}/notes/${encodeURIComponent(noteId)}`;
+
+  async function saveNoteTags(tags) {
+    const note = S.snap.notes.find((item) => item.id === S.noteId);
+    if (!note) return;
+    try {
+      await api(noteEndpoint(note.id), { method: 'POST', body: { action: 'tags', tags } });
+      await refreshSnapshot();
+      toast('标签已更新');
+      return true;
+    } catch (error) {
+      toast(errorText(error), 'error');
+      return false;
+    }
+  }
+
+  async function addNoteTag(value) {
+    const note = S.snap.notes.find((item) => item.id === S.noteId);
+    if (!note) return;
+    const tag = String(value ?? '')
+      .trim()
+      .replace(/^#+/, '')
+      .trim()
+      .slice(0, 24);
+    if (!tag) return;
+    const tags = Array.isArray(note.tags) ? note.tags.slice() : [];
+    if (tags.includes(tag)) {
+      toast('这个标签已经有了');
+      return;
+    }
+    if (tags.length >= 6) {
+      toast('标签最多 6 个，先删一个');
+      return;
+    }
+    tags.push(tag);
+    if (await saveNoteTags(tags)) S.noteTagDraft = '';
+  }
+
+  async function removeNoteTag(tag) {
+    const note = S.snap.notes.find((item) => item.id === S.noteId);
+    if (!note) return;
+    void saveNoteTags((note.tags || []).filter((item) => item !== tag));
+  }
+
+  function renameNote(noteId) {
+    const note = S.snap.notes.find((item) => item.id === noteId);
+    if (!note) return;
+    openModal({
+      title: '重命名笔记',
+      body: `<div class="form-label">标题</div>
+        <input class="field" id="rename-title" maxlength="80" value="${esc(note.title)}" />
+        <div class="hint-line">只改标题和正文里的第一个标题，文件名 <span class="mono">${esc(
+          note.path,
+        )}</span> 不动。</div>`,
+      footer: `<div class="left"><button class="btn ghost" data-act="close-modal">取消</button></div>
+        <button class="btn primary" data-act="rename-note-confirm" data-id="${esc(note.id)}">保存</button>`,
+      onMount: (root) => {
+        const input = $('#rename-title', root);
+        if (input) {
+          input.focus();
+          input.select();
+        }
+      },
+    });
+  }
+
+  async function renameNoteConfirm(noteId) {
+    const input = $('#rename-title');
+    const title = input ? input.value.trim() : '';
+    if (!title) {
+      toast('标题不能为空', 'error');
+      return;
+    }
+    try {
+      await api(noteEndpoint(noteId), { method: 'POST', body: { action: 'rename', title } });
+      closeModal();
+      const keep = S.center === 'note' && S.noteId === noteId;
+      await refreshSnapshot();
+      if (keep) await openNote(noteId);
+      toast('标题已更新');
+    } catch (error) {
+      toast(errorText(error), 'error');
+    }
+  }
+
+  function regenNote(noteId) {
+    const note = S.snap.notes.find((item) => item.id === noteId);
+    if (!note) return;
+    openModal({
+      title: '重新生成笔记',
+      body: `<div>用同样的范围（${esc(lessonNumberList(note.lessonIds))}）和同样的模板重跑一遍，覆盖 <span class="mono">${esc(
+        note.path,
+      )}</span>。标签会由这次生成重写。</div>
+        <div class="form-label" style="margin-top:10px">这次想改什么（可选）</div>
+        <textarea class="field" id="regen-request" rows="3" maxlength="600" placeholder="例如：多留代码片段；只留考点，压到 300 字"></textarea>
+        <div class="hint-line">不填就按原模板重写一遍。</div>`,
+      footer: `<div class="left"><button class="btn ghost" data-act="close-modal">取消</button></div>
+        <button class="btn primary" data-act="regen-note-confirm" data-id="${esc(note.id)}">开始重新生成</button>`,
+    });
+  }
+
+  async function regenNoteConfirm(noteId) {
+    const input = $('#regen-request');
+    const request = input ? input.value.trim() : '';
+    try {
+      const result = await api(noteEndpoint(noteId), {
+        method: 'POST',
+        body: { action: 'regenerate', request },
+      });
+      closeModal();
+      S.center = 'notes';
+      S.noteId = null;
+      S.centerSig = '';
+      setTalkOpen(true);
+      await refreshSnapshot();
+      if (result && result.sessionId) await openSession(result.sessionId);
+      toast('已开始重新生成，完成后点开这份笔记');
+    } catch (error) {
+      toast(errorText(error), 'error');
+    }
+  }
+
+  function deleteNote(noteId) {
+    const note = S.snap.notes.find((item) => item.id === noteId);
+    if (!note) return;
+    openModal({
+      title: '删除笔记',
+      body: `<div>删除「${esc(note.title)}」，同时删掉文件 <span class="mono">${esc(
+        note.path,
+      )}</span>。课程、批注与会话记录不动，删掉后不能恢复。</div>`,
+      footer: `<div class="left"><button class="btn ghost" data-act="close-modal">取消</button></div>
+        <button class="btn danger" data-act="delete-note-confirm" data-id="${esc(note.id)}">删除</button>`,
+    });
+  }
+
+  async function deleteNoteConfirm(noteId) {
+    try {
+      const result = await api(noteEndpoint(noteId), { method: 'POST', body: { action: 'delete' } });
+      closeModal();
+      S.noteId = null;
+      S.center = 'notes';
+      S.centerSig = '';
+      if (result && result.snapshot) setSnapshot(result.snapshot);
+      updateRail();
+      updateCenter();
+      toast('已删除笔记');
     } catch (error) {
       toast(errorText(error), 'error');
     }
@@ -1687,7 +2421,7 @@
       });
       closeModal();
       S.boot = await api('/api/bootstrap');
-      S.talkOpen = window.innerWidth > 1120;
+      S.talkOpen = preferredTalkOpen();
       await openWorkspace(result.workspace.id);
       toast(result.existing ? '这个目录已经是学习工作台' : '工作台已创建，老师开始配置');
     } catch (error) {
@@ -1718,7 +2452,7 @@
       });
       closeModal();
       S.boot = await api('/api/bootstrap');
-      S.talkOpen = window.innerWidth > 1120;
+      S.talkOpen = preferredTalkOpen();
       await openWorkspace(result.workspace.id);
       toast('已导入');
     } catch (error) {
@@ -1993,6 +2727,8 @@
       selected: new Set(lessons.map((lesson) => lesson.id)),
       title: '',
       titleTouched: false,
+      template: (noteTemplates()[0] && noteTemplates()[0].id) || 'essence',
+      request: '',
     };
     const render = () => {
       const selectedLessons = lessons.filter((lesson) => state.selected.has(lesson.id));
@@ -2000,6 +2736,8 @@
       if (!state.titleTouched) {
         state.title = `${lessonNumberList(Array.from(state.selected))}笔记`;
       }
+      const currentTemplate =
+        noteTemplates().find((item) => item.id === state.template) || noteTemplates()[0];
       const body = `
         <div class="form-label">范围</div>
         ${
@@ -2025,8 +2763,24 @@
             })
             .join('')
         }
+        ${
+          noteTemplates().length
+            ? `<div class="form-label" style="margin-top:6px">笔记模板</div>
+              <select class="field" id="note-template">${noteTemplates()
+                .map(
+                  (item) =>
+                    `<option value="${esc(item.id)}"${item.id === state.template ? ' selected' : ''}>${esc(item.name)}</option>`,
+                )
+                .join('')}</select>
+              <div class="hint-line" id="note-template-hint">${esc(currentTemplate ? currentTemplate.summary : '')}</div>`
+            : ''
+        }
         <div class="form-label" style="margin-top:6px">笔记标题</div>
         <input class="field" id="note-title" value="${esc(state.title)}" />
+        <div class="form-label" style="margin-top:6px">微调提示（可选）</div>
+        <textarea class="field" id="note-request" rows="2" maxlength="600" placeholder="不填就按模板默认结构写">${esc(
+          state.request,
+        )}</textarea>
         <div class="hint-line">会带上你选中的 ${
           selectedLessons.length
         } 节课的课程内容与 ${annotationCount} 条批注，在独立会话里写成 <span class="mono">notes/*.md</span>。</div>`;
@@ -2046,11 +2800,26 @@
               render();
             });
           });
+          const templatePick = $('#note-template', root);
+          if (templatePick) {
+            templatePick.addEventListener('change', () => {
+              state.template = templatePick.value;
+              const hint = $('#note-template-hint', root);
+              const found = noteTemplates().find((item) => item.id === state.template);
+              if (hint) hint.textContent = found ? found.summary : '';
+            });
+          }
           const title = $('#note-title', root);
           if (title) {
             title.addEventListener('input', () => {
               state.title = title.value;
               state.titleTouched = true;
+            });
+          }
+          const request = $('#note-request', root);
+          if (request) {
+            request.addEventListener('input', () => {
+              state.request = request.value;
             });
           }
         },
@@ -2069,13 +2838,12 @@
     try {
       const result = await api(`/api/ws/${encodeURIComponent(S.wsId)}/notes`, {
         method: 'POST',
-        body: { lessonIds, title },
+        body: { lessonIds, title, templateId: state.template, request: state.request || '' },
       });
       closeModal();
       S.center = 'notes';
       S.centerSig = '';
-      S.talkOpen = true;
-      renderShell(false);
+      setTalkOpen(true);
       await refreshSnapshot();
       if (result && result.sessionId) await openSession(result.sessionId);
       toast('已开一个独立会话提炼笔记');
@@ -2316,8 +3084,7 @@
       const prefix = '关于「' + quote + '」：';
       const apply = () => {
         if (!S.sessionId) return;
-        S.talkOpen = true;
-        renderShell(false);
+        setTalkOpen(true);
         S.drafts.set(S.sessionId, prefix);
         const input = $('#talk-input');
         if (!input) return;
@@ -2384,7 +3151,7 @@
     'manage-ws': () => openManage('list'),
     'manage-open': (node) => {
       closeModal();
-      S.talkOpen = window.innerWidth > 1120;
+      S.talkOpen = preferredTalkOpen();
       void openWorkspace(node.dataset.id);
     },
     'manage-clean': (node) => {
@@ -2400,7 +3167,7 @@
     'manage-clean-confirm': () => void confirmClean(),
     'manage-remove': (node) => confirmRemove(node.dataset.id),
     'manage-remove-confirm': (node) => void doRemove(node.dataset.id),
-    'open-lesson': (node) => void selectLesson(node.dataset.id, { seed: true }),
+    'open-lesson': (node) => void selectLesson(node.dataset.id, { seed: false }),
     'renew-lesson': () => {
       const lesson = currentLesson();
       if (!lesson) return;
@@ -2434,6 +3201,7 @@
     'open-overview': () => {
       S.center = 'overview';
       S.centerSig = '';
+      S.fontMenu = false;
       updateTop();
       updateCenter();
     },
@@ -2441,6 +3209,7 @@
       S.center = 'notes';
       S.noteId = null;
       S.centerSig = '';
+      S.fontMenu = false;
       updateTop();
       updateCenter();
     },
@@ -2451,15 +3220,39 @@
       updateCenter();
     },
     'toggle-talk': () => {
-      S.talkOpen = !S.talkOpen;
-      renderShell(false);
+      const open = !S.talkOpen;
+      setTalkOpen(open);
+      if (open && !S.sessionId && S.center === 'lesson' && S.lessonId) {
+        void selectLesson(S.lessonId, { seed: false });
+      }
     },
+    'toggle-rail': () => setRailOpen(!S.railOpen),
+    'toggle-top-menu': () => {
+      S.fontMenu = false;
+      renderFontMenu();
+      setTopMenu(!S.topMenu);
+    },
+    'toggle-font-menu': () => {
+      S.topMenu = false;
+      S.fontMenu = !S.fontMenu;
+      updateTop();
+      renderFontMenu();
+    },
+    'font-step': (node) => stepFontScale(Number(node.dataset.step) || 0),
+    'font-reset': () => setFontScale(1),
     'mark-lesson': (node) => void markLesson(node.dataset.status),
     'start-lesson': () => {
-      if (S.lessonId) void selectLesson(S.lessonId, { seed: true });
+      if (!S.lessonId) return;
+      setTalkOpen(true);
+      void selectLesson(S.lessonId, { seed: true });
     },
     'start-main': () => void openMain({ seed: true }),
     'generate-curriculum': () => void generateCurriculum(),
+    'teacher-new': () => teacherEditor(null),
+    'teacher-edit': () => teacherEditor(activeTeacher()),
+    'teacher-delete': () => confirmTeacherDelete(),
+    'teacher-delete-confirm': (node) => void deleteTeacher(node.dataset.id),
+    'teacher-save': (node) => void saveTeacher(node),
     'refresh-ws': () => {
       void (async () => {
         try {
@@ -2493,7 +3286,25 @@
     'cancel-turn': () => void cancelTurn(),
     'open-notes-picker': () => openNotesPicker(),
     'start-note': () => void startNote(),
+    'rename-note': (node) => renameNote(node.dataset.id),
+    'rename-note-confirm': (node) => void renameNoteConfirm(node.dataset.id),
+    'regen-note': (node) => regenNote(node.dataset.id),
+    'regen-note-confirm': (node) => void regenNoteConfirm(node.dataset.id),
+    'delete-note': (node) => deleteNote(node.dataset.id),
+    'delete-note-confirm': (node) => void deleteNoteConfirm(node.dataset.id),
+    'del-note-tag': (node) => void removeNoteTag(node.dataset.tag),
     'show-rules': () => void showRules(),
+    'show-components': () => {
+      const rel = 'reference/视觉组件速查.html';
+      if (!S.snap || !(S.snap.referenceFiles || []).includes(rel)) return;
+      const src = `/w/${encodeURIComponent(S.wsId)}/${rel.split('/').map(encodeURIComponent).join('/')}`;
+      openModal({
+        title: '视觉组件速查',
+        wide: true,
+        body: `<div class="ref-frame"><iframe src="${src}" title="视觉组件速查" sandbox="allow-scripts allow-same-origin"></iframe></div>`,
+        footer: '<button class="btn" data-act="close-modal">关闭</button>',
+      });
+    },
     'show-mission': () =>
       openModal({
         title: '使命 · MISSION.md',
@@ -2521,16 +3332,44 @@
     if (!action) return;
     event.preventDefault();
     action(node, event);
+    if (node.dataset.act !== 'toggle-top-menu' && S.topMenu) {
+      S.topMenu = false;
+      updateTop();
+    }
+  });
+
+  document.addEventListener('click', (event) => {
+    // composedPath survives the re-render a menu action does: the clicked node is
+    // already detached here, so closest() would no longer find its wrapper.
+    const path = event.composedPath ? event.composedPath() : [event.target];
+    if (S.fontMenu && !path.some((node) => node.classList && node.classList.contains('font-wrap'))) {
+      S.fontMenu = false;
+      renderFontMenu();
+    }
+    if (!S.topMenu) return;
+    if (path.some((node) => node.classList && node.classList.contains('menu-wrap'))) return;
+    S.topMenu = false;
+    updateTop();
   });
 
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && $('#modal-root').children.length) closeModal();
+    if (event.key !== 'Escape') return;
+    if ($('#modal-root').children.length) closeModal();
+    else if (S.topMenu) {
+      S.topMenu = false;
+      updateTop();
+    } else if (S.fontMenu) {
+      S.fontMenu = false;
+      renderFontMenu();
+    }
   });
 
   /* ------------------------------------------------------------------ boot */
 
   async function boot() {
     initTheme();
+    S.layout = readLayout();
+    S.railOpen = localStorage.getItem('wb.railOpen') !== '0';
     try {
       S.boot = await api('/api/bootstrap');
     } catch (error) {
@@ -2548,7 +3387,7 @@
       console.warn('[check-paths]', pathIssues);
       toast(`路径检查发现 ${pathIssues.length} 处问题，详见控制台`, 'error');
     }
-    S.talkOpen = window.innerWidth > 1120;
+    S.talkOpen = preferredTalkOpen();
     const list = S.boot.workspaces || [];
     if (!list.length) {
       renderLanding();
@@ -2558,6 +3397,15 @@
     const target = list.find((workspace) => workspace.id === last) || list[0];
     await openWorkspace(target.id);
   }
+
+  window.addEventListener('resize', () => {
+    if (!S.layout) return;
+    const next = clampLayout(S.layout);
+    if (next.rail === S.layout.rail && next.talk === S.layout.talk) return;
+    S.layout = next;
+    applyLayout();
+    localStorage.setItem('wb.layout', JSON.stringify(S.layout));
+  });
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {

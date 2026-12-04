@@ -1,7 +1,7 @@
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 
-import { writeText, writeTextOnce } from './fsx.mjs';
+import { readText, writeText, writeTextOnce } from './fsx.mjs';
 import { artifactPaths, boundaryLines, COURSE_CSS_REL, RULES_DIR, STATE_RELS, WORKBENCH_DIR } from './policy.mjs';
 
 export const TEACH_RULES = `# 教学契约（学习工作台）
@@ -52,6 +52,31 @@ ${boundaryLines()}
 8. 结尾必须有一句提醒：可以在这个工作台的分支会话里继续追问。
 9. 打印友好：\`@media print\` 下不要出现交互控件。
 10. 内容自包含：不依赖上一课的讲解才能看懂；需要前置知识时，用 1–2 句在课内回顾，并链接到对应课程。拆不开的内容合并成一课。
+11. 视觉块服务于理解：见下方「视觉组件」，每课按内容选 3–5 种；不要为了装饰堆块。
+
+## 视觉组件（${COURSE_CSS_REL}）
+
+按内容选 3–5 种，先图后文；图块必须服务理解。常用结构（类名必须一致）：
+
+- 提示：<div class="callout key"><span class="t">标题</span><p>正文</p></div>（也可 warn / tip）
+- 卡片：<div class="cards"><div class="card"><h3>标题</h3><p>正文</p></div></div>
+- 步骤：<ol class="steps"><li><b>第一步</b>说明</li></ol>
+- 对比：<div class="compare"><div><h3>A</h3><p>…</p></div><div><h3>B</h3><p>…</p></div></div>
+- 流程：<div class="flow"><div class="node"><b>1</b>输入</div><div class="arrow">→</div><div class="node"><b>2</b>处理</div></div>
+- 分层：<div class="layers"><div class="layer"><b>接入层</b>…</div><div class="arrow">↓</div><div class="layer"><b>存储层</b>…</div></div>
+- 2×2 矩阵：<div class="matrix"><div class="quad"><h3>高价值/低风险</h3>…</div>…共四个</div>
+- 决策树：<ul class="tree"><li>根问题<ul><li>分支 A</li><li>分支 B</li></ul></li></ul>
+- 时间线：<ol class="timeline"><li><b>09:00</b>事件</li></ol>
+- Excel 表：<div class="sheet-wrap"><table class="sheet"><caption>表题</caption><thead>…</thead><tbody>…</tbody></table></div>
+- PPT 页：<div class="slide"><div class="slide-title">一页标题</div><div class="slide-body"><ul><li>要点</li></ul></div><div class="slide-foot">footer</div></div>
+- 文档卡：<div class="doc"><div class="doc-head"><p class="kicker">KICKER</p><h2>标题</h2></div><div class="doc-body">…</div></div>
+- 指标卡：<div class="kpis"><div class="kpi"><b>42%</b><span>说明</span></div></div>
+- 条形图：<div class="bars"><div class="bar-row"><span class="bar-label">A</span><span class="bar-track"><i style="--v:72%"></i></span><span class="bar-value">72%</span></div></div>
+- 公式：<div class="formula">P(A|B) = P(B|A)P(A)/P(B)</div>
+- 清单：<ul class="checklist"><li>检查项</li></ul>
+- SVG 图示：<figure class="figure diagram"><svg viewBox="0 0 640 320" role="img">…</svg><figcaption>图注</figcaption></figure>
+
+宽表放进 sheet-wrap，SVG 放进 diagram；窄屏优先纵向排列。不要把两个宽块并排塞进 .grid-2。
 
 ## 文档格式
 
@@ -171,6 +196,8 @@ const CURRICULUM_TEMPLATE = `# 课纲
 
 尚未生成。在学习工作台的「概览」里点「生成课纲」，主会话会按使命写出模块与课程。
 `;
+
+const COURSE_CSS_MARKER = '/* 学习工作台组件库 v1 */';
 
 export const COURSE_CSS = `/* 学习工作台共享课程样式：所有课程页默认引用它。 */
 :root {
@@ -334,12 +361,433 @@ mark.wb-hl {
   border-bottom: 1px solid color-mix(in srgb, #f59e0b 70%, transparent);
   cursor: pointer;
 }
+/* 学习工作台组件库 v1 */
+.callout {
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  border-radius: 10px;
+  background: var(--surface);
+  padding: 12px 15px;
+  margin: 1.5em 0;
+  font-family: ui-sans-serif, system-ui, "PingFang SC", sans-serif;
+  font-size: 14px;
+  line-height: 1.7;
+}
+.callout.warn { border-left-color: var(--warn); }
+.callout.key { border-left-color: var(--ink); }
+.callout .t {
+  display: block;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 3px;
+}
+.callout p:last-child { margin-bottom: 0; }
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 12px;
+  margin: 1.6em 0;
+}
+.card {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  padding: 13px 15px;
+  font-family: ui-sans-serif, system-ui, "PingFang SC", sans-serif;
+  font-size: 14px;
+  line-height: 1.65;
+}
+.card h3 { margin: 0 0 0.35em; font-size: 14px; }
+.card p:last-child { margin-bottom: 0; }
+.steps {
+  list-style: none;
+  counter-reset: step;
+  padding: 0;
+  margin: 1.7em 0;
+  font-family: ui-sans-serif, system-ui, "PingFang SC", sans-serif;
+  font-size: 14px;
+}
+.steps li {
+  counter-increment: step;
+  position: relative;
+  margin: 0 0 0 13px;
+  padding: 0 0 1.2em 30px;
+  border-left: 1px solid var(--line);
+  line-height: 1.65;
+}
+.steps li:last-child { border-left-color: transparent; padding-bottom: 0; }
+.steps li::before {
+  content: counter(step);
+  position: absolute;
+  left: -13px;
+  top: -2px;
+  width: 25px;
+  height: 25px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  color: var(--muted);
+}
+.steps li b { display: block; color: var(--ink); }
+.compare {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 1.6em 0;
+}
+.compare > div {
+  border: 1px solid var(--line);
+  border-top: 3px solid var(--accent);
+  border-radius: 10px;
+  background: var(--surface);
+  padding: 12px 14px;
+  font-family: ui-sans-serif, system-ui, "PingFang SC", sans-serif;
+  font-size: 14px;
+  line-height: 1.65;
+}
+.compare > div + div { border-top-color: var(--warn); }
+.compare h3 { margin: 0 0 0.3em; font-size: 14px; }
+.flow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 1.6em 0;
+  font-family: ui-sans-serif, system-ui, "PingFang SC", sans-serif;
+  font-size: 13px;
+}
+.flow .node {
+  flex: 1 1 120px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  padding: 9px 11px;
+  line-height: 1.5;
+}
+.flow .node b {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+  font-weight: 500;
+  letter-spacing: 0.06em;
+}
+.flow .arrow { color: var(--muted); flex: none; }
+.figure { margin: 1.8em 0; }
+.figure svg,
+.figure img { display: block; max-width: 100%; height: auto; border-radius: 10px; }
+.figure figcaption {
+  margin-top: 7px;
+  font-family: ui-sans-serif, system-ui, "PingFang SC", sans-serif;
+  font-size: 12.5px;
+  color: var(--muted);
+  text-align: center;
+}
+.flash {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  margin: 10px 0;
+  font-family: ui-sans-serif, system-ui, "PingFang SC", sans-serif;
+  font-size: 14px;
+  line-height: 1.65;
+}
+.flash summary { padding: 10px 14px; cursor: pointer; font-weight: 600; list-style: none; }
+.flash summary::-webkit-details-marker { display: none; }
+.flash summary::before {
+  content: '?';
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-right: 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  font-size: 11px;
+  color: var(--muted);
+}
+.flash[open] summary { border-bottom: 1px solid var(--line); }
+.flash .a { padding: 11px 14px; color: var(--muted); }
+.tag {
+  display: inline-block;
+  margin: 0 6px 4px 0;
+  padding: 1px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-family: ui-sans-serif, system-ui, "PingFang SC", sans-serif;
+  font-size: 11px;
+  color: var(--muted);
+}
+.meter {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
+  margin: 0.6em 0 1em;
+}
+.meter > i { display: block; height: 100%; background: var(--accent); border-radius: 999px; }
+.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin: 1.4em 0; }
+.lesson table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1.4em 0;
+  font-family: ui-sans-serif, system-ui, "PingFang SC", sans-serif;
+  font-size: 14px;
+}
+.lesson th,
+.lesson td {
+  border-bottom: 1px solid var(--line);
+  padding: 8px 10px;
+  text-align: left;
+  vertical-align: top;
+}
+.lesson thead th {
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  font-weight: 600;
+}
+/* --- richer lesson blocks: structure over decoration --- */
+.callout.tip { border-left-color: var(--ok); }
+.kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px;
+  margin: 1.6em 0;
+}
+.kpi {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  padding: 12px 13px;
+  font-family: ui-sans-serif, system-ui, "PingFang SC", sans-serif;
+}
+.kpi b { display: block; font-size: 22px; line-height: 1.2; letter-spacing: -0.01em; }
+.kpi span { display: block; margin-top: 2px; font-size: 11px; color: var(--muted); }
+.matrix {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 1.6em 0;
+}
+.matrix .quad {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  padding: 13px 14px;
+  font-family: ui-sans-serif, system-ui, "PingFang SC", sans-serif;
+  font-size: 14px;
+  line-height: 1.65;
+}
+.matrix .quad h3 { margin: 0 0 0.3em; font-size: 13px; }
+.matrix .quad:nth-child(1) { border-top: 3px solid var(--ok); }
+.matrix .quad:nth-child(2) { border-top: 3px solid var(--warn); }
+.matrix .quad:nth-child(3) { border-top: 3px solid var(--accent); }
+.matrix .quad:nth-child(4) { border-top: 3px solid var(--bad); }
+.layers {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 1.6em 0;
+  font-family: ui-sans-serif, system-ui, "PingFang SC", sans-serif;
+}
+.layers .layer {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  padding: 10px 13px;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.layers .layer b { display: block; font-size: 11px; color: var(--muted); letter-spacing: 0.06em; }
+.layers .arrow, .flow .arrow { align-self: center; color: var(--muted); flex: none; line-height: 1; }
+.layers .arrow { text-align: center; }
+.tree, .tree ul { list-style: none; margin: 0; padding-left: 0; }
+.tree ul { margin-left: 0.45em; padding-left: 1.05em; border-left: 1px solid var(--line); }
+.tree li {
+  position: relative;
+  padding: 3px 0 3px 13px;
+  font-family: ui-sans-serif, system-ui, "PingFang SC", sans-serif;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.tree li::before {
+  content: '';
+  position: absolute;
+  left: -1px;
+  top: 1em;
+  width: 9px;
+  border-top: 1px solid var(--line);
+}
+.tree > li { padding-left: 0; }
+.tree > li::before { display: none; }
+.timeline {
+  list-style: none;
+  padding: 0;
+  margin: 1.6em 0 1.6em 8px;
+  font-family: ui-sans-serif, system-ui, "PingFang SC", sans-serif;
+}
+.timeline li {
+  position: relative;
+  margin: 0;
+  padding: 0 0 1.1em 22px;
+  border-left: 2px solid var(--line);
+  font-size: 14px;
+  line-height: 1.65;
+}
+.timeline li:last-child { border-left-color: transparent; padding-bottom: 0; }
+.timeline li::before {
+  content: '';
+  position: absolute;
+  left: -6px;
+  top: 0.35em;
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 2px solid var(--accent);
+}
+.timeline li b { display: block; font-size: 11px; color: var(--muted); letter-spacing: 0.04em; }
+.sheet-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 1.5em 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.sheet {
+  width: 100%;
+  min-width: 480px;
+  border-collapse: collapse;
+  background: var(--surface);
+  font-family: ui-sans-serif, system-ui, "PingFang SC", sans-serif;
+  font-size: 13px;
+}
+.sheet caption {
+  caption-side: top;
+  text-align: left;
+  padding: 9px 11px;
+  color: var(--muted);
+  font-size: 11.5px;
+  border-bottom: 1px solid var(--line);
+}
+.sheet th, .sheet td {
+  border-bottom: 1px solid var(--line);
+  border-right: 1px solid var(--line);
+  padding: 7px 9px;
+  text-align: left;
+  vertical-align: top;
+}
+.sheet th:last-child, .sheet td:last-child { border-right: 0; }
+.sheet thead th { background: var(--code); font-size: 11px; color: var(--muted); font-weight: 600; }
+.sheet tbody tr:nth-child(even) { background: color-mix(in srgb, var(--code) 55%, transparent); }
+.sheet td.num, .sheet th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.slide {
+  display: flex;
+  flex-direction: column;
+  aspect-ratio: 16 / 9;
+  min-height: 240px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  padding: 22px 24px;
+  margin: 1.8em 0;
+  font-family: ui-sans-serif, system-ui, "PingFang SC", sans-serif;
+  box-shadow: 0 6px 20px rgb(10 10 10 / 5%);
+}
+.slide-title { margin: 0 0 0.5em; font-size: 22px; line-height: 1.3; font-weight: 600; letter-spacing: -0.01em; }
+.slide-body { flex: 1; min-height: 0; font-size: 14.5px; line-height: 1.7; }
+.slide-body ul { margin: 0.3em 0 0; padding-left: 1.2em; }
+.slide-foot { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }
+.doc {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  padding: 18px 20px;
+  margin: 1.8em 0;
+  font-family: ui-sans-serif, system-ui, "PingFang SC", sans-serif;
+}
+.doc-head { border-bottom: 1px solid var(--line); padding-bottom: 8px; margin-bottom: 10px; }
+.doc-head .kicker { margin: 0 0 4px; }
+.doc-head h2 { margin: 0; font-size: 18px; }
+.doc-body { font-size: 14.5px; line-height: 1.75; }
+.bars { margin: 1.6em 0; font-family: ui-sans-serif, system-ui, "PingFang SC", sans-serif; font-size: 13px; }
+.bar-row {
+  display: grid;
+  grid-template-columns: minmax(64px, auto) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+  padding: 3px 0;
+}
+.bar-label { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar-track { height: 10px; border-radius: 999px; background: var(--code); overflow: hidden; }
+.bar-track > i { display: block; height: 100%; width: var(--v, 0%); background: var(--accent); border-radius: 999px; }
+.bar-value { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; }
+.formula {
+  margin: 1.5em 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  text-align: center;
+  font-family: ui-serif, Georgia, "Songti SC", serif;
+  font-size: 17px;
+  overflow-x: auto;
+}
+.checklist { list-style: none; padding: 0; margin: 1.4em 0; font-family: ui-sans-serif, system-ui, "PingFang SC", sans-serif; }
+.checklist li { position: relative; padding: 4px 0 4px 24px; font-size: 14px; line-height: 1.65; }
+.checklist li::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0.55em;
+  width: 12px;
+  height: 12px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--surface);
+}
+.diagram {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  padding: 12px;
+  overflow-x: auto;
+  margin: 1.8em 0;
+}
+.diagram svg { display: block; max-width: 100%; min-width: 420px; height: auto; margin: 0 auto; }
+.diagram text { font-family: ui-sans-serif, system-ui, "PingFang SC", sans-serif; fill: var(--ink); }
+.diagram .box { fill: var(--surface); stroke: var(--line); }
+.diagram .muted { fill: var(--muted); }
+.diagram .line { stroke: var(--muted); fill: none; }
+@media (max-width: 640px) {
+  .compare,
+  .grid-2,
+  .matrix { grid-template-columns: 1fr; }
+  .flow { flex-direction: column; align-items: stretch; }
+  .flow .node { flex: 0 0 auto; }
+  .flow .arrow { align-self: center; transform: rotate(90deg); }
+  .slide { aspect-ratio: auto; min-height: 0; padding: 16px 18px; }
+  .slide-title { font-size: 19px; }
+  .sheet { min-width: 420px; }
+}
 @media print {
   body { background: #fff; color: #000; font-size: 12pt; }
   .quiz button, .ask-teacher { display: none; }
+  .flash .a { display: block; }
   a { color: #000; }
 }
 `;
+
+/** The managed block: refreshed in place so existing workspaces get new components. */
+const COURSE_BLOCKS = COURSE_CSS.slice(COURSE_CSS.indexOf(COURSE_CSS_MARKER));
 
 /**
  * The contract text is generated from the write policy, so it is refreshed in
@@ -351,6 +799,24 @@ export async function refreshRules(root) {
   await mkdir(path.dirname(abs), { recursive: true });
   await writeText(abs, TEACH_RULES);
   return rel;
+}
+
+/**
+ * Existing workspaces were scaffolded with an older course.css. Replace only the
+ * managed block below the marker, so a session's own additions above it survive.
+ */
+export async function refreshCourseCss(root) {
+  const abs = path.join(root, COURSE_CSS_REL);
+  const current = await readText(abs);
+  if (!current.trim()) {
+    await writeText(abs, COURSE_CSS);
+    return COURSE_CSS_REL;
+  }
+  const at = current.indexOf(COURSE_CSS_MARKER);
+  if (at >= 0 && current.slice(at) === COURSE_BLOCKS) return COURSE_CSS_REL;
+  const head = at >= 0 ? current.slice(0, at) : `${current.trimEnd()}\n\n`;
+  await writeText(abs, head + COURSE_BLOCKS);
+  return COURSE_CSS_REL;
 }
 
 /** Create the teach workspace structure. Existing files are never overwritten. */

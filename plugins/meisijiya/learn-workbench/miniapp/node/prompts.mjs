@@ -1,5 +1,6 @@
 import { allLessons } from './store.mjs';
-import { artifactPaths, COURSE_CSS_REL, scopeLines, workbenchPaths } from './policy.mjs';
+import { noteTemplateById } from './note-templates.mjs';
+import { artifactPaths, COURSE_CSS_REL, scopeLines, STATE_RELS, workbenchPaths } from './policy.mjs';
 
 function clip(value, max) {
   const text = String(value ?? '').trim();
@@ -152,6 +153,7 @@ const LESSON_WRITING_RULES = `写作要求：
 - 先给知识（来源以 RESOURCES.md 为准，不够就用 web 搜索补，并保持可信），再给互动练习。
 - 至少 2 个检索练习：单选、四个选项长度尽量一致、点选后立即显示对错与原因（原生 JS 即可）。
 - 每个事实性论断附近给来源链接；结尾列「主要来源」。
+- 视觉组件：见 ${STATE_RELS.rules} 的「视觉组件」；每课按内容选 3–5 种（callout/cards/steps/compare/flow/layers/matrix/tree/timeline/sheet/slide/doc/kpis/bars/formula/checklist/diagram）。宽表放 sheet-wrap，SVG 放 diagram；窄屏优先纵向。
 - 结尾提醒：可以在这个分支会话里继续追问。
 - 不要引用远程脚本或 CDN。`;
 
@@ -207,7 +209,9 @@ ${LESSON_WRITING_RULES}
 写完回复：文件路径 + 一句自检（哪里比上一版好，是否包含练习与来源）。`;
 }
 
-export function notePrompt({ workspace, rulesPath, title, target, lessons, annotations }) {
+export function notePrompt({ workspace, rulesPath, title, target, lessons, annotations, template, request }) {
+  const active = template && template.prompt ? template : noteTemplateById('');
+  const shape = active.prompt;
   const lessonLines = lessons
     .map((lesson) => `- 第 ${lesson.no} 课《${lesson.title}》：${workspace.root}\\${lesson.file}`)
     .join('\n');
@@ -236,9 +240,17 @@ ${annotationLines}
 
 要求：
 - 读上面列出的课程 HTML，提炼而不是照抄。
-- 写入 ${workspace.root}\\${target}，结构：一句话主旨 / 核心模型或步骤 / 我的批注要点（标注课次，引用用户原话）/ 易错点 / 下一步练习 / 来源。
-- 课程与批注冲突时保留冲突并指出，不要自行调和。
+- 写入 ${workspace.root}\\${target}，结构固定，不要加别的章节。
+- 这是一个独立模板（${active.name}），必须严格遵守下面的结构与长度。
+- 第一行固定写 \`<!-- wb-tags: 标签1, 标签2, 标签3 -->\`：2–4 个中文短词，每个不超过 6 字，用逗号分隔，不加 #。这一行只给应用读，正文里不要再提它。
+- 第二行起用 \`# ${title}\`；紧接着一段 \`> 一句话：…\`（不超过 60 字）。
+${shape}
+${request ? `- 用户这次的额外要求（优先满足，但不得违反上面的结构、长度与「不编造」）：\n  ${request}\n` : ''}
+- 表格里的示例行只说明列的含义；必须换成真实内容，不要保留示例行或省略号。
+- 保留专有名词、函数名、文件名与数字；不复述课程目录，不写「下一步练习」。
+- 课程与批注冲突时保留冲突并指出，不要自行调和；不确定的内容宁可不写，不要编造。
 - 只写这一个笔记文件，不改课程、不改其他文件。
+- 写前先删：任何不能帮未来的自己在一分钟内回忆起来的内容，都不写。
 
 完成后回复：文件路径 + 一句话摘要。`;
 }

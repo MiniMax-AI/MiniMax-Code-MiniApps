@@ -15,10 +15,12 @@ import {
   mutateCurriculum,
   mutateNotes,
   nodeWriteCursor,
+  normalizeTags,
   nodeWritesAfter,
   readCurriculumBackup,
   readMeta,
   readMission,
+  readTeacher,
   reconcileWorkspaceFiles,
   registerWorkspace,
   saveSession,
@@ -35,6 +37,8 @@ import {
   toPosixRel,
   underAny,
 } from './policy.mjs';
+import { TEACHER_STYLE_GUARD, resolveTeacher } from './teacher-presets.mjs';
+import { noteTemplateById } from './note-templates.mjs';
 import {
   buildContextPacket,
   curriculumPrompt,
@@ -48,12 +52,39 @@ import {
 } from './prompts.mjs';
 
 const ASK_TIMEOUT_MS = 5 * 60 * 1000;
+/** Fixed resume prompt; the original task is already in the session context. */
+const CONTINUE_PROMPT =
+  '继续上一条用户消息对应的任务，从断点接着做。不要回到更早的任务，也不要重做已经完成的部分；涉及文件时先检查当前文件，再补上缺失内容；完成后按原要求自检。';
+
+function continuePromptFor(session) {
+  const last = [...(session.messages || [])]
+    .reverse()
+    .find((message) => message.role === 'user' && message.kind !== 'continue');
+  const task = last && last.text ? String(last.text).slice(0, 1200) : '';
+  return task ? `${CONTINUE_PROMPT}\n\n上一条用户消息：\n${task}` : CONTINUE_PROMPT;
+}
 /** How long a clean waits for an aborted turn to write its last word. */
 const CANCEL_WAIT_MS = 4000;
 
 /** Said once per turn while a ready mission has no readable title line. */
 const MISSION_TITLE_NOTE =
   'MISSION.md 的第一行不是「# Mission: 主题」格式，工作台名字没有更新。把它改成这个格式，再重新读取一次就会按标题命名。';
+
+/**
+ * The style is an instruction layer, not a replacement for the contract. It is
+ * prepended to the host prompt but not to the transcript, so the user sees the
+ * same message they sent (or the original seed prompt).
+ */
+async function withTeacherStyle(ws, session, prompt) {
+  if (!prompt || session.kind === 'note') return prompt;
+  try {
+    const active = resolveTeacher(await readTeacher(ws.root));
+    if (!active.prompt) return prompt;
+    return `【老师风格：${active.name}】${active.prompt}\n${TEACHER_STYLE_GUARD}\n\n${prompt}`;
+  } catch {
+    return prompt;
+  }
+}
 
 const READ_TOOLS = new Set([
   'read',
@@ -328,7 +359,7 @@ export function createAgentService({ context, emit, onCurriculumImported }) {
    * answer. Everything else — busy check, running marker, snapshot, record,
    * finalize — happens exactly once here.
    */
-  async function runTurn({ ws, session, prompt, promptKind, resume }) {
+  async function runTurn({ ws, session, prompt, promptKind, resume, hostPrompt: hostText }) {
     // Read before anything is written: a clean that lands after this point owns
     // the files, and this turn must not write them back when it finalizes.
     const turnFrom = cleanCursor();
@@ -351,6 +382,7 @@ export function createAgentService({ context, emit, onCurriculumImported }) {
       session.messages.push(makeMessage('user', prompt, kind ? { kind } : {}));
     }
     session.running = { requestId, startedAt: Date.now() };
+    session.interrupted = false;
     session.pending = null;
     session.updatedAt = Date.now();
     session.root = ws.root;
@@ -392,8 +424,9 @@ export function createAgentService({ context, emit, onCurriculumImported }) {
             { signal: controller.signal, onEvent },
           );
         } else {
+          const textForHost = await withTeacherStyle(ws, session, hostText || prompt);
           result = await context.agent.run(
-            { text: prompt, sessionId: session.id, ...(session.model ? { model: session.model } : {}) },
+            { text: textForHost, sessionId: session.id, ...(session.model ? { model: session.model } : {}) },
             { signal: controller.signal, onEvent },
           );
         }
@@ -529,20 +562,29 @@ export function createAgentService({ context, emit, onCurriculumImported }) {
     if (failure) {
       const code = failure?.code ?? failure?.message ?? 'unknown';
       session.messages.push(
-        makeMessage('system', `这一轮没有跑完（${code}）。可以直接再问一次，或检查插件权限。`, {
-          kind: 'error',
-        }),
+        makeMessage(
+          'system',
+          /cancel|abort/i.test(String(code))
+            ? '这一轮已暂停。点「继续」从断点接着做。'
+            : `这一轮没有跑完（${code}）。点「继续」重试，或直接输入新的要求。`,
+          { kind: /cancel|abort/i.test(String(code)) ? 'policy' : 'error' },
+        ),
       );
     } else if (status === 'error') {
       session.messages.push(
-        makeMessage('system', `这一轮以错误结束${result?.error ? `：${result.error}` : ''}。`, {
+        makeMessage('system', `这一轮以错误结束${result?.error ? `：${result.error}` : ''}。可以点「继续」重试。`, {
           kind: 'error',
         }),
       );
     } else if (status === 'aborted') {
-      session.messages.push(makeMessage('system', '这一轮已停止。', { kind: 'policy' }));
+      session.messages.push(makeMessage('system', '这一轮已暂停。可以点「继续」从断点接着做。', { kind: 'policy' }));
     }
 
+    const pendingQuestion = Boolean(result?.pendingQuestion);
+    const interrupted =
+      !pendingQuestion &&
+      !preservedPending &&
+      (status === 'aborted' || status === 'error' || Boolean(failure));
     session.pending = result?.pendingQuestion
       ? {
           kind: 'question',
@@ -558,6 +600,7 @@ export function createAgentService({ context, emit, onCurriculumImported }) {
     }
     session.permissions = [];
     session.running = null;
+    session.interrupted = interrupted;
     session.updatedAt = Date.now();
 
     if (record?.protected) {
@@ -662,11 +705,13 @@ export function createAgentService({ context, emit, onCurriculumImported }) {
     if (session.kind === 'note') {
       const target = session.targetFile || '';
       const found = Boolean(target && existsSync(resolveInside(ws.root, target)));
+      const tags = found ? await takeNoteTags(ws.root, target) : null;
       await mutateNotes(ws.root, (notes) => {
         const item = notes.items.find((entry) => entry.id === session.targetId);
         if (!item) return null;
         item.status = found ? 'ready' : 'failed';
         if (found) item.path = target;
+        if (tags) item.tags = tags;
         item.updatedAt = Date.now();
         return notes;
       });
@@ -1059,6 +1104,51 @@ export function createAgentService({ context, emit, onCurriculumImported }) {
     return { ok: true };
   }
 
+  async function continueTurn(ws, sessionId) {
+    const session = await getSession(ws.root, sessionId);
+    if (!session) {
+      const error = new Error('session_not_found');
+      error.code = 'NOT_FOUND';
+      throw error;
+    }
+    if (session.running) {
+      const error = new Error('session_busy');
+      error.code = 'BUSY';
+      throw error;
+    }
+    if (session.pending) {
+      const error = new Error('answer_pending');
+      error.code = 'ANSWER_PENDING';
+      throw error;
+    }
+    const last = [...(session.messages || [])]
+      .reverse()
+      .find((message) => message.role === 'user' && message.kind !== 'continue');
+    const isTask = Boolean(last && ['seed', 'task', 'rewrite'].includes(last.kind));
+    // A chat question is resumed as itself, not as a meta "continue the task"
+    // instruction: the latter makes a lesson session go back and edit its file.
+    if (last && last.text && !isTask) {
+      session.messages.push(
+        makeMessage(
+          'system',
+          '这是一次聊天追问的继续，不是课程生成任务。只回答最后一条用户消息；除非它明确要求，否则不要修改任何课程文件。',
+          { kind: 'policy' },
+        ),
+      );
+      await saveSession(ws.root, session);
+      await runTurn({
+        ws,
+        session,
+        prompt: last.text,
+        hostPrompt: last.text,
+        promptKind: 'continue',
+      });
+    } else {
+      await runTurn({ ws, session, prompt: continuePromptFor(session), promptKind: 'continue' });
+    }
+    return { sessionId: session.id, started: true };
+  }
+
   function cancel(ws, sessionId) {
     const record = runs.get(keyOf(ws.id, sessionId));
     if (!record) return false;
@@ -1093,9 +1183,31 @@ export function createAgentService({ context, emit, onCurriculumImported }) {
 
   /* -------------------------------------------------------------- notes */
 
-  async function startNoteJob(ws, { lessonIds, title }) {
+  const NOTE_TAGS_LINE = /^(?:\uFEFF)?[ \t\r\n]*`?[ \t]*<!--[ \t]*wb-tags[ \t]*:[ \t]*(.*?)-->[ \t]*`?[ \t]*\r?\n?/i;
+
+  /** The note prompt writes one tag line first; move it into the index and drop it. */
+  async function takeNoteTags(root, rel) {
+    const file = resolveInside(root, rel);
+    const raw = await readText(file, '');
+    const match = raw.match(NOTE_TAGS_LINE);
+    if (!match) return null;
+    const tags = normalizeTags(match[1].split(/[,，、]/));
+    await writeText(file, raw.slice(match[0].length).replace(/^\s*\n/, ''));
+    return tags.length ? tags : null;
+  }
+
+  async function startNoteJob(ws, { lessonIds, title, templateId, noteId, request }) {
     const snap = await loadSnapshot(ws);
-    const lessons = lessonIds
+    const existing = noteId ? (snap.notes || []).find((item) => item.id === noteId) : null;
+    if (noteId && !existing) {
+      const error = new Error('note_not_found');
+      error.code = 'NOT_FOUND';
+      throw error;
+    }
+    // Regenerating keeps the note's own scope and target file; a new note takes
+    // whatever the picker sent.
+    const scope = existing ? existing.lessonIds : lessonIds;
+    const lessons = scope
       .map((id) => findLesson(snap.curriculum, id))
       .filter((lesson) => lesson && lesson.file);
     if (!lessons.length) {
@@ -1103,35 +1215,59 @@ export function createAgentService({ context, emit, onCurriculumImported }) {
       error.code = 'NO_LESSONS';
       throw error;
     }
-    const scoped = snap.annotations.filter((item) => lessonIds.includes(item.lessonId));
-    const safeTitle = String(title ?? '').trim() || `第 ${lessons.map((l) => l.no).join('、')} 课笔记`;
-    // A running note has no file yet, so also avoid paths already claimed by a note record.
-    const taken = new Set((snap.notes || []).map((item) => item.path));
-    let target = noteFileName(safeTitle);
-    let suffix = 2;
-    while (taken.has(target) || existsSync(resolveInside(ws.root, target))) {
-      target = noteFileName(safeTitle).replace(/\.md$/, `-${suffix}.md`);
-      suffix += 1;
+    const template = noteTemplateById(existing ? existing.templateId : templateId);
+    const scoped = snap.annotations.filter((item) => lessons.some((lesson) => lesson.id === item.lessonId));
+    const safeTitle =
+      (existing ? existing.title : String(title ?? '').trim()) ||
+      `第 ${lessons.map((l) => l.no).join('、')} 课笔记`;
+    if (existing && existing.sessionId) {
+      const previous = await getSession(ws.root, existing.sessionId);
+      if (previous && previous.running) {
+        const error = new Error('session_busy');
+        error.code = 'BUSY';
+        throw error;
+      }
     }
-    const noteId = `n_${randomUUID().slice(0, 8)}`;
+    let target = existing ? existing.path : '';
+    if (!target) {
+      // A running note has no file yet, so also avoid paths already claimed by a note record.
+      const taken = new Set((snap.notes || []).map((item) => item.path));
+      target = noteFileName(safeTitle);
+      let suffix = 2;
+      while (taken.has(target) || existsSync(resolveInside(ws.root, target))) {
+        target = noteFileName(safeTitle).replace(/\.md$/, `-${suffix}.md`);
+        suffix += 1;
+      }
+    }
+    const id = existing ? existing.id : `n_${randomUUID().slice(0, 8)}`;
     const sid = await createHostSession();
     const session = newRecord({
       id: sid,
       kind: 'note',
-      targetId: noteId,
-      title: `提炼 · ${safeTitle}`,
+      targetId: id,
+      title: `${existing ? '重写' : '提炼'} · ${safeTitle}`,
     });
     session.targetFile = target;
     session.seeded = true;
     await saveSession(ws.root, session);
     await mutateNotes(ws.root, (notes) => {
+      const item = notes.items.find((entry) => entry.id === id);
+      if (item) {
+        item.status = 'running';
+        item.sessionId = sid;
+        item.path = target;
+        item.updatedAt = Date.now();
+        return notes;
+      }
       notes.items.unshift({
-        id: noteId,
+        id,
         title: safeTitle,
         path: target,
         lessonIds: lessons.map((lesson) => lesson.id),
         sessionId: sid,
         status: 'running',
+        templateId: template.id,
+        tags: [],
         createdAt: Date.now(),
         updatedAt: Date.now(),
       });
@@ -1148,9 +1284,11 @@ export function createAgentService({ context, emit, onCurriculumImported }) {
         target,
         lessons,
         annotations: scoped,
+        template,
+        request: String(request ?? '').trim().slice(0, 600),
       }),
     });
-    return { noteId, sessionId: sid, path: target };
+    return { noteId: id, sessionId: sid, path: target };
   }
 
   async function curriculumTurn(ws) {
@@ -1197,6 +1335,7 @@ export function createAgentService({ context, emit, onCurriculumImported }) {
     answer,
     reply,
     cancel,
+    continueTurn,
     cancelAll,
     startNoteJob,
     curriculumTurn,

@@ -1,13 +1,15 @@
 import { createReadStream, existsSync } from 'node:fs';
-import { access, readFile, readdir, stat } from 'node:fs/promises';
+import { access, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import path from 'node:path';
 
 import { createAgentService } from './agent.mjs';
 import { checkPaths } from './check-paths.mjs';
 import { cleanKeys, cleanTargets, cleanWorkspace } from './clean.mjs';
-import { rulesPath, STATE_RELS, WORKBENCH_DIR } from './policy.mjs';
-import { refreshRules } from './scaffold.mjs';
+import { classify, rulesPath, STATE_RELS, WORKBENCH_DIR } from './policy.mjs';
+import { refreshCourseCss, refreshRules } from './scaffold.mjs';
+import { DEFAULT_TEACHER_ID, newTeacherId, presetById, teacherPresetsPublic } from './teacher-presets.mjs';
+import { noteTemplatesPublic } from './note-templates.mjs';
 import {
   createWorkspace,
   findLesson,
@@ -21,14 +23,19 @@ import {
   loadSnapshot,
   mutateAnnotations,
   mutateCurriculum,
+  mutateNotes,
+  normalizeTags,
   readAnnotations,
   readCurriculum,
   readMeta,
+  readNotes,
   readMission,
   readRules,
+  reconcileRunningSessions,
   registerWorkspace,
   saveSession,
   sessionSummary,
+  mutateTeacher,
 } from './store.mjs';
 import {
   homeDir,
@@ -37,6 +44,7 @@ import {
   readText,
   resolveInside,
   toPosix,
+  writeText,
 } from './fsx.mjs';
 
 const SURFACE = '/workbench';
@@ -174,7 +182,12 @@ function errorStatus(error) {
     case 'PATH_OUTSIDE':
     case 'INVALID_PATH':
     case 'PAYLOAD_TOO_LARGE':
+    case 'INVALID_TEMPLATE':
+    case 'TEMPLATE_LIMIT':
+    case 'INVALID_ACTION':
       return 400;
+    case 'TEMPLATE_NOT_FOUND':
+      return 404;
     case 'SESSION_CREATE_FAILED':
       return 502;
     default:
@@ -195,6 +208,8 @@ export async function start(context) {
   if (!pathCheck.ok) console.error(`[check-paths]\n${pathCheck.failures.join('\n')}`);
   for (const workspace of await listWorkspaces()) {
     await refreshRules(workspace.root).catch(() => {});
+    await refreshCourseCss(workspace.root).catch(() => {});
+    await reconcileRunningSessions(workspace.root).catch(() => {});
   }
   const clientRoot = path.join(context.pluginRoot, 'miniapp', 'client');
   const surfaceHtml = await readFile(path.join(clientRoot, 'index.html'), 'utf8');
@@ -399,6 +414,8 @@ export async function start(context) {
         workspaces,
         cleanTargets: cleanTargets(),
         models,
+        teacherPresets: teacherPresetsPublic(),
+        noteTemplates: noteTemplatesPublic(),
         diagnostics: { pathVocabulary: pathCheck.failures },
       });
       return true;
@@ -501,6 +518,79 @@ export async function start(context) {
         return true;
       }
 
+      if (rest === 'teacher' && request.method === 'POST') {
+        const body = await readBody(request);
+        const action = String(body.action ?? 'select');
+        const name = String(body.name ?? '').replace(/\r\n/g, '\n').trim().slice(0, 24);
+        const prompt = String(body.prompt ?? '').replace(/\r\n/g, '\n').trim().slice(0, 2000);
+        const id = String(body.id ?? '').trim();
+        let failure = '';
+        const teacher = await mutateTeacher(ws.root, (current) => {
+          if (action === 'select') {
+            if (!presetById(id) && !current.custom.some((item) => item.id === id)) {
+              failure = 'TEMPLATE_NOT_FOUND';
+              return null;
+            }
+            current.selected = id;
+            return current;
+          }
+          if (action === 'create') {
+            if (!name || !prompt) {
+              failure = 'INVALID_TEMPLATE';
+              return null;
+            }
+            if (current.custom.length >= 12) {
+              failure = 'TEMPLATE_LIMIT';
+              return null;
+            }
+            const nextId = newTeacherId();
+            current.custom.unshift({
+              id: nextId,
+              name,
+              prompt,
+              createdAt: Date.now(),
+              updatedAt: Date.now(),
+            });
+            current.selected = nextId;
+            return current;
+          }
+          if (action === 'update') {
+            const item = current.custom.find((entry) => entry.id === id);
+            if (!item) {
+              failure = 'TEMPLATE_NOT_FOUND';
+              return null;
+            }
+            if (!name || !prompt) {
+              failure = 'INVALID_TEMPLATE';
+              return null;
+            }
+            item.name = name;
+            item.prompt = prompt;
+            item.updatedAt = Date.now();
+            return current;
+          }
+          if (action === 'delete') {
+            const item = current.custom.find((entry) => entry.id === id);
+            if (!item) {
+              failure = 'TEMPLATE_NOT_FOUND';
+              return null;
+            }
+            current.custom = current.custom.filter((entry) => entry.id !== id);
+            if (current.selected === id) current.selected = DEFAULT_TEACHER_ID;
+            return current;
+          }
+          failure = 'INVALID_ACTION';
+          return null;
+        });
+        if (failure) {
+          fail(response, failure === 'TEMPLATE_NOT_FOUND' ? 404 : 400, failure);
+          return true;
+        }
+        emit(ws.id, { t: 'state' });
+        json(response, 200, { ok: true, teacher });
+        return true;
+      }
+
       if (rest === 'clean' && request.method === 'POST') {
         const body = await readBody(request);
         const wanted = cleanKeys(body.targets);
@@ -578,7 +668,7 @@ export async function start(context) {
         }
       }
 
-      const sessionMatch = rest.match(/^sessions\/([^/]+)(?:\/(send|reply|answer|cancel|model))?$/);
+      const sessionMatch = rest.match(/^sessions\/([^/]+)(?:\/(send|reply|answer|cancel|continue|model))?$/);
       if (sessionMatch) {
         const sessionId = decodeParam(sessionMatch[1]);
         const action = sessionMatch[2] ?? '';
@@ -618,6 +708,10 @@ export async function start(context) {
         }
         if (action === 'cancel' && request.method === 'POST') {
           json(response, 200, { ok: agent.cancel(ws, sessionId) });
+          return true;
+        }
+        if (action === 'continue' && request.method === 'POST') {
+          json(response, 200, await agent.continueTurn(ws, sessionId));
           return true;
         }
         if (action === 'model' && request.method === 'POST') {
@@ -715,9 +809,100 @@ export async function start(context) {
         const result = await agent.startNoteJob(ws, {
           lessonIds,
           title: String(body.title ?? '').trim(),
+          templateId: String(body.templateId ?? '').trim(),
+          request: String(body.request ?? ''),
         });
         emit(ws.id, { t: 'state' });
         json(response, 200, result);
+        return true;
+      }
+
+      const noteMatch = rest.match(/^notes\/([^/]+)$/);
+      if (noteMatch && request.method === 'POST') {
+        const noteId = decodeParam(noteMatch[1]);
+        const body = await readBody(request);
+        const action = String(body.action ?? '');
+        if (action === 'regenerate') {
+          const result = await agent.startNoteJob(ws, {
+            noteId,
+            request: String(body.request ?? ''),
+          });
+          emit(ws.id, { t: 'state' });
+          json(response, 200, result);
+          return true;
+        }
+        if (action === 'rename') {
+          const title = String(body.title ?? '').trim().slice(0, 80);
+          if (!title) {
+            fail(response, 400, 'empty_title');
+            return true;
+          }
+          const current = await readNotes(ws.root);
+          const item = current.items.find((entry) => entry.id === noteId);
+          if (!item) {
+            fail(response, 404, 'note_not_found');
+            return true;
+          }
+          const previous = item.title;
+          await mutateNotes(ws.root, (notes) => {
+            const entry = notes.items.find((row) => row.id === noteId);
+            if (!entry) return null;
+            entry.title = title;
+            entry.updatedAt = Date.now();
+            return notes;
+          });
+          // The file name stays put; only the document's own heading follows the title.
+          if (item.path && classify(item.path).id === 'notes') {
+            const absolute = resolveInside(ws.root, item.path);
+            const raw = await readText(absolute, '');
+            const first = raw.split('\n', 1)[0] || '';
+            if (previous && first.trim() === `# ${previous}`) {
+              await writeText(absolute, `# ${title}${raw.slice(first.length)}`);
+            }
+          }
+          emit(ws.id, { t: 'state' });
+          json(response, 200, { ok: true, title, snapshot: await loadSnapshot(ws) });
+          return true;
+        }
+        if (action === 'tags') {
+          const tags = normalizeTags(body.tags);
+          let found = false;
+          await mutateNotes(ws.root, (notes) => {
+            const item = notes.items.find((entry) => entry.id === noteId);
+            if (!item) return null;
+            found = true;
+            item.tags = tags;
+            item.updatedAt = Date.now();
+            return notes;
+          });
+          if (!found) {
+            fail(response, 404, 'note_not_found');
+            return true;
+          }
+          emit(ws.id, { t: 'state' });
+          json(response, 200, { ok: true, tags });
+          return true;
+        }
+        if (action === 'delete') {
+          const current = await readNotes(ws.root);
+          const item = current.items.find((entry) => entry.id === noteId);
+          if (!item) {
+            fail(response, 404, 'note_not_found');
+            return true;
+          }
+          // Only a note's own markdown file is removed; anything else is left alone.
+          if (item.path && classify(item.path).id === 'notes') {
+            await rm(resolveInside(ws.root, item.path), { force: true });
+          }
+          await mutateNotes(ws.root, (notes) => {
+            notes.items = notes.items.filter((entry) => entry.id !== noteId);
+            return notes;
+          });
+          emit(ws.id, { t: 'state' });
+          json(response, 200, { ok: true, snapshot: await loadSnapshot(ws) });
+          return true;
+        }
+        fail(response, 400, 'invalid_action');
         return true;
       }
 
