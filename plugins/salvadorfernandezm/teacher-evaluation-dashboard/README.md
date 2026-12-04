@@ -57,9 +57,12 @@ file; the shape of the file around it is not:
   `Histórico`, `Comentarios`, `Participaron` and `Convocados` are required; common alternative
   spellings are accepted.
 - The column with the average of the period is found by shape: any header of the form
-  `Promedio <period>` (`Promedio 2026A`, `Promedio 2026B`, …). The period is read from that
+  `Promedio <period>` (`Promedio 2026A`, `Promedio 2027A`, …). The period is read from that
   header and shown throughout the page, so the same package analyses any round without being
-  edited. A file with two such columns is rejected with a message naming both.
+  edited. A header that names no period — `Promedio actual` — is accepted too, so a template can
+  be reused every semester without renaming anything; the page then speaks of "Promedio actual".
+  A file with two period columns is rejected with a message naming both, and a header that looks
+  like a misspelling is pointed out with the right spelling.
 - An optional column whose name refers to the participation percentage (for example
   `Participación %`) declares the participation of each teacher and is used in place of the
   calculated one.

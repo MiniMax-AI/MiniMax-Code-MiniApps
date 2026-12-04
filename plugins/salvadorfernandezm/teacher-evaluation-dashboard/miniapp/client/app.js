@@ -250,7 +250,7 @@ function describeSource(dataset) {
     `${meta.teachers} docentes`,
     `${meta.records} evaluaciones (${meta.courses} × ${meta.items} reactivos)`,
     `${meta.comments} comentarios`,
-    `periodo ${meta.evaluationPeriod}`,
+    meta.evaluationPeriod ? `periodo ${meta.evaluationPeriod}` : 'periodo actual',
   ].join(' · ');
 }
 

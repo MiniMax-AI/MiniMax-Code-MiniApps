@@ -430,6 +430,49 @@ function findColumn(folded, used, aliases, patterns = []) {
 }
 
 /**
+ * Read the period carried by a header of the form "Promedio <período>".
+ *
+ * A header that names no period ("Promedio actual" or a bare "Promedio") is
+ * accepted too: that is what a template reused every semester needs. It
+ * returns an empty period in that case.
+ *
+ * @param {string} label
+ * @returns {string | null} the period, an empty string when the header names
+ *   none, or null when the header is not an average column at all.
+ */
+function readPeriod(label) {
+  const match = /^promedio\s*(.*)$/i.exec(String(label ?? '').trim());
+  if (!match) return null;
+  const rest = match[1].trim();
+  const foldedRest = foldKey(rest);
+  if (rest === '' || foldedRest === 'actual' || foldedRest === 'current') return '';
+  return rest;
+}
+
+/**
+ * Distance between two strings, used to spot a header that is almost
+ * "Promedio" and to suggest the right spelling.
+ *
+ * @param {string} left
+ * @param {string} right
+ * @returns {number}
+ */
+function editDistance(left, right) {
+  const previous = Array.from({ length: right.length + 1 }, (_unused, index) => index);
+  for (let i = 0; i < left.length; i += 1) {
+    let diagonal = previous[0];
+    previous[0] = i + 1;
+    for (let j = 0; j < right.length; j += 1) {
+      const above = previous[j + 1];
+      const cost = left[i] === right[j] ? 0 : 1;
+      previous[j + 1] = Math.min(previous[j + 1] + 1, previous[j] + 1, diagonal + cost);
+      diagonal = above;
+    }
+  }
+  return previous[right.length];
+}
+
+/**
  * Resolve the columns of the evaluation sheet.
  *
  * The file is allowed to differ from the bundled one: the period column is
@@ -461,26 +504,41 @@ function resolveColumns(header) {
   const historicalPosition = index['Histórico'];
   const historicalLabel = historicalPosition === -1 ? 'Histórico' : header[historicalPosition];
 
-  const averagePattern = /^promedio\s+(.+)$/;
   const candidates = [];
   for (let position = 0; position < header.length; position += 1) {
     if (used.has(position)) continue;
-    const match = averagePattern.exec(folded[position]);
-    if (!match) continue;
-    // The period keeps the spelling of the original header, not the folded one.
-    const period = /^promedio\s+(.+)$/i.exec(header[position])?.[1]?.trim() ?? match[1].trim();
+    const period = readPeriod(header[position]);
+    if (period === null) continue;
     candidates.push({ position, label: header[position], period });
   }
 
   const found = header.filter((cell) => cell !== '').join(' | ');
   const problems = [];
   if (missing.length > 0) problems.push(`Columnas faltantes: ${missing.join(', ')}.`);
+
+  // "Promedio actual" and a specific "Promedio <período>" can coexist: the
+  // specific one wins.
+  const specific = candidates.filter((candidate) => candidate.period !== '');
+  /** @type {{ position: number, label: string, period: string } | null} */
+  let selected = null;
+  if (candidates.length === 1) selected = candidates[0];
+  else if (specific.length === 1) selected = specific[0];
+
   if (candidates.length === 0) {
     problems.push(
-      'No se encontró la columna del promedio del período (se espera un encabezado como "Promedio 2026A" o "Promedio 2026B").',
+      'No se encontró la columna del promedio del período (se espera un encabezado como "Promedio 2027A" o "Promedio actual").',
     );
-  }
-  if (candidates.length > 1) {
+    const nearMiss = header
+      .filter((_label, position) => !used.has(position))
+      .map((label) => ({ label, distance: editDistance(foldKey(label).split(' ')[0], 'promedio') }))
+      .filter((entry) => entry.distance > 0 && entry.distance <= 2)
+      .sort((left, right) => left.distance - right.distance);
+    if (nearMiss.length > 0) {
+      problems.push(
+        `El encabezado "${nearMiss[0].label}" parece un error de escritura: renómbralo a "Promedio <período>" (por ejemplo "Promedio 2027A") o a "Promedio actual".`,
+      );
+    }
+  } else if (selected === null) {
     problems.push(
       `Hay varias columnas de promedio (${candidates
         .map((candidate) => candidate.label)
@@ -495,9 +553,10 @@ function resolveColumns(header) {
     );
   }
 
-  const current = candidates[0];
+  const current = selected;
   index[CURRENT_COLUMN] = current.position;
   used.add(current.position);
+  for (const candidate of candidates) used.add(candidate.position);
 
   // Optional column with the participation percentage declared by the user.
   let participationPercentPosition = -1;
