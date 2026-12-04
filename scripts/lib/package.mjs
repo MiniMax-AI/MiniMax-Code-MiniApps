@@ -1,11 +1,11 @@
 import path from 'node:path';
 
-import { readJsonFile } from './fs.mjs';
+import { readJsonFile, isRecord } from './fs.mjs';
 import { createReport } from './report.mjs';
 import { checkClient } from './rules/client.mjs';
 import { checkFiles } from './rules/files.mjs';
 import { checkImageFile, checkLayout, checkNameMatchesDirectory } from './rules/layout.mjs';
-import { checkManifest } from './rules/manifest.mjs';
+import { checkManifest, readMcpServerNames } from './rules/manifest.mjs';
 import { checkMcode } from './rules/mcode.mjs';
 import { checkMiniApp, emptyMiniApp } from './rules/miniapp.mjs';
 import { checkNode } from './rules/node.mjs';
@@ -21,12 +21,19 @@ export async function validatePackage(packageDir, { requireLowercaseAuthor = tru
 
   const manifest = await readJson(report, dir, '.minimax-plugin/plugin.json', 'MANIFEST_UNREADABLE');
   const features = [];
+  let mcpServerNames;
   if (manifest.present) {
     const identity = await checkManifest(report, { packageDir: dir, manifest: manifest.value });
     features.push(...(identity.features ?? []));
     await checkNameMatchesDirectory(report, { packageDir: dir, name: identity.name });
     if (identity.icon) await checkImageFile(report, { packageDir: dir, relativePath: identity.icon, label: 'icon' });
     if (identity.darkIcon) await checkImageFile(report, { packageDir: dir, relativePath: identity.darkIcon, label: 'darkIcon' });
+    // The declared server names decide which MCP endpoints may exist, so they are read here and
+    // handed to the Mini App rule.
+    mcpServerNames = await readMcpServerNames(
+      dir,
+      isRecord(manifest.value) ? manifest.value.mcpServers : undefined,
+    );
   }
 
   const packageJson = await readJson(report, dir, 'package.json', 'MCODE_UNREADABLE');
@@ -34,7 +41,9 @@ export async function validatePackage(packageDir, { requireLowercaseAuthor = tru
 
   const miniapp = await readJson(report, dir, 'miniapp/miniapp.json', 'MINIAPP_UNREADABLE');
   let resolved = emptyMiniApp();
-  if (miniapp.present) resolved = await checkMiniApp(report, { packageDir: dir, manifest: miniapp.value });
+  if (miniapp.present) {
+    resolved = await checkMiniApp(report, { packageDir: dir, manifest: miniapp.value, mcpServerNames });
+  }
   features.push(...resolved.features);
 
   await checkFiles(report, { packageDir: dir });

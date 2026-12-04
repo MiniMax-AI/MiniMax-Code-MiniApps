@@ -1,6 +1,7 @@
 # Mini App package contract
 
-Verified against MiniMax Code 3.1.21.
+Verified against MiniMax Code 3.1.21. The `mcpEndpoints` rule was read off the 3.1.14 reader;
+the 3.1.4 reader is identical.
 
 A Mini App is a MiniMax Plugin whose `package.json` declares a Mini App payload. MiniMax Code
 enforces the manifest, payload, and path rules below when the package is installed. `npm run check`
@@ -53,7 +54,7 @@ committed file.
 | `category` | One of `Office`, `Studio`, `Design & Sites`, `Code`, `Business`, `Sales`, `Productivity`, `Science & Healthcare`, `Education`, `Other`. |
 | `exampleQueries` | Array of non-empty strings. Provide at least one; the Agent uses them to open the Mini App by name. |
 | `apps` | Array of `*.app.json` paths; each file must exist and be `{ "schemaVersion": 1, "provider": "<id>" }` (plus an optional `$schema`), with `provider` matching `^[a-z0-9_-]{1,64}$` and unique across the files. Each names a Connector app the plugin works with. From MiniMax Code 3.1.9 the plugin details list them with their connection status, and the client skips an entry that is missing, invalid, or repeats a provider instead of refusing the package; earlier clients ignore the field. |
-| `mcpServers` | Array of `*.mcp.json` paths; each file must exist. These are MCP servers the plugin offers to the Agent, distinct from `mcpEndpoints` in `miniapp.json`. |
+| `mcpServers` | Array of `*.mcp.json` paths; each file must exist. These are MCP servers the plugin offers to the Agent, distinct from `mcpEndpoints` in `miniapp.json`. The server names come from each file's `mcpServers` map. |
 | `skills` | Array of `skills/<name>/SKILL.md` paths; each file must exist. |
 | `hooks` | Optional array of `*.json` paths; each file must exist. Contents are validated by MiniMax Code at install time. |
 | `hostBindings` | Optional array of `bindings/<name>.binding.json` paths; each file must exist. Contents are validated at install time. |
@@ -115,9 +116,10 @@ No other keys are allowed inside `mcode`. Other top-level keys (`name`, `type`, 
   Code 3.1.15, though the desktop Mini App Pad currently opens `surface.path` directly and renders
   no compact widget view, so new packages should omit it.
 - `mcpEndpoints` is an array of `{ "server": string, "path": string }`. `server` matches
-  `^[a-zA-Z0-9_-]{1,128}$` and must name a server declared through `plugin.json.mcpServers`; MiniMax
-  Code checks that reference at install time. `server` and `path` are each unique. Use `[]` when
-  there are none.
+  `^[a-zA-Z0-9_-]{1,128}$` and must name a server declared through `plugin.json.mcpServers`;
+  `npm run check` reports a `server` that no `*.mcp.json` declares as
+  `MINIAPP_MCP_ENDPOINT_UNDECLARED`, and MiniMax Code checks the same reference at install
+  time. `server` and `path` are each unique. Use `[]` when there are none.
 - `fileHandlers` is optional (MiniMax Code 3.1.18 or later); see [`fileHandlers`](#filehandlers).
 - No route (`surface.path`, an MCP endpoint `path`, or a `fileHandlers` `path`) may be `/__mavis`
   or start with `/__mavis/`. The Host owns that prefix and answers some of it itself.

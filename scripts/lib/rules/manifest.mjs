@@ -23,6 +23,37 @@ import { normalizePluginPath } from '../paths.mjs';
 
 const FILE = '.minimax-plugin/plugin.json';
 
+/**
+ * The MCP server names a plugin declares.
+ *
+ * `plugin.json.mcpServers` names the files; the server names live inside them, under each file's
+ * `mcpServers` map. The Host resolves `mcpEndpoints[].server` against exactly those names and
+ * refuses an endpoint that names a server the plugin does not declare, so the checker needs the
+ * names too.
+ *
+ * `undefined` means "not known": a file is missing, unreadable, or shaped differently. The
+ * reference error is already reported in that case, and guessing an empty list here would turn
+ * every endpoint of that package into a false positive.
+ *
+ * @param {string} packageDir
+ * @param {string[] | undefined} files
+ * @returns {Promise<string[] | undefined>}
+ */
+export async function readMcpServerNames(packageDir, files) {
+  if (files === undefined) return undefined;
+  const names = new Set();
+  for (const item of new Set(files)) {
+    const portable = normalizePluginPath(item);
+    if (!portable.ok || !MCP_PATH.test(portable.value)) return undefined;
+    const absolutePath = path.join(packageDir, ...portable.value.split('/'));
+    if (!(await pathExists(absolutePath, 'file'))) return undefined;
+    const file = await readJsonFile(absolutePath);
+    if (!file.ok || !isRecord(file.value) || !isRecord(file.value.mcpServers)) return undefined;
+    for (const name of Object.keys(file.value.mcpServers)) names.add(name);
+  }
+  return [...names];
+}
+
 export async function checkManifest(report, { packageDir, manifest }) {
   if (!isRecord(manifest)) {
     report.error('MANIFEST_NOT_OBJECT', 'plugin.json must be a JSON object', FILE);

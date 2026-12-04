@@ -6,7 +6,7 @@ import { checkMiniApp } from '../scripts/lib/rules/miniapp.mjs';
 import { createReport } from '../scripts/lib/report.mjs';
 import { codes, copyExample, makeTmpRoot, readJson } from './helpers.mjs';
 
-async function run(mutate, prepare) {
+async function run(mutate, prepare, options = {}) {
   const root = await makeTmpRoot();
   const { dir } = await copyExample(root);
   const manifest = await readJson(path.join(dir, 'miniapp', 'miniapp.json'));
@@ -14,7 +14,7 @@ async function run(mutate, prepare) {
   const next = result === undefined ? manifest : result;
   if (prepare) await prepare(dir);
   const report = createReport();
-  const resolved = await checkMiniApp(report, { packageDir: dir, manifest: next });
+  const resolved = await checkMiniApp(report, { packageDir: dir, manifest: next, mcpServerNames: options.mcpServerNames });
   return { report, resolved };
 }
 
@@ -78,6 +78,30 @@ test('miniapp: mcpEndpoints shape and uniqueness', async () => {
   assert.deepEqual(codes(dupPath.report.diagnostics), ['MINIAPP_MCP_ENDPOINT_INVALID']);
   const badServer = await run((m) => { m.mcpEndpoints = [{ server: 'has space', path: '/mcp' }]; return m; });
   assert.deepEqual(codes(badServer.report.diagnostics), ['MINIAPP_MCP_ENDPOINT_INVALID']);
+});
+
+test('miniapp: an MCP endpoint must name a server the plugin declares', async () => {
+  const declared = await run(
+    (m) => { m.mcpEndpoints = [{ server: 'a', path: '/mcp/a' }]; return m; },
+    undefined,
+    { mcpServerNames: ['a'] },
+  );
+  assert.deepEqual(declared.report.diagnostics, []);
+  const ghost = await run(
+    (m) => { m.mcpEndpoints = [{ server: 'ghost', path: '/mcp/ghost' }]; return m; },
+    undefined,
+    { mcpServerNames: ['a'] },
+  );
+  assert.deepEqual(codes(ghost.report.diagnostics), ['MINIAPP_MCP_ENDPOINT_UNDECLARED']);
+  const noneDeclared = await run(
+    (m) => { m.mcpEndpoints = [{ server: 'a', path: '/mcp/a' }]; return m; },
+    undefined,
+    { mcpServerNames: [] },
+  );
+  assert.deepEqual(codes(noneDeclared.report.diagnostics), ['MINIAPP_MCP_ENDPOINT_UNDECLARED']);
+  // The declared names are not known: no verdict, and no false positive either.
+  const unknown = await run((m) => { m.mcpEndpoints = [{ server: 'ghost', path: '/mcp/ghost' }]; return m; });
+  assert.deepEqual(unknown.report.diagnostics, []);
 });
 
 test('miniapp: hostConnectorAccess is validated for shape and reported as unverified when non-empty', async () => {
