@@ -188,6 +188,13 @@ The hand-over between two Bots of a group carried the tail of the previous reply
 - The text of a task is neutralised before it is admitted, so it is stored without the mark as well and a restart does not bring it back. The words around a mark are kept, the way they are for every other spelling.
 - Nothing else moves: the same task with the same text is still the same task, and the same `request_id` still finds it.
 
+## 0.7.44 A cancelled child batch closes instead of staying pending for good
+
+- A parent task may wait for a child batch. Cancelling the parent cancels the child's tasks, but the child batch itself was left with its notification still `pending`. A pending batch counts as active, so it was never trimmed: every cancelled delegation left another live batch in the state file, and a lookup answered `pending` for work that was already over.
+- The parent's dependency on the child stayed pending too, and that is a second reason the batch could never be trimmed: the parent was cancelled and would never consume it.
+- Cancelling a dependency now closes the child batch through the same delivery path that marks a batch whose parent was cancelled as `posted`, and marks the dependency as consumed. The batch stops being active, the normal trim can archive it, and a lookup no longer contradicts itself.
+- Forty cancelled delegations used to leave seventy live batches, forty of them stuck in `pending`; after the fix the same probe leaves thirty live batches, none stuck, and the child lookup says `posted` with `complete: true`.
+
 ## 0.7.10 Optional group notes
 
 - A group can keep a note of what it said. After every round the group records the closing lines of the replies, and every Bot of the group gets that record in its standing brief.
