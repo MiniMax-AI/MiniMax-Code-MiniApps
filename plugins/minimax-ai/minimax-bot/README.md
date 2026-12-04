@@ -181,6 +181,14 @@ The hand-over between two Bots of a group carried the tail of the previous reply
 - `brief.tool.schedule` answers the other half of the same question. A user who asks whether something is running on a timer, or why their usage keeps going, gets an answer from `list_schedules`, and `delete_schedule` stops it. The line also states the limit: only this team's scheduled tasks are in that list. A schedule the Host runs elsewhere is not in it and is not under the Bot's control — a cron attached to a session from the host side showed as zero rows in the Bot's own list while it kept spending the session's quota.
 - Only the wording changed. No tool, no state and no limit moved: the same calls with the same arguments do the same things.
 
+## 0.7.46 A finished reply is not left uncertain after a restart
+
+- A request is marked `processing` before its turn runs. If the process stops after the reply is written but before the inbox writes the delivery verdict, restart used to see the reply and mark the request `uncertain` — without looking at the reply's status. A finished reply therefore left the chat held, and every later request waited behind it.
+- Restart recovery now reads the reply's own status, and it decides the same way the live path does. A reply that finished — or that only passed, which is a finished turn with nothing to add — means the request was delivered. A reply that failed after the Host had taken the turn means nobody can say whether it was answered, so it stays uncertain and the later requests wait. A reply that failed before the Host took the turn at all carries the words to send again, so the request stays the user's to send, and no reply still means it never reached the Host.
+- A failure the Host vouches for is the exception: the turn certainly did not happen. Those are the codes the live path lets the chat continue after, and the recovery reads the same list. A timeout is not one of them — the turn may have run anyway — so a timed-out reply leaves the request uncertain even when it carries the words to send again.
+- When one request has several replies, a reply nobody can vouch for decides: the request may not be called delivered while a turn of it is unaccounted for.
+- The rules live in exported predicates, so the retry path and restart recovery cannot drift apart again.
+
 ## 0.7.10 Optional group notes
 
 - A group can keep a note of what it said. After every round the group records the closing lines of the replies, and every Bot of the group gets that record in its standing brief.
