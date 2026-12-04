@@ -648,6 +648,171 @@ test('an interrupted associated assistant is reported as uncertain, and legacy m
   await restored.writeChain;
 });
 
+test('a finished associated assistant is delivered after restart, so later requests run', async (t) => {
+  const { dir, store, memory, engine } = await fixture(t);
+  const bot = store.state.bots[0];
+  const chatId = `bot:${bot.id}`;
+  const user = await store.appendMessage(chatId, {
+    role: 'user', text: 'Finish this', clientMessageId: 'finished-1',
+    clientMessageHash: engine.userMessageFingerprint('Finish this', []), dispatchState: 'processing',
+  });
+  await store.appendMessage(chatId, {
+    role: 'bot', botId: bot.id, sourceMessageId: user.id, status: 'done', text: 'Finished answer',
+  });
+  await store.writeChain;
+  engine.dispose();
+
+  // The process died after the reply was written but before the inbox could mark the request
+  // delivered. The finished reply is proof that the request made it to the Host.
+  const restored = new Store(dir);
+  await restored.init();
+  assert.equal((await restored.getMessages(chatId)).find((message) => message.id === user.id).dispatchState, 'delivered');
+
+  let runs = 0;
+  const reopened = new Engine({ store: restored, memory, logger: { warn() {} }, broadcast() {}, agent: {
+    async run(input, options) { runs += 1; return { ...started(input, options, 'after-finished'), status: 'finished', text: 'Later answer' }; },
+  } });
+  await reopened.sendUserMessage(chatId, 'A later request', [], 'later-1');
+  await until(() => idle(reopened));
+  assert.equal(runs, 1, 'the later request is not held behind a finished turn');
+  assert.equal((await restored.getMessages(chatId)).find((message) => message.text === 'A later request').dispatchState, 'delivered');
+  reopened.dispose();
+  await restored.writeChain;
+});
+
+test('a failed associated assistant stays uncertain after restart, so later requests wait', async (t) => {
+  const { dir, store, memory, engine } = await fixture(t);
+  const bot = store.state.bots[0];
+  const chatId = `bot:${bot.id}`;
+  const user = await store.appendMessage(chatId, {
+    role: 'user', text: 'Time out', clientMessageId: 'failed-1',
+    clientMessageHash: engine.userMessageFingerprint('Time out', []), dispatchState: 'processing',
+  });
+  // The Host took the turn and then it failed. Nobody can say whether it was answered, so the
+  // request stays uncertain — a reply that failed is not a delivery.
+  await store.appendMessage(chatId, {
+    role: 'bot', botId: bot.id, sourceMessageId: user.id, status: 'error', text: '',
+    errorCode: 'ETIMEDOUT', error: 'The Agent turn timed out.',
+  });
+  await store.writeChain;
+  engine.dispose();
+
+  const restored = new Store(dir);
+  await restored.init();
+  assert.equal((await restored.getMessages(chatId)).find((message) => message.id === user.id).dispatchState, 'uncertain');
+
+  let runs = 0;
+  const reopened = new Engine({ store: restored, memory, logger: { warn() {} }, broadcast() {}, agent: {
+    async run(input, options) { runs += 1; return { ...started(input, options, 'after-failed'), status: 'finished', text: 'Later answer' }; },
+  } });
+  await reopened.sendUserMessage(chatId, 'A later request', [], 'later-2');
+  await until(() => idle(reopened));
+  assert.equal(runs, 0, 'the later request waits behind the unknown outcome');
+  assert.equal((await restored.getMessages(chatId)).find((message) => message.text === 'A later request').dispatchState, 'held');
+  reopened.dispose();
+  await restored.writeChain;
+});
+
+test('a reply that failed before the Host took the turn leaves the request sendable', async (t) => {
+  const { dir, store, memory, engine } = await fixture(t);
+  const bot = store.state.bots[0];
+  const chatId = `bot:${bot.id}`;
+  const user = await store.appendMessage(chatId, {
+    role: 'user', text: 'Try again later', clientMessageId: 'never-1',
+    clientMessageHash: engine.userMessageFingerprint('Try again later', []), dispatchState: 'processing',
+  });
+  // The Host never took the turn, so the reply carries the words to send again. The work was never
+  // done, so the request is not uncertain — it is the user's to send again.
+  await store.appendMessage(chatId, {
+    role: 'bot', botId: bot.id, sourceMessageId: user.id, status: 'error', text: '',
+    errorCode: 'BUSY', error: 'The Host is busy.', retryable: true, retryInput: 'Try again later',
+  });
+  await store.writeChain;
+  engine.dispose();
+
+  const restored = new Store(dir);
+  await restored.init();
+  assert.equal((await restored.getMessages(chatId)).find((message) => message.id === user.id).dispatchState, 'failed');
+
+  let runs = 0;
+  const reopened = new Engine({ store: restored, memory, logger: { warn() {} }, broadcast() {}, agent: {
+    async run(input, options) { runs += 1; return { ...started(input, options, 'after-never'), status: 'finished', text: 'Later answer' }; },
+  } });
+  await reopened.sendUserMessage(chatId, 'A later request', [], 'later-3');
+  await until(() => idle(reopened));
+  assert.equal(runs, 1, 'a later request is not held behind work that never started');
+  reopened.dispose();
+  await restored.writeChain;
+});
+
+test('a timed-out reply that carries the words to resend still leaves the request uncertain', async (t) => {
+  const { dir, store, memory, engine } = await fixture(t);
+  const bot = store.state.bots[0];
+  const chatId = `bot:${bot.id}`;
+  const user = await store.appendMessage(chatId, {
+    role: 'user', text: 'Time out', clientMessageId: 'timeout-1',
+    clientMessageHash: engine.userMessageFingerprint('Time out', []), dispatchState: 'processing',
+  });
+  // The Host never took the turn, and the call timed out. The turn may have run anyway, so nobody
+  // can say whether the request was answered: the live path writes uncertain for this, and the
+  // recovery has to write the same.
+  await store.appendMessage(chatId, {
+    role: 'bot', botId: bot.id, sourceMessageId: user.id, status: 'error', text: '',
+    errorCode: 'ETIMEDOUT', error: 'The Agent turn timed out.', retryable: true, retryInput: 'Time out',
+  });
+  await store.writeChain;
+  engine.dispose();
+
+  const restored = new Store(dir);
+  await restored.init();
+  assert.equal((await restored.getMessages(chatId)).find((message) => message.id === user.id).dispatchState, 'uncertain');
+
+  let runs = 0;
+  const reopened = new Engine({ store: restored, memory, logger: { warn() {} }, broadcast() {}, agent: {
+    async run(input, options) { runs += 1; return { ...started(input, options, 'after-timeout'), status: 'finished', text: 'Later answer' }; },
+  } });
+  await reopened.sendUserMessage(chatId, 'A later request', [], 'later-4');
+  await until(() => idle(reopened));
+  assert.equal(runs, 0, 'the later request waits behind the unknown outcome');
+  reopened.dispose();
+  await restored.writeChain;
+});
+
+test('a finished reply next to an unknown one leaves the request uncertain', async (t) => {
+  const { dir, store, memory, engine } = await fixture(t);
+  const bot = store.state.bots[0];
+  const chatId = `bot:${bot.id}`;
+  const user = await store.appendMessage(chatId, {
+    role: 'user', text: 'Answer twice', clientMessageId: 'mixed-1',
+    clientMessageHash: engine.userMessageFingerprint('Answer twice', []), dispatchState: 'processing',
+  });
+  // One reply says the turn finished, the other says nobody can say. The unknown one decides:
+  // the request may not be declared delivered while a turn of it is unaccounted for.
+  await store.appendMessage(chatId, {
+    role: 'bot', botId: bot.id, sourceMessageId: user.id, status: 'done', text: 'One answer',
+  });
+  await store.appendMessage(chatId, {
+    role: 'bot', botId: bot.id, sourceMessageId: user.id, status: 'error', text: '',
+    errorCode: 'ETIMEDOUT', error: 'The Agent turn timed out.',
+  });
+  await store.writeChain;
+  engine.dispose();
+
+  const restored = new Store(dir);
+  await restored.init();
+  assert.equal((await restored.getMessages(chatId)).find((message) => message.id === user.id).dispatchState, 'uncertain');
+
+  let runs = 0;
+  const reopened = new Engine({ store: restored, memory, logger: { warn() {} }, broadcast() {}, agent: {
+    async run(input, options) { runs += 1; return { ...started(input, options, 'after-mixed'), status: 'finished', text: 'Later answer' }; },
+  } });
+  await reopened.sendUserMessage(chatId, 'A later request', [], 'later-5');
+  await until(() => idle(reopened));
+  assert.equal(runs, 0, 'the later request waits behind the unknown outcome');
+  reopened.dispose();
+  await restored.writeChain;
+});
+
 test('a request whose queue died with the process is still sendable from the page', async (t) => {
   const { dir, store, memory, engine } = await fixture(t);
   const bot = store.state.bots[0];

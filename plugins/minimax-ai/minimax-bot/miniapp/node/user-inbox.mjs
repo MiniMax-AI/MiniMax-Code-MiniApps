@@ -1,4 +1,5 @@
 // @ts-check
+import { deliveryState } from './delivery.mjs';
 import { t } from './i18n.mjs';
 
 const MAX_BATCH_CHARS = 60000;
@@ -75,8 +76,7 @@ export class UserInbox {
           return { safeToContinue: true, accepted: false };
         }
         const result = await this.engine.runUserBatch(batch);
-        await this.setDeliveryState(batch, result?.errorCode === 'AGENT_OUTCOME_UNKNOWN' || (result?.safeToContinue === false && !result?.pendingQuestion)
-          ? 'uncertain' : result?.skipped ? 'cancelled' : result?.accepted ? 'delivered' : 'failed');
+        await this.setDeliveryState(batch, deliveryState(result));
         if (result?.safeToContinue === false || result?.pendingQuestion) {
           // Pending supplements must not silently bypass an unresolved turn or questionnaire.
           for (const next of this.batches) if (next.chatId === chatId && !next.started) await this.setDeliveryState(next, 'held');

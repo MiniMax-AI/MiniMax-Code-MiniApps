@@ -8,6 +8,7 @@ import { MemoryError, storageBudget } from './memory.mjs';
 import { selectMemoryContext } from './memory-context.mjs';
 import { UserInbox } from './user-inbox.mjs';
 import { TaskDispatcher } from './task-dispatcher.mjs';
+import { CLEAN_FAILURE_CODES, replyOutcomeUnknown } from './delivery.mjs';
 import { modelKey, newId, withEffort } from './store.mjs';
 import { CONVERGE_MARK, CONTEXT_BLOCK_END, CONTEXT_BLOCK_MARK, handoverRequested, handoverSummary, hopLimit, neutralizeMarks, renderHandover, roundEntries } from './relay-guard.mjs';
 import { appendNote, notesEnabled, renderNote } from './group-note.mjs';
@@ -928,9 +929,7 @@ export class Engine {
       toolCount: tools,
       accepted: reachedHost || Boolean(result && !result.skipped),
       // A returned terminal result is known; exceptions after admission may have lost observation.
-      safeToContinue: Boolean(result && !result.pendingQuestion) || (!reachedHost && (!invoked || [
-        'BUSY', 'NOT_PERMITTED', 'INVALID_ARGUMENTS', 'AGENT_UNAVAILABLE', 'SESSION_NOT_FOUND',
-      ].includes(failureCode))),
+      safeToContinue: Boolean(result && !result.pendingQuestion) || (!reachedHost && (!invoked || CLEAN_FAILURE_CODES.has(failureCode))),
       skipped: Boolean(result?.skipped),
       // The turn ended waiting for the user: its text is not the Bot's final answer.
       pendingQuestion: Boolean(result?.pendingQuestion),
@@ -1187,8 +1186,7 @@ export class Engine {
         if (fingerprint !== request.fingerprint) throw new EngineError('invalid', t('err.messageIdConflict'));
         const admitted = this.inbox.has(existing.id) || [...this.tickets].some((ticket) => ticket.chatId === chatId && ticket.sourceMessageId === existing.id);
         const replies = messages.filter((message) => message.sourceMessageId === existing.id || message.sourceMessageIds?.includes(existing.id));
-        if (!admitted && (existing.dispatchState === 'uncertain' || replies.some((message) =>
-          message.status === 'interrupted' || message.status === 'streaming' || message.errorCode === 'AGENT_OUTCOME_UNKNOWN'))) {
+        if (!admitted && (existing.dispatchState === 'uncertain' || replies.some(replyOutcomeUnknown))) {
           await this.store.updateMessage(chatId, existing.id, { dispatchState: 'uncertain' });
           this.broadcast({ type: 'message.upsert', chatId, message: existing });
           throw new EngineError('delivery_uncertain', t('err.messageDeliveryUncertain'));
