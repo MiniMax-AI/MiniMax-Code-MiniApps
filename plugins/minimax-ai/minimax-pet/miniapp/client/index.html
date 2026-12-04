@@ -144,6 +144,27 @@
               </fieldset>
               <p id="language-msg" class="msg setting-message" role="status"></p>
             </section>
+            <section class="setting-row" aria-labelledby="desktop-data-title">
+              <div class="setting-copy">
+                <h2 id="desktop-data-title" data-i18n="settings.desktopData">桌面会话与交付物</h2>
+                <p id="desktop-data-hint" class="muted" data-i18n="settings.desktopDataHint">开启后，只读访问 MiniMax Code 的本机会话索引，用于筛选桌面会话和预览交付物。</p>
+              </div>
+              <label class="setting-field">
+                <input id="desktop-data-enabled" type="checkbox" aria-describedby="desktop-data-hint">
+                <span data-i18n="settings.enableDesktopData">启用会话索引</span>
+              </label>
+            </section>
+            <section class="setting-row" aria-labelledby="quota-access-title">
+              <div class="setting-copy">
+                <h2 id="quota-access-title" data-i18n="chat.quota.label">MiniMax 订阅额度</h2>
+                <p id="quota-access-hint" class="muted" data-i18n="settings.quotaAccessHint">开启后，浮窗可见时读取本机登录凭证，并向 MiniMax 查询订阅额度。</p>
+              </div>
+              <label class="setting-field">
+                <input id="subscription-quota-enabled" type="checkbox" aria-describedby="quota-access-hint">
+                <span data-i18n="settings.enableQuota">启用额度查询</span>
+              </label>
+              <p id="access-msg" class="msg setting-message" role="status"></p>
+            </section>
             <section class="setting-row" aria-labelledby="notice-title">
               <div class="setting-copy">
                 <h2 id="notice-title" data-i18n="settings.notice">任务通知</h2>
@@ -181,7 +202,7 @@
             <details class="panel-help">
               <summary data-i18n="settings.help">版本与帮助</summary>
               <div class="help-content">
-                <p class="muted">MiniMax Pet 0.9.4</p>
+                <p class="muted">MiniMax Pet 0.10.3</p>
                 <div class="row">
                   <span id="version-badge" class="badge" hidden></span>
                   <span id="source-badge" class="badge"></span>
@@ -201,19 +222,31 @@
     </div>
 
     <div id="desk" class="desk" hidden>
-      <section id="workbench" class="workbench desk-hit" aria-label="桌宠气泡" hidden></section>
       <div class="desk-overlays">
-        <div id="notification-stack" class="notification-stack desk-hit" aria-label="任务通知" data-i18n-attr="aria-label:desk.notices" hidden></div>
+        <div id="notification-stack" class="notification-stack desk-hit" aria-label="任务通知" data-i18n-attr="aria-label:desk.notices" hidden>
+          <div id="pet-notice-list" class="pet-notice-list" role="list"></div>
+        </div>
         <div id="bubble" class="bubble desk-hit" role="status" hidden>
           <span id="bubble-title" class="bubble-title" hidden></span>
           <span id="bubble-text"></span>
         </div>
-        <div id="quickbar" class="quickbar desk-hit" hidden>
-          <button id="quick-tasks" class="chip" type="button" data-i18n="app.tabTasks">任务</button>
-          <button id="quick-menu" class="chip" type="button" aria-haspopup="menu" data-i18n="desk.menuButton">菜单</button>
-        </div>
       </div>
       <div id="desk-pet-slot" class="desk-pet-slot"></div>
+      <div class="desk-lower">
+        <div id="quickbar" class="quickbar desk-hit" hidden>
+          <button id="quick-chat" class="desk-shortcut" type="button" aria-controls="workbench" data-i18n-attr="aria-label:chat.title,title:chat.title">
+            <span class="desk-chat-icon" aria-hidden="true"></span>
+          </button>
+          <button id="quick-quota" class="desk-shortcut" type="button" aria-controls="workbench">
+            <span id="quick-quota-ring" class="desk-quota-ring" aria-hidden="true">—</span>
+          </button>
+          <button id="quick-bell" class="desk-shortcut desk-bell" type="button" aria-controls="notification-stack" aria-expanded="false" hidden>
+            <span class="desk-bell-icon" aria-hidden="true"></span>
+            <span class="desk-bell-badge" aria-hidden="true" hidden>1</span>
+          </button>
+        </div>
+        <section id="workbench" class="workbench desk-hit" aria-label="桌宠气泡" hidden></section>
+      </div>
       <div id="menu" class="menu desk-hit" role="menu" hidden></div>
     </div>
   </body>

@@ -7,6 +7,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DEFAULT_PREFERENCES } from '../miniapp/client/preferences.mjs';
 import { createPetAtlas } from '../scripts/generate-pet-art.mjs';
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -213,13 +214,13 @@ try {
     const r = await call(port, 'GET', '/api/preferences');
     assert.equal(r.status, 200);
     assert.equal(r.headers['cache-control'], 'no-store');
-    assert.deepEqual(r.json, { preferences: { petId: null, scale: 0.75, autoCycle: false, windowPosition: null, noticeTimeout: 10, language: 'auto' }, persisted: false });
+    assert.deepEqual(r.json, { preferences: DEFAULT_PREFERENCES, persisted: false });
   });
 
   await test('PATCH preferences persists only supported values, merges concurrent patches', async () => {
     const responses = await Promise.all([patchPreferences(port, { petId: BUNDLED_PET }), patchPreferences(port, { scale: 0.5 }), patchPreferences(port, { autoCycle: true })]);
     for (const r of responses) { assert.equal(r.status, 200); assert.equal(r.json.persisted, true); }
-    assert.deepEqual((await call(port, 'GET', '/api/preferences')).json.preferences, { petId: BUNDLED_PET, scale: 0.5, autoCycle: true, windowPosition: null, noticeTimeout: 10, language: 'auto' });
+    assert.deepEqual((await call(port, 'GET', '/api/preferences')).json.preferences, { ...DEFAULT_PREFERENCES, petId: BUNDLED_PET, scale: 0.5, autoCycle: true });
   });
 
   await test('invalid preferences fail without modifying persisted preferences', async () => {
@@ -650,7 +651,7 @@ try {
     const r = await call(restarted.port, 'GET', '/api/preferences');
     assert.equal(r.status, 200);
     assert.equal(r.json.persisted, true);
-    assert.deepEqual(r.json.preferences, { petId: BUNDLED_PET, scale: 0.5, autoCycle: true, windowPosition: null, noticeTimeout: 10, language: 'auto' });
+    assert.deepEqual(r.json.preferences, { ...DEFAULT_PREFERENCES, petId: BUNDLED_PET, scale: 0.5, autoCycle: true });
   });
 } finally { await restarted.lifecycle.dispose(); }
 

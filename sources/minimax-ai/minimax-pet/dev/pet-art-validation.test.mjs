@@ -12,7 +12,7 @@ import { createPetAtlas } from '../scripts/generate-pet-art.mjs';
 import { validatePetArt } from '../skills/minimax-pet/scripts/validate-art.mjs';
 
 const run = promisify(execFile);
-const script = new URL('../skills/minimax-pet/scripts/validate-art.mjs', import.meta.url);
+const script = fileURLToPath(new URL('../skills/minimax-pet/scripts/validate-art.mjs', import.meta.url));
 const v1 = createPetAtlas({ version: 1 });
 const v2 = createPetAtlas({ version: 2 });
 
@@ -131,11 +131,11 @@ test('the bundled Chao Yin pet passes the v2 generation profile with no warnings
 
 test('the standalone CLI returns machine-readable success and failure with exit status', async (t) => {
   const { petJsonPath } = await fixture(t);
-  const success = await run(process.execPath, [script.pathname, petJsonPath]);
+  const success = await run(process.execPath, [script, petJsonPath]);
   assert.equal(JSON.parse(success.stdout).ok, true);
   assert.equal(success.stderr, '');
   await writeFile(petJsonPath, '{');
-  await assert.rejects(run(process.execPath, [script.pathname, petJsonPath]), (error) => {
+  await assert.rejects(run(process.execPath, [script, petJsonPath]), (error) => {
     assert.equal(error.code, 1);
     assertFailure(JSON.parse(error.stdout), /valid UTF-8 JSON/);
     assert.equal(error.stderr, '');

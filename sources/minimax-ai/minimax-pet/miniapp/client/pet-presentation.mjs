@@ -13,32 +13,25 @@ export function aggregateText(counts, locale) {
 
 export function notificationItems(items) {
   return items.filter((item) => item.needsAnswer === true || ['completed', 'error'].includes(item.displayStatus))
-    .sort((a, b) => Number(b.needsAnswer === true) - Number(a.needsAnswer === true)).slice(0, 3);
+    .sort((a, b) => Number(b.needsAnswer === true) - Number(a.needsAnswer === true));
 }
 
-/**
- * Notification cards hide themselves; they never dismiss the reminder. `needsAnswer`
- * cards ignore the timeout because they are the one thing the user must act on.
- * A zero or negative timeout keeps every card until the user closes it.
- */
-export function visibleNotices(items, { shownAt = new Map(), now = Date.now(), timeoutSeconds = 0 } = {}) {
-  const list = Array.isArray(items) ? items : [];
-  if (!(timeoutSeconds > 0)) return list;
-  const limit = timeoutSeconds * 1000;
-  return list.filter((item) => {
-    if (item?.needsAnswer === true) return true;
-    const since = shownAt instanceof Map ? shownAt.get(item?.sessionId) : shownAt?.[item?.sessionId];
-    // An unknown start counts as just shown; the next paint records it.
-    return !Number.isFinite(since) || now - since < limit;
-  });
+export const noticeKey = (item) => item?.reminderKey || item?.sessionId;
+
+export function visibleNotices(items, options) {
+  return (Array.isArray(items) ? items : []).filter((item) => noticeRemaining(item, options) !== 0);
 }
 
 /** Milliseconds left before `item` hides, or null when it never does. */
-export function noticeRemaining(item, { shownAt = new Map(), now = Date.now(), timeoutSeconds = 0 } = {}) {
-  if (!(timeoutSeconds > 0) || item?.needsAnswer === true) return null;
-  const since = shownAt instanceof Map ? shownAt.get(item?.sessionId) : shownAt?.[item?.sessionId];
-  if (!Number.isFinite(since)) return timeoutSeconds * 1000;
-  return Math.max(0, timeoutSeconds * 1000 - (now - since));
+export function noticeRemaining(item, { shownAt = new Map(), now = Date.now(), timeoutSeconds = 0, pausedAt = 0 } = {}) {
+  const completed = item?.displayStatus === 'completed';
+  const duration = (completed ? 5 : timeoutSeconds) * 1000;
+  if (!(duration > 0) || item?.needsAnswer === true) return null;
+  const key = noticeKey(item);
+  const since = shownAt instanceof Map ? shownAt.get(key) : shownAt?.[key];
+  if (!Number.isFinite(since)) return duration;
+  const clock = !completed && pausedAt ? Math.max(since, pausedAt) : now;
+  return Math.max(0, duration - (clock - since));
 }
 
 export function notificationText(item, previews = {}) {
@@ -49,12 +42,16 @@ export function notificationText(item, previews = {}) {
 // A task snapshot may refresh while its animation has already settled into calm idle.
 export function createAnimationGate(player, onError = () => {}) {
   let previous = null;
+  const lastGlancedTurn = new Map();
   return {
-    apply(state, key, { loop = false } = {}) {
+    apply(state, key, { loop = false, outputTurn } = {}) {
       const identity = `${key}:${state}:${loop}`;
-      if (previous === identity && player.state === state) return false;
+      // A tool or committed message can pause output without starting a new turn.
+      const glance = state === 'typing' && outputTurn != null && lastGlancedTurn.get(outputTurn.sessionId) !== outputTurn.turnId;
+      if (previous === identity && player.state === state && !glance) return false;
       previous = identity;
-      void player.play(state, { loop }).catch(onError);
+      if (glance) lastGlancedTurn.set(outputTurn.sessionId, outputTurn.turnId);
+      void player.play(state, glance ? { loop, glance } : { loop }).catch(onError);
       return true;
     },
     invalidate() { previous = null; },

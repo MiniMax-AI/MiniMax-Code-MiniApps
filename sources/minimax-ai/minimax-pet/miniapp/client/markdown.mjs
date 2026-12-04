@@ -4,6 +4,7 @@
 // createTextNode, so model output can never inject markup.
 import { parseMarkdown } from './vendor/markdown.mjs';
 import { t } from './i18n.mjs';
+import { deliveryFormat } from './delivery-formats.mjs';
 
 // A reply is at most a few thousand characters in practice. Keep a ceiling so one
 // pathological response cannot stall the page, and bound the parse cache.
@@ -119,7 +120,83 @@ function appendInline(doc, parent, children) {
 // Block nodes
 // ---------------------------------------------------------------------------
 
-function blockNode(doc, node) {
+function deliveryItems(value) {
+  const block = /^\s*<deliver-assets>\s*([\s\S]*?)<\/deliver-assets>\s*$/iu.exec(value);
+  if (!block) return [];
+  const items = [];
+  for (const [, attributes] of block[1].matchAll(/<media\b((?:[^"'<>]|"[^"]*"|'[^']*')*)\/>/giu)) {
+    const fields = new Map();
+    for (const [, name, double, single] of attributes.matchAll(/([\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/gu)) {
+      fields.set(name.toLowerCase(), double ?? single);
+    }
+    const path = fields.get('src') || '';
+    const name = path.split(/[/\\]/u).at(-1) || '';
+    const caption = (fields.get('caption') || '').trim();
+    const nodeId = fields.get('node_id') || '';
+    const kind = deliveryFormat(path)?.kind || (fields.get('type')?.toLowerCase() === 'image' && nodeId ? 'image' : '');
+    items.push({ path, name, caption, nodeId, kind });
+  }
+  return items;
+}
+
+function imageLabel(caption) {
+  return t('markdown.image', { alt: caption ? t('markdown.imageAlt', { alt: caption }) : '' });
+}
+
+function renderDeliveries(doc, items, { sessionId, onOpenDelivery }) {
+  const group = doc.createElement('div');
+  group.className = 'md-delivery';
+  for (const { nodeId, name, path, caption, kind } of items) {
+    const title = caption || name || (kind === 'image' ? imageLabel('') : t('delivery.file'));
+    const params = new URLSearchParams({ session: sessionId || '' });
+    if (kind === 'image' && /^[\w-]{1,128}$/u.test(nodeId)) params.set('node', nodeId);
+    else if (path) params.set('file', path);
+    const url = '/api/session-asset?' + params;
+    const previewable = Boolean(kind && sessionId && onOpenDelivery && (params.has('node') || params.has('file')));
+    const open = () => onOpenDelivery({ asset: Object.fromEntries(params), title });
+    if (kind === 'image' && previewable) {
+      const figure = doc.createElement('figure');
+      const label = doc.createElement('figcaption');
+      label.textContent = title;
+      const button = doc.createElement('button');
+      button.type = 'button';
+      button.className = 'md-delivery-thumbnail';
+      button.setAttribute('aria-label', t('delivery.openImage', { title }));
+      button.addEventListener('click', open);
+      const image = doc.createElement('img');
+      image.alt = title;
+      image.loading = 'lazy';
+      image.decoding = 'async';
+      image.addEventListener('error', () => {
+        button.remove();
+        label.append(doc.createTextNode(` · ${t('markdown.imageUnavailable')}`));
+      }, { once: true });
+      image.src = url;
+      button.append(image);
+      figure.append(button, label);
+      group.append(figure);
+      continue;
+    }
+    const file = doc.createElement(previewable ? 'button' : 'div');
+    file.className = 'md-delivery-file';
+    if (previewable) {
+      file.type = 'button';
+      file.addEventListener('click', open);
+    }
+    const label = doc.createElement('span');
+    label.textContent = title;
+    file.append(label);
+    if (name && name !== title) {
+      const filename = doc.createElement('small');
+      filename.textContent = name;
+      file.append(filename);
+    }
+    group.append(file);
+  }
+  return group;
+}
+
+function blockNode(doc, node, context) {
   switch (node.type) {
     case 'paragraph': {
       const p = doc.createElement('p');
@@ -150,7 +227,7 @@ function blockNode(doc, node) {
           li.classList.add('md-task');
           li.dataset.checked = String(item.checked);
         }
-        appendBlocks(doc, li, item.children, { tight: !item.spread });
+        appendBlocks(doc, li, item.children, { tight: !item.spread, context });
         list.append(li);
       }
       return list;
@@ -167,7 +244,7 @@ function blockNode(doc, node) {
     case 'blockquote': {
       const quote = doc.createElement('blockquote');
       quote.className = 'md-quote';
-      appendBlocks(doc, quote, node.children, {});
+      appendBlocks(doc, quote, node.children, { context });
       return quote;
     }
     case 'thematicBreak': {
@@ -201,8 +278,9 @@ function blockNode(doc, node) {
       return wrap;
     }
     case 'html': {
-      // Raw HTML is shown as its literal source, never parsed: the author meant it
-      // to be a block, so dropping it silently would hide half the reply.
+      const items = deliveryItems(node.value);
+      if (items.length) return renderDeliveries(doc, items, context);
+      // Other HTML stays literal text.
       const p = doc.createElement('p');
       p.className = 'md-p md-raw';
       p.textContent = typeof node.value === 'string' ? node.value : '';
@@ -217,7 +295,7 @@ function blockNode(doc, node) {
       // degrade to their text rather than disappearing.
       const container = doc.createElement('div');
       container.className = 'md-block';
-      appendBlocks(doc, container, node.children, {});
+      appendBlocks(doc, container, node.children, { context });
       if (!container.childNodes.length) container.textContent = inlineText(node);
       return container;
     }
@@ -246,10 +324,10 @@ function tableRow(doc, row, cellTag, align = []) {
   return tr;
 }
 
-function appendBlocks(doc, parent, children, { tight = false } = {}) {
+function appendBlocks(doc, parent, children, { tight = false, context } = {}) {
   for (const child of Array.isArray(children) ? children : []) {
     if (!child || child.type === 'footnoteDefinition') continue;
-    const node = blockNode(doc, child);
+    const node = blockNode(doc, child, context);
     // A list item that holds only paragraphs becomes plain inline content when the
     // list is tight, matching how markdown renders without paragraph spacing.
     if (tight && child.type === 'paragraph' && node.classList?.contains('md-p')) {
@@ -271,15 +349,15 @@ function appendBlocks(doc, parent, children, { tight = false } = {}) {
  * A reply that is still streaming changes on every poll, so the reader's scroll
  * position is captured and restored around the replace.
  */
-export function renderMarkdown(target, text) {
+export function renderMarkdown(target, text, context = {}) {
   const source = typeof text === 'string' ? text : '';
-  const key = sourceKey(source);
+  const key = `${context.sessionId || ''}:${sourceKey(source)}`;
   if (target.dataset.mdSource === key) return false;
   const doc = target.ownerDocument;
   const fragment = doc.createDocumentFragment();
   for (const child of tree(source).children) {
     if (!child || child.type === 'footnoteDefinition') continue;
-    const node = blockNode(doc, child);
+    const node = blockNode(doc, child, context);
     if (node) fragment.append(node);
   }
   const keepTop = target.scrollTop;
@@ -332,8 +410,11 @@ function blockText(node, depth = 0) {
       return typeof node.value === 'string' ? node.value : '';
     case 'thematicBreak':
       return '—';
-    case 'html':
-      return typeof node.value === 'string' ? node.value : '';
+    case 'html': {
+      const items = deliveryItems(node.value);
+      return items.length ? items.map(({ kind, caption, name }) => kind === 'image'
+        ? imageLabel(caption || name) : caption || name || t('delivery.file')).join(' · ') : typeof node.value === 'string' ? node.value : '';
+    }
     case 'list': {
       const items = Array.isArray(node.children) ? node.children : [];
       return items.map((item, index) => {

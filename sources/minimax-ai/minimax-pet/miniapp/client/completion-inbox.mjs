@@ -1,0 +1,42 @@
+export function completionRecord(raw) {
+  const { sessionId, turnId, title, text, updatedAtMs, viewed } = raw ?? {};
+  if (typeof sessionId !== 'string' || !sessionId || sessionId.length > 256 ||
+      typeof turnId !== 'string' || !turnId || turnId.length > 256 ||
+      !Number.isSafeInteger(updatedAtMs) || updatedAtMs < 0) return null;
+  return { sessionId, turnId, title: typeof title === 'string' ? title.slice(0, 350) : '',
+    text: viewed !== true && typeof text === 'string' ? text.slice(0, 6000) : '', updatedAtMs, viewed: viewed === true };
+}
+
+export function createCompletionInbox({ onChange } = {}) {
+  const latest = new Map();
+  const unread = () => [...latest.values()].filter((row) => !row.viewed);
+  return {
+    complete(row, { viewed = false } = {}) {
+      const record = completionRecord({ ...row, viewed });
+      if (!record) return;
+      const current = latest.get(record.sessionId);
+      if (current && (current.turnId === record.turnId || current.updatedAtMs > record.updatedAtMs)) return;
+      latest.set(record.sessionId, record);
+      onChange?.({ action: 'complete', row: record });
+    },
+    view(sessionId, turnId) {
+      const row = latest.get(sessionId);
+      if (!row || row.viewed || turnId && row.turnId !== turnId) return undefined;
+      latest.set(sessionId, { ...row, text: '', viewed: true });
+      onChange?.({ action: 'view', sessionId, turnId: row.turnId });
+      return row;
+    },
+    restore(records) {
+      for (const raw of records) {
+        const row = completionRecord(raw);
+        if (!row) continue;
+        const current = latest.get(row.sessionId);
+        if (!current || current.updatedAtMs < row.updatedAtMs ||
+            (current.turnId === row.turnId && row.viewed && !current.viewed)) latest.set(row.sessionId, row);
+      }
+    },
+    get count() { return unread().length; },
+    get rows() { return unread().sort((a, b) => b.updatedAtMs - a.updatedAtMs); },
+    clear() { latest.clear(); },
+  };
+}
