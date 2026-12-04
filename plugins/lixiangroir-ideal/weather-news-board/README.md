@@ -8,7 +8,7 @@ switchable news columns in one dashboard page.
   (for example `南京`); **切换** cycles through the places that share that name.
 - **自选股** — a personal watchlist of A-share codes, index names (`沪深300`, `科创50`) and
   international symbols (gold, silver, crude oil, Bitcoin futures, SGE gold 9999). Prices refresh
-  on their own interval, separately from the weather and news interval, and the card ends with a
+  on their own interval, separately from the news interval, and the card ends with a
   count of the rising, falling and unchanged entries.
 - **按名称搜索** — the watchlist input also accepts a name. Typing `银行` lists 招商银行, 平安银行
   and the other matches; typing `沪深` puts 沪深300 first. The candidate list is picked with the
@@ -21,14 +21,42 @@ switchable news columns in one dashboard page.
   entries that mention the words you typed. Words separated by spaces are combined with "or", the
   match covers the title, the summary and the source, and it does not care about case. The field is
   a view preference, so the filter is still there after a reload.
+- **一键按涨跌幅排序** — two buttons above the watchlist sort the entries by what they did today:
+  **涨幅** puts the biggest gainers first, **跌幅** puts the biggest losers first. The new order is
+  written to the watchlist file like a dragged order, so it survives a reload. An entry whose quote
+  is unavailable is put at the end, and entries with the same change keep their relative order.
 - **新闻** — six tabs: 要闻, 时政, 科技, 财经, 热榜 (Toutiao hot board) and 知乎日报. The refresh
   button in the top bar re-fetches the selected column right away, skipping the 60-second server
   cache.
+- **缓存优先渲染** — the page paints the values it saw last before it asks the service for new
+  ones. A panel that stays open next to the work window therefore shows its contents right away
+  instead of empty cards while the service starts up, and it keeps showing them when the service
+  is not there at all. While cached values are on screen a chip in the top bar says
+  **缓存 · 多久之前**, so it is always clear how old the numbers are; the chip disappears as soon
+  as live data arrives.
+- **新内容不打断阅读** — a refresh that brings new articles does not replace the list you are
+  reading. A bar above the list says **↑ N 条新的** instead, and nothing moves until you click it;
+  clicking it swaps in the new column. The refresh button in the top bar is an explicit request, so
+  it applies the new column right away.
+- **三套刷新节奏** — the news follows the interval you pick in the top bar (15 s to 5 min), the
+  quotes follow their own, and the weather follows a fixed ten-minute round. A panel that is left
+  open for hours does not need the current conditions every minute, and asking the upstream that
+  often is what makes it fail in the first place. The refresh button in the top bar still fetches
+  everything at once.
 
 The whole page reacts to the width of its container rather than to the window size, so it looks the
 same whether it is opened in a narrow side panel or on a wide screen. The watchlist is laid out as a
 grid that reflows to the available width, so every entry stays on screen instead of pushing the rest
 below the fold.
+
+When the container is narrow enough that the board can only be one column, the page tightens itself
+into a scannable density on its own: the watchlist moves to the top, because a price is what is
+looked at most; the weather card keeps the current conditions and the three-day outlook but drops
+the hourly steps and the feels-like / humidity / wind row; the news column keeps the headlines and
+drops the summaries; and the long hint under the watchlist disappears. Below 560 px of panel width
+the page padding tightens as well, from 24 px to 14 px. There is no switch to flip and nothing to
+configure — the same board is a full dashboard on a wide screen and a side panel you can scan at a
+glance in a narrow one, while the two- and three-column layouts keep every element they had.
 
 Each card carries its own resize handle in its bottom-right corner. Drag it to set that one card's
 width and height: the weather card can be made narrow and short while the watchlist card stays wide,
@@ -39,7 +67,7 @@ card and the watchlist card sit side by side and neither was sized by hand, they
 height and the space that frees up is filled row by row with the hourly forecast. The three-column
 layout applies the same rule explicitly, and there the two cards end up exactly as tall as the
 taller of the two. Sizes restored from the browser storage are clamped to the current container, so
-a size saved on a wide screen can never squash a card on a narrow one. The cards that share a row are kept inside the container as well: when their widths no longer fit, the overflow is taken back proportionally, so equally wide cards shrink evenly instead of one of them always giving way first, and while a card is being dragged its neighbour gives way instead of letting the board run past the edge. The size shown while dragging is the size that is actually applied.
+a size saved on a wide screen can never squash a card on a narrow one. The cards that share a row are kept inside the container as well: when their widths no longer fit, the part that sticks out over the minimum width is taken back in proportion, so equally wide cards still shrink evenly and a wide card stays wider than a narrow one instead of both being clamped to the same ceiling, and while a card is being dragged its neighbour gives way instead of letting the board run past the edge. The widths that come out of that are rounded with the largest-remainder method, so the row fills the container exactly instead of ending one pixel too wide and losing that pixel at the right edge. The size shown while dragging is the size that is actually applied.
 
 Each card carries a focus button in its header: it hides the other two and gives that card the
 whole board, and the same button — or **Exit focus** in the top bar — brings the full board back.
@@ -58,13 +86,18 @@ figure can be compared.
 
 The board also keeps working while its own service is still coming up. The Host stops the Mini App
 process whenever the page is hidden, so a page that is brought back to the front can find the
-service gone. A request that cannot reach the service — no response at all, or a response that is
-not JSON — is retried with a growing backoff of 0.4 s, 0.8 s, 1.6 s, 3.2 s, 6.4 s and 10 s, and
-the title bar shows how long the next attempt will take. A request that does reach the service but
-fails because of an upstream source is not retried, so a broken source never looks like a broken
-service. Once the retries are used up the title bar says the service is not ready, and the next
-automatic refresh picks the board up again. Adding or removing a watchlist entry is retried the
-same way, which is safe because both operations are idempotent on the server.
+service gone. The page's requests share one backoff sequence instead of retrying on their own:
+while the service's reachability is still unknown only the first request is actually sent, the
+others wait for it to find out whether the service is there, and once the service is known to be
+down no further request is sent at all — a single shared recovery chain probes it once per round.
+A service that never comes up therefore costs seven requests in total (one first try plus six
+backoff probes) instead of the twenty-one three endpoints would spend retrying separately. The
+backoff is 0.4 s, 0.8 s, 1.6 s, 3.2 s, 6.4 s and 10 s, and after that it drops to one probe every
+30 s, so the title bar's "service not ready, still retrying" notice stays true. A request that does
+reach the service but fails because of an upstream source is not retried, so a broken source never
+looks like a broken service. When the service comes back the page re-fetches all three endpoints by
+itself. Adding or removing a watchlist entry waits for the same recovery, which is safe because
+both operations are idempotent on the server.
 
 The name search runs against the market's public search endpoint, not against a downloaded list.
 One request returns the candidates for what was typed, and the names it finds are written to
@@ -89,6 +122,13 @@ the drag keeps following the pointer when it leaves the card. If the server refu
 the list is rendered again from the order the server still holds, so the board and the stored
 watchlist cannot drift apart.
 
+The one-click sort reuses that same route: the entries are ordered in the page by their change
+percentage and the result is sent as the new order, so nothing on the server had to change for it.
+Entries whose quote is unavailable carry no change percentage and are put at the end; entries with
+the same change keep the order they had, so one click never shuffles the list around. The comparison
+rules live in their own `<script id="wnb-stock-sort">` block, and `tests/stock-sort.test.mjs` takes
+that block apart and runs it under Node's built-in test runner, like the layout and the filter.
+
 The news filter runs entirely in the page. The column is fetched exactly as before and the filter
 only decides which of those entries are shown, so it never asks the upstream for less and never
 makes it answer more often. The matching rules live in their own `<script id="wnb-news-filter">`
@@ -99,8 +139,8 @@ opening the app, and the tests cannot drift away from the code that runs.
 The width arithmetic is kept apart from the DOM: the client carries the pure functions in a
 `<script id="wnb-layout">` block, and `tests/layout.test.mjs` takes that block apart and runs it
 under Node's built-in test runner. The tests cover the column breakpoints, the per-row width
-ceiling, the proportional pull-back and the clamping, so a change to the layout rules can be
-checked without opening the app:
+ceiling, the proportional pull-back, the exact rounding of the result and the clamping, so a
+change to the layout rules can be checked without opening the app:
 
 ```sh
 node --test "plugins/lixiangroir-ideal/weather-news-board/tests/*.test.mjs"
@@ -132,7 +172,12 @@ against a fixed allow list on the server; anything else is rejected.
   container queries at 420 px, 640 px, 1100 px, and 1440 px container widths and confirmed the
   dashboard reflows from one column to two to three, that every watchlist entry stays inside its
   card, that no width produces horizontal overflow, and that the watchlist packs into as many
-  columns as the available width allows; measured a height difference of 0 px between the weather
+  columns as the available width allows; repeated the check at 320 px, 400 px, 560 px and 900 px of
+  panel width to cover the compact mode and confirmed that the watchlist moves to the top, that the
+  hourly steps and the feels-like / humidity / wind row are gone, that the news summaries and the
+  hint under the watchlist are dropped, and that the page padding tightens from 24 px to 14 px below
+  560 px; confirmed that the wide layouts keep every element;
+  measured a height difference of 0 px between the weather
   card and the watchlist card in the two-column layout, with the hourly forecast growing and
   shrinking to the space that is actually free; confirmed the same 0 px difference in the
   three-column layout at 1100 px, where all six hourly steps stay visible; loaded a page with an
@@ -157,14 +202,19 @@ against a fixed allow list on the server; anything else is rejected.
   timestamp and the price; confirmed that two news requests without the refresh flag return the
   same timestamp while the same request with it returns a new one; read back all six news columns
   and the quote list and confirmed every returned link starts with https; reloaded the page and
-  confirmed the watchlist, the selected tab, and the theme persisted; made the service unreachable
-  and confirmed the board fell back to the backoff retries — the title bar counted down 1 s, 2 s,
-  4 s, 7 s and 10 s, then reported the service as not ready once the retries were used up, and the
-  board recovered on the next refresh with `/api/board` and `/api/stocks` answering 200 and the
-  notice disappearing; repeated that with the service down for 25 s and confirmed the notice never
-  settled on a state that did not match reality; added a watchlist entry while the service was down
-  for 3 s and confirmed the write was retried and applied once the service came back, then removed
-  the entry again; entered focus mode on the weather card and confirmed that the other two cards
+  confirmed the watchlist, the selected tab, and the theme persisted; made the service
+  unreachable and confirmed the request count did not triple — that round cost nine requests (the
+  three concurrent failures while the service was still believed up, plus six backoff probes that
+  used a single address), and the title bar said the service was not ready and still retrying; put
+  the real requests back and confirmed the probe succeeded, the page re-fetched all three
+  endpoints by itself, the notice disappeared and the status line went back to "weather updated ·
+  news updated · quotes updated"; the never-came-up path is covered by the package's own tests —
+  seven requests in total (one first try plus six backoff probes) with a 0.4/0.8/1.6/3.2/6.4/10 s
+  backoff that drops to one probe every 30 s; checked the release order on a cold start in the
+  network log — the first request (weather, 2.7 s) went out on its own and news and quotes only
+  started after it finished, so nothing was held up; added a watchlist entry while the service was down
+  for 3 s and confirmed the write waited for the service and was applied once it came back, then
+  removed the entry again; entered focus mode on the weather card and confirmed that the other two cards
   were hidden, that the focused card took the full 734 px board width, that the top bar offered
   **Exit focus**, and that leaving focus mode brought all three cards back; dragged a card handle
   and confirmed that every card in the same row showed the width range it could still take
@@ -203,16 +253,52 @@ against a fixed allow list on the server; anything else is rejected.
   anthropic and ANTHROPIC returned the same two entries, so the match does not care about case; the
   same filter worked on the 热榜 column, whose entries have no summary and are matched on their
   title alone; the Mini App was restarted and the filter, the column and the counter all came back
-  the way they were left; Console showed
+  the way they were left; with 上证指数 at +1.89 %, 伦敦金 at +0.01 %, 工商银行 at -1.10 %, 中科软 at
+  +1.70 % and 罗莱生活 at +2.47 %, the 涨幅 button put them in exactly that descending order and the
+  跌幅 button in exactly the reverse one; both requests answered 200 and the new order was in the
+  watchlist file afterwards; pressing 涨幅 again on an already sorted list left the order alone and
+  said so instead of sending a request; the Mini App was restarted and the sorted order came back the
+  way it was left, and the watchlist was then put back into its original order; Console showed
   0 errors and 0 warnings; the network showed no failed requests.
+- Client acceptance for the cache: opened the page and confirmed that the board was already
+  painted with the previous values while the live request was still in flight, with the top-bar
+  chip reading 缓存 · 刚刚; confirmed that the chip disappeared and the status line went back to
+  天气已更新 · 新闻已更新 · 行情已更新 once the live data had arrived; cut the connection inside
+  the page and confirmed that the values stayed on screen, that the top bar counted the retries
+  down and then said 服务未就绪, and that the news badge switched to 来源异常; restored the
+  connection and confirmed that the board returned to live data on its own; switched the news
+  column and confirmed that the two columns were cached separately.
+- **News updates that do not interrupt (1.0.18):** one article was added to the column on the wire,
+  and the next automatic refresh put a bar reading `↑ 1 条新的` above the list while the list itself
+  stayed exactly as it was — the first entry was still the same one. Clicking the bar swapped in the
+  new column, the first entry became the new article and the bar disappeared. Pressing the refresh
+  button in the top bar applied the new column right away, without a bar, because that is an
+  explicit request.
+- **Refresh cadences (1.0.19):** with the news interval set to 15 s, the requests that went out
+  over two and a half minutes were the news column and the quotes only — the weather endpoint was
+  not asked again, because it now has its own ten-minute round. The refresh button in the top bar
+  still fetched the weather, the news and the quotes together.
+- **One shared backoff (1.0.20):** while the service was unreachable the page stopped retrying
+  each endpoint on its own. The three endpoints now share one backoff sequence: the first request
+  goes out on its own to find out whether the service is there, the others wait for that answer,
+  and once it is known to be down nothing is sent at all except one probe per backoff round. A
+  service that never comes up costs seven requests in total instead of twenty-one. The title bar
+  can therefore say 「服务未就绪，正在重试…」 truthfully, because the probing never stops: after the
+  six backoff steps it drops to one probe every 30 s, and when the service returns the page
+  re-fetches the weather, the news and the quotes by itself.
+- **Widths that keep their proportion (1.0.21):** a board 754 px wide with the three cards stored at 900, 600 and 300 px settled at 402, 336 and 300 px — the wide card stayed wider than the narrow one instead of both cards in the row being clamped to the same ceiling, and the two cards in the first row filled the board exactly (402 + 336 + 16 px of gap = 754 px) with the board's scroll width matching its client width, so nothing was cut off on the right. Dragging the weather card's handle to the right edge settled it at 478 px, exactly the upper bound the badge had shown (260–478), sent the neighbour card down to its 260 px minimum and left the scroll width equal to the client width. The default layout was measured the same way: the two columns came out at 226.198 px and 511.802 px, which is the board width minus the 16 px gap, with the fractional widths kept and no overflow. The Console showed 0 errors and 0 warnings.
 - Not verified: the Baidu hot-board fallback and the Sina/Tencent quote fallbacks were exercised
   only against their endpoints directly, because the primary sources kept succeeding and the
   fallback branches never ran in the live app.
 - The package's own self-tests live in `tests/` — `layout.test.mjs` for the layout arithmetic,
   `security-aliases.test.mjs` for the index and ETF names, `security-index.test.mjs` for the
-  name search, `watchlist-order.test.mjs` for the reorder validation, and `news-filter.test.mjs`
-  for the news filter — and run with Node's built-in test runner:
-  `node --test "plugins/lixiangroir-ideal/weather-news-board/tests/*.test.mjs"` — 68 cases, all
+  name search, `watchlist-order.test.mjs` for the reorder validation, `news-filter.test.mjs`
+  for the news filter, `stock-sort.test.mjs` for the change-percentage sort, `cache.test.mjs`
+  for the cache rules, `news-update.test.mjs` for the "do not interrupt the reader" rules, and
+  `retry.test.mjs` for the service connectivity and backoff rules — and
+  run with
+  Node's built-in test runner:
+  `node --test "plugins/lixiangroir-ideal/weather-news-board/tests/*.test.mjs"` — 127 cases, all
   passing on Node.js 24.16.0. The repository's `npm run check` only runs the repository's own
   tests, so this command has to be run separately.
 - The package declares no `agentAccess`, `toolAccess`, `deviceAccess`, `hostAccess`, or
@@ -226,9 +312,14 @@ against a fixed allow list on the server; anything else is rejected.
   `context.dataDir`, written atomically (temporary file plus rename). The directory location is
   opaque and chosen by the Host. `security-index.json` holds the names the name search has looked
   up so far — code, exchange and name only — and is rewritten as new names come in.
-- **Browser storage** — `localStorage` holds view preferences only: the selected news tab, the news
-  filter keywords, the two refresh intervals, the current city, the light/dark theme, and the
-  per-card width and height that were dragged. No market or article data is stored there.
+- **Browser storage** — `localStorage` holds the view preferences (the selected news tab, the
+  news filter keywords, the two refresh intervals, the current city, the light/dark theme, and the
+  per-card width and height that were dragged) and one cache entry under
+  `weather-news-board:cache:v1`. That cache holds the last payloads that came back from the
+  service — the weather of the current city, the news columns that were opened, and the watchlist
+  with its quotes — so that the page can be painted before the service answers. It is replaced on
+  every successful fetch, it is ignored once it is older than seven days, and it holds at most
+  four news columns. It stays in the browser profile of this panel and is never sent anywhere.
 - **Network hosts** (all read-only, outbound HTTPS from the Node service):
   `wttr.in`, `geocoding-api.open-meteo.com`, `www.chinanews.com.cn`, `www.ithome.com`,
   `sspai.com`, `www.yicai.com`, `www.toutiao.com`, `top.baidu.com`, `news-at.zhihu.com`,

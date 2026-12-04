@@ -83,6 +83,10 @@
       /* 布局按可用容器宽度自适应，而非视口宽度 */
       .app-shell {
         width: 100%;
+        /* shell 是 .app 的父级：容器查询对「容器自身」无效，
+           所以 .app 自己的 padding 变化必须查父级容器 */
+        container-type: inline-size;
+        container-name: shell;
       }
       .app {
         container-type: inline-size;
@@ -130,6 +134,17 @@
         border-radius: 12px;
         background: var(--mcode-surface-muted);
         color: var(--mcode-text-muted);
+        font-size: 11.5px;
+        white-space: nowrap;
+      }
+      /* 画面上的数据来自缓存时的提示：让人知道看到的是什么时候的数据 */
+      .cache-chip {
+        align-self: center;
+        padding: 2px 10px;
+        border: 1px solid var(--mcode-border);
+        border-radius: 12px;
+        background: var(--mcode-surface-muted);
+        color: var(--mcode-warning);
         font-size: 11.5px;
         white-space: nowrap;
       }
@@ -566,6 +581,21 @@
       .stocks-options {
         justify-content: space-between;
       }
+      .stocks-sort {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin-bottom: 8px;
+      }
+      .stocks-sort-label {
+        font-size: 12px;
+        color: var(--mcode-text-muted);
+      }
+      .stocks-sort .btn {
+        height: 26px;
+        padding: 0 9px;
+        font-size: 12px;
+      }
       .stock-suggest {
         display: flex;
         flex-direction: column;
@@ -866,6 +896,25 @@
         gap: 6px;
         margin-bottom: 8px;
       }
+      /* 有新内容时出现的提示条：点了才把新的一份换上。 */
+      .news-new {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 100%;
+        margin: 0 0 8px;
+        padding: 5px 10px;
+        border: 1px solid var(--mcode-border);
+        border-radius: 8px;
+        background: var(--mcode-surface-muted);
+        color: var(--mcode-accent);
+        font-size: 12px;
+        font-family: inherit;
+        cursor: pointer;
+      }
+      .news-new:hover {
+        border-color: var(--mcode-accent);
+      }
       .news-filter-input {
         flex: 1 1 auto;
         min-width: 0;
@@ -1164,9 +1213,43 @@
           grid-column: auto;
         }
       }
-      @container app (max-width: 559px) {
+      @container shell (max-width: 559px) {
         .app {
           padding: 14px 14px 24px;
+        }
+      }
+      /* ---------- 窄栏（堆叠）：压成扫视用的密度 ----------
+         看板是常驻在一边的面板，不是打开来用一次的工具。最常看的是股票价格，
+         所以堆叠时自选股排到最上面；天气收成「实况 + 三天预报」，逐时预报和
+         体感/湿度/风速让位；新闻只留标题流；自选股那段长说明在窄栏里是噪音。
+         宽栏（两栏、三栏）保持原来的完整形态——不为了窄栏牺牲信息。 */
+      @container app (max-width: 559px) {
+        .stocks-card {
+          order: -1;
+        }
+        .brand-sub {
+          display: none;
+        }
+        .weather-metrics,
+        .weather-hourly {
+          display: none;
+        }
+        .weather-forecast {
+          flex-direction: row;
+          gap: 6px;
+        }
+        .forecast-item {
+          flex: 1 1 0;
+          min-width: 0;
+        }
+        .forecast-item .forecast-rain {
+          display: none;
+        }
+        .news-desc {
+          display: none;
+        }
+        .hint {
+          display: none;
         }
       }
       @container tile (max-width: 190px) {
@@ -1300,6 +1383,7 @@
           <h1 class="brand-title">天气 · 新闻看板</h1>
           <span class="brand-sub" id="brand-sub" role="status">正在加载…</span>
           <span class="startup-chip" id="startup-chip" role="status" hidden>服务启动中…</span>
+          <span class="cache-chip" id="cache-chip" role="status" hidden>缓存</span>
         </div>
         <div class="topbar-actions">
           <label class="switch">
@@ -1308,8 +1392,8 @@
             <span>自动刷新</span>
           </label>
           <label class="switch">
-            <span class="sr-only" hidden>刷新间隔</span>
-            <select id="refresh-interval" aria-label="天气与新闻刷新间隔">
+            <span class="sr-only" hidden>新闻刷新间隔</span>
+            <select id="refresh-interval" aria-label="新闻刷新间隔">
               <option value="15">15 秒</option>
               <option value="30">30 秒</option>
               <option value="60" selected>1 分钟</option>
@@ -1410,6 +1494,11 @@
               </select>
             </div>
           </form>
+          <div class="stocks-sort">
+            <span class="stocks-sort-label">排序</span>
+            <button class="btn" type="button" id="sort-up" aria-label="按涨跌幅从高到低排序" title="按涨跌幅从高到低排序">涨幅</button>
+            <button class="btn" type="button" id="sort-down" aria-label="按涨跌幅从低到高排序" title="按涨跌幅从低到高排序">跌幅</button>
+          </div>
           <ul class="stock-list" id="stock-list"></ul>
           <div class="stocks-summary" id="stocks-summary"></div>
           <p class="hint">支持 6 位 A 股代码、按名称模糊搜索（平安银行、沪深300、科创50ETF），以及黄金、原油等国际品种；非交易时段为最近成交价。</p>
@@ -1450,6 +1539,7 @@
             </button>
             <span class="news-filter-count" id="news-filter-count" role="status" aria-live="polite"></span>
           </div>
+          <button class="news-new" id="news-new" type="button" hidden>↑ 0 条新的</button>
           <ul class="news-list" id="news-list" role="tabpanel" aria-labelledby="tab-headlines" style="margin-top: 10px"></ul>
           <button class="card-grip" type="button" aria-label="拖动调整「新闻」卡片大小，方向键微调宽高，Home 或单击恢复自适应" title="拖动调整大小，方向键微调，Home 或单击恢复自适应">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
@@ -1507,6 +1597,104 @@
         }
 
         /*
+         * 按比例分配一段宽度，每张卡都有下限。
+         *
+         * weights 是 [{ key, weight }]，weight 是这张卡现在有多宽；
+         * budget 是这一组卡一共能占多宽；floor 是每张的最小宽度。
+         * 返回 { key: 精确值 }，各张之和等于 budget——
+         * 除非连最小宽度都放不下（Σfloor > budget），那时才会超出，
+         * 那是物理上放不下，不是算错了。
+         *
+         * 某张卡按纯比例分到的宽度低于下限时，先把它按下限固定，
+         * 剩下的宽度在余下的卡之间重新按比例分——这样既不突破下限，
+         * 又能让整组正好占满 budget。
+         */
+        function shareProportionally(weights, budget, floor) {
+          var out = {};
+          var active = [];
+          var locked = 0;
+          weights.forEach(function (item) {
+            if (item.weight > floor) {
+              active.push(item);
+            } else {
+              out[item.key] = Math.min(item.weight, floor);
+              locked += Math.min(item.weight, floor);
+            }
+          });
+          var room = budget - locked;
+          if (room <= 0 || !active.length) {
+            /* 连最小宽度都放不下：能动的一张都不多给 */
+            active.forEach(function (item) {
+              out[item.key] = floor;
+            });
+            return out;
+          }
+          var pending = active.slice();
+          var fixed = 0;
+          var guard = 0;
+          while (pending.length && guard < 20) {
+            guard += 1;
+            var weightSum = 0;
+            pending.forEach(function (item) {
+              weightSum += item.weight;
+            });
+            var roomLeft = room - fixed;
+            var below = [];
+            pending.forEach(function (item) {
+              if ((item.weight * roomLeft) / weightSum < floor) below.push(item);
+            });
+            if (!below.length) {
+              pending.forEach(function (item) {
+                out[item.key] = (item.weight * roomLeft) / weightSum;
+              });
+              break;
+            }
+            below.forEach(function (item) {
+              out[item.key] = floor;
+              fixed += floor;
+            });
+            pending = pending.filter(function (item) {
+              return out[item.key] === undefined;
+            });
+          }
+          return out;
+        }
+
+        /*
+         * 把精确值取整，用最大余数法：先都往下取整，
+         * 余下的像素按小数部分从大到小补回去。
+         * 这样取整后的总和正好等于目标值，不会多出 1 px 被裁掉。
+         */
+        function roundShares(values, target) {
+          var out = {};
+          var order = [];
+          var sum = 0;
+          Object.keys(values).forEach(function (key) {
+            var exact = values[key];
+            out[key] = Math.floor(exact);
+            sum += out[key];
+            order.push({ key: key, exact: exact, frac: exact - Math.floor(exact) });
+          });
+          var remainder = target - sum;
+          if (remainder > 0) {
+            order.sort(function (a, b) {
+              return b.frac - a.frac;
+            });
+            var i = 0;
+            while (remainder > 0 && order.length) {
+              var item = order[i % order.length];
+              if (out[item.key] < item.exact) {
+                out[item.key] += 1;
+                remainder -= 1;
+              }
+              i += 1;
+              if (i > order.length * 4) break;
+            }
+          }
+          return out;
+        }
+
+        /*
          * 同一行的实际宽度加起来超出看板时，按比例收回。
          * measured 是渲染出来的真实宽度，sizes 是手动指定的宽度。
          * keepKey 是正在拖动的那张卡：先让兄弟让位，兄弟都到底了才动它。
@@ -1535,12 +1723,18 @@
           pool.forEach(function (key) {
             sum += sizes[key].w;
           });
+          /* 这一组卡应该占的宽度：现在这么多，减去超出来的部分 */
+          var exact = shareProportionally(
+            pool.map(function (key) {
+              return { key: key, weight: sizes[key].w };
+            }),
+            sum - over,
+            floor,
+          );
+          var values = roundShares(exact, sum - over);
           var next = {};
-          pool.forEach(function (key) {
-            var size = sizes[key];
-            var share = over * (size.w / sum);
-            var value = Math.max(floor, Math.round(size.w - share));
-            if (value < size.w) next[key] = value;
+          Object.keys(values).forEach(function (key) {
+            if (values[key] < sizes[key].w) next[key] = values[key];
           });
           return Object.keys(next).length ? next : null;
         }
@@ -1552,12 +1746,288 @@
           return Math.round(Math.min(max, Math.max(low, value)));
         }
 
+        /*
+         * 把一行里手动指定宽度的卡按比例收进这一行能给的额度。
+         *
+         * 以前是每张卡各自夹到自己的上限，超上限的几张于是都变成同一个宽度，
+         * 用户拖出来的宽窄关系就没了。现在改成按比例分享"超出最小宽度的那部分"：
+         * 每张多出来的宽度按同样的比例缩放，谁宽谁还是宽，
+         * 而且收完之后这一行刚好放得下，不会多出被裁掉的 1 px。
+         *
+         * 自适应宽度的卡（没有手动指定）按最小宽度占位。
+         * 返回要改动的宽度 { key: newWidth }，不需要改动时返回 null。
+         */
+        function clampRowWidths(sizes, row, width, gap, minCardW) {
+          if (!row || !row.length || !width) return null;
+          var low = Math.min(minCardW, width);
+          var sized = [];
+          row.forEach(function (key) {
+            var size = sizes[key];
+            if (size && size.w) sized.push(key);
+          });
+          if (!sized.length) return null;
+
+          var gaps = gap * (row.length - 1);
+          var autoCount = row.length - sized.length;
+          /* 手动指定宽度的卡一共能用多宽 */
+          var budget = width - gaps - autoCount * low;
+          /* 其中"超出最小宽度"的部分能用多少 */
+          var budgetExtra = budget - sized.length * low;
+          if (budgetExtra <= 0) {
+            /* 连最小宽度都放不下：每张都收到最小宽度 */
+            var squeezed = {};
+            sized.forEach(function (key) {
+              if (sizes[key].w !== low) squeezed[key] = low;
+            });
+            return Object.keys(squeezed).length ? squeezed : null;
+          }
+
+          var extraSum = 0;
+          sized.forEach(function (key) {
+            extraSum += Math.max(0, sizes[key].w - low);
+          });
+          /* 放得下就不动 */
+          if (extraSum <= budgetExtra) return null;
+
+          /* 只分配"超出最小宽度"的那部分：谁宽谁还是宽 */
+          var extras = sized.map(function (key) {
+            return { key: key, weight: Math.max(0, sizes[key].w - low) };
+          });
+          var exactExtra = shareProportionally(extras, budgetExtra, 0);
+          var values = roundShares(exactExtra, budgetExtra);
+          var next = {};
+          sized.forEach(function (key) {
+            var value = low + (values[key] || 0);
+            if (value !== sizes[key].w) next[key] = value;
+          });
+          return Object.keys(next).length ? next : null;
+        }
+
         root.WNB_LAYOUT = {
           layoutColumnsFor: layoutColumnsFor,
           layoutRowsFor: layoutRowsFor,
           maxCardWidthFor: maxCardWidthFor,
+          shareProportionally: shareProportionally,
+          roundShares: roundShares,
           shrinkRowToFit: shrinkRowToFit,
           clampWidth: clampWidth,
+          clampRowWidths: clampRowWidths,
+        };
+      })(typeof globalThis !== 'undefined' ? globalThis : this);
+    </script>
+
+    <!--
+      服务连通性：只做状态机，不碰 DOM。
+      tests/retry.test.mjs 会把这一段原样取出来在 Node 里跑。
+      取数、等待、看时间都从外面注入，所以这里不能出现
+      document / window 之类的浏览器 API。
+    -->
+    <script id="wnb-retry">
+      (function (root) {
+        'use strict';
+
+        /* 服务不可达时的退避序列。序列用完后转入慢速重试，
+           顶栏「会自动重试」这句话才一直属实。 */
+        var DELAYS = [400, 800, 1600, 3200, 6400, 10000];
+        var SLOW_DELAY_MS = 30000;
+        /* 页面打开后的这段时间算「服务还在启动」，提示条说「启动中」；
+           过了这段时间还说「启动中」就不准确了，改成「服务未就绪」。 */
+        var STARTUP_GRACE_MS = 45000;
+
+        /* 第 attempt 次退避该等多久，attempt 从 0 开始。 */
+        function nextDelay(attempt) {
+          if (attempt >= 0 && attempt < DELAYS.length) return DELAYS[attempt];
+          return SLOW_DELAY_MS;
+        }
+
+        /* 上游数据源报错时 error.code 有值，那是「服务还在、这个接口出错」；
+           连不上、返回的不是 JSON 时没有 code，那是「服务不在」。 */
+        function isServiceDown(error) {
+          return !(error && error.code);
+        }
+
+        /*
+         * 服务连通性状态机。
+         *
+         * 服务不可达时，页面上的取数请求不再各自重试——那会让天气、新闻、
+         * 行情各跑一遍退避序列，请求数翻三倍。这里改成：
+         *
+         *   - 服务可达性还没确认时，只有第一个请求真的发出去，
+         *     其余请求等它探明服务在不在，再决定要不要发；
+         *   - 服务确认不可达后，后续请求一律不发，交给一条共享的恢复链，
+         *     恢复链每轮只探测一次，服务回来后统一刷新页面。
+         *
+         * 于是服务一直不可达时，请求总数是 1 次初始 + 6 次退避探测，
+         * 之后转入每 30 秒一次的慢速重试。
+         */
+        function createServiceLink(deps) {
+          var doFetch = deps.fetch;
+          var wait = deps.wait;
+          var now = deps.now || function () { return Date.now(); };
+          var onState = deps.onState || function () {};
+          var startedAt = typeof deps.startedAt === 'number' ? deps.startedAt : now();
+
+          var state = {
+            up: false,        /* 已确认服务可达 */
+            everOk: false,    /* 历史上成功过 */
+            attempt: 0,       /* 共享退避计数 */
+            gate: null,       /* 正在探明服务可达性的那个请求 */
+            recovery: null,   /* 共享的恢复链 */
+            probeUrl: null,   /* 恢复链探测用的地址 */
+            requests: 0,      /* 已经发出的请求数，自测用 */
+          };
+
+          function downError() {
+            return new Error('service_unavailable');
+          }
+
+          function publish(delay) {
+            onState({
+              up: state.up,
+              everOk: state.everOk,
+              attempt: state.attempt,
+              delay: typeof delay === 'number' ? delay : nextDelay(state.attempt),
+              withinGrace: now() - startedAt <= STARTUP_GRACE_MS,
+            });
+          }
+
+          /* 一次真正的请求。成功即确认服务可达；失败且像是服务不在，
+             把共享的恢复链接上。 */
+          function fetchOnce(url, options) {
+            state.requests += 1;
+            return doFetch(url, options).then(
+              function (payload) {
+                state.up = true;
+                state.everOk = true;
+                state.attempt = 0;
+                publish();
+                return payload;
+              },
+              function (error) {
+                if (!isServiceDown(error)) throw error;
+                state.up = false;
+                state.probeUrl = url;
+                if (!startRecovery()) publish();
+                throw error;
+              }
+            );
+          }
+
+          /* 共享的恢复链：每轮退避后只探测一次，
+             探到服务回来就收尾，再由页面统一刷新。 */
+          function startRecovery() {
+            if (state.recovery) return false;
+            /* 每一步返回下一步的 promise，串成一条链。
+               这里不能把下一步接到"自己正在等的那条链"后面——
+               那样会变成自己等自己，链就卡住了。 */
+            function step() {
+              var delay = nextDelay(state.attempt);
+              state.attempt += 1;
+              publish(delay);
+              return wait(delay).then(function () {
+                var url = state.probeUrl;
+                state.requests += 1;
+                return doFetch(url, null).then(
+                  function () {
+                    state.up = true;
+                    state.everOk = true;
+                    state.attempt = 0;
+                    state.recovery = null;
+                    publish();
+                    if (deps.onRecover) deps.onRecover();
+                  },
+                  function (error) {
+                    if (!isServiceDown(error)) {
+                      /* 服务还在，只是这个接口的数据源出了问题 */
+                      state.up = true;
+                      state.attempt = 0;
+                      state.recovery = null;
+                      publish();
+                      if (deps.onRecover) deps.onRecover();
+                      return;
+                    }
+                    return step();
+                  }
+                );
+              });
+            }
+            state.recovery = step();
+            state.recovery.catch(function () {});
+            return true;
+          }
+
+          function waitRecovery() {
+            if (!state.recovery) startRecovery();
+            return state.recovery;
+          }
+
+          /* 等恢复链，但不等太久：超过 limit 就算「服务未就绪」。
+             无论等不等得到，结果都是一个布尔值。 */
+          function waitRecoveryLimited(limit) {
+            var recovery = waitRecovery().then(function () { return true; });
+            if (!limit) return recovery;
+            return Promise.race([
+              recovery,
+              wait(limit).then(function () { return false; }),
+            ]);
+          }
+
+          /*
+           * 对外的取数入口。
+           *
+           * waitForService 用于写操作：服务不可达时等恢复链把它拉起来，
+           * 而不是直接失败。自选股的增删在服务端是幂等的，
+           * 等到了再写是安全的。
+           */
+          function request(url, options) {
+            var waitForService = Boolean(options && options.waitForService);
+            if (state.up) return fetchOnce(url, options);
+            if (state.recovery) {
+              if (!waitForService) return Promise.reject(downError());
+              return waitRecoveryLimited(options && options.timeout).then(function (ok) {
+                if (!ok) throw downError();
+                return fetchOnce(url, options);
+              });
+            }
+            if (!state.gate) {
+              /* 服务可达性还没确认：这次请求就是探针。 */
+              var gate = { promise: null };
+              gate.promise = fetchOnce(url, options);
+              state.gate = gate;
+              gate.promise.then(
+                function () { if (state.gate === gate) state.gate = null; },
+                function () { if (state.gate === gate) state.gate = null; }
+              );
+              return gate.promise;
+            }
+            /* 已经有探针在跑：等它探明服务在不在，再决定要不要发。 */
+            return state.gate.promise.then(
+              function () {
+                return fetchOnce(url, options);
+              },
+              function () {
+                if (!waitForService) throw downError();
+                return waitRecoveryLimited(options && options.timeout).then(function (ok) {
+                  if (!ok) throw downError();
+                  return fetchOnce(url, options);
+                });
+              }
+            );
+          }
+
+          return {
+            request: request,
+            get state() { return state; },
+          };
+        }
+
+        root.WNB_RETRY = {
+          DELAYS: DELAYS,
+          SLOW_DELAY_MS: SLOW_DELAY_MS,
+          STARTUP_GRACE_MS: STARTUP_GRACE_MS,
+          nextDelay: nextDelay,
+          isServiceDown: isServiceDown,
+          createServiceLink: createServiceLink,
         };
       })(typeof globalThis !== 'undefined' ? globalThis : this);
     </script>
@@ -1632,6 +2102,272 @@
       })(typeof globalThis !== 'undefined' ? globalThis : this);
     </script>
 
+    <!--
+      自选股排序纯函数：只做比较与排序，不碰 DOM。
+      tests/stock-sort.test.mjs 会把这一段原样取出来在 Node 里跑，
+      所以这里不能出现 document / window 之类的浏览器 API。
+    -->
+    <script id="wnb-stock-sort">
+      (function (root) {
+        'use strict';
+
+        /* 取一条的涨跌幅；这条没有行情（取不到报价）时返回 null。 */
+        function changePercentOf(item) {
+          if (!item || typeof item !== 'object') return null;
+          if (item.error) return null;
+          var raw = item.changePercent;
+          /* null、undefined 和空串都不是 0%，是"没有这个数"。 */
+          if (raw === null || raw === undefined || raw === '') return null;
+          var value = Number(raw);
+          if (!isFinite(value)) return null;
+          return value;
+        }
+
+        /*
+         * 按涨跌幅排序。direction 为 'desc' 时涨得多的在前，'asc' 时跌得多的在前。
+         * 没有行情的条目一律排在最后，彼此之间保持原来的先后。
+         * 涨跌幅相同的条目也保持原来的先后，所以点一次不会让列表乱跳。
+         */
+        function sortStocksByChange(items, direction) {
+          var list = Array.isArray(items) ? items : [];
+          var desc = direction !== 'asc';
+          var tagged = list.map(function (item, index) {
+            return { item: item, index: index, value: changePercentOf(item) };
+          });
+          tagged.sort(function (a, b) {
+            if (a.value === null && b.value === null) return a.index - b.index;
+            if (a.value === null) return 1;
+            if (b.value === null) return -1;
+            if (a.value === b.value) return a.index - b.index;
+            return desc ? b.value - a.value : a.value - b.value;
+          });
+          return tagged.map(function (entry) {
+            return entry.item;
+          });
+        }
+
+        root.WNB_STOCK_SORT = {
+          changePercentOf: changePercentOf,
+          sortStocksByChange: sortStocksByChange,
+        };
+      })(typeof globalThis !== 'undefined' ? globalThis : this);
+    </script>
+
+    <!--
+      缓存优先渲染的纯计算部分：这一段和布局、筛选一样不碰浏览器 API，
+      所以这里不能出现 document / window 之类的浏览器 API。
+    -->
+    <script id="wnb-cache">
+      (function (root) {
+        'use strict';
+
+        /* 缓存最多留七天：再旧的数据没有参考意义。 */
+        var CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+        /* 新闻缓存最多留几个栏目，免得 localStorage 越涨越大。 */
+        var CACHE_MAX_NEWS_TABS = 4;
+
+        /* 天气跟着城市走：换了城市就不该拿旧城市的天气顶上。 */
+        function weatherKey(city, pick) {
+          var name = city === null || city === undefined ? '' : String(city);
+          return name + '|' + String(pick || 0);
+        }
+
+        /* 解析本地缓存。坏数据一律当没有缓存，一段脏 JSON 不该把页面带崩。 */
+        function parseCache(raw) {
+          if (!raw) return null;
+          var data;
+          try {
+            data = JSON.parse(raw);
+          } catch (error) {
+            return null;
+          }
+          if (!data || typeof data !== 'object') return null;
+          if (typeof data.savedAt !== 'number' || !isFinite(data.savedAt)) return null;
+
+          var entry = { savedAt: data.savedAt, weather: null, news: {}, stocks: null };
+
+          if (
+            data.weather &&
+            typeof data.weather === 'object' &&
+            typeof data.weather.key === 'string' &&
+            data.weather.data &&
+            typeof data.weather.data === 'object'
+          ) {
+            entry.weather = { key: data.weather.key, data: data.weather.data };
+          }
+
+          if (data.news && typeof data.news === 'object') {
+            Object.keys(data.news).forEach(function (tab) {
+              var item = data.news[tab];
+              if (!item || typeof item !== 'object') return;
+              if (!item.data || typeof item.data !== 'object') return;
+              entry.news[tab] = {
+                data: item.data,
+                updatedAt: typeof item.updatedAt === 'string' ? item.updatedAt : null,
+              };
+            });
+          }
+
+          if (data.stocks && typeof data.stocks === 'object' && Array.isArray(data.stocks.items)) {
+            entry.stocks = {
+              items: data.stocks.items,
+              watchlist: Array.isArray(data.stocks.watchlist) ? data.stocks.watchlist : [],
+              updatedAt: typeof data.stocks.updatedAt === 'string' ? data.stocks.updatedAt : null,
+            };
+          }
+
+          if (!entry.weather && !Object.keys(entry.news).length && !entry.stocks) return null;
+          return entry;
+        }
+
+        /* 缓存有多旧（毫秒）；时间戳在将来就按 0 算。 */
+        function ageMs(entry, now) {
+          if (!entry || typeof entry.savedAt !== 'number' || !isFinite(entry.savedAt)) return null;
+          var diff = Number(now) - entry.savedAt;
+          if (!isFinite(diff)) return null;
+          return diff < 0 ? 0 : diff;
+        }
+
+        /* 把毫秒说成人话，标在界面上让人知道这份数据是什么时候的。 */
+        function describeAge(ms) {
+          if (typeof ms !== 'number' || !isFinite(ms) || ms < 0) return '';
+          if (ms < 60 * 1000) return '刚刚';
+          if (ms < 60 * 60 * 1000) return Math.floor(ms / 60000) + ' 分钟前';
+          if (ms < 24 * 60 * 60 * 1000) return Math.floor(ms / 3600000) + ' 小时前';
+          return Math.floor(ms / 86400000) + ' 天前';
+        }
+
+        /* 过期太久的缓存不再使用。 */
+        function isUsable(entry, now, maxAgeMs) {
+          if (!entry) return false;
+          var limit = typeof maxAgeMs === 'number' ? maxAgeMs : CACHE_MAX_AGE_MS;
+          var age = ageMs(entry, now);
+          return age !== null && age <= limit;
+        }
+
+        /* 取缓存里的某一部分，取不到就是 null，调用方自己决定怎么兜底。 */
+        function pickWeather(entry, key) {
+          if (!entry || !entry.weather) return null;
+          if (entry.weather.key !== key) return null;
+          return entry.weather.data;
+        }
+
+        function pickNews(entry, tab) {
+          if (!entry || !entry.news) return null;
+          return entry.news[tab] || null;
+        }
+
+        function pickStocks(entry) {
+          if (!entry || !entry.stocks) return null;
+          return entry.stocks;
+        }
+
+        /* 把新取到的数据并进缓存：拿到的部分覆盖旧值，没拿到的保留旧值。 */
+        function mergeEntry(entry, patch, savedAt) {
+          var base = entry && typeof entry === 'object' ? entry : null;
+          var next = {
+            savedAt: typeof savedAt === 'number' ? savedAt : base ? base.savedAt : 0,
+            weather: base && base.weather ? base.weather : null,
+            news: Object.assign({}, base && base.news ? base.news : {}),
+            stocks: base && base.stocks ? base.stocks : null,
+          };
+          if (patch && patch.weather && patch.weather.data) {
+            next.weather = { key: patch.weather.key, data: patch.weather.data };
+          }
+          if (patch && patch.news) {
+            Object.keys(patch.news).forEach(function (tab) {
+              next.news[tab] = patch.news[tab];
+            });
+          }
+          if (patch && patch.stocks) next.stocks = patch.stocks;
+          pruneNews(next.news);
+          return next;
+        }
+
+        /* 栏目太多时丢掉最旧的那个，缓存不会无限增长。 */
+        function pruneNews(news) {
+          var tabs = Object.keys(news);
+          if (tabs.length <= CACHE_MAX_NEWS_TABS) return;
+          tabs.sort(function (a, b) {
+            var av = news[a] && news[a].updatedAt ? Date.parse(news[a].updatedAt) : 0;
+            var bv = news[b] && news[b].updatedAt ? Date.parse(news[b].updatedAt) : 0;
+            if (av === bv) return a < b ? -1 : 1;
+            return av - bv;
+          });
+          while (tabs.length > CACHE_MAX_NEWS_TABS) {
+            delete news[tabs.shift()];
+          }
+        }
+
+        root.WNB_CACHE = {
+          CACHE_MAX_AGE_MS: CACHE_MAX_AGE_MS,
+          CACHE_MAX_NEWS_TABS: CACHE_MAX_NEWS_TABS,
+          weatherKey: weatherKey,
+          parseCache: parseCache,
+          ageMs: ageMs,
+          describeAge: describeAge,
+          isUsable: isUsable,
+          pickWeather: pickWeather,
+          pickNews: pickNews,
+          pickStocks: pickStocks,
+          mergeEntry: mergeEntry,
+        };
+      })(typeof globalThis !== 'undefined' ? globalThis : this);
+    </script>
+
+    <!--
+      「新内容不自动插进来」的纯计算部分：这一段同样不碰浏览器 API，
+      所以这里不能出现 document / window 之类的浏览器 API。
+    -->
+    <script id="wnb-news-update">
+      (function (root) {
+        'use strict';
+
+        /* 一条新闻的标识：链接优先，没有链接就用标题。 */
+        function itemKey(item) {
+          if (!item || typeof item !== 'object') return '';
+          if (typeof item.url === 'string' && item.url) return item.url;
+          if (typeof item.title === 'string' && item.title) return item.title;
+          return '';
+        }
+
+        /* 新的一份里，有多少条是当前这份没有的。 */
+        function countNewItems(currentItems, nextItems) {
+          var seen = Object.create(null);
+          var current = Array.isArray(currentItems) ? currentItems : [];
+          var next = Array.isArray(nextItems) ? nextItems : [];
+          var i;
+          for (i = 0; i < current.length; i += 1) {
+            var currentKey = itemKey(current[i]);
+            if (currentKey) seen[currentKey] = true;
+          }
+          var count = 0;
+          for (i = 0; i < next.length; i += 1) {
+            var key = itemKey(next[i]);
+            if (!key) continue;
+            if (seen[key]) continue;
+            seen[key] = true;
+            count += 1;
+          }
+          return count;
+        }
+
+        /* 要不要先别动画面：画面上已经有内容、而新的一份多出了条目时，
+           先挂起来，等人点一下再换。 */
+        function shouldDefer(currentItems, nextItems) {
+          var current = Array.isArray(currentItems) ? currentItems : [];
+          if (!current.length) return false;
+          return countNewItems(current, nextItems) > 0;
+        }
+
+        root.WNB_NEWS_UPDATE = {
+          itemKey: itemKey,
+          countNewItems: countNewItems,
+          shouldDefer: shouldDefer,
+        };
+      })(typeof globalThis !== 'undefined' ? globalThis : this);
+    </script>
+
     <script>
       (function () {
         'use strict';
@@ -1699,6 +2435,7 @@
 
         var VIEW_KEY = 'weather-news-board:view:v1';
         var THEME_KEY = 'weather-news-board:theme';
+        var CACHE_KEY = 'weather-news-board:cache:v1';
 
         var state = {
           tab: 'headlines',
@@ -1715,6 +2452,8 @@
           newsStale: false,
           newsUpdatedAt: null,
           newsFilter: '',
+          newsTab: null,
+          pendingNews: null,
           stocks: [],
           watchlist: [],
           stocksUpdatedAt: null,
@@ -1724,6 +2463,7 @@
         var el = {
           brandSub: document.getElementById('brand-sub'),
           startupChip: document.getElementById('startup-chip'),
+          cacheChip: document.getElementById('cache-chip'),
           autoRefresh: document.getElementById('auto-refresh'),
           refreshInterval: document.getElementById('refresh-interval'),
           refreshBtn: document.getElementById('refresh-btn'),
@@ -1747,6 +2487,8 @@
           stockList: document.getElementById('stock-list'),
           stocksSummary: document.getElementById('stocks-summary'),
           stocksUpdated: document.getElementById('stocks-updated'),
+          sortUp: document.getElementById('sort-up'),
+          sortDown: document.getElementById('sort-down'),
           resizeBadge: document.getElementById('resize-badge'),
           resetSizes: document.getElementById('reset-sizes'),
           focusExit: document.getElementById('focus-exit'),
@@ -1757,6 +2499,7 @@
           newsFilter: document.getElementById('news-filter'),
           newsFilterClear: document.getElementById('news-filter-clear'),
           newsFilterCount: document.getElementById('news-filter-count'),
+          newsNew: document.getElementById('news-new'),
           toast: document.getElementById('toast'),
         };
 
@@ -1925,8 +2668,17 @@
         });
 
         /* ================= 请求 ================= */
-        function getJson(url) {
-          return fetch(url, { headers: { accept: 'application/json' } }).then(function (response) {
+        /* GET / POST 统一走这里，返回解析后的 JSON。
+           上游数据源报错时给 error 带上 code——调用方据此区分
+           「服务不在」（连不上、返回的不是 JSON）和「这个接口出错」。 */
+        function fetchJson(url, options) {
+          var init = { headers: { accept: 'application/json' } };
+          if (options && options.method === 'POST') {
+            init.method = 'POST';
+            init.headers = { 'content-type': 'application/json', accept: 'application/json' };
+            init.body = JSON.stringify(options.body || {});
+          }
+          return fetch(url, init).then(function (response) {
             return response
               .json()
               .catch(function () {
@@ -1944,120 +2696,88 @@
           });
         }
 
-        /* ================= 运行时启动 ================= */
+        /* ================= 服务连通性 ================= */
         /* 宿主会在页面不可见时停掉运行时（docs/runtime.md 的 Lifecycle 一节），
-           页面被重新加载时服务可能还没就绪。网络层的失败——连不上、
-           返回的不是 JSON——说明服务没起来，这里做退避重试；
-           服务已经就绪、只是某个上游源失败时，交给原来的错误处理。 */
-        var STARTUP_RETRY_DELAYS = [400, 800, 1600, 3200, 6400, 10000];
-        var startupGraceUntil = 0;
-        var startupState = 'ok';
-        var serviceEverOk = false;
+           页面被重新加载时服务可能还没就绪。连不上、返回的不是 JSON，
+           说明服务没起来；服务已经就绪、只是某个上游源失败时，
+           交给原来的错误处理。
 
-        function isServiceDown(error) {
-          return !(error && error.code);
+           退避与重连的规则在 <script id="wnb-retry"> 里（纯状态机，
+           tests/retry.test.mjs 直接跑那一段），这里只负责取数与画提示条。 */
+        var serviceStartedAt = Date.now();
+        var serviceLink = WNB_RETRY.createServiceLink({
+          fetch: fetchJson,
+          wait: function (ms) {
+            return new Promise(function (resolve) {
+              setTimeout(resolve, ms);
+            });
+          },
+          now: function () {
+            return Date.now();
+          },
+          startedAt: serviceStartedAt,
+          onState: applyServiceState,
+          onRecover: refreshAfterRecovery,
+        });
+
+        /* 提示条三档：服务在启动、确认不可达但还在重试、恢复正常。 */
+        function applyServiceState(info) {
+          if (!info) return;
+          if (info.up) {
+            hideStartupState();
+            return;
+          }
+          if (info.withinGrace) {
+            showStartupState(info.delay);
+            return;
+          }
+          showServiceDownState();
         }
 
         function showStartupState(delay) {
-          startupState = 'starting';
           if (!el.startupChip) return;
           el.startupChip.hidden = false;
           el.startupChip.textContent =
-            '服务启动中… ' + Math.ceil(delay / 1000) + ' 秒后重试';
+            '服务启动中… ' + Math.ceil((delay || 0) / 1000) + ' 秒后重试';
         }
 
-        /* 重试到头仍然连不上：改成"服务未就绪"，别把提示停在"启动中"上。 */
+        /* 退避用完也不会停：转入慢速重试，所以这句话一直属实。 */
         function showServiceDownState() {
-          startupState = 'down';
           if (!el.startupChip) return;
           el.startupChip.hidden = false;
-          el.startupChip.textContent = '服务未就绪，稍后会自动重试';
+          el.startupChip.textContent = '服务未就绪，正在重试…';
         }
 
         function hideStartupState() {
-          startupState = 'ok';
           if (!el.startupChip) return;
           el.startupChip.hidden = true;
           el.startupChip.textContent = '服务启动中…';
         }
 
-        /* 取数时若服务还没起来，按退避重试。
-           冷启动（还没连上过服务）只在页面打开后的宽限期内重试；
-           曾经连上过、后来服务被停掉（宿主会在页面不可见时停进程），
-           则一直允许重试，直到重试次数用完或连上为止。 */
+        /* 取数。服务不可达时的退避与重连由 serviceLink 统一管：
+           天气、新闻、行情共用一条退避序列，不会各自重试，
+           服务一直不可达时总共只发 7 次请求（1 次初始 + 6 次退避探测）。 */
         function getJsonResilient(url) {
-          var attempt = 0;
-          function run() {
-            return getJson(url)
-              .then(function (payload) {
-                serviceEverOk = true;
-                if (startupState !== 'ok') hideStartupState();
-                return payload;
-              })
-              .catch(function (error) {
-                if (!isServiceDown(error)) throw error;
-                var mayRetry =
-                  serviceEverOk || Date.now() <= startupGraceUntil;
-                if (!mayRetry || attempt >= STARTUP_RETRY_DELAYS.length) {
-                  if (startupState !== 'ok') showServiceDownState();
-                  throw error;
-                }
-                var delay = STARTUP_RETRY_DELAYS[attempt];
-                attempt += 1;
-                showStartupState(delay);
-                return new Promise(function (resolve) {
-                  setTimeout(resolve, delay);
-                }).then(run);
-              });
-          }
-          return run();
+          return serviceLink.request(url);
         }
 
-        /* 写操作同样要抗住"服务还没起来"。自选股的 add / remove 在服务端
-           是幂等的（重复添加只提示"已在自选股中"），所以重试不会重复写。 */
+        /* 写操作同样要抗住「服务还没起来」：等恢复链把服务拉起来再写。
+           自选股的 add / remove 在服务端是幂等的（重复添加只提示
+           「已在自选股中」），所以等到了再写是安全的。
+           等太久（超过 timeout）就按「服务未就绪」收场。 */
         function postJsonResilient(url, body) {
-          var attempt = 0;
-          function run() {
-            return fetch(url, {
-              method: 'POST',
-              headers: { 'content-type': 'application/json' },
-              body: JSON.stringify(body),
-            })
-              .then(function (response) {
-                return response
-                  .json()
-                  .catch(function () {
-                    return null;
-                  })
-                  .then(function (payload) {
-                    if (!payload) throw new Error('bad_response');
-                    if (!response.ok || payload.ok === false) {
-                      var error = new Error(payload.message || '请求失败');
-                      error.code = payload.error || 'request_failed';
-                      throw error;
-                    }
-                    serviceEverOk = true;
-                    if (startupState !== 'ok') hideStartupState();
-                    return payload;
-                  });
-              })
-              .catch(function (error) {
-                if (!isServiceDown(error)) throw error;
-                var mayRetry =
-                  serviceEverOk || Date.now() <= startupGraceUntil;
-                if (!mayRetry || attempt >= STARTUP_RETRY_DELAYS.length) {
-                  if (startupState !== 'ok') showServiceDownState();
-                  throw error;
-                }
-                var delay = STARTUP_RETRY_DELAYS[attempt];
-                attempt += 1;
-                showStartupState(delay);
-                return new Promise(function (resolve) {
-                  setTimeout(resolve, delay);
-                }).then(run);
-              });
-          }
-          return run();
+          return serviceLink.request(url, {
+            method: 'POST',
+            body: body,
+            waitForService: true,
+            timeout: 20000,
+          });
+        }
+
+        /* 服务回来了：三个端点重新取一遍。 */
+        function refreshAfterRecovery() {
+          loadBoard().then(updateBrandStatus);
+          loadStocks().then(updateBrandStatus);
         }
 
         /* ================= 天气卡自适应 ================= */
@@ -2373,6 +3093,8 @@
                 state.candidates = payload.data.candidates || [];
                 if (typeof payload.data.index === 'number') state.pick = payload.data.index;
                 state.weatherStale = Boolean(payload.stale);
+                cacheState.weather = false;
+                writeCache({ weather: { key: cacheWeatherKey(), data: state.weather } });
               } else {
                 state.weather = null;
                 state.weatherStale = true;
@@ -2380,7 +3102,14 @@
               renderWeather();
             })
             .catch(function () {
-              state.weather = null;
+              /* 服务没起来时：画面上还没有数据才用上次取到的顶着，
+                 已经有数据就继续留着，别用旧的盖掉刚拿到的。 */
+              var fallback = WNB_CACHE.pickWeather(cacheEntry, cacheWeatherKey());
+              if (!state.weather && fallback) {
+                state.weather = fallback;
+                state.candidates = fallback.candidates || state.candidates;
+                cacheState.weather = true;
+              }
               state.weatherStale = true;
               renderWeather();
             });
@@ -2416,6 +3145,17 @@
           var data = state.news;
           var badge = el.newsBadge;
           var keywords = WNB_NEWS_FILTER.parseFilterQuery(state.newsFilter);
+          /* 有新的一份挂着时，列表顶上标一句「N 条新的」，点了才换。 */
+          var pending = state.pendingNews && state.pendingNews.tab === state.tab ? state.pendingNews : null;
+          if (el.newsNew) {
+            if (pending) {
+              el.newsNew.hidden = false;
+              el.newsNew.textContent = '↑ ' + pending.count + ' 条新的';
+            } else {
+              el.newsNew.hidden = true;
+              el.newsNew.textContent = '';
+            }
+          }
           if (!data) {
             el.newsList.innerHTML = '<li class="list-empty">暂无内容，请稍后重试。</li>';
             el.newsUpdated.textContent = '更新于 --/-- --:--';
@@ -2495,16 +3235,52 @@
 
         function loadNews(options) {
           var refresh = options && options.refresh ? '1' : '0';
+          var immediate = Boolean(options && options.immediate);
           var params = new URLSearchParams({ source: state.tab, refresh: refresh });
           return getJsonResilient('/api/board?' + params.toString())
             .then(function (payload) {
-              state.news = payload.data;
+              var next = payload.data;
+              var updatedAt = payload.updatedAt || (next && next.updatedAt) || null;
               state.newsStale = Boolean(payload.stale);
-              state.newsUpdatedAt = payload.updatedAt || (payload.data && payload.data.updatedAt) || null;
+              cacheState.news = false;
+              var nextItems = (next && next.items) || [];
+              var sameTab = state.newsTab === state.tab;
+              if (
+                !immediate &&
+                sameTab &&
+                WNB_NEWS_UPDATE.shouldDefer((state.news && state.news.items) || [], nextItems)
+              ) {
+                /* 正在读的时候不自动把列表换掉：新的一份挂起来，
+                   顶上只标一句「N 条新的」，点了才换。 */
+                state.pendingNews = {
+                  tab: state.tab,
+                  data: next,
+                  updatedAt: updatedAt,
+                  count: WNB_NEWS_UPDATE.countNewItems(
+                    (state.news && state.news.items) || [],
+                    nextItems
+                  ),
+                };
+              } else {
+                state.news = next;
+                state.newsUpdatedAt = updatedAt;
+                state.newsTab = state.tab;
+                state.pendingNews = null;
+              }
+              /* 缓存里放最新的一份，页面重开时看到的是最新的内容。 */
+              var fresh = state.pendingNews ? state.pendingNews.data : state.news;
+              var freshAt = state.pendingNews ? state.pendingNews.updatedAt : state.newsUpdatedAt;
+              if (fresh) writeCache(newsPatch(state.tab, fresh, freshAt));
               renderNews();
             })
             .catch(function () {
-              state.news = null;
+              var fallback = WNB_CACHE.pickNews(cacheEntry, state.tab);
+              if (!state.news && fallback) {
+                state.news = fallback.data;
+                state.newsUpdatedAt = fallback.updatedAt;
+                state.newsTab = state.tab;
+                cacheState.news = true;
+              }
               state.newsStale = true;
               renderNews();
             });
@@ -2705,9 +3481,24 @@
               state.watchlist = payload.watchlist || [];
               state.stocks = payload.stocks || [];
               state.stocksUpdatedAt = payload.updatedAt || null;
+              cacheState.stocks = false;
+              writeCache({
+                stocks: {
+                  items: state.stocks,
+                  watchlist: state.watchlist,
+                  updatedAt: state.stocksUpdatedAt,
+                },
+              });
               renderStocks();
             })
             .catch(function () {
+              var fallback = WNB_CACHE.pickStocks(cacheEntry);
+              if (!state.stocks.length && !state.watchlist.length && fallback) {
+                state.stocks = fallback.items || [];
+                state.watchlist = fallback.watchlist || [];
+                state.stocksUpdatedAt = fallback.updatedAt;
+                cacheState.stocks = true;
+              }
               renderStocks();
             });
         }
@@ -2720,12 +3511,19 @@
               state.watchlist = payload.watchlist || [];
               state.stocks = payload.stocks || [];
               state.stocksUpdatedAt = new Date().toISOString();
+              writeCache({
+                stocks: {
+                  items: state.stocks,
+                  watchlist: state.watchlist,
+                  updatedAt: state.stocksUpdatedAt,
+                },
+              });
               renderStocks();
               showToast(payload.message || '已更新');
               return true;
             })
             .catch(function (error) {
-              if (isServiceDown(error)) {
+              if (WNB_RETRY.isServiceDown(error)) {
                 showToast('服务未就绪，操作未生效，请稍后重试', 'error');
                 return false;
               }
@@ -2895,6 +3693,28 @@
           persistStockOrder(code);
         });
 
+        /* 按涨跌幅重排自选股：顺序照旧走 reorder 接口存下来，
+           所以刷新之后仍然是排好的样子。取不到行情的条目一律排在最后。 */
+        function sortStocksBy(direction) {
+          var sorted = WNB_STOCK_SORT.sortStocksByChange(state.stocks, direction);
+          var order = sorted.map(function (item) {
+            return item.code;
+          });
+          var current = state.watchlist || [];
+          if (!order.length || order.length !== current.length) return;
+          var same = order.every(function (code, index) {
+            return code === current[index];
+          });
+          if (same) {
+            showToast(direction === 'asc' ? '已经是按跌幅排列' : '已经是按涨幅排列');
+            return;
+          }
+          mutateWatchlist('reorder', '', { codes: order }).then(function (ok) {
+            if (!ok) return;
+            showToast(direction === 'asc' ? '已按跌幅排序' : '已按涨幅排序');
+          });
+        }
+
         /* ================= 卡片尺寸 ================= */
         var SIZES_KEY = 'weather-news-board:sizes:v1';
         var LEGACY_SIZE_KEY = 'weather-news-board:size:v1';
@@ -3057,26 +3877,27 @@
         /* 容器变窄后，之前记住的尺寸可能放不下，这里夹紧宽与高 */
         function clampCardSizes() {
           var changed = false;
+          var w = boardWidth();
+          /* 宽度：逐张夹到它在那一行里的上限（兄弟卡按最小宽度让位） */
+          layoutRows().forEach(function (row) {
+            var clamped = WNB_LAYOUT.clampRowWidths(cardSizes, row, w, BOARD_GAP, MIN_CARD_W);
+            if (!clamped) return;
+            Object.keys(clamped).forEach(function (key) {
+              cardSizes[key].w = clamped[key];
+            });
+            changed = true;
+          });
+          /* 高度：夹在允许的区间里 */
           CARD_KEYS.forEach(function (key) {
             var size = cardSizes[key];
-            if (size.w) {
-              var maxW = maxCardWidth(key);
-              var minW = Math.min(MIN_CARD_W, boardWidth());
-              var clamped = WNB_LAYOUT.clampWidth(size.w, minW, maxW);
-              if (clamped !== null && clamped !== size.w) {
-                size.w = clamped;
-                changed = true;
-              }
+            if (!size.h) return;
+            if (size.h > MAX_CARD_H) {
+              size.h = MAX_CARD_H;
+              changed = true;
             }
-            if (size.h) {
-              if (size.h > MAX_CARD_H) {
-                size.h = MAX_CARD_H;
-                changed = true;
-              }
-              if (size.h < MIN_CARD_H) {
-                size.h = MIN_CARD_H;
-                changed = true;
-              }
+            if (size.h < MIN_CARD_H) {
+              size.h = MIN_CARD_H;
+              changed = true;
             }
           });
           /* 先把逐张夹紧的结果落到布局上，再按实际渲染结果收敛整行 */
@@ -3413,28 +4234,130 @@
           if (state.weather) parts.push('天气已更新');
           if (state.news) parts.push('新闻已更新');
           if (state.stocks.length) parts.push('行情已更新');
-          if (state.weatherStale || state.newsStale) {
+          var cached = [];
+          if (cacheState.weather) cached.push('天气');
+          if (cacheState.news) cached.push('新闻');
+          if (cacheState.stocks) cached.push('行情');
+          if (cached.length) {
+            el.brandSub.textContent = cached.join('、') + '显示的是上次取到的数据';
+          } else if (state.weatherStale || state.newsStale) {
             el.brandSub.textContent = '部分来源异常，已保留上一次数据';
           } else if (parts.length) {
             el.brandSub.textContent = parts.join(' · ');
           } else {
             el.brandSub.textContent = '正在加载…';
           }
+          updateCacheChip();
         }
 
-        /* ================= 定时刷新 ================= */
+        /* ================= 缓存优先渲染 =================
+           看板常常挂在屏幕一侧，服务可能刚被宿主停掉，或者正在启动。
+           页面先把上一次取到的数据画出来，再去取新的：服务在的时候很快被新数据
+           覆盖，服务不在的时候至少还有画面，并且明确标出这份数据是什么时候的。 */
+        var cacheEntry = null;
+        var cacheState = { weather: false, news: false, stocks: false };
+
+        function cacheWeatherKey() {
+          return WNB_CACHE.weatherKey(state.city, state.pick);
+        }
+
+        function readCache() {
+          var raw = null;
+          try {
+            raw = localStorage.getItem(CACHE_KEY);
+          } catch (error) {
+            return null;
+          }
+          var entry = WNB_CACHE.parseCache(raw);
+          if (!entry) return null;
+          if (!WNB_CACHE.isUsable(entry, Date.now())) return null;
+          return entry;
+        }
+
+        function writeCache(patch) {
+          try {
+            cacheEntry = WNB_CACHE.mergeEntry(cacheEntry, patch, Date.now());
+            localStorage.setItem(CACHE_KEY, JSON.stringify(cacheEntry));
+          } catch (error) {
+            /* 缓存写不进去不影响看板本身。 */
+          }
+        }
+
+        function newsPatch(tab, data, updatedAt) {
+          var patch = {};
+          patch[tab] = { data: data, updatedAt: updatedAt || null };
+          return { news: patch };
+        }
+
+        /* 页面一打开就把上次的数据画出来。 */
+        function applyCache() {
+          cacheEntry = readCache();
+          if (!cacheEntry) return;
+          var weather = WNB_CACHE.pickWeather(cacheEntry, cacheWeatherKey());
+          if (weather) {
+            state.weather = weather;
+            state.candidates = weather.candidates || [];
+            cacheState.weather = true;
+          }
+          var news = WNB_CACHE.pickNews(cacheEntry, state.tab);
+          if (news) {
+            state.news = news.data;
+            state.newsUpdatedAt = news.updatedAt;
+            state.newsTab = state.tab;
+            cacheState.news = true;
+          }
+          var stocks = WNB_CACHE.pickStocks(cacheEntry);
+          if (stocks) {
+            state.stocks = stocks.items || [];
+            state.watchlist = stocks.watchlist || [];
+            state.stocksUpdatedAt = stocks.updatedAt;
+            cacheState.stocks = true;
+          }
+        }
+
+        /* 画面上的数据有多少来自缓存：有就标出来，让人知道看到的是什么时候的数据。 */
+        function updateCacheChip() {
+          var chip = el.cacheChip;
+          if (!chip) return;
+          var cached = cacheState.weather || cacheState.news || cacheState.stocks;
+          if (!cached || !cacheEntry) {
+            chip.hidden = true;
+            return;
+          }
+          var age = WNB_CACHE.ageMs(cacheEntry, Date.now());
+          chip.textContent = '缓存 · ' + (WNB_CACHE.describeAge(age) || '稍早');
+          chip.hidden = false;
+        }
+
+        /* ================= 定时刷新 =================
+           新闻按用户选的间隔刷；天气自己按十分钟一轮走——挂在旁边的面板看的是
+           当前状况，十分钟前的观测和现在差不了多少，而上游每分钟被问一次
+           只会更容易被掐。 */
         var contentTimer = null;
         var quoteTimer = null;
+        var weatherTimer = null;
+        var WEATHER_INTERVAL_SECONDS = 600;
 
         function scheduleContent() {
           if (contentTimer) clearTimeout(contentTimer);
           if (!state.autoRefresh) return;
           contentTimer = setTimeout(function () {
-            loadBoard({ refresh: true }).then(function () {
+            loadNews({ refresh: true }).then(function () {
               updateBrandStatus();
               scheduleContent();
             });
           }, state.interval * 1000);
+        }
+
+        function scheduleWeather() {
+          if (weatherTimer) clearTimeout(weatherTimer);
+          if (!state.autoRefresh) return;
+          weatherTimer = setTimeout(function () {
+            loadWeather({ refresh: true }).then(function () {
+              updateBrandStatus();
+              scheduleWeather();
+            });
+          }, WEATHER_INTERVAL_SECONDS * 1000);
         }
 
         function scheduleQuotes() {
@@ -3465,9 +4388,22 @@
           var key = button.getAttribute('data-source');
           if (!key || key === state.tab) return;
           state.tab = key;
+          state.pendingNews = null;
           renderTabs();
           saveViewState();
           loadNews({ refresh: true }).then(updateBrandStatus);
+        });
+
+        /* 点「N 条新的」才把新的一份换上。 */
+        el.newsNew.addEventListener('click', function () {
+          var pending = state.pendingNews;
+          if (!pending || pending.tab !== state.tab) return;
+          state.news = pending.data;
+          state.newsUpdatedAt = pending.updatedAt;
+          state.newsTab = state.tab;
+          state.pendingNews = null;
+          renderNews();
+          el.newsList.scrollTop = 0;
         });
 
         /* 关键词筛选：纯本地过滤，不额外请求上游。 */
@@ -3712,6 +4648,7 @@
           state.autoRefresh = el.autoRefresh.checked;
           saveViewState();
           scheduleContent();
+          scheduleWeather();
         });
 
         el.refreshInterval.addEventListener('change', function () {
@@ -3732,8 +4669,19 @@
           scheduleQuotes();
         });
 
+        el.sortUp.addEventListener('click', function () {
+          sortStocksBy('desc');
+        });
+
+        el.sortDown.addEventListener('click', function () {
+          sortStocksBy('asc');
+        });
+
+        /* 手动刷新是明确的动作，直接把新的换上，不等标记。 */
         el.refreshBtn.addEventListener('click', function () {
-          Promise.all([loadBoard({ refresh: true }), loadStocks({ refresh: true })]).then(updateBrandStatus);
+          Promise.all([loadBoard({ refresh: true, immediate: true }), loadStocks({ refresh: true })]).then(
+            updateBrandStatus
+          );
         });
 
         /* ================= 启动 ================= */
@@ -3787,21 +4735,25 @@
         applyTheme();
         renderTabs();
         syncControls();
+        /* 先把上次取到的数据画出来，再去取新的。 */
+        applyCache();
         renderWeather();
         renderNews();
         renderStocks();
-
-        /* 页面刚加载时给运行时留一段启动宽限期 */
-        startupGraceUntil = Date.now() + 45000;
+        updateCacheChip();
 
         loadBoard().then(function () {
           updateBrandStatus();
           scheduleContent();
+          scheduleWeather();
         });
         loadStocks().then(function () {
           updateBrandStatus();
           scheduleQuotes();
         });
+
+        /* 缓存提示上的"多久之前"要跟着时间走。 */
+        setInterval(updateCacheChip, 30000);
       })();
     </script>
   </body>
