@@ -515,6 +515,12 @@ main {
   font-variant-numeric: tabular-nums;
 }
 
+.chart__meta {
+  fill: var(--mcode-text-muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
 .chart__marker {
   stroke: var(--mcode-text);
   stroke-width: 1.5;

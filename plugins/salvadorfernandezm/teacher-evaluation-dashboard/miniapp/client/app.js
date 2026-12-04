@@ -14,6 +14,8 @@ const state = {
   dataset: null,
   filters: { term: 'all', specialty: 'all', teacher: 'all', item: 'all', text: '' },
   theme: 'auto',
+  period: '',
+  currentLabel: 'Promedio',
 };
 
 const elements = {
@@ -33,6 +35,7 @@ const elements = {
   clearFilters: document.getElementById('clear-filters'),
   activeFilters: document.getElementById('active-filters'),
   kpiCurrent: document.getElementById('kpi-current'),
+  kpiCurrentLabel: document.getElementById('kpi-current-label'),
   kpiCurrentDetail: document.getElementById('kpi-current-detail'),
   kpiDelta: document.getElementById('kpi-delta'),
   kpiDeltaDetail: document.getElementById('kpi-delta-detail'),
@@ -45,12 +48,16 @@ const elements = {
   chartSpecialties: document.getElementById('chart-specialties'),
   chartItems: document.getElementById('chart-items'),
   heatmap: document.getElementById('heatmap'),
+  heatmapCaption: document.getElementById('heatmap-caption'),
+  hintTeachers: document.getElementById('hint-teachers'),
+  hintItems: document.getElementById('hint-items'),
   matrixScaleMin: document.getElementById('matrix-scale-min'),
   matrixScaleMax: document.getElementById('matrix-scale-max'),
   commentsList: document.getElementById('comments-list'),
   dataNotes: document.getElementById('data-notes'),
   methodNotes: document.getElementById('method-notes'),
   fileInput: document.getElementById('file-input'),
+  downloadTemplate: document.getElementById('download-template'),
   resetData: document.getElementById('reset-data'),
   themeToggle: document.getElementById('theme-toggle'),
   dialog: document.getElementById('course-dialog'),
@@ -220,6 +227,7 @@ async function loadDataset() {
     elements.loading.hidden = true;
     elements.dashboard.hidden = false;
     elements.sourceSummary.textContent = describeSource(dataset);
+    applyPeriodLabels(dataset);
     populateFilters(dataset);
     render();
   } catch (error) {
@@ -244,6 +252,73 @@ function describeSource(dataset) {
     `${meta.comments} comentarios`,
     `periodo ${meta.evaluationPeriod}`,
   ].join(' · ');
+}
+
+/**
+ * Show the period of the loaded file wherever the interface mentions it.
+ * @param {object} dataset
+ */
+function applyPeriodLabels(dataset) {
+  const meta = dataset.meta ?? {};
+  const label = meta.currentLabel || 'Promedio';
+  const period = meta.evaluationPeriod || '';
+  elements.kpiCurrentLabel.textContent = label;
+  elements.hintTeachers.textContent =
+    `${label} de los reactivos evaluados; la marca indica el promedio histórico del docente ` +
+    'y la cifra de la derecha, la participación de sus alumnos.';
+  elements.hintItems.textContent =
+    `Perfil del instrumento de ${meta.items ?? 17} reactivos: ${label} frente al histórico.`;
+  elements.heatmapCaption.textContent = `${label} de cada reactivo en cada curso seleccionado`;
+  state.period = period;
+  state.currentLabel = label;
+}
+
+/**
+ * Groups of the selection, counted per (curso, docente).
+ *
+ * A course can be split between several teachers, each one with their own
+ * group of students, so participation is counted per group and not per course.
+ *
+ * @param {object[]} records
+ * @returns {{ course: string, teacher: string, participants: number, convened: number, percent: number | null, declared: number | null }[]}
+ */
+function participationGroups(records) {
+  const dataset = state.dataset;
+  const groups = new Map();
+  for (const record of records) {
+    const key = `${record.course} ${record.teacher}`;
+    if (groups.has(key)) continue;
+    const course = dataset.courses.find((entry) => entry.id === record.course);
+    const group = course?.groups.find(
+      (entry) => (entry.teacher || '(sin docente)') === (record.teacher || '(sin docente)'),
+    );
+    groups.set(key, {
+      course: record.course,
+      teacher: record.teacher,
+      participants: group?.participants ?? record.participants,
+      convened: group?.convened ?? record.convened,
+      percent: group?.participationPercent ?? null,
+      declared: group?.participationPercentDeclared ?? null,
+    });
+  }
+  return [...groups.values()];
+}
+
+/**
+ * Participation of a set of groups, weighted by the number of summoned students.
+ * @param {{ participants: number, convened: number, percent: number | null }[]} groups
+ * @returns {number | null}
+ */
+function weightedParticipation(groups) {
+  const usable = groups.filter((group) => group.percent !== null && group.convened > 0);
+  if (usable.length === 0) {
+    const participants = groups.reduce((total, group) => total + group.participants, 0);
+    const convened = groups.reduce((total, group) => total + group.convened, 0);
+    return convened > 0 ? (participants / convened) * 100 : null;
+  }
+  const denominator = usable.reduce((total, group) => total + group.convened, 0);
+  const numerator = usable.reduce((total, group) => total + group.percent * group.convened, 0);
+  return denominator > 0 ? numerator / denominator : null;
 }
 
 /* ----------------------------------------------------------------- filters */
@@ -439,7 +514,9 @@ function renderChips() {
 function renderKpis(records) {
   const summary = summarize(records);
   elements.kpiCurrent.textContent = formatScore(summary.current);
-  elements.kpiCurrentDetail.textContent = `Media de ${numberFormat.format(summary.count)} evaluaciones 2026A`;
+  elements.kpiCurrentDetail.textContent =
+    `Media de ${numberFormat.format(summary.count)} evaluaciones` +
+    (state.period ? ` ${state.period}` : '');
 
   elements.kpiDelta.textContent = formatDelta(summary.delta);
   elements.kpiDelta.classList.toggle('kpi__value--up', summary.delta !== null && summary.delta > 0);
@@ -454,14 +531,17 @@ function renderKpis(records) {
 
   const courseIds = [...new Set(records.map((record) => record.course))];
   const courses = courseIds.map((courseId) => courseOf(courseId));
-  const participants = courses.reduce((total, course) => total + course.participants, 0);
-  const convened = courses.reduce((total, course) => total + course.convened, 0);
-  const rate = convened > 0 ? (participants / convened) * 100 : null;
+  const groups = participationGroups(records);
+  const participants = groups.reduce((total, group) => total + group.participants, 0);
+  const convened = groups.reduce((total, group) => total + group.convened, 0);
+  const rate = weightedParticipation(groups);
   elements.kpiParticipation.textContent = rate === null ? '—' : `${rate.toFixed(1)} %`;
   const mixed = courses.filter((course) => !course.participationStable);
+  const split = groups.length > courses.length;
   elements.kpiParticipationDetail.textContent =
     `${numberFormat.format(participants)} de ${numberFormat.format(convened)} convocados en ` +
     `${numberFormat.format(courses.length)} cursos` +
+    (split ? ` · ${numberFormat.format(groups.length)} grupos de docente` : '') +
     (mixed.length > 0 ? ` · ${mixed.length} con participación mixta` : '');
 
   const comments = records.flatMap((record) => record.comments);
@@ -490,8 +570,18 @@ function courseOf(courseId) {
  */
 function renderTeacherChart(records) {
   const groups = groupBy(records, (record) => record.teacher);
+  const groupsByTeacher = new Map();
+  for (const group of participationGroups(records)) {
+    const list = groupsByTeacher.get(group.teacher) ?? [];
+    list.push(group);
+    groupsByTeacher.set(group.teacher, list);
+  }
   const rows = [...groups.entries()]
-    .map(([teacher, teacherRecords]) => ({ label: teacher, summary: summarize(teacherRecords) }))
+    .map(([teacher, teacherRecords]) => ({
+      label: teacher,
+      summary: summarize(teacherRecords),
+      participation: weightedParticipation(groupsByTeacher.get(teacher) ?? []),
+    }))
     .sort((left, right) => (right.summary.current ?? 0) - (left.summary.current ?? 0));
 
   const container = elements.chartTeachers;
@@ -504,15 +594,16 @@ function renderTeacherChart(records) {
   const legend = document.createElement('div');
   legend.className = 'chart__legend';
   legend.append(
-    legendItem('Promedio 2026A', false),
+    legendItem(state.currentLabel, false),
     legendItem('Promedio histórico', true),
+    legendItem('Participación de alumnos', null, true),
     legendItem('Eje ajustado al rango de los valores', null, true),
   );
   container.appendChild(legend);
 
   const width = 760;
   const labelWidth = 240;
-  const valueWidth = 70;
+  const valueWidth = 132;
   const rowHeight = 26;
   const height = rows.length * rowHeight + 34;
   const plotWidth = width - labelWidth - valueWidth;
@@ -566,7 +657,9 @@ function renderTeacherChart(records) {
     });
     name.textContent = row.label.length > 34 ? `${row.label.slice(0, 33)}…` : row.label;
     const title = svgElement('title');
-    title.textContent = `${row.label}: ${formatScore(row.summary.current)} (${row.summary.count} evaluaciones)`;
+    title.textContent =
+      `${row.label}: ${formatScore(row.summary.current)} (${row.summary.count} evaluaciones)` +
+      (row.participation !== null ? ` · participación ${row.participation.toFixed(1)} %` : '');
     name.appendChild(title);
     svg.appendChild(name);
 
@@ -579,7 +672,7 @@ function renderTeacherChart(records) {
       rx: 3,
     });
     const barTitle = svgElement('title');
-    barTitle.textContent = `${row.label}: promedio 2026A ${formatScore(row.summary.current)}`;
+    barTitle.textContent = `${row.label}: ${state.currentLabel} ${formatScore(row.summary.current)}`;
     bar.appendChild(barTitle);
     bar.addEventListener('click', () => {
       state.filters.teacher = row.label;
@@ -603,6 +696,20 @@ function renderTeacherChart(records) {
       const markerTitle = svgElement('title');
       markerTitle.textContent = `Promedio histórico ${formatScore(row.summary.historical)}`;
       svg.appendChild(markerTitle);
+    }
+
+    if (row.participation !== null) {
+      const participation = svgElement('text', {
+        class: 'chart__meta',
+        x: width - 76,
+        y: y + barHeight - 2,
+        'text-anchor': 'end',
+      });
+      participation.textContent = `${row.participation.toFixed(0)} %`;
+      const participationTitle = svgElement('title');
+      participationTitle.textContent = `Participación de alumnos: ${row.participation.toFixed(1)} %`;
+      participation.appendChild(participationTitle);
+      svg.appendChild(participation);
     }
 
     const value = svgElement('text', {
@@ -636,7 +743,7 @@ function renderGroupChart(container, groups, label) {
 
   const legend = document.createElement('div');
   legend.className = 'chart__legend';
-  legend.append(legendItem('Promedio 2026A', false), legendItem('Promedio histórico', true));
+  legend.append(legendItem(state.currentLabel, false), legendItem('Promedio histórico', true));
   container.appendChild(legend);
 
   const width = 760;
@@ -694,7 +801,7 @@ function renderGroupChart(container, groups, label) {
       rx: 3,
     });
     const title = svgElement('title');
-    title.textContent = `${row.name}: 2026A ${formatScore(row.summary.current)} (${row.summary.count} evaluaciones)`;
+    title.textContent = `${row.name}: ${state.currentLabel} ${formatScore(row.summary.current)} (${row.summary.count} evaluaciones)`;
     currentBar.appendChild(title);
     svg.appendChild(currentBar);
 
@@ -775,7 +882,7 @@ function renderItemChart(records) {
 
   const legend = document.createElement('div');
   legend.className = 'chart__legend';
-  legend.append(legendItem('Promedio 2026A', false), legendItem('Promedio histórico', true));
+  legend.append(legendItem(state.currentLabel, false), legendItem('Promedio histórico', true));
   container.appendChild(legend);
 
   const width = 900;
@@ -834,7 +941,7 @@ function renderItemChart(records) {
       rx: 2,
     });
     const title = svgElement('title');
-    title.textContent = `Reactivo ${row.item}: ${itemText} — 2026A ${formatScore(row.summary.current)}`;
+    title.textContent = `Reactivo ${row.item}: ${itemText} — ${state.currentLabel} ${formatScore(row.summary.current)}`;
     currentBar.appendChild(title);
     svg.appendChild(currentBar);
 
@@ -1049,16 +1156,16 @@ function renderMethod() {
   list.replaceChildren();
   const entries = [
     [
-      'Promedio 2026A',
+      state.currentLabel,
       'Media aritmética de los promedios de cada reactivo (uno por curso y reactivo), sin ponderar por número de respuestas.',
     ],
     [
       'Diferencia vs. histórico',
-      'Se calcula solo sobre los registros que tienen línea base histórica: promedio 2026A menos promedio histórico de ese mismo subconjunto.',
+      `Se calcula solo sobre los registros que tienen línea base histórica: ${state.currentLabel} menos el promedio histórico de ese mismo subconjunto.`,
     ],
     [
       'Participación',
-      'Suma de participantes y convocados de los cursos de la selección, con el valor del primer reactivo de cada curso.',
+      'Se cuenta por grupo de (curso, docente), de modo que un curso dividido entre varios docentes conserva los grupos de alumnos de cada uno; se toma el valor del primer reactivo de cada grupo. Si el archivo trae una columna de participación por docente, ese valor se usa en lugar del calculado.',
     ],
     [
       'Filtros cruzados',
@@ -1134,7 +1241,19 @@ function openCourseDetail(courseId) {
   facts.className = 'detail__facts';
   const factEntries = [
     ['Docente', course.teachers.join(' + ')],
-    ['Participación', `${course.participants} de ${course.convened} convocados`],
+    [
+      'Participación',
+      course.groups.length > 1
+        ? course.groups
+            .map(
+              (group) =>
+                `${group.teacherLabel}: ${group.participants} de ${group.convened}` +
+                (group.participationPercent !== null ? ` (${group.participationPercent} %)` : ''),
+            )
+            .join(' · ')
+        : `${course.participants} de ${course.convened} convocados` +
+          (course.participationPercent !== null ? ` (${course.participationPercent} %)` : ''),
+    ],
     ['Línea base histórica', course.historicalAvailable ? 'Disponible' : 'No disponible'],
     ['Comentarios', numberFormat.format(course.commentCount)],
   ];
@@ -1169,8 +1288,8 @@ function openCourseDetail(courseId) {
   for (const [label, numeric] of [
     ['Reactivo', false],
     ['Texto del reactivo', false],
-    ['2026A', true],
-    ['Histórico', true],
+    [state.period || 'Promedio', true],
+    [dataset.meta.historicalLabel ?? 'Histórico', true],
     ['Δ', true],
   ]) {
     const cell = document.createElement('th');
@@ -1263,6 +1382,7 @@ async function importWorkbook(file) {
     state.filters = { term: 'all', specialty: 'all', teacher: 'all', item: 'all', text: '' };
     syncFilterControls();
     elements.sourceSummary.textContent = describeSource(dataset);
+    applyPeriodLabels(dataset);
     populateFilters(dataset);
     render();
     showToast(
@@ -1284,6 +1404,7 @@ async function resetWorkbook() {
     const dataset = await requestJson('/api/reset', { method: 'POST' });
     state.dataset = dataset;
     elements.sourceSummary.textContent = describeSource(dataset);
+    applyPeriodLabels(dataset);
     populateFilters(dataset);
     render();
     showToast('Se restauró el archivo de evaluaciones original.');
@@ -1398,6 +1519,18 @@ elements.fileInput.addEventListener('change', (event) => {
 
 elements.resetData.addEventListener('click', () => {
   resetWorkbook();
+});
+
+elements.downloadTemplate.addEventListener('click', () => {
+  const period = String(state.dataset?.meta?.evaluationPeriod ?? 'periodo')
+    .replace(/[^\p{L}\p{N}._-]+/gu, '-')
+    .replace(/^-|-$/g, '');
+  const link = document.createElement('a');
+  link.href = '/api/template';
+  link.download = `plantilla-evaluacion-${period || 'periodo'}.xlsx`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
 });
 
 elements.themeToggle.addEventListener('click', () => {

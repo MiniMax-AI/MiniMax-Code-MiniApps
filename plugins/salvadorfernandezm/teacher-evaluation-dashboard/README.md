@@ -15,8 +15,9 @@ The preview uses synthetic data. The app interface is in Spanish.
 
 - **Headline figures** — average for the current period, the difference against the historical
   average, the participation rate, and how many written comments the selection contains.
-- **By teacher** — a ranking where each bar carries the current average and a mark for the
-  historical average. Clicking a bar filters the whole page by that teacher.
+- **By teacher** — a ranking where each bar carries the current average, a mark for the historical
+  average and the participation of that teacher's own students. Clicking a bar filters the whole
+  page by that teacher.
 - **By term** and **by programme** — the same comparison across course terms and specialisms.
 - **By item** — the profile of the 17-item instrument, current average against historical.
 - **Heatmap** — every course against every item; selecting a cell opens the course detail with
@@ -24,7 +25,8 @@ The preview uses synthetic data. The app interface is in Spanish.
 - **Comments** — the students' free-text answers, verbatim.
 - **Data notes** — the anomalies the dashboard found in the file itself (courses without a
   historical baseline, courses whose response count differs from the number of students
-  summoned, co-taught courses, courses taught by more than one teacher).
+  summoned, co-taught courses, courses split between several teachers, and columns the
+  dashboard ignores).
 
 All filters — term, programme, teacher, item and a free-text search over teachers, courses and
 comments — apply at once and recompute every section.
@@ -38,21 +40,36 @@ comments — apply at once and recompute every section.
 
 The page opens at `/dashboard`.
 
+**Importing your own round.** *Importar Excel* replaces the bundled workbook; *Restaurar datos
+originales* brings the bundled one back. *Descargar plantilla* downloads the workbook currently
+in use, so it can be opened in a spreadsheet, edited (renaming the period column, adding a
+participation column, removing a column) and imported back.
+
 ## Workbook layout
 
 The Node service reads the workbook at startup with a small built-in XLSX reader, so the package
-has no runtime dependencies. It normalises the file into a fixed contract:
+has no runtime dependencies. The instrument is fixed by contract and never inferred from the
+file; the shape of the file around it is not:
 
-- Sheet `Estadística` with exactly ten columns: `ID programa`, `ID especialidad`, `ID profesor`,
-  `Semestre`, `Reactivo`, `Histórico`, `Promedio 2026A`, `Comentarios`, `Participaron`,
-  `Convocados`.
-- One row per course and item, with the items numbered `1` to `17`. `Reactivo` holds the number
-  followed by the item text.
+- Sheet `Estadística` with one row per course and item, with the items numbered `1` to `17`.
+  `Reactivo` holds the number followed by the item text.
+- The columns `ID programa`, `ID especialidad`, `ID profesor`, `Semestre`, `Reactivo`,
+  `Histórico`, `Comentarios`, `Participaron` and `Convocados` are required; common alternative
+  spellings are accepted.
+- The column with the average of the period is found by shape: any header of the form
+  `Promedio <period>` (`Promedio 2026A`, `Promedio 2026B`, …). The period is read from that
+  header and shown throughout the page, so the same package analyses any round without being
+  edited. A file with two such columns is rejected with a message naming both.
+- An optional column whose name refers to the participation percentage (for example
+  `Participación %`) declares the participation of each teacher and is used in place of the
+  calculated one.
+- Extra columns are ignored and listed as a data note, so an edited template imports without
+  being reshaped.
 - Sheet `Padrón` (optional) with `ID`, `Nombre`, `Materia`, `Programa`, `Especialidad`, `Semestre`.
   When `ID especialidad` is empty in the evaluation sheet, the programme from `Padrón` is used.
 
-A workbook that does not match this contract is rejected with an explicit message instead of
-being reshaped, so a wrong file never silently produces a wrong dashboard.
+A workbook that does not honour the contract is rejected with an explicit message that names
+what is missing, so a wrong file never silently produces a wrong dashboard.
 
 ## How the numbers are computed
 
@@ -60,8 +77,10 @@ being reshaped, so a wrong file never silently produces a wrong dashboard.
   number of responses.
 - **Difference against historical** — computed only over the records that have a historical
   baseline, so both sides of the comparison describe the same records.
-- **Participation** — the participants and students summoned summed over the courses in the
-  selection.
+- **Participation** — counted per group of (course, teacher), so a course that is taught by
+  several teachers keeps the students of each one; the groups are then summed over the
+  selection. When the file declares a participation percentage per teacher, that value is used
+  instead of the calculated one and the difference is reported.
 
 ## Tested environment
 
@@ -71,9 +90,10 @@ being reshaped, so a wrong file never silently produces a wrong dashboard.
 - Client acceptance in that session: initial render and structure, cross-filtering by term,
   programme, teacher, item and free text, the course detail dialog, heatmap navigation, the
   empty state, the light and dark themes, importing a workbook and restoring the bundled one,
-  plus console and network checks. The Node service was exercised directly against the bundled
-  workbook and its output was compared record by record with an independent read of the same
-  file.
+  the template download, plus console and network checks. The Node service was exercised directly
+  against the bundled workbook and its output was compared record by record with an independent
+  read of the same file. A workbook renamed to a different period, with an extra column and a
+  declared participation percentage, was imported and rendered as well.
 
 ## Data & access
 
@@ -84,7 +104,8 @@ being reshaped, so a wrong file never silently produces a wrong dashboard.
   `imported-source.xlsx`, written atomically, and **Restore original data** deletes it. Filter
   and theme choices are kept in the page's local storage.
 - **Network hosts** — none. The Node service listens only on the Host-assigned loopback port and
-  serves the page and its own routes.
+  serves the page and its own routes, including `/api/template`, which returns the workbook in
+  use as a download for editing.
 - **Processes** — none. No external program, shell command or package is started.
 - **Agent turns** — none. **Conversations read** — none. **Tools or Connectors called** — none.
 - **Microphone, camera, notifications** — not used. **Host navigation** — not read.

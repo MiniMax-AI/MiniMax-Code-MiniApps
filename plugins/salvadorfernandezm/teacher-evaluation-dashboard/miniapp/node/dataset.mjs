@@ -13,18 +13,32 @@ export const ITEM_COUNT = 17;
 export const STATISTICS_SHEET = 'estadistica';
 export const ROSTER_SHEET = 'padron';
 
+/**
+ * Required source columns and the spellings accepted for each of them.
+ *
+ * The column of the current period is deliberately absent: its label carries
+ * the period it measures ("Promedio 2026A", "Promedio 2026B", "Promedio
+ * 2027-1"…), so it is detected by shape instead of by an exact name. The
+ * instrument itself stays fixed: 17 reactivos, one row per curso y reactivo.
+ */
 export const SOURCE_COLUMNS = [
-  'ID programa',
-  'ID especialidad',
-  'ID profesor',
-  'Semestre',
-  'Reactivo',
-  'Histórico',
-  'Promedio 2026A',
-  'Comentarios',
-  'Participaron',
-  'Convocados',
+  { key: 'ID programa', aliases: ['id programa', 'idprograma', 'programa'] },
+  { key: 'ID especialidad', aliases: ['id especialidad', 'idespecialidad', 'especialidad'] },
+  { key: 'ID profesor', aliases: ['id profesor', 'idprofesor', 'profesor', 'docente'] },
+  { key: 'Semestre', aliases: ['semestre', 'periodo', 'sem'] },
+  { key: 'Reactivo', aliases: ['reactivo', 'reactivos', 'item', 'pregunta'] },
+  {
+    key: 'Histórico',
+    aliases: ['historico', 'promedio historico', 'historico 2025', 'promedio historico 2025'],
+    patterns: [/^historico\b/, /^promedio\s+historico\b/],
+  },
+  { key: 'Comentarios', aliases: ['comentarios', 'comentario', 'comentarios libres'] },
+  { key: 'Participaron', aliases: ['participaron', 'participantes', 'respondieron'] },
+  { key: 'Convocados', aliases: ['convocados', 'convocadas'] },
 ];
+
+/** Key used internally for the column that holds the average of the period. */
+const CURRENT_COLUMN = 'Promedio del período';
 
 export class DatasetFormatError extends Error {
   /** @param {string} message @param {string[]} [details] */
@@ -138,7 +152,8 @@ export function buildDataset(buffer) {
   const rosterSheet = sheets.find((sheet) => foldKey(sheet.name) === ROSTER_SHEET);
 
   const { header, rows } = readGrid(statisticsSheet.rows);
-  const columnIndex = resolveColumns(header);
+  const columns = resolveColumns(header);
+  const columnIndex = columns.index;
 
   const roster = rosterSheet ? readRoster(rosterSheet.rows) : new Map();
 
@@ -180,11 +195,20 @@ export function buildDataset(buffer) {
       historicalRaw === null || historicalRaw === undefined || historicalRaw === ''
         ? null
         : requireNumber(historicalRaw, 'Histórico');
-    const current = requireNumber(row[columnIndex['Promedio 2026A']], 'Promedio 2026A');
+    const current = requireNumber(row[columnIndex[CURRENT_COLUMN]], columns.currentLabel);
     const participants = Math.round(requireNumber(row[columnIndex['Participaron']], 'Participaron'));
     const convened = Math.round(requireNumber(row[columnIndex['Convocados']], 'Convocados'));
     const comments = splitComments(row[columnIndex['Comentarios']]);
     commentCount += comments.length;
+
+    const percentRaw =
+      columns.participationPercentPosition === -1
+        ? null
+        : row[columns.participationPercentPosition];
+    const participationPercent =
+      percentRaw === null || percentRaw === undefined || percentRaw === ''
+        ? null
+        : requireNumber(percentRaw, columns.participationPercentLabel ?? 'Participación');
 
     const record = {
       course: courseId,
@@ -196,6 +220,7 @@ export function buildDataset(buffer) {
       current: Math.round(current * 10000) / 10000,
       participants,
       convened,
+      participationPercent,
       comments,
     };
     recordCount += 1;
@@ -231,18 +256,83 @@ export function buildDataset(buffer) {
     const rosterEntry = roster.get(courseId);
     const { teacher, term } = courseHeader.get(courseId);
     const specialtyRaw = cleanText(records[0].specialtyRaw);
-    const participants = records[0].participants;
-    const convened = records[0].convened;
+
+    // A course can be split between several docentes, each one with their own
+    // group of students, so participation is counted per (curso, docente) and
+    // then summed for the course.
+    /** @type {Map<string, { teacher: string, records: any[], variants: Map<string, number>, participationPercent: number | null }>} */
+    const groupsByTeacher = new Map();
+    for (const record of records) {
+      const key = record.teacher || '';
+      let group = groupsByTeacher.get(key);
+      if (!group) {
+        group = { teacher: key, records: [], variants: new Map(), participationPercent: null };
+        groupsByTeacher.set(key, group);
+      }
+      group.records.push(record);
+      const variantKey = `${record.participants}/${record.convened}`;
+      group.variants.set(variantKey, (group.variants.get(variantKey) ?? 0) + 1);
+      if (group.participationPercent === null && record.participationPercent !== null) {
+        group.participationPercent = record.participationPercent;
+      }
+    }
+
+    const groups = [...groupsByTeacher.values()]
+      .map((group) => {
+        const variants = [...group.variants.entries()]
+          .map(([key, count]) => {
+            const [groupParticipants, groupConvened] = key.split('/').map(Number);
+            return { participants: groupParticipants, convened: groupConvened, items: count };
+          })
+          .sort((left, right) => right.items - left.items);
+        const first = group.records[0];
+        const computed = first.convened > 0 ? (first.participants / first.convened) * 100 : null;
+        const declared = group.participationPercent;
+        return {
+          teacher: group.teacher,
+          teacherLabel: group.teacher || '(sin docente)',
+          participants: first.participants,
+          convened: first.convened,
+          items: group.records.length,
+          variants,
+          participationPercentComputed: computed === null ? null : Math.round(computed * 100) / 100,
+          participationPercentDeclared: declared,
+          participationPercent:
+            declared ?? (computed === null ? null : Math.round(computed * 100) / 100),
+          participationPercentSource: declared === null ? 'calculada' : 'declarada',
+        };
+      })
+      .sort((left, right) => left.teacherLabel.localeCompare(right.teacherLabel, 'es'));
+
+    const participants = groups.reduce((total, group) => total + group.participants, 0);
+    const convened = groups.reduce((total, group) => total + group.convened, 0);
+    const declaredGroups = groups.filter((group) => group.participationPercentDeclared !== null);
+    const weighted = declaredGroups.reduce(
+      (total, group) => total + (group.participationPercent ?? 0) * group.convened,
+      0,
+    );
+    const weightedDenominator = groups.reduce(
+      (total, group) => total + (group.participationPercent !== null ? group.convened : 0),
+      0,
+    );
+    const participationPercent =
+      weightedDenominator > 0
+        ? Math.round((weighted / weightedDenominator) * 100) / 100
+        : convened > 0
+          ? Math.round((participants / convened) * 10000) / 100
+          : null;
 
     const variantCounts = new Map();
-    for (const record of records) {
-      const key = `${record.participants}/${record.convened}`;
-      variantCounts.set(key, (variantCounts.get(key) ?? 0) + 1);
+    for (const group of groups) {
+      for (const variant of group.variants) {
+        const key = `${variant.participants}/${variant.convened}`;
+        variantCounts.set(key, (variantCounts.get(key) ?? 0) + variant.items);
+      }
     }
     const participationVariants = [...variantCounts.entries()]
-      .map(([key, items]) => {
+      .map(([key, count]) => {
         const [pairParticipants, pairConvened] = key.split('/').map(Number);
-        return { participants: pairParticipants, convened: pairConvened, items };
+        return { participants: pairParticipants, convened: pairConvened, items: count };
       })
       .sort((left, right) => right.items - left.items);
 
@@ -260,6 +350,8 @@ export function buildDataset(buffer) {
       term,
       participants,
       convened,
+      groups,
+      participationPercent,
       participationVariants,
       participationStable: participationVariants.length === 1,
       participationGap: describeParticipationGap(participationVariants),
@@ -278,15 +370,17 @@ export function buildDataset(buffer) {
     ...new Set(allRecords.map((record) => record.teacher).filter(Boolean)),
   ].sort((left, right) => left.localeCompare(right, 'es'));
 
-  const notes = buildDataNotes(courses, allRecords);
+  const notes = buildDataNotes(courses, allRecords, columns);
 
   return {
     meta: {
       sourceFile: 'Estadística.xlsx',
       sourceSheets: sheets.map((sheet) => sheet.name),
-      evaluationPeriod: '2026A',
-      historicalLabel: 'Histórico',
-      currentLabel: 'Promedio 2026A',
+      evaluationPeriod: columns.currentPeriod,
+      historicalLabel: columns.historicalLabel,
+      currentLabel: columns.currentLabel,
+      participationPercentLabel: columns.participationPercentLabel,
+      extraColumns: columns.extraColumns,
       records: recordCount,
       courses: courses.length,
       teachers: teachers.length,
@@ -315,36 +409,123 @@ function readGrid(grid) {
 }
 
 /**
+ * Find the first column that matches an alias or a pattern.
+ *
+ * @param {string[]} folded
+ * @param {Set<number>} used
+ * @param {string[]} aliases
+ * @param {RegExp[]} [patterns]
+ * @returns {number}
+ */
+function findColumn(folded, used, aliases, patterns = []) {
+  for (const alias of aliases) {
+    const position = folded.indexOf(foldKey(alias));
+    if (position !== -1 && !used.has(position)) return position;
+  }
+  for (let position = 0; position < folded.length; position += 1) {
+    if (used.has(position)) continue;
+    if (patterns.some((pattern) => pattern.test(folded[position]))) return position;
+  }
+  return -1;
+}
+
+/**
+ * Resolve the columns of the evaluation sheet.
+ *
+ * The file is allowed to differ from the bundled one: the period column is
+ * named after the period it measures, an optional column may declare the
+ * participation percentage per docente, and extra columns are ignored instead
+ * of rejected, so an edited template can be imported without reshaping it.
+ *
  * @param {string[]} header
- * @returns {Record<string, number>}
+ * @returns {{ index: Record<string, number>, currentLabel: string, currentPeriod: string, historicalLabel: string, participationPercentLabel: string | null, participationPercentPosition: number, extraColumns: string[] }}
  */
 function resolveColumns(header) {
   const folded = header.map(foldKey);
+  const used = new Set();
   /** @type {Record<string, number>} */
   const index = {};
   const missing = [];
-  const unexpected = [];
 
   for (const column of SOURCE_COLUMNS) {
-    const position = folded.indexOf(foldKey(column));
-    if (position === -1) missing.push(column);
-    else index[column] = position;
-  }
-  const known = new Set(SOURCE_COLUMNS.map(foldKey));
-  for (let position = 0; position < header.length; position += 1) {
-    if (!known.has(folded[position]) && folded[position] !== '') unexpected.push(header[position]);
+    const position = findColumn(folded, used, column.aliases, column.patterns);
+    if (position === -1) missing.push(column.key);
+    else {
+      index[column.key] = position;
+      used.add(position);
+    }
   }
 
-  if (missing.length > 0 || unexpected.length > 0) {
-    const details = [];
-    if (missing.length > 0) details.push(`Columnas faltantes: ${missing.join(', ')}.`);
-    if (unexpected.length > 0) details.push(`Columnas no esperadas: ${unexpected.join(', ')}.`);
-    throw new DatasetFormatError(
-      'El archivo no cumple el formato de evaluaciones esperado (10 columnas fijas).',
-      details,
+  // The historical column can also be spelled "Promedio histórico"; it must be
+  // claimed before the current-period column is detected.
+  const historicalPosition = index['Histórico'];
+  const historicalLabel = historicalPosition === -1 ? 'Histórico' : header[historicalPosition];
+
+  const averagePattern = /^promedio\s+(.+)$/;
+  const candidates = [];
+  for (let position = 0; position < header.length; position += 1) {
+    if (used.has(position)) continue;
+    const match = averagePattern.exec(folded[position]);
+    if (!match) continue;
+    // The period keeps the spelling of the original header, not the folded one.
+    const period = /^promedio\s+(.+)$/i.exec(header[position])?.[1]?.trim() ?? match[1].trim();
+    candidates.push({ position, label: header[position], period });
+  }
+
+  const found = header.filter((cell) => cell !== '').join(' | ');
+  const problems = [];
+  if (missing.length > 0) problems.push(`Columnas faltantes: ${missing.join(', ')}.`);
+  if (candidates.length === 0) {
+    problems.push(
+      'No se encontró la columna del promedio del período (se espera un encabezado como "Promedio 2026A" o "Promedio 2026B").',
     );
   }
-  return index;
+  if (candidates.length > 1) {
+    problems.push(
+      `Hay varias columnas de promedio (${candidates
+        .map((candidate) => candidate.label)
+        .join(', ')}) y no se sabe cuál es la del período. Deja en el archivo solo la que quieras analizar.`,
+    );
+  }
+  if (problems.length > 0) {
+    problems.push(`Encabezados encontrados: ${found || '(ninguno)'}.`);
+    throw new DatasetFormatError(
+      'El archivo no cumple el formato de evaluaciones esperado.',
+      problems,
+    );
+  }
+
+  const current = candidates[0];
+  index[CURRENT_COLUMN] = current.position;
+  used.add(current.position);
+
+  // Optional column with the participation percentage declared by the user.
+  let participationPercentPosition = -1;
+  for (let position = 0; position < header.length; position += 1) {
+    if (used.has(position)) continue;
+    const name = folded[position];
+    if (name.includes('participacion') || (name.includes('porcentaje') && name.includes('particip'))) {
+      participationPercentPosition = position;
+      break;
+    }
+  }
+  if (participationPercentPosition !== -1) used.add(participationPercentPosition);
+
+  const extraColumns = [];
+  for (let position = 0; position < header.length; position += 1) {
+    if (!used.has(position) && header[position]) extraColumns.push(header[position]);
+  }
+
+  return {
+    index,
+    currentLabel: current.label,
+    currentPeriod: current.period,
+    historicalLabel,
+    participationPercentLabel:
+      participationPercentPosition === -1 ? null : header[participationPercentPosition],
+    participationPercentPosition,
+    extraColumns,
+  };
 }
 
 /**
@@ -382,9 +563,10 @@ function readRoster(grid) {
  * Describe the anomalies actually present in the data.
  * @param {any[]} courses
  * @param {any[]} records
+ * @param {{ participationPercentLabel: string | null, extraColumns: string[] }} columns
  * @returns {{ id: string, tone: string, text: string }[]}
  */
-function buildDataNotes(courses, records) {
+function buildDataNotes(courses, records, columns) {
   const notes = [];
 
   const more = courses.filter((course) => course.participationGap === 'more');
@@ -442,6 +624,60 @@ function buildDataNotes(courses, records) {
       text: `${coTaught.length} ${coTaught.length === 1 ? 'curso es impartido' : 'cursos son impartidos'} por más de un docente (${coTaught
         .map((course) => `${course.id}: ${course.teachers.join(' + ')}`)
         .join('; ')}).`,
+    });
+  }
+
+  const splitCourses = courses.filter((course) => course.groups.length > 1);
+  if (splitCourses.length > 0) {
+    notes.push({
+      id: 'clases-divididas',
+      tone: 'neutral',
+      text: `${splitCourses.length} ${splitCourses.length === 1 ? 'curso se divide' : 'cursos se dividen'} entre varios docentes con grupos de alumnos distintos (${splitCourses
+        .map(
+          (course) =>
+            `${course.id}: ${course.groups
+              .map(
+                (group) =>
+                  `${group.teacherLabel} ${group.participants}/${group.convened}${
+                    group.participationPercent !== null ? ` (${group.participationPercent} %)` : ''
+                  }`,
+              )
+              .join(' + ')}`,
+        )
+        .join('; ')}); la participación se cuenta por grupo de docente.`,
+    });
+  }
+
+  if (columns.participationPercentLabel) {
+    const declared = courses
+      .flatMap((course) => course.groups)
+      .filter((group) => group.participationPercentDeclared !== null);
+    const mismatched = declared.filter(
+      (group) =>
+        group.participationPercentComputed !== null &&
+        Math.abs(group.participationPercentDeclared - group.participationPercentComputed) > 0.5,
+    );
+    notes.push({
+      id: 'participacion-declarada',
+      tone: mismatched.length > 0 ? 'warning' : 'neutral',
+      text:
+        `La columna "${columns.participationPercentLabel}" declara la participación por docente y se usa en lugar de la calculada en ${declared.length} ${declared.length === 1 ? 'grupo' : 'grupos'}` +
+        (mismatched.length > 0
+          ? `; ${mismatched.length} difieren de la calculada (${mismatched
+              .map(
+                (group) =>
+                  `${group.teacherLabel}: ${group.participationPercentDeclared} % frente a ${group.participationPercentComputed} %`,
+              )
+              .join('; ')}).`
+          : '.'),
+    });
+  }
+
+  if (columns.extraColumns.length > 0) {
+    notes.push({
+      id: 'columnas-extra',
+      tone: 'neutral',
+      text: `El archivo trae ${columns.extraColumns.length} ${columns.extraColumns.length === 1 ? 'columna que el tablero no usa' : 'columnas que el tablero no usa'} (${columns.extraColumns.join(', ')}); se ignoran sin alterar los cálculos.`,
     });
   }
 

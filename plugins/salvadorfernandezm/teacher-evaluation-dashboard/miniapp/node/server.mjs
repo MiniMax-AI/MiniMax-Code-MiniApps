@@ -33,6 +33,8 @@ export async function start(context) {
   let dataset = null;
   /** @type {string} */
   let sourceLabel = 'Estadística.xlsx';
+  /** @type {Buffer | null} */
+  let sourceBuffer = null;
   /** @type {Promise<object> | null} */
   let pending = null;
 
@@ -49,6 +51,7 @@ export async function start(context) {
           buffer = await readFile(sourcePath);
           sourceLabel = 'Estadística.xlsx';
         }
+        sourceBuffer = buffer;
         const built = buildDataset(buffer);
         dataset = { ...built, meta: { ...built.meta, sourceLabel } };
         return dataset;
@@ -111,10 +114,30 @@ export async function start(context) {
       }
       await mkdir(context.dataDir, { recursive: true });
       await writeFileAtomically(importedPath, buffer);
+      sourceBuffer = buffer;
       dataset = { ...built, meta: { ...built.meta, sourceLabel: 'archivo importado' } };
       sourceLabel = 'archivo importado';
       response.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
       response.end(JSON.stringify(dataset));
+      return;
+    }
+
+    if (method === 'GET' && url.pathname === '/api/template') {
+      // The workbook in use, so it can be edited in a spreadsheet and imported back.
+      const current = dataset ?? (await loadDataset());
+      const buffer = sourceBuffer ?? (await readFile(sourcePath));
+      const period = String(current?.meta?.evaluationPeriod ?? 'periodo')
+        .replace(/[^\p{L}\p{N}._-]+/gu, '-')
+        .replace(/^-|-$/g, '');
+      const fileName = `plantilla-evaluacion-${period || 'periodo'}.xlsx`;
+      response.writeHead(200, {
+        'content-type':
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'content-disposition': `attachment; filename="${fileName}"`,
+        'content-length': String(buffer.length),
+        'cache-control': 'no-store',
+      });
+      response.end(buffer);
       return;
     }
 

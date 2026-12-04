@@ -24,6 +24,9 @@
           class="visually-hidden"
           accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         />
+        <button type="button" class="button button--secondary" id="download-template">
+          Descargar plantilla
+        </button>
         <button type="button" class="button button--secondary" id="reset-data">
           Restaurar datos originales
         </button>
@@ -99,7 +102,7 @@
         <div id="dashboard-content">
           <section class="kpis" aria-label="Indicadores del conjunto filtrado">
           <article class="kpi kpi--primary">
-            <h2 class="kpi__label">Promedio 2026A</h2>
+            <h2 class="kpi__label" id="kpi-current-label">Promedio</h2>
             <p class="kpi__value" id="kpi-current">—</p>
             <p class="kpi__detail" id="kpi-current-detail">—</p>
           </article>
@@ -123,8 +126,8 @@
         <section class="panel" aria-labelledby="heading-profesores">
           <div class="panel__header">
             <h2 id="heading-profesores">Por docente</h2>
-            <p class="panel__hint">
-              Promedio 2026A de los reactivos evaluados; la marca indica el promedio histórico del docente.
+            <p class="panel__hint" id="hint-teachers">
+              Promedio del período de los reactivos evaluados; la marca indica el promedio histórico del docente.
             </p>
           </div>
           <div class="chart" id="chart-teachers"></div>
@@ -152,7 +155,9 @@
         <section class="panel" aria-labelledby="heading-reactivos">
           <div class="panel__header">
             <h2 id="heading-reactivos">Por reactivo</h2>
-            <p class="panel__hint">Perfil del instrumento de 17 reactivos: promedio 2026A frente al histórico.</p>
+            <p class="panel__hint" id="hint-items">
+              Perfil del instrumento de 17 reactivos: promedio del período frente al histórico.
+            </p>
           </div>
           <div class="chart chart--tall" id="chart-items"></div>
         </section>
@@ -164,8 +169,8 @@
           </div>
           <div class="table-scroll">
             <table class="matrix" id="heatmap">
-              <caption class="visually-hidden">
-                Promedio 2026A de cada reactivo en cada curso seleccionado
+              <caption class="visually-hidden" id="heatmap-caption">
+                Promedio de cada reactivo en cada curso seleccionado
               </caption>
             </table>
           </div>
