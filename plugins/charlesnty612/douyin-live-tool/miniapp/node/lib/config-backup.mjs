@@ -59,7 +59,7 @@ export const CONFIG_FIELDS = Object.freeze([
 
   // ===== 账号作用域：configs['身份::账号'] =====
   { scope: 'account', path: 'popup.loopMode', kind: 'preference', type: 'enum', values: ['sequential', 'single', 'random'], label: '轮播模式' },
-  { scope: 'account', path: 'popup.displayMs', kind: 'preference', type: 'integer', min: 0, max: 3600000, label: '讲解时长（毫秒）' },
+  { scope: 'account', path: 'popup.displayMs', kind: 'preference', type: 'integer', min: 300, max: 3600000, label: '讲解时长（毫秒）' },
   { scope: 'account', path: 'popup.gapMs', kind: 'preference', type: 'integer', min: 0, max: 3600000, label: '讲解空档（毫秒）' },
   // 商品队列只对「同一场直播」的序号有效，且带商品名/商品 ID：属于场次数据，不进备份。
   { scope: 'account', path: 'popup.goodsItems', kind: 'session', label: '商品队列（含商品名）' },
