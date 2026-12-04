@@ -4,11 +4,13 @@ import { appendFile, copyFile, mkdir, open, readFile, rename, rm } from 'node:fs
 import { basename, dirname, join } from 'node:path';
 import { userReaction } from '../client/emoji-data.js';
 
+import { mergeDeliveryStates, replyDeliveryState } from './delivery.mjs';
 import { resolveLocale, setLocale, t } from './i18n.mjs';
 import { ReactionError, validateReaction } from './reactions.mjs';
 
 export const DEFAULT_MESSAGE_PAGE_SIZE = 100;
 export const MAX_MESSAGE_PAGE_SIZE = 500;
+
 /** Octopus gradient palettes; the client owns the actual colors. */
 export const BOT_COLORS = [
   'ocean', 'sky', 'teal', 'green', 'lime', 'yellow', 'orange', 'red', 'pink', 'violet', 'indigo', 'graphite',
@@ -511,8 +513,14 @@ export class Store {
         }
       }
       if (message.role === 'user' && ['adjusting', 'processing'].includes(message.dispatchState)) {
+        const replies = list.filter((reply) => reply.sourceMessageId === message.id || reply.sourceMessageIds?.includes(message.id));
+        // The reply is written before the inbox writes the verdict onto the user's line, so a
+        // process that stops in between leaves the request in flight. The replies say what the
+        // turn was: one that finished proves the request was delivered, one nobody can vouch for
+        // leaves it undecided, and one that failed before the Host took the turn means the work
+        // was never done, so the request is still the user's to send again.
         message.dispatchState = message.dispatchState === 'adjusting' ? 'held'
-          : list.some((reply) => reply.sourceMessageId === message.id || reply.sourceMessageIds?.includes(message.id)) ? 'uncertain' : 'pending';
+          : mergeDeliveryStates(replies.map(replyDeliveryState));
         message.dispatchRevision = (message.dispatchRevision ?? 0) + 1;
         dirty = true;
       }
