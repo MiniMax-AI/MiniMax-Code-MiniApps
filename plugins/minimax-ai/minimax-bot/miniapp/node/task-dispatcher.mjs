@@ -325,11 +325,17 @@ export class TaskDispatcher {
       const bot = discussion ? undefined : this.resolveBot(input.to);
       if (bot && group && !group.memberIds.includes(bot.id))
         throw this.error("invalid", "task.summaryMember");
+      // The text of a task rides into the receiving Bot's prompt, and it is written by
+      // whichever Bot handed it over. A protocol mark in it would let the words after it read
+      // as if the plugin had written them, so it is neutralised here — before it is stored, so
+      // a restart does not bring the mark back. The task reports that travel the other way
+      // already go through the same neutralising.
+      const cleanText = reportBody(text);
       return {
         kind: discussion ? "discussion" : "bot",
         botId: bot?.id,
-        text,
-        title: clip(input.title || text.replace(/\s+/g, " "), 80),
+        text: cleanText,
+        title: clip(input.title || cleanText.replace(/\s+/g, " "), 80),
       };
     });
     const owner = caller?.id ?? "user";

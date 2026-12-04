@@ -181,6 +181,13 @@ The hand-over between two Bots of a group carried the tail of the previous reply
 - `brief.tool.schedule` answers the other half of the same question. A user who asks whether something is running on a timer, or why their usage keeps going, gets an answer from `list_schedules`, and `delete_schedule` stops it. The line also states the limit: only this team's scheduled tasks are in that list. A schedule the Host runs elsewhere is not in it and is not under the Bot's control — a cron attached to a session from the host side showed as zero rows in the Bot's own list while it kept spending the session's quota.
 - Only the wording changed. No tool, no state and no limit moved: the same calls with the same arguments do the same things.
 
+## 0.7.43 A delegated task cannot forge a mark in the receiving Bot's prompt
+
+- The text of a task rides into the receiving Bot's prompt, and it is written by whichever Bot handed it over. A protocol mark in it would let the words after it read as if the plugin had written them — the same problem the dependency report had on the way back, in the other direction. Any Bot may message any other Bot, the main Bot included, so this crosses a Bot-to-Bot trust boundary.
+- The marks were removed everywhere else the text of one Bot reaches another: a dependency report, a helper's report, a group's messages. The text of a task was the one path that did not. `<system-reminder>` and `<minimax-bot-context>` written by the sending Bot reached the receiving Bot whole, with the instructions between them intact.
+- The text of a task is neutralised before it is admitted, so it is stored without the mark as well and a restart does not bring it back. The words around a mark are kept, the way they are for every other spelling.
+- Nothing else moves: the same task with the same text is still the same task, and the same `request_id` still finds it.
+
 ## 0.7.10 Optional group notes
 
 - A group can keep a note of what it said. After every round the group records the closing lines of the replies, and every Bot of the group gets that record in its standing brief.
