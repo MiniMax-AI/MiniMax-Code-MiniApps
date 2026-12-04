@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "name": "miniapp-af37075b-6a0d-41c1-bc4e-8817be9656b8",
+  "displayName": "工作群",
+  "version": "1.0.0",
+  "description": "一个可以接入多个 Agent 的工作群：在群里 @ 成员，成员各自用独立会话回复，并可在回复里点名其他成员接力；工具审批和问题都在群里完成。",
+  "author": "liuhaolin07",
+  "icon": "icon.png",
+  "category": "Productivity",
+  "exampleQueries": [
+    "打开工作群，让调研和评审一起看这个需求。",
+    "在工作群里 @执行 把这份清单整理成表格。"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
