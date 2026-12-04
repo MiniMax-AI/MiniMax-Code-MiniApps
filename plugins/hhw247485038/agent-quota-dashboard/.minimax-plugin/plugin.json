@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "name": "agent-quota-dashboard",
+  "displayName": "Agent 额度看板",
+  "version": "0.1.0",
+  "description": "在可缩放的 Windows 桌面悬浮窗中查看 MiniMax Code、Codex、OpenCode、OpenDesign 的订阅额度。需手动启用登录凭据和本机用量读取。",
+  "author": "hhw247485038",
+  "icon": "icon.png",
+  "category": "Productivity",
+  "exampleQueries": [
+    "查看各客户端账户的额度剩余情况",
+    "打开客户端额度看板"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
