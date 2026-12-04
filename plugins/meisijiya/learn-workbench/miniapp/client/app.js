@@ -52,6 +52,7 @@
     DRIVE_ROOT_NOT_ALLOWED: '别把工作台建在磁盘根目录，请选一个项目文件夹。',
     not_a_directory: '这个路径不是一个文件夹。',
     path_must_be_absolute: '要填完整路径，例如 D:\\代码\\项目名。',
+    path_not_allowed: '只能在工作台目录、用户主目录或磁盘根目录里选。',
     NO_LESSONS: '选中的课程还没有生成文件，先生成课程。',
     INVALID_TEMPLATE: '模板名称和提示词都要填。',
     TEMPLATE_LIMIT: '自定义模板最多 12 个，先删一个。',

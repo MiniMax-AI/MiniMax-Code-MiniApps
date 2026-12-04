@@ -39,6 +39,7 @@ import {
 } from './store.mjs';
 import {
   homeDir,
+  isInside,
   parentOf,
   platformRoots,
   readText,
@@ -514,6 +515,14 @@ export async function start(context) {
         return true;
       }
       const target = path.resolve(requested);
+      // The folder picker browses whole drives, so any path on a local drive is
+      // allowed; UNC and other non-local paths are refused.
+      const allowed =
+        isInside(homeDir(), target) || platformRoots().some((root) => isInside(root, target));
+      if (!allowed) {
+        fail(response, 403, 'path_not_allowed');
+        return true;
+      }
       const info = await stat(target).catch(() => null);
       if (!info || !info.isDirectory()) {
         fail(response, 400, 'not_a_directory');

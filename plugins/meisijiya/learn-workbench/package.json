@@ -1,4 +1,9 @@
 {
+  "name": "learn-workbench",
+  "private": true,
+  "scripts": {
+    "test": "node test/selftest.mjs"
+  },
   "mcode": {
     "schemaVersion": 2,
     "miniApp": "./miniapp/miniapp.json"

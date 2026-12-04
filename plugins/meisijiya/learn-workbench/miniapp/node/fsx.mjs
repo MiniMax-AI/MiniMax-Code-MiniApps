@@ -1,5 +1,5 @@
 import { mkdir, readFile, rename, readdir, stat, writeFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -69,15 +69,47 @@ export async function writeTextOnce(file, text) {
   return true;
 }
 
+function escapeError() {
+  const error = new Error('path_outside_workspace');
+  error.code = 'PATH_OUTSIDE';
+  return error;
+}
+
+/**
+ * A lexically safe path can still leave the workspace through a symlink, so the
+ * nearest existing ancestor is resolved for real and checked as well.
+ */
+function assertInsideReal(root, target) {
+  let base;
+  try {
+    base = realpathSync.native(path.resolve(root));
+  } catch {
+    return;
+  }
+  let cursor = target;
+  for (;;) {
+    let real = null;
+    try {
+      real = realpathSync.native(cursor);
+    } catch {
+      real = null;
+    }
+    if (real) {
+      if (!isInside(base, real)) throw escapeError();
+      return;
+    }
+    const parent = path.dirname(cursor);
+    if (parent === cursor) return;
+    cursor = parent;
+  }
+}
+
 export function resolveInside(root, relative) {
   const clean = String(relative ?? '').replace(/\\/g, '/').replace(/^\/+/, '');
   const target = path.resolve(root, clean);
   const rel = path.relative(root, target);
-  if (rel.startsWith('..') || path.isAbsolute(rel)) {
-    const error = new Error('path_outside_workspace');
-    error.code = 'PATH_OUTSIDE';
-    throw error;
-  }
+  if (rel.startsWith('..') || path.isAbsolute(rel)) throw escapeError();
+  assertInsideReal(root, target);
   return target;
 }
 

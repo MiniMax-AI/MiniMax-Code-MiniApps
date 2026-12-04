@@ -31,6 +31,7 @@ import {
 import { readText, resolveInside, writeText } from './fsx.mjs';
 import {
   canWrite,
+  classify,
   denyMessage,
   protectedSpecs,
   rulesPath as contractPath,
@@ -324,6 +325,11 @@ export function createAgentService({ context, emit, onCurriculumImported }) {
         }
         if (!canWrite(kind, rel, session)) {
           return { decision: 'deny', note: denyMessage(kind, rel, session) };
+        }
+        if (classify(rel).id === 'other') {
+          // Files the workspace does not own may belong to the user's existing
+          // project, so they are never written without an explicit allow.
+          return { decision: 'ask', reason: `这次会写工作台不管理的文件：${rel}` };
         }
       }
       return { decision: 'allowOnce' };
