@@ -326,7 +326,15 @@
       const link = event.target && event.target.closest ? event.target.closest('a[href]') : null;
       if (!link) return;
       const href = link.getAttribute('href') || '';
-      if (!href || href.startsWith('#') || href.startsWith('//') || /^[a-z][a-z0-9+.-]*:/i.test(href)) return;
+      if (!href || href.startsWith('#')) return;
+      // This frame cannot navigate anywhere (opaque origin), so even an external
+      // link is handed to the host to open in a real tab.
+      if (/^https?:/i.test(href)) {
+        event.preventDefault();
+        parent.postMessage({ source, type: 'external', href }, '*');
+        return;
+      }
+      if (href.startsWith('//') || /^[a-z][a-z0-9+.-]*:/i.test(href)) return;
       // The lesson page cannot reach the workspace API (connect-src 'none'); the
       // host opens the file panel on the lesson's behalf.
       event.preventDefault();
@@ -379,6 +387,11 @@
     if (!data || data.source !== 'host') return;
     if (data.type === 'theme') {
       applyHostTheme(data.theme);
+      return;
+    }
+    if (data.type === 'font') {
+      const scale = Number(data.scale);
+      document.documentElement.style.zoom = Number.isFinite(scale) && scale !== 1 ? String(scale) : '';
       return;
     }
     if (data.type === 'focus') {

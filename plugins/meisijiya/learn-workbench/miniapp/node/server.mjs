@@ -115,6 +115,24 @@ const LESSON_CSP = [
   "frame-ancestors 'self'",
 ].join('; ');
 
+/**
+ * The same page injected into a sandboxed srcdoc frame has an opaque origin, so
+ * 'self' matches nothing there. This policy names this server instead, drops
+ * base-uri (the injected <base> must apply), and keeps network access closed.
+ */
+const LESSON_CSP_SRCDOC = [
+  // The stylesheet and the bridge are inlined, so inline is the only source the
+  // page needs: a host-source list here would silently disable 'unsafe-inline'.
+  "default-src 'none'",
+  "style-src 'unsafe-inline'",
+  "script-src 'unsafe-inline'",
+  "img-src http: https: data:",
+  "font-src http: https: data:",
+  "media-src http: https: data:",
+  "connect-src 'none'",
+  "form-action 'none'",
+].join('; ');
+
 function json(response, status, body) {
   const payload = JSON.stringify(body);
   response.writeHead(status, {
@@ -298,16 +316,82 @@ export async function start(context) {
     }
   }
 
-  function injectBridge(html, { wsId, rel, lessonId, annotations }) {
+  /** Resolve one relative reference of a workspace file to its text. */
+  async function readLocalAsset(root, docRel, href) {
+    if (!href || href.startsWith('#') || href.startsWith('//') || /^[a-z][a-z0-9+.-]*:/i.test(href)) {
+      return null;
+    }
+    let decoded = href.split('#')[0].split('?')[0];
+    try {
+      decoded = decodeURIComponent(decoded);
+    } catch {
+      /* keep the raw value */
+    }
+    const dir = docRel.includes('/') ? docRel.slice(0, docRel.lastIndexOf('/')) : '';
+    const parts = [];
+    for (const segment of (dir ? dir.split('/') : []).concat(decoded.split('/'))) {
+      if (!segment || segment === '.') continue;
+      if (segment === '..') {
+        if (!parts.length) return null;
+        parts.pop();
+        continue;
+      }
+      parts.push(segment);
+    }
+    try {
+      return await readText(resolveInside(root, parts.join('/')), '');
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * A srcdoc page has an opaque origin, and Chrome does not apply a stylesheet
+   * it loads from another origin there. Local stylesheets are inlined instead,
+   * so the lesson keeps its own look without a cross-origin fetch.
+   */
+  async function inlineLocalStyles(html, root, docRel) {
+    let out = html;
+    for (const match of [...html.matchAll(/<link\b[^>]*>/gi)]) {
+      const tag = match[0];
+      if (!/rel\s*=\s*["']?stylesheet/i.test(tag)) continue;
+      const href = /href\s*=\s*"([^"]*)"/i.exec(tag);
+      const css = href ? await readLocalAsset(root, docRel, href[1]) : null;
+      if (!css) continue;
+      out = out.replace(tag, `<style>\n${css}\n</style>`);
+    }
+    return out;
+  }
+
+  async function injectBridge(html, { root, wsId, rel, lessonId, annotations }) {
     const payload = JSON.stringify({
       wsId,
       rel,
       lessonId,
       annotations: annotations.map((item) => ({ id: item.id, quote: item.quote, note: item.note })),
     }).replace(/</g, '\\u003c');
-    const snippet = `<script>window.__WB__=${payload};</script><script src="/lesson-bridge.js"></script>`;
-    if (/<\/body>/i.test(html)) return html.replace(/<\/body>/i, `${snippet}\n</body>`);
-    return `${html}\n${snippet}`;
+    // The page is loaded through srcdoc, so relative assets need the lesson's
+    // own directory as their base: <base> goes first, before any URL attribute.
+    const segments = String(rel || '')
+      .split('/')
+      .slice(0, -1)
+      .filter(Boolean)
+      .map(encodeURIComponent);
+    const baseHref = `/w/${encodeURIComponent(wsId)}/${segments.length ? `${segments.join('/')}/` : ''}`;
+    const head = `<base href="${baseHref}"><meta http-equiv="Content-Security-Policy" content="${LESSON_CSP_SRCDOC}">`;
+    const styled = await inlineLocalStyles(html, root, rel);
+    const withHead = /<head([^>]*)>/i.test(styled)
+      ? styled.replace(/<head([^>]*)>/i, `<head$1>${head}`)
+      : `${head}${styled}`;
+    // The bridge is inlined too: a cross-origin script would be a second
+    // dependency the sandboxed frame cannot be relied on to fetch.
+    const bridge = (await readFile(path.join(clientRoot, 'lesson-bridge.js'), 'utf8')).replace(
+      /<\/script/gi,
+      '<\\/script',
+    );
+    const snippet = `<script>window.__WB__=${payload};</script><script>${bridge}</script>`;
+    if (/<\/body>/i.test(withHead)) return withHead.replace(/<\/body>/i, `${snippet}\n</body>`);
+    return `${withHead}\n${snippet}`;
   }
 
   async function serveWorkspaceFile(response, ws, relative) {
@@ -358,7 +442,9 @@ export async function start(context) {
         'x-content-type-options': 'nosniff',
         'content-security-policy': LESSON_CSP,
       });
-      response.end(injectBridge(html, { wsId: ws.id, rel, lessonId: lesson?.id ?? '', annotations }));
+      response.end(
+        await injectBridge(html, { root: ws.root, wsId: ws.id, rel, lessonId: lesson?.id ?? '', annotations }),
+      );
       return;
     }
 

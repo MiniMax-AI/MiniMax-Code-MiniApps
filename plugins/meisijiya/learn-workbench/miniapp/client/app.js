@@ -533,12 +533,40 @@
 
   function applyFontScale(scale = currentFontScale()) {
     const frame = $('#lesson-frame');
-    const doc = frame && frame.contentDocument;
-    if (!doc) return;
+    if (!frame || !frame.contentWindow) return;
     try {
-      doc.documentElement.style.zoom = scale === 1 ? '' : String(scale);
+      // The lesson frame is a sandboxed opaque origin: zoom goes over postMessage.
+      frame.contentWindow.postMessage({ source: 'host', type: 'font', scale }, '*');
     } catch {
-      /* A missing document during navigation is not an error. */
+      /* The frame may be navigating; the load handler sends it again. */
+    }
+  }
+
+  /** The lesson frame is a sandboxed opaque origin, so it gets markup, not a URL. */
+  let frameToken = 0;
+  async function loadLessonFrame(url) {
+    const token = ++frameToken;
+    try {
+      const response = await fetch(url, { cache: 'no-store' });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const html = await response.text();
+      if (token !== frameToken) return;
+      const frame = $('#lesson-frame');
+      if (frame) frame.srcdoc = html;
+    } catch (error) {
+      if (token !== frameToken) return;
+      toast(errorText(error), 'error');
+    }
+  }
+
+  async function loadSrcdoc(frame, url) {
+    if (!frame) return;
+    try {
+      const response = await fetch(url, { cache: 'no-store' });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      frame.srcdoc = await response.text();
+    } catch (error) {
+      toast(errorText(error), 'error');
     }
   }
 
@@ -935,18 +963,17 @@
       return;
     }
 
-    const src = `/w/${encodeURIComponent(S.wsId)}/${lesson.file
-      .split('/')
-      .map(encodeURIComponent)
-      .join('/')}?v=${S.snap.curriculum.updatedAt}`;
-    body.innerHTML = `<div class="frame-wrap"><iframe id="lesson-frame" sandbox="allow-scripts allow-same-origin allow-popups allow-modals" title="${esc(
+    body.innerHTML = `<div class="frame-wrap"><iframe id="lesson-frame" sandbox="allow-scripts allow-popups allow-modals" title="${esc(
       lesson.title,
-    )}" src="${src}"></iframe></div>`;
+    )}"></iframe></div>`;
     const frame = $('#lesson-frame');
-    if (frame) {
-      frame.addEventListener('load', () => applyFontScale());
-      applyFontScale();
-    }
+    if (frame) frame.addEventListener('load', () => applyFontScale());
+    void loadLessonFrame(
+      `/w/${encodeURIComponent(S.wsId)}/${lesson.file
+        .split('/')
+        .map(encodeURIComponent)
+        .join('/')}?v=${S.snap.curriculum.updatedAt}`,
+    );
   }
 
   function overviewHtml() {
@@ -3011,9 +3038,10 @@
   }
 
   function openWorkspacePage(rel) {
-    const frame = $('#lesson-frame');
-    if (!frame) return;
-    frame.src = `/w/${encodeURIComponent(S.wsId)}/${rel.split('/').map(encodeURIComponent).join('/')}`;
+    if (!$('#lesson-frame')) return;
+    void loadLessonFrame(
+      `/w/${encodeURIComponent(S.wsId)}/${rel.split('/').map(encodeURIComponent).join('/')}`,
+    );
   }
 
   async function openCodePanel(data) {
@@ -3072,6 +3100,10 @@
     if (!frame || event.source !== frame.contentWindow) return;
     const data = event.data;
     if (!data || data.source !== 'wb') return;
+    if (data.type === 'external' && typeof data.href === 'string' && /^https?:/i.test(data.href)) {
+      window.open(data.href, '_blank', 'noopener');
+      return;
+    }
     if (data.type === 'file' && data.href) {
       void openCodePanel(data);
       return;
@@ -3124,6 +3156,7 @@
         },
         '*',
       );
+      applyFontScale();
     }
   });
 
@@ -3301,8 +3334,11 @@
       openModal({
         title: '视觉组件速查',
         wide: true,
-        body: `<div class="ref-frame"><iframe src="${src}" title="视觉组件速查" sandbox="allow-scripts allow-same-origin"></iframe></div>`,
+        body: `<div class="ref-frame"><iframe id="ref-frame" title="视觉组件速查" sandbox="allow-scripts"></iframe></div>`,
         footer: '<button class="btn" data-act="close-modal">关闭</button>',
+        onMount: (root) => {
+          void loadSrcdoc($('#ref-frame', root), src);
+        },
       });
     },
     'show-mission': () =>
