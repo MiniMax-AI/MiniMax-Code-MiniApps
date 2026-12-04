@@ -16,12 +16,13 @@ const state = {
   theme: 'auto',
   period: '',
   currentLabel: 'Promedio',
-  periodEdited: false,
+  periodTyped: '',
 };
 
 const elements = {
   sourceSummary: document.getElementById('source-summary'),
   periodInput: document.getElementById('period-input'),
+  periodHint: document.getElementById('period-hint'),
   errorBanner: document.getElementById('error-banner'),
   errorMessage: document.getElementById('error-message'),
   retryButton: document.getElementById('retry-button'),
@@ -263,8 +264,7 @@ function describeSource(dataset) {
  */
 function applyPeriodLabels(dataset) {
   const meta = dataset.meta ?? {};
-  const typed = (elements.periodInput.value ?? '').trim();
-  const period = typed || meta.evaluationPeriod || '';
+  const period = meta.evaluationPeriod || state.periodTyped.trim();
   const label = period ? `Promedio ${period}` : meta.currentLabel || 'Promedio';
   elements.kpiCurrentLabel.textContent = label;
   elements.hintTeachers.textContent =
@@ -283,10 +283,21 @@ function applyPeriodLabels(dataset) {
  */
 function syncPeriodInput(dataset) {
   const meta = dataset.meta ?? {};
-  if (!state.periodEdited) {
-    elements.periodInput.value = meta.evaluationPeriod || '';
+  const filePeriod = (meta.evaluationPeriod || '').trim();
+  if (filePeriod) {
+    elements.periodInput.value = filePeriod;
+    elements.periodInput.disabled = true;
+    if (elements.periodHint) {
+      elements.periodHint.textContent = 'El archivo ya nombra el período';
+    }
+  } else {
+    elements.periodInput.value = state.periodTyped;
+    elements.periodInput.disabled = false;
+    if (elements.periodHint) {
+      elements.periodHint.textContent = 'Solo renombra las etiquetas del tablero';
+    }
   }
-  elements.periodInput.placeholder = meta.evaluationPeriod || 'sin período';
+  elements.periodInput.placeholder = 'sin período';
 }
 
 /**
@@ -302,7 +313,7 @@ function participationGroups(records) {
   const dataset = state.dataset;
   const groups = new Map();
   for (const record of records) {
-    const key = `${record.course} ${record.teacher}`;
+    const key = `${record.course}\u0000${record.teacher}`;
     if (groups.has(key)) continue;
     const course = dataset.courses.find((entry) => entry.id === record.course);
     const group = course?.groups.find(
@@ -1442,7 +1453,7 @@ function saveViewState() {
       JSON.stringify({
         filters: state.filters,
         theme: state.theme,
-        period: elements.periodInput.value ?? '',
+        period: state.periodTyped,
       }),
     );
   } catch {
@@ -1460,8 +1471,7 @@ function loadViewState() {
     }
     if (typeof saved.theme === 'string') state.theme = saved.theme;
     if (typeof saved.period === 'string') {
-      elements.periodInput.value = saved.period;
-      state.periodEdited = saved.period.trim() !== '';
+      state.periodTyped = saved.period;
     }
   } catch {
     // Ignore malformed state.
@@ -1535,7 +1545,7 @@ elements.clearFilters.addEventListener('click', () => {
 });
 
 elements.periodInput.addEventListener('input', () => {
-  state.periodEdited = true;
+  state.periodTyped = elements.periodInput.value;
   if (state.dataset) {
     applyPeriodLabels(state.dataset);
     elements.sourceSummary.textContent = describeSource(state.dataset);

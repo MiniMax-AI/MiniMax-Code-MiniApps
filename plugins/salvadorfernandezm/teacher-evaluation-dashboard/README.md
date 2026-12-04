@@ -31,10 +31,12 @@ The preview uses synthetic data. The app interface is in Spanish.
 All filters — term, programme, teacher, item and a free-text search over teachers, courses and
 comments — apply at once and recompute every section.
 
-**Naming the round.** The page shows the period carried by the workbook. A *Período* field next
-to the title renames it for the whole page — the headline figure, the legends, the chart titles
-and the course detail — without touching the file. The value is remembered in the browser, and an
-empty field falls back to the period of the workbook.
+**Naming the round.** The page shows the period carried by the workbook. When the workbook names
+one — `Promedio 2026A`, `Promedio 2027A` — the *Período* field displays it and stays read-only, so
+a period remembered in the browser can never mislabel the round. When the workbook names no period
+(`Promedio actual`), the field is yours: it renames the round for the whole page — the headline
+figure, the legends, the chart titles and the course detail — without touching the file. The value
+is remembered in the browser, and an empty field keeps the wording of the workbook.
 
 ## Install and open
 
@@ -65,7 +67,8 @@ file; the shape of the file around it is not:
   `Promedio <period>` (`Promedio 2026A`, `Promedio 2027A`, …). The period is read from that
   header and shown throughout the page, so the same package analyses any round without being
   edited. A header that names no period — `Promedio actual` — is accepted too, so a template can
-  be reused every semester without renaming anything; the page then speaks of "Promedio actual".
+  be reused every semester without renaming anything; the page then speaks of "Promedio actual"
+  until a period is typed in the *Período* field.
   A file with two period columns is rejected with a message naming both, and a header that looks
   like a misspelling is pointed out with the right spelling.
 - An optional column whose name refers to the participation percentage (for example
@@ -98,11 +101,13 @@ what is missing, so a wrong file never silently produces a wrong dashboard.
 - Client acceptance in that session: initial render and structure, cross-filtering by term,
   programme, teacher, item and free text, the course detail dialog, heatmap navigation, the
   empty state, the light and dark themes, importing a workbook and restoring the bundled one,
-  the template download, the period field, plus console and network checks. The Node service was
-  exercised directly
+  the template download, the period field (read-only when the workbook names a period, editable
+  when it does not), plus console and network checks. The Node service was exercised directly
   against the bundled workbook and its output was compared record by record with an independent
   read of the same file. A workbook renamed to a different period, with an extra column and a
-  declared participation percentage, was imported and rendered as well.
+  declared participation percentage, was imported and rendered as well. Workbooks headed
+  `Promedio actual`, `Promedio 2027A` and `Promedio 2026B` were imported in turn to check that
+  the period of the workbook always wins over a period remembered in the browser.
 
 ## Data & access
 
