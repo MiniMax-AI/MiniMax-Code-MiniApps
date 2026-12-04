@@ -1,0 +1,53 @@
+# Kuaishou Live Assistant (快手直播助手)
+
+A desktop-style control panel for Kuaishou livestream sellers, rebuilt as a Mini App with a
+left navigation bar and seven pages. It covers account authorization and login-state checks,
+product sourcing (keyword search / link import / local catalog / fixed product area), automatic
+product adding and rotation, a live-stream follow assistant, and a local run log.
+
+This is a personal, single-user tool. It drives the Kuaishou merchant-live websites through a
+local Chrome/Edge browser session. It is **Windows only**. Tasks run only while the Mini App is
+running.
+
+## Install and open
+
+Install the package in MiniMax Code from this repository path, then open it by name
+("快手直播助手" / "Kuaishou Live Assistant") or with the example query "打开快手直播助手".
+The app opens on `/dashboard`.
+
+Before first use, install Google Chrome or Microsoft Edge on the machine. Add a Kuaishou seller
+account by scanning the login QR code inside the app, or import a cookie JSON exported from a
+browser. Credentials are stored only in the local data directory.
+
+## Tested environment
+
+- MiniMax Code 3.1.23, Microsoft Windows 11 Pro (build 26200) x64.
+- The package declares `engines.mcode: ">=3.1.20"`; use a client at or above that version.
+- Client acceptance exercised: the seven navigation pages and their titles, the light theme
+  (white cards, dark sidebar, purple accents), presence of all ten original sections, and the
+  page-switching mechanism. Gate checks passed: 55 unit/contract tests and 6 structure checks (61 total).
+- Not visually verified: the left sidebar in the declared 1180x820 desktop window. The in-chat
+  browser used for acceptance has a fixed 584px viewport, which collapses the sidebar into a top
+  bar; a real wide-window screenshot was not obtained. The sidebar layout at >=681px is supported
+  by CSS source only.
+
+## Data & access
+
+- Files read/written: under the Host-provided `dataDir` (or `.local-data` when started standalone):
+  `state.json`, `stats.json`, `catalog.json`, `collection.json`, `reply.json`, `jobs.log`,
+  `logs/`, `secrets/`, `auth-profiles/`. Login cookies are written to `secrets/` in plaintext
+  with restrictive file permissions; the README for the source project documents this tradeoff.
+- Network hosts: `login.kwaixiaodian.com`, `cps.kwaixiaodian.com`, `zs.kwaixiaodian.com`, and
+  the Kuaishou livestream assistant gateways used by the seller-live pages. No other network
+  destination is contacted; no data is uploaded to the author.
+- Spawned processes: the local Chrome or Edge browser, launched through the vendored
+  `playwright-core` with a persistent profile. The bundled browser driver is included in the
+  payload; no global npm install is required.
+- Agent turns: no Agent permission is declared and the business code does not call the Agent
+  API; no Agent turn is started by this Mini App.
+- Conversations read: none. Tools/Connectors called: none. Microphone, camera, notifications:
+  none. Host navigation read: none.
+- File extensions handled: `.json` (cookie import). Runtime state is stored only in the local
+  data directory; cookies never enter exportable logs or responses.
+
+See [README.zh-CN.md](README.zh-CN.md) for the Chinese version.
