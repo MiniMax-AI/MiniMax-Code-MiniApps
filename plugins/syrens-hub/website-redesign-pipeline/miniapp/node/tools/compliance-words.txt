@@ -1,0 +1,32 @@
+# 公开站敏感词表：命中只是候选，最终是否违规由模型逐条裁决（否定语境是合法的）
+# 格式：词语 | 归类 | 说明
+# 归类：allocation 收益分配类 / promise 收益承诺类 / disclaimer 自我定性类 / pii 个人敏感信息
+# 默认表只放通用词；你们自己的口径数字（例如某个分成金额、某个分配比例）请写在站点的
+# .design/compliance-words.txt 里，站点那份会覆盖这份。
+
+保本 | promise | 对投资收益的承诺或保证
+保收益 | promise | 同上
+保赚 | promise | 同上
+包赚 | promise | 同上
+稳赚 | promise | 同上
+保底 | promise | 对结果的兜底承诺
+兜底 | promise | 同上
+刚性兑付 | promise | 同上
+固定回报 | promise | 同上
+承诺收益 | promise | 同上
+年化收益 | promise | 同上
+投资回报率 | promise | 同上
+月回报率 | promise | 同上
+IRR | promise | 内部收益率
+内部收益率 | promise | 同上
+回本周期 | promise | 同上
+回收期 | promise | 同上
+可分配利润 | allocation | 分配层结果
+出资方 | allocation | 指向投资人个人收益的表述
+投资人收益 | allocation | 同上
+基金份额 | allocation | 同上
+认购 | allocation | 同上
+入股 | allocation | 同上
+本材料不构成 | disclaimer | 自我定性句，材料越具体越可能被视为要约
+不构成要约 | disclaimer | 同上
+不构成任何投资要约 | disclaimer | 同上
