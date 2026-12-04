@@ -181,6 +181,12 @@ The hand-over between two Bots of a group carried the tail of the previous reply
 - `brief.tool.schedule` answers the other half of the same question. A user who asks whether something is running on a timer, or why their usage keeps going, gets an answer from `list_schedules`, and `delete_schedule` stops it. The line also states the limit: only this team's scheduled tasks are in that list. A schedule the Host runs elsewhere is not in it and is not under the Bot's control — a cron attached to a session from the host side showed as zero rows in the Bot's own list while it kept spending the session's quota.
 - Only the wording changed. No tool, no state and no limit moved: the same calls with the same arguments do the same things.
 
+## 0.7.45 A refused schedule delete leaves the schedule where it was
+
+- Deleting a scheduled task removed it from memory before the write. If the write failed, the caller saw the failure, but the schedule was already gone from memory; the next unrelated save then wrote that absence to disk, and the task disappeared for good.
+- The delete now puts back only the schedule it removed when the write fails. It does not restore the old array, so another change made while the write was in flight is kept. The state is broadcast again after the rollback, and a later save or restart still finds the schedule.
+- The successful path is unchanged: the schedule is removed, the write lands, and the page hears the change.
+
 ## 0.7.10 Optional group notes
 
 - A group can keep a note of what it said. After every round the group records the closing lines of the replies, and every Bot of the group gets that record in its standing brief.
