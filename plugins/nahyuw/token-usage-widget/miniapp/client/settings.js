@@ -33,6 +33,7 @@ const elements = {
   centerSelect: document.getElementById('centerSelect'),
   waterSelect: document.getElementById('waterSelect'),
   ringSelect: document.getElementById('ringSelect'),
+  readAccountData: document.getElementById('readAccountData'),
   resetButton: document.getElementById('resetButton'),
   resetPositionButton: document.getElementById('resetPositionButton'),
   backButton: document.getElementById('backButton'),
@@ -50,6 +51,7 @@ const state = {
     scale: 0.6,
     trendPeriod: 30,
     language: 'system',
+    readAccountData: false,
     position: null,
     centerMetric: 'five_hour_ratio',
     waterMetric: 'five_hour_ratio',
@@ -322,6 +324,11 @@ function renderSelectOptions(element, choices, current) {
 }
 
 function renderControls() {
+  // 账号数据开关：默认关闭，只有用户自己打开才会读宿主文件
+  if (elements.readAccountData) {
+    elements.readAccountData.checked = state.settings.readAccountData === true;
+  }
+
   renderSegmented(
     elements.refreshGroup,
     [
@@ -429,6 +436,7 @@ async function save(patch) {
   if (patch && patch.theme) payload.theme = patch.theme;
   if (patch && Number.isFinite(Number(patch.trendPeriod))) payload.trendPeriod = Number(patch.trendPeriod);
   if (patch && patch.language) payload.language = patch.language;
+  if (patch && typeof patch.readAccountData === 'boolean') payload.readAccountData = patch.readAccountData;
   if (patch && patch.centerMetric) payload.centerMetric = patch.centerMetric;
   if (patch && patch.waterMetric) payload.waterMetric = patch.waterMetric;
   if (patch && patch.ringMetric) payload.ringMetric = patch.ringMetric;
@@ -634,6 +642,11 @@ function init() {
         ? (current.indexOf(key) >= 0 ? current : current.concat([key]))
         : current.filter((item) => item !== key);
       void save({ metrics: next });
+    });
+  }
+  if (elements.readAccountData) {
+    elements.readAccountData.addEventListener('change', (event) => {
+      void save({ readAccountData: event.target.checked === true });
     });
   }
   if (elements.centerSelect) {

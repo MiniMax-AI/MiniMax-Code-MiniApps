@@ -545,6 +545,8 @@ export function gaugeSelection(snapshot, settings) {
 
   const describe = (key) => {
     const label = localized(GAUGE_SHORT_LABELS[key]);
+    // 账号数据没开、或者读不到：读数是「无」，不是 0。
+    if (!account.ok) return { key, label, value: '--', unit: '', ratio: null };
     if (key === 'five_hour_ratio' || key === 'week_ratio') {
       const source = key === 'five_hour_ratio' ? fiveHour : weekly;
       const percent = Number(source.usedPercent);

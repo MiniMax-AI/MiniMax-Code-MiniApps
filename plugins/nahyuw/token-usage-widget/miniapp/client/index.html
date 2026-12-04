@@ -144,6 +144,7 @@
               </span>
             </span>
           </button>
+          <p class="gauge__off" id="gaugeOff" hidden></p>
         </div>
 
 
@@ -176,6 +177,21 @@
         </div>
         <button class="btn" id="backButton" type="button" data-i18n="settings.back">返回悬浮窗</button>
       </header>
+
+      <section class="card section">
+        <h2 class="section__title" data-i18n="section.account">账号数据</h2>
+        <p class="section__hint" data-i18n="section.account.hint">开启后会读取本机 MiniMax Code 的登录凭据来查询账号额度。默认关闭：不打开这个开关，就不会读取任何宿主文件。</p>
+        <div class="field">
+          <div>
+            <div class="field__label" data-i18n="field.account">读取账号用量数据</div>
+            <div class="field__hint" data-i18n="field.account.hint">读取本机 MiniMax Code 的登录凭据，仅用于查询账号额度</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="readAccountData" data-i18n-aria="field.account" aria-label="读取账号用量数据" />
+            <span class="switch__track" aria-hidden="true"></span>
+          </label>
+        </div>
+      </section>
 
       <form class="card section" id="settingsForm">
         <h2 class="section__title" data-i18n="section.metrics">展示指标</h2>

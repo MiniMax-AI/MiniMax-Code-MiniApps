@@ -5,7 +5,16 @@ you are spending it, and how much you used over the last 7 days. Pop it out of t
 its own always-on-top window, hover the dial to open the detail panel, and configure which metrics
 it shows from the settings page.
 
+Everything it shows comes from your signed-in MiniMax Code account, and reading that account needs
+your say-so: the switch in the settings page is **off by default**, and while it is off the Mini
+App reads no file of yours at all and shows a grey dial with one line telling you how to turn it
+on.
+
 [简体中文](README.zh-CN.md)
+
+![The Account data switch in the settings page](docs/account-data-switch.png)
+
+*The Account data switch in the settings page, after you turn it on.*
 
 ## What it shows
 
@@ -26,6 +35,7 @@ or 2 hours.
 
 The settings page covers:
 
+- **Account data** — the switch that lets the widget read your signed-in credential. Off by default.
 - **Displayed metrics** — check, uncheck and reorder the metrics in the detail panel.
 - **Refresh rate** — from 3 seconds to 1 minute.
 - **Widget window** — size across 5 steps, position reset, and the window the trend curve covers.
@@ -43,7 +53,9 @@ unless you pick one explicitly.
    (see the MiniMax Code plugin documentation for the local-plugin folder).
 2. Open **Plugins** in MiniMax Code and enable *Token Usage Widget*.
 3. Open it from the plugin list, or ask the Agent to "open the Token Usage Widget".
-4. Press **Popup mode** on the page to pop the widget into its own always-on-top window.
+4. Open the settings page and turn on **Account data**. The dial stays grey until you do — that
+   is the switch keeping your credential unread.
+5. Press **Popup mode** on the page to pop the widget into its own always-on-top window.
 
 The widget needs a signed-in MiniMax Code account: the 5-hour and 7-day cycle progress, today's
 total and the last 7 days come from the MiniMax account API, and the rate and the trend come from
@@ -59,6 +71,11 @@ widget says so under **Data sources** instead of showing a number it cannot stan
   renders, the water level and the outer ring each follow their own metric, hovering opens the
   detail panel with all three enabled metrics visible and no scrolling, the 7-day sparkline draws,
   and the console stays free of errors and warnings.
+- The **Account data** switch was exercised in both positions. Off: the dial turns grey, the
+  readout shows `--`, one line says the account data is off, the service reports
+  `account_disabled`, the sampling file in `dataDir` stops being written, and no Host file is
+  read at all. On: the account feed returns, the readings come back and the trend curve draws
+  again.
 - The trend window was exercised at all four settings. The service returns one bucket per minute of
   the chosen window (10, 30, 60 or 120 buckets), the curve is redrawn with that many points, and
   the accessible label names the window.
@@ -75,29 +92,46 @@ widget says so under **Data sources** instead of showing a number it cannot stan
 
 ## Data & access
 
+### The switch that gates the account feed
+
+Reading your credential takes an explicit opt-in. The setting **Account data** lives in
+`settings.json` and is **off by default**. While it is off, the service does not resolve the
+runtime root, does not read a single Host file, does not call the account API and does not write
+the sampling file; the page shows a grey dial and one line telling you to turn the switch on. Turn
+it on in the settings page and the account feed starts on the next poll.
+
 ### Files read
 
-One file that belongs to MiniMax Code itself is read. The Host offers no API for it, so this relies
-on an **unspecified internal layout** that may change between client versions.
+With the switch on, two files that belong to MiniMax Code itself are read. The Host offers no API
+for them, so this relies on an **unspecified internal layout** that may change between client
+versions.
 
 | File | Why it is read |
 | --- | --- |
-| `<runtime root>/auth/**/auth.json` | The signed-in MiniMax Code access token. It is used only inside the Node process to call the account API, and never reaches the page, a log message or a response body. |
+| `<runtime root>/auth/**/auth.json` | The signed-in MiniMax Code access token. It is used only inside the Node process to call the account API, and never reaches the page, a log message or a response body. A record is only used when it carries an explicit expiry that has not passed; a record without one is never sent. |
+| `<runtime root>/auth/**/auth-state.json` | The login region, which picks the account API host. Nothing else from that file is read. |
 
-The runtime root is resolved by trying `$MINIMAX_DATA_DIR`, `$MAVIS_DATA_DIR` and `$MCODE_DATA_DIR`
-first, then `~/.minimax`. The layout underneath it is undocumented and may change; the widget
-degrades to "this feed is unavailable" instead of failing when a path moves.
+The runtime root is resolved by trying `$MINIMAX_DATA_DIR`, `$MAVIS_DATA_DIR` and
+`$MCODE_DATA_DIR` first, then `~/.minimax`. The candidate that actually holds the credentials
+wins, so an environment variable pointing at another install does not fall through to `~/.minimax`
+and end up on a different login. Deciding that means asking whether `<runtime root>/auth/prod` is a
+directory or whether `<runtime root>/auth/**/auth.json` exists. Only when no candidate shows
+credentials does the widget fall back to `<runtime root>/v2/sqlite/runtime-state.sqlite` as a hint
+that this is a runtime root — and there it asks for the file's **type** only; its contents are never
+read. The layout underneath the runtime root is undocumented and may change; the widget degrades to
+"this feed is unavailable" instead of failing when a path moves.
 
 ### Files written
 
 Only inside the Host-provided `context.dataDir`, which this Mini App treats as opaque:
 
 - `settings.json` — the enabled metrics, refresh rate, theme, language, scale, the trend window, the
-  centre / water / ring assignment and the window position. Written atomically: a temporary file in
-  the same directory, then renamed over the target.
+  centre / water / ring assignment, the window position and the **Account data** switch. Written
+  atomically: a temporary file in the same directory, then renamed over the target.
 - `account-rate.json` — the sampling history that turns the account's quota percentage into a
   Token rate: quota samples, the account's daily total samples and the live Token counter samples.
-  It holds Token counts and timestamps only — never a credential. Written atomically.
+  It holds Token counts and timestamps only — never a credential. Written atomically, and not
+  written at all while the switch is off.
 
 No file outside `context.dataDir` is created, edited or deleted.
 
@@ -109,11 +143,18 @@ No file outside `context.dataDir` is created, edited or deleted.
 
 Requests go to `/backend/account/token_plan/remains_percent`, `/usage_summary` and
 `/usage_overview`. The access token is sent as an `Authorization` header to that account host
-only. Nothing else leaves the machine.
+only. Redirects are not followed, so the credential cannot be handed to another host. Nothing else
+leaves the machine.
 
 ### Spawned processes
 
 None. The Mini App starts no child process.
+
+### Tests
+
+`node --test tests/` runs the package's own tests: the credential switch (off means no Host file
+is read, on means it is), the expiry rules, the runtime-root resolution, the account error mapping
+and the trend buckets.
 
 ### Everything else
 

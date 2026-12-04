@@ -14,10 +14,12 @@
  * 凭据只在 Node 侧读取与使用，不会随任何响应下发到页面。
  */
 
-import { readFile, writeFile, rename, mkdir, readdir, stat } from 'node:fs/promises';
+import { readFile, writeFile, rename, mkdir, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
+
+import { accountErrorText, collectAuthFiles, resolveRuntimeRoot, selectAuthRecord } from './host-access.mjs';
+import { attributeBuckets } from './trend-buckets.mjs';
 
 /** @typedef {import('./miniapp-api.js').MiniAppContext} MiniAppContext */
 /** @typedef {import('./miniapp-api.js').MiniAppLifecycle} MiniAppLifecycle */
@@ -94,6 +96,8 @@ const DEFAULT_SETTINGS = {
   scale: 0.6,
   trendPeriod: 30,
   language: 'system',
+  // 读取宿主登录凭据的开关：默认关闭，用户自己打开才会读。
+  readAccountData: false,
   position: null,
   centerMetric: 'five_hour_ratio',
   waterMetric: 'five_hour_ratio',
@@ -184,68 +188,12 @@ function localDayStart(timestamp) {
   return date.getTime();
 }
 
-/** @param {string} path */
-async function pathExists(path) {
-  try {
-    await readFile(path);
-    return true;
-  } catch {
-    try {
-      const { stat } = await import('node:fs/promises');
-      return (await stat(path)).isFile();
-    } catch {
-      return false;
-    }
-  }
-}
-
 /* ------------------------------------------------------------------ *
  * 运行时目录与登录凭据
- * ------------------------------------------------------------------ */
-
-/** @returns {Promise<string>} */
-async function resolveRuntimeRoot() {
-  const candidates = [
-    process.env.MINIMAX_DATA_DIR,
-    process.env.MAVIS_DATA_DIR,
-    process.env.MCODE_DATA_DIR,
-    join(homedir(), '.minimax'),
-  ].filter((value) => typeof value === 'string' && value.length > 0);
-  for (const candidate of candidates) {
-    if (await pathExists(join(candidate, 'v2', 'sqlite', 'runtime-state.sqlite'))) return candidate;
-  }
-  for (const candidate of candidates) {
-    if (await pathExists(join(candidate, 'auth', 'prod'))) return candidate;
-  }
-  return candidates[candidates.length - 1] || join(homedir(), '.minimax');
-}
-
-/**
- * 递归收集认证目录下的凭据文件（目录层级随版本变化，这里按深度上限扫描）。
- * @param {string} dir
- * @param {number} depth
- * @returns {Promise<string[]>}
+ * ------------------------------------------------------------------ *
+ * 根目录解析、文件类型判断、登录记录挑选都在 ./host-access.mjs 里，
+ * 那边可以用 node:test 直接覆盖，不用起服务。
  */
-async function collectAuthFiles(dir, depth) {
-  if (depth > 4) return [];
-  /** @type {string[]} */
-  const files = [];
-  /** @type {import('node:fs').Dirent[]} */
-  let entries = [];
-  try {
-    entries = await readdir(dir, { withFileTypes: true });
-  } catch {
-    return files;
-  }
-  for (const entry of entries) {
-    if (entry.isDirectory()) {
-      files.push(...(await collectAuthFiles(join(dir, entry.name), depth + 1)));
-    } else if (entry.name === 'auth.json' || entry.name === 'auth-state.json') {
-      files.push(join(dir, entry.name));
-    }
-  }
-  return files;
-}
 
 /** @param {string} authDir */
 async function readAuthRegion(authDir) {
@@ -269,8 +217,8 @@ async function loadAuthProfile() {
   const root = await resolveRuntimeRoot();
   const authDir = join(root, 'auth');
   const region = await readAuthRegion(authDir);
-  /** @type {{accessToken: string, expiresAtMs: number} | null} */
-  let best = null;
+  /** @type {any[]} */
+  const records = [];
   for (const file of await collectAuthFiles(authDir, 0)) {
     if (!file.endsWith('auth.json')) continue;
     /** @type {any} */
@@ -280,19 +228,16 @@ async function loadAuthProfile() {
     } catch {
       continue;
     }
-    const records = parsed && typeof parsed.records === 'object' && parsed.records ? parsed.records : {};
-    for (const value of Object.values(records)) {
-      if (!value || typeof value !== 'object') continue;
-      const accessToken = typeof (/** @type {any} */ (value).accessToken) === 'string'
-        ? /** @type {any} */ (value).accessToken
-        : '';
-      if (!accessToken) continue;
-      const expiresAtMs = numberValue(/** @type {any} */ (value).expiresAtMs);
-      if (!best || expiresAtMs > best.expiresAtMs) best = { accessToken, expiresAtMs };
+    const values = parsed && typeof parsed.records === 'object' && parsed.records ? parsed.records : {};
+    for (const value of Object.values(values)) {
+      if (value && typeof value === 'object') records.push(value);
     }
   }
-  if (!best) return null;
-  return { ...best, region };
+  // 只有明确写着「还没过期」的记录才算数：过期时间缺失或为 0 的记录
+  // 没法证明自己还有效，不拿它去请求账号接口。
+  const selected = selectAuthRecord(records, Date.now());
+  if (selected.status !== 'ok') return { status: selected.status, region };
+  return { status: 'ok', accessToken: selected.accessToken, expiresAtMs: selected.expiresAtMs, region };
 }
 
 /* ------------------------------------------------------------------ *
@@ -310,6 +255,8 @@ async function accountGet(base, token, path) {
     response = await fetch(base + path, {
       headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
       signal: AbortSignal.timeout(15000),
+      // 不跟随重定向：免得凭据被带到别的主机上。
+      redirect: 'error',
     });
   } catch {
     throw new ServiceError('account_unreachable', '无法连接 MiniMax 账号接口，请检查网络', 'Cannot reach the MiniMax account API, check your network');
@@ -328,10 +275,9 @@ async function accountGet(base, token, path) {
   const baseResp = json && typeof json === 'object' ? json.base_resp : null;
   if (baseResp && numberValue(baseResp.status_code) !== 0) {
     const statusCode = numberValue(baseResp.status_code);
-    if (statusCode === 1004) {
-      throw new ServiceError('auth_expired', 'MiniMax Code 登录状态已过期，请重新登录', 'Your MiniMax Code session has expired, please sign in again');
-    }
-    throw new ServiceError('account_error', baseResp.status_msg || `账号接口返回错误（${statusCode}）`, `The account API returned an error (${statusCode})`);
+    // 接口返回的 status_msg 不原样透出：文案由我们自己给，只保留状态码。
+    const text = accountErrorText(statusCode);
+    throw new ServiceError(statusCode === 1004 ? 'auth_expired' : 'account_error', text.zh, text.en);
   }
   return json;
 }
@@ -452,13 +398,17 @@ function parseAccountPayload(remains, usage, overview) {
 }
 
 /** @returns {Promise<{ok: boolean, code?: string, message?: string, quota?: any, usage?: any}>} */
-async function fetchAccount() {
-  const auth = await loadAuthProfile();
-  if (!auth) {
-    return { ok: false, code: 'no_auth', message: '未找到 MiniMax Code 的登录凭据，请先登录 MiniMax Code', messageEn: 'No MiniMax Code credentials found, please sign in to MiniMax Code first' };
+async function fetchAccount(enabled) {
+  // 开关关着的时候，连运行时根目录都不解析：宿主文件一个字节都不碰。
+  if (!enabled) {
+    return { ok: false, code: 'account_disabled', message: '未启用账号数据', messageEn: 'Account data is not enabled' };
   }
-  if (auth.expiresAtMs && auth.expiresAtMs <= Date.now() + 60_000) {
+  const auth = await loadAuthProfile();
+  if (auth.status === 'expired') {
     return { ok: false, code: 'auth_expired', message: 'MiniMax Code 登录状态已过期，请重新登录后重试', messageEn: 'Your MiniMax Code session has expired, please sign in again' };
+  }
+  if (auth.status !== 'ok') {
+    return { ok: false, code: 'no_auth', message: '未找到 MiniMax Code 的登录凭据，请先登录 MiniMax Code', messageEn: 'No MiniMax Code credentials found, please sign in to MiniMax Code first' };
   }
   const base = API_HOSTS[auth.region] || API_HOSTS.cn;
   try {
@@ -680,28 +630,16 @@ function calibrateFromCounter(state, now) {
  */
 function computeCounterSeries(samples, now, windowMinutes) {
   const minutes = normalizeTrendMinutes(windowMinutes);
-  const buckets = new Array(minutes).fill(0);
-  const empty = { ready: false, buckets, tokens10m: 0, tokens30m: 0, span10m: 0, span30m: 0 };
+  const empty = { ready: false, buckets: new Array(minutes).fill(0), tokens10m: 0, tokens30m: 0, span10m: 0, span30m: 0 };
   if (!Array.isArray(samples) || samples.length < 2) return empty;
-  let moved = false;
-  for (let index = 1; index < samples.length; index += 1) {
-    const from = samples[index - 1];
-    const to = samples[index];
-    if (from.date !== to.date) continue;
-    const delta = to.tokens - from.tokens;
-    const span = to.t - from.t;
-    if (delta <= 0 || span <= 0) continue;
-    // 增量只归到空档末尾：空档中间那些分钟没有任何上报，摊开等于凭空造出消耗
-    const effectiveFrom = Math.max(from.t, to.t - COUNTER_ATTRIBUTION_MAX_MS);
-    const effectiveSpan = to.t - effectiveFrom;
-    if (effectiveSpan <= 0) continue;
-    moved = true;
-    for (let bucket = 0; bucket < minutes; bucket += 1) {
-      const bucketStart = now - (minutes - bucket) * 60000;
-      const overlap = Math.min(to.t, bucketStart + 60000) - Math.max(effectiveFrom, bucketStart);
-      if (overlap > 0) buckets[bucket] += delta * (overlap / effectiveSpan);
-    }
-  }
+  const attributed = attributeBuckets(
+    samples.map((item) => ({ t: item.t, date: item.date, value: numberValue(item.tokens) })),
+    now,
+    minutes,
+    COUNTER_ATTRIBUTION_MAX_MS,
+  );
+  const moved = attributed.moved;
+  const buckets = attributed.buckets;
   if (!moved) return empty;
   const valueAt = (moment) => {
     let value = null;
@@ -920,23 +858,13 @@ function computeAccountRate(state, now, account, windowMinutes) {
   result.pctPerMinute = thirty.span > 0 ? thirty.points / thirty.span : 0;
   // 每分钟桶：把相邻采样之间的百分点增量按时间摊开
   const minutes = normalizeTrendMinutes(windowMinutes);
-  const buckets = new Array(minutes).fill(0);
-  for (let index = 1; index < samples.length; index += 1) {
-    const from = samples[index - 1];
-    const to = samples[index];
-    const points = to.used - from.used;
-    const span = to.t - from.t;
-    if (points <= 0 || span <= 0) continue;
-    // 与实时计数器同一口径：长空档里的百分点增量只归到空档末尾，其余分钟按 0 计
-    const effectiveFrom = Math.max(from.t, to.t - COUNTER_ATTRIBUTION_MAX_MS);
-    const effectiveSpan = to.t - effectiveFrom;
-    if (effectiveSpan <= 0) continue;
-    for (let bucket = 0; bucket < minutes; bucket += 1) {
-      const bucketStart = now - (minutes - bucket) * 60000;
-      const overlap = Math.min(to.t, bucketStart + 60000) - Math.max(effectiveFrom, bucketStart);
-      if (overlap > 0) buckets[bucket] += points * (overlap / effectiveSpan);
-    }
-  }
+  // 与实时计数器同一口径：长空档里的百分点增量只归到空档末尾，其余分钟按 0 计
+  const buckets = attributeBuckets(
+    samples.map((item) => ({ t: item.t, date: item.start, value: numberValue(item.used) })),
+    now,
+    minutes,
+    COUNTER_ATTRIBUTION_MAX_MS,
+  ).buckets;
   const estimatedBuckets = buckets.map((value) => value * scale);
   result.trendBuckets = estimatedBuckets;
   result.trendWindowMinutes = minutes;
@@ -973,6 +901,8 @@ function normalizeSettings(input) {
   const theme = THEME_CHOICES.includes(raw.theme) ? raw.theme : DEFAULT_SETTINGS.theme;
   const trendPeriod = normalizeTrendMinutes(raw.trendPeriod);
   const language = LANGUAGE_CHOICES.includes(raw.language) ? raw.language : DEFAULT_SETTINGS.language;
+  // 只有显式打开才算打开：默认是关的，宿主登录凭据默认不读。
+  const readAccountData = raw.readAccountData === true;
   const rawScale = Number(raw.scale);
   const scale = Number.isFinite(rawScale)
     ? Math.min(SCALE_MAX, Math.max(SCALE_MIN, Math.round(rawScale * 100) / 100))
@@ -994,7 +924,7 @@ function normalizeSettings(input) {
   const ringMetric = GAUGE_RING_CHOICES.includes(raw.ringMetric)
     ? raw.ringMetric
     : DEFAULT_SETTINGS.ringMetric;
-  return { metrics, refreshSeconds, theme, scale, trendPeriod, language, position, centerMetric, waterMetric, ringMetric };
+  return { metrics, refreshSeconds, theme, scale, trendPeriod, language, readAccountData, position, centerMetric, waterMetric, ringMetric };
 }
 
 /**
@@ -1285,16 +1215,19 @@ export async function start(context) {
       }
       if (method === 'GET' && path === '/api/state') {
         const now = Date.now();
+        // 设置要先读：账号数据开关决定这一轮要不要碰宿主文件。
+        const { settings } = await readSettings(context.dataDir);
         if (!cachedSnapshot || now - cachedAt > SNAPSHOT_TTL_MS) {
-          const account = await fetchAccount();
-          const { settings } = await readSettings(context.dataDir);
+          const account = await fetchAccount(settings.readAccountData);
           // 账号速率：额度窗口差分拿节奏，日累计增量拿量纲
           const rateState = await readAccountRateState(context.dataDir);
-          sampleAccountWindow(rateState, now, account);
-          sampleAccountCounter(rateState, now, account);
-          calibrateAccountRate(rateState, now, account);
+          if (account.ok) {
+            sampleAccountWindow(rateState, now, account);
+            sampleAccountCounter(rateState, now, account);
+            calibrateAccountRate(rateState, now, account);
+          }
           const accountRate = computeAccountRate(rateState, now, account, settings.trendPeriod);
-          await writeAccountRateState(context.dataDir, rateState);
+          if (account.ok) await writeAccountRateState(context.dataDir, rateState);
           cachedSnapshot = {
             updatedAt: now,
             settings,

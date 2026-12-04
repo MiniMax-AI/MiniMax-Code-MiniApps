@@ -1088,6 +1088,83 @@ html[data-mode='window'] .detail {
   padding: 8px 0;
 }
 
+/* 开关：账号数据默认关闭，这一项决定要不要读宿主文件 */
+.switch {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  width: 42px;
+  height: 24px;
+}
+
+.switch input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.switch__track {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: var(--mcode-bg-secondary);
+  border: 1px solid var(--mcode-border);
+  transition: background 150ms ease, border-color 150ms ease;
+}
+
+.switch__track::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--mcode-surface);
+  box-shadow: 0 1px 3px rgb(10 22 44 / 28%);
+  transition: transform 150ms ease;
+}
+
+.switch input:checked + .switch__track {
+  background: var(--mcode-accent);
+  border-color: transparent;
+}
+
+.switch input:checked + .switch__track::after {
+  transform: translateX(18px);
+}
+
+.switch input:focus-visible + .switch__track {
+  outline: 2px solid var(--mcode-accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .switch__track,
+  .switch__track::after {
+    transition: none;
+  }
+}
+
+/* 未启用账号数据：圆盘转灰，下面给一行提示 */
+.gauge.is-off {
+  filter: grayscale(0.85);
+  opacity: 0.62;
+}
+
+.gauge__off {
+  margin: 0;
+  max-width: 240px;
+  text-align: center;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--mcode-text-muted);
+}
+
 /* 下拉框：和其它设置项一样靠右，三行宽度一致 */
 .field__select {
   width: 220px;

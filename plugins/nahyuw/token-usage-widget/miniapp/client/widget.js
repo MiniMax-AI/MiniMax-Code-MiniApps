@@ -46,6 +46,7 @@ const elements = {
   gauge: document.getElementById('gaugeButton'),
   gaugeValue: document.getElementById('gaugeValue'),
   gaugeUnit: document.getElementById('gaugeUnit'),
+  gaugeOff: document.getElementById('gaugeOff'),
   trendArea: document.getElementById('gaugeTrendArea'),
   trendLine: document.getElementById('gaugeTrendLine'),
   gaugeArc: document.getElementById('gaugeArc'),
@@ -419,6 +420,15 @@ function render() {
   if (!snapshot) return;
   applyTheme(resolveTheme(state.settings.theme, state.hostTheme));
 
+  // 账号数据开关关着：圆盘转灰，下面给一行提示，其余部分照常渲染。
+  const account = snapshot.account || {};
+  const accountOff = account.code === 'account_disabled';
+  if (elements.gauge) elements.gauge.classList.toggle('is-off', accountOff);
+  if (elements.gaugeOff) {
+    elements.gaugeOff.hidden = !accountOff;
+    if (accountOff) elements.gaugeOff.textContent = t('widget.accountOff');
+  }
+
   const accountRate = snapshot.accountRate || {};
   // 窗口长度跟服务端给的桶数走：设置刚改完、页面还没轮询到时，
   // 至少文案和实际画出来的曲线是一致的。
@@ -431,9 +441,12 @@ function render() {
   const selection = gaugeSelection(snapshot, state.settings);
   applyGaugeColors(selection.water.ratio, selection.ring.urgency);
   renderGauge(selection, trendValues, trendLabel, trendWindow);
-  renderRows(snapshot);
+  if (!accountOff) renderRows(snapshot);
   renderSpark(snapshot);
   renderNote(snapshot);
+  if (accountOff && elements.gauge) {
+    elements.gauge.setAttribute('aria-label', t('gauge.ariaOff'));
+  }
 
   if (elements.detailStamp) {
     const updated = snapshot.updatedAt ? new Date(snapshot.updatedAt) : new Date();
