@@ -33,19 +33,21 @@ export function resolveBrowserExecutable({ existsSync = null, candidates = CHROM
   return null;
 }
 
+export const DEFAULT_LAUNCH_ARGS = Object.freeze(['--disable-blink-features=AutomationControlled']);
+
 /**
  * 启动器：launch({ userDataDir, headless, url }) -> 持久化上下文（含 cookies()/close()/newPage()）。
  * playwright-core 从随包 vendor 目录加载，不依赖全局安装。
  */
 export function createPlaywrightLauncher({
-  executablePath = null, viewport = { width: 1280, height: 800 }, requireImpl = null,
+  executablePath = null, viewport = { width: 1280, height: 800 }, requireImpl = null, platform = process.platform,
 } = {}) {
   const req = requireImpl || createRequire(import.meta.url);
   let chromium = null;
   return {
     executablePath,
     async launch({ userDataDir, headless = false, url = '' } = {}) {
-      const platformError = platformSupportError();
+      const platformError = platformSupportError(platform);
       if (platformError) {
         const err = new Error(platformError);
         err.code = 'BROWSER_NOT_FOUND';
@@ -61,7 +63,7 @@ export function createPlaywrightLauncher({
       const context = await chromium.launchPersistentContext(userDataDir, {
         executablePath: exe,
         headless: Boolean(headless),
-        args: ['--no-sandbox', '--disable-blink-features=AutomationControlled'],
+        args: [...DEFAULT_LAUNCH_ARGS],
         viewport,
       });
       if (url) {
