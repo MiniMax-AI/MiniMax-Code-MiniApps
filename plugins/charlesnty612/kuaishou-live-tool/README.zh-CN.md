@@ -21,8 +21,9 @@
 - 本包声明 `engines.mcode: ">=3.1.20"`；请使用不低于该版本的客户端。
 - 已验收的客户端表现：七个导航分页及其标题、浅色主题（白卡片 / 深色侧栏 / 紫色强调）、
   十个原板块均存在、分页切换机制。门禁检查通过：`node scripts/test-all.mjs` / `npm test`
-  （81 个测试文件、1,091 项断言、6 项结构检查），并在 Windows 本机完成了开启默认沙箱
-  （不传 `--no-sandbox`）的 Chrome/Edge 无头启动冒烟验证。
+  （81 个测试文件、1,093 项断言、6 项结构检查），其中包含对随包 `playwright-core`
+  实际拉起的进程 `argv`（默认有头与无头模式）的校验，确认不含 `--no-sandbox`，并在
+  Windows 本机完成了显式开启 `chromiumSandbox: true` 的 Chrome/Edge 无头启动冒烟验证。
 - 未做视觉验证：声明窗口 1180x820 下的左侧竖排导航。验收所用聊天内浏览器视口固定为
   584px，侧栏折叠为顶部横条；未取到真实宽窗口截图。>=681px 的侧栏布局仅有 CSS 源码依据。
 
@@ -35,9 +36,12 @@
   为首次打开后台时创建的账号专属浏览器 profile。
 - 网络主机：`login.kwaixiaodian.com`、`cps.kwaixiaodian.com`、`zs.kwaixiaodian.com`，
   以及商家直播页面用到的快手直播助手网关。不访问其他网络目标，不向作者上传数据。
-- 启动的进程：本机 Chrome 或 Edge，经随包 `playwright-core` 以持久化 profile 启动，参数以数组
-  传入（`['--disable-blink-features=AutomationControlled']`），不经过 shell，且保持 Chromium
-  原生沙箱开启（不传 `--no-sandbox`）。浏览器驱动已随包内置，无需全局 npm 安装。
+- 启动的进程：本机 Chrome 或 Edge，经随包 `playwright-core`（`chromium.launchPersistentContext`）
+  以持久化 profile（`--user-data-dir`）启动，显式传入 `chromiumSandbox: true` 与一方附加参数
+  `['--disable-blink-features=AutomationControlled']`（会与 `playwright-core` 内置的标准
+  Chromium 启动参数合并，无头模式另附 `--headless`），参数直接以数组传入进程、不经过 shell。
+  因已显式开启 `chromiumSandbox: true`，实际生成的浏览器进程参数中不会附加 `--no-sandbox`，
+  保持 Chromium 原生沙箱开启。浏览器驱动已随包内置，无需全局 npm 安装。
 - Agent 轮次：未声明 Agent 权限，业务代码也未调用 Agent API；本 Mini App 不会发起 Agent 轮次。
 - 读取的会话：无。调用的 Connector/工具：无。麦克风、摄像头、通知：无。读取宿主导航：无。
 - 处理的文件类型：`.json`（通过页面内 cookie 导入解析，未声明宿主 `fileHandlers`）。运行状态只存

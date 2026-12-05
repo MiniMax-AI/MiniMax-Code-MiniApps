@@ -63,6 +63,7 @@ export function createPlaywrightLauncher({
       const context = await chromium.launchPersistentContext(userDataDir, {
         executablePath: exe,
         headless: Boolean(headless),
+        chromiumSandbox: true,
         args: [...DEFAULT_LAUNCH_ARGS],
         viewport,
       });
