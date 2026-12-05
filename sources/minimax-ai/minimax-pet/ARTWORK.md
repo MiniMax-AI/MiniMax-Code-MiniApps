@@ -66,8 +66,6 @@ The art was made in November 2026 using the contributor’s three-view character
 
 The artwork validator checks all 73 cells, and the service smoke test checks that the pet appears in the bundled catalog and its atlas is served. The same atlas was imported, selected and displayed in MiniMax Pet’s detached desktop window using MiniMax Code 3.1.19.232 on Windows.
 
-No externally sourced pet spritesheet is included. User-imported artwork is not part of this distribution and keeps its own license.
-
 ## Chao Yin activity sheet
 
 `miniapp/client/pets/chao-yin-activity.png` extends the Chao Yin artwork contributed by hhw247485038. The regular atlas still supplies her base actions and gaze poses. The transparent activity sheet is 2304 × 2288 pixels with twelve 192 × 208 cells per row. From the top, the rows are thinking, glancing at the screen, typing, drinking coffee, dozing off, adjusting her glasses on completion, dangling when picked up, breathing asleep, stretching, listening to her headphones, and waking with a start.
@@ -81,3 +79,13 @@ ImageGen supplied the dangling pose for the held row, with loose arms and bent l
 The sleeping row applies a small breathing motion to the original closed-eye pose. The stretch, headphones, and startled wake rows use ImageGen key poses referenced to the existing standing and sleeping frames. The key poses share the existing foot baseline and character scale, with interpolated frames between them.
 
 The coffee row adds two puffs of breath over the mug before the original sip. The stretch row adds a longer overhead reach, a yawn and the release. The headphones action loops its nod frames between the raise and lower gestures.
+
+## MiniMax娘 · 甶丶 (`octopus-minimax-fuzhu`)
+
+MiniMax娘 · 甶丶 (`octopus-minimax-fuzhu`) is an optional chibi fantasy diva octopus girl with strawberry-pink to coral-orange twin buns, charcoal-black ribbons, a five-peak waveform hair clip, a black-and-white corset dress with a sunset-starry gold-trimmed capelet, and six coral-pink tentacles. This MiniMax-inspired fan character was contributed by [fuzhu-ai-chan](https://github.com/fuzhu-ai-chan) (`@甶丶`), not an official MiniMax character or an additional plugin. Copyright (c) 2026 甶丶 (fuzhu-ai-chan). This pet spritesheet atlas is distributed under the [MIT License](LICENSE) (separately from the contributor's broader fan character art library).
+
+The artwork was created in December 2026 using the contributor's original fantasy MiniMax-chan character art as a visual reference with OpenAI ImageGen to generate a standalone base sprite and per-track pose and gaze grids on transparent backgrounds. A local Python/Pillow/NumPy script cleaned low-alpha background haze, sliced every frame, scaled sprites to a shared standing height, aligned feet to a consistent baseline (retaining jump squash-and-stretch lift and running bounce), mirrored the right-facing run into the left-facing run, and assembled the static, non-interlaced 8-bit RGBA 1536 × 2288 PNG (57 animation frames and 16 look directions). Model generation is not deterministic, so the committed PNG is the distributable source of truth; reference character portraits and intermediate renders are omitted from the package.
+
+The packaged artwork validator checks all 73 cells (0 warnings), and the service smoke test checks that the pet is listed in the bundled catalog and served with its exact bytes. The same atlas was imported, selected and exercised in MiniMax Pet's detached desktop window using MiniMax Code 3.1.22 on Windows 11 (macOS and Linux desktop windows were not tested).
+
+No externally sourced pet spritesheet is included. User-imported artwork is not part of this distribution and keeps its own license.
