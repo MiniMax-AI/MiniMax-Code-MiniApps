@@ -608,6 +608,10 @@ async function ask(req, res, dir) {
     onDelta: (d) => send({ delta: d }),
     // 它去查资料了：告诉页面在查什么；之前说的话作废，回答以查完之后的为准
     onStatus: (s) => send({ status: s, reset: true }),
+    // 等待期间页面要看得见进展：这一轮用什么模型、每一步工具开始和结束、排队排第几
+    onTurn: (model) => send({ turn: { model: modelName(model) } }),
+    onStep: (s) => send({ step: s }),
+    onQueue: (position) => send({ queue: { position } }),
   });
   const r = await run.done;
   settled = true;
@@ -658,6 +662,9 @@ function runAgent(opts) {
   const { context } = env;
   const onDelta = typeof opts.onDelta === 'function' ? opts.onDelta : () => {};
   const onStatus = typeof opts.onStatus === 'function' ? opts.onStatus : () => {};
+  const onTurn = typeof opts.onTurn === 'function' ? opts.onTurn : () => {};
+  const onStep = typeof opts.onStep === 'function' ? opts.onStep : () => {};
+  const onQueue = typeof opts.onQueue === 'function' ? opts.onQueue : () => {};
   let text = '';
   const controller = new AbortController();
   const onAbort = () => controller.abort();
@@ -690,9 +697,19 @@ function runAgent(opts) {
         deltas++;
         onDelta(event.text);
         return;
+      case 'turn.started':
+        onTurn(event.model);
+        return;
+      case 'run.queued':
+        onQueue(Number(event.position) || 0);
+        return;
       case 'tool.started':
         // 它开始用工具了：告诉页面在做什么，之前说的话作废
         onStatus(toolStatus(event.name));
+        onStep({ name: String(event.name ?? ''), label: toolStatus(event.name), state: 'start' });
+        return;
+      case 'tool.finished':
+        onStep({ name: String(event.name ?? ''), label: toolStatus(event.name), state: event.ok === false ? 'fail' : 'done' });
         return;
       case 'permission.requested':
         decidePermission(event, opts);
