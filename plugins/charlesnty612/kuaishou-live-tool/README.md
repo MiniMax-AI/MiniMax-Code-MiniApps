@@ -25,7 +25,9 @@ browser. Credentials are stored only in the local data directory.
 - The package declares `engines.mcode: ">=3.1.20"`; use a client at or above that version.
 - Client acceptance exercised: the seven navigation pages and their titles, the light theme
   (white cards, dark sidebar, purple accents), presence of all ten original sections, and the
-  page-switching mechanism. Gate checks passed: 55 unit/contract tests and 6 structure checks (61 total).
+  page-switching mechanism. Gate checks passed: `node scripts/test-all.mjs` / `npm test`
+  (81 test files, 1,091 assertions, 6 structure checks), plus a local Windows headless Chrome/Edge
+  launch smoke test with Chromium's default sandbox enabled (no `--no-sandbox`).
 - Not visually verified: the left sidebar in the declared 1180x820 desktop window. The in-chat
   browser used for acceptance has a fixed 584px viewport, which collapses the sidebar into a top
   bar; a real wide-window screenshot was not obtained. The sidebar layout at >=681px is supported
@@ -33,21 +35,26 @@ browser. Credentials are stored only in the local data directory.
 
 ## Data & access
 
-- Files read/written: under the Host-provided `dataDir` (or `.local-data` when started standalone):
+- Files read/written: under the Host-provided `dataDir` (or `<pluginRoot>/.local-data` only when
+  started standalone; no environment variable can redirect the data root outside it):
   `state.json`, `stats.json`, `catalog.json`, `collection.json`, `reply.json`, `jobs.log`,
-  `logs/`, `secrets/`, `auth-profiles/`. Login cookies are written to `secrets/` in plaintext
-  with restrictive file permissions; the README for the source project documents this tradeoff.
+  `logs/`, `secrets/`, `auth-profiles/`, `backend-profiles/`. Login cookies are written to
+  `secrets/` in plaintext with restrictive file permissions; `backend-profiles/` holds per-account
+  browser profiles created on first console open.
 - Network hosts: `login.kwaixiaodian.com`, `cps.kwaixiaodian.com`, `zs.kwaixiaodian.com`, and
   the Kuaishou livestream assistant gateways used by the seller-live pages. No other network
   destination is contacted; no data is uploaded to the author.
 - Spawned processes: the local Chrome or Edge browser, launched through the vendored
-  `playwright-core` with a persistent profile. The bundled browser driver is included in the
+  `playwright-core` with a persistent profile using argument array
+  `['--disable-blink-features=AutomationControlled']` (no shell). Chromium's standard sandbox
+  remains enabled (`--no-sandbox` is not passed). The bundled browser driver is included in the
   payload; no global npm install is required.
 - Agent turns: no Agent permission is declared and the business code does not call the Agent
   API; no Agent turn is started by this Mini App.
 - Conversations read: none. Tools/Connectors called: none. Microphone, camera, notifications:
   none. Host navigation read: none.
-- File extensions handled: `.json` (cookie import). Runtime state is stored only in the local
-  data directory; cookies never enter exportable logs or responses.
+- File extensions handled: `.json` (parsed via in-page cookie import; no Host `fileHandlers` are
+  declared). Runtime state is stored only in the local data directory; cookies never enter
+  exportable logs or responses.
 
 See [README.zh-CN.md](README.zh-CN.md) for the Chinese version.

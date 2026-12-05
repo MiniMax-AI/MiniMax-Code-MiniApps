@@ -4,15 +4,14 @@ import path from 'node:path';
 
 /**
  * 数据根目录的优先级：
- *   1) 显式环境变量（本地联调/回归用，避免污染真实数据）；
- *   2) 宿主分配的 dataDir（正常运行时由运行时传入）；
- *   3) 插件目录下的 .local-data（独立启动服务时的兜底）。
- * 三条都不产生网络访问，也不写插件目录之外的路径。
+ *   1) 宿主分配的 dataDir（正常运行时由运行时传入）；
+ *   2) 插件目录下的 .local-data（独立启动服务时的兜底）。
+ * 不接受任何环境变量覆盖路径，确保所有数据始终留在宿主 dataDir 或插件 .local-data 内，
+ * 也不产生网络访问。
  */
 export function resolveDataDir({ dataDir, pluginRoot } = {}) {
-  const fromEnv = String(process.env.KUAISHOU_LIVE_TOOL_DATA_DIR || '').trim();
-  if (fromEnv) return path.resolve(fromEnv);
-  if (dataDir) return path.resolve(String(dataDir));
+  const hostDir = String(dataDir || '').trim();
+  if (hostDir) return path.resolve(hostDir);
   return path.join(path.resolve(String(pluginRoot || process.cwd())), '.local-data');
 }
 

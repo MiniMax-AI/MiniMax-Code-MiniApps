@@ -20,23 +20,27 @@
 - MiniMax Code 3.1.23，Microsoft Windows 11 专业版（build 26200）x64。
 - 本包声明 `engines.mcode: ">=3.1.20"`；请使用不低于该版本的客户端。
 - 已验收的客户端表现：七个导航分页及其标题、浅色主题（白卡片 / 深色侧栏 / 紫色强调）、
-  十个原板块均存在、分页切换机制。门禁检查通过：55 项单元/契约测试 + 6 项结构检查（共 61 项）。
+  十个原板块均存在、分页切换机制。门禁检查通过：`node scripts/test-all.mjs` / `npm test`
+  （81 个测试文件、1,091 项断言、6 项结构检查），并在 Windows 本机完成了开启默认沙箱
+  （不传 `--no-sandbox`）的 Chrome/Edge 无头启动冒烟验证。
 - 未做视觉验证：声明窗口 1180x820 下的左侧竖排导航。验收所用聊天内浏览器视口固定为
   584px，侧栏折叠为顶部横条；未取到真实宽窗口截图。>=681px 的侧栏布局仅有 CSS 源码依据。
 
 ## 数据与访问
 
-- 读写文件：在宿主提供的 `dataDir`（独立启动时为 `.local-data`）下：
-  `state.json`、`stats.json`、`catalog.json`、`collection.json`、`reply.json`、`jobs.log`、
-  `logs/`、`secrets/`、`auth-profiles/`。登录 cookie 以明文写入 `secrets/` 并收紧文件权限，
-  源项目 README 说明了这一取舍。
+- 读写文件：在宿主提供的 `dataDir`（仅独立启动时回退到 `<pluginRoot>/.local-data`；不支持任何
+  环境变量把数据根目录重定向到其外部）下：`state.json`、`stats.json`、`catalog.json`、
+  `collection.json`、`reply.json`、`jobs.log`、`logs/`、`secrets/`、`auth-profiles/`、
+  `backend-profiles/`。登录 cookie 以明文写入 `secrets/` 并收紧文件权限；`backend-profiles/`
+  为首次打开后台时创建的账号专属浏览器 profile。
 - 网络主机：`login.kwaixiaodian.com`、`cps.kwaixiaodian.com`、`zs.kwaixiaodian.com`，
   以及商家直播页面用到的快手直播助手网关。不访问其他网络目标，不向作者上传数据。
-- 启动的进程：本机 Chrome 或 Edge，经随包 `playwright-core` 以持久化 profile 启动。
-  浏览器驱动已随包内置，无需全局 npm 安装。
+- 启动的进程：本机 Chrome 或 Edge，经随包 `playwright-core` 以持久化 profile 启动，参数以数组
+  传入（`['--disable-blink-features=AutomationControlled']`），不经过 shell，且保持 Chromium
+  原生沙箱开启（不传 `--no-sandbox`）。浏览器驱动已随包内置，无需全局 npm 安装。
 - Agent 轮次：未声明 Agent 权限，业务代码也未调用 Agent API；本 Mini App 不会发起 Agent 轮次。
 - 读取的会话：无。调用的 Connector/工具：无。麦克风、摄像头、通知：无。读取宿主导航：无。
-- 处理的文件类型：`.json`（cookie 导入）。运行状态只存于本机数据目录；cookie 不进入
-  可导出的日志或响应。
+- 处理的文件类型：`.json`（通过页面内 cookie 导入解析，未声明宿主 `fileHandlers`）。运行状态只存
+  于本机数据目录；cookie 不进入可导出的日志或响应。
 
 [English README](README.md)
