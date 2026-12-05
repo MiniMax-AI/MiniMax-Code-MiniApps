@@ -1,0 +1,89 @@
+# Vibe Learning
+
+Ask one question. The AI explains it while drawing a diagram for you.
+
+Vibe Learning is a Mini App for MiniMax Code. It runs entirely on your own machine and uses your own
+MiniMax Code account and quota. Nothing is sent to a third-party service by the Mini App itself.
+
+## What it does
+
+- **Home** — write one sentence about what you want to understand. It creates a learning project.
+- **Background research** — while the first answer is being written, the Agent looks the topic up and
+  prepares a title, a scope, a briefing document, and a few questions you could ask next. The page
+  picks the new title up without a reload.
+- **Learning page** — every answer is prose plus a diagram the Agent drew itself as SVG. A diagram
+  that describes a sequence lights up one step per page, and the sentence for each step is written
+  next to it.
+- **Ask about a passage** — select a passage you did not get, press **Ask AI**, and the follow-up
+  answer arrives in a narrow note card attached to that passage. You can keep asking in the card.
+- **Retell** — open the retell icon on an answer and say the model back in your own words. The Agent
+  draws the model you described, compares it with the correct one, and corrects it. Corrected
+  diagrams can be collected under **Mental models** on the home page.
+- **Local only** — your questions, answers, and saved material stay in this machine's Mini App data
+  directory.
+
+The interface and the answer format are Chinese.
+
+## Install and open
+
+1. Install the plugin from the Mini App list in MiniMax Code.
+2. Open it from the plugin list, or ask the Agent to open Vibe Learning.
+3. On the home page, write what you want to learn and press **Start**. The learning page starts
+   answering on its own.
+
+Answers take a while — the Agent thinks at length before it writes, and the page shows a timer while
+it does.
+
+## Ported from Vibe Learning
+
+This Mini App is a port of [Vibe Learning](https://github.com/Tasihi89/vibe-learning) by Tasihi89,
+MIT licensed. The original is a standalone macOS app that drives `claude -p`. This port keeps the
+interface, the answer format, the diagram rules, and the on-disk data format, and replaces that one
+seam with the MiniMax Code Agent (`context.agent.run`).
+
+The original's MIT license is kept at
+[`miniapp/client/LICENSE-vibe-learning-MIT.txt`](miniapp/client/LICENSE-vibe-learning-MIT.txt). The
+bundled browser libraries (`marked`, `DOMPurify`, `KaTeX`) keep their own licenses under
+[`miniapp/client/vendor/`](miniapp/client/vendor/).
+
+## Tested environment
+
+- MiniMax Code 3.1.23 (build 3.1.23.238) on macOS 27.3 (Apple Silicon, arm64). The manifest
+  requires `>=3.1.20`, because the package uses the `permissions` manifest field and
+  `context.agent`.
+- Node.js 24.16.0 was used to exercise the Node runtime locally.
+- Client acceptance covered: the home page (empty and with projects), creating a project from the
+  home page, the background topic-preparation round trip, a full answer with a diagram, paging
+  through a stepped diagram, selecting a passage and asking about it in a note card, cancelling an
+  answer in flight, and the data surviving a runtime restart.
+- Not verified: the Agent-driven questionnaire path (the Mini App skips such a questionnaire so a
+  turn cannot hang), the retell flow, and a live tool-approval round trip — this Host's permission
+  mode approves tools on its own, so no request was raised during the session. The approval card's
+  layout was checked in the real page, and the request/decision round trip was checked against the
+  Node service directly.
+
+## Data & access
+
+- **Files written** — everything under the Host-provided Mini App data directory
+  (`<plugin data dir>/projects/<project>/`): `topic.json`, `data/qa/<id>.json`, `files/` for material
+  the Agent saved, plus `settings.json` and `profile.json` at the data directory root. A deleted
+  project is moved to `_deleted/` instead of being erased.
+- **Files read** — the Mini App's own bundled assets, and the files inside the current project
+  folder. The Agent may read the paths a topic lists as its sources.
+- **Network** — the Mini App makes no outbound request of its own. The Agent may use the Host's own
+  web search and web fetch tools when it researches a topic; those requests go through the Host.
+- **Spawned processes** — none. The Node entry is a single `node:http` server.
+- **Agent turns** — one Agent turn per question, each in a fresh Agent session, plus one background
+  turn per new project that prepares the topic.
+- **Conversations read** — none. The package declares no session access.
+- **Tools called** — `context.agent.run`, `context.agent.answer` (only to skip a questionnaire the
+  Agent raised), and `context.agent.reply` (to answer a tool-permission request).
+- **Microphone, camera, notifications** — not used.
+- **Host navigation read** — not used.
+- **Browser storage** — `localStorage` keeps per-project view state only.
+- **Permission handling** — every tool-permission request the Host raises is shown in the page as a
+  card with the tool, the reason, and the arguments. The Mini App sends `allowOnce` only after the
+  user presses **Allow once**, and sends `deny` when the user presses **Deny**; nothing is approved
+  automatically. A request nobody answers within 15 minutes is denied so that a turn cannot hang.
+  When the Host's global permission mode approves tools on its own, no request is raised and the
+  user is not asked.
