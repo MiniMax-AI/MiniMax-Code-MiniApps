@@ -52,8 +52,8 @@ uses that skill's report format. The interface is in Chinese and English: the la
 
 Copy this directory, including the hidden `.minimax-plugin/`, into the MiniMax Code plugins
 directory as `repo-xray/` (`~/.minimax/plugins/repo-xray/` by default; see the root README's Install
-section). Restart MiniMax Code, then open the Mini App listed as 仓库透视 (the page itself is titled
-"Repo X-Ray") from the right panel, or ask the Agent to open Repo X-Ray.
+section). Restart MiniMax Code, then open the Mini App listed as 仓库透视 Repo X-Ray (the page itself
+is titled "Repo X-Ray") from the right panel, or ask the Agent to open Repo X-Ray.
 
 ## Tested environment
 
