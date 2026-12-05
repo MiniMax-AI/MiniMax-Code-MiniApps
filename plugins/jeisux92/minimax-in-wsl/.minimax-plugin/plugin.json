@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "name": "minimax-in-wsl",
+  "displayName": "MiniMax in WSL",
+  "version": "1.0.0",
+  "description": "Run the MiniMax Code agent inside WSL and stream every turn into a chat workspace.",
+  "author": "jeisux92",
+  "icon": "icon.png",
+  "category": "Code",
+  "exampleQueries": [
+    "Open MiniMax in WSL and start a task in a project directory."
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
