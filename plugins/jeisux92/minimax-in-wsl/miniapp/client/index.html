@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>MiniMax in WSL</title>
+    <link rel="stylesheet" href="/chat/styles.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="app-header">
+        <div class="brand">
+          <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <rect x="2.5" y="4" width="19" height="16" rx="3" />
+            <path d="M7 9.5h10M7 13h6" />
+          </svg>
+          <div class="brand-text">
+            <h1>MiniMax in WSL</h1>
+            <p id="subtitle">Connecting to WSL…</p>
+          </div>
+        </div>
+        <div class="header-status">
+          <ul class="pills" id="status-pills" aria-label="Environment status"></ul>
+          <button type="button" class="btn btn-secondary" id="refresh">Refresh</button>
+        </div>
+      </header>
+
+      <div class="app-body">
+        <nav class="sidebar" aria-label="Workspace and setup">
+          <section class="panel">
+            <h2>Workspace</h2>
+            <div class="field">
+              <label for="distro">WSL distro</label>
+              <select id="distro"></select>
+            </div>
+            <div class="field">
+              <label for="workspace">Directory</label>
+              <select id="workspace"></select>
+            </div>
+            <div class="field">
+              <label for="permission">Permissions</label>
+              <select id="permission">
+                <option value="smart">Smart — decide each action</option>
+                <option value="full">Full access — approve automatically</option>
+                <option value="off">Read only — no changes</option>
+              </select>
+            </div>
+            <p class="hint" id="workspace-hint"></p>
+          </section>
+
+          <section class="panel" id="setup-panel">
+            <h2>Setup</h2>
+            <p class="panel-status" id="setup-status">Checking the CLI…</p>
+            <div class="setup-actions" id="setup-actions"></div>
+            <div class="auth-box" id="auth-box" hidden>
+              <p class="auth-code-label">Authorization code</p>
+              <p class="auth-code" id="auth-code"></p>
+              <a
+                class="btn btn-primary btn-wrap"
+                id="auth-link"
+                href="#"
+                target="_blank"
+                rel="noreferrer noopener"
+                >Open the sign-in page</a
+              >
+            </div>
+            <pre class="log" id="setup-log" role="log" aria-label="Setup output" hidden></pre>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head">
+              <h2>Turns</h2>
+              <button type="button" class="btn btn-text" id="new-chat">New chat</button>
+            </div>
+            <ul class="turn-list" id="turn-list"></ul>
+          </section>
+        </nav>
+
+        <main class="chat">
+          <div class="transcript" id="transcript" role="log" aria-live="polite" aria-label="Conversation">
+            <div class="empty" id="empty-state">
+              <h2>Run MiniMax Code inside WSL</h2>
+              <p>
+                Pick a directory, then describe a task. Every message starts a real
+                <code>mcode exec</code> run inside the selected distro.
+              </p>
+            </div>
+          </div>
+
+          <form class="composer" id="composer">
+            <label class="sr-only" for="prompt">Message to MiniMax Code</label>
+            <textarea
+              id="prompt"
+              rows="3"
+              placeholder="Describe the task for MiniMax Code…"
+              autocomplete="off"
+              spellcheck="false"
+            ></textarea>
+            <div class="composer-bar">
+              <p class="hint" id="composer-hint"></p>
+              <div class="composer-buttons">
+                <button type="button" class="btn btn-danger" id="stop" hidden>Stop</button>
+                <button type="submit" class="btn btn-primary" id="send">Send</button>
+              </div>
+            </div>
+          </form>
+        </main>
+      </div>
+    </div>
+
+    <script type="module" src="/chat/app.js"></script>
+  </body>
+</html>

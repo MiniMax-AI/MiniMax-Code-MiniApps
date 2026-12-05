@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "artifacts": {
+    "client": [
+      "./miniapp/client"
+    ],
+    "node": [
+      "./miniapp/node"
+    ]
+  },
+  "runtime": {
+    "kind": "process",
+    "entry": "./miniapp/node/server.mjs",
+    "lifecycle": "on-demand"
+  },
+  "surface": {
+    "path": "/chat",
+    "window": {
+      "width": 1120,
+      "height": 780,
+      "minWidth": 640,
+      "minHeight": 480,
+      "resizable": true
+    }
+  },
+  "mcpEndpoints": []
+}
