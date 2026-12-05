@@ -1,0 +1,15 @@
+{
+  "type": "module",
+  "scripts": {
+    "lint": "node tools/lint.mjs",
+    "test": "node tools/vendor.mjs && node tools/verify_world.mjs",
+    "vendor": "node tools/vendor.mjs"
+  },
+  "mcode": {
+    "schemaVersion": 2,
+    "miniApp": "./miniapp/miniapp.json"
+  },
+  "devDependencies": {
+    "three": "^0.187.0"
+  }
+}
