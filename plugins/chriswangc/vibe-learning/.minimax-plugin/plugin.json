@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "vibe-learning",
+  "displayName": "Vibe Learning",
+  "version": "1.0.0",
+  "description": "问一句，AI 边讲边画一张图讲给你听。用你自己的 MiniMax Code 跑，学习记录只存在这台电脑上。用户说「打开 Vibe Learning」「我想学 X」时，先把这个 Mini App 打开，让他在首页写下想学的东西；问题在页面里问，答案留在页面里。（移植自 MIT 协议的开源项目 Tasihi89/vibe-learning）",
+  "author": "Chriswangc",
+  "icon": "icon.png",
+  "category": "Other",
+  "exampleQueries": [
+    "打开 Vibe Learning",
+    "我想学 Transformer 是什么",
+    "Vibe Learning 怎么用"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
