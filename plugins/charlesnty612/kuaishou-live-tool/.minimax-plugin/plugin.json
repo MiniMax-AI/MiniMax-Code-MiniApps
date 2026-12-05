@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "kuaishou-live-tool",
+  "displayName": "快手直播助手",
+  "version": "0.2.0",
+  "description": "快手直播中控助手：扫码授权、登录态校验、单账号单任务、选品（关键词搜索/链接导入/本地库/固定商品区）、登录失效自动停线与本地日志统计。任务仅在 Mini App 运行期间执行。仅支持 Windows。",
+  "author": "charlesnty612",
+  "icon": "icon.png",
+  "category": "Business",
+  "exampleQueries": [
+    "打开快手直播助手",
+    "帮我接入快手直播账号并看登录状态",
+    "搜一批保温杯加进本地商品库"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
