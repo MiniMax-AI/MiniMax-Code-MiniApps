@@ -26,8 +26,10 @@ browser. Credentials are stored only in the local data directory.
 - Client acceptance exercised: the seven navigation pages and their titles, the light theme
   (white cards, dark sidebar, purple accents), presence of all ten original sections, and the
   page-switching mechanism. Gate checks passed: `node scripts/test-all.mjs` / `npm test`
-  (81 test files, 1,091 assertions, 6 structure checks), plus a local Windows headless Chrome/Edge
-  launch smoke test with Chromium's default sandbox enabled (no `--no-sandbox`).
+  (81 test files, 1,093 assertions, 6 structure checks), including tests that inspect the actual
+  process `argv` spawned by vendored `playwright-core` (default headed and headless) to verify
+  `--no-sandbox` is absent, plus a real Windows headless Chrome/Edge launch smoke test with
+  `chromiumSandbox: true`.
 - Not visually verified: the left sidebar in the declared 1180x820 desktop window. The in-chat
   browser used for acceptance has a fixed 584px viewport, which collapses the sidebar into a top
   bar; a real wide-window screenshot was not obtained. The sidebar layout at >=681px is supported
@@ -45,10 +47,13 @@ browser. Credentials are stored only in the local data directory.
   the Kuaishou livestream assistant gateways used by the seller-live pages. No other network
   destination is contacted; no data is uploaded to the author.
 - Spawned processes: the local Chrome or Edge browser, launched through the vendored
-  `playwright-core` with a persistent profile using argument array
-  `['--disable-blink-features=AutomationControlled']` (no shell). Chromium's standard sandbox
-  remains enabled (`--no-sandbox` is not passed). The bundled browser driver is included in the
-  payload; no global npm install is required.
+  `playwright-core` (`chromium.launchPersistentContext`) with a persistent profile
+  (`--user-data-dir`), `chromiumSandbox: true`, and first-party extra arguments
+  `['--disable-blink-features=AutomationControlled']` (merged with `playwright-core`'s standard
+  Chromium launch flags, plus `--headless` when headless), passed directly as an argv array
+  without a shell. With `chromiumSandbox: true`, `--no-sandbox` is not appended to the spawned
+  browser process arguments and Chromium's standard sandbox remains enabled. The bundled browser
+  driver is included in the payload; no global npm install is required.
 - Agent turns: no Agent permission is declared and the business code does not call the Agent
   API; no Agent turn is started by this Mini App.
 - Conversations read: none. Tools/Connectors called: none. Microphone, camera, notifications:
