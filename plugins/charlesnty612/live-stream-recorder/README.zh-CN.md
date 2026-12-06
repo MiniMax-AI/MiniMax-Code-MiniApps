@@ -4,7 +4,7 @@
 
 原生 MiniMax Code Mini App，把录制引擎变成桌面式工作台：在聊天客户端里监控多个直播房间、录制并保存弹幕、回看与切片、备份短视频、管理转播任务。
 
-本包**只是客户端/工作台**，不捆绑录制引擎。你需要自备录制引擎可执行文件（sidecar 模式），或指向一个正在运行的引擎服务（remote 模式）。没有引擎时页面照常打开并显示 `engine not ready` 状态，不会崩溃。
+本包**只是客户端/工作台**，不捆绑录制引擎。首次使用时应用会检测本机是否已有引擎；没有则弹窗询问是否下载，你同意后才从本项目自己的 GitHub Release 下载固定版本。没有引擎时页面照常打开并显示 `engine not ready` 状态，不会崩溃。
 
 ## 安装与打开
 
@@ -14,10 +14,13 @@
 
 ## 引擎配置
 
-在**设置**页选择两种模式之一：
+引擎按需安装，不随包分发：
 
-- **Sidecar（默认）**：把 `binaryPath` 指向你的录制引擎可执行文件，或把引擎可执行文件按原文件名放到 `<context.dataDir>/bin/`，或加入 `PATH`。应用会以 server 模式拉起引擎并传入 `-b 127.0.0.1 -p <空闲端口> --no-fleet --shutdown-on-stdin-eof`（旧版降级为 `--relay-listen 127.0.0.1:0`），并通过回环地址代理界面。
-- **Remote**：把 `remote.baseUrl` 设为正在运行的引擎服务的 `http(s)` 地址，认证可选 无 / Cookie / Bearer Token。链路本地与云元数据地址会被拒绝。
+- 首次使用时应用会检测本机是否已有引擎；没有则弹窗询问是否下载。在你选择之前不会发起任何下载。
+- 你同意后，应用通过 HTTPS 从本项目的 GitHub Release 下载固定版本 `engine-v1.1.3`，安装前用固定 SHA-256 校验和验证。下载仅提供 Windows x64 版本。
+- 设置页的引擎面板显示当前引擎状态，并提供 **下载引擎**（未安装时）、**重新下载**（带二次确认对话框，会先备份现有引擎）、**取消下载**（下载中或校验中）、**重启引擎** 四个按钮。不提供引擎版本列表。
+- 该面板中的引擎路径输入框为只读：控制接口拒绝改写可执行路径，会静默丢弃 `binaryPath`。要使用自定义路径的引擎，直接编辑 `<context.dataDir>/miniapp-config.json` 的 `binaryPath` 字段，随后重启 Mini App 宿主进程使文件被重新读入（设置页的「重启引擎」按钮不会重新读取磁盘上的该文件）。`<context.dataDir>/bin/` 与 `PATH` 也会被自动探测。
+- Sidecar 模式（默认）下，应用以 server 模式拉起引擎并传入 `-b 127.0.0.1 -p <空闲端口> --no-fleet --shutdown-on-stdin-eof`（旧版降级为 `--relay-listen 127.0.0.1:0`），并通过回环地址代理界面。Remote 模式下，把 `remote.baseUrl` 设为正在运行的引擎服务的 `http(s)` 地址，认证可选 无 / Cookie / Bearer Token；链路本地与云元数据地址会被拒绝。
 
 外部转码与流下载工具为录制引擎自选工具，不属于本 Mini App。
 
@@ -30,16 +33,16 @@
 
 ## 数据与访问
 
-- **读写文件（Node）**：`context.dataDir/miniapp-config.json` 在配置变化时创建（支持时权限 `0600`）并写入，存放 `mode`、可选的 `binaryPath`、`ffmpegPath`、`renderToolsDir`、`desktopToken` 及 `remote.{baseUrl, authMode, username, appPassword, token}`。敏感字段在 API 响应中置空并以 `has*` 标志替代。引擎二进制只做存在性探测（配置路径、`<dataDir>/bin/` 下按原文件名的引擎可执行文件、`PATH`），不会拷进包里。
+- **读写文件（Node）**：`context.dataDir/miniapp-config.json` 在配置变化时创建（支持时权限 `0600`）并写入，存放 `mode`、可选的 `binaryPath`、`ffmpegPath`、`renderToolsDir`、`desktopToken` 及 `remote.{baseUrl, authMode, username, appPassword, token}`。敏感字段在 API 响应中置空并以 `has*` 标志替代。你同意安装引擎后，可执行文件写入 `<dataDir>/bin/`，Windows 上文件名为 `biliup.exe`（`engine-v1.1.3` 为 100,927,488 字节，约 100.9 MB）；下载中的临时文件为 `<dataDir>/bin/biliup.exe.part`；重新下载时会先把旧可执行文件备份为 `<dataDir>/bin/biliup.exe.old-<时间戳>`（同名已存在则追加 `-1`、`-2` …）再替换。除这些引擎文件外，本包不会把任何二进制拷进自身；引擎只在配置路径、`<dataDir>/bin/` 与 `PATH` 上做存在性探测。
 - **读取文件（客户端载荷）**：仅只读提供包内 `miniapp/client/` 静态资源。只有你在 MiniMax Code 里打开受支持的文件时才会读取本地录像：宿主投递路径，Node 登记为不透明内存 token（10 分钟有效），页面只按 token 读取——路径绝不回显。
 - **处理的文件类型**：`.flv`、`.mp4`、`.mkv`、`.webm`、`.xml`（在 `fileHandlers` 中声明）。
-- **网络**：Node 入口只监听宿主分配的 `context.listen`（回环、动态端口）。sidecar 模式连接 `http://127.0.0.1:<空闲端口>`；remote 模式连接用户配置的 `baseUrl`。出站请求只发往该引擎：`/v1/`、`/bili/`、`/static/` 的反向代理、WebSocket `/v1/ws/*`、每 3 秒一次的 `/v1/activity-events` 轮询。页面不直连任何第三方主机；无遥测、更新检查或统计。
+- **网络**：Node 入口只监听宿主分配的 `context.listen`（回环、动态端口）。sidecar 模式连接 `http://127.0.0.1:<空闲端口>`；remote 模式连接用户配置的 `baseUrl`。出站请求只发往该引擎：`/v1/`、`/bili/`、`/static/` 的反向代理、WebSocket `/v1/ws/*`、每 3 秒一次的 `/v1/activity-events` 轮询。唯一的例外是引擎下载：你同意后，应用会向本项目的 GitHub Release `https://github.com/charlesnty612/live-stream-recorder/releases/download/engine-v1.1.3/engine-windows-x64.exe` 发送一次 `HEAD` 与一次 `GET` 请求。页面不直连任何第三方主机；除该下载外无遥测、无统计。
 - **拉起的进程**：sidecar 模式的录制引擎可执行文件，包括启动时的 `--help` 能力探测、`where` / `which` 对引擎可执行文件的 PATH 查询，以及仅在关闭兜底时使用的 `taskkill /PID /T /F` 或 `kill(-pid)`。外部转码与流下载工具如被使用，由录制引擎而非本 Mini App 拉起。
 - **Agent 轮次 / 会话**：不会自动触发。两个按钮会调用 `window.miniapp.host.composer.append` 把文本放进输入框供你确认后发送："把诊断交给 Agent"（脱敏日志）与"生成切片方案"（录像元数据与弹幕密度峰值）。这些提示词提到 MCP 工具名，但本包不声明任何 MCP 服务，也不自行调用工具。不读取任何会话。
 - **工具 / Connector**：无。`apps`、`mcpServers`、`skills` 以及除 `device.notifications` 外的所有 `permissions` 授权均为空。
 - **麦克风 / 摄像头 / 宿主导航读取**：无。
 - **通知**：有。设置页读取 `Notification.permission`，点击"开启系统通知"时调用 `Notification.requestPermission()`；已声明为 `permissions.device: ["notifications"]`。直播事件的实际送达依赖运行中的引擎，未验证。
-- **状态存放位置**：持久配置在 `context.dataDir/miniapp-config.json`；打开文件的 token 只存在内存中，dispose 时清空。宿主未提供数据目录（独立启动）时回落到包目录内的 `.data/`；除此之外不写入任何其它状态，也没有任何环境变量能改写这些位置。
+- **状态存放位置**：持久配置在 `context.dataDir/miniapp-config.json`；下载的引擎文件位于 `context.dataDir/bin/`（见上）；打开文件的 token 只存在内存中，dispose 时清空。宿主未提供数据目录（独立启动）时回落到包目录内的 `.data/`；除上述引擎文件外不向磁盘写入其它状态，也没有任何环境变量能改写这些位置。
 
 ## 第三方声明
 
