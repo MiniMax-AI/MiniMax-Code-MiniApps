@@ -10,8 +10,8 @@ import { createEngineDownloader } from './engine.mjs';
 import { createProxy } from './proxy.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-// 插件根 = miniapp/node/ 的上两级；优先用宿主提供的 pluginRoot/dataDir。
-const PLUGIN_ROOT = process.env.AMOEBA_PLUGIN_ROOT || join(HERE, '..', '..');
+// 插件根 = miniapp/node/ 的上两级，仅由文件位置推导；数据目录优先用宿主提供的 context.dataDir。
+const PLUGIN_ROOT = join(HERE, '..', '..');
 const CLIENT_ROOT = join(HERE, '..', 'client');
 
 function normalizeListen(listen) {

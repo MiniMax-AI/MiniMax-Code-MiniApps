@@ -39,7 +39,7 @@
 - **工具 / Connector**：无。`apps`、`mcpServers`、`skills` 以及除 `device.notifications` 外的所有 `permissions` 授权均为空。
 - **麦克风 / 摄像头 / 宿主导航读取**：无。
 - **通知**：有。设置页读取 `Notification.permission`，点击"开启系统通知"时调用 `Notification.requestPermission()`；已声明为 `permissions.device: ["notifications"]`。直播事件的实际送达依赖运行中的引擎，未验证。
-- **状态存放位置**：持久配置在 `context.dataDir/miniapp-config.json`；打开文件的 token 只存在内存中，dispose 时清空。宿主提供的数据目录之外不写入其它状态。
+- **状态存放位置**：持久配置在 `context.dataDir/miniapp-config.json`；打开文件的 token 只存在内存中，dispose 时清空。宿主未提供数据目录（独立启动）时回落到包目录内的 `.data/`；除此之外不写入任何其它状态，也没有任何环境变量能改写这些位置。
 
 ## 第三方声明
 
