@@ -19,7 +19,7 @@
 - **Sidecar（默认）**：把 `binaryPath` 指向你的 `biliup` 可执行文件，或把 `biliup` / `biliup.exe` 放到 `<context.dataDir>/bin/`，或加入 `PATH`。应用会拉起 `biliup server -b 127.0.0.1 -p <空闲端口> --no-fleet --shutdown-on-stdin-eof`（旧版降级为 `--relay-listen 127.0.0.1:0`），并通过回环地址代理界面。
 - **Remote**：把 `remote.baseUrl` 设为正在运行的 biliup 服务的 `http(s)` 地址，认证可选 无 / Cookie / Bearer Token。链路本地与云元数据地址会被拒绝。
 
-`ffmpeg`、`yt-dlp`、`streamlink` 是 biliup 自身使用的可选工具，不属于本 Mini App。
+外部转码与流下载工具为录制引擎自选工具，不属于本 Mini App。
 
 ## 测试环境
 
@@ -34,7 +34,7 @@
 - **读取文件（客户端载荷）**：仅只读提供包内 `miniapp/client/` 静态资源。只有你在 MiniMax Code 里打开受支持的文件时才会读取本地录像：宿主投递路径，Node 登记为不透明内存 token（10 分钟有效），页面只按 token 读取——路径绝不回显。
 - **处理的文件类型**：`.flv`、`.mp4`、`.mkv`、`.webm`、`.xml`（在 `fileHandlers` 中声明）。
 - **网络**：Node 入口只监听宿主分配的 `context.listen`（回环、动态端口）。sidecar 模式连接 `http://127.0.0.1:<空闲端口>`；remote 模式连接用户配置的 `baseUrl`。出站请求只发往该引擎：`/v1/`、`/bili/`、`/static/` 的反向代理、WebSocket `/v1/ws/*`、每 3 秒一次的 `/v1/activity-events` 轮询。页面不直连任何第三方主机；无遥测、更新检查或统计。
-- **拉起的进程**：sidecar 模式的 `biliup` / `biliup.exe`，包括启动时的 `--help` 能力探测、`where` / `which biliup` 的 PATH 查询，以及仅在关闭兜底时使用的 `taskkill /PID /T /F` 或 `kill(-pid)`。`ffmpeg`、`yt-dlp`、`streamlink` 如被使用，由 biliup 而非本 Mini App 拉起。
+- **拉起的进程**：sidecar 模式的 `biliup` / `biliup.exe`，包括启动时的 `--help` 能力探测、`where` / `which biliup` 的 PATH 查询，以及仅在关闭兜底时使用的 `taskkill /PID /T /F` 或 `kill(-pid)`。外部转码与流下载工具如被使用，由录制引擎而非本 Mini App 拉起。
 - **Agent 轮次 / 会话**：不会自动触发。两个按钮会调用 `window.miniapp.host.composer.append` 把文本放进输入框供你确认后发送："把诊断交给 Agent"（脱敏日志）与"生成切片方案"（录像元数据与弹幕密度峰值）。这些提示词提到 MCP 工具名，但本包不声明任何 MCP 服务，也不自行调用工具。不读取任何会话。
 - **工具 / Connector**：无。`apps`、`mcpServers`、`skills` 以及除 `device.notifications` 外的所有 `permissions` 授权均为空。
 - **麦克风 / 摄像头 / 宿主导航读取**：无。
@@ -43,7 +43,7 @@
 
 ## 第三方声明
 
-本项目自有代码采用 MIT 许可证（见 `LICENSE`）。捆绑及派生的第三方组件、其许可证与出处见 `NOTICE` 和 `licenses/`。本包不含录制引擎、FFmpeg 或其它可执行二进制。
+本项目自有代码采用 MIT 许可证（见 `LICENSE`）。捆绑及派生的第三方组件、其许可证与出处见 `NOTICE` 和 `licenses/`。本包不含录制引擎、外部转码工具或其它可执行二进制。
 
 ## 引用
 
