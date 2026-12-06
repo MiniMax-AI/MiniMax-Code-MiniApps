@@ -54,6 +54,56 @@
 - 需保留声明：Copyright (c) 2010-2024 three.js authors
 - 许可文件：`resources/editor/graphic-libs/three.LICENSE.txt`
 
+## 7. 前端打包依赖（随 Mini App 客户端载荷分发）
+
+以下库被 Vite 实际打进 `miniapp/client/` 的 JS/CSS 产物，随包分发；出处、许可证、版权行与
+许可文本落点的逐项审计见 `licenses/frontend/MANIFEST.md`。本节属于随包分发的第三方声明，
+与 README 的 References / 引用一节（只讲按需下载引擎链接的 rust-srec、Uncut）用途不同。
+
+- vue 3.5.45、@vue/runtime-core / @vue/runtime-dom / @vue/reactivity / @vue/shared 3.5.45
+  - 出处：https://github.com/vuejs/core
+  - 许可：MIT；版权：Copyright (c) 2018-present, Yuxi (Evan) You
+  - 文本：`licenses/frontend/vue/LICENSE` 与各 `licenses/frontend/vue--*/LICENSE`
+- vue-router 4.6.4
+  - 出处：https://github.com/vuejs/router
+  - 许可：MIT；版权：Copyright (c) 2019-present Eduardo San Martin Morote
+  - 文本：`licenses/frontend/vue-router/LICENSE`
+- naive-ui 2.45.3
+  - 出处：https://github.com/tusen-ai/naive-ui
+  - 许可：MIT；版权：Copyright (c) 2021 TuSimple
+  - 文本：`licenses/frontend/naive-ui/LICENSE`
+- @vicons/ionicons5 0.13.0
+  - 出处：https://github.com/07akioni/vicons
+  - 许可：MIT（package.json license 字段；包内未随附 LICENSE 文件）
+  - 版权：author=07akioni；文本：`licenses/frontend/vicons--ionicons5/LICENSE`
+- @css-render/plugin-bem / @css-render/vue3-ssr / css-render 0.15.14、vdirs 0.1.8、
+  vooks 0.2.12、vueuc 0.4.66、evtd 0.2.4、seemly 0.3.10、treemate 0.3.11
+  - 出处：https://github.com/07akioni/css-render 及各自仓库
+  - 许可：MIT（package.json license 字段；前四个包未随附 LICENSE 文件）
+  - 版权：Copyright (c) 2020/2024 07akioni（逐项见审计表）
+  - 文本：`licenses/frontend/<pkg>/LICENSE`
+- async-validator 4.2.5
+  - 出处：https://github.com/yiminghe/async-validator
+  - 许可：MIT；版权：Copyright (c) 2014-present yiminghe
+  - 文本：`licenses/frontend/async-validator/LICENSE.md`
+- lodash-es 4.18.1
+  - 出处：https://github.com/lodash/lodash
+  - 许可：MIT；版权：Copyright OpenJS Foundation and other contributors
+  - 文本：`licenses/frontend/lodash-es/LICENSE`
+- date-fns 4.4.0
+  - 出处：https://github.com/date-fns/date-fns
+  - 许可：MIT；版权：Copyright (c) 2021 Sasha Koss and Lesha Koss
+  - 文本：`licenses/frontend/date-fns/LICENSE.md`
+- @emotion/hash 0.8.0
+  - 出处：https://github.com/emotion-js/emotion/tree/master/packages/hash
+  - 许可：MIT；版权：Copyright (c) Emotion team and other contributors
+  - 文本：`licenses/frontend/emotion--hash/LICENSE`
+- **@juggle/resize-observer 3.4.0 — Apache-2.0（非 MIT，唯一例外）**
+  - 出处：https://github.com/juggle/resize-observer
+  - 许可：Apache-2.0；版权：Copyright 2019 JUGGLE LTD（随附 LICENSE 原文附录）
+  - 文本：`licenses/frontend/juggle--resize-observer/LICENSE`
+  - 影响：按 Apache-2.0 原文随包提供并保留声明；本项目未修改其源码，故无「标明修改」义务。
+
 ## Cargo.lock 直接依赖
 Cargo.lock 中经 crates.io / git 引入的直接依赖，声明许可均为 MIT、Apache-2.0、
 BSD-3-Clause、ISC、Unlicense 等 MIT 兼容的宽松许可（详见本报告的差异说明），

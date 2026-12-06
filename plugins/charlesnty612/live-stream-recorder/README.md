@@ -19,7 +19,7 @@ On the **Settings** page choose one of two modes:
 - **Sidecar (default).** Set `binaryPath` to your `biliup` executable, or place `biliup` / `biliup.exe` in `<context.dataDir>/bin/`, or put it on `PATH`. The app spawns `biliup server -b 127.0.0.1 -p <free-port> --no-fleet --shutdown-on-stdin-eof` (older binaries fall back to `--relay-listen 127.0.0.1:0`) and proxies the UI to it over loopback.
 - **Remote.** Set `remote.baseUrl` to the `http(s)` address of an already-running biliup server, with optional none / cookie / Bearer-token authentication. Link-local and cloud-metadata addresses are rejected.
 
-`ffmpeg`, `yt-dlp` and `streamlink` are optional tools used by biliup itself, not by this Mini App.
+Optional external transcoding and stream-download tools are used by the recording engine itself, not by this Mini App.
 
 ## Tested environment
 
@@ -34,7 +34,7 @@ On the **Settings** page choose one of two modes:
 - **Files read (client payload):** the package's own `miniapp/client/` static assets, served read-only. A local recording is read only when you open a supported file in MiniMax Code: the Host delivers its path, Node registers it as an opaque in-memory token (10-minute TTL), and the page reads it by token only -- the path is never echoed back.
 - **File types handled:** `.flv`, `.mp4`, `.mkv`, `.webm`, `.xml` (declared in `fileHandlers`).
 - **Network:** the Node entry listens only on the Host-assigned `context.listen` (loopback, dynamic port). In sidecar mode it connects to `http://127.0.0.1:<free-port>`; in remote mode to the user-configured `baseUrl`. Outbound requests go only to that engine: a reverse proxy for `/v1/`, `/bili/`, `/static/`, WebSocket `/v1/ws/*`, and a 3-second `/v1/activity-events` poll. No third-party host is contacted directly by the page. There is no telemetry, update check, or analytics.
-- **Spawned processes:** `biliup` / `biliup.exe` as a sidecar, including a startup `--help` capability probe, a `where` / `which biliup` PATH lookup, and `taskkill /PID /T /F` or `kill(-pid)` only as a shutdown fallback. `ffmpeg`, `yt-dlp` and `streamlink`, if used, are launched by biliup, not by this Mini App.
+- **Spawned processes:** `biliup` / `biliup.exe` as a sidecar, including a startup `--help` capability probe, a `where` / `which biliup` PATH lookup, and `taskkill /PID /T /F` or `kill(-pid)` only as a shutdown fallback. Optional external transcoding and stream-download tools, if used, are launched by the recording engine, not by this Mini App.
 - **Agent turns / conversations:** none automatically. Two buttons call `window.miniapp.host.composer.append` to place text into the chat input for you to review and send: "Send diagnostics to Agent" (redacted log lines) and "Generate clip plan" (recording metadata and danmaku density peaks). Those prompts mention MCP tool names, but this package declares no MCP servers and calls no tools itself. No conversation is read.
 - **Tools / Connectors:** none. `apps`, `mcpServers`, `skills`, and every `permissions` grant except `device.notifications` are empty.
 - **Microphone / camera / Host navigation:** none.
@@ -43,7 +43,7 @@ On the **Settings** page choose one of two modes:
 
 ## Third-party notices
 
-This project's own code is MIT licensed (see `LICENSE`). Bundled and derived third-party components, their licenses, and attribution are listed in `NOTICE` and under `licenses/`. No recording engine, FFmpeg, or other executable binary is included in this package.
+This project's own code is MIT licensed (see `LICENSE`). Bundled and derived third-party components, their licenses, and attribution are listed in `NOTICE` and under `licenses/`. No recording engine, external transcoding tool, or other executable binary is included in this package.
 
 ## References
 

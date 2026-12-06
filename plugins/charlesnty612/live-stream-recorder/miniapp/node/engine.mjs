@@ -30,6 +30,8 @@ export function createEngineDownloader({
   freeBytes = defaultFreeBytes,
   restartEngine = async () => {},
   log = () => {},
+  unlink = unlinkSync,
+  rename = renameSync,
   configured = ENGINE_DOWNLOAD_CONFIGURED,
   download = DOWNLOAD,
 } = {}) {
@@ -38,6 +40,7 @@ export function createEngineDownloader({
   const partPath = finalPath + '.part';
   let state = 'missing';
   let error = '';
+  let notice = '';
   let progress = { bytesDownloaded: 0, bytesTotal: download.sizeBytes, speedBps: 0 };
   let controller = null;
   let response = null;
@@ -53,9 +56,14 @@ export function createEngineDownloader({
     if (!supported()) return { state: 'unsupported', platform: plat, error: '当前系统暂无引擎版本' };
     // force 重新下载期间旧引擎仍在盘上：内部下载状态必须先于 binaryExists() 暴露，
     // 否则 UI 一直显示「已就绪」、进度条不出现，且 proxy 会误判为可再次触发。
-    if (state === 'downloading' || state === 'verifying') return { state, platform: plat, ...progress, error };
-    if (binaryExists()) return { state: 'ready', version: download.version, path: finalPath, platform: plat };
-    if (state === 'failed') return { state, platform: plat, error };
+    if (state === 'downloading' || state === 'verifying') return { state, platform: plat, ...progress, error, ...(notice ? { notice } : {}) };
+    // 二进制仍在盘上时对外保持 ready，但把内部错误/提示一并带出，避免界面只显示「已就绪」。
+    if (binaryExists()) return {
+      state: 'ready', version: download.version, path: finalPath, platform: plat,
+      ...(error ? { error } : {}),
+      ...(notice ? { notice } : {}),
+    };
+    if (state === 'failed') return { state, platform: plat, error, ...(notice ? { notice } : {}) };
     if (!configured) return { state: 'missing', platform: plat, error: '引擎下载尚未配置' };
     return { state: 'missing', platform: plat };
   }
@@ -70,36 +78,59 @@ export function createEngineDownloader({
     });
   }
 
+  function nextBackupPath() {
+    const base = finalPath + '.old';
+    const stamp = Date.now();
+    let candidate = base + '-' + stamp;
+    let n = 1;
+    while (existsSync(candidate)) {
+      candidate = base + '-' + stamp + '-' + n;
+      n += 1;
+    }
+    return candidate;
+  }
+
   async function verify() {
     state = 'verifying';
     const digest = await hashFile(partPath);
     if (digest.toLowerCase() !== download.sha256.toLowerCase()) {
-      try { unlinkSync(partPath); } catch { /* ignore */ }
+      try { unlink(partPath); } catch { /* ignore */ }
       state = 'failed';
       error = '校验未通过，未安装';
       forceMode = false;
       return;
     }
     if (forceMode && existsSync(finalPath)) {
-      const backupPath = finalPath + '.old';
+      // 备份名唯一化：不删除任何既有备份，因此不依赖数据目录的删除权限。
+      const backupPath = nextBackupPath();
+      // 关键步骤：仅两次 rename 决定替换成败；清理备份是成功之后的最力而为。
       try {
-        if (existsSync(backupPath)) unlinkSync(backupPath);
-        renameSync(finalPath, backupPath);
-        renameSync(partPath, finalPath);
-        unlinkSync(backupPath);
+        rename(finalPath, backupPath);
+        rename(partPath, finalPath);
       } catch (e) {
+        // 回滚只用 rename：即便删除被拒也能把旧引擎放回原位。
         if (existsSync(backupPath) && !existsSync(finalPath)) {
-          try { renameSync(backupPath, finalPath); } catch { /* ignore */ }
+          try { rename(backupPath, finalPath); } catch { /* ignore */ }
         }
-        try { unlinkSync(partPath); } catch { /* ignore */ }
+        try { unlink(partPath); } catch { /* ignore */ }
         state = 'failed';
         error = '替换失败：' + (e?.message || String(e));
+        notice = '';
         forceMode = false;
         log('warn', 'engine replace failed: ' + error);
         return;
       }
+      // 尽力清理旧备份：失败只记日志 + 可见提示，不改 state、不跳过重启。
+      notice = '';
+      try {
+        unlink(backupPath);
+      } catch (e) {
+        notice = '旧引擎备份未能自动清理，请手动删除：' + backupPath;
+        log('warn', 'engine backup cleanup failed: ' + (e?.message || e) + '; backup=' + backupPath);
+      }
     } else {
-      renameSync(partPath, finalPath);
+      rename(partPath, finalPath);
+      notice = '';
     }
     state = 'ready';
     error = '';
@@ -167,6 +198,7 @@ export function createEngineDownloader({
     }
     state = 'downloading';
     error = '';
+    notice = '';
     forceMode = force;
     progress = { bytesDownloaded: 0, bytesTotal: download.sizeBytes, speedBps: 0 };
     lastSampleAt = 0;
@@ -181,6 +213,7 @@ export function createEngineDownloader({
       try { controller?.abort(); } catch { /* ignore */ }
       state = 'missing';
       error = '';
+      notice = '';
       forceMode = false;
       progress = { bytesDownloaded: 0, bytesTotal: download.sizeBytes, speedBps: 0 };
     }
