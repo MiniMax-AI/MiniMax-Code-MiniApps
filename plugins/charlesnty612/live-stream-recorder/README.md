@@ -47,7 +47,7 @@ This project's own code is MIT licensed (see `LICENSE`). Bundled and derived thi
 
 ## References
 
-This package bundles the following third-party components. Full license texts and notices are included under `licenses/`.
+The recording engine that is downloaded on demand links the following third-party components. Their license texts and notices are included under `licenses/`.
 
 - **rust-srec**
   - Source: https://github.com/hua0512/rust-srec

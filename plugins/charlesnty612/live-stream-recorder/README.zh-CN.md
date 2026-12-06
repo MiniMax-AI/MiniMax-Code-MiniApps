@@ -47,7 +47,7 @@
 
 ## 引用
 
-本包内含以下第三方组件，完整许可证文本与声明见 `licenses/`。
+按需下载的录播引擎链接了以下第三方组件，其许可文本与声明随包附于 `licenses/`。
 
 - **rust-srec**
   - 出处：https://github.com/hua0512/rust-srec
