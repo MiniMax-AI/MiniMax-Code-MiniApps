@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { createConfigStore } from './config.mjs';
 import { createEventHub } from './events.mjs';
 import { createEngineManager } from './sidecar.mjs';
+import { createEngineDownloader } from './engine.mjs';
 import { createProxy } from './proxy.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -40,6 +41,11 @@ export async function start(context) {
   // BUG-38：engine/proxy 日志统一走 eventHub.log，先脱敏再入环，便于 /_miniapp/diagnostics 排障。
   const sharedLog = (level, message, fields) => eventHub.log(level, message, fields);
   const engine = createEngineManager({ context: { ...context, dataDir }, configStore, log: sharedLog, fetchImpl: (u, o) => fetch(u, o) });
+  const engineDownloader = createEngineDownloader({
+    dataDir,
+    restartEngine: () => engine.restart(),
+    log: sharedLog,
+  });
 
   const activeSockets = new Set();
   const registerSocket = (s) => { if (s && !s.destroyed) activeSockets.add(s); };
@@ -57,6 +63,7 @@ export async function start(context) {
     registerSocket,
     unregisterSocket,
     restartEngine: () => engine.restart(),
+    engineDownloader,
     fetchImpl: (u, o) => fetch(u, o),
   });
 
@@ -104,6 +111,8 @@ export async function start(context) {
     try { server.closeAllConnections?.(); } catch { /* ignore */ }
     try { server.closeIdleConnections?.(); } catch { /* ignore */ }
     eventHub.stop();
+    // 1b) 中断在途下载；.part 保留，下次可续传。
+    engineDownloader.cancel();
     // 2) 子进程回收（先 stdin EOF，再进程树强杀兜底，内部约 1.3s）。
     await engine.dispose();
     // 3) 关闭 HTTP 监听。

@@ -1,0 +1,163 @@
+// 引擎按需下载：只在用户明确点击后发起网络请求；落盘到插件数据目录并校验 SHA-256。
+import { createHash } from 'node:crypto';
+import { createReadStream, createWriteStream, existsSync, mkdirSync, renameSync, statSync, statfsSync, unlinkSync } from 'node:fs';
+import { once } from 'node:events';
+import { join } from 'node:path';
+import { Readable, Transform } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+
+// 下载源常量：Release 发布后由 Bunny 填真值。本轮为占位值且关闭下载按钮（预期状态）。
+export const ENGINE_DOWNLOAD_CONFIGURED = false;
+export const DOWNLOAD = Object.freeze({
+  url: 'https://github.com/charlesnty612/live-stream-recorder/releases/download/PENDING/engine-windows-x64.exe',
+  sha256: '0000000000000000000000000000000000000000000000000000000000000000',
+  sizeBytes: 100968448,
+  version: 'PENDING',
+});
+
+const RESERVE_BYTES = 500 * 1024 * 1024;
+
+function defaultFreeBytes(dir) {
+  try { const s = statfsSync(dir); return Number(s.bavail) * Number(s.bsize); }
+  catch { return Infinity; }
+}
+
+export function createEngineDownloader({
+  dataDir,
+  fetchImpl = (...a) => fetch(...a),
+  platform = process.platform,
+  arch = process.arch,
+  freeBytes = defaultFreeBytes,
+  restartEngine = async () => {},
+  log = () => {},
+  configured = ENGINE_DOWNLOAD_CONFIGURED,
+  download = DOWNLOAD,
+} = {}) {
+  const binDir = join(dataDir, 'bin');
+  const finalPath = join(binDir, platform === 'win32' ? 'biliup.exe' : 'biliup');
+  const partPath = finalPath + '.part';
+  let state = 'missing';
+  let error = '';
+  let progress = { bytesDownloaded: 0, bytesTotal: download.sizeBytes, speedBps: 0 };
+  let controller = null;
+  let response = null;
+  let lastSampleAt = 0;
+  let lastSampleBytes = 0;
+
+  function supported() { return platform === 'win32' && arch === 'x64'; }
+  function binaryExists() { return existsSync(finalPath); }
+
+  function getStatus() {
+    const plat = platform + '-' + arch;
+    if (!supported()) return { state: 'unsupported', platform: plat, error: '当前系统暂无引擎版本' };
+    if (binaryExists()) return { state: 'ready', version: download.version, path: finalPath, platform: plat };
+    if (state === 'downloading' || state === 'verifying') return { state, platform: plat, ...progress, error };
+    if (state === 'failed') return { state, platform: plat, error };
+    if (!configured) return { state: 'missing', platform: plat, error: '引擎下载尚未配置' };
+    return { state: 'missing', platform: plat };
+  }
+
+  function hashFile(file) {
+    return new Promise((resolve, reject) => {
+      const h = createHash('sha256');
+      const rs = createReadStream(file);
+      rs.on('data', (c) => h.update(c));
+      rs.on('error', reject);
+      rs.on('end', () => resolve(h.digest('hex')));
+    });
+  }
+
+  async function verify() {
+    state = 'verifying';
+    const digest = await hashFile(partPath);
+    if (digest.toLowerCase() !== download.sha256.toLowerCase()) {
+      try { unlinkSync(partPath); } catch { /* ignore */ }
+      state = 'failed';
+      error = '校验未通过，未安装';
+      return;
+    }
+    renameSync(partPath, finalPath);
+    state = 'ready';
+    error = '';
+    progress = { bytesDownloaded: 0, bytesTotal: download.sizeBytes, speedBps: 0 };
+    try { await restartEngine(); } catch (e) { log('warn', 'engine restart after install failed: ' + (e?.message || e)); }
+  }
+
+  async function runDownload() {
+    try {
+      controller = new AbortController();
+      mkdirSync(binDir, { recursive: true });
+      const head = await fetchImpl(download.url, { method: 'HEAD', signal: controller.signal });
+      const total = Number(head.headers?.get?.('content-length')) || download.sizeBytes;
+      progress.bytesTotal = total;
+      let resumeFrom = 0;
+      if (existsSync(partPath)) {
+        const sz = statSync(partPath).size;
+        if (sz > 0 && sz < total) resumeFrom = sz;
+        else if (sz >= total) { await verify(); return; }
+      }
+      const headers = resumeFrom > 0 ? { Range: 'bytes=' + resumeFrom + '-' } : {};
+      response = await fetchImpl(download.url, { headers, signal: controller.signal });
+      if (!response.ok && response.status !== 206) throw new Error('HTTP ' + response.status);
+      const append = resumeFrom > 0 && response.status === 206;
+      if (!append) resumeFrom = 0;
+      progress.bytesDownloaded = resumeFrom;
+      lastSampleBytes = resumeFrom;
+      lastSampleAt = Date.now();
+      const out = createWriteStream(partPath, { flags: append ? 'a' : 'w' });
+      const counter = new Transform({ transform(chunk, _enc, cb) {
+        progress.bytesDownloaded += chunk.length;
+        const t = Date.now();
+        if (t - lastSampleAt >= 500) {
+          const delta = progress.bytesDownloaded - lastSampleBytes;
+          progress.speedBps = Math.max(0, Math.round(delta * 1000 / (t - lastSampleAt)));
+          lastSampleAt = t;
+          lastSampleBytes = progress.bytesDownloaded;
+        }
+        cb(null, chunk);
+      } });
+      if (response.body) await pipeline(Readable.fromWeb(response.body), counter, out);
+      else { out.end(); await once(out, 'finish'); }
+      if (controller?.signal.aborted) return;
+      await verify();
+    } catch (e) {
+      if (controller?.signal.aborted) return;
+      state = 'failed';
+      error = '下载失败：' + (e?.message || String(e));
+      log('warn', 'engine download failed: ' + error);
+    } finally { controller = null; response = null; }
+  }
+
+  function start() {
+    if (!supported()) { state = 'unsupported'; error = '当前系统暂无引擎版本'; return { ok: false, state }; }
+    if (binaryExists()) { state = 'ready'; return { ok: true, state }; }
+    if (state === 'downloading' || state === 'verifying') return { ok: false, state };
+    if (!configured) { error = '引擎下载尚未配置'; return { ok: false, state, error }; }
+    const avail = freeBytes(dataDir);
+    if (avail < download.sizeBytes + RESERVE_BYTES) {
+      state = 'failed';
+      error = '磁盘空间不足，无法下载引擎';
+      return { ok: false, state, error };
+    }
+    state = 'downloading';
+    error = '';
+    progress = { bytesDownloaded: 0, bytesTotal: download.sizeBytes, speedBps: 0 };
+    lastSampleAt = 0;
+    lastSampleBytes = 0;
+    void runDownload();
+    return { ok: true, state };
+  }
+
+  function cancel() {
+    if (state === 'downloading' || state === 'verifying') {
+      // 只中止 fetch：pipeline 持有 body 锁，再调 body.cancel() 会抛 ERR_INVALID_STATE。
+      try { controller?.abort(); } catch { /* ignore */ }
+      state = 'missing';
+      error = '';
+      progress = { bytesDownloaded: 0, bytesTotal: download.sizeBytes, speedBps: 0 };
+    }
+    return { ok: true, state };
+  }
+
+  return { getStatus, start, cancel, finalPath, partPath, supported };
+}
