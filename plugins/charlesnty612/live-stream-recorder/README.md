@@ -44,3 +44,18 @@ On the **Settings** page choose one of two modes:
 ## Third-party notices
 
 This project's own code is MIT licensed (see `LICENSE`). Bundled and derived third-party components, their licenses, and attribution are listed in `NOTICE` and under `licenses/`. No recording engine, FFmpeg, or other executable binary is included in this package.
+
+## References
+
+This package bundles the following third-party components. Full license texts and notices are included under `licenses/`.
+
+- **rust-srec**
+  - Source: https://github.com/hua0512/rust-srec
+  - License: MIT OR Apache-2.0 (distributed here under Apache-2.0)
+  - Copyright: Copyright (c) 2025 the rust-srec project authors
+- **Uncut**
+  - Source: https://github.com/blazejkustra/uncut
+  - License: MIT
+  - Copyright: Copyright (c) 2026 Błażej Kustra and Uncut contributors
+
+The recording engine is downloaded on demand instead of being shipped inside this package. When the Mini App detects that the engine is missing, it asks whether to download it; the same action is available from the engine panel in Settings. The download uses this project's own GitHub Release over HTTPS and is verified against a fixed SHA-256 before installation. Nothing is downloaded until you choose to, and no other network requests or telemetry are made.

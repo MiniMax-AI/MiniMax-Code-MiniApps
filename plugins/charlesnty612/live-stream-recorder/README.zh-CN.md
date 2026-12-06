@@ -44,3 +44,18 @@
 ## 第三方声明
 
 本项目自有代码采用 MIT 许可证（见 `LICENSE`）。捆绑及派生的第三方组件、其许可证与出处见 `NOTICE` 和 `licenses/`。本包不含录制引擎、FFmpeg 或其它可执行二进制。
+
+## 引用
+
+本包内含以下第三方组件，完整许可证文本与声明见 `licenses/`。
+
+- **rust-srec**
+  - 出处：https://github.com/hua0512/rust-srec
+  - 许可证：MIT OR Apache-2.0（本分发按 Apache-2.0 提供合规材料）
+  - 版权：Copyright (c) 2025 the rust-srec project authors
+- **Uncut**
+  - 出处：https://github.com/blazejkustra/uncut
+  - 许可证：MIT
+  - 版权：Copyright (c) 2026 Błażej Kustra and Uncut contributors
+
+录播引擎不随包内嵌，改为按需下载：Mini App 检测到引擎缺失时会询问是否下载，设置页的引擎面板也提供同一入口。下载使用本项目自己的 GitHub Release（HTTPS），安装前用固定 SHA-256 校验。未选择下载前不会发起任何下载，除此之外不联网、无遥测。
