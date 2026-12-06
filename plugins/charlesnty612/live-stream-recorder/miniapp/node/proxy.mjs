@@ -86,7 +86,7 @@ function parseRange(range, size) {
 }
 
 export function createProxy(deps) {
-  const { getConnection, configStore, eventHub, log, clientRoot, isClosing, registerSocket, unregisterSocket, fetchImpl, now } = deps;
+  const { getConnection, configStore, eventHub, log, clientRoot, isClosing, registerSocket, unregisterSocket, fetchImpl, now, engineDownloader } = deps;
   const clock = typeof now === 'function' ? now : Date.now;
 
   // ---- opened-file token 映射（纯内存，不落盘，不回显路径）----
@@ -199,6 +199,28 @@ export function createProxy(deps) {
       // 否则本机任意端口页面都能改写 connection-config 造成 Cookie 外泄。
       return u.host.toLowerCase() === rawHost && ['http:', 'https:'].includes(u.protocol);
     } catch { return false; }
+  }
+
+  // ---- 引擎按需下载本机接口 /miniapp/engine/*（只本地处理，绝不反代到引擎）----
+  function handleEngine(req, res, pathname) {
+    if (!isLoopbackControl(req)) {
+      return json(res, 403, { error: 'forbidden: loopback host/origin required' });
+    }
+    if (!engineDownloader) return json(res, 503, { error: 'engine downloader unavailable' });
+    if (pathname === '/miniapp/engine/status' && req.method === 'GET') {
+      return json(res, 200, engineDownloader.getStatus());
+    }
+    if (pathname === '/miniapp/engine/download' && req.method === 'POST') {
+      const before = engineDownloader.getStatus();
+      if (before.state !== 'missing' && before.state !== 'failed') {
+        return json(res, 409, { ok: false, state: before.state, error: '当前状态不可下载' });
+      }
+      return json(res, 200, engineDownloader.start());
+    }
+    if (pathname === '/miniapp/engine/cancel' && req.method === 'POST') {
+      return json(res, 200, engineDownloader.cancel());
+    }
+    return send(res, 404, 'not found', { 'content-type': 'text/plain; charset=utf-8' });
   }
 
   // ---- 控制接口 /_miniapp/* ----
@@ -418,6 +440,8 @@ export function createProxy(deps) {
     }
     // 4) 控制接口
     if (pathname.startsWith('/_miniapp/')) return handleControl(req, res, pathname, url);
+    // 4a) 引擎按需下载：本机接口，先于业务反代命中，绝不进入 /v1|/bili|/static 通道。
+    if (pathname.startsWith('/miniapp/engine/')) return handleEngine(req, res, pathname);
     // 5) 业务反代
     if (pathname.startsWith('/v1/') || pathname.startsWith('/bili/') || pathname.startsWith('/static/')) {
       const conn = getConnection();
