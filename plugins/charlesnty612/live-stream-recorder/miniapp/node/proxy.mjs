@@ -217,6 +217,13 @@ export function createProxy(deps) {
       }
       return json(res, 200, engineDownloader.start());
     }
+    if (pathname === '/miniapp/engine/redownload' && req.method === 'POST') {
+      const before = engineDownloader.getStatus();
+      if (before.state !== 'ready') {
+        return json(res, 409, { ok: false, state: before.state, error: '当前状态不可重新下载' });
+      }
+      return json(res, 200, engineDownloader.start({ force: true }));
+    }
     if (pathname === '/miniapp/engine/cancel' && req.method === 'POST') {
       return json(res, 200, engineDownloader.cancel());
     }

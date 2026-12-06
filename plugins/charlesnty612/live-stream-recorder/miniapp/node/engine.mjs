@@ -43,6 +43,7 @@ export function createEngineDownloader({
   let response = null;
   let lastSampleAt = 0;
   let lastSampleBytes = 0;
+  let forceMode = false;
 
   function supported() { return platform === 'win32' && arch === 'x64'; }
   function binaryExists() { return existsSync(finalPath); }
@@ -50,8 +51,10 @@ export function createEngineDownloader({
   function getStatus() {
     const plat = platform + '-' + arch;
     if (!supported()) return { state: 'unsupported', platform: plat, error: '当前系统暂无引擎版本' };
-    if (binaryExists()) return { state: 'ready', version: download.version, path: finalPath, platform: plat };
+    // force 重新下载期间旧引擎仍在盘上：内部下载状态必须先于 binaryExists() 暴露，
+    // 否则 UI 一直显示「已就绪」、进度条不出现，且 proxy 会误判为可再次触发。
     if (state === 'downloading' || state === 'verifying') return { state, platform: plat, ...progress, error };
+    if (binaryExists()) return { state: 'ready', version: download.version, path: finalPath, platform: plat };
     if (state === 'failed') return { state, platform: plat, error };
     if (!configured) return { state: 'missing', platform: plat, error: '引擎下载尚未配置' };
     return { state: 'missing', platform: plat };
@@ -74,11 +77,33 @@ export function createEngineDownloader({
       try { unlinkSync(partPath); } catch { /* ignore */ }
       state = 'failed';
       error = '校验未通过，未安装';
+      forceMode = false;
       return;
     }
-    renameSync(partPath, finalPath);
+    if (forceMode && existsSync(finalPath)) {
+      const backupPath = finalPath + '.old';
+      try {
+        if (existsSync(backupPath)) unlinkSync(backupPath);
+        renameSync(finalPath, backupPath);
+        renameSync(partPath, finalPath);
+        unlinkSync(backupPath);
+      } catch (e) {
+        if (existsSync(backupPath) && !existsSync(finalPath)) {
+          try { renameSync(backupPath, finalPath); } catch { /* ignore */ }
+        }
+        try { unlinkSync(partPath); } catch { /* ignore */ }
+        state = 'failed';
+        error = '替换失败：' + (e?.message || String(e));
+        forceMode = false;
+        log('warn', 'engine replace failed: ' + error);
+        return;
+      }
+    } else {
+      renameSync(partPath, finalPath);
+    }
     state = 'ready';
     error = '';
+    forceMode = false;
     progress = { bytesDownloaded: 0, bytesTotal: download.sizeBytes, speedBps: 0 };
     try { await restartEngine(); } catch (e) { log('warn', 'engine restart after install failed: ' + (e?.message || e)); }
   }
@@ -128,9 +153,10 @@ export function createEngineDownloader({
     } finally { controller = null; response = null; }
   }
 
-  function start() {
+  function start(options = {}) {
+    const force = options.force === true;
     if (!supported()) { state = 'unsupported'; error = '当前系统暂无引擎版本'; return { ok: false, state }; }
-    if (binaryExists()) { state = 'ready'; return { ok: true, state }; }
+    if (binaryExists() && !force) { state = 'ready'; return { ok: false, state }; }
     if (state === 'downloading' || state === 'verifying') return { ok: false, state };
     if (!configured) { error = '引擎下载尚未配置'; return { ok: false, state, error }; }
     const avail = freeBytes(dataDir);
@@ -141,6 +167,7 @@ export function createEngineDownloader({
     }
     state = 'downloading';
     error = '';
+    forceMode = force;
     progress = { bytesDownloaded: 0, bytesTotal: download.sizeBytes, speedBps: 0 };
     lastSampleAt = 0;
     lastSampleBytes = 0;
@@ -154,6 +181,7 @@ export function createEngineDownloader({
       try { controller?.abort(); } catch { /* ignore */ }
       state = 'missing';
       error = '';
+      forceMode = false;
       progress = { bytesDownloaded: 0, bytesTotal: download.sizeBytes, speedBps: 0 };
     }
     return { ok: true, state };
