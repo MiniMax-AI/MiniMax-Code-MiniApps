@@ -1,0 +1,69 @@
+# Live Stream Recorder — 第三方组件出处与声明（NOTICE）
+
+本项目（Live Stream Recorder）自身代码采用 MIT 许可证，见仓库根 `LICENSE`，
+版权所有 (c) 2026 charlesnty612。该 MIT 许可仅覆盖本项目自有代码，
+不覆盖下列捆绑或派生的第三方组件。各组件原许可证文件已随仓库原样保留，
+再分发时请一并保留。
+
+## 1. biliup（上游项目）
+- 出处：https://github.com/biliup/biliup （历史仓库 https://github.com/ForgQi/bilibiliupload）
+- 许可：MIT
+- 需保留声明：Copyright (c) 2019 ForgQi
+- 说明：根 `LICENSE` 的版权行按本项目口径调整为 charlesnty612；
+  上游 ForgQi 的原始 MIT 版权声明在此保留，以符合 MIT 第 1 条的保留要求。
+
+## 2. DanmakuFactory（弹幕 XML→ASS 排版算法来源）
+- 出处：https://github.com/hihkm/DanmakuFactory
+- 参考提交：3813e93b13b087e95901d1822baf9c3540e3f3f6
+- 许可：MIT
+- 需保留声明：Copyright (c) 2022 hkm / hihkm
+- 许可文件：`crates/danmaku-factory/LICENSE-DanmakuFactory`（Copyright (c) 2022 hihkm）
+- 声明文件：`crates/danmaku-factory/THIRD-PARTY-NOTICES.txt`、
+  `crates/biliup-cli/assets/render-tools/THIRD-PARTY-NOTICES.txt`（Copyright (c) 2022 hkm）
+- 说明：生产转换为原生 Rust 实现，未包含 DanmakuFactory 的 C 实现及其 PCRE2 依赖。
+
+## 3. stream-gears
+- 许可：MIT
+- 需保留声明：Copyright (c) 2019 ForgQi
+- 许可文件：`crates/stream-gears/LICENSE`
+
+## 4. rust-srec（mesio 下载 / 修复管线，7 个包以固定 rev 引入）
+- 出处：https://github.com/hua0512/rust-srec
+- 固定修订：dcdb80ee607ff6a991e5ddd86a0084a01bd945ac（2026-09-19）
+- 声明许可：MIT OR Apache-2.0；本分发按 Apache-2.0 提供合规材料
+- 需保留声明：Copyright (c) 2025 the rust-srec project authors
+- 上游 NOTICE：该修订下不存在（404），无从收录
+- 许可文件：`licenses/rust-srec/LICENSE-APACHE-2.0.txt`、
+  `licenses/rust-srec/LICENSE-MIT.txt`
+- 归属说明：`licenses/rust-srec/ATTRIBUTION.md`；机器可读清单：`licenses/rust-srec/NOTICES.json`
+- 说明：本项目未修改 rust-srec 源码，仅以 git 依赖按固定 rev 原样构建链接。
+
+## 5. Uncut（编辑器资源与声明来源）
+- 出处：https://github.com/blazejkustra/uncut
+- 固定修订：218be7f3aa23bc896c291acfc1d6b4820ea758d0
+- 许可：MIT
+- 需保留声明：Copyright (c) 2026 Błażej Kustra and Uncut contributors
+- 许可文件：`licenses/uncut/LICENSE`
+- 随附声明：`licenses/uncut/THIRD_PARTY_NOTICES`，其中列出随 Uncut 分发的第三方组件；
+  DM Sans / DM Mono 字体采用 SIL Open Font License 1.1，声明原文随该文件保留。
+- 澄清：该文件所述 FFmpeg / ffprobe 为 LGPL 2.1+ 或 GPL，但明确标注 “not bundled”
+  （由用户自行安装、作为独立程序运行），其许可不适用于本项目，不属于捆绑组件。
+
+## 6. three.js
+- 许可：MIT
+- 需保留声明：Copyright (c) 2010-2024 three.js authors
+- 许可文件：`resources/editor/graphic-libs/three.LICENSE.txt`
+
+## Cargo.lock 直接依赖
+Cargo.lock 中经 crates.io / git 引入的直接依赖，声明许可均为 MIT、Apache-2.0、
+BSD-3-Clause、ISC、Unlicense 等 MIT 兼容的宽松许可（详见本报告的差异说明），
+无 GPL / AGPL / MPL / EPL。本项目未 vendor 这些 crate 的源码副本，
+其版权与许可声明由各自发布物携带，无需在仓库内新增署名文件。
+若后续将任一 crate 源码 vendored 进本仓库，须同步补入其许可原文。
+
+## 本次整理核实（遗留 Next.js 前端移除）
+
+原遗留 Next.js 前端（app/ui、app/(app)、app/(auth) 等非编辑器部分）已移除；
+其使用的 Semi UI（@douyinfe/semi-ui、@douyinfe/semi-icons）既未出现在本 NOTICE 原文清单，
+也未以源码副本 vendored 进本仓库，随上述目录删除后不再随本项目分发，故此处无需新增或保留其许可条目。
+编辑器运行时已迁至 `editor-runtime/`，第 5 节 Uncut 与第 6 节 three.js 的声明义务按实际剩余内容继续有效。

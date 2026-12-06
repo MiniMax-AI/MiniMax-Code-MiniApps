@@ -1,0 +1,55 @@
+{
+  "schema": "amoeba-third-party-notices/v1",
+  "generatedFor": "桌面安装包与便携包内的许可材料（当前仅 MSI/NSIS 安装包）",
+  "components": [
+    {
+      "source": "https://github.com/hua0512/rust-srec",
+      "rev": "dcdb80ee607ff6a991e5ddd86a0084a01bd945ac",
+      "revDate": "2026-09-19",
+      "authors": [
+        "hua0512"
+      ],
+      "copyright": "Copyright (c) 2025 the rust-srec project authors",
+      "declaredLicense": "MIT OR Apache-2.0",
+      "distributedUnder": "Apache-2.0",
+      "licenseFiles": [
+        "LICENSE-APACHE-2.0.txt",
+        "LICENSE-MIT.txt"
+      ],
+      "upstreamNotice": null,
+      "upstreamNoticeReason": "该 commit 下 NOTICE 为 404，上游未提供",
+      "modifiedByThisProject": false,
+      "referencedFrom": "crates/biliup-cli/Cargo.toml",
+      "packages": [
+        {
+          "name": "mesio-engine",
+          "upstreamPath": "crates/mesio"
+        },
+        {
+          "name": "flv-fix",
+          "upstreamPath": "crates/flv-fix"
+        },
+        {
+          "name": "hls-fix",
+          "upstreamPath": "crates/hls-fix"
+        },
+        {
+          "name": "hls",
+          "upstreamPath": "crates/hls"
+        },
+        {
+          "name": "flv",
+          "upstreamPath": "crates/flv"
+        },
+        {
+          "name": "pipeline-common",
+          "upstreamPath": "crates/pipeline-common"
+        },
+        {
+          "name": "ts",
+          "upstreamPath": "crates/ts"
+        }
+      ]
+    }
+  ]
+}
