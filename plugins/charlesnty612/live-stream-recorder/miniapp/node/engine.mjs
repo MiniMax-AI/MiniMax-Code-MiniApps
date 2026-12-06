@@ -6,13 +6,13 @@ import { join } from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
-// 下载源常量：Release 发布后由 Bunny 填真值。本轮为占位值且关闭下载按钮（预期状态）。
-export const ENGINE_DOWNLOAD_CONFIGURED = false;
+// 下载源常量：Release engine-v1.1.3 已发布，以下为真值。
+export const ENGINE_DOWNLOAD_CONFIGURED = true;
 export const DOWNLOAD = Object.freeze({
-  url: 'https://github.com/charlesnty612/live-stream-recorder/releases/download/PENDING/engine-windows-x64.exe',
-  sha256: '0000000000000000000000000000000000000000000000000000000000000000',
-  sizeBytes: 100968448,
-  version: 'PENDING',
+  url: 'https://github.com/charlesnty612/live-stream-recorder/releases/download/engine-v1.1.3/engine-windows-x64.exe',
+  sha256: '1a4f9ee255b396b84991a9ea3088f66909d6199916bcdbee546fbfdfc1945c20',
+  sizeBytes: 100927488,
+  version: 'engine-v1.1.3',
 });
 
 const RESERVE_BYTES = 500 * 1024 * 1024;
