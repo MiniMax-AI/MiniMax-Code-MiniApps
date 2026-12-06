@@ -39,7 +39,7 @@ Optional external transcoding and stream-download tools are used by the recordin
 - **Tools / Connectors:** none. `apps`, `mcpServers`, `skills`, and every `permissions` grant except `device.notifications` are empty.
 - **Microphone / camera / Host navigation:** none.
 - **Notifications:** yes. The Settings page reads `Notification.permission` and calls `Notification.requestPermission()` when you click "Enable system notifications"; this is declared as `permissions.device: ["notifications"]`. Delivery of livestream events depends on a running engine and was not verified.
-- **State location:** durable config in `context.dataDir/miniapp-config.json`; opened-file tokens live in memory only and are cleared on dispose. No other state is written outside the Host-provided data directory.
+- **State location:** durable config in `context.dataDir/miniapp-config.json`; opened-file tokens live in memory only and are cleared on dispose. When the Host provides no data directory (standalone start), config falls back to `.data/` inside the package directory. No other state is written anywhere, and no environment variable can change these locations.
 
 ## Third-party notices
 
