@@ -40,7 +40,7 @@
   --f-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --r: 20px;
 }
-@media (prefers-color-scheme: dark) {
+@media screen and (prefers-color-scheme: dark) {
   :root {
     --paper: #171717; --sheet: #1C1C1C; --fill: #1C1C1C; --canvas: #262626; --ink: #EDEDED; --ink-2: #949494; --ink-3: #7A7A7A; --rule: rgba(255, 255, 255, .09);
     --accent: #29B3FC; --accent-ink: #101214; --accent-soft: rgba(41, 179, 252, .16);
@@ -56,8 +56,8 @@ html, body { margin: 0; min-height: 100%; }
 [hidden] { display: none !important; }
 body { background: var(--paper); color: var(--ink); font: 15px/1.6 var(--f-body); -webkit-font-smoothing: antialiased; }
 button, textarea { font: inherit; color: inherit; }
-/* 窗口比 1440 宽时整页等比放大，最多 1.3 倍，和学习页一样。放大的区域里 vh 也会放大，除回去 */
-.home { --z: clamp(1, 100vw / 1440px, 1.3); zoom: var(--z); max-width: 1080px; margin: 0 auto; padding: calc(14vh / var(--z)) 32px 80px; }
+/* 窗口比 1440 宽时整页等比放大，最多 1.6 倍，和学习页一样。放大的区域里 vh 也会放大，除回去 */
+.home { --z: clamp(1, 100vw / 1440px, 1.6); zoom: var(--z); max-width: 1080px; margin: 0 auto; padding: calc(14vh / var(--z)) 32px 80px; }
 .home.has-list { padding-top: calc(9vh / var(--z)); }
 h1 { margin: 0 0 26px; text-align: center; font: 700 40px/1.2 var(--f-display); letter-spacing: -.02em; }
 /* 输入框、起步问题、状态都收在一条窄栏里居中；下面的项目列表放开到整页宽度（桌面窗口下能排三列） */
@@ -80,6 +80,8 @@ h1 { margin: 0 0 26px; text-align: center; font: 700 40px/1.2 var(--f-display); 
 .proj b { font-size: 16px; font-weight: 600; line-height: 1.4; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .proj p { margin: 0; flex: 1; color: var(--ink-2); font-size: 13.5px; line-height: 1.55; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .proj span { color: var(--ink-3); font-size: 12.5px; }
+/* 技能学习：卡片顶上一个小标签，下面写学到第几节 */
+.ptag { align-self: flex-start; font-style: normal; font-size: 11.5px; font-weight: 600; line-height: 1; padding: 4px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); }
 /* 一门课：几集收成一张卡片，底下露出后面一张卡片的边，像一叠。
    后面那张比前面窄过圆角（左右各缩 14px），前面的圆角处不会露出它的角；只放一张，两张会在角上出「耳朵」，显得乱（2026-11-08）。
    它放在卡片底下（z-index -1） */
@@ -151,9 +153,9 @@ h1 { margin: 0 0 26px; text-align: center; font: 700 40px/1.2 var(--f-display); 
     const d = new Date(t);
     return (d.getFullYear() === new Date().getFullYear() ? '' : d.getFullYear() + ' 年 ') + (d.getMonth() + 1) + ' 月 ' + d.getDate() + ' 日';
   }
-  // 一个项目一张卡片，右下角能删（课程那张叠起来的卡片不能删）
-  const card = (t) => '<div class="pw"><a class="proj" href="/' + encodeURIComponent(t.slug) + '/"><b>' + esc(t.title) + '</b><p>' + esc(t.last || t.scope) + '</p><span>' +
-    [t.count ? t.count + ' 个问题' : '', t.preparing ? '正在准备' : '', ago(t.at)].filter(Boolean).join(' · ') + '</span></a>' +
+  // 一个项目一张卡片，右下角能删（课程那张叠起来的卡片不能删）。技能学习顶上标「技能」，底下写学到第几节
+  const card = (t) => '<div class="pw"><a class="proj" href="/' + encodeURIComponent(t.slug) + '/">' + (t.mode === 'skill' ? '<em class="ptag">技能</em>' : '') + '<b>' + esc(t.title) + '</b><p>' + esc(t.last || t.scope) + '</p><span>' +
+    [t.progress ? '学到 ' + t.progress.done + '/' + t.progress.total + ' 节' : '', t.count ? t.count + ' 个问题' : '', t.preparing ? '正在准备' : '', ago(t.at)].filter(Boolean).join(' · ') + '</span></a>' +
     '<button type="button" class="pdel' + (delArm === t.slug ? ' arm' : '') + '" data-del="' + esc(t.slug) + '"' + (deleting.has(t.slug) ? ' disabled' : '') + '>' + delLabel(t.slug) + '</button></div>';
   // 删除要点两下：第一下变成「确定删除」，再点才删；点到别处、过 5 秒就恢复。按项目记着，每隔几秒重画列表也还在
   let delArm = null;

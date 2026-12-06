@@ -38,10 +38,12 @@
   --f-body: "MiSans", "PingFang SC", "HarmonyOS Sans SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
   --f-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --r: 20px;
-  /* 窗口比 1440 宽时，问答区按窗口宽度等比放大，最多 1.3 倍：排版和 1440 时一模一样，字和图跟着变大 */
-  --z: clamp(1, 100vw / 1440px, 1.3);
+  /* 窗口比 1440 宽时，问答区按窗口宽度等比放大，最多 1.6 倍：排版和 1440 时一模一样，字和图跟着变大。
+     2560 的屏上正文约 26px，一行还是 47 个汉字左右；再大也不放，版式不被拉散 */
+  --z: clamp(1, 100vw / 1440px, 1.6);
 }
-@media (prefers-color-scheme: dark) {
+/* 暗色只在屏幕上；打印时一律浅色（见下面 @media print） */
+@media screen and (prefers-color-scheme: dark) {
   :root {
     --paper: #171717; --sheet: #1C1C1C; --fill: #1C1C1C; --canvas: #262626; --ink: #EDEDED; --ink-2: #949494; --ink-3: #7A7A7A; --rule: rgba(255, 255, 255, .09);
     --accent: #29B3FC; --accent-ink: #101214; --accent-soft: rgba(41, 179, 252, .16);
@@ -72,7 +74,7 @@
 [data-tag="magenta"] { --tc: #FBECFC; --te: #AB4ABA; }
 [data-tag="gray"] { --tc: #F0F0F3; --te: #8B8D98; }
 [data-tag="slate"] { --tc: #E8EEF3; --te: #5E7184; }
-@media (prefers-color-scheme: dark) { [data-tag] { --tc: color-mix(in srgb, var(--te) 18%, var(--sheet)); } }
+@media screen and (prefers-color-scheme: dark) { [data-tag] { --tc: color-mix(in srgb, var(--te) 18%, var(--sheet)); } }
 html { height: 100%; box-sizing: border-box; }
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -590,6 +592,82 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
 .tn, .ca-n, .ca-flip, .an-b, .an-r, .an-l, .in-rows, .in-code pre { border-radius: 12px; }
 .mblock, .mn, .cpop { border-radius: 14px; }
 
+/* ---------- 技能学习：路线图 ---------- */
+/* 一个技能 = 一个项目 + 一条路线。路线图在问答上面，可折叠；点某一节把那一节的问题填进输入框 */
+.road { margin: 0 0 28px; border-radius: var(--r); background: var(--fill); padding: 16px 20px 18px; }
+.road-head { display: flex; align-items: center; gap: 12px; }
+.road-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; border: 0; background: none; padding: 2px 4px; margin-left: -4px; border-radius: 8px; cursor: pointer; text-align: left; font: inherit; color: var(--ink); }
+.road-toggle:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.road-title { font: 700 17px/1.4 var(--f-display); letter-spacing: -.01em; }
+.road-count { font: 500 12.5px/1 var(--f-mono); color: var(--ink-2); padding: 4px 9px; border-radius: 999px; background: var(--sheet); }
+.road-toggle::after { content: '▾'; color: var(--ink-3); font-size: 12px; margin-left: auto; }
+.road.folded .road-toggle::after { content: '▸'; }
+.road.folded > :not(.road-head) { display: none; }
+.road-acts { flex: none; }
+.road-list { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.road-i { display: flex; align-items: flex-start; gap: 10px; padding: 8px 8px 8px 4px; border-radius: 12px; }
+.road-i:hover { background: color-mix(in srgb, var(--ink) 4%, transparent); }
+.road-i.cur { background: var(--accent-soft); }
+.road-check { flex: none; width: 20px; height: 20px; margin-top: 2px; border: 1.5px solid var(--ink-3); border-radius: 50%; background: var(--sheet); padding: 0; cursor: pointer; display: grid; place-items: center; color: var(--sheet); }
+.road-check[aria-checked="true"] { border-color: var(--ok); background: var(--ok); }
+.road-check svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.road-body { flex: 1; min-width: 0; border: 0; background: none; padding: 0; text-align: left; font: inherit; color: var(--ink); cursor: pointer; }
+.road-body b { display: block; font-weight: 600; font-size: 15px; line-height: 1.45; }
+.road-body small { margin-top: 2px; }
+.road-q { display: block; margin-top: 4px; color: var(--ink-2); font-size: 13.5px; line-height: 1.55; }
+.road-i.done .road-body b { color: var(--ink-3); }
+.road-busy { margin-top: 12px; }
+.road > .hint { margin-top: 10px; }
+/* 目录里按节分组 */
+.toc-sec-h { display: block; padding: 6px 8px 2px; color: var(--ink-3); font-size: 12px; }
+.toc-sec.done .toc-sec-h { color: var(--ink-3); opacity: .7; }
+/* 回答末尾的「下一节」：点了才进，不自动跳 */
+.next-sec { align-self: flex-start; }
+
+/* ---------- 导出 ---------- */
+.exp-menu { position: fixed; z-index: 70; display: flex; flex-direction: column; gap: 2px; padding: 6px; min-width: 200px; background: var(--sheet); border: 1px solid var(--rule); border-radius: 14px; box-shadow: var(--shadow); }
+.exp-menu button { border: 0; background: none; text-align: left; padding: 8px 12px; border-radius: 10px; font: inherit; font-size: 13.5px; color: var(--ink); cursor: pointer; }
+.exp-menu button:hover { background: var(--fill); }
+.exp-menu small { padding: 4px 12px 2px; }
+.ico.exp { position: absolute; top: -12px; right: 22px; z-index: 3; opacity: 0; }
+.qa:hover .ico.exp, .ico.exp:focus-visible { opacity: 1; }
+@media (hover: none) { .ico.exp { opacity: 1; } }
+/* 导出件（静态打开）：连服务才有的功能藏起来，只留纯页面交互（翻步骤、标记高亮、展开备注、地图、折叠块）。
+   路线图上的勾留着看「已学没学」，只是不能点 */
+html.static .rt, html.static .keep, html.static .saved, html.static [data-cpick], html.static [data-del],
+html.static .card-input, html.static .card-btns, html.static .next-sec, html.static .road-acts,
+html.static #mode-nav, html.static #btn-export, html.static #btn-video, html.static .vid, html.static .perms { display: none !important; }
+html.static .card, html.static .road-body { cursor: default; }
+html.static .road-check, html.static .ts { pointer-events: none; cursor: default; }
+
+/* 窗口很窄（600–700px）：图不再跟着缩到字看不清，给个最小宽度，超出的横向滚 */
+@media (max-width: 760px) {
+  .view-fig .dw { overflow-x: auto; }
+  .view-fig .dw svg { min-width: 520px; }
+  .v-draw, .v-steps { padding: 14px; }
+}
+
+/* ---------- 打印 / 另存为 PDF ---------- */
+#print-root { display: none; }
+@media print {
+  :root { --paper: #fff; --sheet: #fff; --fill: #fff; --canvas: #fff; --ink: #000; --ink-2: #333; --ink-3: #666; --rule: #ccc; --accent: #0b57d0; --accent-soft: #eef4ff; --marker: #c5221f; --ok: #1e8e3e; --ok-soft: #e6f4ea; --code-bg: #f6f6f6; --shadow: none; --z: 1; }
+  html, body { height: auto; overflow: visible; background: #fff; color: #000; }
+  body > *:not(#print-root) { display: none !important; }
+  #print-root { display: block !important; }
+  .pr-head { margin: 0 0 18px; }
+  .pr-head h1 { font: 700 26px/1.3 var(--f-display); margin: 0 0 6px; }
+  .pr-head p { margin: 0; color: var(--ink-2); font-size: 14px; }
+  .pr-note { margin: 0 0 18px 18px; padding-left: 14px; border-left: 3px solid var(--rule); }
+  .pr-quote { margin: 0 0 8px; color: var(--ink-2); font-size: 13px; }
+  .qa { margin: 0 0 20px; break-inside: avoid; }
+  .q { font-size: 19px; }
+  .a { background: #fff; border: 1px solid var(--rule); padding: 16px 18px; gap: 14px; }
+  .road { background: #fff; border: 1px solid var(--rule); break-inside: avoid; }
+  .view-fig, .st-print-step { break-inside: avoid; }
+  .st-print-step { margin: 0 0 16px; }
+  .st-print-step .md { font-size: 14.5px; margin-bottom: 8px; }
+}
+
 @media (max-width: 720px) {
   .grid { padding-left: 14px; padding-right: 14px; }
   .a { padding: 16px; }
@@ -606,9 +684,11 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     <button type="button" class="btn" id="btn-back">← 返回</button>
     <nav class="crumbs" id="crumbs" aria-label="在哪一页"></nav>
     <nav class="parts-nav" id="parts-nav" aria-label="这一集分几段" hidden><button type="button" data-part="pre">预习</button><button type="button" data-part="learn">学</button><button type="button" data-part="review">复习</button></nav>
+    <nav class="parts-nav" id="mode-nav" aria-label="这个项目怎么学" hidden><button type="button" data-mode="point">单点</button><button type="button" data-mode="skill">技能</button></nav>
     <button type="button" class="btn" id="btn-video" hidden>视频</button>
     <button type="button" class="btn" id="btn-retells" data-go="~r" hidden>复述</button>
     <button type="button" class="btn" id="btn-map" title="所有页和问题画成一张地图">地图</button>
+    <button type="button" class="btn" id="btn-export" title="把这个项目导出成一个文件">导出</button>
   </header>
 
   <section class="view" aria-label="问答">
@@ -630,6 +710,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
 </div>
 <div class="selbar" id="selbar" role="toolbar" aria-label="选中的这段" hidden></div>
 <div class="cpop" id="cpop" role="menu" aria-label="给这一页标颜色" hidden></div>
+<div class="exp-menu" id="exp-menu" role="menu" aria-label="导出" hidden></div>
 <div class="modal" id="modal" hidden><div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div class="modal-head"><b id="modal-title"></b><button type="button" class="btn sm" id="modal-close">关闭</button></div><div class="modal-body" id="modal-body"></div></div></div>
 <div class="toast" id="toast" role="status" hidden></div>
 <div class="vid" id="vid" hidden><div class="vid-head" id="vid-head"><b id="vid-title">视频</b><button type="button" class="btn sm" id="vid-size">放大</button><button type="button" class="btn sm" id="vid-close">关闭</button></div><video id="vid-el" controls preload="none" playsinline></video></div>
@@ -646,6 +727,10 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
   // 项目本身。刚开的项目，后台起好标题和底稿后会换成新的（见 topicChanged）
   let TOPIC = JSON.parse($('topic-data').textContent);
   const SPEC = JSON.parse($('spec-data').textContent);
+  // 导出件是静态的：问答和截图都内联进来了（见 miniapp/node/server.mjs 的 exportHtml），
+  // 连服务才有的功能（问 AI、追问、收藏、复述、标颜色、看视频）整页藏起来
+  const STATIC = !!window.__VL_STATIC;
+  if (STATIC) document.documentElement.classList.add('static');
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const now = () => new Date().toISOString();
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -708,7 +793,122 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     inputs: {}, // 各张备注卡片里打了一半的字
     open: new Set(), // 课程里点开的折叠块（老师原话、自测题的答案）：重画后还开着
     stepAt: {}, // 一步步的图现在在第几步：重画后还在那一步
+    sec: null, // 技能学习：接下来要问的是路线图的第几节（点了某一节才有）
+    roadOpen: local.get('roadOpen', true), // 路线图折起来没有
   };
+
+  // ---------- 技能学习：一个项目 + 一条路线 ----------
+  // mode 是 point（问一个点）或 skill（系统学一门技能）。老项目没有 mode，按 point 渲染
+  const isSkill = () => TOPIC.mode === 'skill';
+  const syllabus = () => arr(TOPIC.syllabus).filter((s) => s && str(s.title));
+  const secByNo = (no) => syllabus().find((s) => s.no === no) || null;
+  // 下一节：这一节之后还没学的第一节；后面都学完了就从头找还没学的
+  function nextSec(qa) {
+    const syl = syllabus();
+    if (!syl.length) return null;
+    const i = qa && qa.sec ? syl.findIndex((s) => s.no === qa.sec) : -1;
+    for (let k = i + 1; k < syl.length; k++) if (!syl[k].done) return syl[k];
+    for (let k = 0; k < i; k++) if (!syl[k].done) return syl[k];
+    return null;
+  }
+  const ICON_CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+  const ICON_EXPORT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14"/></svg>';
+  let regenArm = false; // 点过一下「重新排路线」、等着确定
+  let regenTimer = 0;
+  const regenLabel = () => (regenArm ? '确定重新排' : '重新排路线');
+  function disarmRegen() {
+    if (!regenArm) return;
+    clearTimeout(regenTimer);
+    regenArm = false;
+    renderStream();
+  }
+  // 路线图：进度、每一节（勾选已学、点一下把这一节的问题填进输入框）、重新排
+  function roadmapHTML(forPrint) {
+    const syl = syllabus();
+    const done = syl.filter((s) => s.done).length;
+    const busy = !!TOPIC.syllabusBusy || !!TOPIC.preparing;
+    const err = str(TOPIC.syllabusError) ? TOPIC.syllabusError : '';
+    let h = '<section class="road' + (S.roadOpen || forPrint ? '' : ' folded') + '" id="road"><div class="road-head">' +
+      '<button type="button" class="road-toggle" data-roadtoggle aria-expanded="' + (S.roadOpen ? 'true' : 'false') + '"><span class="road-title">路线图</span>' +
+      (syl.length ? '<span class="road-count">' + done + '/' + syl.length + '</span>' : '') + '</button>' +
+      (forPrint || STATIC || busy || !syl.length ? '' : '<span class="road-acts"><button type="button" class="linkish" data-regen>' + regenLabel() + '</button></span>') +
+      '</div>';
+    if (busy && !syl.length) h += '<div class="road-busy"><div class="work"><div class="work-head"><span class="work-now">正在排路线</span></div><div class="work-skel"><i></i><i></i><i></i></div></div></div>';
+    else if (!syl.length) h += '<p class="hint">' + (err ? '没排出路线：' + esc(err) + '。' : '还没有路线。') + '<button type="button" class="linkish" data-regen>' + (err ? '重试' : '现在排一条') + '</button></p>';
+    else h += '<ol class="road-list">' + syl.map((s) => '<li class="road-i' + (s.done ? ' done' : '') + (!forPrint && S.sec === s.no ? ' cur' : '') + '">' +
+      '<button type="button" class="road-check" data-secdone="' + s.no + '" role="checkbox" aria-checked="' + (s.done ? 'true' : 'false') + '" aria-label="第 ' + s.no + ' 节已学">' + (s.done ? ICON_CHECK : '') + '</button>' +
+      '<button type="button" class="road-body" data-sec="' + s.no + '"><b>' + s.no + '. ' + esc(s.title) + '</b>' + (s.goal ? '<small>' + esc(s.goal) + '</small>' : '') + '<span class="road-q">' + esc(s.question) + '</span></button></li>').join('') + '</ol>';
+    return h + '</section>';
+  }
+  // 给导师的材料：这条路线学到哪了、他现在问的是第几节
+  function syllabusBrief(sec) {
+    const syl = syllabus();
+    if (!syl.length) return '';
+    const cur = sec ? secByNo(sec) : null;
+    return '【这是一门技能的系统学习，路线图是】\n' + syl.map((s) => s.no + '. ' + s.title + (s.goal ? '（' + s.goal + '）' : '') + (s.done ? ' —— 已学' : '')).join('\n') +
+      (cur ? '\n\n【他现在问的是第 ' + cur.no + ' 节「' + cur.title + '」】' + (cur.goal ? '这一节要弄懂：' + cur.goal + '。' : '') + '按这一节的深度讲透，讲完这一节就算学完。' : '');
+  }
+  // 某一节学没学：问过就自动记成已学，也能手动取消。存上只有 done 这一个事实
+  async function markDone(no, done) {
+    const s = secByNo(no);
+    if (!s || !!s.done === !!done) return;
+    s.done = !!done;
+    renderStream();
+    if (!S.db) return;
+    try {
+      const r = await fetch('api/progress', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ i: no, done: !!done }) });
+      if (!r.ok) throw new Error('progress');
+    } catch { toast('进度没存上，稍后再试。'); }
+  }
+  // 切换「单点 / 技能」：切到技能、还没有大纲就排一条；切回单点只把路线图藏起来，大纲原样留着
+  async function setMode(mode) {
+    if (STATIC || mode === (isSkill() ? 'skill' : 'point')) return;
+    if (S.pending) { toast('上一个问题还在回答，等它答完。'); return; }
+    TOPIC.mode = mode;
+    if (mode === 'skill' && !syllabus().length) TOPIC.syllabusBusy = true;
+    renderStream();
+    renderCrumbs();
+    try {
+      const r = await fetch('api/mode', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode }) });
+      if (!r.ok) throw new Error('mode');
+    } catch { toast('没切换成，再试一次。'); }
+  }
+  // 重新排路线：点两下才排（会清掉「已学」和问答上的「第几节」，问答本身留着）
+  async function regen() {
+    if (STATIC || S.pending) return;
+    if (!regenArm) {
+      regenArm = true;
+      renderStream();
+      regenTimer = setTimeout(disarmRegen, 5000);
+      return;
+    }
+    clearTimeout(regenTimer);
+    regenArm = false;
+    TOPIC.syllabusBusy = true;
+    delete TOPIC.syllabusError;
+    renderStream();
+    try {
+      const r = await fetch('api/syllabus', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      if (!r.ok) throw new Error('syllabus');
+    } catch {
+      delete TOPIC.syllabusBusy;
+      TOPIC.syllabusError = '没连上本机服务';
+      renderStream();
+      toast('没排成，再试一次。');
+    }
+  }
+  // 点路线图的某一节：把这一节的问题填进输入框，问出去就挂在这一节下面
+  function pickSec(no) {
+    const s = secByNo(no);
+    if (!s || STATIC) return;
+    S.sec = s.no;
+    const input = $('ask-input');
+    input.value = s.question;
+    autosize();
+    input.focus({ preventScroll: true });
+    input.scrollIntoView({ block: 'nearest' });
+    renderStream();
+  }
 
   // ---------- 图：每种一个画法 ----------
   const note = (n) => (n ? '<small>' + esc(n) + '</small>' : '');
@@ -884,8 +1084,13 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
       svg.querySelectorAll('*').forEach((el) => { for (const a of [...el.attributes]) { const v = fix(a.value); if (v !== a.value) el.setAttribute(a.name, v); } });
     });
   }
-  // 课程的截图在项目的 media/ 里，只认这个目录里的相对地址
-  const mediaSrc = (src) => (/^media\/[^/]+$/.test(String(src)) ? 'media/' + encodeURIComponent(String(src).slice(6)) : '');
+  // 课程的截图在项目的 media/ 里，只认这个目录里的相对地址。导出件里换成内联进来的 data URI
+  const MEDIA = window.__VL_MEDIA || null;
+  const mediaSrc = (src) => {
+    const m = /^media\/([^/]+)$/.exec(String(src));
+    if (!m) return '';
+    return MEDIA ? MEDIA[m[1]] || '' : 'media/' + encodeURIComponent(m[1]);
+  };
   // key：这一块是哪个问答的第几块，折叠块靠它记住开着没有
   function blockHTML(b, key) {
     if (!b) return '';
@@ -1104,7 +1309,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     if (v != null) out.push('视频现在停在 ' + fmtTime(v) + '。');
     return out.join('\n\n');
   }
-  function buildPrompt(question, t, card, near) {
+  function buildPrompt(question, t, card, near, sec) {
     // 课程里预先放好的笔记不算「最近的问答」，它们在上面单独给
     const recent = pageQAs(t).filter((q) => !isLesson(q)).slice(-5).map(qaGist).join('\n\n') || '（这一页还没有问答）';
     const sources = arr(TOPIC.sources).map((s) => '- ' + (s.path || s.url) + (s.note ? '：' + s.note : '')).join('\n') || '（没有指定）';
@@ -1118,6 +1323,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
       '主题：' + TOPIC.title + (TOPIC.scope ? '。他想弄懂：' + TOPIC.scope : ''),
       '资料在哪（只有 files/ 可以写）：\n' + sources,
       TOPIC.brief ? '【底稿：整理好的背景】\n' + TOPIC.brief : '',
+      isSkill() ? syllabusBrief(sec) : '',
       '【回答格式】\n' + SPEC,
       courseBrief(t, near),
       retell ? retellBrief(t) : '',
@@ -1144,7 +1350,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     question = String(question || '').trim();
     if (!question || !ready()) return;
     const draft = S.draft && S.draft.t === t ? S.draft : null;
-    const p = { q: question, t, anchor: draft ? draft.anchor : null, retell: draft && !pageQAs(t).length ? draft.retell || null : null, card: !!opt.card, near: !t && !opt.card ? nearLesson() : null, text: '', status: '', phase: '', steps: [], model: '', queue: 0, empty: true, started: Date.now(), ctl: new AbortController() };
+    const p = { q: question, t, anchor: draft ? draft.anchor : null, retell: draft && !pageQAs(t).length ? draft.retell || null : null, card: !!opt.card, near: !t && !opt.card ? nearLesson() : null, sec: (opt.sec != null ? opt.sec : S.sec) || null, text: '', status: '', phase: '', steps: [], model: '', queue: 0, empty: true, started: Date.now(), ctl: new AbortController() };
     S.pending = p;
     if (p.card) { delete S.inputs[t]; S.active = t; } else { $('ask-input').value = ''; autosize(); }
     renderStream(!p.card && !p.near);
@@ -1153,7 +1359,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     renderComposer();
     const tick = setInterval(renderPendingStatus, 1000);
     try {
-      const r = await S.sample([{ role: 'user', content: buildPrompt(question, t, p.card, p.near) }], {
+      const r = await S.sample([{ role: 'user', content: buildPrompt(question, t, p.card, p.near, p.sec) }], {
         signal: p.ctl.signal,
         onText: ({ text }) => {
           p.text = text;
@@ -1204,12 +1410,14 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
   }
   async function settle(p, blocks, interrupted) {
     S.pending = null;
-    const qa = { id: newId(), at: now(), q: p.q, thread: p.t || undefined, near: p.near || undefined, anchor: p.anchor || undefined, retell: p.retell || undefined, blocks, interrupted: interrupted || undefined };
+    const qa = { id: newId(), at: now(), q: p.q, thread: p.t || undefined, near: p.near || undefined, anchor: p.anchor || undefined, retell: p.retell || undefined, sec: p.sec || undefined, blocks, interrupted: interrupted || undefined };
     for (const k of Object.keys(S.stepAt)) if (k.startsWith('pending:')) { S.stepAt[qa.id + ':' + k.slice(8)] = S.stepAt[k]; delete S.stepAt[k]; }
     S.qas.push(qa);
     if (S.draft && S.draft.t === p.t) S.draft = null;
     renderStream();
     await saveQA(qa);
+    // 技能学习：问过这一节就算学了（也能手动取消）
+    if (p.sec) { S.sec = null; markDone(p.sec, true); }
   }
 
   // ---------- 存储（本机服务，见 miniapp/node/server.mjs） ----------
@@ -1223,7 +1431,8 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
 
   // ---------- 画一页：左边问答，右边备注 ----------
   function emptyHTML() {
-    const starters = arr(TOPIC.starters).filter(str);
+    // 技能学习不列起步问题：路线图取代了它
+    const starters = isSkill() ? [] : arr(TOPIC.starters).filter(str);
     return '<section class="empty"><h1>' + esc(TOPIC.title) + '</h1>' + (TOPIC.scope ? '<p class="lead">' + esc(TOPIC.scope) + '</p>' : '') +
       (starters.length ? '<div class="starters">' + starters.map((q, i) => '<button type="button" class="fq" data-starter="' + i + '">' + esc(q) + '</button>').join('') + '</div>' : '') + '</section>';
   }
@@ -1248,10 +1457,13 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
       return h.replace(/^<figure class="view-fig/, '<figure class="view-fig keepable').replace(/<\/figure>$/, '<button type="button" class="ico keep' + (on ? ' on' : '') + '" data-keep="' + esc(qa.id) + '" data-i="' + i + '" aria-label="' + (on ? '已收进思维模型' : '收进思维模型') + '" data-tip="' + (on ? '已收进思维模型' : '收进思维模型') + '">' + iconKeep(on) + '</button></figure>');
     }).join('');
     const rt = inRetell ? '' : '<button type="button" class="ico rt' + (retellsOf(qa.id).length ? ' on' : '') + '" data-retell="' + esc(qa.id) + '" aria-label="复述" data-tip="复述">' + ICON_RETELL + '</button>';
+    // 导出这一个回答（打印成 PDF，或存成能交互的 HTML）；技能学习里，回答末尾还有「下一节」
+    const ex = '<button type="button" class="ico exp" data-expqa="' + esc(qa.id) + '" aria-label="导出这一个回答" data-tip="导出">' + ICON_EXPORT + '</button>';
+    const nx = isSkill() && !isLesson(qa) ? (() => { const s = nextSec(qa); return s ? '<button type="button" class="btn next-sec" data-nextsec="' + s.no + '">下一节：' + esc(s.title) + ' →</button>' : ''; })() : '';
     // 课程里：预先放好的笔记带 lesson；学习者在笔记某一块旁边问的（near），接在那一块后面，往里缩一点
     const cls = isLesson(qa) ? ' lesson' : !qa.thread && qa.near && COURSE() ? ' asked' : '';
     return '<article class="qa' + cls + '" id="qa-' + esc(qa.id) + '" data-qa="' + esc(qa.id) + '"><div class="q">' + esc(qa.q) + '</div>' +
-      '<div class="a">' + inner + (qa.interrupted ? '<p class="hint">回答中断了，上面是收到的部分。</p>' : '') + rt + '</div></article>';
+      '<div class="a">' + inner + (qa.interrupted ? '<p class="hint">回答中断了，上面是收到的部分。</p>' : '') + nx + rt + ex + '</div></article>';
   }
   // 一页的问答。课程的开头那一页：这一集的标题，然后笔记一块一块排下来，分三段；
   // 学习者在某一块旁边问的（near），接在那一块后面；正在回答的也放在那里
@@ -1289,13 +1501,32 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     const item = (t) => {
       const label = pageLabel(t);
       const kids = kidsOf(t);
+      // 技能学习：开头那一页先按节把问题分组，再列从这些问题里长出来的备注
+      const secs = !t && isSkill() ? secGroupsHTML() : '';
       return '<li><button type="button" class="toc-i' + (t && t !== RT ? '' : ' toc-root') + (t === S.page ? ' now' : onPath.has(t) ? ' on-path' : '') + '" data-go="' + esc(t) + '"' + tagAttr(t) + ' title="' + esc(label) + '"><span>' + esc(label) + '</span></button>' +
-        (kids.length ? '<ul>' + kids.map(item).join('') + '</ul>' : '') + '</li>';
+        secs + (kids.length ? '<ul>' + kids.map(item).join('') + '</ul>' : '') + '</li>';
     };
     // 开头那一页、「复述」当标题，它们下面的页不缩进，省出横向的地方
     const flat = (h) => h.replace(/^<li>([\s\S]*?)<ul>([\s\S]*)<\/ul><\/li>$/, '<li>$1</li>$2');
     const group = retellPages().length ? flat(item(RT)).replace(/^<li>/, '<li class="toc-group">') : '';
-    return '<p class="toc-title">目录</p><ul>' + flat(item('')) + group + '</ul>';
+    const root = item('');
+    return '<p class="toc-title">目录</p><ul>' + (isSkill() ? root : flat(root)) + group + '</ul>';
+  }
+  // 目录里按节分组：每一节下面列挂在这一节的问题（点了滚到那个回答），还没归到哪一节的单列一组
+  function secGroupsHTML() {
+    const syl = syllabus();
+    if (!syl.length) return '';
+    const by = {};
+    for (const q of pageQAs('')) (by[q.sec || 0] = by[q.sec || 0] || []).push(q);
+    const li = (q) => '<li><button type="button" class="toc-i" data-go="" data-qa="' + esc(q.id) + '" title="' + esc(q.q) + '"><span>' + esc(q.q) + '</span></button></li>';
+    let h = '<ul class="toc-secs">';
+    for (const s of syl) {
+      const qs = by[s.no] || [];
+      h += '<li class="toc-sec' + (s.done ? ' done' : '') + '"><span class="toc-sec-h">' + s.no + '. ' + esc(s.title) + '</span>' + (qs.length ? '<ul>' + qs.map(li).join('') + '</ul>' : '') + '</li>';
+    }
+    const rest = by[0] || [];
+    if (rest.length) h += '<li class="toc-sec"><span class="toc-sec-h">还没归到哪一节</span><ul>' + rest.map(li).join('') + '</ul></li>';
+    return h + '</ul>';
   }
   // 窄屏：问答最上面的「这一页是怎么来的」：开头那一页，然后每一级是在哪一段选中问出来的。点哪一级回哪一页
   function trailHTML() {
@@ -1408,7 +1639,8 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     const qs = pageQAs(t);
     let main = t === RT ? retellsHTML() : (t ? headHTML(t) : '') + streamHTML(t, qs);
     if (!main) main = emptyHTML();
-    const notes = qs.flatMap((q) => notesOn(q.id));
+    if (!t && isSkill()) main = roadmapHTML() + main; // 技能学习：路线图在问答上面
+    const notes = qs.flatMap((q) => notesOn(q.id)).filter((n) => !STATIC || pageQAs(n.t).length);
     const trail = t ? trailHTML() : '';
     const oldToc = document.querySelector('#stream .toc');
     const tocTop = oldToc ? oldToc.scrollTop : 0;
@@ -1577,13 +1809,17 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
       '<button type="button" class="crumb" data-go="" title="回到开头那一页">' + esc(TOPIC.title) + '</button>';
     $('ask-input').placeholder = retellOf(S.page) && !pageQAs(S.page).length ? '用自己的话讲讲' : S.page ? '在这一页接着问' : '想到什么就问';
     // 复述合集页上没有可问的；有过复述，顶栏才有「复述」
-    $('ask-form').hidden = S.page === RT;
+    $('ask-form').hidden = STATIC || S.page === RT;
     $('btn-retells').hidden = S.page !== RT && !retellPages().some((t) => pageQAs(t).length);
     $('btn-retells').classList.toggle('on', S.page === RT);
     // 顶栏只列这一集笔记里有的段（新做的课只有预习、复习两段）
     const parts = new Set(COURSE() ? S.qas.filter(isLesson).map((q) => q.lesson.part) : []);
     $('parts-nav').hidden = !parts.size;
     $('parts-nav').querySelectorAll('[data-part]').forEach((b) => { b.hidden = !parts.has(b.dataset.part); });
+    // 这个项目怎么学：单点 / 技能。课程项目（一集一页）不显示
+    $('mode-nav').hidden = STATIC || !!COURSE();
+    $('mode-nav').querySelectorAll('[data-mode]').forEach((b) => b.classList.toggle('on', b.dataset.mode === (isSkill() ? 'skill' : 'point')));
+    $('btn-export').hidden = STATIC;
     renderVideoBtn();
     renderBack();
   }
@@ -1818,6 +2054,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
   }
 
   function renderComposer() {
+    if (STATIC) { $('ask-form').hidden = true; return; } // 导出件：只能看，不能问
     const busy = !!S.pending;
     const off = !S.sample;
     $('btn-send').disabled = busy || off;
@@ -1854,13 +2091,129 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     toastTimer = setTimeout(() => { el.hidden = true; }, 3600);
   }
 
+  // ---------- 导出 ----------
+  // 两档范围（整个项目 / 一个回答）× 两种格式（能交互的 HTML / 打印另存为 PDF）
+  const exportMenu = $('exp-menu');
+  function openExportMenu(btn, scope, qaId) {
+    exportMenu.innerHTML = '<small>' + (scope === 'qa' ? '这一个回答' : '整个项目') + '</small>' +
+      '<button type="button" data-exp="html">导出成能交互的 HTML</button>' +
+      '<button type="button" data-exp="pdf">打印 / 另存为 PDF</button>';
+    exportMenu.hidden = false;
+    S.exp = { scope, qa: qaId || '' };
+    const r = btn.getBoundingClientRect();
+    const w = exportMenu.offsetWidth;
+    const h = exportMenu.offsetHeight;
+    exportMenu.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.right - w)) + 'px';
+    exportMenu.style.top = (r.bottom + 6 + h > innerHeight - 8 ? r.top - h - 6 : r.bottom + 6) + 'px';
+  }
+  function closeExportMenu() { exportMenu.hidden = true; S.exp = null; }
+  // HTML：服务把页面代码、问答、开源库、字体、截图打成一个自包含的文件，这里取回来存到下载目录
+  async function downloadHtml(scope, qaId) {
+    toast('正在打包…');
+    try {
+      const url = 'api/export?scope=' + scope + (scope === 'qa' ? '&qa=' + encodeURIComponent(qaId) : '');
+      const r = await fetch(url, { cache: 'no-store' });
+      if (!r.ok) throw new Error('export');
+      const blob = await r.blob();
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = (TOPIC.slug || 'vibe-learning') + (scope === 'qa' ? '-' + qaId : '') + '.html';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      toast('已经导出，双击就能打开。');
+    } catch { toast('没导出来，再试一次。'); }
+  }
+  // PDF：把要打的东西单独摆一份出来（分步图每一步一张、只留问答和图），调浏览器的打印，另存为 PDF
+  function printNow(scope, qaId) {
+    const old = $('print-root');
+    if (old) old.remove();
+    const root = document.createElement('div');
+    root.id = 'print-root';
+    root.innerHTML = printHTML(scope, qaId);
+    document.body.appendChild(root);
+    expandStepsForPrint(root);
+    fixDrawings(root);
+    for (const qa of S.qas) { applyMarks(qa, root); applyAnchors(qa, root); }
+    // 只收掉「点了要连服务」和「打印没用」的按钮；路线图本身是按钮搭的，留着
+    root.querySelectorAll('.rt, .ico.exp, .keep, .saved, .next-sec, [data-cpick], [data-regen], .linkish').forEach((b) => b.remove());
+    const done = () => { root.remove(); window.removeEventListener('afterprint', done); };
+    window.addEventListener('afterprint', done);
+    setTimeout(() => {
+      try { window.print(); } catch { toast('这个浏览器不能直接打印，换一个试试。'); done(); }
+    }, 80);
+    // 有的浏览器不报 afterprint：过两分钟也收掉，别把这一份留在页面上
+    setTimeout(done, 120000);
+  }
+  // 打印用的那一页：标题、路线图（技能学习），然后按先后把问答排下来，每条备注接在它出自的那个回答后面
+  function printHTML(scope, qaId) {
+    const all = S.qas.slice().sort((a, b) => String(a.at).localeCompare(String(b.at)));
+    const one = scope === 'qa' ? all.filter((q) => q.id === qaId) : all;
+    const inScope = new Set(one.map((q) => q.id));
+    let h = '<header class="pr-head"><h1>' + esc(TOPIC.title) + '</h1>' + (TOPIC.scope ? '<p>' + esc(TOPIC.scope) + '</p>' : '') + '</header>';
+    if (scope !== 'qa' && isSkill()) h += roadmapHTML(true);
+    const seen = new Set();
+    const walk = (qa) => {
+      if (seen.has(qa.id)) return '';
+      seen.add(qa.id);
+      let out = qaHTML(qa);
+      for (const n of notesOn(qa.id)) {
+        const qs = pageQAs(n.t).filter((q) => inScope.has(q.id) && !seen.has(q.id));
+        if (!qs.length) continue;
+        out += '<section class="pr-note"><p class="pr-quote">' + esc(n.anchor.text) + '</p>' + qs.map(walk).join('') + '</section>';
+      }
+      return out;
+    };
+    h += one.filter((q) => !q.thread).map(walk).join('');
+    // 复述页、还有找不到出处的备注：各自成一段
+    const byThread = {};
+    for (const q of one) if (!seen.has(q.id)) (byThread[q.thread || ''] = byThread[q.thread || ''] || []).push(q);
+    for (const t of Object.keys(byThread)) {
+      const label = t ? pageLabel(t) : '';
+      h += '<section class="pr-note">' + (label ? '<p class="pr-quote">' + esc(label) + '</p>' : '') + byThread[t].map(walk).join('') + '</section>';
+    }
+    return h;
+  }
+  // 分步图打印时展开：一步一张自己的图。分层的那种（一张图分几页亮）按步各印一份，只印那一步该亮的
+  function expandStepsForPrint(root) {
+    root.querySelectorAll('.st').forEach((st) => {
+      const frames = [...st.querySelectorAll('.st-frame')];
+      const pic = st.querySelector('.st-pic');
+      const bar = st.querySelector('.st-bar');
+      if (bar) bar.remove();
+      if (!pic) { frames.forEach((f) => f.classList.add('on')); return; }
+      const host = document.createElement('div');
+      host.className = 'st-print';
+      frames.forEach((f, k) => {
+        const step = document.createElement('div');
+        step.className = 'st-print-step';
+        const cap = f.cloneNode(true);
+        cap.classList.add('on');
+        if (cap.innerHTML.trim()) step.appendChild(cap);
+        const p = pic.cloneNode(true);
+        p.querySelectorAll('[data-step]').forEach((el) => {
+          const m = /^\s*(\d+)\s*(?:-\s*(\d+)\s*)?$/.exec(el.getAttribute('data-step') || '');
+          if (m && (k + 1 < +m[1] || (m[2] != null && k + 1 > +m[2]))) el.style.display = 'none';
+        });
+        p.querySelectorAll('[data-say]').forEach((el) => {
+          const n = parseInt(el.getAttribute('data-say'), 10);
+          if (n && n > k + 1) el.style.display = 'none';
+        });
+        step.appendChild(p);
+        host.appendChild(step);
+      });
+      st.replaceWith(host);
+    });
+  }
+
   // ---------- 选中一段：加备注、标记 ----------
   // 标记和备注都存成那段在文字里的位置（start、end）和原文；重画后按位置再标上，位置对不上就按原文找。
   // 回答里的标记存在 marks，问题里的存在 qmarks；备注只能从回答里长出来
   const bar = $('selbar');
   let SB = null; // 工具条对着的：{ qa, in: 'a' 或 'q', start, end, full }，点到的是标记时多一个 mark
-  const answerOf = (qa) => document.querySelector('#main .qa[data-qa="' + CSS.escape(qa.id) + '"] .a');
-  const questionOf = (qa) => document.querySelector('#main .qa[data-qa="' + CSS.escape(qa.id) + '"] .q');
+  const answerOf = (qa, root) => (root || $('main')).querySelector('.qa[data-qa="' + CSS.escape(qa.id) + '"] .a');
+  const questionOf = (qa, root) => (root || $('main')).querySelector('.qa[data-qa="' + CSS.escape(qa.id) + '"] .q');
   const marksKey = (w) => (w === 'q' ? 'qmarks' : 'marks');
   function textOffset(root, node, off) {
     const r = document.createRange();
@@ -1897,25 +2250,25 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
       m.appendChild(t);
     }
   }
-  function applyMarks(qa) {
+  function applyMarks(qa, root) {
     for (const w of ['a', 'q']) {
-      const root = w === 'q' ? questionOf(qa) : answerOf(qa);
+      const el = w === 'q' ? questionOf(qa, root) : answerOf(qa, root);
       const list = arr(qa[marksKey(w)]);
-      if (!root || !list.length) continue;
-      const full = root.textContent;
+      if (!el || !list.length) continue;
+      const full = el.textContent;
       list.forEach((m, i) => {
         const r = locate(full, m);
-        if (r) wrapRange(root, r[0], r[1], (svg) => { const el = svg ? document.createElementNS(SVG_NS, 'tspan') : document.createElement('mark'); el.setAttribute('class', 'hl'); el.dataset.m = i; el.dataset.in = w; return el; });
+        if (r) wrapRange(el, r[0], r[1], (svg) => { const e = svg ? document.createElementNS(SVG_NS, 'tspan') : document.createElement('mark'); e.setAttribute('class', 'hl'); e.dataset.m = i; e.dataset.in = w; return e; });
       });
     }
   }
-  function applyAnchors(qa) {
-    const root = answerOf(qa);
-    if (!root) return;
-    const full = root.textContent;
+  function applyAnchors(qa, root) {
+    const el = answerOf(qa, root);
+    if (!el) return;
+    const full = el.textContent;
     for (const n of notesOn(qa.id)) {
       const r = locate(full, n.anchor);
-      if (r) wrapRange(root, r[0], r[1], (svg) => { const el = svg ? document.createElementNS(SVG_NS, 'tspan') : document.createElement('span'); el.setAttribute('class', 'cm' + (S.active === n.t ? ' on' : '')); el.dataset.t = n.t; if (colorOf(n.t)) el.dataset.tag = colorOf(n.t); return el; });
+      if (r) wrapRange(el, r[0], r[1], (svg) => { const e = svg ? document.createElementNS(SVG_NS, 'tspan') : document.createElement('span'); e.setAttribute('class', 'cm' + (S.active === n.t ? ' on' : '')); e.dataset.t = n.t; if (colorOf(n.t)) e.dataset.tag = colorOf(n.t); return e; });
     }
   }
   function selectionInfo() {
@@ -1931,7 +2284,8 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
   }
   function showBar(info, rect) {
     SB = info;
-    bar.innerHTML = (info.in === 'q' ? '' : '<button type="button" data-sb="note">问 AI</button>') + (info.mark != null ? '<button type="button" data-sb="unmark">取消标记</button>' : '<button type="button" data-sb="mark">标记</button>');
+    // 导出件里没有「问 AI」（不连服务），只留标记
+    bar.innerHTML = (info.in === 'q' || STATIC ? '' : '<button type="button" data-sb="note">问 AI</button>') + (info.mark != null ? '<button type="button" data-sb="unmark">取消标记</button>' : '<button type="button" data-sb="mark">标记</button>');
     bar.hidden = false;
     const w = bar.offsetWidth;
     const h = bar.offsetHeight;
@@ -2164,6 +2518,34 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     v.style.top = Math.max(8, Math.min(innerHeight - r.height - 8, r.top)) + 'px';
   }
   window.addEventListener('resize', keepVideoIn);
+  // 窗口大小变了（切到超宽屏、缩放、把窗口拖窄）：--z 跟着变，整页排版的高度也跟着变。
+  // 这里不加过渡动画（那只会让人看着字和图跳），只保证眼睛盯着的那个回答还在原来的位置
+  let anchorMemo = null;
+  let resizeTimer = 0;
+  let resizing = 0;
+  function captureAnchor() {
+    const box = $('stream-scroll');
+    const top = box.getBoundingClientRect().top;
+    for (const el of box.querySelectorAll('#main .qa')) {
+      const r = el.getBoundingClientRect();
+      if (r.bottom > top + 4) return { id: el.dataset.qa, off: r.top - top };
+    }
+    return null;
+  }
+  function restoreAnchor() {
+    const m = anchorMemo;
+    if (!m) return;
+    const el = $('qa-' + m.id);
+    const box = $('stream-scroll');
+    if (!el || !box) return;
+    box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top - m.off;
+  }
+  $('stream-scroll').addEventListener('scroll', () => { if (!resizing) anchorMemo = captureAnchor(); }, { passive: true });
+  window.addEventListener('resize', () => {
+    resizing = Date.now(); // 这期间浏览器自己调滚动位置，不记成新的位置
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => { restoreAnchor(); layoutRail(); resizing = 0; }, 90);
+  });
   {
     const head = $('vid-head');
     let drag = null;
@@ -2198,6 +2580,31 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     const del = x.closest('[data-del]');
     if (del) { if (del.dataset.del === delArm) deleteNote(del.dataset.del); else armDelete(del.dataset.del); return; }
     disarmDelete();
+    // 重新排路线：点两下才排；点到别处就恢复
+    if (regenArm && !x.closest('[data-regen]')) disarmRegen();
+    // 导出：点选项就执行，点别处收起
+    const exp = x.closest('[data-exp]');
+    if (exp) {
+      const job = S.exp;
+      closeExportMenu();
+      if (job) { if (exp.dataset.exp === 'pdf') printNow(job.scope, job.qa); else downloadHtml(job.scope, job.qa); }
+      return;
+    }
+    const expBtn = x.closest('[data-expqa]');
+    if (expBtn) { openExportMenu(expBtn, 'qa', expBtn.dataset.expqa); return; }
+    if (x.closest('#btn-export')) { openExportMenu($('btn-export'), 'project'); return; }
+    if (!exportMenu.hidden) closeExportMenu();
+    // 技能学习：路线图折叠、勾选已学、点某一节（把这一节的问题填进输入框）、回答末尾的「下一节」、切换单点/技能
+    if (x.closest('[data-roadtoggle]')) { S.roadOpen = !S.roadOpen; local.set('roadOpen', S.roadOpen); renderStream(); return; }
+    const sd = x.closest('[data-secdone]');
+    if (sd) { const s = secByNo(+sd.dataset.secdone); if (s && !STATIC) markDone(s.no, !s.done); return; }
+    const sc = x.closest('[data-sec]');
+    if (sc) { pickSec(+sc.dataset.sec); return; }
+    const ns = x.closest('[data-nextsec]');
+    if (ns) { pickSec(+ns.dataset.nextsec); return; }
+    const md = x.closest('[data-mode]');
+    if (md) { setMode(md.dataset.mode); return; }
+    if (x.closest('[data-regen]')) { regen(); return; }
     // 课程：点时间，视频跳过去；一步步的图翻页；截图看大图；顶栏跳到预习、学、复习
     const ts = x.closest('.ts');
     if (ts && window.getSelection().isCollapsed) { e.preventDefault(); openVideo(+ts.dataset.ts); return; }
