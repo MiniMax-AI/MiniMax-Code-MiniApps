@@ -57,6 +57,7 @@ MiniMax Code Agent 通过宿主 MCP 客户端与 MiniApp 协作。业务请求�
 
 | MiniApp | 功能 | 作者 |
 | --- | --- | --- |
+| [Token 用量统计 / Token Usage Panel](plugins/hsxue/hsxue-mcode-token-usage-panel/README.zh-CN.md) | 只读本机运行时用量账本，按时间、会话、模型与 Agent 查看 MiniMax Code 的 token 用量，点击会话可弹窗查看明细 | [Hsxue](https://github.com/Hsxue) |
 | [抖音直播控制台](plugins/charlesnty612/douyin-live-tool/README.zh-CN.md) | 抖音直播中控台助手：扫码授权后自动商品讲解弹窗、定时发言、评论监听与 AI 回复、商品批量上车、一键发红包，开播下播自动启停；仅支持 Windows | [charlesnty612](https://github.com/charlesnty612) |
 | [Token 用量悬浮窗 / Token Usage Widget](plugins/nahyuw/token-usage-widget/) | 用悬浮窗实时查看 MiniMax 账号的 Token 额度、消耗速率与近期用量，支持独立置顶悬浮窗与中英双语设置页 | [nahyuw](https://github.com/nahyuw) |
 | [快手直播助手](plugins/charlesnty612/kuaishou-live-tool/README.zh-CN.md) | 快手直播卖家的桌面式中控面板：账号授权、选品、自动添加商品与自动更换商品、跟播助手与本地运行日志 | [charlesnty612](https://github.com/charlesnty612) |

@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "name": "hsxue-mcode-token-usage-panel",
+  "displayName": "Token 用量统计 / Token Usage Panel",
+  "version": "1.0.0",
+  "description": "按时间、会话、模型与 Agent 查看本机 MiniMax Code 的 token 用量；只读本机运行时用量记录。",
+  "author": "XGGA",
+  "icon": "icon.png",
+  "category": "Other",
+  "exampleQueries": [
+    "打开 Token 用量统计面板",
+    "看看我的 token 用量按天和按会话怎么分布"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
