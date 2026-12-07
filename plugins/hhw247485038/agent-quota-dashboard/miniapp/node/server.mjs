@@ -3,14 +3,15 @@
 // Node entry for the Agent Quota Mini App.
 //
 // It serves the dashboard, quota snapshots and floating window preferences.
-// The account access token stays here:
-// it is used for the quota request and never sent to the page.
+// M Plan subscription keys are read and used only by the Node runtime.
 
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 
 import { readProviderQuotas } from './provider-quota.mjs';
+import { readMPlanAuthorization } from './providers/credentials.mjs';
 import { readQuotaSnapshot } from './quota-core.mjs';
 import { createWidgetSettings } from './widget-settings.mjs';
 
@@ -19,8 +20,6 @@ import { createWidgetSettings } from './widget-settings.mjs';
 
 /** A snapshot is reused briefly so a page reload does not re-hit the account API. */
 const SNAPSHOT_TTL_MS = 15_000;
-let cached = undefined;
-let refreshingSnapshot = undefined;
 
 /**
  * The client quotas are read from local CLIs, so they are cached for close to a
@@ -28,8 +27,6 @@ let refreshingSnapshot = undefined;
  * one process.
  */
 const PROVIDER_TTL_MS = 55_000;
-let cachedProviders = undefined;
-let refreshingProviders = undefined;
 
 /**
  * @param {MiniAppContext} context
@@ -38,6 +35,8 @@ let refreshingProviders = undefined;
 export async function start(context) {
   const clientEntry = await readFile(join(context.pluginRoot, 'miniapp/client/index.html'));
   const widgetSettings = createWidgetSettings(context);
+  const currentSnapshot = createSnapshotReader(SNAPSHOT_TTL_MS, (authorization) => readQuotaSnapshot({ authorization }));
+  const currentProviders = createSnapshotReader(PROVIDER_TTL_MS, readProviderQuotas);
   const server = createServer((request, response) => {
     const url = new URL(request.url ?? '/', 'http://miniapp.local');
 
@@ -97,9 +96,15 @@ async function serveSnapshot(response, readSettings, readSnapshot) {
       send(403, { error: 'quota_disabled' });
       return;
     }
-    const snapshot = await readSnapshot();
+    const authorization = readMPlanAuthorization();
+    const scope = authorizationScope(authorization);
+    const snapshot = await readSnapshot(authorization, scope);
     if (!(await readSettings()).quotaEnabled) {
       send(403, { error: 'quota_disabled' });
+      return;
+    }
+    if (authorizationScope(readMPlanAuthorization()) !== scope) {
+      send(409, { error: 'quota_authorization_changed' });
       return;
     }
     send(200, snapshot);
@@ -108,36 +113,26 @@ async function serveSnapshot(response, readSettings, readSnapshot) {
   }
 }
 
-/**
- * @returns {Promise<Awaited<ReturnType<typeof readProviderQuotas>>>}
- */
-async function currentProviders() {
-  const now = Date.now();
-  if (cachedProviders && now - cachedProviders.at < PROVIDER_TTL_MS) {
-    return cachedProviders.value;
-  }
-  refreshingProviders ??= readProviderQuotas()
-    .then((value) => {
-      cachedProviders = { at: Date.now(), value };
-      return value;
-    })
-    .finally(() => { refreshingProviders = undefined; });
-  return refreshingProviders;
+function authorizationScope({ key, region }) {
+  return createHash('sha256').update(JSON.stringify([key, region])).digest('hex');
 }
 
-/**
- * @returns {Promise<Awaited<ReturnType<typeof readQuotaSnapshot>>>}
- */
-async function currentSnapshot() {
-  const now = Date.now();
-  if (cached && now - cached.at < SNAPSHOT_TTL_MS) return cached.value;
-  refreshingSnapshot ??= readQuotaSnapshot()
-    .then((value) => {
-      cached = { at: Date.now(), value };
-      return value;
-    })
-    .finally(() => { refreshingSnapshot = undefined; });
-  return refreshingSnapshot;
+function createSnapshotReader(ttl, read) {
+  let current;
+  return (authorization, scope) => {
+    if (current?.scope === scope && (current.pending || Date.now() - current.at < ttl)) {
+      return current.promise;
+    }
+    const entry = { scope, pending: true, at: 0, promise: undefined };
+    current = entry;
+    entry.promise = read(authorization)
+      .then((snapshot) => {
+        entry.at = Date.now();
+        return snapshot;
+      })
+      .finally(() => { entry.pending = false; });
+    return entry.promise;
+  };
 }
 
 function listen(server, host, port) {

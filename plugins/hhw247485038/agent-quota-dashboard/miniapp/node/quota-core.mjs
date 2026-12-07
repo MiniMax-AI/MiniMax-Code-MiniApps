@@ -3,38 +3,18 @@
 // Every source here is read-only:
 //   - the local Runtime SQLite store  -> per-agent token usage recorded by the Runtime
 //   - the local Agent definitions     -> each Agent's model, effort and window limits
-//   - the account Token Plan API      -> the live 5-hour and weekly quota windows
-//
-// The Node runtime and the stdio MCP server both import this module, so the
-// dashboard and the in-app extension always report the same numbers.
+//   - the public M Plan API           -> quota for the explicitly authorized account
 
-import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 const DAY_MS = 86_400_000;
-const MATRIX_ORIGIN = 'https://agent.minimax.cn';
-const OPEN_PLATFORM_ORIGIN = 'https://www.minimaxi.com';
-const MATRIX_QUERY = {
-  device_platform: 'web',
-  biz_id: '3',
-  app_id: '3001',
-  version_code: '22201',
-  timezone_offset: '0',
-  sys_language: 'zh',
-  lang: 'zh',
-  device_id: '0',
-  user_id: '0',
-  client: 'desktop',
-  region: 'cn',
-  is_desktop: '1',
+const M_PLAN_ENDPOINTS = {
+  cn: 'https://www.minimax.cn/v1/token_plan/remains',
+  global: 'https://www.minimax.io/v1/token_plan/remains',
 };
-
-function md5(value) {
-  return createHash('md5').update(value).digest('hex');
-}
 
 function recordOf(value) {
   return typeof value === 'object' && value !== null && !Array.isArray(value) ? value : undefined;
@@ -66,47 +46,6 @@ export function runtimeDataDir() {
 
 function sqlitePath(dataDir) {
   return join(dataDir, 'v2', 'sqlite', 'runtime-state.sqlite');
-}
-
-function authPath(dataDir) {
-  const authRoot = join(dataDir, 'auth');
-  if (!existsSync(authRoot)) return undefined;
-  const stack = [authRoot];
-  while (stack.length) {
-    const dir = stack.pop();
-    let entries;
-    try {
-      entries = readdirSync(dir, { withFileTypes: true });
-    } catch {
-      continue;
-    }
-    for (const entry of entries) {
-      const full = join(dir, entry.name);
-      if (entry.isDirectory()) stack.push(full);
-      else if (entry.name === 'auth.json') return full;
-    }
-  }
-  return undefined;
-}
-
-function readAccessToken(dataDir) {
-  const file = authPath(dataDir);
-  if (!file) return undefined;
-  try {
-    const parsed = JSON.parse(readFileSync(file, 'utf8'));
-    const records = recordOf(parsed?.records) ? Object.values(parsed.records) : [];
-    const now = Date.now();
-    for (const item of records) {
-      const token = textOf(item?.accessToken);
-      if (!token) continue;
-      const expiresAt = Number(item?.expiresAtMs);
-      if (Number.isFinite(expiresAt) && expiresAt <= now) continue;
-      return token;
-    }
-  } catch {
-    return undefined;
-  }
-  return undefined;
 }
 
 /** Flatten the YAML frontmatter of an Agent definition into dotted keys. */
@@ -295,141 +234,106 @@ export function readAgentUsage(dataDir = runtimeDataDir(), days = 30) {
   }
 }
 
-async function matrixPost(token, path, payload) {
-  const now = Date.now();
-  const second = Math.floor(now / 1000);
-  const url = new URL(path, MATRIX_ORIGIN);
-  url.search = new URLSearchParams({ ...MATRIX_QUERY, unix: String(now) }).toString();
-  const body = JSON.stringify(payload);
-  const response = await fetch(url, {
-    method: 'POST',
-    redirect: 'error',
-    headers: {
-      Accept: 'application/json',
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
-      yy: md5(
-        `${encodeURIComponent(`${url.pathname}${url.search}`)}_${body}${md5(String(now))}ooui`,
-      ),
-      'x-timestamp': String(second),
-      'x-signature': md5(`${second}I*7Cf%WZ#S&%1RlZJ&C2${body}`),
-    },
-    body,
-    signal: AbortSignal.timeout(5000),
-  });
-  if (!response.ok) throw new Error(`matrix-http-${response.status}`);
-  return response.json();
-}
-
-async function openPlatformGet(token, groupId) {
-  const url = new URL('/v1/api/openplatform/coding_plan/remains', OPEN_PLATFORM_ORIGIN);
-  url.searchParams.set('business', 'Agent');
-  url.searchParams.set('device_platform', 'desktop');
-  const response = await fetch(url, {
-    method: 'GET',
-    redirect: 'error',
-    headers: {
-      Accept: 'application/json',
-      Authorization: `Bearer ${token}`,
-      'X-Group-Id': groupId,
-    },
-    signal: AbortSignal.timeout(5000),
-  });
-  if (!response.ok) throw new Error(`openplatform-http-${response.status}`);
-  return response.json();
-}
-
 const pendingPlanReads = new Map();
 
-/** The account's live Token Plan quota windows, per model. */
-export function readPlanQuota(dataDir = runtimeDataDir()) {
-  const pending = pendingPlanReads.get(dataDir);
-  if (pending) return pending;
-  const reading = fetchPlanQuota(dataDir).finally(() => pendingPlanReads.delete(dataDir));
-  pendingPlanReads.set(dataDir, reading);
-  return reading;
+function unavailablePlan(reason) {
+  return { status: 'unavailable', reason, models: [] };
 }
 
-async function fetchPlanQuota(dataDir) {
-  const token = readAccessToken(dataDir);
-  if (!token) {
-    return { status: 'unavailable', reason: 'account-unavailable', models: [] };
+/** Share simultaneous reads for the same explicitly authorized account. */
+export async function readPlanQuota({ key, region } = {}) {
+  if (!key) return unavailablePlan('authorization-required');
+  if (!/^[!-~]{1,1024}$/.test(key) || typeof region !== 'string' || !Object.hasOwn(M_PLAN_ENDPOINTS, region)) {
+    return unavailablePlan('authorization-invalid');
   }
+  const requestId = region + ':' + key;
+  let pending = pendingPlanReads.get(requestId);
+  if (!pending) {
+    pending = fetchPlanQuota(M_PLAN_ENDPOINTS[region], key).finally(() => pendingPlanReads.delete(requestId));
+    pendingPlanReads.set(requestId, pending);
+  }
+  return pending;
+}
 
+async function fetchPlanQuota(endpoint, key) {
   try {
-    const membership = await matrixPost(token, '/matrix/api/v1/commerce/get_membership_info', {
-      workspace_id: 0,
+    const response = await fetch(endpoint, {
+      method: 'GET',
+      redirect: 'error',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer ' + key,
+      },
+      signal: AbortSignal.timeout(5000),
     });
-    const groupId = textOf(membership?.op_group_id) ?? textOf(membership?.data?.op_group_id);
-    if (!groupId) {
-      return { status: 'unavailable', reason: 'subscription-unavailable', models: [] };
+    if (!response.ok) {
+      void response.body?.cancel().catch(() => {});
+      return unavailablePlan([401, 403].includes(response.status) ? 'authorization-rejected' : 'quota-request-unavailable');
     }
-
-    const body = await openPlatformGet(token, groupId);
-    const data = recordOf(body?.data) ?? body;
-    const items = Array.isArray(data?.model_remains) ? data.model_remains : [];
-    const models = items.map(projectModelQuota).filter((item) => item !== undefined);
-
-    return {
-      status: 'available',
-      hasTokenPlan: membership?.has_token_plan ?? membership?.data?.has_token_plan,
-      tier: textOf(membership?.token_plan_tier) ?? textOf(membership?.data?.token_plan_tier),
-      remainingCredit: Number(membership?.tp_remains) || undefined,
-      models,
-    };
+    const body = await response.json();
+    const code = body?.base_resp?.status_code;
+    if (code !== undefined && code !== 0) {
+      return unavailablePlan(code === 1004 ? 'authorization-rejected' : 'quota-request-unavailable');
+    }
+    if (!Array.isArray(body?.model_remains)) return unavailablePlan('quota-request-unavailable');
+    const models = body.model_remains.map(projectModelQuota).filter(Boolean);
+    if (!models.length) return unavailablePlan('subscription-unavailable');
+    // The first model drives the single MiniMax card and its desktop ring.
+    const general = models.find((model) => model.name.toLowerCase() === 'general');
+    const languageModels = models.filter((model) => /^MiniMax-M/i.test(model.name));
+    const primary = (general?.interval ? general : undefined)
+      ?? languageModels.find((model) => model.interval)
+      ?? general
+      ?? languageModels[0];
+    if (primary) models.unshift(...models.splice(models.indexOf(primary), 1));
+    return { status: 'available', models };
   } catch {
-    return {
-      status: 'unavailable',
-      reason: 'quota-request-unavailable',
-      models: [],
-    };
+    return unavailablePlan('quota-request-unavailable');
   }
 }
 
-function percentOf(value) {
-  const number = Number(value);
-  return Number.isFinite(number) && number >= 0 && number <= 100 ? number : undefined;
+function projectModelQuota(source) {
+  const name = textOf(source?.model_name);
+  if (!name) return undefined;
+  if (source.current_interval_status === 3 && source.current_weekly_status === 3 &&
+      source.current_interval_total_count === 0 && source.current_weekly_total_count === 0) {
+    return undefined;
+  }
+
+  const interval = projectWindow(source, 'interval', 'remains_time');
+  const weekly = projectWindow(source, 'weekly', 'weekly_remains_time');
+  if (!interval && !weekly) return undefined;
+  return { name, interval, weekly };
 }
 
-function projectModelQuota(item) {
-  const source = recordOf(item);
-  if (!source) return undefined;
-  const name = textOf(source.model_name);
-  if (!name) return undefined;
-
-  const window = (kind) => {
-    const prefix = `current_${kind}`;
-    if (source[`${prefix}_status`] === 3) return { remainingPercent: 'unlimited' };
-    const explicit = percentOf(source[`${prefix}_remaining_percent`]);
-    if (explicit !== undefined) return { remainingPercent: explicit };
-    const total = Number(source[`${prefix}_total_count`]);
-    const used = Number(source[`${prefix}_usage_count`]);
-    if (!Number.isFinite(total) || total <= 0 || !Number.isFinite(used)) {
-      return { remainingPercent: 'unknown' };
+function projectWindow(source, kind, resetField) {
+  const prefix = 'current_' + kind;
+  const status = source[prefix + '_status'];
+  const milliseconds = source[resetField];
+  const resetsInSeconds = Number.isFinite(milliseconds) && milliseconds > 0 ? Math.floor(milliseconds / 1000) : 0;
+  // An unlimited weekly bucket can exist on older plans. A model with no
+  // five-hour limit has no five-hour window to display.
+  if (status === 3) return kind === 'weekly' ? { remainingPercent: 'unlimited', resetsInSeconds: 0 } : undefined;
+  if (status === 2) return { remainingPercent: 0, resetsInSeconds };
+  let remainingPercent = source[prefix + '_remaining_percent'];
+  if (!Number.isFinite(remainingPercent) || remainingPercent < 0 || remainingPercent > 100) {
+    const total = source[prefix + '_total_count'];
+    const remaining = source[prefix + '_usage_count'];
+    // Prefer the explicit percentage. The CLI treats count-only responses as remaining counts.
+    if (!Number.isFinite(total) || total <= 0 || !Number.isFinite(remaining) || remaining < 0 || remaining > total) {
+      return undefined;
     }
-    const ratio = (used / total) * 100;
-    return { remainingPercent: Number.isFinite(ratio) ? Math.max(0, Math.min(100, ratio)) : 'unknown' };
-  };
-
-  const resetSeconds = (value) => {
-    const number = Number(value);
-    return Number.isFinite(number) && number >= 0 ? Math.floor(number / 1000) : undefined;
-  };
-
-  return {
-    name,
-    interval: window('interval'),
-    weekly: window('weekly'),
-    intervalResetSeconds: resetSeconds(source.remains_time),
-    weeklyResetSeconds: resetSeconds(source.weekly_remains_time),
-  };
+    remainingPercent = 100 * remaining / total;
+  }
+  return { remainingPercent, resetsInSeconds };
 }
 
 /** Everything the dashboard and the extension need, in one snapshot. */
 export async function readQuotaSnapshot(options = {}) {
   const dataDir = options.dataDir ?? runtimeDataDir();
   const days = options.days ?? 30;
-  const planPending = readPlanQuota(dataDir);
+  const planPending = readPlanQuota(options.authorization);
   const agents = readAgents(dataDir);
   const usage = readAgentUsage(dataDir, days);
   const plan = await planPending;

@@ -14,7 +14,7 @@ export function credentialsPath() {
   return join(process.env.USERPROFILE ?? homedir(), '.minimax-quota', 'credentials.json');
 }
 
-/** Every credential file this machine may hold, read once and cached. */
+/** Read the optional credential file the user configured for the dashboard. */
 export function readCredentials() {
   const path = credentialsPath();
   try {
@@ -30,4 +30,13 @@ export function readCredentials() {
 export function credentialText(record, key) {
   const value = record?.[key];
   return typeof value === 'string' ? value.trim() : '';
+}
+
+export function readMPlanAuthorization() {
+  const credentials = readCredentials();
+  const { minimaxMPlanRegion: region = 'cn' } = credentials;
+  return {
+    key: credentialText(credentials, 'minimaxMPlan'),
+    region,
+  };
 }

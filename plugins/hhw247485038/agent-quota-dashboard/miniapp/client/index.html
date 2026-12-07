@@ -905,7 +905,7 @@
         <div class="panel-head">
           <div>
             <h2 id="access-heading">数据访问</h2>
-            <p id="access-explanation">开启后会读取本机客户端的登录凭据及 MiniMax Code 用量，并向各服务查询额度。</p>
+            <p id="access-explanation">开启后会读取各客户端额度和 MiniMax Code 本机用量。MiniMax M Plan 需在 <code>%USERPROFILE%\.minimax-quota\credentials.json</code> 中填写 <code>minimaxMPlan</code> 订阅 Key。</p>
           </div>
           <label><input id="quota-enabled" type="checkbox" aria-describedby="access-explanation" disabled> 启用读取</label>
         </div>
@@ -933,8 +933,8 @@
         <div class="panel">
           <div class="panel-head">
             <div>
-              <h2 id="quota-heading">MiniMax Code 额度窗口（按模型）</h2>
-              <p id="quota-note">读取账号的实时额度中…</p>
+              <h2 id="quota-heading">MiniMax M Plan 额度窗口（按模型）</h2>
+              <p id="quota-note">显示已授权账号的 M Plan 额度。</p>
             </div>
           </div>
           <div id="quota-body" class="state" role="status">加载中…</div>
@@ -1044,6 +1044,7 @@
         var panelQuota;
         var quotaRequest;
         var quotaEnabled = false;
+        var authorizationRevision = 0;
         var lastRefreshAttempt = 0;
         // The window's own position on the desktop, kept so a drag can move it.
         var windowPos = null;
@@ -1194,7 +1195,7 @@
               var wrap = element('div', 'client-window');
               var row = element('div', 'quota-row');
               row.appendChild(element('span', 'label', item.label));
-              row.appendChild(quotaTag(item.remainingPercent));
+              row.appendChild(quotaTag(item.unlimited ? 'unlimited' : item.remainingPercent));
               wrap.appendChild(row);
               wrap.appendChild(bar(item.remainingPercent, percentTone(item.remainingPercent)));
               if (item.resetsInSeconds) {
@@ -1337,26 +1338,18 @@
         function renderKpis(snapshot) {
           var totals = snapshot.totals || {};
           var plan = snapshot.plan || {};
-          var general = null;
-          for (var i = 0; i < (plan.models || []).length; i += 1) {
-            if (plan.models[i].name === 'general') general = plan.models[i];
-          }
-          var intervalPercent = general && general.interval
-            ? general.interval.remainingPercent
-            : undefined;
+          var primary = (plan.models || [])[0];
+          var shortest = primary && (primary.interval || primary.weekly);
 
           var cards = [
             {
-              label: '5 小时额度窗口',
-              value:
-                typeof intervalPercent === 'number'
-                  ? intervalPercent.toFixed(0) + '%'
-                  : intervalPercent === 'unlimited'
-                    ? '不限'
-                    : '—',
-              note: general && general.intervalResetSeconds
-                ? '约 ' + formatDuration(general.intervalResetSeconds) + ' 后重置'
-                : 'Token Plan 通用额度',
+              label: primary && !primary.interval ? '每周额度窗口' : '5 小时额度窗口',
+              value: shortest ? (shortest.remainingPercent === 'unlimited'
+                ? '不限'
+                : shortest.remainingPercent.toFixed(0) + '%') : '—',
+              note: shortest && shortest.resetsInSeconds
+                ? '约 ' + formatDuration(shortest.resetsInSeconds) + ' 后重置'
+                : 'MiniMax M Plan',
             },
             {
               label: '近 ' + snapshot.windowDays + ' 天消耗',
@@ -1373,16 +1366,9 @@
               note: '共 ' + (snapshot.agents || []).length + ' 个已配置',
             },
             {
-              label: '订阅档位',
-              value: plan.status === 'available' ? plan.tier || '已订阅' : '不可用',
-              note:
-                plan.status === 'available'
-                  ? plan.hasTokenPlan === false
-                    ? '当前套餐不含 Token Plan'
-                    : '账号实时额度'
-                  : plan.reason === 'account-unavailable'
-                    ? '未找到登录凭证'
-                    : '额度接口暂不可用',
+              label: 'M Plan 额度',
+              value: plan.status === 'available' ? '已连接' : '不可用',
+              note: plan.status === 'available' ? '已授权账号' : mPlanMessage(plan.reason),
             },
           ];
 
@@ -1397,6 +1383,16 @@
           els.kpis.hidden = false;
         }
 
+        function mPlanMessage(reason) {
+          return {
+            'authorization-required': '请在看板的凭据文件中配置 M Plan 订阅 Key。',
+            'authorization-invalid': '请检查 M Plan 订阅 Key 和所属站点设置。',
+            'authorization-rejected': '接口拒绝了授权，请检查订阅 Key 和所属站点。',
+            'authorization-changed': 'M Plan 授权已变更，正在重新读取。',
+            'subscription-unavailable': '授权账号没有可用的 M Plan 额度窗口。',
+          }[reason] || 'M Plan 额度接口暂不可用。';
+        }
+
         function renderQuota(snapshot) {
           var plan = snapshot.plan || {};
           els.quotaBody.innerHTML = '';
@@ -1405,39 +1401,34 @@
           if (plan.status !== 'available' || !(plan.models || []).length) {
             els.quotaBody.className = 'state';
             els.quotaBody.setAttribute('role', 'alert');
-            els.quotaBody.textContent =
-              plan.reason === 'account-unavailable'
-                ? '未找到可用的登录凭证，无法读取账号额度。'
-                : '账号额度接口当前不可用，已保留本机用量数据。';
-            els.quotaNote.textContent = '账号额度读取失败。';
+            els.quotaBody.textContent = mPlanMessage(plan.reason);
+            els.quotaNote.textContent = '本机用量仍可查看。';
             return;
           }
 
-          els.quotaNote.textContent = plan.tier
-            ? '当前套餐 ' + plan.tier + ' · 由账号接口实时读取'
-            : '由账号接口实时读取';
+          els.quotaBody.removeAttribute('role');
+          els.quotaNote.textContent = '显示已授权账号的 M Plan 额度。';
 
           var grid = element('div', 'quota-grid');
           plan.models.forEach(function (model) {
             var box = element('div');
-            var title = element('div', 'quota-row');
-            title.appendChild(element('span', 'label', model.name === 'general' ? '通用额度' : model.name));
-            title.appendChild(quotaTag(model.interval.remainingPercent));
-            box.appendChild(title);
-
-            var weekly = element('div', 'quota-row');
-            weekly.appendChild(element('span', 'label', '每周额度'));
-            weekly.appendChild(quotaTag(model.weekly.remainingPercent));
-            box.appendChild(weekly);
-
-            var pct = model.interval.remainingPercent;
-            box.appendChild(bar(pct, percentTone(pct)));
-
-            if (model.intervalResetSeconds) {
-              box.appendChild(
-                element('p', 'kpi-note', '约 ' + formatDuration(model.intervalResetSeconds) + ' 后重置'),
-              );
-            }
+            box.appendChild(element('p', 'label', model.name === 'general' ? '通用额度' : model.name));
+            [
+              ['5 小时额度', model.interval],
+              ['每周额度', model.weekly],
+            ].forEach(function (entry) {
+              var quotaWindow = entry[1];
+              if (!quotaWindow) return;
+              var row = element('div', 'quota-row');
+              row.appendChild(element('span', 'label', entry[0]));
+              row.appendChild(quotaTag(quotaWindow.remainingPercent));
+              box.appendChild(row);
+              var barPercent = quotaWindow.remainingPercent === 'unlimited' ? 100 : quotaWindow.remainingPercent;
+              box.appendChild(bar(barPercent, percentTone(barPercent)));
+              if (quotaWindow.resetsInSeconds) {
+                box.appendChild(element('p', 'kpi-note', '约 ' + formatDuration(quotaWindow.resetsInSeconds) + ' 后重置'));
+              }
+            });
             grid.appendChild(box);
           });
           els.quotaBody.appendChild(grid);
@@ -1572,6 +1563,7 @@
         }
 
         function clearQuota() {
+          authorizationRevision += 1;
           providers = null;
           panelQuota = null;
           els.kpis.hidden = true;
@@ -1586,15 +1578,52 @@
           renderQuotaOrbs([]);
         }
 
-        function loadQuota() {
-          quotaRequest ??= (async function () {
-            var response = await fetch('/api/quota', { headers: { accept: 'application/json' } });
+        function clearMPlanQuota() {
+          if (providers) {
+            providers = Object.assign({}, providers, {
+              providers: providers.providers.filter(function (provider) { return provider.id !== 'minimax-code'; }),
+            });
+            renderVisibleProviders();
+          }
+          if (panelQuota) {
+            panelQuota = Object.assign({}, panelQuota, {
+              plan: { status: 'unavailable', reason: 'authorization-changed', models: [] },
+            });
+            if (mode === 'panel') renderPanelQuota(panelQuota);
+          }
+        }
+
+        async function fetchQuotaSnapshot(path, applySnapshot) {
+          for (var attempt = 0; attempt < 2 && quotaEnabled; attempt += 1) {
+            var revision = authorizationRevision;
+            var response = await fetch(path, { headers: { accept: 'application/json' } });
+            if (revision !== authorizationRevision) continue;
+            if (response.status === 409) {
+              authorizationRevision += 1;
+              clearMPlanQuota();
+              continue;
+            }
+            if (response.status === 403) {
+              quotaEnabled = false;
+              els.quotaEnabled.checked = false;
+              els.refresh.disabled = true;
+              clearQuota();
+              return;
+            }
             if (!response.ok) throw new Error('HTTP ' + response.status);
             var snapshot = await response.json();
-            if (!quotaEnabled) return;
+            if (revision === authorizationRevision && quotaEnabled) {
+              applySnapshot(snapshot);
+              return;
+            }
+          }
+        }
+
+        function loadQuota() {
+          quotaRequest ??= fetchQuotaSnapshot('/api/quota', function (snapshot) {
             panelQuota = snapshot;
             if (mode === 'panel') renderPanelQuota(snapshot);
-          })().finally(function () { quotaRequest = undefined; });
+          }).finally(function () { quotaRequest = undefined; });
           return quotaRequest;
         }
 
@@ -1605,14 +1634,10 @@
         }
 
         function loadProviders() {
-          providerRequest ??= (async function () {
-            var response = await fetch('/api/providers', { headers: { accept: 'application/json' } });
-            if (!response.ok) throw new Error('HTTP ' + response.status);
-            var snapshot = await response.json();
-            if (!quotaEnabled) return;
+          providerRequest ??= fetchQuotaSnapshot('/api/providers', function (snapshot) {
             providers = snapshot;
             renderVisibleProviders();
-          })().finally(function () { providerRequest = undefined; });
+          }).finally(function () { providerRequest = undefined; });
           return providerRequest;
         }
 

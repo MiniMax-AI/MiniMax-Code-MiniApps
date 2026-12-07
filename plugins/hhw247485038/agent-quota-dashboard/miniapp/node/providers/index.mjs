@@ -11,7 +11,7 @@ import { readOpenDesign } from './opendesign.mjs';
 
 /** Every client the board knows, in the order they are shown. */
 export const PROVIDERS = [
-  { id: 'minimax-code', name: 'MiniMax Code', read: readMiniMaxCode },
+  { id: 'minimax-code', name: 'MiniMax M Plan', read: readMiniMaxCode },
   { id: 'codex', name: 'Codex', read: readCodex },
   { id: 'opencode', name: 'OpenCode', read: readOpenCode },
   { id: 'open-design', name: 'OpenDesign', read: readOpenDesign },
@@ -69,7 +69,8 @@ function orderWindows(provider) {
  * Every client's account quota. One failing client never hides the others:
  * its own card says what went wrong while the rest still report.
  */
-export async function readProviderQuotas() {
-  const providers = await Promise.all(PROVIDERS.map(readWithRetry));
+export async function readProviderQuotas(authorization) {
+  const providers = await Promise.all(PROVIDERS.map((entry) =>
+    entry.read === readMiniMaxCode ? readMiniMaxCode(authorization) : readWithRetry(entry)));
   return { generatedAt: new Date().toISOString(), providers: providers.map(orderWindows) };
 }
