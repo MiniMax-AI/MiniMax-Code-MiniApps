@@ -16,6 +16,7 @@ import {
   parseWatchlist,
   pickHeadlines,
   resolveInput,
+  shapeForecast,
 } from './widget-core.mjs';
 
 const USER_AGENT = 'weather-news-float/1.0 (+MiniMax Code Mini App)';
@@ -207,59 +208,9 @@ function toIso(raw) {
  * 天气
  * ------------------------------------------------------------------ */
 
-/** @type {Record<number, [string, string]>} */
-const WEATHER_CODES = {
-  113: ['晴', 'sun'],
-  116: ['局部多云', 'partly'],
-  119: ['多云', 'cloud'],
-  122: ['阴', 'overcast'],
-  143: ['薄雾', 'fog'],
-  149: ['烟霾', 'haze'],
-  176: ['局部有雨', 'rain'],
-  179: ['吹雪', 'snow'],
-  182: ['暴雪', 'snow'],
-  200: ['雷阵雨', 'thunder'],
-  227: ['大风', 'wind'],
-  248: ['冻毛毛雨', 'rain'],
-  263: ['局部毛毛雨', 'drizzle'],
-  266: ['毛毛雨', 'drizzle'],
-  281: ['冻雨', 'rain'],
-  293: ['局部小雨', 'rain'],
-  296: ['小雨', 'rain'],
-  299: ['中雨', 'rain'],
-  302: ['中雨', 'rain'],
-  305: ['阵雨', 'rain'],
-  308: ['大雨', 'rain'],
-  317: ['轻雨夹雪', 'sleet'],
-  320: ['强雨夹雪', 'sleet'],
-  323: ['局部小雪', 'snow'],
-  326: ['小雪', 'snow'],
-  329: ['局部中雪', 'snow'],
-  332: ['中雪', 'snow'],
-  335: ['局部大雪', 'snow'],
-  338: ['大雪', 'snow'],
-  350: ['冰粒', 'sleet'],
-  353: ['小阵雨', 'rain'],
-  356: ['强阵雨', 'rain'],
-  359: ['暴雨', 'rain'],
-  362: ['轻阵性雨夹雪', 'sleet'],
-  365: ['强阵性雨夹雪', 'sleet'],
-  368: ['小阵雪', 'snow'],
-  371: ['强阵雪', 'snow'],
-  374: ['阵性冰粒', 'sleet'],
-  377: ['强阵性冰粒', 'sleet'],
-  386: ['阵雨伴雪', 'sleet'],
-  389: ['强阵雨伴雪', 'sleet'],
-};
-
 /**
- * @param {number|string} code
- * @returns {{desc:string, icon:string}}
+ * 天气代码与整形规则放在 widget-core.mjs 里：服务端、页面与单元测试共用同一份。
  */
-function weatherMeta(code) {
-  const entry = WEATHER_CODES[Number(code)];
-  return entry ? { desc: entry[0], icon: entry[1] } : { desc: '未知', icon: 'cloud' };
-}
 
 /**
  * 城市名 → 候选地点。同名的城市按上游顺序一个一个试。
@@ -280,50 +231,18 @@ async function geocodeCity(cityName) {
 }
 
 /**
- * @param {{latitude:number, longitude:number}} candidate
+ * 取某个坐标的天气。预报来自 Open-Meteo，和地理编码是同一家，不需要密钥。
+ * @param {{latitude:number, longitude:number, name:string, admin1:string}} candidate
  */
 async function fetchWeatherAt(candidate) {
-  const url = `https://wttr.in/${candidate.latitude},${candidate.longitude}?format=j1`;
+  const url =
+    `https://api.open-meteo.com/v1/forecast?latitude=${candidate.latitude}` +
+    `&longitude=${candidate.longitude}` +
+    '&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m' +
+    '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max' +
+    '&timezone=auto&forecast_days=3';
   const json = await httpJson(url, { timeout: 20_000 });
-  const current = json?.current_condition?.[0];
-  const area = json?.nearest_area?.[0];
-  const days = Array.isArray(json?.weather) ? json.weather : [];
-  if (!current || days.length === 0) throw new Error('weather_shape');
-
-  const meta = weatherMeta(current.weatherCode);
-  const place = area?.areaName?.[0]?.value ?? candidate.name;
-  const region = area?.region?.[0]?.value ?? candidate.admin1;
-
-  const forecast = days.slice(0, 3).map((day, index) => {
-    const hourly = Array.isArray(day.hourly) ? day.hourly : [];
-    const mid = hourly[Math.floor(hourly.length / 2)] ?? hourly[0] ?? {};
-    const dayMeta = weatherMeta(mid.weatherCode ?? current.weatherCode);
-    const probability = hourly.reduce(
-      (max, slot) => Math.max(max, Number(slot.chanceofrain) || 0),
-      0,
-    );
-    return {
-      label: index === 0 ? '今天' : index === 1 ? '明天' : '后天',
-      high: Number(day.maxtempC ?? 0),
-      low: Number(day.mintempC ?? 0),
-      probability,
-      desc: dayMeta.desc,
-      icon: dayMeta.icon,
-    };
-  });
-
-  return {
-    place,
-    region,
-    condition: meta.desc,
-    icon: meta.icon,
-    temperature: Number(current.temp_C ?? 0),
-    feelsLike: Number(current.FeelsLikeC ?? 0),
-    humidity: Number(current.humidity ?? 0),
-    windKph: Number(current.windspeedKmph ?? 0),
-    forecast,
-    updatedAt: new Date().toISOString(),
-  };
+  return shapeForecast(json, candidate.name, candidate.admin1);
 }
 
 /* ------------------------------------------------------------------ *

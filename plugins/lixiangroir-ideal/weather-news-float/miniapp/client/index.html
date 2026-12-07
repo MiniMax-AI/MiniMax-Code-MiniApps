@@ -479,6 +479,16 @@
           <div id="weather-body">
             <p class="hint">正在取天气…</p>
           </div>
+          <form class="add" id="city-form">
+            <input
+              id="city-input"
+              type="text"
+              autocomplete="off"
+              placeholder="城市，例如 南京"
+              aria-label="城市"
+            />
+            <button type="submit">查询</button>
+          </form>
         </section>
 
         <section class="card" id="quotes-card">
@@ -575,6 +585,8 @@
           toast: document.getElementById('toast'),
           weatherBody: document.getElementById('weather-body'),
           weatherTime: document.getElementById('weather-time'),
+          cityForm: document.getElementById('city-form'),
+          cityInput: document.getElementById('city-input'),
           quotesBody: document.getElementById('quotes-body'),
           quotesTime: document.getElementById('quotes-time'),
           newsBody: document.getElementById('news-body'),
@@ -844,6 +856,7 @@
               state.news = payload.news || { label: '', items: [] };
               state.quotes = payload.quotes || [];
               state.watchlist = payload.watchlist || [];
+              el.cityInput.value = state.city;
               render();
               var stamp = new Date(payload.updatedAt);
               var hh = String(stamp.getHours()).padStart(2, '0');
@@ -1014,6 +1027,23 @@
             });
         });
 
+        /* 城市：直接输入中文城市名，回车或点「查询」就换地方。 */
+        el.cityForm.addEventListener('submit', function (event) {
+          event.preventDefault();
+          var city = el.cityInput.value.trim();
+          if (!city) {
+            el.cityInput.value = state.city;
+            return;
+          }
+          if (city === state.city) {
+            void load(true);
+            return;
+          }
+          state.city = city;
+          savePrefs();
+          void load(true);
+        });
+
         /* ---------------------------------------------------------------- *
          * 启动
          * ---------------------------------------------------------------- */
@@ -1023,6 +1053,7 @@
         el.btnThrough.innerHTML = ICONS.through;
         el.btnWindow.innerHTML = ICONS.pop;
         loadPrefs();
+        el.cityInput.value = state.city;
         applyTheme();
         void readWindowState();
         void load(false);

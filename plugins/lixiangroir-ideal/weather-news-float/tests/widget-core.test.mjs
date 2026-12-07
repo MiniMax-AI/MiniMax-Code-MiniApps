@@ -13,6 +13,8 @@ import {
   pickHeadlines,
   resolveIndexAlias,
   resolveInput,
+  shapeForecast,
+  wmoMeta,
 } from '../miniapp/node/widget-core.mjs';
 
 test('6 位数字按代码段推市场', () => {
@@ -126,4 +128,56 @@ test('新闻条目丢掉没有标题的，并按原顺序截断', () => {
   assert.equal(picked[0].title, '第一条');
   assert.equal(picked[1].title, '第二条');
   assert.deepEqual(pickHeadlines(null), []);
+});
+
+test('WMO 天气代码对应中文描述与图标', () => {
+  assert.deepEqual(wmoMeta(0), { desc: '晴', icon: 'sun' });
+  assert.deepEqual(wmoMeta(3), { desc: '阴', icon: 'overcast' });
+  assert.deepEqual(wmoMeta(65), { desc: '大雨', icon: 'rain' });
+  assert.deepEqual(wmoMeta(95), { desc: '雷阵雨', icon: 'thunder' });
+  assert.deepEqual(wmoMeta(1234), { desc: '未知', icon: 'cloud' });
+});
+
+test('预报整形出天气卡要的字段', () => {
+  const json = {
+    current: {
+      temperature_2m: 11.3,
+      relative_humidity_2m: 76,
+      apparent_temperature: 8.5,
+      weather_code: 3,
+      wind_speed_10m: 14.2,
+    },
+    daily: {
+      time: ['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10'],
+      weather_code: [95, 51, 61, 3],
+      temperature_2m_max: [14.6, 8.2, 4.9, 6.1],
+      temperature_2m_min: [7.3, 4.3, 3.2, 4.4],
+      precipitation_probability_max: [100, 83, 77, 20],
+    },
+  };
+  const weather = shapeForecast(json, '南京', '江苏省');
+  assert.equal(weather.place, '南京');
+  assert.equal(weather.region, '江苏省');
+  assert.equal(weather.condition, '阴');
+  assert.equal(weather.icon, 'overcast');
+  assert.equal(weather.temperature, 11.3);
+  assert.equal(weather.feelsLike, 8.5);
+  assert.equal(weather.humidity, 76);
+  assert.equal(weather.windKph, 14.2);
+  assert.equal(weather.forecast.length, 3);
+  assert.deepEqual(weather.forecast[0], {
+    label: '今天',
+    high: 14.6,
+    low: 7.3,
+    probability: 100,
+    desc: '雷阵雨',
+    icon: 'thunder',
+  });
+  assert.equal(weather.forecast[1].label, '明天');
+  assert.equal(weather.forecast[2].label, '后天');
+});
+
+test('预报结构不对就报错，不硬凑一份天气', () => {
+  assert.throws(() => shapeForecast(null, '南京', '江苏省'), /weather_shape/);
+  assert.throws(() => shapeForecast({ current: {}, daily: {} }, '南京', '江苏省'), /weather_shape/);
 });

@@ -186,3 +186,94 @@ export function pickHeadlines(items, limit = 8) {
   }
   return out;
 }
+
+/* ------------------------------------------------------------------ *
+ * 天气
+ * ------------------------------------------------------------------ */
+
+/**
+ * WMO 天气代码 → 中文描述与图标。
+ *
+ * 预报用 Open-Meteo 的 WMO 编码，和页面里那套本地 SVG 图标一一对应：
+ * 太阳、云、雾、雨、雪、雷。认不出的代码就显示「未知」，不硬套一个。
+ *
+ * @type {Record<number, [string, string]>}
+ */
+export const WMO_CODES = {
+  0: ['晴', 'sun'],
+  1: ['大致晴朗', 'sun'],
+  2: ['局部多云', 'partly'],
+  3: ['阴', 'overcast'],
+  45: ['雾', 'fog'],
+  48: ['雾凇', 'fog'],
+  51: ['小毛毛雨', 'drizzle'],
+  53: ['毛毛雨', 'drizzle'],
+  55: ['大毛毛雨', 'drizzle'],
+  56: ['冻毛毛雨', 'rain'],
+  57: ['强冻毛毛雨', 'rain'],
+  61: ['小雨', 'rain'],
+  63: ['中雨', 'rain'],
+  65: ['大雨', 'rain'],
+  66: ['冻雨', 'rain'],
+  67: ['强冻雨', 'rain'],
+  71: ['小雪', 'snow'],
+  73: ['中雪', 'snow'],
+  75: ['大雪', 'snow'],
+  77: ['雪粒', 'snow'],
+  80: ['小阵雨', 'rain'],
+  81: ['阵雨', 'rain'],
+  82: ['强阵雨', 'rain'],
+  85: ['小阵雪', 'snow'],
+  86: ['阵雪', 'snow'],
+  95: ['雷阵雨', 'thunder'],
+  96: ['雷阵雨伴冰雹', 'thunder'],
+  99: ['强雷阵雨伴冰雹', 'thunder'],
+};
+
+/**
+ * @param {number|string} code
+ * @returns {{desc:string, icon:string}}
+ */
+export function wmoMeta(code) {
+  const entry = WMO_CODES[Number(code)];
+  return entry ? { desc: entry[0], icon: entry[1] } : { desc: '未知', icon: 'cloud' };
+}
+
+/**
+ * Open-Meteo 的预报 → 天气卡要的结构。
+ * @param {any} json
+ * @param {string} place
+ * @param {string} region
+ * @returns {any}
+ */
+export function shapeForecast(json, place, region) {
+  const current = json?.current;
+  const daily = json?.daily;
+  if (!current || !daily || !Array.isArray(daily.time) || daily.time.length === 0) {
+    throw new Error('weather_shape');
+  }
+  const meta = wmoMeta(current.weather_code);
+  const forecast = daily.time.slice(0, 3).map((_, index) => {
+    const dayMeta = wmoMeta(daily.weather_code?.[index]);
+    return {
+      label: index === 0 ? '今天' : index === 1 ? '明天' : '后天',
+      high: Number(daily.temperature_2m_max?.[index] ?? 0),
+      low: Number(daily.temperature_2m_min?.[index] ?? 0),
+      probability: Number(daily.precipitation_probability_max?.[index] ?? 0),
+      desc: dayMeta.desc,
+      icon: dayMeta.icon,
+    };
+  });
+  return {
+    place: String(place ?? ''),
+    region: String(region ?? ''),
+    condition: meta.desc,
+    icon: meta.icon,
+    temperature: Number(current.temperature_2m ?? 0),
+    feelsLike: Number(current.apparent_temperature ?? 0),
+    humidity: Number(current.relative_humidity_2m ?? 0),
+    windKph: Number(current.wind_speed_10m ?? 0),
+    forecast,
+    updatedAt: new Date().toISOString(),
+  };
+}
