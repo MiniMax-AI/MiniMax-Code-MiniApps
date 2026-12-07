@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>每日新闻简报</title>
+    <link rel="stylesheet" href="/assets/styles.css" />
+  </head>
+  <body>
+    <div class="page">
+      <header class="page-header">
+        <div class="page-header__text">
+          <h1 class="page-title">每日新闻简报</h1>
+          <p class="page-desc">境外与独立媒体报道 · 历史上的今天 · 每日人物</p>
+        </div>
+        <div class="page-header__actions">
+          <button type="button" class="btn btn--ghost" id="theme-toggle" aria-label="切换明暗主题">主题：跟随系统</button>
+          <button type="button" class="btn btn--primary" id="refresh-button">立即刷新</button>
+        </div>
+      </header>
+
+      <div class="status-bar">
+        <p class="status-bar__main" id="update-status" role="status">正在加载今日内容…</p>
+        <p class="status-bar__next" id="next-refresh"></p>
+      </div>
+
+      <div class="notice" id="new-notice" role="status" hidden>
+        <span class="notice__text" id="new-notice-text"></span>
+        <button type="button" class="btn btn--ghost btn--small" id="mark-seen">标为已读</button>
+      </div>
+
+      <div class="notice notice--warning" id="source-notice" role="status" hidden></div>
+
+      <div class="notice notice--danger" id="error-notice" role="alert" hidden>
+        <span class="notice__text" id="error-text"></span>
+        <button type="button" class="btn btn--ghost btn--small" id="retry-button">重试</button>
+      </div>
+
+      <section class="summary" aria-label="今日概览" id="summary"></section>
+
+      <nav class="tabs" aria-label="内容分区">
+        <div class="tabs__list" role="tablist" id="tablist">
+          <button type="button" role="tab" class="tabs__tab" id="tab-news" aria-controls="panel-news" aria-selected="true" data-tab="news">今日要闻</button>
+          <button type="button" role="tab" class="tabs__tab" id="tab-history" aria-controls="panel-history" aria-selected="false" tabindex="-1" data-tab="history">历史上的今天</button>
+          <button type="button" role="tab" class="tabs__tab" id="tab-people" aria-controls="panel-people" aria-selected="false" tabindex="-1" data-tab="people">每日人物</button>
+          <button type="button" role="tab" class="tabs__tab" id="tab-image" aria-controls="panel-image" aria-selected="false" tabindex="-1" data-tab="image">每日一图</button>
+        </div>
+      </nav>
+
+      <main class="main" id="main">
+        <section class="panel" id="panel-news" role="tabpanel" aria-labelledby="tab-news">
+          <div class="toolbar">
+            <div class="toolbar__search">
+              <label class="visually-hidden" for="news-query">按标题关键词筛选</label>
+              <input type="search" id="news-query" class="input" placeholder="按标题关键词筛选" autocomplete="off" />
+            </div>
+            <div class="chips" id="source-chips" role="group" aria-label="按来源筛选"></div>
+          </div>
+          <div id="news-filter-note"></div>
+          <div id="news-body"></div>
+        </section>
+
+        <section class="panel" id="panel-history" role="tabpanel" aria-labelledby="tab-history" hidden>
+          <div id="history-body"></div>
+        </section>
+
+        <section class="panel" id="panel-people" role="tabpanel" aria-labelledby="tab-people" hidden>
+          <div id="people-body"></div>
+        </section>
+
+        <section class="panel" id="panel-image" role="tabpanel" aria-labelledby="tab-image" hidden>
+          <div id="image-body"></div>
+        </section>
+      </main>
+
+      <footer class="page-footer">
+        <p id="footer-sources"></p>
+        <p class="muted">历史事件、人物与图片来自中文维基百科，链接在系统浏览器中打开。新闻内容版权归各媒体所有。</p>
+      </footer>
+    </div>
+    <script src="/assets/app.js" defer></script>
+  </body>
+</html>
