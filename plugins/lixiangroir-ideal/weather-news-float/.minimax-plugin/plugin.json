@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "weather-news-float",
+  "displayName": "天气 · 行情挂件",
+  "version": "1.0.0",
+  "description": "一个能常驻桌面的迷你挂件：当前天气与三天预报、你的自选股行情、还有一条要闻。一键从侧边栏弹成置顶小窗，窗口可置顶、可让鼠标穿透过去，也可随时收回侧边栏。自选清单只收 A 股代码与常见指数，不联网搜索、不写浏览历史。",
+  "author": "lixiangroir-ideal",
+  "icon": "icon.png",
+  "category": "Productivity",
+  "exampleQueries": [
+    "打开天气行情挂件",
+    "把挂件弹成桌面小窗",
+    "在挂件里加一下平安银行"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
