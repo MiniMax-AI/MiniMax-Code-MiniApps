@@ -1,0 +1,448 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>抖音原视频提取</title>
+<style>
+  :root,
+  [data-theme='light'] {
+    --mcode-bg: #ffffff;
+    --mcode-bg-secondary: #f5f5f5;
+    --mcode-surface: #ffffff;
+    --mcode-surface-muted: #fafafa;
+    --mcode-text: #171717;
+    --mcode-text-muted: #666666;
+    --mcode-text-subtle: #adadad;
+    --mcode-border: #0a0a0a14;
+    --mcode-border-strong: #0a0a0af2;
+    --mcode-accent: #0094fc;
+    --mcode-success: #04b54b;
+    --mcode-warning: #f56811;
+    --mcode-danger: #f73646;
+    --mcode-primary-action-bg: #171717;
+    --mcode-primary-action-text: #ffffff;
+  }
+  [data-theme='dark'] {
+    --mcode-bg: #171717;
+    --mcode-bg-secondary: #1c1c1c;
+    --mcode-surface: #262626;
+    --mcode-surface-muted: #262626;
+    --mcode-text: #ededed;
+    --mcode-text-muted: #949494;
+    --mcode-text-subtle: #666666;
+    --mcode-border: #ffffff14;
+    --mcode-border-strong: #fffffff2;
+    --mcode-accent: #0077d9;
+    --mcode-success: #009c3d;
+    --mcode-warning: #e25507;
+    --mcode-danger: #e31937;
+    --mcode-primary-action-bg: #ffffff;
+    --mcode-primary-action-text: #171717;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme='light']) {
+      --mcode-bg: #171717;
+      --mcode-bg-secondary: #1c1c1c;
+      --mcode-surface: #262626;
+      --mcode-surface-muted: #262626;
+      --mcode-text: #ededed;
+      --mcode-text-muted: #949494;
+      --mcode-text-subtle: #666666;
+      --mcode-border: #ffffff14;
+      --mcode-border-strong: #fffffff2;
+      --mcode-accent: #0077d9;
+      --mcode-success: #009c3d;
+      --mcode-warning: #e25507;
+      --mcode-danger: #e31937;
+      --mcode-primary-action-bg: #ffffff;
+      --mcode-primary-action-text: #171717;
+    }
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--mcode-bg);
+    color: var(--mcode-text);
+    font-family: ui-sans-serif, -apple-system, system-ui, 'Segoe UI', Helvetica, Arial, sans-serif;
+    font-size: 14px;
+    line-height: 1.6;
+  }
+  .mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .page { max-width: 960px; margin: 0 auto; padding: 24px; }
+
+  header.page-head {
+    display: flex; align-items: flex-start; justify-content: space-between;
+    gap: 16px; flex-wrap: wrap; margin-bottom: 24px;
+  }
+  h1 { font-size: 18px; line-height: 28px; font-weight: 600; margin: 0 0 4px; }
+  .subtitle { font-size: 13px; color: var(--mcode-text-muted); margin: 0; }
+
+  .card {
+    background: var(--mcode-surface);
+    border: 1px solid var(--mcode-border);
+    border-radius: 12px;
+    padding: 20px;
+    margin-bottom: 24px;
+  }
+  .card > h2 { font-size: 16px; line-height: 24px; font-weight: 500; margin: 0 0 16px; }
+
+  .row { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; }
+  .field { flex: 1 1 320px; min-width: 0; }
+  label { display: block; font-size: 13px; color: var(--mcode-text-muted); margin-bottom: 6px; }
+  textarea {
+    width: 100%; min-height: 76px; padding: 8px 12px;
+    background: var(--mcode-surface-muted);
+    border: 1px solid var(--mcode-border);
+    border-radius: 8px;
+    color: var(--mcode-text);
+    font: inherit;
+    resize: vertical;
+  }
+  textarea::placeholder { color: var(--mcode-text-subtle); }
+  textarea:focus {
+    outline: none;
+    border-color: var(--mcode-accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--mcode-accent) 22%, transparent);
+  }
+
+  button {
+    height: 38px; padding: 0 18px; border-radius: 8px;
+    border: 1px solid var(--mcode-border);
+    background: var(--mcode-surface-muted);
+    color: var(--mcode-text);
+    font: inherit; font-weight: 500; cursor: pointer;
+    transition: opacity 150ms ease-out;
+  }
+  button:hover:not(:disabled) { opacity: 0.82; }
+  button:focus-visible { outline: 2px solid var(--mcode-accent); outline-offset: 2px; }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  button.primary {
+    background: var(--mcode-primary-action-bg);
+    color: var(--mcode-primary-action-text);
+    border-color: var(--mcode-primary-action-bg);
+  }
+  button.ghost { background: transparent; color: var(--mcode-accent); border-color: transparent; }
+
+  .status { margin-top: 12px; font-size: 13px; min-height: 22px; }
+  .status[data-tone='error'] { color: var(--mcode-danger); }
+  .status[data-tone='ok'] { color: var(--mcode-success); }
+  .status[data-tone='busy'] { color: var(--mcode-warning); }
+
+  .meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 0; }
+  .meta div { background: var(--mcode-surface-muted); border-radius: 8px; padding: 10px 12px; }
+  .meta dt { font-size: 12px; color: var(--mcode-text-muted); margin: 0; }
+  .meta dd { margin: 2px 0 0; font-size: 14px; color: var(--mcode-text); overflow-wrap: anywhere; }
+
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--mcode-border); }
+  th { font-size: 12px; font-weight: 500; color: var(--mcode-text-muted); background: var(--mcode-surface-muted); }
+  td { font-size: 13px; }
+  tr:last-child td { border-bottom: none; }
+  tbody tr:hover { background: var(--mcode-surface-muted); }
+  .col-pick { width: 72px; }
+  .pill {
+    display: inline-block; padding: 1px 8px; border-radius: 999px;
+    font-size: 12px; background: var(--mcode-surface-muted);
+    color: var(--mcode-text-muted); border: 1px solid var(--mcode-border);
+  }
+  .pill.best { color: var(--mcode-accent); border-color: var(--mcode-accent); }
+
+  .progress-track {
+    height: 6px; border-radius: 999px; background: var(--mcode-surface-muted);
+    overflow: hidden; border: 1px solid var(--mcode-border);
+  }
+  .progress-bar { height: 100%; width: 0; background: var(--mcode-accent); transition: width 200ms ease-out; }
+  .filelist { list-style: none; margin: 0; padding: 0; }
+  .filelist li {
+    display: flex; justify-content: space-between; gap: 12px;
+    padding: 9px 0; border-bottom: 1px solid var(--mcode-border); font-size: 13px;
+  }
+  .filelist li:last-child { border-bottom: none; }
+  .filelist .name { min-width: 0; overflow-wrap: anywhere; }
+  .filelist .size { color: var(--mcode-text-muted); white-space: nowrap; }
+  .empty { color: var(--mcode-text-subtle); font-size: 13px; padding: 12px 0; }
+  .hidden { display: none !important; }
+  @media (prefers-reduced-motion: reduce) {
+    * { animation: none !important; transition: none !important; }
+  }
+  @media (max-width: 768px) {
+    .page { padding: 16px; }
+    .table-scroll { overflow-x: auto; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="page-head">
+    <div>
+      <h1>抖音原视频提取</h1>
+      <p class="subtitle">解析作品并下载平台侧最高画质的无水印视频。</p>
+    </div>
+    <button id="refreshFiles" class="ghost" type="button">刷新文件列表</button>
+  </header>
+
+  <section class="card" aria-labelledby="h-input">
+    <h2 id="h-input">作品链接</h2>
+    <form id="parseForm">
+      <div class="field">
+        <label for="urlInput">抖音作品链接或分享文案</label>
+        <textarea id="urlInput" name="url" placeholder="粘贴 https://v.douyin.com/xxxx/ 或整段分享文案" required></textarea>
+      </div>
+      <div class="row" style="margin-top:12px; align-items:center;">
+        <button id="parseBtn" class="primary" type="submit">解析作品</button>
+        <span id="parseStatus" class="status" role="status" aria-live="polite"></span>
+      </div>
+    </form>
+  </section>
+
+  <section class="card hidden" id="resultCard" aria-labelledby="h-result">
+    <h2 id="h-result">作品信息</h2>
+    <dl class="meta" id="metaBox"></dl>
+
+    <h3 style="font-size:14px;font-weight:500;margin:20px 0 10px;">可用清晰度</h3>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th class="col-pick">选择</th>
+            <th>真实分辨率</th>
+            <th>码率</th>
+            <th>体积</th>
+            <th>平台档位名</th>
+          </tr>
+        </thead>
+        <tbody id="qualityRows"></tbody>
+      </table>
+    </div>
+
+    <div class="row" style="margin-top:16px; align-items:center;">
+      <button id="downloadBtn" class="primary" type="button">下载所选清晰度</button>
+      <span id="downloadStatus" class="status" role="status" aria-live="polite"></span>
+    </div>
+    <div style="margin-top:12px;" id="progressWrap" class="hidden">
+      <div class="progress-track"><div class="progress-bar" id="progressBar"></div></div>
+      <p class="status" id="progressText" style="margin-top:6px;"></p>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="h-files">
+    <h2 id="h-files">已下载文件</h2>
+    <p class="subtitle mono" id="downloadDir" style="font-size:12px;margin-bottom:8px;"></p>
+    <ul class="filelist" id="fileList"></ul>
+    <p class="empty" id="fileEmpty">暂无文件</p>
+  </section>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var $ = function (id) { return document.getElementById(id); };
+  var state = { token: '', qualities: [], selected: '' };
+
+  function setStatus(el, text, tone) {
+    el.textContent = text;
+    if (tone) { el.setAttribute('data-tone', tone); } else { el.removeAttribute('data-tone'); }
+  }
+
+  function fmtBytes(n) {
+    if (!n && n !== 0) return '-';
+    if (n < 1024) return n + ' B';
+    if (n < 1048576) return (n / 1024).toFixed(1) + ' KB';
+    return (n / 1048576).toFixed(1) + ' MB';
+  }
+
+  function postJson(url, body) {
+    return fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body || {})
+    }).then(function (r) {
+      return r.json().then(function (data) {
+        if (!r.ok) { throw new Error((data && data.error) || ('请求失败 (' + r.status + ')')); }
+        return data;
+      });
+    });
+  }
+
+  $('parseForm').addEventListener('submit', function (event) {
+    event.preventDefault();
+    var value = $('urlInput').value.trim();
+    if (!value) { setStatus($('parseStatus'), '请先填写链接', 'error'); return; }
+    $('parseBtn').disabled = true;
+    $('parseBtn').textContent = '解析中…';
+    setStatus($('parseStatus'), '正在打开作品页并解析…', 'busy');
+    postJson('/api/parse', { url: value }).then(function (data) {
+      state.token = data.token;
+      state.qualities = data.qualities || [];
+      state.selected = state.qualities.length ? state.qualities[0].id : '';
+      renderResult(data);
+      setStatus($('parseStatus'), '解析完成，共 ' + state.qualities.length + ' 个清晰度', 'ok');
+    }).catch(function (error) {
+      setStatus($('parseStatus'), error.message || '解析失败', 'error');
+      $('resultCard').classList.add('hidden');
+    }).finally(function () {
+      $('parseBtn').disabled = false;
+      $('parseBtn').textContent = '解析作品';
+    });
+  });
+
+  function renderResult(data) {
+    $('resultCard').classList.remove('hidden');
+    var meta = $('metaBox');
+    meta.innerHTML = '';
+    var items = [
+      ['标题', data.title || '-'],
+      ['作者', data.author || '-'],
+      ['时长', (data.duration || 0) + ' 秒'],
+      ['原始尺寸', (data.width || '?') + '×' + (data.height || '?')]
+    ];
+    items.forEach(function (pair) {
+      var wrap = document.createElement('div');
+      var dt = document.createElement('dt');
+      dt.textContent = pair[0];
+      var dd = document.createElement('dd');
+      dd.textContent = pair[1];
+      wrap.appendChild(dt); wrap.appendChild(dd);
+      meta.appendChild(wrap);
+    });
+
+    var body = $('qualityRows');
+    body.innerHTML = '';
+    state.qualities.forEach(function (q, index) {
+      var tr = document.createElement('tr');
+      var tdPick = document.createElement('td');
+      var radio = document.createElement('input');
+      radio.type = 'radio';
+      radio.name = 'quality';
+      radio.value = q.id;
+      radio.checked = q.id === state.selected;
+      radio.setAttribute('aria-label', '选择 ' + q.label + ' 清晰度');
+      radio.addEventListener('change', function () { state.selected = q.id; });
+      tdPick.appendChild(radio);
+
+      var tdRes = document.createElement('td');
+      var label = document.createElement('span');
+      label.className = 'mono';
+      label.textContent = q.label;
+      tdRes.appendChild(label);
+      if (index === 0) {
+        var badge = document.createElement('span');
+        badge.className = 'pill best';
+        badge.textContent = '最高';
+        badge.style.marginLeft = '8px';
+        tdRes.appendChild(badge);
+      }
+
+      var tdBr = document.createElement('td');
+      tdBr.className = 'mono';
+      tdBr.textContent = q.br >= 1000000000 ? '—' : Math.round(q.br / 1000) + ' kbps';
+      var tdSize = document.createElement('td');
+      tdSize.className = 'mono';
+      tdSize.textContent = q.sizeText || fmtBytes(q.size);
+      var tdTag = document.createElement('td');
+      var pill = document.createElement('span');
+      pill.className = 'pill';
+      pill.textContent = q.tag;
+      tdTag.appendChild(pill);
+
+      tr.appendChild(tdPick); tr.appendChild(tdRes); tr.appendChild(tdBr);
+      tr.appendChild(tdSize); tr.appendChild(tdTag);
+      body.appendChild(tr);
+    });
+  }
+
+  var pollTimer = null;
+
+  $('downloadBtn').addEventListener('click', function () {
+    if (!state.token || !state.selected) {
+      setStatus($('downloadStatus'), '请先解析作品', 'error');
+      return;
+    }
+    $('downloadBtn').disabled = true;
+    setStatus($('downloadStatus'), '正在准备下载…', 'busy');
+    $('progressWrap').classList.remove('hidden');
+    $('progressBar').style.width = '0%';
+
+    postJson('/api/download', { token: state.token, qualityId: state.selected })
+      .then(function (data) { pollJob(data.jobId); })
+      .catch(function (error) {
+        setStatus($('downloadStatus'), error.message || '下载失败', 'error');
+        $('downloadBtn').disabled = false;
+      });
+  });
+
+  function pollJob(jobId) {
+    if (pollTimer) clearTimeout(pollTimer);
+    var tick = function () {
+      fetch('/api/progress?jobId=' + encodeURIComponent(jobId))
+        .then(function (r) { return r.json(); })
+        .then(function (job) {
+          if (job.state === 'done') {
+            var pct = job.total ? Math.min(100, Math.round(job.got * 100 / job.total)) : 100;
+            $('progressBar').style.width = pct + '%';
+            $('progressText').textContent = '已完成 · ' + fmtBytes(job.got);
+            setStatus($('downloadStatus'), (job.message || '下载完成') + '：' + (job.path || ''), 'ok');
+            $('downloadBtn').disabled = false;
+            loadFiles();
+            return;
+          }
+          if (job.state === 'error') {
+            $('progressText').textContent = job.message || '下载失败';
+            setStatus($('downloadStatus'), job.message || '下载失败', 'error');
+            $('downloadBtn').disabled = false;
+            return;
+          }
+          var pct = job.total ? Math.min(100, Math.round(job.got * 100 / job.total)) : 0;
+          $('progressBar').style.width = pct + '%';
+          $('progressText').textContent =
+            fmtBytes(job.got) + (job.total ? ' / ' + fmtBytes(job.total) : '') + ' · ' + (job.message || '下载中');
+          pollTimer = setTimeout(tick, 500);
+        })
+        .catch(function () {
+          setStatus($('downloadStatus'), '无法获取下载进度', 'error');
+          $('downloadBtn').disabled = false;
+        });
+    };
+    tick();
+  }
+
+  function loadFiles() {
+    fetch('/api/files').then(function (r) { return r.json(); }).then(function (data) {
+      $('downloadDir').textContent = data.dir || '';
+      var list = $('fileList');
+      list.innerHTML = '';
+      var files = data.files || [];
+      $('fileEmpty').classList.toggle('hidden', files.length > 0);
+      files.forEach(function (item) {
+        var li = document.createElement('li');
+        var name = document.createElement('span');
+        name.className = 'name';
+        name.textContent = item.name;
+        var size = document.createElement('span');
+        size.className = 'size mono';
+        size.textContent = fmtBytes(item.size);
+        li.appendChild(name); li.appendChild(size);
+        list.appendChild(li);
+      });
+    }).catch(function () { /* 忽略列表失败 */ });
+  }
+
+  $('refreshFiles').addEventListener('click', loadFiles);
+  loadFiles();
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'hidden') {
+      try { sessionStorage.setItem('dy-url', $('urlInput').value); } catch (e) {}
+    }
+  });
+  try {
+    var saved = sessionStorage.getItem('dy-url');
+    if (saved) $('urlInput').value = saved;
+  } catch (e) {}
+})();
+</script>
+</body>
+</html>
