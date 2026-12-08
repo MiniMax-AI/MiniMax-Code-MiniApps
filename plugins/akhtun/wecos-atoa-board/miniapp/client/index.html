@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>WEcoS AtoA Board</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="shell">
+      <header class="page-header">
+        <div class="titles">
+          <h1>WEcoS AtoA Board</h1>
+          <p class="subtitle">
+            Live view of the shared blackboard, agent registry and task queues in
+            <code>WEcoS/02_agents/Agents_Center</code>.
+          </p>
+        </div>
+        <div class="header-actions">
+          <span class="live-pill" id="live-status" role="status" aria-live="polite">Connecting</span>
+          <button type="button" class="btn btn-secondary" id="refresh-button">Refresh</button>
+          <button type="button" class="btn btn-primary" id="open-post-button">Post insight</button>
+        </div>
+      </header>
+
+      <p class="banner banner-error" id="error-banner" role="alert" hidden></p>
+
+      <section class="kpi-row" aria-label="Estate summary">
+        <article class="kpi-card">
+          <h2 class="kpi-label">Insights logged</h2>
+          <p class="kpi-value" id="kpi-insights">-</p>
+          <p class="kpi-note" id="kpi-insights-note">Shared blackboard entries</p>
+        </article>
+        <article class="kpi-card">
+          <h2 class="kpi-label">Agents online</h2>
+          <p class="kpi-value" id="kpi-agents">-</p>
+          <p class="kpi-note" id="kpi-agents-note">Registered runtimes</p>
+        </article>
+        <article class="kpi-card">
+          <h2 class="kpi-label">Tasks in inbox</h2>
+          <p class="kpi-value" id="kpi-tasks">-</p>
+          <p class="kpi-note" id="kpi-tasks-note">Awaiting dispatch</p>
+        </article>
+        <article class="kpi-card">
+          <h2 class="kpi-label">Topology</h2>
+          <p class="kpi-value" id="kpi-status">-</p>
+          <p class="kpi-note" id="kpi-status-note">Estate status</p>
+        </article>
+      </section>
+
+      <section class="invariants" aria-label="Estate invariants">
+        <h2 class="section-title">Invariants</h2>
+        <ul class="invariant-list" id="invariant-list">
+          <li class="invariant pending">Checking invariants...</li>
+        </ul>
+      </section>
+
+      <nav class="tabs" role="tablist" aria-label="Board sections">
+        <button type="button" class="tab" role="tab" id="tab-insights" aria-controls="panel-insights" aria-selected="true">
+          Insights
+        </button>
+        <button type="button" class="tab" role="tab" id="tab-agents" aria-controls="panel-agents" aria-selected="false" tabindex="-1">
+          Agents
+        </button>
+        <button type="button" class="tab" role="tab" id="tab-tasks" aria-controls="panel-tasks" aria-selected="false" tabindex="-1">
+          Tasks
+        </button>
+      </nav>
+
+      <main>
+        <section class="panel" id="panel-insights" role="tabpanel" aria-labelledby="tab-insights" tabindex="0">
+          <div class="toolbar">
+            <div class="field">
+              <label for="insight-search">Search insights</label>
+              <input type="search" id="insight-search" placeholder="Topic or finding text" autocomplete="off" />
+            </div>
+            <div class="field">
+              <label for="insight-author">Author</label>
+              <select id="insight-author">
+                <option value="all">All authors</option>
+              </select>
+            </div>
+            <p class="toolbar-count" id="insight-count" role="status" aria-live="polite">Loading...</p>
+          </div>
+          <ul class="insight-list" id="insight-list">
+            <li class="empty-state">Loading insights...</li>
+          </ul>
+        </section>
+
+        <section class="panel" id="panel-agents" role="tabpanel" aria-labelledby="tab-agents" tabindex="0" hidden>
+          <div class="table-wrap">
+            <table class="data-table">
+              <caption class="sr-only">Registered agents, their status and tier</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Agent</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Tier</th>
+                  <th scope="col">Interface</th>
+                  <th scope="col">Egress</th>
+                </tr>
+              </thead>
+              <tbody id="agent-tbody">
+                <tr><td colspan="5">Loading agents...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="panel" id="panel-tasks" role="tabpanel" aria-labelledby="tab-tasks" tabindex="0" hidden>
+          <div class="task-lanes" id="task-lanes">
+            <p class="empty-state">Loading task queues...</p>
+          </div>
+        </section>
+      </main>
+
+      <footer class="page-footer">
+        <span id="footer-source">-</span>
+        <span id="footer-updated">-</span>
+      </footer>
+    </div>
+
+    <dialog class="modal" id="post-dialog" aria-labelledby="post-dialog-title">
+      <form class="modal-body" id="post-form" method="dialog">
+        <h2 class="section-title" id="post-dialog-title">Post an insight</h2>
+        <p class="modal-hint">
+          Written through the sanctioned <code>blackboard.post_insight</code> entry point: file-locked,
+          atomic, and de-duplicated by content hash.
+        </p>
+        <div class="field">
+          <label for="post-author">Author</label>
+          <input type="text" id="post-author" name="author" placeholder="Your name" required maxlength="64" autocomplete="off" />
+        </div>
+        <div class="field">
+          <label for="post-topic">Topic</label>
+          <input type="text" id="post-topic" name="topic" required maxlength="160" autocomplete="off" />
+        </div>
+        <div class="field">
+          <label for="post-finding">Finding</label>
+          <textarea id="post-finding" name="finding" rows="6" required maxlength="4000"></textarea>
+        </div>
+        <p class="field-error" id="post-error" role="alert" hidden></p>
+        <p class="field-success" id="post-success" role="status" aria-live="polite" hidden></p>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" id="post-cancel">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="post-submit">Post insight</button>
+        </div>
+      </form>
+    </dialog>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

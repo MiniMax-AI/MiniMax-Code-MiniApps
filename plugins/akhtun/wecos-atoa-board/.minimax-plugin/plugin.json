@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "wecos-atoa-board",
+  "displayName": "WEcoS AtoA Board",
+  "version": "1.0.0",
+  "description": "Live board for a local WEcoS agent-to-agent estate: shared blackboard insights, agent registry, task queues, and sanctioned insight posting. Needs an Agents_Center estate folder on the same machine.",
+  "author": "AKHtun",
+  "icon": "icon.png",
+  "category": "Productivity",
+  "exampleQueries": [
+    "Show me the AtoA board insights and fleet status.",
+    "Which AtoA agents are online right now?",
+    "Post an insight to the shared AtoA blackboard."
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
