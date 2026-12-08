@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "name": "live-stream-recorder",
+  "displayName": "Live Stream Recorder",
+  "version": "1.0.0",
+  "description": "多平台直播自动录制、弹幕分析、高能切片与短视频备份工作台。",
+  "author": "charlesnty612",
+  "icon": "icon.png",
+  "category": "Productivity",
+  "exampleQueries": [
+    "打开 Live Stream Recorder",
+    "查看当前正在录制的直播间状态"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
