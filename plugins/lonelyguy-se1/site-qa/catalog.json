@@ -1,0 +1,13 @@
+{
+  "legacyOrder": 42,
+  "en": {
+    "title": "Site QA",
+    "description": "Check local HTML/robots/sitemap for SEO and accessibility gaps, then ask the agent to fix them (Mini App + skill/CLI). Requires MiniMax Code 3.1.6 or later",
+    "credit": "[LonelyGuySE1](https://github.com/LonelyGuy-SE1)"
+  },
+  "zh-CN": {
+    "title": "Site QA",
+    "description": "检查本地 HTML/robots/sitemap 的 SEO / 无障碍问题，再让 Agent 修复（Mini App + skill/CLI）。需要 MiniMax Code 3.1.6 或更高版本（说明文档为英文）",
+    "credit": "[LonelyGuySE1](https://github.com/LonelyGuy-SE1)"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "legacyOrder": 31,
+  "en": {
+    "title": "OpenViking Mini Studio",
+    "description": "Browse and search your OpenViking context read-only, preview it, and add selected URIs or content to the chat",
+    "credit": "OpenViking"
+  },
+  "zh-CN": {
+    "title": "OpenViking Mini Studio",
+    "description": "只读浏览和搜索 OpenViking 上下文、预览内容，并把选中的 URI 或内容加入对话",
+    "credit": "OpenViking"
+  }
+}

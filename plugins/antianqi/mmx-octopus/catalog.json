@@ -1,0 +1,13 @@
+{
+  "legacyOrder": 13,
+  "en": {
+    "title": "MMX Octopus",
+    "description": "A desktop companion that mirrors what your Agent is doing, chats with you in her own session, and can be driven by the Agent through four MCP tools",
+    "credit": "[antianqi](https://github.com/antianqi)"
+  },
+  "zh-CN": {
+    "title": "MMX 章鱼娘",
+    "description": "桌面上的小章鱼：跟着 Agent 的状态换表情、用自己的会话跟你聊天，也能被 Agent 用 4 个 MCP 工具指挥",
+    "credit": "[antianqi](https://github.com/antianqi)"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "legacyOrder": 26,
+  "en": {
+    "title": "MiniMax Bot",
+    "description": "**Official plugin** that turns MiniMax Code into an always-on team of Bots: a Chief Bot builds the team, group chats hand work between members with `@` mentions, and every Bot has its own memory, scheduled tasks, and usage stats. Requires MiniMax Code 3.1.2 or later",
+    "credit": "[MiniMax-AI](https://github.com/MiniMax-AI)"
+  },
+  "zh-CN": {
+    "title": "MiniMax Bot",
+    "description": "【官方插件】把 MiniMax Code 变成常驻的 Bot 团队：总管 Bot 帮你组建团队，群聊里用 `@` 在成员之间交接工作，每个 Bot 有自己的记忆、定时任务和用量统计；需要 MiniMax Code 3.1.2 或更高版本（说明文档为英文）",
+    "credit": "[MiniMax-AI](https://github.com/MiniMax-AI)"
+  }
+}

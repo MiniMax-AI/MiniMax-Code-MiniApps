@@ -1,0 +1,13 @@
+{
+  "legacyOrder": 12,
+  "en": {
+    "title": "MiniMax Photo",
+    "description": "Layered image editing with an in-app AI assistant, local recovery and programmatic editing tools",
+    "credit": "[WebGuHui](https://github.com/WebGuHui)"
+  },
+  "zh-CN": {
+    "title": "MiniMax Photo",
+    "description": "图层图片编辑、应用内 AI 助手、本地恢复与程序化编辑工具",
+    "credit": "[WebGuHui](https://github.com/WebGuHui)"
+  }
+}

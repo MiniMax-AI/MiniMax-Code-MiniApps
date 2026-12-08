@@ -1,0 +1,14 @@
+{
+  "legacyOrder": 28,
+  "en": {
+    "title": "MoMo Collab",
+    "description": "A project steward that turns stray thoughts, screenshots, and links into ideas, writes clear ideas up as tasks, runs each task in its own Agent session with a full handoff, checks the result against your done criteria, and tracks everything on a board. Requires MiniMax Code 3.1.2 or later",
+    "credit": "[amszuidas](https://github.com/amszuidas)"
+  },
+  "zh-CN": {
+    "title": "协作 · MoMo",
+    "description": "项目管家 MoMo：把随手的想法、截图和链接攒成想法，写清后变成任务，派 Agent 会话带着完整背景去执行，按验收标准核对结果后交你审核，进展在看板上一眼可见。需要 MiniMax Code 3.1.2 或更高版本",
+    "credit": "[amszuidas](https://github.com/amszuidas)",
+    "readme": "README.zh-CN.md"
+  }
+}

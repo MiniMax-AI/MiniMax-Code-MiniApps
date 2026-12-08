@@ -1,0 +1,14 @@
+{
+  "legacyOrder": 36,
+  "en": {
+    "title": "Agent Flow",
+    "description": "Import this plugin's Hook event file to inspect native task calls and sub-agent lifecycles, with exact task-to-child links when IDs are available. Choose a recorded chat or the latest imported record; no Host session files are opened. Requires MiniMax Code 3.1.4 or later",
+    "credit": "[Huixin615](https://github.com/Huixin615)"
+  },
+  "zh-CN": {
+    "title": "Agent 协作透视",
+    "description": "手动导入插件 Hook 记录，查看原生 task 调用与子 Agent 运行区间；有明确 ID 时关联父子任务。可选择记录会话或一键查看最近导入的记录，不读取宿主会话文件。需要 MiniMax Code 3.1.4 或更高版本",
+    "credit": "[Huixin615](https://github.com/Huixin615)",
+    "readme": "README.zh-CN.md"
+  }
+}

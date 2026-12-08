@@ -1,0 +1,14 @@
+{
+  "legacyOrder": 4,
+  "en": {
+    "title": "Work Group",
+    "description": "A chat-style work group where several MiniMax Code Agents reply in one thread, mention each other to hand work over, and ask you for tool approvals and answers as cards in the page",
+    "credit": "[liuhaolin07](https://github.com/liuhaolin07)"
+  },
+  "zh-CN": {
+    "title": "工作群",
+    "description": "聊天式工作群：多个 MiniMax Code Agent 在同一个群里回复、互相 @ 接力，工具审批和提问以卡片形式在页面里完成",
+    "credit": "[liuhaolin07](https://github.com/liuhaolin07)",
+    "readme": "README.zh-CN.md"
+  }
+}

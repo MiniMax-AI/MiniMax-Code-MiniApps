@@ -1,0 +1,14 @@
+{
+  "legacyOrder": 33,
+  "en": {
+    "title": "A/时差保安 / Timezone Guard",
+    "description": "Check the other side's local time before you message: the target city's clock turns into a green \"now is fine\", yellow \"keep it short\", or red \"go to sleep\" verdict. Requires MiniMax Code 3.1.2 or later",
+    "credit": "[FineCat](https://github.com/LiuChen19960902)"
+  },
+  "zh-CN": {
+    "title": "A/时差保安",
+    "description": "发消息前先看对方那边几点：按对方城市当地时间给出「现在可以聊 / 短聊就好 / 先睡，别发」三档判定。需要 MiniMax Code 3.1.2 或更高版本",
+    "credit": "[FineCat](https://github.com/LiuChen19960902)",
+    "readme": "README.zh-CN.md"
+  }
+}

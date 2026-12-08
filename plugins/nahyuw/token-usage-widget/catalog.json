@@ -1,0 +1,13 @@
+{
+  "legacyOrder": 2,
+  "en": {
+    "title": "Token Usage Widget / Token 用量悬浮窗",
+    "description": "A floating dial for your MiniMax account's Token quota, consumption rate and recent usage, with an always-on-top popup window and a bilingual settings page",
+    "credit": "[nahyuw](https://github.com/nahyuw)"
+  },
+  "zh-CN": {
+    "title": "Token 用量悬浮窗 / Token Usage Widget",
+    "description": "用悬浮窗实时查看 MiniMax 账号的 Token 额度、消耗速率与近期用量，支持独立置顶悬浮窗与中英双语设置页",
+    "credit": "[nahyuw](https://github.com/nahyuw)"
+  }
+}
