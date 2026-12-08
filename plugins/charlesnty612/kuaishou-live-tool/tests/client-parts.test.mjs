@@ -25,6 +25,7 @@ const EXPECTED_ORDER = [
   'views/rebatch.mjs',
   'views/collection.mjs',
   'views/follow.mjs',
+  'views/ai.mjs',
   'views/routing.mjs',
   'views/logs.mjs',
   'views/auth.mjs',

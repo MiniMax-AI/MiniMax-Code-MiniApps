@@ -10,6 +10,7 @@ function render(data) {
   renderLiveAccounts(data);
   renderLive(data);
   renderFollow(data);
+  renderAI(data);
   renderCart();
   renderRotation();
   renderRebatch();
@@ -180,6 +181,13 @@ function handleEventMessage(ev) {
   if (msg.type === 'reply' && msg.payload && msg.payload.accountId) {
     // 关键词/文案变更：重拉状态（数据小，且要保证表格与库一致）。
     void loadState();
+  }
+  if (msg.type === 'ai-config' && msg.payload && msg.payload.config) {
+    if (state.data) state.data.ai = msg.payload.config;
+    renderAI(state.data || { ai: msg.payload.config });
+  }
+  if (msg.type === 'ai') {
+    refreshAiSoon();
   }
   if (msg.type === 'tasks' && Array.isArray(msg.payload)) {
     // P2-10：任务台账变了就重画 #running，不再等下一次整页 render。

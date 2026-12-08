@@ -30,7 +30,7 @@ export function createDanmakuPoller({
   liveId = '', accountId = '', profile = null,
   getKeywords = () => [],
   emitDanmaku = () => {}, emitAutoReply = () => {}, emitLog = () => {},
-  emitLiveStopped = () => {}, emitError = () => {},
+  emitLiveStopped = () => {}, emitError = () => {}, onUnmatchedComment = null,
   sendReply = async () => ({ state: 'skipped', message: '未配置发送器' }),
   now = () => Date.now(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
   pollIntervalMs = DANMAKU_DEFAULTS.pollIntervalMs,
@@ -107,7 +107,7 @@ export function createDanmakuPoller({
       newCount += 1;
       emitDanmaku(c);
       const { kw, reply } = matchKeyword(c.commentContent, kwList);
-      if (!kw || !reply) continue;
+      if (!kw || !reply) { if (onUnmatchedComment) onUnmatchedComment(c); continue; }
       const user = resolveMentionUser(c);
       const content = buildMentionedReply(user, reply);
       let out;

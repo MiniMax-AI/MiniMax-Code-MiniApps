@@ -44,6 +44,7 @@ import { createRebatchService } from './services/rebatch.mjs';
 import { createStockService } from './services/stock.mjs';
 import { createFollowService } from './services/follow.mjs';
 import { createDanmakuService } from './services/danmaku.mjs';
+import { createAiService } from './services/ai.mjs';
 import { createLogsService } from './services/logs.mjs';
 import { createAccountsService, defaultState as accountsDefaultState } from './services/accounts.mjs';
 import { createLifecycleService } from './services/lifecycle.mjs';
@@ -74,6 +75,7 @@ export class LiveAssistantDomain {
   #stockService = null;
   #followService = null;
   #danmakuService = null;
+  #aiCtrl = null;
   #logsService = null;
   #jobsService = null;
 
@@ -93,7 +95,7 @@ export class LiveAssistantDomain {
     rebatchBatchSize = undefined, rebatchBatchIntervalMs = undefined, rebatchMaxCount = undefined,
     stockNeed = undefined, stockIntervalMs = undefined, stockPageIntervalMs = undefined,
     stockMaxPages = undefined, stockPageSize = 20,
-    replyStore = null, followSleep = null,
+    replyStore = null, followSleep = null, agent = null,
   } = {}) {
     if (!dataDir) throw new Error('Domain 需要 dataDir');
     this.dataDir = path.resolve(dataDir);
@@ -292,7 +294,8 @@ export class LiveAssistantDomain {
       backlogMeta: () => self.#backlogService.backlogMeta(),
       rebatchMeta: () => self.#rebatchService.rebatchMeta(),
       stockMeta: () => self.#stockService.stockMeta(),
-      jobViews: () => self.#jobsService.jobViews(),
+      jobViews: () => self.#jobsService.jobViews(), aiView: () => self.#aiCtrl.service.aiSnapshot(),
+      onInitAi: (cfg) => self.#aiCtrl.applyPersisted(cfg), stopAiForAccount: (id, r) => self.#aiCtrl.stopForAccount(id, r),
       rotationEntry: (id) => self.#rotationEntry(id), jobsRuntime: self.jobsRuntime,
       stopCollectionOffline: (id, msg, code) => self.#stopCollectionOffline(id, msg, code),
       stopBacklogOffline: (id, msg) => self.#stopBacklogOffline(id, msg),
@@ -306,8 +309,8 @@ export class LiveAssistantDomain {
       rotations: self.rotations, collections: self.collections, backlogs: self.backlogs,
       rebatches: self.rebatches, stocks: self.stocks, danmakuPollers: self.danmakuPollers,
       fieldControls: self.fieldControls, commentSenders: self.commentSenders, aborts: self.aborts,
-      unregisterNotifier: () => self.#unregisterNotifier?.(),
-      getPersistQueue: () => self.persistQueue,
+      unregisterNotifier: () => self.#unregisterNotifier?.(), getPersistQueue: () => self.persistQueue,
+      disposeAi: () => self.#aiCtrl?.dispose(),
     });
     this.#unregisterNotifier = this.notifier.register((accountId) => this.#accountsService.onSessionInvalid(accountId));
     this.#catalogService = createCatalogService({ catalogStore: self.catalog, clientFactory: (...args) => self.clientFactory(...args), cookiesFor: (id) => self.#cookiesFor(id), emit: (...args) => self.emit(...args), importSleep: self.importSleep, importThrottleMs: self.importThrottleMs, log: (...args) => self.#log(...args), now: self.now, registerAbort: (id, fn) => self.#accountsService.registerAbort(id, fn), requireAccount: (a) => self.#requireAccount(a), runExclusive: (id, label, fn) => self.#accountsService.runExclusive(id, label, fn), searchStates: self.searchStates });
@@ -380,7 +383,14 @@ export class LiveAssistantDomain {
       emit: (...args) => self.emit(...args), log: (...args) => self.#log(...args),
       jobView: (k, id) => self.jobView(k, id), jobs: self.jobs, jobsRuntime: self.jobsRuntime,
       followSchedule: (entry, tick, waitMs) => self.#followSchedule(entry, tick, waitMs),
-      now: (...args) => self.now(...args),
+      now: (...args) => self.now(...args), onUnmatchedComment: (id, c) => self.#aiCtrl.onComment(id, c),
+    });
+    this.#aiCtrl = createAiService({
+      agent, logger: self.logger, emit: (...args) => self.emit(...args), now: (...args) => self.now(...args),
+      getState: () => self.state, persist: () => self.#persist(), log: (...args) => self.#log(...args),
+      requireAccount: (a) => self.#requireAccount(a), cookiesFor: (id) => self.#cookiesFor(id),
+      clientFactory: (...args) => self.clientFactory(...args), ensureLiveId: (id, c) => self.#ensureLiveId(id, c),
+      commentSenderFor: (id) => self.#commentSenderFor(id), liveSessions: self.liveSessions, danmakuPollers: self.danmakuPollers,
     });
     this.#logsService = createLogsService({
       logs: self.logs, statsStore: self.stats, find: (id) => self.#find(id),
@@ -407,8 +417,8 @@ export class LiveAssistantDomain {
       accounts: this.#accountsService, catalog: this.#catalogService, cart: this.#cartService,
       rotation: this.#rotationService, collection: this.#collectionService,
       backlog: this.#backlogService, rebatch: this.#rebatchService, stock: this.#stockService,
-      follow: this.#followService, danmaku: this.#danmakuService, logs: this.#logsService,
-      jobs: this.#jobsService, lifecycle: this.#lifecycleService,
+      follow: this.#followService, danmaku: this.#danmakuService, ai: this.#aiCtrl.service,
+      logs: this.#logsService, jobs: this.#jobsService, lifecycle: this.#lifecycleService,
     };
 
     // 门面兼容层：测试与少量遗留调用仍走 domain.<method>()。这里用统一映射
