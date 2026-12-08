@@ -57,6 +57,23 @@ $env:DOUYIN_DOWNLOAD_DIR = 'D:\Videos\douyin'
 The page cannot pick an arbitrary output path. The directory is fixed inside the Node process, so
 the page never turns into a general-purpose file writer.
 
+Each file is named `<title>_<postId>_<rendition>.mp4`. The post id keeps two posts that share a
+title apart, so one download can never overwrite another. The transfer is written to a
+`<name>.mp4.part` file first and is only renamed into place once the byte count and the MP4
+header check out, so a half-finished transfer never shows up as a finished video. A `.part`
+file is resumed on the next attempt, and it can only ever belong to the same post and the same
+rendition. A finished file is left alone: asking for it again reports the existing file instead
+of downloading it a second time.
+
+### Environment variables
+
+| Variable | Purpose |
+| --- | --- |
+| `DOUYIN_DOWNLOAD_DIR` | Output directory. Defaults to `<your home directory>/Downloads/douyin-extractor`. |
+| `DOUYIN_PYTHON` | Python interpreter. Defaults to `python` on `PATH`. |
+| `CURL` | Path to `curl`. Set it to an empty string to force the urllib fallback. |
+| `FFPROBE` | Path to `ffprobe`. Set it to an empty string to skip the MP4 check. |
+
 ## Notes from the field
 
 - **Quality labels lie.** Douyin's `gear_name` values (`normal_1080_0`, `adapt_lowest_1440_1`,
@@ -68,6 +85,22 @@ the page never turns into a general-purpose file writer.
 - **Truncated files are rejected, not delivered.** A download is reported as done only when the
   byte count matches `Content-Length` and `ffprobe` can read the video stream.
 
+## Tests
+
+Two suites cover the parts that are easy to get wrong. Neither needs the network, Python
+packages, or a browser:
+
+```bash
+node --test tests/host-shutdown.test.mjs     # closing the app during a parse
+python tests/test_download_naming.py -v       # output naming, resume, completed files
+```
+
+The first one swaps the Python interpreter for Node and points the package at a temporary
+directory, so it can watch a parse child start and then check that closing the Mini App
+terminates it inside the two-second budget. The second one serves a fake media file from a
+local HTTP server and checks that the output name carries the post id, that a partial file is
+resumed with a `Range` request, and that a finished file is never overwritten.
+
 ## Tested environment
 
 - MiniMax Code 3.1.24 on Windows 11 Pro 10.0.26300 (x64). Installed from this directory, opened
@@ -77,15 +110,19 @@ the page never turns into a general-purpose file writer.
 - Seven posts were downloaded during testing, from 1.08 MB to 36.47 MB, with resolutions from
   1632x2208 to 2880x2160, in H.264 and HEVC, at 30 and 60 fps. Every file passed the byte-count
   and `ffprobe` checks, and the frames were checked for the absence of the Douyin watermark.
+- `node --test tests/host-shutdown.test.mjs` and `python tests/test_download_naming.py` both
+  pass on this machine.
 
 ## Data & access
 
 - **Files read**: `miniapp/client/index.html` (the page) and `miniapp/node/douyin_service.py`
   (the bundled CLI). Nothing else on the machine is read.
-- **Files written**: the downloaded `*.mp4` files in the output directory, and short-lived parse
-  results (post id, title, author, duration, the rendition table, and the playback URLs) written as
-  JSON under the Host's private data directory (`context.dataDir/sessions/`). The Host owns that
-  directory and removes it with the rest of its private state. Nothing is written anywhere else.
+- **Files written**: the downloaded `*.mp4` files in the output directory, the `*.mp4.part`
+  partial files a transfer writes before it is verified and renamed into place, and short-lived
+  parse results (post id, title, author, duration, the rendition table, and the playback URLs)
+  written as JSON under the Host's private data directory (`context.dataDir/sessions/`). The
+  Host owns that directory and removes it with the rest of its private state. Nothing is written
+  anywhere else.
 - **Network**: `www.douyin.com` (the public post page, opened by the headless browser),
   `aweme.snssdk.com` (`/aweme/v1/play/?ratio=default`, the UltraHD probe), and the Douyin media
   CDN hosts the platform itself returns in its response — observed `*.douyinvod.com` and

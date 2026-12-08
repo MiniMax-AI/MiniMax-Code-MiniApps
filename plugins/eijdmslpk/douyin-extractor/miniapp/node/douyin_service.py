@@ -9,9 +9,20 @@
 parse      输出一行 JSON: 作品元信息 + 可用清晰度列表
 download   逐行输出 NDJSON: {"type":"progress"|"done"|"error", ...}
 
-外部依赖 (本机已具备):
+落盘规则:
+    成品文件名带作品 ID, 不同作品即使标题相同也不会互相覆盖;
+    传输先写 <成品名>.part 分片, 校验通过才转正;
+    只续传同一作品同一档位的分片;
+    已完成的成品保持原样, 不重下、不覆盖。
+
+可用环境变量:
+    CURL       指定 curl 可执行文件; 设为空字符串则强制走 urllib 回退
+    FFPROBE    指定 ffprobe 可执行文件; 设为空字符串则跳过 MP4 校验
+
+外部依赖 (本机已具备, 换机器需自行安装):
     - Python 3.10+ 且已安装 playwright 与 chromium
-    - Windows 自带 curl.exe (用于大文件断点续传下载)
+    - curl (Windows 自带 curl.exe); 缺失时回退到 urllib
+    - ffprobe (可选); 用于校验 MP4 是否完整
 """
 import json
 import os
@@ -33,6 +44,8 @@ AWEME_RE = re.compile(r"/(?:video|note|slides)/(\d{15,25})")
 MODAL_RE = re.compile(r"[?&]modal_id=(\d{15,25})")
 ALLOWED = ("douyin.com", "iesdouyin.com")
 
+CHUNK = 256 * 1024
+
 
 def fail(message, code=1):
     sys.stdout.write(json.dumps({"ok": False, "error": message},
@@ -44,6 +57,22 @@ def fail(message, code=1):
 def emit(obj):
     sys.stdout.write(json.dumps(obj, ensure_ascii=False) + "\n")
     sys.stdout.flush()
+
+
+def find_curl():
+    """CURL 环境变量: 指定 curl 路径; 设为空字符串则强制走 urllib 回退"""
+    override = os.environ.get("CURL")
+    if override is not None:
+        return override or None
+    return shutil.which("curl.exe") or shutil.which("curl")
+
+
+def find_ffprobe():
+    """FFPROBE 环境变量: 指定 ffprobe 路径; 设为空字符串则跳过 MP4 校验"""
+    override = os.environ.get("FFPROBE")
+    if override is not None:
+        return override or None
+    return shutil.which("ffprobe.exe") or shutil.which("ffprobe")
 
 
 def pick_url(text):
@@ -255,6 +284,22 @@ def cmd_parse(argv):
     emit(public)
 
 
+def output_paths(out_dir, payload, target):
+    """成品名带作品 ID: 不同作品即使标题相同也不会互相覆盖。
+
+    返回 (成品路径, 分片路径)。分片名由成品名派生, 因此它只可能属于
+    同一作品的同一档位, 续传不会串到别的作品上。
+    """
+    aweme_id = str(payload.get("awemeId") or "unknown")
+    title = str(payload.get("title") or "").strip()
+    safe = re.sub(r'[\\/:*?"<>|\r\n\t]+', "_", title or aweme_id)[:60].strip()
+    if not safe:
+        safe = aweme_id
+    tag = re.sub(r"[^\w\-]", "", str(target.get("tag") or "")) or "v"
+    out_path = os.path.join(out_dir, f"{safe}_{aweme_id}_{tag}.mp4")
+    return out_path, out_path + ".part"
+
+
 def cmd_download(argv):
     rest, flags = parse_args(argv)
     if len(rest) < 2:
@@ -272,70 +317,121 @@ def cmd_download(argv):
         fail("无效的清晰度选项")
 
     os.makedirs(out_dir, exist_ok=True)
-    safe = re.sub(r'[\\/:*?"<>|\r\n\t]+', "_", payload["title"] or payload["awemeId"])[:70]
-    tag = re.sub(r"[^\w\-]", "", target["tag"]) or "v"
-    out_path = os.path.join(out_dir, f"{safe}_{tag}.mp4")
-
-    total = target.get("size") or 0
+    out_path, part_path = output_paths(out_dir, payload, target)
+    total = int(target.get("size") or 0)
     url = target["url"]
-    curl = shutil.which("curl.exe") or shutil.which("curl")
 
+    # 已完成的成品保持原样: 不重下、不覆盖
+    if os.path.exists(out_path):
+        existing = os.path.getsize(out_path)
+        complete = (existing == total and verify(out_path)) if total \
+            else verify(out_path)
+        if complete:
+            emit({"type": "done", "path": out_path, "bytes": existing,
+                  "width": target.get("w"), "height": target.get("h"),
+                  "label": target.get("label"),
+                  "duration": payload.get("duration"), "reused": True})
+            return
+        # 未完成的旧成品: 降级为同作品同档位的续传分片
+        if total and existing > total:
+            os.remove(out_path)              # 偏大的陈旧文件, 重新下载
+        elif not os.path.exists(part_path):
+            os.replace(out_path, part_path)
+        else:
+            os.remove(out_path)
+
+    curl = find_curl()
     if curl:
-        cmd = [curl, "-L", "--fail", "--silent", "--show-error",
-               "--retry", "20", "--retry-all-errors", "--retry-delay", "2",
-               "--speed-time", "20", "--speed-limit", "1024",
-               "-C", "-", "-o", out_path, "--referer", REFERER, "-A", UA, url]
-        proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL,
-                                stderr=subprocess.PIPE, text=True,
-                                encoding="utf-8", errors="replace")
-        last = -1
-        while proc.poll() is None:
-            size = os.path.getsize(out_path) if os.path.exists(out_path) else 0
-            if size != last:
-                emit({"type": "progress", "got": size, "total": total})
-                last = size
-            time.sleep(0.25)
-        if proc.poll() not in (0, None):
-            err = (proc.stderr.read() or "").strip() if proc.stderr else ""
+        ok, error = download_with_curl(curl, url, part_path, total)
+        if not ok:
             emit({"type": "error",
-                  "message": f"下载中断（{err[:120]}），可重试续传"})
+                  "message": f"下载中断（{error[:120]}），可重试续传"})
             return
     else:
-        emit({"type": "progress", "got": 0, "total": total})
-        got = download_urllib(url, out_path)
-        if got < 0:
-            emit({"type": "error", "message": "下载失败"})
+        if not download_with_urllib(url, part_path, total):
             return
 
-    got = os.path.getsize(out_path) if os.path.exists(out_path) else 0
+    got = os.path.getsize(part_path) if os.path.exists(part_path) else 0
     if total and got < total:
         emit({"type": "error",
-              "message": f"文件不完整 {got}/{total} 字节，请重试"})
+              "message": f"文件不完整 {got}/{total} 字节，请重试（分片已保留）"})
         return
-    probe = verify(out_path)
-    if not probe:
+    if not verify(part_path):
         emit({"type": "error", "message": "文件校验未通过（可能是截断文件）"})
         return
+
+    # 校验通过才把分片转正
+    os.replace(part_path, out_path)
     emit({"type": "done", "path": out_path, "bytes": got,
           "width": target.get("w"), "height": target.get("h"),
           "label": target.get("label"), "duration": payload.get("duration")})
 
 
-def download_urllib(url, out_path):
-    req = urllib.request.Request(url, headers={
-        "User-Agent": UA, "Referer": REFERER})
+def download_with_curl(curl, url, part_path, total):
+    """用 curl 下载到分片文件, 支持续传。返回 (成功, 错误信息)"""
+    error = ""
+    code = 0
+    for attempt in range(2):
+        resume = attempt == 0
+        cmd = [curl, "-L", "--fail", "--silent", "--show-error",
+               "--retry", "20", "--retry-all-errors", "--retry-delay", "2",
+               "--speed-time", "20", "--speed-limit", "1024"]
+        if resume:
+            cmd += ["-C", "-"]
+        cmd += ["-o", part_path, "--referer", REFERER, "-A", UA, url]
+        proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.PIPE, text=True,
+                                encoding="utf-8", errors="replace")
+        last = -1
+        while proc.poll() is None:
+            size = os.path.getsize(part_path) if os.path.exists(part_path) else 0
+            if size != last:
+                emit({"type": "progress", "got": size, "total": total})
+                last = size
+            time.sleep(0.25)
+        code = proc.poll()
+        if code in (0, None):
+            return True, ""
+        error = (proc.stderr.read() or "").strip() if proc.stderr else ""
+        if code == 33 and resume:
+            # 服务器不支持 Range 续传: 丢掉分片从头再来
+            if os.path.exists(part_path):
+                os.remove(part_path)
+            continue
+        break
+    return False, error or f"curl exited with {code}"
+
+
+def download_with_urllib(url, part_path, total):
+    """没有 curl 时的回退: 带 Range 续传, 只写分片文件, 不碰成品文件"""
+    offset = os.path.getsize(part_path) if os.path.exists(part_path) else 0
+    headers = {"User-Agent": UA, "Referer": REFERER}
+    if offset:
+        headers["Range"] = f"bytes={offset}-"
+    req = urllib.request.Request(url, headers=headers)
     try:
-        with urllib.request.urlopen(req, timeout=120) as resp, \
-                open(out_path, "wb") as fh:
-            shutil.copyfileobj(resp, fh, 1024 * 256)
-        return os.path.getsize(out_path)
+        with urllib.request.urlopen(req, timeout=120) as resp:
+            status = getattr(resp, "status", 200) or 200
+            mode = "ab" if (offset and status == 206) else "wb"
+            if mode == "wb":
+                offset = 0
+            with open(part_path, mode) as fh:
+                while True:
+                    chunk = resp.read(CHUNK)
+                    if not chunk:
+                        break
+                    fh.write(chunk)
+                    offset += len(chunk)
+                    emit({"type": "progress", "got": offset, "total": total})
+        return True
     except Exception:
-        return -1
+        emit({"type": "error", "message": "下载失败"})
+        return False
 
 
 def verify(path):
     """ffprobe 校验 mp4 是否完整"""
-    exe = shutil.which("ffprobe.exe") or shutil.which("ffprobe")
+    exe = find_ffprobe()
     if not exe:
         return True
     try:

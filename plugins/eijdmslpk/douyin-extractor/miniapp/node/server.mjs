@@ -11,9 +11,12 @@ import { join } from 'node:path';
  * 数据通路: 本地 Python CLI (douyin_service.py) 负责 Playwright 取签名详情
  * 与 curl 断点续传下载; 页面只提交业务字段, 由本服务校验后映射到固定命令。
  *
+ * 生命周期: 宿主关闭时 dispose() 会杀掉所有在跑的子进程 (解析与下载都在内),
+ * 并在 2 秒内关掉 HTTP 服务; 不会留下孤儿 Python 或浏览器进程。
+ *
  * 外部依赖 (本机已具备, 换机器需自行安装):
  *   - Python 3.10+ 且已安装 playwright 与 chromium
- *   - Windows 自带 curl.exe
+ *   - curl (Windows 自带 curl.exe)
  */
 
 const PYTHON = process.env.DOUYIN_PYTHON || 'python';
@@ -31,8 +34,13 @@ const URL_RE = /https?:\/\/[^\s\u4e00-\u9fff]+/g;
 const TOKEN_RE = /^[a-f0-9]{16}$/;
 const QUALITY_RE = /^q\d{1,3}$/;
 const MAX_BODY = 64 * 1024;
+const PARSE_TIMEOUT_MS = 120000;
 
 const jobs = new Map();
+/** 所有在跑的子进程: 解析与下载都登记进来, 宿主关闭时统一终止 */
+const children = new Set();
+/** 超时定时器: dispose 时一并清掉, 不留悬挂句柄 */
+const timers = new Set();
 let jobSeq = 0;
 
 /**
@@ -72,12 +80,23 @@ export async function start(context) {
   const dispose = () => {
     if (disposal) return disposal;
     context.signal.removeEventListener('abort', onAbort);
-    for (const job of jobs.values()) {
-      try { job.child?.kill(); } catch { /* ignore */ }
-    }
+    for (const timer of timers) clearTimeout(timer);
+    timers.clear();
+    // 先终止子进程: 在途的解析/下载请求才会尽快结束, 否则关闭服务会一直等
+    for (const child of children) killTree(child);
+    children.clear();
     jobs.clear();
     disposal = new Promise((resolve, reject) => {
-      server.close((error) => (error ? reject(error) : resolve()));
+      let guard = null;
+      server.close((error) => {
+        if (guard) { clearTimeout(guard); timers.delete(guard); }
+        if (error) reject(error); else resolve();
+      });
+      // 空闲连接先关掉; 剩下的用兜底定时器强制断开, 保证 dispose 不超过 2 秒
+      server.closeIdleConnections?.();
+      guard = setTimeout(() => { server.closeAllConnections?.(); }, 1500);
+      guard.unref?.();
+      timers.add(guard);
     });
     return disposal;
   };
@@ -86,6 +105,24 @@ export async function start(context) {
   if (context.signal.aborted) await dispose();
 
   return { dispose };
+}
+
+/**
+ * 终止子进程及其子孙。Windows 上 Python 派生的浏览器不会随父进程退出,
+ * 所以用 taskkill /T 整棵树一起收掉。
+ */
+function killTree(child) {
+  if (!child || child.exitCode !== null || child.killed) return;
+  if (process.platform === 'win32' && child.pid) {
+    try {
+      spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], {
+        windowsHide: true,
+        stdio: 'ignore',
+      });
+      return;
+    } catch { /* ignore */ }
+  }
+  try { child.kill(); } catch { /* ignore */ }
 }
 
 async function handle(request, response, url, deps) {
@@ -99,7 +136,12 @@ async function handle(request, response, url, deps) {
   }
 
   if (request.method === 'GET' && path === '/api/health') {
-    respondJson(response, 200, { ok: true, python: PYTHON, downloadDir: DOWNLOAD_DIR });
+    respondJson(response, 200, {
+      ok: true,
+      python: PYTHON,
+      downloadDir: DOWNLOAD_DIR,
+      activeChildren: children.size,
+    });
     return;
   }
 
@@ -187,17 +229,26 @@ function runParse(link, sessionDir, context) {
       windowsHide: true,
       env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUNBUFFERED: '1' },
     });
+    // 登记到全局: 宿主关闭时解析进程也要被终止
+    children.add(child);
+    const timer = setTimeout(() => { killTree(child); }, PARSE_TIMEOUT_MS);
+    timers.add(timer);
+    const release = () => {
+      clearTimeout(timer);
+      timers.delete(timer);
+      children.delete(child);
+    };
+
     let out = '';
     let err = '';
-    const timer = setTimeout(() => { try { child.kill(); } catch { /* ignore */ } }, 120000);
     child.stdout.on('data', (chunk) => { out += chunk; });
     child.stderr.on('data', (chunk) => { err += chunk; });
     child.on('error', () => {
-      clearTimeout(timer);
+      release();
       resolve({ ok: false, error: '无法启动 Python，请确认已安装 Python 与 playwright' });
     });
     child.on('close', (code) => {
-      clearTimeout(timer);
+      release();
       const line = out.trim().split(/\r?\n/).filter(Boolean).pop() ?? '';
       let parsed = null;
       try { parsed = JSON.parse(line); } catch { parsed = null; }
@@ -224,6 +275,7 @@ function startDownload(job, token, qualityId, sessionDir, outDir, context) {
       env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUNBUFFERED: '1' },
     },
   );
+  children.add(child);
   job.child = child;
 
   let buffer = '';
@@ -247,7 +299,8 @@ function startDownload(job, token, qualityId, sessionDir, outDir, context) {
         job.label = event.label;
         job.width = event.width;
         job.height = event.height;
-        job.message = '下载完成';
+        job.reused = event.reused === true;
+        job.message = job.reused ? '文件已存在，未重复下载' : '下载完成';
       } else if (event.type === 'error') {
         job.state = 'error';
         job.message = event.message || '下载失败';
@@ -260,11 +313,13 @@ function startDownload(job, token, qualityId, sessionDir, outDir, context) {
   });
 
   child.on('error', () => {
+    children.delete(child);
     job.state = 'error';
     job.message = '无法启动 Python 下载进程';
   });
 
   child.on('close', (code) => {
+    children.delete(child);
     job.child = undefined;
     if (job.state === 'running') {
       if (code === 0) {

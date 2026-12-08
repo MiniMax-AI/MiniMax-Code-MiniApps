@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "name": "douyin-extractor",
   "displayName": "抖音原视频提取 · Douyin Extractor",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Paste a Douyin share link, list every rendition the platform really serves, and download the highest-resolution watermark-free MP4. 粘贴抖音作品链接或分享文案，列出平台实际提供的全部清晰度，下载平台侧最高画质的无水印原视频。",
   "author": "eijdmslpk",
   "icon": "icon.png",

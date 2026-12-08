@@ -384,7 +384,7 @@
             var pct = job.total ? Math.min(100, Math.round(job.got * 100 / job.total)) : 100;
             $('progressBar').style.width = pct + '%';
             $('progressText').textContent = '已完成 · ' + fmtBytes(job.got);
-            setStatus($('downloadStatus'), '下载完成：' + (job.path || ''), 'ok');
+            setStatus($('downloadStatus'), (job.message || '下载完成') + '：' + (job.path || ''), 'ok');
             $('downloadBtn').disabled = false;
             loadFiles();
             return;
