@@ -57,6 +57,7 @@ The MiniMax Code Agent communicates through the host MCP client. Business reques
 
 | MiniApp | What it does | Author |
 | --- | --- | --- |
+| [抖音原视频提取 · Douyin Extractor](plugins/eijdmslpk/douyin-extractor/) | Paste a Douyin share link, list every rendition the platform really serves, and download the highest-resolution watermark-free MP4; no account, no cookie, no login | [eijdmslpk](https://github.com/eijdmslpk) |
 | [Douyin Live Control](plugins/charlesnty612/douyin-live-tool/) | A Douyin live-room control desk: QR sign-in, product explainer pop-ups, timed chat messages, comment listening with AI replies, bulk add to explainer slots, red-packet drops, and auto start/stop on live status; Windows only | [charlesnty612](https://github.com/charlesnty612) |
 | [Token Usage Widget / Token 用量悬浮窗](plugins/nahyuw/token-usage-widget/) | A floating dial for your MiniMax account's Token quota, consumption rate and recent usage, with an always-on-top popup window and a bilingual settings page | [nahyuw](https://github.com/nahyuw) |
 | [Kuaishou Live Assistant](plugins/charlesnty612/kuaishou-live-tool/) | A desktop-style control panel for Kuaishou livestream sellers: account authorization, product sourcing, auto add/rotate, follow assistant and local run logs | [charlesnty612](https://github.com/charlesnty612) |
