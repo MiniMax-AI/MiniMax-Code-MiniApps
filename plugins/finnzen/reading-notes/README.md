@@ -69,3 +69,9 @@ in the page's `localStorage` and are not part of your note data.
 ## Third-party code
 
 None. The package has no runtime dependencies and vendors no third-party code.
+
+## Icon
+
+`icon.png` is a 1024×1024 PNG drawn for this package: an open book in white line art on an indigo
+background, with an amber bookmark, an amber bar marking a quoted passage, and a mint tag chip. It is
+specific to the app and is not the repository's example scaffold graphic.
