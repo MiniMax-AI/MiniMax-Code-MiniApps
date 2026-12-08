@@ -57,6 +57,7 @@ MiniMax Code Agent 通过宿主 MCP 客户端与 MiniApp 协作。业务请求�
 
 | MiniApp | 功能 | 作者 |
 | --- | --- | --- |
+| [A 股行情看板 / A-Share Quote Board](plugins/astridyann/ashare-quote-board/README.zh-CN.md) | 实时 A 股行情看板：三大指数卡片、宁德时代焦点卡（PE(TTM)、PB、总市值）与可排序的锂电产业链自选清单，每 20 秒自动刷新 | [astridyann](https://github.com/astridyann) |
 | [抖音直播控制台](plugins/charlesnty612/douyin-live-tool/README.zh-CN.md) | 抖音直播中控台助手：扫码授权后自动商品讲解弹窗、定时发言、评论监听与 AI 回复、商品批量上车、一键发红包，开播下播自动启停；仅支持 Windows | [charlesnty612](https://github.com/charlesnty612) |
 | [Token 用量悬浮窗 / Token Usage Widget](plugins/nahyuw/token-usage-widget/) | 用悬浮窗实时查看 MiniMax 账号的 Token 额度、消耗速率与近期用量，支持独立置顶悬浮窗与中英双语设置页 | [nahyuw](https://github.com/nahyuw) |
 | [快手直播助手](plugins/charlesnty612/kuaishou-live-tool/README.zh-CN.md) | 快手直播卖家的桌面式中控面板：账号授权、选品、自动添加商品与自动更换商品、跟播助手与本地运行日志 | [charlesnty612](https://github.com/charlesnty612) |

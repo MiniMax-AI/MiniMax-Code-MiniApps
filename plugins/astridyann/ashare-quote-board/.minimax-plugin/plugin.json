@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "name": "ashare-quote-board",
+  "displayName": "A-Share Quote Board / A股行情看板",
+  "version": "1.0.0",
+  "description": "A live quote board for Chinese A-shares: three index cards, a focus card for CATL with PE(TTM), PB and market capitalisation, and a sortable watchlist of battery-chain names.",
+  "author": "astridyann",
+  "icon": "icon.png",
+  "category": "Business",
+  "exampleQueries": [
+    "Open A-Share Quote Board",
+    "打开 A 股行情看板"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
