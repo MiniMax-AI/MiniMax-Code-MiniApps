@@ -1,0 +1,1094 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>阅读摘记</title>
+    <style>
+      :root,
+      [data-theme='light'] {
+        --mcode-bg: #ffffff;
+        --mcode-bg-secondary: #f5f5f5;
+        --mcode-surface: #ffffff;
+        --mcode-surface-muted: #fafafa;
+        --mcode-text: #171717;
+        --mcode-text-muted: #666666;
+        --mcode-text-subtle: #adadad;
+        --mcode-border: #0a0a0a14;
+        --mcode-border-strong: #0a0a0af2;
+        --mcode-accent: #0094fc;
+        --mcode-success: #04b54b;
+        --mcode-warning: #f56811;
+        --mcode-danger: #f73646;
+        --mcode-primary-action-bg: #171717;
+        --mcode-primary-action-text: #ffffff;
+      }
+
+      [data-theme='dark'] {
+        --mcode-bg: #171717;
+        --mcode-bg-secondary: #1c1c1c;
+        --mcode-surface: #262626;
+        --mcode-surface-muted: #262626;
+        --mcode-text: #ededed;
+        --mcode-text-muted: #949494;
+        --mcode-text-subtle: #666666;
+        --mcode-border: #ffffff14;
+        --mcode-border-strong: #fffffff2;
+        --mcode-accent: #0077d9;
+        --mcode-success: #009c3d;
+        --mcode-warning: #e25507;
+        --mcode-danger: #e31937;
+        --mcode-primary-action-bg: #ffffff;
+        --mcode-primary-action-text: #171717;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme='light']) {
+          --mcode-bg: #171717;
+          --mcode-bg-secondary: #1c1c1c;
+          --mcode-surface: #262626;
+          --mcode-surface-muted: #262626;
+          --mcode-text: #ededed;
+          --mcode-text-muted: #949494;
+          --mcode-text-subtle: #666666;
+          --mcode-border: #ffffff14;
+          --mcode-border-strong: #fffffff2;
+          --mcode-accent: #0077d9;
+          --mcode-success: #009c3d;
+          --mcode-warning: #e25507;
+          --mcode-danger: #e31937;
+          --mcode-primary-action-bg: #ffffff;
+          --mcode-primary-action-text: #171717;
+        }
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--mcode-bg);
+        color: var(--mcode-text);
+        font-family: ui-sans-serif, -apple-system, system-ui, 'Segoe UI', Helvetica, Arial,
+          sans-serif;
+        font-size: 14px;
+        line-height: 1.6;
+      }
+
+      [hidden] {
+        display: none !important;
+      }
+
+      button,
+      input,
+      select,
+      textarea {
+        font: inherit;
+        color: inherit;
+      }
+
+      :focus-visible {
+        outline: 2px solid var(--mcode-accent);
+        outline-offset: 2px;
+      }
+
+      .page {
+        max-width: 960px;
+        margin: 0 auto;
+        padding: 24px;
+      }
+
+      .page-header {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 16px;
+        flex-wrap: wrap;
+        margin-bottom: 20px;
+      }
+
+      .page-header h1 {
+        margin: 0;
+        font-size: 18px;
+        line-height: 28px;
+        font-weight: 600;
+      }
+
+      .page-header p {
+        margin: 4px 0 0;
+        color: var(--mcode-text-muted);
+        font-size: 13px;
+      }
+
+      .btn {
+        height: 36px;
+        padding: 0 14px;
+        border-radius: 8px;
+        border: 1px solid var(--mcode-border);
+        background: var(--mcode-surface-muted);
+        cursor: pointer;
+        transition: background-color 150ms ease-out, opacity 150ms ease-out;
+      }
+
+      .btn:hover {
+        background: var(--mcode-bg-secondary);
+      }
+
+      .btn:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
+      }
+
+      .btn-primary {
+        background: var(--mcode-primary-action-bg);
+        color: var(--mcode-primary-action-text);
+        border-color: transparent;
+      }
+
+      .btn-primary:hover {
+        opacity: 0.88;
+        background: var(--mcode-primary-action-bg);
+      }
+
+      .btn-danger {
+        color: var(--mcode-danger);
+      }
+
+      .btn-text {
+        height: 28px;
+        padding: 0 8px;
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--mcode-accent);
+        border-radius: 8px;
+        cursor: pointer;
+      }
+
+      .btn-text:hover {
+        background: var(--mcode-surface-muted);
+      }
+
+      .toolbar {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        flex-wrap: wrap;
+        padding: 12px;
+        border: 1px solid var(--mcode-border);
+        border-radius: 12px;
+        background: var(--mcode-surface);
+        margin-bottom: 16px;
+      }
+
+      .search-field {
+        position: relative;
+        flex: 1 1 220px;
+        min-width: 180px;
+      }
+
+      .search-field input {
+        width: 100%;
+        height: 36px;
+        padding: 0 12px;
+        border-radius: 8px;
+        border: 1px solid var(--mcode-border);
+        background: var(--mcode-surface-muted);
+      }
+
+      .search-field input:focus {
+        border-color: var(--mcode-border-strong);
+        outline: 2px solid var(--mcode-accent);
+        outline-offset: -1px;
+      }
+
+      .toolbar select {
+        height: 36px;
+        padding: 0 8px;
+        border-radius: 8px;
+        border: 1px solid var(--mcode-border);
+        background: var(--mcode-surface-muted);
+      }
+
+      .tag-filter {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        align-items: center;
+        margin-bottom: 16px;
+      }
+
+      .tag-filter-label {
+        color: var(--mcode-text-muted);
+        font-size: 12px;
+      }
+
+      .chip {
+        height: 28px;
+        padding: 0 12px;
+        border-radius: 999px;
+        border: 1px solid var(--mcode-border);
+        background: var(--mcode-surface-muted);
+        color: var(--mcode-text-muted);
+        cursor: pointer;
+        font-size: 13px;
+      }
+
+      .chip:hover {
+        background: var(--mcode-bg-secondary);
+      }
+
+      .chip[aria-pressed='true'] {
+        background: var(--mcode-primary-action-bg);
+        color: var(--mcode-primary-action-text);
+        border-color: transparent;
+      }
+
+      .chip-count {
+        margin-left: 4px;
+        opacity: 0.7;
+      }
+
+      .notes {
+        display: grid;
+        gap: 12px;
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+
+      .note {
+        border: 1px solid var(--mcode-border);
+        border-radius: 12px;
+        background: var(--mcode-surface);
+        padding: 16px 20px;
+      }
+
+      .note-head {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        align-items: flex-start;
+      }
+
+      .note-title {
+        margin: 0;
+        font-size: 16px;
+        line-height: 24px;
+        font-weight: 500;
+      }
+
+      .note-actions {
+        display: flex;
+        gap: 4px;
+        flex-shrink: 0;
+      }
+
+      .note-kind {
+        display: inline-block;
+        margin-top: 4px;
+        font-size: 12px;
+        color: var(--mcode-text-muted);
+      }
+
+      .note-section {
+        margin-top: 12px;
+      }
+
+      .note-section h3 {
+        margin: 0 0 4px;
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--mcode-text-muted);
+      }
+
+      .note-excerpt {
+        margin: 0;
+        padding-left: 12px;
+        border-left: 2px solid var(--mcode-border);
+        color: var(--mcode-text);
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+
+      .note-thought {
+        margin: 0;
+        color: var(--mcode-text);
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+
+      .note-tags {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+        margin-top: 12px;
+      }
+
+      .note-tag {
+        font-size: 12px;
+        padding: 2px 8px;
+        border-radius: 999px;
+        background: var(--mcode-surface-muted);
+        color: var(--mcode-text-muted);
+        border: 1px solid var(--mcode-border);
+      }
+
+      .note-time {
+        margin-top: 10px;
+        font-size: 12px;
+        color: var(--mcode-text-subtle);
+      }
+
+      .empty {
+        text-align: center;
+        padding: 48px 16px;
+        border: 1px dashed var(--mcode-border);
+        border-radius: 12px;
+        color: var(--mcode-text-muted);
+      }
+
+      .empty h2 {
+        margin: 0 0 6px;
+        font-size: 16px;
+        font-weight: 500;
+        color: var(--mcode-text);
+      }
+
+      .empty p {
+        margin: 0 0 16px;
+        font-size: 13px;
+      }
+
+      .status-bar {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 12px;
+        color: var(--mcode-text-muted);
+        margin-bottom: 12px;
+      }
+
+      .spinner {
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        border: 2px solid var(--mcode-border);
+        border-top-color: var(--mcode-accent);
+        animation: spin 700ms linear infinite;
+      }
+
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        * {
+          animation-duration: 0.01ms !important;
+          transition-duration: 0.01ms !important;
+        }
+      }
+
+      .toast {
+        position: fixed;
+        right: 24px;
+        bottom: 24px;
+        max-width: 320px;
+        padding: 12px 16px;
+        border-radius: 12px;
+        border: 1px solid var(--mcode-border);
+        background: var(--mcode-surface);
+        box-shadow: 0 0 20px rgb(10 10 10 / 8%);
+        font-size: 13px;
+      }
+
+      .toast[data-tone='error'] {
+        border-color: var(--mcode-danger);
+        color: var(--mcode-danger);
+      }
+
+      .toast[data-tone='success'] {
+        border-color: var(--mcode-success);
+      }
+
+      dialog {
+        width: min(560px, calc(100vw - 32px));
+        border: 1px solid var(--mcode-border);
+        border-radius: 12px;
+        padding: 0;
+        background: var(--mcode-surface);
+        color: var(--mcode-text);
+        box-shadow: 0 0 20px rgb(10 10 10 / 8%);
+      }
+
+      dialog::backdrop {
+        background: rgb(0 0 0 / 32%);
+      }
+
+      .dialog-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        padding: 16px 20px;
+        border-bottom: 1px solid var(--mcode-border);
+      }
+
+      .dialog-head h2 {
+        margin: 0;
+        font-size: 16px;
+        font-weight: 500;
+      }
+
+      .form-body {
+        padding: 16px 20px;
+        display: grid;
+        gap: 12px;
+        max-height: 65vh;
+        overflow-y: auto;
+      }
+
+      .field {
+        display: grid;
+        gap: 6px;
+      }
+
+      .field > label {
+        font-size: 13px;
+        color: var(--mcode-text-muted);
+      }
+
+      .field input[type='text'],
+      .field textarea,
+      .field select {
+        width: 100%;
+        border-radius: 8px;
+        border: 1px solid var(--mcode-border);
+        background: var(--mcode-surface-muted);
+        padding: 8px 10px;
+      }
+
+      .field input[type='text'] {
+        height: 38px;
+      }
+
+      .field textarea {
+        min-height: 88px;
+        resize: vertical;
+        line-height: 1.6;
+      }
+
+      .field input:focus,
+      .field textarea:focus,
+      .field select:focus {
+        border-color: var(--mcode-border-strong);
+        outline: 2px solid var(--mcode-accent);
+        outline-offset: -1px;
+      }
+
+      .field-hint {
+        font-size: 12px;
+        color: var(--mcode-text-subtle);
+      }
+
+      .field-error {
+        font-size: 12px;
+        color: var(--mcode-danger);
+      }
+
+      .dialog-foot {
+        display: flex;
+        justify-content: flex-end;
+        gap: 8px;
+        padding: 16px 20px;
+        border-top: 1px solid var(--mcode-border);
+      }
+
+      .confirm-text {
+        margin: 0;
+        padding: 20px;
+        font-size: 14px;
+        color: var(--mcode-text);
+      }
+
+      @media (max-width: 768px) {
+        .page {
+          padding: 16px;
+        }
+
+        .page-header {
+          flex-direction: column;
+          align-items: stretch;
+        }
+
+        .btn-primary {
+          width: 100%;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <header class="page-header">
+        <div>
+          <h1>阅读摘记</h1>
+          <p>记录书名或文章标题、原文摘录与个人想法，数据保存在本机。</p>
+        </div>
+        <button id="new-note" class="btn btn-primary" type="button">新增摘记</button>
+      </header>
+
+      <div class="toolbar">
+        <div class="search-field">
+          <input
+            id="search"
+            type="search"
+            placeholder="搜索标题、摘录、想法或标签"
+            aria-label="搜索摘记"
+            autocomplete="off"
+          />
+        </div>
+        <select id="sort" aria-label="排序方式">
+          <option value="updated">最近更新</option>
+          <option value="created">最近创建</option>
+          <option value="title">按标题</option>
+        </select>
+      </div>
+
+      <div id="tag-filter" class="tag-filter" role="group" aria-label="按主题标签筛选"></div>
+
+      <div class="status-bar">
+        <span id="status" role="status" aria-live="polite">加载中…</span>
+        <span id="spinner" class="spinner" aria-hidden="true"></span>
+      </div>
+
+      <div id="error" role="alert" hidden></div>
+
+      <main id="content"></main>
+    </div>
+
+    <dialog id="editor" aria-labelledby="editor-title">
+      <form id="note-form" method="dialog">
+        <div class="dialog-head">
+          <h2 id="editor-title">新增摘记</h2>
+          <button class="btn-text" type="button" data-close="editor" aria-label="关闭">✕</button>
+        </div>
+        <div class="dialog-body form-body">
+          <div class="field">
+            <label for="form-kind">类型</label>
+            <select id="form-kind" name="kind">
+              <option value="book">书籍</option>
+              <option value="article">文章</option>
+              <option value="other">其他</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="form-title">书名或文章标题</label>
+            <input id="form-title" name="title" type="text" maxlength="200" required />
+            <span class="field-error" id="title-error" hidden></span>
+          </div>
+          <div class="field">
+            <label for="form-excerpt">摘录</label>
+            <textarea id="form-excerpt" name="excerpt" maxlength="4000"></textarea>
+            <span class="field-hint">粘贴原文中最打动你的段落。</span>
+          </div>
+          <div class="field">
+            <label for="form-thought">个人想法</label>
+            <textarea id="form-thought" name="thought" maxlength="8000"></textarea>
+            <span class="field-hint">写下你的理解、疑问或延伸联想。</span>
+          </div>
+          <div class="field">
+            <label for="form-tags">主题标签</label>
+            <input id="form-tags" name="tags" type="text" placeholder="例如：认知, 决策, 习惯" />
+            <span class="field-hint">多个标签用逗号分隔，最多 12 个。</span>
+          </div>
+        </div>
+        <div class="dialog-foot">
+          <button class="btn" type="button" data-close="editor">取消</button>
+          <button class="btn btn-primary" id="save-note" type="submit">保存</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="confirm" aria-labelledby="confirm-title">
+      <div class="dialog-head">
+        <h2 id="confirm-title">删除摘记</h2>
+      </div>
+      <p class="confirm-text" id="confirm-text">确定删除这条摘记吗？此操作无法撤销。</p>
+      <div class="dialog-foot">
+        <button class="btn" type="button" id="confirm-cancel">取消</button>
+        <button class="btn btn-danger" type="button" id="confirm-ok">删除</button>
+      </div>
+    </dialog>
+
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+    <script>
+      const state = {
+        notes: [],
+        tags: [],
+        query: '',
+        activeTags: [],
+        mode: 'all',
+        sort: 'updated',
+        editingId: null,
+        loading: false,
+      };
+
+      const els = {
+        content: document.getElementById('content'),
+        status: document.getElementById('status'),
+        spinner: document.getElementById('spinner'),
+        error: document.getElementById('error'),
+        search: document.getElementById('search'),
+        sort: document.getElementById('sort'),
+        tagFilter: document.getElementById('tag-filter'),
+        newNote: document.getElementById('new-note'),
+        editor: document.getElementById('editor'),
+        editorTitle: document.getElementById('editor-title'),
+        form: document.getElementById('note-form'),
+        formKind: document.getElementById('form-kind'),
+        formTitle: document.getElementById('form-title'),
+        formExcerpt: document.getElementById('form-excerpt'),
+        formThought: document.getElementById('form-thought'),
+        formTags: document.getElementById('form-tags'),
+        titleError: document.getElementById('title-error'),
+        saveNote: document.getElementById('save-note'),
+        confirm: document.getElementById('confirm'),
+        confirmText: document.getElementById('confirm-text'),
+        confirmOk: document.getElementById('confirm-ok'),
+        confirmCancel: document.getElementById('confirm-cancel'),
+        toast: document.getElementById('toast'),
+      };
+
+      const VIEW_KEY = 'reading-notes:view';
+
+      function saveView() {
+        try {
+          localStorage.setItem(
+            VIEW_KEY,
+            JSON.stringify({ query: state.query, activeTags: state.activeTags, sort: state.sort }),
+          );
+        } catch (error) {
+          /* view preferences are optional */
+        }
+      }
+
+      function loadView() {
+        try {
+          const raw = localStorage.getItem(VIEW_KEY);
+          if (!raw) return;
+          const view = JSON.parse(raw);
+          if (typeof view.query === 'string') state.query = view.query;
+          if (Array.isArray(view.activeTags)) state.activeTags = view.activeTags;
+          if (typeof view.sort === 'string') state.sort = view.sort;
+        } catch (error) {
+          /* ignore malformed view preferences */
+        }
+      }
+
+      let toastTimer = 0;
+      function toast(message, tone) {
+        els.toast.textContent = message;
+        els.toast.dataset.tone = tone || 'success';
+        els.toast.hidden = false;
+        window.clearTimeout(toastTimer);
+        toastTimer = window.setTimeout(() => {
+          els.toast.hidden = true;
+        }, 2600);
+      }
+
+      function showError(message) {
+        els.error.textContent = message;
+        els.error.hidden = false;
+      }
+
+      function clearError() {
+        els.error.textContent = '';
+        els.error.hidden = true;
+      }
+
+      function formatTime(value) {
+        const date = new Date(value);
+        if (Number.isNaN(date.getTime())) return '';
+        const pad = (n) => String(n).padStart(2, '0');
+        return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(
+          date.getHours(),
+        )}:${pad(date.getMinutes())}`;
+      }
+
+      const KIND_LABEL = { book: '书籍', article: '文章', other: '其他' };
+
+      function escapeHtml(value) {
+        return String(value)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function renderNotes() {
+        els.content.innerHTML = '';
+        if (state.notes.length === 0) {
+          const empty = document.createElement('div');
+          empty.className = 'empty';
+          const hasFilter = state.query.trim() !== '' || state.activeTags.length > 0;
+          empty.innerHTML = hasFilter
+            ? '<h2>没有匹配的摘记</h2><p>换个关键词，或取消标签筛选试试。</p>'
+            : '<h2>还没有摘记</h2><p>记录第一条书名或文章标题、原文摘录与你的想法。</p>';
+          if (!hasFilter) {
+            const action = document.createElement('button');
+            action.className = 'btn btn-primary';
+            action.type = 'button';
+            action.textContent = '新增摘记';
+            action.addEventListener('click', () => openEditor(null));
+            empty.appendChild(action);
+          }
+          els.content.appendChild(empty);
+          return;
+        }
+
+        const list = document.createElement('ul');
+        list.className = 'notes';
+        for (const note of state.notes) {
+          const item = document.createElement('li');
+          item.className = 'note';
+
+          const head = document.createElement('div');
+          head.className = 'note-head';
+          const titleBox = document.createElement('div');
+          const title = document.createElement('h2');
+          title.className = 'note-title';
+          title.textContent = note.title;
+          const kind = document.createElement('span');
+          kind.className = 'note-kind';
+          kind.textContent = KIND_LABEL[note.kind] || '其他';
+          titleBox.appendChild(title);
+          titleBox.appendChild(kind);
+
+          const actions = document.createElement('div');
+          actions.className = 'note-actions';
+          const edit = document.createElement('button');
+          edit.type = 'button';
+          edit.className = 'btn-text';
+          edit.textContent = '编辑';
+          edit.setAttribute('aria-label', `编辑摘记：${note.title}`);
+          edit.addEventListener('click', () => openEditor(note));
+          const remove = document.createElement('button');
+          remove.type = 'button';
+          remove.className = 'btn-text btn-danger';
+          remove.textContent = '删除';
+          remove.setAttribute('aria-label', `删除摘记：${note.title}`);
+          remove.addEventListener('click', () => askDelete(note));
+          actions.appendChild(edit);
+          actions.appendChild(remove);
+          head.appendChild(titleBox);
+          head.appendChild(actions);
+          item.appendChild(head);
+
+          if (note.excerpt) {
+            const section = document.createElement('div');
+            section.className = 'note-section';
+            const label = document.createElement('h3');
+            label.textContent = '摘录';
+            const quote = document.createElement('p');
+            quote.className = 'note-excerpt';
+            quote.textContent = note.excerpt;
+            section.appendChild(label);
+            section.appendChild(quote);
+            item.appendChild(section);
+          }
+
+          if (note.thought) {
+            const section = document.createElement('div');
+            section.className = 'note-section';
+            const label = document.createElement('h3');
+            label.textContent = '个人想法';
+            const text = document.createElement('p');
+            text.className = 'note-thought';
+            text.textContent = note.thought;
+            section.appendChild(label);
+            section.appendChild(text);
+            item.appendChild(section);
+          }
+
+          if (note.tags.length > 0) {
+            const tagRow = document.createElement('div');
+            tagRow.className = 'note-tags';
+            for (const tag of note.tags) {
+              const chip = document.createElement('span');
+              chip.className = 'note-tag';
+              chip.textContent = tag;
+              tagRow.appendChild(chip);
+            }
+            item.appendChild(tagRow);
+          }
+
+          const time = document.createElement('div');
+          time.className = 'note-time';
+          time.textContent = `更新于 ${formatTime(note.updatedAt)}`;
+          item.appendChild(time);
+
+          list.appendChild(item);
+        }
+        els.content.appendChild(list);
+      }
+
+      function renderTags() {
+        els.tagFilter.innerHTML = '';
+        const label = document.createElement('span');
+        label.className = 'tag-filter-label';
+        label.textContent = '主题标签';
+        els.tagFilter.appendChild(label);
+
+        if (state.tags.length === 0) {
+          const hint = document.createElement('span');
+          hint.className = 'tag-filter-label';
+          hint.textContent = '（暂未使用标签）';
+          els.tagFilter.appendChild(hint);
+          return;
+        }
+
+        const all = document.createElement('button');
+        all.type = 'button';
+        all.className = 'chip';
+        all.textContent = '全部';
+        all.setAttribute('aria-pressed', state.activeTags.length === 0 ? 'true' : 'false');
+        all.addEventListener('click', () => {
+          state.activeTags = [];
+          saveView();
+          refresh();
+        });
+        els.tagFilter.appendChild(all);
+
+        for (const entry of state.tags) {
+          const chip = document.createElement('button');
+          chip.type = 'button';
+          chip.className = 'chip';
+          chip.setAttribute(
+            'aria-pressed',
+            state.activeTags.includes(entry.tag) ? 'true' : 'false',
+          );
+          chip.innerHTML = `${escapeHtml(entry.tag)}<span class="chip-count">${entry.count}</span>`;
+          chip.setAttribute('aria-label', `按标签 ${entry.tag} 筛选，共 ${entry.count} 条`);
+          chip.addEventListener('click', () => {
+            const index = state.activeTags.indexOf(entry.tag);
+            if (index === -1) state.activeTags.push(entry.tag);
+            else state.activeTags.splice(index, 1);
+            saveView();
+            refresh();
+          });
+          els.tagFilter.appendChild(chip);
+        }
+
+        if (state.activeTags.length > 1) {
+          const mode = document.createElement('button');
+          mode.type = 'button';
+          mode.className = 'chip';
+          mode.textContent = state.mode === 'all' ? '同时包含全部标签' : '包含任一标签';
+          mode.setAttribute('aria-label', '切换多标签匹配方式');
+          mode.addEventListener('click', () => {
+            state.mode = state.mode === 'all' ? 'any' : 'all';
+            refresh();
+          });
+          els.tagFilter.appendChild(mode);
+        }
+      }
+
+      function renderStatus() {
+        els.spinner.hidden = !state.loading;
+        const total = state.notes.length;
+        els.status.textContent = state.loading
+          ? '加载中…'
+          : `共 ${total} 条摘记${state.activeTags.length > 0 ? '（已筛选）' : ''}`;
+      }
+
+      function render() {
+        renderTags();
+        renderNotes();
+        renderStatus();
+      }
+
+      async function refresh() {
+        state.loading = true;
+        renderStatus();
+        const params = new URLSearchParams();
+        if (state.query.trim()) params.set('q', state.query.trim());
+        if (state.activeTags.length > 0) params.set('tags', state.activeTags.join(','));
+        if (state.mode === 'any') params.set('mode', 'any');
+        params.set('sort', state.sort);
+        try {
+          const response = await fetch(`/api/notes?${params.toString()}`, {
+            headers: { accept: 'application/json' },
+          });
+          if (!response.ok) throw new Error('request_failed');
+          const payload = await response.json();
+          state.notes = Array.isArray(payload.notes) ? payload.notes : [];
+          state.tags = Array.isArray(payload.tags) ? payload.tags : [];
+          const available = new Set(state.tags.map((entry) => entry.tag));
+          const kept = state.activeTags.filter((tag) => available.has(tag));
+          if (kept.length !== state.activeTags.length) {
+            state.activeTags = kept;
+            saveView();
+            state.loading = false;
+            render();
+            await refresh();
+            return;
+          }
+          state.loading = false;
+          clearError();
+          render();
+        } catch (error) {
+          state.loading = false;
+          renderStatus();
+          showError('读取摘记失败，请稍后重试。');
+        }
+      }
+
+      function openEditor(note) {
+        state.editingId = note ? note.id : null;
+        els.editorTitle.textContent = note ? '编辑摘记' : '新增摘记';
+        els.formKind.value = note ? note.kind || 'other' : 'book';
+        els.formTitle.value = note ? note.title : '';
+        els.formExcerpt.value = note ? note.excerpt || '' : '';
+        els.formThought.value = note ? note.thought || '' : '';
+        els.formTags.value = note && note.tags.length > 0 ? note.tags.join(', ') : '';
+        els.titleError.hidden = true;
+        els.saveNote.disabled = false;
+        els.saveNote.textContent = note ? '保存修改' : '保存';
+        els.editor.showModal();
+        els.formTitle.focus();
+      }
+
+      let pendingDeleteId = null;
+
+      function askDelete(note) {
+        pendingDeleteId = note.id;
+        els.confirmText.textContent = `确定删除「${note.title}」吗？此操作无法撤销。`;
+        els.confirm.showModal();
+        els.confirmOk.focus();
+      }
+
+      async function submitNote(event) {
+        event.preventDefault();
+        const title = els.formTitle.value.trim();
+        if (!title) {
+          els.titleError.textContent = '请填写书名或文章标题。';
+          els.titleError.hidden = false;
+          els.formTitle.focus();
+          return;
+        }
+        els.titleError.hidden = true;
+        els.saveNote.disabled = true;
+        els.saveNote.textContent = '保存中…';
+        const body = {
+          title,
+          kind: els.formKind.value,
+          excerpt: els.formExcerpt.value.trim(),
+          thought: els.formThought.value.trim(),
+          tags: els.formTags.value
+            .split(/[,，]/)
+            .map((tag) => tag.trim())
+            .filter(Boolean),
+        };
+        const editing = state.editingId;
+        try {
+          const response = await fetch(editing ? `/api/notes/${encodeURIComponent(editing)}` : '/api/notes', {
+            method: editing ? 'PUT' : 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(body),
+          });
+          if (!response.ok) {
+            const payload = await response.json().catch(() => ({}));
+            throw new Error(payload.message || 'save_failed');
+          }
+          els.editor.close();
+          toast(editing ? '摘记已更新' : '摘记已保存');
+          await refresh();
+        } catch (error) {
+          const message = error && error.message && error.message !== 'save_failed'
+            ? error.message
+            : '保存失败，请重试。';
+          showError(message);
+          els.saveNote.disabled = false;
+          els.saveNote.textContent = editing ? '保存修改' : '保存';
+        }
+      }
+
+      async function deleteNote() {
+        if (!pendingDeleteId) return;
+        els.confirmOk.disabled = true;
+        try {
+          const response = await fetch(`/api/notes/${encodeURIComponent(pendingDeleteId)}`, {
+            method: 'DELETE',
+          });
+          if (!response.ok) throw new Error('delete_failed');
+          els.confirm.close();
+          pendingDeleteId = null;
+          toast('摘记已删除');
+          await refresh();
+        } catch (error) {
+          els.confirm.close();
+          showError('删除失败，请重试。');
+        } finally {
+          els.confirmOk.disabled = false;
+        }
+      }
+
+      let searchTimer = 0;
+      els.search.addEventListener('input', (event) => {
+        state.query = event.target.value;
+        window.clearTimeout(searchTimer);
+        searchTimer = window.setTimeout(() => {
+          saveView();
+          refresh();
+        }, 220);
+      });
+
+      els.sort.addEventListener('change', (event) => {
+        state.sort = event.target.value;
+        saveView();
+        refresh();
+      });
+
+      els.newNote.addEventListener('click', () => openEditor(null));
+      els.form.addEventListener('submit', submitNote);
+      els.confirmOk.addEventListener('click', deleteNote);
+      els.confirmCancel.addEventListener('click', () => {
+        pendingDeleteId = null;
+        els.confirm.close();
+      });
+
+      for (const button of document.querySelectorAll('[data-close="editor"]')) {
+        button.addEventListener('click', () => els.editor.close());
+      }
+
+      els.editor.addEventListener('close', () => {
+        state.editingId = null;
+      });
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') saveView();
+      });
+
+      loadView();
+      els.search.value = state.query;
+      els.sort.value = state.sort;
+      render();
+      refresh();
+
+      try {
+        const events = new EventSource('/api/events');
+        events.addEventListener('message', () => {
+          refresh();
+        });
+        events.addEventListener('error', () => {
+          /* the browser reconnects on its own */
+        });
+      } catch (error) {
+        /* live refresh is optional */
+      }
+    </script>
+  </body>
+</html>
