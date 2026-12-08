@@ -289,32 +289,37 @@ export class UsageStore {
   /**
    * Builds the shared FROM/WHERE fragment. Every caller-supplied value is bound, never inlined.
    * @param {UsageQuery} query
+   * @param {{ sessionOnly?: boolean }} [options] when `sessionOnly` is set, the time, model and
+   *   agent bounds are dropped and only the session-visibility predicates remain. The filter
+   *   inventory needs the full model and agent list while still ignoring hidden sessions.
    */
-  #scope(query) {
+  #scope(query, options = {}) {
     const rollup = query.rollupTasks === true;
     /** @type {string[]} */
     const where = [];
     /** @type {(string | number)[]} */
     const params = [];
 
-    if (query.fromMs != null) {
-      where.push('u.ts >= ?');
-      params.push(query.fromMs);
-    }
-    if (query.toMs != null) {
-      where.push('u.ts < ?');
-      params.push(query.toMs);
-    }
-    if (query.model != null) {
-      if (query.model === UNKNOWN_MODEL) where.push('u.model is null');
-      else {
-        where.push('u.model = ?');
-        params.push(query.model);
+    if (options.sessionOnly !== true) {
+      if (query.fromMs != null) {
+        where.push('u.ts >= ?');
+        params.push(query.fromMs);
       }
-    }
-    if (query.agent != null) {
-      where.push('u.agent_name = ?');
-      params.push(query.agent);
+      if (query.toMs != null) {
+        where.push('u.ts < ?');
+        params.push(query.toMs);
+      }
+      if (query.model != null) {
+        if (query.model === UNKNOWN_MODEL) where.push('u.model is null');
+        else {
+          where.push('u.model = ?');
+          params.push(query.model);
+        }
+      }
+      if (query.agent != null) {
+        where.push('u.agent_name = ?');
+        params.push(query.agent);
+      }
     }
     if (query.includeTasks !== true) {
       where.push("(s.session_kind is null or s.session_kind <> 'task')");
@@ -348,32 +353,61 @@ export class UsageStore {
   }
 
   /**
+   * Visibility predicates for a single session row. The alias is the table alias used by the
+   * caller's own query, so the same rules apply to the joined scope and to a direct lookup.
+   * @param {UsageQuery} query
+   * @param {string} alias
+   * @returns {string[]} SQL predicates, all bound-free
+   */
+  #sessionVisibility(query, alias) {
+    /** @type {string[]} */
+    const conditions = [];
+    if (query.includeTasks !== true) {
+      conditions.push(`coalesce(${alias}.session_kind, '') <> 'task'`);
+    }
+    if (query.includeArchived !== true) {
+      conditions.push(`coalesce(${alias}.archived, 0) = 0`);
+    }
+    if (query.includeHidden !== true) {
+      conditions.push(`coalesce(${alias}.visibility, 'visible') <> 'hidden'`);
+    }
+    return conditions;
+  }
+
+  /**
    * Filter inventory and ledger bounds, read once per page load.
+   *
+   * The inventory lists every model and agent the visible sessions used, so it keeps the full
+   * model and agent list while still dropping the sessions the app hides. Without that, a
+   * hidden session's rows and titles would leak through this endpoint.
+   * @param {UsageQuery} [query]
    * @returns {Promise<any>}
    */
-  async meta() {
+  async meta(query = {}) {
     const db = await this.connect();
+    const scope = this.#scope(query, { sessionOnly: true });
+
     const bounds = db
       .prepare(
-        `select count(*) as rows, min(ts) as minTs, max(ts) as maxTs,
-                count(distinct session_id) as sessions
-           from local_runtime_token_usage`,
+        `select count(*) as rows, min(u.ts) as minTs, max(u.ts) as maxTs,
+                count(distinct ${scope.effectiveSession}) as sessions
+           ${scope.from} ${whereSql(scope.conditions)}`,
       )
-      .get();
-    const models = db
-      .prepare(
-        `select coalesce(model, ?) as model, count(*) as calls
-           from local_runtime_token_usage
-          group by 1 order by calls desc, model asc`,
-      )
-      .all(UNKNOWN_MODEL);
-    const agents = db
-      .prepare(
-        `select agent_name as agent, count(*) as calls
-           from local_runtime_token_usage
-          group by 1 order by calls desc, agent asc`,
-      )
-      .all();
+      .get(...scope.params);
+    const models = this.#all(
+      db,
+      `select coalesce(u.model, ?) as model, count(*) as calls
+         ${scope.from} ${whereSql(scope.conditions)}
+        group by 1 order by calls desc, model asc`,
+      [UNKNOWN_MODEL, ...scope.params],
+    );
+    const agents = this.#all(
+      db,
+      `select u.agent_name as agent, count(*) as calls
+         ${scope.from} ${whereSql(scope.conditions)}
+        group by 1 order by calls desc, agent asc`,
+      scope.params,
+    );
 
     return {
       rowCount: toCount(bounds.rows),
@@ -641,15 +675,26 @@ export class UsageStore {
     const format = BUCKET_FORMATS[bucket];
 
     const calls = toCount(totalsRow.calls);
+    // The session row itself has to pass the same visibility rules as the joined scope, or a
+    // hidden session would still hand out its title through this endpoint.
     const metaRow = db
       .prepare(
-        `select ${SESSION_META_COLUMNS} from local_runtime_sessions m where m.session_id = ?`,
+        `select ${SESSION_META_COLUMNS}
+           from local_runtime_sessions m
+          ${whereSql([...this.#sessionVisibility(query, 'm'), 'm.session_id = ?'])}`,
       )
       .get(sessionId);
 
     const parentRow = metaRow?.parentSessionId
       ? db
-          .prepare('select session_id as sessionId, title from local_runtime_sessions where session_id = ?')
+          .prepare(
+            `select p.session_id as sessionId, p.title as title
+               from local_runtime_sessions p
+              ${whereSql([
+                ...this.#sessionVisibility(query, 'p'),
+                'p.session_id = ?',
+              ])}`,
+          )
           .get(metaRow.parentSessionId)
       : null;
 

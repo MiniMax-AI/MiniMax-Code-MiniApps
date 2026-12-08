@@ -32,6 +32,11 @@ the model, the Agent, and four accounting options: whether to include sub-Agent 
 whether to roll a task's calls up into its parent conversation, whether to include archived
 sessions, and whether to include sessions the app hides.
 
+Session visibility applies to the whole page, not just to the table: hidden sessions are left out
+of the totals, out of the model and Agent lists, and out of the footer count. The session-detail
+endpoint refuses them as well, so a hidden session's title is never handed out unless you switch
+that option on.
+
 The page is read-only and does not poll. It re-reads when you press **刷新数据** (Refresh), when the
 window regains focus, and when you change a filter. Your filters, sort order, selected session, and
 theme are remembered in the browser between visits.

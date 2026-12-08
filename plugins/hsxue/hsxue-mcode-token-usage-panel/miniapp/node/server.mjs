@@ -370,12 +370,13 @@ export async function start(context) {
  * @param {import('node:http').ServerResponse} response
  */
 async function handleApi(store, context, pathname, params, response) {
+  const { query, range } = readScope(params);
+
   if (pathname === '/api/meta') {
-    sendJson(response, 200, await store.meta());
+    // The inventory shares the scope so it never counts sessions the rest of the API hides.
+    sendJson(response, 200, await store.meta(query));
     return;
   }
-
-  const { query, range } = readScope(params);
 
   if (pathname === '/api/summary') {
     sendJson(response, 200, await store.summary(query));

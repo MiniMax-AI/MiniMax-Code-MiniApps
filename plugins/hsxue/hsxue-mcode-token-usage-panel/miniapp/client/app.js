@@ -891,9 +891,21 @@ let detailInflight = null;
 let lastDetail = null;
 let lastTrend = null;
 let metaLoaded = false;
+let metaScopeKey = '';
+
+/**
+ * The visibility filters that change what the inventory contains. The model and agent lists and
+ * the footer totals follow the same rules as the tables, so the inventory is re-read whenever one
+ * of them changes.
+ */
+function metaScopeKeyFor() {
+  return [state.includeTasks, state.includeArchived, state.includeHidden, state.rollupTasks].join(
+    '|',
+  );
+}
 
 async function loadMeta() {
-  const meta = await fetchJson('/api/meta', {});
+  const meta = await fetchJson('/api/meta', scopeParams());
   const modelSelect = $('filter-model');
   const agentSelect = $('filter-agent');
 
@@ -926,6 +938,7 @@ async function loadMeta() {
     meta.rowCount,
   )} 条调用记录、${formatExact(meta.sessionCount)} 个会话。`;
   metaLoaded = true;
+  metaScopeKey = metaScopeKeyFor();
 }
 
 async function loadDetail(sessionId, signal) {
@@ -963,7 +976,7 @@ async function loadAll() {
   refreshButton.disabled = true;
 
   try {
-    if (!metaLoaded) await loadMeta();
+    if (!metaLoaded || metaScopeKey !== metaScopeKeyFor()) await loadMeta();
 
     const params = scopeParams();
     const [summary, timeseries, sessions] = await Promise.all([
