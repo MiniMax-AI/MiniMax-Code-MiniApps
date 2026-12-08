@@ -135,6 +135,7 @@ function bind() {
   });
 
   bindFollow();
+  bindAI();
   bindNav();
 
   window.addEventListener('pagehide', suspendJobsOnLeave);

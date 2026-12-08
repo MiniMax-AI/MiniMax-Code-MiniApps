@@ -10,7 +10,7 @@ export function createDanmakuService(deps) {
   const {
     requireAccount, cookiesFor, clientFactory, ensureLiveId, selfProfile,
     commentSenderFor, followSleep, danmakuPollers, replyStore, emit, log,
-    jobView, jobs, jobsRuntime, followSchedule, now,
+    jobView, jobs, jobsRuntime, followSchedule, now, onUnmatchedComment = null,
   } = deps;
 
   function svc_danmakuView(accountId) {
@@ -50,6 +50,7 @@ export function createDanmakuService(deps) {
         liveId: live.id, accountId: id, profile, entry, replyStore, emit,
         log: (level, kind, message) => log(id, level, kind, message),
         sender, warmup, initialSeen, now: now, sleep: followSleep || undefined,
+        onUnmatchedComment: onUnmatchedComment ? (c) => onUnmatchedComment(id, c) : null,
       });
       entry.poller = poller;
       await jobs.upsert({

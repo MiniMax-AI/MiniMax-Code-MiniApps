@@ -87,6 +87,31 @@ function check(ok, text) {
     + (problems.length ? '；超限：' + problems.join('；') : ''));
 }
 
+// 2c) lib 顶层纯逻辑模块（domain.mjs 与 *-service.mjs 之外的全部 lib/*.mjs）：
+// 与单服务文件同一套规则——必须登记基线、只准降；不登记即 FAIL（否则新模块能绕过「只准降」）。
+// 不设硬上限：沿用单服务文件的判定（只卡基线），不新引入或抬高任何上限常量。
+{
+  const files = [];
+  for (const f of readdirSync(LIB).sort()) {
+    if (!f.endsWith('.mjs')) continue;
+    if (f === 'domain.mjs') continue;          // 已由规则 1 单独卡
+    if (f.endsWith('-service.mjs')) continue;   // 已由规则 2 覆盖
+    files.push([f, path.join(LIB, f)]);
+  }
+  const problems = [];
+  let top = { name: '—', cur: 0, base: 0 };
+  for (const [name, p] of files) {
+    const cur = lineCount(p);
+    const base = BASELINE.libModules?.[name];
+    if (base === undefined) { problems.push(`${name} 未登记基线`); continue; }
+    if (cur > base) problems.push(`${name} 当前 ${cur} 超基线 ${base}（+${cur - base}）`);
+    if (cur > top.cur) top = { name, cur, base };
+  }
+  check(problems.length === 0,
+    `lib 顶层逻辑模块 ${files.length} 个：最大 ${top.name} 当前 ${top.cur} / 基线 ${top.base}（只准降）`
+    + (problems.length ? `；超限：${problems.join('；')}` : ''));
+}
+
 // 3) services/ 下不得互相 import
 {
   const problems = [];
