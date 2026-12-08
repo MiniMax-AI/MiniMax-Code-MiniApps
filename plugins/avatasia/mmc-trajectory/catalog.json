@@ -1,0 +1,14 @@
+{
+  "legacyOrder": 24,
+  "en": {
+    "title": "Session Trajectory",
+    "description": "Browse a conversation's model trajectory: messages, reasoning, tool calls and results, Token usage, and per-turn timing",
+    "credit": "[avatasia](https://github.com/avatasia)"
+  },
+  "zh-CN": {
+    "title": "会话轨迹",
+    "description": "按轮次浏览一段会话的模型轨迹：消息流、思考过程、工具调用与结果、token 用量与每轮耗时",
+    "credit": "[avatasia](https://github.com/avatasia)",
+    "readme": "README.zh-CN.md"
+  }
+}

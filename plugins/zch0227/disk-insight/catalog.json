@@ -1,0 +1,14 @@
+{
+  "legacyOrder": 32,
+  "en": {
+    "title": "Disk Insight",
+    "description": "See where disk space went on macOS and Windows with a sunburst space map, find junk files sorted into three safety tiers, large and duplicate files, and how much code repositories and Git worktrees take; ask an Agent about any item, and permanently delete what you select after a confirmation that lists every item. Requires MiniMax Code 3.1.2 or later",
+    "credit": "[zch0227](https://github.com/zch0227)"
+  },
+  "zh-CN": {
+    "title": "磁盘透视",
+    "description": "查看 macOS 和 Windows 的磁盘空间去向：旭日图空间地图，按三档风险分类的垃圾文件，大文件和重复文件，代码仓库和 Git worktree 的占用；任何条目都可以问 Agent，选中的条目在确认框里逐一列出，确认后直接永久删除。需要 MiniMax Code 3.1.2 或更高版本",
+    "credit": "[zch0227](https://github.com/zch0227)",
+    "readme": "README.zh-CN.md"
+  }
+}

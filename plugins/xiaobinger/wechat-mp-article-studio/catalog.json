@@ -1,0 +1,14 @@
+{
+  "legacyOrder": 49,
+  "en": {
+    "title": "WeChat Article Studio",
+    "description": "Plan a WeChat Official Account article: cover and illustration slots rendered as real images, a duplication check against your previous piece, versioned drafts with publish states, and paste-ready inline-styled HTML. Publishing stays blocked until account authorisation, material access and a publish interface are confirmed; with no interface connected it only ever saves a draft. Requires MiniMax Code 3.1.6 or later",
+    "credit": "[xiaobinger](https://github.com/xiaobinger)"
+  },
+  "zh-CN": {
+    "title": "公众号图文工作台",
+    "description": "输入主题、正文、封面与插图需求，选一个视觉风格，产出封面与插图方案、与上一篇的查重结论、带版本和发布状态的草稿箱，以及可以直接粘贴进公众号的内联样式 HTML；发布前必须确认账号授权、素材范围与可用发布接口，没接接口时只存草稿。需要 MiniMax Code 3.1.6 或更高版本",
+    "credit": "[xiaobinger](https://github.com/xiaobinger)",
+    "readme": "README.zh-CN.md"
+  }
+}

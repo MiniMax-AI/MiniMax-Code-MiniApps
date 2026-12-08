@@ -1,0 +1,14 @@
+{
+  "legacyOrder": 46,
+  "en": {
+    "title": "FactScribe Paper Workbench",
+    "description": "A local workbench for writing papers: open your manuscript projects, read the check report, the fact ledger and the knowledge base, and let the assistant propose edits you approve before anything reaches the file. 17 MCP tools, read-mostly by design; every write is gated by your confirmation. Requires MiniMax Code 3.1.2 or later",
+    "credit": "[UncleMoc (BGISMALL)](https://github.com/UncleMoc)"
+  },
+  "zh-CN": {
+    "title": "FactScribe 论文工作台",
+    "description": "写论文的本地工作台：打开你的稿盘，看检查报告、事实账与知识库，助手给的改动先成提议单，你在页面上点采纳才落盘。17 个 MCP 工具以只读为主，写盘一律由你确认。需要 MiniMax Code 3.1.2 或更高版本",
+    "credit": "[UncleMoc (BGISMALL)](https://github.com/UncleMoc)",
+    "readme": "README.zh-CN.md"
+  }
+}

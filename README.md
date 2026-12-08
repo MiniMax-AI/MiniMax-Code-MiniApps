@@ -55,6 +55,7 @@ The MiniMax Code Agent communicates through the host MCP client. Business reques
 
 ## MiniApps
 
+<!-- miniapps-catalog:start -->
 | MiniApp | What it does | Author |
 | --- | --- | --- |
 | [Douyin Live Control](plugins/charlesnty612/douyin-live-tool/) | A Douyin live-room control desk: QR sign-in, product explainer pop-ups, timed chat messages, comment listening with AI replies, bulk add to explainer slots, red-packet drops, and auto start/stop on live status; Windows only | [charlesnty612](https://github.com/charlesnty612) |
@@ -107,6 +108,7 @@ The MiniMax Code Agent communicates through the host MCP client. Business reques
 | [Plugin Listing Workbench](plugins/zhuyankarl/submission-workbench/) | Prepare a plugin submission: fill in the manifest and listing fields, check every required field and cross-file consistency, then download a reviewable listing package that names what is missing; a bundled Skill gives the Agent the same checklist | [zhuyankarl](https://github.com/zhuyankarl) |
 | [WeChat Article Studio](plugins/xiaobinger/wechat-mp-article-studio/) | Plan a WeChat Official Account article: cover and illustration slots rendered as real images, a duplication check against your previous piece, versioned drafts with publish states, and paste-ready inline-styled HTML. Publishing stays blocked until account authorisation, material access and a publish interface are confirmed; with no interface connected it only ever saves a draft. Requires MiniMax Code 3.1.6 or later | [xiaobinger](https://github.com/xiaobinger) |
 | [Daily News Briefing](plugins/llsktsl-debug/miniapp-52d26296-e0f9-462a-ab2f-e917d2508233/) | A daily briefing page: news from overseas and independent outlets with Chinese-mainland official media filtered out, plus on-this-day history, people of the day and a picture of the day from Chinese Wikipedia; it refreshes every hour and marks what is new. Requires MiniMax Code 3.1.20 or later | [llsktsl-debug](https://github.com/llsktsl-debug) |
+<!-- miniapps-catalog:end -->
 
 <details>
 <summary>Preview: Weekly Planner</summary>
@@ -206,7 +208,7 @@ Tools, games, visualizations, and small experiments are all welcome. To share a 
 
 1. Fork the repository, copy `examples/hello-miniapp/` to `plugins/<your-github-username>/<plugin-id>/`, and build your app there. The package rules are in [`docs/`](docs/package-contract.md); AI coding agents read [`AGENTS.md`](AGENTS.md) automatically.
 2. Include a README, a license, and any required runtime files. Document setup, data access, and what you have tested.
-3. Add the app to the tables in both root READMEs, run `npm run check`, and open a pull request.
+3. Add the plugin's bilingual [`catalog.json`](docs/catalog.md) without editing the generated README tables, run `npm run check`, and open a pull request.
 
 Use a lowercase GitHub username for the author directory. The plugin directory name must match `.minimax-plugin/plugin.json` → `name`, and **plugin IDs must be unique across the repository**, since the author directory is not part of the installed path.
 

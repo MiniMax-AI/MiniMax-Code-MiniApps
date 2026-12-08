@@ -1,0 +1,14 @@
+{
+  "legacyOrder": 11,
+  "en": {
+    "title": "Dynamic Workflow Console",
+    "description": "Run and supervise MiniMax Code dynamic workflows from one page: live status, a stage-and-dependency flow graph, per-node output, approval and control, templates, and report export",
+    "credit": "[stevenjj33](https://github.com/stevenjj33)"
+  },
+  "zh-CN": {
+    "title": "动态工作流控制台",
+    "description": "在一个页面里运行并盯住 MiniMax Code 动态工作流：实时状态、按阶段与依赖画出的流程图、节点输出、审核与控制、模板与报告导出",
+    "credit": "[stevenjj33](https://github.com/stevenjj33)",
+    "readme": "README.zh-CN.md"
+  }
+}

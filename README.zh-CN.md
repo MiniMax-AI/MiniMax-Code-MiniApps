@@ -55,6 +55,7 @@ MiniMax Code Agent 通过宿主 MCP 客户端与 MiniApp 协作。业务请求�
 
 ## MiniApps
 
+<!-- miniapps-catalog:start -->
 | MiniApp | 功能 | 作者 |
 | --- | --- | --- |
 | [抖音直播控制台](plugins/charlesnty612/douyin-live-tool/README.zh-CN.md) | 抖音直播中控台助手：扫码授权后自动商品讲解弹窗、定时发言、评论监听与 AI 回复、商品批量上车、一键发红包，开播下播自动启停；仅支持 Windows | [charlesnty612](https://github.com/charlesnty612) |
@@ -107,6 +108,7 @@ MiniMax Code Agent 通过宿主 MCP 客户端与 MiniApp 协作。业务请求�
 | [插件上架材料工作台](plugins/zhuyankarl/submission-workbench/README.zh-CN.md) | 填写插件清单与上架信息，逐项核对必填字段与内容一致性，生成可审核的上架材料包并标出缺失项；内置 Skill 让 Agent 拿到同一套检查清单 | [zhuyankarl](https://github.com/zhuyankarl) |
 | [公众号图文工作台](plugins/xiaobinger/wechat-mp-article-studio/README.zh-CN.md) | 输入主题、正文、封面与插图需求，选一个视觉风格，产出封面与插图方案、与上一篇的查重结论、带版本和发布状态的草稿箱，以及可以直接粘贴进公众号的内联样式 HTML；发布前必须确认账号授权、素材范围与可用发布接口，没接接口时只存草稿。需要 MiniMax Code 3.1.6 或更高版本 | [xiaobinger](https://github.com/xiaobinger) |
 | [每日新闻简报](plugins/llsktsl-debug/miniapp-52d26296-e0f9-462a-ab2f-e917d2508233/README.zh-CN.md) | 每日简报页：汇总境外与独立媒体报道并排除中国大陆官方媒体，另附中文维基百科的历史上的今天、每日人物与每日一图；每小时自动刷新并标出新条目。需要 MiniMax Code 3.1.20 或更高版本 | [llsktsl-debug](https://github.com/llsktsl-debug) |
+<!-- miniapps-catalog:end -->
 
 <details>
 <summary>预览：周计划</summary>
@@ -206,7 +208,7 @@ git clone https://github.com/MiniMax-AI/MiniMax-Code-MiniApps.git
 
 1. Fork 仓库，把 `examples/hello-miniapp/` 复制到 `plugins/<你的-github-username>/<plugin-id>/`，在此基础上开发。插件包规则见 [`docs/`](docs/package-contract.md)（英文）；AI 编码助手会自动读取 [`AGENTS.md`](AGENTS.md)。
 2. 附上 README、许可证和运行所需文件，说明配置方式、数据访问范围与验证情况。
-3. 在根目录的中英文 README 作品表格中增加一行，运行 `npm run check`，然后提交 Pull Request。
+3. 在插件目录内填写双语 [`catalog.json`](docs/catalog.md)，不改根目录 README 中的生成表格。运行 `npm run check` 后提交 Pull Request。
 
 作者目录使用小写 GitHub username。插件目录名必须与 `.minimax-plugin/plugin.json` 中的 `name` 一致，且**插件 ID 在整个仓库中唯一**，因为安装路径不包含作者目录。
 

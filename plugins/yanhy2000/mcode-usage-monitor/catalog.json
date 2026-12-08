@@ -1,0 +1,14 @@
+{
+  "legacyOrder": 18,
+  "en": {
+    "title": "Token Usage Board",
+    "description": "Watch local Token usage, output speed, and cache hit rate in near real time; filter by time range, model, and session",
+    "credit": "[yanhy2000](https://github.com/yanhy2000)"
+  },
+  "zh-CN": {
+    "title": "Token 用量看板",
+    "description": "近实时查看本机 Token 用量、输出速度与缓存命中率，可按时间范围、模型和会话筛选",
+    "credit": "[yanhy2000](https://github.com/yanhy2000)",
+    "readme": "README.zh-CN.md"
+  }
+}

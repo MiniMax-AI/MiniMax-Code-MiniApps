@@ -1,0 +1,14 @@
+{
+  "legacyOrder": 16,
+  "en": {
+    "title": "AI Office",
+    "description": "Manage five model-powered employees in a pixel office: client tasks, chats, breaks, meetings and quota-aware offline states; uses your own API keys",
+    "credit": "[最爱双皮奶](https://github.com/cristinamadureira353-svg)"
+  },
+  "zh-CN": {
+    "title": "AI 事务所",
+    "description": "五位真实模型员工的像素事务所：接单、聊天、休息和开会，额度耗尽时角色暂停；使用玩家自己的 API Key",
+    "credit": "[最爱双皮奶](https://github.com/cristinamadureira353-svg)",
+    "readme": "README.zh-CN.md"
+  }
+}

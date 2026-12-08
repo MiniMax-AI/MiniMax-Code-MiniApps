@@ -1,0 +1,14 @@
+{
+  "legacyOrder": 38,
+  "en": {
+    "title": "MiniMax Pet",
+    "description": "Desktop chats, stacked task reminders, MiniMax subscription quota, Windows delivery previews and new Chao Yin animations. Requires MiniMax Code 3.1.6 or later. Conversation navigation requires 3.1.11 or later.",
+    "credit": "[MiniMax](https://github.com/MiniMax-AI)"
+  },
+  "zh-CN": {
+    "title": "MiniMax Pet",
+    "description": "桌面会话、叠放任务提醒、MiniMax 订阅额度、Windows 交付物预览和新版潮音动画。需要 MiniMax Code 3.1.6 或更高版本，打开会话需要 3.1.11 或更高版本。",
+    "credit": "[MiniMax](https://github.com/MiniMax-AI)",
+    "readme": "README.zh-CN.md"
+  }
+}

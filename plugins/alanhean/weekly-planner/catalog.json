@@ -1,0 +1,14 @@
+{
+  "legacyOrder": 7,
+  "en": {
+    "title": "Weekly Planner",
+    "description": "A local weekly planner: add tasks with a date and a priority, review them day by day, tick them off, and track the week's completion rate",
+    "credit": "[Alanhean](https://github.com/Alanhean)"
+  },
+  "zh-CN": {
+    "title": "周计划",
+    "description": "本地周计划：手动录入任务、日期与优先级，按天查看安排，勾选完成并跟踪本周完成率",
+    "credit": "[Alanhean](https://github.com/Alanhean)",
+    "readme": "README.zh-CN.md"
+  }
+}

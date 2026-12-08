@@ -1,0 +1,13 @@
+{
+  "legacyOrder": 35,
+  "en": {
+    "title": "An-bot-team",
+    "description": "Today's bot is one person wearing several masks, taking turns with you. An-bot-team gives you a team instead: members with different skills and temperaments, each guarding one field, and they can argue about the same question from different angles",
+    "credit": "[antianqi](https://github.com/antianqi)"
+  },
+  "zh-CN": {
+    "title": "An-bot-team 团队",
+    "description": "现在的 bot 像一个人轮流带着几个面具跟你聊天；An-bot-team 给你一支真正各有能力、各有性格的团队，还能围坐一起从不同角度讨论同一个问题",
+    "credit": "[antianqi](https://github.com/antianqi)"
+  }
+}

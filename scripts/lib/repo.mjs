@@ -1,11 +1,9 @@
 import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 
-import { readText } from './fs.mjs';
+import { readCatalogEntry } from './catalog.mjs';
 import { readPackageName } from './package.mjs';
 import { createReport } from './report.mjs';
-
-const ROOT_READMES = ['README.md', 'README.zh-CN.md'];
 
 export async function discoverPackages(rootDir) {
   const packages = [];
@@ -33,17 +31,30 @@ export async function validateRepository(rootDir, packages) {
       owners.set(name, pkg.label);
     }
   }
-  const texts = await Promise.all(ROOT_READMES.map((file) => readText(path.join(rootDir, file))));
+  const { diagnostics } = await inspectCatalog(packages);
+  return [...report.diagnostics, ...diagnostics];
+}
+
+export async function inspectCatalog(packages) {
+  const report = createReport();
+  const entries = [];
+  const order = new Map();
   for (const pkg of packages) {
     if (pkg.kind !== 'plugin') continue;
-    ROOT_READMES.forEach((file, index) => {
-      const text = texts[index];
-      if (text !== undefined && !text.includes(`${pkg.label}/`)) {
-        report.error('REPO_README_LINK_MISSING', `${file} has no link to ${pkg.label}/; add a row to its MiniApps table`, file);
+    const filename = pkg.label + '/catalog.json';
+    try {
+      const entry = await readCatalogEntry(pkg);
+      if (entry.legacyOrder !== undefined) {
+        const previous = order.get(entry.legacyOrder);
+        if (previous) throw new Error('duplicate legacyOrder; first used by ' + previous);
+        order.set(entry.legacyOrder, pkg.label);
       }
-    });
+      entries.push(entry);
+    } catch (error) {
+      report.error('REPO_CATALOG_ENTRY_INVALID', error.message, filename);
+    }
   }
-  return report.diagnostics;
+  return { entries, diagnostics: report.diagnostics };
 }
 
 async function listDirs(dir) {

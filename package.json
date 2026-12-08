@@ -8,6 +8,7 @@
     "node": ">=22"
   },
   "scripts": {
+    "catalog": "node scripts/catalog.mjs",
     "validate": "node scripts/validate.mjs",
     "test": "node --test \"test/**/*.test.mjs\"",
     "check": "npm run validate && npm test"

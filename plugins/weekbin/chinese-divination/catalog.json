@@ -1,0 +1,14 @@
+{
+  "legacyOrder": 23,
+  "en": {
+    "title": "灵签易占 / Chinese Divination",
+    "description": "Cast hexagrams with the Plum Blossom method (time, number, three-coin, or daily), read the result through the classical body/use rules, and browse all sixty-four hexagrams with a ganzhi almanac",
+    "credit": "[weekbin](https://github.com/weekbin)"
+  },
+  "zh-CN": {
+    "title": "灵签易占",
+    "description": "梅花易数起卦与解卦：时间、数字、铜钱摇卦、每日一卦四法起卦，按体用生克断吉凶，另备六十四卦全文与干支历法",
+    "credit": "[weekbin](https://github.com/weekbin)",
+    "readme": "README.zh-CN.md"
+  }
+}

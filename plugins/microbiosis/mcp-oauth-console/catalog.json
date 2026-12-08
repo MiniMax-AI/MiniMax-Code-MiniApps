@@ -1,0 +1,14 @@
+{
+  "legacyOrder": 39,
+  "en": {
+    "title": "MCP OAuth Console",
+    "description": "Sign in to MCP servers that require OAuth: device-code or authorization-code + PKCE flow, the `Authorization` header written into the MCP configuration, and an opt-in refresh before expiry",
+    "credit": "[Microbiosis](https://github.com/Microbiosis)"
+  },
+  "zh-CN": {
+    "title": "MCP OAuth 令牌台",
+    "description": "给需要 OAuth 的 MCP 服务器完成登录：设备码或授权码 + PKCE 流程，把 `Authorization` 头写入 MCP 配置，并可选择在到期前自动续期",
+    "credit": "[Microbiosis](https://github.com/Microbiosis)",
+    "readme": "README.zh-CN.md"
+  }
+}

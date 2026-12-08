@@ -1,0 +1,14 @@
+{
+  "legacyOrder": 30,
+  "en": {
+    "title": "仓库透视 / Repo X-Ray",
+    "description": "Understand a codebase from its Git history: a code map you can drill into, hotspots and bug magnets, high-risk files, owners and knowledge loss, commit rhythm and firefighting, and the tech stack. Works with GitHub, GitLab, and local repositories; analysis runs on your machine. The interface is in Chinese and English",
+    "credit": "[yujiachen-y](https://github.com/yujiachen-y)"
+  },
+  "zh-CN": {
+    "title": "仓库透视",
+    "description": "从 Git 历史看懂一个代码仓库：可逐层下钻的代码地图、热点与 Bug 磁铁、高风险文件、负责人与知识流失、提交节奏与救火记录、技术栈；支持 GitHub、GitLab 和本机仓库，全部在本机分析。界面提供中文和英文，可在侧边栏切换",
+    "credit": "[yujiachen-y](https://github.com/yujiachen-y)",
+    "readme": "README.zh-CN.md"
+  }
+}

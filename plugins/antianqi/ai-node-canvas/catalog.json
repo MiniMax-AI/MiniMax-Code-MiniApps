@@ -1,0 +1,14 @@
+{
+  "legacyOrder": 34,
+  "en": {
+    "title": "AI Node Canvas",
+    "description": "An infinite-canvas node graph for MiniMax Code: wire text, image, video and audio runs into a graph, let each result flow downstream, cut a clip on a timeline, split a soundtrack off a video, and run media tools on any result",
+    "credit": "[antianqi](https://github.com/antianqi)"
+  },
+  "zh-CN": {
+    "title": "AI 节点画布",
+    "description": "MiniMax Code 里的无限画布节点图：把文本、图片、视频、音频的生成接成一张图，结果顺着连线往下传；能在时间轴上剪片段、把视频里的声音分离出来，任何一张结果都能直接做二次处理",
+    "credit": "[antianqi](https://github.com/antianqi)",
+    "readme": "README.zh-CN.md"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "legacyOrder": 25,
+  "en": {
+    "title": "CadQuery Viewer",
+    "description": "Opened in a conversation, lists the STL / STEP models in that conversation's folder (STEP keeps assembly part names, colours, and real CAD edges) and orbits around whatever point you press on; watch models pushed from CadQuery scripts, and mark positions on the model to send to the conversation in one click; one more click has a background Agent render the current view's white model into a finished product image with MiniMax image generation, following your own description; MCP tools let the AI add model folders and open models, and a CadQuery parametric-design skill is bundled",
+    "credit": "[HanZijie](https://github.com/HanZijie) · [flowful-ai](https://github.com/flowful-ai)"
+  },
+  "zh-CN": {
+    "title": "CadQuery Viewer",
+    "description": "在对话里打开时列出对话所在文件夹里的 STL / STEP（保留装配零件名称、颜色和真实边线），按住哪里就绕哪里旋转；显示 CadQuery 脚本推送的模型，在模型上标注位置后一键发给 AI；再点一下，后台 Agent 用 MiniMax 图像生成把当前视角的白模渲染成成品图，可补充自己的描述；AI 可通过 MCP 工具添加模型文件夹、打开模型，并内置 CadQuery 参数化建模 skill",
+    "credit": "[HanZijie](https://github.com/HanZijie) · [flowful-ai](https://github.com/flowful-ai)",
+    "readme": "README.zh-CN.md"
+  }
+}
