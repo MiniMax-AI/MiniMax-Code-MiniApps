@@ -383,7 +383,7 @@ export class LiveAssistantDomain {
       emit: (...args) => self.emit(...args), log: (...args) => self.#log(...args),
       jobView: (k, id) => self.jobView(k, id), jobs: self.jobs, jobsRuntime: self.jobsRuntime,
       followSchedule: (entry, tick, waitMs) => self.#followSchedule(entry, tick, waitMs),
-      now: (...args) => self.now(...args), onUnmatchedComment: (id, c) => self.#aiCtrl.onComment(id, c),
+      now: (...args) => self.now(...args), onUnmatchedComment: (id, c, liveId) => self.#aiCtrl.onComment(id, c, liveId),
     });
     this.#aiCtrl = createAiService({
       agent, logger: self.logger, emit: (...args) => self.emit(...args), now: (...args) => self.now(...args),

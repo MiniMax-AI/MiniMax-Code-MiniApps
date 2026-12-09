@@ -20,7 +20,16 @@ export const DEFAULT_PROMPT =
   '不超过 35 字，不要包含链接、不要承诺优惠、不要透露任何账号或隐私信息。只输出回复文本本身。';
 
 const readCommentText = (c) => String(c?.commentContent ?? c?.content ?? '').trim();
-const readCommentNick = (c) => String(c?.fromUserName ?? c?.nick_name ?? c?.nickName ?? c?.fromUserId ?? '').trim();
+const readCommentNick = (c) => {
+  if (!c || typeof c !== 'object') return '';
+  for (const k of ['fromUserName', 'nick_name', 'nickName']) {
+    const v = c[k];
+    if (v === undefined || v === null) continue;
+    const s = String(v).trim();
+    if (s) return s;
+  }
+  return '';
+};
 const readCommentId = (c) => {
   if (!c || typeof c !== 'object') return '';
   for (const k of ['commentId', 'comment_id', 'msg_id', 'msgId', 'id']) {
@@ -38,7 +47,8 @@ export function buildPrompt(userPrompt, comment, extra) {
   const base = userPrompt && userPrompt.trim() ? userPrompt.trim() : DEFAULT_PROMPT;
   const parts = [base, '', `观众评论：${comment}`];
   // 只带昵称：多轮上下文由复用的 Agent 会话承载，这里不再重复拼接历史（避免无界增长）。
-  if (extra && extra.nickName) parts.push(`观众昵称：${extra.nickName}`);
+  const nick = typeof extra?.nickName === 'string' ? extra.nickName.trim() : '';
+  if (nick) parts.push(`观众昵称：${nick}`);
   // 固定追加（自定义提示词同样生效）：Node 侧不传 onEvent，工具审批会被宿主直接拒绝，
   // 与其让模型试探工具再拿失败回合，不如在提示词里直接禁掉。
   parts.push('', '不要调用任何工具、不要读写文件或执行命令。', '只输出这一条回复文本。');
@@ -75,7 +85,8 @@ export function shouldReply(config, comment) {
 export function commentDedupeKey(comment) {
   const id = readCommentId(comment);
   if (id) return 'id:' + id;
-  return 'text:' + readCommentNick(comment) + '|' + readCommentText(comment);
+  const who = readCommentNick(comment) || String(comment?.fromUserId ?? '').trim();
+  return 'text:' + who + '|' + readCommentText(comment);
 }
 
 // 有界 LRU + TTL 去重：commentId 优先，没有 id 才退回「昵称+内容」。
@@ -133,15 +144,24 @@ const isAbortLike = (e) => {
   return code === 'Abort' || code === 'ABORTED' || /cancel|abort|取消|中止/i.test(e.message || code);
 };
 
+const normalizeBind = (bind) => {
+  if (!bind || !bind.accountId) return null;
+  const out = { accountId: String(bind.accountId) };
+  const lid = bind.liveId === undefined || bind.liveId === null ? '' : String(bind.liveId).trim();
+  if (lid) out.liveId = lid;
+  return out;
+};
+
 export class AIReplyEngine {
-  constructor({ agent = null, logger = null, emit = () => {}, send = null, resolveSender = null, now = () => Date.now() } = {}) {
+  constructor({ agent = null, logger = null, emit = () => {}, send = null, resolveSender = null, resolveLiveId = null, now = () => Date.now() } = {}) {
     this.agent = agent;
     this.logger = logger;
     this.emit = emit;
     this.send = send;
     this.resolveSender = resolveSender;
+    this.resolveLiveId = resolveLiveId;
     this.now = now;
-    // 本次运行绑定的账号：{ accountId }。只允许处理同一账号的弹幕，避免串号。
+    // 本次运行绑定的账号：{ accountId, liveId? }。只允许处理同一账号的弹幕，避免串号。
     this.bind = null;
     this.config = {
       enabled: false, autoSend: false, model: null, prompt: '',
@@ -149,6 +169,7 @@ export class AIReplyEngine {
     };
     this.sessionId = undefined;
     this.sessionTurns = 0;
+    this.sessionLiveId = '';
     this.deduper = makeDeduper({ now });
     this.limiter = makeRateLimiter(6, now);
     // 在途请求用 token 集合计：inflight 恒等于集合大小，stop() 不手动清零避免变负数。
@@ -163,11 +184,34 @@ export class AIReplyEngine {
     this.lastError = null;
   }
 
+  liveMismatch(origin) {
+    const target = origin && origin.liveId ? String(origin.liveId).trim() : '';
+    const accountId = origin && origin.accountId ? String(origin.accountId) : '';
+    if (this.resolveLiveId) {
+      if (!target) return 'missing';
+      const current = accountId ? String(this.resolveLiveId(accountId) || '').trim() : '';
+      if (!current) return 'ended';
+      if (current !== target) return 'changed';
+      return null;
+    }
+    const bound = this.bind && this.bind.liveId ? String(this.bind.liveId).trim() : '';
+    if (target && bound && target !== bound) return 'changed';
+    return null;
+  }
+
   start(bind = null) {
-    const nextBind = bind && bind.accountId ? { accountId: String(bind.accountId) } : null;
+    const nextBind = normalizeBind(bind);
     if (this.controller && !this.stopped) {
       const same = !nextBind || (this.bind && this.bind.accountId === nextBind.accountId);
-      if (same) return this.config;
+      if (same) {
+        if (nextBind?.liveId && this.bind?.liveId !== nextBind.liveId) {
+          this.bind = nextBind;
+          this.sessionId = undefined;
+          this.sessionTurns = 0;
+          this.sessionLiveId = '';
+        }
+        return this.config;
+      }
       throw new AppError('AI_RUNNING', 'AI 回复正在运行且已绑定另一账号：请先停止再切换账号');
     }
     if (nextBind) this.bind = nextBind;
@@ -189,6 +233,7 @@ export class AIReplyEngine {
     // 会话按账号/场次隔离：停止即失效，下次必须新建会话，避免串上下文。
     this.sessionId = undefined;
     this.sessionTurns = 0;
+    this.sessionLiveId = '';
     this.emit?.('ai', { phase: 'stopped', generation: this.generation, bind: this.bind });
     return { stopped: true };
   }
@@ -279,7 +324,7 @@ export class AIReplyEngine {
     };
   }
 
-  async generate(comment, { signal, generation } = {}) {
+  async generate(comment, { signal, generation, origin } = {}) {
     const content = readCommentText(comment);
     const nickName = readCommentNick(comment);
     const prompt = buildPrompt(this.config.prompt, content, { nickName });
@@ -329,8 +374,9 @@ export class AIReplyEngine {
       }
       const text = String(r.text || '').trim();
       if (!text) return fail(new AppError('AI_EMPTY', `AI 未返回可用文本（status=${r.status}）`));
-      if (r.sessionId && (generation === undefined || generation === this.generation)) {
+      if (r.sessionId && (generation === undefined || generation === this.generation) && !this.liveMismatch(origin)) {
         this.sessionId = r.sessionId;
+        this.sessionLiveId = origin?.liveId ? String(origin.liveId) : '';
       }
       // 会话回合计数：每成功一条就 +1；到达上限就弃用 sessionId，下一条开新会话，
       // 避免同一场直播里同一会话无界累积上下文/token。仍保持单会话单并发（并发由 maxConcurrent=1 守住）。
@@ -339,6 +385,7 @@ export class AIReplyEngine {
         if (this.sessionTurns >= AI_SESSION_MAX_TURNS) {
           this.sessionId = undefined;
           this.sessionTurns = 0;
+          this.sessionLiveId = '';
         }
       }
       return ok(text);
@@ -360,6 +407,12 @@ export class AIReplyEngine {
   }
 
   async deliver(candidate, origin = candidate.bind || null, generation) {
+    const mismatch = this.liveMismatch(origin);
+    if (mismatch) {
+      this.stats.skipped += 1;
+      this.emit?.('ai', { phase: 'discarded', reason: 'live-' + mismatch, candidate });
+      return;
+    }
     if (!this.config.autoSend) {
       // 关闭自动发送：候选只入待确认队列。满队列由 enqueuePending 统一拒绝并留痕，不静默丢。
       if (this.enqueuePending(candidate)) {
@@ -397,16 +450,27 @@ export class AIReplyEngine {
       this.emit?.('ai', { phase: 'discarded', reason: 'aborted', candidate });
       return;
     }
+    if (sent.error?.code === 'AI_LIVE_MISMATCH') {
+      this.stats.skipped += 1;
+      this.emit?.('ai', { phase: 'discarded', reason: 'live-changed', candidate });
+      return;
+    }
     this.stats.failed += 1;
     this.emit?.('ai', { phase: 'failed', error: sent.error?.message || '发送失败', candidate });
   }
 
   async onComment(comment, bind = null) {
     if (!this.config.enabled || this.stopped) return;
-    const origin = bind && bind.accountId ? { accountId: String(bind.accountId) } : null;
+    const origin = normalizeBind(bind);
     if (!this.isBoundTo(origin)) {
       this.stats.skipped += 1;
       this.emit?.('ai', { phase: 'skipped', reason: 'not-bound-account', comment: { nick: readCommentNick(comment), content: readCommentText(comment) } });
+      return;
+    }
+    const preMismatch = this.liveMismatch(origin);
+    if (preMismatch) {
+      this.stats.skipped += 1;
+      this.emit?.('ai', { phase: 'skipped', reason: preMismatch === 'changed' ? 'live-changed' : 'no-session' });
       return;
     }
     if (this.resolveSender && origin && !this.resolveSender(origin)) {
@@ -439,11 +503,25 @@ export class AIReplyEngine {
     const nick = readCommentNick(comment) || '观众';
     const content = readCommentText(comment);
     try {
+      if (origin?.liveId && this.sessionLiveId && origin.liveId !== this.sessionLiveId) {
+        this.sessionId = undefined;
+        this.sessionTurns = 0;
+        this.sessionLiveId = '';
+      }
       this.emit?.('ai', { phase: 'generating', comment: { nick, content } });
-      const gen = await this.generate(comment, { generation });
+      const gen = await this.generate(comment, { generation, origin });
       if (this.stopped || generation !== this.generation) {
         this.stats.skipped += 1;
         this.emit?.('ai', { phase: 'discarded', reason: 'stopped', generation });
+        return;
+      }
+      const postMismatch = this.liveMismatch(origin);
+      if (postMismatch) {
+        this.sessionId = undefined;
+        this.sessionTurns = 0;
+        this.sessionLiveId = '';
+        this.stats.skipped += 1;
+        this.emit?.('ai', { phase: 'discarded', reason: 'live-' + postMismatch, liveId: origin?.liveId || '' });
         return;
       }
       if (!isOk(gen)) {
@@ -475,6 +553,7 @@ export class AIReplyEngine {
         comment: content,
         reply: gen.value,
         at: this.now(),
+        liveId: origin?.liveId || '',
         bind: origin,
       };
       this.emit?.('ai', { phase: 'generated', candidate });
@@ -492,6 +571,17 @@ export class AIReplyEngine {
     // 结果未知的候选绝不重发：项目铁律是「未知只做只读回查、不重放」，重发会在直播间刷出两条。
     if (this.pending[idx].unconfirmed) {
       return fail(new AppError('AI_CANDIDATE_UNCONFIRMED', '该候选上次发送结果未知、可能已发出：按不重发纪律只能忽略，或人工到直播间核查'));
+    }
+    const mismatch = this.liveMismatch(this.pending[idx].bind || null);
+    if (mismatch === 'changed' || mismatch === 'missing') {
+      const [expired] = this.pending.splice(idx, 1);
+      this.stats.skipped += 1;
+      this.emit?.('ai', { phase: 'discarded', reason: 'live-' + mismatch, candidate: expired });
+      return fail(new AppError('AI_LIVE_MISMATCH', '直播场次已切换，该旧场次候选已过期，未发送'));
+    }
+    if (mismatch === 'ended') {
+      this.stats.failed += 1;
+      return fail(new AppError('NO_LIVE_STREAM', '候选回复所属直播间已断开或未就绪，无法发送'));
     }
     const [item] = this.pending.splice(idx, 1);
     const sender = this.senderFor(item.bind || null);
@@ -512,6 +602,11 @@ export class AIReplyEngine {
       const back = { ...item, unconfirmed: true, message: sent.error.message };
       this.enqueuePending(back);
       this.emit?.('ai', { phase: 'unconfirmed', candidate: back });
+      return fail(sent.error);
+    }
+    if (sent.error?.code === 'AI_LIVE_MISMATCH') {
+      this.stats.skipped += 1;
+      this.emit?.('ai', { phase: 'discarded', reason: 'live-changed', candidate: item });
       return fail(sent.error);
     }
     // 明确失败或中止：这条确实没发出去，回插队列并带原因，用户可改词/重连后再手动发。

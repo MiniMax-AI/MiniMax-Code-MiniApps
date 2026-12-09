@@ -107,7 +107,7 @@ export function createDanmakuPoller({
       newCount += 1;
       emitDanmaku(c);
       const { kw, reply } = matchKeyword(c.commentContent, kwList);
-      if (!kw || !reply) { if (onUnmatchedComment) onUnmatchedComment(c); continue; }
+      if (!kw || !reply) { if (onUnmatchedComment) onUnmatchedComment(c, { liveId, accountId }); continue; }
       const user = resolveMentionUser(c);
       const content = buildMentionedReply(user, reply);
       let out;

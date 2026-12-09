@@ -566,4 +566,182 @@ await testAsync('AIReplyEngine：同会话回合数达上限后弃用 sessionId�
   equal(calls[calls.length - 1].sessionId, undefined, '停止后必须新建会话');
 });
 
+await testAsync('ai 服务：换场时在途自动发送必须拦截旧场次候选，绝不发进新直播间', async () => {
+  const events = [];
+  const sent = [];
+  const agentCalls = [];
+  let releaseFirst = null;
+  let callIndex = 0;
+  const liveSessions = new Map([['acc1', { id: 'L1', at: 1 }]]);
+  const danmakuPollers = new Map([['acc1', { liveId: 'L1', running: true }]]);
+  const ctrl = createAiService({
+    agent: {
+      run: async (input) => {
+        agentCalls.push(input);
+        callIndex += 1;
+        if (callIndex === 1) {
+          return new Promise((resolve) => { releaseFirst = resolve; });
+        }
+        return { sessionId: 'sess-L2', status: 'finished', text: '新场次回复' };
+      },
+    },
+    emit: (type, payload) => { if (type === 'ai') events.push(payload); },
+    now: () => 1000,
+    getState: () => ({}),
+    persist: async () => {},
+    log: async () => {},
+    requireAccount: () => ({ id: 'acc1' }),
+    cookiesFor: async () => ([{ name: 'userId', value: '999' }]),
+    clientFactory: () => ({}),
+    ensureLiveId: async () => ({ id: 'L1' }),
+    commentSenderFor: () => ({
+      send: async (payload) => { sent.push(payload); return { state: 'sent' }; },
+    }),
+    liveSessions,
+    danmakuPollers,
+  });
+
+  await ctrl.service.aiSetConfig({ autoSend: true, perMinute: 30 });
+  const started = await ctrl.service.aiStart({ accountId: 'acc1' });
+  equal(started.ok, true);
+
+  // 旧场次 L1 收到弹幕并进入在途生成
+  ctrl.onComment('acc1', { commentId: 'c-l1', commentContent: '多少钱', fromUserName: '买家1' }, 'L1');
+  await flush(10);
+  equal(agentCalls.length, 1);
+
+  // 生成期间账号下播并开启新场次 L2
+  danmakuPollers.set('acc1', { liveId: 'L2', running: true });
+  liveSessions.set('acc1', { id: 'L2', at: 2 });
+
+  // 旧场次生成完成：必须识别到场次已切换，绝不发送到 L2，也不入待确认队列
+  releaseFirst({ sessionId: 'sess-L1', status: 'finished', text: '旧场次十九块九' });
+  await flush(20);
+  equal(sent.length, 0, '旧场次在途自动回复绝不能发到新场次 L2');
+  equal(ctrl.service.aiSnapshot().pending.length, 0, '过期候选不得留在待确认队列');
+  assert(ctrl.service.aiSnapshot().stats.skipped >= 1, '过期候选应计入 skipped');
+  equal(events.some((ev) => ev.phase === 'discarded' && ev.reason === 'live-changed'), true, '应发出 live-changed 丢弃事件');
+
+  // 新场次 L2 的新弹幕：正常发送且目标为 L2，不得继承 L1 的 sessionId
+  ctrl.onComment('acc1', { commentId: 'c-l2', commentContent: '怎么拍', fromUserName: '买家2' }, 'L2');
+  await flush(20);
+  equal(sent.length, 1, '新场次弹幕应正常发送');
+  equal(sent[0].liveId, 'L2', '新场次发送目标必须为 L2');
+  equal(agentCalls[1].sessionId, undefined, '换场后不得复用旧场次 sessionId');
+});
+
+await testAsync('ai 服务：换场或停播后手动确认旧场次候选必须拒绝发送', async () => {
+  const sent = [];
+  const liveSessions = new Map([['acc1', { id: 'L1', at: 1 }]]);
+  const danmakuPollers = new Map([['acc1', { liveId: 'L1', running: true }]]);
+  let seq = 0;
+  const ctrl = createAiService({
+    agent: { run: async () => { seq += 1; return { sessionId: 's-' + seq, status: 'finished', text: '候选回复' + seq }; } },
+    emit: () => {},
+    now: () => 2000 + seq,
+    getState: () => ({}),
+    persist: async () => {},
+    log: async () => {},
+    requireAccount: () => ({ id: 'acc1' }),
+    cookiesFor: async () => ([{ name: 'userId', value: '999' }]),
+    clientFactory: () => ({}),
+    ensureLiveId: async () => ({ id: 'L1' }),
+    commentSenderFor: () => ({
+      send: async (payload) => { sent.push(payload); return { state: 'sent' }; },
+    }),
+    liveSessions,
+    danmakuPollers,
+  });
+
+  await ctrl.service.aiSetConfig({ autoSend: false, perMinute: 30 });
+  await ctrl.service.aiStart({ accountId: 'acc1' });
+
+  // L1 生成一条待确认候选，必须绑定来源 liveId='L1'
+  ctrl.onComment('acc1', { commentId: 'm1', commentContent: '有货吗', fromUserName: '小王' }, 'L1');
+  await flush(20);
+  const snap1 = ctrl.service.aiSnapshot();
+  equal(snap1.pending.length, 1);
+  equal(snap1.pending[0].liveId, 'L1');
+  equal(snap1.pending[0].bind.liveId, 'L1');
+  const cand1 = snap1.pending[0].id;
+
+  // 场景 A：旧场次已结束（liveSessions 清空且旧 poller 暂停），手动确认必须拒绝
+  liveSessions.delete('acc1');
+  danmakuPollers.set('acc1', { liveId: 'L1', running: false });
+  const endRes = await ctrl.service.aiConfirm(cand1);
+  equal(endRes.ok, false, '直播结束时应拒绝发送');
+  equal(endRes.error.code, 'NO_LIVE_STREAM');
+  equal(sent.length, 0, '不得发送');
+
+  // 场景 B：开启新场次 L2 后再次手动确认 L1 候选，必须拒绝并清理过期候选
+  liveSessions.set('acc1', { id: 'L2', at: 2 });
+  danmakuPollers.set('acc1', { liveId: 'L2', running: true });
+  const mismatchRes = await ctrl.service.aiConfirm(cand1);
+  equal(mismatchRes.ok, false, '换场后手动确认旧候选必须被拒绝');
+  equal(mismatchRes.error.code, 'AI_LIVE_MISMATCH');
+  equal(sent.length, 0, '旧场次候选绝不能发到 L2');
+  equal(ctrl.service.aiSnapshot().pending.length, 0, '过期候选应从待确认队列移除');
+
+  // 新场次 L2 的新候选可以正常手动确认发送
+  ctrl.onComment('acc1', { commentId: 'm2', commentContent: '包邮吗', fromUserName: '小李' }, 'L2');
+  await flush(20);
+  const snap2 = ctrl.service.aiSnapshot();
+  equal(snap2.pending.length, 1);
+  equal(snap2.pending[0].liveId, 'L2');
+  const okRes = await ctrl.service.aiConfirm(snap2.pending[0].id);
+  equal(okRes.ok, true, '新场次候选应确认发送成功');
+  equal(sent.length, 1);
+  equal(sent[0].liveId, 'L2');
+
+  // 场景 C：停止后再换场重启，残留旧场次待确认候选应被清理
+  ctrl.onComment('acc1', { commentId: 'm3', commentContent: '发什么快递', fromUserName: '小赵' }, 'L2');
+  await flush(20);
+  equal(ctrl.service.aiSnapshot().pending.length, 1);
+  await ctrl.service.aiStop();
+  liveSessions.set('acc1', { id: 'L3', at: 3 });
+  danmakuPollers.set('acc1', { liveId: 'L3', running: true });
+  await ctrl.service.aiStart({ accountId: 'acc1' });
+  equal(ctrl.service.aiSnapshot().pending.length, 0, '停止后换场重启应清理旧场次待确认候选');
+});
+
+await testAsync('AIReplyEngine & buildPrompt：昵称缺失时不回退 fromUserId，模型输入省略该字段', async () => {
+  const noNickPrompt = buildPrompt('', '多少钱', { nickName: '' });
+  const blankNickPrompt = buildPrompt('', '多少钱', { nickName: '   ' });
+  equal(noNickPrompt.includes('观众昵称'), false, '空昵称不应拼入观众昵称字段');
+  equal(blankNickPrompt.includes('观众昵称'), false, '空白昵称不应拼入观众昵称字段');
+
+  const calls = [];
+  const e = new AIReplyEngine({
+    agent: { run: async (input) => { calls.push(input); return { sessionId: 's', status: 'finished', text: '拍一号链接' }; } },
+    send: async () => ok(true),
+  });
+  e.setConfig({ autoSend: false, perMinute: 30 });
+  e.start({ accountId: 'acc1' });
+
+  // 1) 缺失昵称但有 fromUserId：模型输入不得包含 fromUserId，也不得出现「观众昵称」
+  const g1 = await e.generate({ commentId: 'n1', commentContent: '多少钱', fromUserId: 'uid-99887766' });
+  equal(g1.ok, true);
+  assert(calls[0].text.includes('观众评论：多少钱'));
+  equal(calls[0].text.includes('uid-99887766'), false, '模型输入不得回退到 fromUserId');
+  equal(calls[0].text.includes('观众昵称'), false, '昵称缺失时模型输入应省略观众昵称字段');
+
+  // 2) 昵称为纯空白且有 fromUserId：同样不得回退
+  const g2 = await e.generate({ commentId: 'n2', commentContent: '怎么拍', fromUserName: '   ', fromUserId: 'uid-55443322' });
+  equal(g2.ok, true);
+  equal(calls[1].text.includes('uid-55443322'), false, '空白昵称不得回退到 fromUserId');
+  equal(calls[1].text.includes('观众昵称'), false, '空白昵称应省略观众昵称字段');
+
+  // 3) 完整 onComment 链路（缺失昵称）：模型输入省略，待确认候选回退展示「观众」而不是 userId
+  await e.onComment({ commentId: 'n3', commentContent: '有现货吗', fromUserId: 'uid-77665544' }, { accountId: 'acc1' });
+  equal(calls[2].text.includes('uid-77665544'), false, 'onComment 不得把 fromUserId 发给模型');
+  equal(calls[2].text.includes('观众昵称'), false, 'onComment 缺失昵称时应省略观众昵称字段');
+  equal(e.snapshot().pending[0].nick, '观众', '界面展示可用通用称呼，但不把 userId 当昵称');
+
+  // 4) 有真实昵称时正常携带昵称，且不带 fromUserId
+  const g4 = await e.generate({ commentId: 'n4', commentContent: '包邮吗', fromUserName: '小王', fromUserId: 'uid-112233' });
+  equal(g4.ok, true);
+  assert(calls[3].text.includes('观众昵称：小王'), '有昵称时应携带观众昵称');
+  equal(calls[3].text.includes('uid-112233'), false, '有昵称时同样不传 fromUserId');
+});
+
 summary();
