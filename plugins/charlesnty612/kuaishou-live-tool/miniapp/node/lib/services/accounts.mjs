@@ -22,6 +22,7 @@ export const defaultState = () => ({
   accounts: [],
   tasks: [],
   sessionInvalid: {},
+  aiConfig: null,
   bootCount: 0,
 });
 
@@ -42,8 +43,9 @@ export function createAccountsService(deps) {
     // snapshot 的视图来源：直接指向各服务的实现，不经 domain 门面。
     rotationView, collectionView, backlogView, rebatchView, stockView,
     danmakuView, fieldControlView, shelfOwnerView,
-    collectionMeta, backlogMeta, rebatchMeta, stockMeta, jobViews,
+    collectionMeta, backlogMeta, rebatchMeta, stockMeta, jobViews, aiView, onInitAi,
     // 登录失效停线的收口助手（回调，实现留在 domain）
+    stopAiForAccount,
     rotationEntry, jobsRuntime, stopCollectionOffline, stopBacklogOffline,
     stopRebatchOffline, stopStockOffline,
     // 配置
@@ -95,7 +97,7 @@ export function createAccountsService(deps) {
       getLastError, sessionInvalidList, aggregateStats,
       liveView, rotationView, collectionView, backlogView, rebatchView, stockView,
       danmakuView, fieldControlView, shelfOwnerView,
-      collectionMeta, backlogMeta, rebatchMeta, stockMeta, jobViews,
+      collectionMeta, backlogMeta, rebatchMeta, stockMeta, jobViews, aiView,
     });
   }
 
@@ -352,6 +354,7 @@ export function createAccountsService(deps) {
       }
     };
 
+    stopAiForAccount?.(id, 'account-removed');
     getState().accounts = getState().accounts.filter((a) => a.id !== id);
     delete getState().sessionInvalid[id];
     notifier.reset(id);
@@ -381,6 +384,7 @@ export function createAccountsService(deps) {
   function onSessionInvalid(accountId, reason = '接口返回登录失效（401/403 或业务鉴权码/登录文案）') {
     const id = String(accountId);
     // 标 expired + 停掉该账号在跑的任务：与手动停共用 haltAccountJobs，只差 markExpired。
+    stopAiForAccount?.(id, 'session-invalid');
     const halted = haltAccountJobs(id, {
       reason: '登录态已失效', stopJobReason: '登录态已失效，', markExpired: true,
     });
@@ -408,6 +412,7 @@ export function createAccountsService(deps) {
    */
   async function stopAccount(accountId, reason = '手动停止') {
     const id = String(accountId);
+    stopAiForAccount?.(id, reason);
     await haltAccountJobs(id, { reason, stopJobReason: '手动停止，', markExpired: false });
     await log(id, 'warn', 'stop_requested', '已停止该账号正在跑的任务：' + reason);
     return ok({ stopped: true });
@@ -452,6 +457,7 @@ export function createAccountsService(deps) {
       base.tasks = Array.isArray(loaded.value.tasks) ? loaded.value.tasks : [];
       base.sessionInvalid = loaded.value.sessionInvalid && typeof loaded.value.sessionInvalid === 'object'
         ? loaded.value.sessionInvalid : {};
+      if (loaded.value.aiConfig && typeof loaded.value.aiConfig === 'object') base.aiConfig = loaded.value.aiConfig;
     }
     base.accounts = base.accounts
       .filter((a) => a && typeof a.id === 'string' && a.id)
@@ -470,7 +476,7 @@ export function createAccountsService(deps) {
         interrupted += 1;
       }
     }
-    setState(base);
+    setState(base); onInitAi?.(base.aiConfig);
     locks.clear();
     // 登录态是否存在以磁盘为准（state.json 只是记录，不能拿它当"有 cookie"的证据）。
     for (const a of getState().accounts) {

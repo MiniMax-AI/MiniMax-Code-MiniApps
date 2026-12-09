@@ -26,6 +26,7 @@ const EXPOSE = `
   fetchCart: typeof fetchCart === 'function' ? fetchCart : undefined,
   pruneCartPicked: typeof pruneCartPicked === 'function' ? pruneCartPicked : undefined,
   ensureSameCatalogLiveAccount: typeof ensureSameCatalogLiveAccount === 'function' ? ensureSameCatalogLiveAccount : undefined,
+  aiSelectedModel: typeof aiSelectedModel === 'function' ? aiSelectedModel : undefined,
 };
 `;
 

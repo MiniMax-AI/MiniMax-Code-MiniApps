@@ -713,6 +713,7 @@
                 <div class="follow-tabs" role="tablist">
                   <button class="follow-tab active" data-tab="replies" type="button" role="tab">关键词自动回复</button>
                   <button class="follow-tab" data-tab="field" type="button" role="tab">定时场控</button>
+                  <button class="follow-tab" data-tab="ai" type="button" role="tab">AI 自动回复</button>
                 </div>
 
                 <div id="follow-tab-replies" class="follow-tabpanel">
@@ -772,6 +773,43 @@
                     <div class="rot-cell span-2"><span class="rot-k">暂停原因 / 进度</span><span id="field-resume" class="rot-v">—</span></div>
                   </div>
                   <p class="small muted">运行日志（时间 / 文案 / 状态）见左侧「运行日志」页。</p>
+                </div>
+
+                <div id="follow-tab-ai" class="follow-tabpanel hidden">
+                  <p class="small muted">使用 MiniMax Code 当前内置订阅模型（无需外部 API Key）。弹幕未命中关键词固定回复时交由 AI 处理；关闭「自动发送」时 AI 只生成候选，需逐条确认。</p>
+                  <p class="small muted">开启后，未命中关键词的弹幕文本与观众昵称会连同提示词发送给宿主内置模型生成回复；本机其他内容不会发送。不需要时可点「停止 AI 回复」。</p>
+                  <div class="row gap wrap actions">
+                    <button id="btn-ai-start" class="btn primary" type="button">开启 AI 回复</button>
+                    <button id="btn-ai-stop" class="btn danger-ghost" type="button">停止 AI 回复</button>
+                    <span id="ai-state" class="pill pill-wait">未启用</span>
+                  </div>
+                  <p id="ai-bind-state" class="small muted">未绑定账号：先选择账号并开启弹幕监听（或探测直播间），再点「开启 AI 回复」</p>
+                  <p id="ai-note" class="note hidden" role="status"></p>
+                  <div class="row gap wrap actions">
+                    <label class="field-label"><input id="ai-auto" type="checkbox" /> 自动发送（不确认直接发）</label>
+                    <label class="field-label" for="ai-rate">每分钟上限（1–30）</label>
+                    <input id="ai-rate" class="input narrow" type="number" min="1" max="30" step="1" value="6" />
+                  </div>
+                  <label class="small muted" for="ai-prompt">提示词（留空使用内置快手主播助理默认提示词）</label>
+                  <textarea id="ai-prompt" class="textarea" rows="3" placeholder="留空使用内置默认主播助理提示词"></textarea>
+                  <div class="row gap wrap actions">
+                    <input id="ai-trigger" class="input grow" type="text" placeholder="触发关键词（逗号分隔，留空=全部）" autocomplete="off" />
+                    <input id="ai-exclude" class="input grow" type="text" placeholder="排除关键词（逗号分隔，优先于触发词）" autocomplete="off" />
+                  </div>
+                  <div class="row gap wrap actions">
+                    <label class="field-label" for="ai-model">模型</label>
+                    <select id="ai-model" class="select"><option value="">Host 默认</option></select>
+                    <button id="btn-ai-models" class="btn ghost" type="button">读取可用模型</button>
+                    <button id="btn-ai-save" class="btn ghost" type="button">保存配置</button>
+                  </div>
+                  <p id="ai-model-state" class="small muted">当前生效模型：Host 默认</p>
+                  <div class="live-box">
+                    <div class="live-box-head">
+                      <strong>待确认候选与统计</strong>
+                      <span id="ai-stats" class="muted small">生成 0 · 已发 0 · 失败 0 · 跳过 0 · 待确认 0</span>
+                    </div>
+                    <ul id="ai-pending" class="result-list"><li class="muted">暂无待确认候选。关闭「自动发送」时，AI 生成的回复会出现在这里等待确认。</li></ul>
+                  </div>
                 </div>
               </div>
             </div>
