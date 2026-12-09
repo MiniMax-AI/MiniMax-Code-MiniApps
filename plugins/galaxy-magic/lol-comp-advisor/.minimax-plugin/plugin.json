@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "name": "lol-comp-advisor",
+  "displayName": "LOL 阵容推荐助手",
+  "version": "1.0.0",
+  "description": "英雄联盟国服选人（BP）阶段的阵容板：实时推荐 pick 与 ban、提示阵容缺口，并可与本机客户端自动同步选人进度。",
+  "author": "galaxy-magic",
+  "icon": "icon.png",
+  "category": "Other",
+  "exampleQueries": [
+    "打开英雄联盟阵容推荐助手",
+    "敌方选了塔隆和锤石，我该选什么英雄？"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
