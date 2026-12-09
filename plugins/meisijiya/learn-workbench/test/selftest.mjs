@@ -17,7 +17,7 @@ import {
 import { resetCourses, resetWorkspace } from '../miniapp/node/clean.mjs';
 import { resolveInside } from '../miniapp/node/fsx.mjs';
 import { classify, canWrite, STATE_RELS } from '../miniapp/node/policy.mjs';
-import { lessonFollowUpRule, noteFileName } from '../miniapp/node/prompts.mjs';
+import { buildContextPacket, lessonFollowUpRule, noteFileName } from '../miniapp/node/prompts.mjs';
 import { noteTemplateById, NOTE_TEMPLATES } from '../miniapp/node/note-templates.mjs';
 
 let checks = 0;
@@ -71,6 +71,43 @@ await check('lessonFollowUpRule: 只答疑不动文件，点名才改本课，�
   assert.match(rule, /不要动文件/, '没有禁止纯答疑时改文件');
   assert.match(rule, /让用户点课程页的「重新生成」/, '没把整节重写交回按钮');
   assert.match(rule, /不改课纲/, '没有课纲边界');
+});
+
+await check('buildContextPacket: 「待第 N 课」只进目标课的交接段', () => {
+  const curriculum = {
+    modules: [
+      {
+        title: 'M',
+        lessons: [
+          { no: 1, title: '一', status: 'done' },
+          { no: 2, title: '二', status: 'active' },
+          { no: 3, title: '三', status: 'planned' },
+        ],
+      },
+    ],
+  };
+  const packet = buildContextPacket({
+    workspace: { name: 'W', root: 'R', mission: '# 使命' },
+    curriculum,
+    lesson: { no: 2, title: '二', objective: 'o', minutes: 20 },
+    records: [
+      { title: '路由分发', excerpt: '看懂了 app.route。' },
+      { title: '待第 2 课：补 inner_id', excerpt: 'inner_id 的来历留给第 2 课。' },
+      { title: '待第 3 课：补 GT 回写', excerpt: '文本回写留给第 3 课。' },
+    ],
+    mainSession: null,
+  });
+  assert.match(packet, /前序课程留给本课的交接/);
+  assert.match(packet, /inner_id 的来历留给第 2 课/);
+  assert.match(packet, /路由分发/, '普通学习记录被交接筛选吃掉了');
+  assert.doesNotMatch(packet, /待第 3 课/, '别的课的交接泄漏进了本课种子');
+});
+
+await check('源级守卫：新开追问带上本课目标', () => {
+  const agent = readFileSync(new URL('../miniapp/node/agent.mjs', import.meta.url), 'utf8');
+  const at = agent.indexOf('追问续接会话');
+  assert.ok(at > 0, '找不到续接 prompt');
+  assert.match(agent.slice(at, at + 900), /目标：\$\{lesson\.objective/, '续接 prompt 丢掉了本课目标');
 });
 
 await check('源级守卫：追问轮带规则层，文件没变不刷新课纲', () => {
@@ -334,6 +371,29 @@ await check('loadSnapshot: 学习记录文件出现在 records 里', async () =>
   assert.equal(snap.records.length, 1);
   assert.equal(snap.records[0].title, '路由');
   assert.equal(snap.records[0].rel, 'learning-records/0001-路由.md');
+});
+
+await check('loadSnapshot: 记录上限放开到 200 条、摘要 600 字，交接不会掉', async () => {
+  const root = tempRoot();
+  writeJson(root, STATE_RELS.meta, { schemaVersion: 1, topic: 'T' });
+  writeFileSync(path.join(root, 'MISSION.md'), '# Mission: T\n\n## Why\n为了让交接活下来。\n', 'utf8');
+  mkdirSync(path.join(root, 'learning-records'), { recursive: true });
+  for (let i = 1; i <= 45; i += 1) {
+    const body = `# 待第 ${i} 课：记录 ${i}\n\n${'长'.repeat(400)}\n`;
+    writeFileSync(path.join(root, 'learning-records', `${String(i).padStart(4, '0')}-r.md`), body, 'utf8');
+  }
+  const snap = await loadSnapshot({ id: 'ws_test', root, name: 'T' });
+  assert.equal(snap.records.length, 45, '40 条上限回来了，后写的交接会丢');
+  assert.ok(snap.records[0].excerpt.length > 220, '摘要又被截回 220 字');
+  // 第 45 条正好是旧上限之外的那条：它必须真的进得了目标课的种子。
+  const packet = buildContextPacket({
+    workspace: { name: 'T', root, mission: '' },
+    curriculum: { modules: [{ title: 'M', lessons: [{ no: 45, title: '末课', status: 'planned' }] }] },
+    lesson: { no: 45, title: '末课', objective: 'o', minutes: 20 },
+    records: snap.records,
+    mainSession: null,
+  });
+  assert.match(packet, /待第 45 课：记录 45/, '第 40 条之后的交接仍然进不了上下文包');
 });
 
 process.stdout.write(`\n${checks} checks passed\n`);

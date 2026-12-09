@@ -39,6 +39,24 @@ export function noteFileName(title, date = new Date()) {
   return `${dir}/${stamp}-${slug}-${clock}.md`;
 }
 
+/** A record titled 「待第 N 课：…」 is a handoff for lesson N, not a study note. */
+const HANDOFF_TITLE = /^待\s*第\s*(\d+)\s*课\s*[：:]/;
+
+/**
+ * Handoffs are pulled out before the six-record cut: the target lesson must read
+ * every one of them, however many lessons ran after the handoff was written.
+ */
+function splitHandoffs(records, lessonNo) {
+  const handoffs = [];
+  const rest = [];
+  for (const record of records ?? []) {
+    const match = String(record.title ?? '').match(HANDOFF_TITLE);
+    if (!match) rest.push(record);
+    else if (Number(match[1]) === Number(lessonNo)) handoffs.push(record);
+  }
+  return { handoffs, rest };
+}
+
 export function buildContextPacket({ workspace, curriculum, lesson, records, mainSession }) {
   const lessons = allLessons(curriculum);
   const outline = curriculum.modules
@@ -50,7 +68,15 @@ export function buildContextPacket({ workspace, curriculum, lesson, records, mai
     })
     .join('\n');
 
-  const doneRecords = records
+  const { handoffs, rest } = splitHandoffs(records, lesson.no);
+  const handoffLines = handoffs
+    .map((record) => {
+      const summary = clip(record.excerpt ?? '', 400).replace(/\s+/g, ' ');
+      return `- ${record.title}${summary ? `：${summary}` : ''}`;
+    })
+    .join('\n');
+
+  const doneRecords = rest
     .slice(0, 6)
     .map((record) => {
       const summary = clip(record.excerpt ?? '', 160).replace(/\s+/g, ' ');
@@ -74,6 +100,9 @@ export function buildContextPacket({ workspace, curriculum, lesson, records, mai
       700,
     )}`,
     `【课纲】\n${clip(outline, 1200)}`,
+    handoffLines
+      ? `【前序课程留给本课的交接】\n这些是前面的课程明确留给本课补的内容，课内要讲清楚，不要只提一句：\n${clip(handoffLines, 1600)}`
+      : '',
     doneRecords ? `【已完成课程的学习记录】\n${clip(doneRecords, 900)}` : '',
     decisions ? `【主会话最近结论】\n${clip(decisions, 700)}` : '',
   ]
@@ -154,6 +183,7 @@ const LESSON_WRITING_RULES = `写作要求：
 - 一个自包含 HTML：用 <link rel="stylesheet" href="../${COURSE_CSS_REL}"> 复用共享样式，必要时少量内联样式。
 - 只教一个点，用户 20 分钟内能读完并做完练习。
 - 自包含：不假设读者读过上一课；需要前置知识时，用 1–2 句回顾并链接到对应课程。
+- 交接：本课刻意不讲、属于后续某课的内容，课内留一句「细节见第 N 课」并链到那节课，同时写一条标题为「待第 N 课：要补什么」的学习记录：目标课还没生成时，它开场就会读到；已经生成的，要让用户去那一课点「新开追问」，否则那条记录没人读。本课需要的前置知识不许推给别人，课内补 1–2 句回顾。
 - 先给知识（来源以 RESOURCES.md 为准，不够就用 web 搜索补，并保持可信），再给互动练习。
 - 至少 2 个检索练习：单选、四个选项长度尽量一致、点选后立即显示对错与原因（原生 JS 即可）。
 - 每个事实性论断附近给来源链接；结尾列「主要来源」。
@@ -173,7 +203,8 @@ export function lessonFollowUpRule({ title, target }) {
 - 只解释：先在会话里把问题讲清楚，不要动文件。解释中发现课件确实讲漏或讲错，末尾用一句问用户要不要把这段改进课件。
 - 用户指出错误、说讲得不清楚、例子或练习不对，或明确要求改：直接改 ${target}，只动有问题的地方，不要另写一份替代讲稿；改完用一句说明改了哪几处。
 - 要整节重写时，让用户点课程页的「重新生成」。
-- 不改课纲、标题、目标与时长，不改其他课。问题出在别的课或课纲上时，说明该去哪一课或主会话改，不要自己动手；越界写入会被拒绝或还原。`;
+- 属于别课的内容：别硬塞进这一课。课内留一句「细节见第 N 课」并链过去，再写一条标题为「待第 N 课：要补什么」的学习记录。目标课还没生成时它开场会读到；已经生成的（包括更早的课），提醒用户去那一课点「新开追问」，否则记录不会被读到。
+- 不改课纲、标题、目标与时长，也不改其他课的文件。问题出在别的课或课纲上时，说明该去哪一课或主会话改，并用一条「待第 N 课」记录把问题记下来，不要直接改那一课；越界写入会被拒绝或还原。`;
 }
 
 export function lessonSeedPrompt({ workspace, rulesPath, lesson, target, contextPacket }) {

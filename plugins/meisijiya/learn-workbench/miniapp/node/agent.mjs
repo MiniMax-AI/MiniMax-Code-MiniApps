@@ -1089,6 +1089,7 @@ export function createAgentService({ context, emit, onCurriculumImported }) {
       `工作台：${ws.root}`,
       `规则（先读）：${contractPath(ws.root)}`,
       `本课文件：${path.join(ws.root, target)}（已存在，不要整节重写；用户指出问题时就地改，其余只回答追问。）`,
+      `目标：${lesson.objective || '（课纲未写目标，按标题把握）'}`,
       lastReply ? `上一次会话的结论摘要：\n${lastReply.slice(0, 1500)}` : '',
       packet ? `— 本课上下文 —\n${packet}\n— 上下文结束 —` : '',
       '用户即将继续追问这一课。先用一句话确认你已接手这一课的上下文（不超过 40 字），不要重复课程内容，也不要生成新课件。',

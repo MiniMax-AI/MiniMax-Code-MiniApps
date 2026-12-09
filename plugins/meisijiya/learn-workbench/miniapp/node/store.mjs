@@ -788,7 +788,9 @@ async function listRecords(root) {
   const files = await listFiles(root, { extensions: ['.md'], max: 200 });
   const records = files.filter((rel) => classify(rel).id === 'records');
   const out = [];
-  for (const rel of records.slice(0, 40)) {
+  // 200 matches listFiles' own cap: a handoff written late in a long course must
+  // still reach its lesson, and 40 silently dropped everything past the cut.
+  for (const rel of records.slice(0, 200)) {
     const body = await readText(resolveInside(root, rel), '');
     const firstLine = body.split('\n').find((line) => line.startsWith('# '));
     const title = firstLine?.slice(2).trim() || path.basename(rel, '.md');
@@ -796,7 +798,8 @@ async function listRecords(root) {
       .split('\n')
       .filter((line) => line.trim() && !line.startsWith('#'))
       .join(' ')
-      .slice(0, 220);
+      // Handoffs need the detail; each consumer clips down again (160 / 400).
+      .slice(0, 600);
     out.push({ rel, title, excerpt });
   }
   return out;
