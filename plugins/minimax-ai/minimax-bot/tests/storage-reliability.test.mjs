@@ -229,6 +229,67 @@ test('a refused schedule delete does not undo another change made while the save
   assert.equal(store.state.schedules.some((item) => item.id === other.id), true,
     'the other change is kept');
 });
+test('a concurrent schedule delete waits for the first write and retries a refused delete', async (t) => {
+  const { store } = await fixture(t);
+  const { Team } = await import('../miniapp/node/team.mjs');
+  const team = new Team({ store, memory: undefined, engine: { cancelBot() {}, cancelChat() {} }, broadcast() {} });
+  const bot = store.state.bots[0];
+  const schedule = await team.saveSchedule({ botId: bot.id, prompt: 'Delete me once', kind: 'daily', time: '09:00' });
+  await store.writeChain;
+
+  const realSave = store.save.bind(store);
+  let saveCalls = 0;
+  let rejectFirst;
+  let firstStarted;
+  const started = new Promise((resolve) => { firstStarted = resolve; });
+  store.save = () => {
+    saveCalls += 1;
+    if (saveCalls === 1) {
+      firstStarted();
+      return new Promise((resolve, reject) => { rejectFirst = reject; });
+    }
+    return realSave();
+  };
+  t.after(() => { store.save = realSave; });
+
+  const first = team.deleteSchedule(schedule.id);
+  const firstResult = first.then(() => null, (error) => error);
+  await started;
+
+  let secondSettled = false;
+  const second = team.deleteScheduleFor(undefined, schedule.id).then(
+    (value) => { secondSettled = true; return value; },
+    (error) => { secondSettled = true; throw error; },
+  );
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(secondSettled, false,
+    'the second delete must wait for the first write instead of reporting success');
+
+  rejectFirst(unavailable());
+  assert.equal((await firstResult)?.code, 'EIO');
+
+  // The first write restored the schedule, so the waiting delete now performs its own write.
+  const removed = await second;
+  assert.equal(removed.id, schedule.id);
+  assert.equal(saveCalls, 2);
+  assert.equal(store.state.schedules.some((item) => item.id === schedule.id), false);
+});
+
+test('a schedule delete releases its slot so a later delete still reports not found', async (t) => {
+  const { store } = await fixture(t);
+  const { Team } = await import('../miniapp/node/team.mjs');
+  const team = new Team({ store, memory: undefined, engine: { cancelBot() {}, cancelChat() {} }, broadcast() {} });
+  const bot = store.state.bots[0];
+  const schedule = await team.saveSchedule({ botId: bot.id, prompt: 'Delete me twice', kind: 'daily', time: '09:00' });
+  await store.writeChain;
+
+  await team.deleteSchedule(schedule.id);
+  assert.equal(team.scheduleDeletes.size, 0, 'the wait slot is released once the write settles');
+
+  await assert.rejects(() => team.deleteScheduleFor(undefined, schedule.id), { code: 'not_found' },
+    'a delete that already landed reports not found instead of waiting forever');
+});
+
 test('legacy sequence migration preserves text/tool order and stable cursors across restarts', async (t) => {
   const { dir, store, chat } = await fixture(t);
   const parts = [{ type: 'text', text: 'The current conclusion: ' }, { type: 'tool', name: 'build', state: 'ok' }, { type: 'text', text: 'The current conclusion: publish after the build passes.' }];
