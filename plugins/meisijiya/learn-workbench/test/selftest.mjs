@@ -379,7 +379,8 @@ await check('loadSnapshot: 记录上限放开到 200 条、摘要 600 字，交�
   writeFileSync(path.join(root, 'MISSION.md'), '# Mission: T\n\n## Why\n为了让交接活下来。\n', 'utf8');
   mkdirSync(path.join(root, 'learning-records'), { recursive: true });
   for (let i = 1; i <= 45; i += 1) {
-    const body = `# 待第 ${i} 课：记录 ${i}\n\n${'长'.repeat(400)}\n`;
+    // 第 45 条的标记放在 400 字之后：两个上限任何一个回退，它都会消失。
+    const body = `# 待第 ${i} 课：记录 ${i}\n\n${'长'.repeat(450)}${i === 45 ? 'TAIL45' : ''}\n`;
     writeFileSync(path.join(root, 'learning-records', `${String(i).padStart(4, '0')}-r.md`), body, 'utf8');
   }
   const snap = await loadSnapshot({ id: 'ws_test', root, name: 'T' });
@@ -394,6 +395,7 @@ await check('loadSnapshot: 记录上限放开到 200 条、摘要 600 字，交�
     mainSession: null,
   });
   assert.match(packet, /待第 45 课：记录 45/, '第 40 条之后的交接仍然进不了上下文包');
+  assert.match(packet, /TAIL45/, '交接段仍把 400 字之后的细节切掉了');
 });
 
 process.stdout.write(`\n${checks} checks passed\n`);

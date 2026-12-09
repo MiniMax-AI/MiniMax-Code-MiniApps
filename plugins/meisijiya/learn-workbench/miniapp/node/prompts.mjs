@@ -71,7 +71,7 @@ export function buildContextPacket({ workspace, curriculum, lesson, records, mai
   const { handoffs, rest } = splitHandoffs(records, lesson.no);
   const handoffLines = handoffs
     .map((record) => {
-      const summary = clip(record.excerpt ?? '', 400).replace(/\s+/g, ' ');
+      const summary = clip(record.excerpt ?? '', 600).replace(/\s+/g, ' ');
       return `- ${record.title}${summary ? `：${summary}` : ''}`;
     })
     .join('\n');
@@ -203,7 +203,7 @@ export function lessonFollowUpRule({ title, target }) {
 - 只解释：先在会话里把问题讲清楚，不要动文件。解释中发现课件确实讲漏或讲错，末尾用一句问用户要不要把这段改进课件。
 - 用户指出错误、说讲得不清楚、例子或练习不对，或明确要求改：直接改 ${target}，只动有问题的地方，不要另写一份替代讲稿；改完用一句说明改了哪几处。
 - 要整节重写时，让用户点课程页的「重新生成」。
-- 属于别课的内容：别硬塞进这一课。课内留一句「细节见第 N 课」并链过去，再写一条标题为「待第 N 课：要补什么」的学习记录。目标课还没生成时它开场会读到；已经生成的（包括更早的课），提醒用户去那一课点「新开追问」，否则记录不会被读到。
+- 属于别课的内容：别硬塞进这一课。课内留一句「细节见第 N 课」并链过去，再写一条标题为「待第 N 课：要补什么」的学习记录。判断目标课生成没有，看课纲里那一课的 file 字段、再确认那个文件在不在，别拿「有会话」当依据：没生成，它开场就会读到；已生成（包括更早的课），提醒用户去那一课点「新开追问」，否则记录不会被读到。
 - 不改课纲、标题、目标与时长，也不改其他课的文件。问题出在别的课或课纲上时，说明该去哪一课或主会话改，并用一条「待第 N 课」记录把问题记下来，不要直接改那一课；越界写入会被拒绝或还原。`;
 }
 
