@@ -15,7 +15,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { artifactPaths, rulesPath, workbenchPaths } from './policy.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const skip = new Set(['policy.mjs', 'check-paths.mjs']);
+// The Host may flatten the package next to its test files, and a test embeds
+// path literals on purpose, so it is not a module that drifted.
+const skip = new Set(['policy.mjs', 'check-paths.mjs', 'selftest.mjs']);
 const forbidden = [/\.workbench/, /lessons\//, /notes\//, /reference\//, /learning-records\//, /assets\//, /teach\.md/];
 
 export function checkPaths() {

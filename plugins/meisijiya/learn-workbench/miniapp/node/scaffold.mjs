@@ -74,9 +74,18 @@ ${boundaryLines()}
 - 条形图：<div class="bars"><div class="bar-row"><span class="bar-label">A</span><span class="bar-track"><i style="--v:72%"></i></span><span class="bar-value">72%</span></div></div>
 - 公式：<div class="formula">P(A|B) = P(B|A)P(A)/P(B)</div>
 - 清单：<ul class="checklist"><li>检查项</li></ul>
+- 折叠：<details class="reveal"><summary>先想一想：问题</summary><p>答案与解析</p></details>
+- 翻转卡：<div class="flip-cards"><div class="flip"><div class="face front"><b>术语</b>一句话提示</div><div class="face back">定义与一个例子</div></div></div>
 - SVG 图示：<figure class="figure diagram"><svg viewBox="0 0 640 320" role="img">…</svg><figcaption>图注</figcaption></figure>
 
 宽表放进 sheet-wrap，SVG 放进 diagram；窄屏优先纵向排列。不要把两个宽块并排塞进 .grid-2。
+
+代码块自动带「复制」按钮；清单点一下就能勾选并显示进度；翻转卡点击翻面。这三处状态由工作台记住，不要另写脚本，也不要再包一层按钮。
+
+## 课纲
+
+- 常规生成或微调：只改要改的课，保留其他课程的标题——工作台按标题把每节课绑到它自己的分支会话。
+- 用户要求「重写课纲」时：在 ${STATE_RELS.curriculum} 顶层写 "restart": true，再按新方向整份重写。工作台据此清掉旧课程文件、旧学习记录、旧批注和旧的课程会话，让用户从第 1 课重新开始。没有这个字段，就只会按标题合并、保留旧进度。
 
 ## 文档格式
 
@@ -767,6 +776,46 @@ mark.wb-hl {
 .diagram .box { fill: var(--surface); stroke: var(--line); }
 .diagram .muted { fill: var(--muted); }
 .diagram .line { stroke: var(--muted); fill: none; }
+.checklist li { cursor: pointer; }
+.checklist li.wb-done { color: var(--muted); text-decoration: line-through; }
+.checklist li.wb-done::before { background: var(--ok); border-color: var(--ok); }
+.wb-check-count { margin: -1em 0 1.4em; font-family: ui-sans-serif, system-ui, "PingFang SC", sans-serif; font-size: 12px; color: var(--muted); }
+.wb-check-count.all { color: var(--ok); }
+.flip-cards {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  margin: 1.6em 0;
+  font-family: ui-sans-serif, system-ui, "PingFang SC", sans-serif;
+}
+.flip { perspective: 900px; cursor: pointer; border-radius: 10px; outline: none; }
+.flip:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+.flip .face {
+  min-height: 118px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  font-size: 14px;
+  line-height: 1.6;
+}
+.flip .back { display: none; background: color-mix(in srgb, var(--accent) 7%, transparent); border-color: var(--accent); }
+.flip.wb-flipped .front { display: none; }
+.flip.wb-flipped .back { display: flex; }
+details.reveal {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  padding: 8px 12px;
+  margin: 1.3em 0;
+  font-family: ui-sans-serif, system-ui, "PingFang SC", sans-serif;
+}
+details.reveal > summary { cursor: pointer; font-weight: 600; }
+details.reveal[open] > summary { margin-bottom: 6px; }
 @media (max-width: 640px) {
   .compare,
   .grid-2,
@@ -780,7 +829,7 @@ mark.wb-hl {
 }
 @media print {
   body { background: #fff; color: #000; font-size: 12pt; }
-  .quiz button, .ask-teacher { display: none; }
+  .quiz button, .ask-teacher, .wb-copy, .wb-check-count { display: none; }
   .flash .a { display: block; }
   a { color: #000; }
 }

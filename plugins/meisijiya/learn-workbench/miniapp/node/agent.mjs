@@ -17,18 +17,24 @@ import {
   nodeWriteCursor,
   normalizeTags,
   nodeWritesAfter,
+  curriculumChanged,
+  EMPTY_CURRICULUM,
   readCurriculumBackup,
   readMeta,
+  readRawCurriculum,
+  wantsRewrite,
   readMission,
   readTeacher,
   reconcileWorkspaceFiles,
   registerWorkspace,
   saveSession,
   sessionSummary,
+  trimLastTurn,
   writeContextFile,
   writeMeta,
 } from './store.mjs';
 import { readText, resolveInside, writeText } from './fsx.mjs';
+import { resetCourses } from './clean.mjs';
 import {
   canWrite,
   classify,
@@ -44,6 +50,7 @@ import {
   buildContextPacket,
   curriculumPrompt,
   lessonFileName,
+  lessonFollowUpRule,
   lessonRewritePrompt,
   lessonSeedPrompt,
   mainSeedPrompt,
@@ -56,6 +63,19 @@ const ASK_TIMEOUT_MS = 5 * 60 * 1000;
 /** Fixed resume prompt; the original task is already in the session context. */
 const CONTINUE_PROMPT =
   '继续上一条用户消息对应的任务，从断点接着做。不要回到更早的任务，也不要重做已经完成的部分；涉及文件时先检查当前文件，再补上缺失内容；完成后按原要求自检。';
+
+/**
+ * The boundary a lesson branch needs on every follow-up turn. Without it the
+ * session only has the seed prompt in context, so the same question is answered
+ * in the chat once and rewritten into the file the next time.
+ */
+function lessonRuleFor(ws, session) {
+  if (session.kind !== 'lesson' || !session.targetFile) return '';
+  return lessonFollowUpRule({
+    title: session.title,
+    target: path.join(ws.root, session.targetFile),
+  });
+}
 
 function continuePromptFor(session) {
   const last = [...(session.messages || [])]
@@ -665,7 +685,35 @@ export function createAgentService({ context, emit, onCurriculumImported }) {
       // The Agent rewrites curriculum.json from scratch; merge it onto the
       // pre-turn snapshot so lesson sessions, files and status survive.
       const backup = await readCurriculumBackup(ws.root);
-      const imported = await importCurriculum(ws.root, meta, backup ? { previous: backup } : {});
+      // A rewrite starts over even when the Agent chose to keep old titles: the
+      // user's wording is the explicit choice, and the Agent rewriting the file
+      // is what proves it actually did the work instead of only asking back.
+      const raw = await readRawCurriculum(ws.root);
+      const asked =
+        wantsRewrite(
+          [...(session.messages || [])].reverse().find((message) => message.role === 'user')?.text,
+        ) && curriculumChanged(raw, backup);
+      const forceRestart = raw?.restart === true || asked;
+      const imported = await importCurriculum(
+        ws.root,
+        meta,
+        forceRestart ? { previous: EMPTY_CURRICULUM } : backup ? { previous: backup } : {},
+      );
+      if (forceRestart || imported.restarted) {
+        // The app's 「重写课纲」 or a main-session rewrite that wrote
+        // "restart": true: the new syllabus owns the workspace, so nothing from
+        // the old course environment may survive beside it.
+        const reset = await resetCourses(ws.root);
+        session.messages.push(
+          makeMessage(
+            'system',
+            `课纲已重写：旧课程、学习记录、批注与 ${reset.sessions} 个课程会话已重置，从第 1 课重新开始。`,
+            { kind: 'policy' },
+          ),
+        );
+        await saveSession(ws.root, session);
+        emit(ws.id, { t: 'session', sessionId: session.id, session: summary(session) });
+      }
       if (imported.curriculum.modules.length && onCurriculumImported) {
         onCurriculumImported(ws);
       }
@@ -698,14 +746,25 @@ export function createAgentService({ context, emit, onCurriculumImported }) {
         emit(ws.id, { t: 'session', sessionId: session.id, session: summary(session) });
         return;
       }
-      await mutateCurriculum(ws.root, meta, (curriculum) => {
+      // A turn that only answered a question must not touch the curriculum: the
+      // client keys the lesson frame on updatedAt, so a bump reloads the page and
+      // drops the reading position for a file that never changed.
+      const info = await stat(resolveInside(ws.root, target)).catch(() => null);
+      const sig = info ? `${info.size}:${info.mtimeMs}` : '';
+      const untouched = Boolean(sig) && sig === session.fileSig;
+      const saved = await mutateCurriculum(ws.root, meta, (curriculum) => {
         const current = findLesson(curriculum, session.targetId);
         if (!current) return null;
+        if (untouched && current.file === target && current.sessionId === session.id) return null;
         current.file = target;
         current.sessionId = session.id;
         if (current.status === 'planned') current.status = 'active';
         return curriculum;
       });
+      if (saved) {
+        session.fileSig = sig;
+        await saveSession(ws.root, session);
+      }
       return;
     }
     if (session.kind === 'note') {
@@ -1029,7 +1088,7 @@ export function createAgentService({ context, emit, onCurriculumImported }) {
       `你是第 ${lesson.no} 课的追问续接会话（${session.title}）。`,
       `工作台：${ws.root}`,
       `规则（先读）：${contractPath(ws.root)}`,
-      `本课文件：${path.join(ws.root, target)}（已存在，不要重写整节课，只回答追问。）`,
+      `本课文件：${path.join(ws.root, target)}（已存在，不要整节重写；用户指出问题时就地改，其余只回答追问。）`,
       lastReply ? `上一次会话的结论摘要：\n${lastReply.slice(0, 1500)}` : '',
       packet ? `— 本课上下文 —\n${packet}\n— 上下文结束 —` : '',
       '用户即将继续追问这一课。先用一句话确认你已接手这一课的上下文（不超过 40 字），不要重复课程内容，也不要生成新课件。',
@@ -1050,7 +1109,10 @@ export function createAgentService({ context, emit, onCurriculumImported }) {
       throw error;
     }
     session.root = ws.root;
-    return runTurn({ ws, session, prompt: String(text ?? '').trim() });
+    const prompt = String(text ?? '').trim();
+    // The transcript keeps the user's own words; only the Host sees the rule.
+    const rule = lessonRuleFor(ws, session);
+    return runTurn({ ws, session, prompt, ...(rule ? { hostPrompt: `${prompt}\n\n${rule}` } : {}) });
   }
 
   async function answer(ws, sessionId, requestId, answers) {
@@ -1134,10 +1196,16 @@ export function createAgentService({ context, emit, onCurriculumImported }) {
     // A chat question is resumed as itself, not as a meta "continue the task"
     // instruction: the latter makes a lesson session go back and edit its file.
     if (last && last.text && !isTask) {
+      // A lesson follow-up is resumed under the same boundary as a fresh one:
+      // the old text said "never touch the file", which made 「继续」 the one
+      // path that could not fix a mistake the user had already reported.
+      const rule = lessonRuleFor(ws, session);
       session.messages.push(
         makeMessage(
           'system',
-          '这是一次聊天追问的继续，不是课程生成任务。只回答最后一条用户消息；除非它明确要求，否则不要修改任何课程文件。',
+          rule
+            ? '这是同一课追问的继续，不是课程生成任务。'
+            : '这是一次聊天追问的继续，不是课程生成任务。只回答最后一条用户消息；除非它明确要求，否则不要修改任何课程文件。',
           { kind: 'policy' },
         ),
       );
@@ -1146,7 +1214,7 @@ export function createAgentService({ context, emit, onCurriculumImported }) {
         ws,
         session,
         prompt: last.text,
-        hostPrompt: last.text,
+        hostPrompt: rule ? `${last.text}\n\n${rule}` : last.text,
         promptKind: 'continue',
       });
     } else {
@@ -1297,7 +1365,41 @@ export function createAgentService({ context, emit, onCurriculumImported }) {
     return { noteId: id, sessionId: sid, path: target };
   }
 
-  async function curriculumTurn(ws) {
+  /**
+   * 撤回: drop the last user turn from this session so the Agent no longer has
+   * it in context. Files the turn already wrote are not restored — that is what
+   * 「重新生成」 or 清理 is for.
+   */
+  async function undoTurn(ws, sessionId) {
+    const session = await getSession(ws.root, sessionId);
+    if (!session) {
+      const error = new Error('session_not_found');
+      error.code = 'NOT_FOUND';
+      throw error;
+    }
+    if (session.running) {
+      const error = new Error('session_busy');
+      error.code = 'BUSY';
+      throw error;
+    }
+    const removed = trimLastTurn(session);
+    if (!removed) {
+      const lastUser = [...(session.messages || [])].reverse().find((message) => message.role === 'user');
+      const seed = Boolean(lastUser && lastUser.kind === 'seed');
+      const error = new Error(seed ? 'seed_turn' : 'nothing_to_undo');
+      error.code = seed ? 'SEED_TURN' : 'NOTHING_TO_UNDO';
+      throw error;
+    }
+    session.pending = null;
+    session.permissions = [];
+    session.interrupted = false;
+    session.updatedAt = Date.now();
+    await saveSession(ws.root, session);
+    emit(ws.id, { t: 'session', sessionId: session.id, session: summary(session) });
+    return { removed, session: summary(session) };
+  }
+
+  async function curriculumTurn(ws, { restart = false } = {}) {
     const snap = await loadSnapshot(ws);
     if (!snap.workspace.configured) {
       const error = new Error('setup_required');
@@ -1307,11 +1409,11 @@ export function createAgentService({ context, emit, onCurriculumImported }) {
     const { session } = await ensureMainSession(ws);
     const rulesPath = contractPath(ws.root);
     // runTurn backs the curriculum up before the rewrite; importCurriculum merges
-    // lesson state back from it after the turn.
+    // lesson state back from it after the turn — unless this is a rewrite.
     await runTurn({
       ws,
       session,
-      prompt: curriculumPrompt({ workspace: ws, rulesPath }),
+      prompt: curriculumPrompt({ workspace: ws, rulesPath, restart }),
       promptKind: 'task',
     });
     return { sessionId: session.id };
@@ -1344,6 +1446,7 @@ export function createAgentService({ context, emit, onCurriculumImported }) {
     continueTurn,
     cancelAll,
     startNoteJob,
+    undoTurn,
     curriculumTurn,
     abortAll,
   };

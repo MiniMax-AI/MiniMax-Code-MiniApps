@@ -316,8 +316,11 @@ function toMinutes(value) {
 export function normalizeCurriculum(raw, previous = EMPTY_CURRICULUM, topic = '') {
   const source = raw && typeof raw === 'object' ? raw : {};
   const modulesRaw = asArray(source.modules ?? source.curriculum ?? source.syllabus);
+  // A rewrite asks for a clean start: no lesson file, status or session binding
+  // from the previous curriculum may carry over.
+  const base = source.restart === true ? EMPTY_CURRICULUM : previous;
   const prevLessons = [];
-  for (const module of asArray(previous?.modules)) {
+  for (const module of asArray(base?.modules)) {
     for (const lesson of asArray(module.lessons)) prevLessons.push(lesson);
   }
   const prevById = new Map(prevLessons.map((lesson) => [lesson.id, lesson]));
@@ -448,6 +451,44 @@ export async function readCurriculumBackup(root) {
   return readJson(workbenchPaths(root).curriculumBackup, null);
 }
 
+/** The file as the Agent left it, before any merge. */
+export async function readRawCurriculum(root) {
+  return readJson(workbenchPaths(root).curriculum, null);
+}
+
+/** Cheap content fingerprint: module titles plus every lesson's title, goal and budget. */
+function curriculumFingerprint(value) {
+  return JSON.stringify(
+    asArray(value?.modules).map((module) => [
+      text(module?.title),
+      asArray(module?.lessons).map((lesson) => [
+        text(lesson?.title),
+        text(lesson?.objective),
+        Number(lesson?.minutes) || 0,
+      ]),
+    ]),
+  );
+}
+
+/** True when the Agent actually wrote a different syllabus than the pre-turn one. */
+export function curriculumChanged(next, previous) {
+  if (!next) return false;
+  if (!previous) return true;
+  return curriculumFingerprint(next) !== curriculumFingerprint(previous);
+}
+
+/**
+ * Did the user ask for a whole new syllabus? The app cannot read intent any
+ * other way, and the Agent keeping old titles is normal, so the wording the user
+ * typed is the one explicit choice we have. Negations ("不要重写课纲") are not it.
+ */
+export function wantsRewrite(text) {
+  const said = String(text ?? '').replace(/\s+/g, '');
+  if (!said) return false;
+  if (/(不要|别|不用|先不|只|别急)[^。]{0,4}(重写|重新生成|重做|换一份)/.test(said)) return false;
+  return /(重写|重新写|重做|重新生成|重新排|整份换|换一份)[^。]{0,6}课纲|课纲[^。]{0,6}(重写|重新写|重做|重新生成|重新排|整份换)/.test(said);
+}
+
 /**
  * Import the curriculum the Agent wrote to disk. `options.previous` supplies the
  * pre-rewrite snapshot so lesson sessions, files and status survive regeneration.
@@ -459,14 +500,16 @@ export async function importCurriculum(root, meta, options = {}) {
     if (!checked.value) {
       return { curriculum: { ...EMPTY_CURRICULUM, topic: meta?.topic ?? '' }, error: checked.error ?? 'missing' };
     }
-    const previous =
-      options.previous ?? (await readJson(p.curriculum, EMPTY_CURRICULUM));
+    const restarted = checked.value.restart === true;
+    const previous = restarted
+      ? EMPTY_CURRICULUM
+      : options.previous ?? (await readJson(p.curriculum, EMPTY_CURRICULUM));
     const { value, issues } = normalizeCurriculum(checked.value, previous, meta?.topic ?? '');
     if (!value.modules.length) {
-      return { curriculum: { ...previous, issues }, error: checked.error ?? 'no_modules' };
+      return { curriculum: { ...previous, issues }, error: checked.error ?? 'no_modules', restarted: false };
     }
     const saved = await writeCurriculum(root, value);
-    return { curriculum: { ...saved, issues }, error: checked.error };
+    return { curriculum: { ...saved, issues }, error: checked.error, restarted };
   });
 }
 
@@ -632,6 +675,23 @@ export async function saveSession(root, session) {
   });
 }
 
+/** Forget every lesson branch session: a rewritten syllabus starts from scratch. */
+export async function dropLessonSessions(root) {
+  return withLock(`ws:${root}`, async () => {
+    const store = await readSessions(root);
+    let dropped = 0;
+    for (const [id, session] of Object.entries(store.sessions)) {
+      if (session?.kind !== 'lesson') continue;
+      delete store.sessions[id];
+      dropped += 1;
+    }
+    if (!dropped) return 0;
+    await writeJsonAtomic(workbenchPaths(root).sessions, store);
+    markNodeWrite(root, STATE_RELS.sessions);
+    return dropped;
+  });
+}
+
 /**
  * A turn cannot survive a runtime restart: the host run is gone, so its running
  * flag would keep the composer stuck forever. Mark those sessions interrupted
@@ -665,6 +725,29 @@ export async function reconcileRunningSessions(root) {
     changed += 1;
   }
   return changed;
+}
+
+/**
+ * Drop the last user turn and everything after it ("撤回"). Pure, because the
+ * transcript is the Agent's memory: an undo that leaves half a turn behind is
+ * worse than no undo. Returns how many messages went away.
+ */
+export function trimLastTurn(session) {
+  const messages = Array.isArray(session?.messages) ? session.messages : [];
+  let at = -1;
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    if (messages[index]?.role === 'user') {
+      at = index;
+      break;
+    }
+  }
+  // The opening turn is the seed the app wrote, not something the user asked:
+  // undoing it leaves a session with no context, and for a lesson whose file
+  // already exists the 「开始这一课」 entry can never seed it again.
+  if (at < 0 || messages[at].kind === 'seed') return 0;
+  const removed = messages.length - at;
+  session.messages = messages.slice(0, at);
+  return removed;
 }
 
 /** Shared session shape for every API response and SSE event. */
@@ -786,6 +869,8 @@ export async function loadSnapshot(ws) {
       createdAt: ws.createdAt ?? 0,
       mainSessionId: meta?.mainSessionId ?? '',
       mainSeededAt: meta?.mainSeededAt ?? 0,
+      // Bumped by 重置/重写; the page uses it to drop per-page reading state.
+      resetAt: Number(meta?.resetAt) || 0,
       setupSessionId: meta?.setupSessionId ?? '',
       configured: missionInfo.ready,
     },

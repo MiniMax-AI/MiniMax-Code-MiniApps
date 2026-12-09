@@ -124,8 +124,8 @@ export function mainSeedPrompt({ workspace, rulesPath, hasMission }) {
 - 除非用户明确要求，这一轮不要生成课纲。`;
 }
 
-export function curriculumPrompt({ workspace, rulesPath }) {
-  return `任务：为这个学习工作台生成课纲。
+export function curriculumPrompt({ workspace, rulesPath, restart = false }) {
+  return `任务：为这个学习工作台${restart ? '重写' : '生成或调整'}课纲。
 
 先读：${rulesPath}、${workspace.root}\\MISSION.md、${workspace.root}\\RESOURCES.md。
 
@@ -135,11 +135,15 @@ export function curriculumPrompt({ workspace, rulesPath }) {
 - 每节课必须能单独阅读：不假设读者记得上一课；需要前置知识时，用课内回顾补上（在 objective 里点明），拆不开的两课合并成一课。
 - 课程标题用中文、动词开头（例：「用 clap 建立子命令」），不要用「第一讲」这类编号标题。
 - objective 用一句话说清这节课结束时用户能做什么（可观察）。
-- **保留已有课程的原标题**：工作台按标题把每节课绑到它自己的分支会话；改标题等于换一门课。
+- ${
+    restart
+      ? '**这一次是重写**：在 JSON 顶层写 "restart": true。工作台会清掉旧课程文件、旧学习记录、旧批注和旧的课程会话，用户从第 1 课重新开始，不要试图保留旧标题或旧进度。'
+      : '**保留已有课程的原标题**：工作台按标题把每节课绑到它自己的分支会话；改标题等于换一门课。'
+  }
 - 这一轮只写课纲，不要创建课程文件，不要写 HTML。
 
 写入 ${workbenchPaths(workspace.root).curriculum}，严格是下面这个结构（不要注释、不要多余字段）：
-{"schemaVersion":1,"modules":[{"title":"模块名","goal":"这一模块解决什么","lessons":[{"title":"课程标题","objective":"结束时能做什么","minutes":20}]}]}
+{"schemaVersion":1,${restart ? '"restart":true,' : ''}"modules":[{"title":"模块名","goal":"这一模块解决什么","lessons":[{"title":"课程标题","objective":"结束时能做什么","minutes":20}]}]}
 
 同时把人类可读版写入 ${workspace.root}\\CURRICULUM.md：每个模块一节，列出课号、标题、目标。
 
@@ -153,9 +157,24 @@ const LESSON_WRITING_RULES = `写作要求：
 - 先给知识（来源以 RESOURCES.md 为准，不够就用 web 搜索补，并保持可信），再给互动练习。
 - 至少 2 个检索练习：单选、四个选项长度尽量一致、点选后立即显示对错与原因（原生 JS 即可）。
 - 每个事实性论断附近给来源链接；结尾列「主要来源」。
-- 视觉组件：见 ${STATE_RELS.rules} 的「视觉组件」；每课按内容选 3–5 种（callout/cards/steps/compare/flow/layers/matrix/tree/timeline/sheet/slide/doc/kpis/bars/formula/checklist/diagram）。宽表放 sheet-wrap，SVG 放 diagram；窄屏优先纵向。
-- 结尾提醒：可以在这个分支会话里继续追问。
+- 视觉组件：见 ${STATE_RELS.rules} 的「视觉组件」；每课按内容选 3–5 种（callout/cards/steps/compare/flow/layers/matrix/tree/timeline/sheet/slide/doc/kpis/bars/formula/checklist/flip-cards/reveal/diagram）。宽表放 sheet-wrap，SVG 放 diagram；窄屏优先纵向。代码块自带复制按钮，清单可勾选，翻转卡与折叠块自带交互，不要为它们再写脚本。
+- 学习记录：对话里出现证据（用户讲清自己的理解、答对了课内练习、被纠正、使命变化）时，写一条 ${artifactPaths('records')[0]} 下的记录；只说「懂了」不算。课末提醒用户回到对话说出答案，那才是记录的依据。
+- 结尾提醒：可以在这个分支会话里继续追问；讲得不清楚或不对的地方，也可以直接让这一课的老师改。
 - 不要引用远程脚本或 CDN。`;
+
+/**
+ * The layer every lesson follow-up turn gets. The seed prompt alone says "write
+ * this lesson file", so a plain question could rewrite the course — or refuse to
+ * fix a mistake the user just pointed out. The transcript keeps what the user
+ * typed; this text only reaches the Host.
+ */
+export function lessonFollowUpRule({ title, target }) {
+  return `这一轮是「${title}」的追问，不是备课，也不是整节重做：
+- 只解释：先在会话里把问题讲清楚，不要动文件。解释中发现课件确实讲漏或讲错，末尾用一句问用户要不要把这段改进课件。
+- 用户指出错误、说讲得不清楚、例子或练习不对，或明确要求改：直接改 ${target}，只动有问题的地方，不要另写一份替代讲稿；改完用一句说明改了哪几处。
+- 要整节重写时，让用户点课程页的「重新生成」。
+- 不改课纲、标题、目标与时长，不改其他课。问题出在别的课或课纲上时，说明该去哪一课或主会话改，不要自己动手；越界写入会被拒绝或还原。`;
+}
 
 export function lessonSeedPrompt({ workspace, rulesPath, lesson, target, contextPacket }) {
   return `你是第 ${lesson.no} 课的课程分支会话。这节课的上下文已经由主会话打包给你，你只负责这一课。

@@ -5,7 +5,7 @@ import path from 'node:path';
 
 import { createAgentService } from './agent.mjs';
 import { checkPaths } from './check-paths.mjs';
-import { cleanKeys, cleanTargets, cleanWorkspace } from './clean.mjs';
+import { cleanKeys, cleanTargets, cleanWorkspace, resetCourses, resetWorkspace } from './clean.mjs';
 import { classify, rulesPath, STATE_RELS, WORKBENCH_DIR } from './policy.mjs';
 import { refreshCourseCss, refreshRules } from './scaffold.mjs';
 import { DEFAULT_TEACHER_ID, newTeacherId, presetById, teacherPresetsPublic } from './teacher-presets.mjs';
@@ -197,6 +197,8 @@ function errorStatus(error) {
     case 'INVALID_JSON':
     case 'HOME_NOT_ALLOWED':
     case 'DRIVE_ROOT_NOT_ALLOWED':
+    case 'NOTHING_TO_UNDO':
+    case 'SEED_TURN':
     case 'NO_LESSONS':
     case 'PATH_OUTSIDE':
     case 'INVALID_PATH':
@@ -601,6 +603,9 @@ export async function start(context) {
       if (rest === 'refresh' && request.method === 'POST') {
         const meta = await readMeta(ws.root);
         const imported = await importCurriculum(ws.root, meta ?? {});
+        // A curriculum file that asked for a rewrite is the same reset, when the
+        // turn that wrote it never got to import it.
+        if (imported.restarted) await resetCourses(ws.root);
         // Re-reading the directory re-reads the mission too: a fixed title is the
         // workspace's name, and this is the button the overview offers.
         const mission = readMission(await readText(path.join(ws.root, 'MISSION.md'), ''));
@@ -715,8 +720,25 @@ export async function start(context) {
       }
 
       if (rest === 'curriculum' && request.method === 'POST') {
-        const result = await agent.curriculumTurn(ws);
+        const body = await readBody(request).catch(() => ({}));
+        const result = await agent.curriculumTurn(ws, { restart: body?.restart === true });
         json(response, 200, result);
+        return true;
+      }
+
+      if (rest === 'reset' && request.method === 'POST') {
+        // A dry run lists what would go and touches nothing.
+        const body = await readBody(request).catch(() => ({}));
+        if (body?.dryRun === true) {
+          json(response, 200, await resetWorkspace(ws.root, { dryRun: true }));
+          return true;
+        }
+        // Running turns would write the environment back while it is deleted.
+        await agent.cancelAll(ws);
+        const meta = await readMeta(ws.root);
+        const result = await resetWorkspace(ws.root);
+        emit(ws.id, { t: 'state' });
+        json(response, 200, { ...result, topic: meta?.topic ?? '' });
         return true;
       }
 
@@ -763,7 +785,7 @@ export async function start(context) {
         }
       }
 
-      const sessionMatch = rest.match(/^sessions\/([^/]+)(?:\/(send|reply|answer|cancel|continue|model))?$/);
+      const sessionMatch = rest.match(/^sessions\/([^/]+)(?:\/(send|reply|answer|cancel|continue|model|undo))?$/);
       if (sessionMatch) {
         const sessionId = decodeParam(sessionMatch[1]);
         const action = sessionMatch[2] ?? '';
@@ -803,6 +825,12 @@ export async function start(context) {
         }
         if (action === 'cancel' && request.method === 'POST') {
           json(response, 200, { ok: agent.cancel(ws, sessionId) });
+          return true;
+        }
+        if (action === 'undo' && request.method === 'POST') {
+          const result = await agent.undoTurn(ws, sessionId);
+          emit(ws.id, { t: 'state' });
+          json(response, 200, result);
           return true;
         }
         if (action === 'continue' && request.method === 'POST') {
