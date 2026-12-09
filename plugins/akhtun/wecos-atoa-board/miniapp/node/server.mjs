@@ -492,6 +492,19 @@ export async function start(context) {
       return;
     }
 
+    if (request.method === 'GET' && route === '/logo.png') {
+      readFile(join(context.pluginRoot, 'miniapp', 'client', 'logo.png'))
+        .then((body) => {
+          response.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' });
+          response.end(body);
+        })
+        .catch(() => {
+          response.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+          response.end('not found');
+        });
+      return;
+    }
+
     if (request.method === 'GET' && (route === '/app.js' || route === '/styles.css')) {
       const file = join(context.pluginRoot, 'miniapp', 'client', route === '/app.js' ? 'app.js' : 'styles.css');
       const type = route === '/app.js' ? 'text/javascript; charset=utf-8' : 'text/css; charset=utf-8';
