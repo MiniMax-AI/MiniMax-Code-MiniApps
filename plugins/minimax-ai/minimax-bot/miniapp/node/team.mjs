@@ -676,58 +676,67 @@ export class Team {
   }
 
   /**
-   * Resolves once the delete of `id` that is currently writing to disk has finished.
-   * A delete removes the schedule from memory before it saves, so a second caller that
-   * reads the list during that window would see a schedule that is still about to come
-   * back. Every delete must wait here before it decides anything about the schedule.
+   * Runs one delete operation behind the last queued delete for `id`.
+   * A delete removes the schedule from memory before it saves, so a caller that reads
+   * the list while a delete is in flight would see a schedule that is still about to
+   * come back. The visibility check and the removal therefore run inside the same
+   * queued operation. Registering before awaiting makes this a queue rather than a set
+   * of waiters on one promise: a caller that arrives while we are still waiting chains
+   * onto us, not onto whoever we ourselves are waiting for.
    */
-  async waitForScheduleDelete(id) {
-    const pending = this.scheduleDeletes.get(id);
-    if (pending) await pending.promise;
-  }
-
-  async deleteScheduleFor(caller, id) {
-    // Wait before the visibility check: a delete that is still writing may have the
-    // schedule in memory, and if that write fails the schedule comes back. Checking
-    // first would report "not found" for a task that still exists.
-    await this.waitForScheduleDelete(id);
-    const schedule = this.visibleSchedules(caller).find((s) => s.id === id);
-    if (!schedule) throw new EngineError('not_found', t('err.scheduleNotFound', { id }));
-    await this.deleteSchedule(id);
-    return schedule;
-  }
-
-  async deleteSchedule(id) {
-    await this.waitForScheduleDelete(id);
-    // One delete per schedule at a time. The promise always resolves, even when the
-    // delete below throws: waiters only need to know the write has settled, so a
-    // refused delete does not make the next one fail before it runs.
+  enqueueScheduleDelete(id, operation) {
+    const previous = this.scheduleDeletes.get(id);
     const settled = { promise: null, resolve: null };
     settled.promise = new Promise((resolve) => { settled.resolve = resolve; });
     this.scheduleDeletes.set(id, settled);
-    try {
-      const list = this.store.state.schedules;
-      const index = list.findIndex((schedule) => schedule.id === id);
-      if (index < 0) return;
-      const schedule = list[index];
-      this.store.state.schedules = list.filter((item) => item.id !== id);
+    return (async () => {
       try {
-        await this.store.save();
-      } catch (error) {
-        // The user was told the delete failed, so the schedule has to still be there. Put back
-        // only this schedule: another caller may have changed the list while the write was in
-        // flight, and restoring the old array would throw that change away.
-        const current = this.store.state.schedules;
-        if (!current.some((item) => item.id === id)) {
-          current.splice(Math.min(index, current.length), 0, schedule);
-        }
-        throw error;
+        if (previous) await previous.promise;
+        return await operation();
       } finally {
-        this.changed();
+        // Only the tail releases the slot. An earlier delete finishing after a later
+        // one has taken its place must not clear the later one's entry. The promise
+        // always resolves so a refused delete does not fail the next queued operation.
+        if (this.scheduleDeletes.get(id) === settled) {
+          this.scheduleDeletes.delete(id);
+        }
+        settled.resolve();
       }
+    })();
+  }
+
+  deleteScheduleFor(caller, id) {
+    return this.enqueueScheduleDelete(id, async () => {
+      const schedule = this.visibleSchedules(caller).find((s) => s.id === id);
+      if (!schedule) throw new EngineError('not_found', t('err.scheduleNotFound', { id }));
+      await this.removeSchedule(id);
+      return schedule;
+    });
+  }
+
+  deleteSchedule(id) {
+    return this.enqueueScheduleDelete(id, () => this.removeSchedule(id));
+  }
+
+  async removeSchedule(id) {
+    const list = this.store.state.schedules;
+    const index = list.findIndex((schedule) => schedule.id === id);
+    if (index < 0) return;
+    const schedule = list[index];
+    this.store.state.schedules = list.filter((item) => item.id !== id);
+    try {
+      await this.store.save();
+    } catch (error) {
+      // The user was told the delete failed, so the schedule has to still be there. Put back
+      // only this schedule: another caller may have changed the list while the write was in
+      // flight, and restoring the old array would throw that change away.
+      const current = this.store.state.schedules;
+      if (!current.some((item) => item.id === id)) {
+        current.splice(Math.min(index, current.length), 0, schedule);
+      }
+      throw error;
     } finally {
-      this.scheduleDeletes.delete(id);
-      settled.resolve();
+      this.changed();
     }
   }
 

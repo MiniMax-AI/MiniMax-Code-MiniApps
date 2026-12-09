@@ -290,6 +290,69 @@ test('a schedule delete releases its slot so a later delete still reports not fo
     'a delete that already landed reports not found instead of waiting forever');
 });
 
+test('three concurrent deletes of one schedule queue behind each other', async (t) => {
+  const { store } = await fixture(t);
+  const { Team } = await import('../miniapp/node/team.mjs');
+  const team = new Team({ store, memory: undefined, engine: { cancelBot() {}, cancelChat() {} }, broadcast() {} });
+  const bot = store.state.bots[0];
+  const schedule = await team.saveSchedule({ botId: bot.id, prompt: 'Delete me three times', kind: 'daily', time: '09:00' });
+  await store.writeChain;
+
+  const realSave = store.save.bind(store);
+  const gates = [];
+  const settleOrder = [];
+  store.save = () => {
+    const n = gates.length;
+    gates[n] = {};
+    return new Promise((resolve, reject) => { gates[n].resolve = resolve; gates[n].reject = reject; });
+  };
+  t.after(() => { store.save = realSave; });
+  const ticks = () => new Promise((resolve) => setImmediate(resolve));
+
+  const deletes = ['first', 'second', 'third'].map((name) => team.deleteScheduleFor(undefined, schedule.id).then(
+    () => {
+      const result = { name, state: 'ok' };
+      settleOrder.push(result);
+      return result;
+    },
+    (error) => {
+      const result = { name, state: 'error', error };
+      settleOrder.push(result);
+      return result;
+    },
+  ));
+
+  await ticks();
+  await ticks();
+  assert.equal(gates.length, 1, 'only the first delete reaches its write while the others queue');
+  assert.equal(settleOrder.length, 0, 'the later deletes must not settle before the first write');
+
+  // The first write fails, so the schedule comes back and the queue must advance one step.
+  gates[0].reject(unavailable());
+  await deletes[0];
+  await ticks();
+  await ticks();
+  assert.equal(gates.length, 2, 'the second delete starts its own write after the first settles');
+  assert.equal(settleOrder.length, 1, 'the third delete must not settle before the second write');
+
+  gates[1].reject(unavailable());
+  await deletes[1];
+  await ticks();
+  await ticks();
+  assert.equal(gates.length, 3, 'the third delete starts its own write after the second settles');
+
+  gates[2].resolve();
+  await deletes[2];
+
+  assert.deepEqual(settleOrder.map((s) => s.name), ['first', 'second', 'third'],
+    'each delete settles only after the previous write has settled');
+  assert.deepEqual(settleOrder.map((s) => s.state), ['error', 'error', 'ok']);
+  assert.equal(settleOrder[0].error.code, 'EIO');
+  assert.equal(settleOrder[1].error.code, 'EIO');
+  assert.equal(store.state.schedules.some((item) => item.id === schedule.id), false,
+    'the third delete lands the removal');
+});
+
 test('legacy sequence migration preserves text/tool order and stable cursors across restarts', async (t) => {
   const { dir, store, chat } = await fixture(t);
   const parts = [{ type: 'text', text: 'The current conclusion: ' }, { type: 'tool', name: 'build', state: 'ok' }, { type: 'text', text: 'The current conclusion: publish after the build passes.' }];

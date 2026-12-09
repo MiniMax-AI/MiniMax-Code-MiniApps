@@ -198,9 +198,9 @@ The hand-over between two Bots of a group carried the tail of the previous reply
 ## 0.7.45 A refused schedule delete leaves the schedule where it was
 
 - Deleting a scheduled task removed it from memory before the write. If the write failed, the caller saw the failure, but the schedule was already gone from memory; the next unrelated save then wrote that absence to disk, and the task disappeared for good.
-- The delete now puts back only the schedule it removed when the write fails. It does not restore the old array, so another change made while the write was in flight is kept. The state is broadcast again after the rollback, and a later save or restart still finds the schedule.
+- The delete now puts back only the schedule it removed when the write fails. It does not restore the old array, so another change made while the write was in flight is kept. The state is broadcast again after the rollback, and in the single-delete case a later save or restart still finds the schedule.
 - The successful path is unchanged: the schedule is removed, the write lands, and the page hears the change.
-- Two deletes of the same task now run one after the other rather than at the same time. A delete takes the task out of memory before it writes, so a second delete arriving in that window used to be told the task was already gone — even though the first write was still in flight and the task would still be there if that write then failed. The second delete now waits for the first write to settle and then decides for itself: it deletes the task, or it reports the task as gone only once it really is.
+- Deletes of the same task now run one after the other rather than at the same time. A delete takes the task out of memory before it writes, so another delete arriving in that window used to be told the task was already gone — even though the earlier write was still in flight and the task would still be there if that write then failed. Each delete now waits for the delete ahead of it and then decides for itself: it deletes the task, or it reports the task as gone only once it really is.
 
 ## 0.7.10 Optional group notes
 
