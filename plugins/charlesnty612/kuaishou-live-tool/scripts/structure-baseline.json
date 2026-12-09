@@ -49,11 +49,11 @@
     "services/accounts.mjs": 541,
     "services/lifecycle.mjs": 173,
     "services/jobs.mjs": 39,
-    "services/ai.mjs": 148
+    "services/ai.mjs": 157
   },
   "libModules": {
     "accounts.mjs": 79,
-    "ai-reply.mjs": 565,
+    "ai-reply.mjs": 660,
     "auth.mjs": 219,
     "backend.mjs": 170,
     "backlog.mjs": 147,

@@ -50,7 +50,7 @@ export function createDanmakuService(deps) {
         liveId: live.id, accountId: id, profile, entry, replyStore, emit,
         log: (level, kind, message) => log(id, level, kind, message),
         sender, warmup, initialSeen, now: now, sleep: followSleep || undefined,
-        onUnmatchedComment: onUnmatchedComment ? (c) => onUnmatchedComment(id, c) : null,
+        onUnmatchedComment: onUnmatchedComment ? (c, meta) => onUnmatchedComment(id, c, meta?.liveId || live.id) : null,
       });
       entry.poller = poller;
       await jobs.upsert({

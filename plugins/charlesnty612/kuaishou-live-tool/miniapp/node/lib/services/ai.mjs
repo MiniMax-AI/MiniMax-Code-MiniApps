@@ -14,24 +14,30 @@ export function createAiService(deps) {
 
   function resolveLiveId(accountId) {
     const id = String(accountId || '');
-    const poller = danmakuPollers?.get(id);
-    if (poller && poller.liveId) return String(poller.liveId);
     const live = liveSessions?.get(id);
     if (live && live.id) return String(live.id);
+    const poller = danmakuPollers?.get(id);
+    if (poller && poller.running !== false && poller.liveId) return String(poller.liveId);
     return '';
   }
 
   function resolveSender(bind) {
     const accountId = bind && bind.accountId ? String(bind.accountId) : '';
-    if (!accountId) return null;
-    const liveId = resolveLiveId(accountId);
-    if (!liveId) return null;
+    const expectedLiveId = bind && bind.liveId ? String(bind.liveId).trim() : '';
+    if (!accountId || !expectedLiveId) return null;
+    const currentLiveId = resolveLiveId(accountId);
+    if (!currentLiveId || currentLiveId !== expectedLiveId) return null;
     const sender = commentSenderFor(accountId);
     return async (candidate, { signal } = {}) => {
+      const candLiveId = String(candidate?.liveId || candidate?.bind?.liveId || expectedLiveId).trim();
+      const latestLiveId = resolveLiveId(accountId);
+      if (!candLiveId || !latestLiveId || latestLiveId !== candLiveId) {
+        return fail(new AppError('AI_LIVE_MISMATCH', '直播场次已切换或已结束，该旧场次候选已过期，未发送'));
+      }
       const text = candidate && candidate.nick
         ? buildMentionedReply(candidate.nick, candidate.reply)
         : String(candidate?.reply || candidate || '');
-      const out = await sender.send({ liveId, content: text, abortSignal: signal });
+      const out = await sender.send({ liveId: candLiveId, content: text, abortSignal: signal });
       if (out && out.state === 'sent') return ok(out);
       if (out && out.state === 'needs_confirm') {
         return fail(new AppError('SEND_UNCONFIRMED', out.message || '发送结果未确认，请到直播间核查'));
@@ -43,7 +49,7 @@ export function createAiService(deps) {
     };
   }
 
-  const engine = new AIReplyEngine({ agent, logger, emit, resolveSender, now });
+  const engine = new AIReplyEngine({ agent, logger, emit, resolveSender, resolveLiveId, now });
 
   async function persistAi() {
     const snap = engine.snapshot();
@@ -88,10 +94,11 @@ export function createAiService(deps) {
     if (!liveId) {
       return fail(new AppError('NO_LIVE_STREAM', '没有读到当前直播间，请先开播并点「探测直播间」或开启弹幕监听'));
     }
-    const prevBind = engine.bind?.accountId || '';
-    try { engine.start({ accountId: id }); }
+    const prevBind = engine.bind ? { ...engine.bind } : null;
+    try { engine.start({ accountId: id, liveId }); }
     catch (e) { return fail(e instanceof AppError ? e : new AppError('AI_RUNNING', e?.message || 'AI 回复正在运行，请先停止')); }
-    if (prevBind && prevBind !== id) engine.discardPending('account-switched');
+    if (prevBind && prevBind.accountId && prevBind.accountId !== id) engine.discardPending('account-switched');
+    else if (prevBind && prevBind.liveId && prevBind.liveId !== liveId) engine.discardPending('live-switched');
     await persistAi();
     await log(id, 'info', 'ai_start', 'AI 自动回复已启动');
     return ok(engine.snapshot());
@@ -132,8 +139,10 @@ export function createAiService(deps) {
     engine,
     // 弹幕回调是 fire-and-forget（调用方不等也不 catch）：必须自己收口异常，
     // 否则未处理拒绝会按 Node 默认行为终止进程。收口只留痕、不重试，避免重复回复。
-    onComment: (accountId, comment) => {
-      void Promise.resolve(engine.onComment(comment, { accountId: String(accountId || '') }))
+    onComment: (accountId, comment, liveId = '') => {
+      const id = String(accountId || '');
+      const srcLiveId = String(liveId || resolveLiveId(id) || '').trim();
+      void Promise.resolve(engine.onComment(comment, { accountId: id, ...(srcLiveId ? { liveId: srcLiveId } : {}) }))
         .catch((e) => { engine.reportInternalError(e); });
     },
     applyPersisted: (saved) => engine.applyPersisted(saved),
