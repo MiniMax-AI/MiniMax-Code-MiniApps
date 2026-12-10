@@ -1,0 +1,15 @@
+Mail Mini App
+Copyright (C) 2026 ChangYo (Zhixi Hu) and contributors
+https://github.com/Dela-Agent-Project/mail-miniapp
+
+This project includes code copied and adapted from Dela:
+https://github.com/Chang-Yo/Dela
+Baseline: bcaa76dd1976f21567bfe8c644c00172098195f3
+Adapted on 2026-12-10 under GPL-3.0-only.
+Original contributions by ChangYo (Zhixi Hu), DoroKnight, and Uniseem are retained.
+The mailbox components, design system, compose editor and MIME parsing derive
+from Dela. Electron integration and application storage were replaced for MiniMax Code.
+
+The design system includes beautiful-ui by Shane Levine under the MIT license.
+See LICENSES/beautiful-ui.txt. Other dependency licenses are included in the
+installable package's THIRD_PARTY_NOTICES.txt.

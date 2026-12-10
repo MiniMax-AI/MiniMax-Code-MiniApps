@@ -1,0 +1,13 @@
+{
+  "name": "mail",
+  "version": "0.1.1",
+  "license": "GPL-3.0-only",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Dela-Agent-Project/mail-miniapp.git"
+  },
+  "mcode": {
+    "schemaVersion": 2,
+    "miniApp": "./miniapp/miniapp.json"
+  }
+}
