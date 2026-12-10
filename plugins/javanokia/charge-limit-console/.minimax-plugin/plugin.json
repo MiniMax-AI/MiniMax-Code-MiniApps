@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "charge-limit-console",
+  "displayName": "充电上限控制台",
+  "version": "1.0.0",
+  "description": "Shows and changes the firmware-level charge limit of an Intel MacBook, and toggles an AC-only power mode that keeps the battery out of the power path. Every change is password-free.",
+  "author": "javanokia",
+  "icon": "icon.png",
+  "category": "Productivity",
+  "exampleQueries": [
+    "看一下现在的充电上限和电池状态",
+    "把充电上限调到 80%",
+    "打开只用外接电源模式"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}

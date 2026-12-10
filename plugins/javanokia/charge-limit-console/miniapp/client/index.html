@@ -1,0 +1,685 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="auto">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>充电上限控制台</title>
+    <style>
+      :root,
+      [data-theme='light'] {
+        --mcode-bg: #ffffff;
+        --mcode-bg-secondary: #f5f5f5;
+        --mcode-surface: #ffffff;
+        --mcode-surface-muted: #fafafa;
+        --mcode-text: #171717;
+        --mcode-text-muted: #666666;
+        --mcode-text-subtle: #adadad;
+        --mcode-border: #0a0a0a14;
+        --mcode-border-strong: #0a0a0af2;
+        --mcode-accent: #0094fc;
+        --mcode-success: #04b54b;
+        --mcode-warning: #f56811;
+        --mcode-danger: #f73646;
+        --mcode-primary-action-bg: #171717;
+        --mcode-primary-action-text: #ffffff;
+        --mcode-toggle-track: #e0e0e0;
+        --mcode-toggle-track-border: #0a0a0a2e;
+        --mcode-toggle-knob: #ffffff;
+        --mcode-toggle-knob-border: #0a0a0a24;
+        --mcode-slider-track: #d4d4d4;
+      }
+
+      [data-theme='dark'] {
+        --mcode-bg: #171717;
+        --mcode-bg-secondary: #1c1c1c;
+        --mcode-surface: #262626;
+        --mcode-surface-muted: #262626;
+        --mcode-text: #ededed;
+        --mcode-text-muted: #949494;
+        --mcode-text-subtle: #666666;
+        --mcode-border: #ffffff14;
+        --mcode-border-strong: #fffffff2;
+        --mcode-accent: #0077d9;
+        --mcode-success: #009c3d;
+        --mcode-warning: #e25507;
+        --mcode-danger: #e31937;
+        --mcode-primary-action-bg: #ffffff;
+        --mcode-primary-action-text: #171717;
+        --mcode-toggle-track: #3d3d3d;
+        --mcode-toggle-track-border: #ffffff33;
+        --mcode-toggle-knob: #f2f2f2;
+        --mcode-toggle-knob-border: #ffffff1f;
+        --mcode-slider-track: #4a4a4a;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        [data-theme='auto'] {
+          --mcode-bg: #171717;
+          --mcode-bg-secondary: #1c1c1c;
+          --mcode-surface: #262626;
+          --mcode-surface-muted: #262626;
+          --mcode-text: #ededed;
+          --mcode-text-muted: #949494;
+          --mcode-text-subtle: #666666;
+          --mcode-border: #ffffff14;
+          --mcode-border-strong: #fffffff2;
+          --mcode-accent: #0077d9;
+          --mcode-success: #009c3d;
+          --mcode-warning: #e25507;
+          --mcode-danger: #e31937;
+          --mcode-primary-action-bg: #ffffff;
+          --mcode-primary-action-text: #171717;
+          --mcode-toggle-track: #3d3d3d;
+          --mcode-toggle-track-border: #ffffff33;
+          --mcode-toggle-knob: #f2f2f2;
+          --mcode-toggle-knob-border: #ffffff1f;
+          --mcode-slider-track: #4a4a4a;
+        }
+      }
+
+      * { box-sizing: border-box; }
+
+      body {
+        margin: 0;
+        padding: 24px;
+        background: var(--mcode-bg);
+        color: var(--mcode-text);
+        font-family: ui-sans-serif, -apple-system, system-ui, 'Segoe UI', Helvetica, Arial, sans-serif;
+        font-size: 14px;
+        line-height: 1.6;
+      }
+
+      main { max-width: 920px; margin: 0 auto; }
+
+      header {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 16px;
+        margin-bottom: 24px;
+      }
+      h1 { margin: 0 0 4px; font-size: 18px; line-height: 28px; font-weight: 600; }
+      header p { margin: 0; font-size: 12px; line-height: 16px; color: var(--mcode-text-muted); }
+
+      section { margin-bottom: 24px; }
+      h2 { margin: 0 0 12px; font-size: 16px; line-height: 24px; font-weight: 500; }
+
+      .card {
+        background: var(--mcode-surface);
+        border: 1px solid var(--mcode-border);
+        border-radius: 12px;
+        padding: 16px 20px;
+      }
+
+      .kpis {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 16px;
+      }
+      .kpi .label { font-size: 12px; line-height: 16px; color: var(--mcode-text-muted); }
+      .kpi .value { font-size: 26px; line-height: 34px; font-weight: 600; margin-top: 2px; }
+      .kpi .hint { font-size: 12px; line-height: 16px; color: var(--mcode-text-subtle); }
+
+      .bar {
+        position: relative;
+        height: 8px;
+        border-radius: 4px;
+        background: var(--mcode-surface-muted);
+        border: 1px solid var(--mcode-border);
+        overflow: hidden;
+        margin: 12px 0 8px;
+      }
+      .bar > span {
+        display: block;
+        height: 100%;
+        background: var(--mcode-accent);
+        transition: width 200ms ease-out;
+      }
+      .bar[data-level='ok'] > span { background: var(--mcode-success); }
+      .bar[data-level='warn'] > span { background: var(--mcode-warning); }
+      .bar[data-level='bad'] > span { background: var(--mcode-danger); }
+
+      .row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+      .row .label { font-size: 14px; color: var(--mcode-text-muted); }
+      .row .value { font-size: 14px; font-weight: 500; }
+      .muted { font-size: 12px; line-height: 16px; color: var(--mcode-text-muted); }
+      .mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+      .presets { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+      button {
+        font: inherit;
+        height: 34px;
+        padding: 0 14px;
+        border-radius: 8px;
+        border: 1px solid var(--mcode-border);
+        background: var(--mcode-surface-muted);
+        color: var(--mcode-text);
+        cursor: pointer;
+        transition: opacity 150ms ease-out;
+      }
+      button:hover:not(:disabled) { opacity: 0.8; }
+      button:disabled { opacity: 0.45; cursor: not-allowed; }
+      button:focus-visible, input:focus-visible {
+        outline: 2px solid var(--mcode-accent);
+        outline-offset: 2px;
+      }
+      button[aria-pressed='true'] {
+        background: var(--mcode-surface);
+        border-color: var(--mcode-border-strong);
+        font-weight: 500;
+      }
+      button.primary {
+        background: var(--mcode-primary-action-bg);
+        color: var(--mcode-primary-action-text);
+        border-color: transparent;
+      }
+
+      .slider-row { display: flex; align-items: center; gap: 12px; }
+      input[type='range'] {
+        -webkit-appearance: none;
+        appearance: none;
+        flex: 1;
+        min-width: 0;
+        height: 36px;
+        margin: 0;
+        background: transparent;
+        cursor: pointer;
+      }
+      input[type='range']::-webkit-slider-runnable-track {
+        height: 6px;
+        border-radius: 3px;
+        background: linear-gradient(
+          to right,
+          var(--mcode-accent) 0 var(--fill, 50%),
+          var(--mcode-slider-track) var(--fill, 50%) 100%
+        );
+      }
+      input[type='range']::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        appearance: none;
+        width: 18px;
+        height: 18px;
+        margin-top: -6px;
+        border-radius: 50%;
+        background: var(--mcode-accent);
+        border: 2px solid var(--mcode-surface);
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+      }
+      .slider-value {
+        min-width: 72px;
+        text-align: right;
+        font-size: 20px;
+        font-weight: 600;
+      }
+
+      .switch-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        padding: 12px 0;
+        border-top: 1px solid var(--mcode-border);
+        margin-top: 16px;
+      }
+      .switch-row:first-child { border-top: none; margin-top: 0; }
+      .switch-label { font-weight: 500; }
+      .switch-desc { font-size: 12px; line-height: 16px; color: var(--mcode-text-muted); }
+
+      .toggle {
+        position: relative;
+        flex: none;
+        width: 46px;
+        height: 26px;
+        border-radius: 13px;
+        border: 1px solid var(--mcode-toggle-track-border);
+        background: var(--mcode-toggle-track);
+        cursor: pointer;
+        transition: background 150ms ease-out;
+      }
+      .toggle::after {
+        content: '';
+        position: absolute;
+        top: 2px;
+        left: 2px;
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+        background: var(--mcode-toggle-knob);
+        border: 1px solid var(--mcode-toggle-knob-border);
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+        transition: transform 200ms ease-out;
+      }
+      .toggle[aria-checked='true'] { background: var(--mcode-accent); border-color: transparent; }
+      .toggle[aria-checked='true']::after { transform: translateX(20px); background: #ffffff; border-color: transparent; }
+      .toggle:focus-visible { outline: 2px solid var(--mcode-accent); outline-offset: 2px; }
+
+      .notice {
+        min-height: 20px;
+        font-size: 12px;
+        line-height: 20px;
+        margin-top: 12px;
+        color: var(--mcode-text-muted);
+      }
+      .notice[data-tone='busy'] { color: var(--mcode-accent); }
+      .notice[data-tone='ok'] { color: var(--mcode-success); }
+      .notice[data-tone='error'] { color: var(--mcode-danger); }
+
+      .log { margin: 0; padding: 0; list-style: none; }
+      .log li {
+        font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 12px;
+        line-height: 20px;
+        color: var(--mcode-text-muted);
+        padding: 4px 0;
+        border-bottom: 1px solid var(--mcode-border);
+        overflow-wrap: anywhere;
+      }
+      .log li:last-child { border-bottom: none; }
+
+      .pill {
+        display: inline-block;
+        padding: 1px 8px;
+        border-radius: 999px;
+        font-size: 12px;
+        line-height: 18px;
+        border: 1px solid var(--mcode-border);
+        color: var(--mcode-text-muted);
+      }
+      .pill[data-tone='ok'] { color: var(--mcode-success); border-color: currentColor; }
+      .pill[data-tone='warn'] { color: var(--mcode-warning); border-color: currentColor; }
+      .pill[data-tone='bad'] { color: var(--mcode-danger); border-color: currentColor; }
+
+      @media (max-width: 768px) {
+        body { padding: 16px; }
+        .kpis { grid-template-columns: 1fr; }
+        header { flex-direction: column; }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        * { transition: none !important; }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div>
+          <h1>充电上限控制台</h1>
+          <p>Intel Mac · SMC BCLM 固件级上限 · 全部操作免管理员密码</p>
+        </div>
+        <button id="refresh" type="button">刷新</button>
+      </header>
+
+      <section class="kpis" aria-label="当前状态">
+        <div class="card kpi">
+          <div class="label">固件上限</div>
+          <div class="value" id="kpi-limit">—</div>
+          <div class="hint" id="kpi-limit-hint">读取中</div>
+        </div>
+        <div class="card kpi">
+          <div class="label">电池电量</div>
+          <div class="value" id="kpi-battery">—</div>
+          <div class="hint" id="kpi-battery-hint">读取中</div>
+        </div>
+        <div class="card kpi">
+          <div class="label">电池取电</div>
+          <div class="value" id="kpi-draw">—</div>
+          <div class="hint" id="kpi-draw-hint">读取中</div>
+        </div>
+      </section>
+
+      <section aria-labelledby="power-title">
+        <h2 id="power-title">供电余量</h2>
+        <div class="card">
+          <div class="row">
+            <span class="label">系统功耗</span>
+            <span class="value mono" id="power-load">—</span>
+          </div>
+          <div class="bar" id="power-bar" data-level="ok"><span id="power-fill" style="width: 0%"></span></div>
+          <div class="row">
+            <span class="label">适配器能力</span>
+            <span class="value mono" id="power-adapter">—</span>
+          </div>
+          <div class="row" style="margin-top: 8px">
+            <span class="label">剩余余量</span>
+            <span class="value" id="power-headroom">—</span>
+          </div>
+          <p class="muted" id="power-note" style="margin: 12px 0 0"></p>
+        </div>
+      </section>
+
+      <section aria-labelledby="control-title">
+        <h2 id="control-title">充电上限</h2>
+        <div class="card">
+          <div class="presets" id="presets" role="group" aria-label="预设上限"></div>
+          <div class="slider-row">
+            <input id="slider" type="range" min="50" max="100" step="1" value="77" aria-label="自定义充电上限百分比" />
+            <span class="slider-value mono" id="slider-value">77</span>
+          </div>
+          <p class="muted" style="margin: 8px 0 0">
+            写入的是 SMC 固件值，界面显示约为写入值 +3（Intel 固件行为）。
+          </p>
+
+          <div class="switch-row">
+            <div>
+              <div class="switch-label">只用外接电源</div>
+              <div class="switch-desc" id="ac-only-desc">
+                插电时启用低功耗模式，电池不参与供电；性能会受限。
+              </div>
+            </div>
+            <button
+              id="ac-only"
+              class="toggle"
+              type="button"
+              role="switch"
+              aria-checked="false"
+              aria-label="只用外接电源"
+            ></button>
+          </div>
+
+          <p class="notice" id="notice" role="status" aria-live="polite"></p>
+        </div>
+      </section>
+
+      <section aria-labelledby="daemon-title">
+        <h2 id="daemon-title">守护进程</h2>
+        <div class="card">
+          <div class="row">
+            <span class="label">com.local.chargelimit</span>
+            <span class="value" id="daemon-state">—</span>
+          </div>
+          <div class="row" style="margin-top: 8px">
+            <span class="label">轮询间隔</span>
+            <span class="value mono" id="daemon-interval">—</span>
+          </div>
+          <div class="row" style="margin-top: 8px">
+            <span class="label">电池健康</span>
+            <span class="value mono" id="health">—</span>
+          </div>
+          <h2 style="margin: 20px 0 4px; font-size: 14px">最近应用记录</h2>
+          <ul class="log" id="log"></ul>
+        </div>
+      </section>
+    </main>
+
+    <script>
+      (() => {
+        'use strict';
+
+        const PRESETS = [50, 60, 70, 80, 90, 100];
+        const el = (id) => document.getElementById(id);
+
+        let snapshot = null;
+        let pending = null;
+        let noticeTimer = null;
+
+        // ---------- 提示 ----------
+        function notify(message, tone = 'idle') {
+          const node = el('notice');
+          node.textContent = message;
+          node.dataset.tone = tone;
+          if (noticeTimer) clearTimeout(noticeTimer);
+          if (tone === 'idle') {
+            noticeTimer = setTimeout(() => {
+              node.textContent = '';
+              node.dataset.tone = 'idle';
+            }, 6000);
+          }
+        }
+
+        // ---------- 渲染 ----------
+        // 把滑块已选比例写进 --fill，轨道按比例着色（浅色/深色一致）。
+        function syncSliderFill() {
+          const slider = el('slider');
+          const min = Number(slider.min);
+          const max = Number(slider.max);
+          const ratio = (Number(slider.value) - min) / (max - min);
+          slider.style.setProperty('--fill', Math.round(ratio * 100) + '%');
+        }
+
+        // 预设按钮只创建一次，之后只更新 aria-pressed，
+        // 否则每次刷新重建会打断键盘用户的焦点。
+        function initPresets() {
+          const presetRow = el('presets');
+          presetRow.textContent = '';
+          for (const value of PRESETS) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = String(value);
+            button.setAttribute('aria-pressed', 'false');
+            button.addEventListener('click', () => applyLimit(value));
+            presetRow.appendChild(button);
+          }
+        }
+
+        function renderLimit(state) {
+          const buttons = el('presets').querySelectorAll('button');
+          for (const button of buttons) {
+            button.setAttribute('aria-pressed', String(state.target === Number(button.textContent)));
+          }
+        }
+
+        function render(state) {
+          const limit = state.firmwareLimit;
+          el('kpi-limit').textContent = limit === null ? '—' : limit + '%';
+          el('kpi-limit-hint').textContent =
+            limit === null
+              ? '无法读取 BCLM'
+              : `界面显示约 ${state.displayLimit}% · 目标 ${state.target ?? '未设置'}`;
+
+          el('kpi-battery').textContent =
+            state.battery.percent === null ? '—' : state.battery.percent + '%';
+          el('kpi-battery-hint').textContent =
+            state.battery.status ?? (state.battery.onAc ? '已接交流电源' : '使用电池');
+
+          const draw = state.amperage;
+          el('kpi-draw').textContent = draw === null || draw === undefined ? '—' : `${draw} mA`;
+          let drawHint = '读取中';
+          let drawTone = 'ok';
+          if (draw === null || draw === undefined) {
+            drawHint = '无法读取电池电流';
+            drawTone = 'warn';
+          } else if (draw < 0) {
+            drawHint = '正在放电，系统在消耗电池';
+            drawTone = 'bad';
+          } else if (draw > 0) {
+            drawHint = '充电中，电流来自外接电源';
+            drawTone = 'warn';
+          } else {
+            drawHint = '完全由外接电源供电';
+            drawTone = 'ok';
+          }
+          el('kpi-draw-hint').textContent = drawHint;
+          el('kpi-draw').style.color =
+            drawTone === 'bad'
+              ? 'var(--mcode-danger)'
+              : drawTone === 'warn'
+                ? 'var(--mcode-warning)'
+                : 'var(--mcode-text)';
+
+          // 供电余量
+          const load = state.power.systemLoadWatts;
+          const adapter = state.power.adapterWatts;
+          const headroom = state.power.headroomWatts;
+          el('power-load').textContent = load === null ? '—' : `${load} W`;
+          el('power-adapter').textContent = adapter === null ? '—' : `${adapter} W`;
+          el('power-headroom').textContent = headroom === null ? '—' : `${headroom} W`;
+          const bar = el('power-bar');
+          const fill = el('power-fill');
+          if (load !== null && adapter !== null && adapter > 0) {
+            const ratio = Math.min(100, Math.round((load / adapter) * 100));
+            fill.style.width = ratio + '%';
+            bar.dataset.level = headroom >= 20 ? 'ok' : headroom >= 5 ? 'warn' : 'bad';
+          } else {
+            fill.style.width = '0%';
+            bar.dataset.level = 'ok';
+          }
+          el('power-note').textContent =
+            headroom === null
+              ? '无法读取适配器能力。'
+              : headroom >= 20
+                ? '余量充足，适配器独自供电，电池不参与。'
+                : headroom >= 5
+                  ? '余量较小，重负载下可能触及适配器上限。'
+                  : '余量不足，系统可能开始从电池取电。';
+
+          // 守护进程
+          const daemon = state.daemon;
+          el('daemon-state').textContent = daemon.loaded
+            ? daemon.state === 'running'
+              ? '运行中'
+              : '已加载（按间隔触发）'
+            : '未加载';
+          el('daemon-interval').textContent =
+            daemon.runIntervalSeconds === null ? '—' : `${daemon.runIntervalSeconds} 秒`;
+          const health = state.batteryHealth;
+          el('health').textContent =
+            health.cycleCount === null
+              ? '—'
+              : `${health.cycleCount} 次循环 · 满充 ${health.maxCapacity ?? '—'}/${health.designCapacity ?? '—'} mAh`;
+
+          const log = el('log');
+          log.textContent = '';
+          const lines = state.log && state.log.length ? state.log : ['（暂无记录）'];
+          for (const line of lines) {
+            const item = document.createElement('li');
+            item.textContent = line;
+            log.appendChild(item);
+          }
+
+          // 开关
+          const toggle = el('ac-only');
+          const isOn = state.acOnly === 1;
+          toggle.setAttribute('aria-checked', String(isOn));
+          el('ac-only-desc').textContent = isOn
+            ? '已开启：插电时启用低功耗模式，电池不参与供电。性能受限。'
+            : '已关闭：满性能。日常功耗低于适配器能力，重负载时可能短暂取用电池。';
+
+          // 滑块（仅在用户没有正在操作时跟随服务端）
+          if (!pending) {
+            const slider = el('slider');
+            const value = state.target ?? 77;
+            if (document.activeElement !== slider) slider.value = String(value);
+            el('slider-value').textContent = String(value);
+            syncSliderFill();
+          }
+
+          renderLimit(state);
+        }
+
+        // ---------- 交互 ----------
+        async function applyLimit(value) {
+          if (!Number.isInteger(value) || value < 50 || value > 100) {
+            notify('上限必须是 50-100 的整数', 'error');
+            return;
+          }
+          pending = { kind: 'limit', value };
+          notify(`正在提交上限 ${value}% …`, 'busy');
+          await post('/api/limit', { value });
+        }
+
+        async function applyAcOnly(enabled) {
+          pending = { kind: 'ac-only', value: enabled };
+          notify(enabled ? '正在开启只用外接电源 …' : '正在关闭只用外接电源 …', 'busy');
+          await post('/api/ac-only', { enabled });
+        }
+
+        async function post(path, body) {
+          try {
+            const response = await fetch(path, {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify(body),
+            });
+            const payload = await response.json().catch(() => ({}));
+            if (!response.ok) {
+              notify(payload.message || '操作失败', 'error');
+              pending = null;
+              return;
+            }
+            await refresh();
+            watchForApply();
+          } catch (error) {
+            notify('请求失败：' + String(error?.message ?? error), 'error');
+            pending = null;
+          }
+        }
+
+        // 等待守护进程把目标值写入固件
+        function watchForApply() {
+          if (!pending) return;
+          const deadline = Date.now() + 45000;
+          const tick = async () => {
+            if (!pending) return;
+            if (Date.now() > deadline) {
+              notify('守护进程尚未应用，稍后会自动刷新状态', 'busy');
+              pending = null;
+              return;
+            }
+            const state = await refresh();
+            if (!state) {
+              setTimeout(tick, 1500);
+              return;
+            }
+            const applied =
+              pending.kind === 'limit'
+                ? state.firmwareLimit === pending.value
+                : state.acOnly === (pending.value ? 1 : 0);
+            if (applied) {
+              const message =
+                pending.kind === 'limit'
+                  ? `上限已生效：${state.firmwareLimit}%（界面约 ${state.displayLimit}%）`
+                  : pending.value
+                    ? '只用外接电源已开启'
+                    : '已恢复满性能';
+              notify(message, 'ok');
+              pending = null;
+              return;
+            }
+            setTimeout(tick, 1200);
+          };
+          setTimeout(tick, 600);
+        }
+
+        // ---------- 数据 ----------
+        async function refresh() {
+          try {
+            const response = await fetch('/api/status', { cache: 'no-store' });
+            if (!response.ok) throw new Error('status ' + response.status);
+            const state = await response.json();
+            snapshot = state;
+            render(state);
+            return state;
+          } catch (error) {
+            notify('读取状态失败：' + String(error?.message ?? error), 'error');
+            return null;
+          }
+        }
+
+        el('refresh').addEventListener('click', () => {
+          void refresh();
+          notify('已刷新', 'ok');
+        });
+
+        el('slider').addEventListener('input', (event) => {
+          el('slider-value').textContent = event.target.value;
+          syncSliderFill();
+        });
+        el('slider').addEventListener('change', (event) => {
+          void applyLimit(Number(event.target.value));
+        });
+
+        el('ac-only').addEventListener('click', () => {
+          const next = el('ac-only').getAttribute('aria-checked') !== 'true';
+          void applyAcOnly(next);
+        });
+
+        initPresets();
+        void refresh();
+        setInterval(() => {
+          if (!pending) void refresh();
+        }, 5000);
+      })();
+    </script>
+  </body>
+</html>
