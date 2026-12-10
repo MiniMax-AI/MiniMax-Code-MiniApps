@@ -1,8 +1,8 @@
-# Night Pedal King (`credit-cycler`)
+# King Of The Night Cycle (`credit-cycler`)
 
-You lined up a whole night of work, and the five-hour limit brought it to a halt. Night Pedal King watches the quota, resumes the tasks that stopped when the quota ran out, and — if you allow it — spends a reset card when your quota is about to run out.
+You lined up a whole night of work, and the five-hour limit brought it to a halt. King Of The Night Cycle watches the quota, resumes the tasks that stopped when the quota ran out, and — if you allow it — spends a reset card when your quota is about to run out.
 
-[English](README.md) | [简体中文](README.zh-CN.md)
+[English](README.md) | [Chinese](README.zh-CN.md)
 
 ## Tested environment
 
@@ -28,13 +28,15 @@ Copy this directory, including the hidden `.minimax-plugin/`, into the MiniMax C
 
 ## Use
 
-Open the panel: it reads the quota once at start, then re-checks every `pollSeconds` (default 30 minutes, 1–60 on the slider). **手动刷新** runs one round now.
+Open the panel: it reads the quota once at start, then re-checks every `pollSeconds` (default 30 minutes, 1–60 on the slider). The refresh button in the header runs one round now.
 
-- **续跑队列** — the tasks that stopped when the quota ran out. Add one by picking a conversation and writing the instruction to send into it; **改指令** edits that instruction later. Resume settings sit at the bottom of this tab.
-- **重置卡与账本** — the cards your account really holds, read from the open platform through the host's own token channel and merged into the local ledger, plus the spend suggestion, the auto-spend switch and the card settings.
-- **记录** — what was decided, resumed, spent or skipped. **默认** shows only successful resumes and card spends; **全部** shows every entry.
+The panel has three tabs:
 
-Cards are listed as 完全重置卡 — the upstream interface only offers full resets — and never by number; a usable card gets a light green background. The ledger is maintained by the sync — the panel does not edit it by hand.
+- **The resume queue** — the tasks that stopped when the quota ran out. Add one by picking a conversation and writing the instruction to send into it; a queued task can be edited later without leaving the queue. Resume settings sit at the bottom of this tab.
+- **Reset cards and ledger** — the cards your account really holds, read from the open platform through the host's own token channel and merged into the local ledger, plus the spend suggestion, the auto-spend switch and the card settings.
+- **The journal** — what was decided, resumed, spent or skipped. Its default filter shows only successful resumes and card spends; the other filter shows every entry.
+
+Cards are listed as full reset cards — the upstream interface only offers full resets — and never by number; a usable card gets a light green background. The ledger is maintained by the sync — the panel does not edit it by hand.
 
 For unattended nights, schedule `node tools/cycler.mjs once` (Task Scheduler, cron, systemd timer). The daemon runs outside the host: it can read quota, judge, write the journal and run the executor command, but it cannot open Agent turns, so session tasks wait for the panel.
 
@@ -46,12 +48,12 @@ For unattended nights, schedule `node tools/cycler.mjs once` (Task Scheduler, cr
 
 ## Safety defaults
 
-- `dryRun: true` — nothing is resumed and no card is spent until you switch it off under 续跑队列 → 开发选项 (collapsed by default).
+- `dryRun: true` — nothing is resumed and no card is spent until you switch it off in the developer options at the bottom of the resume queue tab (collapsed by default).
 - `resetMode: manual` — a pending card appears in the panel instead of spending anything.
 - **The auto-spend mode can only be opened by you, in the panel.** The MCP tool `cycler_config_set` refuses `resetMode: auto` (`AUTO_SPEND_PANEL_ONLY`), and editing `config.json` by hand does not arm it either: the authorisation is kept separately, in `state.json`. Neither an Agent nor a stray config file can turn it on.
-- **打开自动核销** needs two clicks within 4 seconds. While it is armed the whole page is red and says so under the title. Once armed, the scheduled daemon may spend a card on its own — that is what arming means. A card that has been spent cannot be un-spent.
-- **确认刷卡** needs two clicks within 4 seconds, and the decision is recomputed from a fresh quota read at that moment. If the conditions no longer hold, the request is voided.
-- `cardApiEnabled: false` — the reset-card channel stays off until you allow it in 重置卡设置. It is the only part of the app that reads a file outside its own data directory.
+- **Turning auto-spend on** needs two clicks within 4 seconds. While it is armed the whole page is red and says so under the title. Once armed, the scheduled daemon may spend a card on its own — that is what arming means. A card that has been spent cannot be un-spent.
+- **Confirming a card spend** needs two clicks within 4 seconds, and the decision is recomputed from a fresh quota read at that moment. If the conditions no longer hold, the request is voided.
+- `cardApiEnabled: false` — the reset-card channel stays off until you allow it in the reset-card settings. It is the only part of the app that reads a file outside its own data directory.
 
 ## Data & access
 
@@ -92,7 +94,7 @@ For unattended nights, schedule `node tools/cycler.mjs once` (Task Scheduler, cr
 - Pending reset card with the two-step confirm.
 - The cards your account holds, by kind and without card numbers, plus the auto-spend switch.
 - Resume settings and card settings, in two columns on their own page.
-- Journal with the 默认 / 全部 filter.
+- Journal with the default / all filter.
 - A red page and a warning under the title while the auto-spend is armed.
 
 **Settings** (`config.json`, writable from the panel and MCP)
