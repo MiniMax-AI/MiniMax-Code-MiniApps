@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "name": "learn-workbench",
   "displayName": "学习工作台",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "A teach-method learning workbench: mission, curriculum, per-lesson branch sessions, annotations, notes and a code-link panel.",
   "author": "meisijiya",
   "icon": "icon.png",
