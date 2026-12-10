@@ -11,6 +11,7 @@ export const KNOWLEDGE_ENTRIES = [
     id: 'anon-inner-class',
     title: '匿名内部类',
     keywords: ['匿名内部类', '匿名类', 'anonymous inner class', 'lambda', '函数式接口'],
+    anchors: ['匿名内部类', '匿名类', 'anonymous inner class', 'lambda', '函数式接口'],
     summary:
       '匿名内部类 = 没有名字的内部类，只能写在"创建对象的那一行"里，创建的同时完成"定义 + 实例化"两步。\n\n' +
       '它等价于"先写一个 implements Runnable 的类，再 new 它"，只是把两步合并成一步，用完即弃。\n\n' +
@@ -37,7 +38,8 @@ export const KNOWLEDGE_ENTRIES = [
   {
     id: 'reference-type-string',
     title: '引用数据类型与 String',
-    keywords: ['引用数据类型', '引用类型', 'string', '字符串', 'equals', '常量池'],
+    keywords: ['引用数据类型', '引用类型', 'string', '字符串', '常量池'],
+    anchors: ['引用数据类型', '引用类型', 'string', '字符串', '常量池'],
     summary:
       'String 是 java.lang.String，它是一个类，属于引用数据类型；Java 只有 8 种基本类型（byte short int long float double char boolean），不含 String。\n\n' +
       '引用变量里装的是对象的地址：== 比较"是不是同一个对象"，equals 比较"内容一不一样"。\n\n' +
@@ -65,6 +67,7 @@ export const KNOWLEDGE_ENTRIES = [
     id: 'interface-vs-dependency',
     title: '接口继承与依赖的区别',
     keywords: ['接口', '继承', '依赖', 'implements', 'extends', 'uml'],
+    anchors: ['接口', 'implements', 'extends', 'uml'],
     summary:
       '接口对接口用 extends，这是继承（is-a 子类型），一个接口可以 extends 多个接口；类对接口用 implements，是实现契约。\n\n' +
       'UML 里继承/泛化是实线加空心三角，实现是虚线加空心三角。\n\n' +
@@ -96,6 +99,7 @@ export const KNOWLEDGE_ENTRIES = [
     id: 'upcasting-polymorphism',
     title: '向上转型与多态',
     keywords: ['向上转型', '多态', '转型', '重写', '重载', '编译期', '运行期', '动态绑定'],
+    anchors: ['向上转型', '多态', '重写', '重载', '动态绑定'],
     summary:
       '向上转型就是把子类对象当作父类或接口类型来引用：编译期看左边声明的类型，运行期看右边实际的对象。\n\n' +
       '编译期决定"能调用哪些方法"——编译器只按声明类型的方法表检查，子类特有的方法（get、trimToSize）编译不过。\n\n' +
@@ -121,6 +125,7 @@ export const KNOWLEDGE_ENTRIES = [
     id: 'arraylist-growth',
     title: 'ArrayList 扩容',
     keywords: ['arraylist', '扩容', '容量', 'elementdata', '集合', '链表', 'linkedlist'],
+    anchors: ['arraylist', 'elementdata', 'linkedlist'],
     summary:
       'ArrayList 底层是数组：初始时 elementData 指向一个共享的空数组，第一次 add 才真正建数组，长度 10。\n\n' +
       '容量满了就扩容：新容量 = max(1.5 × 旧容量, 本次实际需要的容量)。\n\n' +
@@ -147,6 +152,7 @@ export const KNOWLEDGE_ENTRIES = [
     id: 'double-brace-init',
     title: '双大括号初始化',
     keywords: ['双大括号', '初始化块', '实例初始化块', 'dto', '匿名子类'],
+    anchors: ['双大括号', '初始化块', '实例初始化块', '匿名子类'],
     summary:
       'new X() {{ ... }} 是一种匿名子类写法：外层大括号是匿名类体，内层大括号是实例初始化块，在构造完成后、正式使用前执行一次。\n\n' +
       '效果上等同于"创建完对象立刻调一次 setter"，但它生成的是一个继承出来的子类，可读性差。\n\n' +
@@ -175,25 +181,51 @@ function normalize(text) {
 
 /**
  * Find the best matching library entry for a piece of content.
+ *
+ * The match is deliberately strict: one common word inside a long body
+ * (equals, 集合) must never drag an unrelated explanation onto an entry.
+ * A keyword found in the title counts for much more than one buried in the
+ * body, and a body-only match needs several distinct keywords before it counts.
  * Returns null when nothing matches, so the caller can fall back to the Agent.
  */
 export function findKnowledgeEntry(title, body) {
-  const haystack = normalize(`${title ?? ''} ${body ?? ''}`);
-  if (!haystack) return null;
+  const normTitle = normalize(title ?? '');
+  const normBody = normalize(body ?? '');
+  if (!normTitle && !normBody) return null;
 
   let best = null;
   let bestScore = 0;
   for (const entry of KNOWLEDGE_ENTRIES) {
+    const anchors = entry.anchors ?? entry.keywords;
+    const anchored = anchors.some((keyword) => {
+      const needle = normalize(keyword);
+      if (!needle) return false;
+      return normTitle.includes(needle) || normBody.includes(needle);
+    });
+    if (!anchored) continue;
+
     let score = 0;
+    let titleHits = 0;
+    let bodyHits = 0;
+
     for (const keyword of entry.keywords) {
       const needle = normalize(keyword);
       if (!needle) continue;
-      if (haystack.includes(needle)) score += needle.length >= 3 ? 3 : 2;
+      const specific = needle.length >= 4;
+      if (normTitle.includes(needle)) {
+        score += specific ? 4 : 3;
+        titleHits += 1;
+      } else if (normBody.includes(needle)) {
+        score += specific ? 2 : 1;
+        bodyHits += 1;
+      }
     }
-    if (score > bestScore) {
+
+    const matched = score >= 4 && (titleHits > 0 || bodyHits >= 3);
+    if (matched && score > bestScore) {
       best = entry;
       bestScore = score;
     }
   }
-  return bestScore >= 2 ? best : null;
+  return best;
 }
