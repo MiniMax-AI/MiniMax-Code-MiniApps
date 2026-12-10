@@ -4,6 +4,8 @@
 
 在 MiniMax Code 中连接自己的 IMAP / SMTP 邮箱，阅读、回复、富文本写信、下载附件和保存本地草稿。界面与邮件解析复用 [Dela](https://github.com/Chang-Yo/Dela)，应用独立运行，没有学校预设。
 
+![邮箱文件夹与邮件列表，账号已遮挡](docs/preview.png)
+
 ## 安装与使用
 
 需要 MiniMax Code **3.1.20 或更新版本**。通过 MiniMax 的本地目录或 GitHub 安装入口，选择本插件目录 `plugins/chang-yo/mail`，然后打开「邮箱」。成品已包含运行依赖，无需安装 Node.js 或运行 npm。

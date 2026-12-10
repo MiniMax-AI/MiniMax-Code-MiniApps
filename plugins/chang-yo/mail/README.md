@@ -4,6 +4,8 @@ English | [简体中文](README.zh-CN.md)
 
 Connect your own IMAP / SMTP mailbox in MiniMax Code. Read, reply, compose rich text, download attachments, and save local drafts. The Chinese interface and mail parser are adapted from [Dela](https://github.com/Chang-Yo/Dela); this app runs independently and has no university-specific settings.
 
+![Mail folders and message list, with the account label redacted](docs/preview.png)
+
 ## Install and use
 
 Requires MiniMax Code **3.1.20 or later**. Install this plugin directory (`plugins/chang-yo/mail`) through MiniMax Code's local-directory or GitHub installer, then open **邮箱**. The package includes all runtime dependencies; users do not need Node.js or npm.
