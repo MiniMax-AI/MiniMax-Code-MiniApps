@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <title>夜蹬之王</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div class="page">
+      <header class="page-header">
+        <div class="brand">
+          <img class="brand-logo" src="logo.png" alt="" width="30" height="30" />
+          <div class="brand-text">
+            <h1>夜蹬之王</h1>
+            <p class="auto-warn" id="auto-warn" hidden>自动核销已打开：额度不足时会自动用掉一张重置卡，不可撤销。设置在<button type="button" class="auto-warn-link" id="auto-warn-jump">“重置卡”</button>页。</p>
+            <p class="page-desc">盯着 5 小时窗口和周额度：额度恢复就把因额度耗尽而停掉的任务续上；水位跌破阈值时给出刷卡建议。</p>
+          </div>
+        </div>
+        <div class="header-side">
+          <button id="btn-refresh" class="btn btn-primary" type="button">手动刷新</button>
+        </div>
+      </header>
+
+      <div id="alert" class="alert" role="alert" hidden></div>
+
+      <div class="top-grid">
+        <section class="card quota" aria-labelledby="quota-title">
+          <div class="block-head">
+            <h2 id="quota-title">订阅配额</h2>
+            <span class="meta" id="quota-read-at">—</span>
+          </div>
+
+          <div class="quota-row" id="row-five" data-level="unknown">
+            <div class="quota-id">
+              <span class="quota-name">5h 限额</span>
+              <span class="quota-reset" id="five-reset">—</span>
+            </div>
+            <div class="quota-track" aria-hidden="true"><div class="quota-fill" id="five-fill"></div></div>
+            <span class="quota-figure" id="five-figure">—</span>
+          </div>
+
+          <div class="quota-split" aria-hidden="true"></div>
+
+          <div class="quota-row" id="row-weekly" data-level="unknown">
+            <div class="quota-id">
+              <span class="quota-name">周限额</span>
+              <span class="quota-reset" id="weekly-reset">—</span>
+            </div>
+            <div class="quota-track" aria-hidden="true"><div class="quota-fill" id="weekly-fill"></div></div>
+            <span class="quota-figure" id="weekly-figure">—</span>
+          </div>
+
+          <p class="quota-note">读数来自 mmx 的真实额度（general 模型）：5 小时窗口与周额度各自独立刷新。</p>
+        </section>
+
+        <div class="side">
+          <section class="card side-card" aria-labelledby="status-title">
+            <h2 id="status-title" class="visually-hidden">当前状态</h2>
+            <p class="status-headline">
+              <span class="status-dot" id="status-dot" aria-hidden="true"></span>
+              <span id="banner-headline">正在读取额度…</span>
+            </p>
+            <p class="status-detail" id="banner-detail" hidden></p>
+            <p class="dryrun-note" id="dryrun-note" hidden>演练模式开启：不会真的续跑任务，也不会核销重置卡。</p>
+            <dl class="facts">
+              <div class="fact">
+                <dt>可用重置卡</dt>
+                <dd id="fact-cards">—</dd>
+              </div>
+              <div class="fact">
+                <dt>守护心跳</dt>
+                <dd id="fact-daemon">—</dd>
+              </div>
+            </dl>
+            <p class="section-note" id="warnings" hidden></p>
+          </section>
+
+          <section class="card pending" id="pending-card" aria-labelledby="pending-title" hidden>
+            <div class="pending-head">
+              <h2 id="pending-title">待确认刷卡</h2>
+              <span class="tag tag-warn">需要你确认</span>
+            </div>
+            <p class="pending-text" id="pending-text">—</p>
+            <p class="section-note" id="pending-hint"></p>
+            <div class="form-actions">
+              <button id="btn-approve" class="btn btn-primary" type="button">确认刷卡</button>
+              <button id="btn-dismiss" class="btn" type="button">忽略</button>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <div class="tabs" role="tablist" aria-label="分区">
+        <button class="tab" id="tab-queue" type="button" role="tab" aria-controls="panel-queue" aria-selected="true" data-tab="queue">
+          续跑队列 <span class="tab-count" id="count-queue">0</span>
+        </button>
+        <button class="tab" id="tab-reset" type="button" role="tab" aria-controls="panel-reset" aria-selected="false" data-tab="reset" tabindex="-1">
+          重置卡与账本
+        </button>
+        <button class="tab" id="tab-journal" type="button" role="tab" aria-controls="panel-journal" aria-selected="false" data-tab="journal" tabindex="-1">
+          记录
+        </button>
+      </div>
+
+      <section class="panel" id="panel-queue" role="tabpanel" aria-labelledby="tab-queue">
+        <div class="panel-head">
+          <div>
+            <h2>续跑队列</h2>
+            <p class="section-desc" id="queue-summary">额度恢复后，按顺序把续跑指令送进这些任务。</p>
+          </div>
+          <button id="btn-toggle-task-form" class="btn" type="button" aria-expanded="false" aria-controls="task-form">加入队列</button>
+        </div>
+
+        <form id="task-form" class="form composer" autocomplete="off" hidden>
+          <p class="section-desc">额度恢复后，夜蹬之王会把这条指令送进你选的那个会话。</p>
+          <div class="field" id="task-session-field">
+            <div class="field-head">
+              <label for="task-session">选择会话</label>
+              <button id="btn-reload-sessions" class="btn btn-link" type="button">刷新会话列表</button>
+            </div>
+            <select id="task-session"></select>
+          </div>
+          <div class="field" id="task-prompt-field">
+            <label for="task-prompt">编辑续跑指令</label>
+            <textarea id="task-prompt" rows="2" maxlength="2000"></textarea>
+          </div>
+          <div class="form-actions">
+            <button class="btn btn-primary" type="submit">加入队列</button>
+            <button class="btn" id="btn-cancel-task-form" type="button">收起</button>
+          </div>
+        </form>
+
+        <ul class="rows" id="tasks-body" aria-label="续跑任务"></ul>
+
+        <div class="empty" id="tasks-empty">
+          <p class="empty-title">队列是空的</p>
+          <p class="empty-desc">把被额度卡住的任务加进来，额度恢复后会自动续上。</p>
+          <button id="btn-empty-add" class="btn" type="button">加入第一个任务</button>
+        </div>
+
+        <form id="config-resume" class="form settings-form" autocomplete="off">
+          <div class="card settings-card">
+            <div class="block-head">
+              <h3 class="sub-title">续跑设置</h3>
+              <p class="section-note" id="config-dirty" hidden>有未保存的修改</p>
+            </div>
+            <div class="settings-cols">
+              <div class="settings-col">
+                <div class="field field-check">
+                  <input id="cfg-auto" type="checkbox" />
+                  <label for="cfg-auto">额度恢复后自动续跑</label>
+                </div>
+                <div class="field">
+                  <label for="cfg-prompt">默认续跑指令</label>
+                  <textarea id="cfg-prompt" rows="2" maxlength="2000"></textarea>
+                </div>
+                <div class="field field-check">
+                  <input id="cfg-night" type="checkbox" />
+                  <label for="cfg-night">只在夜间窗口内动作（关闭即全天）</label>
+                </div>
+                <div class="field-row">
+                  <div class="field">
+                    <label for="cfg-night-start">窗口开始</label>
+                    <input id="cfg-night-start" type="time" />
+                  </div>
+                  <div class="field">
+                    <label for="cfg-night-end">窗口结束</label>
+                    <input id="cfg-night-end" type="time" />
+                  </div>
+                </div>
+                <div class="field">
+                  <label for="cfg-poll">轮询间隔</label>
+                  <div class="slider-row">
+                    <input id="cfg-poll" type="range" min="1" max="60" step="1" />
+                    <output id="cfg-poll-value" for="cfg-poll">30 分钟</output>
+                  </div>
+                </div>
+              </div>
+              <div class="settings-col">
+                <div class="field">
+                  <label for="cfg-resume-threshold">续跑额度阈值（剩余 %）</label>
+                  <input id="cfg-resume-threshold" type="number" min="0" max="100" step="1" />
+                </div>
+                <div class="field">
+                  <label for="cfg-max-resume">续跑最大尝试次数</label>
+                  <input id="cfg-max-resume" type="number" min="1" max="10" step="1" />
+                </div>
+                <div class="field">
+                  <label for="cfg-dispatch-model">投递会话使用的模型（&lt;provider&gt;/&lt;model&gt;，留空用默认）</label>
+                  <input id="cfg-dispatch-model" type="text" maxlength="120" />
+                </div>
+                <details class="group dev">
+                  <summary>开发选项</summary>
+                  <div class="advanced-body">
+                    <div class="field field-check">
+                      <input id="cfg-dry-run" type="checkbox" />
+                      <label for="cfg-dry-run">演练模式（只写日志，不真的续跑、不核销卡、不开 Agent 回合）</label>
+                    </div>
+                  </div>
+                </details>
+              </div>
+            </div>
+            <div class="form-actions">
+              <button class="btn btn-primary" type="submit">保存续跑设置</button>
+            </div>
+            <p class="section-note" id="config-issues" hidden></p>
+          </div>
+        </form>
+      </section>
+
+      <section class="panel" id="panel-reset" role="tabpanel" aria-labelledby="tab-reset" hidden>
+        <div class="panel-head">
+          <div>
+            <h2>重置卡与账本</h2>
+            <p class="section-desc">额度水位来自 mmx 读到的真实额度；重置卡可以直接从官方账号读，也可以自己维护。</p>
+          </div>
+        </div>
+
+        <div class="card" id="auto-card">
+          <div class="block-head">
+            <h3 class="sub-title">自动核销</h3>
+            <span class="tag tag-warn" id="auto-tag">未打开</span>
+          </div>
+          <p class="section-desc" id="auto-desc">—</p>
+          <div class="form-actions">
+            <button id="btn-auto-on" class="btn btn-danger" type="button">打开自动核销</button>
+            <button id="btn-auto-off" class="btn" type="button" hidden>改回人工确认</button>
+          </div>
+        </div>
+
+        <div class="split">
+          <div class="card">
+            <div class="block-head">
+              <h3 class="sub-title">重置卡</h3>
+              <button id="btn-sync-cards" class="btn btn-mini" type="button">从官方拉取</button>
+            </div>
+            <p class="section-desc">
+              通过宿主自己的令牌通道读取你账号里的重置卡，核销要用的字段由程序自动记录，不用手抄。
+            </p>
+            <ul class="rows" id="cards-body" aria-label="重置卡"></ul>
+            <p class="section-note" id="cards-note"></p>
+          </div>
+
+          <div class="card">
+            <div class="block-head">
+              <h3 class="sub-title">重置卡使用建议</h3>
+              <span class="verdict" id="reset-verdict" data-verdict="unknown">—</span>
+            </div>
+            <p class="decision" id="reset-reason">—</p>
+            <ul class="blockers" id="reset-blockers"></ul>
+            <dl class="kv">
+              <div><dt>冷却剩余</dt><dd id="reset-cooldown">—</dd></div>
+              <div><dt>失败退避</dt><dd id="reset-backoff">—</dd></div>
+              <div><dt>自然重置</dt><dd id="reset-natural">—</dd></div>
+              <div><dt>建议用的卡</dt><dd id="reset-card">—</dd></div>
+              <div><dt>上次重置</dt><dd id="reset-last">—</dd></div>
+              <div><dt>上次结果</dt><dd id="reset-result" class="ellipsis">—</dd></div>
+            </dl>
+          </div>
+        </div>
+
+        <form id="config-card" class="form settings-form" autocomplete="off">
+          <div class="card settings-card">
+            <div class="block-head">
+              <h3 class="sub-title">重置卡设置</h3>
+              <p class="section-note" id="config-dirty-card" hidden>有未保存的修改</p>
+            </div>
+            <div class="settings-cols">
+              <div class="settings-col">
+                <p class="section-note">刷卡方式在上面改：自动核销要人在面板上点「打开自动核销」，两步确认之后才会生效。</p>
+                <div class="field">
+                  <label for="cfg-reset-threshold">重置阈值（剩余 %）</label>
+                  <input id="cfg-reset-threshold" type="number" min="0" max="100" step="1" />
+                </div>
+                <div class="field">
+                  <label for="cfg-reset-window">阈值作用窗口</label>
+                  <select id="cfg-reset-window">
+                    <option value="weekly">周额度</option>
+                    <option value="fiveHour">5 小时额度</option>
+                  </select>
+                </div>
+                <div class="field field-check">
+                  <input id="cfg-reset-enabled" type="checkbox" />
+                  <label for="cfg-reset-enabled">启用重置卡建议</label>
+                </div>
+              </div>
+              <div class="settings-col">
+                <div class="field">
+                  <label for="cfg-reset-cooldown">重置冷却（分钟）</label>
+                  <input id="cfg-reset-cooldown" type="number" min="0" step="1" />
+                </div>
+                <div class="field">
+                  <label for="cfg-skip-before">自然重置前不刷（分钟）</label>
+                  <input id="cfg-skip-before" type="number" min="0" step="1" />
+                </div>
+                <div class="field">
+                  <label for="cfg-max-reset">重置最大尝试次数</label>
+                  <input id="cfg-max-reset" type="number" min="1" max="10" step="1" />
+                </div>
+                <div class="field field-check">
+                  <input id="cfg-card-api" type="checkbox" />
+                  <label for="cfg-card-api">允许用宿主令牌通道读取并核销官方重置卡</label>
+                </div>
+                <div class="field">
+                  <label for="cfg-ledger-age">账本超龄上限（分钟，0 = 不限）</label>
+                  <input id="cfg-ledger-age" type="number" min="0" step="1" />
+                </div>
+              </div>
+            </div>
+            <div class="form-actions">
+              <button class="btn btn-primary" type="submit">保存重置卡设置</button>
+            </div>
+            <p class="section-note" id="executor-note"></p>
+          </div>
+        </form>
+      </section>
+
+      <section class="panel" id="panel-journal" role="tabpanel" aria-labelledby="tab-journal" hidden>
+        <div class="panel-head">
+          <div>
+            <h2>最近记录</h2>
+            <p class="section-desc" id="journal-summary">判定与操作记录。</p>
+          </div>
+        </div>
+        <div class="filters" id="journal-filters" role="group" aria-label="按类型筛选">
+          <button class="chip" type="button" data-kind="default" aria-pressed="true">默认</button>
+          <button class="chip" type="button" data-kind="all" aria-pressed="false">全部</button>
+        </div>
+        <ul class="journal" id="journal-body" aria-label="记录"></ul>
+        <p class="section-note" id="journal-empty" hidden>这个类型下还没有记录。</p>
+      </section>
+    </div>
+
+    <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+    <script src="app.js" defer></script>
+  </body>
+</html>
