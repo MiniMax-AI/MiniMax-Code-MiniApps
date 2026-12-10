@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Java 复盘本</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="page-header">
+        <div class="page-header__text">
+          <h1>Java 复盘本</h1>
+          <p class="page-subtitle">
+            粘贴带编号的 Java 学习内容，按编号整理成条目；每条给出简明解释、示例代码和易错点，
+            并标记「已掌握 / 需复习」，方便连续复盘。
+          </p>
+        </div>
+        <div class="page-header__actions">
+          <button type="button" class="btn btn-secondary" id="themeToggle" aria-label="切换主题">主题</button>
+          <button type="button" class="btn btn-primary" id="startReviewBtn">开始复盘</button>
+        </div>
+      </header>
+
+      <p id="appError" class="error-line" role="alert" hidden></p>
+
+      <section class="panel" aria-labelledby="import-title">
+        <h2 id="import-title">导入内容</h2>
+
+        <div class="field">
+          <label class="field-label" for="sourceText">带编号的学习内容</label>
+          <textarea
+            id="sourceText"
+            rows="7"
+            spellcheck="false"
+            aria-describedby="sourceHint"
+            placeholder="① 匿名内部类是什么&#10;② String 是引用数据类型吗&#10;③ 接口是继承还是依赖接口"
+          ></textarea>
+          <p class="field-hint" id="sourceHint">
+            支持 ①②③④、（1）、1. 等编号写法；每条下面的代码块会原样保留。
+          </p>
+        </div>
+
+        <div class="toolbar-row">
+          <div class="field field--inline">
+            <label class="field-label" for="reviewTarget">指定复习条目</label>
+            <input
+              id="reviewTarget"
+              type="text"
+              autocomplete="off"
+              placeholder="例如 ④"
+              aria-describedby="targetHint"
+            />
+            <button type="button" class="btn btn-secondary" id="locateBtn">定位</button>
+          </div>
+          <span class="field-hint" id="targetHint">按编号跳到要复盘的条目</span>
+          <span class="toolbar-row__spacer"></span>
+          <button type="button" class="btn btn-secondary" id="previewBtn">预览解析</button>
+          <button type="button" class="btn btn-secondary" id="importBtn">解析并导入</button>
+          <button type="button" class="btn btn-danger" id="replaceBtn">替换全部</button>
+        </div>
+
+        <div id="parsePreview" class="parse-preview" hidden></div>
+        <p id="importStatus" class="status-line" role="status"></p>
+      </section>
+
+      <section class="stats" aria-label="复盘统计">
+        <div class="stat-card">
+          <span class="stat-card__label">条目总数</span>
+          <span class="stat-card__value" id="statTotal">0</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-card__label">已掌握</span>
+          <span class="stat-card__value stat-card__value--success" id="statMastered">0</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-card__label">需复习</span>
+          <span class="stat-card__value stat-card__value--warning" id="statReview">0</span>
+        </div>
+      </section>
+
+      <section class="toolbar" aria-label="筛选与搜索">
+        <input id="searchInput" type="search" placeholder="搜索标题或内容" aria-label="搜索条目" />
+        <div class="segmented" role="group" aria-label="按状态筛选">
+          <button type="button" data-filter="all" aria-pressed="true">全部</button>
+          <button type="button" data-filter="review" aria-pressed="false">需复习</button>
+          <button type="button" data-filter="mastered" aria-pressed="false">已掌握</button>
+          <button type="button" data-filter="unmarked" aria-pressed="false">未标记</button>
+        </div>
+      </section>
+
+      <main id="itemList" class="item-list" aria-label="学习条目"></main>
+
+      <div id="emptyState" class="empty-state">
+        <h2>还没有条目</h2>
+        <p>粘贴一段带编号的 Java 学习内容，或先载入一份示例内容开始复盘。</p>
+        <button type="button" class="btn btn-secondary" id="sampleBtn">载入示例内容</button>
+      </div>
+    </div>
+
+    <div
+      id="reviewOverlay"
+      class="overlay"
+      hidden
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="reviewTitle"
+    >
+      <div class="overlay__panel">
+        <header class="overlay__header">
+          <h2 id="reviewTitle">复盘</h2>
+          <span id="reviewProgress" class="overlay__progress" role="status"></span>
+          <button type="button" class="btn btn-secondary" id="reviewClose" aria-label="结束复盘">结束</button>
+        </header>
+        <div class="overlay__body" id="reviewBody"></div>
+        <footer class="overlay__footer">
+          <button type="button" class="btn btn-secondary" id="reviewToggle" aria-expanded="false">显示讲解</button>
+          <button type="button" class="btn btn-secondary" id="reviewMastered">已掌握</button>
+          <button type="button" class="btn btn-secondary" id="reviewNeedReview">需复习</button>
+          <span class="toolbar-row__spacer"></span>
+          <button type="button" class="btn btn-secondary" id="reviewPrev">上一条</button>
+          <button type="button" class="btn btn-primary" id="reviewNext">下一条</button>
+        </footer>
+      </div>
+    </div>
+
+    <script src="app.js"></script>
+  </body>
+</html>
