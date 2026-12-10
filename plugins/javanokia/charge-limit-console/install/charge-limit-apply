@@ -1,0 +1,60 @@
+#!/bin/bash
+# charge-limit-apply — 由 root LaunchDaemon 定期调用（默认每 8 秒）。
+#
+# 职责：
+#   1) 读取目标上限并写入 SMC BCLM（充电上限）
+#   2) 读取「只用外接电源」开关并同步 pmset lowpowermode（插电时禁止取用电池）
+#
+# 目标文件（root:staff 664，普通用户可直接改，改完免密码生效）：
+#   /Library/Application Support/charge-limit/target    十进制百分比 50-100
+#   /Library/Application Support/charge-limit/ac-only   1=插电时启用低功耗模式  0=关闭
+#
+# 本脚本只依赖外部工具 /usr/local/bin/smc（见 build-smc.sh 的构建说明），
+# 不包含任何第三方代码。
+set -uo pipefail
+
+SMC_BIN="/usr/local/bin/smc"
+TARGET_DIR="/Library/Application Support/charge-limit"
+TARGET_FILE="${TARGET_DIR}/target"
+ACONLY_FILE="${TARGET_DIR}/ac-only"
+LOG="/Library/Logs/charge-limit.log"
+
+[ -x "$SMC_BIN" ] || exit 1
+[ -r "$TARGET_FILE" ] || exit 1
+
+log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$LOG"; }
+
+# ---------- 1) 充电上限 ----------
+target="$(tr -dc '0-9' < "$TARGET_FILE")"
+[ -n "$target" ] || exit 1
+[ "$target" -ge 50 ] && [ "$target" -le 100 ] || exit 1
+
+hex="$(printf '%02X' "$target")"
+
+current="$("$SMC_BIN" -k BCLM -r 2>/dev/null | sed -n 's/.*]  *\([0-9]*\) .*/\1/p')"
+if [ "$current" != "$target" ]; then
+  "$SMC_BIN" -k BCLM -w "$hex" >/dev/null 2>&1
+  rc=$?
+  after="$("$SMC_BIN" -k BCLM -r 2>/dev/null | sed -n 's/.*]  *\([0-9]*\) .*/\1/p')"
+  log "bclm target=$target hex=$hex rc=$rc after=${after:-none}"
+fi
+
+# ---------- 2) 只用外接电源（插电时启用低功耗模式） ----------
+# 同时管理 AC 与 Battery 两个域，保证 ac-only 开关是「全开/全关」，
+# 否则关掉后 Battery 域仍为 1，系统里仍会显示「低电量模式」。
+if [ -r "$ACONLY_FILE" ]; then
+  aconly="$(tr -dc '01' < "$ACONLY_FILE")"
+  if [ -n "$aconly" ]; then
+    cur_c="$(pmset -g custom 2>/dev/null | awk '/^AC Power:/{f=1;next} f&&/lowpowermode/{print $2;exit}')"
+    cur_b="$(pmset -g custom 2>/dev/null | awk '/^Battery Power:/{f=1;next} f&&/lowpowermode/{print $2;exit}')"
+    if [ "$aconly" = "1" ]; then
+      [ "$cur_c" = "1" ] || { pmset -c lowpowermode 1 >/dev/null 2>&1 && log "ac-only ON  (AC lowpowermode=1)"; }
+      [ "$cur_b" = "1" ] || { pmset -b lowpowermode 1 >/dev/null 2>&1 && log "ac-only ON  (Battery lowpowermode=1)"; }
+    else
+      [ "$cur_c" = "0" ] || { pmset -c lowpowermode 0 >/dev/null 2>&1 && log "ac-only OFF (AC lowpowermode=0)"; }
+      [ "$cur_b" = "0" ] || { pmset -b lowpowermode 0 >/dev/null 2>&1 && log "ac-only OFF (Battery lowpowermode=0)"; }
+    fi
+  fi
+fi
+
+exit 0

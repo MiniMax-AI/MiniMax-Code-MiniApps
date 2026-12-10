@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.local.chargelimit</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/usr/local/bin/charge-limit-apply</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>StartInterval</key>
+    <integer>8</integer>
+    <key>StandardErrorPath</key>
+    <string>/Library/Logs/charge-limit.err.log</string>
+</dict>
+</plist>

@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "Charge Limit Console",
+    "description": "Show and change the firmware-level charge limit of an Intel MacBook, and toggle an AC-only power mode that keeps the battery out of the power path; every change is password-free",
+    "credit": "[javanokia](https://github.com/javanokia)"
+  },
+  "zh-CN": {
+    "title": "充电上限控制台",
+    "description": "查看并调整 Intel Mac 的固件级充电上限，开关「只用外接电源」模式让电池不参与供电，全程免管理员密码",
+    "credit": "[javanokia](https://github.com/javanokia)",
+    "readme": "README.zh-CN.md"
+  }
+}

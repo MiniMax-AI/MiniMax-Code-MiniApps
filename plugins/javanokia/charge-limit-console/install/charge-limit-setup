@@ -1,0 +1,81 @@
+#!/bin/bash
+# charge-limit-setup — 安装/卸载充电上限守护进程（需要 root）
+#
+# 安装内容：
+#   /usr/local/bin/smc                     SMC 读写工具（需先用 build-smc.sh 构建）
+#   /usr/local/bin/charge-limit-apply      应用脚本（由守护进程调用）
+#   /Library/LaunchDaemons/com.local.chargelimit.plist   开机自启守护进程（每 8 秒）
+#   /Library/Application Support/charge-limit/target      目标上限（root:staff 664）
+#   /Library/Application Support/charge-limit/ac-only     只用外接电源开关（root:staff 664）
+#
+# 用法：
+#   sudo ./charge-limit-setup [目标上限百分比]     默认 77
+#   sudo ./charge-limit-setup --uninstall
+#
+# 注意：提权(root)进程受 macOS TCC 限制无法读取 ~/Documents 等受保护目录，
+# 因此本脚本须放在 /private/tmp 或 /usr/local/share 下运行；
+# install.command 会自动完成暂存。
+set -euo pipefail
+
+PROJ="${PROJ:-$(cd "$(dirname "$0")" && pwd)}"
+SMC_SRC="${SMC_SRC:-$PROJ/smc}"
+APPLY_SRC="${APPLY_SRC:-$PROJ/charge-limit-apply}"
+PLIST_SRC="${PLIST_SRC:-$PROJ/com.local.chargelimit.plist}"
+
+SMC_BIN="/usr/local/bin/smc"
+APPLY_BIN="/usr/local/bin/charge-limit-apply"
+PLIST="/Library/LaunchDaemons/com.local.chargelimit.plist"
+TARGET_DIR="/Library/Application Support/charge-limit"
+TARGET_FILE="${TARGET_DIR}/target"
+ACONLY_FILE="${TARGET_DIR}/ac-only"
+
+[ "$(id -u)" -eq 0 ] || { echo "Please run with sudo." >&2; exit 1; }
+
+if [ "${1:-}" = "--uninstall" ]; then
+  launchctl bootout system "$PLIST" 2>/dev/null || true
+  rm -f "$PLIST" "$APPLY_BIN" "$SMC_BIN"
+  rm -rf "$TARGET_DIR"
+  echo "Uninstalled. The current BCLM value is unchanged; to restore 100%: sudo smc -k BCLM -w 64"
+  exit 0
+fi
+
+TARGET="${1:-77}"
+case "$TARGET" in ''|*[!0-9]*) TARGET=77 ;; esac
+[ "$TARGET" -ge 50 ] && [ "$TARGET" -le 100 ] || TARGET=77
+
+# 1) SMC 工具
+if [ ! -x "$SMC_BIN" ]; then
+  [ -f "$SMC_SRC" ] || { echo "smc not found at $SMC_SRC — run ./build-smc.sh first." >&2; exit 1; }
+  cp "$SMC_SRC" "$SMC_BIN"
+fi
+chmod 755 "$SMC_BIN"
+
+# 2) 应用脚本
+[ -f "$APPLY_SRC" ] || { echo "Not found: $APPLY_SRC" >&2; exit 1; }
+cp "$APPLY_SRC" "$APPLY_BIN"
+chmod 755 "$APPLY_BIN"
+
+# 3) 目标文件（root:staff 664 → 用户日常修改上限不需要管理员密码）
+mkdir -p "$TARGET_DIR"
+echo "$TARGET" > "$TARGET_FILE"
+chown root:staff "$TARGET_FILE" 2>/dev/null || true
+chmod 664 "$TARGET_FILE" 2>/dev/null || chmod 666 "$TARGET_FILE"
+
+echo "0" > "$ACONLY_FILE"
+chown root:staff "$ACONLY_FILE" 2>/dev/null || true
+chmod 664 "$ACONLY_FILE" 2>/dev/null || chmod 666 "$ACONLY_FILE"
+
+# 4) 守护进程
+[ -f "$PLIST_SRC" ] || { echo "Not found: $PLIST_SRC" >&2; exit 1; }
+cp "$PLIST_SRC" "$PLIST"
+chmod 644 "$PLIST"
+launchctl bootout system "$PLIST" 2>/dev/null || true
+launchctl bootstrap system "$PLIST" 2>/dev/null || launchctl load "$PLIST"
+
+# 5) 立即应用一次
+"$APPLY_BIN" || true
+
+VAL="$("$SMC_BIN" -k BCLM -r 2>/dev/null | sed -n 's/.*]  *\([0-9]*\) .*/\1/p')"
+echo "Installed. BCLM = ${VAL:-unknown}% (requested ${TARGET}%)"
+echo "Change the limit later without a password:"
+echo "  echo 80 > '/Library/Application Support/charge-limit/target'"
