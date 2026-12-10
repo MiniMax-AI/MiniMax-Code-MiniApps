@@ -347,14 +347,12 @@
 
   // ── 官方重置卡与自动核销 ──────────────────────────────────────────────
 
-  /** 卡种名：官方只给 sourceType，界面上不显示卡号。 */
-  const CARD_KIND_LABEL = {
-    mcode_signin: '5h 重置卡',
-    mcode_inner_privilege: '完全重置卡',
-  };
-
+  /**
+   * 卡名：官方控制台里的「额度重置」用的就是完全重置，接口本身也只有完全重置这一种，
+   * source_type 说的是卡从哪儿发（签到 / 全员），不是重置范围。界面上不显示卡号。
+   */
   function cardDisplayName(card) {
-    return CARD_KIND_LABEL[card?.sourceType] || card?.label || '重置卡';
+    return '完全重置卡';
   }
 
   function fmtDay(ms) {
@@ -440,10 +438,7 @@
       }
       const main = el('div', { class: 'row-main' }, head);
       if (typeof card.label === 'string' && card.label !== '') {
-        const noteRow = el('p', { class: 'row-note' });
-        if (card.sourceType) noteRow.append(el('span', { class: 'note-source', text: card.sourceType }));
-        noteRow.append(el('span', { class: 'note-label', text: card.label }));
-        main.append(noteRow);
+        main.append(el('p', { class: 'row-note' }, el('span', { class: 'note-label', text: card.label })));
       }
       body.append(el('li', { class: 'row-item card-row', dataset: { usable: usable ? 'true' : 'false' } }, main));
     }

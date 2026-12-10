@@ -1077,7 +1077,7 @@ summary:focus-visible {
   white-space: nowrap;
 }
 
-/* 第二行说明：来源 + 标签，浅色退到背景里。 */
+/* 第二行说明：官方给的标签，浅色退到背景里。 */
 .row-note {
   margin: 4px 0 0;
   display: flex;
@@ -1086,12 +1086,6 @@ summary:focus-visible {
   flex-wrap: wrap;
   font-size: 11px;
   color: var(--mcode-text-subtle);
-}
-
-.note-source {
-  color: var(--mcode-text-subtle);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  opacity: 0.85;
 }
 
 .note-label {

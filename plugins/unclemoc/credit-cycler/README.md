@@ -34,7 +34,7 @@ Open the panel: it reads the quota once at start, then re-checks every `pollSeco
 - **重置卡与账本** — the cards your account really holds, read from the open platform through the host's own token channel and merged into the local ledger, plus the spend suggestion, the auto-spend switch and the card settings.
 - **记录** — what was decided, resumed, spent or skipped. **默认** shows only successful resumes and card spends; **全部** shows every entry.
 
-Cards are listed by kind (5h 重置卡 / 完全重置卡), never by number, and a usable card gets a light green background. The ledger is maintained by the sync — the panel does not edit it by hand.
+Cards are listed as 完全重置卡 — the upstream interface only offers full resets — and never by number; a usable card gets a light green background. The ledger is maintained by the sync — the panel does not edit it by hand.
 
 For unattended nights, schedule `node tools/cycler.mjs once` (Task Scheduler, cron, systemd timer). The daemon runs outside the host: it can read quota, judge, write the journal and run the executor command, but it cannot open Agent turns, so session tasks wait for the panel.
 
