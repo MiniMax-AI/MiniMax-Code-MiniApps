@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "name": "dorian0326-weekly-planner",
+  "displayName": "周计划",
+  "version": "1.0.0",
+  "description": "手动录入任务、日期和优先级，按天查看本周安排，标记完成并跟踪本周进度，数据保存在本机。",
+  "author": "dorian0326",
+  "icon": "icon.png",
+  "category": "Productivity",
+  "exampleQueries": [
+    "打开周计划应用，查看本周的安排和完成进度。",
+    "在周计划里添加一条今天的任务。"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
