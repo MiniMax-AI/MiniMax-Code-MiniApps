@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "name": "miniapp-6104328c-bca4-467b-b1b6-dd0fa53da1c5",
+  "displayName": "桌面 AI 智能体",
+  "version": "1.0.0",
+  "description": "在桌面端与已安装的 AI 智能体对话：流式回复、工具活动记录、授权审批与问卷应答，可切换智能体和模型，并跟踪桌面会话的运行状态。该应用会读取你桌面端会话的最终回复用于会话看板，可在插件详情中关闭该权限。",
+  "author": "tangyongxuan10-max",
+  "icon": "icon.png",
+  "category": "Other",
+  "exampleQueries": [
+    "打开桌面 AI 智能体对话台",
+    "用桌面 AI 智能体看一下当前有哪些会话在运行"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
