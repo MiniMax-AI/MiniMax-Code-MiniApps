@@ -147,6 +147,8 @@
   let upstreamCards = null;
   let upstreamCardsError = null;
   let refreshTimer = null;
+  let countdownTimer = null;
+  let grantHoursDirty = false;
   let busy = false;
   let editingTaskId = null;
   let editingTaskPrompt = '';
@@ -382,34 +384,79 @@
     const dryRun = config.dryRun === true;
     const armed = authorized && !dryRun;
     const pickedAuto = config.resetMode === 'auto';
-    // 授权只在 12 小时内有效：过期后自动核销失效，得重新点一次。
+    // 授权到期就失效：默认 8 小时、最长 24 小时，过了得重新点一次。
     const until = Number(auto.authorizedUntilMs);
     const expired = Number.isFinite(until) && until > 0 && until <= Date.now();
-    const hoursLeft = authorized ? Math.max(0, Math.round((until - Date.now()) / 3_600_000)) : 0;
+    const grantHours = Number(auto.grantHours) || Number(auto.nextGrantHours) || 8;
+    const hoursLeft = authorized ? Math.max(0, Math.floor((until - Date.now()) / 3_600_000)) : 0;
     const tag = $('auto-tag');
     tag.textContent = armed ? '已打开' : authorized ? '演练中' : expired ? '已过期' : '未打开';
     tag.className = armed ? 'tag tag-bad' : 'tag tag-warn';
     $('auto-desc').textContent = armed
       ? '自动核销已打开：额度跌破阈值时会直接用掉最早到期的那张重置卡，不再等你点确认。核销不可撤销。授权还有 ' +
         hoursLeft +
-        ' 小时，过期后自动失效。'
+        ' 小时（有效期 ' +
+        grantHours +
+        ' 小时），到点自动失效。'
       : authorized
         ? '已授权自动核销，但演练模式开着：现在只会写日志，不会真的核销。要真的核销，请到「续跑队列」页底部的「开发选项」里关掉演练模式。授权还有 ' +
           hoursLeft +
           ' 小时。'
         : expired
-          ? '授权已过期（12 小时后自动失效），自动核销已停下，不会再刷卡。想继续就再点一次按钮重新授权。'
+          ? '授权已过期，自动核销已停下，不会再刷卡。想继续就再点一次按钮重新授权。'
           : pickedAuto
             ? '配置里选了自动核销，但没有人在面板上授权过，所以不会核销，只会给人出建议。要真的自动核销，点下面的按钮（两步确认）。'
-            : '打开后，额度跌破阈值就会自动用掉最早到期的那张重置卡，不再等你点确认。核销不可撤销。授权 12 小时后自动失效。';
+            : '打开后，额度跌破阈值就会自动用掉最早到期的那张重置卡，不再等你点确认。核销不可撤销。授权默认 ' +
+              grantHours +
+              ' 小时，到点自动失效。';
     $('btn-auto-on').hidden = authorized;
     // 过期了也留着「改回人工确认」：把配置里的 auto 落回 manual，状态才干净。
     $('btn-auto-off').hidden = !authorized && !expired && !pickedAuto;
+    // 时长选择器：默认值跟配置走，用户自己改过就别覆盖。
+    const hoursSelect = $('cfg-grant-hours');
+    if (hoursSelect && !grantHoursDirty) hoursSelect.value = String(grantHours);
+    const warnTtl = $('auto-warn-ttl');
+    if (warnTtl) {
+      warnTtl.textContent = armed ? '授权还有 ' + hoursLeft + ' 小时（有效期 ' + grantHours + ' 小时），到点自动失效。' : '';
+    }
 
     // 自动核销开着的时候，整个面板要看得出来：红色渐变底 + 标题后的黄色提醒
     document.body.classList.toggle('auto-armed', armed);
     const warn = $('auto-warn');
     if (warn) warn.hidden = !armed;
+    renderCountdown();
+  }
+
+  /** 标题右侧的倒计时：自动核销授权还剩多久。 */
+  function renderCountdown() {
+    const node = $('grant-countdown');
+    if (!node) return;
+    const auto = snapshot?.autoSpend ?? {};
+    const until = Number(auto.authorizedUntilMs);
+    if (!Number.isFinite(until) || until <= 0) {
+      node.hidden = true;
+      node.textContent = '';
+      return;
+    }
+    node.hidden = false;
+    const left = until - Date.now();
+    if (left <= 0) {
+      node.textContent = '授权已过期';
+      node.dataset.state = 'expired';
+      return;
+    }
+    const total = Math.floor(left / 1000);
+    const hours = Math.floor(total / 3600);
+    const minutes = Math.floor((total % 3600) / 60);
+    node.textContent = '自动核销剩余 ' + pad(hours) + ':' + pad(minutes) + ':' + pad(total % 60);
+    node.dataset.state = 'active';
+  }
+
+  /** 面板上选的授权时长（小时）：夹在 1~24 之间。 */
+  function grantHoursChoice() {
+    const value = Number($('cfg-grant-hours')?.value);
+    if (!Number.isFinite(value)) return 8;
+    return Math.min(24, Math.max(1, Math.round(value)));
   }
 
   function renderUpstreamCards() {
@@ -478,19 +525,20 @@
 
   async function onAutoOn() {
     if (busy) return;
+    const hours = grantHoursChoice();
     const now = Date.now();
     if (now - autoArmedAt > 4000) {
       autoArmedAt = now;
-      $('btn-auto-on').textContent = '再点一次确认（4 秒内）';
+      $('btn-auto-on').textContent = '再点一次确认：' + hours + ' 小时（4 秒内）';
       if (autoTimer) clearTimeout(autoTimer);
       autoTimer = setTimeout(resetAutoArm, 4000);
       return;
     }
     resetAutoArm();
-    const state = await act('打开自动核销', () => api('api/auto/arm', { method: 'POST' }));
+    const state = await act('打开自动核销', () => api('api/auto/arm', { method: 'POST', body: { hours } }));
     if (!state) return;
     applyState(state);
-    toast('自动核销已打开：到阈值会自动用掉一张重置卡');
+    toast('自动核销已打开：有效期 ' + hours + ' 小时，到点自动失效');
     await refreshJournal();
   }
 
@@ -1064,6 +1112,21 @@
     const pollSlider = $('cfg-poll');
     if (pollSlider) pollSlider.addEventListener('input', updatePollLabel);
 
+    const hoursSelect = $('cfg-grant-hours');
+    if (hoursSelect) {
+      hoursSelect.addEventListener('change', async () => {
+        grantHoursDirty = true;
+        const hours = grantHoursChoice();
+        const state = await act(
+          '保存授权时长',
+          () => api('api/config', { method: 'POST', body: { config: { autoSpendGrantHours: hours } } }),
+        );
+        if (!state) return;
+        applyState(state);
+        toast('授权有效期已改为 ' + hours + ' 小时（下次打开自动核销时生效）');
+      });
+    }
+
     for (const chip of document.querySelectorAll('#journal-filters .chip')) {
       chip.addEventListener('click', () => {
         journalFilter = chip.dataset.kind ?? 'default';
@@ -1091,8 +1154,10 @@
     refreshTimer = setInterval(() => {
       if (document.visibilityState === 'visible' && !busy) void refreshState();
     }, 15000);
+    countdownTimer = setInterval(renderCountdown, 1000);
     window.addEventListener('pagehide', () => {
       if (refreshTimer) clearInterval(refreshTimer);
+      if (countdownTimer) clearInterval(countdownTimer);
     });
   }
 

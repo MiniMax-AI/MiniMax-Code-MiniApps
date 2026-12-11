@@ -235,7 +235,7 @@ export async function start(context, deps = {}) {
         await service.addTask(body);
         return sendJson(res, 200, { ok: true, data: service.status() });
       case '/api/auto/arm':
-        await service.armAutoSpend();
+        await service.armAutoSpend({ hours: body?.hours });
         return sendJson(res, 200, { ok: true, data: service.status() });
       case '/api/auto/disarm':
         await service.disarmAutoSpend();

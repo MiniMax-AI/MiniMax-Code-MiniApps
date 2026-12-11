@@ -35,27 +35,49 @@ import { CARD_OUTCOME } from './resetcard.mjs';
 
 const iso = (ms) => new Date(ms).toISOString();
 /**
- * 自动核销授权的有效期：授权是在面板上给的，只管这一夜。
+ * 自动核销授权的有效期：授权是在面板上给的，默认 8 小时，最长 24 小时。
  * 超时即失效，自动核销退回「只给建议」，想继续要在面板上再点一次。
  *
- * 这是代码里的常量：配置文件改不了，Agent 也延长不了。
+ * 时长写在配置里（autoSpendGrantHours），但读取时强制夹在 1~24 小时：
+ * 没有「无限」这一档，Agent 也开不了自动核销。
  */
-export const AUTO_SPEND_GRANT_TTL_MS = 12 * 60 * 60 * 1000;
+export const AUTO_SPEND_GRANT_MIN_HOURS = 1;
+export const AUTO_SPEND_GRANT_DEFAULT_HOURS = 8;
+export const AUTO_SPEND_GRANT_MAX_HOURS = 24;
 /** 上游列卡的最短间隔：只有账本里没有可用卡时才去拉，免得每轮巡检都打扰上游。 */
 const CARD_SYNC_MIN_INTERVAL_MS = 5 * 60_000;
 const clone = (value) => JSON.parse(JSON.stringify(value));
+
+/** 配置里的授权时长（小时）：非法值落回默认，最大 24 小时。 */
+export function grantHoursFromConfig(config) {
+  const hours = Number(config?.autoSpendGrantHours);
+  if (!Number.isFinite(hours)) return AUTO_SPEND_GRANT_DEFAULT_HOURS;
+  return Math.min(AUTO_SPEND_GRANT_MAX_HOURS, Math.max(AUTO_SPEND_GRANT_MIN_HOURS, Math.round(hours)));
+}
+
+/**
+ * 本次授权的有效期（毫秒）：以授权当时记下的时长为准。
+ * 改配置不会延长已经给出的授权，也不会把已经过期的授权复活；上限一律 24 小时。
+ */
+function grantTtlMs(config, state) {
+  const stored = Number(state?.autoSpendGrantMs);
+  if (Number.isFinite(stored) && stored > 0) {
+    return Math.min(stored, AUTO_SPEND_GRANT_MAX_HOURS * 60 * 60 * 1000);
+  }
+  return grantHoursFromConfig(config) * 60 * 60 * 1000;
+}
 
 /**
  * 自动核销的真正开关：配置选了 auto 还不够，必须有人在本面板上授权过，
  * 而且那份授权还没过期。没有授权就只会给刷卡建议，绝不自动核销。
  *
- * @param {number} nowMs 当前时间：授权过了 12 小时就当没授权过。
+ * @param {number} nowMs 当前时间：授权过了有效期就当没授权过。
  */
 function autoSpendAuthorized(config, state, nowMs) {
   if (config.resetMode !== 'auto') return false;
   const at = Number(state.autoSpendAuthorizedAtMs);
   if (!Number.isFinite(at) || at <= 0) return false;
-  return nowMs - at < AUTO_SPEND_GRANT_TTL_MS;
+  return nowMs - at < grantTtlMs(config, state);
 }
 
 export class ServiceError extends Error {
@@ -209,11 +231,15 @@ export function createService({
         /** 自动核销是否已由人在面板上授权（没授权就只给建议，不会核销）。 */
         authorized: autoSpendAuthorized(config, state, nowMs),
         authorizedAtMs: state.autoSpendAuthorizedAtMs ?? null,
-        /** 授权到什么时候就失效（12 小时后）。没授权过时是 null。 */
+        /** 授权到什么时候就失效。没授权过时是 null。 */
         authorizedUntilMs:
           Number(state.autoSpendAuthorizedAtMs) > 0
-            ? Number(state.autoSpendAuthorizedAtMs) + AUTO_SPEND_GRANT_TTL_MS
+            ? Number(state.autoSpendAuthorizedAtMs) + grantTtlMs(config, state)
             : null,
+        /** 本次授权的有效期（小时）。 */
+        grantHours: Math.round(grantTtlMs(config, state) / (60 * 60 * 1000)),
+        /** 下次授权会用多长（小时）：配置里的值。 */
+        nextGrantHours: grantHoursFromConfig(config),
         mode: config.resetMode,
       },
       cards: {
@@ -321,6 +347,7 @@ export function createService({
         const { state } = readState();
         if (state.autoSpendAuthorizedAtMs != null) {
           state.autoSpendAuthorizedAtMs = null;
+          state.autoSpendGrantMs = null;
           saveState(files.state, state);
           journal.append({ kind: 'config', message: '改回人工确认：自动核销授权已撤销', keys: ['resetMode'] });
         }
@@ -336,26 +363,39 @@ export function createService({
 
   /**
    * 打开自动核销：只有面板上的人能调这一个入口。
-   * 一次做完三件事：打开官方通道、切到 auto、关掉演练，并记下授权时间。
-   * 授权 12 小时后自动失效（AUTO_SPEND_GRANT_TTL_MS）：它只管这一夜。
+   * 一次做完三件事：打开官方通道、切到 auto、关掉演练，并记下授权时间与本次时长。
+   * 授权到期自动失效（默认 8 小时、最长 24 小时）：想继续要在面板上再点一次。
+   *
+   * @param {{hours?: number}} [options] 本次授权的有效期（小时），1~24；不给就用配置里的值。
    */
-  async function armAutoSpend() {
+  async function armAutoSpend({ hours } = {}) {
     return withLock(files.lock, () => {
       const { config, errors } = readConfig();
       if (errors.length > 0) {
         throw new ServiceError('CONFIG_BROKEN', '现有配置存在错误，先修复再开：' + errors.join('；'), 409);
       }
-      const next = withOverrides(config, { cardApiEnabled: true, resetMode: 'auto', dryRun: false });
+      const wantHours = Number(hours);
+      const grantHours = Number.isFinite(wantHours)
+        ? Math.min(AUTO_SPEND_GRANT_MAX_HOURS, Math.max(AUTO_SPEND_GRANT_MIN_HOURS, Math.round(wantHours)))
+        : grantHoursFromConfig(config);
+      const next = withOverrides(config, {
+        cardApiEnabled: true,
+        resetMode: 'auto',
+        dryRun: false,
+        autoSpendGrantHours: grantHours,
+      });
       writeJsonAtomic(files.config, next);
       const { state } = readState();
       state.autoSpendAuthorizedAtMs = clock();
+      state.autoSpendGrantMs = grantHours * 60 * 60 * 1000;
       // 自动核销接手了，之前那张待确认单就没意义了：留着会挡住自动路径。
       if (state.pendingReset != null) state.pendingReset = null;
       saveState(files.state, state);
       journal.append({
         kind: 'config',
-        message: '面板授权自动核销：额度跌破阈值时直接用掉最早到期的那张重置卡（不可撤销）',
-        keys: ['cardApiEnabled', 'resetMode', 'dryRun'],
+        message:
+          `面板授权自动核销（有效期 ${grantHours} 小时）：额度跌破阈值时直接用掉最早到期的那张重置卡（不可撤销）`,
+        keys: ['cardApiEnabled', 'resetMode', 'dryRun', 'autoSpendGrantHours'],
       });
       return next;
     });
@@ -377,6 +417,7 @@ export function createService({
       writeJsonAtomic(files.config, next);
       const { state } = readState();
       state.autoSpendAuthorizedAtMs = null;
+      state.autoSpendGrantMs = null;
       saveState(files.state, state);
       journal.append({ kind: 'config', message: '已改回人工确认，自动核销授权已撤销', keys: ['resetMode'] });
       return next;

@@ -537,7 +537,7 @@ test('armAutoSpend / disarmAutoSpend：授权状态跟着变', async () => {
   ws.cleanup();
 });
 
-test('授权 12 小时后自动失效：过期后只给建议，不再核销', async () => {
+test('授权默认 8 小时后自动失效：过期后只给建议，不再核销', async () => {
   const cardClient = fakeCardClient({ cards: [LEDGER_CARD_UPSTREAM] });
   const ws = makeWorkspace({
     config: makeConfig({ dryRun: false, resetMode: 'manual' }),
@@ -545,19 +545,61 @@ test('授权 12 小时后自动失效：过期后只给建议，不再核销', a
   });
   await ws.service.armAutoSpend();
   assert.equal(ws.service.status().autoSpend.authorized, true);
-  assert.equal(ws.service.status().autoSpend.authorizedUntilMs, NOW + 12 * 60 * 60 * 1000);
+  assert.equal(ws.service.status().autoSpend.grantHours, 8);
+  assert.equal(ws.service.status().autoSpend.authorizedUntilMs, NOW + 8 * 60 * 60 * 1000);
 
   // 有效期最后一分钟：还在授权中
-  ws.clock.now = NOW + 12 * 60 * 60 * 1000 - 60_000;
+  ws.clock.now = NOW + 8 * 60 * 60 * 1000 - 60_000;
   assert.equal(ws.service.status().autoSpend.authorized, true);
 
   // 过期：自动核销失效
-  ws.clock.now = NOW + 12 * 60 * 60 * 1000 + 60_000;
+  ws.clock.now = NOW + 8 * 60 * 60 * 1000 + 60_000;
   assert.equal(ws.service.status().autoSpend.authorized, false);
 
   const report = await ws.service.sweep();
   assert.equal(report.reset.awaitingApproval, true, '过期后只生成待确认单');
   assert.equal(cardClient.calls.use.length, 0, '过期后不核销');
+  ws.cleanup();
+});
+
+test('授权时长可配：按给的时长计时，最长 24 小时', async () => {
+  const ws = makeWorkspace(calm);
+  await ws.service.armAutoSpend({ hours: 2 });
+  const armed = ws.service.status();
+  assert.equal(armed.autoSpend.grantHours, 2);
+  assert.equal(armed.autoSpend.authorizedUntilMs, NOW + 2 * 60 * 60 * 1000);
+  assert.equal(armed.config.autoSpendGrantHours, 2);
+
+  // 超过上限：夹到 24 小时，不给「无限」
+  await ws.service.disarmAutoSpend();
+  await ws.service.armAutoSpend({ hours: 999 });
+  const capped = ws.service.status();
+  assert.equal(capped.autoSpend.grantHours, 24);
+  assert.equal(capped.autoSpend.authorizedUntilMs, NOW + 24 * 60 * 60 * 1000);
+  ws.cleanup();
+});
+
+test('配置里的授权时长超过 24 小时会回落默认值，不会无限', async () => {
+  const ws = makeWorkspace({
+    config: makeConfig({ dryRun: false, autoSpendGrantHours: 999 }),
+  });
+  const status = ws.service.status();
+  assert.equal(status.config.autoSpendGrantHours, 8, '超过上限要落回默认 8 小时');
+  assert.ok(
+    status.configErrors.some((line) => /autoSpendGrantHours/.test(line)),
+    '要报出这个错',
+  );
+  ws.cleanup();
+});
+
+test('改配置不会延长已经给出的授权', async () => {
+  const ws = makeWorkspace(calm);
+  await ws.service.armAutoSpend({ hours: 1 });
+  assert.equal(ws.service.status().autoSpend.authorizedUntilMs, NOW + 60 * 60 * 1000);
+  // 授权之后再把时长改成 24 小时：已经给出的授权不变
+  await ws.service.setConfig({ autoSpendGrantHours: 24 });
+  assert.equal(ws.service.status().autoSpend.authorizedUntilMs, NOW + 60 * 60 * 1000);
+  assert.equal(ws.service.status().autoSpend.grantHours, 1);
   ws.cleanup();
 });
 

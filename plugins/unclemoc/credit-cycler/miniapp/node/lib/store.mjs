@@ -40,6 +40,8 @@ export function defaultState() {
     pendingReset: null,
     /** 人在面板上授权自动核销的时间；没有它，auto 模式只会给建议、不会核销。 */
     autoSpendAuthorizedAtMs: null,
+    /** 本次授权的有效期（毫秒）：授权当时记下的，改配置不会延长它。 */
+    autoSpendGrantMs: null,
     /** 最近一次从官方同步重置卡的时间。 */
     lastCardSyncMs: null,
     /** 最近一次同步失败的原因。 */
@@ -70,6 +72,7 @@ export function loadState(path) {
     resetPendingLedgerRefresh: value.resetPendingLedgerRefresh === true,
     pendingReset: value.pendingReset && typeof value.pendingReset === 'object' ? value.pendingReset : null,
     autoSpendAuthorizedAtMs: numOrNull(value.autoSpendAuthorizedAtMs),
+    autoSpendGrantMs: numOrNull(value.autoSpendGrantMs),
     lastCardSyncMs: numOrNull(value.lastCardSyncMs),
     lastCardSyncError: value.lastCardSyncError == null ? null : String(value.lastCardSyncError),
     lastCardSyncRegion: value.lastCardSyncRegion == null ? null : String(value.lastCardSyncRegion),

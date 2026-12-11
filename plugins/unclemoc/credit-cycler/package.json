@@ -1,6 +1,6 @@
 {
   "name": "credit-cycler",
-  "version": "3.6.0",
+  "version": "3.7.0",
   "private": true,
   "type": "module",
   "description": "夜蹬之王 · 额度水位监控与任务续跑 MiniApp（纯 Node，无第三方依赖）",

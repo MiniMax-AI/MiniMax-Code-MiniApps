@@ -35,6 +35,11 @@ export const DEFAULT_CONFIG = Object.freeze({
   cardApiEnabled: false,
   /** manual = 只生成待确认单，由人在面板点确认；auto = 自动核销，但必须先由人在面板上授权 */
   resetMode: 'manual',
+  /**
+   * 自动核销授权的有效期（小时）：默认 8 小时，最长 24 小时，没有「无限」这一档。
+   * 授权到期自动失效，重新在面板上点一次才继续。
+   */
+  autoSpendGrantHours: 8,
   resetThresholdPercent: 10,
   resetCooldownMinutes: 180,
   resetWindow: 'weekly',
@@ -60,6 +65,7 @@ export const WRITABLE_KEYS = [
   'resetCardEnabled',
   'cardApiEnabled',
   'resetMode',
+  'autoSpendGrantHours',
   'resetThresholdPercent',
   'resetCooldownMinutes',
   'resetWindow',
@@ -244,6 +250,7 @@ export function normalizeConfig(raw) {
     resetCardEnabled: pickBool(raw, 'resetCardEnabled', errors, notices),
     cardApiEnabled: pickBool(raw, 'cardApiEnabled', errors, notices),
     resetMode: pickMode(raw, 'resetMode', errors, notices),
+    autoSpendGrantHours: pickInt(raw, 'autoSpendGrantHours', errors, notices, 1, 24),
     resetThresholdPercent: pickPercent(raw, 'resetThresholdPercent', errors, notices),
     resetCooldownMinutes: pickInt(raw, 'resetCooldownMinutes', errors, notices),
     resetWindow: pickWindow(raw, 'resetWindow', errors, notices),

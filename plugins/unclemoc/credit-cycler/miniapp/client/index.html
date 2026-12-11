@@ -13,8 +13,11 @@
         <div class="brand">
           <img class="brand-logo" src="logo.png" alt="" width="30" height="30" />
           <div class="brand-text">
-            <h1>夜蹬之王</h1>
-            <p class="auto-warn" id="auto-warn" hidden>自动核销已打开：额度不足时会自动用掉一张重置卡，不可撤销。设置在<button type="button" class="auto-warn-link" id="auto-warn-jump">“重置卡”</button>页。</p>
+            <div class="brand-title-row">
+              <h1>夜蹬之王</h1>
+              <span class="grant-countdown" id="grant-countdown" hidden></span>
+            </div>
+            <p class="auto-warn" id="auto-warn" hidden>自动核销已打开：额度不足时会自动用掉一张重置卡，不可撤销。<span id="auto-warn-ttl"></span>设置在<button type="button" class="auto-warn-link" id="auto-warn-jump">“重置卡”</button>页。</p>
             <p class="page-desc">盯着 5 小时窗口和周额度：额度恢复就把因额度耗尽而停掉的任务续上；水位跌破阈值时给出刷卡建议。</p>
           </div>
         </div>
@@ -224,6 +227,18 @@
             <span class="tag tag-warn" id="auto-tag">未打开</span>
           </div>
           <p class="section-desc" id="auto-desc">—</p>
+          <div class="field">
+            <label for="cfg-grant-hours">授权有效期（小时）</label>
+            <select id="cfg-grant-hours">
+              <option value="1">1 小时</option>
+              <option value="2">2 小时</option>
+              <option value="4">4 小时</option>
+              <option value="8">8 小时（默认）</option>
+              <option value="12">12 小时</option>
+              <option value="24">24 小时（上限）</option>
+            </select>
+            <p class="section-note">打开自动核销时按这个时长计时，到点自动失效；要继续就再点一次按钮。没有「无限」这一档。</p>
+          </div>
           <div class="form-actions">
             <button id="btn-auto-on" class="btn btn-danger" type="button">打开自动核销</button>
             <button id="btn-auto-off" class="btn" type="button" hidden>改回人工确认</button>
