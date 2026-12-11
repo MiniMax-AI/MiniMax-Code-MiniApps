@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "name": "project-board",
+  "displayName": "Project Status Board",
+  "version": "1.0.0",
+  "description": "A read-only board of a GitHub Projects v2 board plus open pull requests of chosen repositories, read through the local GitHub CLI.",
+  "author": "mintsmusic",
+  "icon": "icon.png",
+  "category": "Productivity",
+  "exampleQueries": [
+    "Open the project status board."
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}

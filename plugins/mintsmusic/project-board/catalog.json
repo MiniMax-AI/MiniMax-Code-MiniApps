@@ -1,0 +1,12 @@
+{
+  "en": {
+    "title": "Project Status Board",
+    "description": "A read-only board over a GitHub Projects v2 board with columns by status, cards with type, repository and link, plus the open pull requests of chosen repositories, read through the local GitHub CLI",
+    "credit": "[mintsmusic](https://github.com/mintsmusic)"
+  },
+  "zh-CN": {
+    "title": "项目状态看板",
+    "description": "只读看板：按状态分列展示 GitHub Projects v2 看板的卡片（类型、仓库、链接），并列出所选仓库的开放 PR，通过本机 GitHub CLI 读取",
+    "credit": "[mintsmusic](https://github.com/mintsmusic)"
+  }
+}

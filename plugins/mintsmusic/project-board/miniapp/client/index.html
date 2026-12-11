@@ -1,0 +1,891 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Статусы проектов</title>
+    <style>
+      :root,
+      [data-theme='light'] {
+        --mcode-bg: #ffffff;
+        --mcode-bg-secondary: #f5f5f5;
+        --mcode-surface: #ffffff;
+        --mcode-surface-muted: #fafafa;
+        --mcode-text: #171717;
+        --mcode-text-muted: #666666;
+        --mcode-text-subtle: #adadad;
+        --mcode-border: #0a0a0a14;
+        --mcode-border-strong: #0a0a0af2;
+        --mcode-accent: #0094fc;
+        --mcode-success: #04b54b;
+        --mcode-warning: #f56811;
+        --mcode-danger: #f73646;
+        --mcode-primary-action-bg: #171717;
+        --mcode-primary-action-text: #ffffff;
+      }
+
+      [data-theme='dark'] {
+        --mcode-bg: #171717;
+        --mcode-bg-secondary: #1c1c1c;
+        --mcode-surface: #262626;
+        --mcode-surface-muted: #262626;
+        --mcode-text: #ededed;
+        --mcode-text-muted: #949494;
+        --mcode-text-subtle: #666666;
+        --mcode-border: #ffffff14;
+        --mcode-border-strong: #fffffff2;
+        --mcode-accent: #0077d9;
+        --mcode-success: #009c3d;
+        --mcode-warning: #e25507;
+        --mcode-danger: #e31937;
+        --mcode-primary-action-bg: #ffffff;
+        --mcode-primary-action-text: #171717;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme='light']) {
+          --mcode-bg: #171717;
+          --mcode-bg-secondary: #1c1c1c;
+          --mcode-surface: #262626;
+          --mcode-surface-muted: #262626;
+          --mcode-text: #ededed;
+          --mcode-text-muted: #949494;
+          --mcode-text-subtle: #666666;
+          --mcode-border: #ffffff14;
+          --mcode-border-strong: #fffffff2;
+          --mcode-accent: #0077d9;
+          --mcode-success: #009c3d;
+          --mcode-warning: #e25507;
+          --mcode-danger: #e31937;
+          --mcode-primary-action-bg: #ffffff;
+          --mcode-primary-action-text: #171717;
+        }
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      [hidden] {
+        display: none !important;
+      }
+
+      body {
+        margin: 0;
+        background: var(--mcode-bg);
+        color: var(--mcode-text);
+        font-family: ui-sans-serif, -apple-system, system-ui, 'Segoe UI', Helvetica, Arial, sans-serif;
+        font-size: 14px;
+        line-height: 20px;
+      }
+
+      .page {
+        max-width: 1280px;
+        margin: 0 auto;
+        padding: 24px;
+        display: flex;
+        flex-direction: column;
+        gap: 24px;
+      }
+
+      header.page-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 16px;
+        flex-wrap: wrap;
+      }
+
+      h1 {
+        margin: 0;
+        font-size: 18px;
+        line-height: 28px;
+        font-weight: 600;
+      }
+
+      .page-description {
+        margin: 4px 0 0;
+        color: var(--mcode-text-muted);
+        font-size: 12px;
+        line-height: 16px;
+      }
+
+      h2 {
+        margin: 0;
+        font-size: 16px;
+        line-height: 24px;
+        font-weight: 500;
+      }
+
+      .button {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        height: 36px;
+        padding: 0 16px;
+        border-radius: 8px;
+        border: 1px solid var(--mcode-border);
+        background: var(--mcode-surface-muted);
+        color: var(--mcode-text);
+        font: inherit;
+        cursor: pointer;
+        transition: background-color 150ms ease-out, opacity 150ms ease-out;
+      }
+
+      .button:hover {
+        background: var(--mcode-bg-secondary);
+      }
+
+      .button:focus-visible,
+      select:focus-visible,
+      input:focus-visible,
+      a:focus-visible {
+        outline: 2px solid var(--mcode-accent);
+        outline-offset: 2px;
+      }
+
+      .button-primary {
+        background: var(--mcode-primary-action-bg);
+        color: var(--mcode-primary-action-text);
+        border-color: transparent;
+      }
+
+      .button-primary:hover {
+        background: var(--mcode-primary-action-bg);
+        opacity: 0.88;
+      }
+
+      .button[disabled] {
+        opacity: 0.6;
+        cursor: default;
+      }
+
+      .button svg {
+        width: 16px;
+        height: 16px;
+        flex: none;
+      }
+
+      .toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        align-items: flex-end;
+        padding: 16px;
+        background: var(--mcode-surface-muted);
+        border: 1px solid var(--mcode-border);
+        border-radius: 12px;
+      }
+
+      .field {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        min-width: 160px;
+        flex: 1 1 160px;
+      }
+
+      .field label {
+        font-size: 12px;
+        line-height: 16px;
+        color: var(--mcode-text-muted);
+      }
+
+      .field input,
+      .field select {
+        height: 36px;
+        padding: 0 10px;
+        border: 1px solid var(--mcode-border);
+        border-radius: 8px;
+        background: var(--mcode-surface);
+        color: var(--mcode-text);
+        font: inherit;
+      }
+
+      .field input::placeholder {
+        color: var(--mcode-text-subtle);
+      }
+
+      .checkbox-field {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        height: 36px;
+        font-size: 13px;
+        color: var(--mcode-text-muted);
+      }
+
+      .status-line {
+        font-size: 12px;
+        line-height: 16px;
+        color: var(--mcode-text-muted);
+      }
+
+      .alert {
+        padding: 12px 16px;
+        border-radius: 12px;
+        border: 1px solid var(--mcode-danger);
+        background: var(--mcode-surface);
+        color: var(--mcode-text);
+      }
+
+      .alert strong {
+        display: block;
+        margin-bottom: 4px;
+      }
+
+      .warning-list {
+        margin: 0;
+        padding: 12px 16px 12px 32px;
+        border: 1px solid var(--mcode-border);
+        border-radius: 12px;
+        background: var(--mcode-surface-muted);
+        color: var(--mcode-text-muted);
+        font-size: 12px;
+        line-height: 16px;
+      }
+
+      .board {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+        gap: 16px;
+        align-items: start;
+      }
+
+      .column {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        padding: 16px;
+        background: var(--mcode-bg-secondary);
+        border: 1px solid var(--mcode-border);
+        border-radius: 12px;
+        min-width: 0;
+      }
+
+      .column-head {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      .count {
+        font-size: 12px;
+        line-height: 16px;
+        color: var(--mcode-text-muted);
+      }
+
+      .card-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .card {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 12px;
+        background: var(--mcode-surface);
+        border: 1px solid var(--mcode-border);
+        border-radius: 12px;
+      }
+
+      .card-meta {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+        font-size: 12px;
+        line-height: 16px;
+        color: var(--mcode-text-muted);
+      }
+
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        height: 20px;
+        padding: 0 8px;
+        border-radius: 999px;
+        border: 1px solid var(--mcode-border);
+        background: var(--mcode-surface-muted);
+        font-size: 12px;
+        line-height: 16px;
+        color: var(--mcode-text);
+      }
+
+      .badge-draft {
+        color: var(--mcode-text-muted);
+      }
+
+      .badge-pr {
+        border-color: var(--mcode-accent);
+      }
+
+      .card-title {
+        margin: 0;
+        font-size: 14px;
+        line-height: 20px;
+        font-weight: 500;
+        overflow-wrap: anywhere;
+      }
+
+      .card-title a,
+      .table a {
+        color: var(--mcode-accent);
+        text-decoration: none;
+      }
+
+      .card-title a:hover,
+      .table a:hover {
+        text-decoration: underline;
+      }
+
+      .empty {
+        padding: 12px;
+        border: 1px dashed var(--mcode-border);
+        border-radius: 12px;
+        color: var(--mcode-text-muted);
+        font-size: 12px;
+        line-height: 16px;
+      }
+
+      .section {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+
+      .section-head {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+
+      .table-wrap {
+        overflow-x: auto;
+        border: 1px solid var(--mcode-border);
+        border-radius: 12px;
+      }
+
+      table.table {
+        width: 100%;
+        border-collapse: collapse;
+        min-width: 640px;
+      }
+
+      .table th,
+      .table td {
+        padding: 10px 12px;
+        text-align: left;
+        border-bottom: 1px solid var(--mcode-border);
+        vertical-align: top;
+      }
+
+      .table th {
+        background: var(--mcode-surface-muted);
+        color: var(--mcode-text-muted);
+        font-size: 12px;
+        line-height: 16px;
+        font-weight: 500;
+      }
+
+      .table tr:last-child td {
+        border-bottom: none;
+      }
+
+      .mono {
+        font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 12px;
+        line-height: 16px;
+      }
+
+      @media (max-width: 768px) {
+        .page {
+          padding: 16px;
+          gap: 16px;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        * {
+          transition: none !important;
+          animation: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <header class="page-head">
+        <div>
+          <h1 id="project-title">Статусы проектов</h1>
+          <p class="page-description" id="project-description">
+            Карточки проекта GitHub и открытые PR по активным репозиториям. Данные читаются по кнопке.
+          </p>
+        </div>
+        <button type="button" class="button button-primary" id="refresh-button">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+            <path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9" stroke-linecap="round" />
+            <path d="M13.5 2.5v2.6h-2.6" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <span id="refresh-label">Обновить данные</span>
+        </button>
+      </header>
+
+      <div class="toolbar" role="group" aria-label="Фильтры и сортировка">
+        <div class="field">
+          <label for="filter-search">Поиск по заголовку</label>
+          <input id="filter-search" type="search" placeholder="Например: Пульс" autocomplete="off" />
+        </div>
+        <div class="field">
+          <label for="filter-repo">Репозиторий</label>
+          <select id="filter-repo">
+            <option value="all">Все репозитории</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="filter-type">Тип карточки</label>
+          <select id="filter-type">
+            <option value="all">Все типы</option>
+            <option value="issue">Issue</option>
+            <option value="pr">PR</option>
+            <option value="draft">Черновик</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="sort-order">Сортировка</label>
+          <select id="sort-order">
+            <option value="project">Как в проекте</option>
+            <option value="title">По заголовку</option>
+            <option value="repo">По репозиторию</option>
+          </select>
+        </div>
+        <label class="checkbox-field" for="hide-draft-prs">
+          <input id="hide-draft-prs" type="checkbox" />
+          Скрыть черновики PR
+        </label>
+      </div>
+
+      <p class="status-line" id="status-line" role="status" aria-live="polite">Загрузка…</p>
+
+      <div class="alert" id="error-box" role="alert" hidden>
+        <strong>Не удалось прочитать данные</strong>
+        <span id="error-text"></span>
+      </div>
+
+      <ul class="warning-list" id="warning-list" hidden></ul>
+
+      <section class="section" aria-labelledby="board-heading">
+        <div class="section-head">
+          <h2 id="board-heading">Этапы работы</h2>
+          <span class="count" id="board-count"></span>
+        </div>
+        <div class="board" id="board"></div>
+      </section>
+
+      <section class="section" aria-labelledby="pr-heading">
+        <div class="section-head">
+          <h2 id="pr-heading">Текущие правки</h2>
+          <span class="count" id="pr-count"></span>
+        </div>
+        <div class="table-wrap">
+          <table class="table">
+            <thead>
+              <tr>
+                <th scope="col">Репозиторий</th>
+                <th scope="col">PR</th>
+                <th scope="col">Заголовок</th>
+                <th scope="col">Ветка</th>
+                <th scope="col">Обновлён</th>
+              </tr>
+            </thead>
+            <tbody id="pr-body"></tbody>
+          </table>
+        </div>
+        <p class="empty" id="pr-empty" hidden>Открытых PR по выбранным фильтрам нет.</p>
+      </section>
+    </div>
+
+    <script type="module">
+      const TYPE_LABELS = { issue: 'Issue', pr: 'PR', draft: 'Черновик' };
+      const NO_STATUS_COLUMN = 'Без статуса';
+
+      const elements = {
+        title: document.getElementById('project-title'),
+        description: document.getElementById('project-description'),
+        refresh: document.getElementById('refresh-button'),
+        refreshLabel: document.getElementById('refresh-label'),
+        search: document.getElementById('filter-search'),
+        repo: document.getElementById('filter-repo'),
+        type: document.getElementById('filter-type'),
+        sort: document.getElementById('sort-order'),
+        hideDraftPrs: document.getElementById('hide-draft-prs'),
+        status: document.getElementById('status-line'),
+        errorBox: document.getElementById('error-box'),
+        errorText: document.getElementById('error-text'),
+        warnings: document.getElementById('warning-list'),
+        board: document.getElementById('board'),
+        boardCount: document.getElementById('board-count'),
+        prBody: document.getElementById('pr-body'),
+        prCount: document.getElementById('pr-count'),
+        prEmpty: document.getElementById('pr-empty'),
+      };
+
+      const view = { search: '', repo: 'all', type: 'all', sort: 'project', hideDraftPrs: false };
+      let board = null;
+      let saveTimer = null;
+
+      function applyViewToControls() {
+        elements.search.value = view.search;
+        elements.type.value = view.type;
+        elements.sort.value = view.sort;
+        elements.hideDraftPrs.checked = view.hideDraftPrs;
+        if ([...elements.repo.options].some((option) => option.value === view.repo)) {
+          elements.repo.value = view.repo;
+        } else {
+          elements.repo.value = 'all';
+          view.repo = 'all';
+        }
+      }
+
+      function readViewFromControls() {
+        view.search = elements.search.value.trim();
+        view.repo = elements.repo.value;
+        view.type = elements.type.value;
+        view.sort = elements.sort.value;
+        view.hideDraftPrs = elements.hideDraftPrs.checked;
+      }
+
+      async function saveViewState() {
+        try {
+          await fetch('/api/view-state', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(view),
+          });
+        } catch {
+          // состояние вида не критично для чтения доски
+        }
+      }
+
+      function scheduleSave() {
+        if (saveTimer) clearTimeout(saveTimer);
+        saveTimer = setTimeout(() => {
+          saveTimer = null;
+          void saveViewState();
+        }, 400);
+      }
+
+      async function loadViewState() {
+        try {
+          const response = await fetch('/api/view-state');
+          if (!response.ok) return;
+          const payload = await response.json();
+          const saved = payload && typeof payload.state === 'object' ? payload.state : {};
+          if (typeof saved.search === 'string') view.search = saved.search;
+          if (typeof saved.repo === 'string') view.repo = saved.repo;
+          if (typeof saved.type === 'string') view.type = saved.type;
+          if (typeof saved.sort === 'string') view.sort = saved.sort;
+          if (typeof saved.hideDraftPrs === 'boolean') view.hideDraftPrs = saved.hideDraftPrs;
+        } catch {
+          // используем значения по умолчанию
+        }
+      }
+
+      function formatDate(value) {
+        if (!value) return '—';
+        const date = new Date(value);
+        if (Number.isNaN(date.getTime())) return '—';
+        return new Intl.DateTimeFormat('ru-RU', {
+          day: '2-digit',
+          month: '2-digit',
+          year: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+        }).format(date);
+      }
+
+      function fillRepoOptions() {
+        const current = view.repo;
+        const names = new Set(board ? board.repositories : []);
+        for (const item of board ? board.items : []) {
+          if (item.repo) names.add(item.repo);
+        }
+        const options = ['all', 'none', ...[...names].sort((a, b) => a.localeCompare(b, 'ru'))];
+        elements.repo.replaceChildren(
+          ...options.map((value) => {
+            const option = document.createElement('option');
+            option.value = value;
+            option.textContent = value === 'all' ? 'Все репозитории' : value === 'none' ? 'Без репозитория' : value;
+            return option;
+          }),
+        );
+        elements.repo.value = options.includes(current) ? current : 'all';
+        view.repo = elements.repo.value;
+      }
+
+      function matchesFilters(item) {
+        if (view.type !== 'all' && item.type !== view.type) return false;
+        if (view.repo === 'none' && item.repo) return false;
+        if (view.repo !== 'all' && view.repo !== 'none' && item.repo !== view.repo) return false;
+        if (view.search) {
+          const needle = view.search.toLowerCase();
+          const haystack = `${item.title} ${item.repo ?? ''}`.toLowerCase();
+          if (!haystack.includes(needle)) return false;
+        }
+        return true;
+      }
+
+      function sortItems(items) {
+        if (view.sort === 'title') {
+          return [...items].sort((a, b) => a.title.localeCompare(b.title, 'ru'));
+        }
+        if (view.sort === 'repo') {
+          return [...items].sort((a, b) => (a.repo ?? 'яя').localeCompare(b.repo ?? 'яя', 'ru'));
+        }
+        return items;
+      }
+
+      function createCard(item) {
+        const li = document.createElement('li');
+        li.className = 'card';
+
+        const meta = document.createElement('div');
+        meta.className = 'card-meta';
+
+        const typeBadge = document.createElement('span');
+        typeBadge.className = `badge badge-${item.type}`;
+        typeBadge.textContent = TYPE_LABELS[item.type] ?? 'Карточка';
+        meta.append(typeBadge);
+
+        const repoBadge = document.createElement('span');
+        repoBadge.className = 'badge';
+        repoBadge.textContent = item.repo ?? 'Репозиторий не привязан';
+        meta.append(repoBadge);
+
+        const title = document.createElement('p');
+        title.className = 'card-title';
+        if (item.url) {
+          const link = document.createElement('a');
+          link.href = item.url;
+          link.target = '_blank';
+          link.rel = 'noreferrer noopener';
+          link.textContent = item.title;
+          link.setAttribute('aria-label', `Открыть в GitHub: ${item.title}`);
+          title.append(link);
+        } else {
+          title.textContent = item.title;
+        }
+
+        li.append(meta, title);
+        return li;
+      }
+
+      function renderBoard() {
+        if (!board) return;
+        const visible = sortItems(board.items.filter(matchesFilters));
+        const columnNames = [...board.statuses];
+        if (board.items.some((item) => !item.status)) columnNames.push(NO_STATUS_COLUMN);
+
+        elements.board.replaceChildren(
+          ...columnNames.map((name) => {
+            const column = document.createElement('section');
+            column.className = 'column';
+            column.setAttribute('aria-label', `Колонка ${name}`);
+
+            const head = document.createElement('div');
+            head.className = 'column-head';
+            const heading = document.createElement('h3');
+            heading.textContent = name;
+            heading.style.margin = '0';
+            heading.style.fontSize = '14px';
+            heading.style.fontWeight = '500';
+            const count = document.createElement('span');
+            count.className = 'count';
+            const columnItems = visible.filter((item) => (item.status ?? NO_STATUS_COLUMN) === name);
+            count.textContent = String(columnItems.length);
+            head.append(heading, count);
+
+            column.append(head);
+            if (columnItems.length === 0) {
+              const empty = document.createElement('p');
+              empty.className = 'empty';
+              empty.textContent = 'Карточек нет';
+              column.append(empty);
+            } else {
+              const list = document.createElement('ul');
+              list.className = 'card-list';
+              list.append(...columnItems.map(createCard));
+              column.append(list);
+            }
+            return column;
+          }),
+        );
+
+        elements.boardCount.textContent = `Показано ${visible.length} из ${board.items.length}`;
+      }
+
+      function renderPullRequests() {
+        if (!board) return;
+        const visible = board.pullRequests.filter((pr) => {
+          if (view.hideDraftPrs && pr.isDraft) return false;
+          if (view.repo === 'none') return false;
+          if (view.repo !== 'all' && pr.repo !== view.repo) return false;
+          if (view.search) {
+            const needle = view.search.toLowerCase();
+            const haystack = `${pr.title} ${pr.repo} ${pr.branch ?? ''}`.toLowerCase();
+            if (!haystack.includes(needle)) return false;
+          }
+          return true;
+        });
+
+        elements.prBody.replaceChildren(
+          ...visible.map((pr) => {
+            const row = document.createElement('tr');
+
+            const repoCell = document.createElement('td');
+            repoCell.textContent = pr.repo;
+
+            const numberCell = document.createElement('td');
+            numberCell.className = 'mono';
+            numberCell.textContent = `#${pr.number}`;
+
+            const titleCell = document.createElement('td');
+            const link = document.createElement('a');
+            link.href = pr.url;
+            link.target = '_blank';
+            link.rel = 'noreferrer noopener';
+            link.textContent = pr.title;
+            link.setAttribute('aria-label', `Открыть PR ${pr.repo} №${pr.number} в GitHub`);
+            titleCell.append(link);
+            if (pr.isDraft) {
+              const badge = document.createElement('span');
+              badge.className = 'badge badge-draft';
+              badge.textContent = 'Черновик PR';
+              badge.style.marginLeft = '8px';
+              titleCell.append(badge);
+            }
+
+            const branchCell = document.createElement('td');
+            branchCell.className = 'mono';
+            branchCell.textContent = pr.branch ?? '—';
+
+            const updatedCell = document.createElement('td');
+            updatedCell.textContent = formatDate(pr.updatedAt);
+
+            row.append(repoCell, numberCell, titleCell, branchCell, updatedCell);
+            return row;
+          }),
+        );
+
+        elements.prEmpty.hidden = visible.length > 0;
+        elements.prCount.textContent = `Открытых PR: ${visible.length} из ${board.pullRequests.length}`;
+      }
+
+      function render() {
+        renderBoard();
+        renderPullRequests();
+      }
+
+      function setLoading(isLoading) {
+        elements.refresh.disabled = isLoading;
+        elements.refreshLabel.textContent = isLoading ? 'Читаю GitHub…' : 'Обновить данные';
+        if (isLoading) elements.status.textContent = 'Читаю данные проекта и открытые PR…';
+      }
+
+      function showError(message) {
+        elements.errorText.textContent = message;
+        elements.errorBox.hidden = false;
+      }
+
+      function clearError() {
+        elements.errorBox.hidden = true;
+        elements.errorText.textContent = '';
+      }
+
+      function renderWarnings(warnings) {
+        const list = Array.isArray(warnings) ? warnings : [];
+        elements.warnings.hidden = list.length === 0;
+        elements.warnings.replaceChildren(
+          ...list.map((text) => {
+            const li = document.createElement('li');
+            li.textContent = text;
+            return li;
+          }),
+        );
+      }
+
+      async function loadBoard() {
+        setLoading(true);
+        clearError();
+        try {
+          const response = await fetch('/api/board');
+          if (!response.ok) {
+            let message = 'Не удалось получить данные доски.';
+            try {
+              const payload = await response.json();
+              if (payload && typeof payload.message === 'string') message = payload.message;
+            } catch {
+              // оставляем сообщение по умолчанию
+            }
+            showError(message);
+            elements.status.textContent = 'Данные не обновлены.';
+            return;
+          }
+          board = await response.json();
+          elements.title.textContent = board.project.title;
+          elements.description.textContent = `Проект №${board.project.number} владельца ${board.project.owner}. Карточки и открытые PR по активным репозиториям; чтение — только по кнопке.`;
+          fillRepoOptions();
+          applyViewToControls();
+          renderWarnings(board.warnings);
+          render();
+          elements.status.textContent = `Данные обновлены ${formatDate(board.generatedAt)}.`;
+        } catch {
+          showError('Сервис доски недоступен. Откройте доску заново и повторите попытку.');
+          elements.status.textContent = 'Данные не обновлены.';
+        } finally {
+          setLoading(false);
+        }
+      }
+
+      for (const control of [elements.search, elements.repo, elements.type, elements.sort, elements.hideDraftPrs]) {
+        control.addEventListener('input', () => {
+          readViewFromControls();
+          render();
+          scheduleSave();
+        });
+        control.addEventListener('change', () => {
+          readViewFromControls();
+          render();
+          scheduleSave();
+        });
+      }
+
+      elements.refresh.addEventListener('click', () => {
+        void loadBoard();
+      });
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') {
+          if (saveTimer) {
+            clearTimeout(saveTimer);
+            saveTimer = null;
+          }
+          readViewFromControls();
+          void saveViewState();
+        }
+      });
+
+      await loadViewState();
+      applyViewToControls();
+      await loadBoard();
+    </script>
+  </body>
+</html>
