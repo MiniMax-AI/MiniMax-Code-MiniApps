@@ -603,6 +603,61 @@ test('改配置不会延长已经给出的授权', async () => {
   ws.cleanup();
 });
 
+test('授权过期后自动落回人工确认：sweep 把 resetMode 写回 manual，并且不再核销', async () => {
+  const cardClient = fakeCardClient({ cards: [LEDGER_CARD_UPSTREAM] });
+  const ws = makeWorkspace({
+    config: makeConfig({ dryRun: false, resetMode: 'manual' }),
+    cardClient,
+  });
+  await ws.service.armAutoSpend({ hours: 1 });
+  assert.equal(ws.service.status().config.resetMode, 'auto');
+
+  // 过期后跑一轮巡检
+  ws.clock.now = NOW + 60 * 60 * 1000 + 60_000;
+  const report = await ws.service.sweep();
+  assert.equal(ws.service.status().config.resetMode, 'manual', '配置里的模式要落回 manual');
+  assert.equal(ws.service.status().autoSpend.authorized, false);
+  assert.equal(report.reset.awaitingApproval, true, '只生成待确认单');
+  assert.equal(cardClient.calls.use.length, 0, '过期后不核销');
+  const journal = ws.service.journalTail(20);
+  assert.ok(
+    journal.some((entry) => /授权已过期/.test(entry.message ?? '')),
+    '要留一条过期记录',
+  );
+  ws.cleanup();
+});
+
+test('没人授权过的 auto 配置不会被自动改回 manual', async () => {
+  const ws = makeWorkspace({ config: makeConfig({ dryRun: false, resetMode: 'auto' }) });
+  await ws.service.sweep();
+  assert.equal(ws.service.status().config.resetMode, 'auto', '没授权过就不动配置');
+  assert.equal(ws.service.status().autoSpend.authorized, false);
+  ws.cleanup();
+});
+
+test('授权过期落回 manual 后，手改 config.json 也复活不了自动核销', async () => {
+  const cardClient = fakeCardClient({ cards: [LEDGER_CARD_UPSTREAM] });
+  const ws = makeWorkspace({
+    config: makeConfig({ dryRun: false, resetMode: 'manual' }),
+    cardClient,
+  });
+  await ws.service.armAutoSpend({ hours: 1 });
+  ws.clock.now = NOW + 60 * 60 * 1000 + 60_000;
+  await ws.service.sweep();
+  assert.equal(ws.service.status().config.resetMode, 'manual');
+
+  // 手改 config.json 把 resetMode 写回 auto：授权已经过期，复活不了
+  const raw = readJsonFile(ws.files.config);
+  raw.resetMode = 'auto';
+  writeFileSync(ws.files.config, JSON.stringify(raw, null, 2), 'utf8');
+  assert.equal(ws.service.status().autoSpend.authorized, false);
+
+  const report = await ws.service.sweep();
+  assert.equal(cardClient.calls.use.length, 0, '不核销');
+  assert.equal(ws.service.status().config.resetMode, 'manual', '又被巡检落回 manual');
+  ws.cleanup();
+});
+
 test('改回人工确认会清掉授权时间戳：手改 config.json 复活不了自动核销', async () => {
   const cardClient = fakeCardClient({ cards: [LEDGER_CARD_UPSTREAM] });
   const ws = makeWorkspace({

@@ -238,6 +238,10 @@ export function createService({
             : null,
         /** 本次授权的有效期（小时）。 */
         grantHours: Math.round(grantTtlMs(config, state) / (60 * 60 * 1000)),
+        /** 授权有过、但已经过期了：自动核销不会再发生。 */
+        expired:
+          Number(state.autoSpendAuthorizedAtMs) > 0 &&
+          nowMs - Number(state.autoSpendAuthorizedAtMs) >= grantTtlMs(config, state),
         /** 下次授权会用多长（小时）：配置里的值。 */
         nextGrantHours: grantHoursFromConfig(config),
         mode: config.resetMode,
@@ -399,6 +403,34 @@ export function createService({
       });
       return next;
     });
+  }
+
+  /**
+   * 授权过期后把模式落回人工确认。
+   *
+   * 只在「本来有人授权过、现在过期了」时才做：从来没授权过（config 被人手改成 auto）
+   * 或者已经撤销过的，都不动——那条授权本来就没生效，改它没有意义。
+   *
+   * 时间戳留着不清：面板靠它显示「已过期」，而且它已经过期，
+   * 谁再手改 config.json 把 resetMode 写回 auto 也开不了自动核销。
+   *
+   * @returns {null | object} 落回后的配置；没落回则返回 null。
+   */
+  function expireGrantIfNeeded({ config, state, nowMs, configErrors }) {
+    if (config.resetMode !== 'auto') return null;
+    if ((configErrors ?? []).length > 0) return null;
+    const at = Number(state.autoSpendAuthorizedAtMs);
+    if (!Number.isFinite(at) || at <= 0) return null;
+    if (nowMs - at < grantTtlMs(config, state)) return null;
+    const next = withOverrides(config, { resetMode: 'manual' });
+    writeJsonAtomic(files.config, next);
+    journal.append({
+      tsMs: nowMs,
+      kind: 'config',
+      message: '自动核销授权已过期：模式自动落回人工确认',
+      keys: ['resetMode'],
+    });
+    return next;
   }
 
   /**
@@ -966,8 +998,11 @@ export function createService({
       const nowMs = clock();
 
       const phase = await withLock(files.lock, async () => {
-        const { config, errors: configErrors, notices } = readConfig();
+        let { config, errors: configErrors, notices } = readConfig();
         const { state, error: stateError } = readState();
+        // 授权过期：自动核销立刻停，配置里的模式也落回人工确认。
+        const expiredConfig = expireGrantIfNeeded({ config, state, nowMs, configErrors });
+        if (expiredConfig) config = expiredConfig;
         const errors = [...configErrors];
         if (stateError) errors.push(stateError);
         state.quota = quota;
