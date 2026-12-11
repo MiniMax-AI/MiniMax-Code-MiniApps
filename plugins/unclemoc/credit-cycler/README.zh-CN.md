@@ -117,13 +117,14 @@
 - 账号里真实有的重置卡：按种类列出、不显示卡号；以及自动核销开关。
 - 续跑设置与重置卡设置，各自在自己的页面上左右两栏。
 - 记录：默认 / 全部两档筛选。
-- 自动核销武装时，整页红色渐变，标题下有黄色提醒。
+- 自动核销武装时，整页红色渐变，标题下有黄色提醒，标题右侧有授权剩余时间倒计时。
 
 **设置项**（`config.json`，面板与 MCP 可写）
 
 `autoResume`、`resumePrompt`、`dispatchModel`、`maxResumeAttempts`、`resumeQuotaThresholdPercent`、`nightWindow`、`pollSeconds`、
-`resetCardEnabled`、`cardApiEnabled`、`resetMode`、`resetThresholdPercent`、`resetCooldownMinutes`、`resetWindow`、`skipBeforeResetMinutes`、
+`resetCardEnabled`、`cardApiEnabled`、`resetMode`、`autoSpendGrantHours`、`resetThresholdPercent`、`resetCooldownMinutes`、`resetWindow`、`skipBeforeResetMinutes`、
 `maxLedgerAgeMinutes`、`maxResetAttempts`、`dryRun`。页面与 MCP 工具只能把 `resetMode` 改回 `manual`，`auto` 只认面板上那个按钮。
+`autoSpendGrantHours` 是授权时长（1~24 小时，默认 8），改它不影响已经给出的授权。
 `executor.resumeCommand` 只能手改。
 
 **MCP 工具**（14 个，托管在 `/mcp/credit-cycler`）
@@ -135,7 +136,7 @@
 **守护命令行**（`tools/cycler.mjs`，不在运行时载荷里）
 
 `once`、`status`、`journal -n 50`、`tasks`、`config [--set key=value]`、`ledger [--import 文件]`、`approve`、`dismiss`、
-`cards`、`sync`、`disarm`（撤销自动核销授权并改回人工确认）。
+`cards`、`sync`、`disarm`（撤销自动核销授权并改回人工确认）。这里没有「打开自动核销」：授权只能由人在面板上点。
 
 **账本**（`ledger.json`）
 

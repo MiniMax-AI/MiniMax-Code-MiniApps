@@ -414,9 +414,9 @@
     $('btn-auto-on').hidden = authorized;
     // 过期了也留着「改回人工确认」：把配置里的 auto 落回 manual，状态才干净。
     $('btn-auto-off').hidden = !authorized && !expired && !pickedAuto;
-    // 时长选择器：默认值跟配置走，用户自己改过就别覆盖。
+    // 时长选择器：显示的是「下次授权」的时长（配置里的值），用户自己改过就别覆盖。
     const hoursSelect = $('cfg-grant-hours');
-    if (hoursSelect && !grantHoursDirty) hoursSelect.value = String(grantHours);
+    if (hoursSelect && !grantHoursDirty) syncGrantHoursSelect(Number(auto.nextGrantHours) || grantHours);
     const warnTtl = $('auto-warn-ttl');
     if (warnTtl) {
       warnTtl.textContent = armed ? '授权还有 ' + hoursLeft + ' 小时（有效期 ' + grantHours + ' 小时），到点自动失效。' : '';
@@ -454,11 +454,26 @@
     node.dataset.state = 'active';
   }
 
-  /** 面板上选的授权时长（小时）：夹在 1~24 之间。 */
+  /** 面板上选的授权时长（小时）：夹在 1~24 之间。下拉框空着就按配置里的值算。 */
   function grantHoursChoice() {
-    const value = Number($('cfg-grant-hours')?.value);
-    if (!Number.isFinite(value)) return 8;
+    const raw = String($('cfg-grant-hours')?.value ?? '').trim();
+    const value = Number(raw);
+    if (raw === '' || !Number.isFinite(value)) return Number(snapshot?.autoSpend?.nextGrantHours) || 8;
     return Math.min(24, Math.max(1, Math.round(value)));
+  }
+
+  /**
+   * 把下拉框对齐到配置里的时长。
+   * 配置可能是手改的（比如 7 小时），下拉里没这一项：不补的话框会变空，
+   * 而空框会被当成 1 小时，于是授权时长悄悄变成 1 小时。
+   */
+  function syncGrantHoursSelect(hours) {
+    const select = $('cfg-grant-hours');
+    if (!select) return;
+    const value = String(hours);
+    const known = Array.from(select.options).some((option) => option.value === value);
+    if (!known) select.append(el('option', { value, text: value + ' 小时' }));
+    select.value = value;
   }
 
   function renderUpstreamCards() {

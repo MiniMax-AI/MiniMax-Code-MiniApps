@@ -99,14 +99,15 @@ For unattended nights, schedule `node tools/cycler.mjs once` (Task Scheduler, cr
 - The cards your account holds, by kind and without card numbers, plus the auto-spend switch.
 - Resume settings and card settings, in two columns on their own page.
 - Journal with the default / all filter.
-- A red page and a warning under the title while the auto-spend is armed.
+- A red page, a warning under the title and a countdown next to the title while the auto-spend is armed.
 
 **Settings** (`config.json`, writable from the panel and MCP)
 
 `autoResume`, `resumePrompt`, `dispatchModel`, `maxResumeAttempts`, `resumeQuotaThresholdPercent`, `nightWindow`, `pollSeconds`,
-`resetCardEnabled`, `cardApiEnabled`, `resetMode`, `resetThresholdPercent`, `resetCooldownMinutes`, `resetWindow`,
+`resetCardEnabled`, `cardApiEnabled`, `resetMode`, `autoSpendGrantHours`, `resetThresholdPercent`, `resetCooldownMinutes`, `resetWindow`,
 `skipBeforeResetMinutes`, `maxLedgerAgeMinutes`, `maxResetAttempts`, `dryRun`. The page and the MCP tools can write
-`resetMode` only back to `manual`; `auto` is reserved for the panel's own button. `executor.resumeCommand` is hand-edited only.
+`resetMode` only back to `manual`; `auto` is reserved for the panel's own button. `autoSpendGrantHours` is the lifetime of the
+authorisation (1-24 hours, 8 by default) and does not change one that was already given. `executor.resumeCommand` is hand-edited only.
 
 **MCP tools** (14, hosted at `/mcp/credit-cycler`)
 
@@ -117,7 +118,8 @@ Read-only: `cycler_status`, `cycler_decide`, `cycler_config_get`, `cycler_ledger
 **Daemon CLI** (`tools/cycler.mjs`, outside the runtime payload)
 
 `once`, `status`, `journal -n 50`, `tasks`, `config [--set key=value]`, `ledger [--import file]`, `approve`, `dismiss`,
-`cards`, `sync`, `disarm` (revoke the auto-spend authorisation and go back to manual confirmation).
+`cards`, `sync`, `disarm` (revoke the auto-spend authorisation and go back to manual confirmation). There is no "arm" here on
+purpose: the authorisation is only given by a person in the panel.
 
 **Ledger** (`ledger.json`)
 

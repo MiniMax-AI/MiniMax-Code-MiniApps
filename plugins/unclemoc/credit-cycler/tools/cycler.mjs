@@ -7,7 +7,7 @@
  *   node tools/cycler.mjs journal -n 50        打印最近日志
  *   node tools/cycler.mjs tasks                打印任务队列
  *   node tools/cycler.mjs config               打印生效配置与校验结果
- *   node tools/cycler.mjs config --set dryRun=false --set resetMode=auto
+ *   node tools/cycler.mjs config --set dryRun=false --set autoSpendGrantHours=8
  *   node tools/cycler.mjs ledger               打印账本
  *   node tools/cycler.mjs ledger --import ledger.json   覆盖写入账本
  *   node tools/cycler.mjs approve              结算待确认刷卡（等同面板确认）
@@ -15,6 +15,8 @@
  *   node tools/cycler.mjs cards                读官方账号里的重置卡（只读）
  *   node tools/cycler.mjs sync                 把官方重置卡同步进账本
  *   node tools/cycler.mjs disarm               撤销自动核销授权，改回人工确认
+ *
+ * 这里没有「打开自动核销」：授权只能由人在面板上点，给了也不能在这儿开。
  *
  * 守护进程在宿主之外运行：它能读额度、判定、写日志、跑执行器命令（续跑与刷卡），
  * 但开不了 Agent 回合，所以「会话续跑」类任务会被跳过，等宿主里的面板去投递。

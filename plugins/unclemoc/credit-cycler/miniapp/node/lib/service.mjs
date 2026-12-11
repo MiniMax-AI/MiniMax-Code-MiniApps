@@ -414,7 +414,10 @@ export function createService({
    * 时间戳留着不清：面板靠它显示「已过期」，而且它已经过期，
    * 谁再手改 config.json 把 resetMode 写回 auto 也开不了自动核销。
    *
-   * @returns {null | object} 落回后的配置；没落回则返回 null。
+   * 写配置失败（比如文件只读）不该把整轮巡检带崩：授权本来就过期了，
+   * 不会核销，只是模式还留在 auto。这时报一条问题，巡检继续。
+   *
+   * @returns {null | {config: object} | {error: string}} 没落回返回 null，落回失败返回 error。
    */
   function expireGrantIfNeeded({ config, state, nowMs, configErrors }) {
     if (config.resetMode !== 'auto') return null;
@@ -422,15 +425,20 @@ export function createService({
     const at = Number(state.autoSpendAuthorizedAtMs);
     if (!Number.isFinite(at) || at <= 0) return null;
     if (nowMs - at < grantTtlMs(config, state)) return null;
-    const next = withOverrides(config, { resetMode: 'manual' });
-    writeJsonAtomic(files.config, next);
+    let next;
+    try {
+      next = withOverrides(config, { resetMode: 'manual' });
+      writeJsonAtomic(files.config, next);
+    } catch (error) {
+      return { error: '授权过期后落回人工确认失败：' + mask(error.message) };
+    }
     journal.append({
       tsMs: nowMs,
       kind: 'config',
       message: '自动核销授权已过期：模式自动落回人工确认',
       keys: ['resetMode'],
     });
-    return next;
+    return { config: next };
   }
 
   /**
@@ -1000,11 +1008,12 @@ export function createService({
       const phase = await withLock(files.lock, async () => {
         let { config, errors: configErrors, notices } = readConfig();
         const { state, error: stateError } = readState();
-        // 授权过期：自动核销立刻停，配置里的模式也落回人工确认。
-        const expiredConfig = expireGrantIfNeeded({ config, state, nowMs, configErrors });
-        if (expiredConfig) config = expiredConfig;
         const errors = [...configErrors];
         if (stateError) errors.push(stateError);
+        // 授权过期：自动核销立刻停，配置里的模式也落回人工确认。
+        const expired = expireGrantIfNeeded({ config, state, nowMs, configErrors });
+        if (expired?.config) config = expired.config;
+        if (expired?.error) errors.push(expired.error);
         state.quota = quota;
         if (state.resetPendingLedgerRefresh && quota.ok && quota.fetchedAtMs > Number(state.lastResetMs || 0)) {
           state.resetPendingLedgerRefresh = false;
