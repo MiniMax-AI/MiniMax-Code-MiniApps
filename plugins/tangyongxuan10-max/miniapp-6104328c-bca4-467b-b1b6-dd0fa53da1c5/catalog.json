@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "Desktop AI Agent Console",
+    "description": "Chat with the AI agents installed in MiniMax Code, follow their tool calls, answer their questionnaires and approve the tools they run.",
+    "credit": "[tangyongxuan10-max](https://github.com/tangyongxuan10-max)"
+  },
+  "zh-CN": {
+    "title": "桌面 AI 智能体",
+    "description": "在桌面端与已安装的 AI 智能体对话,跟踪工具调用、应答问卷并审批工具授权。",
+    "credit": "[tangyongxuan10-max](https://github.com/tangyongxuan10-max)",
+    "readme": "README.zh-CN.md"
+  }
+}

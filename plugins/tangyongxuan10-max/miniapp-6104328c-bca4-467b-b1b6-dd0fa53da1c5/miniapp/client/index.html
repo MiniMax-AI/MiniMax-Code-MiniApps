@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>桌面 AI 智能体</title>
+    <link rel="stylesheet" href="/console/styles.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="app-header">
+        <div class="title-block">
+          <h1>桌面 AI 智能体</h1>
+          <p class="subtitle">在桌面端直接与已安装的智能体对话，实时查看工具活动、审批授权，并跟进各会话进展。</p>
+        </div>
+        <div class="header-actions">
+          <button id="new-conversation" type="button" class="btn btn-primary">新建对话</button>
+        </div>
+      </header>
+
+      <div class="toolbar" role="group" aria-label="对话设置">
+        <div class="field">
+          <label for="agent-select">新建时使用智能体</label>
+          <select id="agent-select"></select>
+        </div>
+        <div class="field">
+          <label for="model-select">当前对话模型</label>
+          <select id="model-select"></select>
+        </div>
+        <div class="field" id="effort-field" hidden>
+          <label for="effort-select">思考强度</label>
+          <select id="effort-select"></select>
+        </div>
+        <div class="field" id="variant-field" hidden>
+          <label for="variant-select">模型变体</label>
+          <select id="variant-select"></select>
+        </div>
+        <div class="field field-grow">
+          <label for="instruction-input">常驻指令</label>
+          <input id="instruction-input" type="text" placeholder="每次提问都会带上这段指令" />
+        </div>
+        <button id="open-in-chat" type="button" class="btn">在聊天面板打开</button>
+      </div>
+
+      <div class="layout">
+        <aside class="sidebar">
+          <div class="sidebar-tabs" role="tablist" aria-label="会话列表">
+            <button
+              id="tab-mine"
+              type="button"
+              role="tab"
+              aria-selected="true"
+              aria-controls="panel-mine"
+              class="tab"
+            >
+              我的对话
+            </button>
+            <button
+              id="tab-board"
+              type="button"
+              role="tab"
+              aria-selected="false"
+              aria-controls="panel-board"
+              class="tab"
+            >
+              桌面会话
+            </button>
+          </div>
+
+          <section id="panel-mine" role="tabpanel" aria-labelledby="tab-mine" class="panel">
+            <ul id="conversation-list" class="list"></ul>
+          </section>
+
+          <section id="panel-board" role="tabpanel" aria-labelledby="tab-board" class="panel" hidden>
+            <div id="board-error" class="notice" role="status" hidden></div>
+            <div class="table-wrap">
+              <table class="board-table">
+                <caption class="sr-only">桌面端会话列表，显示状态、智能体与最新回复</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">会话</th>
+                    <th scope="col">状态</th>
+                    <th scope="col">智能体</th>
+                    <th scope="col">最新回复</th>
+                    <th scope="col">操作</th>
+                  </tr>
+                </thead>
+                <tbody id="board-body"></tbody>
+              </table>
+            </div>
+          </section>
+        </aside>
+
+        <main class="chat">
+          <div id="chat-status" class="chat-status" role="status"></div>
+          <div
+            id="messages"
+            class="messages"
+            role="log"
+            aria-live="polite"
+            aria-relevant="additions text"
+            aria-label="对话内容"
+          ></div>
+
+          <form id="composer" class="composer">
+            <label class="sr-only" for="composer-input">输入消息</label>
+            <textarea
+              id="composer-input"
+              rows="3"
+              placeholder="描述你的任务，智能体会在这里回复"
+            ></textarea>
+            <div class="composer-actions">
+              <button id="send" type="submit" class="btn btn-primary">发送</button>
+              <button id="stop" type="button" class="btn btn-danger" hidden>停止</button>
+            </div>
+          </form>
+        </main>
+      </div>
+
+      <div id="alert" class="alert" role="alert" hidden></div>
+    </div>
+
+    <script type="module" src="/console/app.js"></script>
+  </body>
+</html>
