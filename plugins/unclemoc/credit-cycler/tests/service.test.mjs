@@ -658,6 +658,42 @@ test('授权过期落回 manual 后，手改 config.json 也复活不了自动�
   ws.cleanup();
 });
 
+test('老版本的状态文件：没记本次授权时长 → 视为过期，配置改多久都续不命', async () => {
+  const ws = makeWorkspace(calm);
+  await ws.service.armAutoSpend({ hours: 1 });
+  // 模拟旧版状态文件：有授权时间戳，但没有「本次授权时长」
+  const raw = readJsonFile(ws.files.state);
+  delete raw.autoSpendGrantMs;
+  writeFileSync(ws.files.state, JSON.stringify(raw, null, 2), 'utf8');
+  assert.equal(ws.service.status().autoSpend.authorized, false, '期限不明的授权不算授权');
+
+  // Agent 把配置里的时长改成 24 小时也续不了这份旧授权
+  await ws.service.setConfig({ autoSpendGrantHours: 24 });
+  assert.equal(ws.service.status().autoSpend.authorized, false);
+  ws.cleanup();
+});
+
+test('授权时间戳在未来：不算授权', async () => {
+  const ws = makeWorkspace(calm);
+  await ws.service.armAutoSpend({ hours: 1 });
+  const raw = readJsonFile(ws.files.state);
+  raw.autoSpendAuthorizedAtMs = NOW + 10 * 60 * 60 * 1000;
+  writeFileSync(ws.files.state, JSON.stringify(raw, null, 2), 'utf8');
+  assert.equal(ws.service.status().autoSpend.authorized, false, '未来的时间戳不能当授权');
+  ws.cleanup();
+});
+
+test('status：授权过期后 autoSpend.expired 为 true', async () => {
+  const ws = makeWorkspace(calm);
+  await ws.service.armAutoSpend({ hours: 1 });
+  assert.equal(ws.service.status().autoSpend.expired, false);
+  ws.clock.now = NOW + 60 * 60 * 1000 + 1000;
+  const status = ws.service.status();
+  assert.equal(status.autoSpend.expired, true);
+  assert.equal(status.autoSpend.authorized, false);
+  ws.cleanup();
+});
+
 test('改回人工确认会清掉授权时间戳：手改 config.json 复活不了自动核销', async () => {
   const cardClient = fakeCardClient({ cards: [LEDGER_CARD_UPSTREAM] });
   const ws = makeWorkspace({

@@ -315,14 +315,27 @@ test('自动核销授权接口：arm 打开、disarm 关掉', async () => {
   assert.equal(before.json.data.autoSpend.authorized, false);
   assert.equal(before.json.data.config.resetMode, 'manual');
 
-  const armed = await app.post('/api/auto/arm');
+  // 空体的 POST 不该能打开不可撤销的自动核销
+  const empty = await app.post('/api/auto/arm');
+  assert.equal(empty.status, 400);
+  assert.match(empty.json.error, /JSON 对象体/u);
+  assert.equal((await app.call('/api/state')).json.data.autoSpend.authorized, false, '空体没开成');
+
+  const armed = await app.post('/api/auto/arm', { hours: 3 });
   assert.equal(armed.status, 200);
   assert.equal(armed.json.data.autoSpend.authorized, true);
   assert.equal(armed.json.data.autoSpend.mode, 'auto');
+  assert.equal(armed.json.data.autoSpend.grantHours, 3);
   assert.ok(armed.json.data.autoSpend.authorizedAtMs > 0);
   assert.equal(armed.json.data.config.resetMode, 'auto');
   assert.equal(armed.json.data.config.cardApiEnabled, true);
   assert.equal(armed.json.data.config.dryRun, false);
+  assert.equal(armed.json.data.config.autoSpendGrantHours, 3);
+
+  // 超过上限：夹到 24 小时
+  const capped = await app.post('/api/auto/arm', { hours: 999 });
+  assert.equal(capped.status, 200);
+  assert.equal(capped.json.data.autoSpend.grantHours, 24);
 
   const disarmed = await app.post('/api/auto/disarm');
   assert.equal(disarmed.status, 200);

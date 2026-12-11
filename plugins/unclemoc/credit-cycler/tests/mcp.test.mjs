@@ -99,6 +99,17 @@ test('tools/list：14 个工具，没有刷卡确认入口，schema 齐全', () 
   assert.equal(tools.find((tool) => tool.name === 'cycler_status').annotations.readOnlyHint, true);
 });
 
+test('config_set 的 schema：能改授权时长，resetMode 只能改回 manual，开不了重置卡通道', () => {
+  const tool = toolDefs().find((item) => item.name === 'cycler_config_set');
+  const props = tool.inputSchema.properties;
+  assert.equal(props.autoSpendGrantHours.type, 'integer');
+  assert.equal(props.autoSpendGrantHours.minimum, 1);
+  assert.equal(props.autoSpendGrantHours.maximum, 24);
+  assert.deepEqual(props.resetMode.enum, ['manual'], 'auto 只能由人在面板上开');
+  assert.equal('cardApiEnabled' in props, false, 'Agent 不该能打开重置卡通道');
+  assert.equal('executor' in props, false, '执行器命令只能手改配置文件');
+});
+
 test('只读工具：status / decide / journal / pending_reset / config_get / ledger_get / list_tasks', async () => {
   const { ws, handler } = setup({ quota: quotaPayload({ weekly: 90 }) });
   const status = await callTool(handler, 'cycler_status', {});

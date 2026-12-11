@@ -49,7 +49,8 @@
 
 - `dryRun: true` —— 在「续跑队列 → 开发选项」里关掉之前（那一栏默认收起），不会真的续跑，也不会核销任何卡。
 - `resetMode: manual` —— 只在面板生成待确认单，不刷卡。
-- **自动核销只能由你在面板上打开。** MCP 工具 `cycler_config_set` 拒绝 `resetMode: auto`（错误码 `AUTO_SPEND_PANEL_ONLY`）；手改 `config.json` 也不算开——授权单独记在 `state.json` 里，而且撤销授权时那个时间戳会被一起清掉。Agent 开不了，配置文件也开不了。
+- **自动核销只能由你在面板上打开。** MCP 工具 `cycler_config_set` 拒绝 `resetMode: auto`（错误码 `AUTO_SPEND_PANEL_ONLY`）；手改 `config.json` 也不算开——授权单独记在 `state.json` 里，而且撤销授权时那个时间戳会被一起清掉。命令行同样没有「开启」这一条，只有撤销。
+  这条保证覆盖的是这个应用自己的入口。真要绕过，只能直接改写 `state.json`——那已经超出任何应用能管的范围：任何以你的身份跑在这台机器上的程序都做得到。
 - **自动核销的授权默认 8 小时后自动失效，最长 24 小时。** 授权是在面板上给的，所以它只管这一夜：到期后自动核销退回「只给建议」，想继续就在面板上再点一次。
 - **授权过期后模式自动落回人工确认。** 巡检发现授权过期，就把配置里的 `resetMode` 改回 `manual`，不会留下「看着像开着、其实没人授权」的状态。时间戳留着（而且已经失效），所以手改 `config.json` 也复活不了自动核销。有效期在「重置卡与账本」页选（1~24 小时），也可以改配置文件的 `autoSpendGrantHours`；没有「无限」这一档。
 - **撤销授权的三条路等价**：面板的「改回人工确认」按钮、MCP 的 `cycler_config_set` 把 `resetMode` 改成 `manual`、命令行 `node tools/cycler.mjs disarm`。三条都会把 `state.json` 里的授权时间戳一起清掉，所以撤销之后再手改 `config.json` 把 `resetMode` 写回 `auto` 也开不了自动核销。
@@ -64,7 +65,8 @@
 `journal.jsonl`、`.lock`），可用环境变量 `CREDIT_CYCLER_DATA_DIR` 改位置。这是**有意**放在 `context.dataDir`
 之外的：面板和外部守护必须读写同一份文件，而 `dataDir` 是每次安装各自的、位置不透明的目录。写入一律原子
 （同目录临时文件 + rename），并由跨进程锁串行化；保留原文件权限，新建的文件是 600。除下面写的「重置卡通道」之外，不读任何文件。
-自动核销的授权是 `state.json` 里的一个字段（`autoSpendAuthorizedAtMs`），删掉这个文件就等于又收回了授权。
+自动核销的授权记在 `state.json` 里（`autoSpendAuthorizedAtMs` 记授权时刻，`autoSpendGrantMs` 记这次的有效时长），
+删掉这个文件就等于又收回了授权。
 
 **会启动的命令。**
 
@@ -101,9 +103,10 @@
 **读取会话**（`permissions.session: ["read"]`）。只调用 `session.list()`，用来填会话下拉框：最近 50 个会话的 ID、标题、
 状态与更新时间。这样读到的内容不记日志、不落盘、不外发；日志里只有你自己填的任务标题与文本。
 
-**Agent 不经点击能做的事。** 通过 14 个 MCP 工具，Agent 可以改阈值、`dryRun` 与 `cardApiEnabled`，建任务、取消任务，
-调用 `cycler_sweep`。但它开不了自动核销：工具会拒绝 `resetMode: auto`。你一旦在面板上授权了，Agent 触发的 sweep
-就可能核销一张卡——这正是授权的含义。待确认刷卡本身没有暴露成工具。
+**Agent 不经点击能做的事。** 通过 14 个 MCP 工具，Agent 可以改阈值、`dryRun` 与下一次授权的时长，建任务、取消任务，
+调用 `cycler_sweep`。但它开不了自动核销：工具会拒绝 `resetMode: auto`；也开不了重置卡通道——`cardApiEnabled`
+不在工具的可写字段里。你一旦在面板上授权了，Agent 触发的 sweep 就可能核销一张卡——这正是授权的含义。
+待确认刷卡本身没有暴露成工具。
 
 **没有用到的能力。** 不声明 `permissions.tool`，不用麦克风、摄像头、系统通知，不注册文件扩展名，也不读你当前所在的 MiniMax Code 页面。
 
@@ -124,7 +127,7 @@
 `autoResume`、`resumePrompt`、`dispatchModel`、`maxResumeAttempts`、`resumeQuotaThresholdPercent`、`nightWindow`、`pollSeconds`、
 `resetCardEnabled`、`cardApiEnabled`、`resetMode`、`autoSpendGrantHours`、`resetThresholdPercent`、`resetCooldownMinutes`、`resetWindow`、`skipBeforeResetMinutes`、
 `maxLedgerAgeMinutes`、`maxResetAttempts`、`dryRun`。页面与 MCP 工具只能把 `resetMode` 改回 `manual`，`auto` 只认面板上那个按钮。
-`autoSpendGrantHours` 是授权时长（1~24 小时，默认 8），改它不影响已经给出的授权。
+`autoSpendGrantHours` 是**下一次**授权的时长（1~24 小时，默认 8）；面板上打开自动核销时按当时选的值记下，已经给出的授权不受它影响。
 `executor.resumeCommand` 只能手改。
 
 **MCP 工具**（14 个，托管在 `/mcp/credit-cycler`）

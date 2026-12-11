@@ -68,6 +68,31 @@ test('字段缺失只提示；非法值报错并回落默认', () => {
   assert.equal(broken.config.executor.resumeCommand, null);
 });
 
+test('授权时长：默认 8 小时，1~24 小时，超范围报错回落', () => {
+  assert.equal(DEFAULT_CONFIG.autoSpendGrantHours, 8);
+  assert.equal(WRITABLE_KEYS.includes('autoSpendGrantHours'), true);
+
+  const missing = normalizeConfig({});
+  assert.equal(missing.errors.length, 0);
+  assert.equal(missing.config.autoSpendGrantHours, 8);
+  assert.ok(missing.notices.some((message) => /autoSpendGrantHours/u.test(message)));
+
+  const ok = normalizeConfig({ ...DEFAULT_CONFIG, autoSpendGrantHours: 24 });
+  assert.deepEqual(ok.errors, []);
+  assert.equal(ok.config.autoSpendGrantHours, 24);
+
+  const tooBig = normalizeConfig({ ...DEFAULT_CONFIG, autoSpendGrantHours: 25 });
+  assert.equal(tooBig.errors.length, 1);
+  assert.equal(tooBig.config.autoSpendGrantHours, 8, '超过上限要落回默认 8 小时');
+
+  const tooSmall = normalizeConfig({ ...DEFAULT_CONFIG, autoSpendGrantHours: 0 });
+  assert.equal(tooSmall.errors.length, 1);
+  assert.equal(tooSmall.config.autoSpendGrantHours, 8);
+
+  const fraction = normalizeConfig({ ...DEFAULT_CONFIG, autoSpendGrantHours: 8.5 });
+  assert.equal(fraction.errors.length, 1, '只接受整数小时');
+});
+
 test('配置根节点不是对象：全部回落默认并报错', () => {
   const { config, errors } = normalizeConfig([1, 2, 3]);
   assert.equal(errors.length, 1);

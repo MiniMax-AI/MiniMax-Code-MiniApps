@@ -64,6 +64,11 @@ function grantTtlMs(config, state) {
   if (Number.isFinite(stored) && stored > 0) {
     return Math.min(stored, AUTO_SPEND_GRANT_MAX_HOURS * 60 * 60 * 1000);
   }
+  // 老版本的状态文件里没有「本次授权时长」：这份授权的期限不可知。
+  // 不能回落去读配置里的时长——那个值 Agent 能改，回落就等于让它能把旧授权续命。
+  // 期限不明就当它过期：重新在面板上点一次就行。
+  if (Number(state?.autoSpendAuthorizedAtMs) > 0) return 0;
+  // 还没有任何授权：这里只用来显示「下次会用多长」。
   return grantHoursFromConfig(config) * 60 * 60 * 1000;
 }
 
@@ -77,6 +82,7 @@ function autoSpendAuthorized(config, state, nowMs) {
   if (config.resetMode !== 'auto') return false;
   const at = Number(state.autoSpendAuthorizedAtMs);
   if (!Number.isFinite(at) || at <= 0) return false;
+  if (at > nowMs) return false; // 未来的时间戳不算授权（否则永远不会过期）
   return nowMs - at < grantTtlMs(config, state);
 }
 

@@ -50,7 +50,7 @@ For unattended nights, schedule `node tools/cycler.mjs once` (Task Scheduler, cr
 
 - `dryRun: true` — nothing is resumed and no card is spent until you switch it off in the developer options at the bottom of the resume queue tab (collapsed by default).
 - `resetMode: manual` — a pending card appears in the panel instead of spending anything.
-- **The auto-spend mode can only be opened by you, in the panel.** The MCP tool `cycler_config_set` refuses `resetMode: auto` (`AUTO_SPEND_PANEL_ONLY`), and editing `config.json` by hand does not arm it either: the authorisation is kept separately, in `state.json`, and revoking it clears that timestamp as well. Neither an Agent nor a stray config file can turn it on.
+- **The auto-spend mode can only be opened by you, in the panel.** The MCP tool `cycler_config_set` refuses `resetMode: auto` (`AUTO_SPEND_PANEL_ONLY`), and editing `config.json` by hand does not arm it either: the authorisation is kept separately, in `state.json`, and revoking it clears that timestamp as well. The command line has a revoke but no arm. This guarantee covers the doors of this app itself; going around it means writing `state.json` directly, which is beyond what any app on your machine can prevent — any program running as you can do that.
 - **The auto-spend authorisation expires 8 hours after you give it by default, and never later than 24 hours.** It is granted in the panel, so it only covers one night: when it runs out, auto-spend falls back to a suggestion and you re-arm it in the panel if you still want it.
 - **When the authorisation expires, the mode falls back to manual on its own.** The next sweep writes `resetMode: manual` back into the config, so the state never says "armed" while nobody is. The expired timestamp stays on record and stays expired, so editing `config.json` cannot bring the mode back either. Pick the lifetime in the reset-card tab (1-24 hours), or set `autoSpendGrantHours` in the config file. There is no "forever" setting.
 - **Revoking the authorisation works the same way through all three doors:** the panel's switch-back-to-manual button, the MCP tool `cycler_config_set` with `resetMode: manual`, and the command line `node tools/cycler.mjs disarm`. Each of them clears the authorisation timestamp in `state.json`, so editing `config.json` to put `resetMode` back to `auto` afterwards still cannot turn auto-spend on.
@@ -61,7 +61,7 @@ For unattended nights, schedule `node tools/cycler.mjs once` (Task Scheduler, cr
 
 ## Data & access
 
-**Files it writes.** State lives in `~/.config/mcode-credit-cycler/` (`config.json`, `ledger.json`, `state.json`, `tasks.json`, `journal.jsonl`, `.lock`), overridable with the `CREDIT_CYCLER_DATA_DIR` environment variable. This is deliberately **outside** `context.dataDir`: the panel and the external daemon have to read and write the same files, and `dataDir` is per-install and opaque. Writes are atomic (temporary file in the same directory, then rename) and serialized by a cross-process lock; the original file mode is preserved, and a file we create starts as 600. Apart from the reset-card channel described below, the app reads no other file. The auto-spend authorisation is one field in `state.json` (`autoSpendAuthorizedAtMs`); deleting that file disarms the mode again.
+**Files it writes.** State lives in `~/.config/mcode-credit-cycler/` (`config.json`, `ledger.json`, `state.json`, `tasks.json`, `journal.jsonl`, `.lock`), overridable with the `CREDIT_CYCLER_DATA_DIR` environment variable. This is deliberately **outside** `context.dataDir`: the panel and the external daemon have to read and write the same files, and `dataDir` is per-install and opaque. Writes are atomic (temporary file in the same directory, then rename) and serialized by a cross-process lock; the original file mode is preserved, and a file we create starts as 600. Apart from the reset-card channel described below, the app reads no other file. The auto-spend authorisation lives in `state.json` (`autoSpendAuthorizedAtMs` for the moment it was given, `autoSpendGrantMs` for the lifetime of that grant); deleting that file disarms the mode again.
 
 **Commands it starts.**
 
@@ -85,7 +85,7 @@ For unattended nights, schedule `node tools/cycler.mjs once` (Task Scheduler, cr
 
 **Conversations it reads** (`permissions.session: ["read"]`). It calls `session.list()` only, to fill the session picker: id, title, status and update time of your 50 most recent conversations. Nothing read this way is logged, stored or sent anywhere; the journal keeps only the task titles and texts you typed.
 
-**What an Agent can do without a click.** Through the 14 MCP tools an Agent can change thresholds, `dryRun` and `cardApiEnabled`, queue and cancel tasks, and call `cycler_sweep`. It cannot arm the auto-spend mode: the tool refuses `resetMode: auto`. Once you have armed it yourself in the panel, a sweep may spend a card — that is the point of arming it. Approving a pending card is not exposed as a tool.
+**What an Agent can do without a click.** Through the 14 MCP tools an Agent can change thresholds, `dryRun` and the lifetime of the next authorisation, queue and cancel tasks, and call `cycler_sweep`. It cannot arm the auto-spend mode: the tool refuses `resetMode: auto`. It cannot open the reset-card channel either — `cardApiEnabled` is not one of the writable fields. Once you have armed it yourself in the panel, a sweep may spend a card — that is the point of arming it. Approving a pending card is not exposed as a tool.
 
 **Not used.** No `permissions.tool`, no microphone, camera or notifications, no file handlers, and it does not read which MiniMax Code page you are on.
 
@@ -106,8 +106,8 @@ For unattended nights, schedule `node tools/cycler.mjs once` (Task Scheduler, cr
 `autoResume`, `resumePrompt`, `dispatchModel`, `maxResumeAttempts`, `resumeQuotaThresholdPercent`, `nightWindow`, `pollSeconds`,
 `resetCardEnabled`, `cardApiEnabled`, `resetMode`, `autoSpendGrantHours`, `resetThresholdPercent`, `resetCooldownMinutes`, `resetWindow`,
 `skipBeforeResetMinutes`, `maxLedgerAgeMinutes`, `maxResetAttempts`, `dryRun`. The page and the MCP tools can write
-`resetMode` only back to `manual`; `auto` is reserved for the panel's own button. `autoSpendGrantHours` is the lifetime of the
-authorisation (1-24 hours, 8 by default) and does not change one that was already given. `executor.resumeCommand` is hand-edited only.
+`resetMode` only back to `manual`; `auto` is reserved for the panel's own button. `autoSpendGrantHours` is the lifetime of the **next** authorisation
+(1-24 hours, 8 by default); arming in the panel records the value chosen at that moment, and a grant that was already given is not changed by it. `executor.resumeCommand` is hand-edited only.
 
 **MCP tools** (14, hosted at `/mcp/credit-cycler`)
 

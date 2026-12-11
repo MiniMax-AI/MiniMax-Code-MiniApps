@@ -386,22 +386,23 @@
     const pickedAuto = config.resetMode === 'auto';
     // 授权到期就失效：默认 8 小时、最长 24 小时，过了得重新点一次。
     const until = Number(auto.authorizedUntilMs);
-    const expired = Number.isFinite(until) && until > 0 && until <= Date.now();
+    // 过期与否以服务端给的为准，本地只做兜底（快照最多滞后一个刷新周期）。
+    const expired = auto.expired === true || (Number.isFinite(until) && until > 0 && until <= Date.now());
     const grantHours = Number(auto.grantHours) || Number(auto.nextGrantHours) || 8;
-    const hoursLeft = authorized ? Math.max(0, Math.floor((until - Date.now()) / 3_600_000)) : 0;
+    const leftMs = authorized ? Math.max(0, until - Date.now()) : 0;
     const tag = $('auto-tag');
     tag.textContent = armed ? '已打开' : authorized ? '演练中' : expired ? '已过期' : '未打开';
     tag.className = armed ? 'tag tag-bad' : 'tag tag-warn';
     $('auto-desc').textContent = armed
       ? '自动核销已打开：额度跌破阈值时会直接用掉最早到期的那张重置卡，不再等你点确认。核销不可撤销。授权还有 ' +
-        hoursLeft +
-        ' 小时（有效期 ' +
+        fmtLeft(leftMs) +
+        '（有效期 ' +
         grantHours +
         ' 小时），到点自动失效。'
       : authorized
         ? '已授权自动核销，但演练模式开着：现在只会写日志，不会真的核销。要真的核销，请到「续跑队列」页底部的「开发选项」里关掉演练模式。授权还有 ' +
-          hoursLeft +
-          ' 小时。'
+          fmtLeft(leftMs) +
+          '。'
         : expired
           ? pickedAuto
             ? '授权已过期，自动核销已停下，不会再刷卡；下一轮巡检会把模式落回人工确认。想继续就再点一次按钮重新授权。'
@@ -419,7 +420,7 @@
     if (hoursSelect && !grantHoursDirty) syncGrantHoursSelect(Number(auto.nextGrantHours) || grantHours);
     const warnTtl = $('auto-warn-ttl');
     if (warnTtl) {
-      warnTtl.textContent = armed ? '授权还有 ' + hoursLeft + ' 小时（有效期 ' + grantHours + ' 小时），到点自动失效。' : '';
+      warnTtl.textContent = armed ? '授权还有 ' + fmtLeft(leftMs) + '（有效期 ' + grantHours + ' 小时），到点自动失效。' : '';
     }
 
     // 自动核销开着的时候，整个面板要看得出来：红色渐变底 + 标题后的黄色提醒
@@ -429,13 +430,17 @@
     renderCountdown();
   }
 
-  /** 标题右侧的倒计时：自动核销授权还剩多久。 */
+  /**
+   * 标题右侧的倒计时：只在真的武装着的时候显示。
+   * 授权过期、或者配置被改回人工确认，都不显示——否则标题上跑着一个
+   * 「剩余 07:59:xx」，底下却写着「未打开」，两处自相矛盾。
+   */
   function renderCountdown() {
     const node = $('grant-countdown');
     if (!node) return;
     const auto = snapshot?.autoSpend ?? {};
     const until = Number(auto.authorizedUntilMs);
-    if (!Number.isFinite(until) || until <= 0) {
+    if (auto.authorized !== true || !Number.isFinite(until) || until <= 0) {
       node.hidden = true;
       node.textContent = '';
       return;
@@ -452,6 +457,15 @@
     const minutes = Math.floor((total % 3600) / 60);
     node.textContent = '自动核销剩余 ' + pad(hours) + ':' + pad(minutes) + ':' + pad(total % 60);
     node.dataset.state = 'active';
+  }
+
+  /** 剩余时间的人话：不到一小时就说分钟，免得出现「还有 0 小时」。 */
+  function fmtLeft(ms) {
+    const total = Math.max(0, Math.floor(Number(ms) / 60_000));
+    const hours = Math.floor(total / 60);
+    const minutes = total % 60;
+    if (hours <= 0) return minutes + ' 分钟';
+    return hours + ' 小时' + (minutes > 0 ? ' ' + minutes + ' 分' : '');
   }
 
   /** 面板上选的授权时长（小时）：夹在 1~24 之间。下拉框空着就按配置里的值算。 */
@@ -1139,6 +1153,7 @@
           () => api('api/config', { method: 'POST', body: { config: { autoSpendGrantHours: hours } } }),
         );
         if (!state) return;
+        grantHoursDirty = false;
         applyState(state);
         toast('授权有效期已改为 ' + hours + ' 小时（下次打开自动核销时生效）');
       });

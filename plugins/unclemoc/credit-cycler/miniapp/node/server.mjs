@@ -219,7 +219,8 @@ export async function start(context, deps = {}) {
     }
 
     if (method !== 'POST') throw notFound(pathname);
-    const body = (await readJsonBody(req)) ?? {};
+    const rawBody = await readJsonBody(req);
+    const body = rawBody ?? {};
     switch (pathname) {
       case '/api/sweep': {
         const report = await service.sweep({ source: 'panel' });
@@ -234,9 +235,15 @@ export async function start(context, deps = {}) {
       case '/api/tasks':
         await service.addTask(body);
         return sendJson(res, 200, { ok: true, data: service.status() });
-      case '/api/auto/arm':
-        await service.armAutoSpend({ hours: body?.hours });
+      case '/api/auto/arm': {
+        // 必须带一个 JSON 对象体：空体的 POST（比如某个网页顺手打过来的）
+        // 不该能把不可撤销的自动核销打开。
+        if (rawBody == null) {
+          throw new ServiceError('BAD_REQUEST', '打开自动核销需要带一个 JSON 对象体', 400);
+        }
+        await service.armAutoSpend({ hours: rawBody.hours });
         return sendJson(res, 200, { ok: true, data: service.status() });
+      }
       case '/api/auto/disarm':
         await service.disarmAutoSpend();
         return sendJson(res, 200, { ok: true, data: service.status() });
