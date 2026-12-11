@@ -382,18 +382,29 @@
     const dryRun = config.dryRun === true;
     const armed = authorized && !dryRun;
     const pickedAuto = config.resetMode === 'auto';
+    // 授权只在 12 小时内有效：过期后自动核销失效，得重新点一次。
+    const until = Number(auto.authorizedUntilMs);
+    const expired = Number.isFinite(until) && until > 0 && until <= Date.now();
+    const hoursLeft = authorized ? Math.max(0, Math.round((until - Date.now()) / 3_600_000)) : 0;
     const tag = $('auto-tag');
-    tag.textContent = armed ? '已打开' : authorized ? '演练中' : '未打开';
+    tag.textContent = armed ? '已打开' : authorized ? '演练中' : expired ? '已过期' : '未打开';
     tag.className = armed ? 'tag tag-bad' : 'tag tag-warn';
     $('auto-desc').textContent = armed
-      ? '自动核销已打开：额度跌破阈值时会直接用掉最早到期的那张重置卡，不再等你点确认。核销不可撤销。'
+      ? '自动核销已打开：额度跌破阈值时会直接用掉最早到期的那张重置卡，不再等你点确认。核销不可撤销。授权还有 ' +
+        hoursLeft +
+        ' 小时，过期后自动失效。'
       : authorized
-        ? '已授权自动核销，但演练模式开着：现在只会写日志，不会真的核销。要真的核销，请到「续跑队列」页底部的「开发选项」里关掉演练模式。'
-        : pickedAuto
-          ? '配置里选了自动核销，但没有人在面板上授权过，所以不会核销，只会给人出建议。要真的自动核销，点下面的按钮（两步确认）。'
-          : '打开后，额度跌破阈值就会自动用掉最早到期的那张重置卡，不再等你点确认。核销不可撤销。';
+        ? '已授权自动核销，但演练模式开着：现在只会写日志，不会真的核销。要真的核销，请到「续跑队列」页底部的「开发选项」里关掉演练模式。授权还有 ' +
+          hoursLeft +
+          ' 小时。'
+        : expired
+          ? '授权已过期（12 小时后自动失效），自动核销已停下，不会再刷卡。想继续就再点一次按钮重新授权。'
+          : pickedAuto
+            ? '配置里选了自动核销，但没有人在面板上授权过，所以不会核销，只会给人出建议。要真的自动核销，点下面的按钮（两步确认）。'
+            : '打开后，额度跌破阈值就会自动用掉最早到期的那张重置卡，不再等你点确认。核销不可撤销。授权 12 小时后自动失效。';
     $('btn-auto-on').hidden = authorized;
-    $('btn-auto-off').hidden = !authorized;
+    // 过期了也留着「改回人工确认」：把配置里的 auto 落回 manual，状态才干净。
+    $('btn-auto-off').hidden = !authorized && !expired && !pickedAuto;
 
     // 自动核销开着的时候，整个面板要看得出来：红色渐变底 + 标题后的黄色提醒
     document.body.classList.toggle('auto-armed', armed);

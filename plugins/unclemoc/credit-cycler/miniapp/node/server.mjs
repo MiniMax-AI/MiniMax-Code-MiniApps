@@ -6,7 +6,7 @@
  *   2. 在 /mcp/credit-cycler 上实现托管的 Streamable HTTP MCP；
  *   3. 返回 dispose()，2 秒内收尾。
  *
- * 夜间守护不在这里：Mini App 的 lifecycle 永远是 on-demand，面板不显示就可能被停。
+ * 夜间守护不在这里：Mini App 的服务随客户端启停，客户端重启后要重新打开一次。
  * 持续监控由系统计划任务跑 `node tools/cycler.mjs once`，面板只读同一份状态文件。
  */
 import { createServer } from 'node:http';

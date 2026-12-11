@@ -14,6 +14,7 @@
  *   node tools/cycler.mjs dismiss              忽略待确认刷卡
  *   node tools/cycler.mjs cards                读官方账号里的重置卡（只读）
  *   node tools/cycler.mjs sync                 把官方重置卡同步进账本
+ *   node tools/cycler.mjs disarm               撤销自动核销授权，改回人工确认
  *
  * 守护进程在宿主之外运行：它能读额度、判定、写日志、跑执行器命令（续跑与刷卡），
  * 但开不了 Agent 回合，所以「会话续跑」类任务会被跳过，等宿主里的面板去投递。
@@ -135,6 +136,9 @@ async function main(argv) {
     }
     case 'dismiss':
       print(await service.dismissReset());
+      return 0;
+    case 'disarm':
+      print(await service.disarmAutoSpend());
       return 0;
     default:
       process.stderr.write(`未知命令：${command}\n`);

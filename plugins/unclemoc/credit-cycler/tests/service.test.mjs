@@ -537,6 +537,79 @@ test('armAutoSpend / disarmAutoSpend：授权状态跟着变', async () => {
   ws.cleanup();
 });
 
+test('授权 12 小时后自动失效：过期后只给建议，不再核销', async () => {
+  const cardClient = fakeCardClient({ cards: [LEDGER_CARD_UPSTREAM] });
+  const ws = makeWorkspace({
+    config: makeConfig({ dryRun: false, resetMode: 'manual' }),
+    cardClient,
+  });
+  await ws.service.armAutoSpend();
+  assert.equal(ws.service.status().autoSpend.authorized, true);
+  assert.equal(ws.service.status().autoSpend.authorizedUntilMs, NOW + 12 * 60 * 60 * 1000);
+
+  // 有效期最后一分钟：还在授权中
+  ws.clock.now = NOW + 12 * 60 * 60 * 1000 - 60_000;
+  assert.equal(ws.service.status().autoSpend.authorized, true);
+
+  // 过期：自动核销失效
+  ws.clock.now = NOW + 12 * 60 * 60 * 1000 + 60_000;
+  assert.equal(ws.service.status().autoSpend.authorized, false);
+
+  const report = await ws.service.sweep();
+  assert.equal(report.reset.awaitingApproval, true, '过期后只生成待确认单');
+  assert.equal(cardClient.calls.use.length, 0, '过期后不核销');
+  ws.cleanup();
+});
+
+test('改回人工确认会清掉授权时间戳：手改 config.json 复活不了自动核销', async () => {
+  const cardClient = fakeCardClient({ cards: [LEDGER_CARD_UPSTREAM] });
+  const ws = makeWorkspace({
+    config: makeConfig({ dryRun: false, resetMode: 'manual' }),
+    cardClient,
+    quota: quotaPayload({ five: 5, weekly: 5 }),
+  });
+  await ws.service.armAutoSpend();
+  assert.equal(ws.service.status().autoSpend.authorized, true);
+
+  // 通过 setConfig 改回人工确认（面板与 MCP 都走这条路）
+  await ws.service.setConfig({ resetMode: 'manual' });
+  assert.equal(ws.service.status().autoSpend.authorized, false);
+  assert.equal(readJsonFile(ws.files.state).autoSpendAuthorizedAtMs, null, '授权时间戳要一并清掉');
+
+  // 有人手改 config.json 把 resetMode 写回 auto：授权已经没了，复活不了
+  const raw = readJsonFile(ws.files.config);
+  raw.resetMode = 'auto';
+  writeFileSync(ws.files.config, JSON.stringify(raw, null, 2), 'utf8');
+  assert.equal(ws.service.status().autoSpend.authorized, false);
+
+  const report = await ws.service.sweep();
+  assert.equal(report.reset.awaitingApproval, true, '只生成待确认单');
+  assert.equal(cardClient.calls.use.length, 0, '没核销');
+  ws.cleanup();
+});
+
+test('disarmAutoSpend：撤销后手改 config.json 也复活不了', async () => {
+  const cardClient = fakeCardClient({ cards: [LEDGER_CARD_UPSTREAM] });
+  const ws = makeWorkspace({
+    config: makeConfig({ dryRun: false, resetMode: 'manual' }),
+    cardClient,
+    quota: quotaPayload({ five: 5, weekly: 5 }),
+  });
+  await ws.service.armAutoSpend();
+  await ws.service.disarmAutoSpend();
+  assert.equal(ws.service.status().autoSpend.authorized, false);
+
+  const raw = readJsonFile(ws.files.config);
+  raw.resetMode = 'auto';
+  writeFileSync(ws.files.config, JSON.stringify(raw, null, 2), 'utf8');
+  assert.equal(ws.service.status().autoSpend.authorized, false);
+
+  const report = await ws.service.sweep();
+  assert.equal(report.reset.awaitingApproval, true);
+  assert.equal(cardClient.calls.use.length, 0);
+  ws.cleanup();
+});
+
 test('setLedger：丢掉 quota 块、清零失败计数；非法输入报 LedgerError', async () => {
   const ws = makeWorkspace(calm);
   writeFileSync(ws.files.state, JSON.stringify({ ...defaultState(), resetFailures: 3 }), 'utf8');

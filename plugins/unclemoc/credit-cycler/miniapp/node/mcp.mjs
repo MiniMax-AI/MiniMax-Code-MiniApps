@@ -6,12 +6,15 @@
  *
  * ⚠️ 刷卡确认不暴露给 Agent：resetMode=manual 时只生成待确认单，由人在面板上点确认。
  * MCP 只能读待确认状态。但 Agent 能改 dryRun / resetMode / cardApiEnabled 并调用
- * cycler_sweep —— 自动模式且演练关闭时，一轮 sweep 就可能真的核销一张卡
- * （内置通道或执行器命令，README 有说明）。
+ * cycler_sweep —— 自动模式、演练关闭、且人已授权（授权 12 小时后失效）时，
+ * 一轮 sweep 就可能真的核销一张卡。
+ *
+ * 撤销方向是对称的：cycler_config_set 把 resetMode 改成 manual 会一并撤销授权，
+ * 之后手改 config.json 也复活不了。撤销自动核销永远比留着它安全。
  */
 const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 export const SERVER_NAME = 'credit-cycler';
-export const SERVER_VERSION = '3.5.0';
+export const SERVER_VERSION = '3.6.0';
 
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true };
 const MUTATING = { readOnlyHint: false, destructiveHint: false, idempotentHint: false };
@@ -59,7 +62,7 @@ function toolDefs() {
     {
       name: 'cycler_config_set',
       description:
-        '改配置。可写字段：autoResume、resumePrompt、dispatchModel、maxResumeAttempts、resumeQuotaThresholdPercent、nightWindow、pollSeconds、resetCardEnabled、resetMode(manual)、resetThresholdPercent、resetCooldownMinutes、resetWindow、skipBeforeResetMinutes、maxLedgerAgeMinutes、maxResetAttempts、dryRun。自动核销只能由人在面板上授权开启，本工具开不了；执行器命令只能手改配置文件。',
+        '改配置。可写字段：autoResume、resumePrompt、dispatchModel、maxResumeAttempts、resumeQuotaThresholdPercent、nightWindow、pollSeconds、resetCardEnabled、resetMode(manual)、resetThresholdPercent、resetCooldownMinutes、resetWindow、skipBeforeResetMinutes、maxLedgerAgeMinutes、maxResetAttempts、dryRun。自动核销只能由人在面板上授权开启，本工具开不了；把 resetMode 改成 manual 会一并撤销已有授权。执行器命令只能手改配置文件。',
       inputSchema: {
         type: 'object',
         properties: {
@@ -79,7 +82,7 @@ function toolDefs() {
           },
           pollSeconds: { type: 'integer', minimum: 60, maximum: 3600, description: '例行轮询上限，单位秒（60~3600 秒，即 1~60 分钟）' },
           resetCardEnabled: { type: 'boolean' },
-          resetMode: { type: 'string', enum: ['manual'], description: '只能改回人工确认；自动核销必须由人在面板上授权' },
+          resetMode: { type: 'string', enum: ['manual'], description: '只能改回人工确认（会一并撤销已有授权）；自动核销必须由人在面板上授权' },
           resetThresholdPercent: { type: 'number', minimum: 0, maximum: 100 },
           resetCooldownMinutes: { type: 'integer', minimum: 0 },
           resetWindow: { type: 'string', enum: ['weekly', 'fiveHour'] },
@@ -255,7 +258,8 @@ export function createMcpHandler({ service }) {
               '夜蹬之王：额度水位监控与任务续跑。cycler_status 看状态，cycler_decide 只判定，' +
               'cycler_sweep 执行一轮，cycler_reset_cards 读官方账号里的重置卡（只读）。' +
               '刷卡默认需要人在面板确认；但 Agent 可以改 dryRun / resetMode / cardApiEnabled，' +
-              '自动模式且演练关闭时，cycler_sweep 会真的核销一张重置卡（不可撤销）。',
+              '自动模式、演练关闭、且人已授权（授权 12 小时后失效）时，cycler_sweep 会真的核销一张重置卡（不可撤销）。' +
+              '把 resetMode 改成 manual 会撤销已有授权，这是安全的。',
           };
           break;
         }

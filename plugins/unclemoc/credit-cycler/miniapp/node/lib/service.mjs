@@ -34,16 +34,28 @@ import { dryRunResult, runCommand } from './executor.mjs';
 import { CARD_OUTCOME } from './resetcard.mjs';
 
 const iso = (ms) => new Date(ms).toISOString();
+/**
+ * 自动核销授权的有效期：授权是在面板上给的，只管这一夜。
+ * 超时即失效，自动核销退回「只给建议」，想继续要在面板上再点一次。
+ *
+ * 这是代码里的常量：配置文件改不了，Agent 也延长不了。
+ */
+export const AUTO_SPEND_GRANT_TTL_MS = 12 * 60 * 60 * 1000;
 /** 上游列卡的最短间隔：只有账本里没有可用卡时才去拉，免得每轮巡检都打扰上游。 */
 const CARD_SYNC_MIN_INTERVAL_MS = 5 * 60_000;
 const clone = (value) => JSON.parse(JSON.stringify(value));
 
 /**
- * 自动核销的真正开关：配置选了 auto 还不够，必须有人在本面板上授权过。
- * 没有授权就只会给刷卡建议，绝不自动核销。
+ * 自动核销的真正开关：配置选了 auto 还不够，必须有人在本面板上授权过，
+ * 而且那份授权还没过期。没有授权就只会给刷卡建议，绝不自动核销。
+ *
+ * @param {number} nowMs 当前时间：授权过了 12 小时就当没授权过。
  */
-function autoSpendAuthorized(config, state) {
-  return config.resetMode === 'auto' && Number(state.autoSpendAuthorizedAtMs) > 0;
+function autoSpendAuthorized(config, state, nowMs) {
+  if (config.resetMode !== 'auto') return false;
+  const at = Number(state.autoSpendAuthorizedAtMs);
+  if (!Number.isFinite(at) || at <= 0) return false;
+  return nowMs - at < AUTO_SPEND_GRANT_TTL_MS;
 }
 
 export class ServiceError extends Error {
@@ -195,8 +207,13 @@ export function createService({
       },
       autoSpend: {
         /** 自动核销是否已由人在面板上授权（没授权就只给建议，不会核销）。 */
-        authorized: autoSpendAuthorized(config, state),
+        authorized: autoSpendAuthorized(config, state, nowMs),
         authorizedAtMs: state.autoSpendAuthorizedAtMs ?? null,
+        /** 授权到什么时候就失效（12 小时后）。没授权过时是 null。 */
+        authorizedUntilMs:
+          Number(state.autoSpendAuthorizedAtMs) > 0
+            ? Number(state.autoSpendAuthorizedAtMs) + AUTO_SPEND_GRANT_TTL_MS
+            : null,
         mode: config.resetMode,
       },
       cards: {
@@ -251,7 +268,7 @@ export function createService({
         nowMs,
         state,
         configErrors,
-        autoAuthorized: autoSpendAuthorized(config, state),
+        autoAuthorized: autoSpendAuthorized(config, state, nowMs),
       }),
     };
     const probe = nextProbe({ evaluation, config, tasks: out.tasks, quota, state, nowMs });
@@ -298,6 +315,16 @@ export function createService({
       }
       const next = withOverrides(config, changes);
       writeJsonAtomic(files.config, next);
+      // 改回人工确认 = 撤销授权：授权时间戳在 state.json 里，只改 config 不够。
+      // 不清它的话，之后有人手改 config.json 把 resetMode 写回 auto，自动核销就复活了。
+      if (changes && changes.resetMode === 'manual') {
+        const { state } = readState();
+        if (state.autoSpendAuthorizedAtMs != null) {
+          state.autoSpendAuthorizedAtMs = null;
+          saveState(files.state, state);
+          journal.append({ kind: 'config', message: '改回人工确认：自动核销授权已撤销', keys: ['resetMode'] });
+        }
+      }
       journal.append({
         kind: 'config',
         message: '配置已更新：' + Object.keys(changes ?? {}).join('、'),
@@ -310,6 +337,7 @@ export function createService({
   /**
    * 打开自动核销：只有面板上的人能调这一个入口。
    * 一次做完三件事：打开官方通道、切到 auto、关掉演练，并记下授权时间。
+   * 授权 12 小时后自动失效（AUTO_SPEND_GRANT_TTL_MS）：它只管这一夜。
    */
   async function armAutoSpend() {
     return withLock(files.lock, () => {
@@ -333,7 +361,12 @@ export function createService({
     });
   }
 
-  /** 改回人工确认，并撤销刚才的授权。 */
+  /**
+   * 改回人工确认，并撤销刚才的授权。
+   *
+   * 授权时间戳在 state.json 里，模式在 config.json 里：两条都得清。
+   * 只清其中一条的话，剩下的那条还能把自动核销复活。
+   */
   async function disarmAutoSpend() {
     return withLock(files.lock, () => {
       const { config, errors } = readConfig();
@@ -954,7 +987,7 @@ export function createService({
           state,
           configErrors,
           cardSyncError,
-          autoAuthorized: autoSpendAuthorized(config, state),
+          autoAuthorized: autoSpendAuthorized(config, state, nowMs),
         });
 
         const claimed = [];
@@ -981,7 +1014,7 @@ export function createService({
         let reset;
         if (!resetDecision.shouldReset) {
           reset = { triggered: false, reason: resetDecision.reason, blockers: resetDecision.blockers };
-        } else if (config.resetMode !== 'auto' || !autoSpendAuthorized(config, state)) {
+        } else if (config.resetMode !== 'auto' || !autoSpendAuthorized(config, state, nowMs)) {
           // 人工确认，或者选了 auto 但没人授权过：都只给建议，不核销
           const fresh =
             state.pendingReset != null && nowMs - Number(state.pendingReset.createdAtMs || 0) < PENDING_TTL_MS;

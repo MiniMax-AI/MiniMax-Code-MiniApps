@@ -49,7 +49,10 @@
 
 - `dryRun: true` —— 在「续跑队列 → 开发选项」里关掉之前（那一栏默认收起），不会真的续跑，也不会核销任何卡。
 - `resetMode: manual` —— 只在面板生成待确认单，不刷卡。
-- **自动核销只能由你在面板上打开。** MCP 工具 `cycler_config_set` 拒绝 `resetMode: auto`（错误码 `AUTO_SPEND_PANEL_ONLY`）；手改 `config.json` 也不算开——授权单独记在 `state.json` 里。Agent 开不了，配置文件也开不了。
+- **自动核销只能由你在面板上打开。** MCP 工具 `cycler_config_set` 拒绝 `resetMode: auto`（错误码 `AUTO_SPEND_PANEL_ONLY`）；手改 `config.json` 也不算开——授权单独记在 `state.json` 里，而且撤销授权时那个时间戳会被一起清掉。Agent 开不了，配置文件也开不了。
+- **自动核销的授权 12 小时后自动失效。** 授权是在面板上给的，所以它只管这一夜：到期后自动核销退回「只给建议」，想继续就在面板上再点一次。
+- **撤销授权的三条路等价**：面板的「改回人工确认」按钮、MCP 的 `cycler_config_set` 把 `resetMode` 改成 `manual`、命令行 `node tools/cycler.mjs disarm`。三条都会把 `state.json` 里的授权时间戳一起清掉，所以撤销之后再手改 `config.json` 把 `resetMode` 写回 `auto` 也开不了自动核销。
+- **授权时长是代码里的常量**，配置文件改不了，Agent 也延长不了。
 - **打开自动核销** 需要 4 秒内点两次；武装期间整页变红，标题下写明。授权一旦打开，定时跑的守护进程可能在没有人工点击的情况下核销一张卡——这就是「授权」的含义。卡用掉撤不回来。
 - **确认刷卡** 需要 4 秒内点两次；确认那一刻会用刚读到的额度重新判定，条件不再成立就自动作废。
 - `cardApiEnabled: false` —— 重置卡通道默认关闭，要在「重置卡设置」里显式允许。它是全应用唯一会读自己数据目录以外文件的地方。
@@ -131,7 +134,7 @@
 **守护命令行**（`tools/cycler.mjs`，不在运行时载荷里）
 
 `once`、`status`、`journal -n 50`、`tasks`、`config [--set key=value]`、`ledger [--import 文件]`、`approve`、`dismiss`、
-`cards`、`sync`。
+`cards`、`sync`、`disarm`（撤销自动核销授权并改回人工确认）。
 
 **账本**（`ledger.json`）
 
