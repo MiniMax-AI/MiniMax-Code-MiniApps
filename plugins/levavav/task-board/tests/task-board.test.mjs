@@ -1,0 +1,339 @@
+import assert from 'node:assert/strict';
+import { after, before, describe, it } from 'node:test';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const packageRoot = join(here, '..');
+const { start } = await import(pathToFileURL(join(packageRoot, 'miniapp', 'node', 'server.mjs')).href);
+
+const PORT = 39791;
+const HOST = '127.0.0.1';
+const base = `http://${HOST}:${PORT}`;
+
+let dataDir = '';
+let lifecycle = null;
+
+/**
+ * @param {string} path
+ * @param {RequestInit} [options]
+ */
+async function http(path, options) {
+  const response = await fetch(`${base}${path}`, {
+    headers: { 'content-type': 'application/json' },
+    ...options,
+  });
+  const text = await response.text();
+  let body = null;
+  try {
+    body = text ? JSON.parse(text) : null;
+  } catch {
+    body = text;
+  }
+  return { status: response.status, body, headers: response.headers };
+}
+
+/**
+ * @param {string} method
+ * @param {any} params
+ */
+async function rpc(method, params) {
+  const response = await fetch(`${base}/mcp/task-board`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: Math.random(), method, params }),
+  });
+  const text = await response.text();
+  return { status: response.status, body: text ? JSON.parse(text) : null };
+}
+
+/**
+ * @param {string} name
+ * @param {any} args
+ */
+async function callTool(name, args) {
+  const answer = await rpc('tools/call', { name, arguments: args });
+  return answer.body?.result;
+}
+
+before(async () => {
+  dataDir = await mkdtemp(join(tmpdir(), 'task-board-test-'));
+  const controller = new AbortController();
+  lifecycle = await start({
+    pluginId: 'task-board',
+    pluginRoot: packageRoot,
+    dataDir,
+    listen: { host: HOST, port: PORT },
+    signal: controller.signal,
+    logger: { info() {}, warn() {}, error() {}, debug() {} },
+    capabilities: { has: () => true },
+  });
+});
+
+after(async () => {
+  await lifecycle?.dispose?.();
+  if (dataDir) await rm(dataDir, { recursive: true, force: true });
+});
+
+describe('assets', () => {
+  it('serves the board page', async () => {
+    const response = await http('/dashboard');
+    assert.equal(response.status, 200);
+    assert.match(String(response.body), /<title>Tasks<\/title>/);
+  });
+
+  it('serves the client script and the dictionary', async () => {
+    const script = await http('/assets/app.js');
+    const dictionary = await http('/assets/i18n.js');
+    const styles = await http('/assets/styles.css');
+    assert.equal(script.status, 200);
+    assert.equal(dictionary.status, 200);
+    assert.equal(styles.status, 200);
+    assert.match(String(script.body), /TaskBoardI18n|task-board/);
+  });
+});
+
+describe('tasks API', () => {
+  it('seeds the board on the first request', async () => {
+    const response = await http('/api/tasks');
+    assert.equal(response.status, 200);
+    assert.ok(Array.isArray(response.body.tasks));
+    assert.ok(response.body.tasks.length > 0);
+  });
+
+  it('creates a task with tags and subtasks', async () => {
+    const response = await http('/api/tasks', {
+      method: 'POST',
+      body: JSON.stringify({
+        title: 'Test task',
+        note: 'from the test',
+        priority: 'high',
+        status: 'in_progress',
+        due: '2026-12-31',
+        tags: ['work', 'urgent'],
+        subtasks: [{ title: 'step one', done: true }, { title: 'step two' }],
+        pinned: true,
+      }),
+    });
+    assert.equal(response.status, 201);
+    const task = response.body.task;
+    assert.equal(task.title, 'Test task');
+    assert.equal(task.priority, 'high');
+    assert.deepEqual(task.tags, ['work', 'urgent']);
+    assert.equal(task.subtasks.length, 2);
+    assert.equal(task.subtasks[0].done, true);
+    assert.equal(task.pinned, true);
+    assert.equal(typeof task.order, 'number');
+  });
+
+  it('rejects an empty title', async () => {
+    const response = await http('/api/tasks', { method: 'POST', body: JSON.stringify({ title: '   ' }) });
+    assert.equal(response.status, 400);
+    assert.equal(response.body.error, 'invalid_title');
+  });
+
+  it('rejects a malformed due date', async () => {
+    const response = await http('/api/tasks', { method: 'POST', body: JSON.stringify({ title: 'x', due: '31.12.2026' }) });
+    assert.equal(response.status, 400);
+    assert.equal(response.body.error, 'invalid_due');
+  });
+
+  it('rejects more tags than allowed', async () => {
+    const response = await http('/api/tasks', {
+      method: 'POST',
+      body: JSON.stringify({ title: 'x', tags: Array.from({ length: 9 }, (_, index) => `tag${index}`) }),
+    });
+    assert.equal(response.status, 400);
+    assert.equal(response.body.error, 'invalid_tags');
+  });
+
+  it('updates a task', async () => {
+    const created = await http('/api/tasks', { method: 'POST', body: JSON.stringify({ title: 'to update' }) });
+    const id = created.body.task.id;
+    const updated = await http(`/api/tasks/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ title: 'updated', status: 'done', tags: ['x'] }),
+    });
+    assert.equal(updated.status, 200);
+    assert.equal(updated.body.task.title, 'updated');
+    assert.equal(updated.body.task.status, 'done');
+    assert.deepEqual(updated.body.task.tags, ['x']);
+  });
+
+  it('reports a missing task as 404', async () => {
+    const response = await http('/api/tasks/does-not-exist', { method: 'PATCH', body: JSON.stringify({ title: 'x' }) });
+    assert.equal(response.status, 404);
+  });
+
+  it('toggles a single subtask', async () => {
+    const created = await http('/api/tasks', {
+      method: 'POST',
+      body: JSON.stringify({ title: 'with subtasks', subtasks: [{ title: 'only step' }] }),
+    });
+    const task = created.body.task;
+    const updated = await http(`/api/tasks/${task.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ subtask_id: task.subtasks[0].id, subtask_done: true }),
+    });
+    assert.equal(updated.status, 200);
+    assert.equal(updated.body.task.subtasks[0].done, true);
+  });
+
+  it('reorders the board', async () => {
+    const list = await http('/api/tasks');
+    const ids = list.body.tasks.map((task) => task.id).reverse();
+    const response = await http('/api/tasks/reorder', { method: 'POST', body: JSON.stringify({ ids }) });
+    assert.equal(response.status, 200);
+    const byOrder = [...response.body.tasks].sort((a, b) => a.order - b.order);
+    assert.deepEqual(byOrder.map((task) => task.id), ids);
+    assert.deepEqual(byOrder.map((task) => task.order), byOrder.map((_, index) => index));
+  });
+
+  it('applies a bulk change', async () => {
+    const list = await http('/api/tasks');
+    const ids = list.body.tasks.slice(0, 2).map((task) => task.id);
+    const response = await http('/api/tasks/bulk', {
+      method: 'POST',
+      body: JSON.stringify({ ids, patch: { priority: 'low' } }),
+    });
+    assert.equal(response.status, 200);
+    assert.equal(response.body.tasks.length, 2);
+    for (const task of response.body.tasks) assert.equal(task.priority, 'low');
+  });
+
+  it('undoes the last change', async () => {
+    const before = await http('/api/tasks');
+    const target = before.body.tasks[0];
+    await http(`/api/tasks/${target.id}`, { method: 'PATCH', body: JSON.stringify({ title: 'will be undone' }) });
+    const undone = await http('/api/undo', { method: 'POST' });
+    assert.equal(undone.status, 200);
+    const restored = undone.body.tasks.find((task) => task.id === target.id);
+    assert.equal(restored.title, target.title);
+  });
+
+  it('reports that there is nothing left to undo', async () => {
+    let response = { status: 200, body: null };
+    for (let attempt = 0; attempt < 40 && response.status === 200; attempt += 1) {
+      response = await http('/api/undo', { method: 'POST' });
+    }
+    assert.equal(response.status, 400);
+    assert.equal(response.body.error, 'nothing_to_undo');
+  });
+
+  it('deletes several tasks at once', async () => {
+    const list = await http('/api/tasks');
+    const ids = list.body.tasks.slice(0, 2).map((task) => task.id);
+    const response = await http('/api/tasks/bulk-delete', { method: 'POST', body: JSON.stringify({ ids }) });
+    assert.equal(response.status, 200);
+    assert.equal(response.body.tasks.length, 2);
+    const after = await http('/api/tasks');
+    for (const id of ids) assert.equal(after.body.tasks.find((task) => task.id === id), undefined);
+  });
+
+  it('deletes a task', async () => {
+    const created = await http('/api/tasks', { method: 'POST', body: JSON.stringify({ title: 'to delete' }) });
+    const id = created.body.task.id;
+    const removed = await http(`/api/tasks/${id}`, { method: 'DELETE' });
+    assert.equal(removed.status, 200);
+    const again = await http(`/api/tasks/${id}`, { method: 'DELETE' });
+    assert.equal(again.status, 404);
+  });
+
+  it('answers an unknown route with 404', async () => {
+    const response = await http('/api/nope');
+    assert.equal(response.status, 404);
+  });
+});
+
+describe('MCP endpoint', () => {
+  it('initializes', async () => {
+    const response = await rpc('initialize', {
+      protocolVersion: '2025-06-18',
+      capabilities: {},
+      clientInfo: { name: 'test', version: '1' },
+    });
+    assert.equal(response.status, 200);
+    assert.equal(response.body.result.serverInfo.name, 'task-board');
+    assert.ok(response.body.result.capabilities.tools);
+  });
+
+  it('lists the four tools', async () => {
+    const response = await rpc('tools/list', {});
+    const names = response.body.result.tools.map((tool) => tool.name);
+    assert.deepEqual(names.sort(), ['create_task', 'delete_task', 'list_tasks', 'update_task']);
+  });
+
+  it('lists tasks as text and as structured content', async () => {
+    const result = await callTool('list_tasks', {});
+    assert.equal(result.isError, false);
+    assert.match(result.content[0].text, /Tasks matching the filter/);
+    assert.ok(Array.isArray(result.structuredContent.tasks));
+  });
+
+  it('filters tasks by status', async () => {
+    const result = await callTool('list_tasks', { status: 'done' });
+    assert.equal(result.isError, false);
+    for (const task of result.structuredContent.tasks) assert.equal(task.status, 'done');
+  });
+
+  it('creates a task', async () => {
+    const result = await callTool('create_task', { title: 'From the agent', priority: 'high', tags: ['agent'] });
+    assert.equal(result.isError, false);
+    assert.match(result.content[0].text, /Task created/);
+    assert.equal(result.structuredContent.task.priority, 'high');
+    assert.deepEqual(result.structuredContent.task.tags, ['agent']);
+  });
+
+  it('rejects an empty title', async () => {
+    const result = await callTool('create_task', { title: '  ' });
+    assert.equal(result.isError, true);
+  });
+
+  it('updates a task', async () => {
+    const created = await callTool('create_task', { title: 'Update me' });
+    const id = created.structuredContent.task.id;
+    const result = await callTool('update_task', { id, status: 'done' });
+    assert.equal(result.isError, false);
+    assert.equal(result.structuredContent.task.status, 'done');
+  });
+
+  it('reports a missing id', async () => {
+    const result = await callTool('update_task', {});
+    assert.equal(result.isError, true);
+  });
+
+  it('deletes a task', async () => {
+    const created = await callTool('create_task', { title: 'Delete me' });
+    const id = created.structuredContent.task.id;
+    const result = await callTool('delete_task', { id });
+    assert.equal(result.isError, false);
+    const missing = await callTool('delete_task', { id });
+    assert.equal(missing.isError, true);
+  });
+
+  it('reports an unknown tool', async () => {
+    const result = await callTool('nope', {});
+    assert.equal(result.isError, true);
+  });
+
+  it('answers an unknown method with -32601', async () => {
+    const response = await rpc('nope', {});
+    assert.equal(response.body.error.code, -32601);
+  });
+
+  it('accepts a notification with 202', async () => {
+    const response = await fetch(`${base}/mcp/task-board`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }),
+    });
+    assert.equal(response.status, 202);
+  });
+
+  it('rejects a GET with 405', async () => {
+    const response = await fetch(`${base}/mcp/task-board`, { method: 'GET' });
+    assert.equal(response.status, 405);
+  });
+});
