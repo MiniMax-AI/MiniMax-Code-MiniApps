@@ -406,6 +406,45 @@ describe('storage', () => {
     const onDisk = await readFile(join(dir, 'tasks.json'), 'utf8');
     assert.equal(onDisk, 'not json at all', 'the damaged file is not overwritten');
   });
+
+  it('keeps the undo history across a restart', async () => {
+    server = await startServer(dir, STORAGE_PORT);
+    const first = await request(storageBase, '/api/tasks');
+    const before = first.body.tasks.length;
+    await request(storageBase, '/api/tasks', {
+      method: 'POST',
+      body: JSON.stringify({ title: 'undo me after the restart' }),
+    });
+    const changed = await request(storageBase, '/api/tasks');
+    assert.equal(changed.body.tasks.length, before + 1, 'the task was created');
+
+    // The history is written to disk a moment after the change.
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    const saved = await readFile(join(dir, 'undo.json'), 'utf8');
+    assert.ok(
+      !saved.includes('undo me after the restart'),
+      'the saved history holds the state from before the change',
+    );
+
+    await server.dispose();
+    server = null;
+
+    server = await startServer(dir, STORAGE_PORT);
+    const undone = await request(storageBase, '/api/undo', { method: 'POST' });
+    assert.equal(undone.status, 200);
+    assert.equal(undone.body.tasks.length, before, 'the change from before the restart is undone');
+  });
+
+  it('ignores a damaged undo file', async () => {
+    await writeFile(join(dir, 'undo.json'), '{ not json', 'utf8');
+    server = await startServer(dir, STORAGE_PORT);
+    const response = await request(storageBase, '/api/tasks');
+    assert.equal(response.status, 200);
+    assert.ok(response.body.tasks.length > 0, 'the board still loads');
+    const undone = await request(storageBase, '/api/undo', { method: 'POST' });
+    assert.equal(undone.status, 400);
+    assert.equal(undone.body.error, 'nothing_to_undo');
+  });
 });
 
 describe('MCP endpoint', () => {

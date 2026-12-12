@@ -35,6 +35,7 @@
       quick: 'none',
       tag: '',
       archived: 'active',
+      group: 'off',
     },
   };
 
@@ -51,7 +52,9 @@
   let freshTaskId = '';
 
   const el = {
+    overview: document.getElementById('overview'),
     list: document.getElementById('task-list'),
+    listTitle: document.getElementById('list-title'),
     listCount: document.getElementById('list-count'),
     selectAll: document.getElementById('select-all'),
     archiveToggle: document.getElementById('archive-toggle'),
@@ -184,6 +187,7 @@
             quick: QUICK_VALUES.includes(parsed.quick) ? parsed.quick : 'none',
             tag: typeof parsed.tag === 'string' ? parsed.tag : '',
             archived: parsed.archived === 'archived' ? 'archived' : 'active',
+            group: parsed.group === 'due' ? 'due' : 'off',
           };
         }
       } catch {
@@ -634,6 +638,9 @@
     el.legendActive.textContent = String(active);
     el.legendDone.textContent = String(done);
     el.legendOverdue.textContent = String(overdue);
+    el.donutTodo.setAttribute('aria-label', t('summary.status', { status: t('status.todo'), count: todo }));
+    el.donutActive.setAttribute('aria-label', t('summary.status', { status: t('status.in_progress'), count: active }));
+    el.donutDone.setAttribute('aria-label', t('summary.status', { status: t('status.done'), count: done }));
   }
 
   function renderActivity() {
@@ -721,14 +728,35 @@
     el.list.replaceChildren();
     el.list.setAttribute('aria-busy', String(state.loading));
 
-    for (const task of list) {
-      el.list.append(buildRow(task));
+    if (state.view.group === 'due') {
+      // The list can be grouped by due date: overdue, today, tomorrow, this week, later, no date.
+      /** @type {Map<string, Task[]>} */
+      const buckets = new Map();
+      for (const task of list) {
+        const key = dueGroup(task);
+        const bucket = buckets.get(key) || [];
+        bucket.push(task);
+        buckets.set(key, bucket);
+      }
+      for (const key of GROUP_ORDER) {
+        const bucket = buckets.get(key);
+        if (!bucket || !bucket.length) continue;
+        el.list.append(buildGroupHeader(key, bucket.length));
+        for (const task of bucket) {
+          el.list.append(buildRow(task));
+        }
+      }
+    } else {
+      for (const task of list) {
+        el.list.append(buildRow(task));
+      }
     }
 
     const archivedCount = state.tasks.filter((task) => task.archived).length;
     const archivedView = state.view.archived === 'archived';
     el.archiveCount.textContent = archivedCount ? ` (${archivedCount})` : '';
     el.archiveToggle.setAttribute('aria-pressed', String(archivedView));
+    el.listTitle.textContent = archivedView ? t('view.archived') : t('list.title');
 
     if (!state.loading && !state.error) {
       if (archivedView && archivedCount === 0) {
@@ -748,6 +776,44 @@
 
     const total = archivedView ? archivedCount : state.tasks.length - archivedCount;
     el.listCount.textContent = state.loading ? t('list.loading') : t('list.count', { shown: list.length, total });
+    syncSummaryTriggers();
+  }
+
+  /* ---------------- Groups ---------------- */
+
+  const GROUP_ORDER = ['overdue', 'today', 'tomorrow', 'week', 'later', 'none', 'done'];
+
+  /**
+   * @param {Task} task
+   * @returns {string}
+   */
+  function dueGroup(task) {
+    if (task.status === 'done') return 'done';
+    if (!task.due) return 'none';
+    const days = daysBetween(today(), task.due);
+    if (days < 0) return 'overdue';
+    if (days === 0) return 'today';
+    if (days === 1) return 'tomorrow';
+    if (days <= 7) return 'week';
+    return 'later';
+  }
+
+  /**
+   * @param {string} key
+   * @param {number} count
+   * @returns {HTMLLIElement}
+   */
+  function buildGroupHeader(key, count) {
+    const item = document.createElement('li');
+    item.className = 'task-group';
+    const title = document.createElement('h3');
+    title.className = 'task-group__title';
+    title.textContent = t(`group.${key}`);
+    const counter = document.createElement('span');
+    counter.className = 'task-group__count';
+    counter.textContent = String(count);
+    item.append(title, counter);
+    return item;
   }
 
   function showEmpty(titleKey, textKey, actionKey, mode) {
@@ -1446,6 +1512,7 @@
       { group: 'palette.group.view', label: t('view.archived'), run: () => setArchivedView('archived') },
       { group: 'palette.group.view', label: t('palette.compact'), run: () => toggleDisplay('compact') },
       { group: 'palette.group.view', label: t('palette.wide'), run: () => toggleDisplay('wide') },
+      { group: 'palette.group.view', label: t('palette.groupBy'), run: () => toggleGrouping() },
     ];
     for (const value of STATUS_FILTERS) {
       commands.push({
@@ -1553,6 +1620,7 @@
       quick: 'none',
       tag: '',
       archived: state.view.archived,
+      group: state.view.group,
     };
     el.search.value = '';
     el.priority.value = 'all';
@@ -1603,6 +1671,42 @@
     display[key] = !display[key];
     applyDisplay();
     render();
+  }
+
+  function toggleGrouping() {
+    state.view.group = state.view.group === 'due' ? 'off' : 'due';
+    saveView();
+    renderList();
+  }
+
+  /* ---------------- Summary as a filter ---------------- */
+
+  // The summary above the list works as a filter: a click on a number shows
+  // exactly those tasks, and a second click on the same number clears it again.
+  function summaryFilterTitle(kind, value) {
+    if (kind === 'status') return t('summary.filter', { name: t(`status.${value}`) });
+    if (kind === 'quick' && value === 'overdue') return t('summary.filter.overdue');
+    return '';
+  }
+
+  function syncSummaryTriggers() {
+    for (const trigger of el.overview.querySelectorAll('[data-filter]')) {
+      const [kind, value] = String(trigger.dataset.filter || '').split(':');
+      const active = kind === 'status' ? state.view.status === value : state.view.quick === value;
+      trigger.setAttribute('aria-pressed', String(active));
+      const title = summaryFilterTitle(kind, value);
+      if (title) trigger.setAttribute('title', title);
+    }
+  }
+
+  function applySummaryFilter(kind, value) {
+    if (kind === 'status') {
+      setStatusFilter(state.view.status === value ? 'all' : value);
+      return;
+    }
+    if (kind === 'quick') {
+      setQuickFilter(state.view.quick === value ? 'none' : value);
+    }
   }
 
   /* ---------------- Keyboard ---------------- */
@@ -1771,6 +1875,28 @@
       const chip = event.target.closest('button[data-quick]');
       if (!chip) return;
       setQuickFilter(chip.dataset.quick);
+    });
+
+    // The summary acts as a filter. Buttons handle the keyboard on their own,
+    // so only the chart segments need a key handler here.
+    el.overview.addEventListener('click', (event) => {
+      const trigger = event.target.closest('[data-filter]');
+      if (!trigger) return;
+      const [kind, value] = String(trigger.dataset.filter || '').split(':');
+      if (!kind || !value) return;
+      applySummaryFilter(kind, value);
+    });
+
+    el.overview.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      const target = event.target;
+      if (target instanceof HTMLElement && target.tagName === 'BUTTON') return;
+      const trigger = target.closest('[data-filter]');
+      if (!trigger) return;
+      event.preventDefault();
+      const [kind, value] = String(trigger.dataset.filter || '').split(':');
+      if (!kind || !value) return;
+      applySummaryFilter(kind, value);
     });
 
     el.taskTitle.addEventListener('input', () => {

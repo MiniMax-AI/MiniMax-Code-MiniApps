@@ -13,8 +13,10 @@ A Mini App for MiniMax Code: a task list with search, filters, sorting and full 
 - **Filters**: status (to do / in progress / done), priority, tag, sort order (due date, priority, creation date, title, manual), and a switch to hide finished tasks.
 - **Quick date filters**: all due dates / overdue / due today / due this week.
 - **Summary**: three KPI tiles (total, in progress, done), a ring chart of the status split and a 14-day activity strip.
+- **The summary filters the board**: a click on a number in the tiles, in the ring chart or in the legend shows exactly those tasks, and a second click clears the filter again.
+- **Grouping by due date**: the list can be split into overdue, today, tomorrow, this week, later and no due date — switch it on in the command palette.
 - **Full CRUD**, with a confirmation step before a delete.
-- **Undo**: every change can be undone from the toast, from the header button or with `Ctrl+Z`. The service keeps the last 25 states.
+- **Undo**: every change can be undone from the toast, from the header button or with `Ctrl+Z`. The service keeps the last 25 states and saves them to disk, so `Ctrl+Z` also works after a restart.
 - **Drag and drop**: drag a card to set your own order — the board switches to the manual sort and remembers it.
 - **Bulk actions**: select tasks with `Ctrl+click` or with "Select all", then move them to another status, raise their priority or delete them in one go.
 - **Tags**: up to eight short tags per task, shown on the card and usable as a filter.
@@ -92,6 +94,7 @@ tests/task-board.test.mjs     the test suite that drives the service over HTTP a
 - **The dictionary** (`client/i18n.js`) holds every visible string in Russian and English, with the date and time formats of the active language.
 - **The Node service** (`node/server.mjs`) is a single process for the whole app: it holds the port assigned by MiniMax Code, serves the REST API and the `/mcp/task-board` MCP endpoint, and writes the data to disk.
 - **Storage** is a `tasks.json` file in the plugin's own data directory. Writes are atomic — a temporary file is renamed over the target — so the file cannot be corrupted if the process is killed mid-write.
+- **The undo history** lives in an `undo.json` file next to it, so the last changes can still be undone after the service restarts.
 - **The demo rows are written once.** On the first launch the board starts with a few sample tasks; from then on the board shows exactly what is on disk. Renamed or deleted samples stay that way after a restart.
 - **A damaged file is never thrown away.** If `tasks.json` cannot be parsed, the file is kept as `tasks.json.corrupt` and the board is restored from `tasks.json.bak`. Only the most recent change can be missing in that case.
 
@@ -108,7 +111,7 @@ There are no host bindings: no tokens, no keys, no external services. Everything
 
 | Area | What the package does |
 | --- | --- |
-| Files written | `tasks.json` (the task list) and `tasks.json.bak` (the previous state) inside the plugin's own data directory. Writes are atomic: a temporary file is renamed over the target. `tasks.json.corrupt` is added only when a damaged file has to be kept. |
+| Files written | `tasks.json` (the task list) and `tasks.json.bak` (the previous state) inside the plugin's own data directory. Writes are atomic: a temporary file is renamed over the target. `tasks.json.corrupt` is added only when a damaged file has to be kept. `undo.json` holds the undo history. |
 | Files read | Its own payload files (`miniapp/client/*`, `icon.png`) and the JSON files above. No Host files, no user documents, no paths outside the plugin data directory. |
 | Network hosts | None. The package makes no outbound request. It only listens on the loopback host and port that MiniMax Code assigns (`context.listen`) and serves its own page and MCP endpoint. |
 | Spawned processes | None. The Host runs the package in its own Node.js process; it starts no child process. |
@@ -148,7 +151,7 @@ The test suite starts the service on a temporary data directory and drives it ov
 - Assets: the page, the stylesheet, the client script and the dictionary are served.
 - CRUD and validation: create with tags and subtasks, empty title → 400, malformed due date → 400, too many tags → 400, PATCH, PATCH of an unknown id → 404, DELETE, DELETE of an unknown id → 404.
 - New endpoints: reorder, bulk update, bulk delete, undo, and the "nothing to undo" answer.
-- Storage: the saved tasks come back from the backup when the file is damaged, the demo rows keep their edits across a restart, and a damaged file without a backup is not overwritten.
+- Storage: the saved tasks come back from the backup when the file is damaged, the demo rows keep their edits across a restart, a damaged file without a backup is not overwritten, the undo history survives a restart and a damaged undo file is ignored.
 - Archive and repeating tasks: a task can be filed away and brought back, a repeating task leaves its next occurrence behind with the next due date, an unknown repeat rule → 400.
 - MCP conformance: `initialize`, `capabilities.tools`, `tools/list` → 9 tools, `tools/call` for each tool, filters, error cases, `-32601`, notification → 202, GET → 405.
 
@@ -158,7 +161,7 @@ The test suite starts the service on a temporary data directory and drives it ov
 - A deleted task is gone — use "Undo" in the toast or the `tasks.json.bak` file if you need it back. Archived tasks are kept, not deleted.
 - A repeating task repeats when it is completed, not on a schedule: nothing is created until the task is done. A repeating task without a due date repeats without one.
 - If something outside the app damages the saved file, the board is restored from the backup and the damaged file is kept as `tasks.json.corrupt`. Only the single most recent change can be missing in that case.
-- The undo history lives in the running process: it covers the last 25 changes of the current session and is cleared when the service restarts.
+- The undo history keeps the last 25 changes and is stored on disk, so it also works after the service restarts. It is cleared when the plugin's data directory is removed.
 - One process per installation: the app is not designed for concurrent writes from different sources.
 - Switching between "panel" and "pop-out window" recreates the page, so unsaved text in an open form can be lost.
 

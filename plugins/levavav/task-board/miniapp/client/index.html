@@ -74,22 +74,22 @@
     </header>
 
     <main class="page" id="main">
-      <section class="overview" aria-label="Сводка по задачам">
+      <section class="overview" id="overview" aria-label="Сводка по задачам">
         <div class="kpis">
           <article class="kpi">
             <p class="kpi__label"><span class="dot dot--neutral" aria-hidden="true"></span><span data-i18n="kpi.total">Всего задач</span></p>
             <p class="kpi__value" id="kpi-total">—</p>
-            <p class="kpi__hint" id="kpi-overdue">—</p>
+            <button type="button" class="kpi__hint kpi__hint--action" id="kpi-overdue" data-filter="quick:overdue">—</button>
           </article>
           <article class="kpi">
             <p class="kpi__label"><span class="dot dot--active" aria-hidden="true"></span><span data-i18n="kpi.active">В работе</span></p>
             <p class="kpi__value" id="kpi-active">—</p>
-            <p class="kpi__hint"><span data-i18n="kpi.todo">К выполнению</span> — <span id="kpi-todo">—</span></p>
+            <button type="button" class="kpi__hint kpi__hint--action" data-filter="status:todo"><span data-i18n="kpi.todo">К выполнению</span> — <span id="kpi-todo">—</span></button>
           </article>
           <article class="kpi">
             <p class="kpi__label"><span class="dot dot--done" aria-hidden="true"></span><span data-i18n="kpi.done">Готово</span></p>
             <p class="kpi__value" id="kpi-done">—</p>
-            <p class="kpi__hint" id="kpi-done-hint">—</p>
+            <button type="button" class="kpi__hint kpi__hint--action" id="kpi-done-hint" data-filter="status:done">—</button>
           </article>
         </div>
 
@@ -100,11 +100,11 @@
           </div>
           <div class="chart-card__body">
             <div class="donut">
-              <svg viewBox="0 0 120 120" aria-hidden="true" focusable="false">
-                <circle class="donut__track" cx="60" cy="60" r="48" pathLength="100" />
-                <circle class="donut__seg donut__seg--todo" id="donut-todo" cx="60" cy="60" r="48" pathLength="100" />
-                <circle class="donut__seg donut__seg--active" id="donut-active" cx="60" cy="60" r="48" pathLength="100" />
-                <circle class="donut__seg donut__seg--done" id="donut-done" cx="60" cy="60" r="48" pathLength="100" />
+              <svg viewBox="0 0 120 120" role="group" focusable="false" data-i18n-aria="chart.status.title">
+                <circle class="donut__track" cx="60" cy="60" r="48" pathLength="100" aria-hidden="true" />
+                <circle class="donut__seg donut__seg--todo" id="donut-todo" cx="60" cy="60" r="48" pathLength="100" data-filter="status:todo" role="button" tabindex="0" />
+                <circle class="donut__seg donut__seg--active" id="donut-active" cx="60" cy="60" r="48" pathLength="100" data-filter="status:in_progress" role="button" tabindex="0" />
+                <circle class="donut__seg donut__seg--done" id="donut-done" cx="60" cy="60" r="48" pathLength="100" data-filter="status:done" role="button" tabindex="0" />
               </svg>
               <div class="donut__center">
                 <strong id="donut-total">0</strong>
@@ -112,10 +112,26 @@
               </div>
             </div>
             <ul class="chart-legend">
-              <li><span class="dot dot--todo" aria-hidden="true"></span><span data-i18n="status.todo">К выполнению</span><b id="legend-todo">0</b></li>
-              <li><span class="dot dot--active" aria-hidden="true"></span><span data-i18n="status.in_progress">В работе</span><b id="legend-active">0</b></li>
-              <li><span class="dot dot--done" aria-hidden="true"></span><span data-i18n="status.done">Готово</span><b id="legend-done">0</b></li>
-              <li><span class="dot dot--overdue" aria-hidden="true"></span><span data-i18n="quick.overdue">Просроченные</span><b id="legend-overdue">0</b></li>
+              <li>
+                <button type="button" class="legend__item" data-filter="status:todo" aria-pressed="false">
+                  <span class="dot dot--todo" aria-hidden="true"></span><span data-i18n="status.todo">К выполнению</span><b id="legend-todo">0</b>
+                </button>
+              </li>
+              <li>
+                <button type="button" class="legend__item" data-filter="status:in_progress" aria-pressed="false">
+                  <span class="dot dot--active" aria-hidden="true"></span><span data-i18n="status.in_progress">В работе</span><b id="legend-active">0</b>
+                </button>
+              </li>
+              <li>
+                <button type="button" class="legend__item" data-filter="status:done" aria-pressed="false">
+                  <span class="dot dot--done" aria-hidden="true"></span><span data-i18n="status.done">Готово</span><b id="legend-done">0</b>
+                </button>
+              </li>
+              <li>
+                <button type="button" class="legend__item" data-filter="quick:overdue" aria-pressed="false">
+                  <span class="dot dot--overdue" aria-hidden="true"></span><span data-i18n="quick.overdue">Просроченные</span><b id="legend-overdue">0</b>
+                </button>
+              </li>
             </ul>
           </div>
         </article>

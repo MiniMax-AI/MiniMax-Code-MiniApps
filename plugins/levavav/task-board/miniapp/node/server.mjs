@@ -25,6 +25,10 @@ const TAGS_MAX = 8;
 const SUBTASKS_MAX = 20;
 const MAX_BODY_BYTES = 64 * 1024;
 const HISTORY_MAX = 25;
+// The undo history is also kept on disk, so that it stays small for big boards.
+const HISTORY_BYTES_MAX = 2 * 1024 * 1024;
+// The file is written a moment after the change, so a burst of edits costs one write.
+const HISTORY_WRITE_DELAY_MS = 400;
 
 const HTML_TYPE = 'text/html; charset=utf-8';
 const CSS_TYPE = 'text/css; charset=utf-8';
@@ -1142,12 +1146,17 @@ function createStore(context) {
   const file = join(context.dataDir, 'tasks.json');
   const backupFile = `${file}.bak`;
   const corruptFile = `${file}.corrupt`;
+  const undoFile = join(context.dataDir, 'undo.json');
   /** @type {Task[] | null} */
   let cache = null;
   /** @type {Promise<void>} */
   let writeChain = Promise.resolve();
   /** @type {Task[][]} */
   const history = [];
+  /** @type {Promise<void> | null} */
+  let historyPromise = null;
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  let historyTimer = null;
   /** @type {{ kind: 'backup' | 'empty' } | null} */
   let recovery = null;
 
@@ -1182,6 +1191,76 @@ function createStore(context) {
       tags: [...task.tags],
       subtasks: task.subtasks.map((subtask) => ({ ...subtask })),
     }));
+
+  /**
+   * Reads the saved undo history. A missing or damaged file simply means that
+   * there is nothing to undo yet.
+   *
+   * @returns {Promise<void>}
+   */
+  const loadHistory = async () => {
+    if (!historyPromise) {
+      historyPromise = (async () => {
+        try {
+          const raw = await readFile(undoFile, 'utf8');
+          const parsed = JSON.parse(raw);
+          const snapshots = Array.isArray(parsed && parsed.history) ? parsed.history : [];
+          for (const item of snapshots.slice(-HISTORY_MAX)) {
+            if (!Array.isArray(item)) continue;
+            history.push(item.map((entry) => normalizeTask(entry)).filter(Boolean));
+          }
+        } catch {
+          /* an unreadable undo file is not a reason to complain */
+        }
+      })();
+    }
+    await historyPromise;
+  };
+
+  /**
+   * Writes the undo history to disk, so that "undo" also works after a restart.
+   * The file stays small: the oldest snapshots are dropped first.
+   *
+   * @returns {Promise<void>}
+   */
+  const persistHistory = async () => {
+    await loadHistory();
+    let payload = JSON.stringify({ version: 1, history });
+    while (history.length > 1 && Buffer.byteLength(payload, 'utf8') > HISTORY_BYTES_MAX) {
+      history.shift();
+      payload = JSON.stringify({ version: 1, history });
+    }
+    const tmp = `${undoFile}.tmp`;
+    try {
+      await writeFile(tmp, payload, 'utf8');
+      await rename(tmp, undoFile);
+    } catch (error) {
+      context.logger.warn('miniapp.undo.writeFailed', {
+        reason: String((error && error.message) || 'unknown'),
+      });
+    }
+  };
+
+  /**
+   * Remembers the state before a change and schedules the write to disk.
+   *
+   * @param {Task[]} tasks
+   * @returns {Promise<void>}
+   */
+  const pushHistory = async (tasks) => {
+    await loadHistory();
+    history.push(snapshot(tasks));
+    if (history.length > HISTORY_MAX) history.shift();
+    if (historyTimer) clearTimeout(historyTimer);
+    /** @type {any} */
+    const timer = setTimeout(() => {
+      historyTimer = null;
+      void persistHistory();
+    }, HISTORY_WRITE_DELAY_MS);
+    historyTimer = timer;
+    // A pending timer must not keep the service alive: the history file is optional.
+    if (typeof timer === 'object' && typeof timer.unref === 'function') timer.unref();
+  };
 
   /**
    * Reads the board from disk. The saved file is never replaced by the demo rows:
@@ -1311,8 +1390,7 @@ function createStore(context) {
         createdAt,
         updatedAt: now,
       };
-      history.push(snapshot(tasks));
-      if (history.length > HISTORY_MAX) history.shift();
+      await pushHistory(tasks);
       tasks.unshift(task);
       await persist(tasks);
       return task;
@@ -1352,8 +1430,7 @@ function createStore(context) {
         createdAt: current.createdAt,
         updatedAt: new Date().toISOString(),
       };
-      history.push(snapshot(tasks));
-      if (history.length > HISTORY_MAX) history.shift();
+      await pushHistory(tasks);
       // A repeating task leaves its next occurrence behind as soon as it is done.
       /** @type {Task | null} */
       let spawned = null;
@@ -1390,8 +1467,7 @@ function createStore(context) {
       const tasks = await load();
       const index = tasks.findIndex((item) => item.id === id);
       if (index === -1) return false;
-      history.push(snapshot(tasks));
-      if (history.length > HISTORY_MAX) history.shift();
+      await pushHistory(tasks);
       tasks.splice(index, 1);
       await persist(tasks);
       return true;
@@ -1402,8 +1478,7 @@ function createStore(context) {
      */
     async reorder(ids) {
       const tasks = await load();
-      history.push(snapshot(tasks));
-      if (history.length > HISTORY_MAX) history.shift();
+      await pushHistory(tasks);
       const now = new Date().toISOString();
       let position = 0;
       for (const id of ids) {
@@ -1422,8 +1497,7 @@ function createStore(context) {
      */
     async bulk(ids, patch) {
       const tasks = await load();
-      history.push(snapshot(tasks));
-      if (history.length > HISTORY_MAX) history.shift();
+      await pushHistory(tasks);
       const now = new Date().toISOString();
       /** @type {Task[]} */
       const changed = [];
@@ -1443,8 +1517,7 @@ function createStore(context) {
      */
     async bulkRemove(ids) {
       const tasks = await load();
-      history.push(snapshot(tasks));
-      if (history.length > HISTORY_MAX) history.shift();
+      await pushHistory(tasks);
       /** @type {Task[]} */
       const removed = [];
       for (const id of ids) {
@@ -1460,12 +1533,14 @@ function createStore(context) {
      * @returns {Promise<{ ok: true, tasks: Task[] } | { ok: false, error: string, message: string }>}
      */
     async undo() {
+      await loadHistory();
       const previous = history.pop();
       if (!previous) {
         return { ok: false, error: 'nothing_to_undo', message: 'There is nothing to undo.' };
       }
       cache = previous;
       await persist(previous);
+      await persistHistory();
       return { ok: true, tasks: [...previous] };
     },
   };
