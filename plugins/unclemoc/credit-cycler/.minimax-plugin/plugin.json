@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "name": "credit-cycler",
+  "displayName": "King Of The Night Cycle 夜蹬之王",
+  "version": "3.7.0",
+  "description": "Watches the 5-hour window and the weekly quota: it resumes the tasks that stopped when the quota ran out, and — only after you arm it in the panel — spends the earliest-expiring reset card when the level drops below your threshold. The auto-spend mode can only be armed by a person in the panel; the Agent's tools cannot turn it on, the grant expires on its own (8 hours by default, 24 at most), and a spent card cannot be un-spent. The night watchdog runs from a scheduled task and reads the same state file as the panel.",
+  "author": "UncleMoc (BGISMALL)",
+  "icon": "icon.png",
+  "category": "Productivity",
+  "exampleQueries": [
+    "Show the current quota level and what King Of The Night Cycle decided",
+    "Queue tonight's batch jobs with King Of The Night Cycle and let them resume when the quota comes back",
+    "Set the reset threshold to 5% weekly quota remaining and a 120 minute cooldown",
+    "Check whether auto-spend is armed and how many reset cards are left"
+  ],
+  "apps": [],
+  "mcpServers": [
+    "servers.mcp.json"
+  ],
+  "skills": []
+}
