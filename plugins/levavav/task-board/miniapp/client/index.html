@@ -195,6 +195,9 @@
         <div class="section__head">
           <h2 class="section__title" id="list-title" data-i18n="list.title">Список задач</h2>
           <div class="section__tools">
+            <button type="button" class="btn btn--link" id="archive-toggle">
+              <span data-i18n="view.archived">Архив</span><span id="archive-count"></span>
+            </button>
             <button type="button" class="btn btn--link" id="select-all" data-i18n="bulk.all">Выделить все</button>
             <p class="section__meta" id="list-count">—</p>
           </div>
@@ -274,11 +277,24 @@
             <label class="field__label" for="task-due" data-i18n="field.due">Срок</label>
             <input class="input" id="task-due" name="due" type="date" />
           </div>
+          <div class="field">
+            <label class="field__label" for="task-repeat" data-i18n="repeat.label">Повтор</label>
+            <select class="input" id="task-repeat" name="repeat">
+              <option value="" data-i18n="repeat.none">Не повторять</option>
+              <option value="daily" data-i18n="repeat.daily">Каждый день</option>
+              <option value="weekdays" data-i18n="repeat.weekdays">Каждый будний день</option>
+              <option value="weekly" data-i18n="repeat.weekly">Каждую неделю</option>
+              <option value="monthly" data-i18n="repeat.monthly">Каждый месяц</option>
+              <option value="yearly" data-i18n="repeat.yearly">Каждый год</option>
+            </select>
+            <p class="field__hint" id="repeat-hint" hidden></p>
+          </div>
         </div>
 
         <div class="field">
           <label class="field__label" for="task-tags" data-i18n="field.tags">Теги</label>
-          <input class="input" id="task-tags" name="tags" data-i18n-placeholder="field.tags.placeholder" placeholder="через запятую" autocomplete="off" />
+          <input class="input" id="task-tags" name="tags" list="tag-options" data-i18n-placeholder="field.tags.placeholder" placeholder="через запятую" autocomplete="off" />
+          <datalist id="tag-options"></datalist>
         </div>
 
         <div class="field">
@@ -315,6 +331,7 @@
         <h2 class="dialog__title" id="keys-dialog-title" data-i18n="dialog.keys.title">Горячие клавиши</h2>
         <dl class="keys">
           <div><dt><kbd>N</kbd></dt><dd data-i18n="keys.new">Новая задача</dd></div>
+          <div><dt><kbd>Ctrl</kbd>+<kbd>K</kbd></dt><dd data-i18n="keys.palette">Палитра команд</dd></div>
           <div><dt><kbd>/</kbd></dt><dd data-i18n="keys.search">Поиск</dd></div>
           <div><dt><kbd>T</kbd></dt><dd data-i18n="keys.theme">Сменить тему</dd></div>
           <div><dt><kbd>1</kbd>–<kbd>4</kbd></dt><dd data-i18n="keys.status">Фильтр по статусу</dd></div>
@@ -326,6 +343,22 @@
         <div class="dialog__actions">
           <button type="button" class="btn btn--secondary" data-close="keys-dialog" data-i18n="btn.close">Закрыть</button>
         </div>
+      </div>
+    </dialog>
+
+    <dialog class="dialog dialog--palette" id="palette-dialog" aria-labelledby="palette-dialog-title">
+      <div class="dialog__form">
+        <h2 class="dialog__title" id="palette-dialog-title" data-i18n="palette.label">Команды</h2>
+        <input
+          class="input input--search"
+          id="palette-input"
+          data-i18n-placeholder="palette.placeholder"
+          placeholder="Введите команду…"
+          autocomplete="off"
+          spellcheck="false"
+        />
+        <ul class="palette" id="palette-list" role="listbox" aria-labelledby="palette-dialog-title"></ul>
+        <p class="palette__hint" data-i18n="palette.hint">↑ ↓ — выбрать, Enter — выполнить, Esc — закрыть</p>
       </div>
     </dialog>
 

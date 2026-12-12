@@ -9,10 +9,12 @@
   const PRIORITY_ORDER = { high: 0, medium: 1, low: 2 };
   const VIEW_KEY = 'task-board:view';
   const THEME_KEY = 'task-board:theme';
+  const DISPLAY_KEY = 'task-board:display';
   const QUICK_VALUES = ['none', 'overdue', 'today', 'week'];
   const STATUS_FILTERS = ['all', 'todo', 'in_progress', 'done'];
   const THEME_MODES = ['auto', 'light', 'dark'];
   const ACTIVITY_DAYS = 14;
+  const REPEAT_RULES = ['daily', 'weekdays', 'weekly', 'monthly', 'yearly'];
 
   const state = {
     tasks: [],
@@ -32,16 +34,28 @@
       hideDone: false,
       quick: 'none',
       tag: '',
+      archived: 'active',
     },
   };
 
+  // Display preferences only change how the board looks, never what it holds.
+  const display = { compact: false, wide: false };
+
   /** @type {{ id: string, title: string, done: boolean }[]} */
   let draftSubtasks = [];
+
+  // The recovery note is shown once per page, not on every reload.
+  let recoveryNoticeShown = false;
+
+  // The task that was just created gets a short entrance animation.
+  let freshTaskId = '';
 
   const el = {
     list: document.getElementById('task-list'),
     listCount: document.getElementById('list-count'),
     selectAll: document.getElementById('select-all'),
+    archiveToggle: document.getElementById('archive-toggle'),
+    archiveCount: document.getElementById('archive-count'),
     skeleton: document.getElementById('skeleton'),
     empty: document.getElementById('empty'),
     emptyTitle: document.getElementById('empty-title'),
@@ -87,6 +101,9 @@
     taskPriority: document.getElementById('task-priority'),
     taskDue: document.getElementById('task-due'),
     taskTags: document.getElementById('task-tags'),
+    taskRepeat: document.getElementById('task-repeat'),
+    repeatHint: document.getElementById('repeat-hint'),
+    tagOptions: document.getElementById('tag-options'),
     taskSubmit: document.getElementById('task-submit'),
     taskTitleError: document.getElementById('task-title-error'),
     dueHint: document.getElementById('due-hint'),
@@ -98,6 +115,9 @@
     deleteText: document.getElementById('delete-text'),
     deleteConfirm: document.getElementById('delete-confirm'),
     keysDialog: document.getElementById('keys-dialog'),
+    paletteDialog: document.getElementById('palette-dialog'),
+    paletteInput: document.getElementById('palette-input'),
+    paletteList: document.getElementById('palette-list'),
     addTask: document.getElementById('add-task'),
     themeToggle: document.getElementById('theme-toggle'),
     themeLabel: document.getElementById('theme-label'),
@@ -140,6 +160,15 @@
     writeStore(VIEW_KEY, JSON.stringify(state.view));
   }
 
+  function applyDisplay() {
+    const root = document.documentElement;
+    if (display.compact) root.setAttribute('data-density', 'compact');
+    else root.removeAttribute('data-density');
+    if (display.wide) root.setAttribute('data-layout', 'wide');
+    else root.removeAttribute('data-layout');
+    writeStore(DISPLAY_KEY, JSON.stringify(display));
+  }
+
   function restoreView() {
     const raw = readStore(VIEW_KEY);
     if (raw) {
@@ -154,12 +183,26 @@
             hideDone: Boolean(parsed.hideDone),
             quick: QUICK_VALUES.includes(parsed.quick) ? parsed.quick : 'none',
             tag: typeof parsed.tag === 'string' ? parsed.tag : '',
+            archived: parsed.archived === 'archived' ? 'archived' : 'active',
           };
         }
       } catch {
         /* ignore a broken view state */
       }
     }
+    const displayRaw = readStore(DISPLAY_KEY);
+    if (displayRaw) {
+      try {
+        const parsed = JSON.parse(displayRaw);
+        if (parsed && typeof parsed === 'object') {
+          display.compact = Boolean(parsed.compact);
+          display.wide = Boolean(parsed.wide);
+        }
+      } catch {
+        /* ignore a broken display state */
+      }
+    }
+    applyDisplay();
     el.search.value = state.view.q;
     el.priority.value = state.view.priority;
     el.sort.value = state.view.sort;
@@ -304,6 +347,11 @@
       state.tasks = Array.isArray(payload.tasks) ? payload.tasks : [];
       state.error = '';
       el.activityStamp.textContent = i18n.formatTime(new Date());
+      if (!recoveryNoticeShown && payload.notice) {
+        recoveryNoticeShown = true;
+        if (payload.notice.kind === 'backup') toast(t('toast.recoveredBackup'));
+        else if (payload.notice.kind === 'empty') toast(t('toast.recoveredEmpty'));
+      }
     } catch (error) {
       state.error = error instanceof Error ? error.message : t('error.load');
     } finally {
@@ -447,14 +495,18 @@
 
   function visibleTasks() {
     const query = state.view.q.trim().toLowerCase();
+    const archivedView = state.view.archived === 'archived';
     const list = state.tasks.filter((task) => {
+      // The archive has its own view; everything else stays on the board.
+      if (archivedView ? !task.archived : task.archived) return false;
       if (state.view.hideDone && task.status === 'done') return false;
       if (state.view.status !== 'all' && task.status !== state.view.status) return false;
       if (state.view.priority !== 'all' && task.priority !== state.view.priority) return false;
       if (state.view.tag && !task.tags.some((tag) => tag.toLowerCase() === state.view.tag.toLowerCase())) return false;
       if (!matchesQuick(task, state.view.quick)) return false;
       if (query) {
-        const haystack = `${task.title} ${task.note} ${task.tags.join(' ')}`.toLowerCase();
+        const steps = (task.subtasks || []).map((item) => item.title).join(' ');
+        const haystack = `${task.title} ${task.note} ${task.tags.join(' ')} ${steps}`.toLowerCase();
         if (!haystack.includes(query)) return false;
       }
       return true;
@@ -536,8 +588,12 @@
     renderBulkBar();
   }
 
+  function activeTasks() {
+    return state.tasks.filter((task) => !task.archived);
+  }
+
   function renderKpis() {
-    const tasks = state.tasks;
+    const tasks = activeTasks();
     const done = tasks.filter((task) => task.status === 'done').length;
     const active = tasks.filter((task) => task.status === 'in_progress').length;
     const todo = tasks.filter((task) => task.status === 'todo').length;
@@ -554,7 +610,7 @@
   }
 
   function renderDonut() {
-    const tasks = state.tasks;
+    const tasks = activeTasks();
     const total = tasks.length;
     const todo = tasks.filter((task) => task.status === 'todo').length;
     const active = tasks.filter((task) => task.status === 'in_progress').length;
@@ -589,7 +645,7 @@
       days.push(key);
       buckets.set(key, { todo: 0, active: 0, done: 0 });
     }
-    for (const task of state.tasks) {
+    for (const task of activeTasks()) {
       const key = localDateKey(task.updatedAt);
       const bucket = buckets.get(key);
       if (!bucket) continue;
@@ -639,6 +695,7 @@
     const tags = allTags();
     el.tagBlock.hidden = tags.length === 0;
     el.tagFilter.replaceChildren();
+    el.tagOptions.replaceChildren();
     for (const tag of tags) {
       const chip = document.createElement('button');
       chip.type = 'button';
@@ -651,6 +708,11 @@
         render();
       });
       el.tagFilter.append(chip);
+
+      // The same tags are offered as suggestions while typing.
+      const option = document.createElement('option');
+      option.value = tag.label;
+      el.tagOptions.append(option);
     }
   }
 
@@ -663,8 +725,17 @@
       el.list.append(buildRow(task));
     }
 
+    const archivedCount = state.tasks.filter((task) => task.archived).length;
+    const archivedView = state.view.archived === 'archived';
+    el.archiveCount.textContent = archivedCount ? ` (${archivedCount})` : '';
+    el.archiveToggle.setAttribute('aria-pressed', String(archivedView));
+
     if (!state.loading && !state.error) {
-      if (state.tasks.length === 0) {
+      if (archivedView && archivedCount === 0) {
+        showEmpty('empty.archive.title', 'empty.archive.text', 'view.active', 'back');
+      } else if (archivedView) {
+        el.empty.hidden = true;
+      } else if (state.tasks.length === 0) {
         showEmpty('empty.noTasks.title', 'empty.noTasks.text', 'empty.noTasks.action', 'create');
       } else if (list.length === 0) {
         showEmpty('empty.noMatch.title', 'empty.noMatch.text', 'empty.noMatch.action', 'reset');
@@ -675,9 +746,8 @@
       el.empty.hidden = true;
     }
 
-    el.listCount.textContent = state.loading
-      ? t('list.loading')
-      : t('list.count', { shown: list.length, total: state.tasks.length });
+    const total = archivedView ? archivedCount : state.tasks.length - archivedCount;
+    el.listCount.textContent = state.loading ? t('list.loading') : t('list.count', { shown: list.length, total });
   }
 
   function showEmpty(titleKey, textKey, actionKey, mode) {
@@ -697,6 +767,7 @@
     if (task.pinned) item.classList.add('task--pinned');
     if (task.priority) item.classList.add(`task--${task.priority}`);
     if (state.selected.has(task.id)) item.classList.add('task--selected');
+    if (freshTaskId && freshTaskId === task.id) item.classList.add('task--fresh');
 
     const check = document.createElement('input');
     check.type = 'checkbox';
@@ -746,6 +817,14 @@
     status.className = `pill pill--${task.status === 'done' ? 'done' : task.status === 'in_progress' ? 'active' : 'low'}`;
     status.textContent = t(`status.${task.status}`);
     meta.append(status);
+
+    if (task.repeat) {
+      const repeat = document.createElement('span');
+      repeat.className = 'pill pill--repeat';
+      repeat.textContent = t(`repeat.${task.repeat}`);
+      repeat.title = t('task.repeat', { rule: t(`repeat.${task.repeat}`) });
+      meta.append(repeat);
+    }
 
     const badge = dueBadge(task);
     if (badge) {
@@ -849,6 +928,22 @@
     edit.setAttribute('aria-label', `${t('task.edit')}: ${task.title}`);
     edit.addEventListener('click', () => openTaskDialog(task));
 
+    const archive = document.createElement('button');
+    archive.type = 'button';
+    archive.className = 'btn btn--link btn--icon-only';
+    archive.append(
+      icon(
+        task.archived
+          ? ['M12 20V9', 'M8 13l4-4 4 4', 'M5 6h14']
+          : ['M12 4v11', 'M8 8l4 4 4-4', 'M5 18h14'],
+      ),
+    );
+    archive.setAttribute('aria-label', task.archived ? t('task.restore') : t('task.archive'));
+    archive.setAttribute('title', task.archived ? t('task.restore') : t('task.archive'));
+    archive.addEventListener('click', () => {
+      void toggleArchived(task);
+    });
+
     const remove = document.createElement('button');
     remove.type = 'button';
     remove.className = 'btn btn--link btn--link--danger';
@@ -857,7 +952,7 @@
     remove.setAttribute('aria-label', `${t('task.delete')}: ${task.title}`);
     remove.addEventListener('click', () => openDeleteDialog(task));
 
-    actions.append(pin, edit, remove);
+    actions.append(pin, edit, archive, remove);
     item.append(check, body, actions);
 
     item.addEventListener('click', (event) => {
@@ -1035,20 +1130,37 @@
   /* ---------------- Mutations ---------------- */
 
   async function patchTask(id, patch) {
-    await request(`/tasks/${encodeURIComponent(id)}`, {
+    const payload = await request(`/tasks/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       body: JSON.stringify(patch),
     });
     await loadTasks();
+    return payload;
   }
 
   async function toggleDone(task, done) {
     try {
-      await patchTask(task.id, { status: done ? 'done' : 'todo' });
-      toast(done ? t('toast.done') : t('toast.undone'), { label: t('toast.undo'), onClick: () => void undo() });
+      const payload = await patchTask(task.id, { status: done ? 'done' : 'todo' });
+      const repeated = Boolean(payload && payload.spawned);
+      toast(repeated ? t('toast.repeated') : done ? t('toast.done') : t('toast.undone'), {
+        label: t('toast.undo'),
+        onClick: () => void undo(),
+      });
     } catch (error) {
       toast(error instanceof Error ? error.message : t('toast.error'));
       await loadTasks();
+    }
+  }
+
+  async function toggleArchived(task) {
+    try {
+      await patchTask(task.id, { archived: !task.archived });
+      toast(task.archived ? t('toast.unarchived') : t('toast.archived'), {
+        label: t('toast.undo'),
+        onClick: () => void undo(),
+      });
+    } catch (error) {
+      toast(error instanceof Error ? error.message : t('toast.error'));
     }
   }
 
@@ -1076,8 +1188,12 @@
   async function submitTask(payload) {
     const editing = Boolean(state.editingId);
     const path = editing ? `/tasks/${encodeURIComponent(state.editingId)}` : '/tasks';
-    await request(path, { method: editing ? 'PATCH' : 'POST', body: JSON.stringify(payload) });
+    const answer = await request(path, { method: editing ? 'PATCH' : 'POST', body: JSON.stringify(payload) });
+    freshTaskId = answer && answer.task && answer.task.id ? answer.task.id : '';
     await loadTasks();
+    window.setTimeout(() => {
+      freshTaskId = '';
+    }, 400);
     toast(editing ? t('toast.updated') : t('toast.created'), {
       label: t('toast.undo'),
       onClick: () => void undo(),
@@ -1150,13 +1266,59 @@
     el.taskPriority.value = task ? task.priority : 'medium';
     el.taskDue.value = task ? task.due : '';
     el.taskTags.value = task && task.tags ? task.tags.join(', ') : '';
+    el.taskRepeat.value = task && task.repeat ? task.repeat : '';
     draftSubtasks = task && task.subtasks ? task.subtasks.map((item) => ({ ...item })) : [];
     renderSubtaskEditor();
     hideTitleError();
     hideFormError();
     hideDueHint();
+    updateRepeatHint();
     el.taskDialog.showModal();
     el.taskTitle.focus();
+  }
+
+  /**
+   * The due date of the next occurrence of a repeating task.
+   *
+   * @param {string} due
+   * @param {string} rule
+   * @returns {string}
+   */
+  function nextDue(due, rule) {
+    const base = new Date(`${due}T00:00:00`);
+    if (Number.isNaN(base.getTime())) return '';
+    const next = new Date(base.getTime());
+    if (rule === 'daily') {
+      next.setDate(next.getDate() + 1);
+    } else if (rule === 'weekdays') {
+      do {
+        next.setDate(next.getDate() + 1);
+      } while (next.getDay() === 0 || next.getDay() === 6);
+    } else if (rule === 'weekly') {
+      next.setDate(next.getDate() + 7);
+    } else if (rule === 'monthly' || rule === 'yearly') {
+      const day = next.getDate();
+      next.setDate(1);
+      if (rule === 'monthly') next.setMonth(next.getMonth() + 1);
+      else next.setFullYear(next.getFullYear() + 1);
+      const lastDay = new Date(next.getFullYear(), next.getMonth() + 1, 0).getDate();
+      next.setDate(Math.min(day, lastDay));
+    }
+    const offset = next.getTimezoneOffset();
+    return new Date(next.getTime() - offset * 60000).toISOString().slice(0, 10);
+  }
+
+  function updateRepeatHint() {
+    const rule = el.taskRepeat.value;
+    const due = el.taskDue.value;
+    if (!rule || !due) {
+      el.repeatHint.hidden = true;
+      el.repeatHint.textContent = '';
+      return;
+    }
+    const next = nextDue(due, rule);
+    el.repeatHint.hidden = false;
+    el.repeatHint.textContent = t('repeat.hint', { date: next ? formatDue(next) : '—' });
   }
 
   function renderSubtaskEditor() {
@@ -1267,10 +1429,131 @@
     }, action ? 10000 : 3200);
   }
 
+  /* ---------------- Command palette ---------------- */
+
+  /** @type {{ group: string, label: string, hint?: string, run: () => void }[]} */
+  let paletteItems = [];
+  let paletteIndex = 0;
+
+  function paletteCommands() {
+    const commands = [
+      { group: 'palette.group.actions', label: t('btn.newTask'), hint: 'N', run: () => openTaskDialog(null) },
+      { group: 'palette.group.actions', label: t('btn.undo'), hint: 'Ctrl+Z', run: () => void undo() },
+      { group: 'palette.group.actions', label: t('btn.refresh'), run: () => void loadTasks() },
+      { group: 'palette.group.actions', label: t('palette.theme'), run: () => cycleTheme() },
+      { group: 'palette.group.actions', label: t('palette.locale'), run: () => toggleLocale() },
+      { group: 'palette.group.view', label: t('view.active'), run: () => setArchivedView('active') },
+      { group: 'palette.group.view', label: t('view.archived'), run: () => setArchivedView('archived') },
+      { group: 'palette.group.view', label: t('palette.compact'), run: () => toggleDisplay('compact') },
+      { group: 'palette.group.view', label: t('palette.wide'), run: () => toggleDisplay('wide') },
+    ];
+    for (const value of STATUS_FILTERS) {
+      commands.push({
+        group: 'palette.group.filter',
+        label: `${t('field.status')}: ${t(value === 'all' ? 'status.all' : `status.${value}`)}`,
+        run: () => setStatusFilter(value),
+      });
+    }
+    for (const value of QUICK_VALUES) {
+      commands.push({
+        group: 'palette.group.filter',
+        label: t(value === 'none' ? 'quick.none' : `quick.${value}`),
+        run: () => setQuickFilter(value),
+      });
+    }
+    for (const value of ['due', 'priority', 'created', 'title', 'manual']) {
+      commands.push({ group: 'palette.group.sort', label: t(`sort.${value}`), run: () => setSort(value) });
+    }
+    return commands;
+  }
+
+  function renderPalette() {
+    const query = el.paletteInput.value.trim().toLowerCase();
+    const all = paletteCommands();
+    paletteItems = query ? all.filter((item) => item.label.toLowerCase().includes(query)) : all;
+    paletteIndex = 0;
+    el.paletteList.replaceChildren();
+
+    if (!paletteItems.length) {
+      const empty = document.createElement('li');
+      empty.className = 'palette__empty';
+      empty.textContent = t('palette.empty');
+      el.paletteList.append(empty);
+      return;
+    }
+
+    let group = '';
+    paletteItems.forEach((item, index) => {
+      if (item.group !== group) {
+        group = item.group;
+        const head = document.createElement('li');
+        head.className = 'palette__group';
+        head.setAttribute('role', 'presentation');
+        head.textContent = t(group);
+        el.paletteList.append(head);
+      }
+      const entry = document.createElement('li');
+      entry.className = 'palette__item';
+      entry.setAttribute('role', 'option');
+      entry.id = `palette-item-${index}`;
+      const label = document.createElement('span');
+      label.className = 'palette__label';
+      label.textContent = item.label;
+      entry.append(label);
+      if (item.hint) {
+        const hint = document.createElement('kbd');
+        hint.className = 'palette__key';
+        hint.textContent = item.hint;
+        entry.append(hint);
+      }
+      entry.addEventListener('click', () => runPalette(index));
+      entry.addEventListener('mouseenter', () => {
+        paletteIndex = index;
+        syncPaletteSelection();
+      });
+      el.paletteList.append(entry);
+    });
+    syncPaletteSelection();
+  }
+
+  function syncPaletteSelection() {
+    const entries = el.paletteList.querySelectorAll('.palette__item');
+    entries.forEach((entry, index) => {
+      const active = index === paletteIndex;
+      entry.classList.toggle('is-active', active);
+      entry.setAttribute('aria-selected', String(active));
+      if (active && typeof entry.scrollIntoView === 'function') {
+        entry.scrollIntoView({ block: 'nearest' });
+      }
+    });
+  }
+
+  function openPalette() {
+    el.paletteInput.value = '';
+    renderPalette();
+    if (!el.paletteDialog.open) el.paletteDialog.showModal();
+    el.paletteInput.focus();
+  }
+
+  function runPalette(index) {
+    const item = paletteItems[index];
+    if (el.paletteDialog.open) el.paletteDialog.close();
+    if (item) item.run();
+  }
+
   /* ---------------- Filters ---------------- */
 
   function resetFilters() {
-    state.view = { q: '', status: 'all', priority: 'all', sort: state.view.sort, hideDone: false, quick: 'none', tag: '' };
+    state.view = {
+      q: '',
+      status: 'all',
+      priority: 'all',
+      sort: state.view.sort,
+      hideDone: false,
+      quick: 'none',
+      tag: '',
+      archived: state.view.archived,
+    };
     el.search.value = '';
     el.priority.value = 'all';
     el.hideDone.checked = false;
@@ -1291,6 +1574,35 @@
     }
     saveView();
     renderList();
+  }
+
+  function setQuickFilter(value) {
+    state.view.quick = value;
+    for (const chip of el.quickFilter.querySelectorAll('button')) {
+      chip.setAttribute('aria-pressed', String(chip.dataset.quick === value));
+    }
+    saveView();
+    renderList();
+  }
+
+  function setSort(value) {
+    state.view.sort = value;
+    el.sort.value = value;
+    saveView();
+    renderList();
+  }
+
+  function setArchivedView(value) {
+    state.view.archived = value === 'archived' ? 'archived' : 'active';
+    state.selected.clear();
+    saveView();
+    render();
+  }
+
+  function toggleDisplay(key) {
+    display[key] = !display[key];
+    applyDisplay();
+    render();
   }
 
   /* ---------------- Keyboard ---------------- */
@@ -1324,6 +1636,12 @@
       }
 
       if (typing) return;
+
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        openPalette();
+        return;
+      }
 
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
         event.preventDefault();
@@ -1390,7 +1708,35 @@
         resetFilters();
         return;
       }
+      if (el.emptyAction.dataset.mode === 'back') {
+        setArchivedView('active');
+        return;
+      }
       openTaskDialog(null);
+    });
+
+    el.archiveToggle.addEventListener('click', () => {
+      setArchivedView(state.view.archived === 'archived' ? 'active' : 'archived');
+    });
+
+    el.paletteInput.addEventListener('input', renderPalette);
+    el.paletteInput.addEventListener('keydown', (event) => {
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        paletteIndex = Math.min(paletteIndex + 1, paletteItems.length - 1);
+        syncPaletteSelection();
+        return;
+      }
+      if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        paletteIndex = Math.max(paletteIndex - 1, 0);
+        syncPaletteSelection();
+        return;
+      }
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        runPalette(paletteIndex);
+      }
     });
 
     el.search.addEventListener('input', () => {
@@ -1406,9 +1752,7 @@
     });
 
     el.sort.addEventListener('change', () => {
-      state.view.sort = el.sort.value;
-      saveView();
-      renderList();
+      setSort(el.sort.value);
     });
 
     el.hideDone.addEventListener('change', () => {
@@ -1426,12 +1770,7 @@
     el.quickFilter.addEventListener('click', (event) => {
       const chip = event.target.closest('button[data-quick]');
       if (!chip) return;
-      state.view.quick = chip.dataset.quick;
-      for (const item of el.quickFilter.querySelectorAll('button')) {
-        item.setAttribute('aria-pressed', String(item === chip));
-      }
-      saveView();
-      renderList();
+      setQuickFilter(chip.dataset.quick);
     });
 
     el.taskTitle.addEventListener('input', () => {
@@ -1444,12 +1783,16 @@
       }
       el.taskDue.value = parsed;
       showDueHint(parsed);
+      updateRepeatHint();
     });
 
     el.taskDue.addEventListener('input', () => {
       dueTouched = Boolean(el.taskDue.value);
       if (dueTouched) hideDueHint();
+      updateRepeatHint();
     });
+
+    el.taskRepeat.addEventListener('change', updateRepeatHint);
 
     el.subtaskAdd.addEventListener('click', () => {
       addDraftSubtask();
@@ -1482,6 +1825,7 @@
           .map((tag) => tag.trim())
           .filter(Boolean),
         subtasks: draftSubtasks.map((subtask) => ({ title: subtask.title, done: subtask.done })),
+        repeat: el.taskRepeat.value,
       };
       el.taskSubmit.disabled = true;
       submitTask(payload)

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { after, before, describe, it } from 'node:test';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { after, afterEach, before, beforeEach, describe, it } from 'node:test';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -12,16 +12,19 @@ const { start } = await import(pathToFileURL(join(packageRoot, 'miniapp', 'node'
 const PORT = 39791;
 const HOST = '127.0.0.1';
 const base = `http://${HOST}:${PORT}`;
+const STORAGE_PORT = 39792;
+const storageBase = `http://${HOST}:${STORAGE_PORT}`;
 
 let dataDir = '';
 let lifecycle = null;
 
 /**
+ * @param {string} origin
  * @param {string} path
  * @param {RequestInit} [options]
  */
-async function http(path, options) {
-  const response = await fetch(`${base}${path}`, {
+async function request(origin, path, options) {
+  const response = await fetch(`${origin}${path}`, {
     headers: { 'content-type': 'application/json' },
     ...options,
   });
@@ -33,6 +36,31 @@ async function http(path, options) {
     body = text;
   }
   return { status: response.status, body, headers: response.headers };
+}
+
+/**
+ * @param {string} path
+ * @param {RequestInit} [options]
+ */
+async function http(path, options) {
+  return request(base, path, options);
+}
+
+/**
+ * @param {string} dir
+ * @param {number} port
+ */
+async function startServer(dir, port) {
+  const controller = new AbortController();
+  return start({
+    pluginId: 'task-board',
+    pluginRoot: packageRoot,
+    dataDir: dir,
+    listen: { host: HOST, port },
+    signal: controller.signal,
+    logger: { info() {}, warn() {}, error() {}, debug() {} },
+    capabilities: { has: () => true },
+  });
 }
 
 /**
@@ -245,6 +273,139 @@ describe('tasks API', () => {
     const response = await http('/api/nope');
     assert.equal(response.status, 404);
   });
+
+  it('archives a task and brings it back', async () => {
+    const created = await http('/api/tasks', { method: 'POST', body: JSON.stringify({ title: 'to archive' }) });
+    const id = created.body.task.id;
+    const archived = await http(`/api/tasks/${id}`, { method: 'PATCH', body: JSON.stringify({ archived: true }) });
+    assert.equal(archived.status, 200);
+    assert.equal(archived.body.task.archived, true);
+    const restored = await http(`/api/tasks/${id}`, { method: 'PATCH', body: JSON.stringify({ archived: false }) });
+    assert.equal(restored.status, 200);
+    assert.equal(restored.body.task.archived, false);
+  });
+
+  it('creates the next occurrence of a repeating task', async () => {
+    const start = new Date();
+    start.setDate(start.getDate() + 7);
+    const due = start.toISOString().slice(0, 10);
+    const created = await http('/api/tasks', {
+      method: 'POST',
+      body: JSON.stringify({ title: 'daily update', repeat: 'daily', due }),
+    });
+    assert.equal(created.status, 201);
+    assert.equal(created.body.task.repeat, 'daily');
+
+    const id = created.body.task.id;
+    const done = await http(`/api/tasks/${id}`, { method: 'PATCH', body: JSON.stringify({ status: 'done' }) });
+    assert.equal(done.status, 200);
+    assert.ok(done.body.spawned, 'the next occurrence was created');
+    assert.equal(done.body.spawned.status, 'todo');
+    assert.equal(done.body.spawned.repeat, 'daily');
+    assert.equal(done.body.task.archived, true, 'the finished copy moves to the archive');
+
+    const expected = new Date(start.getTime());
+    expected.setDate(expected.getDate() + 1);
+    assert.equal(done.body.spawned.due, expected.toISOString().slice(0, 10));
+
+    const list = await http('/api/tasks');
+    assert.ok(list.body.tasks.some((task) => task.id === done.body.spawned.id));
+  });
+
+  it('does not repeat a task that is already finished', async () => {
+    const created = await http('/api/tasks', {
+      method: 'POST',
+      body: JSON.stringify({ title: 'weekly report', repeat: 'weekly', status: 'done' }),
+    });
+    const id = created.body.task.id;
+    const again = await http(`/api/tasks/${id}`, { method: 'PATCH', body: JSON.stringify({ status: 'done' }) });
+    assert.equal(again.status, 200);
+    assert.equal(again.body.spawned, null);
+  });
+
+  it('rejects an unknown repeat rule', async () => {
+    const response = await http('/api/tasks', {
+      method: 'POST',
+      body: JSON.stringify({ title: 'x', repeat: 'hourly' }),
+    });
+    assert.equal(response.status, 400);
+    assert.equal(response.body.error, 'invalid_repeat');
+  });
+});
+
+describe('storage', () => {
+  /** @type {string} */
+  let dir = '';
+  /** @type {any} */
+  let server = null;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'task-board-storage-'));
+  });
+
+  afterEach(async () => {
+    await server?.dispose?.();
+    server = null;
+    if (dir) await rm(dir, { recursive: true, force: true });
+  });
+
+  it('restores the saved tasks instead of the demo rows when the file is damaged', async () => {
+    server = await startServer(dir, STORAGE_PORT);
+    await request(storageBase, '/api/tasks');
+    await request(storageBase, '/api/tasks', {
+      method: 'POST',
+      body: JSON.stringify({ title: 'important one' }),
+    });
+    await request(storageBase, '/api/tasks', {
+      method: 'POST',
+      body: JSON.stringify({ title: 'newest one' }),
+    });
+    await server.dispose();
+    server = null;
+
+    await writeFile(join(dir, 'tasks.json'), '{ this is not json', 'utf8');
+
+    server = await startServer(dir, STORAGE_PORT);
+    const response = await request(storageBase, '/api/tasks');
+    assert.equal(response.status, 200);
+    assert.equal(response.body.notice.kind, 'backup');
+    const titles = response.body.tasks.map((task) => task.title);
+    assert.ok(titles.includes('important one'), 'the saved task survives the damage');
+    assert.ok(!titles.includes('newest one'), 'only the most recent change is lost');
+    const damaged = await readFile(join(dir, 'tasks.json.corrupt'), 'utf8');
+    assert.equal(damaged, '{ this is not json', 'the damaged file is kept as it is');
+  });
+
+  it('keeps the demo rows and their edits across a restart', async () => {
+    server = await startServer(dir, STORAGE_PORT);
+    const first = await request(storageBase, '/api/tasks');
+    const demo = first.body.tasks[0];
+    assert.ok(demo.id.startsWith('seed-'), 'the demo rows are written on the first launch');
+    await request(storageBase, `/api/tasks/${demo.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ title: 'Renamed demo row' }),
+    });
+    await server.dispose();
+    server = null;
+
+    server = await startServer(dir, STORAGE_PORT);
+    const second = await request(storageBase, '/api/tasks');
+    const same = second.body.tasks.find((task) => task.id === demo.id);
+    assert.ok(same, 'the demo row is still there after the restart');
+    assert.equal(same.title, 'Renamed demo row');
+    assert.equal(second.body.tasks.length, first.body.tasks.length);
+  });
+
+  it('does not write the demo rows over a damaged file when there is no backup', async () => {
+    await writeFile(join(dir, 'tasks.json'), 'not json at all', 'utf8');
+    server = await startServer(dir, STORAGE_PORT);
+    const response = await request(storageBase, '/api/tasks');
+    assert.equal(response.status, 200);
+    assert.equal(response.body.tasks.length, 0);
+    assert.equal(response.body.notice.kind, 'empty');
+    const onDisk = await readFile(join(dir, 'tasks.json'), 'utf8');
+    assert.equal(onDisk, 'not json at all', 'the damaged file is not overwritten');
+  });
 });
 
 describe('MCP endpoint', () => {
@@ -259,10 +420,20 @@ describe('MCP endpoint', () => {
     assert.ok(response.body.result.capabilities.tools);
   });
 
-  it('lists the four tools', async () => {
+  it('lists the tools', async () => {
     const response = await rpc('tools/list', {});
     const names = response.body.result.tools.map((tool) => tool.name);
-    assert.deepEqual(names.sort(), ['create_task', 'delete_task', 'list_tasks', 'update_task']);
+    assert.deepEqual(names.sort(), [
+      'add_subtask',
+      'archive_task',
+      'board_stats',
+      'complete_subtask',
+      'create_task',
+      'delete_task',
+      'list_tags',
+      'list_tasks',
+      'update_task',
+    ]);
   });
 
   it('lists tasks as text and as structured content', async () => {
@@ -316,6 +487,51 @@ describe('MCP endpoint', () => {
   it('reports an unknown tool', async () => {
     const result = await callTool('nope', {});
     assert.equal(result.isError, true);
+  });
+
+  it('adds a checklist item', async () => {
+    const created = await callTool('create_task', { title: 'With steps' });
+    const id = created.structuredContent.task.id;
+    const result = await callTool('add_subtask', { id, title: 'write the code' });
+    assert.equal(result.isError, false);
+    assert.equal(result.structuredContent.task.subtasks.length, 1);
+    assert.equal(result.structuredContent.task.subtasks[0].done, false);
+  });
+
+  it('ticks off a checklist item named by its text', async () => {
+    const created = await callTool('create_task', { title: 'Steps by name' });
+    const id = created.structuredContent.task.id;
+    await callTool('add_subtask', { id, title: 'write the code' });
+    const result = await callTool('complete_subtask', { id, step: 'write the code' });
+    assert.equal(result.isError, false);
+    assert.equal(result.structuredContent.task.subtasks[0].done, true);
+  });
+
+  it('reports a missing checklist item', async () => {
+    const created = await callTool('create_task', { title: 'No steps here' });
+    const result = await callTool('complete_subtask', { id: created.structuredContent.task.id, step: 'nothing' });
+    assert.equal(result.isError, true);
+  });
+
+  it('lists the tags of the board', async () => {
+    const result = await callTool('list_tags', {});
+    assert.equal(result.isError, false);
+    assert.ok(Array.isArray(result.structuredContent.tags));
+  });
+
+  it('archives a task', async () => {
+    const created = await callTool('create_task', { title: 'Archive me' });
+    const id = created.structuredContent.task.id;
+    const result = await callTool('archive_task', { id });
+    assert.equal(result.isError, false);
+    assert.equal(result.structuredContent.task.archived, true);
+  });
+
+  it('summarises the board', async () => {
+    const result = await callTool('board_stats', {});
+    assert.equal(result.isError, false);
+    assert.ok(result.structuredContent.total > 0);
+    assert.ok(result.structuredContent.by_status);
   });
 
   it('answers an unknown method with -32601', async () => {

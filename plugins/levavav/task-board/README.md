@@ -9,7 +9,7 @@ A Mini App for MiniMax Code: a task list with search, filters, sorting and full 
 ## What it does
 
 - **Task list** with a title, a note, a status, a priority and a due date.
-- **Search** across titles, notes and tags.
+- **Search** across titles, notes, tags and the checklist of a task. Tags you already used are offered while you type.
 - **Filters**: status (to do / in progress / done), priority, tag, sort order (due date, priority, creation date, title, manual), and a switch to hide finished tasks.
 - **Quick date filters**: all due dates / overdue / due today / due this week.
 - **Summary**: three KPI tiles (total, in progress, done), a ring chart of the status split and a 14-day activity strip.
@@ -20,8 +20,12 @@ A Mini App for MiniMax Code: a task list with search, filters, sorting and full 
 - **Tags**: up to eight short tags per task, shown on the card and usable as a filter.
 - **Subtasks**: a checklist inside a task, with a progress meter on the card.
 - **Pin** a task to keep it at the top of the board.
+- **Archive**: file a task away instead of deleting it and bring it back at any time — the archive has its own view with a counter.
+- **Repeating tasks**: a daily, weekday, weekly, monthly or yearly task leaves its next occurrence behind as soon as it is done; the finished copy moves to the archive.
 - **Dates in plain language**: type "call the bank tomorrow", "через 3 дня" or "в пятницу" in the title and the due date fills itself in.
 - **Inline editing**: click a title, a note or a due date to change it in place.
+- **Command palette**: `Ctrl+K` opens one line where every action — new task, filters, sorting, theme, archive, compact mode — can be typed and run.
+- **Compact mode and wide layout**: pack more tasks on the screen or spread the board over two columns.
 - **Light and dark theme**, remembered between sessions; the system theme is the default.
 - **Pop-out window**: a button in the header moves the board from the panel into its own window (it can be pinned to the taskbar).
 - **One source of truth**: the page and the Agent work against the same database.
@@ -31,6 +35,7 @@ A Mini App for MiniMax Code: a task list with search, filters, sorting and full 
 | Key | What it does |
 | --- | --- |
 | `N` | New task |
+| `Ctrl+K` | Open the command palette |
 | `/` | Focus the search field |
 | `T` | Switch the theme |
 | `1`–`4` | Filter by status |
@@ -49,14 +54,19 @@ On first launch MiniMax Code starts the page and its service. The service is sha
 
 ### How the Agent sees it
 
-The plugin exposes four MCP tools:
+The plugin exposes nine MCP tools:
 
 | Tool | What it does |
 | --- | --- |
-| `list_tasks` | Returns tasks with status, priority, due date, note, tags and subtask progress. Filters: `status`, `priority`, `query`, `include_done`, `tag`, `pinned_only`. |
-| `create_task` | Creates a task (`title`, `note`, `status`, `priority`, `due`, `tags`, `pinned`). |
-| `update_task` | Updates an existing task — only the fields you pass are changed. `subtask_id` with `subtask_done` ticks off a single checklist item. |
+| `list_tasks` | Returns tasks with status, priority, due date, note, tags and subtask progress. Filters: `status`, `priority`, `query`, `include_done`, `tag`, `pinned_only`, `archived_only`, `include_archived`. |
+| `create_task` | Creates a task (`title`, `note`, `status`, `priority`, `due`, `tags`, `pinned`, `repeat`). |
+| `update_task` | Updates an existing task — only the fields you pass are changed. `subtask_id` with `subtask_done` ticks off a single checklist item. Also takes `archived` and `repeat`. |
 | `delete_task` | Deletes a task by `id`. |
+| `add_subtask` | Adds one step to the checklist of a task. |
+| `complete_subtask` | Ticks off or unticks one checklist item, named by its number or its text. |
+| `list_tags` | Returns the tags of the board with the number of tasks carrying each of them. |
+| `archive_task` | Moves a task to the archive, or brings it back. |
+| `board_stats` | Summarises the board: totals by status and priority, overdue tasks, tasks due this week and the tag breakdown. |
 
 The tools are available in every chat where the plugin is installed, and they work against the same database as the page. A `list_tasks` answer carries both machine-readable `structuredContent` and a text summary.
 
@@ -82,6 +92,8 @@ tests/task-board.test.mjs     the test suite that drives the service over HTTP a
 - **The dictionary** (`client/i18n.js`) holds every visible string in Russian and English, with the date and time formats of the active language.
 - **The Node service** (`node/server.mjs`) is a single process for the whole app: it holds the port assigned by MiniMax Code, serves the REST API and the `/mcp/task-board` MCP endpoint, and writes the data to disk.
 - **Storage** is a `tasks.json` file in the plugin's own data directory. Writes are atomic — a temporary file is renamed over the target — so the file cannot be corrupted if the process is killed mid-write.
+- **The demo rows are written once.** On the first launch the board starts with a few sample tasks; from then on the board shows exactly what is on disk. Renamed or deleted samples stay that way after a restart.
+- **A damaged file is never thrown away.** If `tasks.json` cannot be parsed, the file is kept as `tasks.json.corrupt` and the board is restored from `tasks.json.bak`. Only the most recent change can be missing in that case.
 
 There are no host bindings: no tokens, no keys, no external services. Everything runs locally and nothing leaves the machine.
 
@@ -96,8 +108,8 @@ There are no host bindings: no tokens, no keys, no external services. Everything
 
 | Area | What the package does |
 | --- | --- |
-| Files written | `tasks.json` (the task list) and `tasks.json.bak` (the previous state) inside the plugin's own data directory. Writes are atomic: a temporary file is renamed over the target. |
-| Files read | Its own payload files (`miniapp/client/*`, `icon.png`) and the two JSON files above. No Host files, no user documents, no paths outside the plugin data directory. |
+| Files written | `tasks.json` (the task list) and `tasks.json.bak` (the previous state) inside the plugin's own data directory. Writes are atomic: a temporary file is renamed over the target. `tasks.json.corrupt` is added only when a damaged file has to be kept. |
+| Files read | Its own payload files (`miniapp/client/*`, `icon.png`) and the JSON files above. No Host files, no user documents, no paths outside the plugin data directory. |
 | Network hosts | None. The package makes no outbound request. It only listens on the loopback host and port that MiniMax Code assigns (`context.listen`) and serves its own page and MCP endpoint. |
 | Spawned processes | None. The Host runs the package in its own Node.js process; it starts no child process. |
 | Agent turns | None. The package never starts or drives an Agent. It exposes MCP tools that an Agent may call. |
@@ -136,12 +148,16 @@ The test suite starts the service on a temporary data directory and drives it ov
 - Assets: the page, the stylesheet, the client script and the dictionary are served.
 - CRUD and validation: create with tags and subtasks, empty title → 400, malformed due date → 400, too many tags → 400, PATCH, PATCH of an unknown id → 404, DELETE, DELETE of an unknown id → 404.
 - New endpoints: reorder, bulk update, bulk delete, undo, and the "nothing to undo" answer.
-- MCP conformance: `initialize`, `capabilities.tools`, `tools/list` → 4 tools, `tools/call` for each tool, filters, error cases, `-32601`, notification → 202, GET → 405.
+- Storage: the saved tasks come back from the backup when the file is damaged, the demo rows keep their edits across a restart, and a damaged file without a backup is not overwritten.
+- Archive and repeating tasks: a task can be filed away and brought back, a repeating task leaves its next occurrence behind with the next due date, an unknown repeat rule → 400.
+- MCP conformance: `initialize`, `capabilities.tools`, `tools/list` → 9 tools, `tools/call` for each tool, filters, error cases, `-32601`, notification → 202, GET → 405.
 
 ## Limitations
 
 - The data is local: tasks are not synced between computers and are not shared with external services.
-- A deleted task is gone — use "Undo" in the toast or the `tasks.json.bak` file if you need it back.
+- A deleted task is gone — use "Undo" in the toast or the `tasks.json.bak` file if you need it back. Archived tasks are kept, not deleted.
+- A repeating task repeats when it is completed, not on a schedule: nothing is created until the task is done. A repeating task without a due date repeats without one.
+- If something outside the app damages the saved file, the board is restored from the backup and the damaged file is kept as `tasks.json.corrupt`. Only the single most recent change can be missing in that case.
 - The undo history lives in the running process: it covers the last 25 changes of the current session and is cleared when the service restarts.
 - One process per installation: the app is not designed for concurrent writes from different sources.
 - Switching between "panel" and "pop-out window" recreates the page, so unsaved text in an open form can be lost.

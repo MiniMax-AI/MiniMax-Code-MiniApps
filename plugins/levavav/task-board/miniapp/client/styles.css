@@ -1519,6 +1519,193 @@ kbd {
   }
 }
 
+/* ---------- Repeating tasks, archive, command palette ---------- */
+
+.pill--repeat {
+  color: var(--mcode-text-muted);
+  background: transparent;
+  border-style: dashed;
+}
+
+.dialog--palette .dialog__form {
+  width: min(520px, calc(100vw - 32px));
+}
+
+.palette {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  max-height: 320px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.palette__group {
+  padding: 12px 8px 4px;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--mcode-text-subtle);
+}
+
+.palette__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: var(--mcode-radius-control);
+  cursor: pointer;
+  font-size: 13px;
+  transition: background var(--mcode-ease);
+}
+
+.palette__item.is-active {
+  background: var(--mcode-accent-soft);
+  color: var(--mcode-text);
+}
+
+.palette__key {
+  font-size: 11px;
+  color: var(--mcode-text-subtle);
+  border: 1px solid var(--mcode-border);
+  border-radius: 6px;
+  padding: 1px 6px;
+}
+
+.palette__empty {
+  padding: 12px 8px;
+  color: var(--mcode-text-muted);
+  font-size: 13px;
+}
+
+.palette__hint {
+  margin: 10px 0 0;
+  font-size: 12px;
+  color: var(--mcode-text-subtle);
+}
+
+/* ---------- Compact mode ---------- */
+
+[data-density='compact'] .page {
+  gap: 14px;
+  padding: 16px 24px;
+}
+
+[data-density='compact'] .task-list {
+  gap: 6px;
+}
+
+[data-density='compact'] .task {
+  padding: 8px 12px 8px 16px;
+  gap: 10px;
+}
+
+[data-density='compact'] .task__title {
+  font-size: 13px;
+}
+
+[data-density='compact'] .task__note {
+  font-size: 12px;
+  margin: 2px 0 0;
+}
+
+[data-density='compact'] .pill {
+  height: 20px;
+  font-size: 11px;
+  line-height: 14px;
+}
+
+[data-density='compact'] .task__actions .btn {
+  height: 26px;
+}
+
+/* ---------- Wide layout ---------- */
+
+[data-layout='wide'] .page {
+  max-width: 1560px;
+}
+
+[data-layout='wide'] .task-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+}
+
+@media (max-width: 1180px) {
+  [data-layout='wide'] .task-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---------- Motion ---------- */
+
+.btn,
+.chip {
+  transition:
+    background var(--mcode-ease),
+    color var(--mcode-ease),
+    border-color var(--mcode-ease),
+    transform 140ms var(--mcode-ease);
+}
+
+.btn:active,
+.chip:active {
+  transform: scale(0.97);
+}
+
+.task {
+  transition:
+    background var(--mcode-ease),
+    border-color var(--mcode-ease),
+    opacity var(--mcode-ease),
+    transform 160ms var(--mcode-ease);
+}
+
+.task:hover {
+  border-color: var(--mcode-border-strong);
+}
+
+.task--fresh {
+  animation: task-in 240ms ease-out;
+}
+
+@keyframes task-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+dialog[open] {
+  animation: dialog-in 180ms ease-out;
+}
+
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.donut__seg {
+  transition: stroke-dasharray 420ms var(--mcode-ease), stroke-dashoffset 420ms var(--mcode-ease);
+}
+
+.activity__part {
+  transition: height 320ms var(--mcode-ease);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

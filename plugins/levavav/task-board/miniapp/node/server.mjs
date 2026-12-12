@@ -12,11 +12,12 @@ import { randomUUID } from 'node:crypto';
  * @typedef {'todo' | 'in_progress' | 'done'} TaskStatus
  * @typedef {'low' | 'medium' | 'high'} TaskPriority
  * @typedef {{ id: string, title: string, done: boolean }} Subtask
- * @typedef {{ id: string, title: string, note: string, status: TaskStatus, priority: TaskPriority, due: string, tags: string[], subtasks: Subtask[], pinned: boolean, order: number, createdAt: string, updatedAt: string }} Task
+ * @typedef {{ id: string, title: string, note: string, status: TaskStatus, priority: TaskPriority, due: string, tags: string[], subtasks: Subtask[], pinned: boolean, archived: boolean, repeat: string, order: number, createdAt: string, updatedAt: string }} Task
  */
 
 const STATUS_VALUES = ['todo', 'in_progress', 'done'];
 const PRIORITY_VALUES = ['low', 'medium', 'high'];
+const REPEAT_VALUES = ['', 'daily', 'weekdays', 'weekly', 'monthly', 'yearly'];
 const TITLE_MAX = 120;
 const NOTE_MAX = 600;
 const TAG_MAX = 24;
@@ -51,10 +52,12 @@ const MCP_TOOLS = [
           enum: ['all', 'high', 'medium', 'low'],
           description: 'Filter by priority. Defaults to all.',
         },
-        query: { type: 'string', description: 'Case-insensitive search in the title, note and tags.' },
+        query: { type: 'string', description: 'Case-insensitive search in the title, note, tags and subtasks.' },
         include_done: { type: 'boolean', description: 'Include finished tasks. Defaults to true.' },
         tag: { type: 'string', description: 'Only tasks carrying this tag.' },
         pinned_only: { type: 'boolean', description: 'Only pinned tasks. Defaults to false.' },
+        archived_only: { type: 'boolean', description: 'Only archived tasks. Defaults to false.' },
+        include_archived: { type: 'boolean', description: 'Include archived tasks as well. Defaults to false.' },
       },
       additionalProperties: false,
     },
@@ -85,6 +88,11 @@ const MCP_TOOLS = [
           description: `Up to ${TAGS_MAX} short tags, for example ["work", "urgent"].`,
         },
         pinned: { type: 'boolean', description: 'Pin the task to the top of the board. Defaults to false.' },
+        repeat: {
+          type: 'string',
+          enum: ['daily', 'weekdays', 'weekly', 'monthly', 'yearly'],
+          description: 'Repeat rule. When the task is completed, the next occurrence appears automatically.',
+        },
       },
       required: ['title'],
       additionalProperties: false,
@@ -121,6 +129,12 @@ const MCP_TOOLS = [
         },
         subtask_id: { type: 'string', description: 'Id of a single subtask to tick off or untick.' },
         subtask_done: { type: 'boolean', description: 'Completion state for subtask_id.' },
+        archived: { type: 'boolean', description: 'Move the task to the archive, or bring it back.' },
+        repeat: {
+          type: 'string',
+          enum: ['daily', 'weekdays', 'weekly', 'monthly', 'yearly'],
+          description: 'Repeat rule. An empty string removes it.',
+        },
       },
       required: ['id'],
       additionalProperties: false,
@@ -136,6 +150,74 @@ const MCP_TOOLS = [
         id: { type: 'string', description: 'Task id from list_tasks.' },
       },
       required: ['id'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'add_subtask',
+    title: 'Add a checklist item',
+    description: 'Adds one step to the checklist of a task.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Task id from list_tasks.' },
+        title: { type: 'string', description: 'Text of the new step.' },
+      },
+      required: ['id', 'title'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'complete_subtask',
+    title: 'Tick off a checklist item',
+    description:
+      'Ticks off or unticks one step of a task checklist. The step is named by its number ("2") or by its text.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Task id from list_tasks.' },
+        step: { type: 'string', description: 'Number of the step or its exact text.' },
+        done: { type: 'boolean', description: 'Completion state. Defaults to true.' },
+      },
+      required: ['id', 'step'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'list_tags',
+    title: 'List tags',
+    description: 'Returns the tags used on the board with the number of tasks carrying each of them.',
+    inputSchema: {
+      type: 'object',
+      properties: {},
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'archive_task',
+    title: 'Archive a task',
+    description:
+      'Moves a task to the archive instead of deleting it, or brings it back. The page keeps the archive in a separate view.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Task id from list_tasks.' },
+        archived: { type: 'boolean', description: 'true archives the task, false brings it back. Defaults to true.' },
+      },
+      required: ['id'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'board_stats',
+    title: 'Summarise the board',
+    description:
+      'Returns a summary of the board: totals by status and priority, overdue tasks, tasks due this week and the tag breakdown.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        include_archived: { type: 'boolean', description: 'Count archived tasks as well. Defaults to false.' },
+      },
       additionalProperties: false,
     },
   },
@@ -305,7 +387,7 @@ async function dispatchMcpMessage(message, store) {
           protocolVersion:
             params && typeof params.protocolVersion === 'string' ? params.protocolVersion : MCP_PROTOCOL_FALLBACK,
           capabilities: { tools: { listChanged: false } },
-          serverInfo: { name: 'task-board', version: '2.0.0' },
+          serverInfo: { name: 'task-board', version: '2.1.0' },
           instructions:
             "These are the user's tasks from the Task Board. Call list_tasks to see the current board before answering anything about tasks.",
         },
@@ -345,15 +427,20 @@ async function callMcpTool(params, store) {
       const tag = typeof args.tag === 'string' ? args.tag.trim().toLowerCase() : '';
       const includeDone = args.include_done === undefined ? true : Boolean(args.include_done);
       const pinnedOnly = args.pinned_only === undefined ? false : Boolean(args.pinned_only);
+      const archivedOnly = args.archived_only === undefined ? false : Boolean(args.archived_only);
+      const includeArchived = args.include_archived === undefined ? false : Boolean(args.include_archived);
 
       const filtered = tasks.filter((task) => {
         if (!includeDone && task.status === 'done') return false;
         if (pinnedOnly && !task.pinned) return false;
+        if (archivedOnly && !task.archived) return false;
+        if (!archivedOnly && !includeArchived && task.archived) return false;
         if (status !== 'all' && task.status !== status) return false;
         if (priority !== 'all' && task.priority !== priority) return false;
         if (tag && !task.tags.some((item) => item.toLowerCase() === tag)) return false;
         if (query) {
-          const haystack = `${task.title} ${task.note} ${task.tags.join(' ')}`.toLowerCase();
+          const subtasks = task.subtasks.map((item) => item.title).join(' ');
+          const haystack = `${task.title} ${task.note} ${task.tags.join(' ')} ${subtasks}`.toLowerCase();
           if (!haystack.includes(query)) return false;
         }
         return true;
@@ -364,6 +451,8 @@ async function callMcpTool(params, store) {
           `- [${statusLabel(task.status)}] [Priority: ${priorityLabel(task.priority)}] ${task.title}`,
         ];
         if (task.pinned) parts.push('| pinned');
+        if (task.archived) parts.push('| archived');
+        if (task.repeat) parts.push(`| repeats ${task.repeat}`);
         if (task.due) parts.push(`| due ${task.due}`);
         if (task.tags.length) parts.push(`| tags: ${task.tags.join(', ')}`);
         if (task.subtasks.length) {
@@ -395,6 +484,7 @@ async function callMcpTool(params, store) {
           due: args.due === undefined ? '' : args.due,
           tags: args.tags === undefined ? [] : args.tags,
           pinned: args.pinned === undefined ? false : args.pinned,
+          repeat: args.repeat === undefined ? '' : args.repeat,
         },
         false,
       );
@@ -428,6 +518,8 @@ async function callMcpTool(params, store) {
       if (args.due !== undefined) patch.due = args.due;
       if (args.tags !== undefined) patch.tags = args.tags;
       if (args.pinned !== undefined) patch.pinned = args.pinned;
+      if (args.archived !== undefined) patch.archived = args.archived;
+      if (args.repeat !== undefined) patch.repeat = args.repeat;
       if (args.subtasks !== undefined) patch.subtasks = args.subtasks;
       if (args.subtask_id !== undefined) {
         patch.subtask_id = args.subtask_id;
@@ -446,7 +538,11 @@ async function callMcpTool(params, store) {
         content: [
           {
             type: 'text',
-            text: `Task updated: "${result.task.title}" — ${statusLabel(result.task.status)}, priority ${priorityLabel(result.task.priority)}${result.task.due ? `, due ${result.task.due}` : ''}. id: ${result.task.id}`,
+            text:
+              `Task updated: "${result.task.title}" — ${statusLabel(result.task.status)}, priority ${priorityLabel(result.task.priority)}${result.task.due ? `, due ${result.task.due}` : ''}. id: ${result.task.id}` +
+              (result.spawned
+                ? ` The next occurrence was created${result.spawned.due ? `, due ${result.spawned.due}` : ''}. id: ${result.spawned.id}`
+                : ''),
           },
         ],
         structuredContent: { task: publicTask(result.task) },
@@ -466,6 +562,162 @@ async function callMcpTool(params, store) {
       return {
         content: [{ type: 'text', text: `Task deleted. id: ${id}` }],
         structuredContent: { id },
+        isError: false,
+      };
+    }
+
+    if (name === 'add_subtask') {
+      const id = typeof args.id === 'string' ? args.id.trim() : '';
+      const title = typeof args.title === 'string' ? args.title.trim() : '';
+      if (!id || !title) {
+        return { content: [{ type: 'text', text: 'A task id and the text of the step are required.' }], isError: true };
+      }
+      const tasks = await store.list();
+      const task = tasks.find((item) => item.id === id);
+      if (!task) {
+        return { content: [{ type: 'text', text: 'The task was not found.' }], isError: true };
+      }
+      const subtasks = [...task.subtasks.map((item) => ({ ...item })), { id: randomUUID(), title, done: false }];
+      const result = await store.update(id, { subtasks });
+      if (!result.ok) {
+        return { content: [{ type: 'text', text: result.message }], isError: true };
+      }
+      return {
+        content: [
+          {
+            type: 'text',
+            text: `Step added to "${result.task.title}": ${title}. ${result.task.subtasks.length} steps in total. id: ${id}`,
+          },
+        ],
+        structuredContent: { task: publicTask(result.task) },
+        isError: false,
+      };
+    }
+
+    if (name === 'complete_subtask') {
+      const id = typeof args.id === 'string' ? args.id.trim() : '';
+      const step = typeof args.step === 'string' ? args.step.trim() : '';
+      if (!id || !step) {
+        return { content: [{ type: 'text', text: 'A task id and the step are required.' }], isError: true };
+      }
+      const tasks = await store.list();
+      const task = tasks.find((item) => item.id === id);
+      if (!task) {
+        return { content: [{ type: 'text', text: 'The task was not found.' }], isError: true };
+      }
+      const index = /^\d+$/.test(step)
+        ? Number(step) - 1
+        : task.subtasks.findIndex((item) => item.title.toLowerCase() === step.toLowerCase());
+      if (index < 0 || index >= task.subtasks.length) {
+        return { content: [{ type: 'text', text: 'That step is not on the checklist.' }], isError: true };
+      }
+      const done = args.done === undefined ? true : Boolean(args.done);
+      const result = await store.update(id, { subtask_id: task.subtasks[index].id, subtask_done: done });
+      if (!result.ok) {
+        return { content: [{ type: 'text', text: result.message }], isError: true };
+      }
+      return {
+        content: [
+          {
+            type: 'text',
+            text: `Step ${index + 1} of "${result.task.title}" is now ${done ? 'done' : 'open'}: ${task.subtasks[index].title}. id: ${id}`,
+          },
+        ],
+        structuredContent: { task: publicTask(result.task) },
+        isError: false,
+      };
+    }
+
+    if (name === 'list_tags') {
+      const tasks = await store.list();
+      /** @type {Map<string, { label: string, count: number }>} */
+      const counts = new Map();
+      for (const task of tasks) {
+        if (task.archived) continue;
+        for (const tag of task.tags) {
+          const key = tag.toLowerCase();
+          const entry = counts.get(key) || { label: tag, count: 0 };
+          entry.count += 1;
+          counts.set(key, entry);
+        }
+      }
+      const tags = [...counts.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+      const text = tags.length
+        ? `Tags on the board: ${tags.length}\n${tags.map((tag) => `- ${tag.label}: ${tag.count}`).join('\n')}`
+        : 'No tags on the board.';
+      return { content: [{ type: 'text', text }], structuredContent: { tags }, isError: false };
+    }
+
+    if (name === 'archive_task') {
+      const id = typeof args.id === 'string' ? args.id.trim() : '';
+      if (!id) {
+        return { content: [{ type: 'text', text: 'A task id is required.' }], isError: true };
+      }
+      const archived = args.archived === undefined ? true : Boolean(args.archived);
+      const result = await store.update(id, { archived });
+      if (!result.ok) {
+        return { content: [{ type: 'text', text: result.message }], isError: true };
+      }
+      return {
+        content: [
+          {
+            type: 'text',
+            text: `${archived ? 'Task archived' : 'Task restored'}: "${result.task.title}". id: ${id}`,
+          },
+        ],
+        structuredContent: { task: publicTask(result.task) },
+        isError: false,
+      };
+    }
+
+    if (name === 'board_stats') {
+      const includeArchived = args.include_archived === undefined ? false : Boolean(args.include_archived);
+      const all = await store.list();
+      const tasks = all.filter((task) => includeArchived || !task.archived);
+      const today = todayKey();
+      const weekAhead = shiftDateKey(today, 7);
+      const weekAgo = shiftDateKey(today, -7);
+      /** @type {Record<string, number>} */
+      const byStatus = { todo: 0, in_progress: 0, done: 0 };
+      /** @type {Record<string, number>} */
+      const byPriority = { high: 0, medium: 0, low: 0 };
+      let overdue = 0;
+      let dueSoon = 0;
+      let doneThisWeek = 0;
+      /** @type {Map<string, number>} */
+      const tags = new Map();
+      for (const task of tasks) {
+        byStatus[task.status] = (byStatus[task.status] || 0) + 1;
+        byPriority[task.priority] = (byPriority[task.priority] || 0) + 1;
+        if (task.status !== 'done') {
+          if (task.due && task.due < today) overdue += 1;
+          else if (task.due && task.due <= weekAhead) dueSoon += 1;
+        } else if (String(task.updatedAt).slice(0, 10) >= weekAgo) {
+          doneThisWeek += 1;
+        }
+        for (const tag of task.tags) {
+          const key = tag.toLowerCase();
+          tags.set(key, (tags.get(key) || 0) + 1);
+        }
+      }
+      const text = [
+        `Tasks on the board: ${tasks.length}`,
+        `- to do: ${byStatus.todo}, in progress: ${byStatus.in_progress}, done: ${byStatus.done}`,
+        `- high: ${byPriority.high}, medium: ${byPriority.medium}, low: ${byPriority.low}`,
+        `- overdue: ${overdue}, due within a week: ${dueSoon}, finished this week: ${doneThisWeek}`,
+        `- tags: ${[...tags.entries()].map(([label, count]) => `${label} (${count})`).join(', ') || 'none'}`,
+      ].join('\n');
+      return {
+        content: [{ type: 'text', text }],
+        structuredContent: {
+          total: tasks.length,
+          by_status: byStatus,
+          by_priority: byPriority,
+          overdue,
+          due_soon: dueSoon,
+          done_this_week: doneThisWeek,
+          tags: [...tags.entries()].map(([label, count]) => ({ label, count })),
+        },
         isError: false,
       };
     }
@@ -511,10 +763,101 @@ function publicTask(task) {
     tags: task.tags,
     subtasks: task.subtasks,
     pinned: task.pinned,
+    archived: Boolean(task.archived),
+    repeat: task.repeat || '',
     order: task.order,
     createdAt: task.createdAt,
     updatedAt: task.updatedAt,
   };
+}
+
+/**
+ * The current date in the local timezone, as YYYY-MM-DD.
+ *
+ * @returns {string}
+ */
+function todayKey() {
+  return localDateKey(new Date());
+}
+
+/**
+ * @param {Date} date
+ * @returns {string}
+ */
+function localDateKey(date) {
+  const offset = date.getTimezoneOffset();
+  return new Date(date.getTime() - offset * 60000).toISOString().slice(0, 10);
+}
+
+/**
+ * @param {string} value
+ * @returns {Date | null}
+ */
+function parseDateKey(value) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || ''));
+  if (!match) return null;
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+/**
+ * @param {string} value
+ * @param {number} days
+ * @returns {string}
+ */
+function shiftDateKey(value, days) {
+  const base = parseDateKey(value) || new Date();
+  base.setDate(base.getDate() + days);
+  return localDateKey(base);
+}
+
+/**
+ * Moves a date forward by one repeat step.
+ *
+ * @param {Date} date
+ * @param {string} repeat
+ * @returns {Date}
+ */
+function advanceRepeat(date, repeat) {
+  const next = new Date(date.getTime());
+  if (repeat === 'daily') {
+    next.setDate(next.getDate() + 1);
+  } else if (repeat === 'weekdays') {
+    do {
+      next.setDate(next.getDate() + 1);
+    } while (next.getDay() === 0 || next.getDay() === 6);
+  } else if (repeat === 'weekly') {
+    next.setDate(next.getDate() + 7);
+  } else if (repeat === 'monthly' || repeat === 'yearly') {
+    const day = next.getDate();
+    next.setDate(1);
+    if (repeat === 'monthly') next.setMonth(next.getMonth() + 1);
+    else next.setFullYear(next.getFullYear() + 1);
+    const lastDay = new Date(next.getFullYear(), next.getMonth() + 1, 0).getDate();
+    next.setDate(Math.min(day, lastDay));
+  }
+  return next;
+}
+
+/**
+ * The due date of the next occurrence of a repeating task. A task without a due
+ * date repeats without one as well.
+ *
+ * @param {string} due
+ * @param {string} repeat
+ * @returns {string}
+ */
+function nextOccurrence(due, repeat) {
+  if (!due || !repeat || !REPEAT_VALUES.includes(repeat)) return '';
+  let next = parseDateKey(due);
+  if (!next) return '';
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  for (let guard = 0; guard < 800; guard += 1) {
+    next = advanceRepeat(next, repeat);
+    if (next.getTime() >= today.getTime()) break;
+  }
+  return localDateKey(next);
 }
 
 /**
@@ -527,7 +870,7 @@ function publicTask(task) {
 async function handleApi(method, apiPath, request, response, store) {
   if (method === 'GET' && apiPath === '/api/tasks') {
     const tasks = await store.list();
-    sendJson(response, 200, { tasks });
+    sendJson(response, 200, { tasks, notice: store.notice() });
     return;
   }
 
@@ -614,7 +957,7 @@ async function handleApi(method, apiPath, request, response, store) {
         sendJson(response, 404, result);
         return;
       }
-      sendJson(response, 200, { task: result.task });
+      sendJson(response, 200, { task: result.task, spawned: result.spawned ? publicTask(result.spawned) : null });
       return;
     }
     if (method === 'DELETE') {
@@ -754,6 +1097,18 @@ function validateTaskInput(body, partial) {
     value.pinned = Boolean(body.pinned);
   }
 
+  if (!partial || body.archived !== undefined) {
+    value.archived = Boolean(body.archived);
+  }
+
+  if (!partial || body.repeat !== undefined) {
+    const repeat = body.repeat === undefined || body.repeat === null ? '' : String(body.repeat).trim();
+    if (!REPEAT_VALUES.includes(repeat)) {
+      return { ok: false, error: 'invalid_repeat', message: 'Unknown repeat rule.' };
+    }
+    value.repeat = repeat;
+  }
+
   // A single subtask can be ticked off without sending the whole checklist.
   if (partial && typeof body.subtask_id === 'string' && body.subtask_id.trim()) {
     value.subtask_id = body.subtask_id.trim();
@@ -785,26 +1140,29 @@ function validateTaskInput(body, partial) {
  */
 function createStore(context) {
   const file = join(context.dataDir, 'tasks.json');
+  const backupFile = `${file}.bak`;
+  const corruptFile = `${file}.corrupt`;
   /** @type {Task[] | null} */
   let cache = null;
   /** @type {Promise<void>} */
   let writeChain = Promise.resolve();
   /** @type {Task[][]} */
   const history = [];
+  /** @type {{ kind: 'backup' | 'empty' } | null} */
+  let recovery = null;
 
   /**
    * @param {Task[]} tasks
    */
   const persist = async (tasks) => {
     const tmp = `${file}.tmp`;
-    const backup = `${file}.bak`;
     const payload = JSON.stringify({ version: 2, tasks }, null, 2);
     writeChain = writeChain
       .catch(() => undefined)
       .then(async () => {
         // Keep the previous state next to the live file, so an accidental wipe stays recoverable.
         try {
-          await copyFile(file, backup);
+          await copyFile(file, backupFile);
         } catch {
           /* the backup is best effort */
         }
@@ -825,34 +1183,105 @@ function createStore(context) {
       subtasks: task.subtasks.map((subtask) => ({ ...subtask })),
     }));
 
+  /**
+   * Reads the board from disk. The saved file is never replaced by the demo rows:
+   * the demo set is written once on the first launch, and a damaged file is kept
+   * as it is while the board falls back to the backup.
+   *
+   * @returns {Promise<Task[]>}
+   */
   const load = async () => {
     if (cache) return cache;
+
+    /** @type {string | null} */
+    let raw = null;
     try {
-      const raw = await readFile(file, 'utf8');
+      raw = await readFile(file, 'utf8');
+    } catch (error) {
+      const code = String((error && error.code) || 'unreadable');
+      if (code === 'ENOENT') {
+        // First launch: the demo board is written once and never again.
+        cache = seedTasks();
+        await persist(cache);
+        return cache;
+      }
+      // The file is there but cannot be read: keep it and try the backup.
+      context.logger.warn('miniapp.tasks.unreadable', { reason: code });
+    }
+
+    /** @type {Task[] | null} */
+    let list = null;
+    if (raw !== null) {
+      try {
+        const parsed = JSON.parse(raw);
+        list = Array.isArray(parsed && parsed.tasks)
+          ? parsed.tasks.map((item) => normalizeTask(item)).filter(Boolean)
+          : [];
+      } catch (error) {
+        context.logger.warn('miniapp.tasks.corrupted', {
+          reason: String((error && error.message) || 'invalid_json'),
+        });
+      }
+    }
+
+    if (list) {
+      // Everything that was saved is kept exactly as it is, demo rows included.
+      cache = list;
+      return cache;
+    }
+
+    // The file is damaged: keep a copy of it and fall back to the backup.
+    if (raw !== null) {
+      try {
+        await writeFile(corruptFile, raw, 'utf8');
+      } catch {
+        /* keeping the damaged copy is best effort */
+      }
+    }
+    const restored = await restoreFromBackup();
+    recovery = { kind: restored ? 'backup' : 'empty' };
+    cache = restored || [];
+    return cache;
+  };
+
+  /**
+   * Reads the backup and puts it back in place, so that the next write keeps it.
+   *
+   * @returns {Promise<Task[] | null>}
+   */
+  const restoreFromBackup = async () => {
+    /** @type {string} */
+    let raw = '';
+    try {
+      raw = await readFile(backupFile, 'utf8');
+    } catch {
+      return null;
+    }
+    try {
       const parsed = JSON.parse(raw);
       const list = Array.isArray(parsed && parsed.tasks)
         ? parsed.tasks.map((item) => normalizeTask(item)).filter(Boolean)
         : [];
-      // Demo seed rows are replaced by a fresher seed set; real user rows are never touched.
-      const onlyDemoRows = list.length > 0 && list.every((item) => item.id.startsWith('seed-'));
-      if (onlyDemoRows) {
-        cache = seedTasks();
-        await persist(cache);
-      } else {
-        cache = /** @type {Task[]} */ (list);
-      }
-    } catch (error) {
-      context.logger.warn('miniapp.tasks.seeded', { reason: String((error && error.code) || 'unreadable') });
-      cache = seedTasks();
-      await persist(cache);
+      await writeFile(`${file}.tmp`, JSON.stringify({ version: 2, tasks: list }, null, 2), 'utf8');
+      await rename(`${file}.tmp`, file);
+      return list;
+    } catch {
+      return null;
     }
-    return cache;
   };
 
   return {
     /** @returns {Promise<Task[]>} */
     async list() {
       return [...(await load())];
+    },
+    /**
+     * A one-off note about the storage state, e.g. after a recovery from the backup.
+     *
+     * @returns {{ kind: 'backup' | 'empty' } | null}
+     */
+    notice() {
+      return recovery;
     },
     /**
      * @param {Partial<Task>} input
@@ -876,6 +1305,8 @@ function createStore(context) {
         tags: input.tags ? [...input.tags] : [],
         subtasks: input.subtasks ? input.subtasks.map((subtask) => ({ ...subtask })) : [],
         pinned: Boolean(input.pinned),
+        archived: Boolean(input.archived),
+        repeat: input.repeat || '',
         order,
         createdAt,
         updatedAt: now,
@@ -889,7 +1320,7 @@ function createStore(context) {
     /**
      * @param {string} id
      * @param {Partial<Task> & { subtask_id?: string, subtask_done?: boolean }} patch
-     * @returns {Promise<{ ok: true, task: Task } | { ok: false, error: string, message: string }>}
+     * @returns {Promise<{ ok: true, task: Task, spawned: Task | null } | { ok: false, error: string, message: string }>}
      */
     async update(id, patch) {
       const tasks = await load();
@@ -908,6 +1339,9 @@ function createStore(context) {
         const subtasks = current.subtasks.map((subtask) =>
           subtask.id === subtaskId ? { ...subtask, done: Boolean(subtaskDone) } : { ...subtask },
         );
+        for (const item of subtasks) {
+          if (!item.id) item.id = randomUUID();
+        }
         change.subtasks = subtasks;
       }
       /** @type {Task} */
@@ -920,9 +1354,33 @@ function createStore(context) {
       };
       history.push(snapshot(tasks));
       if (history.length > HISTORY_MAX) history.shift();
-      tasks[index] = next;
+      // A repeating task leaves its next occurrence behind as soon as it is done.
+      /** @type {Task | null} */
+      let spawned = null;
+      /** @type {Task} */
+      let stored = next;
+      if (next.status === 'done' && current.status !== 'done' && current.repeat) {
+        spawned = {
+          ...current,
+          id: randomUUID(),
+          status: 'todo',
+          due: nextOccurrence(current.due, current.repeat),
+          subtasks: current.subtasks.map((subtask) => ({ ...subtask, done: false })),
+          pinned: false,
+          archived: false,
+          order: tasks.reduce((max, item) => Math.max(max, item.order), 0) + 1,
+          createdAt: next.updatedAt,
+          updatedAt: next.updatedAt,
+        };
+        // The finished copy moves to the archive, the fresh one takes its place.
+        stored = { ...next, archived: true };
+        tasks[index] = stored;
+        tasks.unshift(spawned);
+      } else {
+        tasks[index] = stored;
+      }
       await persist(tasks);
-      return { ok: true, task: next };
+      return { ok: true, task: stored, spawned };
     },
     /**
      * @param {string} id
@@ -1054,6 +1512,7 @@ function normalizeTask(value) {
     }
   }
   const order = typeof raw.order === 'number' && Number.isFinite(raw.order) ? raw.order : 0;
+  const repeat = REPEAT_VALUES.includes(String(raw.repeat)) ? String(raw.repeat) : '';
   return {
     id,
     title: title.slice(0, TITLE_MAX),
@@ -1064,6 +1523,8 @@ function normalizeTask(value) {
     tags,
     subtasks,
     pinned: Boolean(raw.pinned),
+    archived: Boolean(raw.archived),
+    repeat,
     order,
     createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : now,
     updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : now,
