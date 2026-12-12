@@ -1,0 +1,350 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <title>AirTerm</title>
+    <!-- Paint the right theme on the very first frame: the stored override or
+         the system preference. js/theme.js then refines it with the host UI
+         state. Kept as an external file because the host CSP is
+         script-src 'self' (no unsafe-inline), so an inline script never runs. -->
+    <script src="/js/theme-boot.js"></script>
+    <link rel="stylesheet" href="/css/app.css" />
+    <link rel="stylesheet" href="/vendor/xterm.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <img class="brand-mark" src="/icon.png" alt="" aria-hidden="true" width="22" height="22" />
+        <h1>AirTerm</h1>
+      </div>
+      <div class="topbar-actions">
+        <button type="button" id="btn-vault" class="chip chip-ok chip-static" aria-live="polite">凭据库：读取中…</button>
+        <span class="chip chip-static" id="clipboard-chip" title="宿主页面读系统剪贴板只能通过粘贴事件，写回只能通过 execCommand；这是 M0-E2 实测后的 L1 档">剪贴板：L1（应用内）</span>
+        <button type="button" id="btn-settings" class="chip">guacd：<span id="guacd-label">读取中</span></button>
+      </div>
+    </header>
+
+    <main class="layout">
+      <section class="hosts-pane" aria-labelledby="hosts-heading">
+        <div class="pane-head">
+          <h2 id="hosts-heading">主机</h2>
+          <div class="pane-head-actions">
+            <button type="button" id="btn-add-host" class="btn btn-primary btn-sm">新增主机</button>
+            <button type="button" id="btn-import" class="btn btn-sm">导入</button>
+            <button type="button" id="btn-export" class="btn btn-sm">导出</button>
+          </div>
+        </div>
+
+        <div class="filters">
+          <label class="field field-search">
+            <span class="sr-only">搜索</span>
+            <input type="search" id="filter-q" placeholder="搜索名称、地址、用户名、标签" autocomplete="off" />
+          </label>
+          <div class="filter-row">
+            <label class="field">
+              <span class="sr-only">类型</span>
+              <select id="filter-type">
+                <option value="">全部类型</option>
+                <option value="rdp">RDP</option>
+                <option value="ssh">SSH</option>
+                <option value="vnc">VNC</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="sr-only">分组</span>
+              <select id="filter-group"><option value="">全部分组</option></select>
+            </label>
+            <label class="field">
+              <span class="sr-only">标签</span>
+              <select id="filter-tag"><option value="">全部标签</option></select>
+            </label>
+            <label class="field">
+              <span class="sr-only">排序</span>
+              <select id="filter-sort">
+                <option value="favorite">收藏优先</option>
+                <option value="lastConnectedAt">最近连接</option>
+                <option value="name">名称</option>
+              </select>
+            </label>
+          </div>
+        </div>
+
+        <p id="hosts-count" class="muted" role="status"></p>
+        <ul id="host-list" class="host-list"></ul>
+        <div id="host-empty" class="empty" hidden>
+          <p class="empty-title">还没有主机</p>
+          <p class="muted">新增一台 RDP、SSH 或 VNC 主机后即可一键连接。</p>
+        </div>
+      </section>
+
+      <section class="session-pane" aria-labelledby="session-heading">
+        <h2 id="session-heading" class="sr-only">会话</h2>
+        <div id="tabs" class="tabs" role="tablist" aria-label="会话标签"></div>
+        <div id="session-toast" class="session-toast" role="status" aria-live="polite"></div>
+        <div id="reconnect-bar" class="reconnect-bar" role="status" aria-live="polite" hidden>
+          <span class="reconnect-dot" aria-hidden="true"></span>
+          <span id="reconnect-note">正在自动重连…</span>
+          <button type="button" id="btn-cancel-reconnect" class="btn btn-sm">取消重连</button>
+        </div>
+        <div id="restore-banner" class="restore-banner" role="status" aria-live="polite" hidden>
+          <span id="restore-text"></span>
+          <span class="restore-actions">
+            <button type="button" id="btn-restore-all" class="btn btn-sm btn-primary">恢复会话</button>
+            <button type="button" id="btn-restore-close" class="btn btn-sm">全部关闭</button>
+          </span>
+        </div>
+        <div id="session-body" class="session-body">
+          <div id="session-placeholder" class="placeholder">
+            <p class="placeholder-title">从左侧主机卡片一键连接</p>
+            <p class="muted">RDP / VNC 会话会在这里渲染远程桌面，鼠标与键盘直接操作远端；SSH 是本页内终端。</p>
+          </div>
+
+          <div id="ssh-view" class="ssh-view" hidden>
+            <div id="ssh-terminals" class="ssh-terminals"></div>
+            <div class="ssh-toolbar">
+              <button type="button" id="btn-ask-agent-ssh" class="btn btn-sm">求助 Agent</button>
+              <button type="button" id="btn-ask-error-ssh" class="btn btn-sm btn-ghost">问 Agent（当前错误）</button>
+              <span class="muted small">求助只发送主机信息、版本、错误与终端尾行（已脱敏）</span>
+            </div>
+          </div>
+
+          <div id="rdp-view" class="rdp-view" hidden>
+            <div id="rdp-status" class="rdp-status" role="status" aria-live="polite"></div>
+            <div id="screen" class="screen" tabindex="0" aria-label="远程桌面画面"></div>
+            <div class="rdp-toolbar">
+              <button type="button" id="btn-fit" class="btn btn-sm">自适应面板</button>
+              <button type="button" id="btn-paste" class="btn btn-sm">粘贴到远程</button>
+              <button type="button" id="btn-copy-remote" class="btn btn-sm">复制远程剪贴板</button>
+              <button type="button" id="btn-ask-agent" class="btn btn-sm">求助 Agent</button>
+              <button type="button" id="btn-ask-error" class="btn btn-sm btn-ghost">问 Agent（当前错误）</button>
+              <button type="button" id="btn-disconnect" class="btn btn-sm btn-danger">断开</button>
+              <span class="chip chip-static" id="rdp-engine-badge" title="RDP 引擎">引擎：内建 wasm</span>
+              <button type="button" id="btn-switch-engine" class="btn btn-sm btn-ghost" hidden>改用 guacd 重试</button>
+              <span class="muted" id="rdp-meta"></span>
+            </div>
+            <!-- Two-way text clipboard: every tier has a fallback, and the last
+                 one is this visible read-only box. Nothing here needs focus. -->
+            <div id="clip-panel" class="clip-panel">
+              <div class="clip-row">
+                <span class="clip-label">本地 → 远端</span>
+                <textarea id="clip-out" rows="2" spellcheck="false" placeholder="点「从系统剪贴板读取」后按 Ctrl+V，或直接在这里粘贴/输入文本"></textarea>
+                <button type="button" id="btn-clip-read" class="btn btn-sm">从系统剪贴板读取</button>
+                <button type="button" id="btn-clip-send" class="btn btn-sm">发送到远端</button>
+              </div>
+              <div class="clip-row">
+                <span class="clip-label">远端 → 本地</span>
+                <textarea id="clip-in" rows="2" readonly placeholder="远程桌面复制文本后自动出现在这里"></textarea>
+                <button type="button" id="btn-clip-copy" class="btn btn-sm">复制到本地</button>
+              </div>
+              <p class="muted small" id="clip-status"></p>
+            </div>
+          </div>
+          <div id="vnc-view" class="vnc-view" hidden>
+            <!-- Permanent, not dismissible: RFB only authenticates, it never
+                 encrypts the stream, and most VNC servers ship that way. -->
+            <p class="warn-note small" id="vnc-warning">
+              VNC 只验证身份、不加密流量：画面与击键在「本机网关 → 目标机」这一段是明文。
+              仅建议在可信内网、SSH 隧道或 VPN 下使用，不要把 5900 端口直接映射到公网。
+            </p>
+            <div id="vnc-status" class="rdp-status" role="status" aria-live="polite"></div>
+            <div id="vnc-screen" class="vnc-screen" aria-label="VNC 远程桌面画面"></div>
+            <div class="rdp-toolbar">
+              <button type="button" id="btn-vnc-fit" class="btn btn-sm">适应窗口</button>
+              <button type="button" id="btn-vnc-original" class="btn btn-sm">原始尺寸</button>
+              <button type="button" id="btn-vnc-cad" class="btn btn-sm">Ctrl+Alt+Del</button>
+              <button type="button" id="btn-vnc-paste" class="btn btn-sm">粘贴到远程</button>
+              <button type="button" id="btn-vnc-ask" class="btn btn-sm">求助 Agent</button>
+              <button type="button" id="btn-vnc-disconnect" class="btn btn-sm btn-danger">断开</button>
+              <span class="muted" id="vnc-meta"></span>
+            </div>
+            <div class="clip-panel">
+              <div class="clip-row">
+                <span class="clip-label">本地 → 远端</span>
+                <textarea id="vnc-clip-out" rows="2" spellcheck="false" placeholder="在这里粘贴或输入文本，再点「发送到远端」"></textarea>
+                <button type="button" id="btn-vnc-clip-send" class="btn btn-sm">发送到远端</button>
+              </div>
+              <div class="clip-row">
+                <span class="clip-label">远端 → 本地</span>
+                <textarea id="vnc-clip-in" rows="2" readonly placeholder="在远端桌面复制文本后自动出现在这里"></textarea>
+                <button type="button" id="btn-vnc-clip-copy" class="btn btn-sm">复制到本地</button>
+              </div>
+              <p class="muted small" id="vnc-clip-status"></p>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <dialog id="dialog-host" class="dialog">
+      <form method="dialog" id="form-host" class="dialog-body">
+        <h2 id="dialog-host-title">新增主机</h2>
+        <input type="hidden" id="host-id" />
+        <label class="field"><span>类型</span>
+          <select id="host-type" required>
+            <option value="rdp">RDP</option>
+            <option value="ssh">SSH</option>
+            <option value="vnc">VNC</option>
+          </select>
+        </label>
+        <label class="field"><span>显示名</span>
+          <input type="text" id="host-name" required maxlength="64" placeholder="例如 办公机 / 生产跳板" />
+        </label>
+        <label class="field"><span>地址</span>
+          <input type="text" id="host-host" required placeholder="例如 server.local 或 192.0.2.10" autocomplete="off" />
+        </label>
+        <label class="field"><span>端口</span>
+          <input type="number" id="host-port" required min="1" max="65535" value="3389" />
+        </label>
+        <label class="field"><span>用户名</span>
+          <input type="text" id="host-username" maxlength="64" autocomplete="off" />
+        </label>
+        <label class="field" id="host-engine-row"><span>RDP 引擎</span>
+          <select id="host-engine">
+            <option value="auto">跟随应用设置</option>
+            <option value="wasm">内建 wasm</option>
+            <option value="guacd">外部 guacd（回退）</option>
+          </select>
+        </label>
+        <label class="field"><span>分组</span>
+          <input type="text" id="host-group" maxlength="32" />
+        </label>
+        <label class="field"><span>标签（逗号分隔）</span>
+          <input type="text" id="host-tags" placeholder="prod, 办公" />
+        </label>
+        <label class="field"><span>备注</span>
+          <input type="text" id="host-notes" maxlength="500" />
+        </label>
+        <label class="checkbox"><input type="checkbox" id="host-favorite" /> 收藏（置顶）</label>
+
+        <fieldset class="field-group">
+          <legend>凭据</legend>
+          <p class="muted small">口令只保存到本地加密凭据库，主机清单里只保留引用。</p>
+          <div id="host-cred-row" class="cred-row">
+            <label class="field"><span>凭据类型</span>
+              <select id="host-cred-kind">
+                <option value="password">口令</option>
+                <option value="privateKey">私钥（OpenSSH 格式）</option>
+              </select>
+            </label>
+            <p class="muted small" id="host-cred-hint">口令会加密保存到本地凭据库，主机清单只保留引用。</p>
+            <label class="field" id="host-secret-row"><span>口令</span>
+              <input type="password" id="host-secret" autocomplete="off" placeholder="留空表示使用空口令账号" />
+            </label>
+            <label class="field" id="host-key-row" hidden><span>私钥内容</span>
+              <textarea id="host-key" rows="6" spellcheck="false" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"></textarea>
+            </label>
+            <label class="field" id="host-key-pass-row" hidden><span>私钥口令（可选）</span>
+              <input type="password" id="host-key-pass" autocomplete="off" />
+            </label>
+            <p class="muted small" id="host-cred-state"></p>
+          </div>
+        </fieldset>
+
+        <p id="host-form-error" class="error" role="alert" hidden></p>
+        <menu class="dialog-actions">
+          <button type="button" class="btn" id="btn-host-cancel">取消</button>
+          <button type="submit" class="btn btn-primary" id="btn-host-save">保存</button>
+        </menu>
+      </form>
+    </dialog>
+
+    <dialog id="dialog-settings" class="dialog">
+      <form method="dialog" id="form-settings" class="dialog-body">
+        <h2>应用设置</h2>
+        <label class="field"><span>RDP 默认引擎</span>
+          <select id="set-rdp-engine">
+            <option value="wasm">内建 wasm（页面内协议栈，无需外部进程）</option>
+            <option value="guacd">外部 guacd（回退）</option>
+          </select>
+        </label>
+        <p class="muted small">内建 wasm 是默认引擎：远程桌面协议跑在页面里，只由网关做 TCP/TLS 中转，换台机器装上就能用。
+          某台主机连不上时可单独把它切成 guacd。</p>
+        <p class="muted small">guacd 端点属于应用级配置，所有使用 guacd 引擎的 RDP 主机共用，不出现在主机清单里。它是回退引擎，默认指向本机 127.0.0.1:4822。</p>
+        <label class="field"><span>guacd 地址</span>
+          <input type="text" id="set-guacd-host" required autocomplete="off" />
+        </label>
+        <label class="field"><span>guacd 端口</span>
+          <input type="number" id="set-guacd-port" required min="1" max="65535" />
+        </label>
+        <label class="field"><span>RDP 初始宽度</span>
+          <input type="number" id="set-rdp-width" min="320" max="4096" />
+        </label>
+        <label class="field"><span>RDP 初始高度</span>
+          <input type="number" id="set-rdp-height" min="200" max="4096" />
+        </label>
+        <label class="field"><span>色彩深度</span>
+          <select id="set-rdp-depth">
+            <option value="16">16 位</option>
+            <option value="24">24 位</option>
+            <option value="32">32 位</option>
+          </select>
+        </label>
+        <label class="field"><span>分辨率自适应方式</span>
+          <select id="set-rdp-resize">
+            <option value="reconnect">reconnect（重连生效，推荐）</option>
+            <option value="display-update">display-update（不重连，xrdp 下无效）</option>
+          </select>
+        </label>
+        <fieldset class="field-group">
+          <legend>断线自动重连</legend>
+          <p class="muted small">退避间隔按倍数增长：基数 × 2^(n-1)，不超过上限；次数用完即停止并提示。</p>
+          <label class="field"><span>退避基数（毫秒）</span>
+            <input type="number" id="set-reconnect-base" min="200" max="60000" step="100" />
+          </label>
+          <label class="field"><span>退避上限（毫秒）</span>
+            <input type="number" id="set-reconnect-max" min="1000" max="600000" step="1000" />
+          </label>
+          <label class="field"><span>最大重试次数</span>
+            <input type="number" id="set-reconnect-attempts" min="1" max="20" />
+          </label>
+        </fieldset>
+        <fieldset class="field-group">
+          <legend>凭据库</legend>
+          <p class="muted small" id="vault-mode-line">凭据库：读取中…</p>
+          <p class="muted small">
+            凭据以 AES-256-GCM 加密保存，密钥是本机数据目录里的一个随机密钥文件，进程启动后自动可用，不需要任何密码。
+            能读到该数据目录的人就能解开这些凭据，请把目录权限当作凭据本身的保护边界。
+          </p>
+          <p class="warn-note small" id="vault-mode-warning" hidden></p>
+          <p class="muted small" id="vault-policy-status" role="status"></p>
+        </fieldset>
+        <fieldset class="field-group">
+          <legend>外观</legend>
+          <p class="muted small">默认跟随宿主主题；宿主未提供主题信号时跟随系统设置。终端与远程桌面画布始终使用深色底，保证可读性。</p>
+          <label class="field"><span>主题</span>
+            <select id="set-theme">
+              <option value="auto">跟随宿主</option>
+              <option value="dark">深色</option>
+              <option value="light">浅色</option>
+            </select>
+          </label>
+          <p class="muted small" id="set-theme-hint"></p>
+        </fieldset>
+        <p id="settings-error" class="error" role="alert" hidden></p>
+        <menu class="dialog-actions">
+          <button type="button" class="btn" id="btn-settings-cancel">取消</button>
+          <button type="submit" class="btn btn-primary">保存</button>
+        </menu>
+      </form>
+    </dialog>
+
+    <dialog id="dialog-import" class="dialog">
+      <form method="dialog" id="form-import" class="dialog-body">
+        <h2>导入主机</h2>
+        <p class="muted small">粘贴导出的 JSON。重复主机将跳过，不会覆盖现有收藏与分组；含口令字段的记录会被拒绝。</p>
+        <label class="field"><span>JSON</span>
+          <textarea id="import-json" rows="10" spellcheck="false"></textarea>
+        </label>
+        <p id="import-result" class="muted small" role="status"></p>
+        <menu class="dialog-actions">
+          <button type="button" class="btn" id="btn-import-cancel">取消</button>
+          <button type="submit" class="btn btn-primary">导入</button>
+        </menu>
+      </form>
+    </dialog>
+
+    <script type="module" src="/js/app.js"></script>
+  </body>
+</html>

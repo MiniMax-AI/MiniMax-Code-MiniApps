@@ -1,0 +1,40 @@
+{
+  "generatedAt": "2026-12-11T09:09:21.228Z",
+  "steps": [
+    {
+      "target": "miniapp/client/vendor/guacamole-common.min.js",
+      "status": "copied",
+      "bytes": 77240
+    },
+    {
+      "target": "miniapp/client/vendor/xterm.mjs",
+      "status": "copied",
+      "bytes": 345338
+    },
+    {
+      "target": "miniapp/client/vendor/xterm.css",
+      "status": "copied",
+      "bytes": 7862
+    },
+    {
+      "target": "miniapp/client/vendor/addon-fit.mjs",
+      "status": "copied",
+      "bytes": 2012
+    },
+    {
+      "target": "miniapp/client/vendor/LICENSE-xterm.txt",
+      "status": "copied",
+      "bytes": 1261
+    },
+    {
+      "target": "miniapp/node/vendor/ssh2.cjs",
+      "status": "bundled",
+      "bytes": 727389
+    },
+    {
+      "target": "miniapp/node/vendor/ssh2.cjs",
+      "status": "bundle-verified",
+      "reason": "require(ssh2.cjs).Client is a function"
+    }
+  ]
+}
