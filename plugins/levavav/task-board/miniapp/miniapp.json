@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "artifacts": {
+    "client": [
+      "./miniapp/client"
+    ],
+    "node": [
+      "./miniapp/node"
+    ]
+  },
+  "runtime": {
+    "kind": "process",
+    "entry": "./miniapp/node/server.mjs",
+    "lifecycle": "on-demand"
+  },
+  "surface": {
+    "path": "/dashboard",
+    "window": {
+      "width": 1080,
+      "height": 760,
+      "minWidth": 480,
+      "minHeight": 360,
+      "resizable": true
+    }
+  },
+  "mcpEndpoints": [
+    {
+      "server": "task-board",
+      "path": "/mcp/task-board"
+    }
+  ],
+  "fileHandlers": [
+    {
+      "id": "board",
+      "path": "/dashboard",
+      "extensions": [".task"]
+    }
+  ],
+  "engines": {
+    "mcode": ">=3.1.20"
+  }
+}
