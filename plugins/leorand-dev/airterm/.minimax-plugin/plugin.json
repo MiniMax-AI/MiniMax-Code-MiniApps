@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "name": "airterm",
+  "displayName": "AirTerm",
+  "version": "1.0.0",
+  "description": "AirTerm：在 Mini App 内管理 SSH、RDP 与 VNC 主机，一键连接并操作远程桌面与终端。",
+  "author": "Leorand-dev",
+  "icon": "icon.png",
+  "category": "Productivity",
+  "exampleQueries": [
+    "打开 AirTerm，连接到我的 RDP 主机。"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}

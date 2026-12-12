@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "AirTerm",
+    "description": "Keep SSH, RDP and VNC hosts in one list and connect from inside MiniMax Code: a full terminal, an in-page WASM RDP engine with a guacd fallback, VNC, and an Ask Agent button that explains what went wrong",
+    "credit": "[Leorand-dev](https://github.com/Leorand-dev)"
+  },
+  "zh-CN": {
+    "title": "AirTerm",
+    "description": "在一个列表里管理 SSH、RDP 与 VNC 主机，直接在 MiniMax Code 内连接：完整终端、页面内 WASM 的 RDP 引擎（可回退 guacd）、VNC，以及一键把报错交给 Agent 解释",
+    "credit": "[Leorand-dev](https://github.com/Leorand-dev)",
+    "readme": "README.zh-CN.md"
+  }
+}
