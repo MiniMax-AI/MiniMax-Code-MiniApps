@@ -17,6 +17,44 @@
       color: inherit;
     }
     mark.wb-hl:hover { background: color-mix(in srgb, #f59e0b 40%, transparent); }
+
+    /* Rich blocks the page can keep interactive without its own script. */
+    pre.wb-has-copy { position: relative; }
+    .wb-copy {
+      position: absolute; top: 6px; right: 6px;
+      border: 1px solid rgb(255 255 255 / 28%); background: rgb(0 0 0 / 28%); color: #fff;
+      border-radius: 6px; padding: 2px 8px; font: 11px/1.6 ui-sans-serif, sans-serif;
+      cursor: pointer; opacity: 0; transition: opacity .12s ease;
+    }
+    pre.wb-has-copy:hover .wb-copy, .wb-copy:focus-visible { opacity: 1; }
+    ul.checklist li { cursor: pointer; }
+    ul.checklist li.wb-done { color: var(--muted, #6b6a66); text-decoration: line-through; }
+    ul.checklist li.wb-done::before { background: var(--ok, #0f7a3d); border-color: var(--ok, #0f7a3d); }
+    .wb-check-count { color: var(--muted, #6b6a66); font-size: 12px; margin: 2px 0 10px; }
+    .wb-check-count.all { color: var(--ok, #0f7a3d); }
+    .flip-cards { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+    .flip {
+      perspective: 900px; cursor: pointer; min-height: 120px;
+      outline: none; border-radius: 10px;
+    }
+    .flip:focus-visible { box-shadow: 0 0 0 2px var(--accent, #0b6bcb); }
+    .flip .face {
+      position: relative; min-height: 120px; border-radius: 10px; padding: 12px 14px;
+      border: 1px solid var(--line, #0a0a0a14); background: var(--surface, #fff);
+      display: flex; flex-direction: column; gap: 6px; justify-content: center;
+      transition: transform .32s ease, opacity .32s ease;
+    }
+    .flip .back { display: none; }
+    .flip.wb-flipped .front { display: none; }
+    .flip.wb-flipped .back { display: flex; border-color: var(--accent, #0b6bcb); }
+    .flip .back { background: color-mix(in srgb, var(--accent, #0b6bcb) 7%, transparent); }
+    details.reveal {
+      border: 1px solid var(--line, #0a0a0a14); border-radius: 10px; padding: 8px 12px;
+      background: var(--surface, #fff); margin: 10px 0;
+    }
+    details.reveal > summary { cursor: pointer; font-weight: 600; color: var(--ink, #1c1b19); }
+    details.reveal[open] > summary { margin-bottom: 6px; }
+    @media print { .wb-copy, .wb-check-count { display: none !important; } }
   `;
   document.head.appendChild(style);
 
@@ -193,7 +231,22 @@
     return false;
   }
 
+  /** Take a <mark> back out of the page, keeping its text. */
+  function unwrapMark(mark) {
+    const parent = mark.parentNode;
+    if (!parent) return;
+    while (mark.firstChild) parent.insertBefore(mark.firstChild, mark);
+    parent.removeChild(mark);
+    parent.normalize();
+  }
+
   function applyHighlights() {
+    // The host pushes the list again after a delete without reloading the page,
+    // so a mark whose annotation is gone must go too.
+    const known = new Set((cfg.annotations || []).map((item) => item.id));
+    for (const mark of [...document.querySelectorAll('mark.wb-hl')]) {
+      if (!known.has(mark.dataset.wb)) unwrapMark(mark);
+    }
     for (const annotation of cfg.annotations || []) {
       if (document.querySelector(`mark.wb-hl[data-wb="${annotation.id}"]`)) continue;
       let done = false;
@@ -353,8 +406,213 @@
     parent.postMessage({ source, type: 'open', id: mark.dataset.wb }, '*');
   });
 
+  /* ---------------------------------------------------------- rich blocks */
+
+  /*
+   * Interactive blocks that need no author script: a copy button on every code
+   * block, tickable checklists, flip cards and native <details>. Their state is
+   * kept by the host, because this frame is an opaque origin (no localStorage).
+   */
+  const blockValues = {};
+  const pageKey = cfg.rel || '';
+
+  function reportBlock(key, value) {
+    blockValues[key] = value;
+    parent.postMessage({ source, type: 'blocks', values: { [key]: value } }, '*');
+  }
+
+  function forEachNode(list, fn) {
+    Array.prototype.forEach.call(list, fn);
+  }
+
+  function enhanceCopy() {
+    forEachNode(document.querySelectorAll('pre'), (pre) => {
+      if (pre.querySelector('.wb-copy')) return;
+      // Read before the button joins the <pre>: its own label must not be copied.
+      const code = pre.textContent || '';
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'wb-copy';
+      button.textContent = '复制';
+      button.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const done = () => {
+          button.textContent = '已复制';
+          window.setTimeout(() => {
+            button.textContent = '复制';
+          }, 1400);
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(code).then(done, () => undefined);
+          return;
+        }
+        const area = document.createElement('textarea');
+        area.value = code;
+        document.body.appendChild(area);
+        area.select();
+        try {
+          document.execCommand('copy');
+          done();
+        } catch {
+          /* clipboard refused; leave the button as it was */
+        }
+        area.remove();
+      });
+      pre.classList.add('wb-has-copy');
+      pre.appendChild(button);
+    });
+  }
+
+  let blockSeq = 0;
+
+  function enhanceChecklists() {
+    forEachNode(document.querySelectorAll('ul.checklist'), (list) => {
+      const items = Array.prototype.slice
+        .call(list.children)
+        .filter((node) => node.tagName === 'LI');
+      if (!items.length || list.dataset.wbBlock) return;
+      blockSeq += 1;
+      const key = `wb:${pageKey}#check${blockSeq}`;
+      list.dataset.wbBlock = key;
+      list.dataset.wbKind = 'check';
+      const count = document.createElement('div');
+      count.className = 'wb-check-count';
+      if (list.parentNode) list.parentNode.insertBefore(count, list.nextSibling);
+      list.wbPaint = () => {
+        const on = items.filter((node) => node.classList.contains('wb-done')).length;
+        count.textContent = `${on}/${items.length} 完成`;
+        count.classList.toggle('all', on === items.length);
+      };
+      items.forEach((item) => {
+        item.addEventListener('click', () => {
+          item.classList.toggle('wb-done');
+          list.wbPaint();
+          reportBlock(
+            key,
+            items.map((node) => node.classList.contains('wb-done')),
+          );
+        });
+      });
+      list.wbPaint();
+    });
+  }
+
+  function enhanceFlips() {
+    forEachNode(document.querySelectorAll('.flip-cards .flip'), (card) => {
+      if (card.dataset.wbBlock) return;
+      blockSeq += 1;
+      const key = `wb:${pageKey}#flip${blockSeq}`;
+      card.dataset.wbBlock = key;
+      card.dataset.wbKind = 'flip';
+      card.setAttribute('role', 'button');
+      card.setAttribute('tabindex', '0');
+      const flip = () => {
+        card.classList.toggle('wb-flipped');
+        reportBlock(key, card.classList.contains('wb-flipped'));
+      };
+      card.addEventListener('click', flip);
+      card.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        flip();
+      });
+    });
+  }
+
+  function enhanceBlocks() {
+    enhanceCopy();
+    enhanceChecklists();
+    enhanceFlips();
+  }
+
+  function applyBlockState(values) {
+    for (const [key, value] of Object.entries(values || {})) blockValues[key] = value;
+    forEachNode(document.querySelectorAll('[data-wb-block]'), (node) => {
+      const value = blockValues[node.dataset.wbBlock];
+      if (value === undefined) return;
+      if (node.dataset.wbKind === 'check' && Array.isArray(value)) {
+        forEachNode(node.children, (item, index) => {
+          if (item.tagName !== 'LI') return;
+          item.classList.toggle('wb-done', Boolean(value[index]));
+        });
+        if (node.wbPaint) node.wbPaint();
+        return;
+      }
+      if (node.dataset.wbKind === 'flip') node.classList.toggle('wb-flipped', Boolean(value));
+    });
+  }
+
+  /*
+   * Quiz answers are drawn by the lesson's own script; the shared palette marks
+   * the chosen option .right or .wrong, which is enough to count practice here.
+   */
+  const answeredQuizzes = new WeakSet();
+
+  document.addEventListener('click', (event) => {
+    const button = event.target && event.target.closest ? event.target.closest('.quiz button') : null;
+    if (!button) return;
+    const quiz = button.closest('.quiz') || button;
+    // Let the page's own handler run first.
+    window.setTimeout(() => {
+      // One count per 练习: clicking the chosen option again (or a second option
+      // after answering) must not turn one question into two.
+      if (answeredQuizzes.has(quiz)) return;
+      const ok = button.classList.contains('right');
+      const bad = button.classList.contains('wrong');
+      if (!ok && !bad) return;
+      answeredQuizzes.add(quiz);
+      parent.postMessage({ source, type: 'practice', rel: pageKey, ok }, '*');
+    }, 0);
+  });
+
+  /* ------------------------------------------------------------ read place */
+
+  let scrollTimer = 0;
+  let userTookOver = false;
+
+  for (const event of ['wheel', 'touchstart', 'keydown']) {
+    document.addEventListener(event, () => {
+      userTookOver = true;
+    }, { passive: true, once: true });
+  }
+
+  document.addEventListener(
+    'scroll',
+    () => {
+      if (scrollTimer) return;
+      scrollTimer = window.setTimeout(() => {
+        scrollTimer = 0;
+        parent.postMessage(
+          {
+            source,
+            type: 'scroll',
+            rel: pageKey,
+            y: Math.round(window.scrollY || document.documentElement.scrollTop || 0),
+          },
+          '*',
+        );
+      }, 320);
+    },
+    { passive: true },
+  );
+
+  function restoreScroll(target) {
+    const y = Math.max(0, Math.round(Number(target) || 0));
+    if (!y) return;
+    const apply = () => {
+      if (userTookOver) return;
+      window.scrollTo(0, y);
+    };
+    apply();
+    window.requestAnimationFrame(apply);
+    // Images and the host font scale can still move the page after load.
+    window.setTimeout(apply, 260);
+  }
+
   /* ------------------------------------------------------------- lifecycle */
 
+  enhanceBlocks();
   parent.postMessage({ source, type: 'ready', rel: cfg.rel || '' }, '*');
 
   /* ------------------------------------------------------------- theme sync */
@@ -387,6 +645,19 @@
     if (!data || data.source !== 'host') return;
     if (data.type === 'theme') {
       applyHostTheme(data.theme);
+      return;
+    }
+    if (data.type === 'annotations' && Array.isArray(data.items)) {
+      cfg.annotations = data.items;
+      applyHighlights();
+      return;
+    }
+    if (data.type === 'scroll') {
+      restoreScroll(data.y);
+      return;
+    }
+    if (data.type === 'blocks') {
+      applyBlockState(data.values);
       return;
     }
     if (data.type === 'font') {

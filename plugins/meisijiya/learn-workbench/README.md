@@ -8,7 +8,8 @@ The page is in Chinese, like the learning method it follows (Matt Pocock's teach
 
 - **Setup**: a setup conversation interviews you and writes `MISSION.md`, `RESOURCES.md`, `GLOSSARY.md` and `NOTES.md` into the folder you chose.
 - **Curriculum**: the main conversation writes a 3–6 module curriculum into `.workbench/curriculum.json` plus a human-readable `CURRICULUM.md`. Regenerating it keeps existing lesson titles, claimed files and statuses.
-- **Lessons**: each lesson has a branch conversation that writes one self-contained HTML lesson into `lessons/`. Every lesson is required to stand alone: when it needs earlier knowledge, it recaps it in one or two sentences and links back.
+- **Lessons**: each lesson has a branch conversation that writes one self-contained HTML lesson into `lessons/`. Every lesson is required to stand alone: when it needs earlier knowledge, it recaps it in one or two sentences and links back. A follow-up turn answers questions and leaves the file alone until you point out a mistake or ask for a change; a full rewrite stays behind the regenerate button.
+- **Handoffs**: when a lesson deliberately stops short, it leaves a `待第 N 课` learning record; lesson N reads it when it starts, or after 「新开追问」 when that lesson already exists.
 - **Annotations and notes**: select text in a lesson to annotate it; a note conversation distils chosen lessons and annotations into Markdown under `notes/`.
 - **Code links**: a file link inside a lesson (`main.py:608`, `main.py:46–48`) opens a floating code panel at that line, without leaving the app.
 - **Workspace management**: create or import learning folders, regenerate a lesson, clean generated artifacts, and switch models.

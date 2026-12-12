@@ -47,6 +47,8 @@
     TARGET_NOT_EMPTY: '目标文件夹不是空的，换一个名字或目录。',
     NOT_A_WORKSPACE: '这个目录里没有学习工作台（缺少 .workbench/workspace.json）。',
     SETUP_REQUIRED: '先完成前置配置，再生成课纲。',
+    NOTHING_TO_UNDO: '这个会话里还没有你的提问，没得撤。',
+    SEED_TURN: '这是这一课的开场记录，撤不了；要重做这一课，用课程页的「重新生成」。',
     PARENT_NOT_FOUND: '目录不存在。',
     HOME_NOT_ALLOWED: '别把工作台建在用户主目录，请选一个具体项目文件夹。',
     DRIVE_ROOT_NOT_ALLOWED: '别把工作台建在磁盘根目录，请选一个项目文件夹。',
@@ -255,6 +257,7 @@
     layout: null,
     toolsSig: '',
     centerSig: '',
+    bodySig: '',
     railSig: '',
     topSig: '',
     snapKey: '',
@@ -270,6 +273,7 @@
   function setSnapshot(next) {
     S.snap = next;
     S.snapKey = next ? JSON.stringify(next) : '';
+    if (next && next.workspace) syncPageStores(next.workspace.resetAt);
   }
 
   const lessonsOf = () =>
@@ -429,6 +433,7 @@
     S.sessionId = null;
     S.noteId = null;
     S.centerSig = '';
+    S.bodySig = '';
     S.railSig = '';
     try {
       setSnapshot(await api(`/api/ws/${encodeURIComponent(id)}`));
@@ -540,6 +545,79 @@
       frame.contentWindow.postMessage({ source: 'host', type: 'font', scale }, '*');
     } catch {
       /* The frame may be navigating; the load handler sends it again. */
+    }
+  }
+
+  /**
+   * Reading state the page cannot keep for itself: the frame is a sandboxed
+   * opaque origin, so localStorage there throws. The host stores it instead,
+   * keyed by workspace and page.
+   */
+  function readPageStore(name) {
+    try {
+      const raw = JSON.parse(localStorage.getItem(`wb.${name}.${S.wsId}`) || '{}');
+      return raw && typeof raw === 'object' ? raw : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function writePageStore(name, map) {
+    try {
+      localStorage.setItem(`wb.${name}.${S.wsId}`, JSON.stringify(map));
+    } catch {
+      /* quota or a private-mode refusal: reading position is best effort */
+    }
+  }
+
+  /**
+   * 重置/重写删掉课程文件后，按页面路径存的滚动、练习、折叠状态就过期了：
+   * 同名课程再次生成会命中旧值。服务端用 resetAt 标记一次重置，这里跟着清掉。
+   */
+  function syncPageStores(resetAt) {
+    if (!S.wsId) return;
+    const seenKey = `wb.resetAt.${S.wsId}`;
+    const seen = Number(localStorage.getItem(seenKey)) || 0;
+    const next = Number(resetAt) || 0;
+    if (!next || next === seen) return;
+    for (const name of ['scroll', 'blocks', 'practice']) {
+      localStorage.removeItem(`wb.${name}.${S.wsId}`);
+    }
+    localStorage.setItem(seenKey, String(next));
+  }
+
+  function restorePageState(rel) {
+    const frame = $('#lesson-frame');
+    if (!frame || !frame.contentWindow) return;
+    const key = rel || '';
+    try {
+      frame.contentWindow.postMessage(
+        { source: 'host', type: 'scroll', y: readPageStore('scroll')[key] || 0 },
+        '*',
+      );
+      frame.contentWindow.postMessage(
+        { source: 'host', type: 'blocks', values: readPageStore('blocks') },
+        '*',
+      );
+    } catch {
+      /* the frame may be navigating; the next ready message retries */
+    }
+  }
+
+  /** Send the annotations to the open lesson so a new highlight lands in place. */
+  function pushAnnotations() {
+    const frame = $('#lesson-frame');
+    const lesson = currentLesson();
+    if (!frame || !frame.contentWindow || !lesson) return;
+    const items = annotationsOf(lesson.id).map((item) => ({
+      id: item.id,
+      quote: item.quote,
+      note: item.note,
+    }));
+    try {
+      frame.contentWindow.postMessage({ source: 'host', type: 'annotations', items }, '*');
+    } catch {
+      /* the frame may be navigating */
     }
   }
 
@@ -697,6 +775,7 @@
               <div class="row">
                 <div class="tools" id="talk-tools"></div>
                 <div class="actions">
+                  <button type="button" class="btn ghost sm icon hidden" id="talk-undo" data-act="undo-turn" title="撤回上一轮对话" aria-label="撤回上一轮对话">${icon('left')}</button>
                   <button type="button" class="btn ghost sm icon hidden" id="talk-stop" data-act="cancel-turn" title="暂停这一轮（之后可继续）" aria-label="暂停这一轮">${icon('pause')}</button>
                   <button type="submit" class="send" id="talk-send" aria-label="发送" title="发送（Enter）">${icon('send')}</button>
                 </div>
@@ -705,6 +784,15 @@
           </form>
         </aside>
       </div>`;
+  }
+
+  /** What the reader answered inside the lesson page, counted per page. */
+  function practiceChip(lesson) {
+    if (!lesson || !lesson.file) return '';
+    const stats = readPageStore('practice')[lesson.file];
+    if (!stats || !(stats.right || stats.wrong)) return '';
+    const total = stats.right + stats.wrong;
+    return `<span class="chip ok" title="这一课在页面里做过的检索练习">练习 ${stats.right}/${total} 对</span>`;
   }
 
   function renderShell(force) {
@@ -720,6 +808,9 @@
       return;
     }
     host.innerHTML = shellHtml();
+    // Fresh elements: the cached signatures describe the old DOM.
+    S.centerSig = '';
+    S.bodySig = '';
     bindComposer();
     applyLayout();
     bindResizers();
@@ -881,19 +972,40 @@
     return JSON.stringify([S.snapKey, S.center, S.lessonId, S.tab, S.noteId]);
   }
 
+  /**
+   * The lesson body is an iframe running its own page. A snapshot change (a new
+   * annotation, a talk event) must not rebuild it: reloading drops the reading
+   * position and whatever practice state the page holds.
+   */
+  function centerBodySignature() {
+    if (S.center !== 'lesson' || S.tab !== 'lesson') return centerSignature();
+    const lesson = currentLesson();
+    return JSON.stringify([
+      S.wsId,
+      lesson ? lesson.id : '',
+      lesson ? lesson.file : '',
+      lesson ? lesson.status : '',
+      lesson && lessonHasFile(lesson) ? S.snap.curriculum.updatedAt : 0,
+    ]);
+  }
+
   function updateCenter() {
     const head = $('#center-head');
     const body = $('#center-body');
     if (!head || !body || !S.snap) return;
     const sig = centerSignature();
-    if (sig === S.centerSig) return;
+    const bodySig = centerBodySignature();
+    if (sig === S.centerSig && bodySig === S.bodySig) return;
     S.centerSig = sig;
+    const rebuild = bodySig !== S.bodySig;
+    S.bodySig = bodySig;
     body.classList.toggle('flush', S.center === 'lesson' && lessonHasFile(currentLesson()));
 
     if (S.center === 'overview') {
       head.innerHTML = `<div class="row1"><h2>概览</h2><div class="grow"></div>
         <button class="btn sm" data-act="show-rules">${icon('book')}教学规则</button></div>
         <div class="objective">使命、课纲与资源都在这个目录里，随时可以改。</div>`;
+      if (!rebuild) return;
       body.innerHTML = overviewHtml();
       const teacherPick = $('#teacher-select', body);
       if (teacherPick) {
@@ -906,6 +1018,7 @@
       head.innerHTML = `<div class="row1"><h2>笔记</h2><div class="grow"></div>
         <button class="btn sm primary" data-act="open-notes-picker">${icon('plus')}提炼笔记</button></div>
         <div class="objective">按你选的课程范围，结合课程内容与批注，交给她在独立会话里完成。</div>`;
+      if (!rebuild) return;
       body.innerHTML = S.center === 'note' ? noteHtml() : notesHtml();
       if (S.center === 'note') bindNoteTags(body);
       return;
@@ -914,6 +1027,7 @@
     const lesson = currentLesson();
     if (!lesson) {
       head.innerHTML = `<div class="row1"><h2>课程</h2></div>`;
+      if (!rebuild) return;
       body.innerHTML = `<div class="empty">${icon('book')}<h3>还没有课程</h3><div>先在概览里生成课纲。</div>
         <div class="actions"><button class="btn" data-act="open-overview">去概览</button></div></div>`;
       return;
@@ -927,6 +1041,7 @@
           lesson.status === 'done' ? '已完成' : lesson.status === 'active' ? '进行中' : '未开始'
         }</span>
         <span class="subtle" style="font-size:11.5px">约 ${lesson.minutes} 分钟</span>
+        ${practiceChip(lesson)}
         <div class="grow"></div>
         <div class="font-wrap">
           <button type="button" class="btn sm ghost font-btn" id="font-toggle" data-act="toggle-font-menu" title="课程字号" aria-expanded="${S.fontMenu}">Aa</button>
@@ -949,12 +1064,14 @@
 
     if (S.tab === 'anno') {
       body.classList.remove('flush');
+      if (!rebuild) return;
       body.innerHTML = annotationPaneHtml(lesson);
       return;
     }
 
     if (!lessonHasFile(lesson)) {
       body.classList.remove('flush');
+      if (!rebuild) return;
       body.innerHTML = `<div class="empty">${icon('spark')}<h3>这一课还没有生成</h3>
         <div>打开这一课不会自动开写。点下面的按钮，课程分支会话才会读使命、课纲和前几课的学习记录，再写这节课的 HTML。</div>
         <div class="actions">
@@ -964,6 +1081,7 @@
       return;
     }
 
+    if (!rebuild) return;
     body.innerHTML = `<div class="frame-wrap"><iframe id="lesson-frame" sandbox="allow-scripts allow-popups allow-modals" title="${esc(
       lesson.title,
     )}"></iframe></div>`;
@@ -1088,7 +1206,7 @@
                     `<div class="list-row"><div>${icon('check')}</div><div><div class="t">${esc(record.title)}</div><div class="m">${esc(record.rel)}</div></div></div>`,
                 )
                 .join('')
-            : `<div class="hint-line">还没有学习记录。老师说清一个概念、你做出一次正确判断之后，才会写一条。</div>`
+            : `<div class="hint-line">还没有学习记录。在右侧对话里把自己的答案讲出来、或被纠正一次，课程会话就会记一条；只说「懂了」不算。</div>`
         }
       </div>
 
@@ -1454,6 +1572,20 @@
       send.setAttribute('aria-label', send.title);
     }
     $('#talk-stop').classList.toggle('hidden', !running);
+    // Undo needs an idle session whose last question is the user's own; the
+    // opening seed turn is the app's, and removing it strands the session.
+    const lastUser =
+      [...(session?.messages || [])].reverse().find((message) => message.role === 'user') || null;
+    const undoable = Boolean(
+      session &&
+        !session.running &&
+        !notStarted &&
+        !hasPending &&
+        !S.sending &&
+        lastUser &&
+        lastUser.kind !== 'seed',
+    );
+    $('#talk-undo').classList.toggle('hidden', !undoable);
 
     if (!session) {
       body.innerHTML = `<div class="empty" style="margin:30px auto">${icon('chat')}<h3>正在建立会话</h3><div>稍等一下。</div></div>`;
@@ -1463,6 +1595,7 @@
     const stick = body.scrollHeight - body.scrollTop - body.clientHeight < 90;
     const hadPending = Boolean(body.querySelector('.card-interact'));
     renderTalkBody(body, session);
+    bindQuestionCard(body);
     if (hadPending !== Boolean(body.querySelector('.card-interact')) && body.querySelector('.card-interact')) {
       const card = body.querySelector('.card-interact');
       if (card) {
@@ -1472,6 +1605,27 @@
       }
     }
     if (stick) body.scrollTop = body.scrollHeight;
+  }
+
+  /** 选项与「其他」输入框互斥：点选项就清空输入，写输入就取消选择。 */
+  function bindQuestionCard(root) {
+    const card = root.querySelector('.card-interact');
+    if (!card) return;
+    card.addEventListener('change', (event) => {
+      const input = event.target;
+      if (!input || !input.matches || !input.matches('input[data-step]') || !input.checked) return;
+      const other = card.querySelector(`input[data-other="${cssEscape(input.dataset.step)}"]`);
+      if (other) other.value = '';
+    });
+    card.addEventListener('input', (event) => {
+      const field = event.target;
+      if (!field || !field.matches || !field.matches('input[data-other]') || !field.value.trim()) return;
+      card
+        .querySelectorAll(`input[data-step="${cssEscape(field.dataset.other)}"]`)
+        .forEach((node) => {
+          node.checked = false;
+        });
+    });
   }
 
   function renderTalkBody(body, session) {
@@ -1785,11 +1939,13 @@
       const inputs = $$(`[data-step="${cssEscape(step.id)}"]`, body).filter((node) => node.checked);
       const other = $(`[data-other="${cssEscape(step.id)}"]`, body);
       const otherText = other && other.value.trim();
+      const otherOnly = Boolean(otherText) && !skip;
       return {
         stepId: step.id,
-        selectedOptionIds: skip ? [] : inputs.map((node) => node.value),
-        selectedOther: Boolean(otherText),
-        otherText: otherText || undefined,
+        // 选项和自由输入互斥：一步同时带两者会被宿主判成 INVALID_ARGUMENTS。
+        selectedOptionIds: skip || otherOnly ? [] : inputs.map((node) => node.value),
+        selectedOther: otherOnly,
+        otherText: otherOnly ? otherText : undefined,
         skipped: Boolean(skip),
       };
     });
@@ -1833,6 +1989,51 @@
         { method: 'POST', body: {} },
       );
       toast('已请求暂停这一轮，稍后可点「继续」');
+    } catch (error) {
+      toast(errorText(error), 'error');
+    }
+  }
+
+  async function openUndoTurn() {
+    const session = currentSession();
+    if (!session || session.running) return;
+    const messages = Array.isArray(session.messages) ? session.messages : [];
+    let last = null;
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+      if (messages[index].role === 'user') {
+        last = messages[index];
+        break;
+      }
+    }
+    if (!last) {
+      toast('这一轮没有可撤回的提问');
+      return;
+    }
+    if (last.kind === 'seed') {
+      toast(ERROR_TEXT.SEED_TURN, 'error');
+      return;
+    }
+    openModal({
+      title: '撤回上一轮',
+      body: `<div>撤回这一轮之后，老师会当作没收到过它，后面的对话也一起清掉：</div>
+        <div class="quote-box">${esc(String(last.text || '').slice(0, 400))}</div>
+        <div class="hint-line">只撤会话记录，不还原已经写下的文件；要还原这一课的内容，点课程页的「重新生成」。</div>`,
+      footer: `<div class="left"><button class="btn ghost" data-act="close-modal">取消</button></div>
+        <button class="btn danger" data-act="undo-turn-confirm">撤回这一轮</button>`,
+    });
+  }
+
+  async function undoTurn() {
+    closeModal();
+    if (!S.sessionId) return;
+    try {
+      const result = await api(
+        `/api/ws/${encodeURIComponent(S.wsId)}/sessions/${encodeURIComponent(S.sessionId)}/undo`,
+        { method: 'POST', body: {} },
+      );
+      await loadTranscript(S.sessionId);
+      updateTalk();
+      toast(`已撤回上一轮（${result.removed || 0} 条消息）`);
     } catch (error) {
       toast(errorText(error), 'error');
     }
@@ -1886,14 +2087,39 @@
       await openSetupSession();
       return;
     }
+    // A rewrite is a new start; an adjustment keeps every course that survives
+    // by title. The choice is the user's, so ask it before anything is destroyed.
+    if (!lessonsOf().length) {
+      await startCurriculumTurn(false);
+      return;
+    }
+    openModal({
+      title: '重新生成课纲',
+      body: `<div>主会话会先读使命，再决定课纲怎么写。两种做法的区别在旧的课程要不要保留：</div>
+        <div class="hint-line" style="margin-top:8px">
+          <b>重写</b>：清掉旧课程文件、学习记录、批注和课程会话，从第 1 课重新开始。<br />
+          <b>微调</b>：只改课纲，标题没变的课程连同进度一起保留。
+        </div>`,
+      footer: `<div class="left"><button class="btn ghost" data-act="close-modal">取消</button></div>
+        <button class="btn" data-act="curriculum-adjust">只微调课纲</button>
+        <button class="btn primary" data-act="curriculum-rewrite">重写并重置课程</button>`,
+    });
+  }
+
+  async function startCurriculumTurn(restart) {
+    closeModal();
     try {
       const result = await api(`/api/ws/${encodeURIComponent(S.wsId)}/curriculum`, {
         method: 'POST',
-        body: {},
+        body: { restart },
       });
       setTalkOpen(true);
       if (result && result.sessionId) await openSession(result.sessionId);
-      toast('主会话正在写课纲，完成后课纲会自动出现');
+      toast(
+        restart
+          ? '主会话正在重写课纲；完成后课程、记录与批注会一起重置'
+          : '主会话正在写课纲，完成后课纲会自动出现',
+      );
     } catch (error) {
       if (error && error.code === 'SETUP_REQUIRED') {
         toast('先完成前置配置，再生成课纲');
@@ -1914,6 +2140,13 @@
     const bootEntry = ((S.boot && S.boot.workspaces) || []).find((workspace) => workspace.id === S.wsId);
     if (bootEntry && bootEntry.name !== S.snap.workspace.name) bootEntry.name = S.snap.workspace.name;
     if (S.lessonId && !findLesson(S.lessonId)) S.lessonId = pickLesson();
+    // A 重写 drops the old lesson sessions. The pane must not keep showing a
+    // transcript that no longer exists: follow the lesson to its new session.
+    if (S.sessionId && !S.snap.sessions.some((session) => session.id === S.sessionId)) {
+      const lesson = currentLesson();
+      S.sessionId = null;
+      if (lesson && lesson.sessionId) void openSession(lesson.sessionId);
+    }
     if ((S.center === 'note' || S.center === 'notes') && !S.snap.notes.length) S.center = 'overview';
     if (S.center === 'note' && S.noteId && !S.snap.notes.some((note) => note.id === S.noteId)) {
       S.center = 'notes';
@@ -2568,6 +2801,7 @@
                         : `<button class="btn sm" data-act="manage-open" data-id="${esc(workspace.id)}">打开</button>`
                     }
                     <button class="btn sm" data-act="manage-clean" data-id="${esc(workspace.id)}">清理</button>
+                    <button class="btn sm ghost" data-act="manage-reset" data-id="${esc(workspace.id)}">重置</button>
                     <button class="btn sm ghost danger" data-act="manage-remove" data-id="${esc(workspace.id)}">移除</button>
                   </div>`,
                 )
@@ -2625,6 +2859,85 @@
         await refreshSnapshot();
       }
       openManage('list');
+    } catch (error) {
+      if (button) {
+        button.disabled = false;
+        button.textContent = label;
+      }
+      toast(errorText(error), 'error');
+    }
+  }
+
+  function fmtSize(bytes) {
+    const n = Number(bytes) || 0;
+    if (n < 1024) return `${n} B`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+    return `${(n / 1024 / 1024).toFixed(1)} MB`;
+  }
+
+  /**
+   * 重置 is destructive, so it opens on a dry run: the server answers with the
+   * exact paths it would delete, and only the button inside this dialog deletes.
+   */
+  async function openResetWorkspace(id) {
+    const workspace = ((S.boot && S.boot.workspaces) || []).find((item) => item.id === id);
+    if (!workspace) return;
+    let preview = null;
+    try {
+      preview = await api(`/api/ws/${encodeURIComponent(id)}/reset`, {
+        method: 'POST',
+        body: { dryRun: true },
+      });
+    } catch (error) {
+      toast(errorText(error), 'error');
+      return;
+    }
+    const rows = (preview && preview.paths) || [];
+    const files = rows.reduce((sum, row) => sum + (row.files || 0), 0);
+    const bytes = rows.reduce((sum, row) => sum + (row.bytes || 0), 0);
+    openModal({
+      title: '重置工作台 · 预演',
+      wide: true,
+      body: `<div>「${esc(workspace.name)}」一旦重置就无法撤销。下面就是执行时会删掉的全部路径，没有列出的文件不会被碰：</div>
+        <div class="hint-line">共 ${rows.length} 项 · ${files} 个文件 · ${fmtSize(bytes)}</div>
+        <div class="stack" style="gap:4px;max-height:320px;overflow:auto">
+          ${
+            rows.length
+              ? rows
+                  .map(
+                    (row) => `<div class="list-row"><div>${row.kind === 'dir' ? icon('folder') : icon('note')}</div>
+                    <div><div class="t mono">${esc(row.rel)}</div>
+                    <div class="m">${
+                      row.kind === 'dir'
+                        ? `目录 · ${row.files} 个文件 · ${fmtSize(row.bytes)}`
+                        : `文件 · ${fmtSize(row.bytes)}`
+                    }</div></div></div>`,
+                  )
+                  .join('')
+              : '<div class="hint-line">没有可删的产物，只重置会话指针。</div>'
+          }
+        </div>
+        <div class="hint-line" style="margin-top:8px">会保留：${esc('notes/')} 提炼笔记、${esc(
+          'assets/course.css',
+        )}、老师风格、这个工作台本身。确认后回到前置配置。</div>`,
+      footer: `<div class="left"><button class="btn ghost" data-act="close-modal">取消</button></div>
+        <button class="btn danger" data-act="manage-reset-confirm" data-id="${esc(id)}">确认删除这 ${rows.length} 项并重置</button>`,
+    });
+  }
+
+  async function doResetWorkspace(id) {
+    const button = $('[data-act="manage-reset-confirm"]');
+    const label = button ? button.textContent : '';
+    if (button) {
+      button.disabled = true;
+      button.textContent = '重置中…';
+    }
+    try {
+      await api(`/api/ws/${encodeURIComponent(id)}/reset`, { method: 'POST', body: {} });
+      S.boot = await api('/api/bootstrap');
+      closeModal();
+      toast('工作台已重置，接着走一遍前置配置');
+      await openWorkspace(id);
     } catch (error) {
       if (button) {
         button.disabled = false;
@@ -2710,9 +3023,11 @@
       });
       closeModal();
       await refreshSnapshot();
-      S.tab = 'anno';
+      // Stay on the lesson. Jumping to the annotation tab would send the reader
+      // hunting for the sentence they just marked.
       S.centerSig = '';
       updateCenter();
+      pushAnnotations();
       toast('已保存批注');
     } catch (error) {
       toast(errorText(error), 'error');
@@ -2738,6 +3053,9 @@
       await refreshSnapshot();
       S.centerSig = '';
       updateCenter();
+      // The page is not reloaded for an annotation change, so the highlight has
+      // to be removed in place; the bridge drops marks the new list lacks.
+      pushAnnotations();
     } catch (error) {
       toast(errorText(error), 'error');
     }
@@ -3158,6 +3476,25 @@
         '*',
       );
       applyFontScale();
+      restorePageState(data.rel);
+    }
+    if (data.type === 'scroll' && typeof data.y === 'number') {
+      const map = readPageStore('scroll');
+      map[data.rel || ''] = data.y;
+      writePageStore('scroll', map);
+    }
+    if (data.type === 'blocks' && data.values && typeof data.values === 'object') {
+      writePageStore('blocks', { ...readPageStore('blocks'), ...data.values });
+    }
+    if (data.type === 'practice' && data.rel) {
+      const map = readPageStore('practice');
+      const entry = map[data.rel] || { right: 0, wrong: 0 };
+      entry[data.ok ? 'right' : 'wrong'] += 1;
+      map[data.rel] = entry;
+      writePageStore('practice', map);
+      // Head only: the lesson page must keep its scroll and quiz state.
+      S.centerSig = '';
+      updateCenter();
     }
   });
 
@@ -3282,6 +3619,10 @@
     },
     'start-main': () => void openMain({ seed: true }),
     'generate-curriculum': () => void generateCurriculum(),
+    'curriculum-adjust': () => void startCurriculumTurn(false),
+    'curriculum-rewrite': () => void startCurriculumTurn(true),
+    'manage-reset': (node) => openResetWorkspace(node.dataset.id),
+    'manage-reset-confirm': (node) => void doResetWorkspace(node.dataset.id),
     'teacher-new': () => teacherEditor(null),
     'teacher-edit': () => teacherEditor(activeTeacher()),
     'teacher-delete': () => confirmTeacherDelete(),
@@ -3317,6 +3658,8 @@
     'permission-deny': (node) => void replyPermission(node.dataset.request, 'deny'),
     'answer-question': () => void submitAnswers(false),
     'skip-question': () => void submitAnswers(true),
+    'undo-turn': () => void openUndoTurn(),
+    'undo-turn-confirm': () => void undoTurn(),
     'cancel-turn': () => void cancelTurn(),
     'open-notes-picker': () => openNotesPicker(),
     'start-note': () => void startNote(),
