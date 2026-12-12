@@ -1,0 +1,12 @@
+{
+  "en": {
+    "title": "WOW Forever Addon Studio",
+    "description": "Browse the addons installed in your World of Warcraft client, report a bug or an improvement with screenshots, and let the Agent edit the addon files with a backup and one-click revert.",
+    "credit": "[Mustac](https://github.com/Mustac)"
+  },
+  "zh-CN": {
+    "title": "WOW 永恒怀旧服插件工作室",
+    "description": "浏览已安装的魔兽世界插件，提交带截图的缺陷与改进需求，由 Agent 直接修改插件文件，并支持自动备份与一键回滚。",
+    "credit": "[Mustac](https://github.com/Mustac)"
+  }
+}

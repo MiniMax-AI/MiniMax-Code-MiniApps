@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "name": "miniapp-df78494c-9de2-4df4-b9cc-8d38539ed618",
+  "displayName": "WOW Forever Addon Studio",
+  "version": "1.0.0",
+  "description": "Browse the addons installed in your World of Warcraft client, report a bug or an improvement with screenshots, and let the Agent edit the addon files with a backup and one-click revert.",
+  "author": "Mustac",
+  "icon": "icon.png",
+  "category": "Other",
+  "exampleQueries": [
+    "Open my WoW addon list.",
+    "Show me the addons I have installed."
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}

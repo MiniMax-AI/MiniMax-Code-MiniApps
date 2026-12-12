@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en" data-theme="system">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>WOW Forever Addon Studio</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <svg class="crest" viewBox="0 0 32 36" aria-hidden="true" focusable="false">
+          <defs>
+            <linearGradient id="crestFill" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#3c3c4c" />
+              <stop offset="1" stop-color="#17171f" />
+            </linearGradient>
+          </defs>
+          <path d="M16 1.5 30 6.2v11.4c0 8.8-5.9 13.6-14 16.9-8.1-3.3-14-8.1-14-16.9V6.2z" fill="url(#crestFill)" stroke="#8a6f33" stroke-width="1.4" />
+          <path d="M16 4.6 27 8.3v9.1c0 6.9-4.4 10.8-11 13.6-6.6-2.8-11-6.7-11-13.6V8.3z" fill="none" stroke="#e3c16f" stroke-opacity=".45" stroke-width=".9" />
+          <path d="M12.4 10.6h7.2l-1.5 2.6h-1.9v9.6h-1.4v-9.6h-1z" fill="#f0dba6" />
+        </svg>
+        <div class="brand-text">
+          <h1>WOW Forever Addon Studio</h1>
+          <p class="brand-sub" id="brandSub">Looking for your World of Warcraft installation…</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <label class="sr-only" for="flavorSelect">Game client</label>
+        <select id="flavorSelect" class="select"></select>
+        <button type="button" class="btn" id="rescanBtn">Rescan</button>
+        <button type="button" class="btn" id="themeBtn" aria-label="Switch colour theme">Theme</button>
+      </div>
+    </header>
+
+    <div class="layout">
+      <nav class="sidebar" aria-label="Installed addons">
+        <div class="sidebar-tools">
+          <div class="search-wrap">
+            <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+              <circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.6" />
+              <path d="M10.5 10.5 14 14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+            </svg>
+            <input id="searchInput" type="search" placeholder="Search addons" aria-label="Search installed addons" autocomplete="off" />
+          </div>
+          <div class="chip-row" role="group" aria-label="Filter addons">
+            <button type="button" class="chip is-active" data-scope="all" aria-pressed="true">All</button>
+            <button type="button" class="chip" data-scope="requests" aria-pressed="false">With requests</button>
+          </div>
+          <button type="button" class="btn btn-block" id="newAddonBtn">+ New addon</button>
+        </div>
+        <ul class="addon-list" id="addonList"></ul>
+        <p class="sidebar-foot" id="sidebarFoot"></p>
+      </nav>
+
+      <main class="main" id="main">
+        <section class="empty-state" id="emptyState">
+          <h2>Select an addon</h2>
+          <p>
+            Pick an addon from the list to see its details, report a bug or an improvement, and let the Agent
+            edit its files. Every run is backed up first, so you can always revert it.
+          </p>
+          <p class="muted" id="gridSub"></p>
+        </section>
+
+        <article class="detail" id="detail" hidden>
+          <section class="hero">
+            <div class="hero-icon" id="heroIcon"></div>
+            <div class="hero-body">
+              <h2 id="dTitle"></h2>
+              <p class="hero-meta" id="dMeta"></p>
+              <p class="hero-path" id="dPath"></p>
+              <p class="hero-notes" id="dNotes"></p>
+            </div>
+            <div class="hero-actions">
+              <button type="button" class="btn btn-primary" id="askBtn">Ask the Agent</button>
+            </div>
+          </section>
+
+          <nav class="tabs" role="tablist" aria-label="Addon views">
+            <button type="button" class="tab" role="tab" id="tab-overview" data-tab="overview" aria-selected="true" aria-controls="panel-overview">Overview</button>
+            <button type="button" class="tab" role="tab" id="tab-requests" data-tab="requests" aria-selected="false" aria-controls="panel-requests">Requests</button>
+            <button type="button" class="tab" role="tab" id="tab-files" data-tab="files" aria-selected="false" aria-controls="panel-files">Files</button>
+          </nav>
+
+          <section class="tab-panel" id="panel-overview" role="tabpanel" aria-labelledby="tab-overview"></section>
+          <section class="tab-panel" id="panel-requests" role="tabpanel" aria-labelledby="tab-requests" hidden></section>
+          <section class="tab-panel" id="panel-files" role="tabpanel" aria-labelledby="tab-files" hidden></section>
+
+          <section class="composer" id="composer" hidden aria-labelledby="composerTitle">
+            <h3 id="composerTitle">New request</h3>
+            <form id="requestForm" novalidate>
+              <div class="field" id="createField" hidden>
+                <label for="newFolder">New addon folder name</label>
+                <input id="newFolder" type="text" placeholder="MyAddon" autocomplete="off" />
+                <p class="hint" id="createHint">The Agent creates this folder in your addons directory.</p>
+              </div>
+              <div class="field">
+                <label for="reqTitle">Title</label>
+                <input id="reqTitle" type="text" placeholder="One line summary" autocomplete="off" />
+              </div>
+              <div class="field">
+                <label for="reqNote">Describe the bug or the improvement</label>
+                <textarea id="reqNote" rows="5" placeholder="What happens now, what you expected, and what should change. Paste the error message if you have one."></textarea>
+              </div>
+              <div class="field">
+                <span class="label">Screenshots</span>
+                <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Add screenshots by pasting, dropping or browsing">
+                  <p>Paste a screenshot, drop image files here, or <button type="button" class="linkish" id="browseBtn">browse files</button></p>
+                </div>
+                <input type="file" id="fileInput" accept="image/*" multiple hidden />
+                <ul class="thumbs" id="thumbs"></ul>
+              </div>
+              <div class="field">
+                <label class="checkline" for="scopeToggle">
+                  <input type="checkbox" id="scopeToggle" />
+                  <span>Also allow this request to edit other addons</span>
+                </label>
+                <div class="scope-picker" id="scopePicker" hidden>
+                  <input type="search" id="scopeSearch" placeholder="Search addons" aria-label="Search addons to allow" autocomplete="off" />
+                  <div class="scope-list" id="scopeList"></div>
+                </div>
+                <p class="hint">Only the addon you are working on is allowed by default.</p>
+              </div>
+              <p class="form-error" id="formError" role="alert" hidden></p>
+              <div class="form-actions">
+                <button type="button" class="btn" id="cancelReq">Cancel</button>
+                <button type="submit" class="btn btn-primary" id="sendReq">Send to the Agent</button>
+              </div>
+            </form>
+          </section>
+
+          <section class="run" id="runPanel" hidden>
+            <header class="run-head">
+              <h3 id="runTitle"></h3>
+              <span class="badge" id="runStatus" role="status">Queued</span>
+              <button type="button" class="btn btn-danger" id="cancelRun">Cancel</button>
+            </header>
+            <p class="muted run-scope" id="runScope"></p>
+            <ul class="log" id="runLog"></ul>
+            <div class="reply" id="replyBox" hidden></div>
+            <div class="result" id="resultBox" hidden></div>
+          </section>
+        </article>
+      </main>
+    </div>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
