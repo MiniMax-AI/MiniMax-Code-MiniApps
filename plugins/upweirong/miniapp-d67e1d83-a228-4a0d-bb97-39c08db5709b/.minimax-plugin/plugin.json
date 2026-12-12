@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "miniapp-d67e1d83-a228-4a0d-bb97-39c08db5709b",
+  "displayName": "临创VR全景平台",
+  "version": "1.0.0",
+  "description": "临创装饰的 720° VR 全景导览平台：导入 2:1 等距柱状投影全景图，构建可分享的多场景导览专辑。",
+  "author": "upweirong",
+  "icon": "icon.png",
+  "category": "Business",
+  "exampleQueries": [
+    "打开临创VR全景平台",
+    "浏览我的VR全景专辑",
+    "导入一个全景场景"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
