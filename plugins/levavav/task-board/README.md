@@ -31,6 +31,7 @@ A Mini App for MiniMax Code: a task list with search, filters, sorting and full 
 - **Light and dark theme**, remembered between sessions; the system theme is the default.
 - **Pop-out window**: a button in the header moves the board from the panel into its own window (it can be pinned to the taskbar).
 - **One source of truth**: the page and the Agent work against the same database.
+- **Live updates**: the board follows the Agent. A task that is created, closed or re-prioritised in a chat appears on the open page right away, without a reload — the changed card is highlighted for a moment.
 
 ## Keyboard shortcuts
 
@@ -92,7 +93,8 @@ tests/task-board.test.mjs     the test suite that drives the service over HTTP a
 
 - **The page** (`client/`) is plain HTML/CSS/JS. It only draws and asks the service for data; it holds no business logic.
 - **The dictionary** (`client/i18n.js`) holds every visible string in Russian and English, with the date and time formats of the active language.
-- **The Node service** (`node/server.mjs`) is a single process for the whole app: it holds the port assigned by MiniMax Code, serves the REST API and the `/mcp/task-board` MCP endpoint, and writes the data to disk.
+- **The Node service** (`node/server.mjs`) is a single process for the whole app: it holds the port assigned by MiniMax Code, serves the REST API, the `/mcp/task-board` MCP endpoint and the `/api/events` stream, and writes the data to disk.
+- **The page listens to the service** on `/api/events` (Server-Sent Events), so a change made by the Agent arrives at the open board without a reload. The stream is closed when the page is hidden and reopened when it comes back.
 - **Storage** is a `tasks.json` file in the plugin's own data directory. Writes are atomic — a temporary file is renamed over the target — so the file cannot be corrupted if the process is killed mid-write.
 - **The undo history** lives in an `undo.json` file next to it, so the last changes can still be undone after the service restarts.
 - **The demo rows are written once.** On the first launch the board starts with a few sample tasks; from then on the board shows exactly what is on disk. Renamed or deleted samples stay that way after a restart.

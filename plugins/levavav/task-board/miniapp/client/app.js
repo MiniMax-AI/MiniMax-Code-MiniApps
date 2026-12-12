@@ -364,6 +364,68 @@
     }
   }
 
+  /* ---------------- Live updates ---------------- */
+
+  // The board follows the Agent: the service pushes every change, so a task
+  // that was edited in a chat shows up on the open page right away.
+  /** @type {EventSource | null} */
+  let liveSource = null;
+
+  function applyLiveTasks(tasks) {
+    const previous = new Map(state.tasks.map((task) => [task.id, task.updatedAt]));
+    const changed = tasks.filter((task) => {
+      const stamp = previous.get(task.id);
+      return stamp !== undefined && stamp !== task.updatedAt;
+    });
+
+    // A task the Agent removed must not stay in the selection.
+    for (const id of [...state.selected]) {
+      if (!tasks.some((task) => task.id === id)) state.selected.delete(id);
+    }
+
+    state.tasks = tasks;
+    state.error = '';
+
+    if (changed.length) {
+      // The changed card gets the short entrance animation, so the eye catches it.
+      freshTaskId = changed[0].id;
+      window.setTimeout(() => {
+        if (freshTaskId === changed[0].id) freshTaskId = '';
+      }, 700);
+    }
+    render();
+  }
+
+  function openLiveUpdates() {
+    if (typeof EventSource === 'undefined') return;
+    if (liveSource) return;
+    try {
+      liveSource = new EventSource(`${BASE}/api/events`);
+    } catch {
+      liveSource = null;
+      return;
+    }
+    liveSource.addEventListener('tasks', (event) => {
+      try {
+        const payload = JSON.parse(event.data);
+        if (!payload || !Array.isArray(payload.tasks)) return;
+        applyLiveTasks(payload.tasks);
+      } catch {
+        /* a broken event must not break the board */
+      }
+    });
+  }
+
+  function closeLiveUpdates() {
+    if (!liveSource) return;
+    try {
+      liveSource.close();
+    } catch {
+      /* already closed */
+    }
+    liveSource = null;
+  }
+
   /* ---------------- Dates ---------------- */
 
   function today() {
@@ -2020,8 +2082,11 @@
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') {
         saveView();
+        // No need to keep the connection open while nobody looks at the board.
+        closeLiveUpdates();
         return;
       }
+      openLiveUpdates();
       // The board may have changed from the Agent in the meantime: refresh when the tab comes back.
       void loadTasks();
     });
@@ -2038,6 +2103,7 @@
     initEvents();
     initDragAndDrop();
     initKeyboard();
+    openLiveUpdates();
     i18n.onChange(() => {
       applyTranslations();
       render();

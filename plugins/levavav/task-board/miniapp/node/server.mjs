@@ -242,8 +242,24 @@ export async function start(context) {
   };
 
   const store = createStore(context);
+  /** @type {Set<import('node:http').ServerResponse>} */
+  const liveClients = new Set();
+
+  // Every change - from the page or from the Agent - reaches the open boards.
+  store.onChange((tasks) => {
+    if (!liveClients.size) return;
+    const payload = `event: tasks\ndata: ${JSON.stringify({ tasks })}\n\n`;
+    for (const client of liveClients) {
+      try {
+        client.write(payload);
+      } catch {
+        liveClients.delete(client);
+      }
+    }
+  });
+
   const server = createServer((request, response) => {
-    handleRequest(request, response, context, assets, store).catch((error) => {
+    handleRequest(request, response, context, assets, store, liveClients).catch((error) => {
       context.logger.error('miniapp.request.failed', { message: String((error && error.message) || error) });
       if (!response.headersSent) {
         sendJson(response, 500, { error: 'internal_error', message: 'The request could not be completed.' });
@@ -268,7 +284,17 @@ export async function start(context) {
     if (disposal) return disposal;
     context.signal.removeEventListener('abort', onAbort);
     disposal = new Promise((resolve) => {
+      // A live board holds its connection open, so it has to go first.
+      for (const client of liveClients) {
+        try {
+          client.end();
+        } catch {
+          /* the socket is already gone */
+        }
+      }
+      liveClients.clear();
       server.close(() => resolve());
+      if (typeof server.closeAllConnections === 'function') server.closeAllConnections();
     });
     return disposal;
   };
@@ -287,15 +313,16 @@ export async function start(context) {
  * @param {MiniAppContext} context
  * @param {Record<string, { body: Buffer, type: string }>} assets
  * @param {ReturnType<typeof createStore>} store
+ * @param {Set<import('node:http').ServerResponse>} liveClients
  */
-async function handleRequest(request, response, context, assets, store) {
+async function handleRequest(request, response, context, assets, store, liveClients) {
   const url = new URL(request.url ?? '/', 'http://miniapp.local');
   const pathname = url.pathname;
   const method = (request.method ?? 'GET').toUpperCase();
 
   const apiAt = pathname.indexOf('/api/');
   if (apiAt !== -1) {
-    await handleApi(method, pathname.slice(apiAt), request, response, store);
+    await handleApi(method, pathname.slice(apiAt), request, response, store, liveClients);
     return;
   }
 
@@ -870,8 +897,36 @@ function nextOccurrence(due, repeat) {
  * @param {import('node:http').IncomingMessage} request
  * @param {import('node:http').ServerResponse} response
  * @param {ReturnType<typeof createStore>} store
+ * @param {Set<import('node:http').ServerResponse>} liveClients
  */
-async function handleApi(method, apiPath, request, response, store) {
+async function handleApi(method, apiPath, request, response, store, liveClients) {
+  if (method === 'GET' && apiPath === '/api/events') {
+    // The board listens here, so a task the Agent changed shows up without a reload.
+    response.writeHead(200, {
+      'content-type': 'text/event-stream; charset=utf-8',
+      'cache-control': 'no-cache, no-transform',
+      connection: 'keep-alive',
+      'x-accel-buffering': 'no',
+    });
+    response.write(': connected\n\n');
+    liveClients.add(response);
+    const heartbeat = setInterval(() => {
+      try {
+        response.write(': ping\n\n');
+      } catch {
+        /* the client is gone */
+      }
+    }, 25000);
+    if (typeof heartbeat.unref === 'function') heartbeat.unref();
+    const cleanup = () => {
+      clearInterval(heartbeat);
+      liveClients.delete(response);
+    };
+    request.on('close', cleanup);
+    request.on('error', cleanup);
+    return;
+  }
+
   if (method === 'GET' && apiPath === '/api/tasks') {
     const tasks = await store.list();
     sendJson(response, 200, { tasks, notice: store.notice() });
@@ -1153,6 +1208,8 @@ function createStore(context) {
   let writeChain = Promise.resolve();
   /** @type {Task[][]} */
   const history = [];
+  /** @type {Set<(tasks: Task[]) => void>} */
+  const listeners = new Set();
   /** @type {Promise<void> | null} */
   let historyPromise = null;
   /** @type {ReturnType<typeof setTimeout> | null} */
@@ -1179,6 +1236,24 @@ function createStore(context) {
         await rename(tmp, file);
       });
     await writeChain;
+  };
+
+  /**
+   * Tells the open boards that the board changed, so a task the Agent edited
+   * shows up on the page without a reload.
+   *
+   * @returns {Promise<void>}
+   */
+  const notify = async () => {
+    if (!listeners.size) return;
+    const tasks = await load();
+    for (const listener of listeners) {
+      try {
+        listener([...tasks]);
+      } catch {
+        /* a broken listener must not break the change itself */
+      }
+    }
   };
 
   /**
@@ -1393,6 +1468,7 @@ function createStore(context) {
       await pushHistory(tasks);
       tasks.unshift(task);
       await persist(tasks);
+      await notify();
       return task;
     },
     /**
@@ -1457,6 +1533,7 @@ function createStore(context) {
         tasks[index] = stored;
       }
       await persist(tasks);
+      await notify();
       return { ok: true, task: stored, spawned };
     },
     /**
@@ -1470,6 +1547,7 @@ function createStore(context) {
       await pushHistory(tasks);
       tasks.splice(index, 1);
       await persist(tasks);
+      await notify();
       return true;
     },
     /**
@@ -1488,6 +1566,7 @@ function createStore(context) {
         position += 1;
       }
       await persist(tasks);
+      await notify();
       return [...tasks];
     },
     /**
@@ -1509,6 +1588,7 @@ function createStore(context) {
         changed.push(next);
       }
       await persist(tasks);
+      await notify();
       return changed;
     },
     /**
@@ -1527,6 +1607,7 @@ function createStore(context) {
         tasks.splice(index, 1);
       }
       await persist(tasks);
+      await notify();
       return removed;
     },
     /**
@@ -1541,7 +1622,20 @@ function createStore(context) {
       cache = previous;
       await persist(previous);
       await persistHistory();
+      await notify();
       return { ok: true, tasks: [...previous] };
+    },
+    /**
+     * Registers a listener that is called after every change.
+     *
+     * @param {(tasks: Task[]) => void} listener
+     * @returns {() => void}
+     */
+    onChange(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
     },
   };
 }

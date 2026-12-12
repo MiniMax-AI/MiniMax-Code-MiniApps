@@ -445,6 +445,61 @@ describe('storage', () => {
     assert.equal(undone.status, 400);
     assert.equal(undone.body.error, 'nothing_to_undo');
   });
+
+  it('pushes a change to an open board', async () => {
+    server = await startServer(dir, STORAGE_PORT);
+    const controller = new AbortController();
+    const response = await fetch(`${storageBase}/api/events`, {
+      headers: { accept: 'text/event-stream' },
+      signal: controller.signal,
+    });
+    assert.equal(response.status, 200);
+    assert.ok(
+      String(response.headers.get('content-type')).includes('text/event-stream'),
+      'the endpoint answers with an event stream',
+    );
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    /**
+     * @param {string} needle
+     * @param {number} timeoutMs
+     * @returns {Promise<boolean>}
+     */
+    const readUntil = async (needle, timeoutMs) => {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        if (buffer.includes(needle)) return true;
+        const chunk = await Promise.race([
+          reader.read(),
+          new Promise((resolve) => setTimeout(() => resolve({ timeout: true }), 200)),
+        ]);
+        if (chunk.timeout) continue;
+        if (chunk.done) return false;
+        buffer += decoder.decode(chunk.value, { stream: true });
+      }
+      return false;
+    };
+
+    try {
+      assert.ok(await readUntil(': connected', 3000), 'the stream opens');
+
+      await request(storageBase, '/api/tasks', {
+        method: 'POST',
+        body: JSON.stringify({ title: 'live update for the open board' }),
+      });
+
+      assert.ok(await readUntil('event: tasks', 3000), 'the change is pushed to the open board');
+      assert.ok(
+        buffer.includes('live update for the open board'),
+        'the pushed payload carries the new task',
+      );
+    } finally {
+      controller.abort();
+    }
+  });
 });
 
 describe('MCP endpoint', () => {
