@@ -96,7 +96,7 @@ English: [README.md](README.md)
 ### 网络
 
 - Node 侧向你填写的主机地址端口发起出站 TCP（默认 22 / 3389 / 5900）；只有在选中 guacd 引擎时，才再连你配置的 guacd（默认 127.0.0.1:4822）。
-- 内建 RDP 引擎的连接会变成**到 RDP 主机本身的 TLS**（minVersion / maxVersion 都是 TLS 1.2，因为 Windows 自动生成的 RDP 证书对 TLS 1.3 无效）。服务端证书就是在这一步读取并钉住的；随后该证书交给页面内引擎做 CredSSP。在身份被接受之前，不会向 RDP 服务端发送任何内容。
+- 内建 RDP 引擎的连接会变成**到 RDP 主机本身的 TLS**（minVersion / maxVersion 都是 TLS 1.2，因为 Windows 自动生成的 RDP 证书对 TLS 1.3 无效）。服务端证书就是在这一步读取，身份判定也在这里做出，判定通过连接才继续。随后该证书随 RDCleanPath 响应（certChain）交给页面内引擎，用来继续同一条 RDP 连接。认证不在那里发生：内建引擎不代填凭据，也不做 CredSSP（enable_credssp 保持关闭、口令字段为空），口令由你在远端登录界面输入。在身份被接受之前，不会向 RDP 服务端发送任何内容。
 - 页面不直连这些主机，只连同一来源的 WebSocket（/ws/ssh/…、/ws/vnc/…、/ws/rdp/…、/ws/rdp-wasm/…），由 Node 转发字节。
 - 本地监听是一个 node:http 服务，绑定 context.listen.host / context.listen.port；它提供页面、静态载荷、/api/* 路由与 WebSocket 升级。
 - 无遥测、无分析、无更新检查、不访问其他主机。
