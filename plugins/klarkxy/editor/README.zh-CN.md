@@ -39,7 +39,7 @@
 ## Data & access
 
 - **读写**你选中的 `.md` 文件：UTF-8，保留原 CRLF 或 LF 行尾，YAML frontmatter 在编辑器外保存、写盘时拼回。写入是原子的（临时文件加 rename），同一文档串行。打开与读取不写盘，只有你编辑或 Agent 补丁应用后才保存。
-- **打开弹窗**可以浏览本机的文件夹并列出其中的 `.md`，只有你实际打开的那篇会被读写；文内图片从该文档所在的工作区目录读取。路径来自弹窗或当前对话的项目目录。
+- **打开弹窗**可以浏览本机的文件夹并列出其中的 `.md`，路径来自弹窗或当前对话的项目目录。`doc_find` 会读取工作区的 Markdown 在文件内容里搜索，打开文档里的图片从它所在的工作区目录读取。被写入的只有你当前打开的那一篇。
 - **`context.dataDir/shadows/<docId>.json`** 保存块 ID、哈希、折叠状态、frontmatter 与行尾风格。
 - **`context.dataDir/versions/<docId>/`** 保存最多 50 份快照，每次写盘前生成。
 - **`~/.minimax-editor/live-session.json`** 是给 Hook 用的只读镜像，页面打开期间以 `0600` 权限重写。
@@ -50,8 +50,8 @@
 
 ## Tested environment
 
-- MiniMax Code 3.1.6（本仓库契约所标的版本）；真实宿主上的运行仍待验证。
-- Windows 11，Node 26.10。
+- MiniMax Code 3.1.6，Windows 11，Node 26.10。
+- 从本包目录安装并在侧边栏打开过：页面渲染正常，八个 MCP 工具注册成功，`doc_open`、`doc_status`、`doc_find` 在本工作区返回正确结果。最新构建经过了 `publish` 与 `open`，界面截图复验待补。
 
 ## 限制
 

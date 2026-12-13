@@ -39,7 +39,7 @@ Statuses: `APPLIED`, `APPLIED_DEFERRED` (the patch waits for the user), `BLOCK_M
 ## Data & access
 
 - **Reads and writes** the `.md` files you pick: UTF-8, original CRLF or LF line endings restored, YAML frontmatter kept outside the editor and put back on save. Writes are atomic (temporary file plus rename) and serialized per document. Opening or reading a document writes nothing; a save follows your edit or an applied Agent patch.
-- **The open dialog** browses folders on this machine and lists their `.md` files. Only the document you open is read and written; image paths inside it are served from its workspace directory. Paths arrive from that dialog or from the chat's project directory.
+- **The open dialog** browses folders on this machine and lists their `.md` files; paths arrive from that dialog or from the chat's project directory. `doc_find` reads the workspace's Markdown to search inside the files, and images inside the open document are served from its workspace directory. The only file written is the document you have open.
 - **`context.dataDir/shadows/<docId>.json`** stores block ids, hashes, folded state, frontmatter and the line-ending style.
 - **`context.dataDir/versions/<docId>/`** keeps up to 50 snapshots, written before each save.
 - **`~/.minimax-editor/live-session.json`** is an editable mirror for the hook, rewritten while the page is open with mode `0600`.
@@ -50,8 +50,8 @@ Statuses: `APPLIED`, `APPLIED_DEFERRED` (the patch waits for the user), `BLOCK_M
 
 ## Tested environment
 
-- MiniMax Code 3.1.6, the version named by the repository contract; a live Host run is still pending.
-- Windows 11, Node 26.10.
+- MiniMax Code 3.1.6 on Windows 11, Node 26.10.
+- Installed from this package directory and opened in the side panel: the page renders, the eight MCP tools register, and `doc_open`, `doc_status` and `doc_find` answer against this workspace. The latest build went through `publish` and `open`; a screenshot pass over the newest UI is still pending.
 
 ## Limitations
 
