@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "Bunny Space Station",
+    "description": "A read-only command deck for a local agent's task and session records: four status buckets, memory-style search, deliverables you can preview or reveal in place",
+    "credit": "[Andre-1998](https://github.com/Andre-1998)"
+  },
+  "zh-CN": {
+    "title": "Bunny 空间站",
+    "description": "本地任务与会话记录的只读指挥台：四个状态口径、凭印象就能搜的检索、交付物就地预览与定位",
+    "credit": "[Andre-1998](https://github.com/Andre-1998)",
+    "readme": "README.zh-CN.md"
+  }
+}

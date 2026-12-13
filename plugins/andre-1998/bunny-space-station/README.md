@@ -1,0 +1,153 @@
+# Bunny Space Station (`bunny-space-station`)
+
+English | [简体中文](README.zh-CN.md)
+
+A read-only command deck for the records a local agent already keeps on your machine: its task
+board, its conversation store, and the mirror of things it is working on. The panel opens on four
+coarse buckets — to handle, in progress, handled, stuck — with a search box right there for the
+thing you remember by one sentence instead of by ID.
+
+**Read-only by construction.** The panel opens its two SQLite databases with `readOnly` and
+`PRAGMA query_only`, and the bundled tests assert that every route leaves both databases and the
+mirror byte-for-byte unchanged.
+
+## What you get
+
+- **A Mini App.** Overview buckets, per-bucket lists, task detail with the original reply it came
+  from, deliverables you can preview, open in the side panel, reveal in the file manager, or hand
+  to the system default program, plus copyable links back to the task.
+- **A skill** (`bunny-space-station`) that teaches the Agent when to check the ledger and how to
+  write to it.
+- **An MCP channel** (`bunny-station`) that appends hand-offs, facts, action items and deliverable
+  registrations to a workspace ledger — the only path in the package that writes at all, and it
+  only appends inside `<workspace>/.空间站/`.
+
+## Install
+
+Copy this directory, including the hidden `.minimax-plugin/`, into the MiniMax Code plugins
+directory as `bunny-space-station/` (`~/.minimax/plugins/bunny-space-station/` by default).
+Restart MiniMax Code, then open "Bunny 空间站" from the Mini App entry in the right panel, or ask
+the Agent to open it by name.
+
+Requires **MiniMax Code 3.1.20 or later** (`engines.mcode: ">=3.1.20"`), because the manifest uses
+`permissions`. Node.js 18+ is enough for the runtime entry; the bundled test suite is run with
+`node --test`.
+
+## Where the data comes from
+
+Two SQLite files are opened read-only, plus one directory that is only listed:
+
+| Source | Path (default) | Used for |
+| --- | --- | --- |
+| Task store | `<home>/bunny/data/bunny.sqlite` | tasks, events, groups, "needs you" items |
+| Session store | `<home>/v2/sqlite/runtime-state.sqlite` | conversations, messages, session assets |
+| Mirror | `<home>/bunny/spaces/` | per-item `meta.json`, `context.md`, artifact links |
+
+`<home>` defaults to `~/.minimax` and can be pointed elsewhere with the `BUNNY_STATION_HOME`
+environment variable — useful if your data directory is not the default one.
+
+The task store is the companion record of the agent this panel was built for; on a machine that
+never created it, the panel says so instead of pretending: every data route answers `503` with
+`SOURCE_UNAVAILABLE` and the settings page still shows which of the three sources is missing.
+`bunny.sqlite` and `spaces/` are an optional companion format, not a MiniMax Code structure — the
+session store is the standard one.
+
+## Use it
+
+- **Overview** — four buckets with counts, plus the search box. Typing a half-remembered phrase
+  searches task titles, bodies, deliverable names and conversation replies; results open on a
+  second-level page so the overview stays put.
+- **Task detail** — status, buckets, the reply it came from (jump back to that conversation, or
+  carry the quoted sentence into the composer), deliverables, and a copyable link.
+- **Deliverables** — preview markdown, images, PDF, HTML and text in the panel; open in the side
+  panel; reveal in the folder; hand to the system default handler; copy the full path.
+- **Settings** — theme, default view, the workspace directory, and a health line for each of the
+  three data sources.
+- **Onboarding** — first open offers to bind a workspace directory. The panel only inspects it
+  (empty / messy / usable); it never creates the structure itself.
+
+The Node entry is started on demand by the Host. While the Mini App is not visible the Host may
+stop the process and reload the page; all state the page needs is re-read from disk on the next
+request.
+
+## Access it declares and access it uses
+
+| `miniapp.json` grant | Why |
+| --- | --- |
+| `permissions.agent: ["run"]` | The search box can ask the local agent to explain a hit (`context.agent.run`), when the Host exposes it. Without the grant the search falls back to local matching. |
+| `permissions.session: ["read"]` | `context.session.observe` / `list` fill the activity and conversation panes, and let a task show the reply it came from. |
+| `permissions.tool: ["call"]` | The settings page lists the host tools the Agent has (`context.tool.list`). No tool is ever called. |
+
+Nothing else is requested: no microphone, camera, notifications, connector or navigation grants.
+The page calls `host.navigation.open` and `host.composer.append` only from a user click, which
+needs no grant; it never subscribes to navigation state, so it does not learn which page you are
+on.
+
+**File extensions**: this package declares no `fileHandlers`, so it does not open files by
+extension. It renders previews inside its own page and hands a file to the system default program
+only when you click that action.
+
+**Network**: the Node entry serves the page on loopback (`127.0.0.1`) only. The package makes no
+outbound request, downloads no remote asset, and sends no usage data anywhere.
+
+**Writes**: the MCP channel appends to `<workspace>/.空间站/` (hand-offs, facts, action items,
+deliverable registrations, an append-only audit chain) and to its own preferences under the
+plugin's data directory. It never writes the two databases or the mirror.
+
+## The MCP channel
+
+`bunny-station.mcp.json` declares one stdio server. Its tools, in the order the skill uses them:
+
+```text
+station_whoami            is the channel bound, how many items does the mirror hold
+station_setup             bind a workspace once: record area skeleton, migrate old records
+station_overview          the ledger at a glance
+station_space_detail      one item's goal and brief
+station_ledger            the ledger metrics
+station_handoffs_list     what was handed over, optionally only what is still open
+station_record_handoff    record what the person just asked for
+station_handoff_ack       acknowledge, done or rejected, with a reason
+station_revoke_handoff    withdraw one, keeping the original text
+station_record_fact       what got done and how
+station_record_action     an action item with a due date
+station_review_action     review one action item
+station_close_review      close a review pass
+station_register_artifact register a deliverable path
+station_space_classify    propose a bucket for one item
+station_group_propose     propose a grouping
+station_snapshot_push     push the latest ledger snapshot
+```
+
+## Tested environment
+
+- Windows 11 (build 26200), Node.js 24.19.0.
+- **MiniMax Code 3.1.26 (Electron, Windows 11)**: the package was loaded into a live Host — the
+  runtime passed the Host readiness checks, the onboarding page rendered (workspace binding, the
+  three health lines), and the overview rendered the day's summary, the four buckets, the "needs
+  you" pane and the deliverable list with real file paths. No console error appeared in the page.
+- `node --test` over the bundled suite: **103 tests, 103 pass** — covering the read-only boundary
+  (both databases and the mirror are byte-identical after every route ran), the audit hash chain,
+  path traversal and symlink escapes, route contracts, workspace health, and the ledger's
+  append-only rules.
+- **Not verified here**: the pop-out window, the side-panel file preview, and the live
+  `context.session` stream were not exercised in that run — treat them as implemented, not
+  demonstrated.
+
+## Layout
+
+```text
+.minimax-plugin/plugin.json   identity, icon, category, example queries
+bunny-station.mcp.json        the ledger MCP server
+package.json                  mcode.schemaVersion 2 → miniapp/miniapp.json
+icon.png                      plugin icon
+miniapp/
+  miniapp.json                payload roots, process runtime, /dashboard, permissions
+  client/                     index.html, app.js, views.js, app.css, links.js, stack.js
+  node/                       server.mjs plus tasks, pods, facts, files, activity, station, …
+skills/bunny-space-station/SKILL.md
+test/                         103 tests
+```
+
+## License
+
+MIT
