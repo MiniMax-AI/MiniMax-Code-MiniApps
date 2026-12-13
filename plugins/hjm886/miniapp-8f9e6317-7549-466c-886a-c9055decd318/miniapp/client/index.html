@@ -1,0 +1,1704 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>执行模型比较台</title>
+<style>
+:root, [data-theme='light'] {
+  --mcode-bg: #ffffff;
+  --mcode-bg-secondary: #f5f5f5;
+  --mcode-surface: #ffffff;
+  --mcode-surface-muted: #fafafa;
+  --mcode-text: #171717;
+  --mcode-text-muted: #666666;
+  --mcode-text-subtle: #adadad;
+  --mcode-border: #0a0a0a14;
+  --mcode-border-strong: #0a0a0af2;
+  --mcode-accent: #0094fc;
+  --mcode-success: #04b54b;
+  --mcode-warning: #f56811;
+  --mcode-danger: #f73646;
+  --mcode-primary-action-bg: #171717;
+  --mcode-primary-action-text: #ffffff;
+}
+[data-theme='dark'] {
+  --mcode-bg: #171717;
+  --mcode-bg-secondary: #1c1c1c;
+  --mcode-surface: #262626;
+  --mcode-surface-muted: #262626;
+  --mcode-text: #ededed;
+  --mcode-text-muted: #949494;
+  --mcode-text-subtle: #666666;
+  --mcode-border: #ffffff14;
+  --mcode-border-strong: #fffffff2;
+  --mcode-accent: #0077d9;
+  --mcode-success: #009c3d;
+  --mcode-warning: #e25507;
+  --mcode-danger: #e31937;
+  --mcode-primary-action-bg: #ffffff;
+  --mcode-primary-action-text: #171717;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--mcode-bg);
+  color: var(--mcode-text);
+  font-family: ui-sans-serif, -apple-system, system-ui, 'Segoe UI', Helvetica, Arial, sans-serif;
+  font-size: 14px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+[hidden] { display: none !important; }
+.shell { max-width: 1180px; margin: 0 auto; padding: 20px 24px 40px; }
+.app-head {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--mcode-border);
+  margin-bottom: 20px;
+}
+h1 { font-size: 18px; line-height: 28px; font-weight: 600; margin: 0 0 4px; }
+.sub { margin: 0; font-size: 12px; line-height: 1.6; color: var(--mcode-text-muted); max-width: 62ch; }
+.tabs {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  background: var(--mcode-surface-muted);
+  border: 1px solid var(--mcode-border);
+  border-radius: 10px;
+}
+.tab {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--mcode-text-muted);
+  font: inherit;
+  font-size: 13px;
+  padding: 6px 14px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.tab:hover { color: var(--mcode-text); }
+.tab.is-active {
+  background: var(--mcode-surface);
+  color: var(--mcode-text);
+  font-weight: 500;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
+}
+.card {
+  background: var(--mcode-surface);
+  border: 1px solid var(--mcode-border);
+  border-radius: 12px;
+  padding: 18px;
+  margin-bottom: 16px;
+}
+.card-head {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+h2 { font-size: 16px; line-height: 24px; font-weight: 500; margin: 0; }
+h3 { font-size: 14px; line-height: 22px; font-weight: 500; margin: 0; }
+.hint { margin: 0; font-size: 12px; color: var(--mcode-text-muted); max-width: 62ch; }
+.muted { font-size: 12px; color: var(--mcode-text-muted); }
+.card-actions, .round-bar-actions, .rule-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.round-bar { display: flex; gap: 12px; justify-content: space-between; align-items: center; flex-wrap: wrap; }
+.round-bar-main { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; min-width: 0; }
+.save-state { font-size: 12px; color: var(--mcode-text-subtle); }
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 18px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--mcode-border);
+  background: var(--mcode-surface-muted);
+  color: var(--mcode-text-muted);
+  white-space: nowrap;
+}
+.badge-success { color: var(--mcode-success); border-color: var(--mcode-success); }
+.badge-primary { background: var(--mcode-primary-action-bg); color: var(--mcode-primary-action-text); border-color: transparent; }
+.badge-accent { color: var(--mcode-accent); border-color: var(--mcode-accent); }
+.btn {
+  appearance: none;
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--mcode-border);
+  background: var(--mcode-surface);
+  color: var(--mcode-text);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.btn:hover { background: var(--mcode-surface-muted); }
+.btn:focus-visible, .tab:focus-visible, .icon-btn:focus-visible, input:focus-visible, textarea:focus-visible {
+  outline: 2px solid var(--mcode-accent);
+  outline-offset: 1px;
+}
+.btn-primary { background: var(--mcode-primary-action-bg); color: var(--mcode-primary-action-text); border-color: transparent; }
+.btn-primary:hover { opacity: 0.88; background: var(--mcode-primary-action-bg); }
+.btn-ghost { background: transparent; }
+.btn-danger { color: var(--mcode-danger); }
+.btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.icon-btn {
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--mcode-text-muted);
+  border-radius: 8px;
+  cursor: pointer;
+  flex: none;
+}
+.icon-btn:hover { background: var(--mcode-surface-muted); color: var(--mcode-text); }
+.icon-btn:disabled { opacity: 0.3; cursor: not-allowed; }
+.field-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--mcode-text-muted); min-width: 0; }
+.field.wide { grid-column: 1 / -1; }
+input[type='text'], input[type='number'], textarea, select {
+  width: 100%;
+  font: inherit;
+  font-size: 14px;
+  color: var(--mcode-text);
+  background: var(--mcode-surface-muted);
+  border: 1px solid var(--mcode-border);
+  border-radius: 8px;
+  padding: 7px 10px;
+  min-height: 36px;
+}
+textarea { resize: vertical; min-height: 56px; }
+input::placeholder, textarea::placeholder { color: var(--mcode-text-subtle); }
+.row-list { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.row-item { display: flex; align-items: center; gap: 10px; }
+.row-index { width: 18px; flex: none; text-align: center; font-size: 12px; color: var(--mcode-text-subtle); font-variant-numeric: tabular-nums; }
+.row-field { flex: 1; min-width: 0; }
+.weight-field { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--mcode-text-muted); flex: none; }
+.weight-field input { width: 78px; }
+.weight-sum { font-size: 12px; color: var(--mcode-text-muted); margin-left: auto; }
+.weight-sum.is-ok { color: var(--mcode-success); }
+.weight-sum.is-bad { color: var(--mcode-danger); }
+.row-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.score-area { display: flex; flex-direction: column; gap: 14px; }
+.score-card { border: 1px solid var(--mcode-border); border-radius: 10px; overflow: hidden; }
+.score-head {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 10px 14px;
+  background: var(--mcode-surface-muted);
+  border-bottom: 1px solid var(--mcode-border);
+}
+.score-head h3 { min-width: 0; overflow-wrap: anywhere; }
+.table-wrap { width: 100%; overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--mcode-border); vertical-align: middle; }
+thead th { font-size: 12px; font-weight: 500; color: var(--mcode-text-muted); background: var(--mcode-surface); white-space: nowrap; }
+tbody th { font-weight: 400; white-space: nowrap; }
+tbody tr:last-child th, tbody tr:last-child td { border-bottom: 0; }
+.num { text-align: right; font-variant-numeric: tabular-nums; }
+.score-table { min-width: 420px; }
+.score-table .score-cell { width: 96px; }
+.score-table input[type='number'] { width: 72px; text-align: right; }
+.score-table input[type='text'] { min-height: 32px; }
+.kpi-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.kpi {
+  background: var(--mcode-surface);
+  border: 1px solid var(--mcode-border);
+  border-radius: 12px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.kpi-label { font-size: 12px; color: var(--mcode-text-muted); }
+.kpi-value { font-size: 22px; line-height: 30px; font-weight: 600; overflow-wrap: anywhere; }
+.kpi-sub { font-size: 12px; color: var(--mcode-text-muted); }
+.compare-table { min-width: 540px; }
+.compare-table thead th { vertical-align: bottom; }
+.compare-table tbody th, .compare-table tfoot th { position: sticky; left: 0; background: var(--mcode-surface); z-index: 1; }
+.compare-table tbody tr:hover td { background: var(--mcode-surface-muted); }
+.th-name { display: block; color: var(--mcode-text); }
+.th-rank { display: block; font-weight: 400; color: var(--mcode-text-subtle); }
+.cell { vertical-align: top; }
+.cell-score { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.cell-note { display: block; font-size: 11px; line-height: 1.45; color: var(--mcode-text-muted); margin-top: 2px; max-width: 22ch; }
+tfoot td, tfoot th { border-top: 1px solid var(--mcode-border); border-bottom: 0; background: var(--mcode-surface-muted); }
+.rank-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.rank-item { border: 1px solid var(--mcode-border); border-radius: 10px; padding: 14px; }
+.rank-item.is-leader { border-color: var(--mcode-border-strong); }
+.rank-top { display: flex; align-items: center; gap: 10px; }
+.rank-no {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border-radius: 999px;
+  background: var(--mcode-surface-muted);
+  color: var(--mcode-text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.rank-item.is-leader .rank-no { background: var(--mcode-primary-action-bg); color: var(--mcode-primary-action-text); }
+.rank-name { flex: 1; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.rank-name strong { overflow-wrap: anywhere; }
+.rank-score { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.bar { height: 6px; border-radius: 999px; background: var(--mcode-surface-muted); margin: 10px 0 12px; overflow: hidden; }
+.bar > i { display: block; height: 100%; border-radius: 999px; background: var(--mcode-accent); }
+.rank-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px 20px; margin: 0; }
+.rank-facts dt { font-size: 12px; color: var(--mcode-text-muted); margin-bottom: 2px; }
+.rank-facts dd { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
+.fact-wide { grid-column: 1 / -1; }
+.rule-text {
+  margin: 0;
+  padding: 14px;
+  background: var(--mcode-surface-muted);
+  border: 1px solid var(--mcode-border);
+  border-radius: 10px;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  line-height: 1.75;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--mcode-text);
+}
+.rule-item { border: 1px solid var(--mcode-border); border-radius: 10px; padding: 14px; margin-bottom: 12px; }
+.rule-item:last-child { margin-bottom: 0; }
+.rule-head { display: flex; gap: 10px; align-items: baseline; justify-content: space-between; flex-wrap: wrap; margin-bottom: 6px; }
+.rule-lead { margin: 0 0 10px; font-size: 13px; color: var(--mcode-text); overflow-wrap: anywhere; }
+.rule-actions { margin-top: 10px; }
+.history-table { min-width: 640px; }
+.row-title { font-weight: 500; overflow-wrap: anywhere; }
+.is-active-row th, .is-active-row td { background: var(--mcode-surface-muted); }
+.row-actions-cell { white-space: nowrap; text-align: right; }
+.empty {
+  border: 1px dashed var(--mcode-border-strong);
+  border-radius: 12px;
+  padding: 28px 20px;
+  text-align: center;
+  color: var(--mcode-text-muted);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: center;
+}
+.empty p { margin: 0; }
+.empty .btn { margin-top: 4px; }
+.banner {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  border: 1px solid var(--mcode-danger);
+  background: var(--mcode-surface);
+  border-radius: 10px;
+  padding: 10px 14px;
+  margin-bottom: 16px;
+  font-size: 13px;
+}
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translate(-50%, 10px);
+  background: var(--mcode-text);
+  color: var(--mcode-bg);
+  padding: 8px 14px;
+  border-radius: 8px;
+  font-size: 13px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease-out, transform 0.15s ease-out;
+  max-width: calc(100% - 32px);
+  z-index: 40;
+}
+.toast.is-on { opacity: 1; transform: translate(-50%, 0); }
+.foot-note {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 24px;
+  padding-top: 14px;
+  border-top: 1px solid var(--mcode-border);
+  font-size: 12px;
+  color: var(--mcode-text-muted);
+}
+dialog {
+  border: 1px solid var(--mcode-border);
+  border-radius: 12px;
+  padding: 0;
+  width: calc(100% - 32px);
+  max-width: 460px;
+  background: var(--mcode-surface);
+  color: var(--mcode-text);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.24);
+}
+dialog::backdrop { background: rgba(0, 0, 0, 0.36); }
+.dialog-body { padding: 18px; }
+.dialog-body p { margin: 0; font-size: 14px; }
+.dialog-actions { display: flex; gap: 8px; justify-content: flex-end; padding: 0 18px 18px; }
+.dialog-body textarea { min-height: 220px; font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+@media (max-width: 700px) {
+  .shell { padding: 16px 16px 32px; }
+  .tabs { width: 100%; }
+  .tab { flex: 1; }
+  .card { padding: 14px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}
+</style>
+</head>
+<body>
+<div class="shell">
+  <header class="app-head">
+    <div>
+      <h1>执行模型比较台</h1>
+      <p class="sub">在同一指导模型下比较候选执行模型：录入候选、任务类型、评价维度与权重，逐项打分，生成对比表、推荐排序、适用任务与切换条件。只处理手动输入，不调用任何模型接口，也不读取实时价格或实测数据。</p>
+    </div>
+    <nav class="tabs" role="tablist" aria-label="视图">
+      <button type="button" class="tab is-active" role="tab" id="tab-compare" aria-selected="true" aria-controls="view-compare" data-action="tab" data-view="compare">比较</button>
+      <button type="button" class="tab" role="tab" id="tab-result" aria-selected="false" aria-controls="view-result" data-action="tab" data-view="result">结果</button>
+      <button type="button" class="tab" role="tab" id="tab-history" aria-selected="false" aria-controls="view-history" data-action="tab" data-view="history">历史</button>
+    </nav>
+  </header>
+
+  <div id="banner" class="banner" role="alert" hidden>
+    <span id="banner-text"></span>
+    <button type="button" class="btn" data-action="retry-load">重新读取</button>
+  </div>
+
+  <main>
+    <section id="view-compare" class="view" role="tabpanel" aria-labelledby="tab-compare" tabindex="0"></section>
+    <section id="view-result" class="view" role="tabpanel" aria-labelledby="tab-result" tabindex="0" hidden>
+      <div id="result-body"></div>
+    </section>
+    <section id="view-history" class="view" role="tabpanel" aria-labelledby="tab-history" tabindex="0" hidden>
+      <div class="card">
+        <div class="card-head">
+          <h2>规则库</h2>
+          <p class="hint">按任务类型沉淀：取该任务类型下最近更新的一轮比较，展示主力、备选与切换条件。</p>
+        </div>
+        <div id="rule-book"></div>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <h2>历史记录</h2>
+          <button type="button" class="btn btn-ghost" data-action="new-round">新建轮次（沿用结构）</button>
+        </div>
+        <div id="history-body"></div>
+      </div>
+    </section>
+    <footer class="foot-note">
+      <span>数据保存在本机应用数据目录，仅本应用读写；关闭页面或切换视图不会丢失。</span>
+      <span>本版本不包含自动获取模型列表、发起调用测试或导入评测结果的能力；如需接入，需先确认数据来源与授权。</span>
+    </footer>
+  </main>
+</div>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<dialog id="confirm-dialog" aria-labelledby="confirm-title">
+  <div class="dialog-body">
+    <h2 id="confirm-title" style="margin-bottom: 8px;">请确认</h2>
+    <p id="confirm-text"></p>
+  </div>
+  <div class="dialog-actions">
+    <button type="button" class="btn" id="confirm-cancel">取消</button>
+    <button type="button" class="btn btn-primary" id="confirm-ok">确认</button>
+  </div>
+</dialog>
+
+<dialog id="text-dialog" aria-labelledby="text-title">
+  <div class="dialog-body">
+    <h2 id="text-title" style="margin-bottom: 8px;">手动复制</h2>
+    <p class="muted" style="margin-bottom: 8px;">剪贴板不可用，请在下面全选后复制。</p>
+    <textarea id="text-dialog-body" readonly></textarea>
+  </div>
+  <div class="dialog-actions">
+    <button type="button" class="btn" id="text-select">全选</button>
+    <button type="button" class="btn btn-primary" id="text-close">关闭</button>
+  </div>
+</dialog>
+<script>
+(function () {
+  'use strict';
+
+  var SCORE_MAX = 10;
+  var CLOSE_MARGIN = 5;
+  var STRENGTH_DELTA = 0.5;
+  var MAX_CANDIDATES = 8;
+  var MAX_DIMENSIONS = 12;
+  var TASK_PRESETS = ['长文成稿与整册改写', '短交互工具调试', '带图材料校对', '物理难题推导', '批量重复产出'];
+  var TASK_RULES = [
+    { re: /质量|效果|正确|准确|推理|完成度/, text: '长文成稿、整册改写、难题推导这类以结果质量为先的任务' },
+    { re: /速度|时延|延迟|响应|吞吐|效率/, text: '短交互、多轮工具调试、需要快速迭代的任务' },
+    { re: /成本|价格|费用|额度|预算|花费/, text: '批量重复产出、反复读同一批源文件的缓存型任务' },
+    { re: /上下文|输出|长度|窗口|容量/, text: '整册教材、超长源码等一次性大输入、大输出的任务' },
+    { re: /视觉|看图|多模态|图像|扫描/, text: 'PDF 页图、扫描件校对、含图表的材料' },
+    { re: /稳定|可用|限流|速率|连续/, text: '长时间连续跑批、不能中途中断的交付节点' },
+    { re: /家族|审阅|交叉|校验|顾问/, text: '与指导模型联合审阅、需要发现体例或数值问题的校验环节' }
+  ];
+
+  var state = { version: 1, activeRoundId: '', rounds: [] };
+  var view = 'compare';
+  var ready = false;
+  var saveTimer = null;
+  var savingNow = false;
+  var saveAgain = false;
+  var pendingSave = Promise.resolve();
+  var confirmResolve = null;
+  var toastTimer = null;
+
+  function byId(id) { return document.getElementById(id); }
+
+  function esc(value) {
+    return String(value === null || value === undefined ? '' : value).replace(/[&<>"']/g, function (ch) {
+      if (ch === '&') return '&amp;';
+      if (ch === '<') return '&lt;';
+      if (ch === '>') return '&gt;';
+      if (ch === '"') return '&quot;';
+      return '&#39;';
+    });
+  }
+
+  function fmt(n) {
+    if (typeof n !== 'number' || !isFinite(n)) return '—';
+    return (Math.round(n * 10) / 10).toFixed(1);
+  }
+
+  function round1(n) { return Math.round(n * 10) / 10; }
+
+  function nowIso() { return new Date().toISOString(); }
+
+  function timeText(value) {
+    if (!value) return '—';
+    var d = new Date(value);
+    if (isNaN(d.getTime())) return '—';
+    var pad = function (n) { return n < 10 ? '0' + n : String(n); };
+    return (d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+
+  function uid(prefix) {
+    var raw;
+    if (window.crypto && typeof window.crypto.randomUUID === 'function') raw = window.crypto.randomUUID();
+    else raw = String(Date.now()) + Math.random().toString(16).slice(2);
+    return prefix + '-' + raw.replace(/[^a-zA-Z0-9]/g, '').slice(0, 24);
+  }
+
+  function trashIcon() {
+    return '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M5 4.5l.5 8h5l.5-8"/></svg>';
+  }
+
+  function findRound(id) {
+    for (var i = 0; i < state.rounds.length; i += 1) if (state.rounds[i].id === id) return state.rounds[i];
+    return null;
+  }
+
+  function activeRound() {
+    return findRound(state.activeRoundId) || state.rounds[0] || null;
+  }
+
+  // ---------- data ----------
+
+  function api(path, options) {
+    var opts = options || {};
+    var headers = { 'content-type': 'application/json' };
+    if (opts.headers) Object.keys(opts.headers).forEach(function (k) { headers[k] = opts.headers[k]; });
+    opts.headers = headers;
+    return fetch(path, opts).then(function (res) {
+      return res.text().then(function (body) {
+        var data = {};
+        if (body) { try { data = JSON.parse(body); } catch (e) { data = {}; } }
+        if (!res.ok || data.ok === false) {
+          var err = new Error(data.message || ('请求失败（HTTP ' + res.status + '）'));
+          err.code = data.error || ('HTTP_' + res.status);
+          throw err;
+        }
+        return data;
+      });
+    });
+  }
+
+  function showBanner(message) {
+    byId('banner-text').textContent = message;
+    byId('banner').hidden = false;
+  }
+
+  function hideBanner() {
+    byId('banner').hidden = true;
+  }
+
+  function toast(message) {
+    var node = byId('toast');
+    node.textContent = message;
+    node.classList.add('is-on');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { node.classList.remove('is-on'); }, 2600);
+  }
+
+  // ---------- score access ----------
+
+  function getCell(round, cid, did) {
+    var row = round.scores && round.scores[cid];
+    if (!row) return null;
+    return row[did] || null;
+  }
+
+  function scoreOf(round, cid, did) {
+    var cell = getCell(round, cid, did);
+    return cell && typeof cell.score === 'number' && isFinite(cell.score) ? cell.score : null;
+  }
+
+  function setCell(round, cid, did, key, value) {
+    if (!round.scores) round.scores = {};
+    if (!round.scores[cid]) round.scores[cid] = {};
+    var cell = round.scores[cid][did];
+    if (!cell) cell = round.scores[cid][did] = { score: null, note: '' };
+    if (key === 'score') cell.score = value;
+    else cell.note = value;
+    if (cell.score === null && !cell.note) delete round.scores[cid][did];
+  }
+
+  function parseScore(raw) {
+    if (raw === '' || raw === null || raw === undefined) return null;
+    var n = Number(raw);
+    if (!isFinite(n)) return null;
+    return round1(Math.min(SCORE_MAX, Math.max(0, n)));
+  }
+
+  function parseWeight(raw) {
+    if (raw === '' || raw === null || raw === undefined) return 0;
+    var n = Number(raw);
+    if (!isFinite(n)) return 0;
+    return Math.min(100, Math.max(0, Math.round(n)));
+  }
+
+  // ---------- derivation ----------
+
+  function weightedScoreWith(round, cid, dims, weights) {
+    var sum = 0;
+    var total = 0;
+    for (var i = 0; i < dims.length; i += 1) {
+      var dim = dims[i];
+      var score = scoreOf(round, cid, dim.id);
+      var weight = weights ? weights[dim.id] : dim.weight;
+      if (score === null || !weight) continue;
+      sum += score * weight;
+      total += weight;
+    }
+    if (!total) return null;
+    return (sum / total) * (100 / SCORE_MAX);
+  }
+
+  function commonDimensions(round) {
+    return round.dimensions.filter(function (dim) {
+      return round.candidates.every(function (cand) { return scoreOf(round, cand.id, dim.id) !== null; });
+    });
+  }
+
+  function relativeDims(round, dims, cid, sign) {
+    var out = [];
+    dims.forEach(function (dim) {
+      var values = round.candidates.map(function (cand) { return scoreOf(round, cand.id, dim.id); }).filter(function (v) { return v !== null; });
+      if (values.length < 2) return;
+      var mean = values.reduce(function (s, v) { return s + v; }, 0) / values.length;
+      var delta = scoreOf(round, cid, dim.id) - mean;
+      if (sign > 0 ? delta >= STRENGTH_DELTA : delta <= -STRENGTH_DELTA) {
+        out.push({ name: dim.name, delta: round1(delta), weight: dim.weight, swing: Math.abs(delta) * dim.weight });
+      }
+    });
+    out.sort(function (a, b) { return b.swing - a.swing; });
+    return out;
+  }
+
+  function advantages(round, dims, leaderId, candId) {
+    var out = [];
+    dims.forEach(function (dim) {
+      var mine = scoreOf(round, candId, dim.id);
+      var theirs = scoreOf(round, leaderId, dim.id);
+      if (mine === null || theirs === null) return;
+      var delta = mine - theirs;
+      if (delta > 0) out.push({ dim: dim, delta: delta, swing: delta * dim.weight });
+    });
+    out.sort(function (a, b) { return b.swing - a.swing; });
+    return out;
+  }
+
+  function weightTransfer(round, dims, leaderId, candId) {
+    var adv = advantages(round, dims, leaderId, candId);
+    if (!adv.length) return null;
+    var receiver = adv[0].dim;
+    var donor = null;
+    var best = 0;
+    dims.forEach(function (dim) {
+      if (dim.id === receiver.id) return;
+      var diff = scoreOf(round, leaderId, dim.id) - scoreOf(round, candId, dim.id);
+      if (diff > 0 && diff * dim.weight > best) { best = diff * dim.weight; donor = dim; }
+    });
+    if (!donor) return null;
+    var base = {};
+    dims.forEach(function (dim) { base[dim.id] = dim.weight; });
+    var limit = donor.weight;
+    for (var t = 1; t <= limit; t += 1) {
+      var weights = {};
+      dims.forEach(function (dim) { weights[dim.id] = base[dim.id]; });
+      weights[donor.id] = base[donor.id] - t;
+      weights[receiver.id] = base[receiver.id] + t;
+      var mine = weightedScoreWith(round, candId, dims, weights);
+      var theirs = weightedScoreWith(round, leaderId, dims, weights);
+      if (mine !== null && theirs !== null && mine > theirs) {
+        return { receiver: receiver.name, donor: donor.name, from: base[receiver.id], to: base[receiver.id] + t };
+      }
+    }
+    return { receiver: receiver.name, donor: donor.name, from: base[receiver.id], to: null };
+  }
+
+  function neededScore(round, dims, leaderId, candId) {
+    var adv = advantages(round, dims, leaderId, candId);
+    if (!adv.length) return null;
+    var dim = adv[0].dim;
+    if (!dim.weight) return null;
+    var leaderSum = 0;
+    var candSum = 0;
+    dims.forEach(function (item) {
+      leaderSum += scoreOf(round, leaderId, item.id) * item.weight;
+      candSum += scoreOf(round, candId, item.id) * item.weight;
+    });
+    var current = scoreOf(round, candId, dim.id);
+    var need = (leaderSum - candSum + current * dim.weight) / dim.weight;
+    var target = Math.ceil((need + 0.05) * 10) / 10;
+    if (!isFinite(target) || target > SCORE_MAX) return null;
+    return { name: dim.name, from: current, to: target };
+  }
+
+  function taskText(name) {
+    for (var i = 0; i < TASK_RULES.length; i += 1) if (TASK_RULES[i].re.test(name)) return TASK_RULES[i].text;
+    return null;
+  }
+
+  function taskBasis(round, dims, row) {
+    var picks = row.advantages.slice(0, 2).map(function (item) { return item.name; });
+    if (!picks.length) {
+      var top = dims.slice().sort(function (a, b) { return b.weight - a.weight; })[0];
+      if (top) picks = [top.name];
+    }
+    var texts = [];
+    picks.forEach(function (name) {
+      var mapped = taskText(name);
+      if (mapped) {
+        if (texts.indexOf(mapped) < 0) texts.push(mapped);
+      } else if (picks.length === 1) {
+        texts.push('以「' + name + '」为主要取舍的任务');
+      }
+    });
+    if (!texts.length) texts.push('以当前维度结构为主的任务');
+    var result = texts.join('；');
+    if (row.rank > 1 && row.weaknesses.length) {
+      result += '；「' + row.weaknesses[0].name + '」明显落后，不宜承担以该维度为先的环节';
+    }
+    return result;
+  }
+
+  function challengerSwitchText(round, dims, leaderId, row) {
+    var transfer = weightTransfer(round, dims, leaderId, row.id);
+    if (!transfer) {
+      return '当前打分的每一项都不优于主力，没有可行切换条件；只有在主力被限流、额度不足或不可用时才作为临时替代。';
+    }
+    if (transfer.to !== null) {
+      return '把「' + transfer.receiver + '」权重从 ' + transfer.from + '% 提到 ' + transfer.to + '%（等量从「' + transfer.donor + '」移出）后，该候选加权反超主力；出现这种权重结构才改派。';
+    }
+    var need = neededScore(round, dims, leaderId, row.id);
+    if (need) {
+      return '「' + transfer.receiver + '」权重提到 100% 仍不足以反超；需要该维度分值从 ' + fmt(need.from) + ' 提到 ' + fmt(need.to) + ' 以上，或提高「' + transfer.receiver + '」权重并降低「' + transfer.donor + '」权重。';
+    }
+    return '按当前分值结构无法反超主力，只作为备用。';
+  }
+
+  function leaderSwitchText(round, dims, row, second, margin) {
+    if (!second) return '只有一个候选参与排序，暂不生成切换条件。';
+    var parts = [];
+    if (margin >= CLOSE_MARGIN) {
+      parts.push('维持主力：加权领先第 2 名 ' + fmt(margin) + ' 分，超过 ' + CLOSE_MARGIN + ' 分接近阈值。');
+    } else {
+      parts.push('接近区间：仅领先 ' + fmt(margin) + ' 分（阈值 ' + CLOSE_MARGIN + ' 分），建议与 ' + second.name + ' 交替使用。');
+    }
+    if (row.weaknesses.length) {
+      parts.push('降级条件：当「' + row.weaknesses[0].name + '」成为主约束（权重上调，或出现限流、额度不足）时，改派 ' + second.name + '。');
+    }
+    var transfer = weightTransfer(round, dims, row.id, second.id);
+    if (transfer && transfer.to !== null) {
+      parts.push('反超条件：把「' + transfer.receiver + '」权重从 ' + transfer.from + '% 提到 ' + transfer.to + '% 后，「' + second.name + '」会反超。');
+    }
+    return parts.join(' ');
+  }
+
+  function buildRuleText(round, res) {
+    var lines = [];
+    var task = (round.taskType || '').trim() || '未分类任务';
+    lines.push('选择规则 · ' + task);
+    lines.push('依据：' + ((round.title || '').trim() || '未命名比较') + '（' + res.dims.length + '/' + res.allDims.length + ' 个维度参与计分）');
+    lines.push('指导模型：' + ((round.guidanceModel || '').trim() || '未填写'));
+    if (res.leader) {
+      lines.push('主力执行：' + res.leader.name + '｜加权 ' + fmt(res.leader.score) + ' / 100');
+      if (res.second) lines.push('备选：' + res.second.name + '｜加权 ' + fmt(res.second.score) + '｜差 ' + fmt(res.margin) + ' 分');
+      var rest = res.rows.slice(2).map(function (row) { return row.name + '（' + fmt(row.score) + '）'; });
+      if (rest.length) lines.push('其余候选：' + rest.join('、'));
+      lines.push('适用任务：' + res.leader.taskBasis);
+      lines.push('切换条件：' + res.leader.switchText);
+      if (res.second) lines.push('备选定位：' + res.second.name + ' — ' + res.second.taskBasis);
+    }
+    lines.push('范围声明：本规则来自本轮手动打分，不含模型实测调用、实时价格或外部评测数据；维度权重或任务类型变化后需重新标定。');
+    return lines.join('\n');
+  }
+
+  function computeRound(round) {
+    var allDims = round.dimensions.slice();
+    var dims = commonDimensions(round);
+    var rows = [];
+    if (dims.length) {
+      round.candidates.forEach(function (cand) {
+        var score = weightedScoreWith(round, cand.id, dims, null);
+        if (score === null) return;
+        rows.push({
+          id: cand.id,
+          name: cand.name,
+          score: score,
+          rank: 0,
+          advantages: [],
+          weaknesses: [],
+          taskBasis: '',
+          switchText: ''
+        });
+      });
+      rows.sort(function (a, b) { return b.score - a.score; });
+      var previous = null;
+      var rank = 0;
+      rows.forEach(function (row) {
+        if (previous === null || Math.abs(row.score - previous) > 0.05) rank += 1;
+        row.rank = rank;
+        previous = row.score;
+      });
+    }
+    var leader = rows.length ? rows[0] : null;
+    var second = rows.length > 1 ? rows[1] : null;
+    var margin = leader && second ? round1(leader.score - second.score) : null;
+    if (leader) {
+      rows.forEach(function (row) {
+        row.advantages = relativeDims(round, dims, row.id, 1);
+        row.weaknesses = relativeDims(round, dims, row.id, -1);
+        row.taskBasis = taskBasis(round, dims, row);
+        row.switchText = row.id === leader.id
+          ? leaderSwitchText(round, dims, row, second, margin)
+          : challengerSwitchText(round, dims, leader.id, row);
+      });
+    }
+    var res = {
+      allDims: allDims,
+      dims: dims,
+      rows: rows,
+      leader: leader,
+      second: second,
+      margin: margin,
+      ruleText: ''
+    };
+    if (rows.length) res.ruleText = buildRuleText(round, res);
+    return res;
+  }
+
+  // ---------- rendering ----------
+
+  function applyTheme() {
+    var dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+  }
+
+  function applyView() {
+    ['compare', 'result', 'history'].forEach(function (name) {
+      var panel = byId('view-' + name);
+      var tab = byId('tab-' + name);
+      var on = name === view;
+      if (panel) panel.hidden = !on;
+      if (tab) {
+        tab.classList.toggle('is-active', on);
+        tab.setAttribute('aria-selected', on ? 'true' : 'false');
+      }
+    });
+  }
+
+  function setView(next) {
+    if (next !== 'compare' && next !== 'result' && next !== 'history') return;
+    view = next;
+    try { localStorage.setItem('compare-view', next); } catch (e) {}
+    applyView();
+    if (view === 'result') renderResult();
+    if (view === 'history') renderHistory();
+  }
+
+  function renderRoundBar(round) {
+    return '<div class="round-bar card">' +
+      '<div class="round-bar-main">' +
+      '<span class="badge' + (round.savedAt ? ' badge-success' : '') + '" id="round-status">' + (round.savedAt ? '已定稿' : '草稿') + '</span>' +
+      '<span class="muted" id="round-meta">' + '更新于 ' + esc(timeText(round.updatedAt)) + ' · ' + round.candidates.length + ' 个候选 · ' + round.dimensions.length + ' 个维度</span>' +
+      '<span class="save-state" id="save-state" aria-live="polite"></span>' +
+      '</div>' +
+      '<div class="round-bar-actions">' +
+      '<button type="button" class="btn btn-ghost" data-action="preset">恢复示例预设</button>' +
+      '<button type="button" class="btn" data-action="duplicate">复制为新轮次</button>' +
+      '<button type="button" class="btn btn-primary" data-action="finalize">定稿本轮</button>' +
+      '</div></div>';
+  }
+
+  function renderSettings(round) {
+    return '<section class="card">' +
+      '<div class="card-head"><h2>本轮设置</h2><p class="hint">同一指导模型下比较；任务类型决定规则沉淀的分组。</p></div>' +
+      '<div class="field-grid">' +
+      '<label class="field"><span>指导模型</span><input type="text" id="f-guidance" maxlength="60" value="' + esc(round.guidanceModel) + '" placeholder="例如 M4"></label>' +
+      '<label class="field"><span>任务类型</span><input type="text" id="f-task" list="task-presets" maxlength="60" value="' + esc(round.taskType) + '" placeholder="例如 长文成稿与整册改写"></label>' +
+      '<label class="field wide"><span>比较名称</span><input type="text" id="f-title" maxlength="80" value="' + esc(round.title) + '" placeholder="留空则在历史中显示为「未命名比较」"></label>' +
+      '<label class="field wide"><span>本轮备注</span><textarea id="f-note" rows="2" maxlength="600" placeholder="记录口径、约束或结论备注">' + esc(round.note) + '</textarea></label>' +
+      '</div>' +
+      '<datalist id="task-presets">' + TASK_PRESETS.map(function (item) { return '<option value="' + esc(item) + '"></option>'; }).join('') + '</datalist>' +
+      '</section>';
+  }
+
+  function renderCandidates(round) {
+    var rows = '';
+    round.candidates.forEach(function (cand, index) {
+      rows += '<li class="row-item">' +
+        '<span class="row-index" aria-hidden="true">' + (index + 1) + '</span>' +
+        '<label class="row-field"><span class="sr-only">候选模型 ' + (index + 1) + ' 名称</span>' +
+        '<input type="text" maxlength="80" value="' + esc(cand.name) + '" placeholder="例如 DeepSeek V4.1 Flash 1017" data-role="candidate-name" data-cid="' + cand.id + '"></label>' +
+        '<button type="button" class="icon-btn" data-action="remove-candidate" data-cid="' + cand.id + '" aria-label="' + esc('删除候选 ' + (cand.name || '未命名候选')) + '"' + (round.candidates.length <= 2 ? ' disabled' : '') + '>' + trashIcon() + '</button>' +
+        '</li>';
+    });
+    return '<section class="card">' +
+      '<div class="card-head"><h2>候选执行模型</h2><p class="hint">至少 2 个，最多 ' + MAX_CANDIDATES + ' 个；名称按你实际使用的方式填写。</p></div>' +
+      '<ul class="row-list">' + rows + '</ul>' +
+      '<button type="button" class="btn btn-ghost" data-action="add-candidate">添加候选模型</button>' +
+      '</section>';
+  }
+
+  function renderDimensions(round) {
+    var rows = '';
+    var sum = 0;
+    round.dimensions.forEach(function (dim, index) {
+      sum += Number(dim.weight) || 0;
+      rows += '<li class="row-item">' +
+        '<span class="row-index" aria-hidden="true">' + (index + 1) + '</span>' +
+        '<label class="row-field"><span class="sr-only">评价维度 ' + (index + 1) + ' 名称</span>' +
+        '<input type="text" maxlength="60" value="' + esc(dim.name) + '" placeholder="例如 结果质量、速度、成本" data-role="dimension-name" data-did="' + dim.id + '"></label>' +
+        '<label class="weight-field"><span>权重</span><input type="number" min="0" max="100" step="1" inputmode="numeric" value="' + dim.weight + '" data-role="dimension-weight" data-did="' + dim.id + '" aria-label="' + esc((dim.name || '评价维度') + ' 的权重') + '"></label>' +
+        '<button type="button" class="icon-btn" data-action="remove-dimension" data-did="' + dim.id + '" aria-label="' + esc('删除维度 ' + (dim.name || '未命名维度')) + '"' + (round.dimensions.length <= 1 ? ' disabled' : '') + '>' + trashIcon() + '</button>' +
+        '</li>';
+    });
+    return '<section class="card">' +
+      '<div class="card-head"><h2>评价维度与权重</h2><p class="hint">分数 0–10；权重合计为 100 时分值可直接读作百分制，不等于 100 会按比例归一。</p></div>' +
+      '<ul class="row-list">' + rows + '</ul>' +
+      '<div class="row-actions">' +
+      '<button type="button" class="btn btn-ghost" data-action="add-dimension">添加维度</button>' +
+      '<span class="weight-sum' + (sum === 100 ? ' is-ok' : sum === 0 ? ' is-bad' : '') + '" id="weight-sum">' + weightSumText(sum) + '</span>' +
+      '</div></section>';
+  }
+
+  function weightSumText(sum) {
+    return '权重合计 ' + sum + (sum === 100 ? '' : '（将按比例归一）');
+  }
+
+  function renderScores(round) {
+    if (!round.candidates.length || !round.dimensions.length) {
+      return '<section class="card"><div class="empty"><p>先添加候选模型与评价维度，再逐项打分。</p></div></section>';
+    }
+    var cards = '';
+    round.candidates.forEach(function (cand) {
+      var done = 0;
+      var rows = '';
+      round.dimensions.forEach(function (dim) {
+        var cell = getCell(round, cand.id, dim.id);
+        var score = cell && typeof cell.score === 'number' ? String(cell.score) : '';
+        if (score !== '') done += 1;
+        var note = cell && cell.note ? cell.note : '';
+        rows += '<tr>' +
+          '<th scope="row" data-role="score-dim" data-did="' + dim.id + '">' + esc(dim.name || '未命名维度') + '</th>' +
+          '<td class="num" data-role="score-weight" data-did="' + dim.id + '">' + dim.weight + '</td>' +
+          '<td class="num score-cell"><input type="number" min="0" max="' + SCORE_MAX + '" step="1" inputmode="numeric" value="' + score + '" data-role="score" data-cid="' + cand.id + '" data-did="' + dim.id + '" aria-label="' + esc((cand.name || '未命名候选') + ' 在 ' + (dim.name || '未命名维度') + ' 的分值') + '"></td>' +
+          '<td><input type="text" maxlength="200" value="' + esc(note) + '" placeholder="可选备注" data-role="score-note" data-cid="' + cand.id + '" data-did="' + dim.id + '" aria-label="' + esc((cand.name || '未命名候选') + ' 在 ' + (dim.name || '未命名维度') + ' 的备注') + '"></td>' +
+          '</tr>';
+      });
+      cards += '<article class="score-card">' +
+        '<header class="score-head">' +
+        '<h3 data-role="score-name" data-cid="' + cand.id + '">' + esc(cand.name || '未命名候选') + '</h3>' +
+        '<span class="muted" data-role="progress" data-cid="' + cand.id + '">已打分 ' + done + '/' + round.dimensions.length + '</span>' +
+        '</header>' +
+        '<div class="table-wrap"><table class="score-table">' +
+        '<caption class="sr-only">' + esc(cand.name || '未命名候选') + ' 的逐项打分</caption>' +
+        '<thead><tr><th scope="col">维度</th><th scope="col" class="num">权重</th><th scope="col" class="num">分值</th><th scope="col">备注</th></tr></thead>' +
+        '<tbody>' + rows + '</tbody></table></div></article>';
+    });
+    return '<section class="card">' +
+      '<div class="card-head"><h2>逐项打分</h2><p class="hint">每项 0–10 分；备注只在本轮可见。只有所有候选都打过分的维度会计入排序。</p></div>' +
+      '<div class="score-area">' + cards + '</div></section>';
+  }
+
+  function renderCompare() {
+    var host = byId('view-compare');
+    var round = activeRound();
+    if (!round) {
+      host.innerHTML = '<div class="card"><div class="empty">' +
+        '<p>还没有可用的比较轮次。</p>' +
+        '<p class="muted">本地数据文件尚未创建或无法读取，页面不会写入任何内容，以免覆盖原文件。</p>' +
+        '<button type="button" class="btn btn-primary" data-action="retry-load">重新读取</button>' +
+        '</div></div>';
+      return;
+    }
+    host.innerHTML = renderRoundBar(round) + renderSettings(round) + renderCandidates(round) + renderDimensions(round) + renderScores(round);
+  }
+
+  function kpiHtml(label, value, sub) {
+    return '<div class="kpi"><span class="kpi-label">' + esc(label) + '</span>' +
+      '<strong class="kpi-value">' + value + '</strong>' +
+      '<span class="kpi-sub">' + esc(sub) + '</span></div>';
+  }
+
+  function renderResult() {
+    var body = byId('result-body');
+    var round = activeRound();
+    if (!round) {
+      body.innerHTML = '<div class="card"><div class="empty"><p>还没有比较轮次。</p></div></div>';
+      return;
+    }
+    var res = computeRound(round);
+    var scoredCount = 0;
+    round.candidates.forEach(function (cand) {
+      round.dimensions.forEach(function (dim) { if (scoreOf(round, cand.id, dim.id) !== null) scoredCount += 1; });
+    });
+    if (!res.rows.length) {
+      body.innerHTML = '<div class="card"><div class="empty">' +
+        '<p>还没有可用于排序的分值。</p>' +
+        '<p class="muted">已录入 ' + scoredCount + ' 个分值。排序要求至少一个维度上所有候选都打过 0–10 分。</p>' +
+        '<button type="button" class="btn btn-primary" data-action="goto-score">去打分</button>' +
+        '</div></div>';
+      return;
+    }
+    var leader = res.leader;
+    var marginText = res.margin === null ? '—' : fmt(res.margin);
+    var marginSub = res.margin === null ? '仅一个候选可排序' : (res.margin >= CLOSE_MARGIN ? '超过 ' + CLOSE_MARGIN + ' 分接近阈值' : '接近区间（低于 ' + CLOSE_MARGIN + ' 分）');
+    var kpi = '<div class="kpi-row">' +
+      kpiHtml('推荐主力', esc(leader.name), '指导模型 ' + ((round.guidanceModel || '').trim() || '未填写')) +
+      kpiHtml('加权得分', fmt(leader.score), '满分 100') +
+      kpiHtml('领先第 2 名', marginText, marginSub) +
+      kpiHtml('计分维度', res.dims.length + ' / ' + res.allDims.length, res.dims.length === res.allDims.length ? '全部维度已计分' : '其余维度仍有候选未打分') +
+      '</div>';
+
+    var table = '<div class="card"><div class="card-head"><h2>对比表</h2>' +
+      '<p class="hint">分值为 0–10；加权得分按权重归一，满分 100。备注显示在分值下方。</p>' +
+      '<button type="button" class="btn btn-ghost" data-action="copy-table">复制表格</button></div>' +
+      '<div class="table-wrap"><table class="compare-table">' +
+      '<caption class="sr-only">候选执行模型在各评价维度上的比分与加权得分</caption><thead><tr>' +
+      '<th scope="col">评价维度</th><th scope="col" class="num">权重</th>';
+    res.rows.forEach(function (row) {
+      table += '<th scope="col"><span class="th-name">' + esc(row.name) + '</span><span class="th-rank">#' + row.rank + '</span></th>';
+    });
+    table += '</tr></thead><tbody>';
+    res.dims.forEach(function (dim) {
+      table += '<tr><th scope="row">' + esc(dim.name) + '</th><td class="num">' + dim.weight + '</td>';
+      res.rows.forEach(function (row) {
+        var cell = getCell(round, row.id, dim.id);
+        var score = cell && typeof cell.score === 'number' ? String(cell.score) : '—';
+        var note = cell && cell.note ? '<span class="cell-note">' + esc(cell.note) + '</span>' : '';
+        table += '<td class="cell"><span class="cell-score">' + score + '</span>' + note + '</td>';
+      });
+      table += '</tr>';
+    });
+    table += '</tbody><tfoot><tr><th scope="row">加权得分</th><td class="num">—</td>';
+    res.rows.forEach(function (row) { table += '<td class="cell"><strong>' + fmt(row.score) + '</strong></td>'; });
+    table += '</tr></tfoot></table></div></div>';
+
+    var rankList = '<div class="card"><div class="card-head"><h2>推荐排序</h2>' +
+      '<p class="hint">「适用任务」与「切换条件」由本轮打分推导；接近阈值固定为 ' + CLOSE_MARGIN + ' 分。</p></div><ol class="rank-list">';
+    res.rows.forEach(function (row) {
+      var badge = row.rank === 1 ? '首选主力' : (res.margin !== null && leader.score - row.score <= CLOSE_MARGIN ? '接近备选' : '备选');
+      var badgeClass = row.rank === 1 ? 'badge badge-primary' : 'badge';
+      var advantages = row.advantages.length
+        ? row.advantages.map(function (item) { return item.name + '（+' + fmt(item.delta) + '）'; }).join('、')
+        : '无显著优势';
+      var weaknesses = row.weaknesses.length
+        ? row.weaknesses.map(function (item) { return item.name + '（' + fmt(item.delta) + '）'; }).join('、')
+        : '无显著短板';
+      rankList += '<li class="rank-item' + (row.rank === 1 ? ' is-leader' : '') + '">' +
+        '<div class="rank-top"><span class="rank-no">' + row.rank + '</span>' +
+        '<div class="rank-name"><strong>' + esc(row.name) + '</strong><span class="' + badgeClass + '">' + badge + '</span></div>' +
+        '<span class="rank-score">' + fmt(row.score) + '</span></div>' +
+        '<div class="bar" aria-hidden="true"><i style="width:' + Math.max(2, Math.min(100, row.score)) + '%"></i></div>' +
+        '<dl class="rank-facts">' +
+        '<div><dt>优势维度</dt><dd>' + esc(advantages) + '</dd></div>' +
+        '<div><dt>短板</dt><dd>' + esc(weaknesses) + '</dd></div>' +
+        '<div class="fact-wide"><dt>适用任务</dt><dd>' + esc(row.taskBasis) + '</dd></div>' +
+        '<div class="fact-wide"><dt>切换条件</dt><dd>' + esc(row.switchText) + '</dd></div>' +
+        '</dl></li>';
+    });
+    rankList += '</ol></div>';
+
+    var ruleCard = '<div class="card"><div class="card-head"><h2>选择规则</h2>' +
+      '<p class="hint">' + (round.savedAt ? '已定稿 ' + esc(timeText(round.savedAt)) + '，可在「历史 · 规则库」查看' : '尚未定稿；定稿后进入「历史 · 规则库」') + '</p>' +
+      '<div class="card-actions">' +
+      '<button type="button" class="btn" data-action="copy-rule">复制规则</button>' +
+      '<button type="button" class="btn btn-primary" data-action="finalize">定稿本轮</button>' +
+      '</div></div><pre class="rule-text" id="rule-text"></pre></div>';
+
+    body.innerHTML = kpi + table + rankList + ruleCard;
+    byId('rule-text').textContent = res.ruleText;
+  }
+
+  function buildRuleBook() {
+    var groups = {};
+    state.rounds.forEach(function (round) {
+      var res = computeRound(round);
+      if (!res.rows.length) return;
+      var key = (round.taskType || '').trim() || '未分类任务';
+      var at = round.savedAt || round.updatedAt;
+      if (!groups[key] || groups[key].at < at) groups[key] = { key: key, round: round, res: res, at: at };
+    });
+    return Object.keys(groups).map(function (key) { return groups[key]; }).sort(function (a, b) {
+      return a.at < b.at ? 1 : a.at > b.at ? -1 : 0;
+    });
+  }
+
+  function renderHistory() {
+    var book = byId('rule-book');
+    var entries = buildRuleBook();
+    if (!entries.length) {
+      book.innerHTML = '<div class="empty"><p>还没有可沉淀的规则。</p>' +
+        '<p class="muted">完成一轮打分并定稿后，这里会按任务类型汇总主力模型、适用任务与切换条件。</p></div>';
+    } else {
+      var html = '';
+      entries.forEach(function (entry) {
+        html += '<article class="rule-item">' +
+          '<div class="rule-head"><h3>' + esc(entry.key) + '</h3>' +
+          '<span class="muted">' + (entry.round.savedAt ? '已定稿' : '草稿') + ' · ' + esc(timeText(entry.at)) + ' · 《' + esc(entry.round.title || '未命名比较') + '》</span></div>' +
+          '<p class="rule-lead">主力 <strong>' + esc(entry.res.leader.name) + '</strong>（' + fmt(entry.res.leader.score) + '）' +
+          (entry.res.second ? ' · 备选 ' + esc(entry.res.second.name) + '（' + fmt(entry.res.second.score) + '，差 ' + fmt(entry.res.margin) + '）' : '') +
+          ' · 指导模型 ' + esc((entry.round.guidanceModel || '').trim() || '未填写') + '</p>' +
+          '<pre class="rule-text">' + esc(entry.res.ruleText) + '</pre>' +
+          '<div class="rule-actions">' +
+          '<button type="button" class="btn btn-ghost" data-action="copy-rule-book" data-rid="' + entry.round.id + '">复制规则</button>' +
+          '<button type="button" class="btn btn-ghost" data-action="open-round" data-rid="' + entry.round.id + '">打开本轮</button>' +
+          '</div></article>';
+      });
+      book.innerHTML = html;
+    }
+
+    var history = byId('history-body');
+    var rounds = state.rounds.slice().sort(function (a, b) {
+      return a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0;
+    });
+    var rows = '';
+    rounds.forEach(function (round) {
+      var res = computeRound(round);
+      rows += '<tr' + (round.id === state.activeRoundId ? ' class="is-active-row"' : '') + '>' +
+        '<th scope="row"><span class="row-title">' + esc(round.title || '未命名比较') + '</span></th>' +
+        '<td>' + esc((round.taskType || '').trim() || '未分类') + '</td>' +
+        '<td>' + esc((round.guidanceModel || '').trim() || '—') + '</td>' +
+        '<td class="num">' + round.candidates.length + '</td>' +
+        '<td class="num">' + (res.rows.length ? fmt(res.leader.score) : '—') + '</td>' +
+        '<td>' + (round.savedAt ? '<span class="badge badge-success">已定稿</span>' : '<span class="badge">草稿</span>') + '</td>' +
+        '<td class="num muted">' + esc(timeText(round.updatedAt)) + '</td>' +
+        '<td class="row-actions-cell">' +
+        '<button type="button" class="btn btn-ghost" data-action="open-round" data-rid="' + round.id + '">打开</button>' +
+        '<button type="button" class="btn btn-ghost btn-danger" data-action="delete-round" data-rid="' + round.id + '"' + (state.rounds.length <= 1 ? ' disabled' : '') + '>删除</button>' +
+        '</td></tr>';
+    });
+    history.innerHTML = '<div class="table-wrap"><table class="history-table">' +
+      '<caption class="sr-only">已保存的比较轮次</caption>' +
+      '<thead><tr><th scope="col">比较名称</th><th scope="col">任务类型</th><th scope="col">指导模型</th><th scope="col" class="num">候选</th><th scope="col" class="num">主力得分</th><th scope="col">状态</th><th scope="col" class="num">更新</th><th scope="col"></th></tr></thead>' +
+      '<tbody>' + rows + '</tbody></table></div>';
+  }
+
+  function renderAll() {
+    renderCompare();
+    renderResult();
+    renderHistory();
+    applyView();
+  }
+
+  // ---------- persistence ----------
+
+  function cloneForSave(round) {
+    var copy = {
+      id: round.id,
+      title: round.title || '',
+      guidanceModel: round.guidanceModel || '',
+      taskType: round.taskType || '',
+      note: round.note || '',
+      createdAt: round.createdAt,
+      updatedAt: round.updatedAt,
+      savedAt: round.savedAt || null,
+      candidates: round.candidates.map(function (cand, index) {
+        return { id: cand.id, name: (cand.name || '').trim() || ('未命名候选 ' + (index + 1)) };
+      }),
+      dimensions: round.dimensions.map(function (dim, index) {
+        return { id: dim.id, name: (dim.name || '').trim() || ('未命名维度 ' + (index + 1)), weight: Number(dim.weight) || 0 };
+      }),
+      scores: {}
+    };
+    round.candidates.forEach(function (cand) {
+      var row = round.scores && round.scores[cand.id];
+      if (!row) return;
+      var out = {};
+      Object.keys(row).forEach(function (did) {
+        var cell = row[did];
+        if (!cell) return;
+        var score = typeof cell.score === 'number' && isFinite(cell.score) ? round1(cell.score) : null;
+        var note = cell.note || '';
+        if (score === null && !note) return;
+        out[did] = { score: score, note: note };
+      });
+      if (Object.keys(out).length) copy.scores[cand.id] = out;
+    });
+    return copy;
+  }
+
+  function scheduleSave() {
+    if (!ready) return;
+    var node = byId('save-state');
+    if (node) node.textContent = '保存中…';
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(function () {
+      saveTimer = null;
+      flushSave();
+    }, 600);
+  }
+
+  function flushSave() {
+    if (!ready) return Promise.resolve();
+    var round = activeRound();
+    if (!round) return Promise.resolve();
+    if (savingNow) { saveAgain = true; return Promise.resolve(); }
+    savingNow = true;
+    var payload = JSON.stringify({ round: cloneForSave(round) });
+    pendingSave = fetch('/api/rounds', { method: 'POST', headers: { 'content-type': 'application/json' }, body: payload })
+      .then(function (res) { return res.json().then(function (data) { return { status: res.status, data: data }; }); })
+      .then(function (out) {
+        savingNow = false;
+        if (out.status >= 400 || !out.data || out.data.ok === false) {
+          var message = out.data && out.data.message ? out.data.message : '保存失败';
+          showBanner('保存失败：' + message);
+          return;
+        }
+        hideBanner();
+        var current = activeRound();
+        if (current && out.data.round && out.data.round.id === current.id) {
+          current.createdAt = out.data.round.createdAt;
+          current.updatedAt = out.data.round.updatedAt;
+          current.savedAt = out.data.round.savedAt;
+          updateStatusBits();
+        }
+        var node = byId('save-state');
+        if (node) {
+          node.textContent = '已自动保存';
+          setTimeout(function () { if (node.textContent === '已自动保存') node.textContent = ''; }, 2400);
+        }
+        if (saveAgain) {
+          saveAgain = false;
+          return flushSave();
+        }
+        return undefined;
+      })
+      .catch(function (err) {
+        savingNow = false;
+        var node = byId('save-state');
+        if (node) node.textContent = '';
+        showBanner('保存失败：' + err.message);
+      });
+    return pendingSave;
+  }
+
+  function updateStatusBits() {
+    var round = activeRound();
+    if (!round) return;
+    var badge = byId('round-status');
+    if (badge) {
+      badge.textContent = round.savedAt ? '已定稿' : '草稿';
+      badge.className = 'badge' + (round.savedAt ? ' badge-success' : '');
+    }
+    var meta = byId('round-meta');
+    if (meta) {
+      meta.textContent = '更新于 ' + timeText(round.updatedAt) + ' · ' + round.candidates.length + ' 个候选 · ' + round.dimensions.length + ' 个维度';
+    }
+  }
+
+  function markEdited(round) {
+    round.updatedAt = nowIso();
+    if (round.savedAt) round.savedAt = null;
+    updateStatusBits();
+    scheduleSave();
+  }
+
+  function updateWeightSum() {
+    var round = activeRound();
+    if (!round) return;
+    var sum = round.dimensions.reduce(function (total, dim) { return total + (Number(dim.weight) || 0); }, 0);
+    var node = byId('weight-sum');
+    if (!node) return;
+    node.textContent = weightSumText(sum);
+    node.className = 'weight-sum' + (sum === 100 ? ' is-ok' : sum === 0 ? ' is-bad' : '');
+  }
+
+  function updateProgress(cid) {
+    var round = activeRound();
+    if (!round) return;
+    var done = 0;
+    round.dimensions.forEach(function (dim) { if (scoreOf(round, cid, dim.id) !== null) done += 1; });
+    var nodes = document.querySelectorAll('[data-role="progress"][data-cid="' + cid + '"]');
+    for (var i = 0; i < nodes.length; i += 1) nodes[i].textContent = '已打分 ' + done + '/' + round.dimensions.length;
+  }
+
+  function refreshScoreMeta() {
+    var round = activeRound();
+    if (!round) return;
+    round.dimensions.forEach(function (dim) {
+      var weights = document.querySelectorAll('[data-role="score-weight"][data-did="' + dim.id + '"]');
+      for (var i = 0; i < weights.length; i += 1) weights[i].textContent = String(dim.weight);
+      var names = document.querySelectorAll('[data-role="score-dim"][data-did="' + dim.id + '"]');
+      for (var j = 0; j < names.length; j += 1) names[j].textContent = dim.name || '未命名维度';
+    });
+    round.candidates.forEach(function (cand) {
+      var head = document.querySelector('[data-role="score-name"][data-cid="' + cand.id + '"]');
+      if (head) head.textContent = cand.name || '未命名候选';
+    });
+  }
+
+  // ---------- dialogs ----------
+
+  function askConfirm(message, okLabel) {
+    byId('confirm-text').textContent = message;
+    byId('confirm-ok').textContent = okLabel || '确认';
+    byId('confirm-dialog').showModal();
+    return new Promise(function (resolve) { confirmResolve = resolve; });
+  }
+
+  function closeConfirm(value) {
+    var resolve = confirmResolve;
+    confirmResolve = null;
+    var dialog = byId('confirm-dialog');
+    if (dialog.open) dialog.close();
+    if (resolve) resolve(value);
+  }
+
+  function showTextDialog(text) {
+    byId('text-dialog-body').value = text;
+    byId('text-dialog').showModal();
+    byId('text-dialog-body').focus();
+    byId('text-dialog-body').select();
+  }
+
+  function copyText(text, label) {
+    var done = function () { toast(label + '已复制'); };
+    var manual = function () { showTextDialog(text); };
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      navigator.clipboard.writeText(text).then(done, function () {
+        if (fallbackCopy(text)) done(); else manual();
+      });
+      return;
+    }
+    if (fallbackCopy(text)) done(); else manual();
+  }
+
+  function fallbackCopy(text) {
+    var area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.top = '-1000px';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    document.body.removeChild(area);
+    return ok;
+  }
+
+  // ---------- actions ----------
+
+  function addCandidate() {
+    var round = activeRound();
+    if (!round) return;
+    if (round.candidates.length >= MAX_CANDIDATES) { toast('最多 ' + MAX_CANDIDATES + ' 个候选模型'); return; }
+    round.candidates.push({ id: uid('cand'), name: '候选模型 ' + (round.candidates.length + 1) });
+    markEdited(round);
+    renderCompare();
+  }
+
+  function removeCandidate(cid) {
+    var round = activeRound();
+    if (!round || round.candidates.length <= 2) return;
+    var target = null;
+    round.candidates.forEach(function (cand) { if (cand.id === cid) target = cand; });
+    round.candidates = round.candidates.filter(function (cand) { return cand.id !== cid; });
+    if (round.scores) delete round.scores[cid];
+    markEdited(round);
+    renderCompare();
+    if (target) toast('已删除候选「' + (target.name || '未命名候选') + '」');
+  }
+
+  function addDimension() {
+    var round = activeRound();
+    if (!round) return;
+    if (round.dimensions.length >= MAX_DIMENSIONS) { toast('最多 ' + MAX_DIMENSIONS + ' 个维度'); return; }
+    round.dimensions.push({ id: uid('dim'), name: '新维度', weight: 0 });
+    markEdited(round);
+    renderCompare();
+  }
+
+  function removeDimension(did) {
+    var round = activeRound();
+    if (!round || round.dimensions.length <= 1) return;
+    round.dimensions = round.dimensions.filter(function (dim) { return dim.id !== did; });
+    if (round.scores) {
+      Object.keys(round.scores).forEach(function (cid) {
+        if (round.scores[cid]) delete round.scores[cid][did];
+      });
+    }
+    markEdited(round);
+    renderCompare();
+  }
+
+  function restorePreset() {
+    var round = activeRound();
+    if (!round) return;
+    askConfirm('恢复示例预设会重置候选名称、维度、权重与全部打分，本轮现有内容会被覆盖。继续吗？', '恢复预设').then(function (ok) {
+      if (!ok) return;
+      round.guidanceModel = 'M4';
+      round.taskType = '长文成稿与整册改写';
+      round.candidates = [
+        { id: uid('cand'), name: 'DeepSeek V4.1 Flash 1017' },
+        { id: uid('cand'), name: 'M3.1-Flash' },
+        { id: uid('cand'), name: 'Kimi K3.1 Pro' }
+      ];
+      round.dimensions = [
+        { id: uid('dim'), name: '结果质量', weight: 40 },
+        { id: uid('dim'), name: '速度', weight: 20 },
+        { id: uid('dim'), name: '成本与额度', weight: 25 },
+        { id: uid('dim'), name: '上下文与输出上限', weight: 10 },
+        { id: uid('dim'), name: '跨家族审阅增益', weight: 5 }
+      ];
+      round.scores = {};
+      round.savedAt = null;
+      round.updatedAt = nowIso();
+      renderAll();
+      flushSave();
+      toast('已恢复示例预设，分值需要重新填写');
+    });
+  }
+
+  function addRound(copyScores) {
+    var base = activeRound();
+    if (!base) return;
+    var round = {
+      id: uid('round'),
+      title: copyScores ? ((base.title || '未命名比较') + '（副本）') : '',
+      guidanceModel: base.guidanceModel,
+      taskType: base.taskType,
+      note: '',
+      createdAt: nowIso(),
+      updatedAt: nowIso(),
+      savedAt: null,
+      candidates: base.candidates.map(function (cand) { return { id: uid('cand'), name: cand.name }; }),
+      dimensions: base.dimensions.map(function (dim) { return { id: uid('dim'), name: dim.name, weight: dim.weight }; }),
+      scores: {}
+    };
+    if (copyScores) {
+      base.candidates.forEach(function (oldCand, i) {
+        var newCand = round.candidates[i];
+        base.dimensions.forEach(function (oldDim, j) {
+          var cell = getCell(base, oldCand.id, oldDim.id);
+          if (!cell) return;
+          var newDim = round.dimensions[j];
+          if (!round.scores[newCand.id]) round.scores[newCand.id] = {};
+          round.scores[newCand.id][newDim.id] = {
+            score: typeof cell.score === 'number' ? cell.score : null,
+            note: cell.note || ''
+          };
+        });
+      });
+    }
+    state.rounds.push(round);
+    state.activeRoundId = round.id;
+    renderAll();
+    flushSave();
+    toast(copyScores ? '已复制为新轮次，可继续调整' : '已新建轮次，候选与维度沿用上一轮');
+  }
+
+  function finalizeRound() {
+    var round = activeRound();
+    if (!round) return;
+    var res = computeRound(round);
+    if (!res.rows.length) { toast('先完成一个维度上所有候选的打分'); return; }
+    round.savedAt = nowIso();
+    round.updatedAt = nowIso();
+    updateStatusBits();
+    renderResult();
+    renderHistory();
+    flushSave();
+    toast('本轮已定稿，规则库已更新');
+  }
+
+  function openRound(id) {
+    if (!findRound(id)) return;
+    flushSave();
+    state.activeRoundId = id;
+    renderAll();
+    setView('result');
+    api('/api/active', { method: 'POST', body: JSON.stringify({ roundId: id }) }).catch(function (err) {
+      toast('记录当前轮次失败：' + err.message);
+    });
+  }
+
+  function deleteRound(id) {
+    var round = findRound(id);
+    askConfirm('删除「' + ((round && round.title) || '未命名比较') + '」后无法恢复。继续吗？', '删除').then(function (ok) {
+      if (!ok) return;
+      ready = false;
+      if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+      pendingSave.then(function () {
+        return api('/api/rounds/' + id, { method: 'DELETE' });
+      }).then(function (data) {
+        ready = true;
+        state = data.state;
+        renderAll();
+        toast('已删除');
+      }).catch(function (err) {
+        ready = true;
+        showBanner('删除失败：' + err.message);
+      });
+    });
+  }
+
+  function tableMarkdown(round, res) {
+    var lines = [];
+    if (res.rows.length) {
+      var header = '| 评价维度 | 权重 |';
+      var sep = '| --- | --- |';
+      res.rows.forEach(function (row) {
+        header += ' ' + row.name + '（#' + row.rank + '） |';
+        sep += ' --- |';
+      });
+      lines.push(header);
+      lines.push(sep);
+      res.dims.forEach(function (dim) {
+        var line = '| ' + dim.name + ' | ' + dim.weight + ' |';
+        res.rows.forEach(function (row) {
+          var cell = getCell(round, row.id, dim.id);
+          var score = cell && typeof cell.score === 'number' ? String(cell.score) : '—';
+          var note = cell && cell.note ? '（' + cell.note.replace(/\|/g, '/') + '）' : '';
+          line += ' ' + score + note + ' |';
+        });
+        lines.push(line);
+      });
+      var total = '| 加权得分 | — |';
+      res.rows.forEach(function (row) { total += ' ' + fmt(row.score) + ' |'; });
+      lines.push(total);
+    }
+    lines.push('');
+    lines.push('指导模型：' + ((round.guidanceModel || '').trim() || '未填写') + ' · 任务类型：' + ((round.taskType || '').trim() || '未分类'));
+    return lines.join('\n');
+  }
+
+  // ---------- events ----------
+
+  function onInput(event) {
+    var target = event.target;
+    if (!target || !target.dataset) return;
+    var round = activeRound();
+    if (!round) return;
+    var role = target.dataset.role;
+    if (role === 'candidate-name') {
+      round.candidates.forEach(function (cand) { if (cand.id === target.dataset.cid) cand.name = target.value.slice(0, 80); });
+      refreshScoreMeta();
+      markEdited(round);
+    } else if (role === 'dimension-name') {
+      round.dimensions.forEach(function (dim) { if (dim.id === target.dataset.did) dim.name = target.value.slice(0, 60); });
+      refreshScoreMeta();
+      markEdited(round);
+    } else if (role === 'dimension-weight') {
+      round.dimensions.forEach(function (dim) { if (dim.id === target.dataset.did) dim.weight = parseWeight(target.value); });
+      updateWeightSum();
+      markEdited(round);
+    } else if (role === 'score') {
+      setCell(round, target.dataset.cid, target.dataset.did, 'score', parseScore(target.value));
+      updateProgress(target.dataset.cid);
+      markEdited(round);
+    } else if (role === 'score-note') {
+      setCell(round, target.dataset.cid, target.dataset.did, 'note', target.value.slice(0, 200));
+      markEdited(round);
+    } else if (target.id === 'f-guidance') {
+      round.guidanceModel = target.value.slice(0, 60);
+      markEdited(round);
+    } else if (target.id === 'f-task') {
+      round.taskType = target.value.slice(0, 60);
+      markEdited(round);
+    } else if (target.id === 'f-title') {
+      round.title = target.value.slice(0, 80);
+      markEdited(round);
+    } else if (target.id === 'f-note') {
+      round.note = target.value.slice(0, 600);
+      markEdited(round);
+    }
+  }
+
+  function onChange(event) {
+    var target = event.target;
+    if (!target || !target.dataset) return;
+    var role = target.dataset.role;
+    if (role === 'dimension-weight') {
+      target.value = String(parseWeight(target.value));
+      refreshScoreMeta();
+      updateWeightSum();
+    } else if (role === 'score') {
+      var value = parseScore(target.value);
+      target.value = value === null ? '' : String(value);
+    } else if (role === 'dimension-name' || role === 'candidate-name') {
+      refreshScoreMeta();
+    }
+  }
+
+  function onClick(event) {
+    var node = event.target.closest('[data-action]');
+    if (!node) return;
+    var action = node.dataset.action;
+    if (action === 'tab') { setView(node.dataset.view); return; }
+    if (action === 'retry-load') { load(); return; }
+    if (action === 'add-candidate') { addCandidate(); return; }
+    if (action === 'remove-candidate') { removeCandidate(node.dataset.cid); return; }
+    if (action === 'add-dimension') { addDimension(); return; }
+    if (action === 'remove-dimension') { removeDimension(node.dataset.did); return; }
+    if (action === 'preset') { restorePreset(); return; }
+    if (action === 'duplicate') { addRound(true); return; }
+    if (action === 'new-round') { addRound(false); return; }
+    if (action === 'finalize') { finalizeRound(); return; }
+    if (action === 'open-round') { openRound(node.dataset.rid); return; }
+    if (action === 'delete-round') { deleteRound(node.dataset.rid); return; }
+    if (action === 'goto-score') {
+      setView('compare');
+      var first = document.querySelector('[data-role="score"]');
+      if (first) first.focus();
+      return;
+    }
+    if (action === 'copy-rule') {
+      var round = activeRound();
+      if (!round) return;
+      var res = computeRound(round);
+      if (!res.rows.length) { toast('还没有可复制的内容'); return; }
+      copyText(res.ruleText, '选择规则');
+      return;
+    }
+    if (action === 'copy-table') {
+      var current = activeRound();
+      if (!current) return;
+      var tableRes = computeRound(current);
+      if (!tableRes.rows.length) { toast('还没有可复制的内容'); return; }
+      copyText(tableMarkdown(current, tableRes), '对比表');
+      return;
+    }
+    if (action === 'copy-rule-book') {
+      var target = findRound(node.dataset.rid);
+      if (!target) return;
+      var targetRes = computeRound(target);
+      if (!targetRes.rows.length) { toast('这一轮还没有可复制的规则'); return; }
+      copyText(targetRes.ruleText, '选择规则');
+      return;
+    }
+  }
+
+  function wireEvents() {
+    document.addEventListener('input', onInput);
+    document.addEventListener('change', onChange);
+    document.addEventListener('click', onClick);
+    byId('confirm-cancel').addEventListener('click', function () { closeConfirm(false); });
+    byId('confirm-ok').addEventListener('click', function () { closeConfirm(true); });
+    byId('confirm-dialog').addEventListener('cancel', function () { closeConfirm(false); });
+    byId('confirm-dialog').addEventListener('close', function () { if (confirmResolve) closeConfirm(false); });
+    byId('text-close').addEventListener('click', function () { byId('text-dialog').close(); });
+    byId('text-select').addEventListener('click', function () {
+      var area = byId('text-dialog-body');
+      area.focus();
+      area.select();
+    });
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState !== 'hidden' || !ready) return;
+      var round = activeRound();
+      if (!round) return;
+      try {
+        fetch('/api/rounds', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ round: cloneForSave(round) }),
+          keepalive: true
+        });
+      } catch (e) {}
+    });
+  }
+
+  function load() {
+    return api('/api/state').then(function (data) {
+      state = data.state;
+      ready = true;
+      hideBanner();
+      renderAll();
+    }).catch(function (err) {
+      ready = false;
+      showBanner('无法读取本地数据：' + err.message + ' 页面不会写入任何内容，以免覆盖原文件。');
+      renderAll();
+    });
+  }
+
+  function boot() {
+    applyTheme();
+    if (window.matchMedia) {
+      var mq = window.matchMedia('(prefers-color-scheme: dark)');
+      var onThemeChange = function () { applyTheme(); };
+      if (mq.addEventListener) mq.addEventListener('change', onThemeChange);
+      else if (mq.addListener) mq.addListener(onThemeChange);
+    }
+    try {
+      var saved = localStorage.getItem('compare-view');
+      if (saved === 'result' || saved === 'history' || saved === 'compare') view = saved;
+    } catch (e) {}
+    wireEvents();
+    load();
+  }
+
+  boot();
+})();
+</script>
+</body>
+</html>

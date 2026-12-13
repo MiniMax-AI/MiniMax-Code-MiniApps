@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "name": "miniapp-8f9e6317-7549-466c-886a-c9055decd318",
+  "displayName": "执行模型比较台",
+  "version": "1.0.0",
+  "description": "在同一指导模型下比较候选执行模型：逐项打分，生成对比表、推荐排序、适用任务与切换条件，并按任务类型沉淀选择规则。",
+  "author": "hjm886",
+  "icon": "icon.png",
+  "category": "Other",
+  "exampleQueries": [
+    "打开执行模型比较台"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
