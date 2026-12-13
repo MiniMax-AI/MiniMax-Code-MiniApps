@@ -1,0 +1,14 @@
+{
+  "legacyOrder": 1,
+  "en": {
+    "title": "Douyin Live Control",
+    "description": "A Douyin live-room control desk: QR sign-in, product explainer pop-ups, timed chat messages, comment listening with AI replies, bulk add to explainer slots, red-packet drops, and auto start/stop on live status; Windows only",
+    "credit": "[charlesnty612](https://github.com/charlesnty612)"
+  },
+  "zh-CN": {
+    "title": "抖音直播控制台",
+    "description": "抖音直播中控台助手：扫码授权后自动商品讲解弹窗、定时发言、评论监听与 AI 回复、商品批量上车、一键发红包，开播下播自动启停；仅支持 Windows",
+    "credit": "[charlesnty612](https://github.com/charlesnty612)",
+    "readme": "README.zh-CN.md"
+  }
+}

@@ -1,0 +1,14 @@
+[
+  "views/state.mjs",
+  "api.mjs",
+  "views/common.mjs",
+  "views/auth.mjs",
+  "views/popup.mjs",
+  "views/comment.mjs",
+  "views/shelf.mjs",
+  "views/ai.mjs",
+  "views/realtime.mjs",
+  "views/live.mjs",
+  "views/redpacket.mjs",
+  "app.js"
+]

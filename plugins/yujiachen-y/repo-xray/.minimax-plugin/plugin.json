@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "name": "repo-xray",
-  "displayName": "仓库透视",
-  "version": "1.1.0",
+  "displayName": "仓库透视 Repo X-Ray",
+  "version": "1.1.1",
   "description": "从 Git 历史看懂一个代码仓库：代码地图、热点与 bug 磁铁、高风险文件、负责人与知识流失、提交节奏和技术栈。支持 GitHub / GitLab 仓库和本地仓库，全部在本机计算。界面提供中文和英文，可在侧边栏切换。英文界面名为 Repo X-Ray。",
   "author": "yujiachen-y",
   "icon": "icon.png",

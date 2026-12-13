@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "miniapp-52d26296-e0f9-462a-ab2f-e917d2508233",
+  "displayName": "每日新闻简报",
+  "version": "1.0.0",
+  "description": "每日新闻简报：汇总境外与独立媒体报道（排除中国大陆官方媒体），并附历史上的今天、每日人物与每日一图，内容来自中文维基百科。",
+  "author": "llsktsl-debug",
+  "icon": "icon.png",
+  "category": "Other",
+  "exampleQueries": [
+    "打开每日新闻简报",
+    "今天有哪些境外媒体报道？",
+    "看看历史上的今天和每日人物"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}

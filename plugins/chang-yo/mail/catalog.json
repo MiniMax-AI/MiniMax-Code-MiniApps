@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "Mail",
+    "description": "Connect an IMAP / SMTP mailbox, read and compose email, and let an Agent search mail and prepare drafts for review.",
+    "credit": "[Dela Agent Project](https://github.com/Dela-Agent-Project) · [Chang-Yo](https://github.com/Chang-Yo)"
+  },
+  "zh-CN": {
+    "title": "邮箱",
+    "description": "自填 IMAP / SMTP 设置，收信、阅读和写信，让 Agent 查信并准备待审核的草稿。",
+    "credit": "[Dela Agent Project](https://github.com/Dela-Agent-Project) · [Chang-Yo](https://github.com/Chang-Yo)",
+    "readme": "README.zh-CN.md"
+  }
+}

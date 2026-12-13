@@ -1,0 +1,14 @@
+{
+  "legacyOrder": 9,
+  "en": {
+    "title": "DeepSeek Chat Migration",
+    "description": "Preview official DeepSeek web exports locally, restore branches and attachments, and import selected conversations as native MiniMax Code sessions with a bundled importer",
+    "credit": "[DanielWalnut](https://github.com/DanielWalnut)"
+  },
+  "zh-CN": {
+    "title": "DeepSeek 会话迁移",
+    "description": "在本机预览 DeepSeek 网页版官方导出包，恢复分支和附件，并用自带的导入脚本把选中对话导入成 MiniMax Code 原生会话",
+    "credit": "[DanielWalnut](https://github.com/DanielWalnut)",
+    "readme": "README_ZH.md"
+  }
+}

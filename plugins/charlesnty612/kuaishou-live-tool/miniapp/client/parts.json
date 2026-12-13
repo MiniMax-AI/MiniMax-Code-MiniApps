@@ -1,0 +1,18 @@
+[
+  "views/state.mjs",
+  "api.mjs",
+  "views/common.mjs",
+  "views/accounts.mjs",
+  "views/catalog.mjs",
+  "views/catalog-edit.mjs",
+  "views/live.mjs",
+  "views/rotation.mjs",
+  "views/rebatch.mjs",
+  "views/collection.mjs",
+  "views/follow.mjs",
+  "views/routing.mjs",
+  "views/logs.mjs",
+  "views/auth.mjs",
+  "views/backend.mjs",
+  "app.js"
+]

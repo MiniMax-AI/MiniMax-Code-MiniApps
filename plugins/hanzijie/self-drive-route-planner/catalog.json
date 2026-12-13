@@ -1,0 +1,14 @@
+{
+  "legacyOrder": 20,
+  "en": {
+    "title": "Self-drive Route Planner",
+    "description": "**Official plugin** for planning driving routes with place search, route alternatives, demo mode, and Xiaohongshu 3:4 itinerary cards",
+    "credit": "[HanZijie](https://github.com/HanZijie)"
+  },
+  "zh-CN": {
+    "title": "自驾规划",
+    "description": "【官方插件】规划自驾路线、地点搜索、候选算路与小红书 3:4 行程图；支持演示模式",
+    "credit": "[HanZijie](https://github.com/HanZijie)",
+    "readme": "README.zh-CN.md"
+  }
+}

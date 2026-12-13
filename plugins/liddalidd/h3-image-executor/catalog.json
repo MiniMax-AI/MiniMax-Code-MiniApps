@@ -1,0 +1,14 @@
+{
+  "legacyOrder": 44,
+  "en": {
+    "title": "H3-Image-Executor",
+    "description": "Turn one sentence into verified 4K images: it plans the shot list, searches for reference images, generates, reviews each image by looking at it, corrects colour cast, runs a bounded fix loop and delivers the result with an acceptance report; multi-image runs generate a character sheet first so the same subject stays the same subject. Needs an H3-Image endpoint and key you configure yourself. Requires MiniMax Code 3.1.6 or later",
+    "credit": "[liddalidd](https://github.com/liddalidd)"
+  },
+  "zh-CN": {
+    "title": "H3-Image-Executor",
+    "description": "把一句话需求跑成经过校验的 4K 图片：规划分镜、检索参考图、生成、看图评审、色偏校正、有限次修正，最后交付图片和验收报告；多图任务会先生成角色设定图锁定主体外观。需要自备 H3-Image 接口地址和 Key。需要 MiniMax Code 3.1.6 或更高版本",
+    "credit": "[liddalidd](https://github.com/liddalidd)",
+    "readme": "README.zh-CN.md"
+  }
+}

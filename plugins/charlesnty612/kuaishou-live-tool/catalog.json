@@ -1,0 +1,14 @@
+{
+  "legacyOrder": 3,
+  "en": {
+    "title": "Kuaishou Live Assistant",
+    "description": "A desktop-style control panel for Kuaishou livestream sellers: account authorization, product sourcing, auto add/rotate, follow assistant and local run logs",
+    "credit": "[charlesnty612](https://github.com/charlesnty612)"
+  },
+  "zh-CN": {
+    "title": "快手直播助手",
+    "description": "快手直播卖家的桌面式中控面板：账号授权、选品、自动添加商品与自动更换商品、跟播助手与本地运行日志",
+    "credit": "[charlesnty612](https://github.com/charlesnty612)",
+    "readme": "README.zh-CN.md"
+  }
+}

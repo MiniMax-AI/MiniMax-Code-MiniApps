@@ -1,0 +1,13 @@
+{
+  "legacyOrder": 10,
+  "en": {
+    "title": "OpenFilm",
+    "description": "Run OpenFilm inside MiniMax Code with the desktop interface: Studio editor, chat column and local agents, with a web-Studio fallback",
+    "credit": "[最爱双皮奶](https://github.com/cristinamadureira353-svg)"
+  },
+  "zh-CN": {
+    "title": "OpenFilm",
+    "description": "把 OpenFilm 装进 MiniMax Code：桌面版界面（Studio 编辑器 + 聊天栏 + 本地 agent），桌面模式不可用时回落网页版",
+    "credit": "[最爱双皮奶](https://github.com/cristinamadureira353-svg)"
+  }
+}

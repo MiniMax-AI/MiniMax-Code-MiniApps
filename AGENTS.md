@@ -20,7 +20,7 @@ package at `plugins/<github-username>/<plugin-id>/`; the rest change the checks 
    state is stored). When the package uses a feature with a minimum client version
    (`docs/package-contract.md`), name a MiniMax Code version at or above it under
    `## Tested environment`.
-4. Add one row to the table in both root READMEs.
+4. Add `catalog.json` inside the plugin (see [catalog format](docs/catalog.md)) and leave the generated root README tables alone.
 5. Run `npm run check`. Done when it reports no errors and every warning is either fixed or
    explained in the PR description.
 6. Open the PR with a short opener: one to three sentences on what changed and why, plus a

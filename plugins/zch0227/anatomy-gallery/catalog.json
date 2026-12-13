@@ -1,0 +1,14 @@
+{
+  "legacyOrder": 29,
+  "en": {
+    "title": "Anatomy Gallery",
+    "description": "A gallery for interactive isometric figures made with the anatomy skill: hang them in rooms you organize, view light and dark editions full screen, keep every version, and have an Agent create or edit figures from the gallery with a per-run process log. The anatomy skill is bundled. Requires MiniMax Code 3.1.2 or later",
+    "credit": "[zch0227](https://github.com/zch0227)"
+  },
+  "zh-CN": {
+    "title": "Anatomy 画廊",
+    "description": "集中展示 anatomy 技能做出的交互式等距图解：按自建展区挂墙，全屏查看明暗两版，保留全部历史版本；在画廊里让 Agent 新建或修改作品，每次运行都有过程记录。自带 anatomy 技能。需要 MiniMax Code 3.1.2 或更高版本",
+    "credit": "[zch0227](https://github.com/zch0227)",
+    "readme": "README.zh-CN.md"
+  }
+}

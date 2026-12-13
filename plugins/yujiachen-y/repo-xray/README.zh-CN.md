@@ -29,7 +29,7 @@
 
 ## 安装
 
-把整个目录（包括隐藏的 `.minimax-plugin/`）复制到 MiniMax Code 的插件目录，命名为 `repo-xray/`（默认是 `~/.minimax/plugins/repo-xray/`，详见根目录 README 的安装说明）。重启 MiniMax Code，然后从右侧面板的 Mini App 入口打开仓库透视（Repo X-Ray），或者对 Agent 说“打开仓库透视”（Open Repo X-Ray）。
+把整个目录（包括隐藏的 `.minimax-plugin/`）复制到 MiniMax Code 的插件目录，命名为 `repo-xray/`（默认是 `~/.minimax/plugins/repo-xray/`，详见根目录 README 的安装说明）。重启 MiniMax Code，然后从右侧面板的 Mini App 入口打开仓库透视 Repo X-Ray（界面标题是 Repo X-Ray），或者对 Agent 说“打开仓库透视 Repo X-Ray”（Open Repo X-Ray）。
 
 ## Tested environment
 

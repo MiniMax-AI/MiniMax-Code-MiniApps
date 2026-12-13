@@ -2484,7 +2484,11 @@ function taskPreviewState(task, completion) {
   const hostDetail = app.detail?.sessionId === id ? app.detail : task.detail;
   const hasReply = Boolean(saved?.text || hostDetail || progress?.text);
   const detailLoading = Boolean(task.waiting || app.selectedSessionId === id && app.detailLoading);
-  const detail = hasReply || saved && !detailLoading ? { ...session, sessionId: id, status: session?.status,
+  const hostError = typeof hostDetail?.error === 'string' ? hostDetail.error
+    : typeof hostDetail?.error?.message === 'string' ? hostDetail.error.message : '';
+  const detailStatus = !saved && (hostDetail?.status === 'error' || session?.status === 'error') ? 'error' : session?.status;
+  const detail = hasReply || saved && !detailLoading ? { ...session, sessionId: id, status: detailStatus,
+    ...(!saved && hostError ? { error: hostError } : {}),
     lastAssistantText: saved?.text || progress?.text || hostDetail?.lastAssistantText || '' } : null;
   return { availability: allowed || saved || progress ? 'ready' : app.availability, selectedSessionId: id, session, detail,
     detailLoading, detailError: saved ? null : task.error || (app.selectedSessionId === id ? app.detailError : null),

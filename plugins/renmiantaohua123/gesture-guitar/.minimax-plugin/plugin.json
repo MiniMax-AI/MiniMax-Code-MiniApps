@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "name": "gesture-guitar",
+  "displayName": "手势吉他",
+  "version": "1.0.2",
+  "description": "用摄像头捕捉手势弹吉他：左手姿势决定音高，右手拨动触发拨弦，内置曲目跟弹与实时判定。手部模型与音频合成全部在本机完成。",
+  "author": "yuancoder",
+  "icon": "icon.png",
+  "category": "Other",
+  "exampleQueries": [
+    "打开手势吉他，我要用手势弹一段。",
+    "启动手势吉他的曲目跟弹模式。"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}

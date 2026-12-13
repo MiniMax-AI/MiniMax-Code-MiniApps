@@ -1,0 +1,14 @@
+{
+  "legacyOrder": 21,
+  "en": {
+    "title": "Git Commit Tree",
+    "description": "Inspect a local Git repo's commit history with a swim-lane graph, branches/tags, commit detail, and per-file change stats; persisted filter preferences and optional auto-refresh",
+    "credit": "[Microbiosis](https://github.com/Microbiosis)"
+  },
+  "zh-CN": {
+    "title": "Git 提交树",
+    "description": "查看本机 Git 仓库的提交历史：泳道提交图、分支/标签、提交详情与文件改动统计，支持筛选偏好持久化与可选自动刷新",
+    "credit": "[Microbiosis](https://github.com/Microbiosis)",
+    "readme": "README.zh-CN.md"
+  }
+}

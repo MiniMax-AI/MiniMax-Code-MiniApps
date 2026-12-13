@@ -1,0 +1,13 @@
+{
+  "legacyOrder": 8,
+  "en": {
+    "title": "天气 · 新闻看板",
+    "description": "One dashboard page for live weather, A-share and gold, silver, crude oil and Bitcoin quotes, and six switchable news columns, with precious metals always shown in CNY per gram",
+    "credit": "[lixiangroir-Ideal](https://github.com/lixiangroir-Ideal)"
+  },
+  "zh-CN": {
+    "title": "天气 · 新闻看板",
+    "description": "一个看板页同时看实时天气、A 股与黄金白银原油比特币行情、六个可切换的新闻栏目，贵金属统一按人民币每克显示",
+    "credit": "[lixiangroir-Ideal](https://github.com/lixiangroir-Ideal)"
+  }
+}

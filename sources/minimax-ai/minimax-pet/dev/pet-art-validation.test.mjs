@@ -129,6 +129,11 @@ test('the bundled Chao Yin pet passes the v2 generation profile with no warnings
   assert.deepEqual(await validatePetArt(petJsonPath), { ok: true, version: 2, width: 1536, height: 2288, frames: 73, warnings: [] });
 });
 
+test('the bundled MiniMax-chan (fuzhu) pet passes the v2 generation profile with no warnings', async () => {
+  const petJsonPath = fileURLToPath(new URL('../miniapp/client/pets/octopus-minimax-fuzhu/pet.json', import.meta.url));
+  assert.deepEqual(await validatePetArt(petJsonPath), { ok: true, version: 2, width: 1536, height: 2288, frames: 73, warnings: [] });
+});
+
 test('the standalone CLI returns machine-readable success and failure with exit status', async (t) => {
   const { petJsonPath } = await fixture(t);
   const success = await run(process.execPath, [script, petJsonPath]);

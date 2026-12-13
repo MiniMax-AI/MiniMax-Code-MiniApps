@@ -1,0 +1,11 @@
+/node_modules/
+/miniapp/client/
+/miniapp/node/
+/output/
+/packages/
+/coverage/
+*.log
+.env*
+*.local
+*.dpapi
+*.tmp
