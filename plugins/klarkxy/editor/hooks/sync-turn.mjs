@@ -107,6 +107,13 @@ function formatSyncContext(live, prev) {
   return lines.join('\n');
 }
 
+function sameTree(a, b) {
+  const norm = (value) => path.resolve(value).toLowerCase().replace(/[\\/]+$/, '');
+  const one = norm(a);
+  const two = norm(b);
+  return one === two || one.startsWith(two + path.sep) || two.startsWith(one + path.sep);
+}
+
 async function main() {
   let output = '';
   try {
@@ -115,6 +122,9 @@ async function main() {
     const live = JSON.parse(fs.readFileSync(LIVE_FILE, 'utf8'));
     if (!live || live.editorConnected !== true) return;
     if (typeof live.updatedAt !== 'number' || Date.now() - live.updatedAt > HEARTBEAT_TTL_MS) return;
+    const cwd = String(input.cwd ?? '');
+    const workspace = String(live.workspaceDir ?? '');
+    if (cwd && workspace && !sameTree(cwd, workspace)) return;
 
     const sessionKey = createHash('sha256')
       .update(String(input.session_id || input.cwd || 'default'))

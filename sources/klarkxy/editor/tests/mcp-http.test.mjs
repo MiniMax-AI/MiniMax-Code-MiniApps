@@ -108,3 +108,33 @@ test('doc_find searches recursively and doc_status lists nested markdown', async
     await fs.rm(root, { recursive: true, force: true });
   }
 });
+
+test('cross-site and off-origin calls are refused, host calls are not', async () => {
+  const { root, app, base } = await boot();
+  try {
+    const crossSite = await fetch(base + '/mcp/editor', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'sec-fetch-site': 'cross-site' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }),
+    });
+    assert.equal(crossSite.status, 403);
+
+    const offOrigin = await fetch(base + '/api/doc/current', {
+      headers: { origin: 'https://evil.example' },
+    });
+    assert.equal(offOrigin.status, 403);
+
+    const badType = await fetch(base + '/api/doc/current', {
+      method: 'POST',
+      headers: { 'content-type': 'text/plain' },
+      body: '{}',
+    });
+    assert.equal(badType.status, 400);
+
+    const host = await fetch(base + '/api/doc/current');
+    assert.equal(host.status, 200);
+  } finally {
+    await app.dispose();
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});

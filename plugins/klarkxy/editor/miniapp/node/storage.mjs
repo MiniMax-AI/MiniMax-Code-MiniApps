@@ -93,6 +93,7 @@ export async function writeLiveSession(data) {
 
 export async function openDocument({ dataDir, filePath, createIfMissing, initialMarkdown, title, workspaceDir }) {
   const target = path.resolve(String(filePath));
+  if (!/\.(md|markdown)$/i.test(target)) return { status: 'INVALID_PATH', docPath: target };
   let raw = await fs.readFile(target, 'utf8').catch(() => null);
   if (raw === null) {
     if (!createIfMissing) return { status: 'DOC_NOT_FOUND', docPath: target };
@@ -105,6 +106,8 @@ export async function openDocument({ dataDir, filePath, createIfMissing, initial
   const { frontmatter, body } = splitFrontmatter(toLf(raw));
   const docId = docIdFor(target);
   const shadow = await readShadow(dataDir, docId);
+  const wantedRoot = workspaceDir ? path.resolve(String(workspaceDir)) : path.dirname(target);
+  const rootDir = await fs.realpath(wantedRoot).catch(() => wantedRoot);
   return {
     status: 'OPENED',
     docPath: target,
@@ -114,7 +117,7 @@ export async function openDocument({ dataDir, filePath, createIfMissing, initial
     frontmatter,
     body,
     shadow,
-    workspaceDir: workspaceDir ? path.resolve(String(workspaceDir)) : path.dirname(target),
+    workspaceDir: rootDir,
   };
 }
 

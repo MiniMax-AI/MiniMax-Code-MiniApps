@@ -24,7 +24,7 @@ function syncLabels() {
 }
 
 export function seedFolded(ids: string[]) {
-  if (!viewRef || !ids.length) return;
+  if (!viewRef) return;
   viewRef.dispatch(viewRef.state.tr.setMeta(key, ids));
   syncLabels();
 }

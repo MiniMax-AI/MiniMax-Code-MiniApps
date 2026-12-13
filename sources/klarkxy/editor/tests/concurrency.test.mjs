@@ -46,7 +46,7 @@ test('doc_edit_text keeps the previous text so doc_undo can restore only that bl
   await tick();
   const patch = page.last('patch');
   assert.equal(patch.patch.kind, 'edit');
-  assert.equal(patch.patch.before, '今天天气很好。');
+  assert.equal(patch.patch.edits.length, 1);
   state.ack(patch.patch.patchId, {
     status: 'APPLIED',
     blocks: [
@@ -60,8 +60,8 @@ test('doc_edit_text keeps the previous text so doc_undo can restore only that bl
   const undo = state.undo({});
   await tick();
   const inverse = page.last('patch');
-  assert.equal(inverse.patch.kind, 'replace');
-  assert.equal(inverse.patch.markdown, '今天天气很好。');
+  assert.equal(inverse.patch.kind, 'restore-window');
+  assert.deepEqual(inverse.patch.blocks, ['今天天气很好。']);
   state.ack(inverse.patch.patchId, {
     status: 'APPLIED',
     blocks: [
@@ -242,8 +242,10 @@ test('a multi-block edit undoes every block it touched', async () => {
   const undo = state.undo({});
   await tick();
   const inverse = page.last('patch');
-  assert.equal(inverse.patch.kind, 'restore');
-  assert.equal(inverse.patch.befores.length, 2);
+  assert.equal(inverse.patch.kind, 'restore-window');
+  assert.equal(inverse.patch.start, 1);
+  assert.equal(inverse.patch.count, 2);
+  assert.deepEqual(inverse.patch.blocks, ['第一段。', '第二段。']);
   state.ack(inverse.patch.patchId, {
     status: 'APPLIED',
     blocks: [

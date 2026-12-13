@@ -30,8 +30,16 @@ export function App() {
   const [toast, setToast] = useState('');
 
   const count = useCallback(() => {
-    setWords(editor.blocksToMarkdownLossy(editor.document).replace(/\s+/g, '').length);
+    const view = (editor as any).prosemirrorView;
+    const text = view ? view.state.doc.textBetween(0, view.state.doc.content.size, '\n') : '';
+    setWords(text.replace(/\s+/g, '').length);
   }, [editor]);
+
+  const countTimer = useRef<any>(null);
+  const countLater = useCallback(() => {
+    if (countTimer.current) clearTimeout(countTimer.current);
+    countTimer.current = setTimeout(() => count(), 250);
+  }, [count]);
 
   const cursorId = useCallback(() => {
     try {
@@ -57,15 +65,12 @@ export function App() {
     try {
       const opened = await bridge.openDocument(path, create);
       setDocPath(opened.docPath);
-      bridge.start({ docId: opened.docId, docPath: opened.docPath });
-      const mirrored = await bridge.mirror();
+      const mirrored = await bridge.start({ docId: opened.docId, docPath: opened.docPath });
       const folded = (mirrored?.blocks ?? [])
         .filter((block: any) => block.folded)
         .map((block: any) => block.bnId);
-      if (folded.length) {
-        seedFolded(folded);
-        bridge.setFolded(folded);
-      }
+      seedFolded(folded);
+      bridge.setFolded(folded);
       count();
       return true;
     } catch (error) {
@@ -109,10 +114,17 @@ export function App() {
       if (current?.status === 'OPEN') await openPath(current.docPath, false);
     })();
 
+    const flush = () => {
+      void bridgeRef.current?.mirror();
+    };
+    window.addEventListener('pagehide', flush);
     return () => {
+      window.removeEventListener('pagehide', flush);
+      if (countTimer.current) clearTimeout(countTimer.current);
+      bridge.dispose();
       bridgeRef.current = null;
     };
-  }, [editor, cursorId, handleOpenRequest, markChanged, openPath]);
+  }, [editor, cursorId, handleOpenRequest, markChanged, openPath, countTimer]);
 
   useEffect(() => {
     if (!toast) return;
@@ -174,7 +186,7 @@ export function App() {
             onChange={() => {
               bridgeRef.current?.markTyped();
               bridgeRef.current?.markEdit();
-              count();
+              countLater();
             }}
           >
             <SuggestionMenuController triggerCharacter="/" getItems={slashItems} />

@@ -4,7 +4,8 @@ import path from 'node:path';
 
 import { createState } from './state.mjs';
 import { handleRpc } from './mcp.mjs';
-import { listDirectory, listWorkspaceMarkdown } from './fs-browser.mjs';
+import { isInside, listDirectory, listWorkspaceMarkdown } from './fs-browser.mjs';
+import { assetMime, trustedRequest } from './guard.mjs';
 import { json, serveStatic } from './static.mjs';
 
 const MAX_BODY = 8 * 1024 * 1024;
@@ -48,6 +49,8 @@ export function createEditorServer(context) {
 
   async function route(request, response) {
     const url = new URL(request.url ?? '/', 'http://editor.local');
+    const guarded = url.pathname.startsWith('/api/') || url.pathname === '/mcp/editor';
+    if (guarded && !trustedRequest(request)) return json(response, 403, { error: 'ORIGIN_NOT_ALLOWED' });
     if (request.method === 'GET' && url.pathname === '/api/events') return events(request, response);
     if (request.method === 'GET' && url.pathname === '/api/doc/current') return json(response, 200, state.current());
     if (request.method === 'GET' && url.pathname === '/api/doc/asset') return asset(url, response);
@@ -67,7 +70,6 @@ export function createEditorServer(context) {
     }
     if (request.method === 'POST' && url.pathname === '/mcp/editor') return mcp(request, response);
     if (request.method === 'POST' && url.pathname.startsWith('/api/')) {
-      if (!sameOrigin(request)) return json(response, 403, { error: 'ORIGIN_NOT_ALLOWED' });
       return api(request, response, url.pathname);
     }
     if (request.method === 'GET') return serveStatic(clientRoot, url.pathname, response);
@@ -123,11 +125,19 @@ export function createEditorServer(context) {
     if (!doc || url.searchParams.get('docId') !== doc.docId) return json(response, 404, { error: 'DOC_NOT_FOUND' });
     const rel = url.searchParams.get('rel');
     if (!rel) return json(response, 400, { error: 'REL_MISSING' });
-    const resolved = await fs.realpath(path.resolve(doc.workspaceDir, rel)).catch(() => null);
-    if (!resolved || !isInside(doc.workspaceDir, resolved)) return json(response, 403, { error: 'OUT_OF_WORKSPACE' });
+    const root = await fs.realpath(doc.workspaceDir).catch(() => doc.workspaceDir);
+    const resolved = await fs.realpath(path.resolve(root, rel)).catch(() => null);
+    if (!resolved || !isInside(root, resolved)) return json(response, 403, { error: 'OUT_OF_WORKSPACE' });
+    const mime = assetMime(path.extname(resolved));
+    if (!mime) return json(response, 415, { error: 'UNSUPPORTED_ASSET' });
     const data = await fs.readFile(resolved).catch(() => null);
     if (!data) return json(response, 404, { error: 'FILE_NOT_FOUND' });
-    response.writeHead(200, { 'content-type': MIME[path.extname(resolved).toLowerCase()] ?? 'application/octet-stream', 'cache-control': 'no-store' });
+    response.writeHead(200, {
+      'content-type': mime,
+      'cache-control': 'no-store',
+      'content-security-policy': "default-src 'none'; sandbox",
+      'x-content-type-options': 'nosniff',
+    });
     response.end(data);
   }
 
@@ -163,16 +173,6 @@ export function createEditorServer(context) {
     });
   }
 
-  function sameOrigin(request) {
-    const origin = request.headers.origin;
-    if (!origin) return true;
-    try {
-      return new URL(origin).host === request.headers.host;
-    } catch {
-      return false;
-    }
-  }
-
   async function dispose() {
     if (disposed) return;
     disposed = true;
@@ -205,6 +205,8 @@ function listen(server, host, port) {
 }
 
 async function readJson(request) {
+  const type = String(request.headers['content-type'] ?? '');
+  if (type && !type.includes('application/json')) throw new Error('BAD_CONTENT_TYPE');
   const chunks = [];
   let size = 0;
   for await (const chunk of request) {

@@ -3,8 +3,13 @@ import { createPatchApplier } from './patch-apply';
 
 type Patch = {
   patchId: string;
-  kind: 'replace' | 'insert' | 'edit' | 'restore' | 'remove';
+  kind: 'replace' | 'insert' | 'edit' | 'restore' | 'restore-all' | 'remove';
   bnId?: string | null;
+  bnIds?: string[];
+  blocks?: string[];
+  expect?: string[];
+  start?: number;
+  count?: number;
   markdown?: string;
   before?: string | null;
   position?: string;
@@ -55,10 +60,11 @@ export function createEditorBridge(editor: any, options: any) {
   };
   const defer = (patch: Patch) => {
     if (composing) return true;
-    if (!patch.bnId) return false;
+    const targets = patch.bnIds?.length ? patch.bnIds : patch.bnId ? [patch.bnId] : [];
+    if (!targets.length) return false;
     const active = editor.getTextCursorPosition?.()?.block?.id;
-    if (active === patch.bnId) return true;
-    return Date.now() - (lastTypedAt.get(patch.bnId) ?? 0) < 1200;
+    if (active && targets.includes(active)) return true;
+    return targets.some((id) => Date.now() - (lastTypedAt.get(id) ?? 0) < 1200);
   };
   const applier = createPatchApplier({ editor, toEditor, markdownOf });
   const applyNow = (patch: Patch) => applier.apply(patch);
@@ -94,7 +100,7 @@ export function createEditorBridge(editor: any, options: any) {
       isComposing: composing,
       selection: options.selection?.() ?? { blockId: null, text: '' },
       blocks: blocks(),
-      documentMarkdown: media.documentMarkdown(),
+      documentMarkdown: edited ? media.documentMarkdown() : '',
     };
     if (foldedIds) payload.foldedBnIds = foldedIds;
     try {
@@ -135,13 +141,14 @@ export function createEditorBridge(editor: any, options: any) {
     docPath = doc.docPath;
     edited = false;
     connect();
-    void mirror();
+    return mirror();
   };
   const openDocument = async (filePath: string, createIfMissing = false) => {
     const response = await post('/api/doc/open', { path: filePath, createIfMissing });
     if (response.status !== 'OPENED') throw new Error(response.status);
     docId = response.docId;
     docPath = response.docPath;
+    foldedIds = null;
     pending.clear();
     options.onPending?.([]);
     edited = false;
@@ -165,11 +172,23 @@ export function createEditorBridge(editor: any, options: any) {
   const dismiss = (patchId: string) => {
     pending.delete(patchId);
     options.onPending?.(Array.from(pending.values()));
+    void ack(patchId, 'DISMISSED');
+  };
+
+  const dispose = () => {
+    if (mirrorTimer) clearTimeout(mirrorTimer);
+    if (heartbeat) clearInterval(heartbeat);
+    mirrorTimer = null;
+    heartbeat = null;
+    connected = false;
+    source?.close();
+    source = null;
   };
 
   return {
     connect,
     start,
+    dispose,
     schedule,
     mirror,
     openDocument,

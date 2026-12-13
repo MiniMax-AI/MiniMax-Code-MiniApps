@@ -69,10 +69,10 @@ export function createState({ dataDir, logger, page }) {
     return snapshot ? snapshot.get(block.shortId) : undefined;
   }
 
-  function persistBlocks() {
-    if (s.doc) persister.schedule(composeMarkdown(s.blocks));
-  }
-  const patcher = createPatcher({ page, findBlock, seenHash, adopt, getRev: () => s.rev, onApplied: persistBlocks });
+  const persistBlocks = () => s.doc && persister.schedule(composeMarkdown(s.blocks));
+  const patcher = createPatcher({
+    page, findBlock, seenHash, adopt, getBlocks: () => s.blocks, getRev: () => s.rev, onApplied: persistBlocks,
+  });
   async function openDoc(payload) {
     await persister.flush().catch(() => {});
     const opened = await openDocument({
