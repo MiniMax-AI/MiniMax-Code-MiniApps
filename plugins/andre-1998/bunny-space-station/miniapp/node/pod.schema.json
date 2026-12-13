@@ -1,0 +1,244 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://minimax.local/schemas/space-pod-v1.json",
+  "title": "Bunny Space Station 专业舱声明 pod.json",
+  "description": "一个专业舱的完整声明。声明式、可独立分发；被空间站 space.json 引用后即成为该站的一个舱。这是专业舱可跨人复用的最小单元。",
+  "type": "object",
+  "required": [
+    "schema",
+    "id",
+    "label",
+    "entry_shape",
+    "types",
+    "maturity"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "space-pod/v1"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]*$"
+    },
+    "label": {
+      "type": "string",
+      "minLength": 1
+    },
+    "industry": {
+      "type": "string",
+      "description": "所属行业标签，仅用于检索与舱包发现"
+    },
+    "summary": {
+      "type": "string"
+    },
+    "dir": {
+      "type": "string",
+      "description": "在母港中的舱区目录名，如 20_需求"
+    },
+    "entry_doc": {
+      "type": "string"
+    },
+    "entry_shape": {
+      "enum": [
+        "ledger_item",
+        "date_dir",
+        "no_entry"
+      ]
+    },
+    "id_prefixes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "types": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "该舱在台账里登记的类型值。台账型舱（entry_shape=ledger_item）必须有；不登记台账的舱可为空。"
+    },
+    "flow": {
+      "type": "array",
+      "description": "产线步骤，每步必须可判定完成",
+      "items": {
+        "type": "object",
+        "required": [
+          "key",
+          "name"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "done_when": {
+            "type": "string",
+            "description": "可判定条件；缺失则该步不可验收"
+          },
+          "evidence": {
+            "type": "string",
+            "description": "该步的证据落位"
+          }
+        }
+      }
+    },
+    "deliverables": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "pattern"
+        ],
+        "properties": {
+          "pattern": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "html",
+              "md",
+              "xlsx",
+              "pdf",
+              "docx",
+              "pptx",
+              "dir",
+              "other"
+            ]
+          },
+          "priority": {
+            "type": "integer"
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "properties": {
+        "dir": {
+          "type": "string"
+        },
+        "rule": {
+          "type": "string",
+          "description": "证据要求原文，如「每个结论要么有命令输出，要么标推断」"
+        }
+      }
+    },
+    "instruments": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "path",
+          "invocation"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "invocation": {
+            "type": "string"
+          },
+          "allow_args": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "archive": {
+      "type": "object",
+      "properties": {
+        "after_days": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "to": {
+          "type": "string"
+        }
+      }
+    },
+    "collaboration": {
+      "type": "object",
+      "description": "本舱对协作件的落位覆盖；不填则继承核心舱",
+      "properties": {
+        "dir": {
+          "type": "string"
+        },
+        "brief": {
+          "type": "string"
+        },
+        "messages": {
+          "type": "string"
+        },
+        "progress": {
+          "type": "string"
+        },
+        "closeout": {
+          "type": "string"
+        }
+      }
+    },
+    "maturity": {
+      "enum": [
+        "draft",
+        "trial",
+        "stable"
+      ],
+      "description": "draft=未跑过真实任务；trial=跑过真实任务但未验证稳定；stable=已跑过并通过校验"
+    },
+    "provenance": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "enum": [
+            "authored",
+            "detected"
+          ]
+        },
+        "station": {
+          "type": "string"
+        },
+        "generated_at": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "entry_shape": {
+            "const": "ledger_item"
+          }
+        },
+        "required": [
+          "entry_shape"
+        ]
+      },
+      "then": {
+        "properties": {
+          "types": {
+            "minItems": 1
+          }
+        }
+      }
+    }
+  ]
+}
