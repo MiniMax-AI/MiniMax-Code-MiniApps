@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "name": "editor",
+  "displayName": "Editor",
+  "version": "0.1.0",
+  "description": "Side-panel Notion-style Markdown editor for the current project: lists its Markdown files, syncs live edits and cursor position into chat turns, and supports concurrent AI continuation, polishing, proofreading, and per-patch undo.",
+  "author": "klarkxy",
+  "icon": "icon.png",
+  "category": "Productivity",
+  "exampleQueries": [
+    "打开 Editor 新建一篇 Markdown 文稿",
+    "接着我当前光标所在段落往下续写两段",
+    "帮我润色并校对刚才修改过的段落"
+  ],
+  "apps": [],
+  "mcpServers": [
+    "servers.mcp.json"
+  ],
+  "skills": [
+    "skills/editor/SKILL.md"
+  ],
+  "hooks": [
+    "hooks/hooks.json"
+  ]
+}

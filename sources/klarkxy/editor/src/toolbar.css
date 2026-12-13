@@ -1,0 +1,128 @@
+/* Toolbar, menus and settings */
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 48px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--ed-line);
+  background: rgba(247, 243, 236, 0.82);
+  backdrop-filter: blur(14px);
+}
+html[data-theme="dark"] .topbar { background: rgba(19, 17, 16, 0.82); }
+.topbar .doc-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 46%;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--ed-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.topbar .doc-name::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ed-accent);
+  box-shadow: 0 0 0 3px var(--ed-accent-soft);
+  flex: none;
+}
+.topbar .meta {
+  font-size: 11px;
+  color: var(--ed-muted);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--ed-surface-2);
+  font-variant-numeric: tabular-nums;
+}
+.topbar .spacer { flex: 1; }
+
+button {
+  font: inherit;
+  color: var(--ed-muted);
+  background: transparent;
+  border: 1px solid var(--ed-line);
+  border-radius: 8px;
+  height: 28px;
+  padding: 0 11px;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background-color 0.16s var(--ed-ease), color 0.16s var(--ed-ease), border-color 0.16s var(--ed-ease), transform 0.12s var(--ed-ease);
+}
+button:hover { color: var(--ed-ink); background: var(--ed-surface); border-color: var(--ed-line-strong); }
+button:active { transform: translateY(1px) scale(0.99); }
+
+.tool-wrap { position: relative; display: inline-flex; }
+.icon-btn {
+  width: 30px;
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  color: var(--ed-muted);
+}
+.icon-btn svg { width: 17px; height: 17px; }
+.icon-btn:hover, .icon-btn[data-active="true"] { color: var(--ed-ink); background: var(--ed-surface); border-color: var(--ed-line); }
+
+.menu, .settings {
+  position: absolute;
+  top: 38px;
+  right: 0;
+  z-index: 20;
+  background: var(--ed-surface);
+  border: 1px solid var(--ed-line);
+  border-radius: 12px;
+  box-shadow: var(--ed-shadow);
+  animation: ed-pop 0.16s var(--ed-ease);
+}
+.menu { min-width: 152px; padding: 5px; }
+.menu button { width: 100%; text-align: left; border: none; height: 30px; border-radius: 7px; padding: 0 10px; font-size: 12.5px; color: var(--ed-ink); }
+.menu button:hover { background: var(--ed-accent-soft); }
+.settings { width: 244px; padding: 6px; max-height: calc(100vh - 64px); overflow: auto; }
+.setting { display: flex; flex-direction: column; gap: 7px; padding: 9px 10px; }
+.setting > span { font-size: 11px; color: var(--ed-muted); display: flex; justify-content: space-between; }
+.setting > span em { font-style: normal; color: var(--ed-ink); font-variant-numeric: tabular-nums; }
+.segmented { display: flex; gap: 2px; padding: 2px; background: var(--ed-bg); border: 1px solid var(--ed-line); border-radius: 9px; }
+.segmented button { flex: 1; height: 25px; border: none; border-radius: 7px; font-size: 11.5px; color: var(--ed-muted); }
+.segmented button[data-active="true"] { background: var(--ed-surface); color: var(--ed-ink); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12); }
+.setting input[type="range"] { width: 100%; accent-color: var(--ed-accent); }
+
+.font-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.font-grid button {
+  height: 42px;
+  padding: 4px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 1px;
+  border: 1px solid var(--ed-line);
+  border-radius: 8px;
+  background: var(--ed-bg);
+  font-size: 12px;
+  color: var(--ed-ink);
+}
+.font-grid button em { font-style: normal; font-size: 10px; color: var(--ed-muted); letter-spacing: 0.02em; }
+.font-grid button[data-active="true"] { border-color: var(--ed-accent); box-shadow: 0 0 0 2px var(--ed-accent-soft); }
+.font-input {
+  width: 100%;
+  font: inherit;
+  font-size: 12px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--ed-line);
+  background: var(--ed-bg);
+  color: inherit;
+  outline: none;
+}
+.font-input:focus { border-color: var(--ed-accent); box-shadow: 0 0 0 3px var(--ed-accent-soft); }

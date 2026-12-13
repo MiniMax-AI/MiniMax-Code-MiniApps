@@ -1,0 +1,205 @@
+import { createMarkdownMedia } from './markdown-media';
+import { createPatchApplier } from './patch-apply';
+
+type Patch = {
+  patchId: string;
+  kind: 'replace' | 'insert' | 'edit' | 'restore' | 'remove';
+  bnId?: string | null;
+  markdown?: string;
+  before?: string | null;
+  position?: string;
+  edits?: Array<{ bnId: string; oldText: string; newText: string }>;
+  befores?: Array<{ bnId: string; markdown: string }>;
+  bnIds?: string[];
+};
+
+export function createEditorBridge(editor: any, options: any) {
+  let docId = '';
+  let docPath = '';
+  let edited = false;
+  let composing = false;
+  let foldedIds: string[] | null = null;
+  let mirrorTimer: any = null;
+  let heartbeat: any = null;
+  let source: EventSource | null = null;
+  const lastTypedAt = new Map<string, number>();
+  const pending = new Map<string, Patch>();
+  const shortIds = new Map<string, string>();
+  const media = createMarkdownMedia(editor, () => docId);
+  const toEditor = media.toEditor;
+  const fromEditor = media.fromEditor;
+  const markdownOf = media.markdownOf;
+  const post = async (url: string, body: any) => {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error(url + ' ' + response.status);
+    return response.json();
+  };
+  const blocks = () =>
+    editor.document.map((block: any) => ({
+      bnId: block.id,
+      type: block.type,
+      level: block.type === 'heading' ? Number(block.props?.level ?? 1) : 0,
+      markdown: markdownOf(block),
+    }));
+  const ids = () => editor.document.map((block: any) => block.id);
+  const ack = async (patchId: string, status: string, extra: any = {}) => {
+    try {
+      await post('/api/doc/patch-ack', { patchId, status, ...extra });
+    } catch {
+      // the owning turn is gone
+    }
+  };
+  const defer = (patch: Patch) => {
+    if (composing) return true;
+    if (!patch.bnId) return false;
+    const active = editor.getTextCursorPosition?.()?.block?.id;
+    if (active === patch.bnId) return true;
+    return Date.now() - (lastTypedAt.get(patch.bnId) ?? 0) < 1200;
+  };
+  const applier = createPatchApplier({ editor, toEditor, markdownOf });
+  const applyNow = (patch: Patch) => applier.apply(patch);
+  const apply = async (patch: Patch) => {
+    const before = new Set(ids());
+    applyNow(patch);
+    const newBlockIds = ids().filter((id: string) => !before.has(id));
+    await ack(patch.patchId, 'APPLIED', { blocks: blocks(), newBlockIds });
+    edited = true;
+    schedule();
+    options.onPatched?.(patch, newBlockIds);
+  };
+  const handlePatch = async (patch: Patch) => {
+    if (defer(patch)) {
+      pending.set(patch.patchId, patch);
+      options.onPending?.(Array.from(pending.values()));
+      await ack(patch.patchId, 'APPLIED_DEFERRED');
+      return;
+    }
+    try {
+      await apply(patch);
+    } catch {
+      await ack(patch.patchId, 'REJECTED');
+    }
+  };
+  const mirror = async () => {
+    if (!docId) return null;
+    const payload = {
+      clientId: 'page',
+      docId,
+      edited,
+      activeBlockId: options.activeBlockId?.() ?? null,
+      isComposing: composing,
+      selection: options.selection?.() ?? { blockId: null, text: '' },
+      blocks: blocks(),
+      documentMarkdown: media.documentMarkdown(),
+    };
+    if (foldedIds) payload.foldedBnIds = foldedIds;
+    try {
+      const result = await post('/api/doc/mirror', payload);
+      for (const block of result.blocks ?? []) shortIds.set(block.bnId, block.shortId);
+      options.onMirrored?.(result);
+      return result;
+    } catch {
+      return null;
+    }
+  };
+  const schedule = () => {
+    if (mirrorTimer) clearTimeout(mirrorTimer);
+    mirrorTimer = setTimeout(() => {
+      mirrorTimer = null;
+      void mirror();
+    }, 150);
+  };
+
+  let connected = false;
+  const connect = () => {
+    if (connected) return;
+    connected = true;
+    source = new EventSource('/api/events');
+    source.addEventListener('patch', (event: any) => {
+      void handlePatch(JSON.parse(event.data).patch);
+    });
+    source.addEventListener('doc-open', (event: any) => {
+      void options.onOpenRequest?.(JSON.parse(event.data).request);
+    });
+    if (heartbeat) clearInterval(heartbeat);
+    heartbeat = setInterval(() => {
+      void mirror();
+    }, 10000);
+  };
+  const start = (doc: { docId: string; docPath: string }) => {
+    docId = doc.docId;
+    docPath = doc.docPath;
+    edited = false;
+    connect();
+    void mirror();
+  };
+  const openDocument = async (filePath: string, createIfMissing = false) => {
+    const response = await post('/api/doc/open', { path: filePath, createIfMissing });
+    if (response.status !== 'OPENED') throw new Error(response.status);
+    docId = response.docId;
+    docPath = response.docPath;
+    pending.clear();
+    options.onPending?.([]);
+    edited = false;
+    const parsed = editor.tryParseMarkdownToBlocks(toEditor(response.body ?? ''));
+    applier.suppress(() => {
+      editor.replaceBlocks(editor.document, parsed.length ? parsed : [{ type: 'paragraph' }]);
+    });
+    return response;
+  };
+  const applyPending = async (patchId: string) => {
+    const patch = pending.get(patchId);
+    if (!patch) return;
+    pending.delete(patchId);
+    options.onPending?.(Array.from(pending.values()));
+    try {
+      await apply(patch);
+    } catch {
+      await ack(patchId, 'REJECTED');
+    }
+  };
+  const dismiss = (patchId: string) => {
+    pending.delete(patchId);
+    options.onPending?.(Array.from(pending.values()));
+  };
+
+  return {
+    connect,
+    start,
+    schedule,
+    mirror,
+    openDocument,
+    applyPending,
+    dismiss,
+    markdownOf,
+    setComposing: (value: boolean) => {
+      composing = value;
+    },
+    setFolded: (ids: string[]) => {
+      foldedIds = ids;
+    },
+    markEdit: () => {
+      if (applier.inside()) return;
+      edited = true;
+      schedule();
+    },
+    markTyped: () => {
+      const block = editor.getTextCursorPosition?.()?.block;
+      if (block) lastTypedAt.set(block.id, Date.now());
+    },
+    shortIdOf: (bnId: string) => shortIds.get(bnId) ?? bnId,
+    async undo(patchId: string) {
+      await post('/api/doc/undo-patch', { patchId }).catch(() => {});
+    },
+    get docId() {
+      return docId;
+    },
+    get docPath() {
+      return docPath;
+    },
+  };
+}
