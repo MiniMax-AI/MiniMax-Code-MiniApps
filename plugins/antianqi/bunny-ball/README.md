@@ -7,7 +7,7 @@ click it to open a chat window whose messages sync both ways with that session.*
 
 English | [简体中文](README.zh-CN.md)
 
-Author: [antianqi](https://github.com/antianqi) · Version: `1.4.0` ·
+Author: [antianqi](https://github.com/antianqi) · Version: `1.4.1` ·
 Plugin ID: `bunny-ball` · Category: `Productivity`
 
 *The app interface is in Chinese.*
