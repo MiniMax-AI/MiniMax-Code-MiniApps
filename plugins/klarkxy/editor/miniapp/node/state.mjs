@@ -21,7 +21,6 @@ export function createState({ dataDir, logger, page }) {
     openPending: new Map(),
     openSeq: 0,
     mirrored: false,
-    edited: false,
   };
 
   const persister = createPersister({
@@ -102,7 +101,6 @@ export function createState({ dataDir, logger, page }) {
     s.lastAgentSeenRev = 1;
     s.activeBlockId = null;
     s.mirrored = false;
-    s.edited = false;
     persister.reset(sha256(opened.raw));
     return {
       status: 'OPENED',
@@ -118,7 +116,6 @@ export function createState({ dataDir, logger, page }) {
     if (!s.doc || payload.docId !== s.doc.docId) return { ok: false, error: 'DOC_MISMATCH' };
     const previous = s.blocks;
     const first = !s.mirrored;
-    s.edited = s.edited || payload.edited === true;
     const previousHashes = new Map(previous.map((block) => [block.shortId, block.hash]));
     const result = reconcileBlocks(
       previous.length ? previous : (s.previousShadow?.blocks ?? []),
@@ -153,7 +150,7 @@ export function createState({ dataDir, logger, page }) {
       const folded = new Set(payload.foldedBnIds.map(String));
       for (const block of s.blocks) block.folded = folded.has(block.bnId);
     }
-    if (s.edited) persister.schedule(payload.documentMarkdown);
+    if (payload.edited === true) persister.schedule(payload.documentMarkdown);
     void persister.writeLive(livePayload());
     return {
       ok: true,

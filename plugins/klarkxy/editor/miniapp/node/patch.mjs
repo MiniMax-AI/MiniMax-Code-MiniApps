@@ -54,9 +54,10 @@ export function createPatcher({ page, findBlock, seenHash, adopt, getBlocks, get
 
   // A base revision outside the retained history cannot be checked, so it is refused.
   function stale(payload) {
+    if (payload.baseRev === undefined || payload.baseRev === null) return null;
     const rev = getRev();
     const base = Number(payload.baseRev);
-    if (!Number.isFinite(base) || base < 1 || base > rev) return { status: 'VERSION_STALE', currentRev: rev };
+    if (!Number.isInteger(base) || base < 1 || base > rev) return { status: 'VERSION_STALE', currentRev: rev };
     return null;
   }
 

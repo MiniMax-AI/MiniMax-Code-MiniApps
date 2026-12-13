@@ -36,6 +36,36 @@ test('a mirror without an edit never rewrites a hand-wrapped file', async () => 
   await fs.rm(dir, { recursive: true, force: true });
 });
 
+test('a mirror with no edit never empties the file', async () => {
+  const { dir, file, state, opened } = await setup('# 标题\n\n第一段。\n');
+  await state.mirror({
+    docId: opened.docId,
+    blocks: [
+      { bnId: 'n1', type: 'heading', level: 1, markdown: '# 标题' },
+      { bnId: 'n2', type: 'paragraph', level: 0, markdown: '改过。' },
+    ],
+    documentMarkdown: '# 标题\n\n改过。\n',
+    edited: true,
+  });
+  await state.flush();
+  assert.equal(await fs.readFile(file, 'utf8'), '# 标题\n\n改过。\n');
+
+  await state.mirror({
+    docId: opened.docId,
+    blocks: [
+      { bnId: 'n1', type: 'heading', level: 1, markdown: '# 标题' },
+      { bnId: 'n2', type: 'paragraph', level: 0, markdown: '改过。' },
+    ],
+    documentMarkdown: '',
+    edited: false,
+  });
+  await state.flush();
+  assert.equal(await fs.readFile(file, 'utf8'), '# 标题\n\n改过。\n', 'an idle heartbeat leaves the file alone');
+
+  state.dispose();
+  await fs.rm(dir, { recursive: true, force: true });
+});
+
 test('a mirror that follows a real edit writes the file', async () => {
   const { dir, file, state, opened } = await setup('# 标题\n\n第一段。\n');
   await state.mirror({

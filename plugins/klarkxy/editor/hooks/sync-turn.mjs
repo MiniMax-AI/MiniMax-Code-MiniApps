@@ -108,7 +108,14 @@ function formatSyncContext(live, prev) {
 }
 
 function sameTree(a, b) {
-  const norm = (value) => path.resolve(value).toLowerCase().replace(/[\\/]+$/, '');
+  const norm = (value) => {
+    const abs = path.resolve(String(value));
+    try {
+      return fs.realpathSync(abs).toLowerCase().replace(/[\\/]+$/, '');
+    } catch {
+      return abs.toLowerCase().replace(/[\\/]+$/, '');
+    }
+  };
   const one = norm(a);
   const two = norm(b);
   return one === two || one.startsWith(two + path.sep) || two.startsWith(one + path.sep);

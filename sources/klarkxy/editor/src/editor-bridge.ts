@@ -3,7 +3,7 @@ import { createPatchApplier } from './patch-apply';
 
 type Patch = {
   patchId: string;
-  kind: 'replace' | 'insert' | 'edit' | 'restore' | 'restore-all' | 'remove';
+  kind: 'replace' | 'insert' | 'edit' | 'restore' | 'restore-window' | 'remove';
   bnId?: string | null;
   bnIds?: string[];
   blocks?: string[];
@@ -15,13 +15,17 @@ type Patch = {
   position?: string;
   edits?: Array<{ bnId: string; oldText: string; newText: string }>;
   befores?: Array<{ bnId: string; markdown: string }>;
-  bnIds?: string[];
 };
 
 export function createEditorBridge(editor: any, options: any) {
   let docId = '';
   let docPath = '';
   let edited = false;
+  let editSeq = 0;
+  const markDirty = () => {
+    edited = true;
+    editSeq += 1;
+  };
   let composing = false;
   let foldedIds: string[] | null = null;
   let mirrorTimer: any = null;
@@ -74,7 +78,7 @@ export function createEditorBridge(editor: any, options: any) {
     applyNow(patch);
     const newBlockIds = ids().filter((id: string) => !before.has(id));
     await ack(patch.patchId, 'APPLIED', { blocks: blocks(), beforeBlocks, newBlockIds });
-    edited = true;
+    markDirty();
     schedule();
     options.onPatched?.(patch, newBlockIds);
   };
@@ -93,21 +97,24 @@ export function createEditorBridge(editor: any, options: any) {
   };
   const mirror = async () => {
     if (!docId) return null;
+    const dirty = edited;
+    const seq = editSeq;
     const payload = {
       clientId: 'page',
       docId,
-      edited,
+      edited: dirty,
       activeBlockId: options.activeBlockId?.() ?? null,
       isComposing: composing,
       selection: options.selection?.() ?? { blockId: null, text: '' },
       blocks: blocks(),
-      documentMarkdown: edited ? media.documentMarkdown() : '',
+      documentMarkdown: dirty ? media.documentMarkdown() : '',
     };
     if (foldedIds) payload.foldedBnIds = foldedIds;
     try {
       const result = await post('/api/doc/mirror', payload);
       for (const block of result.blocks ?? []) shortIds.set(block.bnId, block.shortId);
       options.onMirrored?.(result);
+      if (dirty && seq === editSeq) edited = false;
       return result;
     } catch {
       return null;
@@ -204,7 +211,7 @@ export function createEditorBridge(editor: any, options: any) {
     },
     markEdit: () => {
       if (applier.inside()) return;
-      edited = true;
+      markDirty();
       schedule();
     },
     markTyped: () => {

@@ -131,6 +131,35 @@ test('a deferred patch is not undoable and never throws', async () => {
   await fs.rm(dir, { recursive: true, force: true });
 });
 
+test('a write without baseRev is checked against the last revision the Agent saw', async () => {
+  const { dir, state, opened, page } = await setup('# 标题\n\nA\n');
+  const first = await state.mirror({
+    docId: opened.docId,
+    blocks: [
+      { bnId: 'n1', type: 'heading', level: 1, markdown: '# 标题' },
+      { bnId: 'n2', type: 'paragraph', level: 0, markdown: 'A' },
+    ],
+    documentMarkdown: '# 标题\n\nA\n',
+  });
+  const blockId = first.blocks.find((block) => block.shortId === 'b2').shortId;
+
+  const applied = state.patchReplace({ blockId, markdown: 'A-ai' });
+  await tick();
+  const patch = page.last('patch');
+  assert.ok(patch, 'a write without baseRev reaches the page');
+  state.ack(patch.patch.patchId, {
+    status: 'APPLIED',
+    blocks: [
+      { bnId: 'n1', type: 'heading', level: 1, markdown: '# 标题' },
+      { bnId: 'n2', type: 'paragraph', level: 0, markdown: 'A-ai' },
+    ],
+  });
+  assert.equal((await applied).status, 'APPLIED');
+
+  state.dispose();
+  await fs.rm(dir, { recursive: true, force: true });
+});
+
 test('a document path outside Markdown is refused', async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'editor-ext-'));
   const file = path.join(dir, 'notes.txt');

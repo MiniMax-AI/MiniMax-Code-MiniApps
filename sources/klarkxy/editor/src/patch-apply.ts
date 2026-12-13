@@ -10,7 +10,6 @@ type Patch = {
   position?: string;
   edits?: Array<{ bnId: string; oldText: string; newText: string }>;
   befores?: Array<{ bnId: string; markdown: string }>;
-  bnIds?: string[];
 };
 
 // Programmatic document changes (open, patch, restore) share one gate so the
