@@ -32,11 +32,15 @@ and one video clip), then:
 The `celebrate` track additionally went through a readability bake that only
 changes pixels (it does not change frame count or frame timing).
 
-## What still has to be confirmed by the author
+## Licence of the source material
 
 The source repository records **no** licence, author or copyright field for any of
 this material, and it records no provenance at all for `icon.png` and
 `bunny-avatar*.png`. One of the source stickers carried third-party watermark
-text, which was painted out during processing. Before this package is published,
-the author has to confirm that the source material may be redistributed; if it
-may not, the mood tracks must be replaced with material that can be.
+text, which was painted out during processing.
+
+**The author confirms (2026-12-13) that all of this material — the four mood
+tracks, `icon.png`, `bunny-avatar*.png`, the decoded proofs in `tests/proofs/`
+and the prototype screenshots — may be redistributed with this package under the
+package's MIT licence.** If that confirmation turns out to be wrong for a given
+track, that track must be replaced with material that can be redistributed.

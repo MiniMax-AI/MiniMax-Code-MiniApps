@@ -6,7 +6,7 @@
 
 [English](README.md) | 简体中文
 
-作者：[antianqi](https://github.com/antianqi) · 版本：`1.3.0` · 插件 ID：`bunny-ball` · 分类：`Productivity`
+作者：[antianqi](https://github.com/antianqi) · 版本：`1.4.0` · 插件 ID：`bunny-ball` · 分类：`Productivity`
 
 ## 它做什么
 
@@ -89,7 +89,7 @@ Agent / 会话 / 工具：声明 `session.read` 与 `session.run`，会跑 Agent
 - 依赖宿主未公开的内部布局（见「数据与访问」）。
 - 权限菜单复用了宿主的图标与宿主中文菜单文案，以便和宿主观感一致；宿主内部标识不随包分发。
 - `tests/` 里的自检需要开发期判据台 `tools/`，它不随本包分发，详见 `tests/README.md`。
-- 素材来源见 `ARTWORK.md` 与 `PROVENANCE.md`；原始素材的授权范围仍需作者本人确认。
+- 素材来源见 `ARTWORK.md` 与 `PROVENANCE.md`；作者已确认素材与复现的宿主图标可随本包一并分发。
 
 ## 许可
 

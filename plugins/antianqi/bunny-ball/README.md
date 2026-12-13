@@ -7,7 +7,7 @@ click it to open a chat window whose messages sync both ways with that session.*
 
 English | [简体中文](README.zh-CN.md)
 
-Author: [antianqi](https://github.com/antianqi) · Version: `1.3.0` ·
+Author: [antianqi](https://github.com/antianqi) · Version: `1.4.0` ·
 Plugin ID: `bunny-ball` · Category: `Productivity`
 
 *The app interface is in Chinese.*
@@ -138,7 +138,8 @@ message, which means it is sent into the Agent turn.
 - The self-test in `tests/` needs the development harness (`tools/`), which is
   not part of this package; see `tests/README.md`.
 - Artwork provenance is documented in `ARTWORK.md` and `PROVENANCE.md`; the
-  licence status of the source material still has to be confirmed by the author.
+  author confirms that the artwork and the reproduced host icons may be
+  redistributed with this package.
 
 ## License
 

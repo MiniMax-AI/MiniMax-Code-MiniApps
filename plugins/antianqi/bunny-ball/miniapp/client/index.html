@@ -2025,7 +2025,7 @@
    *   （<宿主 CSS 变量> / <宿主 CSS 变量> 全是空串，实测过），
    *   所以这里把宿主 tokens.css 的**实测值**内联进来，注释标明对应令牌名。
    *   来源：宿主安装包 → 宿主前端资源）
-   *   清单来源：docs/docs/host-align.json
+   *   清单来源：docs/host-align.json
    * ========================================================== */
   :root {
     --mc-menu-bg: #262626;         /* --bg_grouped_secondary_elevated (gray_800) */
@@ -2691,7 +2691,7 @@
            aria-label="连不上，点一下继续">连不上，点一下继续</div>
       <footer id="composer">
         <!-- ⚠️ 这里的每一项都是**宿主 宿主加号菜单 的原版条目**：
-               顺序、文案、图标、分隔都按宿主来（清单见 docs/docs/host-align.json）。
+               顺序、文案、图标、分隔都按宿主来（清单见 docs/host-align.json）。
                宿主有的选项这里才有；宿主没有的别自己加。
                宿主做不到的项标 data-unavailable="true" + 「不可用」标签，
                点它会说出**为什么**不可用（不能给用户点不动又不出提示的死项）。 -->
@@ -11984,7 +11984,7 @@
 
   // ⚠️ 宿主宿主对应模块 里四档的说明文案（*_desc）**不再渲染**：
   //   宿主默认那版每个条目就是一行（图标 + 名字 + 勾选），说明文字只在 expanded 变体里出现。
-  //   那几段宿主文案仍留档在 docs/docs/host-align.json 的 permissionMenu 段（宿主事实，别丢）。
+  //   那几段宿主文案仍留档在 docs/host-align.json 的 permissionMenu 段（宿主事实，别丢）。
 
   /** 把设置应用到界面（并记进 ioSettings，供发送/语音用） */
   function ioApplySettings(s) {
