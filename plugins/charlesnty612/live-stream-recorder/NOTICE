@@ -1,0 +1,119 @@
+# Live Stream Recorder — 第三方组件出处与声明（NOTICE）
+
+本项目（Live Stream Recorder）自身代码采用 MIT 许可证，见仓库根 `LICENSE`，
+版权所有 (c) 2026 charlesnty612。该 MIT 许可仅覆盖本项目自有代码，
+不覆盖下列捆绑或派生的第三方组件。各组件原许可证文件已随仓库原样保留，
+再分发时请一并保留。
+
+## 1. biliup（上游项目）
+- 出处：https://github.com/biliup/biliup （历史仓库 https://github.com/ForgQi/bilibiliupload）
+- 许可：MIT
+- 需保留声明：Copyright (c) 2019 ForgQi
+- 说明：根 `LICENSE` 的版权行按本项目口径调整为 charlesnty612；
+  上游 ForgQi 的原始 MIT 版权声明在此保留，以符合 MIT 第 1 条的保留要求。
+
+## 2. DanmakuFactory（弹幕 XML→ASS 排版算法来源）
+- 出处：https://github.com/hihkm/DanmakuFactory
+- 参考提交：3813e93b13b087e95901d1822baf9c3540e3f3f6
+- 许可：MIT
+- 需保留声明：Copyright (c) 2022 hkm / hihkm
+- 许可文件：`crates/danmaku-factory/LICENSE-DanmakuFactory`（Copyright (c) 2022 hihkm）
+- 声明文件：`crates/danmaku-factory/THIRD-PARTY-NOTICES.txt`、
+  `crates/biliup-cli/assets/render-tools/THIRD-PARTY-NOTICES.txt`（Copyright (c) 2022 hkm）
+- 说明：生产转换为原生 Rust 实现，未包含 DanmakuFactory 的 C 实现及其 PCRE2 依赖。
+
+## 3. stream-gears
+- 许可：MIT
+- 需保留声明：Copyright (c) 2019 ForgQi
+- 许可文件：`crates/stream-gears/LICENSE`
+
+## 4. rust-srec（mesio 下载 / 修复管线，7 个包以固定 rev 引入）
+- 出处：https://github.com/hua0512/rust-srec
+- 固定修订：dcdb80ee607ff6a991e5ddd86a0084a01bd945ac（2026-09-19）
+- 声明许可：MIT OR Apache-2.0；本分发按 Apache-2.0 提供合规材料
+- 需保留声明：Copyright (c) 2025 the rust-srec project authors
+- 上游 NOTICE：该修订下不存在（404），无从收录
+- 许可文件：`licenses/rust-srec/LICENSE-APACHE-2.0.txt`、
+  `licenses/rust-srec/LICENSE-MIT.txt`
+- 归属说明：`licenses/rust-srec/ATTRIBUTION.md`；机器可读清单：`licenses/rust-srec/NOTICES.json`
+- 说明：本项目未修改 rust-srec 源码，仅以 git 依赖按固定 rev 原样构建链接。
+
+## 5. Uncut（编辑器资源与声明来源）
+- 出处：https://github.com/blazejkustra/uncut
+- 固定修订：218be7f3aa23bc896c291acfc1d6b4820ea758d0
+- 许可：MIT
+- 需保留声明：Copyright (c) 2026 Błażej Kustra and Uncut contributors
+- 许可文件：`licenses/uncut/LICENSE`
+- 随附声明：`licenses/uncut/THIRD_PARTY_NOTICES`，其中列出随 Uncut 分发的第三方组件；
+  DM Sans / DM Mono 字体采用 SIL Open Font License 1.1，声明原文随该文件保留。
+- 澄清：该文件所述 FFmpeg / ffprobe 为 LGPL 2.1+ 或 GPL，但明确标注 “not bundled”
+  （由用户自行安装、作为独立程序运行），其许可不适用于本项目，不属于捆绑组件。
+
+## 6. three.js
+- 许可：MIT
+- 需保留声明：Copyright (c) 2010-2024 three.js authors
+- 许可文件：`resources/editor/graphic-libs/three.LICENSE.txt`
+
+## 7. 前端打包依赖（随 Mini App 客户端载荷分发）
+
+以下库被 Vite 实际打进 `miniapp/client/` 的 JS/CSS 产物，随包分发；出处、许可证、版权行与
+许可文本落点的逐项审计见 `licenses/frontend/MANIFEST.md`。本节属于随包分发的第三方声明，
+与 README 的 References / 引用一节（只讲按需下载引擎链接的 rust-srec、Uncut）用途不同。
+
+- vue 3.5.45、@vue/runtime-core / @vue/runtime-dom / @vue/reactivity / @vue/shared 3.5.45
+  - 出处：https://github.com/vuejs/core
+  - 许可：MIT；版权：Copyright (c) 2018-present, Yuxi (Evan) You
+  - 文本：`licenses/frontend/vue/LICENSE` 与各 `licenses/frontend/vue--*/LICENSE`
+- vue-router 4.6.4
+  - 出处：https://github.com/vuejs/router
+  - 许可：MIT；版权：Copyright (c) 2019-present Eduardo San Martin Morote
+  - 文本：`licenses/frontend/vue-router/LICENSE`
+- naive-ui 2.45.3
+  - 出处：https://github.com/tusen-ai/naive-ui
+  - 许可：MIT；版权：Copyright (c) 2021 TuSimple
+  - 文本：`licenses/frontend/naive-ui/LICENSE`
+- @vicons/ionicons5 0.13.0
+  - 出处：https://github.com/07akioni/vicons
+  - 许可：MIT（package.json license 字段；包内未随附 LICENSE 文件）
+  - 版权：author=07akioni；文本：`licenses/frontend/vicons--ionicons5/LICENSE`
+- @css-render/plugin-bem / @css-render/vue3-ssr / css-render 0.15.14、vdirs 0.1.8、
+  vooks 0.2.12、vueuc 0.4.66、evtd 0.2.4、seemly 0.3.10、treemate 0.3.11
+  - 出处：https://github.com/07akioni/css-render 及各自仓库
+  - 许可：MIT（package.json license 字段；前四个包未随附 LICENSE 文件）
+  - 版权：Copyright (c) 2020/2024 07akioni（逐项见审计表）
+  - 文本：`licenses/frontend/<pkg>/LICENSE`
+- async-validator 4.2.5
+  - 出处：https://github.com/yiminghe/async-validator
+  - 许可：MIT；版权：Copyright (c) 2014-present yiminghe
+  - 文本：`licenses/frontend/async-validator/LICENSE.md`
+- lodash-es 4.18.1
+  - 出处：https://github.com/lodash/lodash
+  - 许可：MIT；版权：Copyright OpenJS Foundation and other contributors
+  - 文本：`licenses/frontend/lodash-es/LICENSE`
+- date-fns 4.4.0
+  - 出处：https://github.com/date-fns/date-fns
+  - 许可：MIT；版权：Copyright (c) 2021 Sasha Koss and Lesha Koss
+  - 文本：`licenses/frontend/date-fns/LICENSE.md`
+- @emotion/hash 0.8.0
+  - 出处：https://github.com/emotion-js/emotion/tree/master/packages/hash
+  - 许可：MIT；版权：Copyright (c) Emotion team and other contributors
+  - 文本：`licenses/frontend/emotion--hash/LICENSE`
+- **@juggle/resize-observer 3.4.0 — Apache-2.0（非 MIT，唯一例外）**
+  - 出处：https://github.com/juggle/resize-observer
+  - 许可：Apache-2.0；版权：Copyright 2019 JUGGLE LTD（随附 LICENSE 原文附录）
+  - 文本：`licenses/frontend/juggle--resize-observer/LICENSE`
+  - 影响：按 Apache-2.0 原文随包提供并保留声明；本项目未修改其源码，故无「标明修改」义务。
+
+## Cargo.lock 直接依赖
+Cargo.lock 中经 crates.io / git 引入的直接依赖，声明许可均为 MIT、Apache-2.0、
+BSD-3-Clause、ISC、Unlicense 等 MIT 兼容的宽松许可（详见本报告的差异说明），
+无 GPL / AGPL / MPL / EPL。本项目未 vendor 这些 crate 的源码副本，
+其版权与许可声明由各自发布物携带，无需在仓库内新增署名文件。
+若后续将任一 crate 源码 vendored 进本仓库，须同步补入其许可原文。
+
+## 本次整理核实（遗留 Next.js 前端移除）
+
+原遗留 Next.js 前端（app/ui、app/(app)、app/(auth) 等非编辑器部分）已移除；
+其使用的 Semi UI（@douyinfe/semi-ui、@douyinfe/semi-icons）既未出现在本 NOTICE 原文清单，
+也未以源码副本 vendored 进本仓库，随上述目录删除后不再随本项目分发，故此处无需新增或保留其许可条目。
+编辑器运行时已迁至 `editor-runtime/`，第 5 节 Uncut 与第 6 节 three.js 的声明义务按实际剩余内容继续有效。
