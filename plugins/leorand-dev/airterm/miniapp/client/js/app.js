@@ -197,6 +197,8 @@ async function connectHost(host) {
     username: host.username ?? '',
     width: created.width,
     height: created.height,
+    // Stated on screen when on: guacd is then not checking the certificate.
+    allowUntrustedCert: Boolean(created.allowUntrustedCert ?? host.allowUntrustedCert),
   };
   state.sessions.set(session.id, session);
   renderTabs();
@@ -222,10 +224,11 @@ async function connectHost(host) {
 /**
  * Open one RDP transport with whichever engine this session uses.
  *
- * The guacd view takes only the tunnel URL and a ticket (the gateway holds the
- * credentials); the wasm view needs to know where to dial and, for NLA, who to
- * authenticate as - the password never crosses into the page, so NLA is only
- * attempted when a username exists and the host is not a logon-screen target.
+ * Neither engine receives a credential here. guacd authenticates inside the
+ * gateway, and the built-in engine connects without one: CredSSP would need the
+ * password in this file, which docs/security.md forbids, so the session lands on
+ * the remote logon screen and the password is typed there, straight into the
+ * remote session.
  * @param {any} session
  * @param {any} view
  * @param {any} created gateway response from /api/rdp/connect or /reconnect
@@ -241,22 +244,16 @@ async function connectRdpTransport(session, view, created) {
     const result = await view.connect(common);
     return result;
   }
-  // NLA/CredSSP has to be completed by the page when the built-in engine is in
-  // use, which means it needs the credential. The gateway hands it over exactly
-  // once, here, and clears it immediately (POST /api/rdp/auth/<id>). When the
-  // host has no stored credential the flow is the normal one: the session lands
-  // on the Windows logon screen and the user types the password there.
-  const auth = await api.rdpAuth(session.id).catch(() => null);
-  const password = auth?.password ?? '';
   const result = await view.connect({
     ...common,
     sessionId: session.id,
     destination: session.destination,
-    username: auth?.username || session.username || '',
-    password,
-    // Only ask for NLA when a password actually exists to answer it with;
-    // otherwise it would fail with STATUS_LOGON_FAILURE before any picture.
-    credssp: Boolean(password),
+    // The username is inventory data, not a secret: it pre-fills the logon
+    // screen. The password is simply absent - the gateway no longer has a route
+    // that could hand it over, and CredSSP stays off.
+    username: session.username || '',
+    password: '',
+    credssp: false,
   });
   return result;
 }
@@ -652,6 +649,111 @@ function updateReconnectBar() {
   }
 }
 
+// ------------------------------------------------------------ host identity
+
+/**
+ * A connection is waiting for the user to accept (or refuse) the identity of the
+ * machine it reached. Nothing has been authenticated yet at this point: both
+ * engines pause before sending credentials.
+ *
+ * The question arrives over SSE because it is the only channel both engines
+ * share - the SSH view could read a JSON frame on its own tunnel, but the wasm
+ * RDP client owns its socket and would read anything injected there as RDP data.
+ * @type {{ sessionId: string, informational: boolean } | null}
+ */
+let trustPrompt = null;
+
+/**
+ * @param {any} payload
+ */
+function handleTrustEvent(payload) {
+  if (!payload?.sessionId) return;
+  // Only one question can be on screen; a second connection's question keeps
+  // waiting server-side and is answered after this one.
+  if (trustPrompt) return;
+  showTrustDialog(payload);
+}
+
+/**
+ * @param {any} info
+ */
+function showTrustDialog(info) {
+  const informational = info.kind === 'mismatch';
+  trustPrompt = { sessionId: info.sessionId, informational };
+
+  $('trust-title').textContent = informational ? '主机身份已变更' : '确认主机身份';
+  $('trust-lead').textContent = informational
+    ? '指纹与之前记录的不一致，这次连接已被拒绝。'
+    : '这是第一次连接这台主机，先确认它的' +
+      (info.label ?? '身份') +
+      '。确认之前不会发送任何账号或口令。';
+  $('trust-host').textContent = (info.host ?? '') + (info.endpoint ? '（' + info.endpoint + '）' : '');
+  $('trust-algorithm').textContent = info.algorithm ?? '';
+  $('trust-fingerprint').textContent = info.fingerprint ?? '';
+  $('trust-previous-label').hidden = !informational;
+  $('trust-previous').hidden = !informational;
+  $('trust-previous').textContent = informational
+    ? String(info.previous?.algorithm ?? '') + ' ' + String(info.previous?.fingerprint ?? '')
+    : '';
+
+  const warning = $('trust-warning');
+  if (informational) {
+    warning.hidden = false;
+    warning.textContent =
+      info.message ??
+      '可能是中间人攻击，也可能是服务器重装或换了证书。确认是后者后，在主机编辑里重置该主机的指纹再连。';
+  } else if (info.authorized === true) {
+    warning.hidden = false;
+    warning.textContent = '该证书由系统信任的 CA 签发（' + (info.issuer ?? '未知签发者') + '）。';
+  } else if (info.identity === 'rdp') {
+    warning.hidden = false;
+    warning.textContent =
+      '证书主体：' + (info.subject ?? '—') + '；签发者：' + (info.issuer ?? '—') + (info.validTo ? '；有效期至 ' + info.validTo : '');
+  } else {
+    warning.hidden = true;
+    warning.textContent = '';
+  }
+
+  $('btn-trust-accept').hidden = informational;
+  $('btn-trust-reject').hidden = informational;
+  $('btn-trust-close').hidden = !informational;
+
+  // The connect() promise on the page has its own 20 s deadline; while the
+  // question is open that clock is meaningless, so it is held.
+  for (const session of state.sessions.values()) {
+    if (session.id === info.sessionId) session.view?.hold?.(true);
+  }
+  openDialog('dialog-trust');
+}
+
+/**
+ * @param {boolean} accept
+ */
+async function answerTrust(accept) {
+  const current = trustPrompt;
+  if (!current) return;
+  const { sessionId } = current;
+  trustPrompt = null;
+  closeDialog('dialog-trust');
+
+  if (!current.informational) {
+    try {
+      await api.answerTrust(sessionId, accept);
+    } catch (error) {
+      // 409: the question expired server-side (the connection is already gone).
+      toast(error.message || '这次确认已失效，请重新连接');
+    }
+  }
+
+  for (const session of state.sessions.values()) {
+    if (session.id === sessionId) session.view?.hold?.(false);
+  }
+}
+
+$('btn-trust-accept')?.addEventListener('click', () => void answerTrust(true));
+$('btn-trust-reject')?.addEventListener('click', () => void answerTrust(false));
+$('btn-trust-close')?.addEventListener('click', () => void answerTrust(false));
+
 /**
  * Show which engine the active RDP session uses, and offer the fallback when the
  * built-in engine is the thing that failed.
@@ -668,6 +770,10 @@ function renderEngineBadge() {
   }
   const engine = session.engine === 'guacd' ? 'guacd' : '内建 wasm';
   badge.textContent = '引擎：' + engine;
+  // The certificate warning is about this host's setting, so it follows the
+  // active session; the built-in engine pins the certificate instead.
+  const certNote = $('rdp-cert-note');
+  if (certNote) certNote.hidden = !(session.engine === 'guacd' && session.allowUntrustedCert);
   // The switch button is the actionable half of a wasm failure: it only shows
   // when the built-in engine is in use and the session is not alive.
   const failed = session.status === 'failed';
@@ -1321,10 +1427,17 @@ const TYPE_DEFAULT_PORT = { ssh: 22, rdp: 3389, vnc: 5900 };
  */
 function syncTypeUi(type) {
   const isVnc = type === 'vnc';
+  const isRdp = type === 'rdp';
   // The engine choice only exists for RDP; a leftover value must not be saved
   // on an SSH/VNC host.
   const engineRow = $('host-engine-row');
-  if (engineRow) engineRow.hidden = type !== 'rdp';
+  if (engineRow) engineRow.hidden = !isRdp;
+  // Accepting an untrusted certificate is an RDP/guacd decision only.
+  const certRow = $('host-cert-row');
+  if (certRow) certRow.hidden = !isRdp;
+  // Host identity pins exist for the two protocols that verify the peer.
+  const trustGroup = $('host-trust-group');
+  if (trustGroup) trustGroup.hidden = !editingHost || type === 'vnc';
   const kindSelect = $('host-cred-kind');
   const keyOption = kindSelect?.querySelector('option[value="privateKey"]');
   if (keyOption) keyOption.disabled = isVnc;
@@ -1367,13 +1480,73 @@ function openHostDialog(host) {
   $('host-secret-row').hidden = (host?.credentialKind ?? 'password') === 'privateKey';
   $('host-key-row').hidden = (host?.credentialKind ?? 'password') !== 'privateKey';
   $('host-key-pass-row').hidden = (host?.credentialKind ?? 'password') !== 'privateKey';
+  $('host-allow-untrusted').checked = Boolean(host?.allowUntrustedCert);
+  $('host-cert-warning').hidden = !Boolean(host?.allowUntrustedCert);
   $('host-form-error').hidden = true;
   $('host-cred-state').textContent = host?.credentialRef
     ? '已绑定凭据 ' + host.credentialRef + '（留空则保持不变）'
     : '未绑定凭据';
   syncTypeUi(host?.type ?? 'rdp');
+  if (host?.id) void loadHostTrust(host.id);
   openDialog('dialog-host');
 }
+
+/**
+ * Show what is pinned for this host's endpoint, and let the user forget it.
+ *
+ * Reset exists because a pin that cannot be removed turns a legitimate
+ * reinstall into a permanent lockout. It is a separate click from connecting so
+ * that no single action both notices a change and waves it through.
+ * @param {string} hostId
+ */
+async function loadHostTrust(hostId) {
+  const stateEl = $('host-trust-state');
+  const resetButton = $('btn-host-trust-reset');
+  if (!stateEl || !resetButton) return;
+  stateEl.textContent = '读取中…';
+  resetButton.disabled = true;
+  try {
+    const { endpoint, pins } = await api.hostTrust(hostId);
+    /** @type {string[]} */
+    const lines = [];
+    for (const [kind, pin] of Object.entries(pins ?? {})) {
+      if (!pin) continue;
+      lines.push((kind === 'ssh' ? 'SSH 主机密钥' : 'RDP 证书') + '：' + pin.algorithm + ' ' + pin.fingerprint);
+    }
+    stateEl.textContent = lines.length ? endpoint + ' · ' + lines.join(' · ') : endpoint + ' · 尚未钉住（下次连接时确认）';
+    resetButton.disabled = lines.length === 0;
+    resetButton.dataset.endpoint = endpoint;
+  } catch (error) {
+    stateEl.textContent = '读取失败：' + (error.message || '未知错误');
+    resetButton.disabled = true;
+  }
+}
+
+$('btn-host-trust-reset')?.addEventListener('click', async () => {
+  const host = editingHost;
+  if (!host?.id) return;
+  if (
+    !window.confirm(
+      '重置「' +
+        host.name +
+        '」的主机身份指纹？\n\n只有在确认这台服务器确实重装过或换过证书之后才这样做：重置之后，下一次连接会把任何指纹都当成首次连接来询问。',
+    )
+  ) {
+    return;
+  }
+  try {
+    await api.resetHostTrust(host.id);
+    toast('已重置指纹，下次连接会重新询问');
+    await loadHostTrust(host.id);
+  } catch (error) {
+    toast('重置失败：' + (error.message || '未知错误'));
+  }
+});
+
+$('host-allow-untrusted')?.addEventListener('change', () => {
+  const warning = $('host-cert-warning');
+  if (warning) warning.hidden = !$('host-allow-untrusted').checked;
+});
 
 $('host-type').addEventListener('change', () => {
   const type = $('host-type').value;
@@ -1404,6 +1577,9 @@ $('form-host').addEventListener('submit', async (event) => {
     favorite: $('host-favorite').checked,
     // Empty means "follow the app setting"; the store drops the field then.
     rdpEngine: $('host-type').value === 'rdp' ? $('host-engine').value : '',
+    // Per-host, off by default: only the guacd engine reads it, and only when
+    // the user ticked the box for this machine.
+    allowUntrustedCert: $('host-type').value === 'rdp' ? $('host-allow-untrusted').checked : false,
   };
 
   try {
@@ -1837,6 +2013,16 @@ async function boot() {
         if (payload.session.error?.message) session.errorText = payload.session.error.message;
         refreshHostStatus(session.hostId);
         renderTabs();
+      }
+    });
+
+    // A host identity question (SSH host key / RDP certificate) raised by the
+    // gateway while the connection is paused.
+    events.addEventListener('trust', (event) => {
+      try {
+        handleTrustEvent(JSON.parse(event.data));
+      } catch {
+        // A malformed frame must not break the event stream.
       }
     });
   } catch (error) {

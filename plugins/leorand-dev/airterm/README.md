@@ -22,8 +22,8 @@ All screenshots use synthetic data: hosts sit on documentation-range addresses (
 
 - **SSH** — full terminal in the page (xterm.js), password or private key (with optional passphrase), PTY resize, per-session tabs.
 - **RDP** — two interchangeable engines:
-  - **WASM (default)** — the RDP stack (IronRDP) runs in the page as WebAssembly. No external process, no guacd, works on a fresh machine.
-  - **guacd (fallback)** — for hosts the built-in engine cannot reach, the Node side opens a Guacamole protocol connection to a guacd endpoint you configure and relays the screen, keyboard, mouse and clipboard.
+  - **WASM (default)** — the RDP stack (IronRDP) runs in the page as WebAssembly. No external process, no guacd, works on a fresh machine. The server certificate is pinned on first connection (see *Server identity* below), and **no credential is filled in**: the session lands on the remote logon screen and you type the password there.
+  - **guacd (fallback)** — for hosts the built-in engine cannot reach, the Node side opens a Guacamole protocol connection to a guacd endpoint you configure and relays the screen, keyboard, mouse and clipboard. guacd authenticates inside the Node process, so this engine can log in to a host that requires NLA; it also validates the server certificate unless you allow untrusted certificates for that host.
 - **VNC** — noVNC in the page, with a small RFB relay in Node (VNC authentication, including the None/VeNCrypt-free cases the page cannot do itself).
 - **Host inventory** — add, edit, favourite, duplicate and delete hosts; per-type default ports (22 / 3389 / 5900); last-connected timestamp.
 - **Credential vault** — passwords and private keys encrypted with AES-256-GCM under a key file in the plugin's own data directory.
@@ -74,14 +74,40 @@ Everything lives in the plugin's own data directory (`context.dataDir`, managed 
 | `sessions.json` | Which session tabs were open, so a reload can restore the list (no terminal contents) |
 | `credentials.enc.json` | Passwords and private keys, AES-256-GCM encrypted |
 | `vault.key` | The 256-bit key for the file above, hex, mode `0600` |
+| `known-hosts.json` | Pinned server identities: for each `host:port`, the algorithm and SHA-256 fingerprint of the SSH host key or RDP certificate the user accepted. No secrets |
 
 **The vault has no master password and no lock state.** The key sits next to the ciphertext, so anyone who can read the data directory can decrypt the stored credentials. It only stops the secrets from being readable as plain text in a backup, a sync folder, or a screenshot of the directory. Treat the data directory as being as sensitive as the credentials themselves.
 
 Host inventory export is served as a normal HTTP download from the page, so the file only appears where you choose to save it.
 
+### Server identity (host keys and certificates)
+
+Both remote protocols identify the machine they reached, and the decision is made **in the Node process**, before any credential is offered.
+
+- **SSH** — the ssh2 client runs with `hostVerifier`, so `ssh-ed25519` / `rsa-sha2-*` host keys (whatever the server offers) are checked on every connection. The first time a host is reached, the key exchange is **paused** and the page asks you to confirm the algorithm and the `SHA256:…` fingerprint; nothing is authenticated until you answer.
+- **RDP, built-in engine** — this side terminates TLS, so it reads the server certificate and pins it the same way: first use asks, a later change is refused.
+- The answer is stored in `known-hosts.json` per `host:port`. A later connection must present the same fingerprint:
+  - **same fingerprint** — connects, no question;
+  - **different fingerprint** — refused, with the recorded and the presented fingerprint in the message, and the pin is not overwritten. This is what a man-in-the-middle looks like; it is also what a reinstalled server or a renewed certificate looks like.
+- **Replacing a pin is a separate, deliberate action**: host editor → *已钉住的主机身份* → **重置指纹**. Only after you confirm the machine really changed does the next connection ask again.
+- Refusing a question (or letting it time out after 150 s) ends that connection and stores nothing.
+- **RDP, guacd engine** — guacd performs the TLS handshake, so the certificate policy is the `ignore-cert` parameter. It is **off by default**, i.e. guacd validates the certificate and a self-signed one fails the connection. Per host there is an explicit switch, **允许不受信任的服务端证书（仅 guacd 引擎）** (`allowUntrustedCert`), and while it is on the RDP panel shows a warning band saying the server identity is unconfirmed. It does not affect the built-in engine, which pins instead.
+- A certificate chain that Node trusts against the system store (i.e. CA-signed) is accepted and pinned without a prompt. Self-signed RDP certificates, which is what Windows and xrdp ship, always ask.
+
+### Credentials
+
+**No credential reaches Client JavaScript.** The vault is read inside the Node process and used there:
+
+- **VNC** — the relay completes the RFB security handshake itself and shows the page an already-authenticated stream.
+- **RDP, guacd** — the password is passed to guacd over the local guacd connection.
+- **RDP, built-in engine** — the credential is not used at all. CredSSP/NLA would have to be completed by the page, which means handing it the password, so instead the session connects with no credential and you type the password into the remote logon screen (it goes straight into the remote session and never through this app's API). The panel says so permanently. A host that requires NLA before showing a logon screen needs the guacd engine.
+- **SSH** — the password or private key is decrypted into memory, handed to ssh2, and dropped from the session record as soon as the tunnel starts.
+- Only once, and only for the built-in engine's username pre-fill, does the page receive a *username* (host inventory data, not a secret).
+
 ### Network
 
 - The Node process opens **outbound TCP** to the address and port you entered for each host (defaults 22 for SSH, 3389 for RDP, 5900 for VNC), and — only when the `guacd` engine is selected — to the guacd endpoint you configured (default `127.0.0.1:4822`).
+- For the built-in RDP engine the connection becomes **TLS to the RDP host itself** (`minVersion`/`maxVersion` TLS 1.2, because Windows' auto-generated RDP certificate is invalid for TLS 1.3). That is where the server certificate is read and pinned; the certificate is then handed to the in-page engine for CredSSP. Nothing is sent to the RDP server before the identity is accepted.
 - The page never dials those hosts. It opens **same-origin WebSockets** (`/ws/ssh/…`, `/ws/vnc/…`, `/ws/rdp/…`, `/ws/rdp-wasm/…`) on the Mini App's own listener, and Node relays bytes.
 - The local listener is a `node:http` server bound to `context.listen.host` / `context.listen.port`. It serves the page, the static payload, the `/api/*` routes and the WebSocket upgrade.
 - No telemetry, no analytics, no update check, no request to any other host.
@@ -128,4 +154,9 @@ Bundled inside the payload; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)
 - RDP against a real Windows host and macOS hosting are unverified (see above).
 - The guacd engine requires a guacd you provide; there is no bundled proxy.
 - Credentials are encrypted but not protected by a master password (see "Data & access").
+- **The built-in RDP engine cannot do NLA/CredSSP.** It would need the password in the page, which this app does not do. It reaches hosts that present a logon screen (NLA off or "RDP Security Layer"); a host that requires NLA before the logon screen has to use the guacd engine, where the credential stays in Node.
+- **Server identity is pinned per `host:port`, not per host record.** Renaming, duplicating, exporting or re-importing a host keeps its pin — that is deliberate — and deleting the host record leaves the pin behind. A changed fingerprint is always refused until the pin is reset in the host editor.
+- **guacd's certificate check is guacd's own.** With `ignore-cert` off, the verdict comes from the CA store of the machine running guacd, so a self-signed xrdp certificate fails there until you turn the per-host switch on.
+- **A first connection waits for you**: up to 150 s. If the question is never answered the connection is dropped and nothing is pinned, so the next attempt asks again.
+- **VNC is not covered by this**: RFB has no server identity to pin, and its stream is not encrypted (see the permanent warning in the app).
 - Session restore brings back the tab list, not the connection: a reload reconnects, it does not resume a live session.

@@ -8,6 +8,11 @@
  *
  * The password never reaches this module as plain text from the client side:
  * the gateway decrypts it from the local vault and passes it in memory only.
+ *
+ * Host keys are verified by `verifyHostKey` (see node/trust/). Without that
+ * callback ssh2 runs with "_hostVerifier === undefined" and accepts whatever key
+ * the peer presents ("Host accepted by default (no verification)"), so the
+ * option is mandatory for callers that care - the gateway always passes it.
  */
 
 import ssh2pkg from '../vendor/ssh2.cjs';
@@ -18,6 +23,14 @@ const CONNECT_TIMEOUT_MS = 20_000;
 const KEEPALIVE_MS = 15_000;
 /** Hard stop for a stuck socket, so dispose() always stays inside the 2 s budget. */
 const HARD_STOP_MS = 1_200;
+/**
+ * Time the user gets to confirm a host key.
+ *
+ * The key exchange is paused while they read the fingerprint (ssh2 waits for the
+ * verify callback), and ssh2's own readyTimeout covers the whole handshake, so
+ * it is extended by exactly this budget when a verifier is installed.
+ */
+export const CONSENT_BUDGET_MS = 150_000;
 
 /**
  * @param {{
@@ -30,6 +43,7 @@ const HARD_STOP_MS = 1_200;
  *   rows?: number,
  *   cols?: number,
  *   term?: string,
+ *   verifyHostKey?: (key: Buffer) => Promise<{ ok: boolean, code?: string, message?: string }>,
  *   logger?: { info?: Function, warn?: Function, error?: Function },
  *   onData?: (chunk: Buffer) => void,
  *   onError?: (error: { code: string, message: string }) => void,
@@ -48,6 +62,7 @@ export function createSshConnection(options) {
     rows = 24,
     cols = 80,
     term = 'xterm-256color',
+    verifyHostKey,
     logger,
     onData,
     onError,
@@ -66,11 +81,69 @@ export function createSshConnection(options) {
   let notified = false;
   /** @type {NodeJS.Timeout | null} */
   let hardStop = null;
+  /**
+   * Verdict on the peer's host key, kept only long enough to replace ssh2's
+   * generic "Host denied (verification failed)" with the real reason.
+   * @type {{ code: string, message: string } | null}
+   */
+  let hostKeyVerdict = null;
+  /** onError must fire once: a timeout and a socket error often arrive together. */
+  let errorReported = false;
+  /** @type {NodeJS.Timeout | null} */
+  let phaseTimer = null;
+
+  /** @param {{ code: string, message: string }} payload */
+  function reportError(payload) {
+    if (errorReported) return;
+    errorReported = true;
+    try {
+      onError?.(payload);
+    } catch {
+      // A broken listener must not keep the socket alive.
+    }
+  }
+
+  function clearPhase() {
+    if (!phaseTimer) return;
+    clearTimeout(phaseTimer);
+    phaseTimer = null;
+  }
+
+  /**
+   * Budget for one phase of the connection.
+   *
+   * ssh2's readyTimeout would otherwise be the only limit, and extending it for
+   * the consent window would let a silent server hang for minutes. So each
+   * phase gets its own deadline and reports why it expired.
+   *
+   * @param {number} ms
+   * @param {{ code: string, message: string }} verdict
+   */
+  function armPhase(ms, verdict) {
+    clearPhase();
+    phaseTimer = setTimeout(() => {
+      phaseTimer = null;
+      hostKeyVerdict = verdict;
+      reportError(verdict);
+      try {
+        conn.end();
+      } catch {
+        // ignore
+      }
+      try {
+        conn.destroy?.();
+      } catch {
+        // ignore
+      }
+    }, ms);
+    phaseTimer.unref?.();
+  }
 
   /** End the channel and the connection, then report the close once. */
   function teardown(reason) {
     if (closed) return;
     closed = true;
+    clearPhase();
     try {
       stream?.end();
     } catch {
@@ -107,6 +180,7 @@ export function createSshConnection(options) {
   }
 
   conn.on('ready', () => {
+    clearPhase();
     conn.shell({ term, rows, cols }, (error, channel) => {
       if (error) {
         onError?.({ code: 'shell_failed', message: error.message || String(error) });
@@ -147,7 +221,13 @@ export function createSshConnection(options) {
     const code = /** @type {any} */ (error)?.code || 'ssh_error';
     const message = /** @type {any} */ (error)?.message || String(error);
     logger?.warn?.('ssh error ' + code);
-    onError?.({ code, message });
+    // A rejected or changed host key surfaces inside ssh2 as
+    // "Host denied (verification failed)"; the verdict explains why.
+    if (hostKeyVerdict) {
+      reportError(hostKeyVerdict);
+      return;
+    }
+    reportError({ code, message });
   });
 
   conn.on('close', () => teardown({ code: null, signal: 'closed', source: 'tcp' }));
@@ -157,7 +237,9 @@ export function createSshConnection(options) {
     host,
     port,
     username,
-    readyTimeout: CONNECT_TIMEOUT_MS,
+    // The consent window is part of the handshake: kex is paused while the user
+    // reads the fingerprint, so readyTimeout has to cover it as well.
+    readyTimeout: CONNECT_TIMEOUT_MS + (verifyHostKey ? CONSENT_BUDGET_MS : 0),
     keepaliveInterval: KEEPALIVE_MS,
     keepaliveCountMax: 3,
   };
@@ -167,6 +249,66 @@ export function createSshConnection(options) {
   } else {
     connectOptions.password = password;
   }
+
+  if (verifyHostKey) {
+    /**
+     * ssh2 calls this during key exchange, before any authentication packet.
+     * Returning undefined keeps the handshake paused until verify() is called,
+     * which is what makes "ask the user, then continue or drop" possible.
+     *
+     * @param {Buffer} key raw host key blob (algorithm name + key material)
+     * @param {(permitted: boolean) => void} verify
+     */
+    connectOptions.hostVerifier = (key, verify) => {
+      // Reaching the host key means TCP and kex worked: the peer is an SSH
+      // server, so the connect deadline no longer applies.
+      clearPhase();
+      let decided = false;
+      /** @param {boolean} ok */
+      const settle = (ok) => {
+        if (decided) return;
+        decided = true;
+        clearPhase();
+        if (ok) {
+          armPhase(CONNECT_TIMEOUT_MS, {
+            code: 'ssh_auth_timeout',
+            message: '连接超时：主机密钥已通过校验，但认证阶段没有完成',
+          });
+        }
+        verify(ok);
+      };
+
+      Promise.resolve()
+        .then(() => verifyHostKey(key))
+        .then((result) => {
+          if (!result || result.ok !== true) {
+            hostKeyVerdict = {
+              code: result?.code || 'hostkey_rejected',
+              message: result?.message || '主机密钥未通过校验，连接已中止',
+            };
+            settle(false);
+            return;
+          }
+          settle(true);
+        })
+        .catch((error) => {
+          hostKeyVerdict = {
+            code: 'hostkey_error',
+            message: '主机密钥校验出错，连接已中止：' + String(/** @type {any} */ (error)?.message ?? error),
+          };
+          settle(false);
+        });
+
+      // Async answer: ssh2 keeps the handshake open (verified in vendor/ssh2.cjs,
+      // "if (ret === void 0) { ++this._step; return; }").
+      return undefined;
+    };
+  }
+
+  armPhase(CONNECT_TIMEOUT_MS, {
+    code: 'ssh_handshake_timeout',
+    message: '连接超时：目标在 20 秒内没有完成 SSH 握手',
+  });
 
   conn.connect(connectOptions);
 

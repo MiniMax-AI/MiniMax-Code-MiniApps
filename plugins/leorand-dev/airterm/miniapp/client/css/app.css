@@ -1089,3 +1089,42 @@ html[data-theme="dark"] .tag { border-color: rgba(76, 141, 255, 0.22); }
   text-transform: none;
   letter-spacing: 0;
 }
+
+
+/* --------------------------------------------------- host identity (TOFU) */
+/* The fingerprint is the one thing the user must compare, so it is the one
+   thing that may never be clipped: the dialog wraps it, monospace keeps the
+   characters comparable, and it stays readable on a narrow panel. */
+.trust-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 12px;
+  margin: 12px 0;
+  font-size: 13px;
+}
+
+.trust-facts dt {
+  color: var(--text-muted);
+}
+
+.trust-facts dd {
+  margin: 0;
+  min-width: 0;
+}
+
+.trust-facts dt[hidden],
+.trust-facts dd[hidden] {
+  display: none;
+}
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Courier New", monospace;
+  word-break: break-all;
+}
+
+#host-trust-state,
+#trust-fingerprint,
+#trust-previous {
+  word-break: break-all;
+}
+

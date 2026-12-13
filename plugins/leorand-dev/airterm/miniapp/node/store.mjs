@@ -157,6 +157,16 @@ export function validateEntry(input, options = {}) {
     }
   }
 
+  // RDP only: let the guacd engine accept an untrusted server certificate.
+  //
+  // Off unless the user turned it on for this host, and meaningless for the
+  // built-in engine (that one pins the certificate fingerprint instead). It is a
+  // stored host property rather than an app-wide default on purpose: accepting an
+  // untrusted certificate is a decision about one machine.
+  if (input.allowUntrustedCert !== undefined) {
+    value.allowUntrustedCert = input.allowUntrustedCert === true || input.allowUntrustedCert === 'true';
+  }
+
   if (input.credentialRef !== undefined && input.credentialRef !== null && input.credentialRef !== '') {
     const ref = asTrimmedString(input.credentialRef);
     if (!CRED_REF.test(ref)) errors.push({ field: 'credentialRef', reason: 'credentialRef has an invalid format' });
@@ -184,6 +194,7 @@ function project(entry) {
   if (Array.isArray(entry.tags) && entry.tags.length) out.tags = entry.tags.slice();
   if (typeof entry.lastConnectedAt === 'number') out.lastConnectedAt = entry.lastConnectedAt;
   if (entry.rdpEngine && entry.rdpEngine !== 'auto') out.rdpEngine = entry.rdpEngine;
+  if (entry.allowUntrustedCert) out.allowUntrustedCert = true;
   if (entry.credentialRef) out.credentialRef = entry.credentialRef;
   if (entry.notes) out.notes = entry.notes;
   return out;

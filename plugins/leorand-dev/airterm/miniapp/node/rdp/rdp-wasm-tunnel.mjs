@@ -10,11 +10,16 @@
  *
  * Why TLS is terminated here rather than in the page: a browser cannot open a
  * raw TCP socket, and the RDP server requires TLS before RDP security starts.
- * The consequence is documented in docs/M16: this side accepts self-signed
- * certificates (every Windows/xrdp server ships one), and the certificate chain
- * is handed to the wasm client, which then runs CredSSP on top. Credentials are
- * therefore encrypted to the *server's* key even though the TLS session ends at
- * the gateway.
+ * The certificate chain is handed to the wasm client, which runs CredSSP on top.
+ *
+ * Certificate verification happens HERE, not in the page. Node's own check
+ * against the system trust store rarely passes (every Windows/xrdp server ships
+ * a self-signed certificate), so `rejectUnauthorized` stays false and the peer
+ * identity is decided by `trustCert` instead - a trust-on-first-use pin that the
+ * gateway stores and compares (node/trust/known-hosts.mjs). That is a real
+ * decision, not a skip: a first connection waits for the user, and any later
+ * change is refused. `tlsPeerInfo` also reports Node's own `authorized` verdict,
+ * so a CA-signed chain can be accepted without asking.
  */
 
 import { connect as netConnect, isIP } from 'node:net';
@@ -26,6 +31,7 @@ import {
   parseDestination,
   parseRDCleanPathRequest,
 } from './rdp-cleanpath.mjs';
+import { tlsPeerInfo } from '../trust/fingerprint.mjs';
 
 const HANDSHAKE_TIMEOUT_MS = 12000;
 
@@ -122,10 +128,24 @@ function extractCertChain(socket) {
 /**
  * Open TCP + X.224 + TLS to the RDP server.
  *
- * @param {{ host: string, port: number, x224ConnectionRequest: Buffer, logger?: any, timeoutMs?: number }} input
- * @returns {Promise<{ socket: import('node:tls').TLSSocket, x224Response: Buffer, certChain: Buffer[], address: string }>}
+ * @param {{
+ *   host: string,
+ *   port: number,
+ *   x224ConnectionRequest: Buffer,
+ *   logger?: any,
+ *   timeoutMs?: number,
+ *   trustCert?: (info: any) => Promise<{ ok: boolean, message?: string, code?: string }>,
+ * }} input
+ * @returns {Promise<{ socket: import('node:tls').TLSSocket, x224Response: Buffer, certChain: Buffer[], address: string, peer: any }>}
  */
-export function openRdpTransport({ host, port, x224ConnectionRequest, logger, timeoutMs = HANDSHAKE_TIMEOUT_MS }) {
+export function openRdpTransport({
+  host,
+  port,
+  x224ConnectionRequest,
+  logger,
+  timeoutMs = HANDSHAKE_TIMEOUT_MS,
+  trustCert,
+}) {
   return new Promise((resolve, reject) => {
     const socket = netConnect({ host, port });
     let settled = false;
@@ -162,8 +182,11 @@ export function openRdpTransport({ host, port, x224ConnectionRequest, logger, ti
           {
             socket,
             servername,
-            // RDP servers use self-signed certificates; the trust decision is
-            // made by CredSSP inside the client, not by us.
+            // Node's trust-store check is not the decision here: a self-signed
+            // RDP certificate is the normal case, and the RDP server may also be
+            // reachable only by IP. The identity decision is `trustCert` below
+            // (pinned fingerprint), and `authorized` is reported to the user so a
+            // CA-signed chain can pass without a prompt.
             rejectUnauthorized: false,
             minVersion: 'TLSv1.2',
             // RDP's TLS profile is 1.2. Windows' auto-generated RDP certificate
@@ -179,16 +202,71 @@ export function openRdpTransport({ host, port, x224ConnectionRequest, logger, ti
             if (!certChain.length) {
               settled = true;
               tlsSocket.destroy();
-              reject(new Error('RDP 服务端没有提供证书，无法完成 CredSSP'));
+              reject(new Error('RDP 服务端没有提供证书，无法校验服务端身份'));
               return;
             }
-            settled = true;
-            socket.resume();
-            logger?.info?.('rdp-wasm.tls.ready', 'certs=' + certChain.length);
-            resolve({ socket: tlsSocket, x224Response: frame, certChain, address: host + ':' + port });
+
+            // Hold the application data back until the identity is decided: the
+            // first RDP bytes must not be read before the certificate is
+            // accepted, so nothing below this point can run against an
+            // unverified peer.
+            tlsSocket.pause();
+
+            /** @type {any} */
+            let peer = null;
+            try {
+              peer = tlsPeerInfo(tlsSocket);
+            } catch (error) {
+              settled = true;
+              tlsSocket.destroy();
+              reject(new Error('无法读取 RDP 服务端证书：' + String(/** @type {any} */ (error)?.message ?? error)));
+              return;
+            }
+
+            const proceed = () => {
+              if (settled) return;
+              settled = true;
+              socket.resume();
+              // Released only now: the first RDP bytes may flow once the peer is
+              // accepted.
+              tlsSocket.resume();
+              logger?.info?.('rdp-wasm.tls.ready', 'certs=' + certChain.length);
+              resolve({ socket: tlsSocket, x224Response: frame, certChain, address: host + ':' + port, peer });
+            };
+
+            if (!trustCert) {
+              // No policy installed: refuse instead of silently trusting. The
+              // gateway always installs one; this is the last line of defence.
+              settled = true;
+              tlsSocket.destroy();
+              reject(new Error('没有配置 RDP 证书校验策略，连接被拒绝'));
+              return;
+            }
+
+            Promise.resolve()
+              .then(() => trustCert(peer))
+              .then((verdict) => {
+                if (verdict?.ok === true) {
+                  proceed();
+                  return;
+                }
+                if (settled) return;
+                settled = true;
+                tlsSocket.destroy();
+                logger?.warn?.('rdp-wasm.tls.rejected', peer.fingerprint);
+                reject(new Error(verdict?.message || 'RDP 服务端证书未通过校验，连接已中止'));
+              })
+              .catch((error) => {
+                if (settled) return;
+                settled = true;
+                tlsSocket.destroy();
+                reject(error);
+              });
           },
         );
         tlsSocket.once('error', (error) => fail(new Error('TLS 握手失败：' + error.message)));
+        // The handshake itself has to keep reading; only application data is held
+        // back (see the pause inside the secure callback).
         tlsSocket.resume();
       })
       .catch((error) => fail(error));
@@ -207,9 +285,20 @@ export function openRdpTransport({ host, port, x224ConnectionRequest, logger, ti
  *   onFail?: (error: { code: string, message: string }) => void,
  *   onClose?: () => void,
  *   timeoutMs?: number,
+ *   trustCert?: (info: any) => Promise<{ ok: boolean, message?: string, code?: string }>,
  * }} input
  */
-export function relayRdpWasm({ channel, host, port, logger, onReady, onFail, onClose, timeoutMs = HANDSHAKE_TIMEOUT_MS }) {
+export function relayRdpWasm({
+  channel,
+  host,
+  port,
+  logger,
+  onReady,
+  onFail,
+  onClose,
+  timeoutMs = HANDSHAKE_TIMEOUT_MS,
+  trustCert,
+}) {
   /** @type {import('node:tls').TLSSocket | null} */
   let remote = null;
   let closed = false;
@@ -272,6 +361,7 @@ export function relayRdpWasm({ channel, host, port, logger, onReady, onFail, onC
         x224ConnectionRequest: request.x224ConnectionRequest,
         logger,
         timeoutMs,
+        trustCert,
       });
       remote = transport.socket;
 

@@ -25,6 +25,9 @@ import { createSshConnection } from './ssh/ssh-session.mjs';
 import { relayVnc } from './vnc/rfb-relay.mjs';
 import { describeError } from './errors.mjs';
 import { buildAskContext, MAX_TOTAL_BYTES } from './ask/context.mjs';
+import { createKnownHosts, endpointOf } from './trust/known-hosts.mjs';
+import { createConsentBroker, CONSENT_WINDOW_MS } from './trust/consent.mjs';
+import { sshHostKeyInfo } from './trust/fingerprint.mjs';
 
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 const APP_VERSION = '1.0.0';
@@ -81,6 +84,10 @@ export async function start(context) {
   const config = createConfig({ dataDir });
   const registry = createRegistry({ dataDir, maxConcurrent: MAX_CONCURRENT });
   const tickets = createTicketStore();
+  // Pinned server identities (SSH host keys, RDP certificates) and the questions
+  // waiting for the user about them.
+  const knownHosts = createKnownHosts({ dataDir });
+  const consents = createConsentBroker({ timeoutMs: CONSENT_WINDOW_MS });
 
   /** @type {Set<import('node:http').ServerResponse>} */
   const sseClients = new Set();
@@ -90,15 +97,38 @@ export async function start(context) {
 
   registry.onEvent((event) => broadcast(event));
 
-  function broadcast(event) {
-    const payload = 'event: session\ndata: ' + JSON.stringify(event) + '\n\n';
+  /**
+   * @param {string} name SSE event name
+   * @param {any} payload JSON-serialisable body
+   */
+  function broadcastEvent(name, payload) {
+    const frame = 'event: ' + name + '\ndata: ' + JSON.stringify(payload) + '\n\n';
     for (const response of sseClients) {
       try {
-        response.write(payload);
+        response.write(frame);
       } catch {
         sseClients.delete(response);
       }
     }
+  }
+
+  function broadcast(event) {
+    broadcastEvent('session', event);
+  }
+
+  /**
+   * Tell the page that a connection is waiting for a decision about the peer's
+   * identity.
+   *
+   * It goes over SSE rather than the session's own tunnel because the tunnel
+   * belongs to the client library: the SSH view could read a JSON frame there,
+   * but the wasm RDP client owns its socket and would treat anything we injected
+   * as RDP protocol data. One channel for both keeps the page's handling
+   * identical.
+   * @param {any} prompt
+   */
+  function broadcastTrust(prompt) {
+    broadcastEvent('trust', prompt);
   }
 
   const server = createServer((request, response) => {
@@ -228,19 +258,196 @@ export async function start(context) {
     return { request: { host: host.host, port: host.port, password: credential.secret ?? '' } };
   }
 
+  // ----------------------------------------------------------- peer identities
+
+  /**
+   * Decide whether the identity a connection just presented may be used.
+   *
+   * Exactly three outcomes:
+   *   - a pin exists and matches   -> continue, nothing to ask
+   *   - a pin exists and differs   -> refuse, and never overwrite the pin
+   *   - no pin yet                 -> ask the user, and remember only if accepted
+   *
+   * The refusal case never asks, on purpose: a changed identity is the signal
+   * TOFU exists for, and offering "accept anyway" in the same dialog would make
+   * the pin advisory. Resetting the pin is a separate, deliberate action in the
+   * host editor (DELETE /api/hosts/:id/trust).
+   *
+   * @param {{ kind: 'ssh'|'rdp', session: any, host: string, port: number, info: any }} input
+   * @returns {Promise<{ ok: boolean, code?: string, message?: string }>}
+   */
+  async function decideIdentity({ kind, session, host, port, info }) {
+    const endpoint = endpointOf(host, port);
+    const label = kind === 'ssh' ? 'SSH 主机密钥' : 'RDP 服务端证书';
+    const mismatchCode = kind === 'ssh' ? 'hostkey_mismatch' : 'rdp_cert_mismatch';
+    const rejectedCode = kind === 'ssh' ? 'hostkey_rejected' : 'rdp_cert_rejected';
+
+    /** @type {any} */
+    let pinned = null;
+    try {
+      pinned = await knownHosts.get(kind, host, port);
+    } catch (error) {
+      // A trust store that cannot be read must never degrade to "no pin".
+      return {
+        ok: false,
+        code: 'trust_store_unavailable',
+        message: '信任记录不可读，为安全起见已拒绝连接：' + String(/** @type {any} */ (error)?.message ?? error),
+      };
+    }
+
+    if (pinned) {
+      if (pinned.fingerprint === info.fingerprint) return { ok: true };
+      const message =
+        label +
+        '已变更，连接被拒绝。记录：' +
+        pinned.algorithm +
+        ' ' +
+        pinned.fingerprint +
+        '；本次：' +
+        info.algorithm +
+        ' ' +
+        info.fingerprint +
+        '。这可能是中间人攻击，也可能是服务器重装或换了证书；确认是后者后，可在主机编辑里重置该主机的指纹再连。';
+      broadcastTrust({
+        kind: 'mismatch',
+        identity: kind,
+        sessionId: session.id,
+        host: session.hostSnapshot?.name || endpoint,
+        endpoint,
+        algorithm: info.algorithm,
+        fingerprint: info.fingerprint,
+        previous: pinned,
+        message,
+      });
+      return { ok: false, code: mismatchCode, message };
+    }
+
+    // A certificate chain Node itself trusts against the system store needs no
+    // prompt: the CA already vetted the name. The key is still pinned, so a later
+    // swap is caught the same way. (SSH host keys have no such path.)
+    if (kind === 'rdp' && info.authorized === true) {
+      await knownHosts
+        .pin({ kind, host, port, hostId: session.hostId, ...info })
+        .catch((error) => context.logger?.warn?.('airterm pin write failed ' + String(error?.message ?? error)));
+      return { ok: true };
+    }
+
+    /** @type {any} */
+    const prompt = {
+      kind: 'first-use',
+      identity: kind,
+      sessionId: session.id,
+      host: session.hostSnapshot?.name || endpoint,
+      endpoint,
+      label,
+      algorithm: info.algorithm,
+      fingerprint: info.fingerprint,
+      subject: info.subject ?? null,
+      issuer: info.issuer ?? null,
+      validTo: info.validTo ?? null,
+      authorized: info.authorized === true,
+    };
+
+    // ask() registers synchronously, so the announcement below cannot race the
+    // answer the page sends back.
+    const waiting = consents.ask(session.id, prompt);
+    broadcastTrust(prompt);
+    const answer = await waiting;
+
+    if (!answer.accept) {
+      const message =
+        answer.reason === 'timeout'
+          ? '等待确认超时（' + Math.round(CONSENT_WINDOW_MS / 1000) + ' 秒），连接已中止，指纹未保存'
+          : '你拒绝了该主机的' + label + '，连接已中止，指纹未保存';
+      return { ok: false, code: rejectedCode, message };
+    }
+
+    try {
+      await knownHosts.pin({ kind, host, port, hostId: session.hostId, ...info });
+    } catch (error) {
+      // The user said yes: connect anyway, but say that the pin did not stick,
+      // so the next connection asks again instead of failing mysteriously.
+      context.logger?.warn?.('airterm pin write failed ' + String(/** @type {any} */ (error)?.message ?? error));
+    }
+    return { ok: true };
+  }
+
+  /**
+   * Verify an SSH host key against the pins, asking the user on first use.
+   * @param {any} session
+   * @param {{ host: string, port: number }} request
+   * @param {Buffer} key
+   */
+  async function decideSshIdentity(session, request, key) {
+    /** @type {any} */
+    let info;
+    try {
+      info = sshHostKeyInfo(key);
+    } catch (error) {
+      return {
+        ok: false,
+        code: 'hostkey_unreadable',
+        message: '无法解析主机密钥，连接已中止：' + String(/** @type {any} */ (error)?.message ?? error),
+      };
+    }
+    return decideIdentity({ kind: 'ssh', session, host: request.host, port: request.port, info });
+  }
+
+  // ------------------------------------------------------- RDP guacd parameters
+
+  /**
+   * Guacamole parameters for one RDP host.
+   *
+   * `ignore-cert` is the security-relevant one: guacd performs the TLS handshake
+   * with the RDP server, so this parameter is the whole certificate policy for
+   * that engine. It follows the host record and is false by default, which means
+   * guacd validates the certificate and fails a self-signed one instead of
+   * accepting it quietly.
+   *
+   * @param {{ host: any, width: number, height: number, settings: any, secret: string }} input
+   */
+  function buildGuacdParameters({ host, width, height, settings, secret }) {
+    /** @type {Record<string, string>} */
+    const parameters = {
+      hostname: host.host,
+      port: String(host.port),
+      username: host.username ?? '',
+      width: String(width),
+      height: String(height),
+      dpi: '96',
+      'color-depth': String(settings.rdpColorDepth),
+      'resize-method': settings.rdpResizeMethod,
+      'ignore-cert': host.allowUntrustedCert ? 'true' : 'false',
+      'disable-audio': 'true',
+      'enable-clipboard': 'true',
+      'disable-printing': 'true',
+      'disable-download': 'true',
+      'disable-upload': 'true',
+    };
+    if (secret) parameters.password = secret;
+    return parameters;
+  }
+
   /** @param {any} session @param {any} body */
   async function buildRdpRequest(session, body) {
     const host = await store.get(session.hostId);
     if (!host) return { status: 404, error: { error: 'host_missing', message: '主机已被删除' } };
     if (host.type !== 'rdp') return { status: 400, error: { error: 'wrong_type', message: '该主机不是 RDP 主机' } };
 
-    const credential = await readCredential(host);
-    if (credential.error) return credential.error;
-
     const settings = await config.get();
     const width = clampSize(body?.width ?? session.width, 320, 4096, settings.rdpWidth);
     const height = clampSize(body?.height ?? session.height, 200, 4096, settings.rdpHeight);
     const engine = resolveRdpEngine(host, settings, body?.engine);
+
+    // Only the guacd engine needs the secret: guacd authenticates to the RDP
+    // server itself, over the local guacd socket. The built-in engine never
+    // receives it (see the note in /api/rdp/connect).
+    let secret = '';
+    if (engine === 'guacd') {
+      const credential = await readCredential(host);
+      if (credential.error) return credential.error;
+      if (credential.kind !== 'privateKey') secret = credential.secret ?? '';
+    }
 
     return {
       request: {
@@ -249,24 +456,12 @@ export async function start(context) {
         guacdPort: settings.guacdPort,
         width,
         height,
+        // Where the gateway itself must dial, for the wasm engine. Taken from
+        // the host record, never from the page: the tunnel refuses a
+        // RDCleanPath request that names a different target.
         target: { host: host.host, port: host.port },
-        parameters: {
-          hostname: host.host,
-          port: String(host.port),
-          username: host.username ?? '',
-          password: credential.kind === 'privateKey' ? '' : credential.secret,
-          width: String(width),
-          height: String(height),
-          dpi: '96',
-          'color-depth': String(settings.rdpColorDepth),
-          'resize-method': settings.rdpResizeMethod,
-          'ignore-cert': 'true',
-          'disable-audio': 'true',
-          'enable-clipboard': 'true',
-          'disable-printing': 'true',
-          'disable-download': 'true',
-          'disable-upload': 'true',
-        },
+        allowUntrustedCert: Boolean(host.allowUntrustedCert),
+        parameters: buildGuacdParameters({ host, width, height, settings, secret }),
       },
     };
   }
@@ -483,6 +678,53 @@ export async function start(context) {
       return sendJson(response, 200, { sessions: registry.list(), max: MAX_CONCURRENT, restored: await registry.restore() });
     }
 
+    // ---- host identity: what is pinned for this host, and how to forget it
+    //
+    // Reset is deliberately a separate action from connecting: a changed
+    // identity is refused first, and only an explicit "I know, the box was
+    // reinstalled" removes the pin so the next connection asks again.
+    const hostTrustMatch = path.match(/^\/api\/hosts\/([^/]+)\/trust$/);
+    if (hostTrustMatch) {
+      const id = decodeURIComponent(hostTrustMatch[1]);
+      const host = await store.get(id);
+      if (!host) return sendJson(response, 404, { error: 'not_found' });
+      /** @type {string[]} */
+      const kinds = host.type === 'ssh' ? ['ssh'] : host.type === 'rdp' ? ['rdp'] : [];
+      if (method === 'GET') {
+        /** @type {Record<string, any>} */
+        const pins = {};
+        for (const kind of kinds) pins[kind] = await knownHosts.get(kind, host.host, host.port);
+        return sendJson(response, 200, { endpoint: endpointOf(host.host, host.port), pins });
+      }
+      if (method === 'DELETE') {
+        let removed = 0;
+        for (const kind of kinds) {
+          if (await knownHosts.forget(kind, host.host, host.port)) removed += 1;
+        }
+        return sendJson(response, 200, { ok: true, removed });
+      }
+    }
+
+    // ---- answer a pending host-identity question
+    //
+    // One route for both protocols: the page only knows "this session is asking",
+    // and the gateway decides what the answer means (pin an SSH host key, pin an
+    // RDP certificate, or drop the connection).
+    const trustMatch = path.match(/^\/api\/sessions\/([^/]+)\/trust$/);
+    if (trustMatch && method === 'POST') {
+      const id = decodeURIComponent(trustMatch[1]);
+      if (!registry.get(id)) return sendJson(response, 404, { error: 'not_found' });
+      const body = await readJson(request);
+      const accept = body?.accept === true;
+      if (!consents.answer(id, accept)) {
+        return sendJson(response, 409, {
+          error: 'no_pending_prompt',
+          message: '这次确认已经失效（等待超时或已处理），请重新连接',
+        });
+      }
+      return sendJson(response, 200, { ok: true, accepted: accept });
+    }
+
     const sessionMatch = path.match(/^\/api\/sessions\/([^/]+)(\/[a-z]+)?$/);
     if (sessionMatch) {
       const id = decodeURIComponent(sessionMatch[1]);
@@ -503,6 +745,9 @@ export async function start(context) {
             width: session.width,
             height: session.height,
             error: session.error ?? null,
+            // A page that reloaded mid-question can re-open the dialog from here
+            // instead of waiting for a timeout it cannot see.
+            trust: consents.peek(session.id),
           },
         });
       }
@@ -652,11 +897,17 @@ export async function start(context) {
         }
       }
 
+      // The credential is read only for the guacd engine, which authenticates to
+      // the RDP server inside the Node process. The built-in engine completes
+      // NLA inside the page, and handing it the password would put a secret into
+      // Client JavaScript - forbidden by docs/security.md. So it connects with
+      // no credential at all and the user types the password into the remote
+      // logon screen; a host that insists on NLA needs the guacd engine.
       let secret = '';
-      if (host.credentialRef) {
+      if (engine === 'guacd' && host.credentialRef) {
         try {
           const credential = await vault.get(host.credentialRef);
-          secret = credential?.secret ?? '';
+          if (credential?.kind !== 'privateKey') secret = credential?.secret ?? '';
         } catch {
           return sendJson(response, 409, { error: 'vault_unavailable', message: '凭据库不可用，无法解密该主机的凭据（见设置里的凭据库说明）' });
         }
@@ -687,32 +938,9 @@ export async function start(context) {
         // the host record, never from the page: the tunnel refuses a
         // RDCleanPath request that names a different target.
         target: { host: host.host, port: host.port },
-        parameters: {
-          hostname: host.host,
-          port: String(host.port),
-          username: host.username ?? '',
-          password: secret,
-          width: String(width),
-          height: String(height),
-          dpi: '96',
-          'color-depth': String(settings.rdpColorDepth),
-          'resize-method': settings.rdpResizeMethod,
-          'ignore-cert': 'true',
-          'disable-audio': 'true',
-          'enable-clipboard': 'true',
-          'disable-printing': 'true',
-          'disable-download': 'true',
-          'disable-upload': 'true',
-        },
+        allowUntrustedCert: Boolean(host.allowUntrustedCert),
+        parameters: buildGuacdParameters({ host, width, height, settings, secret }),
       };
-      // The built-in engine runs RDP security inside the page, so unlike guacd
-      // it needs the credential itself: NLA/CredSSP cannot be completed by the
-      // gateway on its behalf. It is stashed here and handed over exactly once
-      // by POST /api/rdp/auth/:id (which clears it), so it never appears in a
-      // URL, a log line or the tunnel query string.
-      if (engine === 'wasm' && secret) {
-        session.rdpAuth = { username: host.username ?? '', password: secret };
-      }
       secret = '';
 
       session.engine = engine;
@@ -730,6 +958,11 @@ export async function start(context) {
         engine,
         width,
         height,
+        // The page states these two facts instead of guessing them: the built-in
+        // engine does not fill in a credential, and a host that allows an
+        // untrusted certificate has to say so on screen.
+        fillsCredential: false,
+        allowUntrustedCert: Boolean(host.allowUntrustedCert),
       });
     }
 
@@ -796,25 +1029,10 @@ export async function start(context) {
       });
     }
 
-    // ---- RDP credentials for the built-in engine (one-shot hand-over)
-    // The wasm client performs NLA itself, so it needs the secret. This is the
-    // narrowest possible window: same origin, one read per session, cleared
-    // immediately, never logged and never placed in a URL.
-    const rdpAuthMatch = path.match(/^\/api\/rdp\/auth\/([^/]+)$/);
-    if (rdpAuthMatch && method === 'POST') {
-      const session = registry.get(decodeURIComponent(rdpAuthMatch[1]));
-      if (!session || session.type !== 'rdp') return sendJson(response, 404, { error: 'not_found' });
-      if (session.rdpRequest?.engine !== 'wasm' && session.engine !== 'wasm') {
-        return sendJson(response, 409, { error: 'wrong_engine', message: '该会话不使用内建引擎，不需要口令' });
-      }
-      const auth = session.rdpAuth ?? null;
-      session.rdpAuth = null;
-      return sendJson(response, 200, {
-        username: auth?.username ?? '',
-        password: auth?.password ?? '',
-        hasPassword: Boolean(auth?.password),
-      });
-    }
+    // The one-shot credential hand-over that used to live here
+    // (POST /api/rdp/auth/:id) is gone: it put the vault password into Client
+    // JavaScript, which docs/security.md forbids. The built-in engine now
+    // connects without a credential. See the note in /api/rdp/connect.
 
     // ---- Ask-Agent: server-side tail snapshot and context assembly
     const tailMatch = path.match(/^\/api\/ssh\/([^/]+)\/tail$/);
@@ -1109,6 +1327,16 @@ export async function start(context) {
       host: request$.target?.host ?? '',
       port: request$.target?.port ?? 3389,
       logger: context.logger,
+      // The certificate is checked before the RDCleanPath response is sent, i.e.
+      // before the page can start any RDP exchange with that server.
+      trustCert: (info) =>
+        decideIdentity({
+          kind: 'rdp',
+          session,
+          host: request$.target?.host ?? '',
+          port: request$.target?.port ?? 3389,
+          info,
+        }),
       onReady: () => {
         // The wasm side repaints as soon as RDP graphics arrive; the gateway
         // cannot know the negotiated size, so the page reports it instead.
@@ -1122,7 +1350,12 @@ export async function start(context) {
       onClose: done,
     });
 
-    channel.onClose(done);
+    channel.onClose(() => {
+      done();
+      // A question left hanging by a closed tab must not keep the session pinned
+      // to "waiting for consent" until it times out.
+      consents.cancel(session.id, 'tunnel closed');
+    });
   }
 
   /**
@@ -1248,6 +1481,10 @@ export async function start(context) {
       passphrase: request$.passphrase,
       rows: request$.rows,
       cols: request$.cols,
+      // Verify the host key before any authentication packet: ssh2 pauses the
+      // key exchange until this resolves, so no password or key material is
+      // offered to an unverified peer.
+      verifyHostKey: (key) => decideSshIdentity(session, request$, key),
       logger: context.logger,
       onData: (chunk) => {
         send({ t: 'out', d: chunk.toString('base64') });
@@ -1332,6 +1569,7 @@ export async function start(context) {
 
     ws.onClose(() => {
       liveTunnels.delete(tunnel);
+      consents.cancel(session.id, 'tunnel closed');
       ssh.close();
       const current = registry.get(session.id);
       if (current && current.status !== 'failed') {
@@ -1367,6 +1605,7 @@ export async function start(context) {
     disposed = true;
     context.signal.removeEventListener('abort', onAbort);
     disposal = (async () => {
+      consents.cancelAll();
       // Close live tunnels and SSE first so nothing holds the listener open.
       for (const tunnel of [...liveTunnels]) {
         try {

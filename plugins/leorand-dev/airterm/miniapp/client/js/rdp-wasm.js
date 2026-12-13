@@ -4,8 +4,13 @@
  * Compared with the guacd view (rdp.js) this one owns the protocol stack in the
  * page, so the division of labour is different:
  *
- *   gateway : TCP + X.224 + TLS to the target, then a raw byte pipe
- *   here    : RDP security (CredSSP), graphics decode, input encoding
+ *   gateway : TCP + X.224 + TLS to the target (and the certificate decision),
+ *             then a raw byte pipe
+ *   here    : RDP security negotiation, graphics decode, input encoding
+ *
+ * No credential is passed in: CredSSP/NLA would need the password in this file,
+ * and a password must not reach Client JavaScript. The session therefore lands
+ * on the remote logon screen and the user types it there.
  *
  * Two consequences shape this file:
  *  - The wasm module is loaded once per page. Module and glue are vendored
@@ -95,6 +100,23 @@ export function createRdpWasmView({ screenEl, statusEl, metaEl, onStatus, onDrop
   /** @type {any} */
   let wasm = null;
   let disposed = false;
+  /**
+   * Deadline of the connect attempt in flight, and the settle function it
+   * belongs to. Held (cleared) while the gateway asks the user about the server
+   * certificate - the dialog must not race a 20 s timer.
+   * @type {any}
+   */
+  let deadlineTimer = null;
+  /** @type {(() => void) | null} */
+  let deadlineBackstop = null;
+
+  function armDeadline(ms = 20000) {
+    if (deadlineTimer) clearTimeout(deadlineTimer);
+    deadlineTimer = setTimeout(() => {
+      deadlineTimer = null;
+      deadlineBackstop?.();
+    }, ms);
+  }
   let closingOnPurpose = false;
   let connectedOnce = false;
   let lastSize = { width: 0, height: 0 };
@@ -285,8 +307,23 @@ export function createRdpWasmView({ screenEl, statusEl, metaEl, onStatus, onDrop
     },
 
     /**
-     * @param {{ tunnelUrl: string, ticket: string, sessionId?: string, destination?: string, username?: string, password?: string, width?: number, height?: number, credssp?: boolean }} options
+     * @param {{ tunnelUrl: string, ticket: string, sessionId?: string, destination?: string, username?: string, width?: number, height?: number, credssp?: boolean }} options
      */
+    /**
+     * Hold or release the connect deadline while the gateway waits for the user
+     * to accept the server certificate. Held, the 20 s clock would fire while the
+     * dialog is still on screen.
+     * @param {boolean} on
+     */
+    hold(on) {
+      if (on) {
+        if (deadlineTimer) clearTimeout(deadlineTimer);
+        deadlineTimer = null;
+        return;
+      }
+      if (!deadlineTimer && deadlineBackstop) armDeadline();
+    },
+
     async connect(options) {
       disposed = false;
       connectedOnce = false;
@@ -318,14 +355,18 @@ export function createRdpWasmView({ screenEl, statusEl, metaEl, onStatus, onDrop
       // destination is what the gateway checks against the host record, so it
       // must be exactly this session's host:port.
       builder.destination(options.destination ?? '');
+      // Username only pre-fills the remote logon screen; it is inventory data,
+      // not a secret. The password field stays empty by construction - there is
+      // no code path left that could put one here.
       builder.username(options.username ?? '');
-      builder.password(options.password ?? '');
+      builder.password('');
       builder.proxyAddress(url);
       builder.authToken('none');
       builder.desktopSize(new DesktopSize(width, height));
       builder.renderCanvas(canvas);
-      // NLA/CredSSP is required by most managed Windows hosts and cannot be
-      // completed without credentials, so it follows what the page knows.
+      // CredSSP stays off: it cannot be completed without a credential, and the
+      // page has none. A host that requires NLA needs the guacd engine, where
+      // the credential is used inside the Node process.
       builder.extension(new Extension('enable_credssp', credssp));
       builder.setCursorStyleCallbackContext(canvas);
       builder.setCursorStyleCallback((style) => {
@@ -379,9 +420,12 @@ export function createRdpWasmView({ screenEl, statusEl, metaEl, onStatus, onDrop
             void reportFailure(error, sessionId).then((text) => finish(new Error(text)));
           });
 
-        setTimeout(() => {
+        // The gateway may still be asking the user to accept the server
+        // certificate; hold() clears this while that dialog is open.
+        deadlineBackstop = () => {
           if (!settled) finish(new Error('连接超时（20 秒）'));
-        }, 20000);
+        };
+        armDeadline();
       });
     },
 

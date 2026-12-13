@@ -50,7 +50,7 @@ const RULES = [
     hint: '粘贴完整的私钥（含 BEGIN/END 行）；加密私钥还需要填写私钥口令。',
   },
   {
-    test: /Host key verification|host key/i,
+    test: /Host key verification|host key|主机密钥/i,
     code: 'ssh_hostkey',
     message: '主机密钥校验未通过',
     hint: '该主机的密钥与记录不一致，可能存在中间人，也可能是主机重装过。',
@@ -123,6 +123,15 @@ const RULES = [
   },
 
   // ---------------------------------------------------------------- guacd / RDP
+  // Kept above the generic RDP rules: a certificate failure is neither an
+  // authentication failure nor an unreachable guacd, and pointing the user at
+  // the wrong cause is worse than saying nothing.
+  {
+    test: /证书不受信任|certificate|CERT_|SSL|TLS 握手失败/i,
+    code: 'rdp_cert',
+    message: 'RDP 服务端证书校验未通过',
+    hint: '该主机的证书不受信任。确认它确实使用自签名证书后，可在主机编辑里打开「允许不受信任的证书」；内建引擎则改用指纹钉住。',
+  },
   {
     test: /guacd_unreachable|guacd 不可达|guacd connect/i,
     code: 'guacd_unreachable',
@@ -169,11 +178,38 @@ const RULES = [
 ];
 
 /**
+ * Error codes that a connection trust check produces itself.
+ *
+ * Their message is already a complete Chinese explanation containing the
+ * fingerprints, so it is shown verbatim instead of being run through the
+ * pattern table (which would replace it with a generic sentence and lose the
+ * one piece of information the user needs to make a decision).
+ */
+export const TRUST_CODES = new Set([
+  'hostkey_rejected',
+  'hostkey_mismatch',
+  'hostkey_unreadable',
+  'hostkey_error',
+  'rdp_cert_rejected',
+  'rdp_cert_mismatch',
+  'trust_store_unavailable',
+]);
+
+/** @param {string | undefined} code */
+export function isTrustCode(code) {
+  return TRUST_CODES.has(String(code ?? ''));
+}
+
+/**
  * @param {{ code?: string, message?: string, scope?: 'ssh'|'rdp'|'vnc'|'vault'|'session'|'any' }} input
  * @returns {{ code: string, message: string, hint?: string, raw: string }}
  */
 export function describeError(input) {
   const raw = String(input?.message ?? input?.code ?? '未知错误');
+  // A trust verdict speaks for itself: keep it, and do not prefix it.
+  if (isTrustCode(input?.code)) {
+    return { code: String(input?.code), message: raw, raw };
+  }
   const haystack = raw;
 
   for (const rule of RULES) {

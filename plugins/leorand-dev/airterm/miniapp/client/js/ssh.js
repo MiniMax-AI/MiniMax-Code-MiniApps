@@ -90,6 +90,28 @@ export function createSshView({ container, onStatus, onStats, onDropped, onEnded
   let statusText = '未连接';
   let resizeTimer = null;
   const stats = { bytesIn: 0, bytesOut: 0, frames: 0 };
+  /**
+   * The ready deadline of the tunnel that is opening right now. It is held while
+   * the gateway waits for the user to confirm the host key: making someone read a
+   * fingerprint against a 20 s clock would be a trap.
+   * @type {(() => void) | null}
+   */
+  let releaseTimer = null;
+  /** @type {((text: string) => void) | null} */
+  let readyDeadlineExpired = null;
+
+  /** @param {number} ms */
+  function armReadyDeadline(ms) {
+    releaseTimer?.();
+    const timer = setTimeout(() => {
+      releaseTimer = null;
+      readyDeadlineExpired?.('连接超时（20 秒）');
+    }, ms);
+    releaseTimer = () => {
+      clearTimeout(timer);
+      releaseTimer = null;
+    };
+  }
 
   function setStatus(kind, text) {
     statusEl.dataset.kind = kind;
@@ -237,9 +259,10 @@ export function createSshView({ container, onStatus, onStats, onDropped, onEnded
       if (!settled) finish(new Error('隧道连接失败'));
     });
 
-    setTimeout(() => {
-      if (!settled) finish(new Error('连接超时（20 秒）'));
-    }, 20000);
+    readyDeadlineExpired = (text) => {
+      if (!settled) finish(new Error(text));
+    };
+    armReadyDeadline(20000);
 
     return ready;
   }
@@ -309,6 +332,20 @@ export function createSshView({ container, onStatus, onStats, onDropped, onEnded
 
     /** Re-fit after the panel itself changed size. */
     fit,
+
+    /**
+     * Hold or release the connection deadline while the gateway asks the user
+     * about the host key. Releasing gives a fresh 20 s window, which is enough:
+     * the answer is already on its way by then.
+     * @param {boolean} on
+     */
+    hold(on) {
+      if (on) {
+        releaseTimer?.();
+        return;
+      }
+      if (!releaseTimer && readyDeadlineExpired) armReadyDeadline(20000);
+    },
 
     /** Read the whole scrollback (used by the acceptance tests and support). */
     dumpBuffer(maxLines = 300) {

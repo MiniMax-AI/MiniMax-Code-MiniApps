@@ -49,10 +49,17 @@ export const api = {
 
   sessions: () => request('/api/sessions'),
   connectRdp: (body) => request('/api/rdp/connect', { method: 'POST', body }),
-  // One-shot hand-over of the credential for the built-in RDP engine (the
-  // gateway clears it on read). Empty values mean the host has no password.
-  rdpAuth: (sessionId) =>
-    request('/api/rdp/auth/' + encodeURIComponent(sessionId), { method: 'POST', body: {} }),
+  // There is no credential hand-over to the built-in RDP engine: it connects
+  // without one and the user types the password into the remote logon screen.
+  // What the page does answer is a question about the server's identity.
+  answerTrust: (sessionId, accept) =>
+    request('/api/sessions/' + encodeURIComponent(sessionId) + '/trust', {
+      method: 'POST',
+      body: { accept: Boolean(accept) },
+    }),
+  hostTrust: (hostId) => request('/api/hosts/' + encodeURIComponent(hostId) + '/trust'),
+  resetHostTrust: (hostId) =>
+    request('/api/hosts/' + encodeURIComponent(hostId) + '/trust', { method: 'DELETE' }),
   connectSsh: (body) => request('/api/ssh/connect', { method: 'POST', body }),
   connectVnc: (body) => request('/api/vnc/connect', { method: 'POST', body }),
   clearRestoredSessions: () => request('/api/sessions/clear-restored', { method: 'POST' }),

@@ -112,6 +112,15 @@
 
           <div id="rdp-view" class="rdp-view" hidden>
             <div id="rdp-status" class="rdp-status" role="status" aria-live="polite"></div>
+            <!-- Permanent: the built-in engine cannot authenticate on the user's
+                 behalf without receiving the password, and a password must not
+                 reach Client JavaScript. -->
+            <p class="muted small" id="rdp-cred-note">
+              内建引擎不代填口令：连接后请在远程登录界面直接输入。需要 NLA 预认证的主机请改用 guacd 引擎，凭据只在 Node 进程里交给 guacd。
+            </p>
+            <p class="warn-note small" id="rdp-cert-note" hidden>
+              该主机开启了「允许不受信任的证书」：guacd 不校验证书就建立 RDP 连接，此链路上的服务端身份未经确认。
+            </p>
             <div id="screen" class="screen" tabindex="0" aria-label="远程桌面画面"></div>
             <div class="rdp-toolbar">
               <button type="button" id="btn-fit" class="btn btn-sm">自适应面板</button>
@@ -207,6 +216,16 @@
             <option value="guacd">外部 guacd（回退）</option>
           </select>
         </label>
+        <div class="field" id="host-cert-row" hidden>
+          <label class="checkbox">
+            <input type="checkbox" id="host-allow-untrusted" />
+            允许不受信任的服务端证书（仅 guacd 引擎）
+          </label>
+          <p class="warn-note small" id="host-cert-warning" hidden>
+            打开后 guacd 不校验证书就连接：任何能冒充该地址的程序都能拿到这次会话的用户名与口令。
+            只在确认那台机器用自签名证书时打开；内建 wasm 引擎不用这个开关，它用指纹钉住服务端证书。
+          </p>
+        </div>
         <label class="field"><span>分组</span>
           <input type="text" id="host-group" maxlength="32" />
         </label>
@@ -240,6 +259,15 @@
             </label>
             <p class="muted small" id="host-cred-state"></p>
           </div>
+        </fieldset>
+
+        <fieldset class="field-group" id="host-trust-group" hidden>
+          <legend>已钉住的主机身份</legend>
+          <p class="muted small">
+            首次连接时确认过的算法与指纹会记在这里；之后指纹一变，连接会被拒绝，直到你确认换过服务器并重置。
+          </p>
+          <p class="mono small" id="host-trust-state">读取中…</p>
+          <button type="button" class="btn btn-sm" id="btn-host-trust-reset" disabled>重置指纹</button>
         </fieldset>
 
         <p id="host-form-error" class="error" role="alert" hidden></p>
@@ -328,6 +356,30 @@
           <button type="submit" class="btn btn-primary">保存</button>
         </menu>
       </form>
+    </dialog>
+
+    <!-- Host identity confirmation (trust on first use) -->
+    <dialog id="dialog-trust" class="dialog">
+      <div class="dialog-body">
+        <h2 id="trust-title">确认主机身份</h2>
+        <p class="muted small" id="trust-lead"></p>
+        <dl class="trust-facts">
+          <dt>主机</dt>
+          <dd id="trust-host"></dd>
+          <dt>算法</dt>
+          <dd id="trust-algorithm"></dd>
+          <dt>指纹</dt>
+          <dd><code id="trust-fingerprint" class="mono"></code></dd>
+          <dt id="trust-previous-label" hidden>已记录</dt>
+          <dd id="trust-previous" class="mono" hidden></dd>
+        </dl>
+        <p class="warn-note small" id="trust-warning" hidden></p>
+        <menu class="dialog-actions">
+          <button type="button" class="btn" id="btn-trust-reject">拒绝</button>
+          <button type="button" class="btn btn-primary" id="btn-trust-accept">接受并记住</button>
+          <button type="button" class="btn" id="btn-trust-close" hidden>关闭</button>
+        </menu>
+      </div>
     </dialog>
 
     <dialog id="dialog-import" class="dialog">
