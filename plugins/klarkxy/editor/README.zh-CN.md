@@ -39,6 +39,7 @@
 ## Data & access
 
 - **读写**你选中的 `.md` 文件：UTF-8，保留原 CRLF 或 LF 行尾，YAML frontmatter 在编辑器外保存、写盘时拼回。写入是原子的（临时文件加 rename），同一文档串行。打开与读取不写盘，只有你编辑或 Agent 补丁应用后才保存。
+- **打开弹窗**可以浏览本机的文件夹并列出其中的 `.md`，只有你实际打开的那篇会被读写；文内图片从该文档所在的工作区目录读取。路径来自弹窗或当前对话的项目目录。
 - **`context.dataDir/shadows/<docId>.json`** 保存块 ID、哈希、折叠状态、frontmatter 与行尾风格。
 - **`context.dataDir/versions/<docId>/`** 保存最多 50 份快照，每次写盘前生成。
 - **`~/.minimax-editor/live-session.json`** 是给 Hook 用的只读镜像，页面打开期间以 `0600` 权限重写。

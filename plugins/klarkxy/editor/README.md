@@ -39,6 +39,7 @@ Statuses: `APPLIED`, `APPLIED_DEFERRED` (the patch waits for the user), `BLOCK_M
 ## Data & access
 
 - **Reads and writes** the `.md` files you pick: UTF-8, original CRLF or LF line endings restored, YAML frontmatter kept outside the editor and put back on save. Writes are atomic (temporary file plus rename) and serialized per document. Opening or reading a document writes nothing; a save follows your edit or an applied Agent patch.
+- **The open dialog** browses folders on this machine and lists their `.md` files. Only the document you open is read and written; image paths inside it are served from its workspace directory. Paths arrive from that dialog or from the chat's project directory.
 - **`context.dataDir/shadows/<docId>.json`** stores block ids, hashes, folded state, frontmatter and the line-ending style.
 - **`context.dataDir/versions/<docId>/`** keeps up to 50 snapshots, written before each save.
 - **`~/.minimax-editor/live-session.json`** is an editable mirror for the hook, rewritten while the page is open with mode `0600`.
