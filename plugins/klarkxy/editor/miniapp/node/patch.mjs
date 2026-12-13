@@ -78,13 +78,16 @@ export function createPatcher({ page, findBlock, seenHash, adopt, getBlocks, get
       if (Array.isArray(ack.blocks)) adopt(ack.blocks);
       onApplied?.();
       if (!patchBody.silent) {
-        log.set(patchId, windowOf(before, snapshot()));
+        const prior = Array.isArray(ack.beforeBlocks)
+          ? ack.beforeBlocks.map((block) => String(block?.markdown ?? ''))
+          : before;
+        log.set(patchId, windowOf(prior, snapshot()));
         trim();
       }
       return { status: 'APPLIED', patchId, rev: getRev(), newBlockIds: ack.newBlockIds ?? [] };
     }
     if (ack.status === 'APPLIED_DEFERRED') {
-      deferred.set(patchId, { before });
+      deferred.set(patchId, true);
       return { status: 'APPLIED_DEFERRED', patchId };
     }
     return { status: ack.status ?? 'REJECTED', patchId, rev: getRev() };
@@ -191,9 +194,12 @@ export function createPatcher({ page, findBlock, seenHash, adopt, getBlocks, get
       deferred.delete(patchId);
       return true;
     }
+    const prior = Array.isArray(result.beforeBlocks)
+      ? result.beforeBlocks.map((block) => String(block?.markdown ?? ''))
+      : snapshot();
     if (Array.isArray(result.blocks)) adopt(result.blocks);
     onApplied?.();
-    log.set(patchId, windowOf(waiting.before, snapshot()));
+    log.set(patchId, windowOf(prior, snapshot()));
     trim();
     deferred.delete(patchId);
     return true;

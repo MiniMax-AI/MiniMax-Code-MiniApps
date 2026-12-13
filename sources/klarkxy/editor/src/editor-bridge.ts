@@ -69,10 +69,11 @@ export function createEditorBridge(editor: any, options: any) {
   const applier = createPatchApplier({ editor, toEditor, markdownOf });
   const applyNow = (patch: Patch) => applier.apply(patch);
   const apply = async (patch: Patch) => {
+    const beforeBlocks = blocks();
     const before = new Set(ids());
     applyNow(patch);
     const newBlockIds = ids().filter((id: string) => !before.has(id));
-    await ack(patch.patchId, 'APPLIED', { blocks: blocks(), newBlockIds });
+    await ack(patch.patchId, 'APPLIED', { blocks: blocks(), beforeBlocks, newBlockIds });
     edited = true;
     schedule();
     options.onPatched?.(patch, newBlockIds);
