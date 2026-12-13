@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "Credits Expiry Board",
+    "description": "Shows your MiniMax Code credit balance, the expiry date of every credit grant, and today's check-in status on one board",
+    "credit": "[Li-shenjie](https://github.com/Li-shenjie)"
+  },
+  "zh-CN": {
+    "title": "积分到期看板",
+    "description": "在一个看板上显示 MiniMax Code 积分余额、每一笔积分的到期时间，以及今天的签到状态",
+    "credit": "[Li-shenjie](https://github.com/Li-shenjie)",
+    "readme": "README.zh-CN.md"
+  }
+}
