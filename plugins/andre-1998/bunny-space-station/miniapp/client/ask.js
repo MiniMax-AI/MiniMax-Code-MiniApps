@@ -1,0 +1,335 @@
+// @ts-check
+// 「交给 Bunny」的三条路。
+//
+// 面板自己什么都不干，只负责把这句送到 Bunny 面前。能不能送到，取决于宿主给不给通道：
+//
+//   1. 有绑定的对话 → 把话放进对话输入框，人自己确认后发送（首选：人一直握着发送键）。
+//   2. 这个窗口没绑定对话（宿主回 target_unavailable）→ 退一步，直接在面板里跑一轮 Agent；
+//      Bunny 要用工具时由人在面板上点头，只放行这一次。
+//   3. 宿主连 Agent 都不给 → 把这句话摆出来，让人复制到任意对话里发。
+//
+// 纯判断（路由、错误码翻译）不碰 DOM，可以直接测；碰 DOM 的部分集中在这个文件里。
+
+/** 宿主错误码 → 人话。面板不把 target_unavailable 这种码原样弹给人。 */
+const ERROR_TEXT = {
+  TARGET_UNAVAILABLE: '这个窗口没有绑定对话',
+  NOT_ALLOWED: '宿主界面不允许这个动作',
+  NOT_PERMITTED: '这个插件还没拿到需要的权限',
+  PERMISSION_DENIED: '你把这个动作关掉了',
+  APPROVAL_REQUIRED: '刚才那次授权已经作废，再点一次',
+  BUSY: 'Bunny 正在忙，等他做完再试',
+  RESULT_UNKNOWN: '结果说不准，先看看对话里是不是已经做过了',
+  USER_CANCELLED: '你取消了',
+  RUNTIME_UNAVAILABLE: '宿主运行时停了，重新打开面板再试',
+  HOST_UNAVAILABLE: '宿主那边没有这个能力',
+  AGENT_UNAVAILABLE: '连不上 Bunny',
+  AGENT_OUTCOME_UNKNOWN: '这次的结果说不准',
+  REQUEST_CANCELLED: '这次被取消了',
+  SESSION_NOT_FOUND: '那个会话已经不在了',
+  TEXT_TOO_LARGE: '这段话太长了',
+  INLINE_MODE: '内联模式下用不了这个动作',
+};
+
+/**
+ * 「宿主没有目的地」这类错误：不是我们做错了，是这个窗口压根没接上对话，
+ * 换条路就行，不该当成失败报给人。
+ */
+const NO_DESTINATION = new Set(['TARGET_UNAVAILABLE', 'NOT_ALLOWED', 'UNSUPPORTED_TARGET']);
+
+/** 把宿主错误翻成人话；认不出来的就说认不出来，不把码甩给人。 */
+export function describeHostError(error) {
+  if (!error) return '宿主拒绝了这次操作';
+  const code = error.code ? String(error.code) : '';
+  if (code && ERROR_TEXT[code]) return ERROR_TEXT[code];
+  const message = error.message ? String(error.message) : '';
+  return message || '宿主拒绝了这次操作';
+}
+
+/** 这个失败是不是「没接上对话」这种可以换条路的。 */
+export function isNoDestination(error) {
+  const code = error && error.code ? String(error.code) : '';
+  return NO_DESTINATION.has(code);
+}
+
+/**
+ * 走哪条路。
+ * composerError 为空表示对话输入框这条路还没试过（或者成功了）。
+ */
+export function pickRoute(state) {
+  const composerError = state && state.composerError ? state.composerError : null;
+  if (!composerError && state && state.hasComposer) return 'composer';
+  // 别的失败（用户取消、话太长）不是「没接上」，换路也解决不了，就此打住。
+  if (composerError && !isNoDestination(composerError)) return 'stop';
+  if (state && state.hasAgent) return 'agent';
+  return 'copy';
+}
+
+/* ── 宿主通道 ─────────────────────────────────────── */
+
+function hostApi() {
+  return typeof window !== 'undefined' && window.miniapp ? window.miniapp : null;
+}
+
+/** 把话放进对话输入框的通道；宿主没这个接口就返回 null。 */
+export function composerAppend() {
+  const host = hostApi() ? hostApi().host : null;
+  return host && host.composer && typeof host.composer.append === 'function'
+    ? host.composer.append.bind(host.composer)
+    : null;
+}
+
+/** 面板自己跑一轮 Agent 的通道；宿主没给 agent:run 就返回 null。 */
+export function agentApi() {
+  const agent = hostApi() ? hostApi().agent : null;
+  return agent && typeof agent.run === 'function' ? agent : null;
+}
+
+/* ── 浮动卡片 ─────────────────────────────────────── */
+
+function esc(text) {
+  return String(text === null || text === undefined ? '' : text)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+let cardState = null;
+
+function cardEl() {
+  if (typeof document === 'undefined') return null;
+  let el = document.getElementById('ask');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'ask';
+    el.className = 'ask';
+    el.hidden = true;
+    document.body.appendChild(el);
+  }
+  return el;
+}
+
+function installCardListener() {
+  if (typeof document === 'undefined') return;
+  if (document.__stationAskListener) return;
+  document.__stationAskListener = true;
+  document.addEventListener('click', async (event) => {
+    const el = cardEl();
+    if (!el || el.hidden || !cardState) return;
+    const btn = event.target && event.target.closest ? event.target.closest('[data-ask-action], [data-ask-close]') : null;
+    if (!btn || !el.contains(btn)) return;
+    if (btn.hasAttribute('data-ask-close')) { hideCard(); return; }
+    // 先把状态抓住：收起卡片会把 cardState 清掉，授权动作就再也发不出去了。
+    const state = cardState;
+    const index = Number(btn.dataset.askAction);
+    const action = state.actions[index];
+    if (!action) return;
+    // keep 的动作自己决定何时收起（授权卡片要等决定发出去再换内容）。
+    if (!action.keep) hideCard();
+    if (state.onAction) {
+      try { await state.onAction(action.value, action); } catch { /* 动作失败也不该把面板带崩 */ }
+    }
+  });
+}
+
+/** 弹出一张卡片：标题 + 正文 + 最多两个动作。 */
+export function showCard(options) {
+  const opts = options || {};
+  const el = cardEl();
+  if (!el) return;
+  installCardListener();
+  cardState = {
+    actions: opts.actions || [],
+    onAction: opts.onAction || null,
+  };
+  el.hidden = false;
+  el.className = `ask ${opts.tone || ''}`.trim();
+  renderCard(opts.title || 'Bunny', opts.body || '', cardState.actions);
+}
+
+/** 只换卡片内容，不换动作。 */
+export function updateCard(options) {
+  const opts = options || {};
+  const el = cardEl();
+  if (!el || !cardState) return;
+  // 用 in 判断，这样「显式传 null」也能把旧动作清掉。
+  if ('actions' in opts) cardState.actions = opts.actions || [];
+  if ('onAction' in opts) cardState.onAction = opts.onAction || null;
+  renderCard(opts.title || 'Bunny', opts.body === undefined ? '' : opts.body, cardState.actions);
+}
+
+function renderCard(title, body, actions) {
+  const el = cardEl();
+  if (!el) return;
+  const buttons = (actions || []).map((action, index) => (
+    `<button type="button" class="act-btn" data-ask-action="${index}">${esc(action.label)}</button>`
+  )).join('');
+  el.innerHTML = `
+    <div class="ask-head"><b>${esc(title)}</b><button type="button" class="ask-x" data-ask-close aria-label="关闭">×</button></div>
+    <div class="ask-body">${body}</div>
+    ${buttons ? `<div class="ask-actions">${buttons}</div>` : ''}
+  `;
+}
+
+/** 收起卡片。 */
+export function hideCard() {
+  const el = cardEl();
+  if (el) el.hidden = true;
+  cardState = null;
+}
+
+/* ── 三条路 ───────────────────────────────────────── */
+
+/**
+ * 把一句话交给 Bunny。
+ * 返回 { mode }：composer（放进输入框）/ agent（面板里跑了一轮）/ copy（摆出来让人复制）/ stopped / failed。
+ */
+export async function askBunny(text, options) {
+  const opts = options || {};
+  const toast = typeof opts.toast === 'function' ? opts.toast : null;
+  const copy = typeof opts.copy === 'function' ? opts.copy : null;
+  const onDone = typeof opts.onDone === 'function' ? opts.onDone : null;
+  const source = String(text || '').trim();
+  if (!source) return { mode: 'stopped' };
+
+  const append = composerAppend();
+  let composerError = null;
+  if (append) {
+    try {
+      await append(source);
+      if (toast) toast('已经放进对话框，你确认后发给 Bunny');
+      return { mode: 'composer' };
+    } catch (error) {
+      if (error && error.code === 'USER_CANCELLED') {
+        if (toast) toast('你取消了');
+        return { mode: 'stopped' };
+      }
+      composerError = error;
+    }
+  }
+
+  const agent = agentApi();
+  const route = pickRoute({ hasComposer: Boolean(append), hasAgent: Boolean(agent), composerError });
+  if (route === 'stop') {
+    if (toast) toast('没放进去：' + describeHostError(composerError));
+    return { mode: 'failed', error: composerError };
+  }
+  if (route === 'agent') {
+    return runAgent(agent, source, { toast, onDone, title: opts.title || 'Bunny 正在处理' });
+  }
+  // 最后一条路：把话摆出来，让人自己复制。
+  showCopyCard(source, composerError ? describeHostError(composerError) : '宿主没有把对话接上', copy);
+  if (toast) toast('这句话得你自己发给 Bunny，指令已经摆出来了');
+  return { mode: 'copy' };
+}
+
+/** 摆出这句话，附带一个复制按钮。 */
+export function showCopyCard(text, reason, copy) {
+  const body = `<p class="ask-note">${esc(reason || '')}</p><pre class="ask-reply">${esc(text)}</pre>`;
+  showCard({
+    title: '这句话请你自己发给 Bunny',
+    body,
+    actions: [{ label: '复制这句话', value: 'copy' }],
+    onAction: async () => { if (copy) await copy(text); },
+  });
+}
+
+/**
+ * 面板里直接跑一轮 Agent。
+ * Bunny 要用工具时弹出授权卡片，人点「允许这一次」才放行；只放行这一次，不改人的规则。
+ */
+async function runAgent(agent, text, options) {
+  const opts = options || {};
+  const toast = typeof opts.toast === 'function' ? opts.toast : null;
+  const onDone = typeof opts.onDone === 'function' ? opts.onDone : null;
+  const title = opts.title || 'Bunny 正在处理';
+  // 状态、回复、按钮都在这一个对象里：每次重画都从它渲染，
+  // 免得后到的文本把「允许这一次」按钮冲掉。
+  const view = { status: '已经把这句交给 Bunny，他正在处理…', reply: '', actions: [], onAction: null };
+
+  const paint = () => {
+    const body = [
+      view.status ? `<p class="ask-note">${esc(view.status)}</p>` : '',
+      view.reply ? `<pre class="ask-reply">${esc(view.reply)}</pre>` : '',
+    ].join('');
+    updateCard({ title, body, actions: view.actions, onAction: view.onAction });
+  };
+
+  showCard({ title, body: `<p class="ask-note">${esc(view.status)}</p>` });
+
+  const askPermission = (event) => {
+    view.status = `Bunny 要调用 ${event.toolName || '一个工具'}${event.reason ? '：' + event.reason : ''}`;
+    view.reply = '';
+    view.actions = [
+      { label: '允许这一次', value: 'allow', keep: true },
+      { label: '拒绝', value: 'deny', keep: true },
+    ];
+    view.onAction = async (value) => {
+      try {
+        await agent.reply({
+          sessionId: event.sessionId,
+          requestId: event.requestId,
+          decision: value === 'allow' ? 'allowOnce' : 'deny',
+        });
+      } catch { /* 这次请求已经不在了，轮次自己会往下走 */ }
+      view.status = value === 'allow' ? '已经放行，Bunny 继续…' : '拒绝了这次调用，Bunny 会绕开它';
+      view.actions = [];
+      view.onAction = null;
+      paint();
+    };
+    paint();
+  };
+
+  try {
+    const result = await agent.run({ text }, {
+      onEvent: (event) => {
+        if (!event || !event.type) return;
+        if (event.type === 'text.delta') {
+          view.reply += event.text || '';
+          paint();
+          return;
+        }
+        if (event.type === 'tool.started') {
+          view.status = `Bunny 正在用 ${event.name || '一个工具'}…`;
+          paint();
+          return;
+        }
+        if (event.type === 'permission.requested') askPermission(event);
+      },
+    });
+
+    if (result && result.pendingQuestion) {
+      view.status = 'Bunny 有问题要问你，面板答不了；请到对话里回答它。';
+      view.reply = '';
+      view.actions = [];
+      paint();
+      if (toast) toast('Bunny 有问题要问你，请到对话里回答');
+      return { mode: 'agent', status: 'pending_question', sessionId: result.sessionId };
+    }
+    if (result && result.status === 'error') {
+      view.status = 'Bunny 没跑成：' + (result.error && result.error.message ? result.error.message : '未知错误');
+      view.reply = '';
+      view.actions = [{ label: '知道了', value: 'ok' }];
+      paint();
+      if (toast) toast(view.status);
+      return { mode: 'failed', error: result.error || null };
+    }
+    view.status = 'Bunny 处理完了：';
+    view.reply = (result && result.text) || view.reply;
+    view.actions = [{ label: '知道了', value: 'ok' }];
+    view.onAction = null;
+    paint();
+    if (toast) toast('Bunny 处理完了');
+    if (onDone) onDone(result);
+    return { mode: 'agent', status: (result && result.status) || 'done', sessionId: result && result.sessionId, text: view.reply };
+  } catch (error) {
+    const reason = describeHostError(error);
+    view.status = '没跑成：' + reason;
+    view.reply = '';
+    view.actions = [{ label: '知道了', value: 'ok' }];
+    view.onAction = null;
+    paint();
+    if (toast) toast('没跑成：' + reason);
+    return { mode: 'failed', error: error || null };
+  }
+}

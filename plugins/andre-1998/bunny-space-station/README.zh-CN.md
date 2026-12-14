@@ -53,13 +53,26 @@
 - **入驻引导**：第一次打开会让你选工作空间目录。面板只体检现状（空目录 / 有内容但乱 / 现成可用），
   建结构一律交给 Agent 在对话里做。
 
+### 「交给 Bunny」怎么送出去
+
+面板自己什么都不干，只负责把这句送到 Bunny 面前。宿主给不给通道，决定走哪条路：
+
+1. **这个窗口绑着对话** → 把话放进对话输入框，你自己确认后发送（首选，人一直握着发送键）。
+2. **这个窗口没绑对话**（例如面板开在独立窗口里，宿主回 `target_unavailable`）→ 退一步，
+   面板自己在本地跑一轮 Agent；Bunny 要用工具时，面板上会弹一张卡片让你点头，**只放行这一次**，
+   不改你的全局规则。
+3. **宿主连 Agent 都不给** → 把那句话原样摆出来，配一个复制按钮，你自己贴到任意对话里。
+
+任何一条路失败，面板给的都是一句人话，不再把 `target_unavailable` 这种码甩给你。
+把任务/事项「引用」到输入框也是同一套：没绑对话时改成复制，不假装放进去了。
+
 进程由宿主按需启动；面板不可见时宿主可能停掉进程并重载页面，页面需要的状态都会在下次请求时重新读盘。
 
 ## 声明与实际的权限
 
 | `miniapp.json` 授权 | 用途 |
 | --- | --- |
-| `permissions.agent: ["run"]` | 搜索里可以让本地助手解释一条命中（`context.agent.run`）。宿主不提供或关掉时，搜索退回本机匹配。 |
+| `permissions.agent: ["run"]` | 搜索里可以让本地助手解释一条命中（`context.agent.run`）；面板没绑对话时，「交给 Bunny」也在本地跑一轮 Agent。宿主不提供或关掉时，搜索退回本机匹配，这一步退回复制。 |
 | `permissions.session: ["read"]` | 用 `context.session.observe` / `list` 填活动与会话面板，并让任务显示它来自哪条回复。 |
 | `permissions.tool: ["call"]` | 设置页列出宿主暴露的工具清单（`context.tool.list`）。从不调用任何工具。 |
 
@@ -106,8 +119,9 @@ station_snapshot_push     推最新的账本快照
 - **MiniMax Code 3.1.26（Electron，Windows 11）**：包被装进真实宿主跑过一次——运行时通过宿主就绪检查，
   入驻引导页正常渲染（工作空间绑定、三条数据源体检），概览页渲染出当天汇总、四个口径、「需要你」与
   带真实路径的交付物列表，页面控制台没有报错。
-- `node --test` 跑自带用例：**103 个，全部通过**——覆盖只读边界（跑完全部接口后两座库与镜像逐字节未变）、
-  审计哈希链、越界与符号链接逃逸、路由契约、工作空间体检、账本只追加规则。
+- `node --test` 跑自带用例：**112 个，全部通过**——覆盖只读边界（跑完全部接口后两座库与镜像逐字节未变）、
+  审计哈希链、越界与符号链接逃逸、路由契约、工作空间体检、账本只追加规则，
+  以及「交给 Bunny」的路由判断（没绑对话时退到本地 Agent，再退到复制）。
 - **本次未验证的部分**：弹出窗口、右侧面板里的文件预览、真实 `context.session` 流没有在那一轮里走到，
   属于「代码如此实现」，不是实测结果。
 
@@ -120,10 +134,10 @@ package.json                  mcode.schemaVersion 2 → miniapp/miniapp.json
 icon.png                      插件图标
 miniapp/
   miniapp.json                载荷根、进程运行时、/dashboard、权限
-  client/                     index.html、app.js、views.js、app.css、links.js、stack.js
+  client/                     index.html、app.js、ask.js、views.js、app.css、links.js、stack.js
   node/                       server.mjs 与 tasks、pods、facts、files、activity、station 等
 skills/bunny-space-station/SKILL.md
-test/                         103 个用例
+test/                         112 个用例
 ```
 
 ## 许可

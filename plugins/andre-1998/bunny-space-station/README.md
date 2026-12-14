@@ -66,6 +66,24 @@ session store is the standard one.
 - **Onboarding** — first open offers to bind a workspace directory. The panel only inspects it
   (empty / messy / usable); it never creates the structure itself.
 
+### How "hand it to Bunny" actually reaches him
+
+The panel changes nothing itself; it only gets the sentence in front of Bunny. Which route it
+takes depends on what the Host offers:
+
+1. **This window is bound to a conversation** — the sentence goes into the chat input and you
+   confirm and send it. This is the first choice: you keep the send button.
+2. **This window is not bound to a conversation** (a pop-out window, for instance, where the Host
+   answers `target_unavailable`) — the panel runs one Agent turn locally instead. When Bunny wants
+   to call a tool, a card in the panel asks you first and allows that one call only; your global
+   rules are never touched.
+3. **The Host does not offer the Agent either** — the sentence is shown as-is with a copy button,
+   and you paste it into any conversation.
+
+Every failure ends in a sentence of plain language; the panel no longer puts a raw
+`target_unavailable` in front of you. Quoting a task or an item into the composer follows the same
+rule: with no conversation bound, the text is copied instead of pretended into the input.
+
 The Node entry is started on demand by the Host. While the Mini App is not visible the Host may
 stop the process and reload the page; all state the page needs is re-read from disk on the next
 request.
@@ -74,7 +92,7 @@ request.
 
 | `miniapp.json` grant | Why |
 | --- | --- |
-| `permissions.agent: ["run"]` | The search box can ask the local agent to explain a hit (`context.agent.run`), when the Host exposes it. Without the grant the search falls back to local matching. |
+| `permissions.agent: ["run"]` | The search box can ask the local agent to explain a hit (`context.agent.run`), when the Host exposes it. The same grant runs the "hand it to Bunny" turn when this window has no conversation bound. Without the grant the search falls back to local matching and that step falls back to copying. |
 | `permissions.session: ["read"]` | `context.session.observe` / `list` fill the activity and conversation panes, and let a task show the reply it came from. |
 | `permissions.tool: ["call"]` | The settings page lists the host tools the Agent has (`context.tool.list`). No tool is ever called. |
 
@@ -125,10 +143,11 @@ station_snapshot_push     push the latest ledger snapshot
   runtime passed the Host readiness checks, the onboarding page rendered (workspace binding, the
   three health lines), and the overview rendered the day's summary, the four buckets, the "needs
   you" pane and the deliverable list with real file paths. No console error appeared in the page.
-- `node --test` over the bundled suite: **103 tests, 103 pass** — covering the read-only boundary
+- `node --test` over the bundled suite: **112 tests, 112 pass** — covering the read-only boundary
   (both databases and the mirror are byte-identical after every route ran), the audit hash chain,
-  path traversal and symlink escapes, route contracts, workspace health, and the ledger's
-  append-only rules.
+  path traversal and symlink escapes, route contracts, workspace health, the ledger's
+  append-only rules, and the routing that decides how a request reaches Bunny when no conversation
+  is bound.
 - **Not verified here**: the pop-out window, the side-panel file preview, and the live
   `context.session` stream were not exercised in that run — treat them as implemented, not
   demonstrated.
@@ -142,10 +161,10 @@ package.json                  mcode.schemaVersion 2 → miniapp/miniapp.json
 icon.png                      plugin icon
 miniapp/
   miniapp.json                payload roots, process runtime, /dashboard, permissions
-  client/                     index.html, app.js, views.js, app.css, links.js, stack.js
+  client/                     index.html, app.js, ask.js, views.js, app.css, links.js, stack.js
   node/                       server.mjs plus tasks, pods, facts, files, activity, station, …
 skills/bunny-space-station/SKILL.md
-test/                         103 tests
+test/                         112 tests
 ```
 
 ## License

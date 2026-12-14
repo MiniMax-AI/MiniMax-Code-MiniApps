@@ -980,6 +980,51 @@ details.fold > .fold-body { padding: 0 16px 14px; }
   animation: rise 0.22s var(--ease) both;
 }
 
+/* 「交给 Bunny」的浮动卡片：进度、授权、复制都在这里，不把人踢出面板。 */
+.ask {
+  position: fixed;
+  right: 16px;
+  bottom: 78px;
+  z-index: 80;
+  width: min(420px, calc(100vw - 32px));
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+  animation: rise 0.22s var(--ease) both;
+}
+.ask-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.ask-head b { font-size: 13.5px; font-weight: 650; }
+.ask-x {
+  flex: none;
+  border: 0;
+  background: transparent;
+  color: var(--faint);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
+}
+.ask-x:hover { color: var(--text); }
+.ask-body { font-size: 12.5px; color: var(--muted); line-height: 1.6; }
+.ask-note { margin: 0 0 6px; }
+.ask-reply {
+  margin: 0;
+  max-height: 220px;
+  overflow: auto;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  font-family: ui-monospace, SFMono-Regular, "Cascadia Mono", Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.ask-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+
 .loadmore { display: block; width: 100%; margin: 8px 0 0; }
 
 @media (max-width: 560px) {

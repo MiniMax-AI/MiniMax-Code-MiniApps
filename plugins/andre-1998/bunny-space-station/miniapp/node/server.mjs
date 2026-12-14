@@ -22,6 +22,7 @@ const STATIC_FILES = {
   '/dashboard': 'index.html',
   '/app.css': 'app.css',
   '/app.js': 'app.js',
+  '/ask.js': 'ask.js',
   '/views.js': 'views.js',
   '/stack.js': 'stack.js',
   '/links.js': 'links.js',

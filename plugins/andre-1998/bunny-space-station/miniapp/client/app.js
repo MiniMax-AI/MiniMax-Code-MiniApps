@@ -2,6 +2,7 @@
 import * as V from './views.js';
 import { planPush, planTab } from './stack.js';
 import { quoteTask, quoteSpace, quoteOrigin, markdownLink, formatLink } from './links.js';
+import { askBunny, composerAppend, describeHostError, isNoDestination } from './ask.js';
 
 const TABS = [
   { id: 'home', label: '概览', icon: 'M4 11.5 12 4l8 7.5M6.5 10v9.5h11V10' },
@@ -363,11 +364,24 @@ async function savePrefs(patch) {
 }
 
 /* ── 引用 / 定位 / 引导 ─────────────────────────── */
-function composerAppend() {
-  const host = window.miniapp && window.miniapp.host;
-  return host && host.composer && typeof host.composer.append === 'function'
-    ? host.composer.append.bind(host.composer)
-    : null;
+/**
+ * 把话放进对话输入框。
+ * 这个窗口没绑定对话时（宿主回 target_unavailable），引用没法自动落地，
+ * 就复制到剪贴板，让人贴到任意对话里 —— 面板不假装放进去了。
+ */
+async function quoteToComposer(d) {
+  const text = quoteText(d);
+  const append = composerAppend();
+  if (!append) { await copyText(text); toast('这个窗口不能放进对话框，引用已经复制，贴到对话里即可'); return; }
+  try {
+    await append(text);
+    toast('引用已经放进输入框，确认后发送');
+  } catch (error) {
+    const code = error && error.code ? error.code : '';
+    if (code === 'USER_CANCELLED') { toast('你取消了这次引用'); return; }
+    if (isNoDestination(error)) { await copyText(text); toast('这个窗口没有绑定对话，引用已经复制，贴到对话里即可'); return; }
+    toast('没放进去：' + describeHostError(error));
+  }
 }
 
 /**
@@ -404,19 +418,6 @@ async function copyNativeLink(d) {
   const href = d.kind === 'space' ? formatLink('space', d.id) : formatLink('task', d.session);
   if (!href) { toast('这条没有可复制的原生链接'); return; }
   await copyText(markdownLink(d.title, d.kind === 'space' ? 'space' : 'task', d.kind === 'space' ? d.id : d.session));
-}
-
-async function quoteToComposer(d) {
-  const append = composerAppend();
-  if (!append) { toast('当前环境不支持往输入框追加引用'); return; }
-  try {
-    await append(quoteText(d));
-    toast('引用已经放进输入框，确认后发送');
-  } catch (error) {
-    const code = error && error.code ? error.code : '';
-    if (code === 'USER_CANCELLED') toast('你取消了这次引用');
-    else toast(`没放进去：${error && error.message ? error.message : '宿主拒绝了'}`);
-  }
 }
 
 /** 工作空间：只看现状，怎么建、怎么归纳一律交给 Bunny 在对话里做。 */
@@ -457,32 +458,23 @@ function workspaceAskText(kind, target) {
 async function workspaceAsk(kind, target) {
   const text = workspaceAskText(kind, target);
   if (!text) return;
-  const append = composerAppend();
-  if (!append) { toast('这个宿主不能把话放进对话框，请自己跟 Bunny 说'); return; }
-  try {
-    await append(text);
-    toast('已经放进对话框，你确认后发给 Bunny');
-  } catch (error) {
-    const code = error && error.code;
-    if (code === 'USER_CANCELLED') toast('你取消了这次引用');
-    else toast(`没放进去：${error && error.message ? error.message : '宿主拒绝了'}`);
-  }
+  await askBunny(text, {
+    toast,
+    copy: copyText,
+    onDone: () => { const entry = top(); if (entry && entry.type === 'settings') load(entry, { silent: true }); },
+  });
 }
 
 async function onboardAsk() {
   const input = document.getElementById('onboard-workspace');
   const dir = input ? input.value.trim() : '';
   if (!dir) { toast('先填工作空间目录'); return; }
-  const append = composerAppend();
-  if (!append) { toast(`请自己在对话里说：入驻 Bunny 空间站，工作空间目录是 ${dir}`); return; }
-  try {
-    await append(`入驻 Bunny 空间站，工作空间目录是 ${dir}`);
-    toast('入驻指令已经放进输入框，确认后发送');
-  } catch (error) {
-    const code = error && error.code ? error.code : '';
-    if (code === 'USER_CANCELLED') toast('你取消了');
-    else toast(`没放进去：${error && error.message ? error.message : '宿主拒绝了'}`);
-  }
+  await askBunny(`入驻 Bunny 空间站，工作空间目录是 ${dir}`, {
+    toast,
+    copy: copyText,
+    title: 'Bunny 正在入驻',
+    onDone: () => { const entry = top(); if (entry && entry.type === 'onboard') load(entry); },
+  });
 }
 
 function flashOrigin() {
