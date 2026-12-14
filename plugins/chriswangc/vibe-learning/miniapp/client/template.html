@@ -1169,7 +1169,7 @@ html.static .road-check, html.static .ts { pointer-events: none; cursor: default
     let h = '<section class="classroom"><div class="cls-top"><button type="button" class="back-lesson" data-lessonback>← 课程</button><span class="cls-step">第 ' + no + ' 课 / 共 ' + curriculum().length + ' 课</span></div>' +
       '<header class="cls-head"><h1>' + esc(item.title) + '</h1>' + (item.goal ? '<p>' + esc(item.goal) + '</p>' : '') + '</header>';
     if (!les && busy) {
-      h += '<div class="work"><div class="work-head"><span class="work-now">正在备这一课：幻灯片和测验</span></div><div class="work-skel"><i></i><i></i><i></i></div></div>';
+      h += '<div class="work"><div class="work-head"><span class="work-now">正在备这一课：幻灯片、动手实验和小测</span></div><div class="work-skel"><i></i><i></i><i></i></div></div>';
       return h + '</section>';
     }
     if (!les && err) {
