@@ -36,7 +36,12 @@ function contentType(name) {
   return 'application/octet-stream';
 }
 
-const DEFAULT_PROFILE = { height: 180, weight: 83, budget: 2000 };
+const DEFAULT_PROFILE = { height: 180, weight: 83, budget: 2000, bodyType: 'none' };
+const BODY_TYPES = ['none', 'belly', 'broad', 'slim', 'legs'];
+
+function toBodyType(value) {
+  return BODY_TYPES.includes(value) ? value : null;
+}
 const MAX_SAVED = 100;
 const MAX_PLANS = 50;
 const MAX_BODY = 256 * 1024;
@@ -93,6 +98,7 @@ function normalizeState(raw) {
       height: toNumber(profile.height, 120, 230, DEFAULT_PROFILE.height),
       weight: toNumber(profile.weight, 30, 200, DEFAULT_PROFILE.weight),
       budget: toNumber(profile.budget, 100, 20000, DEFAULT_PROFILE.budget),
+      bodyType: toBodyType(profile.bodyType) || DEFAULT_PROFILE.bodyType,
     },
     saved,
     plans,
@@ -193,9 +199,12 @@ async function handle(request, response, deps) {
     const height = toNumber(body.height, 120, 230, null);
     const weight = toNumber(body.weight, 30, 200, null);
     const budget = toNumber(body.budget, 100, 20000, null);
-    if (height === null || weight === null || budget === null) throw httpError(400, 'invalid_profile');
+    const bodyType = toBodyType(body.bodyType);
+    if (height === null || weight === null || budget === null || bodyType === null) {
+      throw httpError(400, 'invalid_profile');
+    }
     const next = await deps.store.commit((current) => {
-      current.profile = { height, weight, budget };
+      current.profile = { height, weight, budget, bodyType };
       return current;
     });
     sendJson(response, 200, next);

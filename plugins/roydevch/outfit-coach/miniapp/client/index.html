@@ -36,6 +36,11 @@
                 <span>单件预算上限（元）</span>
                 <input id="p-budget" type="number" min="100" max="20000" step="50" inputmode="numeric" />
               </label>
+              <label class="field">
+                <span>体型特点</span>
+                <select id="p-body"></select>
+              </label>
+              <p id="p-body-desc" class="muted small"></p>
               <button class="btn btn-secondary" type="submit">保存档案</button>
               <p id="profile-msg" class="form-msg" role="status"></p>
             </form>
@@ -49,7 +54,7 @@
           <section class="card" aria-labelledby="rules-title">
             <h2 id="rules-title">你的版型规则</h2>
             <ul id="rules-list" class="rules-list"></ul>
-            <p class="muted small">规则按 180 cm / 83 kg 的体型给的。身高体重变化大时，以 AI 定制的结果为准。</p>
+            <p class="muted small">基础规则按 180 cm / 83 kg 给的；选了体型特点会在下面追加对应规则。体型只影响 AI 定制和这里的规则，预览图不变。</p>
           </section>
         </aside>
 

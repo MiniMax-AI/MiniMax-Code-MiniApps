@@ -183,6 +183,7 @@ h3 {
 }
 
 input,
+select,
 textarea {
   width: 100%;
   min-height: 36px;
@@ -206,6 +207,7 @@ textarea::placeholder {
 }
 
 input:focus-visible,
+select:focus-visible,
 textarea:focus-visible {
   outline: 2px solid var(--mcode-accent);
   outline-offset: 1px;
@@ -365,6 +367,16 @@ textarea:focus-visible {
   height: 4px;
   border-radius: 50%;
   background: var(--mcode-text-subtle);
+}
+
+.rules-list li.rules-group {
+  padding-left: 0;
+  color: var(--mcode-text);
+  font-weight: 500;
+}
+
+.rules-list li.rules-group::before {
+  content: none;
 }
 
 .notes-list {

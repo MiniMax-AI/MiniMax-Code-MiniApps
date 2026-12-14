@@ -10,7 +10,7 @@ keyword and a shopping entry for every item, plus an AI option that writes a cus
 - Every item has three shopping entries that open a search result page in your browser (JD,
   Xiaohongshu, Taobao) and a button that copies the keyword, so you can paste it into any shopping
   app. Clicking an entry also copies the keyword.
-- A body profile (height, weight, per-item budget). Items above the budget are marked.
+- A body profile (height, weight, per-item budget, body-type option). Items above the budget are marked. The body-type option adds fit rules and goes into the AI prompt; it does not change the preview images.
 - "AI 定制": runs one Agent turn with your profile, the selected occasion and an optional note,
   streams the plan into the page, and lets you continue, cancel or save it.
 - "我的清单": saved outfits and saved AI plans, stored on this machine.
@@ -37,7 +37,8 @@ Requires MiniMax Code 3.1.20 or later.
 - Exercised in the app's Browser: initial view and layout, switching all six occasions, saving an
   outfit and reloading the page, changing the budget (items above it are marked), copying a keyword,
   one AI generation with save, a follow-up turn that was cancelled, and the console and network
-  logs (no errors, no failed requests). All twelve preview images load.
+  logs (no errors, no failed requests). All twelve preview images load. The body-type option was
+  selected, saved, and still applied after a reload.
 - Not verified: dark theme rendering (both themes are defined; only the light theme was looked at),
   the "在对话中查看" button, the in-page tool-approval and questionnaire cards, and opening the
   JD / Xiaohongshu / Taobao links from the page.
@@ -72,7 +73,7 @@ miniapp/miniapp.json          Payload roots, Node entry, page route, permissions
 miniapp/client/index.html     The page served at /dashboard
 miniapp/client/styles.css     Page styles
 miniapp/client/app.js         Page logic
-miniapp/client/data.js        Occasions, outfits and fit rules
+miniapp/client/data.js        Occasions, outfits, fit rules and body-type options
 miniapp/client/images/        Twelve AI-generated outfit previews (a virtual model wearing each outfit)
 miniapp/node/server.mjs       Node entry: start(context) -> { dispose }
 icon.png                      Plugin icon

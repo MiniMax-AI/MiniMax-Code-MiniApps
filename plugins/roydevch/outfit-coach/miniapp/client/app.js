@@ -6,6 +6,13 @@
   const VIEW_KEY = 'outfit-coach:view';
   const lookById = new Map(DATA.looks.map((look) => [look.id, look]));
   const occasionById = new Map(DATA.occasions.map((occasion) => [occasion.id, occasion]));
+  const bodyTypes = Array.isArray(DATA.bodyTypes) ? DATA.bodyTypes : [];
+  const bodyTypeById = new Map(bodyTypes.map((type) => [type.id, type]));
+  const DEFAULT_BODY_TYPE = 'none';
+
+  function currentBodyType() {
+    return bodyTypeById.get(state.profile.bodyType) || bodyTypeById.get(DEFAULT_BODY_TYPE) || null;
+  }
 
   const PLATFORMS = [
     {
@@ -27,7 +34,7 @@
   ];
 
   const state = {
-    profile: { height: 180, weight: 83, budget: 2000 },
+    profile: { height: 180, weight: 83, budget: 2000, bodyType: 'none' },
     saved: [],
     plans: [],
     occasion: DATA.occasions.length ? DATA.occasions[0].id : '',
@@ -125,7 +132,11 @@
 
   function applyState(data) {
     if (!data || typeof data !== 'object') return;
-    if (data.profile && typeof data.profile === 'object') state.profile = data.profile;
+    if (data.profile && typeof data.profile === 'object') {
+      const profile = data.profile;
+      if (!bodyTypeById.has(profile.bodyType)) profile.bodyType = DEFAULT_BODY_TYPE;
+      state.profile = profile;
+    }
     if (Array.isArray(data.saved)) state.saved = data.saved.map((entry) => entry.lookId);
     if (Array.isArray(data.plans)) state.plans = data.plans;
   }
@@ -285,14 +296,30 @@
   }
 
   function renderRules() {
-    $('rules-list').replaceChildren(...DATA.rules.map((rule) => el('li', { text: rule })));
+    const nodes = DATA.rules.map((rule) => el('li', { text: rule }));
+    const body = currentBodyType();
+    if (body && body.rules.length) {
+      nodes.push(el('li', { class: 'rules-group', text: '体型补充（' + body.name + '）' }));
+      for (const rule of body.rules) nodes.push(el('li', { text: rule }));
+    }
+    $('rules-list').replaceChildren(...nodes);
+  }
+
+  function renderBodyTypeOptions() {
+    $('p-body').replaceChildren(...bodyTypes.map((type) => el('option', { value: type.id, text: type.name })));
+  }
+
+  function renderBodyTypeDesc() {
+    const body = currentBodyType();
+    $('p-body-desc').textContent = body ? body.desc : '';
   }
 
   function renderProfileSummary() {
     const profile = state.profile;
     const bmi = profile.weight / Math.pow(profile.height / 100, 2);
+    const body = currentBodyType();
     $('profile-summary').textContent =
-      '当前：' + profile.height + ' cm / ' + profile.weight + ' kg，单件预算 ≤ ' + money(profile.budget) + '，BMI 参考值 ' + bmi.toFixed(1) + '。';
+      '当前：' + profile.height + ' cm / ' + profile.weight + ' kg，单件预算 ≤ ' + money(profile.budget) + '，BMI 参考值 ' + bmi.toFixed(1) + '。体型：' + (body ? body.name : '不需要特别修饰') + '。';
   }
 
   function renderSaved() {
@@ -318,6 +345,8 @@
     $('p-height').value = String(state.profile.height);
     $('p-weight').value = String(state.profile.weight);
     $('p-budget').value = String(state.profile.budget);
+    $('p-body').value = state.profile.bodyType;
+    renderBodyTypeDesc();
   }
 
   function refreshAiControls() {
@@ -359,6 +388,7 @@
     const height = Number($('p-height').value);
     const weight = Number($('p-weight').value);
     const budget = Number($('p-budget').value);
+    const bodyType = $('p-body').value;
     const fail = (text) => {
       message.textContent = text;
       message.className = 'form-msg is-error';
@@ -366,8 +396,9 @@
     if (!Number.isFinite(height) || height < 120 || height > 230) return fail('身高请填 120–230 cm。');
     if (!Number.isFinite(weight) || weight < 30 || weight > 200) return fail('体重请填 30–200 kg。');
     if (!Number.isFinite(budget) || budget < 100 || budget > 20000) return fail('预算上限请填 100–20000 元。');
+    if (!bodyTypeById.has(bodyType)) return fail('请选择体型特点。');
     try {
-      applyState(await api('/api/profile', { method: 'PUT', body: JSON.stringify({ height, weight, budget }) }));
+      applyState(await api('/api/profile', { method: 'PUT', body: JSON.stringify({ height, weight, budget, bodyType }) }));
       message.textContent = '档案已保存。';
       message.className = 'form-msg is-ok';
       fillProfileForm();
@@ -448,13 +479,18 @@
 
   function buildPrompt(occasionName, request) {
     const profile = state.profile;
-    return [
+    const body = currentBodyType();
+    const bodyLine = body ? body.prompt : '体型没有特别要修饰的地方；';
+    const lines = [
       '你是我的穿搭顾问。请直接给出一套完整的搭配方案。',
       '不要向我提问，不要调用任何工具，不要读写文件；直接输出方案。',
       '',
-      '我的情况：身高 ' + profile.height + ' cm，体重 ' + profile.weight + ' kg，正在减肥；体型没有特别要修饰的地方；单件预算 ' + money(profile.budget) + ' 以内。',
+      '我的情况：身高 ' + profile.height + ' cm，体重 ' + profile.weight + ' kg，正在减肥；' + bodyLine + '单件预算 ' + money(profile.budget) + ' 以内。',
       '场合：' + occasionName,
       '补充需求：' + (request || '无'),
+    ];
+    if (body && body.rules.length) lines.push('请遵守这些版型规则：' + body.rules.join(' '));
+    lines.push(
       '',
       '请用中文纯文本输出，不要用表格，按下面顺序：',
       '1. 一句话说明这套的风格。',
@@ -463,7 +499,8 @@
       '4. 一句提醒：价格与库存以打开的平台为准。',
       '',
       '不要编造具体商品链接、销量或实时价格。如果需要工具权限才能继续，直接说明并结束。',
-    ].join('\n');
+    );
+    return lines.join('\n');
   }
 
   async function replyPermission(event, decision) {
@@ -577,7 +614,7 @@
     const occasionName = occasion ? occasion.name : '日常';
     const request = $('ai-request').value.trim().slice(0, 500);
     const text = followUp
-      ? '在上一套方案的基础上调整：' + (request || '换一种风格，场合和预算不变') + '。同样不要提问、不要调用工具，直接给完整方案。'
+      ? '在上一套方案的基础上调整：' + (request || '换一种风格，场合、体型和预算不变') + '。同样不要提问、不要调用工具，直接给完整方案。'
       : buildPrompt(occasionName, request);
 
     const requestId = 'outfit-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
@@ -726,6 +763,11 @@
     });
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') saveView();
+    });
+    renderBodyTypeOptions();
+    $('p-body').addEventListener('change', () => {
+      state.profile.bodyType = $('p-body').value;
+      renderBodyTypeDesc();
     });
     fillProfileForm();
     renderAll();
