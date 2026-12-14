@@ -166,3 +166,26 @@ domTest('table alignment comes from the column spec and a streaming re-render ke
   assert.equal(target.scrollTop, 90);
   assert.equal(target.dataset.mdSource.length < 30, true, 'the marker is a short key, not the reply');
 });
+
+domTest('deliver-assets renders clickable session-jump cards without fetching local image URLs', () => {
+  const { document } = new JSDOM('<!doctype html><div id="reply"></div>').window;
+  const source = '结果如下\n\n<deliver-assets>\n<media type="image" src="out/chart.png" caption="趋势图" />\n<media type="file" src="out/report.md" />\n</deliver-assets>';
+  const clicked = [];
+  const reply = document.getElementById('reply');
+  renderMarkdown(reply, source, { sessionId: 's-1', onOpenSession: () => clicked.push('s-1') });
+  assert.equal(reply.querySelectorAll('img').length, 0);
+  assert.equal(reply.innerHTML.includes('/api/session-asset'), false);
+  const cards = [...reply.querySelectorAll('button.md-delivery-file')];
+  assert.equal(cards.length, 2);
+  assert.deepEqual(cards.map((card) => [card.querySelector('span').textContent, card.querySelector('small')?.textContent]),
+    [['趋势图', 'chart.png'], ['report.md', undefined]]);
+  assert.equal(cards[0].type, 'button');
+  cards[1].click();
+  assert.deepEqual(clicked, ['s-1'], 'the session opens inside the click gesture');
+  const inert = document.createElement('div');
+  renderMarkdown(inert, source, { sessionId: 's-1' });
+  assert.equal(inert.querySelectorAll('button').length, 0);
+  assert.equal(inert.querySelectorAll('div.md-delivery-file').length, 2);
+  assert.equal(inert.querySelectorAll('img').length, 0);
+  assert.equal(markdownToPlainText(source), `结果如下\n${t('markdown.image', { alt: t('markdown.imageAlt', { alt: '趋势图' }) })} · report.md`);
+});

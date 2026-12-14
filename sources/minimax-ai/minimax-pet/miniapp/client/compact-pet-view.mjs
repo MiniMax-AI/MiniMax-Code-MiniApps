@@ -14,7 +14,7 @@ export const taskStatus = (row) => row?.needsAnswer === true ? 'needs_answer'
 
 /** Task notifications and their complete replies stay beside the pet. */
 export function createCompactPetView({
-  container, getAnchor, onClose, onSelectTask, onOpenSession, onChangeView, onSelectChat, onAppendDraft, onOpenProject, onOpenDelivery, quota,
+  container, getAnchor, onClose, onSelectTask, onOpenSession, onChangeView, onSelectChat, onAppendDraft, onOpenProject, quota,
 }) {
   if (!container?.ownerDocument) throw new TypeError('A compact pet container is required.');
   const doc = container.ownerDocument;
@@ -129,10 +129,11 @@ export function createCompactPetView({
   const back = button('', 'compact-detail-back compact-link', () => api.open(detailBackView));
   const openHint = element('p', 'compact-hint'); openHint.setAttribute('role', 'status'); openHint.hidden = true;
   const setHint = (text, kind = 'info') => { setText(openHint, text); openHint.dataset.kind = kind; openHint.hidden = !openHint.textContent; };
-  // The Host checks user activation, so the callback must run synchronously inside this click.
-  const openSession = button(t('tasks.open'), 'compact-open', () => {
+  // The Host checks user activation, so the callback must run synchronously inside the
+  // click on the open button or on a deliverable card in the reply.
+  function triggerOpenSession() {
     const { id, canOpenHost } = selection();
-    if (disposed || !id || !canOpenHost || typeof onOpenSession !== 'function') return;
+    if (disposed || !id || !canOpenHost || typeof onOpenSession !== 'function' || openSession.disabled) return;
     const token = ++openToken;
     openSession.disabled = true; setHint(t('desk.openHint'));
     void call(onOpenSession, id).then((result) => {
@@ -141,11 +142,12 @@ export function createCompactPetView({
       const failed = result?.ok === false;
       setHint(textOf(result?.text) || (failed ? t('desk.openFailed', { code: failureCode(result) }) : ''), textOf(result?.kind) || (failed ? 'error' : 'info'));
     });
-  });
+  }
+  const openSession = button(t('tasks.open'), 'compact-open', triggerOpenSession);
   detailFooter.append(back, openSession);
   detailPane.append(detailHead, detailBody, detailFooter, openHint);
   const chat = createCompactChat({
-    document: doc, onSelect: onSelectChat, onOpen: onOpenSession, onAppend: onAppendDraft, onOpenProject, onOpenDelivery,
+    document: doc, onSelect: onSelectChat, onOpen: onOpenSession, onAppend: onAppendDraft, onOpenProject,
   });
   container.append(header, tasksPane, detailPane, chat.root);
   if (quota) container.append(quota.panel);
@@ -208,7 +210,8 @@ export function createCompactPetView({
     if (needsAnswer || !available || loading && !detail) {
       if (detailReply.dataset.mdSource !== text) { resetMarkdown(detailReply); setText(detailReply, text); }
     } else {
-      renderMarkdown(detailReply, text, { sessionId: available && canOpenHost ? id : undefined, onOpenDelivery });
+      renderMarkdown(detailReply, text, { sessionId: available && canOpenHost ? id : undefined,
+        onOpenSession: typeof onOpenSession === 'function' ? triggerOpenSession : undefined });
     }
     if (steps.length !== detailSteps.children.length || steps.some((label, index) => detailSteps.children[index].textContent !== label)) {
       detailSteps.replaceChildren(...steps.map((label) => element('li', '', label)));
@@ -248,7 +251,7 @@ export function createCompactPetView({
       const { id, session, detail } = selection();
       const allowed = chatSessions.some((row) => row.sessionId === id);
       chat.update({ sessions: chatSessions, id: allowed ? id : '', session: allowed ? session : null, detail: allowed ? detail : null, originId, projects,
-        availability: taskSelection.availability, desktopDataDisabled: taskSelection.desktopDataDisabled,
+        availability: taskSelection.availability,
         loading: taskSelection.detailLoading, error: taskSelection.detailError });
     }
     chat.setVisible(chatting);

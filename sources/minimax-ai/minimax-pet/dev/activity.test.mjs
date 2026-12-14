@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createActivitySource, normalizeSession } from '../miniapp/client/activity.mjs';
+import { createActivitySource, createSessionAgentAdapter, normalizeSession } from '../miniapp/client/activity.mjs';
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 const row = (id, status = 'idle', updatedAtMs = 1) => ({ sessionId: id, title: `任务 ${id}`, status, updatedAtMs });
 function deferred() { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; }
@@ -92,6 +92,50 @@ test('observer rejection and read revocation clear data and permit bounded manua
   permitted = true; await h.source.refresh();
   assert.equal(h.latest().availability, 'ready');
   h.source.dispose();
+});
+
+test('createSessionAgentAdapter prefers window.miniapp.session and falls back to legacy window.mcode.miniapp.agent', async () => {
+  const calls = [];
+  const session = {
+    list: () => { calls.push(['list']); return 'listed'; },
+    get: (...args) => { calls.push(['get', ...args]); return 'got'; },
+    observe: (target, opts) => { calls.push(['observe', target, opts]); return 'observing'; },
+  };
+  const legacy = { agent: { cancel: (id) => { calls.push(['legacy-cancel', id]); } } };
+  const adapter = createSessionAgentAdapter({ miniapp: { session, agent: { cancel: (id) => { calls.push(['cancel', id]); } } }, legacyMiniapp: legacy });
+  const opts = { onEvent() {} };
+  assert.equal(adapter.sessions(), 'listed');
+  assert.equal(adapter.session(), 'got');
+  assert.equal(adapter.session('s-1'), 'got');
+  assert.equal(adapter.observe({ all: true }, opts), 'observing');
+  adapter.cancel('r-1');
+  assert.deepEqual(calls, [['list'], ['get'], ['get', 's-1'], ['observe', { all: true }, opts], ['cancel', 'r-1']]);
+  calls.length = 0;
+  createSessionAgentAdapter({ miniapp: { session }, legacyMiniapp: legacy }).cancel('r-2');
+  assert.deepEqual(calls, [['legacy-cancel', 'r-2']]);
+  assert.equal(createSessionAgentAdapter({ miniapp: {}, legacyMiniapp: legacy }), legacy.agent);
+  assert.equal(createSessionAgentAdapter({ legacyMiniapp: legacy }), legacy.agent);
+  assert.equal(createSessionAgentAdapter(), null);
+});
+
+test('3.1.20 PERMISSION_DENIED rejection sets availability to not_permitted on list, stream and detail', async () => {
+  const denied = () => ({ code: 'PERMISSION_DENIED', message: 'permission_denied' });
+  const listed = harness({ list: async () => { throw denied(); } });
+  await listed.source.start(); await settle();
+  assert.equal(listed.latest().availability, 'not_permitted');
+  listed.source.dispose();
+  const streamed = harness();
+  await streamed.source.start(); await settle();
+  assert.equal(streamed.latest().availability, 'ready');
+  streamed.streams[0].end.reject(denied()); await settle();
+  assert.equal(streamed.latest().availability, 'not_permitted');
+  assert.deepEqual(streamed.latest().sessions, []);
+  streamed.source.dispose();
+  const detailed = harness({ detail: (id) => id ? Promise.reject(denied()) : Promise.resolve(row('a')) });
+  await detailed.source.start(); await settle();
+  assert.equal(detailed.latest().availability, 'not_permitted');
+  assert.equal(detailed.latest().detail, null);
+  detailed.source.dispose();
 });
 
 test('reconnect waits for cancelled global settlement before taking a slot beside three detailed observers', async () => {
@@ -195,7 +239,7 @@ test('a synchronous global admission failure never publishes ready and can recov
   h.agent.observe = () => { throw { code: 'BUSY' }; };
   await h.source.start();
   assert.equal(h.latest().availability, 'unavailable');
-  assert.equal(h.latest().error, 'BUSY');
+  assert.equal(h.latest().error, 'busy', 'Host error codes are normalized to lower case');
   assert.equal(h.changes.some((snapshot) => snapshot.availability === 'ready'), false);
   h.agent.observe = originalObserve;
   await h.source.refresh();

@@ -299,6 +299,32 @@ domTest('switching tasks clears a pending open result and a throwing handler rep
   assert.match(failedHint.textContent, /host_unavailable/); assert.equal(failedHint.dataset.kind, 'error');
 });
 
+domTest('clicking a deliverable card in detail or chat opens the conversation in Host and surfaces failures in compact-hint', async (t) => {
+  const reply = '交付如下\n\n<deliver-assets>\n<media type="file" src="out/report.md" />\n</deliver-assets>';
+  const failures = [
+    [() => Promise.resolve({ ok: false, kind: 'error', text: '无法跳转' }), /^无法跳转$/u],
+    [() => { throw { code: 'host_unavailable' }; }, /host_unavailable/u],
+  ];
+  for (const pane of ['detail', 'chat']) {
+    for (const [fail, expected] of failures) {
+      const opened = [];
+      const h = harness(t, { onOpenSession: (id) => { opened.push(id); return fail(); } });
+      h.update({ taskSelection: selection(1, reply), chatSessions: [{ ...task(1), projectId: 'home' }], projects: [{ id: 'home', path: '' }] });
+      h.view.open(pane);
+      const scope = h.container.querySelector(pane === 'detail' ? '.compact-detail' : '.compact-chat .chat-content');
+      const card = scope.querySelector('button.md-delivery-file');
+      assert.ok(card, `${pane} renders a clickable deliverable`);
+      card.click();
+      assert.deepEqual(opened, ['task-1'], `${pane} calls the Host inside the click`);
+      await tick();
+      const hint = scope.querySelector('.compact-hint');
+      assert.equal(hint.hidden, false, `${pane} shows the failure`);
+      assert.equal(hint.dataset.kind, 'error');
+      assert.match(hint.textContent, expected);
+    }
+  }
+});
+
 domTest('a markdown reply renders as structure in the detail, previews stay flat text', (t) => {
   const h = harness(t);
   const reply = '## 结论\n\n**留存** 41%\n\n- 次周 38%\n- 四周 27%\n\n```js\nconst x = 1\n```';

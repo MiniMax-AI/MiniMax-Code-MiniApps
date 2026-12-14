@@ -1021,27 +1021,10 @@ summary { cursor: pointer; color: var(--mcode-text-muted); font-size: 12px; }
 }
 
 .md-delivery { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 6px; }
-.md-delivery figure { margin: 0; width: fit-content; max-width: min(100%, 170px); }
-.md-delivery-thumbnail { display: block; max-width: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; border-radius: 5px; }
-.md-delivery img { display: block; max-width: 100%; max-height: 100px; width: auto; height: auto; border-radius: 5px; }
-.md-delivery figcaption { margin-top: 2px; color: var(--mcode-text-muted); font-size: 11px; line-height: 14px; }
 .md-delivery-file { display: grid; width: 100%; gap: 2px; padding: 6px 8px; border: 1px solid var(--mcode-border); border-radius: 6px; background: var(--mcode-bg-secondary); color: var(--mcode-text); text-align: left; font: inherit; overflow-wrap: anywhere; }
 button.md-delivery-file { cursor: pointer; }
 button.md-delivery-file:hover { border-color: var(--mcode-accent); }
 .md-delivery-file small { font-size: 10px; line-height: 14px; color: var(--mcode-text-muted); }
-
-.delivery-preview-page body { margin: 0; overflow: hidden; background: var(--mcode-surface); color: var(--mcode-text); }
-.delivery-preview { display: flex; flex-direction: column; height: 100dvh; }
-.delivery-preview-header { display: flex; align-items: center; flex: none; gap: 10px; min-height: 45px; padding: 4px 12px 4px 16px; border-bottom: 1px solid var(--mcode-border); }
-.delivery-preview-header h1 { flex: 1; min-width: 0; margin: 0; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.delivery-preview-header button { min-height: 32px; font-size: 12px; white-space: nowrap; }
-.delivery-preview-body { flex: 1; min-height: 0; overflow: auto; padding: 12px 16px; scrollbar-width: thin; overscroll-behavior: contain; user-select: text; -webkit-user-select: text; }
-.delivery-preview-status { margin: 0; font-size: 13px; color: var(--mcode-text-muted); }
-.delivery-preview-content { font-size: 14px; line-height: 1.6; }
-.delivery-preview-content[data-kind='image']:not(.is-original) { display: grid; place-items: center; height: 100%; }
-.delivery-preview-content > img { display: block; max-width: 100%; max-height: calc(100dvh - 69px); }
-.delivery-preview-content.is-original > img { width: auto; max-width: none; max-height: none; }
-.delivery-preview-content > pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .md > :first-child { margin-top: 0; }
 .md > :last-child { margin-bottom: 0; }

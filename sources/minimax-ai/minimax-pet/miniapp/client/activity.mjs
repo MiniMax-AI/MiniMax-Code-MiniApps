@@ -3,11 +3,30 @@ import { t } from './i18n.mjs';
 export const STATUS_ANIM = Object.freeze({ idle: 'idle', running: 'running', error: 'failed', aborted: 'idle', completed: 'review' });
 const RAW_STATUSES = new Set(['idle', 'running', 'error', 'aborted']);
 const PRIORITY = ['error', 'completed', 'running', 'aborted', 'idle'];
-const codeOf = (error) => error?.code || error?.message || 'runtime_unavailable';
+const codeOf = (error) => {
+  const raw = error?.code || error?.message;
+  return typeof raw === 'string' && raw ? raw.toLowerCase() : 'runtime_unavailable';
+};
+// Host 3.1.20+ rejects revoked reads with PERMISSION_DENIED; older Hosts use not_permitted.
+const PERMISSION_CODES = new Set(['not_permitted', 'permission_denied']);
 const invalid = () => Object.assign(new Error('invalid_request'), { code: 'invalid_request' });
 const displayStatus = (row) => row.liveCompleted ? 'completed' : row.status;
 const emptyCounts = () => ({ total: 0, idle: 0, running: 0, error: 0, aborted: 0, completed: 0 });
 const idOf = (value) => typeof value === 'string' && value.length > 0 && value.length <= 256 ? value : null;
+
+/**
+ * Public session API (`window.miniapp.session`) with the 3.1.6 `window.mcode.miniapp.agent`
+ * fallback. Both expose the same sessions/session/observe/cancel shape to the activity source.
+ */
+export function createSessionAgentAdapter({ miniapp, legacyMiniapp } = {}) {
+  if (typeof miniapp?.session?.list !== 'function') return legacyMiniapp?.agent ?? null;
+  return {
+    sessions: () => miniapp.session.list(),
+    session: (id) => id === undefined ? miniapp.session.get() : miniapp.session.get(id),
+    observe: (target, opts) => miniapp.session.observe(target, opts),
+    cancel: (requestId) => (miniapp.agent ?? legacyMiniapp?.agent)?.cancel?.(requestId),
+  };
+}
 
 export function normalizeSession(raw, { detail = false } = {}) {
   if (!raw || typeof raw !== 'object' || !idOf(raw.sessionId) || !RAW_STATUSES.has(raw.status) || !Number.isSafeInteger(raw.updatedAtMs) || raw.updatedAtMs < 0 || (raw.title !== undefined && typeof raw.title !== 'string')) throw invalid();
@@ -94,7 +113,7 @@ export function createActivitySource({ agent, onChange, onSettled, refreshCatalo
     if (!current(epoch)) return;
     advanceGeneration();
     cancelObserver();
-    clear(codeOf(error) === 'not_permitted' ? 'not_permitted' : 'unavailable', codeOf(error));
+    clear(PERMISSION_CODES.has(codeOf(error)) ? 'not_permitted' : 'unavailable', codeOf(error));
   }
   function removeRow(id) { rows.delete(id); activity.delete(id); }
   function mergeSnapshot(row) {
@@ -128,7 +147,7 @@ export function createActivitySource({ agent, onChange, onSettled, refreshCatalo
         removedAt.set(id, ++sequence);
         if (desiredId === id) desiredId = null;
         emit({ selectedSessionId: null, detail: null, detailLoading: false, detailError: 'session_not_found', ...(state.originSession?.sessionId === id ? { originSession: null } : {}) });
-      } else if (['not_permitted', 'runtime_unavailable'].includes(codeOf(error))) fail(error, epoch);
+      } else if (PERMISSION_CODES.has(codeOf(error)) || codeOf(error) === 'runtime_unavailable') fail(error, epoch);
       else emit({ detail: null, detailLoading: false, detailError: codeOf(error) });
     }
   }

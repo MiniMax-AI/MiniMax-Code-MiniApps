@@ -1,7 +1,7 @@
 import { t } from './i18n.mjs';
 import { renderMarkdown } from './markdown.mjs';
 
-export function createCompactChat({ document: doc, onSelect, onOpen, onAppend, onOpenProject, onOpenDelivery }) {
+export function createCompactChat({ document: doc, onSelect, onOpen, onAppend, onOpenProject }) {
   const element = (tag, className, parent) => {
     const node = doc.createElement(tag);
     node.className = className;
@@ -112,7 +112,7 @@ export function createCompactChat({ document: doc, onSelect, onOpen, onAppend, o
 
   function paint() {
     if (!visible || disposed) return;
-    const { sessions = [], projects = [], availability, desktopDataDisabled, loading, error, originId } = current;
+    const { sessions = [], projects = [], availability, loading, error, originId } = current;
     const ready = availability === 'ready';
     paintProjectPicker(projects);
     const project = projectId();
@@ -151,9 +151,9 @@ export function createCompactChat({ document: doc, onSelect, onOpen, onAppend, o
     const text = id && detail?.sessionId === id ? detail.lastAssistantText : '';
     preview.hidden = !text;
     if (replyId !== id) { replyId = id; preview.scrollTop = 0; }
-    renderMarkdown(preview, text || '', { sessionId: ready ? id : undefined, onOpenDelivery });
-    const hint = notice?.text || (desktopDataDisabled ? t('chat.desktopDataDisabled')
-      : !ready ? t(availability === 'connecting' ? 'availability.connectingShort' : 'chat.hostUnavailable')
+    renderMarkdown(preview, text || '', { sessionId: ready ? id : undefined,
+      onOpenSession: ready && id && callbacks.open ? () => perform(callbacks.open, id) : undefined });
+    const hint = notice?.text || (!ready ? t(availability === 'connecting' ? 'availability.connectingShort' : 'chat.hostUnavailable')
       : error ? t('desk.replyFailed', { code: error })
       : loading && !text ? t('desk.loading')
       : id && !text ? t('desk.replyEmpty') : '');
@@ -194,7 +194,8 @@ export function createCompactChat({ document: doc, onSelect, onOpen, onAppend, o
     try { pending = action(value); } catch (error) { pending = Promise.reject(error); }
     paint();
     Promise.resolve(pending).then((result) => {
-      notice = result;
+      notice = result?.ok === false && !result.text
+        ? { kind: 'error', text: t('chat.actionError', { code: result.code || 'result_unknown' }) } : result;
       if (action === callbacks.append && result?.kind === 'ok' && draft.value === value) draft.value = '';
     }, (error) => {
       notice = { kind: 'error', text: t('chat.actionError', { code: error?.code || error?.message || 'result_unknown' }) };
