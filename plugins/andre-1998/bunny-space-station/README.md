@@ -89,6 +89,17 @@ Only when that route is unavailable does the panel fall back to these three:
 3. **The Host does not offer the Agent either** — the sentence is shown as-is with a copy button,
    and you paste it into any conversation.
 
+**Which model that turn runs on matters more than the route.** One model name can sit on more than
+one provider: a plan-billed route and a route that uses your own key. A window with no host chat can
+only be offered the runtime default, and while that default's plan allowance is used up every turn
+fails — the Host then reports nothing but `The Agent turn failed.`, which reads like a broken panel
+and is not one. So the panel asks `agent.models()` first and tries, in order: the model that worked
+last time, the model the host chat is using, the runtime default, then the rest of the catalog — at
+most four. The one that answers is remembered in the panel preferences, so the next attempt starts
+there. An exhausted allowance is reported as exactly that, together with what to do about it. After
+a successful turn **Open in the side panel** shows that conversation, where you can keep talking to
+it.
+
 Every failure ends in a sentence of plain language; the panel no longer puts a raw
 `target_unavailable` in front of you. Quoting a task or an item into the composer follows the same
 rule: with no conversation bound, the text is copied instead of pretended into the input.
@@ -152,7 +163,7 @@ station_snapshot_push     push the latest ledger snapshot
   runtime passed the Host readiness checks, the onboarding page rendered (workspace binding, the
   three health lines), and the overview rendered the day's summary, the four buckets, the "needs
   you" pane and the deliverable list with real file paths. No console error appeared in the page.
-- `node --test` over the bundled suite: **123 tests, 123 pass** — covering the read-only boundary
+- `node --test` over the bundled suite: **130 tests, 130 pass** — covering the read-only boundary
   (both databases and the mirror are byte-identical after every route ran), the audit hash chain,
   path traversal and symlink escapes, route contracts, workspace health, the ledger's
   append-only rules, and the routing that decides how a request reaches Bunny when no conversation
@@ -173,7 +184,7 @@ miniapp/
   client/                     index.html, app.js, ask.js, views.js, app.css, links.js, stack.js
   node/                       server.mjs plus tasks, pods, facts, files, activity, station, …
 skills/bunny-space-station/SKILL.md
-test/                         123 tests
+test/                         130 tests
 ```
 
 ## License

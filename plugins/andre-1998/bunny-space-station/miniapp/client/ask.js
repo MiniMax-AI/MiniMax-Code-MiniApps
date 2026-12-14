@@ -30,6 +30,7 @@ const ERROR_TEXT = {
   INLINE_MODE: '内联模式下用不了这个动作',
   TURN_FAILED: '这一轮 Agent 没跑成（常见原因是模型限流或额度用完了）',
   USAGE_LIMIT: '模型这会儿被限流了，过一会儿再试',
+  QUOTA_EXHAUSTED: '这个账号的模型额度用完了：Token Plan 用量已经到上限，要升级套餐或买积分',
 };
 
 /**
@@ -47,6 +48,9 @@ export function describeHostError(error) {
   // 宿主只给一句英文兜底（如 "The Agent turn failed."）时，配一句人话一起说，
   // 别让人对着一句英文猜发生了什么。
   if (message && /the agent turn failed/i.test(message)) return ERROR_TEXT.TURN_FAILED;
+  // 宿主把套餐额度那条原样带出来时（"已达到 Token Plan 用量上限… (2056)"），
+  // 这不是「过一会儿再试」，是要去升级/买积分，得分开说。
+  if (message && /token plan|用量上限|2056/i.test(message)) return ERROR_TEXT.QUOTA_EXHAUSTED;
   if (message && /usage.?limit|rate.?limit|429/i.test(message)) return ERROR_TEXT.USAGE_LIMIT;
   return message || '宿主拒绝了这次操作';
 }
@@ -68,6 +72,67 @@ export function pickRoute(state) {
   if (composerError && !isNoDestination(composerError)) return 'stop';
   if (state && state.hasAgent) return 'agent';
   return 'copy';
+}
+
+/* ── 模型：为什么必须自己挑 ───────────────────────── */
+
+/**
+ * 面板里跑一轮 Agent 时用哪个模型，是有讲究的。
+ *
+ * 宿主在「没有绑定对话」的窗口里只能用运行时的默认模型；同一个模型名可能挂在两条
+ * provider 上，一条是套餐额度（会 429「用量上限」），一条是自带 key 的。默认落到
+ * 套餐那条时，这一轮永远跑不起来 —— 跟面板代码无关，是路由选错了。
+ *
+ * 所以按「已经证明能用」→「这个对话在用的」→「运行时默认」→「目录里其它」的顺序排，
+ * 前面的跑挂了就换下一个，跑通一次就把那个模型记下来。
+ */
+export function modelCandidates(models, remembered) {
+  const list = [];
+  const seen = new Set();
+  const push = (sel, why) => {
+    if (!sel || typeof sel !== 'object') return;
+    const providerId = typeof sel.providerId === 'string' ? sel.providerId : '';
+    const modelId = typeof sel.modelId === 'string' ? sel.modelId : '';
+    if (!providerId || !modelId) return;
+    const variant = typeof sel.variant === 'string' ? sel.variant : null;
+    const key = `${providerId}|${modelId}|${variant === null ? '~' : variant}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    const entry = { providerId, modelId, why };
+    // variant 的 '' 是「关掉思考」，和「没传」不是一回事，得原样带上。
+    if (variant !== null) entry.variant = variant;
+    if (sel.thinking && typeof sel.thinking.effort === 'string') entry.thinking = { effort: sel.thinking.effort };
+    list.push(entry);
+  };
+
+  push(remembered, '上次跑通的');
+  push(models && models.host, '这个对话正在用');
+  push(models && models.default, '运行时默认');
+  const catalog = models && Array.isArray(models.models) ? models.models : [];
+  for (const item of catalog) push(item, '模型目录');
+  // 最多试 4 个：再多就变成拿人的时间去撞运气了。
+  return list.slice(0, 4);
+}
+
+/**
+ * 把候选条目还原成宿主认的形状：`why` 是面板自己用的注解，绝不能原样发给宿主 ——
+ * 宿主要求这个对象就是「它能列出的一次模型选择」，多带字段有可能被判无效参数。
+ */
+export function selectionOf(entry) {
+  if (!entry || typeof entry !== 'object') return null;
+  const out = { providerId: entry.providerId, modelId: entry.modelId };
+  if (typeof entry.variant === 'string') out.variant = entry.variant;
+  if (entry.thinking && typeof entry.thinking.effort === 'string') out.thinking = { effort: entry.thinking.effort };
+  return out;
+}
+
+/** 模型名给人看：目录里有中文名就用它，没有就退回模型 ID。 */
+export function labelOf(sel, models) {
+  if (!sel) return '默认模型';
+  const catalog = models && Array.isArray(models.models) ? models.models : [];
+  const hit = catalog.find((item) => item.providerId === sel.providerId && item.modelId === sel.modelId);
+  if (hit && hit.displayName) return hit.displayName;
+  return sel.modelId || sel.providerId || '默认模型';
 }
 
 /* ── 宿主通道 ─────────────────────────────────────── */
@@ -252,7 +317,7 @@ async function runAgent(agent, text, options) {
   const title = opts.title || 'Bunny 正在处理';
   // 状态、回复、按钮都在这一个对象里：每次重画都从它渲染，
   // 免得后到的文本把「允许这一次」按钮冲掉。
-  const view = { status: '已经把这句交给 Bunny，他正在处理…', reply: '', actions: [], onAction: null };
+  const view = { status: '正在挑一个可用的模型…', reply: '', actions: [], onAction: null };
 
   /**
    * Agent 这条路走不通（模型限流、会话起不来、轮次失败）时，不能把人晾在这儿：
@@ -298,23 +363,50 @@ async function runAgent(agent, text, options) {
     paint();
   };
 
+  // 模型目录拿不到不算失败：退化成「不指定模型」，宿主用它的默认值。
+  let models = null;
   try {
-    const result = await agent.run({ text }, {
-      onEvent: (event) => {
-        if (!event || !event.type) return;
-        if (event.type === 'text.delta') {
-          view.reply += event.text || '';
-          paint();
-          return;
-        }
-        if (event.type === 'tool.started') {
-          view.status = `Bunny 正在用 ${event.name || '一个工具'}…`;
-          paint();
-          return;
-        }
-        if (event.type === 'permission.requested') askPermission(event);
-      },
-    });
+    if (typeof agent.models === 'function') models = await agent.models();
+  } catch { models = null; }
+
+  const planned = modelCandidates(models, opts.remembered);
+  const attempts = planned.length ? planned : [null];
+  let lastResult = null;
+
+  for (let index = 0; index < attempts.length; index += 1) {
+    const model = attempts[index];
+    // 换一个模型就是新的一轮：把上一轮残留的文本和按钮清干净，别让两轮混在一起。
+    view.reply = '';
+    view.actions = [];
+    view.onAction = null;
+    view.status = attempts.length > 1
+      ? `第 ${index + 1}/${attempts.length} 个模型（${labelOf(model, models)}）正在跑…`
+      : '已经把这句交给 Bunny，他正在处理…';
+    paint();
+
+    let result;
+    try {
+      const selection = selectionOf(model);
+      result = await agent.run(selection ? { text, model: selection } : { text }, {
+        onEvent: (event) => {
+          if (!event || !event.type) return;
+          if (event.type === 'text.delta') {
+            view.reply += event.text || '';
+            paint();
+            return;
+          }
+          if (event.type === 'tool.started') {
+            view.status = `Bunny 正在用 ${event.name || '一个工具'}…`;
+            paint();
+            return;
+          }
+          if (event.type === 'permission.requested') askPermission(event);
+        },
+      });
+    } catch (error) {
+      // 宿主明确拒绝了这一轮（没权限、太忙、取消）：换模型解决不了，直接退。
+      return fallBackToCopy(describeHostError(error), error);
+    }
 
     if (result && result.pendingQuestion) {
       view.status = 'Bunny 有问题要问你，面板答不了；请到对话里回答它。';
@@ -324,19 +416,38 @@ async function runAgent(agent, text, options) {
       if (toast) toast('Bunny 有问题要问你，请到对话里回答');
       return { mode: 'agent', status: 'pending_question', sessionId: result.sessionId };
     }
+
+    // 这一轮没跑成：多半是这条 provider 没有额度了，换下一个模型再试。
     if (result && result.status === 'error') {
-      const reason = result.error && result.error.message ? result.error.message : '未知错误';
-      return fallBackToCopy(reason, result.error || null);
+      lastResult = result;
+      continue;
     }
+
+    if (model && typeof opts.remember === 'function') {
+      try { opts.remember(selectionOf(model)); } catch { /* 记不住也不影响这一次 */ }
+    }
+
     view.status = 'Bunny 处理完了：';
     view.reply = (result && result.text) || view.reply;
-    view.actions = [{ label: '知道了', value: 'ok' }];
-    view.onAction = null;
+    const sessionId = result && result.sessionId;
+    const canOpen = Boolean(sessionId) && typeof agent.open === 'function';
+    view.actions = canOpen
+      ? [{ label: '在侧栏打开这次对话', value: 'open' }, { label: '知道了', value: 'ok' }]
+      : [{ label: '知道了', value: 'ok' }];
+    view.onAction = canOpen
+      ? async (value) => {
+        if (value !== 'open') return;
+        try { await agent.open(sessionId); } catch (error) { if (toast) toast('打不开这次对话：' + describeHostError(error)); }
+      }
+      : null;
     paint();
     if (toast) toast('Bunny 处理完了');
     if (onDone) onDone(result);
-    return { mode: 'agent', status: (result && result.status) || 'done', sessionId: result && result.sessionId, text: view.reply };
-  } catch (error) {
-    return fallBackToCopy(describeHostError(error), error);
+    return { mode: 'agent', status: (result && result.status) || 'done', sessionId, text: view.reply, model: model || null };
   }
+
+  const reason = attempts.length > 1
+    ? `${describeHostError(lastResult && lastResult.error)}（换了 ${attempts.length} 个模型都不行）`
+    : describeHostError(lastResult && lastResult.error);
+  return fallBackToCopy(reason, (lastResult && lastResult.error) || null);
 }

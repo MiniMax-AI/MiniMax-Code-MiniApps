@@ -281,6 +281,39 @@ export async function start(context) {
   }
 
   /**
+   * 启动自检：把「面板进程这一侧到底拿到了什么」写成一份文件。
+   *
+   * 为什么要写文件：面板开在独立窗口里时，人看不到 Node 侧的状态；出问题时只能靠这份
+   * 记录说清楚是哪一环断了（宿主没给工具接口 / 工具没登记 / 数据源读不到），而不是猜。
+   * 只读：不调工具、不写工作空间，只问一次清单。
+   */
+  async function writeSelfCheck() {
+    const report = { at: new Date().toISOString(), host: {}, station_tool: null };
+    try {
+      const tool = context.tool;
+      report.host.tool = {
+        list: typeof (tool && tool.list) === 'function',
+        call: typeof (tool && tool.call) === 'function',
+      };
+      if (report.host.tool.list) {
+        const list = await hostTools();
+        report.host.tools_ok = list.ok;
+        report.host.tools_total = list.tools.length;
+        report.host.tools_error = list.error || null;
+        const hit = list.tools.find((item) => item.tool === 'station_setup');
+        report.station_tool = hit ? { name: hit.name, server: hit.server } : null;
+      }
+    } catch (error) {
+      report.host.error = error && error.message ? String(error.message) : 'unknown';
+    }
+    try { report.sources = data.status(); } catch { report.sources = null; }
+    try { report.station = await stationStatus(); } catch { report.station = null; }
+    try {
+      await fs.writeFile(path.join(dataDir, '自检.json'), JSON.stringify(report, null, 2), 'utf8');
+    } catch { /* 自检写不出来也不该拖住面板启动 */ }
+  }
+
+  /**
    * 入驻状态：只读。
    * 绝不建目录也不写文件 —— 缺什么就说什么，让人去补。
    */
@@ -624,6 +657,21 @@ export async function start(context) {
       if (typeof body.onboarding_done === 'string' && ['0', '1'].includes(body.onboarding_done)) {
         patch.onboarding_done = body.onboarding_done;
       }
+      // 记住哪个模型跑通过：只收形状对得上的，别把任意对象原样写进偏好文件。
+      const rawModel = body.bunny_model;
+      if (rawModel && typeof rawModel === 'object') {
+        const providerId = typeof rawModel.providerId === 'string' ? rawModel.providerId.slice(0, 128) : '';
+        const modelId = typeof rawModel.modelId === 'string' ? rawModel.modelId.slice(0, 160) : '';
+        if (providerId && modelId) {
+          const model = { providerId, modelId };
+          // '' 是「关掉思考」，和「没传」不是一回事，要留着。
+          if (typeof rawModel.variant === 'string') model.variant = rawModel.variant.slice(0, 64);
+          if (rawModel.thinking && typeof rawModel.thinking.effort === 'string') {
+            model.thinking = { effort: rawModel.thinking.effort.slice(0, 32) };
+          }
+          patch.bunny_model = model;
+        }
+      }
       sendJson(response, 200, await writePrefs(dataDir, patch));
       return;
     }
@@ -653,6 +701,8 @@ export async function start(context) {
     server.listen(context.listen.port, context.listen.host, resolve);
   });
   context.logger.info('station.listening');
+  // 起来之后立刻留一份自检，排障时直接看文件，不用让人在窗口里复现。
+  writeSelfCheck().catch(() => {});
 
   let disposed = false;
   async function dispose() {

@@ -363,6 +363,21 @@ async function savePrefs(patch) {
   if (top().type === 'settings') load(top(), { silent: true });
 }
 
+/**
+ * 「交给 Bunny」的公共参数。
+ * remembered：上次跑通的那个模型 —— 直接从那开始，别每次都先撞一遍套餐限流。
+ * remember：这一轮跑通了就把它记下来。
+ */
+function askOptions() {
+  const saved = state.prefs.bunny_model;
+  return {
+    toast,
+    copy: copyText,
+    remembered: saved && typeof saved === 'object' && saved.providerId && saved.modelId ? saved : null,
+    remember: (model) => { savePrefs({ bunny_model: model }); },
+  };
+}
+
 /* ── 引用 / 定位 / 引导 ─────────────────────────── */
 /**
  * 把话放进对话输入框。
@@ -507,8 +522,7 @@ async function workspaceAsk(kind, target) {
   const text = workspaceAskText(kind, target);
   if (!text) return;
   await askBunny(text, {
-    toast,
-    copy: copyText,
+    ...askOptions(),
     onDone: () => { const entry = top(); if (entry && entry.type === 'settings') load(entry, { silent: true }); },
   });
 }
@@ -520,8 +534,7 @@ async function onboardAsk() {
   const direct = await stationSetup(dir);
   if (direct === true) return;
   await askBunny(`入驻 Bunny 空间站，工作空间目录是 ${dir}`, {
-    toast,
-    copy: copyText,
+    ...askOptions(),
     title: 'Bunny 正在入驻',
     onDone: () => { const entry = top(); if (entry && entry.type === 'onboard') load(entry); },
   });
