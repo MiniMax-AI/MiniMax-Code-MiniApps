@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "Outfit Coach",
+    "description": "Complete outfits by occasion for your height and weight, with a search keyword and shopping entries for every item.",
+    "credit": "[RoyDevCh](https://github.com/RoyDevCh)"
+  },
+  "zh-CN": {
+    "title": "穿搭教练",
+    "description": "按身高体重给成套穿搭推荐，每件单品带搜索关键词和购买入口。",
+    "credit": "[RoyDevCh](https://github.com/RoyDevCh)",
+    "readme": "README.zh-CN.md"
+  }
+}
