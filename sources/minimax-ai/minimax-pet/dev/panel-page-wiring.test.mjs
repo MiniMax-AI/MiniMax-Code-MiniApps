@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import vm from 'node:vm';
 import { createPanelNavigation } from '../miniapp/client/panel-navigation.mjs';
 import { taskStatus } from '../miniapp/client/compact-pet-view.mjs';
+import { activeUnreadCompletion } from '../miniapp/client/compact-task-state.mjs';
 import { renderMarkdown } from '../miniapp/client/markdown.mjs';
 import { localeFor, t, translate } from '../miniapp/client/i18n.mjs';
 
@@ -30,6 +31,7 @@ function harness(t, patch = {}) {
   const hostNavigation = { open: (target) => { opens.push(target); return patch.openResult ? patch.openResult(target) : Promise.resolve({ status: 'opened' }); } };
   const context = vm.createContext({
     app, els, document: doc, panelNavigation: nav, panelDetailId: null, disposed: false, taskStatus,
+    activeUnreadCompletion, liveProgress: null, reminders: { dismiss() {} },
     canOpenSession: patch.canOpenSession ?? true, hostNavigation, detailOpenToken: 0, detailOpenSessionId: null,
     activitySource: { selectSession: (id) => { selected.push(id); return pending.promise; } },
     openTaskPreview: (id) => compact.push(id),

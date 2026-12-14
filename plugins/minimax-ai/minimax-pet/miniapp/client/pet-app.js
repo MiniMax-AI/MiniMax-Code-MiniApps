@@ -384,14 +384,7 @@ async function initActivitySource() {
   disposers.push(() => askObserver.dispose());
   activitySource = createActivitySource({
     agent,
-    onSettled: (event) => {
-      liveProgress?.receive(event);
-      if (event.status === 'finished') {
-        const row = app.sessions.find((item) => item.sessionId === event.sessionId);
-        liveProgress?.complete({ sessionId: event.sessionId, turnId: event.turnId || row?.observedTurnId || `observed-${++completionSequence}`,
-          title: event.title || row?.title, text: typeof event.text === 'string' ? event.text : '', updatedAtMs: Date.now() });
-      }
-    },
+    onSettled: (event) => recordSettledTurn(event),
     pollingEnabled: !document.hidden,
     onChange(snapshot) {
       Object.assign(app, {
@@ -1001,7 +994,9 @@ function resetHoverJump() {
 
 function updateHoverJump() {
   const point = app.pointer;
+  // A question waiting for an answer keeps its pose, as it does against the pointer gaze.
   if (disposed || app.mode !== 'window' || !app.pet || !point || app.drag || app.menuOpen || document.hidden ||
+      player.state === 'waiting' ||
       reducedMotion.matches || !pointInRect(els.sprite.getBoundingClientRect(), point.x, point.y)) {
     resetHoverJump();
     return;
@@ -2303,6 +2298,7 @@ function renderDetail() {
   renderMarkdown(els.detailReply, reply);
   if (panelDetailId !== app.selectedSessionId) { els.detailReply.scrollTop = 0; panelDetailId = app.selectedSessionId; }
   renderDetailOpen(needsAnswer);
+  if (session && detail?.sessionId === session.sessionId) markPanelDetailRead(session, detail);
   els.detailNote.textContent = app.source === 'demo' ? t('tasks.demoNote')
     : app.availability !== 'ready' ? availabilityText()
       : app.detailLoading ? (detail ? t('tasks.replyUpdating') : t('tasks.replyLoading')) : !detail ? t('tasks.selectHint')
@@ -2322,12 +2318,26 @@ function renderDetailOpen(needsAnswer) {
   els.detailOpen.textContent = needsAnswer ? t('tasks.goAnswer') : t('tasks.open');
 }
 
+/** A Host detail confirms an unread completion only when it is newer than the turn before it. */
+function readsCompletion(unreadRow, detail) {
+  return Boolean(unreadRow) && (unreadRow.afterHostUpdatedAtMs == null || (detail.hostUpdatedAtMs ?? detail.updatedAtMs) > unreadRow.afterHostUpdatedAtMs);
+}
+
+function markPanelDetailRead(session, detail) {
+  if (app.mode === 'window' || document.hidden || app.availability !== 'ready' || panelNavigation?.getState().tab !== 'tasks' ||
+      app.detailLoading || app.detailError) return;
+  const unreadRow = activeUnreadCompletion(liveProgress?.unread.find((row) => row.sessionId === session.sessionId), session, detail);
+  if (!readsCompletion(unreadRow, detail)) return;
+  reminders.dismiss(session.sessionId);
+  liveProgress?.viewed(session.sessionId, unreadRow.turnId);
+}
+
 function initWorkbench() {
   petQuota = createPetQuota({ document, ring: els.quotaRing, button: els.quickQuota });
   // Persisted completions outside the latest 50 chats stay visible while the Host grants the read;
-  // a newer turn of the same chat, or any unverified connection, hides them like the bell list.
+  // a newer turn of the same chat, a muted chat or any unverified connection hides them like the bell list.
   liveProgress = createLiveProgress({ button: els.quickBell,
-    isVisibleSession: (id, row) => app.availability === 'ready' && Boolean(activeUnreadCompletion(row ?? { sessionId: id }, app.sessions.find((s) => s.sessionId === id))),
+    isVisibleSession: (id, row) => app.availability === 'ready' && !reminders.getState().mutedIds.includes(id) && Boolean(activeUnreadCompletion(row ?? { sessionId: id }, app.sessions.find((s) => s.sessionId === id))),
     onChange: () => {
       syncQuickbar();
       if (app.mode === 'window' && !document.hidden) {
@@ -2401,8 +2411,8 @@ function renderCompactView() {
       app.detail.updatedAtMs >= selected.updatedAtMs && workbenchView?.viewing(selected.sessionId)) {
     if (selected.liveCompleted) reminders.dismiss(selected.sessionId);
     // A persisted completion stays unread after a restart even though the live flag is gone.
-    const unreadRow = activeUnreadCompletion(unread.find((row) => row.sessionId === selected.sessionId), selected);
-    if (unreadRow) liveProgress?.viewed(selected.sessionId, unreadRow.turnId);
+    const unreadRow = activeUnreadCompletion(unread.find((row) => row.sessionId === selected.sessionId), selected, app.detail);
+    if (readsCompletion(unreadRow, app.detail)) liveProgress?.viewed(selected.sessionId, unreadRow.turnId);
   }
 }
 
@@ -2428,7 +2438,7 @@ function openTaskPreview(sessionId) {
   if (!sessionId.startsWith('pet:') && app.availability === 'ready') {
     if (row && activitySource) {
       task.waiting = !cached;
-      void callBridge(() => activitySource.selectSession(sessionId)).catch((error) => { task.error = errCode(error); })
+      void callBridge(() => activitySource.selectSession(sessionId)).catch((error) => { task.error = failureOf(error); })
         .finally(() => { task.waiting = false; if (notificationTask === task && app.workbenchOpen) renderCompactView(); });
     } else if (typeof agent?.session === 'function') {
       // Read the full reply too: the cached completion keeps only its first 6000 characters.
@@ -2436,9 +2446,9 @@ function openTaskPreview(sessionId) {
       void callBridge(() => agent.session(sessionId)).then((raw) => {
         // Validate like a listed read, so the card trusts the same narrow shape.
         if (!raw) task.error = 'session_not_found';
-        else try { task.detail = normalizeSession(raw, { detail: true }); } catch (error) { task.error = errCode(error); }
+        else try { task.detail = normalizeSession(raw, { detail: true }); } catch (error) { task.error = failureOf(error); }
       }, (error) => {
-        task.error = errCode(error);
+        task.error = failureOf(error);
         if (!isPermissionError(error)) return;
         // A revoked read hides every cached reply at once, before any pending refresh answers.
         notificationTask = null;
@@ -2449,6 +2459,25 @@ function openTaskPreview(sessionId) {
     }
   }
   void openWorkbench('detail');
+}
+
+// 3.1.20+ Hosts report upper-case codes; the activity source and the card compare lower case.
+const failureOf = (error) => String(errCode(error)).toLowerCase();
+
+function recordSettledTurn(event) {
+  liveProgress?.receive(event);
+  if (event.status !== 'finished') return;
+  const row = app.sessions.find((item) => item.sessionId === event.sessionId);
+  liveProgress?.complete({ sessionId: event.sessionId, turnId: event.turnId || row?.observedTurnId || `observed-${++completionSequence}`,
+    title: event.title || row?.title, text: typeof event.text === 'string' ? event.text : '', updatedAtMs: Date.now(),
+    // Only a Host record newer than this one can belong to the turn that just finished.
+    afterHostUpdatedAtMs: activitySource?.lastHostUpdatedAtMs(event.sessionId) ?? null });
+}
+
+function clearCompletedTasks() {
+  activitySource?.clearCompleted();
+  // The bell's completions are the same finished tasks; clearing one list clears both.
+  for (const row of [...(liveProgress?.unread ?? [])]) liveProgress?.viewed(row.sessionId, row.turnId);
 }
 
 function focusFullPanel(view) {
@@ -2698,7 +2727,7 @@ function bindPanel() {
   buildSegmented(els.scaleGroup, 'scale', SCALES, setScale);
   buildSegmented(els.languageGroup, 'language', LANGUAGE_OPTIONS, setLanguagePreference);
   listen(els.activityRetry, 'click', () => { void activitySource?.refresh(); });
-  listen(els.clearCompleted, 'click', () => { activitySource?.clearCompleted(); });
+  listen(els.clearCompleted, 'click', clearCompletedTasks);
   listen(els.popoutBtn, 'click', popOut);
   listen(els.detailOpen, 'click', openSelectedSession);
   listen(els.noticeInput, 'change', () => setNoticeTimeout(els.noticeInput.value));

@@ -1,39 +1,61 @@
 import { createHash } from 'node:crypto';
-import { access, readFile, readdir } from 'node:fs/promises';
+import { access, readFile, readdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative, sep } from 'node:path';
 
-// Same two account endpoints used by the Agent 额度看板 plugin.
-const MEMBERSHIP_URL = 'https://agent.minimax.cn/matrix/api/v1/commerce/get_membership_info';
-const QUOTA_URL = 'https://www.minimaxi.com/v1/api/openplatform/coding_plan/remains';
-const QUERY = {
-  device_platform: 'web', biz_id: '3', app_id: '3001', version_code: '22201', timezone_offset: '0',
-  sys_language: 'zh', lang: 'zh', device_id: '0', user_id: '0', client: 'desktop', region: 'cn', is_desktop: '1',
+// The account endpoints MiniMax Code's subscription quota uses, by the region of the signed-in account.
+const ENDPOINTS = {
+  cn: { membership: 'https://agent.minimax.cn/matrix/api/v1/commerce/get_membership_info',
+    quota: 'https://www.minimaxi.com/v1/api/openplatform/coding_plan/remains', lang: 'zh' },
+  en: { membership: 'https://agent.minimax.io/matrix/api/v1/commerce/get_membership_info',
+    quota: 'https://platform.minimax.io/v1/api/openplatform/coding_plan/remains', lang: 'en' },
 };
+const QUERY = { device_platform: 'web', biz_id: '3', app_id: '3001', version_code: '22201', timezone_offset: '0',
+  device_id: '0', user_id: '0', client: 'desktop', is_desktop: '1' };
 const number = (value) => typeof value === 'number' || typeof value === 'string' && value.trim() ? Number(value) : NaN;
 const tokenText = (value) => typeof value === 'string' ? value.trim() : '';
 const md5 = (value) => createHash('md5').update(value).digest('hex');
+const regionOf = (value) => value === 'en' || value === 'cn' ? value : null;
+const readJson = async (path) => JSON.parse(await readFile(path, 'utf8'));
 
+/**
+ * The signed-in account token and its region. MiniMax Code keeps one profile per region at
+ * `auth/<buildEnv>/<region>/mcode-public/auth.json`; the active Desktop session wins over the others.
+ */
 async function findAuth(root) {
-  const dirs = [join(root, 'auth')];
+  const runtime = await readJson(join(root, 'local-runtime.auth.json')).catch(() => null);
+  const activeToken = runtime?.version === 1 ? tokenText(runtime?.auth?.accessToken) : '';
+  const authRoot = join(root, 'auth');
+  const candidates = [];
+  const dirs = [authRoot];
   while (dirs.length) {
     const dir = dirs.pop();
     const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
     for (const entry of entries) {
       const path = join(dir, entry.name);
-      if (entry.isDirectory()) dirs.push(path);
+      // refresh/auth.json holds a token exchange in progress, not a signed-in profile.
+      if (entry.isDirectory() && entry.name !== 'refresh') dirs.push(path);
       if (!entry.isFile() || entry.name !== 'auth.json') continue;
       try {
-        const profile = JSON.parse(await readFile(path, 'utf8'));
+        const profile = await readJson(path);
+        const segments = relative(authRoot, dir).split(sep);
+        const state = await readJson(join(dir, 'auth-state.json')).catch(() => null);
+        const { mtimeMs } = await stat(path);
         for (const item of Object.values(profile.records ?? {})) {
           const token = tokenText(item?.accessToken);
           const expiry = number(item?.expiresAtMs);
-          if (token && (!Number.isFinite(expiry) || expiry > Date.now())) return token;
+          if (!token || Number.isFinite(expiry) && expiry <= Date.now()) continue;
+          const region = regionOf(profile.region) ?? regionOf(item?.region) ?? regionOf(state?.region)
+            ?? segments.map(regionOf).find(Boolean) ?? 'cn';
+          candidates.push({ token, region, active: Boolean(activeToken) && token === activeToken, prod: segments.includes('prod'), mtimeMs });
+          break;
         }
       } catch { /* A profile may be replaced during an account change. */ }
     }
   }
-  return '';
+  candidates.sort((a, b) => Number(b.active) - Number(a.active) || Number(b.prod) - Number(a.prod) || b.mtimeMs - a.mtimeMs);
+  const best = candidates[0];
+  return best ? { token: best.token, region: best.region } : { token: '', region: 'cn' };
 }
 
 async function readAccountToken() {
@@ -44,7 +66,7 @@ async function readAccountToken() {
     if (root !== homeData && !await access(join(root, 'v2', 'sqlite')).then(() => true, () => false)) continue;
     return findAuth(root);
   }
-  return '';
+  return { token: '', region: 'cn' };
 }
 
 export function quotaWindows(payload) {
@@ -69,14 +91,13 @@ export function quotaWindows(payload) {
 export function createMiniMaxQuota({ fetch: request = globalThis.fetch, readToken = readAccountToken } = {}) {
   let cache, pending;
   const controller = new AbortController();
-  async function fetchQuota() {
+  async function fetchQuota({ token, region }) {
     try {
-      const token = await readToken();
-      controller.signal.throwIfAborted();
       if (!token) return { status: 'signedOut', windows: [] };
+      const endpoint = ENDPOINTS[region];
       const now = Date.now(), second = Math.floor(now / 1000);
-      const url = new URL(MEMBERSHIP_URL);
-      url.search = new URLSearchParams({ ...QUERY, unix: String(now) }).toString();
+      const url = new URL(endpoint.membership);
+      url.search = new URLSearchParams({ ...QUERY, sys_language: endpoint.lang, lang: endpoint.lang, region, unix: String(now) }).toString();
       const body = JSON.stringify({ workspace_id: 0 });
       const auth = { Accept: 'application/json', Authorization: `Bearer ${token}` };
       const options = () => ({ redirect: 'error', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]) });
@@ -94,7 +115,7 @@ export function createMiniMaxQuota({ fetch: request = globalThis.fetch, readToke
       controller.signal.throwIfAborted();
       const groupId = tokenText(membership?.op_group_id ?? membership?.data?.op_group_id);
       if (!groupId) return { status: 'unavailable', windows: [] };
-      const quotaUrl = new URL(QUOTA_URL);
+      const quotaUrl = new URL(endpoint.quota);
       quotaUrl.search = new URLSearchParams({ business: 'Agent', device_platform: 'desktop' }).toString();
       const quotaResponse = await request(quotaUrl, { ...options(), headers: { ...auth, 'X-Group-Id': groupId } });
       if (!quotaResponse.ok) throw new Error('quota request failed');
@@ -105,17 +126,26 @@ export function createMiniMaxQuota({ fetch: request = globalThis.fetch, readToke
       return { status: 'error', windows: [] };
     }
   }
+  async function read() {
+    let account;
+    try {
+      const raw = await readToken();
+      // A plain token is a domestic account, as before regions were read.
+      account = typeof raw === 'string' ? { token: tokenText(raw), region: 'cn' } : { token: tokenText(raw?.token), region: regionOf(raw?.region) ?? 'cn' };
+    } catch { account = { token: '', region: 'cn' }; }
+    controller.signal.throwIfAborted();
+    // Cached quota belongs to one account: a switch of account or region reads again.
+    const key = account.token ? `${account.region}:${md5(account.token)}` : '';
+    if (cache?.key === key && cache.until > Date.now()) return cache.value;
+    let value = await fetchQuota(account);
+    if (value.status === 'error' && cache?.key === key && cache.value.windows.length) value = { ...cache.value, stale: true };
+    cache = { key, value, until: Date.now() + (value.status === 'error' || value.stale ? 12_000 : 55_000) };
+    return value;
+  }
 
   return {
     get() {
-      if (cache?.until > Date.now()) return Promise.resolve(cache.value);
-      pending ??= fetchQuota().then((value) => {
-        if (value.status === 'error' && cache?.value?.windows.length) {
-          value = { ...cache.value, stale: true };
-        }
-        cache = { value, until: Date.now() + (value.status === 'error' || value.stale ? 12_000 : 55_000) };
-        return value;
-      }).finally(() => { pending = undefined; });
+      pending ??= read().catch(() => ({ status: 'error', windows: [] })).finally(() => { pending = undefined; });
       return pending;
     },
     dispose() { controller.abort(); },

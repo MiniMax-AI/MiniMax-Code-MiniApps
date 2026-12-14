@@ -91,7 +91,8 @@ export function createLiveProgress({ button, onChange, isVisibleSession }) {
     },
     complete(row, viewed = false) {
       const progress = conversations.get(row.sessionId);
-      inbox.complete({ ...row, text: row.text || (progress ? joinText(progress.committed, progress.delta) : '') }, { viewed });
+      const text = row.text || (progress ? joinText(progress.committed, progress.delta) : '');
+      inbox.complete({ ...row, text, truncated: row.truncated === true || text.length > 6000 }, { viewed });
       schedule();
     },
     viewed(sessionId, turnId) { if (inbox.view(sessionId, turnId)) schedule(); },

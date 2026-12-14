@@ -32,3 +32,21 @@ test('unread survives restart and reading one turn never clears a later turn', a
   assert.deepEqual(after.rows.map((item) => item.sessionId), ['b']);
   assert.equal((await store.get()).find((item) => item.sessionId === 'a').text, '');
 });
+
+test('a completion keeps whether its text was cut and the Host time before its turn', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'pet-inbox-test-'));
+  t.after(() => rm(directory, { force: true, recursive: true }));
+  const long = { ...row('a', 'turn-b', 5), text: 'x'.repeat(6001), afterHostUpdatedAtMs: 100 };
+  const store = createCompletionStore(directory);
+  await store.apply({ action: 'complete', row: long });
+  await store.apply({ action: 'complete', row: { ...row('b', 'turn-b', 6), afterHostUpdatedAtMs: -1 } });
+  const restored = createCompletionInbox();
+  restored.restore(await createCompletionStore(directory).get());
+  const a = restored.rows.find((item) => item.sessionId === 'a');
+  assert.deepEqual([a.text.length, a.truncated, a.afterHostUpdatedAtMs], [6000, true, 100]);
+  assert.deepEqual([restored.rows.find((item) => item.sessionId === 'b').truncated, restored.rows.find((item) => item.sessionId === 'b').afterHostUpdatedAtMs], [false, null]);
+  assert.equal(restored.view('a', 'turn-b').truncated, true);
+  await store.apply({ action: 'view', sessionId: 'a', turnId: 'turn-b' });
+  const viewed = (await createCompletionStore(directory).get()).find((item) => item.sessionId === 'a');
+  assert.deepEqual([viewed.text, viewed.truncated, viewed.viewed], ['', false, true]);
+});

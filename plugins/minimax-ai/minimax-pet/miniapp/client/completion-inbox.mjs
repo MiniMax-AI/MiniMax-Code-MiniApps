@@ -3,8 +3,13 @@ export function completionRecord(raw) {
   if (typeof sessionId !== 'string' || !sessionId || sessionId.length > 256 ||
       typeof turnId !== 'string' || !turnId || turnId.length > 256 ||
       !Number.isSafeInteger(updatedAtMs) || updatedAtMs < 0) return null;
+  const rawText = typeof text === 'string' ? text : '';
   return { sessionId, turnId, title: typeof title === 'string' ? title.slice(0, 350) : '',
-    text: viewed !== true && typeof text === 'string' ? text.slice(0, 6000) : '', updatedAtMs, viewed: viewed === true };
+    text: viewed !== true ? rawText.slice(0, 6000) : '', updatedAtMs, viewed: viewed === true,
+    // Whether `text` is only the start of the reply, and the Host time last seen before this turn:
+    // a Host read is this turn's only when it is newer, and only then may it extend a cut text.
+    truncated: viewed !== true && (raw.truncated === true || rawText.length > 6000),
+    afterHostUpdatedAtMs: Number.isSafeInteger(raw.afterHostUpdatedAtMs) && raw.afterHostUpdatedAtMs >= 0 ? raw.afterHostUpdatedAtMs : null };
 }
 
 export function createCompletionInbox({ onChange } = {}) {
@@ -22,7 +27,7 @@ export function createCompletionInbox({ onChange } = {}) {
     view(sessionId, turnId) {
       const row = latest.get(sessionId);
       if (!row || row.viewed || turnId && row.turnId !== turnId) return undefined;
-      latest.set(sessionId, { ...row, text: '', viewed: true });
+      latest.set(sessionId, { ...row, text: '', truncated: false, viewed: true });
       onChange?.({ action: 'view', sessionId, turnId: row.turnId });
       return row;
     },

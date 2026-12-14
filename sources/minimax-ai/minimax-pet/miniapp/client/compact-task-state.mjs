@@ -79,8 +79,9 @@ export function buildTaskPreviewState({ task, completion, sessions, availability
   if (availability !== 'ready') return { availability, ...hidden, detailError: sessionsError || failure };
   const native = sessions.find((row) => row.sessionId === id);
   const hostDetail = appDetail?.sessionId === id ? appDetail : task.detail?.sessionId === id ? task.detail : null;
-  // A deleted or missing session has no cached reply left to show.
-  const saved = failure === 'session_not_found' ? null : activeUnreadCompletion(completion ?? task.completion, native, hostDetail);
+  // A deleted or missing session has no cached reply left to show (3.1.20+ Hosts use upper case).
+  const missing = typeof failure === 'string' && failure.toLowerCase() === 'session_not_found';
+  const saved = missing ? null : activeUnreadCompletion(completion ?? task.completion, native, hostDetail);
   const targetTurnId = saved ? saved.turnId : native?.observedTurnId;
   const progress = targetTurnId && observedProgress?.turnId !== targetTurnId ? null : observedProgress ?? null;
   const session = saved ? { ...saved, status: 'idle', liveCompleted: true } : native || hostDetail || task.row;
@@ -95,11 +96,19 @@ export function buildTaskPreviewState({ task, completion, sessions, availability
   const turnMatches = (!native?.observedTurnId || !readTurn || readTurn === native.observedTurnId) && (!saved?.turnId || !readTurn || readTurn === saved.turnId);
   const earlierRead = typeof native?.activityRevision === 'number' && typeof hostDetail?.activityRevision === 'number'
     && hostDetail.activityRevision < native.activityRevision;
-  const hostFresh = Boolean(hostDetail) && !earlierRead && turnMatches && Number.isFinite(hostTs) && hostTs >= minHostTs;
-  const host = hostFresh && hostStatus !== 'running' && !(running && progress) ? hostDetail : null;
-  // An idle fresh read confirms the turn; it also carries the reply the 6000-character cache truncated.
+  // A completion records the Host time last seen before its turn, which survives reconnects: only a
+  // newer idle read is that turn's, and a cut cached text must be the start of the reply it reads.
+  const afterTs = Number.isSafeInteger(saved?.afterHostUpdatedAtMs) ? saved.afterHostUpdatedAtMs : null;
+  const hostFresh = Boolean(hostDetail) && !earlierRead && turnMatches && Number.isFinite(hostTs) && hostTs >= minHostTs
+    && (afterTs === null || hostTs > afterTs);
+  const prefixOk = !saved?.truncated || !saved.text || typeof hostDetail?.lastAssistantText === 'string' && hostDetail.lastAssistantText.startsWith(saved.text);
+  const host = !hostFresh ? null : saved ? (hostStatus === 'idle' && prefixOk ? hostDetail : null)
+    : hostStatus !== 'running' && !(running && progress) ? hostDetail : null;
   const hostCurrent = Boolean(host) && hostStatus === 'idle';
   const fullReply = Boolean(host?.lastAssistantText) && (session?.status ?? 'idle') === 'idle' && hostCurrent;
+  // An untruncated cached reply is already the whole reply of its turn; a cut one grows to the Host's.
+  const reply = saved?.text ? (saved.truncated && fullReply && host.lastAssistantText.length > saved.text.length ? host.lastAssistantText : saved.text)
+    : fullReply ? host.lastAssistantText : progress?.text || host?.lastAssistantText || '';
   const loading = Boolean(task.waiting || selectedSessionId === id && detailLoading);
   const hostError = errorText(host);
   const status = !saved && (host?.status === 'error' || session?.status === 'error') ? 'error' : session?.status;
@@ -108,13 +117,14 @@ export function buildTaskPreviewState({ task, completion, sessions, availability
   const synthetic = id.startsWith('pet:') && !loading && !failure && Boolean(session);
   const detail = saved?.text || host || progress?.text || synthetic ? { ...session, sessionId: id, status,
     ...(!saved && hostError ? { error: hostError } : {}),
-    lastAssistantText: fullReply ? host.lastAssistantText : saved?.text || progress?.text || host?.lastAssistantText || '' } : null;
+    lastAssistantText: reply } : null;
   const reminderCompleted = Boolean(native?.liveCompleted && (!saved || !native.observedTurnId || native.observedTurnId === saved.turnId));
   // Reading acknowledges a completed turn the Host has confirmed (a list row or a read of it);
   // a running, failed or aborted turn, or an unverified off-list cache, is never read. A pending
   // read, or one rejected as stale, may still contradict the cache, so it waits for the next read.
   const completedView = Boolean(saved || reminderCompleted) && session?.status === 'idle' && Boolean(native || host);
-  const awaitingConfirm = loading || Boolean(hostDetail) && !host;
+  // With a known prior Host time, nothing short of a Host read of this turn confirms it.
+  const awaitingConfirm = loading || Boolean(hostDetail) && !host || afterTs !== null && !id.startsWith('pet:') && !host;
   return { availability, selectedSessionId: id, session, detail,
     detailLoading: loading, detailError: saved?.text ? null : failure,
     steps: progress?.steps, canOpenHost: !id.startsWith('pet:'),

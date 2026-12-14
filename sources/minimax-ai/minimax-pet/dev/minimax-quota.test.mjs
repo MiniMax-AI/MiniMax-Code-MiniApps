@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import { createMiniMaxQuota, quotaWindows } from '../miniapp/node/minimax-quota.mjs';
 
@@ -36,5 +39,70 @@ test('coalesces account reads and returns only tier and quota windows', async ()
     assert.equal(first.tier, 'Max');
     assert.deepEqual(calls, ['https://agent.minimax.cn', 'https://www.minimaxi.com']);
     assert.doesNotMatch(JSON.stringify(first), /fixture-token|private-group/);
+  } finally { quota.dispose(); }
+});
+
+async function account(t, files) {
+  const root = await mkdtemp(join(tmpdir(), 'pet-quota-'));
+  t.after(() => rm(root, { force: true, recursive: true }));
+  await mkdir(join(root, 'v2', 'sqlite'), { recursive: true });
+  for (const [path, value, mtime] of files) {
+    await mkdir(join(root, path, '..'), { recursive: true });
+    await writeFile(join(root, path), JSON.stringify(value));
+    if (mtime) await utimes(join(root, path), mtime, mtime);
+  }
+  return root;
+}
+const profile = (accessToken) => ({ records: { user: { accessToken, expiresAtMs: Date.now() + 60_000 } } });
+
+async function requestsFor(t, root) {
+  const previous = process.env.MINIS_MAX_DATA_DIR;
+  process.env.MINIS_MAX_DATA_DIR = root;
+  t.after(() => { if (previous === undefined) delete process.env.MINIS_MAX_DATA_DIR; else process.env.MINIS_MAX_DATA_DIR = previous; });
+  const calls = [];
+  const quota = createMiniMaxQuota({ fetch: async (url, options) => {
+    calls.push({ url, token: options.headers.Authorization });
+    return { ok: true, json: async () => calls.length === 1 ? { op_group_id: 'g' } : { model_remains: [model] } };
+  } });
+  try { assert.equal((await quota.get()).status, 'ok'); } finally { quota.dispose(); }
+  const [membership, remains] = calls;
+  return { token: membership.token, membership: membership.url.origin, quota: remains.url.origin,
+    region: membership.url.searchParams.get('region'), lang: membership.url.searchParams.get('lang'), sys: membership.url.searchParams.get('sys_language') };
+}
+
+test('the overseas account queries agent.minimax.io and platform.minimax.io; refresh files are ignored', async (t) => {
+  const root = await account(t, [['auth/prod/en/mcode-public/auth.json', profile('en-token')], ['auth/prod/en/mcode-public/refresh/auth.json', profile('refresh-token')]]);
+  assert.deepEqual(await requestsFor(t, root), { token: 'Bearer en-token', membership: 'https://agent.minimax.io',
+    quota: 'https://platform.minimax.io', region: 'en', lang: 'en', sys: 'en' });
+});
+
+test('the domestic account queries agent.minimax.cn and www.minimaxi.com', async (t) => {
+  const root = await account(t, [['auth/prod/cn/mcode-public/auth.json', profile('cn-token')]]);
+  assert.deepEqual(await requestsFor(t, root), { token: 'Bearer cn-token', membership: 'https://agent.minimax.cn',
+    quota: 'https://www.minimaxi.com', region: 'cn', lang: 'zh', sys: 'zh' });
+});
+
+test('with both regions signed in, the active Desktop session decides, then the newest profile', async (t) => {
+  const old = new Date(Date.now() - 60_000), recent = new Date();
+  const both = [['auth/prod/en/mcode-public/auth.json', profile('en-token'), old], ['auth/prod/cn/mcode-public/auth.json', profile('cn-token'), recent]];
+  const active = await account(t, [...both, ['local-runtime.auth.json', { version: 1, auth: { accessToken: 'en-token' } }]]);
+  assert.equal((await requestsFor(t, active)).region, 'en');
+  const newest = await account(t, both);
+  assert.equal((await requestsFor(t, newest)).region, 'cn');
+  const marked = await account(t, [['auth/a/auth.json', { ...profile('state-token') }], ['auth/a/auth-state.json', { region: 'en' }]]);
+  assert.equal((await requestsFor(t, marked)).region, 'en');
+});
+
+test('switching account never serves the previous account cached quota', async (t) => {
+  let token = 'first', calls = 0;
+  const quota = createMiniMaxQuota({ readToken: async () => token === 'first' ? 'first' : { token, region: 'en' },
+    fetch: async (url) => { calls++; return { ok: true, json: async () => url.pathname.includes('membership') ? { op_group_id: 'g', token_plan_tier: token } : { model_remains: [model] } }; } });
+  try {
+    assert.equal((await quota.get()).tier, 'first');
+    assert.equal((await quota.get()).tier, 'first');
+    assert.equal(calls, 2);
+    token = 'second';
+    assert.equal((await quota.get()).tier, 'second');
+    assert.equal(calls, 4);
   } finally { quota.dispose(); }
 });

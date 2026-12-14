@@ -55,6 +55,10 @@ export function createActivitySource({ agent, onChange, onSettled, refreshCatalo
   let desiredId = null;
   let rows = new Map();
   const activity = new Map();
+  // The newest Host timestamp seen per session. It outlives a reconnect, which forgets every
+  // observed turn, so a completion can still tell a Host record of its own turn from an older one.
+  const knownHostUpdatedAtMs = new Map();
+  const noteHostUpdatedAtMs = (id, updatedAtMs) => knownHostUpdatedAtMs.set(id, Math.max(knownHostUpdatedAtMs.get(id) ?? 0, updatedAtMs));
   const removedAt = new Map();
   let snapshotIds = new Set();
   let state = { availability: 'connecting', sessions: [], originSession: null, selectedSessionId: null, detail: null, detailLoading: false, detailError: null, detailErrorSessionId: null, error: null };
@@ -64,7 +68,7 @@ export function createActivitySource({ agent, onChange, onSettled, refreshCatalo
   const order = (a, b) => b.updatedAtMs - a.updatedAtMs || eventSequence(b.sessionId) - eventSequence(a.sessionId) || a.sessionId.localeCompare(b.sessionId);
 
   function meta(id) {
-    if (!activity.has(id)) activity.set(id, { revision: 0, eventSequence: 0, turnId: null, outcome: null, retiredTurns: [], retainOutsideList: false, minHostUpdatedAtMs: 0 });
+    if (!activity.has(id)) activity.set(id, { revision: 0, eventSequence: 0, turnId: null, outcome: null, retiredTurns: [], retainOutsideList: false, minHostUpdatedAtMs: knownHostUpdatedAtMs.get(id) ?? 0 });
     return activity.get(id);
   }
   function withIdentity(row) {
@@ -115,6 +119,7 @@ export function createActivitySource({ agent, onChange, onSettled, refreshCatalo
     if (!current(epoch)) return;
     advanceGeneration();
     cancelObserver();
+    if (isPermissionError(error)) knownHostUpdatedAtMs.clear();
     clear(isPermissionError(error) ? 'not_permitted' : 'unavailable', codeOf(error));
   }
   function removeRow(id) { rows.delete(id); activity.delete(id); }
@@ -125,6 +130,7 @@ export function createActivitySource({ agent, onChange, onSettled, refreshCatalo
     if (previous && (previous.status !== row.status || previous.liveCompleted !== liveCompleted)) value.revision++;
     // A listed or directly read row carries the Host's own timestamp; later Host reads are never older.
     value.minHostUpdatedAtMs = Math.max(value.minHostUpdatedAtMs, row.updatedAtMs);
+    noteHostUpdatedAtMs(row.sessionId, row.updatedAtMs);
     return { ...row, liveCompleted, hostUpdatedAtMs: row.updatedAtMs };
   }
   async function readDetail(epoch = generation) {
@@ -150,6 +156,7 @@ export function createActivitySource({ agent, onChange, onSettled, refreshCatalo
       const value = meta(id);
       if (value.revision !== activityRevision) { void readDetail(epoch); return; }
       value.minHostUpdatedAtMs = Math.max(value.minHostUpdatedAtMs, detail.updatedAtMs);
+      noteHostUpdatedAtMs(id, detail.updatedAtMs);
       emit({ detail: { ...detail, hostStatus: detail.status, hostUpdatedAtMs: detail.updatedAtMs, minHostUpdatedAtMs: value.minHostUpdatedAtMs, observedTurnId, activityRevision,
         title: row.title, status: row.status, updatedAtMs: row.updatedAtMs }, detailLoading: false, detailError: null, detailErrorSessionId: null });
     } catch (error) {
@@ -337,6 +344,7 @@ export function createActivitySource({ agent, onChange, onSettled, refreshCatalo
       if (started && enabled) void refresh();
     },
     refresh,
+    lastHostUpdatedAtMs: (id) => knownHostUpdatedAtMs.get(id) ?? null,
     /** A read the page made directly was refused: drop everything now, before any refresh answers. */
     revoke(error = { code: 'permission_denied' }) { if (!disposed) fail(error, generation); },
     selectSession(id) {
@@ -367,6 +375,6 @@ export function createActivitySource({ agent, onChange, onSettled, refreshCatalo
         if (reread) void readDetail();
       }
     },
-    dispose() { if (disposed) return; disposed = true; advanceGeneration(); detailSequence++; clearInterval(timer); cancelObserver(); rows.clear(); activity.clear(); removedAt.clear(); snapshotIds.clear(); },
+    dispose() { if (disposed) return; disposed = true; advanceGeneration(); detailSequence++; clearInterval(timer); cancelObserver(); rows.clear(); activity.clear(); removedAt.clear(); snapshotIds.clear(); knownHostUpdatedAtMs.clear(); },
   };
 }

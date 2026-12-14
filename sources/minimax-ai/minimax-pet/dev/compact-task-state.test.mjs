@@ -198,7 +198,7 @@ test('an empty cached completion never claims the reply is empty after a failed 
 
 test('a loaded full Host reply overrides the truncated saved completion', () => {
   const full = `${'x'.repeat(6500)}\n<deliver-assets>\n- report.md\n</deliver-assets>`;
-  const saved = { ...staleA('a'), turnId: 'turn-b', text: full.slice(0, 6000), updatedAtMs: 2000 };
+  const saved = { ...staleA('a'), turnId: 'turn-b', text: full.slice(0, 6000), truncated: true, updatedAtMs: 2000 };
   // The Host persisted the same idle turn a moment after the client recorded it.
   const native = row('a', 'idle', { liveCompleted: true, updatedAtMs: 2003 });
   const task = { sessionId: 'a', completion: saved };
@@ -249,6 +249,11 @@ const previewWiring = (() => {
   assert.ok(start >= 0 && end > start, 'missing compact preview wiring');
   return petApp.slice(start, end);
 })();
+const panelRead = (() => {
+  const start = petApp.indexOf('/** A Host detail confirms an unread completion'), end = petApp.indexOf('function initWorkbench()', start);
+  assert.ok(start >= 0 && end > start, 'missing panel read wiring');
+  return petApp.slice(start, end);
+})();
 const visibleRule = /isVisibleSession: ([^\n]*?),\n\s*onChange:/u.exec(petApp)?.[1];
 assert.ok(visibleRule, 'missing the unread visibility rule');
 const settle = () => new Promise((resolve) => setImmediate(resolve));
@@ -260,7 +265,7 @@ const record = (id, turnId, text) => ({ sessionId: id, turnId, title: `Task ${id
 async function wiring(t, { sessions = [], records = [], session }) {
   const dom = new JSDOM('<!doctype html><button id="bell"><span class="desk-bell-badge"></span></button><div id="compact"></div>');
   const doc = dom.window.document;
-  const posts = [], dismissed = [], streams = [];
+  const posts = [], dismissed = [], streams = [], muted = new Set();
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (url, options = {}) => {
     if (options.method === 'POST') posts.push(JSON.parse(options.body));
@@ -277,13 +282,15 @@ async function wiring(t, { sessions = [], records = [], session }) {
   const app = { availability: 'connecting', sessionsError: null, sessions: [], selectedSessionId: null, detail: null,
     detailLoading: false, detailError: null, detailErrorSessionId: null, workbenchOpen: true, originSession: null };
   const context = vm.createContext({ app, agent, notificationTask: null, bellView: '', notificationPreviews: null,
-    reminders: { getState: () => ({ items: [] }), dismiss: (id) => dismissed.push(id) },
+    reminders: { getState: () => ({ items: [], mutedIds: [...muted] }), dismiss: (id) => dismissed.push(id) }, completionSequence: 0,
     callBridge: (run) => { try { return Promise.resolve(run()); } catch (error) { return Promise.reject(error); } },
     errCode: (error) => error?.code || error?.message || 'unknown_error',
     mergeCompactTaskLists, deriveSessionProjects, buildTaskPreviewState, activeUnreadCompletion,
     isPermissionError: activity.isPermissionError, normalizeSession });
   vm.runInContext(`${previewWiring}
-    globalThis.api = { renderCompactView, openTaskPreview, visible: ${visibleRule}, task: () => notificationTask };`, context);
+${panelRead}
+    globalThis.api = { renderCompactView, openTaskPreview, recordSettledTurn, clearCompletedTasks, markPanelDetailRead,
+      visible: ${visibleRule}, task: () => notificationTask };`, context);
   const { api } = context;
   const bell = doc.getElementById('bell');
   const progress = createLiveProgress({ button: bell, isVisibleSession: (id, row) => api.visible(id, row) });
@@ -291,10 +298,7 @@ async function wiring(t, { sessions = [], records = [], session }) {
   context.workbenchView = createCompactPetView({ container: doc.getElementById('compact'), onClose() {} });
   context.openWorkbench = async (view) => { context.workbenchView.open(view); api.renderCompactView(); };
   context.activitySource = createActivitySource({ agent, pollIntervalMs: 0, now: () => 2000, makeRequestId: () => `observer-${++serial}`,
-    onSettled(event) {
-      progress.receive(event);
-      if (event.status === 'finished') progress.complete({ sessionId: event.sessionId, turnId: event.turnId, title: '', text: event.text || '', updatedAtMs: 3000 });
-    },
+    onSettled: (event) => api.recordSettledTurn(event),
     onChange(snapshot) {
       Object.assign(app, { availability: snapshot.availability, sessionsError: snapshot.error, sessions: snapshot.sessions,
         selectedSessionId: snapshot.selectedSessionId, detail: snapshot.detail, detailLoading: snapshot.detailLoading, detailError: snapshot.detailError,
@@ -308,7 +312,7 @@ async function wiring(t, { sessions = [], records = [], session }) {
   await flush();
   await context.activitySource.start(); await flush();
   const show = () => { api.renderCompactView(); progress.update(false, true); };
-  return { app, api, context, progress, posts, dismissed, streams, bell, show,
+  return { app, api, context, progress, posts, dismissed, streams, bell, show, muted,
     setList: (next) => { list = next; },
     emit: (event) => streams.at(-1).options.onEvent(event),
     viewed: async () => { await flush(); return posts.filter((change) => change.action === 'view'); },
@@ -434,7 +438,7 @@ domTest('C2: a stale Host read after turn B finishes never shows turn A or marks
     reply = { status: 'idle', updatedAtMs: 105, lastAssistantText: 'Short B full text' };
     listedAt = 105;
     await h.context.activitySource.refresh(); await flush(); h.show();
-    assert.equal(h.text(), 'Short B full text');
+    assert.equal(h.text(), cached || 'Short B full text', 'a complete cached reply is never replaced');
     assert.deepEqual(await h.viewed(), [{ action: 'view', sessionId: 'a', turnId: 'turn-B' }], cached || 'empty');
   }
 });
@@ -458,4 +462,89 @@ domTest('I2: a deleted task reports session_not_found instead of loading or its 
 test('a synthetic pet task without a Host read shows an empty reply, not loading', () => {
   const state = preview({ task: { sessionId: 'pet:demo', row: { sessionId: 'pet:demo', title: 'Demo', status: 'idle', updatedAtMs: 1 } } });
   assert.deepEqual([state.detail?.lastAssistantText, state.detailLoading, state.canOpenHost], ['', false, false]);
+});
+
+domTest('C2: after a reconnect, a stale Host list and read never show turn A or mark turn B read', async (t) => {
+  for (const cached of ['Short B', '']) {
+    let reply = { status: 'idle', updatedAtMs: 100, lastAssistantText: 'Reply A' };
+    let listedAt = 100;
+    const h = await wiring(t, { session: async (id) => ({ ...listed(id), ...reply }) });
+    h.setList(async () => ({ sessions: [{ ...listed('a'), updatedAtMs: listedAt }] }));
+    await h.context.activitySource.refresh(); await flush();
+    h.emit({ type: 'turn.started', sessionId: 'a', turnId: 'turn-B' });
+    h.emit({ type: 'turn.finished', sessionId: 'a', turnId: 'turn-B', status: 'finished', text: cached });
+    assert.equal(h.progress.unread[0].afterHostUpdatedAtMs, 100);
+    // The observer drops and reconnects; the Host list and read still lag at turn A.
+    h.streams.at(-1).end.resolve(); await flush();
+    await h.context.activitySource.refresh(); await flush();
+    assert.equal(h.app.availability, 'ready');
+    h.api.openTaskPreview('a'); await flush(); h.show();
+    const label = cached || 'empty';
+    assert.equal(h.text().includes('Reply A'), false, `${label}: turn A reply hidden`);
+    if (cached) assert.equal(h.text(), cached);
+    assert.deepEqual(await h.viewed(), [], `${label}: turn B is not read on a stale Host answer`);
+    reply = { status: 'idle', updatedAtMs: 105, lastAssistantText: 'Short B full text' };
+    listedAt = 105;
+    await h.context.activitySource.refresh(); await flush(); h.show();
+    assert.equal(h.text(), cached || 'Short B full text');
+    assert.deepEqual(await h.viewed(), [{ action: 'view', sessionId: 'a', turnId: 'turn-B' }], label);
+  }
+});
+
+test('a truncated cached reply upgrades only to a newer Host reply it is the start of', () => {
+  const full = 'y'.repeat(8000);
+  const saved = { ...staleA('a'), turnId: 'turn-b', text: full.slice(0, 6000), truncated: true, afterHostUpdatedAtMs: 100 };
+  const sessions = [row('a', 'idle', { observedTurnId: 'turn-b', liveCompleted: true, updatedAtMs: 100 })];
+  const read = (patch) => preview({ task: { sessionId: 'a', completion: saved }, sessions, selectedSessionId: 'a',
+    appDetail: { sessionId: 'a', status: 'idle', hostStatus: 'idle', observedTurnId: 'turn-b', ...patch } });
+  const upgraded = read({ updatedAtMs: 105, lastAssistantText: full });
+  assert.deepEqual([upgraded.detail.lastAssistantText.length, upgraded.readable], [8000, true]);
+  const other = read({ updatedAtMs: 105, lastAssistantText: `z${full}` });
+  assert.deepEqual([other.detail.lastAssistantText === saved.text, other.readable], [true, false], 'another reply is not this turn');
+  const stale = read({ updatedAtMs: 100, lastAssistantText: full });
+  assert.deepEqual([stale.detail.lastAssistantText === saved.text, stale.readable], [true, false], 'not newer than the turn before it');
+  const complete = preview({ task: { sessionId: 'a', completion: { ...saved, text: 'Short B', truncated: false } }, sessions, selectedSessionId: 'a',
+    appDetail: { sessionId: 'a', status: 'idle', hostStatus: 'idle', observedTurnId: 'turn-b', updatedAtMs: 105, lastAssistantText: 'Short B and more' } });
+  assert.deepEqual([complete.detail.lastAssistantText, complete.readable], ['Short B', true]);
+});
+
+test('an upper-case SESSION_NOT_FOUND drops the cached reply like the lower-case code', () => {
+  const state = preview({ task: { sessionId: 'x', completion: staleA('x'), error: 'SESSION_NOT_FOUND' } });
+  assert.deepEqual([state.detail, state.detailError, state.readable], [null, 'SESSION_NOT_FOUND', false]);
+});
+
+domTest('reopening a deleted off-list task on a 3.1.20+ Host shows session_not_found, not its cache', async (t) => {
+  const h = await wiring(t, { records: [record('x', 'turn-A', 'cached reply')],
+    session: async () => { throw { code: 'SESSION_NOT_FOUND', message: 'session_not_found' }; } });
+  h.api.openTaskPreview('x'); await flush(); h.show();
+  assert.equal(h.text(), translate('desk.replyFailed', { code: 'session_not_found' }));
+  assert.deepEqual(await h.viewed(), []);
+});
+
+domTest('muting a task hides its unread completion from the badge', async (t) => {
+  const h = await wiring(t, { sessions: [listed('a')], records: [record('a', 'turn-A', 'Reply A')], session: async (id) => listed(id) });
+  h.show();
+  assert.equal(h.progress.unread.length, 1);
+  h.muted.add('a'); h.show();
+  assert.deepEqual([h.progress.unread.length, h.bell.hidden], [0, true]);
+});
+
+domTest('clearing completed tasks also reads their unread completions', async (t) => {
+  const h = await wiring(t, { sessions: [listed('a'), listed('b')], records: [record('a', 'turn-A', 'Reply A'), record('b', 'turn-B', 'Reply B')],
+    session: async (id) => listed(id) });
+  h.api.clearCompletedTasks();
+  assert.deepEqual((await h.viewed()).map((change) => change.sessionId).sort(), ['a', 'b']);
+  assert.equal(h.progress.unread.length, 0);
+});
+
+domTest('the panel reads an unread completion only from a Host detail newer than the turn before it', async (t) => {
+  const h = await wiring(t, { sessions: [listed('a')], records: [{ ...record('a', 'turn-B', 'Reply B'), afterHostUpdatedAtMs: 1000 }],
+    session: async (id) => listed(id) });
+  Object.assign(h.context, { document: { hidden: false }, panelNavigation: { getState: () => ({ tab: 'tasks' }) } });
+  Object.assign(h.app, { mode: 'panel' });
+  const session = h.app.sessions[0];
+  h.api.markPanelDetailRead(session, { sessionId: 'a', status: 'idle', updatedAtMs: 1000, lastAssistantText: 'Reply A' });
+  assert.deepEqual([await h.viewed(), h.dismissed], [[], []]);
+  h.api.markPanelDetailRead(session, { sessionId: 'a', status: 'idle', updatedAtMs: 1001, lastAssistantText: 'Reply B' });
+  assert.deepEqual([await h.viewed(), h.dismissed], [[{ action: 'view', sessionId: 'a', turnId: 'turn-B' }], ['a']]);
 });
