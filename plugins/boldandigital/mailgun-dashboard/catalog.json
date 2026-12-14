@@ -1,0 +1,12 @@
+{
+  "en": {
+    "title": "Mailgun Dashboard",
+    "description": "Delivery stats, DNS health and recent events for your Mailgun sending domains.",
+    "credit": "[boldandigital](https://github.com/boldandigital)"
+  },
+  "zh-CN": {
+    "title": "Mailgun 数据面板",
+    "description": "查看 Mailgun 发信域名的投递统计、DNS 健康状态和近期事件。",
+    "credit": "[boldandigital](https://github.com/boldandigital)"
+  }
+}
