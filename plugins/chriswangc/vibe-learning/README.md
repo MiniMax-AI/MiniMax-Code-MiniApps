@@ -84,12 +84,15 @@ bundled browser libraries (`marked`, `DOMPurify`, `KaTeX`) keep their own licens
   all slides and quiz answers read-only), the export menu, the printed copy with stepped diagrams
   expanded, the exported HTML opened on its own with the service-backed controls hidden,
   634/1280/1920/2560 px widths, and the data surviving a runtime restart.
-- Course acceptance note: syllabus generation, lesson generation and written short-answer grading
-  were exercised against the Node service with a stub Agent (the 4–8 lesson, 3–6 slide and quiz
-  rules, busy/error/retry states, regeneration clearing prepared lessons, score weighting
-  yes/part/no); in the live runtime those three Agent turns depend on the Host's `agent:run`
-  permission prompt, which no one answered during this acceptance, so the live Agent round trip
-  for them is left to the first approved use.
+- Course acceptance note: in the live runtime with the real Agent, a course request was recognised
+  as a course by the opening turn and produced an 8-lesson syllabus; opening a lesson prepared it
+  on demand (6 slides, 4 with SVG diagrams, a 4-question quiz with single, multiple-choice and
+  short-answer questions); a written short answer was graded by the Agent with feedback next to
+  the student's answer (score 4/4) and marked the lesson as learned; switching a single-topic
+  project to **Course** produced an 8-lesson syllabus through the separate curriculum turn. The
+  busy, failure and retry states, regenerating a syllabus and clearing prepared lessons, and the
+  yes/part/no score weighting were exercised against the Node service in the browser with a stub
+  Agent.
 - Not verified: the Agent-driven questionnaire path (the Mini App skips such a questionnaire so a
   turn cannot hang), the retell flow, and a live tool-approval round trip — this Host's permission
   mode approves tools on its own, so no request was raised during the session. The approval card's
