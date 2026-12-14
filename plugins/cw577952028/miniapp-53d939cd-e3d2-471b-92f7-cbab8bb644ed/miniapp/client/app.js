@@ -621,7 +621,7 @@ function renderVersions() {
   const diff = state.method.versionDiff;
   if (!diff) return [section('版本对照', null, h('div', { class: 'empty-state', text: '暂无版本对照数据。' }))];
   const base = diff.base || diff;
-  const patch = diff.patch;
+  const patches = diff.patches || (diff.patch ? [diff.patch] : []);
   const nodes = [];
   nodes.push(section('版本对照', '当前版本与上一版的关系', h('div', {}, [
     h('dl', { class: 'meta-list' }, [
@@ -631,7 +631,7 @@ function renderVersions() {
     h('p', { class: 'paragraph-list', style: 'margin-top:12px', text: base.summary }),
     h('p', { class: 'inline-note', style: 'margin-top:6px', text: base.stats })
   ])));
-  if (patch) {
+  for (const patch of patches) {
     nodes.push(section(patch.title, patch.why, h('div', {}, [
       h('div', { class: 'grid-2' }, patch.items.map((item) => h('div', { class: 'finding' }, [
         h('h3', { class: 'finding-title', text: item.where }),
@@ -652,7 +652,7 @@ function renderVersions() {
   nodes.push(section('未采纳 / 有意保留', null, h('ul', { class: 'paragraph-list' }, base.notAdopted.map((t) => h('li', { text: t })))));
   nodes.push(section('边界检查', 'V6.2 与 V6.3 未触碰的红线。', h('div', {}, [
     h('p', { class: 'paragraph-list', text: base.boundaryCheck }),
-    patch ? h('p', { class: 'paragraph-list', style: 'margin-top:8px', text: patch.boundary }) : null
+    ...patches.map((patch) => h('p', { class: 'paragraph-list', style: 'margin-top:8px', text: patch.version + ' 边界：' + patch.boundary }))
   ])));
   return nodes;
 }
