@@ -128,7 +128,7 @@ test('the card never resizes the window, and the fixed height always fits it', a
   }
 });
 
-function dragHarness({ nativeStarted = true, windows = true } = {}) {
+function dragHarness({ nativeStarted = true, windows = true, hostUpdate = true } = {}) {
   const commands = [], directions = [], states = [], panels = [], errors = [], moves = [];
   const app = { mode: 'window', workbenchOpen: true, pet: {}, winPos: { x: -65, y: 178 } };
   const context = vm.createContext({
@@ -138,11 +138,11 @@ function dragHarness({ nativeStarted = true, windows = true } = {}) {
     els: { sprite: { setPointerCapture() {}, hasPointerCapture: () => false, classList: { add() {}, remove() {} } } },
     win: {
       getState: async () => ({ mode: 'window', window: app.winPos }),
-      update: async (patch) => {
-        assert.equal(windows, false, 'native dragging must not write Host geometry');
+      ...hostUpdate ? { update: async (patch) => {
+        assert.equal(windows && nativeStarted, false, 'active native dragging must not write Host geometry');
         moves.push({ ...patch });
         return { mode: 'window', window: patch };
-      },
+      } } : {},
     },
     requestDesktopDrag: async (action, offset) => {
       commands.push(offset ? { action, ...offset } : { action });
@@ -212,11 +212,34 @@ test('clicking the sprite opens chat without starting a native drag', () => {
   assert.deepEqual(h.panels, ['chat']);
 });
 
-test('failed native drag startup is reported during the gesture', async () => {
+test('failed native drag startup is reported during the gesture when Host geometry is unavailable', async () => {
+  for (const options of [{ hostUpdate: false }, { winPos: null }]) {
+    const h = dragHarness({ nativeStarted: false, hostUpdate: options.hostUpdate ?? true });
+    if ('winPos' in options) h.app.winPos = options.winPos;
+    h.move(35, 18);
+    await Promise.resolve(); await Promise.resolve();
+    assert.deepEqual(h.errors, ['mode.positionFailed'], JSON.stringify(options));
+    assert.deepEqual(h.moves, [], JSON.stringify(options));
+  }
+});
+
+test('failed native drag startup on Windows falls back to Host window.update geometry', async () => {
   const h = dragHarness({ nativeStarted: false });
   h.move(35, 18);
-  await Promise.resolve();
-  assert.deepEqual(h.errors, ['mode.positionFailed']);
+  h.move(40, 20);
+  await Promise.resolve(); await Promise.resolve();
+  assert.deepEqual(h.errors, []);
+  assert.equal(h.app.nativeDragFallback, true);
+  assert.deepEqual(h.moves, [{ x: -25, y: 198, width: 400, height: 578 }], 'the latest pointer offset moves the window at once');
+  await h.app.dragMove;
+  assert.deepEqual(h.app.winPos, { x: -25, y: 198 });
+  // The pointer is window-relative: after the move it is (10, 10) away from where it grabbed.
+  h.move(10, 10);
+  h.release(10, 10);
+  await h.app.dragMove;
+  assert.deepEqual(h.moves.at(-1), { x: -15, y: 208, width: 400, height: 578 });
+  assert.deepEqual(h.commands, [{ action: 'drag', dx: 35, dy: 18 }], 'the native helper is not asked again');
+  assert.deepEqual(h.errors, []);
 });
 
 test('non-Windows drag uses confirmed Host geometry and sends no native commands', async () => {

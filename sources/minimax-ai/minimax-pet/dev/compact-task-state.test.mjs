@@ -45,6 +45,18 @@ test('deriveSessionProjects groups the default workspace and project paths in re
   assert.deepEqual([...bySession], [['s1', '/work/alpha'], ['s2', 'default'], ['s3', '/work/beta/'], ['s4', '/work/alpha'], ['s5', 'default'], ['s6', 'C:\\repos\\gamma']]);
   assert.deepEqual([...firstSession], [['/work/alpha', 's1'], ['default', 's2'], ['/work/beta/', 's3'], ['C:\\repos\\gamma', 's6']]);
   assert.deepEqual(deriveSessionProjects([]), { projects: [], bySession: new Map(), firstSession: new Map() });
+  assert.deepEqual(deriveSessionProjects([], { fallbackDefault: true }).projects, [{ id: 'default', path: '', name: '' }],
+    'with no history the default workspace is still a project');
+  assert.deepEqual(deriveSessionProjects(sessions, { fallbackDefault: true }).projects, projects);
+});
+
+test('a live question stays in the top three recent tasks ahead of unread completions', () => {
+  const sessions = ['c1', 'c2', 'c3'].map((id) => row(id, 'idle', { observedTurnId: 'turn-a' })).concat(row('ask', 'running'), row('err', 'error'));
+  const reminderItems = [{ ...sessions[4], displayStatus: 'error' }, { ...sessions[3], displayStatus: 'running', needsAnswer: true }];
+  const { recent } = mergeCompactTaskLists({ sessions, unread: ['c1', 'c2', 'c3'].map(staleA), reminderItems, previews: { ask: 'question' } });
+  assert.deepEqual(recent.slice(0, 3).map((item) => item.sessionId), ['ask', 'c1', 'c2']);
+  assert.equal(recent[0].previewText, 'question');
+  assert.deepEqual(recent.map((item) => item.sessionId), ['ask', 'c1', 'c2', 'c3', 'err']);
 });
 
 test('activeUnreadCompletion keeps only completions of the idle turn they belong to', () => {
@@ -235,6 +247,16 @@ test('a failed detail read without cached text is neither shown nor readable', (
   assert.equal(stale.readable, false);
 });
 
+test('a failed read never acknowledges a cached reply, even without a known prior Host time', () => {
+  const task = { sessionId: 'a', completion: { ...staleA('a'), afterHostUpdatedAtMs: null } };
+  const sessions = [row('a', 'idle', { observedTurnId: 'turn-a', liveCompleted: true })];
+  for (const failure of [{ detailError: 'read_failed', selectedSessionId: 'a' }, { task: { ...task, error: 'read_failed' } }]) {
+    const state = preview({ task, sessions, ...failure });
+    assert.deepEqual([state.detail?.lastAssistantText, state.readable], ['old reply A', false], JSON.stringify(failure));
+  }
+  assert.equal(preview({ task, sessions }).readable, true, 'with no failure the confirmed idle row still reads it');
+});
+
 test('expanded notices never split a 248px stack into crushed columns', () => {
   assert.equal(expandedNoticeColumns({ count: 25, availableHeight: 200 }), 1);
   assert.equal(expandedNoticeColumns({ count: 25, availableHeight: 200, availableWidth: 400 }), 2);
@@ -284,6 +306,7 @@ async function wiring(t, { sessions = [], records = [], session }) {
     detailLoading: false, detailError: null, detailErrorSessionId: null, workbenchOpen: true, originSession: null };
   const context = vm.createContext({ app, agent, notificationTask: null, bellView: '', notificationPreviews: null,
     reminders: { getState: () => ({ items: [], mutedIds: [...muted] }), dismiss: (id) => dismissed.push(id) }, completionSequence: 0,
+    openInHost: (target) => ({ opened: target }), openSessionInHost: (sessionId) => ({ opened: sessionId }),
     narrowPanel: { matches: false },
     callBridge: (run) => { try { return Promise.resolve(run()); } catch (error) { return Promise.reject(error); } },
     errCode: (error) => error?.code || error?.message || 'unknown_error',
@@ -291,7 +314,7 @@ async function wiring(t, { sessions = [], records = [], session }) {
     isPermissionError: activity.isPermissionError, normalizeSession });
   vm.runInContext(`${previewWiring}
 ${panelRead}
-    globalThis.api = { renderCompactView, openTaskPreview, recordSettledTurn, clearCompletedTasks, markPanelDetailRead,
+    globalThis.api = { renderCompactView, openTaskPreview, recordSettledTurn, clearCompletedTasks, markPanelDetailRead, forgetMissingSession, openProjectInHost,
       visible: ${visibleRule}, task: () => notificationTask };`, context);
   const { api } = context;
   const bell = doc.getElementById('bell');
@@ -301,6 +324,7 @@ ${panelRead}
   context.openWorkbench = async (view) => { context.workbenchView.open(view); api.renderCompactView(); };
   context.activitySource = createActivitySource({ agent, pollIntervalMs: 0, now: () => 2000, makeRequestId: () => `observer-${++serial}`,
     onSettled: (event) => api.recordSettledTurn(event),
+    onSessionMissing: (id) => api.forgetMissingSession(id),
     onChange(snapshot) {
       Object.assign(app, { availability: snapshot.availability, sessionsError: snapshot.error, sessions: snapshot.sessions,
         selectedSessionId: snapshot.selectedSessionId, detail: snapshot.detail, detailLoading: snapshot.detailLoading, detailError: snapshot.detailError,
@@ -453,11 +477,13 @@ domTest('I2: a deleted task reports session_not_found instead of loading or its 
     h.api.openTaskPreview('a'); await flush(); h.show();
     const expected = translate('desk.replyFailed', { code: 'session_not_found' });
     assert.deepEqual([h.app.detailLoading, h.app.detailError, h.text()], [false, 'session_not_found', expected], label);
+    // The deleted task leaves the bell: its unread completion is read and its reminder dismissed.
+    assert.deepEqual(await h.viewed(), [{ action: 'view', sessionId: 'a', turnId: 'turn-A' }], label);
+    assert.deepEqual([h.progress.unread.length, h.dismissed.includes('a')], [0, true], label);
     // The next snapshot no longer lists the deleted task and clears the activity error.
     h.setList(async () => ({ sessions: [] }));
     await h.context.activitySource.refresh(); await flush(); h.show();
     assert.equal(h.text(), expected, `${label}: still failed after the next snapshot`);
-    assert.deepEqual(await h.viewed(), [], label);
   }
 });
 
@@ -517,12 +543,41 @@ test('an upper-case SESSION_NOT_FOUND drops the cached reply like the lower-case
   assert.deepEqual([state.detail, state.detailError, state.readable], [null, 'SESSION_NOT_FOUND', false]);
 });
 
-domTest('reopening a deleted off-list task on a 3.1.20+ Host shows session_not_found, not its cache', async (t) => {
-  const h = await wiring(t, { records: [record('x', 'turn-A', 'cached reply')],
-    session: async () => { throw { code: 'SESSION_NOT_FOUND', message: 'session_not_found' }; } });
-  h.api.openTaskPreview('x'); await flush(); h.show();
-  assert.equal(h.text(), translate('desk.replyFailed', { code: 'session_not_found' }));
-  assert.deepEqual(await h.viewed(), []);
+domTest('reopening a deleted off-list task on a 3.1.20+ Host shows session_not_found and purges its cache', async (t) => {
+  for (const missing of [{ code: 'SESSION_NOT_FOUND', message: 'session_not_found' }, null]) {
+    const h = await wiring(t, { records: [record('x', 'turn-A', 'cached reply')],
+      session: async () => { if (missing) throw missing; return null; } });
+    h.api.openTaskPreview('x'); await flush(); h.show();
+    assert.equal(h.text(), translate('desk.replyFailed', { code: 'session_not_found' }));
+    assert.deepEqual(await h.viewed(), [{ action: 'view', sessionId: 'x', turnId: 'turn-A' }]);
+    assert.deepEqual([h.progress.unread.length, h.bell.hidden, h.dismissed], [0, true, ['x']]);
+  }
+});
+
+domTest('an observed off-list task deleted outside the pet leaves the bell at the next snapshot', async (t) => {
+  let deleted = false;
+  const h = await wiring(t, { session: async (id) => deleted ? null : { ...listed(id), lastAssistantText: 'Reply A' } });
+  h.emit({ type: 'turn.started', sessionId: 'x', turnId: 'turn-A' });
+  h.emit({ type: 'turn.finished', sessionId: 'x', turnId: 'turn-A', status: 'finished', text: 'Reply A' });
+  await flush(); h.show();
+  assert.equal(h.progress.unread.length, 1);
+  deleted = true;
+  await h.context.activitySource.refresh(); await flush(); h.show();
+  assert.deepEqual(await h.viewed(), [{ action: 'view', sessionId: 'x', turnId: 'turn-A' }]);
+  assert.deepEqual([h.progress.unread.length, h.dismissed], [0, ['x']]);
+});
+
+domTest('with no conversation history the compact chat still offers the default workspace', async (t) => {
+  const h = await wiring(t, { session: async (id) => listed(id) });
+  const updates = [];
+  const update = h.context.workbenchView.update;
+  h.context.workbenchView.update = (next) => { updates.push(next); return update(next); };
+  h.api.renderCompactView();
+  assert.equal(JSON.stringify(updates.at(-1).projects), JSON.stringify([{ id: 'default', path: '', name: '' }]));
+  assert.equal(JSON.stringify(h.api.openProjectInHost('default')), JSON.stringify({ opened: { id: 'home' } }));
+  Object.assign(h.app, { availability: 'unavailable' });
+  h.api.renderCompactView();
+  assert.equal(updates.at(-1).projects.length, 0, 'no workspace is offered while the Host is not ready');
 });
 
 domTest('muting a task hides its unread completion from the badge', async (t) => {

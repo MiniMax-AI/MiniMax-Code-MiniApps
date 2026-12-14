@@ -42,7 +42,7 @@ export function normalizeSession(raw, { detail = false } = {}) {
   return session;
 }
 
-export function createActivitySource({ agent, onChange, onSettled, refreshCatalog, allowSession = () => true, pollIntervalMs = 5000, pollingEnabled = true, now = Date.now, makeRequestId = () => `pet-observe-${globalThis.crypto.randomUUID()}` }) {
+export function createActivitySource({ agent, onChange, onSettled, onSessionMissing, refreshCatalog, allowSession = () => true, pollIntervalMs = 5000, pollingEnabled = true, now = Date.now, makeRequestId = () => `pet-observe-${globalThis.crypto.randomUUID()}` }) {
   let generation = 0;
   let sequence = 0;
   let detailSequence = 0;
@@ -170,6 +170,7 @@ export function createActivitySource({ agent, onChange, onSettled, refreshCatalo
     } catch (error) {
       if (!current(epoch) || ticket !== detailSequence) return;
       if (codeOf(error) === 'session_not_found') {
+        onSessionMissing?.(id);
         removeRow(id);
         removedAt.set(id, ++sequence);
         if (desiredId === id) desiredId = null;
@@ -255,14 +256,15 @@ export function createActivitySource({ agent, onChange, onSettled, refreshCatalo
         try {
           const raw = await agent.session(id);
           if (!current(epoch)) return;
-          if (!raw) { results.set(id, { row: null, before }); continue; }
+          if (!raw) { onSessionMissing?.(id); results.set(id, { row: null, before }); continue; }
           const row = normalizeSession(raw);
           if (row.sessionId !== id) throw invalid();
           results.set(id, { row, before });
         } catch (error) {
           if (!current(epoch)) return;
-          if (codeOf(error) === 'session_not_found') results.set(id, { row: null, before });
-          else throw error;
+          if (codeOf(error) !== 'session_not_found') throw error;
+          onSessionMissing?.(id);
+          results.set(id, { row: null, before });
         }
       }
     }

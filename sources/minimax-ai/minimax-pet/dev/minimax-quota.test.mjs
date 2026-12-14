@@ -21,6 +21,18 @@ test('shows the MiniMax main pool with a real zero and an independent weekly bal
   assert.deepEqual(quotaWindows({ model_remains: [{ model_name: 'general', current_interval_remaining_percent: null }] }), []);
 });
 
+test('reads the remains_count and used_percent quota fields of the newer Open-Platform schema', () => {
+  const read = (fields) => quotaWindows({ model_remains: [{ model_name: 'general', ...fields }] }).map(({ id, remaining }) => [id, remaining]);
+  assert.deepEqual(read({ current_interval_total_count: 200, current_interval_remains_count: 50,
+    current_weekly_total_count: 1000, current_weekly_remains_count: 0, current_weekly_usage_count: 900 }), [['interval', 25], ['weekly', 0]]);
+  assert.deepEqual(read({ current_interval_used_percent: '25%', current_weekly_used_percent: 40 }), [['interval', 75], ['weekly', 60]]);
+  assert.deepEqual(read({ current_interval_used_percent: '30 %', current_interval_total_percent: '50%' }), [['interval', 20]]);
+  assert.deepEqual(read({ current_interval_used_percent: 130 }), [['interval', 0]]);
+  assert.deepEqual(read({ current_interval_remaining_percent: '60%', current_interval_used_percent: 10 }), [['interval', 60]],
+    'an explicit remaining percentage wins');
+  assert.deepEqual(read({ current_interval_used_percent: 'n/a' }), []);
+});
+
 test('coalesces account reads and returns only tier and quota windows', async () => {
   const calls = [];
   const quota = createMiniMaxQuota({

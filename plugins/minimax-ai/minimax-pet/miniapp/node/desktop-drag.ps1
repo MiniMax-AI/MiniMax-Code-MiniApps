@@ -46,6 +46,7 @@ public static class MiniMaxPetDrag {
     private static IntPtr FindPetWindow() {
         IntPtr window = FindWindow("Chrome_WidgetWin_1", "MiniMax Pet");
         IntPtr main = FindWindow("Chrome_WidgetWin_1", "MiniMax Code");
+        if (main == IntPtr.Zero) main = FindWindow("Chrome_WidgetWin_1", "MiniMax Internal Code");
         uint owner, mainOwner;
         GetWindowThreadProcessId(window, out owner);
         GetWindowThreadProcessId(main, out mainOwner);
@@ -53,7 +54,7 @@ public static class MiniMaxPetDrag {
             return IntPtr.Zero;
         try {
             using (Process process = Process.GetProcessById((int)owner)) {
-                if (process.ProcessName != "MiniMax Code") return IntPtr.Zero;
+                if (process.ProcessName != "MiniMax Code" && process.ProcessName != "MiniMax Internal Code") return IntPtr.Zero;
             }
         } catch (ArgumentException) { return IntPtr.Zero; }
           catch (InvalidOperationException) { return IntPtr.Zero; }

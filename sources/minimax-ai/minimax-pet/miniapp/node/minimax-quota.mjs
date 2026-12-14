@@ -68,6 +68,9 @@ async function readAccountToken() {
   return { token: '', region: 'cn' };
 }
 
+// Percentages arrive as numbers or as strings such as "25%".
+const percentValue = (value) => typeof value === 'string' ? number(value.replace(/%\s*$/u, '')) : number(value);
+
 export function quotaWindows(payload) {
   const models = payload?.data?.model_remains ?? payload?.model_remains;
   if (!Array.isArray(models)) return [];
@@ -76,10 +79,16 @@ export function quotaWindows(payload) {
   return [['interval', 'remains_time'], ['weekly', 'weekly_remains_time']].flatMap(([id, resetKey]) => {
     const prefix = `current_${id}`;
     const unlimited = number(source[`${prefix}_status`]) === 3;
-    const explicit = number(source[`${prefix}_remaining_percent`]);
+    const explicit = percentValue(source[`${prefix}_remaining_percent`]);
+    const usedPercent = percentValue(source[`${prefix}_used_percent`]);
+    const totalPercent = percentValue(source[`${prefix}_total_percent`]);
+    const fromUsed = usedPercent >= 0 ? Math.max(0, (totalPercent > 0 ? totalPercent : 100) - usedPercent) : NaN;
     const total = number(source[`${prefix}_total_count`]);
-    const remainingCount = number(source[`${prefix}_usage_count`]);
-    const percent = explicit >= 0 && explicit <= 100 ? explicit : total > 0 ? remainingCount / total * 100 : NaN;
+    // The newer schema names the remaining count `remains_count`; the older one, `usage_count`.
+    const remainsCount = number(source[`${prefix}_remains_count`]);
+    const remainingCount = Number.isFinite(remainsCount) ? remainsCount : number(source[`${prefix}_usage_count`]);
+    const percent = explicit >= 0 && explicit <= 100 ? explicit : Number.isFinite(fromUsed) ? Math.min(100, fromUsed)
+      : total > 0 && Number.isFinite(remainingCount) ? remainingCount / total * 100 : NaN;
     if (!unlimited && !Number.isFinite(percent)) return [];
     const resetMs = number(source[resetKey]);
     return [{ id, remaining: unlimited ? 100 : Math.min(100, Math.max(0, percent)), unlimited,

@@ -116,6 +116,21 @@ test('the detail offers to open the selected conversation, or to answer it, only
   assert.deepEqual(h.opens, []);
 });
 
+test('deliverable cards in the inline detail open the selected conversation', async (t) => {
+  const reply = '结果\n<deliver-assets>\n<media type="file" src="out/report.md" />\n</deliver-assets>';
+  const h = harness(t, { ...readySelection(), detail: { ...readySelection().detail, status: 'idle', lastAssistantText: reply } });
+  h.renderDetail();
+  const card = h.els.detailReply.querySelector('button.md-delivery-file');
+  assert.ok(card, 'the deliverable is a button');
+  card.click(); await settle();
+  assert.equal(JSON.stringify(h.opens), JSON.stringify([{ id: 'session', sessionId: 'a', source: 'local' }]));
+  for (const patch of [{ canOpenSession: false }, { availability: 'unavailable' }]) {
+    const inert = harness(t, { ...readySelection(), detail: { ...readySelection().detail, lastAssistantText: reply }, ...patch });
+    inert.renderDetail();
+    assert.equal(inert.els.detailReply.querySelectorAll('button.md-delivery-file').length, 0, JSON.stringify(patch));
+  }
+});
+
 test('opening calls the Host synchronously with the local session and reports the outcome', async (t) => {
   const open = deferred();
   const h = harness(t, { ...readySelection(), openResult: () => open.promise });

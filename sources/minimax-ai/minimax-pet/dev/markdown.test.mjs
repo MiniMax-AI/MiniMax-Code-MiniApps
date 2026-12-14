@@ -189,3 +189,21 @@ domTest('deliver-assets renders clickable session-jump cards without fetching lo
   assert.equal(inert.querySelectorAll('img').length, 0);
   assert.equal(markdownToPlainText(source), `结果如下\n${t('markdown.image', { alt: t('markdown.imageAlt', { alt: '趋势图' }) })} · report.md`);
 });
+
+domTest('deliver-assets after a single newline still renders cards; quoted in code it stays literal', () => {
+  const { document } = new JSDOM('<!doctype html><div id="reply"></div>').window;
+  const block = '<deliver-assets>\n<media type="file" src="out/report.md" />\n</deliver-assets>';
+  const reply = document.getElementById('reply');
+  renderMarkdown(reply, `正文\n${block}\n结尾`);
+  assert.equal(reply.querySelectorAll('.md-delivery-file').length, 1);
+  assert.equal(reply.textContent.includes('<deliver-assets>'), false, 'no raw XML tags');
+  assert.equal(reply.textContent.includes('正文'), true);
+  assert.equal(reply.textContent.includes('结尾'), true);
+  assert.equal(markdownToPlainText(`正文\n${block}`), '正文\nreport.md');
+  for (const quoted of [`\`\`\`xml\n${block}\n\`\`\``, '~~~\n正文\n' + block + '\n~~~', 'inline `<deliver-assets><media src="a.md" /></deliver-assets>` code']) {
+    const target = document.createElement('div');
+    renderMarkdown(target, quoted);
+    assert.equal(target.querySelectorAll('.md-delivery-file').length, 0, quoted);
+    assert.equal(target.textContent.includes('<deliver-assets>'), true, quoted);
+  }
+});

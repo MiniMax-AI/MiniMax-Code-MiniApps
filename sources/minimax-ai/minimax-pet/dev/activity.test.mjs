@@ -5,7 +5,7 @@ const { createActivitySource, createSessionAgentAdapter, normalizeSession } = ac
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 const row = (id, status = 'idle', updatedAtMs = 1) => ({ sessionId: id, title: `任务 ${id}`, status, updatedAtMs });
 function deferred() { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; }
-function harness({ list, detail, origin = row('a') } = {}) {
+function harness({ list, detail, origin = row('a'), onSessionMissing } = {}) {
   const changes = [], streams = [], cancelled = [], calls = [];
   let serial = 0;
   const agent = {
@@ -14,7 +14,7 @@ function harness({ list, detail, origin = row('a') } = {}) {
     observe(input, options) { const end = deferred(); streams.push({ input, options, end }); return end.promise; },
     cancel(id) { cancelled.push(id); streams.find((s) => s.input.requestId === id)?.end.resolve(); },
   };
-  const source = createActivitySource({ agent, onChange: (value) => changes.push(value), pollIntervalMs: 0, now: () => 100, makeRequestId: () => `observer-${++serial}` });
+  const source = createActivitySource({ agent, onChange: (value) => changes.push(value), onSessionMissing, pollIntervalMs: 0, now: () => 100, makeRequestId: () => `observer-${++serial}` });
   return { source, agent, changes, streams, cancelled, calls, latest: () => changes.at(-1), emit: (event, stream = streams.at(-1)) => stream.options.onEvent(event) };
 }
 
@@ -638,6 +638,22 @@ test('a failed or missing detail read names the session it failed for', async ()
     [null, false, 'session_not_found', 'b']);
   h.source.selectSession('a');
   assert.equal(h.latest().detailErrorSessionId, null);
+  h.source.dispose();
+});
+
+test('every Host answer that a session no longer exists reports it as missing; other failures do not', async () => {
+  const missing = [];
+  const answers = { b: () => Promise.reject({ code: 'SESSION_NOT_FOUND' }), c: () => Promise.resolve(null),
+    out1: () => Promise.resolve(null), out2: () => Promise.reject({ code: 'session_not_found' }), d: () => Promise.reject({ code: 'read_failed' }) };
+  const h = harness({ onSessionMissing: (id) => missing.push(id),
+    list: async () => ({ sessions: [row('a'), row('b'), row('c'), row('d')] }),
+    detail: (id) => id === undefined ? Promise.resolve(row('a')) : answers[id]?.() ?? Promise.resolve({ ...row(id), lastAssistantText: 'reply' }) });
+  await h.source.start(); await settle();
+  for (const id of ['b', 'c', 'd']) { await h.source.selectSession(id).catch(() => {}); await settle(); }
+  assert.deepEqual(missing, ['b', 'c']);
+  for (const id of ['out1', 'out2']) h.emit({ type: 'turn.started', sessionId: id, turnId: 't' });
+  await h.source.refresh(); await settle();
+  assert.deepEqual(missing.sort(), ['b', 'c', 'out1', 'out2']);
   h.source.dispose();
 });
 

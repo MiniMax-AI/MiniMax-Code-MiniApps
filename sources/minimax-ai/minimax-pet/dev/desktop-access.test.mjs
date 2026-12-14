@@ -99,3 +99,19 @@ test('the quota view stays offline until enabled and discards any result after r
   quota.setEnabled(false);
   assert.equal(ring.textContent, '—');
 });
+
+test('the 5-hour shortcut ring never shows the weekly balance; the panel still lists it', async (t) => {
+  const dom = new JSDOM('<button id="quota"><span></span></button>');
+  const document = dom.window.document;
+  const button = document.getElementById('quota');
+  const ring = button.firstElementChild;
+  t.mock.method(globalThis, 'fetch', async () => ({ ok: true, json: async () => ({ windows: [{ id: 'weekly', remaining: 40 }] }) }));
+  const quota = createPetQuota({ document, button, ring });
+  t.after(() => { quota.dispose(); dom.window.close(); });
+  quota.setActive(true); quota.setEnabled(true);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(ring.textContent, '—');
+  assert.equal(ring.style.getPropertyValue('--quota-progress'), '0%');
+  assert.equal(quota.panel.querySelectorAll('.chat-quota-cell').length, 1);
+  assert.match(quota.panel.textContent, /40%/u);
+});

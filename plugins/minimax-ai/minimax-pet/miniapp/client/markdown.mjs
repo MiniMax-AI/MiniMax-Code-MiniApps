@@ -32,13 +32,45 @@ function remember(map, key, value) {
   return value;
 }
 
+const FENCE = /^ {0,3}(`{3,}|~{3,})/u;
+const DELIVERY_BLOCK = /<deliver-assets>\s*[\s\S]*?<\/deliver-assets>/giu;
+const CODE_SPAN = /(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/gu;
+
+// Replies often put `<deliver-assets>` right after a line of text. CommonMark would read it as
+// inline HTML inside that paragraph, so real blocks get blank lines around them; blocks quoted in
+// fenced code or a code span stay as they are.
+function isolateDeliverAssets(source) {
+  if (!/<deliver-assets>/iu.test(source)) return source;
+  const isolate = (prose) => {
+    const spans = [...prose.matchAll(CODE_SPAN)].map((match) => [match.index, match.index + match[0].length]);
+    return prose.replace(DELIVERY_BLOCK, (match, offset) => spans.some(([start, end]) => offset >= start && offset < end)
+      || !deliveryItems(match).length ? match : `\n\n${match}\n\n`);
+  };
+  const out = [];
+  let prose = [], fence = null;
+  for (const line of source.split('\n')) {
+    const marker = FENCE.exec(line)?.[1];
+    if (fence) {
+      out.push(line);
+      if (marker && marker[0] === fence[0] && marker.length >= fence.length && !line.trim().slice(marker.length).trim()) fence = null;
+    } else if (marker && !(marker[0] === '`' && line.slice(line.indexOf(marker) + marker.length).includes('`'))) {
+      if (prose.length) out.push(isolate(prose.join('\n')));
+      prose = [];
+      fence = marker;
+      out.push(line);
+    } else prose.push(line);
+  }
+  if (prose.length) out.push(isolate(prose.join('\n')));
+  return out.join('\n');
+}
+
 function tree(text) {
   const source = text.length > MAX_SOURCE ? text.slice(0, MAX_SOURCE) + truncatedNote() : text;
   const hit = parses.get(source);
   if (hit) return hit;
   let parsed;
   try {
-    parsed = parseMarkdown(source);
+    parsed = parseMarkdown(isolateDeliverAssets(source));
   } catch (error) {
     console.warn('[pet] markdown_parse_failed:', error?.message ?? error);
     parsed = { type: 'root', children: [{ type: 'paragraph', children: [{ type: 'text', value: source }] }] };

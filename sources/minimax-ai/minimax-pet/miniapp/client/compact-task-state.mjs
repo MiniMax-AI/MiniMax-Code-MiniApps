@@ -4,8 +4,11 @@ import { isPermissionError } from './activity.mjs';
 
 const basename = (path) => path.replace(/[\\/]+$/u, '').split(/[\\/]/u).pop() || path;
 
-/** Groups `session.list()` summaries by workspace, keeping the first-seen (most recent) order. */
-export function deriveSessionProjects(sessions) {
+/**
+ * Groups `session.list()` summaries by workspace, keeping the first-seen (most recent) order.
+ * With `fallbackDefault`, an empty history still offers the default workspace.
+ */
+export function deriveSessionProjects(sessions, { fallbackDefault = false } = {}) {
   const projects = [];
   const bySession = new Map();
   const firstSession = new Map();
@@ -17,6 +20,7 @@ export function deriveSessionProjects(sessions) {
     firstSession.set(id, row.sessionId);
     projects.push({ id, path, name: path ? basename(path) : '' });
   }
+  if (!projects.length && fallbackDefault) projects.push({ id: 'default', path: '', name: '' });
   return { projects, bySession, firstSession };
 }
 
@@ -56,9 +60,11 @@ export function mergeCompactTaskLists({ sessions, unread, reminderItems, preview
   const finished = unread.filter((row) => activeUnreadCompletion(row, byId.get(row.sessionId)))
     .map((row) => ({ ...row, status: 'idle', liveCompleted: true, previewText: row.text }));
   const finishedIds = new Set(finished.map((row) => row.sessionId));
+  const reminders = reminderItems.filter((item) => !finishedIds.has(item.sessionId))
+    .map((item) => ({ ...item, previewText: previews[item.sessionId] || '' }));
+  // A live question outranks unread completions, so it is never pushed out of the top three.
   return {
-    recent: [...finished, ...reminderItems.filter((item) => !finishedIds.has(item.sessionId))
-      .map((item) => ({ ...item, previewText: previews[item.sessionId] || '' }))],
+    recent: [...reminders.filter((item) => item.needsAnswer === true), ...finished, ...reminders.filter((item) => item.needsAnswer !== true)],
     allSessions: [...finished, ...sessions.filter((row) => !finishedIds.has(row.sessionId))],
   };
 }
@@ -136,8 +142,8 @@ export function buildTaskPreviewState({ task, completion, sessions, availability
   // a running, failed or aborted turn, or an unverified off-list cache, is never read. A pending
   // read, or one rejected as stale, may still contradict the cache, so it waits for the next read.
   const completedView = Boolean(saved || reminderCompleted) && session?.status === 'idle' && Boolean(native || host);
-  // With a known prior Host time, nothing short of a Host read of this turn confirms it.
-  const awaitingConfirm = loading || Boolean(hostDetail) && !host || afterTs !== null && !id.startsWith('pet:') && !host;
+  // A failed read never confirms; with a known prior Host time, nothing short of a Host read of this turn does.
+  const awaitingConfirm = loading || Boolean(failure) || Boolean(hostDetail) && !host || afterTs !== null && !id.startsWith('pet:') && !host;
   return { availability, selectedSessionId: id, session, detail,
     detailLoading: loading, detailError: saved?.text ? null : failure,
     steps: progress?.steps, canOpenHost: !id.startsWith('pet:'),

@@ -163,6 +163,8 @@ const app = {
   pointer: null,
   drag: null,
   dragging: false,
+  // Set once the Windows native drag helper fails to start; later drags move through the Host.
+  nativeDragFallback: false,
   menuOpen: false,
   menuView: 'root',
   menuAnchor: { x: 0, y: 0 },
@@ -387,6 +389,7 @@ async function initActivitySource() {
   activitySource = createActivitySource({
     agent,
     onSettled: (event) => recordSettledTurn(event),
+    onSessionMissing: forgetMissingSession,
     pollingEnabled: !document.hidden,
     onChange(snapshot) {
       Object.assign(app, {
@@ -1107,11 +1110,32 @@ function onSpritePointerDown(e) {
   }, HOLD_DELAY);
 }
 
+// Moves the window through the Host by a window-relative pointer offset, one confirmed step at a time.
+function moveHostWindow(dx, dy) {
+  if (!app.winPos || typeof win?.update !== 'function' || app.dragMove) return false;
+  const origin = app.winPos;
+  const x = Math.round(origin.x + dx), y = Math.round(origin.y + dy);
+  if (x === origin.x && y === origin.y) return false;
+  // Wait for the Host's new bounds before using another window-relative pointer sample.
+  const modeToken = app.positionRestoreToken;
+  app.dragMove = callBridge(() => win.update({ x, y, width: DESK_WIDTH, height: deskHeight(prefs.scale) }))
+    .then((state) => {
+      if (!disposed && app.mode === 'window' && modeToken === app.positionRestoreToken) onWindowState(state);
+    }).catch((error) => {
+      if (errCode(error) !== 'not_permitted') console.warn('[pet] drag_move_failed:', errCode(error));
+    }).finally(() => { app.dragMove = null; });
+  return true;
+}
+
 function onSpritePointerMove(e) {
   const d = app.drag;
-  if (!d || e.pointerId !== d.pointerId || app.scaleChanging || (!WINDOWS_DESKTOP && app.dragMove)) return;
+  // Windows drags natively unless the helper could not start; then the Host moves the window.
+  const hostDrag = !WINDOWS_DESKTOP || Boolean(app.nativeDragFallback);
+  if (!d || e.pointerId !== d.pointerId || app.scaleChanging || (hostDrag && app.dragMove)) return;
   const dx = e.clientX - d.grabX;
   const dy = e.clientY - d.grabY;
+  d.lastDx = dx;
+  d.lastDy = dy;
   if (!d.active) {
     if (Math.hypot(dx, dy) <= DRAG_THRESHOLD) return;
     clearTimeout(d.holdTimer);
@@ -1122,29 +1146,19 @@ function onSpritePointerMove(e) {
     renderDeskShortcuts();
     els.sprite.classList.add('is-dragging');
     refreshInteractivity();
-    if (WINDOWS_DESKTOP) {
+    if (!hostDrag) {
       const limit = (offset) => Math.max(-512, Math.min(512, Math.round(offset)));
       void requestDesktopDrag('drag', { dx: limit(dx), dy: limit(dy) }).then((started) => {
-        if (!started && app.drag === d && !disposed && app.mode === 'window') {
-          showTransient(t('mode.positionFailed', { code: 'desktop_drag_unavailable' }), 'error');
-        }
+        if (started || disposed || app.mode !== 'window') return;
+        if (typeof win?.update === 'function' && app.winPos) {
+          app.nativeDragFallback = true;
+          if (app.drag === d) moveHostWindow(d.lastDx, d.lastDy);
+        } else if (app.drag === d) showTransient(t('mode.positionFailed', { code: 'desktop_drag_unavailable' }), 'error');
       });
     }
   }
   if (!d.held) updateDragDirection(d, e.screenX);
-  if (!WINDOWS_DESKTOP && app.winPos) {
-    const origin = app.winPos;
-    const x = Math.round(origin.x + dx), y = Math.round(origin.y + dy);
-    if (x === origin.x && y === origin.y) return;
-    // Wait for the Host's new bounds before using another window-relative pointer sample.
-    const modeToken = app.positionRestoreToken;
-    app.dragMove = callBridge(() => win.update({ x, y, width: DESK_WIDTH, height: deskHeight(prefs.scale) }))
-      .then((state) => {
-        if (!disposed && app.mode === 'window' && modeToken === app.positionRestoreToken) onWindowState(state);
-      }).catch((error) => {
-        if (errCode(error) !== 'not_permitted') console.warn('[pet] drag_move_failed:', errCode(error));
-      }).finally(() => { app.dragMove = null; });
-  }
+  if (hostDrag) moveHostWindow(dx, dy);
 }
 
 function updateDragDirection(d, sx) {
@@ -1174,7 +1188,7 @@ function finishDrag(e, cancelled) {
   const d = app.drag;
   if (!d || e.pointerId !== d.pointerId) return;
   clearTimeout(d.holdTimer);
-  if (cancelled && d.active && WINDOWS_DESKTOP) void requestDesktopDrag('stop');
+  if (cancelled && d.active && WINDOWS_DESKTOP && !app.nativeDragFallback) void requestDesktopDrag('stop');
   if (!cancelled && d.active) onSpritePointerMove(e);
   app.drag = null;
   try {
@@ -1200,7 +1214,7 @@ function finishDrag(e, cancelled) {
 function cancelDrag() {
   if (!app.drag && !app.dragging) return undefined;
   clearTimeout(app.drag?.holdTimer);
-  const stopped = app.drag?.active && WINDOWS_DESKTOP ? requestDesktopDrag('stop') : app.dragMove;
+  const stopped = app.drag?.active && WINDOWS_DESKTOP && !app.nativeDragFallback ? requestDesktopDrag('stop') : app.dragMove;
   if (app.dragging || app.drag?.held) player?.resumeAfterDrag();
   app.drag = null;
   app.dragging = false;
@@ -2297,7 +2311,9 @@ function renderDetail() {
   const reply = needsAnswer ? t('status.needsAnswer') : detail?.lastAssistantText || '';
   // The reply is markdown; renderMarkdown keeps the DOM when the text is unchanged,
   // so a background refresh cannot disturb the reading position.
-  renderMarkdown(els.detailReply, reply);
+  // Deliverable cards open the conversation, like the detail's own open button.
+  renderMarkdown(els.detailReply, reply, { sessionId: canOpenSession && app.availability === 'ready' ? app.selectedSessionId : undefined,
+    onOpenSession: canOpenSession ? openSelectedSession : undefined });
   if (panelDetailId !== app.selectedSessionId) { els.detailReply.scrollTop = 0; panelDetailId = app.selectedSessionId; }
   renderDetailOpen(needsAnswer);
   if (session && detail?.sessionId === session.sessionId) markPanelDetailRead(session, detail);
@@ -2352,14 +2368,7 @@ function initWorkbench() {
     onSelectTask: openTaskPreview,
     onOpenSession: canOpenSession ? openSessionInHost : null,
     onSelectChat: (sessionId) => activitySource?.selectSession(sessionId),
-    onOpenProject: canOpenSession ? (projectId) => {
-      const catalog = deriveSessionProjects(app.sessions);
-      const project = catalog.projects.find((item) => item.id === projectId);
-      if (!project) return { kind: 'error', text: t('chat.project.unavailable') };
-      if (!project.path) return openInHost({ id: 'home' });
-      const sessionId = catalog.firstSession.get(projectId);
-      return sessionId ? openSessionInHost(sessionId) : openInHost({ id: 'home' });
-    } : null,
+    onOpenProject: canOpenSession ? openProjectInHost : null,
     onAppendDraft: typeof hostMessage?.append === 'function' ? appendDraftToHost : null,
     quota: petQuota,
   });
@@ -2388,7 +2397,7 @@ function renderCompactView() {
   const task = workbenchView?.view === 'detail' ? notificationTask : null;
   const detailState = task ? taskPreviewState(task, unread.find((row) => row.sessionId === task.sessionId)) : null;
   const ready = app.availability === 'ready';
-  const catalog = deriveSessionProjects(ready ? app.sessions : []);
+  const catalog = deriveSessionProjects(ready ? app.sessions : [], { fallbackDefault: ready });
   const chatSessions = app.sessions.map((row) => ({ ...row, projectId: catalog.bySession.get(row.sessionId) }));
   workbenchView?.update({ reminders: { ...notice, items: recent }, allSessions,
     chatSessions, projects: catalog.projects,
@@ -2447,10 +2456,13 @@ function openTaskPreview(sessionId) {
       void callBridge(() => agent.session(sessionId)).then((first) => (activitySource?.settledClock(sessionId) ?? 0) > requestClock
         ? callBridge(() => agent.session(sessionId)) : first).then((raw) => {
         // Validate like a listed read, so the card trusts the same narrow shape.
-        if (!raw) task.error = 'session_not_found';
-        else try { task.detail = normalizeSession(raw, { detail: true }); } catch (error) { task.error = failureOf(error); }
+        if (!raw) {
+          task.error = 'session_not_found';
+          forgetMissingSession(sessionId);
+        } else try { task.detail = normalizeSession(raw, { detail: true }); } catch (error) { task.error = failureOf(error); }
       }, (error) => {
         task.error = failureOf(error);
+        if (task.error === 'session_not_found') forgetMissingSession(sessionId);
         if (!isPermissionError(error)) return;
         // A revoked read hides every cached reply at once, before any pending refresh answers.
         notificationTask = null;
@@ -2465,6 +2477,23 @@ function openTaskPreview(sessionId) {
 
 // 3.1.20+ Hosts report upper-case codes; the activity source and the card compare lower case.
 const failureOf = (error) => String(errCode(error)).toLowerCase();
+
+// A session the Host no longer has leaves the bell: its unread completion is read and its reminder
+// dismissed. An open card keeps its own session_not_found answer.
+function forgetMissingSession(sessionId) {
+  reminders.dismiss(sessionId);
+  liveProgress?.viewed(sessionId);
+}
+
+// The compact chat's new-conversation target; with no history the default workspace stays offered.
+function openProjectInHost(projectId) {
+  const catalog = deriveSessionProjects(app.sessions, { fallbackDefault: app.availability === 'ready' });
+  const project = catalog.projects.find((item) => item.id === projectId);
+  if (!project) return { kind: 'error', text: t('chat.project.unavailable') };
+  if (!project.path) return openInHost({ id: 'home' });
+  const sessionId = catalog.firstSession.get(projectId);
+  return sessionId ? openSessionInHost(sessionId) : openInHost({ id: 'home' });
+}
 
 function recordSettledTurn(event) {
   liveProgress?.receive(event);

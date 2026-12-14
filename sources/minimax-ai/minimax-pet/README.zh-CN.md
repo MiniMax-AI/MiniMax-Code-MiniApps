@@ -28,7 +28,7 @@ MiniMax Pet **0.10.4** 是 MiniMax Code 的桌宠。鼠标移到桌宠附近或�
 ## 数据与访问
 
 - **会话**　用 `session.read` 列出可见会话及其工作区，读取所选回复并监听任务及工具进度。MiniMax Code 3.1.20 起通过 `window.miniapp.session` 提供，更早的宿主使用 `window.mcode.miniapp.agent`。项目分组也来自这份列表，桌宠不读取宿主的文件或数据库。全局监听聚合近期会话，最多同时详细监听三个任务。插件不会发起 Agent 回合或调用工具。`message.append`（3.1.20 起为输入框接口）经宿主确认后把草稿交给绑定的会话，新会话草稿仅在提交时写入剪贴板。`host.navigation.open` 跳转到已知会话、项目或交付物卡片所在的会话，`host.ui.subscribe` 获取主题和语言，桌宠不读取宿主当前页面。
-- **额度**　选择「启用额度查询」后，桌宠浮窗可见时才定期查询。Node 在配置的 MiniMax 数据目录（`MINIS_MAX_DATA_DIR`、`MAVIS_DATA_DIR`、`MINIMAX_DATA_DIR`、`DATA_DIR` 或 `~/.minimax`）查找 `auth/**/auth.json`，并用账号令牌向 MiniMax 查询订阅：国内账号访问 `agent.minimax.cn` 和 `www.minimaxi.com`，海外账号访问 `agent.minimax.io` 和 `platform.minimax.io`。区域取自本机账号资料；两个区域都已登录时，以 MiniMax Code 当前会话为准。页面仅收到状态、套餐级别、剩余额度和重置时间。关闭该设置会停止轮询、取消正在进行的请求并清除已显示的额度。
+- **额度**　选择「启用额度查询」后，桌宠浮窗可见时才定期查询。Node 在配置的 MiniMax 数据目录（`MINIS_MAX_DATA_DIR`、`MAVIS_DATA_DIR`、`MINIMAX_DATA_DIR`、`DATA_DIR` 或 `~/.minimax`）查找 `auth/**/auth.json`，并用账号令牌向 MiniMax 查询订阅：国内账号访问 `agent.minimax.cn` 和 `www.minimaxi.com`，海外账号访问 `agent.minimax.io` 和 `platform.minimax.io`。区域取自本机账号资料；存在多份已登录资料时，优先使用与 MiniMax Code 当前会话（`local-runtime.auth.json`）一致的那份，否则使用 `auth/` 下最近更新的有效资料。页面仅收到状态、套餐级别、剩余额度和重置时间。关闭该设置会停止轮询、取消正在进行的请求并清除已显示的额度。
 - **存储和进程**　偏好、导入图集、未读会话标识、标题和短预览、和已读标记放在 `context.dataDir`。页面通过宿主分配的回环地址连接 Node。Windows 用 `powershell.exe -NoProfile -NonInteractive -EncodedCommand` 执行内置的拖动辅助代码，插件停止时关闭辅助进程。
 - **设备**　不使用麦克风、摄像头和系统通知。
 
