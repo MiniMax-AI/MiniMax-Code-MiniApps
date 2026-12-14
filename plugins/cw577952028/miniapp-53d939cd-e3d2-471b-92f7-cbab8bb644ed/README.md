@@ -1,9 +1,9 @@
 # Eighteen Dreams — Short-Drama Script Bible (`miniapp-53d939cd-e3d2-471b-92f7-cbab8bb644ed`)
 
 A single-film workbench for 《十八岁的梦》 ("Eighteen Dreams"), a personal three-minute vertical
-(9:16) short film written from a real experience. The package ships the complete V6.2 shooting
+(9:16) short film written from a real experience. The package ships the complete V6.3 shooting
 script as structured data and turns it into six working surfaces: a 17-shot reader with AI shot
-prompts, a character and scene bible, a reusable short-drama polishing methodology, a V6.1 → V6.2
+prompts, a character and scene bible, a reusable short-drama polishing methodology, a V6.1 → V6.3
 version diff, and a workbench with checklists, per-shot notes and on-demand AI polishing.
 
 Everything except AI live polishing works completely offline.
@@ -22,8 +22,9 @@ Everything except AI live polishing works completely offline.
   acceptance tests, the four dialogue layers, the six scene-function tags and the six steps that
   produce a script’s direction. It also carries this film’s own analysis and an eight-item fix
   list.
-- **Version diff** — the V6.1 → V6.2 revision mapped shot by shot: which shot was rewritten, which
-  two were cut, what each change fixes, and the boundary check showing nothing crossed the fact lines.
+- **Version diff** — the revision history mapped shot by shot: the V6.1 → V6.2 rewrite (which shot
+  was rebuilt, which two were cut, what each change fixes) and the V6.3 patch that turns a worn copy of
+  the drama that started his dream into the one object nobody else could carry.
 - **Workbench** — a 28-item checklist, per-shot notes, and **AI live polishing**: pick a shot, a
   scene or the whole film and the Agent returns a structured critique that follows both the
   method and the film’s fact boundaries. Results are stored locally and can be continued with
@@ -44,7 +45,7 @@ without it.
 
 - MiniMax Code 3.1.24 on Windows 11 (x64). Installed from this directory, opened through the
   Agent, page rendered.
-- Client acceptance exercised: all six views render; the V6.2 data was verified end to end (17
+- Client acceptance exercised: all six views render; the script data was verified end to end (17
   shots, 180 seconds, no timeline gaps, every dialogue line inside its timecode); a note written on
   a shot reached the Node service, survived a page reload and was deleted again; a checklist item
   was toggled and persisted; AI live polishing was run at all three scopes (one shot, one scene,

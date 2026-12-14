@@ -355,7 +355,7 @@ function renderMethod() {
   ])));
   nodes.push(section('节奏时间轴', a.timelineVerdict, tableOf(['时间', '节奏点'], a.timeline.map((beat) => [beat.tc, beat.beat]))));
   nodes.push(section('验收结论', null, tableOf(['测试', '结论', '说明'], a.verdict.map((row) => [row.name, row.result, row.note]))));
-  nodes.push(section('本片待改清单（8 条）', '按性价比排序；每条都可在工作台勾选跟进。', h('div', { class: 'grid-2' }, a.findings.map((finding) => h('div', { class: 'finding' }, [
+  nodes.push(section('本片待改清单（' + a.findings.length + ' 条）', '按性价比排序；每条都可在工作台勾选跟进。', h('div', { class: 'grid-2' }, a.findings.map((finding) => h('div', { class: 'finding' }, [
     h('div', { class: 'finding-head' }, [h('span', { class: 'finding-no', text: String(finding.no).padStart(2, '0') }), h('h3', { class: 'finding-title', text: finding.title })]),
     h('p', { class: 'finding-row' }, [h('b', { text: '为什么：' }), h('span', { text: finding.why })]),
     h('p', { class: 'finding-row' }, [h('b', { text: '怎么改：' }), h('span', { text: finding.fix })]),
@@ -620,25 +620,40 @@ function renderShots() {
 function renderVersions() {
   const diff = state.method.versionDiff;
   if (!diff) return [section('版本对照', null, h('div', { class: 'empty-state', text: '暂无版本对照数据。' }))];
+  const base = diff.base || diff;
+  const patch = diff.patch;
   const nodes = [];
-  nodes.push(section('版本对照', diff.path, h('div', {}, [
-    h('p', { class: 'paragraph-list', text: diff.summary }),
+  nodes.push(section('版本对照', '当前版本与上一版的关系', h('div', {}, [
     h('dl', { class: 'meta-list' }, [
       h('dt', { text: '当前版本' }), h('dd', { text: diff.current }),
-      h('dt', { text: '上一版本' }), h('dd', { text: diff.previous }),
-      h('dt', { text: '结构变化' }), h('dd', { text: diff.stats })
-    ])
+      h('dt', { text: '上一版本' }), h('dd', { text: diff.previous })
+    ]),
+    h('p', { class: 'paragraph-list', style: 'margin-top:12px', text: base.summary }),
+    h('p', { class: 'inline-note', style: 'margin-top:6px', text: base.stats })
   ])));
-  nodes.push(section('逐镜映射', 'V6.1 镜号 → V6.2 镜号', tableOf(['V6.1', 'V6.2', '处理'], diff.mapping.map((m) => [m.from, m.to, m.note]))));
-  nodes.push(section('本次采纳的改动', diff.adopted.length + ' 项', h('div', { class: 'grid-2' }, diff.adopted.map((a) => h('div', { class: 'finding' }, [
+  if (patch) {
+    nodes.push(section(patch.title, patch.why, h('div', {}, [
+      h('div', { class: 'grid-2' }, patch.items.map((item) => h('div', { class: 'finding' }, [
+        h('h3', { class: 'finding-title', text: item.where }),
+        h('p', { class: 'detail-body', text: item.change })
+      ]))),
+      h('p', { class: 'inline-note', style: 'margin-top:8px', text: '镜数与时长：' + patch.shots }),
+      h('p', { class: 'detail-body', style: 'margin-top:8px', text: '边界：' + patch.boundary })
+    ])));
+  }
+  nodes.push(section('逐镜映射（V6.1 → V6.2）', 'V6.2 主修订的镜号对照', tableOf(['V6.1', 'V6.2', '处理'], base.mapping.map((m) => [m.from, m.to, m.note]))));
+  nodes.push(section('V6.2 采纳的改动', base.adopted.length + ' 项', h('div', { class: 'grid-2' }, base.adopted.map((a) => h('div', { class: 'finding' }, [
     h('div', { class: 'finding-head' }, [
       h('span', { class: 'finding-no', text: String(a.no).padStart(2, '0') }),
       h('h3', { class: 'finding-title', text: a.title })
     ]),
     h('p', { class: 'finding-row' }, [h('b', { text: '解决：' }), h('span', { text: a.solves })])
   ])))));
-  nodes.push(section('未采纳 / 有意保留', null, h('ul', { class: 'paragraph-list' }, diff.notAdopted.map((t) => h('li', { text: t })))));
-  nodes.push(section('边界检查', 'V6.2 未触碰的红线。', h('p', { class: 'paragraph-list', text: diff.boundaryCheck })));
+  nodes.push(section('未采纳 / 有意保留', null, h('ul', { class: 'paragraph-list' }, base.notAdopted.map((t) => h('li', { text: t })))));
+  nodes.push(section('边界检查', 'V6.2 与 V6.3 未触碰的红线。', h('div', {}, [
+    h('p', { class: 'paragraph-list', text: base.boundaryCheck }),
+    patch ? h('p', { class: 'paragraph-list', style: 'margin-top:8px', text: patch.boundary }) : null
+  ])));
   return nodes;
 }
 
