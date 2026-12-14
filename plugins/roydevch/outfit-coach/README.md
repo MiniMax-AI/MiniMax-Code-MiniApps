@@ -16,7 +16,8 @@ keyword and a shopping entry for every item, plus an AI option that writes a cus
 - "我的清单": saved outfits and saved AI plans, stored on this machine.
 
 The app does not read prices or stock. Prices, stock and sizes are whatever the opened platform
-shows. The outfit preview images are AI-generated illustrations, not product photos.
+shows. The outfit preview images show an AI-generated virtual model wearing the pieces. They are
+illustrations, not product photos, and the model is not a real person.
 
 The page is in Chinese.
 
@@ -72,7 +73,7 @@ miniapp/client/index.html     The page served at /dashboard
 miniapp/client/styles.css     Page styles
 miniapp/client/app.js         Page logic
 miniapp/client/data.js        Occasions, outfits and fit rules
-miniapp/client/images/        Twelve AI-generated outfit preview images
+miniapp/client/images/        Twelve AI-generated outfit previews (a virtual model wearing each outfit)
 miniapp/node/server.mjs       Node entry: start(context) -> { dispose }
 icon.png                      Plugin icon
 ```

@@ -190,7 +190,7 @@
           figure.hidden = true;
         },
       }),
-      el('figcaption', { class: 'look-caption', text: 'AI 生成的示意预览，不是真实商品图；实际款式以搜索结果为准。' }),
+      el('figcaption', { class: 'look-caption', text: 'AI 生成的虚拟模特示意，不是真实商品图；实际款式以搜索结果为准。' }),
     ]);
     return figure;
   }
