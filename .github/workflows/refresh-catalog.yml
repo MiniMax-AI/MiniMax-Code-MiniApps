@@ -1,0 +1,61 @@
+name: Refresh MiniApps catalog
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: miniapps-catalog-main
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+      - name: Refresh both README catalogs
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for attempt in 1 2 3; do
+            # Read the current main, not the triggering commit. Another PR may have landed.
+            git fetch --no-tags origin refs/heads/main
+            git checkout --detach FETCH_HEAD
+            npm run catalog
+            npm run catalog -- --check
+            git add -- README.md README.zh-CN.md
+            if git diff --cached --quiet; then
+              echo "Catalog already up to date."
+              exit 0
+            fi
+            git -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m 'chore: refresh MiniApps catalog'
+            before=$(git rev-parse HEAD^)
+            if git -c credential.helper= -c credential.helper='!gh auth git-credential' push origin HEAD:refs/heads/main; then
+              exit 0
+            fi
+            # Retry only if main moved. Permission or policy failures should stay visible.
+            git fetch --no-tags origin refs/heads/main
+            if [ "$(git rev-parse FETCH_HEAD)" = "$before" ]; then
+              echo "::error::Unable to push the generated catalog to main."
+              exit 1
+            fi
+          done
+          echo "::error::main kept changing; rerun the catalog refresh."
+          exit 1

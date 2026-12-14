@@ -1,0 +1,1 @@
+function e(){return typeof window<"u"&&typeof window.miniapp<"u"}function i(n){return n&&typeof n=="object"&&"message"in n?String(n.message):typeof n=="string"?n:n instanceof Error?n.message:"未知错误"}export{i as e,e as i};

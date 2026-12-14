@@ -9,6 +9,7 @@ import { delimiter, join } from 'node:path';
 import { ALGO_VERSION, buildModel, buildReport, diffReports, fileDetail, personDetail, search } from './analyze.mjs';
 import { buildDescs, mapView, pickDescFiles } from './codemap.mjs';
 import { GitError, HOST_RE, children, git, killTree, netEnv, parseTarget, prefetchBlobs, readBlobs, syncRemote } from './git.mjs';
+import { getLang, msg, msgBoth, withLang } from './i18n.mjs';
 import { buildTechStack, pickManifests } from './techstack.mjs';
 import { readJson, sleep, writeJsonAtomic } from './util.mjs';
 
@@ -18,6 +19,9 @@ import { readJson, sleep, writeJsonAtomic } from './util.mjs';
 const CLIENT_FILES = {
   '/assets/app.js': ['app.js', 'text/javascript; charset=utf-8'],
   '/assets/charts.js': ['charts.js', 'text/javascript; charset=utf-8'],
+  '/assets/i18n.js': ['i18n.js', 'text/javascript; charset=utf-8'],
+  '/assets/pending.js': ['pending.js', 'text/javascript; charset=utf-8'],
+  '/assets/strings.js': ['strings.js', 'text/javascript; charset=utf-8'],
   '/assets/styles.css': ['styles.css', 'text/css; charset=utf-8'],
   '/assets/icon.svg': ['icon.svg', 'image/svg+xml'],
 };
@@ -188,12 +192,13 @@ export async function start(context) {
   // ---------------------------------------------------------------------------
   // SSE
   // ---------------------------------------------------------------------------
-  const streams = new Set();
+  /** Every open stream, with the language it asked for. */
+  const streams = new Map();
   const broadcast = (event, data) => {
-    const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
-    for (const res of streams) {
+    for (const [res, lang] of streams) {
       try {
-        res.write(payload);
+        const body = event === 'job' ? publicJob(data, lang) : data;
+        res.write(`event: ${event}\ndata: ${JSON.stringify(body)}\n\n`);
       } catch {}
     }
   };
@@ -230,12 +235,27 @@ export async function start(context) {
   }
 
   const jobs = new Map();
-  const publicJob = (j) => j && { repoId: j.repoId, running: j.running, stage: j.stage, pct: j.pct, detail: j.detail, error: j.error, startedAt: j.startedAt, finishedAt: j.finishedAt || null, steps: j.steps, stageStartedAt: j.stageStartedAt, reportHead: j.reportHead || null };
+  /** A field that carries one string, or the same string in both languages. */
+  const pick = (v, lang) => (v && typeof v === 'object' ? (v[lang] ?? v.zh ?? '') : v);
+  const publicJob = (j, lang = 'zh') =>
+    j && {
+      repoId: j.repoId,
+      running: j.running,
+      stage: j.stage,
+      pct: j.pct,
+      detail: pick(j.detail, lang),
+      error: j.error ? { ...j.error, message: pick(j.error.message, lang) } : null,
+      startedAt: j.startedAt,
+      finishedAt: j.finishedAt || null,
+      steps: j.steps,
+      stageStartedAt: j.stageStartedAt,
+      reportHead: j.reportHead || null,
+    };
   let lastTick = 0;
   const tick = (j, force) => {
     if (!force && Date.now() - lastTick < 200) return;
     lastTick = Date.now();
-    broadcast('job', publicJob(j));
+    broadcast('job', j);
   };
   let activeNet = 0;
   const netQueue = [];
@@ -289,7 +309,7 @@ export async function start(context) {
             env,
             signal: ac.signal,
             onProgress: ({ phase, pct }) => {
-              job.detail = { 'Counting objects': '统计对象', 'Compressing objects': '压缩对象', 'Receiving objects': '下载对象', 'Resolving deltas': '解析增量' }[phase] || phase;
+              job.detail = { 'Counting objects': msgBoth('统计对象'), 'Compressing objects': msgBoth('压缩对象'), 'Receiving objects': msgBoth('下载对象'), 'Resolving deltas': msgBoth('解析增量') }[phase] || phase;
               job.pct = pct;
               tick(job);
             },
@@ -354,7 +374,8 @@ export async function start(context) {
       await saveConfig();
     })()
       .catch(async (e) => {
-        job.error = e?.code === 'aborted' ? null : { code: e?.code || 'error', message: e instanceof GitError || e?.code === 'empty' ? e.message : '分析失败' };
+        const text = e?.messages || (e instanceof GitError || e?.code === 'empty' ? { zh: e.message, en: e.message } : msgBoth('分析失败'));
+        job.error = e?.code === 'aborted' ? null : { code: e?.code || 'error', message: text };
         job.stage = e?.code === 'aborted' ? 'cancelled' : 'error';
         if (!(e instanceof GitError)) log.error('job.failed', { reason: String(e?.message || e).slice(0, 160) });
         if (job.error) {
@@ -439,30 +460,31 @@ export async function start(context) {
     const code = e?.code || 'error';
     const status = { invalid: 400, not_repo: 400, not_found: 404, conflict: 409 }[code] || (e instanceof GitError ? 502 : 500);
     if (!(e instanceof GitError)) log.error('request.failed', { reason: String(e?.message || e).slice(0, 160) });
-    send(res, status, { error: { code, message: e instanceof GitError ? e.message : '内部错误' } });
+    const message = e instanceof GitError ? (e.messages ? pick(e.messages, getLang()) : e.message) : msg('内部错误');
+    send(res, status, { error: { code, message } });
   };
   async function body(req) {
     const chunks = [];
     let size = 0;
     for await (const c of req) {
       size += c.length;
-      if (size > 64 * 1024) throw new GitError('invalid', '请求体过大');
+      if (size > 64 * 1024) throw new GitError('invalid', msg('请求体过大'));
       chunks.push(c);
     }
     if (!chunks.length) return {};
     try {
       return JSON.parse(Buffer.concat(chunks).toString('utf8'));
     } catch {
-      throw new GitError('invalid', '请求体不是 JSON');
+      throw new GitError('invalid', msg('请求体不是 JSON'));
     }
   }
   const findRepo = (id) => {
-    if (!ID_RE.test(id)) throw new GitError('invalid', '仓库 ID 不合法');
+    if (!ID_RE.test(id)) throw new GitError('invalid', msg('仓库 ID 不合法'));
     const r = config.repos.find((x) => x.id === id);
-    if (!r) throw new GitError('not_found', '仓库不在列表里');
+    if (!r) throw new GitError('not_found', msg('仓库不在列表里'));
     return r;
   };
-  const publicRepo = (r) => ({
+  const publicRepo = (r, lang = 'zh') => ({
     id: r.id,
     name: r.name,
     kind: r.target.kind,
@@ -471,20 +493,20 @@ export async function start(context) {
     webUrl: r.target.kind === 'remote' ? r.target.webUrl : null,
     localDir: r.target.kind === 'local' ? r.target.dir : null,
     addedAt: r.addedAt,
-    lastSync: r.lastSync || null,
+    lastSync: r.lastSync ? { ...r.lastSync, error: r.lastSync.error ? { ...r.lastSync.error, message: pick(r.lastSync.error.message, lang) } : null } : null,
     summary: r.summary || null,
-    job: publicJob(jobs.get(r.id)) || null,
+    job: publicJob(jobs.get(r.id), lang) || null,
   });
   async function stateBody() {
     await resolveProxy();
     const hosts = [...new Set(config.repos.filter((r) => r.target.kind === 'remote').map((r) => r.target.host))];
     const cred = await Promise.all(hosts.map(async (h) => ({ host: h, source: (await credentialFor(h)).source })));
-    return { repos: config.repos.map(publicRepo), settings: { proxy: config.settings.proxy, proxyActive: proxy.origin, hosts: cred, tokenHosts: Object.keys(config.settings.tokens), scanRoots: scanRoots().map((r) => r.replace(homedir(), '~')) } };
+    return { repos: config.repos.map((r) => publicRepo(r, getLang())), settings: { proxy: config.settings.proxy, proxyActive: proxy.origin, hosts: cred, tokenHosts: Object.keys(config.settings.tokens), scanRoots: scanRoots().map((r) => r.replace(homedir(), '~')) } };
   }
 
   async function handle(req, res) {
     // Every route: the Host names this machine and a browser Origin, if any, is this page.
-    if (!isLoopbackRequest(req, context.listen.port)) return send(res, 403, { error: { code: 'forbidden', message: '只接受本机页面的请求' } });
+    if (!isLoopbackRequest(req, context.listen.port)) return send(res, 403, { error: { code: 'forbidden', message: msg('只接受本机页面的请求') } });
     const url = new URL(req.url ?? '/', 'http://miniapp.local');
     const p = url.pathname;
     const method = req.method || 'GET';
@@ -499,9 +521,11 @@ export async function start(context) {
       return res.end(await readFile(join(clientDir, f)));
     }
     if (method === 'GET' && p === '/api/stream') {
+      // EventSource cannot send headers, so the page states its language here.
+      const lang = url.searchParams.get('lang') === 'en' ? 'en' : 'zh';
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
       res.write(': connected\n\n');
-      streams.add(res);
+      streams.set(res, lang);
       req.on('close', () => streams.delete(res));
       return;
     }
@@ -516,11 +540,11 @@ export async function start(context) {
         await saveConfig();
       }
       startJob(repo);
-      return send(res, 200, { repo: publicRepo(repo) });
+      return send(res, 200, { repo: publicRepo(repo, getLang()) });
     }
     if ((m = p.match(/^\/api\/repos\/([^/]+)\/sync$/))) {
       const repo = findRepo(m[1]);
-      if (method === 'POST') return send(res, 202, { job: publicJob(startJob(repo)) });
+      if (method === 'POST') return send(res, 202, { job: publicJob(startJob(repo), getLang()) });
       if (method === 'DELETE') {
         jobs.get(repo.id)?.ac.abort();
         return send(res, 200, { ok: true });
@@ -545,7 +569,7 @@ export async function start(context) {
     if ((m = p.match(/^\/api\/repos\/([^/]+)\/report$/)) && method === 'GET') {
       const repo = findRepo(m[1]);
       const file = await readJson(reportFile(repo.id), null);
-      if (!file?.merged) return send(res, 404, { error: { code: 'no_report', message: '还没有分析结果' } });
+      if (!file?.merged) return send(res, 404, { error: { code: 'no_report', message: msg('还没有分析结果') } });
       const identity = url.searchParams.get('identity') === 'raw' ? 'raw' : 'merged';
       // A report from an older algorithm is still served (no blank page); the client re-analyzes in the background.
       return send(res, 200, { ...file[identity], tech: file.tech, web: file.web, delta: file.delta, about: file.descs?.[''] || null, stale: file.algo !== ALGO_VERSION });
@@ -553,10 +577,10 @@ export async function start(context) {
     if ((m = p.match(/^\/api\/repos\/([^/]+)\/file$/)) && method === 'GET') {
       const repo = findRepo(m[1]);
       const path = url.searchParams.get('path') || '';
-      if (!path || path.length > 1000) throw new GitError('invalid', '文件路径不合法');
+      if (!path || path.length > 1000) throw new GitError('invalid', msg('文件路径不合法'));
       const model = await modelFor(repo, AbortSignal.timeout(120_000));
       const d = fileDetail(model, path, { identity: identityOf(url) });
-      if (!d) throw new GitError('not_found', '历史里没有这个文件');
+      if (!d) throw new GitError('not_found', msg('历史里没有这个文件'));
       return send(res, 200, d);
     }
     if ((m = p.match(/^\/api\/repos\/([^/]+)\/person$/)) && method === 'GET') {
@@ -564,15 +588,15 @@ export async function start(context) {
       const name = (url.searchParams.get('name') || '').slice(0, 200);
       const model = await modelFor(repo, AbortSignal.timeout(120_000));
       const d = personDetail(model, name, { identity: identityOf(url) });
-      if (!d) throw new GitError('not_found', '历史里没有这个贡献者');
+      if (!d) throw new GitError('not_found', msg('历史里没有这个贡献者'));
       return send(res, 200, d);
     }
     if ((m = p.match(/^\/api\/repos\/([^/]+)\/map$/)) && method === 'GET') {
       const repo = findRepo(m[1]);
-      if (!repo.lastSync?.at) throw new GitError('not_found', '还没有分析结果');
+      if (!repo.lastSync?.at) throw new GitError('not_found', msg('还没有分析结果'));
       const q = url.searchParams;
       const focus = (q.get('focus') || '').replace(/^\/+|\/+$/g, '');
-      if (focus.length > 1000) throw new GitError('invalid', '目录路径不合法');
+      if (focus.length > 1000) throw new GitError('invalid', msg('目录路径不合法'));
       const range = ['3', '6', '12', 'all'].includes(q.get('range') || '') ? q.get('range') : 'all';
       const model = await modelFor(repo, AbortSignal.timeout(120_000));
       const file = await readJson(reportFile(repo.id), null);
@@ -585,7 +609,7 @@ export async function start(context) {
         risk: new Set((file?.merged?.highRisk || []).map((h) => h.path)),
         descs: file?.descs || {},
       });
-      if (!view) throw new GitError('not_found', 'HEAD 中没有这个目录（可能已删除或改名）');
+      if (!view) throw new GitError('not_found', msg('HEAD 中没有这个目录（可能已删除或改名）'));
       return send(res, 200, view);
     }
     if ((m = p.match(/^\/api\/repos\/([^/]+)\/search$/)) && method === 'GET') {
@@ -599,7 +623,7 @@ export async function start(context) {
       const b = await body(req);
       if (typeof b.proxy === 'string') {
         const px = b.proxy.trim();
-        if (px && !/^(https?|socks5h?):\/\/[^\s]+$/i.test(px)) throw new GitError('invalid', '代理地址应类似 http://127.0.0.1:7890');
+        if (px && !/^(https?|socks5h?):\/\/[^\s]+$/i.test(px)) throw new GitError('invalid', msg('代理地址应类似 http://127.0.0.1:7890'));
         config.settings.proxy = px;
       }
       if (Array.isArray(b.scanRoots)) {
@@ -608,7 +632,7 @@ export async function start(context) {
       }
       if (b.token && typeof b.token.host === 'string') {
         const host = b.token.host.trim().toLowerCase();
-        if (!HOST_RE.test(host)) throw new GitError('invalid', '主机名不合法');
+        if (!HOST_RE.test(host)) throw new GitError('invalid', msg('主机名不合法'));
         const t = String(b.token.value || '').trim();
         if (t) config.settings.tokens[host] = t;
         else delete config.settings.tokens[host];
@@ -617,12 +641,16 @@ export async function start(context) {
       await saveConfig();
       return send(res, 200, await stateBody());
     }
-    send(res, 404, { error: { code: 'not_found', message: '接口不存在' } });
+    send(res, 404, { error: { code: 'not_found', message: msg('接口不存在') } });
   }
 
   await resolveProxy();
   const server = createServer((req, res) => {
-    handle(req, res).catch((e) => (res.headersSent ? res.end() : fail(res, e)));
+    // Each request runs in its own language, so a slow one keeps the language it
+    // started with while other requests are being served.
+    withLang(req.headers['x-rr-lang'], () => {
+      handle(req, res).catch((e) => (res.headersSent ? res.end() : fail(res, e)));
+    });
   });
   await new Promise((resolve, reject) => {
     server.once('error', reject);
@@ -641,7 +669,7 @@ export async function start(context) {
     clearInterval(heartbeat);
     for (const j of jobs.values()) j.ac?.abort();
     for (const c of children) killTree(c);
-    for (const s of streams) {
+    for (const s of streams.keys()) {
       try {
         s.end();
       } catch {}

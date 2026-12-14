@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "King Of The Night Cycle",
+    "description": "Watches the 5-hour window and the weekly quota: it resumes the tasks that stopped when the quota ran out, and — once you arm it in the panel — spends the earliest-expiring reset card when the level drops below your threshold. Auto-spend can only be armed by you in the panel; the Agent's tools cannot turn it on, and the grant expires by itself (8 hours by default, 24 at most). Requires MiniMax Code 3.1.20 or later.",
+    "credit": "[UncleMoc (BGISMALL)](https://github.com/UncleMoc)"
+  },
+  "zh-CN": {
+    "title": "夜蹬之王",
+    "description": "盯着 5 小时窗口与周额度：额度恢复就续跑挂起任务；水位跌破阈值时给出刷卡建议，自动核销只能由你在面板上授权开启，Agent 的工具开不了；授权默认 8 小时、最长 24 小时，到点自动失效。需要 MiniMax Code 3.1.20 或更高版本。",
+    "credit": "[UncleMoc (BGISMALL)](https://github.com/UncleMoc)",
+    "readme": "README.zh-CN.md"
+  }
+}

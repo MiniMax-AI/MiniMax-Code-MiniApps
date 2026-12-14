@@ -5,7 +5,8 @@ import test from 'node:test';
 
 const source = await readFile(new URL('../miniapp/client/pet-app.js', import.meta.url), 'utf8');
 const handler = source.slice(source.indexOf('function setScale(value)'), source.indexOf('// Import', source.indexOf('function setScale(value)')));
-const sizing = source.slice(source.indexOf('const DESK_WIDTH = 280;'), source.indexOf('// Saved positions'));
+const sizing = source.match(/^const LOOK_MARGIN = .*;$/mu)[0]
+  + '\n' + source.slice(source.indexOf('const DESK_WIDTH'), source.indexOf('let notificationPreviews'));
 const deferred = () => { let resolve; const promise = new Promise((yes) => { resolve = yes; }); return { promise, resolve }; };
 function harness(overrides = {}) {
   const calls = [], prefs = { scale: 1 }, app = { mode: 'window', workbenchOpen: false, menuOpen: false };
@@ -17,7 +18,7 @@ function harness(overrides = {}) {
     screen: { availLeft: 0, availTop: 0, availWidth: 1920, availHeight: 1080 },
     fitWindowToScreen: async () => { calls.push(['fit']); return { error: null }; },
     player: { setScale: (value) => calls.push(['scale', value]) },
-    savePreferences: (patch) => calls.push(['save', patch.scale]), renderScale() {}, refreshInteractivity() {}, positionMenu() {},
+    savePreferences: (patch) => calls.push(['save', patch.scale]), renderScale() {}, refreshInteractivity() {}, positionMenu() {}, cancelDrag() {},
     onWindowState: (state) => calls.push(['state', state?.window?.height]),
     errCode: (error) => error?.code ?? error?.message ?? 'unknown',
     closeWorkbench: async () => { app.workbenchOpen = false; calls.push(['close']); },
@@ -31,10 +32,10 @@ function harness(overrides = {}) {
 test('a desktop size change resizes the window, then fits it, before applying the scale', async () => {
   const h = harness(); h.app.workbenchOpen = true;
   await h.setScale(0.5);
-  // 436 = the fixed window height for the small pet, so the open card always fits.
+  // 526 = the fixed window height for the small pet, so the open card always fits.
   // Snapshotted through JSON: the patch object is built inside the sandbox realm.
   assert.deepEqual(JSON.parse(JSON.stringify(h.calls)), [
-    ['close'], ['update', { width: 280, height: 436 }], ['state', 436],
+    ['close'], ['update', { width: 400, height: 526 }], ['state', 526],
     ['fit'], ['scale', 0.5], ['save', 0.5],
   ]);
 });

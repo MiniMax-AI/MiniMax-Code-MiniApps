@@ -46,6 +46,15 @@ const TEMPLATE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 /** 控制台只有内置引擎一个后端；服务 id 恒为它。 */
 const ENGINE_ID = 'embedded';
 const ENGINE_TIMEOUT_MS = 30_000;
+/**
+ * 探活失败之后的冷却期（毫秒）。
+ *
+ * 探活失败不能是终态 —— 引擎可能只是正忙、机器只是一时慢，把它永久打成离线
+ * 会让控制台再也回不来。但也不能每次请求都探一次：引擎真的死了的时候，一次
+ * 探活要等满 3 秒超时，每 3 秒来一次请求就把控制台拖住了。冷却期把代价封顶，
+ * 而窗口一过就重新探，引擎回来了自己会回来。
+ */
+const ENGINE_PROBE_RETRY_MS = 5_000;
 /** 宿主可能用这些环境变量表达当前项目目录。 */
 const WORKSPACE_ENV_KEYS = ['MCODE_WORKSPACE', 'MCODE_PROJECT_DIR', 'PROJECT_DIR', 'WORKSPACE'];
 const LANGUAGE = /^(zh|en)$/;
@@ -85,6 +94,7 @@ const IDLE_POLL_MS = 2_000;
  * @property {JsonObject | null} scheduler
  * @property {JsonObject | null} defaults
  * @property {string | null} error
+ * @property {number} probeFailedAt 上一次探活失败的时刻；0 表示没失败过。
  */
 
 /**
@@ -349,6 +359,7 @@ export async function start(context) {
       scheduler: null,
       defaults: null,
       error: null,
+      probeFailedAt: 0,
       embedded: true,
       starting: options.starting !== false,
     };
@@ -598,7 +609,11 @@ export async function start(context) {
    */
   async function refreshEmbedded() {
     const record = engineRecord;
-    if (!record || !record.live || !record.origin) return;
+    // 有地址才探得到活；没有地址的记录（还没起来的占位）不必探。
+    if (!record || !record.origin) return;
+    // 上一次探活失败过就先等等：引擎真的死掉的时候，一次探活要等满 3 秒超时，
+    // 每来一个请求都探一次会把控制台拖住。冷却期一过就重新探，活着就回来。
+    if (record.probeFailedAt && Date.now() - record.probeFailedAt < ENGINE_PROBE_RETRY_MS) return;
     try {
       const { parsed } = await upstream(record, '/api/config', { timeoutMs: 3_000 });
       const config =
@@ -612,9 +627,14 @@ export async function start(context) {
       record.scheduler =
         config.scheduler && typeof config.scheduler === 'object' ? config.scheduler : null;
       record.defaults = config.defaults && typeof config.defaults === 'object' ? config.defaults : null;
+      // 探通了就是活的：上一次失联留下的判定到此作废。
+      record.live = true;
+      record.error = null;
+      record.probeFailedAt = 0;
     } catch (error) {
       record.live = false;
       record.error = error instanceof Error ? error.message : '内置引擎已失联';
+      record.probeFailedAt = Date.now();
     }
   }
 

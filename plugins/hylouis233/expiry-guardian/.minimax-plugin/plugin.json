@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "name": "expiry-guardian",
   "displayName": "蹬王之王",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "基于你自己维护的本地账本追踪积分与重置卡的到期时间，并给出「先过期先用」的建议：用卡还是留积分，并把理由说清楚。只读，不做任何写操作 —— 不扣卡、不暂停目标，不读 MiniMax Code 的登录凭据或内部数据库，也不读其它插件的数据。",
   "author": "User",
   "icon": "icon.png",

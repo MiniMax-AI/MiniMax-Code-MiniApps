@@ -1,0 +1,14 @@
+{
+  "legacyOrder": 37,
+  "en": {
+    "title": "蹬王之王 · Expiry Guardian",
+    "description": "Track credit and reset-card expiry from a local ledger you maintain, and get a \"spend the card or let the credits burn first\" recommendation with the reasoning spelled out",
+    "credit": "[Hylouis](https://github.com/Hylouis233)"
+  },
+  "zh-CN": {
+    "title": "蹬王之王",
+    "description": "看你自己维护的本地账本，算出「该用卡还是该留积分」，并把理由说清楚",
+    "credit": "[Hylouis](https://github.com/Hylouis233)",
+    "readme": "README.md"
+  }
+}

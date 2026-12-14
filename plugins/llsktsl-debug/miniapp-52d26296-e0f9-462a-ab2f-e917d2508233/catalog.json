@@ -1,0 +1,14 @@
+{
+  "legacyOrder": 50,
+  "en": {
+    "title": "Daily News Briefing",
+    "description": "A daily briefing page: news from overseas and independent outlets with Chinese-mainland official media filtered out, plus on-this-day history, people of the day and a picture of the day from Chinese Wikipedia; it refreshes every hour and marks what is new. Requires MiniMax Code 3.1.20 or later",
+    "credit": "[llsktsl-debug](https://github.com/llsktsl-debug)"
+  },
+  "zh-CN": {
+    "title": "每日新闻简报",
+    "description": "每日简报页：汇总境外与独立媒体报道并排除中国大陆官方媒体，另附中文维基百科的历史上的今天、每日人物与每日一图；每小时自动刷新并标出新条目。需要 MiniMax Code 3.1.20 或更高版本",
+    "credit": "[llsktsl-debug](https://github.com/llsktsl-debug)",
+    "readme": "README.zh-CN.md"
+  }
+}

@@ -1,0 +1,420 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>抖音直播助手</title>
+<link rel="stylesheet" href="/app.css" />
+</head>
+<body>
+<a class="skip" href="#app">跳到主内容</a>
+
+<div class="app">
+  <aside class="side-nav" aria-label="功能导航">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"><span class="brand-dot"></span></span>
+      <span class="brand-text"><strong>抖音直播助手</strong><span class="brand-sub">Mini App</span></span>
+    </div>
+
+    <div class="side-groups" role="tablist" aria-orientation="vertical" aria-label="功能分组">
+      <div class="side-group" role="presentation">
+        <p class="side-group-label">工作台</p>
+          <button class="side-item" role="tab" id="tab-auth" data-tab="auth" aria-controls="panel-auth" aria-selected="true">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 20h8M12 17v3"/></svg><span class="side-item-name">打开中控台</span><span class="dot" aria-hidden="true"></span>
+          </button>
+      </div>
+      <div class="side-group" role="presentation">
+        <p class="side-group-label">直播自动化</p>
+          <button class="side-item" role="tab" id="tab-popup" data-tab="popup" aria-controls="panel-popup" aria-selected="false">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18M7 13h6"/></svg><span class="side-item-name">自动弹窗</span><span class="dot" aria-hidden="true"></span>
+          </button>
+          <button class="side-item" role="tab" id="tab-comment" data-tab="comment" aria-controls="panel-comment" aria-selected="false">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-8 8H7l-4 3v-6a8 8 0 0 1 8-8h2a8 8 0 0 1 8 3z"/><path d="M8 11h8M8 15h5"/></svg><span class="side-item-name">自动发言</span><span class="dot" aria-hidden="true"></span>
+          </button>
+          <button class="side-item" role="tab" id="tab-shelf" data-tab="shelf" aria-controls="panel-shelf" aria-selected="false">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h2l2.4 10.4A2 2 0 0 0 9.3 16h7.4a2 2 0 0 0 2-1.6L20 8H6"/><circle cx="10" cy="20" r="1.4"/><circle cx="17" cy="20" r="1.4"/></svg><span class="side-item-name">自动上车</span><span class="dot" aria-hidden="true"></span>
+          </button>
+          <button class="side-item" role="tab" id="tab-ai" data-tab="ai" aria-controls="panel-ai" aria-selected="false">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 4.6L18 9.4l-4.2 1.8L12 16l-1.8-4.8L6 9.4l4.2-1.8z"/><path d="M18 15l.9 2.2L21 18l-2.1.9L18 21l-.9-2.1L15 18l2.1-.8z"/></svg><span class="side-item-name">自动回复</span><span class="dot" aria-hidden="true"></span>
+          </button>
+      </div>
+      <div class="side-group" role="presentation">
+        <p class="side-group-label">增长工具</p>
+          <button class="side-item" role="tab" id="tab-redpacket" data-tab="redpacket" aria-controls="panel-redpacket" aria-selected="false">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="9" width="18" height="11" rx="2"/><path d="M3 13h18M12 9v11"/><path d="M12 9C10 9 8 8 8 6.5S10 4 12 9zM12 9c2 0 4-1 4-2.5S14 4 12 9z"/></svg><span class="side-item-name">一键发红包</span><span class="dot" aria-hidden="true"></span>
+          </button>
+      </div>
+      <div class="side-group" role="presentation">
+        <p class="side-group-label">系统</p>
+          <button class="side-item" role="tab" id="tab-live" data-tab="live" aria-controls="panel-live" aria-selected="false">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M7.5 7.5a6 6 0 0 0 0 9M16.5 16.5a6 6 0 0 0 0-9"/><path d="M4.5 4.5a10 10 0 0 0 0 15M19.5 19.5a10 10 0 0 0 0-15"/></svg><span class="side-item-name">开播自动启停</span><span class="dot" aria-hidden="true"></span>
+          </button>
+      </div>
+    </div>
+
+    <div class="side-status" role="status" aria-live="polite" aria-label="运行状态">
+      <div class="side-status-row"><span>身份</span><strong id="sb-identity">未选择身份</strong></div>
+      <div class="side-status-row"><span>连接</span><strong id="sb-conn">未授权</strong></div>
+      <div class="side-status-row"><span>运行</span><strong id="sb-tasks">无运行任务</strong></div>
+      <button id="sb-irrev" class="chip-bad" hidden></button>
+    </div>
+
+    <div id="lifecycle-banner" class="side-warn" role="alert" aria-live="assertive">
+      <strong>运行期间请勿关闭</strong>
+      <span>任务只在 Mini App 与 MiniMax Code 运行期间执行；窗口被回收即停止，恢复后不会自动执行对外操作。</span>
+    </div>
+  </aside>
+
+  <div class="workspace">
+    <div class="platform-warn" id="platform-banner" role="alert" hidden></div>
+    <header class="appbar">
+      <span class="crumb" id="crumb">工作台</span>
+      <span class="appbar-right">
+        <span class="conn" id="conn-state" role="status" aria-live="polite">未连接</span>
+        <button id="btn-refresh" class="link">刷新状态</button>
+      </span>
+    </header>
+
+    <main id="app" tabindex="-1">
+      <section class="panel" id="panel-auth" data-panel="auth" role="tabpanel" aria-labelledby="tab-auth" tabindex="0">
+        <h1 class="page-title">打开中控台</h1>
+        <p class="page-desc">选择达人（巨量百应）或抖店商家，扫码授权后连接对应身份的直播中控台。两种身份各自独立浏览器分区与登录目录，互不共用登录态；同一时间只运行一个身份。</p>
+
+        <div class="card">
+          <h2 class="card-title">1. 授权</h2>
+          <div class="row">
+            <label>当前活动账号 <input id="auth-account" readonly value="—" autocomplete="off" /></label>
+            <label>授权/切换目标账号 <input id="auth-account-input" value="default" autocomplete="off" /></label>
+            <button id="btn-account-switch" class="btn-ghost">切换账号</button>
+            <label class="check"><input type="checkbox" id="auth-headless" /> 已授权后后台运行（不显示浏览器窗口）</label>
+          </div>
+          <p class="card-note">「当前活动账号」由服务端确认、只读展示：清除登录数据、停止任务、开播探测都只作用于它。要换账号，先填「授权/切换目标账号」再点「切换账号」，然后重新「连接中控台」。默认 <code>default</code>；同一账号标识在达人与抖店商家下是两条独立记录。扫码授权始终显示浏览器窗口。</p>
+          <div class="status" id="auth-account-hint" role="status" aria-live="polite"></div>
+          <div class="row" role="group" aria-label="选择授权身份">
+            <button id="btn-authorize-talent" class="btn-primary">达人授权（巨量百应）</button>
+            <button id="btn-authorize-merchant" class="btn-primary">抖店商家授权</button>
+            <button id="btn-authorize-cancel" class="btn-ghost">取消授权</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title">2. 连接</h2>
+          <div class="row">
+            <button id="btn-connect" class="btn-primary">连接中控台</button>
+            <button id="btn-disconnect" class="btn-ghost">全部断开</button>
+          </div>
+          <p class="card-note">「全部断开」只关闭窗口与任务，不删除登录数据；登录数据要显式清除才会消失。</p>
+        </div>
+
+        <div class="card card-danger">
+          <h2 class="card-title">3. 清除本机登录数据（不可恢复）</h2>
+          <div class="row">
+            <button id="btn-purge" class="btn-danger">清除本身份登录数据</button>
+            <button id="btn-purge-all" class="btn-danger">清除全部身份数据</button>
+          </div>
+          <p class="card-note">「清除本身份」只影响当前身份的这一条账号记录；「清除全部」才会同时清掉两边。清除后必须重新扫码授权。</p>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title">4. 配置备份（导出 / 导入）</h2>
+          <div class="row">
+            <button id="btn-cfg-export" class="btn-ghost">导出配置（JSON）</button>
+            <label>选择备份文件 <input type="file" id="cfg-import-file" /></label>
+          </div>
+          <p class="card-note">只备份配置：AI 回复策略与关键词固定话术、自动发言话术与节奏、商品讲解参数、开播编排开关。不含 cookie、登录态、令牌、账号凭据、本机路径与运行态（连接、绑定、任务、评论流）；商品队列与评论流属于单场直播数据，也不在备份内。导入会覆盖备份里出现的字段，未出现在备份里的保持不变。</p>
+          <div class="status" id="cfg-import-preview" role="status" aria-live="polite"></div>
+          <div class="row"><button id="btn-cfg-import-apply" class="btn-primary" disabled>确认覆盖并导入</button></div>
+          <div class="status" id="cfg-status" role="status" aria-live="polite"></div>
+          <div class="error" id="cfg-error" role="alert" hidden></div>
+        </div>
+
+        <div class="status" id="auth-identity-state" role="status" aria-live="polite"></div>
+        <div class="status" id="auth-accounts" role="status" aria-live="polite"></div>
+        <div class="status" id="auth-status" role="status" aria-live="polite"></div>
+        <div class="error" id="auth-error" role="alert" hidden></div>
+      </section>
+
+      <section class="panel" id="panel-popup" data-panel="popup" role="tabpanel" aria-labelledby="tab-popup" tabindex="0" hidden>
+        <h1 class="page-title">自动弹窗</h1>
+        <p class="page-desc">读取直播间真实商品列表后按次序弹出讲解弹窗，可设讲解时长与空档，支持实时点名。与「自动上车」是两个独立功能。</p>
+
+        <div class="task-bar">
+          <button id="btn-popup-start" class="task-btn">开始弹窗</button>
+          <button id="btn-popup-stop" class="task-btn task-btn-stop" hidden>停止弹窗</button>
+          <p class="task-reason" id="popup-reason" hidden></p>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title">商品列表</h2>
+          <div class="row">
+            <button id="btn-goods" class="btn-ghost">读取商品列表</button>
+            <input id="goods-filter" type="search" placeholder="筛选商品（编号或名称）" aria-label="筛选商品列表" />
+            <span class="count" id="goods-count">无内容</span>
+          </div>
+          <ul id="goods-list" class="list" aria-label="商品列表"></ul>
+          <p class="list-empty" id="goods-empty">尚未读取商品：点「读取商品列表」从当前中控台拉取。</p>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title">讲解参数</h2>
+          <div class="row">
+            <label>轮播 <select id="popup-mode"><option value="sequential">顺序</option><option value="single">单个循环</option><option value="random">随机</option></select></label>
+            <label>讲解(ms) <input id="popup-display" type="number" value="3000" min="300" step="100" /></label>
+            <label>空档(ms) <input id="popup-gap" type="number" value="500" min="0" step="100" /></label>
+            <label>点名序号 <input id="popup-jump" type="number" value="1" min="1" style="width:80px" /></label>
+            <button id="btn-popup-jump" class="btn-ghost">立即点名</button>
+          </div>
+          <p class="card-note">默认顺序轮播、每条 3000ms、空档 500ms；最小讲解 300ms，空档可设 0。点名只跳转位置，不改列表顺序。</p>
+          <p class="card-note">快捷键 Ctrl+Alt+J：按上方序号立即点名讲解；输入框获焦时不触发，1 秒内只触发一次。</p>
+        </div>
+
+        <div class="status" id="popup-status" role="status" aria-live="polite"></div>
+        <div class="error" id="popup-error" role="alert" hidden></div>
+      </section>
+
+      <section class="panel" id="panel-comment" data-panel="comment" role="tabpanel" aria-labelledby="tab-comment" tabindex="0" hidden>
+        <h1 class="page-title">自动发言</h1>
+        <p class="page-desc">每条一行话术；用花括号加斜杠表示随机备选，例如 {宝宝们/家人们}。间隔为两条之间的毫秒数。要置顶某一条，在该行开头加「置顶 」（两条之间有空格），例如「置顶 新人先领券」——置顶逐条生效，只对带前缀的那几行生效。</p>
+
+        <div class="task-bar">
+          <button id="btn-comment-start" class="task-btn">开始发言</button>
+          <button id="btn-comment-stop" class="task-btn task-btn-stop" hidden>停止发言</button>
+          <p class="task-reason" id="comment-reason" hidden></p>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title">话术与节奏</h2>
+          <textarea id="comment-messages" rows="6" placeholder="欢迎来到直播间&#10;{宝宝们/家人们}点个关注不迷路" aria-label="话术列表"></textarea>
+          <div class="row">
+            <label class="check"><input type="checkbox" id="comment-random" /> 随机顺序</label>
+            <label class="check"><input type="checkbox" id="comment-spaces" /> 随机空格</label>
+            <label>间隔(ms) <input id="comment-interval" type="number" value="5000" min="500" step="500" /></label>
+          </div>
+          <p class="card-note">默认按顺序、不加随机空格、间隔 5000ms；最小间隔 500ms。</p>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title">批量发送（一次性）</h2>
+          <textarea id="batch-messages" rows="3" placeholder="每行一条，按顺序连发" aria-label="批量发送内容"></textarea>
+          <div class="row">
+            <label>次数 <input id="batch-count" type="number" value="1" min="1" max="100" style="width:80px" /></label>
+            <button id="btn-batch-send" class="btn-ghost">立即批量发送</button>
+          </div>
+          <p class="card-note">默认 1 次，上限 100 次；批量发送是即时动作，不进入自动发言的节奏控制。</p>
+        </div>
+
+        <div class="status" id="comment-status" role="status" aria-live="polite"></div>
+        <div class="error" id="comment-error" role="alert" hidden></div>
+      </section>
+
+      <section class="panel" id="panel-shelf" data-panel="shelf" role="tabpanel" aria-labelledby="tab-shelf" tabindex="0" hidden>
+        <h1 class="page-title">自动上车</h1>
+        <p class="page-desc">加车走中控台页面内接口提交（不点 DOM），输入商品链接或款号，每行一个。移出会在商品卡片操作区点击「移出/下架」并按需确认，随后读取车内商品按商品 ID 回查。移出输入支持两种写法：车內序号（如 <code>1</code>，用于定位卡片）或商品 ID（长数字，如 <code>3700000000000001234</code>）。两种写法都会先核对卡片标题，绝不对错商品下手。</p>
+
+        <div class="card">
+          <h2 class="card-title">商品</h2>
+          <div class="row">
+            <button id="btn-shelf-available" class="btn-ghost">读取可加商品</button>
+            <button id="btn-shelf-live" class="btn-ghost">读取车内商品</button>
+            <input id="shelf-filter" type="search" placeholder="筛选商品（编号或名称）" aria-label="筛选商品列表" />
+            <span class="count" id="shelf-count">无内容</span>
+          </div>
+          <ul id="shelf-list" class="list" aria-label="商品列表"></ul>
+          <p class="list-empty" id="shelf-empty">尚未读取商品：先点「读取可加商品」或「读取车内商品」。</p>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title">加车</h2>
+          <label class="block">加车输入（商品链接或款号，每行一个）
+            <textarea id="shelf-ids" rows="3" placeholder="https://... 或 款号，每行一个" aria-label="待加商品"></textarea>
+          </label>
+          <div class="row"><button id="btn-shelf-add" class="btn-primary">加入购物车</button></div>
+          <p class="card-note">只提交一次，不重试；回执逐项给出 added / already-present / failed，以回执为准。</p>
+        </div>
+
+        <div class="card card-danger">
+          <h2 class="card-title">移出（立即改变购物车）</h2>
+          <label class="block">移出输入（车內序号如 1，或商品 ID 长数字；可从上方「车内商品」列表复制，每行一个）
+            <textarea id="shelf-remove-ids" rows="2" placeholder="例如 1 或 3700000000000001234，每行一个" aria-label="待移出商品序号或 ID"></textarea>
+          </label>
+          <div class="row"><button id="btn-shelf-remove" class="btn-danger">移出（需确认）</button></div>
+          <p class="card-note">短数字按车內序号定位、长数字按商品 ID 定位；定位后会核对卡片标题，不一致就停止。移出后按商品 ID 回查车内商品：回查失败时只报「待人工确认」，不会替你判定成功。</p>
+        </div>
+
+        <div id="shelf-report" class="report" aria-label="上车回执"></div>
+        <div class="status" id="shelf-status" role="status" aria-live="polite"></div>
+        <div class="error" id="shelf-error" role="alert" hidden></div>
+      </section>
+
+      <section class="panel" id="panel-ai" data-panel="ai" role="tabpanel" aria-labelledby="tab-ai" tabindex="0" hidden>
+        <h1 class="page-title">自动回复</h1>
+        <p class="page-desc">AI 与评论监听同在一页：监听负责读评论区，AI 负责给候选回复。默认使用 MiniMax Code 当前内置订阅模型（无需外部 API Key）；关闭「自动发送」时 AI 只给候选，需你逐条确认。启动时必须指定身份，AI 只处理该身份中控台的评论。</p>
+
+        <div class="task-bar">
+          <button id="btn-ai-start" class="task-btn">开始自动回复</button>
+          <button id="btn-ai-stop" class="task-btn task-btn-stop" hidden>停止自动回复</button>
+          <p class="task-reason" id="ai-reason" hidden></p>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title">评论监听</h2>
+          <div class="row">
+            <label>来源 <select id="listener-source"><option value="control">中控台</option><option value="compass">电商罗盘</option></select></label>
+            <button id="btn-listener-start" class="btn-ghost">开始监听</button>
+            <button id="btn-listener-stop" class="btn-ghost">停止监听</button>
+          </div>
+          <p class="card-note">中控台源直接订阅评论区；电商罗盘源会额外打开罗盘大屏，任务期间请勿手动关闭。仅实时展示，不发送任何内容。</p>
+          <div class="row">
+            <input id="listener-reply" placeholder="手动回复内容" aria-label="手动回复" />
+            <button id="btn-listener-reply" class="btn-ghost">发送回复</button>
+          </div>
+          <div class="row">
+            <input id="stream-filter" type="search" placeholder="筛选观众或内容" aria-label="筛选实时评论" />
+            <span class="count" id="stream-count">无内容</span>
+          </div>
+          <ul id="comment-stream" class="list stream" aria-label="实时评论"></ul>
+          <p class="list-empty" id="stream-empty">还没有评论：点「开始监听」后，中控台评论会实时出现在这里（最多保留 60 条）。</p>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title">回复策略</h2>
+          <div class="row">
+            <label class="check"><input type="checkbox" id="ai-auto" /> 自动发送（不确认直接发）</label>
+            <label>每分钟上限 <input id="ai-rate" type="number" value="6" min="1" max="30" style="width:80px" /></label>
+          </div>
+          <label class="block">提示词
+            <textarea id="ai-prompt" rows="4" placeholder="留空使用内置默认主播助理提示词"></textarea>
+          </label>
+          <div class="row">
+            <label>触发关键词（逗号分隔，留空=全部）<input id="ai-trigger" /></label>
+            <label>排除关键词<input id="ai-exclude" /></label>
+          </div>
+          <p class="card-note">默认不自动发送、每分钟最多 6 条（1～30）。提示词留空即用内置默认；触发关键词留空表示所有评论都参与判断，排除词优先于触发词。</p>
+          <div class="row">
+            <label>模型 <select id="ai-model"><option value="">Host 默认</option></select></label>
+            <button id="btn-ai-models" class="btn-ghost">读取可用模型</button>
+            <button id="btn-ai-save" class="btn-ghost">保存配置</button>
+          </div>
+          <p class="card-note">默认「Host 默认」；保存只写入配置，不会自动开始回复。</p>
+          <div id="ai-bind-state" class="status" role="status" aria-live="polite"></div>
+          <div id="ai-model-state" class="status" role="status" aria-live="polite"></div>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title">关键词固定话术</h2>
+          <p class="card-note">开启自动发送时，命中关键词会直接发送对应预设文本，不再调用 AI 生成；关闭自动发送时则进入待确认列表。未命中的评论仍按上面的回复策略走 AI。匹配忽略大小写与首尾空白，按列表顺序取第一条命中的；停用的条目不参与匹配，命中后同一条评论只回一次。条数与长度的上限由服务端统一校验（保存时指出是第几条哪里不合规），界面不另存一份规则。</p>
+          <ul id="ai-keyword-list" class="list kw" aria-label="关键词固定话术"></ul>
+          <p class="list-empty" id="ai-keyword-empty">还没有固定话术：点「添加一条」，填关键词与命中后要发送的文本。</p>
+          <div class="row">
+            <button id="btn-ai-keyword-add" class="btn-ghost">添加一条</button>
+            <span class="count" id="ai-keyword-count">0</span>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title">待确认与统计</h2>
+          <div id="ai-stats" class="stats" aria-label="AI 统计"></div>
+          <div class="row">
+            <input id="pending-filter" type="search" placeholder="筛选待确认（观众或内容）" aria-label="筛选待确认回复" />
+            <span class="count" id="pending-count">无内容</span>
+          </div>
+          <ul id="ai-pending" class="list pending" aria-label="待确认回复"></ul>
+          <p class="list-empty" id="pending-empty">没有待确认回复：AI 生成候选后会出现在这里，逐条「发送」或「忽略」。</p>
+          <p class="card-note">切换身份或换账号会作废全部待确认回复，列表会当场清空——不允许「切回来再发」。</p>
+        </div>
+
+        <div class="status" id="ai-status" role="status" aria-live="polite"></div>
+        <div class="error" id="ai-error" role="alert" hidden></div>
+        <div class="status" id="listener-status" role="status" aria-live="polite"></div>
+        <div class="error" id="listener-error" role="alert" hidden></div>
+      </section>
+
+      <section class="panel" id="panel-redpacket" data-panel="redpacket" role="tabpanel" aria-labelledby="tab-redpacket" tabindex="0" hidden>
+        <h1 class="page-title">一键发红包</h1>
+        <p class="page-desc">先预览：只读打开中控台的发红包 → 店铺红包面板，读取第一个「未生效」红包的身份、金额与份数，不会点作废也不会点投放。确认金额无误后选时长再投放。投放时只作废<strong>唯一一条</strong>「生效中」红包（按本次档位唯一判定）；页面上有多条又无法唯一判定时会直接停止、交人工核对，不会把它们全撤掉。投放后要回读到相对投放前新增的「生效中」行才算成功，否则如实报未确认。作废与投放都不可撤回。</p>
+
+        <div class="card">
+          <h2 class="card-title">1. 预览（只读）</h2>
+          <div class="row"><button id="btn-rp-preview" class="btn-ghost">预览未生效红包</button></div>
+          <div id="rp-preview" class="report" aria-label="红包预览"></div>
+          <p class="card-note">预览拿到的一次性凭据只对这次投放有效，换身份或重新预览都会让旧凭据失效。</p>
+        </div>
+
+        <div class="card card-danger">
+          <h2 class="card-title">2. 投放（不可撤回：先作废唯一目标，再投放）</h2>
+          <div class="row">
+            <label>限时领取 <select id="rp-duration">
+              <option value="10分钟">10分钟</option>
+              <option value="30分钟">30分钟</option>
+              <option value="1小时">1小时</option>
+              <option value="2小时">2小时</option>
+            </select></label>
+            <button id="btn-rp-send" class="btn-danger" disabled>确认投放（不可撤回）</button>
+          </div>
+          <p class="card-note">默认 10 分钟；未预览成功或金额不可读时按钮保持禁用，只有预览成功后才可能变为可用。</p>
+          <div id="rp-irreversible" class="error" role="alert" hidden></div>
+          <div class="row"><button id="btn-rp-clear" class="btn-ghost">我已核查，清除不可逆标记</button></div>
+          <p class="card-note">一旦提交过作废或投放，必须先到中控台人工核查再清除标记；标记只属于当前身份，不能用另一个身份清除。</p>
+        </div>
+
+        <div class="status" id="rp-status" role="status" aria-live="polite"></div>
+        <div class="error" id="rp-error" role="alert" hidden></div>
+      </section>
+
+      <section class="panel" id="panel-live" data-panel="live" role="tabpanel" aria-labelledby="tab-live" tabindex="0" hidden>
+        <h1 class="page-title">开播自动启停</h1>
+        <p class="page-desc">开启后每 30 秒读取一次中控台的直播标签：连续 3 次读数一致才确认状态翻转，翻转后 30 秒内忽略抖动；页面关闭或重载时读数无效，不计入也不会被当成下播。确认开播后启动下面勾选且已保存配置的任务，确认下播后停止它们。只在 Mini App 运行期间工作。</p>
+
+        <div class="task-bar">
+          <button id="btn-live-start" class="task-btn">开始探测</button>
+          <button id="btn-live-stop" class="task-btn task-btn-stop" hidden>停止探测</button>
+          <p class="task-reason" id="live-reason" hidden></p>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title">编排开关</h2>
+          <div class="row">
+            <label class="check"><input type="checkbox" id="live-enabled" /> 启用开播/下播自动编排</label>
+            <button id="btn-live-save" class="btn-ghost">保存编排配置</button>
+          </div>
+          <p class="card-note">默认不启用；保存后需点上面的「开始探测」才会真正开始读状态。</p>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title">开播时启动哪些任务</h2>
+          <div class="row">
+            <label class="check"><input type="checkbox" id="live-automessage" /> 自动发言</label>
+            <label class="check"><input type="checkbox" id="live-autopopup" /> 自动弹窗</label>
+            <label class="check"><input type="checkbox" id="live-autoreply" /> 评论监听</label>
+            <label>监听来源 <select id="live-reply-source"><option value="control">中控台</option><option value="compass">电商罗盘</option></select></label>
+          </div>
+          <p class="card-note">勾选的任务在开播时用「自动发言 / 自动弹窗」页里已保存的配置启动；没保存过配置的任务不会被启动，并会在结果里如实记为失败。</p>
+          <div id="live-state" class="stats" aria-label="开播状态"></div>
+          <div id="live-last" class="report" aria-label="最近自动动作"></div>
+        </div>
+
+        <div class="status" id="live-status" role="status" aria-live="polite"></div>
+        <div class="error" id="live-error" role="alert" hidden></div>
+      </section>
+    </main>
+
+    <section class="runlog" id="runlog" aria-label="运行日志">
+      <button class="runlog-head" id="btn-runlog" aria-expanded="false" aria-controls="runlog-body">
+        <span class="runlog-title">运行日志</span>
+        <span class="runlog-count" id="runlog-count">暂无记录</span>
+        <span class="runlog-caret" aria-hidden="true">展开</span>
+      </button>
+      <div class="runlog-body" id="runlog-body" hidden>
+        <div class="runlog-bar">
+          <span id="sse-state">事件流未连接</span>
+          <button id="btn-runlog-clear" class="link">清空显示</button>
+        </div>
+        <ul id="runlog-list" class="runlog-list" aria-live="polite"></ul>
+        <p class="runlog-empty" id="runlog-empty">这里只显示本页真实收到的状态、事件与错误。</p>
+      </div>
+    </section>
+  </div>
+</div>
+<script src="/app.js"></script>
+</body>
+</html>

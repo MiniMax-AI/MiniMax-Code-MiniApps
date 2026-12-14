@@ -18,7 +18,7 @@ function slice(from, to) {
 const geometry = slice('function isOverPet(', 'function isOverOverlay(');
 const overlays = slice('function isOverOverlay(', 'function refreshInteractivity(');
 const interactivity = slice('function refreshInteractivity()', 'function armForwardingWatchdog()');
-const animation = slice('function desiredAnimation()', 'function availabilityText()');
+const hover = slice('function resetHoverJump()', 'function followPointer()');
 
 function harness({ overrides = {} } = {}) {
   const updates = [];
@@ -35,6 +35,14 @@ function harness({ overrides = {} } = {}) {
     quickbar: { hidden: true, getBoundingClientRect: () => ({ x: 0, y: 0, width: 0, height: 0 }) },
     menu: { hidden: true, getBoundingClientRect: () => ({ x: 0, y: 0, width: 0, height: 0 }) },
     workbench: { hidden: true, getBoundingClientRect: () => ({ x: 8, y: 209, width: 284, height: 147 }) },
+    sprite: { getBoundingClientRect: () => ({ x: 78, y: 360, width: 144, height: 156 }) },
+  };
+  const player = {
+    pose: 'idle',
+    isOpaqueAt: (x, y) => x >= 78 && x <= 222 && y >= 360 && y <= 516,
+    wakeFromSleep: () => false,
+    playHoverJump() { this.pose = 'jumping'; },
+    stopHoverJump() { this.pose = 'idle'; },
   };
   const context = vm.createContext({
     app, els: elements, win: { update: async (patch) => { updates.push(patch); } },
@@ -42,15 +50,13 @@ function harness({ overrides = {} } = {}) {
     console: { warn() {}, info() {}, error() {} }, errCode: (error) => error?.code ?? 'unknown',
     armForwardingWatchdog() {}, clearForwardingWatchdog() {},
     callBridge: (run) => Promise.resolve(run()),
-    player: { isOpaqueAt: (x, y) => x >= 78 && x <= 222 && y >= 360 && y <= 516 },
+    player, bellView: '', disposed: false, document: { hidden: false }, reducedMotion: { matches: false },
     pointInRect: (rect, x, y) => x >= rect.x && x <= rect.x + rect.width && y >= rect.y && y <= rect.y + rect.height,
-    reminders: { getState: () => ({ primary: null, animationKey: 'k' }) },
-    activity: () => ({ status: 'idle', session: null, key: 'k' }),
-    activityAnim: () => 'idle', animationGate: { apply: () => {} }, stopLook() {},
+    stopLook() {},
   });
-  vm.runInContext(`${geometry}\n${overlays}\n${interactivity}\n${animation}
-    globalThis.api = { refreshInteractivity, desiredAnimation, isOverOverlay };`, context);
-  return { app, elements, updates, api: context.api };
+  vm.runInContext(`${geometry}\n${overlays}\n${interactivity}\n${hover}
+    globalThis.api = { refreshInteractivity, updateHoverJump, isOverOverlay };`, context);
+  return { app, elements, updates, player, api: context.api };
 }
 
 test('an open card keeps only its own pixels interactive', () => {
@@ -93,16 +99,16 @@ test('a drag or an open menu keeps the whole window interactive', () => {
 });
 
 test('opening the card does not cut the hover animation short', () => {
-  const h = harness({ overrides: { hovered: true, workbenchOpen: true } });
-  // Reverting to the base state restarts the sprite at frame 0, which reads as a flicker.
-  // The objects come from the sandbox realm, so compare the fields rather than the prototype.
-  const state = () => { const a = h.api.desiredAnimation(); return `${a.state}:${a.key}`; };
-  assert.equal(state(), 'jumping:hover');
+  const h = harness();
+  h.app.pointer = { x: 150, y: 430 };
+  h.api.updateHoverJump();
+  assert.equal(h.player.pose, 'jumping');
+  h.app.workbenchOpen = true;
+  h.api.updateHoverJump();
+  assert.equal(h.player.pose, 'jumping');
   h.app.menuOpen = true;
-  assert.equal(state(), 'idle:k', 'the menu still owns the pet');
-  h.app.menuOpen = false;
-  h.app.hovered = false;
-  assert.equal(state(), 'idle:k');
+  h.api.updateHoverJump();
+  assert.equal(h.player.pose, 'idle', 'the menu still owns the pet');
 });
 
 test('the card never resizes the window, and the fixed height always fits it', async () => {
@@ -120,4 +126,112 @@ test('the card never resizes the window, and the fixed height always fits it', a
   for (const scale of [0.5, 0.75, 1]) {
     assert.ok(deskHeight(scale) >= Math.ceil(208 * scale) + 216, `scale ${scale} leaves room for the card`);
   }
+});
+
+function dragHarness({ nativeStarted = true, windows = true } = {}) {
+  const commands = [], directions = [], states = [], panels = [], errors = [], moves = [];
+  const app = { mode: 'window', workbenchOpen: true, pet: {}, winPos: { x: -65, y: 178 } };
+  const context = vm.createContext({
+    app, DRAG_THRESHOLD: 4, DIRECTION_HYSTERESIS: 12, HOLD_DELAY: 320, disposed: false,
+    WINDOWS_DESKTOP: windows, DESK_WIDTH: 400, deskHeight: () => 578, prefs: { scale: 0.75 },
+    setTimeout: () => 1, clearTimeout() {},
+    els: { sprite: { setPointerCapture() {}, hasPointerCapture: () => false, classList: { add() {}, remove() {} } } },
+    win: {
+      getState: async () => ({ mode: 'window', window: app.winPos }),
+      update: async (patch) => {
+        assert.equal(windows, false, 'native dragging must not write Host geometry');
+        moves.push({ ...patch });
+        return { mode: 'window', window: patch };
+      },
+    },
+    requestDesktopDrag: async (action, offset) => {
+      commands.push(offset ? { action, ...offset } : { action });
+      return nativeStarted;
+    },
+    callBridge: (run) => Promise.resolve(run()), onWindowState: (state) => {
+      states.push(state);
+      app.winPos = { x: state.window.x, y: state.window.y };
+    },
+    player: {
+      playDrag: async (direction) => { directions.push(direction); },
+      skipStretch() {}, stopHoverJump() {}, resumeAfterDrag() {},
+    },
+    noteInteraction() {}, stopLook() {}, renderDeskShortcuts() {}, refreshInteractivity() {},
+    applyActivity() {},
+    logError: () => (error) => assert.fail(error), t: (key) => key,
+    showTransient: (text) => errors.push(text), openWorkbench: (view) => panels.push(view),
+  });
+  vm.runInContext(`${slice('function onSpritePointerDown(', 'function showTransient(')}
+    globalThis.api = { onSpritePointerDown, onSpritePointerMove, finishDrag, cancelDrag };`, context);
+  const pointer = (dx, dy) => ({
+    pointerId: 1, button: 0, preventDefault() {}, clientX: 50 + dx, clientY: 70 + dy,
+    screenX: -50 + dx,
+  });
+  context.api.onSpritePointerDown(pointer(0, 0));
+  return {
+    app, commands, directions, states, panels, errors, moves, cancel: context.api.cancelDrag,
+    move: (dx, dy) => context.api.onSpritePointerMove(pointer(dx, dy)),
+    release: (dx, dy) => context.api.finishDrag(pointer(dx, dy), false),
+  };
+}
+
+test('desktop drag starts once at the grab threshold and never sends repeated geometry', async () => {
+  const h = dragHarness();
+  h.move(1, 1);
+  assert.deepEqual(h.commands, []);
+  h.move(35, 18);
+  h.move(60, 18);
+  h.move(-22, -10);
+  h.release(-22, -10);
+  await Promise.resolve();
+  assert.deepEqual(h.commands, [{ action: 'drag', dx: 35, dy: 18 }]);
+  assert.deepEqual(h.directions, ['running-right', 'running-left']);
+  assert.deepEqual(h.states, [{ mode: 'window', window: { x: -65, y: 178 } }]);
+  assert.equal(h.app.drag, null);
+  assert.deepEqual(h.panels, []);
+});
+
+test('a size change blocks drag movement and stops a running native drag', async () => {
+  const h = dragHarness();
+  h.app.scaleChanging = true;
+  h.move(35, 18);
+  assert.deepEqual(h.commands, []);
+  h.app.scaleChanging = false;
+  h.move(35, 18);
+  await h.cancel();
+  assert.deepEqual(h.commands, [{ action: 'drag', dx: 35, dy: 18 }, { action: 'stop' }]);
+  assert.equal(h.app.drag, null);
+  assert.equal(h.app.dragging, false);
+});
+
+test('clicking the sprite opens chat without starting a native drag', () => {
+  const h = dragHarness();
+  h.move(1, 1);
+  h.release(1, 1);
+  assert.deepEqual(h.commands, []);
+  assert.deepEqual(h.panels, ['chat']);
+});
+
+test('failed native drag startup is reported during the gesture', async () => {
+  const h = dragHarness({ nativeStarted: false });
+  h.move(35, 18);
+  await Promise.resolve();
+  assert.deepEqual(h.errors, ['mode.positionFailed']);
+});
+
+test('non-Windows drag uses confirmed Host geometry and sends no native commands', async () => {
+  const h = dragHarness({ windows: false, nativeStarted: false });
+  h.move(2, 1);
+  assert.deepEqual(h.moves, []);
+  h.move(35, 18);
+  h.move(60, 18);
+  assert.deepEqual(h.moves, [{ x: -30, y: 196, width: 400, height: 578 }]);
+  await h.app.dragMove;
+  h.move(10, -6);
+  h.release(10, -6);
+  await h.app.dragMove;
+  assert.deepEqual(h.moves.at(-1), { x: -20, y: 190, width: 400, height: 578 });
+  assert.deepEqual(h.app.winPos, { x: -20, y: 190 });
+  assert.deepEqual(h.commands, []);
+  assert.deepEqual(h.errors, []);
 });

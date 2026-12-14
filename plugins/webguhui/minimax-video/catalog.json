@@ -1,0 +1,13 @@
+{
+  "legacyOrder": 15,
+  "en": {
+    "title": "MiniMax Video",
+    "description": "Local video editing with captions, a host Agent assistant, reviewable timeline edits, and MP4/MP3 export",
+    "credit": "[WebGuHui](https://github.com/WebGuHui)"
+  },
+  "zh-CN": {
+    "title": "MiniMax Video",
+    "description": "本地视频剪辑、字幕、宿主 Agent 助手、可预览的时间线修改与 MP4/MP3 导出",
+    "credit": "[WebGuHui](https://github.com/WebGuHui)"
+  }
+}

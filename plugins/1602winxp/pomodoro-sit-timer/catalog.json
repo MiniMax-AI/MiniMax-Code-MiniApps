@@ -1,0 +1,14 @@
+{
+  "legacyOrder": 22,
+  "en": {
+    "title": "Pomodoro Sit Reminder",
+    "description": "A Pomodoro timer that only counts: an in-page sit reminder and sound when a segment ends, with no timer lock and no enforced rest length; reminders from a single file or a folder in sequence or shuffled, with single-track loop and loudness matching",
+    "credit": "[1602WinXP](https://github.com/1602WinXP)"
+  },
+  "zh-CN": {
+    "title": "番茄钟 · 久坐提醒",
+    "description": "只计时的番茄钟：工作段结束在页面内弹出久坐提醒并响铃，不锁状态、不限制休息时长；提醒音支持单文件或文件夹、顺序/随机播放、单曲循环与响度匹配",
+    "credit": "[1602WinXP](https://github.com/1602WinXP)",
+    "readme": "README.zh-CN.md"
+  }
+}

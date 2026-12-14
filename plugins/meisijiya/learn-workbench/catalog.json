@@ -1,0 +1,14 @@
+{
+  "legacyOrder": 43,
+  "en": {
+    "title": "Learn Workbench",
+    "description": "A teach-method learning workbench: mission, curriculum, per-lesson branch sessions, annotations, notes and a code-link panel; lesson file links open the matching lines in an in-app panel",
+    "credit": "[meisijiya](https://github.com/meisijiya)"
+  },
+  "zh-CN": {
+    "title": "学习工作台",
+    "description": "按 teach 方法管理学习目录：使命、课纲、每课独立分支会话、划词批注与笔记提炼；课程里的文件链接会在应用内打开对应行",
+    "credit": "[meisijiya](https://github.com/meisijiya)",
+    "readme": "README.zh-CN.md"
+  }
+}

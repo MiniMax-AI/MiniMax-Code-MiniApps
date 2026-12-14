@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>手势吉他</title>
+  <!-- 版本号：每次改动静态资源后 +1，避免 CDN / 浏览器缓存拿到旧文件 -->
+  <meta name="app-version" content="20261021g" />
+  <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate" />
+  <link rel="stylesheet" href="./styles.css?v=20261021g" />
+</head>
+<body>
+  <div class="page">
+    <header class="page-head">
+      <div class="head-text">
+        <h1>
+          <svg class="head-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+            <path d="M20 4 9.5 14.5M18 2l4 4M4 14c-1.3 0-2.3 1-2.3 2.3 0 1.1.8 2 1.8 2.2L7 22l2-2 1.6 1.6 1.7-1.7L11 18.3c.9-.2 1.5-1 1.5-2 0-1.3-1-2.3-2.3-2.3H9l1-2 3-1 6.5-6.5L21 5l-1-3z"
+              fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" />
+          </svg>
+          手势吉他
+        </h1>
+        <p class="page-desc">左手伸出几根手指（含拇指）= 音高（握拳=Do，1=Re，2=Mi，3=Fa，4=Sol，5=La）；右手单指拨动 = 一次拨弦。选曲可自动演奏并跟着弹。全部计算在本机完成，画面不上传。</p>
+      </div>
+      <div class="head-actions">
+        <button id="startBtn" class="btn primary" type="button">开始演奏</button>
+        <button id="stopBtn" class="btn" type="button" disabled>停止</button>
+      </div>
+    </header>
+
+    <p id="status" class="status" role="status">待机。选择一种输入来源后点击「开始演奏」。</p>
+
+    <main class="layout">
+      <section class="col-main">
+        <div class="card">
+          <div class="card-head">
+            <div class="segmented" role="tablist" aria-label="输入来源">
+              <button type="button" role="tab" data-mode="camera" aria-selected="true">摄像头</button>
+              <button type="button" role="tab" data-mode="file" aria-selected="false">视频文件</button>
+              <button type="button" role="tab" data-mode="demo" aria-selected="false">演示</button>
+            </div>
+            <span id="runtimePill" class="pill">待机</span>
+          </div>
+
+          <div class="stage" id="stage">
+            <video id="cam" playsinline muted></video>
+            <canvas id="overlay"></canvas>
+            <div class="stage-empty" id="stageEmpty">
+              <p class="empty-title">还没有画面</p>
+              <p class="empty-text" id="emptyText">摄像头模式需要浏览器授权摄像头；视频文件模式可以拖入一段已录好的视频；演示模式用键盘直接弹。</p>
+            </div>
+            <div class="stage-drop" id="dropHint" hidden>松开鼠标即可载入视频</div>
+            <div class="stage-demo" id="demoPanel" hidden>
+              <p><b>演示模式</b>（不需要摄像头）</p>
+              <p>数字键 <kbd>1</kbd>–<kbd>7</kbd> 选左手音阶：<span id="demoString">1 = Do (C4) · 伸出 1 根手指</span></p>
+              <p><kbd>空格</kbd> 拨弦</p>
+            </div>
+          </div>
+
+          <div class="stage-foot">
+            <span class="meta" id="fpsText">— fps</span>
+            <span class="meta" id="lastStrum">尚未拨弦</span>
+            <div class="foot-actions">
+              <input type="file" id="fileInput" accept="video/*" hidden />
+              <button type="button" class="btn small" id="pickFileBtn">选择视频文件</button>
+              <button type="button" class="btn small" id="muteBtn">停止余音</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" id="songCard">
+          <div class="card-head">
+            <h2 class="card-title">曲目 · 跟弹</h2>
+            <span class="pill" id="songPill">未开始</span>
+          </div>
+          <div class="song-controls">
+            <select id="songSelect" aria-label="选择曲目"></select>
+            <select id="songSpeed" aria-label="跟弹速度"></select>
+            <button id="songPlay" class="btn primary small" type="button">播放</button>
+            <button id="songStop" class="btn small" type="button">停止</button>
+            <label class="check inline"><input type="checkbox" id="songGuide" checked /><span>引导音</span></label>
+            <span class="meta" id="songBpm">92 BPM</span>
+          </div>
+          <div class="tabstrip" id="tabStrip" aria-label="简谱"></div>
+          <div class="lyricstrip" id="lyricStrip" aria-label="歌词"></div>
+          <div class="song-score">
+            <span class="meta">命中 <b id="hitCount">0</b> / <b id="totalCount">0</b></span>
+            <span class="meta">连击 <b id="comboCount">0</b></span>
+            <span class="judge" id="judgeTip" role="status"></span>
+          </div>
+          <p class="meta">应用按谱自动演奏，你跟着弹：左手摆出谱子上该音的档位，右手拨一下。关掉「引导音」就是自己弹、应用只判对错。</p>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title">演奏方式</h2>
+          <ol class="steps">
+            <li><b>左手</b>摆出姿势决定<b>音高</b>：伸 1 根=Do，2 根=Re，3 根=Mi，4 根=Fa，5 根=Sol，<b>拇指+小拇指张开=La</b>（无名指跟着抬起也算，只要食指和中指收住），<b>五指全闭=Si</b>。</li>
+            <li><b>右手</b>用<b>一根手指上下拨动</b>（有手指落下）= 一次<b>拨弦</b>，整手张开再握拢同样能触发。</li>
+            <li>选曲点「播放」，应用自动演奏旋律并给谱面歌词，你跟着弹，应用实时判对错。</li>
+            <li>如果画面里左右手判定反了，打开右侧「左右手对调」。</li>
+          </ol>
+          <p class="meta">音色为 Karplus-Strong 实时物理建模合成（浏览器本地合成，不使用采样素材），手部模型与运行时同样本地加载，断网可用。</p>
+        </div>
+      </section>
+
+      <aside class="col-side">
+        <div class="card">
+          <h2 class="card-title">当前音</h2>
+          <div class="note" id="note">—</div>
+          <div class="meta" id="noteSub">等待右手</div>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title">手势状态</h2>
+          <dl class="kv">
+            <div class="kv-row"><dt>左手</dt><dd id="handL">未检测到</dd></div>
+            <div class="kv-row"><dt>右手</dt><dd id="handR">未检测到</dd></div>
+          </dl>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title">规则设置</h2>
+          <label class="field">
+            <span>音高来源（默认看左手姿势）</span>
+            <select id="pitchMode"></select>
+          </label>
+          <label class="field">
+            <span>拨弦范围</span>
+            <select id="strumScope"></select>
+          </label>
+          <label class="field">
+            <span>谁开合触发拨弦</span>
+            <select id="triggerHand"></select>
+          </label>
+          <label class="field">
+            <span>拨弦手势</span>
+            <select id="strumGesture"></select>
+          </label>
+          <label class="field">
+            <span>音量 <b id="volumeVal">90%</b></span>
+            <input type="range" id="volume" min="0" max="1" step="0.01" value="0.9" />
+          </label>
+          <label class="field">
+            <span>余音时长 <b id="sustainVal">1.5 秒</b></span>
+            <input type="range" id="sustain" min="0.3" max="6" step="0.1" value="1.5" />
+          </label>
+          <label class="check">
+            <input type="checkbox" id="swapHands" checked />
+            <span>左右手对调</span>
+          </label>
+          <p class="meta" id="helpRule"></p>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <script type="module" src="./app.js?v=20261021g"></script>
+</body>
+</html>

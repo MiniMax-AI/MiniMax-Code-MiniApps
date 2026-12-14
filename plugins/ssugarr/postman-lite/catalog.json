@@ -1,0 +1,14 @@
+{
+  "legacyOrder": 6,
+  "en": {
+    "title": "Postman Lite",
+    "description": "A lightweight local API request tool: build requests, send them through a local proxy that sidesteps browser CORS limits, and inspect responses, with collections kept as plain JSON",
+    "credit": "[ssugarr](https://github.com/ssugarr)"
+  },
+  "zh-CN": {
+    "title": "Postman Lite",
+    "description": "轻量的本地 API 请求工具：构建请求、通过本地代理转发（绕过浏览器 CORS 限制）、查看响应，集合以纯 JSON 保存",
+    "credit": "[ssugarr](https://github.com/ssugarr)",
+    "readme": "README.zh-CN.md"
+  }
+}

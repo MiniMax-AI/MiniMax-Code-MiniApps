@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "name": "mail",
+  "displayName": "邮箱",
+  "version": "0.1.1",
+  "description": "连接自己的 IMAP / SMTP 邮箱，阅读邮件、管理本地草稿，让 Agent 查信和准备邮件。",
+  "author": "Dela Agent Project",
+  "icon": "icon-f8af29e6e6dc.png",
+  "category": "Productivity",
+  "exampleQueries": [
+    "打开邮箱",
+    "查找最近的会议邮件",
+    "准备一份回复草稿"
+  ],
+  "apps": [],
+  "mcpServers": [
+    "servers.mcp.json"
+  ],
+  "skills": [
+    "skills/mail/SKILL.md"
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "legacyOrder": 17,
+  "en": {
+    "title": "Token Usage Board",
+    "description": "Explore local Token usage by date, model, and session, including input, output, and cache usage",
+    "credit": "[amszuidas](https://github.com/amszuidas)"
+  },
+  "zh-CN": {
+    "title": "Token 用量看板",
+    "description": "按时间、模型和会话查看本机 Token 用量，包含输入、输出和缓存用量",
+    "credit": "[amszuidas](https://github.com/amszuidas)",
+    "readme": "README.zh-CN.md"
+  }
+}

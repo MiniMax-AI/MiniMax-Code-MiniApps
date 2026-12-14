@@ -1,5 +1,5 @@
 /**
- * Copyable microphone capture for `window.mcode.miniapp.speech.transcribe`.
+ * Copyable microphone capture for `window.miniapp.speech.transcribe`.
  * Produces exactly the PCM the Host transcribes: 16 kHz, mono, signed 16-bit little-endian.
  * No Host or runtime import; copy it into the Client bundle. Keep the .ts filename because
  * Electron dependency packaging filters out .d.ts assets. See docs/client.md for usage.
@@ -35,7 +35,7 @@ function toInt16(samples: Float32Array): Int16Array {
 
 /**
  * Opens the microphone (the Host grants it only when this Mini App declares
- * `deviceAccess: ["microphone"]` and the user left the switch on; otherwise `getUserMedia`
+ * `permissions.device: ["microphone"]` and the user left the switch on; otherwise `getUserMedia`
  * rejects with `NotAllowedError`) and accumulates 16 kHz mono PCM until `stop()`.
  */
 export async function startSpeechCapture(

@@ -1,0 +1,13 @@
+{
+  "legacyOrder": 5,
+  "en": {
+    "title": "Prompt Enhancer",
+    "description": "Rewrite a one-line request into a complete prompt for a coding assistant; the model list and reasoning levels come from MiniMax Code's own configuration, and the rewrite runs on your signed-in account",
+    "credit": "[skypata](https://github.com/skypata)"
+  },
+  "zh-CN": {
+    "title": "提示词增强器",
+    "description": "把一句话改写成可以直接交给编码助手的完整提示词，模型清单与推理等级取自 MiniMax Code 自己的配置，改写走你已登录的账号",
+    "credit": "[skypata](https://github.com/skypata)"
+  }
+}

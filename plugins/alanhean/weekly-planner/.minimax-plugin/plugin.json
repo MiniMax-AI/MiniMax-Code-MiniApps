@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "name": "weekly-planner",
+  "displayName": "Weekly Planner",
+  "version": "1.0.0",
+  "description": "A local weekly planner: add tasks with a date and a priority, review them day by day, mark them done, and track the week's progress. Data stays on your machine.",
+  "author": "Alanhean",
+  "icon": "icon.png",
+  "category": "Productivity",
+  "exampleQueries": [
+    "Open Weekly Planner to see today's tasks.",
+    "Add a task to this week's plan in Weekly Planner."
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}

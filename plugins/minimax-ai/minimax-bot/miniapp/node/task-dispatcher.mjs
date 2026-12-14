@@ -201,7 +201,13 @@ export class TaskDispatcher {
 
   batchReport(batch) {
     return reportBody(t("task.results", { id: batch.id }) + "\n" + batch.tasks.map((task) => {
-      const report = `${this.store.getBot(task.botId)?.name ?? task.title} [${task.status}] (${task.id})\n${clip(task.result || task.error || "-", 4000)}`;
+      const stored = String(task.result || task.error || "-");
+      // The report carries the first part of each result. Saying so matters: the task record may
+      // already hold a shortened copy (`resultTruncated`), and this window is shorter still, so a
+      // reader who is not told would take the cut for the end of the work.
+      const shown = clip(stored, 4000);
+      const cut = shown.length < stored.length || task.resultTruncated;
+      const report = `${this.store.getBot(task.botId)?.name ?? task.title} [${task.status}] (${task.id})\n${shown}${cut ? `\n${t("clip.truncated")}` : ""}`;
       // An unconfirmed outcome has no output to show: say so instead of a bare status code.
       return task.status === "unknown" ? `${report}\n${t("task.unknownOutcome")}` : report;
     }).join("\n\n"));
@@ -257,7 +263,16 @@ export class TaskDispatcher {
         const batch = this.batches.find((item) => item.id === dependency.id);
         this.deliveryControllers.get(dependency.id)?.abort();
         for (const child of batch?.tasks ?? []) this.cancelTask(child);
+        // The child batch has to close with the cancel. Its tasks are settled now, and a batch
+        // whose notification is still pending counts as active, so it is never trimmed and it
+        // stays in the state file for good. The delivery closes it — that is the branch that
+        // marks a batch whose parent was cancelled as posted.
+        if (batch) void this.deliver(batch);
       }
+      // The dependency is answered by the cancel, so it is no longer owed. A dependency that
+      // stays pending keeps its batch active for good: the parent was cancelled and will never
+      // consume it, and a batch whose parent still owes it is never trimmed.
+      dependency.consumed = true;
     }
   }
 
@@ -319,11 +334,17 @@ export class TaskDispatcher {
       const bot = discussion ? undefined : this.resolveBot(input.to);
       if (bot && group && !group.memberIds.includes(bot.id))
         throw this.error("invalid", "task.summaryMember");
+      // The text of a task rides into the receiving Bot's prompt, and it is written by
+      // whichever Bot handed it over. A protocol mark in it would let the words after it read
+      // as if the plugin had written them, so it is neutralised here — before it is stored, so
+      // a restart does not bring the mark back. The task reports that travel the other way
+      // already go through the same neutralising.
+      const cleanText = reportBody(text);
       return {
         kind: discussion ? "discussion" : "bot",
         botId: bot?.id,
-        text,
-        title: clip(input.title || text.replace(/\s+/g, " "), 80),
+        text: cleanText,
+        title: clip(input.title || cleanText.replace(/\s+/g, " "), 80),
       };
     });
     const owner = caller?.id ?? "user";

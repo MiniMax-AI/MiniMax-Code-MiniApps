@@ -7,6 +7,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DEFAULT_PREFERENCES } from '../miniapp/client/preferences.mjs';
 import { createPetAtlas } from '../scripts/generate-pet-art.mjs';
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -16,15 +17,19 @@ const { readImageHeader, atlasVersionFromSize } = await import(resolve(packageRo
 const BUNDLED_PET = 'minimax-original';
 const MAIYATANG_PET = 'octopus-girl-v2';
 const MMX_OCTOPUS_PET = 'mmx-octopus';
+const CHAO_YIN_PET = 'octopus-chao-yin';
+const FUZHU_MINIMAX_PET = 'octopus-minimax-fuzhu';
 // Bundled pets list in id order; the first one is the default for a fresh profile.
-const BUNDLED_PETS = [BUNDLED_PET, 'minimax-tako', MMX_OCTOPUS_PET, MAIYATANG_PET];
-// Atlas version per bundled pet. The original robot and the two v2 octopus girls ship
-// v2 (73 cells); the MMX octopus girl ships v1 (57 cells, nine animation rows).
+const BUNDLED_PETS = [BUNDLED_PET, 'minimax-tako', MMX_OCTOPUS_PET, CHAO_YIN_PET, MAIYATANG_PET, FUZHU_MINIMAX_PET];
+// Atlas version per bundled pet. The MMX octopus girl ships v1 (57 cells,
+// nine animation rows); the other pets ship v2 (73 cells).
 const BUNDLED_PET_VERSIONS = {
   [BUNDLED_PET]: 2,
   'minimax-tako': 2,
   [MMX_OCTOPUS_PET]: 1,
+  [CHAO_YIN_PET]: 2,
   [MAIYATANG_PET]: 2,
+  [FUZHU_MINIMAX_PET]: 2,
 };
 const petsRoot = join(packageRoot, 'miniapp/client/pets');
 
@@ -211,13 +216,13 @@ try {
     const r = await call(port, 'GET', '/api/preferences');
     assert.equal(r.status, 200);
     assert.equal(r.headers['cache-control'], 'no-store');
-    assert.deepEqual(r.json, { preferences: { petId: null, scale: 0.75, autoCycle: false, windowPosition: null, noticeTimeout: 10, language: 'auto' }, persisted: false });
+    assert.deepEqual(r.json, { preferences: DEFAULT_PREFERENCES, persisted: false });
   });
 
   await test('PATCH preferences persists only supported values, merges concurrent patches', async () => {
     const responses = await Promise.all([patchPreferences(port, { petId: BUNDLED_PET }), patchPreferences(port, { scale: 0.5 }), patchPreferences(port, { autoCycle: true })]);
     for (const r of responses) { assert.equal(r.status, 200); assert.equal(r.json.persisted, true); }
-    assert.deepEqual((await call(port, 'GET', '/api/preferences')).json.preferences, { petId: BUNDLED_PET, scale: 0.5, autoCycle: true, windowPosition: null, noticeTimeout: 10, language: 'auto' });
+    assert.deepEqual((await call(port, 'GET', '/api/preferences')).json.preferences, { ...DEFAULT_PREFERENCES, petId: BUNDLED_PET, scale: 0.5, autoCycle: true });
   });
 
   await test('invalid preferences fail without modifying persisted preferences', async () => {
@@ -648,7 +653,7 @@ try {
     const r = await call(restarted.port, 'GET', '/api/preferences');
     assert.equal(r.status, 200);
     assert.equal(r.json.persisted, true);
-    assert.deepEqual(r.json.preferences, { petId: BUNDLED_PET, scale: 0.5, autoCycle: true, windowPosition: null, noticeTimeout: 10, language: 'auto' });
+    assert.deepEqual(r.json.preferences, { ...DEFAULT_PREFERENCES, petId: BUNDLED_PET, scale: 0.5, autoCycle: true });
   });
 } finally { await restarted.lifecycle.dispose(); }
 

@@ -1,4 +1,5 @@
 // @ts-check
+import { msgBoth } from './i18n.mjs';
 
 const IGNORE_DIR = /(^|\/)(node_modules|vendor|third_party|3rdparty|dist|build|out|target|\.next|\.nuxt|coverage|__pycache__|Pods|\.yarn|bower_components|\.venv|venv)\//;
 
@@ -340,7 +341,7 @@ export function buildTechStack(tree, blobs, manifests) {
       depCount.set(d, (depCount.get(d) || 0) + 1);
     }
   }
-  if (workspaces || pkgCount > 3) add('npm workspaces / monorepo', 'Monorepo', `${pkgCount} 个 package.json`);
+  if (workspaces || pkgCount > 3) add('npm workspaces / monorepo', 'Monorepo', msgBoth('{0} 个 package.json', pkgCount));
   if (goVersion) add(`Go ${goVersion}`, '语言与运行时', 'go.mod');
   for (const e of engines) add(e, '语言与运行时', 'package.json engines');
 

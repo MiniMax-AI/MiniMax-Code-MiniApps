@@ -252,6 +252,9 @@ deployment directory and other implausible paths are rejected, the home director
 a fallback, and the engine does not start until a project directory is known.
 `tests/engine-isolation.test.mjs` plants a fake registry of the other plugin's services — pointing
 at a local server that records every request — and asserts the console never contacts it.
+`tests/engine-liveness.test.mjs` points the console at a fake engine and takes it away and back:
+one probe that fails must not leave the console showing the engine as offline for good — a later
+probe that succeeds brings it back.
 `tests/vendor-integrity.test.mjs` verifies that every vendored file still matches the upstream
 commit recorded above.
 `tests/end-to-end.test.mjs` starts the real bundled engine and walks the whole path: empty

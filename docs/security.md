@@ -1,6 +1,6 @@
 # Mini App security rules
 
-Verified against MiniMax Code 3.1.11.
+Verified against MiniMax Code 3.1.21.
 
 ## Process boundary
 
@@ -10,7 +10,8 @@ Verified against MiniMax Code 3.1.11.
   `docs/runtime.md`). Do not add another scheme that expects or forwards the Host's credential, and
   do not log request headers.
 - Keep routes out of the Host-reserved `/__mavis/` prefix.
-- Validate every request parameter. Treat the page as untrusted input to the Node process.
+- Validate every request parameter, including file paths received through `files.subscribe`. Treat
+  the page as untrusted input to the Node process.
 - Secrets stay in the Node process. Never place credentials in HTML, Client JavaScript, log
   messages, or error responses.
 
@@ -39,11 +40,11 @@ Disclose every outbound host in the README. The default is none.
 
 ## Agent turns
 
-An Agent run by a Mini App (`agentAccess`, see `docs/agent.md`) can read and write files, run
-shell commands, and call MCP tools.
+An Agent run by a Mini App (`permissions.agent: ["run"]`, see `docs/agent.md`) can read and write
+files, run shell commands, and call MCP tools.
 
-- Declare `agentAccess` only when the Mini App needs it, and state in the README `## Data & access`
-  that it runs Agent turns and what it asks them to do.
+- Declare `permissions.agent: ["run"]` only when the Mini App needs it, and state in the README
+  `## Data & access` that it runs Agent turns and what it asks them to do.
 - Leave approvals to the user. Show every `permission.requested` to the user and send `allowOnce`
   only after they choose it, or `open` the session so they can decide in the chat side panel. Never
   answer `allowOnce` automatically.
@@ -52,8 +53,8 @@ shell commands, and call MCP tools.
 
 ## Reading the user's conversations
 
-`"session.read"` lets the Mini App read the title, project directory, and final reply of every turn
-in every user conversation.
+`permissions.session: ["read"]` lets the Mini App read the title, project directory, and final
+reply of every turn in every user conversation.
 
 - Declare it only when following the user's conversations is the Mini App's purpose, and say so in
   the plugin `description` and the README `## Data & access`.
@@ -62,18 +63,18 @@ in every user conversation.
 
 ## Calling tools
 
-`toolAccess` lets the Node entry call the MCP and Connector tools the user has installed (see
-`docs/tool.md`).
+`permissions.tool: ["call"]` lets the Node entry call the MCP and Connector tools the user has
+installed (see `docs/tool.md`).
 
 - List in the README `## Data & access` which tools the Mini App calls and what for.
-- Every call goes through the user's permission rules. Do not try to work around a `deny` or an
-  unanswered prompt, and ask for "always allow" with `request()` only from a user action, for the
-  tools the Mini App needs.
+- Every call goes through the user's permission rules. Do not try to work around a
+  `PERMISSION_DENIED` rejection or an unanswered prompt, and ask for "always allow" with
+  `request()` only from a user action, for the tools the Mini App needs.
 - Treat tool results as untrusted input, like any network response.
 
 ## Microphone and camera
 
-`deviceAccess` `"microphone"` and `"camera"` let the page record the user. The Host shows no
+`permissions.device` `"microphone"` and `"camera"` let the page record the user. The Host shows no
 indicator for either.
 
 - Say in the README `## Data & access` when the Mini App records audio or video, and where it goes:
@@ -83,8 +84,8 @@ indicator for either.
 
 ## System notifications
 
-`deviceAccess: ["notifications"]` lets the page show notifications as MiniMax Code. They can stay in
-the system notification center after the Mini App closes and can appear on the lock screen.
+`permissions.device: ["notifications"]` lets the page show notifications as MiniMax Code. They can
+stay in the system notification center after the Mini App closes and can appear on the lock screen.
 
 - Say in the README `## Data & access` what the Mini App notifies about.
 - Notify only about what the user asked to hear about. Keep secrets, and the content of the user's
@@ -92,9 +93,10 @@ the system notification center after the Mini App closes and can appear on the l
 
 ## Host navigation
 
-`hostAccess: ["navigation.read"]` tells the page which part of MiniMax Code the user is on (home, a
-conversation, plugins, schedule, or settings), never which conversation.
+`permissions.host: ["navigation.read"]` tells the page which part of MiniMax Code the user is on
+(home, a conversation, plugins, schedule, or settings), never which conversation.
 
 - Declare it only when the Mini App reacts to where the user is, and say what for in the README
   `## Data & access`.
-- Keep what you read on the user's machine, like conversations read with `"session.read"`.
+- Keep what you read on the user's machine, like conversations read with
+  `permissions.session: ["read"]`.

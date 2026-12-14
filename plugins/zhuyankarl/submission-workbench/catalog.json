@@ -1,0 +1,14 @@
+{
+  "legacyOrder": 48,
+  "en": {
+    "title": "Plugin Listing Workbench",
+    "description": "Prepare a plugin submission: fill in the manifest and listing fields, check every required field and cross-file consistency, then download a reviewable listing package that names what is missing; a bundled Skill gives the Agent the same checklist",
+    "credit": "[zhuyankarl](https://github.com/zhuyankarl)"
+  },
+  "zh-CN": {
+    "title": "插件上架材料工作台",
+    "description": "填写插件清单与上架信息，逐项核对必填字段与内容一致性，生成可审核的上架材料包并标出缺失项；内置 Skill 让 Agent 拿到同一套检查清单",
+    "credit": "[zhuyankarl](https://github.com/zhuyankarl)",
+    "readme": "README.zh-CN.md"
+  }
+}

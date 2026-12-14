@@ -1,8 +1,9 @@
 // @ts-check
 import { COUPLE, coKind, mapView } from './codemap.mjs';
 import { git } from './git.mjs';
+import { msg, msgBoth, msgIn } from './i18n.mjs';
 
-export const ALGO_VERSION = 8;
+export const ALGO_VERSION = 10;
 const FIX_RE = 'fix|bug|broken'; // skill 2c (git --grep, case-insensitive, full message)
 const FIRE_RE = /revert|hotfix|emergency|rollback/i; // skill 2e (oneline subject)
 const SEP = '\x1f';
@@ -79,7 +80,7 @@ export async function buildModel(dir, { signal, onProgress } = {}) {
     },
   );
   if (rest) handleLine(rest);
-  if (!commits.length) throw Object.assign(new Error('仓库还没有任何提交'), { code: 'empty' });
+  if (!commits.length) throw Object.assign(new Error(msg('仓库还没有任何提交')), { code: 'empty', messages: msgBoth('仓库还没有任何提交') });
 
   const fixOut = await git(['-C', dir, 'log', '-i', '-E', `--grep=${FIX_RE}`, '--format=%H', 'HEAD'], { signal, timeout: 5 * 60_000 });
   const fix = new Set(fixOut.split('\n').filter(Boolean));
@@ -414,34 +415,44 @@ export function buildReport(model, { now = Math.floor(Date.now() / 1000), identi
   };
 
   // Problems (deterministic signals)
-  const problems = [];
-  if (highRisk.length) {
-    problems.push({ level: 'warn', anchor: 'risk', title: `${highRisk.length} 个高风险文件：既是热点，又频繁被修 bug`, detail: highRisk.slice(0, 3).map((h) => h.path.split('/').pop()).join('、') });
-    const solo = highRisk.filter((h) => h.exists && h.owner && h.owner.share >= 0.8);
-    if (solo.length) problems.push({ level: 'warn', anchor: 'risk', filter: 'solo', title: `${solo.length} 个高风险文件主要由一个人维护（≥80% 提交）`, detail: solo.slice(0, 3).map((h) => `${h.path.split('/').pop()} → ${h.owner.name}`).join('、') });
-  } else {
-    problems.push({ level: 'good', anchor: 'risk', title: '热点文件和 bug 磁铁没有重叠', detail: 'skill 原话：No files appear in both lists — good sign.' });
-  }
-  if (busFactor.warn) problems.push({ level: 'warn', anchor: 'people', title: `活跃贡献者比例偏低：${active3m} / ${totalContributors}（${Math.round(busFactor.ratio * 100)}%）`, detail: '近 3 个月活跃的人不足历史总人数的 30%，知识可能集中在少数人身上' });
-  if (busFactor.halfCount <= 2 && totalContributors >= 4) problems.push({ level: 'warn', anchor: 'people', title: `${busFactor.halfCount} 个人贡献了一半以上的提交`, detail: `${contributors.slice(0, busFactor.halfCount).map((c) => c.name).join('、')}` });
-  if (trend === 'declining') problems.push({ level: 'warn', anchor: 'momentum', title: `提交节奏在下降：近 3 个月月均 ${Math.round(lastAvg)}，之前 3 个月 ${Math.round(prevAvg)}`, detail: '降幅超过 20%' });
-  if (trend === 'erratic') problems.push({ level: 'info', anchor: 'momentum', title: '提交节奏波动大', detail: '近几个月环比变化平均超过 50%' });
-  if (trend === 'rising') problems.push({ level: 'good', anchor: 'momentum', title: `提交节奏在上升：近 3 个月月均 ${Math.round(lastAvg)}，之前 3 个月 ${Math.round(prevAvg)}`, detail: '增幅超过 20%' });
-  if (firefighting.rate >= 0.05) problems.push({ level: 'warn', anchor: 'fire', title: `救火提交占 ${(firefighting.rate * 100).toFixed(1)}%（${firefighting.count} / ${windowCommits}）`, detail: firefighting.kinds.map(([k, n]) => `${k} ${n}`).join('、') });
-  else if (firefighting.count) problems.push({ level: 'info', anchor: 'fire', title: `窗口内有 ${firefighting.count} 次 revert / hotfix 类提交（${(firefighting.rate * 100).toFixed(1)}%）`, detail: firefighting.kinds.map(([k, n]) => `${k} ${n}`).join('、') });
-  if (anchorFallback) problems.push({ level: 'info', anchor: 'vitals', title: `仓库最近 ${windowMonths === 12 ? '一年' : '半年'}没有提交`, detail: `最后一次提交在 ${latest}，分析窗口改为以它为终点` });
-  const deletedHot = hotspots.filter((h) => !h.exists).length;
-  if (deletedHot >= Math.max(3, N / 4)) problems.push({ level: 'info', anchor: 'risk', filter: 'deleted', title: `${deletedHot} 个热点文件已在 HEAD 中删除或改名`, detail: '它们的历史仍算在热点里，阅读时以现存文件为准' });
+  /** @param {'zh' | 'en'} lang */
+  const buildProblems = (lang) => {
+    const problems = [];
+    if (highRisk.length) {
+      problems.push({ level: 'warn', anchor: 'risk', title: msgIn(lang, '{0} 个高风险文件：既是热点，又频繁被修 bug', highRisk.length), detail: highRisk.slice(0, 3).map((h) => h.path.split('/').pop()).join(msgIn(lang, '、')) });
+      const solo = highRisk.filter((h) => h.exists && h.owner && h.owner.share >= 0.8);
+      if (solo.length) problems.push({ level: 'warn', anchor: 'risk', filter: 'solo', title: msgIn(lang, '{0} 个高风险文件主要由一个人维护（≥80% 提交）', solo.length), detail: solo.slice(0, 3).map((h) => `${h.path.split('/').pop()} → ${h.owner.name}`).join(msgIn(lang, '、')) });
+    } else {
+      problems.push({ level: 'good', anchor: 'risk', title: msgIn(lang, '热点文件和 bug 磁铁没有重叠'), detail: msgIn(lang, 'skill 原话：No files appear in both lists — good sign.') });
+    }
+    if (busFactor.warn) problems.push({ level: 'warn', anchor: 'people', title: msgIn(lang, '活跃贡献者比例偏低：{0} / {1}（{2}%）', active3m, totalContributors, Math.round(busFactor.ratio * 100)), detail: msgIn(lang, '近 3 个月活跃的人不足历史总人数的 30%，知识可能集中在少数人身上') });
+    if (busFactor.halfCount <= 2 && totalContributors >= 4) problems.push({ level: 'warn', anchor: 'people', title: msgIn(lang, '{0} 个人贡献了一半以上的提交', busFactor.halfCount), detail: `${contributors.slice(0, busFactor.halfCount).map((c) => c.name).join(msgIn(lang, '、'))}` });
+    if (trend === 'declining') problems.push({ level: 'warn', anchor: 'momentum', title: msgIn(lang, '提交节奏在下降：近 3 个月月均 {0}，之前 3 个月 {1}', Math.round(lastAvg), Math.round(prevAvg)), detail: msgIn(lang, '降幅超过 20%') });
+    if (trend === 'erratic') problems.push({ level: 'info', anchor: 'momentum', title: msgIn(lang, '提交节奏波动大'), detail: msgIn(lang, '近几个月环比变化平均超过 50%') });
+    if (trend === 'rising') problems.push({ level: 'good', anchor: 'momentum', title: msgIn(lang, '提交节奏在上升：近 3 个月月均 {0}，之前 3 个月 {1}', Math.round(lastAvg), Math.round(prevAvg)), detail: msgIn(lang, '增幅超过 20%') });
+    if (firefighting.rate >= 0.05) problems.push({ level: 'warn', anchor: 'fire', title: msgIn(lang, '救火提交占 {0}%（{1} / {2}）', (firefighting.rate * 100).toFixed(1), firefighting.count, windowCommits), detail: firefighting.kinds.map(([k, n]) => `${k} ${n}`).join(msgIn(lang, '、')) });
+    else if (firefighting.count) problems.push({ level: 'info', anchor: 'fire', title: msgIn(lang, '窗口内有 {0} 次 revert / hotfix 类提交（{1}%）', firefighting.count, (firefighting.rate * 100).toFixed(1)), detail: firefighting.kinds.map(([k, n]) => `${k} ${n}`).join(msgIn(lang, '、')) });
+    if (anchorFallback) problems.push({ level: 'info', anchor: 'vitals', title: msgIn(lang, '仓库最近 {0}没有提交', windowMonths === 12 ? msgIn(lang, '一年') : msgIn(lang, '半年')), detail: msgIn(lang, '最后一次提交在 {0}，分析窗口改为以它为终点', latest) });
+    const deletedHot = hotspots.filter((h) => !h.exists).length;
+    if (deletedHot >= Math.max(3, N / 4)) problems.push({ level: 'info', anchor: 'risk', filter: 'deleted', title: msgIn(lang, '{0} 个热点文件已在 HEAD 中删除或改名', deletedHot), detail: msgIn(lang, '它们的历史仍算在热点里，阅读时以现存文件为准') });
+    return problems;
+  };
+  const problems = { zh: buildProblems('zh'), en: buildProblems('en') };
 
   // Recommendations (skill template)
   const readList = (highRisk.length ? highRisk : hotspots).filter((x) => x.exists !== false).slice(0, 3).map((x) => x.path);
   const talkFile = (highRisk[0] || hotspots.find((h) => h.exists) || hotspots[0])?.path;
   const talkOwner = talkFile ? (highRisk[0]?.owner || ownersOf(talkFile)[0]) : null;
-  const watchOut = [];
-  if (trend === 'declining') watchOut.push('提交节奏在下降');
-  if (trend === 'erratic') watchOut.push('提交节奏不稳定');
-  if (busFactor.warn) watchOut.push('活跃贡献者比例低，存在知识集中风险');
-  if (firefighting.rate >= 0.05) watchOut.push('救火提交比例高');
+  /** @param {'zh' | 'en'} lang */
+  const buildWatchOut = (lang) => {
+    const watchOut = [];
+    if (trend === 'declining') watchOut.push(msgIn(lang, '提交节奏在下降'));
+    if (trend === 'erratic') watchOut.push(msgIn(lang, '提交节奏不稳定'));
+    if (busFactor.warn) watchOut.push(msgIn(lang, '活跃贡献者比例低，存在知识集中风险'));
+    if (firefighting.rate >= 0.05) watchOut.push(msgIn(lang, '救火提交比例高'));
+    return watchOut;
+  };
+  const watchOut = { zh: buildWatchOut('zh'), en: buildWatchOut('en') };
   const recommendations = { startReading: readList, talkTo: talkOwner ? { name: talkOwner.name, file: talkFile, share: talkOwner.share } : null, watchOut };
 
   return {

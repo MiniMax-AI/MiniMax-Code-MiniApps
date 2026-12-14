@@ -2,7 +2,7 @@
  * Agent-facing Mini App runtime authoring declarations.
  *
  * Copy this file into a generated plugin for type checking. It contains no Host implementation;
- * the Host injects runtime values through start(context).
+ * the Host injects runtime values through start(context) (see docs/runtime.md).
  * Keep the .ts filename: Electron packaging excludes .d.ts files from dependency assets.
  */
 export type JsonPrimitive = null | boolean | number | string;
@@ -66,8 +66,10 @@ export type HostConnectorErrorCode =
   | 'INVALID_ARGUMENTS'
   | 'CONNECTOR_PROVIDER_ERROR'
   | 'CONNECTOR_UNAVAILABLE'
+  /** The manifest did not declare the required grant; not dispatched. */
+  | 'NOT_PERMITTED'
   /** The user switched this provider off for the Mini App; not dispatched. */
-  | 'CONNECTOR_NOT_PERMITTED'
+  | 'PERMISSION_DENIED'
   | 'CONNECTOR_OUTCOME_UNKNOWN';
 
 export interface HostConnectorError extends Error {
@@ -143,7 +145,6 @@ export type MiniAppToolCallResult =
 export type MiniAppToolErrorCode =
   | HostConnectorErrorCode
   | 'INVALID_ARGUMENTS'
-  | 'TOOL_NOT_PERMITTED'
   | 'TOOL_APPROVAL_REQUIRED'
   | 'TOOL_REF_STALE'
   | 'TOOL_UNAVAILABLE'
@@ -155,13 +156,14 @@ export type MiniAppToolErrorCode =
   | 'SERVICE_RESTARTED';
 
 /**
- * Present whenever the manifest declares `"toolAccess": ["call"]`, even when the user switched
- * `tool:call` off: calls then fail with `TOOL_NOT_PERMITTED`. Every `call` is judged by the user's
- * global permission rules: `deny` is `TOOL_NOT_PERMITTED`, `ask` shows a Host prompt, and nobody to
- * ask is `TOOL_APPROVAL_REQUIRED`. `list` works before activation; call `call` only from request
- * handling after activation. Connector tools time out after 30 s and MCP tools after at most 120 s,
- * counted after any prompt. The Host never retries; reconcile an `unknown_after_dispatch` outcome
- * before repeating a write.
+ * Always present (MiniMax Code 3.1.20 or later; see docs/tool.md). Without `permissions.tool: ["call"]`
+ * (or the older `"toolAccess": ["call"]`), every method rejects `NOT_PERMITTED`. With `tool:call`
+ * switched off, `call()` rejects `PERMISSION_DENIED` while `list()` and `request()` resolve with
+ * `deny` for each tool. Every `call` is judged by the user's global rules: `deny` is
+ * `PERMISSION_DENIED`, `ask` shows a Host prompt, and nobody to ask is `TOOL_APPROVAL_REQUIRED`.
+ * `list` works before activation; call `call` only from request handling after activation. Connector
+ * tools time out after 30 s and MCP tools after at most 120 s, counted after any prompt. The Host
+ * never retries; reconcile an `unknown_after_dispatch` outcome before repeating a write.
  */
 export interface MiniAppToolClient {
   list(options?: HostConnectorCallOptions): Promise<MiniAppToolListResult>;
@@ -317,8 +319,7 @@ export interface MiniAppAgentRunResult {
  * - `tool.started` / `tool.finished`: a tool call by name; `ok` is false when it failed.
  * - `turn.finished`: last unless the call ended `steered`; same `status`, `text`, and `error`
  *   as the run result.
- */
-/**
+ *
  * Every event except `run.queued` names its session, so `reply` can be called from `onEvent` even
  * before the `run` that created the session has returned. `answer` cannot: the paused `run` still holds the
  * session's single-run slot while `question.requested` is delivered, so call `answer` only after
@@ -459,6 +460,7 @@ export interface MiniAppAgentRunOptions {
 
 export type MiniAppAgentErrorCode =
   | 'NOT_PERMITTED'
+  | 'PERMISSION_DENIED'
   | 'BUSY'
   | 'SESSION_NOT_FOUND'
   | 'INVALID_ARGUMENTS'
@@ -475,18 +477,18 @@ export interface MiniAppAgentError extends Error {
    */
   readonly retryable: boolean;
   /**
-   * Set on every `BUSY`: the session already has a run in flight, the wait queue is full, the
-   * per-minute start cap was hit, or `observe` found 4 observers already running.
+   * Set on every `BUSY`: the session is running a turn, compacting, or has messages queued ahead
+   * (the text reached no turn), the wait queue is full, the per-minute start cap was hit, or
+   * `observe` found 4 observers already running.
    */
   readonly reason?: 'session_busy' | 'queue_full' | 'rate_limited' | 'observer_limit';
 }
 
 /**
- * Present when the manifest declares `agentAccess` (`"session.run"` and/or `"session.read"`).
- * `run` / `reply` / `answer` / `models` / `agents` / `create` need `session.run`; `observe` and
- * `sessions` need `session.read` except for this Mini App's own sessions (see
- * docs/agent.md).
- * A new Node session uses the primary Agent unless `agent` names one from `agents()`, and works in
+ * Always present (MiniMax Code 3.1.20 or later; see docs/agent.md). `run` / `reply` / `answer` /
+ * `models` / `list` / `create` need `permissions.agent: ["run"]`. The deprecated `observe` /
+ * `sessions` / `session` are the `context.session` methods and follow its rule (see docs/agent.md).
+ * A new Node session uses the primary Agent unless `agent` names one from `list()`, and works in
  * this Mini App's own Agent directory and on the runtime default model;
  * continuing a session keeps its Agent, directory and model (unless `model` switches it), including
  * one a page created using its host chat's Agent, project directory and model; a session never
@@ -517,7 +519,7 @@ export interface MiniAppAgentClient {
        */
       readonly model?: MiniAppAgentModelSelection;
       /**
-       * Only when starting a session (no `sessionId`): an agent `name` from `agents()`. Passing it
+       * Only when starting a session (no `sessionId`): an agent `name` from `list()`. Passing it
        * with `sessionId` is `INVALID_ARGUMENTS`.
        */
       readonly agent?: string;
@@ -531,7 +533,7 @@ export interface MiniAppAgentClient {
   ): Promise<MiniAppAgentRunResult>;
   /**
    * Decide a pending permission request. Never writes the user's global rules. Node replies
-   * have 16 separate pending slots; `run` / `answer` / `models` / `agents` / `create` and Connector
+   * have 16 separate pending slots; `run` / `answer` / `models` / `list` / `create` and Connector
    * requests share another 16. Filling that ordinary budget still permits replies. A full reply
    * budget rejects with retryable `AGENT_UNAVAILABLE`.
    */
@@ -562,24 +564,57 @@ export interface MiniAppAgentClient {
    */
   models(): Promise<MiniAppAgentModels>;
   /** The agents the user has configured; `agent` of `create` / a first `run` must be one of them. */
+  list(): Promise<MiniAppAgentAgents>;
+  /** @deprecated Use `list()`; the Host warns once and removes this name in a later version. */
   agents(): Promise<MiniAppAgentAgents>;
   /**
    * Create a session (agent, this Mini App's Agent directory, the runtime default model) without
    * running a turn, and return its `sessionId`; continue it with `run({ sessionId })`. A page's
    * `create` binds the session to its chat instead, and its `sessionId` can be continued here.
    * Takes no Host run slot but uses the ordinary Node request budget. `agent` picks the session's
-   * agent from `agents()`; a session never changes it.
+   * agent from `list()`; a session never changes it.
    */
   create(input?: { readonly agent?: string }): Promise<{ readonly sessionId: string }>;
+  /** @deprecated Use `context.session.observe`; the Host warns once and removes this name in a later version. */
+  observe(
+    target: MiniAppAgentObserveTarget,
+    options: {
+      readonly onEvent: (event: MiniAppAgentObservedEvent) => void;
+      readonly signal?: AbortSignal;
+    },
+  ): Promise<void>;
+  /** @deprecated Use `context.session.list`; the Host warns once and removes this name in a later version. */
+  sessions(): Promise<MiniAppAgentSessions>;
+  /** @deprecated Use `context.session.get`; the Host warns once and removes this name in a later version. */
+  session(sessionId: string): Promise<MiniAppAgentSessionDetail>;
+}
+
+/**
+ * Always present (MiniMax Code 3.1.20 or later; see docs/agent.md). Read-only access to the user's
+ * conversations (the Desktop chat list).
+ * Every method needs `permissions.session: ["read"]`, except that this Mini App's own sessions (those
+ * `agent.create` / `agent.run` made) are readable under `permissions.agent: ["run"]` alone; while the
+ * user has `read` switched off, calls on other sessions fail with `PERMISSION_DENIED` and running
+ * observers end. Check `context.capabilities?.has('session.list')` on Hosts that may predate it.
+ * Neither grant implies the other; `observe({ all: true })` always needs `permissions.session: ["read"]`.
+ */
+export interface MiniAppSessionClient {
+  /** The user's visible root conversations, most recently updated first (at most 50). */
+  list(): Promise<MiniAppAgentSessions>;
+  /**
+   * One conversation with its model and latest reply. `sessionId` is required: Node serves every
+   * tab, so it has no current chat; a page passes its chat's id (from its own `session.get()`).
+   */
+  get(sessionId: string): Promise<MiniAppAgentSessionDetail>;
   /**
    * Watch the user's Agent at work (see `MiniAppAgentObserveTarget`). No request timeout; abort
    * `signal` to stop, after which `onEvent` gets nothing more. Resolves when the subscription
    * ended: `signal` aborted, the session was deleted, the process is stopping or being replaced,
-   * or `session.read` was switched off.
+   * or `read` was switched off.
    * Rejects with a `MiniAppAgentError` when it could not start or failed: `INVALID_ARGUMENTS` (not
-   * exactly one target), `NOT_PERMITTED`, `SESSION_NOT_FOUND`, retryable `BUSY` past 4 observers
+   * exactly one target), `NOT_PERMITTED`, `PERMISSION_DENIED`, `SESSION_NOT_FOUND`, retryable `BUSY` past 4 observers
    * per Mini App (`reason: 'observer_limit'`) or `AGENT_UNAVAILABLE`. Observers use no run slots
-   * and no ordinary request budget. Check `context.capabilities?.has('agent.observe')` first.
+   * and no ordinary request budget.
    */
   observe(
     target: MiniAppAgentObserveTarget,
@@ -588,14 +623,6 @@ export interface MiniAppAgentClient {
       readonly signal?: AbortSignal;
     },
   ): Promise<void>;
-  /** Check `context.capabilities?.has('agent.sessions')` first. */
-  sessions(): Promise<MiniAppAgentSessions>;
-  /**
-   * One conversation with its model and latest reply. `sessionId` is required: Node serves every
-   * tab, so it has no current chat; a page passes its chat's id (from its own `session()`).
-   * Check `context.capabilities?.has('agent.session')`.
-   */
-  session(sessionId: string): Promise<MiniAppAgentSessionDetail>;
 }
 
 export interface MiniAppLifecycle {
@@ -610,24 +637,44 @@ export interface MiniAppContext {
   readonly signal: AbortSignal;
   readonly logger: MiniAppLogger;
   /**
-   * Synchronous probe of Host features, fixed per Host version. It says nothing about this
-   * Mini App's manifest or authorization: `has('agent.run')` is true on a Host that supports the
-   * Agent API even when `context.agent` is absent because `agentAccess` was not declared.
-   * Older Hosts do not inject `capabilities`; check `context.capabilities?.has(...)`.
+   * Synchronous probe of the methods this Host offers **on the Node side**, named by API path
+   * (`agent.run`, `agent.list`, `session.list`, `session.get`, `session.observe`,
+   * `connector.call`, `connector.list`, `tool.call`, `tool.list`, `tool.request`). A
+   * page-only method is false here. A few Host-wide names remain until the deprecated aliases go:
+   * `agent.agents`, `agent.observe`, `agent.sessions`, `agent.session`, `hostConnector`, `tool`.
+   * The `hostConnector*` probe names stay beside `connector.*` until the alias goes.
+   * It says nothing about this Mini App's manifest or authorization: `has('agent.run')` is true
+   * even when the manifest does not grant it. Older Hosts do not
+   * inject `capabilities`; check `context.capabilities?.has(...)`. `has('session.list')` tells a
+   * `context.session` Host from one that only has the deprecated `context.agent.sessions` names.
    */
   readonly capabilities?: MiniAppHostCapabilities;
   /**
-   * Present when the manifest declares a `hostConnectorAccess` provider; a provider the user
-   * switched off is missing from `list()` and its calls fail with `CONNECTOR_NOT_PERMITTED`.
+   * Always present on MiniMax Code 3.1.20 or later. Without `permissions.connector` (or the older
+   * `hostConnectorAccess`), every method rejects `NOT_PERMITTED`. A provider the user switched off
+   * is missing from `list()` and its calls reject with `PERMISSION_DENIED`.
    */
-  readonly hostConnector?: HostConnectorClient;
-  /** Installed MCP and Connector tools, each call judged by the user's permission rules. */
-  readonly tool?: MiniAppToolClient;
+  readonly connector: HostConnectorClient;
   /**
-   * Present when the manifest declares `agentAccess: ["session.run"]`; while the user has it
-   * switched off, calls fail with `NOT_PERMITTED`.
+   * @deprecated `connector`. Always present on 3.1.20 or later. Forwards to the same client and
+   * warns once on the first method call (`MINIAPP-DEP-007`); it is not the same object reference,
+   * so do not compare the two or use both as map keys.
    */
-  readonly agent?: MiniAppAgentClient;
+  readonly hostConnector: HostConnectorClient;
+  /** Always present on 3.1.20 or later. Calls installed MCP and Connector tools under the user's permission rules. */
+  readonly tool: MiniAppToolClient;
+  /**
+   * Always present on 3.1.20 or later, as on the page. Its methods need `permissions.agent: ["run"]`;
+   * they reject with `NOT_PERMITTED` if the manifest does not declare it and `PERMISSION_DENIED`
+   * if the user switched it off. Session aliases follow `context.session`'s rules.
+   */
+  readonly agent: MiniAppAgentClient;
+  /**
+   * Always present on 3.1.20 or later, as on the page. Reading conversations other than this Mini
+   * App's own needs `permissions.session: ["read"]`. Own sessions can also use
+   * `permissions.agent: ["run"]`.
+   */
+  readonly session: MiniAppSessionClient;
 }
 
 export interface MiniAppHostCapabilities {

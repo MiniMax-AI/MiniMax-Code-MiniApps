@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "Gesture Guitar",
+    "description": "Play guitar with hand gestures through the camera, with built-in songs and real-time scoring; hand tracking and audio synthesis run entirely on your machine.",
+    "credit": "[yuancoder](https://github.com/renmiantaohua123)"
+  },
+  "zh-CN": {
+    "title": "手势吉他",
+    "description": "用摄像头捕捉手势弹吉他，内置曲目跟弹与实时判定；手部追踪与音频合成全部在本机完成。",
+    "credit": "[yuancoder](https://github.com/renmiantaohua123)",
+    "readme": "README.zh-CN.md"
+  }
+}

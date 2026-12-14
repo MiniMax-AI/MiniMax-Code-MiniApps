@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "name": "douyin-live-tool",
+  "displayName": "抖音直播工具",
+  "version": "1.0.0",
+  "description": "抖音直播中控台助手：扫码授权、商品讲解弹窗、自动发言、评论监听、商品自动上车、AI 自动回复。任务仅在 Mini App 运行期间执行。仅支持 Windows。",
+  "author": "charlesnty612",
+  "icon": "icon.png",
+  "category": "Business",
+  "exampleQueries": [
+    "打开抖音直播工具",
+    "帮我管理抖音直播间的商品讲解和自动回复"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}

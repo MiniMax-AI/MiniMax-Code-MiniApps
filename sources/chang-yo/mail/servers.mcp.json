@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "mcpServers": {
+    "mail": {
+      "type": "streamable-http",
+      "url": "http://127.0.0.1:9/mcp/mail",
+      "headers": {},
+      "description": "读取已连接邮箱、搜索缓存邮件、准备本地草稿。用户在邮箱界面确认发送。"
+    }
+  }
+}

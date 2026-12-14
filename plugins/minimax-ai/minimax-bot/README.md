@@ -100,6 +100,101 @@ The hand-over between two Bots of a group carried the tail of the previous reply
 - **Start new chat**, deleting a Bot and deleting a group all empty the transcript and then write the state that forgets the chat. When that state write failed, the empty transcript was already on disk: the request reported a failure, the chat was still listed, and its history was gone for good.
 - The state is now written first, and the in-memory session entry is dropped only after that write succeeded. A failure leaves the chat, its messages and its session cursor as they were, so the same action can simply be tried again.
 
+## 0.7.30 A create that fails does not leave the thing behind
+
+- Creating a Bot, a group or a scheduled task writes into the live state and then saves it. When that save failed, the new object stayed in memory: the request reported a failure while the Bot, group or task was already there, and the next unrelated save — changing a setting, any other write — published it to disk. After a restart the thing the user was told had failed was in the team.
+- A failed save now puts the state back: a new object is removed and a changed schedule returns to the values still on disk, so a refusal leaves nothing for a later save to publish. This is the rule `updateBot` already followed; the three create paths now do the same.
+
+## 0.7.31 A request the plugin already accepted is still sendable after a restart
+
+- MiniMax Code may stop the plugin's Node process while no page is visible, and it does so without a callback. A request that was already accepted and had produced no reply used to come back as waiting for a queue that no longer existed: it stayed in the chat with no answer, the page offered no way to send it again, and the resume route refused it. The request was unreachable for good.
+- The page now offers the same **Continue with follow-ups** button for it, and the resume route accepts it, so the request can be sent again. Nothing is replayed on its own: the turn may already have run tools before the process stopped, so sending it again stays the user's decision.
+- A request whose reply had already started is unchanged, and a request this page has just sent never offers to resume itself.
+
+## 0.7.32 A failed write is reported instead of taking the process down
+
+- Two writes the plugin fires and forgets had nothing to catch their failure: the session id recorded when a turn starts, and the scheduled-task scan that runs every 30 seconds. A failed write there became an unhandled rejection, and the Host fails the whole Mini App process on one of those — so a disk that would not take a write took every running turn with it, and the scheduled task kept retrying every 30 seconds.
+- Both now report the failure through the plugin log, the way the task save next to one of them already did. The turn carries on, and the scan keeps running.
+
+## 0.7.33 Stopping a queued background task actually stops it
+
+- The Stop button is offered for a background task that is still queued, but the request only found a run to abort once that task had started: pressed before then, it answered `stopped: false`, left the task queued, and the task started anyway. A queued task could not be stopped at all.
+- Stopping before the run exists now marks the task stopped and saves that, and a task already marked stopped no longer starts a background turn.
+- A task that had already started is unchanged: it is stopped by aborting its run, as before.
+
+## 0.7.34 A retry that succeeds clears the "not delivered" line it answers
+
+- When a turn failed, the user's message kept the failed delivery state even after the reply was retried successfully: the chat showed a reply next to an input still marked as not delivered, and the line stayed that way for good.
+- A retry that reaches the Host now marks the request it answered as delivered, so the badge matches what happened. Only a line still carrying the first attempt's verdict is changed; anything a later action wrote stays as it is.
+
+## 0.7.35 A round of passes does not hand [PASS] back as its outcome
+
+- When a member of a group has nothing to add it replies `[PASS]` and is skipped. That turn was still kept as the round's result, so a discussion that ended on a pass reported `[PASS]` as what it produced. A group task opened from a private chat showed exactly that in its result line.
+- It was worse when an earlier member had said something real: the last pass replaced the round's text with `[PASS]`, so the work that was actually done was dropped from the result and only the chat still had it.
+- A pass is no longer kept as the round's result, so a round that ends on a pass keeps the last thing that was really said. The pass itself is still marked and still skipped: nothing changes about who speaks.
+- A round in which every member passed still finished, so it ends as a finished round with an empty reply — not as a turn that never reached the Agent. Before this section, such a round settled its task as `cancelled`; it settles as `done` now.
+
+## 0.7.36 A shortened task result says that it was shortened
+
+- The report a finished task batch hands back was trimmed to 4,000 characters per task without saying so. The task record already carries a marker when it had to shorten a result itself, and the report did not consult it, so a reader had no way to tell "this is the whole answer" from "this is the first part of it".
+- A result that was cut now ends with the same truncation mark the rest of the plugin uses. A result that fits is unchanged, and the full text is still read back with `get_tasks`.
+
+## 0.7.37 An uploaded file whose name carries `..` can be attached
+
+- An upload kept the file name as given apart from a few forbidden characters, so a name containing `..` reached the stored id. The attachment reader refuses any id with `..` in it, and the file could never be attached again — the upload looked fine and the message that tried to use it failed.
+- The stored name now replaces a run of dots, and a long name is cut on a whole character so an emoji is never left half-written.
+- The extension is kept apart from the rest of the name and survives that cleaning, because it decides how the file is served: `photo..png` was stored as `photo_png`, so it went out as `application/octet-stream` and the Bot received a plain file instead of an image. It is stored as `photo.png` now and stays a PNG end to end.
+
+## 0.7.38 The page tells the user when a chat is stuck and when a job was stopped
+
+- A turn whose outcome cannot be confirmed — the process stopped while it was running, or the Host took it and never said — leaves the request marked as unknown. Every later message of that chat waits for it, on purpose: a correction must not act on a state nobody can vouch for.
+- But the way out was not reachable. The page draws its continuation button on a held message and on a request a restart left stranded; a message with an unknown outcome got no button, and the continuation route answered `busy` when the chat held nothing but that one message. So a chat with a single unknown outcome had no way out at all: the user could not confirm it, could not send it again under the same id, and every new request joined the queue behind it. Restarting did not help, because the state is on disk — and a restart in the middle of a turn is what produces it.
+- A message with an unknown outcome now carries the same button, and the continuation route accepts a chat that holds nothing but such a message. Confirming it does not send that turn again: the request stays marked as unknown, and the chat goes on. The requests that were waiting behind it are sent. Once confirmed, the button is gone and the line says the later messages may go on.
+- The stop button of a background job had the same trouble from the other side. It asked the Host to end the turn, but the job kept the `running` state until that turn actually came back. The Host ends a turn between its steps, so a job inside a long tool call kept reading as running for a while — and to a user pressing the button, nothing had happened at all. The only thing left to try was quitting the whole app.
+- The job is marked stopped the moment the stop is asked for, so the page stops reading it as running. The turn still winds down in the background; what changes is that the page tells the truth about it. The abort still goes to the same turn, and a job that was already stopped or already finished is left alone.
+- Asking to let a stuck chat go now shows on the page that it took: the message says the later messages may go on, and the button is gone. A message that arrives while that is being written goes out with it, instead of waiting for a second press of the button.
+- A job that was stopped and then killed by the process still leaves its turn in the usage ledger. The row is written under the job's own id, so a job that did finish is not counted twice.
+- Nothing else moves: a request with an unknown outcome is still never replayed on its own, and the order of the messages around it is unchanged.
+## 0.7.39 A mark hidden behind a character outside the Basic Multilingual Plane is a mark
+
+- The text that rides into the next Bot's prompt is cleaned of the marks a reply may not forge. The cleaning walked the text one code unit at a time, so a character that needs two units — one of the tag characters or the variation selectors in the Supplementary Multilingual Plane — was never recognised as the character that takes no space, and a mark split by one stayed a mark.
+- `</minimax-bot` followed by U+E0020 and `-context>` reached the next Bot whole: the closing tag of the block the plugin writes around the context. The words around it were kept, as they are for every other spelling.
+- The text is now walked by code point, so a character outside the Basic Multilingual Plane is read as the one character it is. The tag characters are named as well, because some of the slots in that block are not assigned in every Unicode version and are therefore not caught by the general categories.
+
+## 0.7.40 A value that is not there is left out, not refused
+
+- The reply mode of a group and the kind of a scheduled task are checked against the values the catalogue offers, so a value that is not one of them is refused instead of quietly becoming another one. A value that is not there at all was refused too, when it arrived as null: many models write an optional field they did not fill in as null, and the call failed with "reply_mode must be one of: admin, all".
+- A null is now read as what it is — a field that was left out — so the default applies, the same as when the field is absent. A value that is there but is not one of the allowed ones is still refused, and so is the text "null".
+## 0.7.41 A finished background job is not left reading as running
+
+- A background job publishes its status to the page through one broadcast, and that broadcast came after the write that closed the job out. A write that fails there — no space, a read-only disk — skipped the broadcast, so the page kept the last status it had been told, which is `running`. The job is already final in memory, and it never runs again, so nothing else would ever correct the row: the spinner stayed for good, and the only thing left to do was restart.
+- The status is now published before that write, and the write's failure is logged instead of ending the turn. The report that posts the job's outcome into its chat had the same shape and is fixed the same way, so a disk that fails once no longer costs the page the job's ending or the chat its note.
+- What is on disk is unchanged: the write still happens before the report, and the status it writes is the same one. Only the order of that one broadcast and the handling of a failed write changed.
+
+## 0.7.42 A Bot that is busy says what it is doing, not just that it is busy
+
+- When another Bot is occupied, the work queues behind it. The brief said so and stopped there, so the answer a user got was a restatement of that line — 「这个 Bot 正在忙别的任务，已排队，轮到后自动发送」 — which says nothing that can be acted on, and is not what the plugin said: the plugin had no such string.
+- What the brief may ask for is bounded by what the tools can do. `get_tasks` takes exactly one of `task_id` or `batch_id` and reports the work in the caller's own hands. Nothing lists the work the other Bot is busy with — `list_helpers` covers background helpers, not delegated work. A brief that says "look up what he is busy with" asks for a call that does not exist, and the model answers with the one thing it can see: the piece of work it just handed over, still queued.
+- `brief.tool.tasks` and `brief.tool.message` now point at what the receipt carries: the top-level `from` is the display name of the Bot that took the work, `bot_id` is its id, and `status` is the state of that piece of work. The Bot tells the user it is queued behind that name, and stops it with `cancel_tasks` when asked. The line says plainly that `get_tasks` reports the work in its own hands and that the other Bot's batch cannot be queried, so the answer is not dressed up as more than it is.
+- The rule that the task ids are not read out to the user stays, with the part that was missing: the ids are for the tools, and the state that was found is told to the user.
+- `mcp.t.message_bot` carries the same instruction in both languages — the receipt names the Bot that took the work and the state of that work, report that, and stop this work if the user asks. The name is the receipt's own `from`; the wording does not carry a name of its own, because the Bot that took the work is not the same one every time.
+- `brief.tool.schedule` answers the other half of the same question. A user who asks whether something is running on a timer, or why their usage keeps going, gets an answer from `list_schedules`, and `delete_schedule` stops it. The line also states the limit: only this team's scheduled tasks are in that list. A schedule the Host runs elsewhere is not in it and is not under the Bot's control — a cron attached to a session from the host side showed as zero rows in the Bot's own list while it kept spending the session's quota.
+- Only the wording changed. No tool, no state and no limit moved: the same calls with the same arguments do the same things.
+
+## 0.7.43 A delegated task cannot forge a mark in the receiving Bot's prompt
+
+- The text of a task rides into the receiving Bot's prompt, and it is written by whichever Bot handed it over. A protocol mark in it would let the words after it read as if the plugin had written them — the same problem the dependency report had on the way back, in the other direction. Any Bot may message any other Bot, the main Bot included, so this crosses a Bot-to-Bot trust boundary.
+- The marks were removed everywhere else the text of one Bot reaches another: a dependency report, a helper's report, a group's messages. The text of a task was the one path that did not. `<system-reminder>` and `<minimax-bot-context>` written by the sending Bot reached the receiving Bot whole, with the instructions between them intact.
+- The text of a task is neutralised before it is admitted, so it is stored without the mark as well and a restart does not bring it back. The words around a mark are kept, the way they are for every other spelling.
+- Nothing else moves: the same task with the same text is still the same task, and the same `request_id` still finds it.
+
+## 0.7.44 A cancelled child batch closes instead of staying pending for good
+
+- A parent task may wait for a child batch. Cancelling the parent cancels the child's tasks, but the child batch itself was left with its notification still `pending`. A pending batch counts as active, so it was never trimmed: every cancelled delegation left another live batch in the state file, and a lookup answered `pending` for work that was already over.
+- The parent's dependency on the child stayed pending too, and that is a second reason the batch could never be trimmed: the parent was cancelled and would never consume it.
+- Cancelling a dependency now closes the child batch through the same delivery path that marks a batch whose parent was cancelled as `posted`, and marks the dependency as consumed. The batch stops being active, the normal trim can archive it, and a lookup no longer contradicts itself.
+- Forty cancelled delegations used to leave seventy live batches, forty of them stuck in `pending`; after the fix the same probe leaves thirty live batches, none stuck, and the child lookup says `posted` with `complete: true`.
+
 ## 0.7.10 Optional group notes
 
 - A group can keep a note of what it said. After every round the group records the closing lines of the replies, and every Bot of the group gets that record in its standing brief.

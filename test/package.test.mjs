@@ -52,6 +52,21 @@ test('package: an example is not subject to the lowercase-author rule', async ()
   assert.deepEqual(await validatePackage(dir, { requireLowercaseAuthor: false }), []);
 });
 
+test('package: an MCP endpoint that names no declared server is an error', async () => {
+  const root = await makeTmpRoot();
+  const { dir } = await copyExample(root);
+  const mcpFile = path.join(dir, 'servers.mcp.json');
+  await writeFile(mcpFile, `${JSON.stringify({
+    schemaVersion: 1,
+    mcpServers: { real: { type: 'streamable-http', url: 'http://127.0.0.1:9/mcp/real' } },
+  })}\n`);
+  await editJson(path.join(dir, '.minimax-plugin', 'plugin.json'), (m) => ({ ...m, mcpServers: ['servers.mcp.json'] }));
+  await editJson(path.join(dir, 'miniapp', 'miniapp.json'), (m) => ({ ...m, mcpEndpoints: [{ server: 'ghost', path: '/mcp/ghost' }] }));
+  assert.deepEqual(codes(await validatePackage(dir)), ['MINIAPP_MCP_ENDPOINT_UNDECLARED']);
+  await editJson(path.join(dir, 'miniapp', 'miniapp.json'), (m) => ({ ...m, mcpEndpoints: [{ server: 'real', path: '/mcp/real' }] }));
+  assert.deepEqual(await validatePackage(dir), []);
+});
+
 test('package: features from plugin.json and miniapp.json reach the README minimum-version check', async () => {
   const root = await makeTmpRoot();
   const { dir } = await copyExample(root);
@@ -95,4 +110,24 @@ test('package: an engines bound decides the minimum version for both the README 
   assert.deepEqual(codes(diagnostics, 'error'), ['ACCESS_UNDECLARED']);
   const [readme] = diagnostics.filter((d) => d.code === 'README_MIN_VERSION_MISSING');
   assert.match(readme.message, /MiniMax Code 3\.2\.0/u);
+});
+
+test('package: a 3.1.20 package with permissions, engines, and window.miniapp passes cleanly', async () => {
+  const root = await makeTmpRoot();
+  const { dir } = await copyExample(root);
+  await editJson(path.join(dir, 'miniapp', 'miniapp.json'), (m) => ({
+    ...m,
+    permissions: { agent: ['run'], session: ['read'] },
+    engines: { mcode: '>=3.1.20' },
+  }));
+  await writeFile(
+    path.join(dir, 'miniapp', 'client', 'app.js'),
+    'export const go = async () => { await window.miniapp.agent.list(); return window.miniapp.session.list(); };\n',
+  );
+  const readme = path.join(dir, 'README.md');
+  await writeFile(readme, (await readFile(readme, 'utf8')).replace('MiniMax Code 3.0.73', 'MiniMax Code 3.1.20'));
+  assert.deepEqual(await validatePackage(dir), []);
+
+  await writeFile(path.join(dir, 'miniapp', 'client', 'index.html'), '<script>const miniapp = window.miniapp;</script>\n');
+  assert.deepEqual(codes(await validatePackage(dir)), ['CLIENT_GLOBAL_MINIAPP']);
 });

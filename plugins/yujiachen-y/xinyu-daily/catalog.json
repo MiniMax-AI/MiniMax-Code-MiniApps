@@ -1,0 +1,14 @@
+{
+  "legacyOrder": 27,
+  "en": {
+    "title": "心屿 / Xinyu Island",
+    "description": "A cozy daily-mood island that plays like an indie game: an inspiration card shaped by your answers, mood stickers, a joy jar, a decision slot machine, a Book of Answers, and 20 hidden secrets guarded by a grumpy crab. Optionally, Xiaoyu writes you a daily letter and chats with you using your model. Requires MiniMax Code 3.1.2 or later",
+    "credit": "[yujiachen-y](https://github.com/yujiachen-y)"
+  },
+  "zh-CN": {
+    "title": "心屿",
+    "description": "像独立小游戏的每日心情小岛：由你的回答决定的今日灵感卡、心情贴纸、小确幸罐子、纠结老虎机、答案之书，还有坏脾气螃蟹藏起来的 20 个秘密；可选开启小屿陪伴，借用你的模型每天写信、陪你聊天。需要 MiniMax Code 3.1.2 或更高版本",
+    "credit": "[yujiachen-y](https://github.com/yujiachen-y)",
+    "readme": "README.zh-CN.md"
+  }
+}

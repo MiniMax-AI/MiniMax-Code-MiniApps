@@ -66,13 +66,15 @@ test('a file written before noticeTimeout existed still loads with the default',
   assert.equal(loaded.persisted, true);
   assert.equal(loaded.preferences.noticeTimeout, 10);
   assert.equal(loaded.preferences.petId, 'old-pet');
+  assert.equal(loaded.preferences.desktopDataEnabled, false);
+  assert.equal(loaded.preferences.quotaEnabled, false);
 });
 
 test('serialized patches keep independent changes and produce valid final JSON', async (t) => {
   const dataDir = await directory(t);
   const store = createPreferenceStore({ dataDir });
   await Promise.all([store.patch({ petId: 'pet-a' }), store.patch({ scale: 0.5 }), store.patch({ autoCycle: true }), store.patch({ petId: 'pet-b' })]);
-  assert.deepEqual((await store.get()).preferences, { petId: 'pet-b', scale: 0.5, autoCycle: true, windowPosition: null, noticeTimeout: 10, language: 'auto' });
+  assert.deepEqual((await store.get()).preferences, { ...DEFAULT_PREFERENCES, petId: 'pet-b', scale: 0.5, autoCycle: true });
   assert.deepEqual(JSON.parse(await fs.readFile(join(dataDir, 'preferences.json'), 'utf8')).preferences, (await store.get()).preferences);
 });
 
@@ -140,7 +142,7 @@ function migrationHarness({ persisted = false, fail = false } = {}) {
 
 test('legacy preferences migrate only after successful persistence', async () => {
   const h = migrationHarness();
-  assert.deepEqual(await loadPreferences(h.fetchImpl, h.storage), { persisted: true, preferences: { petId: 'old-pet', scale: 0.5, autoCycle: true, windowPosition: null, noticeTimeout: 10, language: 'auto' } });
+  assert.deepEqual(await loadPreferences(h.fetchImpl, h.storage), { persisted: true, preferences: { ...DEFAULT_PREFERENCES, petId: 'old-pet', scale: 0.5, autoCycle: true } });
   assert.equal(h.values.size, 0);
   assert.equal(h.requests.length, 2);
 });

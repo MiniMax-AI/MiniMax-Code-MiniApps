@@ -1,6 +1,6 @@
 # Mini App Node runtime
 
-Verified against MiniMax Code 3.1.11.
+Verified against MiniMax Code 3.1.21.
 
 ## Loading
 
@@ -24,18 +24,21 @@ to your entry for editor type checking; it is never imported at runtime.
 | --- | --- |
 | `pluginId` | The plugin ID (`plugin.json.name`). |
 | `pluginRoot` | Real path of the installed package. Read your Client files from here. |
-| `dataDir` | a private directory the Host creates and owns for this plugin; its location is opaque and may change; there is no supported way to reach Host files from it. Store durable state here. |
+| `dataDir` | A private directory the Host creates and owns for this plugin; its location is opaque and may change; there is no supported way to reach Host files from it. Store durable state here. |
 | `listen` | `{ host: "127.0.0.1", port }`. Bind exactly this address; never pick your own port. |
 | `signal` | An `AbortSignal` that fires when the Host stops the Mini App. |
 | `logger` | `debug` / `info` / `warn` / `error` `(message, fields?)`. Messages are truncated at 4 KiB. Only the **keys** of `fields` leave the process; values stay local, so put diagnostic detail in the message. |
-| `hostConnector` | May be absent. Its use is outside the scope of this repository. |
-| `agent` | Present when `miniapp.json` declares `agentAccess` (`"session.run"`, and from MiniMax Code 3.1.6 also `"session.read"`). See `docs/agent.md`. |
-| `tool` | Present when `miniapp.json` declares `"toolAccess": ["call"]` (MiniMax Code 3.1.6 or later). See `docs/tool.md`. |
-| `capabilities` | `has(name)` answers whether this client supports a feature, such as `has('agent.observe')`; the names are listed in `docs/client.md`. Absent before MiniMax Code 3.1.6, so write `context.capabilities?.has(...)`. |
+| `agent` | Runs Agent turns when `miniapp.json` declares `permissions.agent: ["run"]` (`NOT_PERMITTED` when undeclared, `PERMISSION_DENIED` when switched off). Always present on MiniMax Code 3.1.20 or later; see `docs/agent.md`. |
+| `session` | Reads and observes conversations when `miniapp.json` declares `permissions.session: ["read"]` (or `permissions.agent: ["run"]` for the Mini App's own sessions). Present from MiniMax Code 3.1.20; see `docs/agent.md`. |
+| `tool` | Calls installed MCP and Connector tools when `miniapp.json` declares `permissions.tool: ["call"]`. Always present on 3.1.20 or later; see `docs/tool.md`. |
+| `connector` | Calls Connector providers declared in `permissions.connector` (`hostConnector` remains a deprecated alias). Provider-specific use is outside the scope of this repository. |
+| `capabilities` | `has(name)` answers synchronously whether this client offers a Node API method (`agent.run`, `agent.reply`, `agent.answer`, `agent.models`, `agent.list`, `agent.create`, `session.list`, `session.get`, `session.observe`, `tool.call`, `tool.list`, `tool.request`, `connector.call`, `connector.list`, plus deprecated aliases while they remain); page-only names return `false`. Absent before MiniMax Code 3.1.6, so write `context.capabilities?.has(...)`. |
 
-`agent` and `tool` follow the manifest, not the user's permission switches: when the user switches
-a granted item off, the object stays and its calls fail until the item is switched back on (see
-"Permission switches" in `docs/package-contract.md`).
+On MiniMax Code 3.1.20 and later, `agent`, `session`, `tool`, and `connector` are always present:
+undeclared calls reject with `NOT_PERMITTED`, and switching a declared permission off rejects new
+calls with `PERMISSION_DENIED` without restarting the Mini App (see "Permission switches" in
+`docs/package-contract.md`). On clients before 3.1.20, `agent`, `tool`, and `hostConnector` were
+omitted unless declared, and `session` / `connector` did not exist.
 
 ## `start(context)`
 
@@ -44,7 +47,8 @@ a granted item off, the object stays and its calls fail until the item is switch
 - Return `{ dispose }` or `undefined`. An object without `dispose` is rejected as an invalid
   lifecycle. Throwing fails the start; a port collision is reported as its own error.
 - Do not fetch business data inside `start`. Register handlers and resolve.
-- Do not call `context.agent` or `context.tool` inside `start`; call them from a request handler.
+- Do not call `context.agent`, `context.session`, `context.tool`, or `context.connector.call`
+  inside `start`; call them from a request handler.
 
 ## `dispose()`
 
@@ -111,10 +115,10 @@ your process do not count as use, so polling or heartbeats keep nothing alive.
 Reclaim never stops a Mini App that has a visible page, that the current chat turn mentions with
 `@`, whose MCP tools the Agent is calling, or that started less than 60 seconds ago; the user can
 still stop it, and an update or restart replaces its process. A Mini App whose Node entry has a Host
-request in flight (`context.agent`, `context.tool`, `context.hostConnector`), or finished one less
-than 10 minutes ago, is not stopped to make room for another, and under critical pressure is
-stopped only after the others. That makes a stop less likely but never rules it out. An open
-`agent.observe` counts only when it starts.
+request in flight (`context.agent`, `context.session`, `context.tool`, `context.connector`), or
+finished one less than 10 minutes ago, is not stopped to make room for another, and under critical
+pressure is stopped only after the others. That makes a stop less likely but never rules it out. An
+open `session.observe` counts only when it starts.
 
 Write the Mini App so that a stop or reload loses nothing:
 

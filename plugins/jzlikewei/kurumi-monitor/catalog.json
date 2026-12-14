@@ -1,0 +1,14 @@
+{
+  "legacyOrder": 40,
+  "en": {
+    "title": "本机大盘 · Local Market Board",
+    "description": "Watch your own machine as a stock terminal: CPU, GPU, temperature, memory, disk, network and every running process become listed stocks with live candlesticks, moving averages, a watchlist, a leaderboard and a trade tape, on macOS and Windows. Requires minimax Code 3.1.2 or later",
+    "credit": "[jzlikewei](https://github.com/jzlikewei)"
+  },
+  "zh-CN": {
+    "title": "本机大盘",
+    "description": "把本机当成行情终端来看：CPU、GPU、温度、内存、磁盘、网络与每个运行中的进程都是一只个股，实时 K 线、均线、自选行情、主力动向与逐笔成交，支持 macOS 与 Windows。需要 minimax Code 3.1.2 或更高版本",
+    "credit": "[jzlikewei](https://github.com/jzlikewei)",
+    "readme": "README.zh-CN.md"
+  }
+}

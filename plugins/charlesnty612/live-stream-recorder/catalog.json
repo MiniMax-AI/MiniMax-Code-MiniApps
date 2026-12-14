@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "Live Stream Recorder",
+    "description": "A native workbench for multi-platform livestream recording, danmaku analysis and highlight clipping; the recording engine is downloaded on demand after you agree",
+    "credit": "[charlesnty612](https://github.com/charlesnty612)"
+  },
+  "zh-CN": {
+    "title": "Live Stream Recorder",
+    "description": "多平台直播录制、弹幕分析与高能切片原生工作台；录制引擎在你同意后按需下载",
+    "credit": "[charlesnty612](https://github.com/charlesnty612)",
+    "readme": "README.zh-CN.md"
+  }
+}

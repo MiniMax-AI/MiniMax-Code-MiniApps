@@ -1,0 +1,828 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>快手直播助手</title>
+<link rel="stylesheet" href="/app.css" />
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar" aria-label="功能导航">
+    <div class="brand">
+      <div class="mark">快</div>
+      <div>
+        <h1>快手直播助手</h1>
+        <p class="sub">本机直连 · 无自有服务</p>
+      </div>
+    </div>
+    <nav class="nav-list">
+      <button class="nav-item active" data-nav="accounts" type="button" aria-current="page">直播账号管理</button>
+      <button class="nav-item" data-nav="search" type="button">搜索商品管理</button>
+      <button class="nav-item" data-nav="local" type="button">本地商品管理</button>
+      <button class="nav-item" data-nav="auto-add" type="button">自动添加商品</button>
+      <button class="nav-item" data-nav="auto-replace" type="button">自动更换商品</button>
+      <button class="nav-item" data-nav="follow" type="button">自动跟播助手</button>
+      <button class="nav-item" data-nav="logs" type="button">运行日志</button>
+    </nav>
+  </aside>
+
+  <div class="workspace">
+    <header class="topbar">
+      <div class="topbar-left">
+        <span id="topbar-title" class="topbar-title">直播账号管理</span>
+        <span class="topbar-sub">本机运行 · 直连快手 · 不经过任何自有服务器</span>
+      </div>
+      <div class="top-actions">
+        <span id="conn" class="pill pill-wait">连接中…</span>
+        <button id="btn-refresh" class="btn ghost" type="button">刷新</button>
+      </div>
+    </header>
+
+    <div id="banner" class="banner hidden" role="alert"></div>
+
+    <main class="main-scroll">
+      <!-- ============ 1. 直播账号管理 ============ -->
+      <div class="page" data-page="accounts">
+        <div class="page-head">
+          <div>
+            <h2 class="page-title">直播账号管理</h2>
+            <p class="page-desc">扫码授权或导入 Cookie，校验登录态并打开本机自带后台浏览器窗口。</p>
+          </div>
+        </div>
+        <div class="stack">
+          <section class="card">
+            <div class="card-head">
+              <h2>直播账号</h2>
+              <div class="row gap wrap">
+                <button id="btn-check-all" class="btn ghost" type="button">全部校验</button>
+                <button id="btn-scan" class="btn primary" type="button">扫码添加账号</button>
+                <button id="btn-cookie-import" class="btn ghost" type="button">导入 Cookie</button>
+              </div>
+            </div>
+            <p class="hint">
+              扫码会打开一个独立的浏览器窗口，请用快手 App 扫码登录<strong>商家/达人账号</strong>。
+              登录态只保存在本机（文件权限隔离，没有系统级加密），不会上传。
+            </p>
+            <p class="hint" id="backend-hint">
+              每个账号后的「CPS 后台 / ZS 后台」会用<strong>本工具自带的浏览器</strong>打开一个<strong>可见的浏览器窗口</strong>
+              （创作服务平台 / 商家小店后台），落点在该账号专属的浏览器配置里。
+              <strong>登录态直接复用该账号扫码保存的那一份</strong>，无需重新登录；若仍跳到快手登录页，说明该登录态已失效，请在账号列表点「重新授权」。
+              关闭 Mini App 时这些后台窗口会一起关闭。
+            </p>
+
+            <div id="auth-panel" class="auth hidden">
+              <div class="auth-head">
+                <span class="dot"></span>
+                <strong>等待扫码</strong>
+                <span id="auth-progress" class="mono">0/3 个关键 cookie</span>
+              </div>
+              <ol class="steps">
+                <li>在弹出的浏览器窗口中打开快手登录页；</li>
+                <li>用快手 App 扫描页面上的二维码并确认登录；</li>
+                <li>登录成功后本页会自动出现账号，无需手动刷新。</li>
+              </ol>
+              <div class="row gap">
+                <button id="btn-auth-cancel" class="btn danger-ghost" type="button">取消扫码</button>
+                <span id="auth-elapsed" class="muted mono"></span>
+              </div>
+            </div>
+
+            <div id="cookie-import-panel" class="auth hidden">
+              <div class="auth-head"><strong>导入 Cookie</strong></div>
+              <p class="hint">
+                选择浏览器导出的 cookie JSON 文件，或直接把 JSON 内容粘贴到下面。只需 cookie 本身，
+                <strong>不用填域名、路径等参数</strong>：导入后按平台域自动注入。
+                登录态只保存在本机，不会上传。
+              </p>
+              <div class="row gap wrap">
+                <input id="cookie-file" type="file" accept=".json,application/json" aria-label="选择 cookie JSON 文件">
+                <span id="cookie-file-name" class="muted small"></span>
+              </div>
+              <textarea id="cookie-text" class="textarea" rows="6" placeholder="粘贴 cookie JSON 数组：[{&quot;name&quot;:&quot;userId&quot;,&quot;value&quot;:&quot;...&quot;,&quot;domain&quot;:&quot;.kwaixiaodian.com&quot;}]"></textarea>
+              <div class="row gap wrap">
+                <button id="btn-cookie-import-run" class="btn primary" type="button">确认导入</button>
+                <button id="btn-cookie-import-cancel" class="btn ghost" type="button">取消</button>
+                <span id="cookie-import-status" class="muted small"></span>
+              </div>
+            </div>
+
+            <div id="accounts-empty" class="empty hidden">
+              <p>还没有账号。</p>
+              <p class="muted">先点右上角「扫码添加账号」，授权成功后这里会出现账号状态与统计。</p>
+            </div>
+
+            <div class="table-wrap">
+              <table id="accounts-table" class="table hidden">
+                <thead>
+                  <tr>
+                    <th style="min-width:180px">账号</th>
+                    <th style="width:96px">状态</th>
+                    <th style="width:150px">最近校验</th>
+                    <th style="width:120px">本轮 / 累计</th>
+                    <th style="width:110px">讲解次数</th>
+                    <th style="width:360px">操作</th>
+                  </tr>
+                </thead>
+                <tbody id="accounts-body"></tbody>
+              </table>
+            </div>
+
+            <div class="kpis compact">
+              <div class="kpi"><span id="kpi-round" class="kpi-value">0</span><span class="kpi-label">本轮上车</span></div>
+              <div class="kpi"><span id="kpi-total" class="kpi-value">0</span><span class="kpi-label">累计上车</span></div>
+              <div class="kpi"><span id="kpi-explain" class="kpi-value">0</span><span class="kpi-label">讲解次数</span></div>
+              <div class="kpi"><span id="kpi-accounts" class="kpi-value">0</span><span class="kpi-label">账号数</span></div>
+            </div>
+            <div id="running" class="running hidden"></div>
+          </section>
+        </div>
+      </div>
+
+      <!-- ============ 2. 搜索商品管理 ============ -->
+      <div class="page hidden" data-page="search">
+        <div class="page-head">
+          <div>
+            <h2 class="page-title">搜索商品管理</h2>
+            <p class="page-desc">从快手商品池按条件检索，或直接按链接 / 商品 ID 批量导入本地库与固定区。</p>
+          </div>
+        </div>
+        <div class="stack">
+          <section class="card">
+            <div class="card-head">
+              <h2>选品 · 搜索商品池</h2>
+              <div class="row gap">
+                <label class="field-label" for="cat-account">账号</label>
+                <select id="cat-account" class="select" aria-label="选品使用的账号"></select>
+              </div>
+            </div>
+            <p class="hint">
+              搜索只读取快手商品池，不会修改任何线上数据。翻页会在本次搜索里累加，
+              「加载更多」从上次位置继续；换关键词或筛选条件会从第一页重新开始。
+            </p>
+
+            <div class="form-grid">
+              <label class="field span-2">
+                <span>关键词</span>
+                <input id="cat-keyword" type="text" placeholder="例如：保温杯" autocomplete="off" />
+              </label>
+              <label class="field">
+                <span>类目</span>
+                <select id="cat-category" class="select"></select>
+              </label>
+              <label class="field">
+                <span>平台排序</span>
+                <select id="cat-sort" class="select"></select>
+              </label>
+              <label class="field">
+                <span>价格（元）</span>
+                <div class="row gap tight">
+                  <input id="cat-price-min" type="number" min="0" step="1" placeholder="最低" />
+                  <input id="cat-price-max" type="number" min="0" step="1" placeholder="最高" />
+                </div>
+              </label>
+              <label class="field">
+                <span>佣金率（%）</span>
+                <div class="row gap tight">
+                  <input id="cat-comm-min" type="number" min="0" step="1" placeholder="最低" />
+                  <input id="cat-comm-max" type="number" min="0" step="1" placeholder="最高" />
+                </div>
+              </label>
+              <label class="field">
+                <span>月销量下限</span>
+                <input id="cat-sold-min" type="number" min="0" step="1" placeholder="例如 1" />
+              </label>
+              <div class="field">
+                <span>属性</span>
+                <div id="cat-tags" class="tags"></div>
+              </div>
+            </div>
+
+            <div class="row gap wrap actions">
+              <button id="btn-cat-search" class="btn primary" type="button">搜索</button>
+              <button id="btn-cat-more" class="btn ghost" type="button" disabled>加载更多</button>
+              <button id="btn-cat-refine" class="btn ghost" type="button">本地筛选/排序</button>
+              <label class="field-label" for="cat-local-sort">本地排序</label>
+              <select id="cat-local-sort" class="select"></select>
+              <span id="cat-status" class="muted small"></span>
+            </div>
+
+            <div class="row gap wrap actions">
+              <button id="btn-cat-add" class="btn primary" type="button">选中加入本地库</button>
+              <label class="chk"><input id="cat-select-all" type="checkbox" /> 全选当前结果</label>
+              <span id="cat-tip" class="muted small"></span>
+            </div>
+
+            <div class="table-wrap">
+              <table id="cat-result-table" class="table compact-table">
+                <thead>
+                  <tr>
+                    <th style="width:36px"></th>
+                    <th>标题</th>
+                    <th style="width:80px">价格</th>
+                    <th style="width:80px">佣金率</th>
+                    <th style="width:80px">月销量</th>
+                    <th style="width:140px">卖家</th>
+                    <th style="width:96px">状态</th>
+                  </tr>
+                </thead>
+                <tbody id="cat-result-body"></tbody>
+              </table>
+              <div id="cat-result-empty" class="empty hidden">
+                <p class="muted">还没有搜索结果。填好关键词和筛选条件后点「搜索」。</p>
+              </div>
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="card-head">
+              <h2>按链接 / ID 导入</h2>
+            </div>
+            <p class="hint">
+              每行一条，可粘贴商品链接或商品 ID。每条都会到平台验证一次并核对商品 ID；
+              <strong>月销量小于 1 的商品会被跳过</strong>。这是不依赖关键词搜索的货源入口。
+            </p>
+            <textarea id="import-text" class="textarea" rows="5"
+              placeholder="粘贴商品链接或商品 ID，每行一条（也支持逗号/空格分隔）"></textarea>
+            <div class="row gap wrap actions">
+              <button id="btn-import-local" class="btn primary" type="button">导入到本地库</button>
+              <button id="btn-import-fixed" class="btn ghost" type="button">批量导入到固定区</button>
+              <span id="import-status" class="muted small"></span>
+            </div>
+            <ul id="import-result" class="result-list hidden"></ul>
+          </section>
+        </div>
+      </div>
+
+      <!-- ============ 3. 本地商品管理 ============ -->
+      <div class="page hidden" data-page="local">
+        <div class="page-head">
+          <div>
+            <h2 class="page-title">本地商品管理</h2>
+            <p class="page-desc">管理本机商品库与固定商品清单（固定区永不下车），勾选后可切到「自动更换商品」加货架或上车。</p>
+          </div>
+          <div class="row gap">
+            <label class="field-label" for="local-account">账号</label>
+            <select id="local-account" class="select" aria-label="本地库与固定区使用的账号"></select>
+          </div>
+        </div>
+        <div class="stack">
+          <section class="card">
+            <div class="card-head">
+              <h2>本地库</h2>
+              <span id="local-meta" class="muted small"></span>
+            </div>
+            <div class="row gap wrap actions">
+              <select id="local-filter" class="select" aria-label="本地库筛选档">
+                <option value="all">全部</option>
+                <option value="pending">只看待上货架</option>
+                <option value="auth">只看待手动授权</option>
+              </select>
+              <input id="local-keyword" class="input grow" type="text" placeholder="按标题或商品 ID 过滤" autocomplete="off" />
+              <button id="btn-local-del" class="btn danger-ghost" type="button">删除选中</button>
+              <button id="btn-local-retry" class="btn ghost" type="button" disabled>放回待上架队列</button>
+              <button id="btn-local-mark" class="btn ghost" type="button">标记为待手动授权</button>
+              <button id="btn-local-clear" class="btn danger" type="button">清空本地库</button>
+            </div>
+            <p id="retry-note" class="note hidden" role="status"></p>
+            <div class="table-wrap">
+              <table id="local-table" class="table compact-table">
+                <thead>
+                  <tr>
+                    <th style="width:36px"></th>
+                    <th>标题</th>
+                    <th style="width:80px">价格</th>
+                    <th style="width:80px">佣金率</th>
+                    <th style="width:80px">月销量</th>
+                    <th style="width:120px">来源</th>
+                    <th style="width:110px">货架状态</th>
+                    <th style="width:96px">上车</th>
+                    <th style="width:150px">商品 ID</th>
+                  </tr>
+                </thead>
+                <tbody id="local-body"></tbody>
+              </table>
+              <div id="local-empty" class="empty hidden"><p class="muted">本地库还是空的：先到「搜索商品管理」搜索并加入本地库，或按链接导入。</p></div>
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="card-head">
+              <h2>固定商品区</h2>
+              <span id="fixed-meta" class="muted small"></span>
+            </div>
+            <p class="hint">
+              固定区最多 <strong>150</strong> 个商品，满了会明确拒绝新增。加入前会先按 ID 验证一次。
+            </p>
+            <div class="row gap wrap actions">
+              <input id="fixed-id" class="input" type="text" placeholder="商品 ID（纯数字）" autocomplete="off" />
+              <button id="btn-fixed-add" class="btn primary" type="button">添加固定商品</button>
+              <button id="btn-fixed-del" class="btn danger-ghost" type="button">删除选中</button>
+            </div>
+            <div class="table-wrap">
+              <table id="fixed-table" class="table compact-table">
+                <thead>
+                  <tr>
+                    <th style="width:36px"></th>
+                    <th>标题</th>
+                    <th style="width:80px">价格</th>
+                    <th style="width:150px">商品 ID</th>
+                  </tr>
+                </thead>
+                <tbody id="fixed-body"></tbody>
+              </table>
+              <div id="fixed-empty" class="empty hidden"><p class="muted">固定区还是空的。</p></div>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <!-- ============ 4. 自动添加商品 ============ -->
+      <div class="page hidden" data-page="auto-add">
+        <div class="page-head">
+          <div>
+            <h2 class="page-title">自动添加商品</h2>
+            <p class="page-desc">按关键词循环采集商品入本地库，并将积压待上架商品逐条推往推广货架。</p>
+          </div>
+        </div>
+        <div class="stack">
+          <section class="card" id="collect-card">
+            <div class="card-head">
+              <h2>自动采集 · 自动补上架</h2>
+              <div class="row gap">
+                <label class="field-label" for="col-account">账号</label>
+                <select id="col-account" class="select" aria-label="采集使用的账号"></select>
+              </div>
+            </div>
+            <p class="hint">
+              采集按关键词循环搜索平台商品池，<strong>去重后只写入本地库</strong>（不直接上架）；
+              补上架再从这里把「已入库未上架」的积压逐条推去推广货架。
+              两者都是<strong>长驻任务</strong>：关窗会暂停并写明原因，重开可从断点继续；
+              同一账号同时只能跑一条任务链，采集与讲解轮换不会同时占用同一账号。
+              <strong>结果未知时不会自动重发写请求</strong>——那种情况显示「待确认」，由你决定要不要再点一次。
+            </p>
+
+            <div class="live-grid">
+              <div class="live-box">
+                <div class="live-box-head">
+                  <strong>① 关键词库</strong>
+                  <span id="col-kw-meta" class="muted small">—</span>
+                </div>
+                <p class="small muted">每行一个关键词，也可用逗号分隔。重复添加会被幂等跳过，不会产生第二行。</p>
+                <div class="row gap wrap">
+                  <input id="col-kw-text" class="input grow" type="text" placeholder="例如：保温杯" autocomplete="off" />
+                  <button id="btn-col-kw-add" class="btn primary" type="button">添加关键词</button>
+                </div>
+                <ul id="col-kw-list" class="kw-list"></ul>
+              </div>
+
+              <div class="live-box">
+                <div class="live-box-head">
+                  <strong>② 采集参数</strong>
+                  <span id="col-rhythm" class="muted small">—</span>
+                </div>
+                <p class="small muted">
+                  每词跑满设定时长或「连续多轮没有新品」就换下一个词，跑完一圈继续循环。
+                  拆分采集把同一个词按价格档 / 佣金档或类目拆成多组，各组独立吃平台的搜索深度。
+                </p>
+                <div class="row gap wrap">
+                  <label class="field-label" for="col-hours">每词持续</label>
+                  <input id="col-hours" class="input narrow" type="number" min="0.1" max="168" step="0.1" value="3" />
+                  <span class="muted small">小时</span>
+                  <label class="field-label" for="col-preset">拆分</label>
+                  <select id="col-preset" class="select" aria-label="拆分采集预设"></select>
+                </div>
+                <div class="row gap wrap actions">
+                  <button id="btn-col-start" class="btn primary" type="button">开始采集</button>
+                  <button id="btn-col-pause" class="btn ghost" type="button">暂停</button>
+                  <button id="btn-col-resume" class="btn ghost" type="button">继续</button>
+                  <button id="btn-col-stop" class="btn danger-ghost" type="button">停止</button>
+                  <span id="col-state" class="pill pill-wait">未开始</span>
+                </div>
+                <p id="col-note" class="note hidden" role="status"></p>
+                <p id="col-job" class="small muted">状态：—</p>
+              </div>
+            </div>
+
+            <div class="rot-grid collect-grid">
+              <div class="rot-cell"><span class="rot-k">读到商品</span><span id="col-fetched" class="rot-v">0</span></div>
+              <div class="rot-cell"><span class="rot-k">入库</span><span id="col-accepted" class="rot-v">0</span></div>
+              <div class="rot-cell"><span class="rot-k">跳过·重复</span><span id="col-dup" class="rot-v">0</span></div>
+              <div class="rot-cell"><span class="rot-k">跳过·不达标</span><span id="col-gate" class="rot-v">0</span></div>
+              <div class="rot-cell"><span class="rot-k">跳过·无有效 ID</span><span id="col-invalid" class="rot-v">0</span></div>
+              <div class="rot-cell"><span class="rot-k">失败（组）</span><span id="col-fail" class="rot-v">0</span></div>
+              <div class="rot-cell span-2"><span class="rot-k">当前进度</span><span id="col-group" class="rot-v">—</span></div>
+              <div class="rot-cell span-2"><span class="rot-k">失败原因分类</span><span id="col-fail-kinds" class="rot-v">—</span></div>
+            </div>
+            <p class="small muted">
+              计数含义：<strong>读到</strong>是平台返回的条数；<strong>入库</strong>是真正新增到本地库的；
+              <strong>跳过·重复</strong>含「已在库」与「本批重复」；<strong>跳过·不达标</strong>是被月销量门槛拦下的；
+              失败按原因分桶（登录失效 / 限流 / 网络 / 平台拒绝 / 未知）。
+            </p>
+
+            <div class="live-box" id="backlog-box">
+              <div class="live-box-head">
+                <strong>③ 自动补上架</strong>
+                <span id="bl-state" class="pill pill-wait">未开始</span>
+              </div>
+              <p class="small muted">
+                把本地库里「已入库未上架」的积压逐条推去推广货架，每条约 12 秒（低于 10 秒会被夹到 10 秒防风控）。
+                明确失败累计到上限后不再自动重试；结果未知的不再重发（显示「待确认」）；
+                平台要求手动授权的永久搁置，可在本地库按「待手动授权」筛选查看。
+              </p>
+              <div class="row gap wrap actions">
+                <button id="btn-bl-start" class="btn primary" type="button">开始补上架</button>
+                <button id="btn-bl-pause" class="btn ghost" type="button">暂停</button>
+                <button id="btn-bl-resume" class="btn ghost" type="button">继续</button>
+                <button id="btn-bl-stop" class="btn danger-ghost" type="button">停止</button>
+              </div>
+              <p id="bl-note" class="note hidden" role="status"></p>
+              <div class="rot-grid">
+                <div class="rot-cell"><span class="rot-k">待上架（积压）</span><span id="bl-pending" class="rot-v">0</span></div>
+                <div class="rot-cell"><span class="rot-k">本次已上架</span><span id="bl-shelved" class="rot-v">0</span></div>
+                <div class="rot-cell"><span class="rot-k">待确认（未重发）</span><span id="bl-awaiting" class="rot-v">0</span></div>
+                <div class="rot-cell"><span class="rot-k">需人工授权</span><span id="bl-manual" class="rot-v">0</span></div>
+                <div class="rot-cell"><span class="rot-k">已到重试上限</span><span id="bl-exhausted" class="rot-v">0</span></div>
+                <div class="rot-cell span-2"><span class="rot-k">说明</span><span id="bl-kinds" class="rot-v">—</span></div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <!-- ============ 5. 自动更换商品 ============ -->
+      <div class="page hidden" data-page="auto-replace">
+        <div class="page-head">
+          <div>
+            <h2 class="page-title">自动更换商品</h2>
+            <p class="page-desc">直播间探测、加货架、小黄车上下车、讲解轮换、整批换车、备货与长驻任务总览。</p>
+          </div>
+        </div>
+        <div class="stack">
+          <section class="card" id="live-card">
+            <div class="card-head">
+              <h2>直播中控 · 货架与小黄车</h2>
+              <div class="row gap">
+                <label class="field-label" for="live-account">账号</label>
+                <select id="live-account" class="select" aria-label="中控使用的账号"></select>
+              </div>
+            </div>
+            <p class="hint">
+              顺序：先<strong>加进推广货架</strong>，再<strong>挂上小黄车</strong>，然后<strong>开始讲解</strong>，
+              最后<strong>读车看成交</strong>。加货架写的是「我的推广货架」，不是店铺商品的上下架；
+              平台要你确认时会自动处理一次，但<strong>结果不明时不会再发写请求</strong>——那种情况下
+              界面显示「待确认」，需要你自己判断要不要再点一次。
+            </p>
+
+            <div class="live-grid">
+              <div class="live-box">
+                <div class="live-box-head">
+                  <strong>① 直播间</strong>
+                  <span id="live-state" class="pill pill-wait">未探测</span>
+                </div>
+                <p class="small muted">开播后平台有几十秒延迟；探测不到就说明还没有可用的直播间。</p>
+                <div class="row gap wrap">
+                  <button id="btn-live-probe" class="btn ghost" type="button">探测直播间</button>
+                  <button id="btn-live-clear" class="btn ghost" type="button">清掉本场</button>
+                  <span id="live-meta" class="muted mono small"></span>
+                </div>
+                <p id="live-note" class="note hidden" role="status"></p>
+              </div>
+
+              <div class="live-box">
+                <div class="live-box-head">
+                  <strong>② 加货架</strong>
+                  <span id="shelf-summary" class="muted small">未操作</span>
+                </div>
+                <p class="small muted">选中本地库商品后点「加进推广货架」。三态都会显示，待确认不会被算成失败。</p>
+                <div class="row gap wrap">
+                  <button id="btn-shelf-add" class="btn primary" type="button">加进推广货架</button>
+                  <button class="btn small ghost" type="button" data-goto="local">去本地商品管理勾选</button>
+                </div>
+                <p id="live-local-pick-hint" class="muted small" style="margin:6px 0 0">本地库当前勾选 0 件（请先到「本地商品管理」勾选）</p>
+                <ul id="shelf-rows" class="result-list hidden"></ul>
+              </div>
+            </div>
+
+            <div class="live-box">
+              <div class="live-box-head">
+                <strong>③ 小黄车</strong>
+                <span id="cart-meta" class="muted small">未读取</span>
+              </div>
+              <p class="small muted">
+                上车 / 下车是<strong>非幂等</strong>写：平台没确认时只会做一次只读回查，绝不会自动重发。
+                「正在讲解」显示平台当前讲解的商品（同一商品重复讲解会被平台判为已在讲解）。
+              </p>
+              <div class="row gap wrap actions">
+                <button id="btn-cart-read" class="btn ghost" type="button">读车</button>
+                <button id="btn-cart-add" class="btn primary" type="button">上车（选中本地库商品）</button>
+                <button id="btn-cart-remove" class="btn danger-ghost" type="button">下车（勾选车上商品）</button>
+                <button id="btn-cart-explain" class="btn ghost" type="button">讲解选中车上商品</button>
+                <button id="btn-cart-explaining" class="btn ghost" type="button">读当前讲解</button>
+                <button id="btn-cart-settle" class="btn ghost" type="button">结算（试运行）</button>
+                <button id="btn-cart-settle-run" class="btn primary" type="button">执行结算</button>
+              </div>
+              <p id="cart-note" class="note hidden" role="status"></p>
+              <div class="row gap wrap small">
+                <span id="explaining-text" class="muted">正在讲解：—</span>
+              </div>
+              <div class="table-wrap">
+                <table id="cart-table" class="table compact-table">
+                  <thead>
+                    <tr>
+                      <th style="width:36px"></th>
+                      <th>标题</th>
+                      <th style="width:110px">商品 ID</th>
+                      <th style="width:90px">成交</th>
+                      <th style="width:70px">固定</th>
+                      <th style="width:90px">在本地库</th>
+                    </tr>
+                  </thead>
+                  <tbody id="cart-body"></tbody>
+                </table>
+                <div id="cart-empty" class="empty hidden"><p class="muted">还没有读车，或车上没有商品。</p></div>
+              </div>
+            </div>
+
+            <div class="live-box" id="rot-box">
+              <div class="live-box-head">
+                <strong>④ 讲解轮换</strong>
+                <span id="rot-state" class="pill pill-wait">未开始</span>
+              </div>
+              <p class="small muted">
+                按队列轮流讲解，一件讲一次；一轮讲完自动重开一轮。出单的商品会升级为固定，
+                后续轮次不再被换下。<strong>读不到成交时既不升级也不换下</strong>。
+                直播流消失、或连续被平台判为「操作过于频繁」时会自动停下并说明原因。
+              </p>
+              <div class="row gap wrap actions">
+                <button id="btn-rot-start" class="btn primary" type="button">开始轮换</button>
+                <button id="btn-rot-pause" class="btn ghost" type="button">暂停</button>
+                <button id="btn-rot-resume" class="btn ghost" type="button">继续</button>
+                <button id="btn-rot-stop" class="btn danger-ghost" type="button">停止</button>
+              </div>
+              <p id="rot-note" class="note hidden" role="status"></p>
+              <div class="rot-grid">
+                <div class="rot-cell"><span class="rot-k">当前讲解</span><span id="rot-current" class="rot-v">—</span></div>
+                <div class="rot-cell"><span class="rot-k">下一个</span><span id="rot-next" class="rot-v">—</span></div>
+                <div class="rot-cell"><span class="rot-k">本轮剩余</span><span id="rot-remaining" class="rot-v">0</span></div>
+                <div class="rot-cell"><span class="rot-k">轮次</span><span id="rot-round" class="rot-v">—</span></div>
+                <div class="rot-cell"><span class="rot-k">节奏</span><span id="rot-pace" class="rot-v">—</span></div>
+                <div class="rot-cell span-2"><span class="rot-k">已出单升级</span><span id="rot-pinned" class="rot-v">—</span></div>
+              </div>
+            </div>
+
+            <div class="live-box" id="rebatch-box">
+              <div class="live-box-head">
+                <strong>⑤ 整批换车</strong>
+                <span id="rb-state" class="pill pill-wait">未开始</span>
+              </div>
+              <p class="small muted">
+                把车上现有的非固定商品整批换成新的一批：<strong>先下车一批、再上等量的一批</strong>，
+                车上数量不会先塌到零；固定商品永不下车。下车 / 上车都是<strong>非幂等写</strong>——
+                平台没确认时只做一次只读回查，<strong>绝不重发</strong>。中途失败会停在真实中间态
+                （已下几件、已上几件），不会假装成功。
+              </p>
+              <div class="row gap wrap actions">
+                <button id="btn-rb-start" class="btn primary" type="button">发起整批换车</button>
+                <button id="btn-rb-pause" class="btn ghost" type="button">暂停</button>
+                <button id="btn-rb-resume" class="btn ghost" type="button">继续</button>
+                <button id="btn-rb-stop" class="btn danger-ghost" type="button">停止</button>
+                <span id="rb-plan-hint" class="muted small"></span>
+              </div>
+              <p id="rb-note" class="note hidden" role="status"></p>
+              <div class="rot-grid">
+                <div class="rot-cell"><span class="rot-k">车上商品</span><span id="rb-oncar" class="rot-v">—</span></div>
+                <div class="rot-cell"><span class="rot-k">本批计划（下车 / 上车）</span><span id="rb-planned" class="rot-v">—</span></div>
+                <div class="rot-cell"><span class="rot-k">已下车</span><span id="rb-evicted" class="rot-v">0</span></div>
+                <div class="rot-cell"><span class="rot-k">已上车</span><span id="rb-added" class="rot-v">0</span></div>
+                <div class="rot-cell"><span class="rot-k">剩余</span><span id="rb-remaining" class="rot-v">0</span></div>
+                <div class="rot-cell"><span class="rot-k">失败</span><span id="rb-failed" class="rot-v">0</span></div>
+              </div>
+            </div>
+
+            <div class="live-box" id="stock-box">
+              <div class="live-box-head">
+                <strong>⑥ 备货</strong>
+                <span id="st-state" class="pill pill-wait">未开始</span>
+              </div>
+              <p class="small muted">
+                按关键词搜新品补到推广货架，<strong>积压优先消化</strong>。它与「自动补上架」共用
+                「加推广货架」这一个写动作，所以同一账号<strong>同一时刻只允许一个在跑</strong>；
+                结果不明时不会重发写请求，需手动授权的商品会永久搁置。
+              </p>
+              <div class="row gap wrap">
+                <label class="field-label" for="st-keyword">关键词</label>
+                <input id="st-keyword" class="input" type="text" placeholder="留空用关键词库的第一个" autocomplete="off" />
+                <label class="field-label" for="st-need">本批件数</label>
+                <input id="st-need" class="input narrow" type="number" min="1" max="100" step="1" value="10" />
+              </div>
+              <p id="st-owner" class="muted small">正在读上架职责…</p>
+              <div class="row gap wrap actions">
+                <button id="btn-st-start" class="btn primary" type="button">开始备货</button>
+                <button id="btn-st-pause" class="btn ghost" type="button">暂停</button>
+                <button id="btn-st-resume" class="btn ghost" type="button">继续</button>
+                <button id="btn-st-stop" class="btn danger-ghost" type="button">停止</button>
+              </div>
+              <p id="st-note" class="note hidden" role="status"></p>
+              <div class="rot-grid">
+                <div class="rot-cell"><span class="rot-k">已上货架</span><span id="st-shelved" class="rot-v">0</span></div>
+                <div class="rot-cell"><span class="rot-k">本批件数</span><span id="st-need-view" class="rot-v">—</span></div>
+                <div class="rot-cell"><span class="rot-k">剩余</span><span id="st-remaining" class="rot-v">0</span></div>
+                <div class="rot-cell"><span class="rot-k">跳过</span><span id="st-skipped" class="rot-v">0</span></div>
+                <div class="rot-cell"><span class="rot-k">失败</span><span id="st-failed" class="rot-v">0</span></div>
+                <div class="rot-cell"><span class="rot-k">积压待上架</span><span id="st-pending" class="rot-v">0</span></div>
+              </div>
+            </div>
+
+            <div class="live-box" id="jobs-box">
+              <div class="live-box-head">
+                <strong>⑦ 长驻任务</strong>
+                <span id="jobs-state" class="pill pill-wait">—</span>
+              </div>
+              <p class="small muted">
+                这些任务比窗口活得久，所以状态一律以本机台账为准：<strong>跑</strong>、<strong>停在哪一步</strong>、
+                <strong>为什么停</strong> 都从服务端读，界面不自己猜。窗口关闭时声明「随窗口暂停」的任务会被暂停；
+                进程被直接回收时，下次启动会把残留的「运行中」判为已退出并转为暂停（不会显示幽灵运行态）。
+                恢复前会先只读对账（读直播间与车上商品），对不上就保持暂停、不做任何写入。
+              </p>
+              <p id="jobs-note" class="note hidden" role="status"></p>
+              <ul id="jobs-list" class="job-list">
+                <li class="job-row muted">还没有长驻任务记录。</li>
+              </ul>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <!-- ============ 6. 自动跟播助手 ============ -->
+      <div class="page hidden" data-page="follow">
+        <div class="page-head">
+          <div>
+            <h2 class="page-title">自动跟播助手</h2>
+            <p class="page-desc">实时监听直播间弹幕、手动 @ 回复、关键词自动回复与定时场控。</p>
+          </div>
+        </div>
+        <div class="stack">
+          <section class="card" id="follow-card">
+            <div class="card-head">
+              <h2>跟播互动 · 弹幕 / 关键词回复 / 场控</h2>
+              <div class="row gap">
+                <label class="field-label" for="follow-account">账号</label>
+                <select id="follow-account" class="select" aria-label="跟播使用的账号"></select>
+              </div>
+            </div>
+            <p class="hint">
+              发评论是<strong>公开可见的非幂等写</strong>：结果不明时只做只读回查，<strong>绝不重发</strong>，
+              查不到显示「待人工确认」。<strong>自己发的弹幕只显示、不触发自动回复</strong>（防止自循环刷屏）。
+              同一账号同一时刻只允许一条任务链，弹幕监听与定时场控互斥。
+            </p>
+
+            <div class="row gap wrap actions">
+              <label class="field-label" for="follow-live-id">直播间 ID（可选，留空则自动探测）</label>
+              <input id="follow-live-id" class="input narrow" type="text" placeholder="纯数字，手填后先校验" autocomplete="off" />
+              <button id="btn-follow-ensure" class="btn ghost" type="button">校验直播间 ID</button>
+              <span id="follow-live-note" class="muted small"></span>
+            </div>
+
+            <div class="row gap wrap actions">
+              <button id="btn-dm-start" class="btn primary" type="button">开启监听</button>
+              <button id="btn-dm-pause" class="btn ghost" type="button">暂停</button>
+              <button id="btn-dm-resume" class="btn ghost" type="button">继续</button>
+              <button id="btn-dm-stop" class="btn danger-ghost" type="button">停止</button>
+              <span id="dm-state" class="pill pill-wait">未开始</span>
+              <span id="dm-progress" class="muted small"></span>
+            </div>
+            <p id="dm-note" class="note hidden" role="status"></p>
+
+            <div class="follow-grid">
+              <div class="follow-pane">
+                <div class="live-box-head">
+                  <strong>弹幕</strong>
+                  <span id="dm-count" class="muted small">0 条</span>
+                </div>
+                <p class="small muted">点击一条弹幕选中，再用下方手动 @ 回复。自动回复的命中结果也记在这里。</p>
+                <ul id="danmaku-list" class="danmaku-list"><li class="muted">暂无弹幕。开启监听后这里会滚动显示。</li></ul>
+                <div class="row gap wrap">
+                  <input id="manual-reply-text" class="input grow" type="text" placeholder="选中一条弹幕，输入回复内容" autocomplete="off" />
+                  <button id="btn-manual-reply" class="btn ghost" type="button">手动 @ 回复</button>
+                </div>
+                <span id="manual-note" class="muted small"></span>
+              </div>
+
+              <div class="follow-pane">
+                <div class="follow-tabs" role="tablist">
+                  <button class="follow-tab active" data-tab="replies" type="button" role="tab">关键词自动回复</button>
+                  <button class="follow-tab" data-tab="field" type="button" role="tab">定时场控</button>
+                </div>
+
+                <div id="follow-tab-replies" class="follow-tabpanel">
+                  <div class="table-wrap">
+                    <table id="reply-table" class="table compact-table">
+                      <thead><tr><th style="width:36px"></th><th>关键字</th><th>回复内容</th><th style="width:70px">启用</th></tr></thead>
+                      <tbody id="reply-body"></tbody>
+                    </table>
+                    <div id="reply-empty" class="empty hidden"><p class="muted">还没有关键词回复规则。</p></div>
+                  </div>
+                  <div class="row gap wrap actions">
+                    <input id="reply-keyword" class="input narrow" type="text" placeholder="关键字" autocomplete="off" />
+                    <input id="reply-content" class="input grow" type="text" placeholder="回复内容" autocomplete="off" />
+                    <button id="btn-reply-add" class="btn primary" type="button">添加</button>
+                    <button id="btn-reply-del" class="btn danger-ghost" type="button">删除选中</button>
+                    <button id="btn-reply-toggle" class="btn ghost" type="button">切换选中 (启用⇄停用)</button>
+                  </div>
+                  <div class="row gap wrap actions">
+                    <button id="btn-reply-enable-all" class="btn ghost" type="button">全部启用</button>
+                    <button id="btn-reply-disable-all" class="btn ghost" type="button">全部停用</button>
+                    <button id="btn-reply-import" class="btn ghost" type="button">一键导入</button>
+                    <span id="reply-status" class="muted small"></span>
+                  </div>
+                  <p class="small muted">子串匹配，大小写不敏感；关键字内用空格分隔表示「或」（命中任一词即回复），如：拍了 下单 已拍。一键导入格式：关键字&lt;Tab&gt;回复内容，每行一条（Excel 两列直接粘贴即可）。</p>
+                  <textarea id="reply-import-text" class="textarea hidden" rows="5" placeholder="每行一条：关键字<Tab>回复内容"></textarea>
+                  <div class="row gap wrap hidden" id="reply-import-actions">
+                    <button id="btn-reply-import-run" class="btn primary" type="button">确认导入</button>
+                    <button id="btn-reply-import-cancel" class="btn ghost" type="button">取消</button>
+                  </div>
+                </div>
+
+                <div id="follow-tab-field" class="follow-tabpanel hidden">
+                  <div class="row gap wrap">
+                    <label class="field-label" for="field-interval">轮发间隔（秒，3–3600）</label>
+                    <input id="field-interval" class="input narrow" type="number" min="3" max="3600" step="1" value="15">
+                    <span class="muted small">每发一条文案后等待的秒数；超出范围会提示，不会悄悄改值。</span>
+                  </div>
+                  <p class="small muted">场控文案 (一条一行)</p>
+                  <textarea id="field-msgs" class="textarea" rows="6" placeholder="欢迎来到直播间&#10;点关注不迷路&#10;小黄车 1 号链接"></textarea>
+                  <div class="row gap wrap actions">
+                    <button id="btn-field-save" class="btn ghost" type="button">保存文案</button>
+                    <span id="field-msgs-status" class="muted small"></span>
+                  </div>
+                  <div class="row gap wrap actions">
+                    <button id="btn-field-start" class="btn primary" type="button">开启场控</button>
+                    <button id="btn-field-pause" class="btn ghost" type="button">暂停</button>
+                    <button id="btn-field-resume" class="btn ghost" type="button">继续</button>
+                    <button id="btn-field-stop" class="btn danger-ghost" type="button">停止场控</button>
+                    <span id="field-state" class="pill pill-wait">未开始</span>
+                  </div>
+                  <p id="field-note" class="note hidden" role="status"></p>
+                  <div class="rot-grid">
+                    <div class="rot-cell"><span class="rot-k">当前第几条</span><span id="field-idx" class="rot-v">—</span></div>
+                    <div class="rot-cell"><span class="rot-k">文案总数</span><span id="field-total" class="rot-v">—</span></div>
+                    <div class="rot-cell"><span class="rot-k">轮次</span><span id="field-round" class="rot-v">—</span></div>
+                    <div class="rot-cell"><span class="rot-k">已发 / 失败</span><span id="field-sent" class="rot-v">—</span></div>
+                    <div class="rot-cell span-2"><span class="rot-k">暂停原因 / 进度</span><span id="field-resume" class="rot-v">—</span></div>
+                  </div>
+                  <p class="small muted">运行日志（时间 / 文案 / 状态）见左侧「运行日志」页。</p>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <!-- ============ 7. 运行日志 ============ -->
+      <div class="page hidden" data-page="logs">
+        <div class="page-head">
+          <div>
+            <h2 class="page-title">运行日志</h2>
+            <p class="page-desc">按系统或账号查看本机脱敏日志，支持页内查看与导出下载。</p>
+          </div>
+        </div>
+        <div class="stack">
+          <section class="card">
+            <div class="card-head">
+              <h2>运行日志</h2>
+              <div class="row gap wrap">
+                <select id="log-account" class="select" aria-label="选择日志账号"></select>
+                <button id="btn-log-refresh" class="btn ghost" type="button">刷新</button>
+                <button id="btn-log-export" class="btn ghost" type="button">导出文件</button>
+                <button id="btn-log-view" class="btn ghost" type="button">打开查看</button>
+              </div>
+            </div>
+            <div id="log-meta" class="muted mono small"></div>
+            <ul id="log-rows" class="logs"></ul>
+            <div id="log-view-panel" class="auth hidden">
+              <div class="row gap wrap">
+                <strong id="log-view-title">导出的日志</strong>
+                <button id="btn-log-view-close" class="btn ghost" type="button">关闭</button>
+              </div>
+              <pre id="log-view-text" class="log-view-text"></pre>
+            </div>
+          </section>
+        </div>
+      </div>
+    </main>
+
+    <footer class="statusbar" id="statusBar">
+      <span id="sbar-status" class="sbar-text">就绪 · 本机运行</span>
+      <div class="sbar-actions">
+        <button class="btn sbar" type="button" data-goto="auto-replace">长驻任务</button>
+        <button class="btn sbar" type="button" data-goto="logs">运行日志</button>
+      </div>
+    </footer>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status"></div>
+</div>
+<script src="/app.js" type="module"></script>
+</body>
+</html>

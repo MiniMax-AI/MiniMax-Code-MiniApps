@@ -180,7 +180,15 @@ export class Team {
     if (avatar) bot.avatar = await this.saveAvatar(avatar);
     this.store.state.bots.push(bot);
     this.store.bumpRoster();
-    await this.store.save();
+    try {
+      await this.store.save();
+    } catch (error) {
+      // Same rule as updateBot: a rejected request leaves no trace. Without this the Bot stays in
+      // memory after a failed save, and the next unrelated save publishes what the user was told
+      // had failed.
+      this.store.state.bots = this.store.state.bots.filter((item) => item.id !== bot.id);
+      throw error;
+    }
     this.changed();
     return bot;
   }
@@ -364,7 +372,7 @@ export class Team {
       notice: String(input.notice ?? '').trim().slice(0, 500),
       adminId,
       memberIds,
-      replyMode: input.replyMode === undefined ? 'admin' : replyModeOf(input.replyMode),
+      replyMode: input.replyMode == null ? 'admin' : replyModeOf(input.replyMode),
       pinned: false,
       createdAt: Date.now(),
       // F7 · the relay guardrails. The hop limit counts how many Bots may speak in one relay
@@ -379,7 +387,14 @@ export class Team {
     };
     this.store.state.groups.push(group);
     this.store.bumpRoster();
-    await this.store.save();
+    try {
+      await this.store.save();
+    } catch (error) {
+      // A rejected request leaves no trace: a group kept in memory after a failed save would be
+      // published by the next unrelated save, under a name the user was told was refused.
+      this.store.state.groups = this.store.state.groups.filter((item) => item.id !== group.id);
+      throw error;
+    }
     const welcome = await this.store.appendMessage(`group:${group.id}`, {
       role: 'system',
       key: 'notice.groupCreated',
@@ -404,7 +419,7 @@ export class Team {
     const draft = { ...group, memberIds: [...group.memberIds] };
     if (patch.name !== undefined) draft.name = this.validateName(patch.name, 'group', group.id);
     if (patch.notice !== undefined) draft.notice = String(patch.notice).trim().slice(0, 500);
-    if (patch.replyMode !== undefined) draft.replyMode = replyModeOf(patch.replyMode);
+    if (patch.replyMode != null) draft.replyMode = replyModeOf(patch.replyMode);
     if (patch.pinned !== undefined) draft.pinned = Boolean(patch.pinned);
     // The relay guardrails: absent leaves the group's own setting alone. 0 = no limit.
     if (patch.maxHops !== undefined) draft.maxHops = hopLimit({ maxHops: patch.maxHops });
@@ -578,8 +593,9 @@ export class Team {
     const list = this.store.state.schedules;
     const existing = input.id ? list.find((s) => s.id === input.id) : undefined;
     // No kind at all is the daily default. A kind that is not one of the three is refused:
-    // another kind would run at a time the user never asked for.
-    const kind = input.kind === undefined ? 'daily' : scheduleKindOf(input.kind);
+    // another kind would run at a time the user never asked for. A kind that is not there at
+    // all — left out, or sent as null — is the same thing as leaving it out.
+    const kind = input.kind == null ? 'daily' : scheduleKindOf(input.kind);
     const time = String(input.time ?? '09:00');
     if (kind === 'daily' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) {
       throw new EngineError('invalid', t('err.scheduleTime'));
@@ -595,8 +611,11 @@ export class Team {
     }
     if (kind === 'once' && !runAt) throw new EngineError('invalid', t('err.scheduleInMinutes'));
     const schedule = existing ?? { id: newId('sch'), createdAt: Date.now() };
-    if (!existing) list.push(schedule);
-    Object.assign(schedule, {
+    // Build the next value beside the live object and publish it only once the save went through.
+    // Editing in place and restoring on failure would also undo an update another caller completed
+    // while this save was in flight: it wrote into the same object this call is holding.
+    const next = {
+      ...schedule,
       name: String(input.name ?? '').trim().slice(0, 40) || prompt.slice(0, 20),
       botId: bot.id,
       prompt: prompt.slice(0, 4000),
@@ -605,11 +624,26 @@ export class Team {
       everyMinutes,
       runAt: kind === 'once' ? runAt : undefined,
       enabled: input.enabled !== false,
-    });
-    schedule.nextRunAt = nextRun(schedule, Date.now());
-    await this.store.save();
-    this.changed();
-    return schedule;
+    };
+    next.nextRunAt = nextRun(next, Date.now());
+    if (!existing) list.push(next);
+    else list[list.indexOf(schedule)] = next;
+    try {
+      await this.store.save();
+      return next;
+    } catch (error) {
+      // Put the list back the way it was; a concurrent caller that got here first keeps its value.
+      if (!existing) {
+        const at = list.indexOf(next);
+        if (at !== -1) list.splice(at, 1);
+      } else {
+        const at = list.indexOf(next);
+        if (at !== -1) list[at] = schedule;
+      }
+      throw error;
+    } finally {
+      this.changed();
+    }
   }
 
   /**

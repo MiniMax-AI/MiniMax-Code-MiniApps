@@ -1,0 +1,26 @@
+@import 'tailwindcss' source(none);
+@import './ui/tokens.css';
+@import './ui/base.css';
+
+@source './';
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+html {
+  font-family: var(--font-sans);
+  background: var(--surface);
+  color: var(--ink);
+}
+body {
+  overflow: hidden;
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}

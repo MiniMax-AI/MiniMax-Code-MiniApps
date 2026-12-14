@@ -1,0 +1,14 @@
+{
+  "legacyOrder": 45,
+  "en": {
+    "title": "Express Media",
+    "description": "Compress a video to the size each platform accepts and report whether it fits; the bundled limits table shows where every number comes from",
+    "credit": "[Andre-1998](https://github.com/Andre-1998)"
+  },
+  "zh-CN": {
+    "title": "急件 · 视频投递",
+    "description": "把视频压到各平台能收的体积，并如实告诉你发不发得出去；内置上限表标明每个数字的来源",
+    "credit": "[Andre-1998](https://github.com/Andre-1998)",
+    "readme": "README.zh-CN.md"
+  }
+}

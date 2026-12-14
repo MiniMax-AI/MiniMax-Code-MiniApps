@@ -1,0 +1,70 @@
+{
+  "name": "mail-miniapp",
+  "version": "0.1.1",
+  "private": true,
+  "description": "通用 IMAP / SMTP 邮箱 Mini App，复用 Dela 邮箱界面",
+  "license": "GPL-3.0-only",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Dela-Agent-Project/mail-miniapp.git"
+  },
+  "type": "module",
+  "scripts": {
+    "build": "tsx scripts/build.ts",
+    "typecheck": "tsc --noEmit",
+    "lint": "oxlint --deny-warnings src scripts tests vite.config.ts",
+    "format": "oxfmt --write src scripts tests package.json tsconfig.json vite.config.ts index.html README.md README.zh-CN.md catalog.json docs skills servers.mcp.json .github .oxfmtrc.json .oxlintrc.json .minimax-plugin/plugin.json miniapp/miniapp.json",
+    "format:check": "oxfmt --check src scripts tests package.json tsconfig.json vite.config.ts index.html README.md README.zh-CN.md catalog.json docs skills servers.mcp.json .github .oxfmtrc.json .oxlintrc.json .minimax-plugin/plugin.json miniapp/miniapp.json",
+    "test": "tsx scripts/test.ts",
+    "check": "npm run typecheck && npm run boundaries && npm run lint && npm run format:check && npm test",
+    "package": "tsx scripts/package.ts",
+    "verify:package": "tsx scripts/test.ts --package",
+    "boundaries": "tsx scripts/check-boundaries.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/node": "2.1.2",
+    "@modelcontextprotocol/server": "2.5.0",
+    "@ramka/react": "0.1.1",
+    "@tanstack/react-query": "5.108.7",
+    "class-variance-authority": "0.7.1",
+    "clsx": "2.1.1",
+    "dompurify": "3.5.1",
+    "imapflow": "2.12.2",
+    "lucide-react": "1.89.0",
+    "nodemailer": "10.6.6",
+    "radix-ui": "1.6.7",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "sanitize-html": "2.18.2",
+    "tailwind-merge": "3.6.0",
+    "zod": "4.6.7",
+    "zustand": "5.0.15"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@resvg/resvg-js": "2.6.2",
+    "@tailwindcss/vite": "4.3.5",
+    "@types/jsdom": "30.0.0",
+    "@types/node": "26.6.11",
+    "@types/nodemailer": "8.0.2",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@types/sanitize-html": "2.16.2",
+    "@vitejs/plugin-react": "6.3.1",
+    "esbuild": "0.28.2",
+    "jsdom": "31.1.0",
+    "oxfmt": "0.82.0",
+    "oxlint": "1.97.0",
+    "tailwindcss": "4.3.5",
+    "tsx": "4.23.15",
+    "typescript": "6.0.3",
+    "vite": "8.4.2"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "mcode": {
+    "schemaVersion": 2,
+    "miniApp": "./miniapp/miniapp.json"
+  }
+}

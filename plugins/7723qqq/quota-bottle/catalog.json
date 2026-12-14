@@ -1,0 +1,14 @@
+{
+  "legacyOrder": 41,
+  "en": {
+    "title": "Quota Bottle",
+    "description": "An octopus-shaped glass bottle that floats on your desktop and shows the remaining Token Plan quota from a login you configure yourself, with the liquid level and opacity following the remaining share, and a device-code login plus an opt-in local token-usage estimate as fallbacks",
+    "credit": "[7723qqq](https://github.com/7723qqq)"
+  },
+  "zh-CN": {
+    "title": "额度瓶",
+    "description": "一只悬浮在桌面上的章鱼形玻璃瓶，用你自己配置的登录读取 Token Plan 剩余额度；液面与透明度按剩余占比走，拿不到实时额度时回退到设备码登录或手填总额与可选的本机本月用量",
+    "credit": "[7723qqq](https://github.com/7723qqq)",
+    "readme": "README.zh-CN.md"
+  }
+}

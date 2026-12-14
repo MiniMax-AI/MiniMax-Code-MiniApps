@@ -19,8 +19,40 @@ import {
   VERSION_MAX_LENGTH,
 } from '../contract.mjs';
 import { isRecord, pathExists, readJsonFile } from '../fs.mjs';
+import { normalizePluginPath } from '../paths.mjs';
 
 const FILE = '.minimax-plugin/plugin.json';
+
+/**
+ * The MCP server names a plugin declares.
+ *
+ * `plugin.json.mcpServers` names the files; the server names live inside them, under each file's
+ * `mcpServers` map. The Host resolves `mcpEndpoints[].server` against exactly those names and
+ * refuses an endpoint that names a server the plugin does not declare, so the checker needs the
+ * names too.
+ *
+ * `undefined` means "not known": a file is missing, unreadable, or shaped differently. The
+ * reference error is already reported in that case, and guessing an empty list here would turn
+ * every endpoint of that package into a false positive.
+ *
+ * @param {string} packageDir
+ * @param {string[] | undefined} files
+ * @returns {Promise<string[] | undefined>}
+ */
+export async function readMcpServerNames(packageDir, files) {
+  if (files === undefined) return undefined;
+  const names = new Set();
+  for (const item of new Set(files)) {
+    const portable = normalizePluginPath(item);
+    if (!portable.ok || !MCP_PATH.test(portable.value)) return undefined;
+    const absolutePath = path.join(packageDir, ...portable.value.split('/'));
+    if (!(await pathExists(absolutePath, 'file'))) return undefined;
+    const file = await readJsonFile(absolutePath);
+    if (!file.ok || !isRecord(file.value) || !isRecord(file.value.mcpServers)) return undefined;
+    for (const name of Object.keys(file.value.mcpServers)) names.add(name);
+  }
+  return [...names];
+}
 
 export async function checkManifest(report, { packageDir, manifest }) {
   if (!isRecord(manifest)) {
@@ -109,7 +141,12 @@ function imagePath(report, value, label, required) {
     report.error('MANIFEST_FIELD_INVALID', `${label} must be a plugin-relative .png, .jpg, .jpeg, or .webp path`, FILE);
     return undefined;
   }
-  return trimmed;
+  const portable = normalizePluginPath(trimmed);
+  if (!portable.ok) {
+    report.error('MANIFEST_FIELD_INVALID', `${label} ${portable.reason}`, FILE);
+    return undefined;
+  }
+  return portable.value;
 }
 
 function stringArray(report, value, label) {
@@ -136,7 +173,12 @@ async function references(report, packageDir, value, label, pattern, { required,
       report.error('MANIFEST_REFERENCE_INVALID', `${label} entry "${item}" must match ${pattern.source}`, FILE);
       continue;
     }
-    if (mustExist && !(await pathExists(path.join(packageDir, ...item.split('/')), 'file'))) {
+    const portable = normalizePluginPath(item);
+    if (!portable.ok) {
+      report.error('MANIFEST_REFERENCE_INVALID', `${label} entry "${item}" ${portable.reason}`, FILE);
+      continue;
+    }
+    if (mustExist && !(await pathExists(path.join(packageDir, ...portable.value.split('/')), 'file'))) {
       report.error('MANIFEST_REFERENCE_MISSING', `${label} entry "${item}" does not exist`, item);
     }
   }
@@ -148,8 +190,10 @@ async function checkApps(report, packageDir, apps) {
   const providers = new Set();
   // references() already reported bad patterns, missing files, and repeated paths.
   for (const item of new Set(apps)) {
-    const absolutePath = path.join(packageDir, ...item.split('/'));
-    if (!APP_PATH.test(item) || !(await pathExists(absolutePath, 'file'))) continue;
+    const portable = normalizePluginPath(item);
+    if (!portable.ok || !APP_PATH.test(portable.value)) continue;
+    const absolutePath = path.join(packageDir, ...portable.value.split('/'));
+    if (!(await pathExists(absolutePath, 'file'))) continue;
     const file = await readJsonFile(absolutePath);
     if (!file.ok) {
       report.error('MANIFEST_APP_INVALID', `${item} ${file.detail}`, item);

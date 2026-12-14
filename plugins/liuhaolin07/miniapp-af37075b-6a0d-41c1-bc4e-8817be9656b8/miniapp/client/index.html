@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh-Hans">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>工作群</title>
+    <link rel="stylesheet" href="/client/styles.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="topbar">
+        <div class="title-block">
+          <h1 id="group-name">工作群</h1>
+          <p class="subtitle" id="group-sub">正在加载群信息…</p>
+        </div>
+        <div class="topbar-actions">
+          <button type="button" class="btn" id="btn-toggle-members" aria-expanded="false" aria-controls="member-panel">
+            成员
+          </button>
+          <button type="button" class="btn" id="btn-stop" disabled>全部停止</button>
+          <button type="button" class="btn btn-danger" id="btn-clear">清空对话</button>
+        </div>
+      </header>
+
+      <div class="banner" id="banner" role="alert" hidden></div>
+
+      <div class="layout">
+        <main class="chat" aria-label="群聊">
+          <div class="messages" id="messages" role="log" aria-live="polite" aria-label="群消息"></div>
+          <div class="empty" id="empty-state" hidden>
+            <p class="empty-title">群里还没有消息</p>
+            <p class="empty-text">
+              在下方输入内容，用 @ 点名成员；不点名时由协调者回复。成员可以在回复里 @ 其他成员接力。
+            </p>
+          </div>
+
+          <form class="composer" id="composer" novalidate>
+            <div class="mention-bar" id="mention-bar" role="group" aria-label="点名成员"></div>
+            <label class="sr-only" for="composer-input">在群里发消息</label>
+            <textarea
+              id="composer-input"
+              class="input textarea"
+              rows="3"
+              placeholder="在群里说点什么，用 @ 点名成员…"
+            ></textarea>
+            <div class="composer-footer">
+              <p class="hint" id="composer-hint">不 @ 任何人时，由协调者回复。</p>
+              <button type="submit" class="btn btn-primary" id="btn-send">发送</button>
+            </div>
+          </form>
+        </main>
+
+        <aside class="panel" id="member-panel" aria-label="群成员">
+          <div class="panel-head">
+            <h2>成员</h2>
+            <button type="button" class="btn btn-small" id="btn-add-member">添加成员</button>
+          </div>
+          <ul class="member-list" id="member-list"></ul>
+          <p class="panel-note" id="agent-note"></p>
+        </aside>
+      </div>
+    </div>
+
+    <dialog class="modal" id="member-modal" aria-labelledby="member-modal-title">
+      <form id="member-form" novalidate>
+        <h2 id="member-modal-title">添加成员</h2>
+        <div class="field">
+          <label for="member-name">名称</label>
+          <input id="member-name" class="input" type="text" maxlength="24" required autocomplete="off" />
+          <p class="field-error" id="member-name-error" hidden></p>
+        </div>
+        <fieldset class="field field-inline">
+          <legend>类型</legend>
+          <label class="option"><input type="radio" name="member-kind" value="agent" /> 真实 Agent</label>
+          <label class="option"><input type="radio" name="member-kind" value="role" /> 自定义角色</label>
+        </fieldset>
+        <div class="field" id="member-agent-field">
+          <label for="member-agent">绑定 Agent</label>
+          <select id="member-agent" class="input"></select>
+          <p class="field-note" id="member-agent-note"></p>
+        </div>
+        <div class="field">
+          <label for="member-role">职责</label>
+          <input id="member-role" class="input" type="text" maxlength="80" autocomplete="off" />
+        </div>
+        <div class="field">
+          <label for="member-instructions">职责指令</label>
+          <textarea id="member-instructions" class="input textarea" rows="4" maxlength="4000"></textarea>
+          <p class="field-note">自定义角色必填；真实 Agent 可留空，作为补充要求。</p>
+        </div>
+        <label class="option"><input type="checkbox" id="member-coordinator" /> 设为协调者</label>
+        <p class="form-error" id="member-error" role="alert" hidden></p>
+        <div class="modal-actions">
+          <button type="button" class="btn" id="member-cancel">取消</button>
+          <button type="submit" class="btn btn-primary" id="member-save">保存</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog class="modal modal-small" id="confirm-modal" aria-labelledby="confirm-title">
+      <div class="confirm-body">
+        <h2 id="confirm-title">确认操作</h2>
+        <p id="confirm-text"></p>
+        <div class="modal-actions">
+          <button type="button" class="btn" id="confirm-cancel">取消</button>
+          <button type="button" class="btn btn-danger" id="confirm-ok">确认</button>
+        </div>
+      </div>
+    </dialog>
+
+    <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+    <script src="/client/app.js" type="module"></script>
+  </body>
+</html>

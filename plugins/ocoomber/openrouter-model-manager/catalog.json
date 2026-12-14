@@ -1,0 +1,14 @@
+{
+  "legacyOrder": 19,
+  "en": {
+    "title": "Model Manager",
+    "description": "Browse, search, and enable/disable models in your `~/.minimax/config.yaml` with instant save, bulk actions, one-click undo, and automatic backups",
+    "credit": "[ocoomber](https://github.com/ocoomber)"
+  },
+  "zh-CN": {
+    "title": "模型管理器",
+    "description": "浏览、搜索并启用/停用 `~/.minimax/config.yaml` 中的模型，支持即时保存、批量操作、一键撤销和自动备份",
+    "credit": "[ocoomber](https://github.com/ocoomber)",
+    "readme": "README.zh-CN.md"
+  }
+}

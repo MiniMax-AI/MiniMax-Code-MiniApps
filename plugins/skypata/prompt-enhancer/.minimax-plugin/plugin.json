@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "name": "prompt-enhancer",
+  "displayName": "提示词增强器",
+  "version": "1.0.0",
+  "description": "把一句话改写成可直接提交给编码助手的完整提示词；模型清单取自 MiniMax Code 自己的配置。",
+  "author": "skypata",
+  "icon": "icon.png",
+  "category": "Productivity",
+  "exampleQueries": [
+    "打开提示词增强器",
+    "把这句需求改写成完整提示词"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
