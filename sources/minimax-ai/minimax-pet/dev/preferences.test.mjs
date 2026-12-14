@@ -3,7 +3,7 @@ import test from 'node:test';
 import * as fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createPreferenceStore } from '../miniapp/node/preferences-store.mjs';
+import { PreferenceError, createPreferenceStore } from '../miniapp/node/preferences-store.mjs';
 import { DEFAULT_PREFERENCES, LEGACY_KEYS, loadPreferences, validatePreferences } from '../miniapp/client/preferences.mjs';
 
 async function directory(t) { const path = await fs.mkdtemp(join(tmpdir(), 'pet-preferences-test-')); t.after(() => fs.rm(path, { recursive: true, force: true })); return path; }
@@ -66,8 +66,20 @@ test('a file written before noticeTimeout existed still loads with the default',
   assert.equal(loaded.persisted, true);
   assert.equal(loaded.preferences.noticeTimeout, 10);
   assert.equal(loaded.preferences.petId, 'old-pet');
-  assert.equal(loaded.preferences.desktopDataEnabled, false);
+  assert.equal('desktopDataEnabled' in loaded.preferences, false);
   assert.equal(loaded.preferences.quotaEnabled, false);
+});
+
+test('preference store tolerates retired boolean desktopDataEnabled in 0.10.3 files but rejects non-boolean values', async (t) => {
+  const dataDir = await directory(t);
+  const target = join(dataDir, 'preferences.json');
+  await fs.writeFile(target, '{"version":1,"preferences":{"desktopDataEnabled":true,"quotaEnabled":true}}');
+  const loaded = await createPreferenceStore({ dataDir }).get();
+  assert.equal(loaded.persisted, true);
+  assert.equal(loaded.preferences.quotaEnabled, true);
+  assert.equal('desktopDataEnabled' in loaded.preferences, false);
+  await fs.writeFile(target, '{"version":1,"preferences":{"desktopDataEnabled":"yes"}}');
+  await assert.rejects(createPreferenceStore({ dataDir }).get(), (error) => error instanceof PreferenceError && error.code === 'preferences_unreadable');
 });
 
 test('serialized patches keep independent changes and produce valid final JSON', async (t) => {

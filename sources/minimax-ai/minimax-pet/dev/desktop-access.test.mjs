@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,12 +9,10 @@ import { JSDOM } from 'jsdom';
 import { createPetQuota } from '../miniapp/client/pet-quota.mjs';
 import { start } from '../miniapp/node/server.mjs';
 
-test('direct catalog, asset and quota requests require their own persisted opt-in', async (t) => {
+test('retired desktop data routes are gone and quota still requires its persisted opt-in', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'pet-access-test-'));
-  const location = join(root, 'v2', 'sqlite');
-  await mkdir(location, { recursive: true });
-  // A recognizable unavailable database and no auth folder keep the test offline.
-  await writeFile(join(location, 'runtime-state.sqlite'), 'synthetic test fixture');
+  // The quota reader only trusts a data root holding v2/sqlite; with no auth folder the test stays offline.
+  await mkdir(join(root, 'v2', 'sqlite'), { recursive: true });
   const keys = ['MINIMAX_DATA_DIR', 'MINIS_MAX_DATA_DIR', 'MAVIS_DATA_DIR', 'DATA_DIR'];
   const previous = keys.map((key) => process.env[key]);
   keys.forEach((key) => { process.env[key] = root; });
@@ -43,16 +41,23 @@ test('direct catalog, asset and quota requests require their own persisted opt-i
     const response = await get('/api/preferences', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(preferences) });
     assert.equal(response.status, 200);
   };
-  const catalog = '/api/desktop-catalog', quota = '/api/minimax-quota';
-  async function expectDisabled(path, options) {
+  const quota = '/api/minimax-quota';
+  for (const [path, options] of [
+    ['/api/desktop-catalog'],
+    ['/api/session-asset?session=desktop&node=123'],
+    ['/api/delivery-preview', { method: 'POST' }],
+    ['/preview/0123456789abcdef0123456789abcdef'],
+  ]) {
     const response = await get(path, options);
+    assert.equal(response.status, 404, path);
+    assert.equal((await response.json()).error, 'not_found', path);
+  }
+  async function expectDisabled(path) {
+    const response = await get(path);
     assert.equal(response.status, 403);
     assert.equal((await response.json()).error, 'access_disabled');
   }
-  await expectDisabled(catalog);
   await expectDisabled(quota);
-  await expectDisabled('/api/session-asset?session=desktop&node=123');
-  await expectDisabled('/api/delivery-preview', { method: 'POST' });
   const foreign = await get('/api/preferences', {
     method: 'PATCH', headers: { 'content-type': 'application/json', 'sec-fetch-site': 'cross-site' },
     body: JSON.stringify({ quotaEnabled: true }),
@@ -61,13 +66,8 @@ test('direct catalog, asset and quota requests require their own persisted opt-i
   await expectDisabled(quota);
   await patch({ quotaEnabled: true });
   assert.equal((await (await get(quota)).json()).status, 'signedOut');
-  assert.equal((await get(catalog)).status, 403);
-  await patch({ quotaEnabled: false, desktopDataEnabled: true });
-  assert.equal((await get(catalog)).status, 503, 'enabled request reaches the synthetic database');
-  assert.equal((await get(quota)).status, 403);
-  await patch({ desktopDataEnabled: false });
-  assert.equal((await get(catalog)).status, 403);
-  assert.equal((await get('/api/session-asset?session=desktop&node=123')).status, 403);
+  await patch({ quotaEnabled: false });
+  await expectDisabled(quota);
 });
 
 test('the quota view stays offline until enabled and discards any result after revocation', async (t) => {

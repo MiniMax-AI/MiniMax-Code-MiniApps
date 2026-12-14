@@ -22,7 +22,13 @@ export function createPreferenceStore({ dataDir, fs = { lstat, mkdir, open, read
       if (body.version !== 1) throw new Error('unknown version');
       // A file written by an earlier version lacks keys added since; defaults fill
       // them, and validatePreferences still rejects anything unknown or mistyped.
-      return { preferences: validatePreferences({ ...DEFAULT_PREFERENCES, ...body.preferences }), persisted: true };
+      let stored = body.preferences;
+      // 0.10.3 persisted a boolean desktopDataEnabled toggle; drop only that retired shape.
+      if (stored && typeof stored === 'object' && !Array.isArray(stored) && typeof stored.desktopDataEnabled === 'boolean') {
+        const { desktopDataEnabled: _retired, ...rest } = stored;
+        stored = rest;
+      }
+      return { preferences: validatePreferences({ ...DEFAULT_PREFERENCES, ...stored }), persisted: true };
     } catch (error) {
       if (error.code === 'ENOENT') return { preferences: { ...DEFAULT_PREFERENCES }, persisted: false };
       throw new PreferenceError(500, 'preferences_unreadable');
