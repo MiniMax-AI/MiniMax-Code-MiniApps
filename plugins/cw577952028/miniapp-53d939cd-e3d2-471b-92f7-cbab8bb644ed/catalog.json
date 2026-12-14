@@ -1,12 +1,12 @@
 {
   "en": {
     "title": "十八岁的梦 · Short-Drama Script Bible",
-    "description": "A single-film workbench for the 3-minute vertical short film 《十八岁的梦》: 17-shot script reader with AI shot prompts, a full V6.1→V6.6 version diff, a short-drama polishing method, per-shot notes and on-demand AI polishing.",
+    "description": "A single-film workbench for the 3-minute vertical short film 《十八岁的梦》: 17-shot script reader with AI shot prompts, a full V6.1→V6.7 version diff, a short-drama polishing method, per-shot notes and on-demand AI polishing.",
     "credit": "[cw577952028](https://github.com/cw577952028)"
   },
   "zh-CN": {
     "title": "十八岁的梦 · 短剧剧本打磨工作台",
-    "description": "3 分钟竖屏短片《十八岁的梦》的单片工作台：17 镜逐镜阅读与 AI 逐镜提示词、V6.1→V6.6 完整版本对照、内置短剧钩子与剧本打磨方法论、逐镜批注与 AI 实时打磨。",
+    "description": "3 分钟竖屏短片《十八岁的梦》的单片工作台：17 镜逐镜阅读与 AI 逐镜提示词、V6.1→V6.7 完整版本对照、内置短剧钩子与剧本打磨方法论、逐镜批注与 AI 实时打磨。",
     "credit": "[cw577952028](https://github.com/cw577952028)",
     "readme": "README.zh-CN.md"
   }

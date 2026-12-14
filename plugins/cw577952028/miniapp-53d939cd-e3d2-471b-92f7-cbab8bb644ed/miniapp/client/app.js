@@ -360,6 +360,8 @@ function renderMethod() {
       h('div', { class: 'table-scroll' }, tableOf(['#', '上一轮问题', '状态', '剩余动作'], a.recheck.itemCheck.map((i) => [String(i.no), i.item, i.status, i.note || '—']))),
       h('h3', { class: 'detail-name', style: 'margin-top:16px', text: '时间轴重排建议（总量仍 180 秒）' }),
       h('div', { class: 'table-scroll' }, tableOf(['镜', '现行', '建议', '新角标', '依据'], a.recheck.timeTable.map((t) => [t.no, t.now + 's', t.sug + 's', t.tc, t.why]))),
+      h('h3', { class: 'detail-name', style: 'margin-top:16px', text: '复检结论的处理（V6.7）' }),
+      h('ol', { class: 'paragraph-list' }, (a.recheck.resolved || []).map((p) => h('li', { text: p }))),
       h('h3', { class: 'detail-name', style: 'margin-top:16px', text: '五项决定（V6.6 已拍板）' }),
       h('ol', { class: 'paragraph-list' }, (a.recheck.decisions || a.recheck.pending || []).map((p) => h('li', { text: p })))
     ])));

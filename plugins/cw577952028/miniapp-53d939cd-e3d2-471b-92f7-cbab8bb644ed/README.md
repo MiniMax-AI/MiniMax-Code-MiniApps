@@ -1,9 +1,9 @@
 # Eighteen Dreams — Short-Drama Script Bible (`miniapp-53d939cd-e3d2-471b-92f7-cbab8bb644ed`)
 
 A single-film workbench for 《十八岁的梦》 ("Eighteen Dreams"), a personal three-minute vertical
-(9:16) short film written from a real experience. The package ships the complete V6.6 shooting
+(9:16) short film written from a real experience. The package ships the complete V6.7 shooting
 script as structured data and turns it into six working surfaces: a 17-shot reader with AI shot
-prompts, a character and scene bible, a reusable short-drama polishing methodology, a V6.1 → V6.6
+prompts, a character and scene bible, a reusable short-drama polishing methodology, a V6.1 → V6.7
 version diff, and a workbench with checklists, per-shot notes and on-demand AI polishing.
 
 Everything except AI live polishing works completely offline.
