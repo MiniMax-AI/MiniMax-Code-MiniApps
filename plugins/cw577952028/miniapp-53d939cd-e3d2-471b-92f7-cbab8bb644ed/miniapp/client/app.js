@@ -353,6 +353,17 @@ function renderMethod() {
     h('p', { class: 'detail-body', text: a.details.sound }),
     h('p', { class: 'detail-body', text: a.details.gap })
   ])));
+  if (a.recheck) {
+    nodes.push(section('全片 AI 复检（' + a.recheck.version + '）', a.recheck.summary, h('div', {}, [
+      h('div', { class: 'table-scroll' }, tableOf(['测试', '结论', '说明'], a.recheck.verdict.map((v) => [v.name, v.result, v.note]))),
+      h('h3', { class: 'detail-name', style: 'margin-top:16px', text: '上一轮问题逐条核对' }),
+      h('div', { class: 'table-scroll' }, tableOf(['#', '上一轮问题', '状态', '剩余动作'], a.recheck.itemCheck.map((i) => [String(i.no), i.item, i.status, i.note || '—']))),
+      h('h3', { class: 'detail-name', style: 'margin-top:16px', text: '时间轴重排建议（总量仍 180 秒）' }),
+      h('div', { class: 'table-scroll' }, tableOf(['镜', '现行', '建议', '新角标', '依据'], a.recheck.timeTable.map((t) => [t.no, t.now + 's', t.sug + 's', t.tc, t.why]))),
+      h('h3', { class: 'detail-name', style: 'margin-top:16px', text: '需要你拍板的事' }),
+      h('ol', { class: 'paragraph-list' }, a.recheck.pending.map((p) => h('li', { text: p })))
+    ])));
+  }
   nodes.push(section('节奏时间轴', a.timelineVerdict, tableOf(['时间', '节奏点'], a.timeline.map((beat) => [beat.tc, beat.beat]))));
   nodes.push(section('验收结论', null, tableOf(['测试', '结论', '说明'], a.verdict.map((row) => [row.name, row.result, row.note]))));
   nodes.push(section('本片待改清单（' + a.findings.length + ' 条）', '按性价比排序；每条都可在工作台勾选跟进。', h('div', { class: 'grid-2' }, a.findings.map((finding) => h('div', { class: 'finding' }, [
@@ -404,7 +415,7 @@ function checkItem(item) {
 }
 
 function polishScopeOptions() {
-  const options = [h('option', { value: 'film', text: '全片（19 镜 / 6 场）' })];
+  const options = [h('option', { value: 'film', text: '全片（' + state.shots.length + ' 镜 / 6 场）' })];
   for (const group of shotSceneGroup()) {
     options.push(h('optgroup', { label: group.name }, group.shots.map((shot) => h('option', { value: 'shot|' + shot.id, text: '镜 ' + shot.no + ' · ' + shot.tc + ' · ' + shot.title }))));
   }

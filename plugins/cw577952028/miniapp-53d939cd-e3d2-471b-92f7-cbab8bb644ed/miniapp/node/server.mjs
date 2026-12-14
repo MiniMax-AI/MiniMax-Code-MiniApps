@@ -55,7 +55,7 @@ function scopeFor(payload) {
     if (!sceneShots.length) throw new Error('scene_not_found');
     return { key: 'scene', label: sceneShots[0].scene + '（' + sceneShots.length + ' 镜）', material: describeScene(sceneShots) };
   }
-  return { key: 'film', label: '全片（19 镜 / 6 场）', material: describeScene(shots) };
+  return { key: 'film', label: '全片（' + shots.length + ' 镜 / 6 场）', material: describeScene(shots) };
 }
 
 /**
