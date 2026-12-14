@@ -128,6 +128,8 @@ test('the card never resizes the window, and the fixed height always fits it', a
   }
 });
 
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
 function dragHarness({ nativeStarted = true, windows = true, hostUpdate = true } = {}) {
   const commands = [], directions = [], states = [], panels = [], errors = [], moves = [];
   const app = { mode: 'window', workbenchOpen: true, pet: {}, winPos: { x: -65, y: 178 } };
@@ -139,14 +141,14 @@ function dragHarness({ nativeStarted = true, windows = true, hostUpdate = true }
     win: {
       getState: async () => ({ mode: 'window', window: app.winPos }),
       ...hostUpdate ? { update: async (patch) => {
-        assert.equal(windows && nativeStarted, false, 'active native dragging must not write Host geometry');
+        assert.ok(!windows || app.drag?.hostDrag === true, 'native dragging must not write Host geometry');
         moves.push({ ...patch });
         return { mode: 'window', window: patch };
       } } : {},
     },
     requestDesktopDrag: async (action, offset) => {
       commands.push(offset ? { action, ...offset } : { action });
-      return nativeStarted;
+      return typeof nativeStarted === 'function' ? nativeStarted() : nativeStarted;
     },
     callBridge: (run) => Promise.resolve(run()), onWindowState: (state) => {
       states.push(state);
@@ -170,6 +172,7 @@ function dragHarness({ nativeStarted = true, windows = true, hostUpdate = true }
   context.api.onSpritePointerDown(pointer(0, 0));
   return {
     app, commands, directions, states, panels, errors, moves, cancel: context.api.cancelDrag,
+    press: () => context.api.onSpritePointerDown(pointer(0, 0)),
     move: (dx, dy) => context.api.onSpritePointerMove(pointer(dx, dy)),
     release: (dx, dy) => context.api.finishDrag(pointer(dx, dy), false),
   };
@@ -229,7 +232,7 @@ test('failed native drag startup on Windows falls back to Host window.update geo
   h.move(40, 20);
   await Promise.resolve(); await Promise.resolve();
   assert.deepEqual(h.errors, []);
-  assert.equal(h.app.nativeDragFallback, true);
+  assert.equal(h.app.drag.hostDrag, true);
   assert.deepEqual(h.moves, [{ x: -25, y: 198, width: 400, height: 578 }], 'the latest pointer offset moves the window at once');
   await h.app.dragMove;
   assert.deepEqual(h.app.winPos, { x: -25, y: 198 });
@@ -240,6 +243,23 @@ test('failed native drag startup on Windows falls back to Host window.update geo
   assert.deepEqual(h.moves.at(-1), { x: -15, y: 208, width: 400, height: 578 });
   assert.deepEqual(h.commands, [{ action: 'drag', dx: 35, dy: 18 }], 'the native helper is not asked again');
   assert.deepEqual(h.errors, []);
+});
+
+test('a native drag that reports failure after the pointer was released changes nothing and the next drag is native', async () => {
+  let answer;
+  const h = dragHarness({ nativeStarted: () => new Promise((resolve) => { answer = resolve; }) });
+  h.move(35, 18);
+  h.release(35, 18);
+  answer(false);
+  await settle();
+  assert.deepEqual([h.moves, h.errors], [[], []]);
+  h.press();
+  h.move(20, 10);
+  assert.deepEqual(h.commands, [{ action: 'drag', dx: 35, dy: 18 }, { action: 'drag', dx: 20, dy: 10 }]);
+  answer(true);
+  await settle();
+  h.release(20, 10);
+  assert.deepEqual([h.moves, h.errors], [[], []]);
 });
 
 test('non-Windows drag uses confirmed Host geometry and sends no native commands', async () => {

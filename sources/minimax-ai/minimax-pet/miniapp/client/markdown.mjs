@@ -33,18 +33,24 @@ function remember(map, key, value) {
 }
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})/u;
-const DELIVERY_BLOCK = /<deliver-assets>\s*[\s\S]*?<\/deliver-assets>/giu;
+const DELIVERY_BLOCK = /<deliver-assets>\s*([\s\S]*?)<\/deliver-assets>/giu;
 const CODE_SPAN = /(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/gu;
+const INDENTED_CODE = /^(?: {4,}| {0,3}\t)/u;
 
-// Replies often put `<deliver-assets>` right after a line of text. CommonMark would read it as
-// inline HTML inside that paragraph, so real blocks get blank lines around them; blocks quoted in
-// fenced code or a code span stay as they are.
+// Replies often put `<deliver-assets>` right after a line of text, sometimes on one line. CommonMark
+// would read it as inline HTML inside that paragraph, so a real block is rewritten as its own HTML
+// block: tags on their own lines, no blank line inside, blank lines around. Blocks quoted in fenced
+// or indented code, or in a code span, stay as they are.
 function isolateDeliverAssets(source) {
   if (!/<deliver-assets>/iu.test(source)) return source;
   const isolate = (prose) => {
     const spans = [...prose.matchAll(CODE_SPAN)].map((match) => [match.index, match.index + match[0].length]);
-    return prose.replace(DELIVERY_BLOCK, (match, offset) => spans.some(([start, end]) => offset >= start && offset < end)
-      || !deliveryItems(match).length ? match : `\n\n${match}\n\n`);
+    return prose.replace(DELIVERY_BLOCK, (match, inner, offset) => {
+      const linePrefix = prose.slice(prose.lastIndexOf('\n', offset - 1) + 1, offset);
+      if (INDENTED_CODE.test(linePrefix) || spans.some(([start, end]) => offset >= start && offset < end) || !deliveryItems(match).length) return match;
+      const lines = inner.split('\n').map((line) => line.trim()).filter(Boolean).join('\n');
+      return `\n\n<deliver-assets>\n${lines}\n</deliver-assets>\n\n`;
+    });
   };
   const out = [];
   let prose = [], fence = null;

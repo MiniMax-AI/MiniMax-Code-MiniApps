@@ -200,10 +200,19 @@ domTest('deliver-assets after a single newline still renders cards; quoted in co
   assert.equal(reply.textContent.includes('正文'), true);
   assert.equal(reply.textContent.includes('结尾'), true);
   assert.equal(markdownToPlainText(`正文\n${block}`), '正文\nreport.md');
-  for (const quoted of [`\`\`\`xml\n${block}\n\`\`\``, '~~~\n正文\n' + block + '\n~~~', 'inline `<deliver-assets><media src="a.md" /></deliver-assets>` code']) {
-    const target = document.createElement('div');
-    renderMarkdown(target, quoted);
+  const oneLine = '<deliver-assets><media type="file" src="out/a.md" /></deliver-assets>';
+  const single = document.createElement('div');
+  renderMarkdown(single, `正文\n${oneLine}`, { sessionId: 's-1', onOpenSession() {} });
+  assert.equal(single.querySelectorAll('button.md-delivery-file').length, 1, 'a one-line block after one newline is a card');
+  assert.equal(single.textContent.includes('<deliver-assets>'), false);
+  const count = (text) => { const target = document.createElement('div'); renderMarkdown(target, text); return target; };
+  assert.equal(count(`正文\n${block}`).querySelectorAll('.md-delivery-file').length, 1);
+  for (const quoted of [`\`\`\`xml\n${block}\n\`\`\``, '~~~\n正文\n' + block + '\n~~~', `正文 \`${block}\` 结尾`]) {
+    const target = count(quoted);
     assert.equal(target.querySelectorAll('.md-delivery-file').length, 0, quoted);
     assert.equal(target.textContent.includes('<deliver-assets>'), true, quoted);
   }
+  const indented = count(`正文\n\n    ${block.replaceAll('\n', '\n    ')}`);
+  assert.equal(indented.querySelectorAll('.md-delivery-file').length, 0, 'an indented code block stays code');
+  assert.match(indented.querySelector('pre code')?.textContent ?? '', /<deliver-assets>/u);
 });

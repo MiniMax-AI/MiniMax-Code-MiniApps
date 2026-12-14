@@ -163,8 +163,6 @@ const app = {
   pointer: null,
   drag: null,
   dragging: false,
-  // Set once the Windows native drag helper fails to start; later drags move through the Host.
-  nativeDragFallback: false,
   menuOpen: false,
   menuView: 'root',
   menuAnchor: { x: 0, y: 0 },
@@ -1129,8 +1127,8 @@ function moveHostWindow(dx, dy) {
 
 function onSpritePointerMove(e) {
   const d = app.drag;
-  // Windows drags natively unless the helper could not start; then the Host moves the window.
-  const hostDrag = !WINDOWS_DESKTOP || Boolean(app.nativeDragFallback);
+  // Windows drags natively; a gesture whose helper could not start is moved by the Host instead.
+  const hostDrag = !WINDOWS_DESKTOP || d?.hostDrag === true;
   if (!d || e.pointerId !== d.pointerId || app.scaleChanging || (hostDrag && app.dragMove)) return;
   const dx = e.clientX - d.grabX;
   const dy = e.clientY - d.grabY;
@@ -1149,11 +1147,12 @@ function onSpritePointerMove(e) {
     if (!hostDrag) {
       const limit = (offset) => Math.max(-512, Math.min(512, Math.round(offset)));
       void requestDesktopDrag('drag', { dx: limit(dx), dy: limit(dy) }).then((started) => {
-        if (started || disposed || app.mode !== 'window') return;
+        // A helper that answers after release only ignored a finished flick; the next drag tries again.
+        if (started || app.drag !== d || disposed || app.mode !== 'window') return;
         if (typeof win?.update === 'function' && app.winPos) {
-          app.nativeDragFallback = true;
-          if (app.drag === d) moveHostWindow(d.lastDx, d.lastDy);
-        } else if (app.drag === d) showTransient(t('mode.positionFailed', { code: 'desktop_drag_unavailable' }), 'error');
+          d.hostDrag = true;
+          moveHostWindow(d.lastDx, d.lastDy);
+        } else showTransient(t('mode.positionFailed', { code: 'desktop_drag_unavailable' }), 'error');
       });
     }
   }
@@ -1188,7 +1187,7 @@ function finishDrag(e, cancelled) {
   const d = app.drag;
   if (!d || e.pointerId !== d.pointerId) return;
   clearTimeout(d.holdTimer);
-  if (cancelled && d.active && WINDOWS_DESKTOP && !app.nativeDragFallback) void requestDesktopDrag('stop');
+  if (cancelled && d.active && WINDOWS_DESKTOP && !d.hostDrag) void requestDesktopDrag('stop');
   if (!cancelled && d.active) onSpritePointerMove(e);
   app.drag = null;
   try {
@@ -1214,7 +1213,7 @@ function finishDrag(e, cancelled) {
 function cancelDrag() {
   if (!app.drag && !app.dragging) return undefined;
   clearTimeout(app.drag?.holdTimer);
-  const stopped = app.drag?.active && WINDOWS_DESKTOP && !app.nativeDragFallback ? requestDesktopDrag('stop') : app.dragMove;
+  const stopped = app.drag?.active && WINDOWS_DESKTOP && !app.drag.hostDrag ? requestDesktopDrag('stop') : app.dragMove;
   if (app.dragging || app.drag?.held) player?.resumeAfterDrag();
   app.drag = null;
   app.dragging = false;

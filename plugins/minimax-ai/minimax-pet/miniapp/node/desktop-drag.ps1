@@ -45,16 +45,21 @@ public static class MiniMaxPetDrag {
 
     private static IntPtr FindPetWindow() {
         IntPtr window = FindWindow("Chrome_WidgetWin_1", "MiniMax Pet");
-        IntPtr main = FindWindow("Chrome_WidgetWin_1", "MiniMax Code");
-        if (main == IntPtr.Zero) main = FindWindow("Chrome_WidgetWin_1", "MiniMax Internal Code");
-        uint owner, mainOwner;
+        uint owner;
         GetWindowThreadProcessId(window, out owner);
-        GetWindowThreadProcessId(main, out mainOwner);
-        if (window == IntPtr.Zero || !IsWindowVisible(window) || owner == 0 || owner != mainOwner)
-            return IntPtr.Zero;
+        if (window == IntPtr.Zero || !IsWindowVisible(window) || owner == 0) return IntPtr.Zero;
+        // Either app can run beside the other; the pet belongs to the one whose main window shares its process.
+        string app = null;
+        foreach (string title in new[] { "MiniMax Code", "MiniMax Internal Code" }) {
+            IntPtr main = FindWindow("Chrome_WidgetWin_1", title);
+            uint mainOwner;
+            GetWindowThreadProcessId(main, out mainOwner);
+            if (main != IntPtr.Zero && mainOwner == owner) { app = title; break; }
+        }
+        if (app == null) return IntPtr.Zero;
         try {
             using (Process process = Process.GetProcessById((int)owner)) {
-                if (process.ProcessName != "MiniMax Code" && process.ProcessName != "MiniMax Internal Code") return IntPtr.Zero;
+                if (process.ProcessName != app) return IntPtr.Zero;
             }
         } catch (ArgumentException) { return IntPtr.Zero; }
           catch (InvalidOperationException) { return IntPtr.Zero; }

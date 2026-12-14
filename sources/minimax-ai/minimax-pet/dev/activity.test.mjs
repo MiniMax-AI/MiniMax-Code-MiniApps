@@ -657,6 +657,22 @@ test('every Host answer that a session no longer exists reports it as missing; o
   h.source.dispose();
 });
 
+test('an off-list session that a newer event revives during its check is not reported missing', async () => {
+  const missing = [], pending = deferred();
+  let outside = () => Promise.resolve({ ...row('out'), lastAssistantText: 'reply' });
+  const h = harness({ onSessionMissing: (id) => missing.push(id),
+    detail: (id) => id === undefined ? Promise.resolve(row('a')) : id === 'out' ? outside() : Promise.resolve({ ...row(id), lastAssistantText: 'reply' }) });
+  await h.source.start(); await settle();
+  h.emit({ type: 'turn.started', sessionId: 'out', turnId: 't1' });
+  outside = () => pending.promise;
+  const refresh = h.source.refresh(); await settle();
+  h.emit({ type: 'turn.finished', sessionId: 'out', turnId: 't1', status: 'finished' });
+  pending.resolve(null); await refresh; await settle();
+  assert.deepEqual(missing, []);
+  assert.equal(h.latest().sessions.some((s) => s.sessionId === 'out'), true);
+  h.source.dispose();
+});
+
 test('Host timestamps carry into rows and details and bound the reply of the next turn', async () => {
   const h = harness({ list: async () => ({ sessions: [row('a', 'idle', 100)] }),
     detail: (id) => Promise.resolve(id === undefined ? row('a', 'idle', 100) : { ...row(id, 'idle', 100), lastAssistantText: 'Reply A' }) });

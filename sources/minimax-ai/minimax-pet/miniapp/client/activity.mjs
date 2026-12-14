@@ -256,15 +256,14 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
         try {
           const raw = await agent.session(id);
           if (!current(epoch)) return;
-          if (!raw) { onSessionMissing?.(id); results.set(id, { row: null, before }); continue; }
+          if (!raw) { results.set(id, { row: null, before }); continue; }
           const row = normalizeSession(raw);
           if (row.sessionId !== id) throw invalid();
           results.set(id, { row, before });
         } catch (error) {
           if (!current(epoch)) return;
-          if (codeOf(error) !== 'session_not_found') throw error;
-          onSessionMissing?.(id);
-          results.set(id, { row: null, before });
+          if (codeOf(error) === 'session_not_found') results.set(id, { row: null, before });
+          else throw error;
         }
       }
     }
@@ -298,6 +297,8 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
         if (!rows.has(id)) continue;
         if (eventSequence(id) > checked.before) next.set(id, rows.get(id));
         else if (checked.row && activity.get(id)?.retainOutsideList) next.set(id, mergeSnapshot(checked.row));
+        // Gone with no newer event since the check: the Host no longer has it.
+        else if (!checked.row) onSessionMissing?.(id);
       }
       // Events that arrived after the list was requested may introduce entirely new roots.
       for (const [id, row] of rows) if (eventSequence(id) > before && !incomingIds.has(id) && !outside.has(id)) next.set(id, row);
