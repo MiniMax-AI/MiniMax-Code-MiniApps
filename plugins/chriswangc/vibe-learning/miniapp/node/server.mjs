@@ -627,7 +627,7 @@ const BAD_LAB = [
   /\bhref\s*=\s*['"]?\s*(?:https?:|\/\/|javascript:)/i,
   /@import\b/i,
   /url\(\s*['"]?\s*(?:https?:|\/\/)/i,
-  /\b(?:fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|importScripts)\b/,
+  /\b(?:fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|importScripts)\s*\(/,
   /\b(?:alert|confirm|prompt)\s*\(/,
   /\b(?:localStorage|sessionStorage|indexedDB)\b|\bdocument\.cookie\b/,
   /\b(?:window|top|parent|opener)\s*\.\s*(?:open|location|document|postMessage)\b/,

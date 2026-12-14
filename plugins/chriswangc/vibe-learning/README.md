@@ -36,8 +36,10 @@ MiniMax Code account and quota. Nothing is sent to a third-party service by the 
 - **Export** — export the whole project, or a single answer, as one self-contained HTML file that
   opens offline with the diagrams, formulas, highlighting and step paging still working, or print it
   to PDF (a stepped diagram prints one figure per step). A course project also carries its syllabus
-  and every prepared lesson (slides, interactive lab and quiz answers) in the export and the
-  printout. Everything that needs the local service is left out of the exported file.
+  and every prepared lesson in the export and the printout: the export carries the slides, the
+  interactive lab and the quiz answers, while the printout carries the slides, the quiz answers
+  and the lab's title and description (the lab itself runs in the page or in the export).
+  Everything that needs the local service is left out of the exported file.
 - **Desktop fit** — the page scales up to 1.6× on very wide windows without changing the layout,
   keeps diagram text readable in narrow windows, and holds your reading position when the window
   size changes.
@@ -100,10 +102,12 @@ bundled browser libraries (`marked`, `DOMPurify`, `KaTeX`) keep their own licens
   union, intersection and complement; clicking a control changed the result and the De Morgan
   check live). The exported HTML carried that lab as a sandboxed `iframe` with its inline CSP; a
   sandbox probe in the real page confirmed inline scripts run, the frame origin is opaque, the
-  parent DOM is unreachable and outbound `fetch`/image requests are blocked. The busy, failure and
-  retry states, regenerating a syllabus and clearing prepared lessons, dropping a lab that tries
-  to load external resources while keeping its slides and quiz, and the yes/part/no score weighting
-  were exercised against the Node service in the browser with a stub Agent.
+  parent DOM is unreachable and outbound `fetch`/image requests are blocked. The exported file was
+  also rendered visibly in the page to confirm the lab draws inside it; the print view carried the
+  lab's title, description and a note pointing to the page or export instead of an iframe. The busy,
+  failure and retry states, regenerating a syllabus and clearing prepared lessons, dropping a lab
+  that tries to load external resources while keeping its slides and quiz, and the yes/part/no
+  score weighting were exercised against the Node service in the browser with a stub Agent.
 - Not verified: the Agent-driven questionnaire path (the Mini App skips such a questionnaire so a
   turn cannot hang), the retell flow, and a live tool-approval round trip — this Host's permission
   mode approves tools on its own, so no request was raised during the session. The approval card's
