@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "name": "miniapp-390b1476-6bbb-452f-8e59-e9686c841359",
+  "displayName": "Vibe Learning",
+  "version": "1.0.0",
+  "description": "问一句，AI 边讲边画一张图：写一句想学的，回答会分步画出模型，还能选中追问、复述自测、收进思维模型。",
+  "author": "normanpong",
+  "icon": "icon.png",
+  "category": "Education",
+  "exampleQueries": [
+    "打开 Vibe Learning，学一下电脑怎么上网。"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}

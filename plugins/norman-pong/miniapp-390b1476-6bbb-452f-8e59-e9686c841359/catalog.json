@@ -1,0 +1,12 @@
+{
+  "en": {
+    "title": "Vibe Learning",
+    "description": "Ask one question and the tutor answers while drawing the model behind it: step figures you page through, passage-linked notes in the side panel, a restate-and-compare check, and a local library where every figure can be opened full screen or exported as PNG.",
+    "credit": "[Norman-pong](https://github.com/Norman-pong)"
+  },
+  "zh-CN": {
+    "title": "Vibe Learning",
+    "description": "问一句，边讲边画一张图：分步图逐帧翻页、选中正文就能追问并在侧栏形成备注、复述一遍再和正确图对比，所有图表收进本地资料库，可整屏查看或导出 PNG。",
+    "credit": "[Norman-pong](https://github.com/Norman-pong)"
+  }
+}
