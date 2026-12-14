@@ -26,16 +26,18 @@ MiniMax Code account and quota. Nothing is sent to a third-party service by the 
   topic**, **Skill**, and **Course** at any time without losing anything.
 - **Take a course** — ask for a course and the project gets a syllabus of 4–8 lessons, each with a
   goal and its key points. Open a lesson and the Agent prepares that classroom on demand: 3–6
-  slides (at least one with an SVG diagram) that you page through, then a 2–4 question quiz.
-  Multiple-choice questions are graded on the spot; a written short answer is read by the Agent,
-  which tells you what was right and what was missing, next to the reference answer. Submitting a
-  quiz marks the lesson as learned (you can also tick it yourself), a quiz can be retaken, the
-  syllabus can be regenerated, and a prepared lesson stays prepared.
+  slides (at least one with an SVG diagram) that you page through, an interactive lab when the
+  concept has something to play with, and a 2–4 question quiz. The lab is a self-contained HTML
+  experiment that runs in a sandboxed frame — it responds to its own controls but cannot reach the
+  network or read the page. Multiple-choice questions are graded on the spot; a written short
+  answer is read by the Agent, which tells you what was right and what was missing, next to the
+  reference answer. Submitting a quiz marks the lesson as learned (you can also tick it yourself),
+  a quiz can be retaken, the syllabus can be regenerated, and a prepared lesson stays prepared.
 - **Export** — export the whole project, or a single answer, as one self-contained HTML file that
   opens offline with the diagrams, formulas, highlighting and step paging still working, or print it
   to PDF (a stepped diagram prints one figure per step). A course project also carries its syllabus
-  and every prepared lesson (slides and quiz answers) in the export and the printout. Everything
-  that needs the local service is left out of the exported file.
+  and every prepared lesson (slides, interactive lab and quiz answers) in the export and the
+  printout. Everything that needs the local service is left out of the exported file.
 - **Desktop fit** — the page scales up to 1.6× on very wide windows without changing the layout,
   keeps diagram text readable in narrow windows, and holds your reading position when the window
   size changes.
@@ -78,21 +80,30 @@ bundled browser libraries (`marked`, `DOMPurify`, `KaTeX`) keep their own licens
   selecting a passage and asking about it in a note card, cancelling an answer in flight, the
   roadmap (picking a section, ticking and unticking one, switching between single topic and skill),
   the course mode (syllabus with per-lesson goals and progress, opening a lesson into the
-  classroom, paging slides with an SVG diagram, answering a single-choice, multiple-choice and
-  short-answer quiz, the verdict view with score and reference answer, retaking a quiz, going back
-  to the syllabus, ticking a lesson as learned, and the exported HTML rendering the syllabus with
-  all slides and quiz answers read-only), the export menu, the printed copy with stepped diagrams
-  expanded, the exported HTML opened on its own with the service-backed controls hidden,
-  634/1280/1920/2560 px widths, and the data surviving a runtime restart.
+  classroom, paging slides with an SVG diagram, an interactive lab step rendering in a sandboxed
+  frame and responding to its controls, paging through the lab into the quiz, answering a
+  single-choice, multiple-choice and short-answer quiz, the verdict view with score and reference
+  answer, retaking a quiz, going back to the syllabus, ticking a lesson as learned, a lesson
+  prepared before labs existed still opening with its original steps, and the exported HTML
+  rendering the syllabus with all slides, the interactive lab and quiz answers read-only), the
+  export menu, the printed copy with stepped diagrams expanded, the exported HTML opened on its own
+  with the service-backed controls hidden, 634/1280/1920/2560 px widths, and the data surviving a
+  runtime restart.
 - Course acceptance note: in the live runtime with the real Agent, a course request was recognised
   as a course by the opening turn and produced an 8-lesson syllabus; opening a lesson prepared it
   on demand (6 slides, 4 with SVG diagrams, a 4-question quiz with single, multiple-choice and
   short-answer questions); a written short answer was graded by the Agent with feedback next to
   the student's answer (score 4/4) and marked the lesson as learned; switching a single-topic
-  project to **Course** produced an 8-lesson syllabus through the separate curriculum turn. The
-  busy, failure and retry states, regenerating a syllabus and clearing prepared lessons, and the
-  yes/part/no score weighting were exercised against the Node service in the browser with a stub
-  Agent.
+  project to **Course** produced an 8-lesson syllabus through the separate curriculum turn. A
+  lesson prepared again with the lab spec included a self-contained HTML lab (6 slides, 5 with SVG
+  diagrams, a 4-question quiz, and a lab whose buttons pick events A and B and switch between
+  union, intersection and complement; clicking a control changed the result and the De Morgan
+  check live). The exported HTML carried that lab as a sandboxed `iframe` with its inline CSP; a
+  sandbox probe in the real page confirmed inline scripts run, the frame origin is opaque, the
+  parent DOM is unreachable and outbound `fetch`/image requests are blocked. The busy, failure and
+  retry states, regenerating a syllabus and clearing prepared lessons, dropping a lab that tries
+  to load external resources while keeping its slides and quiz, and the yes/part/no score weighting
+  were exercised against the Node service in the browser with a stub Agent.
 - Not verified: the Agent-driven questionnaire path (the Mini App skips such a questionnaire so a
   turn cannot hang), the retell flow, and a live tool-approval round trip — this Host's permission
   mode approves tools on its own, so no request was raised during the session. The approval card's
@@ -103,14 +114,17 @@ bundled browser libraries (`marked`, `DOMPurify`, `KaTeX`) keep their own licens
 
 - **Files written** — everything under the Host-provided Mini App data directory
   (`<plugin data dir>/projects/<project>/`): `topic.json`, `data/qa/<id>.json`,
-  `data/lesson/<no>.json` for each prepared course lesson (slides, quiz, last grade), `files/` for
-  material the Agent saved, plus `settings.json` and `profile.json` at the data directory root. A
+  `data/lesson/<no>.json` for each prepared course lesson (slides, quiz, optional interactive lab,
+  last grade), `files/` for material the Agent saved, plus `settings.json` and `profile.json` at
+  the data directory root. A
   deleted project is moved to `_deleted/` instead of being erased. Exporting writes nothing on the
   service side: the Node entry only returns the HTML, and the browser saves it where you choose.
 - **Files read** — the Mini App's own bundled assets, and the files inside the current project
   folder. The Agent may read the paths a topic lists as its sources.
 - **Network** — the Mini App makes no outbound request of its own. The Agent may use the Host's own
   web search and web fetch tools when it researches a topic; those requests go through the Host.
+  A course lesson's interactive lab runs in a sandboxed `iframe` (`sandbox="allow-scripts"`) with an
+  inline CSP that blocks all network access; it cannot read or change the page.
 - **Spawned processes** — none. The Node entry is a single `node:http` server.
 - **Agent turns** — one Agent turn per question, each in a fresh Agent session, one background turn
   per new project that prepares the topic, one background turn whenever a roadmap is generated or

@@ -507,10 +507,10 @@ async function setProgress(req, res, dir) {
   return json(res, 200, { ok: true, done: !!item.done });
 }
 
-// ---------- 课程学习：一份大纲 + 每节课的幻灯片和测验 ----------
+// ---------- 课程学习：一份大纲 + 每节课的幻灯片、动手实验和测验 ----------
 // mode 是 course。大纲是 topic.json 的可选字段 curriculum：[{ no, title, goal, points, done }]；
-// 每节课的幻灯片和测验按需生成（照 OpenMAIC 的两阶段管线：先大纲，再逐课生成场景），
-// 存在 data/lesson/<no>.json：{ no, title, goal, at, slides: [{ title, md, svg, alt }], quiz: [...], result?: {...} }
+// 每节课的场景按需生成（照 OpenMAIC 的两阶段管线：先大纲，再逐课生成场景），
+// 存在 data/lesson/<no>.json：{ no, title, goal, at, slides: [{ title, md, svg, alt }], quiz: [...], lab?: { title, intro, html }, result?: {...} }
 const CURRICULUM_MAX = 8;
 const OK_SCORE = { yes: 1, part: 0.5, no: 0 };
 
@@ -617,7 +617,33 @@ async function regenCurriculum(req, res, dir) {
   return json(res, 200, { ok: true });
 }
 
-// 一节生成好的课：只留下结构完整的幻灯片和题目
+// 动手实验：模型给的一份自包含 HTML。只收标题、内容和基本交互都在、不往外面连的；
+// 收不下就把 lab 丢掉（幻灯片和小测照样用）。真正拦住它的是页面上 iframe 的沙箱和内联 CSP
+const LAB_MAX = 40000;
+const BAD_LAB = [
+  /<\s*(?:iframe|object|embed|link|base|form)\b/i,
+  /<\s*script\b[^>]*\bsrc\s*=/i,
+  /\bsrc\s*=\s*['"]?\s*(?:https?:)?\/\//i,
+  /\bhref\s*=\s*['"]?\s*(?:https?:|\/\/|javascript:)/i,
+  /@import\b/i,
+  /url\(\s*['"]?\s*(?:https?:|\/\/)/i,
+  /\b(?:fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|importScripts)\b/,
+  /\b(?:alert|confirm|prompt)\s*\(/,
+  /\b(?:localStorage|sessionStorage|indexedDB)\b|\bdocument\.cookie\b/,
+  /\b(?:window|top|parent|opener)\s*\.\s*(?:open|location|document|postMessage)\b/,
+];
+function normLab(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const title = str(raw.title) ? String(raw.title).trim().slice(0, 80) : '';
+  const intro = str(raw.intro) ? String(raw.intro).trim().slice(0, 500) : '';
+  const html = typeof raw.html === 'string' ? raw.html.trim() : '';
+  if (!title || !html || html.length > LAB_MAX) return null;
+  if (!/<\s*(?:script|canvas|button|input|svg|select|table|style)\b/i.test(html)) return null;
+  if (BAD_LAB.some((re) => re.test(html))) return null;
+  return { title, intro, html };
+}
+
+// 一节生成好的课：只留下结构完整的幻灯片、题目，能用的动手实验也留着
 function normLesson(out, item) {
   const slides = [];
   for (const s of arr(out.slides).slice(0, 10)) {
@@ -655,7 +681,8 @@ function normLesson(out, item) {
     quiz.push({ type, q: text, options, answer: ans, explain });
   }
   if (!slides.length || !quiz.length) return null;
-  return { no: item.no, title: item.title, goal: item.goal || '', at: new Date().toISOString(), slides, quiz };
+  const lab = normLab(out.lab);
+  return { no: item.no, title: item.title, goal: item.goal || '', at: new Date().toISOString(), slides, quiz, ...(lab ? { lab } : {}) };
 }
 
 // 备一节课：幻灯片 + 小测。备好了写 data/lesson/<no>.json；没备成不动已有的，只记下错。

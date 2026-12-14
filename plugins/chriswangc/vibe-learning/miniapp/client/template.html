@@ -656,6 +656,13 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
 .slide-t { font: 700 20px/1.4 var(--f-display); margin: 0 0 10px; letter-spacing: -.01em; }
 .slide .md { font-size: 15.5px; line-height: 1.75; }
 .slide .view-fig { margin-top: 16px; }
+.lab-kicker { font: 600 12px/1 var(--f-mono); color: var(--accent); letter-spacing: .06em; margin-bottom: 8px; }
+.lab-intro { margin: 0 0 12px; color: var(--ink-2); font-size: 14.5px; line-height: 1.65; }
+.lab-frame { display: block; width: 100%; height: 480px; border: 1px solid var(--rule); border-radius: 14px; background: #fff; }
+.static-lab { margin: 0 0 12px; }
+.slide-dot.labdot { border-radius: 3px; width: 16px; background: var(--ok); opacity: .4; }
+.slide-dot.labdot.on { opacity: 1; }
+@media (max-width: 640px) { .lab-frame { height: 420px; } }
 .slide-nav { display: flex; align-items: center; gap: 10px; margin-top: 14px; }
 .slide-dots { display: flex; gap: 6px; align-items: center; margin: 0 auto; }
 .slide-dot { width: 8px; height: 8px; border-radius: 50%; border: 0; padding: 0; background: var(--rule); cursor: pointer; }
@@ -1179,18 +1186,56 @@ html.static .road-check, html.static .ts { pointer-events: none; cursor: default
   function lessonView(sl) {
     return (sl.md ? '<div class="md">' + md(sl.md) + '</div>' : '') + (sl.svg ? viewHTML({ kind: 'draw', title: '', alt: sl.alt || '', svg: sl.svg }) : '');
   }
+  // 一节课的步骤：幻灯片 0..幻灯片数-1，接着是（可选的）动手实验，最后一步是测验
+  function lessonQuizAt(les) {
+    return arr(les.slides).length + (les && les.lab ? 1 : 0);
+  }
+  function lessonDots(les, at, quizAt) {
+    const slides = arr(les.slides);
+    return '<div class="slide-dots">' +
+      slides.map((_, i) => '<button type="button" class="slide-dot' + (i === at ? ' on' : '') + '" data-slidego="' + i + '" aria-label="第 ' + (i + 1) + ' 页"></button>').join('') +
+      (les.lab ? '<button type="button" class="slide-dot labdot' + (at === slides.length ? ' on' : '') + '" data-slidego="' + slides.length + '" aria-label="动手实验"></button>' : '') +
+      '<button type="button" class="slide-dot quizdot" data-slidego="' + quizAt + '" aria-label="小测"></button></div>';
+  }
+  // 动手实验：沙箱 iframe 跑模型给的 HTML。不给 allow-same-origin（拿不到本页），
+  // 再加内联 CSP 把所有外部请求拦掉——不放心它联网
+  const LAB_CSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:; font-src data:";
+  function labSrc(lab) {
+    const src = String((lab && lab.html) || '');
+    const meta = '<meta http-equiv="Content-Security-Policy" content="' + LAB_CSP + '"><meta name="viewport" content="width=device-width, initial-scale=1">';
+    const head = /<head(\s[^>]*)?>/i;
+    const html = /<html(\s[^>]*)?>/i;
+    if (head.test(src)) return src.replace(head, (m) => m + meta);
+    if (html.test(src)) return src.replace(html, (m) => m + '<head>' + meta + '</head>');
+    return '<!DOCTYPE html><html><head>' + meta + '</head><body>' + src + '</body></html>';
+  }
+  function labFrame(lab) {
+    if (!lab || !str(lab.html)) return '';
+    return '<iframe class="lab-frame" sandbox="allow-scripts" referrerpolicy="no-referrer" loading="lazy" title="' +
+      esc((lab.title || '动手实验') + '：交互实验') + '" srcdoc="' + esc(labSrc(lab)) + '"></iframe>';
+  }
   function classroomHTML(no, item, les) {
     const slides = arr(les.slides);
     const quiz = arr(les.quiz);
-    const last = slides.length; // 第 last 步是测验
-    const at = S.slide[no] == null ? 0 : Math.max(0, Math.min(last, S.slide[no]));
+    const quizAt = lessonQuizAt(les); // 第 quizAt 步是测验；有 lab 时它前面一步（slides.length）是动手实验
+    const at = S.slide[no] == null ? 0 : Math.max(0, Math.min(quizAt, S.slide[no]));
     if (at < slides.length) {
       const sl = slides[at];
+      const nextAt = les.lab ? slides.length : quizAt;
       return '<article class="slide" id="slide"><h2 class="slide-t">' + esc(sl.title) + '</h2>' + lessonView(sl) + '</article>' +
         '<div class="slide-nav"><button type="button" class="btn sm" data-slidemove="-1"' + (at ? '' : ' disabled') + '>上一页</button>' +
-        '<div class="slide-dots">' + slides.map((_, i) => '<button type="button" class="slide-dot' + (i === at ? ' on' : '') + '" data-slidego="' + i + '" aria-label="第 ' + (i + 1) + ' 页"></button>').join('') +
-        '<button type="button" class="slide-dot quizdot" data-slidego="' + last + '" aria-label="小测"></button></div>' +
-        (at === slides.length - 1 ? '<button type="button" class="btn sm primary" data-slidego="' + last + '">开始小测 →</button>' : '<button type="button" class="btn sm" data-slidemove="1">下一页</button>') + '</div>';
+        lessonDots(les, at, quizAt) +
+        (at === slides.length - 1
+          ? '<button type="button" class="btn sm primary" data-slidego="' + nextAt + '">' + (les.lab ? '动手实验 →' : '开始小测 →') + '</button>'
+          : '<button type="button" class="btn sm" data-slidemove="1">下一页</button>') + '</div>';
+    }
+    if (les.lab && at === slides.length) {
+      const lab = les.lab;
+      return '<article class="slide lab-card" id="lab"><div class="lab-kicker">动手实验</div><h2 class="slide-t">' + esc(lab.title || '动手实验') + '</h2>' +
+        (lab.intro ? '<p class="lab-intro">' + esc(lab.intro) + '</p>' : '') + labFrame(lab) + '</article>' +
+        '<div class="slide-nav"><button type="button" class="btn sm" data-slidemove="-1">上一页</button>' +
+        lessonDots(les, at, quizAt) +
+        '<button type="button" class="btn sm primary" data-slidego="' + quizAt + '">开始小测 →</button></div>';
     }
     const result = les.result && !S.quizRetake[no] ? les.result : null;
     const ans = S.quizAns[no] || (S.quizAns[no] = []);
@@ -1241,7 +1286,7 @@ html.static .road-check, html.static .ts { pointer-events: none; cursor: default
     const no = S.lesson;
     const les = lessonOf(no);
     if (!no || !les) return;
-    S.slide[no] = Math.max(0, Math.min(arr(les.slides).length, i));
+    S.slide[no] = Math.max(0, Math.min(lessonQuizAt(les), i));
     renderStream();
   }
   function slideMove(d) { slideGo((S.slide[S.lesson] || 0) + d); }
@@ -1290,11 +1335,12 @@ html.static .road-check, html.static .ts { pointer-events: none; cursor: default
     delete les.result;
     delete S.quizAns[no];
     S.quizRetake[no] = true;
-    S.slide[no] = arr(les.slides).length;
+    S.slide[no] = lessonQuizAt(les);
     renderStream();
   }
-  // 导出件和打印里的课程：大纲 + 已经备好的课（幻灯片 + 测验与答案），只读
-  function courseDocsHTML(map) {
+  // 导出件和打印里的课程：大纲 + 已经备好的课（幻灯片 + 动手实验 + 测验与答案），只读
+  // forPrint：打印时 iframe 里的实验不可靠，只留标题和说明，指向页面或导出件里打开
+  function courseDocsHTML(map, forPrint) {
     const cur = curriculum();
     let h = '';
     for (const s of cur) {
@@ -1304,6 +1350,11 @@ html.static .road-check, html.static .ts { pointer-events: none; cursor: default
       arr(l.slides).forEach((sl) => {
         h += '<article class="slide static-slide"><h3 class="slide-t">' + esc(sl.title) + '</h3>' + lessonView(sl) + '</article>';
       });
+      if (l.lab && str(l.lab.html)) {
+        h += '<section class="slide static-slide static-lab"><div class="lab-kicker">动手实验</div><h3 class="slide-t">' + esc(l.lab.title || '动手实验') + '</h3>' +
+          (l.lab.intro ? '<p class="lab-intro">' + esc(l.lab.intro) + '</p>' : '') +
+          (forPrint ? '<p class="hint">这个动手实验要在页面或导出的 HTML 文件里打开。</p>' : labFrame(l.lab)) + '</section>';
+      }
       if (arr(l.quiz).length) {
         h += '<section class="quiz static-quiz"><h3 class="quiz-h">小测</h3>';
         arr(l.quiz).forEach((q, k) => {
@@ -2607,7 +2658,7 @@ html.static .road-check, html.static .ts { pointer-events: none; cursor: default
         h += '<section class="course static-course"><div class="course-head"><span class="course-title">课程</span><span class="course-count">' + cur.filter((s) => s.done).length + '/' + cur.length + '</span></div><ol class="course-list">' +
           cur.map((s) => '<li class="course-i' + (s.done ? ' done' : '') + '"><span class="course-body"><b>' + s.no + '. ' + esc(s.title) + '</b>' + (s.goal ? '<small>' + esc(s.goal) + '</small>' : '') + '</span></li>').join('') + '</ol></section>';
       }
-      h += courseDocsHTML(S.lessonData);
+      h += courseDocsHTML(S.lessonData, true);
     }
     const seen = new Set();
     const walk = (qa) => {

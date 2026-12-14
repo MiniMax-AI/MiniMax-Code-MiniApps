@@ -1,12 +1,12 @@
 {
   "en": {
     "title": "Vibe Learning",
-    "description": "Ask one question and the AI explains it while drawing a diagram for you; or learn a skill as a roadmap, or take a course with slides and quizzes, entirely on your own machine",
+    "description": "Ask one question and the AI explains it while drawing a diagram for you; or learn a skill as a roadmap, or take a course with slides, hands-on labs and quizzes, entirely on your own machine",
     "credit": "[Chriswangc](https://github.com/Chriswangc)"
   },
   "zh-CN": {
     "title": "Vibe Learning",
-    "description": "问一句，AI 边讲边画一张图讲给你听；也能按路线图系统学一门技能，或上一门带幻灯片和小测的课；完全跑在你自己这台电脑上",
+    "description": "问一句，AI 边讲边画一张图讲给你听；也能按路线图系统学一门技能，或上一门带幻灯片、动手实验和小测的课；完全跑在你自己这台电脑上",
     "credit": "[Chriswangc](https://github.com/Chriswangc)",
     "readme": "README.zh-CN.md"
   }
