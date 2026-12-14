@@ -154,6 +154,7 @@ test('cancellations and Host errors are explained once and never retried', async
     [() => Promise.reject({ code: 'unsupported_source', message: 'remote' }), 'error', /不在本机/],
     [() => Promise.reject({ code: 'result_unknown', message: 'timeout' }), 'error', /result_unknown/],
     [() => { throw { code: 'not_permitted', message: 'gesture' }; }, 'error', /直接点击/],
+    [() => Promise.reject({ code: 'PERMISSION_DENIED', message: 'permission_denied' }), 'error', /直接点击/],
     [() => Promise.reject({ code: 'brand_new', message: '' }), 'error', /brand_new/],
   ];
   for (const [openResult, kind, text] of outcomes) {
@@ -175,7 +176,7 @@ test('the page follows the Host theme and disposes its subscription', () => {
   let disposed = 0;
   const ui = { subscribe: (listener, options) => { listeners.push([listener, options]); return { dispose: () => { disposed++; } }; } };
   const context = vm.createContext({
-    host: { host: { ui } }, root, disposers, console: { warn() {} }, prefs: { language: 'auto' }, preferencesReady: true,
+    hostUi: ui, root, disposers, console: { warn() {} }, prefs: { language: 'auto' }, preferencesReady: true,
     // applyLanguage is exercised by the page, not here; the Host listener only forwards the tag.
     applyLanguage: () => { applied.push(root.dataset.hostLanguage); },
   });
@@ -191,7 +192,7 @@ test('the page follows the Host theme and disposes its subscription', () => {
   onError({ code: 'host_unavailable', message: '' }); assert.equal(root.dataset.theme, 'light');
   for (const dispose of disposers) dispose();
   assert.equal(disposed, 1);
-  const absent = vm.createContext({ host: {}, root: { dataset: {} }, disposers: [], console: { warn() {} } });
+  const absent = vm.createContext({ hostUi: null, root: { dataset: {} }, disposers: [], console: { warn() {} } });
   vm.runInContext(`${errCode}\n${hostUi}\ninitHostUi();`, absent);
   assert.deepEqual(absent.disposers, []); assert.equal(absent.root.dataset.theme, undefined);
 });
@@ -200,7 +201,7 @@ test('a Host language that arrives before the stored preference is only recorded
   const root = { dataset: {} }, disposers = [], listeners = [], applied = [];
   const ui = { subscribe: (listener) => { listeners.push(listener); return { dispose() {} }; } };
   const context = vm.createContext({
-    host: { host: { ui } }, root, disposers, console: { warn() {} }, prefs: { language: 'auto' }, preferencesReady: false,
+    hostUi: ui, root, disposers, console: { warn() {} }, prefs: { language: 'auto' }, preferencesReady: false,
     applyLanguage: () => applied.push(root.dataset.hostLanguage),
   });
   vm.runInContext(`${errCode}\n${hostUi}\ninitHostUi();`, context);

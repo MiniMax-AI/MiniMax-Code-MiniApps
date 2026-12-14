@@ -966,7 +966,7 @@ html.mode-window .pet-sprite:focus-visible {
 .notification-stack.is-stacked .pet-notice[data-layer='2'] { z-index: 1; translate: 0 12px; scale: .91; background: var(--mcode-bg-secondary); }
 .notification-stack.is-stacked .pet-notice[data-layer='1'] > *,
 .notification-stack.is-stacked .pet-notice[data-layer='2'] > * { visibility: hidden; }
-.notification-stack.is-expanded .pet-notice-list { grid-template-columns: repeat(var(--notice-columns, 1), minmax(0, 1fr)); }
+.notification-stack.is-expanded .pet-notice-list { grid-template-columns: repeat(var(--notice-columns, 1), minmax(0, 1fr)); max-height: var(--notice-max-height, 320px); overflow-y: auto; scrollbar-width: thin; }
 @media (prefers-reduced-motion: no-preference) {
   .pet-notice { transition: translate 140ms ease-out, scale 140ms ease-out; }
   .notification-stack.is-expanded .pet-notice { animation: notice-expand 180ms ease-out both; }
