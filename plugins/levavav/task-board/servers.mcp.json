@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "mcpServers": {
+    "task-board": {
+      "type": "streamable-http",
+      "url": "http://127.0.0.1:9/mcp/task-board",
+      "headers": {},
+      "description": "Tasks from the user's Task Board: list, create, update and delete.",
+      "timeout": 30000
+    }
+  }
+}

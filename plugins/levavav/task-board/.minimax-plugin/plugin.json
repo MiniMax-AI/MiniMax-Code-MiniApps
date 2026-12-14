@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "name": "task-board",
+  "displayName": "Task Board",
+  "version": "2.3.0",
+  "description": "Interactive task list with search, status and priority filters, sorting, full CRUD, an archive and repeating tasks. The summary above the list filters the board by a click and the page follows the Agent live; tasks are stored on disk and the Agent manages the same tasks through MCP tools.",
+  "author": "Levavav",
+  "icon": "icon.png",
+  "category": "Productivity",
+  "exampleQueries": [
+    "Open the task board.",
+    "Show my tasks from the board and their priorities.",
+    "Add a high-priority task to the board.",
+    "Mark the task \"Call the bank\" as done.",
+    "Set the task \"Build the game\" to in progress and raise it to high priority."
+  ],
+  "apps": [],
+  "mcpServers": [
+    "servers.mcp.json"
+  ],
+  "skills": []
+}
