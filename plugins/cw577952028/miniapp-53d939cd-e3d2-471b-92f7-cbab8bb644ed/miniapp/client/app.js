@@ -366,6 +366,9 @@ function renderMethod() {
       h('ol', { class: 'paragraph-list' }, (a.recheck.decisions || a.recheck.pending || []).map((p) => h('li', { text: p })))
     ])));
   }
+  if (a.loadBudget) {
+    nodes.push(section('时间负荷表', '逐镜台词字数与语速，按实际字数核算（不含标点）。', tableOf(['镜', '角标', '时长', '台词字数', '字/秒'], a.loadBudget.map((x) => [String(x.no), x.tc, x.dur + 's', String(x.chars), x.chars ? String(x.rate) : '—']))));
+  }
   nodes.push(section('节奏时间轴', a.timelineVerdict, tableOf(['时间', '节奏点'], a.timeline.map((beat) => [beat.tc, beat.beat]))));
   nodes.push(section('验收结论', null, tableOf(['测试', '结论', '说明'], a.verdict.map((row) => [row.name, row.result, row.note]))));
   nodes.push(section('本片待改清单（' + a.findings.length + ' 条）', '按性价比排序；每条都可在工作台勾选跟进。', h('div', { class: 'grid-2' }, a.findings.map((finding) => h('div', { class: 'finding' }, [
