@@ -436,7 +436,7 @@ function showDialog() {
     : '选中的会话都已导入或不可迁入，没有可写入的内容。';
   els.dialogWorkspace.textContent = plan.workspace || (state.scan && state.scan.workspace) || '';
   els.dialogMode.textContent =
-    '每条会话写入它原来的工程目录，解析不出的写入上面的目录；只写入 MiniMax Code 数据目录，每批 10 条，每批保留一份撤销记录。';
+    '每条会话写入它原来的工程目录；原目录已不在磁盘上的写入它最深的现存上级目录；都找不到的才写入上面的目录。只写入 MiniMax Code 数据目录，每批 10 条，每批保留一份撤销记录。';
   els.dialogError.hidden = true;
   els.dialogProgress.hidden = true;
   els.dialogBar.style.width = '0%';

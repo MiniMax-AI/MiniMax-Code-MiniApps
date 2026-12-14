@@ -15,8 +15,9 @@ cut to 80 characters; the preview keeps the first user text verbatim.
 
 Where a session is written: the original project directory when the transcript's
 Cursor project folder name can be matched to exactly one existing directory on disk
-(project_dir), and the history index directory otherwise. Only directory names are
-read while matching; no file inside a project is opened.
+(project_dir), the deepest existing parent when that directory is gone, and the
+history index directory when neither can be found. Only directory names are read
+while matching; no file inside a project is opened.
 """
 
 import glob
@@ -164,14 +165,28 @@ def normalize_scan_dir(path):
 
 
 SEPARATOR = re.compile(r"[-_. ]")
+NON_ASCII = re.compile(r"[^\x00-\x7f]")
+DASHES = re.compile(r"-{2,}")
 MAX_SPAN = 12
 MAX_VISITED = 20000
+MAX_VISITED_LOOSE = 60000
+MAX_SKIPS = 3
+MIN_CONSUMED = 3
 _project_cache = {}
 
 
-def _fold(name):
-    """Cursor writes "/", "_", "." and " " as "-" in a project folder name."""
+def _fold_plain(name):
+    """The strict reading: "/", "_", "." and " " become "-", nothing is dropped."""
     return SEPARATOR.sub("-", name)
+
+
+def _fold(name):
+    """What Cursor really writes: "/", "_", "." and " " become "-", every
+    non-ASCII character is dropped, and the result never starts or ends with
+    "-". "iOS工作与学习" becomes "iOS", "手机银行10.0" becomes "10-0" and
+    ".obsidian_workflow" becomes "obsidian-workflow"."""
+    folded = SEPARATOR.sub("-", NON_ASCII.sub("", name))
+    return DASHES.sub("-", folded).strip("-")
 
 
 def _roots():
@@ -189,7 +204,7 @@ def _roots():
     return sorted(roots)
 
 
-def _match(base, segments, index, found, budget):
+def _match(base, segments, index, found, budget, fold):
     if index == len(segments):
         found.add(os.path.realpath(base))
         return
@@ -205,15 +220,84 @@ def _match(base, segments, index, found, budget):
         child = os.path.join(base, name)
         if not os.path.isdir(child):
             continue
+        folded = fold(name)
+        for end in range(index + 1, limit + 1):
+            if folded == "-".join(segments[index:end]):
+                _match(child, segments, end, found, budget, fold)
+
+
+def _match_loose(base, segments, index, found, budget, skips, state):
+    """_match() that may skip a segment which matches no directory below base.
+    found maps a directory to the fewest skips that reach it; state records
+    whether the visit budget ran out, because a truncated search cannot prove
+    that a match is the only one."""
+    if index == len(segments):
+        if len(segments) - skips >= MIN_CONSUMED:
+            key = os.path.realpath(base)
+            if skips < found.get(key, MAX_SKIPS + 1):
+                found[key] = skips
+        return
+    budget[0] -= 1
+    if budget[0] < 0:
+        state["exhausted"] = True
+        return
+    try:
+        names = os.listdir(base)
+    except OSError:
+        return
+    limit = min(len(segments), index + MAX_SPAN)
+    for name in names:
+        child = os.path.join(base, name)
+        if not os.path.isdir(child):
+            continue
         folded = _fold(name)
         for end in range(index + 1, limit + 1):
             if folded == "-".join(segments[index:end]):
-                _match(child, segments, end, found, budget)
+                _match_loose(child, segments, end, found, budget, skips, state)
+    # The first segment always names a directory below a root: skipping it would
+    # let any name match any path.
+    if index > 0 and skips < MAX_SKIPS:
+        _match_loose(base, segments, index + 1, found, budget, skips + 1, state)
+
+
+def _exact(segments, fold):
+    """Every directory that matches all segments, and whether the visit budget
+    ran out, which makes the answer unreliable."""
+    found = set()
+    budget = [MAX_VISITED]
+    for root in _roots():
+        _match(root, segments, 0, found, budget, fold)
+    return found, budget[0] < 0
+
+
+def _deepest_parent(segments):
+    """The deepest existing directory a name still reaches when some of its
+    segments match nothing; '' unless exactly one directory is reached with the
+    fewest skipped segments."""
+    found = {}
+    budget = [MAX_VISITED_LOOSE]
+    state = {"exhausted": False}
+    for root in _roots():
+        _match_loose(root, segments, 0, found, budget, 0, state)
+    if state["exhausted"] or not found:
+        return ""
+    best = min(found.values())
+    winners = [path for path, skips in found.items() if skips == best]
+    return winners[0] if len(winners) == 1 else ""
 
 
 def project_dir(name):
     """The real directory behind one Cursor project folder name, or '' when the
-    name cannot be matched to exactly one existing directory."""
+    name cannot be matched to exactly one existing directory.
+
+    Three passes, in this order:
+    1. every segment matches a directory, read strictly;
+    2. the same, read the way Cursor writes names (non-ASCII dropped);
+    3. only when neither matched anything: segments that match no directory may
+       be skipped, and the directory reached with the fewest skips wins when it
+       is the only one. A project whose directory is gone therefore lands in its
+       deepest existing parent instead of the history index.
+    """
     if not name:
         return ""
     if name in _project_cache:
@@ -221,19 +305,23 @@ def project_dir(name):
     segments = [part for part in name.split("-") if part]
     result = ""
     if segments:
-        found = set()
-        budget = [MAX_VISITED]
-        for root in _roots():
-            _match(root, segments, 0, found, budget)
-        if len(found) == 1:
-            result = found.pop()
+        strict, strict_cut = _exact(segments, _fold_plain)
+        if len(strict) == 1:
+            result = strict.pop()
+        elif not strict_cut:
+            relaxed, relaxed_cut = _exact(segments, _fold)
+            if len(relaxed) == 1:
+                result = relaxed.pop()
+            elif not strict and not relaxed and not relaxed_cut:
+                result = _deepest_parent(segments)
     _project_cache[name] = result
     return result
 
 
 def target_workspace(path):
     """Where a session from this transcript is written: its original project
-    directory when that resolves, the history index directory otherwise."""
+    directory when that resolves, its deepest existing parent when that
+    directory is gone, the history index directory otherwise."""
     return project_dir(project_name(path)) or workspace()
 
 

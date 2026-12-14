@@ -9,7 +9,7 @@ Move the Agent sessions that Cursor stored on this machine into MiniMax Code as 
 - Reads Cursor transcripts under `<scan directory>/*/agent-transcripts/**/*.jsonl`. The default scan directory is `~/.cursor/projects`.
 - Keeps only the visible user and assistant text. Thinking, reasoning, tool arguments and tool output are dropped; a tool call is reduced to one line such as `（调用了 工具名）`. Attachment bytes are never copied, and one visible message longer than 8000 characters is truncated and marked.
 - Builds the title from the first user question with Cursor's scaffolding removed (`<timestamp>`, `<user_query>`, `<image_files>`, `[Image]`, …), on one line, at most 80 characters. The preview pane still shows the first user message as it was written.
-- Writes a session whose original project can be resolved into that project's directory; otherwise into the directory behind `~/.cursor/cursor-history-index`, which the page shows before you confirm.
+- Writes a session whose original project can be resolved into that project's directory; when that directory is gone, into its deepest existing parent; otherwise into the directory behind `~/.cursor/cursor-history-index`. The page shows the target before you confirm.
 - Uses a fixed identity root, so the same transcript always maps to the same `mvs_` session. Sessions an earlier import wrote are recognised through `extra_data_json.importedFrom`, so nothing is imported twice.
 - Writes only through `plan()` and `apply()` in `miniapp/python/deepseek_core.py`, ten sessions per batch, and every batch keeps its own undo journal.
 - On open and after every scan it also repairs sessions that were already imported (title and `sessionOrigin` only) and groups them by their original project (workspace fields only). Neither needs a button.
@@ -47,6 +47,16 @@ The directory is not hard-coded. When the page opens, the app looks for Cursor d
 - **重新扫描目录** looks again, read-only.
 - Only transcripts under the selected directory are read.
 
+### How the project directory is resolved
+
+Cursor names a project folder after the original path with `/`, `_`, `.` and spaces written as `-`, and drops every non-ASCII character: `iOS工作与学习` becomes `iOS`, `手机银行10.0` becomes `10-0` and `.obsidian_workflow` becomes `obsidian-workflow`. The plugin matches that name against the directories on disk in three passes and takes the first pass that resolves to exactly one directory:
+
+1. Strict: every segment matches a directory.
+2. Tolerant: the same, read the way Cursor writes names — non-ASCII dropped, leading and trailing separators removed, repeated separators collapsed.
+3. Deepest existing parent, and only when neither pass above matched: segments that match no directory may be skipped, and the directory reached with the fewest skipped segments wins when it is the only one. A project whose directory was deleted or renamed therefore lands in its deepest existing parent instead of the history index.
+
+A name that still resolves to nothing — `empty-window`, purely numeric folder names — is left where it is.
+
 ### Undo
 
 **撤销本次导入** in the confirmation dialog removes exactly what one report added. It refuses when a session was used after the import; the button then turns into **仍然撤销**, which forces the undo. **撤销上次分组** puts regrouped sessions back into their previous directories; it is offered only after a run that actually moved sessions.
@@ -57,6 +67,7 @@ The directory is not hard-coded. When the page opens, the app looks for Cursor d
 - `python3` on `PATH`, Python 3.9 or newer.
 - Exercised on a machine with 40 Cursor projects and 740 transcripts, where 734 sessions had already been imported from Cursor by an earlier build of the importer: directory discovery, scanning, switching to a typed directory, rescanning, recognising every transcript as already imported, the automatic repair and regroup, and reopening the client to confirm that the task list groups the sessions by project. The page console reported no errors.
 - Not exercised with this build: a fresh migration (`apply`) and `undo`, because no unimported transcript was left on that machine, and the rollback of an automatic regroup.
+- Exercised with this build: the automatic regroup on the same machine, where 317 imported sessions sat in the history index. 304 of them moved into their project directories — 25 into a path Cursor had encoded lossily, 58 past an intermediate directory that no longer exists, 221 into their deepest existing parent — 13 stayed, and the three workspace fields of every imported row still agree.
 
 ## Data & access
 

@@ -50,7 +50,7 @@
     <section class="target" aria-label="写入目标">
       <div class="target-item">
         <span class="label">写入规则</span>
-        <code id="rule">能解析出原工程的会话，写入它原来的工程目录；解析不出的写入下面的目录</code>
+        <code id="rule">能解析出原工程的会话，写入它原来的工程目录；原目录已不在磁盘上的写入它最深的现存上级目录；都找不到的才写入下面的目录</code>
       </div>
       <div class="target-item">
         <span class="label">解析不出原工程时写入的工作目录</span>
@@ -78,7 +78,7 @@
         <h2>按原工程分组</h2>
         <p>
           打开界面和每次扫描后自动检查并分组：把已导入的会话改到它原来的工程目录，任务列表就会按工程分文件夹。
-          只改工作目录归属，不删行、不改消息内容；解析不出原工程的会话留在历史索引目录。改完要完全退出并重新打开 MiniMax Code 才生效。
+          只改工作目录归属，不删行、不改消息内容；原目录已不在磁盘上的会话归到它最深的现存上级目录，连上级都找不到的才留在历史索引目录。改完要完全退出并重新打开 MiniMax Code 才生效。
         </p>
         <p id="regroup-status" class="repair-status" role="status">正在自动检查…</p>
       </div>

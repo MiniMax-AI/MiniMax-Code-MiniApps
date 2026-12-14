@@ -5,7 +5,9 @@ project_workspace_dir and record_json.workspaceDir. project_id and the project
 aggregates are recomputed by the database trigger that fires on
 project_workspace_dir. No row is deleted, no message is touched and the history
 files stay where they are. A session whose Cursor project folder name cannot be
-matched to exactly one existing directory stays where it is.
+matched to exactly one existing directory stays where it is; cursor_source
+.project_dir() falls back to the deepest existing parent when the directory
+itself is gone, so sessions from one directory still end up in one project.
 
   preview(db)          read-only: what would change
   apply(db)            one transaction guarded by the values read, then a read-back
