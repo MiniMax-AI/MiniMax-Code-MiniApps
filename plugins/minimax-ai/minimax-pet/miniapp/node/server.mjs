@@ -2,9 +2,8 @@
 // MiniMax Pet — Codex Pet Mini App Node entry. Serves the pet page, static client assets, and the pet API.
 
 import { open, readFile, realpath } from 'node:fs/promises';
-import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
-import { extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { extname, join, resolve, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 
 import { PET_ID_PATTERN, PetError, createPetStore } from './pet-store.mjs';
@@ -12,9 +11,6 @@ import { PreferenceError, createPreferenceStore } from './preferences-store.mjs'
 import { createDesktopDrag } from './desktop-drag.mjs';
 import { createMiniMaxQuota } from './minimax-quota.mjs';
 import { createCompletionStore } from './completion-store.mjs';
-import { readDesktopCatalog, readDesktopAsset } from './desktop-catalog.mjs';
-import { deliveryFormat } from '../client/delivery-formats.mjs';
-import { createPreviewLauncher, previewWindowBounds } from './preview-window.mjs';
 
 /**
  * @typedef {{ debug(m: string, f?: object): void, info(m: string, f?: object): void, warn(m: string, f?: object): void, error(m: string, f?: object): void }} Logger
@@ -25,10 +21,6 @@ import { createPreviewLauncher, previewWindowBounds } from './preview-window.mjs
 
 const BODY_LIMIT = 12 * 1024 * 1024;
 const DRAIN_LIMIT = 4 * BODY_LIMIT;
-const IMAGE_LIMIT = 20 * 1024 * 1024;
-const TEXT_PREVIEW_LIMIT = 512 * 1024;
-const PREVIEW_LIFETIME = 8 * 60 * 60 * 1000;
-const MAX_PREVIEWS = 32;
 
 const ASSET_MIME = /** @type {Record<string, string>} */ ({
   '.html': 'text/html; charset=utf-8',
@@ -55,13 +47,12 @@ class HttpError extends Error {
  * @param {MiniAppContext} context
  * @returns {Promise<{ dispose(): Promise<void> }>}
  */
-export async function start(context, { launchPreview = createPreviewLauncher(context.dataDir) } = {}) {
+export async function start(context) {
   const clientRoot = resolve(context.pluginRoot, 'miniapp', 'client');
   const logger = context.logger;
   const store = createPetStore({ clientRoot, dataDir: context.dataDir, logger });
   const preferences = createPreferenceStore({ dataDir: context.dataDir });
   const completions = createCompletionStore(context.dataDir);
-  const previews = new Map();
   const desktopDrag = process.platform === 'win32' ? createDesktopDrag(context.pluginRoot) : null;
   let quota;
   /** @type {string | null} */
@@ -106,69 +97,10 @@ export async function start(context, { launchPreview = createPreviewLauncher(con
       requireMethod(method, ['GET']);
       return serveAsset(response, path.slice('/assets/'.length));
     }
-    if (path === '/api/session-asset') {
-      requireMethod(method, ['GET']);
-      requireLocalOrigin(request);
-      await requireDataAccess('desktopDataEnabled');
-      return serveSessionAsset(response, new URLSearchParams(queryAt === -1 ? '' : rawUrl.slice(queryAt + 1)));
-    }
-    if (path === '/api/delivery-preview') {
-      requireMethod(method, ['POST']);
-      const origin = requireLocalOrigin(request);
-      await requireDataAccess('desktopDataEnabled');
-      const body = await readJsonBody(request, 16 * 1024);
-      const params = new URLSearchParams();
-      for (const field of ['session', 'node', 'file']) {
-        if (typeof body?.asset?.[field] === 'string') params.set(field, body.asset[field]);
-      }
-      const { format, name } = await resolveSessionAsset(params);
-      const token = randomBytes(24).toString('base64url');
-      const title = typeof body?.title === 'string' ? body.title.trim().slice(0, 300) : '';
-      const theme = body?.theme === 'dark' || body?.theme === 'light' ? body.theme : '';
-      const language = typeof body?.language === 'string' && /^zh\b/iu.test(body.language) ? 'zh-Hans' : 'en';
-      if (previews.size >= MAX_PREVIEWS) previews.delete(previews.keys().next().value);
-      previews.set(token, { params, title: title || name, kind: format.kind, theme, language, expires: Date.now() + PREVIEW_LIFETIME });
-      try {
-        await launchPreview({ url: `${origin}/preview/${token}`, bounds: previewWindowBounds(body?.area) });
-      } catch {
-        previews.delete(token);
-        throw new HttpError(503, 'preview_window_unavailable', 'preview window unavailable');
-      }
-      return sendJson(response, 200, { opened: true });
-    }
-    if (path.startsWith('/preview/')) {
-      requireMethod(method, ['GET']);
-      const route = /^\/preview\/([\w-]{32})(?:\/(info|content))?$/u.exec(path);
-      const preview = route && previews.get(route[1]);
-      if (!preview || preview.expires <= Date.now()) throw notFound();
-      await requireDataAccess('desktopDataEnabled');
-      if (!route[2]) {
-        const html = await readFile(join(clientRoot, 'delivery-preview.html'));
-        response.writeHead(200, {
-          'content-type': 'text/html; charset=utf-8',
-          'cache-control': 'no-store',
-          'x-content-type-options': 'nosniff',
-          'referrer-policy': 'no-referrer',
-          'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
-        });
-        response.end(html);
-        return;
-      }
-      requireLocalOrigin(request);
-      if (route[2] === 'content') return serveSessionAsset(response, preview.params);
-      return sendJson(response, 200, { title: preview.title, kind: preview.kind, theme: preview.theme, language: preview.language });
-    }
-    if (path === '/api/completions' || path === '/api/desktop-catalog') {
+    if (path === '/api/completions') {
       if ((request.headers['sec-fetch-site'] && request.headers['sec-fetch-site'] !== 'same-origin') ||
           (request.headers.origin && request.headers.origin !== `http://${request.headers.host}`)) {
         throw new HttpError(403, 'origin_not_allowed', 'cross-origin access not allowed');
-      }
-      if (path === '/api/desktop-catalog') {
-        requireMethod(method, ['GET']);
-        await requireDataAccess('desktopDataEnabled');
-        const catalog = await readDesktopCatalog();
-        if (!catalog) throw new HttpError(503, 'desktop_catalog_unavailable', 'desktop catalog unavailable');
-        return sendJson(response, 200, catalog);
       }
       requireMethod(method, ['GET', 'POST']);
       if (method === 'GET') return sendJson(response, 200, { records: await completions.get() });
@@ -195,13 +127,12 @@ export async function start(context, { launchPreview = createPreviewLauncher(con
       const condition = request.headers['if-none-match'];
       if (condition !== undefined && condition !== '*') throw new HttpError(400, 'invalid_preferences_condition', 'only If-None-Match: * is supported');
       const patch = await readJsonBody(request, 16 * 1024);
-      if (patch && (Object.hasOwn(patch, 'desktopDataEnabled') || Object.hasOwn(patch, 'quotaEnabled'))) requireLocalOrigin(request);
+      if (patch && Object.hasOwn(patch, 'quotaEnabled')) requireLocalOrigin(request);
       const result = await preferences.patch(patch, { onlyIfUnpersisted: condition === '*' });
       if (patch.quotaEnabled === false) {
         quota?.dispose();
         quota = undefined;
       }
-      if (patch.desktopDataEnabled === false) previews.clear();
       return sendJson(response, 200, result);
     }
     if (path === '/api/desktop-drag') {
@@ -380,48 +311,6 @@ function requireLocalOrigin(request) {
       (request.headers.origin && request.headers.origin !== origin)) {
     throw new HttpError(403, 'origin_not_allowed', 'cross-origin access not allowed');
   }
-  return origin;
-}
-
-/** @param {unknown} path @returns {path is string} */
-function isLocalAbsolutePath(path) {
-  if (typeof path !== 'string' || !isAbsolute(path)) return false;
-  return process.platform === 'win32' ? /^[a-z]:[/\\][^:\0]*$/iu.test(path) : !path.startsWith('//') && !path.includes('\0');
-}
-
-/** @param {URLSearchParams} params */
-async function resolveSessionAsset(params) {
-  const id = params.get('session') || '';
-  const node = params.get('node') || '';
-  const path = params.get('file') || '';
-  if (!/^[\w.:-]{1,128}$/u.test(id) || (node ? path || !/^[\w-]{1,128}$/u.test(node) : path.length > 2048 || !isLocalAbsolutePath(path))) throw notFound();
-  // Only the indexed delivery supplies the file path and its permitted workspace.
-  const asset = await readDesktopAsset(id, { nodeId: node, path });
-  if (!asset || !isLocalAbsolutePath(asset.path) || !isLocalAbsolutePath(asset.workspace)) throw notFound();
-  const format = deliveryFormat(asset.path);
-  if (!format || (node && format.kind !== 'image')) throw notFound();
-  const [file, workspace] = await Promise.all([realpath(asset.path), realpath(asset.workspace)]).catch(() => []);
-  if (!file || !workspace || !isLocalAbsolutePath(file) || !isLocalAbsolutePath(workspace)) throw notFound();
-  const child = relative(workspace, file);
-  if (!child || child === '..' || child.startsWith('..' + sep) || isAbsolute(child)) throw notFound();
-  return { file, format, name: asset.path.split(/[/\\]/u).at(-1) };
-}
-
-/** @param {Res} response @param {URLSearchParams} params */
-async function serveSessionAsset(response, params) {
-  const { file, format } = await resolveSessionAsset(params);
-  return sendFile(response, file, format.mime, format.kind);
-}
-
-/** @param {import('node:fs/promises').FileHandle} file @param {string} type */
-async function hasRasterSignature(file, type) {
-  const head = Buffer.alloc(12);
-  const { bytesRead } = await file.read(head, 0, head.length, 0);
-  if (bytesRead < head.length) return false;
-  if (type === 'image/jpeg') return head.subarray(0, 3).toString('hex') === 'ffd8ff';
-  if (type === 'image/png') return head.subarray(0, 8).toString('hex') === '89504e470d0a1a0a';
-  if (type === 'image/gif') return /^GIF8[79]a$/u.test(head.toString('ascii', 0, 6));
-  return head.toString('ascii', 0, 4) === 'RIFF' && head.toString('ascii', 8, 12) === 'WEBP';
 }
 
 /** @param {unknown} error */
@@ -451,8 +340,8 @@ function sendError(response, status, code, message, headers) {
   sendJson(response, status, { error: code, message }, headers);
 }
 
-/** @param {Res} response @param {string} path @param {string} contentType @param {string} [preview] */
-async function sendFile(response, path, contentType, preview) {
+/** @param {Res} response @param {string} path @param {string} contentType */
+async function sendFile(response, path, contentType) {
   let handle;
   try {
     handle = await open(path, 'r');
@@ -462,14 +351,11 @@ async function sendFile(response, path, contentType, preview) {
   try {
     const st = await handle.stat();
     if (!st.isFile()) throw notFound();
-    if (preview === 'image' && (st.size > IMAGE_LIMIT || !await hasRasterSignature(handle, contentType))) throw notFound();
-    if (preview && preview !== 'image' && st.size > TEXT_PREVIEW_LIMIT) throw notFound();
     response.writeHead(200, {
       'content-type': contentType,
       'content-length': String(st.size),
-      'cache-control': preview ? 'private, no-store' : 'no-cache',
+      'cache-control': 'no-cache',
       'x-content-type-options': 'nosniff',
-      ...(preview ? { 'cross-origin-resource-policy': 'same-origin' } : {}),
     });
     const stream = handle.createReadStream({ autoClose: false });
     try {

@@ -4,7 +4,6 @@
 // createTextNode, so model output can never inject markup.
 import { parseMarkdown } from './vendor/markdown.mjs';
 import { t } from './i18n.mjs';
-import { deliveryFormat } from './delivery-formats.mjs';
 
 // A reply is at most a few thousand characters in practice. Keep a ceiling so one
 // pathological response cannot stall the page, and bound the parse cache.
@@ -132,9 +131,8 @@ function deliveryItems(value) {
     const path = fields.get('src') || '';
     const name = path.split(/[/\\]/u).at(-1) || '';
     const caption = (fields.get('caption') || '').trim();
-    const nodeId = fields.get('node_id') || '';
-    const kind = deliveryFormat(path)?.kind || (fields.get('type')?.toLowerCase() === 'image' && nodeId ? 'image' : '');
-    items.push({ path, name, caption, nodeId, kind });
+    const image = fields.get('type')?.toLowerCase() === 'image' || /\.(?:png|jpe?g|webp|gif|svg)$/iu.test(path);
+    items.push({ name, caption, image });
   }
   return items;
 }
@@ -143,45 +141,19 @@ function imageLabel(caption) {
   return t('markdown.image', { alt: caption ? t('markdown.imageAlt', { alt: caption }) : '' });
 }
 
-function renderDeliveries(doc, items, { sessionId, onOpenDelivery }) {
+// Deliverables live in the Host workspace. The pet never fetches or serves them;
+// a card opens the conversation in the Host, where the deliverable is shown.
+function renderDeliveries(doc, items, { sessionId, onOpenSession } = {}) {
   const group = doc.createElement('div');
   group.className = 'md-delivery';
-  for (const { nodeId, name, path, caption, kind } of items) {
-    const title = caption || name || (kind === 'image' ? imageLabel('') : t('delivery.file'));
-    const params = new URLSearchParams({ session: sessionId || '' });
-    if (kind === 'image' && /^[\w-]{1,128}$/u.test(nodeId)) params.set('node', nodeId);
-    else if (path) params.set('file', path);
-    const url = '/api/session-asset?' + params;
-    const previewable = Boolean(kind && sessionId && onOpenDelivery && (params.has('node') || params.has('file')));
-    const open = () => onOpenDelivery({ asset: Object.fromEntries(params), title });
-    if (kind === 'image' && previewable) {
-      const figure = doc.createElement('figure');
-      const label = doc.createElement('figcaption');
-      label.textContent = title;
-      const button = doc.createElement('button');
-      button.type = 'button';
-      button.className = 'md-delivery-thumbnail';
-      button.setAttribute('aria-label', t('delivery.openImage', { title }));
-      button.addEventListener('click', open);
-      const image = doc.createElement('img');
-      image.alt = title;
-      image.loading = 'lazy';
-      image.decoding = 'async';
-      image.addEventListener('error', () => {
-        button.remove();
-        label.append(doc.createTextNode(` · ${t('markdown.imageUnavailable')}`));
-      }, { once: true });
-      image.src = url;
-      button.append(image);
-      figure.append(button, label);
-      group.append(figure);
-      continue;
-    }
-    const file = doc.createElement(previewable ? 'button' : 'div');
+  const clickable = Boolean(sessionId && typeof onOpenSession === 'function');
+  for (const { name, caption, image } of items) {
+    const title = caption || name || (image ? imageLabel('') : t('delivery.file'));
+    const file = doc.createElement(clickable ? 'button' : 'div');
     file.className = 'md-delivery-file';
-    if (previewable) {
+    if (clickable) {
       file.type = 'button';
-      file.addEventListener('click', open);
+      file.addEventListener('click', () => onOpenSession());
     }
     const label = doc.createElement('span');
     label.textContent = title;
@@ -351,7 +323,8 @@ function appendBlocks(doc, parent, children, { tight = false, context } = {}) {
  */
 export function renderMarkdown(target, text, context = {}) {
   const source = typeof text === 'string' ? text : '';
-  const key = `${context.sessionId || ''}:${sourceKey(source)}`;
+  // Whether deliverable cards are clickable is part of the rendered DOM.
+  const key = `${context.sessionId || ''}:${typeof context.onOpenSession === 'function' ? 'open' : ''}:${sourceKey(source)}`;
   if (target.dataset.mdSource === key) return false;
   const doc = target.ownerDocument;
   const fragment = doc.createDocumentFragment();
@@ -412,7 +385,7 @@ function blockText(node, depth = 0) {
       return '—';
     case 'html': {
       const items = deliveryItems(node.value);
-      return items.length ? items.map(({ kind, caption, name }) => kind === 'image'
+      return items.length ? items.map(({ image, caption, name }) => image
         ? imageLabel(caption || name) : caption || name || t('delivery.file')).join(' · ') : typeof node.value === 'string' ? node.value : '';
     }
     case 'list': {
