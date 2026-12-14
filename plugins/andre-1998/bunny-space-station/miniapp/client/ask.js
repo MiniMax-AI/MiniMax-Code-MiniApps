@@ -28,6 +28,8 @@ const ERROR_TEXT = {
   SESSION_NOT_FOUND: '那个会话已经不在了',
   TEXT_TOO_LARGE: '这段话太长了',
   INLINE_MODE: '内联模式下用不了这个动作',
+  TURN_FAILED: '这一轮 Agent 没跑成（常见原因是模型限流或额度用完了）',
+  USAGE_LIMIT: '模型这会儿被限流了，过一会儿再试',
 };
 
 /**
@@ -42,6 +44,10 @@ export function describeHostError(error) {
   const code = error.code ? String(error.code) : '';
   if (code && ERROR_TEXT[code]) return ERROR_TEXT[code];
   const message = error.message ? String(error.message) : '';
+  // 宿主只给一句英文兜底（如 "The Agent turn failed."）时，配一句人话一起说，
+  // 别让人对着一句英文猜发生了什么。
+  if (message && /the agent turn failed/i.test(message)) return ERROR_TEXT.TURN_FAILED;
+  if (message && /usage.?limit|rate.?limit|429/i.test(message)) return ERROR_TEXT.USAGE_LIMIT;
   return message || '宿主拒绝了这次操作';
 }
 
@@ -215,7 +221,7 @@ export async function askBunny(text, options) {
     return { mode: 'failed', error: composerError };
   }
   if (route === 'agent') {
-    return runAgent(agent, source, { toast, onDone, title: opts.title || 'Bunny 正在处理' });
+    return runAgent(agent, source, { toast, copy, onDone, title: opts.title || 'Bunny 正在处理' });
   }
   // 最后一条路：把话摆出来，让人自己复制。
   showCopyCard(source, composerError ? describeHostError(composerError) : '宿主没有把对话接上', copy);
@@ -241,11 +247,23 @@ export function showCopyCard(text, reason, copy) {
 async function runAgent(agent, text, options) {
   const opts = options || {};
   const toast = typeof opts.toast === 'function' ? opts.toast : null;
+  const copy = typeof opts.copy === 'function' ? opts.copy : null;
   const onDone = typeof opts.onDone === 'function' ? opts.onDone : null;
   const title = opts.title || 'Bunny 正在处理';
   // 状态、回复、按钮都在这一个对象里：每次重画都从它渲染，
   // 免得后到的文本把「允许这一次」按钮冲掉。
   const view = { status: '已经把这句交给 Bunny，他正在处理…', reply: '', actions: [], onAction: null };
+
+  /**
+   * Agent 这条路走不通（模型限流、会话起不来、轮次失败）时，不能把人晾在这儿：
+   * 立刻退到下一条路 —— 把话摆出来，让人自己发。面板的承诺是「总能送到」，
+   * 不是「总能自己送到」。
+   */
+  const fallBackToCopy = (reason, error) => {
+    showCopyCard(text, `Bunny 没跑成：${reason}`, copy);
+    if (toast) toast('Bunny 没跑成，这句话已经摆出来了，复制到任意对话里发');
+    return { mode: 'copy', error: error || null, reason };
+  };
 
   const paint = () => {
     const body = [
@@ -307,12 +325,8 @@ async function runAgent(agent, text, options) {
       return { mode: 'agent', status: 'pending_question', sessionId: result.sessionId };
     }
     if (result && result.status === 'error') {
-      view.status = 'Bunny 没跑成：' + (result.error && result.error.message ? result.error.message : '未知错误');
-      view.reply = '';
-      view.actions = [{ label: '知道了', value: 'ok' }];
-      paint();
-      if (toast) toast(view.status);
-      return { mode: 'failed', error: result.error || null };
+      const reason = result.error && result.error.message ? result.error.message : '未知错误';
+      return fallBackToCopy(reason, result.error || null);
     }
     view.status = 'Bunny 处理完了：';
     view.reply = (result && result.text) || view.reply;
@@ -323,13 +337,6 @@ async function runAgent(agent, text, options) {
     if (onDone) onDone(result);
     return { mode: 'agent', status: (result && result.status) || 'done', sessionId: result && result.sessionId, text: view.reply };
   } catch (error) {
-    const reason = describeHostError(error);
-    view.status = '没跑成：' + reason;
-    view.reply = '';
-    view.actions = [{ label: '知道了', value: 'ok' }];
-    view.onAction = null;
-    paint();
-    if (toast) toast('没跑成：' + reason);
-    return { mode: 'failed', error: error || null };
+    return fallBackToCopy(describeHostError(error), error);
   }
 }

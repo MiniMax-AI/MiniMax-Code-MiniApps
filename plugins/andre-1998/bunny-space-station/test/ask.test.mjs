@@ -17,6 +17,16 @@ test('错误码翻译：认得的码给人话，认不出的也不把码甩出�
   assert.equal(/^[A-Z_]+$/.test(unknown), false, '不能把大写错误码当人话弹出去');
 });
 
+test('错误码翻译：宿主那句英文兜底要翻成人话', () => {
+  // 真实遇到的一次：模型 429，宿主只回 "The Agent turn failed."
+  const turn = describeHostError({ code: 'TURN_FAILED', message: 'The Agent turn failed.' });
+  assert.ok(turn.includes('没跑成'), '要说清楚这一轮没跑成，实际：' + turn);
+  assert.equal(/The Agent turn failed/i.test(turn), false, '别把英文兜底原样甩给人');
+  assert.ok(describeHostError({ message: 'error: rate_limit_error usage_limit' }).includes('限流'));
+  assert.ok(describeHostError({ message: 'HTTP 429' }).includes('限流'));
+});
+
+
 test('错误码翻译：什么都没有也要有一句人话', () => {
   assert.equal(describeHostError(null), '宿主拒绝了这次操作');
   assert.equal(describeHostError({}), '宿主拒绝了这次操作');
