@@ -44,8 +44,9 @@ without it.
   Agent, page rendered.
 - Client acceptance exercised: all five views render; a note written on shot 11 reached the Node
   service, survived a page reload and was deleted again; a checklist item was toggled and
-  persisted; one AI live-polish run on shot 11 returned a full report; the console and the
-  network log stayed free of errors.
+  persisted; AI live polishing was run at all three scopes (one shot, one scene, the whole film)
+  and returned full reports; the dark theme was rendered and checked for contrast; the copy
+  button wrote the prompt to the clipboard; the console and the network log stayed free of errors.
 
 ## Data & access
 
