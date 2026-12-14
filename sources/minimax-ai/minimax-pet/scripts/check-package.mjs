@@ -15,9 +15,13 @@ async function inventory(directory, relative = '', files = new Map()) {
   return files;
 }
 
-/** Compare every packaged file, including code, binary assets, metadata and licenses. */
-export async function comparePackages(built, published) {
+/**
+ * Compare every packaged file, including code, binary assets, metadata and licenses.
+ * `repositoryFiles` names published-only files owned by the hosting repository, never by the package.
+ */
+export async function comparePackages(built, published, { repositoryFiles = [] } = {}) {
   const [expected, actual] = await Promise.all([inventory(built), inventory(published)]);
+  for (const path of repositoryFiles) actual.delete(path);
   const differences = [];
   for (const path of [...new Set([...expected.keys(), ...actual.keys()])].sort()) {
     if (!expected.has(path)) differences.push(`Unexpected published file: ${path}`);
@@ -30,11 +34,16 @@ export async function comparePackages(built, published) {
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const root = fileURLToPath(new URL('..', import.meta.url));
   const built = resolve(process.argv[2] ?? join(root, 'dist/package'));
+  // The MiniApps repository requires its bilingual listing (catalog.json) beside the package; explicit targets stay exact.
   const published = resolve(process.argv[3] ?? join(root, '../../../plugins/minimax-ai/minimax-pet'));
-  const result = await comparePackages(built, published);
+  const repositoryFiles = process.argv[3] ? [] : ['catalog.json'];
+  const result = await comparePackages(built, published, { repositoryFiles });
   if (result.differences.length) {
     console.error(`Desktop pet package does not match a fresh source build:\n${result.differences.join('\n')}`);
     console.error('Rebuild/package sources/minimax-ai/minimax-pet and synchronize dist/package to plugins/minimax-ai/minimax-pet.');
     process.exitCode = 1;
-  } else console.log(`Desktop pet package matches the source build: ${result.files} files, exact bytes, no exclusions.`);
+  } else {
+    const scope = repositoryFiles.length ? `only repository metadata (${repositoryFiles.join(', ')}) ignored` : 'no exclusions';
+    console.log(`Desktop pet package matches the source build: ${result.files} files, exact bytes, ${scope}.`);
+  }
 }

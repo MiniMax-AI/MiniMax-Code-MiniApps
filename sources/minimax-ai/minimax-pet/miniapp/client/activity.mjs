@@ -17,8 +17,9 @@ const idOf = (value) => typeof value === 'string' && value.length > 0 && value.l
 /**
  * Public session API (`window.miniapp.session`) with the 3.1.6 `window.mcode.miniapp.agent`
  * fallback. Both expose the same sessions/session/observe/cancel shape to the activity source.
+ * Defaults to the page's Host bridges; tests inject their own.
  */
-export function createSessionAgentAdapter({ miniapp, legacyMiniapp } = {}) {
+export function createSessionAgentAdapter({ miniapp = globalThis.miniapp, legacyMiniapp = globalThis.mcode?.miniapp } = {}) {
   if (typeof miniapp?.session?.list !== 'function') return legacyMiniapp?.agent ?? null;
   return {
     sessions: () => miniapp.session.list(),

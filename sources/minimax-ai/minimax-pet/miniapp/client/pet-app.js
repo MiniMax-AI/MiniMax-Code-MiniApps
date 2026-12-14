@@ -90,7 +90,7 @@ const params = new URLSearchParams(location.search);
 const modernHost = window.miniapp ?? null;
 const host = window.mcode?.miniapp ?? null;
 const win = modernHost?.window ?? host?.window ?? null;
-const agent = createSessionAgentAdapter({ miniapp: modernHost, legacyMiniapp: host });
+const agent = createSessionAgentAdapter();
 // Both expose append(text): the 3.1.20 composer and the 3.1.6 message bridge.
 const hostMessage = modernHost?.host?.composer ?? host?.message ?? null;
 const hostNavigation = modernHost?.host?.navigation ?? host?.host?.navigation ?? null;
