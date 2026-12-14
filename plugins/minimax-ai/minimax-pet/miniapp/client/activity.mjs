@@ -58,6 +58,12 @@ export function createActivitySource({ agent, onChange, onSettled, refreshCatalo
   // The newest Host timestamp seen per session. It outlives a reconnect, which forgets every
   // observed turn, so a completion can still tell a Host record of its own turn from an older one.
   const knownHostUpdatedAtMs = new Map();
+  // The Host time seen before each session's current turn started, and a causal clock of finished
+  // turns, so a completion and a detail read can tell whether they predate a finish. Both outlive
+  // reconnects too.
+  const preTurnHostUpdatedAtMs = new Map();
+  const settledClockBySession = new Map();
+  let causalClock = 0;
   const noteHostUpdatedAtMs = (id, updatedAtMs) => knownHostUpdatedAtMs.set(id, Math.max(knownHostUpdatedAtMs.get(id) ?? 0, updatedAtMs));
   const removedAt = new Map();
   let snapshotIds = new Set();
@@ -119,7 +125,7 @@ export function createActivitySource({ agent, onChange, onSettled, refreshCatalo
     if (!current(epoch)) return;
     advanceGeneration();
     cancelObserver();
-    if (isPermissionError(error)) knownHostUpdatedAtMs.clear();
+    if (isPermissionError(error)) { knownHostUpdatedAtMs.clear(); preTurnHostUpdatedAtMs.clear(); settledClockBySession.clear(); }
     clear(isPermissionError(error) ? 'not_permitted' : 'unavailable', codeOf(error));
   }
   function removeRow(id) { rows.delete(id); activity.delete(id); }
@@ -145,6 +151,7 @@ export function createActivitySource({ agent, onChange, onSettled, refreshCatalo
     // The read is only as new as the activity seen when it started.
     const { turnId: observedTurnId, revision: activityRevision } = meta(id);
     try {
+      const requestClock = causalClock;
       const raw = await agent.session(id);
       if (!current(epoch) || ticket !== detailSequence || state.selectedSessionId !== id) return;
       if (!raw) throw Object.assign(new Error('session_not_found'), { code: 'session_not_found' });
@@ -154,7 +161,8 @@ export function createActivitySource({ agent, onChange, onSettled, refreshCatalo
       if (!row) return;
       // Activity changed during the read: its answer may predate that change, so read again.
       const value = meta(id);
-      if (value.revision !== activityRevision) { void readDetail(epoch); return; }
+      // A finish arrived during the read, even across a reconnect: its answer may predate it.
+      if (value.revision !== activityRevision || requestClock < (settledClockBySession.get(id) ?? 0)) { void readDetail(epoch); return; }
       value.minHostUpdatedAtMs = Math.max(value.minHostUpdatedAtMs, detail.updatedAtMs);
       noteHostUpdatedAtMs(id, detail.updatedAtMs);
       emit({ detail: { ...detail, hostStatus: detail.status, hostUpdatedAtMs: detail.updatedAtMs, minHostUpdatedAtMs: value.minHostUpdatedAtMs, observedTurnId, activityRevision,
@@ -200,7 +208,13 @@ export function createActivitySource({ agent, onChange, onSettled, refreshCatalo
     }
     const status = outcome === 'finished' ? 'idle' : outcome;
     rows.set(event.sessionId, { ...previous, sessionId: event.sessionId, title: typeof event.title === 'string' && event.title ? event.title.slice(0, 1000) : previous?.title || t('desk.untitled'), status, updatedAtMs: now(), liveCompleted: outcome === 'finished' });
-    if (event.type === 'turn.finished') onSettled?.(event);
+    if (event.type === 'turn.started') preTurnHostUpdatedAtMs.set(event.sessionId, knownHostUpdatedAtMs.get(event.sessionId) ?? null);
+    if (event.type === 'turn.finished') {
+      settledClockBySession.set(event.sessionId, ++causalClock);
+      onSettled?.(event);
+      // A later finish whose start was missed while disconnected has no known baseline.
+      preTurnHostUpdatedAtMs.delete(event.sessionId);
+    }
     // The selected reply belongs to the previous turn; a new turn starts without it.
     emit(event.type === 'turn.started' && state.selectedSessionId === event.sessionId ? { detail: null } : {});
     if (event.type === 'turn.started' && !allowSession(event.sessionId) && refreshCatalog && !catalogRefresh) {
@@ -344,7 +358,9 @@ export function createActivitySource({ agent, onChange, onSettled, refreshCatalo
       if (started && enabled) void refresh();
     },
     refresh,
-    lastHostUpdatedAtMs: (id) => knownHostUpdatedAtMs.get(id) ?? null,
+    preTurnHostUpdatedAtMs: (id) => preTurnHostUpdatedAtMs.get(id) ?? null,
+    clock: () => causalClock,
+    settledClock: (id) => settledClockBySession.get(id) ?? 0,
     /** A read the page made directly was refused: drop everything now, before any refresh answers. */
     revoke(error = { code: 'permission_denied' }) { if (!disposed) fail(error, generation); },
     selectSession(id) {
@@ -375,6 +391,6 @@ export function createActivitySource({ agent, onChange, onSettled, refreshCatalo
         if (reread) void readDetail();
       }
     },
-    dispose() { if (disposed) return; disposed = true; advanceGeneration(); detailSequence++; clearInterval(timer); cancelObserver(); rows.clear(); activity.clear(); removedAt.clear(); snapshotIds.clear(); knownHostUpdatedAtMs.clear(); },
+    dispose() { if (disposed) return; disposed = true; advanceGeneration(); detailSequence++; clearInterval(timer); cancelObserver(); rows.clear(); activity.clear(); removedAt.clear(); snapshotIds.clear(); knownHostUpdatedAtMs.clear(); preTurnHostUpdatedAtMs.clear(); settledClockBySession.clear(); },
   };
 }

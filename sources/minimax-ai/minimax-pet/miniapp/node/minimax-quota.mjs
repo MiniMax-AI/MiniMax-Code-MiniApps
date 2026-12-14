@@ -48,7 +48,6 @@ async function findAuth(root) {
           const region = regionOf(profile.region) ?? regionOf(item?.region) ?? regionOf(state?.region)
             ?? segments.map(regionOf).find(Boolean) ?? 'cn';
           candidates.push({ token, region, active: Boolean(activeToken) && token === activeToken, prod: segments.includes('prod'), mtimeMs });
-          break;
         }
       } catch { /* A profile may be replaced during an account change. */ }
     }
@@ -89,7 +88,7 @@ export function quotaWindows(payload) {
 }
 
 export function createMiniMaxQuota({ fetch: request = globalThis.fetch, readToken = readAccountToken } = {}) {
-  let cache, pending;
+  let cache;
   const controller = new AbortController();
   async function fetchQuota({ token, region }) {
     try {
@@ -126,28 +125,33 @@ export function createMiniMaxQuota({ fetch: request = globalThis.fetch, readToke
       return { status: 'error', windows: [] };
     }
   }
-  async function read() {
-    let account;
+  async function readAccount() {
     try {
       const raw = await readToken();
       // A plain token is a domestic account, as before regions were read.
-      account = typeof raw === 'string' ? { token: tokenText(raw), region: 'cn' } : { token: tokenText(raw?.token), region: regionOf(raw?.region) ?? 'cn' };
-    } catch { account = { token: '', region: 'cn' }; }
+      return typeof raw === 'string' ? { token: tokenText(raw), region: 'cn' } : { token: tokenText(raw?.token), region: regionOf(raw?.region) ?? 'cn' };
+    } catch { return { token: '', region: 'cn' }; }
+  }
+  // Cached quota and an in-flight request each belong to one account: a switch of account or
+  // region never receives another account's answer.
+  const pending = new Map();
+  async function get() {
+    const account = await readAccount();
     controller.signal.throwIfAborted();
-    // Cached quota belongs to one account: a switch of account or region reads again.
-    const key = account.token ? `${account.region}:${md5(account.token)}` : '';
+    const key = account.token ? `${account.region}:${md5(account.token)}` : 'signedOut';
     if (cache?.key === key && cache.until > Date.now()) return cache.value;
-    let value = await fetchQuota(account);
-    if (value.status === 'error' && cache?.key === key && cache.value.windows.length) value = { ...cache.value, stale: true };
-    cache = { key, value, until: Date.now() + (value.status === 'error' || value.stale ? 12_000 : 55_000) };
-    return value;
+    if (!pending.has(key)) {
+      pending.set(key, fetchQuota(account).then((fetched) => {
+        const value = fetched.status === 'error' && cache?.key === key && cache.value.windows.length ? { ...cache.value, stale: true } : fetched;
+        cache = { key, value, until: Date.now() + (value.status === 'error' || value.stale ? 12_000 : 55_000) };
+        return value;
+      }).finally(() => { pending.delete(key); }));
+    }
+    return pending.get(key);
   }
 
   return {
-    get() {
-      pending ??= read().catch(() => ({ status: 'error', windows: [] })).finally(() => { pending = undefined; });
-      return pending;
-    },
+    get: () => get().catch(() => ({ status: 'error', windows: [] })),
     dispose() { controller.abort(); },
   };
 }

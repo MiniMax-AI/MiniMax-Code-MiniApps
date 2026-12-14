@@ -5,7 +5,8 @@ import test from 'node:test';
 import vm from 'node:vm';
 import * as activity from '../miniapp/client/activity.mjs';
 import {
-  activeUnreadCompletion, buildBellTasks, buildTaskPreviewState, deriveSessionProjects, expandedNoticeColumns, mergeCompactTaskLists,
+  activeUnreadCompletion, buildBellTasks, buildTaskPreviewState, deriveSessionProjects, expandedNoticeColumns, hostConfirmsCompletion,
+  mergeCompactTaskLists,
 } from '../miniapp/client/compact-task-state.mjs';
 import { createCompactPetView } from '../miniapp/client/compact-pet-view.mjs';
 import { createLiveProgress } from '../miniapp/client/live-progress.mjs';
@@ -250,7 +251,7 @@ const previewWiring = (() => {
   return petApp.slice(start, end);
 })();
 const panelRead = (() => {
-  const start = petApp.indexOf('/** A Host detail confirms an unread completion'), end = petApp.indexOf('function initWorkbench()', start);
+  const start = petApp.indexOf('function markPanelDetailRead('), end = petApp.indexOf('function initWorkbench()', start);
   assert.ok(start >= 0 && end > start, 'missing panel read wiring');
   return petApp.slice(start, end);
 })();
@@ -283,9 +284,10 @@ async function wiring(t, { sessions = [], records = [], session }) {
     detailLoading: false, detailError: null, detailErrorSessionId: null, workbenchOpen: true, originSession: null };
   const context = vm.createContext({ app, agent, notificationTask: null, bellView: '', notificationPreviews: null,
     reminders: { getState: () => ({ items: [], mutedIds: [...muted] }), dismiss: (id) => dismissed.push(id) }, completionSequence: 0,
+    narrowPanel: { matches: false },
     callBridge: (run) => { try { return Promise.resolve(run()); } catch (error) { return Promise.reject(error); } },
     errCode: (error) => error?.code || error?.message || 'unknown_error',
-    mergeCompactTaskLists, deriveSessionProjects, buildTaskPreviewState, activeUnreadCompletion,
+    mergeCompactTaskLists, deriveSessionProjects, buildTaskPreviewState, activeUnreadCompletion, hostConfirmsCompletion,
     isPermissionError: activity.isPermissionError, normalizeSession });
   vm.runInContext(`${previewWiring}
 ${panelRead}
@@ -435,7 +437,7 @@ domTest('C2: a stale Host read after turn B finishes never shows turn A or marks
     assert.equal(h.text().includes('Reply A'), false, `${cached || 'empty'}: turn A reply hidden`);
     if (cached) assert.equal(h.text(), cached);
     assert.deepEqual(await h.viewed(), [], `${cached || 'empty'}: turn B is not read on a stale Host answer`);
-    reply = { status: 'idle', updatedAtMs: 105, lastAssistantText: 'Short B full text' };
+    reply = { status: 'idle', updatedAtMs: 105, lastAssistantText: cached || 'Short B full text' };
     listedAt = 105;
     await h.context.activitySource.refresh(); await flush(); h.show();
     assert.equal(h.text(), cached || 'Short B full text', 'a complete cached reply is never replaced');
@@ -483,7 +485,7 @@ domTest('C2: after a reconnect, a stale Host list and read never show turn A or 
     assert.equal(h.text().includes('Reply A'), false, `${label}: turn A reply hidden`);
     if (cached) assert.equal(h.text(), cached);
     assert.deepEqual(await h.viewed(), [], `${label}: turn B is not read on a stale Host answer`);
-    reply = { status: 'idle', updatedAtMs: 105, lastAssistantText: 'Short B full text' };
+    reply = { status: 'idle', updatedAtMs: 105, lastAssistantText: cached || 'Short B full text' };
     listedAt = 105;
     await h.context.activitySource.refresh(); await flush(); h.show();
     assert.equal(h.text(), cached || 'Short B full text');
@@ -493,7 +495,7 @@ domTest('C2: after a reconnect, a stale Host list and read never show turn A or 
 
 test('a truncated cached reply upgrades only to a newer Host reply it is the start of', () => {
   const full = 'y'.repeat(8000);
-  const saved = { ...staleA('a'), turnId: 'turn-b', text: full.slice(0, 6000), truncated: true, afterHostUpdatedAtMs: 100 };
+  const saved = { ...staleA('a'), turnId: 'turn-b', text: full.slice(0, 6000), truncated: true, exactPrefix: true, afterHostUpdatedAtMs: 100 };
   const sessions = [row('a', 'idle', { observedTurnId: 'turn-b', liveCompleted: true, updatedAtMs: 100 })];
   const read = (patch) => preview({ task: { sessionId: 'a', completion: saved }, sessions, selectedSessionId: 'a',
     appDetail: { sessionId: 'a', status: 'idle', hostStatus: 'idle', observedTurnId: 'turn-b', ...patch } });
@@ -503,9 +505,11 @@ test('a truncated cached reply upgrades only to a newer Host reply it is the sta
   assert.deepEqual([other.detail.lastAssistantText === saved.text, other.readable], [true, false], 'another reply is not this turn');
   const stale = read({ updatedAtMs: 100, lastAssistantText: full });
   assert.deepEqual([stale.detail.lastAssistantText === saved.text, stale.readable], [true, false], 'not newer than the turn before it');
-  const complete = preview({ task: { sessionId: 'a', completion: { ...saved, text: 'Short B', truncated: false } }, sessions, selectedSessionId: 'a',
-    appDetail: { sessionId: 'a', status: 'idle', hostStatus: 'idle', observedTurnId: 'turn-b', updatedAtMs: 105, lastAssistantText: 'Short B and more' } });
-  assert.deepEqual([complete.detail.lastAssistantText, complete.readable], ['Short B', true]);
+  const exact = (reply) => preview({ task: { sessionId: 'a', completion: { ...saved, text: 'Short B', truncated: false } }, sessions, selectedSessionId: 'a',
+    appDetail: { sessionId: 'a', status: 'idle', hostStatus: 'idle', observedTurnId: 'turn-b', updatedAtMs: 105, lastAssistantText: reply } });
+  assert.deepEqual([exact('Short B and more').detail.lastAssistantText, exact('Short B and more').readable], ['Short B', false],
+    'a whole cached reply is confirmed only by the same Host reply');
+  assert.deepEqual([exact('Short B').detail.lastAssistantText, exact('Short B').readable], ['Short B', true]);
 });
 
 test('an upper-case SESSION_NOT_FOUND drops the cached reply like the lower-case code', () => {
@@ -547,4 +551,59 @@ domTest('the panel reads an unread completion only from a Host detail newer than
   assert.deepEqual([await h.viewed(), h.dismissed], [[], []]);
   h.api.markPanelDetailRead(session, { sessionId: 'a', status: 'idle', updatedAtMs: 1001, lastAssistantText: 'Reply B' });
   assert.deepEqual([await h.viewed(), h.dismissed], [[{ action: 'view', sessionId: 'a', turnId: 'turn-B' }], ['a']]);
+});
+
+domTest('the Host time of a completion is taken when its turn starts, not when the finish arrives', async (t) => {
+  let reply = { status: 'idle', updatedAtMs: 1000, lastAssistantText: 'Reply A' };
+  let listedAt = 1000;
+  const h = await wiring(t, { session: async (id) => ({ ...listed(id), ...reply }) });
+  h.setList(async () => ({ sessions: [{ ...listed('a'), updatedAtMs: listedAt }] }));
+  await h.context.activitySource.refresh(); await flush();
+  h.emit({ type: 'turn.started', sessionId: 'a', turnId: 'turn-B' });
+  // The Host finishes turn B and a poll sees it before the observer delivers turn.finished.
+  reply = { status: 'idle', updatedAtMs: 1100, lastAssistantText: 'Reply B' };
+  listedAt = 1100;
+  await h.context.activitySource.refresh(); await flush();
+  h.emit({ type: 'turn.finished', sessionId: 'a', turnId: 'turn-B', status: 'finished', text: 'Reply B' });
+  assert.equal(h.progress.unread[0].afterHostUpdatedAtMs, 1000);
+  h.api.openTaskPreview('a'); await flush(); h.show();
+  assert.equal(h.text(), 'Reply B');
+  assert.deepEqual(await h.viewed(), [{ action: 'view', sessionId: 'a', turnId: 'turn-B' }]);
+});
+
+domTest('two turns between snapshots: turn A\u2019s newer Host record never confirms turn B', async (t) => {
+  let reply = { status: 'idle', updatedAtMs: 1000, lastAssistantText: 'Old' };
+  let listedAt = 1000;
+  const h = await wiring(t, { session: async (id) => ({ ...listed(id), ...reply }) });
+  h.setList(async () => ({ sessions: [{ ...listed('a'), updatedAtMs: listedAt }] }));
+  await h.context.activitySource.refresh(); await flush();
+  h.emit({ type: 'turn.started', sessionId: 'a', turnId: 'turn-A' });
+  h.emit({ type: 'turn.finished', sessionId: 'a', turnId: 'turn-A', status: 'finished', text: 'Reply A' });
+  h.emit({ type: 'turn.started', sessionId: 'a', turnId: 'turn-B' });
+  h.emit({ type: 'turn.finished', sessionId: 'a', turnId: 'turn-B', status: 'finished', text: 'Short B' });
+  reply = { status: 'idle', updatedAtMs: 1100, lastAssistantText: 'Reply A' };
+  h.api.openTaskPreview('a'); await flush(); h.show();
+  assert.equal(h.text(), 'Short B');
+  assert.deepEqual(await h.viewed(), [], 'turn A\u2019s record is not turn B\u2019s reply');
+  reply = { status: 'idle', updatedAtMs: 1200, lastAssistantText: 'Short B' };
+  listedAt = 1200;
+  await h.context.activitySource.refresh(); await flush(); h.show();
+  assert.deepEqual(await h.viewed(), [{ action: 'view', sessionId: 'a', turnId: 'turn-B' }]);
+});
+
+domTest('a reply longer than the streamed tail is read whole from the Host and acknowledged', async (t) => {
+  const full = `${'b'.repeat(11)}${'a'.repeat(25_000)}`;
+  let reply = { status: 'idle', updatedAtMs: 1000, lastAssistantText: 'Old' };
+  const h = await wiring(t, { session: async (id) => ({ ...listed(id), ...reply }) });
+  h.setList(async () => ({ sessions: [{ ...listed('a'), updatedAtMs: 1000 }] }));
+  await h.context.activitySource.refresh(); await flush();
+  h.emit({ type: 'turn.started', sessionId: 'a', turnId: 'turn-B' });
+  h.progress.receive({ type: 'turn.started', sessionId: 'a', turnId: 'turn-B' });
+  for (let i = 0; i < full.length; i += 5000) h.progress.receive({ type: 'text.delta', sessionId: 'a', turnId: 'turn-B', text: full.slice(i, i + 5000) });
+  // The Host could not read the final reply, so turn.finished carries no text.
+  h.emit({ type: 'turn.finished', sessionId: 'a', turnId: 'turn-B', status: 'finished' });
+  reply = { status: 'idle', updatedAtMs: 1100, lastAssistantText: full };
+  h.api.openTaskPreview('a'); await flush(); h.show();
+  assert.equal(h.text().length, full.length);
+  assert.deepEqual(await h.viewed(), [{ action: 'view', sessionId: 'a', turnId: 'turn-B' }]);
 });

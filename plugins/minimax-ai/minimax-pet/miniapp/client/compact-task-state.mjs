@@ -63,6 +63,20 @@ export function mergeCompactTaskLists({ sessions, unread, reminderItems, preview
   };
 }
 
+/**
+ * Whether a Host read is the reply of a completed turn: idle, newer than the Host time seen before
+ * the turn started, and, when the cached text is exactly the reply's start, holding that text.
+ */
+export function hostConfirmsCompletion(saved, hostDetail) {
+  if (!saved || !hostDetail || (hostDetail.hostStatus ?? hostDetail.status) !== 'idle') return false;
+  const hostTs = hostDetail.hostUpdatedAtMs ?? hostDetail.updatedAtMs;
+  const afterTs = Number.isSafeInteger(saved.afterHostUpdatedAtMs) ? saved.afterHostUpdatedAtMs : null;
+  if (!Number.isFinite(hostTs) || afterTs !== null && hostTs <= afterTs) return false;
+  if (!saved.exactPrefix || !saved.text) return true;
+  const reply = hostDetail.lastAssistantText;
+  return typeof reply === 'string' && (saved.truncated ? reply.startsWith(saved.text) : reply === saved.text);
+}
+
 const errorText = (detail) => typeof detail?.error === 'string' ? detail.error
   : typeof detail?.error?.message === 'string' ? detail.error.message : '';
 
@@ -96,17 +110,16 @@ export function buildTaskPreviewState({ task, completion, sessions, availability
   const turnMatches = (!native?.observedTurnId || !readTurn || readTurn === native.observedTurnId) && (!saved?.turnId || !readTurn || readTurn === saved.turnId);
   const earlierRead = typeof native?.activityRevision === 'number' && typeof hostDetail?.activityRevision === 'number'
     && hostDetail.activityRevision < native.activityRevision;
-  // A completion records the Host time last seen before its turn, which survives reconnects: only a
-  // newer idle read is that turn's, and a cut cached text must be the start of the reply it reads.
+  // A completion records the Host time seen before its turn started, which survives reconnects:
+  // only a newer idle read holding its reply is that turn's (hostConfirmsCompletion).
   const afterTs = Number.isSafeInteger(saved?.afterHostUpdatedAtMs) ? saved.afterHostUpdatedAtMs : null;
-  const hostFresh = Boolean(hostDetail) && !earlierRead && turnMatches && Number.isFinite(hostTs) && hostTs >= minHostTs
-    && (afterTs === null || hostTs > afterTs);
-  const prefixOk = !saved?.truncated || !saved.text || typeof hostDetail?.lastAssistantText === 'string' && hostDetail.lastAssistantText.startsWith(saved.text);
-  const host = !hostFresh ? null : saved ? (hostStatus === 'idle' && prefixOk ? hostDetail : null)
+  const hostFresh = Boolean(hostDetail) && !earlierRead && turnMatches && Number.isFinite(hostTs) && hostTs >= minHostTs;
+  const host = !hostFresh ? null : saved ? (hostConfirmsCompletion(saved, hostDetail) ? hostDetail : null)
     : hostStatus !== 'running' && !(running && progress) ? hostDetail : null;
   const hostCurrent = Boolean(host) && hostStatus === 'idle';
   const fullReply = Boolean(host?.lastAssistantText) && (session?.status ?? 'idle') === 'idle' && hostCurrent;
-  // An untruncated cached reply is already the whole reply of its turn; a cut one grows to the Host's.
+  // An untruncated cached reply is already the whole reply of its turn; a cut one, even a clipped
+  // interior of a long stream, grows to the confirming Host reply.
   const reply = saved?.text ? (saved.truncated && fullReply && host.lastAssistantText.length > saved.text.length ? host.lastAssistantText : saved.text)
     : fullReply ? host.lastAssistantText : progress?.text || host?.lastAssistantText || '';
   const loading = Boolean(task.waiting || selectedSessionId === id && detailLoading);

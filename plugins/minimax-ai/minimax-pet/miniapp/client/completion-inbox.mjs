@@ -9,6 +9,8 @@ export function completionRecord(raw) {
     // Whether `text` is only the start of the reply, and the Host time last seen before this turn:
     // a Host read is this turn's only when it is newer, and only then may it extend a cut text.
     truncated: viewed !== true && (raw.truncated === true || rawText.length > 6000),
+    // `text` is exactly the start of the Host's last reply (the whole of it unless truncated).
+    exactPrefix: viewed !== true && raw.exactPrefix === true,
     afterHostUpdatedAtMs: Number.isSafeInteger(raw.afterHostUpdatedAtMs) && raw.afterHostUpdatedAtMs >= 0 ? raw.afterHostUpdatedAtMs : null };
 }
 
@@ -27,7 +29,7 @@ export function createCompletionInbox({ onChange } = {}) {
     view(sessionId, turnId) {
       const row = latest.get(sessionId);
       if (!row || row.viewed || turnId && row.turnId !== turnId) return undefined;
-      latest.set(sessionId, { ...row, text: '', truncated: false, viewed: true });
+      latest.set(sessionId, { ...row, text: '', truncated: false, exactPrefix: false, viewed: true });
       onChange?.({ action: 'view', sessionId, turnId: row.turnId });
       return row;
     },

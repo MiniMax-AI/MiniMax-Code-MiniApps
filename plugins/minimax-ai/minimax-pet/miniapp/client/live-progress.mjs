@@ -50,15 +50,22 @@ export function createLiveProgress({ button, onChange, isVisibleSession }) {
     if (!['turn.started', 'turn.finished', 'tool.started', 'tool.finished', 'text.delta', 'message.committed'].includes(event.type)) return;
     let progress = conversations.get(event.sessionId);
     if (!progress || progress.turnId !== event.turnId) {
-      progress = { turnId: event.turnId, steps: [], committed: '', delta: '' };
+      progress = { turnId: event.turnId, steps: [], committed: '', delta: '', clipped: false, commitCount: 0 };
       conversations.delete(event.sessionId);
       conversations.set(event.sessionId, progress);
       if (conversations.size > 4) conversations.delete(conversations.keys().next().value);
     }
-    if (event.type === 'text.delta') progress.delta = (progress.delta + textOf(event.text)).slice(-MAX_TEXT);
-    else if (event.type === 'message.committed') {
-      progress.committed = joinText(progress.committed, textOf(event.text)).slice(-MAX_TEXT);
+    // `clipped` marks text that lost its start; `commitCount` tells a single final message apart.
+    if (event.type === 'text.delta') {
+      const delta = progress.delta + textOf(event.text);
+      if (delta.length > MAX_TEXT) progress.clipped = true;
+      progress.delta = delta.slice(-MAX_TEXT);
+    } else if (event.type === 'message.committed') {
+      const committed = joinText(progress.committed, textOf(event.text));
+      if (committed.length > MAX_TEXT) progress.clipped = true;
+      progress.committed = committed.slice(-MAX_TEXT);
       progress.delta = '';
+      progress.commitCount++;
     } else if (event.type === 'tool.started' || event.type === 'tool.finished') {
       const name = textOf(event.name).slice(0, 120);
       if (!name) return;
@@ -67,7 +74,7 @@ export function createLiveProgress({ button, onChange, isVisibleSession }) {
       progress.steps.push({ type: event.type, name, ok: event.ok === true });
       if (progress.steps.length > 6) progress.steps.shift();
     } else if (event.type === 'turn.finished') {
-      if (textOf(event.text)) { progress.committed = event.text.slice(-MAX_TEXT); progress.delta = ''; }
+      if (textOf(event.text)) { progress.committed = event.text.slice(-MAX_TEXT); progress.delta = ''; progress.clipped = event.text.length > MAX_TEXT; }
     }
     if (timer === null) timer = setTimeout(() => { timer = null; if (!disposed) onChange?.(); }, 85);
   }
@@ -91,8 +98,12 @@ export function createLiveProgress({ button, onChange, isVisibleSession }) {
     },
     complete(row, viewed = false) {
       const progress = conversations.get(row.sessionId);
-      const text = row.text || (progress ? joinText(progress.committed, progress.delta) : '');
-      inbox.complete({ ...row, text, truncated: row.truncated === true || text.length > 6000 }, { viewed });
+      const fromEvent = typeof row.text === 'string' && row.text.length > 0;
+      const text = fromEvent ? row.text : progress ? joinText(progress.committed, progress.delta) : '';
+      // The final event text, or one unclipped streamed message, is the start of the Host's last reply;
+      // several messages or a clipped tail are not, and only a newer Host read may confirm them.
+      const exactPrefix = row.exactPrefix === true || fromEvent || Boolean(progress && !progress.clipped && progress.commitCount <= 1 && text);
+      inbox.complete({ ...row, text, truncated: row.truncated === true || text.length > 6000, exactPrefix }, { viewed });
       schedule();
     },
     viewed(sessionId, turnId) { if (inbox.view(sessionId, turnId)) schedule(); },

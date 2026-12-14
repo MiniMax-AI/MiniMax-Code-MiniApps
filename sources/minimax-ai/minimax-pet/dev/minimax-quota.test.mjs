@@ -106,3 +106,29 @@ test('switching account never serves the previous account cached quota', async (
     assert.equal(calls, 4);
   } finally { quota.dispose(); }
 });
+
+test('every signed-in record of a profile competes, so the active Desktop record wins', async (t) => {
+  const root = await account(t, [['auth/prod/mcode-public/auth.json', { records: {
+    first: { accessToken: 'cn-token', region: 'cn', expiresAtMs: Date.now() + 60_000 },
+    second: { accessToken: 'en-token', region: 'en', expiresAtMs: Date.now() + 60_000 },
+  } }], ['local-runtime.auth.json', { version: 1, auth: { accessToken: 'en-token' } }]]);
+  const request = await requestsFor(t, root);
+  assert.deepEqual([request.token, request.region, request.membership], ['Bearer en-token', 'en', 'https://agent.minimax.io']);
+});
+
+test('a get for another account never joins the request still in flight for the previous one', async (t) => {
+  const accounts = [{ token: 'cn-token', region: 'cn' }, { token: 'en-token', region: 'en' }];
+  let reads = 0;
+  const gate = (() => { let open; const promise = new Promise((resolve) => { open = resolve; }); return { promise, open }; })();
+  const quota = createMiniMaxQuota({ readToken: async () => accounts[Math.min(reads++, 1)],
+    fetch: async (url, options) => {
+      await gate.promise;
+      const token = options.headers.Authorization.slice(7);
+      return { ok: true, json: async () => url.pathname.includes('membership') ? { op_group_id: 'g', token_plan_tier: token } : { model_remains: [model] } };
+    } });
+  try {
+    const cn = quota.get(), en = quota.get();
+    gate.open();
+    assert.deepEqual([(await cn).tier, (await en).tier], ['cn-token', 'en-token']);
+  } finally { quota.dispose(); }
+});

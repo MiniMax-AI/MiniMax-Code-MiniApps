@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import vm from 'node:vm';
 import { createPanelNavigation } from '../miniapp/client/panel-navigation.mjs';
 import { taskStatus } from '../miniapp/client/compact-pet-view.mjs';
-import { activeUnreadCompletion } from '../miniapp/client/compact-task-state.mjs';
+import { activeUnreadCompletion, hostConfirmsCompletion } from '../miniapp/client/compact-task-state.mjs';
 import { renderMarkdown } from '../miniapp/client/markdown.mjs';
 import { localeFor, t, translate } from '../miniapp/client/i18n.mjs';
 
@@ -22,7 +22,7 @@ const errCode = source.slice(source.indexOf('function errCode('), source.indexOf
 const deferred = () => { let resolve; const promise = new Promise((yes) => { resolve = yes; }); return { promise, resolve }; };
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 function harness(t, patch = {}) {
-  const dom = new JSDOM(html), doc = dom.window.document;
+  const dom = new JSDOM(html, { pretendToBeVisual: true }), doc = dom.window.document;
   const nav = createPanelNavigation({ panel: doc.getElementById('panel') });
   const els = Object.fromEntries(['detailTitle', 'detailStatus', 'detailTime', 'detailError', 'detailReply', 'detailNote',
     'detailActions', 'detailOpen', 'detailOpenMsg'].map((name) => [name, doc.getElementById(name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`))]));
@@ -31,7 +31,8 @@ function harness(t, patch = {}) {
   const hostNavigation = { open: (target) => { opens.push(target); return patch.openResult ? patch.openResult(target) : Promise.resolve({ status: 'opened' }); } };
   const context = vm.createContext({
     app, els, document: doc, panelNavigation: nav, panelDetailId: null, disposed: false, taskStatus,
-    activeUnreadCompletion, liveProgress: null, reminders: { dismiss() {} },
+    activeUnreadCompletion, hostConfirmsCompletion, liveProgress: patch.liveProgress ?? null, reminders: { dismiss() {} },
+    narrowPanel: { matches: patch.narrow === true },
     canOpenSession: patch.canOpenSession ?? true, hostNavigation, detailOpenToken: 0, detailOpenSessionId: null,
     activitySource: { selectSession: (id) => { selected.push(id); return pending.promise; } },
     openTaskPreview: (id) => compact.push(id),
@@ -214,4 +215,18 @@ test('a Host language that arrives before the stored preference is only recorded
   context.preferencesReady = true;
   listeners[0]({ language: 'zh-Hans' });
   assert.deepEqual(applied, ['zh-Hans']);
+});
+
+test('a narrow panel reads the unread completion only once its detail is actually shown', (t) => {
+  const viewed = [];
+  const unread = [{ sessionId: 'a', turnId: 'turn-B', text: 'Reply B', afterHostUpdatedAtMs: 1000, viewed: false }];
+  const h = harness(t, { narrow: true, selectedSessionId: 'a', sessions: [{ sessionId: 'a', title: 'A', status: 'idle', updatedAtMs: 1100 }],
+    detail: { sessionId: 'a', title: 'A', status: 'idle', hostStatus: 'idle', updatedAtMs: 1100, lastAssistantText: 'Reply B' },
+    liveProgress: { unread, viewed: (...args) => viewed.push(args) } });
+  h.nav.showTab('tasks');
+  assert.equal(h.nav.getState().taskDetail, false);
+  h.renderDetail();
+  assert.deepEqual(viewed, [], 'the list hides the detail card on a narrow panel');
+  h.nav.showTaskDetail(); h.renderDetail();
+  assert.deepEqual(viewed, [['a', 'turn-B']]);
 });

@@ -6,7 +6,7 @@ import { aggregateText, notificationItems, noticeKey, noticeRemaining, notificat
 import { createReminderStore } from './activity-reminders.mjs';
 import { createCompactPetView, taskStatus } from './compact-pet-view.mjs';
 import {
-  activeUnreadCompletion, buildBellTasks, buildTaskPreviewState, deriveSessionProjects, expandedNoticeColumns, mergeCompactTaskLists,
+  activeUnreadCompletion, buildBellTasks, buildTaskPreviewState, deriveSessionProjects, expandedNoticeColumns, hostConfirmsCompletion, mergeCompactTaskLists,
 } from './compact-task-state.mjs';
 import { createPetQuota } from './pet-quota.mjs';
 import { createLiveProgress } from './live-progress.mjs';
@@ -98,6 +98,8 @@ const hostUi = modernHost?.host?.ui ?? host?.host?.ui ?? null;
 const canOpenSession = typeof hostNavigation?.open === 'function';
 const explicitDemo = params.get('demo') === '1';
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+// pet.css hides the task detail card behind the list at this width until the detail is opened.
+const narrowPanel = matchMedia('(max-width: 640px)');
 
 // ---------------------------------------------------------------------------
 // State
@@ -2318,16 +2320,13 @@ function renderDetailOpen(needsAnswer) {
   els.detailOpen.textContent = needsAnswer ? t('tasks.goAnswer') : t('tasks.open');
 }
 
-/** A Host detail confirms an unread completion only when it is newer than the turn before it. */
-function readsCompletion(unreadRow, detail) {
-  return Boolean(unreadRow) && (unreadRow.afterHostUpdatedAtMs == null || (detail.hostUpdatedAtMs ?? detail.updatedAtMs) > unreadRow.afterHostUpdatedAtMs);
-}
-
 function markPanelDetailRead(session, detail) {
-  if (app.mode === 'window' || document.hidden || app.availability !== 'ready' || panelNavigation?.getState().tab !== 'tasks' ||
-      app.detailLoading || app.detailError) return;
+  const nav = panelNavigation?.getState();
+  // Only a detail on screen is read: the tasks tab, and on a narrow panel its opened detail page.
+  if (app.mode === 'window' || document.hidden || app.availability !== 'ready' || nav?.tab !== 'tasks' ||
+      narrowPanel.matches && !nav.taskDetail || app.detailLoading || app.detailError) return;
   const unreadRow = activeUnreadCompletion(liveProgress?.unread.find((row) => row.sessionId === session.sessionId), session, detail);
-  if (!readsCompletion(unreadRow, detail)) return;
+  if (!hostConfirmsCompletion(unreadRow, detail)) return;
   reminders.dismiss(session.sessionId);
   liveProgress?.viewed(session.sessionId, unreadRow.turnId);
 }
@@ -2412,7 +2411,7 @@ function renderCompactView() {
     if (selected.liveCompleted) reminders.dismiss(selected.sessionId);
     // A persisted completion stays unread after a restart even though the live flag is gone.
     const unreadRow = activeUnreadCompletion(unread.find((row) => row.sessionId === selected.sessionId), selected, app.detail);
-    if (readsCompletion(unreadRow, app.detail)) liveProgress?.viewed(selected.sessionId, unreadRow.turnId);
+    if (hostConfirmsCompletion(unreadRow, app.detail)) liveProgress?.viewed(selected.sessionId, unreadRow.turnId);
   }
 }
 
@@ -2443,7 +2442,10 @@ function openTaskPreview(sessionId) {
     } else if (typeof agent?.session === 'function') {
       // Read the full reply too: the cached completion keeps only its first 6000 characters.
       task.waiting = !cached;
-      void callBridge(() => agent.session(sessionId)).then((raw) => {
+      // A read that a finish overtook may predate it; read once more instead of keeping it.
+      const requestClock = activitySource?.clock() ?? 0;
+      void callBridge(() => agent.session(sessionId)).then((first) => (activitySource?.settledClock(sessionId) ?? 0) > requestClock
+        ? callBridge(() => agent.session(sessionId)) : first).then((raw) => {
         // Validate like a listed read, so the card trusts the same narrow shape.
         if (!raw) task.error = 'session_not_found';
         else try { task.detail = normalizeSession(raw, { detail: true }); } catch (error) { task.error = failureOf(error); }
@@ -2470,8 +2472,10 @@ function recordSettledTurn(event) {
   const row = app.sessions.find((item) => item.sessionId === event.sessionId);
   liveProgress?.complete({ sessionId: event.sessionId, turnId: event.turnId || row?.observedTurnId || `observed-${++completionSequence}`,
     title: event.title || row?.title, text: typeof event.text === 'string' ? event.text : '', updatedAtMs: Date.now(),
-    // Only a Host record newer than this one can belong to the turn that just finished.
-    afterHostUpdatedAtMs: activitySource?.lastHostUpdatedAtMs(event.sessionId) ?? null });
+    // Only a Host record newer than the one seen before this turn started can be its reply; a poll
+    // may already have seen the finished turn before this event arrived.
+    afterHostUpdatedAtMs: activitySource?.preTurnHostUpdatedAtMs(event.sessionId) ?? null,
+    exactPrefix: typeof event.text === 'string' && event.text.length > 0 });
 }
 
 function clearCompletedTasks() {
