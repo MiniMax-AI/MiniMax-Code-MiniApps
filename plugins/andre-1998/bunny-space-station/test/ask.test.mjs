@@ -71,28 +71,28 @@ test('路由：用户取消、话太长这类错误就地打住，不换路', ()
  * 所以顺序必须是「已证明能用」优先，而不是盲信默认值。
  */
 
-const BYOK = { providerId: 'provider-f7b3cc', modelId: 'DeepSeek-Flash' };
-const PLAN = { providerId: 'minimax', modelId: 'DeepSeek-Flash' };
+const BYOK = { providerId: 'provider-byok', modelId: 'DeepSeek-Flash' };
+const PLAN = { providerId: 'plan', modelId: 'DeepSeek-Flash' };
 
 test('模型顺序：上次跑通的排最前，其次对话在用的，最后才是运行时默认', () => {
   const models = {
     host: BYOK,
     default: PLAN,
     models: [
-      { providerId: 'minimax', modelId: 'MiniMax-M3' },
-      { providerId: 'provider-f7b3cc', modelId: 'DeepSeek-Flash', displayName: 'DeepSeek-Flash（自带 key）' },
+      { providerId: 'plan', modelId: 'other-model' },
+      { providerId: 'provider-byok', modelId: 'DeepSeek-Flash', displayName: 'DeepSeek-Flash（自带 key）' },
     ],
   };
   const list = modelCandidates(models, BYOK);
   assert.equal(list.length, 3, 'BYOK 已经在 host 里出现过，不能重复');
   assert.deepEqual(list[0], { ...BYOK, why: '上次跑通的' });
   assert.deepEqual(list[1], { ...PLAN, why: '运行时默认' });
-  assert.equal(list[2].modelId, 'MiniMax-M3');
+  assert.equal(list[2].modelId, 'other-model');
 });
 
 test('模型顺序：没有记忆时对话在用的模型排第一', () => {
   const list = modelCandidates({ host: BYOK, default: PLAN, models: [] }, null);
-  assert.deepEqual(list.map((item) => item.providerId), ['provider-f7b3cc', 'minimax']);
+  assert.deepEqual(list.map((item) => item.providerId), ['provider-byok', 'plan']);
 });
 
 test('模型顺序：拿不到目录就交回空表，让调用方退化成「不指定模型」', () => {
