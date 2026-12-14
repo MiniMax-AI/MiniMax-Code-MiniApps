@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "name": "outfit-coach",
+  "displayName": "穿搭教练",
+  "version": "1.0.0",
+  "description": "按身高体重给成套穿搭推荐，每件单品带搜索关键词与购买入口，并可让 AI 按场合定制。",
+  "author": "RoyDevCh",
+  "icon": "icon.png",
+  "category": "Other",
+  "exampleQueries": [
+    "打开穿搭教练，看看我今天通勤穿什么。"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}

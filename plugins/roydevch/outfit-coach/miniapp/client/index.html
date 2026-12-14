@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-Hans">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>穿搭教练</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="page">
+      <header class="page-header">
+        <div class="page-heading">
+          <h1>穿搭教练</h1>
+          <p class="page-desc">按你的身材给成套搭配，每件单品带搜索关键词和购买入口。价格与库存以打开的平台为准。</p>
+        </div>
+        <button id="jump-ai" class="btn btn-primary" type="button">让 AI 定制一套</button>
+      </header>
+
+      <p id="load-error" class="banner" role="alert" hidden></p>
+
+      <div class="layout">
+        <aside class="sidebar">
+          <section class="card" aria-labelledby="profile-title">
+            <h2 id="profile-title">身材档案</h2>
+            <p id="profile-summary" class="muted"></p>
+            <form id="profile-form" class="form">
+              <label class="field">
+                <span>身高（cm）</span>
+                <input id="p-height" type="number" min="120" max="230" step="1" inputmode="numeric" />
+              </label>
+              <label class="field">
+                <span>体重（kg）</span>
+                <input id="p-weight" type="number" min="30" max="200" step="0.5" inputmode="decimal" />
+              </label>
+              <label class="field">
+                <span>单件预算上限（元）</span>
+                <input id="p-budget" type="number" min="100" max="20000" step="50" inputmode="numeric" />
+              </label>
+              <label class="field">
+                <span>体型特点</span>
+                <select id="p-body"></select>
+              </label>
+              <p id="p-body-desc" class="muted small"></p>
+              <button class="btn btn-secondary" type="submit">保存档案</button>
+              <p id="profile-msg" class="form-msg" role="status"></p>
+            </form>
+          </section>
+
+          <nav class="card" aria-labelledby="occasion-title">
+            <h2 id="occasion-title">场合</h2>
+            <ul id="occasion-list" class="occasion-list"></ul>
+          </nav>
+
+          <section class="card" aria-labelledby="rules-title">
+            <h2 id="rules-title">你的版型规则</h2>
+            <ul id="rules-list" class="rules-list"></ul>
+            <p class="muted small">基础规则按 180 cm / 83 kg 给的；选了体型特点会在下面追加对应规则。体型只影响 AI 定制和这里的规则，预览图不变。</p>
+          </section>
+        </aside>
+
+        <main class="main" id="main">
+          <section class="section" aria-labelledby="looks-title">
+            <div class="section-head">
+              <h2 id="looks-title">搭配方案</h2>
+              <p id="looks-desc" class="muted"></p>
+            </div>
+            <div id="looks" class="stack"></div>
+          </section>
+
+          <section class="section" id="ai-section" aria-labelledby="ai-title">
+            <div class="section-head">
+              <h2 id="ai-title">AI 定制</h2>
+              <p class="muted">按当前场合和你的身材生成一套方案。AI 给的是搭配逻辑，不含实时库存与价格。</p>
+            </div>
+            <div class="card ai-card">
+              <label class="field">
+                <span>补充需求（可选）</span>
+                <textarea id="ai-request" rows="3" maxlength="500" placeholder="例如：周五有客户来访，想显得精神一点"></textarea>
+              </label>
+              <div class="ai-actions">
+                <button id="ai-run" class="btn btn-primary" type="button">生成一套</button>
+                <button id="ai-continue" class="btn btn-secondary" type="button" disabled>在上一套上调整</button>
+                <button id="ai-cancel" class="btn btn-ghost" type="button" disabled>取消</button>
+                <button id="ai-open" class="btn btn-ghost" type="button" disabled>在对话中查看</button>
+              </div>
+              <p id="ai-status" class="form-msg" role="status"></p>
+              <div id="ai-ask" class="ask-host" hidden></div>
+              <pre id="ai-output" class="ai-output" tabindex="0" aria-label="AI 生成的方案"></pre>
+              <div class="ai-actions">
+                <button id="ai-save" class="btn btn-secondary" type="button" disabled>保存到我的清单</button>
+              </div>
+            </div>
+          </section>
+
+          <section class="section" id="saved-section" aria-labelledby="saved-title">
+            <div class="section-head">
+              <h2 id="saved-title">我的清单</h2>
+              <p class="muted">已保存 <span id="saved-count">0</span> 条。清单保存在本机，重新打开还在。</p>
+            </div>
+            <div id="saved-list" class="stack"></div>
+          </section>
+
+          <section class="section" aria-labelledby="buy-title">
+            <div class="section-head">
+              <h2 id="buy-title">购买入口说明</h2>
+            </div>
+            <div class="card">
+              <ul class="notes-list">
+                <li>京东、小红书：网页搜索已实测能打开结果页。</li>
+                <li>淘宝：网页搜索可能需要登录，登录后才有结果。</li>
+                <li>识货、得物：没有可用的网页搜索页。想在手机 App 里比价，先复制关键词再去搜。</li>
+                <li>点任何入口都会同时把关键词复制到剪贴板，方便你换平台搜同一件。</li>
+                <li>价格、库存、尺码以打开的平台为准；这里给的是搭配建议，不是实时比价。</li>
+              </ul>
+            </div>
+          </section>
+        </main>
+      </div>
+    </div>
+
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+    <script src="data.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>
