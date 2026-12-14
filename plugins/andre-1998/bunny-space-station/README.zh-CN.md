@@ -57,10 +57,17 @@
 
 面板自己什么都不干，只负责把这句送到 Bunny 面前。宿主给不给通道，决定走哪条路：
 
+**入驻不用绕模型。** 入驻那段代码本来就在这个包里——记账通道的 `station_setup`。面板的 Node 运行时
+通过 `context.tool` 直接调它，不经过模型，所以不排队、不吃额度、不会被限流。宿主第一次会弹一次
+自己的确认框（「Always allow」只发给本面板，不改你的全局规则）。走通就直接落绑定、建记录区，
+面板自己复核一遍再报结果。
+
+这条走不通时，才退回下面三条路：
+
 1. **这个窗口绑着对话** → 把话放进对话输入框，你自己确认后发送（首选，人一直握着发送键）。
 2. **这个窗口没绑对话**（例如面板开在独立窗口里，宿主回 `target_unavailable`）→ 退一步，
    面板自己在本地跑一轮 Agent；Bunny 要用工具时，面板上会弹一张卡片让你点头，**只放行这一次**，
-   不改你的全局规则。
+   不改你的全局规则。这条路走不通（模型限流、轮次失败）会**自动再退一步**，不给你一张死胡同卡片。
 3. **宿主连 Agent 都不给** → 把那句话原样摆出来，配一个复制按钮，你自己贴到任意对话里。
 
 任何一条路失败，面板给的都是一句人话，不再把 `target_unavailable` 这种码甩给你。
@@ -72,9 +79,9 @@
 
 | `miniapp.json` 授权 | 用途 |
 | --- | --- |
-| `permissions.agent: ["run"]` | 搜索里可以让本地助手解释一条命中（`context.agent.run`）；面板没绑对话时，「交给 Bunny」也在本地跑一轮 Agent。宿主不提供或关掉时，搜索退回本机匹配，这一步退回复制。 |
+| `permissions.agent: ["run"]` | 搜索里可以让本地助手解释一条命中（`context.agent.run`）；「交给 Bunny」在面板没绑对话时也跑一轮 Agent。宿主不提供或关掉时，搜索退回本机匹配，这一步退回复制。入驻不依赖它。 |
 | `permissions.session: ["read"]` | 用 `context.session.observe` / `list` 填活动与会话面板，并让任务显示它来自哪条回复。 |
-| `permissions.tool: ["call"]` | 设置页列出宿主暴露的工具清单（`context.tool.list`）。从不调用任何工具。 |
+| `permissions.tool: ["call"]` | 设置页列出宿主暴露的工具清单（`context.tool.list`）；入驻时直接调本包记账通道的 `station_setup`（`context.tool.call`）。这是唯一会调用工具的地方，调的就是本插件自己的那一个。 |
 
 其余一概不申请：没有麦克风、摄像头、通知、Connector 或导航读取授权。页面只在用户点击时调用
 `host.navigation.open` 与 `host.composer.append`（这两项不需要授权），也从不订阅导航状态，
@@ -119,9 +126,9 @@ station_snapshot_push     推最新的账本快照
 - **MiniMax Code 3.1.26（Electron，Windows 11）**：包被装进真实宿主跑过一次——运行时通过宿主就绪检查，
   入驻引导页正常渲染（工作空间绑定、三条数据源体检），概览页渲染出当天汇总、四个口径、「需要你」与
   带真实路径的交付物列表，页面控制台没有报错。
-- `node --test` 跑自带用例：**112 个，全部通过**——覆盖只读边界（跑完全部接口后两座库与镜像逐字节未变）、
+- `node --test` 跑自带用例：**123 个，全部通过**——覆盖只读边界（跑完全部接口后两座库与镜像逐字节未变）、
   审计哈希链、越界与符号链接逃逸、路由契约、工作空间体检、账本只追加规则，
-  以及「交给 Bunny」的路由判断（没绑对话时退到本地 Agent，再退到复制）。
+  「交给 Bunny」的路由判断（没绑对话时退到本地 Agent，失败再退到复制），以及直接入驻那条路（调插件自带 MCP、复核绑定、各种失败如实报）。
 - **本次未验证的部分**：弹出窗口、右侧面板里的文件预览、真实 `context.session` 流没有在那一轮里走到，
   属于「代码如此实现」，不是实测结果。
 
@@ -137,7 +144,7 @@ miniapp/
   client/                     index.html、app.js、ask.js、views.js、app.css、links.js、stack.js
   node/                       server.mjs 与 tasks、pods、facts、files、activity、station 等
 skills/bunny-space-station/SKILL.md
-test/                         112 个用例
+test/                         123 个用例
 ```
 
 ## 许可

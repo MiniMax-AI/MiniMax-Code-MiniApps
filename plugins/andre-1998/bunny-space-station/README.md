@@ -71,12 +71,21 @@ session store is the standard one.
 The panel changes nothing itself; it only gets the sentence in front of Bunny. Which route it
 takes depends on what the Host offers:
 
+**Onboarding does not go through the model.** The setup code already lives in this package — the
+ledger channel's `station_setup` tool. The panel's Node runtime calls it directly through
+`context.tool`, so nothing queues, no quota is spent and no rate limit applies. The Host shows its
+own confirmation the first time (**Always allow** is stored for this Mini App only and never touches
+your global rules). On success the panel re-reads the binding and reports what it actually found.
+
+Only when that route is unavailable does the panel fall back to these three:
+
 1. **This window is bound to a conversation** — the sentence goes into the chat input and you
    confirm and send it. This is the first choice: you keep the send button.
 2. **This window is not bound to a conversation** (a pop-out window, for instance, where the Host
    answers `target_unavailable`) — the panel runs one Agent turn locally instead. When Bunny wants
    to call a tool, a card in the panel asks you first and allows that one call only; your global
-   rules are never touched.
+   rules are never touched. If that turn fails (rate limit, turn error) it steps down again instead
+   of leaving you with a dead end.
 3. **The Host does not offer the Agent either** — the sentence is shown as-is with a copy button,
    and you paste it into any conversation.
 
@@ -94,7 +103,7 @@ request.
 | --- | --- |
 | `permissions.agent: ["run"]` | The search box can ask the local agent to explain a hit (`context.agent.run`), when the Host exposes it. The same grant runs the "hand it to Bunny" turn when this window has no conversation bound. Without the grant the search falls back to local matching and that step falls back to copying. |
 | `permissions.session: ["read"]` | `context.session.observe` / `list` fill the activity and conversation panes, and let a task show the reply it came from. |
-| `permissions.tool: ["call"]` | The settings page lists the host tools the Agent has (`context.tool.list`). No tool is ever called. |
+| `permissions.tool: ["call"]` | The settings page lists the host tools the Agent has (`context.tool.list`), and onboarding calls this package's own `station_setup` through `context.tool.call`. That is the only place a tool is ever called, and it is this plugin's own tool. |
 
 Nothing else is requested: no microphone, camera, notifications, connector or navigation grants.
 The page calls `host.navigation.open` and `host.composer.append` only from a user click, which
@@ -143,7 +152,7 @@ station_snapshot_push     push the latest ledger snapshot
   runtime passed the Host readiness checks, the onboarding page rendered (workspace binding, the
   three health lines), and the overview rendered the day's summary, the four buckets, the "needs
   you" pane and the deliverable list with real file paths. No console error appeared in the page.
-- `node --test` over the bundled suite: **112 tests, 112 pass** — covering the read-only boundary
+- `node --test` over the bundled suite: **123 tests, 123 pass** — covering the read-only boundary
   (both databases and the mirror are byte-identical after every route ran), the audit hash chain,
   path traversal and symlink escapes, route contracts, workspace health, the ledger's
   append-only rules, and the routing that decides how a request reaches Bunny when no conversation
@@ -164,7 +173,7 @@ miniapp/
   client/                     index.html, app.js, ask.js, views.js, app.css, links.js, stack.js
   node/                       server.mjs plus tasks, pods, facts, files, activity, station, …
 skills/bunny-space-station/SKILL.md
-test/                         112 tests
+test/                         123 tests
 ```
 
 ## License

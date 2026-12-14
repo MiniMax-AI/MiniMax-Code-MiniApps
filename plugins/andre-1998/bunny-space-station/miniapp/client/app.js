@@ -2,7 +2,7 @@
 import * as V from './views.js';
 import { planPush, planTab } from './stack.js';
 import { quoteTask, quoteSpace, quoteOrigin, markdownLink, formatLink } from './links.js';
-import { askBunny, composerAppend, describeHostError, isNoDestination } from './ask.js';
+import { askBunny, composerAppend, describeHostError, isNoDestination, showCard, hideCard } from './ask.js';
 
 const TABS = [
   { id: 'home', label: '概览', icon: 'M4 11.5 12 4l8 7.5M6.5 10v9.5h11V10' },
@@ -455,7 +455,55 @@ function workspaceAskText(kind, target) {
   return '';
 }
 
+/**
+ * 入驻：先走确定性那条路。
+ *
+ * 面板的 Node 运行时能直接调插件自带 MCP 的 station_setup —— 那本来就是记账通道
+ * 实现入驻的那段代码。它不经过模型，所以不排队、不吃额度、不会被限流。
+ * 宿主第一次会弹一次自己的确认框（「Always allow」只发给本面板）。
+ *
+ * 只有这条走不通（宿主不给工具、调用被拒、工具报错）才退回「交给 Bunny」那三条路。
+ */
+async function stationSetup(target) {
+  const workspace = String(target || '').trim();
+  if (!workspace) { toast('先填工作空间目录'); return false; }
+  showCard({
+    title: '正在入驻',
+    body: `<p class="ask-note">正在请宿主的记账通道直接入驻 ${V.esc(workspace)}…</p><p class="ask-note">如果宿主弹出确认框，允许这一次就行。</p>`,
+    actions: [],
+  });
+  try {
+    const res = await post('/api/station/setup', { workspace });
+    if (res && res.ok) {
+      hideCard();
+      toast(`入驻完成：${workspace}`);
+      const entry = top();
+      if (entry && (entry.type === 'onboard' || entry.type === 'settings')) load(entry);
+      return true;
+    }
+    const reason = res && res.station && res.station.onboarding && res.station.onboarding.reason
+      ? res.station.onboarding.reason
+      : '通道说做完了，但绑定没读回来';
+    hideCard();
+    toast('入驻没成：' + reason);
+    return false;
+  } catch (error) {
+    const code = error && error.code ? String(error.code) : '';
+    hideCard();
+    if (code === 'USER_CANCELLED') { toast('你取消了这次入驻'); return false; }
+    // 宿主没给工具 / 调用被拒：不是用户操作错，退回交给 Bunny。
+    const fallback = ['HOST_TOOL_UNAVAILABLE', 'STATION_TOOL_MISSING', 'PERMISSION_DENIED', 'TOOL_APPROVAL_REQUIRED', 'NOT_PERMITTED'];
+    if (!fallback.includes(code)) toast('直接入驻没成：' + (error && error.message ? error.message : '未知原因'));
+    return { fallback: true, error };
+  }
+}
+
 async function workspaceAsk(kind, target) {
+  // 「建结构」和「换绑定」是同一件事的两种起点，都可以直接入驻。
+  if (kind === 'create' || kind === 'switch') {
+    const direct = await stationSetup(target);
+    if (direct === true) return;
+  }
   const text = workspaceAskText(kind, target);
   if (!text) return;
   await askBunny(text, {
@@ -469,6 +517,8 @@ async function onboardAsk() {
   const input = document.getElementById('onboard-workspace');
   const dir = input ? input.value.trim() : '';
   if (!dir) { toast('先填工作空间目录'); return; }
+  const direct = await stationSetup(dir);
+  if (direct === true) return;
   await askBunny(`入驻 Bunny 空间站，工作空间目录是 ${dir}`, {
     toast,
     copy: copyText,

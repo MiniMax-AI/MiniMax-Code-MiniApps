@@ -37,6 +37,7 @@ export async function boot(options = {}) {
     logger: { info() {}, warn() {}, error() {} },
     agent: options.agent || null,
     session: options.session || null,
+    tool: options.tool || null,
     capabilities: options.capabilities || null,
   };
   const handle = await start(context);

@@ -225,6 +225,62 @@ export async function start(context) {
   }
 
   /**
+   * 找插件自带的记账通道工具。
+   * 名字由宿主给（可能加前缀或去重），所以按 server + tool 认，不硬编码。
+   */
+  async function findStationTool(toolName) {
+    const list = await hostTools();
+    if (!list.ok) return null;
+    return list.tools.find((item) => item.tool === toolName && String(item.server || '').includes('bunny-station')) || null;
+  }
+
+  /**
+   * 直接调插件自带 MCP 的入驻工具 —— 这是 Bunny 侧那条通道本身的实现，
+   * 不经过模型、不受额度与限流影响。宿主第一次会让用户确认一次（Always allow 只发给本面板）。
+   */
+  async function stationSetupTool(workspace, signal) {
+    const tool = context.tool;
+    if (!tool || typeof tool.call !== 'function' || typeof tool.list !== 'function') {
+      const error = new Error('这个宿主没有暴露工具调用接口，面板没法直接入驻');
+      error.code = 'HOST_TOOL_UNAVAILABLE';
+      error.status = 501;
+      throw error;
+    }
+    const hit = await findStationTool('station_setup');
+    if (!hit) {
+      const error = new Error('宿主没有登记 station_setup 这个工具：记账通道可能没启用');
+      error.code = 'STATION_TOOL_MISSING';
+      error.status = 501;
+      throw error;
+    }
+    let raw = null;
+    try {
+      raw = await tool.call(hit.name, { workspace }, signal ? { signal } : undefined);
+    } catch (error) {
+      const code = error && error.code ? String(error.code) : 'TOOL_CALL_FAILED';
+      const message = error && error.message ? String(error.message) : '调用入驻工具失败';
+      const wrapped = new Error(message);
+      wrapped.code = code;
+      wrapped.status = code === 'PERMISSION_DENIED' || code === 'TOOL_APPROVAL_REQUIRED' ? 403 : 502;
+      wrapped.permissions = error && error.permissions ? error.permissions : null;
+      throw wrapped;
+    }
+    // MCP 结果：{ kind:'mcp', isError, content }，工具自负的失败也在 content 里。
+    const text = Array.isArray(raw && raw.content)
+      ? raw.content.filter((item) => item && item.type === 'text').map((item) => item.text).join('\n')
+      : '';
+    let parsed = null;
+    try { parsed = text ? JSON.parse(text) : null; } catch { parsed = null; }
+    if (raw && raw.isError) {
+      const error = new Error(parsed && parsed.error ? String(parsed.error) : (text || '入驻工具报错'));
+      error.code = 'STATION_SETUP_FAILED';
+      error.status = 502;
+      throw error;
+    }
+    return { tool: hit.name, result: parsed, text };
+  }
+
+  /**
    * 入驻状态：只读。
    * 绝不建目录也不写文件 —— 缺什么就说什么，让人去补。
    */
@@ -467,6 +523,31 @@ export async function start(context) {
     }
     if (method === 'GET' && route === '/api/station') {
       sendJson(response, 200, await stationStatus());
+      return;
+    }
+    if (method === 'POST' && route === '/api/station/setup') {
+      const body = await readJsonBody(request);
+      const wanted = String(body.workspace || '').trim();
+      if (!wanted) throw badRequest('先给一个工作空间目录');
+      if (!path.isAbsolute(wanted)) throw badRequest('工作空间目录要写绝对路径');
+      const workspace = path.resolve(wanted);
+      const stat = await fs.stat(workspace).catch(() => null);
+      if (!stat || !stat.isDirectory()) throw badRequest('这个目录还不存在，先建好它再入驻');
+      const outcome = await stationSetupTool(workspace, signal);
+      // 入驻后立刻复核一遍：绑定真的写进去了才算成。
+      const status = await stationStatus();
+      const bound = Boolean(status.workspace && path.resolve(status.workspace) === workspace);
+      sendJson(response, 200, {
+        ok: bound,
+        mode: 'tool',
+        workspace,
+        tool: outcome.tool,
+        bound,
+        record_root_exists: status.fact_root_exists,
+        record_dirs: status.record_dirs,
+        station: status,
+        result: outcome.result,
+      });
       return;
     }
     if (method === 'GET' && route === '/api/workspace/check') {
