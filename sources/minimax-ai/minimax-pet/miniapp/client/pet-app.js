@@ -1,5 +1,5 @@
 // Desktop pet page: a three-tab inline panel and a compact desktop companion.
-import { STATUS_ANIM, createActivitySource, createSessionAgentAdapter } from './activity.mjs';
+import { STATUS_ANIM, createActivitySource, createSessionAgentAdapter, isPermissionError, normalizeSession } from './activity.mjs';
 import { DEFAULT_PREFERENCES, MAX_NOTICE_TIMEOUT_SECONDS, loadPreferences, preferenceRequest } from './preferences.mjs';
 import { restoreWindowPosition, fitWindowToScreen } from './window-position.mjs';
 import { aggregateText, notificationItems, noticeKey, noticeRemaining, notificationText, visibleNotices, createAnimationGate } from './pet-presentation.mjs';
@@ -2323,8 +2323,10 @@ function renderDetailOpen(needsAnswer) {
 
 function initWorkbench() {
   petQuota = createPetQuota({ document, ring: els.quotaRing, button: els.quickQuota });
-  // Persisted completions outside the latest 50 chats stay visible; a revoked read hides them all.
-  liveProgress = createLiveProgress({ button: els.quickBell, isVisibleSession: () => app.availability !== 'not_permitted',
+  // Persisted completions outside the latest 50 chats stay visible while the Host grants the read;
+  // a newer turn of the same chat, or any unverified connection, hides them like the bell list.
+  liveProgress = createLiveProgress({ button: els.quickBell,
+    isVisibleSession: (id, row) => app.availability === 'ready' && Boolean(activeUnreadCompletion(row ?? { sessionId: id }, app.sessions.find((s) => s.sessionId === id))),
     onChange: () => {
       syncQuickbar();
       if (app.mode === 'window' && !document.hidden) {
@@ -2386,7 +2388,8 @@ function renderCompactView() {
       selectedSessionId: app.selectedSessionId, session: selected, detail: app.detail, detailLoading: app.detailLoading, detailError: app.detailError } });
   if (detailState?.readable && workbenchView.viewing(task.sessionId)) {
     // Only the completion of the turn on screen is read; a stale one never marks a newer turn.
-    const saved = activeUnreadCompletion(task.completion, app.sessions.find((row) => row.sessionId === task.sessionId));
+    const hostDetail = app.detail?.sessionId === task.sessionId ? app.detail : task.detail;
+    const saved = activeUnreadCompletion(task.completion, app.sessions.find((row) => row.sessionId === task.sessionId), hostDetail);
     const turn = saved?.turnId || detailState.session?.observedTurnId || detailState.session?.updatedAtMs;
     if (task.readTurn !== turn) {
       task.readTurn = turn;
@@ -2404,7 +2407,8 @@ function renderCompactView() {
 
 function taskPreviewState(task, completion) {
   if (completion) task.completion = completion;
-  return buildTaskPreviewState({ task, sessions: app.sessions, availability: app.availability, selectedSessionId: app.selectedSessionId,
+  return buildTaskPreviewState({ task, sessions: app.sessions, availability: app.availability, sessionsError: app.sessionsError,
+    selectedSessionId: app.selectedSessionId,
     appDetail: app.detail, detailLoading: app.detailLoading, detailError: app.detailError,
     observedProgress: liveProgress?.progress(task.sessionId) });
 }
@@ -2426,7 +2430,18 @@ function openTaskPreview(sessionId) {
     } else if (typeof agent?.session === 'function') {
       // Read the full reply too: the cached completion keeps only its first 6000 characters.
       task.waiting = !cached;
-      void callBridge(() => agent.session(sessionId)).then((detail) => { task.detail = detail; }, (error) => { task.error = errCode(error); })
+      void callBridge(() => agent.session(sessionId)).then((raw) => {
+        // Validate like a listed read, so the card trusts the same narrow shape.
+        if (!raw) task.error = 'session_not_found';
+        else try { task.detail = normalizeSession(raw, { detail: true }); } catch (error) { task.error = errCode(error); }
+      }, (error) => {
+        task.error = errCode(error);
+        if (!isPermissionError(error)) return;
+        // A revoked read hides every cached reply; the snapshot confirms the revocation.
+        notificationTask = null;
+        liveProgress?.clear();
+        void activitySource?.refresh();
+      })
         .finally(() => { task.waiting = false; if (notificationTask === task && app.workbenchOpen) renderCompactView(); });
     }
   }

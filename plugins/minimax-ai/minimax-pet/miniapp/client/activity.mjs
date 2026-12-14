@@ -9,6 +9,7 @@ const codeOf = (error) => {
 };
 // Host 3.1.20+ rejects revoked reads with PERMISSION_DENIED; older Hosts use not_permitted.
 const PERMISSION_CODES = new Set(['not_permitted', 'permission_denied']);
+export const isPermissionError = (error) => PERMISSION_CODES.has(codeOf(error));
 const invalid = () => Object.assign(new Error('invalid_request'), { code: 'invalid_request' });
 const displayStatus = (row) => row.liveCompleted ? 'completed' : row.status;
 const emptyCounts = () => ({ total: 0, idle: 0, running: 0, error: 0, aborted: 0, completed: 0 });
@@ -114,7 +115,7 @@ export function createActivitySource({ agent, onChange, onSettled, refreshCatalo
     if (!current(epoch)) return;
     advanceGeneration();
     cancelObserver();
-    clear(PERMISSION_CODES.has(codeOf(error)) ? 'not_permitted' : 'unavailable', codeOf(error));
+    clear(isPermissionError(error) ? 'not_permitted' : 'unavailable', codeOf(error));
   }
   function removeRow(id) { rows.delete(id); activity.delete(id); }
   function mergeSnapshot(row) {
@@ -132,6 +133,8 @@ export function createActivitySource({ agent, onChange, onSettled, refreshCatalo
     // Selection changes and visibility/error paths still clear the old detail.
     const previous = rows.has(id) && state.detail?.sessionId === id ? state.detail : null;
     emit({ detail: previous, detailLoading: true, detailError: null });
+    // The read is only as new as the activity seen when it started.
+    const { turnId: observedTurnId, revision: activityRevision } = meta(id);
     try {
       const raw = await agent.session(id);
       if (!current(epoch) || ticket !== detailSequence || state.selectedSessionId !== id) return;
@@ -140,7 +143,10 @@ export function createActivitySource({ agent, onChange, onSettled, refreshCatalo
       if (detail.sessionId !== id) throw invalid();
       const row = rows.get(id);
       if (!row) return;
-      emit({ detail: { ...detail, title: row.title, status: row.status, updatedAtMs: row.updatedAtMs }, detailLoading: false, detailError: null });
+      // Activity changed during the read: its answer may predate that change, so read again.
+      if (meta(id).revision !== activityRevision) { void readDetail(epoch); return; }
+      emit({ detail: { ...detail, hostStatus: detail.status, hostUpdatedAtMs: detail.updatedAtMs, observedTurnId, activityRevision,
+        title: row.title, status: row.status, updatedAtMs: row.updatedAtMs }, detailLoading: false, detailError: null });
     } catch (error) {
       if (!current(epoch) || ticket !== detailSequence) return;
       if (codeOf(error) === 'session_not_found') {
@@ -148,7 +154,7 @@ export function createActivitySource({ agent, onChange, onSettled, refreshCatalo
         removedAt.set(id, ++sequence);
         if (desiredId === id) desiredId = null;
         emit({ selectedSessionId: null, detail: null, detailLoading: false, detailError: 'session_not_found', ...(state.originSession?.sessionId === id ? { originSession: null } : {}) });
-      } else if (PERMISSION_CODES.has(codeOf(error)) || codeOf(error) === 'runtime_unavailable') fail(error, epoch);
+      } else if (isPermissionError(error) || codeOf(error) === 'runtime_unavailable') fail(error, epoch);
       else emit({ detail: null, detailLoading: false, detailError: codeOf(error) });
     }
   }
@@ -178,7 +184,8 @@ export function createActivitySource({ agent, onChange, onSettled, refreshCatalo
     const status = outcome === 'finished' ? 'idle' : outcome;
     rows.set(event.sessionId, { ...previous, sessionId: event.sessionId, title: typeof event.title === 'string' && event.title ? event.title.slice(0, 1000) : previous?.title || t('desk.untitled'), status, updatedAtMs: now(), liveCompleted: outcome === 'finished' });
     if (event.type === 'turn.finished') onSettled?.(event);
-    emit({});
+    // The selected reply belongs to the previous turn; a new turn starts without it.
+    emit(event.type === 'turn.started' && state.selectedSessionId === event.sessionId ? { detail: null } : {});
     if (event.type === 'turn.started' && !allowSession(event.sessionId) && refreshCatalog && !catalogRefresh) {
       // A newly created desktop chat may not be in the last sidebar snapshot.
       catalogRefresh = Promise.resolve().then(refreshCatalog);

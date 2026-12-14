@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createActivitySource, createSessionAgentAdapter, normalizeSession } from '../miniapp/client/activity.mjs';
+import * as activity from '../miniapp/client/activity.mjs';
+const { createActivitySource, createSessionAgentAdapter, normalizeSession } = activity;
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 const row = (id, status = 'idle', updatedAtMs = 1) => ({ sessionId: id, title: `任务 ${id}`, status, updatedAtMs });
 function deferred() { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; }
@@ -570,5 +571,46 @@ test('ask followers receive only an observed turn identity and snapshots never i
   assert.equal(h.latest().sessions[0].observedTurnId, 'actual-turn');
   await h.source.refresh();
   assert.equal(h.latest().sessions[0].observedTurnId, 'actual-turn');
+  h.source.dispose();
+});
+
+test('permission codes from either Host generation are recognised', () => {
+  for (const code of ['PERMISSION_DENIED', 'permission_denied', 'not_permitted']) assert.equal(activity.isPermissionError({ code }), true, code);
+  assert.equal(activity.isPermissionError({ message: 'not_permitted' }), true);
+  for (const error of [{ code: 'read_failed' }, { code: 'RUNTIME_UNAVAILABLE' }, null]) assert.equal(activity.isPermissionError(error), false);
+});
+
+test('a new turn clears the selected reply and each detail records the Host status and observed turn', async () => {
+  const pending = deferred(); let hold = false;
+  const h = harness({ detail: (id) => id === undefined ? Promise.resolve(row('a'))
+    : hold ? pending.promise : Promise.resolve({ ...row(id), lastAssistantText: 'Reply A' }) });
+  await h.source.start(); await settle();
+  const provenance = ({ hostStatus, hostUpdatedAtMs, observedTurnId, activityRevision, status, lastAssistantText }) =>
+    ({ hostStatus, hostUpdatedAtMs, observedTurnId, activityRevision, status, lastAssistantText });
+  assert.deepEqual(provenance(h.latest().detail), { hostStatus: 'idle', hostUpdatedAtMs: 1, observedTurnId: null, activityRevision: 0, status: 'idle', lastAssistantText: 'Reply A' });
+  hold = true;
+  const before = h.changes.length;
+  h.emit({ type: 'turn.started', sessionId: 'a', turnId: 't2' });
+  assert.equal(h.changes.slice(before).every((snapshot) => snapshot.detail === null), true, 'turn A reply is not kept for turn B');
+  pending.resolve({ ...row('a', 'running', 50), lastAssistantText: 'Reply A' }); await settle();
+  assert.deepEqual(provenance(h.latest().detail), { hostStatus: 'running', hostUpdatedAtMs: 50, observedTurnId: 't2', activityRevision: 1, status: 'running', lastAssistantText: 'Reply A' });
+  h.source.dispose();
+});
+
+test('a detail read overtaken by a newer activity revision is read again instead of published', async () => {
+  const pending = deferred(); let hold = false;
+  const h = harness({ detail: (id) => id === undefined ? Promise.resolve(row('a'))
+    : hold ? pending.promise : Promise.resolve({ ...row(id), lastAssistantText: 'fresh' }) });
+  await h.source.start(); await settle();
+  hold = true;
+  h.emit({ type: 'turn.finished', sessionId: 'a', turnId: 't1', status: 'finished' });
+  const reads = h.calls.length;
+  hold = false;
+  h.source.clearCompleted();
+  pending.resolve({ ...row('a'), lastAssistantText: 'stale' }); await settle(); await settle();
+  assert.equal(h.calls.length, reads + 1);
+  const latest = h.latest();
+  assert.equal(latest.detail.lastAssistantText, 'fresh');
+  assert.equal(latest.detail.activityRevision, latest.sessions.find((s) => s.sessionId === 'a').activityRevision);
   h.source.dispose();
 });

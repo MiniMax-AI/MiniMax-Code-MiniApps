@@ -28,7 +28,7 @@ export function createLiveProgress({ button, onChange, isVisibleSession }) {
     });
   } });
   let running = false, active = false, disposed = false, timer = null;
-  const unread = () => inbox.rows.filter((row) => isVisibleSession(row.sessionId));
+  const unread = () => inbox.rows.filter((row) => isVisibleSession(row.sessionId, row));
 
   function paint() {
     if (disposed) return;
