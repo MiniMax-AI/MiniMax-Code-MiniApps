@@ -2,14 +2,14 @@
   "schemaVersion": 1,
   "name": "miniapp-53d939cd-e3d2-471b-92f7-cbab8bb644ed",
   "displayName": "十八岁的梦 · 短剧打磨工作台",
-  "version": "1.0.0",
-  "description": "《十八岁的梦》V6.1 拍摄稿单片圣经：19 镜逐镜阅读与 AI 逐镜提示词、内置短剧钩子与剧本打磨方法论，支持逐镜批注与 AI 实时打磨。",
+  "version": "1.1.0",
+  "description": "《十八岁的梦》V6.2 修订稿单片圣经：17 镜逐镜阅读与 AI 逐镜提示词、V6.1→V6.2 版本对照、内置短剧钩子与剧本打磨方法论，支持逐镜批注与 AI 实时打磨。",
   "author": "cw577952028",
   "icon": "icon.png",
   "category": "Productivity",
   "exampleQueries": [
     "打开《十八岁的梦》镜头表",
-    "按打磨 SOP 检查第 11 镜"
+    "打开 V6.1 与 V6.2 的版本对照"
   ],
   "apps": [],
   "mcpServers": [],

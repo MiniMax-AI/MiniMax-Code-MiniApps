@@ -23,9 +23,10 @@ const toastEl = document.getElementById('toast');
 
 const VIEW_META = {
   overview: { title: '概览', desc: '《十八岁的梦》V6.1 正式拍摄稿：故事、人物弧光与事实边界。' },
-  shots: { title: '镜头表', desc: '19 镜逐镜阅读：画面、对白、表演、声音与 AI 逐镜提示词。' },
+  shots: { title: '镜头表', desc: '17 镜逐镜阅读：画面、对白、表演、声音与 AI 逐镜提示词。' },
   bible: { title: '人物与场景', desc: '人物卡、AI 人物锁定、场景道具、声音设计与 AI 制作规范。' },
   method: { title: '打磨方法论', desc: '沿用参考任务的结构性规则，并给出本片的解析结论与待改清单。' },
+  versions: { title: '版本对照', desc: 'V6.1 → V6.2 的逐镜映射、本次采纳的改动与边界检查。' },
   workspace: { title: '打磨工作台', desc: '检查清单、逐镜批注与 AI 实时打磨；改动保存在本机。' }
 };
 
@@ -358,7 +359,8 @@ function renderMethod() {
     h('div', { class: 'finding-head' }, [h('span', { class: 'finding-no', text: String(finding.no).padStart(2, '0') }), h('h3', { class: 'finding-title', text: finding.title })]),
     h('p', { class: 'finding-row' }, [h('b', { text: '为什么：' }), h('span', { text: finding.why })]),
     h('p', { class: 'finding-row' }, [h('b', { text: '怎么改：' }), h('span', { text: finding.fix })]),
-    h('p', { class: 'finding-row' }, [h('b', { text: '成本：' }), h('span', { text: finding.cost })])
+    h('p', { class: 'finding-row' }, [h('b', { text: '成本：' }), h('span', { text: finding.cost })]),
+    finding.status ? h('p', { class: 'finding-row' }, [h('b', { text: '状态：' }), h('span', { text: finding.status })]) : null
   ])))));
   return nodes;
 }
@@ -615,6 +617,31 @@ function renderShots() {
   ];
 }
 
+function renderVersions() {
+  const diff = state.method.versionDiff;
+  if (!diff) return [section('版本对照', null, h('div', { class: 'empty-state', text: '暂无版本对照数据。' }))];
+  const nodes = [];
+  nodes.push(section('版本对照', diff.path, h('div', {}, [
+    h('p', { class: 'paragraph-list', text: diff.summary }),
+    h('dl', { class: 'meta-list' }, [
+      h('dt', { text: '当前版本' }), h('dd', { text: diff.current }),
+      h('dt', { text: '上一版本' }), h('dd', { text: diff.previous }),
+      h('dt', { text: '结构变化' }), h('dd', { text: diff.stats })
+    ])
+  ])));
+  nodes.push(section('逐镜映射', 'V6.1 镜号 → V6.2 镜号', tableOf(['V6.1', 'V6.2', '处理'], diff.mapping.map((m) => [m.from, m.to, m.note]))));
+  nodes.push(section('本次采纳的改动', diff.adopted.length + ' 项', h('div', { class: 'grid-2' }, diff.adopted.map((a) => h('div', { class: 'finding' }, [
+    h('div', { class: 'finding-head' }, [
+      h('span', { class: 'finding-no', text: String(a.no).padStart(2, '0') }),
+      h('h3', { class: 'finding-title', text: a.title })
+    ]),
+    h('p', { class: 'finding-row' }, [h('b', { text: '解决：' }), h('span', { text: a.solves })])
+  ])))));
+  nodes.push(section('未采纳 / 有意保留', null, h('ul', { class: 'paragraph-list' }, diff.notAdopted.map((t) => h('li', { text: t })))));
+  nodes.push(section('边界检查', 'V6.2 未触碰的红线。', h('p', { class: 'paragraph-list', text: diff.boundaryCheck })));
+  return nodes;
+}
+
 function renderWorkspace() {
   const nodes = [];
   const groups = checklistGroups();
@@ -694,6 +721,7 @@ function render() {
   else if (state.view === 'shots') nodes = renderShots();
   else if (state.view === 'bible') nodes = renderBible();
   else if (state.view === 'method') nodes = renderMethod();
+  else if (state.view === 'versions') nodes = renderVersions();
   else if (state.view === 'workspace') nodes = renderWorkspace();
 
   const fragment = document.createDocumentFragment();

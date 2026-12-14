@@ -1,10 +1,10 @@
 # Eighteen Dreams — Short-Drama Script Bible (`miniapp-53d939cd-e3d2-471b-92f7-cbab8bb644ed`)
 
 A single-film workbench for 《十八岁的梦》 ("Eighteen Dreams"), a personal three-minute vertical
-(9:16) short film written from a real experience. The package ships the complete V6.1 shooting
-script as structured data and turns it into five working surfaces: a shot-by-shot reader with AI
-shot prompts, a character and scene bible, a reusable short-drama polishing methodology, and a
-workbench with checklists, per-shot notes and on-demand AI polishing.
+(9:16) short film written from a real experience. The package ships the complete V6.2 shooting
+script as structured data and turns it into six working surfaces: a 17-shot reader with AI shot
+prompts, a character and scene bible, a reusable short-drama polishing methodology, a V6.1 → V6.2
+version diff, and a workbench with checklists, per-shot notes and on-demand AI polishing.
 
 Everything except AI live polishing works completely offline.
 
@@ -12,9 +12,9 @@ Everything except AI live polishing works completely offline.
 
 - **Overview** — logline, synopsis, the four-stage arc of the eighteen-year-old protagonist, the
   seven fact boundaries that no edit may cross, the publishing note and the end credits.
-- **Shot list** — all 19 shots with timecode, framing, action, dialogue, performance notes, sound
-  design and a ready-to-use AI video prompt (character lock, camera, light, must-nots). A 9:16
-  frame card shows every shot at its real aspect ratio.
+- **Shot list** — all 17 shots of the V6.2 revision with timecode, framing, action, dialogue,
+  performance notes, sound design and a ready-to-use AI video prompt (character lock, camera, light,
+  must-nots). A 9:16 frame card shows every shot at its real aspect ratio.
 - **Characters & scenes** — the five-character table, three character-consistency anchors for AI
   generation, the six scenes with their props, the sound-design table, the AI production rules
   and the editing notes.
@@ -22,6 +22,8 @@ Everything except AI live polishing works completely offline.
   acceptance tests, the four dialogue layers, the six scene-function tags and the six steps that
   produce a script’s direction. It also carries this film’s own analysis and an eight-item fix
   list.
+- **Version diff** — the V6.1 → V6.2 revision mapped shot by shot: which shot was rewritten, which
+  two were cut, what each change fixes, and the boundary check showing nothing crossed the fact lines.
 - **Workbench** — a 28-item checklist, per-shot notes, and **AI live polishing**: pick a shot, a
   scene or the whole film and the Agent returns a structured critique that follows both the
   method and the film’s fact boundaries. Results are stored locally and can be continued with
@@ -42,11 +44,13 @@ without it.
 
 - MiniMax Code 3.1.24 on Windows 11 (x64). Installed from this directory, opened through the
   Agent, page rendered.
-- Client acceptance exercised: all five views render; a note written on shot 11 reached the Node
-  service, survived a page reload and was deleted again; a checklist item was toggled and
-  persisted; AI live polishing was run at all three scopes (one shot, one scene, the whole film)
-  and returned full reports; the dark theme was rendered and checked for contrast; the copy
-  button wrote the prompt to the clipboard; the console and the network log stayed free of errors.
+- Client acceptance exercised: all six views render; the V6.2 data was verified end to end (17
+  shots, 180 seconds, no timeline gaps, every dialogue line inside its timecode); a note written on
+  a shot reached the Node service, survived a page reload and was deleted again; a checklist item
+  was toggled and persisted; AI live polishing was run at all three scopes (one shot, one scene,
+  the whole film) and returned full reports; the dark theme was rendered and checked for contrast;
+  the copy button wrote the prompt to the clipboard; the console and the network log stayed free
+  of errors.
 
 ## Data & access
 
