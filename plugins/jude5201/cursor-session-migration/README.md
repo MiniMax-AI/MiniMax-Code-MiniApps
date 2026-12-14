@@ -9,7 +9,7 @@ Move the Agent sessions that Cursor stored on this machine into MiniMax Code as 
 - Reads Cursor transcripts under `<scan directory>/*/agent-transcripts/**/*.jsonl`. The default scan directory is `~/.cursor/projects`.
 - Keeps only the visible user and assistant text. Thinking, reasoning, tool arguments and tool output are dropped; a tool call is reduced to one line such as `（调用了 工具名）`. Attachment bytes are never copied, and one visible message longer than 8000 characters is truncated and marked.
 - Builds the title from the first user question with Cursor's scaffolding removed (`<timestamp>`, `<user_query>`, `<image_files>`, `[Image]`, …), on one line, at most 80 characters. The preview pane still shows the first user message as it was written.
-- Writes a session whose original project can be resolved into that project's directory; when that directory is gone, into its deepest existing parent; otherwise into the directory behind `~/.cursor/cursor-history-index`. The page shows the target before you confirm.
+- Writes a session whose original project can be resolved into that project's directory; when that directory is gone, into its deepest existing parent; when the folder name encodes no path at all, into the directory the first user question's `@` references point at; otherwise into the directory behind `~/.cursor/cursor-history-index`. The page shows the target before you confirm.
 - Uses a fixed identity root, so the same transcript always maps to the same `mvs_` session. Sessions an earlier import wrote are recognised through `extra_data_json.importedFrom`, so nothing is imported twice.
 - Writes only through `plan()` and `apply()` in `miniapp/python/deepseek_core.py`, ten sessions per batch, and every batch keeps its own undo journal.
 - On open and after every scan it also repairs sessions that were already imported (title and `sessionOrigin` only) and groups them by their original project (workspace fields only). Neither needs a button.
@@ -49,13 +49,14 @@ The directory is not hard-coded. When the page opens, the app looks for Cursor d
 
 ### How the project directory is resolved
 
-Cursor names a project folder after the original path with `/`, `_`, `.` and spaces written as `-`, and drops every non-ASCII character: `iOS工作与学习` becomes `iOS`, `手机银行10.0` becomes `10-0` and `.obsidian_workflow` becomes `obsidian-workflow`. The plugin matches that name against the directories on disk in three passes and takes the first pass that resolves to exactly one directory:
+Cursor names a project folder after the original path with `/`, `_`, `.` and spaces written as `-`, and drops every non-ASCII character: `iOS工作与学习` becomes `iOS`, `手机银行10.0` becomes `10-0` and `.obsidian_workflow` becomes `obsidian-workflow`. The plugin matches that name against the directories on disk in four passes and takes the first pass that resolves to exactly one directory:
 
 1. Strict: every segment matches a directory.
 2. Tolerant: the same, read the way Cursor writes names — non-ASCII dropped, leading and trailing separators removed, repeated separators collapsed.
 3. Deepest existing parent, and only when neither pass above matched: segments that match no directory may be skipped, and the directory reached with the fewest skipped segments wins when it is the only one. A project whose directory was deleted or renamed therefore lands in its deepest existing parent instead of the history index.
+4. The `@` references of the first user question, and only when the name resolves to nothing: `empty-window` and purely numeric folder names encode no path, and a transcript records no working directory, so the paths the user attached are the only evidence left. A referenced path that still exists is used as it is (a file resolves to the directory holding it); a path that is gone resolves to its own directory. Every reference of that question must land in the same directory — references that point at several directories, or at none that can be found, leave the session where it is. Only the first user message is read, and a referenced path is only tested for existence.
 
-A name that still resolves to nothing — `empty-window`, purely numeric folder names — is left where it is.
+The app rewrites `extra_data_json` when a session is continued, which drops the `importedFrom` the importer recorded, so such a session becomes invisible to the regroup. A session still sitting in the history index whose first user message is identical to the first user message of exactly one transcript that no session claims is treated as imported from that transcript again.
 
 ### Undo
 
@@ -66,14 +67,16 @@ A name that still resolves to nothing — `empty-window`, purely numeric folder 
 - MiniMax Code 3.1.26 (build 3.1.26.244) on macOS 15.8.4, arm64.
 - `python3` on `PATH`, Python 3.9 or newer.
 - Exercised on a machine with 40 Cursor projects and 740 transcripts, where 734 sessions had already been imported from Cursor by an earlier build of the importer: directory discovery, scanning, switching to a typed directory, rescanning, recognising every transcript as already imported, the automatic repair and regroup, and reopening the client to confirm that the task list groups the sessions by project. The page console reported no errors.
-- Not exercised with this build: a fresh migration (`apply`) and `undo`, because no unimported transcript was left on that machine, and the rollback of an automatic regroup.
-- Exercised with this build: the automatic regroup on the same machine, where 317 imported sessions sat in the history index. 304 of them moved into their project directories — 25 into a path Cursor had encoded lossily, 58 past an intermediate directory that no longer exists, 221 into their deepest existing parent — 13 stayed, and the three workspace fields of every imported row still agree.
+- Not exercised with this build: a fresh migration (`apply`), `undo`, and the rollback of an automatic regroup.
+- Exercised with an earlier build: the automatic regroup on the same machine, where 317 imported sessions sat in the history index. 304 of them moved into their project directories — 25 into a path Cursor had encoded lossily, 58 past an intermediate directory that no longer exists, 221 into their deepest existing parent — 13 stayed, and the three workspace fields of every imported row still agree.
+- Exercised with this build: the same machine after that run, where 13 sessions were left in the history index. 10 of them moved — 9 into the directory the first user question's `@` references point at (8 into a directory whose files had since been deleted, 1 into a directory that still exists) and 1 whose `importedFrom` the app had dropped when the session was continued, recognised again through its first user message — 3 stayed, no row was deleted, and the three workspace fields of every row still agree.
 
 ## Data & access
 
 Files read
 
 - Cursor transcripts under the selected scan directory: `*/agent-transcripts/**/*.jsonl`. Nothing else under the Cursor directories is opened, apart from the directory listings used for discovery (`$HOME/.cursor/projects`, `/Users/*/.cursor/projects`, `/Volumes/*/Users/*/.cursor/projects`). Nothing under the Cursor directories is written.
+- Directory listings along the paths a project folder name may encode, and an existence check on the paths a transcript's first user question references. No file inside a project is opened.
 - MiniMax Code's own session store: `<dataDir>/v2/sqlite/runtime-state.sqlite`, and `<dataDir>/v2/sessions/…/messages.jsonl` for sessions that were already imported.
 
 Files written

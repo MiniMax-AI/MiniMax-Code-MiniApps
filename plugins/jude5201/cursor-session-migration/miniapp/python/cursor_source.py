@@ -15,9 +15,11 @@ cut to 80 characters; the preview keeps the first user text verbatim.
 
 Where a session is written: the original project directory when the transcript's
 Cursor project folder name can be matched to exactly one existing directory on disk
-(project_dir), the deepest existing parent when that directory is gone, and the
-history index directory when neither can be found. Only directory names are read
-while matching; no file inside a project is opened.
+(project_dir), the deepest existing parent when that directory is gone, the directory
+the first user question's @ references point at when the folder name encodes no path
+at all (attachment_dir), and the history index directory when none of that resolves.
+Only directory names are read while matching and a referenced path is only tested for
+existence; no file inside a project is opened.
 """
 
 import glob
@@ -58,6 +60,7 @@ def set_scan_dir(path):
     # The project-directory resolver starts from the volume the scan directory
     # lives on, so a cached answer from another directory must not be reused.
     _project_cache.clear()
+    _attachment_cache.clear()
 
 
 def scan_root():
@@ -318,11 +321,162 @@ def project_dir(name):
     return result
 
 
+# --- @ references in the first user question --------------------------------
+# Cursor writes an attached path as "@/absolute/path" inside <user_query>. A
+# reference ends at whitespace, at the next reference or at punctuation that
+# never belongs to a path; ASCII punctuation stays, because paths contain ".",
+# "," and ":". The ":L12-L20" line range Cursor appends to a file reference is
+# removed before the path is looked up.
+REFERENCE = re.compile(r"@/")
+LINE_RANGE = re.compile(r":L\d+(?:-L\d+)?$")
+BOUNDARY = set(" \t，。、；：！？）」』】》\"'`)]}>;|&")
+TRAILING = ".,;:!?\"'`)]}>"
+MAX_REFERENCE = 300
+MIN_PARTS = 3
+_volumes_cache = None
+_attachment_cache = {}
+
+
+def _volumes():
+    """Every mounted volume: a path Cursor wrote on the machine that owns the
+    transcripts is found here when it is not reachable as written."""
+    global _volumes_cache
+    if _volumes_cache is None:
+        try:
+            names = sorted(os.listdir("/Volumes"))
+        except OSError:
+            names = []
+        _volumes_cache = [
+            os.path.join("/Volumes", name)
+            for name in names
+            if os.path.isdir(os.path.join("/Volumes", name))
+        ]
+    return _volumes_cache
+
+
+def _existing(path):
+    """The path as written, or the same path under a mounted volume; '' when
+    neither exists. os.path.exists() only: no file is opened."""
+    for candidate in [path] + [volume + path for volume in _volumes()]:
+        if os.path.exists(candidate):
+            return candidate
+    return ""
+
+
+def _reference_dir(token, allow_parent):
+    """The directory one reference points at: a directory is itself, a file is
+    the directory holding it. With allow_parent, a path that no longer exists
+    falls back to its parent directory when that still exists; a token whose
+    last component holds whitespace is prose, not a path, and never does."""
+    if len([part for part in token.split("/") if part]) < MIN_PARTS:
+        return ""
+    found = _existing(token)
+    if found:
+        return os.path.realpath(found if os.path.isdir(found) else os.path.dirname(found))
+    if not allow_parent or any(char.isspace() for char in os.path.basename(token)):
+        return ""
+    parent = os.path.dirname(token)
+    if parent and parent != token:
+        found = _existing(parent)
+        if found and os.path.isdir(found):
+            return os.path.realpath(found)
+    return ""
+
+
+def _reference_chunks(text):
+    """The text of every "@/…" reference in one message, one chunk per reference."""
+    starts = [match.start() for match in REFERENCE.finditer(text)]
+    for index, start in enumerate(starts):
+        end = starts[index + 1] if index + 1 < len(starts) else len(text)
+        chunk = text[start + 1 : end]
+        newline = chunk.find("\n")
+        if newline >= 0:
+            chunk = chunk[:newline]
+        yield chunk[:MAX_REFERENCE]
+
+
+def _reference_tokens(chunk):
+    """Candidate paths for one reference, longest first. A path may contain
+    spaces, so every boundary is tried until one candidate names something."""
+    cuts = {len(chunk)}
+    for position, char in enumerate(chunk):
+        if char in BOUNDARY:
+            cuts.add(position)
+    seen = set()
+    for cut in sorted(cuts, reverse=True):
+        token = LINE_RANGE.sub("", chunk[:cut].rstrip(TRAILING))
+        if token and token not in seen:
+            seen.add(token)
+            yield token
+
+
+def _resolve_reference(chunk):
+    """The directory of one reference: the first candidate that names something
+    on disk, else the first candidate whose parent directory still exists."""
+    tokens = list(_reference_tokens(chunk))
+    for token in tokens:
+        found = _reference_dir(token, False)
+        if found:
+            return found
+    for token in tokens:
+        found = _reference_dir(token, True)
+        if found:
+            return found
+    return ""
+
+
+def first_user_text(path):
+    """The visible text of the first user message, joined the way the importer
+    writes it into a message row; '' when there is none or it cannot be read."""
+    try:
+        for role, parts in read_messages(path):
+            if role == "user":
+                return "\n\n".join(parts)
+    except (OSError, ValueError):
+        return ""
+    return ""
+
+
+def attachment_dir(path):
+    """The directory the first user question's @ references point at, or '' when
+    the question has none, when none of them can be found on this machine, or
+    when they point at more than one directory.
+
+    Only used when the project folder name resolves to nothing: a Cursor window
+    opened without a folder (empty-window) and a folder name that is a bare
+    timestamp encode no path, and a transcript records no working directory, so
+    the paths the user attached are the only evidence left. The transcript is
+    read up to its first user message and nothing else; a referenced path is
+    only tested for existence."""
+    if not isinstance(path, str) or not is_transcript(path):
+        return ""
+    if path in _attachment_cache:
+        return _attachment_cache[path]
+    result = ""
+    text = first_user_text(path)
+    if text:
+        found = set()
+        for chunk in _reference_chunks(text):
+            directory = _resolve_reference(chunk)
+            if directory:
+                found.add(directory)
+        if len(found) == 1:
+            result = found.pop()
+    _attachment_cache[path] = result
+    return result
+
+
 def target_workspace(path):
     """Where a session from this transcript is written: its original project
     directory when that resolves, its deepest existing parent when that
-    directory is gone, the history index directory otherwise."""
-    return project_dir(project_name(path)) or workspace()
+    directory is gone, the directory its first question's @ references point at
+    when the folder name encodes no path, the history index directory
+    otherwise."""
+    return (
+        project_dir(project_name(path))
+        or attachment_dir(path)
+        or workspace()
+    )
 
 
 def transcript_files():

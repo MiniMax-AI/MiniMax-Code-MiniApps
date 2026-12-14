@@ -5,9 +5,17 @@ project_workspace_dir and record_json.workspaceDir. project_id and the project
 aggregates are recomputed by the database trigger that fires on
 project_workspace_dir. No row is deleted, no message is touched and the history
 files stay where they are. A session whose Cursor project folder name cannot be
-matched to exactly one existing directory stays where it is; cursor_source
-.project_dir() falls back to the deepest existing parent when the directory
-itself is gone, so sessions from one directory still end up in one project.
+matched to exactly one existing directory falls back to the directory its first
+question's @ references point at (cursor_source.attachment_dir()) and stays where
+it is when that is not one directory either; cursor_source.project_dir() falls
+back to the deepest existing parent when the directory itself is gone, so sessions
+from one directory still end up in one project.
+
+The app rewrites extra_data_json when a session is continued, which drops the
+importer's importedFrom. recover_sources() finds the transcript behind such a
+session again: a session still sitting in the history index whose first user
+message is identical to the first user message of exactly one transcript that no
+other session claims.
 
   preview(db)          read-only: what would change
   apply(db)            one transaction guarded by the values read, then a read-back
@@ -15,6 +23,7 @@ itself is gone, so sessions from one directory still end up in one project.
 """
 
 import json
+import os
 
 import cursor_source as cs
 
@@ -48,6 +57,73 @@ def hidden_projects(db):
     }
 
 
+def _imported_from(row):
+    """The transcript path the importer recorded, '' when the row has none."""
+    try:
+        extra = json.loads(row["extra_data_json"] or "{}")
+    except ValueError:
+        return ""
+    source = extra.get("importedFrom") if isinstance(extra, dict) else None
+    return source if isinstance(source, str) and source else ""
+
+
+def _first_user_text(db, session_id):
+    """The visible text of the session's first user message, as stored."""
+    row = db.execute(
+        "SELECT data_json FROM local_runtime_message_rows"
+        " WHERE session_id=? AND role='user' ORDER BY created_at_ms, id LIMIT 1",
+        (session_id,),
+    ).fetchone()
+    if not row:
+        return ""
+    try:
+        data = json.loads(row["data_json"] or "{}")
+    except ValueError:
+        return ""
+    text = data.get("msg_content") if isinstance(data, dict) else None
+    return text if isinstance(text, str) else ""
+
+
+def recover_sources(db, rows):
+    """session id -> transcript path, for sessions whose importedFrom the app
+    dropped when it continued them.
+
+    Only a session still sitting in the history index is considered, and only when
+    exactly one transcript that no session claims starts with the very same first
+    user message. Nothing is written."""
+    index = cs.workspace()
+    orphans = [
+        row
+        for row in rows
+        if not _imported_from(row) and row["workspace_dir"] == index
+    ]
+    if not orphans:
+        return {}
+    claimed = {
+        os.path.realpath(source)
+        for source in (_imported_from(row) for row in rows)
+        if source
+    }
+    texts = {}
+    for path in cs.transcript_files():
+        if os.path.realpath(path) in claimed:
+            continue
+        text = cs.first_user_text(path)
+        if text:
+            texts.setdefault(text, []).append(path)
+    found = {}
+    used = set()
+    for row in orphans:
+        text = _first_user_text(db, row["session_id"])
+        matches = [
+            path for path in (texts.get(text, []) if text else []) if path not in used
+        ]
+        if len(matches) == 1:
+            found[row["session_id"]] = matches[0]
+            used.add(matches[0])
+    return found
+
+
 def scan(db):
     """Every imported row whose original project directory can be resolved."""
     changes = []
@@ -56,18 +132,16 @@ def scan(db):
     hidden = hidden_projects(db)
     rows = db.execute(
         "SELECT session_id,workspace_dir,project_workspace_dir,project_id,"
-        "extra_data_json FROM local_runtime_sessions"
-        " WHERE " + IMPORTED + " ORDER BY updated_at_ms DESC"
+        "extra_data_json FROM local_runtime_sessions ORDER BY updated_at_ms DESC"
     ).fetchall()
+    recovered = recover_sources(db, rows)
     for row in rows:
+        source = _imported_from(row) or recovered.get(row["session_id"], "")
+        if not source:
+            continue
         scanned += 1
-        try:
-            extra = json.loads(row["extra_data_json"] or "{}")
-        except ValueError:
-            extra = {}
-        source = extra.get("importedFrom") if isinstance(extra, dict) else None
-        name = cs.project_name(source) if isinstance(source, str) else ""
-        target = cs.project_dir(name)
+        name = cs.project_name(source)
+        target = cs.project_dir(name) or cs.attachment_dir(source)
         if not target:
             unresolved += 1
             continue
@@ -104,13 +178,21 @@ def summarize(result):
     }
 
 
-def readback(db):
-    """Rows whose three workspace fields no longer agree, and the project count."""
+def readback(db, session_ids=()):
+    """Rows whose three workspace fields no longer agree, and the project count.
+    session_ids adds the rows this run touched that carry no importedFrom."""
+    ids = sorted({session_id for session_id in session_ids if session_id})
+    clause = IMPORTED
+    params = []
+    if ids:
+        clause = "(" + IMPORTED + " OR session_id IN (" + ",".join("?" * len(ids)) + "))"
+        params = ids
     broken = db.execute(
         "SELECT COUNT(*) FROM local_runtime_sessions WHERE "
-        + IMPORTED
+        + clause
         + " AND (workspace_dir IS NOT project_workspace_dir"
-        " OR json_extract(record_json,'$.workspaceDir') IS NOT workspace_dir)"
+        " OR json_extract(record_json,'$.workspaceDir') IS NOT workspace_dir)",
+        params,
     ).fetchone()[0]
     projects = db.execute(
         "SELECT COUNT(*) FROM local_runtime_projects WHERE project_kind='workspace'"
@@ -231,7 +313,9 @@ def apply(db):
         ],
         "createdProjects": created,
     }
-    report["after"] = readback(db)
+    report["after"] = readback(
+        db, [change["sessionId"] for change in result["changes"]]
+    )
     return report
 
 
@@ -274,4 +358,15 @@ def restore(db, journal):
     except Exception:
         db.rollback()
         raise
-    return {"restored": restored, "droppedProjects": dropped, "after": readback(db)}
+    return {
+        "restored": restored,
+        "droppedProjects": dropped,
+        "after": readback(
+            db,
+            [
+                entry.get("sessionId")
+                for entry in entries
+                if isinstance(entry, dict)
+            ],
+        ),
+    }

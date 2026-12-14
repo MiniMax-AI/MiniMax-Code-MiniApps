@@ -17,8 +17,9 @@ Defaults: --data-dir ~/.minimax, --agent mavis, --scan-dir ~/.cursor/projects.
 `dirs` lists the transcript directories found on this machine plus the active one;
 --scan-dir switches to another one (the path itself when it holds transcripts, else
 its projects/ subdirectory). A session is written to the project directory its
-Cursor project folder name resolves to; when that cannot be resolved the real path
-behind ~/.cursor/cursor-history-index is used instead. `scan` and
+Cursor project folder name resolves to, then to the directory the first user
+question's @ references point at, and only when neither can be resolved to the
+real path behind ~/.cursor/cursor-history-index. `scan` and
 `plan` only read; `plan` writes the preview report and nothing else. `apply` needs
 that report, writes only through deepseek_core.plan()/apply(), ten sessions per
 batch, and every batch keeps its own undo journal. `undo` removes exactly what one
