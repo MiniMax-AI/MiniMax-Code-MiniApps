@@ -23,11 +23,19 @@ MiniMax Code account and quota. Nothing is sent to a third-party service by the 
   Cloud…) and the project gets a roadmap of 4–8 sections, each with a goal and the question that
   opens it. Pick a section to ask it; a section counts as learned once you have asked it, and you
   can untick it. The roadmap can be regenerated, and a project can be switched between **Single
-  topic** and **Skill** at any time without losing anything.
+  topic**, **Skill**, and **Course** at any time without losing anything.
+- **Take a course** — ask for a course and the project gets a syllabus of 4–8 lessons, each with a
+  goal and its key points. Open a lesson and the Agent prepares that classroom on demand: 3–6
+  slides (at least one with an SVG diagram) that you page through, then a 2–4 question quiz.
+  Multiple-choice questions are graded on the spot; a written short answer is read by the Agent,
+  which tells you what was right and what was missing, next to the reference answer. Submitting a
+  quiz marks the lesson as learned (you can also tick it yourself), a quiz can be retaken, the
+  syllabus can be regenerated, and a prepared lesson stays prepared.
 - **Export** — export the whole project, or a single answer, as one self-contained HTML file that
   opens offline with the diagrams, formulas, highlighting and step paging still working, or print it
-  to PDF (a stepped diagram prints one figure per step). Everything that needs the local service is
-  left out of the exported file.
+  to PDF (a stepped diagram prints one figure per step). A course project also carries its syllabus
+  and every prepared lesson (slides and quiz answers) in the export and the printout. Everything
+  that needs the local service is left out of the exported file.
 - **Desktop fit** — the page scales up to 1.6× on very wide windows without changing the layout,
   keeps diagram text readable in narrow windows, and holds your reading position when the window
   size changes.
@@ -64,13 +72,24 @@ bundled browser libraries (`marked`, `DOMPurify`, `KaTeX`) keep their own licens
   requires `>=3.1.20`, because the package uses the `permissions` manifest field and
   `context.agent`.
 - Node.js 24.16.0 was used to exercise the Node runtime locally.
-- Client acceptance covered: the home page (empty and with projects, including the skill tag and its
-  progress), creating a project from the home page, the background topic-preparation round trip, a
-  full answer with a diagram, paging through a stepped diagram, selecting a passage and asking
-  about it in a note card, cancelling an answer in flight, the roadmap (picking a section, ticking
-  and unticking one, switching between single topic and skill), the export menu, the printed copy
-  with stepped diagrams expanded, the exported HTML opened on its own with the service-backed
-  controls hidden, 634/1280/1920/2560 px widths, and the data surviving a runtime restart.
+- Client acceptance covered: the home page (empty and with projects, including the skill and course
+  tags and their progress), creating a project from the home page, the background
+  topic-preparation round trip, a full answer with a diagram, paging through a stepped diagram,
+  selecting a passage and asking about it in a note card, cancelling an answer in flight, the
+  roadmap (picking a section, ticking and unticking one, switching between single topic and skill),
+  the course mode (syllabus with per-lesson goals and progress, opening a lesson into the
+  classroom, paging slides with an SVG diagram, answering a single-choice, multiple-choice and
+  short-answer quiz, the verdict view with score and reference answer, retaking a quiz, going back
+  to the syllabus, ticking a lesson as learned, and the exported HTML rendering the syllabus with
+  all slides and quiz answers read-only), the export menu, the printed copy with stepped diagrams
+  expanded, the exported HTML opened on its own with the service-backed controls hidden,
+  634/1280/1920/2560 px widths, and the data surviving a runtime restart.
+- Course acceptance note: syllabus generation, lesson generation and written short-answer grading
+  were exercised against the Node service with a stub Agent (the 4–8 lesson, 3–6 slide and quiz
+  rules, busy/error/retry states, regeneration clearing prepared lessons, score weighting
+  yes/part/no); in the live runtime those three Agent turns depend on the Host's `agent:run`
+  permission prompt, which no one answered during this acceptance, so the live Agent round trip
+  for them is left to the first approved use.
 - Not verified: the Agent-driven questionnaire path (the Mini App skips such a questionnaire so a
   turn cannot hang), the retell flow, and a live tool-approval round trip — this Host's permission
   mode approves tools on its own, so no request was raised during the session. The approval card's
@@ -80,18 +99,22 @@ bundled browser libraries (`marked`, `DOMPurify`, `KaTeX`) keep their own licens
 ## Data & access
 
 - **Files written** — everything under the Host-provided Mini App data directory
-  (`<plugin data dir>/projects/<project>/`): `topic.json`, `data/qa/<id>.json`, `files/` for material
-  the Agent saved, plus `settings.json` and `profile.json` at the data directory root. A deleted
-  project is moved to `_deleted/` instead of being erased. Exporting writes nothing on the service
-  side: the Node entry only returns the HTML, and the browser saves it where you choose.
+  (`<plugin data dir>/projects/<project>/`): `topic.json`, `data/qa/<id>.json`,
+  `data/lesson/<no>.json` for each prepared course lesson (slides, quiz, last grade), `files/` for
+  material the Agent saved, plus `settings.json` and `profile.json` at the data directory root. A
+  deleted project is moved to `_deleted/` instead of being erased. Exporting writes nothing on the
+  service side: the Node entry only returns the HTML, and the browser saves it where you choose.
 - **Files read** — the Mini App's own bundled assets, and the files inside the current project
   folder. The Agent may read the paths a topic lists as its sources.
 - **Network** — the Mini App makes no outbound request of its own. The Agent may use the Host's own
   web search and web fetch tools when it researches a topic; those requests go through the Host.
 - **Spawned processes** — none. The Node entry is a single `node:http` server.
 - **Agent turns** — one Agent turn per question, each in a fresh Agent session, one background turn
-  per new project that prepares the topic, and one background turn whenever a roadmap is generated
-  or regenerated.
+  per new project that prepares the topic, one background turn whenever a roadmap is generated or
+  regenerated, one background turn whenever a course syllabus is generated or regenerated, one
+  background turn the first time a course lesson is opened (or regenerated), and one turn per quiz
+  submission that includes a written short answer (choice questions and blank short answers are
+  graded locally, and a submission with no written answer makes no Agent call).
 - **Conversations read** — none. The package declares no session access.
 - **Tools called** — `context.agent.run`, `context.agent.answer` (only to skip a questionnaire the
   Agent raised), and `context.agent.reply` (to answer a tool-permission request).

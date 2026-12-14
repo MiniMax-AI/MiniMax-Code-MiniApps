@@ -624,6 +624,83 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
 /* 回答末尾的「下一节」：点了才进，不自动跳 */
 .next-sec { align-self: flex-start; }
 
+/* ---------- 课程：大纲、每节课的幻灯片、测验 ---------- */
+.course { border: 1px solid var(--rule); border-radius: 18px; background: var(--sheet); padding: 14px 16px 12px; }
+.course-head { display: flex; align-items: center; gap: 8px; }
+.course-title { font: 700 17px/1.4 var(--f-display); letter-spacing: -.01em; }
+.course-count { font: 500 12.5px/1 var(--f-mono); color: var(--ink-2); padding: 4px 9px; border-radius: 999px; background: var(--fill); }
+.course-acts { margin-left: auto; }
+.course-list { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.course-i { display: flex; align-items: flex-start; gap: 10px; padding: 9px 8px 9px 4px; border-radius: 12px; }
+.course-i:hover { background: color-mix(in srgb, var(--ink) 4%, transparent); }
+.course-i.done .course-body b { color: var(--ink-3); }
+.course-check { flex: none; width: 20px; height: 20px; margin-top: 2px; border: 1.5px solid var(--ink-3); border-radius: 50%; background: var(--sheet); padding: 0; cursor: pointer; display: grid; place-items: center; color: var(--sheet); }
+.course-check[aria-checked="true"] { border-color: var(--ok); background: var(--ok); }
+.course-check svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.course-body { flex: 1; min-width: 0; border: 0; background: none; padding: 0; text-align: left; font: inherit; color: var(--ink); cursor: pointer; }
+.course-body b { display: block; font-weight: 600; font-size: 15px; line-height: 1.45; }
+.course-body small { display: block; margin-top: 2px; color: var(--ink-2); font-size: 13px; line-height: 1.5; }
+.course-tag { flex: none; font-size: 11.5px; line-height: 1; padding: 4px 7px; border-radius: 999px; background: var(--fill); color: var(--ink-2); margin-top: 3px; }
+.course-tag.done { background: var(--ok-soft); color: var(--ok); }
+.course-busy { margin-top: 12px; }
+.course > .hint { margin-top: 10px; }
+/* 一节课：幻灯片与测验 */
+.classroom { max-width: 780px; }
+.cls-top { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.back-lesson { border: 0; background: none; padding: 4px 10px; margin-left: -10px; border-radius: 999px; cursor: pointer; color: var(--ink-2); font: inherit; font-size: 14px; }
+.back-lesson:hover { background: var(--fill); color: var(--ink); }
+.cls-step { margin-left: auto; font: 500 12.5px/1 var(--f-mono); color: var(--ink-3); }
+.cls-head h1 { font: 700 26px/1.35 var(--f-display); margin: 4px 0 6px; letter-spacing: -.01em; }
+.cls-head p { margin: 0 0 16px; color: var(--ink-2); font-size: 14.5px; }
+.slide { border: 1px solid var(--rule); border-radius: 18px; padding: 22px 24px 22px; background: var(--sheet); }
+.slide-t { font: 700 20px/1.4 var(--f-display); margin: 0 0 10px; letter-spacing: -.01em; }
+.slide .md { font-size: 15.5px; line-height: 1.75; }
+.slide .view-fig { margin-top: 16px; }
+.slide-nav { display: flex; align-items: center; gap: 10px; margin-top: 14px; }
+.slide-dots { display: flex; gap: 6px; align-items: center; margin: 0 auto; }
+.slide-dot { width: 8px; height: 8px; border-radius: 50%; border: 0; padding: 0; background: var(--rule); cursor: pointer; }
+.slide-dot.on { background: var(--accent); }
+.slide-dot.quizdot { border-radius: 3px; width: 16px; }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+.btn.primary:hover { filter: brightness(1.06); }
+.btn[disabled] { opacity: .45; cursor: default; }
+.quiz { border: 1px solid var(--rule); border-radius: 18px; padding: 20px 24px 18px; background: var(--sheet); }
+.quiz-h { font: 700 19px/1.4 var(--f-display); margin: 0 0 4px; }
+.quiz-sub { margin: 0 0 14px; color: var(--ink-2); font-size: 13.5px; }
+.quiz-q { padding: 16px 0 6px; border-top: 1px solid var(--rule); }
+.quiz-q:first-of-type { border-top: 0; padding-top: 0; }
+.quiz-prompt { font-weight: 600; font-size: 15.5px; line-height: 1.6; margin: 0 0 10px; }
+.quiz-prompt i { font-style: normal; color: var(--accent); margin-right: 6px; font-family: var(--f-mono); }
+.quiz-kind { font-size: 11.5px; font-weight: 500; color: var(--ink-3); border: 1px solid var(--rule); border-radius: 6px; padding: 1px 6px; margin-left: 6px; vertical-align: 1px; }
+.quiz-opts { display: flex; flex-direction: column; gap: 8px; }
+.quiz-opt { display: flex; gap: 10px; align-items: flex-start; width: 100%; text-align: left; border: 1px solid var(--rule); background: var(--paper); border-radius: 12px; padding: 10px 12px; cursor: pointer; font: inherit; font-size: 14.5px; line-height: 1.55; color: var(--ink); }
+button.quiz-opt:hover:not([disabled]) { border-color: var(--ink-3); }
+.quiz-opt .box { flex: none; width: 18px; height: 18px; margin-top: 2px; border-radius: 50%; border: 1.5px solid var(--ink-3); display: grid; place-items: center; font-size: 10px; line-height: 1; color: transparent; }
+.quiz-opt.multi .box { border-radius: 5px; }
+.quiz-opt.on { border-color: var(--accent); background: var(--accent-soft); }
+.quiz-opt.on .box { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
+.quiz-opt.right { border-color: var(--ok); background: var(--ok-soft); }
+.quiz-opt.right .box { border-color: var(--ok); background: var(--ok); color: #fff; }
+.quiz-opt.wrong { border-color: var(--r-contrast); background: color-mix(in srgb, var(--r-contrast) 10%, transparent); }
+.quiz-opt.wrong .box { border-color: var(--r-contrast); background: var(--r-contrast); color: #fff; }
+.quiz-short { width: 100%; border: 1px solid var(--rule); border-radius: 12px; padding: 10px 12px; background: var(--paper); font: inherit; font-size: 14.5px; line-height: 1.6; color: var(--ink); resize: vertical; min-height: 84px; }
+.quiz-short:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.quiz-verdict { margin-top: 10px; border-left: 3px solid var(--rule); padding: 2px 0 2px 12px; font-size: 14px; line-height: 1.65; color: var(--ink-2); }
+.quiz-verdict.yes { border-color: var(--ok); }
+.quiz-verdict.part { border-color: var(--marker); }
+.quiz-verdict.no { border-color: var(--r-contrast); }
+.quiz-verdict b { color: var(--ink); }
+.quiz-actions { display: flex; align-items: center; gap: 10px; margin-top: 18px; flex-wrap: wrap; }
+.quiz-score { margin-left: auto; font: 600 14px/1 var(--f-mono); color: var(--ink-2); }
+/* 导出件里的课程（静态）：只读，不带按钮 */
+html.static .course-acts, html.static .course-check, html.static .slide-nav, html.static .quiz-actions { display: none !important; }
+html.static .course-body { cursor: default; }
+.static-course { margin-bottom: 18px; }
+.pr-lesson { margin: 0 0 22px; }
+.pr-lesson h2 { font: 700 20px/1.4 var(--f-display); margin: 0 0 10px; }
+.pr-lesson .slide { margin: 0 0 12px; break-inside: avoid; }
+.static-slide { margin: 0 0 12px; }
+
 /* ---------- 导出 ---------- */
 .exp-menu { position: fixed; z-index: 70; display: flex; flex-direction: column; gap: 2px; padding: 6px; min-width: 200px; background: var(--sheet); border: 1px solid var(--rule); border-radius: 14px; box-shadow: var(--shadow); }
 .exp-menu button { border: 0; background: none; text-align: left; padding: 8px 12px; border-radius: 10px; font: inherit; font-size: 13.5px; color: var(--ink); cursor: pointer; }
@@ -684,7 +761,7 @@ html.static .road-check, html.static .ts { pointer-events: none; cursor: default
     <button type="button" class="btn" id="btn-back">← 返回</button>
     <nav class="crumbs" id="crumbs" aria-label="在哪一页"></nav>
     <nav class="parts-nav" id="parts-nav" aria-label="这一集分几段" hidden><button type="button" data-part="pre">预习</button><button type="button" data-part="learn">学</button><button type="button" data-part="review">复习</button></nav>
-    <nav class="parts-nav" id="mode-nav" aria-label="这个项目怎么学" hidden><button type="button" data-mode="point">单点</button><button type="button" data-mode="skill">技能</button></nav>
+    <nav class="parts-nav" id="mode-nav" aria-label="这个项目怎么学" hidden><button type="button" data-mode="point">单点</button><button type="button" data-mode="skill">技能</button><button type="button" data-mode="course">课程</button></nav>
     <button type="button" class="btn" id="btn-video" hidden>视频</button>
     <button type="button" class="btn" id="btn-retells" data-go="~r" hidden>复述</button>
     <button type="button" class="btn" id="btn-map" title="所有页和问题画成一张地图">地图</button>
@@ -795,6 +872,14 @@ html.static .road-check, html.static .ts { pointer-events: none; cursor: default
     stepAt: {}, // 一步步的图现在在第几步：重画后还在那一步
     sec: null, // 技能学习：接下来要问的是路线图的第几节（点了某一节才有）
     roadOpen: local.get('roadOpen', true), // 路线图折起来没有
+    lesson: null, // 课程学习：现在打开的课是第几课（null 是课程页）
+    lessonData: {}, // 课号 → data/lesson/<no>.json（这一课的幻灯片、测验、上次判分结果）
+    slide: {}, // 课号 → 幻灯片翻到第几页；等于幻灯片张数时是测验那一步
+    quizAns: {}, // 课号 → 每道题选了什么 / 写了什么
+    quizBusy: {}, // 课号 → 正在判分
+    quizRetake: {}, // 课号 → 点了「重做测验」，先不管旧的结果
+    lessonReq: null, // 正在请服务端备的课号
+    docFetch: null, // 正在取 lesson 文件的课号
   };
 
   // ---------- 技能学习：一个项目 + 一条路线 ----------
@@ -860,12 +945,15 @@ html.static .road-check, html.static .ts { pointer-events: none; cursor: default
       if (!r.ok) throw new Error('progress');
     } catch { toast('进度没存上，稍后再试。'); }
   }
-  // 切换「单点 / 技能」：切到技能、还没有大纲就排一条；切回单点只把路线图藏起来，大纲原样留着
+  // 切换「单点 / 技能 / 课程」：切到技能、还没有大纲就排一条；切到课程、还没有大纲就排一份；
+  // 切回单点只把路线图、课程藏起来，大纲原样留着
   async function setMode(mode) {
-    if (STATIC || mode === (isSkill() ? 'skill' : 'point')) return;
+    if (STATIC || mode === (isCourse() ? 'course' : isSkill() ? 'skill' : 'point')) return;
     if (S.pending) { toast('上一个问题还在回答，等它答完。'); return; }
+    if (S.lesson) closeLesson();
     TOPIC.mode = mode;
     if (mode === 'skill' && !syllabus().length) TOPIC.syllabusBusy = true;
+    if (mode === 'course' && !curriculum().length) TOPIC.curriculumBusy = true;
     renderStream();
     renderCrumbs();
     try {
@@ -908,6 +996,339 @@ html.static .road-check, html.static .ts { pointer-events: none; cursor: default
     input.focus({ preventScroll: true });
     input.scrollIntoView({ block: 'nearest' });
     renderStream();
+  }
+
+  // ---------- 课程学习：一份大纲 + 每节课的幻灯片和测验 ----------
+  // mode 是 course。大纲在 TOPIC.curriculum；每节课按需生成，存在 data/lesson/<no>.json（见 server.mjs）
+  const isCourse = () => TOPIC.mode === 'course';
+  const curriculum = () => arr(TOPIC.curriculum).filter((s) => s && str(s.title));
+  const courseByNo = (no) => curriculum().find((s) => s.no === no) || null;
+  const lessonOf = (no) => S.lessonData[no] || null;
+  // 给导师的材料：这门课排到哪了（在课程里提问时用得上）
+  function curriculumBrief() {
+    const cur = curriculum();
+    if (!cur.length) return '';
+    return (
+      '【这是一门课程，课程大纲（第几课学什么）是】\n' +
+      cur.map((s) => s.no + '. ' + s.title + (s.goal ? '（' + s.goal + '）' : '') + (s.done ? ' —— 已学' : '')).join('\n')
+    );
+  }
+  let cregenArm = false; // 点过一下「重新排课程」、等着确定
+  let cregenTimer = 0;
+  const cregenLabel = () => (cregenArm ? '确定重新排' : '重新排课程');
+  function disarmCregen() {
+    if (!cregenArm) return;
+    clearTimeout(cregenTimer);
+    cregenArm = false;
+    renderStream();
+  }
+  // 课程大纲：进度、每一课（点开这一课；勾选已学；重新排课程）
+  function courseHTML() {
+    const cur = curriculum();
+    const done = cur.filter((s) => s.done).length;
+    const busy = !!TOPIC.curriculumBusy || !!TOPIC.preparing;
+    const err = str(TOPIC.curriculumError) ? TOPIC.curriculumError : '';
+    let h = '<section class="course" id="course"><div class="course-head"><span class="course-title">课程</span>' +
+      (cur.length ? '<span class="course-count">' + done + '/' + cur.length + '</span>' : '') +
+      (STATIC || busy || !cur.length ? '' : '<span class="course-acts"><button type="button" class="linkish" data-cregen>' + cregenLabel() + '</button></span>') +
+      '</div>';
+    if (busy && !cur.length) h += '<div class="course-busy"><div class="work"><div class="work-head"><span class="work-now">正在排课程</span></div><div class="work-skel"><i></i><i></i><i></i></div></div></div>';
+    else if (!cur.length) h += '<p class="hint">' + (err ? '没排出课程：' + esc(err) + '。' : '还没有课程。') + '<button type="button" class="linkish" data-cregen>' + (err ? '重试' : '现在排一份') + '</button></p>';
+    else
+      h += '<ol class="course-list">' + cur.map((s) => {
+        const ready = !!lessonOf(s.no);
+        const state = s.done ? '已学' : ready ? '已备好' : '';
+        return '<li class="course-i' + (s.done ? ' done' : '') + '">' +
+          (STATIC ? '' : '<button type="button" class="course-check" data-lessondone="' + s.no + '" role="checkbox" aria-checked="' + (s.done ? 'true' : 'false') + '" aria-label="第 ' + s.no + ' 课已学">' + (s.done ? ICON_CHECK : '') + '</button>') +
+          '<button type="button" class="course-body" data-lesson="' + s.no + '"><b>' + s.no + '. ' + esc(s.title) + '</b>' + (s.goal ? '<small>' + esc(s.goal) + '</small>' : '') + '</button>' +
+          (state ? '<span class="course-tag' + (s.done ? ' done' : '') + '">' + state + '</span>' : '') + '</li>';
+      }).join('') + '</ol>';
+    return h + '</section>';
+  }
+  function setLessonHash(no) {
+    try { history.replaceState(history.state, '', no ? '#l=' + no : location.pathname + location.search); } catch { /* 本地文件打开时不改地址 */ }
+  }
+  // 点开一课：备好了直接看；还没备就请服务端备（topic.json 变了页面会收到，见 topicChanged）
+  async function openLesson(no) {
+    const s = courseByNo(no);
+    if (!s) return;
+    S.lesson = s.no;
+    S.lessonReq = null;
+    setLessonHash(s.no);
+    renderStream();
+    $('stream-scroll').scrollTop = 0;
+    if (STATIC || S.lessonData[s.no]) return;
+    resolveLesson(s.no);
+  }
+  function closeLesson() {
+    if (!S.lesson) return;
+    S.lesson = null;
+    setLessonHash(0);
+    renderStream();
+    $('stream-scroll').scrollTop = 0;
+  }
+  // 取这一课备好的内容；还没有就去备。正在备、或备失败了等重试的时候就等着
+  async function resolveLesson(no) {
+    if (STATIC || !no || S.lessonData[no]) return;
+    if (TOPIC.lessonBusy === no || S.lessonReq === no || S.docFetch === no) return;
+    if (TOPIC.lessonErrorNo === no && str(TOPIC.lessonError)) return;
+    S.docFetch = no;
+    try {
+      const r = await fetch('api/doc?path=lesson/' + no, { cache: 'no-store' });
+      if (r.ok) {
+        const j = await r.json();
+        if (j && j.data && arr(j.data.slides).length) {
+          S.lessonData[no] = j.data;
+          if (S.lesson === no) renderStream();
+          return;
+        }
+      }
+    } catch { /* 取不到，下面去备 */ } finally { if (S.docFetch === no) S.docFetch = null; }
+    if (S.lesson === no) requestLesson(no);
+  }
+  let resolveTimer = 0;
+  function scheduleResolve(no) {
+    if (STATIC) return;
+    clearTimeout(resolveTimer);
+    resolveTimer = setTimeout(() => resolveLesson(no), 0);
+  }
+  async function requestLesson(no, regen) {
+    if (STATIC || !no) return;
+    S.lessonReq = no;
+    delete TOPIC.lessonError;
+    delete TOPIC.lessonErrorNo;
+    if (regen) TOPIC.lessonBusy = no;
+    renderStream();
+    try {
+      const r = await fetch('api/lesson', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ i: no, regen: !!regen }) });
+      if (!r.ok) throw new Error('lesson');
+      const j = await r.json();
+      if (j && !j.ready) TOPIC.lessonBusy = no;
+    } catch {
+      S.lessonReq = null;
+      TOPIC.lessonError = '没连上本机服务';
+      TOPIC.lessonErrorNo = no;
+      renderStream();
+      toast('没备成课，再试一次。');
+      return;
+    }
+    S.lessonReq = null;
+    if (S.lesson === no) renderStream();
+  }
+  // 某一课学没学：判过卷就自动记成已学，也能手动取消
+  async function markLessonDone(no, done) {
+    const s = courseByNo(no);
+    if (!s || !!s.done === !!done) return;
+    s.done = !!done;
+    renderStream();
+    if (!S.db) return;
+    try {
+      const r = await fetch('api/progress', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ i: no, done: !!done, kind: 'course' }) });
+      if (!r.ok) throw new Error('progress');
+    } catch { toast('进度没存上，稍后再试。'); }
+  }
+  // 重新排课程：点两下才排（会清掉「已学」和备好的课，问答留着）
+  async function regenCourse() {
+    if (STATIC || S.pending) return;
+    if (!cregenArm) {
+      cregenArm = true;
+      renderStream();
+      cregenTimer = setTimeout(disarmCregen, 5000);
+      return;
+    }
+    clearTimeout(cregenTimer);
+    cregenArm = false;
+    TOPIC.curriculumBusy = true;
+    delete TOPIC.curriculumError;
+    if (S.lesson) closeLesson();
+    renderStream();
+    try {
+      const r = await fetch('api/curriculum', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      if (!r.ok) throw new Error('curriculum');
+    } catch {
+      delete TOPIC.curriculumBusy;
+      TOPIC.curriculumError = '没连上本机服务';
+      renderStream();
+      toast('没排成，再试一次。');
+    }
+  }
+  // 这一节课：正在备 / 没备成 / 幻灯片 + 测验
+  function lessonHTML(no) {
+    const item = courseByNo(no);
+    if (!item) return '<p class="hint">找不到这一课。<button type="button" class="linkish" data-lessonback>回到课程</button></p>';
+    const les = lessonOf(no);
+    const busy = TOPIC.lessonBusy === no || S.lessonReq === no || !!TOPIC.preparing;
+    const err = TOPIC.lessonErrorNo === no && str(TOPIC.lessonError) ? TOPIC.lessonError : '';
+    let h = '<section class="classroom"><div class="cls-top"><button type="button" class="back-lesson" data-lessonback>← 课程</button><span class="cls-step">第 ' + no + ' 课 / 共 ' + curriculum().length + ' 课</span></div>' +
+      '<header class="cls-head"><h1>' + esc(item.title) + '</h1>' + (item.goal ? '<p>' + esc(item.goal) + '</p>' : '') + '</header>';
+    if (!les && busy) {
+      h += '<div class="work"><div class="work-head"><span class="work-now">正在备这一课：幻灯片和测验</span></div><div class="work-skel"><i></i><i></i><i></i></div></div>';
+      return h + '</section>';
+    }
+    if (!les && err) {
+      h += '<p class="hint">这一课没备成：' + esc(err) + '。<button type="button" class="linkish" data-lessonregen="' + no + '">重试</button></p>';
+      return h + '</section>';
+    }
+    if (!les) {
+      scheduleResolve(no);
+      h += '<div class="work"><div class="work-head"><span class="work-now">正在备课</span></div><div class="work-skel"><i></i><i></i><i></i></div></div>';
+      return h + '</section>';
+    }
+    return h + classroomHTML(no, item, les) + '</section>';
+  }
+  function lessonView(sl) {
+    return (sl.md ? '<div class="md">' + md(sl.md) + '</div>' : '') + (sl.svg ? viewHTML({ kind: 'draw', title: '', alt: sl.alt || '', svg: sl.svg }) : '');
+  }
+  function classroomHTML(no, item, les) {
+    const slides = arr(les.slides);
+    const quiz = arr(les.quiz);
+    const last = slides.length; // 第 last 步是测验
+    const at = S.slide[no] == null ? 0 : Math.max(0, Math.min(last, S.slide[no]));
+    if (at < slides.length) {
+      const sl = slides[at];
+      return '<article class="slide" id="slide"><h2 class="slide-t">' + esc(sl.title) + '</h2>' + lessonView(sl) + '</article>' +
+        '<div class="slide-nav"><button type="button" class="btn sm" data-slidemove="-1"' + (at ? '' : ' disabled') + '>上一页</button>' +
+        '<div class="slide-dots">' + slides.map((_, i) => '<button type="button" class="slide-dot' + (i === at ? ' on' : '') + '" data-slidego="' + i + '" aria-label="第 ' + (i + 1) + ' 页"></button>').join('') +
+        '<button type="button" class="slide-dot quizdot" data-slidego="' + last + '" aria-label="小测"></button></div>' +
+        (at === slides.length - 1 ? '<button type="button" class="btn sm primary" data-slidego="' + last + '">开始小测 →</button>' : '<button type="button" class="btn sm" data-slidemove="1">下一页</button>') + '</div>';
+    }
+    const result = les.result && !S.quizRetake[no] ? les.result : null;
+    const ans = S.quizAns[no] || (S.quizAns[no] = []);
+    const busy = !!S.quizBusy[no];
+    const items = result ? arr(result.items) : [];
+    const rOf = (k) => items.find((it) => it.k === k) || null;
+    const score = result ? Math.round(Number(result.score || 0) * 10) / 10 : 0;
+    let h = '<section class="quiz" id="quiz"><h2 class="quiz-h">小测</h2><p class="quiz-sub">' + (result ? '已经判过分了。' : '做完点「提交」，看看这一课学会了没有。') + '</p>';
+    quiz.forEach((q, k) => {
+      const r = result ? rOf(k) : null;
+      const kind = q.type === 'single' ? '单选' : q.type === 'multi' ? '多选' : '简答';
+      h += '<div class="quiz-q" data-q="' + k + '"><p class="quiz-prompt"><i>' + (k + 1) + '.</i>' + esc(q.q) + '<span class="quiz-kind">' + kind + '</span></p>';
+      if (q.type === 'short') {
+        if (result) {
+          if (r && str(r.said)) h += '<blockquote class="q-quote">' + esc(r.said) + '</blockquote>';
+          const label = r && r.ok === 'yes' ? '答对了' : r && r.ok === 'part' ? '答得沾边' : '没答对';
+          h += '<div class="quiz-verdict ' + (r ? r.ok : 'no') + '"><b>' + label + '</b>：' + esc(r && str(r.feedback) ? r.feedback : '参考答案：' + (r && str(r.answer) ? r.answer : q.answer)) + '</div>';
+          if (q.explain) h += '<div class="quiz-verdict"><b>解析</b>：' + esc(q.explain) + '</div>';
+        } else {
+          const v = typeof ans[k] === 'string' ? ans[k] : '';
+          h += '<textarea class="quiz-short" data-quizshort="' + k + '" rows="3" placeholder="用自己的话写一两句">' + esc(v) + '</textarea>';
+        }
+      } else {
+        const picked = Array.isArray(ans[k]) ? ans[k] : [];
+        const right = arr(q.answer);
+        h += '<div class="quiz-opts">' + q.options.map((o, j) => {
+          let cls = 'quiz-opt' + (q.type === 'multi' ? ' multi' : '');
+          let mark = '';
+          if (result) {
+            if (right.includes(j)) { cls += ' right'; mark = '✓'; }
+            else if (picked.includes(j)) { cls += ' wrong'; mark = '✕'; }
+          } else if (picked.includes(j)) cls += ' on';
+          return '<button type="button" class="' + cls + '" data-quizopt="' + k + '" data-opt="' + j + '"' + (result ? ' disabled' : '') + '><span class="box">' + mark + '</span><span>' + esc(o) + '</span></button>';
+        }).join('') + '</div>';
+        if (result && r) h += '<div class="quiz-verdict ' + r.ok + '"><b>' + (r.ok === 'yes' ? '答对了' : '答错了') + '</b>' + (q.explain ? '：' + esc(q.explain) : '') + '</div>';
+      }
+      h += '</div>';
+    });
+    if (result) {
+      h += '<div class="quiz-actions"><button type="button" class="btn sm" data-quizretake>重做测验</button><button type="button" class="btn sm" data-slidego="0">再看幻灯片</button><button type="button" class="btn sm" data-lessonback>回到课程</button>' +
+        '<span class="quiz-score">得分 ' + score + ' / ' + (result.total || quiz.length) + '</span></div>';
+    } else {
+      h += '<div class="quiz-actions"><button type="button" class="btn primary" data-quizsubmit' + (busy ? ' disabled' : '') + '>' + (busy ? '正在判分…' : '提交') + '</button></div>';
+    }
+    return h + '</section>';
+  }
+  function slideGo(i) {
+    const no = S.lesson;
+    const les = lessonOf(no);
+    if (!no || !les) return;
+    S.slide[no] = Math.max(0, Math.min(arr(les.slides).length, i));
+    renderStream();
+  }
+  function slideMove(d) { slideGo((S.slide[S.lesson] || 0) + d); }
+  function pickOpt(k, j) {
+    const no = S.lesson;
+    const les = lessonOf(no);
+    if (!no || !les || (les.result && !S.quizRetake[no])) return;
+    const q = arr(les.quiz)[k];
+    if (!q) return;
+    const a = S.quizAns[no] || (S.quizAns[no] = []);
+    if (q.type === 'multi') {
+      const cur = Array.isArray(a[k]) ? a[k].slice() : [];
+      const i = cur.indexOf(j);
+      if (i >= 0) cur.splice(i, 1); else cur.push(j);
+      a[k] = cur.sort((x, y) => x - y);
+    } else a[k] = a[k] === j ? null : j; // 再点一下取消
+    renderStream();
+  }
+  async function submitQuiz() {
+    const no = S.lesson;
+    const les = lessonOf(no);
+    if (!no || !les || S.quizBusy[no]) return;
+    const ans = S.quizAns[no] || [];
+    S.quizBusy[no] = true;
+    renderStream();
+    try {
+      const answers = arr(les.quiz).map((q, k) => (ans[k] === undefined || ans[k] === null ? (q.type === 'multi' ? [] : '') : ans[k]));
+      const r = await fetch('api/grade', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ i: no, answers }) });
+      if (!r.ok) throw new Error('grade');
+      const j = await r.json();
+      if (!j || !j.result) throw new Error('grade');
+      les.result = j.result;
+      delete S.quizRetake[no];
+      const item = courseByNo(no);
+      if (item) item.done = true;
+    } catch {
+      toast('判分没成功，再试一次。');
+    }
+    delete S.quizBusy[no];
+    if (S.lesson === no) renderStream();
+  }
+  function retakeQuiz() {
+    const no = S.lesson;
+    const les = lessonOf(no);
+    if (!no || !les) return;
+    delete les.result;
+    delete S.quizAns[no];
+    S.quizRetake[no] = true;
+    S.slide[no] = arr(les.slides).length;
+    renderStream();
+  }
+  // 导出件和打印里的课程：大纲 + 已经备好的课（幻灯片 + 测验与答案），只读
+  function courseDocsHTML(map) {
+    const cur = curriculum();
+    let h = '';
+    for (const s of cur) {
+      const l = map[String(s.no)] || map[s.no];
+      if (!l) continue;
+      h += '<section class="pr-lesson"><h2>第 ' + s.no + ' 课 · ' + esc(s.title) + '</h2>';
+      arr(l.slides).forEach((sl) => {
+        h += '<article class="slide static-slide"><h3 class="slide-t">' + esc(sl.title) + '</h3>' + lessonView(sl) + '</article>';
+      });
+      if (arr(l.quiz).length) {
+        h += '<section class="quiz static-quiz"><h3 class="quiz-h">小测</h3>';
+        arr(l.quiz).forEach((q, k) => {
+          h += '<div class="quiz-q"><p class="quiz-prompt"><i>' + (k + 1) + '.</i>' + esc(q.q) + '</p>';
+          if (q.type === 'short') {
+            h += '<div class="quiz-verdict"><b>参考答案</b>：' + esc(q.answer) + (q.explain ? '<br>' + esc(q.explain) : '') + '</div>';
+          } else {
+            const right = arr(q.answer);
+            h += '<div class="quiz-opts">' + q.options.map((o, j) => '<div class="quiz-opt' + (q.type === 'multi' ? ' multi' : '') + (right.includes(j) ? ' right' : '') + '"><span class="box">' + (right.includes(j) ? '✓' : '') + '</span><span>' + esc(o) + '</span></div>').join('') + '</div>';
+            if (q.explain) h += '<div class="quiz-verdict">' + esc(q.explain) + '</div>';
+          }
+          h += '</div>';
+        });
+        h += '</section>';
+      }
+      h += '</section>';
+    }
+    return h;
+  }
+  function staticCourseHTML() {
+    const cur = curriculum();
+    if (!cur.length) return '';
+    return '<section class="course static-course"><div class="course-head"><span class="course-title">课程</span><span class="course-count">' + cur.filter((s) => s.done).length + '/' + cur.length + '</span></div>' +
+      '<ol class="course-list">' + cur.map((s) => '<li class="course-i' + (s.done ? ' done' : '') + '"><span class="course-body"><b>' + s.no + '. ' + esc(s.title) + '</b>' + (s.goal ? '<small>' + esc(s.goal) + '</small>' : '') + '</span></li>').join('') + '</ol></section>' +
+      (STATIC_LESSONS ? courseDocsHTML(STATIC_LESSONS) : '');
   }
 
   // ---------- 图：每种一个画法 ----------
@@ -1086,6 +1507,8 @@ html.static .road-check, html.static .ts { pointer-events: none; cursor: default
   }
   // 课程的截图在项目的 media/ 里，只认这个目录里的相对地址。导出件里换成内联进来的 data URI
   const MEDIA = window.__VL_MEDIA || null;
+  // 导出件里带上的课程内容：课号 → { slides, quiz }（见 server.mjs 的 lessonMap）
+  const STATIC_LESSONS = window.__VL_LESSONS || null;
   const mediaSrc = (src) => {
     const m = /^media\/([^/]+)$/.exec(String(src));
     if (!m) return '';
@@ -1324,6 +1747,7 @@ html.static .road-check, html.static .ts { pointer-events: none; cursor: default
       '资料在哪（只有 files/ 可以写）：\n' + sources,
       TOPIC.brief ? '【底稿：整理好的背景】\n' + TOPIC.brief : '',
       isSkill() ? syllabusBrief(sec) : '',
+      isCourse() ? curriculumBrief() : '',
       '【回答格式】\n' + SPEC,
       courseBrief(t, near),
       retell ? retellBrief(t) : '',
@@ -1431,8 +1855,8 @@ html.static .road-check, html.static .ts { pointer-events: none; cursor: default
 
   // ---------- 画一页：左边问答，右边备注 ----------
   function emptyHTML() {
-    // 技能学习不列起步问题：路线图取代了它
-    const starters = isSkill() ? [] : arr(TOPIC.starters).filter(str);
+    // 技能学习、课程学习不列起步问题：路线图、课程大纲取代了它
+    const starters = isSkill() || isCourse() ? [] : arr(TOPIC.starters).filter(str);
     return '<section class="empty"><h1>' + esc(TOPIC.title) + '</h1>' + (TOPIC.scope ? '<p class="lead">' + esc(TOPIC.scope) + '</p>' : '') +
       (starters.length ? '<div class="starters">' + starters.map((q, i) => '<button type="button" class="fq" data-starter="' + i + '">' + esc(q) + '</button>').join('') + '</div>' : '') + '</section>';
   }
@@ -1637,15 +2061,24 @@ html.static .road-check, html.static .ts { pointer-events: none; cursor: default
     const atBottom = box.scrollHeight - top - box.clientHeight < 80;
     const focused = document.activeElement && document.activeElement.classList.contains('card-input') ? document.activeElement.dataset.t : null;
     const qs = pageQAs(t);
-    let main = t === RT ? retellsHTML() : (t ? headHTML(t) : '') + streamHTML(t, qs);
-    if (!main) main = emptyHTML();
-    if (!t && isSkill()) main = roadmapHTML() + main; // 技能学习：路线图在问答上面
+    let main;
+    if (S.lesson) {
+      // 课程学习：打开的是某一节课，整块主栏都是课堂（幻灯片 + 测验）
+      main = lessonHTML(S.lesson);
+    } else {
+      main = t === RT ? retellsHTML() : (t ? headHTML(t) : '') + streamHTML(t, qs);
+      if (!main) main = emptyHTML();
+      if (!t && isSkill()) main = roadmapHTML() + main; // 技能学习：路线图在问答上面
+      if (!t && isCourse()) main = (STATIC ? staticCourseHTML() : courseHTML()) + main; // 课程学习：课程大纲在问答上面；导出件另外把已备好的课排在下面
+    }
     const notes = qs.flatMap((q) => notesOn(q.id)).filter((n) => !STATIC || pageQAs(n.t).length);
     const trail = t ? trailHTML() : '';
     const oldToc = document.querySelector('#stream .toc');
     const tocTop = oldToc ? oldToc.scrollTop : 0;
-    $('stream').innerHTML = (S.qas.length ? '<nav class="toc" aria-label="目录">' + tocHTML() + '</nav>' : '') +
-      '<div class="main" id="main">' + (trail ? '<nav class="trail inline" aria-label="这一页是怎么来的">' + trail + '</nav>' : '') + main + '</div><aside class="rail" id="rail" aria-label="备注">' + notes.map(cardHTML).join('') + '</aside>';
+    $('stream').innerHTML = S.lesson
+      ? '<div class="main" id="main">' + main + '</div>'
+      : (S.qas.length ? '<nav class="toc" aria-label="目录">' + tocHTML() + '</nav>' : '') +
+        '<div class="main" id="main">' + (trail ? '<nav class="trail inline" aria-label="这一页是怎么来的">' + trail + '</nav>' : '') + main + '</div><aside class="rail" id="rail" aria-label="备注">' + notes.map(cardHTML).join('') + '</aside>';
     // 目录重画后停在原来滚到的地方；换了页才把这一页滚进视野
     const toc = document.querySelector('#stream .toc');
     if (toc) {
@@ -1805,20 +2238,22 @@ html.static .road-check, html.static .ts { pointer-events: none; cursor: default
   function renderCrumbs() {
     // 课程的一集：标题前面是课名，点了回到这门课的页
     const c = COURSE();
+    const lesItem = S.lesson ? courseByNo(S.lesson) : null;
     $('crumbs').innerHTML = (courseUrl() ? '<a class="crumb-up" href="' + courseUrl() + '" title="这门课的每一集">' + esc(c.name) + '</a><span class="crumb-sep" aria-hidden="true">/</span>' : '') +
-      '<button type="button" class="crumb" data-go="" title="回到开头那一页">' + esc(TOPIC.title) + '</button>';
+      '<button type="button" class="crumb" data-go="" title="回到开头那一页">' + esc(TOPIC.title) + '</button>' +
+      (lesItem ? '<span class="crumb-sep" aria-hidden="true">/</span><span class="crumb">第 ' + lesItem.no + ' 课</span>' : '');
     $('ask-input').placeholder = retellOf(S.page) && !pageQAs(S.page).length ? '用自己的话讲讲' : S.page ? '在这一页接着问' : '想到什么就问';
-    // 复述合集页上没有可问的；有过复述，顶栏才有「复述」
-    $('ask-form').hidden = STATIC || S.page === RT;
+    // 复述合集页上没有可问的；课堂上也不问（回到课程页再问）；有过复述，顶栏才有「复述」
+    $('ask-form').hidden = STATIC || S.page === RT || !!S.lesson;
     $('btn-retells').hidden = S.page !== RT && !retellPages().some((t) => pageQAs(t).length);
     $('btn-retells').classList.toggle('on', S.page === RT);
     // 顶栏只列这一集笔记里有的段（新做的课只有预习、复习两段）
     const parts = new Set(COURSE() ? S.qas.filter(isLesson).map((q) => q.lesson.part) : []);
     $('parts-nav').hidden = !parts.size;
     $('parts-nav').querySelectorAll('[data-part]').forEach((b) => { b.hidden = !parts.has(b.dataset.part); });
-    // 这个项目怎么学：单点 / 技能。课程项目（一集一页）不显示
+    // 这个项目怎么学：单点 / 技能 / 课程。视频课的一集（COURSE）不显示
     $('mode-nav').hidden = STATIC || !!COURSE();
-    $('mode-nav').querySelectorAll('[data-mode]').forEach((b) => b.classList.toggle('on', b.dataset.mode === (isSkill() ? 'skill' : 'point')));
+    $('mode-nav').querySelectorAll('[data-mode]').forEach((b) => b.classList.toggle('on', b.dataset.mode === (isCourse() ? 'course' : isSkill() ? 'skill' : 'point')));
     $('btn-export').hidden = STATIC;
     renderVideoBtn();
     renderBack();
@@ -1852,6 +2287,7 @@ html.static .road-check, html.static .ts { pointer-events: none; cursor: default
   // 那一页也没有（新开的标签页直接打开的），就往上走一层：备注页回到它出自的那一页，开头那一页回到这门课的页或首页。「返回」不会是灰的
   function backTarget() {
     if (!$('mapview').hidden) return { map: true, title: '关上地图，回到刚才看的地方' };
+    if (S.lesson) return { lesson: true, title: '回到课程' };
     const st = here();
     if (st.i > 0 && canGo(1)) return { step: true, title: '回到跳过来之前看的地方' + (st.from != null ? '：' + pageName(st.from) : '') };
     const prev = before();
@@ -1862,6 +2298,7 @@ html.static .road-check, html.static .ts { pointer-events: none; cursor: default
   function goBack() {
     const g = backTarget();
     if (g.map) closeMap();
+    else if (g.lesson) closeLesson();
     else if (g.step || g.prev) history.back();
     else if (g.up != null) navigate(g.up, anchorOf(S.page) ? { note: S.page } : {});
     else location.href = g.out;
@@ -1869,6 +2306,7 @@ html.static .road-check, html.static .ts { pointer-events: none; cursor: default
   function renderBack() { $('btn-back').title = backTarget().title; }
   // retell：进的是一页还没说第一句的复述，它复述的是哪个回答
   function enter(t, retell) {
+    S.lesson = null;
     S.page = t || '';
     if (S.draft && S.draft.t !== S.page && !(S.pending && S.pending.t === S.draft.t)) S.draft = null;
     if (retell && !pageQAs(S.page).length) S.draft = { t: S.page, retell: { qa: retell } };
@@ -2126,7 +2564,17 @@ html.static .road-check, html.static .ts { pointer-events: none; cursor: default
     } catch { toast('没导出来，再试一次。'); }
   }
   // PDF：把要打的东西单独摆一份出来（分步图每一步一张、只留问答和图），调浏览器的打印，另存为 PDF
-  function printNow(scope, qaId) {
+  async function printNow(scope, qaId) {
+    // 课程：先把已经备好的课都取回来（可能还有没点开过的）
+    if (scope !== 'qa' && isCourse()) {
+      try {
+        const r = await fetch('api/lessons', { cache: 'no-store' });
+        if (r.ok) {
+          const j = await r.json();
+          for (const k of Object.keys(j.lessons || {})) S.lessonData[k] = j.lessons[k];
+        }
+      } catch { /* 没取到就只印手上有的 */ }
+    }
     const old = $('print-root');
     if (old) old.remove();
     const root = document.createElement('div');
@@ -2153,6 +2601,14 @@ html.static .road-check, html.static .ts { pointer-events: none; cursor: default
     const inScope = new Set(one.map((q) => q.id));
     let h = '<header class="pr-head"><h1>' + esc(TOPIC.title) + '</h1>' + (TOPIC.scope ? '<p>' + esc(TOPIC.scope) + '</p>' : '') + '</header>';
     if (scope !== 'qa' && isSkill()) h += roadmapHTML(true);
+    if (scope !== 'qa' && isCourse()) {
+      const cur = curriculum();
+      if (cur.length) {
+        h += '<section class="course static-course"><div class="course-head"><span class="course-title">课程</span><span class="course-count">' + cur.filter((s) => s.done).length + '/' + cur.length + '</span></div><ol class="course-list">' +
+          cur.map((s) => '<li class="course-i' + (s.done ? ' done' : '') + '"><span class="course-body"><b>' + s.no + '. ' + esc(s.title) + '</b>' + (s.goal ? '<small>' + esc(s.goal) + '</small>' : '') + '</span></li>').join('') + '</ol></section>';
+      }
+      h += courseDocsHTML(S.lessonData);
+    }
     const seen = new Set();
     const walk = (qa) => {
       if (seen.has(qa.id)) return '';
@@ -2582,6 +3038,7 @@ html.static .road-check, html.static .ts { pointer-events: none; cursor: default
     disarmDelete();
     // 重新排路线：点两下才排；点到别处就恢复
     if (regenArm && !x.closest('[data-regen]')) disarmRegen();
+    if (cregenArm && !x.closest('[data-cregen]')) disarmCregen();
     // 导出：点选项就执行，点别处收起
     const exp = x.closest('[data-exp]');
     if (exp) {
@@ -2605,6 +3062,23 @@ html.static .road-check, html.static .ts { pointer-events: none; cursor: default
     const md = x.closest('[data-mode]');
     if (md) { setMode(md.dataset.mode); return; }
     if (x.closest('[data-regen]')) { regen(); return; }
+    // 课程学习：点开某一课、勾已学、重新排课程；课堂里翻页、选选项、交卷、重做、回到课程
+    const ls = x.closest('[data-lesson]');
+    if (ls) { openLesson(+ls.dataset.lesson); return; }
+    if (x.closest('[data-lessonback]')) { closeLesson(); return; }
+    const ld = x.closest('[data-lessondone]');
+    if (ld) { const s = courseByNo(+ld.dataset.lessondone); if (s && !STATIC) markLessonDone(s.no, !s.done); return; }
+    const lr = x.closest('[data-lessonregen]');
+    if (lr) { requestLesson(+lr.dataset.lessonregen, true); return; }
+    if (x.closest('[data-cregen]')) { regenCourse(); return; }
+    const smv = x.closest('[data-slidemove]');
+    if (smv) { slideMove(+smv.dataset.slidemove); return; }
+    const sgo = x.closest('[data-slidego]');
+    if (sgo) { slideGo(+sgo.dataset.slidego); return; }
+    const qo = x.closest('[data-quizopt]');
+    if (qo) { pickOpt(+qo.dataset.quizopt, +qo.dataset.opt); return; }
+    if (x.closest('[data-quizsubmit]')) { submitQuiz(); return; }
+    if (x.closest('[data-quizretake]')) { retakeQuiz(); return; }
     // 课程：点时间，视频跳过去；一步步的图翻页；截图看大图；顶栏跳到预习、学、复习
     const ts = x.closest('.ts');
     if (ts && window.getSelection().isCollapsed) { e.preventDefault(); openVideo(+ts.dataset.ts); return; }
@@ -2667,6 +3141,14 @@ html.static .road-check, html.static .ts { pointer-events: none; cursor: default
     else if (e.key === 'Escape') { el.blur(); if (!dropDraft()) activate(null); }
   });
   $('stream').addEventListener('input', (e) => {
+    const qt = e.target.classList.contains('quiz-short') ? e.target : null;
+    if (qt) {
+      const no = S.lesson;
+      if (!no) return;
+      const a = S.quizAns[no] || (S.quizAns[no] = []);
+      a[+qt.dataset.quizshort] = qt.value;
+      return;
+    }
     if (!e.target.classList.contains('card-input')) return;
     S.inputs[e.target.dataset.t] = e.target.value;
     fit(e.target, 120);
@@ -2687,6 +3169,9 @@ html.static .road-check, html.static .ts { pointer-events: none; cursor: default
 
   // ---------- 启动 ----------
   S.page = pageFromHash();
+  // 刷新前打开着某一节课：接着打开它
+  const lFromHash = parseInt(hashParam('l'), 10);
+  if (lFromHash > 0) S.lesson = lFromHash;
   // 页面刚刷新过（比如学习页更新了）：历史里的记录还在，回到刷新前滚到的地方
   if (here().i == null) remember({ i: 0, t: S.page, pages: [] });
   // 刷新前开着一页还没说第一句的复述：接着开着它
