@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Cursor 会话迁移</title>
+    <link rel="stylesheet" href="/assets/styles.css" />
+  </head>
+  <body>
+    <header class="page-header">
+      <div class="titles">
+        <h1>Cursor 会话迁移</h1>
+        <p>把本机 Cursor 的 Agent 会话迁进 MiniMax Code。先扫描，再勾选，确认后才会写入。</p>
+      </div>
+      <button id="scan" class="primary" type="button">扫描本机 Cursor 会话</button>
+    </header>
+
+    <section class="scan-dir" aria-label="扫描目录">
+      <div class="scan-dir-head">
+        <h2>扫描目录</h2>
+        <p>
+          只读取所选目录下的 <code>*/agent-transcripts/**/*.jsonl</code>，其它目录不会打开。
+          换目录后会重新扫描；已经导入过的会话不会重复导入。
+        </p>
+      </div>
+      <div class="scan-dir-controls">
+        <label class="field">
+          <span class="label">本机找到的 Cursor 目录</span>
+          <select id="dir-select" aria-label="本机找到的 Cursor 目录"></select>
+        </label>
+        <label class="field">
+          <span class="label">或者手动填入目录</span>
+          <input
+            id="dir-input"
+            type="text"
+            placeholder="~/.cursor/projects"
+            aria-label="手动填入目录"
+          />
+        </label>
+        <button id="dir-use" type="button">用这个目录扫描</button>
+        <button id="dir-refresh" class="secondary" type="button">重新扫描目录</button>
+      </div>
+      <p class="scan-dir-current">
+        <span class="label">当前扫描目录</span>
+        <code id="dir-current">正在查找…</code>
+      </p>
+      <p id="dir-status" class="dir-status" role="status">正在查找本机 Cursor 目录…</p>
+    </section>
+
+    <section class="target" aria-label="写入目标">
+      <div class="target-item">
+        <span class="label">写入规则</span>
+        <code id="rule">能解析出原工程的会话，写入它原来的工程目录；解析不出的写入下面的目录</code>
+      </div>
+      <div class="target-item">
+        <span class="label">解析不出原工程时写入的工作目录</span>
+        <code id="workspace">扫描后显示</code>
+      </div>
+      <div class="target-item">
+        <span class="label">数据目录与 Agent</span>
+        <code id="datadir">扫描后显示</code>
+      </div>
+    </section>
+
+    <section class="repair" aria-label="自动修复已导入会话">
+      <div class="repair-text">
+        <h2>自动修复已导入会话</h2>
+        <p>
+          打开界面和每次扫描后自动检查并修复：标题里还带 Cursor 标记（例如 &lt;timestamp&gt;）的会被清洗，不合法的
+          sessionOrigin 会被改成 local-runtime。只改这两处，不删行，不改消息内容；在任务列表里改过名的会话不会被覆盖。
+        </p>
+        <p id="repair-status" class="repair-status" role="status">正在自动检查…</p>
+      </div>
+    </section>
+
+    <section class="repair" aria-label="按原工程分组">
+      <div class="repair-text">
+        <h2>按原工程分组</h2>
+        <p>
+          打开界面和每次扫描后自动检查并分组：把已导入的会话改到它原来的工程目录，任务列表就会按工程分文件夹。
+          只改工作目录归属，不删行、不改消息内容；解析不出原工程的会话留在历史索引目录。改完要完全退出并重新打开 MiniMax Code 才生效。
+        </p>
+        <p id="regroup-status" class="repair-status" role="status">正在自动检查…</p>
+      </div>
+      <button id="regroup-undo" class="danger" type="button" hidden>撤销上次分组</button>
+    </section>
+
+    <section class="toolbar" aria-label="筛选">
+      <label class="check">
+        <input id="select-all" type="checkbox" />
+        <span>全选新的</span>
+      </label>
+      <span id="count" class="count" role="status">尚未扫描</span>
+      <span class="spacer"></span>
+      <input id="search" type="search" placeholder="搜索标题或工程名" aria-label="搜索标题或工程名" />
+      <select id="filter" aria-label="按状态筛选">
+        <option value="all">全部状态</option>
+        <option value="new">新的</option>
+        <option value="already-imported">已导入</option>
+        <option value="empty">无消息</option>
+        <option value="duplicate">同名重复</option>
+      </select>
+    </section>
+
+    <main class="content">
+      <section class="list" aria-label="会话列表">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col" class="pick"><span class="visually-hidden">选择</span></th>
+                <th scope="col">标题</th>
+                <th scope="col">时间</th>
+                <th scope="col">工程名</th>
+                <th scope="col">写入目录</th>
+                <th scope="col" class="num">消息条数</th>
+                <th scope="col">状态</th>
+              </tr>
+            </thead>
+            <tbody id="rows"></tbody>
+          </table>
+          <p id="empty" class="empty">点「扫描本机 Cursor 会话」开始。打开这个界面不会自动导入任何会话。</p>
+        </div>
+      </section>
+      <aside class="preview" aria-label="预览">
+        <h2>第一条用户原文</h2>
+        <p id="preview-meta" class="meta">点列表里的一条会话查看。</p>
+        <pre id="preview-text" class="preview-text"></pre>
+      </aside>
+    </main>
+
+    <footer class="page-footer">
+      <span id="status" class="status" role="status"></span>
+      <button id="import" class="primary" type="button" disabled>将选中的会话迁入 MiniMax Code</button>
+    </footer>
+
+    <dialog id="dialog" aria-labelledby="dialog-title">
+      <div class="dialog-body">
+        <h2 id="dialog-title">确认迁入</h2>
+        <p id="dialog-summary"></p>
+        <dl class="facts">
+          <dt>解析不出时写入</dt>
+          <dd><code id="dialog-workspace"></code></dd>
+          <dt>写入方式</dt>
+          <dd id="dialog-mode"></dd>
+        </dl>
+        <div id="dialog-progress" class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" hidden>
+          <i id="dialog-bar"></i>
+        </div>
+        <ul id="dialog-list" class="dialog-list"></ul>
+        <p id="dialog-error" class="error" role="alert" hidden></p>
+        <div class="dialog-actions">
+          <button id="dialog-undo" class="danger" type="button" hidden>撤销本次导入</button>
+          <span class="spacer"></span>
+          <button id="dialog-cancel" class="secondary" type="button">取消</button>
+          <button id="dialog-go" class="primary" type="button">确认迁入</button>
+        </div>
+      </div>
+    </dialog>
+
+    <script type="module" src="/assets/app.js"></script>
+  </body>
+</html>

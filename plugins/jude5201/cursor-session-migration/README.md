@@ -1,0 +1,90 @@
+# Cursor Session Migration
+
+Move the Agent sessions that Cursor stored on this machine into MiniMax Code as native sessions, then open them from the task list and read the original text again. The app scans first, you choose what to migrate, and nothing is written until you confirm in the dialog.
+
+[简体中文](README.zh-CN.md)
+
+## What it does
+
+- Reads Cursor transcripts under `<scan directory>/*/agent-transcripts/**/*.jsonl`. The default scan directory is `~/.cursor/projects`.
+- Keeps only the visible user and assistant text. Thinking, reasoning, tool arguments and tool output are dropped; a tool call is reduced to one line such as `（调用了 工具名）`. Attachment bytes are never copied, and one visible message longer than 8000 characters is truncated and marked.
+- Builds the title from the first user question with Cursor's scaffolding removed (`<timestamp>`, `<user_query>`, `<image_files>`, `[Image]`, …), on one line, at most 80 characters. The preview pane still shows the first user message as it was written.
+- Writes a session whose original project can be resolved into that project's directory; otherwise into the directory behind `~/.cursor/cursor-history-index`, which the page shows before you confirm.
+- Uses a fixed identity root, so the same transcript always maps to the same `mvs_` session. Sessions an earlier import wrote are recognised through `extra_data_json.importedFrom`, so nothing is imported twice.
+- Writes only through `plan()` and `apply()` in `miniapp/python/deepseek_core.py`, ten sessions per batch, and every batch keeps its own undo journal.
+- On open and after every scan it also repairs sessions that were already imported (title and `sessionOrigin` only) and groups them by their original project (workspace fields only). Neither needs a button.
+
+Opening the app never imports anything by itself.
+
+## Requirements
+
+- MiniMax Code 3.1.2 or later; the package declares `surface.window`.
+- `python3` on `PATH`, Python 3.9 or newer, standard library only. The Node entry spawns it.
+- The MiniMax Code data directory at `~/.minimax`. The importer targets that path, so a client configured with a different data directory is not supported.
+- The fallback workspace directory (`~/.cursor/cursor-history-index`, resolved to its real path) must already exist when a session cannot be resolved to its original project.
+
+## Install
+
+Copy the whole plugin directory, including the hidden `.minimax-plugin` directory, into `<dataDir>/plugins/`, so that the manifest ends up at `<dataDir>/plugins/cursor-session-migration/.minimax-plugin/plugin.json`. Restart MiniMax Code.
+
+From MiniMax Code 3.1.11 you can also import it: on the Plugins page choose **Create**, then **Import from a Git repository** under Mini App, and paste the URL of this plugin directory in the community repository.
+
+## Use
+
+Open the Mini App from the Plugins page, or ask the Agent to open “Cursor 会话迁移”. Saying “把 Cursor 会话迁进来” works too: the bundled skill `skills/migrate-cursor-session` opens the same page and leaves every choice to you.
+
+1. Press **扫描本机 Cursor 会话**.
+2. Select the sessions you want.
+3. Press **将选中的会话迁入 MiniMax Code** and confirm in the dialog.
+
+After a migration, exit MiniMax Code completely and open it again, set the working directory to the path the page showed, and open a migrated session from the task list to confirm the text is there.
+
+### Scan directory
+
+The directory is not hard-coded. When the page opens, the app looks for Cursor directories that contain transcripts — the default one, `.cursor/projects` in every home directory, and `.cursor/projects` under each volume's `Users` directory — and lists each one once, even when it can be reached through two volume paths. Discovery reads directory listings only; no transcript file is opened.
+
+- Pick one in **本机找到的 Cursor 目录**, or type a path in **或者手动填入目录** and press **用这个目录扫描**. A typed path is used as is when it holds transcripts, otherwise its `projects/` subdirectory is used; a path that does not exist is reported as an error and the current directory is kept.
+- **重新扫描目录** looks again, read-only.
+- Only transcripts under the selected directory are read.
+
+### Undo
+
+**撤销本次导入** in the confirmation dialog removes exactly what one report added. It refuses when a session was used after the import; the button then turns into **仍然撤销**, which forces the undo. **撤销上次分组** puts regrouped sessions back into their previous directories; it is offered only after a run that actually moved sessions.
+
+## Tested environment
+
+- MiniMax Code 3.1.26 (build 3.1.26.244) on macOS 15.8.4, arm64.
+- `python3` on `PATH`, Python 3.9 or newer.
+- Exercised on a machine with 40 Cursor projects and 740 transcripts, where 734 sessions had already been imported from Cursor by an earlier build of the importer: directory discovery, scanning, switching to a typed directory, rescanning, recognising every transcript as already imported, the automatic repair and regroup, and reopening the client to confirm that the task list groups the sessions by project. The page console reported no errors.
+- Not exercised with this build: a fresh migration (`apply`) and `undo`, because no unimported transcript was left on that machine, and the rollback of an automatic regroup.
+
+## Data & access
+
+Files read
+
+- Cursor transcripts under the selected scan directory: `*/agent-transcripts/**/*.jsonl`. Nothing else under the Cursor directories is opened, apart from the directory listings used for discovery (`$HOME/.cursor/projects`, `/Users/*/.cursor/projects`, `/Volumes/*/Users/*/.cursor/projects`). Nothing under the Cursor directories is written.
+- MiniMax Code's own session store: `<dataDir>/v2/sqlite/runtime-state.sqlite`, and `<dataDir>/v2/sessions/…/messages.jsonl` for sessions that were already imported.
+
+Files written
+
+- `<dataDir>/v2/sqlite/runtime-state.sqlite`: new session and message rows for a migration; for already imported sessions only the title and `sessionOrigin` (repair), or `workspace_dir`, `project_workspace_dir` and `record_json.workspaceDir` (regroup). Repair and regroup never delete a row and never change a message; only an explicit undo removes the rows one migration added.
+- `<dataDir>/v2/sessions/<date>/<time>-session_<id>/`: one new history directory per migrated session, holding `messages.jsonl` and a `cursor-migration.json` provenance file. Directories are created with mode 0700 and files with mode 0600.
+- `<dataDir>/cursor-migration/<run>/`: undo journals, one per batch, holding the before-images a later undo needs.
+- `<dataDir>/zcode-migration/writer.lock`: the lock that serialises writers.
+- The plugin's own `context.dataDir`: `state.json`, the preview reports under `reports/`, and the rollback journal of the last regroup.
+
+There is no supported Host API for the session store, so this app reads and writes those files directly and depends on an internal layout that is not part of the public contract. It locates the data directory through `--data-dir`, which defaults to `~/.minimax`.
+
+Network hosts: none.
+
+Spawned processes: `python3 -B <plugin>/miniapp/python/import_cursor.py <dirs|scan|plan|apply|undo|repair|regroup> …`, always with a fixed argument array and never through a shell. The scan directory and the transcript paths you select are passed as separate arguments.
+
+Agent turns: none. Conversations read through Host APIs: none — the app declares no `permissions` and reads Cursor transcripts from disk instead. Tools and Connectors called: none. Microphone, camera and notifications: none. Host navigation read: no.
+
+File extensions handled: `.jsonl` (Cursor transcripts). No `fileHandlers` are declared.
+
+State: the plugin keeps its own state in `context.dataDir`; migrated sessions live in MiniMax Code's session store as described above.
+
+## License
+
+MIT, see [LICENSE](LICENSE). `miniapp/python/deepseek_core.py` and `miniapp/python/deepseek_undo.py` are adapted from `plugins/danielwalnut/deepseek-chat-migration` in the MiniMax Code community repository (MIT); its notice is kept in [LICENSE-deepseek-chat-migration.txt](LICENSE-deepseek-chat-migration.txt).

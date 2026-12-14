@@ -1,0 +1,567 @@
+#!/usr/bin/env python3
+"""Migrate selected Cursor agent transcripts into MiniMax Code as native sessions.
+
+Bundled with the Cursor Session Migration Mini App; Python 3.9+, standard library only.
+
+  import_cursor.py dirs
+  import_cursor.py scan
+  import_cursor.py plan  --path <transcript.jsonl>... --report <job.json>
+  import_cursor.py apply --report <job.json> [--batch-size 10]
+  import_cursor.py undo  (--report <job.json> | --run <undo.json>) [--force]
+  import_cursor.py repair [--apply]
+  import_cursor.py regroup
+  import_cursor.py regroup --apply --rollback <regroup.json>
+  import_cursor.py regroup --restore --rollback <regroup.json>
+
+Defaults: --data-dir ~/.minimax, --agent mavis, --scan-dir ~/.cursor/projects.
+`dirs` lists the transcript directories found on this machine plus the active one;
+--scan-dir switches to another one (the path itself when it holds transcripts, else
+its projects/ subdirectory). A session is written to the project directory its
+Cursor project folder name resolves to; when that cannot be resolved the real path
+behind ~/.cursor/cursor-history-index is used instead. `scan` and
+`plan` only read; `plan` writes the preview report and nothing else. `apply` needs
+that report, writes only through deepseek_core.plan()/apply(), ten sessions per
+batch, and every batch keeps its own undo journal. `undo` removes exactly what one
+report added and refuses when a session was used after the import (unless --force).
+`regroup` only reads; `regroup --apply` moves already imported sessions to their
+project directory and writes the rollback journal; `regroup --restore` puts them
+back.
+
+Exit codes: 0 completed, 2 completed with per-session errors, 1 configuration or
+contract error, 3 undo refused, 130 interrupted. One JSON line goes to stdout;
+during apply stderr carries {"event":"start","total":N} and, after each batch,
+{"event":"progress","done":n,"total":N,"sessions":[{"sourceId","status"}]}.
+"""
+
+import argparse
+import json
+import os
+import sqlite3
+import sys
+import uuid
+from pathlib import Path
+
+if sys.version_info < (3, 9):
+    sys.stderr.write(
+        '{"error":"Python 3.9 or newer is required","type":"RuntimeError"}\n'
+    )
+    sys.exit(1)
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import cursor_regroup as regroup_sessions  # noqa: E402
+import cursor_repair as repair_sessions  # noqa: E402
+import cursor_source as cs  # noqa: E402
+import deepseek_core as m  # noqa: E402
+import deepseek_undo as undo_journal  # noqa: E402
+
+VERSION = 1
+DONE = {"imported", "already-imported"}
+ERRORS = (m.MigrationError, sqlite3.Error, OSError, ValueError)
+
+
+def save(path, report, create=False):
+    if create:
+        m.private_write(path, m.compact(report) + "\n")
+        return
+    m.regular(path)
+    temporary = path.with_name(path.name + "." + uuid.uuid4().hex + ".tmp")
+    try:
+        m.private_write(temporary, m.compact(report) + "\n")
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def emit(event, **fields):
+    """One progress line on stderr; the Mini App reads these while apply runs."""
+    m.print_result(dict(event=event, **fields), file=sys.stderr)
+    sys.stderr.flush()
+
+
+def summary(report, path):
+    counts = {}
+    for entry in report["sessions"]:
+        counts[entry["status"]] = counts.get(entry["status"], 0) + 1
+    return {
+        "status": report["state"],
+        "report": str(path),
+        "total": len(report["sessions"]),
+        "counts": counts,
+        "undo": [
+            batch["undo"]
+            for batch in report.get("batches", [])
+            if isinstance(batch, dict) and batch.get("undo")
+        ],
+    }
+
+
+def scan(args):
+    """Read-only inventory: every transcript, its status and the write target."""
+    target = m.target_path(args.data_dir)
+    workspace = cs.workspace()
+    if not os.path.isdir(workspace):
+        raise m.MigrationError("工作目录不存在: " + workspace)
+    entries, errors = [], []
+    for path in cs.transcript_files():
+        try:
+            entries.append(cs.summarize(path))
+        except ERRORS as exc:
+            errors.append({"sourcePath": os.path.abspath(path), "error": str(exc)})
+    with m.connect(target / "v2/sqlite/runtime-state.sqlite") as db:
+        m.check_target(db, args.agent)
+        existing = {
+            row[0] for row in db.execute("SELECT session_id FROM local_runtime_sessions")
+        }
+        imported = set()
+        for (raw,) in db.execute(
+            "SELECT extra_data_json FROM local_runtime_sessions"
+            " WHERE extra_data_json LIKE '%importedFrom%'"
+        ):
+            try:
+                value = json.loads(raw).get("importedFrom")
+            except (ValueError, AttributeError):
+                continue
+            if isinstance(value, str) and value:
+                imported.add(value)
+    for entry in entries:
+        entry["targetId"] = m.identity(cs.IDENTITY_ROOT, entry["sourceId"])
+        if (
+            entry["targetId"] in existing
+            or entry["sourcePath"] in imported
+            or entry["realPath"] in imported
+        ):
+            entry["status"] = "already-imported"
+        elif entry["messageCount"] == 0:
+            entry["status"] = "empty"
+        else:
+            entry["status"] = "new"
+    groups = {}
+    for entry in entries:
+        groups.setdefault(entry["sourceId"], []).append(entry)
+    for group in groups.values():
+        fresh = [entry for entry in group if entry["status"] == "new"]
+        if len(fresh) > 1:
+            # One transcript file name is one target session id: keep one candidate.
+            fresh.sort(
+                key=lambda entry: (
+                    os.sep + "subagents" + os.sep in entry["sourcePath"],
+                    -entry["bytes"],
+                    -entry["timeUpdated"],
+                )
+            )
+            for entry in fresh[1:]:
+                entry["status"] = "duplicate"
+    entries.sort(key=lambda entry: (-entry["timeUpdated"], entry["sourcePath"]))
+    counts = {}
+    for entry in entries:
+        counts[entry["status"]] = counts.get(entry["status"], 0) + 1
+    return 0, {
+        "scanDir": cs.scan_root(),
+        "workspace": workspace,
+        "dataDir": str(target),
+        "agent": args.agent,
+        "identityRoot": cs.IDENTITY_ROOT,
+        "total": len(entries),
+        "counts": counts,
+        "sessions": entries,
+        "errors": errors,
+    }
+
+
+def run_dirs(args):
+    """Read-only: transcript directories found on this machine and the active one."""
+    found = cs.discover()
+    active = cs.scan_root()
+    if not any(entry["path"] == active for entry in found):
+        # A directory the user typed is listed too, even when it holds no transcript.
+        entry = cs.describe(active)
+        if not os.path.isdir(active):
+            entry["missing"] = True
+        found.append(entry)
+    return 0, {
+        "scanDir": active,
+        "default": os.path.expanduser(cs.SCAN_DIR),
+        "workspace": cs.workspace(),
+        "dirs": found,
+    }
+
+
+def selected_paths(args):
+    paths = []
+    for raw in args.path or []:
+        if not cs.is_transcript(raw):
+            raise m.MigrationError("不在扫描范围内的转录路径: " + str(raw))
+        paths.append(os.path.abspath(os.path.expanduser(raw)))
+    if not paths:
+        raise m.MigrationError("请至少选择一个转录")
+    if len(set(paths)) != len(paths):
+        raise m.MigrationError("重复的转录路径")
+    return paths
+
+
+def make_job(args):
+    target = m.target_path(args.data_dir)
+    workspace = cs.workspace()
+    if not os.path.isdir(workspace):
+        raise m.MigrationError("工作目录不存在: " + workspace)
+    return {
+        "source": cs.scan_root(),
+        "key": cs.IDENTITY_ROOT,
+        "target": target,
+        "config": {
+            "source": cs.scan_root(),
+            "target": str(target),
+            "agent": args.agent,
+            "workspace": workspace,
+            "identityRoot": cs.IDENTITY_ROOT,
+            "sourceType": m.SOURCE_TYPE,
+            "adapterVersion": m.ADAPTER_VERSION,
+            "restoreProjects": bool(args.restore_projects),
+        },
+    }
+
+
+def preview(job, path, paths):
+    """Read-only preview of the selected transcripts; writes the report file only."""
+    report = {
+        "version": VERSION,
+        "config": job["config"],
+        "state": "previewing",
+        "workspace": job["config"]["workspace"],
+        "sessions": [],
+        "discoveryErrors": [],
+        "batches": [],
+    }
+    save(path, report, create=True)
+    seen = set()
+    for source in paths:
+        entry = {"sourcePath": source}
+        try:
+            item = cs.build_item(source)
+            if item["session"]["id"] in seen:
+                raise m.MigrationError("同名会话不能同时导入: " + item["session"]["id"])
+            seen.add(item["session"]["id"])
+            rows = m.plan(
+                job["source"],
+                job["key"],
+                job["target"],
+                job["config"]["agent"],
+                [item],
+                # No explicit workspace: every item carries its own project directory.
+                restore_projects=job["config"]["restoreProjects"],
+            )
+            row = m.public_plan(rows)[0]
+            entry.update(
+                sourceId=row["sourceId"],
+                status="already-imported"
+                if row["status"] == "already-imported"
+                else "ready",
+                plan=row,
+            )
+        except ERRORS as exc:
+            entry.update(status="incompatible", error=str(exc))
+        report["sessions"].append(entry)
+    report["state"] = "planned"
+    save(path, report)
+    return report
+
+
+def commit(job, path, report, entries, items):
+    config = job["config"]
+    for entry in entries:
+        entry["status"] = "running"
+    save(path, report)
+    try:
+        result = m.apply(
+            job["source"],
+            job["key"],
+            job["target"],
+            config["agent"],
+            items,
+            restore_projects=config["restoreProjects"],
+        )
+        report["batches"].append(
+            {
+                "status": result.get("status"),
+                "undo": result.get("undo"),
+                "report": result.get("report"),
+                "sourceIds": [entry["sourceId"] for entry in entries],
+            }
+        )
+        for entry in entries:
+            entry["status"] = (
+                "imported" if result.get("status") == "imported" else "already-imported"
+            )
+            entry.pop("error", None)
+    except ERRORS as exc:
+        if len(entries) == 1:
+            entries[0].update(status="failed", error=str(exc))
+        else:
+            # Isolate the failure: retry every member of the rolled-back batch alone.
+            for entry, item in zip(entries, items):
+                commit(job, path, report, [entry], [item])
+    save(path, report)
+
+
+def run_apply(job, path, report, batch_size):
+    config = job["config"]
+    pending = [entry for entry in report["sessions"] if entry["status"] == "ready"]
+    emit("start", total=len(pending))
+    done = 0
+    for offset in range(0, len(pending), batch_size):
+        chunk = pending[offset : offset + batch_size]
+        entries, items = [], []
+        # Re-check this batch against a fresh snapshot, then close it before writing.
+        with m.connect(job["target"] / "v2/sqlite/runtime-state.sqlite") as db:
+            legacy = m.check_target(db, config["agent"])
+            for entry in chunk:
+                try:
+                    item = cs.build_item(entry["sourcePath"])
+                    rows = m.plan_in(
+                        db,
+                        legacy,
+                        job["key"],
+                        job["target"],
+                        config["agent"],
+                        [item],
+                        restore_projects=config["restoreProjects"],
+                    )
+                    row = m.public_plan(rows)[0]
+                    if (
+                        isinstance(entry.get("plan"), dict)
+                        and row["fingerprint"] != entry["plan"].get("fingerprint")
+                    ):
+                        raise m.MigrationError("源文件在预览后发生变化，请重新扫描")
+                    entry["plan"] = row
+                    if row["status"] == "already-imported":
+                        entry["status"] = "already-imported"
+                        entry.pop("error", None)
+                        continue
+                    entries.append(entry)
+                    items.append(item)
+                except ERRORS as exc:
+                    entry.update(status="failed", error=str(exc))
+        save(path, report)
+        if entries:
+            commit(job, path, report, entries, items)
+        done += len(chunk)
+        emit(
+            "progress",
+            done=done,
+            total=len(pending),
+            sessions=[
+                {"sourceId": entry.get("sourceId"), "status": entry["status"]}
+                for entry in chunk
+            ],
+        )
+    report["state"] = (
+        "completed-with-errors"
+        if any(entry["status"] not in DONE for entry in report["sessions"])
+        else "completed"
+    )
+    save(path, report)
+    return report
+
+
+def run_undo(args):
+    target = m.target_path(args.data_dir)
+    if bool(args.report) == bool(args.run):
+        raise m.MigrationError("undo 需要 --report 或 --run 其中之一")
+    report_path = None
+    if args.report:
+        report_path = Path(args.report).expanduser().absolute()
+        report = json.loads(m.regular(report_path).read_text(encoding="utf-8"))
+        journals = [
+            batch["undo"]
+            for batch in report.get("batches", [])
+            if isinstance(batch, dict) and batch.get("undo")
+        ]
+        if not journals:
+            raise m.MigrationError("这份报告没有可撤销的导入")
+    else:
+        journals = [args.run]
+    results = []
+    for journal in reversed(journals):
+        results.append(undo_journal.undo(target, journal, force=args.force))
+    if report_path is not None:
+        report["state"] = "undone"
+        save(report_path, report)
+    return 0, {"status": "undone", "runs": results}
+
+
+def run_repair(args):
+    """Fix titles and sessionOrigin of sessions an older import left behind."""
+    target = m.target_path(args.data_dir)
+    database = target / "v2/sqlite/runtime-state.sqlite"
+    if not args.apply:
+        with m.connect(database) as db:
+            m.check_target(db, args.agent)
+            return 0, dict(repair_sessions.preview(db), mode="preview")
+    with m.migration_lock(target):
+        with m.connect(database, writable=True) as db:
+            m.check_target(db, args.agent)
+            result = repair_sessions.apply(db)
+    return 0, dict(result, mode="applied")
+
+
+def run_regroup(args):
+    """Move already imported sessions to their original project directory."""
+    target = m.target_path(args.data_dir)
+    database = target / "v2/sqlite/runtime-state.sqlite"
+    if args.restore:
+        if not args.rollback:
+            raise m.MigrationError("还原需要 --rollback <回滚记录>")
+        path = Path(args.rollback).expanduser().absolute()
+        journal = json.loads(m.regular(path).read_text(encoding="utf-8"))
+        if not isinstance(journal, dict) or not isinstance(journal.get("entries"), list):
+            raise m.MigrationError("回滚记录格式不对")
+        with m.migration_lock(target):
+            with m.connect(database, writable=True) as db:
+                m.check_target(db, args.agent)
+                result = regroup_sessions.restore(db, journal)
+        return 0, dict(result, mode="restored", rollback=str(path))
+    if not args.apply:
+        with m.connect(database) as db:
+            m.check_target(db, args.agent)
+            return 0, dict(regroup_sessions.preview(db), mode="preview")
+    if not args.rollback:
+        raise m.MigrationError("写入需要 --rollback <回滚记录路径>")
+    path = Path(args.rollback).expanduser().absolute()
+    if m.is_link(path):
+        raise m.MigrationError("回滚记录路径不能是软链接")
+    with m.migration_lock(target):
+        with m.connect(database, writable=True) as db:
+            m.check_target(db, args.agent)
+            result = regroup_sessions.apply(db)
+    journal = result.pop("journal", {"entries": [], "createdProjects": []})
+    rollback = None
+    if journal.get("entries"):
+        # Nothing moved: keep the previous rollback journal instead of overwriting it.
+        save(path, dict(journal, version=1), create=True)
+        rollback = str(path)
+    return 0, dict(result, mode="applied", rollback=rollback)
+
+
+def execute(args):
+    if args.scan_dir:
+        if args.command == "dirs":
+            # A saved directory may be gone (an unmounted volume): list it as
+            # missing instead of failing, so another one can still be chosen.
+            cs.set_scan_dir(args.scan_dir)
+        else:
+            # A typed path may be the Cursor home rather than its projects directory.
+            cs.set_scan_dir(cs.normalize_scan_dir(args.scan_dir))
+    if args.command == "dirs":
+        return run_dirs(args)
+    if args.command == "scan":
+        return scan(args)
+    if args.command == "repair":
+        return run_repair(args)
+    if args.command == "regroup":
+        if args.apply and args.restore:
+            raise m.MigrationError("--apply 与 --restore 不能同时使用")
+        return run_regroup(args)
+    if args.command == "undo":
+        return run_undo(args)
+    if not args.report:
+        raise m.MigrationError("plan/apply 需要 --report <job.json>")
+    if not 1 <= args.batch_size <= 100:
+        raise m.MigrationError("--batch-size 必须在 1 到 100 之间")
+    job = make_job(args)
+    path = Path(args.report).expanduser().absolute()
+    if m.is_link(path):
+        raise m.MigrationError("报告路径不能是软链接")
+    path = path.resolve()
+    if args.command == "plan":
+        if path.exists():
+            raise m.MigrationError("预览报告已存在；请换一个报告路径，或直接 apply")
+        report = preview(job, path, selected_paths(args))
+    else:
+        if not path.exists():
+            raise m.MigrationError("没有预览报告；请先 plan 并在界面上确认后再 apply")
+        report = json.loads(m.regular(path).read_text(encoding="utf-8"))
+        if report.get("version") != VERSION or report.get("config") != job["config"]:
+            raise m.MigrationError("报告与当前配置不一致；请重新扫描并预览")
+        if report.get("state") == "undone":
+            raise m.MigrationError("这份导入已撤销；请重新预览")
+        report = run_apply(job, path, report, args.batch_size)
+    result = summary(report, path)
+    result["sourceType"] = m.SOURCE_TYPE
+    return (2 if result["status"] == "completed-with-errors" else 0), result
+
+
+def parser():
+    p = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    p.add_argument(
+        "command",
+        choices=["dirs", "scan", "plan", "apply", "undo", "repair", "regroup"],
+    )
+    p.add_argument("--path", action="append", help="转录文件绝对路径（可重复）")
+    p.add_argument("--report", help="预览与进度 JSON 路径（plan/apply/undo）")
+    p.add_argument("--data-dir", default=str(Path.home() / ".minimax"))
+    p.add_argument("--agent", default="mavis")
+    p.add_argument(
+        "--scan-dir",
+        help="读取转录的目录（缺省 ~/.cursor/projects；目录不存在时报错）",
+    )
+    p.add_argument("--batch-size", type=int, default=10)
+    p.add_argument("--run", help="undo: 某次运行的 undo.json（或其目录）")
+    p.add_argument(
+        "--force",
+        action="store_true",
+        help="undo: 即使会话在导入后被使用过也撤销",
+    )
+    p.add_argument(
+        "--apply",
+        action="store_true",
+        help="repair: 真正写入（缺省只检查，不写任何数据）",
+    )
+    p.add_argument(
+        "--restore",
+        action="store_true",
+        help="regroup: 按回滚记录把会话放回原来的工作目录",
+    )
+    p.add_argument("--rollback", help="regroup: 回滚记录 JSON 路径（写入或还原时使用）")
+    p.add_argument(
+        "--restore-projects",
+        action="store_true",
+        help="工作区项目已从侧栏移除时，显式恢复",
+    )
+    return p
+
+
+def main(argv=None):
+    args = parser().parse_args(argv)
+    try:
+        code, result = execute(args)
+    except undo_journal.UndoRefused as exc:
+        m.print_result(
+            {"error": str(exc), "type": "UndoRefused", "modified": exc.sessions},
+            file=sys.stderr,
+        )
+        return 3
+    except ERRORS as exc:
+        m.print_result({"error": str(exc), "type": type(exc).__name__}, file=sys.stderr)
+        return 1
+    m.print_result(result)
+    return code
+
+
+if __name__ == "__main__":
+    import signal
+
+    def interrupted(signum, frame):
+        raise KeyboardInterrupt
+
+    signal.signal(signal.SIGTERM, interrupted)
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        m.print_result(
+            {"status": "interrupted", "resume": "用同一份报告重新 apply"},
+            file=sys.stderr,
+        )
+        sys.exit(130)

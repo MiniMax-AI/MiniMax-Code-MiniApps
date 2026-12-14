@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "Cursor Session Migration",
+    "description": "Scan the Cursor agent transcripts on this machine, choose the ones you want, and migrate them into MiniMax Code as native sessions you can open from the task list",
+    "credit": "[Jude5201](https://github.com/Jude5201)"
+  },
+  "zh-CN": {
+    "title": "Cursor 会话迁移",
+    "description": "扫描本机 Cursor 的 Agent 会话，勾选并确认后迁入 MiniMax Code，迁完可在任务列表里打开并继续看原文",
+    "credit": "[Jude5201](https://github.com/Jude5201)",
+    "readme": "README.zh-CN.md"
+  }
+}
