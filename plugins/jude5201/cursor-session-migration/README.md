@@ -12,7 +12,7 @@ Move the Agent sessions that Cursor stored on this machine into MiniMax Code as 
 - Writes a session whose original project can be resolved into that project's directory; when that directory is gone, into its deepest existing parent; when the folder name encodes no path at all, into the directory the first user question's `@` references point at; otherwise into the directory behind `~/.cursor/cursor-history-index`. The page shows the target before you confirm.
 - Uses a fixed identity root, so the same transcript always maps to the same `mvs_` session. Sessions an earlier import wrote are recognised through `extra_data_json.importedFrom`, so nothing is imported twice.
 - Writes only through `plan()` and `apply()` in `miniapp/python/deepseek_core.py`, ten sessions per batch, and every batch keeps its own undo journal.
-- On open and after every scan it also repairs sessions that were already imported (title and `sessionOrigin` only) and groups them by their original project (workspace fields only). Neither needs a button.
+- On open and after every scan it also repairs sessions that were already imported (title and `sessionOrigin` only), groups them by their original project (workspace fields only), and points a working directory that no longer exists at the directory it lives in now (workspace fields only). None of them needs a button.
 
 Opening the app never imports anything by itself.
 
@@ -58,16 +58,31 @@ Cursor names a project folder after the original path with `/`, `_`, `.` and spa
 
 The app rewrites `extra_data_json` when a session is continued, which drops the `importedFrom` the importer recorded, so such a session becomes invisible to the regroup. A session still sitting in the history index whose first user message is identical to the first user message of exactly one transcript that no session claims is treated as imported from that transcript again.
 
+### Repairing a working directory that no longer exists
+
+When the machine changes — the home directory moves to another volume, a volume is mounted under another name, or a link that used to resolve no longer does — a working directory can stop existing, and the task list then shows its project folder as deleted or moved. On open and after every scan the app looks for such paths and repairs them, without a button.
+
+- Only an absolute path that does not exist on this machine is considered. The same path is tried under every mounted volume (`/Volumes/<volume>` + the path), and only when exactly one volume holds that directory are the session's `workspace_dir`, `project_workspace_dir` and `record_json.workspaceDir` and the project row's `workspace_dir` rewritten to it.
+- A directory that can be reached through two volume paths — a system volume and its data volume — counts once, because the directory itself is compared, not the path string.
+- A path that still exists is never rewritten. A path with no equivalent on this machine, or with more than one, is left alone and listed on the page.
+- A row is moved only when every directory it points at resolves; a half-moved row would disagree with itself.
+- A project row is not rewritten when another project folder already stands at the target directory; the sessions are moved and the conflicting row is reported.
+- No row is deleted, no message is changed and `extra_data_json` is not touched. Beyond testing whether a directory exists, no file is opened.
+- Only a run that actually changed something keeps a rollback journal; **撤销上次路径修复** puts the sessions and project folders back.
+- When the saved scan directory no longer exists, the automatic repair and regroup are skipped and say so, instead of running against another directory and moving sessions nobody asked to move. Picking a directory again restarts them.
+- The task list stops showing the folder as deleted after MiniMax Code is exited completely and opened again.
+
 ### Undo
 
-**撤销本次导入** in the confirmation dialog removes exactly what one report added. It refuses when a session was used after the import; the button then turns into **仍然撤销**, which forces the undo. **撤销上次分组** puts regrouped sessions back into their previous directories; it is offered only after a run that actually moved sessions.
+**撤销本次导入** in the confirmation dialog removes exactly what one report added. It refuses when a session was used after the import; the button then turns into **仍然撤销**, which forces the undo. **撤销上次分组** puts regrouped sessions back into their previous directories, and **撤销上次路径修复** puts relocated sessions and project folders back; each is offered only after a run that actually changed something.
 
 ## Tested environment
 
 - MiniMax Code 3.1.26 (build 3.1.26.244) on macOS 15.8.4, arm64.
 - `python3` on `PATH`, Python 3.9 or newer.
 - Exercised on a machine with 40 Cursor projects and 740 transcripts, where 734 sessions had already been imported from Cursor by an earlier build of the importer: directory discovery, scanning, switching to a typed directory, rescanning, recognising every transcript as already imported, the automatic repair and regroup, and reopening the client to confirm that the task list groups the sessions by project. The page console reported no errors.
-- Not exercised with this build: a fresh migration (`apply`), `undo`, and the rollback of an automatic regroup.
+- Exercised with this build: a machine whose home directory had moved to another volume, where 186 of 743 sessions and 6 project folders pointed at directories that no longer exist. 184 sessions and 4 project folders were rewritten to the directory they live in now; the 2 sessions and 2 project folders still pointing at a missing directory are temporary directories with no equivalent on that machine. No row was deleted.
+- Not exercised with this build: a fresh migration (`apply`), `undo`, and the rollback of an automatic regroup or of a path repair.
 - Exercised with an earlier build: the automatic regroup on the same machine, where 317 imported sessions sat in the history index. 304 of them moved into their project directories — 25 into a path Cursor had encoded lossily, 58 past an intermediate directory that no longer exists, 221 into their deepest existing parent — 13 stayed, and the three workspace fields of every imported row still agree.
 - Exercised with this build: the same machine after that run, where 13 sessions were left in the history index. 10 of them moved — 9 into the directory the first user question's `@` references point at (8 into a directory whose files had since been deleted, 1 into a directory that still exists) and 1 whose `importedFrom` the app had dropped when the session was continued, recognised again through its first user message — 3 stayed, no row was deleted, and the three workspace fields of every row still agree.
 
@@ -76,22 +91,22 @@ The app rewrites `extra_data_json` when a session is continued, which drops the 
 Files read
 
 - Cursor transcripts under the selected scan directory: `*/agent-transcripts/**/*.jsonl`. Nothing else under the Cursor directories is opened, apart from the directory listings used for discovery (`$HOME/.cursor/projects`, `/Users/*/.cursor/projects`, `/Volumes/*/Users/*/.cursor/projects`). Nothing under the Cursor directories is written.
-- Directory listings along the paths a project folder name may encode, and an existence check on the paths a transcript's first user question references. No file inside a project is opened.
+- Directory listings along the paths a project folder name may encode, an existence check on the paths a transcript's first user question references, and an existence check on a stored working directory under each mounted volume. No file inside a project is opened.
 - MiniMax Code's own session store: `<dataDir>/v2/sqlite/runtime-state.sqlite`, and `<dataDir>/v2/sessions/…/messages.jsonl` for sessions that were already imported.
 
 Files written
 
-- `<dataDir>/v2/sqlite/runtime-state.sqlite`: new session and message rows for a migration; for already imported sessions only the title and `sessionOrigin` (repair), or `workspace_dir`, `project_workspace_dir` and `record_json.workspaceDir` (regroup). Repair and regroup never delete a row and never change a message; only an explicit undo removes the rows one migration added.
+- `<dataDir>/v2/sqlite/runtime-state.sqlite`: new session and message rows for a migration; for already imported sessions only the title and `sessionOrigin` (repair), or `workspace_dir`, `project_workspace_dir` and `record_json.workspaceDir` (regroup and path repair), plus `workspace_dir` of a project row (path repair). Repair, regroup and path repair never delete a row and never change a message; only an explicit undo removes the rows one migration added.
 - `<dataDir>/v2/sessions/<date>/<time>-session_<id>/`: one new history directory per migrated session, holding `messages.jsonl` and a `cursor-migration.json` provenance file. Directories are created with mode 0700 and files with mode 0600.
 - `<dataDir>/cursor-migration/<run>/`: undo journals, one per batch, holding the before-images a later undo needs.
 - `<dataDir>/zcode-migration/writer.lock`: the lock that serialises writers.
-- The plugin's own `context.dataDir`: `state.json`, the preview reports under `reports/`, and the rollback journal of the last regroup.
+- The plugin's own `context.dataDir`: `state.json`, the preview reports under `reports/`, the rollback journals of the last regroup and of the last path repair, and `reports/relocate-last.json`, which holds the full answer of the last path repair, including why a run failed.
 
 There is no supported Host API for the session store, so this app reads and writes those files directly and depends on an internal layout that is not part of the public contract. It locates the data directory through `--data-dir`, which defaults to `~/.minimax`.
 
 Network hosts: none.
 
-Spawned processes: `python3 -B <plugin>/miniapp/python/import_cursor.py <dirs|scan|plan|apply|undo|repair|regroup> …`, always with a fixed argument array and never through a shell. The scan directory and the transcript paths you select are passed as separate arguments.
+Spawned processes: `python3 -B <plugin>/miniapp/python/import_cursor.py <dirs|scan|plan|apply|undo|repair|regroup|relocate> …`, always with a fixed argument array and never through a shell. The scan directory and the transcript paths you select are passed as separate arguments.
 
 Agent turns: none. Conversations read through Host APIs: none — the app declares no `permissions` and reads Cursor transcripts from disk instead. Tools and Connectors called: none. Microphone, camera and notifications: none. Host navigation read: no.
 

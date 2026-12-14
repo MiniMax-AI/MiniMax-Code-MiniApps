@@ -10,12 +10,13 @@ export async function loadState(path) {
         scanDir: typeof saved.scanDir === 'string' ? saved.scanDir : '',
         plans: saved.plans ?? {},
         regroup: saved.regroup ?? null,
+        relocate: saved.relocate ?? null,
       };
     }
   } catch {
     // First run: nothing saved yet.
   }
-  return { scan: null, scanDir: '', plans: {}, regroup: null };
+  return { scan: null, scanDir: '', plans: {}, regroup: null, relocate: null };
 }
 
 export async function saveState(path, state) {

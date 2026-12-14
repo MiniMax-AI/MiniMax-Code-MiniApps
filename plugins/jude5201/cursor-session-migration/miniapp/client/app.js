@@ -13,6 +13,8 @@ const els = {
   repairStatus: $('repair-status'),
   regroupStatus: $('regroup-status'),
   regroupUndo: $('regroup-undo'),
+  relocateStatus: $('relocate-status'),
+  relocateUndo: $('relocate-undo'),
   workspace: $('workspace'),
   datadir: $('datadir'),
   selectAll: $('select-all'),
@@ -47,6 +49,7 @@ const state = {
   plan: null,
   timer: null,
   regroup: null,
+  relocate: null,
 };
 
 const IDLE_HINT = '点「扫描本机 Cursor 会话」开始。打开这个界面不会自动导入任何会话。';
@@ -54,6 +57,7 @@ const VIEW_KEY = 'cursor-session-migration:view';
 const STALE_TITLE = /<timestamp>|<user_query>|<image_files>|<uploaded_documents>|\[Image\]/;
 let repairing = false;
 let regrouping = false;
+let relocating = false;
 let scanning = false;
 
 function saveView() {
@@ -297,6 +301,13 @@ async function loadDirs() {
     state.scanDir = result.scanDir || state.scanDir;
     renderDirs();
     const usable = state.dirs.filter((dir) => !dir.missing && dir.transcripts > 0).length;
+    if (result.scanDirMissing) {
+      setDirStatus(
+        `保存的扫描目录已不存在：${result.scanDir}。请在下面选一个目录，或手动填入路径。`,
+        true,
+      );
+      return result;
+    }
     setDirStatus(
       usable
         ? `在本机找到 ${usable} 个含转录的 Cursor 目录。选一个目录，或手动填入路径。`
@@ -342,6 +353,11 @@ async function runAutoRepair() {
   els.repairStatus.classList.remove('error');
   try {
     const result = await api('/api/repair', { method: 'POST', body: { apply: true } });
+    if (result.skipped) {
+      els.repairStatus.textContent =
+        '保存的扫描目录已不存在，已跳过自动修复；在上面重新选择一个目录后会自动重试。';
+      return null;
+    }
     const changed = result.applied.titles + result.applied.origins;
     els.repairStatus.textContent = changed
       ? `已自动修复：${result.applied.titles} 条标题，${result.applied.origins} 条 sessionOrigin。完全退出并重新打开 MiniMax Code 后，任务列表显示新标题。`
@@ -378,6 +394,7 @@ async function runScan(options = {}) {
           : `这个目录里没有找到转录：${state.scanDir}`,
       );
     }
+    void runAutoRelocate();
     void runAutoRepair();
     void runAutoRegroup();
     return true;
@@ -397,6 +414,7 @@ async function refreshAfterChange() {
   // 写入或撤销后重新扫描当前目录（只读），再自动修复与分组。
   const ok = await runScan({ silent: true });
   if (!ok) {
+    void runAutoRelocate();
     void runAutoRepair();
     void runAutoRegroup();
   }
@@ -576,6 +594,61 @@ async function undoImport(force) {
   }
 }
 
+function setRelocateStatus(text, isError = false) {
+  els.relocateStatus.textContent = text;
+  els.relocateStatus.classList.toggle('error', isError);
+}
+
+/** 自动把本机已不存在的工作目录改到真实存在的等价目录；写入后保留一份回滚记录。 */
+async function runAutoRelocate() {
+  if (relocating) return null;
+  relocating = true;
+  els.relocateUndo.disabled = true;
+  setRelocateStatus('正在自动检查失效的工作目录…');
+  try {
+    const result = await api('/api/relocate', { method: 'POST', body: { apply: true } });
+    const applied = result.applied || {};
+    const moved = (applied.sessions || 0) + (applied.projects || 0);
+    if (result.rollback) state.relocate = { rollback: result.rollback };
+    els.relocateUndo.hidden = !state.relocate;
+    const left = Array.isArray(result.unresolved) ? result.unresolved.length : 0;
+    const tail = left ? `另有 ${left} 个目录在本机找不到唯一的等价位置，保留原样。` : '';
+    setRelocateStatus(
+      moved
+        ? `已自动修复：${applied.sessions || 0} 条会话、${applied.projects || 0} 个项目文件夹改到真实存在的目录。完全退出并重新打开 MiniMax Code 后，任务列表不再显示已删除。${tail}`
+        : `已自动检查 ${result.scanned} 条会话，没有指向已失效目录的内容。${tail}`,
+    );
+    if (moved) setStatus('已自动修复失效的工作目录；完全退出并重新打开 MiniMax Code 后生效。');
+    return result;
+  } catch (error) {
+    setRelocateStatus(`自动修复路径失败：${describe(error)}`, true);
+    return null;
+  } finally {
+    relocating = false;
+    els.relocateUndo.disabled = false;
+  }
+}
+
+async function undoAutoRelocate() {
+  if (relocating) return;
+  relocating = true;
+  els.relocateUndo.disabled = true;
+  setRelocateStatus('正在撤销上次路径修复…');
+  try {
+    const result = await api('/api/relocate', { method: 'POST', body: { restore: true } });
+    state.relocate = null;
+    els.relocateUndo.hidden = true;
+    setRelocateStatus(
+      `已撤销上次路径修复：${result.restored} 条会话、${result.projectsRestored} 个项目文件夹放回原来的目录。完全退出并重新打开 MiniMax Code 后生效。`,
+    );
+  } catch (error) {
+    setRelocateStatus(`撤销路径修复失败：${describe(error)}`, true);
+  } finally {
+    relocating = false;
+    els.relocateUndo.disabled = false;
+  }
+}
+
 function setRegroupStatus(text, isError = false) {
   els.regroupStatus.textContent = text;
   els.regroupStatus.classList.toggle('error', isError);
@@ -589,6 +662,12 @@ async function runAutoRegroup() {
   setRegroupStatus('正在自动按原工程分组…');
   try {
     const result = await api('/api/regroup', { method: 'POST', body: { apply: true } });
+    if (result.skipped) {
+      setRegroupStatus(
+        '保存的扫描目录已不存在，已跳过自动分组；在上面重新选择一个目录后会自动重试。',
+      );
+      return null;
+    }
     const moved = result.applied.moved;
     if (result.rollback) state.regroup = { rollback: result.rollback };
     els.regroupUndo.hidden = !state.regroup;
@@ -638,7 +717,9 @@ async function restore() {
     if (!state.scanDir && info.scanDir) state.scanDir = info.scanDir;
     els.workspace.textContent = (dirs && dirs.workspace) || info.workspace || '扫描后显示';
     state.regroup = info.regroup ?? null;
+    state.relocate = info.relocate ?? null;
     els.regroupUndo.hidden = !state.regroup;
+    els.relocateUndo.hidden = !state.relocate;
     renderDirs();
     if (info.scan && (!info.scan.scanDir || info.scan.scanDir === state.scanDir)) {
       setScan(info.scan);
@@ -650,6 +731,7 @@ async function restore() {
   } catch {
     // 没有可恢复的状态。
   }
+  await runAutoRelocate();
   await runAutoRepair();
   await runAutoRegroup();
   if (hasStaleTitles()) {
@@ -694,6 +776,7 @@ els.filter.addEventListener('change', () => {
 });
 els.import.addEventListener('click', openPlan);
 els.regroupUndo.addEventListener('click', undoAutoRegroup);
+els.relocateUndo.addEventListener('click', undoAutoRelocate);
 els.dialogGo.addEventListener('click', startApply);
 els.dialogUndo.addEventListener('click', () => {
   undoImport(els.dialogUndo.dataset.force === 'force');

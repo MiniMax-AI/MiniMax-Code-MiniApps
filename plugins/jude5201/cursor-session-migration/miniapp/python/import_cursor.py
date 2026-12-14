@@ -12,6 +12,9 @@ Bundled with the Cursor Session Migration Mini App; Python 3.9+, standard librar
   import_cursor.py regroup
   import_cursor.py regroup --apply --rollback <regroup.json>
   import_cursor.py regroup --restore --rollback <regroup.json>
+  import_cursor.py relocate [--extra <path>...]
+  import_cursor.py relocate --apply --rollback <relocate.json>
+  import_cursor.py relocate --restore --rollback <relocate.json>
 
 Defaults: --data-dir ~/.minimax, --agent mavis, --scan-dir ~/.cursor/projects.
 `dirs` lists the transcript directories found on this machine plus the active one;
@@ -26,7 +29,9 @@ batch, and every batch keeps its own undo journal. `undo` removes exactly what o
 report added and refuses when a session was used after the import (unless --force).
 `regroup` only reads; `regroup --apply` moves already imported sessions to their
 project directory and writes the rollback journal; `regroup --restore` puts them
-back.
+back. `relocate` rewrites a working directory that no longer exists to the same
+path under a mounted volume, and only when exactly one volume holds it; --extra
+adds a path that is only resolved and reported, never written.
 
 Exit codes: 0 completed, 2 completed with per-session errors, 1 configuration or
 contract error, 3 undo refused, 130 interrupted. One JSON line goes to stdout;
@@ -51,6 +56,7 @@ if sys.version_info < (3, 9):
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import cursor_regroup as regroup_sessions  # noqa: E402
+import cursor_relocate as relocate_sessions  # noqa: E402
 import cursor_repair as repair_sessions  # noqa: E402
 import cursor_source as cs  # noqa: E402
 import deepseek_core as m  # noqa: E402
@@ -444,8 +450,56 @@ def run_regroup(args):
     return 0, dict(result, mode="applied", rollback=rollback)
 
 
+def run_relocate(args):
+    """Point sessions and project folders at a directory that exists again."""
+    target = m.target_path(args.data_dir)
+    database = target / "v2/sqlite/runtime-state.sqlite"
+    extras = [
+        os.path.abspath(os.path.expanduser(item)) for item in (args.extra or [])
+    ]
+    if args.restore:
+        if not args.rollback:
+            raise m.MigrationError("还原需要 --rollback <回滚记录>")
+        path = Path(args.rollback).expanduser().absolute()
+        journal = json.loads(m.regular(path).read_text(encoding="utf-8"))
+        if not isinstance(journal, dict) or not isinstance(journal.get("entries"), list):
+            raise m.MigrationError("回滚记录格式不对")
+        with m.migration_lock(target):
+            with m.connect(database, writable=True) as db:
+                m.check_target(db, args.agent)
+                result = relocate_sessions.restore(db, journal)
+        return 0, dict(result, mode="restored", rollback=str(path))
+    if not args.apply:
+        with m.connect(database) as db:
+            m.check_target(db, args.agent)
+            result = relocate_sessions.preview(db)
+        result["paths"] = dict(
+            result["paths"], **relocate_sessions.resolve_paths(extras)
+        )
+        return 0, dict(result, mode="preview")
+    if not args.rollback:
+        raise m.MigrationError("写入需要 --rollback <回滚记录路径>")
+    path = Path(args.rollback).expanduser().absolute()
+    if m.is_link(path):
+        raise m.MigrationError("回滚记录路径不能是软链接")
+    with m.migration_lock(target):
+        with m.connect(database, writable=True) as db:
+            m.check_target(db, args.agent)
+            result = relocate_sessions.apply(db)
+    result["paths"] = dict(result["paths"], **relocate_sessions.resolve_paths(extras))
+    journal = result.pop("journal", {"entries": [], "projects": []})
+    rollback = None
+    if journal.get("entries") or journal.get("projects"):
+        # Nothing moved: keep the previous rollback journal instead of overwriting it.
+        save(path, dict(journal, version=1), create=True)
+        rollback = str(path)
+    return 0, dict(result, mode="applied", rollback=rollback)
+
+
 def execute(args):
-    if args.scan_dir:
+    # relocate reads the database only: a saved scan directory that is gone must
+    # not stop it from repairing the paths it would have been used for.
+    if args.scan_dir and args.command != "relocate":
         if args.command == "dirs":
             # A saved directory may be gone (an unmounted volume): list it as
             # missing instead of failing, so another one can still be chosen.
@@ -463,6 +517,10 @@ def execute(args):
         if args.apply and args.restore:
             raise m.MigrationError("--apply 与 --restore 不能同时使用")
         return run_regroup(args)
+    if args.command == "relocate":
+        if args.apply and args.restore:
+            raise m.MigrationError("--apply 与 --restore 不能同时使用")
+        return run_relocate(args)
     if args.command == "undo":
         return run_undo(args)
     if not args.report:
@@ -498,7 +556,7 @@ def parser():
     )
     p.add_argument(
         "command",
-        choices=["dirs", "scan", "plan", "apply", "undo", "repair", "regroup"],
+        choices=["dirs", "scan", "plan", "apply", "undo", "repair", "regroup", "relocate"],
     )
     p.add_argument("--path", action="append", help="转录文件绝对路径（可重复）")
     p.add_argument("--report", help="预览与进度 JSON 路径（plan/apply/undo）")
@@ -525,7 +583,12 @@ def parser():
         action="store_true",
         help="regroup: 按回滚记录把会话放回原来的工作目录",
     )
-    p.add_argument("--rollback", help="regroup: 回滚记录 JSON 路径（写入或还原时使用）")
+    p.add_argument("--rollback", help="regroup/relocate: 回滚记录 JSON 路径（写入或还原时使用）")
+    p.add_argument(
+        "--extra",
+        action="append",
+        help="relocate: 只解析并报告、不写入数据库的路径（可重复）",
+    )
     p.add_argument(
         "--restore-projects",
         action="store_true",

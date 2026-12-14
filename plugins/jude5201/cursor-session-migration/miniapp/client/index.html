@@ -85,6 +85,18 @@
       <button id="regroup-undo" class="danger" type="button" hidden>撤销上次分组</button>
     </section>
 
+    <section class="repair" aria-label="修复失效的工作目录">
+      <div class="repair-text">
+        <h2>修复失效的工作目录</h2>
+        <p>
+          打开界面和每次扫描后自动检查并修复：工作目录在本机已经不存在、而同一个路径在某个已挂载的卷上还在时，改到那个真实存在的目录。
+          只改工作目录归属，不删行、不改消息内容；仍然存在的目录不动，本机找不到等价位置或有两个以上候选的也保持原样。改完要完全退出并重新打开 MiniMax Code 才生效。
+        </p>
+        <p id="relocate-status" class="repair-status" role="status">正在自动检查…</p>
+      </div>
+      <button id="relocate-undo" class="danger" type="button" hidden>撤销上次路径修复</button>
+    </section>
+
     <section class="toolbar" aria-label="筛选">
       <label class="check">
         <input id="select-all" type="checkbox" />

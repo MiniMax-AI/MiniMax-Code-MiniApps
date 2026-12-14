@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
-import { mkdir, readFile, realpath } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { homedir } from 'node:os';
 import { extname, join, normalize, resolve, sep } from 'node:path';
@@ -18,6 +19,7 @@ const TIMEOUTS = {
   undo: 600000,
   repair: 600000,
   regroup: 600000,
+  relocate: 600000,
 };
 
 /** The importer prints one JSON error line on stderr; show its message, not the raw text. */
@@ -56,6 +58,19 @@ export async function start(context) {
     runPython(script, args, { cwd: pythonRoot, children, ...options });
   // The directory transcripts are read from; '' means the importer's default.
   const scanArgs = (scanDir) => (scanDir ? ['--scan-dir', scanDir] : []);
+  // A saved directory can be gone (an unmounted volume, a home that moved).
+  // The automatic steps then do nothing instead of running against another
+  // directory and moving sessions the user never asked to move.
+  const scanDirMissing = () => Boolean(state.scanDir) && !existsSync(state.scanDir);
+  const SKIPPED = { skipped: true, reason: 'scan-dir-missing' };
+  // The rollback journal is only a file this app wrote: repoint it the way
+  // the rows are repointed, so undoing the last grouping still works.
+  const repoint = (paths) => {
+    if (!paths || typeof paths !== 'object') return;
+    if (state.regroup && state.regroup.rollback && paths[state.regroup.rollback]) {
+      state.regroup = { ...state.regroup, rollback: paths[state.regroup.rollback] };
+    }
+  };
 
   async function handle(request, response) {
     const url = new URL(request.url ?? '/', 'http://miniapp.local');
@@ -78,14 +93,16 @@ export async function start(context) {
       if (code !== 0 || !result) {
         return json(response, 400, { error: '查找目录失败', detail: reason(stderr) });
       }
-      return json(response, 200, result);
+      return json(response, 200, { ...result, scanDirMissing: scanDirMissing() });
     }
     if (request.method === 'GET' && path === '/api/state') {
       return json(response, 200, {
         workspace,
         scanDir: state.scanDir || '',
+        scanDirMissing: scanDirMissing(),
         scan: state.scan,
         regroup: state.regroup ?? null,
+        relocate: state.relocate ?? null,
         plans: Object.values(state.plans).map((plan) => ({
           planId: plan.planId,
           status: plan.status,
@@ -241,6 +258,7 @@ export async function start(context) {
     }
     if (request.method === 'POST' && path === '/api/repair') {
       const body = await readJson(request);
+      if (scanDirMissing()) return json(response, 200, SKIPPED);
       const apply = body.apply === true;
       const args = ['repair', ...scanArgs(state.scanDir)];
       if (apply) args.push('--apply');
@@ -252,6 +270,7 @@ export async function start(context) {
     }
     if (request.method === 'POST' && path === '/api/regroup') {
       const body = await readJson(request);
+      if (scanDirMissing()) return json(response, 200, SKIPPED);
       const apply = body.apply === true;
       const restore = body.restore === true;
       if (apply && restore) {
@@ -287,6 +306,63 @@ export async function start(context) {
         await persist();
       }
       return json(response, 200, result);
+    }
+    if (request.method === 'POST' && path === '/api/relocate') {
+      const body = await readJson(request);
+      const apply = body.apply === true;
+      const restore = body.restore === true;
+      if (apply && restore) {
+        return json(response, 400, { error: '参数冲突' });
+      }
+      const args = ['relocate'];
+      // The saved paths are only resolved and reported, never written.
+      for (const item of [state.regroup && state.regroup.rollback]) {
+        if (typeof item === 'string' && item) args.push('--extra', item);
+      }
+      if (apply) {
+        const rollback =
+          join(reportsDir, 'relocate-' + Date.now() + '-' + randomBytes(4).toString('hex') + '.json');
+        args.push('--apply', '--rollback', rollback);
+      } else if (restore) {
+        if (!state.relocate || !state.relocate.rollback) {
+          return json(response, 409, { error: '没有可撤销的路径修复' });
+        }
+        args.push('--restore', '--rollback', state.relocate.rollback);
+      }
+      const { code, result, stderr } = await python(args, { timeout: TIMEOUTS.relocate });
+      // The page only shows a one-line summary; the whole answer of the last
+      // run stays on disk, including why a run failed.
+      await writeFile(
+        join(reportsDir, 'relocate-last.json'),
+        JSON.stringify({
+          at: Date.now(),
+          mode: apply ? 'apply' : restore ? 'restore' : 'preview',
+          code,
+          error: code === 0 && result ? null : reason(stderr),
+          result: result ?? null,
+        }),
+        { encoding: 'utf8', mode: 0o600 },
+      ).catch(() => undefined);
+      if (code !== 0 || !result) {
+        return json(response, 400, {
+          error: apply ? '路径修复失败' : restore ? '撤销路径修复失败' : '检查路径失败',
+          detail: reason(stderr),
+        });
+      }
+      if (apply) {
+        const applied = result.applied || {};
+        const moved = (applied.sessions || 0) + (applied.projects || 0);
+        // Only a run that actually moved rows replaces the rollback journal.
+        if (moved > 0 && result.rollback) {
+          state.relocate = { rollback: result.rollback, at: Date.now() };
+        }
+        repoint(result.paths);
+        await persist();
+      } else if (restore) {
+        state.relocate = null;
+        await persist();
+      }
+      return json(response, 200, { ...result, scanDir: state.scanDir });
     }
     return json(response, 404, { error: 'not_found' });
   }
