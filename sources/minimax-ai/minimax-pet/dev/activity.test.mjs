@@ -614,3 +614,41 @@ test('a detail read overtaken by a newer activity revision is read again instead
   assert.equal(latest.detail.activityRevision, latest.sessions.find((s) => s.sessionId === 'a').activityRevision);
   h.source.dispose();
 });
+
+test('revoke publishes not_permitted synchronously while a refresh is still pending', async () => {
+  const pending = deferred(); let hold = false;
+  const h = harness({ list: () => hold ? pending.promise : Promise.resolve({ sessions: [row('a')] }) });
+  await h.source.start(); await settle();
+  hold = true; const refreshing = h.source.refresh();
+  assert.equal(h.latest().availability, 'ready');
+  h.source.revoke({ code: 'PERMISSION_DENIED' });
+  assert.deepEqual([h.latest().availability, h.latest().sessions, h.latest().error], ['not_permitted', [], 'permission_denied']);
+  pending.resolve({ sessions: [row('a')] }); await refreshing; await settle();
+  assert.equal(h.latest().availability, 'not_permitted', 'the stale refresh cannot revive the revoked data');
+  h.source.dispose();
+});
+
+test('a failed or missing detail read names the session it failed for', async () => {
+  const h = harness({ detail: (id) => id === undefined ? Promise.resolve(row('a'))
+    : id === 'b' ? Promise.reject({ code: 'SESSION_NOT_FOUND' }) : Promise.reject({ code: 'read_failed' }) });
+  await h.source.start(); await settle();
+  assert.deepEqual([h.latest().selectedSessionId, h.latest().detailError, h.latest().detailErrorSessionId], ['a', 'read_failed', 'a']);
+  await h.source.selectSession('b');
+  assert.deepEqual([h.latest().selectedSessionId, h.latest().detailLoading, h.latest().detailError, h.latest().detailErrorSessionId],
+    [null, false, 'session_not_found', 'b']);
+  h.source.selectSession('a');
+  assert.equal(h.latest().detailErrorSessionId, null);
+  h.source.dispose();
+});
+
+test('Host timestamps carry into rows and details and bound the reply of the next turn', async () => {
+  const h = harness({ list: async () => ({ sessions: [row('a', 'idle', 100)] }),
+    detail: (id) => Promise.resolve(id === undefined ? row('a', 'idle', 100) : { ...row(id, 'idle', 100), lastAssistantText: 'Reply A' }) });
+  await h.source.start(); await settle();
+  const a = () => h.latest().sessions.find((s) => s.sessionId === 'a');
+  assert.deepEqual([a().hostUpdatedAtMs, a().minHostUpdatedAtMs], [100, 100]);
+  assert.deepEqual([h.latest().detail.hostUpdatedAtMs, h.latest().detail.minHostUpdatedAtMs], [100, 100]);
+  h.emit({ type: 'turn.started', sessionId: 'a', turnId: 't2' });
+  assert.equal(a().minHostUpdatedAtMs, 101, 'any Host record of the new turn is newer than the last one seen');
+  h.source.dispose();
+});

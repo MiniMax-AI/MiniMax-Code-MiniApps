@@ -57,19 +57,19 @@ export function createActivitySource({ agent, onChange, onSettled, refreshCatalo
   const activity = new Map();
   const removedAt = new Map();
   let snapshotIds = new Set();
-  let state = { availability: 'connecting', sessions: [], originSession: null, selectedSessionId: null, detail: null, detailLoading: false, detailError: null, error: null };
+  let state = { availability: 'connecting', sessions: [], originSession: null, selectedSessionId: null, detail: null, detailLoading: false, detailError: null, detailErrorSessionId: null, error: null };
   const releaseWaiters = new Set();
   const current = (epoch) => !disposed && generation === epoch;
   const eventSequence = (id) => activity.get(id)?.eventSequence ?? 0;
   const order = (a, b) => b.updatedAtMs - a.updatedAtMs || eventSequence(b.sessionId) - eventSequence(a.sessionId) || a.sessionId.localeCompare(b.sessionId);
 
   function meta(id) {
-    if (!activity.has(id)) activity.set(id, { revision: 0, eventSequence: 0, turnId: null, outcome: null, retiredTurns: [], retainOutsideList: false });
+    if (!activity.has(id)) activity.set(id, { revision: 0, eventSequence: 0, turnId: null, outcome: null, retiredTurns: [], retainOutsideList: false, minHostUpdatedAtMs: 0 });
     return activity.get(id);
   }
   function withIdentity(row) {
     const value = meta(row.sessionId);
-    return { ...row, observedTurnId: value.turnId, activityRevision: value.revision, animationKey: JSON.stringify([generation, row.sessionId, value.turnId, value.revision, displayStatus(row)]) };
+    return { ...row, observedTurnId: value.turnId, activityRevision: value.revision, minHostUpdatedAtMs: value.minHostUpdatedAtMs, animationKey: JSON.stringify([generation, row.sessionId, value.turnId, value.revision, displayStatus(row)]) };
   }
   function aggregate(sessions) {
     const counts = emptyCounts();
@@ -109,7 +109,7 @@ export function createActivitySource({ agent, onChange, onSettled, refreshCatalo
   }
   function clear(availability, error = null) {
     rows.clear(); activity.clear(); removedAt.clear(); snapshotIds.clear(); detailSequence++;
-    emit({ availability, originSession: null, selectedSessionId: null, detail: null, detailLoading: false, detailError: null, error });
+    emit({ availability, originSession: null, selectedSessionId: null, detail: null, detailLoading: false, detailError: null, detailErrorSessionId: null, error });
   }
   function fail(error, epoch) {
     if (!current(epoch)) return;
@@ -121,8 +121,11 @@ export function createActivitySource({ agent, onChange, onSettled, refreshCatalo
   function mergeSnapshot(row) {
     const previous = rows.get(row.sessionId);
     const liveCompleted = row.status === 'idle' && previous?.liveCompleted === true;
-    if (previous && (previous.status !== row.status || previous.liveCompleted !== liveCompleted)) meta(row.sessionId).revision++;
-    return { ...row, liveCompleted };
+    const value = meta(row.sessionId);
+    if (previous && (previous.status !== row.status || previous.liveCompleted !== liveCompleted)) value.revision++;
+    // A listed or directly read row carries the Host's own timestamp; later Host reads are never older.
+    value.minHostUpdatedAtMs = Math.max(value.minHostUpdatedAtMs, row.updatedAtMs);
+    return { ...row, liveCompleted, hostUpdatedAtMs: row.updatedAtMs };
   }
   async function readDetail(epoch = generation) {
     const id = state.selectedSessionId;
@@ -132,7 +135,7 @@ export function createActivitySource({ agent, onChange, onSettled, refreshCatalo
     // reply with a short loading placeholder, which collapses native scrollTop.
     // Selection changes and visibility/error paths still clear the old detail.
     const previous = rows.has(id) && state.detail?.sessionId === id ? state.detail : null;
-    emit({ detail: previous, detailLoading: true, detailError: null });
+    emit({ detail: previous, detailLoading: true, detailError: null, detailErrorSessionId: null });
     // The read is only as new as the activity seen when it started.
     const { turnId: observedTurnId, revision: activityRevision } = meta(id);
     try {
@@ -144,18 +147,20 @@ export function createActivitySource({ agent, onChange, onSettled, refreshCatalo
       const row = rows.get(id);
       if (!row) return;
       // Activity changed during the read: its answer may predate that change, so read again.
-      if (meta(id).revision !== activityRevision) { void readDetail(epoch); return; }
-      emit({ detail: { ...detail, hostStatus: detail.status, hostUpdatedAtMs: detail.updatedAtMs, observedTurnId, activityRevision,
-        title: row.title, status: row.status, updatedAtMs: row.updatedAtMs }, detailLoading: false, detailError: null });
+      const value = meta(id);
+      if (value.revision !== activityRevision) { void readDetail(epoch); return; }
+      value.minHostUpdatedAtMs = Math.max(value.minHostUpdatedAtMs, detail.updatedAtMs);
+      emit({ detail: { ...detail, hostStatus: detail.status, hostUpdatedAtMs: detail.updatedAtMs, minHostUpdatedAtMs: value.minHostUpdatedAtMs, observedTurnId, activityRevision,
+        title: row.title, status: row.status, updatedAtMs: row.updatedAtMs }, detailLoading: false, detailError: null, detailErrorSessionId: null });
     } catch (error) {
       if (!current(epoch) || ticket !== detailSequence) return;
       if (codeOf(error) === 'session_not_found') {
         removeRow(id);
         removedAt.set(id, ++sequence);
         if (desiredId === id) desiredId = null;
-        emit({ selectedSessionId: null, detail: null, detailLoading: false, detailError: 'session_not_found', ...(state.originSession?.sessionId === id ? { originSession: null } : {}) });
+        emit({ selectedSessionId: null, detail: null, detailLoading: false, detailError: 'session_not_found', detailErrorSessionId: id, ...(state.originSession?.sessionId === id ? { originSession: null } : {}) });
       } else if (isPermissionError(error) || codeOf(error) === 'runtime_unavailable') fail(error, epoch);
-      else emit({ detail: null, detailLoading: false, detailError: codeOf(error) });
+      else emit({ detail: null, detailLoading: false, detailError: codeOf(error), detailErrorSessionId: id });
     }
   }
   function onEvent(event, epoch) {
@@ -181,6 +186,11 @@ export function createActivitySource({ agent, onChange, onSettled, refreshCatalo
     value.retainOutsideList = true;
     removedAt.delete(event.sessionId);
     const previous = rows.get(event.sessionId);
+    // Every Host record of a new turn is newer than the last Host timestamp seen before it.
+    if (event.type === 'turn.started') {
+      const before = Math.max(previous?.hostUpdatedAtMs ?? 0, value.minHostUpdatedAtMs);
+      if (before > 0) value.minHostUpdatedAtMs = before + 1;
+    }
     const status = outcome === 'finished' ? 'idle' : outcome;
     rows.set(event.sessionId, { ...previous, sessionId: event.sessionId, title: typeof event.title === 'string' && event.title ? event.title.slice(0, 1000) : previous?.title || t('desk.untitled'), status, updatedAtMs: now(), liveCompleted: outcome === 'finished' });
     if (event.type === 'turn.finished') onSettled?.(event);
@@ -276,9 +286,9 @@ export function createActivitySource({ agent, onChange, onSettled, refreshCatalo
       const selected = desiredId ?? (origin && rows.has(origin.sessionId) ? origin.sessionId : null);
       const matchingDetail = selected && state.detail?.sessionId === selected;
       emit({ availability: 'ready', originSession: origin && rows.has(origin.sessionId) ? rows.get(origin.sessionId) : null, selectedSessionId: selected, error: null,
-        ...(!matchingDetail ? { detail: null, detailLoading: false, detailError: null } : {}) });
+        ...(!matchingDetail ? { detail: null, detailLoading: false, detailError: null, detailErrorSessionId: null } : {}) });
       if (selected) void readDetail(epoch);
-      else { detailSequence++; emit({ detail: null, detailLoading: false, detailError: null }); }
+      else { detailSequence++; emit({ detail: null, detailLoading: false, detailError: null, detailErrorSessionId: null }); }
     } catch (error) { fail(error, epoch); }
   }
   function refresh() {
@@ -327,14 +337,18 @@ export function createActivitySource({ agent, onChange, onSettled, refreshCatalo
       if (started && enabled) void refresh();
     },
     refresh,
+    /** A read the page made directly was refused: drop everything now, before any refresh answers. */
+    revoke(error = { code: 'permission_denied' }) { if (!disposed) fail(error, generation); },
     selectSession(id) {
       if (state.availability !== 'ready' || !rows.has(id)) throw Object.assign(new Error('session_not_found'), { code: 'session_not_found' });
       desiredId = id;
-      emit({ selectedSessionId: id, detail: null, detailLoading: false, detailError: null });
+      emit({ selectedSessionId: id, detail: null, detailLoading: false, detailError: null, detailErrorSessionId: null });
       return readDetail();
     },
     clearCompleted() {
       if (disposed) return;
+      const selected = state.selectedSessionId;
+      const reread = Boolean(selected && rows.get(selected)?.liveCompleted);
       for (const [id, row] of rows) {
         if (!row.liveCompleted) continue;
         const value = meta(id);
@@ -346,8 +360,12 @@ export function createActivitySource({ agent, onChange, onSettled, refreshCatalo
       if (state.selectedSessionId && !rows.has(state.selectedSessionId)) {
         desiredId = null;
         detailSequence++;
-        emit({ selectedSessionId: null, detail: null, detailLoading: false, detailError: null });
-      } else emit({});
+        emit({ selectedSessionId: null, detail: null, detailLoading: false, detailError: null, detailErrorSessionId: null });
+      } else {
+        emit({});
+        // Its revision moved, so the shown detail no longer counts as current until read again.
+        if (reread) void readDetail();
+      }
     },
     dispose() { if (disposed) return; disposed = true; advanceGeneration(); detailSequence++; clearInterval(timer); cancelObserver(); rows.clear(); activity.clear(); removedAt.clear(); snapshotIds.clear(); },
   };

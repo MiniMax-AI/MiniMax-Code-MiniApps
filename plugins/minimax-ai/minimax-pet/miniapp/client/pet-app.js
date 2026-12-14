@@ -136,6 +136,7 @@ const app = {
   detail: null,
   detailLoading: false,
   detailError: null,
+  detailErrorSessionId: null,
   restoringPosition: false,
   awaitingPointer: false,
   positionRestoreToken: 0,
@@ -397,7 +398,7 @@ async function initActivitySource() {
         availability: snapshot.availability, sessionsError: snapshot.error,
         rawSessions: snapshot.sessions, originSession: snapshot.originSession, aggregate: snapshot.aggregate,
         selectedSessionId: snapshot.selectedSessionId, detail: snapshot.detail,
-        detailLoading: snapshot.detailLoading, detailError: snapshot.detailError,
+        detailLoading: snapshot.detailLoading, detailError: snapshot.detailError, detailErrorSessionId: snapshot.detailErrorSessionId,
       });
       if (snapshot.availability === 'not_permitted') {
         notificationTask = null;
@@ -2407,9 +2408,11 @@ function renderCompactView() {
 
 function taskPreviewState(task, completion) {
   if (completion) task.completion = completion;
+  // The source forgets a deleted session at its next snapshot; the open card keeps that answer.
+  if (app.detailErrorSessionId === task.sessionId && app.detailError === 'session_not_found') task.error = 'session_not_found';
   return buildTaskPreviewState({ task, sessions: app.sessions, availability: app.availability, sessionsError: app.sessionsError,
     selectedSessionId: app.selectedSessionId,
-    appDetail: app.detail, detailLoading: app.detailLoading, detailError: app.detailError,
+    appDetail: app.detail, detailLoading: app.detailLoading, detailError: app.detailError, detailErrorSessionId: app.detailErrorSessionId,
     observedProgress: liveProgress?.progress(task.sessionId) });
 }
 
@@ -2437,10 +2440,10 @@ function openTaskPreview(sessionId) {
       }, (error) => {
         task.error = errCode(error);
         if (!isPermissionError(error)) return;
-        // A revoked read hides every cached reply; the snapshot confirms the revocation.
+        // A revoked read hides every cached reply at once, before any pending refresh answers.
         notificationTask = null;
         liveProgress?.clear();
-        void activitySource?.refresh();
+        activitySource?.revoke(error);
       })
         .finally(() => { task.waiting = false; if (notificationTask === task && app.workbenchOpen) renderCompactView(); });
     }
