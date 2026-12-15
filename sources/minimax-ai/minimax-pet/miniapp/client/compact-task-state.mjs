@@ -141,7 +141,7 @@ export function buildTaskPreviewState({ task, completion, sessions, availability
   // read, or one rejected as stale, may still contradict the cache, so it waits for the next read.
   const completedView = Boolean(saved || reminderCompleted) && session?.status === 'idle' && Boolean(native || host);
   // A failed read never confirms; with a known prior Host time, nothing short of a Host read of this turn does.
-  const awaitingConfirm = loading || Boolean(failure) || Boolean(hostDetail) && !host || afterTs !== null && !id.startsWith('pet:') && !host;
+  const awaitingConfirm = loading || Boolean(task.reading) || Boolean(failure) || Boolean(hostDetail) && !host || afterTs !== null && !id.startsWith('pet:') && !host;
   return { availability, selectedSessionId: id, session, detail,
     detailLoading: loading, detailError: saved?.text ? null : failure,
     steps: progress?.steps, canOpenHost: !id.startsWith('pet:'),

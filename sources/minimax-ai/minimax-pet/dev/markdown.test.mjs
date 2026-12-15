@@ -231,4 +231,16 @@ domTest('deliver-assets after a single newline still renders cards; quoted in co
     assert.equal(target.textContent.includes('<deliver-assets>'), false, trailing);
     assert.equal(target.textContent.includes('结尾'), true, trailing);
   }
+  for (const literal of [
+    `<!--\n${block}\n-->`,
+    `<!-- ${oneLine} -->`,
+    `<pre>\n${block}\n</pre>`,
+    `正文 <pre>${oneLine}</pre> 结尾`,
+  ]) {
+    const target = count(literal);
+    assert.equal(target.querySelectorAll('.md-delivery-file').length, 0, literal);
+  }
+  const followedByFence = count(`${block}\n\`\`\`xml\n<deliver-assets>\n<media type="file" src="out/example.md" />\n</deliver-assets>\n\`\`\``);
+  assert.equal(followedByFence.querySelectorAll('.md-delivery-file').length, 1, 'only the leading genuine block becomes a card');
+  assert.match(followedByFence.querySelector('pre code')?.textContent ?? '', /example\.md/u);
 });

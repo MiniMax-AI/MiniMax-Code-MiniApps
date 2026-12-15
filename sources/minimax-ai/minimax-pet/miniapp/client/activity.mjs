@@ -63,6 +63,7 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
   // reconnects too.
   const preTurnHostUpdatedAtMs = new Map();
   const settledClockBySession = new Map();
+  const activityClockBySession = new Map();
   let causalClock = 0;
   const noteHostUpdatedAtMs = (id, updatedAtMs) => knownHostUpdatedAtMs.set(id, Math.max(knownHostUpdatedAtMs.get(id) ?? 0, updatedAtMs));
   const removedAt = new Map();
@@ -126,7 +127,7 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
     if (!current(epoch)) return;
     advanceGeneration();
     cancelObserver();
-    if (isPermissionError(error)) { knownHostUpdatedAtMs.clear(); preTurnHostUpdatedAtMs.clear(); settledClockBySession.clear(); }
+    if (isPermissionError(error)) { knownHostUpdatedAtMs.clear(); preTurnHostUpdatedAtMs.clear(); settledClockBySession.clear(); activityClockBySession.clear(); }
     clear(isPermissionError(error) ? 'not_permitted' : 'unavailable', codeOf(error));
   }
   function removeRow(id) { rows.delete(id); activity.delete(id); }
@@ -210,6 +211,7 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
     }
     const status = outcome === 'finished' ? 'idle' : outcome;
     rows.set(event.sessionId, { ...previous, sessionId: event.sessionId, title: typeof event.title === 'string' && event.title ? event.title.slice(0, 1000) : previous?.title || t('desk.untitled'), status, updatedAtMs: now(), liveCompleted: outcome === 'finished' });
+    activityClockBySession.set(event.sessionId, ++causalClock);
     if (event.type === 'turn.started') preTurnHostUpdatedAtMs.set(event.sessionId, knownHostUpdatedAtMs.get(event.sessionId) ?? null);
     if (event.type === 'turn.finished') {
       settledClockBySession.set(event.sessionId, ++causalClock);
@@ -247,7 +249,7 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
   }
   // The SDK list is only the latest 50. Revalidate previously observed off-list roots with
   // session(id), which checks current visibility/deletion. Never retain its reply text here.
-  async function readOutsideList(ids, epoch, softIds = new Set()) {
+  async function readOutsideList(ids, epoch, softIds = new Set(), openId = null) {
     const results = new Map();
     let cursor = 0;
     async function worker() {
@@ -257,16 +259,17 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
         try {
           const raw = await agent.session(id);
           if (!current(epoch)) return;
-          if (!raw) { results.set(id, { row: null, missing: true, before }); continue; }
+          if (!raw) { results.set(id, { row: null, detail: null, missing: true, before }); continue; }
           const row = normalizeSession(raw);
           if (row.sessionId !== id) throw invalid();
-          results.set(id, { row, missing: false, before });
+          const detail = id === openId ? normalizeSession(raw, { detail: true }) : null;
+          results.set(id, { row, detail, missing: false, before });
         } catch (error) {
           if (!current(epoch)) return;
-          if (codeOf(error) === 'session_not_found') results.set(id, { row: null, missing: true, before });
+          if (codeOf(error) === 'session_not_found') results.set(id, { row: null, detail: null, missing: true, before });
           else if (softIds.has(id) && !isPermissionError(error) && codeOf(error) !== 'runtime_unavailable') {
             // An isolated failure on a restored off-list record hides only that record, not the healthy snapshot.
-            results.set(id, { row: null, missing: false, before });
+            results.set(id, { row: null, detail: null, missing: false, before });
           } else throw error;
         }
       }
@@ -295,7 +298,7 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
       const unverifiedExtra = (extraSessionIds?.() ?? []).filter((id) => idOf(id) && !id.startsWith('pet:') && !incomingIds.has(id) && !retainedSet.has(id) && !verifiedOutside.has(id) && allowSession(id));
       const softIds = new Set([...monitorOpen, ...unverifiedExtra]);
       const outsideIds = [...retainedIds, ...softIds];
-      const outside = await readOutsideList(outsideIds, epoch, softIds);
+      const outside = await readOutsideList(outsideIds, epoch, softIds, monitorOpen[0] ?? null);
       if (!current(epoch)) return;
       const next = new Map();
       const nextVerifiedOutside = new Map();
@@ -313,7 +316,7 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
           if (verifiedOutside.has(id)) nextVerifiedOutside.set(id, verifiedOutside.get(id));
         } else if (checked.row) {
           const merged = mergeSnapshot(checked.row);
-          nextVerifiedOutside.set(id, withIdentity(merged));
+          nextVerifiedOutside.set(id, { ...withIdentity(merged), ...(checked.detail ? { detail: { ...checked.detail, hostStatus: checked.detail.status, hostUpdatedAtMs: checked.detail.updatedAtMs, minHostUpdatedAtMs: meta(id).minHostUpdatedAtMs, pollSeq: ++sequence } } : {}) });
           if (rows.has(id) && activity.get(id)?.retainOutsideList) next.set(id, merged);
         } else if (checked.missing && (rows.has(id) || softIds.has(id))) {
           // Gone with no newer event since the check: the Host no longer has it.
@@ -384,7 +387,9 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
     refresh,
     preTurnHostUpdatedAtMs: (id) => preTurnHostUpdatedAtMs.get(id) ?? null,
     clock: () => causalClock,
+    sequence: () => sequence,
     settledClock: (id) => settledClockBySession.get(id) ?? 0,
+    activityClock: (id) => activityClockBySession.get(id) ?? 0,
     verifiedSession: (id) => rows.has(id) ? withIdentity(rows.get(id)) : verifiedOutside.get(id) ?? null,
     isVerifiedSession: (id) => rows.has(id) || snapshotIds.has(id) || verifiedOutside.has(id),
     /** A read the page made directly was refused: drop everything now, before any refresh answers. */
@@ -417,6 +422,6 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
         if (reread) void readDetail();
       }
     },
-    dispose() { if (disposed) return; disposed = true; advanceGeneration(); detailSequence++; clearInterval(timer); cancelObserver(); rows.clear(); activity.clear(); removedAt.clear(); snapshotIds.clear(); verifiedOutside.clear(); knownHostUpdatedAtMs.clear(); preTurnHostUpdatedAtMs.clear(); settledClockBySession.clear(); },
+    dispose() { if (disposed) return; disposed = true; advanceGeneration(); detailSequence++; clearInterval(timer); cancelObserver(); rows.clear(); activity.clear(); removedAt.clear(); snapshotIds.clear(); verifiedOutside.clear(); knownHostUpdatedAtMs.clear(); preTurnHostUpdatedAtMs.clear(); settledClockBySession.clear(); activityClockBySession.clear(); },
   };
 }

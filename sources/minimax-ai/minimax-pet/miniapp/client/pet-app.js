@@ -2447,7 +2447,10 @@ function taskPreviewState(task, completion) {
   if (app.detailErrorSessionId === task.sessionId && app.detailError === 'session_not_found') task.error = 'session_not_found';
   const verifiedOffList = !app.sessions.some((row) => row.sessionId === task.sessionId)
     ? activitySource?.verifiedSession(task.sessionId) : null;
-  const sessions = verifiedOffList && verifiedOffList.status !== 'idle' ? [...app.sessions, verifiedOffList] : app.sessions;
+  const newerPolledDetail = Boolean(verifiedOffList?.detail && verifiedOffList.detail.pollSeq > (task.openedSeq ?? 0));
+  if (newerPolledDetail) task.detail = verifiedOffList.detail;
+  const sessions = verifiedOffList && (!task.detail || newerPolledDetail)
+    ? [...app.sessions, verifiedOffList] : app.sessions;
   return buildTaskPreviewState({ task, sessions, availability: app.availability, sessionsError: app.sessionsError,
     selectedSessionId: app.selectedSessionId,
     appDetail: app.detail, detailLoading: app.detailLoading, detailError: app.detailError, detailErrorSessionId: app.detailErrorSessionId,
@@ -2460,7 +2463,7 @@ function openTaskPreview(sessionId) {
   if (!row && !completion) return;
   bellView = '';
   // Reminders are dismissed by renderCompactView once the reply is actually readable.
-  const task = { sessionId, row, completion, waiting: false };
+  const task = { sessionId, row, completion, waiting: false, openedSeq: activitySource?.sequence() ?? 0 };
   notificationTask = task;
   const cached = activeUnreadCompletion(completion, row)?.text;
   if (!sessionId.startsWith('pet:') && app.availability === 'ready') {
@@ -2471,10 +2474,12 @@ function openTaskPreview(sessionId) {
     } else if (typeof agent?.session === 'function') {
       // Read the full reply too: the cached completion keeps only its first 6000 characters.
       task.waiting = !cached;
+      task.reading = true;
       // A read that a finish overtook may predate it; read once more instead of keeping it.
       const requestClock = activitySource?.clock() ?? 0;
+      const requestActivityClock = activitySource?.activityClock(sessionId) ?? 0;
       const expectedTurnId = completion?.turnId;
-      const sameTurn = () => (activitySource?.settledClock(sessionId) ?? 0) <= requestClock
+      const sameTurn = () => (activitySource?.activityClock(sessionId) ?? 0) <= requestActivityClock
         && (!task.completion || task.completion.turnId === expectedTurnId);
       void callBridge(() => agent.session(sessionId)).then((first) => (activitySource?.settledClock(sessionId) ?? 0) > requestClock
         ? callBridge(() => agent.session(sessionId)) : first).then((raw) => {
@@ -2484,7 +2489,10 @@ function openTaskPreview(sessionId) {
             task.error = 'session_not_found';
             forgetMissingSession(sessionId, expectedTurnId);
           }
-        } else try { task.detail = normalizeSession(raw, { detail: true }); } catch (error) { if (sameTurn()) task.error = failureOf(error); }
+        } else try {
+          const detail = normalizeSession(raw, { detail: true });
+          if (sameTurn() || (activitySource?.settledClock(sessionId) ?? 0) > requestClock) task.detail = detail;
+        } catch (error) { if (sameTurn()) task.error = failureOf(error); }
       }, (error) => {
         const code = failureOf(error);
         if (isPermissionError(error)) {
@@ -2503,7 +2511,7 @@ function openTaskPreview(sessionId) {
         task.error = code;
         if (code === 'session_not_found') forgetMissingSession(sessionId, expectedTurnId);
       })
-        .finally(() => { task.waiting = false; if (notificationTask === task && app.workbenchOpen) renderCompactView(); });
+        .finally(() => { task.waiting = false; task.reading = false; if (notificationTask === task && app.workbenchOpen) renderCompactView(); });
     }
   }
   void openWorkbench('detail');

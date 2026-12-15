@@ -88,3 +88,24 @@ test('a same-turn completion upgrade persists across store restart without resur
   const afterView = (await createCompletionStore(directory).get()).find((item) => item.sessionId === 'a');
   assert.deepEqual([afterView.text, afterView.viewed], ['', true]);
 });
+
+test('authoritative final replies upgrade provisional multi-message and tail-clipped stream records across restart', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'pet-inbox-test-'));
+  t.after(() => rm(directory, { force: true, recursive: true }));
+  const store = createCompletionStore(directory);
+  // Multi-message provisional stream ("Checking\n\nDone") upgraded by shorter authoritative final reply ("Done").
+  await store.apply({ action: 'complete', row: { ...row('multi', 'turn-1', 10), text: 'Checking the directory\n\nDone', truncated: true, exactPrefix: false } });
+  await store.apply({ action: 'complete', row: { ...row('multi', 'turn-1', 11), text: 'Done', truncated: false, exactPrefix: true } });
+  await store.apply({ action: 'complete', row: { ...row('multi', 'turn-1', 12), text: 'Checking the directory\n\nDone', truncated: true, exactPrefix: false } });
+  // 25,000-char tail-clipped provisional stream (6,000-char interior) upgraded by authoritative start-anchored 6,000-char prefix.
+  const full = `${'b'.repeat(11)}${'a'.repeat(25_000)}`;
+  const interior = full.slice(-24_000).slice(0, 6000);
+  await store.apply({ action: 'complete', row: { ...row('clipped', 'turn-2', 20), text: interior, truncated: true, exactPrefix: false } });
+  await store.apply({ action: 'complete', row: { ...row('clipped', 'turn-2', 21), text: full, truncated: true, exactPrefix: true } });
+  const persisted = await createCompletionStore(directory).get();
+  const multi = persisted.find((item) => item.sessionId === 'multi');
+  const clipped = persisted.find((item) => item.sessionId === 'clipped');
+  assert.deepEqual([multi.text, multi.exactPrefix, multi.truncated], ['Done', true, false]);
+  assert.equal(clipped.text.startsWith('bbbbbbbbbbb'), true);
+  assert.deepEqual([clipped.exactPrefix, clipped.truncated], [true, true]);
+});

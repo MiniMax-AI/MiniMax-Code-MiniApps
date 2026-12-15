@@ -14,6 +14,16 @@ export function completionRecord(raw) {
     afterHostUpdatedAtMs: Number.isSafeInteger(raw.afterHostUpdatedAtMs) && raw.afterHostUpdatedAtMs >= 0 ? raw.afterHostUpdatedAtMs : null };
 }
 
+const completionRank = (row) => !row?.text ? 0 : row.exactPrefix ? (row.truncated ? 2 : 3) : 1;
+
+// Authoritative start-anchored or complete replies outrank provisional multi-message or tail-clipped
+// stream snapshots even when shorter or equal in 6000-char cap; viewed records never resurrect.
+export function canUpgradeSameTurn(current, next) {
+  if (!current || !next || current.turnId !== next.turnId || current.viewed || next.viewed) return false;
+  const currentRank = completionRank(current), nextRank = completionRank(next);
+  return nextRank > currentRank || (nextRank === currentRank && next.text.length > current.text.length);
+}
+
 export function createCompletionInbox({ onChange } = {}) {
   const latest = new Map();
   const unread = () => [...latest.values()].filter((row) => !row.viewed);
@@ -23,7 +33,7 @@ export function createCompletionInbox({ onChange } = {}) {
       if (!record) return;
       const current = latest.get(record.sessionId);
       if (current && (current.turnId === record.turnId
-        ? (!upgrade || current.viewed || !record.text)
+        ? (!upgrade || !canUpgradeSameTurn(current, record))
         : current.updatedAtMs > record.updatedAtMs)) return;
       latest.set(record.sessionId, record);
       onChange?.({ action: 'complete', row: record });

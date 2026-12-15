@@ -34,20 +34,22 @@ function remember(map, key, value) {
 
 const OPEN_DELIVERY_TAG = /^\s*<deliver-assets>\s*$/iu;
 const CLOSE_DELIVERY_TAG = /^\s*<\/deliver-assets>\s*$/iu;
-const INLINE_DELIVERY_BLOCK = /<deliver-assets>\s*[\s\S]*?<\/deliver-assets>/giu;
+const LEADING_DELIVERY_BLOCK = /^\s*(<deliver-assets>\s*[\s\S]*?<\/deliver-assets>)[ \t]*(?:\r?\n([\s\S]*))?$/iu;
+const LITERAL_OPEN_HTML = /^<\s*(pre|code|textarea|script|style)\b/iu;
+const LITERAL_CLOSE_HTML = /^<\s*\/\s*(pre|code|textarea|script|style)\s*>/iu;
 
 // CommonMark parses `<deliver-assets>` right after a line of text (or on one line) as inline
 // `html` children of that paragraph, and parses a block-level `<deliver-assets>` without a
-// trailing blank line together with any immediately following prose lines in one `html` node.
-// Code fences (including inside blockquotes/lists), inline code spans, and backslash-escaped
-// `\<deliver-assets>` never become `html` nodes, so splitting only `html` regions is exact.
+// trailing blank line together with any immediately following lines in one `html` node.
+// Code fences (including inside blockquotes/lists), inline code spans, HTML comments, `<pre>`
+// containers, and backslash-escaped `\<deliver-assets>` stay untouched.
 function splitDeliveryParagraph(paragraph) {
   const kids = paragraph.children;
   if (!Array.isArray(kids) || !kids.some((child) => child.type === 'html' && /deliver-assets/iu.test(child.value))) {
     return [paragraph];
   }
   const out = [];
-  let buffer = [];
+  let buffer = [], literalDepth = 0;
   const flush = () => {
     if (!buffer.length) return;
     while (buffer[0]?.type === 'break') buffer.shift();
@@ -64,25 +66,30 @@ function splitDeliveryParagraph(paragraph) {
   };
   for (let index = 0; index < kids.length; index++) {
     const child = kids[index];
-    if (child.type === 'html' && deliveryItems(child.value).length) {
-      flush();
-      out.push({ type: 'html', value: child.value });
-      continue;
-    }
-    if (child.type === 'html' && OPEN_DELIVERY_TAG.test(child.value)) {
-      let close = -1;
-      for (let cursor = index + 1; cursor < kids.length; cursor++) {
-        const current = kids[cursor];
-        if (current.type === 'html' && CLOSE_DELIVERY_TAG.test(current.value)) { close = cursor; break; }
-        if (current.type !== 'html' && current.type !== 'break' && (current.type !== 'text' || current.value.trim())) break;
-      }
-      if (close !== -1) {
-        const combined = kids.slice(index, close + 1).map((node) => node.type === 'break' ? '\n' : node.value).join('');
-        if (deliveryItems(combined).length) {
-          flush();
-          out.push({ type: 'html', value: combined });
-          index = close;
-          continue;
+    if (child.type === 'html') {
+      if (LITERAL_OPEN_HTML.test(child.value) && !LITERAL_CLOSE_HTML.test(child.value) && !/\/\s*>$/u.test(child.value)) {
+        literalDepth++;
+      } else if (LITERAL_CLOSE_HTML.test(child.value) && literalDepth > 0) {
+        literalDepth--;
+      } else if (literalDepth === 0 && deliveryItems(child.value).length) {
+        flush();
+        out.push({ type: 'html', value: child.value });
+        continue;
+      } else if (literalDepth === 0 && OPEN_DELIVERY_TAG.test(child.value)) {
+        let close = -1;
+        for (let cursor = index + 1; cursor < kids.length; cursor++) {
+          const current = kids[cursor];
+          if (current.type === 'html' && CLOSE_DELIVERY_TAG.test(current.value)) { close = cursor; break; }
+          if (current.type !== 'html' && current.type !== 'break' && (current.type !== 'text' || current.value.trim())) break;
+        }
+        if (close !== -1) {
+          const combined = kids.slice(index, close + 1).map((node) => node.type === 'break' ? '\n' : node.value).join('');
+          if (deliveryItems(combined).length) {
+            flush();
+            out.push({ type: 'html', value: combined });
+            index = close;
+            continue;
+          }
         }
       }
     }
@@ -95,21 +102,12 @@ function splitDeliveryParagraph(paragraph) {
 function splitDeliveryHtmlBlock(node) {
   const value = typeof node.value === 'string' ? node.value : '';
   if (!/<deliver-assets>/iu.test(value) || deliveryItems(value).length) return [node];
-  const matches = [...value.matchAll(INLINE_DELIVERY_BLOCK)].filter((match) => deliveryItems(match[0]).length);
-  if (!matches.length) return [node];
-  const out = [];
-  let cursor = 0;
-  const pushMarkdown = (segment) => {
-    if (!segment.trim()) return;
-    out.push(...promoteDeliverAssets(parseMarkdown(segment)).children);
-  };
-  for (const match of matches) {
-    pushMarkdown(value.slice(cursor, match.index));
-    out.push({ type: 'html', value: match[0] });
-    cursor = match.index + match[0].length;
-  }
-  pushMarkdown(value.slice(cursor));
-  return out.length ? out : [node];
+  const leading = LEADING_DELIVERY_BLOCK.exec(value);
+  if (!leading || !deliveryItems(leading[1]).length) return [node];
+  const out = [{ type: 'html', value: leading[1] }];
+  const rest = leading[2] ?? '';
+  if (rest.trim()) out.push(...promoteDeliverAssets(parseMarkdown(rest)).children);
+  return out;
 }
 
 function promoteDeliverAssets(parent) {

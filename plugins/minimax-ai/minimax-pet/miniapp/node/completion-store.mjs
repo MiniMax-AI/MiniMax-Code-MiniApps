@@ -1,7 +1,7 @@
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { completionRecord } from '../client/completion-inbox.mjs';
+import { canUpgradeSameTurn, completionRecord } from '../client/completion-inbox.mjs';
 
 export function createCompletionStore(dataDir, { readFile: read = readFile } = {}) {
   const file = join(dataDir, 'completions.json');
@@ -29,8 +29,7 @@ export function createCompletionStore(dataDir, { readFile: read = readFile } = {
         const values = await load();
         const row = change?.action === 'complete' ? completionRecord(change.row) : null;
         const current = values.get(row?.sessionId || change?.sessionId);
-        const sameTurnUpgrade = Boolean(row && current && current.turnId === row.turnId && !current.viewed && !row.viewed &&
-          (row.text.length > current.text.length || (current.truncated && !row.truncated && row.text.length >= current.text.length)));
+        const sameTurnUpgrade = canUpgradeSameTurn(current, row);
         const next = row && (current?.turnId !== row.turnId || sameTurnUpgrade) && (!current || row.updatedAtMs >= current.updatedAtMs) ? row :
           change?.action === 'view' && current && !current.viewed && current.turnId === change.turnId ? { ...current, text: '', truncated: false, exactPrefix: false, viewed: true } : null;
         if (!next) return;

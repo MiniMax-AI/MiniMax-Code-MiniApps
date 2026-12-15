@@ -744,6 +744,27 @@ domTest('a delayed SESSION_NOT_FOUND from an older read never clears or corrupts
     assert.equal(h.text(), 'Fresh B', staleOutcome);
     assert.deepEqual(await h.viewed(), []);
   }
+
+  // Also when the stale response arrives while turn B is still running (before turn B finishes).
+  const midTurnRead = deferred();
+  let midCalls = 0;
+  const running = await wiring(t, {
+    records: [record('x', 'turn-A', 'Old A')],
+    session: async (id) => ++midCalls === 1 ? listed(id) : midTurnRead.promise,
+  });
+  running.api.openTaskPreview('x');
+  running.emit({ type: 'turn.started', sessionId: 'x', turnId: 'turn-B' });
+  running.progress.receive({ type: 'turn.started', sessionId: 'x', turnId: 'turn-B' });
+  running.progress.receive({ type: 'text.delta', sessionId: 'x', turnId: 'turn-B', text: 'Live B' });
+  await flush(); running.show();
+  assert.equal(running.text(), 'Live B');
+  midTurnRead.reject({ code: 'SESSION_NOT_FOUND' });
+  await flush(); running.show();
+  assert.equal(running.text(), 'Live B', 'stale missing response during running turn B is ignored');
+  running.emit({ type: 'turn.finished', sessionId: 'x', turnId: 'turn-B', status: 'finished', text: 'Final B' });
+  await flush(); running.show();
+  assert.equal(running.text(), 'Final B');
+  assert.deepEqual(running.progress.unread.map((row) => row.turnId), ['turn-B']);
 });
 
 domTest('restored off-list verification respects non-idle status, caches once, isolates read_failed, and monitors open read cards', async (t) => {
@@ -795,6 +816,22 @@ domTest('restored off-list verification respects non-idle status, caches once, i
   deleted = true;
   await openRead.context.activitySource.refresh(); await flush(); openRead.show();
   assert.equal(openRead.text(), translate('desk.replyFailed', { code: 'session_not_found' }));
+
+  // An open off-list card that transitions running -> idle across polls shows the new reply B instead of obsolete reply A.
+  let state = { status: 'idle', updatedAtMs: 1100, lastAssistantText: 'Reply A' };
+  const transitioned = await wiring(t, {
+    records: [record('polled-off', 'turn-A', 'Reply A')],
+    session: async (id) => ({ ...listed(id, state.status), ...state }),
+  });
+  transitioned.api.openTaskPreview('polled-off'); await flush(); transitioned.show();
+  assert.equal(transitioned.text(), 'Reply A');
+  assert.equal(transitioned.progress.unread.length, 0);
+  state = { status: 'running', updatedAtMs: 1200, lastAssistantText: 'Reply A' };
+  await transitioned.context.activitySource.refresh(); await flush(); transitioned.show();
+  assert.equal(transitioned.text().includes('Reply A'), false);
+  state = { status: 'idle', updatedAtMs: 1500, lastAssistantText: 'Reply B' };
+  await transitioned.context.activitySource.refresh(); await flush(); transitioned.show();
+  assert.equal(transitioned.text(), 'Reply B');
 });
 
 domTest('poll confirming deletion invalidates the open card, and sessions deleted while closed never enter the bell', async (t) => {
