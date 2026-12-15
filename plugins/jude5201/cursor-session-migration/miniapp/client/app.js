@@ -52,7 +52,7 @@ const state = {
   relocate: null,
 };
 
-const IDLE_HINT = '点「扫描本机 Cursor 会话」开始。打开这个界面不会自动导入任何会话。';
+const IDLE_HINT = '点「扫描本机 Cursor 会话」开始。打开这个界面不会自动导入任何会话，但会自动改写已导入会话和已失效的工作目录。';
 const VIEW_KEY = 'cursor-session-migration:view';
 const STALE_TITLE = /<timestamp>|<user_query>|<image_files>|<uploaded_documents>|\[Image\]/;
 let repairing = false;

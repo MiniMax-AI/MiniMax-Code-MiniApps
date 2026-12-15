@@ -1,6 +1,8 @@
 # Cursor 会话迁移
 
-把本机 Cursor 的 Agent 会话迁进 MiniMax Code 的本机 Mini App：先扫描，再勾选，确认后才写入。
+把本机 Cursor 的 Agent 会话迁进 MiniMax Code 的本机 Mini App。迁入一条会话要等你确认：先扫描，再勾选，确认后才写入。
+
+打开界面不是只读的：打开界面时和每次扫描后，插件会直接写入 MiniMax Code 的会话库，不需要确认。它会修复已导入会话的标题与 `sessionOrigin`、把已导入会话改到它原来的工程目录、把本机已不存在的工作目录改到它现在所在的目录。其中路径修复对**所有**工作目录已失效的会话和项目文件夹生效，不限于从 Cursor 导入的会话。三步各自保留一份回滚记录，都不会导入或删除任何会话。
 
 - 读取范围：所选扫描目录下的 `*/agent-transcripts/**/*.jsonl`，默认 `~/.cursor/projects`
 - 只保留 user 和 assistant 的可见文本；thinking、reasoning、工具参数与工具输出全部丢弃，工具调用最多留一句「（调用了 工具名）」；不复制附件字节；单条可见文字超过 8000 字截断并注明
