@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "Docx Studio",
+    "description": "A local Word editor: read and edit .docx with a Word-style ribbon, let an AI assistant change the document by chat or on a selection, and roll back through a version timeline.",
+    "credit": "[Ryze-T](https://github.com/Ryze-T)"
+  },
+  "zh-CN": {
+    "title": "Docx Studio",
+    "description": "本地 Word 编辑器：用类 Word 工具栏阅读和编辑 .docx，让 AI 助手通过对话或针对选中文字修改文档，并在版本时间线中回退。",
+    "credit": "[Ryze-T](https://github.com/Ryze-T)",
+    "readme": "README.zh-CN.md"
+  }
+}
