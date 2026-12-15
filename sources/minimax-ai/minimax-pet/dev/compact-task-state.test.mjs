@@ -5,7 +5,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 import * as activity from '../miniapp/client/activity.mjs';
 import {
-  activeUnreadCompletion, buildBellTasks, buildTaskPreviewState, deriveSessionProjects, expandedNoticeColumns, hostConfirmsCompletion,
+  activeUnreadCompletion, buildBellTasks, buildTaskPreviewState, deriveSessionProjects, expandedNoticeColumns, hostConfirmsCompletion, hostSupersedesCompletion,
   mergeCompactTaskLists,
 } from '../miniapp/client/compact-task-state.mjs';
 import { createCompactPetView } from '../miniapp/client/compact-pet-view.mjs';
@@ -310,7 +310,7 @@ async function wiring(t, { sessions = [], records = [], session }) {
     narrowPanel: { matches: false },
     callBridge: (run) => { try { return Promise.resolve(run()); } catch (error) { return Promise.reject(error); } },
     errCode: (error) => error?.code || error?.message || 'unknown_error',
-    mergeCompactTaskLists, deriveSessionProjects, buildTaskPreviewState, activeUnreadCompletion, hostConfirmsCompletion,
+    mergeCompactTaskLists, deriveSessionProjects, buildTaskPreviewState, activeUnreadCompletion, hostConfirmsCompletion, hostSupersedesCompletion,
     isPermissionError: activity.isPermissionError, normalizeSession });
   vm.runInContext(`${previewWiring}
 ${panelRead}
@@ -777,18 +777,29 @@ domTest('restored off-list verification respects non-idle status, caches once, i
     assert.deepEqual([h.progress.unread.length, h.bell.hidden], [0, true], `non-idle ${status} hides stale completion`);
   }
 
-  let reads = 0, failRead = false;
+  let reads = 0, failRead = false, offDeleted = false;
   const healthy = await wiring(t, {
     sessions: [listed('ok')],
     records: [record('off', 'turn-A', 'Valid off-list')],
     session: async (id) => {
-      if (id === 'off') { reads++; if (failRead) throw { code: 'read_failed' }; }
+      if (id === 'off') {
+        reads++;
+        if (offDeleted) return null;
+        if (failRead) throw { code: 'read_failed' };
+      }
       return { ...listed(id), lastAssistantText: 'Valid off-list' };
     },
   });
   assert.equal(reads, 1);
   await healthy.context.activitySource.refresh(); await flush();
-  assert.equal(reads, 1, 'verified restored off-list session is not re-polled on every snapshot');
+  assert.equal(reads, 1, 'immediate follow-up snapshot reuses fresh verification');
+  offDeleted = true;
+  for (let cycle = 0; cycle < 4; cycle++) {
+    await healthy.context.activitySource.refresh();
+    await flush();
+  }
+  healthy.show();
+  assert.deepEqual([healthy.progress.unread.length, healthy.bell.hidden], [0, true], 'periodic off-list revalidation purges sessions deleted after startup');
 
   // An isolated per-record read_failed on an unverified off-list record never takes down healthy listed sessions.
   failRead = true;
@@ -998,6 +1009,120 @@ domTest('an older monitored poll cannot overwrite a reopened card, promoted/reta
   await reconnected.context.activitySource.refresh(); await flush(); reconnected.show();
   assert.equal(reconnected.app.availability, 'ready');
   assert.equal(reconnected.text(), 'Recovered reply', 'open off-list card reacquires ownership and reloads reply on reconnect');
+});
+
+domTest('a newer reply finished while closed overrides old unread cache in Compact Chat and Task Detail, and reverse deletion order never resurrects old text', async (t) => {
+  // 1. Spec #2 & F-508f41: unread A persisted before close, turn B completed while closed -> both Chat and Detail show B and retire A.
+  for (const surface of ['chat', 'detail']) {
+    const h = await wiring(t, {
+      sessions: [{ ...listed('a', 'idle'), updatedAtMs: 2000 }],
+      records: [{ ...record('a', 'turn-A', 'Old reply A'), updatedAtMs: 500, exactPrefix: true }],
+      session: async (id) => ({ ...listed(id, 'idle'), updatedAtMs: 2000, lastAssistantText: 'New reply B' }),
+    });
+    if (surface === 'chat') {
+      await h.context.activitySource.selectSession('a');
+      await h.context.openWorkbench('chat');
+      await flush(); h.show();
+      assert.equal(h.chatText(), 'New reply B', 'Compact Chat shows latest Host reply B instead of stale unread A');
+    } else {
+      h.api.openTaskPreview('a');
+      await flush(); h.show();
+      assert.equal(h.text(), 'New reply B', 'Task Detail shows latest Host reply B when Host moved past turn A while closed');
+    }
+    assert.deepEqual(await h.viewed(), [{ action: 'view', sessionId: 'a', turnId: 'turn-A' }], surface);
+  }
+
+  // Critical #2: once newer reply B supersedes obsolete A in Task Detail, a subsequent failed refresh must never resurrect A.
+  let failAfterSupersede = false;
+  const sup = await wiring(t, {
+    sessions: [{ ...listed('a', 'idle'), updatedAtMs: 2000 }],
+    records: [{ ...record('a', 'turn-A', 'Old reply A'), updatedAtMs: 500, exactPrefix: true }],
+    session: async (id) => {
+      if (failAfterSupersede) throw { code: 'read_failed' };
+      return { ...listed(id, 'idle'), updatedAtMs: 2000, lastAssistantText: 'New reply B' };
+    },
+  });
+  sup.api.openTaskPreview('a'); await flush(); sup.show();
+  assert.equal(sup.text(), 'New reply B');
+  failAfterSupersede = true;
+  await sup.context.activitySource.refresh(); await flush(); sup.show();
+  assert.equal(sup.text().includes('Old reply A'), false, 'superseded fallback A must never return after refresh failure');
+  assert.equal(sup.text(), translate('desk.replyFailed', { code: 'read_failed' }));
+
+  // Critical #1: periodic off-list verification confirming deletion while user concurrently opens the card must invalidate the card.
+  const periodicCheck = deferred(), concurrentOpenRead = deferred();
+  let perPhase = 'init';
+  const per = await wiring(t, {
+    records: [record('per-x', 'turn-A', 'Deleted text')],
+    session: async (id) => perPhase === 'init' ? listed(id)
+      : perPhase === 'periodic' ? periodicCheck.promise
+      : concurrentOpenRead.promise,
+  });
+  // Exhaust the 2-skip freshness budget so the next refresh dispatches periodic verification.
+  await per.context.activitySource.refresh(); await flush();
+  await per.context.activitySource.refresh(); await flush();
+  perPhase = 'periodic';
+  const periodicRefresh = per.context.activitySource.refresh();
+  await settle();
+  // User opens the card while periodic verification is in flight.
+  perPhase = 'open';
+  per.api.openTaskPreview('per-x');
+  await settle();
+  periodicCheck.resolve(null);
+  await periodicRefresh; await flush();
+  concurrentOpenRead.resolve({ ...listed('per-x'), updatedAtMs: 1100, lastAssistantText: 'Deleted text' });
+  await flush(); per.show();
+  assert.equal(per.text(), translate('desk.replyFailed', { code: 'session_not_found' }), 'confirmed periodic deletion invalidates concurrent open card');
+
+  // Important #3: revalidateOffList() called while an unrelated snapshot is in flight preserves visibility and queues follow-up recheck.
+  const slowList = deferred();
+  let revReads = 0, useSlowList = false;
+  const coalesced = await wiring(t, {
+    sessions: [listed('ok')],
+    records: [record('keep-off', 'turn-A', 'Healthy off-list')],
+    session: async (id) => {
+      if (id === 'keep-off') revReads++;
+      return listed(id);
+    },
+  });
+  assert.equal(revReads, 1);
+  const origList = () => useSlowList ? slowList.promise : Promise.resolve({ sessions: [listed('ok')] });
+  coalesced.setList(origList);
+  useSlowList = true;
+  const firstSnap = coalesced.context.activitySource.refresh();
+  await settle();
+  useSlowList = false;
+  coalesced.context.activitySource.revalidateOffList();
+  slowList.resolve({ sessions: [listed('ok')] });
+  await firstSnap;
+  // Immediately after firstSnap finishes, keep-off must NOT drop out of unread while follow-up recheck runs.
+  assert.equal(coalesced.progress.unread.length, 1, 'in-flight snapshot never drops invalidated entry before follow-up recheck');
+  await flush();
+  assert.equal(revReads, 2, 'follow-up snapshot rechecked keep-off');
+  assert.equal(coalesced.progress.unread.length, 1);
+
+  // 2. Spec #1: direct card read confirms SESSION_NOT_FOUND first, then an older in-flight poll returns pre-deletion snapshot -> must stay deleted!
+  const directMissing = deferred(), preDeletePoll = deferred();
+  let phase = 'init';
+  const rev = await wiring(t, {
+    records: [record('rev-x', 'turn-A', 'Pre-delete text')],
+    session: async (id) => phase === 'init' ? listed(id)
+      : phase === 'direct' ? directMissing.promise
+      : preDeletePoll.promise,
+  });
+  phase = 'direct';
+  rev.api.openTaskPreview('rev-x');
+  phase = 'poll';
+  const inFlightRefresh = rev.context.activitySource.refresh();
+  await settle();
+  directMissing.reject({ code: 'SESSION_NOT_FOUND' });
+  await flush(); rev.show();
+  assert.equal(rev.text(), translate('desk.replyFailed', { code: 'session_not_found' }));
+  assert.equal(rev.progress.unread.length, 0);
+  preDeletePoll.resolve({ ...listed('rev-x', 'idle'), updatedAtMs: 1500, lastAssistantText: 'Pre-delete text' });
+  await inFlightRefresh; await flush(); rev.show();
+  assert.equal(rev.text(), translate('desk.replyFailed', { code: 'session_not_found' }), 'pre-deletion poll must never resurrect deleted reply');
+  assert.equal(rev.progress.unread.length, 0);
 });
 
 domTest('poll confirming deletion invalidates the open card, and sessions deleted while closed never enter the bell', async (t) => {

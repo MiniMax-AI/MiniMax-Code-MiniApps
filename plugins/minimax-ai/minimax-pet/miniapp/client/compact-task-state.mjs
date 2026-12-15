@@ -24,6 +24,23 @@ export function deriveSessionProjects(sessions, { fallbackDefault = false } = {}
   return { projects, bySession, firstSession };
 }
 
+const replyMatchesSaved = (saved, reply) => typeof reply === 'string'
+  && (saved.truncated ? reply.startsWith(saved.text) : reply === saved.text);
+
+/**
+ * When no live turn was observed in this epoch (after a restart or reconnect) and an idle Host
+ * read is strictly newer than `completion.updatedAtMs` while carrying a different reply than an
+ * `exactPrefix` cache, a newer turn finished while the pet was offline: the old cached turn is obsolete.
+ */
+export function hostSupersedesCompletion(completion, authoritative, hostDetail) {
+  if (!completion || authoritative?.observedTurnId || !hostDetail || hostDetail.sessionId !== completion.sessionId) return false;
+  if ((hostDetail.hostStatus ?? hostDetail.status) !== 'idle') return false;
+  const hostTs = hostDetail.hostUpdatedAtMs ?? hostDetail.updatedAtMs;
+  if (!Number.isFinite(hostTs) || hostTs <= completion.updatedAtMs) return false;
+  return Boolean(completion.exactPrefix && completion.text && typeof hostDetail.lastAssistantText === 'string'
+    && !replyMatchesSaved(completion, hostDetail.lastAssistantText));
+}
+
 /** A cached completion only stands for its session while that session is idle on the same turn. */
 export function activeUnreadCompletion(completion, native, hostDetail = null) {
   if (!completion) return null;
@@ -31,6 +48,7 @@ export function activeUnreadCompletion(completion, native, hostDetail = null) {
   const authoritative = native || (hostDetail?.sessionId === completion.sessionId ? hostDetail : null);
   if (!authoritative) return completion;
   if ((authoritative.polledTurnGeneration ?? 0) > 0) return null;
+  if (hostSupersedesCompletion(completion, authoritative, hostDetail)) return null;
   const status = authoritative.hostStatus ?? authoritative.status;
   return status === 'idle' && (!authoritative.observedTurnId || authoritative.observedTurnId === completion.turnId) ? completion : null;
 }
@@ -80,8 +98,7 @@ export function hostConfirmsCompletion(saved, hostDetail) {
   const afterTs = Number.isSafeInteger(saved.afterHostUpdatedAtMs) ? saved.afterHostUpdatedAtMs : null;
   if (!Number.isFinite(hostTs) || afterTs !== null && hostTs <= afterTs) return false;
   if (!saved.exactPrefix || !saved.text) return true;
-  const reply = hostDetail.lastAssistantText;
-  return typeof reply === 'string' && (saved.truncated ? reply.startsWith(saved.text) : reply === saved.text);
+  return replyMatchesSaved(saved, hostDetail.lastAssistantText);
 }
 
 const errorText = (detail) => typeof detail?.error === 'string' ? detail.error
@@ -102,7 +119,9 @@ export function buildTaskPreviewState({ task, completion, sessions, availability
   const hostDetail = appDetail?.sessionId === id ? appDetail : task.detail?.sessionId === id ? task.detail : null;
   // A deleted or missing session has no cached reply left to show (3.1.20+ Hosts use upper case).
   const missing = typeof failure === 'string' && failure.toLowerCase() === 'session_not_found';
-  const saved = missing ? null : activeUnreadCompletion(completion ?? task.completion, native, hostDetail);
+  const rawCompletion = missing ? null : (completion ?? task.completion ?? null);
+  const superseded = hostSupersedesCompletion(rawCompletion, native, hostDetail);
+  const saved = missing || superseded ? null : activeUnreadCompletion(rawCompletion, native, hostDetail);
   const targetTurnId = saved ? saved.turnId : native?.observedTurnId;
   const progress = targetTurnId && observedProgress?.turnId !== targetTurnId ? null : observedProgress ?? null;
   const session = saved ? { ...saved, status: 'idle', liveCompleted: true } : native || hostDetail || task.row;
@@ -140,7 +159,7 @@ export function buildTaskPreviewState({ task, completion, sessions, availability
   // Reading acknowledges a completed turn the Host has confirmed (a list row or a read of it);
   // a running, failed or aborted turn, or an unverified off-list cache, is never read. A pending
   // read, or one rejected as stale, may still contradict the cache, so it waits for the next read.
-  const completedView = Boolean(saved || reminderCompleted) && session?.status === 'idle' && Boolean(native || host);
+  const completedView = Boolean(saved || superseded || reminderCompleted) && session?.status === 'idle' && Boolean(native || host);
   // A failed read never confirms; with a known prior Host time, nothing short of a Host read of this turn does.
   const awaitingConfirm = loading || Boolean(task.reading) || Boolean(failure) || Boolean(hostDetail) && !host || afterTs !== null && !id.startsWith('pet:') && !host;
   return { availability, selectedSessionId: id, session, detail,

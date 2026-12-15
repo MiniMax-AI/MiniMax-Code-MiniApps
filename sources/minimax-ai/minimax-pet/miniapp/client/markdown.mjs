@@ -32,93 +32,18 @@ function remember(map, key, value) {
   return value;
 }
 
-const OPEN_DELIVERY_TAG = /^\s*<deliver-assets>\s*$/iu;
-const CLOSE_DELIVERY_TAG = /^\s*<\/deliver-assets>\s*$/iu;
-const LEADING_DELIVERY_BLOCK = /^\s*(<deliver-assets>\s*[\s\S]*?<\/deliver-assets>)[ \t]*(?:\r?\n([\s\S]*))?$/iu;
-const LITERAL_OPEN_HTML = /^<\s*(pre|code|textarea|script|style)\b/iu;
-const LITERAL_CLOSE_HTML = /^<\s*\/\s*(pre|code|textarea|script|style)\s*>/iu;
-
-// CommonMark parses `<deliver-assets>` right after a line of text (or on one line) as inline
-// `html` children of that paragraph, and parses a block-level `<deliver-assets>` without a
-// trailing blank line together with any immediately following lines in one `html` node.
-// Code fences (including inside blockquotes/lists), inline code spans, HTML comments, `<pre>`
-// containers, and backslash-escaped `\<deliver-assets>` stay untouched.
-function splitDeliveryParagraph(paragraph) {
-  const kids = paragraph.children;
-  if (!Array.isArray(kids) || !kids.some((child) => child.type === 'html' && /deliver-assets/iu.test(child.value))) {
-    return [paragraph];
-  }
-  const out = [];
-  let buffer = [], literalDepth = 0;
-  const flush = () => {
-    if (!buffer.length) return;
-    while (buffer[0]?.type === 'break') buffer.shift();
-    while (buffer.at(-1)?.type === 'break') buffer.pop();
-    const trimmed = buffer.map((node, index) => {
-      if (node.type !== 'text') return node;
-      let value = node.value;
-      if (index === 0) value = value.replace(/^\n+/u, '');
-      if (index === buffer.length - 1) value = value.replace(/\n+$/u, '');
-      return { ...node, value };
-    }).filter((node) => node.type !== 'text' || node.value.length > 0);
-    if (trimmed.length) out.push({ type: 'paragraph', children: trimmed });
-    buffer = [];
-  };
-  for (let index = 0; index < kids.length; index++) {
-    const child = kids[index];
-    if (child.type === 'html') {
-      if (LITERAL_OPEN_HTML.test(child.value) && !LITERAL_CLOSE_HTML.test(child.value) && !/\/\s*>$/u.test(child.value)) {
-        literalDepth++;
-      } else if (LITERAL_CLOSE_HTML.test(child.value) && literalDepth > 0) {
-        literalDepth--;
-      } else if (literalDepth === 0 && deliveryItems(child.value).length) {
-        flush();
-        out.push({ type: 'html', value: child.value });
-        continue;
-      } else if (literalDepth === 0 && OPEN_DELIVERY_TAG.test(child.value)) {
-        let close = -1;
-        for (let cursor = index + 1; cursor < kids.length; cursor++) {
-          const current = kids[cursor];
-          if (current.type === 'html' && CLOSE_DELIVERY_TAG.test(current.value)) { close = cursor; break; }
-          if (current.type !== 'html' && current.type !== 'break' && (current.type !== 'text' || current.value.trim())) break;
-        }
-        if (close !== -1) {
-          const combined = kids.slice(index, close + 1).map((node) => node.type === 'break' ? '\n' : node.value).join('');
-          if (deliveryItems(combined).length) {
-            flush();
-            out.push({ type: 'html', value: combined });
-            index = close;
-            continue;
-          }
-        }
-      }
+function collectDefinitions(root) {
+  const definitions = new Map();
+  const walk = (node) => {
+    if (!node || typeof node !== 'object') return;
+    if (node.type === 'definition' && typeof node.identifier === 'string' && typeof node.url === 'string') {
+      const id = node.identifier.toLowerCase();
+      if (!definitions.has(id)) definitions.set(id, node.url);
     }
-    buffer.push(child);
-  }
-  flush();
-  return out.length ? out : [paragraph];
-}
-
-function splitDeliveryHtmlBlock(node) {
-  const value = typeof node.value === 'string' ? node.value : '';
-  if (!/<deliver-assets>/iu.test(value) || deliveryItems(value).length) return [node];
-  const leading = LEADING_DELIVERY_BLOCK.exec(value);
-  if (!leading || !deliveryItems(leading[1]).length) return [node];
-  const out = [{ type: 'html', value: leading[1] }];
-  const rest = leading[2] ?? '';
-  if (rest.trim()) out.push(...promoteDeliverAssets(parseMarkdown(rest)).children);
-  return out;
-}
-
-function promoteDeliverAssets(parent) {
-  if (!Array.isArray(parent?.children)) return parent;
-  parent.children = parent.children.flatMap((child) => {
-    if (child.type === 'paragraph') return splitDeliveryParagraph(child);
-    if (child.type === 'html') return splitDeliveryHtmlBlock(child);
-    promoteDeliverAssets(child);
-    return [child];
-  });
-  return parent;
+    if (Array.isArray(node.children)) for (const child of node.children) walk(child);
+  };
+  walk(root);
+  return definitions;
 }
 
 function tree(text) {
@@ -127,7 +52,8 @@ function tree(text) {
   if (hit) return hit;
   let parsed;
   try {
-    parsed = promoteDeliverAssets(parseMarkdown(source));
+    parsed = parseMarkdown(source);
+    parsed.definitions = collectDefinitions(parsed);
   } catch (error) {
     console.warn('[pet] markdown_parse_failed:', error?.message ?? error);
     parsed = { type: 'root', children: [{ type: 'paragraph', children: [{ type: 'text', value: source }] }] };
@@ -139,7 +65,7 @@ function tree(text) {
 // Inline nodes
 // ---------------------------------------------------------------------------
 
-function inlineNode(doc, node) {
+function inlineNode(doc, node, definitions) {
   switch (node.type) {
     case 'text':
       return doc.createTextNode(typeof node.value === 'string' ? node.value : '');
@@ -172,16 +98,19 @@ function inlineNode(doc, node) {
       span.textContent = t('markdown.image', { alt: node.alt ? t('markdown.imageAlt', { alt: node.alt }) : '' });
       return span;
     }
-    case 'link': {
+    case 'link':
+    case 'linkReference': {
       // The page cannot open external URLs; keep the label and show the target on hover.
       // Only sane web targets are exposed, so a reply cannot hang a javascript: URL on
       // a hover label where a reader might copy it.
       const span = doc.createElement('span');
       span.className = 'md-link';
-      const url = typeof node.url === 'string' ? node.url : '';
+      const resolvedUrl = node.type === 'linkReference' && typeof node.identifier === 'string'
+        ? definitions?.get(node.identifier.toLowerCase()) : node.url;
+      const url = typeof resolvedUrl === 'string' ? resolvedUrl : '';
       if (/^(?:https?:|mailto:)/iu.test(url)) span.title = url;
       else if (url) span.classList.add('md-link-blocked');
-      appendInline(doc, span, node.children);
+      appendInline(doc, span, node.children, definitions);
       return span;
     }
     case 'strong':
@@ -189,42 +118,24 @@ function inlineNode(doc, node) {
     case 'delete': {
       const tag = node.type === 'strong' ? 'strong' : node.type === 'emphasis' ? 'em' : 'del';
       const el = doc.createElement(tag);
-      appendInline(doc, el, node.children);
+      appendInline(doc, el, node.children, definitions);
       return el;
     }
     default: {
       const span = doc.createElement('span');
-      appendInline(doc, span, node.children);
+      appendInline(doc, span, node.children, definitions);
       return span;
     }
   }
 }
 
-function appendInline(doc, parent, children) {
-  for (const child of Array.isArray(children) ? children : []) parent.append(inlineNode(doc, child));
+function appendInline(doc, parent, children, definitions) {
+  for (const child of Array.isArray(children) ? children : []) parent.append(inlineNode(doc, child, definitions));
 }
 
 // ---------------------------------------------------------------------------
 // Block nodes
 // ---------------------------------------------------------------------------
-
-function deliveryItems(value) {
-  const block = /^\s*<deliver-assets>\s*([\s\S]*?)<\/deliver-assets>\s*$/iu.exec(value);
-  if (!block || /<\/?deliver-assets\b/iu.test(block[1])) return [];
-  const items = [];
-  for (const [, attributes] of block[1].matchAll(/<media\b((?:[^"'<>]|"[^"]*"|'[^']*')*)\/>/giu)) {
-    const fields = new Map();
-    for (const [, name, double, single] of attributes.matchAll(/([\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/gu)) {
-      fields.set(name.toLowerCase(), double ?? single);
-    }
-    const path = fields.get('src') || '';
-    const name = path.split(/[/\\]/u).at(-1) || '';
-    const caption = (fields.get('caption') || '').trim();
-    const image = fields.get('type')?.toLowerCase() === 'image' || /\.(?:png|jpe?g|webp|gif|svg)$/iu.test(path);
-    items.push({ name, caption, image });
-  }
-  return items;
-}
 
 function imageLabel(caption) {
   return t('markdown.image', { alt: caption ? t('markdown.imageAlt', { alt: caption }) : '' });
@@ -262,7 +173,7 @@ function blockNode(doc, node, context) {
     case 'paragraph': {
       const p = doc.createElement('p');
       p.className = 'md-p';
-      appendInline(doc, p, node.children);
+      appendInline(doc, p, node.children, context?.definitions);
       return p;
     }
     case 'heading': {
@@ -273,7 +184,7 @@ function blockNode(doc, node, context) {
       div.dataset.depth = String(Math.min(Math.max(Number(node.depth) || 1, 1), 6));
       div.setAttribute('role', 'heading');
       div.setAttribute('aria-level', String(Math.min((Number(node.depth) || 1) + HEADING_LEVEL_BASE, 6)));
-      appendInline(doc, div, node.children);
+      appendInline(doc, div, node.children, context?.definitions);
       return div;
     }
     case 'list': {
@@ -326,22 +237,24 @@ function blockNode(doc, node, context) {
       const header = rows.find((row) => row.type === 'tableRow');
       if (header) {
         const thead = doc.createElement('thead');
-        thead.append(tableRow(doc, header, 'th', align));
+        thead.append(tableRow(doc, header, 'th', align, context?.definitions));
         table.append(thead);
       }
       const body = rows.filter((row) => row.type === 'tableRow' && row !== header);
       if (body.length) {
         const tbody = doc.createElement('tbody');
-        for (const row of body) tbody.append(tableRow(doc, row, 'td', align));
+        for (const row of body) tbody.append(tableRow(doc, row, 'td', align, context?.definitions));
         table.append(tbody);
       }
       wrap.append(table);
       return wrap;
     }
+    case 'delivery': {
+      const items = Array.isArray(node.items) ? node.items : [];
+      return items.length ? renderDeliveries(doc, items, context) : null;
+    }
     case 'html': {
-      const items = deliveryItems(node.value);
-      if (items.length) return renderDeliveries(doc, items, context);
-      // Other HTML stays literal text.
+      // Raw HTML stays literal text.
       const p = doc.createElement('p');
       p.className = 'md-p md-raw';
       p.textContent = typeof node.value === 'string' ? node.value : '';
@@ -370,7 +283,7 @@ function textParagraph(doc, text) {
   return p;
 }
 
-function tableRow(doc, row, cellTag, align = []) {
+function tableRow(doc, row, cellTag, align = [], definitions) {
   const tr = doc.createElement('tr');
   const cells = Array.isArray(row.children) ? row.children.filter((cell) => cell.type === 'tableCell') : [];
   for (const [index, cell] of cells.entries()) {
@@ -379,7 +292,7 @@ function tableRow(doc, row, cellTag, align = []) {
     // remark-gfm records alignment once per column on the table, not on each cell.
     const column = align[index];
     if (column === 'left' || column === 'center' || column === 'right') td.dataset.align = column;
-    appendInline(doc, td, cell.children);
+    appendInline(doc, td, cell.children, definitions);
     tr.append(td);
   }
   return tr;
@@ -387,13 +300,13 @@ function tableRow(doc, row, cellTag, align = []) {
 
 function appendBlocks(doc, parent, children, { tight = false, context } = {}) {
   for (const child of Array.isArray(children) ? children : []) {
-    if (!child || child.type === 'footnoteDefinition') continue;
+    if (!child || child.type === 'footnoteDefinition' || child.type === 'definition') continue;
     const node = blockNode(doc, child, context);
     // A list item that holds only paragraphs becomes plain inline content when the
     // list is tight, matching how markdown renders without paragraph spacing.
     if (tight && child.type === 'paragraph' && node.classList?.contains('md-p')) {
       const fragment = doc.createDocumentFragment();
-      appendInline(doc, fragment, child.children);
+      appendInline(doc, fragment, child.children, context?.definitions);
       parent.append(fragment);
     } else if (node) {
       parent.append(node);
@@ -417,9 +330,11 @@ export function renderMarkdown(target, text, context = {}) {
   if (target.dataset.mdSource === key) return false;
   const doc = target.ownerDocument;
   const fragment = doc.createDocumentFragment();
-  for (const child of tree(source).children) {
-    if (!child || child.type === 'footnoteDefinition') continue;
-    const node = blockNode(doc, child, context);
+  const root = tree(source);
+  const renderContext = { ...context, definitions: root.definitions };
+  for (const child of root.children) {
+    if (!child || child.type === 'footnoteDefinition' || child.type === 'definition') continue;
+    const node = blockNode(doc, child, renderContext);
     if (node) fragment.append(node);
   }
   const keepTop = target.scrollTop;
@@ -472,11 +387,13 @@ function blockText(node, depth = 0) {
       return typeof node.value === 'string' ? node.value : '';
     case 'thematicBreak':
       return '—';
-    case 'html': {
-      const items = deliveryItems(node.value);
-      return items.length ? items.map(({ image, caption, name }) => image
-        ? imageLabel(caption || name) : caption || name || t('delivery.file')).join(' · ') : typeof node.value === 'string' ? node.value : '';
+    case 'delivery': {
+      const items = Array.isArray(node.items) ? node.items : [];
+      return items.map(({ image, caption, name }) => image
+        ? imageLabel(caption || name) : caption || name || t('delivery.file')).join(' · ');
     }
+    case 'html':
+      return typeof node.value === 'string' ? node.value : '';
     case 'list': {
       const items = Array.isArray(node.children) ? node.children : [];
       return items.map((item, index) => {
@@ -484,7 +401,10 @@ function blockText(node, depth = 0) {
           : node.ordered ? `${(Number.isInteger(node.start) ? node.start : 1) + index}. ` : '• ';
         // A nested list carries no depth of its own, so collect the item's blocks
         // here and indent every continuation line under the marker text.
-        const body = (Array.isArray(item.children) ? item.children : []).map((child) => blockText(child, depth)).join('\n');
+        const body = (Array.isArray(item.children) ? item.children : [])
+          .filter((child) => child && child.type !== 'footnoteDefinition' && child.type !== 'definition')
+          .map((child) => blockText(child, depth))
+          .join('\n');
         const indent = `${'  '.repeat(depth)}${' '.repeat(marker.length)}`;
         const indented = body.split('\n').filter((line, lineIndex) => lineIndex === 0 || line).join(`\n${indent}`);
         return `${'  '.repeat(depth)}${marker}${indented}`;
@@ -495,7 +415,10 @@ function blockText(node, depth = 0) {
       return rows.map((row) => (Array.isArray(row.children) ? row.children : []).map((cell) => (Array.isArray(cell.children) ? cell.children : []).map(inlineText).join('')).join('\t')).join('\n');
     }
     case 'blockquote':
-      return (Array.isArray(node.children) ? node.children : []).map((child) => blockText(child, depth)).join('\n');
+      return (Array.isArray(node.children) ? node.children : [])
+        .filter((child) => child && child.type !== 'footnoteDefinition' && child.type !== 'definition')
+        .map((child) => blockText(child, depth))
+        .join('\n');
     default:
       return (Array.isArray(node.children) ? node.children : []).map((child) => blockText(child, depth)).join('\n');
   }
@@ -508,10 +431,10 @@ export function markdownToPlainText(text) {
   const hit = flats.get(source);
   if (hit !== undefined) return hit;
   const flat = tree(source).children
-    .filter((child) => child && child.type !== 'footnoteDefinition')
+    .filter((child) => child && child.type !== 'footnoteDefinition' && child.type !== 'definition')
     .map((child) => blockText(child))
+    .filter((chunk) => chunk.length > 0)
     .join('\n')
-    .replace(/\n{3,}/g, '\n\n')
     .trim();
   return remember(flats, source, flat);
 }

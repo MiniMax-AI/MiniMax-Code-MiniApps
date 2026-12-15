@@ -6,7 +6,7 @@ import { aggregateText, notificationItems, noticeKey, noticeRemaining, notificat
 import { createReminderStore } from './activity-reminders.mjs';
 import { createCompactPetView, taskStatus } from './compact-pet-view.mjs';
 import {
-  activeUnreadCompletion, buildBellTasks, buildTaskPreviewState, deriveSessionProjects, expandedNoticeColumns, hostConfirmsCompletion, mergeCompactTaskLists,
+  activeUnreadCompletion, buildBellTasks, buildTaskPreviewState, deriveSessionProjects, expandedNoticeColumns, hostConfirmsCompletion, hostSupersedesCompletion, mergeCompactTaskLists,
 } from './compact-task-state.mjs';
 import { createPetQuota } from './pet-quota.mjs';
 import { createLiveProgress } from './live-progress.mjs';
@@ -2356,10 +2356,13 @@ function markPanelDetailRead(session, detail) {
   // Only a detail on screen is read: the tasks tab, and on a narrow panel its opened detail page.
   if (app.mode === 'window' || document.hidden || app.availability !== 'ready' || nav?.tab !== 'tasks' ||
       narrowPanel.matches && !nav.taskDetail || app.detailLoading || app.detailError) return;
-  const unreadRow = activeUnreadCompletion(liveProgress?.unread.find((row) => row.sessionId === session.sessionId), session, detail);
-  if (!hostConfirmsCompletion(unreadRow, detail)) return;
+  const rawUnread = liveProgress?.unread.find((row) => row.sessionId === session.sessionId);
+  const unreadRow = activeUnreadCompletion(rawUnread, session, detail);
+  const target = hostConfirmsCompletion(unreadRow, detail) ? unreadRow
+    : hostSupersedesCompletion(rawUnread, session, detail) ? rawUnread : null;
+  if (!target) return;
   reminders.dismiss(session.sessionId);
-  liveProgress?.viewed(session.sessionId, unreadRow.turnId);
+  liveProgress?.viewed(session.sessionId, target.turnId);
 }
 
 function initWorkbench() {
@@ -2415,8 +2418,10 @@ function renderCompactView() {
   const ready = app.availability === 'ready';
   const catalog = deriveSessionProjects(ready ? app.sessions : [], { fallbackDefault: ready });
   const chatSessions = app.sessions.map((row) => ({ ...row, projectId: catalog.bySession.get(row.sessionId) }));
+  // Compact Chat is a live conversation viewer, not an unread notification card: always show the
+  // active live stream or latest committed Host reply, never an older persisted unread preview.
   const selectedState = app.selectedSessionId
-    ? taskPreviewState({ sessionId: app.selectedSessionId, row: selected }, unread.find((row) => row.sessionId === app.selectedSessionId))
+    ? taskPreviewState({ sessionId: app.selectedSessionId, row: selected }, null, { useCardFallback: false })
     : { availability: app.availability, selectedSessionId: null, session: null, detail: null, detailLoading: app.detailLoading, detailError: app.detailError };
   workbenchView?.update({ reminders: { ...notice, items: recent }, allSessions,
     chatSessions, projects: catalog.projects,
@@ -2424,12 +2429,13 @@ function renderCompactView() {
     notificationSelection: detailState,
     taskSelection: selectedState });
   if (detailState?.readable && workbenchView.viewing(task.sessionId)) {
-    // Only the completion of the turn on screen is read; a stale one never marks a newer turn.
+    // Only the completion of the turn on screen (or an older pre-restart completion superseded by it) is read.
     const card = activitySource?.card(task.sessionId);
     const hostDetail = app.detail?.sessionId === task.sessionId ? app.detail : card?.detail ?? null;
     const authoritative = app.sessions.find((row) => row.sessionId === task.sessionId) ?? activitySource?.verifiedSession(task.sessionId);
     const currentCompletion = unread.find((row) => row.sessionId === task.sessionId);
-    const saved = activeUnreadCompletion(currentCompletion, authoritative, hostDetail);
+    const saved = activeUnreadCompletion(currentCompletion, authoritative, hostDetail)
+      ?? (hostSupersedesCompletion(currentCompletion, authoritative, hostDetail) ? currentCompletion : null);
     const turn = saved?.turnId || detailState.session?.observedTurnId || detailState.session?.updatedAtMs;
     if (task.readTurn !== turn) {
       task.readTurn = turn;
@@ -2440,19 +2446,29 @@ function renderCompactView() {
       app.detail.updatedAtMs >= selected.updatedAtMs && workbenchView?.viewing(selected.sessionId)) {
     if (selected.liveCompleted) reminders.dismiss(selected.sessionId);
     // A persisted completion stays unread after a restart even though the live flag is gone.
-    const unreadRow = activeUnreadCompletion(unread.find((row) => row.sessionId === selected.sessionId), selected, app.detail);
-    if (hostConfirmsCompletion(unreadRow, app.detail)) liveProgress?.viewed(selected.sessionId, unreadRow.turnId);
+    const rawUnread = unread.find((row) => row.sessionId === selected.sessionId);
+    const unreadRow = activeUnreadCompletion(rawUnread, selected, app.detail);
+    const ackTarget = hostConfirmsCompletion(unreadRow, app.detail) ? unreadRow
+      : hostSupersedesCompletion(rawUnread, selected, app.detail) ? rawUnread : null;
+    if (ackTarget) liveProgress?.viewed(selected.sessionId, ackTarget.turnId);
   }
 }
 
-function taskPreviewState(task, completion) {
-  if (completion) activitySource?.noteCardFallback(task.sessionId, completion);
-  const card = activitySource?.card(task.sessionId);
-  const effectiveCompletion = completion ?? card?.fallback ?? null;
+function taskPreviewState(task, completion, { useCardFallback = true } = {}) {
+  if (useCardFallback && completion) activitySource?.noteCardFallback(task.sessionId, completion);
+  const card = useCardFallback ? activitySource?.card(task.sessionId) : null;
+  let effectiveCompletion = completion ?? card?.fallback ?? null;
   // The source forgets a deleted session at its next snapshot; the open card keeps that answer.
   const error = card?.error || (app.detailErrorSessionId === task.sessionId ? app.detailError : task.error) || null;
   const verifiedOffList = !app.sessions.some((row) => row.sessionId === task.sessionId)
     ? activitySource?.verifiedSession(task.sessionId) : null;
+  const hostDetail = app.detail?.sessionId === task.sessionId ? app.detail : card?.detail ?? null;
+  const authoritative = app.sessions.find((row) => row.sessionId === task.sessionId) ?? verifiedOffList;
+  if (useCardFallback && effectiveCompletion && hostSupersedesCompletion(effectiveCompletion, authoritative, hostDetail)) {
+    activitySource?.clearCardFallback?.(task.sessionId);
+    // Keep `completion` on this render only if still unread so `renderCompactView` can mark it viewed once.
+    if (!completion) effectiveCompletion = null;
+  }
   const sessions = verifiedOffList && (!card?.detail || card.detail.status === verifiedOffList.status)
     ? [...app.sessions, verifiedOffList] : app.sessions;
   const descriptor = { sessionId: task.sessionId, row: task.row, waiting: Boolean(task.waiting || card?.loading),
@@ -2542,6 +2558,9 @@ async function openWorkbench(view = 'tasks') {
   if (view !== 'detail') {
     notificationTask = null;
     activitySource?.closeCard();
+    if ((view === 'tasks' || view === 'allTasks') && (!app.workbenchOpen || workbenchView?.view !== view)) {
+      activitySource?.revalidateOffList?.();
+    }
   }
   app.workbenchView = view;
   if (app.mode !== 'window') {

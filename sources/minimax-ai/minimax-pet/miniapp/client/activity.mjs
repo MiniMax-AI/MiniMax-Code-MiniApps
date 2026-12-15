@@ -67,6 +67,9 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
   let causalClock = 0;
   const noteHostUpdatedAtMs = (id, updatedAtMs) => knownHostUpdatedAtMs.set(id, Math.max(knownHostUpdatedAtMs.get(id) ?? 0, updatedAtMs));
   const removedAt = new Map();
+  const latestSuccessRpc = new Map();
+  let rpcSequence = 0;
+  let pendingRevalidate = false;
   let snapshotIds = new Set();
   let verifiedOutside = new Map();
   let cardOwnerGen = 0;
@@ -128,7 +131,7 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
     });
   }
   function clear(availability, error = null) {
-    rows.clear(); activity.clear(); removedAt.clear(); snapshotIds.clear(); verifiedOutside.clear(); detailSequence++; resetCard();
+    rows.clear(); activity.clear(); removedAt.clear(); latestSuccessRpc.clear(); pendingRevalidate = false; snapshotIds.clear(); verifiedOutside.clear(); detailSequence++; resetCard();
     emit({ availability, originSession: null, selectedSessionId: null, detail: null, detailLoading: false, detailError: null, detailErrorSessionId: null, error });
   }
   function fail(error, epoch) {
@@ -139,8 +142,14 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
     clear(isPermissionError(error) ? 'not_permitted' : 'unavailable', codeOf(error));
   }
   function removeRow(id) { rows.delete(id); activity.delete(id); }
+  const OFF_LIST_VERIFY_TTL_MS = 15_000;
+  const OFF_LIST_VERIFY_SKIPS = 2;
+  const isFreshVerified = (id) => {
+    const entry = verifiedOutside.get(id);
+    return Boolean(entry && entry.remainingSkips > 0 && (now() - entry.verifiedAtMs) < OFF_LIST_VERIFY_TTL_MS);
+  };
   function mergeSnapshot(row) {
-    const previous = rows.get(row.sessionId) ?? verifiedOutside.get(row.sessionId);
+    const previous = rows.get(row.sessionId) ?? verifiedOutside.get(row.sessionId)?.row;
     const liveCompleted = row.status === 'idle' && previous?.liveCompleted === true;
     const value = meta(row.sessionId);
     if (previous && (previous.status !== row.status || previous.liveCompleted !== liveCompleted)) value.revision++;
@@ -173,13 +182,17 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
     cardState = { ...cardState, detail: previous, loading: Boolean(showLoading && !previous), reading: true, error: null };
     emit({});
     try {
+      let callSeq = ++rpcSequence;
       let raw = await agent.session(id);
       if (!current(epoch) || ticket !== cardTicket || cardState.sessionId !== id || cardState.ownerGen !== ownerGen) return;
       if (requestClock < (settledClockBySession.get(id) ?? 0)) {
+        callSeq = ++rpcSequence;
         raw = await agent.session(id);
         if (!current(epoch) || ticket !== cardTicket || cardState.sessionId !== id || cardState.ownerGen !== ownerGen) return;
       }
       if (!raw) {
+        cardTicket++;
+        removedAt.set(id, ++sequence);
         verifiedOutside.delete(id);
         cardState = { ...cardState, detail: null, fallback: null, loading: false, reading: false, error: 'session_not_found' };
         onSessionMissing?.(id);
@@ -189,8 +202,9 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
       const row = normalizeSession(raw);
       const detail = normalizeSession(raw, { detail: true });
       if (row.sessionId !== id) throw invalid();
+      latestSuccessRpc.set(id, Math.max(latestSuccessRpc.get(id) ?? 0, callSeq));
       const merged = mergeSnapshot(row);
-      if (!rows.has(id) && !snapshotIds.has(id)) verifiedOutside.set(id, withIdentity(merged));
+      if (!rows.has(id) && !snapshotIds.has(id)) verifiedOutside.set(id, { row: withIdentity(merged), verifiedAtMs: now(), remainingSkips: OFF_LIST_VERIFY_SKIPS });
       cardState = { ...cardState, detail: attachDetailMeta(id, detail), loading: false, reading: false, error: null };
       emit({});
     } catch (error) {
@@ -198,6 +212,8 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
       const code = codeOf(error);
       if (isPermissionError(error) || code === 'runtime_unavailable') { fail(error, epoch); return; }
       if (code === 'session_not_found') {
+        cardTicket++;
+        removedAt.set(id, ++sequence);
         verifiedOutside.delete(id);
         cardState = { ...cardState, detail: null, fallback: null, loading: false, reading: false, error: code };
         onSessionMissing?.(id);
@@ -342,20 +358,22 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
       while (current(epoch) && cursor < ids.length) {
         const id = ids[cursor++];
         const before = eventSequence(id);
+        const callSeq = ++rpcSequence;
         try {
           const raw = await agent.session(id);
           if (!current(epoch)) return;
-          if (!raw) { results.set(id, { row: null, detail: null, missing: true, before }); continue; }
+          if (!raw) { results.set(id, { row: null, detail: null, missing: true, before, callSeq }); continue; }
           const row = normalizeSession(raw);
           if (row.sessionId !== id) throw invalid();
+          latestSuccessRpc.set(id, Math.max(latestSuccessRpc.get(id) ?? 0, callSeq));
           const detail = id === openId ? normalizeSession(raw, { detail: true }) : null;
-          results.set(id, { row, detail, missing: false, before });
+          results.set(id, { row, detail, missing: false, before, callSeq });
         } catch (error) {
           if (!current(epoch)) return;
-          if (codeOf(error) === 'session_not_found') results.set(id, { row: null, detail: null, missing: true, before });
+          if (codeOf(error) === 'session_not_found') results.set(id, { row: null, detail: null, missing: true, before, callSeq });
           else if (softIds.has(id) && !isPermissionError(error) && codeOf(error) !== 'runtime_unavailable') {
             // An isolated failure on a restored off-list record hides only that record, not the healthy snapshot.
-            results.set(id, { row: null, detail: null, missing: false, before });
+            results.set(id, { row: null, detail: null, missing: false, before, callSeq });
           } else throw error;
         }
       }
@@ -390,8 +408,9 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
       }
       const dispatchedCardOwner = cardState.sessionId === openId ? cardState.ownerGen : -1;
       const dispatchedCardTicket = cardTicket;
+      const freshAtDispatch = new Set([...verifiedOutside.keys()].filter(isFreshVerified));
       const monitorOpen = openId && !openId.startsWith('pet:') && !incomingIds.has(openId) && !retainedSet.has(openId) && allowSession(openId) ? [openId] : [];
-      const unverifiedExtra = (extraSessionIds?.() ?? []).filter((id) => idOf(id) && !id.startsWith('pet:') && !incomingIds.has(id) && !retainedSet.has(id) && !verifiedOutside.has(id) && allowSession(id));
+      const unverifiedExtra = (extraSessionIds?.() ?? []).filter((id) => idOf(id) && !id.startsWith('pet:') && !incomingIds.has(id) && !retainedSet.has(id) && !freshAtDispatch.has(id) && allowSession(id));
       const softIds = new Set([...monitorOpen, ...unverifiedExtra]);
       const outsideIds = [...retainedIds, ...softIds];
       const outside = await readOutsideList(outsideIds, epoch, softIds, monitorOpen[0] ?? null);
@@ -402,8 +421,11 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
         && cardState.ownerGen === dispatchedCardOwner && cardTicket === dispatchedCardTicket;
       const next = new Map();
       const nextVerifiedOutside = new Map();
-      for (const [id, cachedRow] of verifiedOutside) {
-        if (!incomingIds.has(id) && !outside.has(id)) nextVerifiedOutside.set(id, cachedRow);
+      for (const [id, entry] of verifiedOutside) {
+        if ((removedAt.get(id) ?? 0) > before) continue;
+        if (!incomingIds.has(id) && !outside.has(id) && freshAtDispatch.has(id)) {
+          nextVerifiedOutside.set(id, { ...entry, remainingSkips: Math.max(0, entry.remainingSkips - 1) });
+        }
       }
       for (const row of incoming) {
         if ((removedAt.get(row.sessionId) ?? 0) > before) continue;
@@ -411,6 +433,7 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
         next.set(row.sessionId, eventSequence(row.sessionId) > before && previous ? { ...row, ...previous } : mergeSnapshot(row));
       }
       for (const [id, checked] of outside) {
+        if ((removedAt.get(id) ?? 0) > before) continue;
         if (eventSequence(id) > checked.before) {
           if (rows.has(id)) next.set(id, rows.get(id));
           if (verifiedOutside.has(id)) nextVerifiedOutside.set(id, verifiedOutside.get(id));
@@ -427,14 +450,19 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
           const merged = mergeSnapshot(checked.row);
           // Only lightweight summary metadata is retained in verifiedOutside; full reply text lives solely
           // on cardState while `id` remains the active open card.
-          nextVerifiedOutside.set(id, withIdentity(merged));
+          nextVerifiedOutside.set(id, { row: withIdentity(merged), verifiedAtMs: now(), remainingSkips: OFF_LIST_VERIFY_SKIPS });
           if (rows.has(id) && activity.get(id)?.retainOutsideList) next.set(id, merged);
           if (checked.detail && cardUnchanged(id)) {
             cardTicket++;
             cardState = { ...cardState, detail: attachDetailMeta(id, checked.detail), loading: false, reading: false, error: null };
           }
         } else if (checked.missing && (rows.has(id) || softIds.has(id))) {
-          if (cardUnchanged(id)) {
+          if ((checked.callSeq ?? 0) < (latestSuccessRpc.get(id) ?? 0)) {
+            if (verifiedOutside.has(id)) nextVerifiedOutside.set(id, verifiedOutside.get(id));
+            continue;
+          }
+          removedAt.set(id, ++sequence);
+          if (id === latestOpenId && cardState.sessionId === id) {
             cardTicket++;
             cardState = { ...cardState, detail: null, fallback: null, loading: false, reading: false, error: 'session_not_found' };
           }
@@ -491,7 +519,13 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
       // A synchronously failing observer must not be followed by a reviving snapshot.
       if (!observer) return;
       await readSnapshot(epoch);
-    })().finally(() => { if (inFlight === operation) inFlight = null; });
+    })().finally(() => {
+      if (inFlight === operation) inFlight = null;
+      if (pendingRevalidate && !disposed && state.availability === 'ready' && !inFlight) {
+        pendingRevalidate = false;
+        void refresh();
+      }
+    });
     inFlight = operation;
     return operation.promise;
   }
@@ -515,8 +549,15 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
     sequence: () => sequence,
     settledClock: (id) => settledClockBySession.get(id) ?? 0,
     activityClock: (id) => activityClockBySession.get(id) ?? 0,
-    verifiedSession: (id) => rows.has(id) ? withIdentity(rows.get(id)) : verifiedOutside.get(id) ?? null,
+    verifiedSession: (id) => rows.has(id) ? withIdentity(rows.get(id)) : verifiedOutside.get(id)?.row ?? null,
     isVerifiedSession: (id) => rows.has(id) || snapshotIds.has(id) || verifiedOutside.has(id),
+    revalidateOffList() {
+      if (disposed) return;
+      for (const [id, entry] of verifiedOutside) verifiedOutside.set(id, { ...entry, remainingSkips: 0 });
+      if (state.availability !== 'ready') return;
+      if (inFlight?.epoch === generation) { pendingRevalidate = true; return; }
+      void refresh();
+    },
     card: (id) => cardState.sessionId === id ? cardState : null,
     openCard(id, { showLoading = true, fallback = null } = {}) {
       if (disposed) return Promise.resolve();
@@ -536,6 +577,9 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
       if (!cardState.fallback || cardState.fallback.turnId !== completion.turnId || completion.text.length > cardState.fallback.text.length) {
         cardState = { ...cardState, fallback: completion };
       }
+    },
+    clearCardFallback(id) {
+      if (!disposed && cardState.sessionId === id && cardState.fallback) cardState = { ...cardState, fallback: null };
     },
     readCard: (id, options) => readCard(id, options),
     closeCard() { if (!disposed && cardState.sessionId) { resetCard(); emit({}); } },
@@ -569,6 +613,6 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
         if (reread) void readDetail();
       }
     },
-    dispose() { if (disposed) return; disposed = true; advanceGeneration(); detailSequence++; resetCard(); clearInterval(timer); cancelObserver(); rows.clear(); activity.clear(); removedAt.clear(); snapshotIds.clear(); verifiedOutside.clear(); knownHostUpdatedAtMs.clear(); preTurnHostUpdatedAtMs.clear(); settledClockBySession.clear(); activityClockBySession.clear(); },
+    dispose() { if (disposed) return; disposed = true; pendingRevalidate = false; advanceGeneration(); detailSequence++; resetCard(); clearInterval(timer); cancelObserver(); rows.clear(); activity.clear(); removedAt.clear(); latestSuccessRpc.clear(); snapshotIds.clear(); verifiedOutside.clear(); knownHostUpdatedAtMs.clear(); preTurnHostUpdatedAtMs.clear(); settledClockBySession.clear(); activityClockBySession.clear(); },
   };
 }
