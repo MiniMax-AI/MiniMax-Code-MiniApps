@@ -215,4 +215,14 @@ domTest('deliver-assets after a single newline still renders cards; quoted in co
   const indented = count(`正文\n\n    ${block.replaceAll('\n', '\n    ')}`);
   assert.equal(indented.querySelectorAll('.md-delivery-file').length, 0, 'an indented code block stays code');
   assert.match(indented.querySelector('pre code')?.textContent ?? '', /<deliver-assets>/u);
+  const quotedFence = count(`> ~~~xml\n> ${oneLine}\n> ~~~`);
+  assert.equal(quotedFence.querySelectorAll('.md-delivery-file').length, 0, 'a blockquoted fence stays code');
+  assert.match(quotedFence.querySelector('blockquote pre code')?.textContent ?? '', /<deliver-assets>/u);
+  const escaped = count(`正文 \\${oneLine}`);
+  assert.equal(escaped.querySelectorAll('.md-delivery-file').length, 0, 'an escaped tag stays literal text');
+  assert.equal(escaped.textContent.includes('<deliver-assets>'), true);
+  const inQuote = count(`> 引用正文\n> <deliver-assets>\n> <media type="file" src="out/q.md" />\n> </deliver-assets>`);
+  assert.equal(inQuote.querySelectorAll('blockquote .md-delivery-file').length, 1, 'a real block in a quote renders inside it');
+  const inList = count(`- 列表项\n  <deliver-assets>\n  <media type="file" src="out/l.md" />\n  </deliver-assets>`);
+  assert.equal(inList.querySelectorAll('li .md-delivery-file').length, 1, 'a real block in a list item renders inside it');
 });

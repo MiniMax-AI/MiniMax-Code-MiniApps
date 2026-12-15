@@ -18,11 +18,13 @@ export function createCompletionInbox({ onChange } = {}) {
   const latest = new Map();
   const unread = () => [...latest.values()].filter((row) => !row.viewed);
   return {
-    complete(row, { viewed = false } = {}) {
+    complete(row, { viewed = false, upgrade = false } = {}) {
       const record = completionRecord({ ...row, viewed });
       if (!record) return;
       const current = latest.get(record.sessionId);
-      if (current && (current.turnId === record.turnId || current.updatedAtMs > record.updatedAtMs)) return;
+      if (current && (current.turnId === record.turnId
+        ? (!upgrade || current.viewed || !record.text)
+        : current.updatedAtMs > record.updatedAtMs)) return;
       latest.set(record.sessionId, record);
       onChange?.({ action: 'complete', row: record });
     },

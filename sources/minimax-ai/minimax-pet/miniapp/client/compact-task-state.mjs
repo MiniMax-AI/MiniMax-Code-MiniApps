@@ -121,13 +121,11 @@ export function buildTaskPreviewState({ task, completion, sessions, availability
   const afterTs = Number.isSafeInteger(saved?.afterHostUpdatedAtMs) ? saved.afterHostUpdatedAtMs : null;
   const hostFresh = Boolean(hostDetail) && !earlierRead && turnMatches && Number.isFinite(hostTs) && hostTs >= minHostTs;
   const host = !hostFresh ? null : saved ? (hostConfirmsCompletion(saved, hostDetail) ? hostDetail : null)
-    : hostStatus !== 'running' && !(running && progress) ? hostDetail : null;
+    : !running && hostStatus !== 'running' ? hostDetail : null;
   const hostCurrent = Boolean(host) && hostStatus === 'idle';
   const fullReply = Boolean(host?.lastAssistantText) && (session?.status ?? 'idle') === 'idle' && hostCurrent;
-  // An untruncated cached reply is already the whole reply of its turn; a cut one, even a clipped
-  // interior of a long stream, grows to the confirming Host reply.
-  const reply = saved?.text ? (saved.truncated && fullReply && host.lastAssistantText.length > saved.text.length ? host.lastAssistantText : saved.text)
-    : fullReply ? host.lastAssistantText : progress?.text || host?.lastAssistantText || '';
+  // Once a fresh idle Host read confirms the turn, its full reply always replaces any 6000-char cache preview.
+  const reply = fullReply ? host.lastAssistantText : saved?.text || progress?.text || host?.lastAssistantText || '';
   const loading = Boolean(task.waiting || selectedSessionId === id && detailLoading);
   const hostError = errorText(host);
   const status = !saved && (host?.status === 'error' || session?.status === 'error') ? 'error' : session?.status;

@@ -87,7 +87,26 @@ test('serialized patches keep independent changes and produce valid final JSON',
   const store = createPreferenceStore({ dataDir });
   await Promise.all([store.patch({ petId: 'pet-a' }), store.patch({ scale: 0.5 }), store.patch({ autoCycle: true }), store.patch({ petId: 'pet-b' })]);
   assert.deepEqual((await store.get()).preferences, { ...DEFAULT_PREFERENCES, petId: 'pet-b', scale: 0.5, autoCycle: true });
-  assert.deepEqual(JSON.parse(await fs.readFile(join(dataDir, 'preferences.json'), 'utf8')).preferences, (await store.get()).preferences);
+  const disk = JSON.parse(await fs.readFile(join(dataDir, 'preferences.json'), 'utf8'));
+  assert.deepEqual({ ...disk.preferences, quotaEnabled: disk.quotaEnabled }, (await store.get()).preferences);
+});
+
+test('persisted preferences keep body.preferences strictly within the 0.9.1 v1 schema for rollback safety', async (t) => {
+  const v091Keys = ['autoCycle', 'language', 'noticeTimeout', 'petId', 'scale', 'windowPosition'];
+  const dataDir = await directory(t);
+  const target = join(dataDir, 'preferences.json');
+  const store = createPreferenceStore({ dataDir });
+  await store.patch({ petId: 'pet-a', scale: 0.5 });
+  const initialDisk = JSON.parse(await fs.readFile(target, 'utf8'));
+  assert.deepEqual(Object.keys(initialDisk.preferences).sort(), v091Keys);
+  assert.equal(initialDisk.quotaEnabled, false);
+  await store.patch({ quotaEnabled: true });
+  const enabledDisk = JSON.parse(await fs.readFile(target, 'utf8'));
+  assert.deepEqual(Object.keys(enabledDisk.preferences).sort(), v091Keys);
+  assert.equal(enabledDisk.quotaEnabled, true);
+  assert.equal((await createPreferenceStore({ dataDir }).get()).preferences.quotaEnabled, true);
+  await fs.writeFile(target, JSON.stringify({ ...enabledDisk, quotaEnabled: 'yes' }));
+  await assert.rejects(createPreferenceStore({ dataDir }).get(), (error) => error instanceof PreferenceError && error.code === 'preferences_unreadable');
 });
 
 test('window position persists with bounded integer coordinates; invalid patches cannot change it', async (t) => {

@@ -115,7 +115,7 @@ export async function start(context) {
         throw new HttpError(403, 'origin_not_allowed', 'cross-origin access not allowed');
       }
       await requireDataAccess('quotaEnabled');
-      quota ??= createMiniMaxQuota();
+      quota ??= createMiniMaxQuota({ dataDir: context.dataDir });
       return sendJson(response, 200, await quota.get());
     }
     if (path === '/api/preferences') {

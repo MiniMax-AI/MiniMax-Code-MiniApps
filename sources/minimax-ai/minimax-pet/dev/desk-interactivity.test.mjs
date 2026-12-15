@@ -278,3 +278,19 @@ test('non-Windows drag uses confirmed Host geometry and sends no native commands
   assert.deepEqual(h.commands, []);
   assert.deepEqual(h.errors, []);
 });
+
+test('releasing a non-Windows drag while win.update is still in flight flushes the final position', async () => {
+  const h = dragHarness({ windows: false, nativeStarted: false });
+  h.move(35, 18);
+  h.move(60, 25);
+  h.release(60, 25);
+  assert.deepEqual(h.moves, [{ x: -30, y: 196, width: 400, height: 578 }]);
+  await h.app.dragMove;
+  await settle();
+  await h.app.dragMove;
+  assert.deepEqual(h.moves, [
+    { x: -30, y: 196, width: 400, height: 578 },
+    { x: -5, y: 203, width: 400, height: 578 },
+  ]);
+  assert.deepEqual(h.app.winPos, { x: -5, y: 203 });
+});

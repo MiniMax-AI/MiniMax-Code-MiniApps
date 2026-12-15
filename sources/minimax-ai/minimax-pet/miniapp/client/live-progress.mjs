@@ -11,7 +11,7 @@ function toolLabel(event) {
   return commandTool.test(event.name) ? t(`live.command.${action}`) : t(`live.tool.${action}`, { name: event.name });
 }
 
-export function createLiveProgress({ button, onChange, isVisibleSession }) {
+export function createLiveProgress({ button, onChange, onRestored, isVisibleSession }) {
   const badge = button.querySelector('.desk-bell-badge');
   const conversations = new Map();
   let writes = Promise.resolve();
@@ -74,7 +74,19 @@ export function createLiveProgress({ button, onChange, isVisibleSession }) {
       progress.steps.push({ type: event.type, name, ok: event.ok === true });
       if (progress.steps.length > 6) progress.steps.shift();
     } else if (event.type === 'turn.finished') {
-      if (textOf(event.text)) { progress.committed = event.text.slice(-MAX_TEXT); progress.delta = ''; progress.clipped = event.text.length > MAX_TEXT; }
+      if (event.status && event.status !== 'finished') {
+        conversations.delete(event.sessionId);
+      } else if (textOf(event.text)) {
+        progress.committed = event.text.slice(-MAX_TEXT);
+        progress.delta = '';
+        progress.clipped = event.text.length > MAX_TEXT;
+        const existing = inbox.rows.find((row) => row.sessionId === event.sessionId && row.turnId === event.turnId);
+        if (existing) {
+          inbox.complete({ ...existing, title: event.title || existing.title, text: event.text,
+            truncated: event.text.length > 6000, exactPrefix: true, updatedAtMs: Math.max(existing.updatedAtMs, Date.now()) }, { upgrade: true });
+          conversations.delete(event.sessionId);
+        }
+      }
     }
     if (timer === null) timer = setTimeout(() => { timer = null; if (!disposed) onChange?.(); }, 85);
   }
@@ -84,7 +96,11 @@ export function createLiveProgress({ button, onChange, isVisibleSession }) {
       const response = await fetch('/api/completions', { cache: 'no-store' });
       if (!response.ok) return;
       const { records } = await response.json();
-      if (!disposed && Array.isArray(records)) { inbox.restore(records); schedule(); }
+      if (!disposed && Array.isArray(records)) {
+        inbox.restore(records);
+        if (inbox.rows.length) onRestored?.();
+        schedule();
+      }
     } catch { /* The in-memory inbox can still receive new completions. */ }
   }
 
@@ -92,6 +108,7 @@ export function createLiveProgress({ button, onChange, isVisibleSession }) {
   return {
     receive, refresh,
     get unread() { return unread(); },
+    get unviewedSessionIds() { return inbox.rows.map((row) => row.sessionId); },
     progress(sessionId) {
       const progress = conversations.get(sessionId);
       return progress && { turnId: progress.turnId, text: joinText(progress.committed, progress.delta), steps: progress.steps.map(toolLabel) };
@@ -101,9 +118,11 @@ export function createLiveProgress({ button, onChange, isVisibleSession }) {
       const fromEvent = typeof row.text === 'string' && row.text.length > 0;
       const text = fromEvent ? row.text : progress ? joinText(progress.committed, progress.delta) : '';
       // The final event text, or one unclipped streamed message, is the start of the Host's last reply;
-      // several messages or a clipped tail are not, and only a newer Host read may confirm them.
+      // streamed progress without a final event text is only a prefix until the Host confirms the full reply.
       const exactPrefix = row.exactPrefix === true || fromEvent || Boolean(progress && !progress.clipped && progress.commitCount <= 1 && text);
-      inbox.complete({ ...row, text, truncated: row.truncated === true || text.length > 6000, exactPrefix }, { viewed });
+      const truncated = row.truncated === true || text.length > 6000 || (!fromEvent && Boolean(text));
+      inbox.complete({ ...row, text, truncated, exactPrefix }, { viewed });
+      if (progress && (!row.turnId || !progress.turnId || progress.turnId === row.turnId)) conversations.delete(row.sessionId);
       schedule();
     },
     viewed(sessionId, turnId) { if (inbox.view(sessionId, turnId)) schedule(); },

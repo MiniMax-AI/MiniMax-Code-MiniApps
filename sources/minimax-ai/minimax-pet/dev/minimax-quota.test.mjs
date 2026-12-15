@@ -144,3 +144,46 @@ test('a get for another account never joins the request still in flight for the 
     assert.deepEqual([(await cn).tier, (await en).tier], ['cn-token', 'en-token']);
   } finally { quota.dispose(); }
 });
+
+test('prefers a non-video model entry when general is absent', () => {
+  const windows = quotaWindows({ model_remains: [
+    { model_name: 'MiniMax-Hailuo-Video', current_interval_remaining_percent: 80 },
+    { model_name: 'MiniMax-M2.7', current_interval_remaining_percent: 75, current_weekly_remaining_percent: 45 },
+  ] });
+  assert.deepEqual(windows.map(({ id, remaining }) => [id, remaining]), [['interval', 75], ['weekly', 45]]);
+});
+
+test('binds to the owning Host dataDir before env fallbacks and skips logged-out auth-state profiles', async (t) => {
+  const other = await account(t, [['auth/prod/cn/mcode-public/auth.json', profile('other-host-token')]]);
+  const previous = process.env.MINIS_MAX_DATA_DIR;
+  process.env.MINIS_MAX_DATA_DIR = other;
+  t.after(() => { if (previous === undefined) delete process.env.MINIS_MAX_DATA_DIR; else process.env.MINIS_MAX_DATA_DIR = previous; });
+
+  const unauthHost = await account(t, [
+    ['auth/prod/cn/mcode-public/auth.json', profile('logged-out-token')],
+    ['auth/prod/cn/mcode-public/auth-state.json', { status: 'logout_pending', region: 'cn' }],
+  ]);
+  const pluginDataDir = join(unauthHost, 'v2', 'plugin-data', 'liveboards', 'minimax-pet');
+  await mkdir(pluginDataDir, { recursive: true });
+  const signedOutQuota = createMiniMaxQuota({ dataDir: pluginDataDir, fetch: async () => assert.fail('must not query logged-out or other-host token') });
+  try {
+    assert.equal((await signedOutQuota.get()).status, 'signedOut');
+  } finally { signedOutQuota.dispose(); }
+
+  const activeHost = await account(t, [
+    ['auth/prod/cn/mcode-public/auth.json', profile('stale-logout-token'), new Date()],
+    ['auth/prod/cn/mcode-public/auth-state.json', { status: 'expired', region: 'cn' }],
+    ['auth/prod/en/mcode-public/auth.json', profile('own-en-token'), new Date(Date.now() - 30_000)],
+    ['auth/prod/en/mcode-public/auth-state.json', { status: 'authenticated', region: 'en' }],
+  ]);
+  const ownPluginDir = join(activeHost, 'v2', 'plugin-data', 'liveboards', 'minimax-pet');
+  const calls = [];
+  const ownQuota = createMiniMaxQuota({ dataDir: ownPluginDir, fetch: async (url, options) => {
+    calls.push([url.origin, options.headers.Authorization]);
+    return { ok: true, json: async () => calls.length === 1 ? { op_group_id: 'g' } : { model_remains: [model] } };
+  } });
+  try {
+    assert.equal((await ownQuota.get()).status, 'ok');
+    assert.deepEqual(calls[0], ['https://agent.minimax.io', 'Bearer own-en-token']);
+  } finally { ownQuota.dispose(); }
+});

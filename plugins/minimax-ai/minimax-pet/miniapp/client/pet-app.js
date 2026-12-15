@@ -386,6 +386,7 @@ async function initActivitySource() {
   disposers.push(() => askObserver.dispose());
   activitySource = createActivitySource({
     agent,
+    extraSessionIds: () => liveProgress?.unviewedSessionIds ?? [],
     onSettled: (event) => recordSettledTurn(event),
     onSessionMissing: forgetMissingSession,
     pollingEnabled: !document.hidden,
@@ -396,8 +397,8 @@ async function initActivitySource() {
         selectedSessionId: snapshot.selectedSessionId, detail: snapshot.detail,
         detailLoading: snapshot.detailLoading, detailError: snapshot.detailError, detailErrorSessionId: snapshot.detailErrorSessionId,
       });
-      if (snapshot.availability === 'not_permitted') {
-        notificationTask = null;
+      if (snapshot.availability !== 'ready') {
+        if (snapshot.availability === 'not_permitted') notificationTask = null;
         liveProgress?.clear();
       }
       syncAskWatches();
@@ -1109,10 +1110,11 @@ function onSpritePointerDown(e) {
 }
 
 // Moves the window through the Host by a window-relative pointer offset, one confirmed step at a time.
-function moveHostWindow(dx, dy) {
+function moveHostWindow(dx, dy, absoluteTarget = null) {
   if (!app.winPos || typeof win?.update !== 'function' || app.dragMove) return false;
   const origin = app.winPos;
-  const x = Math.round(origin.x + dx), y = Math.round(origin.y + dy);
+  const x = absoluteTarget ? Math.round(absoluteTarget.x) : Math.round(origin.x + dx);
+  const y = absoluteTarget ? Math.round(absoluteTarget.y) : Math.round(origin.y + dy);
   if (x === origin.x && y === origin.y) return false;
   // Wait for the Host's new bounds before using another window-relative pointer sample.
   const modeToken = app.positionRestoreToken;
@@ -1121,7 +1123,14 @@ function moveHostWindow(dx, dy) {
       if (!disposed && app.mode === 'window' && modeToken === app.positionRestoreToken) onWindowState(state);
     }).catch((error) => {
       if (errCode(error) !== 'not_permitted') console.warn('[pet] drag_move_failed:', errCode(error));
-    }).finally(() => { app.dragMove = null; });
+    }).finally(() => {
+      app.dragMove = null;
+      const release = app.pendingReleasePos;
+      app.pendingReleasePos = null;
+      if (release && !app.drag && !disposed && app.mode === 'window' && modeToken === app.positionRestoreToken) {
+        moveHostWindow(0, 0, release);
+      }
+    });
   return true;
 }
 
@@ -1188,7 +1197,11 @@ function finishDrag(e, cancelled) {
   if (!d || e.pointerId !== d.pointerId) return;
   clearTimeout(d.holdTimer);
   if (cancelled && d.active && WINDOWS_DESKTOP && !d.hostDrag) void requestDesktopDrag('stop');
-  if (!cancelled && d.active) onSpritePointerMove(e);
+  if (!cancelled && d.active) {
+    if ((!WINDOWS_DESKTOP || d.hostDrag) && app.dragMove && app.winPos) {
+      app.pendingReleasePos = { x: Math.round(app.winPos.x + (e.clientX - d.grabX)), y: Math.round(app.winPos.y + (e.clientY - d.grabY)) };
+    } else onSpritePointerMove(e);
+  }
   app.drag = null;
   try {
     if (els.sprite.hasPointerCapture(e.pointerId)) els.sprite.releasePointerCapture(e.pointerId);
@@ -1211,6 +1224,7 @@ function finishDrag(e, cancelled) {
 }
 
 function cancelDrag() {
+  app.pendingReleasePos = null;
   if (!app.drag && !app.dragging) return undefined;
   clearTimeout(app.drag?.holdTimer);
   const stopped = app.drag?.active && WINDOWS_DESKTOP && !app.drag.hostDrag ? requestDesktopDrag('stop') : app.dragMove;
@@ -2351,7 +2365,8 @@ function initWorkbench() {
   // Persisted completions outside the latest 50 chats stay visible while the Host grants the read;
   // a newer turn of the same chat, a muted chat or any unverified connection hides them like the bell list.
   liveProgress = createLiveProgress({ button: els.quickBell,
-    isVisibleSession: (id, row) => app.availability === 'ready' && !reminders.getState().mutedIds.includes(id) && Boolean(activeUnreadCompletion(row ?? { sessionId: id }, app.sessions.find((s) => s.sessionId === id))),
+    onRestored: () => { if (app.availability === 'ready') void activitySource?.refresh(); },
+    isVisibleSession: (id, row) => app.availability === 'ready' && !reminders.getState().mutedIds.includes(id) && (id.startsWith('pet:') || !activitySource || activitySource.isVerifiedSession(id)) && Boolean(activeUnreadCompletion(row ?? { sessionId: id }, app.sessions.find((s) => s.sessionId === id))),
     onChange: () => {
       syncQuickbar();
       if (app.mode === 'window' && !document.hidden) {
@@ -2398,12 +2413,14 @@ function renderCompactView() {
   const ready = app.availability === 'ready';
   const catalog = deriveSessionProjects(ready ? app.sessions : [], { fallbackDefault: ready });
   const chatSessions = app.sessions.map((row) => ({ ...row, projectId: catalog.bySession.get(row.sessionId) }));
+  const selectedState = app.selectedSessionId
+    ? taskPreviewState({ sessionId: app.selectedSessionId, row: selected }, unread.find((row) => row.sessionId === app.selectedSessionId))
+    : { availability: app.availability, selectedSessionId: null, session: null, detail: null, detailLoading: app.detailLoading, detailError: app.detailError };
   workbenchView?.update({ reminders: { ...notice, items: recent }, allSessions,
     chatSessions, projects: catalog.projects,
     originId: app.originSession?.sessionId,
     notificationSelection: detailState,
-    taskSelection: { availability: app.availability,
-      selectedSessionId: app.selectedSessionId, session: selected, detail: app.detail, detailLoading: app.detailLoading, detailError: app.detailError } });
+    taskSelection: selectedState });
   if (detailState?.readable && workbenchView.viewing(task.sessionId)) {
     // Only the completion of the turn on screen is read; a stale one never marks a newer turn.
     const hostDetail = app.detail?.sessionId === task.sessionId ? app.detail : task.detail;
@@ -2452,21 +2469,27 @@ function openTaskPreview(sessionId) {
       task.waiting = !cached;
       // A read that a finish overtook may predate it; read once more instead of keeping it.
       const requestClock = activitySource?.clock() ?? 0;
+      const expectedTurnId = completion?.turnId;
       void callBridge(() => agent.session(sessionId)).then((first) => (activitySource?.settledClock(sessionId) ?? 0) > requestClock
         ? callBridge(() => agent.session(sessionId)) : first).then((raw) => {
         // Validate like a listed read, so the card trusts the same narrow shape.
         if (!raw) {
           task.error = 'session_not_found';
-          forgetMissingSession(sessionId);
+          if ((activitySource?.settledClock(sessionId) ?? 0) <= requestClock) forgetMissingSession(sessionId, expectedTurnId);
         } else try { task.detail = normalizeSession(raw, { detail: true }); } catch (error) { task.error = failureOf(error); }
       }, (error) => {
         task.error = failureOf(error);
-        if (task.error === 'session_not_found') forgetMissingSession(sessionId);
-        if (!isPermissionError(error)) return;
-        // A revoked read hides every cached reply at once, before any pending refresh answers.
-        notificationTask = null;
-        liveProgress?.clear();
-        activitySource?.revoke(error);
+        if (task.error === 'session_not_found') {
+          if ((activitySource?.settledClock(sessionId) ?? 0) <= requestClock) forgetMissingSession(sessionId, expectedTurnId);
+        }
+        if (isPermissionError(error)) {
+          // A revoked read hides every cached reply at once, before any pending refresh answers.
+          notificationTask = null;
+          liveProgress?.clear();
+          activitySource?.revoke(error);
+        } else if (task.error === 'runtime_unavailable') {
+          activitySource?.revoke(error);
+        }
       })
         .finally(() => { task.waiting = false; if (notificationTask === task && app.workbenchOpen) renderCompactView(); });
     }
@@ -2478,10 +2501,18 @@ function openTaskPreview(sessionId) {
 const failureOf = (error) => String(errCode(error)).toLowerCase();
 
 // A session the Host no longer has leaves the bell: its unread completion is read and its reminder
-// dismissed. An open card keeps its own session_not_found answer.
-function forgetMissingSession(sessionId) {
+// dismissed, and any open card for that turn stops showing the deleted cached text.
+function forgetMissingSession(sessionId, turnId) {
   reminders.dismiss(sessionId);
-  liveProgress?.viewed(sessionId);
+  if (turnId !== undefined) liveProgress?.viewed(sessionId, turnId);
+  else liveProgress?.viewed(sessionId);
+  if (notificationTask?.sessionId === sessionId && (!turnId || !notificationTask.completion || notificationTask.completion.turnId === turnId)) {
+    notificationTask.completion = null;
+    notificationTask.detail = null;
+    notificationTask.waiting = false;
+    notificationTask.error = 'session_not_found';
+    if (app.workbenchOpen) renderCompactView();
+  }
 }
 
 // The compact chat's new-conversation target; with no history the default workspace stays offered.

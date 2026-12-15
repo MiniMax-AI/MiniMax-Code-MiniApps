@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { access, readFile, readdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join, relative, sep } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 
 // The account endpoints MiniMax Code's subscription quota uses, by the region of the signed-in account.
 const ENDPOINTS = {
@@ -40,6 +40,8 @@ async function findAuth(root) {
         const profile = await readJson(path);
         const segments = relative(authRoot, dir).split(sep);
         const state = await readJson(join(dir, 'auth-state.json')).catch(() => null);
+        // Skip profiles that oauth-core marked as logged out, expired, or unauthenticated.
+        if (typeof state?.status === 'string' && !['authenticated', 'refreshing'].includes(state.status)) continue;
         const { mtimeMs } = await stat(path);
         for (const item of Object.values(profile.records ?? {})) {
           const token = tokenText(item?.accessToken);
@@ -57,11 +59,26 @@ async function findAuth(root) {
   return best ? { token: best.token, region: best.region } : { token: '', region: 'cn' };
 }
 
-async function readAccountToken() {
+function ancestorRoots(dataDir) {
+  if (!dataDir) return [];
+  const out = [];
+  let cursor = resolve(dataDir);
+  for (let depth = 0; depth < 6; depth++) {
+    out.push(cursor);
+    const parent = dirname(cursor);
+    if (parent === cursor) break;
+    cursor = parent;
+  }
+  return out;
+}
+
+async function readAccountToken(dataDir) {
   const homeData = join(homedir(), '.minimax');
-  const roots = [process.env.MINIS_MAX_DATA_DIR, process.env.MAVIS_DATA_DIR, process.env.MINIMAX_DATA_DIR, process.env.DATA_DIR, homeData];
+  const roots = [...ancestorRoots(dataDir), process.env.MINIS_MAX_DATA_DIR, process.env.MAVIS_DATA_DIR, process.env.MINIMAX_DATA_DIR, process.env.DATA_DIR, homeData];
+  const seen = new Set();
   for (const root of roots) {
-    if (!root) continue;
+    if (!root || seen.has(root)) continue;
+    seen.add(root);
     if (root !== homeData && !await access(join(root, 'v2', 'sqlite')).then(() => true, () => false)) continue;
     return findAuth(root);
   }
@@ -74,7 +91,9 @@ const percentValue = (value) => typeof value === 'string' ? number(value.replace
 export function quotaWindows(payload) {
   const models = payload?.data?.model_remains ?? payload?.model_remains;
   if (!Array.isArray(models)) return [];
-  const source = models.find((model) => model?.model_name === 'general') ?? models.find((model) => tokenText(model?.model_name));
+  const source = models.find((model) => model?.model_name === 'general')
+    ?? models.find((model) => tokenText(model?.model_name) && !/video/iu.test(model.model_name))
+    ?? models.find((model) => tokenText(model?.model_name));
   if (!source) return [];
   return [['interval', 'remains_time'], ['weekly', 'weekly_remains_time']].flatMap(([id, resetKey]) => {
     const prefix = `current_${id}`;
@@ -96,7 +115,7 @@ export function quotaWindows(payload) {
   });
 }
 
-export function createMiniMaxQuota({ fetch: request = globalThis.fetch, readToken = readAccountToken } = {}) {
+export function createMiniMaxQuota({ dataDir, fetch: request = globalThis.fetch, readToken = () => readAccountToken(dataDir) } = {}) {
   let cache;
   const controller = new AbortController();
   async function fetchQuota({ token, region }) {

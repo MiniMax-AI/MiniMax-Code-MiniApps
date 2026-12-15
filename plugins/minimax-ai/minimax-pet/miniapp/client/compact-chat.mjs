@@ -112,7 +112,7 @@ export function createCompactChat({ document: doc, onSelect, onOpen, onAppend, o
 
   function paint() {
     if (!visible || disposed) return;
-    const { sessions = [], projects = [], availability, loading, error, originId } = current;
+    const { sessions = [], projects = [], availability, loading, error, originId, steps = [] } = current;
     const ready = availability === 'ready';
     paintProjectPicker(projects);
     const project = projectId();
@@ -153,8 +153,11 @@ export function createCompactChat({ document: doc, onSelect, onOpen, onAppend, o
     if (replyId !== id) { replyId = id; preview.scrollTop = 0; }
     renderMarkdown(preview, text || '', { sessionId: ready ? id : undefined,
       onOpenSession: ready && id && callbacks.open ? () => perform(callbacks.open, id) : undefined });
+    const runningHint = session?.needsAnswer ? t('status.needsAnswer')
+      : session?.status === 'running' ? (steps.at(-1) || t('status.running')) : '';
     const hint = notice?.text || (!ready ? t(availability === 'connecting' ? 'availability.connectingShort' : 'chat.hostUnavailable')
       : error ? t('desk.replyFailed', { code: error })
+      : runningHint && !text ? runningHint
       : loading && !text ? t('desk.loading')
       : id && !text ? t('desk.replyEmpty') : '');
     status.textContent = hint;
@@ -274,7 +277,7 @@ export function createCompactChat({ document: doc, onSelect, onOpen, onAppend, o
 
   return {
     root,
-    viewing(id) { return visible && !composing && !pickerOpen && current.id === id && !preview.hidden; },
+    viewing(id) { return visible && !composing && !pickerOpen && current.id === id && current.session?.status !== 'running' && !preview.hidden; },
     suspend() { visible = false; pickerOpen = false; },
     setVisible(value) {
       const entering = value && !visible;

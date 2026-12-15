@@ -318,18 +318,24 @@ ${panelRead}
       visible: ${visibleRule}, task: () => notificationTask };`, context);
   const { api } = context;
   const bell = doc.getElementById('bell');
-  const progress = createLiveProgress({ button: bell, isVisibleSession: (id, row) => api.visible(id, row) });
+  const progress = createLiveProgress({ button: bell, isVisibleSession: (id, row) => api.visible(id, row),
+    onRestored: () => { if (app.availability === 'ready') void context.activitySource?.refresh(); } });
   context.liveProgress = progress;
-  context.workbenchView = createCompactPetView({ container: doc.getElementById('compact'), onClose() {} });
+  context.workbenchView = createCompactPetView({ container: doc.getElementById('compact'), onClose() {},
+    onSelectChat: (sessionId) => context.activitySource?.selectSession(sessionId) });
   context.openWorkbench = async (view) => { context.workbenchView.open(view); api.renderCompactView(); };
   context.activitySource = createActivitySource({ agent, pollIntervalMs: 0, now: () => 2000, makeRequestId: () => `observer-${++serial}`,
+    extraSessionIds: () => progress.unviewedSessionIds ?? [],
     onSettled: (event) => api.recordSettledTurn(event),
     onSessionMissing: (id) => api.forgetMissingSession(id),
     onChange(snapshot) {
       Object.assign(app, { availability: snapshot.availability, sessionsError: snapshot.error, sessions: snapshot.sessions,
         selectedSessionId: snapshot.selectedSessionId, detail: snapshot.detail, detailLoading: snapshot.detailLoading, detailError: snapshot.detailError,
         detailErrorSessionId: snapshot.detailErrorSessionId });
-      if (snapshot.availability === 'not_permitted') { context.notificationTask = null; progress.clear(); }
+      if (snapshot.availability !== 'ready') {
+        if (snapshot.availability === 'not_permitted') context.notificationTask = null;
+        progress.clear();
+      }
     } });
   t.after(() => {
     context.activitySource.dispose(); progress.dispose(); context.workbenchView.dispose();
@@ -338,11 +344,13 @@ ${panelRead}
   await flush();
   await context.activitySource.start(); await flush();
   const show = () => { api.renderCompactView(); progress.update(false, true); };
-  return { app, api, context, progress, posts, dismissed, streams, bell, show, muted,
+  return { app, api, context, progress, posts, dismissed, streams, bell, show, muted, doc,
     setList: (next) => { list = next; },
     emit: (event) => streams.at(-1).options.onEvent(event),
     viewed: async () => { await flush(); return posts.filter((change) => change.action === 'view'); },
     text: () => doc.querySelector('.compact-detail-reply').textContent,
+    chatText: () => doc.querySelector('.compact-chat .chat-preview').hidden ? '' : doc.querySelector('.compact-chat .chat-preview').textContent,
+    chatHint: () => doc.querySelector('.compact-chat .chat-content .chat-status').textContent,
     status: () => doc.querySelector('.compact-detail-status').dataset.status,
     steps: () => [...doc.querySelectorAll('.compact-detail-steps li')].map((node) => node.textContent) };
 }
@@ -370,8 +378,11 @@ domTest('C2/C4: a running task shows only its own progress and is read once that
 
 domTest('C1: an off-list permission denial hides the cached reply and never marks it read', async (t) => {
   const denied = { code: 'PERMISSION_DENIED', message: 'permission_denied' };
-  const h = await wiring(t, { records: [record('x', 'turn-A', 'cached reply')], session: async () => { throw denied; } });
+  let revoked = false;
+  const h = await wiring(t, { records: [record('x', 'turn-A', 'cached reply')],
+    session: async (id) => { if (revoked) throw denied; return listed(id); } });
   assert.equal(h.progress.unread.length, 1);
+  revoked = true;
   h.setList(async () => { throw denied; });
   h.api.openTaskPreview('x'); await flush(); h.show();
   assert.equal(h.api.task(), null);
@@ -414,8 +425,12 @@ domTest('I1: a later aborted or failed turn drops the unread badge with the bell
 });
 
 domTest('C3: an off-list Host error read replaces the cached completion on screen', async (t) => {
+  let failed = false;
   const h = await wiring(t, { records: [record('x', 'turn-A', 'Reply A')],
-    session: async (id) => ({ sessionId: id, status: 'error', error: { message: 'new error' }, updatedAtMs: 999, lastAssistantText: 'Reply A' }) });
+    session: async (id) => failed
+      ? ({ sessionId: id, status: 'error', error: { message: 'new error' }, updatedAtMs: 999, lastAssistantText: 'Reply A' })
+      : listed(id) });
+  failed = true;
   h.api.openTaskPreview('x'); await flush(); h.show();
   assert.deepEqual([h.status(), h.text()], ['error', 'new error']);
   assert.deepEqual(await h.viewed(), []);
@@ -432,9 +447,12 @@ domTest('I2: an empty cached completion shows the read failure, never an empty r
 
 domTest('C1: an off-list permission denial revokes at once, even while a refresh is pending', async (t) => {
   const denied = { code: 'PERMISSION_DENIED', message: 'permission_denied' };
-  const h = await wiring(t, { sessions: [listed('a')], records: [record('x', 'turn-A', 'cached reply A')], session: async () => { throw denied; } });
+  let revoked = false;
+  const h = await wiring(t, { sessions: [listed('a')], records: [record('x', 'turn-A', 'cached reply A')],
+    session: async (id) => { if (revoked) throw denied; return listed(id); } });
   h.show();
   assert.deepEqual([h.progress.unread.length, h.bell.hidden], [1, false]);
+  revoked = true;
   const pending = deferred();
   h.setList(() => pending.promise);
   void h.context.activitySource.refresh();
@@ -545,8 +563,10 @@ test('an upper-case SESSION_NOT_FOUND drops the cached reply like the lower-case
 
 domTest('reopening a deleted off-list task on a 3.1.20+ Host shows session_not_found and purges its cache', async (t) => {
   for (const missing of [{ code: 'SESSION_NOT_FOUND', message: 'session_not_found' }, null]) {
+    let deleted = false;
     const h = await wiring(t, { records: [record('x', 'turn-A', 'cached reply')],
-      session: async () => { if (missing) throw missing; return null; } });
+      session: async (id) => { if (!deleted) return listed(id); if (missing) throw missing; return null; } });
+    deleted = true;
     h.api.openTaskPreview('x'); await flush(); h.show();
     assert.equal(h.text(), translate('desk.replyFailed', { code: 'session_not_found' }));
     assert.deepEqual(await h.viewed(), [{ action: 'view', sessionId: 'x', turnId: 'turn-A' }]);
@@ -661,4 +681,121 @@ domTest('a reply longer than the streamed tail is read whole from the Host and a
   h.api.openTaskPreview('a'); await flush(); h.show();
   assert.equal(h.text().length, full.length);
   assert.deepEqual(await h.viewed(), [{ action: 'view', sessionId: 'a', turnId: 'turn-B' }]);
+});
+
+domTest('F-5276a6: Compact Chat shows the active turn stream and steps instead of the previous turn reply', async (t) => {
+  let reply = { status: 'running', updatedAtMs: 1500, lastAssistantText: 'Reply A' };
+  const h = await wiring(t, { sessions: [listed('a', 'running')], session: async (id) => ({ ...listed(id, reply.status), ...reply }) });
+  h.emit({ type: 'turn.started', sessionId: 'a', turnId: 'turn-B' });
+  h.progress.receive({ type: 'turn.started', sessionId: 'a', turnId: 'turn-B' });
+  h.progress.receive({ type: 'tool.started', sessionId: 'a', turnId: 'turn-B', name: 'read_file' });
+  await h.context.activitySource.selectSession('a');
+  await h.context.openWorkbench('chat');
+  h.show();
+  assert.equal(h.chatText(), '', 'running turn without text never shows previous Reply A');
+  assert.equal(h.chatHint().includes(translate('desk.replyEmpty')), false, 'running turn never claims reply is empty');
+  h.progress.receive({ type: 'text.delta', sessionId: 'a', turnId: 'turn-B', text: 'Streaming B' });
+  h.show();
+  assert.equal(h.chatText(), 'Streaming B');
+  assert.deepEqual(await h.viewed(), []);
+  reply = { status: 'idle', updatedAtMs: 2500, lastAssistantText: 'Final B' };
+  h.setList(async () => ({ sessions: [{ ...listed('a', 'idle'), updatedAtMs: 2500 }] }));
+  h.emit({ type: 'turn.finished', sessionId: 'a', turnId: 'turn-B', status: 'finished', text: 'Final B' });
+  await flush(); h.show();
+  assert.equal(h.chatText(), 'Final B');
+  assert.deepEqual(await h.viewed(), [{ action: 'view', sessionId: 'a', turnId: 'turn-B' }]);
+  await h.context.activitySource.refresh(); await flush(); h.show();
+  assert.equal(h.chatText(), 'Final B');
+});
+
+domTest('F-36a950: a legacy 6000-char cached preview without truncated flag is still replaced by the full Host reply', async (t) => {
+  const full = `${'x'.repeat(6000)}\n\nTail conclusion`;
+  const h = await wiring(t, {
+    sessions: [{ ...listed('a'), updatedAtMs: 2000 }],
+    records: [{ ...record('a', 'turn-A', full.slice(0, 6000)), afterHostUpdatedAtMs: 1000 }],
+    session: async (id) => ({ ...listed(id), updatedAtMs: 2000, lastAssistantText: full }),
+  });
+  h.api.openTaskPreview('a'); await flush(); h.show();
+  assert.equal(h.text().includes('Tail conclusion'), true);
+  assert.deepEqual(await h.viewed(), [{ action: 'view', sessionId: 'a', turnId: 'turn-A' }]);
+});
+
+domTest('a delayed SESSION_NOT_FOUND from an older read never clears a newer turn unread completion', async (t) => {
+  const firstRead = deferred();
+  let calls = 0;
+  const h = await wiring(t, {
+    records: [record('x', 'turn-A', 'Old A')],
+    session: async (id) => ++calls === 1 ? listed(id) : firstRead.promise,
+  });
+  h.api.openTaskPreview('x');
+  h.emit({ type: 'turn.started', sessionId: 'x', turnId: 'turn-B' });
+  h.emit({ type: 'turn.finished', sessionId: 'x', turnId: 'turn-B', status: 'finished', text: 'Fresh B' });
+  await flush();
+  firstRead.reject({ code: 'SESSION_NOT_FOUND' });
+  await flush(); h.show();
+  assert.deepEqual(h.progress.unread.map((row) => row.turnId), ['turn-B']);
+  assert.deepEqual(await h.viewed(), []);
+});
+
+domTest('poll confirming deletion invalidates the open card, and sessions deleted while closed never enter the bell', async (t) => {
+  const directRead = deferred();
+  let phase = 'alive';
+  const h = await wiring(t, {
+    records: [record('x', 'turn-A', 'Cached reply')],
+    session: async (id) => phase === 'alive' ? listed(id) : phase === 'hang' ? directRead.promise : null,
+  });
+  phase = 'hang';
+  h.api.openTaskPreview('x');
+  h.show();
+  assert.equal(h.text(), 'Cached reply');
+  phase = 'deleted';
+  await h.context.activitySource.refresh(); await flush(); h.show();
+  assert.equal(h.progress.unread.length, 0);
+  assert.equal(h.text(), translate('desk.replyFailed', { code: 'session_not_found' }));
+  directRead.resolve(null); await flush(); h.show();
+  assert.equal(h.text(), translate('desk.replyFailed', { code: 'session_not_found' }));
+
+  const restarted = await wiring(t, {
+    records: [record('gone', 'turn-0', 'Deleted while closed')],
+    session: async () => null,
+  });
+  restarted.show();
+  assert.deepEqual([restarted.progress.unread.length, restarted.bell.hidden], [0, true]);
+  assert.deepEqual(await restarted.viewed(), [{ action: 'view', sessionId: 'gone', turnId: 'turn-0' }]);
+});
+
+domTest('F-a01175: an off-list RUNTIME_UNAVAILABLE read drops availability and hides cached text', async (t) => {
+  let down = false;
+  const h = await wiring(t, {
+    records: [record('x', 'turn-A', 'Secret cached reply')],
+    session: async (id) => { if (down) throw { code: 'RUNTIME_UNAVAILABLE' }; return listed(id); },
+  });
+  down = true;
+  h.api.openTaskPreview('x'); await flush(); h.show();
+  assert.equal(h.app.availability, 'unavailable');
+  assert.equal(h.text(), translate('desk.unavailable'));
+  assert.deepEqual(await h.viewed(), []);
+});
+
+domTest('F-6d0a6b & F-7fa23f: partial stream before global finish grows to full reply, and finished turns clear old steps', async (t) => {
+  let reply = { status: 'idle', updatedAtMs: 1000, lastAssistantText: 'Old' };
+  const h = await wiring(t, { sessions: [listed('a')], session: async (id) => ({ ...listed(id, reply.status), ...reply }) });
+  h.emit({ type: 'turn.started', sessionId: 'a', turnId: 'turn-B' });
+  h.progress.receive({ type: 'turn.started', sessionId: 'a', turnId: 'turn-B' });
+  h.progress.receive({ type: 'tool.started', sessionId: 'a', turnId: 'turn-B', name: 'read_file' });
+  h.progress.receive({ type: 'text.delta', sessionId: 'a', turnId: 'turn-B', text: 'Half ' });
+  // Global finish arrives without text before the final delta chunk.
+  h.emit({ type: 'turn.finished', sessionId: 'a', turnId: 'turn-B', status: 'finished' });
+  reply = { status: 'idle', updatedAtMs: 2000, lastAssistantText: 'Half full' };
+  h.api.openTaskPreview('a'); await flush(); h.show();
+  assert.equal(h.text(), 'Half full');
+  assert.deepEqual(await h.viewed(), [{ action: 'view', sessionId: 'a', turnId: 'turn-B' }]);
+
+  // Reconnect with a running session lacking observedTurnId must not reuse turn-B tool steps.
+  h.streams[0].end.resolve(); await flush();
+  reply = { status: 'running', updatedAtMs: 3000, lastAssistantText: 'Half full' };
+  h.setList(async () => ({ sessions: [listed('a', 'running')] }));
+  await h.context.activitySource.refresh(); await flush();
+  h.api.openTaskPreview('a'); await flush(); h.show();
+  assert.deepEqual(h.steps(), []);
 });

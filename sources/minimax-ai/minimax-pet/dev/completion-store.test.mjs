@@ -50,3 +50,26 @@ test('a completion keeps whether its text was cut and the Host time before its t
   const viewed = (await createCompletionStore(directory).get()).find((item) => item.sessionId === 'a');
   assert.deepEqual([viewed.text, viewed.truncated, viewed.viewed], ['', false, true]);
 });
+
+test('a slow initial get never overwrites a completion committed concurrently', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'pet-inbox-test-'));
+  t.after(() => rm(directory, { force: true, recursive: true }));
+  await createCompletionStore(directory).apply({ action: 'complete', row: row('old', 'turn-0', 1) });
+  let reads = 0, releaseFirstRead;
+  const firstReadGate = new Promise((resolve) => { releaseFirstRead = resolve; });
+  const { readFile } = await import('node:fs/promises');
+  const store = createCompletionStore(directory, {
+    readFile: async (...args) => {
+      const text = await readFile(...args);
+      if (++reads === 1) await firstReadGate;
+      return text;
+    },
+  });
+  const pendingGet = store.get();
+  const firstApply = store.apply({ action: 'complete', row: row('fresh', 'turn-1', 2) });
+  setTimeout(releaseFirstRead, 15);
+  await Promise.all([pendingGet, firstApply]);
+  await store.apply({ action: 'complete', row: row('after', 'turn-2', 3) });
+  const persisted = await createCompletionStore(directory).get();
+  assert.deepEqual(persisted.map((item) => item.sessionId).sort(), ['after', 'fresh', 'old']);
+});

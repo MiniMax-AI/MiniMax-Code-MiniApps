@@ -248,11 +248,12 @@ export function createCompactPetView({
     }
     if (quota) quota.panel.hidden = !chatting;
     if (chatting) {
-      const { id, session, detail } = selection();
+      const { id, session, detail, steps, loading, error } = selection();
       const allowed = chatSessions.some((row) => row.sessionId === id);
-      chat.update({ sessions: chatSessions, id: allowed ? id : '', session: allowed ? session : null, detail: allowed ? detail : null, originId, projects,
+      chat.update({ sessions: chatSessions, id: allowed ? id : '', session: allowed ? session : null, detail: allowed ? detail : null,
+        steps: allowed ? steps : [], originId, projects,
         availability: taskSelection.availability,
-        loading: taskSelection.detailLoading, error: taskSelection.detailError });
+        loading: allowed ? loading : taskSelection.detailLoading, error: allowed ? error : taskSelection.detailError });
     }
     chat.setVisible(chatting);
     if (view === 'detail') paintDetail();

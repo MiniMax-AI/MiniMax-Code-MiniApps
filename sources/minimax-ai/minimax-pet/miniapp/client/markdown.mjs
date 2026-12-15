@@ -32,42 +32,69 @@ function remember(map, key, value) {
   return value;
 }
 
-const FENCE = /^ {0,3}(`{3,}|~{3,})/u;
-const DELIVERY_BLOCK = /<deliver-assets>\s*([\s\S]*?)<\/deliver-assets>/giu;
-const CODE_SPAN = /(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/gu;
-const INDENTED_CODE = /^(?: {4,}| {0,3}\t)/u;
+const OPEN_DELIVERY_TAG = /^\s*<deliver-assets>\s*$/iu;
+const CLOSE_DELIVERY_TAG = /^\s*<\/deliver-assets>\s*$/iu;
 
-// Replies often put `<deliver-assets>` right after a line of text, sometimes on one line. CommonMark
-// would read it as inline HTML inside that paragraph, so a real block is rewritten as its own HTML
-// block: tags on their own lines, no blank line inside, blank lines around. Blocks quoted in fenced
-// or indented code, or in a code span, stay as they are.
-function isolateDeliverAssets(source) {
-  if (!/<deliver-assets>/iu.test(source)) return source;
-  const isolate = (prose) => {
-    const spans = [...prose.matchAll(CODE_SPAN)].map((match) => [match.index, match.index + match[0].length]);
-    return prose.replace(DELIVERY_BLOCK, (match, inner, offset) => {
-      const linePrefix = prose.slice(prose.lastIndexOf('\n', offset - 1) + 1, offset);
-      if (INDENTED_CODE.test(linePrefix) || spans.some(([start, end]) => offset >= start && offset < end) || !deliveryItems(match).length) return match;
-      const lines = inner.split('\n').map((line) => line.trim()).filter(Boolean).join('\n');
-      return `\n\n<deliver-assets>\n${lines}\n</deliver-assets>\n\n`;
-    });
-  };
-  const out = [];
-  let prose = [], fence = null;
-  for (const line of source.split('\n')) {
-    const marker = FENCE.exec(line)?.[1];
-    if (fence) {
-      out.push(line);
-      if (marker && marker[0] === fence[0] && marker.length >= fence.length && !line.trim().slice(marker.length).trim()) fence = null;
-    } else if (marker && !(marker[0] === '`' && line.slice(line.indexOf(marker) + marker.length).includes('`'))) {
-      if (prose.length) out.push(isolate(prose.join('\n')));
-      prose = [];
-      fence = marker;
-      out.push(line);
-    } else prose.push(line);
+// CommonMark parses `<deliver-assets>` right after a line of text (or on one line) as inline
+// `html` children of that paragraph, while code fences (including inside blockquotes/lists),
+// inline code spans, and backslash-escaped `\<deliver-assets>` never become `html` nodes.
+// Splitting matching `html` children out of paragraphs promotes real delivery blocks cleanly.
+function splitDeliveryParagraph(paragraph) {
+  const kids = paragraph.children;
+  if (!Array.isArray(kids) || !kids.some((child) => child.type === 'html' && /deliver-assets/iu.test(child.value))) {
+    return [paragraph];
   }
-  if (prose.length) out.push(isolate(prose.join('\n')));
-  return out.join('\n');
+  const out = [];
+  let buffer = [];
+  const flush = () => {
+    if (!buffer.length) return;
+    const trimmed = buffer.map((node, index) => {
+      if (node.type !== 'text') return node;
+      let value = node.value;
+      if (index === 0) value = value.replace(/^\n+/u, '');
+      if (index === buffer.length - 1) value = value.replace(/\n+$/u, '');
+      return { ...node, value };
+    }).filter((node) => node.type !== 'text' || node.value.length > 0);
+    if (trimmed.length) out.push({ type: 'paragraph', children: trimmed });
+    buffer = [];
+  };
+  for (let index = 0; index < kids.length; index++) {
+    const child = kids[index];
+    if (child.type === 'html' && deliveryItems(child.value).length) {
+      flush();
+      out.push({ type: 'html', value: child.value });
+      continue;
+    }
+    if (child.type === 'html' && OPEN_DELIVERY_TAG.test(child.value)) {
+      let close = -1;
+      for (let cursor = index + 1; cursor < kids.length; cursor++) {
+        if (kids[cursor].type === 'html' && CLOSE_DELIVERY_TAG.test(kids[cursor].value)) { close = cursor; break; }
+        if (kids[cursor].type !== 'html' && (kids[cursor].type !== 'text' || kids[cursor].value.trim())) break;
+      }
+      if (close !== -1) {
+        const combined = kids.slice(index, close + 1).map((node) => node.value).join('');
+        if (deliveryItems(combined).length) {
+          flush();
+          out.push({ type: 'html', value: combined });
+          index = close;
+          continue;
+        }
+      }
+    }
+    buffer.push(child);
+  }
+  flush();
+  return out.length ? out : [paragraph];
+}
+
+function promoteDeliverAssets(parent) {
+  if (!Array.isArray(parent?.children)) return parent;
+  parent.children = parent.children.flatMap((child) => {
+    if (child.type === 'paragraph') return splitDeliveryParagraph(child);
+    promoteDeliverAssets(child);
+    return [child];
+  });
+  return parent;
 }
 
 function tree(text) {
@@ -76,7 +103,7 @@ function tree(text) {
   if (hit) return hit;
   let parsed;
   try {
-    parsed = parseMarkdown(isolateDeliverAssets(source));
+    parsed = promoteDeliverAssets(parseMarkdown(source));
   } catch (error) {
     console.warn('[pet] markdown_parse_failed:', error?.message ?? error);
     parsed = { type: 'root', children: [{ type: 'paragraph', children: [{ type: 'text', value: source }] }] };

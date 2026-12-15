@@ -42,7 +42,7 @@ export function normalizeSession(raw, { detail = false } = {}) {
   return session;
 }
 
-export function createActivitySource({ agent, onChange, onSettled, onSessionMissing, refreshCatalog, allowSession = () => true, pollIntervalMs = 5000, pollingEnabled = true, now = Date.now, makeRequestId = () => `pet-observe-${globalThis.crypto.randomUUID()}` }) {
+export function createActivitySource({ agent, onChange, onSettled, onSessionMissing, extraSessionIds, refreshCatalog, allowSession = () => true, pollIntervalMs = 5000, pollingEnabled = true, now = Date.now, makeRequestId = () => `pet-observe-${globalThis.crypto.randomUUID()}` }) {
   let generation = 0;
   let sequence = 0;
   let detailSequence = 0;
@@ -67,6 +67,7 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
   const noteHostUpdatedAtMs = (id, updatedAtMs) => knownHostUpdatedAtMs.set(id, Math.max(knownHostUpdatedAtMs.get(id) ?? 0, updatedAtMs));
   const removedAt = new Map();
   let snapshotIds = new Set();
+  let verifiedOutsideIds = new Set();
   let state = { availability: 'connecting', sessions: [], originSession: null, selectedSessionId: null, detail: null, detailLoading: false, detailError: null, detailErrorSessionId: null, error: null };
   const releaseWaiters = new Set();
   const current = (epoch) => !disposed && generation === epoch;
@@ -118,7 +119,7 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
     });
   }
   function clear(availability, error = null) {
-    rows.clear(); activity.clear(); removedAt.clear(); snapshotIds.clear(); detailSequence++;
+    rows.clear(); activity.clear(); removedAt.clear(); snapshotIds.clear(); verifiedOutsideIds.clear(); detailSequence++;
     emit({ availability, originSession: null, selectedSessionId: null, detail: null, detailLoading: false, detailError: null, detailErrorSessionId: null, error });
   }
   function fail(error, epoch) {
@@ -284,26 +285,35 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
       const origin = originRaw ? normalizeSession(originRaw) : null;
       if (origin && !incoming.some((s) => s.sessionId === origin.sessionId)) incoming.push(origin);
       const incomingIds = new Set(incoming.map((row) => row.sessionId));
-      const outsideIds = [...rows.keys()].filter((id) => !incomingIds.has(id) && allowSession(id) && activity.get(id)?.retainOutsideList);
+      const retainedIds = [...rows.keys()].filter((id) => !incomingIds.has(id) && allowSession(id) && activity.get(id)?.retainOutsideList);
+      const extraIds = (extraSessionIds?.() ?? []).filter((id) => idOf(id) && !id.startsWith('pet:') && !incomingIds.has(id) && allowSession(id));
+      const outsideIds = [...new Set([...retainedIds, ...extraIds])];
       const outside = await readOutsideList(outsideIds, epoch);
       if (!current(epoch)) return;
       const next = new Map();
+      const nextVerifiedOutside = new Set();
       for (const row of incoming) {
         if ((removedAt.get(row.sessionId) ?? 0) > before) continue;
         const previous = rows.get(row.sessionId);
         next.set(row.sessionId, eventSequence(row.sessionId) > before && previous ? { ...row, ...previous } : mergeSnapshot(row));
       }
       for (const [id, checked] of outside) {
-        if (!rows.has(id)) continue;
-        if (eventSequence(id) > checked.before) next.set(id, rows.get(id));
-        else if (checked.row && activity.get(id)?.retainOutsideList) next.set(id, mergeSnapshot(checked.row));
-        // Gone with no newer event since the check: the Host no longer has it.
-        else if (!checked.row) onSessionMissing?.(id);
+        if (eventSequence(id) > checked.before) {
+          if (rows.has(id)) next.set(id, rows.get(id));
+          if (verifiedOutsideIds.has(id)) nextVerifiedOutside.add(id);
+        } else if (checked.row) {
+          nextVerifiedOutside.add(id);
+          if (rows.has(id) && activity.get(id)?.retainOutsideList) next.set(id, mergeSnapshot(checked.row));
+        } else if (rows.has(id) || extraIds.includes(id)) {
+          // Gone with no newer event since the check: the Host no longer has it.
+          onSessionMissing?.(id);
+        }
       }
       // Events that arrived after the list was requested may introduce entirely new roots.
       for (const [id, row] of rows) if (eventSequence(id) > before && !incomingIds.has(id) && !outside.has(id)) next.set(id, row);
       rows = next;
       snapshotIds = incomingIds;
+      verifiedOutsideIds = nextVerifiedOutside;
       for (const id of activity.keys()) if (!rows.has(id)) activity.delete(id);
       for (const [id, serial] of removedAt) if (serial <= before) removedAt.delete(id);
       if (desiredId && !rows.has(desiredId)) desiredId = null;
@@ -364,6 +374,7 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
     preTurnHostUpdatedAtMs: (id) => preTurnHostUpdatedAtMs.get(id) ?? null,
     clock: () => causalClock,
     settledClock: (id) => settledClockBySession.get(id) ?? 0,
+    isVerifiedSession: (id) => rows.has(id) || snapshotIds.has(id) || verifiedOutsideIds.has(id),
     /** A read the page made directly was refused: drop everything now, before any refresh answers. */
     revoke(error = { code: 'permission_denied' }) { if (!disposed) fail(error, generation); },
     selectSession(id) {
@@ -394,6 +405,6 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
         if (reread) void readDetail();
       }
     },
-    dispose() { if (disposed) return; disposed = true; advanceGeneration(); detailSequence++; clearInterval(timer); cancelObserver(); rows.clear(); activity.clear(); removedAt.clear(); snapshotIds.clear(); knownHostUpdatedAtMs.clear(); preTurnHostUpdatedAtMs.clear(); settledClockBySession.clear(); },
+    dispose() { if (disposed) return; disposed = true; advanceGeneration(); detailSequence++; clearInterval(timer); cancelObserver(); rows.clear(); activity.clear(); removedAt.clear(); snapshotIds.clear(); verifiedOutsideIds.clear(); knownHostUpdatedAtMs.clear(); preTurnHostUpdatedAtMs.clear(); settledClockBySession.clear(); },
   };
 }
