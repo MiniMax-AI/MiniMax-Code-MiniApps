@@ -12,17 +12,38 @@ import { randomUUID } from 'node:crypto';
  * @typedef {'todo' | 'in_progress' | 'done'} TaskStatus
  * @typedef {'low' | 'medium' | 'high'} TaskPriority
  * @typedef {{ id: string, title: string, done: boolean }} Subtask
- * @typedef {{ id: string, title: string, note: string, status: TaskStatus, priority: TaskPriority, due: string, tags: string[], subtasks: Subtask[], pinned: boolean, archived: boolean, repeat: string, order: number, createdAt: string, updatedAt: string }} Task
+ * @typedef {'run' | 'tool' | 'text' | 'ask' | 'error' | 'note'} WorklogKind
+ * @typedef {{ id: string, at: string, kind: WorklogKind, text: string, requestId?: string }} WorklogEntry
+ * @typedef {{ id: string, title: string, note: string, status: TaskStatus, priority: TaskPriority, due: string, tags: string[], subtasks: Subtask[], pinned: boolean, archived: boolean, repeat: string, startsNow: boolean, folder: string, order: number, createdAt: string, updatedAt: string, worklog: WorklogEntry[], agentSession: string }} Task
  */
 
 const STATUS_VALUES = ['todo', 'in_progress', 'done'];
 const PRIORITY_VALUES = ['low', 'medium', 'high'];
 const REPEAT_VALUES = ['', 'daily', 'weekdays', 'weekly', 'monthly', 'yearly'];
+const WORKLOG_KINDS = ['run', 'tool', 'text', 'ask', 'error', 'note'];
 const TITLE_MAX = 120;
 const NOTE_MAX = 600;
 const TAG_MAX = 24;
 const TAGS_MAX = 8;
+// A folder groups the tasks of one project, for example a game or a website.
+const FOLDER_MAX = 40;
+const FOLDERS_MAX = 30;
+
+/**
+ * The name of a folder is always written in lower case, so the page, the REST
+ * API and the Agent all mean the same folder by the same name.
+ *
+ * @param {unknown} value
+ * @returns {string}
+ */
+function normalizeFolder(value) {
+  return typeof value === 'string' ? value.trim().toLowerCase().slice(0, FOLDER_MAX) : '';
+}
 const SUBTASKS_MAX = 20;
+// The worklog is a short diary of what the Agent did, so it stays small.
+const WORKLOG_MAX = 40;
+const WORKLOG_TEXT_MAX = 600;
+const AGENT_SESSION_MAX = 64;
 const MAX_BODY_BYTES = 64 * 1024;
 const HISTORY_MAX = 25;
 // The undo history is also kept on disk, so that it stays small for big boards.
@@ -60,6 +81,7 @@ const MCP_TOOLS = [
         include_done: { type: 'boolean', description: 'Include finished tasks. Defaults to true.' },
         tag: { type: 'string', description: 'Only tasks carrying this tag.' },
         pinned_only: { type: 'boolean', description: 'Only pinned tasks. Defaults to false.' },
+        folder: { type: 'string', description: 'Only the tasks of that folder, for example "game".' },
         archived_only: { type: 'boolean', description: 'Only archived tasks. Defaults to false.' },
         include_archived: { type: 'boolean', description: 'Include archived tasks as well. Defaults to false.' },
       },
@@ -92,10 +114,20 @@ const MCP_TOOLS = [
           description: `Up to ${TAGS_MAX} short tags, for example ["work", "urgent"].`,
         },
         pinned: { type: 'boolean', description: 'Pin the task to the top of the board. Defaults to false.' },
+        starts_now: {
+          type: 'boolean',
+          description:
+            'The task has a deadline, but the work starts right now, so it goes to the top of the board. Defaults to false.',
+        },
         repeat: {
           type: 'string',
           enum: ['daily', 'weekdays', 'weekly', 'monthly', 'yearly'],
           description: 'Repeat rule. When the task is completed, the next occurrence appears automatically.',
+        },
+        folder: {
+          type: 'string',
+          description:
+            'The folder of the project this task belongs to, for example "game" or "website". Create it with create_folder first.',
         },
       },
       required: ['title'],
@@ -118,6 +150,16 @@ const MCP_TOOLS = [
         due: { type: 'string', description: 'New due date as YYYY-MM-DD. An empty string removes it.' },
         tags: { type: 'array', items: { type: 'string' }, description: 'Replaces the tag list.' },
         pinned: { type: 'boolean', description: 'Pin or unpin the task.' },
+        starts_now: {
+          type: 'boolean',
+          description:
+            'The task has a deadline, but the work starts right now, so it goes to the top of the board.',
+        },
+        folder: {
+          type: 'string',
+          description:
+            'The folder of the project this task belongs to. An empty string takes the task out of its folder.',
+        },
         subtasks: {
           type: 'array',
           items: {
@@ -225,6 +267,46 @@ const MCP_TOOLS = [
       additionalProperties: false,
     },
   },
+  {
+    name: 'log_work',
+    title: 'Write to the worklog of a task',
+    description:
+      'Appends a line to the worklog of a task, so that the board shows what the Agent did while working on it. Call it after every meaningful step of a longer job.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Task id from list_tasks.' },
+        text: { type: 'string', description: 'What was just done, in one short line.' },
+      },
+      required: ['id', 'text'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'list_folders',
+    title: 'List the folders of the board',
+    description:
+      'Returns the folders of the board with the number of tasks in each of them. A folder groups the tasks of one project, for example a game or a website, so one Agent can work on that group.',
+    inputSchema: {
+      type: 'object',
+      properties: {},
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'create_folder',
+    title: 'Create a folder',
+    description:
+      'Creates a new folder on the board. Put the tasks of one project into it, then hand that folder to a single Agent.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'Name of the folder, for example "game" or "website".' },
+      },
+      required: ['name'],
+      additionalProperties: false,
+    },
+  },
 ];
 
 /**
@@ -238,6 +320,7 @@ export async function start(context) {
     '/dashboard': { body: await readFile(join(clientRoot, 'index.html')), type: HTML_TYPE },
     '/assets/styles.css': { body: await readFile(join(clientRoot, 'styles.css')), type: CSS_TYPE },
     '/assets/i18n.js': { body: await readFile(join(clientRoot, 'i18n.js')), type: JS_TYPE },
+    '/assets/motion.js': { body: await readFile(join(clientRoot, 'motion.js')), type: JS_TYPE },
     '/assets/app.js': { body: await readFile(join(clientRoot, 'app.js')), type: JS_TYPE },
   };
 
@@ -245,10 +328,15 @@ export async function start(context) {
   /** @type {Set<import('node:http').ServerResponse>} */
   const liveClients = new Set();
 
-  // Every change - from the page or from the Agent - reaches the open boards.
-  store.onChange((tasks) => {
+  /**
+   * Sends an event to every open board.
+   *
+   * @param {string} event
+   * @param {unknown} data
+   */
+  const broadcast = (event, data) => {
     if (!liveClients.size) return;
-    const payload = `event: tasks\ndata: ${JSON.stringify({ tasks })}\n\n`;
+    const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
     for (const client of liveClients) {
       try {
         client.write(payload);
@@ -256,10 +344,17 @@ export async function start(context) {
         liveClients.delete(client);
       }
     }
+  };
+
+  const runner = createAgentRunner(context, store, broadcast);
+
+  // Every change - from the page or from the Agent - reaches the open boards.
+  store.onChange((tasks, folders) => {
+    broadcast('tasks', { tasks: tasks.map(publicTask), folders });
   });
 
   const server = createServer((request, response) => {
-    handleRequest(request, response, context, assets, store, liveClients).catch((error) => {
+    handleRequest(request, response, context, assets, store, liveClients, runner).catch((error) => {
       context.logger.error('miniapp.request.failed', { message: String((error && error.message) || error) });
       if (!response.headersSent) {
         sendJson(response, 500, { error: 'internal_error', message: 'The request could not be completed.' });
@@ -314,15 +409,16 @@ export async function start(context) {
  * @param {Record<string, { body: Buffer, type: string }>} assets
  * @param {ReturnType<typeof createStore>} store
  * @param {Set<import('node:http').ServerResponse>} liveClients
+ * @param {ReturnType<typeof createAgentRunner>} runner
  */
-async function handleRequest(request, response, context, assets, store, liveClients) {
+async function handleRequest(request, response, context, assets, store, liveClients, runner) {
   const url = new URL(request.url ?? '/', 'http://miniapp.local');
   const pathname = url.pathname;
   const method = (request.method ?? 'GET').toUpperCase();
 
   const apiAt = pathname.indexOf('/api/');
   if (apiAt !== -1) {
-    await handleApi(method, pathname.slice(apiAt), request, response, store, liveClients);
+    await handleApi(method, pathname.slice(apiAt), request, response, store, liveClients, runner);
     return;
   }
 
@@ -418,9 +514,9 @@ async function dispatchMcpMessage(message, store) {
           protocolVersion:
             params && typeof params.protocolVersion === 'string' ? params.protocolVersion : MCP_PROTOCOL_FALLBACK,
           capabilities: { tools: { listChanged: false } },
-          serverInfo: { name: 'task-board', version: '2.1.0' },
+          serverInfo: { name: 'task-board', version: '2.6.0' },
           instructions:
-            "These are the user's tasks from the Task Board. Call list_tasks to see the current board before answering anything about tasks.",
+            "These are the user's tasks from the Task Board. Call list_tasks to see the current board before answering anything about tasks. A folder groups the tasks of one project, for example a game or a website: call list_folders to see them, filter list_tasks by folder, and set the folder of a task with create_task or update_task. Every change you make to a task is written into its worklog automatically, and the board shows that to the user. While working on a task, also call log_work after every meaningful step, so the board shows what you did and not only which tool you called.",
         },
       };
     case 'ping':
@@ -449,6 +545,23 @@ async function callMcpTool(params, store) {
       ? params.arguments
       : {};
 
+  /**
+   * Every change the Agent makes to a task leaves a line in its worklog. The
+   * board then shows what happened even when the Agent does not call log_work
+   * itself — the diary is the default, not a favour.
+   *
+   * @param {string} id
+   * @param {string} tool
+   * @returns {Promise<void>}
+   */
+  const noteChange = async (id, tool) => {
+    try {
+      await store.appendLog(id, { kind: 'tool', text: tool });
+    } catch {
+      /* the diary is a nice-to-have, it must not break the tool */
+    }
+  };
+
   try {
     if (name === 'list_tasks') {
       const tasks = await store.list();
@@ -460,6 +573,7 @@ async function callMcpTool(params, store) {
       const pinnedOnly = args.pinned_only === undefined ? false : Boolean(args.pinned_only);
       const archivedOnly = args.archived_only === undefined ? false : Boolean(args.archived_only);
       const includeArchived = args.include_archived === undefined ? false : Boolean(args.include_archived);
+      const folder = typeof args.folder === 'string' ? args.folder.trim().toLowerCase() : '';
 
       const filtered = tasks.filter((task) => {
         if (!includeDone && task.status === 'done') return false;
@@ -469,6 +583,7 @@ async function callMcpTool(params, store) {
         if (status !== 'all' && task.status !== status) return false;
         if (priority !== 'all' && task.priority !== priority) return false;
         if (tag && !task.tags.some((item) => item.toLowerCase() === tag)) return false;
+        if (folder && (task.folder || '').toLowerCase() !== folder) return false;
         if (query) {
           const subtasks = task.subtasks.map((item) => item.title).join(' ');
           const haystack = `${task.title} ${task.note} ${task.tags.join(' ')} ${subtasks}`.toLowerCase();
@@ -482,6 +597,8 @@ async function callMcpTool(params, store) {
           `- [${statusLabel(task.status)}] [Priority: ${priorityLabel(task.priority)}] ${task.title}`,
         ];
         if (task.pinned) parts.push('| pinned');
+        if (task.startsNow) parts.push('| start now');
+        if (task.folder) parts.push(`| folder ${task.folder}`);
         if (task.archived) parts.push('| archived');
         if (task.repeat) parts.push(`| repeats ${task.repeat}`);
         if (task.due) parts.push(`| due ${task.due}`);
@@ -489,6 +606,9 @@ async function callMcpTool(params, store) {
         if (task.subtasks.length) {
           const done = task.subtasks.filter((item) => item.done).length;
           parts.push(`| subtasks ${done}/${task.subtasks.length}`);
+        }
+        if (task.worklog && task.worklog.length) {
+          parts.push(`| worklog ${task.worklog.length}`);
         }
         if (task.note) parts.push(`| ${task.note}`);
         parts.push(`| id: ${task.id}`);
@@ -515,6 +635,8 @@ async function callMcpTool(params, store) {
           due: args.due === undefined ? '' : args.due,
           tags: args.tags === undefined ? [] : args.tags,
           pinned: args.pinned === undefined ? false : args.pinned,
+          startsNow: args.starts_now === undefined ? false : Boolean(args.starts_now),
+          folder: args.folder === undefined ? '' : normalizeFolder(args.folder),
           repeat: args.repeat === undefined ? '' : args.repeat,
         },
         false,
@@ -549,6 +671,8 @@ async function callMcpTool(params, store) {
       if (args.due !== undefined) patch.due = args.due;
       if (args.tags !== undefined) patch.tags = args.tags;
       if (args.pinned !== undefined) patch.pinned = args.pinned;
+      if (args.starts_now !== undefined) patch.startsNow = Boolean(args.starts_now);
+      if (args.folder !== undefined) patch.folder = normalizeFolder(args.folder);
       if (args.archived !== undefined) patch.archived = args.archived;
       if (args.repeat !== undefined) patch.repeat = args.repeat;
       if (args.subtasks !== undefined) patch.subtasks = args.subtasks;
@@ -565,6 +689,7 @@ async function callMcpTool(params, store) {
       if (!result.ok) {
         return { content: [{ type: 'text', text: result.message }], isError: true };
       }
+      await noteChange(id, 'update_task');
       return {
         content: [
           {
@@ -613,6 +738,7 @@ async function callMcpTool(params, store) {
       if (!result.ok) {
         return { content: [{ type: 'text', text: result.message }], isError: true };
       }
+      await noteChange(id, 'add_subtask');
       return {
         content: [
           {
@@ -647,6 +773,7 @@ async function callMcpTool(params, store) {
       if (!result.ok) {
         return { content: [{ type: 'text', text: result.message }], isError: true };
       }
+      await noteChange(id, 'complete_subtask');
       return {
         content: [
           {
@@ -689,6 +816,7 @@ async function callMcpTool(params, store) {
       if (!result.ok) {
         return { content: [{ type: 'text', text: result.message }], isError: true };
       }
+      await noteChange(id, 'archive_task');
       return {
         content: [
           {
@@ -753,6 +881,57 @@ async function callMcpTool(params, store) {
       };
     }
 
+    if (name === 'log_work') {
+      const id = typeof args.id === 'string' ? args.id.trim() : '';
+      const text = typeof args.text === 'string' ? args.text.trim() : '';
+      if (!id) {
+        return { content: [{ type: 'text', text: 'A task id is required.' }], isError: true };
+      }
+      if (!text) {
+        return { content: [{ type: 'text', text: 'The worklog line is empty.' }], isError: true };
+      }
+      const result = await store.appendLog(id, { kind: 'note', text });
+      if (!result.ok) {
+        return { content: [{ type: 'text', text: result.message }], isError: true };
+      }
+      return {
+        content: [
+          {
+            type: 'text',
+            text: `Written to the worklog of "${result.task.title}". id: ${id}`,
+          },
+        ],
+        structuredContent: { task: publicTask(result.task), entry: result.entry },
+        isError: false,
+      };
+    }
+
+    if (name === 'list_folders') {
+      const folders = await store.listFolders();
+      const text = folders.length
+        ? `Folders on the board: ${folders.length}\n${folders.map((item) => `- ${item.name}: ${item.count} tasks`).join('\n')}`
+        : 'There are no folders on the board yet.';
+      return { content: [{ type: 'text', text }], structuredContent: { folders }, isError: false };
+    }
+
+    if (name === 'create_folder') {
+      const created = await store.createFolder(typeof args.name === 'string' ? args.name : '');
+      if (!created.ok) {
+        return { content: [{ type: 'text', text: created.message }], isError: true };
+      }
+      const folders = await store.listFolders();
+      return {
+        content: [
+          {
+            type: 'text',
+            text: `Folder created: "${String(args.name).trim()}". Put the tasks of that project into it with the folder parameter of create_task and update_task.`,
+          },
+        ],
+        structuredContent: { folders },
+        isError: false,
+      };
+    }
+
     return { content: [{ type: 'text', text: `Unknown tool: ${name}` }], isError: true };
   } catch (error) {
     return {
@@ -796,9 +975,12 @@ function publicTask(task) {
     pinned: task.pinned,
     archived: Boolean(task.archived),
     repeat: task.repeat || '',
+    startsNow: Boolean(task.startsNow),
+    folder: task.folder || '',
     order: task.order,
     createdAt: task.createdAt,
     updatedAt: task.updatedAt,
+    worklog: (task.worklog || []).map((entry) => ({ ...entry })),
   };
 }
 
@@ -898,8 +1080,9 @@ function nextOccurrence(due, repeat) {
  * @param {import('node:http').ServerResponse} response
  * @param {ReturnType<typeof createStore>} store
  * @param {Set<import('node:http').ServerResponse>} liveClients
+ * @param {ReturnType<typeof createAgentRunner>} runner
  */
-async function handleApi(method, apiPath, request, response, store, liveClients) {
+async function handleApi(method, apiPath, request, response, store, liveClients, runner) {
   if (method === 'GET' && apiPath === '/api/events') {
     // The board listens here, so a task the Agent changed shows up without a reload.
     response.writeHead(200, {
@@ -910,6 +1093,15 @@ async function handleApi(method, apiPath, request, response, store, liveClients)
     });
     response.write(': connected\n\n');
     liveClients.add(response);
+    // A board that opens now learns which tasks the Agent is working on.
+    response.write(
+      `event: agent\ndata: ${JSON.stringify({ running: runner.runningIds(), awaiting: runner.awaitingIds() })}\n\n`,
+    );
+    // A board that reconnects may have missed changes, so it gets the current
+    // state right away. The flag tells the page to take it without a toast.
+    const current = await store.list();
+    const folders = (await store.listFolders()).map((item) => item.name);
+    response.write(`event: tasks\ndata: ${JSON.stringify({ tasks: current.map(publicTask), folders, sync: true })}\n\n`);
     const heartbeat = setInterval(() => {
       try {
         response.write(': ping\n\n');
@@ -929,8 +1121,49 @@ async function handleApi(method, apiPath, request, response, store, liveClients)
 
   if (method === 'GET' && apiPath === '/api/tasks') {
     const tasks = await store.list();
-    sendJson(response, 200, { tasks, notice: store.notice() });
+    const folders = (await store.listFolders()).map((item) => item.name);
+    sendJson(response, 200, { tasks: tasks.map(publicTask), folders, notice: store.notice() });
     return;
+  }
+
+  if (method === 'GET' && apiPath === '/api/folders') {
+    const folders = await store.listFolders();
+    sendJson(response, 200, { folders });
+    return;
+  }
+
+  if (method === 'POST' && apiPath === '/api/folders') {
+    const body = await readBody(request);
+    const created = await store.createFolder(typeof body.name === 'string' ? body.name : '');
+    if (!created.ok) {
+      sendJson(response, 400, created);
+      return;
+    }
+    sendJson(response, 201, { folders: created.folders });
+    return;
+  }
+
+  if (apiPath.startsWith('/api/folders/')) {
+    const name = decodeURIComponent(apiPath.slice('/api/folders/'.length));
+    if (method === 'PATCH') {
+      const body = await readBody(request);
+      const renamed = await store.renameFolder(name, typeof body.name === 'string' ? body.name : '');
+      if (!renamed.ok) {
+        sendJson(response, renamed.error === 'not_found' ? 404 : 400, renamed);
+        return;
+      }
+      sendJson(response, 200, { folders: renamed.folders });
+      return;
+    }
+    if (method === 'DELETE') {
+      const removed = await store.deleteFolder(name);
+      if (!removed.ok) {
+        sendJson(response, removed.error === 'not_found' ? 404 : 400, removed);
+        return;
+      }
+      sendJson(response, 200, { folders: removed.folders });
+      return;
+    }
   }
 
   if (method === 'POST' && apiPath === '/api/tasks') {
@@ -999,11 +1232,75 @@ async function handleApi(method, apiPath, request, response, store, liveClients)
 
   const idAt = apiPath.indexOf('/api/tasks/');
   if (idAt !== -1) {
-    const id = decodeURIComponent(apiPath.slice(idAt + '/api/tasks/'.length)).replace(/\/+$/, '');
+    const rest = apiPath.slice(idAt + '/api/tasks/'.length).replace(/\/+$/, '');
+    const slashAt = rest.indexOf('/');
+    const id = decodeURIComponent(slashAt === -1 ? rest : rest.slice(0, slashAt));
+    const action = slashAt === -1 ? '' : rest.slice(slashAt + 1);
     if (!id) {
       sendJson(response, 400, { error: 'invalid_id', message: 'A task id is required.' });
       return;
     }
+
+    if (method === 'POST' && action === 'log') {
+      // A line for the worklog of the task: the Agent writes here while it works.
+      const body = await readBody(request);
+      const text = typeof body.text === 'string' ? body.text.trim() : '';
+      if (!text) {
+        sendJson(response, 400, { error: 'empty_entry', message: 'The worklog line is empty.' });
+        return;
+      }
+      const kind = WORKLOG_KINDS.includes(String(body.kind)) ? String(body.kind) : 'note';
+      const result = await store.appendLog(id, { kind, text });
+      if (!result.ok) {
+        sendJson(response, result.error === 'not_found' ? 404 : 400, result);
+        return;
+      }
+      sendJson(response, 200, { task: publicTask(result.task), entry: result.entry });
+      return;
+    }
+
+    if (method === 'POST' && action === 'run') {
+      // The Agent starts working on this task; the worklog fills while it runs.
+      const result = await runner.start(id);
+      if (!result.ok) {
+        const status = result.error === 'not_found' ? 404 : result.error === 'already_running' ? 409 : 503;
+        sendJson(response, status, result);
+        return;
+      }
+      sendJson(response, 202, { ok: true });
+      return;
+    }
+
+    if (method === 'POST' && action === 'stop') {
+      const stopped = runner.stop(id);
+      sendJson(response, 200, { ok: stopped });
+      return;
+    }
+
+    if (method === 'POST' && action === 'approve') {
+      // The user answers a permission request of the Agent.
+      const body = await readBody(request);
+      const requestId = typeof body.requestId === 'string' ? body.requestId.trim() : '';
+      const decision = body.decision === 'allow' ? 'allow' : body.decision === 'deny' ? 'deny' : '';
+      if (!requestId || !decision) {
+        sendJson(response, 400, {
+          error: 'invalid_decision',
+          message: 'The request id and the decision are required.',
+        });
+        return;
+      }
+      const answered = await runner.approve(requestId, decision);
+      if (!answered) {
+        sendJson(response, 404, {
+          error: 'not_found',
+          message: 'The permission request is no longer waiting for an answer.',
+        });
+        return;
+      }
+      sendJson(response, 200, { ok: true });
+      return;
+    }
+
     if (method === 'PATCH') {
       const body = await readBody(request);
       const parsed = validateTaskInput(body, true);
@@ -1156,6 +1453,16 @@ function validateTaskInput(body, partial) {
     value.pinned = Boolean(body.pinned);
   }
 
+  if (!partial || body.startsNow !== undefined) {
+    // The task has a deadline, but the work starts right now.
+    value.startsNow = Boolean(body.startsNow);
+  }
+
+  if (!partial || body.folder !== undefined) {
+    // The folder of the project this task belongs to.
+    value.folder = normalizeFolder(body.folder);
+  }
+
   if (!partial || body.archived !== undefined) {
     value.archived = Boolean(body.archived);
   }
@@ -1202,13 +1509,16 @@ function createStore(context) {
   const backupFile = `${file}.bak`;
   const corruptFile = `${file}.corrupt`;
   const undoFile = join(context.dataDir, 'undo.json');
+  const folderFile = join(context.dataDir, 'folders.json');
   /** @type {Task[] | null} */
   let cache = null;
+  /** @type {string[] | null} */
+  let folderCache = null;
   /** @type {Promise<void>} */
   let writeChain = Promise.resolve();
   /** @type {Task[][]} */
   const history = [];
-  /** @type {Set<(tasks: Task[]) => void>} */
+  /** @type {Set<(tasks: Task[], folders: string[]) => void>} */
   const listeners = new Set();
   /** @type {Promise<void> | null} */
   let historyPromise = null;
@@ -1247,12 +1557,53 @@ function createStore(context) {
   const notify = async () => {
     if (!listeners.size) return;
     const tasks = await load();
+    const folders = await loadFolders();
     for (const listener of listeners) {
       try {
-        listener([...tasks]);
+        listener([...tasks], [...folders]);
       } catch {
         /* a broken listener must not break the change itself */
       }
+    }
+  };
+
+  /**
+   * Reads the list of folders. A missing or damaged file simply means that
+   * there are no folders yet.
+   *
+   * @returns {Promise<string[]>}
+   */
+  const loadFolders = async () => {
+    if (folderCache) return folderCache;
+    try {
+      const raw = await readFile(folderFile, 'utf8');
+      const parsed = JSON.parse(raw);
+      const list = Array.isArray(parsed && parsed.folders) ? parsed.folders : [];
+      folderCache = list
+        .map((item) => (typeof item === 'string' ? item.trim() : ''))
+        .filter((item) => item && item.length <= FOLDER_MAX)
+        .slice(0, FOLDERS_MAX);
+    } catch {
+      folderCache = [];
+    }
+    return folderCache;
+  };
+
+  /**
+   * Writes the list of folders to disk, the same safe way as the tasks.
+   *
+   * @param {string[]} folders
+   */
+  const persistFolders = async (folders) => {
+    folderCache = folders;
+    const tmp = `${folderFile}.tmp`;
+    try {
+      await writeFile(tmp, JSON.stringify({ version: 1, folders }, null, 2), 'utf8');
+      await rename(tmp, folderFile);
+    } catch (error) {
+      context.logger.warn('miniapp.folders.writeFailed', {
+        reason: String((error && error.message) || 'unknown'),
+      });
     }
   };
 
@@ -1265,6 +1616,7 @@ function createStore(context) {
       ...task,
       tags: [...task.tags],
       subtasks: task.subtasks.map((subtask) => ({ ...subtask })),
+      worklog: (task.worklog || []).map((entry) => ({ ...entry })),
     }));
 
   /**
@@ -1430,6 +1782,110 @@ function createStore(context) {
       return [...(await load())];
     },
     /**
+     * The folders of the board with the number of tasks in each of them.
+     *
+     * @returns {Promise<{ name: string, count: number }[]>}
+     */
+    async listFolders() {
+      const folders = await loadFolders();
+      const tasks = await load();
+      /** @type {Map<string, number>} */
+      const counts = new Map();
+      for (const task of tasks) {
+        const name = task.folder || '';
+        if (!name) continue;
+        counts.set(name, (counts.get(name) || 0) + 1);
+      }
+      const names = [...new Set([...folders, ...counts.keys()])].sort((a, b) => a.localeCompare(b));
+      return names.map((name) => ({ name, count: counts.get(name) || 0 }));
+    },
+    /**
+     * Creates a folder, so a group of tasks can be handed to one Agent.
+     *
+     * @param {string} name
+     * @returns {Promise<{ ok: true, folders: string[] } | { ok: false, error: string, message: string }>}
+     */
+    async createFolder(name) {
+      const value = normalizeFolder(name);
+      if (!value) {
+        return { ok: false, error: 'invalid_folder', message: 'Enter a name for the folder.' };
+      }
+      const folders = await loadFolders();
+      if (folders.some((item) => item.toLowerCase() === value.toLowerCase())) {
+        return { ok: false, error: 'folder_exists', message: 'A folder with that name already exists.' };
+      }
+      if (folders.length >= FOLDERS_MAX) {
+        return { ok: false, error: 'too_many_folders', message: `There are at most ${FOLDERS_MAX} folders.` };
+      }
+      const next = [...folders, value];
+      await persistFolders(next);
+      await notify();
+      return { ok: true, folders: next };
+    },
+    /**
+     * Renames a folder. Its tasks move with it.
+     *
+     * @param {string} from
+     * @param {string} to
+     * @returns {Promise<{ ok: true, folders: string[] } | { ok: false, error: string, message: string }>}
+     */
+    async renameFolder(from, to) {
+      const source = typeof from === 'string' ? from.trim() : '';
+      const value = normalizeFolder(to);
+      if (!source || !value) {
+        return { ok: false, error: 'invalid_folder', message: 'Enter a name for the folder.' };
+      }
+      const folders = await loadFolders();
+      const index = folders.findIndex((item) => item.toLowerCase() === source.toLowerCase());
+      if (index === -1) {
+        return { ok: false, error: 'not_found', message: 'That folder was not found.' };
+      }
+      if (folders.some((item, position) => position !== index && item.toLowerCase() === value.toLowerCase())) {
+        return { ok: false, error: 'folder_exists', message: 'A folder with that name already exists.' };
+      }
+      const next = [...folders];
+      next[index] = value;
+      await persistFolders(next);
+      const tasks = await load();
+      let changed = false;
+      for (let position = 0; position < tasks.length; position += 1) {
+        if ((tasks[position].folder || '').toLowerCase() !== source.toLowerCase()) continue;
+        tasks[position] = { ...tasks[position], folder: value, updatedAt: new Date().toISOString() };
+        changed = true;
+      }
+      if (changed) await persist(tasks);
+      await notify();
+      return { ok: true, folders: next };
+    },
+    /**
+     * Deletes a folder. Its tasks stay on the board, they just lose the folder.
+     *
+     * @param {string} name
+     * @returns {Promise<{ ok: true, folders: string[] } | { ok: false, error: string, message: string }>}
+     */
+    async deleteFolder(name) {
+      const source = typeof name === 'string' ? name.trim() : '';
+      if (!source) {
+        return { ok: false, error: 'invalid_folder', message: 'Enter a name for the folder.' };
+      }
+      const folders = await loadFolders();
+      const next = folders.filter((item) => item.toLowerCase() !== source.toLowerCase());
+      if (next.length === folders.length) {
+        return { ok: false, error: 'not_found', message: 'That folder was not found.' };
+      }
+      await persistFolders(next);
+      const tasks = await load();
+      let changed = false;
+      for (let position = 0; position < tasks.length; position += 1) {
+        if ((tasks[position].folder || '').toLowerCase() !== source.toLowerCase()) continue;
+        tasks[position] = { ...tasks[position], folder: '', updatedAt: new Date().toISOString() };
+        changed = true;
+      }
+      if (changed) await persist(tasks);
+      await notify();
+      return { ok: true, folders: next };
+    },
+    /**
      * A one-off note about the storage state, e.g. after a recovery from the backup.
      *
      * @returns {{ kind: 'backup' | 'empty' } | null}
@@ -1461,9 +1917,13 @@ function createStore(context) {
         pinned: Boolean(input.pinned),
         archived: Boolean(input.archived),
         repeat: input.repeat || '',
+        startsNow: Boolean(input.startsNow),
+        folder: normalizeFolder(input.folder),
         order,
         createdAt,
         updatedAt: now,
+        worklog: [],
+        agentSession: '',
       };
       await pushHistory(tasks);
       tasks.unshift(task);
@@ -1485,6 +1945,7 @@ function createStore(context) {
       const current = tasks[index];
       /** @type {Partial<Task> & { subtask_id?: string, subtask_done?: boolean }} */
       const change = { ...patch };
+      if (change.folder !== undefined) change.folder = normalizeFolder(change.folder);
       const subtaskId = change.subtask_id;
       const subtaskDone = change.subtask_done;
       delete change.subtask_id;
@@ -1521,6 +1982,7 @@ function createStore(context) {
           subtasks: current.subtasks.map((subtask) => ({ ...subtask, done: false })),
           pinned: false,
           archived: false,
+          startsNow: false,
           order: tasks.reduce((max, item) => Math.max(max, item.order), 0) + 1,
           createdAt: next.updatedAt,
           updatedAt: next.updatedAt,
@@ -1611,6 +2073,57 @@ function createStore(context) {
       return removed;
     },
     /**
+     * Appends a line to the worklog of a task. The diary of the Agent is not a
+     * user edit, so it does not enter the undo history.
+     *
+     * @param {string} id
+     * @param {{ kind: WorklogKind, text: string, requestId?: string }} entry
+     * @returns {Promise<{ ok: true, task: Task, entry: WorklogEntry } | { ok: false, error: string, message: string }>}
+     */
+    async appendLog(id, entry) {
+      const tasks = await load();
+      const index = tasks.findIndex((item) => item.id === id);
+      if (index === -1) {
+        return { ok: false, error: 'not_found', message: 'The task was not found.' };
+      }
+      const text = String(entry.text || '').trim();
+      if (!text) {
+        return { ok: false, error: 'empty_entry', message: 'The worklog line is empty.' };
+      }
+      /** @type {WorklogEntry} */
+      const record = {
+        id: randomUUID(),
+        at: new Date().toISOString(),
+        kind: WORKLOG_KINDS.includes(entry.kind) ? entry.kind : 'note',
+        text: text.slice(0, WORKLOG_TEXT_MAX),
+      };
+      if (entry.requestId) record.requestId = String(entry.requestId).slice(0, 128);
+      // The diary stays short, so the oldest lines fall off the top.
+      const worklog = [...(tasks[index].worklog || []), record].slice(-WORKLOG_MAX);
+      const next = { ...tasks[index], worklog };
+      tasks[index] = next;
+      await persist(tasks);
+      await notify();
+      return { ok: true, task: next, entry: record };
+    },
+    /**
+     * Remembers the Agent session of a task, so that the next run continues the
+     * same conversation.
+     *
+     * @param {string} id
+     * @param {string} sessionId
+     * @returns {Promise<void>}
+     */
+    async setAgentSession(id, sessionId) {
+      const tasks = await load();
+      const index = tasks.findIndex((item) => item.id === id);
+      if (index === -1) return;
+      const value = String(sessionId || '').slice(0, AGENT_SESSION_MAX);
+      if (tasks[index].agentSession === value) return;
+      tasks[index] = { ...tasks[index], agentSession: value };
+      await persist(tasks);
+    },
+    /**
      * @returns {Promise<{ ok: true, tasks: Task[] } | { ok: false, error: string, message: string }>}
      */
     async undo() {
@@ -1636,6 +2149,237 @@ function createStore(context) {
       return () => {
         listeners.delete(listener);
       };
+    },
+  };
+}
+
+/**
+ * Runs the Agent on a task and writes what it did into the worklog of that
+ * task, so the board shows the work while it happens.
+ *
+ * @param {MiniAppContext} context
+ * @param {ReturnType<typeof createStore>} store
+ * @param {(event: string, data: unknown) => void} broadcast
+ */
+function createAgentRunner(context, store, broadcast) {
+  /** @type {Map<string, { controller: AbortController, sessionId: string }>} */
+  const running = new Map();
+  /** @type {Map<string, { sessionId: string, requestId: string, taskId: string }>} */
+  const approvals = new Map();
+
+  const client = context.agent;
+
+  /**
+   * The instructions for the Agent. The work itself is up to the model; the
+   * board only asks for a short diary of what happened.
+   *
+   * @param {Task} task
+   * @returns {string}
+   */
+  const buildPrompt = (task) => {
+    const lines = [
+      'You are working on one task from the user\'s Task Board.',
+      '',
+      `Task: ${task.title}`,
+    ];
+    if (task.startsNow) {
+      lines.push('The user marked this task as "start now": begin right away, even though the deadline is later.');
+    }
+    if (task.note) lines.push(`Note: ${task.note}`);
+    lines.push(`Status: ${task.status} | Priority: ${task.priority}${task.due ? ` | Due: ${task.due}` : ''}`);
+    if (task.tags.length) lines.push(`Tags: ${task.tags.join(', ')}`);
+    if (task.subtasks.length) {
+      lines.push('Checklist:');
+      for (const item of task.subtasks) lines.push(`- [${item.done ? 'x' : ' '}] ${item.title}`);
+    }
+    lines.push(
+      '',
+      `The task id is: ${task.id}`,
+      '',
+      'Do the work the task asks for and keep the answer focused.',
+      '',
+      'While you work:',
+      '- after every meaningful step call the MCP tool log_work with the task id and a short line (at most 200 characters) about what you just did;',
+      '- if the task is finished, update it with update_task (id and status "done") and write the outcome into log_work as well;',
+      '- reply in the language of the task title.',
+    );
+    return lines.join('\n');
+  };
+
+  /**
+   * @param {string} taskId
+   * @param {any} event
+   * @returns {Promise<void>}
+   */
+  const handleEvent = async (taskId, event) => {
+    const type = event && typeof event.type === 'string' ? event.type : '';
+    if (type === 'text.delta') {
+      // The answer is shown while it is written, and stored once it is final.
+      broadcast('agent', { taskId, kind: 'text', text: String(event.text || '') });
+      return;
+    }
+    if (type === 'tool.started') {
+      await store.appendLog(taskId, { kind: 'tool', text: String(event.name || '') });
+      return;
+    }
+    if (type === 'permission.requested') {
+      const requestId = String(event.requestId || '');
+      const sessionId = String(event.sessionId || '');
+      if (requestId) approvals.set(requestId, { sessionId, requestId, taskId });
+      await store.appendLog(taskId, {
+        kind: 'ask',
+        text: String(event.toolName || ''),
+        requestId,
+      });
+      broadcast('agent', { taskId, kind: 'ask', requestId });
+      return;
+    }
+    if (type === 'question.requested') {
+      await store.appendLog(taskId, { kind: 'ask', text: '' });
+    }
+  };
+
+  /**
+   * @param {string} taskId
+   * @param {string} prompt
+   * @param {string} sessionId
+   * @param {AbortController} controller
+   * @returns {Promise<void>}
+   */
+  const run = async (taskId, prompt, sessionId, controller) => {
+    try {
+      /** @type {any} */
+      const result = await client.run(
+        sessionId ? { text: prompt, sessionId } : { text: prompt },
+        {
+          signal: controller.signal,
+          onEvent: (event) => {
+            void handleEvent(taskId, event);
+          },
+        },
+      );
+      if (result && result.sessionId) await store.setAgentSession(taskId, result.sessionId);
+      if (result && result.text) {
+        await store.appendLog(taskId, { kind: 'text', text: String(result.text) });
+      }
+      if (result && result.status === 'error') {
+        const message = result.error && result.error.message ? String(result.error.message) : 'The Agent run failed.';
+        await store.appendLog(taskId, { kind: 'error', text: message });
+      } else if (result && result.status === 'aborted') {
+        await store.appendLog(taskId, { kind: 'run', text: 'stop' });
+      } else {
+        await store.appendLog(taskId, { kind: 'run', text: 'finish' });
+      }
+    } catch (error) {
+      const code = String((error && error.code) || 'unknown');
+      const message = String((error && error.message) || error || 'The Agent run failed.');
+      // The user stopped the run. The Host throws a cancel error instead of
+      // returning a result, so this is not a failure of the task.
+      if (code === 'REQUEST_CANCELLED' || code === 'ABORT_ERR' || /cancell?ed/i.test(message)) {
+        await store.appendLog(taskId, { kind: 'run', text: 'stop' });
+      } else {
+        await store.appendLog(taskId, { kind: 'error', text: `${code}: ${message}`.slice(0, WORKLOG_TEXT_MAX) });
+      }
+    } finally {
+      running.delete(taskId);
+      // A request that nobody answered any more is not waiting for the user.
+      for (const [requestId, entry] of approvals) {
+        if (entry.taskId === taskId) approvals.delete(requestId);
+      }
+      broadcast('agent', { taskId, kind: 'state', running: false });
+    }
+  };
+
+  return {
+    /**
+     * Whether the Host offers the Agent API at all.
+     *
+     * @returns {boolean}
+     */
+    available() {
+      return Boolean(client && typeof client.run === 'function');
+    },
+    /**
+     * Starts the Agent on a task.
+     *
+     * @param {string} taskId
+     * @returns {Promise<{ ok: true } | { ok: false, error: string, message: string }>}
+     */
+    async start(taskId) {
+      if (!this.available()) {
+        return { ok: false, error: 'no_agent', message: 'This Host does not offer the Agent API.' };
+      }
+      if (running.has(taskId)) {
+        return { ok: false, error: 'already_running', message: 'The Agent is already working on this task.' };
+      }
+      const tasks = await store.list();
+      const task = tasks.find((item) => item.id === taskId);
+      if (!task) {
+        return { ok: false, error: 'not_found', message: 'The task was not found.' };
+      }
+      const controller = new AbortController();
+      running.set(taskId, { controller, sessionId: task.agentSession || '' });
+      await store.appendLog(taskId, { kind: 'run', text: 'start' });
+      broadcast('agent', { taskId, kind: 'state', running: true });
+      void run(taskId, buildPrompt(task), task.agentSession || '', controller);
+      return { ok: true };
+    },
+    /**
+     * Stops the Agent that works on a task.
+     *
+     * @param {string} taskId
+     * @returns {boolean}
+     */
+    stop(taskId) {
+      const entry = running.get(taskId);
+      if (!entry) return false;
+      entry.controller.abort();
+      return true;
+    },
+    /**
+     * Answers a permission request of the Agent.
+     *
+     * @param {string} requestId
+     * @param {'allow' | 'deny'} decision
+     * @returns {Promise<boolean>}
+     */
+    async approve(requestId, decision) {
+      const pending = approvals.get(requestId);
+      if (!pending || !client || typeof client.reply !== 'function') return false;
+      approvals.delete(requestId);
+      await client.reply({
+        sessionId: pending.sessionId,
+        requestId: pending.requestId,
+        decision: decision === 'allow' ? 'allowOnce' : 'deny',
+      });
+      // The board knows now that the card does not wait for an answer any more.
+      if (pending.taskId) broadcast('agent', { taskId: pending.taskId, kind: 'ask-done', requestId });
+      return true;
+    },
+    /**
+     * @param {string} taskId
+     * @returns {boolean}
+     */
+    isRunning(taskId) {
+      return running.has(taskId);
+    },
+    /**
+     * @returns {string[]}
+     */
+    runningIds() {
+      return [...running.keys()];
+    },
+    /**
+     * The tasks where the Agent waits for the user to answer.
+     *
+     * @returns {string[]}
+     */
+    awaitingIds() {
+      const ids = new Set();
+      for (const entry of approvals.values()) {
+        if (entry.taskId) ids.add(entry.taskId);
+      }
+      return [...ids];
     },
   };
 }
@@ -1682,6 +2426,28 @@ function normalizeTask(value) {
   }
   const order = typeof raw.order === 'number' && Number.isFinite(raw.order) ? raw.order : 0;
   const repeat = REPEAT_VALUES.includes(String(raw.repeat)) ? String(raw.repeat) : '';
+  /** @type {WorklogEntry[]} */
+  const worklog = [];
+  if (Array.isArray(raw.worklog)) {
+    for (const item of raw.worklog) {
+      if (!item || typeof item !== 'object') continue;
+      const rawItem = /** @type {Record<string, unknown>} */ (item);
+      const text = typeof rawItem.text === 'string' ? rawItem.text.trim() : '';
+      if (!text) continue;
+      if (worklog.length >= WORKLOG_MAX) break;
+      const kind = WORKLOG_KINDS.includes(String(rawItem.kind)) ? /** @type {WorklogKind} */ (rawItem.kind) : 'note';
+      const entry = {
+        id: typeof rawItem.id === 'string' && rawItem.id ? rawItem.id.slice(0, 64) : randomUUID(),
+        at: typeof rawItem.at === 'string' && rawItem.at ? rawItem.at : now,
+        kind,
+        text: text.slice(0, WORKLOG_TEXT_MAX),
+      };
+      if (typeof rawItem.requestId === 'string' && rawItem.requestId) entry.requestId = rawItem.requestId.slice(0, 128);
+      worklog.push(entry);
+    }
+  }
+  const agentSession =
+    typeof raw.agentSession === 'string' && raw.agentSession ? raw.agentSession.slice(0, AGENT_SESSION_MAX) : '';
   return {
     id,
     title: title.slice(0, TITLE_MAX),
@@ -1694,9 +2460,13 @@ function normalizeTask(value) {
     pinned: Boolean(raw.pinned),
     archived: Boolean(raw.archived),
     repeat,
+    startsNow: Boolean(raw.startsNow ?? raw.starts_now),
+    folder: normalizeFolder(raw.folder),
     order,
     createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : now,
     updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : now,
+    worklog,
+    agentSession,
   };
 }
 
@@ -1808,9 +2578,15 @@ function seedTasks() {
       done,
     })),
     pinned: false,
+    archived: false,
+    repeat: '',
+    startsNow: false,
+    folder: '',
     order: index + 1,
     createdAt: stamp,
     updatedAt: stamp,
+    worklog: [],
+    agentSession: '',
   }));
 }
 

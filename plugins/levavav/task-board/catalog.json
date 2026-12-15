@@ -1,13 +1,13 @@
 {
   "en": {
     "title": "Task Board",
-    "description": "Task list with search, status and priority filters, sorting and full CRUD, stored on disk; the Agent reads and manages the same tasks through MCP tools.",
+    "description": "Task list with search, status and priority filters, sorting and full CRUD, stored on disk; the Agent reads and manages the same tasks through MCP tools, runs a task with its worklog on the card, and folders group the tasks of one project for a single Agent.",
     "readme": "README.md",
     "credit": "[Lev](https://github.com/Levavav)"
   },
   "zh-CN": {
     "title": "任务看板",
-    "description": "支持搜索、状态与优先级筛选、排序和完整增删改查的任务列表，数据保存在本地磁盘；Agent 通过 MCP 工具读取并管理同一份任务。",
+    "description": "支持搜索、状态与优先级筛选、排序和完整增删改查的任务列表，数据保存在本地磁盘；Agent 通过 MCP 工具读取并管理同一份任务，可以执行任务并把过程写进卡片上的日志，还可以用文件夹把同一个项目的任务聚给一个 Agent。",
     "readme": "README.zh-CN.md",
     "credit": "[Lev](https://github.com/Levavav)"
   }

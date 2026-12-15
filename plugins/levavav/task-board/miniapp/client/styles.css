@@ -22,7 +22,19 @@
   --mcode-radius-control: 8px;
   --mcode-shadow: 0 0 20px rgb(10 10 10 / 8%);
   --mcode-shadow-raised: 0 8px 28px rgb(10 10 10 / 12%);
+  /* The blue of the MiniMax logo. The board uses it for its own effects only. */
+  --mcode-neon-1: #017cff;
+  --mcode-neon-2: #02aeff;
+  --mcode-neon-3: #76b9ed;
+  --mcode-neon-soft: #017cff24;
+  --mcode-neon-glow: #02aeff40;
   --mcode-ease: 160ms cubic-bezier(0.2, 0, 0.2, 1);
+  /* The blue of the MiniMax icon: the live effects of the board use it. */
+  --mcode-neon-1: #017cff;
+  --mcode-neon-2: #02aeff;
+  --mcode-neon-3: #76b9ed;
+  --mcode-neon-soft: #017cff1f;
+  --mcode-neon-glow: #02aeff33;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -48,6 +60,8 @@
     --mcode-primary-action-text: #171717;
     --mcode-shadow: 0 0 20px rgb(0 0 0 / 40%);
     --mcode-shadow-raised: 0 8px 28px rgb(0 0 0 / 45%);
+    --mcode-neon-soft: #02aeff33;
+    --mcode-neon-glow: #02aeff59;
   }
 }
 
@@ -73,6 +87,8 @@
   --mcode-primary-action-text: #171717;
   --mcode-shadow: 0 0 20px rgb(0 0 0 / 40%);
   --mcode-shadow-raised: 0 8px 28px rgb(0 0 0 / 45%);
+  --mcode-neon-soft: #02aeff33;
+  --mcode-neon-glow: #02aeff59;
 }
 
 *,
@@ -707,6 +723,45 @@ textarea {
   transition: background var(--mcode-ease), color var(--mcode-ease), border-color var(--mcode-ease);
 }
 
+/* ---------- Folders ---------- */
+
+.chip--folder {
+  color: var(--mcode-text);
+}
+
+.chip--remove {
+  padding: 0 8px;
+  color: var(--mcode-text-subtle);
+}
+
+.chip--remove:hover {
+  color: var(--mcode-danger);
+  background: var(--mcode-danger-soft);
+}
+
+.chip--add {
+  padding: 0 10px;
+  border-style: dashed;
+  color: var(--mcode-text-muted);
+}
+
+.folder-form {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.folder-form .input {
+  width: 180px;
+  height: 30px;
+}
+
+.pill--folder {
+  color: var(--mcode-text-muted);
+  background: transparent;
+  border-style: dashed;
+}
+
 .chip:hover {
   color: var(--mcode-text);
   border-color: var(--mcode-border-strong);
@@ -840,6 +895,9 @@ textarea {
 
 .task {
   position: relative;
+  /* The card keeps its own layers to itself: the light of the glass and the
+     beam that runs around the frame stay inside the card. */
+  isolation: isolate;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 12px;
@@ -1083,6 +1141,158 @@ textarea {
   font-size: 14px;
 }
 
+/* ---------- The Agent on a task ---------- */
+
+.task__run {
+  color: var(--mcode-text-muted);
+}
+
+.task__run.is-running {
+  color: var(--mcode-accent);
+}
+
+.task__run.is-running .icon {
+  animation: task-run-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes task-run-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.worklog {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--mcode-border);
+  border-radius: var(--mcode-radius-control);
+  background: var(--mcode-surface-muted);
+}
+
+.worklog__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 2px 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--mcode-text-muted);
+  font: inherit;
+  font-size: 12px;
+  line-height: 16px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.worklog__head:hover {
+  color: var(--mcode-text);
+}
+
+.worklog__head:focus-visible {
+  outline: 2px solid var(--mcode-accent);
+  outline-offset: 2px;
+}
+
+.worklog__chevron {
+  flex: none;
+  transition: transform var(--mcode-ease);
+}
+
+.worklog.is-open .worklog__chevron {
+  transform: rotate(180deg);
+}
+
+.worklog__list {
+  display: none;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.worklog.is-open .worklog__list {
+  display: flex;
+}
+
+.worklog__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  padding-left: 8px;
+  border-left: 2px solid var(--mcode-border);
+  color: var(--mcode-text-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.worklog__item--run {
+  border-left-color: var(--mcode-accent);
+}
+
+.worklog__item--tool {
+  border-left-color: var(--mcode-border-strong);
+}
+
+.worklog__item--ask {
+  border-left-color: var(--mcode-warning);
+  color: var(--mcode-text);
+}
+
+.worklog__item--text {
+  border-left-color: var(--mcode-success);
+  color: var(--mcode-text);
+}
+
+.worklog__time {
+  flex: none;
+  color: var(--mcode-text-subtle);
+  font-variant-numeric: tabular-nums;
+}
+
+.worklog__text {
+  flex: 1 1 160px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.worklog__actions {
+  display: flex;
+  flex: none;
+  gap: 4px;
+}
+
+.worklog__actions .btn {
+  height: 22px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+.worklog__live {
+  max-height: 96px;
+  overflow: auto;
+  color: var(--mcode-accent);
+  font-size: 12px;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+[data-density='compact'] .worklog {
+  padding: 4px 8px;
+}
+
 /* ---------- Pills ---------- */
 
 .pill {
@@ -1132,6 +1342,42 @@ textarea {
   background: transparent;
 }
 
+/* ---------- Start now ---------- */
+
+.pill--now {
+  color: var(--mcode-accent);
+  background: var(--mcode-accent-soft);
+  border-color: color-mix(in srgb, var(--mcode-accent) 35%, transparent);
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.pill--now:hover {
+  border-color: var(--mcode-accent);
+}
+
+.field--check {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.field__check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--mcode-text);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.field__check input {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--mcode-accent);
+  cursor: pointer;
+}
+
 /* ---------- Buttons ---------- */
 
 .btn {
@@ -1160,6 +1406,7 @@ textarea {
 
 .btn--primary:hover:not(:disabled) {
   opacity: 0.88;
+  box-shadow: 0 0 0 3px var(--mcode-neon-soft);
 }
 
 .btn--secondary {
@@ -1760,8 +2007,17 @@ kbd {
   border-color: var(--mcode-border-strong);
 }
 
+/* A new card arrives: it fades in and takes its place. */
+.task--enter {
+  animation: task-in 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* A card the Agent has just touched lights up for a moment. */
 .task--fresh {
-  animation: task-in 240ms ease-out;
+  border-color: var(--mcode-accent);
+  background: var(--mcode-accent-soft);
+  transform: scale(1.004);
+  transition-duration: 420ms;
 }
 
 @keyframes task-in {
@@ -1803,7 +2059,333 @@ dialog[open] {
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+  }
+}
+
+/* ---------- Motion ---------- */
+
+/* The list anchors the cards that are on their way out. */
+.task-list {
+  position: relative;
+}
+
+/* A card that leaves shrinks away instead of blinking out. */
+.task--leaving {
+  pointer-events: none;
+  z-index: 2;
+}
+
+.task--leave {
+  animation: task-leave 220ms ease-in forwards;
+}
+
+@keyframes task-leave {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+
+/* A finished task gets a short accent. */
+.task--pop {
+  animation: task-pop 320ms ease-out;
+}
+
+@keyframes task-pop {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.012);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* The card that is being dragged lifts off the board. */
+.task--dragging {
+  opacity: 0.5;
+  transform: scale(1.008);
+  box-shadow: var(--mcode-shadow-raised);
+  cursor: grabbing;
+}
+
+/* The line that shows where the card will land. */
+.task--drop-before::after,
+.task--drop-after::after {
+  animation: drop-line-in 180ms var(--mcode-ease);
+}
+
+@keyframes drop-line-in {
+  from {
+    opacity: 0;
+    transform: scaleX(0.35);
+  }
+  to {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+}
+
+/* A soft cross-fade where the browser knows the View Transitions API. */
+::view-transition-old(root) {
+  animation: view-out 160ms ease-in;
+}
+
+::view-transition-new(root) {
+  animation: view-in 220ms ease-out;
+}
+
+@keyframes view-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes view-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* ---------- Live effects ---------- */
+
+/* The beam needs a real angle, so the browser can turn it around. */
+@property --beam-angle {
+  syntax: '<angle>';
+  initial-value: 0deg;
+  inherits: false;
+}
+
+/* The light that runs along the border of a card the Agent works on. */
+.task__beam {
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  /* The ring sits inside the frame of the card, so it follows its corners. */
+  border-radius: calc(var(--mcode-radius-card) - 1px);
+  pointer-events: none;
+  opacity: 0;
+  background: conic-gradient(
+    from var(--beam-angle, 0deg),
+    transparent 0deg,
+    transparent 215deg,
+    var(--mcode-neon-1) 250deg,
+    var(--mcode-neon-2) 285deg,
+    var(--mcode-neon-3) 315deg,
+    transparent 345deg
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  /* A small glow, so the light reads as light and not as a line. */
+  filter: drop-shadow(0 0 3px var(--mcode-neon-glow));
+  transition: opacity 240ms var(--mcode-ease);
+}
+
+/* The soft light that slides over a card that has just arrived. */
+.task__shimmer {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  /* Behind the text of the card: the light shines through the glass. */
+  z-index: -1;
+  background-image: linear-gradient(
+    104deg,
+    transparent 38%,
+    var(--mcode-neon-glow) 50%,
+    transparent 62%
+  );
+  background-size: 240% 100%;
+  background-repeat: no-repeat;
+}
+
+/* The Agent works on this card: the light runs along the border. */
+.task--beaming {
+  border-color: color-mix(in srgb, var(--mcode-neon-1) 20%, var(--mcode-border));
+}
+
+.task--beaming .task__beam {
+  opacity: 1;
+}
+
+/* The Agent waits for an answer: the light stands and breathes. */
+.task--awaiting {
+  border-color: color-mix(in srgb, var(--mcode-neon-2) 28%, var(--mcode-border));
+}
+
+.task--awaiting .task__beam {
+  opacity: 1;
+}
+
+/* The spotlight follows the pointer over the counters. */
+.kpi,
+.chart-card {
+  position: relative;
+  isolation: isolate;
+}
+
+.kpi::after,
+.chart-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    240px circle at var(--spot-x, 50%) var(--spot-y, 50%),
+    var(--mcode-neon-soft),
+    transparent 70%
+  );
+  transition: opacity 220ms var(--mcode-ease);
+}
+
+.kpi:hover::after,
+.chart-card:hover::after {
+  opacity: 1;
+}
+
+.kpi:hover,
+.chart-card:hover {
+  border-color: color-mix(in srgb, var(--mcode-neon-1) 40%, var(--mcode-border));
+}
+
+/* The halo behind the ring, when the Agent works on a task. */
+.donut {
+  isolation: isolate;
+}
+
+.donut::before {
+  content: '';
+  position: absolute;
+  inset: -8px;
+  z-index: -1;
+  border-radius: 50%;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(circle, var(--mcode-neon-glow) 0%, transparent 68%);
+}
+
+/* Only the motion lives here: with less movement the board stays calm. */
+@media (prefers-reduced-motion: no-preference) {
+  .task--beaming .task__beam {
+    animation: beam-spin 3.4s linear infinite;
+  }
+
+  .task--awaiting .task__beam {
+    animation: beam-spin 7s linear infinite, beam-breathe 2.6s ease-in-out infinite;
+  }
+
+  .task--shine .task__shimmer {
+    opacity: 1;
+    animation: shimmer-sweep 900ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .task__run.is-running {
+    background-image: linear-gradient(
+      115deg,
+      var(--mcode-neon-soft),
+      transparent 45%,
+      var(--mcode-neon-glow)
+    );
+    background-size: 220% 100%;
+    animation: gradient-shift 3.2s ease-in-out infinite;
+    box-shadow: 0 0 10px -2px var(--mcode-neon-glow);
+  }
+
+  .donut--alive::before {
+    opacity: 1;
+    animation: donut-breathe 3.6s ease-in-out infinite;
+  }
+
+  .dot--active.is-alive {
+    animation: dot-pulse 2.4s ease-in-out infinite;
+  }
+}
+
+@keyframes beam-spin {
+  to {
+    --beam-angle: 360deg;
+  }
+}
+
+@keyframes beam-breathe {
+  0%,
+  100% {
+    opacity: 0.5;
+  }
+
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes shimmer-sweep {
+  from {
+    background-position: 140% 50%;
+  }
+
+  to {
+    background-position: -60% 50%;
+  }
+}
+
+@keyframes gradient-shift {
+  0% {
+    background-position: 0% 50%;
+  }
+
+  50% {
+    background-position: 100% 50%;
+  }
+
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+@keyframes donut-breathe {
+  0%,
+  100% {
+    transform: scale(0.9);
+    opacity: 0.35;
+  }
+
+  50% {
+    transform: scale(1.08);
+    opacity: 0.9;
+  }
+}
+
+@keyframes dot-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+
+  50% {
+    transform: scale(1.25);
+    opacity: 0.7;
   }
 }

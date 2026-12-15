@@ -186,6 +186,7 @@
         <div class="quick" role="group" aria-labelledby="quick-label">
           <span class="quick__label" id="quick-label" data-i18n="quick.label">Быстрый выбор</span>
           <div class="chips" id="quick-filter">
+            <button type="button" class="chip" data-quick="now" aria-pressed="false" data-i18n="quick.now">Сейчас</button>
             <button type="button" class="chip" data-quick="none" aria-pressed="true" data-i18n="quick.none">Все сроки</button>
             <button type="button" class="chip" data-quick="overdue" aria-pressed="false" data-i18n="quick.overdue">Просроченные</button>
             <button type="button" class="chip" data-quick="today" aria-pressed="false" data-i18n="quick.today">На сегодня</button>
@@ -196,6 +197,15 @@
         <div class="quick quick--tags" id="tag-block" hidden>
           <span class="quick__label" id="tag-label" data-i18n="tags.label">Теги</span>
           <div class="chips" id="tag-filter"></div>
+        </div>
+
+        <div class="quick quick--folders" id="folder-block">
+          <span class="quick__label" id="folder-label" data-i18n="folders.label">Папки</span>
+          <div class="chips" id="folder-filter"></div>
+          <form class="folder-form" id="folder-form" hidden>
+            <input class="input" id="folder-name" maxlength="40" autocomplete="off" data-i18n-placeholder="folders.placeholder" placeholder="название папки" />
+            <button type="submit" class="btn btn--secondary" data-i18n="folders.create">Создать</button>
+          </form>
         </div>
 
         <div class="activity">
@@ -307,6 +317,19 @@
           </div>
         </div>
 
+        <div class="field field--check">
+          <label class="field__check">
+            <input type="checkbox" id="task-starts-now" name="startsNow" />
+            <span data-i18n="field.startsNow">Начинать сейчас</span>
+          </label>
+          <p class="field__hint" data-i18n="field.startsNow.hint">Срок есть, а делать надо прямо сейчас.</p>
+        </div>
+
+        <div class="field">
+          <label class="field__label" for="task-folder" data-i18n="field.folder">Папка</label>
+          <select class="input" id="task-folder" name="folder"></select>
+        </div>
+
         <div class="field">
           <label class="field__label" for="task-tags" data-i18n="field.tags">Теги</label>
           <input class="input" id="task-tags" name="tags" list="tag-options" data-i18n-placeholder="field.tags.placeholder" placeholder="через запятую" autocomplete="off" />
@@ -325,6 +348,7 @@
         <p class="form-error" id="form-error" role="alert" hidden></p>
 
         <div class="dialog__actions">
+          <button type="button" class="btn btn--link" id="task-to-chat" hidden data-i18n="btn.toChat">Передать в чат</button>
           <button type="button" class="btn btn--secondary" data-close="task-dialog" data-i18n="btn.cancel">Отмена</button>
           <button type="submit" class="btn btn--primary" id="task-submit">Создать</button>
         </div>
@@ -384,6 +408,7 @@
     </div>
 
     <script src="assets/i18n.js"></script>
+    <script src="assets/motion.js"></script>
     <script src="assets/app.js"></script>
   </body>
 </html>
