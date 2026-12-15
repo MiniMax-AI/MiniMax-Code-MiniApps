@@ -351,8 +351,12 @@ export async function start(context) {
       }
       if (apply) {
         const applied = result.applied || {};
-        const moved = (applied.sessions || 0) + (applied.projects || 0);
-        // Only a run that actually moved rows replaces the rollback journal.
+        const moved =
+          (applied.sessions || 0) +
+          (applied.projects || 0) +
+          (applied.removedProjects || 0) +
+          (applied.hiddenProjects || 0);
+        // Only a run that actually changed rows replaces the rollback journal.
         if (moved > 0 && result.rollback) {
           state.relocate = { rollback: result.rollback, at: Date.now() };
         }

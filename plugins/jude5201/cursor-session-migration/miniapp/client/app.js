@@ -608,15 +608,32 @@ async function runAutoRelocate() {
   try {
     const result = await api('/api/relocate', { method: 'POST', body: { apply: true } });
     const applied = result.applied || {};
-    const moved = (applied.sessions || 0) + (applied.projects || 0);
-    if (result.rollback) state.relocate = { rollback: result.rollback };
+    const moved =
+      (applied.sessions || 0) +
+      (applied.projects || 0) +
+      (applied.removedProjects || 0) +
+      (applied.hiddenProjects || 0);
+    // 只在真的改动了行时才换回滚记录，和服务端保持一致。
+    if (moved > 0 && result.rollback) state.relocate = { rollback: result.rollback };
     els.relocateUndo.hidden = !state.relocate;
-    const left = Array.isArray(result.unresolved) ? result.unresolved.length : 0;
-    const tail = left ? `另有 ${left} 个目录在本机找不到唯一的等价位置，保留原样。` : '';
+    const kept = Array.isArray(result.keptFolders) ? result.keptFolders.length : 0;
+    const tail = kept
+      ? `另有 ${kept} 个失效目录的项目文件夹保留原样（所在卷没挂载、已置顶或附加数据读不出来）。`
+      : '';
+    const parts = [];
+    if (applied.sessions) parts.push(`${applied.sessions} 条会话改到真实存在的目录`);
+    if (applied.projects) parts.push(`${applied.projects} 个项目文件夹改到真实存在的目录`);
+    if (applied.removedProjects) parts.push(`删除 ${applied.removedProjects} 个空的项目文件夹`);
+    if (applied.hiddenProjects) {
+      const ambiguous = applied.hiddenAmbiguous
+        ? `（其中 ${applied.hiddenAmbiguous} 个在多个卷上都有同名目录）`
+        : '';
+      parts.push(`清除 ${applied.hiddenProjects} 个失效目录的项目文件夹${ambiguous}`);
+    }
     setRelocateStatus(
       moved
-        ? `已自动修复：${applied.sessions || 0} 条会话、${applied.projects || 0} 个项目文件夹改到真实存在的目录。完全退出并重新打开 MiniMax Code 后，任务列表不再显示已删除。${tail}`
-        : `已自动检查 ${result.scanned} 条会话，没有指向已失效目录的内容。${tail}`,
+        ? `已自动修复：${parts.join('，')}。完全退出并重新打开 MiniMax Code 后，任务列表不再显示已删除。${tail}`
+        : `已自动检查 ${result.scanned} 条会话，没有需要改写的失效路径。${tail}`,
     );
     if (moved) setStatus('已自动修复失效的工作目录；完全退出并重新打开 MiniMax Code 后生效。');
     return result;
@@ -638,8 +655,12 @@ async function undoAutoRelocate() {
     const result = await api('/api/relocate', { method: 'POST', body: { restore: true } });
     state.relocate = null;
     els.relocateUndo.hidden = true;
+    const folders = [];
+    if (result.foldersRestored) folders.push(`恢复 ${result.foldersRestored} 个被删除的空文件夹`);
+    if (result.foldersShown) folders.push(`重新显示 ${result.foldersShown} 个被清除的文件夹`);
+    const extra = folders.length ? `，并${folders.join('、')}` : '';
     setRelocateStatus(
-      `已撤销上次路径修复：${result.restored} 条会话、${result.projectsRestored} 个项目文件夹放回原来的目录。完全退出并重新打开 MiniMax Code 后生效。`,
+      `已撤销上次路径修复：${result.restored} 条会话、${result.projectsRestored} 个项目文件夹放回原来的目录${extra}。完全退出并重新打开 MiniMax Code 后生效。`,
     );
   } catch (error) {
     setRelocateStatus(`撤销路径修复失败：${describe(error)}`, true);

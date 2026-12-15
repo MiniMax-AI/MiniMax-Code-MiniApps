@@ -30,7 +30,9 @@ report added and refuses when a session was used after the import (unless --forc
 `regroup` only reads; `regroup --apply` moves already imported sessions to their
 project directory and writes the rollback journal; `regroup --restore` puts them
 back. `relocate` rewrites a working directory that no longer exists to the same
-path under a mounted volume, and only when exactly one volume holds it; --extra
+path under a mounted volume, and only when exactly one volume holds it, folds
+project folders that stand at one directory, removes a folder left without any
+session, and takes a folder whose directory is gone out of the sidebar; --extra
 adds a path that is only resolved and reported, never written.
 
 Exit codes: 0 completed, 2 completed with per-session errors, 1 configuration or
@@ -489,8 +491,13 @@ def run_relocate(args):
     result["paths"] = dict(result["paths"], **relocate_sessions.resolve_paths(extras))
     journal = result.pop("journal", {"entries": [], "projects": []})
     rollback = None
-    if journal.get("entries") or journal.get("projects"):
-        # Nothing moved: keep the previous rollback journal instead of overwriting it.
+    if (
+        journal.get("entries")
+        or journal.get("projects")
+        or journal.get("removedProjects")
+        or journal.get("hiddenProjects")
+    ):
+        # Nothing changed: keep the previous rollback journal instead of overwriting it.
         save(path, dict(journal, version=1), create=True)
         rollback = str(path)
     return 0, dict(result, mode="applied", rollback=rollback)
