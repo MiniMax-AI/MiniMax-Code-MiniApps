@@ -72,11 +72,11 @@ overrides the choice.
 3. The installer downloads into `<pluginsDir>/.miniapp-market-stage-<pluginId>-<random>/`, validates
    it (manifests, UTF-8, portable paths, no symlinks, at most 1024 files / 16 MiB per file / 64 MiB
    total), backs up the current install when there is one, and swaps directories with renames.
-4. The result reports `restartRequired: true` (kept for API compatibility), and the dismissible change-notice banner points you to the MiniApps page — changes take effect immediately without restarting MiniMax Code (reopen the MiniApp if it is currently open).
+4. The result reports `restartRequired: false` (legacy field kept for API compatibility), and the dismissible change-notice banner points you to the MiniApps page — changes take effect immediately without restarting MiniMax Code (reopen the MiniApp if it is currently open).
 
 ## Tested environment
 
-- **MiniMax Code 3.1.25 on Windows 11**, with Node.js 24.22.0 and git 2.55.0.windows.3.
+- **MiniMax Code 3.1.25 and 3.1.26 on Windows 11**, with Node.js 24.22.0 and git 2.55.0.windows.3.
 - `miniapp/miniapp.json` declares `"engines": { "mcode": ">=3.1.20" }`, and `surface.window`
   (`1160×780`, minimum `720×520`) needs 3.1.2, so 3.1.20 is the package's floor.
 - Upstream contract validation: `scripts/validate.mjs` (`npm run check`) from
@@ -92,8 +92,16 @@ overrides the choice.
   in the desktop client; verified live catalog sync on open and via **Sync Latest**, search and
   category/permission filters, bilingual README & `Data & access` summary rendering, plugin install
   flow, and the immediate-effect change-notice banner routing to the MiniApps page.
-- **Not verified**: macOS desktop rendering and install/rollback behavior on macOS have not been
-  tested directly.
+- **Host-side install/update/rollback verification (Windows 11, MiniMax Code 3.1.26)**: against a
+  host profile with 10 existing local plugins and a full SHA-256 baseline, installed the community
+  plugin `pomodoro-sit-timer` (v1.0.0, git download), updated it to a local v1.0.1 two-version fixture
+  (API download, backup `reason: update`), rolled it back (`restoredVersion: 1.0.0`, safety backup
+  `reason: rollback`), and uninstalled it. The Host's own MiniApps list picked up the new plugin,
+  showed the updated display name, and reflected the rollback without restarting MiniMax Code (all
+  changes visible within 1.5 s); all 10 pre-existing plugin trees stayed byte-identical (SHA-256
+  `IDENTICAL`) and no staging leftovers or plugin-state database rows remained after uninstall.
+- **Not verified**: macOS desktop rendering and install/rollback behavior on macOS, and the declared
+  `>=3.1.20` floor (only 3.1.25 and 3.1.26 were tested).
 
 ## Data & access
 
@@ -113,21 +121,25 @@ overrides the choice.
     of it. On Windows the OS keeps POSIX mode bits advisory (a `stat` of the file reports `0o666`), so
     treat the user-profile ACL, not the mode, as the real protection there.
   - `pending-restart.json`: recent install/update/uninstall/rollback actions tracked for the dismissible
-    change-notice banner (filename kept for backward compatibility).
+    change-notice banner (filename and legacy `restartRequired` field kept for backward compatibility;
+    the field is always `false`).
   - `cache/catalog.json` and `cache/icons/*`: the hydrated catalog and downloaded icons.
   - `repo-cache/`: the sparse git checkout used to fetch one plugin directory.
   - `backups/<pluginId>/<backupId>/`: `payload/` (a copy of the plugin directory, without
     `node_modules`) and `meta.json`.
-- **Files read and written outside `context.dataDir`:** installed plugins live in
-  `<pluginsDir>/<pluginId>/`. Their `.minimax-plugin/plugin.json` and `miniapp/miniapp.json` are read
-  to report the installed version and to tell an update from a reinstall. Install, update, uninstall
-  and rollback then replace, remove or restore that directory — only after the explicit confirmation
-  described above, always with an automatic backup first and an atomic directory rename instead of an
-  in-place edit (install, update and rollback stage the new content beside the target first).
-  Temporary `.miniapp-market-stage-*` and `.miniapp-market-old-*` directories in the same folder are
-  cleaned up afterwards. Note that `<pluginsDir>` is *outside* `context.dataDir`, and the Host does
-  not specify that layout, so the resolution order above is a best-effort reading of it; Settings
-  shows the resolved path and its source, and can correct it.
+- **Files read and written outside `context.dataDir`:** installed local plugins live in
+  `<hostDataDir>/plugins/<pluginId>/` (on a standard profile, `~/.minimax/plugins/<pluginId>/`). The
+  Mini App public API exposes no plugin-management endpoint, so the market manages that local plugin
+  directory directly, using the same directory layout the Host uses for local plugins; on MiniMax
+  Code 3.1.26 the Host watches the directory and rescans it without a restart. Their
+  `.minimax-plugin/plugin.json` and `miniapp/miniapp.json` are read to report the installed version and
+  to tell an update from a reinstall. Install, update, uninstall and rollback then replace, remove or
+  restore that directory — only after the explicit confirmation described above, always with an
+  automatic backup first and an atomic directory rename instead of an in-place edit (install, update
+  and rollback stage the new content beside the target first). Temporary `.miniapp-market-stage-*`
+  and `.miniapp-market-old-*` directories in the same folder are cleaned up afterwards. The plugins
+  directory is resolved in the four-step order above; Settings shows the resolved path and its source,
+  and `customPluginsDir` can correct it if a host profile stores plugins elsewhere.
 - **Network hosts:** by default `raw.githubusercontent.com` (catalog tables, manifests, READMEs,
   icons, and raw file downloads), `api.github.com` (the REST tree used by the API fallback), and
   `github.com` (the git remote), all for `MiniMax-AI/MiniMax-Code-MiniApps`. All three are user

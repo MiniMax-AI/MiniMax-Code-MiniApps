@@ -403,7 +403,7 @@ export function createServerHandler(context, deps = {}) {
       gitAvailable: git.available,
       gitVersion: git.version,
       settings,
-      restartRequired: pending?.restartRequired === true,
+      restartRequired: false,
       pendingActions: Array.isArray(pending?.actions) ? pending.actions : [],
       lastSyncAt,
     };

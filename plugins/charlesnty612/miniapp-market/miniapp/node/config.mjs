@@ -2,7 +2,7 @@
  * Settings, paths and atomic file writes for the MiniApp Market runtime.
  *
  * The store keeps two small JSON files inside `dataDir`: `settings.json` (user preferences, mode
- * 0o600) and `pending-restart.json` (actions that need a restart before they take effect).
+ * 0o600) and `pending-restart.json` (recent actions shown in the change-notice banner; filename kept for compatibility).
  * Everything is written through `atomicWriteFile`, so a crash mid-write cannot truncate either one.
  */
 
@@ -369,7 +369,7 @@ export function createConfigStore({ dataDir, pluginRoot, logger } = {}) {
       : [];
 
     return {
-      restartRequired: Boolean(source.restartRequired) && actions.length > 0,
+      restartRequired: false,
       actions,
     };
   }
@@ -384,7 +384,7 @@ export function createConfigStore({ dataDir, pluginRoot, logger } = {}) {
     const current = await loadPendingRestart();
     const entry = { ...action, type: action.type.trim(), at: new Date().toISOString() };
     const state = {
-      restartRequired: true,
+      restartRequired: false,
       actions: [...current.actions, entry].slice(-MAX_PENDING_ACTIONS),
     };
 

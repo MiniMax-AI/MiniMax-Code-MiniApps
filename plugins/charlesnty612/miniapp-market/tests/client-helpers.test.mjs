@@ -107,5 +107,7 @@ describe('client i18n dictionaries', () => {
     assert.match(DICT.en['btn.openPlugins'], /MiniApps/);
     assert.match(DICT.en['banner.body'], /without restarting/i);
     assert.doesNotMatch(DICT.en['banner.title'], /Restart required/i);
+    assert.equal(Object.hasOwn(DICT.en, 'toast.restartNeeded'), false);
+    assert.equal(Object.hasOwn(DICT['zh-Hans'], 'toast.restartNeeded'), false);
   });
 });

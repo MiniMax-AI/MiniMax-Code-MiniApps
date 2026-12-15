@@ -710,7 +710,7 @@ describe('MiniApp Market HTTP server', () => {
       assert.equal(body.previousVersion, null);
       assert.equal(body.backupId, null);
       assert.equal(body.method, 'api');
-      assert.equal(body.restartRequired, true);
+      assert.equal(body.restartRequired, false);
 
       assert.equal(await readInstalledVersion(pluginsDir, 'demo-app'), '1.0.0');
       assert.equal(await pathExists(path.join(pluginsDir, 'demo-app', 'miniapp', 'miniapp.json')), true);
@@ -718,9 +718,9 @@ describe('MiniApp Market HTTP server', () => {
       assert.deepEqual((await readdir(pluginsDir)).sort(), ['demo-app', 'local-tool'].sort());
     });
 
-    it('reports the pending restart and the new catalog status', async () => {
+    it('reports pending change actions and the new catalog status', async () => {
       const bootstrap = await requestJson(`${baseUrl}/api/bootstrap`);
-      assert.equal(bootstrap.body.restartRequired, true);
+      assert.equal(bootstrap.body.restartRequired, false);
       assert.deepEqual(bootstrap.body.pendingActions.map((action) => action.type), ['installed']);
       assert.equal(bootstrap.body.pendingActions[0].pluginId, 'demo-app');
 
@@ -776,7 +776,7 @@ describe('MiniApp Market HTTP server', () => {
       assert.equal(body.ok, true);
       assert.equal(body.restoredVersion, '1.0.0');
       assert.match(body.safetyBackupId, BACKUP_ID_RE);
-      assert.equal(body.restartRequired, true);
+      assert.equal(body.restartRequired, false);
 
       assert.equal(await readInstalledVersion(pluginsDir, 'demo-app'), '1.0.0');
     });
@@ -834,7 +834,7 @@ describe('MiniApp Market HTTP server', () => {
       assert.equal(response.status, 200);
       assert.equal(body.ok, true);
       assert.match(body.backupId, BACKUP_ID_RE);
-      assert.equal(body.restartRequired, true);
+      assert.equal(body.restartRequired, false);
       uninstallBackupId = body.backupId;
 
       assert.equal(await pathExists(path.join(pluginsDir, 'demo-app')), false);

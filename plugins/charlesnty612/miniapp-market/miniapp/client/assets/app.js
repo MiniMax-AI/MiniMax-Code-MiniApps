@@ -154,7 +154,6 @@ const state = {
   backups: null,
   backupsLoading: false,
   backupsError: null,
-  pendingRestart: false,
   pendingActions: [],
   bannerDismissed: false,
   busy: false,
@@ -688,13 +687,11 @@ async function openPluginsPage() {
 function applyBootstrap(data) {
   if (!data || typeof data !== 'object') return;
   state.bootstrap = data;
-  if (typeof data.restartRequired === 'boolean') state.pendingRestart = data.restartRequired;
   if (data.pendingActions !== undefined) state.pendingActions = data.pendingActions;
 }
 
 function applyMutation(result) {
   if (!result || typeof result !== 'object') return;
-  if (typeof result.restartRequired === 'boolean') state.pendingRestart = result.restartRequired;
   if (result.pendingActions !== undefined) state.pendingActions = result.pendingActions;
   state.bannerDismissed = false;
   renderBanner();
@@ -919,7 +916,7 @@ function renderFilterPills() {
 
 function renderBanner() {
   if (!dom.banner) return;
-  const visible = state.pendingRestart && !state.bannerDismissed;
+  const visible = pendingCount() > 0 && !state.bannerDismissed;
   dom.banner.hidden = !visible;
   if (!visible) return;
   const count = pendingCount();
@@ -2443,7 +2440,6 @@ async function performInstall(item) {
     const version = result?.version || item.version || '';
     const name = titleOf(item) || item.pluginId;
     toast(t('toast.installed', { name, version }), 'success');
-    if (result?.restartRequired) toast(t('toast.restartNeeded'), 'info');
     await refreshAfterMutation();
   });
 }

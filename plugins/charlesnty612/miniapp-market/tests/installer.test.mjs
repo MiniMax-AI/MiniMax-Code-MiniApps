@@ -750,7 +750,7 @@ describe('createInstaller over git sparse checkout', () => {
     assert.equal(result.previousVersion, null);
     assert.equal(result.backupId, null);
     assert.equal(result.method, 'git');
-    assert.equal(result.restartRequired, true);
+    assert.equal(result.restartRequired, false);
     assert.deepEqual(result.pendingActions.map((action) => action.type), ['installed']);
 
     const installedDir = path.join(pluginsDir, 'demo-app');
@@ -833,7 +833,7 @@ describe('createInstaller over git sparse checkout', () => {
     assert.equal(result.ok, true);
     assert.equal(result.restoredVersion, '1.0.0');
     assert.match(result.safetyBackupId ?? '', BACKUP_ID_RE);
-    assert.equal(result.restartRequired, true);
+    assert.equal(result.restartRequired, false);
 
     const manifestPath = path.join(pluginsDir, 'demo-app', '.minimax-plugin', 'plugin.json');
     assert.equal(JSON.parse(await readFile(manifestPath, 'utf8')).version, '1.0.0');
@@ -856,7 +856,7 @@ describe('createInstaller over git sparse checkout', () => {
     assert.equal(result.ok, true);
     assert.equal(result.pluginId, 'demo-app');
     assert.match(result.backupId ?? '', BACKUP_ID_RE);
-    assert.equal(result.restartRequired, true);
+    assert.equal(result.restartRequired, false);
     assert.deepEqual(result.pendingActions.map((action) => action.type), ['installed', 'updated', 'rollback', 'uninstalled']);
 
     assert.deepEqual(await readdir(pluginsDir), []);

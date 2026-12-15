@@ -64,11 +64,11 @@ MiniApp 市场写入的插件目录按以下顺序解析：设置里的 `customP
 3. 安装器下载到 `<pluginsDir>/.miniapp-market-stage-<pluginId>-<随机串>/`，校验清单、UTF-8、可移植
    路径、无符号链接，以及最多 1024 个文件 / 单文件 16 MiB / 合计 64 MiB 的上限；已有安装则先备份，
    再用重命名换目录。
-4. 结果返回 `restartRequired: true`（保留用于兼容旧接口），顶部绿色提示条会保留到你手动关闭，提示变更已立即生效、无需重启并可前往「轻应用」页面（运行中的轻应用重新打开即可加载新版本）。
+4. 结果返回 `restartRequired: false`（保留用于兼容旧接口的旧字段），顶部绿色提示条会保留到你手动关闭，提示变更已立即生效、无需重启并可前往「轻应用」页面（运行中的轻应用重新打开即可加载新版本）。
 
 ## 测试环境
 
-- **MiniMax Code 3.1.25，Windows 11**，Node.js 24.22.0，git 2.55.0.windows.3。
+- **MiniMax Code 3.1.25 与 3.1.26，Windows 11**，Node.js 24.22.0，git 2.55.0.windows.3。
 - `miniapp/miniapp.json` 声明了 `"engines": { "mcode": ">=3.1.20" }`，而 `surface.window`
   （`1160×780`，最小 `720×520`）需要 3.1.2，因此这个包的下限是 3.1.20。
 - 上游契约校验：在 `MiniMax-AI/MiniMax-Code-MiniApps` 仓库的
@@ -83,7 +83,14 @@ MiniApp 市场写入的插件目录按以下顺序解析：设置里的 `customP
 - **桌面端人工实测（Windows 11，MiniMax Code 3.1.25）**：已在桌面端安装并打开 `/market`，实测通过
   打开即实时拉取与「拉取最新源」手动同步、搜索与分类/权限筛选、中英文 README 及「数据与访问」摘要
   渲染、安装确认流程，以及变更后顶部提示条跳转「轻应用」页面。
-- **未验证项**：macOS 桌面端渲染与本机安装/回滚流程尚未直接实测。
+- **宿主侧安装/更新/回滚实测（Windows 11，MiniMax Code 3.1.26）**：在一个已有 10 个本地插件的宿主
+  profile 上先记录全部插件目录的 SHA-256 基线，再用市场安装社区插件 `pomodoro-sit-timer`（v1.0.0，
+  git 下载），用本地双版本 fixture 更新到 v1.0.1（API 下载，备份 `reason: update`），回滚到 1.0.0
+  （安全备份 `reason: rollback`），最后卸载。宿主自己的 MiniApps 列表实时识别到了新插件、更新后的
+  显示名，并在回滚后恢复（均在 1.5 秒内反映，无需重启 MiniMax Code）；原 10 个插件的文件树哈希全部
+  `IDENTICAL`，卸载后无暂存残留，插件状态数据库也无测试插件记录。
+- **未验证项**：macOS 桌面端渲染与本机安装/回滚流程尚未直接实测；声明的最低版本 `>=3.1.20` 也未实测
+  （仅实测了 3.1.25 与 3.1.26）。
 
 ## 数据与权限
 
@@ -99,18 +106,20 @@ MiniApp 市场写入的插件目录按以下顺序解析：设置里的 `customP
     以及你在设置里填的 GitHub PAT。接口从不返回该令牌，只返回 `hasGithubToken`；服务端所有对外错误
     信息都会先抹掉它。在 Windows 上系统只把 POSIX 权限位当参考（`stat` 该文件会看到 `0o666`），
     那里真正起保护作用的是用户目录 ACL，而不是这个模式位。
-  - `pending-restart.json`：记录用于展示顶部变更提示条的近期安装/更新/卸载/回滚动作（文件名保留以向后兼容）。
+  - `pending-restart.json`：记录用于展示顶部变更提示条的近期安装/更新/卸载/回滚动作（文件名以及旧的 `restartRequired` 字段为向后兼容保留，该字段恒为 `false`）。
   - `cache/catalog.json` 与 `cache/icons/*`：补全后的目录与下载的图标。
   - `repo-cache/`：用于取单个插件目录的稀疏 git 检出。
   - `backups/<pluginId>/<backupId>/`：`payload/`（插件目录副本，不含 `node_modules`）和
     `meta.json`。
-- **`context.dataDir` 之外读写的文件：** 已装插件位于 `<pluginsDir>/<pluginId>/`。程序会读它的
-  `.minimax-plugin/plugin.json` 与 `miniapp/miniapp.json`，用于报告已装版本、区分升级与重装。安装、
-  更新、卸载、回滚随后会替换、删除或恢复这个目录 —— 只在上面说的显式确认之后，且总是先自动备份，用
-  目录重命名完成替换而不做原地改写（安装、更新、回滚会先在目标旁边暂存新内容）。同目录下临时的
-  `.miniapp-market-stage-*` 与 `.miniapp-market-old-*` 目录在结束后会被清理。需要说明的是，
-  `<pluginsDir>` 在 `context.dataDir` 之外，而宿主并未规定这一层布局，所以上面的解析顺序只是尽力
-  而为的推断；设置里会显示解析结果和它的来源，也能纠正。
+- **`context.dataDir` 之外读写的文件：** 已装本地插件位于宿主数据目录下的 `plugins/<pluginId>/`
+  （标准 profile 即 `~/.minimax/plugins/<pluginId>/`）。Mini App 公开 API 没有暴露插件管理接口，
+  因此市场直接管理这个本地插件目录，沿用宿主本地插件的目录布局；在 MiniMax Code 3.1.26 上宿主会监听
+  该目录并自动重扫，无需重启。程序会读它的 `.minimax-plugin/plugin.json` 与 `miniapp/miniapp.json`，
+  用于报告已装版本、区分升级与重装。安装、更新、卸载、回滚随后会替换、删除或恢复这个目录 —— 只在
+  上面说的显式确认之后，且总是先自动备份，用目录重命名完成替换而不做原地改写（安装、更新、回滚
+  会先在目标旁边暂存新内容）。同目录下临时的 `.miniapp-market-stage-*` 与 `.miniapp-market-old-*`
+  目录在结束后会被清理。插件目录按上面四级顺序解析；设置里会显示解析结果和它的来源，若宿主
+  profile 把插件放在别处，可用 `customPluginsDir` 纠正。
 - **网络主机：** 默认是 `raw.githubusercontent.com`（目录表、清单、README、图标以及逐文件下载）、
   `api.github.com`（API 兜底用的 REST 目录树）、`github.com`（git 远端），都指向
   `MiniMax-AI/MiniMax-Code-MiniApps`。三者都可以在设置里改（`rawBaseUrl`、`apiBaseUrl`、

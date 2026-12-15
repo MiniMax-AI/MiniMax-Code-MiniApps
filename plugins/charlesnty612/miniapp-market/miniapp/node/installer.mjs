@@ -986,7 +986,7 @@ export function createInstaller({
           previousVersion: previousVersion ?? null,
           backupId,
           method: usedMethod,
-          restartRequired: true,
+          restartRequired: false,
           pendingActions,
         };
       } finally {
@@ -1040,7 +1040,7 @@ export function createInstaller({
         ok: true,
         pluginId,
         backupId: backup.backupId,
-        restartRequired: true,
+        restartRequired: false,
         pendingActions,
       };
     });
@@ -1135,7 +1135,7 @@ export function createInstaller({
           pluginId,
           restoredVersion,
           safetyBackupId,
-          restartRequired: true,
+          restartRequired: false,
           pendingActions,
         };
       } finally {

@@ -595,7 +595,7 @@ describe('createConfigStore', () => {
     assert.equal(Object.hasOwn(settings, 'unknownField'), false);
   });
 
-  it('records, loads and clears pending restart actions', async () => {
+  it('records, loads and clears pending change actions', async () => {
     const { store, dataDir } = await makeConfigStore();
     assert.deepEqual(await store.loadPendingRestart(), { restartRequired: false, actions: [] });
 
@@ -605,7 +605,7 @@ describe('createConfigStore', () => {
       version: '1.4.0',
     });
 
-    assert.equal(state.restartRequired, true);
+    assert.equal(state.restartRequired, false);
     assert.equal(state.actions.length, 1);
     const [action] = state.actions;
     assert.equal(action.type, 'install');
@@ -614,11 +614,11 @@ describe('createConfigStore', () => {
     assert.ok(Number.isFinite(Date.parse(action.at)));
 
     const reloaded = await store.loadPendingRestart();
-    assert.equal(reloaded.restartRequired, true);
+    assert.equal(reloaded.restartRequired, false);
     assert.deepEqual(reloaded.actions, state.actions);
 
     const raw = JSON.parse(await readFile(path.join(dataDir, 'pending-restart.json'), 'utf8'));
-    assert.equal(raw.restartRequired, true);
+    assert.equal(raw.restartRequired, false);
     assert.equal(raw.actions.length, 1);
 
     const cleared = await store.clearPendingRestart();
@@ -665,7 +665,7 @@ describe('createConfigStore', () => {
     });
 
     const state = await store.loadPendingRestart();
-    assert.equal(state.restartRequired, true);
+    assert.equal(state.restartRequired, false);
     assert.equal(state.actions.length, 1);
     assert.equal(state.actions[0].type, 'update');
   });
