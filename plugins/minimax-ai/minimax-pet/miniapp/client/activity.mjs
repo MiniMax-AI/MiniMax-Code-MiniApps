@@ -381,6 +381,13 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
       const retainedSet = new Set(retainedIds);
       const openId = idOf(openSessionId?.());
       if (cardState.sessionId && cardState.sessionId !== openId) resetCard();
+      // An intentionally retained open card reacquires a fresh empty owner generation on reconnect
+      // without restoring any old reply before the Host verifies it.
+      if (openId && !openId.startsWith('pet:') && !cardState.sessionId && allowSession(openId)) {
+        cardOwnerGen++;
+        cardTicket++;
+        cardState = { sessionId: openId, ownerGen: cardOwnerGen, detail: null, fallback: null, loading: false, reading: false, error: null };
+      }
       const dispatchedCardOwner = cardState.sessionId === openId ? cardState.ownerGen : -1;
       const dispatchedCardTicket = cardTicket;
       const monitorOpen = openId && !openId.startsWith('pet:') && !incomingIds.has(openId) && !retainedSet.has(openId) && allowSession(openId) ? [openId] : [];
@@ -404,16 +411,19 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
         next.set(row.sessionId, eventSequence(row.sessionId) > before && previous ? { ...row, ...previous } : mergeSnapshot(row));
       }
       for (const [id, checked] of outside) {
-        // If this read was dispatched for the open card, discard it completely if the card was closed,
-        // reopened, or refreshed by a newer request while the poll was in flight.
-        if (monitorOpen[0] === id && !cardUnchanged(id)) {
-          if (verifiedOutside.has(id)) nextVerifiedOutside.set(id, verifiedOutside.get(id));
-          continue;
-        }
         if (eventSequence(id) > checked.before) {
           if (rows.has(id)) next.set(id, rows.get(id));
           if (verifiedOutside.has(id)) nextVerifiedOutside.set(id, verifiedOutside.get(id));
-        } else if (checked.row) {
+          continue;
+        }
+        // If this read was dispatched for the open card, discard its result if the card was closed,
+        // reopened, or refreshed by a newer request while the poll was in flight, without dropping rows.
+        if (monitorOpen[0] === id && !cardUnchanged(id)) {
+          if (rows.has(id)) next.set(id, rows.get(id));
+          if (verifiedOutside.has(id)) nextVerifiedOutside.set(id, verifiedOutside.get(id));
+          continue;
+        }
+        if (checked.row) {
           const merged = mergeSnapshot(checked.row);
           // Only lightweight summary metadata is retained in verifiedOutside; full reply text lives solely
           // on cardState while `id` remains the active open card.

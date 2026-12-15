@@ -962,6 +962,42 @@ domTest('an older monitored poll cannot overwrite a reopened card, promoted/reta
   assert.equal(acked.progress.unread.length, 0);
   acked.show(); // Render #2 after unread entry was cleared: text must not vanish!
   assert.equal(acked.text(), 'CheckingDone', 'acknowledged fallback remains visible while card stays on that turn');
+
+  // 4. Superseded monitored poll must never drop a newer observer-promoted running row from app.sessions.
+  const overtakePoll = deferred();
+  let ovMode = 'init';
+  const overtaken = await wiring(t, {
+    records: [record('ov-x', 'turn-A', 'Old A')],
+    session: async (id) => ovMode === 'hang-poll' ? overtakePoll.promise : { ...listed(id), updatedAtMs: 1100, lastAssistantText: 'Old A' },
+  });
+  overtaken.api.openTaskPreview('ov-x'); await flush(); overtaken.show();
+  ovMode = 'hang-poll';
+  const ovRefresh = overtaken.context.activitySource.refresh();
+  await settle();
+  ovMode = 'running';
+  overtaken.emit({ type: 'turn.started', sessionId: 'ov-x', turnId: 'turn-B' });
+  await settle();
+  assert.equal(overtaken.app.sessions.some((row) => row.sessionId === 'ov-x' && row.status === 'running'), true);
+  overtakePoll.resolve({ ...listed('ov-x', 'idle'), updatedAtMs: 1100, lastAssistantText: 'Old A' });
+  await ovRefresh; await flush();
+  assert.equal(overtaken.app.sessions.some((row) => row.sessionId === 'ov-x' && row.status === 'running'), true, 'observer-promoted running row survives superseded poll');
+  assert.equal(overtaken.app.selectedSessionId, 'ov-x');
+
+  // 5. Open acknowledged off-list card recovers its Host reply after a transient disconnect + reconnect.
+  const reconnected = await wiring(t, {
+    records: [record('rec-off', 'turn-A', 'Recovered reply')],
+    session: async (id) => ({ ...listed(id), updatedAtMs: 1500, lastAssistantText: 'Recovered reply' }),
+  });
+  reconnected.api.openTaskPreview('rec-off'); await flush(); reconnected.show();
+  assert.equal(reconnected.text(), 'Recovered reply');
+  assert.equal(reconnected.progress.unread.length, 0);
+  // Simulate transient observer disconnect (not permission denial).
+  reconnected.streams[0].end.resolve(); await flush(); reconnected.show();
+  assert.equal(reconnected.app.availability, 'unavailable');
+  assert.equal(reconnected.text(), translate('desk.unavailable'));
+  await reconnected.context.activitySource.refresh(); await flush(); reconnected.show();
+  assert.equal(reconnected.app.availability, 'ready');
+  assert.equal(reconnected.text(), 'Recovered reply', 'open off-list card reacquires ownership and reloads reply on reconnect');
 });
 
 domTest('poll confirming deletion invalidates the open card, and sessions deleted while closed never enter the bell', async (t) => {
