@@ -2,7 +2,7 @@
 
 Move the Agent sessions that Cursor stored on this machine into MiniMax Code as native sessions, then open them from the task list and read the original text again. Importing a session waits for your confirmation in the dialog: the app scans first, you choose what to migrate, and nothing is imported until you confirm.
 
-Opening the page is not read-only. On open and after every scan the app writes to MiniMax Code's session store without asking: it repairs sessions that were already imported (title and `sessionOrigin`), moves them to the project directory they came from (workspace fields), and rewrites a working directory that no longer exists on this machine to the directory it lives in now. The last step applies to every session and project folder whose directory is gone, not only to sessions that were imported from Cursor. Each of the three keeps a rollback journal, and none of them imports or deletes a session.
+Opening the page is not read-only. On open and after every scan the app writes to MiniMax Code's session store without asking: it repairs sessions that were already imported (title and `sessionOrigin`), moves them to the project directory they came from (workspace fields), and rewrites a working directory that no longer exists on this machine to the directory it lives in now. The last step applies to every session and project folder whose directory is gone, not only to sessions that were imported from Cursor. Regroup and path repair each keep a rollback journal; none of the three imports or deletes a session.
 
 [简体中文](README.zh-CN.md)
 
