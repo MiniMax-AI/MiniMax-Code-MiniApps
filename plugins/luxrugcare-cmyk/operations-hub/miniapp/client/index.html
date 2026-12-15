@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Operations Hub</title>
+    <script>
+      (function () {
+        try {
+          var dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+        } catch (error) {}
+      })();
+    </script>
+    <link rel="stylesheet" href="/assets/app.css" />
+  </head>
+  <body>
+    <div class="app" id="app">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3.5" y="3.5" width="7" height="7" rx="1.5"></rect>
+              <rect x="13.5" y="3.5" width="7" height="7" rx="1.5"></rect>
+              <rect x="3.5" y="13.5" width="7" height="7" rx="1.5"></rect>
+              <path d="M17 13.5v7M13.5 17h7"></path>
+            </svg>
+          </span>
+          <div class="brand-text">
+            <h1>Operations Hub</h1>
+            <p class="tagline">Inbox, bookings, money and stock — run them by chat or voice.</p>
+          </div>
+        </div>
+        <div class="topbar-meta">
+          <span class="sync-pill" id="sync-pill" data-state="connecting"><span class="sync-dot" aria-hidden="true"></span><span id="sync-label">Connecting…</span></span>
+        </div>
+      </header>
+
+      <div id="storage-banner" class="banner" data-tone="danger" role="alert" hidden></div>
+
+      <div class="workspace">
+        <section class="copilot card" id="copilot" aria-labelledby="copilot-title">
+          <div class="copilot-head">
+            <div class="copilot-heading">
+              <h2 id="copilot-title">Assistant</h2>
+              <p class="copilot-sub">Tell me what happened or what you need — I update the dashboard live.</p>
+            </div>
+            <div class="copilot-head-actions">
+              <button type="button" class="btn btn-quiet btn-small" id="new-chat-btn" title="Start a new conversation">New chat</button>
+              <button type="button" class="btn btn-quiet btn-small" id="open-transcript-btn" title="Open this conversation in the chat side panel" hidden>Transcript</button>
+            </div>
+          </div>
+          <div class="thread" id="thread" role="log" aria-live="polite" aria-relevant="additions text" aria-label="Assistant conversation" tabindex="0"></div>
+          <div class="composer" id="composer">
+            <div class="suggestions" id="suggestions" aria-label="Suggested requests"></div>
+            <div class="input-wrap">
+              <label class="sr-only" for="chat-input">Message the operations assistant</label>
+              <textarea id="chat-input" rows="1" placeholder="e.g. Log an expense of R450 for fuel" autocomplete="off" spellcheck="true"></textarea>
+            </div>
+            <div class="composer-row">
+              <div class="voice-controls" role="group" aria-label="Voice input and output">
+                <button type="button" class="btn btn-secondary btn-small" id="hold-mic" title="Hold to talk, release to send">
+                  <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="6" y="1.8" width="4" height="7.2" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M3.6 7.6a4.4 4.4 0 008.8 0M8 12v2.2M5.6 14.2h4.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+                  <span>Hold to talk</span>
+                </button>
+                <button type="button" class="btn btn-secondary btn-small" id="handsfree-btn" aria-pressed="false" title="Hands-free: keep listening and send each sentence when you pause">
+                  <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M1.5 8h2l1.4-4 2.2 8 2-6 1.3 2h4.1" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  <span>Hands-free</span>
+                </button>
+                <button type="button" class="btn btn-secondary btn-small" id="speak-btn" aria-pressed="false" title="Read the assistant's replies aloud" hidden>
+                  <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2.5 6.2h2.3L8 3.5v9L4.8 9.8H2.5z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M10.5 6a2.8 2.8 0 010 4M12.3 4.2a5.4 5.4 0 010 7.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+                  <span>Read replies</span>
+                </button>
+              </div>
+              <div class="send-controls">
+                <button type="button" class="btn btn-secondary btn-small" id="stop-btn" hidden>Stop</button>
+                <button type="button" class="btn btn-primary btn-small" id="send-btn">Send</button>
+              </div>
+            </div>
+            <div class="voice-status is-empty" id="voice-status" role="status" aria-live="polite" data-phase="idle">
+              <span class="voice-state" id="voice-state"></span>
+              <span class="meter" id="voice-meter-wrap" aria-hidden="true" hidden><span class="meter-fill" id="voice-meter"></span></span>
+            </div>
+          </div>
+        </section>
+
+        <div class="dash" id="dash">
+          <nav class="tabs" id="tabs" role="tablist" aria-label="Dashboard sections"></nav>
+          <div class="view" id="view" role="tabpanel" tabindex="0"></div>
+        </div>
+      </div>
+    </div>
+    <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+    <script type="module" src="/assets/app.js"></script>
+  </body>
+</html>
