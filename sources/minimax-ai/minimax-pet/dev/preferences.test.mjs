@@ -107,6 +107,15 @@ test('persisted preferences keep body.preferences strictly within the 0.9.1 v1 s
   assert.equal((await createPreferenceStore({ dataDir }).get()).preferences.quotaEnabled, true);
   await fs.writeFile(target, JSON.stringify({ ...enabledDisk, quotaEnabled: 'yes' }));
   await assert.rejects(createPreferenceStore({ dataDir }).get(), (error) => error instanceof PreferenceError && error.code === 'preferences_unreadable');
+  await fs.writeFile(target, JSON.stringify({ version: 1, preferences: { ...enabledDisk.preferences, futureSetting: 'next' }, quotaEnabled: true }));
+  const forward = await createPreferenceStore({ dataDir }).get();
+  assert.equal(forward.preferences.petId, 'pet-a');
+  assert.equal(forward.preferences.quotaEnabled, true);
+  assert.equal('futureSetting' in forward.preferences, false);
+  for (const malformed of [null, [], 'bad', 123]) {
+    await fs.writeFile(target, JSON.stringify({ version: 1, preferences: malformed }));
+    await assert.rejects(createPreferenceStore({ dataDir }).get(), (error) => error instanceof PreferenceError && error.code === 'preferences_unreadable');
+  }
 });
 
 test('window position persists with bounded integer coordinates; invalid patches cannot change it', async (t) => {

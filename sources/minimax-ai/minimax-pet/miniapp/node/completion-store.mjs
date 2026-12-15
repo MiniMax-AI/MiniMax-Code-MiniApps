@@ -29,7 +29,9 @@ export function createCompletionStore(dataDir, { readFile: read = readFile } = {
         const values = await load();
         const row = change?.action === 'complete' ? completionRecord(change.row) : null;
         const current = values.get(row?.sessionId || change?.sessionId);
-        const next = row && current?.turnId !== row.turnId && (!current || row.updatedAtMs >= current.updatedAtMs) ? row :
+        const sameTurnUpgrade = Boolean(row && current && current.turnId === row.turnId && !current.viewed && !row.viewed &&
+          (row.text.length > current.text.length || (current.truncated && !row.truncated && row.text.length >= current.text.length)));
+        const next = row && (current?.turnId !== row.turnId || sameTurnUpgrade) && (!current || row.updatedAtMs >= current.updatedAtMs) ? row :
           change?.action === 'view' && current && !current.viewed && current.turnId === change.turnId ? { ...current, text: '', truncated: false, exactPrefix: false, viewed: true } : null;
         if (!next) return;
         const updated = new Map(values).set(next.sessionId, next);

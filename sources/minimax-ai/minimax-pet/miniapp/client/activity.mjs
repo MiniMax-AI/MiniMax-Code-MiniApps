@@ -42,7 +42,7 @@ export function normalizeSession(raw, { detail = false } = {}) {
   return session;
 }
 
-export function createActivitySource({ agent, onChange, onSettled, onSessionMissing, extraSessionIds, refreshCatalog, allowSession = () => true, pollIntervalMs = 5000, pollingEnabled = true, now = Date.now, makeRequestId = () => `pet-observe-${globalThis.crypto.randomUUID()}` }) {
+export function createActivitySource({ agent, onChange, onSettled, onSessionMissing, extraSessionIds, openSessionId, refreshCatalog, allowSession = () => true, pollIntervalMs = 5000, pollingEnabled = true, now = Date.now, makeRequestId = () => `pet-observe-${globalThis.crypto.randomUUID()}` }) {
   let generation = 0;
   let sequence = 0;
   let detailSequence = 0;
@@ -67,7 +67,7 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
   const noteHostUpdatedAtMs = (id, updatedAtMs) => knownHostUpdatedAtMs.set(id, Math.max(knownHostUpdatedAtMs.get(id) ?? 0, updatedAtMs));
   const removedAt = new Map();
   let snapshotIds = new Set();
-  let verifiedOutsideIds = new Set();
+  let verifiedOutside = new Map();
   let state = { availability: 'connecting', sessions: [], originSession: null, selectedSessionId: null, detail: null, detailLoading: false, detailError: null, detailErrorSessionId: null, error: null };
   const releaseWaiters = new Set();
   const current = (epoch) => !disposed && generation === epoch;
@@ -119,7 +119,7 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
     });
   }
   function clear(availability, error = null) {
-    rows.clear(); activity.clear(); removedAt.clear(); snapshotIds.clear(); verifiedOutsideIds.clear(); detailSequence++;
+    rows.clear(); activity.clear(); removedAt.clear(); snapshotIds.clear(); verifiedOutside.clear(); detailSequence++;
     emit({ availability, originSession: null, selectedSessionId: null, detail: null, detailLoading: false, detailError: null, detailErrorSessionId: null, error });
   }
   function fail(error, epoch) {
@@ -247,7 +247,7 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
   }
   // The SDK list is only the latest 50. Revalidate previously observed off-list roots with
   // session(id), which checks current visibility/deletion. Never retain its reply text here.
-  async function readOutsideList(ids, epoch) {
+  async function readOutsideList(ids, epoch, softIds = new Set()) {
     const results = new Map();
     let cursor = 0;
     async function worker() {
@@ -257,14 +257,17 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
         try {
           const raw = await agent.session(id);
           if (!current(epoch)) return;
-          if (!raw) { results.set(id, { row: null, before }); continue; }
+          if (!raw) { results.set(id, { row: null, missing: true, before }); continue; }
           const row = normalizeSession(raw);
           if (row.sessionId !== id) throw invalid();
-          results.set(id, { row, before });
+          results.set(id, { row, missing: false, before });
         } catch (error) {
           if (!current(epoch)) return;
-          if (codeOf(error) === 'session_not_found') results.set(id, { row: null, before });
-          else throw error;
+          if (codeOf(error) === 'session_not_found') results.set(id, { row: null, missing: true, before });
+          else if (softIds.has(id) && !isPermissionError(error) && codeOf(error) !== 'runtime_unavailable') {
+            // An isolated failure on a restored off-list record hides only that record, not the healthy snapshot.
+            results.set(id, { row: null, missing: false, before });
+          } else throw error;
         }
       }
     }
@@ -286,12 +289,19 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
       if (origin && !incoming.some((s) => s.sessionId === origin.sessionId)) incoming.push(origin);
       const incomingIds = new Set(incoming.map((row) => row.sessionId));
       const retainedIds = [...rows.keys()].filter((id) => !incomingIds.has(id) && allowSession(id) && activity.get(id)?.retainOutsideList);
-      const extraIds = (extraSessionIds?.() ?? []).filter((id) => idOf(id) && !id.startsWith('pet:') && !incomingIds.has(id) && allowSession(id));
-      const outsideIds = [...new Set([...retainedIds, ...extraIds])];
-      const outside = await readOutsideList(outsideIds, epoch);
+      const retainedSet = new Set(retainedIds);
+      const openId = idOf(openSessionId?.());
+      const monitorOpen = openId && !openId.startsWith('pet:') && !incomingIds.has(openId) && !retainedSet.has(openId) && allowSession(openId) ? [openId] : [];
+      const unverifiedExtra = (extraSessionIds?.() ?? []).filter((id) => idOf(id) && !id.startsWith('pet:') && !incomingIds.has(id) && !retainedSet.has(id) && !verifiedOutside.has(id) && allowSession(id));
+      const softIds = new Set([...monitorOpen, ...unverifiedExtra]);
+      const outsideIds = [...retainedIds, ...softIds];
+      const outside = await readOutsideList(outsideIds, epoch, softIds);
       if (!current(epoch)) return;
       const next = new Map();
-      const nextVerifiedOutside = new Set();
+      const nextVerifiedOutside = new Map();
+      for (const [id, cachedRow] of verifiedOutside) {
+        if (!incomingIds.has(id) && !outside.has(id)) nextVerifiedOutside.set(id, cachedRow);
+      }
       for (const row of incoming) {
         if ((removedAt.get(row.sessionId) ?? 0) > before) continue;
         const previous = rows.get(row.sessionId);
@@ -300,11 +310,12 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
       for (const [id, checked] of outside) {
         if (eventSequence(id) > checked.before) {
           if (rows.has(id)) next.set(id, rows.get(id));
-          if (verifiedOutsideIds.has(id)) nextVerifiedOutside.add(id);
+          if (verifiedOutside.has(id)) nextVerifiedOutside.set(id, verifiedOutside.get(id));
         } else if (checked.row) {
-          nextVerifiedOutside.add(id);
-          if (rows.has(id) && activity.get(id)?.retainOutsideList) next.set(id, mergeSnapshot(checked.row));
-        } else if (rows.has(id) || extraIds.includes(id)) {
+          const merged = mergeSnapshot(checked.row);
+          nextVerifiedOutside.set(id, withIdentity(merged));
+          if (rows.has(id) && activity.get(id)?.retainOutsideList) next.set(id, merged);
+        } else if (checked.missing && (rows.has(id) || softIds.has(id))) {
           // Gone with no newer event since the check: the Host no longer has it.
           onSessionMissing?.(id);
         }
@@ -313,7 +324,7 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
       for (const [id, row] of rows) if (eventSequence(id) > before && !incomingIds.has(id) && !outside.has(id)) next.set(id, row);
       rows = next;
       snapshotIds = incomingIds;
-      verifiedOutsideIds = nextVerifiedOutside;
+      verifiedOutside = nextVerifiedOutside;
       for (const id of activity.keys()) if (!rows.has(id)) activity.delete(id);
       for (const [id, serial] of removedAt) if (serial <= before) removedAt.delete(id);
       if (desiredId && !rows.has(desiredId)) desiredId = null;
@@ -374,7 +385,8 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
     preTurnHostUpdatedAtMs: (id) => preTurnHostUpdatedAtMs.get(id) ?? null,
     clock: () => causalClock,
     settledClock: (id) => settledClockBySession.get(id) ?? 0,
-    isVerifiedSession: (id) => rows.has(id) || snapshotIds.has(id) || verifiedOutsideIds.has(id),
+    verifiedSession: (id) => rows.has(id) ? withIdentity(rows.get(id)) : verifiedOutside.get(id) ?? null,
+    isVerifiedSession: (id) => rows.has(id) || snapshotIds.has(id) || verifiedOutside.has(id),
     /** A read the page made directly was refused: drop everything now, before any refresh answers. */
     revoke(error = { code: 'permission_denied' }) { if (!disposed) fail(error, generation); },
     selectSession(id) {
@@ -405,6 +417,6 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
         if (reread) void readDetail();
       }
     },
-    dispose() { if (disposed) return; disposed = true; advanceGeneration(); detailSequence++; clearInterval(timer); cancelObserver(); rows.clear(); activity.clear(); removedAt.clear(); snapshotIds.clear(); verifiedOutsideIds.clear(); knownHostUpdatedAtMs.clear(); preTurnHostUpdatedAtMs.clear(); settledClockBySession.clear(); },
+    dispose() { if (disposed) return; disposed = true; advanceGeneration(); detailSequence++; clearInterval(timer); cancelObserver(); rows.clear(); activity.clear(); removedAt.clear(); snapshotIds.clear(); verifiedOutside.clear(); knownHostUpdatedAtMs.clear(); preTurnHostUpdatedAtMs.clear(); settledClockBySession.clear(); },
   };
 }

@@ -387,6 +387,7 @@ async function initActivitySource() {
   activitySource = createActivitySource({
     agent,
     extraSessionIds: () => liveProgress?.unviewedSessionIds ?? [],
+    openSessionId: () => notificationTask?.sessionId ?? null,
     onSettled: (event) => recordSettledTurn(event),
     onSessionMissing: forgetMissingSession,
     pollingEnabled: !document.hidden,
@@ -2366,7 +2367,7 @@ function initWorkbench() {
   // a newer turn of the same chat, a muted chat or any unverified connection hides them like the bell list.
   liveProgress = createLiveProgress({ button: els.quickBell,
     onRestored: () => { if (app.availability === 'ready') void activitySource?.refresh(); },
-    isVisibleSession: (id, row) => app.availability === 'ready' && !reminders.getState().mutedIds.includes(id) && (id.startsWith('pet:') || !activitySource || activitySource.isVerifiedSession(id)) && Boolean(activeUnreadCompletion(row ?? { sessionId: id }, app.sessions.find((s) => s.sessionId === id))),
+    isVisibleSession: (id, row) => app.availability === 'ready' && !reminders.getState().mutedIds.includes(id) && (id.startsWith('pet:') || !activitySource || activitySource.isVerifiedSession(id)) && Boolean(activeUnreadCompletion(row ?? { sessionId: id }, app.sessions.find((s) => s.sessionId === id) ?? activitySource?.verifiedSession(id))),
     onChange: () => {
       syncQuickbar();
       if (app.mode === 'window' && !document.hidden) {
@@ -2444,7 +2445,10 @@ function taskPreviewState(task, completion) {
   if (completion) task.completion = completion;
   // The source forgets a deleted session at its next snapshot; the open card keeps that answer.
   if (app.detailErrorSessionId === task.sessionId && app.detailError === 'session_not_found') task.error = 'session_not_found';
-  return buildTaskPreviewState({ task, sessions: app.sessions, availability: app.availability, sessionsError: app.sessionsError,
+  const verifiedOffList = !app.sessions.some((row) => row.sessionId === task.sessionId)
+    ? activitySource?.verifiedSession(task.sessionId) : null;
+  const sessions = verifiedOffList && verifiedOffList.status !== 'idle' ? [...app.sessions, verifiedOffList] : app.sessions;
+  return buildTaskPreviewState({ task, sessions, availability: app.availability, sessionsError: app.sessionsError,
     selectedSessionId: app.selectedSessionId,
     appDetail: app.detail, detailLoading: app.detailLoading, detailError: app.detailError, detailErrorSessionId: app.detailErrorSessionId,
     observedProgress: liveProgress?.progress(task.sessionId) });
@@ -2470,26 +2474,34 @@ function openTaskPreview(sessionId) {
       // A read that a finish overtook may predate it; read once more instead of keeping it.
       const requestClock = activitySource?.clock() ?? 0;
       const expectedTurnId = completion?.turnId;
+      const sameTurn = () => (activitySource?.settledClock(sessionId) ?? 0) <= requestClock
+        && (!task.completion || task.completion.turnId === expectedTurnId);
       void callBridge(() => agent.session(sessionId)).then((first) => (activitySource?.settledClock(sessionId) ?? 0) > requestClock
         ? callBridge(() => agent.session(sessionId)) : first).then((raw) => {
         // Validate like a listed read, so the card trusts the same narrow shape.
         if (!raw) {
-          task.error = 'session_not_found';
-          if ((activitySource?.settledClock(sessionId) ?? 0) <= requestClock) forgetMissingSession(sessionId, expectedTurnId);
-        } else try { task.detail = normalizeSession(raw, { detail: true }); } catch (error) { task.error = failureOf(error); }
+          if (sameTurn()) {
+            task.error = 'session_not_found';
+            forgetMissingSession(sessionId, expectedTurnId);
+          }
+        } else try { task.detail = normalizeSession(raw, { detail: true }); } catch (error) { if (sameTurn()) task.error = failureOf(error); }
       }, (error) => {
-        task.error = failureOf(error);
-        if (task.error === 'session_not_found') {
-          if ((activitySource?.settledClock(sessionId) ?? 0) <= requestClock) forgetMissingSession(sessionId, expectedTurnId);
-        }
+        const code = failureOf(error);
         if (isPermissionError(error)) {
           // A revoked read hides every cached reply at once, before any pending refresh answers.
           notificationTask = null;
           liveProgress?.clear();
           activitySource?.revoke(error);
-        } else if (task.error === 'runtime_unavailable') {
-          activitySource?.revoke(error);
+          return;
         }
+        if (code === 'runtime_unavailable') {
+          task.error = code;
+          activitySource?.revoke(error);
+          return;
+        }
+        if (!sameTurn()) return;
+        task.error = code;
+        if (code === 'session_not_found') forgetMissingSession(sessionId, expectedTurnId);
       })
         .finally(() => { task.waiting = false; if (notificationTask === task && app.workbenchOpen) renderCompactView(); });
     }

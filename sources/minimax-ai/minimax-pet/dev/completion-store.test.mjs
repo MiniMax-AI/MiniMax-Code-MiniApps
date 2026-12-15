@@ -73,3 +73,18 @@ test('a slow initial get never overwrites a completion committed concurrently', 
   const persisted = await createCompletionStore(directory).get();
   assert.deepEqual(persisted.map((item) => item.sessionId).sort(), ['after', 'fresh', 'old']);
 });
+
+test('a same-turn completion upgrade persists across store restart without resurrecting viewed records', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'pet-inbox-test-'));
+  t.after(() => rm(directory, { force: true, recursive: true }));
+  const store = createCompletionStore(directory);
+  await store.apply({ action: 'complete', row: { ...row('a', 'turn-1', 10), text: 'Half ', truncated: true } });
+  await store.apply({ action: 'complete', row: { ...row('a', 'turn-1', 11), text: 'Half full', truncated: false } });
+  await store.apply({ action: 'complete', row: { ...row('a', 'turn-1', 12), text: 'Ha', truncated: true } });
+  const reloaded = (await createCompletionStore(directory).get()).find((item) => item.sessionId === 'a');
+  assert.deepEqual([reloaded.text, reloaded.truncated, reloaded.viewed], ['Half full', false, false]);
+  await store.apply({ action: 'view', sessionId: 'a', turnId: 'turn-1' });
+  await store.apply({ action: 'complete', row: { ...row('a', 'turn-1', 20), text: 'Half full longer', truncated: false } });
+  const afterView = (await createCompletionStore(directory).get()).find((item) => item.sessionId === 'a');
+  assert.deepEqual([afterView.text, afterView.viewed], ['', true]);
+});

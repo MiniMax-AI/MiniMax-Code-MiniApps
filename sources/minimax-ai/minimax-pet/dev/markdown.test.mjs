@@ -225,4 +225,10 @@ domTest('deliver-assets after a single newline still renders cards; quoted in co
   assert.equal(inQuote.querySelectorAll('blockquote .md-delivery-file').length, 1, 'a real block in a quote renders inside it');
   const inList = count(`- 列表项\n  <deliver-assets>\n  <media type="file" src="out/l.md" />\n  </deliver-assets>`);
   assert.equal(inList.querySelectorAll('li .md-delivery-file').length, 1, 'a real block in a list item renders inside it');
+  for (const trailing of [`${block}\n结尾段落`, `前文\n\n${block}\n结尾 **加粗**`, `<deliver-assets>  \n<media type="file" src="out/br.md" />  \n</deliver-assets>\n结尾`]) {
+    const target = count(trailing);
+    assert.equal(target.querySelectorAll('.md-delivery-file').length, 1, trailing);
+    assert.equal(target.textContent.includes('<deliver-assets>'), false, trailing);
+    assert.equal(target.textContent.includes('结尾'), true, trailing);
+  }
 });

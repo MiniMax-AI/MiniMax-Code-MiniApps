@@ -326,6 +326,7 @@ ${panelRead}
   context.openWorkbench = async (view) => { context.workbenchView.open(view); api.renderCompactView(); };
   context.activitySource = createActivitySource({ agent, pollIntervalMs: 0, now: () => 2000, makeRequestId: () => `observer-${++serial}`,
     extraSessionIds: () => progress.unviewedSessionIds ?? [],
+    openSessionId: () => api.task()?.sessionId ?? null,
     onSettled: (event) => api.recordSettledTurn(event),
     onSessionMissing: (id) => api.forgetMissingSession(id),
     onChange(snapshot) {
@@ -350,6 +351,7 @@ ${panelRead}
     viewed: async () => { await flush(); return posts.filter((change) => change.action === 'view'); },
     text: () => doc.querySelector('.compact-detail-reply').textContent,
     chatText: () => doc.querySelector('.compact-chat .chat-preview').hidden ? '' : doc.querySelector('.compact-chat .chat-preview').textContent,
+    chatSteps: () => [...doc.querySelectorAll('.compact-chat .chat-steps li')].map((node) => node.textContent),
     chatHint: () => doc.querySelector('.compact-chat .chat-content .chat-status').textContent,
     status: () => doc.querySelector('.compact-detail-status').dataset.status,
     steps: () => [...doc.querySelectorAll('.compact-detail-steps li')].map((node) => node.textContent) };
@@ -693,10 +695,13 @@ domTest('F-5276a6: Compact Chat shows the active turn stream and steps instead o
   await h.context.openWorkbench('chat');
   h.show();
   assert.equal(h.chatText(), '', 'running turn without text never shows previous Reply A');
+  assert.equal(h.chatSteps().length, 1, 'Compact Chat renders live tool steps before streaming');
   assert.equal(h.chatHint().includes(translate('desk.replyEmpty')), false, 'running turn never claims reply is empty');
   h.progress.receive({ type: 'text.delta', sessionId: 'a', turnId: 'turn-B', text: 'Streaming B' });
+  h.progress.receive({ type: 'tool.started', sessionId: 'a', turnId: 'turn-B', name: 'grep' });
   h.show();
   assert.equal(h.chatText(), 'Streaming B');
+  assert.equal(h.chatSteps().length, 2, 'Compact Chat keeps rendering live tool steps during streaming');
   assert.deepEqual(await h.viewed(), []);
   reply = { status: 'idle', updatedAtMs: 2500, lastAssistantText: 'Final B' };
   h.setList(async () => ({ sessions: [{ ...listed('a', 'idle'), updatedAtMs: 2500 }] }));
@@ -720,21 +725,76 @@ domTest('F-36a950: a legacy 6000-char cached preview without truncated flag is s
   assert.deepEqual(await h.viewed(), [{ action: 'view', sessionId: 'a', turnId: 'turn-A' }]);
 });
 
-domTest('a delayed SESSION_NOT_FOUND from an older read never clears a newer turn unread completion', async (t) => {
-  const firstRead = deferred();
-  let calls = 0;
-  const h = await wiring(t, {
-    records: [record('x', 'turn-A', 'Old A')],
-    session: async (id) => ++calls === 1 ? listed(id) : firstRead.promise,
+domTest('a delayed SESSION_NOT_FOUND from an older read never clears or corrupts a newer turn card', async (t) => {
+  for (const staleOutcome of ['reject', 'null']) {
+    const firstRead = deferred();
+    let calls = 0;
+    const h = await wiring(t, {
+      records: [record('x', 'turn-A', 'Old A')],
+      session: async (id) => ++calls === 1 ? listed(id) : firstRead.promise,
+    });
+    h.api.openTaskPreview('x');
+    h.emit({ type: 'turn.started', sessionId: 'x', turnId: 'turn-B' });
+    h.emit({ type: 'turn.finished', sessionId: 'x', turnId: 'turn-B', status: 'finished', text: 'Fresh B' });
+    await flush();
+    if (staleOutcome === 'reject') firstRead.reject({ code: 'SESSION_NOT_FOUND' });
+    else firstRead.resolve(null);
+    await flush(); h.show();
+    assert.deepEqual(h.progress.unread.map((row) => row.turnId), ['turn-B']);
+    assert.equal(h.text(), 'Fresh B', staleOutcome);
+    assert.deepEqual(await h.viewed(), []);
+  }
+});
+
+domTest('restored off-list verification respects non-idle status, caches once, isolates read_failed, and monitors open read cards', async (t) => {
+  for (const status of ['running', 'error', 'aborted']) {
+    const h = await wiring(t, {
+      records: [record('x', 'turn-A', 'Stale cached A')],
+      session: async (id) => ({ ...listed(id, status), ...(status === 'error' ? { error: { message: 'boom' } } : {}) }),
+    });
+    h.show();
+    assert.deepEqual([h.progress.unread.length, h.bell.hidden], [0, true], `non-idle ${status} hides stale completion`);
+  }
+
+  let reads = 0, failRead = false;
+  const healthy = await wiring(t, {
+    sessions: [listed('ok')],
+    records: [record('off', 'turn-A', 'Valid off-list')],
+    session: async (id) => {
+      if (id === 'off') { reads++; if (failRead) throw { code: 'read_failed' }; }
+      return { ...listed(id), lastAssistantText: 'Valid off-list' };
+    },
   });
-  h.api.openTaskPreview('x');
-  h.emit({ type: 'turn.started', sessionId: 'x', turnId: 'turn-B' });
-  h.emit({ type: 'turn.finished', sessionId: 'x', turnId: 'turn-B', status: 'finished', text: 'Fresh B' });
-  await flush();
-  firstRead.reject({ code: 'SESSION_NOT_FOUND' });
-  await flush(); h.show();
-  assert.deepEqual(h.progress.unread.map((row) => row.turnId), ['turn-B']);
-  assert.deepEqual(await h.viewed(), []);
+  assert.equal(reads, 1);
+  await healthy.context.activitySource.refresh(); await flush();
+  assert.equal(reads, 1, 'verified restored off-list session is not re-polled on every snapshot');
+
+  // An isolated per-record read_failed on an unverified off-list record never takes down healthy listed sessions.
+  failRead = true;
+  const isolated = await wiring(t, {
+    sessions: [listed('ok')],
+    records: [record('bad', 'turn-A', 'Broken off-list')],
+    session: async (id) => {
+      if (id === 'bad') throw { code: 'read_failed' };
+      return listed(id);
+    },
+  });
+  assert.equal(isolated.app.availability, 'ready');
+  assert.deepEqual(isolated.app.sessions.map((row) => row.sessionId), ['ok']);
+  assert.equal(isolated.progress.unread.length, 0);
+
+  // An open off-list card that was already read still detects later deletion on refresh.
+  let deleted = false;
+  const openRead = await wiring(t, {
+    records: [record('open-off', 'turn-A', 'Read off-list reply')],
+    session: async (id) => deleted ? null : { ...listed(id), updatedAtMs: 1500, lastAssistantText: 'Read off-list reply' },
+  });
+  openRead.api.openTaskPreview('open-off'); await flush(); openRead.show();
+  assert.equal(openRead.text(), 'Read off-list reply');
+  assert.equal(openRead.progress.unread.length, 0, 'card was marked viewed');
+  deleted = true;
+  await openRead.context.activitySource.refresh(); await flush(); openRead.show();
+  assert.equal(openRead.text(), translate('desk.replyFailed', { code: 'session_not_found' }));
 });
 
 domTest('poll confirming deletion invalidates the open card, and sessions deleted while closed never enter the bell', async (t) => {

@@ -38,6 +38,8 @@ export function createCompactChat({ document: doc, onSelect, onOpen, onAppend, o
   projectList.id = 'pet-chat-projects';
   projectList.hidden = true;
   const content = element('div', 'chat-content', root);
+  const chatSteps = element('ul', 'compact-detail-steps chat-steps', content);
+  chatSteps.hidden = true;
   const preview = element('div', 'chat-preview md', content);
   const actions = element('div', 'chat-actions', content);
   const open = element('button', 'compact-button chat-open', actions);
@@ -148,13 +150,20 @@ export function createCompactChat({ document: doc, onSelect, onOpen, onAppend, o
     form.hidden = !canAppend;
     draft.disabled = busy;
     submit.disabled = busy || !draft.value.trim();
+    const liveSteps = id && Array.isArray(steps) ? steps : [];
+    if (liveSteps.length !== chatSteps.children.length || liveSteps.some((labelText, idx) => chatSteps.children[idx].textContent !== labelText)) {
+      chatSteps.replaceChildren(...liveSteps.map((labelText) => {
+        const li = doc.createElement('li'); li.textContent = labelText; return li;
+      }));
+    }
+    chatSteps.hidden = liveSteps.length === 0;
     const text = id && detail?.sessionId === id ? detail.lastAssistantText : '';
     preview.hidden = !text;
     if (replyId !== id) { replyId = id; preview.scrollTop = 0; }
     renderMarkdown(preview, text || '', { sessionId: ready ? id : undefined,
       onOpenSession: ready && id && callbacks.open ? () => perform(callbacks.open, id) : undefined });
     const runningHint = session?.needsAnswer ? t('status.needsAnswer')
-      : session?.status === 'running' ? (steps.at(-1) || t('status.running')) : '';
+      : session?.status === 'running' ? (liveSteps.at(-1) || t('status.running')) : '';
     const hint = notice?.text || (!ready ? t(availability === 'connecting' ? 'availability.connectingShort' : 'chat.hostUnavailable')
       : error ? t('desk.replyFailed', { code: error })
       : runningHint && !text ? runningHint
@@ -163,7 +172,7 @@ export function createCompactChat({ document: doc, onSelect, onOpen, onAppend, o
     status.textContent = hint;
     status.dataset.kind = notice?.kind || (error ? 'error' : 'info');
     status.hidden = !hint;
-    content.hidden = composing || pickerOpen || (preview.hidden && open.hidden && form.hidden && status.hidden);
+    content.hidden = composing || pickerOpen || (chatSteps.hidden && preview.hidden && open.hidden && form.hidden && status.hidden);
   }
 
   function setPickerOpen(opened, focus = false) {

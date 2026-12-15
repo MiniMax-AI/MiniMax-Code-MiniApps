@@ -25,14 +25,17 @@ export function createPreferenceStore({ dataDir, fs = { lstat, mkdir, open, read
       const body = JSON.parse(await fs.readFile(target, 'utf8'));
       if (!body || typeof body !== 'object' || Array.isArray(body) || body.version !== 1) throw new Error('unknown version');
       // A file written by an earlier version lacks keys added since; defaults fill
-      // them, and validatePreferences still rejects anything unknown or mistyped.
-      let stored = body.preferences;
-      // 0.10.3 persisted a boolean desktopDataEnabled toggle; drop only that retired shape.
-      if (stored && typeof stored === 'object' && !Array.isArray(stored) && typeof stored.desktopDataEnabled === 'boolean') {
-        const { desktopDataEnabled: _retired, ...rest } = stored;
-        stored = rest;
+      // them, unknown future keys on disk are ignored, and known keys are strictly validated.
+      const stored = body.preferences;
+      if (!stored || typeof stored !== 'object' || Array.isArray(stored)) throw new Error('invalid preferences container');
+      // 0.10.3 persisted a boolean desktopDataEnabled toggle; reject mistyped retired values.
+      if (Object.hasOwn(stored, 'desktopDataEnabled') && typeof stored.desktopDataEnabled !== 'boolean') {
+        throw new Error('invalid retired preference');
       }
-      const merged = { ...DEFAULT_PREFERENCES, ...stored };
+      const merged = { ...DEFAULT_PREFERENCES };
+      for (const key of Object.keys(DEFAULT_PREFERENCES)) {
+        if (Object.hasOwn(stored, key)) merged[key] = stored[key];
+      }
       if (Object.hasOwn(body, 'quotaEnabled')) merged.quotaEnabled = body.quotaEnabled;
       return { preferences: validatePreferences(merged), persisted: true };
     } catch (error) {

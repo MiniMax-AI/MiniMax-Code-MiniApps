@@ -34,11 +34,13 @@ function remember(map, key, value) {
 
 const OPEN_DELIVERY_TAG = /^\s*<deliver-assets>\s*$/iu;
 const CLOSE_DELIVERY_TAG = /^\s*<\/deliver-assets>\s*$/iu;
+const INLINE_DELIVERY_BLOCK = /<deliver-assets>\s*[\s\S]*?<\/deliver-assets>/giu;
 
 // CommonMark parses `<deliver-assets>` right after a line of text (or on one line) as inline
-// `html` children of that paragraph, while code fences (including inside blockquotes/lists),
-// inline code spans, and backslash-escaped `\<deliver-assets>` never become `html` nodes.
-// Splitting matching `html` children out of paragraphs promotes real delivery blocks cleanly.
+// `html` children of that paragraph, and parses a block-level `<deliver-assets>` without a
+// trailing blank line together with any immediately following prose lines in one `html` node.
+// Code fences (including inside blockquotes/lists), inline code spans, and backslash-escaped
+// `\<deliver-assets>` never become `html` nodes, so splitting only `html` regions is exact.
 function splitDeliveryParagraph(paragraph) {
   const kids = paragraph.children;
   if (!Array.isArray(kids) || !kids.some((child) => child.type === 'html' && /deliver-assets/iu.test(child.value))) {
@@ -48,6 +50,8 @@ function splitDeliveryParagraph(paragraph) {
   let buffer = [];
   const flush = () => {
     if (!buffer.length) return;
+    while (buffer[0]?.type === 'break') buffer.shift();
+    while (buffer.at(-1)?.type === 'break') buffer.pop();
     const trimmed = buffer.map((node, index) => {
       if (node.type !== 'text') return node;
       let value = node.value;
@@ -68,11 +72,12 @@ function splitDeliveryParagraph(paragraph) {
     if (child.type === 'html' && OPEN_DELIVERY_TAG.test(child.value)) {
       let close = -1;
       for (let cursor = index + 1; cursor < kids.length; cursor++) {
-        if (kids[cursor].type === 'html' && CLOSE_DELIVERY_TAG.test(kids[cursor].value)) { close = cursor; break; }
-        if (kids[cursor].type !== 'html' && (kids[cursor].type !== 'text' || kids[cursor].value.trim())) break;
+        const current = kids[cursor];
+        if (current.type === 'html' && CLOSE_DELIVERY_TAG.test(current.value)) { close = cursor; break; }
+        if (current.type !== 'html' && current.type !== 'break' && (current.type !== 'text' || current.value.trim())) break;
       }
       if (close !== -1) {
-        const combined = kids.slice(index, close + 1).map((node) => node.value).join('');
+        const combined = kids.slice(index, close + 1).map((node) => node.type === 'break' ? '\n' : node.value).join('');
         if (deliveryItems(combined).length) {
           flush();
           out.push({ type: 'html', value: combined });
@@ -87,10 +92,31 @@ function splitDeliveryParagraph(paragraph) {
   return out.length ? out : [paragraph];
 }
 
+function splitDeliveryHtmlBlock(node) {
+  const value = typeof node.value === 'string' ? node.value : '';
+  if (!/<deliver-assets>/iu.test(value) || deliveryItems(value).length) return [node];
+  const matches = [...value.matchAll(INLINE_DELIVERY_BLOCK)].filter((match) => deliveryItems(match[0]).length);
+  if (!matches.length) return [node];
+  const out = [];
+  let cursor = 0;
+  const pushMarkdown = (segment) => {
+    if (!segment.trim()) return;
+    out.push(...promoteDeliverAssets(parseMarkdown(segment)).children);
+  };
+  for (const match of matches) {
+    pushMarkdown(value.slice(cursor, match.index));
+    out.push({ type: 'html', value: match[0] });
+    cursor = match.index + match[0].length;
+  }
+  pushMarkdown(value.slice(cursor));
+  return out.length ? out : [node];
+}
+
 function promoteDeliverAssets(parent) {
   if (!Array.isArray(parent?.children)) return parent;
   parent.children = parent.children.flatMap((child) => {
     if (child.type === 'paragraph') return splitDeliveryParagraph(child);
+    if (child.type === 'html') return splitDeliveryHtmlBlock(child);
     promoteDeliverAssets(child);
     return [child];
   });
