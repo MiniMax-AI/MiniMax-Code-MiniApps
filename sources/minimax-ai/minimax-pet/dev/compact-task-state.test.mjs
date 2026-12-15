@@ -880,6 +880,90 @@ domTest('restored off-list verification respects non-idle status, caches once, i
   }
 });
 
+domTest('an older monitored poll cannot overwrite a reopened card, promoted/retained cards keep refreshing, and acknowledged fallback stays on screen', async (t) => {
+  // 1. Critical #1: older monitored poll resolves null after close + reopen -> must not overwrite reopened card.
+  const stalePoll = deferred(), firstDirect = deferred();
+  let mode = 'init';
+  const reopen = await wiring(t, {
+    records: [record('reopen-x', 'turn-A', 'Current reply')],
+    session: async (id) => mode === 'init' ? listed(id)
+      : mode === 'hang-direct' ? firstDirect.promise
+      : mode === 'hang-poll' ? stalePoll.promise
+      : { ...listed(id), updatedAtMs: 1500, lastAssistantText: 'Current reply' },
+  });
+  mode = 'hang-direct';
+  reopen.api.openTaskPreview('reopen-x');
+  mode = 'hang-poll';
+  const pendingRefresh = reopen.context.activitySource.refresh();
+  await settle();
+  // Close and reopen from the bell while the old poll is still in flight.
+  reopen.context.notificationTask = null;
+  reopen.context.activitySource.closeCard();
+  mode = 'normal';
+  reopen.api.openTaskPreview('reopen-x'); await flush(); reopen.show();
+  assert.equal(reopen.text(), 'Current reply');
+  const dismissedBefore = reopen.dismissed.length;
+  stalePoll.resolve(null);
+  firstDirect.resolve(null);
+  await pendingRefresh; await flush(); reopen.show();
+  assert.equal(reopen.text(), 'Current reply', 'superseded poll null result must not clobber reopened card');
+  assert.equal(reopen.dismissed.length, dismissedBefore);
+
+  // 2. Critical #2: off-list card promoted into listed sessions (and observer-retained off-list card) refreshes cleanly.
+  const initialHung = deferred();
+  let promoCalls = 0;
+  let promoDetail = { status: 'idle', updatedAtMs: 1100, lastAssistantText: 'Reply A' };
+  const promoted = await wiring(t, {
+    records: [record('promo', 'turn-A', 'Reply A')],
+    session: async (id) => ++promoCalls === 2 ? initialHung.promise : { ...listed(id, promoDetail.status), ...promoDetail },
+  });
+  promoted.api.openTaskPreview('promo');
+  await settle();
+  // `promo` enters main session.list() as running.
+  promoDetail = { status: 'running', updatedAtMs: 1300, lastAssistantText: 'Reply A' };
+  promoted.setList(async () => ({ sessions: [{ ...listed('promo', 'running'), updatedAtMs: 1300 }] }));
+  await promoted.context.activitySource.refresh(); await flush();
+  // Late direct SESSION_NOT_FOUND from before list promotion must be ignored.
+  initialHung.reject({ code: 'SESSION_NOT_FOUND' });
+  await flush(); promoted.show();
+  assert.notEqual(promoted.text(), translate('desk.replyFailed', { code: 'session_not_found' }));
+  // `promo` finishes in main session.list() with Reply B.
+  promoDetail = { status: 'idle', updatedAtMs: 1600, lastAssistantText: 'Promoted Reply B' };
+  promoted.setList(async () => ({ sessions: [{ ...listed('promo', 'idle'), updatedAtMs: 1600 }] }));
+  await promoted.context.activitySource.refresh(); await flush(); promoted.show();
+  assert.equal(promoted.text(), 'Promoted Reply B');
+
+  // Observer-retained off-list card whose first post-finish read is stale recovers on next poll.
+  let retDetail = { status: 'idle', updatedAtMs: 1000, lastAssistantText: 'Old A' };
+  const retained = await wiring(t, {
+    session: async (id) => ({ ...listed(id, retDetail.status), ...retDetail }),
+  });
+  retained.emit({ type: 'turn.started', sessionId: 'ret', turnId: 'turn-A' });
+  retained.emit({ type: 'turn.finished', sessionId: 'ret', turnId: 'turn-A', status: 'finished', text: 'Old A' });
+  await flush();
+  await retained.context.activitySource.refresh(); await flush();
+  retained.emit({ type: 'turn.started', sessionId: 'ret', turnId: 'turn-B' });
+  // Turn B finishes without event.text while first read still returns stale timestamp 1000 (< minHostTs 1001).
+  retained.emit({ type: 'turn.finished', sessionId: 'ret', turnId: 'turn-B', status: 'finished' });
+  retained.api.openTaskPreview('ret'); await flush(); retained.show();
+  retDetail = { status: 'idle', updatedAtMs: 2000, lastAssistantText: 'Retained Reply B' };
+  await retained.context.activitySource.refresh(); await flush(); retained.show();
+  assert.equal(retained.text(), 'Retained Reply B');
+
+  // 3. Important #3: acknowledged cached text stays displayed across subsequent renders when Host lastAssistantText is empty.
+  const acked = await wiring(t, {
+    sessions: [{ ...listed('prov'), updatedAtMs: 2000 }],
+    records: [{ ...record('prov', 'turn-B', 'Checking\n\nDone'), afterHostUpdatedAtMs: 1000 }],
+    session: async (id) => ({ ...listed(id), updatedAtMs: 2000, lastAssistantText: '' }),
+  });
+  acked.api.openTaskPreview('prov'); await flush();
+  acked.show(); // Render #1: displays cached text and marks viewed.
+  assert.equal(acked.text(), 'CheckingDone');
+  assert.equal(acked.progress.unread.length, 0);
+  acked.show(); // Render #2 after unread entry was cleared: text must not vanish!
+  assert.equal(acked.text(), 'CheckingDone', 'acknowledged fallback remains visible while card stays on that turn');
+});
+
 domTest('poll confirming deletion invalidates the open card, and sessions deleted while closed never enter the bell', async (t) => {
   const directRead = deferred();
   let phase = 'alive';

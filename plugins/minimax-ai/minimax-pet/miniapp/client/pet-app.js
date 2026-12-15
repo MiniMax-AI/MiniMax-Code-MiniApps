@@ -2446,7 +2446,9 @@ function renderCompactView() {
 }
 
 function taskPreviewState(task, completion) {
+  if (completion) activitySource?.noteCardFallback(task.sessionId, completion);
   const card = activitySource?.card(task.sessionId);
+  const effectiveCompletion = completion ?? card?.fallback ?? null;
   // The source forgets a deleted session at its next snapshot; the open card keeps that answer.
   const error = card?.error || (app.detailErrorSessionId === task.sessionId ? app.detailError : task.error) || null;
   const verifiedOffList = !app.sessions.some((row) => row.sessionId === task.sessionId)
@@ -2456,7 +2458,7 @@ function taskPreviewState(task, completion) {
   const descriptor = { sessionId: task.sessionId, row: task.row, waiting: Boolean(task.waiting || card?.loading),
     reading: Boolean(card?.reading), error: error === 'session_not_found' ? 'session_not_found' : (card?.error ?? task.error ?? null),
     detail: card?.detail ?? null };
-  return buildTaskPreviewState({ task: descriptor, completion, sessions, availability: app.availability, sessionsError: app.sessionsError,
+  return buildTaskPreviewState({ task: descriptor, completion: effectiveCompletion, sessions, availability: app.availability, sessionsError: app.sessionsError,
     selectedSessionId: app.selectedSessionId,
     appDetail: app.detail, detailLoading: app.detailLoading, detailError: error, detailErrorSessionId: error ? task.sessionId : app.detailErrorSessionId,
     observedProgress: liveProgress?.progress(task.sessionId) });
@@ -2467,20 +2469,15 @@ function openTaskPreview(sessionId) {
   const row = app.sessions.find((item) => item.sessionId === sessionId);
   if (!row && !completion) return;
   bellView = '';
-  if (notificationTask?.sessionId && notificationTask.sessionId !== sessionId) activitySource?.closeCard();
   // Reminders are dismissed by renderCompactView once the reply is actually readable.
   const task = { sessionId, row, waiting: false };
   notificationTask = task;
   const cached = activeUnreadCompletion(completion, row ?? activitySource?.verifiedSession(sessionId))?.text;
-  if (!sessionId.startsWith('pet:') && app.availability === 'ready') {
-    if (row && activitySource) {
-      activitySource.closeCard();
-      task.waiting = !cached;
-      void callBridge(() => activitySource.selectSession(sessionId)).catch((error) => { task.error = failureOf(error); })
-        .finally(() => { task.waiting = false; if (notificationTask === task && app.workbenchOpen) renderCompactView(); });
-    } else if (activitySource) {
-      void activitySource.readCard(sessionId, { showLoading: !cached });
-    }
+  if (!sessionId.startsWith('pet:') && app.availability === 'ready' && activitySource) {
+    task.waiting = Boolean(row && !cached);
+    void callBridge(() => activitySource.openCard(sessionId, { showLoading: !cached, fallback: completion }))
+      .catch((error) => { task.error = failureOf(error); })
+      .finally(() => { task.waiting = false; if (notificationTask === task && app.workbenchOpen) renderCompactView(); });
   }
   void openWorkbench('detail');
 }
