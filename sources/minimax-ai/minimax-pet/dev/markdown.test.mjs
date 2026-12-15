@@ -243,4 +243,7 @@ domTest('deliver-assets after a single newline still renders cards; quoted in co
   const followedByFence = count(`${block}\n\`\`\`xml\n<deliver-assets>\n<media type="file" src="out/example.md" />\n</deliver-assets>\n\`\`\``);
   assert.equal(followedByFence.querySelectorAll('.md-delivery-file').length, 1, 'only the leading genuine block becomes a card');
   assert.match(followedByFence.querySelector('pre code')?.textContent ?? '', /example\.md/u);
+  const followedByEscaped = count(`${block}\nExample: \\${oneLine}`);
+  assert.equal(followedByEscaped.querySelectorAll('.md-delivery-file').length, 1, 'trailing escaped example stays prose');
+  assert.equal(followedByEscaped.textContent.includes('Example: <deliver-assets>'), true);
 });

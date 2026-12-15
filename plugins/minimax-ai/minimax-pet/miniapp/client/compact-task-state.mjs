@@ -30,6 +30,7 @@ export function activeUnreadCompletion(completion, native, hostDetail = null) {
   // An off-list session has no list row; a direct Host read of it is just as authoritative.
   const authoritative = native || (hostDetail?.sessionId === completion.sessionId ? hostDetail : null);
   if (!authoritative) return completion;
+  if ((authoritative.polledTurnGeneration ?? 0) > 0) return null;
   const status = authoritative.hostStatus ?? authoritative.status;
   return status === 'idle' && (!authoritative.observedTurnId || authoritative.observedTurnId === completion.turnId) ? completion : null;
 }

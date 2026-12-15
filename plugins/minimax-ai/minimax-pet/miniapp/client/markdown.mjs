@@ -210,7 +210,7 @@ function appendInline(doc, parent, children) {
 
 function deliveryItems(value) {
   const block = /^\s*<deliver-assets>\s*([\s\S]*?)<\/deliver-assets>\s*$/iu.exec(value);
-  if (!block) return [];
+  if (!block || /<\/?deliver-assets\b/iu.test(block[1])) return [];
   const items = [];
   for (const [, attributes] of block[1].matchAll(/<media\b((?:[^"'<>]|"[^"]*"|'[^']*')*)\/>/giu)) {
     const fields = new Map();

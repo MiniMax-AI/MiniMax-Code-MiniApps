@@ -756,6 +756,7 @@ function applyMode(mode) {
   app.mode = mode;
   bellView = '';
   notificationTask = null;
+  activitySource?.closeCard();
   syncAskWatches();
   app.workbenchOpen = false;
   app.workbenchNodded = false;
@@ -2424,8 +2425,11 @@ function renderCompactView() {
     taskSelection: selectedState });
   if (detailState?.readable && workbenchView.viewing(task.sessionId)) {
     // Only the completion of the turn on screen is read; a stale one never marks a newer turn.
-    const hostDetail = app.detail?.sessionId === task.sessionId ? app.detail : task.detail;
-    const saved = activeUnreadCompletion(task.completion, app.sessions.find((row) => row.sessionId === task.sessionId), hostDetail);
+    const card = activitySource?.card(task.sessionId);
+    const hostDetail = app.detail?.sessionId === task.sessionId ? app.detail : card?.detail ?? null;
+    const authoritative = app.sessions.find((row) => row.sessionId === task.sessionId) ?? activitySource?.verifiedSession(task.sessionId);
+    const currentCompletion = unread.find((row) => row.sessionId === task.sessionId);
+    const saved = activeUnreadCompletion(currentCompletion, authoritative, hostDetail);
     const turn = saved?.turnId || detailState.session?.observedTurnId || detailState.session?.updatedAtMs;
     if (task.readTurn !== turn) {
       task.readTurn = turn;
@@ -2442,18 +2446,19 @@ function renderCompactView() {
 }
 
 function taskPreviewState(task, completion) {
-  if (completion) task.completion = completion;
+  const card = activitySource?.card(task.sessionId);
   // The source forgets a deleted session at its next snapshot; the open card keeps that answer.
-  if (app.detailErrorSessionId === task.sessionId && app.detailError === 'session_not_found') task.error = 'session_not_found';
+  const error = card?.error || (app.detailErrorSessionId === task.sessionId ? app.detailError : task.error) || null;
   const verifiedOffList = !app.sessions.some((row) => row.sessionId === task.sessionId)
     ? activitySource?.verifiedSession(task.sessionId) : null;
-  const newerPolledDetail = Boolean(verifiedOffList?.detail && verifiedOffList.detail.pollSeq > (task.openedSeq ?? 0));
-  if (newerPolledDetail) task.detail = verifiedOffList.detail;
-  const sessions = verifiedOffList && (!task.detail || newerPolledDetail)
+  const sessions = verifiedOffList && (!card?.detail || card.detail.status === verifiedOffList.status)
     ? [...app.sessions, verifiedOffList] : app.sessions;
-  return buildTaskPreviewState({ task, sessions, availability: app.availability, sessionsError: app.sessionsError,
+  const descriptor = { sessionId: task.sessionId, row: task.row, waiting: Boolean(task.waiting || card?.loading),
+    reading: Boolean(card?.reading), error: error === 'session_not_found' ? 'session_not_found' : (card?.error ?? task.error ?? null),
+    detail: card?.detail ?? null };
+  return buildTaskPreviewState({ task: descriptor, completion, sessions, availability: app.availability, sessionsError: app.sessionsError,
     selectedSessionId: app.selectedSessionId,
-    appDetail: app.detail, detailLoading: app.detailLoading, detailError: app.detailError, detailErrorSessionId: app.detailErrorSessionId,
+    appDetail: app.detail, detailLoading: app.detailLoading, detailError: error, detailErrorSessionId: error ? task.sessionId : app.detailErrorSessionId,
     observedProgress: liveProgress?.progress(task.sessionId) });
 }
 
@@ -2462,56 +2467,19 @@ function openTaskPreview(sessionId) {
   const row = app.sessions.find((item) => item.sessionId === sessionId);
   if (!row && !completion) return;
   bellView = '';
+  if (notificationTask?.sessionId && notificationTask.sessionId !== sessionId) activitySource?.closeCard();
   // Reminders are dismissed by renderCompactView once the reply is actually readable.
-  const task = { sessionId, row, completion, waiting: false, openedSeq: activitySource?.sequence() ?? 0 };
+  const task = { sessionId, row, waiting: false };
   notificationTask = task;
-  const cached = activeUnreadCompletion(completion, row)?.text;
+  const cached = activeUnreadCompletion(completion, row ?? activitySource?.verifiedSession(sessionId))?.text;
   if (!sessionId.startsWith('pet:') && app.availability === 'ready') {
     if (row && activitySource) {
+      activitySource.closeCard();
       task.waiting = !cached;
       void callBridge(() => activitySource.selectSession(sessionId)).catch((error) => { task.error = failureOf(error); })
         .finally(() => { task.waiting = false; if (notificationTask === task && app.workbenchOpen) renderCompactView(); });
-    } else if (typeof agent?.session === 'function') {
-      // Read the full reply too: the cached completion keeps only its first 6000 characters.
-      task.waiting = !cached;
-      task.reading = true;
-      // A read that a finish overtook may predate it; read once more instead of keeping it.
-      const requestClock = activitySource?.clock() ?? 0;
-      const requestActivityClock = activitySource?.activityClock(sessionId) ?? 0;
-      const expectedTurnId = completion?.turnId;
-      const sameTurn = () => (activitySource?.activityClock(sessionId) ?? 0) <= requestActivityClock
-        && (!task.completion || task.completion.turnId === expectedTurnId);
-      void callBridge(() => agent.session(sessionId)).then((first) => (activitySource?.settledClock(sessionId) ?? 0) > requestClock
-        ? callBridge(() => agent.session(sessionId)) : first).then((raw) => {
-        // Validate like a listed read, so the card trusts the same narrow shape.
-        if (!raw) {
-          if (sameTurn()) {
-            task.error = 'session_not_found';
-            forgetMissingSession(sessionId, expectedTurnId);
-          }
-        } else try {
-          const detail = normalizeSession(raw, { detail: true });
-          if (sameTurn() || (activitySource?.settledClock(sessionId) ?? 0) > requestClock) task.detail = detail;
-        } catch (error) { if (sameTurn()) task.error = failureOf(error); }
-      }, (error) => {
-        const code = failureOf(error);
-        if (isPermissionError(error)) {
-          // A revoked read hides every cached reply at once, before any pending refresh answers.
-          notificationTask = null;
-          liveProgress?.clear();
-          activitySource?.revoke(error);
-          return;
-        }
-        if (code === 'runtime_unavailable') {
-          task.error = code;
-          activitySource?.revoke(error);
-          return;
-        }
-        if (!sameTurn()) return;
-        task.error = code;
-        if (code === 'session_not_found') forgetMissingSession(sessionId, expectedTurnId);
-      })
-        .finally(() => { task.waiting = false; task.reading = false; if (notificationTask === task && app.workbenchOpen) renderCompactView(); });
+    } else if (activitySource) {
+      void activitySource.readCard(sessionId, { showLoading: !cached });
     }
   }
   void openWorkbench('detail');
@@ -2520,19 +2488,11 @@ function openTaskPreview(sessionId) {
 // 3.1.20+ Hosts report upper-case codes; the activity source and the card compare lower case.
 const failureOf = (error) => String(errCode(error)).toLowerCase();
 
-// A session the Host no longer has leaves the bell: its unread completion is read and its reminder
-// dismissed, and any open card for that turn stops showing the deleted cached text.
-function forgetMissingSession(sessionId, turnId) {
+// A session the Host no longer has leaves the bell: its unread completion is read and its reminder dismissed.
+function forgetMissingSession(sessionId) {
   reminders.dismiss(sessionId);
-  if (turnId !== undefined) liveProgress?.viewed(sessionId, turnId);
-  else liveProgress?.viewed(sessionId);
-  if (notificationTask?.sessionId === sessionId && (!turnId || !notificationTask.completion || notificationTask.completion.turnId === turnId)) {
-    notificationTask.completion = null;
-    notificationTask.detail = null;
-    notificationTask.waiting = false;
-    notificationTask.error = 'session_not_found';
-    if (app.workbenchOpen) renderCompactView();
-  }
+  liveProgress?.viewed(sessionId);
+  if (notificationTask?.sessionId === sessionId && app.workbenchOpen) renderCompactView();
 }
 
 // The compact chat's new-conversation target; with no history the default workspace stays offered.
@@ -2582,6 +2542,10 @@ function keepDeskPartVisible(element) {
 
 async function openWorkbench(view = 'tasks') {
   if (disposed) return;
+  if (view !== 'detail') {
+    notificationTask = null;
+    activitySource?.closeCard();
+  }
   app.workbenchView = view;
   if (app.mode !== 'window') {
     focusFullPanel(view);
@@ -2613,6 +2577,7 @@ async function closeWorkbench({ restoreFocus = true } = {}) {
   app.workbenchOpen = false;
   app.workbenchNodded = false;
   notificationTask = null;
+  activitySource?.closeCard();
   if (restoreFocus && els.workbench.contains(document.activeElement)) els.sprite.focus({ preventScroll: true });
   workbenchView.close();
   root.classList.remove('workbench-open');

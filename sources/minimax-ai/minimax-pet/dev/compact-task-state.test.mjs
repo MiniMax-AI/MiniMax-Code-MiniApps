@@ -430,7 +430,7 @@ domTest('C3: an off-list Host error read replaces the cached completion on scree
   let failed = false;
   const h = await wiring(t, { records: [record('x', 'turn-A', 'Reply A')],
     session: async (id) => failed
-      ? ({ sessionId: id, status: 'error', error: { message: 'new error' }, updatedAtMs: 999, lastAssistantText: 'Reply A' })
+      ? ({ sessionId: id, status: 'error', error: { message: 'new error' }, updatedAtMs: 1001, lastAssistantText: 'Reply A' })
       : listed(id) });
   failed = true;
   h.api.openTaskPreview('x'); await flush(); h.show();
@@ -731,7 +731,7 @@ domTest('a delayed SESSION_NOT_FOUND from an older read never clears or corrupts
     let calls = 0;
     const h = await wiring(t, {
       records: [record('x', 'turn-A', 'Old A')],
-      session: async (id) => ++calls === 1 ? listed(id) : firstRead.promise,
+      session: async (id) => ++calls === 1 ? listed(id) : calls === 2 ? firstRead.promise : deferred().promise,
     });
     h.api.openTaskPreview('x');
     h.emit({ type: 'turn.started', sessionId: 'x', turnId: 'turn-B' });
@@ -750,7 +750,7 @@ domTest('a delayed SESSION_NOT_FOUND from an older read never clears or corrupts
   let midCalls = 0;
   const running = await wiring(t, {
     records: [record('x', 'turn-A', 'Old A')],
-    session: async (id) => ++midCalls === 1 ? listed(id) : midTurnRead.promise,
+    session: async (id) => ++midCalls === 1 ? listed(id) : midCalls === 2 ? midTurnRead.promise : deferred().promise,
   });
   running.api.openTaskPreview('x');
   running.emit({ type: 'turn.started', sessionId: 'x', turnId: 'turn-B' });
@@ -832,6 +832,52 @@ domTest('restored off-list verification respects non-idle status, caches once, i
   state = { status: 'idle', updatedAtMs: 1500, lastAssistantText: 'Reply B' };
   await transitioned.context.activitySource.refresh(); await flush(); transitioned.show();
   assert.equal(transitioned.text(), 'Reply B');
+
+  // Production-shaped exactPrefix: true completion also yields to polled running -> idle Reply B,
+  // and a delayed SESSION_NOT_FOUND from the initial direct read cannot override newer polls.
+  const initialDirect = deferred();
+  let exactCalls = 0;
+  let exactState = { status: 'idle', updatedAtMs: 1100, lastAssistantText: 'Reply A' };
+  const exactPolled = await wiring(t, {
+    records: [{ ...record('exact-off', 'turn-A', 'Reply A'), exactPrefix: true }],
+    session: async (id) => {
+      exactCalls++;
+      // Call #1 is startup verification; call #2 is openTaskPreview's initial direct read (hung).
+      if (exactCalls === 2) return initialDirect.promise;
+      return { ...listed(id, exactState.status), ...exactState };
+    },
+  });
+  exactPolled.api.openTaskPreview('exact-off'); await flush(); exactPolled.show();
+  assert.equal(exactPolled.text(), 'Reply A');
+  exactState = { status: 'running', updatedAtMs: 1200, lastAssistantText: 'Reply A' };
+  await exactPolled.context.activitySource.refresh(); await flush(); exactPolled.show();
+  exactState = { status: 'idle', updatedAtMs: 1500, lastAssistantText: 'Reply B' };
+  await exactPolled.context.activitySource.refresh(); await flush(); exactPolled.show();
+  assert.equal(exactPolled.text(), 'Reply B', 'exactPrefix: true completion yields to polled turn B');
+  initialDirect.reject({ code: 'SESSION_NOT_FOUND' });
+  await flush(); exactPolled.show();
+  assert.equal(exactPolled.text(), 'Reply B', 'delayed direct SESSION_NOT_FOUND never overrides newer polls');
+
+  // Closing monitored off-list cards releases full reply text from long-lived verification state.
+  const huge = (tag) => `${tag}:${'z'.repeat(20_000)}`;
+  const closedCards = await wiring(t, {
+    records: [
+      record('off-1', 't1', 'short 1'),
+      record('off-2', 't2', 'short 2'),
+      record('off-3', 't3', 'short 3'),
+    ],
+    session: async (id) => ({ ...listed(id), updatedAtMs: 1500, lastAssistantText: huge(id) }),
+  });
+  for (const id of ['off-1', 'off-2', 'off-3']) {
+    closedCards.api.openTaskPreview(id); await flush();
+    await closedCards.context.activitySource.refresh(); await flush(); closedCards.show();
+    assert.equal(closedCards.text().length, huge(id).length);
+  }
+  closedCards.context.notificationTask = null;
+  await closedCards.context.activitySource.refresh(); await flush();
+  for (const id of ['off-1', 'off-2', 'off-3']) {
+    assert.equal(JSON.stringify(closedCards.context.activitySource.verifiedSession(id)).includes('zzzzzz'), false, `${id} retains no full reply`);
+  }
 });
 
 domTest('poll confirming deletion invalidates the open card, and sessions deleted while closed never enter the bell', async (t) => {
