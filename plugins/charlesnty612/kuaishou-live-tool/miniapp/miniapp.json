@@ -25,7 +25,11 @@
     }
   },
   "mcpEndpoints": [],
-  "permissions": {},
+  "permissions": {
+    "agent": [
+      "run"
+    ]
+  },
   "engines": {
     "mcode": ">=3.1.20"
   }

@@ -9,7 +9,7 @@ export function createLifecycleService(deps) {
     backendOpener, authorizer, jobsRuntime, jobs, logger,
     rotations, collections, backlogs, rebatches, stocks,
     danmakuPollers, fieldControls, commentSenders, aborts,
-    unregisterNotifier, getPersistQueue,
+    unregisterNotifier, getPersistQueue, disposeAi,
   } = deps;
 
   /**
@@ -30,6 +30,7 @@ export function createLifecycleService(deps) {
   }
 
   async function dispose() {
+    try { disposeAi?.(); } catch {}
     try { await backendOpener.dispose(); } catch {}
     try { authorizer.cancel(); } catch {}
     // 定时器必须在退出前摘掉：否则进程被 dispose 之后还会有一拍在后台发讲解请求。

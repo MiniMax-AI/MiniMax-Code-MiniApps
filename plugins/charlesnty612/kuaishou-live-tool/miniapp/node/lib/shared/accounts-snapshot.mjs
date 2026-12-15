@@ -11,7 +11,7 @@ export function buildAccountsSnapshot({
   getLastError, sessionInvalidList, aggregateStats,
   liveView, rotationView, collectionView, backlogView, rebatchView, stockView,
   danmakuView, fieldControlView, shelfOwnerView,
-  collectionMeta, backlogMeta, rebatchMeta, stockMeta, jobViews,
+  collectionMeta, backlogMeta, rebatchMeta, stockMeta, jobViews, aiView,
 }) {
   return {
     version: 1,
@@ -27,6 +27,7 @@ export function buildAccountsSnapshot({
     sessionInvalid: sessionInvalidList(),
     totals: aggregateStats(),
     lastError: getLastError(),
+    ai: aiView ? aiView() : null,
     // 选品控件所需的常量由服务端下发：界面不自己抄一份类目/属性表，
     // 否则协议一改就要同时改两处，且一定会漏。
     live: state.accounts.length

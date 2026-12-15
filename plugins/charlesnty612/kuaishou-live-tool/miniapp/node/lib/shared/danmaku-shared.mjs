@@ -89,7 +89,7 @@ export async function runDanmakuTick({
  * 统一挂到调用方的 entry 与注入的 log/emit/sender 上。纯装配，不持状态。
  */
 export function buildDanmakuPoller(argv) {
-  const { liveId, accountId, profile, entry, replyStore, emit, log, sender, warmup, initialSeen, now, sleep } = argv;
+  const { liveId, accountId, profile, entry, replyStore, emit, log, sender, warmup, initialSeen, now, sleep, onUnmatchedComment } = argv;
   return createDanmakuPoller({
     liveId, accountId, profile,
     getKeywords: () => replyStore.listKeywordReplies(accountId).filter((r) => Number(r.enabled) === 1),
@@ -105,7 +105,7 @@ export function buildDanmakuPoller(argv) {
     },
     emitLog: (m) => { void log('info', 'danmaku', String(m)); },
     emitError: (m) => { void log('warn', 'danmaku_error', String(m)); },
-    emitLiveStopped: (m) => { entry.stopReasonMsg = String(m); },
+    emitLiveStopped: (m) => { entry.stopReasonMsg = String(m); }, onUnmatchedComment,
     sendReply: async (q) => sender.send({ liveId: q.liveId, content: q.content }),
     warmup, initialSeen,
     now, sleep,
