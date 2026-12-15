@@ -70,7 +70,7 @@ export function createState({ dataDir, logger, page }) {
 
   const persistBlocks = () => s.doc && persister.schedule(composeMarkdown(s.blocks));
   const patcher = createPatcher({
-    page, findBlock, seenHash, adopt, getBlocks: () => s.blocks, getRev: () => s.rev, onApplied: persistBlocks,
+    page, findBlock, seenHash, adopt, getBlocks: () => s.blocks, getRev: () => s.rev, getSeenRev: () => s.lastAgentSeenRev, onApplied: persistBlocks,
   });
   async function openDoc(payload) {
     await persister.flush().catch(() => {});
@@ -239,7 +239,9 @@ export function createState({ dataDir, logger, page }) {
     openDoc, mirror, current, livePayload, writeLive: () => persister.writeLive(livePayload()),
     openViaPage, ackOpen, seenRev, flush, dispose,
     patchReplace: patcher.replace,
-    patchInsert: (payload) => patcher.insert({ ...payload, activeBlockId: s.activeBlockId }),
+    patchInsert: (payload) => (!page.isConnected() ? { status: 'EDITOR_CLOSED' } : s.mirrored
+      ? patcher.insert({ ...payload, docId: s.doc.docId, activeBlockId: s.activeBlockId })
+      : { status: s.doc ? 'VERSION_STALE' : 'NO_DOCUMENT', currentRev: s.rev }),
     patchEditText: patcher.editText,
     undo: patcher.undo,
     ack: patcher.ack,

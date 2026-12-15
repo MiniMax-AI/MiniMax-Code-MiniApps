@@ -2,6 +2,7 @@ type Patch = {
   kind: 'replace' | 'insert' | 'edit' | 'restore' | 'restore-window' | 'remove';
   bnId?: string | null;
   bnIds?: string[];
+  expectInsert?: Array<{ bnId: string; markdown: string }>;
   blocks?: string[];
   expect?: string[];
   start?: number;
@@ -41,6 +42,17 @@ export function createPatchApplier({ editor, toEditor, markdownOf }: any) {
       return;
     }
     if (patch.kind === 'insert') {
+      const expected = patch.expectInsert;
+      const doc = editor.document;
+      const matches = (block: any, before: { bnId: string; markdown: string }) =>
+        block?.id === before.bnId && markdownOf(block) === before.markdown;
+      if (expected) {
+        const anchor = patch.bnId;
+        if (anchor ? expected.length !== 1 || !matches(doc.find((block: any) => block.id === anchor), expected[0])
+          : doc.length !== expected.length || expected.some((before, i) => !matches(doc[i], before))) {
+          throw new Error(anchor ? 'BLOCK_MODIFIED_BY_USER' : 'VERSION_STALE');
+        }
+      }
       const parsed = editor.tryParseMarkdownToBlocks(toEditor(String(patch.markdown ?? '')));
       if (!parsed.length) return;
       if (!editor.document.length) {

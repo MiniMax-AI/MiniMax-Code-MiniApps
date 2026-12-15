@@ -1,7 +1,7 @@
 const ACK_TIMEOUT = 5000;
 const LOG_LIMIT = 20;
 
-export function createPatcher({ page, findBlock, seenHash, adopt, getBlocks, getRev, onApplied }) {
+export function createPatcher({ page, findBlock, seenHash, adopt, getBlocks, getRev, getSeenRev, onApplied }) {
   const pending = new Map();
   const deferred = new Map();
   const log = new Map();
@@ -112,12 +112,31 @@ export function createPatcher({ page, findBlock, seenHash, adopt, getBlocks, get
   }
 
   async function insert(payload) {
-    const anchor = payload.targetBlockId ? findBlock(payload.targetBlockId) : findBlock(payload.activeBlockId);
-    if (payload.targetBlockId && !anchor) return { status: 'BLOCK_NOT_FOUND', blockId: payload.targetBlockId };
+    const outOfRange = stale(payload);
+    if (outOfRange) return outOfRange;
+    if (payload.baseRev != null && !Number.isInteger(payload.baseRev)) {
+      return { status: 'VERSION_STALE', currentRev: getRev() };
+    }
+    const position = payload.position === 'before' || payload.position === 'end' ? payload.position : 'after';
+    const anchor = position === 'end' ? null : findBlock(payload.targetBlockId ?? payload.activeBlockId);
+    if (position !== 'end' && payload.targetBlockId && !anchor) {
+      return { status: 'BLOCK_NOT_FOUND', blockId: payload.targetBlockId };
+    }
+    if (anchor) {
+      const seen = seenHash(anchor, payload.baseRev);
+      if (seen === undefined) return { status: 'VERSION_STALE', currentRev: getRev() };
+      if (seen !== anchor.hash) return changed(anchor);
+    } else if ((payload.baseRev ?? getSeenRev()) !== getRev()) {
+      return { status: 'VERSION_STALE', currentRev: getRev() };
+    }
+    // Recheck the live editor at apply time, including after a deferred patch.
+    const guardBlocks = anchor ? [anchor] : getBlocks();
     return send({
       kind: 'insert',
+      docId: payload.docId,
       bnId: anchor?.bnId ?? null,
-      position: payload.position === 'before' || payload.position === 'end' ? payload.position : 'after',
+      position,
+      expectInsert: guardBlocks.map(({ bnId, markdown }) => ({ bnId, markdown })),
       markdown: String(payload.markdown ?? ''),
     });
   }

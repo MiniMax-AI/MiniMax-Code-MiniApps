@@ -3,6 +3,8 @@ import { createPatchApplier } from './patch-apply';
 
 type Patch = {
   patchId: string;
+  docId?: string;
+  expectInsert?: Array<{ bnId: string; markdown: string }>;
   kind: 'replace' | 'insert' | 'edit' | 'restore' | 'restore-window' | 'remove';
   bnId?: string | null;
   bnIds?: string[];
@@ -73,6 +75,7 @@ export function createEditorBridge(editor: any, options: any) {
   const applier = createPatchApplier({ editor, toEditor, markdownOf });
   const applyNow = (patch: Patch) => applier.apply(patch);
   const apply = async (patch: Patch) => {
+    if (patch.kind === 'insert' && patch.docId && patch.docId !== docId) throw new Error('VERSION_STALE');
     const beforeBlocks = blocks();
     const before = new Set(ids());
     applyNow(patch);
@@ -91,8 +94,10 @@ export function createEditorBridge(editor: any, options: any) {
     }
     try {
       await apply(patch);
-    } catch {
-      await ack(patch.patchId, 'REJECTED');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      await ack(patch.patchId, patch.kind === 'insert' &&
+        (message === 'VERSION_STALE' || message === 'BLOCK_MODIFIED_BY_USER') ? message : 'REJECTED');
     }
   };
   const mirror = async () => {

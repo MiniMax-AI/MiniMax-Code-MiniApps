@@ -45,6 +45,7 @@ export const TOOLS = [
       properties: {
         markdown: { type: 'string' },
         targetBlockId: { type: 'string' },
+        baseRev: { type: 'integer', minimum: 1 },
         position: { type: 'string', enum: ['after', 'before', 'end'] },
       },
       required: ['markdown'],
