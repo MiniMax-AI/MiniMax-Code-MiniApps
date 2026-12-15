@@ -1436,12 +1436,19 @@ function decidePermission(event, opts) {
   const id = String(event.requestId ?? '');
   if (!id) return;
   const timer = setTimeout(() => {
-    // 一直没人回答：按拒绝算，别把这一轮吊着
-    PENDING_PERMS.delete(id);
-    env.context.logger.info('vibe_learning.permission_timeout', { tool: String(event.toolName ?? '') });
-    replyPermission(id, 'deny').catch(() => {});
+    // 一直没人回答：按拒绝算，别把这一轮吊着。和页面点「拒绝」走同一条 replyPermission：
+    // 由它认领、清掉等待项和计时器，再回给宿主一次拒绝；要是页面刚点过，这边就认领不到，不会再发
+    replyPermission(id, 'deny')
+      .then((r) => {
+        if (r.ok) env.context.logger.info('vibe_learning.permission_timeout', { tool: String(event.toolName ?? '') });
+      })
+      .catch((e) =>
+        env.context.logger.error('vibe_learning.permission_reply_failed', { message: String(e?.message ?? e).slice(0, 200) }),
+      );
   }, PERM_TIMEOUT_MS);
   if (typeof timer.unref === 'function') timer.unref();
+  const prev = PENDING_PERMS.get(id);
+  if (prev) clearTimeout(prev.timer);
   PENDING_PERMS.set(id, {
     id,
     sessionId: String(event.sessionId ?? ''),
@@ -1454,6 +1461,8 @@ function decidePermission(event, opts) {
   env.context.logger.info('vibe_learning.permission_requested', { tool: String(event.toolName ?? '') });
 }
 
+// 回复权限询问只走这一条路：先认领并清掉等待项和计时器（认领不到说明另一端已经处理过了，什么都不发），
+// 再回宿主一次决定。超时拒绝和页面点「允许一次／拒绝」都调它，所以一次询问最多只回宿主一次
 async function replyPermission(id, decision) {
   const pending = PENDING_PERMS.get(id);
   if (!pending) return { ok: false, error: 'unknown' };
@@ -1473,7 +1482,8 @@ async function permissionRoute(req, res, dir) {
   const pending = PENDING_PERMS.get(id);
   if (!pending || pending.dir !== dir) return json(res, 404, { error: 'not_found' });
   try {
-    await replyPermission(id, decision);
+    const claimed = await replyPermission(id, decision);
+    if (!claimed.ok) return json(res, 404, { error: 'not_found' });
   } catch (e) {
     env.context.logger.error('vibe_learning.permission_reply_failed', { message: String(e?.message ?? e) });
     return json(res, 409, { error: 'reply_failed' });

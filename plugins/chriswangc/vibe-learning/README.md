@@ -108,6 +108,9 @@ bundled browser libraries (`marked`, `DOMPurify`, `KaTeX`) keep their own licens
   failure and retry states, regenerating a syllabus and clearing prepared lessons, dropping a lab
   that tries to load external resources while keeping its slides and quiz, and the yes/part/no
   score weighting were exercised against the Node service in the browser with a stub Agent.
+- Unit tests — `npm test` in this package directory (`tests/permission.test.mjs`) covers permission
+  timeouts: an unanswered prompt sends exactly one `deny` to the Host and releases the turn, and a
+  prompt answered before the timeout sends one decision without a later timeout denial.
 - Not verified: the Agent-driven questionnaire path (the Mini App skips such a questionnaire so a
   turn cannot hang), the retell flow, and a live tool-approval round trip — this Host's permission
   mode approves tools on its own, so no request was raised during the session. The approval card's

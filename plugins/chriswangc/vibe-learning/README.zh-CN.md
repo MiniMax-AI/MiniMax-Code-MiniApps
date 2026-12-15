@@ -69,6 +69,9 @@ MiniMax Code 账号和额度；Mini App 本身不往任何第三方服务发数�
 清掉旧课、会连外网的实验被丢掉而幻灯片和小测照常保留、yes/part/no 计分这些状态是用假 Agent 对着 Node
 服务在浏览器里验的。
 
+单元测试：在插件目录跑 `npm test`（`tests/permission.test.mjs`），验权限提示超时——没人回答时只回宿主
+一次 `deny` 并让这一轮结束；超时前已经点过「允许一次」时只回一次，计时器到点后不会再补发拒绝。
+
 ## Data & access
 
 见英文版 README 的 `## Data & access` 一节。

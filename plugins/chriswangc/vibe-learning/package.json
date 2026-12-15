@@ -1,4 +1,7 @@
 {
+  "scripts": {
+    "test": "node --test \"tests/*.test.mjs\""
+  },
   "mcode": {
     "schemaVersion": 2,
     "miniApp": "./miniapp/miniapp.json"
