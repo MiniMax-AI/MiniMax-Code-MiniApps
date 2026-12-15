@@ -112,7 +112,7 @@ MiniMax Code Agent 通过宿主 MCP 客户端与 MiniApp 协作。业务请求�
 | [Live Stream Recorder](plugins/charlesnty612/live-stream-recorder/README.zh-CN.md) | 多平台直播录制、弹幕分析与高能切片原生工作台；录制引擎在你同意后按需下载 | [charlesnty612](https://github.com/charlesnty612) |
 | [抖音原视频提取](plugins/eijdmslpk/douyin-extractor/README.zh-CN.md) | 粘贴抖音作品链接或分享文案，列出平台实际提供的全部清晰度，下载最高画质的无水印原视频；无需账号、Cookie 或登录 | [eijdmslpk](https://github.com/eijdmslpk) |
 | [Editor 协同编辑器](plugins/klarkxy/editor/README.zh-CN.md) | 停在对话侧边的 Notion 风格 Markdown 编辑器：每次发送前自动同步最新改稿增量与光标位置，支持 Agent 并发续写、润色、校对与单补丁撤回，打字不撞车。 | [klarkxy](https://github.com/klarkxy) |
-| [任务看板](plugins/levavav/task-board/README.zh-CN.md) | 支持搜索、状态与优先级筛选、排序和完整增删改查的任务列表，数据保存在本地磁盘；Agent 通过 MCP 工具读取并管理同一份任务。 | [Lev](https://github.com/Levavav) |
+| [任务看板](plugins/levavav/task-board/README.zh-CN.md) | 支持搜索、状态与优先级筛选、排序和完整增删改查的任务列表，数据保存在本地磁盘；Agent 通过 MCP 工具读取并管理同一份任务，可以执行任务并把过程写进卡片上的日志，还可以用文件夹把同一个项目的任务聚给一个 Agent。 | [Lev](https://github.com/Levavav) |
 | [手势吉他](plugins/renmiantaohua123/gesture-guitar/README.zh-CN.md) | 用摄像头捕捉手势弹吉他，内置曲目跟弹与实时判定；手部追踪与音频合成全部在本机完成。 | [yuancoder](https://github.com/renmiantaohua123) |
 | [穿搭教练](plugins/roydevch/outfit-coach/README.zh-CN.md) | 按身高体重给成套穿搭推荐，每件单品带搜索关键词和购买入口。 | [RoyDevCh](https://github.com/RoyDevCh) |
 | [夜蹬之王](plugins/unclemoc/credit-cycler/README.zh-CN.md) | 盯着 5 小时窗口与周额度：额度恢复就续跑挂起任务；水位跌破阈值时给出刷卡建议，自动核销只能由你在面板上授权开启，Agent 的工具开不了；授权默认 8 小时、最长 24 小时，到点自动失效。需要 MiniMax Code 3.1.20 或更高版本。 | [UncleMoc (BGISMALL)](https://github.com/UncleMoc) |
