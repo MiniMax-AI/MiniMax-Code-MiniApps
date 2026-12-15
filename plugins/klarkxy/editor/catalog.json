@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "Editor",
+    "description": "A side-panel Notion-style Markdown editor that syncs live edits and cursor position before each chat turn, letting the Agent continue, polish, and proofread text concurrently without overwriting user typing.",
+    "credit": "[klarkxy](https://github.com/klarkxy)"
+  },
+  "zh-CN": {
+    "title": "Editor 协同编辑器",
+    "description": "停在对话侧边的 Notion 风格 Markdown 编辑器：每次发送前自动同步最新改稿增量与光标位置，支持 Agent 并发续写、润色、校对与单补丁撤回，打字不撞车。",
+    "credit": "[klarkxy](https://github.com/klarkxy)",
+    "readme": "README.zh-CN.md"
+  }
+}
