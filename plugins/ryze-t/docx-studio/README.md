@@ -1,10 +1,12 @@
 # Docx Studio
 
-A local Word (.docx) editor for MiniMax Code: read and edit documents with a Word-style ribbon, let an AI assistant change the document through chat or on a text selection, and roll back to any earlier version.
+I believe MiniMax Code can grow into the AgentOS of the future.
+
+So I built a local Word (.docx) editor that runs inside MiniMax Code: read and edit documents with a Word-style ribbon, let an AI assistant change the document through chat or on a text selection, and roll back to any earlier version.
 
 ## Why this project
 
-Most "AI writes your document" tools take the file away from you: the AI produces a new file, and you either accept all of it or start over. Word and WPS give you full control over a document but no AI inside them. Docx Studio tries to sit in between, on three principles:
+Most "AI writes your document" tools take the file away from you: the AI produces a new file, and you either accept all of it or start over. Word and WPS do give you full control over a document, but why install such a heavy program for something an LLM is so good at? Docx Studio tries to sit in between, on three principles:
 
 - **The .docx file is the only source of truth.** Documents are edited as DOCX, never converted to HTML or JSON and rebuilt, so the formatting you see is the formatting Word and WPS will open.
 - **AI changes are always reviewable and reversible.** Every AI write is saved as a version snapshot first, so you can roll back; switch on "先确认再写入" and AI changes are recorded as Word tracked changes that you accept or reject one by one.
