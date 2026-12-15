@@ -29,6 +29,11 @@
       "path": "/mcp/task-board"
     }
   ],
+  "permissions": {
+    "agent": [
+      "run"
+    ]
+  },
   "fileHandlers": [
     {
       "id": "board",
