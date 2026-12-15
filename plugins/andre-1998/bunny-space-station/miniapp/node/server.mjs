@@ -14,6 +14,7 @@ import { createSearch } from './search.mjs';
 import { createFiles, fileError, mimeOf } from './files.mjs';
 import { FACT_ROOT_LAYOUT, STATION_DATA_DIR } from './paths.mjs';
 import { checkWorkspace, pickFolder } from './workspace.mjs';
+import { createPublicSessions, provenanceTable, SOURCE_INTERNAL, SOURCE_PUBLIC } from './public-sessions.mjs';
 
 const MAX_BODY_BYTES = 256 * 1024;
 const MAX_INFLIGHT = 8;
@@ -148,13 +149,18 @@ export async function start(context) {
 
   const data = new BunnyData({ home: process.env.BUNNY_STATION_HOME });
   const mirror = createMirror(data);
-  const tasks = createTasks(data, mirror);
+  // 公开 API 会话源当主路径，宿主内部表只做兜底 —— 顺序不能反。
+  const publicSessions = createPublicSessions(context);
+  const tasks = createTasks(data, mirror, publicSessions);
   const needs = createNeeds(data, tasks);
   const calendar = createCalendar(data, tasks);
   const search = createSearch(data, tasks, () => context.agent);
   const files = createFiles({ tasks, mirror, calendar });
   const gate = new Semaphore(MAX_INFLIGHT);
   let lastSearch = { at: null, mode: null, note: null };
+
+  // 名册先拉一次，后面按 TTL 续。拉不到也不影响启动：公开 API 不可用时内部表兜底。
+  publicSessions.refresh().catch(() => {});
 
   /** 数据源不可用时如实报 503，页面据此显示「读不到」而不是空列表。 */
   function sourceUnavailable(error) {
@@ -306,8 +312,81 @@ export async function start(context) {
     } catch (error) {
       report.host.error = error && error.message ? String(error.message) : 'unknown';
     }
+    // 宿主公开的会话 API 到底给不给用、给多少：这是决定面板能不能不碰宿主内部表的关键。
+    try {
+      const session = context.session;
+      report.host.session = {
+        list: typeof (session && session.list) === 'function',
+        get: typeof (session && session.get) === 'function',
+        observe: typeof (session && session.observe) === 'function',
+      };
+      if (report.host.session.get) {
+        try {
+          const detail = await session.get();
+          report.host.session.current_chat = detail ? {
+            sessionId: detail.sessionId, title: detail.title || null, agent: detail.agent || null,
+            status: detail.status || null, has_model: Boolean(detail.model),
+            last_text_len: detail.lastAssistantText ? String(detail.lastAssistantText).length : 0,
+            keys: Object.keys(detail).sort(),
+          } : null;
+        } catch (error) {
+          report.host.session.current_chat_error = error && error.message ? String(error.message) : 'unknown';
+        }
+      }
+      if (report.host.session.list) {
+        // 宿主刚起来时会回「Mini App Agent is unavailable」，重试几次再下结论。
+        let rows = null;
+        let listError = null;
+        for (let attempt = 0; attempt < 5; attempt += 1) {
+          try {
+            const listed = await session.list();
+            rows = listed && Array.isArray(listed.sessions) ? listed.sessions : [];
+            break;
+          } catch (error) {
+            listError = error && error.message ? String(error.message) : 'unknown';
+            await new Promise((resolve) => setTimeout(resolve, 1500));
+          }
+        }
+        if (rows === null) {
+          report.host.session.list_error = listError;
+        } else {
+          report.host.session.count = rows.length;
+          report.host.session.sample = rows.slice(0, 2).map((row) => ({
+            sessionId: row.sessionId,
+            title: row.title || null,
+            agent: row.agent || null,
+            status: row.status || null,
+            keys: Object.keys(row).sort(),
+          }));
+          report.host.session.agents = [...new Set(rows.map((row) => row.agent).filter(Boolean))];
+          // 全部 id 存下来，好跟宿主内部表逐条比覆盖率。
+          report.host.session.ids = rows.map((row) => row.sessionId);
+          // 单个会话能拿到什么：有没有回复正文，决定「任务详情里的原话」能不能走公开 API。
+          if (report.host.session.get && rows.length) {
+            try {
+              const one = await session.get(rows[0].sessionId);
+              report.host.session.one = one ? {
+                sessionId: one.sessionId,
+                agent: one.agent || null,
+                status: one.status || null,
+                has_model: Boolean(one.model),
+                last_text_len: one.lastAssistantText ? String(one.lastAssistantText).length : 0,
+                last_text_head: one.lastAssistantText ? String(one.lastAssistantText).slice(0, 120) : null,
+                keys: Object.keys(one).sort(),
+              } : null;
+            } catch (error) {
+              report.host.session.one_error = error && error.message ? String(error.message) : 'unknown';
+            }
+          }
+        }
+      }
+    } catch (error) {
+      report.host.session_error = error && error.message ? String(error.message) : 'unknown';
+    }
     try { report.sources = data.status(); } catch { report.sources = null; }
     try { report.station = await stationStatus(); } catch { report.station = null; }
+    // 对话名册的载荷跟路由共用一份：自检里看到的就是页面上会渲染的。
+    try { report.conversations = await conversationsPayload(5); } catch { report.conversations = null; }
     try {
       await fs.writeFile(path.join(dataDir, '自检.json'), JSON.stringify(report, null, 2), 'utf8');
     } catch { /* 自检写不出来也不该拖住面板启动 */ }
@@ -414,6 +493,38 @@ export async function start(context) {
     };
   }
 
+  /**
+   * 对话名册：只走公开 API（session.list）。
+   * 这是「不碰宿主内部表也能展示什么」的正面答案 —— 一行内部数据都没读。
+   * 路由和自检共用这一份，免得两处算出两个样子。
+   */
+  async function conversationsPayload(limit) {
+    const max = Math.min(Math.max(Number(limit) || 60, 1), 200);
+    await publicSessions.refresh();
+    const status = publicSessions.status();
+    const all = publicSessions.list();
+    const rows = [...all]
+      .sort((a, b) => (Number(b.updated_at_ms) || 0) - (Number(a.updated_at_ms) || 0))
+      .slice(0, max);
+    return {
+      items: rows.map((row) => ({
+        session_id: row.session_id,
+        title: row.title || '',
+        status: row.status,
+        agent: row.agent_name,
+        workspace_dir: row.workspace_dir,
+        created_at_ms: row.created_at_ms,
+        updated_at_ms: row.updated_at_ms,
+        data_source: SOURCE_PUBLIC,
+      })),
+      total: all.length,
+      source: SOURCE_PUBLIC,
+      api: 'session.list()',
+      available: status.available,
+      error: status.error,
+    };
+  }
+
   async function handle(request, response, url, signal) {
     const method = request.method || 'GET';
     const route = url.pathname;
@@ -457,7 +568,7 @@ export async function start(context) {
       const taskId = decodeURIComponent(rest[0] || '');
       if (!taskId) throw badRequest('缺少任务 ID');
       if (rest.length === 1) {
-        const detail = tasks.getTask(taskId);
+        const detail = await tasks.getTaskWithLatest(taskId);
         if (!detail) { sendJson(response, 404, { error: { code: 'NOT_FOUND', message: '没有这个任务' } }); return; }
         sendJson(response, 200, detail);
         return;
@@ -492,7 +603,14 @@ export async function start(context) {
       throw badRequest('未知任务接口');
     }
     if (method === 'GET' && route === '/api/spaces') { sendJson(response, 200, { items: tasks.listSpaces() }); return; }
-    if (method === 'GET' && route.startsWith('/api/spaces/')) {
+    /**
+     * 对话名册：只走公开 API（session.list）。
+     * 这是「不碰宿主内部表也能展示什么」的正面答案 —— 一行内部数据都没读。
+     */
+    if (method === 'GET' && route === '/api/conversations') {
+      sendJson(response, 200, await conversationsPayload(url.searchParams.get('limit')));
+      return;
+    }    if (method === 'GET' && route.startsWith('/api/spaces/')) {
       const spaceId = decodeURIComponent(route.slice('/api/spaces/'.length));
       const detail = tasks.getSpace(spaceId);
       if (!detail) { sendJson(response, 404, { error: { code: 'NOT_FOUND', message: '没有这个事项' } }); return; }
@@ -620,6 +738,7 @@ export async function start(context) {
     }
     if (method === 'GET' && route === '/api/runtime') {
       const probe = data.probe();
+      const sessionStatus = publicSessions.status();
       sendJson(response, 200, {
         at: Date.now(),
         plugin_id: context.pluginId || null,
@@ -627,7 +746,7 @@ export async function start(context) {
           has_agent: Boolean(context.agent && typeof context.agent.run === 'function'),
           has_session: Boolean(context.session),
           capabilities: context.capabilities && typeof context.capabilities.has === 'function'
-            ? ['agent.run', 'session.list'].filter((name) => { try { return context.capabilities.has(name); } catch { return false; } })
+            ? ['agent.run', 'session.list', 'session.get', 'session.observe'].filter((name) => { try { return context.capabilities.has(name); } catch { return false; } })
             : null,
         },
         sources: {
@@ -635,6 +754,9 @@ export async function start(context) {
           runtime: { ...probe.runtime, file: 'v2/sqlite/runtime-state.sqlite' },
           mirror: data.status().mirror,
         },
+        // 每一块数据是从公开 API 拿的还是从宿主内部表拿的 —— 用户和评审都要看得见。
+        data_sources: provenanceTable(),
+        public_api: sessionStatus,
         counts: (() => { try { return tasks.counts(); } catch { return null; } })(),
         // 设置页要知道宿主给不给得动 tool:call：查一次，结果缓存 30 秒。
         host_tools: await hostTools().then((list) => ({

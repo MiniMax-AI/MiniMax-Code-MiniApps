@@ -6,6 +6,7 @@ import { askBunny, composerAppend, describeHostError, isNoDestination, showCard,
 
 const TABS = [
   { id: 'home', label: '概览', icon: 'M4 11.5 12 4l8 7.5M6.5 10v9.5h11V10' },
+  { id: 'conversations', label: '对话', icon: 'M4 5.5h16v11H9l-5 4v-15z' },
   { id: 'tasks', label: '交办', icon: 'M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01' },
   { id: 'spaces', label: '事项', icon: 'M4 7.5 12 4l8 3.5-8 3.5-8-3.5ZM4 12.5 12 16l8-3.5M4 17l8 3.5 8-3.5' },
   { id: 'calendar', label: '日历', icon: 'M4.5 6.5h15v13h-15zM4.5 10.5h15M8.5 4v4M15.5 4v4' },
@@ -13,6 +14,7 @@ const TABS = [
 
 const TAB_OF = {
   home: 'home', needs: 'home',
+  conversations: 'conversations',
   tasks: 'tasks', task: 'tasks', steps: 'tasks', turn: 'tasks', message: 'tasks',
   spaces: 'spaces', space: 'spaces',
   calendar: 'calendar', day: 'calendar',
@@ -20,7 +22,7 @@ const TAB_OF = {
 };
 
 const DEFAULT_TITLE = {
-  home: 'Bunny 空间站', needs: '需要你', tasks: '交办', task: '任务', steps: '步骤', turn: '轮次',
+  home: 'Bunny 空间站', needs: '需要你', conversations: '对话', tasks: '交办', task: '任务', steps: '步骤', turn: '轮次',
   message: '记录', spaces: '事项', space: '事项', calendar: '日历', day: '某一天', search: '搜索结果', onboard: '入驻引导', settings: '设置',
   file: '产物',
 };
@@ -64,6 +66,7 @@ const fileQuery = (p) => `scope=${encodeURIComponent(p.scope || '')}&id=${encode
 const LOADERS = {
   home: () => api('/api/home'),
   needs: () => api('/api/needs?limit=60'),
+  conversations: () => api('/api/conversations?limit=60'),
   tasks: (p) => api(`/api/tasks?state=${encodeURIComponent(p.state || 'active')}&limit=80`),
   task: (p) => api(`/api/tasks/${encodeURIComponent(p.id)}`),
   steps: (p) => api(`/api/tasks/${encodeURIComponent(p.task)}/steps?from=${p.from || ''}&to=${p.to || ''}&limit=${p.limit || 60}&offset=0`),
@@ -101,6 +104,7 @@ function renderByType(entry, data) {
   switch (entry.type) {
     case 'home': return V.homeView(data);
     case 'needs': return V.needsView(data);
+    case 'conversations': return V.conversationsView(data);
     case 'tasks': return V.tasksView(entry, data);
     case 'task': return V.taskView(entry, data);
     case 'steps':

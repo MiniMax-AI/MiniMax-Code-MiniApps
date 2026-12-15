@@ -1028,6 +1028,60 @@ export function workspaceStatus(check) {
   }
 }
 
+/**
+ * 数据来源清单：哪一块来自公开 API，哪一块只能读宿主内部结构。
+ * 为什么要摆在明面上：宿主内部表的结构随时可能变，藏起来等于骗人。
+ */
+export function provenanceCard(rows) {
+  const list = Array.isArray(rows) ? rows : [];
+  if (!list.length) return '';
+  const tag = (source) => source === 'public'
+    ? '<span class="src-tag src-public">公开 API</span>'
+    : '<span class="src-tag src-internal">内部结构</span>';
+  return `
+  <section class="card">
+    <div class="card-head"><h2>数据来自哪</h2><span class="note">公开 API 是契约，内部结构随时可能变</span></div>
+    <div class="card-body">
+      ${list.map((row) => `<div class="src-row">
+        <div class="src-label">${esc(row.label || row.key)}</div>
+        ${tag(row.source)}
+        <div class="src-api">${row.api ? esc(row.api) : '暂无公开接口'}</div>
+      </div>`).join('')}
+      <div class="note" style="margin-top:8px">标「内部结构」的：宿主更新后可能读不到，面板会如实显示读不到，不会假装有。</div>
+    </div>
+  </section>`;
+}
+
+/**
+ * 对话名册：只走公开 API（session.list），一行宿主内部数据都没读。
+ * 这是「不依赖内部 schema 也能展示什么」的正面答案。
+ */
+export function conversationsView(data) {
+  const items = data.items || [];
+  const status = data.status || {};
+  const tone = { running: 'live', error: 'bad', aborted: 'bad', idle: 'wait' };
+  const rows = items.map((item) => `
+    <div class="row">
+      <div class="row-main">
+        <div class="row-title">${esc(item.title || item.session_id)}</div>
+        <div class="row-sub">
+          ${item.agent ? `<span class="chip">${esc(item.agent)}</span>` : ''}
+          ${item.status ? `<span class="badge tone-${tone[item.status] || 'hold'}">${esc(item.status)}</span>` : ''}
+          ${item.updated_at_ms ? `<span class="chip">${esc(ago(item.updated_at_ms))}</span>` : ''}
+        </div>
+      </div>
+    </div>`).join('');
+  return `
+  <section class="card">
+    <div class="card-head"><h2>最近的对话</h2><span class="note">来自 session.list()，公开 API</span></div>
+    <div class="card-body">
+      ${data.error ? `<div class="note" style="margin-bottom:8px">宿主没给出对话名册：${esc(data.error)}</div>` : ''}
+      ${rows || '<div class="empty">宿主还没给出对话名册</div>'}
+      ${items.length ? `<div class="note" style="margin-top:8px">共 ${Number(data.total) || items.length} 条 · 宿主只给最近更新的 ${items.length} 条</div>` : ''}
+    </div>
+  </section>`;
+}
+
 /* ── 设置 ───────────────────────────────────────── */
 export function settingsView(entry, data, prefs) {
   const sources = data.sources || {};
@@ -1063,6 +1117,8 @@ export function settingsView(entry, data, prefs) {
       <div class="note" style="margin-top:8px">任务 ${Number((data.counts || {}).all) || 0} 个 · 事项 ${Number((data.counts || {}).spaces) || 0} 个</div>
     </div>
   </section>
+
+  ${provenanceCard(data.data_sources)}
 
   <section class="card">
     <div class="card-head"><h2>宿主能力</h2><span class="note">决定搜索能不能交给 Bunny 调研</span></div>

@@ -28,12 +28,38 @@
 
 ## 数据从哪来
 
+面板**先读宿主的公开会话 API**，公开 API 给不了的才回退到宿主内部结构。每条数据都带着「从哪来」，
+设置页把同一张表摆在明面上。
+
+**公开 API（`session.*`）—— 这是契约：**
+
+| 内容 | 接口 | 实测说明（MiniMax Code 3.1.27） |
+| --- | --- | --- |
+| 对话名册：标题、状态、agent、工作目录、时间 | `session.list()` | 最多给最近更新的 50 条可见对话；隐藏会话与子 agent 会话不在其中 |
+| 单个对话：模型 + **最新一条回复** | `session.get(id)` | 只有最新一条，没有历史 |
+| 正在发生什么 | `session.observe()` | 实时事件流，没有历史 |
+
+**公开 API 目前没有暴露、只能读宿主内部结构兜底的：**
+
+| 内容 | 读哪 | 为什么还在读 |
+| --- | --- | --- |
+| 消息历史、逐轮拆分、工具调用 | `v2/sqlite/runtime-state.sqlite` | 公开 API 不给对话的消息 |
+| 交付物清单 | `v2/sqlite/runtime-state.sqlite` | 公开 API 不列对话的资产 |
+| 待答问卷（「需要你」） | `v2/sqlite/runtime-state.sqlite` | 只有面板自己开的会话才会收到 `question.requested` |
+| 交办任务与任务事件 | `bunny/data/bunny.sqlite` | 公开 API 不暴露任务库 |
+| 我的事项 | `bunny/data/bunny.sqlite` | 公开 API 不暴露事项 |
+
+宿主内部结构随时可能随版本变，所以公开 API 能给的地方，面板一律不碰内部表：对话名册、每个对话的
+元信息和最新回复都来自 `session.list()` / `session.get(id)`，**「对话」这一页一行内部数据都没读**。
+公开 API 给不了时才回退，并且把这条数据标成 `internal` —— 绝不把内部数据冒充成公开数据，也绝不
+把读不到的数据源假装成有。
+
 两座 SQLite 以只读方式打开，另有一个目录只做列举：
 
 | 数据源 | 默认路径 | 用途 |
 | --- | --- | --- |
-| 任务库 | `<home>/bunny/data/bunny.sqlite` | 任务、事件、分组、「需要你」 |
-| 会话库 | `<home>/v2/sqlite/runtime-state.sqlite` | 会话、消息、会话资产 |
+| 任务库 | `<home>/bunny/data/bunny.sqlite` | 任务、事件、分组 |
+| 会话库 | `<home>/v2/sqlite/runtime-state.sqlite` | 消息历史、会话资产、待答问卷 |
 | 事项镜像 | `<home>/bunny/spaces/` | 每项的 `meta.json`、`context.md`、交付物链接 |
 
 `<home>` 默认是 `~/.minimax`，可用环境变量 `BUNNY_STATION_HOME` 指到别处。
@@ -46,6 +72,8 @@
 
 - **概览**：四个口径的计数加搜索框。输入记得的半句话，会在任务标题、正文、交付物名与会话回复里
   一起找，结果开在二级页，概览不动。
+- **对话**：宿主 `session.list()` 给的对话名册 —— 标题、agent、状态、工作目录、最后活动时间。
+  这一页只走公开 API。
 - **任务详情**：状态、所属口径、来源回复（跳回那条会话，或把原话带进输入框）、交付物、可复制链接。
 - **交付物**：面板内预览 markdown / 图片 / PDF / HTML / 文本；在右侧面板打开；在文件夹里显示；
   用系统默认程序打开；复制完整路径。
@@ -133,7 +161,7 @@ station_snapshot_push     推最新的账本快照
 - **MiniMax Code 3.1.26（Electron，Windows 11）**：包被装进真实宿主跑过一次——运行时通过宿主就绪检查，
   入驻引导页正常渲染（工作空间绑定、三条数据源体检），概览页渲染出当天汇总、四个口径、「需要你」与
   带真实路径的交付物列表，页面控制台没有报错。
-- `node --test` 跑自带用例：**130 个，全部通过**——覆盖只读边界（跑完全部接口后两座库与镜像逐字节未变）、
+- `node --test` 跑自带用例：**140 个，全部通过**——覆盖只读边界（跑完全部接口后两座库与镜像逐字节未变）、
   审计哈希链、越界与符号链接逃逸、路由契约、工作空间体检、账本只追加规则，
   「交给 Bunny」的路由判断（没绑对话时退到本地 Agent，失败再退到复制），以及直接入驻那条路（调插件自带 MCP、复核绑定、各种失败如实报）。
 - **本次未验证的部分**：弹出窗口、右侧面板里的文件预览、真实 `context.session` 流没有在那一轮里走到，
@@ -151,7 +179,7 @@ miniapp/
   client/                     index.html、app.js、ask.js、views.js、app.css、links.js、stack.js
   node/                       server.mjs 与 tasks、pods、facts、files、activity、station 等
 skills/bunny-space-station/SKILL.md
-test/                         130 个用例
+test/                         140 个用例
 ```
 
 ## 许可

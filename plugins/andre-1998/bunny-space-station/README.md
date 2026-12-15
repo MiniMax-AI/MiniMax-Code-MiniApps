@@ -35,12 +35,41 @@ Requires **MiniMax Code 3.1.20 or later** (`engines.mcode: ">=3.1.20"`), because
 
 ## Where the data comes from
 
+The panel reads the Host's **public session API** first and falls back to the Host's internal stores
+only for what that API does not expose. Every record says which one it came from, and the settings
+page shows the same table.
+
+**Public API (`session.*`) — the contract:**
+
+| What | API | Notes (measured on MiniMax Code 3.1.27) |
+| --- | --- | --- |
+| Conversation roster — title, status, agent, working directory, timestamps | `session.list()` | the 50 most recently updated visible conversations; hidden conversations and sub-agent conversations are not in it |
+| One conversation, with its model and **its latest reply** | `session.get(id)` | the latest reply only — no history |
+| What is happening right now | `session.observe()` | live events; no history |
+
+**Not exposed by the public API today — read from the Host's internal stores as a fallback:**
+
+| What | Store | Why it is still there |
+| --- | --- | --- |
+| Message history, per-turn breakdown, tool calls | `v2/sqlite/runtime-state.sqlite` | no public API returns a conversation's messages |
+| Deliverable list | `v2/sqlite/runtime-state.sqlite` | no public API lists a conversation's assets |
+| Pending questionnaires ("needs you") | `v2/sqlite/runtime-state.sqlite` | only the Mini App's own runs surface `question.requested` |
+| Assigned tasks and task events | `bunny/data/bunny.sqlite` | no public API exposes the task store |
+| Items ("my spaces") | `bunny/data/bunny.sqlite` | no public API exposes spaces |
+
+Internal stores are the Host's own structures and may change in any release, so the panel never
+depends on them where the public API works: the conversation roster, each conversation's metadata
+and its latest reply come from `session.list()` / `session.get(id)`, and the **Conversations** tab
+reads nothing else at all. When the public API cannot answer, the panel falls back and labels the
+record `internal` — it never presents internal data as public, and it never pretends a missing
+source is there.
+
 Two SQLite files are opened read-only, plus one directory that is only listed:
 
 | Source | Path (default) | Used for |
 | --- | --- | --- |
-| Task store | `<home>/bunny/data/bunny.sqlite` | tasks, events, groups, "needs you" items |
-| Session store | `<home>/v2/sqlite/runtime-state.sqlite` | conversations, messages, session assets |
+| Task store | `<home>/bunny/data/bunny.sqlite` | tasks, events, groups |
+| Session store | `<home>/v2/sqlite/runtime-state.sqlite` | message history, session assets, pending questionnaires |
 | Mirror | `<home>/bunny/spaces/` | per-item `meta.json`, `context.md`, artifact links |
 
 `<home>` defaults to `~/.minimax` and can be pointed elsewhere with the `BUNNY_STATION_HOME`
@@ -57,6 +86,8 @@ session store is the standard one.
 - **Overview** — four buckets with counts, plus the search box. Typing a half-remembered phrase
   searches task titles, bodies, deliverable names and conversation replies; results open on a
   second-level page so the overview stays put.
+- **Conversations** — the Host's conversation roster from `session.list()`: title, agent, status,
+  working directory and when it last moved. This tab reads the public API only.
 - **Task detail** — status, buckets, the reply it came from (jump back to that conversation, or
   carry the quoted sentence into the composer), deliverables, and a copyable link.
 - **Deliverables** — preview markdown, images, PDF, HTML and text in the panel; open in the side
@@ -163,7 +194,7 @@ station_snapshot_push     push the latest ledger snapshot
   runtime passed the Host readiness checks, the onboarding page rendered (workspace binding, the
   three health lines), and the overview rendered the day's summary, the four buckets, the "needs
   you" pane and the deliverable list with real file paths. No console error appeared in the page.
-- `node --test` over the bundled suite: **130 tests, 130 pass** — covering the read-only boundary
+- `node --test` over the bundled suite: **140 tests, 140 pass** — covering the read-only boundary
   (both databases and the mirror are byte-identical after every route ran), the audit hash chain,
   path traversal and symlink escapes, route contracts, workspace health, the ledger's
   append-only rules, and the routing that decides how a request reaches Bunny when no conversation
@@ -184,7 +215,7 @@ miniapp/
   client/                     index.html, app.js, ask.js, views.js, app.css, links.js, stack.js
   node/                       server.mjs plus tasks, pods, facts, files, activity, station, …
 skills/bunny-space-station/SKILL.md
-test/                         130 tests
+test/                         140 tests
 ```
 
 ## License
