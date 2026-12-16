@@ -983,6 +983,27 @@ function outlineForAi() {
   return out;
 }
 let lastAiSnapshot = null; // bytes before the most recent AI write, for a one-click undo
+// An undo record: the bytes before an AI write, bound to the document name and the epoch they were taken in.
+// It can only be used while the same document is open and unchanged since the write.
+function makeUndoRecord() { return { bytes: ribbon.save(), name: current.name, epoch: docEpoch }; }
+function undoRecordValid(rec) { return !!rec && rec.name === current.name && rec.epoch === docEpoch; }
+// Open the snapshot in the editor and mark the document as changed by that undo.
+function restoreUndoRecord(rec) {
+  ribbon.open(rec.bytes, rec.name);
+  current.bytes = rec.bytes;
+  bumpEpoch();
+  status('已撤销上一次 AI 修改');
+  aiLog('bot', '已撤销上一次 AI 修改。');
+  renderReview();
+}
+function undoButton(rec, label) {
+  const undo = document.createElement('button'); undo.className = 'linkbtn'; undo.textContent = label || '撤销这次修改';
+  undo.onclick = () => {
+    if (!undoRecordValid(rec)) { aiLog('bot', '文档在这次修改之后发生了变化，无法再撤销这次修改。可以在“版本”面板里回退到之前的版本。'); return; }
+    restoreUndoRecord(rec);
+  };
+  return undo;
+}
 function cellAnchors() {
   const out = [];
   for (const el of ribbon.editor.root.querySelectorAll('td[data-anchor], th[data-anchor]')) out.push(ribbon.editor.anchorIdOf(el) || el.getAttribute('data-anchor'));
@@ -990,17 +1011,16 @@ function cellAnchors() {
 }
 async function applyBatch(plans) {
   showWorking('正在写入 ' + plans.length + ' 处修改…');
-  lastAiSnapshot = ribbon.save();
-  await api('/api/versions/save', { label: 'AI 修改前', bytes: Array.from(lastAiSnapshot) });
+  const undoRecord = makeUndoRecord();
+  lastAiSnapshot = undoRecord.bytes;
+  await api('/api/versions/save', { label: 'AI 修改前', bytes: Array.from(undoRecord.bytes) });
   versions = (await api('/api/versions/list', {})).versions;
   let done = 0, failed = 0;
   for (const p of plans) { try { await applyPlan(p); done++; } catch (e) { failed++; } }
   hideWorking();
   status('已完成 ' + done + ' 处修改' + (failed ? '，' + failed + ' 处失败' : ''));
   const msg = aiLog('bot', '已完成 ' + done + ' 处修改' + (failed ? '，' + failed + ' 处未能修改' : '') + '。如果不满意可以撤销这次修改。');
-  const undo = document.createElement('button'); undo.className = 'linkbtn'; undo.textContent = '撤销这次修改';
-  undo.onclick = () => { if (!lastAiSnapshot) return; ribbon.open(lastAiSnapshot, current.name); current.bytes = lastAiSnapshot; lastAiSnapshot = null; status('已撤销上一次 AI 修改'); aiLog('bot', '已撤销上一次 AI 修改。'); renderReview(); };
-  msg.appendChild(undo);
+  msg.appendChild(undoButton(undoRecord));
   renderReview();
 }
 let batchDepth = 0; // >0 while applying several plans as one batch (one version snapshot for the whole batch)
@@ -1017,9 +1037,11 @@ async function applyPlan(plan) {
   const ed = ribbon.editor;
   const bridge = ed.exports.DocxSessionBridge;
   // 1) snapshot before the AI write (version copy + in-memory copy for undo); a batch takes one snapshot up front
+  let undoRecord = null;
   if (!batchDepth) {
-    lastAiSnapshot = ribbon.save();
-    await api('/api/versions/save', { label: 'AI 修改前', bytes: Array.from(lastAiSnapshot) });
+    undoRecord = makeUndoRecord();
+    lastAiSnapshot = undoRecord.bytes;
+    await api('/api/versions/save', { label: 'AI 修改前', bytes: Array.from(undoRecord.bytes) });
     versions = (await api('/api/versions/list', {})).versions;
   }
   // 2) write the change, scoped to the plan's anchor. With "先确认再写入" the change is recorded as a tracked revision to review;
@@ -1118,8 +1140,7 @@ async function applyPlan(plan) {
   } else {
     status('AI 修改已写入');
     const done = aiLog('bot', '已修改完成。如果不满意可以撤销这次修改。');
-    const undo = document.createElement('button'); undo.className = 'linkbtn'; undo.textContent = '撤销这次修改';
-    undo.onclick = async () => { if (!lastAiSnapshot) return; ribbon.open(lastAiSnapshot, current.name); current.bytes = lastAiSnapshot; lastAiSnapshot = null; status('已撤销上一次 AI 修改'); aiLog('bot', '已撤销上一次 AI 修改。'); renderReview(); };
+    const undo = undoButton(undoRecord);
     const open = document.createElement('button'); open.className = 'linkbtn'; open.textContent = '查看版本';
     open.onclick = () => { togglePanel('versions'); renderVersions(); };
     done.append(undo, open);
