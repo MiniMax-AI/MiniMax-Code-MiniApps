@@ -26,6 +26,6 @@
   },
   "mcpEndpoints": [],
   "engines": {
-    "mcode": ">=3.1.20"
+    "mcode": ">=3.1.26"
   }
 }

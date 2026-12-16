@@ -1108,3 +1108,15 @@ describe('fetchText', () => {
     assert.deepEqual(JSON.parse(result.text), { ok: true });
   });
 });
+
+describe('package host requirement', () => {
+  it('withholds the Mini App below the verified Windows 11 / MiniMax Code 3.1.26 floor', async () => {
+    const manifest = JSON.parse(await readFile(new URL('../miniapp/miniapp.json', import.meta.url), 'utf8'));
+    const match = /^>=\s*(\d+\.\d+\.\d+)$/u.exec(manifest.engines?.mcode ?? '');
+    assert.ok(match, 'engines.mcode must be a >=MAJOR.MINOR.PATCH requirement');
+    assert.ok(
+      compareSemver(match[1], '3.1.26') >= 0,
+      `engines.mcode floor ${match[1]} is below the verified 3.1.26 host`,
+    );
+  });
+});

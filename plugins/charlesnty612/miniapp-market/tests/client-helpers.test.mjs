@@ -85,6 +85,7 @@ describe('client i18n dictionaries', () => {
       'error.REQUEST_CANCELLED',
       'error.CATALOG_UNAVAILABLE',
       'error.BACKUP_NOT_FOUND',
+      'error.HOST_UNSUPPORTED',
     ];
     for (const lang of ['en', 'zh-Hans']) {
       for (const key of requiredKeys) {

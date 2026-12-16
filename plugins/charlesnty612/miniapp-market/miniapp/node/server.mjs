@@ -206,6 +206,7 @@ export function createServerHandler(context, deps = {}) {
       configStore,
       catalogService,
       logger,
+      ...(typeof overrides.platform === 'string' && overrides.platform !== '' ? { platform: overrides.platform } : {}),
       ...(typeof overrides.execFileImpl === 'function' ? { execFileImpl: overrides.execFileImpl } : {}),
       ...(typeof overrides.fetchImpl === 'function' ? { fetchImpl: overrides.fetchImpl } : {}),
     });

@@ -26,6 +26,9 @@ import { BACKUP_ID_RE, createBackup } from './local-plugins.mjs';
 
 export const PORTABLE_SEGMENT_RE = /^[A-Za-z0-9._-]+$/u;
 
+export const MIN_SUPPORTED_HOST_VERSION = '3.1.26';
+export const SUPPORTED_HOST_PLATFORM = 'win32';
+
 export const WINDOWS_RESERVED_SET = new Set([
   'con',
   'prn',
@@ -532,6 +535,7 @@ export function createInstaller({
   logger,
   execFileImpl = execFile,
   fetchImpl = globalThis.fetch,
+  platform = process.platform,
 } = {}) {
   if (typeof dataDir !== 'string' || dataDir.length === 0) {
     throw new AppError('INVALID_ARGUMENTS', 'dataDir is required', { status: 400 });
@@ -861,6 +865,22 @@ export function createInstaller({
     });
   }
 
+  function assertSupportedMutationHost() {
+    if (platform === SUPPORTED_HOST_PLATFORM) return;
+    throw new AppError(
+      'HOST_UNSUPPORTED',
+      `Plugin changes are only verified on Windows with MiniMax Code ${MIN_SUPPORTED_HOST_VERSION} or newer`,
+      {
+        status: 403,
+        detail: {
+          platform,
+          supportedPlatform: SUPPORTED_HOST_PLATFORM,
+          minHostVersion: MIN_SUPPORTED_HOST_VERSION,
+        },
+      },
+    );
+  }
+
   async function runMutation(name, task) {
     if (activeMutation !== null) {
       throw new AppError('MUTATION_BUSY', 'Another install/uninstall/rollback operation is in progress', { status: 409 });
@@ -880,6 +900,8 @@ export function createInstaller({
     if (pluginId === selfPluginId) {
       throw new AppError('SELF_PROTECTED', 'Cannot overwrite miniapp-market itself', { status: 403 });
     }
+
+    assertSupportedMutationHost();
 
     return runMutation('install', async () => {
       const settings = await loadSettings();
@@ -1003,6 +1025,8 @@ export function createInstaller({
       throw new AppError('SELF_PROTECTED', 'Cannot uninstall miniapp-market itself', { status: 403 });
     }
 
+    assertSupportedMutationHost();
+
     return runMutation('uninstall', async () => {
       const settings = await loadSettings();
       const pluginsDir = await resolvePluginsDir(settings);
@@ -1056,6 +1080,8 @@ export function createInstaller({
     if (typeof backupId !== 'string' || !BACKUP_ID_RE.test(backupId)) {
       throw new AppError('INVALID_ARGUMENTS', `Invalid backup id: ${String(backupId)}`, { status: 400 });
     }
+
+    assertSupportedMutationHost();
 
     return runMutation('rollback', async () => {
       const settings = await loadSettings();

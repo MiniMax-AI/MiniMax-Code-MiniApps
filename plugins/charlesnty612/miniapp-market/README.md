@@ -35,7 +35,9 @@ plugins on your machine. Ask the Agent to open "MiniApp Market" and the page ope
   the directory aside and deletes it. Anything that replaces or removes an installed plugin first
   writes a backup to `context.dataDir/backups/<pluginId>/<backupId>/` (`payload/` plus `meta.json`),
   and rollback restores one of those backups — taking a safety backup of the current install first.
-  The number of backups kept per plugin is configurable (1–20, default 5).
+  The number of backups kept per plugin is configurable (1–20, default 5). Plugin mutations are
+  restricted to the verified host configuration: MiniMax Code 3.1.26+ on Windows (`403
+  HOST_UNSUPPORTED` on other platforms).
 - **Protects itself and tracks recent changes.** `miniapp-market` refuses to install, overwrite,
   uninstall or roll back itself (`403 SELF_PROTECTED`), and every mutation records an entry in
   `context.dataDir/pending-restart.json` (filename kept for API compatibility) so the page can show a
@@ -76,19 +78,22 @@ overrides the choice.
 
 ## Tested environment
 
-- **MiniMax Code 3.1.25 and 3.1.26 on Windows 11**, with Node.js 24.22.0 and git 2.55.0.windows.3.
-- `miniapp/miniapp.json` declares `"engines": { "mcode": ">=3.1.20" }`, and `surface.window`
-  (`1160×780`, minimum `720×520`) needs 3.1.2, so 3.1.20 is the package's floor.
+- **MiniMax Code 3.1.26 on Windows 11**, with Node.js 24.22.0 and git 2.55.0.windows.3.
+- `miniapp/miniapp.json` declares `"engines": { "mcode": ">=3.1.26" }`, so the Host withholds the Mini App
+  on older versions. Because the market writes the Host plugin directory directly, the floor is the
+  oldest Host release on which the install/update/rollback flow was verified (3.1.26 on Windows 11),
+  not the lower `surface.window` requirement. Plugin mutations also require Windows at runtime;
+  other platforms receive `403 HOST_UNSUPPORTED` (browsing remains available).
 - Upstream contract validation: `scripts/validate.mjs` (`npm run check`) from
   `MiniMax-AI/MiniMax-Code-MiniApps`, run against `plugins/charlesnty612/miniapp-market/`, passes
   with **0 errors and 0 warnings**.
-- Automated test suite (`npm test` -> `node --test tests/*.test.mjs`, run on Node.js 24.22.0 / Windows 11): **211 tests across 30 suites — 210 passed, 0 failed, 1 skipped** (`validateStagedPackage` case-collision test skipped on case-insensitive NTFS):
+- Automated test suite (`npm test` -> `node --test tests/*.test.mjs`, run on Node.js 24.22.0 / Windows 11): **214 tests across 31 suites — 213 passed, 0 failed, 1 skipped** (`validateStagedPackage` case-collision test skipped on case-insensitive NTFS):
   - `tests/catalog-parser.test.mjs` (76 tests): catalog table parsing, bilingual merge, permission normalisation and risk tags, minimum-version computation, fence-aware `Data & access` / `Tested environment` / `数据与访问` / `测试环境` extraction and per-language `readme.sections`, cache TTL, offline fallback, icon disk cache.
   - `tests/client-helpers.test.mjs` (7 tests): zero-DOM client permission normalization and risk parity with the backend, `en` / `zh-Hans` i18n key parity, MiniApps immediate-effect notice copy, backend error copy completeness.
-  - `tests/config-and-local.test.mjs` (66 tests): URL validation, `fetchText` byte limits and BOM handling, JSON body limits, atomic writes, 4-tier plugins-dir resolution, settings sanitization and token redaction, `pending-restart.json`, SemVer comparison, local plugin scan, backup creation/listing/pruning/deletion.
-  - `tests/installer.test.mjs` (32 tests): staged-package validation, real `git` sparse-checkout (`--filter=blob:none --no-checkout --depth=1 --sparse`), GitHub API tree + raw fallback, rate-limit vs non-rate-limit 403 mapping, untrusted catalog URL rejection, self-protection, concurrency guard (`409 MUTATION_BUSY`) including `clearRepoCache`.
-  - `tests/server-http.test.mjs` (30 tests): full loopback `start(context)` HTTP round trips across `/market`, allowlisted assets (including `permissions.js`), `HEAD` responses, `/api/bootstrap`, `/api/catalog`, `/api/plugin/:id`, `/api/install` confirmation, update -> backup -> rollback (`BACKUP_NOT_FOUND`) -> uninstall -> delete backup, settings/token scrubbing, cache clear, banner dismiss, and `dispose()` / `AbortSignal` shutdown.
-- **Manual desktop verification (Windows 11, MiniMax Code 3.1.25)**: installed and opened `/market`
+  - `tests/config-and-local.test.mjs` (67 tests): URL validation, `fetchText` byte limits and BOM handling, JSON body limits, atomic writes, 4-tier plugins-dir resolution, settings sanitization and token redaction, `pending-restart.json`, SemVer comparison, local plugin scan, backup creation/listing/pruning/deletion, package host-requirement floor.
+  - `tests/installer.test.mjs` (33 tests): staged-package validation, real `git` sparse-checkout (`--filter=blob:none --no-checkout --depth=1 --sparse`), GitHub API tree + raw fallback, rate-limit vs non-rate-limit 403 mapping, untrusted catalog URL rejection, self-protection, unverified-platform mutation guard (`403 HOST_UNSUPPORTED`), concurrency guard (`409 MUTATION_BUSY`) including `clearRepoCache`.
+  - `tests/server-http.test.mjs` (31 tests): full loopback `start(context)` HTTP round trips across `/market`, allowlisted assets (including `permissions.js`), `HEAD` responses, `/api/bootstrap`, `/api/catalog`, `/api/plugin/:id`, `/api/install` confirmation, update -> backup -> rollback (`BACKUP_NOT_FOUND`) -> uninstall -> delete backup, unverified-platform mutation guard (`403 HOST_UNSUPPORTED`), settings/token scrubbing, cache clear, banner dismiss, and `dispose()` / `AbortSignal` shutdown.
+- **Earlier manual desktop verification (Windows 11, MiniMax Code 3.1.25, before the 3.1.26 floor)**: installed and opened `/market`
   in the desktop client; verified live catalog sync on open and via **Sync Latest**, search and
   category/permission filters, bilingual README & `Data & access` summary rendering, plugin install
   flow, and the immediate-effect change-notice banner routing to the MiniApps page.
@@ -100,8 +105,10 @@ overrides the choice.
   showed the updated display name, and reflected the rollback without restarting MiniMax Code (all
   changes visible within 1.5 s); all 10 pre-existing plugin trees stayed byte-identical (SHA-256
   `IDENTICAL`) and no staging leftovers or plugin-state database rows remained after uninstall.
-- **Not verified**: macOS desktop rendering and install/rollback behavior on macOS, and the declared
-  `>=3.1.20` floor (only 3.1.25 and 3.1.26 were tested).
+- **Supported and unverified configurations**: installs, updates, uninstalls and rollbacks are
+  restricted to MiniMax Code 3.1.26+ on Windows (verified end-to-end on Windows 11 with 3.1.26).
+  Older hosts (including 3.1.20–3.1.25) are withheld by the `engines.mcode` floor, and non-Windows
+  platforms are refused at runtime with `403 HOST_UNSUPPORTED`; macOS/Linux behavior remains unverified.
 
 ## Data & access
 

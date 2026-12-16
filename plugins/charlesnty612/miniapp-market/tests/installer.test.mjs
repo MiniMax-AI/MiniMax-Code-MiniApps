@@ -725,6 +725,7 @@ describe('createInstaller over git sparse checkout', () => {
     installer = createInstaller({
       dataDir,
       selfPluginId: SELF_PLUGIN_ID,
+      platform: 'win32',
       configStore,
       catalogService: createCatalogStub([
         { pluginId: 'demo-app', author: 'alice', repoPath: 'plugins/alice/demo-app', version: '1.0.0' },
@@ -925,6 +926,7 @@ describe('createInstaller over the GitHub API', () => {
     installer = createInstaller({
       dataDir,
       selfPluginId: SELF_PLUGIN_ID,
+      platform: 'win32',
       configStore: createConfigStoreStub({
         pluginsDir,
         settings: { downloadMethod: 'api', apiBaseUrl: fake.url, rawBaseUrl: fake.url, maxBackupsPerPlugin: 3 },
@@ -978,6 +980,7 @@ describe('createInstaller over the GitHub API', () => {
     const fallbackInstaller = createInstaller({
       dataDir: fallbackRoot,
       selfPluginId: SELF_PLUGIN_ID,
+      platform: 'win32',
       configStore: createConfigStoreStub({
         pluginsDir: fallbackPlugins,
         settings: {
@@ -1016,6 +1019,7 @@ describe('createInstaller over the GitHub API', () => {
       const limitedInstaller = createInstaller({
         dataDir: limitedData,
         selfPluginId: SELF_PLUGIN_ID,
+        platform: 'win32',
         configStore: createConfigStoreStub({
           pluginsDir: path.join(rootDir, 'plugins-limited'),
           settings: { downloadMethod: 'api', apiBaseUrl: limited.url, rawBaseUrl: limited.url },
@@ -1053,6 +1057,7 @@ describe('createInstaller over the GitHub API', () => {
       const exhaustedInstaller = createInstaller({
         dataDir: exhaustedData,
         selfPluginId: SELF_PLUGIN_ID,
+        platform: 'win32',
         configStore: createConfigStoreStub({
           pluginsDir: path.join(rootDir, 'plugins-exhausted'),
           settings: { downloadMethod: 'api', apiBaseUrl: exhausted.url, rawBaseUrl: exhausted.url },
@@ -1085,6 +1090,7 @@ describe('createInstaller over the GitHub API', () => {
       const forbiddenInstaller = createInstaller({
         dataDir: forbiddenData,
         selfPluginId: SELF_PLUGIN_ID,
+        platform: 'win32',
         configStore: createConfigStoreStub({
           pluginsDir: path.join(rootDir, 'plugins-forbidden'),
           settings: { downloadMethod: 'api', apiBaseUrl: forbidden.url, rawBaseUrl: forbidden.url },
@@ -1119,6 +1125,7 @@ describe('createInstaller over the GitHub API', () => {
       const trustedInstaller = createInstaller({
         dataDir: trustedData,
         selfPluginId: SELF_PLUGIN_ID,
+        platform: 'win32',
         configStore: createConfigStoreStub({
           pluginsDir: trustedPlugins,
           settings: { downloadMethod: 'api', apiBaseUrl: trusted.url, rawBaseUrl: trusted.url },
@@ -1159,6 +1166,7 @@ describe('createInstaller over the GitHub API', () => {
       const rawLimitedInstaller = createInstaller({
         dataDir: limitedData,
         selfPluginId: SELF_PLUGIN_ID,
+        platform: 'win32',
         configStore: createConfigStoreStub({
           pluginsDir: path.join(rootDir, 'plugins-raw-limited'),
           settings: { downloadMethod: 'api', apiBaseUrl: rawLimited.url, rawBaseUrl: rawLimited.url },
@@ -1192,6 +1200,7 @@ describe('createInstaller over the GitHub API', () => {
       const rawForbiddenInstaller = createInstaller({
         dataDir: forbiddenData,
         selfPluginId: SELF_PLUGIN_ID,
+        platform: 'win32',
         configStore: createConfigStoreStub({
           pluginsDir: path.join(rootDir, 'plugins-raw-forbidden'),
           settings: { downloadMethod: 'api', apiBaseUrl: rawForbidden.url, rawBaseUrl: rawForbidden.url },
@@ -1229,6 +1238,7 @@ describe('createInstaller guards', () => {
     installer = createInstaller({
       dataDir: path.join(rootDir, 'data'),
       selfPluginId: SELF_PLUGIN_ID,
+      platform: 'win32',
       configStore: createConfigStoreStub({ pluginsDir, settings: { downloadMethod: 'api' } }),
       catalogService: createCatalogStub([
         { pluginId: 'demo-app', author: 'alice', repoPath: 'plugins/alice/demo-app', version: '1.0.0' },
@@ -1279,6 +1289,44 @@ describe('createInstaller guards', () => {
     );
 
     assert.deepEqual(await readdir(pluginsDir), []);
+  });
+
+  it('refuses plugin mutations on host platforms that were not verified', async () => {
+    const unsupported = createInstaller({
+      dataDir: path.join(rootDir, 'unsupported-data'),
+      selfPluginId: SELF_PLUGIN_ID,
+      platform: 'darwin',
+      configStore: createConfigStoreStub({ pluginsDir, settings: { downloadMethod: 'api' } }),
+      catalogService: createCatalogStub([
+        { pluginId: 'demo-app', author: 'alice', repoPath: 'plugins/alice/demo-app', version: '1.0.0' },
+      ]),
+      fetchImpl: async () => {
+        throw new Error('the platform guard rejects before any download happens');
+      },
+    });
+
+    for (const operation of [
+      () => unsupported.installPlugin({ pluginId: 'demo-app' }),
+      () => unsupported.uninstallPlugin({ pluginId: 'demo-app' }),
+      () => unsupported.rollbackPlugin({ pluginId: 'demo-app', backupId: '20240101T000000Z-abcdef' }),
+    ]) {
+      await assert.rejects(operation, (error) => {
+        assertAppError(error, {
+          code: 'HOST_UNSUPPORTED',
+          status: 403,
+          message: 'Plugin changes are only verified on Windows with MiniMax Code 3.1.26 or newer',
+        });
+        assert.deepEqual(error.detail, {
+          platform: 'darwin',
+          supportedPlatform: 'win32',
+          minHostVersion: '3.1.26',
+        });
+        return true;
+      });
+    }
+
+    assert.deepEqual(await readdir(pluginsDir), []);
+    assert.equal((await unsupported.clearRepoCache()).ok, true);
   });
 
   it('rejects malformed plugin ids and backup ids', async () => {
@@ -1339,6 +1387,7 @@ describe('createInstaller guards', () => {
     const busyInstaller = createInstaller({
       dataDir: busyData,
       selfPluginId: SELF_PLUGIN_ID,
+      platform: 'win32',
       configStore: createConfigStoreStub({
         pluginsDir: busyPlugins,
         settings: { downloadMethod: 'git', gitCloneUrl: 'https://example.invalid/repo.git' },
@@ -1396,6 +1445,7 @@ describe('createInstaller guards', () => {
     const guardedInstaller = createInstaller({
       dataDir: cacheData,
       selfPluginId: SELF_PLUGIN_ID,
+      platform: 'win32',
       configStore: createConfigStoreStub({
         pluginsDir: cachePlugins,
         settings: { downloadMethod: 'git', gitCloneUrl: 'https://example.invalid/repo.git' },

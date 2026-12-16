@@ -32,6 +32,8 @@ MiniApp，在安装前把每个插件要什么权限、需要多新的客户端�
   则是先备份、把目录改名挪开再删除。任何会替换或删除已装插件的操作，都会先把现状备份到
   `context.dataDir/backups/<pluginId>/<backupId>/`（`payload/` 加 `meta.json`）。回滚就是恢复其中
   一份备份，恢复前还会为当前安装再存一份安全备份。每个插件保留的备份数可配置（1–20，默认 5）。
+  插件变更限制在已验证的宿主配置：Windows 上的 MiniMax Code 3.1.26 及以上版本（其他平台返回
+  `403 HOST_UNSUPPORTED`）。
 - **保护自己，并提示即时生效变更。** `miniapp-market` 拒绝安装、覆盖、卸载或回滚它自己
   （`403 SELF_PROTECTED`）；每次改动都会在 `context.dataDir/pending-restart.json`（文件名保留以保持
   接口兼容）记一条近期变更，页面据此显示可手动关闭的「轻应用已更新」提示条 —— 变更已即时保存并
@@ -68,19 +70,21 @@ MiniApp 市场写入的插件目录按以下顺序解析：设置里的 `customP
 
 ## 测试环境
 
-- **MiniMax Code 3.1.25 与 3.1.26，Windows 11**，Node.js 24.22.0，git 2.55.0.windows.3。
-- `miniapp/miniapp.json` 声明了 `"engines": { "mcode": ">=3.1.20" }`，而 `surface.window`
-  （`1160×780`，最小 `720×520`）需要 3.1.2，因此这个包的下限是 3.1.20。
+- **MiniMax Code 3.1.26，Windows 11**，Node.js 24.22.0，git 2.55.0.windows.3。
+- `miniapp/miniapp.json` 声明了 `"engines": { "mcode": ">=3.1.26" }`，因此更旧的宿主会屏蔽本轻应用。
+  由于市场会直接写入宿主插件目录，这个下限取自已实测完整安装/更新/回滚流程的最旧宿主版本
+  （Windows 11 + 3.1.26），而不是更低的 `surface.window` 要求。插件变更在运行时还要求 Windows，
+  其他平台返回 `403 HOST_UNSUPPORTED`（仍可浏览）。
 - 上游契约校验：在 `MiniMax-AI/MiniMax-Code-MiniApps` 仓库的
   `plugins/charlesnty612/miniapp-market/` 路径下运行 `scripts/validate.mjs`（`npm run check`），
   结果为 **0 错误、0 警告通过**。
-- 自动化测试套件（`npm test` -> `node --test tests/*.test.mjs`，在 Node.js 24.22.0 / Windows 11 上运行）：**共 30 个套件 211 项测试 —— 210 项通过、0 项失败、1 项跳过**（`validateStagedPackage` 的大小写冲突用例因本地 NTFS 不区分大小写而自动跳过）：
+- 自动化测试套件（`npm test` -> `node --test tests/*.test.mjs`，在 Node.js 24.22.0 / Windows 11 上运行）：**共 31 个套件 214 项测试 —— 213 项通过、0 项失败、1 项跳过**（`validateStagedPackage` 的大小写冲突用例因本地 NTFS 不区分大小写而自动跳过）：
   - `tests/catalog-parser.test.mjs`（76 项）：目录表解析、中英合并、权限归一化与风险等级、最低版本推算、围栏代码块感知的 `Data & access` / `Tested environment` / `数据与访问` / `测试环境` 抽取及双语 `readme.sections`、缓存 TTL、离线回退、图标磁盘缓存。
   - `tests/client-helpers.test.mjs`（7 项）：零 DOM 前端权限解析及前后端风险等级一致性、中英文 i18n 键值对齐、轻应用无需重启提示文案、后端错误码文案完整性。
-  - `tests/config-and-local.test.mjs`（66 项）：URL 校验、`fetchText` 字节上限与 BOM 剥离、请求体限制、原子写入、四级插件目录解析、设置脱敏、重启待办、SemVer 比较、已装插件扫描、备份创建/列表/裁剪/删除。
-  - `tests/installer.test.mjs`（32 项）：暂存包校验、本地真实 `git` 稀疏检出（`--filter=blob:none --no-checkout --depth=1 --sparse`）、GitHub API 目录树 + raw 回退、限流与普通 403 区分映射、拒绝不可信目录 URL 覆盖、自我保护与并发锁（`409 MUTATION_BUSY`，含 `clearRepoCache`）。
-  - `tests/server-http.test.mjs`（30 项）：回环 `start(context)` 完整 HTTP 往返，覆盖 `/market`、静态资源白名单（含 `permissions.js`）、`HEAD` 空响应体、`/api/bootstrap`、`/api/catalog`、`/api/plugin/:id`、`/api/install` 显式确认、更新 → 备份 → 回滚（`BACKUP_NOT_FOUND`）→ 卸载 → 删备份、令牌脱敏、清缓存、横幅关闭及 `dispose()` / `AbortSignal` 关闭。
-- **桌面端人工实测（Windows 11，MiniMax Code 3.1.25）**：已在桌面端安装并打开 `/market`，实测通过
+  - `tests/config-and-local.test.mjs`（67 项）：URL 校验、`fetchText` 字节上限与 BOM 剥离、请求体限制、原子写入、四级插件目录解析、设置脱敏、重启待办、SemVer 比较、已装插件扫描、备份创建/列表/裁剪/删除、包清单宿主版本下限。
+  - `tests/installer.test.mjs`（33 项）：暂存包校验、本地真实 `git` 稀疏检出（`--filter=blob:none --no-checkout --depth=1 --sparse`）、GitHub API 目录树 + raw 回退、限流与普通 403 区分映射、拒绝不可信目录 URL 覆盖、自我保护、未验证平台变更守卫（`403 HOST_UNSUPPORTED`）与并发锁（`409 MUTATION_BUSY`，含 `clearRepoCache`）。
+  - `tests/server-http.test.mjs`（31 项）：回环 `start(context)` 完整 HTTP 往返，覆盖 `/market`、静态资源白名单（含 `permissions.js`）、`HEAD` 空响应体、`/api/bootstrap`、`/api/catalog`、`/api/plugin/:id`、`/api/install` 显式确认、更新 → 备份 → 回滚（`BACKUP_NOT_FOUND`）→ 卸载 → 删备份、未验证平台变更守卫（`403 HOST_UNSUPPORTED`）、令牌脱敏、清缓存、横幅关闭及 `dispose()` / `AbortSignal` 关闭。
+- **早期桌面端人工实测（Windows 11，MiniMax Code 3.1.25，早于 3.1.26 下限）**：已在桌面端安装并打开 `/market`，实测通过
   打开即实时拉取与「拉取最新源」手动同步、搜索与分类/权限筛选、中英文 README 及「数据与访问」摘要
   渲染、安装确认流程，以及变更后顶部提示条跳转「轻应用」页面。
 - **宿主侧安装/更新/回滚实测（Windows 11，MiniMax Code 3.1.26）**：在一个已有 10 个本地插件的宿主
@@ -89,8 +93,9 @@ MiniApp 市场写入的插件目录按以下顺序解析：设置里的 `customP
   （安全备份 `reason: rollback`），最后卸载。宿主自己的 MiniApps 列表实时识别到了新插件、更新后的
   显示名，并在回滚后恢复（均在 1.5 秒内反映，无需重启 MiniMax Code）；原 10 个插件的文件树哈希全部
   `IDENTICAL`，卸载后无暂存残留，插件状态数据库也无测试插件记录。
-- **未验证项**：macOS 桌面端渲染与本机安装/回滚流程尚未直接实测；声明的最低版本 `>=3.1.20` 也未实测
-  （仅实测了 3.1.25 与 3.1.26）。
+- **支持范围与未验证项**：安装、更新、卸载与回滚仅限 Windows 上的 MiniMax Code 3.1.26 及以上版本
+  （已在 Windows 11 + 3.1.26 完整实测）。更旧的宿主（含 3.1.20–3.1.25）会被 `engines.mcode` 下限屏蔽，
+  非 Windows 平台会在运行时收到 `403 HOST_UNSUPPORTED`；macOS / Linux 行为仍未实测。
 
 ## 数据与权限
 

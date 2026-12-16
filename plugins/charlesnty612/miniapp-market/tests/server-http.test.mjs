@@ -360,12 +360,15 @@ describe('MiniApp Market HTTP server', () => {
     );
 
     const port = await reservePort();
-    market = await start({
-      pluginRoot: MARKET_ROOT,
-      dataDir,
-      pluginId: SELF_PLUGIN_ID,
-      listen: { host: '127.0.0.1', port },
-    });
+    market = await start(
+      {
+        pluginRoot: MARKET_ROOT,
+        dataDir,
+        pluginId: SELF_PLUGIN_ID,
+        listen: { host: '127.0.0.1', port },
+      },
+      { platform: 'win32' },
+    );
     baseUrl = `http://127.0.0.1:${port}`;
   });
 
@@ -820,6 +823,54 @@ describe('MiniApp Market HTTP server', () => {
       });
       assert.equal(rollback.response.status, 403);
       assert.equal(rollback.body.code, 'SELF_PROTECTED');
+    });
+
+    it('refuses plugin mutations with HOST_UNSUPPORTED on unverified host platforms', async () => {
+      const port = await reservePort();
+      const unsupported = await start(
+        {
+          pluginRoot: MARKET_ROOT,
+          dataDir,
+          pluginId: SELF_PLUGIN_ID,
+          listen: { host: '127.0.0.1', port },
+        },
+        { platform: 'linux' },
+      );
+      const unsupportedUrl = `http://127.0.0.1:${port}`;
+
+      try {
+        const install = await postJson(`${unsupportedUrl}/api/install`, {
+          pluginId: 'demo-app',
+          confirmPermissions: true,
+        });
+        assert.equal(install.response.status, 403);
+        assert.equal(install.body.code, 'HOST_UNSUPPORTED');
+        assert.deepEqual(install.body.detail, {
+          platform: 'linux',
+          supportedPlatform: 'win32',
+          minHostVersion: '3.1.26',
+        });
+
+        const uninstall = await postJson(`${unsupportedUrl}/api/uninstall`, {
+          pluginId: 'demo-app',
+          confirm: true,
+        });
+        assert.equal(uninstall.response.status, 403);
+        assert.equal(uninstall.body.code, 'HOST_UNSUPPORTED');
+
+        const rollback = await postJson(`${unsupportedUrl}/api/rollback`, {
+          pluginId: 'demo-app',
+          backupId: updateBackupId,
+        });
+        assert.equal(rollback.response.status, 403);
+        assert.equal(rollback.body.code, 'HOST_UNSUPPORTED');
+
+        const bootstrap = await requestJson(`${unsupportedUrl}/api/bootstrap`);
+        assert.equal(bootstrap.response.status, 200);
+        assert.equal(await readInstalledVersion(pluginsDir, 'demo-app'), '1.0.0');
+      } finally {
+        await unsupported.dispose();
+      }
     });
 
     it('uninstalls the plugin and keeps an uninstall backup', async () => {
