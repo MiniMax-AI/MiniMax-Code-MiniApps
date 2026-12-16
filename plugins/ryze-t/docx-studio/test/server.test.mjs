@@ -70,3 +70,50 @@ test('a document saved to a custom folder opens with the system app', async () =
     assert.equal(outside.status, 403, 'files outside both folders are still refused');
   } finally { await cleanup(); await rm(saveDir, { recursive: true, force: true }); await rm(outsidePath, { force: true }).catch(() => {}); }
 });
+
+test('whole-document replace keeps the rest of a long, multi-paragraph table cell', async () => {
+  const { post, cleanup } = await boot();
+  try {
+    // A cell with three paragraphs; the preview the page sends is capped, so the cell text is longer than one preview.
+    const paragraphs = [
+      '第一段：甲方应在合同签署后三十日内支付首期款项，逾期未付的按日万分之五计收违约金。',
+      '第二段：乙方负责交付全部源代码、部署文档与测试报告，并配合甲方完成验收。',
+      '第三段：双方同意就本合同产生的争议先友好协商，协商不成的提交甲方所在地人民法院裁决。',
+    ];
+    const cellText = paragraphs.join('');
+    const outline = [
+      { anchorId: 'doc:p1', kind: 'p', text: '甲方应付款' },
+      { anchorId: 'doc:c1p1', kind: 'cell', cellAnchor: 'doc:c1', text: cellText },
+    ];
+    const res = await post('/api/ai/expand', { rule: { op: 'replace_all', find: '甲方', replace: '客户' }, outline });
+    assert.equal(res.status, 200);
+    const plans = res.body.plans;
+    assert.equal(plans.length, 2);
+    // The cell is replaced through a range replace on the paragraph inside it, never by rewriting the whole cell.
+    const cellPlan = plans.find((p) => p.cellAnchorId === 'doc:c1');
+    assert.ok(cellPlan, 'the cell is part of the replacement');
+    assert.equal(cellPlan.op, 'replace');
+    assert.equal(cellPlan.anchorId, 'doc:c1p1');
+    assert.equal(cellPlan.find, '甲方');
+    assert.equal(cellPlan.replace, '客户');
+    assert.equal(cellPlan.all, true);
+    assert.equal('text' in cellPlan, false, 'the plan must not carry a rewritten cell text');
+  } finally { await cleanup(); }
+});
+
+test('a whole-document rule is rejected in selection mode', async () => {
+  const { post, cleanup } = await boot();
+  try {
+    const reply = JSON.stringify({ rule: { op: 'replace_all', find: '甲方', replace: '客户' } });
+    const selection = { anchorId: 'doc:p1', text: '甲方应付款' };
+    const scoped = await post('/api/ai/validate', { selection, instruction: '把全文的甲方改成客户', outline: [{ anchorId: 'doc:p1', kind: 'p', text: '甲方应付款' }], reply });
+    assert.equal(scoped.status, 200);
+    assert.equal(scoped.body.plan, null);
+    assert.equal(scoped.body.rule, undefined, 'no rule is handed to the page in selection mode');
+    assert.match(scoped.body.reason, /整篇文档/);
+    // Without a selection the same reply is accepted as a whole-document rule.
+    const chat = await post('/api/ai/validate', { instruction: '把全文的甲方改成客户', outline: [{ anchorId: 'doc:p1', kind: 'p', text: '甲方应付款' }], reply });
+    assert.equal(chat.status, 200);
+    assert.deepEqual(chat.body.rule, { op: 'replace_all', find: '甲方', replace: '客户' });
+  } finally { await cleanup(); }
+});

@@ -717,7 +717,7 @@ function aiLog(role, text, quote) {
 }
 function describePlan(plan) {
   const op = plan.op || 'replace';
-  if (op === 'replace') return 'AI 打算修改这一段：<del>' + esc(plan.find) + '</del> <ins>' + esc(plan.replace) + '</ins>';
+  if (op === 'replace') return (plan.cellAnchorId ? 'AI 打算修改表格单元格里的文字：' : 'AI 打算修改这一段：') + '<del>' + esc(plan.find) + '</del> <ins>' + esc(plan.replace) + '</ins>';
   if (op === 'insert_after') return 'AI 打算在这一段之后插入新段落：<ins>' + esc(plan.text) + '</ins>';
   if (op === 'insert_before') return 'AI 打算在这一段之前插入新段落：<ins>' + esc(plan.text) + '</ins>';
   if (op === 'delete') return 'AI 打算删除这一段：<del>' + esc(plan.where || plan.anchorId) + '</del>';
@@ -742,7 +742,7 @@ function describePlan(plan) {
   if (plan.cellAnchorId && !plan.anchorId) return 'AI 打算对表格单元格里的文字做同样的修改';
   return 'AI 打算修改这一段。';
 }
-function aiPreview(plans) {
+function aiPreview(plans, wholeDocument) {
   const list = Array.isArray(plans) ? plans : [plans];
   const box = $('aiPreview');
   box.innerHTML = '';
@@ -755,7 +755,7 @@ function aiPreview(plans) {
     box.append(p, where);
   }
   const btns = document.createElement('div'); btns.className = 'btns';
-  const ok = document.createElement('button'); ok.className = 'primary'; ok.textContent = '确认写入修订';
+  const ok = document.createElement('button'); ok.className = 'primary'; ok.textContent = wholeDocument ? '确认对整篇文档写入' : '确认写入修订';
   const no = document.createElement('button'); no.textContent = '放弃';
   ok.onclick = async () => { const pl = pendingPlan; clearPending(); const list = Array.isArray(pl) ? pl : [pl]; if (list.length > 1) { batchDepth++; try { await applyBatch(list); } finally { batchDepth--; } } else await applyPlan(list[0]); };
   no.onclick = () => { clearPending(); aiLog('bot', '已放弃这次修改。'); };
@@ -889,13 +889,15 @@ async function runAi() {
     const { prompt, scoped } = await api('/api/ai/prompt', { selection, instruction, documentName: current.name, outline: outlineForAi() });
     const reply = await runAgent(prompt, onStatus);
     const planRes = await api('/api/ai/validate', { selection, instruction, outline: outlineForAi(), reply });
+    let wholeDocument = false;
     let plan = planRes.plan;
     if (!plan && planRes.rule) {
       // Whole-document rule: expand it over the current document.
       const expanded = await api('/api/ai/expand', { rule: planRes.rule, outline: outlineForAi() });
       plan = expanded.plans || [];
       if (!plan.length) { aiLog('bot', '没有找到符合这个规则的文字。'); return; }
-      aiLog('bot', '这是整篇文档的修改，共 ' + plan.length + ' 处。');
+      wholeDocument = true;
+      aiLog('bot', '这是对整篇文档的修改，共 ' + plan.length + ' 处。写入前需要你确认。');
     }
     if (!plan) { aiLog('bot', planRes.answer || ('AI 没有找到合适的修改位置：' + (planRes.reason || '未说明原因'))); return; }
     const plans = Array.isArray(plan) ? plan : [plan];
@@ -904,8 +906,8 @@ async function runAi() {
       if (plans.length > 1) { batchDepth++; try { await applyBatch(plans); } finally { batchDepth--; } } else await applyPlan(plans[0]);
     } else {
       pendingPlan = plans;
-      aiLog('bot', plans.length > 1 ? '我找到了 ' + plans.length + ' ' + '处要修改的地方，请确认是否写入。' : '我找到了要修改的段落，请确认是否写入。');
-      aiPreview(plans);
+      aiLog('bot', wholeDocument ? '这次修改会作用于整篇文档，共 ' + plans.length + ' 处。请确认是否对整篇文档写入。' : plans.length > 1 ? '我找到了 ' + plans.length + ' 处要修改的地方，请确认是否写入。' : '我找到了要修改的段落，请确认是否写入。');
+      aiPreview(plans, wholeDocument);
     }
   } catch (e) {
     $('aiErr').textContent = e.message;
@@ -940,6 +942,9 @@ function outlineForAi() {
       continue;
     }
     if (['p', 'h', 'li'].includes(t.kind)) {
+      // Skip paragraphs that live inside a table cell: they are listed with their cell below, and listing them twice
+      // makes a whole-document rule produce two plans for the same text.
+      if (el && el.closest('td, th')) continue;
       // Use the engine's own text: the DOM text can include the rendered list marker or tracked-change deletions,
       // which are not part of the paragraph for find/replace and formatting.
       let itemText = text;
@@ -1002,7 +1007,9 @@ async function applyPlan(plan) {
   try {
     const op = plan.op || 'replace';
     if (op === 'replace') {
-      ok(bridge.ReplaceTextRange(ed.sessionHandle, plan.anchorId, String(plan.find ?? ''), String(plan.replace ?? ''), JSON.stringify(plan.all ? {} : { expectedMatchCount: 1 })));
+      // The target is a paragraph (anchorId) or the paragraph inside a table cell (cellAnchorId).
+      const targetId = plan.cellAnchorId ? (cellParagraphAnchor(plan.cellAnchorId) || plan.anchorId) : plan.anchorId;
+      ok(bridge.ReplaceTextRange(ed.sessionHandle, targetId, String(plan.find ?? ''), String(plan.replace ?? ''), JSON.stringify(plan.all ? {} : { expectedMatchCount: 1 })));
     } else if (op === 'insert_after' || op === 'insert_before') {
       ok(bridge.InsertParagraph ? bridge.InsertParagraph(ed.sessionHandle, plan.anchorId, op === 'insert_after' ? 'after' : 'before', String(plan.text ?? '')) : (() => { throw new Error('当前引擎版本不支持插入段落'); })());
     } else if (op === 'delete') {

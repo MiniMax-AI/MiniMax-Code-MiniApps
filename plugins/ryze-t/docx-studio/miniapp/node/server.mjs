@@ -466,8 +466,9 @@ export async function start(context) {
           for (const it of items) {
             if (!['p', 'h', 'li', 'cell'].includes(it.kind)) continue;
             if (!it.text.includes(find)) continue;
-            // One plan per paragraph: the editor replaces every occurrence of `find` in it.
-            plans.push(it.kind === 'cell' ? { op: 'cell', cellAnchorId: it.cellAnchor, text: it.text.split(find).join(replace) } : { op: 'replace', anchorId: it.anchorId, find, replace, all: true });
+            // One plan per paragraph: the editor replaces every occurrence of `find` in it. A cell is addressed by the
+            // paragraph inside it, so only the matching range changes and the rest of a long or multi-paragraph cell stays.
+            plans.push(it.kind === 'cell' ? { op: 'replace', cellAnchorId: it.cellAnchor, anchorId: it.anchorId, find, replace, all: true } : { op: 'replace', anchorId: it.anchorId, find, replace, all: true });
           }
         } else if (kind === 'style_all') {
           const styleId = String(rule.styleId || '');
@@ -490,7 +491,11 @@ export async function start(context) {
         const parsed = extractJson(String(reply || ''));
         if (parsed && typeof parsed.error === 'string') return send(res, 200, { plan: null, reason: parsed.error });
         if (parsed && typeof parsed.answer === 'string') return send(res, 200, { plan: null, answer: parsed.answer });
-        if (parsed && parsed.rule && typeof parsed.rule === 'object') return send(res, 200, { plan: null, rule: parsed.rule });
+        if (parsed && parsed.rule && typeof parsed.rule === 'object') {
+          // A whole-document rule changes text outside the selection, so it is rejected when the user selected text.
+          if (scoped) return send(res, 200, { plan: null, reason: '选中文字时不支持整篇文档的修改，请取消选中后再试' });
+          return send(res, 200, { plan: null, rule: parsed.rule });
+        }
         const validateOne = (p) => scoped ? validatePlan(p, { anchorId: selection.anchorId, selectedText: selection.text }) : validatePlanAgainstOutline(p, Array.isArray(outline) ? outline : []);
         const plan = Array.isArray(parsed) ? parsed.map(validateOne) : validateOne(parsed);
         return send(res, 200, { plan });
