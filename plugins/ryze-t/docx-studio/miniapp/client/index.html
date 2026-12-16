@@ -859,7 +859,9 @@ async function runAi() {
   }
   busy = true; $('aiRun').disabled = true; $('aiErr').textContent = '';
   lastInstruction = instruction;
-  aiLog('user', instruction, selection);
+  // Snapshot the selection now: validation and the write decision use this snapshot, not a later selection change.
+  const selectionAtRequest = selection ? { anchorId: selection.anchorId, text: selection.text } : null;
+  aiLog('user', instruction, selectionAtRequest);
   showWorking('正在发送给 AI…');
   $('aiRun').textContent = '处理中…';
   const started = Date.now();
@@ -886,9 +888,9 @@ async function runAi() {
     else { delete w.dataset.streaming; w.textContent = stage; }
   };
   try {
-    const { prompt, scoped } = await api('/api/ai/prompt', { selection, instruction, documentName: current.name, outline: outlineForAi() });
+    const { prompt, scoped } = await api('/api/ai/prompt', { selection: selectionAtRequest, instruction, documentName: current.name, outline: outlineForAi() });
     const reply = await runAgent(prompt, onStatus);
-    const planRes = await api('/api/ai/validate', { selection, instruction, outline: outlineForAi(), reply });
+    const planRes = await api('/api/ai/validate', { selection: selectionAtRequest, instruction, outline: outlineForAi(), reply });
     let wholeDocument = false;
     let plan = planRes.plan;
     if (!plan && planRes.rule) {
@@ -902,7 +904,7 @@ async function runAi() {
     if (!plan) { aiLog('bot', planRes.answer || ('AI 没有找到合适的修改位置：' + (planRes.reason || '未说明原因'))); return; }
     const plans = Array.isArray(plan) ? plan : [plan];
     if (plans.length > 1) aiLog('bot', '这次会执行 ' + plans.length + ' 个修改。');
-    if (scoped && !$('aiConfirm').checked) {
+    if (scoped && !wholeDocument && !$('aiConfirm').checked) {
       if (plans.length > 1) { batchDepth++; try { await applyBatch(plans); } finally { batchDepth--; } } else await applyPlan(plans[0]);
     } else {
       pendingPlan = plans;
@@ -932,10 +934,15 @@ function outlineForAi() {
         for (const c of cells) {
           const cellAnchor = c.getAttribute('data-anchor') || (c.querySelector('[data-anchor]') && c.querySelector('[data-anchor]').getAttribute('data-anchor'));
           if (cellAnchor) {
-            // The engine formats text through the paragraph inside the cell, so address that paragraph.
-            const inner = c.querySelector('p[data-anchor], h1[data-anchor], h2[data-anchor], h3[data-anchor]');
-            const paraAnchor = inner ? ribbon.editor.anchorIdOf(inner) : null;
-            out.push({ anchorId: paraAnchor || id, kind: 'cell', cellAnchor: ribbon.editor.anchorIdOf(c) || cellAnchor, text: (c.textContent || '').slice(0, 200) });
+            // Every paragraph inside the cell is listed with its own anchor and full text, so a rule can find and
+            // replace a match in any of them (the engine edits and formats through the paragraph, not the cell).
+            const full = ribbon.editor.anchorIdOf(c) || cellAnchor;
+            const inners = Array.from(c.querySelectorAll('p[data-anchor], h1[data-anchor], h2[data-anchor], h3[data-anchor]'));
+            for (const inner of inners) {
+              let itemText = inner.textContent || '';
+              try { const info = JSON.parse(ribbon.editor.exports.DocxSessionBridge.GetAnchorInfo(ribbon.editor.sessionHandle, ribbon.editor.anchorIdOf(inner))); if (info && typeof info.visibleText === 'string' && info.visibleText) itemText = info.visibleText; } catch {}
+              out.push({ anchorId: ribbon.editor.anchorIdOf(inner), kind: 'cell', cellAnchor: full, text: itemText });
+            }
           }
         }
       }
@@ -1008,7 +1015,7 @@ async function applyPlan(plan) {
     const op = plan.op || 'replace';
     if (op === 'replace') {
       // The target is a paragraph (anchorId) or the paragraph inside a table cell (cellAnchorId).
-      const targetId = plan.cellAnchorId ? (cellParagraphAnchor(plan.cellAnchorId) || plan.anchorId) : plan.anchorId;
+      const targetId = plan.cellAnchorId ? (plan.anchorId || cellParagraphAnchor(plan.cellAnchorId)) : plan.anchorId;
       ok(bridge.ReplaceTextRange(ed.sessionHandle, targetId, String(plan.find ?? ''), String(plan.replace ?? ''), JSON.stringify(plan.all ? {} : { expectedMatchCount: 1 })));
     } else if (op === 'insert_after' || op === 'insert_before') {
       ok(bridge.InsertParagraph ? bridge.InsertParagraph(ed.sessionHandle, plan.anchorId, op === 'insert_after' ? 'after' : 'before', String(plan.text ?? '')) : (() => { throw new Error('当前引擎版本不支持插入段落'); })());

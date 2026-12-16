@@ -83,17 +83,22 @@ test('whole-document replace keeps the rest of a long, multi-paragraph table cel
     const cellText = paragraphs.join('');
     const outline = [
       { anchorId: 'doc:p1', kind: 'p', text: '甲方应付款' },
-      { anchorId: 'doc:c1p1', kind: 'cell', cellAnchor: 'doc:c1', text: cellText },
+      ...paragraphs.map((text, i) => ({ anchorId: 'doc:c1p' + (i + 1), kind: 'cell', cellAnchor: 'doc:c1', text })),
     ];
     const res = await post('/api/ai/expand', { rule: { op: 'replace_all', find: '甲方', replace: '客户' }, outline });
     assert.equal(res.status, 200);
     const plans = res.body.plans;
-    assert.equal(plans.length, 2);
+    // One plan for the body paragraph and one for each cell paragraph that contains the text, including the later ones.
+    assert.equal(plans.length, 1 + paragraphs.filter((p) => p.includes('甲方')).length);
     // The cell is replaced through a range replace on the paragraph inside it, never by rewriting the whole cell.
     const cellPlan = plans.find((p) => p.cellAnchorId === 'doc:c1');
     assert.ok(cellPlan, 'the cell is part of the replacement');
     assert.equal(cellPlan.op, 'replace');
     assert.equal(cellPlan.anchorId, 'doc:c1p1');
+    // A match in a later paragraph of the cell is replaced through that paragraph's own anchor.
+    const later = plans.find((p) => p.anchorId === 'doc:c1p3');
+    assert.ok(later, 'a match in the third paragraph of the cell is replaced too');
+    assert.equal(later.cellAnchorId, 'doc:c1');
     assert.equal(cellPlan.find, '甲方');
     assert.equal(cellPlan.replace, '客户');
     assert.equal(cellPlan.all, true);

@@ -234,7 +234,12 @@ export async function start(context) {
     else if (op === 'list') { needTarget(); if (!['bullet', 'decimal', 'none'].includes(plan.listKind)) throw new Error('AI 返回的列表类型不合法'); }
     else if (['bold', 'italic', 'underline', 'strike', 'fontSize', 'color', 'highlight'].includes(op)) {
       // The target is a paragraph (anchorId) or a table cell (cellAnchorId).
-      if (plan.cellAnchorId) { const cell = outline.find((it) => it && it.cellAnchor === plan.cellAnchorId); if (!cell) throw new Error('AI 试图修改文档中不存在的单元格，已拒绝'); if (typeof plan.find !== 'string' || !norm(cell.text).includes(norm(plan.find))) throw new Error('AI 要修改的文字不在目标单元格中，已拒绝'); }
+      if (plan.cellAnchorId) {
+        // The outline lists one entry per paragraph inside a cell; check the plan against the paragraph it names.
+        const para = outline.find((it) => it && it.cellAnchor === plan.cellAnchorId && it.anchorId === plan.anchorId);
+        if (!para) throw new Error('AI 试图修改文档中不存在的单元格，已拒绝');
+        if (typeof plan.find !== 'string' || !norm(para.text).includes(norm(plan.find))) throw new Error('AI 要修改的文字不在目标单元格中，已拒绝');
+      }
       else { needTarget(); needFind(target.text); }
     }
     else if (op === 'cell') { if (typeof plan.cellAnchorId !== 'string' || !plan.cellAnchorId) throw new Error('AI 返回的修改计划缺少字段：cellAnchorId'); if (typeof plan.text !== 'string') throw new Error('AI 返回的修改计划缺少字段：text'); }
