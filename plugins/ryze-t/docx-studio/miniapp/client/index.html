@@ -939,7 +939,13 @@ function outlineForAi() {
       }
       continue;
     }
-    if (['p', 'h', 'li'].includes(t.kind)) out.push({ anchorId: id, kind: t.kind, text });
+    if (['p', 'h', 'li'].includes(t.kind)) {
+      // Use the engine's own text: the DOM text can include the rendered list marker or tracked-change deletions,
+      // which are not part of the paragraph for find/replace and formatting.
+      let itemText = text;
+      try { const info = JSON.parse(ribbon.editor.exports.DocxSessionBridge.GetAnchorInfo(ribbon.editor.sessionHandle, id)); if (info && typeof info.visibleText === 'string' && info.visibleText) itemText = info.visibleText; } catch {}
+      out.push({ anchorId: id, kind: t.kind, text: itemText });
+    }
   }
   return out;
 }
@@ -1040,12 +1046,24 @@ async function applyPlan(plan) {
       const info = JSON.parse(bridge.GetAnchorInfo ? bridge.GetAnchorInfo(ed.sessionHandle, targetId) : 'null');
       const text = (info && info.visibleText) || '';
       const find = String(plan.find ?? '');
-      const at = find ? text.indexOf(find) : 0;
-      if (at < 0) throw new Error('要修改的文字不在目标段落中');
-      const span = JSON.stringify({ start: at, length: find ? find.length : text.length });
+      let at = find ? text.indexOf(find) : 0;
+      let length = find ? find.length : text.length;
+      // A numbered list item's reported text starts with its number ("1. "), but the formattable range excludes it and its
+      // offsets count from the text after the number, so shift the span accordingly.
+      const numbered = /^(\d+[.)]\s*)/.exec(text);
+      if (numbered) { at = Math.max(0, at - numbered[1].length); length = Math.min(length, text.length - numbered[1].length - at); }
+      if (at < 0 || length <= 0) throw new Error('要修改的文字不在目标段落中');
       const fmt = op === 'bold' ? { bold: true } : op === 'italic' ? { italic: true } : op === 'underline' ? { underline: true } : op === 'strike' ? { strike: true }
         : op === 'fontSize' ? { fontSizePts: Number(plan.fontSizePts) } : op === 'color' ? { color: String(plan.color).replace(/^#/, '').toUpperCase() } : { highlight: String(plan.color) };
-      ok(bridge.ApplyFormat(ed.sessionHandle, targetId, span, JSON.stringify(fmt)));
+      let raw = bridge.ApplyFormat(ed.sessionHandle, targetId, JSON.stringify({ start: at, length }), JSON.stringify(fmt));
+      // The formattable range can be shorter than the reported text (a numbered item's number is reported but not formattable):
+      // when the engine reports the real range, retry once inside it, starting after the number.
+      const range = /out of \[0,(\d+)\)/.exec(String(raw));
+      if (range) {
+        const limit = Number(range[1]);
+        raw = bridge.ApplyFormat(ed.sessionHandle, targetId, JSON.stringify({ start: at, length: Math.max(1, Math.min(length, limit - at)) }), JSON.stringify(fmt));
+      }
+      ok(raw);
     } else {
       throw new Error('不支持的修改类型：' + op);
     }
