@@ -1,0 +1,3160 @@
+<!doctype html>
+<html lang="en" data-theme="light" data-surface="regular" data-window-surface="inline">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; connect-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="color-scheme" content="light dark" />
+    <title>World Clock · Multi-time-zone</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23171717'/%3E%3Ccircle cx='16' cy='16' r='8' fill='none' stroke='%23ffffff' stroke-width='2'/%3E%3Cpath d='M16 11v5l3 2' fill='none' stroke='%23ffffff' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E"
+    />
+    <script>
+      (function () {
+        var theme = 'light';
+        try {
+          if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) theme = 'dark';
+        } catch (error) {}
+        document.documentElement.setAttribute('data-theme', theme);
+      })();
+    </script>
+    <style>
+      :root,
+      [data-theme='light'] {
+        color-scheme: light;
+        --mcode-bg: #ffffff;
+        --mcode-bg-secondary: #f5f5f5;
+        --mcode-surface: #ffffff;
+        --mcode-surface-muted: #fafafa;
+        --mcode-text: #171717;
+        --mcode-text-muted: #666666;
+        --mcode-text-subtle: #adadad;
+        --mcode-border: #0a0a0a14;
+        --mcode-border-strong: #0a0a0af2;
+        --mcode-accent: #0094fc;
+        --mcode-success: #04b54b;
+        --mcode-warning: #f56811;
+        --mcode-danger: #f73646;
+        --mcode-primary-action-bg: #171717;
+        --mcode-primary-action-text: #ffffff;
+        --mcode-success-soft: #04b54b29;
+        --mcode-success-border: #04b54b52;
+        --mcode-success-ink: #0a7a37;
+        --mcode-selected-shadow: 0 1px 2px rgb(10 10 10 / 8%);
+        --mcode-float-shadow: 0 8px 26px rgb(10 10 10 / 18%);
+        --font-sans: ui-sans-serif, -apple-system, system-ui, 'Segoe UI', Helvetica, Arial, sans-serif;
+        --font-mono: 'JetBrains Mono', 'Cascadia Mono', 'Cascadia Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      }
+
+      [data-theme='dark'] {
+        color-scheme: dark;
+        --mcode-bg: #171717;
+        --mcode-bg-secondary: #1c1c1c;
+        --mcode-surface: #262626;
+        --mcode-surface-muted: #262626;
+        --mcode-text: #ededed;
+        --mcode-text-muted: #949494;
+        --mcode-text-subtle: #666666;
+        --mcode-border: #ffffff14;
+        --mcode-border-strong: #fffffff2;
+        --mcode-accent: #0077d9;
+        --mcode-success: #009c3d;
+        --mcode-warning: #e25507;
+        --mcode-danger: #e31937;
+        --mcode-primary-action-bg: #ffffff;
+        --mcode-primary-action-text: #171717;
+        --mcode-success-soft: #009c3d38;
+        --mcode-success-border: #009c3d80;
+        --mcode-success-ink: #62dc93;
+        --mcode-selected-shadow: 0 1px 2px rgb(0 0 0 / 35%);
+        --mcode-float-shadow: 0 10px 30px rgb(0 0 0 / 45%);
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      [hidden] {
+        display: none !important;
+      }
+
+      html {
+        -webkit-text-size-adjust: 100%;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background: var(--mcode-bg);
+        color: var(--mcode-text);
+        font-family: var(--font-sans);
+        font-size: 14px;
+        line-height: 1.5;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      button {
+        font: inherit;
+        color: inherit;
+      }
+
+      .visually-hidden {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
+        border: 0;
+      }
+
+      .page {
+        display: flex;
+        flex-direction: column;
+        width: 100%;
+        max-width: 1080px;
+        min-height: 100vh;
+        margin: 0 auto;
+        padding: 28px 28px 24px;
+      }
+
+      .page-header {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 12px 20px;
+        margin-bottom: 22px;
+      }
+
+      .title-group {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-width: 0;
+      }
+
+      html[data-window-surface='window'] .title-group {
+        -webkit-app-region: drag;
+        user-select: none;
+      }
+
+      .app-mark {
+        display: grid;
+        place-items: center;
+        flex: none;
+        width: 40px;
+        height: 40px;
+        border: 1px solid var(--mcode-border);
+        border-radius: 10px;
+        background: var(--mcode-bg-secondary);
+        color: var(--mcode-text);
+      }
+
+      .app-mark svg {
+        width: 20px;
+        height: 20px;
+      }
+
+      .title-copy {
+        min-width: 0;
+      }
+
+      h1 {
+        margin: 0;
+        font-size: 20px;
+        line-height: 28px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+      }
+
+      .subtitle {
+        margin: 2px 0 0;
+        font-size: 13px;
+        line-height: 20px;
+        color: var(--mcode-text-muted);
+      }
+
+      .toolbar {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        flex: 1 1 auto;
+        flex-wrap: wrap;
+        gap: 8px;
+        min-width: 0;
+      }
+
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        height: 38px;
+        padding: 0 13px;
+        border: 1px solid transparent;
+        border-radius: 8px;
+        font-size: 13px;
+        font-weight: 500;
+        line-height: 1;
+        white-space: nowrap;
+        cursor: pointer;
+        transition: opacity 150ms ease-out, background-color 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out;
+      }
+
+      .btn svg {
+        flex: none;
+        width: 15px;
+        height: 15px;
+      }
+
+      .btn-primary {
+        border-color: var(--mcode-primary-action-bg);
+        background: var(--mcode-primary-action-bg);
+        color: var(--mcode-primary-action-text);
+      }
+
+      .btn-primary:hover {
+        opacity: 0.88;
+      }
+
+      .btn-primary:active {
+        opacity: 0.76;
+      }
+
+      .btn-secondary {
+        border-color: var(--mcode-border);
+        background: var(--mcode-surface);
+        color: var(--mcode-text);
+      }
+
+      .btn-secondary:hover {
+        background: var(--mcode-bg-secondary);
+      }
+
+      .btn-secondary:active {
+        opacity: 0.8;
+      }
+
+      .btn:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+
+      .btn:focus-visible,
+      .icon-btn:focus-visible,
+      .seg-btn:focus-visible,
+      .float-btn:focus-visible,
+      .catalog-add:focus-visible,
+      .chip-remove:focus-visible {
+        outline: 2px solid var(--mcode-accent);
+        outline-offset: 2px;
+      }
+
+      button,
+      input,
+      .toolbar,
+      .segmented,
+      .float-actions,
+      .city-dialog {
+        -webkit-app-region: no-drag;
+      }
+
+      .format-control {
+        display: flex;
+        align-items: center;
+        flex: none;
+        gap: 8px;
+      }
+
+      .format-label {
+        font-size: 12px;
+        line-height: 18px;
+        color: var(--mcode-text-muted);
+        white-space: nowrap;
+      }
+
+      .segmented {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        padding: 2px;
+        border: 1px solid var(--mcode-border);
+        border-radius: 8px;
+        background: var(--mcode-bg-secondary);
+      }
+
+      .seg-btn {
+        appearance: none;
+        height: 32px;
+        padding: 0 12px;
+        border: 1px solid transparent;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--mcode-text-muted);
+        font-size: 12px;
+        font-weight: 500;
+        line-height: 1;
+        white-space: nowrap;
+        cursor: pointer;
+        transition: background-color 150ms ease-out, color 150ms ease-out, border-color 150ms ease-out;
+      }
+
+      .seg-btn:hover {
+        color: var(--mcode-text);
+      }
+
+      .seg-btn:active {
+        opacity: 0.8;
+      }
+
+      .seg-btn[aria-pressed='true'] {
+        border-color: var(--mcode-border);
+        background: var(--mcode-surface);
+        color: var(--mcode-text);
+        box-shadow: var(--mcode-selected-shadow);
+      }
+
+      .error-banner {
+        margin: 0 0 14px;
+        padding: 11px 14px;
+        border: 1px solid var(--mcode-danger);
+        border-radius: 10px;
+        background: var(--mcode-bg-secondary);
+        color: var(--mcode-text);
+        font-size: 13px;
+        line-height: 20px;
+      }
+
+      .loading-state {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        min-height: 220px;
+        border: 1px solid var(--mcode-border);
+        border-radius: 12px;
+        background: var(--mcode-bg-secondary);
+        color: var(--mcode-text-muted);
+        font-size: 13px;
+      }
+
+      .spinner {
+        width: 16px;
+        height: 16px;
+        border: 2px solid var(--mcode-border);
+        border-top-color: var(--mcode-text);
+        border-radius: 50%;
+        animation: spin 700ms linear infinite;
+      }
+
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+
+      .load-error {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        min-height: 200px;
+        padding: 24px;
+        border: 1px solid var(--mcode-border);
+        border-radius: 12px;
+        background: var(--mcode-bg-secondary);
+        text-align: center;
+      }
+
+      .load-error p {
+        margin: 0;
+        color: var(--mcode-text);
+        font-size: 14px;
+        line-height: 22px;
+      }
+
+      .clock-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 16px;
+        align-items: stretch;
+      }
+
+      .clock-grid[data-count='1'] {
+        grid-template-columns: minmax(0, 520px);
+        justify-content: center;
+      }
+
+      .clock-card {
+        container-type: inline-size;
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        padding: 24px;
+        border: 1px solid var(--mcode-border);
+        border-radius: 12px;
+        background: var(--mcode-surface);
+      }
+
+      .card-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 8px 10px;
+      }
+
+      .city {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-width: 0;
+      }
+
+      .city-mark {
+        display: grid;
+        place-items: center;
+        flex: none;
+        width: 40px;
+        height: 40px;
+        border: 1px solid var(--mcode-border);
+        border-radius: 10px;
+        background: var(--mcode-bg-secondary);
+        color: var(--mcode-text);
+        font-size: 16px;
+        font-weight: 600;
+        line-height: 1;
+      }
+
+      .city-copy h2 {
+        margin: 0;
+        font-size: 16px;
+        line-height: 22px;
+        font-weight: 600;
+        letter-spacing: -0.005em;
+      }
+
+      .city-copy p {
+        margin: 1px 0 0;
+        font-size: 12px;
+        line-height: 16px;
+        color: var(--mcode-text-muted);
+        white-space: nowrap;
+      }
+
+      .phase-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        height: 26px;
+        padding: 0 9px;
+        border: 1px solid var(--mcode-border);
+        border-radius: 999px;
+        background: var(--mcode-bg-secondary);
+        color: var(--mcode-text-muted);
+        font-size: 12px;
+        font-weight: 500;
+        line-height: 1;
+        white-space: nowrap;
+      }
+
+      .phase-icon {
+        display: none;
+        flex: none;
+        width: 14px;
+        height: 14px;
+      }
+
+      .phase-pill[data-period='day'] .phase-icon[data-icon='day'],
+      .phase-pill[data-period='evening'] .phase-icon[data-icon='evening'],
+      .phase-pill[data-period='night'] .phase-icon[data-icon='night'] {
+        display: block;
+      }
+
+      .phase-pill[data-work='true'] {
+        border-color: var(--mcode-success-border);
+        background: var(--mcode-success-soft);
+        color: var(--mcode-text);
+      }
+
+      .phase-pill[data-work='true'] .phase-icon {
+        color: var(--mcode-success-ink);
+      }
+
+      .time-block {
+        margin-top: 26px;
+      }
+
+      .time-row {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+        min-width: 0;
+      }
+
+      .clock-time {
+        display: block;
+        margin: 0;
+        color: var(--mcode-text);
+        font-family: var(--font-mono);
+        font-size: clamp(2.5rem, 6vw, 4.75rem);
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+        line-height: 1;
+        letter-spacing: -0.045em;
+        white-space: nowrap;
+      }
+
+      .clock-grid[data-format='12'] .clock-time {
+        font-size: clamp(2.25rem, 5.5vw, 4.5rem);
+      }
+
+      .meridiem {
+        flex: none;
+        color: var(--mcode-text-muted);
+        font-size: 13px;
+        font-weight: 500;
+        line-height: 1;
+        letter-spacing: 0.01em;
+        white-space: nowrap;
+      }
+
+      @supports (font-size: 1cqw) {
+        .clock-time {
+          font-size: clamp(2.5rem, 21cqw, 5.25rem);
+        }
+
+        .clock-grid[data-format='12'] .clock-time {
+          font-size: clamp(2.25rem, 18.5cqw, 5rem);
+        }
+
+        .meridiem {
+          font-size: clamp(0.75rem, 4.2cqw, 1rem);
+        }
+      }
+
+      .date-line {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px 7px;
+        margin: 12px 0 0;
+        color: var(--mcode-text);
+        font-size: 14px;
+        font-weight: 500;
+        line-height: 22px;
+      }
+
+      .date-sep {
+        color: var(--mcode-text-subtle);
+        font-weight: 400;
+      }
+
+      .weekday {
+        color: var(--mcode-text-muted);
+        font-weight: 400;
+      }
+
+      .day-tag {
+        display: inline-flex;
+        align-items: center;
+        height: 22px;
+        margin-left: 2px;
+        padding: 0 8px;
+        border: 1px solid var(--mcode-border);
+        border-radius: 999px;
+        background: var(--mcode-bg-secondary);
+        color: var(--mcode-text-muted);
+        font-size: 11px;
+        font-weight: 500;
+        line-height: 1;
+        white-space: nowrap;
+      }
+
+      .day-bar {
+        margin-top: 22px;
+        margin-bottom: 14px;
+      }
+
+      .day-bar-track {
+        position: relative;
+        height: 8px;
+        border-radius: 999px;
+        background: var(--mcode-bg-secondary);
+      }
+
+      .work-band {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: 37.5%;
+        width: 37.5%;
+        border-top: 1px solid var(--mcode-success-border);
+        border-bottom: 1px solid var(--mcode-success-border);
+        border-radius: 4px;
+        background: var(--mcode-success-soft);
+      }
+
+      .now-marker {
+        position: absolute;
+        top: -4px;
+        bottom: -4px;
+        left: 0;
+        width: 2px;
+        margin-left: -1px;
+        border-radius: 999px;
+        background: var(--mcode-text);
+        box-shadow: 0 0 0 2px var(--mcode-surface);
+      }
+
+      .day-bar-ticks {
+        position: relative;
+        height: 16px;
+        margin-top: 9px;
+        color: var(--mcode-text-muted);
+        font-size: 11px;
+        font-variant-numeric: tabular-nums;
+        line-height: 16px;
+        letter-spacing: 0.01em;
+      }
+
+      .day-bar-ticks span {
+        position: absolute;
+        top: 0;
+        transform: translateX(-50%);
+        white-space: nowrap;
+      }
+
+      .day-bar-ticks span:nth-child(1) {
+        left: 0;
+        transform: none;
+      }
+
+      .day-bar-ticks span:nth-child(2) {
+        left: 25%;
+      }
+
+      .day-bar-ticks span:nth-child(3) {
+        left: 50%;
+      }
+
+      .day-bar-ticks span:nth-child(4) {
+        left: 75%;
+      }
+
+      .day-bar-ticks span:nth-child(5) {
+        right: 0;
+        transform: none;
+      }
+
+      .card-foot {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px 8px;
+        margin-top: auto;
+        padding-top: 14px;
+        border-top: 1px solid var(--mcode-border);
+        color: var(--mcode-text-muted);
+        font-size: 12px;
+        line-height: 20px;
+      }
+
+      .zone-badge {
+        display: inline-flex;
+        align-items: center;
+        height: 24px;
+        padding: 0 8px;
+        border: 1px solid var(--mcode-border);
+        border-radius: 6px;
+        background: var(--mcode-bg-secondary);
+        color: var(--mcode-text);
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 500;
+        font-variant-numeric: tabular-nums;
+        line-height: 1;
+        white-space: nowrap;
+      }
+
+      .zone-relation {
+        margin-left: auto;
+        white-space: nowrap;
+      }
+
+      .info-strip {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        margin-top: 16px;
+        border: 1px solid var(--mcode-border);
+        border-radius: 12px;
+        background: var(--mcode-bg-secondary);
+        overflow: hidden;
+      }
+
+      .info-item {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+        min-width: 0;
+        padding: 14px 16px;
+      }
+
+      .info-item + .info-item {
+        border-left: 1px solid var(--mcode-border);
+      }
+
+      .info-icon {
+        display: grid;
+        place-items: center;
+        flex: none;
+        width: 28px;
+        height: 28px;
+        border: 1px solid var(--mcode-border);
+        border-radius: 8px;
+        background: var(--mcode-surface);
+        color: var(--mcode-text-muted);
+      }
+
+      .info-icon svg {
+        width: 16px;
+        height: 16px;
+      }
+
+      .info-copy {
+        min-width: 0;
+      }
+
+      .info-copy strong {
+        display: block;
+        color: var(--mcode-text);
+        font-size: 13px;
+        font-weight: 600;
+        line-height: 20px;
+      }
+
+      .info-copy p {
+        margin: 2px 0 0;
+        color: var(--mcode-text-muted);
+        font-size: 12px;
+        line-height: 18px;
+      }
+
+      .page-foot {
+        margin-top: auto;
+        padding-top: 18px;
+        color: var(--mcode-text-muted);
+        font-size: 12px;
+        line-height: 18px;
+        text-align: center;
+      }
+
+      .page-foot p {
+        margin: 0;
+      }
+
+      /* City manager dialog */
+      .city-dialog {
+        width: min(560px, calc(100vw - 24px));
+        max-height: min(660px, calc(100vh - 24px));
+        margin: auto;
+        padding: 0;
+        border: 1px solid var(--mcode-border);
+        border-radius: 12px;
+        background: var(--mcode-surface);
+        color: var(--mcode-text);
+        box-shadow: 0 12px 40px rgb(0 0 0 / 18%);
+        overflow: hidden;
+      }
+
+      .city-dialog[open] {
+        display: flex;
+        flex-direction: column;
+      }
+
+      .city-dialog::backdrop {
+        background: rgb(0 0 0 / 32%);
+      }
+
+      .dialog-head {
+        display: flex;
+        flex: none;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 18px 20px 12px;
+      }
+
+      .dialog-head h2 {
+        margin: 0;
+        font-size: 16px;
+        font-weight: 600;
+        line-height: 24px;
+      }
+
+      .dialog-sub {
+        margin: 2px 0 0;
+        color: var(--mcode-text-muted);
+        font-size: 12px;
+        line-height: 18px;
+      }
+
+      .icon-btn {
+        display: grid;
+        place-items: center;
+        flex: none;
+        width: 32px;
+        height: 32px;
+        padding: 0;
+        border: 1px solid transparent;
+        border-radius: 8px;
+        background: transparent;
+        color: var(--mcode-text-muted);
+        cursor: pointer;
+        transition: background-color 150ms ease-out, color 150ms ease-out;
+      }
+
+      .icon-btn:hover {
+        background: var(--mcode-bg-secondary);
+        color: var(--mcode-text);
+      }
+
+      .icon-btn svg {
+        width: 16px;
+        height: 16px;
+      }
+
+      .dialog-body {
+        display: flex;
+        flex-direction: column;
+        gap: 18px;
+        min-height: 0;
+        padding: 2px 20px 20px;
+        overflow-y: auto;
+      }
+
+      .dialog-body h3 {
+        margin: 0;
+        color: var(--mcode-text);
+        font-size: 13px;
+        font-weight: 600;
+        line-height: 20px;
+      }
+
+      .section-heading-row {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 4px 10px;
+        margin-bottom: 8px;
+      }
+
+      .section-hint {
+        color: var(--mcode-text-muted);
+        font-size: 11px;
+        line-height: 16px;
+      }
+
+      .selected-list {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+
+      .selected-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        max-width: 100%;
+        height: 34px;
+        padding: 0 4px 0 6px;
+        border: 1px solid var(--mcode-border);
+        border-radius: 8px;
+        background: var(--mcode-bg-secondary);
+      }
+
+      .selected-mark,
+      .catalog-mark {
+        display: inline-grid;
+        place-items: center;
+        flex: none;
+        width: 22px;
+        height: 22px;
+        border: 1px solid var(--mcode-border);
+        border-radius: 6px;
+        background: var(--mcode-surface);
+        color: var(--mcode-text);
+        font-size: 11px;
+        font-weight: 600;
+        line-height: 1;
+      }
+
+      .selected-name {
+        color: var(--mcode-text);
+        font-size: 13px;
+        font-weight: 500;
+        line-height: 1;
+        white-space: nowrap;
+      }
+
+      .selected-ref {
+        padding: 3px 5px;
+        border: 1px solid var(--mcode-border);
+        border-radius: 4px;
+        background: var(--mcode-surface);
+        color: var(--mcode-text-muted);
+        font-size: 10px;
+        line-height: 1;
+        white-space: nowrap;
+      }
+
+      .chip-remove {
+        display: grid;
+        place-items: center;
+        flex: none;
+        width: 26px;
+        height: 26px;
+        padding: 0;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--mcode-text-muted);
+        cursor: pointer;
+      }
+
+      .chip-remove:hover:not(:disabled) {
+        background: var(--mcode-bg);
+        color: var(--mcode-text);
+      }
+
+      .chip-remove:disabled {
+        opacity: 0.35;
+        cursor: not-allowed;
+      }
+
+      .chip-remove svg {
+        width: 13px;
+        height: 13px;
+      }
+
+      .search-field {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        height: 38px;
+        padding: 0 10px;
+        border: 1px solid var(--mcode-border);
+        border-radius: 8px;
+        background: var(--mcode-bg-secondary);
+        color: var(--mcode-text-muted);
+      }
+
+      .search-field:focus-within {
+        border-color: var(--mcode-accent);
+        outline: 2px solid var(--mcode-accent);
+        outline-offset: 1px;
+      }
+
+      .search-field svg {
+        flex: none;
+        width: 15px;
+        height: 15px;
+      }
+
+      .search-field input {
+        flex: 1;
+        min-width: 0;
+        height: 100%;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        color: var(--mcode-text);
+        font: inherit;
+        font-size: 13px;
+        outline: none;
+      }
+
+      .search-field input::placeholder {
+        color: var(--mcode-text-subtle);
+      }
+
+      .catalog-note {
+        margin: 8px 0 0;
+        color: var(--mcode-text-muted);
+        font-size: 12px;
+        line-height: 18px;
+      }
+
+      .catalog-list {
+        max-height: 240px;
+        margin: 8px 0 0;
+        padding: 0;
+        border: 1px solid var(--mcode-border);
+        border-radius: 8px;
+        overflow-y: auto;
+        list-style: none;
+        background: var(--mcode-surface);
+      }
+
+      .catalog-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 8px 10px;
+      }
+
+      .catalog-row + .catalog-row {
+        border-top: 1px solid var(--mcode-border);
+      }
+
+      .catalog-mark {
+        width: 28px;
+        height: 28px;
+        background: var(--mcode-bg-secondary);
+        font-size: 12px;
+      }
+
+      .catalog-copy {
+        display: flex;
+        flex: 1;
+        flex-direction: column;
+        gap: 1px;
+        min-width: 0;
+      }
+
+      .catalog-name {
+        color: var(--mcode-text);
+        font-size: 13px;
+        font-weight: 500;
+        line-height: 18px;
+      }
+
+      .catalog-sub {
+        overflow: hidden;
+        color: var(--mcode-text-muted);
+        font-size: 11px;
+        line-height: 16px;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .catalog-add {
+        display: inline-flex;
+        align-items: center;
+        flex: none;
+        height: 28px;
+        padding: 0 10px;
+        border: 1px solid var(--mcode-border);
+        border-radius: 6px;
+        background: var(--mcode-bg-secondary);
+        color: var(--mcode-text);
+        font-size: 12px;
+        font-weight: 500;
+        line-height: 1;
+        cursor: pointer;
+        transition: background-color 150ms ease-out, border-color 150ms ease-out;
+      }
+
+      .catalog-add:hover:not(:disabled) {
+        border-color: var(--mcode-border-strong);
+        background: var(--mcode-surface);
+      }
+
+      .catalog-add:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+
+      .search-empty {
+        margin: 10px 0 0;
+        padding: 18px 12px;
+        border: 1px dashed var(--mcode-border);
+        border-radius: 8px;
+        color: var(--mcode-text-muted);
+        font-size: 12px;
+        line-height: 18px;
+        text-align: center;
+      }
+
+      /* Floating compact widget */
+      .float-widget {
+        width: 100%;
+        height: 100%;
+        padding: 8px;
+      }
+
+      html[data-surface='floating'],
+      html[data-surface='floating'] body {
+        height: 100%;
+        overflow: hidden;
+        background: transparent;
+      }
+
+      html[data-surface='floating'] .page {
+        display: none !important;
+      }
+
+      .float-card {
+        display: flex;
+        flex-direction: column;
+        width: 100%;
+        height: 100%;
+        padding: 8px 12px 6px;
+        border: 1px solid var(--mcode-border);
+        border-radius: 16px;
+        background: var(--mcode-surface);
+        box-shadow: var(--mcode-float-shadow);
+        overflow: hidden;
+      }
+
+      .float-head {
+        display: flex;
+        flex: none;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        height: 32px;
+        -webkit-app-region: drag;
+        user-select: none;
+      }
+
+      .float-title {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+      }
+
+      .float-title svg {
+        flex: none;
+        width: 15px;
+        height: 15px;
+        color: var(--mcode-text-muted);
+      }
+
+      .float-title h1 {
+        color: var(--mcode-text);
+        font-size: 13px;
+        font-weight: 600;
+        line-height: 20px;
+        white-space: nowrap;
+      }
+
+      .float-actions {
+        display: flex;
+        align-items: center;
+        flex: none;
+        gap: 2px;
+      }
+
+      .float-btn {
+        appearance: none;
+        height: 24px;
+        padding: 0 8px;
+        border: 1px solid transparent;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--mcode-text-muted);
+        font-size: 11px;
+        font-weight: 500;
+        line-height: 1;
+        white-space: nowrap;
+        cursor: pointer;
+        transition: background-color 150ms ease-out, color 150ms ease-out;
+      }
+
+      .float-btn:hover {
+        background: var(--mcode-bg-secondary);
+        color: var(--mcode-text);
+      }
+
+      .float-btn:active {
+        opacity: 0.75;
+      }
+
+      .float-error {
+        flex: none;
+        margin: 2px 0 4px;
+        padding: 6px 8px;
+        border: 1px solid var(--mcode-danger);
+        border-radius: 6px;
+        background: var(--mcode-bg-secondary);
+        color: var(--mcode-text);
+        font-size: 11px;
+        line-height: 15px;
+      }
+
+      .float-main {
+        flex: 1;
+        min-height: 0;
+        margin-top: 2px;
+        overflow-y: auto;
+      }
+
+      .float-list {
+        display: flex;
+        flex-direction: column;
+        min-height: 100%;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+
+      .float-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        min-height: 54px;
+        padding: 6px 0;
+        border-top: 1px solid var(--mcode-border);
+      }
+
+      .float-row:first-child {
+        border-top: 0;
+      }
+
+      .float-row-status {
+        justify-content: center;
+        color: var(--mcode-text-muted);
+        font-size: 12px;
+        text-align: center;
+      }
+
+      .float-city {
+        display: flex;
+        flex: 1 1 auto;
+        flex-direction: column;
+        gap: 3px;
+        min-width: 0;
+      }
+
+      .float-city-line {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        color: var(--mcode-text);
+        font-size: 13px;
+        font-weight: 600;
+        line-height: 18px;
+        white-space: nowrap;
+      }
+
+      .float-mark {
+        display: inline-grid;
+        place-items: center;
+        flex: none;
+        width: 20px;
+        height: 20px;
+        border: 1px solid var(--mcode-border);
+        border-radius: 6px;
+        background: var(--mcode-bg-secondary);
+        color: var(--mcode-text);
+        font-size: 10px;
+        font-weight: 600;
+        line-height: 1;
+      }
+
+      .float-city-name {
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .float-phase {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        overflow: hidden;
+        color: var(--mcode-text-muted);
+        font-size: 11px;
+        line-height: 16px;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+      }
+
+      .float-phase-dot {
+        flex: none;
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--mcode-text-subtle);
+      }
+
+      .float-phase[data-work='true'] {
+        color: var(--mcode-text);
+      }
+
+      .float-phase[data-work='true'] .float-phase-dot {
+        background: var(--mcode-success);
+      }
+
+      .float-time-wrap {
+        display: flex;
+        flex: 0 1 auto;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 3px;
+        min-width: 0;
+        max-width: 64%;
+      }
+
+      .float-time-line {
+        display: flex;
+        align-items: baseline;
+        gap: 4px;
+        white-space: nowrap;
+      }
+
+      .float-time {
+        color: var(--mcode-text);
+        font-family: var(--font-mono);
+        font-size: 25px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+        line-height: 1;
+        letter-spacing: -0.04em;
+      }
+
+      .float-meridiem {
+        color: var(--mcode-text-muted);
+        font-size: 10px;
+        font-weight: 500;
+        line-height: 1;
+      }
+
+      .float-meta {
+        display: block;
+        max-width: 100%;
+        overflow: hidden;
+        color: var(--mcode-text-muted);
+        font-size: 11px;
+        line-height: 16px;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+      }
+
+      @container (max-width: 340px) {
+        .city-copy p {
+          display: none;
+        }
+      }
+
+      @media (max-width: 940px) {
+        .clock-grid {
+          grid-template-columns: minmax(0, 1fr);
+          gap: 12px;
+        }
+
+        .clock-grid[data-count='1'] {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+
+      @media (max-width: 900px) {
+        .toolbar {
+          flex-basis: 100%;
+          justify-content: flex-start;
+        }
+
+        .format-control {
+          margin-left: auto;
+        }
+      }
+
+      @media (max-width: 760px) {
+        .info-strip {
+          grid-template-columns: minmax(0, 1fr);
+        }
+
+        .info-item + .info-item {
+          border-top: 1px solid var(--mcode-border);
+          border-left: 0;
+        }
+      }
+
+      @media (max-width: 560px) {
+        .page {
+          padding: 20px 16px 18px;
+        }
+
+        .page-header {
+          margin-bottom: 18px;
+        }
+
+        .format-control {
+          justify-content: space-between;
+          width: 100%;
+          margin-left: 0;
+        }
+      }
+
+      @media (max-width: 400px) {
+        .clock-card {
+          padding: 20px;
+        }
+
+        .info-item {
+          padding: 12px;
+        }
+
+        .city-dialog {
+          width: calc(100vw - 16px);
+          max-height: calc(100vh - 16px);
+        }
+
+        .dialog-head {
+          padding: 14px 14px 10px;
+        }
+
+        .dialog-body {
+          padding: 2px 14px 16px;
+        }
+      }
+
+      @media (max-height: 520px) and (min-width: 941px) {
+        .page {
+          padding-top: 18px;
+          padding-bottom: 14px;
+        }
+
+        .page-header {
+          margin-bottom: 14px;
+        }
+
+        .clock-card {
+          padding: 20px 24px;
+        }
+
+        .time-block {
+          margin-top: 14px;
+        }
+
+        .day-bar {
+          margin-top: 14px;
+          margin-bottom: 8px;
+        }
+
+        .card-foot {
+          padding-top: 10px;
+        }
+
+        .info-strip,
+        .page-foot {
+          display: none;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .seg-btn,
+        .btn,
+        .icon-btn,
+        .float-btn,
+        .catalog-add {
+          transition: none;
+        }
+
+        .spinner {
+          animation: none;
+        }
+      }
+
+      /* JS-driven window dragging: no CSS app-region drag regions, so pointer events reach the page. */
+      html[data-window-surface='window'][data-surface='regular'] .title-group {
+        -webkit-app-region: no-drag;
+        cursor: grab;
+        user-select: none;
+      }
+
+      .title-group,
+      .page-header,
+      .float-card,
+      .float-head {
+        -webkit-app-region: no-drag;
+      }
+
+      .float-card {
+        cursor: grab;
+        user-select: none;
+        -webkit-user-select: none;
+        touch-action: none;
+      }
+
+      html.is-window-dragging,
+      html.is-window-dragging * {
+        cursor: grabbing !important;
+        user-select: none !important;
+        -webkit-user-select: none !important;
+      }
+
+      .city-copy p:empty {
+        display: none;
+      }
+
+    </style>
+  </head>
+  <body>
+    <div class="page" id="page">
+      <header class="page-header">
+        <div class="title-group">
+          <div class="app-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+              <circle cx="12" cy="12" r="8.5" />
+              <path d="M12 7.2v5l3.2 1.9" />
+            </svg>
+          </div>
+          <div class="title-copy">
+            <h1 data-i18n="appTitle">World Clock</h1>
+            <p class="subtitle" data-i18n="subtitle">Compare local times across cities, with automatic DST.</p>
+          </div>
+        </div>
+        <div class="toolbar" role="group" aria-label="Clock actions" data-i18n-aria-label="toolbarLabel">
+          <button type="button" class="btn btn-secondary" id="float-btn" hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+              <rect x="3.5" y="5.5" width="17" height="13" rx="2.5" />
+              <rect x="12.5" y="11" width="5.5" height="4.5" rx="1" />
+            </svg>
+            <span data-i18n="floatButton">Floating window</span>
+          </button>
+          <button type="button" class="btn btn-secondary" id="dock-btn" hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+              <path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14" />
+            </svg>
+            <span data-i18n="dockButton">Dock to panel</span>
+          </button>
+          <button type="button" class="btn btn-primary" id="manage-btn" aria-haspopup="dialog" aria-controls="city-dialog">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true" focusable="false">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+            <span data-i18n="manageButton">Add city</span>
+          </button>
+          <div class="format-control">
+            <span class="format-label" id="format-label" data-i18n="formatLabel">Time format</span>
+            <div class="segmented" role="group" aria-labelledby="format-label">
+              <button type="button" class="seg-btn" data-format="24" aria-pressed="true" data-i18n="format24">24-hour</button>
+              <button type="button" class="seg-btn" data-format="12" aria-pressed="false" data-i18n="format12">12-hour</button>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <main>
+        <p class="error-banner" id="app-error" role="alert" hidden></p>
+
+        <div class="loading-state" id="loading-state" role="status">
+          <span class="spinner" aria-hidden="true"></span>
+          <span data-i18n="loading">Loading cities and time zones…</span>
+        </div>
+
+        <div class="load-error" id="load-error" role="alert" hidden>
+          <p id="load-error-text" data-i18n="loadError">Couldn't load cities and time zones. Please check and try again.</p>
+          <button type="button" class="btn btn-secondary" id="retry-load-btn" data-i18n="retry">Try again</button>
+        </div>
+
+        <section class="clock-grid" id="clock-grid" aria-label="Live clocks" data-i18n-aria-label="gridLabel" hidden></section>
+
+        <section class="info-strip" aria-label="Time-zone notes" data-i18n-aria-label="infoLabel">
+          <div class="info-item">
+            <span class="info-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                <circle cx="12" cy="12" r="8.5" />
+                <path d="M3.5 12h17M12 3.5c2.3 2.3 3.5 5.2 3.5 8.5s-1.2 6.2-3.5 8.5c-2.3-2.3-3.5-5.2-3.5-8.5s1.2-6.2 3.5-8.5Z" />
+              </svg>
+            </span>
+            <div class="info-copy">
+              <strong data-i18n="dstTitle">Automatic daylight saving</strong>
+              <p data-i18n="dstBody">Cities that observe DST update automatically when their clocks change.</p>
+            </div>
+          </div>
+          <div class="info-item">
+            <span class="info-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                <rect x="3.5" y="7.5" width="17" height="12" rx="2.5" />
+                <path d="M9 7.5V5.8A2.3 2.3 0 0 1 11.3 3.5h1.4A2.3 2.3 0 0 1 15 5.8v1.7M3.5 12.5h17" />
+              </svg>
+            </span>
+            <div class="info-copy">
+              <strong data-i18n="hoursTitle">Working hours</strong>
+              <p data-i18n="hoursBody">Weekdays 09:00–18:00 local time, as a handy reference for cross-time-zone communication.</p>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <footer class="page-foot">
+        <p data-i18n="footer">Time comes from the device clock; conversions use IANA time-zone data. City settings are saved on this device.</p>
+      </footer>
+
+      <span class="visually-hidden" id="app-announcer" role="status" aria-live="polite"></span>
+    </div>
+
+    <div class="float-widget" id="float-widget" hidden>
+      <div class="float-card" id="float-card">
+        <header class="float-head">
+          <div class="float-title">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+              <circle cx="12" cy="12" r="8.5" />
+              <path d="M12 7.2v5l3.2 1.9" />
+            </svg>
+            <h1 data-i18n="appTitle">World Clock</h1>
+          </div>
+          <div class="float-actions">
+            <button type="button" class="float-btn" id="float-expand-btn" aria-label="Expand to full view" data-i18n-aria-label="expandAria" data-i18n="expandButton">Expand</button>
+            <button type="button" class="float-btn" id="float-dock-btn" aria-label="Dock to side panel" data-i18n-aria-label="dockAria" data-i18n="dockShort">Dock</button>
+          </div>
+        </header>
+        <p class="float-error" id="float-error" role="alert" hidden></p>
+        <main class="float-main">
+          <ul class="float-list" id="float-list" aria-label="Current times around the world" data-i18n-aria-label="floatListLabel">
+            <li class="float-row float-row-status" id="float-loading" data-i18n="loading">Loading cities and time zones…</li>
+          </ul>
+        </main>
+      </div>
+    </div>
+
+    <dialog class="city-dialog" id="city-dialog" aria-labelledby="city-dialog-title">
+      <div class="dialog-head">
+        <div>
+          <h2 id="city-dialog-title" data-i18n="dialogTitle">Manage cities</h2>
+          <p class="dialog-sub" id="city-count">2 of 6 cities added</p>
+        </div>
+        <button type="button" class="icon-btn" id="city-dialog-close" aria-label="Close city manager" data-i18n-aria-label="closeDialog">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" focusable="false">
+            <path d="M6 6l12 12M18 6L6 18" />
+          </svg>
+        </button>
+      </div>
+      <div class="dialog-body">
+        <section aria-labelledby="selected-heading">
+          <div class="section-heading-row">
+            <h3 id="selected-heading" data-i18n="selectedHeading">Selected cities</h3>
+            <span class="section-hint" data-i18n="baselineHint">First city is the time-difference baseline</span>
+          </div>
+          <ul class="selected-list" id="selected-zones"></ul>
+        </section>
+        <section aria-labelledby="catalog-heading">
+          <h3 id="catalog-heading" data-i18n="addHeading">Add a city</h3>
+          <label class="visually-hidden" for="city-search" data-i18n="searchLabel">Search cities, countries or time zones</label>
+          <div class="search-field">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+              <circle cx="11" cy="11" r="6.5" />
+              <path d="m16 16 4 4" />
+            </svg>
+            <input id="city-search" type="search" placeholder="Search cities, countries or time zones" data-i18n-placeholder="searchPlaceholder" autocomplete="off" spellcheck="false" />
+          </div>
+          <p class="catalog-note" id="catalog-note" hidden></p>
+          <p class="search-empty" id="city-search-empty" data-i18n="noMatches" hidden>No matching cities available to add</p>
+          <ul class="catalog-list" id="city-catalog" aria-label="Available cities" data-i18n-aria-label="catalogLabel"></ul>
+        </section>
+      </div>
+    </dialog>
+
+    <template id="clock-card-template">
+      <article class="clock-card">
+        <header class="card-head">
+          <div class="city">
+            <span class="city-mark" data-slot="mark" aria-hidden="true"></span>
+            <div class="city-copy">
+              <h2></h2>
+              <p data-slot="en"></p>
+            </div>
+          </div>
+          <span class="phase-pill" data-slot="phase" data-period="day" data-work="false">
+            <svg class="phase-icon" data-icon="day" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2.8V5M12 19v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.8 12H5M19 12h2.2M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6" />
+            </svg>
+            <svg class="phase-icon" data-icon="evening" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+              <path d="M12 3.5v3M5.2 7.2l2.1 2.1M18.8 7.2l-2.1 2.1M3 18h18M6.5 21h11" />
+              <path d="M7.5 18a4.5 4.5 0 0 1 9 0" />
+            </svg>
+            <svg class="phase-icon" data-icon="night" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+              <path d="M20.5 14.6A8.6 8.6 0 0 1 9.4 3.5a8.6 8.6 0 1 0 11.1 11.1Z" />
+            </svg>
+            <span class="phase-text" data-slot="phaseText"></span>
+          </span>
+        </header>
+
+        <div class="time-block">
+          <div class="time-row">
+            <time class="clock-time" data-slot="time"></time>
+            <span class="meridiem" data-slot="meridiem" hidden></span>
+          </div>
+          <p class="date-line">
+            <span data-slot="date"></span>
+            <span class="date-sep" aria-hidden="true">·</span>
+            <span class="weekday" data-slot="weekday"></span>
+            <span class="day-tag" data-slot="dayTag" hidden></span>
+          </p>
+        </div>
+
+        <div class="day-bar" data-slot="dayBar" role="img" aria-label="Local time progress through the day">
+          <div class="day-bar-track" aria-hidden="true">
+            <span class="work-band" data-slot="workBand"></span>
+            <span class="now-marker" data-slot="marker"></span>
+          </div>
+          <div class="day-bar-ticks" aria-hidden="true">
+            <span>00:00</span>
+            <span>06:00</span>
+            <span>12:00</span>
+            <span>18:00</span>
+            <span>24:00</span>
+          </div>
+        </div>
+
+        <footer class="card-foot">
+          <span class="zone-badge" data-slot="zoneBadge"></span>
+          <span class="zone-relation" data-slot="relation"></span>
+        </footer>
+      </article>
+    </template>
+
+    <script>
+(function () {
+      'use strict';
+
+      var FORMAT_24 = '24';
+      var FORMAT_12 = '12';
+      var FLOATING_MAX_WIDTH = 620;
+      var FLOAT_WIDTH = 372;
+      var FLOAT_MIN_HEIGHT = 200;
+      var FLOAT_HEIGHT_BASE = 68;
+      var FLOAT_ROW_HEIGHT = 54;
+      var API_BOOTSTRAP = '/dashboard/api/bootstrap';
+      var API_PREFERENCES = '/dashboard/api/preferences';
+      var WEEKDAYS_ZH = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
+      var WEEKDAYS_EN = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+      var MONTHS_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+      var I18N = {
+        en: {
+          pageTitle: 'World Clock · Multi-time-zone',
+          appTitle: 'World Clock',
+          subtitle: 'Compare local times across cities, with automatic DST.',
+          toolbarLabel: 'Clock actions',
+          floatButton: 'Floating window',
+          dockButton: 'Dock to panel',
+          manageButton: 'Add city',
+          formatLabel: 'Time format',
+          format24: '24-hour',
+          format12: '12-hour',
+          loading: 'Loading cities and time zones…',
+          loadError: "Couldn't load cities and time zones. Please check and try again.",
+          retry: 'Try again',
+          gridLabel: 'Live clocks',
+          infoLabel: 'Time-zone notes',
+          dstTitle: 'Automatic daylight saving',
+          dstBody: 'Cities that observe DST update automatically when their clocks change.',
+          hoursTitle: 'Working hours',
+          hoursBody: 'Weekdays 09:00–18:00 local time, as a handy reference for cross-time-zone communication.',
+          footer: 'Time comes from the device clock; conversions use IANA time-zone data. City settings are saved on this device.',
+          expandButton: 'Expand',
+          expandAria: 'Expand to full view',
+          dockShort: 'Dock',
+          dockAria: 'Dock to side panel',
+          floatListLabel: 'Current times around the world',
+          dialogTitle: 'Manage cities',
+          closeDialog: 'Close city manager',
+          selectedHeading: 'Selected cities',
+          baselineHint: 'First city is the time-difference baseline',
+          addHeading: 'Add a city',
+          searchLabel: 'Search cities, countries or time zones',
+          searchPlaceholder: 'Search cities, countries or time zones',
+          catalogLabel: 'Available cities',
+          noMatches: 'No matching cities available to add',
+          noAvailable: 'No cities available to add',
+          cityLimitReached: 'City limit reached',
+          dialogCount: '{count} of {max} cities added',
+          limitReachedNote: 'Maximum of {max} cities reached. Remove one to add another.',
+          baselineChip: 'Baseline',
+          keepOne: 'Keep at least one city',
+          removeCity: 'Remove {city}',
+          addCityLabel: 'Add {city}',
+          addButton: 'Add',
+          baselineValue: 'Baseline',
+          periodDay: 'Day',
+          periodEvening: 'Evening',
+          periodNight: 'Night',
+          workHours: 'Work hours',
+          weekendRest: 'Weekend',
+          offHours: 'Off hours',
+          relationBehind: '{duration} behind {ref}',
+          relationAhead: '{duration} ahead of {ref}',
+          relationSame: 'Same time as {ref}',
+          tagYesterday: 'Yesterday vs {ref}',
+          tagTomorrow: 'Tomorrow vs {ref}',
+          tagApart: '{days} days apart from {ref}',
+          statusWork: 'currently within working hours',
+          statusWeekend: "it's the weekend",
+          statusOff: 'currently off hours',
+          windowWork: 'highlighted range is 09:00 to 18:00 on weekdays',
+          windowWeekend: 'no working hours highlighted on weekends',
+          dayBarAria: 'Local time {time}, {status}; {window}',
+          addedCity: 'Added {city}',
+          removedCity: 'Removed {city}',
+          format24Announce: 'Switched to 24-hour format',
+          format12Announce: 'Switched to 12-hour format',
+          floatSwitched: 'Switched to the floating window',
+          floatCancelled: 'Floating window cancelled',
+          floatLoadFailed: 'Load failed. Expand and try again.',
+          clockError: "Couldn't read the system clock or time-zone data. Please refresh and try again.",
+          saveError: "Couldn't save settings. Restored the last saved state; please try again.",
+          windowBusy: 'A window change is in progress. Please try again shortly.',
+          windowUnsupported: "This window action isn't available in the current environment.",
+          windowFailed: "The window action didn't complete. Please try again."
+        },
+        zh: {
+          pageTitle: '世界时钟 · 多时区实时对照',
+          appTitle: '世界时钟',
+          subtitle: '自定义城市与时区，实时对照各地时间，自动适配夏令时。',
+          toolbarLabel: '时钟操作',
+          floatButton: '悬浮小窗',
+          dockButton: '收回面板',
+          manageButton: '添加城市',
+          formatLabel: '时间格式',
+          format24: '24 小时',
+          format12: '12 小时',
+          loading: '正在加载城市与时区…',
+          loadError: '无法加载城市与时区设置，请检查后重试。',
+          retry: '重试',
+          gridLabel: '各地实时时钟',
+          infoLabel: '时区说明',
+          dstTitle: '夏令时自动适配',
+          dstBody: '有夏令时的城市会在切换时自动更新，无需手动调整。',
+          hoursTitle: '工作时段标注',
+          hoursBody: '按所在地当地时间周一至周五 09:00–18:00 计算，仅作跨时区沟通参考。',
+          footer: '时间取自设备系统时钟，时区换算基于 IANA 时区数据；城市设置保存在本机。',
+          expandButton: '展开',
+          expandAria: '展开为完整视图',
+          dockShort: '收回',
+          dockAria: '收回主界面',
+          floatListLabel: '各地当前时间',
+          dialogTitle: '管理城市',
+          closeDialog: '关闭管理城市',
+          selectedHeading: '已添加城市',
+          baselineHint: '第一个城市为时差基准',
+          addHeading: '添加城市',
+          searchLabel: '搜索城市、国家或时区',
+          searchPlaceholder: '搜索城市、国家或时区',
+          catalogLabel: '可添加城市',
+          noMatches: '没有可添加的匹配城市',
+          noAvailable: '暂无可添加的城市',
+          cityLimitReached: '已达到城市数量上限',
+          dialogCount: '已添加 {count} / {max} 个城市',
+          limitReachedNote: '已达到 {max} 个城市上限，移除一个后可继续添加。',
+          baselineChip: '基准',
+          keepOne: '至少保留一个城市',
+          removeCity: '移除 {city}',
+          addCityLabel: '添加 {city}',
+          addButton: '添加',
+          baselineValue: '基准城市',
+          periodDay: '日间',
+          periodEvening: '晚间',
+          periodNight: '夜间',
+          workHours: '工作时段',
+          weekendRest: '周末休息',
+          offHours: '非工作时段',
+          relationBehind: '比{ref}晚 {duration}',
+          relationAhead: '比{ref}早 {duration}',
+          relationSame: '与{ref}同时',
+          tagYesterday: '相对{ref}：昨天',
+          tagTomorrow: '相对{ref}：明天',
+          tagApart: '相对{ref}：日期相差 {days} 天',
+          statusWork: '当前处于工作时段',
+          statusWeekend: '当前为周末',
+          statusOff: '当前处于非工作时段',
+          windowWork: '高亮区间为 09:00 至 18:00 工作时段',
+          windowWeekend: '周末不标注工作时段',
+          dayBarAria: '当地时间 {time}，{status}；{window}',
+          addedCity: '已添加 {city}',
+          removedCity: '已移除 {city}',
+          format24Announce: '已切换为 24 小时制',
+          format12Announce: '已切换为 12 小时制',
+          floatSwitched: '已切换到悬浮小窗',
+          floatCancelled: '已取消悬浮小窗',
+          floatLoadFailed: '加载失败，请展开后重试。',
+          clockError: '暂时无法读取系统时钟或时区数据，请刷新页面后重试。',
+          saveError: '保存设置失败，已恢复到上次保存的状态，请稍后重试。',
+          windowBusy: '窗口正在切换，请稍候再试。',
+          windowUnsupported: '当前环境不支持这个窗口操作。',
+          windowFailed: '窗口操作未完成，请稍后重试。'
+        }
+      };
+
+      var currentLang = 'en';
+      var languageApplied = false;
+      var hostThemeBound = false;
+      var dom = {};
+      var catalog = [];
+      var catalogById = new Map();
+      var maxZones = 6;
+      var prefs = { zones: [], format: FORMAT_24 };
+      var confirmedPrefs = null;
+      var loaded = false;
+      var loadState = 'loading';
+      var cards = [];
+      var floatRows = [];
+      var format = FORMAT_24;
+      var timerId = null;
+      var hasFailed = false;
+      var saveChain = Promise.resolve();
+      var saveSeq = 0;
+      var loadAttempt = 0;
+      var handle = null;
+      var windowState = { mode: 'inline' };
+      var surface = 'regular';
+      var windowSub = null;
+      var lastFloatHeightKey = '';
+      var errorSource = null;
+      var currentErrorKey = null;
+      var dragState = null;
+      var formatterCache = new Map();
+      var standardOffsetCache = {};
+
+      function pad2(value) {
+        return value < 10 ? '0' + value : String(value);
+      }
+
+      function setText(element, value) {
+        if (element && element.textContent !== value) element.textContent = value;
+      }
+
+      function setAttr(element, name, value) {
+        if (element && element.getAttribute(name) !== value) element.setAttribute(name, value);
+      }
+
+      function setHidden(element, hidden) {
+        if (element && element.hidden !== hidden) element.hidden = hidden;
+      }
+
+      function clonePrefs(value) {
+        return { zones: value.zones.slice(), format: value.format };
+      }
+
+      function createSpan(className, text) {
+        var span = document.createElement('span');
+        span.className = className;
+        if (text !== undefined) span.textContent = text;
+        return span;
+      }
+
+      function t(key, vars) {
+        var table = I18N[currentLang] || I18N.en;
+        var template = Object.prototype.hasOwnProperty.call(table, key) ? table[key] : (Object.prototype.hasOwnProperty.call(I18N.en, key) ? I18N.en[key] : key);
+        if (!vars) return template;
+        return template.replace(/\{(\w+)\}/g, function (match, name) {
+          return Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : match;
+        });
+      }
+
+      function normalizeHostLanguage(language) {
+        return String(language || '').toLowerCase().indexOf('zh') === 0 ? 'zh' : 'en';
+      }
+
+      function getCityName(zone) {
+        return currentLang === 'zh' ? zone.city : (zone.enCity || zone.en);
+      }
+
+      function getCitySubtitle(zone) {
+        return currentLang === 'zh' ? zone.en : (zone.enCountry || '');
+      }
+
+      function getCityMark(zone) {
+        if (currentLang === 'zh') return zone.mark;
+        var base = String(zone.enCity || zone.en || '').replace(/[^A-Za-z0-9]/g, '');
+        return base ? base.charAt(0).toUpperCase() : zone.mark;
+      }
+
+      // ---------- Time zone math ----------
+
+      function getFormatter(timeZone) {
+        var formatter = formatterCache.get(timeZone);
+        if (!formatter) {
+          formatter = new Intl.DateTimeFormat('en-US', {
+            timeZone: timeZone,
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+            hourCycle: 'h23'
+          });
+          formatterCache.set(timeZone, formatter);
+        }
+        return formatter;
+      }
+
+      function getZoneSnapshot(instantMs, timeZone) {
+        var parts = getFormatter(timeZone).formatToParts(new Date(instantMs));
+        var values = { year: 0, month: 0, day: 0, hour: 0, minute: 0, second: 0 };
+        for (var i = 0; i < parts.length; i += 1) {
+          var part = parts[i];
+          if (Object.prototype.hasOwnProperty.call(values, part.type)) {
+            values[part.type] = parseInt(part.value, 10);
+          }
+        }
+        var hour = values.hour === 24 ? 0 : values.hour;
+        var wholeSecondMs = instantMs - (instantMs % 1000);
+        var wallAsUtcMs = Date.UTC(values.year, values.month - 1, values.day, hour, values.minute, values.second);
+        var offsetMin = Math.round((wallAsUtcMs - wholeSecondMs) / 60000);
+        if (!isFinite(offsetMin)) throw new Error('invalid_zone_offset');
+        var weekday = new Date(Date.UTC(values.year, values.month - 1, values.day)).getUTCDay();
+        return {
+          year: values.year,
+          month: values.month,
+          day: values.day,
+          hour: hour,
+          minute: values.minute,
+          second: values.second,
+          weekday: weekday,
+          dateKey: values.year + '-' + pad2(values.month) + '-' + pad2(values.day),
+          offsetMin: offsetMin,
+          offsetText: formatOffset(offsetMin),
+          isoOffset: isoOffset(offsetMin)
+        };
+      }
+
+      function formatOffset(offsetMin) {
+        var sign = offsetMin >= 0 ? '+' : '-';
+        var abs = Math.abs(offsetMin);
+        var hours = Math.floor(abs / 60);
+        var mins = abs % 60;
+        return 'UTC' + sign + hours + (mins ? ':' + pad2(mins) : '');
+      }
+
+      function isoOffset(offsetMin) {
+        var sign = offsetMin >= 0 ? '+' : '-';
+        var abs = Math.abs(offsetMin);
+        return sign + pad2(Math.floor(abs / 60)) + ':' + pad2(abs % 60);
+      }
+
+      function isoDateTime(snap) {
+        return snap.dateKey + 'T' + pad2(snap.hour) + ':' + pad2(snap.minute) + ':' + pad2(snap.second) + snap.isoOffset;
+      }
+
+      function getStandardOffset(timeZone, year) {
+        var cacheKey = timeZone + ':' + year;
+        if (Object.prototype.hasOwnProperty.call(standardOffsetCache, cacheKey)) return standardOffsetCache[cacheKey];
+        var january = getZoneSnapshot(Date.UTC(year, 0, 15, 12, 0, 0), timeZone).offsetMin;
+        var july = getZoneSnapshot(Date.UTC(year, 6, 15, 12, 0, 0), timeZone).offsetMin;
+        var standard = Math.min(january, july);
+        standardOffsetCache[cacheKey] = standard;
+        return standard;
+      }
+
+      function formatDuration(minutes) {
+        var abs = Math.abs(minutes);
+        var hours = Math.floor(abs / 60);
+        var mins = abs % 60;
+        if (currentLang === 'zh') {
+          if (hours === 0) return mins + ' 分钟';
+          if (mins === 0) return hours + ' 小时';
+          return hours + ' 小时 ' + mins + ' 分钟';
+        }
+        if (hours === 0) return mins + (mins === 1 ? ' minute' : ' minutes');
+        var hourText = hours + (hours === 1 ? ' hour' : ' hours');
+        if (mins === 0) return hourText;
+        return hourText + ' ' + mins + (mins === 1 ? ' minute' : ' minutes');
+      }
+
+      function calendarDayNumber(snap) {
+        return Math.round(Date.UTC(snap.year, snap.month - 1, snap.day) / 86400000);
+      }
+
+      function getDateText(snap) {
+        if (currentLang === 'zh') return snap.year + '年' + snap.month + '月' + snap.day + '日';
+        return MONTHS_EN[snap.month - 1] + ' ' + snap.day + ', ' + snap.year;
+      }
+
+      function getWeekdayText(snap) {
+        return (currentLang === 'zh' ? WEEKDAYS_ZH : WEEKDAYS_EN)[snap.weekday];
+      }
+
+      function getPeriodKey(hour) {
+        if (hour >= 6 && hour < 18) return 'day';
+        if (hour >= 18 && hour < 22) return 'evening';
+        return 'night';
+      }
+
+      function getPeriodLabel(key) {
+        return t(key === 'day' ? 'periodDay' : (key === 'evening' ? 'periodEvening' : 'periodNight'));
+      }
+
+      function getWorkState(snap) {
+        var isWeekday = snap.weekday >= 1 && snap.weekday <= 5;
+        var isWorkTime = isWeekday && snap.hour >= 9 && snap.hour < 18;
+        if (isWorkTime) return { key: 'work', isWorkTime: true, isWeekend: false, isWeekday: true };
+        if (!isWeekday) return { key: 'weekend', isWorkTime: false, isWeekend: true, isWeekday: false };
+        return { key: 'off', isWorkTime: false, isWeekend: false, isWeekday: true };
+      }
+
+      function getWorkLabel(work) {
+        return t(work.key === 'work' ? 'workHours' : (work.key === 'weekend' ? 'weekendRest' : 'offHours'));
+      }
+
+      function formatClock(snap, fmt) {
+        if (fmt === FORMAT_12) {
+          var hour12 = snap.hour % 12;
+          if (hour12 === 0) hour12 = 12;
+          var meridiem;
+          if (currentLang === 'zh') meridiem = snap.hour < 12 ? '上午' : '下午';
+          else meridiem = snap.hour < 12 ? 'AM' : 'PM';
+          return {
+            time: hour12 + ':' + pad2(snap.minute) + ':' + pad2(snap.second),
+            meridiem: meridiem
+          };
+        }
+        return {
+          time: pad2(snap.hour) + ':' + pad2(snap.minute) + ':' + pad2(snap.second),
+          meridiem: ''
+        };
+      }
+
+      function formatZoneBadge(zone, snap) {
+        if (zone.timeZone === 'America/New_York') {
+          var isDaylight = snap.offsetMin > getStandardOffset(zone.timeZone, snap.year);
+          return (isDaylight ? 'EDT' : 'EST') + ' · ' + snap.offsetText;
+        }
+        return snap.offsetText;
+      }
+
+      function formatRelation(snap, refSnap, refZone) {
+        var diffMin = refSnap.offsetMin - snap.offsetMin;
+        var refName = getCityName(refZone);
+        if (diffMin > 0) return t('relationBehind', { duration: formatDuration(diffMin), ref: refName });
+        if (diffMin < 0) return t('relationAhead', { duration: formatDuration(-diffMin), ref: refName });
+        return t('relationSame', { ref: refName });
+      }
+
+      function getDayTagText(snap, refSnap, refZone) {
+        var delta = calendarDayNumber(snap) - calendarDayNumber(refSnap);
+        if (delta === 0) return '';
+        var refName = getCityName(refZone);
+        if (delta === -1) return t('tagYesterday', { ref: refName });
+        if (delta === 1) return t('tagTomorrow', { ref: refName });
+        return t('tagApart', { days: Math.abs(delta), ref: refName });
+      }
+
+      // ---------- Validation ----------
+
+      function validateCatalog(input) {
+        if (!Array.isArray(input) || input.length === 0) return null;
+        var list = [];
+        var seen = new Set();
+        for (var i = 0; i < input.length; i += 1) {
+          var item = input[i];
+          if (!item || typeof item !== 'object') return null;
+          if (typeof item.id !== 'string' || !item.id || seen.has(item.id)) return null;
+          if (typeof item.city !== 'string' || !item.city) return null;
+          if (typeof item.en !== 'string' || typeof item.timeZone !== 'string' || !item.timeZone || typeof item.mark !== 'string') return null;
+          var comma = item.en.indexOf(', ');
+          var enCity = comma === -1 ? item.en : item.en.slice(0, comma);
+          var enCountry = comma === -1 ? '' : item.en.slice(comma + 2);
+          seen.add(item.id);
+          list.push({
+            id: item.id,
+            city: item.city,
+            en: item.en,
+            timeZone: item.timeZone,
+            mark: item.mark,
+            enCity: enCity,
+            enCountry: enCountry
+          });
+        }
+        return list;
+      }
+
+      function validatePreferencesWith(input, map, limit) {
+        if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
+        if (!Array.isArray(input.zones) || input.zones.length < 1 || input.zones.length > limit) return null;
+        var zones = [];
+        var seen = new Set();
+        for (var i = 0; i < input.zones.length; i += 1) {
+          var id = input.zones[i];
+          if (typeof id !== 'string' || !map.has(id) || seen.has(id)) return null;
+          seen.add(id);
+          zones.push(id);
+        }
+        if (input.format !== FORMAT_24 && input.format !== FORMAT_12) return null;
+        return { zones: zones, format: input.format };
+      }
+
+      function validatePreferences(input) {
+        return validatePreferencesWith(input, catalogById, maxZones);
+      }
+
+      function validateBootstrap(data) {
+        if (!data || typeof data !== 'object') return null;
+        var nextCatalog = validateCatalog(data.catalog);
+        if (!nextCatalog) return null;
+        if (typeof data.maxZones !== 'number' || !isFinite(data.maxZones) || data.maxZones < 1 || data.maxZones > 12) return null;
+        var nextMax = Math.floor(data.maxZones);
+        var nextMap = new Map();
+        for (var i = 0; i < nextCatalog.length; i += 1) nextMap.set(nextCatalog[i].id, nextCatalog[i]);
+        var nextPrefs = validatePreferencesWith(data.preferences, nextMap, nextMax);
+        if (!nextPrefs) return null;
+        return { catalog: nextCatalog, catalogById: nextMap, maxZones: nextMax, preferences: nextPrefs };
+      }
+
+      // ---------- Localized static text ----------
+
+      function applyStaticTranslations() {
+        var nodes = document.querySelectorAll('[data-i18n]');
+        for (var i = 0; i < nodes.length; i += 1) setText(nodes[i], t(nodes[i].getAttribute('data-i18n')));
+        var placeholders = document.querySelectorAll('[data-i18n-placeholder]');
+        for (var j = 0; j < placeholders.length; j += 1) setAttr(placeholders[j], 'placeholder', t(placeholders[j].getAttribute('data-i18n-placeholder')));
+        var arias = document.querySelectorAll('[data-i18n-aria-label]');
+        for (var k = 0; k < arias.length; k += 1) setAttr(arias[k], 'aria-label', t(arias[k].getAttribute('data-i18n-aria-label')));
+        document.title = t('pageTitle');
+      }
+
+      function applyLanguage(next) {
+        var normalized = next === 'zh' ? 'zh' : 'en';
+        var changed = normalized !== currentLang || !languageApplied;
+        currentLang = normalized;
+        languageApplied = true;
+        document.documentElement.setAttribute('lang', currentLang === 'zh' ? 'zh-CN' : 'en');
+        applyStaticTranslations();
+        if (dom.floatLoading) {
+          if (loadState === 'loading') setText(dom.floatLoading, t('loading'));
+          else if (loadState === 'error') setText(dom.floatLoading, t('floatLoadFailed'));
+        }
+        if (errorSource && currentErrorKey) {
+          var message = t(currentErrorKey);
+          setText(dom.appError, message);
+          setText(dom.floatError, message);
+        }
+        if (!changed) return;
+        if (loaded) {
+          renderAll();
+          if (dom.dialog && dom.dialog.open) renderDialog();
+        }
+      }
+
+      // ---------- DOM refs ----------
+
+      function cacheDom() {
+        dom = {
+          page: document.getElementById('page'),
+          grid: document.getElementById('clock-grid'),
+          cardTemplate: document.getElementById('clock-card-template'),
+          loadingState: document.getElementById('loading-state'),
+          loadError: document.getElementById('load-error'),
+          loadErrorText: document.getElementById('load-error-text'),
+          retryLoadBtn: document.getElementById('retry-load-btn'),
+          appError: document.getElementById('app-error'),
+          floatError: document.getElementById('float-error'),
+          announcer: document.getElementById('app-announcer'),
+          formatLabel: document.getElementById('format-label'),
+          floatBtn: document.getElementById('float-btn'),
+          dockBtn: document.getElementById('dock-btn'),
+          manageBtn: document.getElementById('manage-btn'),
+          formatButtons: Array.prototype.slice.call(document.querySelectorAll('.seg-btn')),
+          dialog: document.getElementById('city-dialog'),
+          dialogClose: document.getElementById('city-dialog-close'),
+          cityCount: document.getElementById('city-count'),
+          selectedList: document.getElementById('selected-zones'),
+          catalogList: document.getElementById('city-catalog'),
+          catalogNote: document.getElementById('catalog-note'),
+          searchInput: document.getElementById('city-search'),
+          searchEmpty: document.getElementById('city-search-empty'),
+          floatWidget: document.getElementById('float-widget'),
+          floatCard: document.getElementById('float-card'),
+          floatList: document.getElementById('float-list'),
+          floatLoading: document.getElementById('float-loading'),
+          floatExpandBtn: document.getElementById('float-expand-btn'),
+          floatDockBtn: document.getElementById('float-dock-btn'),
+          titleGroup: document.querySelector('.title-group')
+        };
+      }
+
+      function showErrorKey(key, source) {
+        currentErrorKey = key;
+        errorSource = source || 'app';
+        var message = t(key);
+        setText(dom.appError, message);
+        setHidden(dom.appError, false);
+        setText(dom.floatError, message);
+        setHidden(dom.floatError, false);
+      }
+
+      function clearError(source) {
+        if (source && errorSource && errorSource !== source) return;
+        errorSource = null;
+        currentErrorKey = null;
+        setHidden(dom.appError, true);
+        setHidden(dom.floatError, true);
+      }
+
+      function setLoadState(state) {
+        loadState = state;
+        var loading = state === 'loading';
+        var failed = state === 'error';
+        var ready = state === 'ready';
+        setHidden(dom.loadingState, !loading);
+        setHidden(dom.loadError, !failed);
+        setHidden(dom.grid, !ready);
+        if (dom.manageBtn) dom.manageBtn.disabled = !ready;
+        if (dom.floatBtn) dom.floatBtn.disabled = !ready;
+        if (dom.dockBtn) dom.dockBtn.disabled = !ready;
+        if (dom.floatLoading) {
+          if (loading) {
+            setText(dom.floatLoading, t('loading'));
+            setHidden(dom.floatLoading, false);
+          } else if (failed) {
+            setText(dom.floatLoading, t('floatLoadFailed'));
+            setHidden(dom.floatLoading, false);
+          } else {
+            setHidden(dom.floatLoading, true);
+          }
+        }
+      }
+
+      function syncFormatUi() {
+        setAttr(dom.grid, 'data-format', format);
+        for (var i = 0; i < dom.formatButtons.length; i += 1) {
+          var button = dom.formatButtons[i];
+          setAttr(button, 'aria-pressed', button.getAttribute('data-format') === format ? 'true' : 'false');
+        }
+      }
+
+      // ---------- Rendering ----------
+
+      function collectCardRefs(root) {
+        function slot(name) {
+          return root.querySelector('[data-slot="' + name + '"]');
+        }
+        return {
+          time: slot('time'),
+          meridiem: slot('meridiem'),
+          date: slot('date'),
+          weekday: slot('weekday'),
+          dayTag: slot('dayTag'),
+          phase: slot('phase'),
+          phaseText: slot('phaseText'),
+          dayBar: slot('dayBar'),
+          workBand: slot('workBand'),
+          marker: slot('marker'),
+          zoneBadge: slot('zoneBadge'),
+          relation: slot('relation')
+        };
+      }
+
+      function rebuildCards() {
+        dom.grid.textContent = '';
+        cards = [];
+        for (var i = 0; i < prefs.zones.length; i += 1) {
+          var zone = catalogById.get(prefs.zones[i]);
+          if (!zone) continue;
+          var fragment = dom.cardTemplate.content.cloneNode(true);
+          var root = fragment.querySelector('.clock-card');
+          var heading = root.querySelector('.city-copy h2');
+          heading.id = 'city-title-' + zone.id;
+          heading.textContent = getCityName(zone);
+          root.setAttribute('aria-labelledby', heading.id);
+          root.setAttribute('data-zone-id', zone.id);
+          root.querySelector('[data-slot="mark"]').textContent = getCityMark(zone);
+          root.querySelector('[data-slot="en"]').textContent = getCitySubtitle(zone);
+          dom.grid.appendChild(fragment);
+          cards.push({ zone: zone, refs: collectCardRefs(root) });
+        }
+        dom.grid.setAttribute('data-count', String(cards.length));
+      }
+
+      function renderFloatList() {
+        dom.floatList.textContent = '';
+        floatRows = [];
+        for (var i = 0; i < prefs.zones.length; i += 1) {
+          var zone = catalogById.get(prefs.zones[i]);
+          if (!zone) continue;
+          var li = document.createElement('li');
+          li.className = 'float-row';
+
+          var cityBox = document.createElement('div');
+          cityBox.className = 'float-city';
+          var cityLine = createSpan('float-city-line');
+          var mark = createSpan('float-mark', getCityMark(zone));
+          mark.setAttribute('aria-hidden', 'true');
+          cityLine.appendChild(mark);
+          cityLine.appendChild(createSpan('float-city-name', getCityName(zone)));
+          var phase = createSpan('float-phase');
+          phase.setAttribute('data-work', 'false');
+          var dot = createSpan('float-phase-dot');
+          dot.setAttribute('aria-hidden', 'true');
+          var phaseText = createSpan('float-phase-text');
+          phase.appendChild(dot);
+          phase.appendChild(phaseText);
+          cityBox.appendChild(cityLine);
+          cityBox.appendChild(phase);
+
+          var timeBox = document.createElement('div');
+          timeBox.className = 'float-time-wrap';
+          var timeLine = createSpan('float-time-line');
+          var time = document.createElement('time');
+          time.className = 'float-time';
+          var meridiem = createSpan('float-meridiem');
+          meridiem.hidden = true;
+          timeLine.appendChild(time);
+          timeLine.appendChild(meridiem);
+          var meta = createSpan('float-meta');
+          timeBox.appendChild(timeLine);
+          timeBox.appendChild(meta);
+
+          li.appendChild(cityBox);
+          li.appendChild(timeBox);
+          dom.floatList.appendChild(li);
+          floatRows.push({
+            zone: zone,
+            time: time,
+            meridiem: meridiem,
+            phase: phase,
+            phaseText: phaseText,
+            meta: meta
+          });
+        }
+        lastFloatHeightKey = '';
+      }
+
+      function renderCard(card, snap, refSnap, refZone, isRef) {
+        var refs = card.refs;
+        var clock = formatClock(snap, format);
+        setText(refs.time, clock.time);
+        setAttr(refs.time, 'datetime', isoDateTime(snap));
+        setHidden(refs.meridiem, !clock.meridiem);
+        if (clock.meridiem) setText(refs.meridiem, clock.meridiem);
+
+        setText(refs.date, getDateText(snap));
+        setText(refs.weekday, getWeekdayText(snap));
+
+        var dayTagText = isRef ? '' : getDayTagText(snap, refSnap, refZone);
+        setHidden(refs.dayTag, !dayTagText);
+        if (dayTagText) setText(refs.dayTag, dayTagText);
+
+        var periodKey = getPeriodKey(snap.hour);
+        var work = getWorkState(snap);
+        setAttr(refs.phase, 'data-period', periodKey);
+        setAttr(refs.phase, 'data-work', work.isWorkTime ? 'true' : 'false');
+        setText(refs.phaseText, getPeriodLabel(periodKey) + ' · ' + getWorkLabel(work));
+
+        setHidden(refs.workBand, !work.isWeekday);
+        var progress = ((snap.hour * 3600 + snap.minute * 60 + snap.second) / 86400) * 100;
+        refs.marker.style.left = progress.toFixed(3) + '%';
+
+        var statusText = t(work.isWorkTime ? 'statusWork' : (work.isWeekend ? 'statusWeekend' : 'statusOff'));
+        var windowText = t(work.isWeekday ? 'windowWork' : 'windowWeekend');
+        setAttr(refs.dayBar, 'aria-label', t('dayBarAria', { time: pad2(snap.hour) + ':' + pad2(snap.minute), status: statusText, window: windowText }));
+
+        setText(refs.zoneBadge, formatZoneBadge(card.zone, snap));
+        setAttr(refs.zoneBadge, 'title', card.zone.timeZone);
+        setText(refs.relation, isRef ? t('baselineValue') : formatRelation(snap, refSnap, refZone));
+      }
+
+      function renderFloatRow(row, snap, refSnap, refZone, isRef) {
+        var clock = formatClock(snap, format);
+        setText(row.time, clock.time);
+        setAttr(row.time, 'datetime', isoDateTime(snap));
+        setHidden(row.meridiem, !clock.meridiem);
+        if (clock.meridiem) setText(row.meridiem, clock.meridiem);
+
+        var periodKey = getPeriodKey(snap.hour);
+        var work = getWorkState(snap);
+        setAttr(row.phase, 'data-work', work.isWorkTime ? 'true' : 'false');
+        setText(row.phaseText, getPeriodLabel(periodKey) + ' · ' + getWorkLabel(work));
+
+        var metaText = formatZoneBadge(row.zone, snap) + ' · ' + (isRef ? t('baselineValue') : formatRelation(snap, refSnap, refZone));
+        setText(row.meta, metaText);
+        setAttr(row.meta, 'title', metaText);
+      }
+
+      function renderNow() {
+        if (!loaded) return;
+        var now = Date.now();
+        var refZone = catalogById.get(prefs.zones[0]);
+        if (!refZone) throw new Error('missing_reference_zone');
+        var snapshotCache = {};
+        function snapFor(zone) {
+          if (!snapshotCache[zone.id]) snapshotCache[zone.id] = getZoneSnapshot(now, zone.timeZone);
+          return snapshotCache[zone.id];
+        }
+        var refSnap = snapFor(refZone);
+        for (var i = 0; i < cards.length; i += 1) {
+          var card = cards[i];
+          renderCard(card, snapFor(card.zone), refSnap, refZone, card.zone.id === refZone.id);
+        }
+        for (var j = 0; j < floatRows.length; j += 1) {
+          var row = floatRows[j];
+          renderFloatRow(row, snapFor(row.zone), refSnap, refZone, row.zone.id === refZone.id);
+        }
+      }
+
+      function handleClockFailure() {
+        hasFailed = true;
+        if (timerId !== null) {
+          clearTimeout(timerId);
+          timerId = null;
+        }
+        showErrorKey('clockError', 'clock');
+      }
+
+      function safeRender() {
+        if (hasFailed || !loaded) return false;
+        try {
+          renderNow();
+          return true;
+        } catch (error) {
+          handleClockFailure();
+          return false;
+        }
+      }
+
+      function scheduleNextTick() {
+        if (timerId !== null) clearTimeout(timerId);
+        var delay = 1000 - (Date.now() % 1000) + 12;
+        timerId = setTimeout(tick, delay);
+      }
+
+      function tick() {
+        timerId = null;
+        if (hasFailed || !loaded) return;
+        if (!safeRender()) return;
+        scheduleNextTick();
+      }
+
+      function renderAll() {
+        rebuildCards();
+        renderFloatList();
+        syncFormatUi();
+        if (!hasFailed) safeRender();
+        if (surface === 'floating') adjustFloatWindowHeight();
+      }
+
+      // ---------- Preferences ----------
+
+      function persistPreferences() {
+        if (!loaded) return;
+        var snapshot = clonePrefs(prefs);
+        saveSeq += 1;
+        var seq = saveSeq;
+        saveChain = saveChain.then(function () {
+          return fetch(API_PREFERENCES, {
+            method: 'PUT',
+            headers: { 'content-type': 'application/json', accept: 'application/json' },
+            body: JSON.stringify(snapshot),
+            cache: 'no-store'
+          }).then(function (response) {
+            if (!response.ok) throw new Error('save_failed');
+            return response.json();
+          }).then(function (saved) {
+            var normalized = validatePreferences(saved);
+            if (!normalized) throw new Error('invalid_saved_preferences');
+            confirmedPrefs = clonePrefs(normalized);
+            if (seq === saveSeq) clearError('save');
+          }).catch(function () {
+            if (seq !== saveSeq || !confirmedPrefs) return;
+            prefs = clonePrefs(confirmedPrefs);
+            format = prefs.format;
+            renderAll();
+            if (dom.dialog.open) renderDialog();
+            showErrorKey('saveError', 'save');
+          });
+        });
+      }
+
+      function changeFormat(next, announce) {
+        var normalized = next === FORMAT_12 ? FORMAT_12 : FORMAT_24;
+        if (normalized === format || !loaded) return;
+        format = normalized;
+        prefs = { zones: prefs.zones.slice(), format: format };
+        syncFormatUi();
+        if (!hasFailed) safeRender();
+        if (announce) setText(dom.announcer, t(format === FORMAT_12 ? 'format12Announce' : 'format24Announce'));
+        persistPreferences();
+      }
+
+      function applyPreferencesChange(nextPrefs, announcement) {
+        prefs = nextPrefs;
+        format = prefs.format;
+        rebuildCards();
+        renderFloatList();
+        syncFormatUi();
+        if (!hasFailed) safeRender();
+        if (surface === 'floating') adjustFloatWindowHeight();
+        if (dom.dialog.open) renderDialog();
+        if (announcement) setText(dom.announcer, announcement);
+        persistPreferences();
+      }
+
+      function addZone(zoneId) {
+        if (!loaded || prefs.zones.indexOf(zoneId) !== -1 || prefs.zones.length >= maxZones) return;
+        var zone = catalogById.get(zoneId);
+        if (!zone) return;
+        applyPreferencesChange({ zones: prefs.zones.concat([zoneId]), format: prefs.format }, t('addedCity', { city: getCityName(zone) }));
+        if (dom.dialog.open) dom.searchInput.focus();
+      }
+
+      function removeZone(zoneId) {
+        if (!loaded || prefs.zones.length <= 1) return;
+        var zone = catalogById.get(zoneId);
+        if (!zone || prefs.zones.indexOf(zoneId) === -1) return;
+        var nextZones = prefs.zones.filter(function (id) {
+          return id !== zoneId;
+        });
+        applyPreferencesChange({ zones: nextZones, format: prefs.format }, t('removedCity', { city: getCityName(zone) }));
+        if (dom.dialog.open) dom.searchInput.focus();
+      }
+
+      // ---------- City dialog ----------
+
+      function offsetLabelFor(timeZone) {
+        try {
+          return getZoneSnapshot(Date.now(), timeZone).offsetText;
+        } catch (error) {
+          return '';
+        }
+      }
+
+      function matchesQuery(entry, query) {
+        if (!query) return true;
+        var haystack = (entry.city + ' ' + entry.en + ' ' + (entry.enCity || '') + ' ' + (entry.enCountry || '') + ' ' + entry.id + ' ' + entry.timeZone + ' ' + entry.mark).toLowerCase();
+        var terms = query.split(/\s+/);
+        for (var i = 0; i < terms.length; i += 1) {
+          if (terms[i] && haystack.indexOf(terms[i]) === -1) return false;
+        }
+        return true;
+      }
+
+      function renderDialog() {
+        if (!dom.dialog) return;
+        setText(dom.cityCount, t('dialogCount', { count: prefs.zones.length, max: maxZones }));
+
+        dom.selectedList.textContent = '';
+        for (var i = 0; i < prefs.zones.length; i += 1) {
+          var zone = catalogById.get(prefs.zones[i]);
+          if (!zone) continue;
+          var zoneName = getCityName(zone);
+          var chip = document.createElement('li');
+          chip.className = 'selected-chip';
+          var mark = createSpan('selected-mark', getCityMark(zone));
+          mark.setAttribute('aria-hidden', 'true');
+          chip.appendChild(mark);
+          chip.appendChild(createSpan('selected-name', zoneName));
+          if (i === 0) chip.appendChild(createSpan('selected-ref', t('baselineChip')));
+
+          var removeBtn = document.createElement('button');
+          removeBtn.type = 'button';
+          removeBtn.className = 'chip-remove';
+          removeBtn.setAttribute('data-action', 'remove');
+          removeBtn.setAttribute('data-zone-id', zone.id);
+          removeBtn.setAttribute('aria-label', t('removeCity', { city: zoneName }));
+          var canRemove = prefs.zones.length > 1;
+          removeBtn.disabled = !canRemove;
+          if (!canRemove) removeBtn.title = t('keepOne');
+          removeBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+          chip.appendChild(removeBtn);
+          dom.selectedList.appendChild(chip);
+        }
+
+        var query = (dom.searchInput.value || '').trim().toLowerCase();
+        var atLimit = prefs.zones.length >= maxZones;
+        setHidden(dom.catalogNote, !atLimit);
+        if (atLimit) setText(dom.catalogNote, t('limitReachedNote', { max: maxZones }));
+
+        var available = [];
+        for (var j = 0; j < catalog.length; j += 1) {
+          var entry = catalog[j];
+          if (prefs.zones.indexOf(entry.id) !== -1) continue;
+          if (!matchesQuery(entry, query)) continue;
+          available.push(entry);
+        }
+
+        dom.catalogList.textContent = '';
+        for (var k = 0; k < available.length; k += 1) {
+          var item = available[k];
+          var itemName = getCityName(item);
+          var row = document.createElement('li');
+          row.className = 'catalog-row';
+          var cmark = createSpan('catalog-mark', getCityMark(item));
+          cmark.setAttribute('aria-hidden', 'true');
+          var copy = document.createElement('div');
+          copy.className = 'catalog-copy';
+          copy.appendChild(createSpan('catalog-name', itemName));
+          var offset = offsetLabelFor(item.timeZone);
+          var base = currentLang === 'zh' ? item.en : item.timeZone;
+          copy.appendChild(createSpan('catalog-sub', base + (offset ? ' · ' + offset : '')));
+          var addBtn = document.createElement('button');
+          addBtn.type = 'button';
+          addBtn.className = 'catalog-add';
+          addBtn.setAttribute('data-action', 'add');
+          addBtn.setAttribute('data-zone-id', item.id);
+          addBtn.setAttribute('aria-label', t('addCityLabel', { city: itemName }));
+          addBtn.disabled = atLimit;
+          addBtn.textContent = t('addButton');
+          row.appendChild(cmark);
+          row.appendChild(copy);
+          row.appendChild(addBtn);
+          dom.catalogList.appendChild(row);
+        }
+
+        var empty = available.length === 0;
+        setHidden(dom.searchEmpty, !empty);
+        setHidden(dom.catalogList, empty);
+        if (empty) {
+          if (query) setText(dom.searchEmpty, t('noMatches'));
+          else if (atLimit) setText(dom.searchEmpty, t('cityLimitReached'));
+          else setText(dom.searchEmpty, t('noAvailable'));
+        }
+      }
+
+      function openDialog() {
+        if (!loaded) return;
+        dom.searchInput.value = '';
+        renderDialog();
+        if (typeof dom.dialog.showModal === 'function') {
+          if (!dom.dialog.open) dom.dialog.showModal();
+        } else {
+          dom.dialog.setAttribute('open', '');
+        }
+        dom.searchInput.focus();
+      }
+
+      function closeDialog() {
+        if (typeof dom.dialog.close === 'function') dom.dialog.close();
+        else dom.dialog.removeAttribute('open');
+      }
+
+      // ---------- Host UI preferences (theme + language) ----------
+
+      function initHostPreferences() {
+        var root = document.documentElement;
+        var media = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+
+        function setTheme(theme) {
+          if (theme === 'light' || theme === 'dark') root.setAttribute('data-theme', theme);
+        }
+
+        function applySystemTheme(event) {
+          if (!hostThemeBound) setTheme(event && event.matches ? 'dark' : 'light');
+        }
+
+        if (media) {
+          if (typeof media.addEventListener === 'function') media.addEventListener('change', applySystemTheme);
+          else if (typeof media.addListener === 'function') media.addListener(applySystemTheme);
+        }
+
+        var hostUi = window.miniapp && window.miniapp.host && window.miniapp.host.ui;
+
+        function applyHostUi(state) {
+          if (!state) return;
+          if (state.theme === 'light' || state.theme === 'dark') {
+            hostThemeBound = true;
+            setTheme(state.theme);
+          }
+          if (state.language !== undefined) {
+            var nextLang = normalizeHostLanguage(state.language);
+            if (!languageApplied || nextLang !== currentLang) applyLanguage(nextLang);
+          }
+        }
+
+        function handleUnavailable() {
+          hostThemeBound = false;
+          if (media) setTheme(media.matches ? 'dark' : 'light');
+          if (!languageApplied) applyLanguage('en');
+        }
+
+        if (!hostUi) {
+          applyLanguage('en');
+          return;
+        }
+
+        if (typeof hostUi.subscribe === 'function') {
+          try {
+            var subscription = hostUi.subscribe(applyHostUi, { onError: handleUnavailable });
+            window.addEventListener('pagehide', function () {
+              if (subscription && typeof subscription.dispose === 'function') subscription.dispose();
+            }, { once: true });
+          } catch (error) {
+            handleUnavailable();
+          }
+        } else if (typeof hostUi.getState === 'function') {
+          try {
+            hostUi.getState().then(applyHostUi).catch(handleUnavailable);
+          } catch (error) {
+            handleUnavailable();
+          }
+        } else {
+          applyLanguage('en');
+        }
+      }
+
+      // ---------- Window integration (floating compact mode) ----------
+
+      function updateToolbarVisibility(mode) {
+        if (dom.floatBtn) dom.floatBtn.hidden = !handle;
+        if (dom.dockBtn) dom.dockBtn.hidden = !handle || mode !== 'window';
+      }
+
+      function isFloatingState(state) {
+        return Boolean(state && state.mode === 'window' && state.window && typeof state.window.width === 'number' && state.window.width <= FLOATING_MAX_WIDTH);
+      }
+
+      function desiredFloatHeight() {
+        var count = loaded && prefs.zones.length ? prefs.zones.length : 2;
+        return Math.max(FLOAT_MIN_HEIGHT, FLOAT_HEIGHT_BASE + count * FLOAT_ROW_HEIGHT);
+      }
+
+      function adjustFloatWindowHeight() {
+        if (!handle || surface !== 'floating') return;
+        var rows = loaded && prefs.zones.length ? prefs.zones.length : 0;
+        var key = String(rows);
+        if (lastFloatHeightKey === key) return;
+        lastFloatHeightKey = key;
+        var desired = desiredFloatHeight();
+        var currentHeight = windowState && windowState.mode === 'window' && windowState.window ? windowState.window.height : null;
+        if (currentHeight !== null && Math.abs(currentHeight - desired) <= 6) return;
+        var request;
+        try {
+          request = handle.update({ height: desired });
+        } catch (error) {
+          return;
+        }
+        Promise.resolve(request).then(function (result) {
+          if (result) applyWindowState(result);
+        }).catch(function () {});
+      }
+
+      function applyWindowState(state) {
+        if (state && typeof state === 'object') windowState = state;
+        var mode = windowState.mode === 'window' ? 'window' : 'inline';
+        document.documentElement.setAttribute('data-window-surface', mode);
+        var nextSurface = isFloatingState(windowState) ? 'floating' : 'regular';
+        var changed = nextSurface !== surface;
+        surface = nextSurface;
+        document.documentElement.setAttribute('data-surface', surface);
+        if (dom.floatWidget) setHidden(dom.floatWidget, surface !== 'floating');
+        if (surface === 'floating' && dom.dialog && dom.dialog.open) closeDialog();
+        updateToolbarVisibility(mode);
+        if (loaded && changed) {
+          if (!hasFailed) safeRender();
+          if (surface === 'floating') {
+            lastFloatHeightKey = '';
+            adjustFloatWindowHeight();
+          }
+        }
+        return surface;
+      }
+
+      async function initWindowIntegration() {
+        handle = window.miniapp && window.miniapp.window ? window.miniapp.window : null;
+        if (!handle) {
+          updateToolbarVisibility('inline');
+          return;
+        }
+        updateToolbarVisibility(windowState.mode === 'window' ? 'window' : 'inline');
+        try {
+          var state = await handle.getState();
+          applyWindowState(state);
+        } catch (error) {
+          windowState = { mode: 'inline' };
+          applyWindowState(windowState);
+        }
+        if (typeof handle.onDidChangeState === 'function') {
+          try {
+            windowSub = handle.onDidChangeState(function (next) {
+              if (next) applyWindowState(next);
+            });
+            window.addEventListener('pagehide', function () {
+              if (windowSub && typeof windowSub.dispose === 'function') windowSub.dispose();
+              windowSub = null;
+            }, { once: true });
+          } catch (error) {}
+        }
+      }
+
+      function getWindowErrorKey(error) {
+        if (error && error.code === 'BUSY') return 'windowBusy';
+        if (error && (error.code === 'NOT_PERMITTED' || error.code === 'INLINE_MODE')) return 'windowUnsupported';
+        return 'windowFailed';
+      }
+
+      function handleFloatClick() {
+        if (!handle || !loaded) return;
+        clearError('window');
+        var patch = { width: FLOAT_WIDTH, height: desiredFloatHeight(), alwaysOnTop: true };
+        if (windowState.mode !== 'window') patch.mode = 'window';
+        var request;
+        try {
+          request = handle.update(patch);
+        } catch (error) {
+          showErrorKey(getWindowErrorKey(error), 'window');
+          return;
+        }
+        Promise.resolve(request).then(function (result) {
+          if (result) {
+            applyWindowState(result);
+            setText(dom.announcer, t(result.mode === 'window' ? 'floatSwitched' : 'floatCancelled'));
+          } else {
+            handle.getState().then(applyWindowState).catch(function () {});
+          }
+        }).catch(function (error) {
+          showErrorKey(getWindowErrorKey(error), 'window');
+        });
+      }
+
+      function handleFloatExpand() {
+        if (!handle) return;
+        clearError('window');
+        var availW = window.screen && window.screen.availWidth ? window.screen.availWidth : 1440;
+        var availH = window.screen && window.screen.availHeight ? window.screen.availHeight : 900;
+        var width = Math.min(1040, Math.max(760, availW - 80));
+        var height = Math.min(700, Math.max(460, availH - 120));
+        var x = Math.max(0, Math.round((availW - width) / 2));
+        var y = Math.max(0, Math.round((availH - height) / 2));
+        var fallback = false;
+        var request;
+        try {
+          request = handle.update({ width: width, height: height, x: x, y: y, alwaysOnTop: false });
+        } catch (error) {
+          showErrorKey(getWindowErrorKey(error), 'window');
+          return;
+        }
+        Promise.resolve(request).then(function (result) {
+          if (result) applyWindowState(result);
+          else return handle.getState().then(applyWindowState);
+        }).catch(function (error) {
+          if (!fallback && error && error.code === 'NOT_PERMITTED') {
+            fallback = true;
+            return Promise.resolve(handle.update({ width: width, height: height, alwaysOnTop: false })).then(function (result) {
+              if (result) applyWindowState(result);
+            });
+          }
+          showErrorKey(getWindowErrorKey(error), 'window');
+        }).catch(function (error) {
+          showErrorKey(getWindowErrorKey(error), 'window');
+        });
+      }
+
+      function handleDockClick() {
+        if (!handle) return;
+        clearError('window');
+        var request;
+        try {
+          request = handle.update({ mode: 'inline' });
+        } catch (error) {
+          showErrorKey(getWindowErrorKey(error), 'window');
+          return;
+        }
+        Promise.resolve(request).then(function (result) {
+          if (result) applyWindowState(result);
+          else return handle.getState().then(applyWindowState);
+        }).catch(function (error) {
+          showErrorKey(getWindowErrorKey(error), 'window');
+        });
+      }
+
+      // JS-driven window dragging: works without CSS app-region drag regions.
+
+      function flushWindowDrag() {
+        if (!dragState || !handle) return;
+        dragState.scheduled = false;
+        try {
+          Promise.resolve(handle.update({ x: dragState.lastX, y: dragState.lastY })).catch(function () {});
+        } catch (error) {}
+      }
+
+      function beginWindowDrag(event, source) {
+        if (!handle || dragState) return;
+        if (windowState.mode !== 'window' || !windowState.window) return;
+        if (event.pointerType === 'mouse' && event.button !== 0) return;
+        var target = event.target;
+        if (source === 'float') {
+          if (surface !== 'floating') return;
+          if (target && target.closest && target.closest('button')) return;
+        } else if (source === 'header') {
+          if (surface !== 'regular') return;
+          if (target && target.closest && target.closest('button, input, .segmented')) return;
+        } else {
+          return;
+        }
+        var win = windowState.window;
+        if (typeof win.x !== 'number' || typeof win.y !== 'number') return;
+        dragState = {
+          pointerId: event.pointerId,
+          target: event.currentTarget,
+          startScreenX: event.screenX,
+          startScreenY: event.screenY,
+          startX: win.x,
+          startY: win.y,
+          lastX: win.x,
+          lastY: win.y,
+          moved: false,
+          scheduled: false
+        };
+        try {
+          if (event.currentTarget && event.currentTarget.setPointerCapture) event.currentTarget.setPointerCapture(event.pointerId);
+        } catch (error) {}
+        document.documentElement.classList.add('is-window-dragging');
+        if (event.cancelable) event.preventDefault();
+      }
+
+      function handleWindowDragMove(event) {
+        if (!dragState || event.pointerId !== dragState.pointerId) return;
+        var dx = event.screenX - dragState.startScreenX;
+        var dy = event.screenY - dragState.startScreenY;
+        if (!dragState.moved && Math.abs(dx) + Math.abs(dy) < 3) return;
+        dragState.moved = true;
+        var nextX = Math.round(dragState.startX + dx);
+        var nextY = Math.round(dragState.startY + dy);
+        if (nextX === dragState.lastX && nextY === dragState.lastY) return;
+        dragState.lastX = nextX;
+        dragState.lastY = nextY;
+        if (!dragState.scheduled) {
+          dragState.scheduled = true;
+          window.requestAnimationFrame(flushWindowDrag);
+        }
+      }
+
+      function endWindowDrag(event) {
+        if (!dragState) return;
+        if (event && event.pointerId !== undefined && event.pointerId !== dragState.pointerId) return;
+        var state = dragState;
+        dragState = null;
+        document.documentElement.classList.remove('is-window-dragging');
+        try {
+          if (state.target && state.target.releasePointerCapture) state.target.releasePointerCapture(state.pointerId);
+        } catch (error) {}
+        if (!state.moved || !handle) return;
+        try {
+          Promise.resolve(handle.update({ x: state.lastX, y: state.lastY })).then(function (next) {
+            if (next) applyWindowState(next);
+          }).catch(function () {});
+        } catch (error) {}
+      }
+
+      // ---------- Loading & events ----------
+
+      function loadAppData() {
+        loadAttempt += 1;
+        var attempt = loadAttempt;
+        loaded = false;
+        setLoadState('loading');
+        fetch(API_BOOTSTRAP, { headers: { accept: 'application/json' }, cache: 'no-store' })
+          .then(function (response) {
+            if (!response.ok) throw new Error('bootstrap_failed');
+            return response.json();
+          })
+          .then(function (data) {
+            if (attempt !== loadAttempt) return;
+            var validated = validateBootstrap(data);
+            if (!validated) throw new Error('invalid_bootstrap');
+            catalog = validated.catalog;
+            catalogById = validated.catalogById;
+            maxZones = validated.maxZones;
+            prefs = validated.preferences;
+            confirmedPrefs = clonePrefs(prefs);
+            format = prefs.format;
+            loaded = true;
+            clearError('load');
+            setLoadState('ready');
+            renderAll();
+            if (!hasFailed) scheduleNextTick();
+            if (dom.dialog.open) renderDialog();
+            updateToolbarVisibility(windowState.mode === 'window' ? 'window' : 'inline');
+          })
+          .catch(function () {
+            if (attempt !== loadAttempt) return;
+            loaded = false;
+            setLoadState('error');
+            updateToolbarVisibility(windowState.mode === 'window' ? 'window' : 'inline');
+          });
+      }
+
+      function bindEvents() {
+        dom.manageBtn.addEventListener('click', openDialog);
+        dom.dialogClose.addEventListener('click', closeDialog);
+        dom.dialog.addEventListener('click', function (event) {
+          if (event.target === dom.dialog) closeDialog();
+        });
+        dom.searchInput.addEventListener('input', renderDialog);
+        dom.selectedList.addEventListener('click', function (event) {
+          var button = event.target && event.target.closest ? event.target.closest('button[data-action="remove"]') : null;
+          if (!button || button.disabled) return;
+          removeZone(button.getAttribute('data-zone-id'));
+        });
+        dom.catalogList.addEventListener('click', function (event) {
+          var button = event.target && event.target.closest ? event.target.closest('button[data-action="add"]') : null;
+          if (!button || button.disabled) return;
+          addZone(button.getAttribute('data-zone-id'));
+        });
+        dom.retryLoadBtn.addEventListener('click', function () {
+          loadAppData();
+        });
+        dom.floatBtn.addEventListener('click', handleFloatClick);
+        dom.dockBtn.addEventListener('click', handleDockClick);
+        dom.floatExpandBtn.addEventListener('click', handleFloatExpand);
+        dom.floatDockBtn.addEventListener('click', handleDockClick);
+
+        dom.floatCard.addEventListener('pointerdown', function (event) {
+          beginWindowDrag(event, 'float');
+        });
+        dom.titleGroup.addEventListener('pointerdown', function (event) {
+          beginWindowDrag(event, 'header');
+        });
+        window.addEventListener('pointermove', handleWindowDragMove, { passive: true });
+        window.addEventListener('pointerup', endWindowDrag);
+        window.addEventListener('pointercancel', endWindowDrag);
+
+        dom.formatButtons.forEach(function (button, index) {
+          button.addEventListener('click', function () {
+            changeFormat(button.getAttribute('data-format'), true);
+          });
+          button.addEventListener('keydown', function (event) {
+            var nextIndex = null;
+            if (event.key === 'ArrowRight' || event.key === 'ArrowDown') nextIndex = (index + 1) % dom.formatButtons.length;
+            if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') nextIndex = (index - 1 + dom.formatButtons.length) % dom.formatButtons.length;
+            if (nextIndex === null) return;
+            event.preventDefault();
+            var target = dom.formatButtons[nextIndex];
+            target.focus();
+            changeFormat(target.getAttribute('data-format'), true);
+          });
+        });
+
+        document.addEventListener('visibilitychange', function () {
+          if (document.visibilityState === 'visible' && loaded && !hasFailed && safeRender()) {
+            scheduleNextTick();
+          }
+        });
+      }
+
+      function init() {
+        cacheDom();
+        setLoadState('loading');
+        setHidden(dom.floatBtn, true);
+        setHidden(dom.dockBtn, true);
+        setHidden(dom.floatError, true);
+        bindEvents();
+        updateToolbarVisibility('inline');
+        initHostPreferences();
+        void initWindowIntegration();
+        loadAppData();
+      }
+
+      init();
+    })();
+    </script>
+  </body>
+</html>
