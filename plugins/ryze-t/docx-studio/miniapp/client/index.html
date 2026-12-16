@@ -770,7 +770,9 @@ function aiPreview(plans, wholeDocument) {
     const pl = pendingPlan; const epoch = pendingEpoch; clearPending();
     if (!epochCurrent(epoch)) { aiLog('bot', '文档在确认前发生了变化，这次修改已取消，请重新发送。'); return; }
     const list = Array.isArray(pl) ? pl : [pl];
-    if (list.length > 1) { batchDepth++; try { await applyBatch(list); } finally { batchDepth--; } } else await applyPlan(list[0]);
+    try {
+      if (list.length > 1) { batchDepth++; try { await applyBatch(list); } finally { batchDepth--; } } else await applyPlan(list[0]);
+    } catch (e) { aiLog('bot', e.message); }
   };
   no.onclick = () => { clearPending(); aiLog('bot', '已放弃这次修改。'); };
   btns.append(ok, no);
@@ -1015,6 +1017,8 @@ async function applyBatch(plans) {
   lastAiSnapshot = undoRecord.bytes;
   await api('/api/versions/save', { label: 'AI 修改前', bytes: Array.from(undoRecord.bytes) });
   versions = (await api('/api/versions/list', {})).versions;
+  // The snapshot waits on the server; the document may have changed meanwhile. Write only if it is still the same.
+  if (!undoRecordValid(undoRecord)) throw new Error('文档在写入前发生了变化，这次修改已取消，请重新发送。');
   let done = 0, failed = 0;
   for (const p of plans) { try { await applyPlan(p); done++; } catch (e) { failed++; } }
   hideWorking();
@@ -1043,6 +1047,8 @@ async function applyPlan(plan) {
     lastAiSnapshot = undoRecord.bytes;
     await api('/api/versions/save', { label: 'AI 修改前', bytes: Array.from(undoRecord.bytes) });
     versions = (await api('/api/versions/list', {})).versions;
+    // The snapshot waits on the server; the document may have changed meanwhile. Write only if it is still the same.
+    if (!undoRecordValid(undoRecord)) throw new Error('文档在写入前发生了变化，这次修改已取消，请重新发送。');
   }
   // 2) write the change, scoped to the plan's anchor. With "先确认再写入" the change is recorded as a tracked revision to review;
   //    otherwise it is written directly (the version snapshot above is the undo path).
