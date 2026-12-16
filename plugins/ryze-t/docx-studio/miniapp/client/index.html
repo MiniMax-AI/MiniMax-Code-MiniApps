@@ -396,7 +396,7 @@ function wireEditor(editor) {
   mo.observe(editor.root, { childList: true, subtree: true, characterData: true });
   localizeTimers.push(mo);
   // Keep the header's revision count in sync after every edit (typing, ribbon commands, AI writes).
-  editor.root.addEventListener('input', () => renderReview(), true);
+  editor.root.addEventListener('input', () => { renderReview(); dropPendingPlan(); }, true);
   editor.root.addEventListener('focusout', () => setTimeout(renderReview, 300));
   localizeRibbon();
 }
@@ -436,6 +436,7 @@ async function openDocx(bytes, name, path) {
     ribbon.open(bytes, name);
     current = { name, path: path ?? null, bytes };
     agentSessionId = null;
+    dropPendingPlan('已打开另一份文档，之前待确认的修改已取消。');
     if (!path) {
       // Keep a working copy so the document survives a page reload (the host may reclaim the page at any time).
       api('/api/doc/save', { path: null, name: 'working-' + name, bytes: Array.from(bytes), overwrite: true }).then((r) => { current.path = r.path; api('/api/state/set', { path: r.path, name }).catch(() => {}); }).catch(() => {});
@@ -764,6 +765,8 @@ function aiPreview(plans, wholeDocument) {
   box.classList.add('show');
 }
 function clearPending() { pendingPlan = null; $('aiPreview').classList.remove('show'); $('aiPreview').innerHTML = ''; }
+// A pending plan was validated against the document as it was then; drop it when the document changes underneath it.
+function dropPendingPlan(reason) { if (!pendingPlan) return; clearPending(); aiLog('bot', reason || '文档在确认前发生了变化，这次修改已取消，请重新发送。'); }
 
 function syncAiMode() {
   const scoped = !!selection;
@@ -1056,7 +1059,7 @@ async function applyPlan(plan) {
       ok(bridge.ApplyListFormat(ed.sessionHandle, plan.anchorId, String(plan.listKind || 'bullet')));
     } else if (['bold', 'italic', 'underline', 'strike', 'fontSize', 'color', 'highlight'].includes(op)) {
       // The target is a paragraph (anchorId) or a table cell (cellAnchorId); the cell's inner paragraph carries the text.
-      const targetId = plan.cellAnchorId ? (cellParagraphAnchor(plan.cellAnchorId) || plan.anchorId) : plan.anchorId;
+      const targetId = plan.cellAnchorId ? (plan.anchorId || cellParagraphAnchor(plan.cellAnchorId)) : plan.anchorId;
       const info = JSON.parse(bridge.GetAnchorInfo ? bridge.GetAnchorInfo(ed.sessionHandle, targetId) : 'null');
       const text = (info && info.visibleText) || '';
       const find = String(plan.find ?? '');

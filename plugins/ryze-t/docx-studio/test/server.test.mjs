@@ -122,3 +122,44 @@ test('a whole-document rule is rejected in selection mode', async () => {
     assert.deepEqual(chat.body.rule, { op: 'replace_all', find: '甲方', replace: '客户' });
   } finally { await cleanup(); }
 });
+
+test('cell plans must name a cell and a paragraph the page listed', async () => {
+  const { post, cleanup } = await boot();
+  try {
+    const outline = [
+      { anchorId: 'doc:p1', kind: 'p', text: '甲方应付款' },
+      { anchorId: 'doc:c1p1', kind: 'cell', cellAnchor: 'doc:c1', text: '第一段' },
+      { anchorId: 'doc:c1p2', kind: 'cell', cellAnchor: 'doc:c1', text: '第二段：甲方' },
+    ];
+    const check = async (plan) => (await post('/api/ai/validate', { instruction: 'x', outline, reply: JSON.stringify(plan) })).body;
+    // A format plan for a cell names its paragraph: accepted, and the plan carries that paragraph's anchor.
+    const ok = await check({ op: 'bold', cellAnchorId: 'doc:c1', anchorId: 'doc:c1p2', find: '甲方' });
+    assert.equal(ok.plan.anchorId, 'doc:c1p2');
+    // A cell the page never listed is rejected, for a format plan and for a cell edit alike.
+    const unknownCell = await check({ op: 'bold', cellAnchorId: 'doc:zz', anchorId: 'doc:c1p2', find: '甲方' });
+    assert.match(String(unknownCell.error), /不存在的单元格/, 'a format plan for an unknown cell is rejected');
+    const unknownEdit = await check({ op: 'cell', cellAnchorId: 'doc:zz', text: 'x' });
+    assert.match(String(unknownEdit.error), /不存在的单元格/, 'a cell edit for an unknown cell is rejected');
+    // A paragraph that is not part of the named cell is rejected.
+    const wrongParagraph = await check({ op: 'bold', cellAnchorId: 'doc:c1', anchorId: 'doc:p1', find: '甲方' });
+    assert.match(String(wrongParagraph.error), /不存在的单元格/, 'a paragraph outside the named cell is rejected');
+    // A row insert must also name a listed cell.
+    const unknownRow = await check({ op: 'row_insert', cellAnchorId: 'doc:zz', position: 'below', cells: ['a'] });
+    assert.match(String(unknownRow.error), /不存在的单元格/, 'a row insert for an unknown cell is rejected');
+  } finally { await cleanup(); }
+});
+
+test('whole-document formatting names the paragraph inside each cell', async () => {
+  const { post, cleanup } = await boot();
+  try {
+    const outline = [
+      { anchorId: 'doc:p1', kind: 'p', text: '正文' },
+      { anchorId: 'doc:c1p1', kind: 'cell', cellAnchor: 'doc:c1', text: '第一段' },
+      { anchorId: 'doc:c1p2', kind: 'cell', cellAnchor: 'doc:c1', text: '第二段' },
+    ];
+    const res = await post('/api/ai/expand', { rule: { op: 'format_all', format: 'bold' }, outline });
+    assert.equal(res.status, 200);
+    const cellPlans = res.body.plans.filter((p) => p.cellAnchorId === 'doc:c1');
+    assert.deepEqual(cellPlans.map((p) => p.anchorId), ['doc:c1p1', 'doc:c1p2'], 'each paragraph of the cell gets its own plan');
+  } finally { await cleanup(); }
+});

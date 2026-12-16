@@ -225,6 +225,8 @@ export async function start(context) {
     const norm = (x) => String(x ?? '').replace(/\s+/g, '');
     const needTarget = () => { if (!target) throw new Error('AI 试图修改文档中不存在的段落，已拒绝'); };
     const needFind = (text) => { if (typeof plan.find !== 'string' || !norm(text).includes(norm(plan.find))) throw new Error('AI 要修改的文字不在目标段落中，已拒绝'); };
+    // A cell plan must name a cell the page listed.
+    const needCell = () => { if (typeof plan.cellAnchorId !== 'string' || !plan.cellAnchorId) throw new Error('AI 返回的修改计划缺少字段：cellAnchorId'); if (!outline.some((it) => it && it.cellAnchor === plan.cellAnchorId)) throw new Error('AI 试图修改文档中不存在的单元格，已拒绝'); };
     if (op === 'replace') { needTarget(); needFind(target.text); if (typeof plan.replace !== 'string') throw new Error('AI 返回的修改计划缺少字段：replace'); }
     else if (op === 'insert_after' || op === 'insert_before') { needTarget(); if (typeof plan.text !== 'string' || !plan.text.trim()) throw new Error('AI 返回的修改计划缺少字段：text'); }
     else if (op === 'delete') { needTarget(); }
@@ -238,12 +240,13 @@ export async function start(context) {
         // The outline lists one entry per paragraph inside a cell; check the plan against the paragraph it names.
         const para = outline.find((it) => it && it.cellAnchor === plan.cellAnchorId && it.anchorId === plan.anchorId);
         if (!para) throw new Error('AI 试图修改文档中不存在的单元格，已拒绝');
+        plan.anchorId = para.anchorId;
         if (typeof plan.find !== 'string' || !norm(para.text).includes(norm(plan.find))) throw new Error('AI 要修改的文字不在目标单元格中，已拒绝');
       }
       else { needTarget(); needFind(target.text); }
     }
-    else if (op === 'cell') { if (typeof plan.cellAnchorId !== 'string' || !plan.cellAnchorId) throw new Error('AI 返回的修改计划缺少字段：cellAnchorId'); if (typeof plan.text !== 'string') throw new Error('AI 返回的修改计划缺少字段：text'); }
-    else if (['row_insert', 'row_delete', 'col_insert', 'col_delete'].includes(op)) { if (typeof plan.cellAnchorId !== 'string' || !plan.cellAnchorId) throw new Error('AI 返回的修改计划缺少字段：cellAnchorId'); if (plan.position && !['above', 'below', 'left', 'right'].includes(plan.position)) throw new Error('AI 返回的位置不合法'); if (op === 'row_insert' && plan.cells !== undefined && (!Array.isArray(plan.cells) || plan.cells.some((c) => typeof c !== 'string'))) throw new Error('AI 返回的单元格内容不合法'); }
+    else if (op === 'cell') { needCell(); if (typeof plan.text !== 'string') throw new Error('AI 返回的修改计划缺少字段：text'); }
+    else if (['row_insert', 'row_delete', 'col_insert', 'col_delete'].includes(op)) { needCell(); if (plan.position && !['above', 'below', 'left', 'right'].includes(plan.position)) throw new Error('AI 返回的位置不合法'); if (op === 'row_insert' && plan.cells !== undefined && (!Array.isArray(plan.cells) || plan.cells.some((c) => typeof c !== 'string'))) throw new Error('AI 返回的单元格内容不合法'); }
     else if (op === 'header' || op === 'footer') { if (typeof plan.text !== 'string') throw new Error('AI 返回的修改计划缺少字段：text'); }
     else throw new Error('不支持的修改类型：' + op);
     return plan;
@@ -484,7 +487,7 @@ export async function start(context) {
           if (!['bold', 'italic', 'underline', 'strike', 'fontSize', 'color', 'highlight'].includes(fmt)) return send(res, 400, { error: '不支持的格式' });
           for (const it of items) {
             if (!/\S/.test(it.text)) continue;
-            if (it.kind === 'cell') plans.push({ op: fmt, cellAnchorId: it.cellAnchor, find: it.text, ...(value !== undefined ? { fontSizePts: value, color: value, highlight: value } : {}) });
+            if (it.kind === 'cell') plans.push({ op: fmt, cellAnchorId: it.cellAnchor, anchorId: it.anchorId, find: it.text, ...(value !== undefined ? { fontSizePts: value, color: value, highlight: value } : {}) });
             else if (['p', 'h', 'li'].includes(it.kind)) plans.push({ op: fmt, anchorId: it.anchorId, find: it.text, ...(value !== undefined ? { fontSizePts: value, color: value, highlight: value } : {}) });
           }
         } else return send(res, 400, { error: '不支持的整篇操作' });
