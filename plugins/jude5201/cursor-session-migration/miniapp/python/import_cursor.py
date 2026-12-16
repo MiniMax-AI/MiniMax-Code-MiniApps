@@ -17,6 +17,9 @@ Bundled with the Cursor Session Migration Mini App; Python 3.9+, standard librar
   import_cursor.py relocate --restore --rollback <relocate.json>
 
 Defaults: --data-dir ~/.minimax, --agent mavis, --scan-dir ~/.cursor/projects.
+The data directory itself may be a link (a home directory on another volume is
+often reached through one): it is resolved to the directory it stands for, while
+a link below it is still refused.
 `dirs` lists the transcript directories found on this machine plus the active one;
 --scan-dir switches to another one (the path itself when it holds transcripts, else
 its projects/ subdirectory). A session is written to the project directory its

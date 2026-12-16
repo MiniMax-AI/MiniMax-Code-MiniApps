@@ -11,6 +11,13 @@ it is when that is not one directory either; cursor_source.project_dir() falls
 back to the deepest existing parent when the directory itself is gone, so sessions
 from one directory still end up in one project.
 
+When a project folder already stands at the directory a session resolves to, the
+session is written into that folder, spelled the way the folder is spelled,
+instead of creating a second folder at the same directory under the resolved
+path: the path repair (cursor_relocate) folds such a pair back at once, and the
+two steps would otherwise keep rewriting the same rows. A directory whose
+folders were all taken out of the sidebar is never filled.
+
 The app rewrites extra_data_json when a session is continued, which drops the
 importer's importedFrom. recover_sources() finds the transcript behind such a
 session again: a session still sitting in the history index whose first user
@@ -126,6 +133,11 @@ def recover_sources(db, rows):
 
 def scan(db):
     """Every imported row whose original project directory can be resolved."""
+    # Imported here: cursor_relocate imports this module for its aggregate
+    # statement, so a top-level import would be a cycle.
+    import cursor_relocate as relocate
+
+    standing = relocate.standing_folders(db)
     changes = []
     scanned = 0
     unresolved = 0
@@ -145,6 +157,17 @@ def scan(db):
         if not target:
             unresolved += 1
             continue
+        folder = standing.get(relocate.directory_key(target))
+        if folder is not None:
+            # A project folder already stands at that directory: the session
+            # goes into it, spelled the way that folder is spelled. A second
+            # folder at the same directory under the resolved path would be
+            # folded back by the path repair at once, and the two steps would
+            # keep rewriting the same rows.
+            if folder["hidden"]:
+                unresolved += 1
+                continue
+            target = folder["kept"]["workspace_dir"]
         if target in hidden:
             unresolved += 1
             continue

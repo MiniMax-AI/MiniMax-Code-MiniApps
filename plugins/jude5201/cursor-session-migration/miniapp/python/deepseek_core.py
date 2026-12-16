@@ -219,13 +219,23 @@ def timestamp(value):
 
 
 def target_path(value):
+    """The data directory as the one real directory it stands for.
+
+    The data directory itself may be reached through a link: a home directory
+    that lives on another volume is often reached that way, and the app writes
+    through such a link too. The whole path is therefore resolved first.
+    Everything below it must still be a real directory and a real file:
+    safe_directory() and regular() keep refusing a link in v2/sqlite and in the
+    database file, so no link below the root can move a write out of the store,
+    and check_target() still has to recognize the database as this app's.
+    """
     if not value:
         raise MigrationError(
             "An explicit --data-dir (MiniMax Code data directory) is required"
         )
     root = Path(value).expanduser().absolute()
-    if is_link(root) or not root.is_dir():
-        raise MigrationError("Target must be an existing non-symlink data directory")
+    if not root.is_dir():
+        raise MigrationError("Target must be an existing data directory")
     root = root.resolve()
     safe_directory(root, "v2/sqlite")
     regular(root / "v2/sqlite/runtime-state.sqlite")

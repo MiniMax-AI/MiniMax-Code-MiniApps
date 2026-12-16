@@ -95,7 +95,7 @@ def _dead(path):
     return isinstance(path, str) and path.startswith("/") and not os.path.exists(path)
 
 
-def _directory_key(path):
+def directory_key(path):
     """(st_dev, st_ino) of an existing directory; None for anything else.
     Two paths that name the same directory through different volumes give the
     same key, which is what makes them one folder."""
@@ -196,32 +196,58 @@ def _shaped(row):
     )
 
 
+def _groups(db):
+    """Workspace project folders that stand at a directory which exists, by that
+    directory: (st_dev, st_ino) -> the folders standing there."""
+    groups = {}
+    for row in db.execute(
+        "SELECT " + ",".join(PROJECT_COLUMNS)
+        + " FROM local_runtime_projects WHERE project_kind='workspace'"
+    ).fetchall():
+        key = directory_key(row["workspace_dir"])
+        if key is not None:
+            groups.setdefault(key, []).append(row)
+    return groups
+
+
+def _keep(members):
+    """The folder a group standing at one directory is folded into: a folder the
+    user shaped wins over the shortest path."""
+    return sorted(
+        members,
+        key=lambda row: (
+            0 if _shaped(row) else 1,
+            len(row["workspace_dir"] or ""),
+            row["workspace_dir"] or "",
+            row["project_id"],
+        ),
+    )[0]
+
+
+def standing_folders(db):
+    """For every directory a workspace project folder stands at: the folder that
+    stands for it — the one _folders() keeps when several stand there — and
+    whether any folder at that directory was taken out of the sidebar. Reads
+    only.
+
+    The regroup step writes a session into this folder instead of creating a
+    second folder at the same directory under another path, which the path
+    repair would fold back at once."""
+    return {
+        key: {"kept": _keep(members), "hidden": any(row["hidden"] for row in members)}
+        for key, members in _groups(db).items()
+    }
+
+
 def _folders(db):
     """Project folders that stand at one and the same directory: the folder to
     keep and the ones to fold into it. Only existing directories are compared,
     and a folder the user shaped wins over the shortest path."""
-    rows = db.execute(
-        "SELECT " + ",".join(PROJECT_COLUMNS)
-        + " FROM local_runtime_projects WHERE project_kind='workspace'"
-    ).fetchall()
-    groups = {}
-    for row in rows:
-        key = _directory_key(row["workspace_dir"])
-        if key is not None:
-            groups.setdefault(key, []).append(row)
     folds = []
-    for members in groups.values():
+    for members in _groups(db).values():
         if len(members) < 2:
             continue
-        kept = sorted(
-            members,
-            key=lambda row: (
-                0 if _shaped(row) else 1,
-                len(row["workspace_dir"] or ""),
-                row["workspace_dir"] or "",
-                row["project_id"],
-            ),
-        )[0]
+        kept = _keep(members)
         folds.append(
             {
                 "kept": kept["project_id"],
@@ -381,7 +407,7 @@ def scan(db):
     folds = _folders(db)
     canonical = {}
     for fold in folds:
-        key = _directory_key(fold["workspace"])
+        key = directory_key(fold["workspace"])
         if key is not None:
             canonical[key] = fold["workspace"]
 
@@ -406,7 +432,7 @@ def scan(db):
                 if not target:
                     stuck.add(value)
             else:
-                key = _directory_key(value)
+                key = directory_key(value)
                 target = ""
                 if key is not None and canonical.get(key, value) != value:
                     target = canonical[key]
