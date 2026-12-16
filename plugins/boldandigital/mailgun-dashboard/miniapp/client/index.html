@@ -1,0 +1,1010 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Mailgun dashboard</title>
+    <style>
+      :root,
+      [data-theme='light'] {
+        --mcode-bg: #ffffff;
+        --mcode-bg-secondary: #f5f5f5;
+        --mcode-surface: #ffffff;
+        --mcode-surface-muted: #fafafa;
+        --mcode-text: #171717;
+        --mcode-text-muted: #666666;
+        --mcode-text-subtle: #adadad;
+        --mcode-border: #0a0a0a14;
+        --mcode-border-strong: #0a0a0af2;
+        --mcode-accent: #0094fc;
+        --mcode-success: #04b54b;
+        --mcode-warning: #f56811;
+        --mcode-danger: #f73646;
+        --mcode-primary-action-bg: #171717;
+        --mcode-primary-action-text: #ffffff;
+      }
+      [data-theme='dark'] {
+        --mcode-bg: #171717;
+        --mcode-bg-secondary: #1c1c1c;
+        --mcode-surface: #262626;
+        --mcode-surface-muted: #262626;
+        --mcode-text: #ededed;
+        --mcode-text-muted: #949494;
+        --mcode-text-subtle: #666666;
+        --mcode-border: #ffffff14;
+        --mcode-border-strong: #fffffff2;
+        --mcode-accent: #0077d9;
+        --mcode-success: #009c3d;
+        --mcode-warning: #e25507;
+        --mcode-danger: #e31937;
+        --mcode-primary-action-bg: #ffffff;
+        --mcode-primary-action-text: #171717;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+      }
+      body {
+        background: var(--mcode-bg);
+        color: var(--mcode-text);
+        font-family: ui-sans-serif, -apple-system, system-ui, 'Segoe UI', Helvetica, Arial, sans-serif;
+        font-size: 14px;
+        line-height: 1.5;
+        -webkit-font-smoothing: antialiased;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      .page {
+        max-width: 1120px;
+        margin: 0 auto;
+        padding: 24px;
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+      }
+      .page-header {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 16px;
+        flex-wrap: wrap;
+      }
+      h1 {
+        font-size: 18px;
+        line-height: 28px;
+        font-weight: 600;
+        margin: 0;
+      }
+      h2 {
+        font-size: 16px;
+        line-height: 24px;
+        font-weight: 500;
+        margin: 0;
+      }
+      .subtitle {
+        margin: 4px 0 0;
+        color: var(--mcode-text-muted);
+        font-size: 12px;
+      }
+      .btn {
+        height: 36px;
+        padding: 0 14px;
+        border-radius: 8px;
+        border: 1px solid transparent;
+        font: inherit;
+        cursor: pointer;
+        transition: opacity 150ms ease-out;
+      }
+      .btn.primary {
+        background: var(--mcode-primary-action-bg);
+        color: var(--mcode-primary-action-text);
+      }
+      .btn.primary:hover:not(:disabled) {
+        opacity: 0.88;
+      }
+      .btn:disabled {
+        opacity: 0.6;
+        cursor: default;
+      }
+      .btn:focus-visible,
+      .segmented button:focus-visible,
+      summary:focus-visible {
+        outline: 2px solid var(--mcode-accent);
+        outline-offset: 2px;
+      }
+      .toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-end;
+        gap: 16px 24px;
+      }
+      .control-group {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .control-label {
+        font-size: 12px;
+        color: var(--mcode-text-muted);
+      }
+      .segmented {
+        display: inline-flex;
+        padding: 2px;
+        background: var(--mcode-surface-muted);
+        border: 1px solid var(--mcode-border);
+        border-radius: 10px;
+        gap: 2px;
+      }
+      .segmented button {
+        height: 32px;
+        padding: 0 12px;
+        border-radius: 8px;
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--mcode-text-muted);
+        font: inherit;
+        font-size: 13px;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .segmented button:hover {
+        color: var(--mcode-text);
+      }
+      .segmented button[aria-pressed='true'] {
+        background: var(--mcode-surface);
+        border-color: var(--mcode-border);
+        color: var(--mcode-text);
+        font-weight: 500;
+      }
+      .updated {
+        margin-left: auto;
+        font-size: 12px;
+        color: var(--mcode-text-muted);
+        align-self: center;
+        padding-top: 18px;
+      }
+      .banner {
+        border-radius: 12px;
+        padding: 12px 16px;
+        font-size: 13px;
+        border: 1px solid var(--mcode-border);
+        background: var(--mcode-surface);
+      }
+      .banner.error {
+        border-color: color-mix(in srgb, var(--mcode-danger) 45%, transparent);
+        background: color-mix(in srgb, var(--mcode-danger) 8%, var(--mcode-surface));
+      }
+      .kpis {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 16px;
+      }
+      .card {
+        background: var(--mcode-surface);
+        border: 1px solid var(--mcode-border);
+        border-radius: 12px;
+        padding: 16px 20px;
+        min-width: 0;
+      }
+      .card-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      .kpi-label {
+        margin: 0;
+        font-size: 12px;
+        font-weight: 400;
+        color: var(--mcode-text-muted);
+      }
+      .kpi-value {
+        margin: 6px 0 2px;
+        font-size: 28px;
+        line-height: 36px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+      }
+      .kpi-meta {
+        margin: 0;
+        font-size: 12px;
+        color: var(--mcode-text-muted);
+      }
+      .meta {
+        margin: 6px 0 0;
+        font-size: 12px;
+        color: var(--mcode-text-muted);
+      }
+      .legend {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        font-size: 12px;
+        color: var(--mcode-text-muted);
+      }
+      .swatch {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        border-radius: 3px;
+        margin-right: 6px;
+        vertical-align: -1px;
+      }
+      .swatch.delivered {
+        background: var(--mcode-accent);
+      }
+      .swatch.failed {
+        background: var(--mcode-danger);
+      }
+      .chart {
+        margin-top: 12px;
+        min-height: 120px;
+      }
+      .chart svg {
+        display: block;
+        width: 100%;
+        height: auto;
+      }
+      .empty,
+      .loading {
+        margin: 0;
+        padding: 28px 0;
+        text-align: center;
+        font-size: 13px;
+        color: var(--mcode-text-muted);
+      }
+      details {
+        margin-top: 8px;
+      }
+      summary {
+        cursor: pointer;
+        font-size: 12px;
+        color: var(--mcode-text-muted);
+        width: fit-content;
+      }
+      .table-wrap {
+        overflow-x: auto;
+        margin-top: 12px;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13px;
+      }
+      th {
+        text-align: left;
+        font-weight: 500;
+        color: var(--mcode-text-muted);
+        font-size: 12px;
+        padding: 6px 12px 6px 0;
+        border-bottom: 1px solid var(--mcode-border);
+        white-space: nowrap;
+      }
+      td {
+        padding: 9px 12px 9px 0;
+        border-bottom: 1px solid var(--mcode-border);
+        vertical-align: top;
+      }
+      tbody tr:last-child td {
+        border-bottom: none;
+      }
+      table.dns-table {
+        table-layout: fixed;
+      }
+      table.dns-table th:nth-child(1) {
+        width: 78px;
+      }
+      table.dns-table th:nth-child(3) {
+        width: 76px;
+      }
+      table.dns-table code {
+        word-break: break-all;
+      }
+      table.dns-table .value {
+        max-width: 100%;
+      }
+      th.num,
+      td.num {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+      }
+      code {
+        font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 12px;
+        word-break: break-word;
+      }
+      .purpose {
+        font-size: 11px;
+        color: var(--mcode-text-muted);
+        margin-top: 2px;
+      }
+      .value {
+        max-width: 360px;
+        margin-top: 2px;
+        font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 11px;
+        color: var(--mcode-text-muted);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        padding: 2px 8px;
+        border-radius: 999px;
+        font-size: 12px;
+        line-height: 18px;
+        border: 1px solid var(--mcode-border);
+        background: var(--mcode-surface-muted);
+        color: var(--mcode-text-muted);
+        white-space: nowrap;
+      }
+      .badge.success {
+        color: var(--mcode-success);
+        border-color: color-mix(in srgb, var(--mcode-success) 35%, transparent);
+        background: color-mix(in srgb, var(--mcode-success) 10%, var(--mcode-surface));
+      }
+      .badge.danger {
+        color: var(--mcode-danger);
+        border-color: color-mix(in srgb, var(--mcode-danger) 35%, transparent);
+        background: color-mix(in srgb, var(--mcode-danger) 10%, var(--mcode-surface));
+      }
+      .badge.warning {
+        color: var(--mcode-warning);
+        border-color: color-mix(in srgb, var(--mcode-warning) 35%, transparent);
+        background: color-mix(in srgb, var(--mcode-warning) 10%, var(--mcode-surface));
+      }
+      .badge.accent {
+        color: var(--mcode-accent);
+        border-color: color-mix(in srgb, var(--mcode-accent) 35%, transparent);
+        background: color-mix(in srgb, var(--mcode-accent) 10%, var(--mcode-surface));
+      }
+      .grid-two {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+        gap: 16px;
+        align-items: start;
+      }
+      .recipient,
+      .subject {
+        overflow-wrap: anywhere;
+      }
+      @media (max-width: 860px) {
+        .grid-two {
+          grid-template-columns: 1fr;
+        }
+        .kpis {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        .page {
+          padding: 16px;
+        }
+        .updated {
+          margin-left: 0;
+          padding-top: 0;
+        }
+      }
+      @media (max-width: 480px) {
+        .kpis {
+          grid-template-columns: 1fr;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="page" id="app" aria-busy="true">
+      <header class="page-header">
+        <div>
+          <h1>Mailgun dashboard</h1>
+          <p class="subtitle" id="subtitle">Sending health and delivery activity</p>
+        </div>
+        <button id="refresh" class="btn primary" type="button">Refresh</button>
+      </header>
+
+      <div class="toolbar">
+        <div class="control-group">
+          <span class="control-label" id="account-label">Account</span>
+          <div class="segmented" id="accounts" role="group" aria-labelledby="account-label"></div>
+        </div>
+        <div class="control-group">
+          <span class="control-label" id="range-label">Range</span>
+          <div class="segmented" id="ranges" role="group" aria-labelledby="range-label">
+            <button type="button" data-range="7d" aria-pressed="true">7 days</button>
+            <button type="button" data-range="30d" aria-pressed="false">30 days</button>
+          </div>
+        </div>
+        <span class="updated" id="updated" role="status" aria-live="polite"></span>
+      </div>
+
+      <div id="error-banner" class="banner error" role="alert" hidden></div>
+
+      <section class="kpis" aria-label="Key metrics">
+        <article class="card kpi">
+          <h2 class="kpi-label">Delivered</h2>
+          <p class="kpi-value" id="kpi-delivered">—</p>
+          <p class="kpi-meta" id="kpi-delivered-meta">No data</p>
+        </article>
+        <article class="card kpi">
+          <h2 class="kpi-label">Opened</h2>
+          <p class="kpi-value" id="kpi-opened">—</p>
+          <p class="kpi-meta" id="kpi-opened-meta">No data</p>
+        </article>
+        <article class="card kpi">
+          <h2 class="kpi-label">Clicked</h2>
+          <p class="kpi-value" id="kpi-clicked">—</p>
+          <p class="kpi-meta" id="kpi-clicked-meta">No data</p>
+        </article>
+        <article class="card kpi">
+          <h2 class="kpi-label">Failed</h2>
+          <p class="kpi-value" id="kpi-failed">—</p>
+          <p class="kpi-meta" id="kpi-failed-meta">No data</p>
+        </article>
+      </section>
+
+      <section class="card" aria-labelledby="chart-title">
+        <div class="card-head">
+          <h2 id="chart-title">Daily volume</h2>
+          <div class="legend" aria-hidden="true">
+            <span><span class="swatch delivered"></span>Delivered</span>
+            <span><span class="swatch failed"></span>Failed</span>
+          </div>
+        </div>
+        <div id="chart" class="chart" role="img" aria-label="Daily volume chart">
+          <p class="loading">Loading…</p>
+        </div>
+        <details>
+          <summary>Show data table</summary>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Date</th>
+                  <th scope="col" class="num">Delivered</th>
+                  <th scope="col" class="num">Opened</th>
+                  <th scope="col" class="num">Clicked</th>
+                  <th scope="col" class="num">Failed</th>
+                </tr>
+              </thead>
+              <tbody id="daily-rows"></tbody>
+            </table>
+          </div>
+        </details>
+      </section>
+
+      <section class="grid-two">
+        <article class="card" aria-labelledby="dns-title">
+          <div class="card-head">
+            <h2 id="dns-title">Domain health</h2>
+            <span id="dns-state" class="badge">—</span>
+          </div>
+          <p class="meta" id="dns-meta">Loading…</p>
+          <div class="table-wrap">
+            <table class="dns-table">
+              <thead>
+                <tr>
+                  <th scope="col">Record</th>
+                  <th scope="col">Name and value</th>
+                  <th scope="col">Status</th>
+                </tr>
+              </thead>
+              <tbody id="dns-rows"></tbody>
+            </table>
+          </div>
+        </article>
+
+        <article class="card" aria-labelledby="events-title">
+          <div class="card-head">
+            <h2 id="events-title">Recent events</h2>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Time</th>
+                  <th scope="col">Event</th>
+                  <th scope="col">Recipient</th>
+                  <th scope="col">Subject</th>
+                </tr>
+              </thead>
+              <tbody id="events-rows"></tbody>
+            </table>
+          </div>
+        </article>
+      </section>
+    </main>
+
+    <script>
+      (function () {
+        'use strict';
+
+        var PREFS_KEY = 'mailgun-dashboard.view.v1';
+        var RANGE_LABELS = { '7d': 'Last 7 days', '30d': 'Last 30 days' };
+        var state = {
+          accounts: [],
+          defaultAccount: null,
+          accountId: null,
+          range: '7d',
+          data: null,
+          loading: false,
+          error: null,
+        };
+        var requestSeq = 0;
+
+        function $(id) {
+          return document.getElementById(id);
+        }
+
+        var mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+        function applyTheme() {
+          document.documentElement.dataset.theme = mq && mq.matches ? 'dark' : 'light';
+        }
+        applyTheme();
+        if (mq) {
+          if (mq.addEventListener) mq.addEventListener('change', applyTheme);
+          else if (mq.addListener) mq.addListener(applyTheme);
+        }
+
+        function loadPrefs() {
+          try {
+            var raw = localStorage.getItem(PREFS_KEY);
+            var parsed = raw ? JSON.parse(raw) : null;
+            return parsed && typeof parsed === 'object' ? parsed : {};
+          } catch (error) {
+            return {};
+          }
+        }
+        function savePrefs() {
+          try {
+            localStorage.setItem(PREFS_KEY, JSON.stringify({ accountId: state.accountId, range: state.range }));
+          } catch (error) {
+            /* storage unavailable: view preferences are optional */
+          }
+        }
+        document.addEventListener('visibilitychange', function () {
+          if (document.visibilityState === 'hidden') savePrefs();
+        });
+
+        var fmt = new Intl.NumberFormat('en');
+        var fmtCompact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
+
+        function fmtNum(value) {
+          return fmt.format(value);
+        }
+        function pct(part, whole) {
+          return whole > 0 ? ((part / whole) * 100).toFixed(1) + '%' : '—';
+        }
+        function shortDate(iso) {
+          var d = new Date(iso + 'T00:00:00Z');
+          return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+        }
+        function formatEventTime(ts) {
+          if (typeof ts !== 'number') return '—';
+          return new Date(ts * 1000).toLocaleString('en-GB', {
+            day: 'numeric',
+            month: 'short',
+            hour: '2-digit',
+            minute: '2-digit',
+          });
+        }
+        function niceStep(raw) {
+          if (raw <= 1) return 1;
+          var exp = Math.pow(10, Math.floor(Math.log10(raw)));
+          var f = raw / exp;
+          var nf = f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10;
+          return nf * exp;
+        }
+        function makeCell(text, className) {
+          var cell = document.createElement('td');
+          if (className) cell.className = className;
+          if (text !== undefined && text !== null) cell.textContent = text;
+          return cell;
+        }
+        function makeEmptyRow(colSpan, text) {
+          var tr = document.createElement('tr');
+          var cell = makeCell(text);
+          cell.colSpan = colSpan;
+          cell.style.color = 'var(--mcode-text-muted)';
+          cell.style.textAlign = 'center';
+          cell.style.padding = '20px 0';
+          tr.appendChild(cell);
+          return tr;
+        }
+        function makeBadge(text, tone) {
+          var span = document.createElement('span');
+          span.className = 'badge ' + tone;
+          span.textContent = text;
+          return span;
+        }
+
+        function renderAccounts() {
+          var host = $('accounts');
+          host.replaceChildren();
+          state.accounts.forEach(function (account) {
+            var btn = document.createElement('button');
+            btn.type = 'button';
+            btn.textContent = account.label;
+            btn.setAttribute('aria-pressed', String(account.id === state.accountId));
+            btn.addEventListener('click', function () {
+              if (state.accountId === account.id) return;
+              state.accountId = account.id;
+              state.data = null;
+              savePrefs();
+              renderAccounts();
+              loadOverview();
+            });
+            host.appendChild(btn);
+          });
+        }
+
+        function render() {
+          var app = $('app');
+          app.setAttribute('aria-busy', state.loading ? 'true' : 'false');
+
+          var refreshBtn = $('refresh');
+          refreshBtn.disabled = state.loading || !state.accountId;
+          refreshBtn.textContent = state.loading ? 'Refreshing…' : 'Refresh';
+
+          var account = null;
+          for (var i = 0; i < state.accounts.length; i++) {
+            if (state.accounts[i].id === state.accountId) account = state.accounts[i];
+          }
+          $('subtitle').textContent = account
+            ? account.label + ' · ' + account.domain + ' · ' + account.region.toUpperCase() + ' region'
+            : 'Sending health and delivery activity';
+
+          var rangeButtons = $('ranges').querySelectorAll('button');
+          for (var j = 0; j < rangeButtons.length; j++) {
+            rangeButtons[j].setAttribute('aria-pressed', String(rangeButtons[j].dataset.range === state.range));
+          }
+
+          var banner = $('error-banner');
+          if (state.error) {
+            banner.textContent = state.error;
+            banner.hidden = false;
+          } else {
+            banner.hidden = true;
+            banner.textContent = '';
+          }
+
+          var updated = $('updated');
+          if (state.loading) {
+            updated.textContent = 'Loading…';
+          } else if (state.data) {
+            var time = new Date(state.data.fetchedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+            updated.textContent = 'Updated ' + time + ' · ' + (RANGE_LABELS[state.data.range] || state.data.range);
+          } else {
+            updated.textContent = '';
+          }
+
+          renderKpis();
+          renderChart();
+          renderDns();
+          renderEvents();
+        }
+
+        function renderKpis() {
+          var stats = state.data ? state.data.stats : null;
+          if (!stats) {
+            var noData = state.loading && !state.data ? 'Loading…' : state.data && state.data.errors && state.data.errors.stats ? 'Unavailable' : 'No data';
+            $('kpi-delivered').textContent = '—';
+            $('kpi-opened').textContent = '—';
+            $('kpi-clicked').textContent = '—';
+            $('kpi-failed').textContent = '—';
+            $('kpi-delivered-meta').textContent = noData;
+            $('kpi-opened-meta').textContent = noData;
+            $('kpi-clicked-meta').textContent = noData;
+            $('kpi-failed-meta').textContent = noData;
+            return;
+          }
+          $('kpi-delivered').textContent = fmtNum(stats.delivered);
+          $('kpi-delivered-meta').textContent = RANGE_LABELS[state.data.range] || state.data.range;
+          $('kpi-opened').textContent = fmtNum(stats.opened);
+          $('kpi-opened-meta').textContent = 'Open rate ' + pct(stats.opened, stats.delivered);
+          $('kpi-clicked').textContent = fmtNum(stats.clicked);
+          $('kpi-clicked-meta').textContent = 'Click rate ' + pct(stats.clicked, stats.delivered);
+          $('kpi-failed').textContent = fmtNum(stats.failed);
+          $('kpi-failed-meta').textContent = 'Failure rate ' + pct(stats.failed, stats.delivered + stats.failed);
+        }
+
+        function renderChart() {
+          var host = $('chart');
+          var tbody = $('daily-rows');
+          tbody.replaceChildren();
+
+          if (!state.data) {
+            host.setAttribute('aria-label', 'Daily volume chart');
+            host.innerHTML = state.loading ? '<p class="loading">Loading…</p>' : '<p class="empty">No data yet.</p>';
+            tbody.appendChild(makeEmptyRow(5, state.loading ? 'Loading…' : 'No daily data.'));
+            return;
+          }
+
+          var series = state.data.series || [];
+          series.forEach(function (day) {
+            var tr = document.createElement('tr');
+            tr.appendChild(makeCell(day.date));
+            tr.appendChild(makeCell(fmtNum(day.delivered), 'num'));
+            tr.appendChild(makeCell(fmtNum(day.opened), 'num'));
+            tr.appendChild(makeCell(fmtNum(day.clicked), 'num'));
+            tr.appendChild(makeCell(fmtNum(day.failed), 'num'));
+            tbody.appendChild(tr);
+          });
+          if (series.length === 0) {
+            var message = state.data.errors && state.data.errors.stats ? 'Stats unavailable.' : 'No email activity in this range.';
+            tbody.appendChild(makeEmptyRow(5, message));
+            host.innerHTML = '<p class="empty">' + message + '</p>';
+            host.setAttribute('aria-label', 'Daily volume chart: ' + message);
+            return;
+          }
+
+          var stats = state.data.stats || { delivered: 0, failed: 0 };
+          if (stats.delivered === 0 && stats.failed === 0) {
+            host.innerHTML = '<p class="empty">No email activity in this range.</p>';
+            host.setAttribute('aria-label', 'Daily volume chart: no email activity in this range.');
+            return;
+          }
+
+          var W = 720;
+          var H = 220;
+          var padL = 44;
+          var padR = 10;
+          var padT = 12;
+          var padB = 28;
+          var plotW = W - padL - padR;
+          var plotH = H - padT - padB;
+          var maxVal = 1;
+          series.forEach(function (d) {
+            maxVal = Math.max(maxVal, d.delivered + d.failed);
+          });
+          var step = niceStep(maxVal / 4);
+          var yMax = step * 4;
+          var baseY = padT + plotH;
+          var parts = [];
+
+          for (var t = 0; t <= 4; t++) {
+            var val = step * t;
+            var y = baseY - (val / yMax) * plotH;
+            parts.push(
+              '<line x1="' + padL + '" y1="' + y.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + y.toFixed(1) + '" stroke="var(--mcode-border)" stroke-width="1"/>'
+            );
+            parts.push(
+              '<text x="' + (padL - 8) + '" y="' + (y + 3).toFixed(1) + '" text-anchor="end" font-size="10" fill="var(--mcode-text-muted)">' +
+                fmtCompact.format(val) +
+                '</text>'
+            );
+          }
+
+          var n = series.length;
+          var slot = plotW / n;
+          var barW = Math.max(2, Math.min(36, slot * 0.6));
+          var labelStep = Math.ceil(n / 7);
+
+          series.forEach(function (d, index) {
+            var x = padL + slot * index + (slot - barW) / 2;
+            var dh = (d.delivered / yMax) * plotH;
+            var fh = (d.failed / yMax) * plotH;
+            if (dh > 0) {
+              parts.push(
+                '<rect x="' + x.toFixed(1) + '" y="' + (baseY - dh).toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + dh.toFixed(1) + '" rx="2" fill="var(--mcode-accent)"><title>' +
+                  shortDate(d.date) + ': ' + fmtNum(d.delivered) + ' delivered</title></rect>'
+              );
+            }
+            if (fh > 0) {
+              parts.push(
+                '<rect x="' + x.toFixed(1) + '" y="' + (baseY - dh - fh).toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + fh.toFixed(1) + '" rx="2" fill="var(--mcode-danger)"><title>' +
+                  shortDate(d.date) + ': ' + fmtNum(d.failed) + ' failed</title></rect>'
+              );
+            }
+            if (index % labelStep === 0 || index === n - 1) {
+              parts.push(
+                '<text x="' + (padL + slot * index + slot / 2).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="middle" font-size="10" fill="var(--mcode-text-muted)">' +
+                  shortDate(d.date) + '</text>'
+              );
+            }
+          });
+
+          host.innerHTML = '<svg viewBox="0 0 ' + W + ' ' + H + '" aria-hidden="true" focusable="false">' + parts.join('') + '</svg>';
+          host.setAttribute(
+            'aria-label',
+            'Daily volume chart for ' + (RANGE_LABELS[state.data.range] || state.data.range) + ': ' +
+              fmtNum(stats.delivered) + ' delivered, ' + fmtNum(stats.failed) + ' failed.'
+          );
+        }
+
+        function renderDns() {
+          var badge = $('dns-state');
+          var meta = $('dns-meta');
+          var tbody = $('dns-rows');
+          tbody.replaceChildren();
+
+          if (!state.data) {
+            badge.className = 'badge';
+            badge.textContent = '—';
+            meta.textContent = state.loading ? 'Loading…' : 'No data yet.';
+            return;
+          }
+
+          var dns = state.data.dns;
+          if (!dns) {
+            badge.className = 'badge';
+            badge.textContent = 'Unavailable';
+            meta.textContent = (state.data.errors && state.data.errors.dns) || 'Domain status is unavailable.';
+            tbody.appendChild(makeEmptyRow(3, 'DNS records unavailable.'));
+            return;
+          }
+
+          var active = dns.state === 'active';
+          badge.className = 'badge ' + (active && dns.allValid ? 'success' : 'warning');
+          badge.textContent = active ? 'Active' : dns.state || 'Unknown';
+          meta.textContent = dns.validCount + ' of ' + dns.total + ' DNS records valid';
+
+          if (dns.records.length === 0) {
+            tbody.appendChild(makeEmptyRow(3, 'No DNS records returned.'));
+            return;
+          }
+
+          dns.records.forEach(function (record) {
+            var tr = document.createElement('tr');
+
+            var recordCell = document.createElement('td');
+            var recordCode = document.createElement('code');
+            recordCode.textContent = record.record;
+            var purpose = document.createElement('div');
+            purpose.className = 'purpose';
+            purpose.textContent = record.purpose;
+            recordCell.appendChild(recordCode);
+            recordCell.appendChild(purpose);
+            tr.appendChild(recordCell);
+
+            var nameCell = document.createElement('td');
+            var nameCode = document.createElement('code');
+            nameCode.textContent = record.name;
+            var valueDiv = document.createElement('div');
+            valueDiv.className = 'value';
+            valueDiv.textContent = record.value;
+            valueDiv.title = record.value;
+            nameCell.appendChild(nameCode);
+            nameCell.appendChild(valueDiv);
+            tr.appendChild(nameCell);
+
+            var statusCell = document.createElement('td');
+            statusCell.appendChild(makeBadge(record.valid ? 'Valid' : 'Invalid', record.valid ? 'success' : 'danger'));
+            tr.appendChild(statusCell);
+
+            tbody.appendChild(tr);
+          });
+        }
+
+        function renderEvents() {
+          var tbody = $('events-rows');
+          tbody.replaceChildren();
+
+          if (!state.data) {
+            tbody.appendChild(makeEmptyRow(4, state.loading ? 'Loading…' : 'No data yet.'));
+            return;
+          }
+
+          if (state.data.errors && state.data.errors.events) {
+            tbody.appendChild(makeEmptyRow(4, 'Events unavailable: ' + state.data.errors.events));
+            return;
+          }
+
+          var events = state.data.events || [];
+          if (events.length === 0) {
+            tbody.appendChild(makeEmptyRow(4, 'No recent events in this range.'));
+            return;
+          }
+
+          var tones = { delivered: 'success', failed: 'danger', complained: 'danger', opened: 'accent', clicked: 'accent', unsubscribed: 'neutral' };
+
+          events.forEach(function (item) {
+            var tr = document.createElement('tr');
+            tr.appendChild(makeCell(formatEventTime(item.timestamp)));
+
+            var eventCell = document.createElement('td');
+            eventCell.appendChild(makeBadge(item.event, tones[item.event] || 'neutral'));
+            tr.appendChild(eventCell);
+
+            tr.appendChild(makeCell(item.recipient || '—', 'recipient'));
+            var subject = item.subject || item.reason || '—';
+            tr.appendChild(makeCell(subject, 'subject'));
+            tbody.appendChild(tr);
+          });
+        }
+
+        async function loadOverview(options) {
+          var refresh = Boolean(options && options.refresh);
+          if (!state.accountId) return;
+          var seq = ++requestSeq;
+          state.loading = true;
+          state.error = null;
+          render();
+
+          var query = new URLSearchParams({ account: state.accountId, range: state.range });
+          if (refresh) query.set('refresh', '1');
+
+          try {
+            var res = await fetch('/api/overview?' + query.toString());
+            var body = await res.json().catch(function () {
+              return null;
+            });
+            if (seq !== requestSeq) return;
+            if (!res.ok) {
+              throw new Error((body && body.error && body.error.message) || 'Request failed (HTTP ' + res.status + ').');
+            }
+            state.data = body;
+          } catch (error) {
+            if (seq !== requestSeq) return;
+            state.data = null;
+            state.error = 'Could not load Mailgun data: ' + (error && error.message ? error.message : 'request failed');
+          } finally {
+            if (seq === requestSeq) {
+              state.loading = false;
+              render();
+            }
+          }
+        }
+
+        async function init() {
+          render();
+          try {
+            var res = await fetch('/api/accounts');
+            var body = await res.json().catch(function () {
+              return null;
+            });
+            if (!res.ok) {
+              throw new Error((body && body.error && body.error.message) || 'Request failed (HTTP ' + res.status + ').');
+            }
+            if (!body || !Array.isArray(body.accounts) || body.accounts.length === 0) {
+              throw new Error('No Mailgun accounts are configured.');
+            }
+            state.accounts = body.accounts;
+            state.defaultAccount = body.defaultAccount;
+
+            var saved = loadPrefs();
+            var wanted = null;
+            var fallback = null;
+            state.accounts.forEach(function (account) {
+              if (account.id === saved.accountId) wanted = account;
+              if (account.id === state.defaultAccount && !fallback) fallback = account;
+            });
+            if (!fallback) fallback = state.accounts[0];
+            state.accountId = (wanted || fallback).id;
+            if (saved.range === '7d' || saved.range === '30d') state.range = saved.range;
+
+            renderAccounts();
+            savePrefs();
+            render();
+            await loadOverview();
+          } catch (error) {
+            state.error = 'Could not load Mailgun accounts: ' + (error && error.message ? error.message : 'request failed');
+            state.loading = false;
+            render();
+          }
+        }
+
+        $('refresh').addEventListener('click', function () {
+          loadOverview({ refresh: true });
+        });
+        var rangeButtons = $('ranges').querySelectorAll('button');
+        for (var r = 0; r < rangeButtons.length; r++) {
+          rangeButtons[r].addEventListener('click', function () {
+            var next = this.dataset.range;
+            if (next === state.range) return;
+            state.range = next;
+            state.data = null;
+            savePrefs();
+            loadOverview();
+          });
+        }
+
+        init();
+      })();
+    </script>
+  </body>
+</html>
