@@ -15,7 +15,7 @@
 - **时差基准**：列表第一个城市标记为「基准 / Baseline」。其余卡片显示「比北京晚 13 小时 / 13 hours behind Beijing」「比北京早 1 小时 / 1 hour ahead of Beijing」等对照（包含 UTC+5:30 这样的半小时时区）、UTC 偏移（纽约显示 EST/EDT），日期与基准不同时显示「昨天 / Yesterday」「明天 / Tomorrow」标签。
 - **昼夜与工作时段**：日间/晚间/夜间（Day/Evening/Night）、工作时段/周末休息/非工作时段（Work hours/Weekend/Off hours），以及 24 小时进度条（高亮周一至周五 09:00–18:00 并标出当前时刻）。
 - **双语界面**：所有静态与动态文字都跟随宿主 UI 语言，包括标题、按钮、弹窗、卡片、日期、星期、相对时差、状态标签、播报、错误信息和 ARIA 标签。`en` 显示英文，`zh-Hans` 显示简体中文，其它值或缺失时保持英文。
-- **悬浮小窗**：点击「悬浮小窗 / Floating window」进入紧凑、透明、无边框、始终置顶的卡片，头部提供三档固定尺寸：**小 S 320 × 200**、**中 M 380 × 240**（默认）、**大 L 460 × 280**。悬浮时页面将窗口锁定为 `resizable: false`；切换尺寸或拖动时会临时 `resizable: true`，在移动/改尺寸的更新中同时携带固定 `width`/`height` 与 `x`/`y`，随后重新锁定，避免缩放 DPI 下拖动导致窗口逐渐变大。显示 2–3 个城市时行高自动撑满卡片、底部不留白；更多城市在列表内部滚动。按住卡片上除按钮外的任意位置拖动即可移动窗口；完整窗口可拖动标题区域。移动通过 Pointer Events 调用 `window.miniapp.window.update(...)` 实现，不依赖 CSS 的 app-region 拖拽区域。「展开 / Expand」打开 1040 × 696 的完整无边框窗口（不置顶）；「悬浮小窗」再缩回；卡片内的「收回 / Dock」或完整窗口里的「收回面板 / Dock to panel」返回侧边面板。
+- **悬浮小窗**：点击「悬浮小窗 / Floating window」进入紧凑、透明、无边框、始终置顶的卡片，头部提供三档固定尺寸：**小 S 320 × 200**、**中 M 380 × 240**（默认）、**大 L 460 × 280**。S / M / L 切换器默认隐藏（`opacity: 0`、`pointer-events: none`），鼠标移入悬浮窗时显示，移出后淡出隐藏；键盘 `:focus-visible` 聚焦时同样显示，隐藏时仍保留占位以避免头部跳动。悬浮时页面将窗口锁定为 `resizable: false`；切换尺寸或拖动时会临时 `resizable: true`，在移动/改尺寸的更新中同时携带固定 `width`/`height` 与 `x`/`y`，随后重新锁定，避免缩放 DPI 下拖动导致窗口逐渐变大。显示 2–3 个城市时行高自动撑满卡片、底部不留白；更多城市在列表内部滚动。按住卡片上除按钮外的任意位置拖动即可移动窗口；完整窗口可拖动标题区域。移动通过 Pointer Events 调用 `window.miniapp.window.update(...)` 实现，不依赖 CSS 的 app-region 拖拽区域。「展开 / Expand」打开 1040 × 696 的完整无边框窗口（不置顶）；「悬浮小窗」再缩回；卡片内的「收回 / Dock」或完整窗口里的「收回面板 / Dock to panel」返回侧边面板。
 - **主题**：通过 `window.miniapp.host.ui` 跟随 MiniMax Code 的明暗主题；普通浏览器下退回 `prefers-color-scheme`。
 - **设置保存**：所选城市、时间格式与悬浮尺寸（`floatSize`：`"s"`、`"m"` 或 `"l"`，默认 `"m"`）由 Node 服务保存在 `context.dataDir`，页面刷新和运行时重启后仍会保留。
 
@@ -43,6 +43,7 @@
 - **实际宿主中的悬浮尺寸、拖动与收回/悬浮（zh-Hans，Windows 125% 缩放）**：
   - 点击「悬浮小窗」进入 380 × 240 的中号悬浮窗（`resizable: false`、`frame: false`、`transparent: true`、`alwaysOnTop: true`）；头部 S / M / L 按钮切换为 320 × 200、460 × 280 再回到 380 × 240，各档均锁定 `resizable: false`，并通过 `PUT /dashboard/api/preferences` 持久化 `floatSize: "m"`。
   - 在 125% 缩放下，锁定后只传 `{x, y}` 仍会让窗口每次更新增长约 1 px；每次拖动同时携带 `{x, y, width, height, resizable: true}` 则保持稳定。用 Browser 鼠标在卡片上连续拖动 4 次后窗口稳定在 381 × 241（380 × 240 请求在 125% 下的 1 px 取整差），不再继续增长，每次拖动结束自动重新锁定 `resizable: false`。
+  - S / M / L 切换器初始为 `opacity: 0` 且 `pointer-events: none`；鼠标移入悬浮窗后显示（`opacity: 1`），点击 S 切换到 321 × 201（320 × 200 请求），鼠标移出窗口后再次隐藏并恢复 `pointer-events: none`（即使 S 按钮仍保有 DOM 焦点）；再次移入重新显示，点击 M 恢复锁定后的 381 × 241 状态；控制台无警告或错误。
   - 「展开」把窗口调整为 1040 × 696（`resizable: true`、`alwaysOnTop: false`）；「悬浮小窗」回到 380 × 240 并置顶锁定；「收回」进入 `mode: "inline"`；再从侧边面板点击「悬浮小窗」时页面随 `modeChangeReloadsPage: true` 重载并重建 380 × 240 锁定悬浮窗，不显示错误条（切换期间遇到 `BUSY` 的锁定请求会静默重试）。
   - 2–3 个城市时行高撑满卡片、底部间距 0 px；6 个城市时在 S/M/L 各档均在列表内部滚动（例如 M：可视高 174、滚动高 340），窗口保持预设尺寸；移除测试城市后恢复默认两城市视图。
 - **诊断**：所检查的页面加载中，控制台无警告或错误，无失败、4xx 或 5xx 请求。

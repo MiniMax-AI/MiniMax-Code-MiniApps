@@ -1485,6 +1485,16 @@
         border: 1px solid var(--mcode-border);
         border-radius: 6px;
         background: var(--mcode-bg-secondary);
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 140ms ease-out;
+      }
+
+      /* Show the S/M/L size switcher only while the pointer is over the floating window (or keyboard-focused). */
+      #float-widget:hover .float-sizes,
+      #float-widget:has(.float-size-btn:focus-visible) .float-sizes {
+        opacity: 1;
+        pointer-events: auto;
       }
 
       .float-size-btn {
@@ -1711,6 +1721,7 @@
         .btn,
         .icon-btn,
         .float-btn,
+        .float-sizes,
         .catalog-add {
           transition: none;
         }
