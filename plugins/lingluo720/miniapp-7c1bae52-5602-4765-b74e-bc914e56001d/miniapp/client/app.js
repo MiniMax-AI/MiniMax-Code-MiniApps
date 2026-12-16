@@ -554,20 +554,160 @@ function buildQuotaWindow(title, win) {
   );
 }
 
+function quotaRegionText(region) {
+  return region === 'global' ? '海外站' : region === 'cn' ? '国内站' : '';
+}
+
+async function saveQuotaConfig(payload, button, idleText) {
+  if (button) {
+    button.disabled = true;
+    button.textContent = '保存中…';
+  }
+  try {
+    const response = await fetch('/api/quota/config', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    let result = null;
+    try {
+      result = await response.json();
+    } catch (err) {
+      result = null;
+    }
+    if (!response.ok || !result || result.ok !== true) {
+      const message =
+        result && result.error && typeof result.error.message === 'string' ? result.error.message : '保存设置失败，请稍后重试。';
+      throw new Error(message);
+    }
+    await fetchUsage({ fresh: true });
+  } catch (err) {
+    showToast((err && err.message) || '保存设置失败，请稍后重试。');
+    if (button && button.isConnected) {
+      button.disabled = false;
+      button.textContent = idleText || '保存';
+    }
+  }
+}
+
+function renderQuotaSetup(cfg) {
+  const available = cfg.available || {};
+  let preferred = 'file';
+  if (cfg.credential === 'env' || cfg.credential === 'file') preferred = cfg.credential;
+  else if (!available.file && available.env) preferred = 'env';
+  const region = cfg.region === 'global' ? 'global' : 'cn';
+
+  const credentialSelect = h('select', { id: 'quotaCredential', class: 'quota-select', 'aria-label': '凭据来源' });
+  const credentialOptions = [
+    { value: 'file', text: '密钥文件 ~/.minimax-quota/keys.env' + (available.file ? '（已配置）' : '（未检测到）') },
+    { value: 'env', text: '环境变量 MINIMAX_API_KEY' + (available.env ? '（已配置）' : '（未检测到）') },
+  ];
+  for (const item of credentialOptions) {
+    const option = h('option', { value: item.value, text: item.text });
+    if (item.value === preferred) option.selected = true;
+    credentialSelect.appendChild(option);
+  }
+
+  const regionSelect = h('select', { id: 'quotaRegion', class: 'quota-select', 'aria-label': '站点' });
+  const regionOptions = [
+    { value: 'cn', text: '国内站（api.minimax.cn）' },
+    { value: 'global', text: '海外站（api.minimax.io）' },
+  ];
+  for (const item of regionOptions) {
+    const option = h('option', { value: item.value, text: item.text });
+    if (item.value === region) option.selected = true;
+    regionSelect.appendChild(option);
+  }
+
+  const enableBtn = h(
+    'button',
+    {
+      class: 'btn btn-primary',
+      type: 'button',
+      id: 'quotaEnableBtn',
+      onclick: function () {
+        const credEl = document.getElementById('quotaCredential');
+        const regEl = document.getElementById('quotaRegion');
+        saveQuotaConfig(
+          {
+            enabled: true,
+            credential: credEl ? credEl.value : 'file',
+            region: regEl ? regEl.value : 'cn',
+          },
+          enableBtn,
+          '开启实时额度'
+        );
+      },
+    },
+    '开启实时额度'
+  );
+
+  return h(
+    'div',
+    { class: 'quota-setup' },
+    h('p', { class: 'quota-note', text: '默认关闭，本地用量不受影响。开启后才会用所选凭据请求 MiniMax 官方额度接口。' }),
+    h(
+      'div',
+      { class: 'quota-form' },
+      h('label', { class: 'quota-field' }, h('span', { text: '凭据' }), credentialSelect),
+      h('label', { class: 'quota-field' }, h('span', { text: '站点' }), regionSelect),
+      enableBtn
+    )
+  );
+}
+
 function renderQuotaPanel(data) {
   const quota = data.quota;
-  const subText = quota && quota.ok ? 'MiniMax M Plan · ' + quota.regionLabel : 'MiniMax M Plan';
+  const cfg =
+    data.quotaConfig && typeof data.quotaConfig === 'object'
+      ? data.quotaConfig
+      : { enabled: false, credential: '', region: '', available: {} };
+  const configured = cfg.enabled === true;
+
+  let subText = 'MiniMax M Plan';
+  if (configured) {
+    const regionLabel = quota && quota.ok && quota.regionLabel ? quota.regionLabel : quotaRegionText(cfg.region);
+    if (regionLabel) subText += ' · ' + regionLabel;
+  }
+
+  const actions = h('div', { class: 'quota-actions' }, h('span', { class: 'panel-sub', text: subText }));
+  if (configured) {
+    actions.appendChild(
+      h(
+        'button',
+        {
+          class: 'link-btn',
+          type: 'button',
+          id: 'quotaDisableBtn',
+          title: '关闭实时额度后可重新选择凭据和站点',
+          onclick: function () {
+            saveQuotaConfig({ enabled: false }, this, '关闭');
+          },
+        },
+        '关闭'
+      )
+    );
+  }
+
   const section = h(
     'section',
     { class: 'panel vstack quota-panel', 'aria-labelledby': 'quota-title' },
-    h('header', { class: 'panel-head' }, h('h2', { id: 'quota-title', text: '套餐额度' }), h('span', { class: 'panel-sub', text: subText }))
+    h('header', { class: 'panel-head' }, h('h2', { id: 'quota-title', text: '套餐额度' }), actions)
   );
-  if (!quota) {
-    section.appendChild(h('p', { class: 'panel-empty', text: '暂无套餐额度数据。' }));
+
+  if (!configured) {
+    section.appendChild(renderQuotaSetup(cfg));
+    return section;
+  }
+
+  if (!quota || quota.reason === 'disabled') {
+    section.appendChild(h('p', { class: 'panel-empty', text: '实时套餐额度未开启，可关闭后重新开启。' }));
     return section;
   }
   if (!quota.ok) {
-    section.appendChild(h('p', { class: 'panel-empty', text: (quota.message || '额度查询失败') + '。' }));
+    section.appendChild(
+      h('p', { class: 'panel-empty', text: (quota.message || '额度查询失败') + '。可点右上角刷新重试，或关闭后重新选择凭据与站点。' })
+    );
     return section;
   }
   const pools = quota.pools || [];

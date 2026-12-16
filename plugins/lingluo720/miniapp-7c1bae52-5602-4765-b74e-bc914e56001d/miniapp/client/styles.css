@@ -1009,6 +1009,91 @@ h3 {
   color: var(--mcode-text-muted);
 }
 
+.quota-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+  flex-wrap: wrap;
+}
+
+.link-btn {
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--mcode-accent);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.link-btn:hover {
+  background: var(--mcode-bg-secondary);
+}
+
+.link-btn:focus-visible {
+  outline: 2px solid var(--mcode-accent);
+  outline-offset: 1px;
+}
+
+.link-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.quota-setup {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.quota-note {
+  color: var(--mcode-text-muted);
+  font-size: 12px;
+}
+
+.quota-form {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px 12px;
+  flex-wrap: wrap;
+}
+
+.quota-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1 1 220px;
+  min-width: 0;
+  color: var(--mcode-text-muted);
+  font-size: 12px;
+}
+
+.quota-select {
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--mcode-border);
+  border-radius: 8px;
+  background: var(--mcode-surface);
+  color: var(--mcode-text);
+  font: inherit;
+  font-size: 13px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.quota-select:focus-visible {
+  outline: 2px solid var(--mcode-accent);
+  outline-offset: 1px;
+}
+
+.quota-form .btn {
+  flex: none;
+}
+
 /* ---------- 模型明细表 ---------- */
 
 .models-section {

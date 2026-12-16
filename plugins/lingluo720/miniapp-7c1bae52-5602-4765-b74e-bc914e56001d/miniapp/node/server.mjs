@@ -10,6 +10,8 @@ import { createUsageService } from './usage-service.mjs';
 
 const SURFACE_PATH = '/dashboard';
 const API_USAGE_PATH = '/api/usage';
+const API_QUOTA_CONFIG_PATH = '/api/quota/config';
+const MAX_JSON_BODY_BYTES = 4096;
 
 const CLIENT_ASSETS = {
   '/assets/styles.css': { file: 'styles.css', type: 'text/css; charset=utf-8' },
@@ -97,6 +99,31 @@ async function handleRequest(request, response, deps) {
     return;
   }
 
+  if (url.pathname === API_QUOTA_CONFIG_PATH) {
+    if (method !== 'POST') {
+      sendText(response, 405, 'text/plain; charset=utf-8', 'Method Not Allowed', { allow: 'POST' });
+      return;
+    }
+    let body;
+    try {
+      body = await readJsonBody(request, MAX_JSON_BODY_BYTES);
+    } catch {
+      sendJson(response, 400, { ok: false, error: { code: 'INVALID_ARGUMENTS', message: '请求格式无效。' } });
+      return;
+    }
+    try {
+      const quotaConfig = await deps.service.updateQuotaConfig(body);
+      sendJson(response, 200, { ok: true, quotaConfig });
+    } catch (err) {
+      if (err && err.code === 'INVALID_ARGUMENTS') {
+        sendJson(response, 400, { ok: false, error: { code: 'INVALID_ARGUMENTS', message: err.message || '参数无效。' } });
+        return;
+      }
+      throw err;
+    }
+    return;
+  }
+
   if (method !== 'GET') {
     const known = url.pathname === SURFACE_PATH || url.pathname === API_USAGE_PATH || deps.assets.has(url.pathname);
     if (known) {
@@ -132,6 +159,45 @@ async function handleRequest(request, response, deps) {
   }
 
   sendJson(response, 404, { ok: false, error: { code: 'NOT_FOUND', message: '未找到请求的资源。' } });
+}
+
+function readJsonBody(request, limitBytes) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    let settled = false;
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    };
+    request.on('data', (chunk) => {
+      if (settled) return;
+      size += chunk.length;
+      if (size > limitBytes) {
+        fail(new Error('body_too_large'));
+        try {
+          request.destroy();
+        } catch {
+          // 忽略
+        }
+        return;
+      }
+      chunks.push(chunk);
+    });
+    request.on('end', () => {
+      if (settled) return;
+      settled = true;
+      try {
+        const text = Buffer.concat(chunks).toString('utf8').trim();
+        resolve(text ? JSON.parse(text) : {});
+      } catch (err) {
+        reject(err);
+      }
+    });
+    request.on('error', (err) => fail(err));
+    request.on('aborted', () => fail(new Error('aborted')));
+  });
 }
 
 function sendText(response, status, contentType, body, extraHeaders) {

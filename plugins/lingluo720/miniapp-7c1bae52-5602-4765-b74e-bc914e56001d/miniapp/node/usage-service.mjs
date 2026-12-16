@@ -23,12 +23,13 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { DatabaseSync } from 'node:sqlite';
-import { fetchPlanQuota } from './quota-service.mjs';
+import { credentialAvailability, fetchPlanQuota, isQuotaCredential, isQuotaRegion } from './quota-service.mjs';
 
 export const RANGE_IDS = ['all', '30d', '7d', 'today'];
 
 const SNAPSHOT_VERSION = 2;
 const SNAPSHOT_FILE = 'snapshot.json';
+const QUOTA_CONFIG_FILE = 'quota-settings.json';
 const CACHE_TTL_MS = 4000;
 const QUOTA_CACHE_TTL_MS = 45000;
 const MAX_MCODE_FILES = 4000;
@@ -839,6 +840,68 @@ export function createUsageService(options) {
   let inflight = null;
   let quotaCache = null;
   let quotaInflight = null;
+  let quotaConfigCache = null;
+
+  async function loadQuotaConfig() {
+    if (quotaConfigCache) return quotaConfigCache;
+    let loaded = null;
+    try {
+      const text = await readFile(join(dataDir, QUOTA_CONFIG_FILE), 'utf8');
+      const parsed = JSON.parse(text);
+      if (parsed && typeof parsed === 'object') {
+        loaded = {
+          enabled: parsed.enabled === true,
+          credential: isQuotaCredential(parsed.credential) ? parsed.credential : '',
+          region: isQuotaRegion(parsed.region) ? parsed.region : '',
+        };
+      }
+    } catch {
+      loaded = null;
+    }
+    const config = loaded || { enabled: false, credential: '', region: '' };
+    if (config.enabled && (!config.credential || !config.region)) config.enabled = false;
+    quotaConfigCache = config;
+    return config;
+  }
+
+  async function writeQuotaConfig(config) {
+    quotaConfigCache = config;
+    if (!dataDir) return config;
+    try {
+      await mkdir(dataDir, { recursive: true });
+      const target = join(dataDir, QUOTA_CONFIG_FILE);
+      const temp = target + '.' + process.pid + '.' + Date.now() + '.tmp';
+      await writeFile(temp, JSON.stringify(config, null, 2), 'utf8');
+      await rename(temp, target);
+    } catch (err) {
+      if (logger && typeof logger.warn === 'function') {
+        logger.warn('quota.config.write_failed', { code: (err && err.code) || 'write_failed' });
+      }
+    }
+    return config;
+  }
+
+  async function updateQuotaConfig(input) {
+    const request = input && typeof input === 'object' ? input : {};
+    const current = await loadQuotaConfig();
+    const enabled = request.enabled === true;
+    const credential = isQuotaCredential(request.credential) ? request.credential : '';
+    const region = isQuotaRegion(request.region) ? request.region : '';
+    if (enabled && (!credential || !region)) {
+      const err = new Error('开启实时套餐额度前需要先选择凭据和站点。');
+      err.code = 'INVALID_ARGUMENTS';
+      throw err;
+    }
+    const next = {
+      enabled,
+      credential: credential || (enabled ? '' : current.credential),
+      region: region || (enabled ? '' : current.region),
+    };
+    await writeQuotaConfig(next);
+    quotaCache = null;
+    quotaInflight = null;
+    return next;
+  }
 
   async function ensureScan(fresh, signal) {
     if (!fresh && cache && Date.now() - cache.at <= CACHE_TTL_MS) {
@@ -860,25 +923,41 @@ export function createUsageService(options) {
     return { scan: entry.scan, at: entry.at, isNew: true };
   }
 
-  async function getQuota(fresh, signal) {
-    if (!fresh && quotaCache && Date.now() - quotaCache.at <= QUOTA_CACHE_TTL_MS) return quotaCache.value;
-    if (quotaInflight) return quotaInflight;
-    quotaInflight = fetchPlanQuota({ env, signal })
+  async function getQuota(fresh, signal, config) {
+    if (!config.enabled) {
+      return { ok: false, reason: 'disabled', message: '实时套餐额度未开启', fetchedAt: Date.now() };
+    }
+    const configKey = config.credential + '|' + config.region;
+    if (!fresh && quotaCache && quotaCache.key === configKey && Date.now() - quotaCache.at <= QUOTA_CACHE_TTL_MS) {
+      return quotaCache.value;
+    }
+    if (quotaInflight && quotaInflight.key === configKey) return quotaInflight.promise;
+    const promise = fetchPlanQuota({ env, credential: config.credential, region: config.region, signal })
       .catch(() => ({ ok: false, reason: 'unexpected', message: '额度查询失败', fetchedAt: Date.now() }))
       .then((value) => {
-        quotaCache = { at: Date.now(), value };
+        quotaCache = { at: Date.now(), value, key: configKey };
+        if (quotaInflight && quotaInflight.promise === promise) quotaInflight = null;
         return value;
-      })
-      .finally(() => {
-        quotaInflight = null;
       });
-    return quotaInflight;
+    quotaInflight = { key: configKey, promise };
+    return promise;
   }
 
-  async function persistSnapshot(scan, at, quota) {
+  async function buildQuotaConfigInfo(config) {
+    const available = await credentialAvailability(env);
+    return {
+      enabled: config.enabled,
+      credential: config.credential,
+      region: config.region,
+      available,
+    };
+  }
+
+  async function persistSnapshot(scan, at, quota, quotaConfig) {
     try {
       const snapshot = buildSnapshot(scan, 'all', at);
       snapshot.quota = quota;
+      snapshot.quotaConfig = quotaConfig;
       await writeSnapshot(dataDir, snapshot);
     } catch (err) {
       if (logger && typeof logger.warn === 'function') {
@@ -893,10 +972,13 @@ export function createUsageService(options) {
     const fresh = request.fresh === true;
     try {
       const entry = await ensureScan(fresh, request.signal);
-      const quota = await getQuota(fresh, request.signal);
-      if (entry.isNew) await persistSnapshot(entry.scan, entry.at, quota);
+      const config = await loadQuotaConfig();
+      const quota = await getQuota(fresh, request.signal, config);
+      const quotaConfig = await buildQuotaConfigInfo(config);
+      if (entry.isNew) await persistSnapshot(entry.scan, entry.at, quota, quotaConfig);
       const snapshot = buildSnapshot(entry.scan, range, entry.at);
       snapshot.quota = quota;
+      snapshot.quotaConfig = quotaConfig;
       return snapshot;
     } catch (err) {
       if (err && err.name === 'AbortError') throw err;
@@ -909,5 +991,5 @@ export function createUsageService(options) {
     }
   }
 
-  return { getSnapshot };
+  return { getSnapshot, updateQuotaConfig };
 }
