@@ -1132,14 +1132,23 @@ $('save').onclick = async () => {
 };
 $('saveas').onclick = () => { if (!ribbon?.editor) return; $('saveasName').value = current.name.replace(/\.docx$/i, '') + '-copy.docx'; $('saveasDlg').classList.add('open'); $('saveasName').focus(); };
 $('saveasCancel').onclick = () => $('saveasDlg').classList.remove('open');
+// Save As: one request for a new name; a second request only after a conflict and the user's confirmation.
+async function saveAs(name) {
+  const bytes = Array.from(ribbon.save());
+  try { return await api('/api/doc/save', { path: null, name, bytes }); }
+  catch (e) {
+    if (!/同名文件已存在/.test(e.message)) throw e;
+    if (!confirm('同名文件已存在，是否替换？')) return null;
+    return api('/api/doc/save', { path: null, name, bytes, overwrite: true });
+  }
+}
 $('saveasOk').onclick = async () => {
   const name = $('saveasName').value.trim();
   if (!name) return;
-  let overwrite = false;
-  try { await api('/api/doc/save', { path: null, name, bytes: Array.from(ribbon.save()) }); }
-  catch (e) { if (!/同名文件已存在/.test(e.message)) { $('saveDirErr').textContent = ''; status('另存为失败：' + e.message); return; } overwrite = confirm('同名文件已存在，是否替换？'); if (!overwrite) return; }
+  let res;
+  try { res = await saveAs(name); } catch (e) { status('另存为失败：' + e.message); return; }
+  if (!res) return;
   $('saveasDlg').classList.remove('open');
-  const res = await api('/api/doc/save', { path: null, name, bytes: Array.from(ribbon.save()), overwrite });
   current.path = res.path; current.name = res.name;
   $('docname').textContent = res.name + '  ·  ' + res.path;
   status('已另存为 ' + res.path);

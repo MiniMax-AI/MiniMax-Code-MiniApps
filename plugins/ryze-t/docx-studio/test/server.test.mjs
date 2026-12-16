@@ -37,6 +37,22 @@ test('Save As refuses to replace an existing file without confirmation', async (
   } finally { await cleanup(); }
 });
 
+test('Save As dialog flow: a new name saves once; an existing name needs confirmation', async () => {
+  const { app, post, cleanup } = await boot();
+  try {
+    // New filename: the first request succeeds and is the one whose response the editor keeps.
+    const fresh = await post('/api/doc/save', { name: 'fresh.docx', bytes: [1] });
+    assert.equal(fresh.status, 200);
+    assert.equal(fresh.body.path.endsWith('fresh.docx'), true);
+    // Existing filename: the first request conflicts, the second (after confirmation) succeeds.
+    const conflict = await post('/api/doc/save', { name: 'fresh.docx', bytes: [2] });
+    assert.equal(conflict.status, 409);
+    const confirmed = await post('/api/doc/save', { name: 'fresh.docx', bytes: [2], overwrite: true });
+    assert.equal(confirmed.status, 200);
+    assert.deepEqual([...await readFile(confirmed.body.path)], [2]);
+  } finally { await cleanup(); }
+});
+
 test('a document saved to a custom folder opens with the system app', async () => {
   const saveDir = await mkdtemp(join(tmpdir(), 'docx-studio-folder-'));
   const outsidePath = join(tmpdir(), 'docx-studio-elsewhere-' + Date.now() + '.docx');
