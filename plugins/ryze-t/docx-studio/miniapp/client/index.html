@@ -339,7 +339,7 @@ async function mountEditor() {
   });
   ribbon.setStatus('就绪');
   localizeRibbon();
-  window.__docxStudio = { ribbon, applyPlan, outlineForAi };
+  window.__docxStudio = { ribbon, applyPlan, applyBatch, outlineForAi };
 }
 
 // Ribbon UI strings (English -> Chinese). Applied after mount and after every open, because the ribbon re-renders its controls.
@@ -771,7 +771,7 @@ function aiPreview(plans, wholeDocument) {
     if (!epochCurrent(epoch)) { aiLog('bot', '文档在确认前发生了变化，这次修改已取消，请重新发送。'); return; }
     const list = Array.isArray(pl) ? pl : [pl];
     try {
-      if (list.length > 1) { batchDepth++; try { await applyBatch(list); } finally { batchDepth--; } } else await applyPlan(list[0]);
+      if (list.length > 1) await applyBatch(list); else await applyPlan(list[0]);
     } catch (e) { aiLog('bot', e.message); }
   };
   no.onclick = () => { clearPending(); aiLog('bot', '已放弃这次修改。'); };
@@ -927,7 +927,7 @@ async function runAi() {
     const plans = Array.isArray(plan) ? plan : [plan];
     if (plans.length > 1) aiLog('bot', '这次会执行 ' + plans.length + ' 个修改。');
     if (scoped && !wholeDocument && !$('aiConfirm').checked) {
-      if (plans.length > 1) { batchDepth++; try { await applyBatch(plans); } finally { batchDepth--; } } else await applyPlan(plans[0]);
+      if (plans.length > 1) await applyBatch(plans); else await applyPlan(plans[0]);
     } else {
       pendingPlan = plans;
       pendingEpoch = requestEpoch;
@@ -1001,6 +1001,7 @@ function restoreUndoRecord(rec) {
 function undoButton(rec, label) {
   const undo = document.createElement('button'); undo.className = 'linkbtn'; undo.textContent = label || '撤销这次修改';
   undo.onclick = () => {
+    if (!rec) { aiLog('bot', '这次修改没有单独的撤销记录。批量修改请使用整批修改完成后的撤销按钮。'); return; }
     if (!undoRecordValid(rec)) { aiLog('bot', '文档在这次修改之后发生了变化，无法再撤销这次修改。可以在“版本”面板里回退到之前的版本。'); return; }
     restoreUndoRecord(rec);
   };
@@ -1020,7 +1021,8 @@ async function applyBatch(plans) {
   // The snapshot waits on the server; the document may have changed meanwhile. Write only if it is still the same.
   if (!undoRecordValid(undoRecord)) throw new Error('文档在写入前发生了变化，这次修改已取消，请重新发送。');
   let done = 0, failed = 0;
-  for (const p of plans) { try { await applyPlan(p); done++; } catch (e) { failed++; } }
+  batchDepth++;
+  try { for (const p of plans) { try { await applyPlan(p); done++; } catch (e) { failed++; } } } finally { batchDepth--; }
   hideWorking();
   status('已完成 ' + done + ' 处修改' + (failed ? '，' + failed + ' 处失败' : ''));
   const msg = aiLog('bot', '已完成 ' + done + ' 处修改' + (failed ? '，' + failed + ' 处未能修改' : '') + '。如果不满意可以撤销这次修改。');
@@ -1145,11 +1147,11 @@ async function applyPlan(plan) {
     done.appendChild(open);
   } else {
     status('AI 修改已写入');
-    const done = aiLog('bot', '已修改完成。如果不满意可以撤销这次修改。');
-    const undo = undoButton(undoRecord);
+    const done = aiLog('bot', batchDepth ? '已修改完成。' : '已修改完成。如果不满意可以撤销这次修改。');
+    const undo = batchDepth ? null : undoButton(undoRecord);
     const open = document.createElement('button'); open.className = 'linkbtn'; open.textContent = '查看版本';
     open.onclick = () => { togglePanel('versions'); renderVersions(); };
-    done.append(undo, open);
+    if (undo) done.append(undo, open); else done.appendChild(open);
   }
   renderReview();
 }
