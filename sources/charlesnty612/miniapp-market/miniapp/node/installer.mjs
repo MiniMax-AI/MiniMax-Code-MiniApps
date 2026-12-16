@@ -493,7 +493,7 @@ export async function validateStagedPackage(stageDir, expectedPluginId) {
 /* Installer                                                                                    */
 /* ------------------------------------------------------------------------------------------- */
 
-// Bind the actual package bytes to the preview, including each relative pathname.
+// A preview fixes each file path, bytes and executable bits until confirmation.
 async function stagedDigest(root) {
   const hash = createHash('sha256');
   async function visit(directory, prefix = '') {
@@ -505,7 +505,7 @@ async function stagedDigest(root) {
         hash.update(JSON.stringify(['directory', relative]));
         await visit(filename, relative + '/');
       } else if (entry.isFile()) {
-        hash.update(JSON.stringify(['file', relative]));
+        hash.update(JSON.stringify(['file', relative, entry.mode & 0o111]));
         hash.update(createHash('sha256').update(await readFile(filename)).digest());
       } else {
         throw validationError('Staged package contains a non-regular file');
@@ -583,6 +583,19 @@ function readRateLimitHeader(response, headerName) {
     if (key.toLowerCase() === target) return String(headers[key]);
   }
   return null;
+}
+
+function checkRateLimit(response) {
+  // A successful response can legitimately consume the last available request.
+  if (response.ok) return;
+  const limited = response.status === 429 || (response.status === 403 && (
+    readRateLimitHeader(response, 'x-ratelimit-remaining') === '0' ||
+    readRateLimitHeader(response, 'retry-after') ||
+    /rate limit/i.test(response.data?.message ?? '')
+  ));
+  if (limited) {
+    throw new AppError('GITHUB_RATE_LIMITED', 'GitHub API rate limit exceeded', { status: 429 });
+  }
 }
 
 function resolveRepoPath(entry, pluginId) {
@@ -761,16 +774,7 @@ export function createInstaller({
     }
 
     const status = typeof envelope?.status === 'number' ? envelope.status : 0;
-    const remaining = readRateLimitHeader(envelope, 'x-ratelimit-remaining');
-    const retryAfter = readRateLimitHeader(envelope, 'retry-after');
-    const apiMessage = typeof envelope?.data?.message === 'string' ? envelope.data.message : '';
-    if (
-      status === 429 ||
-      remaining === '0' ||
-      (status === 403 && (Boolean(retryAfter) || /rate limit/i.test(apiMessage)))
-    ) {
-      throw new AppError('GITHUB_RATE_LIMITED', 'GitHub API rate limit exceeded', { status: 429 });
-    }
+    checkRateLimit(envelope);
     if (envelope?.ok !== true) {
       throw new AppError('DOWNLOAD_FAILED', `GitHub API responded with status ${status}`, { status: 502 });
     }
@@ -807,7 +811,7 @@ export function createInstaller({
     const treeEntries = Array.isArray(tree?.tree) ? tree.tree : [];
     for (const item of treeEntries) {
       if (!isPlainObject(item)) continue;
-      if (item.type !== 'blob') continue;
+      if (item.type === 'tree') continue;
       if (typeof item.path !== 'string' || !item.path.startsWith(prefix)) continue;
 
       const relativePath = item.path.slice(prefix.length);
@@ -822,7 +826,13 @@ export function createInstaller({
       // On case-insensitive volumes two remote names may already have collapsed
       // by the time the staged directory is walked. Check the original names.
       checkPortablePath(relativePath, sourcePaths);
-      blobs.push({ repositoryPath: item.path, relativePath });
+      // Some compatible mirrors omit mode. Only an explicit Git executable
+      // entry grants execute permission. Never flatten a symlink into a file.
+      const mode = item.mode === undefined ? '100644' : item.mode;
+      if (item.type !== 'blob' || (mode !== '100644' && mode !== '100755')) {
+        throw validationError(`Unsupported repository entry: ${relativePath}`);
+      }
+      blobs.push({ repositoryPath: item.path, relativePath, executable: mode === '100755' });
     }
 
     if (blobs.length === 0) {
@@ -848,11 +858,7 @@ export function createInstaller({
       }
 
       const status = typeof result?.status === 'number' ? result.status : 0;
-      const remaining = readRateLimitHeader(result, 'x-ratelimit-remaining');
-      const retryAfter = readRateLimitHeader(result, 'retry-after');
-      if (status === 429 || remaining === '0' || (status === 403 && Boolean(retryAfter))) {
-        throw new AppError('GITHUB_RATE_LIMITED', 'GitHub API rate limit exceeded', { status: 429 });
-      }
+      checkRateLimit(result);
       if (result?.ok !== true || !Buffer.isBuffer(result.buffer)) {
         throw new AppError(
           'DOWNLOAD_FAILED',
@@ -870,7 +876,8 @@ export function createInstaller({
         );
       }
       await mkdir(path.dirname(destination), { recursive: true });
-      await writeFile(destination, result.buffer);
+      // Like a Git checkout, let the user's umask narrow permissions.
+      await writeFile(destination, result.buffer, { mode: blob.executable ? 0o755 : 0o644 });
     };
 
     const workerCount = Math.max(1, Math.min(DOWNLOAD_CONCURRENCY, blobs.length));

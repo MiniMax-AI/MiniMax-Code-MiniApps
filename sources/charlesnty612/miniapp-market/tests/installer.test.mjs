@@ -222,6 +222,11 @@ async function confirmInstall(installer, pluginId) {
   return installer.installPlugin({ pluginId, previewToken: preview.previewToken });
 }
 
+async function assertExecutableModes(dir) {
+  assert.equal((await stat(path.join(dir, 'tools/run.sh'))).mode & 0o111, 0o111 & ~process.umask());
+  assert.equal((await stat(path.join(dir, 'README.md'))).mode & 0o111, 0);
+}
+
 async function startFakeGitHub({
   tree = { truncated: false, tree: [] },
   files = {},
@@ -346,8 +351,9 @@ async function createGitFixture(rootDir) {
       files: {
         'README.md': `# demo-app ${version}\n`,
         'assets/logo.txt': `logo ${version}\n`,
-        // Three manifests + README + logo + 1019 assets = exactly 1024 package files.
-        ...Object.fromEntries(Array.from({ length: 1019 }, (_, index) => [`assets/cap-${index}.txt`, 'fixture'])),
+        'tools/run.sh': '# executable fixture, never run',
+        // Three manifests + README + logo + script + 1018 assets = 1024 files.
+        ...Object.fromEntries(Array.from({ length: 1018 }, (_, index) => [`assets/cap-${index}.txt`, 'fixture'])),
 
       },
     });
@@ -358,6 +364,7 @@ async function createGitFixture(rootDir) {
     });
 
     await git(['add', '--all'], workDir);
+    await git(['update-index', '--chmod=+x', 'plugins/alice/demo-app/tools/run.sh'], workDir);
     await git(['commit', '-m', `demo-app ${version}`], workDir);
     await git(['push', 'origin', 'main'], workDir);
     return version;
@@ -777,6 +784,8 @@ describe('createInstaller over git sparse checkout', () => {
     );
     assert.equal(await pathExists(path.join(installedDir, 'assets', 'logo.txt')), true);
 
+    if (process.platform !== 'win32') await assertExecutableModes(installedDir);
+
     // The sibling package and any staging leftovers must be absent from the plugins directory.
     assert.deepEqual(await readdir(pluginsDir), ['demo-app']);
 
@@ -919,6 +928,109 @@ describe('createInstaller over git sparse checkout', () => {
 /* ------------------------------------------------------------------------------------------- */
 /* createInstaller — GitHub API download                                                        */
 /* ------------------------------------------------------------------------------------------- */
+
+describe('GitHub response metadata', () => {
+  const pluginId = 'demo-app';
+  const repoPath = 'plugins/alice/demo-app';
+  const sha = 'a'.repeat(40);
+
+  async function setup(t, { response, scriptMode = '100755', scriptType = 'blob' } = {}) {
+    const root = await createTempDir('metadata');
+    t.after(() => removeTempTree(root));
+    const dataDir = path.join(root, 'data');
+    const pluginsDir = path.join(root, 'plugins');
+    const files = {
+      '.minimax-plugin/plugin.json': JSON.stringify(buildPluginManifest(pluginId, '1.0.0')),
+      'package.json': JSON.stringify(buildPackageManifest(pluginId, '1.0.0')),
+      'miniapp/miniapp.json': JSON.stringify(buildMiniappManifest()),
+      'tools/run.sh': '# executable fixture, never run',
+      'README.md': 'plain text',
+    };
+    const tree = Object.keys(files).map(name => ({
+      path: repoPath + '/' + name,
+      type: name === 'tools/run.sh' ? scriptType : 'blob',
+      mode: name === 'tools/run.sh' ? scriptMode : '100644',
+    }));
+    tree.push({ type: 'tree', mode: '040000', path: repoPath + '/tools' });
+    const installer = createInstaller({
+      dataDir,
+      platform: 'darwin',
+      configStore: createConfigStoreStub({ pluginsDir, settings: { downloadMethod: 'api' } }),
+      catalogService: createCatalogStub([{ pluginId, repoPath }]),
+      async fetchImpl(url) {
+        const part = url.endsWith('/commits/main') ? 'commit' : url.includes('/git/trees/') ? 'tree' : 'raw';
+        const opts = response?.(part) ?? {};
+        if (opts.status >= 400) return Response.json({ message: 'Request failed' }, opts);
+        if (part === 'commit') return Response.json({ sha }, opts);
+        if (part === 'tree') return Response.json({ tree }, opts);
+        const name = new URL(url).pathname.split('/' + repoPath + '/')[1];
+        assert.ok(Object.hasOwn(files, name));
+        return new Response(files[name], opts);
+      },
+    });
+    t.after(() => installer.dispose());
+    return { installer, dataDir, pluginsDir, target: path.join(pluginsDir, pluginId) };
+  }
+
+  for (const stage of ['commit', 'tree', 'raw']) {
+    it(`accepts the last successful ${stage} response with zero quota remaining`, async t => {
+      const { installer } = await setup(t, {
+        response: part => part === stage ? { headers: { 'X-RateLimit-Remaining': '0' } } : {},
+      });
+      assert.equal((await confirmInstall(installer, pluginId)).version, '1.0.0');
+    });
+  }
+
+  for (const stage of ['tree', 'raw']) {
+    for (const status of [403, 429, 503]) {
+      it(`classifies a ${status} ${stage} response by its status and quota hints`, async t => {
+        const { installer } = await setup(t, {
+          response: part => part === stage
+            ? { status, headers: status === 429 ? {} : { 'x-ratelimit-remaining': '0' } }
+            : {},
+        });
+        await assert.rejects(installer.previewInstall({ pluginId }), {
+          code: status === 503 ? 'DOWNLOAD_FAILED' : 'GITHUB_RATE_LIMITED',
+          status: status === 503 ? 502 : 429,
+        });
+      });
+    }
+  }
+
+  for (const [scriptMode, scriptType] of [['120000', 'blob'], ['160000', 'commit'], ['100777', 'blob']]) {
+    it(`refuses unsupported tree mode ${scriptMode} before fetching raw files`, async t => {
+      let rawCalls = 0;
+      const { installer } = await setup(t, {
+        scriptMode, scriptType, response(part) { if (part === 'raw') rawCalls++; },
+      });
+      await assert.rejects(installer.previewInstall({ pluginId }), { code: 'VALIDATION_FAILED' });
+      assert.equal(rawCalls, 0);
+    });
+  }
+
+  it('preserves Git executable bits through API install, backup and restore', async t => {
+    if (process.platform === 'win32') return t.skip('POSIX mode bits are unavailable');
+    const { installer, dataDir, target } = await setup(t);
+    await confirmInstall(installer, pluginId);
+    await assertExecutableModes(target);
+    const { backupId } = await installer.uninstallPlugin({ pluginId });
+    await assertExecutableModes(path.join(dataDir, 'backups', pluginId, backupId, 'payload'));
+    await installer.rollbackPlugin({ pluginId, backupId });
+    await assertExecutableModes(target);
+  });
+
+  it('requires a new preview if only executable bits changed', async t => {
+    if (process.platform === 'win32') return t.skip('POSIX mode bits are unavailable');
+    const { installer, dataDir, target } = await setup(t);
+    const preview = await installer.previewInstall({ pluginId });
+    const stage = (await readdir(dataDir)).find(name => name.startsWith('install-preview-'));
+    const text = path.join(dataDir, stage, 'README.md');
+    await fs.chmod(text, 0o755);
+    await assert.rejects(installer.installPlugin({ pluginId, previewToken: preview.previewToken }),
+      { code: 'CONFIRMATION_REQUIRED', status: 409 });
+    assert.equal(await pathExists(target), false);
+  });
+});
 
 describe('createInstaller over the GitHub API', () => {
   let rootDir;
@@ -1096,40 +1208,6 @@ describe('createInstaller over the GitHub API', () => {
       );
     } finally {
       await limited.close();
-    }
-  });
-
-  it('treats an exhausted x-ratelimit-remaining header as a rate limit even on 200', async () => {
-    const exhausted = await startFakeGitHub({
-      treeStatus: 200,
-      treeHeaders: { 'x-ratelimit-remaining': '0' },
-      tree: apiTree(),
-      files: apiFiles(),
-    });
-
-    try {
-      const exhaustedData = path.join(rootDir, 'data-exhausted');
-      await mkdir(exhaustedData, { recursive: true });
-      const exhaustedInstaller = createInstaller({
-        dataDir: exhaustedData,
-        selfPluginId: SELF_PLUGIN_ID,
-        platform: 'win32',
-        configStore: createConfigStoreStub({
-          pluginsDir: path.join(rootDir, 'plugins-exhausted'),
-          settings: { downloadMethod: 'api', apiBaseUrl: exhausted.url, rawBaseUrl: exhausted.url },
-        }),
-        catalogService: createCatalogStub([
-          { pluginId: 'demo-app', author: 'alice', repoPath: 'plugins/alice/demo-app', version: '1.0.0' },
-        ]),
-        fetchImpl: globalThis.fetch,
-      });
-
-      await assert.rejects(
-        exhaustedInstaller.previewInstall({ pluginId: 'demo-app' }),
-        (error) => assertAppError(error, { code: 'GITHUB_RATE_LIMITED', status: 429 }),
-      );
-    } finally {
-      await exhausted.close();
     }
   });
 

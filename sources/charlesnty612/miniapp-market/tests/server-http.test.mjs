@@ -341,7 +341,7 @@ describe('MiniApp Market HTTP server', () => {
     await mkdir(path.join(localTool, 'miniapp'), { recursive: true });
     await writeFile(
       path.join(localTool, '.minimax-plugin', 'plugin.json'),
-      jsonMember({ schemaVersion: 1, name: 'local-tool', version: '0.3.0', displayName: 'Local Tool' }),
+      jsonMember({ schemaVersion: 1, name: 'local-tool', version: '0.3.0', displayName: 'Local Tool', description: 'Organizes local downloads.' }),
       'utf8',
     );
     await writeFile(path.join(localTool, 'miniapp', 'miniapp.json'), jsonMember({ schemaVersion: 1, permissions: { device: ['camera'] } }), 'utf8');
@@ -764,12 +764,16 @@ describe('MiniApp Market HTTP server', () => {
       assert.equal(local.pluginId, 'local-tool');
       assert.equal(local.version, '0.3.0');
       assert.equal(local.backupCount, 0);
+      assert.equal(local.zhDescription, 'Organizes local downloads.');
+      assert.equal(local.enDescription, 'Organizes local downloads.');
       assert.deepEqual(local.permissions.map(({ id }) => id), ['device:camera']);
 
       const detail = await requestJson(profile.url + '/api/plugin/local-tool');
       assert.equal(detail.response.status, 200, detail.text);
       assert.equal(detail.body.item.status, 'installed');
       assert.equal(detail.body.item.installedVersion, '0.3.0');
+      assert.equal(detail.body.item.zhDescription, local.zhDescription);
+      assert.equal(detail.body.item.enDescription, local.enDescription);
       assert.equal(detail.body.local.pluginId, 'local-tool');
     });
 
@@ -779,6 +783,11 @@ describe('MiniApp Market HTTP server', () => {
       const manifestPath = path.join(installedPath, '.minimax-plugin', 'plugin.json');
       await mkdir(profile.plugins);
       await cp(path.join(pluginsDir, 'local-tool'), installedPath, { recursive: true });
+      await writeFile(path.join(installedPath, 'miniapp', 'miniapp.json'), jsonMember({
+        schemaVersion: 1,
+        engines: { mcode: '>=3.2.0' },
+        permissions: { device: ['camera'] },
+      }));
       const candidateManifest = 'plugins/alice/demo-app/.minimax-plugin/plugin.json';
       const original = community.get(candidateManifest);
       community.set(candidateManifest, jsonMember(pluginManifest({ version: '1.1.0' })));
@@ -792,6 +801,7 @@ describe('MiniApp Market HTTP server', () => {
       assert.equal(catalog.body.items[0].version, '1.1.0');
       assert.equal(catalog.body.items[0].installedVersion, '0.0.0');
       assert.equal(catalog.body.items[0].status, 'installed');
+      assert.equal(catalog.body.items[0].minHostVersion, '3.2.0');
       assert.equal(catalog.body.stats.updatesAvailable, 0);
 
       await writeFile(manifestPath, jsonMember(pluginManifest({ version: '0.0.0' })));
@@ -800,6 +810,11 @@ describe('MiniApp Market HTTP server', () => {
       const genuineZero = await requestJson(profile.url + '/api/catalog');
       assert.equal(genuineZero.response.status, 200, genuineZero.text);
       assert.equal(genuineZero.body.items[0].status, 'update_available');
+      assert.equal(genuineZero.body.items[0].minHostVersion, null);
+      const candidate = await requestJson(profile.url + '/api/plugin/demo-app');
+      assert.equal(candidate.response.status, 200, candidate.text);
+      assert.equal(candidate.body.item.minHostVersion, null);
+      assert.equal(candidate.body.minHostVersion, null);
     });
 
     it('keeps unknown backup state independent and shows legacy history read-only', async (t) => {
@@ -1082,14 +1097,17 @@ describe('MiniApp Market HTTP server', () => {
       community.set('plugins/alice/demo-app/package.json', jsonMember(packageManifest('1.1.0')));
       community.set('plugins/alice/demo-app/miniapp/miniapp.json', jsonMember({
         schemaVersion: 1,
+        engines: { mcode: '>=3.2.0' },
         permissions: { device: ['microphone'] },
         surface: { path: '/demo-app' },
       }));
 
+      const preview = await previewAt(baseUrl, 'demo-app', 'update');
+      assert.equal(preview.minHostVersion, '3.2.0');
       const { response, body } = await postJson(`${baseUrl}/api/v2/install`, {
         pluginId: 'demo-app',
         confirmPermissions: true,
-        previewToken: (await previewAt(baseUrl, 'demo-app', 'update')).previewToken,
+        previewToken: preview.previewToken,
       });
 
       assert.equal(response.status, 200);
@@ -1104,13 +1122,16 @@ describe('MiniApp Market HTTP server', () => {
       const local = await requestJson(baseUrl + '/api/v2/installed');
       const current = local.body.items.find((entry) => entry.pluginId === 'demo-app');
       assert.equal(current.version, '1.1.0');
+      assert.equal(current.minHostVersion, preview.minHostVersion);
       assert.deepEqual(current.permissions.map(({ id }) => id), ['device:microphone']);
       const remote = await requestJson(baseUrl + '/api/v2/catalog?cacheOnly=1');
       const candidate = remote.body.items.find((entry) => entry.pluginId === 'demo-app');
       assert.equal(candidate.version, '1.0.0');
+      assert.equal(candidate.minHostVersion, null, 'a moving branch cannot prove a combined host version');
       assert.deepEqual(candidate.permissions.map(({ id }) => id), ['device:camera', 'host:navigation.read']);
       const details = await requestJson(baseUrl + '/api/v2/plugin/demo-app?sourceRevision=' + remote.body.sourceRevision);
       assert.equal(details.response.status, 200, details.text);
+      assert.equal(details.body.minHostVersion, candidate.minHostVersion);
       assert.equal(Object.hasOwn(details.body, 'local'), false);
       assert.equal(Object.hasOwn(details.body, 'backups'), false);
 
@@ -1119,8 +1140,11 @@ describe('MiniApp Market HTTP server', () => {
       const card = cached.body.items.find((item) => item.pluginId === 'demo-app');
       assert.equal(cached.body.fromCache, true);
       assert.equal(card.installedVersion, '1.1.0');
+      assert.equal(card.minHostVersion, current.minHostVersion);
       assert.deepEqual(card.permissions.map(({ id }) => id), ['device:microphone']);
       const detail = await requestJson(`${baseUrl}/api/plugin/demo-app`);
+      assert.equal(detail.body.item.minHostVersion, current.minHostVersion);
+      assert.equal(detail.body.minHostVersion, current.minHostVersion);
       assert.deepEqual(detail.body.item.permissions, card.permissions);
       assert.deepEqual(detail.body.permissions, card.permissions);
 

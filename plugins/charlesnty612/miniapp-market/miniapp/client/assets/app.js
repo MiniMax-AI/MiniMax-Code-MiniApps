@@ -2576,7 +2576,6 @@ function createMarketplace(events, iconBox2) {
     tab = next;
     save();
     events.select(next);
-    render(current);
   }
   function clearSearch() {
     search.value = "";
@@ -4020,7 +4019,7 @@ function boot() {
     } else if (shouldLoadCatalog()) {
       void catalog2.load();
     }
-    queueRender();
+    render();
   }
   async function loadBootstrap() {
     bootstrapController?.abort();

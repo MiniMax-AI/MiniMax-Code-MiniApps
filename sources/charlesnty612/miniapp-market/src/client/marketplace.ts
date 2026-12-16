@@ -164,7 +164,6 @@ export function createMarketplace(events: MarketplaceEvents, iconBox: ReturnType
     tab = next;
     save();
     events.select(next);
-    render(current);
   }
 
   function clearSearch() {

@@ -461,7 +461,13 @@ export function createServerHandler(context, deps = {}) {
   }
 
   function legacyInstalledEntry({ targetRevision, ...entry }) {
-    return { ...entry, version: entry.version ?? '0.0.0' };
+    // Older pages display and search the bilingual fields for every entry.
+    return {
+      ...entry,
+      version: entry.version ?? '0.0.0',
+      zhDescription: entry.description,
+      enDescription: entry.description,
+    };
   }
 
   function indexInstalled(installed) {
@@ -520,7 +526,7 @@ export function createServerHandler(context, deps = {}) {
         ? item.exampleQueries.filter((entry) => typeof entry === 'string')
         : [],
       iconPath: nullableText(item.iconPath),
-      minHostVersion: nullableText(item.minHostVersion),
+      minHostVersion: nullableText(declaration.minHostVersion),
       permissions,
       hasPermissions: permissions.length > 0,
       permissionsKnown: declaration.permissionsKnown === true || isPlainObject(declaration.miniappManifest),
@@ -636,12 +642,12 @@ export function createServerHandler(context, deps = {}) {
     if (remoteError && !installedEntry) throw remoteError;
 
     const pluginBackups = backups.filter((backup) => backup.pluginId === pluginId);
+    const local = installedEntry ? legacyInstalledEntry(installedEntry) : null;
     const item = summarizeItem({
-      ...(detail?.item ?? installedEntry ?? { pluginId }),
+      ...(detail?.item ?? local ?? { pluginId }),
       miniappManifest: detail?.miniappManifest,
       permissions: detail?.permissions ?? installedEntry?.permissions,
       permissionsKnown: detail?.item?.permissionsKnown ?? installedEntry?.permissionsKnown,
-      minHostVersion: detail?.minHostVersion ?? installedEntry?.minHostVersion,
     }, installedEntry, pluginBackups.length);
 
     sendJson(response, 200, {
@@ -650,9 +656,9 @@ export function createServerHandler(context, deps = {}) {
       miniappManifest: detail?.miniappManifest ?? null,
       capabilities: detail?.capabilities ?? null,
       permissions: item.permissions,
-      minHostVersion: detail?.minHostVersion ?? installedEntry?.minHostVersion ?? null,
+      minHostVersion: item.minHostVersion,
       readme: detail?.readme ?? { zh: null, en: null, dataAndAccessSection: null, testedEnvSection: null },
-      local: installedEntry ? legacyInstalledEntry(installedEntry) : null,
+      local,
       backups: pluginBackups,
     }, { headOnly });
   }

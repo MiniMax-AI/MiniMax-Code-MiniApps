@@ -157,7 +157,7 @@ function boot() {
     } else if (shouldLoadCatalog()) {
       void catalog.load();
     }
-    queueRender();
+    render();
   }
 
   async function loadBootstrap() {
