@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "miniapp-7c1bae52-5602-4765-b74e-bc914e56001d",
+  "displayName": "模型 Token 用量看板",
+  "version": "1.0.0",
+  "description": "按模型统计本机 MiniMax Code 与 zcode 使用记录中的 token 用量，包含模型占比、每日趋势与明细。",
+  "author": "lingluo720",
+  "icon": "icon.png",
+  "category": "Productivity",
+  "exampleQueries": [
+    "打开模型 Token 用量看板",
+    "看看不同模型最近用了多少 token",
+    "Open the Model Token Usage Board"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}

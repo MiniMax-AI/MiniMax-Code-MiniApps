@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <title>模型 Token 用量看板</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/assets/styles.css" />
+  </head>
+  <body>
+    <div class="page">
+      <header class="page-header">
+        <div class="page-heading">
+          <h1>模型 Token 用量看板</h1>
+          <p class="page-desc">按模型统计本机 MiniMax Code 与 zcode 使用记录中的 token 消耗。</p>
+        </div>
+        <div class="header-actions">
+          <span id="updatedAt" class="updated-at" role="status" aria-live="polite"></span>
+          <button id="refreshBtn" class="btn btn-primary" type="button">
+            <svg class="btn-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+              <polyline points="21 3 21 9 15 9" />
+            </svg>
+            <span id="refreshLabel">刷新</span>
+          </button>
+        </div>
+      </header>
+
+      <div class="toolbar">
+        <div id="rangeGroup" class="segmented" role="group" aria-label="时间范围">
+          <button type="button" data-range="all" aria-pressed="true" class="is-active">全部</button>
+          <button type="button" data-range="7d" aria-pressed="false">近 7 天</button>
+          <button type="button" data-range="today" aria-pressed="false">今天</button>
+        </div>
+        <span id="coverage" class="scan-note"></span>
+      </div>
+
+      <main id="main" aria-busy="true" aria-live="off"></main>
+
+      <noscript>
+        <p class="note">需要启用 JavaScript 才能查看用量看板。</p>
+      </noscript>
+    </div>
+
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+    <script type="module" src="/assets/app.js"></script>
+  </body>
+</html>
