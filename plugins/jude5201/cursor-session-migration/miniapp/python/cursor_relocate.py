@@ -19,7 +19,8 @@ takes one out: hidden, with the app's own sidebar-removal mark. Its sessions are
 kept, the values it had are in the journal, and a folder whose volume is not
 mounted right now or that the user pinned is left alone and reported.
 
-  preview(db)           read-only: what would change
+  preview(db)           read-only: what would change, the folders apply()
+                         would delete included
   apply(db)             one transaction guarded by the values read, then a read-back
   restore(db, journal)  put the rows back exactly as the journal recorded them
 """
@@ -293,6 +294,38 @@ def _stale_folders(db, after_repair=False, unrepaired=()):
     return clear, keep
 
 
+def _folders_to_remove(db, entries, projects):
+    """The folders apply() would delete: never shaped by the user, and holding
+    no session once the rows above are moved. Reads only.
+
+    A session whose project directory changes ends up in the folder that stands
+    at the new directory; a session that stays keeps the folder it is in now."""
+    moved = {entry["sessionId"]: entry["projectWorkspace"] for entry in entries}
+    kept_ids = set()
+    targets = set()
+    for session_id, project_id, path in db.execute(
+        "SELECT session_id,project_id,project_workspace_dir FROM local_runtime_sessions"
+    ):
+        target = moved.get(session_id)
+        if target is None or target == path:
+            if project_id:
+                kept_ids.add(project_id)
+        elif target:
+            targets.add(target)
+    final_paths = {change["projectId"]: change["workspace"] for change in projects}
+    remove = []
+    for row in db.execute(
+        "SELECT " + ",".join(PROJECT_COLUMNS) + " FROM local_runtime_projects"
+        " WHERE project_kind='workspace' AND " + UNSHAPED + " ORDER BY project_id"
+    ).fetchall():
+        if row["project_id"] in kept_ids:
+            continue
+        if final_paths.get(row["project_id"], row["workspace_dir"]) in targets:
+            continue
+        remove.append({column: row[column] for column in PROJECT_COLUMNS})
+    return remove
+
+
 def scan(db):
     """Every row whose working directory no longer exists here but exists under
     exactly one mounted volume, and every row that stands at a directory under
@@ -417,6 +450,7 @@ def scan(db):
         "projects": projects,
         "projectConflicts": conflicts,
         "folds": folds,
+        "removable": _folders_to_remove(db, entries, projects),
         "clearable": clear,
         "keptFolders": keep,
         "unresolved": sorted(
@@ -437,6 +471,14 @@ def summarize(result):
         "projects": len(result["projects"]),
         "projectConflicts": len(result["projectConflicts"]),
         "folds": len(result["folds"]),
+        "removable": len(result["removable"]),
+        "removeExamples": [
+            {
+                "projectId": item["project_id"],
+                "workspace": item["workspace_dir"],
+            }
+            for item in result["removable"][:EXAMPLES]
+        ],
         "clearable": len(result["clearable"]),
         "clearExamples": [
             {

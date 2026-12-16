@@ -10,7 +10,7 @@
     <header class="page-header">
       <div class="titles">
         <h1>Cursor 会话迁移</h1>
-        <p>把本机 Cursor 的 Agent 会话迁进 MiniMax Code。迁入会话要等你确认；打开界面还会自动改写已导入会话与已失效的工作目录。</p>
+        <p>把本机 Cursor 的 Agent 会话迁进 MiniMax Code。打开界面和扫描只读会话库；迁入会话和任何修复都要你在确认框里确认后才会写入。</p>
       </div>
       <button id="scan" class="primary" type="button">扫描本机 Cursor 会话</button>
     </header>
@@ -62,14 +62,18 @@
       </div>
     </section>
 
-    <section class="repair" aria-label="自动修复已导入会话">
+    <section class="repair" aria-label="修复已导入会话">
       <div class="repair-text">
-        <h2>自动修复已导入会话</h2>
+        <h2>修复已导入会话</h2>
         <p>
-          打开界面和每次扫描后自动检查并修复：标题里还带 Cursor 标记（例如 &lt;timestamp&gt;）的会被清洗，不合法的
+          打开界面和每次扫描后只做检查：标题里还带 Cursor 标记（例如 &lt;timestamp&gt;）的会被清洗，不合法的
           sessionOrigin 会被改成 local-runtime。只改这两处，不删行，不改消息内容；在任务列表里改过名的会话不会被覆盖。
+          待修复的内容列在下面，点「应用标题修复」并在确认框里确认后才会写入。
         </p>
-        <p id="repair-status" class="repair-status" role="status">正在自动检查…</p>
+        <p id="repair-status" class="repair-status" role="status">正在检查…</p>
+      </div>
+      <div class="repair-actions">
+        <button id="repair-apply" type="button" hidden>应用标题修复</button>
       </div>
     </section>
 
@@ -77,27 +81,34 @@
       <div class="repair-text">
         <h2>按原工程分组</h2>
         <p>
-          打开界面和每次扫描后自动检查并分组：把已导入的会话改到它原来的工程目录，任务列表就会按工程分文件夹。
-          只改工作目录归属，不删行、不改消息内容；原目录已不在磁盘上的会话归到它最深的现存上级目录；工程名里没有路径的（empty-window、纯数字名）按首条提问里的 @ 引用归类，引用不在同一个目录的才留在历史索引目录。改完要完全退出并重新打开 MiniMax Code 才生效。
+          打开界面和每次扫描后只做检查：把可以改到原来工程目录的已导入会话列出来，确认写入后任务列表就会按工程分文件夹。
+          只改工作目录归属，不删行、不改消息内容；原目录已不在磁盘上的会话归到它最深的现存上级目录；工程名里没有路径的（empty-window、纯数字名）按首条提问里的 @ 引用归类，引用不在同一个目录的才留在历史索引目录。点「应用分组」并在确认框里确认后才会写入，改完要完全退出并重新打开 MiniMax Code 才生效。
         </p>
-        <p id="regroup-status" class="repair-status" role="status">正在自动检查…</p>
+        <p id="regroup-status" class="repair-status" role="status">正在检查…</p>
       </div>
-      <button id="regroup-undo" class="danger" type="button" hidden>撤销上次分组</button>
+      <div class="repair-actions">
+        <button id="regroup-apply" type="button" hidden>应用分组</button>
+        <button id="regroup-undo" class="danger" type="button" hidden>撤销上次分组</button>
+      </div>
     </section>
 
     <section class="repair" aria-label="修复失效的工作目录">
       <div class="repair-text">
         <h2>修复失效的工作目录与合并重复文件夹</h2>
         <p>
-          打开界面和每次扫描后自动检查并处理：工作目录在本机已经不存在、而同一个路径在某个已挂载的卷上还在时，改到那个真实存在的目录；
+          打开界面和每次扫描后只做检查：工作目录在本机已经不存在、而同一个路径在某个已挂载的卷上还在时，改到那个真实存在的目录；
           站在同一个目录上的几个项目文件夹（系统卷与数据卷都能到达的同一个目录）合成一个，只是同名但目录不同的不合并；
           不再有任何会话、并且没有置顶、隐藏、改名或调序的项目文件夹会被删除，有会话的文件夹不会删；
-          处理完还指向本机已不存在目录的项目文件夹会自动移出任务列表，会话保留，可用「撤销上次路径修复」恢复；所在卷当前没挂载或被你置顶的文件夹保持原样。
-          不删会话行、不改消息内容。改完要完全退出并重新打开 MiniMax Code 才生效。
+          处理完还指向本机已不存在目录的项目文件夹会被移出任务列表，会话保留，可用「撤销上次路径修复」恢复；所在卷当前没挂载或被你置顶的文件夹保持原样。
+          这些改动对所有工作目录已失效的会话和项目文件夹生效，不限于从 Cursor 导入的会话；不删会话行、不改消息内容。
+          待处理的内容列在下面，点「应用路径修复」并在确认框里确认后才会写入，改完要完全退出并重新打开 MiniMax Code 才生效。
         </p>
-        <p id="relocate-status" class="repair-status" role="status">正在自动检查…</p>
+        <p id="relocate-status" class="repair-status" role="status">正在检查…</p>
       </div>
-      <button id="relocate-undo" class="danger" type="button" hidden>撤销上次路径修复</button>
+      <div class="repair-actions">
+        <button id="relocate-apply" type="button" hidden>应用路径修复</button>
+        <button id="relocate-undo" class="danger" type="button" hidden>撤销上次路径修复</button>
+      </div>
     </section>
 
     <section class="toolbar" aria-label="筛选">
@@ -134,7 +145,7 @@
             </thead>
             <tbody id="rows"></tbody>
           </table>
-          <p id="empty" class="empty">点「扫描本机 Cursor 会话」开始。打开这个界面不会自动导入任何会话，但会自动改写已导入会话和已失效的工作目录。</p>
+          <p id="empty" class="empty">点「扫描本机 Cursor 会话」开始。打开这个界面不会导入任何会话，也不会改写会话库。</p>
         </div>
       </section>
       <aside class="preview" aria-label="预览">
@@ -169,6 +180,20 @@
           <span class="spacer"></span>
           <button id="dialog-cancel" class="secondary" type="button">取消</button>
           <button id="dialog-go" class="primary" type="button">确认迁入</button>
+        </div>
+      </div>
+    </dialog>
+
+    <dialog id="fix-dialog" aria-labelledby="fix-title">
+      <div class="dialog-body">
+        <h2 id="fix-title">确认写入</h2>
+        <p id="fix-summary"></p>
+        <ul id="fix-list" class="dialog-list fix"></ul>
+        <p id="fix-error" class="error" role="alert" hidden></p>
+        <div class="dialog-actions">
+          <span class="spacer"></span>
+          <button id="fix-cancel" class="secondary" type="button">取消</button>
+          <button id="fix-go" class="primary" type="button">确认写入</button>
         </div>
       </div>
     </dialog>

@@ -225,6 +225,13 @@ pre {
   color: var(--mcode-text);
 }
 
+.repair-actions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .toolbar {
   display: flex;
   align-items: center;
@@ -540,6 +547,20 @@ dialog::backdrop {
 .dialog-list .name {
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dialog-list.fix li {
+  align-items: flex-start;
+}
+
+.dialog-list.fix .name {
+  white-space: normal;
+  word-break: break-all;
+}
+
+.dialog-list.fix .muted {
+  flex: none;
   white-space: nowrap;
 }
 
