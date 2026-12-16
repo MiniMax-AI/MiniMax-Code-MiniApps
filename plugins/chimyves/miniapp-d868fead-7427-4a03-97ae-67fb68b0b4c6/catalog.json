@@ -1,12 +1,12 @@
 {
   "en": {
     "title": "World Clock / 世界时钟",
-    "description": "A multi-city world clock with live 12/24-hour clocks, automatic daylight saving, matching dates and time offsets, working-hours hints, and a draggable always-on-top transparent floating widget; the interface follows MiniMax Code's language (English default, Simplified Chinese)",
+    "description": "A multi-city world clock with a 151-city catalog across 114 IANA time zones, live 12/24-hour clocks, automatic daylight saving, matching dates and time offsets, working-hours hints, and a draggable always-on-top transparent floating widget; the interface follows MiniMax Code's language (English default, Simplified Chinese)",
     "credit": "[chimyves](https://github.com/chimyves)"
   },
   "zh-CN": {
     "title": "世界时钟 / World Clock",
-    "description": "多城市世界时钟：自定义增删城市与时区，实时对照当地时间、时差和日期，自动适配夏令时；界面随 MiniMax Code 语言自动切换（默认英文，支持简体中文），并支持可拖动的无边框透明置顶悬浮小窗",
+    "description": "多城市世界时钟：内置 151 个城市、覆盖 114 个 IANA 时区，可自定义增删城市与时区，实时对照当地时间、时差和日期，自动适配夏令时；界面随 MiniMax Code 语言自动切换（默认英文，支持简体中文），并支持可拖动的无边框透明置顶悬浮小窗",
     "credit": "[chimyves](https://github.com/chimyves)",
     "readme": "README.zh-CN.md"
   }

@@ -1,6 +1,6 @@
 # World Clock / 世界时钟
 
-World Clock is a multi-city clock for MiniMax Code. It opens with Beijing and New York side by side and lets you add up to six cities or time zones from a built-in catalog of 32 places. Every clock ticks live and shows the local date and weekday, day phase and working-hours label, its UTC offset, and how far ahead of or behind the first city (the time-difference baseline) it is. New York also shows EST/EDT, and every zone follows IANA daylight-saving rules automatically.
+World Clock is a multi-city clock for MiniMax Code. It opens with Beijing and New York side by side and lets you add up to six cities or time zones from a built-in catalog of 151 cities across 114 IANA time zones. Every clock ticks live and shows the local date and weekday, day phase and working-hours label, its UTC offset, and how far ahead of or behind the first city (the time-difference baseline) it is. New York also shows EST/EDT, and every zone follows IANA daylight-saving rules automatically.
 
 The interface follows MiniMax Code's language setting: **English by default**, and **Simplified Chinese** when MiniMax Code is set to 简体中文. Without a Host UI bridge it stays in English. The page can also pop out as a compact, frameless, transparent, always-on-top floating card; drag anywhere on the card (except its buttons) to move it.
 
@@ -10,7 +10,7 @@ The interface follows MiniMax Code's language setting: **English by default**, a
 
 ## Features
 
-- **Multiple cities** — 32-city catalog (Beijing, New York, London, Paris, Tokyo, Sydney, Mumbai, Auckland, and more). Add or remove cities in the 添加城市 / Add city dialog: at least 1 and at most 6 cities. Search matches Chinese names, English names and IANA time-zone IDs.
+- **Multiple cities** — 151-city catalog across 114 IANA time zones (Beijing, Shanghai, Hong Kong, Tokyo, Singapore, London, Paris, Berlin, New York, Los Angeles, São Paulo, Cairo, Nairobi, Dubai, Sydney, Auckland, and 130+ more, including UTC+5:30 and UTC+5:45 offsets). Add or remove cities in the 添加城市 / Add city dialog: at least 1 and at most 6 cities. The dialog shows the catalog size and remaining slots; search matches Chinese names, English names and IANA time-zone IDs.
 - **Live clocks** — hours, minutes and seconds, local date and weekday; switch between 24-hour/24 小时 and 12-hour/12 小时 (AM/PM or 上午/下午) from the toolbar.
 - **Time-difference baseline** — the first city in the list is marked Baseline/基准. Each other card shows a comparison such as "13 hours behind Beijing" / "比北京晚 13 小时" or "1 hour ahead of Beijing" / "比北京早 1 小时" (including half-hour zones such as UTC+5:30), its UTC offset (and EST/EDT for New York), and a Yesterday/Tomorrow chip when its calendar date differs from the baseline.
 - **Day context** — Day/Evening/Night (日间/晚间/夜间) phase, a Work hours/Weekend/Off hours (工作时段/周末休息/非工作时段) label, and a 24-hour bar that highlights the weekday 09:00–18:00 working window plus a marker for the current time.
@@ -45,9 +45,9 @@ The interface follows MiniMax Code's language setting: **English by default**, a
   - A Browser-driven mouse drag on the compact card moved the window from (248,60) to (308,110) for a +60/+50 pointer move. The compact card's computed cursor is `grab` and the header's computed `-webkit-app-region` is `no-drag` (movement is JS-driven).
   - 展开 resized the same window to 1040 × 696 (full layout, `alwaysOnTop: false`) and dragging the title area moved the window; 悬浮小窗 shrank it back to 372 × 200 with `alwaysOnTop: true`; 收回 returned to `mode: "inline"` with the default two-city state.
 - **Diagnostics**: no console warnings/errors and no failed, 4xx or 5xx requests in the checked page loads.
-- **Earlier checks on this package before the language/drag update**: the six-city limit (limit note visible, all add buttons disabled), removal down to one city (last × disabled with the keep-one hint, single card 520 px wide and centered), restore to two cities, persistence across page reloads, and persistence across a Node process restart with the same `dataDir`. Time-zone math: winter (EST, UTC−5, 13-hour difference), summer (EDT, UTC−4, 12-hour difference), the 2026 transition instants (2026-03-08 07:00 UTC and 2026-11-01 06:30 UTC) and all 32 catalog IANA zones were checked with Node's `Intl`.
+- **City catalog expansion (151 cities / 114 zones, actual Host in zh-Hans)**: all 151 entries and 114 distinct IANA zones were validated with Node's `Intl`; `/dashboard/api/bootstrap` returned 151 entries with the Beijing + New York defaults. The dialog showed 共 151 个城市可选 · 还可选择 4 个 with 149 addable rows (first 上海, last 莫尔兹比港). Searching 檀香山 (Honolulu, UTC-10) and adding it produced a third card reading 21:05:56, 比北京晚 18 小时 and the relative-date chip 相对北京：昨天; removing it restored two cards and the summary 还可选择 4 个. Searches for 加德满都 / Kathmandu (UTC+5:45), 上海 and 莫尔兹比港 returned the expected rows. Console and network checks stayed clean.
+- **Earlier checks on this package before the language/drag update**: the six-city limit (limit note visible, all add buttons disabled), removal down to one city (last × disabled with the keep-one hint, single card 520 px wide and centered), restore to two cities, persistence across page reloads, and persistence across a Node process restart with the same `dataDir`. Time-zone math: winter (EST, UTC−5, 13-hour difference), summer (EDT, UTC−4, 12-hour difference), the 2026 transition instants (2026-03-08 07:00 UTC and 2026-11-01 06:30 UTC) were checked with Node's `Intl`.
 - **Not verified**:
-  - The Yesterday/Tomorrow date chip in live rendering: at the tested instants Beijing and New York shared the same calendar date.
   - The error/retry screen under a real bootstrap failure, and the floating card rendering with more than two cities.
   - Dragging with a physical mouse on the desktop outside the in-app Browser (movement was exercised through Browser pointer events on the real Host window).
   - macOS and Linux.
@@ -71,7 +71,7 @@ package.json                  Mini App declaration
 miniapp/miniapp.json          Payload roots, Node entry, page route, window declaration
 miniapp/client/index.html     Page, styles and client script served at /dashboard
 miniapp/node/server.mjs       Node entry: HTTP server, validation, atomic persistence
-miniapp/node/catalog.mjs      32-city catalog and limits
+miniapp/node/catalog.mjs      151-city catalog and limits
 catalog.json                  Community catalog metadata
 docs/preview.png              Preview screenshot (English default)
 README.md / README.zh-CN.md   English and Chinese documentation

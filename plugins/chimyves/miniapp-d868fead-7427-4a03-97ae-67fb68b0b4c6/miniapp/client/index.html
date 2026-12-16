@@ -1777,6 +1777,7 @@
           noMatches: 'No matching cities available to add',
           noAvailable: 'No cities available to add',
           cityLimitReached: 'City limit reached',
+          catalogSummary: '{total} cities in the catalog · you can add {remaining} more',
           dialogCount: '{count} of {max} cities added',
           limitReachedNote: 'Maximum of {max} cities reached. Remove one to add another.',
           baselineChip: 'Baseline',
@@ -1853,6 +1854,7 @@
           noMatches: '没有可添加的匹配城市',
           noAvailable: '暂无可添加的城市',
           cityLimitReached: '已达到城市数量上限',
+          catalogSummary: '共 {total} 个城市可选 · 还可选择 {remaining} 个',
           dialogCount: '已添加 {count} / {max} 个城市',
           limitReachedNote: '已达到 {max} 个城市上限，移除一个后可继续添加。',
           baselineChip: '基准',
@@ -2670,8 +2672,9 @@
 
         var query = (dom.searchInput.value || '').trim().toLowerCase();
         var atLimit = prefs.zones.length >= maxZones;
-        setHidden(dom.catalogNote, !atLimit);
+        setHidden(dom.catalogNote, false);
         if (atLimit) setText(dom.catalogNote, t('limitReachedNote', { max: maxZones }));
+        else setText(dom.catalogNote, t('catalogSummary', { total: catalog.length, remaining: maxZones - prefs.zones.length }));
 
         var available = [];
         for (var j = 0; j < catalog.length; j += 1) {
