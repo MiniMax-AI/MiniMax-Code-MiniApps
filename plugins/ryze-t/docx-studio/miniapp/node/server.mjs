@@ -222,27 +222,28 @@ export async function start(context) {
     if (!plan || typeof plan !== 'object') throw new Error('AI 返回的修改计划为空');
     const op = plan.op || 'replace';
     const target = outline.find((it) => it && it.anchorId === plan.anchorId);
-    if (!target) throw new Error('AI 试图修改文档中不存在的段落，已拒绝');
     const norm = (x) => String(x ?? '').replace(/\s+/g, '');
-    const text = norm(target.text);
-    if (op === 'replace') {
-      for (const k of ['find', 'replace']) if (typeof plan[k] !== 'string') throw new Error('AI 返回的修改计划缺少字段：' + k);
-      if (!text.includes(norm(plan.find))) throw new Error('AI 要替换的文字不在目标段落中，已拒绝');
-    } else if (op === 'insert_after' || op === 'insert_before') {
-      if (typeof plan.text !== 'string' || !plan.text.trim()) throw new Error('AI 返回的修改计划缺少字段：text');
-    } else if (op === 'delete') {
-      // deleting a listed paragraph is allowed
-    } else if (op === 'style') {
-      if (!/^[A-Za-z][A-Za-z0-9 ]{0,40}$/.test(String(plan.styleId || ''))) throw new Error('AI 返回的样式名不合法');
-    } else if (op === 'list') {
-      if (!['bullet', 'decimal', 'none'].includes(plan.listKind)) throw new Error('AI 返回的列表类型不合法');
-    } else if (op === 'bold') {
-      if (typeof plan.find !== 'string' || !text.includes(norm(plan.find))) throw new Error('AI 要加粗的文字不在目标段落中，已拒绝');
-    } else {
-      throw new Error('不支持的修改类型：' + op);
+    const needTarget = () => { if (!target) throw new Error('AI 试图修改文档中不存在的段落，已拒绝'); };
+    const needFind = (text) => { if (typeof plan.find !== 'string' || !norm(text).includes(norm(plan.find))) throw new Error('AI 要修改的文字不在目标段落中，已拒绝'); };
+    if (op === 'replace') { needTarget(); needFind(target.text); if (typeof plan.replace !== 'string') throw new Error('AI 返回的修改计划缺少字段：replace'); }
+    else if (op === 'insert_after' || op === 'insert_before') { needTarget(); if (typeof plan.text !== 'string' || !plan.text.trim()) throw new Error('AI 返回的修改计划缺少字段：text'); }
+    else if (op === 'delete') { needTarget(); }
+    else if (op === 'move') { needTarget(); if (!outline.find((it) => it && it.anchorId === plan.targetAnchorId)) throw new Error('AI 试图把段落移到不存在的位置，已拒绝'); if (!['before', 'after'].includes(plan.position)) throw new Error('AI 返回的移动位置不合法'); }
+    else if (op === 'merge') { const a = outline.find((it) => it && it.anchorId === plan.firstAnchorId), b = outline.find((it) => it && it.anchorId === plan.secondAnchorId); if (!a || !b) throw new Error('AI 试图合并不存在的段落，已拒绝'); }
+    else if (op === 'style') { needTarget(); if (!/^[A-Za-z][A-Za-z0-9 ]{0,40}$/.test(String(plan.styleId || ''))) throw new Error('AI 返回的样式名不合法'); }
+    else if (op === 'list') { needTarget(); if (!['bullet', 'decimal', 'none'].includes(plan.listKind)) throw new Error('AI 返回的列表类型不合法'); }
+    else if (['bold', 'italic', 'underline', 'strike', 'fontSize', 'color', 'highlight'].includes(op)) {
+      // The target is a paragraph (anchorId) or a table cell (cellAnchorId).
+      if (plan.cellAnchorId) { const cell = outline.find((it) => it && it.cellAnchor === plan.cellAnchorId); if (!cell) throw new Error('AI 试图修改文档中不存在的单元格，已拒绝'); if (typeof plan.find !== 'string' || !norm(cell.text).includes(norm(plan.find))) throw new Error('AI 要修改的文字不在目标单元格中，已拒绝'); }
+      else { needTarget(); needFind(target.text); }
     }
+    else if (op === 'cell') { if (typeof plan.cellAnchorId !== 'string' || !plan.cellAnchorId) throw new Error('AI 返回的修改计划缺少字段：cellAnchorId'); if (typeof plan.text !== 'string') throw new Error('AI 返回的修改计划缺少字段：text'); }
+    else if (['row_insert', 'row_delete', 'col_insert', 'col_delete'].includes(op)) { if (typeof plan.cellAnchorId !== 'string' || !plan.cellAnchorId) throw new Error('AI 返回的修改计划缺少字段：cellAnchorId'); if (plan.position && !['above', 'below', 'left', 'right'].includes(plan.position)) throw new Error('AI 返回的位置不合法'); if (op === 'row_insert' && plan.cells !== undefined && (!Array.isArray(plan.cells) || plan.cells.some((c) => typeof c !== 'string'))) throw new Error('AI 返回的单元格内容不合法'); }
+    else if (op === 'header' || op === 'footer') { if (typeof plan.text !== 'string') throw new Error('AI 返回的修改计划缺少字段：text'); }
+    else throw new Error('不支持的修改类型：' + op);
     return plan;
   }
+
 
 
   // Progress of the current Agent call, readable by the page while a request is running.
@@ -420,31 +421,76 @@ export async function start(context) {
         } else {
           const items = Array.isArray(outline) ? outline.slice(0, 400) : [];
           prompt = [
-            '你是一个文档编辑助手。用户正在 Word 文档《' + documentName + '》中工作，没有选中任何文字，直接给出了修改要求。',
-            '下面是文档正文的段落列表，每一段有一个 anchorId。',
+            '你是 Docx Studio 里的文档助手，运行在 Word 文档《' + documentName + '》旁边。用户没有选中文字，直接给出了要求。',
+            '下面是文档正文的段落列表（按顺序）。kind 为 h 表示标题，p 表示段落，li 表示列表项，tbl 表示表格（text 是按行展开的内容，cellAnchor 是表格里第一个单元格的 anchorId）。',
             '',
-            ...items.map((it) => JSON.stringify({ anchorId: it.anchorId, kind: it.kind, text: it.text })),
+            ...items.map((it) => JSON.stringify({ anchorId: it.anchorId, kind: it.kind, text: it.text, ...(it.cellAnchor ? { cellAnchor: it.cellAnchor } : {}) })),
             '',
-            '修改要求：' + instruction,
+            '用户要求：' + instruction,
             '',
-            '请从段落列表中找出需要修改的那一段，然后只输出一个 JSON 对象，不要输出任何其他内容。',
-            '可用的修改类型（op）：',
-            '- replace：替换段落中的一段文字。{"op":"replace","anchorId":"...","find":"<原文>","replace":"<新文字>","where":"<位置说明>"}',
-            '- insert_after / insert_before：在这段之后/之前插入一个新段落。{"op":"insert_after","anchorId":"...","text":"<新段落文字>","where":"..."}',
-            '- delete：删除这一段。{"op":"delete","anchorId":"...","where":"..."}',
-            '- style：设置段落样式（styleId 用 Heading1/Heading2/Heading3/Normal/Title 等）。{"op":"style","anchorId":"...","styleId":"Heading2","where":"..."}',
-            '- list：设置列表类型（listKind 用 bullet/decimal/none）。{"op":"list","anchorId":"...","listKind":"bullet","where":"..."}',
-            '- bold：加粗段落中的某段文字。{"op":"bold","anchorId":"...","find":"<要加粗的原文>","where":"..."}',
-            '规则：replace 和 bold 的 find 必须是该段落中连续出现的一段原文，一字不差；如果要求涉及多个段落，可以输出一个操作数组 [{...}, {...}]，按顺序执行；如果没有任何段落符合要求，输出 {"error": "<原因>"}。',
+            '先判断这是哪一类要求：',
+            'A. 需要修改文档：只输出一个 JSON 对象（或一个 JSON 数组，按顺序执行多个操作），不要输出任何其他内容。',
+            'B. 只是提问、查找或总结，不需要修改文档：输出 {"answer": "<用中文回答>"}。回答要具体，引用文档里的原文；查找类问题要指出内容在哪一段。',
+            '',
+            '可用的修改操作（op）：',
+            '- replace：替换段落中的一段文字。{"op":"replace","anchorId":"...","find":"<原文>","replace":"<新文字>"}',
+            '- insert_after / insert_before：在这段之后/之前插入新段落。{"op":"insert_after","anchorId":"...","text":"<新段落>"}',
+            '- delete：删除这一段。{"op":"delete","anchorId":"..."}',
+            '- move：把一段移到另一段之前/之后。{"op":"move","anchorId":"<要移动的段>","targetAnchorId":"<目标段>","position":"after"}',
+            '- merge：把两段合并为一段。{"op":"merge","firstAnchorId":"...","secondAnchorId":"..."}',
+            '- style：设置段落样式（Heading1/Heading2/Heading3/Normal/Title）。{"op":"style","anchorId":"...","styleId":"Heading2"}',
+            '- list：设置列表类型（bullet/decimal/none）。{"op":"list","anchorId":"...","listKind":"bullet"}',
+            '- bold / italic / underline / strike：设置文字格式。{"op":"bold","anchorId":"...","find":"<原文>"}',
+            '- fontSize / color / highlight：设置字号（磅）、颜色（#RRGGBB）、高亮颜色。{"op":"fontSize","anchorId":"...","find":"<原文>","fontSizePts":16}',
+            '- cell：修改表格单元格的文字。{"op":"cell","cellAnchorId":"<单元格 anchorId>","text":"<新内容>"}',
+            '- row_insert / row_delete / col_insert / col_delete：在表格里插入/删除行或列（cellAnchorId 是参考单元格）。插入行时用 cells 按顺序给出新行每个单元格的文字。{"op":"row_insert","cellAnchorId":"...","position":"below","cells":["版本回退模块","孙八","12-20","—","未开始"]}',
+            '- header / footer：设置页眉或页脚文字。{"op":"header","text":"<页眉文字>"}',
+            '整篇文档的统一修改（例如“把全文的甲方改成客户”“所有正文段落设为标题 2”“全文加粗”）不要逐段输出操作，只输出一条规则：',
+            '{"rule":{"op":"replace_all","find":"<原文>","replace":"<新文字>"}}',
+            '{"rule":{"op":"style_all","styleId":"Heading2"}}',
+            '{"rule":{"op":"format_all","format":"bold"}} 或 {"rule":{"op":"format_all","format":"fontSize","value":14}}',
+            '规则：find 必须是该段落中连续出现的一段原文，一字不差；一次可以输出多个操作；如果要求无法完成，输出 {"answer": "<说明原因>"}。',
           ].join('\n');
         }
         return send(res, 200, { prompt, scoped });
+      }
+      case '/api/ai/expand': {
+        // Expand a whole-document rule into concrete plans over the current outline.
+        const { rule, outline } = body;
+        const items = Array.isArray(outline) ? outline : [];
+        const kind = String(rule && rule.op || '');
+        const plans = [];
+        if (kind === 'replace_all') {
+          const find = String(rule.find || ''), replace = String(rule.replace || '');
+          if (!find) return send(res, 400, { error: '缺少要替换的文字' });
+          for (const it of items) {
+            if (!['p', 'h', 'li', 'cell'].includes(it.kind)) continue;
+            if (!it.text.includes(find)) continue;
+            // One plan per paragraph: the editor replaces every occurrence of `find` in it.
+            plans.push(it.kind === 'cell' ? { op: 'cell', cellAnchorId: it.cellAnchor, text: it.text.split(find).join(replace) } : { op: 'replace', anchorId: it.anchorId, find, replace, all: true });
+          }
+        } else if (kind === 'style_all') {
+          const styleId = String(rule.styleId || '');
+          if (!/^[A-Za-z][A-Za-z0-9 ]{0,40}$/.test(styleId)) return send(res, 400, { error: '样式名不合法' });
+          for (const it of items) if (it.kind === 'p' && /\S/.test(it.text)) plans.push({ op: 'style', anchorId: it.anchorId, styleId });
+        } else if (kind === 'format_all') {
+          const fmt = String(rule.format || ''), value = rule.value;
+          if (!['bold', 'italic', 'underline', 'strike', 'fontSize', 'color', 'highlight'].includes(fmt)) return send(res, 400, { error: '不支持的格式' });
+          for (const it of items) {
+            if (!/\S/.test(it.text)) continue;
+            if (it.kind === 'cell') plans.push({ op: fmt, cellAnchorId: it.cellAnchor, find: it.text, ...(value !== undefined ? { fontSizePts: value, color: value, highlight: value } : {}) });
+            else if (['p', 'h', 'li'].includes(it.kind)) plans.push({ op: fmt, anchorId: it.anchorId, find: it.text, ...(value !== undefined ? { fontSizePts: value, color: value, highlight: value } : {}) });
+          }
+        } else return send(res, 400, { error: '不支持的整篇操作' });
+        return send(res, 200, { plans });
       }
       case '/api/ai/validate': {
         const { selection, instruction, outline, reply } = body;
         const scoped = !!(selection && selection.anchorId && selection.text);
         const parsed = extractJson(String(reply || ''));
         if (parsed && typeof parsed.error === 'string') return send(res, 200, { plan: null, reason: parsed.error });
+        if (parsed && typeof parsed.answer === 'string') return send(res, 200, { plan: null, answer: parsed.answer });
+        if (parsed && parsed.rule && typeof parsed.rule === 'object') return send(res, 200, { plan: null, rule: parsed.rule });
         const validateOne = (p) => scoped ? validatePlan(p, { anchorId: selection.anchorId, selectedText: selection.text }) : validatePlanAgainstOutline(p, Array.isArray(outline) ? outline : []);
         const plan = Array.isArray(parsed) ? parsed.map(validateOne) : validateOne(parsed);
         return send(res, 200, { plan });

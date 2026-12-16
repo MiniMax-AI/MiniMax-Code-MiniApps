@@ -277,7 +277,7 @@
       <div id="checkList"></div>
     </div>
     <div id="summary">
-      <h2>章节摘要 <button id="summaryRun">生成摘要</button></h2>
+      <h2>章节摘要 <span><button id="summaryRun">生成摘要</button> <button id="summaryInsert" title="把摘要作为新段落插入到文档开头">插入文档</button></span></h2>
       <div id="summaryBody" class="body">点击“生成摘要”，AI 会按章节为整篇文档撰写摘要。</div>
     </div>
     <div id="saveDirDlg">
@@ -339,7 +339,7 @@ async function mountEditor() {
   });
   ribbon.setStatus('就绪');
   localizeRibbon();
-  window.__docxStudio = { ribbon };
+  window.__docxStudio = { ribbon, applyPlan, outlineForAi };
 }
 
 // Ribbon UI strings (English -> Chinese). Applied after mount and after every open, because the ribbon re-renders its controls.
@@ -435,6 +435,7 @@ async function openDocx(bytes, name, path) {
   try {
     ribbon.open(bytes, name);
     current = { name, path: path ?? null, bytes };
+    agentSessionId = null;
     if (!path) {
       // Keep a working copy so the document survives a page reload (the host may reclaim the page at any time).
       api('/api/doc/save', { path: null, name: 'working-' + name, bytes: Array.from(bytes), overwrite: true }).then((r) => { current.path = r.path; api('/api/state/set', { path: r.path, name }).catch(() => {}); }).catch(() => {});
@@ -720,6 +721,15 @@ function describePlan(plan) {
   if (op === 'insert_after') return 'AI 打算在这一段之后插入新段落：<ins>' + esc(plan.text) + '</ins>';
   if (op === 'insert_before') return 'AI 打算在这一段之前插入新段落：<ins>' + esc(plan.text) + '</ins>';
   if (op === 'delete') return 'AI 打算删除这一段：<del>' + esc(plan.where || plan.anchorId) + '</del>';
+  if (op === 'move') return 'AI 打算把一段移到另一段的' + (plan.position === 'before' ? '前面' : '后面');
+  if (op === 'merge') return 'AI 打算把两段合并为一段';
+  if (op === 'cell') return 'AI 打算把表格单元格的内容改为：<ins>' + esc(plan.text) + '</ins>';
+  if (op === 'row_insert') return 'AI 打算在表格里插入一行（' + (plan.position === 'above' ? '上方' : '下方') + '）' + (Array.isArray(plan.cells) && plan.cells.length ? '：<ins>' + esc(plan.cells.join(' | ')) + '</ins>' : '（空行）');
+  if (op === 'row_delete') return 'AI 打算删除表格里的一行';
+  if (op === 'col_insert') return 'AI 打算在表格里插入一列（' + (plan.position === 'left' ? '左侧' : '右侧') + '）';
+  if (op === 'col_delete') return 'AI 打算删除表格里的一列';
+  if (op === 'header') return 'AI 打算把页眉设为：<ins>' + esc(plan.text) + '</ins>';
+  if (op === 'footer') return 'AI 打算把页脚设为：<ins>' + esc(plan.text) + '</ins>';
   if (op === 'style') return 'AI 打算把这一段设为样式：<ins>' + esc(plan.styleId) + '</ins>';
   if (op === 'list') return 'AI 打算把这一段设为列表：<ins>' + esc(plan.listKind) + '</ins>';
   if (op === 'bold') return 'AI 打算加粗这段中的文字：<ins>' + esc(plan.find) + '</ins>';
@@ -729,13 +739,15 @@ function describePlan(plan) {
   if (op === 'fontSize') return 'AI 打算把这段文字的字号设为 <ins>' + esc(plan.fontSizePts) + ' 磅</ins>';
   if (op === 'color') return 'AI 打算把这段文字的颜色设为 <ins>' + esc(plan.color) + '</ins>';
   if (op === 'highlight') return 'AI 打算把这段文字高亮为 <ins>' + esc(plan.color) + '</ins>';
+  if (plan.cellAnchorId && !plan.anchorId) return 'AI 打算对表格单元格里的文字做同样的修改';
   return 'AI 打算修改这一段。';
 }
 function aiPreview(plans) {
   const list = Array.isArray(plans) ? plans : [plans];
   const box = $('aiPreview');
   box.innerHTML = '';
-  for (const plan of list) {
+  if (list.length > 8) { const more = document.createElement('div'); more.className = 'where'; more.textContent = '共 ' + list.length + ' 处修改，下面显示前 8 处'; box.appendChild(more); }
+  for (const plan of list.slice(0, 8)) {
     const p = document.createElement('div'); p.className = 'p';
     p.innerHTML = describePlan(plan);
     const where = document.createElement('div'); where.className = 'where';
@@ -745,7 +757,7 @@ function aiPreview(plans) {
   const btns = document.createElement('div'); btns.className = 'btns';
   const ok = document.createElement('button'); ok.className = 'primary'; ok.textContent = '确认写入修订';
   const no = document.createElement('button'); no.textContent = '放弃';
-  ok.onclick = async () => { const pl = pendingPlan; clearPending(); for (const p of (Array.isArray(pl) ? pl : [pl])) await applyPlan(p); };
+  ok.onclick = async () => { const pl = pendingPlan; clearPending(); const list = Array.isArray(pl) ? pl : [pl]; if (list.length > 1) { batchDepth++; try { await applyBatch(list); } finally { batchDepth--; } } else await applyPlan(list[0]); };
   no.onclick = () => { clearPending(); aiLog('bot', '已放弃这次修改。'); };
   btns.append(ok, no);
   box.appendChild(btns);
@@ -769,6 +781,8 @@ function openAiPanel() {
   $('aiPrompt').focus();
 }
 // Run the Agent from the page and surface its progress: reply text as it streams, tool calls, and approvals.
+let agentSessionId = null; // the Agent conversation for the current document
+let lastInstruction = ''; // the user's latest request, for heuristics such as "append to the table"
 async function runAgent(text, onStatus) {
   const agentApi = window.miniapp && window.miniapp.agent;
   if (!agentApi || typeof agentApi.run !== 'function') throw new Error('当前宿主不支持 Agent 调用');
@@ -785,7 +799,10 @@ async function runAgent(text, onStatus) {
       void agentApi.reply({ sessionId: ev.sessionId, requestId: ev.requestId, decision: 'allowOnce' }).catch(() => {});
     }
   };
-  let result = await agentApi.run({ text, requestId }, { onEvent });
+  // Reuse the conversation for the open document so follow-up requests keep context.
+  let result;
+  if (agentSessionId) result = await agentApi.run({ text, sessionId: agentSessionId, requestId }, { onEvent });
+  else { result = await agentApi.run({ text, requestId }, { onEvent }); if (result && result.sessionId) agentSessionId = result.sessionId; }
   while (result && result.pendingQuestion) {
     onStatus('AI 提出了一个问题，等待回答', streamed);
     result = await agentApi.answer({ sessionId: result.sessionId, questionId: result.pendingQuestion.requestId, answers: [], requestId }, { onEvent });
@@ -841,6 +858,7 @@ async function runAi() {
     return;
   }
   busy = true; $('aiRun').disabled = true; $('aiErr').textContent = '';
+  lastInstruction = instruction;
   aiLog('user', instruction, selection);
   showWorking('正在发送给 AI…');
   $('aiRun').textContent = '处理中…';
@@ -871,12 +889,19 @@ async function runAi() {
     const { prompt, scoped } = await api('/api/ai/prompt', { selection, instruction, documentName: current.name, outline: outlineForAi() });
     const reply = await runAgent(prompt, onStatus);
     const planRes = await api('/api/ai/validate', { selection, instruction, outline: outlineForAi(), reply });
-    const plan = planRes.plan;
-    if (!plan) { aiLog('bot', 'AI 没有找到合适的修改位置：' + (planRes.reason || '未说明原因')); return; }
+    let plan = planRes.plan;
+    if (!plan && planRes.rule) {
+      // Whole-document rule: expand it over the current document.
+      const expanded = await api('/api/ai/expand', { rule: planRes.rule, outline: outlineForAi() });
+      plan = expanded.plans || [];
+      if (!plan.length) { aiLog('bot', '没有找到符合这个规则的文字。'); return; }
+      aiLog('bot', '这是整篇文档的修改，共 ' + plan.length + ' 处。');
+    }
+    if (!plan) { aiLog('bot', planRes.answer || ('AI 没有找到合适的修改位置：' + (planRes.reason || '未说明原因'))); return; }
     const plans = Array.isArray(plan) ? plan : [plan];
     if (plans.length > 1) aiLog('bot', '这次会执行 ' + plans.length + ' 个修改。');
     if (scoped && !$('aiConfirm').checked) {
-      for (const p of plans) await applyPlan(p);
+      if (plans.length > 1) { batchDepth++; try { await applyBatch(plans); } finally { batchDepth--; } } else await applyPlan(plans[0]);
     } else {
       pendingPlan = plans;
       aiLog('bot', plans.length > 1 ? '我找到了 ' + plans.length + ' ' + '处要修改的地方，请确认是否写入。' : '我找到了要修改的段落，请确认是否写入。');
@@ -888,28 +913,76 @@ async function runAi() {
   } finally { clearInterval(tick); busy = false; $('aiRun').disabled = false; $('aiRun').textContent = '发送'; hideWorking(); }
 }
 function outlineForAi() {
-  // A compact list of paragraphs so the Agent can locate the target without the full document.
+  // A compact map of the document for the AI: paragraphs, headings, list items and table cells, each with its anchorId.
   if (!ribbon?.editor) return [];
   let proj = null;
   try { proj = JSON.parse(ribbon.editor.exports.DocxSessionBridge.ListAnchors(ribbon.editor.sessionHandle)); } catch { return []; }
-  return Object.entries(proj?.anchorIndex ?? {})
-    .filter(([, t]) => t.scope === 'body' && (t.kind === 'p' || t.kind === 'h' || t.kind === 'li'))
-    .map(([id, t]) => {
-      // Use the full visible text of the rendered block when available; the engine preview may be truncated.
-      const el = ribbon.editor.root.querySelector('[data-anchor="' + id.split(':').pop() + '"]');
-      return { anchorId: id, kind: t.kind, text: (el && el.textContent) || t.textPreview || '' };
-    });
+  const out = [];
+  for (const [id, t] of Object.entries(proj?.anchorIndex ?? {})) {
+    if (t.scope !== 'body') continue;
+    const el = ribbon.editor.root.querySelector('[data-anchor="' + id.split(':').pop() + '"]');
+    const text = (el && el.textContent) || t.textPreview || '';
+    if (t.kind === 'tbl') {
+      // Table: one entry for the table plus one per cell so the AI can address cells.
+      out.push({ anchorId: id, kind: 'tbl', text: text.slice(0, 300) });
+      if (el) {
+        const cells = Array.from(el.querySelectorAll('td, th'));
+        for (const c of cells) {
+          const cellAnchor = c.getAttribute('data-anchor') || (c.querySelector('[data-anchor]') && c.querySelector('[data-anchor]').getAttribute('data-anchor'));
+          if (cellAnchor) {
+            // The engine formats text through the paragraph inside the cell, so address that paragraph.
+            const inner = c.querySelector('p[data-anchor], h1[data-anchor], h2[data-anchor], h3[data-anchor]');
+            const paraAnchor = inner ? ribbon.editor.anchorIdOf(inner) : null;
+            out.push({ anchorId: paraAnchor || id, kind: 'cell', cellAnchor: ribbon.editor.anchorIdOf(c) || cellAnchor, text: (c.textContent || '').slice(0, 200) });
+          }
+        }
+      }
+      continue;
+    }
+    if (['p', 'h', 'li'].includes(t.kind)) out.push({ anchorId: id, kind: t.kind, text });
+  }
+  return out;
 }
 let lastAiSnapshot = null; // bytes before the most recent AI write, for a one-click undo
+function cellAnchors() {
+  const out = [];
+  for (const el of ribbon.editor.root.querySelectorAll('td[data-anchor], th[data-anchor]')) out.push(ribbon.editor.anchorIdOf(el) || el.getAttribute('data-anchor'));
+  return out;
+}
+async function applyBatch(plans) {
+  showWorking('正在写入 ' + plans.length + ' 处修改…');
+  lastAiSnapshot = ribbon.save();
+  await api('/api/versions/save', { label: 'AI 修改前', bytes: Array.from(lastAiSnapshot) });
+  versions = (await api('/api/versions/list', {})).versions;
+  let done = 0, failed = 0;
+  for (const p of plans) { try { await applyPlan(p); done++; } catch (e) { failed++; } }
+  hideWorking();
+  status('已完成 ' + done + ' 处修改' + (failed ? '，' + failed + ' 处失败' : ''));
+  const msg = aiLog('bot', '已完成 ' + done + ' 处修改' + (failed ? '，' + failed + ' 处未能修改' : '') + '。如果不满意可以撤销这次修改。');
+  const undo = document.createElement('button'); undo.className = 'linkbtn'; undo.textContent = '撤销这次修改';
+  undo.onclick = () => { if (!lastAiSnapshot) return; ribbon.open(lastAiSnapshot, current.name); current.bytes = lastAiSnapshot; lastAiSnapshot = null; status('已撤销上一次 AI 修改'); aiLog('bot', '已撤销上一次 AI 修改。'); renderReview(); };
+  msg.appendChild(undo);
+  renderReview();
+}
+let batchDepth = 0; // >0 while applying several plans as one batch (one version snapshot for the whole batch)
+function cellParagraphAnchor(cellAnchorId) {
+  // ApplyFormat needs a paragraph anchor; a table cell's text lives in the paragraph inside it.
+  const short = String(cellAnchorId || '').split(':').pop();
+  const cell = ribbon.editor.root.querySelector('td[data-anchor="' + short + '"], th[data-anchor="' + short + '"]');
+  const inner = cell && cell.querySelector('p[data-anchor], h1[data-anchor], h2[data-anchor], h3[data-anchor]');
+  return inner ? ribbon.editor.anchorIdOf(inner) : null;
+}
 async function applyPlan(plan) {
   const review = $('aiConfirm').checked;
   showWorking(review ? '正在写入修订…' : '正在写入修改…');
   const ed = ribbon.editor;
   const bridge = ed.exports.DocxSessionBridge;
-  // 1) snapshot before the AI write (version copy + in-memory copy for undo)
-  lastAiSnapshot = ribbon.save();
-  await api('/api/versions/save', { label: 'AI 修改前', bytes: Array.from(lastAiSnapshot) });
-  versions = (await api('/api/versions/list', {})).versions;
+  // 1) snapshot before the AI write (version copy + in-memory copy for undo); a batch takes one snapshot up front
+  if (!batchDepth) {
+    lastAiSnapshot = ribbon.save();
+    await api('/api/versions/save', { label: 'AI 修改前', bytes: Array.from(lastAiSnapshot) });
+    versions = (await api('/api/versions/list', {})).versions;
+  }
   // 2) write the change, scoped to the plan's anchor. With "先确认再写入" the change is recorded as a tracked revision to review;
   //    otherwise it is written directly (the version snapshot above is the undo path).
   const prevMode = ed.trackedChanges;
@@ -923,24 +996,56 @@ async function applyPlan(plan) {
   try {
     const op = plan.op || 'replace';
     if (op === 'replace') {
-      ok(bridge.ReplaceTextRange(ed.sessionHandle, plan.anchorId, String(plan.find ?? ''), String(plan.replace ?? ''), JSON.stringify({ expectedMatchCount: 1 })));
+      ok(bridge.ReplaceTextRange(ed.sessionHandle, plan.anchorId, String(plan.find ?? ''), String(plan.replace ?? ''), JSON.stringify(plan.all ? {} : { expectedMatchCount: 1 })));
     } else if (op === 'insert_after' || op === 'insert_before') {
       ok(bridge.InsertParagraph ? bridge.InsertParagraph(ed.sessionHandle, plan.anchorId, op === 'insert_after' ? 'after' : 'before', String(plan.text ?? '')) : (() => { throw new Error('当前引擎版本不支持插入段落'); })());
     } else if (op === 'delete') {
       ok(bridge.DeleteBlock(ed.sessionHandle, plan.anchorId));
+    } else if (op === 'move') {
+      ok(bridge.MoveBlock(ed.sessionHandle, plan.anchorId, plan.targetAnchorId, plan.position || 'after'));
+    } else if (op === 'merge') {
+      ok(bridge.MergeParagraphs(ed.sessionHandle, plan.firstAnchorId, plan.secondAnchorId));
+    } else if (op === 'cell') {
+      ok(bridge.ReplaceCellContent ? bridge.ReplaceCellContent(ed.sessionHandle, plan.cellAnchorId, String(plan.text ?? '')) : (() => { throw new Error('当前引擎版本不支持修改单元格'); })());
+    } else if (op === 'row_insert') {
+      const rowRes = JSON.parse(bridge.InsertTableRow(ed.sessionHandle, plan.cellAnchorId, plan.position === 'above' ? 'before' : 'after'));
+      if (!rowRes.success) throw new Error(JSON.stringify(rowRes).slice(0, 200));
+      // Fill the new row when the plan carries cell texts (the result lists the new cells in order).
+      if (Array.isArray(plan.cells) && plan.cells.length) {
+        const added = (rowRes.created || []).map((a) => a.id);
+        for (let i = 0; i < plan.cells.length && i < added.length; i++) ok(bridge.ReplaceCellContent(ed.sessionHandle, added[i], String(plan.cells[i] ?? '')));
+      }
+      ed.refresh();
+    } else if (op === 'row_delete') {
+      ok(bridge.DeleteTableRow(ed.sessionHandle, plan.cellAnchorId));
+    } else if (op === 'col_insert') {
+      ok(bridge.InsertTableColumn(ed.sessionHandle, plan.cellAnchorId, plan.position === 'left' ? 'left' : 'right'));
+    } else if (op === 'col_delete') {
+      ok(bridge.DeleteTableColumn(ed.sessionHandle, plan.cellAnchorId));
+    } else if (op === 'header' || op === 'footer') {
+      // Header/footer text: find the first body anchor (the editor needs one) and set the story text.
+      // The bridge takes a body anchor plus the story kind ("default"), exactly as the editor's own header/footer seeding does.
+      const first = outlineForAi().find((x) => ['p', 'h', 'li'].includes(x.kind));
+      if (!first) throw new Error('文档里没有可以关联的段落');
+      ok(op === 'header' ? bridge.SetHeaderText(ed.sessionHandle, first.anchorId, 'default', String(plan.text ?? '')) : bridge.SetFooterText(ed.sessionHandle, first.anchorId, 'default', String(plan.text ?? '')));
+      // The header/footer bands are rendered separately from the body; rebuild them so the new text shows.
+      try { ed.region && ed.region.refreshAll && ed.region.refreshAll(); } catch {}
     } else if (op === 'style') {
       ok(bridge.SetParagraphStyle(ed.sessionHandle, plan.anchorId, String(plan.styleId || 'Heading2')));
     } else if (op === 'list') {
       ok(bridge.ApplyListFormat(ed.sessionHandle, plan.anchorId, String(plan.listKind || 'bullet')));
     } else if (['bold', 'italic', 'underline', 'strike', 'fontSize', 'color', 'highlight'].includes(op)) {
-      const info = JSON.parse(bridge.GetAnchorInfo ? bridge.GetAnchorInfo(ed.sessionHandle, plan.anchorId) : 'null');
+      // The target is a paragraph (anchorId) or a table cell (cellAnchorId); the cell's inner paragraph carries the text.
+      const targetId = plan.cellAnchorId ? (cellParagraphAnchor(plan.cellAnchorId) || plan.anchorId) : plan.anchorId;
+      const info = JSON.parse(bridge.GetAnchorInfo ? bridge.GetAnchorInfo(ed.sessionHandle, targetId) : 'null');
       const text = (info && info.visibleText) || '';
-      const at = text.indexOf(String(plan.find ?? ''));
+      const find = String(plan.find ?? '');
+      const at = find ? text.indexOf(find) : 0;
       if (at < 0) throw new Error('要修改的文字不在目标段落中');
-      const span = JSON.stringify({ start: at, length: String(plan.find ?? '').length });
+      const span = JSON.stringify({ start: at, length: find ? find.length : text.length });
       const fmt = op === 'bold' ? { bold: true } : op === 'italic' ? { italic: true } : op === 'underline' ? { underline: true } : op === 'strike' ? { strike: true }
-        : op === 'fontSize' ? { fontSizePts: Number(plan.fontSizePts) } : op === 'color' ? { color: String(plan.color) } : { highlight: String(plan.color) };
-      ok(bridge.ApplyFormat(ed.sessionHandle, plan.anchorId, span, JSON.stringify(fmt)));
+        : op === 'fontSize' ? { fontSizePts: Number(plan.fontSizePts) } : op === 'color' ? { color: String(plan.color).replace(/^#/, '').toUpperCase() } : { highlight: String(plan.color) };
+      ok(bridge.ApplyFormat(ed.sessionHandle, targetId, span, JSON.stringify(fmt)));
     } else {
       throw new Error('不支持的修改类型：' + op);
     }
@@ -1106,6 +1211,19 @@ async function runSummary() {
 }
 $('summaryBtn').onclick = () => { togglePanel('summary'); };
 $('summaryRun').onclick = runSummary;
+$('summaryInsert').onclick = async () => {
+  if (!current || busy) return;
+  const text = Array.from($('summaryBody').querySelectorAll('h3, p')).map((e) => e.textContent).join('\n');
+  if (!text) { status('请先生成摘要'); return; }
+  busy = true;
+  try {
+    const outline = outlineForAi();
+    const first = outline.find((x) => ['p', 'h', 'li'].includes(x.kind));
+    if (!first) throw new Error('文档里没有可以插入的位置');
+    await applyPlan({ op: 'insert_before', anchorId: first.anchorId, text: '摘要：' + text.split('\n').join(' ') });
+    status('摘要已插入文档开头');
+  } catch (e) { status('插入失败：' + e.message); } finally { busy = false; }
+};
 
 // ---------- Wiring ----------
 $('open').onclick = () => $('file').click();
