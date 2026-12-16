@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "name": "docx-studio",
+  "displayName": "Docx Studio",
+  "version": "0.1.0",
+  "description": "本地 Word 文档编辑器：分页阅读、人工编辑、AI 以修订形式修改选中内容，支持版本回退。",
+  "author": "Ryze-T",
+  "icon": "icon.png",
+  "category": "Productivity",
+  "exampleQueries": [
+    "打开 Docx Studio 编辑 Word 文档"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}

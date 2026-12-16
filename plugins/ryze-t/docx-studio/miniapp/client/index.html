@@ -1,0 +1,1248 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Docx Studio</title>
+<style>
+  html, body { height: 100%; margin: 0; overflow: hidden; }
+  body { font: 13px/1.5 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; color: #1f2937; background: #f3f4f6; }
+  #app { display: flex; flex-direction: column; height: 100%; }
+  header { display: flex; align-items: center; gap: 10px; padding: 8px 14px; background: #fff; border-bottom: 1px solid #e5e7eb; flex-wrap: wrap; box-shadow: 0 1px 2px rgba(0,0,0,.03); }
+  header .brand { display: inline-flex; align-items: center; gap: 8px; margin-right: 6px; }
+  header .brand-mark { width: 26px; height: 26px; border-radius: 8px; background: linear-gradient(135deg, #3b82f6, #2563eb); color: #fff; font-weight: 700; font-size: 14px; display: inline-flex; align-items: center; justify-content: center; }
+  header .brand-name { font-size: 14px; font-weight: 600; color: #111827; letter-spacing: .2px; }
+  header .grp { display: inline-flex; align-items: center; gap: 2px; }
+  header .sep { width: 1px; height: 22px; background: #e5e7eb; margin: 0 4px; }
+  header .tog { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #4b5563; white-space: nowrap; padding: 5px 8px; border-radius: 8px; cursor: pointer; }
+  header .tog:hover { background: #f3f4f6; }
+  header .tog input { margin: 0; accent-color: #2563eb; }
+  header .doc { color: #9ca3af; font-size: 12px; margin-left: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 32vw; }
+  button, select, input[type=text] { font: inherit; padding: 4px 10px; border: 1px solid #d1d5db; border-radius: 6px; background: #fff; color: #111827; }
+  button { cursor: pointer; }
+  button:hover { background: #f9fafb; }
+  button:disabled { opacity: .5; cursor: default; }
+  button.primary { background: #2563eb; color: #fff; border-color: #2563eb; }
+  button.primary:hover { background: #1d4ed8; }
+  /* Toolbar buttons: flat, icon + label, with a count badge */
+  .tb { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: #374151; font-size: 12.5px; line-height: 1; transition: background .12s, color .12s; }
+  .tb svg { width: 16px; height: 16px; fill: currentColor; }
+  .tb:hover { background: #f3f4f6; color: #111827; }
+  .tb:disabled { opacity: .45; }
+  .tb .cnt { font-style: normal; font-size: 10.5px; min-width: 18px; padding: 1px 6px; border-radius: 999px; background: #e5e7eb; color: #374151; font-weight: 600; }
+  .tb .cnt:empty, .tb .cnt.zero { display: none; }
+  .tb.has-rev .cnt { background: #fed7aa; color: #c2410c; }
+  .tb.has-rev { color: #c2410c; }
+  .tb.has-rev:hover { background: #fff7ed; }
+  #host { flex: 1; min-height: 0; position: relative; background: #e5e7eb; }
+  #host > div { height: 100%; transition: margin-right .2s ease; }
+  #host.chat-open > #editor { margin-right: 380px; }
+  @media (max-width: 900px) {
+    #ai { width: min(380px, 92vw); box-shadow: -12px 0 30px rgba(0,0,0,.18); }
+    #host.chat-open > #editor { margin-right: 0; }
+  }
+  /* Docxodus ribbon: compact, Chinese-friendly sizing */
+  #editor .dxr { --dxr-accent: #2563eb; --dxr-accent-hover: #1d4ed8; --dxr-accent-active: #1e40af; --dxr-wash: #eff6ff; --dxr-wash-on: #dbeafe; }
+  #editor .dxr-tab { font-size: 12px; padding: 4px 10px; }
+  #editor .dxr-btn { font-size: 12px; }
+  #editor [data-dxr="status"] { font-size: 11px; }
+  #status { padding: 4px 12px; font-size: 12px; color: #4b5563; background: #fff; border-top: 1px solid #e5e7eb; white-space: pre-wrap; }
+  #drop { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: #6b7280; pointer-events: none; }
+  #drop.hidden { display: none; }
+  #drop .big { font-size: 18px; color: #374151; }
+  #drop .tips { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #4b5563; background: #fff; padding: 10px 14px; border-radius: 10px; border: 1px solid #e5e7eb; }
+  #samples { display: flex; gap: 8px; pointer-events: auto; }
+  #samples button { pointer-events: auto; }
+  /* Floating AI robot button (draggable) */
+  #aiFab { position: absolute; right: 20px; bottom: 24px; width: 64px; height: 64px; border-radius: 50%; border: none !important; background: transparent !important; box-shadow: none !important; padding: 0; cursor: grab; box-shadow: 0 8px 24px rgba(37,99,235,.35); transition: transform .15s ease, box-shadow .15s ease; z-index: 20; touch-action: none; }
+  #aiFab:hover { transform: translateY(-2px) scale(1.05); background: transparent !important; }
+  #aiFab:active { cursor: grabbing; }
+  #aiFab:disabled { opacity: .55; cursor: default; transform: none; box-shadow: none; }
+  #aiFab.dragging { transform: scale(1.08); cursor: grabbing; }
+  #aiFab .fab-badge { position: absolute; top: -4px; right: -4px; background: #059669; color: #fff; font-size: 10px; line-height: 1; padding: 4px 6px; border-radius: 999px; border: 2px solid #fff; }
+  #aiFab.pulse svg { animation: fabPulse 1.2s ease-out 2; }
+  @keyframes fabPulse { 0% { transform: scale(1); } 50% { transform: scale(1.12); } 100% { transform: scale(1); } }
+  /* AI chat sidebar (docked right) */
+  #ai { position: absolute; right: 0; top: 0; bottom: 0; width: 380px; background: var(--panel, #fff); color: var(--ink, #1f2937); border-left: 1px solid var(--rule, #e5e7eb); display: none; flex-direction: column; box-shadow: -8px 0 24px rgba(0,0,0,.06); }
+  #ai.open { display: flex; }
+  #ai .ai-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--rule, #e5e7eb); }
+  #ai .ai-title { font-size: 14px; font-weight: 600; }
+  #ai .ai-mode { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
+  #ai .ai-mode.scoped { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
+  #ai .ai-opt { margin-left: auto; font-size: 11px; color: #4b5563; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+  #ai .ai-opt input { margin: 0; }
+  #ai .ai-close { border: none; background: transparent; font-size: 18px; line-height: 1; padding: 2px 6px; color: #6b7280; }
+  #ai .ai-close:hover { background: #f3f4f6; }
+  #ai .ai-sel { margin: 10px 12px 0; padding: 8px 10px; border-radius: 8px; background: #f3f4f6; color: #4b5563; font-size: 12px; line-height: 1.5; max-height: 96px; overflow: auto; white-space: pre-wrap; }
+  #ai .ai-sel.scoped { background: #ecfdf5; color: #065f46; }
+  #ai .log { flex: 1; min-height: 0; overflow: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+  #ai .msg { font-size: 13px; line-height: 1.6; padding: 8px 12px; border-radius: 12px; white-space: pre-wrap; word-break: break-word; max-width: 92%; }
+  #ai .msg.user { align-self: flex-end; background: #2563eb; color: #fff; border-bottom-right-radius: 4px; }
+  #ai .msg .quote { margin-bottom: 6px; padding: 6px 8px; border-left: 3px solid rgba(255,255,255,.7); background: rgba(255,255,255,.16); border-radius: 4px; font-size: 12px; opacity: .95; }
+  #ai .msg.bot { align-self: flex-start; background: #f3f4f6; color: #1f2937; border-bottom-left-radius: 4px; }
+  #ai .msg.bot.err { background: #fee2e2; color: #991b1b; }
+  #ai .msg.working { display: inline-flex; align-items: center; gap: 8px; color: #4b5563; }
+  #ai .msg.working .dots { display: inline-flex; gap: 3px; }
+  #ai .msg.working .dots i { width: 6px; height: 6px; border-radius: 50%; background: #2563eb; display: inline-block; animation: dotBounce 1.2s infinite ease-in-out; }
+  #ai .msg.working .dots i:nth-child(2) { animation-delay: .15s; }
+  #ai .msg.working .dots i:nth-child(3) { animation-delay: .3s; }
+  @keyframes dotBounce { 0%, 60%, 100% { transform: translateY(0); opacity: .5; } 30% { transform: translateY(-4px); opacity: 1; } }
+  #ai .preview { margin: 0 12px 10px; border: 1px solid #fcd34d; background: #fffbeb; border-radius: 10px; padding: 10px 12px; font-size: 12px; display: none; }
+  #ai .preview.show { display: block; }
+  #ai .preview .p { margin: 4px 0; line-height: 1.6; }
+  #ai .preview .where { color: #6b7280; font-size: 11px; }
+  #ai .preview del { color: #b91c1c; background: #fee2e2; text-decoration: line-through; }
+  #ai .preview ins { color: #047857; background: #d1fae5; text-decoration: none; }
+  #ai .preview .btns { display: flex; gap: 8px; margin-top: 10px; }
+  #ai .preview .btns button { flex: 1; }
+  #ai .ai-composer { border-top: 1px solid var(--rule, #e5e7eb); padding: 10px 12px 12px; background: var(--panel, #fff); }
+  #ai textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 13px; line-height: 1.5; padding: 8px 10px; border: 1px solid #d1d5db; border-radius: 10px; resize: none; background: var(--panel, #fff); color: var(--ink, #1f2937); }
+  #ai textarea:focus { outline: none; border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37,99,235,.15); }
+  #ai .ai-composer-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+  #ai .ai-hint { font-size: 11px; color: #6b7280; flex: 1; }
+  #ai .err { color: #b91c1c; font-size: 12px; margin-top: 6px; }
+  #ai .err:empty { display: none; }
+  /* Review panel */
+  #review { position: absolute; left: 12px; top: 12px; width: 300px; max-height: calc(100% - 24px); overflow: auto; background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.12); padding: 12px; display: none; }
+  #review.open { display: block; }
+  #review h2 { font-size: 13px; margin: 0 0 8px; display: flex; justify-content: space-between; align-items: center; }
+  #review .rev { border: 1px solid #e5e7eb; border-radius: 6px; padding: 6px; margin-bottom: 6px; font-size: 12px; }
+  #review .rev .meta { color: #6b7280; font-size: 11px; display: flex; justify-content: space-between; }
+  #review .rev .txt { margin: 3px 0; white-space: pre-wrap; word-break: break-all; }
+  #review .rev ins { color: #047857; text-decoration: none; background: #d1fae5; }
+  #review .rev del { color: #b91c1c; background: #fee2e2; }
+  #review .rev .btns { display: flex; gap: 4px; margin-top: 4px; }
+  #review .rev button { padding: 2px 8px; font-size: 11px; }
+  #review .rev .diag { color: #b45309; font-size: 11px; }
+  /* Versions panel */
+  #versions { position: absolute; left: 12px; top: 12px; width: 300px; max-height: calc(100% - 24px); overflow: auto; background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.12); padding: 12px; display: none; }
+  #versions.open { display: block; }
+  #versions h2 { font-size: 13px; margin: 0 0 8px; display: flex; justify-content: space-between; align-items: center; }
+  #versions { width: 420px; }
+  #versions .vhint { font-size: 11px; color: #6b7280; margin: -4px 0 10px; line-height: 1.5; }
+  #versions .empty { color: #6b7280; font-size: 12px; }
+  /* Timeline */
+  #versions .tl { position: relative; padding-left: 18px; }
+  #versions .tl::before { content: ""; position: absolute; left: 5px; top: 6px; bottom: 6px; width: 2px; background: linear-gradient(#93c5fd, #e5e7eb); border-radius: 2px; }
+  #versions .node { position: relative; padding: 6px 8px 6px 14px; border-radius: 8px; cursor: pointer; }
+  #versions .node .dot { position: absolute; left: -17px; top: 10px; width: 12px; height: 12px; border-radius: 50%; background: #fff; border: 2px solid #60a5fa; box-sizing: border-box; cursor: pointer; }
+  #versions .node .dot:hover { border-color: #2563eb; box-shadow: 0 0 0 4px #dbeafe; }
+  #versions .node.active { background: #eff6ff; }
+  #versions .node .row1 { display: flex; align-items: center; gap: 8px; }
+  #versions .node .label { font-weight: 600; font-size: 12.5px; color: #111827; }
+  #versions .node .t { color: #6b7280; font-size: 11px; }
+  #versions .node .sum { font-size: 11.5px; color: #4b5563; margin-top: 2px; }
+  #versions .node .sum ins { color: #047857; text-decoration: none; background: #d1fae5; }
+  #versions .node .sum del { color: #b91c1c; background: #fee2e2; }
+  /* Floating card */
+  .vcard { position: fixed; z-index: 50; width: 340px; max-height: 320px; overflow: auto; background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; box-shadow: 0 16px 40px rgba(0,0,0,.18); padding: 10px 12px; font-size: 12px; display: none; }
+  .vcard.show { display: block; }
+  .vcard h3 { margin: 0 0 4px; font-size: 12.5px; }
+  .vcard .meta { color: #6b7280; font-size: 11px; margin-bottom: 6px; }
+  .vcard .diff { line-height: 1.6; max-height: 200px; overflow: auto; }
+  .vcard .diff ins { color: #047857; text-decoration: none; background: #d1fae5; }
+  .vcard .diff del { color: #b91c1c; background: #fee2e2; }
+  .vcard .diff .none { color: #9ca3af; }
+  .vcard .btns { display: flex; gap: 8px; margin-top: 10px; }
+  .vcard .btns button { flex: 1; }
+  .vcard .btns .primary { background: #2563eb; color: #fff; border-color: #2563eb; }
+  /* Outline panel */
+  #outline { position: absolute; left: 12px; top: 12px; width: 260px; max-height: calc(100% - 24px); overflow: auto; background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.12); padding: 12px; display: none; }
+  #outline.open { display: block; }
+  #outline h2 { font-size: 13px; margin: 0 0 8px; }
+  #outline a { display: block; padding: 3px 6px; border-radius: 4px; color: #1f2937; text-decoration: none; font-size: 12px; cursor: pointer; }
+  #outline a:hover { background: #f3f4f6; }
+  #outline a.l1 { font-weight: 600; }
+  #outline a.l2 { padding-left: 16px; }
+  #outline a.l3 { padding-left: 28px; }
+  #outline a.l4 { padding-left: 40px; }
+  /* Format check panel */
+  #check { position: absolute; left: 12px; top: 12px; width: 320px; max-height: calc(100% - 24px); overflow: auto; background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.12); padding: 12px; display: none; }
+  #check.open { display: block; }
+  #check h2 { font-size: 13px; margin: 0 0 8px; display: flex; justify-content: space-between; align-items: center; }
+  #check .item { border: 1px solid #e5e7eb; border-radius: 6px; padding: 6px; margin-bottom: 6px; font-size: 12px; }
+  #check .item .meta { color: #6b7280; font-size: 11px; display: flex; justify-content: space-between; }
+  #check .item .txt { margin: 3px 0; }
+  #check .item button { padding: 2px 8px; font-size: 11px; }
+  #check .empty { color: #6b7280; font-size: 12px; }
+  /* Summary panel */
+  #summary { position: absolute; right: 12px; top: 12px; width: 360px; max-height: calc(100% - 24px); overflow: auto; background: var(--panel, #fff); color: var(--ink, #1f2937); border: 1px solid var(--rule, #e5e7eb); border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.12); padding: 12px; display: none; }
+  #summary.open { display: block; }
+  #summary h2 { font-size: 13px; margin: 0 0 8px; display: flex; justify-content: space-between; align-items: center; }
+  #summary .body { font-size: 12px; line-height: 1.6; }
+  #summary .body h3 { font-size: 12px; margin: 10px 0 4px; }
+  #summary .body p { margin: 0 0 6px; }
+  #summary .body .empty { color: #6b7280; }
+  #summary .body .err { color: #b91c1c; }
+  /* Dark theme: the app chrome and the panels; the document page itself stays white like Word's dark mode */
+  #saveasDlg { position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%); width: 320px; background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; box-shadow: 0 20px 50px rgba(0,0,0,.2); padding: 14px; display: none; }
+  #saveasDlg.open { display: block; }
+  #saveDirDlg { position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%); width: 380px; background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; box-shadow: 0 20px 50px rgba(0,0,0,.2); padding: 14px; display: none; }
+  #saveDirDlg.open { display: block; }
+  #saveDirDlg h2 { font-size: 13px; margin: 0 0 8px; }
+  #saveDirDlg .hint { font-size: 11.5px; color: #6b7280; line-height: 1.5; margin-bottom: 8px; }
+  #saveDirDlg input { width: 100%; box-sizing: border-box; font: inherit; padding: 6px 8px; border: 1px solid #d1d5db; border-radius: 6px; }
+  #saveDirDlg .row { display: flex; gap: 6px; justify-content: flex-end; margin-top: 10px; }
+  #saveDirDlg .err { color: #b91c1c; font-size: 12px; margin-top: 6px; }
+  #saveDirDlg .err:empty { display: none; }
+  #saveasDlg h2 { font-size: 13px; margin: 0 0 8px; }
+  #saveasDlg input { width: 100%; box-sizing: border-box; font: inherit; padding: 6px 8px; border: 1px solid #d1d5db; border-radius: 6px; }
+  #saveasDlg .row { display: flex; gap: 6px; justify-content: flex-end; margin-top: 10px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="brand"><span class="brand-mark">D</span><span class="brand-name">Docx Studio</span></div>
+    <div class="grp">
+      <button id="open" class="tb" title="打开 .docx 文件"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>打开</span></button>
+      <input id="file" type="file" accept=".docx" hidden>
+      <button id="save" class="tb" disabled title="保存到本机"><svg viewBox="0 0 24 24"><path d="M5 3h11l3 3v15H5z"/><path d="M8 3v5h7V3" fill="#fff"/><rect x="8" y="13" width="8" height="6" fill="#fff"/></svg><span>保存</span></button>
+      <button id="saveDirBtn" class="tb" title="选择保存文档的文件夹"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>保存位置</span></button>
+      <button id="saveas" class="tb" disabled title="另存为新文件"><svg viewBox="0 0 24 24"><path d="M5 3h11l3 3v15H5z"/><path d="M8 3v5h7V3" fill="#fff"/><rect x="8" y="13" width="8" height="6" fill="#fff"/><path d="M14 17l3 3 3-3" fill="none" stroke="currentColor" stroke-width="2"/></svg><span>另存为</span></button>
+    </div>
+    <div class="sep"></div>
+    <div class="grp">
+      <button id="versionsBtn" class="tb" title="查看历史版本并回退"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v5l3 2" fill="none" stroke="currentColor" stroke-width="2"/></svg><span>版本</span><em class="cnt" id="versionsCnt">0</em></button>
+      <button id="reviewBtn" class="tb" title="查看并逐条接受或拒绝修改痕迹"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7 9h7M7 13h5" stroke="currentColor" stroke-width="2"/><path d="M14 16l2 2 4-4" fill="none" stroke="currentColor" stroke-width="2"/></svg><span>修订</span><em class="cnt" id="reviewCnt">0</em></button>
+      <button id="outlineBtn" class="tb" title="按标题导航"><svg viewBox="0 0 24 24"><path d="M5 6h14M5 12h14M5 18h9" stroke="currentColor" stroke-width="2"/></svg><span>大纲</span></button>
+      <button id="checkBtn" class="tb" disabled title="检查字体、标题层级和编号问题"><svg viewBox="0 0 24 24"><path d="M4 12l5 5L20 6" fill="none" stroke="currentColor" stroke-width="2.5"/></svg><span>格式检查</span></button>
+      <button id="summaryBtn" class="tb" disabled title="AI 按章节生成摘要"><svg viewBox="0 0 24 24"><path d="M5 5h14v14H5z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 9h8M8 13h8M8 17h5" stroke="currentColor" stroke-width="2"/></svg><span>摘要</span></button>
+    </div>
+    <div class="sep"></div>
+    <label class="tog" title="打开后，你自己的编辑也会以修订形式记录"><input type="checkbox" id="trackMine"><span>记录我的修订</span></label>
+    <button id="openWithBtn" class="tb" disabled title="用系统默认程序（如 WPS）打开"><svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M19 13v7H4V5h7" fill="none" stroke="currentColor" stroke-width="2"/></svg><span>在 WPS 中打开</span></button>
+    <span class="doc" id="docname"></span>
+  </header>
+  <div id="host">
+    <div id="editor"></div>
+    <button id="aiFab" title="AI 助手" aria-label="AI 助手" disabled>
+      <svg viewBox="0 0 64 64" width="40" height="40" aria-hidden="true">
+        <defs><linearGradient id="fabG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#60a5fa"/><stop offset="1" stop-color="#2563eb"/></linearGradient></defs>
+        <line x1="32" y1="6" x2="32" y2="14" stroke="#2563eb" stroke-width="3" stroke-linecap="round"/>
+        <circle cx="32" cy="5" r="4" fill="#f59e0b"/>
+        <rect x="10" y="14" width="44" height="40" rx="14" fill="url(#fabG)" stroke="#1d4ed8" stroke-width="2"/>
+        <rect x="16" y="22" width="32" height="20" rx="9" fill="#0b1220"/>
+        <circle cx="25" cy="32" r="4.5" fill="#7dd3fc"><animate attributeName="r" values="4.5;3.6;4.5" dur="2.4s" repeatCount="indefinite"/></circle>
+        <circle cx="39" cy="32" r="4.5" fill="#7dd3fc"><animate attributeName="r" values="4.5;3.6;4.5" dur="2.4s" begin="0.12s" repeatCount="indefinite"/></circle>
+        <path d="M24 46 Q32 51 40 46" stroke="#dbeafe" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+        <circle cx="17" cy="40" r="2.5" fill="#f472b6" opacity="0.8"/><circle cx="47" cy="40" r="2.5" fill="#f472b6" opacity="0.8"/>
+      </svg>
+      <span class="fab-badge" id="aiFabBadge" hidden>选中</span>
+    </button>
+    <div id="drop">
+      <div class="big">打开一份 Word 文档开始</div>
+      <div class="tips"><span>✏️ 直接在文档里打字、加粗、改字号</span><span>🤖 点右下角机器人，选中文字或直接对话让 AI 修改</span><span>🕘 每次修改前自动保存版本，可随时回退</span></div>
+      <div>点击上方“打开”，或选择一份样例：</div>
+      <div id="samples">
+        <button data-sample="f1-complex.docx">复杂表格 + 多级标题</button>
+        <button data-sample="f2-image.docx">图片 + 修订</button>
+        <button data-sample="f3-long.docx">长文档</button>
+      </div>
+    </div>
+    <div id="ai">
+      <div class="ai-head">
+        <div class="ai-title">AI 助手</div>
+        <div class="ai-mode" id="aiMode">对话模式</div>
+        <label class="ai-opt" title="打开后，AI 的修改以修订形式写入，由你逐条接受或拒绝；关闭时直接写入，修改前自动保存版本"><input type="checkbox" id="aiConfirm"> 先确认再写入</label>
+        <button class="ai-close" id="aiCancel" title="关闭">×</button>
+      </div>
+      <div class="ai-sel" id="aiSel">直接输入要求，AI 会先定位段落，经你确认后写入修订。选中一段文字则只修改选中部分。</div>
+      <div id="aiLog" class="log"><div class="msg bot">你好，我可以帮你修改这份文档。试试：“把风险那一节改得更委婉”，或先选中一段文字再提要求。</div></div>
+      <div id="aiPreview" class="preview"></div>
+      <div class="ai-composer">
+        <textarea id="aiPrompt" rows="3" placeholder="输入修改要求，Enter 发送，Shift+Enter 换行"></textarea>
+        <div class="ai-composer-row">
+          <span class="ai-hint">修改以修订形式写入，可逐条接受或拒绝</span>
+          <button id="aiRun" class="primary">发送</button>
+        </div>
+        <div class="err" id="aiErr"></div>
+      </div>
+    </div>
+    <div id="review">
+      <h2>修订 <span><button id="acceptAll">全部接受</button> <button id="rejectAll">全部拒绝</button></span></h2>
+      <div id="reviewList"></div>
+    </div>
+    <div id="versions">
+      <h2>版本历史 <span><button id="versionSave">保存当前版本</button> <button id="versionClear" class="danger">清空</button></span></h2>
+      <div class="vhint">把鼠标放在时间节点上查看该版本相对上一版改了什么；点击节点可回退。</div>
+      <div id="versionList" class="tl"></div>
+    </div>
+    <div id="outline">
+      <h2>大纲</h2>
+      <div id="outlineList"></div>
+    </div>
+    <div id="check">
+      <h2>格式检查 <button id="checkFixAll">一键修复</button></h2>
+      <div id="checkList"></div>
+    </div>
+    <div id="summary">
+      <h2>章节摘要 <button id="summaryRun">生成摘要</button></h2>
+      <div id="summaryBody" class="body">点击“生成摘要”，AI 会按章节为整篇文档撰写摘要。</div>
+    </div>
+    <div id="saveDirDlg">
+      <h2>保存位置</h2>
+      <div class="hint">填写一个文件夹路径，之后“保存”和“另存为”的文件都放在这里。留空则使用应用自己的文档目录。</div>
+      <input id="saveDirInput" type="text" placeholder="例如 /Users/me/Documents">
+      <div class="row"><button id="saveDirCancel">取消</button><button id="saveDirOk" class="primary">确定</button></div>
+      <div class="err" id="saveDirErr"></div>
+    </div>
+    <div id="saveasDlg">
+      <h2>另存为</h2>
+      <input id="saveasName" type="text" placeholder="文件名，例如 report.docx">
+      <div class="row"><button id="saveasCancel">取消</button><button id="saveasOk" class="primary">保存</button></div>
+    </div>
+  </div>
+  <div id="status">就绪</div>
+</div>
+<script type="module">
+import { createRibbonEditor } from './vendor/docxodus/dist/embed.bundle.js';
+
+const $ = (id) => document.getElementById(id);
+const status = (s) => { $('status').textContent = s; };
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+let ribbon = null;          // Docxodus ribbon editor
+let current = null;         // { name, path, bytes }
+let versions = [];          // [{ id, label, createdAt, bytes }]
+let busy = false;
+
+// ---------- Node service API ----------
+async function api(pathname, body) {
+  const res = await fetch(pathname, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body ?? {}) });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(json.error || ('HTTP ' + res.status));
+  return json;
+}
+async function apiBytes(pathname, body) {
+  const res = await fetch(pathname, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body ?? {}) });
+  if (!res.ok) { const j = await res.json().catch(() => ({})); throw new Error(j.error || ('HTTP ' + res.status)); }
+  return new Uint8Array(await res.arrayBuffer());
+}
+
+// ---------- Editor ----------
+async function mountEditor() {
+  if (ribbon) return;
+  ribbon = await createRibbonEditor('#editor', null, {
+    frame: 'flush',
+    chrome: 'full',
+    fileActions: false,
+    rail: false,
+    hint: false,
+    headerFooter: true,
+    trackedChanges: 0, // Accept: human edits write directly; the header toggle can turn tracking on
+    revisionAuthor: 'Me',
+    showRevisions: true,
+    documentName: 'untitled.docx',
+    onSave: (bytes, name) => saveBytes(bytes, name),
+    onOpen: (editor) => wireEditor(editor),
+  });
+  ribbon.setStatus('就绪');
+  localizeRibbon();
+  window.__docxStudio = { ribbon };
+}
+
+// Ribbon UI strings (English -> Chinese). Applied after mount and after every open, because the ribbon re-renders its controls.
+const ZH = {
+  'Home': '开始', 'Insert': '插入', 'Layout': '布局', 'References': '引用', 'Review': '审阅', 'View': '视图',
+  'Font': '字体', 'Paragraph': '段落', 'Styles': '样式', 'Editing': '编辑', 'Tables': '表格', 'Illustrations': '插图', 'Links': '链接', 'Comments': '批注', 'Tracking': '修订', 'Changes': '修订', 'Navigation': '导航', 'Pages': '页面', 'Page setup': '页面设置', 'Header & Footer': '页眉和页脚', 'Header': '页眉', 'Footer': '页脚', 'Footnotes': '脚注', 'Rules': '分隔线', 'Views': '视图', 'Zoom': '缩放', 'Rows': '行', 'Columns': '列', 'Merge': '合并', 'Borders': '边框', 'Options': '选项', 'Show': '显示', 'Replace': '替换', 'Page numbers': '页码', 'Footer fields': '页脚字段', 'Page number': '页码', 'Total pages': '总页数', 'Page X of Y': '第 X 页，共 Y 页', 'Table of contents': '目录', 'Table': '表格', 'Title': '标题', 'Normal': '正文', 'Heading 1': '标题 1', 'Heading 2': '标题 2', 'Heading 3': '标题 3', 'No list': '无列表', 'Bullets': '项目符号', 'Numbering': '编号', 'No markup': '无标记', 'All markup': '所有标记', 'Accept all': '全部接受', 'Reject all': '全部拒绝', 'New Comment': '新建批注', 'Resolve': '解决', 'Delete': '删除', 'Close': '关闭', 'Cancel': '取消', 'Insert link': '插入链接', 'Unlink': '取消链接', 'Insert Footnote': '插入脚注', 'Insert Endnote': '插入尾注', 'Insert above': '在上方插入', 'Insert below': '在下方插入', 'Insert left': '在左侧插入', 'Insert right': '在右侧插入', 'Delete row': '删除行', 'Delete column': '删除列', 'Delete table': '删除表格', 'Merge right': '向右合并', 'Merge down': '向下合并', 'Split': '拆分', 'No borders': '无边框', 'No shading': '无底纹', 'Left': '左对齐', 'Center': '居中', 'Right': '右对齐', 'Justify': '两端对齐', 'Single': '单倍', 'Double': '双倍', 'First line': '首行缩进', 'Hanging': '悬挂缩进', 'Fit width': '适合宽度', 'Page break': '分页', 'Portrait': '纵向', 'Landscape': '横向', 'Save': '保存', 'Clear': '清除', 'No color': '无颜色', 'Above block': '上方', 'Below block': '下方', 'Delete block': '删除段落',
+  'Font…': '字体…', 'List style…': '列表样式…', 'Style…': '样式…', 'No Spacing': '无间距', 'Subtitle': '副标题', 'Quote': '引用', 'Intense Quote': '强调引用', 'List Paragraph': '列表段落', 'Thick': '粗线', 'Margins…': '页边距…', 'Orientation…': '纸张方向…', 'Size…': '纸张大小…', 'Before': '段前', 'After': '段后', 'Special…': '特殊缩进…', 'Format…': '格式…', 'Start at': '起始编号', 'Applies to the section holding the caret.': '应用于光标所在的节', 'Page view': '页面视图', 'Headers & footers': '页眉和页脚', 'a. b. c.': 'a. b. c.', 'A. B. C.': 'A. B. C.', 'i. ii. iii.': 'i. ii. iii.', 'I. II. III.': 'I. II. III.',
+};
+const ZH_TITLE = {
+  'Bold (Ctrl+B)': '加粗', 'Italic (Ctrl+I)': '斜体', 'Underline (Ctrl+U)': '下划线', 'Strikethrough': '删除线', 'Subscript': '下标', 'Superscript': '上标', 'Small caps': '小型大写字母', 'Inline code': '行内代码',
+  'Align left (Ctrl+L)': '左对齐', 'Align right (Ctrl+R)': '右对齐', 'Center (Ctrl+E)': '居中', 'Justify (Ctrl+J)': '两端对齐',
+  'Increase font size (Ctrl+])': '增大字号', 'Decrease font size (Ctrl+[)': '减小字号', 'Increase indent': '增加缩进', 'Decrease indent': '减少缩进',
+  'Find (Ctrl+F)': '查找', 'Find and replace (Ctrl+H)': '查找和替换', 'Next match (Enter)': '下一个匹配', 'Previous match (Shift+Enter)': '上一个匹配', 'Replace this match': '替换当前匹配', 'Replace every match': '替换全部匹配',
+  'Insert a picture from a file': '插入图片', 'Insert a table — pick its size on the grid': '插入表格', 'Link the selected text to a URL (Ctrl+K)': '插入链接', 'Remove the link at the caret': '取消链接',
+  'Comment on the selection': '添加批注', 'Comment on the selection (Ctrl+Alt+M)': '添加批注', 'Next comment': '下一条批注', 'Previous comment': '上一条批注', 'Delete the active comment thread': '删除批注', 'Resolve or reopen the active thread': '解决或重新打开批注',
+  'Accept the change at the caret': '接受当前修订', 'Reject the change at the caret': '拒绝当前修订', 'Accept every tracked change': '接受全部修订', 'Reject every tracked change': '拒绝全部修订', 'Next change': '下一处修订', 'Previous change': '上一处修订', 'How revisions are shown': '修订显示方式',
+  'Insert a row above this one': '在上方插入行', 'Insert a row below this one': '在下方插入行', 'Insert a column to the left': '在左侧插入列', 'Insert a column to the right': '在右侧插入列', 'Delete this row': '删除此行', 'Delete this column': '删除此列', 'Delete the whole table': '删除整个表格', 'Merge this cell with the one to its right': '与右侧单元格合并', 'Merge this cell with the one below': '与下方单元格合并', 'Split a merged cell back into its cells': '拆分单元格', 'Draw all borders': '显示所有边框', 'Remove all borders': '移除所有边框', 'Cell shading': '单元格底纹', 'Remove cell shading': '移除底纹',
+  'Line spacing': '行距', 'Space before the paragraph, in points': '段前间距', 'Space after the paragraph, in points': '段后间距', 'First-line or hanging indent': '首行或悬挂缩进', 'Indent amount, in inches': '缩进量', 'Paragraph style': '段落样式', 'Font family — applies to the selection': '字体', 'Font size in points — type any value or pick a preset': '字号', 'Font color': '字体颜色', 'Text highlight color': '文本高亮颜色', 'Clear all formatting': '清除所有格式',
+  'Start this block on a new page (Ctrl+Enter)': '段前分页', 'Insert a single rule': '单线分隔线', 'Insert a double rule': '双线分隔线', 'Insert a thick rule': '粗分隔线', 'Remove the rule or paragraph border': '移除分隔线或边框', 'Where the rule lands relative to the current block': '分隔线位置',
+  'Edit the header': '编辑页眉', 'Edit the footer': '编辑页脚', 'Go to the header': '转到页眉', 'Go to the footer': '转到页脚', 'Return to the document body (Esc)': '返回正文', 'Add a page number to the footer': '在页脚插入页码', 'Add a page-number field to the footer': '插入页码字段', 'Add a total-pages field to the footer': '插入总页数字段', 'Insert "Page X of Y"': '插入“第 X 页，共 Y 页”', 'Insert the page number at the end of this line': '在行末插入页码', 'Insert the total page count': '插入总页数', 'Number format for this section': '本节的页码格式', "Restart this section's numbering at this value": '本节页码从此值开始', "Continue the previous section's numbering": '延续上一节的页码',
+  'Page margins for this section': '本节页边距', 'Page orientation for this section': '本节纸张方向', 'Paper size for this section': '本节纸张大小', 'Fit the page to the window': '页面适合窗口', 'Zoom in': '放大', 'Zoom out': '缩小', 'Zoom': '缩放', 'Continuous view — one sheet, no page breaks': '连续视图（不分页）', 'Cite a new footnote at the caret': '在光标处插入脚注', 'Cite a new endnote at the caret': '在光标处插入尾注', "Insert a table of contents built from the document's headings": '根据标题插入目录', 'Delete the block the caret is in': '删除光标所在段落', 'Name stamped on your comments and revisions': '批注和修订的作者名', 'Bullets': '项目符号', 'Numbering': '编号',
+  'Undo (Ctrl+Z)': '撤销', 'Redo (Ctrl+Shift+Z)': '恢复', 'Numbering format': '编号格式', 'Resolve': '标记已解决', 'Show comments': '显示批注', 'No comments': '没有批注', 'Track changes': '修订', 'Status bar': '状态栏', 'Editing hint': '编辑提示', 'Design': '设计', 'Repeat header row': '重复标题行', 'Different first page': '首页不同', 'Different odd & even pages': '奇偶页不同', 'Go to Header': '转到页眉', 'Go to Footer': '转到页脚', 'Match case': '区分大小写', 'Replace all': '全部替换', 'All pages': '所有页', 'Move up': '上移', 'Move down': '下移', 'Move to top': '移到最前', 'Move to bottom': '移到最后', 'Align': '对齐', 'Borderless': '无边框', 'Address': '地址', 'Running locally in this tab': '在本机运行', 'Your local editor is ready': '编辑器已就绪', 'Page view — real page boxes, headers and footers in the margins': '页面视图（显示真实页面、页眉和页脚）', 'Close (Esc)': '关闭',
+};
+let localizing = false;
+const localizeTimers = [];
+function localizeRibbon() {
+  const root = ribbon?.element;
+  if (!root) return;
+  const walk = (node) => {
+    if (node.nodeType === 3) {
+      const raw = node.nodeValue.trim();
+      if (raw && ZH[raw]) node.nodeValue = node.nodeValue.replace(raw, ZH[raw]);
+      return;
+    }
+    if (node.nodeType === 1) {
+      const t = node.getAttribute && node.getAttribute('title');
+      if (t && ZH_TITLE[t]) node.setAttribute('title', ZH_TITLE[t]);
+      const a = node.getAttribute && node.getAttribute('aria-label');
+      if (a && ZH_TITLE[a]) node.setAttribute('aria-label', ZH_TITLE[a]);
+      if (node.tagName === 'OPTION' && ZH[node.textContent.trim()]) node.textContent = ZH[node.textContent.trim()];
+    }
+    node.childNodes && node.childNodes.forEach(walk);
+  };
+  walk(root);
+}
+function wireEditor(editor) {
+  document.addEventListener('selectionchange', onSelectionChange);
+  const uncheckBorderless = () => { const cb = document.querySelector('#editor [data-dxr="gridborderless"]'); if (cb && cb.checked) cb.checked = false; };
+  uncheckBorderless();
+  const blObs = new MutationObserver(() => uncheckBorderless());
+  blObs.observe(document.getElementById('editor'), { childList: true, subtree: true, attributes: true, attributeFilter: ['checked'] });
+  // The ribbon re-renders labels on state changes; keep them localized.
+  const mo = new MutationObserver(() => { if (!localizing) { localizing = true; requestAnimationFrame(() => { localizeRibbon(); localizing = false; }); } });
+  mo.observe(editor.root, { childList: true, subtree: true, characterData: true });
+  localizeTimers.push(mo);
+  // Keep the header's revision count in sync after every edit (typing, ribbon commands, AI writes).
+  editor.root.addEventListener('input', () => renderReview(), true);
+  editor.root.addEventListener('focusout', () => setTimeout(renderReview, 300));
+  localizeRibbon();
+}
+// The last non-empty text selection inside an editable block, or null.
+// Captured when the selection is made (before the AI panel's textarea takes focus and collapses it),
+// and cleared as soon as the user makes a new empty selection in the document.
+let selection = null;
+function captureSelection() {
+  const sel = window.getSelection();
+  if (!sel || sel.isCollapsed || sel.rangeCount === 0) return null;
+  const range = sel.getRangeAt(0);
+  const block = range.startContainer.parentElement?.closest('[data-anchor][contenteditable="true"]');
+  if (!block || !ribbon?.editor || !ribbon.editor.root.contains(block)) return null;
+  const text = sel.toString();
+  if (!text) return null;
+  const unid = block.getAttribute("data-anchor");
+  const anchorId = ribbon.editor.anchorIdOf(block);
+  const full = block.textContent || '';
+  const at = full.indexOf(text);
+  const start = at >= 0 ? at : 0;
+  return { anchorId, unid, text, blockText: full, before: full.slice(0, start).slice(-80), after: full.slice(start + text.length).slice(0, 80) };
+}
+function onSelectionChange() {
+  if (!ribbon?.editor) return;
+  // While the AI panel's own field has focus, the DOM selection is collapsed by that focus; keep the captured one.
+  if ($('ai').classList.contains('open') && $('ai').contains(document.activeElement)) return;
+  const next = captureSelection();
+  if (next) selection = next;
+  else if (!busy) selection = null;
+  if ($('ai').classList.contains('open')) syncAiMode();
+}
+
+async function openDocx(bytes, name, path) {
+  await mountEditor();
+  busy = true;
+  try {
+    ribbon.open(bytes, name);
+    current = { name, path: path ?? null, bytes };
+    if (!path) {
+      // Keep a working copy so the document survives a page reload (the host may reclaim the page at any time).
+      api('/api/doc/save', { path: null, name: 'working-' + name, bytes: Array.from(bytes), overwrite: true }).then((r) => { current.path = r.path; api('/api/state/set', { path: r.path, name }).catch(() => {}); }).catch(() => {});
+    }
+    $('save').disabled = false; $('saveas').disabled = false; $('aiFab').disabled = false; $('openWithBtn').disabled = false; $('checkBtn').disabled = false; $('summaryBtn').disabled = false;
+    $('docname').textContent = name + (path ? '  ·  ' + path : '');
+    $('drop').classList.add('hidden');
+    refreshPanels();
+    localizeRibbon();
+    status('已打开 ' + name);
+  } catch (e) {
+    status('打开失败：' + e.message);
+  } finally { busy = false; }
+}
+
+async function saveBytes(bytes, name) {
+  if (!current) return;
+  const res = await api('/api/doc/save', { path: current.path, name, bytes: Array.from(bytes), overwrite: true });
+  current.path = res.path; current.name = res.name;
+  $('docname').textContent = res.name + '  ·  ' + res.path;
+  status('已保存到 ' + res.path);
+  api('/api/state/set', { path: res.path, name: res.name }).catch(() => {});
+}
+
+// ---------- Panels ----------
+function togglePanel(id) {
+  const el = $(id);
+  const was = el.classList.contains('open');
+  ['ai', 'review', 'versions', 'outline', 'check', 'summary'].forEach((p) => $(p).classList.remove('open'));
+  if (!was) el.classList.add('open');
+  $('host').classList.toggle('chat-open', $('ai').classList.contains('open'));
+}
+function refreshPanels() {
+  renderReview(); renderVersions(); renderOutline();
+}
+function renderReview() {
+  const list = $('reviewList');
+  if (!ribbon?.editor) { list.innerHTML = ''; return; }
+  const revs = ribbon.editor.listRevisions();
+  $('reviewCnt').textContent = String(revs.length);
+  $('reviewCnt').classList.toggle('zero', revs.length === 0);
+  $('reviewBtn').classList.toggle('has-rev', revs.length > 0);
+  if (!$('review').classList.contains('open')) return;
+  list.innerHTML = revs.length ? '' : '<div class="empty">没有待处理的修订</div>';
+  for (const r of revs) {
+    const kind = { insert: '插入', delete: '删除', 'move-from': '移动-源', 'move-to': '移动-目标', 'paragraph-delete': '段落删除', 'paragraph-insert': '段落插入', 'row-insert': '行插入', 'row-delete': '行删除', 'format-change': '格式变更', other: '其他' }[r.type] || r.type;
+    const d = document.createElement('div'); d.className = 'rev';
+    d.innerHTML = '<div class="meta"><span>' + kind + ' · ' + esc(r.author) + '</span><span>' + esc(r.anchorId || '') + '</span></div><div class="txt">' + (r.type === 'delete' ? '<del>' : '<ins>') + esc(r.text) + (r.type === 'delete' ? '</del>' : '</ins>') + '</div>' + (r.diagnostic ? '<div class="diag">' + esc(r.diagnostic.code || '') + '</div>' : '') + '<div class="btns"><button data-a="accept">接受</button><button data-a="reject">拒绝</button></div>';
+    d.querySelector('[data-a=accept]').onclick = () => resolveRevision('accept', r.id);
+    d.querySelector('[data-a=reject]').onclick = () => resolveRevision('reject', r.id);
+    list.appendChild(d);
+  }
+}
+async function resolveRevision(verb, id) {
+  if (!ribbon?.editor) return;
+  busy = true;
+  try {
+    const ok = verb === 'accept' ? ribbon.editor.acceptRevision(id) : ribbon.editor.rejectRevision(id);
+    status(ok ? (verb === 'accept' ? '已接受修订' : '已拒绝修订') : '操作失败：该修订无法处理（见诊断信息）');
+    renderReview();
+  } finally { busy = false; }
+}
+
+const versionText = new Map(); // id -> Promise<string>
+function versionTextOf(id) {
+  if (!versionText.has(id)) versionText.set(id, api('/api/versions/preview', { id }).then((r) => (r && r.text) || '').catch(() => ''));
+  return versionText.get(id);
+}
+// Line-level diff between two plain-text versions: returns [{ type: 'same'|'ins'|'del', text }].
+function diffLines(a, b) {
+  const A = (a || '').split('\n').filter((x) => x.trim()), B = (b || '').split('\n').filter((x) => x.trim());
+  const n = A.length, m = B.length;
+  const dp = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) dp[i][j] = A[i] === B[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+  const out = []; let i = 0, j = 0;
+  while (i < n && j < m) {
+    if (A[i] === B[j]) { out.push({ type: 'same', text: A[i] }); i++; j++; }
+    else if (dp[i + 1][j] >= dp[i][j + 1]) { out.push({ type: 'del', text: A[i] }); i++; }
+    else { out.push({ type: 'ins', text: B[j] }); j++; }
+  }
+  while (i < n) out.push({ type: 'del', text: A[i++] });
+  while (j < m) out.push({ type: 'ins', text: B[j++] });
+  return out;
+}
+// Word-level diff between two lines: returns HTML with <ins>/<del> around the changed words.
+function inlineDiff(a, b) {
+  // Tokenize: formatting marks like 〔加粗·斜体〕 stay one token; everything else is split per character (CJK has no word spaces).
+  const tok = (t) => { const out = []; const re = /〔[^〕]*〕|\s+|[\s\S]/g; let m; while ((m = re.exec(t))) out.push(m[0]); return out; };
+  const A = tok(a), B = tok(b);
+  const n = A.length, m = B.length;
+  if (n * m > 40000) return '<del>' + esc(a) + '</del><ins>' + esc(b) + '</ins>';
+  const dp = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) dp[i][j] = A[i] === B[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+  let html = '', i = 0, j = 0;
+  while (i < n && j < m) {
+    if (A[i] === B[j]) { html += esc(A[i]); i++; j++; }
+    else if (dp[i + 1][j] >= dp[i][j + 1]) { html += '<del>' + esc(A[i]) + '</del>'; i++; }
+    else { html += '<ins>' + esc(B[j]) + '</ins>'; j++; }
+  }
+  while (i < n) html += '<del>' + esc(A[i++]) + '</del>';
+  while (j < m) html += '<ins>' + esc(B[j++]) + '</ins>';
+  return html;
+}
+function renderDiff(parts, limit) {
+  const box = document.createElement('div'); box.className = 'diff';
+  const changed = parts.filter((p) => p.type !== 'same');
+  if (!changed.length) { box.innerHTML = '<div class="none">这个版本和上一版内容相同。</div>'; return box; }
+  // Rebuild old/new line sequences from the parts, then diff them line by line with word-level detail.
+  const oldLines = parts.filter((p) => p.type !== 'ins').map((p) => p.text);
+  const newLines = parts.filter((p) => p.type !== 'del').map((p) => p.text);
+  const lp = diffLines(oldLines.join('\n'), newLines.join('\n'));
+  let shown = 0;
+  for (let k = 0; k < lp.length && shown < (limit || 12); ) {
+    if (lp[k].type === 'same') { k++; continue; }
+    let j = k; const dels = [], ins = [];
+    while (j < lp.length && lp[j].type !== 'same') { (lp[j].type === 'del' ? dels : ins).push(lp[j].text); j++; }
+    const d = document.createElement('div');
+    if (dels.length && ins.length) d.innerHTML = inlineDiff(dels.join(' '), ins.join(' '));
+    else d.innerHTML = dels.map((t) => '<del>' + esc(t) + '</del>').join(' ') + ins.map((t) => '<ins>' + esc(t) + '</ins>').join(' ');
+    box.appendChild(d); shown++; k = j;
+  }
+  if (changed.length > (limit || 12)) { const more = document.createElement('div'); more.className = 'none'; more.textContent = '还有 ' + (changed.length - (limit || 12)) + ' 处改动…'; box.appendChild(more); }
+  return box;
+}
+function fmtTime(iso) { const d = new Date(iso); return isNaN(d) ? iso : d.toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }); }
+function renderVersions() {
+  const list = $('versionList');
+  $('versionsCnt').textContent = String(versions.length);
+  $('versionsCnt').classList.toggle('zero', versions.length === 0);
+  if (!$('versions').classList.contains('open')) return;
+  list.innerHTML = versions.length ? '' : '<div class="empty">还没有版本。AI 修改前会自动保存，也可以手动保存。</div>';
+  // Newest first; each node diffs against the next-older version.
+  versions.forEach((v, idx) => {
+    const older = versions[idx + 1] || null;
+    const node = document.createElement('div'); node.className = 'node'; node.dataset.id = v.id;
+    const row = document.createElement('div'); row.className = 'row1';
+    row.innerHTML = '<span class="label">' + esc(v.label) + '</span><span class="t">' + esc(fmtTime(v.createdAt)) + '</span>';
+    const sum = document.createElement('div'); sum.className = 'sum'; sum.textContent = older ? '正在比较改动…' : '最早的版本';
+    node.append(row, sum);
+    // Only the timeline dot opens the card; hovering the row does nothing.
+    const dot = document.createElement('span'); dot.className = 'dot';
+    node.prepend(dot);
+    dot.onmouseenter = () => { cancelCardHide(); showVersionCard(v, older, dot); };
+    dot.onmouseleave = scheduleCardHide;
+    dot.onclick = (e) => { e.stopPropagation(); showVersionCard(v, older, dot); };
+    list.appendChild(node);
+    if (older) Promise.all([versionTextOf(v.id), versionTextOf(older.id)]).then(([a, b]) => {
+      const parts = diffLines(b, a); const changed = parts.filter((p) => p.type !== 'same');
+      sum.innerHTML = changed.length ? renderDiff(parts, 1).innerHTML : '<span class="none">与上一版相同</span>';
+    });
+  });
+}
+let versionCard = null;
+async function showVersionCard(v, older, anchor) {
+  if (versionCard) versionCard.remove();
+  const card = document.createElement('div'); card.className = 'vcard';
+  card.innerHTML = '<h3>' + esc(v.label) + '</h3><div class="meta">' + esc(fmtTime(v.createdAt)) + ' · ' + Math.round((v.size || 0) / 1024) + ' KB</div>';
+  const diff = document.createElement('div'); diff.textContent = '正在比较…'; card.appendChild(diff);
+  const btns = document.createElement('div'); btns.className = 'btns';
+  const close = document.createElement('button'); close.textContent = '关闭';
+  const back = document.createElement('button'); back.textContent = '回退到此版本'; back.className = 'primary';
+  close.onclick = (e) => { e.stopPropagation(); card.remove(); versionCard = null; };
+  back.onclick = (e) => { e.stopPropagation(); card.remove(); versionCard = null; restoreVersion(v.id); };
+  btns.append(close, back); card.appendChild(btns);
+  card.onmouseenter = cancelCardHide; card.onmouseleave = scheduleCardHide;
+  document.body.appendChild(card); versionCard = card;
+  // Position next to the node, on the right of the panel.
+  const r = anchor.getBoundingClientRect();
+  card.classList.add('show');
+  const cw = card.offsetWidth, ch = card.offsetHeight;
+  let left = r.right + 12; if (left + cw > window.innerWidth - 8) left = Math.max(8, r.left - cw - 12);
+  let top = Math.min(Math.max(8, r.top - 10), window.innerHeight - ch - 8);
+  card.style.left = left + 'px'; card.style.top = top + 'px';
+  if (older) {
+    const [a, b] = await Promise.all([versionTextOf(v.id), versionTextOf(older.id)]);
+    diff.replaceWith(renderDiff(diffLines(b, a), 12));
+  } else { diff.innerHTML = '<div class="none">这是最早的版本，没有更早的版本可以比较。</div>'; }
+}
+document.addEventListener('click', (e) => { if (versionCard && !versionCard.contains(e.target) && !e.target.closest('#versions .node .dot')) { versionCard.remove(); versionCard = null; } });
+// Hide the card shortly after the pointer leaves both the dot and the card.
+let cardHideTimer = null;
+function scheduleCardHide() { clearTimeout(cardHideTimer); cardHideTimer = setTimeout(() => { if (versionCard) { versionCard.remove(); versionCard = null; } }, 250); }
+function cancelCardHide() { clearTimeout(cardHideTimer); }
+async function restoreVersion(id) {
+  const v = versions.find((x) => x.id === id);
+  if (!v) return;
+  busy = true;
+  try {
+    const bytes = await apiBytes('/api/versions/get', { id });
+    ribbon.open(bytes, current.name);
+    current.bytes = bytes;
+    status('已回退到版本：' + v.label);
+    refreshPanels();
+  } catch (e) { status('回退失败：' + e.message); } finally { busy = false; }
+}
+
+function renderOutline() {
+  const list = $('outlineList');
+  if (!ribbon?.editor) { list.innerHTML = ''; return; }
+  if (!$('outline').classList.contains('open')) return;
+  let entries = [];
+  try {
+    const raw = ribbon.editor.exports.DocxSessionBridge.ListOutline ? ribbon.editor.exports.DocxSessionBridge.ListOutline(ribbon.editor.sessionHandle) : null;
+    const outline = raw ? JSON.parse(raw) : null;
+    const items = Array.isArray(outline) ? outline : (outline && Array.isArray(outline.items) ? outline.items : []);
+    entries = items.map((it) => ({ id: it.anchorId || it.id, text: it.text || it.title || '', level: it.level || 1 }));
+  } catch { entries = []; }
+  if (!entries.length) {
+    // Fallback: headings by font size.
+    let proj = null;
+    try { proj = JSON.parse(ribbon.editor.exports.DocxSessionBridge.ListAnchors(ribbon.editor.sessionHandle)); } catch { proj = null; }
+    entries = Object.entries(proj?.anchorIndex ?? {}).filter(([, t]) => t.kind === 'h').map(([id, t]) => {
+      const el = ribbon.editor.root.querySelector('[data-anchor="' + id.split(':').pop() + '"]');
+      const style = el?.getAttribute('style') || '';
+      const m = /font-size:\s*([\d.]+)pt/.exec(style);
+      const pt = m ? parseFloat(m[1]) : 11;
+      const level = pt >= 20 ? 1 : pt >= 16 ? 2 : pt >= 13 ? 3 : 4;
+      return { id, text: t.textPreview, level };
+    });
+  }
+  list.innerHTML = entries.length ? '' : '<div class="empty">没有标题</div>';
+  for (const e of entries) {
+    const a = document.createElement('a'); a.textContent = e.text; a.className = 'l' + Math.min(4, Math.max(1, e.level));
+    a.onclick = () => jumpToAnchor(e.id);
+    list.appendChild(a);
+  }
+}
+function jumpToAnchor(anchorId) {
+  const unid = anchorId.split(':').pop();
+  const el = ribbon.editor.root.querySelector('[data-anchor="' + unid + '"]');
+  el?.scrollIntoView({ block: 'start' });
+  el?.focus?.();
+}
+
+// ---------- AI ----------
+// Pending plan awaiting the user's confirmation (chat mode without a selection).
+let pendingPlan = null;
+
+// Live "working" indicator: shows a typing bubble and keeps it updated with the Agent's stage.
+let workingBubble = null;
+let progressTimer = null;
+function showWorking(label) {
+  if (!workingBubble) {
+    workingBubble = document.createElement('div');
+    workingBubble.className = 'msg bot working';
+    workingBubble.innerHTML = '<span class="dots"><i></i><i></i><i></i></span><span class="wtext"></span>';
+    $('aiLog').appendChild(workingBubble);
+    $('aiLog').scrollTop = $('aiLog').scrollHeight;
+  }
+  workingBubble.querySelector('.wtext').textContent = label || '';
+}
+function hideWorking() {
+  if (progressTimer) { clearInterval(progressTimer); progressTimer = null; }
+  if (workingBubble) { workingBubble.remove(); workingBubble = null; }
+}
+function trackProgress() {
+  progressTimer = setInterval(async () => {
+    try { const p = await api('/api/progress', {}); if (p && p.stage !== 'idle' && p.stage !== 'done') showWorking(p.detail || 'AI 正在处理'); } catch {}
+  }, 1000);
+}
+let chatLog = [];
+function persistChat() { api('/api/chat/set', { log: chatLog }).catch(() => {}); }
+function aiLog(role, text, quote) {
+  const log = $('aiLog');
+  chatLog.push({ role, text, quote: quote && quote.text ? quote.text : undefined });
+  persistChat();
+  const d = document.createElement('div');
+  d.className = 'msg ' + role;
+  if (quote && quote.text) {
+    const q = document.createElement('div');
+    q.className = 'quote';
+    q.textContent = quote.text.length > 120 ? quote.text.slice(0, 120) + '…' : quote.text;
+    d.appendChild(q);
+  }
+  const body = document.createElement('div'); body.textContent = text; d.appendChild(body);
+  log.appendChild(d);
+  log.scrollTop = log.scrollHeight;
+  return d;
+}
+function describePlan(plan) {
+  const op = plan.op || 'replace';
+  if (op === 'replace') return 'AI 打算修改这一段：<del>' + esc(plan.find) + '</del> <ins>' + esc(plan.replace) + '</ins>';
+  if (op === 'insert_after') return 'AI 打算在这一段之后插入新段落：<ins>' + esc(plan.text) + '</ins>';
+  if (op === 'insert_before') return 'AI 打算在这一段之前插入新段落：<ins>' + esc(plan.text) + '</ins>';
+  if (op === 'delete') return 'AI 打算删除这一段：<del>' + esc(plan.where || plan.anchorId) + '</del>';
+  if (op === 'style') return 'AI 打算把这一段设为样式：<ins>' + esc(plan.styleId) + '</ins>';
+  if (op === 'list') return 'AI 打算把这一段设为列表：<ins>' + esc(plan.listKind) + '</ins>';
+  if (op === 'bold') return 'AI 打算加粗这段中的文字：<ins>' + esc(plan.find) + '</ins>';
+  if (op === 'italic') return 'AI 打算把这段文字设为斜体：<ins>' + esc(plan.find) + '</ins>';
+  if (op === 'underline') return 'AI 打算给这段文字加下划线：<ins>' + esc(plan.find) + '</ins>';
+  if (op === 'strike') return 'AI 打算给这段文字加删除线：<ins>' + esc(plan.find) + '</ins>';
+  if (op === 'fontSize') return 'AI 打算把这段文字的字号设为 <ins>' + esc(plan.fontSizePts) + ' 磅</ins>';
+  if (op === 'color') return 'AI 打算把这段文字的颜色设为 <ins>' + esc(plan.color) + '</ins>';
+  if (op === 'highlight') return 'AI 打算把这段文字高亮为 <ins>' + esc(plan.color) + '</ins>';
+  return 'AI 打算修改这一段。';
+}
+function aiPreview(plans) {
+  const list = Array.isArray(plans) ? plans : [plans];
+  const box = $('aiPreview');
+  box.innerHTML = '';
+  for (const plan of list) {
+    const p = document.createElement('div'); p.className = 'p';
+    p.innerHTML = describePlan(plan);
+    const where = document.createElement('div'); where.className = 'where';
+    where.textContent = '位置：' + (plan.where || plan.anchorId || '');
+    box.append(p, where);
+  }
+  const btns = document.createElement('div'); btns.className = 'btns';
+  const ok = document.createElement('button'); ok.className = 'primary'; ok.textContent = '确认写入修订';
+  const no = document.createElement('button'); no.textContent = '放弃';
+  ok.onclick = async () => { const pl = pendingPlan; clearPending(); for (const p of (Array.isArray(pl) ? pl : [pl])) await applyPlan(p); };
+  no.onclick = () => { clearPending(); aiLog('bot', '已放弃这次修改。'); };
+  btns.append(ok, no);
+  box.appendChild(btns);
+  box.classList.add('show');
+}
+function clearPending() { pendingPlan = null; $('aiPreview').classList.remove('show'); $('aiPreview').innerHTML = ''; }
+
+function syncAiMode() {
+  const scoped = !!selection;
+  $('aiMode').textContent = scoped ? '选中模式' : '对话模式';
+  $('aiMode').classList.toggle('scoped', scoped);
+  $('aiSel').classList.toggle('scoped', scoped);
+  $('aiSel').textContent = scoped ? '只修改选中的文字：' + selection.text : '直接输入要求，AI 会先定位段落，经你确认后写入修订。选中一段文字则只修改选中部分。';
+}
+function openAiPanel() {
+  if (!current) { status('请先打开一份文档'); return; }
+  togglePanel('ai');
+  $('ai').classList.add('open');
+  syncAiMode();
+  $('aiErr').textContent = '';
+  $('aiPrompt').focus();
+}
+// Run the Agent from the page and surface its progress: reply text as it streams, tool calls, and approvals.
+async function runAgent(text, onStatus) {
+  const agentApi = window.miniapp && window.miniapp.agent;
+  if (!agentApi || typeof agentApi.run !== 'function') throw new Error('当前宿主不支持 Agent 调用');
+  const requestId = 'docx-' + Date.now() + '-' + Math.random().toString(16).slice(2);
+  let streamed = '';
+  const onEvent = (ev) => {
+    if (!ev || typeof ev !== 'object') return;
+    if (ev.type === 'turn.started') onStatus('AI 已开始工作', '');
+    else if (ev.type === 'text.delta' && typeof ev.text === 'string') { streamed += ev.text; onStatus('AI 正在思考', streamed); }
+    else if (ev.type === 'tool.started') onStatus('AI 正在使用工具：' + (ev.name || ''), streamed);
+    else if (ev.type === 'tool.finished') onStatus('AI 继续思考', streamed);
+    else if (ev.type === 'permission.requested') {
+      onStatus('AI 请求使用工具：' + (ev.toolName || '') + '，等待你的授权', streamed);
+      void agentApi.reply({ sessionId: ev.sessionId, requestId: ev.requestId, decision: 'allowOnce' }).catch(() => {});
+    }
+  };
+  let result = await agentApi.run({ text, requestId }, { onEvent });
+  while (result && result.pendingQuestion) {
+    onStatus('AI 提出了一个问题，等待回答', streamed);
+    result = await agentApi.answer({ sessionId: result.sessionId, questionId: result.pendingQuestion.requestId, answers: [], requestId }, { onEvent });
+  }
+  if (result.status !== 'finished') throw new Error('Agent 未完成：' + (result.error?.message || result.status));
+  return result.text || streamed;
+}
+// Simple formatting commands are executed directly (no AI round trip): "加粗", "字号调大", "改成红色"...
+function quickPlan(instruction, sel) {
+  if (!sel) return null;
+  const t = instruction.replace(/\s+/g, '');
+  const whole = sel.text;
+  const m = {
+    bold: /加粗|设为粗体|变成粗体/.test(t), italic: /斜体/.test(t), underline: /下划线/.test(t), strike: /删除线/.test(t),
+  };
+  const size = /(字号|大小)(?:调大|增大|放大|改大|大一点|大一些)|(?:调大|增大|放大)(?:字号|字体)/.test(t) ? 'bigger' : /(字号|大小)(?:调小|减小|缩小|改小|小一点|小一些)|(?:调小|减小|缩小)(?:字号|字体)/.test(t) ? 'smaller' : null;
+  const sizeTo = /(?:字号|大小)(?:改成|设为|设置为|调到|改为)\s*(\d{1,2})/.exec(t);
+  const color = /(?:红色|改成红|设为红色)/.test(t) ? '#C00000' : /蓝色/.test(t) ? '#1F4E79' : /绿色/.test(t) ? '#2E7D32' : /黑色/.test(t) ? '#000000' : /黄色/.test(t) ? '#BF9000' : null;
+  const highlight = /高亮/.test(t) ? (/黄/.test(t) ? 'yellow' : /绿/.test(t) ? 'green' : /红/.test(t) ? 'red' : 'yellow') : null;
+  const style = /标题\s*([123])/.exec(t);
+  const list = /项目符号|无序列表/.test(t) ? 'bullet' : /编号列表|有序列表/.test(t) ? 'decimal' : null;
+  const base = { anchorId: sel.anchorId, find: whole };
+  if (sizeTo) return { ...base, op: 'fontSize', fontSizePts: Number(sizeTo[1]) };
+  if (size) return { ...base, op: 'fontSize', fontSizePts: size === 'bigger' ? Math.round((currentFontSize(sel.anchorId) || 11) * 1.25) : Math.max(6, Math.round((currentFontSize(sel.anchorId) || 11) * 0.8)) };
+  if (m.bold) return { ...base, op: 'bold' };
+  if (m.italic) return { ...base, op: 'italic' };
+  if (m.underline) return { ...base, op: 'underline' };
+  if (m.strike) return { ...base, op: 'strike' };
+  if (color) return { ...base, op: 'color', color };
+  if (highlight) return { ...base, op: 'highlight', color: highlight };
+  if (style) return { ...base, op: 'style', styleId: 'Heading' + style[1] };
+  if (list) return { ...base, op: 'list', listKind: list };
+  return null;
+}
+function currentFontSize(anchorId) {
+  try {
+    const el = ribbon.editor.root.querySelector('[data-anchor="' + anchorId.split(':').pop() + '"]');
+    const m = /font-size:\s*([\d.]+)pt/.exec(el && el.querySelector('span') && el.querySelector('span').getAttribute('style') || '');
+    return m ? parseFloat(m[1]) : null;
+  } catch { return null; }
+}
+async function runAi() {
+  if (!current || busy) return;
+  const instruction = $('aiPrompt').value.trim();
+  if (!instruction) { $('aiErr').textContent = '请输入修改要求'; return; }
+  // Fast path: a plain formatting command on the selection runs at once.
+  const qp = quickPlan(instruction, selection);
+  if (qp) {
+    busy = true; $('aiRun').disabled = true; $('aiErr').textContent = '';
+    aiLog('user', instruction, selection);
+    try { await applyPlan(qp); } catch (e) { $('aiErr').textContent = e.message; aiLog('bot', '出错了：' + e.message).classList.add('err'); }
+    finally { busy = false; $('aiRun').disabled = false; $('aiPrompt').value = ''; }
+    return;
+  }
+  busy = true; $('aiRun').disabled = true; $('aiErr').textContent = '';
+  aiLog('user', instruction, selection);
+  showWorking('正在发送给 AI…');
+  $('aiRun').textContent = '处理中…';
+  const started = Date.now();
+  const tick = setInterval(() => { const w = workingBubble && workingBubble.querySelector('.wtext'); if (w && !w.dataset.streaming) w.textContent = (w.dataset.stage || 'AI 正在处理') + ' · ' + Math.round((Date.now() - started) / 1000) + ' 秒'; }, 1000);
+  const onStatus = (stage, streamed) => {
+    showWorking(stage);
+    const w = workingBubble && workingBubble.querySelector('.wtext');
+    if (!w) return;
+    w.dataset.stage = stage;
+    if (streamed) {
+      w.dataset.streaming = '1';
+      // Translate the partial JSON the model is writing into a readable line.
+      const op = (/"op"\s*:\s*"([a-zA-Z_]+)"/.exec(streamed) || [])[1];
+      const find = (/"find"\s*:\s*"([^"]*)/.exec(streamed) || [])[1];
+      const replace = (/"replace"\s*:\s*"([^"]*)/.exec(streamed) || [])[1];
+      const text = (/"text"\s*:\s*"([^"]*)/.exec(streamed) || [])[1];
+      const opName = { replace: '改写文字', insert_after: '插入段落', insert_before: '插入段落', delete: '删除段落', style: '设置样式', list: '设置列表', bold: '加粗', italic: '斜体', underline: '下划线', strike: '删除线', fontSize: '调整字号', color: '设置颜色', highlight: '设置高亮' }[op] || '思考中';
+      let detail = '';
+      if (find) detail += '原文：' + find;
+      if (replace) detail += (detail ? ' → ' : '') + '改为：' + replace;
+      if (text) detail += (detail ? ' → ' : '') + '新段落：' + text;
+      w.textContent = 'AI 正在生成修改方案（' + opName + '）' + (detail ? '：' + detail.slice(-100) : '');
+    }
+    else { delete w.dataset.streaming; w.textContent = stage; }
+  };
+  try {
+    const { prompt, scoped } = await api('/api/ai/prompt', { selection, instruction, documentName: current.name, outline: outlineForAi() });
+    const reply = await runAgent(prompt, onStatus);
+    const planRes = await api('/api/ai/validate', { selection, instruction, outline: outlineForAi(), reply });
+    const plan = planRes.plan;
+    if (!plan) { aiLog('bot', 'AI 没有找到合适的修改位置：' + (planRes.reason || '未说明原因')); return; }
+    const plans = Array.isArray(plan) ? plan : [plan];
+    if (plans.length > 1) aiLog('bot', '这次会执行 ' + plans.length + ' 个修改。');
+    if (scoped && !$('aiConfirm').checked) {
+      for (const p of plans) await applyPlan(p);
+    } else {
+      pendingPlan = plans;
+      aiLog('bot', plans.length > 1 ? '我找到了 ' + plans.length + ' ' + '处要修改的地方，请确认是否写入。' : '我找到了要修改的段落，请确认是否写入。');
+      aiPreview(plans);
+    }
+  } catch (e) {
+    $('aiErr').textContent = e.message;
+    aiLog('bot', '出错了：' + e.message).classList.add('err');
+  } finally { clearInterval(tick); busy = false; $('aiRun').disabled = false; $('aiRun').textContent = '发送'; hideWorking(); }
+}
+function outlineForAi() {
+  // A compact list of paragraphs so the Agent can locate the target without the full document.
+  if (!ribbon?.editor) return [];
+  let proj = null;
+  try { proj = JSON.parse(ribbon.editor.exports.DocxSessionBridge.ListAnchors(ribbon.editor.sessionHandle)); } catch { return []; }
+  return Object.entries(proj?.anchorIndex ?? {})
+    .filter(([, t]) => t.scope === 'body' && (t.kind === 'p' || t.kind === 'h' || t.kind === 'li'))
+    .map(([id, t]) => {
+      // Use the full visible text of the rendered block when available; the engine preview may be truncated.
+      const el = ribbon.editor.root.querySelector('[data-anchor="' + id.split(':').pop() + '"]');
+      return { anchorId: id, kind: t.kind, text: (el && el.textContent) || t.textPreview || '' };
+    });
+}
+let lastAiSnapshot = null; // bytes before the most recent AI write, for a one-click undo
+async function applyPlan(plan) {
+  const review = $('aiConfirm').checked;
+  showWorking(review ? '正在写入修订…' : '正在写入修改…');
+  const ed = ribbon.editor;
+  const bridge = ed.exports.DocxSessionBridge;
+  // 1) snapshot before the AI write (version copy + in-memory copy for undo)
+  lastAiSnapshot = ribbon.save();
+  await api('/api/versions/save', { label: 'AI 修改前', bytes: Array.from(lastAiSnapshot) });
+  versions = (await api('/api/versions/list', {})).versions;
+  // 2) write the change, scoped to the plan's anchor. With "先确认再写入" the change is recorded as a tracked revision to review;
+  //    otherwise it is written directly (the version snapshot above is the undo path).
+  const prevMode = ed.trackedChanges;
+  ed.setTrackedChanges(review ? 1 : 0);
+  ed.setRevisionAuthor('AI Assistant');
+  const ok = (raw) => {
+    const r = JSON.parse(raw);
+    const good = Array.isArray(r) ? r.every((x) => x && x.success) : !!(r && r.success);
+    if (!good) throw new Error('写入修订失败：' + JSON.stringify(r).slice(0, 200));
+  };
+  try {
+    const op = plan.op || 'replace';
+    if (op === 'replace') {
+      ok(bridge.ReplaceTextRange(ed.sessionHandle, plan.anchorId, String(plan.find ?? ''), String(plan.replace ?? ''), JSON.stringify({ expectedMatchCount: 1 })));
+    } else if (op === 'insert_after' || op === 'insert_before') {
+      ok(bridge.InsertParagraph ? bridge.InsertParagraph(ed.sessionHandle, plan.anchorId, op === 'insert_after' ? 'after' : 'before', String(plan.text ?? '')) : (() => { throw new Error('当前引擎版本不支持插入段落'); })());
+    } else if (op === 'delete') {
+      ok(bridge.DeleteBlock(ed.sessionHandle, plan.anchorId));
+    } else if (op === 'style') {
+      ok(bridge.SetParagraphStyle(ed.sessionHandle, plan.anchorId, String(plan.styleId || 'Heading2')));
+    } else if (op === 'list') {
+      ok(bridge.ApplyListFormat(ed.sessionHandle, plan.anchorId, String(plan.listKind || 'bullet')));
+    } else if (['bold', 'italic', 'underline', 'strike', 'fontSize', 'color', 'highlight'].includes(op)) {
+      const info = JSON.parse(bridge.GetAnchorInfo ? bridge.GetAnchorInfo(ed.sessionHandle, plan.anchorId) : 'null');
+      const text = (info && info.visibleText) || '';
+      const at = text.indexOf(String(plan.find ?? ''));
+      if (at < 0) throw new Error('要修改的文字不在目标段落中');
+      const span = JSON.stringify({ start: at, length: String(plan.find ?? '').length });
+      const fmt = op === 'bold' ? { bold: true } : op === 'italic' ? { italic: true } : op === 'underline' ? { underline: true } : op === 'strike' ? { strike: true }
+        : op === 'fontSize' ? { fontSizePts: Number(plan.fontSizePts) } : op === 'color' ? { color: String(plan.color) } : { highlight: String(plan.color) };
+      ok(bridge.ApplyFormat(ed.sessionHandle, plan.anchorId, span, JSON.stringify(fmt)));
+    } else {
+      throw new Error('不支持的修改类型：' + op);
+    }
+  } finally {
+    ed.setRevisionAuthor('Me');
+    ed.setTrackedChanges(prevMode);
+  }
+  ed.refresh();
+  current.bytes = ribbon.save();
+  hideWorking();
+  if (review) {
+    status('AI 修改已写入修订，请在“修订”面板中逐条接受或拒绝');
+    const done = aiLog('bot', '已写入修订。修订是 Word 的“修改痕迹”：AI 的改动以标记形式出现在文档里，原文没有被覆盖。你可以逐条选择“接受”（保留改动）或“拒绝”（恢复原文）。');
+    const open = document.createElement('button'); open.className = 'linkbtn'; open.textContent = '打开修订面板';
+    open.onclick = () => { togglePanel('review'); renderReview(); };
+    done.appendChild(open);
+  } else {
+    status('AI 修改已写入');
+    const done = aiLog('bot', '已修改完成。如果不满意可以撤销这次修改。');
+    const undo = document.createElement('button'); undo.className = 'linkbtn'; undo.textContent = '撤销这次修改';
+    undo.onclick = async () => { if (!lastAiSnapshot) return; ribbon.open(lastAiSnapshot, current.name); current.bytes = lastAiSnapshot; lastAiSnapshot = null; status('已撤销上一次 AI 修改'); aiLog('bot', '已撤销上一次 AI 修改。'); renderReview(); };
+    const open = document.createElement('button'); open.className = 'linkbtn'; open.textContent = '查看版本';
+    open.onclick = () => { togglePanel('versions'); renderVersions(); };
+    done.append(undo, open);
+  }
+  renderReview();
+}
+
+// ---------- Format check ----------
+// Checks the document for: mixed fonts inside one paragraph, broken heading levels, and list numbering gaps.
+function runFormatCheck() {
+  const ed = ribbon?.editor;
+  if (!ed) return [];
+  const issues = [];
+  const blocks = Array.from(ed.root.querySelectorAll("[data-anchor][contenteditable='true']"));
+  const proj = (() => { try { return JSON.parse(ed.exports.DocxSessionBridge.ListAnchors(ed.sessionHandle)); } catch { return null; } })();
+  const anchorIndex = proj?.anchorIndex ?? {};
+  const unidToFull = {};
+  for (const [fullId, t] of Object.entries(anchorIndex)) if (!(t.unid in unidToFull)) unidToFull[t.unid] = fullId;
+  let lastLevel = 0;
+  // Real heading levels from the engine outline.
+  let outlineLevels = {};
+  try {
+    const raw = ed.exports.DocxSessionBridge.ListOutline(ed.sessionHandle);
+    for (const it of JSON.parse(raw)) outlineLevels[it.anchorId] = it.level;
+  } catch {}
+  for (const b of blocks) {
+    const unid = b.getAttribute("data-anchor");
+    const anchorId = unidToFull[unid] || ed.anchorIdOf(b);
+    const text = (b.textContent || "").trim();
+    if (!text) continue;
+    // 1) mixed fonts in one body paragraph (headings and list items are skipped: their fonts follow the style)
+    const fonts = new Set();
+    const isHeadingOrList = outlineLevels[anchorId] || /^\s*[•\d]/.test(text);
+    for (const sp of b.querySelectorAll("span")) {
+      if (!sp.textContent.trim()) continue;
+      if (sp.closest("[data-docxodus-generated], .docx-list-marker")) continue;
+      const m = /font-family:\s*([^;]+)/.exec(sp.getAttribute("style") || "");
+      if (m) {
+        const primary = m[1].split(",")[0].replace(/['"]/g, "").trim().toLowerCase();
+        if (primary && !["serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui", "inherit"].includes(primary)) fonts.add(primary);
+      }
+    }
+    if (!isHeadingOrList && fonts.size > 1) issues.push({ kind: "mixed-fonts", anchorId, text: text.slice(0, 40), detail: Array.from(fonts).join(" / ") });
+    // 2) heading level skips (e.g. Heading 1 -> Heading 3)
+    const level = outlineLevels[anchorId] || 0;
+    if (level) {
+      if (lastLevel && level > lastLevel + 1) issues.push({ kind: "heading-skip", anchorId, text: text.slice(0, 40), detail: "从 " + lastLevel + " 级跳到 " + level + " 级" });
+      lastLevel = level;
+    }
+  }
+  // 3) list numbering gaps: consecutive numbered items whose numbers jump
+  const numbered = Array.from(ed.root.querySelectorAll("[data-anchor][contenteditable='true']")).filter((b) => /^\s*\d+[.、]\s*/.test((b.textContent || "").replace(/^[^\d]*?(?=\d)/, "")) || /\d+[.、]/.test(((b.querySelector(".docx-list-marker, [data-docxodus-generated]") || {}).textContent || "")));
+  let prev = null;
+  for (const b of numbered) {
+    const marker = ((b.querySelector(".docx-list-marker, [data-docxodus-generated]") || {}).textContent || "") + " " + (b.textContent || "");
+    const nm = /\s*(\d+)[.、]/.exec(marker);
+    if (!nm) continue;
+    const n = parseInt(nm[1], 10);
+    if (prev !== null && n !== prev + 1 && n !== 1) issues.push({ kind: "numbering-gap", anchorId: unidToFull[b.getAttribute("data-anchor")], text: b.textContent.trim().slice(0, 40), detail: "编号从 " + prev + " 跳到 " + n });
+    prev = n;
+  }
+  return issues;
+}
+function renderCheck() {
+  const list = $("checkList");
+  if (!ribbon?.editor) { list.innerHTML = ""; return; }
+  if (!$("check").classList.contains("open")) return;
+  const issues = runFormatCheck();
+  const labels = { "mixed-fonts": "字体不统一", "heading-skip": "标题层级跳跃", "numbering-gap": "编号断层" };
+  list.innerHTML = issues.length ? "" : '<div class="empty">没有发现格式问题</div>';
+  for (const it of issues) {
+    const d = document.createElement("div"); d.className = "item";
+    d.innerHTML = '<div class="meta"><span>' + labels[it.kind] + '</span><span>' + esc(it.detail) + '</span></div><div class="txt">' + esc(it.text) + '</div>';
+    const fix = document.createElement("button"); fix.textContent = "修复";
+    fix.onclick = () => fixIssue(it);
+    const go = document.createElement("button"); go.textContent = "定位"; go.onclick = () => jumpToAnchor(it.anchorId);
+    const row = document.createElement("div"); row.className = "btns"; row.style.marginTop = "4px"; row.append(fix, go);
+    d.appendChild(row);
+    list.appendChild(d);
+  }
+}
+async function fixIssue(it) {
+  const ed = ribbon?.editor;
+  if (!ed) return;
+  const bridge = ed.exports.DocxSessionBridge;
+  const prevMode = ed.trackedChanges;
+  ed.setTrackedChanges(1); ed.setRevisionAuthor("Format check");
+  try {
+    if (it.kind === "mixed-fonts") {
+      // Unify to the paragraph's first font.
+      const b = ed.root.querySelector('[data-anchor="' + it.anchorId.split(":").pop() + '"]');
+      const first = /font-family:\s*([^;]+)/.exec(b.querySelector("span[style*=font-family]")?.getAttribute("style") || "")?.[1];
+      if (first) okEdit(bridge.ApplyFormat(ed.sessionHandle, it.anchorId, JSON.stringify({ start: 0, length: (b.textContent || "").length }), JSON.stringify({ fontFamily: first })));
+    } else if (it.kind === "heading-skip") {
+      okEdit(bridge.SetParagraphStyle(ed.sessionHandle, it.anchorId, "Heading" + (parseInt(/到 (\d) 级/.exec(it.detail)[1], 10) - 1)));
+    } else if (it.kind === "numbering-gap") {
+      // Word's "Set Numbering Value": restart this item's sequence at prev + 1; the following items continue from there.
+      const m = /从 (\d+) 跳到 (\d+)/.exec(it.detail);
+      const start = m ? Number(m[1]) + 1 : 1;
+      // Numbering restarts have no tracked-change form; apply directly (the version history is the undo path).
+      ed.setTrackedChanges(0);
+      okEdit(bridge.SetListStartOverride(ed.sessionHandle, it.anchorId, start));
+    }
+    ed.refresh();
+    status("已修复：" + it.text.slice(0, 30));
+    renderCheck();
+  } catch (e) { status("修复失败：" + e.message); } finally { ed.setRevisionAuthor("Me"); ed.setTrackedChanges(prevMode); }
+}
+function okEdit(raw) { const r = JSON.parse(raw); const good = Array.isArray(r) ? r.every((x) => x && x.success) : !!(r && r.success); if (!good) throw new Error(JSON.stringify(r).slice(0, 200)); }
+
+// ---------- Open in WPS ----------
+async function openWithSystemApp() {
+  if (!current?.path) { status("请先保存文档"); return; }
+  try {
+    const res = await api("/api/doc/open-with", { path: current.path });
+    status(res.ok ? "已用系统默认程序打开：" + current.path : "打开失败：" + (res.error || ""));
+  } catch (e) { status("打开失败：" + e.message); }
+}
+
+// ---------- Chapter summary ----------
+async function runSummary() {
+  if (!current || busy) return;
+  busy = true;
+  const body = $('summaryBody');
+  body.innerHTML = '<div class="empty">正在阅读全文并生成摘要…</div>';
+  showWorking('正在阅读全文并生成摘要…');
+  try {
+    const { prompt } = await api('/api/ai/summary-prompt', { documentName: current.name, outline: outlineForAi() });
+    if (!prompt) { body.innerHTML = '<div class="empty">没有可摘要的内容</div>'; return; }
+    const reply = await runAgent(prompt, (stage, streamed) => showWorking(streamed ? stage + '：' + streamed.slice(-100).replace(/\s+/g, ' ') : stage));
+    const res = await api('/api/ai/validate-summary', { reply });
+    body.innerHTML = '';
+    if (!Array.isArray(res.sections) || !res.sections.length) { body.innerHTML = '<div class="empty">没有可摘要的内容</div>'; return; }
+    for (const sec of res.sections) {
+      const h = document.createElement('h3'); h.textContent = sec.title || '（未命名章节）';
+      const p = document.createElement('p'); p.textContent = sec.summary || '';
+      body.append(h, p);
+    }
+  } catch (e) {
+    body.innerHTML = '<div class="err">生成失败：' + esc(e.message) + '</div>';
+  } finally { busy = false; hideWorking(); }
+}
+$('summaryBtn').onclick = () => { togglePanel('summary'); };
+$('summaryRun').onclick = runSummary;
+
+// ---------- Wiring ----------
+$('open').onclick = () => $('file').click();
+$('file').onchange = async (e) => {
+  const f = e.target.files?.[0]; e.target.value = '';
+  if (!f) return;
+  await openDocx(new Uint8Array(await f.arrayBuffer()), f.name, null);
+};
+$('samples').querySelectorAll('button').forEach((b) => b.onclick = async () => {
+  const name = b.dataset.sample;
+  const res = await fetch('./samples/' + name);
+  await openDocx(new Uint8Array(await res.arrayBuffer()), name, null);
+});
+$('save').onclick = async () => {
+  if (!ribbon?.editor) return;
+  const dir = await api('/api/save-dir/get', {}).catch(() => ({ dir: null }));
+  if (dir.dir) {
+    const res = await api('/api/doc/save', { path: null, name: current.name, bytes: Array.from(ribbon.save()), overwrite: true });
+    current.path = res.path; current.name = res.name;
+    $('docname').textContent = res.name + '  ·  ' + res.path;
+    status('已保存到 ' + res.path);
+    api('/api/state/set', { path: res.path, name: res.name }).catch(() => {});
+  } else saveBytes(ribbon.save(), current.name);
+};
+$('saveas').onclick = () => { if (!ribbon?.editor) return; $('saveasName').value = current.name.replace(/\.docx$/i, '') + '-copy.docx'; $('saveasDlg').classList.add('open'); $('saveasName').focus(); };
+$('saveasCancel').onclick = () => $('saveasDlg').classList.remove('open');
+// Save As: one request for a new name; a second request only after a conflict and the user's confirmation.
+async function saveAs(name) {
+  const bytes = Array.from(ribbon.save());
+  try { return await api('/api/doc/save', { path: null, name, bytes }); }
+  catch (e) {
+    if (!/同名文件已存在/.test(e.message)) throw e;
+    if (!confirm('同名文件已存在，是否替换？')) return null;
+    return api('/api/doc/save', { path: null, name, bytes, overwrite: true });
+  }
+}
+$('saveasOk').onclick = async () => {
+  const name = $('saveasName').value.trim();
+  if (!name) return;
+  let res;
+  try { res = await saveAs(name); } catch (e) { status('另存为失败：' + e.message); return; }
+  if (!res) return;
+  $('saveasDlg').classList.remove('open');
+  current.path = res.path; current.name = res.name;
+  $('docname').textContent = res.name + '  ·  ' + res.path;
+  status('已另存为 ' + res.path);
+  api('/api/state/set', { path: res.path, name: res.name }).catch(() => {});
+};
+$('saveasName').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('saveasOk').click(); if (e.key === 'Escape') $('saveasDlg').classList.remove('open'); });
+$('versionsBtn').onclick = () => { togglePanel('versions'); renderVersions(); };
+$('reviewBtn').onclick = () => { togglePanel('review'); renderReview(); };
+$('outlineBtn').onclick = () => { togglePanel('outline'); renderOutline(); };
+$('checkBtn').onclick = () => { togglePanel('check'); renderCheck(); };
+$('checkFixAll').onclick = async () => { const issues = runFormatCheck(); for (const it of issues) await fixIssue(it); renderCheck(); };
+$('openWithBtn').onclick = openWithSystemApp;
+// Save location
+$('saveDirBtn').onclick = async () => {
+  const cur = await api('/api/save-dir/get', {}).catch(() => ({ dir: null }));
+  $('saveDirInput').value = cur.dir || ''; $('saveDirErr').textContent = '';
+  $('saveDirDlg').classList.add('open'); $('saveDirInput').focus();
+};
+$('saveDirCancel').onclick = () => $('saveDirDlg').classList.remove('open');
+$('saveDirOk').onclick = async () => {
+  try {
+    const r = await api('/api/save-dir/set', { dir: $('saveDirInput').value.trim() });
+    $('saveDirDlg').classList.remove('open');
+    status(r.dir ? '保存位置已设为 ' + r.dir : '已恢复为应用默认目录');
+  } catch (e) { $('saveDirErr').textContent = e.message; }
+};
+// Clear version history
+$('versionClear').onclick = async () => {
+  if (!confirm('确定清空全部版本历史？当前文档不受影响。')) return;
+  await api('/api/versions/clear', {});
+  versions = []; versionText.clear(); renderVersions();
+  status('版本历史已清空');
+};
+$('versionSave').onclick = async () => { if (!ribbon?.editor) return; await api('/api/versions/save', { label: '手动保存', bytes: Array.from(ribbon.save()) }); versions = (await api('/api/versions/list', {})).versions; renderVersions(); };
+$('acceptAll').onclick = () => { ribbon?.editor?.acceptAllRevisions(); renderReview(); };
+$('rejectAll').classList.add('danger');
+$('rejectAll').onclick = () => { ribbon?.editor?.rejectAllRevisions(); renderReview(); };
+// Floating robot: drag to move, click to chat. A drag never triggers a click.
+(function wireFab() {
+  const fab = $('aiFab');
+  let sx = 0, sy = 0, ox = 0, oy = 0, moved = false, dragging = false;
+  const place = (x, y) => {
+    const host = $('host').getBoundingClientRect();
+    const r = fab.getBoundingClientRect();
+    const nx = Math.min(Math.max(x, 8), host.width - r.width - 8);
+    const ny = Math.min(Math.max(y, 8), host.height - r.height - 8);
+    fab.style.left = nx + 'px'; fab.style.top = ny + 'px'; fab.style.right = 'auto'; fab.style.bottom = 'auto';
+  };
+  const down = (x, y) => { dragging = true; moved = false; sx = x; sy = y; const r = fab.getBoundingClientRect(); ox = r.left; oy = r.top; fab.classList.add('dragging'); };
+  const move = (x, y) => { if (!dragging) return; const dx = x - sx, dy = y - sy; if (Math.abs(dx) + Math.abs(dy) > 4) moved = true; if (moved) { const host = $('host').getBoundingClientRect(); place(ox - host.left + dx, oy - host.top + dy); } };
+  const up = () => { if (!dragging) return; dragging = false; fab.classList.remove('dragging'); };
+  fab.addEventListener('pointerdown', (e) => { if (fab.disabled) return; fab.setPointerCapture(e.pointerId); down(e.clientX, e.clientY); e.preventDefault(); });
+  fab.addEventListener('pointermove', (e) => move(e.clientX, e.clientY));
+  window.addEventListener('pointermove', (e) => move(e.clientX, e.clientY));
+  fab.addEventListener('pointerup', up); fab.addEventListener('pointercancel', up);
+  fab.addEventListener('click', () => { if (moved) { moved = false; return; } if ($('ai').classList.contains('open')) closeAiPanel(); else openAiPanel(); });
+  // Show a badge and a gentle pulse when text is selected, so the scoped mode is discoverable.
+  const syncBadge = () => { const on = !!selection; $('aiFabBadge').hidden = !on; if (on && !syncBadge.seen) { fab.classList.remove('pulse'); void fab.offsetWidth; fab.classList.add('pulse'); } syncBadge.seen = on; };
+  setInterval(syncBadge, 300);
+})();
+$('trackMine').onchange = () => { if (ribbon?.editor) ribbon.editor.setTrackedChanges($('trackMine').checked ? 1 : 0); };
+function closeAiPanel() {
+  if (busy) { status('AI 正在工作，请稍候再关闭'); return; }
+  $('ai').classList.remove('open'); $('host').classList.remove('chat-open');
+  clearPending();
+  selection = null;
+  try { const sel = window.getSelection(); if (sel) sel.removeAllRanges(); } catch {}
+  $('aiFabBadge').hidden = true;
+}
+$('aiCancel').onclick = closeAiPanel;
+$('aiRun').onclick = runAi;
+$('aiPrompt').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); runAi(); } });
+
+// Persist view state when the page goes hidden (the host may reclaim it without notice)
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'hidden') return;
+  if (!current) return;
+  api('/api/state/set', { path: current.path, name: current.name }).catch(() => {});
+});
+
+// Restore view state on load (the host may reload the page at any time)
+(async () => {
+  try {
+    const c = await api('/api/chat/get', {});
+    if (Array.isArray(c.log) && c.log.length) { $('aiLog').innerHTML = ''; for (const m of c.log) aiLog(m.role, m.text, m.quote ? { text: m.quote } : undefined); chatLog = c.log; }
+    const state = await api('/api/state/get', {});
+    if (state.path) {
+      const bytes = await apiBytes('/api/doc/open', { path: state.path });
+      await openDocx(bytes, state.name, state.path);
+    }
+  } catch {}
+  versions = (await api('/api/versions/list', {}).catch(() => ({ versions: [] }))).versions;
+  renderVersions();
+})();
+</script>
+</body>
+</html>
