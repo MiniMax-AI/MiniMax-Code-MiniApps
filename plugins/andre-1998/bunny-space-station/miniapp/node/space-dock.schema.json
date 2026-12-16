@@ -1,0 +1,332 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://minimax.local/schemas/space-dock-v1.json",
+  "title": "Bunny Space Station 对接描述 space.json",
+  "description": "核心舱与专业舱之间的接口契约文件。核心舱引擎只读此文件；专业舱差异全部下沉到本文件。",
+  "type": "object",
+  "required": [
+    "schema",
+    "station",
+    "core",
+    "pods"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "space-dock/v1"
+    },
+    "station": {
+      "type": "object",
+      "required": [
+        "id",
+        "label",
+        "root"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]*$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "root": {
+          "type": "string",
+          "description": "母港根目录绝对路径，正斜杠"
+        },
+        "generated_at": {
+          "type": "string"
+        },
+        "generator": {
+          "type": "string"
+        }
+      }
+    },
+    "core": {
+      "type": "object",
+      "description": "核心舱：与行业无关的最小工作骨架",
+      "required": [
+        "zones",
+        "ledger",
+        "manual",
+        "instruments",
+        "state_model"
+      ],
+      "properties": {
+        "zones": {
+          "type": "object",
+          "required": [
+            "entry",
+            "index",
+            "runtime",
+            "archive",
+            "scratch"
+          ],
+          "description": "五个核心舱区在母港下的相对路径",
+          "properties": {
+            "entry": {
+              "type": "string"
+            },
+            "index": {
+              "type": "string"
+            },
+            "runtime": {
+              "type": "string"
+            },
+            "archive": {
+              "type": "string"
+            },
+            "scratch": {
+              "type": "string"
+            }
+          }
+        },
+        "ledger": {
+          "type": "object",
+          "required": [
+            "path",
+            "spec",
+            "status_column",
+            "columns"
+          ],
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "spec": {
+              "type": "string",
+              "description": "状态/类型/编号前缀的取值定义文件"
+            },
+            "status_column": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "columns": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "id_column": {
+              "type": "integer"
+            },
+            "type_column": {
+              "type": "integer"
+            },
+            "path_column": {
+              "type": "integer"
+            },
+            "artifact_column": {
+              "type": "integer"
+            },
+            "updated_column": {
+              "type": "integer"
+            }
+          }
+        },
+        "state_model": {
+          "type": "object",
+          "required": [
+            "states",
+            "types",
+            "id_prefixes"
+          ],
+          "description": "状态/类型/编号前缀的取值，一律从既有口径文件读出，不另定义",
+          "properties": {
+            "states": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 3
+            },
+            "terminal_states": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "types": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "id_prefixes": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "manual": {
+          "type": "array",
+          "description": "核心舱手册：正本文档入口",
+          "items": {
+            "type": "object",
+            "required": [
+              "role",
+              "path"
+            ],
+            "properties": {
+              "role": {
+                "enum": [
+                  "map",
+                  "spec",
+                  "flow",
+                  "constraints",
+                  "collab",
+                  "adr"
+                ]
+              },
+              "path": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "instruments": {
+          "type": "object",
+          "required": [
+            "check",
+            "search"
+          ],
+          "description": "核心舱必须能提供校验与检索两个能力",
+          "properties": {
+            "check": {
+              "$ref": "#/$defs/instrument"
+            },
+            "search": {
+              "$ref": "#/$defs/instrument"
+            }
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/instrument"
+          }
+        },
+        "collaboration": {
+          "type": "object",
+          "description": "协作件落位（BRIEF/消息/进度/结项）",
+          "properties": {
+            "dir": {
+              "type": "string"
+            },
+            "brief": {
+              "type": "string"
+            },
+            "messages": {
+              "type": "string"
+            },
+            "progress": {
+              "type": "string"
+            },
+            "closeout": {
+              "type": "string"
+            }
+          }
+        },
+        "index_db": {
+          "type": "string"
+        }
+      }
+    },
+    "pods": {
+      "type": "array",
+      "description": "专业舱清单",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "dir"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "dir": {
+            "type": "string"
+          },
+          "entry_doc": {
+            "type": "string"
+          },
+          "id_prefixes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "types": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "flow": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "deliverables": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "instruments": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "entry_shape": {
+            "enum": [
+              "ledger_item",
+              "date_dir",
+              "no_entry"
+            ]
+          },
+          "archived": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "notes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "$defs": {
+    "instrument": {
+      "type": "object",
+      "required": [
+        "path",
+        "invocation"
+      ],
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "invocation": {
+          "type": "string",
+          "description": "固定调用形态，不接受任意参数"
+        },
+        "exit_semantics": {
+          "type": "string"
+        },
+        "allow_args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

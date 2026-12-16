@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "name": "bunny-space-station",
+  "displayName": "Bunny空间站",
+  "version": "3.4.0",
+  "description": "Bunny 空间站：只读指挥台。面板直接读 Bunny 自己的任务库、会话库与事项镜像，不写 Bunny 任何数据。概览只给待处理 / 进行中 / 已处理 / 卡住四个宏观口径，搜索框就在概览里，结果开在二级页。交付物可以在面板里预览、在右侧面板打开、在文件夹里定位或交给系统程序打开；任务能定位到 Bunny 主对话里的原回复，原话可以一键带进对话框，任务与事项都能复制 Bunny 原生链接（贴回对话里点得动，直接跳到那个任务或「我的事项」里的那一条）。设置里能选工作空间目录：面板只体检现状（空目录 / 有内容但乱 / 现成可用），建结构与归纳一律交给 Bunny 在对话里做。首次打开有入驻引导，入驻过就不再弹。附带一条记账通道，供 Bunny 自己往记录区追加交办、事实与交付物。",
+  "author": "User",
+  "icon": "icon.png",
+  "category": "Other",
+  "exampleQueries": [
+    "打开 Bunny空间站，看看现在有哪些任务在跑",
+    "今天 Bunny 做了什么",
+    "上次那个站别下拉的排查是哪天做的",
+    "入驻 Bunny空间站，工作空间目录是 D:/Workspace",
+    "把空间站的工作空间换到另一个目录"
+  ],
+  "apps": [],
+  "mcpServers": [
+    "bunny-station.mcp.json"
+  ],
+  "skills": [
+    "skills/bunny-space-station/SKILL.md"
+  ]
+}

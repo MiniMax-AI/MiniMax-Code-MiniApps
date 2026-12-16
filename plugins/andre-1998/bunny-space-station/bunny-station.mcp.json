@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "mcpServers": {
+    "bunny-station": {
+      "type": "stdio",
+      "command": "node",
+      "args": [
+        "./miniapp/node/bunny-bridge.mjs"
+      ],
+      "env": {},
+      "description": "Bunny空间站记账通道：入驻空间站（station_setup）、查事项镜像、把人在对话里交代的事记成交办并回执、记事实与行动项、登记交付物、推状态摘要。只追加写工作空间里的记录区，不写工作空间其它文件、不写 Bunny 自身数据。",
+      "timeout": 60000
+    }
+  }
+}
