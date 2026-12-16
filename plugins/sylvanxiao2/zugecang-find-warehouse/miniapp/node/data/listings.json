@@ -1,0 +1,1287 @@
+{
+  "useCats": [
+    {
+      "id": "ecom",
+      "label": "电商与跨境"
+    },
+    {
+      "id": "cold",
+      "label": "冷链生鲜"
+    },
+    {
+      "id": "transit",
+      "label": "中转分拣"
+    },
+    {
+      "id": "fmcg",
+      "label": "快消日化"
+    },
+    {
+      "id": "mfg",
+      "label": "制造与建材"
+    },
+    {
+      "id": "haz",
+      "label": "危化品"
+    }
+  ],
+  "cities": [
+    {
+      "name": "上海",
+      "code": "SH",
+      "lat": 31.2304,
+      "lng": 121.4737,
+      "districts": [
+        "浦东新区",
+        "嘉定区",
+        "青浦区",
+        "闵行区",
+        "松江区",
+        "宝山区",
+        "奉贤区"
+      ]
+    },
+    {
+      "name": "北京",
+      "code": "BJ",
+      "lat": 39.9042,
+      "lng": 116.4074,
+      "districts": [
+        "大兴区",
+        "顺义区",
+        "昌平区",
+        "通州区",
+        "朝阳区"
+      ]
+    },
+    {
+      "name": "广州",
+      "code": "GZ",
+      "lat": 23.1291,
+      "lng": 113.2644,
+      "districts": [
+        "白云区",
+        "黄埔区",
+        "番禺区",
+        "花都区",
+        "增城区"
+      ]
+    },
+    {
+      "name": "深圳",
+      "code": "SZ",
+      "lat": 22.5431,
+      "lng": 114.0579,
+      "districts": [
+        "宝安区",
+        "龙岗区",
+        "龙华区",
+        "盐田区",
+        "光明区"
+      ]
+    },
+    {
+      "name": "杭州",
+      "code": "HZ",
+      "lat": 30.2741,
+      "lng": 120.1551,
+      "districts": [
+        "萧山区",
+        "余杭区",
+        "钱塘区",
+        "临平区",
+        "拱墅区"
+      ]
+    },
+    {
+      "name": "苏州",
+      "code": "SU",
+      "lat": 31.2989,
+      "lng": 120.5853,
+      "districts": [
+        "吴江区",
+        "工业园区",
+        "昆山市",
+        "常熟市",
+        "相城区"
+      ]
+    },
+    {
+      "name": "成都",
+      "code": "CD",
+      "lat": 30.5728,
+      "lng": 104.0668,
+      "districts": [
+        "双流区",
+        "龙泉驿区",
+        "新都区",
+        "青白江区",
+        "郫都区"
+      ]
+    },
+    {
+      "name": "武汉",
+      "code": "WH",
+      "lat": 30.5928,
+      "lng": 114.3055,
+      "districts": [
+        "江夏区",
+        "东西湖区",
+        "黄陂区",
+        "洪山区",
+        "汉南区"
+      ]
+    },
+    {
+      "name": "西安",
+      "code": "XA",
+      "lat": 34.3416,
+      "lng": 108.9398,
+      "districts": [
+        "高陵区",
+        "灞桥区",
+        "未央区",
+        "长安区",
+        "阎良区"
+      ]
+    },
+    {
+      "name": "南京",
+      "code": "NJ",
+      "lat": 32.0603,
+      "lng": 118.7969,
+      "districts": [
+        "江宁区",
+        "浦口区",
+        "六合区",
+        "栖霞区",
+        "溧水区"
+      ]
+    },
+    {
+      "name": "东莞",
+      "code": "DG",
+      "lat": 23.0207,
+      "lng": 113.7518,
+      "districts": [
+        "长安镇",
+        "虎门镇",
+        "厚街镇",
+        "寮步镇",
+        "常平镇"
+      ]
+    },
+    {
+      "name": "长沙",
+      "code": "CS",
+      "lat": 28.2282,
+      "lng": 112.9388,
+      "districts": [
+        "宁乡市",
+        "岳麓区",
+        "雨花区",
+        "望城区",
+        "浏阳市"
+      ]
+    },
+    {
+      "name": "郑州",
+      "code": "ZZ",
+      "lat": 34.7466,
+      "lng": 113.6254,
+      "districts": [
+        "航空港区",
+        "经开区",
+        "新郑市",
+        "中牟县",
+        "管城区"
+      ]
+    },
+    {
+      "name": "重庆",
+      "code": "CQ",
+      "lat": 29.563,
+      "lng": 106.5516,
+      "districts": [
+        "渝北区",
+        "巴南区",
+        "江北区",
+        "长寿区",
+        "沙坪坝区"
+      ]
+    },
+    {
+      "name": "天津",
+      "code": "TJ",
+      "lat": 39.3434,
+      "lng": 117.3616,
+      "districts": [
+        "东丽区",
+        "西青区",
+        "北辰区",
+        "武清区",
+        "滨海新区"
+      ]
+    },
+    {
+      "name": "青岛",
+      "code": "QD",
+      "lat": 36.0671,
+      "lng": 120.3826,
+      "districts": [
+        "城阳区",
+        "即墨区",
+        "黄岛区",
+        "李沧区",
+        "胶州市"
+      ]
+    },
+    {
+      "name": "合肥",
+      "code": "HF",
+      "lat": 31.8206,
+      "lng": 117.2272,
+      "districts": [
+        "肥西县",
+        "瑶海区",
+        "庐阳区",
+        "包河区",
+        "长丰县"
+      ]
+    },
+    {
+      "name": "宁波",
+      "code": "NB",
+      "lat": 29.8683,
+      "lng": 121.544,
+      "districts": [
+        "北仑区",
+        "鄞州区",
+        "慈溪市",
+        "镇海区",
+        "余姚市"
+      ]
+    },
+    {
+      "name": "福州",
+      "code": "FZ",
+      "lat": 26.0745,
+      "lng": 119.2965,
+      "districts": [
+        "闽侯县",
+        "仓山区",
+        "晋安区",
+        "闽清县",
+        "长乐区"
+      ]
+    },
+    {
+      "name": "佛山",
+      "code": "FS",
+      "lat": 23.0219,
+      "lng": 113.1214,
+      "districts": [
+        "顺德区",
+        "南海区",
+        "禅城区",
+        "三水区",
+        "高明区"
+      ]
+    }
+  ],
+  "listings": [
+    {
+      "id": "WH-SH-0142",
+      "city": "上海",
+      "district": "浦东新区",
+      "address": "浦东新区（演示地址）",
+      "lat": 30.9041,
+      "lng": 121.922,
+      "title": "临港高标仓 · 带 12 个月台",
+      "area": 8000,
+      "price": 1.28,
+      "ceiling": 9.5,
+      "floor": 1,
+      "load": 3,
+      "fire": "丙类",
+      "dock": 12,
+      "power": "800KVA",
+      "use": [
+        "ecom",
+        "transit"
+      ],
+      "available": "随时",
+      "status": "vacant",
+      "featured": true,
+      "published": "2026-10-28",
+      "desc": "临港物流园内独栋高标库，层高 9.5 米、地坪承重 3 吨/㎡，12 个 4.2 米高月台可停靠 17.5 米半挂。园区 24 小时安保与地磅，进出货车不排队，适合电商总仓与三方物流分拨。",
+      "cert": {
+        "state": "verified",
+        "no": "CR-SH-2026-0142",
+        "ownerType": "个人房东",
+        "validUntil": "2027-11-30",
+        "demo": true
+      }
+    },
+    {
+      "id": "WH-SH-0207",
+      "city": "上海",
+      "district": "嘉定区",
+      "address": "嘉定区（演示地址）",
+      "lat": 31.375,
+      "lng": 121.265,
+      "title": "嘉定标准仓 · 整层可租",
+      "area": 3200,
+      "price": 1.05,
+      "ceiling": 8,
+      "floor": 1,
+      "load": 2.5,
+      "fire": "丙类",
+      "dock": 6,
+      "power": "500KVA",
+      "use": [
+        "ecom",
+        "transit"
+      ],
+      "available": "随时",
+      "status": "vacant",
+      "featured": false,
+      "published": "2026-10-30",
+      "desc": "嘉定主路沿线标准库房，3200㎡ 整层无隔断，可按需做货架区与拣货区切分。离沪宁高速入口 2 公里，团队车与 9.6 米货车均可通行。",
+      "cert": {
+        "state": "none",
+        "demo": true
+      }
+    },
+    {
+      "id": "WH-SH-0311",
+      "city": "上海",
+      "district": "松江区",
+      "address": "松江区（演示地址）",
+      "lat": 31.032,
+      "lng": 121.223,
+      "title": "松江温控仓 · 独立月台",
+      "area": 4500,
+      "price": 1.65,
+      "ceiling": 9,
+      "floor": 1,
+      "load": 3.5,
+      "fire": "甲类",
+      "dock": 10,
+      "power": "1000KVA",
+      "use": [
+        "cold"
+      ],
+      "available": "30 天内",
+      "status": "vacant",
+      "featured": true,
+      "published": "2026-11-01",
+      "desc": "带温控系统的独立冷库单元，-18℃ 至 +12℃ 可分区设置，10 个独立月台避免排队等待。适合食品、医药与日化产品储存及分装。",
+      "cert": {
+        "state": "none",
+        "demo": true
+      }
+    },
+    {
+      "id": "WH-SH-0448",
+      "city": "上海",
+      "district": "闵行区",
+      "address": "闵行区（演示地址）",
+      "lat": 31.112,
+      "lng": 121.381,
+      "title": "闵行小面积仓 · 可分租",
+      "area": 600,
+      "price": 1.85,
+      "ceiling": 6.5,
+      "floor": 1,
+      "load": 2,
+      "fire": "丙类",
+      "dock": 2,
+      "power": "200KVA",
+      "use": [
+        "ecom"
+      ],
+      "available": "随时",
+      "status": "leased",
+      "featured": false,
+      "published": "2026-09-18",
+      "desc": "600㎡ 独立仓单元，可再分租 200㎡ 起。离地铁 5 号线步行 12 分钟，适合直播团队做前置仓与备货周转。",
+      "cert": {
+        "state": "verified",
+        "no": "CR-SH-2026-0448",
+        "ownerType": "个人房东",
+        "validUntil": "2027-11-30",
+        "demo": true
+      }
+    },
+    {
+      "id": "WH-BJ-0088",
+      "city": "北京",
+      "district": "顺义区",
+      "address": "顺义区（演示地址）",
+      "lat": 40.13,
+      "lng": 116.65,
+      "title": "顺义空港高标仓 · 20 月台",
+      "area": 12000,
+      "price": 1.15,
+      "ceiling": 10,
+      "floor": 1,
+      "load": 4,
+      "fire": "丙类",
+      "dock": 20,
+      "power": "2000KVA",
+      "use": [
+        "ecom",
+        "transit"
+      ],
+      "available": "随时",
+      "status": "vacant",
+      "featured": true,
+      "published": "2026-10-26",
+      "desc": "首都机场东侧 12000㎡ 高标库，20 个月台可同时调度 40 车，地坪承重 4 吨/㎡ 可上横梁式货架。紧邻空港高速与综合保税区，适合跨境电商与保税中转。",
+      "cert": {
+        "state": "verified",
+        "no": "CR-BJ-2026-0088",
+        "ownerType": "个人房东",
+        "validUntil": "2027-11-30",
+        "demo": true
+      }
+    },
+    {
+      "id": "WH-BJ-0163",
+      "city": "北京",
+      "district": "大兴区",
+      "address": "大兴区（演示地址）",
+      "lat": 39.73,
+      "lng": 116.34,
+      "title": "大兴分拣中心仓 · 贴牌作业",
+      "area": 6500,
+      "price": 0.98,
+      "ceiling": 8.5,
+      "floor": 1,
+      "load": 3,
+      "fire": "丙类",
+      "dock": 14,
+      "power": "800KVA",
+      "use": [
+        "transit"
+      ],
+      "available": "15 天内",
+      "status": "vacant",
+      "featured": false,
+      "published": "2026-11-02",
+      "desc": "京南物流带上的分拣型仓库，14 个月台、动线为单向设计，适合快递与快消品牌的分拨中心作业。",
+      "cert": {
+        "state": "verified",
+        "no": "CR-BJ-2026-0163",
+        "ownerType": "个人房东",
+        "validUntil": "2027-11-30",
+        "demo": true
+      }
+    },
+    {
+      "id": "WH-BJ-0295",
+      "city": "北京",
+      "district": "昌平区",
+      "address": "昌平区（演示地址）",
+      "lat": 40.22,
+      "lng": 116.23,
+      "title": "昌平小仓 · 地库独立单元",
+      "area": 900,
+      "price": 2.2,
+      "ceiling": 4.2,
+      "floor": 1,
+      "load": 1.5,
+      "fire": "丙类",
+      "dock": 1,
+      "power": "100KVA",
+      "use": [
+        "ecom"
+      ],
+      "available": "随时",
+      "status": "leased",
+      "featured": false,
+      "published": "2026-09-22",
+      "desc": "地库独立仓单元，900㎡ 带独立货梯与卸货区，适合城市即时配送前置仓与电商备货。",
+      "cert": {
+        "state": "verified",
+        "no": "CR-BJ-2026-0295",
+        "ownerType": "个人房东",
+        "validUntil": "2027-11-30",
+        "demo": true
+      }
+    },
+    {
+      "id": "WH-GZ-0034",
+      "city": "广州",
+      "district": "白云区",
+      "address": "白云区（演示地址）",
+      "lat": 23.19,
+      "lng": 113.27,
+      "title": "白云石井仓储园 · 独栋",
+      "area": 9800,
+      "price": 1.12,
+      "ceiling": 9,
+      "floor": 1,
+      "load": 3.2,
+      "fire": "丙类",
+      "dock": 16,
+      "power": "1200KVA",
+      "use": [
+        "ecom",
+        "fmcg"
+      ],
+      "available": "随时",
+      "status": "vacant",
+      "featured": true,
+      "published": "2026-10-29",
+      "desc": "石井大道核心库区，16 个月台与 3 条室内装卸坡道，可容纳 9.6 米与 13 米车同时作业。距白云机场与广清高速近，适合快消与电商区域仓。",
+      "cert": {
+        "state": "verified",
+        "no": "CR-GZ-2026-0034",
+        "ownerType": "个人房东",
+        "validUntil": "2027-11-30",
+        "demo": true
+      }
+    },
+    {
+      "id": "WH-GZ-0122",
+      "city": "广州",
+      "district": "黄埔区",
+      "address": "黄埔区（演示地址）",
+      "lat": 23.18,
+      "lng": 113.48,
+      "title": "黄埔危化品仓 · 有资质",
+      "area": 2400,
+      "price": 1.75,
+      "ceiling": 7.5,
+      "floor": 1,
+      "load": 3.5,
+      "fire": "甲类",
+      "dock": 4,
+      "power": "400KVA",
+      "use": [
+        "haz"
+      ],
+      "available": "30 天内",
+      "status": "vacant",
+      "featured": false,
+      "published": "2026-10-24",
+      "desc": "具备危化品储存资质的独立仓库，防爆通风与应急喷淋按甲类标准配置，适合涂料、油品与化学品原料周转。",
+      "cert": {
+        "state": "none",
+        "demo": true
+      }
+    },
+    {
+      "id": "WH-SZ-0056",
+      "city": "深圳",
+      "district": "宝安区",
+      "address": "宝安区（演示地址）",
+      "lat": 22.56,
+      "lng": 113.88,
+      "title": "宝安跨境电商仓 · 通关快",
+      "area": 3600,
+      "price": 1.95,
+      "ceiling": 7,
+      "floor": 2,
+      "load": 2.5,
+      "fire": "丙类",
+      "dock": 8,
+      "power": "630KVA",
+      "use": [
+        "ecom"
+      ],
+      "available": "随时",
+      "status": "vacant",
+      "featured": true,
+      "published": "2026-10-31",
+      "desc": "紧邻深圳宝安国际机场货运站，3700㎡ 整层带独立货梯与 8 个装卸口，可承接保税备货与跨境集货，24 小时交货。",
+      "cert": {
+        "state": "none",
+        "demo": true
+      }
+    },
+    {
+      "id": "WH-SZ-0189",
+      "city": "深圳",
+      "district": "龙岗区",
+      "address": "龙岗区（演示地址）",
+      "lat": 22.72,
+      "lng": 114.24,
+      "title": "龙岗平湖仓 · 18 月台",
+      "area": 7200,
+      "price": 1.08,
+      "ceiling": 10.5,
+      "floor": 1,
+      "load": 4,
+      "fire": "丙类",
+      "dock": 18,
+      "power": "1500KVA",
+      "use": [
+        "transit"
+      ],
+      "available": "随时",
+      "status": "vacant",
+      "featured": false,
+      "published": "2026-11-03",
+      "desc": "平湖物流园内 7200㎡ 高台仓库，18 个月台对应 36 个 2.5 米泊位，可做区域分拨与干线交接。",
+      "cert": {
+        "state": "none",
+        "demo": true
+      }
+    },
+    {
+      "id": "WH-HZ-0071",
+      "city": "杭州",
+      "district": "萧山区",
+      "address": "萧山区（演示地址）",
+      "lat": 30.18,
+      "lng": 120.28,
+      "title": "萧山空港物流仓 · 24 月台",
+      "area": 11000,
+      "price": 1.1,
+      "ceiling": 10,
+      "floor": 1,
+      "load": 4,
+      "fire": "丙类",
+      "dock": 24,
+      "power": "2000KVA",
+      "use": [
+        "ecom",
+        "transit"
+      ],
+      "available": "随时",
+      "status": "vacant",
+      "featured": true,
+      "published": "2026-10-27",
+      "desc": "党湾空港物流园 11000㎡ 高标库，24 个月台对应 48 个车位，配套 2 个 100 吨地磅，适合跨境电商与快递集散。",
+      "cert": {
+        "state": "none",
+        "demo": true
+      }
+    },
+    {
+      "id": "WH-HZ-0144",
+      "city": "杭州",
+      "district": "余杭区",
+      "address": "余杭区（演示地址）",
+      "lat": 30.38,
+      "lng": 120.02,
+      "title": "余杭白名单仓 · 化妆品可用",
+      "area": 2600,
+      "price": 1.9,
+      "ceiling": 8,
+      "floor": 1,
+      "load": 2.5,
+      "fire": "丙类",
+      "dock": 6,
+      "power": "500KVA",
+      "use": [
+        "fmcg"
+      ],
+      "available": "随时",
+      "status": "vacant",
+      "featured": false,
+      "published": "2026-11-04",
+      "desc": "已完成化妆品仓库资质备案，可存放膏霜与洗护类商品，配独立空调与除湿系统。",
+      "cert": {
+        "state": "none",
+        "demo": true
+      }
+    },
+    {
+      "id": "WH-HZ-0263",
+      "city": "杭州",
+      "district": "钱塘区",
+      "address": "钱塘区（演示地址）",
+      "lat": 30.35,
+      "lng": 120.46,
+      "title": "钱塘冷链中心 · 多温区",
+      "area": 5000,
+      "price": 1.72,
+      "ceiling": 9,
+      "floor": 1,
+      "load": 3.5,
+      "fire": "甲类",
+      "dock": 10,
+      "power": "1000KVA",
+      "use": [
+        "cold"
+      ],
+      "available": "45 天内",
+      "status": "vacant",
+      "featured": false,
+      "published": "2026-10-20",
+      "desc": "多温区冷链中心，含 -25℃ 深冷、0℃ 冷藏与 2~8℃ 医药冷藏，可整仓或分区出租，10 个保温月台。",
+      "cert": {
+        "state": "none",
+        "demo": true
+      }
+    },
+    {
+      "id": "WH-SU-0077",
+      "city": "苏州",
+      "district": "吴江区",
+      "address": "吴江区（演示地址）",
+      "lat": 31.16,
+      "lng": 120.63,
+      "title": "吴江盛泽面料仓 · 低租金",
+      "area": 4200,
+      "price": 0.95,
+      "ceiling": 7.5,
+      "floor": 1,
+      "load": 2.8,
+      "fire": "丙类",
+      "dock": 8,
+      "power": "630KVA",
+      "use": [
+        "mfg"
+      ],
+      "available": "随时",
+      "status": "vacant",
+      "featured": false,
+      "published": "2026-10-30",
+      "desc": "紧邻盛泽东方丝绸市场，4200㎡ 整租成本低，适合纺织面料与辅料周转，8 个月台可直通市场装卸区。",
+      "cert": {
+        "state": "none",
+        "demo": true
+      }
+    },
+    {
+      "id": "WH-SU-0233",
+      "city": "苏州",
+      "district": "工业园区",
+      "address": "工业园区（演示地址）",
+      "lat": 31.32,
+      "lng": 120.68,
+      "title": "园区标准仓 · 整栋两层",
+      "area": 8500,
+      "price": 1.22,
+      "ceiling": 9,
+      "floor": 2,
+      "load": 3.5,
+      "fire": "丙类",
+      "dock": 16,
+      "power": "1250KVA",
+      "use": [
+        "mfg"
+      ],
+      "available": "随时",
+      "status": "vacant",
+      "featured": true,
+      "published": "2026-11-05",
+      "desc": "工业园区内两层独栋标准仓，8500㎡ 一层可做生产线，二层做仓储与研发备料，16 个月台配套卸货平台。",
+      "cert": {
+        "state": "none",
+        "demo": true
+      }
+    },
+    {
+      "id": "WH-CD-0042",
+      "city": "成都",
+      "district": "双流区",
+      "address": "双流区（演示地址）",
+      "lat": 30.38,
+      "lng": 103.92,
+      "title": "双流空港冷链仓 · 医药级",
+      "area": 6800,
+      "price": 1.25,
+      "ceiling": 9,
+      "floor": 1,
+      "load": 3.5,
+      "fire": "甲类",
+      "dock": 12,
+      "power": "1000KVA",
+      "use": [
+        "cold"
+      ],
+      "available": "随时",
+      "status": "vacant",
+      "featured": true,
+      "published": "2026-11-02",
+      "desc": "成都双流空港园区冷链仓，-18℃ 至 +12℃ 分区可控，具备医药冷藏库验收条件，12 个月台可恒温直连。",
+      "cert": {
+        "state": "none",
+        "demo": true
+      }
+    },
+    {
+      "id": "WH-CD-0157",
+      "city": "成都",
+      "district": "龙泉驿区",
+      "address": "龙泉驿区（演示地址）",
+      "lat": 30.2,
+      "lng": 104.27,
+      "title": "龙泉驿建材仓 · 高层高",
+      "area": 5600,
+      "price": 0.86,
+      "ceiling": 11,
+      "floor": 1,
+      "load": 5,
+      "fire": "丙类",
+      "dock": 10,
+      "power": "800KVA",
+      "use": [
+        "mfg"
+      ],
+      "available": "随时",
+      "status": "vacant",
+      "featured": false,
+      "published": "2026-10-25",
+      "desc": "层高 11 米、承重 5 吨/㎡ 的重型仓库，可堆高五金建材与型材，配 10 个月台与 8 吨叉车通道。",
+      "cert": {
+        "state": "verified",
+        "no": "CR-CD-2026-0157",
+        "ownerType": "个人房东",
+        "validUntil": "2027-11-30",
+        "demo": true
+      }
+    },
+    {
+      "id": "WH-WH-0065",
+      "city": "武汉",
+      "district": "江夏区",
+      "address": "江夏区（演示地址）",
+      "lat": 30.38,
+      "lng": 114.32,
+      "title": "江夏光谷仓 · 20 月台",
+      "area": 9000,
+      "price": 0.92,
+      "ceiling": 10,
+      "floor": 1,
+      "load": 4,
+      "fire": "丙类",
+      "dock": 20,
+      "power": "1800KVA",
+      "use": [
+        "ecom",
+        "mfg"
+      ],
+      "available": "随时",
+      "status": "vacant",
+      "featured": true,
+      "published": "2026-10-22",
+      "desc": "光谷东侧 9000㎡ 高标库，20 个月台与 3 台 10 吨叉车，园区自有车队调度，适合电子与家电产业备料。",
+      "cert": {
+        "state": "none",
+        "demo": true
+      }
+    },
+    {
+      "id": "WH-WH-0198",
+      "city": "武汉",
+      "district": "东西湖区",
+      "address": "东西湖区（演示地址）",
+      "lat": 30.68,
+      "lng": 113.86,
+      "title": "东西湖电商仓 · 可贴牌",
+      "area": 3800,
+      "price": 1.3,
+      "ceiling": 8.5,
+      "floor": 1,
+      "load": 3,
+      "fire": "丙类",
+      "dock": 8,
+      "power": "630KVA",
+      "use": [
+        "ecom"
+      ],
+      "available": "随时",
+      "status": "vacant",
+      "featured": false,
+      "published": "2026-11-04",
+      "desc": "吴家山电商产业园内标准仓，3800㎡ 可做贴牌分装与一件代发，配 2 个打包台区。",
+      "cert": {
+        "state": "none",
+        "demo": true
+      }
+    },
+    {
+      "id": "WH-XA-0033",
+      "city": "西安",
+      "district": "高陵区",
+      "address": "高陵区（演示地址）",
+      "lat": 34.53,
+      "lng": 109.05,
+      "title": "高陵物流园标准仓 · 22 月台",
+      "area": 11000,
+      "price": 0.78,
+      "ceiling": 11,
+      "floor": 1,
+      "load": 4.5,
+      "fire": "丙类",
+      "dock": 22,
+      "power": "1600KVA",
+      "use": [
+        "transit"
+      ],
+      "available": "随时",
+      "status": "vacant",
+      "featured": true,
+      "published": "2026-10-19",
+      "desc": "西安北环物流带核心仓，11000㎡ 高台库配 22 个月台，单位面积租金为西北最低梯队，适合干线中转与三方物流。",
+      "cert": {
+        "state": "none",
+        "demo": true
+      }
+    },
+    {
+      "id": "WH-XA-0128",
+      "city": "西安",
+      "district": "灞桥区",
+      "address": "灞桥区（演示地址）",
+      "lat": 34.27,
+      "lng": 109.07,
+      "title": "灞桥城北快消仓",
+      "area": 3000,
+      "price": 1.05,
+      "ceiling": 8,
+      "floor": 1,
+      "load": 2.8,
+      "fire": "丙类",
+      "dock": 6,
+      "power": "500KVA",
+      "use": [
+        "fmcg",
+        "ecom"
+      ],
+      "available": "15 天内",
+      "status": "vacant",
+      "featured": false,
+      "published": "2026-11-05",
+      "desc": "城北纺北商圈快消仓，3000㎡ 整层，适合品牌方做区域分销前置与经销商提货。",
+      "cert": {
+        "state": "none",
+        "demo": true
+      }
+    },
+    {
+      "id": "WH-NJ-0059",
+      "city": "南京",
+      "district": "江宁区",
+      "address": "江宁区（演示地址）",
+      "lat": 31.95,
+      "lng": 118.84,
+      "title": "江宁空港仓 · 中转首选",
+      "area": 6400,
+      "price": 1.02,
+      "ceiling": 9.5,
+      "floor": 1,
+      "load": 3.5,
+      "fire": "丙类",
+      "dock": 14,
+      "power": "1000KVA",
+      "use": [
+        "ecom"
+      ],
+      "available": "随时",
+      "status": "vacant",
+      "featured": false,
+      "published": "2026-10-28",
+      "desc": "禄口空港经济区 6400㎡ 仓库，14 个月台，距南京禄口机场 6 公里，适合空运货品接驳与电商区域仓。",
+      "cert": {
+        "state": "none",
+        "demo": true
+      }
+    },
+    {
+      "id": "WH-DG-0047",
+      "city": "东莞",
+      "district": "长安镇",
+      "address": "长安镇（演示地址）",
+      "lat": 22.81,
+      "lng": 113.81,
+      "title": "长安模具仓 · 带行车",
+      "area": 2800,
+      "price": 1.45,
+      "ceiling": 7.5,
+      "floor": 1,
+      "load": 3,
+      "fire": "丙类",
+      "dock": 5,
+      "power": "400KVA",
+      "use": [
+        "mfg"
+      ],
+      "available": "随时",
+      "status": "vacant",
+      "featured": true,
+      "published": "2026-11-01",
+      "desc": "长安镇中心 2800㎡ 模具仓，配备 10 吨桥式起重车 2 台，适合五金模具与精密件存放及返修周转。",
+      "cert": {
+        "state": "none",
+        "demo": true
+      }
+    },
+    {
+      "id": "WH-CS-0075",
+      "city": "长沙",
+      "district": "宁乡市",
+      "address": "宁乡市（演示地址）",
+      "lat": 28.3,
+      "lng": 112.55,
+      "title": "宁乡家电仓 · 大场地",
+      "area": 5200,
+      "price": 0.9,
+      "ceiling": 9,
+      "floor": 1,
+      "load": 3.2,
+      "fire": "丙类",
+      "dock": 10,
+      "power": "800KVA",
+      "use": [
+        "mfg",
+        "ecom"
+      ],
+      "available": "随时",
+      "status": "vacant",
+      "featured": false,
+      "published": "2026-10-26",
+      "desc": "宁乡家电产业配套仓，5200㎡ 场地开阔可直接做装卸缓冲与分拨，适合家电与家电售后备件仓储。",
+      "cert": {
+        "state": "none",
+        "demo": true
+      }
+    },
+    {
+      "id": "WH-ZZ-0090",
+      "city": "郑州",
+      "district": "航空港区",
+      "address": "航空港区（演示地址）",
+      "lat": 34.52,
+      "lng": 113.84,
+      "title": "航空港速递仓 · 16 月台",
+      "area": 7000,
+      "price": 0.88,
+      "ceiling": 10,
+      "floor": 1,
+      "load": 3.8,
+      "fire": "丙类",
+      "dock": 16,
+      "power": "1200KVA",
+      "use": [
+        "transit",
+        "ecom"
+      ],
+      "available": "随时",
+      "status": "vacant",
+      "featured": true,
+      "published": "2026-10-21",
+      "desc": "航空港核心快递产业区 7000㎡ 仓库，16 个月台适配多式联运节点，适合快递集散与电商中转。",
+      "cert": {
+        "state": "none",
+        "demo": true
+      }
+    },
+    {
+      "id": "WH-CQ-0062",
+      "city": "重庆",
+      "district": "渝北区",
+      "address": "渝北区（演示地址）",
+      "lat": 29.72,
+      "lng": 106.63,
+      "title": "渝北果园港仓 · 铁水联运",
+      "area": 8800,
+      "price": 0.94,
+      "ceiling": 9.5,
+      "floor": 1,
+      "load": 4,
+      "fire": "丙类",
+      "dock": 18,
+      "power": "1500KVA",
+      "use": [
+        "transit"
+      ],
+      "available": "随时",
+      "status": "vacant",
+      "featured": false,
+      "published": "2026-10-23",
+      "desc": "果园港水运口岸配套仓库，18 个月台临港作业，可实现长江水运与铁路、公路的联运中转。",
+      "cert": {
+        "state": "none",
+        "demo": true
+      }
+    },
+    {
+      "id": "WH-TJ-0044",
+      "city": "天津",
+      "district": "东丽区",
+      "address": "东丽区（演示地址）",
+      "lat": 39.28,
+      "lng": 117.35,
+      "title": "东丽空港仓 · 通关方便",
+      "area": 6000,
+      "price": 0.96,
+      "ceiling": 9,
+      "floor": 1,
+      "load": 3.2,
+      "fire": "丙类",
+      "dock": 12,
+      "power": "900KVA",
+      "use": [
+        "transit",
+        "ecom"
+      ],
+      "available": "随时",
+      "status": "vacant",
+      "featured": false,
+      "published": "2026-10-30",
+      "desc": "东丽空港园区 6000㎡ 标准仓，12 个月台，临近天津滨海国际机场与海关监管堆场，适合跨境保税与中转。",
+      "cert": {
+        "state": "none",
+        "demo": true
+      }
+    },
+    {
+      "id": "WH-QD-0081",
+      "city": "青岛",
+      "district": "城阳区",
+      "address": "城阳区（演示地址）",
+      "lat": 36.33,
+      "lng": 120.38,
+      "title": "城阳港前仓 · 海运转场",
+      "area": 4500,
+      "price": 1.02,
+      "ceiling": 9,
+      "floor": 1,
+      "load": 3.2,
+      "fire": "丙类",
+      "dock": 10,
+      "power": "700KVA",
+      "use": [
+        "mfg",
+        "transit"
+      ],
+      "available": "随时",
+      "status": "vacant",
+      "featured": false,
+      "published": "2026-10-24",
+      "desc": "城阳区前海港陆运堆场旁仓库，4500㎡ 配套 10 个月台，可做海运转陆运的短期仓储与分拨。",
+      "cert": {
+        "state": "none",
+        "demo": true
+      }
+    },
+    {
+      "id": "WH-HF-0036",
+      "city": "合肥",
+      "district": "肥西县",
+      "address": "肥西县（演示地址）",
+      "lat": 31.72,
+      "lng": 117.16,
+      "title": "肥西经开标准仓",
+      "area": 3200,
+      "price": 1.08,
+      "ceiling": 8.5,
+      "floor": 1,
+      "load": 2.8,
+      "fire": "丙类",
+      "dock": 6,
+      "power": "500KVA",
+      "use": [
+        "mfg",
+        "ecom"
+      ],
+      "available": "随时",
+      "status": "vacant",
+      "featured": false,
+      "published": "2026-11-03",
+      "desc": "合肥经开区家电产业带 3200㎡ 仓库，6 个月台，适合家电与零部件区域配送。",
+      "cert": {
+        "state": "none",
+        "demo": true
+      }
+    },
+    {
+      "id": "WH-NB-0053",
+      "city": "宁波",
+      "district": "北仑区",
+      "address": "北仑区（演示地址）",
+      "lat": 29.9,
+      "lng": 121.85,
+      "title": "北仑港口仓 · 大泊位",
+      "area": 7500,
+      "price": 0.9,
+      "ceiling": 10.5,
+      "floor": 1,
+      "load": 4.2,
+      "fire": "丙类",
+      "dock": 16,
+      "power": "1250KVA",
+      "use": [
+        "transit",
+        "mfg"
+      ],
+      "available": "随时",
+      "status": "vacant",
+      "featured": true,
+      "published": "2026-10-18",
+      "desc": "北仑港集装箱码头旁 7500㎡ 仓库，16 个月台紧邻前沿堆场，适合汽配与家电的港口中转与堆存。",
+      "cert": {
+        "state": "none",
+        "demo": true
+      }
+    },
+    {
+      "id": "WH-FZ-0093",
+      "city": "福州",
+      "district": "闽侯县",
+      "address": "闽侯县（演示地址）",
+      "lat": 26.13,
+      "lng": 119.31,
+      "title": "闽侯物流园仓 · 快消备货",
+      "area": 4000,
+      "price": 1,
+      "ceiling": 9,
+      "floor": 1,
+      "load": 3,
+      "fire": "丙类",
+      "dock": 8,
+      "power": "630KVA",
+      "use": [
+        "ecom",
+        "fmcg"
+      ],
+      "available": "随时",
+      "status": "vacant",
+      "featured": false,
+      "published": "2026-10-29",
+      "desc": "福州南郊物流园 4000㎡ 标准仓，8 个月台，适合快消品区域备货与电商前置仓。",
+      "cert": {
+        "state": "none",
+        "demo": true
+      }
+    },
+    {
+      "id": "WH-FS-0071",
+      "city": "佛山",
+      "district": "顺德区",
+      "address": "顺德区（演示地址）",
+      "lat": 22.84,
+      "lng": 113.29,
+      "title": "顺德家电仓 · 厂区配套",
+      "area": 3600,
+      "price": 1.12,
+      "ceiling": 8.5,
+      "floor": 1,
+      "load": 3,
+      "fire": "丙类",
+      "dock": 7,
+      "power": "560KVA",
+      "use": [
+        "mfg",
+        "ecom"
+      ],
+      "available": "随时",
+      "status": "vacant",
+      "featured": false,
+      "published": "2026-11-02",
+      "desc": "顺德家电产业带内 3600㎡ 厂房配套仓，紧邻厂区，适合成品暂存与电商发货同园区作业。",
+      "cert": {
+        "state": "none",
+        "demo": true
+      }
+    }
+  ]
+}
