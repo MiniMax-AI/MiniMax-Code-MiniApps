@@ -33,3 +33,5 @@ For release verification, repeat the build in a clean checkout of the same commi
 ## Desktop acceptance
 
 Use an isolated profile and a disposable MiniApp. Check search, settings, language, theme, docking and the manual navigation hint. Install v1, sync v2, update and inspect the projected local version. Stop the test source, clear its catalog cache and verify that Installed and Backups remain usable. Restore v1, uninstall it, then restore its uninstall backup. Also leave one remote operation pending while managing an unrelated local item. Record the displayed and on-disk versions. Do not assume updating files restarts an already running process.
+
+![Offline backup history for the disposable test MiniApp](docs/offline-backups.png)
