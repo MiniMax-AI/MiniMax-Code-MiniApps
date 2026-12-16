@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "Pomodoro Timer",
+    "description": "A local Pomodoro timer with focus and break cycles, a task list for the current task, and daily focus stats; all state stays on your machine.",
+    "credit": "[ShaoYuHg](https://github.com/ShaoYuHg)"
+  },
+  "zh-CN": {
+    "title": "番茄钟",
+    "description": "本地番茄钟：专注与休息循环、任务清单、今日专注统计，计时按绝对时间计算，数据只保存在本机。",
+    "credit": "[ShaoYuHg](https://github.com/ShaoYuHg)",
+    "readme": "README.zh-CN.md"
+  }
+}
