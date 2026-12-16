@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "mcpServers": {
+    "bunny_ball": {
+      "type": "streamable-http",
+      "url": "http://127.0.0.1:9/mcp/bunny-ball",
+      "headers": {},
+      "description": "控制用户桌面上的 Bunny 悬浮球：bunny_ball_say 让小球在本地弹一句话；bunny_ball_send 借小球把一句话投递给目标 Bunny 会话并取回真实回复（返回投递的会话 id、turn id 和回复原文）；bunny_ball_status 读当前投递目标、投递方式和最近一次投递结果；bunny_ball_target 固定或更换投递的目标会话 id。",
+      "timeout": 30000
+    }
+  }
+}

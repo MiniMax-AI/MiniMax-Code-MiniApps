@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "Bunny Ball",
+    "description": "An extended form of Bunny, and the single entry point to it, openable anytime, anywhere — a desktop floating ball that mirrors your current Bunny session: drag it anywhere, click to open a chat window whose messages sync both ways with that session.",
+    "credit": "[antianqi](https://github.com/antianqi)"
+  },
+  "zh-CN": {
+    "title": "Bunny 悬浮球",
+    "description": "Bunny 的拓展形态，通往它的唯一入口，随时随地都能打开：桌面上常驻的兔子头像悬浮球，可拖拽吸边，点开是一扇与你当前那条 Bunny 会话双向同步的对话窗",
+    "credit": "[antianqi](https://github.com/antianqi)",
+    "readme": "README.zh-CN.md"
+  }
+}

@@ -1,0 +1,276 @@
+{
+  "plusMenu": [
+    {
+      "key": "add_files_or_photos",
+      "label": "添加文件或图片",
+      "kind": "item"
+    },
+    {
+      "key": "add_files_from_cloud",
+      "label": "从资料空间添加文件",
+      "kind": "item"
+    },
+    {
+      "key": "skills",
+      "label": "技能",
+      "kind": "submenu",
+      "submenu": [
+        "manage_skills",
+        "add_skill"
+      ]
+    },
+    {
+      "key": "plugins",
+      "label": "插件",
+      "kind": "submenu",
+      "submenu": [
+        "add_plugins"
+      ]
+    },
+    {
+      "key": "compact",
+      "label": "压缩",
+      "kind": "item"
+    },
+    {
+      "key": "goal",
+      "label": "目标",
+      "kind": "item"
+    },
+    {
+      "key": "plan",
+      "label": "计划",
+      "kind": "item"
+    },
+    {
+      "key": "env_vars",
+      "label": "环境变量",
+      "kind": "item"
+    }
+  ],
+  "plusMenuSeparators": [
+    {
+      "after": "plugins",
+      "before": "compact"
+    },
+    {
+      "after": "plan",
+      "before": "env_vars"
+    }
+  ],
+  "plusMenuSubmenus": {
+    "skills": [
+      {
+        "key": "manage_skills",
+        "label": "管理技能"
+      },
+      {
+        "key": "add_skill",
+        "label": "添加技能"
+      }
+    ]
+  },
+  "settings": [
+    {
+      "title": "偏好设置",
+      "entries": [
+        {
+          "key": "collaborate",
+          "title": "协作",
+          "desc": "关闭后 Bunny 的侧栏入口隐藏，Bunny 的后台整理、定时任务和回传通知也会暂停；已有数据都会保留，随时可以在这里重新打开。",
+          "kind": "switch"
+        },
+        {
+          "key": "enter_behavior",
+          "title": "发送快捷键",
+          "desc": "选择按 Enter 时是发送消息还是换行",
+          "kind": "select",
+          "options": [
+            {
+              "value": "enter",
+              "label": "按 Enter 键"
+            },
+            {
+              "value": "cmdIfMultiline",
+              "label": "多行消息时使用 Ctrl+Enter"
+            },
+            {
+              "value": "cmdAlways",
+              "label": "总是使用 Ctrl+Enter"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "常规",
+      "entries": [
+        {
+          "key": "voice_input",
+          "title": "语音输入",
+          "kind": "switch"
+        },
+        {
+          "key": "microphone",
+          "title": "麦克风",
+          "desc": "用于听写语音输入",
+          "kind": "unavailable"
+        }
+      ]
+    },
+    {
+      "title": "听写",
+      "entries": [
+        {
+          "key": "push_to_talk",
+          "title": "按住听写快捷键",
+          "desc": "在应用内按住，即可在输入框中听写",
+          "kind": "unavailable"
+        },
+        {
+          "key": "toggle_dictation",
+          "title": "切换听写快捷键",
+          "desc": "在应用内按一次开始听写，再按一次停止",
+          "kind": "unavailable"
+        }
+      ]
+    }
+  ],
+  "tokens": {
+    "note": "宿主深色主题令牌实测值（Mini App 页面拿不到宿主 CSS 变量，这里按 tokens.css 原值内联）",
+    "bg_grouped_secondary_elevated": "#262626",
+    "bg_grouped_tertiary": "#262626",
+    "border_default": "#ffffff17",
+    "border_light": "#ffffff0d",
+    "bg_interaction_tertiary_hover": "#ffffff0d",
+    "text_default_primary": "#ededed",
+    "text_default_secondary": "#949494",
+    "text_default_tertiary": "#666666",
+    "icon_default_primary": "#fffffff2",
+    "icon_default_secondary": "#949494",
+    "icon_default_tertiary": "#666666",
+    "menu_width": "220px",
+    "menu_radius": "12px",
+    "menu_padding": "4px",
+    "menu_shadow": "0 0 20px rgba(10,10,10,0.08)",
+    "row_radius": "8px",
+    "row_gap": "6px",
+    "row_padding_y": "6px",
+    "row_padding_x": "6px",
+    "row_font_size": "14px",
+    "separator_height": "0.5px",
+    "separator_margin_x": "8px",
+    "separator_margin_y": "4px",
+    "icon_size": "18px",
+    "button_size": "30px",
+    "button_radius": "10px",
+    "plus_button_radius": "50%"
+  },
+  "plusMenuEnabled": [
+    "add_files_or_photos",
+    "add_files_from_cloud",
+    "skills",
+    "plugins"
+  ],
+  "plusMenuEnabledNote": "用户拍板：+ 菜单只保留这 4 项（添加文件或图片 / 从资料空间添加文件 / 技能 / 插件），压缩 / 目标 / 计划 / 环境变量 从菜单里移除",
+  "permissionMenu": {
+    "modes": [
+      {
+        "value": "follow",
+        "hostMode": "follow",
+        "label": "跟随全局",
+        "desc": "使用普通会话输入框里选择的模式，当前为{{mode}}",
+        "iconKind": "齿轮（描边 1.2）"
+      },
+      {
+        "value": "ask",
+        "hostMode": "default",
+        "label": "主动询问",
+        "desc": "需要权限时主动询问确认",
+        "iconKind": "问号人偶（填充）"
+      },
+      {
+        "value": "auto",
+        "hostMode": "auto",
+        "label": "智能授权",
+        "desc": "AI 判断操作安全性，仅高风险时询问",
+        "iconKind": "机器人头（描边 1.2）"
+      },
+      {
+        "value": "always",
+        "hostMode": "bypassPermissions",
+        "label": "始终授权",
+        "desc": "跳过所有权限检查，不再弹出授权确认",
+        "iconKind": "盾牌+感叹号（填充 + 描边 1.2）"
+      }
+    ],
+    "check": {
+      "note": "勾选画法：viewBox 16，path M3.04999 7.36537L6.60383 12.4423L12.95 3.55768，round cap/join，描边色 text_default_primary，尺寸 14"
+    },
+    "caret": {
+      "closed": "<svg viewBox=\"0 0 16 16\" fill=\"none\" aria-hidden=\"true\"><path d=\"M12 6L8 10L4 6\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+      "open": "<svg viewBox=\"0 0 16 16\" fill=\"none\" aria-hidden=\"true\"><path d=\"M12 10L8 6L4 10\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+      "note": "宿主模块 Gi=关（朝下）/ cB=开（朝上）"
+    },
+    "style": {
+      "dropdown": {
+        "minWidth": "160px",
+        "padding": "4px",
+        "radius": "12px",
+        "shadow": "0 0 20px rgba(10,10,10,0.08)",
+        "zIndex": 1301
+      },
+      "item": {
+        "padding": "4px 8px",
+        "radius": "8px",
+        "gap": "8px",
+        "transition": "background-color .15s ease"
+      },
+      "name": {
+        "fontSize": "14px",
+        "fontWeight": "400",
+        "lineHeight": "20px",
+        "truncate": true
+      },
+      "desc": {
+        "fontSize": "12px",
+        "fontWeight": "400",
+        "lineHeight": "16px",
+        "whiteSpace": "normal",
+        "cls": "desktop-text-ui-assist",
+        "renderedInClient": false,
+        "note": "宿主默认那版**每个条目就是一行**（图标+名字+勾选）：说明文字只在 expanded 变体才渲染，默认变体把它挂在 hover 提示（Tooltip title）上，行内没有第二行。小球按同样口径不渲染 ⇒ 菜单每项一行"
+      },
+      "check": {
+        "columnWidth": "14px",
+        "size": "14px"
+      },
+      "trigger": {
+        "height": "30px",
+        "padding": "0 8px",
+        "radius": "10px",
+        "gap": "4px",
+        "fontSize": "14px",
+        "iconSize": "18px",
+        "caretSize": "16px",
+        "clientButton": {
+          "selector": ".tools button",
+          "size": "30px",
+          "radius": "10px",
+          "iconSize": "18px",
+          "note": "小球的触发按钮 = 输入栏那个齿轮按钮，走宿主 composer 那一排图标按钮的规格（size-[30px] rounded-[10px]，图标 18px）；宿主那个\"模式 chip\"（图标+档位名+箭头）不搬，因为入口图标定成齿轮"
+        }
+      },
+      "anchor": {
+        "placement": "bottomLeft",
+        "offsetX": -3,
+        "offsetY": 4,
+        "clientPlacement": "topLeft",
+        "clientOffsetX": -3,
+        "clientOffsetY": -4,
+        "note": "宿主 align offset：x=-3（compact 再 -2），y=+4；触发按钮在输入栏最下面 ⇒ 宿主实际向上弹（rc-trigger 的 flip），水平仍左对齐。客户端照抄：x=-3 / y=-4（向上开 + 左对齐），顶到右边界时同样往左 shift"
+      }
+    }
+  },
+  "note": "脱敏后的界面元素对齐说明：保留了「对齐了哪些界面元素」与实测数值，去掉了宿主内部标识（安装包路径、前端资源文件名、模块号、i18n 键、宿主版本号、宿主图标路径）。"
+}

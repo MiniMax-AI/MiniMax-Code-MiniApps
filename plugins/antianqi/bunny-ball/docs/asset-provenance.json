@@ -1,0 +1,85 @@
+{
+  "note": "素材溯源（脱敏版）：只保留成品可核验的事实与加工链口径；原始素材文件名、assetId、开发工具路径与本机路径一律不写入公开仓库。",
+  "processing": [
+    "alpha 由角色掩膜决定（掩膜模型 SAM3.1），硬核外 3px 几何羽化",
+    "RGB 直取源帧，边缘像素做 de-fringe",
+    "圆形 alpha 半径 47，软圆 1.2px 羽化",
+    "Pillow 无损动画 WebP（method=0），帧数与帧时长不变",
+    "celebrate 轨道额外做可读性烘焙（只改像素，不改帧数与帧时长）"
+  ],
+  "tracks": {
+    "idle": {
+      "asset": "mood-idle.webp",
+      "format": "WebP（无损动画，带 alpha）",
+      "canvas": "96x96",
+      "frames": 12,
+      "bytes": 116522,
+      "sha256": "75f7cfafd4b8f55c1c816f0306a6e1a93d70c8212e79c5ee3953d4d4dd4da65b",
+      "sourceKind": "作者提供的 GIF 贴纸",
+      "sourceFrames": 16,
+      "crossFadeFrames": 0,
+      "frameDurationsMs": 90
+    },
+    "thinking": {
+      "asset": "mood-thinking.webp",
+      "format": "WebP（无损动画，带 alpha）",
+      "canvas": "96x96",
+      "frames": 21,
+      "bytes": 85898,
+      "sha256": "38b65b02ae5f487c73039b657ef3222761e6a5c571ff2ad7d073bb9be86e0b90",
+      "sourceKind": "作者提供的原始素材",
+      "sourceFrames": 24,
+      "crossFadeFrames": 0,
+      "frameDurationsMs": 90
+    },
+    "working": {
+      "asset": "mood-working.webp",
+      "format": "WebP（无损动画，带 alpha）",
+      "canvas": "96x96",
+      "frames": 8,
+      "bytes": 72802,
+      "sha256": "0a355264c2c38de755909b1c79a4d105baa4fd331a6ff471d6ed91c2b1e5f971",
+      "sourceKind": "作者提供的原始素材",
+      "sourceFrames": 8,
+      "crossFadeFrames": 0,
+      "frameDurationsMs": 90
+    },
+    "celebrate": {
+      "asset": "mood-celebrate.webp",
+      "format": "WebP（无损动画，带 alpha）",
+      "canvas": "96x96",
+      "frames": 32,
+      "bytes": 124616,
+      "sha256": "f8906cef2ece43838ad7d558f65d7c27d81e345589bcc6a2718efc8b10f8a6f7",
+      "sourceKind": "作者提供的原始素材",
+      "sourceFrames": 29,
+      "crossFadeFrames": 3,
+      "frameDurationsMs": 85
+    }
+  },
+  "stills": [
+    "mood-idle.still.png",
+    "mood-thinking.still.png",
+    "mood-working.still.png",
+    "mood-celebrate.still.png"
+  ],
+  "avatar": {
+    "bunny-avatar.png": {
+      "format": "PNG（RGBA）",
+      "size": "498x498"
+    },
+    "bunny-avatar-96.png": {
+      "format": "PNG（RGBA）",
+      "size": "96x96",
+      "derivedFrom": "bunny-avatar.png"
+    }
+  },
+  "icon": {
+    "icon.png": {
+      "format": "PNG",
+      "size": "498x498"
+    }
+  },
+  "metadata": "所有随包图片均无 EXIF / XMP / ICC / 文本块，不含本机或个人信息。",
+  "provenanceGap": "icon.png 与 bunny-avatar*.png 在源码仓库中没有任何来源记录；四条轨道的原始素材授权范围亦无记录 —— 授权范围须由作者本人确认（见 ARTWORK.md）。"
+}

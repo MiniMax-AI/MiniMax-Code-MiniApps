@@ -1,0 +1,78 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${PLUGIN_ROOT}/hooks/scripts/emit-event.mjs\"",
+            "commandWindows": "node \"${PLUGIN_ROOT}\\hooks\\scripts\\emit-event.mjs\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${PLUGIN_ROOT}/hooks/scripts/emit-event.mjs\"",
+            "commandWindows": "node \"${PLUGIN_ROOT}\\hooks\\scripts\\emit-event.mjs\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${PLUGIN_ROOT}/hooks/scripts/emit-event.mjs\"",
+            "commandWindows": "node \"${PLUGIN_ROOT}\\hooks\\scripts\\emit-event.mjs\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${PLUGIN_ROOT}/hooks/scripts/emit-event.mjs\"",
+            "commandWindows": "node \"${PLUGIN_ROOT}\\hooks\\scripts\\emit-event.mjs\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${PLUGIN_ROOT}/hooks/scripts/emit-event.mjs\"",
+            "commandWindows": "node \"${PLUGIN_ROOT}\\hooks\\scripts\\emit-event.mjs\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${PLUGIN_ROOT}/hooks/scripts/emit-event.mjs\"",
+            "commandWindows": "node \"${PLUGIN_ROOT}\\hooks\\scripts\\emit-event.mjs\"",
+            "timeout": 3
+          }
+        ]
+      }
+    ]
+  }
+}

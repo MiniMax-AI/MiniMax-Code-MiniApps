@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "artifacts": {
+    "client": ["./miniapp/client"],
+    "node": ["./miniapp/node"]
+  },
+  "runtime": {
+    "kind": "process",
+    "entry": "./miniapp/node/server.mjs",
+    "lifecycle": "on-demand"
+  },
+  "surface": {
+    "path": "/dashboard",
+    "window": {
+      "width": 200,
+      "height": 200,
+      "minWidth": 200,
+      "minHeight": 200,
+      "resizable": true,
+      "frame": false,
+      "transparent": true,
+      "alwaysOnTop": true,
+      "clickThrough": false,
+      "skipTaskbar": false
+    }
+  },
+  "mcpEndpoints": [
+    {
+      "server": "bunny_ball",
+      "path": "/mcp/bunny-ball"
+    }
+  ],
+  "agentAccess": ["session.read", "session.run"],
+  "deviceAccess": ["microphone"],
+  "toolAccess": ["call"]
+}
