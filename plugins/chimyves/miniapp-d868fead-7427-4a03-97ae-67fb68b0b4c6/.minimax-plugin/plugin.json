@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "name": "miniapp-d868fead-7427-4a03-97ae-67fb68b0b4c6",
+  "displayName": "World Clock / 世界时钟",
+  "version": "1.0.0",
+  "description": "A multi-city world clock with live 12/24-hour clocks, automatic daylight saving, matching dates and time offsets, working-hours hints, and an always-on-top transparent floating widget. / 自定义城市与时区，实时查看多个地点的时间、日期和时差，自动适配夏令时，并支持桌面悬浮小窗。",
+  "author": "chimyves",
+  "icon": "icon.png",
+  "category": "Productivity",
+  "exampleQueries": [
+    "Open World Clock and show Beijing and New York time.",
+    "Add London and Tokyo to World Clock.",
+    "打开世界时钟，查看北京和纽约的当前时间。",
+    "在世界时钟里添加伦敦和东京，对照各地时间。"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
