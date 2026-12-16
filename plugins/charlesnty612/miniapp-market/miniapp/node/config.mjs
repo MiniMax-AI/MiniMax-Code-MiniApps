@@ -7,9 +7,8 @@
  */
 
 import { chmod, mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { lstatSync } from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
 import { randomBytes } from 'node:crypto';
 
 import {
@@ -32,7 +31,6 @@ const MIN_BACKUPS = 1;
 const MAX_BACKUPS = 20;
 
 const DEFAULT_SETTINGS = Object.freeze({
-  customPluginsDir: '',
   rawBaseUrl: DEFAULT_RAW_BASE,
   gitCloneUrl: DEFAULT_GIT_CLONE_URL,
   apiBaseUrl: DEFAULT_API_BASE,
@@ -53,29 +51,6 @@ export function isValidAuthor(author) {
 
 function isPlainObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
-/**
- * Absolute, traversal-free directory path check shared by the settings writer and reader.
- */
-function isSafeAbsoluteDir(value) {
-  if (typeof value !== 'string' || value === '') return false;
-  if (value.includes('\0')) return false;
-  if (!path.isAbsolute(value)) return false;
-  const segments = value.split(/[\\/]+/u);
-  return !segments.includes('..');
-}
-
-/**
- * Normalize a directory path and drop trailing separators, keeping a drive or share root intact.
- *
- * `path.normalize` keeps a trailing separator, which would otherwise leak into stored settings and
- * make the same directory compare unequal to itself.
- */
-function normalizeDirPath(value) {
-  const normalized = path.normalize(value);
-  if (normalized === path.parse(normalized).root) return normalized;
-  return normalized.replace(/[\\/]+$/u, '');
 }
 
 /**
@@ -115,65 +90,45 @@ export async function atomicWriteFile(filePath, content, { mode } = {}) {
 }
 
 /**
- * Work out where installed plugins live, in priority order:
- * an explicit custom directory, the Host's own `plugins` folder, a `plugins` folder beside an
- * ancestor of `dataDir`, then `~/.minimax/plugins`.
+ * MiniMax Code 3.1.26 starts the package with persistent data at
+ * <active profile>/v2/plugin-data/liveboards/<encoded plugin id>.
+ * The running package may itself be in the official cache or runtime staging, so its source
+ * path says nothing about where the active profile installs local plugins.
  */
-export function resolvePluginsDir({ pluginRoot, dataDir, customPluginsDir } = {}) {
-  if (typeof customPluginsDir === 'string' && customPluginsDir.trim() !== '') {
-    if (!path.isAbsolute(customPluginsDir)) {
-      throw new AppError('INVALID_ARGUMENTS', 'customPluginsDir must be an absolute path', {
-        status: 400,
-        detail: { field: 'customPluginsDir' },
-      });
+export function resolvePluginsDir({ dataDir, pluginId } = {}) {
+  const unresolved = { path: '', source: 'unresolved', exists: false };
+  if (typeof dataDir !== 'string' || !path.isAbsolute(dataDir)) return unresolved;
+
+  const data = path.normalize(dataDir);
+  const liveboards = path.dirname(data);
+  const pluginData = path.dirname(liveboards);
+  const v2 = path.dirname(pluginData);
+  const profile = path.dirname(v2);
+  if (
+    path.basename(liveboards) !== 'liveboards' ||
+    path.basename(pluginData) !== 'plugin-data' ||
+    path.basename(v2) !== 'v2' ||
+    profile === path.parse(profile).root ||
+    (pluginId && path.basename(data) !== encodeURIComponent(pluginId))
+  ) return unresolved;
+
+  const plugins = path.join(profile, 'plugins');
+  try {
+    // Reject symlinks (including dangling ones), files and inaccessible locations. A missing
+    // plugins directory alone is valid on a fresh profile and may be created by an install.
+    for (const dir of [profile, v2, pluginData, liveboards, data]) {
+      if (!lstatSync(dir).isDirectory()) return unresolved;
     }
-    const normalized = normalizeDirPath(customPluginsDir);
-    return { path: normalized, source: 'custom', exists: existsSync(normalized) };
-  }
-
-  if (typeof pluginRoot === 'string' && pluginRoot.trim() !== '') {
-    const parent = path.dirname(pluginRoot);
-    if (path.basename(parent) === 'plugins') {
-      const hostRoot = path.dirname(parent);
-      const hostMarker =
-        existsSync(path.join(hostRoot, 'config.yaml')) || existsSync(path.join(hostRoot, 'v2'));
-      if (hostMarker) return { path: parent, source: 'pluginRoot', exists: true };
+    try {
+      if (!lstatSync(plugins).isDirectory()) return unresolved;
+    } catch (error) {
+      if (error?.code !== 'ENOENT') return unresolved;
+      return { path: plugins, source: 'hostProfile', exists: false };
     }
+    return { path: plugins, source: 'hostProfile', exists: true };
+  } catch {
+    return unresolved;
   }
-
-  if (typeof dataDir === 'string' && dataDir.trim() !== '') {
-    const seen = new Set();
-    let current = path.resolve(dataDir);
-    for (;;) {
-      if (seen.has(current)) break;
-      seen.add(current);
-
-      if (
-        existsSync(path.join(current, 'plugins')) &&
-        (existsSync(path.join(current, 'config.yaml')) || existsSync(path.join(current, 'v2')))
-      ) {
-        return {
-          path: path.join(current, 'plugins'),
-          source: 'dataDirAncestor',
-          exists: true,
-        };
-      }
-
-      const parent = path.dirname(current);
-      if (parent === current) break;
-      current = parent;
-    }
-  }
-
-  const fallback = path.join(os.homedir(), '.minimax', 'plugins');
-  return { path: fallback, source: 'default', exists: existsSync(fallback) };
-}
-
-function normalizeCustomPluginsDir(value) {
-  if (typeof value !== 'string') return '';
-  const trimmed = value.trim();
-  if (trimmed === '') return '';
-  return isSafeAbsoluteDir(trimmed) ? normalizeDirPath(trimmed) : '';
 }
 
 function normalizeBaseUrl(value, fallback) {
@@ -196,7 +151,6 @@ function normalizeBackupCount(value) {
 function normalizeSettings(raw) {
   const source = isPlainObject(raw) ? raw : {};
   return {
-    customPluginsDir: normalizeCustomPluginsDir(source.customPluginsDir),
     rawBaseUrl: normalizeBaseUrl(source.rawBaseUrl, DEFAULT_SETTINGS.rawBaseUrl),
     gitCloneUrl: normalizeBaseUrl(source.gitCloneUrl, DEFAULT_SETTINGS.gitCloneUrl),
     apiBaseUrl: normalizeBaseUrl(source.apiBaseUrl, DEFAULT_SETTINGS.apiBaseUrl),
@@ -213,7 +167,6 @@ function normalizeSettings(raw) {
  */
 function sanitizeSettings(settings) {
   return {
-    customPluginsDir: settings.customPluginsDir,
     rawBaseUrl: settings.rawBaseUrl,
     gitCloneUrl: settings.gitCloneUrl,
     apiBaseUrl: settings.apiBaseUrl,
@@ -236,7 +189,7 @@ function normalizePendingAction(entry) {
   return action;
 }
 
-export function createConfigStore({ dataDir, pluginRoot, logger } = {}) {
+export function createConfigStore({ dataDir, pluginId, logger } = {}) {
   if (typeof dataDir !== 'string' || dataDir.trim() === '') {
     throw new AppError('INVALID_ARGUMENTS', 'dataDir is required', { status: 500 });
   }
@@ -276,25 +229,13 @@ export function createConfigStore({ dataDir, pluginRoot, logger } = {}) {
       throw new AppError('INVALID_ARGUMENTS', 'Invalid settings payload', { status: 400 });
     }
 
-    const next = await loadSettings();
-
-    if (Object.hasOwn(patch, 'customPluginsDir') && patch.customPluginsDir !== undefined) {
-      const value = patch.customPluginsDir;
-      if (typeof value !== 'string') {
-        throw new AppError('INVALID_ARGUMENTS', 'customPluginsDir must be an absolute path', {
-          status: 400,
-          detail: { field: 'customPluginsDir' },
-        });
-      }
-      const trimmed = value.trim();
-      if (trimmed !== '' && !isSafeAbsoluteDir(trimmed)) {
-        throw new AppError('INVALID_ARGUMENTS', 'customPluginsDir must be an absolute path', {
-          status: 400,
-          detail: { field: 'customPluginsDir' },
-        });
-      }
-      next.customPluginsDir = trimmed === '' ? '' : normalizeDirPath(trimmed);
+    if (Object.hasOwn(patch, 'customPluginsDir')) {
+      throw new AppError('INVALID_ARGUMENTS', 'The host plugins directory cannot be overridden', {
+        status: 400,
+        detail: { field: 'customPluginsDir' },
+      });
     }
+    const next = await loadSettings();
 
     for (const field of ['rawBaseUrl', 'apiBaseUrl', 'gitCloneUrl']) {
       if (!Object.hasOwn(patch, field) || patch[field] === undefined) continue;
@@ -350,12 +291,7 @@ export function createConfigStore({ dataDir, pluginRoot, logger } = {}) {
   }
 
   async function getEffectivePluginsDir() {
-    const settings = await loadSettings();
-    return resolvePluginsDir({
-      pluginRoot,
-      dataDir,
-      customPluginsDir: settings.customPluginsDir,
-    });
+    return resolvePluginsDir({ dataDir, pluginId });
   }
 
   async function loadPendingRestart() {

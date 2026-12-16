@@ -6,10 +6,12 @@
  * dictionary must exist in the other (see the parity note at the bottom of the file).
  */
 
-export const LANGUAGES = ['en', 'zh-Hans'];
+export const LANGUAGES = ['en', 'zh-Hans'] as const;
+export type Language = typeof LANGUAGES[number];
+export type Translate = (key: string, params?: Readonly<Record<string, unknown>>) => string;
 
 /** Map any Host language tag to one of the two shipped dictionaries. */
-export function normalizeLanguage(value) {
+export function normalizeLanguage(value: unknown): Language {
   const raw = String(value || '').trim().toLowerCase();
   if (!raw) return 'en';
   if (raw.startsWith('zh')) return 'zh-Hans';
@@ -17,7 +19,7 @@ export function normalizeLanguage(value) {
 }
 
 /** Replace `{token}` placeholders; unknown values are left as-is. */
-export function formatMessage(template, params) {
+export function formatMessage(template: string, params?: Readonly<Record<string, unknown>>): string {
   if (!params) return template;
   return String(template).replace(/\{(\w+)\}/g, (match, key) => {
     const value = params[key];
@@ -29,7 +31,8 @@ export function formatMessage(template, params) {
 const en = {
   // ---- shell ----
   'app.title': 'MiniApp Market',
-  'app.subtitle': 'Install, audit and roll back community MiniApps',
+  'app.subtitle': 'Browse community MiniApps and review permissions',
+  'app.browseOnly': 'Browse only · Install on macOS or Windows',
 
   'search.placeholder': 'Search MiniApps, authors, categories…',
   'search.ariaLabel': 'Search MiniApps',
@@ -46,7 +49,7 @@ const en = {
   'btn.languageTitle': 'Switch between Chinese and English',
   'btn.theme': 'Switch theme',
   'btn.themeTitle': 'Switch between light and dark',
-  'btn.openPlugins': 'Open MiniApps Page',
+  'btn.openPlugins': 'Find MiniApps in the Sidebar',
   'btn.dismiss': 'Dismiss',
   'btn.close': 'Close',
   'btn.cancel': 'Cancel',
@@ -54,6 +57,7 @@ const en = {
   'btn.saving': 'Saving…',
   'btn.working': 'Working…',
   'btn.retry': 'Retry',
+  'btn.previewAgain': 'Preview again',
   'btn.refresh': 'Refresh',
   'btn.reload': 'Reload',
 
@@ -62,7 +66,7 @@ const en = {
   // ---- change notice banner ----
   'banner.title': 'MiniApps updated',
   'banner.body':
-    'Changes are saved locally and take effect immediately without restarting MiniMax Code. Open the MiniApps page to use them (if an updated MiniApp is currently open, reopen it to load the new version).',
+    'Changes are saved without restarting MiniMax Code. If an older version still opens, save your work, stop that app in MiniApps → Runtime management, then open it again.',
   'banner.pending': '{count} recent change',
   'banner.pendingPlural': '{count} recent changes',
   'banner.dismissed': 'Banner hidden until the next change',
@@ -117,6 +121,7 @@ const en = {
   'empty.discover.body': 'Try a different search term, or loosen the category and permission filters.',
   'empty.discover.cta': 'Reset filters',
   'empty.installed.title': 'Nothing installed yet',
+  'empty.installed.browse': 'You can browse the catalog and review each MiniApp’s permissions.',
   'empty.installed.body': 'Browse Discover and install a MiniApp — it appears here with its version and quick actions.',
   'empty.installed.cta': 'Browse Discover',
   'empty.updates.title': 'Everything is up to date',
@@ -171,6 +176,7 @@ const en = {
   'drawer.detailErrorBody': 'Showing catalog information only. The plugin detail endpoint did not answer.',
   'drawer.backupsLink': 'View {count} backup',
   'drawer.backupsLinkPlural': 'View {count} backups',
+  'drawer.unmanagedNote': 'Installed outside this market. Manage it from its original source.',
   'drawer.selfNote': 'This is the marketplace you are using right now — it cannot uninstall itself.',
 
   // ---- actions ----
@@ -237,17 +243,17 @@ const en = {
   'settings.envTitle': 'Environment',
   'settings.pluginsDir': 'Plugins directory',
   'settings.pluginsDirSource': 'Detected via',
-  'settings.sourceCustom': 'custom setting',
-  'settings.sourcePluginRoot': 'plugin root',
-  'settings.sourceDataDirAncestor': 'data directory',
-  'settings.sourceDefault': 'default location',
+  'settings.sourceHostProfile': 'Active MiniMax Code profile',
+  'confirm.commit': 'Commit',
+  'settings.sourceUnresolved': 'Could not verify the current profile',
+  'drawer.profileUnavailable': 'The current profile could not be verified. You can still browse.',
+  'drawer.browseOnly': 'Browse only on this device. To install, update, uninstall or restore MiniApps, use MiniMax Code 3.1.26 or later on macOS or Windows.',
+  'error.HOST_PLUGIN_DIR_UNAVAILABLE': 'The host plugins directory could not be verified. Plugin changes are disabled.',
   'settings.gitAvailable': 'git {version}',
   'settings.gitMissing': 'git not found',
   'settings.gitHintOn': 'Git downloads are available for clone-based updates.',
   'settings.gitHintOff': 'Git is missing — downloads fall back to the HTTP API method.',
   'settings.downloadTitle': 'Download & sources',
-  'settings.customDir': 'Custom plugins directory',
-  'settings.customDirHint': 'Leave empty to use the detected directory above.',
   'settings.downloadMethod': 'Download method',
   'settings.method.auto': 'Auto (git when available)',
   'settings.method.git': 'Git clone',
@@ -304,7 +310,7 @@ const en = {
   'footer.syncing': 'Syncing…',
   'footer.cacheHit': 'from cache',
   'footer.live': 'live',
-  'footer.stats': '{total} MiniApps · {installed} installed · {updates} updates',
+  'footer.stats': 'Catalog {total} · Installed locally {installed} · Updates {updates}',
   'footer.loadFailed': 'Catalog unavailable',
   'footer.ready': 'Ready',
 
@@ -339,7 +345,7 @@ const en = {
   'error.GITHUB_RATE_LIMITED': 'GitHub rate limit reached. Add a token in Settings, or retry later.',
   'error.VALIDATION_FAILED': 'The plugin failed validation, so nothing was written.',
   'error.SELF_PROTECTED': 'This is the running market plugin — it cannot be uninstalled.',
-  'error.HOST_UNSUPPORTED': 'Plugin changes are only supported on Windows with MiniMax Code 3.1.26 or newer.',
+  'error.HOST_UNSUPPORTED': 'Plugin changes require MiniMax Code 3.1.26 or later on macOS or Windows.',
   'error.NOT_FOUND': 'Not found. The plugin or backup may have moved.',
   'error.PLUGIN_NOT_FOUND': 'That plugin is not in the catalog or on disk.',
   'error.BACKUP_NOT_FOUND': 'That backup no longer exists.',
@@ -357,6 +363,20 @@ const en = {
   'error.INSTALL_FAILED': 'Could not complete the plugin installation.',
   'error.REQUEST_CANCELLED': 'The request was cancelled.',
   'error.CATALOG_UNAVAILABLE': 'The catalog service is temporarily unavailable.',
+  'error.BACKUPS_UNAVAILABLE': 'Could not read the backups. Retry to refresh the list.',
+  'error.BACKUP_DIRECTORY_UNAVAILABLE': 'The backup directory is unavailable.',
+  'error.BACKUP_PROTECTED': 'This backup may be needed to recover an interrupted change.',
+  'error.CLIENT_UNAVAILABLE': 'The market page is temporarily unavailable.',
+  'error.CLIENT_UPGRADE_REQUIRED': 'Reopen MiniApp Market from the MiniMax Code sidebar and try again.',
+  'error.CONFIG_INVALID': 'The market configuration is invalid.',
+  'error.INSTALLED_UNAVAILABLE': 'Could not read the installed MiniApps. Retry to refresh the list.',
+  'error.INTENT_CHANGED': 'The available action changed. Refresh the list and review the package again.',
+  'error.LISTEN_FAILED': 'The market service could not start.',
+  'error.METHOD_NOT_ALLOWED': 'The market service does not support this request method.',
+  'error.PLUGIN_DIRECTORY_UNAVAILABLE': 'The MiniApp installation directory is unavailable.',
+  'error.PLUGIN_NOT_MARKET_MANAGED': 'The market cannot verify ownership of this installation.',
+  'error.SOURCE_CHANGED': 'The download source changed. Refresh the catalog before continuing.',
+  'error.TARGET_CHANGED': 'The local MiniApp or backup changed. Refresh the list and review again.',
   'error.UNKNOWN': 'Unexpected error.',
   'error.http': 'Request failed ({status}).',
 };
@@ -364,7 +384,8 @@ const en = {
 const zhHans = {
   // ---- shell ----
   'app.title': 'MiniApp 市场',
-  'app.subtitle': '安装、审查并回滚社区 MiniApp',
+  'app.subtitle': '浏览社区 MiniApp，核对声明的权限',
+  'app.browseOnly': '浏览模式 · macOS 和 Windows 支持安装',
 
   'search.placeholder': '搜索 MiniApp、作者、分类…',
   'search.ariaLabel': '搜索 MiniApp',
@@ -381,7 +402,7 @@ const zhHans = {
   'btn.languageTitle': '在中文与英文之间切换',
   'btn.theme': '切换主题',
   'btn.themeTitle': '在浅色与深色之间切换',
-  'btn.openPlugins': '打开轻应用页面',
+  'btn.openPlugins': '在侧栏找到轻应用',
   'btn.dismiss': '忽略',
   'btn.close': '关闭',
   'btn.cancel': '取消',
@@ -389,6 +410,7 @@ const zhHans = {
   'btn.saving': '保存中…',
   'btn.working': '处理中…',
   'btn.retry': '重试',
+  'btn.previewAgain': '重新预览',
   'btn.refresh': '刷新',
   'btn.reload': '重新加载',
 
@@ -397,7 +419,7 @@ const zhHans = {
   // ---- change notice banner ----
   'banner.title': '轻应用已更新',
   'banner.body':
-    '安装、更新、卸载或回滚已立即生效，无需重启 MiniMax Code。请前往「轻应用」页面查看和使用（若该轻应用正在运行，重新打开即可加载新版本）。',
+    '变更已保存，无需重启 MiniMax Code。若仍显示旧版本，请先保存工作，再到「轻应用 → 运行管理」停止该应用，然后重新打开。',
   'banner.pending': '{count} 项变更',
   'banner.pendingPlural': '{count} 项变更',
   'banner.dismissed': '本次变更期间不再提示',
@@ -452,6 +474,7 @@ const zhHans = {
   'empty.discover.body': '换个关键词，或放宽分类与权限筛选。',
   'empty.discover.cta': '重置筛选',
   'empty.installed.title': '还没有安装任何插件',
+  'empty.installed.browse': '可以前往「发现」浏览社区轻应用，查看权限和使用说明。',
   'empty.installed.body': '去「发现」里挑一个安装，之后会在这里显示版本和快捷操作。',
   'empty.installed.cta': '去发现页看看',
   'empty.updates.title': '全部都是最新的',
@@ -505,6 +528,7 @@ const zhHans = {
   'drawer.detailErrorBody': '当前只显示目录信息，详情接口没有响应。',
   'drawer.backupsLink': '查看 {count} 个备份',
   'drawer.backupsLinkPlural': '查看 {count} 个备份',
+  'drawer.unmanagedNote': '此插件不是由本市场安装的，请从原安装渠道管理。',
   'drawer.selfNote': '这就是你正在使用的市场本身，无法卸载自己。',
 
   // ---- actions ----
@@ -571,17 +595,17 @@ const zhHans = {
   'settings.envTitle': '运行环境',
   'settings.pluginsDir': '插件目录',
   'settings.pluginsDirSource': '识别方式',
-  'settings.sourceCustom': '自定义设置',
-  'settings.sourcePluginRoot': '插件根目录',
-  'settings.sourceDataDirAncestor': '数据目录',
-  'settings.sourceDefault': '默认位置',
+  'settings.sourceHostProfile': '当前 MiniMax Code 配置',
+  'confirm.commit': '提交',
+  'settings.sourceUnresolved': '无法确认当前配置',
+  'drawer.profileUnavailable': '无法确认当前配置，仍可浏览。',
+  'drawer.browseOnly': '当前设备仅支持浏览。请在 macOS 或 Windows 上使用 MiniMax Code 3.1.26 或更高版本安装、更新、卸载和回滚轻应用。',
+  'error.HOST_PLUGIN_DIR_UNAVAILABLE': '无法确认宿主的插件目录，不能变更插件。',
   'settings.gitAvailable': 'git {version}',
   'settings.gitMissing': '未找到 git',
   'settings.gitHintOn': '可以使用 git 克隆方式下载与更新。',
   'settings.gitHintOff': '未安装 git，将自动回退到 HTTP API 方式下载。',
   'settings.downloadTitle': '下载与来源',
-  'settings.customDir': '自定义插件目录',
-  'settings.customDirHint': '留空则使用上方自动识别的目录。',
   'settings.downloadMethod': '下载方式',
   'settings.method.auto': '自动（有 git 时用 git）',
   'settings.method.git': 'Git 克隆',
@@ -638,7 +662,7 @@ const zhHans = {
   'footer.syncing': '同步中…',
   'footer.cacheHit': '来自缓存',
   'footer.live': '实时',
-  'footer.stats': '{total} 个 MiniApp · 已装 {installed} · 可更新 {updates}',
+  'footer.stats': '社区目录 {total} · 本机已装 {installed} · 可更新 {updates}',
   'footer.loadFailed': '目录不可用',
   'footer.ready': '就绪',
 
@@ -673,7 +697,7 @@ const zhHans = {
   'error.GITHUB_RATE_LIMITED': 'GitHub 触发速率限制。可在设置里填写 Token，或稍后重试。',
   'error.VALIDATION_FAILED': '插件校验未通过，没有写入任何文件。',
   'error.SELF_PROTECTED': '这是正在运行的市场插件，无法卸载。',
-  'error.HOST_UNSUPPORTED': '仅支持在 Windows 上的 MiniMax Code 3.1.26 及以上版本中安装、更新、卸载或回滚插件。',
+  'error.HOST_UNSUPPORTED': '安装、更新、卸载和回滚插件需要 macOS 或 Windows 上的 MiniMax Code 3.1.26 或更高版本。',
   'error.NOT_FOUND': '未找到。插件或备份可能已被移动。',
   'error.PLUGIN_NOT_FOUND': '目录和磁盘上都没有这个插件。',
   'error.BACKUP_NOT_FOUND': '这个备份已不存在。',
@@ -691,29 +715,40 @@ const zhHans = {
   'error.INSTALL_FAILED': '插件安装未能完成。',
   'error.REQUEST_CANCELLED': '请求已取消。',
   'error.CATALOG_UNAVAILABLE': '插件目录服务暂不可用。',
+  'error.BACKUPS_UNAVAILABLE': '无法读取备份。请重试以刷新列表。',
+  'error.BACKUP_DIRECTORY_UNAVAILABLE': '备份目录不可用。',
+  'error.BACKUP_PROTECTED': '恢复中断的变更时可能需要此备份。',
+  'error.CLIENT_UNAVAILABLE': '市场页面暂不可用。',
+  'error.CLIENT_UPGRADE_REQUIRED': '请从 MiniMax Code 侧栏重新打开 MiniApp 市场，再试一次。',
+  'error.CONFIG_INVALID': '市场配置无效。',
+  'error.INSTALLED_UNAVAILABLE': '无法读取已安装的轻应用。请重试以刷新列表。',
+  'error.INTENT_CHANGED': '可执行的操作已变更。请刷新列表，并重新核对安装包。',
+  'error.LISTEN_FAILED': '市场服务无法启动。',
+  'error.METHOD_NOT_ALLOWED': '市场服务不支持此请求方法。',
+  'error.PLUGIN_DIRECTORY_UNAVAILABLE': '轻应用安装目录不可用。',
+  'error.PLUGIN_NOT_MARKET_MANAGED': '市场无法验证此安装的归属。',
+  'error.SOURCE_CHANGED': '下载来源已变更。请先刷新目录再继续。',
+  'error.TARGET_CHANGED': '本机轻应用或备份已变更。请刷新列表并重新核对。',
   'error.UNKNOWN': '未知错误。',
   'error.http': '请求失败（{status}）。',
 };
 
-export const DICT = { en, 'zh-Hans': zhHans };
+export const DICT: Record<Language, Readonly<Record<string, string>>> = { en, 'zh-Hans': zhHans };
 
 /** Build a translator bound to one language, with English as the fallback. */
-export function createTranslator(initialLanguage) {
+export function createTranslator(initialLanguage?: unknown) {
   let language = normalizeLanguage(initialLanguage);
 
-  function has(key) {
-    return Boolean(DICT[language] && Object.prototype.hasOwnProperty.call(DICT[language], key));
+  function has(key: string) {
+    return Object.hasOwn(DICT[language], key);
   }
 
-  function t(key, params) {
-    const table = DICT[language] || DICT.en;
-    let value = table[key];
-    if (value === undefined) value = DICT.en[key];
-    if (value === undefined) return String(key);
-    return formatMessage(value, params);
-  }
+  const t: Translate = (key, params) => {
+    if (has(key)) return formatMessage(DICT[language][key], params);
+    return Object.hasOwn(DICT.en, key) ? formatMessage(DICT.en[key], params) : key;
+  };
 
-  function setLanguage(next) {
+  function setLanguage(next: unknown) {
     language = normalizeLanguage(next);
   }
 
@@ -726,7 +761,7 @@ export function createTranslator(initialLanguage) {
 
 /**
  * Helpful while editing copy: lists keys that exist in only one dictionary.
- * `app.js` does not depend on it, so it stays a cheap diagnostic.
+ * The application does not use it at runtime.
  */
 export function dictionaryKeyDiff() {
   const enKeys = Object.keys(en).sort();

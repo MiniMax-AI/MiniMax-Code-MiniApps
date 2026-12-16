@@ -12,7 +12,7 @@
 import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -41,8 +41,13 @@ import {
   countDirectoryFiles,
   createBackup,
   deleteBackup,
+  inspectBackup,
+  isValidVersion,
   listBackups,
+  pruneOldBackups,
+  settleMutationBackup,
   scanInstalledPlugins,
+  stampMarketOwnership,
 } from '../miniapp/node/local-plugins.mjs';
 
 /* ------------------------------------------------------------------------------------------- */
@@ -282,113 +287,77 @@ describe('readJsonBody', () => {
 /* ------------------------------------------------------------------------------------------- */
 
 describe('resolvePluginsDir', () => {
-  it('prefers an explicit customPluginsDir over everything else', async () => {
-    const root = await makeTempDir('minimax-resolve-');
-    const hostRoot = path.join(root, 'host');
-    const pluginRoot = path.join(hostRoot, 'plugins', 'miniapp-market');
-    const custom = path.join(root, 'custom-plugins');
-    await mkdir(pluginRoot, { recursive: true });
-    await mkdir(custom, { recursive: true });
-    await writeTextFile(path.join(hostRoot, 'config.yaml'), 'mode: dev\n');
-    await writeTextFile(path.join(root, 'config.yaml'), 'mode: dev\n');
-    await mkdir(path.join(root, 'plugins'), { recursive: true });
+  async function makeProfile() {
+    const profile = await makeTempDir('minimax-resolve-');
+    const dataDir = path.join(profile, 'v2', 'plugin-data', 'liveboards', SELF_PLUGIN_ID);
+    await mkdir(dataDir, { recursive: true });
+    return { profile, dataDir, plugins: path.join(profile, 'plugins') };
+  }
 
-    const resolved = resolvePluginsDir({
-      customPluginsDir: `${custom}${path.sep}`,
-      pluginRoot,
-      dataDir: root,
+  it('uses only the active profile, not the official cache or a source checkout', async () => {
+    const { profile, dataDir, plugins } = await makeProfile();
+    await mkdir(plugins);
+    const otherProfile = await makeTempDir('minimax-other-profile-');
+    const pluginRoot = path.join(otherProfile, 'plugins', SELF_PLUGIN_ID);
+    await mkdir(pluginRoot, { recursive: true });
+    await writeTextFile(path.join(otherProfile, 'config.yaml'), 'mode: dev');
+
+    assert.deepEqual(resolvePluginsDir({ pluginRoot, dataDir, pluginId: SELF_PLUGIN_ID }), {
+      path: plugins, source: 'hostProfile', exists: true,
     });
-
-    assert.equal(resolved.source, 'custom');
-    assert.equal(resolved.path, custom);
-    assert.equal(resolved.exists, true);
+    assert.deepEqual(resolvePluginsDir({
+      dataDir, pluginRoot: path.join(profile, 'v2', 'plugin-cache', 'official', 'package'),
+    }), { path: plugins, source: 'hostProfile', exists: true });
   });
 
-  it('rejects a relative customPluginsDir', () => {
-    for (const relative of ['plugins', './plugins', `nested${path.sep}plugins`]) {
-      assert.throws(
-        () => resolvePluginsDir({ customPluginsDir: relative }),
-        expectAppError({
-          code: 'INVALID_ARGUMENTS',
-          status: 400,
-          field: 'customPluginsDir',
-        }),
-        relative,
-      );
-    }
+  it('resolves a fresh profile before its plugins directory exists', async () => {
+    const { dataDir, plugins } = await makeProfile();
+    const fakeHome = await makeTempDir('minimax-home-');
+    const pluginRoot = path.join(fakeHome, '.minimax', 'plugins', SELF_PLUGIN_ID);
+    const marker = path.join(pluginRoot, 'README.md');
+    await writeTextFile(marker, 'Default profile copy');
+
+    assert.deepEqual(resolvePluginsDir({ dataDir, pluginRoot, pluginId: SELF_PLUGIN_ID }), {
+      path: plugins, source: 'hostProfile', exists: false,
+    });
+    assert.equal(existsSync(plugins), false);
+    assert.equal(await readFile(marker, 'utf8'), 'Default profile copy');
   });
 
-  it('uses the Host plugins folder when pluginRoot sits inside a config.yaml host', async () => {
-    const root = await makeTempDir('minimax-resolve-');
-    const hostRoot = path.join(root, 'host');
-    const pluginRoot = path.join(hostRoot, 'plugins', 'miniapp-market');
-    await mkdir(pluginRoot, { recursive: true });
-    await writeTextFile(path.join(hostRoot, 'config.yaml'), 'mode: dev\n');
-
-    const resolved = resolvePluginsDir({ pluginRoot });
-
-    assert.equal(resolved.source, 'pluginRoot');
-    assert.equal(resolved.path, path.join(hostRoot, 'plugins'));
-    assert.equal(resolved.exists, true);
+  it('fails closed without matching runtime data rather than guessing the default profile', async () => {
+    const { profile, dataDir, plugins } = await makeProfile();
+    const expected = { path: '', source: 'unresolved', exists: false };
+    await mkdir(plugins);
+    assert.deepEqual(resolvePluginsDir({}), expected);
+    assert.deepEqual(resolvePluginsDir({ pluginRoot: path.join(plugins, SELF_PLUGIN_ID) }), expected);
+    assert.deepEqual(resolvePluginsDir({ dataDir: path.join(profile, 'v2', 'data', SELF_PLUGIN_ID) }), expected);
+    assert.deepEqual(resolvePluginsDir({ dataDir, pluginId: 'other-plugin' }), expected);
   });
 
-  it('accepts a v2 directory as the host marker', async () => {
-    const root = await makeTempDir('minimax-resolve-');
-    const hostRoot = path.join(root, 'host');
-    const pluginRoot = path.join(hostRoot, 'plugins', 'miniapp-market');
-    await mkdir(pluginRoot, { recursive: true });
-    await mkdir(path.join(hostRoot, 'v2'), { recursive: true });
-
-    const resolved = resolvePluginsDir({ pluginRoot });
-
-    assert.equal(resolved.source, 'pluginRoot');
-    assert.equal(resolved.path, path.join(hostRoot, 'plugins'));
+  it('rejects a regular file or a redirected or dangling plugins directory', async () => {
+    const { profile, dataDir, plugins } = await makeProfile();
+    const expected = { path: '', source: 'unresolved', exists: false };
+    await writeFile(plugins, '');
+    assert.deepEqual(resolvePluginsDir({ dataDir }), expected);
+    await rm(plugins);
+    await symlink(path.join(profile, 'v2'), plugins, 'junction');
+    assert.deepEqual(resolvePluginsDir({ dataDir }), expected);
+    await rm(plugins);
+    await symlink(path.join(profile, 'missing'), plugins, 'junction');
+    assert.deepEqual(resolvePluginsDir({ dataDir }), expected);
   });
 
-  it('falls through when the host has no config.yaml and no v2', async () => {
-    const root = await makeTempDir('minimax-resolve-');
-    const pluginRoot = path.join(root, 'host', 'plugins', 'miniapp-market');
-    await mkdir(pluginRoot, { recursive: true });
-
-    assert.equal(resolvePluginsDir({ pluginRoot }).source, 'default');
-
-    const notUnderPlugins = path.join(root, 'host', 'nested', 'miniapp-market');
-    await mkdir(notUnderPlugins, { recursive: true });
-    await writeTextFile(path.join(root, 'host', 'config.yaml'), 'mode: dev\n');
-    assert.equal(resolvePluginsDir({ pluginRoot: notUnderPlugins }).source, 'default');
-  });
-
-  it('walks up from dataDir to a sibling plugins folder', async () => {
-    const root = await makeTempDir('minimax-resolve-');
-    const appRoot = path.join(root, 'stack');
-    await mkdir(path.join(appRoot, 'plugins'), { recursive: true });
-    await mkdir(path.join(appRoot, 'v2'), { recursive: true });
-    const dataDir = path.join(appRoot, 'data', 'deep', 'nested');
-    await mkdir(dataDir, { recursive: true });
-
-    const resolved = resolvePluginsDir({ dataDir });
-
-    assert.equal(resolved.source, 'dataDirAncestor');
-    assert.equal(resolved.path, path.join(appRoot, 'plugins'));
-    assert.equal(resolved.exists, true);
-  });
-
-  it('only takes an ancestor that also carries a host marker', async () => {
-    const root = await makeTempDir('minimax-resolve-');
-    const appRoot = path.join(root, 'stack');
-    await mkdir(path.join(appRoot, 'plugins'), { recursive: true });
-    const dataDir = path.join(appRoot, 'data');
-    await mkdir(dataDir, { recursive: true });
-
-    assert.equal(resolvePluginsDir({ dataDir }).source, 'default');
-  });
-
-  it('falls back to the default plugins directory', () => {
-    const resolved = resolvePluginsDir({});
-
-    assert.equal(resolved.source, 'default');
-    assert.equal(resolved.path, path.join(os.homedir(), '.minimax', 'plugins'));
-    assert.equal(typeof resolved.exists, 'boolean');
+  it('rejects a data path redirected at a runtime directory component', async () => {
+    const { profile, dataDir } = await makeProfile();
+    const sibling = await makeTempDir('minimax-sibling-');
+    const liveboards = path.dirname(dataDir);
+    await mkdir(path.join(sibling, SELF_PLUGIN_ID));
+    await rm(liveboards, { recursive: true });
+    await symlink(sibling, liveboards, 'junction');
+    assert.deepEqual(resolvePluginsDir({ dataDir }), {
+      path: '', source: 'unresolved', exists: false,
+    });
+    assert.equal(existsSync(path.join(profile, 'plugins')), false);
   });
 });
 
@@ -464,7 +433,6 @@ describe('createConfigStore', () => {
     const { store } = await makeConfigStore();
 
     assert.deepEqual(await store.getSanitizedSettings(), {
-      customPluginsDir: '',
       rawBaseUrl: DEFAULT_RAW_BASE,
       gitCloneUrl: DEFAULT_GIT_CLONE_URL,
       apiBaseUrl: DEFAULT_API_BASE,
@@ -515,9 +483,6 @@ describe('createConfigStore', () => {
       [{ maxBackupsPerPlugin: 21 }, 'maxBackupsPerPlugin'],
       [{ maxBackupsPerPlugin: 2.5 }, 'maxBackupsPerPlugin'],
       [{ maxBackupsPerPlugin: 'many' }, 'maxBackupsPerPlugin'],
-      [{ customPluginsDir: 'relative/dir' }, 'customPluginsDir'],
-      [{ customPluginsDir: 42 }, 'customPluginsDir'],
-      [{ customPluginsDir: `${path.sep}..${path.sep}evil` }, 'customPluginsDir'],
     ];
 
     for (const [patch, field] of cases) {
@@ -546,7 +511,6 @@ describe('createConfigStore', () => {
 
   it('accepts loopback http urls, numeric strings and absolute directories', async () => {
     const { store } = await makeConfigStore();
-    const custom = await makeTempDir('minimax-custom-plugins-');
 
     const saved = await store.saveSettings({
       rawBaseUrl: 'http://127.0.0.1:8787/',
@@ -557,11 +521,7 @@ describe('createConfigStore', () => {
     assert.equal(saved.apiBaseUrl, 'http://localhost:9000/api');
     assert.equal(saved.maxBackupsPerPlugin, 3);
 
-    const withDir = await store.saveSettings({ customPluginsDir: `${custom}${path.sep}` });
-    assert.equal(withDir.customPluginsDir, custom);
 
-    const cleared = await store.saveSettings({ customPluginsDir: '   ' });
-    assert.equal(cleared.customPluginsDir, '');
   });
 
   it('ignores a corrupt settings file and falls back to the defaults', async () => {
@@ -591,7 +551,7 @@ describe('createConfigStore', () => {
     assert.equal(settings.downloadMethod, 'auto');
     assert.equal(settings.maxBackupsPerPlugin, 5);
     assert.equal(settings.hasGithubToken, false);
-    assert.equal(settings.customPluginsDir, '');
+    assert.equal(Object.hasOwn(settings, 'customPluginsDir'), false);
     assert.equal(Object.hasOwn(settings, 'unknownField'), false);
   });
 
@@ -680,16 +640,25 @@ describe('createConfigStore', () => {
     assert.deepEqual(await store.loadPendingRestart(), { restartRequired: false, actions: [] });
   });
 
-  it('resolves the effective plugins directory from the stored settings', async () => {
-    const { store } = await makeConfigStore();
-    const custom = await makeTempDir('minimax-effective-');
+  it('ignores a legacy directory override and rejects attempts to set a new one', async () => {
+    const host = await makeTempDir('minimax-effective-');
+    const dataDir = path.join(host, 'v2', 'plugin-data', 'liveboards', 'miniapp-market');
+    const plugins = path.join(host, 'plugins');
+    const legacyDir = path.join(host, 'v2', 'plugin-cache', 'official');
+    await mkdir(dataDir, { recursive: true });
+    await mkdir(plugins, { recursive: true });
+    await mkdir(legacyDir, { recursive: true });
+    const settingsPath = path.join(dataDir, 'settings.json');
+    await writeJsonFile(settingsPath, { customPluginsDir: legacyDir });
+    const store = createConfigStore({ dataDir });
 
-    await store.saveSettings({ customPluginsDir: custom });
-
-    const resolved = await store.getEffectivePluginsDir();
-    assert.equal(resolved.source, 'custom');
-    assert.equal(resolved.path, custom);
-    assert.equal(resolved.exists, true);
+    assert.deepEqual(await store.getEffectivePluginsDir(), {
+      path: plugins, source: 'hostProfile', exists: true,
+    });
+    await assert.rejects(store.saveSettings({ customPluginsDir: legacyDir }),
+      expectAppError({ code: 'INVALID_ARGUMENTS', status: 400, field: 'customPluginsDir' }));
+    await store.saveSettings({ maxBackupsPerPlugin: 3 });
+    assert.equal(Object.hasOwn(JSON.parse(await readFile(settingsPath, 'utf8')), 'customPluginsDir'), false);
   });
 });
 
@@ -715,6 +684,8 @@ describe('compareSemver', () => {
     ['v1.2.3', '1.2.3', 0],
     ['1.2.3+build.9', '1.2.3', 0],
     ['1.2.3+build.9', '1.2.4', -1],
+    ['9007199254740992.0.0', '9007199254740993.0.0', -1],
+    ['1.2.3-9007199254740992', '1.2.3-9007199254740993', -1],
   ];
 
   for (const [left, right, expected] of cases) {
@@ -728,6 +699,15 @@ describe('compareSemver', () => {
     assert.equal(compareSemver('v1.4.0', '1.4.0'), 0);
     assert.equal(compareSemver('V1.10.0', '1.2.0'), 1);
     assert.equal(compareSemver('v2.0.0', '1.99.99'), 1);
+  });
+
+  it('distinguishes valid SemVer (including real 0.0.0) from missing or malformed values', () => {
+    for (const version of ['0.0.0', ' v1.2.3 ', 'V1.2.3-alpha.1+build.001', '1.2.3-0']) {
+      assert.equal(isValidVersion(version), true, version);
+    }
+    for (const version of [null, '', 1, '1.0', '1.2.3.4', '01.2.3', '1.2.3-01', '1.2.3-rc..1', '1.2.3+', '1.2.3 garbage']) {
+      assert.equal(isValidVersion(version), false, String(version));
+    }
   });
 });
 
@@ -846,7 +826,10 @@ describe('scanInstalledPlugins', () => {
     for (const pluginId of ['broken-plugin', 'no-manifest']) {
       const entry = byId.get(pluginId);
       assert.equal(entry.validManifest, false, pluginId);
-      assert.equal(entry.version, '0.0.0', pluginId);
+      assert.equal(entry.version, null, pluginId);
+      assert.equal(entry.versionKnown, false, pluginId);
+      assert.equal(entry.permissionsKnown, false, pluginId);
+      assert.equal(entry.capabilities.skillsCount, null, pluginId);
       assert.equal(entry.displayName, pluginId, 'the directory name is the fallback label');
       assert.equal(entry.description, '', pluginId);
       assert.equal(entry.author, '', pluginId);
@@ -855,8 +838,68 @@ describe('scanInstalledPlugins', () => {
     }
 
     const future = byId.get('future-plugin');
-    assert.equal(future.version, '2.0.0');
+    assert.equal(future.version, null);
+    assert.equal(future.displayName, '未来插件');
     assert.equal(future.validManifest, false, 'only schemaVersion 1 counts as valid');
+  });
+
+  it('projects both local manifests and preserves known, malformed and future declarations', async () => {
+    const root = await makeTempDir('minimax-scan-metadata-');
+    const pluginsDir = path.join(root, 'plugins');
+    const dataDir = path.join(root, 'data');
+    const writeManifests = async (pluginId, plugin, miniapp) => {
+      const pluginDir = path.join(pluginsDir, pluginId);
+      await writeJsonFile(path.join(pluginDir, '.minimax-plugin', 'plugin.json'), { name: pluginId, schemaVersion: 1, ...plugin });
+      await writeJsonFile(path.join(pluginDir, 'miniapp', 'miniapp.json'), { schemaVersion: 1, ...miniapp });
+      return pluginDir;
+    };
+    const known = await writeManifests('known', { version: '0.0.0', keywords: ['local'], skills: ['skills/one'] }, {
+      engines: { mcode: '>=3.2.0' }, permissions: { agent: ['run'] },
+    });
+    await stampMarketOwnership(dataDir, known, known, 'known');
+    await writeManifests('empty', { version: 'v1.2.3' }, {});
+    await writeManifests('malformed', { version: '1.2', skills: 'skills/one' }, { permissions: [] });
+    await writeManifests('future_permissions', { version: '1.2.3' }, { permissions: { future: ['approve'] } });
+
+    const installed = new Map(scanInstalledPlugins(pluginsDir, SELF_PLUGIN_ID, dataDir).map(entry => [entry.pluginId, entry]));
+    const entry = installed.get('known');
+    assert.equal(entry.marketManaged, true);
+    assert.equal(entry.version, '0.0.0');
+    assert.equal(entry.versionKnown, true);
+    assert.deepEqual(entry.keywords, ['local']);
+    assert.equal(entry.minHostVersion, '3.2.0');
+    assert.equal(entry.permissionsKnown, true);
+    assert.deepEqual(entry.permissions.map(permission => permission.id), ['agent:run']);
+    assert.equal(entry.capabilities.skillsCount, 1);
+
+    const empty = installed.get('empty');
+    assert.equal(empty.marketManaged, false);
+    assert.equal(empty.version, 'v1.2.3');
+    assert.equal(empty.permissionsKnown, true);
+    assert.deepEqual(empty.permissions, []);
+    assert.equal(empty.capabilities.skillsCount, 0);
+
+    const malformed = installed.get('malformed');
+    assert.equal(malformed.version, null);
+    assert.equal(malformed.permissionsKnown, false);
+    assert.equal(malformed.permissionsValid, false);
+    assert.equal(malformed.capabilities.skillsCount, null);
+
+    const future = installed.get('future_permissions');
+    assert.equal(future.marketManaged, false);
+    assert.equal(future.permissionsKnown, false);
+    assert.equal(future.permissionsValid, true);
+    assert.deepEqual(future.unknownPermissions, ['future:approve']);
+    assert.deepEqual(future.permissionsDeclaration, { permissions: { future: ['approve'] } });
+  });
+
+  it('does not treat an invalid or unexpectedly missing plugin directory as empty', async () => {
+    const root = await makeTempDir('minimax-scan-invalid-');
+    const file = path.join(root, 'plugins');
+    await writeTextFile(file, 'unexpected file');
+    assert.throws(() => scanInstalledPlugins(file), expectAppError({ code: 'PLUGIN_DIRECTORY_UNAVAILABLE', status: 409 }));
+    const expected = path.join(root, 'moved');
+    assert.throws(() => scanInstalledPlugins(expected, SELF_PLUGIN_ID, null, { requireExisting: true }), { code: 'ENOENT' });
   });
 
   it('returns an empty list for a missing plugins directory', async () => {
@@ -972,6 +1015,45 @@ describe('backups', () => {
     );
   });
 
+  it('prunes same-second backups by creation milliseconds, not their random suffix', async () => {
+    const dataDir = await makeTempDir('minimax-backup-prune-');
+    const pluginId = 'weekly-planner';
+    const older = '20240101T000000Z-ffffff';
+    const newer = '20240101T000000Z-000000';
+    for (const [backupId, createdAt] of [
+      [older, '2024-01-01T00:00:00.010Z'],
+      [newer, '2024-01-01T00:00:00.020Z'],
+    ]) {
+      const dir = path.join(dataDir, 'backups', pluginId, backupId);
+      await mkdir(dir, { recursive: true });
+      await writeFile(path.join(dir, 'meta.json'), JSON.stringify({ pluginId, backupId, createdAt }));
+    }
+    await pruneOldBackups(dataDir, pluginId, 1, null);
+    assert.deepEqual((await listBackups(dataDir)).map(record => record.backupId), [newer]);
+  });
+
+  it('preserves pending rescue copies outside the history limit until a mutation commits', async () => {
+    const root = await makeTempDir('minimax-backup-pending-');
+    const pluginsDir = path.join(root, 'plugins');
+    const dataDir = path.join(root, 'data');
+    const pluginId = 'weekly-planner';
+    await makeInstalledPlugin(pluginsDir, pluginId, PLUGIN_FILES);
+    const history = await createBackup(dataDir, pluginsDir, pluginId, { version: '1.0.0' });
+    const rescue = await createBackup(dataDir, pluginsDir, pluginId, {
+      version: '2.0.0', mutationId: 'attempt', deferPruning: true,
+    });
+    const pending = { pluginId, backupId: rescue.backupId, mutationId: 'attempt' };
+
+    await settleMutationBackup(dataDir, { ...pending, mutationId: 'stale-attempt', discard: true });
+    await pruneOldBackups(dataDir, pluginId, 1, rescue.backupId);
+    assert.deepEqual((await listBackups(dataDir)).map(({ version }) => version).sort(), ['1.0.0', '2.0.0']);
+
+    await settleMutationBackup(dataDir, pending);
+    await pruneOldBackups(dataDir, pluginId, 1, rescue.backupId);
+    assert.deepEqual((await listBackups(dataDir)).map(({ backupId }) => backupId), [rescue.backupId]);
+    assert.equal(existsSync(history.path), false);
+  });
+
   it('lists backups newest first and skips directories without metadata', async () => {
     const dataDir = await makeTempDir('minimax-backup-list-');
     const meta = (pluginId, backupId, createdAt) => ({
@@ -1009,6 +1091,82 @@ describe('backups', () => {
 
     const empty = await makeTempDir('minimax-backup-empty-');
     assert.deepEqual(await listBackups(empty), []);
+  });
+
+  it('identifies managed history, protected rescue and legacy backups without modifying them', async () => {
+    const root = await makeTempDir('minimax-backup-ownership-');
+    const pluginsDir = path.join(root, 'plugins');
+    const dataDir = path.join(root, 'data');
+    const pluginId = 'weekly-planner';
+    const targetDir = path.join(pluginsDir, pluginId);
+    const pluginJson = { schemaVersion: 1, name: pluginId, displayName: 'Planner', version: '0.0.0' };
+    await makeInstalledPlugin(pluginsDir, pluginId, { ...PLUGIN_FILES, '.minimax-plugin/plugin.json': JSON.stringify(pluginJson) });
+    const legacy = await createBackup(dataDir, pluginsDir, pluginId, { version: '0.0.0', deferPruning: true });
+    await stampMarketOwnership(dataDir, targetDir, targetDir, pluginId);
+    const history = await createBackup(dataDir, pluginsDir, pluginId, { version: '0.0.0', deferPruning: true });
+    const rescue = await createBackup(dataDir, pluginsDir, pluginId, { version: '0.0.0', mutationId: 'attempt', deferPruning: true });
+    await rm(targetDir, { recursive: true });
+
+    const byId = new Map((await listBackups(dataDir, { pluginsDir })).map(entry => [entry.backupId, entry]));
+    const legacyEntry = byId.get(legacy.backupId);
+    assert.equal(legacyEntry.managed, false);
+    assert.equal(legacyEntry.protected, false);
+    assert.equal(legacyEntry.displayName, 'Planner');
+    assert.equal(legacyEntry.version, '0.0.0');
+    assert.equal(byId.get(history.backupId).managed, true);
+    assert.equal(byId.get(history.backupId).protected, false);
+    assert.equal(byId.get(rescue.backupId).managed, true);
+    assert.equal(byId.get(rescue.backupId).protected, true);
+    assert.ok((await listBackups(dataDir, { pluginsDir: path.join(root, 'other-profile', 'plugins') })).every(entry => !entry.managed));
+
+    await writeTextFile(path.join(history.path, 'payload', 'index.mjs'), 'edited');
+    assert.equal((await inspectBackup(dataDir, pluginsDir, pluginId, history.backupId)).managed, true);
+    assert.equal((await inspectBackup(dataDir, pluginsDir, pluginId, history.backupId, { verifyFiles: true })).managed, false);
+    await settleMutationBackup(dataDir, { pluginId, backupId: rescue.backupId, mutationId: 'attempt' });
+    assert.equal((await inspectBackup(dataDir, pluginsDir, pluginId, rescue.backupId, { verifyFiles: true })).protected, false);
+    assert.ok(existsSync(legacy.path));
+  });
+
+  it('protects a committed backup until its swap record is retired', async () => {
+    const root = await makeTempDir('minimax-backup-cleanup-');
+    const pluginsDir = path.join(root, 'plugins');
+    const dataDir = path.join(root, 'data');
+    const pluginId = 'weekly-planner';
+    const targetDir = path.join(pluginsDir, pluginId);
+    const mutationId = '1234abcd';
+    await makeInstalledPlugin(pluginsDir, pluginId, PLUGIN_FILES);
+    await stampMarketOwnership(dataDir, targetDir, targetDir, pluginId);
+    const history = await createBackup(dataDir, pluginsDir, pluginId, { deferPruning: true });
+    const recent = await createBackup(dataDir, pluginsDir, pluginId, { mutationId, deferPruning: true });
+    await settleMutationBackup(dataDir, { pluginId, backupId: recent.backupId, mutationId });
+    const recordDir = path.join(dataDir, `install-swap-${pluginId}`);
+    await writeJsonFile(path.join(recordDir, 'record.json'), { pluginsDir, suffix: mutationId, backupId: recent.backupId });
+
+    const records = new Map((await listBackups(dataDir, { pluginsDir })).map(entry => [entry.backupId, entry]));
+    assert.equal(records.get(history.backupId).protected, false);
+    assert.equal(records.get(recent.backupId).protected, true);
+    assert.equal((await inspectBackup(dataDir, pluginsDir, pluginId, recent.backupId, { verifyFiles: true })).protected, true);
+
+    await rm(recordDir, { recursive: true });
+    assert.equal((await inspectBackup(dataDir, pluginsDir, pluginId, recent.backupId, { verifyFiles: true })).protected, false);
+  });
+
+  it('uses directory IDs, marks historical placeholder versions unknown and rejects an invalid backup root', async () => {
+    const dataDir = await makeTempDir('minimax-backup-record-');
+    const backupId = '20240101T000000Z-aaaaaa';
+    await writeJsonFile(path.join(dataDir, 'backups', 'stored', backupId, 'meta.json'), {
+      pluginId: 'other', backupId: 'different', version: '0.0.0',
+    });
+    const [record] = await listBackups(dataDir);
+    assert.equal(record.pluginId, 'stored');
+    assert.equal(record.backupId, backupId);
+    assert.equal(record.displayName, 'stored');
+    assert.equal(record.version, null);
+    assert.equal(record.managed, false);
+
+    await rm(path.join(dataDir, 'backups'), { recursive: true });
+    await writeTextFile(path.join(dataDir, 'backups'), 'unexpected file');
+    await assert.rejects(listBackups(dataDir), expectAppError({ code: 'BACKUP_DIRECTORY_UNAVAILABLE', status: 409 }));
   });
 
   it('deletes a single backup and validates both ids', async () => {
@@ -1110,7 +1268,7 @@ describe('fetchText', () => {
 });
 
 describe('package host requirement', () => {
-  it('withholds the Mini App below the verified Windows 11 / MiniMax Code 3.1.26 floor', async () => {
+  it('requires MiniMax Code 3.1.26 or newer for the Mini App', async () => {
     const manifest = JSON.parse(await readFile(new URL('../miniapp/miniapp.json', import.meta.url), 'utf8'));
     const match = /^>=\s*(\d+\.\d+\.\d+)$/u.exec(manifest.engines?.mcode ?? '');
     assert.ok(match, 'engines.mcode must be a >=MAJOR.MINOR.PATCH requirement');

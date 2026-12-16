@@ -1,16 +1,14 @@
 /**
  * Install, update, uninstall and rollback for community MiniApps.
  *
- * Every operation downloads into a staging directory inside the plugins directory, validates the
- * staged package for portable layout and integrity, then swaps it into place. Replacing an
- * existing plugin is always reversible: the previous content is backed up first and the swap is
- * performed with directory renames so a failure can be rolled back in place.
+ * Download into private storage, verify the confirmed package, then stage it on the target
+ * filesystem for activation. A local write lock covers the directory swap and backup settlement.
  */
 
-import { execFile } from 'node:child_process';
-import { cp, lstat, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { ChildProcess, execFile } from 'node:child_process';
+import { cp, lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { promisify } from 'node:util';
 
 import {
@@ -22,12 +20,32 @@ import {
   fetchJson,
 } from './http-utils.mjs';
 import { SELF_PLUGIN_ID, isValidPluginId } from './config.mjs';
-import { BACKUP_ID_RE, createBackup } from './local-plugins.mjs';
+import { createCoordination } from './coordination.mjs';
+import {
+  BACKUP_ID_RE,
+  FINDER_METADATA,
+  OWNERSHIP_MARKER,
+  createBackup,
+  deleteBackup,
+  inspectBackup,
+  isMarketOwned,
+  pruneOldBackups,
+  settleMutationBackup,
+  stampMarketOwnership,
+} from './local-plugins.mjs';
+import { computeMinHostVersion, inspectPermissions } from './plugin-metadata.mjs';
+import { compareSemver, isValidVersion } from './version.mjs';
 
 export const PORTABLE_SEGMENT_RE = /^[A-Za-z0-9._-]+$/u;
 
 export const MIN_SUPPORTED_HOST_VERSION = '3.1.26';
-export const SUPPORTED_HOST_PLATFORM = 'win32';
+const SUPPORTED_HOST_PLATFORMS = Object.freeze(['win32', 'darwin']);
+
+// The active profile determines the directory on both desktop platforms.
+// Keep bootstrap, mutations and crash recovery on the same support policy.
+export function platformSupportsChanges(platform) {
+  return SUPPORTED_HOST_PLATFORMS.includes(platform);
+}
 
 export const WINDOWS_RESERVED_SET = new Set([
   'con',
@@ -79,9 +97,15 @@ const DEFAULT_MAX_BACKUPS_PER_PLUGIN = 5;
 const PLUGIN_MANIFEST_SEGMENTS = ['.minimax-plugin', 'plugin.json'];
 const MINIAPP_MANIFEST_SEGMENTS = ['miniapp', 'miniapp.json'];
 const PACKAGE_MANIFEST_NAME = 'package.json';
-const COPY_SKIPPED_NAMES = new Set(['node_modules', '.git']);
+const COPY_SKIPPED_NAMES = new Set(['node_modules', '.git', FINDER_METADATA]);
+const SWAP_RECORD_RE = /^install-swap-(.+)$/u;
+const STAGE_NAME_RE = /^\.miniapp-market-stage-(?:[A-Za-z0-9]{6}|[a-z0-9._-]+-[a-f0-9]{8})$/u;
 const IN_USE_MESSAGE = 'Plugin files are currently in use; close the MiniApp in MiniMax Code first';
 const BUSY_ERROR_CODES = new Set(['EBUSY', 'EPERM', 'EACCES']);
+const PREVIEW_LIFETIME_MS = 5 * 60_000;
+const INSTALL_INTENTS = new Set(['install', 'update', 'reinstall']);
+// The runtime may recreate its service in the same process after a swap completes.
+const completedSwapRecords = new Map();
 
 const NODE_EXEC_FILE_ASYNC = promisify(execFile);
 
@@ -146,11 +170,37 @@ async function statOrNull(targetPath) {
   }
 }
 
-async function readJsonIfPresent(filePath) {
+async function lstatOrNull(filename) {
+  return lstat(filename, { bigint: true }).catch((error) => {
+    if (error?.code === 'ENOENT') return null;
+    throw error;
+  });
+}
+
+// Use the filesystem identity so a copied ownership marker cannot stand in for the original.
+async function directoryIdentity(directory) {
+  const stats = await lstatOrNull(directory);
+  return stats?.isDirectory() && stats.ino !== 0n
+    ? `${stats.dev}:${stats.ino}`
+    : null;
+}
+
+function processExited(pid) {
+  if (!Number.isInteger(pid) || pid <= 0 || pid > 0x7fffffff || pid === process.pid) return false;
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch (error) {
+    return error?.code === 'ESRCH';
+  }
+}
+
+async function readJsonIfPresent(filePath, { throwReadErrors = false } = {}) {
   let text;
   try {
     text = await readFile(filePath, 'utf8');
-  } catch {
+  } catch (error) {
+    if (throwReadErrors && error?.code !== 'ENOENT') throw error;
     return null;
   }
   try {
@@ -177,15 +227,17 @@ function randomSuffix() {
 function invokeExec(impl, command, args, options) {
   return new Promise((resolve, reject) => {
     let settled = false;
+    let childClosed;
 
     const complete = (error, stdout, stderr) => {
       if (settled) return;
       settled = true;
-      if (error) {
-        reject(error instanceof Error ? error : new Error(String(error)));
-        return;
-      }
-      resolve({ stdout: toOutputText(stdout), stderr: toOutputText(stderr) });
+      // execFile may report cancellation before its subprocess has closed. In particular, a
+      // cancelled Git command must release the shared repository before preparation can finish.
+      void Promise.resolve().then(() => childClosed).then(() => {
+        if (error) reject(error instanceof Error ? error : new Error(String(error)));
+        else resolve({ stdout: toOutputText(stdout), stderr: toOutputText(stderr) });
+      });
     };
 
     let result;
@@ -197,6 +249,9 @@ function invokeExec(impl, command, args, options) {
       complete(error);
       return;
     }
+
+    const child = result instanceof ChildProcess ? result : result?.child;
+    if (child instanceof ChildProcess) childClosed = new Promise((done) => child.once('close', done));
 
     if (result && typeof result.then === 'function') {
       result.then(
@@ -242,14 +297,17 @@ function buildExecOptions(options = {}) {
 /**
  * Reports whether a usable `git` executable is on PATH.
  */
-export async function checkGitAvailable(execFileImpl = execFile) {
+export async function checkGitAvailable(execFileImpl = execFile, { signal } = {}) {
   const impl = typeof execFileImpl === 'function' ? execFileImpl : execFile;
   try {
-    const { stdout } = await invokeExec(impl, 'git', ['--version'], buildExecOptions({ timeout: GIT_CHECK_TIMEOUT_MS }));
+    signal?.throwIfAborted();
+    const { stdout } = await invokeExec(impl, 'git', ['--version'], buildExecOptions({ timeout: GIT_CHECK_TIMEOUT_MS, signal }));
+    signal?.throwIfAborted();
     const version = readTextValue(stdout);
     if (version === null) return { available: false, version: null };
     return { available: true, version };
   } catch {
+    signal?.throwIfAborted();
     return { available: false, version: null };
   }
 }
@@ -315,14 +373,17 @@ function checkPortablePath(relativePath, state) {
   if (segments.length > MAX_PATH_SEGMENTS) {
     throw validationError(`Path has more than ${MAX_PATH_SEGMENTS} segments: ${relativePath}`);
   }
-  for (const segment of segments) checkPortableSegment(segment, relativePath);
-
-  const collidingKey = relativePath.toLowerCase();
-  const existing = state.seen.get(collidingKey);
-  if (typeof existing === 'string' && existing !== relativePath) {
-    throw validationError(`Paths differ only by case: ${existing} and ${relativePath}`);
+  let prefix = '';
+  for (const segment of segments) {
+    checkPortableSegment(segment, relativePath);
+    prefix = prefix ? `${prefix}/${segment}` : segment;
+    const key = prefix.toLowerCase();
+    const existing = state.seen.get(key);
+    if (existing && existing !== prefix) {
+      throw validationError(`Paths differ only by case: ${existing} and ${prefix}`);
+    }
+    state.seen.set(key, prefix);
   }
-  state.seen.set(collidingKey, relativePath);
 }
 
 async function walkStagedDirectory(rootDir, relativeDir, state) {
@@ -405,8 +466,8 @@ export async function validateStagedPackage(stageDir, expectedPluginId) {
   if (!isPlainObject(packageJson.mcode) || packageJson.mcode.schemaVersion !== 2) {
     throw validationError('package.json mcode.schemaVersion must be 2');
   }
-  if (typeof packageJson.mcode.miniApp !== 'string' || packageJson.mcode.miniApp.length === 0) {
-    throw validationError('package.json mcode.miniApp must be a non-empty string');
+  if (packageJson.mcode.miniApp !== './miniapp/miniapp.json') {
+    throw validationError('package.json mcode.miniApp must reference ./miniapp/miniapp.json');
   }
 
   const miniappJson = await readStagedJson(
@@ -431,6 +492,29 @@ export async function validateStagedPackage(stageDir, expectedPluginId) {
 /* ------------------------------------------------------------------------------------------- */
 /* Installer                                                                                    */
 /* ------------------------------------------------------------------------------------------- */
+
+// Bind the actual package bytes to the preview, including each relative pathname.
+async function stagedDigest(root) {
+  const hash = createHash('sha256');
+  async function visit(directory, prefix = '') {
+    for (const name of (await readdir(directory)).sort()) {
+      const filename = path.join(directory, name);
+      const relative = `${prefix}${name}`;
+      const entry = await lstat(filename);
+      if (entry.isDirectory()) {
+        hash.update(JSON.stringify(['directory', relative]));
+        await visit(filename, relative + '/');
+      } else if (entry.isFile()) {
+        hash.update(JSON.stringify(['file', relative]));
+        hash.update(createHash('sha256').update(await readFile(filename)).digest());
+      } else {
+        throw validationError('Staged package contains a non-regular file');
+      }
+    }
+  }
+  await visit(root);
+  return hash.digest('hex');
+}
 
 function normalizeDownloadMethod(value) {
   const text = readTextValue(value);
@@ -473,6 +557,7 @@ function isInsideDirectory(parentDir, candidatePath) {
 }
 
 function toSwapError(error, fallbackMessage) {
+  if (error instanceof AppError) return error;
   if (BUSY_ERROR_CODES.has(errorCode(error))) {
     return new AppError('PLUGIN_IN_USE', IN_USE_MESSAGE, { status: 409 });
   }
@@ -536,6 +621,7 @@ export function createInstaller({
   execFileImpl = execFile,
   fetchImpl = globalThis.fetch,
   platform = process.platform,
+  coordination = createCoordination({ dataDir }),
 } = {}) {
   if (typeof dataDir !== 'string' || dataDir.length === 0) {
     throw new AppError('INVALID_ARGUMENTS', 'dataDir is required', { status: 400 });
@@ -543,7 +629,8 @@ export function createInstaller({
 
   const runExecImpl = toExecImplementation(execFileImpl);
   const effectiveFetch = typeof fetchImpl === 'function' ? fetchImpl : null;
-  let activeMutation = null;
+  const lifetime = new AbortController();
+  let pendingPreview = null;
 
   const logWarn = (message, detail) => {
     if (logger && typeof logger.warn === 'function') logger.warn(message, detail);
@@ -574,8 +661,10 @@ export function createInstaller({
   async function safeRemove(dirPath) {
     try {
       await removeDirWithRetry(dirPath);
+      return true;
     } catch (error) {
       logWarn('Could not remove a temporary directory', { dirPath, reason: errorMessage(error) });
+      return false;
     }
   }
 
@@ -597,22 +686,15 @@ export function createInstaller({
     return {};
   }
 
-  async function resolvePluginsDir(settings) {
-    if (configStore && typeof configStore.getEffectivePluginsDir === 'function') {
-      try {
-        const resolved = await configStore.getEffectivePluginsDir();
-        const resolvedPath = readTextValue(
-          typeof resolved === 'string' ? resolved : resolved?.path,
-        );
-        if (resolvedPath !== null) return path.resolve(resolvedPath);
-      } catch (error) {
-        logWarn('Could not resolve the plugins directory from settings', { reason: errorMessage(error) });
-      }
+  async function resolvePluginsDir() {
+    const resolved = await configStore?.getEffectivePluginsDir?.();
+    const resolvedPath = readTextValue(resolved?.path);
+    if (resolvedPath === null || !path.isAbsolute(resolvedPath)) {
+      throw new AppError('HOST_PLUGIN_DIR_UNAVAILABLE', 'The host plugins directory is unavailable', {
+        status: 409,
+      });
     }
-
-    const custom = readTextValue(settings.customPluginsDir);
-    if (custom !== null) return path.resolve(custom);
-    return path.join(dataDir, 'plugins');
+    return path.resolve(resolvedPath);
   }
 
   async function recordPendingAction(action) {
@@ -637,11 +719,11 @@ export function createInstaller({
     return [action];
   }
 
-  async function findCatalogEntry(pluginId, signal) {
+  async function findCatalogEntry(pluginId, sourceRevision, signal) {
     if (!catalogService || typeof catalogService.getCatalog !== 'function') {
       throw new AppError('CATALOG_UNAVAILABLE', 'Catalog service is not available', { status: 503 });
     }
-    const catalog = await catalogService.getCatalog({ refresh: false, signal });
+    const catalog = await catalogService.getCatalog({ refresh: false, sourceRevision, signal });
     const entries = toCatalogEntries(catalog);
     const entry = entries.find(
       (item) => isPlainObject(item)
@@ -704,11 +786,15 @@ export function createInstaller({
       'User-Agent': USER_AGENT,
       Accept: 'application/vnd.github+json',
     };
-    if (typeof githubToken === 'string' && githubToken.length > 0) {
+    if (new URL(apiBaseUrl).origin === 'https://api.github.com' && githubToken) {
       headers.Authorization = `Bearer ${githubToken}`;
     }
 
-    const treeUrl = `${trimTrailingSlashes(apiBaseUrl)}/repos/${REPOSITORY_SLUG}/git/trees/${REPOSITORY_BRANCH}?recursive=1`;
+    const apiRepo = `${trimTrailingSlashes(apiBaseUrl)}/repos/${REPOSITORY_SLUG}`;
+    const commit = await requestTree(`${apiRepo}/commits/${REPOSITORY_BRANCH}`, headers, signal);
+    const sourceCommit = commit?.sha;
+    if (!/^[0-9a-f]{40}$/u.test(sourceCommit ?? '')) throw new AppError('DOWNLOAD_FAILED', 'Missing immutable commit SHA', { status: 502 });
+    const treeUrl = `${apiRepo}/git/trees/${sourceCommit}?recursive=1`;
     const tree = await requestTree(treeUrl, headers, signal);
 
     if (tree?.truncated === true) {
@@ -717,6 +803,7 @@ export function createInstaller({
 
     const prefix = `${trimTrailingSlashes(repoPath)}/`;
     const blobs = [];
+    const sourcePaths = { seen: new Map() };
     const treeEntries = Array.isArray(tree?.tree) ? tree.tree : [];
     for (const item of treeEntries) {
       if (!isPlainObject(item)) continue;
@@ -732,6 +819,9 @@ export function createInstaller({
         logWarn('Skipping a path outside the staging directory', { repositoryPath: item.path });
         continue;
       }
+      // On case-insensitive volumes two remote names may already have collapsed
+      // by the time the staged directory is walked. Check the original names.
+      checkPortablePath(relativePath, sourcePaths);
       blobs.push({ repositoryPath: item.path, relativePath });
     }
 
@@ -740,7 +830,7 @@ export function createInstaller({
     }
 
     await mkdir(stageDir, { recursive: true });
-    const rawPrefix = `${trimTrailingSlashes(rawBaseUrl)}/${REPOSITORY_SLUG}/${REPOSITORY_BRANCH}`;
+    const rawPrefix = `${trimTrailingSlashes(rawBaseUrl)}/${REPOSITORY_SLUG}/${sourceCommit}`;
     const blobOptions = withFetch({
       headers: { 'User-Agent': USER_AGENT },
       signal,
@@ -786,13 +876,17 @@ export function createInstaller({
     const workerCount = Math.max(1, Math.min(DOWNLOAD_CONCURRENCY, blobs.length));
     const workers = Array.from({ length: workerCount }, async () => {
       for (;;) {
+        signal?.throwIfAborted();
         const index = cursor;
         cursor += 1;
         if (index >= blobs.length) return;
         await downloadOne(blobs[index]);
       }
     });
-    await Promise.all(workers);
+    const results = await Promise.allSettled(workers);
+    const failed = results.find(result => result.status === 'rejected');
+    if (failed) throw failed.reason;
+    return sourceCommit;
   }
 
   async function downloadViaGit({ repoPath, gitCloneUrl, stageDir, signal }, allowRetry = true) {
@@ -841,17 +935,38 @@ export function createInstaller({
       logWarn('Initial git fetch failed; using the cloned branch head', { reason: errorMessage(error) });
     }
 
+    const ref = fetchHeadAvailable ? 'FETCH_HEAD' : 'HEAD';
+    let listing;
+    try {
+      listing = await runExec(
+        'git',
+        ['-C', repoCacheDir, 'ls-tree', '-rz', '--name-only', ref, '--', `${repoPath}/`],
+        { signal },
+      );
+    } catch (error) {
+      return retryFreshClone(toDownloadError(error, 'git ls-tree failed'));
+    }
+    const sourcePaths = { seen: new Map() };
+    for (const file of listing.stdout.split('\0')) {
+      if (!file.startsWith(`${repoPath}/`)) continue;
+      const relative = file.slice(repoPath.length + 1);
+      if (isSafeRepositoryRelativePath(relative)) checkPortablePath(relative, sourcePaths);
+    }
+
     try {
       await runExec('git', ['-C', repoCacheDir, 'sparse-checkout', 'set', '--cone', repoPath], { signal });
       await runExec(
         'git',
-        ['-C', repoCacheDir, 'checkout', '-f', fetchHeadAvailable ? 'FETCH_HEAD' : 'HEAD'],
+        ['-C', repoCacheDir, 'checkout', '-f', '--detach', ref],
         { signal },
       );
     } catch (error) {
       return retryFreshClone(toDownloadError(error, 'git checkout failed'));
     }
 
+    const resolved = await runExec('git', ['-C', repoCacheDir, 'rev-parse', 'HEAD'], { signal });
+    const sourceCommit = String(resolved?.stdout ?? '').trim();
+    if (!/^[0-9a-f]{40}$/u.test(sourceCommit)) throw new AppError('DOWNLOAD_FAILED', 'Missing immutable commit SHA', { status: 502 });
     const sourceDir = path.join(repoCacheDir, ...repoPath.split('/'));
     const sourceStats = await statOrNull(sourceDir);
     if (sourceStats === null || !sourceStats.isDirectory()) {
@@ -863,37 +978,307 @@ export function createInstaller({
       dereference: false,
       filter: (source) => !COPY_SKIPPED_NAMES.has(path.basename(source)),
     });
+    return sourceCommit;
   }
 
   function assertSupportedMutationHost() {
-    if (platform === SUPPORTED_HOST_PLATFORM) return;
+    if (platformSupportsChanges(platform)) return;
     throw new AppError(
       'HOST_UNSUPPORTED',
-      `Plugin changes are only verified on Windows with MiniMax Code ${MIN_SUPPORTED_HOST_VERSION} or newer`,
+      `Plugin changes require MiniMax Code ${MIN_SUPPORTED_HOST_VERSION} or newer on Windows or macOS`,
       {
         status: 403,
         detail: {
           platform,
-          supportedPlatform: SUPPORTED_HOST_PLATFORM,
+          supportedPlatforms: SUPPORTED_HOST_PLATFORMS,
           minHostVersion: MIN_SUPPORTED_HOST_VERSION,
         },
       },
     );
   }
 
-  async function runMutation(name, task) {
-    if (activeMutation !== null) {
-      throw new AppError('MUTATION_BUSY', 'Another install/uninstall/rollback operation is in progress', { status: 409 });
+  function assertTargetRevision(pluginsDir, pluginId, expected, epoch) {
+    const actual = coordination.targetRevision(pluginsDir, pluginId);
+    if ((expected !== undefined && actual !== expected)
+      || (epoch !== undefined && coordination.targetEpoch(pluginsDir, pluginId) !== epoch)) {
+      throw new AppError('TARGET_CHANGED', 'The installed MiniApp changed; refresh and confirm again', { status: 409 });
     }
-    activeMutation = name;
-    try {
-      return await task();
-    } finally {
-      activeMutation = null;
+    return actual;
+  }
+
+  async function inspectInstallTarget(pluginsDir, pluginId, expected, epoch) {
+    const revision = assertTargetRevision(pluginsDir, pluginId, expected, epoch);
+    if (revision === 'absent') return { revision, installedVersion: null };
+    const targetDir = path.join(pluginsDir, pluginId);
+    requireOwnership(targetDir, pluginId);
+    const installed = await readJsonIfPresent(path.join(targetDir, ...PLUGIN_MANIFEST_SEGMENTS));
+    if (!isValidVersion(installed?.version)) {
+      throw new AppError('TARGET_CHANGED', 'The installed version could not be verified', { status: 409 });
+    }
+    assertTargetRevision(pluginsDir, pluginId, revision);
+    return { revision, installedVersion: installed.version };
+  }
+
+  function checkInstallIntent(requested, installed, staged) {
+    const order = installed === null || staged === undefined ? 0 : compareSemver(staged, installed);
+    const actual = installed === null ? 'install' : order > 0 ? 'update' : 'reinstall';
+    const wrongTarget = requested !== undefined && (requested === 'install') !== (installed === null);
+    const wrongVersion = requested !== undefined && staged !== undefined && requested !== actual;
+    if (wrongTarget || wrongVersion || order < 0) {
+      throw new AppError('INTENT_CHANGED', 'The package or installed version changed; refresh available actions', { status: 409 });
+    }
+    return actual;
+  }
+
+  function assertPreparationActive(signal) {
+    if (signal.aborted) {
+      throw new AppError('REQUEST_CANCELLED', 'The install preview was cancelled', { status: 503 });
     }
   }
 
-  async function installPlugin({ pluginId, signal } = {}) {
+  function takePreview() {
+    const preview = pendingPreview;
+    pendingPreview = null;
+    if (preview) clearTimeout(preview.timer);
+    return preview;
+  }
+
+  function requireOwnership(targetDir, pluginId, sourceDir = targetDir) {
+    if (!isMarketOwned(dataDir, sourceDir, targetDir, pluginId)) {
+      throw new AppError('PLUGIN_NOT_MARKET_MANAGED', 'This MiniApp is not managed by this market', { status: 403 });
+    }
+  }
+
+  async function pruneAfterMutation(pluginId, settings, backupId, targetDir) {
+    try {
+      await pruneOldBackups(dataDir, pluginId, normalizeMaxBackups(settings.maxBackupsPerPlugin), backupId, targetDir);
+    } catch (error) {
+      logWarn('Could not prune backups after mutation', { pluginId, reason: errorMessage(error) });
+    }
+  }
+
+  function swapRecordPath(pluginId) {
+    return path.resolve(dataDir, `install-swap-${pluginId}`);
+  }
+
+  async function retireSwapRecord(pluginId) {
+    const recordPath = swapRecordPath(pluginId);
+    if (await safeRemove(recordPath)) completedSwapRecords.delete(recordPath);
+  }
+
+  async function resolveInterruptedSwap(pluginsDir, pluginId) {
+    if (await lstatOrNull(swapRecordPath(pluginId))) await recoverSwap(pluginsDir, pluginId);
+    if (await lstatOrNull(swapRecordPath(pluginId))) {
+      throw new AppError('MUTATION_BUSY', 'An earlier change to this MiniApp still needs recovery', { status: 409 });
+    }
+  }
+
+  async function finishMutationBackup(pluginsDir, pluginId, backupId, mutationId, discard) {
+    try {
+      if (!discard) {
+        const backup = await inspectBackup(dataDir, pluginsDir, pluginId, backupId, { selfPluginId, verifyFiles: true });
+        if (!backup?.managed) {
+          logWarn('Could not verify the backup after changing the plugin', { pluginId, backupId });
+          return false;
+        }
+      }
+      return await settleMutationBackup(dataDir, { pluginId, backupId, mutationId, discard });
+    } catch (error) {
+      logWarn('Could not finalize the mutation backup', { pluginId, backupId, discard, reason: errorMessage(error) });
+      return false;
+    }
+  }
+
+  async function matchesOwnedDirectory(directory, identity, targetDir, pluginId) {
+    return typeof identity === 'string' && await directoryIdentity(directory) === identity
+      && isMarketOwned(dataDir, directory, targetDir, pluginId);
+  }
+
+  async function restorePreviousDirectory(oldDir, targetDir, previous, pluginId) {
+    if (!await matchesOwnedDirectory(oldDir, previous, targetDir, pluginId) || await lstatOrNull(targetDir)) {
+      return false;
+    }
+    await rename(oldDir, targetDir);
+    return true;
+  }
+
+  async function replaceInstalledPlugin({ pluginsDir, pluginId, stageDir, reason, version, targetRevision, activationMessage }) {
+    const targetDir = path.join(pluginsDir, pluginId);
+    assertTargetRevision(pluginsDir, pluginId, targetRevision);
+    const previous = await directoryIdentity(targetDir);
+    const stage = stageDir ? { name: path.basename(stageDir), identity: await directoryIdentity(stageDir) } : null;
+    const suffix = randomSuffix();
+    const oldDir = path.join(pluginsDir, `.miniapp-market-old-${pluginId}-${suffix}`);
+    const recordPath = swapRecordPath(pluginId);
+    let createdRecord = false;
+    try {
+      const backup = await createBackup(dataDir, pluginsDir, pluginId, {
+        reason,
+        version: version ?? '0.0.0',
+        deferPruning: true,
+        mutationId: suffix,
+        async beforeCopy(backupId) {
+          // Publish a complete record under a fixed, exclusive name before the first rename.
+          const temporaryRecordDir = await mkdtemp(path.join(dataDir, '.install-swap-'));
+          try {
+            const record = { pid: process.pid, pluginsDir, previous, stage, suffix, backupId };
+            await writeFile(path.join(temporaryRecordDir, 'record.json'), JSON.stringify(record), {
+              mode: 0o600,
+              flush: true,
+            });
+            try {
+              await rename(temporaryRecordDir, recordPath);
+              createdRecord = true;
+            } catch (error) {
+              if (!await lstatOrNull(recordPath)) throw error;
+              throw new AppError('MUTATION_BUSY', 'Restart the market before changing this MiniApp again', { status: 409 });
+            }
+          } finally {
+            if (!createdRecord) await safeRemove(temporaryRecordDir);
+          }
+        },
+      });
+
+      try {
+        if ((previous !== null && await directoryIdentity(targetDir) !== previous) || await lstatOrNull(oldDir)) {
+          throw new Error('Plugin directory changed while the backup was being prepared');
+        }
+        requireOwnership(targetDir, pluginId);
+        requireOwnership(targetDir, pluginId, path.join(backup.path, 'payload'));
+        assertTargetRevision(pluginsDir, pluginId, targetRevision);
+        await rename(targetDir, oldDir);
+        coordination.changed(pluginsDir, pluginId);
+      } catch (error) {
+        if (await matchesOwnedDirectory(targetDir, previous, targetDir, pluginId).catch(() => false)) {
+          if (await finishMutationBackup(pluginsDir, pluginId, backup.backupId, suffix, true)) await retireSwapRecord(pluginId);
+        }
+        throw toSwapError(error, stageDir ? 'Could not move the installed plugin aside' : 'Could not remove the installed plugin');
+      }
+
+      if (stageDir) {
+        try {
+          if (stage.identity !== null && await directoryIdentity(stageDir) !== stage.identity) {
+            throw new Error('The staged plugin directory changed during replacement');
+          }
+          requireOwnership(targetDir, pluginId, stageDir);
+          if (await lstatOrNull(targetDir)) throw new Error('A new plugin directory occupies the install location');
+          await rename(stageDir, targetDir);
+        } catch (error) {
+          try {
+            if (!await restorePreviousDirectory(oldDir, targetDir, previous, pluginId)) {
+              throw new Error('Previous directory changed or the install location is occupied');
+            }
+            if (await finishMutationBackup(pluginsDir, pluginId, backup.backupId, suffix, true)) await retireSwapRecord(pluginId);
+          } catch (restoreError) {
+            logWarn('Could not restore the previous plugin directory', {
+              pluginId,
+              backupId: backup.backupId,
+              reason: errorMessage(restoreError),
+            });
+            const failure = toSwapError(error, activationMessage);
+            throw new AppError(failure.code, failure.message, {
+              status: failure.status,
+              detail: { pluginId, backupId: backup.backupId },
+            });
+          }
+          throw toSwapError(error, activationMessage);
+        }
+      }
+
+      if (await finishMutationBackup(pluginsDir, pluginId, backup.backupId, suffix, false)
+        && await matchesOwnedDirectory(oldDir, previous, targetDir, pluginId)
+        && await safeRemove(oldDir)) await retireSwapRecord(pluginId);
+      return backup;
+    } finally {
+      // A same-process retry may touch a record only after its creator has finished the swap.
+      if (createdRecord && await lstatOrNull(recordPath)) completedSwapRecords.set(recordPath, suffix);
+    }
+  }
+
+  async function recoverSwap(pluginsDir, pluginId, { allowRestore = false } = {}) {
+    const recordPath = swapRecordPath(pluginId);
+    const record = await readJsonIfPresent(path.join(recordPath, 'record.json'));
+    if (record === null) {
+      // An empty directory can be left by record cleanup. Never remove unrecognized contents.
+      if (await rmdir(recordPath).then(() => true, () => false)) completedSwapRecords.delete(recordPath);
+      return;
+    }
+    if (completedSwapRecords.get(recordPath) !== record.suffix && !processExited(record.pid)) return;
+    if (record.pluginsDir !== pluginsDir
+      || typeof record.suffix !== 'string' || !/^[a-f0-9]{8}$/u.test(record.suffix)
+      || typeof record.backupId !== 'string' || !BACKUP_ID_RE.test(record.backupId)) return;
+
+    const targetDir = path.join(pluginsDir, pluginId);
+    const stageDir = typeof record.stage?.name === 'string' && STAGE_NAME_RE.test(record.stage.name)
+      ? path.join(pluginsDir, record.stage.name)
+      : null;
+    const stageIsIntact = stageDir !== null
+      && await matchesOwnedDirectory(stageDir, record.stage.identity, targetDir, pluginId);
+    const oldDir = path.join(pluginsDir, `.miniapp-market-old-${pluginId}-${record.suffix}`);
+    const backupDir = path.join(dataDir, 'backups', pluginId, record.backupId);
+    let previousIsLive = await matchesOwnedDirectory(targetDir, record.previous, targetDir, pluginId);
+    if (!previousIsLive && stageIsIntact && !await lstatOrNull(targetDir)) {
+      if (!allowRestore) return;
+      previousIsLive = await restorePreviousDirectory(oldDir, targetDir, record.previous, pluginId);
+      if (previousIsLive) {
+        coordination.changed(pluginsDir, pluginId);
+        logInfo('Recovered the previous plugin after an interrupted replacement', { pluginId });
+      }
+    }
+
+    if (previousIsLive) {
+      // A crash before backup metadata is published may leave a reserved directory or partial
+      // copy. The original is live, so retire the swap without deleting unattributed data.
+      const metaPath = path.join(backupDir, 'meta.json');
+      if ((await lstatOrNull(backupDir))?.isDirectory() && (await lstatOrNull(metaPath))?.isFile()) {
+        const meta = await readJsonIfPresent(metaPath, { throwReadErrors: true });
+        if (meta?.mutationId === record.suffix && meta.mutationCommitted !== true) {
+          const backup = await inspectBackup(dataDir, pluginsDir, pluginId, record.backupId, { selfPluginId, verifyFiles: true });
+          if (backup?.managed && !await finishMutationBackup(pluginsDir, pluginId, record.backupId, record.suffix, true)) return;
+        }
+      }
+      if (stageIsIntact && !await safeRemove(stageDir)) return;
+    } else {
+      const oldIsIntact = await matchesOwnedDirectory(oldDir, record.previous, targetDir, pluginId);
+      const activationFinished = await matchesOwnedDirectory(targetDir, record.stage?.identity, targetDir, pluginId);
+      const uninstallFinished = record.stage === null && !await lstatOrNull(targetDir) && oldIsIntact;
+      if (activationFinished || uninstallFinished) {
+        if (!await finishMutationBackup(pluginsDir, pluginId, record.backupId, record.suffix, false)) return;
+        if (oldIsIntact && !await safeRemove(oldDir)) return;
+      } else {
+        // A directory conflict or edited payload cannot prove the outcome. The backup stays protected.
+        logWarn('Interrupted plugin replacement requires manual recovery', { pluginId, backupId: record.backupId });
+      }
+    }
+    await retireSwapRecord(pluginId);
+  }
+
+  async function recoverInterruptedSwaps() {
+    if (!platformSupportsChanges(platform)) return;
+    await coordination.write(async () => {
+      try {
+        const entries = await readdir(dataDir, { withFileTypes: true });
+        const pending = entries.filter((entry) => entry.isDirectory() && SWAP_RECORD_RE.test(entry.name));
+        if (pending.length === 0) return;
+        const pluginsDir = await resolvePluginsDir();
+        for (const { name } of pending) {
+          const pluginId = SWAP_RECORD_RE.exec(name)[1];
+          if (!isValidPluginId(pluginId) || pluginId === selfPluginId) continue;
+          try {
+            await recoverSwap(pluginsDir, pluginId, { allowRestore: true });
+          } catch (error) {
+            logWarn('Could not recover an interrupted plugin replacement', { pluginId, reason: errorMessage(error) });
+          }
+        }
+      } catch (error) {
+        if (error?.code !== 'ENOENT') {
+          logWarn('Could not inspect interrupted plugin replacements', { reason: errorMessage(error) });
+        }
+      }
+    });
+  }
+
+  async function previewInstall({ pluginId, targetRevision, sourceRevision, intent, signal } = {}) {
     if (!isValidPluginId(pluginId)) {
       throw new AppError('INVALID_ARGUMENTS', `Invalid plugin id: ${String(pluginId)}`, { status: 400 });
     }
@@ -903,15 +1288,39 @@ export function createInstaller({
 
     assertSupportedMutationHost();
 
-    return runMutation('install', async () => {
-      const settings = await loadSettings();
-      const pluginsDir = await resolvePluginsDir(settings);
-      const entry = await findCatalogEntry(pluginId, signal);
+    const hasConfirmationContext = targetRevision !== undefined || sourceRevision !== undefined || intent !== undefined;
+    if (hasConfirmationContext && (
+      typeof targetRevision !== 'string' || typeof sourceRevision !== 'string' || !INSTALL_INTENTS.has(intent)
+    )) {
+      throw new AppError('INVALID_ARGUMENTS', 'Target revision, source revision and install intent are required', { status: 400 });
+    }
+
+    const preparationSignal = signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal;
+    return coordination.prepare(async () => {
+      assertPreparationActive(preparationSignal);
+      const baseline = await coordination.read(async () => {
+        const revision = sourceRevision ?? coordination.sourceRevision();
+        coordination.assertSource(revision);
+        const pluginsDir = await resolvePluginsDir();
+        const target = await inspectInstallTarget(pluginsDir, pluginId, targetRevision);
+        checkInstallIntent(intent, target.installedVersion);
+        const settings = await loadSettings();
+        return {
+          pluginsDir, settings, sourceRevision: revision, ...target,
+          epoch: coordination.targetEpoch(pluginsDir, pluginId),
+        };
+      });
+      const previous = takePreview();
+      if (previous) await safeRemove(previous.stageDir);
+      assertPreparationActive(preparationSignal);
+      const entry = await findCatalogEntry(pluginId, baseline.sourceRevision, preparationSignal);
+      assertPreparationActive(preparationSignal);
       const repoPath = resolveRepoPath(entry, pluginId);
+      const { settings } = baseline;
 
-      await mkdir(pluginsDir, { recursive: true });
-      const stageDir = path.join(pluginsDir, `.miniapp-market-stage-${pluginId}-${randomSuffix()}`);
-
+      await mkdir(dataDir, { recursive: true });
+      const stageDir = await mkdtemp(path.join(dataDir, `install-preview-${process.pid}-`));
+      let keepStage = false;
       try {
         const gitCloneUrl = pickText(settings.gitCloneUrl, DEFAULT_GIT_CLONE_URL);
         const apiBaseUrl = pickText(settings.apiBaseUrl, DEFAULT_API_BASE);
@@ -920,14 +1329,16 @@ export function createInstaller({
         const downloadMethod = normalizeDownloadMethod(settings.downloadMethod);
 
         let usedMethod = null;
+        let sourceCommit;
 
         if (downloadMethod === 'git' || downloadMethod === 'auto') {
-          const git = await checkGitAvailable(runExecImpl);
+          const git = await checkGitAvailable(runExecImpl, { signal: preparationSignal });
           if (git.available) {
             try {
-              await downloadViaGit({ repoPath, gitCloneUrl, stageDir, signal });
+              sourceCommit = await downloadViaGit({ repoPath, gitCloneUrl, stageDir, signal: preparationSignal });
               usedMethod = 'git';
             } catch (error) {
+              assertPreparationActive(preparationSignal);
               if (downloadMethod === 'git') throw error;
               logWarn('Git download failed; falling back to the GitHub API', {
                 pluginId,
@@ -945,57 +1356,152 @@ export function createInstaller({
         }
 
         if (usedMethod === null) {
-          await downloadViaApi({ repoPath, apiBaseUrl, rawBaseUrl, githubToken, stageDir, signal });
+          sourceCommit = await downloadViaApi({ repoPath, apiBaseUrl, rawBaseUrl, githubToken, stageDir, signal: preparationSignal });
           usedMethod = 'api';
         }
 
+        assertPreparationActive(preparationSignal);
         const validated = await validateStagedPackage(stageDir, pluginId);
-        const targetDir = path.join(pluginsDir, pluginId);
-        const targetStats = await statOrNull(targetDir);
-        const isUpdate = targetStats !== null && targetStats.isDirectory();
-        const previousVersion = isUpdate ? await readExistingVersion(targetDir) : null;
-        let backupId = null;
+        const { version } = validated.pluginJson;
+        if (!isValidVersion(version)) throw validationError('The staged package version is not valid SemVer');
+        const permissions = inspectPermissions(validated.miniappJson);
+        if (!permissions.permissionsValid) throw validationError('The staged package permissions declaration is malformed');
+        const digest = await stagedDigest(stageDir);
+        return await coordination.read(async () => {
+          coordination.assertSource(baseline.sourceRevision);
+          if (await resolvePluginsDir() !== baseline.pluginsDir) {
+            throw new AppError('TARGET_CHANGED', 'The install location changed; preview this package again', { status: 409 });
+          }
+          const target = await inspectInstallTarget(baseline.pluginsDir, pluginId, baseline.revision, baseline.epoch);
+          const actualIntent = checkInstallIntent(intent, target.installedVersion, version);
+          assertPreparationActive(preparationSignal);
+          const previewToken = randomBytes(32).toString('hex');
+          const expires = Date.now() + PREVIEW_LIFETIME_MS;
+          const timer = setTimeout(() => {
+            if (pendingPreview?.previewToken !== previewToken) return;
+            void safeRemove(takePreview().stageDir);
+          }, PREVIEW_LIFETIME_MS);
+          timer.unref?.();
+          pendingPreview = {
+            previewToken, pluginId, stageDir, usedMethod, digest, expires, timer,
+            pluginsDir: baseline.pluginsDir,
+            sourceRevision: baseline.sourceRevision,
+            targetRevision: baseline.revision,
+            targetEpoch: baseline.epoch,
+            intent: actualIntent,
+          };
+          keepStage = true;
+          return {
+            previewToken, pluginId, version, ...permissions, sourceCommit,
+            minHostVersion: computeMinHostVersion(validated.miniappJson, validated.pluginJson),
+            installedVersion: target.installedVersion, intent: actualIntent,
+          };
+        });
+      } catch (error) {
+        assertPreparationActive(preparationSignal);
+        throw error;
+      } finally {
+        if (!keepStage) await safeRemove(stageDir);
+      }
+    });
+  }
 
-        if (isUpdate) {
-          const backup = await createBackup(dataDir, pluginsDir, pluginId, {
-            reason: 'update',
-            version: previousVersion ?? '0.0.0',
-            maxBackupsPerPlugin: normalizeMaxBackups(settings.maxBackupsPerPlugin),
+  async function dispose() {
+    lifetime.abort();
+    const preview = takePreview();
+    if (preview) await safeRemove(preview.stageDir);
+  }
+
+  async function cleanAbandonedPreviews() {
+    try {
+      const entries = await readdir(dataDir, { withFileTypes: true });
+      await Promise.all(entries.map(async (entry) => {
+        const match = /^install-preview-([1-9][0-9]{0,9})-[A-Za-z0-9]{6}$/u.exec(entry.name);
+        if (!entry.isDirectory() || !match) return;
+        const pid = Number(match[1]);
+        if (pid > 0x7fffffff || pid === process.pid) return;
+        try {
+          process.kill(pid, 0);
+          return;
+        } catch (error) {
+          // Permission errors or an unknown process state are not proof of exit.
+          if (error?.code !== 'ESRCH') return;
+        }
+        await safeRemove(path.join(dataDir, entry.name));
+      }));
+    } catch (error) {
+      if (error?.code !== 'ENOENT') {
+        logWarn('Could not clean abandoned install previews', { reason: errorMessage(error) });
+      }
+    }
+  }
+
+  async function installPlugin({ pluginId, previewToken } = {}) {
+    if (pluginId === selfPluginId) {
+      throw new AppError('SELF_PROTECTED', 'Cannot overwrite miniapp-market itself', { status: 403 });
+    }
+    assertSupportedMutationHost();
+    return coordination.write(async () => {
+      const pending = pendingPreview;
+      if (!pending || pending.pluginId !== pluginId || pending.previewToken !== previewToken || Date.now() >= pending.expires) {
+        throw new AppError('CONFIRMATION_REQUIRED', 'Preview expired or does not match this package', { status: 409 });
+      }
+      const preview = takePreview();
+      const { stageDir: previewDir, pluginsDir, usedMethod, digest } = preview;
+      let stageDir = null;
+      try {
+        coordination.assertSource(preview.sourceRevision);
+        if (await resolvePluginsDir() !== pluginsDir) {
+          throw new AppError('TARGET_CHANGED', 'The install location changed; preview this package again', { status: 409 });
+        }
+        assertTargetRevision(pluginsDir, pluginId, preview.targetRevision, preview.targetEpoch);
+        await resolveInterruptedSwap(pluginsDir, pluginId);
+        const settings = await loadSettings();
+        await validateStagedPackage(previewDir, pluginId);
+        if (await stagedDigest(previewDir) !== digest) {
+          throw new AppError('CONFIRMATION_REQUIRED', 'Staged package changed; preview it again', { status: 409 });
+        }
+
+        const targetDir = path.join(pluginsDir, pluginId);
+        await mkdir(pluginsDir, { recursive: true });
+        stageDir = await mkdtemp(path.join(pluginsDir, '.miniapp-market-stage-'));
+        await cp(previewDir, stageDir, { recursive: true, dereference: false });
+        const validated = await validateStagedPackage(stageDir, pluginId);
+        if (await stagedDigest(stageDir) !== digest) {
+          throw new AppError('CONFIRMATION_REQUIRED', 'Staged package changed; preview it again', { status: 409 });
+        }
+        if ((await readdir(stageDir)).some((name) => name.toLowerCase() === OWNERSHIP_MARKER)) {
+          throw validationError('Package contains the reserved market metadata filename');
+        }
+
+        await stampMarketOwnership(dataDir, stageDir, targetDir, pluginId);
+        const target = await inspectInstallTarget(pluginsDir, pluginId, preview.targetRevision, preview.targetEpoch);
+        const { version } = validated.pluginJson;
+        const intent = checkInstallIntent(preview.intent, target.installedVersion, version);
+        let backupId = null;
+        if (intent !== 'install') {
+          const backup = await replaceInstalledPlugin({
+            pluginsDir,
+            pluginId,
+            stageDir,
+            reason: intent,
+            version: target.installedVersion,
+            targetRevision: target.revision,
+            activationMessage: 'Could not activate the staged plugin',
           });
           backupId = backup.backupId;
-
-          const oldDir = path.join(pluginsDir, `.miniapp-market-old-${pluginId}-${randomSuffix()}`);
-          try {
-            await rename(targetDir, oldDir);
-          } catch (error) {
-            throw toSwapError(error, 'Could not move the installed plugin aside');
-          }
-
-          try {
-            await rename(stageDir, targetDir);
-          } catch (error) {
-            try {
-              await rename(oldDir, targetDir);
-            } catch (restoreError) {
-              logWarn('Could not restore the previous plugin directory', {
-                pluginId,
-                reason: errorMessage(restoreError),
-              });
-            }
-            throw toSwapError(error, 'Could not activate the staged plugin');
-          }
-
-          await safeRemove(oldDir);
         } else {
+          assertTargetRevision(pluginsDir, pluginId, target.revision);
           try {
             await rename(stageDir, targetDir);
+            coordination.changed(pluginsDir, pluginId);
           } catch (error) {
             throw toSwapError(error, 'Could not activate the staged plugin');
           }
         }
 
-        const version = readTextValue(validated.pluginJson.version) ?? '0.0.0';
-        const action = isUpdate ? 'updated' : 'installed';
+        if (backupId) await pruneAfterMutation(pluginId, settings, backupId, targetDir);
+        const action = intent === 'install' ? 'installed' : 'updated';
         const pendingActions = await recordPendingAction({ type: action, pluginId, version });
 
         logInfo('Plugin installed', { pluginId, version, method: usedMethod, action });
@@ -1005,19 +1511,20 @@ export function createInstaller({
           action,
           pluginId,
           version,
-          previousVersion: previousVersion ?? null,
+          previousVersion: target.installedVersion,
           backupId,
           method: usedMethod,
           restartRequired: false,
           pendingActions,
         };
       } finally {
-        if ((await statOrNull(stageDir)) !== null) await safeRemove(stageDir);
+        await safeRemove(previewDir);
+        if (stageDir) await safeRemove(stageDir);
       }
     });
   }
 
-  async function uninstallPlugin({ pluginId } = {}) {
+  async function uninstallPlugin({ pluginId, targetRevision } = {}) {
     if (!isValidPluginId(pluginId)) {
       throw new AppError('INVALID_ARGUMENTS', `Invalid plugin id: ${String(pluginId)}`, { status: 400 });
     }
@@ -1027,9 +1534,12 @@ export function createInstaller({
 
     assertSupportedMutationHost();
 
-    return runMutation('uninstall', async () => {
+    return coordination.write(async () => {
       const settings = await loadSettings();
-      const pluginsDir = await resolvePluginsDir(settings);
+      const pluginsDir = await resolvePluginsDir();
+      assertTargetRevision(pluginsDir, pluginId, targetRevision);
+      await resolveInterruptedSwap(pluginsDir, pluginId);
+      const revision = assertTargetRevision(pluginsDir, pluginId, targetRevision);
       const targetDir = path.join(pluginsDir, pluginId);
       const targetStats = await statOrNull(targetDir);
 
@@ -1037,21 +1547,13 @@ export function createInstaller({
         throw new AppError('PLUGIN_NOT_FOUND', `Plugin is not installed: ${pluginId}`, { status: 404 });
       }
 
+      requireOwnership(targetDir, pluginId);
       const version = await readExistingVersion(targetDir);
-      const backup = await createBackup(dataDir, pluginsDir, pluginId, {
-        reason: 'uninstall',
-        version: version ?? '0.0.0',
-        maxBackupsPerPlugin: normalizeMaxBackups(settings.maxBackupsPerPlugin),
+      const backup = await replaceInstalledPlugin({
+        pluginsDir, pluginId, reason: 'uninstall', version, targetRevision: revision,
       });
 
-      const oldDir = path.join(pluginsDir, `.miniapp-market-old-${pluginId}-${randomSuffix()}`);
-      try {
-        await rename(targetDir, oldDir);
-      } catch (error) {
-        throw toSwapError(error, 'Could not remove the installed plugin');
-      }
-      await safeRemove(oldDir);
-
+      await pruneAfterMutation(pluginId, settings, backup.backupId, targetDir);
       const pendingActions = await recordPendingAction({
         type: 'uninstalled',
         pluginId,
@@ -1070,7 +1572,7 @@ export function createInstaller({
     });
   }
 
-  async function rollbackPlugin({ pluginId, backupId } = {}) {
+  async function rollbackPlugin({ pluginId, backupId, targetRevision } = {}) {
     if (!isValidPluginId(pluginId)) {
       throw new AppError('INVALID_ARGUMENTS', `Invalid plugin id: ${String(pluginId)}`, { status: 400 });
     }
@@ -1083,20 +1585,25 @@ export function createInstaller({
 
     assertSupportedMutationHost();
 
-    return runMutation('rollback', async () => {
+    return coordination.write(async () => {
       const settings = await loadSettings();
-      const pluginsDir = await resolvePluginsDir(settings);
-      const backupPayloadDir = path.join(dataDir, 'backups', pluginId, backupId, 'payload');
-
-      const payloadStats = await statOrNull(backupPayloadDir);
-      if (payloadStats === null || !payloadStats.isDirectory()) {
+      const pluginsDir = await resolvePluginsDir();
+      assertTargetRevision(pluginsDir, pluginId, targetRevision);
+      await resolveInterruptedSwap(pluginsDir, pluginId);
+      const revision = assertTargetRevision(pluginsDir, pluginId, targetRevision);
+      const backup = await inspectBackup(dataDir, pluginsDir, pluginId, backupId, { selfPluginId, verifyFiles: true });
+      if (backup === null) {
         throw new AppError('BACKUP_NOT_FOUND', `Backup was not found: ${backupId}`, { status: 404 });
       }
 
+      if (!backup.managed) {
+        throw new AppError('PLUGIN_NOT_MARKET_MANAGED', 'This backup is not managed by this market', { status: 403 });
+      }
+      const targetDir = path.join(pluginsDir, pluginId);
+      if (revision !== 'absent') requireOwnership(targetDir, pluginId);
+      const backupPayloadDir = path.join(backup.path, 'payload');
       await mkdir(pluginsDir, { recursive: true });
       const stageDir = path.join(pluginsDir, `.miniapp-market-stage-${pluginId}-${randomSuffix()}`);
-      const targetDir = path.join(pluginsDir, pluginId);
-
       try {
         await cp(backupPayloadDir, stageDir, {
           recursive: true,
@@ -1104,49 +1611,38 @@ export function createInstaller({
           filter: (source) => !COPY_SKIPPED_NAMES.has(path.basename(source)),
         });
 
+        // Only the market's authenticated metadata is excluded from the upstream package budget.
+        requireOwnership(targetDir, pluginId, stageDir);
+        await rm(path.join(stageDir, OWNERSHIP_MARKER));
         const validated = await validateStagedPackage(stageDir, pluginId);
-        const targetStats = await statOrNull(targetDir);
+        await stampMarketOwnership(dataDir, stageDir, targetDir, pluginId);
+        const targetStats = await lstatOrNull(targetDir);
+        assertTargetRevision(pluginsDir, pluginId, revision);
+        if (targetStats) requireOwnership(targetDir, pluginId);
         let safetyBackupId = null;
 
         if (targetStats !== null && targetStats.isDirectory()) {
           const currentVersion = await readExistingVersion(targetDir);
-          const safety = await createBackup(dataDir, pluginsDir, pluginId, {
+          const safety = await replaceInstalledPlugin({
+            pluginsDir,
+            pluginId,
+            stageDir,
             reason: 'rollback',
-            version: currentVersion ?? '0.0.0',
-            maxBackupsPerPlugin: normalizeMaxBackups(settings.maxBackupsPerPlugin),
+            version: currentVersion,
+            targetRevision: revision,
+            activationMessage: 'Could not restore the backup',
           });
           safetyBackupId = safety.backupId;
-
-          const oldDir = path.join(pluginsDir, `.miniapp-market-old-${pluginId}-${randomSuffix()}`);
-          try {
-            await rename(targetDir, oldDir);
-          } catch (error) {
-            throw toSwapError(error, 'Could not move the installed plugin aside');
-          }
-
-          try {
-            await rename(stageDir, targetDir);
-          } catch (error) {
-            try {
-              await rename(oldDir, targetDir);
-            } catch (restoreError) {
-              logWarn('Could not restore the previous plugin directory', {
-                pluginId,
-                reason: errorMessage(restoreError),
-              });
-            }
-            throw toSwapError(error, 'Could not restore the backup');
-          }
-
-          await safeRemove(oldDir);
         } else {
           try {
             await rename(stageDir, targetDir);
+            coordination.changed(pluginsDir, pluginId);
           } catch (error) {
             throw toSwapError(error, 'Could not restore the backup');
           }
         }
 
+        if (safetyBackupId) await pruneAfterMutation(pluginId, settings, safetyBackupId, targetDir);
         const restoredVersion = readTextValue(validated.pluginJson.version) ?? '0.0.0';
         const pendingActions = await recordPendingAction({
           type: 'rollback',
@@ -1165,17 +1661,43 @@ export function createInstaller({
           pendingActions,
         };
       } finally {
-        if ((await statOrNull(stageDir)) !== null) await safeRemove(stageDir);
+        await safeRemove(stageDir);
       }
     });
   }
 
-  async function clearRepoCache() {
-    return runMutation('clear-cache', async () => {
-      await safeRemove(path.join(dataDir, 'repo-cache'));
+  async function deletePluginBackup({ pluginId, backupId } = {}) {
+    if (!isValidPluginId(pluginId) || typeof backupId !== 'string' || !BACKUP_ID_RE.test(backupId)) {
+      throw new AppError('INVALID_ARGUMENTS', 'Invalid plugin id or backup id', { status: 400 });
+    }
+    return coordination.write(async () => {
+      const pluginsDir = await resolvePluginsDir();
+      if (platformSupportsChanges(platform)) await recoverSwap(pluginsDir, pluginId);
+      const backup = await inspectBackup(dataDir, pluginsDir, pluginId, backupId, { selfPluginId, verifyFiles: true });
+      if (!backup?.managed) {
+        throw new AppError('BACKUP_NOT_FOUND', 'Managed backup not found', { status: 404 });
+      }
+      if (backup.protected) {
+        throw new AppError('BACKUP_PROTECTED', 'This backup may be needed to recover an interrupted change', {
+          status: 409,
+          detail: { pluginId, backupId },
+        });
+      }
+      await deleteBackup(dataDir, pluginId, backupId);
       return { ok: true };
     });
   }
 
-  return { installPlugin, uninstallPlugin, rollbackPlugin, clearRepoCache };
+  async function clearRepoCache(afterClear = () => coordination.write(() => coordination.invalidateSource())) {
+    return coordination.prepare(async () => {
+      await removeDirWithRetry(path.join(dataDir, 'repo-cache'));
+      await afterClear();
+      return { ok: true };
+    });
+  }
+
+  return {
+    previewInstall, installPlugin, uninstallPlugin, rollbackPlugin, deletePluginBackup, clearRepoCache,
+    dispose, cleanAbandonedPreviews, recoverInterruptedSwaps,
+  };
 }

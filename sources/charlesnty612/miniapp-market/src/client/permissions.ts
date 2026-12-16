@@ -1,23 +1,40 @@
 /**
  * Client-side permission normalization and risk metadata helpers.
  *
- * Pure ES module with zero DOM dependencies so it can be imported directly by
- * both `app.js` in the browser and Node unit tests.
+ * Shared by browser modules and Node unit tests.
  */
 
-const VALID_RISKS = new Set(['high', 'medium', 'low']);
+export type Risk = 'high' | 'medium' | 'low';
+
+export interface PermissionEntry {
+  id: string;
+  risk: Risk | null;
+}
+
+export interface PermissionInfo {
+  risk: Risk;
+  labelKey: string;
+  descKey: string;
+  params?: { provider: string };
+}
 
 export const RISK_WEIGHT = Object.freeze({ high: 3, medium: 2, low: 1 });
 
-function isNormalizedPermissionEntry(value) {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
-  if (typeof value.id === 'string' && value.id.trim() !== '') return true;
-  return (
-    typeof value.domain === 'string' &&
-    value.domain.trim() !== '' &&
-    typeof value.item === 'string' &&
-    value.item.trim() !== ''
-  );
+function isRisk(value: unknown): value is Risk {
+  return value === 'high' || value === 'medium' || value === 'low';
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function normalizedPermissionId(value: Record<string, unknown>): string {
+  if (typeof value.id === 'string' && value.id.trim()) return value.id.trim();
+  if (typeof value.domain === 'string' && value.domain.trim() &&
+      typeof value.item === 'string' && value.item.trim()) {
+    return `${value.domain.trim()}:${value.item.trim()}`;
+  }
+  return '';
 }
 
 /**
@@ -26,16 +43,16 @@ function isNormalizedPermissionEntry(value) {
  * - plain permission string arrays (`['agent:run']`)
  * - raw manifest permission objects (`{ agent: ['run'], device: ['microphone'] }`)
  */
-export function permissionEntries(perms) {
-  const out = [];
-  const seen = new Map();
+export function permissionEntries(perms: unknown): PermissionEntry[] {
+  const out: PermissionEntry[] = [];
+  const seen = new Map<string, PermissionEntry>();
 
-  const push = (rawId, rawRisk) => {
-    const id = String(rawId || '').trim();
+  const push = (rawId: string, rawRisk: unknown) => {
+    const id = rawId.trim();
     if (!id) return;
-    const risk = VALID_RISKS.has(rawRisk) ? rawRisk : null;
-    if (seen.has(id)) {
-      const existing = seen.get(id);
+    const risk = isRisk(rawRisk) ? rawRisk : null;
+    const existing = seen.get(id);
+    if (existing) {
       if (risk && !existing.risk) existing.risk = risk;
       return;
     }
@@ -44,7 +61,7 @@ export function permissionEntries(perms) {
     out.push(entry);
   };
 
-  const walk = (value) => {
+  const walk = (value: unknown) => {
     if (!value) return;
     if (Array.isArray(value)) {
       value.forEach(walk);
@@ -54,24 +71,20 @@ export function permissionEntries(perms) {
       push(value, null);
       return;
     }
-    if (typeof value !== 'object') return;
+    if (!isRecord(value)) return;
 
-    if (isNormalizedPermissionEntry(value)) {
-      const id =
-        typeof value.id === 'string' && value.id.trim() !== ''
-          ? value.id.trim()
-          : `${value.domain.trim()}:${value.item.trim()}`;
+    const id = normalizedPermissionId(value);
+    if (id) {
       push(id, value.risk);
       return;
     }
 
-    for (const key of Object.keys(value)) {
-      const sub = value[key];
+    for (const [key, sub] of Object.entries(value)) {
       if (sub === true) {
         push(key, null);
         continue;
       }
-      if (!sub || sub === false) continue;
+      if (!sub) continue;
       if (typeof sub === 'string') {
         push(`${key}:${sub}`, null);
         continue;
@@ -80,14 +93,16 @@ export function permissionEntries(perms) {
         for (const entry of sub) {
           if (typeof entry === 'string' && entry.trim()) push(`${key}:${entry.trim()}`, null);
           else if (typeof entry === 'number') push(`${key}:${entry}`, null);
-          else if (isNormalizedPermissionEntry(entry)) walk(entry);
-          else if (entry && typeof entry === 'object' && entry.id) push(`${key}:${entry.id}`, entry.risk);
+          else if (isRecord(entry)) {
+            const id = normalizedPermissionId(entry);
+            if (id) push(id, entry.risk);
+            else if (entry.id) push(`${key}:${String(entry.id)}`, entry.risk);
+          }
         }
         continue;
       }
-      if (typeof sub === 'object') {
-        for (const deepKey of Object.keys(sub)) {
-          const deepValue = sub[deepKey];
+      if (isRecord(sub)) {
+        for (const [deepKey, deepValue] of Object.entries(sub)) {
           if (deepValue === true) push(`${key}:${deepKey}`, null);
           else if (typeof deepValue === 'string' && deepValue) push(`${key}:${deepKey}:${deepValue}`, null);
         }
@@ -99,21 +114,17 @@ export function permissionEntries(perms) {
   return out;
 }
 
-export function permissionList(perms) {
+export function permissionList(perms: unknown): string[] {
   return permissionEntries(perms).map((entry) => entry.id);
 }
 
-export function permissionInfo(raw, riskOverride) {
-  const value = typeof raw === 'object' && raw !== null ? String(raw.id || '').trim() : String(raw || '').trim();
-  const explicitRisk =
-    VALID_RISKS.has(riskOverride)
-      ? riskOverride
-      : typeof raw === 'object' && raw !== null && VALID_RISKS.has(raw.risk)
-        ? raw.risk
-        : null;
+export function permissionInfo(raw: unknown, riskOverride?: unknown): PermissionInfo {
+  const entry = raw !== null && typeof raw === 'object' ? raw as { id?: unknown; risk?: unknown } : null;
+  const value = String((entry ? entry.id : raw) || '').trim();
+  const explicitRisk = isRisk(riskOverride) ? riskOverride : entry?.risk;
   const lower = value.toLowerCase();
 
-  let info;
+  let info: PermissionInfo;
   if (lower === 'agent:run') {
     info = { risk: 'high', labelKey: 'perm.agentRun.label', descKey: 'perm.agentRun.desc' };
   } else if (lower === 'session:read') {
@@ -142,12 +153,12 @@ export function permissionInfo(raw, riskOverride) {
     info = { risk: 'medium', labelKey: 'perm.generic.label', descKey: 'perm.generic.desc' };
   }
 
-  return explicitRisk ? { ...info, risk: explicitRisk } : info;
+  return isRisk(explicitRisk) ? { ...info, risk: explicitRisk } : info;
 }
 
-export function highestRisk(perms) {
+export function highestRisk(perms: unknown): Risk {
   const entries = permissionEntries(perms);
-  let best = 'low';
+  let best: Risk = 'low';
   for (const entry of entries) {
     const info = permissionInfo(entry.id, entry.risk);
     if (RISK_WEIGHT[info.risk] > RISK_WEIGHT[best]) best = info.risk;
@@ -155,7 +166,7 @@ export function highestRisk(perms) {
   return best;
 }
 
-export function hasPermissions(item) {
+export function hasPermissions(item: { hasPermissions?: boolean; permissions?: unknown } | null | undefined): boolean {
   if (!item) return false;
   if (typeof item.hasPermissions === 'boolean') return item.hasPermissions;
   return permissionEntries(item.permissions).length > 0;

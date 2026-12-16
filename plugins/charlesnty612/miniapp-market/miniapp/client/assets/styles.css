@@ -1404,6 +1404,12 @@ kbd {
   gap: 14px;
 }
 
+/* Keep clipped-edge sections at their content height; the drawer body scrolls. */
+.drawer-body > .panel,
+.drawer-body > .meta-grid {
+  flex-shrink: 0;
+}
+
 .drawer-foot {
   flex: 0 0 auto;
   display: flex;
@@ -2175,6 +2181,11 @@ h6.md-h {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+/* Keep wrapped paths and permissions intact; the modal body owns scrolling. */
+.modal-body > .kv-list {
+  flex-shrink: 0;
 }
 
 .modal-foot {

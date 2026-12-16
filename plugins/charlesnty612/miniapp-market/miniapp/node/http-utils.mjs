@@ -117,7 +117,7 @@ export async function fetchText(
   const response = await fetchImpl(url, {
     method: 'GET',
     headers: buildHeaders(headers),
-    redirect: 'follow',
+    redirect: new Headers(headers).has('authorization') ? 'error' : 'follow',
     signal: buildSignal(timeoutMs, signal),
   });
 
