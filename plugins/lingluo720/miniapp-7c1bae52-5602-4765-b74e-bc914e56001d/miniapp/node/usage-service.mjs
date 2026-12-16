@@ -1,14 +1,20 @@
 // @ts-check
 /**
- * 本地 Token 用量扫描与聚合。
+ * 本地 Token 用量扫描与聚合（v2）。
  *
  * 只读数据来源：
- * 1. MiniMax Code 会话消息：<home>/.minimax/v2/sessions/**\/messages.jsonl
+ * 1. zcode 历史用量数据库：<home>/.zcode/cli/db/db.sqlite 的 model_usage 表
+ *    （provider_id、model_id、status、started_at、各类 token 数、query_source）。
+ * 2. MiniMax Code 会话消息：<home>/.minimax/v2/sessions/**\/messages.jsonl
  *    助手消息中的 model / provider / usage / timestamp。
- * 2. zcode 模型调用日志：<home>/.zcode/cli/rollout/model-io-*.jsonl
- *    记录中的 model.{modelId,providerId} / response.usage / completedAt。
  *
- * 测试时可用环境变量 TOKEN_USAGE_BOARD_MCODE_DIR / TOKEN_USAGE_BOARD_ZCODE_DIR 覆盖目录；
+ * 计费渠道（channel）分类：
+ * - 套餐（plan）：zai-api → Z.ai Coding Plan；minimax_api → MiniMax 订阅套餐；account:* → 套餐账号
+ * - 官方 API Key（api-key）：deepseek（zcode 与 MiniMax Code 自定义 DeepSeek 服务商）→ DeepSeek 官方 API Key；
+ *   openai → OpenAI 官方 API Key
+ * - 其他服务商按来源归入通用渠道。
+ *
+ * 测试时可用环境变量 TOKEN_USAGE_BOARD_MCODE_DIR / TOKEN_USAGE_BOARD_ZCODE_DB 覆盖位置；
  * 页面请求不能指定任何路径。
  */
 import { createReadStream } from 'node:fs';
@@ -16,17 +22,44 @@ import { mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promi
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { DatabaseSync } from 'node:sqlite';
 
-export const RANGE_IDS = ['all', '7d', 'today'];
+export const RANGE_IDS = ['all', '30d', '7d', 'today'];
 
+const SNAPSHOT_VERSION = 2;
+const SNAPSHOT_FILE = 'snapshot.json';
 const CACHE_TTL_MS = 4000;
 const MAX_MCODE_FILES = 4000;
-const MAX_ZCODE_FILES = 400;
-const SNAPSHOT_FILE = 'snapshot.json';
 
 const SOURCE_META = {
-  mcode: { id: 'mcode', label: 'MiniMax Code', description: '本地会话记录' },
-  zcode: { id: 'zcode', label: 'zcode', description: '模型调用日志' },
+  mcode: { id: 'mcode', label: 'MiniMax Code', description: '本地会话记录', unitLabel: '个会话文件' },
+  zcode: { id: 'zcode', label: 'zcode', description: '历史用量数据库', unitLabel: '个数据库' },
+};
+
+const CHANNEL_DEFS = {
+  'zai-api': { id: 'zai-api', label: 'Z.ai Coding Plan', kind: 'plan' },
+  'minimax_api': { id: 'minimax_api', label: 'MiniMax 订阅套餐', kind: 'plan' },
+  'account:zai-start-plan': { id: 'account:zai-start-plan', label: 'Z.ai Start Plan', kind: 'plan' },
+  'deepseek': { id: 'deepseek', label: 'DeepSeek 官方 API Key', kind: 'api-key' },
+  'openai': { id: 'openai', label: 'OpenAI 官方 API Key', kind: 'api-key' },
+};
+
+const KIND_DEFS = {
+  plan: { id: 'plan', label: '套餐' },
+  'api-key': { id: 'api-key', label: '官方 API Key' },
+  unknown: { id: 'unknown', label: '其他' },
+};
+
+const KIND_ORDER = ['plan', 'api-key', 'unknown'];
+
+const SCENE_LABELS = {
+  main_turn: '主对话',
+  subagent: '子代理',
+  workflow_child: '工作流子任务',
+  session_title: '会话标题',
+  compact: '上下文压缩',
+  target_completion_verification: '目标校验',
+  goal_summary_title: '目标摘要',
 };
 
 function pad2(value) {
@@ -62,19 +95,126 @@ function abortError() {
 }
 
 function emptyStats() {
-  return { calls: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0 };
+  return {
+    calls: 0,
+    completedCalls: 0,
+    errorCalls: 0,
+    cancelledCalls: 0,
+    input: 0,
+    output: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+    reasoning: 0,
+    totalTokens: 0,
+  };
 }
 
 function addStats(target, record) {
   target.calls += 1;
+  if (record.status === 'error') target.errorCalls += 1;
+  else if (record.status === 'cancelled') target.cancelledCalls += 1;
+  else target.completedCalls += 1;
   target.input += record.input;
   target.output += record.output;
   target.cacheRead += record.cacheRead;
   target.cacheWrite += record.cacheWrite;
+  target.reasoning += record.reasoning;
   target.totalTokens += record.totalTokens;
 }
 
-function resolveRoots(env) {
+function addStatsInto(target, source) {
+  target.calls += source.calls;
+  target.completedCalls += source.completedCalls;
+  target.errorCalls += source.errorCalls;
+  target.cancelledCalls += source.cancelledCalls;
+  target.input += source.input;
+  target.output += source.output;
+  target.cacheRead += source.cacheRead;
+  target.cacheWrite += source.cacheWrite;
+  target.reasoning += source.reasoning;
+  target.totalTokens += source.totalTokens;
+}
+
+function prettifyChannelName(raw) {
+  return String(raw || '')
+    .split(/[-_]+/)
+    .filter(Boolean)
+    .map((part) => {
+      const lower = part.toLowerCase();
+      if (lower === 'zai') return 'Z.ai';
+      if (lower === 'openai') return 'OpenAI';
+      if (lower === 'deepseek') return 'DeepSeek';
+      if (lower === 'minimax') return 'MiniMax';
+      if (lower === 'api') return 'API';
+      return part.charAt(0).toUpperCase() + part.slice(1);
+    })
+    .join(' ');
+}
+
+function channelInfo(key) {
+  if (CHANNEL_DEFS[key]) return CHANNEL_DEFS[key];
+  if (key === 'unknown') return { id: 'unknown', label: '未知来源', kind: 'unknown' };
+  if (key.startsWith('account:')) {
+    return { id: key, label: prettifyChannelName(key.slice('account:'.length)), kind: 'plan' };
+  }
+  if (key.startsWith('custom:')) {
+    return { id: key, label: prettifyChannelName(key.slice('custom:'.length)) + ' 自定义 API', kind: 'api-key' };
+  }
+  if (key.startsWith('zcode:')) {
+    return { id: key, label: prettifyChannelName(key.slice('zcode:'.length)) + '（zcode）', kind: 'api-key' };
+  }
+  if (key.startsWith('mcode:')) {
+    return { id: key, label: prettifyChannelName(key.slice('mcode:'.length)) + '（MiniMax Code）', kind: 'api-key' };
+  }
+  return { id: key, label: key, kind: 'unknown' };
+}
+
+function channelKeyFor(source, providerRaw) {
+  const provider = String(providerRaw || '').trim();
+  const lower = provider.toLowerCase();
+  if (source === 'mcode') {
+    if (lower === 'minimax_api') return 'minimax_api';
+    if (lower === 'custom_provider:deepseek') return 'deepseek';
+    if (lower.startsWith('custom_provider:')) return 'custom:' + lower.slice('custom_provider:'.length);
+    if (lower) return 'mcode:' + lower;
+    return 'unknown';
+  }
+  if (lower === 'zai-api') return 'zai-api';
+  if (lower === 'deepseek') return 'deepseek';
+  if (lower === 'openai') return 'openai';
+  if (lower.startsWith('account:')) return lower;
+  if (lower) return 'zcode:' + lower;
+  return 'unknown';
+}
+
+function normalizeModelKey(rawName) {
+  return String(rawName || '').trim().toLowerCase().replace(/\s+/g, ' ') || 'unknown';
+}
+
+function providerLabel(raw) {
+  let value = String(raw || '').trim();
+  if (value.startsWith('custom_provider:')) value = value.slice('custom_provider:'.length);
+  if (!value) return '未知来源';
+  const known = { minimax_api: 'MiniMax API', deepseek: 'DeepSeek', 'zai-api': 'Z.ai', openai: 'OpenAI' };
+  const lower = value.toLowerCase();
+  return known[lower] || value;
+}
+
+function pickDisplayName(rawCounts) {
+  let best = null;
+  let bestCount = -1;
+  for (const [raw, count] of rawCounts) {
+    const name = raw.trim();
+    if (!name) continue;
+    if (count > bestCount || (count === bestCount && best !== null && name < best)) {
+      best = name;
+      bestCount = count;
+    }
+  }
+  return best || '';
+}
+
+function resolvePaths(env) {
   const home = homedir();
   const pick = (name, fallback) => {
     const raw = env && typeof env[name] === 'string' ? env[name].trim() : '';
@@ -82,9 +222,11 @@ function resolveRoots(env) {
   };
   return {
     mcode: pick('TOKEN_USAGE_BOARD_MCODE_DIR', join(home, '.minimax', 'v2', 'sessions')),
-    zcode: pick('TOKEN_USAGE_BOARD_ZCODE_DIR', join(home, '.zcode', 'cli', 'rollout')),
+    zcodeDb: pick('TOKEN_USAGE_BOARD_ZCODE_DB', join(home, '.zcode', 'cli', 'db', 'db.sqlite')),
   };
 }
+
+// ---------- MiniMax Code 会话记录 ----------
 
 async function listMcodeFiles(root) {
   let info;
@@ -119,22 +261,6 @@ async function listMcodeFiles(root) {
   return { missing: false, files };
 }
 
-async function listZcodeFiles(root) {
-  let entries;
-  try {
-    entries = await readdir(root, { withFileTypes: true });
-  } catch (err) {
-    if (err && err.code === 'ENOENT') return { missing: true, files: [] };
-    throw err;
-  }
-  const files = entries
-    .filter((entry) => entry.isFile() && entry.name.startsWith('model-io-') && entry.name.endsWith('.jsonl'))
-    .map((entry) => join(root, entry.name))
-    .sort()
-    .slice(0, MAX_ZCODE_FILES);
-  return { missing: false, files };
-}
-
 function parseMcodeLine(line) {
   let row;
   try {
@@ -164,60 +290,41 @@ function parseMcodeLine(line) {
     ts,
     modelRaw,
     provider,
+    channelKey: channelKeyFor('mcode', provider),
+    status: 'completed',
+    querySource: '',
     input,
     output,
     cacheRead,
     cacheWrite,
+    reasoning: 0,
     totalTokens,
   };
 }
 
-function parseZcodeLine(line) {
-  let row;
+async function scanMcode(root, signal) {
+  const meta = SOURCE_META.mcode;
+  let listed;
   try {
-    row = JSON.parse(line);
-  } catch {
-    return null;
+    listed = await listMcodeFiles(root);
+  } catch (err) {
+    if (err && err.name === 'AbortError') throw err;
+    return {
+      source: { ...meta, ok: false, missing: false, units: 0, records: 0, duplicates: 0, sessions: 0, fileErrors: 0, error: 'list_failed' },
+      records: [],
+    };
   }
-  const usage = row && row.response && row.response.usage;
-  if (!usage || typeof usage !== 'object' || Array.isArray(usage)) return null;
-  const ts = Date.parse(row.completedAt);
-  if (!Number.isFinite(ts) || ts <= 0) return null;
-  // zcode 的 inputTokens 含缓存读取，这里折算为「非缓存输入」，与 MiniMax Code 口径一致。
-  const rawInput = toPositiveNumber(usage.inputTokens);
-  const output = toPositiveNumber(usage.outputTokens);
-  const cacheRead = Math.min(toPositiveNumber(usage.cacheReadTokens), rawInput);
-  const cacheWrite = toPositiveNumber(usage.cacheWriteTokens);
-  const input = Math.max(0, rawInput - cacheRead);
-  const declaredTotal = Number(usage.totalTokens);
-  const normalizedTotal = input + cacheRead + output + cacheWrite;
-  const totalTokens = Number.isFinite(declaredTotal) && declaredTotal > 0 ? declaredTotal : normalizedTotal;
-  const modelRaw =
-    (row.model && typeof row.model.modelId === 'string' && row.model.modelId.trim()) ||
-    (row.response && typeof row.response.modelId === 'string' && row.response.modelId.trim()) ||
-    '';
-  const provider = row.model && typeof row.model.providerId === 'string' ? row.model.providerId.trim() : '';
-  const requestId = typeof row.requestId === 'string' && row.requestId ? row.requestId : '';
-  const attempt = Number.isFinite(Number(row.attempt)) ? Number(row.attempt) : 1;
-  return {
-    dedupeKey: requestId ? 'z:' + requestId + ':' + attempt : null,
-    ts,
-    modelRaw,
-    provider,
-    input,
-    output,
-    cacheRead,
-    cacheWrite,
-    totalTokens,
-  };
-}
-
-async function scanFiles(sourceId, files, parser, signal) {
+  if (listed.missing) {
+    return {
+      source: { ...meta, ok: false, missing: true, units: 0, records: 0, duplicates: 0, sessions: 0, fileErrors: 0, error: null },
+      records: [],
+    };
+  }
   const seen = new Set();
   const records = [];
   let duplicates = 0;
   let fileErrors = 0;
-  for (const file of files) {
+  for (const file of listed.files) {
     if (signal && signal.aborted) throw abortError();
     const stream = createReadStream(file, { encoding: 'utf8' });
     const rl = createInterface({ input: stream, crlfDelay: Infinity });
@@ -227,7 +334,7 @@ async function scanFiles(sourceId, files, parser, signal) {
         if (!line) continue;
         if (line.charCodeAt(0) === 0xfeff) line = line.slice(1);
         if (!line.trim()) continue;
-        const record = parser(line);
+        const record = parseMcodeLine(line);
         if (!record) continue;
         if (record.dedupeKey) {
           if (seen.has(record.dedupeKey)) {
@@ -237,14 +344,18 @@ async function scanFiles(sourceId, files, parser, signal) {
           seen.add(record.dedupeKey);
         }
         records.push({
-          source: sourceId,
+          source: 'mcode',
           ts: record.ts,
           modelRaw: record.modelRaw,
           provider: record.provider,
+          channelKey: record.channelKey,
+          status: record.status,
+          querySource: record.querySource,
           input: record.input,
           output: record.output,
           cacheRead: record.cacheRead,
           cacheWrite: record.cacheWrite,
+          reasoning: record.reasoning,
           totalTokens: record.totalTokens,
         });
       }
@@ -256,93 +367,163 @@ async function scanFiles(sourceId, files, parser, signal) {
       stream.destroy();
     }
   }
-  return { records, duplicates, fileErrors };
-}
-
-async function scanSource({ sourceId, root, listFiles, parser, signal }) {
-  const meta = SOURCE_META[sourceId];
-  let listed;
-  try {
-    listed = await listFiles(root);
-  } catch (err) {
-    if (err && err.name === 'AbortError') throw err;
-    return {
-      source: { ...meta, ok: false, missing: false, files: 0, records: 0, duplicates: 0, fileErrors: 0, error: 'list_failed' },
-      records: [],
-    };
-  }
-  if (listed.missing) {
-    return {
-      source: { ...meta, ok: false, missing: true, files: 0, records: 0, duplicates: 0, fileErrors: 0, error: null },
-      records: [],
-    };
-  }
-  const result = await scanFiles(sourceId, listed.files, parser, signal);
-  const readFailed = result.fileErrors > 0 && result.records.length === 0;
+  const readFailed = fileErrors > 0 && records.length === 0;
   return {
     source: {
       ...meta,
       ok: !readFailed,
       missing: false,
-      files: listed.files.length,
-      records: result.records.length,
-      duplicates: result.duplicates,
-      fileErrors: result.fileErrors,
+      units: listed.files.length,
+      records: records.length,
+      duplicates,
+      sessions: listed.files.length,
+      fileErrors,
       error: readFailed ? 'read_failed' : null,
     },
-    records: result.records,
+    records,
   };
 }
 
+// ---------- zcode 历史用量数据库 ----------
+
+function normalizeZcodeRow(row) {
+  const ts = Number(row.started_at);
+  if (!Number.isFinite(ts) || ts <= 0) return null;
+  // input_tokens 含缓存读取；拆成「非缓存输入 + 缓存读取」，使各渠道口径一致。
+  const rawInput = toPositiveNumber(row.input_tokens);
+  const cacheRead = Math.min(toPositiveNumber(row.cache_read_input_tokens), rawInput);
+  const input = Math.max(0, rawInput - cacheRead);
+  const output = toPositiveNumber(row.output_tokens);
+  const cacheWrite = toPositiveNumber(row.cache_creation_input_tokens);
+  const reasoning = toPositiveNumber(row.reasoning_tokens);
+  const declaredTotal = Number(row.computed_total_tokens);
+  const totalTokens = Number.isFinite(declaredTotal) && declaredTotal > 0
+    ? declaredTotal
+    : input + cacheRead + output + cacheWrite;
+  const statusRaw = String(row.status || '').toLowerCase();
+  const status = statusRaw === 'error' ? 'error' : statusRaw === 'cancelled' ? 'cancelled' : 'completed';
+  const provider = typeof row.provider_id === 'string' ? row.provider_id.trim() : '';
+  const modelRaw = typeof row.model_id === 'string' ? row.model_id.trim() : '';
+  const querySource = typeof row.query_source === 'string' ? row.query_source.trim() : '';
+  return {
+    ts,
+    modelRaw,
+    provider,
+    channelKey: channelKeyFor('zcode', provider),
+    status,
+    querySource,
+    input,
+    output,
+    cacheRead,
+    cacheWrite,
+    reasoning,
+    totalTokens,
+  };
+}
+
+async function scanZcodeDatabase(dbPath, signal) {
+  const meta = SOURCE_META.zcode;
+  let info;
+  try {
+    info = await stat(dbPath);
+  } catch (err) {
+    if (err && err.code === 'ENOENT') {
+      return {
+        source: { ...meta, ok: false, missing: true, units: 0, records: 0, duplicates: 0, sessions: 0, fileErrors: 0, error: null },
+        records: [],
+      };
+    }
+    return {
+      source: { ...meta, ok: false, missing: false, units: 0, records: 0, duplicates: 0, sessions: 0, fileErrors: 0, error: 'list_failed' },
+      records: [],
+    };
+  }
+  if (!info.isFile()) {
+    return {
+      source: { ...meta, ok: false, missing: true, units: 0, records: 0, duplicates: 0, sessions: 0, fileErrors: 0, error: null },
+      records: [],
+    };
+  }
+  let db = null;
+  try {
+    db = new DatabaseSync(dbPath, { readOnly: true });
+    const statement = db.prepare(
+      'SELECT id, provider_id, model_id, status, started_at, input_tokens, output_tokens, reasoning_tokens, ' +
+        'cache_creation_input_tokens, cache_read_input_tokens, computed_total_tokens, query_source, session_id ' +
+        'FROM model_usage'
+    );
+    const seen = new Set();
+    const sessions = new Set();
+    const records = [];
+    let duplicates = 0;
+    for (const row of statement.iterate()) {
+      if (signal && signal.aborted) throw abortError();
+      const id = typeof row.id === 'string' && row.id ? row.id : '';
+      if (id) {
+        if (seen.has(id)) {
+          duplicates += 1;
+          continue;
+        }
+        seen.add(id);
+      }
+      if (typeof row.session_id === 'string' && row.session_id) sessions.add(row.session_id);
+      const record = normalizeZcodeRow(row);
+      if (!record) continue;
+      records.push({ source: 'zcode', ...record });
+    }
+    return {
+      source: {
+        ...meta,
+        ok: true,
+        missing: false,
+        units: 1,
+        records: records.length,
+        duplicates,
+        sessions: sessions.size,
+        fileErrors: 0,
+        error: null,
+      },
+      records,
+    };
+  } catch (err) {
+    if (err && err.name === 'AbortError') throw err;
+    return {
+      source: { ...meta, ok: false, missing: false, units: 1, records: 0, duplicates: 0, sessions: 0, fileErrors: 1, error: 'read_failed' },
+      records: [],
+    };
+  } finally {
+    try {
+      if (db) db.close();
+    } catch {
+      // 关闭失败不影响本次结果
+    }
+  }
+}
+
+// ---------- 扫描与聚合 ----------
+
 async function scanAll({ env, signal }) {
   const startedAt = Date.now();
-  const roots = resolveRoots(env);
-  const mcode = await scanSource({ sourceId: 'mcode', root: roots.mcode, listFiles: listMcodeFiles, parser: parseMcodeLine, signal });
-  const zcode = await scanSource({ sourceId: 'zcode', root: roots.zcode, listFiles: listZcodeFiles, parser: parseZcodeLine, signal });
+  const paths = resolvePaths(env);
+  const mcode = await scanMcode(paths.mcode, signal);
+  const zcode = await scanZcodeDatabase(paths.zcodeDb, signal);
   const records = [...mcode.records, ...zcode.records];
   records.sort((a, b) => a.ts - b.ts);
   return {
     records,
     sources: [mcode.source, zcode.source],
-    scannedAt: Date.now(),
     scanDurationMs: Date.now() - startedAt,
   };
-}
-
-function providerLabel(raw) {
-  let value = String(raw || '').trim();
-  if (value.startsWith('custom_provider:')) value = value.slice('custom_provider:'.length);
-  if (!value) return '未知来源';
-  const known = { minimax_api: 'MiniMax API', deepseek: 'DeepSeek' };
-  const lower = value.toLowerCase();
-  return known[lower] || value;
-}
-
-function pickDisplayName(rawCounts) {
-  let best = null;
-  let bestCount = -1;
-  for (const [raw, count] of rawCounts) {
-    const name = raw.trim();
-    if (!name) continue;
-    if (count > bestCount || (count === bestCount && best !== null && name < best)) {
-      best = name;
-      bestCount = count;
-    }
-  }
-  return best || '';
-}
-
-function normalizeModelKey(rawName) {
-  return String(rawName || '').trim().toLowerCase().replace(/\s+/g, ' ') || 'unknown';
 }
 
 function resolveRangeWindow(range, now) {
   const todayKey = localDateKey(now);
   if (range === 'today') return { fromKey: todayKey, toKey: todayKey };
-  if (range === '7d') {
+  if (range === '7d' || range === '30d') {
+    const daysBack = range === '7d' ? 6 : 29;
     const start = new Date(now);
     start.setHours(12, 0, 0, 0);
-    start.setDate(start.getDate() - 6);
+    start.setDate(start.getDate() - daysBack);
     return { fromKey: localDateKey(start.getTime()), toKey: todayKey };
   }
   return null;
@@ -352,138 +533,243 @@ function buildSnapshot(scan, range, generatedAt) {
   const safeRange = RANGE_IDS.includes(range) ? range : 'all';
   const todayKey = localDateKey(generatedAt);
   const window = resolveRangeWindow(safeRange, generatedAt);
-  const totals = emptyStats();
-  const modelMap = new Map();
-  const dayMap = new Map();
-  const metaMap = new Map();
+
+  // 第一遍：全量记录，用来固定渠道颜色序号与模型显示名，避免切换时间范围时颜色或名称跳变。
+  const channelAllTotals = new Map();
+  const entityMeta = new Map();
   let firstDate = null;
   let lastDate = null;
-
-  // 第一遍：全量记录，用来固定模型显示名与颜色序号，避免切换时间范围时名称或颜色跳变。
   for (const record of scan.records) {
     const dateKey = localDateKey(record.ts);
     if (!firstDate || dateKey < firstDate) firstDate = dateKey;
     if (!lastDate || dateKey > lastDate) lastDate = dateKey;
-    const rawName = (record.modelRaw || '').trim();
-    const key = normalizeModelKey(rawName);
-    let meta = metaMap.get(key);
+    channelAllTotals.set(record.channelKey, (channelAllTotals.get(record.channelKey) || 0) + record.totalTokens);
+    const modelKey = normalizeModelKey(record.modelRaw);
+    const entityKey = record.channelKey + '|' + modelKey;
+    let meta = entityMeta.get(entityKey);
     if (!meta) {
       meta = { rawCounts: new Map(), totalTokens: 0 };
-      metaMap.set(key, meta);
+      entityMeta.set(entityKey, meta);
     }
+    const rawName = (record.modelRaw || '').trim();
     meta.rawCounts.set(rawName, (meta.rawCounts.get(rawName) || 0) + 1);
     meta.totalTokens += record.totalTokens;
   }
-  const metaOrder = [...metaMap.entries()]
-    .sort((a, b) => b[1].totalTokens - a[1].totalTokens || a[0].localeCompare(b[0]))
+  const channelOrder = [...channelAllTotals.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     .map((entry) => entry[0]);
-  const colorIndexMap = new Map(metaOrder.map((key, index) => [key, index]));
+  const channelColorMap = new Map(channelOrder.map((key, index) => [key, index]));
 
   // 第二遍：仅所选时间范围。
+  const totals = emptyStats();
+  const channelMap = new Map();
+  const entityMap = new Map();
+  const dayMap = new Map();
+
   for (const record of scan.records) {
     const dateKey = localDateKey(record.ts);
     if (window && (dateKey < window.fromKey || dateKey > window.toKey)) continue;
 
-    const key = normalizeModelKey(record.modelRaw);
-    let model = modelMap.get(key);
-    if (!model) {
-      model = {
-        key,
-        ...emptyStats(),
-        firstUsedAt: null,
-        lastUsedAt: null,
-        tools: new Map(),
-      };
-      modelMap.set(key, model);
-    }
-    addStats(model, record);
-    if (model.firstUsedAt === null || record.ts < model.firstUsedAt) model.firstUsedAt = record.ts;
-    if (model.lastUsedAt === null || record.ts > model.lastUsedAt) model.lastUsedAt = record.ts;
-
-    let tool = model.tools.get(record.source);
-    if (!tool) {
-      tool = { id: record.source, calls: 0, totalTokens: 0, providers: new Map() };
-      model.tools.set(record.source, tool);
-    }
-    tool.calls += 1;
-    tool.totalTokens += record.totalTokens;
-    const providerRaw = record.provider || '';
-    let provider = tool.providers.get(providerRaw);
-    if (!provider) {
-      provider = { key: providerRaw, calls: 0, totalTokens: 0 };
-      tool.providers.set(providerRaw, provider);
-    }
-    provider.calls += 1;
-    provider.totalTokens += record.totalTokens;
+    const modelKey = normalizeModelKey(record.modelRaw);
+    const entityKey = record.channelKey + '|' + modelKey;
 
     addStats(totals, record);
 
+    let channel = channelMap.get(record.channelKey);
+    if (!channel) {
+      const info = channelInfo(record.channelKey);
+      channel = {
+        key: record.channelKey,
+        label: info.label,
+        kind: info.kind,
+        colorIndex: channelColorMap.has(record.channelKey) ? channelColorMap.get(record.channelKey) : 0,
+        ...emptyStats(),
+        modelKeys: new Set(),
+      };
+      channelMap.set(record.channelKey, channel);
+    }
+    addStats(channel, record);
+    channel.modelKeys.add(modelKey);
+
+    let entity = entityMap.get(entityKey);
+    if (!entity) {
+      entity = {
+        key: entityKey,
+        channelKey: record.channelKey,
+        modelKey,
+        ...emptyStats(),
+        firstUsedAt: record.ts,
+        lastUsedAt: record.ts,
+      };
+      entityMap.set(entityKey, entity);
+    }
+    addStats(entity, record);
+    if (record.ts < entity.firstUsedAt) entity.firstUsedAt = record.ts;
+    if (record.ts > entity.lastUsedAt) entity.lastUsedAt = record.ts;
+
     let day = dayMap.get(dateKey);
     if (!day) {
-      day = { date: dateKey, ...emptyStats(), models: new Map() };
+      day = { date: dateKey, ...emptyStats(), channels: new Map(), scenes: new Map() };
       dayMap.set(dateKey, day);
     }
     addStats(day, record);
-    let dayModel = day.models.get(key);
-    if (!dayModel) {
-      dayModel = emptyStats();
-      day.models.set(key, dayModel);
+    let dayChannel = day.channels.get(record.channelKey);
+    if (!dayChannel) {
+      dayChannel = { calls: 0, totalTokens: 0 };
+      day.channels.set(record.channelKey, dayChannel);
     }
-    addStats(dayModel, record);
+    dayChannel.calls += 1;
+    dayChannel.totalTokens += record.totalTokens;
+    if (record.querySource) {
+      let scene = day.scenes.get(record.querySource);
+      if (!scene) {
+        scene = { calls: 0, totalTokens: 0 };
+        day.scenes.set(record.querySource, scene);
+      }
+      scene.calls += 1;
+      scene.totalTokens += record.totalTokens;
+    }
   }
 
-  const models = [...modelMap.values()]
-    .map((model) => ({
-      key: model.key,
-      name: pickDisplayName(metaMap.get(model.key) ? metaMap.get(model.key).rawCounts : new Map()) || '未知模型',
-      colorIndex: colorIndexMap.has(model.key) ? colorIndexMap.get(model.key) : 0,
-      calls: model.calls,
-      input: model.input,
-      output: model.output,
-      cacheRead: model.cacheRead,
-      cacheWrite: model.cacheWrite,
-      totalTokens: model.totalTokens,
-      firstUsedAt: model.firstUsedAt,
-      lastUsedAt: model.lastUsedAt,
-      tools: [...model.tools.values()]
-        .map((tool) => ({
-          id: tool.id,
-          label: SOURCE_META[tool.id] ? SOURCE_META[tool.id].label : tool.id,
-          calls: tool.calls,
-          totalTokens: tool.totalTokens,
-          providers: [...tool.providers.values()].map((provider) => ({
-            key: provider.key,
-            label: providerLabel(provider.key),
-            calls: provider.calls,
-            totalTokens: provider.totalTokens,
-          })),
-        }))
-        .sort((a, b) => (a.id === 'mcode' ? -1 : b.id === 'mcode' ? 1 : a.id.localeCompare(b.id))),
+  const channels = [...channelMap.values()]
+    .map((channel) => ({
+      key: channel.key,
+      label: channel.label,
+      kind: channel.kind,
+      colorIndex: channel.colorIndex,
+      calls: channel.calls,
+      completedCalls: channel.completedCalls,
+      errorCalls: channel.errorCalls,
+      cancelledCalls: channel.cancelledCalls,
+      input: channel.input,
+      output: channel.output,
+      cacheRead: channel.cacheRead,
+      cacheWrite: channel.cacheWrite,
+      reasoning: channel.reasoning,
+      totalTokens: channel.totalTokens,
+      modelCount: channel.modelKeys.size,
     }))
     .sort((a, b) => b.totalTokens - a.totalTokens || b.calls - a.calls || a.key.localeCompare(b.key));
+
+  const models = [...entityMap.values()]
+    .map((entity) => {
+      const channel = channelMap.get(entity.channelKey);
+      const meta = entityMeta.get(entity.key);
+      const promptTokens = entity.input + entity.cacheRead;
+      const cacheHitRate = promptTokens > 0 ? Math.round((entity.cacheRead / promptTokens) * 1000) / 10 : null;
+      return {
+        key: entity.key,
+        channelKey: entity.channelKey,
+        channelLabel: channel ? channel.label : entity.channelKey,
+        channelKind: channel ? channel.kind : 'unknown',
+        colorIndex: channel ? channel.colorIndex : 0,
+        modelKey: entity.modelKey,
+        name: pickDisplayName(meta ? meta.rawCounts : new Map()) || '未知模型',
+        calls: entity.calls,
+        completedCalls: entity.completedCalls,
+        errorCalls: entity.errorCalls,
+        cancelledCalls: entity.cancelledCalls,
+        input: entity.input,
+        output: entity.output,
+        cacheRead: entity.cacheRead,
+        cacheWrite: entity.cacheWrite,
+        reasoning: entity.reasoning,
+        totalTokens: entity.totalTokens,
+        cacheHitRate,
+        firstUsedAt: entity.firstUsedAt,
+        lastUsedAt: entity.lastUsedAt,
+      };
+    })
+    .sort((a, b) => b.totalTokens - a.totalTokens || b.calls - a.calls || a.key.localeCompare(b.key));
+
+  const billing = KIND_ORDER.map((kind) => {
+    const list = channels.filter((channel) => channel.kind === kind);
+    if (list.length === 0) return null;
+    const stats = emptyStats();
+    for (const channel of list) addStatsInto(stats, channel);
+    return {
+      kind,
+      label: KIND_DEFS[kind].label,
+      ...stats,
+      channels: list.map((channel) => ({ key: channel.key, label: channel.label, totalTokens: channel.totalTokens, calls: channel.calls })),
+    };
+  }).filter(Boolean);
+
+  const deepseekEntities = models.filter((model) => model.modelKey.includes('deepseek'));
+  let deepseek = null;
+  if (deepseekEntities.length > 0) {
+    const totalsDs = emptyStats();
+    for (const entity of deepseekEntities) addStatsInto(totalsDs, entity);
+    const groups = KIND_ORDER.map((kind) => {
+      const list = deepseekEntities.filter((entity) => entity.channelKind === kind);
+      if (list.length === 0) return null;
+      const stats = emptyStats();
+      for (const entity of list) addStatsInto(stats, entity);
+      return {
+        kind,
+        label: kind === 'plan' ? '通过套餐' : kind === 'api-key' ? '通过官方 API Key' : '通过其他渠道',
+        kindLabel: KIND_DEFS[kind].label,
+        ...stats,
+        channels: [...new Set(list.map((entity) => entity.channelLabel))],
+        models: [...new Set(list.map((entity) => entity.name))],
+      };
+    }).filter(Boolean);
+    deepseek = {
+      ...totalsDs,
+      groups,
+      entities: deepseekEntities.map((entity) => ({
+        key: entity.key,
+        name: entity.name,
+        channelKey: entity.channelKey,
+        channelLabel: entity.channelLabel,
+        channelKind: entity.channelKind,
+        colorIndex: entity.colorIndex,
+        totalTokens: entity.totalTokens,
+        calls: entity.calls,
+      })),
+    };
+  }
 
   const days = [...dayMap.values()]
     .sort((a, b) => a.date.localeCompare(b.date))
     .map((day) => ({
       date: day.date,
       calls: day.calls,
+      completedCalls: day.completedCalls,
+      errorCalls: day.errorCalls,
+      cancelledCalls: day.cancelledCalls,
+      input: day.input,
+      output: day.output,
+      cacheRead: day.cacheRead,
+      cacheWrite: day.cacheWrite,
+      reasoning: day.reasoning,
       totalTokens: day.totalTokens,
-      models: Object.fromEntries(
-        [...day.models.entries()].map(([key, stats]) => [
-          key,
-          {
-            calls: stats.calls,
-            input: stats.input,
-            output: stats.output,
-            cacheRead: stats.cacheRead,
-            cacheWrite: stats.cacheWrite,
-            totalTokens: stats.totalTokens,
-          },
-        ]),
+      channels: Object.fromEntries(
+        [...day.channels.entries()].map(([key, stats]) => [key, { calls: stats.calls, totalTokens: stats.totalTokens }])
+      ),
+      scenes: Object.fromEntries(
+        [...day.scenes.entries()].map(([key, stats]) => [key, { calls: stats.calls, totalTokens: stats.totalTokens }])
       ),
     }));
 
+  const sceneMap = new Map();
+  for (const day of dayMap.values()) {
+    for (const [key, stats] of day.scenes) {
+      let scene = sceneMap.get(key);
+      if (!scene) {
+        scene = { key, label: SCENE_LABELS[key] || key, calls: 0, totalTokens: 0 };
+        sceneMap.set(key, scene);
+      }
+      scene.calls += stats.calls;
+      scene.totalTokens += stats.totalTokens;
+    }
+  }
+  const scenes = [...sceneMap.values()].sort(
+    (a, b) => b.calls - a.calls || b.totalTokens - a.totalTokens || a.key.localeCompare(b.key)
+  );
+
   return {
+    version: SNAPSHOT_VERSION,
     ok: true,
     range: safeRange,
     generatedAt,
@@ -492,7 +778,11 @@ function buildSnapshot(scan, range, generatedAt) {
     stale: false,
     totals,
     models,
+    channels,
+    billing,
+    deepseek,
     days,
+    scenes,
     sources: scan.sources,
     coverage: {
       scannedRecords: scan.records.length,
@@ -517,7 +807,17 @@ async function readSnapshot(dataDir) {
   try {
     const text = await readFile(join(dataDir, SNAPSHOT_FILE), 'utf8');
     const data = JSON.parse(text);
-    if (data && data.ok === true && Array.isArray(data.models) && Array.isArray(data.days) && data.totals) return data;
+    if (
+      data &&
+      data.version === SNAPSHOT_VERSION &&
+      data.ok === true &&
+      data.totals &&
+      Array.isArray(data.models) &&
+      Array.isArray(data.channels) &&
+      Array.isArray(data.days)
+    ) {
+      return data;
+    }
     return null;
   } catch {
     return null;

@@ -13,7 +13,7 @@
       <header class="page-header">
         <div class="page-heading">
           <h1>模型 Token 用量看板</h1>
-          <p class="page-desc">按模型统计本机 MiniMax Code 与 zcode 使用记录中的 token 消耗。</p>
+          <p class="page-desc">按模型与计费渠道统计 zcode 历史用量和 MiniMax Code 会话记录中的 token 消耗。</p>
         </div>
         <div class="header-actions">
           <span id="updatedAt" class="updated-at" role="status" aria-live="polite"></span>
@@ -30,6 +30,7 @@
       <div class="toolbar">
         <div id="rangeGroup" class="segmented" role="group" aria-label="时间范围">
           <button type="button" data-range="all" aria-pressed="true" class="is-active">全部</button>
+          <button type="button" data-range="30d" aria-pressed="false">近 30 天</button>
           <button type="button" data-range="7d" aria-pressed="false">近 7 天</button>
           <button type="button" data-range="today" aria-pressed="false">今天</button>
         </div>
