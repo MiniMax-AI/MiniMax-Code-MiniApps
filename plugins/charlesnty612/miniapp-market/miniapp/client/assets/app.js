@@ -4004,15 +4004,19 @@ function boot() {
     renderBanner();
     selection.render();
   }
+  function refreshLocal() {
+    void local.installed.load(true);
+    void local.backups.load(true);
+  }
   function activate(tab) {
     selection.close();
     actions.cancelPreview();
     if (tab === "backups") {
       catalog2.suspend();
-      void local.backups.load();
+      void local.backups.load(true);
     } else if (tab === "installed") {
       catalog2.suspend();
-      void local.installed.load();
+      void local.installed.load(true);
     } else if (shouldLoadCatalog()) {
       void catalog2.load();
     }
@@ -4077,6 +4081,7 @@ function boot() {
     void showSettings();
   });
   byId("btn-sync").addEventListener("click", async () => {
+    refreshLocal();
     const sync = catalog2.load(true);
     const request = catalog2.state.requestId;
     await sync;
@@ -4115,6 +4120,7 @@ function boot() {
       settingsModal?.close();
       actions.cancelPreview();
     } else {
+      refreshLocal();
       if (shouldLoadCatalog()) void catalog2.load();
       queueRender();
     }
@@ -4134,9 +4140,8 @@ function boot() {
     catalog2.dispose();
     host.dispose();
   }, { once: false });
-  void local.installed.load();
-  void local.backups.load();
-  activate(marketplace.tab);
+  refreshLocal();
+  if (shouldLoadCatalog()) void catalog2.load();
   render();
   void loadBootstrap().catch(() => {
   });

@@ -110,15 +110,16 @@ test('an obsolete preview cannot reopen confirmation or clear a newer preview wh
   click('.modal-close');
   await waitFor(() => previewRequests[0].signal.aborted, 'closing progress cancels first preview');
   click('#btn-sync');
-  await waitFor(() => catalogRequest, 'network catalog refresh is blocked');
+  await waitFor(() => catalogRequest && reads.installed === 2 && reads.backups === 2, 'local refresh runs while the catalog is blocked');
 
   click('[data-tab=installed]');
-  await waitFor(() => text('grid').includes(local.displayName), 'local inventory rendered before network');
+  await waitFor(() => reads.installed === 3 && text('grid').includes(local.displayName) && document.querySelector('#status-dot.is-ok'),
+    'local inventory rendered before network');
   click('.card-action');
   assert.match(text('drawer'), /3\.2\.0/);
   click('.drawer-foot .btn-danger');
   click('.modal-foot .btn-danger');
-  await waitFor(() => reads.uninstall === 1 && reads.installed === 2 && reads.backups === 2, 'failed write reread both local resources');
+  await waitFor(() => reads.uninstall === 1 && reads.installed === 4 && reads.backups === 3, 'failed write reread both local resources');
 
   click('[data-tab=discover]');
   click('.card-action');
@@ -136,7 +137,79 @@ test('an obsolete preview cannot reopen confirmation or clear a newer preview wh
   await waitFor(() => text('modal-root').includes('staged-commit'), 'latest preview populated explicit confirmation');
   assert.equal(reads.install, 0);
   click('.modal-foot .btn-primary');
-  await waitFor(() => reads.install === 1 && reads.installed === 3 && reads.backups === 3, 'failed install reread both local resources');
+  await waitFor(() => reads.install === 1 && reads.installed === 5 && reads.backups === 4, 'failed install reread both local resources');
   assert.equal(document.querySelectorAll('.modal-layer').length, 0, 'previous confirmation cannot be reused');
   catalogRequest(failure('CATALOG_UNAVAILABLE', 502));
+});
+
+test('local inventory refreshes on visibility, tab entry and Sync while the network catalog is unavailable', async (t) => {
+  let items = [local];
+  let backups = [];
+  let holdInstalled = false;
+  let finishInstalled;
+  let catalogSync;
+  let catalogRefresh;
+  const reads = { installed: 0, backups: 0 };
+  const { document, click } = await openPage(t, (input, options) => {
+    const { pathname, searchParams } = new URL(input, 'http://market.test');
+    switch (pathname) {
+      case '/api/v2/installed':
+        reads.installed++;
+        if (holdInstalled) return new Promise(resolve => { finishInstalled = resolve; });
+        return json({ context, items });
+      case '/api/v2/backups': reads.backups++; return json({ context, backups });
+      case '/api/v2/bootstrap': return json(bootstrap);
+      case '/api/v2/catalog':
+        if (searchParams.has('cacheOnly')) return json({ ...catalog, lastSyncAt: new Date(0).toISOString() });
+        if (searchParams.has('refresh')) catalogRefresh = options.signal;
+        else catalogSync = options.signal;
+        return new Promise(resolve => {
+          options.signal.addEventListener('abort', () => resolve(failure('CATALOG_UNAVAILABLE', 502)), { once: true });
+        });
+      default: return failure('NOT_FOUND', 404);
+    }
+  });
+  const count = tab => document.querySelector(`[data-count=${tab}]`).textContent;
+  const grid = () => document.getElementById('grid').textContent;
+  const backup = backupId => ({
+    backupId, pluginId: local.pluginId, displayName: local.displayName, version: local.version,
+    reason: 'update', createdAt: '2026-01-15T00:00:00Z', fileCount: 1,
+    path: `/fixture/backups/${backupId}`, targetRevision: local.targetRevision, managed: true, protected: false,
+  });
+  await waitFor(() => catalogSync && count('installed') === '1' && count('backups') === '0', 'boot loads both local snapshots');
+  assert.deepEqual(reads, { installed: 1, backups: 1 });
+
+  click('[data-tab=installed]');
+  await waitFor(() => reads.installed === 2 && grid().includes('v1.0.0') && document.querySelector('#status-dot.is-ok'),
+    'initial installed snapshot is ready');
+  Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+  document.dispatchEvent(new document.defaultView.Event('visibilitychange'));
+
+  items = [{ ...local, version: '1.1.0', targetRevision: 'target-two' }];
+  backups = [backup('external-update')];
+  holdInstalled = true;
+  Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+  document.dispatchEvent(new document.defaultView.Event('visibilitychange'));
+  await waitFor(() => finishInstalled && count('backups') === '1', 'returning to the page refreshes backups while the installed read is pending');
+  assert.match(grid(), /v1\.0\.0/, 'the previous installed snapshot remains visible while it refreshes');
+  holdInstalled = false;
+  finishInstalled(json({ context, items }));
+  await waitFor(() => grid().includes('v1.1.0'), 'returning to the page refreshes the installed inventory');
+
+  items = [{ ...local, version: '1.2.0', targetRevision: 'target-three' }];
+  click('[data-tab=discover]');
+  await waitFor(() => !catalogSync.aborted, 'the network catalog is pending again');
+  click('[data-tab=installed]');
+  await waitFor(() => grid().includes('v1.2.0'), 'returning to Installed reads external changes again');
+
+  backups = [backup('external-tab-backup')];
+  click('[data-tab=backups]');
+  await waitFor(() => document.querySelector('[data-backup-id=external-tab-backup]'), 'entering Backups reads external changes again');
+
+  items = [...items, { ...local, pluginId: 'second-app', path: '/fixture/plugins/second-app' }];
+  backups = [backup('external-sync-backup')];
+  click('#btn-sync');
+  await waitFor(() => catalogRefresh && count('installed') === '2' && document.querySelector('[data-backup-id=external-sync-backup]'),
+    'Sync refreshes both local lists while the network request remains pending');
+  assert.equal(catalogRefresh.aborted, false);
 });
