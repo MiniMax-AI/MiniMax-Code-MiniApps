@@ -108,9 +108,13 @@ MiniMax Code Agent 通过宿主 MCP 客户端与 MiniApp 协作。业务请求�
 | [插件上架材料工作台](plugins/zhuyankarl/submission-workbench/README.zh-CN.md) | 填写插件清单与上架信息，逐项核对必填字段与内容一致性，生成可审核的上架材料包并标出缺失项；内置 Skill 让 Agent 拿到同一套检查清单 | [zhuyankarl](https://github.com/zhuyankarl) |
 | [公众号图文工作台](plugins/xiaobinger/wechat-mp-article-studio/README.zh-CN.md) | 输入主题、正文、封面与插图需求，选一个视觉风格，产出封面与插图方案、与上一篇的查重结论、带版本和发布状态的草稿箱，以及可以直接粘贴进公众号的内联样式 HTML；发布前必须确认账号授权、素材范围与可用发布接口，没接接口时只存草稿。需要 MiniMax Code 3.1.6 或更高版本 | [xiaobinger](https://github.com/xiaobinger) |
 | [每日新闻简报](plugins/llsktsl-debug/miniapp-52d26296-e0f9-462a-ab2f-e917d2508233/README.zh-CN.md) | 每日简报页：汇总境外与独立媒体报道并排除中国大陆官方媒体，另附中文维基百科的历史上的今天、每日人物与每日一图；每小时自动刷新并标出新条目。需要 MiniMax Code 3.1.20 或更高版本 | [llsktsl-debug](https://github.com/llsktsl-debug) |
+| [Bunny 空间站](plugins/andre-1998/bunny-space-station/README.zh-CN.md) | 本地任务与会话记录的只读指挥台：四个状态口径、凭印象就能搜的检索、交付物就地预览与定位 | [Andre-1998](https://github.com/Andre-1998) |
+| [Mailgun 数据面板](plugins/boldandigital/mailgun-dashboard/) | 查看 Mailgun 发信域名的投递统计、DNS 健康状态和近期事件。 | [boldandigital](https://github.com/boldandigital) |
 | [邮箱](plugins/chang-yo/mail/README.zh-CN.md) | 自填 IMAP / SMTP 设置，收信、阅读和写信，让 Agent 查信并准备待审核的草稿。 | [Dela Agent Project](https://github.com/Dela-Agent-Project) · [Chang-Yo](https://github.com/Chang-Yo) |
 | [Live Stream Recorder](plugins/charlesnty612/live-stream-recorder/README.zh-CN.md) | 多平台直播录制、弹幕分析与高能切片原生工作台；录制引擎在你同意后按需下载 | [charlesnty612](https://github.com/charlesnty612) |
+| [MiniApp 市场](plugins/charlesnty612/miniapp-market/README.zh-CN.md) | 浏览社区已合并的 MiniApp，安装前核对权限与说明，支持按需下载安装、更新、卸载与本地备份回滚。 | [charlesnty612](https://github.com/charlesnty612) |
 | [抖音原视频提取](plugins/eijdmslpk/douyin-extractor/README.zh-CN.md) | 粘贴抖音作品链接或分享文案，列出平台实际提供的全部清晰度，下载最高画质的无水印原视频；无需账号、Cookie 或登录 | [eijdmslpk](https://github.com/eijdmslpk) |
+| [执行模型比较台](plugins/hjm886/miniapp-8f9e6317-7549-466c-886a-c9055decd318/README.zh-CN.md) | 在同一指导模型下比较候选执行模型，逐项加权打分并沉淀选择规则。 | [hjm886](https://github.com/hjm886) |
 | [Editor 协同编辑器](plugins/klarkxy/editor/README.zh-CN.md) | 停在对话侧边的 Notion 风格 Markdown 编辑器：每次发送前自动同步最新改稿增量与光标位置，支持 Agent 并发续写、润色、校对与单补丁撤回，打字不撞车。 | [klarkxy](https://github.com/klarkxy) |
 | [任务看板](plugins/levavav/task-board/README.zh-CN.md) | 支持搜索、状态与优先级筛选、排序和完整增删改查的任务列表，数据保存在本地磁盘；Agent 通过 MCP 工具读取并管理同一份任务，可以执行任务并把过程写进卡片上的日志，还可以用文件夹把同一个项目的任务聚给一个 Agent。 | [Lev](https://github.com/Levavav) |
 | [手势吉他](plugins/renmiantaohua123/gesture-guitar/README.zh-CN.md) | 用摄像头捕捉手势弹吉他，内置曲目跟弹与实时判定；手部追踪与音频合成全部在本机完成。 | [yuancoder](https://github.com/renmiantaohua123) |
