@@ -35,7 +35,7 @@ All screenshots use synthetic data: hosts sit on documentation-range addresses (
 
 - MiniMax Code **3.1.20 or later** (the package declares `permissions` and `engines.mcode >= 3.1.20`; older clients reject the package).
 - SSH and VNC need nothing else. The WASM RDP engine needs nothing else either.
-- The **guacd** engine needs a reachable `guacd` (Guacamole proxy) — for example `guacd` 1.6.0 on `127.0.0.1:4822`, which is the default. The app does not install or start guacd.
+- The **guacd** engine needs a reachable `guacd` (Guacamole proxy) — for example `guacd` 1.6.0 on `127.0.0.1:4822`, which is the default. The app does not install or start guacd. **guacd 1.6.0** (with FreeRDP 2.11.7) is the version tested end to end; older 1.5.x releases were not verified (a 1.5.5 package crashed in libguac during frame encoding in our test VM).
 
 ## Install and open
 
@@ -52,11 +52,14 @@ Tested by the author on:
 - **SSH**: an OpenSSH server on Linux, password authentication and private-key authentication (with and without passphrase), PTY resize, disconnect/reconnect.
 - **RDP, WASM engine**: a Linux **xrdp** session — the desktop renders, keyboard and mouse work, the session resizes.
 - **RDP, guacd engine**: guacd 1.6.0 (built from source) → xrdp, including the "reconnect" resize method.
+- **RDP, Windows 11 target over guacd (NLA required)**: a real Windows 11 host on a private LAN whose RDP requires NLA (`TLS`-only X.224 negotiation is refused with `HYBRID_REQUIRED_BY_SERVER`; `TLS|CredSSP` negotiates `CredSSP/HYBRID`), with a self-signed RDP certificate (CN = computer name, no SAN). guacd 1.6.0 + FreeRDP 2.11.7 in a Linux VM, `ignore-cert=false`. With that certificate installed in the guacd host's system CA store and the host addressed by its certificate name, the session logs in over NLA and shows the Windows desktop. With the certificate not trusted the connection is refused (guacd: `Certificate validation failed`, `SSL/TLS connection failed (untrusted/self-signed certificate?)`; the app shows "RDP 服务端证书校验未通过"). With the certificate trusted but the host addressed by IP it is refused for name mismatch (guacd: `CERTIFICATE NAME MISMATCH`). With the per-host untrusted-certificate switch on it connects and shows the warning band (`ignore-cert=true` is sent only then).
+- **RDP, Windows target with the built-in WASM engine**: a **manual test by the project owner** (2026-12-16, Windows 11, NLA off) reached the Windows logon screen; it was not an automated run. Against the NLA-required host above the built-in engine fails before any logon screen or certificate prompt: the server refuses the TLS-only negotiation and resets the connection, and the app shows "连接被对端重置" (raw: "内建引擎连接失败：TLS 握手失败：read ECONNRESET").
 - **VNC**: x11vnc on Linux, VNC password authentication, keyboard and mouse.
 
 Not verified:
 
-- **Windows as the RDP target.** Every RDP test ran against a Linux xrdp host; a Windows Server / Windows 10 RDP target was not available. NLA/CredSSP against a real Windows host is therefore untested.
+- **Other Windows targets.** One Windows 11 host was tested (NLA required via guacd; a manual logon-screen test with NLA off via the built-in engine). Windows Server, Windows 10 and other builds were not tested; the tested host's edition/build was not read (connection-side testing only).
+- **guacd 1.5.x and other guacd builds.** Only guacd 1.6.0 with FreeRDP 2.11.7 was exercised.
 - **macOS** as the host operating system.
 - **guacd on a remote machine** (all guacd runs used a local endpoint), and **guacd with TLS**.
 - **Agent tool approvals**: on 3.1.24 the `agent:run` grant is on by default and no approval request is produced, so the allow-once / deny path in the Ask Agent overlay has not been exercised.
@@ -91,8 +94,20 @@ Both remote protocols identify the machine they reached, and the decision is mad
   - **different fingerprint** — refused, with the recorded and the presented fingerprint in the message, and the pin is not overwritten. This is what a man-in-the-middle looks like; it is also what a reinstalled server or a renewed certificate looks like.
 - **Replacing a pin is a separate, deliberate action**: host editor → *已钉住的主机身份* → **重置指纹**. Only after you confirm the machine really changed does the next connection ask again.
 - Refusing a question (or letting it time out after 150 s) ends that connection and stores nothing.
-- **RDP, guacd engine** — guacd performs the TLS handshake, so the certificate policy is the `ignore-cert` parameter. It is **off by default**, i.e. guacd validates the certificate and a self-signed one fails the connection. Per host there is an explicit switch, **允许不受信任的服务端证书（仅 guacd 引擎）** (`allowUntrustedCert`), and while it is on the RDP panel shows a warning band saying the server identity is unconfirmed. It does not affect the built-in engine, which pins instead.
+- **RDP, guacd engine** — guacd performs the TLS handshake, so the certificate policy is the `ignore-cert` parameter. It is **off by default**, i.e. guacd validates the certificate and a self-signed one fails the connection. Per host there is an explicit switch, **允许不受信任的服务端证书（仅 guacd 引擎）** (`allowUntrustedCert`), and while it is on the RDP panel shows a warning band saying the server identity is unconfirmed. It does not affect the built-in engine, which pins instead. When validation is on, guacd checks the certificate against the OS trust store of the machine running guacd and compares the address dialled with the certificate name: a Windows RDP certificate is self-signed with only `CN = computer name` (no SAN), so the connection fails until the certificate is trusted there **and** the host is addressed by that name (see *Using guacd with a Windows host that requires NLA*). A certificate failure aborts the TLS handshake before credentials are sent to the RDP server; guacd does not read `known-hosts.json`.
 - A certificate chain that Node trusts against the system store (i.e. CA-signed) is accepted and pinned without a prompt. Self-signed RDP certificates, which is what Windows and xrdp ship, always ask.
+
+### Using guacd with a Windows host that requires NLA
+
+Windows RDP hosts that require NLA must use the **guacd** engine. The built-in engine connects with no credential (CredSSP stays off) and, against such a host, fails before the logon screen without asking for a certificate confirmation.
+
+With the per-host **允许不受信任的服务端证书（仅 guacd 引擎）** switch off (the default), the gateway sends `ignore-cert=false`: guacd validates the RDP server certificate against the OS trust store of the machine running guacd and compares the address dialled with the certificate. Windows RDP hosts use a self-signed certificate (`CN = computer name`, no SAN) that no trust store knows, so the connection fails with a certificate error until you trust that one certificate and address the host by its name:
+
+1. **On the Windows host**, read the RDP certificate and export its public part: `Get-ChildItem 'Cert:\LocalMachine\Remote Desktop'` → `Export-Certificate -Cert <cert> -FilePath rdp-host.cer`; note its SHA-256 fingerprint.
+2. **On the guacd host** (Debian/Ubuntu): `sudo install -m 0644 rdp-host.cer /usr/local/share/ca-certificates/rdp-host.crt`, then `sudo update-ca-certificates`. Check `openssl x509 -in /etc/ssl/certs/rdp-host.pem -noout -fingerprint -sha256` against step 1 and `openssl verify -CAfile /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/rdp-host.pem`. RHEL/Fedora: copy to `/etc/pki/ca-trust/source/anchors/` and run `update-ca-trust extract`. In a container, do this in the image — files copied into a container are lost when it is recreated. To undo: remove the file and run `update-ca-certificates --fresh`.
+3. **Address the host by the certificate name**: set the AirTerm host address to the computer name in the certificate's CN (not the IP address) and map it on the guacd host, e.g. add `<host-ip> <computer-name>` to `/etc/hosts`. An IP address does not match this certificate (no SAN) — the connection is refused with `CERTIFICATE NAME MISMATCH` even when the certificate is trusted.
+
+If guacd runs in WSL2, in Docker, or on another machine: from guacd, `127.0.0.1` is guacd itself. Point AirTerm's guacd address/port at the reachable endpoint (guacd listens on loopback by default; start it with `-b 0.0.0.0` or set `bind_host` in `guacd.conf`), give guacd a reachable address for the Windows host (the Windows host's vEthernet address for WSL2, `host.docker.internal` for Docker Desktop, the LAN address for a remote host), and allow that source subnet to TCP 3389 on Windows. With the switch on, `ignore-cert=true` is the only way the certificate check is skipped, and the RDP panel keeps the warning band visible.
 
 ### Credentials
 
@@ -151,12 +166,12 @@ Bundled inside the payload; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)
 
 ## Limitations
 
-- RDP against a real Windows host and macOS hosting are unverified (see above).
+- macOS hosting is unverified; Windows was tested on one Windows 11 host only (see above).
 - The guacd engine requires a guacd you provide; there is no bundled proxy.
 - Credentials are encrypted but not protected by a master password (see "Data & access").
-- **The built-in RDP engine cannot do NLA/CredSSP.** It would need the password in the page, which this app does not do. It reaches hosts that present a logon screen (NLA off or "RDP Security Layer"); a host that requires NLA before the logon screen has to use the guacd engine, where the credential stays in Node.
+- **The built-in RDP engine cannot do NLA/CredSSP.** It would need the password in the page, which this app does not do. It reaches hosts that present a logon screen (NLA off or "RDP Security Layer"); against a host that requires NLA it fails before the logon screen (the server refuses its TLS-only negotiation) and the host has to use the guacd engine, where the credential stays in Node.
 - **Server identity is pinned per `host:port`, not per host record.** Renaming, duplicating, exporting or re-importing a host keeps its pin — that is deliberate — and deleting the host record leaves the pin behind. A changed fingerprint is always refused until the pin is reset in the host editor.
-- **guacd's certificate check is guacd's own.** With `ignore-cert` off, the verdict comes from the CA store of the machine running guacd, so a self-signed xrdp certificate fails there until you turn the per-host switch on.
+- **guacd's certificate check is guacd's own.** With `ignore-cert` off, the verdict comes from the CA store of the machine running guacd and the name check uses the address dialled, so a self-signed certificate (xrdp, Windows) fails there until you import that certificate into guacd's CA store and address the host by its certificate name, or turn the per-host switch on (see *Using guacd with a Windows host that requires NLA*).
 - **A first connection waits for you**: up to 150 s. If the question is never answered the connection is dropped and nothing is pinned, so the next attempt asks again.
 - **VNC is not covered by this**: RFB has no server identity to pin, and its stream is not encrypted (see the permanent warning in the app).
 - Session restore brings back the tab list, not the connection: a reload reconnects, it does not resume a live session.

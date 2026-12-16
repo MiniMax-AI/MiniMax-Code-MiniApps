@@ -1226,7 +1226,9 @@ export async function start(context) {
             : describeError({ code: error.code, message: error.message, scope: 'rdp' });
         registry.setStatus(sessionId, error.fatal ? 'failed' : 'connecting', { error: described });
         if (ws.closed) return;
-        ws.send(encodeFromParts('error', [described.code, described.message]));
+        // Guacamole error instructions carry the message first and the code
+        // second (guacamole-common reads r[0] as the message, r[1] as the code).
+        ws.send(encodeFromParts('error', [described.message, described.code]));
         // guacamole-common-js does not act on an inbound error instruction, so a
         // dead guacd link would otherwise leave the page waiting on an open
         // socket forever. Closing the channel is the signal the page can see,

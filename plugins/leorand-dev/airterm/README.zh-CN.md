@@ -35,7 +35,7 @@ English: [README.md](README.md)
 
 - MiniMax Code **3.1.20 或更新**（清单声明了 permissions 与 engines.mcode >= 3.1.20）。
 - SSH 与 VNC 无额外依赖；WASM RDP 也不需要。
-- **guacd** 引擎需要一个可连的 guacd（默认 127.0.0.1:4822）；本应用不安装也不启动它。
+- **guacd** 引擎需要一个可连的 guacd（默认 127.0.0.1:4822）；本应用不安装也不启动它。端到端验证过的是 **guacd 1.6.0**（配 FreeRDP 2.11.7）；更早的 1.5.x 未验证（测试虚拟机里 1.5.5 打包版在帧编码阶段于 libguac 崩溃）。
 
 ## 安装与打开
 
@@ -52,9 +52,11 @@ English: [README.md](README.md)
 - **SSH**：Linux 上的 OpenSSH，口令认证与私钥认证（有/无 passphrase），PTY 尺寸调整，断开重连。
 - **RDP / WASM 引擎**：Linux **xrdp** 会话，画面渲染、键鼠、尺寸调整正常。
 - **RDP / guacd 引擎**：guacd 1.6.0（源码编译）→ xrdp，含 reconnect 方式改分辨率。
+- **RDP / Windows 11 目标（guacd，需 NLA）**：内网一台真实 Windows 11 主机，RDP 要求 NLA（仅 TLS 的 X.224 协商被拒绝，HYBRID_REQUIRED_BY_SERVER；TLS|CredSSP 协商为 CredSSP/HYBRID），自签 RDP 证书（CN=计算机名，无 SAN）。guacd 1.6.0 + FreeRDP 2.11.7（Linux 虚拟机内），ignore-cert=false。把该证书导入 guacd 宿主系统 CA 库、并以证书名称作为主机地址后，经 NLA 登录到 Windows 桌面。证书未受信任时连接被拒（guacd：Certificate validation failed / SSL/TLS connection failed (untrusted/self-signed certificate?)；界面显示「RDP 服务端证书校验未通过」）。证书已受信任但地址填 IP 时因名称不匹配被拒（CERTIFICATE NAME MISMATCH）。打开该主机「允许不受信任的服务端证书」开关时可连上并显示告警带（仅此时发送 ignore-cert=true）。
+- **RDP / Windows 目标（内建 WASM 引擎）**：项目所有者在 Windows 11（NLA 关）上的**手工测试**到达了 Windows 登录界面（非自动化）；上面那台 NLA 主机上内建引擎在任何登录界面或证书确认之前就失败：服务端拒绝仅 TLS 的协商并重置连接，界面显示「连接被对端重置」（原始：「内建引擎连接失败：TLS 握手失败：read ECONNRESET」）。
 - **VNC**：Linux 上的 x11vnc，VNC 口令认证，键鼠正常。
 
-未验证：**Windows 作为 RDP 目标**（所有 RDP 测试都打在 Linux xrdp 上，NLA/CredSSP 对真实 Windows 主机未测）；**macOS 宿主**；**远程 guacd** 与 **guacd over TLS**；**Agent 授权弹窗**（3.1.24 上 agent:run 默认开启，不产生授权请求）。
+未验证：**其它 Windows 版本**（只测了一台 Windows 11 主机，Windows Server / Windows 10 及其他构建未测；目标机的 edition/build 也未读取，仅做了连接侧测试）；**guacd 1.5.x 与其他 guacd 构建**（只验证 guacd 1.6.0 + FreeRDP 2.11.7）；**macOS 宿主**；**远程 guacd** 与 **guacd over TLS**；**Agent 授权弹窗**（3.1.24 上 agent:run 默认开启，不产生授权请求）。
 
 ## 数据与访问（Data & access）
 
@@ -80,8 +82,20 @@ English: [README.md](README.md)
   - **指纹不同**：拒绝，报文里同时给出记录值与本次出示值，且不覆盖已钉住的记录。中间人攻击是这个样子，重装服务器或更换证书也是这个样子。
 - **更换钉住记录是单独的、刻意的动作**：主机编辑 → *已钉住的主机身份* → **重置指纹**。只有你确认那台机器真的换过之后，下一次连接才会重新询问。
 - 拒绝确认（或超过 150 秒未回答）会结束该次连接，且不写入任何记录。
-- **RDP，guacd 引擎**：TLS 握手由 guacd 完成，证书策略就是 ignore-cert 参数。它**默认为关**，即 guacd 会校验证书，自签名证书会连接失败。每台主机有一个显式开关，**允许不受信任的服务端证书（仅 guacd 引擎）**（allowUntrustedCert）；打开时 RDP 面板会常驻一条告警，说明服务端身份未经确认。它不影响内建引擎，后者用的是钉住。
+- **RDP，guacd 引擎**：TLS 握手由 guacd 完成，证书策略就是 ignore-cert 参数。它**默认为关**，即 guacd 会校验证书，自签名证书会连接失败。每台主机有一个显式开关，**允许不受信任的服务端证书（仅 guacd 引擎）**（allowUntrustedCert）；打开时 RDP 面板会常驻一条告警，说明服务端身份未经确认。它不影响内建引擎，后者用的是钉住。校验开启时，guacd 用运行 guacd 那台机器的系统 CA 信任库校验证书，并把连接用的地址与证书名称比对：Windows 的 RDP 证书是自签的、只有 CN=计算机名（无 SAN），所以必须先把这张证书装进 guacd 宿主的信任库**并且**用该名称作主机地址，否则连接失败（见下文「用 guacd 连接需要 NLA 的 Windows 主机」）。证书校验失败发生在 TLS 握手阶段，口令不会送达该 RDP 服务端；guacd 不读取 known-hosts.json。
 - 由 Node 依系统信任库认可的证书链（即 CA 签发）会直接接受并钉住，不询问。自签名的 RDP 证书——Windows 与 xrdp 默认就是——一律要问。
+
+### 用 guacd 连接需要 NLA 的 Windows 主机
+
+要求 NLA 的 Windows RDP 主机必须用 **guacd** 引擎。内建引擎不带凭据连接（CredSSP 保持关闭），在这类主机上会在登录界面之前、证书确认之前就失败。
+
+每台主机的 **允许不受信任的服务端证书（仅 guacd 引擎）** 开关关闭时（默认），网关发 ignore-cert=false：guacd 用运行 guacd 那台机器的系统 CA 信任库校验证书，并把连接用的地址与证书比对。Windows RDP 主机用自签证书（CN=计算机名，无 SAN），默认不被任何信任库认可；要只信任这一张证书而不关校验，按下面做：
+
+1. **在 Windows 主机上**读取并导出 RDP 证书的公开部分：`Get-ChildItem 'Cert:\LocalMachine\Remote Desktop'` → `Export-Certificate -Cert <证书> -FilePath rdp-host.cer`，记下 SHA-256 指纹。
+2. **在 guacd 主机上**（Debian/Ubuntu）：`sudo install -m 0644 rdp-host.cer /usr/local/share/ca-certificates/rdp-host.crt`，再 `sudo update-ca-certificates`；用 `openssl x509 -in /etc/ssl/certs/rdp-host.pem -noout -fingerprint -sha256` 与第 1 步核对，并 `openssl verify -CAfile /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/rdp-host.pem`。RHEL/Fedora：放到 `/etc/pki/ca-trust/source/anchors/` 后 `update-ca-trust extract`。Docker 里要在镜像中做——`docker cp` 进容器的文件在重建后会丢。撤销：删掉该文件并 `update-ca-certificates --fresh`。
+3. **用证书名称访问主机**：AirTerm 主机记录的地址填证书 CN 里的计算机名（不要填 IP），并在 guacd 宿主上解析它，例如在 `/etc/hosts` 加 `<主机IP> <计算机名>`。填 IP 与这张证书不匹配（无 SAN）——即使证书已受信任也会被拒（CERTIFICATE NAME MISMATCH）。
+
+若 guacd 在 WSL2、Docker 或另一台机器上：从 guacd 看 127.0.0.1 是它自己。AirTerm 的 guacd 地址/端口要指向可达端点（guacd 默认只听本机，需 `-b 0.0.0.0` 或在 guacd.conf 里设 bind_host），guacd 连 Windows 要用可达地址（WSL2 用 Windows 的 vEthernet 地址、Docker Desktop 用 host.docker.internal、远程宿主用局域网地址），并在 Windows 防火墙放行该来源子网到 TCP 3389。开关打开时才会发 ignore-cert=true，那是唯一跳过证书校验的方式，RDP 面板会一直显示告警带。
 
 ### 凭据
 
@@ -134,11 +148,11 @@ English: [README.md](README.md)
 
 ## 限制
 
-- 对真实 Windows 主机的 RDP、macOS 宿主未验证。
+- macOS 宿主未验证；Windows 只测了一台 Windows 11 主机（见上）。
 - guacd 引擎需要自备 guacd。
 - 凭据加密但没有主密码保护（见「数据与访问」）。
-- **内建 RDP 引擎做不了 NLA/CredSSP。** 它需要把口令放进页面，而本应用不这么做。它能连的是会先给出登录界面的主机（NLA 关，或「RDP 安全层」）；必须在登录界面之前先过 NLA 的主机只能走 guacd 引擎，那里凭据留在 Node 侧。
+- **内建 RDP 引擎做不了 NLA/CredSSP。** 它需要把口令放进页面，而本应用不这么做。它能连的是会先给出登录界面的主机（NLA 关，或「RDP 安全层」）；对要求 NLA 的主机会在登录界面之前失败（服务端拒绝它仅 TLS 的协商），这类主机只能走 guacd 引擎，那里凭据留在 Node 侧。
 - **服务端身份按 host:port 钉住，不是按主机记录。** 改名、复制、导出再导入主机都会保留它的钉住记录——这是有意的——删除主机记录也不会删掉钉住记录。指纹一旦变化一律拒绝，直到你在主机编辑里重置。
-- **guacd 的证书判定是 guacd 自己的。** ignore-cert 关闭时，结论来自运行 guacd 那台机器的 CA 信任库，所以自签名的 xrdp 证书在那里会失败，直到你打开该主机的开关。
+- **guacd 的证书判定是 guacd 自己的。** ignore-cert 关闭时，结论来自运行 guacd 那台机器的 CA 信任库，且名称校验用连接时填的地址，所以自签名证书（xrdp、Windows）在那里会失败，直到你把该证书导入 guacd 的 CA 库并用证书名称作地址，或打开该主机的开关（见「用 guacd 连接需要 NLA 的 Windows 主机」）。
 - **首次连接会等你**：最长 150 秒。始终不回答则连接断开、不钉住任何记录，下次再连会重新询问。
 - 重载只恢复标签列表，不恢复已建立的连接。

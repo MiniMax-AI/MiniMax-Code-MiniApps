@@ -189,9 +189,12 @@ export function createGuacdConnection(options) {
             stats.readyAt = Date.now() - startedAt;
           }
           if (instruction.name === 'error') {
+            // Guacamole's error instruction is "error,<message>,<code>" (the
+            // message first, numeric status second); verified against guacd
+            // 1.5.5 and the guacamole-common client parser.
             onError?.({
-              code: instruction.args[0] ?? '',
-              message: instruction.args[1] ?? 'guacd error',
+              code: instruction.args[1] ?? '',
+              message: instruction.args[0] ?? 'guacd error',
               fatal: true,
             });
           }
@@ -252,6 +255,12 @@ export function createGuacdConnection(options) {
     // "size" must precede "connect": guacd 1.6.0 derives the RDP geometry from
     // the optimal resolution advertised by this instruction.
     write('size', [initialSize.width, initialSize.height]);
+    // Handshake capability declaration for image encodings. guacd expects the
+    // client's supported image mimetypes before "connect"; without it
+    // user->info.image_mimetypes stays NULL and guacd 1.6.0 segfaults in
+    // guac_user_supports_webp when the RDP plugin encodes the first frame
+    // (measured against a Windows 11 host over RDPGFX).
+    write('image', ['image/png', 'image/jpeg']);
     write('connect', values);
     logger.debug?.('guac.connect', { protocol, args: values.length, version: stats.version });
   }
