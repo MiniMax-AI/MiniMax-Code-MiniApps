@@ -325,6 +325,8 @@ export async function start(context) {
         // Only write inside the user-chosen folder or the app's own docs folder.
         const root = state.saveDir || docsDir;
         if (!target.startsWith(root + sep) && target !== root) return send(res, 403, { error: '只能保存到选定的目录' });
+        // Never replace an existing file silently: "save as" must be confirmed by the user first.
+        if (existsSync(target) && !body.overwrite) return send(res, 409, { error: '同名文件已存在', code: 'exists', path: target });
         await mkdir(dirname(target), { recursive: true });
         const tmp = target + '.' + randomUUID() + '.tmp';
         await writeFile(tmp, bytes); await rename(tmp, target);
@@ -333,8 +335,9 @@ export async function start(context) {
       case '/api/doc/open-with': {
         const p = resolve(String(body.path || ''));
         if (!existsSync(p)) return send(res, 404, { error: '文件不存在' });
-        // Only files this app saved may be opened this way.
-        if (!p.startsWith(docsDir)) return send(res, 403, { error: '只能打开本应用保存的文档' });
+        // Only files this app saved may be opened this way: the app's own folder or the user-chosen save folder.
+        const allowedRoots = [docsDir, state.saveDir].filter(Boolean);
+        if (!allowedRoots.some((root) => p.startsWith(root + sep) || p === root)) return send(res, 403, { error: '只能打开本应用保存的文档' });
         const platform = process.platform;
         const cmd = platform === 'darwin' ? 'open' : platform === 'win32' ? 'explorer' : 'xdg-open';
         const child = spawn(cmd, [p], { detached: true, stdio: 'ignore' });

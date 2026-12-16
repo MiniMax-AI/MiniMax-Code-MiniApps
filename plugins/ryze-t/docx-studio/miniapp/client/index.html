@@ -437,7 +437,7 @@ async function openDocx(bytes, name, path) {
     current = { name, path: path ?? null, bytes };
     if (!path) {
       // Keep a working copy so the document survives a page reload (the host may reclaim the page at any time).
-      api('/api/doc/save', { path: null, name: 'working-' + name, bytes: Array.from(bytes) }).then((r) => { current.path = r.path; api('/api/state/set', { path: r.path, name }).catch(() => {}); }).catch(() => {});
+      api('/api/doc/save', { path: null, name: 'working-' + name, bytes: Array.from(bytes), overwrite: true }).then((r) => { current.path = r.path; api('/api/state/set', { path: r.path, name }).catch(() => {}); }).catch(() => {});
     }
     $('save').disabled = false; $('saveas').disabled = false; $('aiFab').disabled = false; $('openWithBtn').disabled = false; $('checkBtn').disabled = false; $('summaryBtn').disabled = false;
     $('docname').textContent = name + (path ? '  ·  ' + path : '');
@@ -452,7 +452,7 @@ async function openDocx(bytes, name, path) {
 
 async function saveBytes(bytes, name) {
   if (!current) return;
-  const res = await api('/api/doc/save', { path: current.path, name, bytes: Array.from(bytes) });
+  const res = await api('/api/doc/save', { path: current.path, name, bytes: Array.from(bytes), overwrite: true });
   current.path = res.path; current.name = res.name;
   $('docname').textContent = res.name + '  ·  ' + res.path;
   status('已保存到 ' + res.path);
@@ -1123,7 +1123,7 @@ $('save').onclick = async () => {
   if (!ribbon?.editor) return;
   const dir = await api('/api/save-dir/get', {}).catch(() => ({ dir: null }));
   if (dir.dir) {
-    const res = await api('/api/doc/save', { path: null, name: current.name, bytes: Array.from(ribbon.save()) });
+    const res = await api('/api/doc/save', { path: null, name: current.name, bytes: Array.from(ribbon.save()), overwrite: true });
     current.path = res.path; current.name = res.name;
     $('docname').textContent = res.name + '  ·  ' + res.path;
     status('已保存到 ' + res.path);
@@ -1135,8 +1135,11 @@ $('saveasCancel').onclick = () => $('saveasDlg').classList.remove('open');
 $('saveasOk').onclick = async () => {
   const name = $('saveasName').value.trim();
   if (!name) return;
+  let overwrite = false;
+  try { await api('/api/doc/save', { path: null, name, bytes: Array.from(ribbon.save()) }); }
+  catch (e) { if (!/同名文件已存在/.test(e.message)) { $('saveDirErr').textContent = ''; status('另存为失败：' + e.message); return; } overwrite = confirm('同名文件已存在，是否替换？'); if (!overwrite) return; }
   $('saveasDlg').classList.remove('open');
-  const res = await api('/api/doc/save', { path: null, name, bytes: Array.from(ribbon.save()) });
+  const res = await api('/api/doc/save', { path: null, name, bytes: Array.from(ribbon.save()), overwrite });
   current.path = res.path; current.name = res.name;
   $('docname').textContent = res.name + '  ·  ' + res.path;
   status('已另存为 ' + res.path);
