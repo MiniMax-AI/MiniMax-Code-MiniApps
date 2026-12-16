@@ -142,9 +142,9 @@ ul {
 
 .page-header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px 16px;
   flex-wrap: wrap;
 }
 
@@ -633,6 +633,8 @@ h3 {
 .trend {
   display: block;
   width: 100%;
+  max-width: 780px;
+  margin: 0 auto;
   height: auto;
 }
 
@@ -838,6 +840,78 @@ h3 {
   overflow-wrap: anywhere;
 }
 
+/* ---------- DeepSeek 精简拆分 ---------- */
+
+.ds-mini {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--mcode-border);
+}
+
+.ds-mini-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ds-mini-title {
+  font-size: 12px;
+  color: var(--mcode-text-muted);
+}
+
+.ds-mini-total {
+  font-size: 12px;
+  color: var(--mcode-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.ds-mini-total strong {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--mcode-text);
+}
+
+.ds-mini-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ds-mini-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--mcode-text-muted);
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+}
+
+.ds-mini-name {
+  color: var(--mcode-text);
+  white-space: nowrap;
+}
+
+.ds-mini-row strong {
+  color: var(--mcode-text);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ds-mini-meta {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.ds-empty {
+  padding: 8px 0 0;
+  border-top: 1px solid var(--mcode-border);
+}
+
 /* ---------- 订阅套餐额度 ---------- */
 
 .quota-grid {
@@ -951,7 +1025,7 @@ h3 {
 
 .data-table {
   width: 100%;
-  min-width: 820px;
+  min-width: 720px;
   border-collapse: collapse;
   font-size: 13px;
 }
@@ -987,7 +1061,7 @@ h3 {
 }
 
 .model-cell {
-  max-width: 220px;
+  max-width: 260px;
 }
 
 .model-cell-inner {
@@ -995,6 +1069,35 @@ h3 {
   align-items: center;
   gap: 8px;
   min-width: 0;
+}
+
+.model-cell-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.total-cell {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.share-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.share-line .share-track {
+  width: 52px;
+}
+
+.share-text {
+  font-size: 11px;
+  color: var(--mcode-text-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .model-cell-name {
@@ -1036,6 +1139,69 @@ h3 {
   height: 100%;
   border-radius: 999px;
   background: var(--mcode-chart-1);
+}
+
+/* ---------- 折叠明细 ---------- */
+
+.details-panel {
+  padding: 0;
+}
+
+.details-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 16px 20px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.details-summary::-webkit-details-marker {
+  display: none;
+}
+
+.details-summary:focus-visible {
+  outline: 2px solid var(--mcode-accent);
+  outline-offset: -2px;
+  border-radius: 12px;
+}
+
+.details-summary-title {
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.details-summary::after {
+  content: '展开';
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--mcode-text-muted);
+}
+
+.details-panel[open] .details-summary::after {
+  content: '收起';
+}
+
+.details-body {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  padding: 16px 20px 20px;
+  border-top: 1px solid var(--mcode-border);
+}
+
+.details-col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.details-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--mcode-text-muted);
 }
 
 /* ---------- 调用场景 ---------- */
@@ -1257,7 +1423,8 @@ h3 {
 
 @media (max-width: 900px) {
   .charts-grid,
-  .panel-grid {
+  .panel-grid,
+  .details-body {
     grid-template-columns: 1fr;
   }
 
@@ -1296,6 +1463,14 @@ h3 {
   .ds-groups,
   .quota-grid {
     grid-template-columns: 1fr;
+  }
+
+  .details-summary {
+    padding: 14px 16px;
+  }
+
+  .details-body {
+    padding: 14px 16px 16px;
   }
 
   .panel {

@@ -106,6 +106,26 @@ function formatPercent(part, total) {
   return p.toFixed(2) + '%';
 }
 
+function formatPercentValue(value) {
+  const n = Number(value);
+  if (value === null || value === undefined || !Number.isFinite(n)) return '—';
+  const rounded = Math.round(n * 10) / 10;
+  return (Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1)) + '%';
+}
+
+function formatDuration(ms) {
+  if (!(ms > 0)) return '';
+  const total = Math.floor(ms / 1000);
+  const days = Math.floor(total / 86400);
+  const hours = Math.floor((total % 86400) / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const parts = [];
+  if (days > 0) parts.push(days + ' 天');
+  if (hours > 0) parts.push(hours + ' 小时');
+  if (minutes > 0 && days === 0) parts.push(minutes + ' 分');
+  return parts.join(' ');
+}
+
 function parseDayKey(key) {
   const parts = String(key || '').split('-').map(Number);
   return new Date(parts[0], (parts[1] || 1) - 1, parts[2] || 1);
@@ -141,26 +161,6 @@ function formatDateTime(ms) {
   const d = new Date(ms);
   if (Number.isNaN(d.getTime())) return '';
   return pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
-}
-
-function formatPercentValue(value) {
-  const n = Number(value);
-  if (value === null || value === undefined || !Number.isFinite(n)) return '—';
-  const rounded = Math.round(n * 10) / 10;
-  return (Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1)) + '%';
-}
-
-function formatDuration(ms) {
-  if (!(ms > 0)) return '';
-  const total = Math.floor(ms / 1000);
-  const days = Math.floor(total / 86400);
-  const hours = Math.floor((total % 86400) / 3600);
-  const minutes = Math.floor((total % 3600) / 60);
-  const parts = [];
-  if (days > 0) parts.push(days + ' 天');
-  if (hours > 0) parts.push(hours + ' 小时');
-  if (minutes > 0 && days === 0) parts.push(minutes + ' 分');
-  return parts.join(' ');
 }
 
 function colorClass(index) {
@@ -428,28 +428,14 @@ function renderDashboard(data) {
   nodes.push(
     h(
       'section',
-      { class: 'panel-grid', 'aria-label': '计费方式与 DeepSeek 拆分' },
+      { class: 'panel-grid', 'aria-label': '计费方式与渠道占比' },
       renderBillingPanel(data),
-      renderDeepSeekPanel(data)
+      renderChannelDonutPanel(data)
     )
   );
-  nodes.push(
-    h(
-      'section',
-      { class: 'charts-grid', 'aria-label': '渠道占比与用量趋势' },
-      renderChannelDonutPanel(data),
-      renderTrendPanel(data)
-    )
-  );
+  nodes.push(renderTrendPanel(data));
   nodes.push(renderModelsSection(data));
-  nodes.push(
-    h(
-      'section',
-      { class: 'panel-grid', 'aria-label': '调用场景与数据来源' },
-      renderScenesPanel(data),
-      renderSources(data)
-    )
-  );
+  nodes.push(renderDetailsPanel(data));
   return nodes;
 }
 
@@ -459,7 +445,7 @@ function renderKpiSection(data) {
   const models = data.models || [];
   const channels = data.channels || [];
   const comp = [
-    { label: '输入（非缓存）', value: total.input || 0, cls: 'comp-input' },
+    { label: '输入', value: total.input || 0, cls: 'comp-input' },
     { label: '缓存读取', value: total.cacheRead || 0, cls: 'comp-cache' },
     { label: '输出', value: total.output || 0, cls: 'comp-output' },
   ];
@@ -473,7 +459,7 @@ function renderKpiSection(data) {
     h(
       'article',
       { class: 'kpi kpi-main panel' },
-      h('p', { class: 'kpi-label', text: '总 Token 用量' }),
+      h('p', { class: 'kpi-label', text: '总 Token' }),
       h(
         'p',
         { class: 'kpi-value', title: formatExact(totalTokens) + ' tokens' },
@@ -505,12 +491,14 @@ function renderKpiSection(data) {
     h(
       'article',
       { class: 'kpi panel' },
-      h('p', { class: 'kpi-label', text: '模型与渠道' }),
+      h('p', { class: 'kpi-label', text: '使用范围' }),
       h('p', { class: 'kpi-value' }, String(models.length), h('span', { class: 'kpi-unit', text: '个模型' })),
-      h('p', { class: 'kpi-sub', text: '来自 ' + channels.length + ' 个计费渠道' })
+      h('p', { class: 'kpi-sub', text: channels.length + ' 个计费渠道' })
     )
   );
 }
+
+// ---------- 套餐额度 ----------
 
 function quotaStatusInfo(win) {
   const status = win ? win.status : null;
@@ -568,11 +556,11 @@ function buildQuotaWindow(title, win) {
 
 function renderQuotaPanel(data) {
   const quota = data.quota;
-  const subText = quota && quota.ok ? 'MiniMax M Plan · ' + quota.regionLabel + ' · 实时查询' : 'MiniMax M Plan';
+  const subText = quota && quota.ok ? 'MiniMax M Plan · ' + quota.regionLabel : 'MiniMax M Plan';
   const section = h(
     'section',
     { class: 'panel vstack quota-panel', 'aria-labelledby': 'quota-title' },
-    h('header', { class: 'panel-head' }, h('h2', { id: 'quota-title', text: '订阅套餐额度' }), h('span', { class: 'panel-sub', text: subText }))
+    h('header', { class: 'panel-head' }, h('h2', { id: 'quota-title', text: '套餐额度' }), h('span', { class: 'panel-sub', text: subText }))
   );
   if (!quota) {
     section.appendChild(h('p', { class: 'panel-empty', text: '暂无套餐额度数据。' }));
@@ -596,10 +584,13 @@ function renderQuotaPanel(data) {
   return section;
 }
 
+// ---------- 计费方式（含 DeepSeek 拆分） ----------
+
 function renderBillingPanel(data) {
   const items = data.billing || [];
   const totalTokens = data.totals.totalTokens || 0;
   const rows = items.map(function (item) {
+    const channelNames = (item.channels || []).map(function (c) { return c.label; }).join('、');
     return h(
       'li',
       { class: 'kind-item' },
@@ -612,101 +603,73 @@ function renderBillingPanel(data) {
       ),
       h(
         'p',
-        { class: 'kind-value' },
+        { class: 'kind-value', title: channelNames ? '渠道：' + channelNames : '' },
         h('strong', { title: formatExact(item.totalTokens) + ' tokens', text: formatTokens(item.totalTokens) }),
-        h('span', { text: ' tokens · ' + formatExact(item.calls) + ' 次调用' })
-      ),
-      h(
-        'p',
-        { class: 'kind-channels', text: (item.channels || []).map(function (c) { return c.label; }).join('、') }
+        h('span', { text: ' tokens · ' + formatExact(item.calls) + ' 次' })
       )
     );
   });
 
-  return h(
+  const panel = h(
     'article',
     { class: 'panel vstack' },
-    h(
-      'header',
-      { class: 'panel-head' },
-      h('h2', { text: '计费方式构成' }),
-      h('span', { class: 'panel-sub', text: '套餐 vs 官方 API Key' })
-    ),
+    h('header', { class: 'panel-head' }, h('h2', { text: '计费方式' })),
     buildSplitBar(
       items.map(function (item) { return { kind: item.kind, label: item.label, totalTokens: item.totalTokens }; }),
       totalTokens,
       '按计费方式的 Token 占比'
     ),
-    h('ul', { class: 'kind-list' }, rows)
+    h('ul', { class: 'kind-list' }, rows),
+    renderDeepSeekMini(data)
   );
+  return panel;
 }
 
-function renderDeepSeekPanel(data) {
+function renderDeepSeekMini(data) {
   const ds = data.deepseek;
-  const head = h(
-    'header',
-    { class: 'panel-head' },
-    h('h2', { text: 'DeepSeek 用量拆分' }),
-    h('span', { class: 'panel-sub', text: '同一模型按计费渠道区分' })
-  );
   if (!ds) {
-    return h('article', { class: 'panel vstack' }, head, h('p', { class: 'panel-empty', text: '当前时间范围内没有 DeepSeek 用量。' }));
+    return h('p', { class: 'panel-empty ds-empty', text: '当前时间范围内没有 DeepSeek 用量。' });
   }
-
   const totalTokens = ds.totalTokens || 0;
   const groups = ds.groups || [];
   const kinds = ['plan', 'api-key'];
-  if (groups.some(function (g) { return g.kind === 'unknown'; })) kinds.push('unknown');
 
-  const tiles = kinds.map(function (kind) {
+  const splitItems = groups.map(function (g) { return { kind: g.kind, label: g.kind === 'plan' ? '套餐' : g.kind === 'api-key' ? '官方 API Key' : '其他', totalTokens: g.totalTokens }; });
+  const rows = kinds.map(function (kind) {
     let group = null;
     for (const g of groups) if (g.kind === kind) group = g;
-    const label = group ? group.label : kind === 'plan' ? '通过套餐' : kind === 'api-key' ? '通过官方 API Key' : '通过其他渠道';
-    const channels = group ? group.channels : [];
-    const models = group ? group.models : [];
     const tokens = group ? group.totalTokens : 0;
     const calls = group ? group.calls : 0;
+    const name = kind === 'plan' ? '套餐' : '官方 API Key';
+    const tooltip = group
+      ? '渠道：' + group.channels.join('、') + ' · 模型：' + group.models.join('、')
+      : '该渠道没有 DeepSeek 用量';
     return h(
-      'div',
-      { class: 'ds-group' },
-      h(
-        'div',
-        { class: 'ds-group-head' },
-        h('span', { class: 'dot ' + kindClass(kind), 'aria-hidden': 'true' }),
-        h('span', { class: 'ds-group-name', text: label }),
-        h('span', { class: 'ds-group-share', text: formatPercent(tokens, totalTokens) })
-      ),
-      h(
-        'p',
-        { class: 'ds-group-value' },
-        h('strong', { title: formatExact(tokens) + ' tokens', text: formatTokens(tokens) }),
-        h('span', { text: ' tokens · ' + formatExact(calls) + ' 次调用' })
-      ),
-      h('p', { class: 'ds-group-meta', text: channels.length ? '渠道：' + channels.join('、') : '渠道：—' }),
-      h('p', { class: 'ds-group-meta', text: models.length ? '模型：' + models.join('、') : '模型：—' })
+      'p',
+      { class: 'ds-mini-row', title: tooltip },
+      h('span', { class: 'dot ' + kindClass(kind), 'aria-hidden': 'true' }),
+      h('span', { class: 'ds-mini-name', text: name }),
+      h('strong', { title: formatExact(tokens) + ' tokens', text: formatTokens(tokens) }),
+      h('span', { class: 'ds-mini-meta', text: formatPercent(tokens, totalTokens) + ' · ' + formatExact(calls) + ' 次' })
     );
   });
 
   return h(
-    'article',
-    { class: 'panel vstack' },
-    head,
+    'div',
+    { class: 'ds-mini' },
     h(
-      'p',
-      { class: 'ds-summary' },
-      h('span', { class: 'ds-summary-label', text: 'DeepSeek 合计' }),
-      h('strong', { class: 'ds-summary-value', title: formatExact(totalTokens) + ' tokens', text: formatTokens(totalTokens) }),
+      'div',
+      { class: 'ds-mini-head' },
+      h('span', { class: 'ds-mini-title', text: 'DeepSeek 拆分' }),
       h(
         'span',
-        { class: 'ds-summary-meta', text: 'tokens · ' + formatExact(ds.calls) + ' 次调用 · 占全部 ' + formatPercent(totalTokens, data.totals.totalTokens || 0) }
+        { class: 'ds-mini-total' },
+        h('strong', { title: formatExact(totalTokens) + ' tokens', text: formatTokens(totalTokens) }),
+        h('span', { text: ' · ' + formatExact(ds.calls) + ' 次' })
       )
     ),
-    buildSplitBar(
-      groups.map(function (g) { return { kind: g.kind, label: g.label, totalTokens: g.totalTokens }; }),
-      totalTokens,
-      'DeepSeek 用量按计费渠道拆分'
-    ),
-    h('div', { class: 'ds-groups' }, tiles)
+    buildSplitBar(splitItems, totalTokens, 'DeepSeek 用量按计费渠道拆分'),
+    h('div', { class: 'ds-mini-rows' }, rows)
   );
 }
 
@@ -732,18 +695,15 @@ function buildSplitBar(items, totalValue, label) {
   return bar;
 }
 
+// ---------- 渠道占比 ----------
+
 function renderChannelDonutPanel(data) {
   const channels = data.channels || [];
   const totalTokens = data.totals.totalTokens || 0;
   return h(
     'article',
     { class: 'panel chart-panel' },
-    h(
-      'header',
-      { class: 'panel-head' },
-      h('h2', { text: '渠道用量占比' }),
-      h('span', { class: 'panel-sub', text: '按计费渠道 · Token 总量' })
-    ),
+    h('header', { class: 'panel-head' }, h('h2', { text: '渠道占比' })),
     h('div', { class: 'donut-wrap' }, buildDonut(channels, totalTokens)),
     h(
       'ul',
@@ -808,11 +768,12 @@ function buildDonut(channels, totalTokens) {
   return node;
 }
 
+// ---------- 用量趋势 ----------
+
 function renderTrendPanel(data) {
   const channels = data.channels || [];
   const monthly = data.range === 'all';
   const buckets = buildTrendBuckets(data, monthly);
-  const subText = monthly ? '按月 · 堆叠为各渠道' : '按天 · 堆叠为各渠道';
   return h(
     'article',
     { class: 'panel chart-panel' },
@@ -820,21 +781,9 @@ function renderTrendPanel(data) {
       'header',
       { class: 'panel-head' },
       h('h2', { text: '用量趋势' }),
-      h('span', { class: 'panel-sub', text: subText })
+      h('span', { class: 'panel-sub', text: monthly ? '按月' : '按天' })
     ),
-    buildTrendChart(buckets, channels),
-    h(
-      'ul',
-      { class: 'legend legend-inline' },
-      channels.map(function (channel) {
-        return h(
-          'li',
-          { class: 'legend-item' },
-          h('span', { class: 'dot ' + colorClass(channel.colorIndex), 'aria-hidden': 'true' }),
-          h('span', { class: 'legend-name', text: channel.label })
-        );
-      })
-    )
+    buildTrendChart(buckets, channels)
   );
 }
 
@@ -1020,18 +969,18 @@ function buildCompositionBar(segments, totalValue, label) {
   return bar;
 }
 
+// ---------- 模型明细 ----------
+
 function renderModelsSection(data) {
   const models = data.models || [];
   const totalTokens = data.totals.totalTokens || 0;
   const headRow = h(
     'tr',
     null,
-    h('th', { scope: 'col', text: '模型' }),
-    h('th', { scope: 'col', text: '渠道' }),
+    h('th', { scope: 'col', text: '模型 / 渠道' }),
     h('th', { scope: 'col', class: 'num', text: '合计 Token' }),
-    h('th', { scope: 'col', class: 'num', text: '占比' }),
-    h('th', { scope: 'col', class: 'num', text: '调用次数' }),
-    h('th', { scope: 'col', class: 'num', text: '输入（非缓存）' }),
+    h('th', { scope: 'col', class: 'num', text: '调用' }),
+    h('th', { scope: 'col', class: 'num', text: '输入' }),
     h('th', { scope: 'col', class: 'num', text: '缓存读取' }),
     h('th', { scope: 'col', class: 'num', text: '输出' })
   );
@@ -1053,19 +1002,27 @@ function renderModelsSection(data) {
           'span',
           { class: 'model-cell-inner' },
           h('span', { class: 'dot ' + colorClass(model.colorIndex), 'aria-hidden': 'true' }),
-          h('span', { class: 'model-cell-name', text: model.name, title: model.name })
+          h(
+            'span',
+            { class: 'model-cell-text' },
+            h('span', { class: 'model-cell-name', text: model.name, title: model.name }),
+            h('span', { class: 'cell-sub', text: model.channelLabel })
+          )
         )
       ),
-      h('td', { class: 'channel-cell', text: model.channelLabel }),
-      h('td', { class: 'num' }, h('strong', { title: formatExact(model.totalTokens) + ' tokens', text: formatTokens(model.totalTokens) })),
       h(
         'td',
         { class: 'num' },
         h(
           'span',
-          { class: 'share-cell' },
-          h('span', { text: formatPercent(model.totalTokens, totalTokens) }),
-          h('span', { class: 'share-track' }, shareFill)
+          { class: 'total-cell' },
+          h('strong', { title: formatExact(model.totalTokens) + ' tokens', text: formatTokens(model.totalTokens) }),
+          h(
+            'span',
+            { class: 'share-line' },
+            h('span', { class: 'share-track' }, shareFill),
+            h('span', { class: 'share-text', text: formatPercent(model.totalTokens, totalTokens) })
+          )
         )
       ),
       h('td', { class: 'num' }, formatExact(model.calls), failParts.length ? h('span', { class: 'cell-sub', text: failParts.join(' · ') }) : null),
@@ -1086,8 +1043,8 @@ function renderModelsSection(data) {
     h(
       'div',
       { class: 'section-head' },
-      h('h2', { id: 'models-title', text: '模型用量明细' }),
-      h('span', { class: 'panel-sub', text: '共 ' + models.length + ' 个模型 · 按 Token 总量排序' })
+      h('h2', { id: 'models-title', text: '模型明细' }),
+      h('span', { class: 'panel-sub', text: models.length + ' 个模型' })
     ),
     h(
       'div',
@@ -1097,35 +1054,28 @@ function renderModelsSection(data) {
   );
 }
 
-function renderScenesPanel(data) {
+// ---------- 调用场景与数据来源（折叠） ----------
+
+function renderScenesList(data) {
   const scenes = (data.scenes || []).slice(0, MAX_SCENE_ROWS);
-  const head = h(
-    'header',
-    { class: 'panel-head' },
-    h('h2', { text: '调用场景' }),
-    h('span', { class: 'panel-sub', text: 'zcode · 按请求类型' })
-  );
   if (scenes.length === 0) {
-    return h('article', { class: 'panel vstack' }, head, h('p', { class: 'panel-empty', text: '当前时间范围内没有带调用场景的 zcode 记录。' }));
+    return h('p', { class: 'panel-empty', text: '当前时间范围内没有带调用场景的 zcode 记录。' });
   }
   const maxCalls = scenes[0].calls || 1;
-  const rows = scenes.map(function (scene) {
-    const bar = h('span', { class: 'hbar' });
-    bar.style.width = Math.max(2, Math.round((scene.calls / maxCalls) * 100)) + '%';
-    return h(
-      'li',
-      { class: 'scene-row' },
-      h('span', { class: 'scene-name', text: scene.label, title: scene.label }),
-      h('span', { class: 'hbar-track' }, bar),
-      h('span', { class: 'scene-meta', title: formatExact(scene.totalTokens) + ' tokens', text: formatExact(scene.calls) + ' 次 · ' + formatTokens(scene.totalTokens) })
-    );
-  });
   return h(
-    'article',
-    { class: 'panel vstack' },
-    head,
-    h('ul', { class: 'scene-list' }, rows),
-    h('p', { class: 'note', text: '统计 zcode 数据库中的请求类型；MiniMax Code 的会话记录不含该字段。' })
+    'ul',
+    { class: 'scene-list' },
+    scenes.map(function (scene) {
+      const bar = h('span', { class: 'hbar' });
+      bar.style.width = Math.max(2, Math.round((scene.calls / maxCalls) * 100)) + '%';
+      return h(
+        'li',
+        { class: 'scene-row' },
+        h('span', { class: 'scene-name', text: scene.label, title: scene.label }),
+        h('span', { class: 'hbar-track' }, bar),
+        h('span', { class: 'scene-meta', title: formatExact(scene.totalTokens) + ' tokens', text: formatExact(scene.calls) + ' 次 · ' + formatTokens(scene.totalTokens) })
+      );
+    })
   );
 }
 
@@ -1153,8 +1103,8 @@ function sourceMeta(source) {
   return meta;
 }
 
-function renderSources(data) {
-  const rows = (data.sources || []).map(function (source) {
+function buildSourceRows(data) {
+  return (data.sources || []).map(function (source) {
     const status = sourceStatus(source);
     return h(
       'li',
@@ -1178,16 +1128,45 @@ function renderSources(data) {
       )
     );
   });
+}
 
+function renderSources(data) {
   return h(
     'section',
     { class: 'panel sources', 'aria-labelledby': 'sources-title' },
     h('h2', { id: 'sources-title', text: '数据来源' }),
-    h('ul', { class: 'source-list' }, rows),
+    h('ul', { class: 'source-list' }, buildSourceRows(data)),
     h('p', {
       class: 'note',
       text: '看板读取 zcode 的历史用量数据库与 MiniMax Code 的会话记录，按计费渠道与模型汇总 token 用量；套餐额度通过 MiniMax 官方接口查询。刷新会重新扫描并更新额度，不会修改原始记录。',
     })
+  );
+}
+
+function renderDetailsPanel(data) {
+  const scenes = data.scenes || [];
+  const sources = data.sources || [];
+  return h(
+    'details',
+    { class: 'panel details-panel' },
+    h(
+      'summary',
+      { class: 'details-summary' },
+      h('span', { class: 'details-summary-title', text: '调用场景与数据来源' }),
+      h('span', { class: 'panel-sub', text: sources.length + ' 个来源 · ' + scenes.length + ' 类请求' })
+    ),
+    h(
+      'div',
+      { class: 'details-body' },
+      h('div', { class: 'details-col' }, h('h3', { class: 'details-title', text: '调用场景（zcode）' }), renderScenesList(data)),
+      h(
+        'div',
+        { class: 'details-col' },
+        h('h3', { class: 'details-title', text: '数据来源' }),
+        h('ul', { class: 'source-list' }, buildSourceRows(data)),
+        h('p', { class: 'note', text: '只读本地 zcode 数据库与 MiniMax Code 会话；套餐额度来自 MiniMax 官方接口。' })
+      )
+    )
   );
 }
 
