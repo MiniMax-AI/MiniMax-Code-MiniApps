@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "miniapp-market",
+  "displayName": "MiniApp Market",
+  "version": "1.0.0",
+  "description": "Browse, inspect permissions, install, update, uninstall, and roll back community MiniApps from MiniMax-AI/MiniMax-Code-MiniApps.",
+  "author": "charlesnty612",
+  "icon": "icon.png",
+  "category": "Productivity",
+  "exampleQueries": [
+    "Open MiniApp Market",
+    "Browse community MiniApps",
+    "打开 MiniApp 市场"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
