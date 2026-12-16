@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "Zugecang Warehouse Finder",
+    "description": "Search rental warehouses by city, use, area and rent, with an engineering-drawing map of every match.",
+    "credit": "[sylvanxiao2](https://github.com/sylvanxiao2)"
+  },
+  "zh-CN": {
+    "title": "租个仓 · 找仓",
+    "description": "按城市、用途、面积与租金查找可租仓库，并用工程图纸风格的仓图展示每一条命中房源。",
+    "credit": "[sylvanxiao2](https://github.com/sylvanxiao2)",
+    "readme": "README.zh-CN.md"
+  }
+}

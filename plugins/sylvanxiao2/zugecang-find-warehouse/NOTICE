@@ -1,0 +1,20 @@
+租个仓 (Zugecang) — 仓储租赁撮合平台
+Copyright 2026 小辉哥投资（文昌）集团有限公司
+
+本作品以 Apache License, Version 2.0 发布（见 LICENSE 文件）。
+
+本 Mini App「租个仓 · 找仓」(zugecang-find-warehouse) 是该项目的轻应用改编版：
+miniapp/node/data/listings.json 的样本房源数据、仓图的球面距离模型与等距圆柱投影、
+以及工程图纸（墨蓝 / 纸面灰 / 安全橙）视觉语言均派生自原项目；Node 领域服务与客户端
+渲染层为本次改编新增。
+
+出处约定：凡通过本开源代码生成的产品或项目（含派生、改写、二次开发），必须在产品界面或
+相关文档的明显位置保留出处说明，至少包含：
+  项目名称：租个仓（Zugecang）
+  项目仓库：https://github.com/sylvanxiao2/zugecang
+  开源许可：Apache License, Version 2.0
+
+Attribution: Any product or project generated from this open-source code
+(including derivatives and adaptations) must retain a prominent attribution
+notice in the product UI or accompanying documentation, including at least
+the project name, the repository URL above, and the license reference.

@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "name": "zugecang-find-warehouse",
+  "displayName": "租个仓 · 找仓",
+  "version": "1.0.0",
+  "description": "租个仓找仓轻应用：按城市或半径查找仓库房源，含工程图纸风格的仓位置分布图、用途与租金筛选、房源详情。",
+  "author": "sylvanxiao2",
+  "icon": "icon.png",
+  "category": "Business",
+  "exampleQueries": [
+    "Open the Zugecang warehouse finder and show Shanghai listings",
+    "Find warehouses over 10000 square metres in Beijing"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
