@@ -19,8 +19,8 @@
   "surface": {
     "path": "/dashboard",
     "window": {
-      "width": 372,
-      "height": 236,
+      "width": 380,
+      "height": 240,
       "minWidth": 300,
       "minHeight": 200,
       "resizable": true,

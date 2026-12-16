@@ -21,7 +21,7 @@ const JSON_HEADERS = {
 const MAX_BODY_BYTES = 16 * 1024;
 
 function createDefaultPreferences() {
-  return { zones: [...DEFAULT_ZONES], format: '24' };
+  return { zones: [...DEFAULT_ZONES], format: '24', floatSize: 'm' };
 }
 
 function normalizePreferences(input) {
@@ -35,7 +35,9 @@ function normalizePreferences(input) {
     zones.push(id);
   }
   if (input.format !== '24' && input.format !== '12') return null;
-  return { zones, format: input.format };
+  const floatSize = input.floatSize === undefined ? 'm' : input.floatSize;
+  if (floatSize !== 's' && floatSize !== 'm' && floatSize !== 'l') return null;
+  return { zones, format: input.format, floatSize };
 }
 
 function sendJson(response, status, payload) {
@@ -113,7 +115,7 @@ export async function start(context) {
   function commitPreferences(next) {
     const run = writeChain.then(async () => {
       await persistPreferences(next);
-      preferences = { zones: [...next.zones], format: next.format };
+      preferences = { zones: [...next.zones], format: next.format, floatSize: next.floatSize };
       return preferences;
     });
     writeChain = run.catch(() => undefined);

@@ -1458,6 +1458,254 @@
         }
       }
 
+
+      /* Fixed floating size presets: S 320x200, M 380x240, L 460x280. Rows stretch to fill, so there is no bottom gap. */
+      .float-main {
+        display: flex;
+        flex-direction: column;
+      }
+
+      .float-list {
+        flex: 0 0 auto;
+        width: 100%;
+        min-height: 100%;
+        margin: 0;
+      }
+
+      .float-row {
+        flex: 1 1 auto;
+      }
+
+      .float-sizes {
+        display: inline-flex;
+        flex: none;
+        align-items: center;
+        gap: 2px;
+        padding: 2px;
+        border: 1px solid var(--mcode-border);
+        border-radius: 6px;
+        background: var(--mcode-bg-secondary);
+      }
+
+      .float-size-btn {
+        appearance: none;
+        height: 20px;
+        min-width: 20px;
+        padding: 0 5px;
+        border: 0;
+        border-radius: 4px;
+        background: transparent;
+        color: var(--mcode-text-muted);
+        font-size: 10px;
+        font-weight: 500;
+        line-height: 1;
+        cursor: pointer;
+      }
+
+      .float-size-btn:hover {
+        color: var(--mcode-text);
+      }
+
+      .float-size-btn[aria-pressed='true'] {
+        background: var(--mcode-surface);
+        color: var(--mcode-text);
+        box-shadow: var(--mcode-selected-shadow);
+      }
+
+      .float-size-btn:focus-visible {
+        outline: 2px solid var(--mcode-accent);
+        outline-offset: 1px;
+      }
+
+      .float-actions {
+        gap: 4px;
+      }
+
+      #float-widget[data-float-size='s'] {
+        padding: 6px;
+      }
+
+      #float-widget[data-float-size='s'] .float-card {
+        padding: 6px 9px 4px;
+        border-radius: 14px;
+      }
+
+      #float-widget[data-float-size='s'] .float-head {
+        height: 26px;
+        gap: 4px;
+      }
+
+      #float-widget[data-float-size='s'] .float-title {
+        gap: 4px;
+      }
+
+      #float-widget[data-float-size='s'] .float-title svg {
+        width: 13px;
+        height: 13px;
+      }
+
+      #float-widget[data-float-size='s'] .float-title h1 {
+        font-size: 12px;
+      }
+
+      #float-widget[data-float-size='s'] .float-btn {
+        height: 22px;
+        padding: 0 5px;
+        font-size: 10px;
+      }
+
+      #float-widget[data-float-size='s'] .float-size-btn {
+        height: 18px;
+        min-width: 18px;
+        padding: 0 4px;
+        font-size: 9px;
+      }
+
+      #float-widget[data-float-size='s'] .float-row {
+        min-height: 45px;
+        padding: 4px 0;
+        gap: 6px;
+      }
+
+      #float-widget[data-float-size='s'] .float-city {
+        gap: 2px;
+      }
+
+      #float-widget[data-float-size='s'] .float-city-line {
+        gap: 4px;
+        font-size: 12px;
+        line-height: 16px;
+      }
+
+      #float-widget[data-float-size='s'] .float-mark {
+        width: 18px;
+        height: 18px;
+        border-radius: 5px;
+        font-size: 9px;
+      }
+
+      #float-widget[data-float-size='s'] .float-phase {
+        gap: 3px;
+        font-size: 10px;
+        line-height: 14px;
+      }
+
+      #float-widget[data-float-size='s'] .float-phase-dot {
+        width: 5px;
+        height: 5px;
+      }
+
+      #float-widget[data-float-size='s'] .float-time-wrap {
+        gap: 2px;
+      }
+
+      #float-widget[data-float-size='s'] .float-time {
+        font-size: 21px;
+      }
+
+      #float-widget[data-float-size='s'] .float-meridiem {
+        font-size: 9px;
+      }
+
+      #float-widget[data-float-size='s'] .float-meta {
+        font-size: 10px;
+        line-height: 14px;
+      }
+
+      #float-widget[data-float-size='l'] {
+        padding: 10px;
+      }
+
+      #float-widget[data-float-size='l'] .float-card {
+        padding: 12px 16px 8px;
+        border-radius: 18px;
+      }
+
+      #float-widget[data-float-size='l'] .float-head {
+        height: 36px;
+      }
+
+      #float-widget[data-float-size='l'] .float-title {
+        gap: 7px;
+      }
+
+      #float-widget[data-float-size='l'] .float-title svg {
+        width: 17px;
+        height: 17px;
+      }
+
+      #float-widget[data-float-size='l'] .float-title h1 {
+        font-size: 15px;
+      }
+
+      #float-widget[data-float-size='l'] .float-btn {
+        height: 28px;
+        padding: 0 10px;
+        font-size: 12px;
+      }
+
+      #float-widget[data-float-size='l'] .float-sizes {
+        padding: 3px;
+      }
+
+      #float-widget[data-float-size='l'] .float-size-btn {
+        height: 24px;
+        min-width: 24px;
+        padding: 0 7px;
+        font-size: 11px;
+      }
+
+      #float-widget[data-float-size='l'] .float-row {
+        min-height: 58px;
+        padding: 6px 0;
+        gap: 12px;
+      }
+
+      #float-widget[data-float-size='l'] .float-city {
+        gap: 4px;
+      }
+
+      #float-widget[data-float-size='l'] .float-city-line {
+        gap: 7px;
+        font-size: 15px;
+        line-height: 21px;
+      }
+
+      #float-widget[data-float-size='l'] .float-mark {
+        width: 24px;
+        height: 24px;
+        border-radius: 7px;
+        font-size: 12px;
+      }
+
+      #float-widget[data-float-size='l'] .float-phase {
+        gap: 5px;
+        font-size: 12px;
+        line-height: 18px;
+      }
+
+      #float-widget[data-float-size='l'] .float-phase-dot {
+        width: 7px;
+        height: 7px;
+      }
+
+      #float-widget[data-float-size='l'] .float-time-wrap {
+        gap: 4px;
+      }
+
+      #float-widget[data-float-size='l'] .float-time {
+        font-size: 32px;
+      }
+
+      #float-widget[data-float-size='l'] .float-meridiem {
+        font-size: 12px;
+      }
+
+      #float-widget[data-float-size='l'] .float-meta {
+        font-size: 12px;
+        line-height: 18px;
+      }
+
       @media (prefers-reduced-motion: reduce) {
         .seg-btn,
         .btn,
@@ -1601,7 +1849,7 @@
       <span class="visually-hidden" id="app-announcer" role="status" aria-live="polite"></span>
     </div>
 
-    <div class="float-widget" id="float-widget" hidden>
+    <div class="float-widget" id="float-widget" data-float-size="m" hidden>
       <div class="float-card" id="float-card">
         <header class="float-head">
           <div class="float-title">
@@ -1610,6 +1858,11 @@
               <path d="M12 7.2v5l3.2 1.9" />
             </svg>
             <h1 data-i18n="appTitle">World Clock</h1>
+          </div>
+          <div class="float-sizes" role="group" aria-label="Floating window size" data-i18n-aria-label="floatSizeGroup">
+            <button type="button" class="float-size-btn" data-float-size="s" aria-pressed="false" aria-label="Small size" data-i18n-aria-label="floatSizeSmallAria" data-i18n-title="floatSizeSmallAria">S</button>
+            <button type="button" class="float-size-btn" data-float-size="m" aria-pressed="true" aria-label="Medium size" data-i18n-aria-label="floatSizeMediumAria" data-i18n-title="floatSizeMediumAria">M</button>
+            <button type="button" class="float-size-btn" data-float-size="l" aria-pressed="false" aria-label="Large size" data-i18n-aria-label="floatSizeLargeAria" data-i18n-title="floatSizeLargeAria">L</button>
           </div>
           <div class="float-actions">
             <button type="button" class="float-btn" id="float-expand-btn" aria-label="Expand to full view" data-i18n-aria-label="expandAria" data-i18n="expandButton">Expand</button>
@@ -1729,10 +1982,18 @@
       var FORMAT_24 = '24';
       var FORMAT_12 = '12';
       var FLOATING_MAX_WIDTH = 620;
-      var FLOAT_WIDTH = 372;
-      var FLOAT_MIN_HEIGHT = 200;
-      var FLOAT_HEIGHT_BASE = 68;
-      var FLOAT_ROW_HEIGHT = 54;
+      var FLOAT_SIZES = {
+        s: { width: 320, height: 200 },
+        m: { width: 380, height: 240 },
+        l: { width: 460, height: 280 }
+      };
+      var FLOAT_DEFAULT_SIZE = 'm';
+      var FLOAT_SIZE_TOLERANCE = 2;
+      var FLOAT_SIZE_LABEL_KEYS = {
+        s: 'floatSizeSmall',
+        m: 'floatSizeMedium',
+        l: 'floatSizeLarge'
+      };
       var API_BOOTSTRAP = '/dashboard/api/bootstrap';
       var API_PREFERENCES = '/dashboard/api/preferences';
       var WEEKDAYS_ZH = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
@@ -1766,6 +2027,14 @@
           dockShort: 'Dock',
           dockAria: 'Dock to side panel',
           floatListLabel: 'Current times around the world',
+          floatSizeGroup: 'Floating window size',
+          floatSizeSmall: 'Small',
+          floatSizeMedium: 'Medium',
+          floatSizeLarge: 'Large',
+          floatSizeSmallAria: 'Small size',
+          floatSizeMediumAria: 'Medium size',
+          floatSizeLargeAria: 'Large size',
+          floatSizeChanged: 'Window size: {size}',
           dialogTitle: 'Manage cities',
           closeDialog: 'Close city manager',
           selectedHeading: 'Selected cities',
@@ -1843,6 +2112,14 @@
           dockShort: '收回',
           dockAria: '收回主界面',
           floatListLabel: '各地当前时间',
+          floatSizeGroup: '悬浮窗口尺寸',
+          floatSizeSmall: '小',
+          floatSizeMedium: '中',
+          floatSizeLarge: '大',
+          floatSizeSmallAria: '小号尺寸',
+          floatSizeMediumAria: '中号尺寸',
+          floatSizeLargeAria: '大号尺寸',
+          floatSizeChanged: '窗口尺寸：{size}',
           dialogTitle: '管理城市',
           closeDialog: '关闭管理城市',
           selectedHeading: '已添加城市',
@@ -1903,7 +2180,7 @@
       var catalog = [];
       var catalogById = new Map();
       var maxZones = 6;
-      var prefs = { zones: [], format: FORMAT_24 };
+      var prefs = { zones: [], format: FORMAT_24, floatSize: FLOAT_DEFAULT_SIZE };
       var confirmedPrefs = null;
       var loaded = false;
       var loadState = 'loading';
@@ -1919,7 +2196,7 @@
       var windowState = { mode: 'inline' };
       var surface = 'regular';
       var windowSub = null;
-      var lastFloatHeightKey = '';
+      var floatSync = { running: false, pending: false, force: false, retryTimer: null, busyRetries: 0 };
       var errorSource = null;
       var currentErrorKey = null;
       var dragState = null;
@@ -1942,8 +2219,16 @@
         if (element && element.hidden !== hidden) element.hidden = hidden;
       }
 
+      function normalizeFloatSize(value) {
+        return value === 's' || value === 'm' || value === 'l' ? value : FLOAT_DEFAULT_SIZE;
+      }
+
+      function currentFloatSize() {
+        return normalizeFloatSize(prefs.floatSize);
+      }
+
       function clonePrefs(value) {
-        return { zones: value.zones.slice(), format: value.format };
+        return { zones: value.zones.slice(), format: value.format, floatSize: normalizeFloatSize(value.floatSize) };
       }
 
       function createSpan(className, text) {
@@ -2192,7 +2477,9 @@
           zones.push(id);
         }
         if (input.format !== FORMAT_24 && input.format !== FORMAT_12) return null;
-        return { zones: zones, format: input.format };
+        var floatSize = input.floatSize === undefined ? FLOAT_DEFAULT_SIZE : input.floatSize;
+        if (floatSize !== 's' && floatSize !== 'm' && floatSize !== 'l') return null;
+        return { zones: zones, format: input.format, floatSize: floatSize };
       }
 
       function validatePreferences(input) {
@@ -2221,6 +2508,8 @@
         for (var j = 0; j < placeholders.length; j += 1) setAttr(placeholders[j], 'placeholder', t(placeholders[j].getAttribute('data-i18n-placeholder')));
         var arias = document.querySelectorAll('[data-i18n-aria-label]');
         for (var k = 0; k < arias.length; k += 1) setAttr(arias[k], 'aria-label', t(arias[k].getAttribute('data-i18n-aria-label')));
+        var titles = document.querySelectorAll('[data-i18n-title]');
+        for (var m = 0; m < titles.length; m += 1) setAttr(titles[m], 'title', t(titles[m].getAttribute('data-i18n-title')));
         document.title = t('pageTitle');
       }
 
@@ -2280,6 +2569,8 @@
           floatLoading: document.getElementById('float-loading'),
           floatExpandBtn: document.getElementById('float-expand-btn'),
           floatDockBtn: document.getElementById('float-dock-btn'),
+          floatSizes: document.querySelector('.float-sizes'),
+          floatSizeButtons: Array.prototype.slice.call(document.querySelectorAll('.float-size-btn')),
           titleGroup: document.querySelector('.title-group')
         };
       }
@@ -2428,7 +2719,6 @@
             meta: meta
           });
         }
-        lastFloatHeightKey = '';
       }
 
       function renderCard(card, snap, refSnap, refZone, isRef) {
@@ -2540,8 +2830,8 @@
         rebuildCards();
         renderFloatList();
         syncFormatUi();
+        syncFloatSizeUi();
         if (!hasFailed) safeRender();
-        if (surface === 'floating') adjustFloatWindowHeight();
       }
 
       // ---------- Preferences ----------
@@ -2570,6 +2860,7 @@
             prefs = clonePrefs(confirmedPrefs);
             format = prefs.format;
             renderAll();
+            if (surface === 'floating') scheduleFloatWindowSync(false);
             if (dom.dialog.open) renderDialog();
             showErrorKey('saveError', 'save');
           });
@@ -2580,7 +2871,8 @@
         var normalized = next === FORMAT_12 ? FORMAT_12 : FORMAT_24;
         if (normalized === format || !loaded) return;
         format = normalized;
-        prefs = { zones: prefs.zones.slice(), format: format };
+        prefs = clonePrefs(prefs);
+        prefs.format = format;
         syncFormatUi();
         if (!hasFailed) safeRender();
         if (announce) setText(dom.announcer, t(format === FORMAT_12 ? 'format12Announce' : 'format24Announce'));
@@ -2593,8 +2885,8 @@
         rebuildCards();
         renderFloatList();
         syncFormatUi();
+        syncFloatSizeUi();
         if (!hasFailed) safeRender();
-        if (surface === 'floating') adjustFloatWindowHeight();
         if (dom.dialog.open) renderDialog();
         if (announcement) setText(dom.announcer, announcement);
         persistPreferences();
@@ -2604,7 +2896,9 @@
         if (!loaded || prefs.zones.indexOf(zoneId) !== -1 || prefs.zones.length >= maxZones) return;
         var zone = catalogById.get(zoneId);
         if (!zone) return;
-        applyPreferencesChange({ zones: prefs.zones.concat([zoneId]), format: prefs.format }, t('addedCity', { city: getCityName(zone) }));
+        var nextPrefs = clonePrefs(prefs);
+        nextPrefs.zones.push(zoneId);
+        applyPreferencesChange(nextPrefs, t('addedCity', { city: getCityName(zone) }));
         if (dom.dialog.open) dom.searchInput.focus();
       }
 
@@ -2612,10 +2906,11 @@
         if (!loaded || prefs.zones.length <= 1) return;
         var zone = catalogById.get(zoneId);
         if (!zone || prefs.zones.indexOf(zoneId) === -1) return;
-        var nextZones = prefs.zones.filter(function (id) {
+        var nextPrefs = clonePrefs(prefs);
+        nextPrefs.zones = nextPrefs.zones.filter(function (id) {
           return id !== zoneId;
         });
-        applyPreferencesChange({ zones: nextZones, format: prefs.format }, t('removedCity', { city: getCityName(zone) }));
+        applyPreferencesChange(nextPrefs, t('removedCity', { city: getCityName(zone) }));
         if (dom.dialog.open) dom.searchInput.focus();
       }
 
@@ -2814,29 +3109,27 @@
         return Boolean(state && state.mode === 'window' && state.window && typeof state.window.width === 'number' && state.window.width <= FLOATING_MAX_WIDTH);
       }
 
-      function desiredFloatHeight() {
-        var count = loaded && prefs.zones.length ? prefs.zones.length : 2;
-        return Math.max(FLOAT_MIN_HEIGHT, FLOAT_HEIGHT_BASE + count * FLOAT_ROW_HEIGHT);
+      function syncFloatSizeUi() {
+        var key = currentFloatSize();
+        if (dom.floatWidget) setAttr(dom.floatWidget, 'data-float-size', key);
+        for (var i = 0; i < dom.floatSizeButtons.length; i += 1) {
+          var button = dom.floatSizeButtons[i];
+          setAttr(button, 'aria-pressed', button.getAttribute('data-float-size') === key ? 'true' : 'false');
+          var labelKey = button.getAttribute('data-i18n-aria-label');
+          if (labelKey) setAttr(button, 'title', t(labelKey));
+        }
       }
 
-      function adjustFloatWindowHeight() {
-        if (!handle || surface !== 'floating') return;
-        var rows = loaded && prefs.zones.length ? prefs.zones.length : 0;
-        var key = String(rows);
-        if (lastFloatHeightKey === key) return;
-        lastFloatHeightKey = key;
-        var desired = desiredFloatHeight();
-        var currentHeight = windowState && windowState.mode === 'window' && windowState.window ? windowState.window.height : null;
-        if (currentHeight !== null && Math.abs(currentHeight - desired) <= 6) return;
-        var request;
-        try {
-          request = handle.update({ height: desired });
-        } catch (error) {
-          return;
-        }
-        Promise.resolve(request).then(function (result) {
-          if (result) applyWindowState(result);
-        }).catch(function () {});
+      function changeFloatSize(next) {
+        if (!loaded) return;
+        var key = normalizeFloatSize(next);
+        if (currentFloatSize() === key) return;
+        prefs = clonePrefs(prefs);
+        prefs.floatSize = key;
+        syncFloatSizeUi();
+        setText(dom.announcer, t('floatSizeChanged', { size: t(FLOAT_SIZE_LABEL_KEYS[key]) }));
+        persistPreferences();
+        scheduleFloatWindowSync(true);
       }
 
       function applyWindowState(state) {
@@ -2848,16 +3141,87 @@
         surface = nextSurface;
         document.documentElement.setAttribute('data-surface', surface);
         if (dom.floatWidget) setHidden(dom.floatWidget, surface !== 'floating');
+        if (surface === 'floating') syncFloatSizeUi();
         if (surface === 'floating' && dom.dialog && dom.dialog.open) closeDialog();
         updateToolbarVisibility(mode);
-        if (loaded && changed) {
-          if (!hasFailed) safeRender();
-          if (surface === 'floating') {
-            lastFloatHeightKey = '';
-            adjustFloatWindowHeight();
-          }
+        if (changed) {
+          if (loaded && !hasFailed) safeRender();
+          if (surface === 'floating') scheduleFloatWindowSync(false);
         }
         return surface;
+      }
+
+      function scheduleFloatWindowSync(forceResize) {
+        if (forceResize) {
+          floatSync.force = true;
+          floatSync.busyRetries = 0;
+        }
+        floatSync.pending = true;
+        if (floatSync.running) return;
+        floatSync.running = true;
+        Promise.resolve().then(stepFloatWindowSync).catch(function () {
+          floatSync.pending = false;
+          floatSync.force = false;
+        }).then(function () {
+          floatSync.running = false;
+          if (floatSync.pending) scheduleFloatWindowSync(false);
+        });
+      }
+
+      async function stepFloatWindowSync() {
+        while (floatSync.pending) {
+          floatSync.pending = false;
+          var force = floatSync.force;
+          floatSync.force = false;
+          if (!handle || surface !== 'floating' || !windowState || windowState.mode !== 'window' || !windowState.window) continue;
+          var key = currentFloatSize();
+          var preset = FLOAT_SIZES[key];
+          var win = windowState.window;
+          var sizeOk = Math.abs(win.width - preset.width) <= FLOAT_SIZE_TOLERANCE && Math.abs(win.height - preset.height) <= FLOAT_SIZE_TOLERANCE;
+          var locked = win.resizable === false;
+          if (sizeOk && locked && !force) {
+            floatSync.busyRetries = 0;
+            continue;
+          }
+          try {
+            if (!sizeOk || force) {
+              if (win.resizable === false) {
+                var unlockedState = await handle.update({ resizable: true });
+                if (unlockedState) applyWindowState(unlockedState);
+                if (surface !== 'floating' || currentFloatSize() !== key) {
+                  floatSync.pending = true;
+                  continue;
+                }
+              }
+              var resizedState = await handle.update({ width: preset.width, height: preset.height });
+              if (resizedState) applyWindowState(resizedState);
+              if (surface !== 'floating' || currentFloatSize() !== key) {
+                floatSync.pending = true;
+                continue;
+              }
+            }
+            if (windowState.window && windowState.window.resizable !== false) {
+              var lockedState = await handle.update({ resizable: false });
+              if (lockedState) applyWindowState(lockedState);
+            }
+            floatSync.busyRetries = 0;
+          } catch (error) {
+            floatSync.pending = false;
+            floatSync.force = false;
+            if (error && error.code === 'BUSY' && floatSync.busyRetries < 6) {
+              floatSync.busyRetries += 1;
+              if (!floatSync.retryTimer) {
+                floatSync.retryTimer = setTimeout(function () {
+                  floatSync.retryTimer = null;
+                  scheduleFloatWindowSync(false);
+                }, 200);
+              }
+              break;
+            }
+            showErrorKey(getWindowErrorKey(error), 'window');
+            break;
+          }
+        }
       }
 
       async function initWindowIntegration() {
@@ -2896,7 +3260,8 @@
       function handleFloatClick() {
         if (!handle || !loaded) return;
         clearError('window');
-        var patch = { width: FLOAT_WIDTH, height: desiredFloatHeight(), alwaysOnTop: true };
+        var preset = FLOAT_SIZES[currentFloatSize()];
+        var patch = { width: preset.width, height: preset.height, alwaysOnTop: true, resizable: true };
         if (windowState.mode !== 'window') patch.mode = 'window';
         var request;
         try {
@@ -2929,7 +3294,7 @@
         var fallback = false;
         var request;
         try {
-          request = handle.update({ width: width, height: height, x: x, y: y, alwaysOnTop: false });
+          request = handle.update({ width: width, height: height, x: x, y: y, alwaysOnTop: false, resizable: true });
         } catch (error) {
           showErrorKey(getWindowErrorKey(error), 'window');
           return;
@@ -2974,7 +3339,7 @@
         if (!dragState || !handle) return;
         dragState.scheduled = false;
         try {
-          Promise.resolve(handle.update({ x: dragState.lastX, y: dragState.lastY })).catch(function () {});
+          Promise.resolve(handle.update({ x: dragState.lastX, y: dragState.lastY, width: dragState.width, height: dragState.height, resizable: true })).catch(function () {});
         } catch (error) {}
       }
 
@@ -2994,6 +3359,7 @@
         }
         var win = windowState.window;
         if (typeof win.x !== 'number' || typeof win.y !== 'number') return;
+        var preset = FLOAT_SIZES[currentFloatSize()];
         dragState = {
           pointerId: event.pointerId,
           target: event.currentTarget,
@@ -3003,6 +3369,8 @@
           startY: win.y,
           lastX: win.x,
           lastY: win.y,
+          width: preset.width,
+          height: preset.height,
           moved: false,
           scheduled: false
         };
@@ -3041,10 +3409,15 @@
         } catch (error) {}
         if (!state.moved || !handle) return;
         try {
-          Promise.resolve(handle.update({ x: state.lastX, y: state.lastY })).then(function (next) {
+          Promise.resolve(handle.update({ x: state.lastX, y: state.lastY, width: state.width, height: state.height, resizable: true })).then(function (next) {
             if (next) applyWindowState(next);
-          }).catch(function () {});
-        } catch (error) {}
+            scheduleFloatWindowSync(false);
+          }).catch(function () {
+            scheduleFloatWindowSync(false);
+          });
+        } catch (error) {
+          scheduleFloatWindowSync(false);
+        }
       }
 
       // ---------- Loading & events ----------
@@ -3073,6 +3446,7 @@
             clearError('load');
             setLoadState('ready');
             renderAll();
+            if (surface === 'floating') scheduleFloatWindowSync(false);
             if (!hasFailed) scheduleNextTick();
             if (dom.dialog.open) renderDialog();
             updateToolbarVisibility(windowState.mode === 'window' ? 'window' : 'inline');
@@ -3109,6 +3483,11 @@
         dom.dockBtn.addEventListener('click', handleDockClick);
         dom.floatExpandBtn.addEventListener('click', handleFloatExpand);
         dom.floatDockBtn.addEventListener('click', handleDockClick);
+        dom.floatSizeButtons.forEach(function (button) {
+          button.addEventListener('click', function () {
+            changeFloatSize(button.getAttribute('data-float-size'));
+          });
+        });
 
         dom.floatCard.addEventListener('pointerdown', function (event) {
           beginWindowDrag(event, 'float');
@@ -3145,6 +3524,7 @@
 
       function init() {
         cacheDom();
+        syncFloatSizeUi();
         setLoadState('loading');
         setHidden(dom.floatBtn, true);
         setHidden(dom.dockBtn, true);
