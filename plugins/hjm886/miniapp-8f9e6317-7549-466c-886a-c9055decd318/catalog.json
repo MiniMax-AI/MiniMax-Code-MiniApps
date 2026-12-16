@@ -1,0 +1,14 @@
+{
+  "en": {
+    "title": "Execution Model Comparison Board",
+    "description": "Compare candidate execution models under one guidance model with weighted scoring, then keep the resulting selection rules.",
+    "credit": "[hjm886](https://github.com/hjm886)",
+    "readme": "README.md"
+  },
+  "zh-CN": {
+    "title": "执行模型比较台",
+    "description": "在同一指导模型下比较候选执行模型，逐项加权打分并沉淀选择规则。",
+    "credit": "[hjm886](https://github.com/hjm886)",
+    "readme": "README.zh-CN.md"
+  }
+}
