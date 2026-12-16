@@ -396,7 +396,7 @@ function wireEditor(editor) {
   mo.observe(editor.root, { childList: true, subtree: true, characterData: true });
   localizeTimers.push(mo);
   // Keep the header's revision count in sync after every edit (typing, ribbon commands, AI writes).
-  editor.root.addEventListener('input', () => { renderReview(); dropPendingPlan(); }, true);
+  editor.root.addEventListener('input', () => { renderReview(); bumpEpoch(); }, true);
   editor.root.addEventListener('focusout', () => setTimeout(renderReview, 300));
   localizeRibbon();
 }
@@ -436,7 +436,8 @@ async function openDocx(bytes, name, path) {
     ribbon.open(bytes, name);
     current = { name, path: path ?? null, bytes };
     agentSessionId = null;
-    dropPendingPlan('已打开另一份文档，之前待确认的修改已取消。');
+    bumpEpoch();
+    aiLog('bot', '已打开另一份文档，之前待确认的修改已取消。');
     if (!path) {
       // Keep a working copy so the document survives a page reload (the host may reclaim the page at any time).
       api('/api/doc/save', { path: null, name: 'working-' + name, bytes: Array.from(bytes), overwrite: true }).then((r) => { current.path = r.path; api('/api/state/set', { path: r.path, name }).catch(() => {}); }).catch(() => {});
@@ -628,6 +629,7 @@ async function restoreVersion(id) {
     const bytes = await apiBytes('/api/versions/get', { id });
     ribbon.open(bytes, current.name);
     current.bytes = bytes;
+    bumpEpoch();
     status('已回退到版本：' + v.label);
     refreshPanels();
   } catch (e) { status('回退失败：' + e.message); } finally { busy = false; }
@@ -674,6 +676,12 @@ function jumpToAnchor(anchorId) {
 // ---------- AI ----------
 // Pending plan awaiting the user's confirmation (chat mode without a selection).
 let pendingPlan = null;
+let pendingEpoch = 0; // the document epoch a pending plan was validated against
+// The document epoch: bumped whenever another document is opened, a version is restored, or the user edits the document.
+// AI requests, pending plans and summaries are tied to the epoch they started from and are discarded when it moves on.
+let docEpoch = 0;
+function bumpEpoch() { docEpoch++; dropPendingPlan(); }
+function epochCurrent(epoch) { return epoch === docEpoch; }
 
 // Live "working" indicator: shows a typing bubble and keeps it updated with the Agent's stage.
 let workingBubble = null;
@@ -758,7 +766,12 @@ function aiPreview(plans, wholeDocument) {
   const btns = document.createElement('div'); btns.className = 'btns';
   const ok = document.createElement('button'); ok.className = 'primary'; ok.textContent = wholeDocument ? '确认对整篇文档写入' : '确认写入修订';
   const no = document.createElement('button'); no.textContent = '放弃';
-  ok.onclick = async () => { const pl = pendingPlan; clearPending(); const list = Array.isArray(pl) ? pl : [pl]; if (list.length > 1) { batchDepth++; try { await applyBatch(list); } finally { batchDepth--; } } else await applyPlan(list[0]); };
+  ok.onclick = async () => {
+    const pl = pendingPlan; const epoch = pendingEpoch; clearPending();
+    if (!epochCurrent(epoch)) { aiLog('bot', '文档在确认前发生了变化，这次修改已取消，请重新发送。'); return; }
+    const list = Array.isArray(pl) ? pl : [pl];
+    if (list.length > 1) { batchDepth++; try { await applyBatch(list); } finally { batchDepth--; } } else await applyPlan(list[0]);
+  };
   no.onclick = () => { clearPending(); aiLog('bot', '已放弃这次修改。'); };
   btns.append(ok, no);
   box.appendChild(btns);
@@ -864,6 +877,7 @@ async function runAi() {
   lastInstruction = instruction;
   // Snapshot the selection now: validation and the write decision use this snapshot, not a later selection change.
   const selectionAtRequest = selection ? { anchorId: selection.anchorId, text: selection.text } : null;
+  const requestEpoch = docEpoch;
   aiLog('user', instruction, selectionAtRequest);
   showWorking('正在发送给 AI…');
   $('aiRun').textContent = '处理中…';
@@ -893,7 +907,10 @@ async function runAi() {
   try {
     const { prompt, scoped } = await api('/api/ai/prompt', { selection: selectionAtRequest, instruction, documentName: current.name, outline: outlineForAi() });
     const reply = await runAgent(prompt, onStatus);
+    // The reply was produced for the document as it was when the request was sent; discard it if that document is gone or changed.
+    if (!epochCurrent(requestEpoch)) { aiLog('bot', '文档在 AI 回复前发生了变化，这次请求已取消，请重新发送。'); return; }
     const planRes = await api('/api/ai/validate', { selection: selectionAtRequest, instruction, outline: outlineForAi(), reply });
+    if (!epochCurrent(requestEpoch)) { aiLog('bot', '文档在 AI 回复前发生了变化，这次请求已取消，请重新发送。'); return; }
     let wholeDocument = false;
     let plan = planRes.plan;
     if (!plan && planRes.rule) {
@@ -911,6 +928,7 @@ async function runAi() {
       if (plans.length > 1) { batchDepth++; try { await applyBatch(plans); } finally { batchDepth--; } } else await applyPlan(plans[0]);
     } else {
       pendingPlan = plans;
+      pendingEpoch = requestEpoch;
       aiLog('bot', wholeDocument ? '这次修改会作用于整篇文档，共 ' + plans.length + ' 处。请确认是否对整篇文档写入。' : plans.length > 1 ? '我找到了 ' + plans.length + ' 处要修改的地方，请确认是否写入。' : '我找到了要修改的段落，请确认是否写入。');
       aiPreview(plans, wholeDocument);
     }
@@ -1225,6 +1243,7 @@ async function openWithSystemApp() {
 async function runSummary() {
   if (!current || busy) return;
   busy = true;
+  const summaryEpoch = docEpoch;
   const body = $('summaryBody');
   body.innerHTML = '<div class="empty">正在阅读全文并生成摘要…</div>';
   showWorking('正在阅读全文并生成摘要…');
@@ -1232,6 +1251,7 @@ async function runSummary() {
     const { prompt } = await api('/api/ai/summary-prompt', { documentName: current.name, outline: outlineForAi() });
     if (!prompt) { body.innerHTML = '<div class="empty">没有可摘要的内容</div>'; return; }
     const reply = await runAgent(prompt, (stage, streamed) => showWorking(streamed ? stage + '：' + streamed.slice(-100).replace(/\s+/g, ' ') : stage));
+    if (!epochCurrent(summaryEpoch)) { body.innerHTML = '<div class="empty">文档在生成摘要期间发生了变化，请重新生成。</div>'; return; }
     const res = await api('/api/ai/validate-summary', { reply });
     body.innerHTML = '';
     if (!Array.isArray(res.sections) || !res.sections.length) { body.innerHTML = '<div class="empty">没有可摘要的内容</div>'; return; }
