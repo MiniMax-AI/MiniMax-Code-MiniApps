@@ -143,6 +143,26 @@ function formatDateTime(ms) {
   return pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
 }
 
+function formatPercentValue(value) {
+  const n = Number(value);
+  if (value === null || value === undefined || !Number.isFinite(n)) return '—';
+  const rounded = Math.round(n * 10) / 10;
+  return (Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1)) + '%';
+}
+
+function formatDuration(ms) {
+  if (!(ms > 0)) return '';
+  const total = Math.floor(ms / 1000);
+  const days = Math.floor(total / 86400);
+  const hours = Math.floor((total % 86400) / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const parts = [];
+  if (days > 0) parts.push(days + ' 天');
+  if (hours > 0) parts.push(hours + ' 小时');
+  if (minutes > 0 && days === 0) parts.push(minutes + ' 分');
+  return parts.join(' ');
+}
+
 function colorClass(index) {
   const value = typeof index === 'number' && index >= 0 ? index : 0;
   return 'c' + (value % CHART_COLOR_COUNT);
@@ -404,6 +424,7 @@ function renderDashboard(data) {
   }
 
   nodes.push(renderKpiSection(data));
+  nodes.push(renderQuotaPanel(data));
   nodes.push(
     h(
       'section',
@@ -489,6 +510,90 @@ function renderKpiSection(data) {
       h('p', { class: 'kpi-sub', text: '来自 ' + channels.length + ' 个计费渠道' })
     )
   );
+}
+
+function quotaStatusInfo(win) {
+  const status = win ? win.status : null;
+  if (status === 1) return { dot: 'status-ok', text: win.statusText || '正常', fill: '' };
+  if (status === 2) return { dot: 'status-danger', text: win.statusText || '已用尽', fill: 'is-exhausted' };
+  if (status === 3) return { dot: 'status-muted', text: win.statusText || '无此限制', fill: 'is-muted' };
+  return { dot: 'status-muted', text: (win && win.statusText) || '状态未知', fill: 'is-muted' };
+}
+
+function buildQuotaWindow(title, win) {
+  const w = win || {};
+  const status = quotaStatusInfo(w);
+  const noLimit = w.status === 3;
+  const remainingText = noLimit ? '不限' : formatPercentValue(w.remainingPercent);
+  const usedText = formatPercentValue(w.usedPercent);
+  const ariaLabel = title + (noLimit ? '：无此限制' : '：剩余 ' + remainingText + '，已用 ' + usedText);
+  const bar = h('div', { class: 'quota-track', role: 'img', 'aria-label': ariaLabel });
+  const fill = h('span', { class: 'quota-fill ' + status.fill });
+  let fillPercent = 0;
+  if (noLimit) fillPercent = 100;
+  else if (w.remainingPercent !== null && w.remainingPercent !== undefined && Number.isFinite(Number(w.remainingPercent))) {
+    fillPercent = Math.max(0, Math.min(100, Number(w.remainingPercent)));
+  }
+  fill.style.width = fillPercent + '%';
+  bar.appendChild(fill);
+
+  const metaParts = [];
+  if (w.endTimeMs !== null && w.endTimeMs !== undefined && Number.isFinite(Number(w.endTimeMs))) {
+    metaParts.push('重置 ' + formatDateTime(Number(w.endTimeMs)));
+    const remainMs = Number(w.endTimeMs) - Date.now();
+    if (remainMs > 0) metaParts.push('还有 ' + (formatDuration(remainMs) || '不到 1 分钟'));
+    else metaParts.push('即将重置');
+  }
+
+  return h(
+    'div',
+    { class: 'quota-window' },
+    h(
+      'header',
+      { class: 'quota-head' },
+      h('h3', { class: 'quota-name', text: title }),
+      h('span', { class: 'pill quota-pill' }, h('span', { class: 'dot ' + status.dot, 'aria-hidden': 'true' }), h('span', { text: status.text }))
+    ),
+    h(
+      'p',
+      { class: 'quota-value' },
+      h('strong', { text: remainingText }),
+      h('span', { class: 'quota-unit', text: noLimit ? '' : '剩余' }),
+      h('span', { class: 'quota-used', text: '已用 ' + usedText })
+    ),
+    bar,
+    metaParts.length ? h('p', { class: 'quota-meta', text: metaParts.join(' · ') }) : null
+  );
+}
+
+function renderQuotaPanel(data) {
+  const quota = data.quota;
+  const subText = quota && quota.ok ? 'MiniMax M Plan · ' + quota.regionLabel + ' · 实时查询' : 'MiniMax M Plan';
+  const section = h(
+    'section',
+    { class: 'panel vstack quota-panel', 'aria-labelledby': 'quota-title' },
+    h('header', { class: 'panel-head' }, h('h2', { id: 'quota-title', text: '订阅套餐额度' }), h('span', { class: 'panel-sub', text: subText }))
+  );
+  if (!quota) {
+    section.appendChild(h('p', { class: 'panel-empty', text: '暂无套餐额度数据。' }));
+    return section;
+  }
+  if (!quota.ok) {
+    section.appendChild(h('p', { class: 'panel-empty', text: (quota.message || '额度查询失败') + '。' }));
+    return section;
+  }
+  const pools = quota.pools || [];
+  if (pools.length === 0) {
+    section.appendChild(h('p', { class: 'panel-empty', text: '额度接口未返回套餐信息。' }));
+    return section;
+  }
+  for (const pool of pools) {
+    if (pools.length > 1 || pool.name !== 'general') {
+      section.appendChild(h('p', { class: 'quota-pool', text: '额度池：' + pool.name }));
+    }
+    section.appendChild(h('div', { class: 'quota-grid' }, buildQuotaWindow('5 小时窗口', pool.interval), buildQuotaWindow('周额度', pool.weekly)));
+  }
+  return section;
 }
 
 function renderBillingPanel(data) {
@@ -1081,7 +1186,7 @@ function renderSources(data) {
     h('ul', { class: 'source-list' }, rows),
     h('p', {
       class: 'note',
-      text: '看板只读取 zcode 的历史用量数据库与 MiniMax Code 的会话记录，按计费渠道与模型汇总 token 用量；刷新会重新扫描本地数据，不会修改原始记录。',
+      text: '看板读取 zcode 的历史用量数据库与 MiniMax Code 的会话记录，按计费渠道与模型汇总 token 用量；套餐额度通过 MiniMax 官方接口查询。刷新会重新扫描并更新额度，不会修改原始记录。',
     })
   );
 }

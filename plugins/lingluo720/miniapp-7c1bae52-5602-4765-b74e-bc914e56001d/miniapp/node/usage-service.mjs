@@ -23,12 +23,14 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { DatabaseSync } from 'node:sqlite';
+import { fetchPlanQuota } from './quota-service.mjs';
 
 export const RANGE_IDS = ['all', '30d', '7d', 'today'];
 
 const SNAPSHOT_VERSION = 2;
 const SNAPSHOT_FILE = 'snapshot.json';
 const CACHE_TTL_MS = 4000;
+const QUOTA_CACHE_TTL_MS = 45000;
 const MAX_MCODE_FILES = 4000;
 
 const SOURCE_META = {
@@ -835,26 +837,54 @@ export function createUsageService(options) {
 
   let cache = null;
   let inflight = null;
+  let quotaCache = null;
+  let quotaInflight = null;
 
   async function ensureScan(fresh, signal) {
-    if (!fresh && cache && Date.now() - cache.at <= CACHE_TTL_MS) return cache;
-    if (inflight) return inflight;
+    if (!fresh && cache && Date.now() - cache.at <= CACHE_TTL_MS) {
+      return { scan: cache.scan, at: cache.at, isNew: false };
+    }
+    if (inflight) {
+      const entry = await inflight;
+      return { scan: entry.scan, at: entry.at, isNew: false };
+    }
     inflight = (async () => {
       const scan = await scanAll({ env, signal });
       const at = Date.now();
       cache = { scan, at };
-      try {
-        await writeSnapshot(dataDir, buildSnapshot(scan, 'all', at));
-      } catch (err) {
-        if (logger && typeof logger.warn === 'function') {
-          logger.warn('usage.snapshot.write_failed', { code: (err && err.code) || 'write_failed' });
-        }
-      }
-      return cache;
+      return { scan, at };
     })().finally(() => {
       inflight = null;
     });
-    return inflight;
+    const entry = await inflight;
+    return { scan: entry.scan, at: entry.at, isNew: true };
+  }
+
+  async function getQuota(fresh, signal) {
+    if (!fresh && quotaCache && Date.now() - quotaCache.at <= QUOTA_CACHE_TTL_MS) return quotaCache.value;
+    if (quotaInflight) return quotaInflight;
+    quotaInflight = fetchPlanQuota({ env, signal })
+      .catch(() => ({ ok: false, reason: 'unexpected', message: '额度查询失败', fetchedAt: Date.now() }))
+      .then((value) => {
+        quotaCache = { at: Date.now(), value };
+        return value;
+      })
+      .finally(() => {
+        quotaInflight = null;
+      });
+    return quotaInflight;
+  }
+
+  async function persistSnapshot(scan, at, quota) {
+    try {
+      const snapshot = buildSnapshot(scan, 'all', at);
+      snapshot.quota = quota;
+      await writeSnapshot(dataDir, snapshot);
+    } catch (err) {
+      if (logger && typeof logger.warn === 'function') {
+        logger.warn('usage.snapshot.write_failed', { code: (err && err.code) || 'write_failed' });
+      }
+    }
   }
 
   async function getSnapshot(input) {
@@ -863,7 +893,11 @@ export function createUsageService(options) {
     const fresh = request.fresh === true;
     try {
       const entry = await ensureScan(fresh, request.signal);
-      return buildSnapshot(entry.scan, range, entry.at);
+      const quota = await getQuota(fresh, request.signal);
+      if (entry.isNew) await persistSnapshot(entry.scan, entry.at, quota);
+      const snapshot = buildSnapshot(entry.scan, range, entry.at);
+      snapshot.quota = quota;
+      return snapshot;
     } catch (err) {
       if (err && err.name === 'AbortError') throw err;
       const fallback = await readSnapshot(dataDir);
