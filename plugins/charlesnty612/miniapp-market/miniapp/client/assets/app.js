@@ -1668,8 +1668,7 @@ function categoryLabel(value) {
   return entry ? t(entry.labelKey) : value;
 }
 function plainCredit(raw) {
-  const link = /\[([^\]]+)\]\(([^)]+)\)/.exec(raw);
-  return (link ? link[1] : raw).replace(/[*_`]/g, "").trim();
+  return raw.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/[*_`]/g, "").trim();
 }
 function titleOf(item) {
   if (item.kind === "catalog") return bilingual(item.enTitle || item.zhTitle, item.zhTitle || item.enTitle) || item.displayName || item.pluginId;

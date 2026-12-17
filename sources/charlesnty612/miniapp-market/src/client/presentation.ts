@@ -11,8 +11,7 @@ export function categoryLabel(value: string) {
 }
 
 function plainCredit(raw: string) {
-  const link = /\[([^\]]+)\]\(([^)]+)\)/.exec(raw);
-  return (link ? link[1] : raw).replace(/[*_`]/g, '').trim();
+  return raw.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/[*_`]/g, '').trim();
 }
 
 export function titleOf(item: CatalogItem | InstalledPlugin) {

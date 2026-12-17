@@ -392,3 +392,28 @@ test('download source examples match the defaults and explain the API and Raw re
   }
   assert.equal(hints.size, 2);
 });
+
+test('catalog cards and details retain all authors in order across languages', async t => {
+  const item = {
+    ...candidate,
+    enCredit: '[Original](https://example.org/one) · Contributor',
+    zhCredit: '[Original](https://example.org/one) · [Contributor](https://example.org/two)',
+  };
+  const { document, click } = await openPage(t, input => {
+    switch (new URL(input, 'http://market.test').pathname) {
+      case '/api/v2/installed': return json({ context, items: [] });
+      case '/api/v2/backups': return json({ context, backups: [] });
+      case '/api/v2/bootstrap': return json(bootstrap);
+      case '/api/v2/catalog': return json({ ...catalog, items: [item] });
+      default: return failure('NOT_FOUND', 404);
+    }
+  });
+  await waitFor(() => document.querySelector('.card-author'), 'catalog ready');
+  for (let i = 0; i < 2; i++) {
+    assert.match(document.querySelector('.card-author').textContent, /Original · Contributor/);
+    click('.card-action');
+    assert.match(document.querySelector('#drawer').textContent, /Original · Contributor/);
+    click('.drawer-close');
+    click('#btn-lang');
+  }
+});
