@@ -777,6 +777,73 @@ describe('MiniApp Market HTTP server', () => {
       assert.equal(detail.body.local.pluginId, 'local-tool');
     });
 
+    it('uses the unmanaged local declaration in legacy cards and details without granting write access', async (t) => {
+      const profile = await startProfile(t, 'legacy-unmanaged', {
+        // Pin both catalog manifests to the same commit, with all traffic staying on loopback.
+        fetchImpl: (url, options) => fetch(community.url + new URL(url).pathname, options),
+      });
+      const settings = await postJson(profile.url + '/api/v2/settings', { rawBaseUrl: '', apiBaseUrl: '' });
+      assert.equal(settings.response.status, 200, settings.text);
+      const initial = await requestJson(profile.url + '/api/catalog?refresh=1');
+      assert.equal(initial.response.status, 200, initial.text);
+      const published = initial.body.items.find(item => item.pluginId === 'demo-app');
+      assert.equal(published.version, '1.0.0');
+      assert.equal(published.minHostVersion, '3.1.20');
+
+      const root = path.join(profile.plugins, 'demo-app');
+      await mkdir(path.join(root, '.minimax-plugin'), { recursive: true });
+      await mkdir(path.join(root, 'miniapp'));
+      await writeFile(path.join(root, '.minimax-plugin', 'plugin.json'), jsonMember(pluginManifest({ version: '1.1.0' })));
+      const manifest = path.join(root, 'miniapp', 'miniapp.json');
+      await writeFile(manifest, jsonMember({
+        schemaVersion: 1, engines: { mcode: '>=3.2.0' }, permissions: { device: ['microphone'] },
+      }));
+
+      const [catalog, detail, inventory, remote] = await Promise.all([
+        requestJson(profile.url + '/api/catalog'),
+        requestJson(profile.url + '/api/plugin/demo-app'),
+        requestJson(profile.url + '/api/v2/installed'),
+        requestJson(profile.url + '/api/v2/catalog?cacheOnly=1'),
+      ]);
+      for (const result of [catalog, detail, inventory, remote]) assert.equal(result.response.status, 200, result.text);
+      assert.equal(catalog.body.fromCache, true);
+      const card = catalog.body.items.find(item => item.pluginId === 'demo-app');
+      assert.equal(card.status, 'installed');
+      assert.equal(card.marketManaged, false);
+      assert.equal(card.installedVersion, '1.1.0');
+      assert.equal(inventory.body.items[0].targetRevision, null);
+      assert.equal(inventory.body.items[0].minHostVersion, '3.2.0');
+      assert.equal(remote.body.items.find(item => item.pluginId === 'demo-app').minHostVersion, '3.1.20');
+      assert.deepEqual([card.minHostVersion, detail.body.item.minHostVersion, detail.body.minHostVersion],
+        ['3.2.0', '3.2.0', '3.2.0']);
+      assert.deepEqual(card.permissions.map(entry => entry.id), ['device:microphone']);
+      assert.deepEqual(detail.body.permissions, card.permissions);
+
+      // Neither an absent bound nor an unreadable declaration inherits a different release's minimum.
+      for (const contents of [jsonMember({ schemaVersion: 1 }), '{broken']) {
+        await writeFile(manifest, contents);
+        const unverified = await requestJson(profile.url + '/api/plugin/demo-app');
+        assert.equal(unverified.response.status, 200, unverified.text);
+        assert.equal(unverified.body.minHostVersion, null);
+      }
+    });
+
+    it('keeps legacy host declarations local for a manually copied market itself', async (t) => {
+      const profile = await startProfile(t, 'legacy-self');
+      const root = path.join(profile.plugins, SELF_PLUGIN_ID);
+      await mkdir(path.join(root, '.minimax-plugin'), { recursive: true });
+      await mkdir(path.join(root, 'miniapp'));
+      await writeFile(path.join(root, '.minimax-plugin', 'plugin.json'),
+        jsonMember(pluginManifest({ name: SELF_PLUGIN_ID, version: '1.1.0' })));
+      await writeFile(path.join(root, 'miniapp', 'miniapp.json'),
+        jsonMember({ schemaVersion: 1, engines: { mcode: '>=3.1.26' } }));
+      const detail = await requestJson(profile.url + '/api/plugin/' + SELF_PLUGIN_ID);
+      assert.equal(detail.response.status, 200, detail.text);
+      assert.equal(detail.body.item.status, 'self');
+      assert.equal(detail.body.item.marketManaged, false);
+      assert.equal(detail.body.minHostVersion, '3.1.26');
+    });
+
     it('does not offer a legacy update for an installed package with an incomplete version', async (t) => {
       const profile = await startProfile(t, 'legacy-incomplete-version');
       const installedPath = path.join(profile.plugins, 'demo-app');

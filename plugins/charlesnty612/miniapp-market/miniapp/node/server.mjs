@@ -501,9 +501,9 @@ export function createServerHandler(context, deps = {}) {
 
   function summarizeItem(item, installed, backupCount) {
     const status = statusFor(item, installed);
-    // The preview can install a newer commit than the cached catalog. Use the
-    // on-disk declaration when showing that installation, never for an offered update.
-    const declaration = status === 'installed' && installed?.marketManaged ? installed : item;
+    // Even read-only installs can differ from the cached catalog. Show the
+    // on-disk declaration unless the card is offering a specific update.
+    const declaration = installed && status !== 'update_available' ? installed : item;
     const permissions = Array.isArray(declaration.permissions) ? declaration.permissions : [];
     return {
       pluginId: asText(item.pluginId),
