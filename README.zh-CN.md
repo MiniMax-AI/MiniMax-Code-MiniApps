@@ -113,7 +113,7 @@ MiniMax Code Agent 通过宿主 MCP 客户端与 MiniApp 协作。业务请求�
 | [Mailgun 数据面板](plugins/boldandigital/mailgun-dashboard/) | 查看 Mailgun 发信域名的投递统计、DNS 健康状态和近期事件。 | [boldandigital](https://github.com/boldandigital) |
 | [邮箱](plugins/chang-yo/mail/README.zh-CN.md) | 自填 IMAP / SMTP 设置，收信、阅读和写信，让 Agent 查信并准备待审核的草稿。 | [Dela Agent Project](https://github.com/Dela-Agent-Project) · [Chang-Yo](https://github.com/Chang-Yo) |
 | [Live Stream Recorder](plugins/charlesnty612/live-stream-recorder/README.zh-CN.md) | 多平台直播录制、弹幕分析与高能切片原生工作台；录制引擎在你同意后按需下载 | [charlesnty612](https://github.com/charlesnty612) |
-| [MiniApp 市场](plugins/charlesnty612/miniapp-market/README.zh-CN.md) | 浏览社区已合并的 MiniApp，安装前核对权限与说明，支持按需下载安装、更新、卸载与本地备份回滚。 | [charlesnty612](https://github.com/charlesnty612) |
+| [MiniApp 市场](plugins/charlesnty612/miniapp-market/README.zh-CN.md) | 浏览社区已合并的 MiniApp，安装前核对权限与说明，支持按需下载安装、更新、卸载与本地备份回滚。 | [charlesnty612](https://github.com/charlesnty612) · dazhi |
 | [世界时钟 / World Clock](plugins/chimyves/miniapp-d868fead-7427-4a03-97ae-67fb68b0b4c6/README.zh-CN.md) | 多城市世界时钟：内置 151 个城市、覆盖 114 个 IANA 时区，可自定义增删城市与时区，实时对照当地时间、时差和日期，自动适配夏令时；界面随 MiniMax Code 语言自动切换（默认英文，支持简体中文），并支持可拖动的无边框透明置顶悬浮小窗 | [chimyves](https://github.com/chimyves) |
 | [抖音原视频提取](plugins/eijdmslpk/douyin-extractor/README.zh-CN.md) | 粘贴抖音作品链接或分享文案，列出平台实际提供的全部清晰度，下载最高画质的无水印原视频；无需账号、Cookie 或登录 | [eijdmslpk](https://github.com/eijdmslpk) |
 | [执行模型比较台](plugins/hjm886/miniapp-8f9e6317-7549-466c-886a-c9055decd318/README.zh-CN.md) | 在同一指导模型下比较候选执行模型，逐项加权打分并沉淀选择规则。 | [hjm886](https://github.com/hjm886) |
