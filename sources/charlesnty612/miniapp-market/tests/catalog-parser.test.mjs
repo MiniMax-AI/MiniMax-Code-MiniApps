@@ -15,9 +15,10 @@
 import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { setImmediate } from 'node:timers/promises';
 
 import {
   CACHE_TTL_MS,
@@ -28,6 +29,9 @@ import {
   normalizePermissions,
   parseCatalogTable,
 } from '../miniapp/node/catalog-service.mjs';
+import { createCoordination } from '../miniapp/node/coordination.mjs';
+import { DEFAULT_RAW_BASE } from '../miniapp/node/http-utils.mjs';
+import { extractPluginMetadata, inspectPermissions } from '../miniapp/node/plugin-metadata.mjs';
 
 /* ------------------------------------------------------------------------------------------- */
 /* Test scaffolding                                                                              */
@@ -86,7 +90,7 @@ const SAMPLE_CATALOG = String.raw`# 小程序目录
 
 | 名称 | 描述 | 作者 |
 | :--- | :---: | ---: |
-| [周计划 \\[测试\\] \| 版本](plugins/Alanhean/weekly-planner/) | 带 \| 竖线的描述 | Alan \| Bob |
+| [周计划 \[测试\] \| 版本](plugins/Alanhean/weekly-planner/) | 带 \| 竖线的描述 | Alan \| Bob |
 | [专注计时](plugins/bob/focus-timer/README_ZH.md) | 一个番茄钟 | Bob |
 | [便签助手](plugins/carol/note-helper/README.zh-CN.md) | 快速记事 | Carol |
 | [裸目录链接](plugins/dave/en-only-plugin/) | 没有 README | Dave |
@@ -141,12 +145,25 @@ describe('parseCatalogTable', () => {
   });
 
   it('unescapes pipes inside cells and brackets inside titles', () => {
-    // `unescapeCell` runs once over the whole cell and once more over the link text, so a literal
-    // bracket pair inside a title is authored as `\\[` / `\\]` while a pipe needs only `\|`.
     const [entry] = parseCatalogTable(SAMPLE_CATALOG);
     assert.equal(entry.title, '周计划 [测试] | 版本');
     assert.equal(entry.description, '带 | 竖线的描述');
     assert.equal(entry.credit, 'Alan | Bob');
+  });
+
+  it('unescapes link labels and plain cells only once, preserving unrelated text', () => {
+    const [entry] = parseCatalogTable(
+      [
+        startMarker(),
+        '| Name | Description | Credit |',
+        '| --- | --- | --- |',
+        String.raw`| [Path C:\\example \\* \\?](plugins/example/path-tool/) | Path C:\\example \[note\] \| more | Plain *text* \? |`,
+        endMarker(),
+      ].join('\n'),
+    );
+    assert.equal(entry.title, String.raw`Path C:\example \* \?`);
+    assert.equal(entry.description, String.raw`Path C:\example [note] | more`);
+    assert.equal(entry.credit, String.raw`Plain *text* \?`);
   });
 
   it('keeps the published author directory casing while validating the plugin id', () => {
@@ -229,7 +246,7 @@ const ZH_CATALOG = String.raw`# 小程序目录
 
 | 名称 | 描述 | 作者 |
 | :--- | :--- | :--- |
-| [周计划 \\[测试\\] \| 版本](plugins/Alanhean/weekly-planner/) | 带 \| 竖线的描述 | Alan |
+| [周计划 \[测试\] \| 版本](plugins/Alanhean/weekly-planner/) | 带 \| 竖线的描述 | Alan |
 | [专注计时](plugins/bob/focus-timer/README_ZH.md) | 一个番茄钟 | Bob |
 | [便签助手](plugins/carol/note-helper/README.zh-CN.md) | 快速记事 | Carol |
 | [仅中文插件](plugins/erin/zh-only-plugin/) | 只有中文条目 | Erin |
@@ -471,6 +488,36 @@ describe('normalizePermissions', () => {
     assert.deepEqual(normalizePermissions({ permissions: [] }), []);
     assert.deepEqual(normalizePermissions({ agentAccess: [], deviceAccess: [] }), []);
     assert.deepEqual(normalizePermissions({ permissions: { tool: [] } }), []);
+  });
+});
+
+describe('manifest metadata provenance', () => {
+  it('distinguishes absent, malformed and unknown permission declarations', () => {
+    assert.equal(inspectPermissions(null).permissionsKnown, false);
+    assert.equal(inspectPermissions({ schemaVersion: 1 }).permissionsKnown, true);
+    const malformed = inspectPermissions({ permissions: { agent: 'run' } });
+    assert.equal(malformed.permissionsValid, false);
+    assert.deepEqual(malformed.permissions, []);
+    const unknown = inspectPermissions({ permissions: { agent: ['run', 'future'], offline: [] } });
+    assert.equal(unknown.permissionsValid, true);
+    assert.equal(unknown.permissionsKnown, false);
+    assert.deepEqual(unknown.unknownPermissions, ['agent:future', 'offline']);
+    assert.deepEqual(unknown.permissionsDeclaration, { permissions: { agent: ['run', 'future'], offline: [] } });
+    assert.deepEqual(unknown.permissions.map(({ id }) => id), ['agent:run']);
+  });
+
+  it('keeps real zero versions and known empty declarations distinct from unknown metadata', () => {
+    const valid = extractPluginMetadata({ version: '0.0.0' }, {});
+    assert.equal(valid.version, '0.0.0');
+    assert.equal(valid.capabilities.agentsCount, 0);
+    assert.equal(valid.capabilitiesKnown, true);
+    assert.equal(valid.minHostVersionKnown, true);
+    assert.equal(valid.minHostVersion, null);
+    const ambiguous = extractPluginMetadata({ version: 'invalid', agents: {} }, {}, { coherent: false });
+    assert.equal(ambiguous.version, null);
+    assert.equal(ambiguous.capabilities.agentsCount, null);
+    assert.equal(ambiguous.capabilitiesKnown, false);
+    assert.equal(ambiguous.minHostVersionKnown, false);
   });
 });
 
@@ -761,7 +808,7 @@ const PLUGIN_MANIFEST = {
 };
 
 const MINIAPP_MANIFEST = {
-  schemaVersion: 2,
+  schemaVersion: 1,
   permissions: { device: ['notifications'], host: ['navigation.read'] },
   surface: { window: { width: 960 } },
   engines: { mcode: '>=3.1.16' },
@@ -801,11 +848,11 @@ function defaultRoutes() {
 /** Records every requested URL and answers from `routes` (404 for anything unlisted). */
 function createRemote(routes = defaultRoutes()) {
   const calls = [];
-  const fetchImpl = async (url) => {
+  const fetchImpl = async (url, options) => {
     const href = String(url);
     calls.push(href);
     const handler = routes.get(href);
-    return handler ? handler() : notFoundResponse();
+    return handler ? handler(options) : notFoundResponse();
   };
   return { fetchImpl, calls, routes };
 }
@@ -848,6 +895,152 @@ describe('createCatalogService', () => {
     });
   });
 
+  it('returns an explicit cache-only miss with zero network requests', async () => {
+    const { service, remote } = await setupService();
+    const result = await service.getCatalog({ cacheOnly: true, refresh: true });
+    assert.deepEqual(result, {
+      items: [], sourceRevision: result.sourceRevision, snapshotRevision: null, lastSyncAt: null,
+      fromCache: true, staleWarning: null, cacheMiss: true,
+    });
+    assert.equal(typeof result.sourceRevision, 'string');
+    assert.deepEqual(remote.calls, []);
+  });
+
+  it('shares cold work until its final subscriber cancels, then starts a fresh request', { timeout: 2000 }, async () => {
+    const { service, remote } = await setupService();
+    const { promise: started, resolve: start } = Promise.withResolvers();
+    const { promise: released, resolve: release } = Promise.withResolvers();
+    const url = `${REPO_BASE}/README.md`;
+    remote.routes.set(url, ({ signal }) => {
+      start(signal);
+      return released.then(() => textResponse(EN_CATALOG));
+    });
+    const firstController = new AbortController();
+    const secondController = new AbortController();
+    const first = assert.rejects(service.getCatalog({ signal: firstController.signal }), { name: 'AbortError' });
+    const second = assert.rejects(service.getCatalog({ signal: secondController.signal }), { name: 'AbortError' });
+    try {
+      const transport = await started;
+      await setImmediate();
+      firstController.abort();
+      await first;
+      assert.equal(transport.aborted, false);
+      assert.equal(remote.calls.filter((call) => call === url).length, 1);
+      secondController.abort();
+      await second;
+      assert.equal(transport.aborted, true);
+      remote.routes.set(url, () => textResponse(EN_CATALOG));
+      const next = await service.getCatalog();
+      assert.equal(next.fromCache, false);
+      assert.equal(remote.calls.filter((call) => call === url).length, 2);
+    } finally {
+      release();
+    }
+  });
+
+  it('replaces a shared pending refresh and prevents its late write even when upstream ignores abort', { timeout: 2000 }, async () => {
+    const { service, remote, dataDir } = await setupService();
+    const current = await service.getCatalog();
+    const { promise: started, resolve: start } = Promise.withResolvers();
+    const { promise: gate, resolve: release } = Promise.withResolvers();
+    const url = `${REPO_BASE}/README.md`;
+    remote.routes.set(url, ({ signal }) => {
+      start(signal);
+      return gate.then(() => textResponse(EN_CATALOG));
+    });
+    const old = assert.rejects(service.getCatalog({ refresh: true }), { code: 'STALE_CATALOG', status: 409 });
+    const transport = await started;
+    try {
+      const cached = await service.getCatalog({ cacheOnly: true });
+      assert.equal(cached.snapshotRevision, current.snapshotRevision);
+      remote.routes.set(url, () => textResponse(EN_CATALOG));
+      remote.routes.set(`${PLUGIN_URL}/.minimax-plugin/plugin.json`, () => jsonResponse({ ...PLUGIN_MANIFEST, version: '2.0.0' }));
+      const replacement = await service.getCatalog({ refresh: true });
+      assert.notEqual(replacement.snapshotRevision, current.snapshotRevision);
+      assert.equal(replacement.sourceRevision, current.sourceRevision);
+      assert.equal(replacement.items[0].version, '2.0.0');
+      assert.equal(transport.aborted, true);
+      await old;
+      release();
+      await setImmediate();
+      const diskCache = JSON.parse(await readFile(path.join(dataDir, 'cache', 'catalog.json'), 'utf8'));
+      assert.equal(diskCache.snapshotRevision, replacement.snapshotRevision);
+      assert.equal(diskCache.items[0].version, '2.0.0');
+    } finally {
+      release();
+    }
+  });
+
+  it('serves cached detail and icons while catalog refresh is pending', { timeout: 2000 }, async () => {
+    const { service, remote } = await setupService();
+    const catalog = await service.getCatalog();
+    const options = { sourceRevision: catalog.sourceRevision, snapshotRevision: catalog.snapshotRevision };
+    const detailOnly = await service.getPluginDetail('weekly-planner', { ...options, cacheOnly: true });
+    assert.equal(detailOnly.readmeLoaded, false);
+    assert.equal(detailOnly.item.version, '1.4.0');
+    const detail = await service.getPluginDetail('weekly-planner', options);
+    await service.getPluginIcon('weekly-planner', options);
+    const { promise: started, resolve: start } = Promise.withResolvers();
+    const { promise: gate, resolve: release } = Promise.withResolvers();
+    remote.routes.set(`${REPO_BASE}/README.md`, () => {
+      start();
+      return gate.then(() => textResponse(EN_CATALOG));
+    });
+    const pending = service.getCatalog({ refresh: true });
+    try {
+      await started;
+      const calls = remote.calls.length;
+      assert.deepEqual(await service.getPluginDetail('weekly-planner', options), detail);
+      assert.deepEqual((await service.getPluginIcon('weekly-planner', options)).buffer, ICON_BYTES);
+      assert.equal(remote.calls.length, calls);
+    } finally {
+      release();
+      await pending;
+    }
+  });
+
+  it('cancels obsolete detail and refetches same-path same-version icons after refresh', { timeout: 2000 }, async () => {
+    const { service, remote } = await setupService();
+    const catalog = await service.getCatalog();
+    const initial = { sourceRevision: catalog.sourceRevision, snapshotRevision: catalog.snapshotRevision };
+    await service.getPluginIcon('weekly-planner', initial);
+    const { promise: started, resolve: start } = Promise.withResolvers();
+    const { promise: gate, resolve: release } = Promise.withResolvers();
+    const readmeUrl = `${PLUGIN_URL}/README.md`;
+    remote.routes.set(readmeUrl, () => {
+      start();
+      return gate.then(() => textResponse('old text'));
+    });
+    const old = assert.rejects(service.getPluginDetail('weekly-planner', initial), { code: 'STALE_CATALOG' });
+    try {
+      await started;
+      remote.routes.set(readmeUrl, () => textResponse('new text'));
+      remote.routes.set(`${PLUGIN_URL}/icon.png`, () => bufferResponse('new icon'));
+      const next = await service.getCatalog({ refresh: true });
+      const options = { sourceRevision: next.sourceRevision, snapshotRevision: next.snapshotRevision };
+      await old;
+      assert.equal((await service.getPluginDetail('weekly-planner', options)).readme.en, 'new text');
+      assert.equal((await service.getPluginIcon('weekly-planner', options)).buffer.toString(), 'new icon');
+      await assert.rejects(service.getPluginIcon('weekly-planner', initial), { code: 'STALE_CATALOG' });
+    } finally {
+      release();
+    }
+  });
+
+  it('does not let an A → B → A settings change revive an earlier reference', async () => {
+    const coordination = createCoordination();
+    const { service } = await setupService({ serviceOptions: { coordination } });
+    const old = await service.getCatalog();
+    coordination.invalidateSource();
+    coordination.invalidateSource();
+    await assert.rejects(service.getPluginDetail('weekly-planner', {
+      sourceRevision: old.sourceRevision, snapshotRevision: old.snapshotRevision,
+    }), { code: 'SOURCE_CHANGED', status: 409 });
+    const current = await service.getCatalog({ cacheOnly: true });
+    assert.notEqual(current.sourceRevision, old.sourceRevision);
+    assert.equal(current.snapshotRevision, old.snapshotRevision);
+  });
+
   it('cold sync fetches both READMEs plus every manifest and writes the cache', async () => {
     const { dataDir, remote, service } = await setupService();
 
@@ -876,7 +1069,8 @@ describe('createCatalogService', () => {
     assert.equal(planner.displayName, '每周计划');
     assert.equal(planner.version, '1.4.0');
     assert.equal(planner.iconPath, 'icon.png');
-    assert.equal(planner.minHostVersion, '3.1.20');
+    assert.equal(planner.minHostVersion, null);
+    assert.equal(planner.permissionsProof, 'branch');
     assert.equal(planner.hasPermissions, true);
     assert.equal(planner.authorDisplay, 'Alan He');
     assert.equal(planner.capabilities.skillsCount, 1);
@@ -892,8 +1086,215 @@ describe('createCatalogService', () => {
     const missing = catalog.items.find((item) => item.pluginId === 'focus-timer');
     assert.equal(missing.manifest, null);
     assert.equal(missing.iconPath, null);
-    assert.equal(missing.version, '');
+    assert.equal(missing.version, null);
     assert.equal(missing.zhReadme, 'README_ZH.md');
+  });
+
+  it('keeps detail pinned to the catalog snapshot until refresh publishes a replacement', async () => {
+    const routes = defaultRoutes();
+    const manifestUrl = `${PLUGIN_URL}/miniapp/miniapp.json`;
+    routes.delete(manifestUrl);
+    const { service } = await setupService({ routes });
+    const catalog = await service.getCatalog();
+    assert.equal(catalog.items[0].miniappManifest, null);
+    routes.set(manifestUrl, () => jsonResponse(MINIAPP_MANIFEST));
+
+    const pinnedDetail = await service.getPluginDetail('weekly-planner', {
+      sourceRevision: catalog.sourceRevision, snapshotRevision: catalog.snapshotRevision,
+    });
+    assert.equal(pinnedDetail.item.permissionsKnown, false);
+    assert.equal(pinnedDetail.snapshotRevision, catalog.snapshotRevision);
+
+    const refreshed = await service.getCatalog({ refresh: true });
+    const detail = await service.getPluginDetail('weekly-planner', {
+      sourceRevision: refreshed.sourceRevision, snapshotRevision: refreshed.snapshotRevision,
+    });
+    assert.ok(detail.miniappManifest);
+    assert.deepEqual(detail.permissions.map((permission) => permission.id), [
+      'device:notifications', 'host:navigation.read',
+    ]);
+    assert.equal(detail.item.permissionsKnown, true);
+    assert.equal(detail.item.permissionsProof, 'branch');
+    assert.deepEqual(detail.item.permissions, detail.permissions);
+    await assert.rejects(service.getPluginDetail('weekly-planner', {
+      sourceRevision: catalog.sourceRevision, snapshotRevision: catalog.snapshotRevision,
+    }), { code: 'STALE_CATALOG' });
+  });
+
+  it('does not interpret a JSON error page as a manifest with zero permissions', async () => {
+    const { service, remote } = await setupService();
+    remote.routes.set(`${PLUGIN_URL}/miniapp/miniapp.json`, () => jsonResponse({ error: 'unavailable' }));
+    assert.equal((await service.getCatalog()).items[0].permissionsKnown, false);
+    assert.equal((await service.getPluginDetail('weekly-planner')).item.permissionsKnown, false);
+  });
+
+  it('keeps permissions unknown when the Mini App manifest uses a future schema', async () => {
+    const { service, remote } = await setupService();
+    remote.routes.set(`${PLUGIN_URL}/miniapp/miniapp.json`, () => jsonResponse({ schemaVersion: 2 }));
+    const item = (await service.getCatalog()).items[0];
+    assert.equal(item.version, '1.4.0');
+    assert.equal(item.permissionsKnown, false);
+    assert.equal(item.permissionsProof, 'unknown');
+    assert.equal(item.stale, true);
+  });
+
+  it('retains a failed item timestamp, and independently attributes new branch permissions', async () => {
+    const { service, remote } = await setupService();
+    const pluginUrl = `${PLUGIN_URL}/.minimax-plugin/plugin.json`;
+    const miniappUrl = `${PLUGIN_URL}/miniapp/miniapp.json`;
+    const cameraManifest = { ...MINIAPP_MANIFEST, permissions: { device: ['camera'] } };
+    const unavailable = () => textResponse('', 503);
+    const original = (await service.getCatalog()).items[0];
+    assert.ok(original.fetchedAt);
+    assert.equal(original.stale, false);
+
+    remote.routes.set(pluginUrl, unavailable);
+    remote.routes.set(miniappUrl, unavailable);
+    const partial = await service.getCatalog({ refresh: true });
+    assert.equal(partial.staleWarning, 'partial_manifest_fetch');
+    assert.deepEqual(partial.items[0], { ...original, stale: true });
+
+    remote.routes.set(miniappUrl, () => jsonResponse(cameraManifest));
+    const branchOnly = (await service.getCatalog({ refresh: true })).items[0];
+    assert.equal(branchOnly.version, original.version);
+    assert.equal(branchOnly.fetchedAt, original.fetchedAt);
+    assert.equal(branchOnly.stale, true);
+    assert.equal(branchOnly.permissionsProof, 'branch');
+    assert.deepEqual(branchOnly.permissions.map(({ id }) => id), ['device:camera']);
+    assert.equal(branchOnly.minHostVersion, null);
+
+    remote.routes.set(pluginUrl, () => jsonResponse({ ...PLUGIN_MANIFEST, version: '2.0.0' }));
+    remote.routes.set(miniappUrl, unavailable);
+    const pluginOnly = (await service.getCatalog({ refresh: true })).items[0];
+    assert.equal(pluginOnly.version, '2.0.0');
+    assert.equal(pluginOnly.permissionsProof, 'unknown');
+    assert.equal(pluginOnly.permissionsKnown, false);
+    assert.equal(pluginOnly.stale, true);
+    assert.equal(pluginOnly.fetchedAt, original.fetchedAt);
+
+    remote.routes.set(pluginUrl, () => jsonResponse({ ...PLUGIN_MANIFEST, version: undefined }));
+    remote.routes.set(miniappUrl, () => jsonResponse(cameraManifest));
+    const absentVersion = (await service.getCatalog({ refresh: true })).items[0];
+    assert.equal(absentVersion.version, null);
+    assert.equal(absentVersion.versionKnown, false);
+    assert.equal(absentVersion.permissionsProof, 'branch');
+  });
+
+  it('does not carry forward manifest metadata when a plugin moves repositories', async () => {
+    const { service, remote } = await setupService();
+    const first = (await service.getCatalog()).items[0];
+    assert.equal(first.version, '1.4.0');
+    assert.equal(first.permissionsKnown, true);
+
+    for (const [file, body] of [['README.md', EN_CATALOG], ['README.zh-CN.md', ZH_CATALOG]]) {
+      remote.routes.set(`${REPO_BASE}/${file}`, () =>
+        textResponse(body.replaceAll('plugins/Alanhean/weekly-planner', 'plugins/other/weekly-planner')));
+    }
+    const moved = (await service.getCatalog({ refresh: true })).items[0];
+    assert.equal(moved.repoPath, 'plugins/other/weekly-planner');
+    assert.equal(moved.version, null);
+    assert.equal(moved.iconPath, null);
+    assert.equal(moved.manifest, null);
+    assert.equal(moved.permissionsKnown, false);
+  });
+
+  it('does not promote permissions already stored by the old cache schema', async () => {
+    const { dataDir, service } = await setupService();
+    const live = await service.getCatalog();
+    const cachePath = path.join(dataDir, 'cache', 'catalog.json');
+    const oldCache = JSON.parse(await readFile(cachePath, 'utf8'));
+    delete oldCache.schemaVersion;
+    await writeFile(cachePath, JSON.stringify(oldCache), 'utf8');
+
+    const offline = await offlineService(dataDir).getCatalog();
+    assert.equal(offline.fromCache, true);
+    assert.equal(offline.staleWarning, 'remote_fetch_failed');
+    assert.equal(offline.lastSyncAt, oldCache.lastSyncAt);
+    assert.equal(offline.items[0].version, live.items[0].version);
+    assert.equal(offline.items[0].permissionsKnown, false);
+    assert.equal(offline.items[0].miniappManifest, null);
+    assert.deepEqual(offline.items[0].permissions, []);
+
+    const online = await createCatalogService({
+      dataDir, configStore: createConfigStoreStub(), fetchImpl: createRemote().fetchImpl,
+    }).getCatalog();
+    assert.equal(online.fromCache, false);
+    assert.deepEqual(online.items[0].permissions, live.items[0].permissions);
+  });
+
+  it('derives a package floor only when both manifests are read at the same commit', async () => {
+    const commit = '02fd'.repeat(10);
+    const commitBase = `${DEFAULT_RAW_BASE}/MiniMax-AI/MiniMax-Code-MiniApps/${commit}`;
+    const routes = new Map([...defaultRoutes()].map(([url, handler]) => [url.replace(REPO_BASE, commitBase), handler]));
+    routes.set('https://api.github.com/repos/MiniMax-AI/MiniMax-Code-MiniApps/commits/main', () => jsonResponse({ sha: commit }));
+    const { service, remote } = await setupService({
+      routes,
+      serviceOptions: { configStore: { loadSettings: async () => ({ rawBaseUrl: DEFAULT_RAW_BASE }) } },
+    });
+    const catalog = await service.getCatalog();
+    const detail = await service.getPluginDetail('weekly-planner');
+    assert.equal(catalog.items[0].permissionsProof, 'commit');
+    assert.equal(detail.item.permissionsProof, 'commit');
+    assert.equal(detail.minHostVersion, '3.1.20');
+    assert.equal(detail.item.minHostVersionKnown, true);
+    assert.ok(remote.calls.filter((url) => url.startsWith(DEFAULT_RAW_BASE)).every((url) => url.startsWith(commitBase)));
+  });
+
+  it('falls back to unverified branch metadata when the pinned files are unavailable', async () => {
+    const base = `${DEFAULT_RAW_BASE}/MiniMax-AI/MiniMax-Code-MiniApps/main`;
+    const routes = new Map([...defaultRoutes()].map(([url, handler]) => [url.replace(REPO_BASE, base), handler]));
+    const commit = 'a'.repeat(40);
+    routes.set('https://api.github.com/repos/MiniMax-AI/MiniMax-Code-MiniApps/commits/main', () => jsonResponse({ sha: commit }));
+    const { service, remote } = await setupService({
+      routes,
+      serviceOptions: { configStore: { loadSettings: async () => ({ rawBaseUrl: DEFAULT_RAW_BASE }) } },
+    });
+    const catalog = await service.getCatalog();
+    assert.ok(remote.calls.includes(base.replace('main', commit) + '/README.md'));
+    assert.equal(catalog.items[0].permissionsProof, 'branch');
+    assert.equal(catalog.items[0].minHostVersion, null);
+  });
+
+  it('refreshes a new source independently and rejects old source cache writes', { timeout: 2_000 }, async () => {
+    const dataDir = await makeTempDir();
+    const nextRawBase = 'https://next-raw.example.test';
+    let rawBaseUrl = RAW_BASE;
+    let releaseOld;
+    const oldGate = new Promise((resolve) => { releaseOld = resolve; });
+    let startOld;
+    const oldStarted = new Promise((resolve) => { startOld = resolve; });
+    const routes = defaultRoutes();
+    for (const [url, route] of defaultRoutes()) {
+      routes.set(url.replace(RAW_BASE, nextRawBase), route);
+    }
+    routes.set(`${REPO_BASE}/README.md`, () => {
+      startOld();
+      return oldGate.then(() => textResponse(EN_CATALOG.replaceAll('weekly-planner', 'old-only')));
+    });
+    routes.set(`${REPO_BASE}/README.zh-CN.md`, () => textResponse(ZH_CATALOG.replaceAll('weekly-planner', 'old-only')));
+
+    const service = createCatalogService({
+      dataDir,
+      configStore: { loadSettings: async () => ({ rawBaseUrl }) },
+      logger: SILENT_LOGGER,
+      fetchImpl: createRemote(routes).fetchImpl,
+    });
+    const old = assert.rejects(service.getCatalog({ refresh: true }), { code: 'SOURCE_CHANGED', status: 409 });
+    try {
+      await oldStarted;
+      rawBaseUrl = nextRawBase;
+      const next = await service.getCatalog({ refresh: true });
+      assert.ok(next.items.some(({ pluginId }) => pluginId === 'weekly-planner'));
+      assert.ok(!next.items.some(({ pluginId }) => pluginId === 'old-only'));
+    } finally {
+      releaseOld();
+    }
+
+    await old;
+    const warm = await service.getCatalog();
+    assert.equal(warm.fromCache, true);
+    assert.ok(warm.items.some(({ pluginId }) => pluginId === 'weekly-planner'));
+    assert.ok(!warm.items.some(({ pluginId }) => pluginId === 'old-only'));
   });
 
   it('serves a warm cache within the TTL without touching the network', async () => {
@@ -912,7 +1313,7 @@ describe('createCatalogService', () => {
     const warmWithoutFetch = await isolated.getCatalog();
     assert.equal(warmWithoutFetch.fromCache, true);
     assert.equal(warmWithoutFetch.items.length, cold.items.length);
-    assert.equal(warmWithoutFetch.staleWarning, undefined);
+    assert.equal(warmWithoutFetch.staleWarning, 'partial_manifest_fetch');
   });
 
   it('bypasses the cache when refresh is requested', async () => {
@@ -936,7 +1337,13 @@ describe('createCatalogService', () => {
     await writeFile(cachePath, `${JSON.stringify(cached, null, 2)}\n`, 'utf8');
 
     const callsBefore = remote.calls.length;
-    const catalog = await service.getCatalog();
+    const restarted = createCatalogService({
+      dataDir, configStore: createConfigStoreStub(), fetchImpl: remote.fetchImpl,
+    });
+    const cachedOnly = await restarted.getCatalog({ cacheOnly: true });
+    assert.equal(cachedOnly.staleWarning, 'cache_expired');
+    assert.equal(remote.calls.length, callsBefore);
+    const catalog = await restarted.getCatalog();
     assert.equal(catalog.fromCache, false);
     assert.ok(remote.calls.length > callsBefore);
   });
@@ -958,6 +1365,85 @@ describe('createCatalogService', () => {
     assert.equal(stale.items.length, cold.items.length);
   });
 
+  for (const [file, body] of [['README.md', EN_CATALOG], ['README.zh-CN.md', ZH_CATALOG]]) {
+    it(`preserves the complete cache when ${file} alone fails`, async () => {
+      const { dataDir, remote, service } = await setupService();
+      const complete = await service.getCatalog();
+      const cachePath = path.join(dataDir, 'cache', 'catalog.json');
+      const before = await readFile(cachePath, 'utf8');
+      const url = `${REPO_BASE}/${file}`;
+      remote.routes.set(url, () => textResponse('', 503));
+
+      const stale = await service.getCatalog({ refresh: true });
+      assert.equal(stale.fromCache, true);
+      assert.equal(stale.staleWarning, 'remote_fetch_failed');
+      assert.equal((await service.getCatalog({ cacheOnly: true })).staleWarning, 'remote_fetch_failed');
+      assert.equal(stale.lastSyncAt, complete.lastSyncAt);
+      assert.deepEqual(stale.items, complete.items);
+      assert.equal(await readFile(cachePath, 'utf8'), before);
+
+      remote.routes.set(url, () => textResponse(body));
+      assert.equal((await service.getCatalog({ refresh: true })).fromCache, false);
+    });
+  }
+
+  it('preserves the cache when either catalog README returns an invalid HTTP 200 payload', async () => {
+    const { dataDir, remote, service } = await setupService();
+    const complete = await service.getCatalog();
+    const cachePath = path.join(dataDir, 'cache', 'catalog.json');
+    const before = await readFile(cachePath, 'utf8');
+    const cases = [
+      ['README.md', EN_CATALOG, () => new Response('<!doctype html><h1>Mirror unavailable</h1>', {
+        headers: { 'content-type': 'text/html' },
+      })],
+      ['README.zh-CN.md', ZH_CATALOG, () => textResponse(ZH_CATALOG.replace(endMarker(), ''))],
+      ['README.md', EN_CATALOG, () => textResponse(EN_CATALOG.replace('| --- | --- | --- |', '| --- | --- |'))],
+      ['README.zh-CN.md', ZH_CATALOG, () => textResponse(ZH_CATALOG.replaceAll(/^\| \[.+\n/gm, '| No valid link | Text | Author |\n'))],
+    ];
+    for (const [file, body, invalidResponse] of cases) {
+      const url = `${REPO_BASE}/${file}`;
+      remote.routes.set(url, invalidResponse);
+
+      const stale = await service.getCatalog({ refresh: true });
+      assert.equal(stale.fromCache, true);
+      assert.equal(stale.staleWarning, 'remote_fetch_failed');
+      assert.equal(stale.lastSyncAt, complete.lastSyncAt);
+      assert.deepEqual(stale.items, complete.items);
+      assert.equal(await readFile(cachePath, 'utf8'), before);
+
+      remote.routes.set(url, () => textResponse(body));
+    }
+  });
+
+  it('allows an explicit empty table in each language to replace a populated catalog', async () => {
+    const { service, remote } = await setupService();
+    assert.ok((await service.getCatalog()).items.length > 0);
+    for (const [file, body] of [['README.md', EN_CATALOG], ['README.zh-CN.md', ZH_CATALOG]]) {
+      remote.routes.set(`${REPO_BASE}/${file}`, () => textResponse(body.replaceAll(/^\| \[.+\n/gm, '')));
+    }
+    const empty = await service.getCatalog({ refresh: true });
+    assert.equal(empty.fromCache, false);
+    assert.deepEqual(empty.items, []);
+    assert.deepEqual((await service.getCatalog()).items, []);
+  });
+
+  it('does not publish or cache a partial cold catalog and allows a retry', async () => {
+    const { dataDir, remote, service } = await setupService();
+    const url = `${REPO_BASE}/README.md`;
+    remote.routes.delete(url);
+    await assert.rejects(service.getCatalog(), { code: 'DOWNLOAD_FAILED', status: 502 });
+    assert.equal(existsSync(path.join(dataDir, 'cache', 'catalog.json')), false);
+
+    remote.routes.set(url, () => textResponse(''));
+    await assert.rejects(service.getCatalog(), { code: 'DOWNLOAD_FAILED', status: 502 });
+    assert.equal(existsSync(path.join(dataDir, 'cache', 'catalog.json')), false);
+
+    remote.routes.set(url, () => textResponse(EN_CATALOG.replaceAll(/^\| \[.+\n/gm, '')));
+    const recovered = await service.getCatalog({ refresh: true });
+    assert.equal(recovered.fromCache, false);
+    assert.ok(recovered.items.length > 0);
+  });
+
   it('throws DOWNLOAD_FAILED when the remote fails and no cache exists', async () => {
     const dataDir = await makeTempDir();
     await assert.rejects(offlineService(dataDir).getCatalog(), (error) => {
@@ -975,6 +1461,54 @@ describe('createCatalogService', () => {
     });
   });
 
+  it('README failure keeps the other language usable and retries only the failed download', async () => {
+    const { service, remote } = await setupService();
+    await service.getCatalog();
+    const url = `${PLUGIN_URL}/README.md`;
+    remote.routes.set(url, () => textResponse('temporary failure', 502));
+    const partial = await service.getPluginDetail('weekly-planner');
+    assert.equal(partial.readmeLoaded, false);
+    assert.equal(partial.readme.zh, PLUGIN_README_ZH);
+    assert.equal(partial.readme.en, null);
+    const before = remote.calls.length;
+    assert.deepEqual(await service.getPluginDetail('weekly-planner', { cacheOnly: true }), partial);
+    assert.equal(remote.calls.length, before);
+    remote.routes.set(url, () => textResponse(PLUGIN_README_EN));
+    const recovered = await service.getPluginDetail('weekly-planner');
+    assert.equal(recovered.readmeLoaded, true);
+    assert.equal(recovered.readme.en, PLUGIN_README_EN);
+    assert.equal(recovered.readme.zh, PLUGIN_README_ZH);
+    assert.deepEqual(await service.getPluginDetail('weekly-planner'), recovered);
+    assert.deepEqual(remote.calls.slice(before), [url]);
+  });
+
+  it('README retrieval stays retryable after two failures, including a timeout', async () => {
+    const { service, remote } = await setupService();
+    await service.getCatalog();
+    remote.routes.set(`${PLUGIN_URL}/README.md`, () => textResponse('down', 503));
+    remote.routes.set(`${PLUGIN_URL}/README.zh-CN.md`, () => { throw new DOMException('timeout', 'TimeoutError'); });
+    const failed = await service.getPluginDetail('weekly-planner');
+    assert.equal(failed.readmeLoaded, false);
+    assert.equal(failed.readme.zh, null);
+    assert.equal(failed.readme.en, null);
+    remote.routes.set(`${PLUGIN_URL}/README.md`, () => textResponse(PLUGIN_README_EN));
+    remote.routes.set(`${PLUGIN_URL}/README.zh-CN.md`, () => textResponse(PLUGIN_README_ZH));
+    assert.equal((await service.getPluginDetail('weekly-planner')).readmeLoaded, true);
+  });
+
+  it('README absence confirmed by 404 is a completed lookup', async () => {
+    const { service, remote } = await setupService();
+    await service.getCatalog();
+    remote.routes.delete(`${PLUGIN_URL}/README.zh-CN.md`);
+    const detail = await service.getPluginDetail('weekly-planner');
+    assert.equal(detail.readmeLoaded, true);
+    assert.equal(detail.readme.zh, null);
+    assert.equal(detail.readme.en, PLUGIN_README_EN);
+    const before = remote.calls.length;
+    assert.deepEqual(await service.getPluginDetail('weekly-planner'), detail);
+    assert.equal(remote.calls.length, before);
+  });
+
   it('getPluginDetail extracts both READMEs and the data/tested sections', async () => {
     const { service } = await setupService();
     await service.getCatalog();
@@ -983,8 +1517,8 @@ describe('createCatalogService', () => {
 
     assert.equal(detail.item.pluginId, 'weekly-planner');
     assert.equal(detail.manifest.version, '1.4.0');
-    assert.equal(detail.miniappManifest.schemaVersion, 2);
-    assert.equal(detail.minHostVersion, '3.1.20');
+    assert.equal(detail.miniappManifest.schemaVersion, 1);
+    assert.equal(detail.minHostVersion, null);
     assert.deepEqual(detail.capabilities.skills, ['skills/plan-week.md']);
     assert.deepEqual(detail.capabilities.mcpServers, []);
 
@@ -1101,6 +1635,10 @@ describe('createCatalogService', () => {
     const { dataDir, remote, service } = await setupService();
     await service.getCatalog();
 
+    const iconsDir = path.join(dataDir, 'cache', 'icons');
+    await mkdir(iconsDir, { recursive: true });
+    await writeFile(path.join(iconsDir, 'weekly-planner.png'), Buffer.from('unattributed legacy icon'));
+
     const iconUrl = `${PLUGIN_URL}/icon.png`;
     const iconCalls = () => remote.calls.filter((url) => url === iconUrl).length;
 
@@ -1110,9 +1648,9 @@ describe('createCatalogService', () => {
     assert.deepEqual(first.buffer, ICON_BYTES);
     assert.equal(iconCalls(), 1);
 
-    const cachedPath = path.join(dataDir, 'cache', 'icons', 'weekly-planner.png');
-    assert.ok(existsSync(cachedPath));
-    assert.deepEqual(await readFile(cachedPath), ICON_BYTES);
+    const cacheFiles = (await readdir(iconsDir)).filter((file) => file !== 'weekly-planner.png');
+    assert.equal(cacheFiles.length, 1);
+    assert.deepEqual(await readFile(path.join(iconsDir, cacheFiles[0])), ICON_BYTES);
 
     const second = await service.getPluginIcon('weekly-planner');
     assert.equal(second.contentType, 'image/png');
@@ -1124,6 +1662,80 @@ describe('createCatalogService', () => {
     assert.deepEqual(fromDisk.buffer, ICON_BYTES);
   });
 
+  it('keys cached icons by source, repository path, icon path and package version', async () => {
+    let rawBaseUrl = RAW_BASE;
+    const { service, remote } = await setupService({
+      serviceOptions: { configStore: { loadSettings: async () => ({ rawBaseUrl }) } },
+    });
+    assert.deepEqual((await service.getPluginIcon('weekly-planner')).buffer, ICON_BYTES);
+
+    const manifestUrl = `${PLUGIN_URL}/.minimax-plugin/plugin.json`;
+    const readIcon = async () => (await service.getPluginIcon('weekly-planner')).buffer.toString();
+    const versionTwo = { ...PLUGIN_MANIFEST, version: '2.0.0' };
+    remote.routes.set(manifestUrl, () => jsonResponse(versionTwo));
+    remote.routes.set(`${PLUGIN_URL}/icon.png`, () => bufferResponse('version two'));
+    await service.getCatalog({ refresh: true });
+    assert.equal(await readIcon(), 'version two');
+
+    remote.routes.set(manifestUrl, () => jsonResponse({ ...versionTwo, icon: 'new.png' }));
+    remote.routes.set(`${PLUGIN_URL}/new.png`, () => bufferResponse('new icon path'));
+    await service.getCatalog({ refresh: true });
+    assert.equal(await readIcon(), 'new icon path');
+
+    const moved = 'plugins/Other/weekly-planner';
+    for (const [file, body] of [['README.md', EN_CATALOG], ['README.zh-CN.md', ZH_CATALOG]]) {
+      remote.routes.set(`${REPO_BASE}/${file}`, () =>
+        textResponse(body.replaceAll('plugins/Alanhean/weekly-planner', moved)));
+    }
+    const movedUrl = `${REPO_BASE}/${moved}`;
+    remote.routes.set(`${movedUrl}/.minimax-plugin/plugin.json`, () => jsonResponse({ ...versionTwo, icon: 'new.png' }));
+    remote.routes.set(`${movedUrl}/new.png`, () => bufferResponse('new repository path'));
+    await service.getCatalog({ refresh: true });
+    assert.equal(await readIcon(), 'new repository path');
+
+    rawBaseUrl = 'https://mirror.example.test';
+    for (const [url, route] of [...remote.routes]) {
+      remote.routes.set(url.replace(RAW_BASE, rawBaseUrl), route);
+    }
+    remote.routes.set(`${movedUrl.replace(RAW_BASE, rawBaseUrl)}/new.png`, () => bufferResponse('new source'));
+    assert.equal(await readIcon(), 'new source');
+  });
+
+  for (const invalidation of ['clear', 'source switch', 'settings write']) {
+    it(`does not cache an in-flight icon after a ${invalidation}`, { timeout: 2_000 }, async () => {
+      let rawBaseUrl = RAW_BASE;
+      const { dataDir, remote, service } = await setupService({
+        serviceOptions: { configStore: { loadSettings: async () => ({ rawBaseUrl }) } },
+      });
+      const nextRawBase = 'https://mirror.example.test';
+      for (const [url, route] of [...remote.routes]) {
+        remote.routes.set(url.replace(RAW_BASE, nextRawBase), route);
+      }
+
+      const { promise: started, resolve: start } = Promise.withResolvers();
+      const { promise: gate, resolve: release } = Promise.withResolvers();
+      remote.routes.set(`${PLUGIN_URL}/icon.png`, () => {
+        start();
+        return gate.then(() => bufferResponse(ICON_BYTES));
+      });
+
+      const icon = assert.rejects(service.getPluginIcon('weekly-planner'), { code: 'SOURCE_CHANGED', status: 409 });
+      try {
+        await started;
+        if (invalidation === 'clear') {
+          await service.clearCache();
+        } else {
+          rawBaseUrl = nextRawBase;
+          if (invalidation === 'source switch') await service.getCatalog();
+        }
+      } finally {
+        release();
+      }
+      await icon;
+      assert.equal(existsSync(path.join(dataDir, 'cache', 'icons')), false);
+    });
+  }
+
   it('getPluginIcon returns null for a 404 and when no icon is declared', async () => {
     const routes = defaultRoutes();
     routes.set(`${PLUGIN_URL}/icon.png`, () => notFoundResponse());
@@ -1131,7 +1743,7 @@ describe('createCatalogService', () => {
     await service.getCatalog();
 
     assert.equal(await service.getPluginIcon('weekly-planner'), null);
-    assert.equal(existsSync(path.join(dataDir, 'cache', 'icons', 'weekly-planner.png')), false);
+    assert.equal(existsSync(path.join(dataDir, 'cache', 'icons')), false);
 
     assert.equal(await service.getPluginIcon('focus-timer'), null, 'no manifest means no icon');
   });
@@ -1148,13 +1760,15 @@ describe('createCatalogService', () => {
     ];
     const seeded = hostileIconPaths.map((iconPath, index) => ({
       pluginId: `leaky-plugin-${index}`,
-      repoPath: 'plugins/alan/thing',
+      repoPath: `plugins/alan/leaky-plugin-${index}`,
       iconPath,
     }));
 
     await writeFile(
       path.join(dataDir, 'cache', 'catalog.json'),
-      `${JSON.stringify({ lastSyncAt: new Date().toISOString(), items: seeded }, null, 2)}\n`,
+      `${JSON.stringify({
+        schemaVersion: 1, source: REPO_BASE, lastSyncAt: new Date().toISOString(), items: seeded,
+      }, null, 2)}\n`,
       'utf8',
     );
 
@@ -1188,7 +1802,7 @@ describe('createCatalogService', () => {
     await service.getPluginIcon('weekly-planner');
 
     assert.ok(existsSync(path.join(dataDir, 'cache', 'catalog.json')));
-    assert.ok(existsSync(path.join(dataDir, 'cache', 'icons', 'weekly-planner.png')));
+    assert.equal((await readdir(path.join(dataDir, 'cache', 'icons'))).length, 1);
 
     await service.clearCache();
 

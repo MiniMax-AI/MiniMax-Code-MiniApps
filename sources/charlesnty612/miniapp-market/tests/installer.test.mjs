@@ -15,7 +15,8 @@
 
 import { execFile } from 'node:child_process';
 import { createServer } from 'node:http';
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import fs, { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
@@ -23,8 +24,9 @@ import { after, before, describe, it } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
-import { createInstaller, validateStagedPackage } from '../miniapp/node/installer.mjs';
-import { BACKUP_ID_RE, listBackups } from '../miniapp/node/local-plugins.mjs';
+import { createCoordination } from '../miniapp/node/coordination.mjs';
+import { checkGitAvailable, createInstaller, validateStagedPackage } from '../miniapp/node/installer.mjs';
+import { BACKUP_ID_RE, createBackup, inspectBackup, isMarketOwned, listBackups, stampMarketOwnership } from '../miniapp/node/local-plugins.mjs';
 
 const execFileAsync = promisify(execFile);
 const SELF_PLUGIN_ID = 'miniapp-market';
@@ -215,6 +217,16 @@ function createRecordingExec() {
 /**
  * Impersonates the GitHub trees + raw endpoints. `files` is keyed by repository-relative path.
  */
+async function confirmInstall(installer, pluginId) {
+  const preview = await installer.previewInstall({ pluginId });
+  return installer.installPlugin({ pluginId, previewToken: preview.previewToken });
+}
+
+async function assertExecutableModes(dir) {
+  assert.equal((await stat(path.join(dir, 'tools/run.sh'))).mode & 0o111, 0o111 & ~process.umask());
+  assert.equal((await stat(path.join(dir, 'README.md'))).mode & 0o111, 0);
+}
+
 async function startFakeGitHub({
   tree = { truncated: false, tree: [] },
   files = {},
@@ -231,7 +243,8 @@ async function startFakeGitHub({
     requests.push(`${requestUrl.pathname}${requestUrl.search}`);
 
     if (requestUrl.pathname.startsWith('/repos/')) {
-      const payload = treeBody ?? JSON.stringify(tree);
+      const payload = requestUrl.pathname.endsWith('/commits/main') && treeStatus === 200 && !treeBody
+        ? JSON.stringify({ sha: 'a'.repeat(40) }) : treeBody ?? JSON.stringify(tree);
       const bytes = Buffer.from(payload, 'utf8');
       response.writeHead(treeStatus, {
         'content-type': 'application/json; charset=utf-8',
@@ -242,7 +255,7 @@ async function startFakeGitHub({
       return;
     }
 
-    const rawPrefix = '/MiniMax-AI/MiniMax-Code-MiniApps/main/';
+    const rawPrefix = '/MiniMax-AI/MiniMax-Code-MiniApps/' + 'a'.repeat(40) + '/';
     if (!requestUrl.pathname.startsWith(rawPrefix)) {
       response.writeHead(404, { 'content-type': 'text/plain' });
       response.end('not found');
@@ -338,6 +351,10 @@ async function createGitFixture(rootDir) {
       files: {
         'README.md': `# demo-app ${version}\n`,
         'assets/logo.txt': `logo ${version}\n`,
+        'tools/run.sh': '# executable fixture, never run',
+        // Three manifests + README + logo + script + 1018 assets = 1024 files.
+        ...Object.fromEntries(Array.from({ length: 1018 }, (_, index) => [`assets/cap-${index}.txt`, 'fixture'])),
+
       },
     });
     await writePluginPackage(path.join(workDir, 'plugins', 'bob', 'other-app'), {
@@ -347,6 +364,7 @@ async function createGitFixture(rootDir) {
     });
 
     await git(['add', '--all'], workDir);
+    await git(['update-index', '--chmod=+x', 'plugins/alice/demo-app/tools/run.sh'], workDir);
     await git(['commit', '-m', `demo-app ${version}`], workDir);
     await git(['push', 'origin', 'main'], workDir);
     return version;
@@ -495,7 +513,7 @@ describe('validateStagedPackage', () => {
       (error) => assertAppError(error, {
         code: 'VALIDATION_FAILED',
         status: 422,
-        message: 'package.json mcode.miniApp must be a non-empty string',
+        message: 'package.json mcode.miniApp must reference ./miniapp/miniapp.json',
       }),
     );
   });
@@ -633,12 +651,11 @@ describe('validateStagedPackage', () => {
 
   it(
     'rejects paths that differ only by case',
-    {
-      skip: caseSensitive
-        ? false
-        : 'the temporary filesystem is case-insensitive, so two names differing only by case cannot coexist',
-    },
-    async () => {
+    async (t) => {
+      if (!caseSensitive) {
+        t.skip('the temporary filesystem is case-insensitive, so the two names cannot coexist');
+        return;
+      }
       const stageDir = await writePluginPackage(path.join(rootDir, 'case-collision'), {
         pluginId: 'demo-app',
         version: '1.0.0',
@@ -742,7 +759,12 @@ describe('createInstaller over git sparse checkout', () => {
   });
 
   it('installs only the requested repository path with a sparse, blobless clone', async () => {
-    const result = await installer.installPlugin({ pluginId: 'demo-app' });
+    const preview = await installer.previewInstall({ pluginId: 'demo-app' });
+    assert.equal(preview.version, '1.0.0');
+    assert.match(preview.sourceCommit, /^[0-9a-f]{40}$/u);
+    assert.equal(await pathExists(path.join(pluginsDir, 'demo-app')), false);
+    const result = await installer.installPlugin({ pluginId: 'demo-app', previewToken: preview.previewToken });
+    await assert.rejects(installer.installPlugin({ pluginId: 'demo-app', previewToken: preview.previewToken }), { code: 'CONFIRMATION_REQUIRED' });
 
     assert.equal(result.ok, true);
     assert.equal(result.action, 'installed');
@@ -761,6 +783,8 @@ describe('createInstaller over git sparse checkout', () => {
       '# demo-app 1.0.0',
     );
     assert.equal(await pathExists(path.join(installedDir, 'assets', 'logo.txt')), true);
+
+    if (process.platform !== 'win32') await assertExecutableModes(installedDir);
 
     // The sibling package and any staging leftovers must be absent from the plugins directory.
     assert.deepEqual(await readdir(pluginsDir), ['demo-app']);
@@ -788,10 +812,22 @@ describe('createInstaller over git sparse checkout', () => {
     assert.deepEqual(sparseArgs, ['-C', repoCache, 'sparse-checkout', 'set', '--cone', 'plugins/alice/demo-app']);
   });
 
+  it('does not manage a manually changed installation until original content is restored', async () => {
+    const readme = path.join(pluginsDir, 'demo-app', 'README.md');
+    const original = await readFile(readme);
+    await writeFile(readme, '# manually replaced package');
+    try {
+      await assert.rejects(installer.previewInstall({ pluginId: 'demo-app' }), { code: 'PLUGIN_NOT_MARKET_MANAGED' });
+      await assert.rejects(installer.uninstallPlugin({ pluginId: 'demo-app' }), { code: 'PLUGIN_NOT_MARKET_MANAGED' });
+    } finally {
+      await writeFile(readme, original);
+    }
+  });
+
   it('updates 1.0.0 to 1.1.0 and keeps the previous version as a backup', async () => {
     await fixture.publish('1.1.0');
 
-    const result = await installer.installPlugin({ pluginId: 'demo-app' });
+    const result = await confirmInstall(installer, 'demo-app');
 
     assert.equal(result.action, 'updated');
     assert.equal(result.version, '1.1.0');
@@ -824,7 +860,7 @@ describe('createInstaller over git sparse checkout', () => {
     assert.equal(updateBackup.version, '1.0.0');
   });
 
-  it('rolls back to 1.0.0 and records a safety backup of the live version', async () => {
+  it('rolls back a 1024-file package and records a safety backup of the live version', async () => {
     const backups = await listBackups(dataDir);
     const target = backups.find((entry) => entry.pluginId === 'demo-app' && entry.version === '1.0.0');
     assert.ok(target, 'a 1.0.0 backup should exist');
@@ -868,11 +904,157 @@ describe('createInstaller over git sparse checkout', () => {
     assert.equal(uninstallBackup.reason, 'uninstall');
     assert.equal(uninstallBackup.version, '1.0.0');
   });
+
+  it('cleans its pending preview on shutdown and dead-process previews on startup', async () => {
+    const { stdout } = await execFileAsync(process.execPath, ['-p', 'process.pid']);
+    const abandoned = `install-preview-${stdout.trim()}-dead01`;
+    const live = `install-preview-${process.pid}-live01`;
+    const unrelated = 'install-preview-legacy';
+    for (const dir of [abandoned, live, unrelated]) {
+      await mkdir(path.join(dataDir, dir));
+    }
+    await installer.cleanAbandonedPreviews();
+    assert.equal(await pathExists(path.join(dataDir, abandoned)), false);
+    assert.equal(await pathExists(path.join(dataDir, live)), true);
+    assert.equal(await pathExists(path.join(dataDir, unrelated)), true);
+
+    await installer.previewInstall({ pluginId: 'demo-app' });
+    assert.equal((await readdir(dataDir)).filter(name => name.startsWith(`install-preview-${process.pid}-`)).length, 2);
+    await installer.dispose();
+    assert.deepEqual((await readdir(dataDir)).filter(name => name.startsWith(`install-preview-${process.pid}-`)), [live]);
+  });
 });
 
 /* ------------------------------------------------------------------------------------------- */
 /* createInstaller — GitHub API download                                                        */
 /* ------------------------------------------------------------------------------------------- */
+
+describe('GitHub response metadata', () => {
+  const pluginId = 'demo-app';
+  const repoPath = 'plugins/alice/demo-app';
+  const sha = 'a'.repeat(40);
+
+  async function setup(t, { response, sources, scriptMode = '100755', scriptType = 'blob' } = {}) {
+    const root = await createTempDir('metadata');
+    t.after(() => removeTempTree(root));
+    const dataDir = path.join(root, 'data');
+    const pluginsDir = path.join(root, 'plugins');
+    const files = {
+      '.minimax-plugin/plugin.json': JSON.stringify(buildPluginManifest(pluginId, '1.0.0')),
+      'package.json': JSON.stringify(buildPackageManifest(pluginId, '1.0.0')),
+      'miniapp/miniapp.json': JSON.stringify(buildMiniappManifest()),
+      'tools/run.sh': '# executable fixture, never run',
+      'README.md': 'plain text',
+    };
+    const tree = Object.keys(files).map(name => ({
+      path: repoPath + '/' + name,
+      type: name === 'tools/run.sh' ? scriptType : 'blob',
+      mode: name === 'tools/run.sh' ? scriptMode : '100644',
+    }));
+    tree.push({ type: 'tree', mode: '040000', path: repoPath + '/tools' });
+    const installer = createInstaller({
+      dataDir,
+      platform: 'darwin',
+      configStore: createConfigStoreStub({ pluginsDir, settings: { downloadMethod: 'api', ...sources } }),
+      catalogService: createCatalogStub([{ pluginId, repoPath }]),
+      async fetchImpl(url, options) {
+        const part = url.endsWith('/commits/main') ? 'commit' : url.includes('/git/trees/') ? 'tree' : 'raw';
+        const opts = response?.(part, url, options) ?? {};
+        if (opts.status >= 400) return Response.json({ message: 'Request failed' }, opts);
+        if (part === 'commit') return Response.json({ sha }, opts);
+        if (part === 'tree') return Response.json({ tree }, opts);
+        const name = new URL(url).pathname.split('/' + repoPath + '/')[1];
+        assert.ok(Object.hasOwn(files, name));
+        return new Response(files[name], opts);
+      },
+    });
+    t.after(() => installer.dispose());
+    return { installer, dataDir, pluginsDir, target: path.join(pluginsDir, pluginId) };
+  }
+
+  it('preserves gateway prefixes and appends the community repository once per API and Raw request', async t => {
+    const apiBaseUrl = 'https://gateway.example/api/v3';
+    const rawBaseUrl = 'https://gateway.example/raw';
+    const calls = [];
+    const { installer } = await setup(t, {
+      sources: { apiBaseUrl, rawBaseUrl, githubToken: 'fixture-token' },
+      response(part, url, options) {
+        assert.equal(new Headers(options.headers).has('authorization'), false);
+        calls.push([part, url]);
+      },
+    });
+    await installer.previewInstall({ pluginId });
+    const repo = 'MiniMax-AI/MiniMax-Code-MiniApps';
+    assert.deepEqual(calls.slice(0, 2), [
+      ['commit', `${apiBaseUrl}/repos/${repo}/commits/main`],
+      ['tree', `${apiBaseUrl}/repos/${repo}/git/trees/${sha}?recursive=1`],
+    ]);
+    assert.ok(calls.length > 2);
+    for (const [part, url] of calls.slice(2)) {
+      assert.equal(part, 'raw');
+      assert.ok(url.startsWith(`${rawBaseUrl}/${repo}/${sha}/${repoPath}/`));
+    }
+  });
+
+  for (const stage of ['commit', 'tree', 'raw']) {
+    it(`accepts the last successful ${stage} response with zero quota remaining`, async t => {
+      const { installer } = await setup(t, {
+        response: part => part === stage ? { headers: { 'X-RateLimit-Remaining': '0' } } : {},
+      });
+      assert.equal((await confirmInstall(installer, pluginId)).version, '1.0.0');
+    });
+  }
+
+  for (const stage of ['tree', 'raw']) {
+    for (const status of [403, 429, 503]) {
+      it(`classifies a ${status} ${stage} response by its status and quota hints`, async t => {
+        const { installer } = await setup(t, {
+          response: part => part === stage
+            ? { status, headers: status === 429 ? {} : { 'x-ratelimit-remaining': '0' } }
+            : {},
+        });
+        await assert.rejects(installer.previewInstall({ pluginId }), {
+          code: status === 503 ? 'DOWNLOAD_FAILED' : 'GITHUB_RATE_LIMITED',
+          status: status === 503 ? 502 : 429,
+        });
+      });
+    }
+  }
+
+  for (const [scriptMode, scriptType] of [['120000', 'blob'], ['160000', 'commit'], ['100777', 'blob']]) {
+    it(`refuses unsupported tree mode ${scriptMode} before fetching raw files`, async t => {
+      let rawCalls = 0;
+      const { installer } = await setup(t, {
+        scriptMode, scriptType, response(part) { if (part === 'raw') rawCalls++; },
+      });
+      await assert.rejects(installer.previewInstall({ pluginId }), { code: 'VALIDATION_FAILED' });
+      assert.equal(rawCalls, 0);
+    });
+  }
+
+  it('preserves Git executable bits through API install, backup and restore', async t => {
+    if (process.platform === 'win32') return t.skip('POSIX mode bits are unavailable');
+    const { installer, dataDir, target } = await setup(t);
+    await confirmInstall(installer, pluginId);
+    await assertExecutableModes(target);
+    const { backupId } = await installer.uninstallPlugin({ pluginId });
+    await assertExecutableModes(path.join(dataDir, 'backups', pluginId, backupId, 'payload'));
+    await installer.rollbackPlugin({ pluginId, backupId });
+    await assertExecutableModes(target);
+  });
+
+  it('requires a new preview if only executable bits changed', async t => {
+    if (process.platform === 'win32') return t.skip('POSIX mode bits are unavailable');
+    const { installer, dataDir, target } = await setup(t);
+    const preview = await installer.previewInstall({ pluginId });
+    const stage = (await readdir(dataDir)).find(name => name.startsWith('install-preview-'));
+    const text = path.join(dataDir, stage, 'README.md');
+    await fs.chmod(text, 0o755);
+    await assert.rejects(installer.installPlugin({ pluginId, previewToken: preview.previewToken }),
+      { code: 'CONFIRMATION_REQUIRED', status: 409 });
+    assert.equal(await pathExists(target), false);
+  });
+});
 
 describe('createInstaller over the GitHub API', () => {
   let rootDir;
@@ -929,15 +1111,21 @@ describe('createInstaller over the GitHub API', () => {
       platform: 'win32',
       configStore: createConfigStoreStub({
         pluginsDir,
-        settings: { downloadMethod: 'api', apiBaseUrl: fake.url, rawBaseUrl: fake.url, maxBackupsPerPlugin: 3 },
+        settings: { downloadMethod: 'api', apiBaseUrl: fake.url, rawBaseUrl: fake.url, maxBackupsPerPlugin: 3, githubToken: 'test-token' },
       }),
       catalogService: createCatalogStub([
         { pluginId: 'demo-app', author: 'alice', repoPath: 'plugins/alice/demo-app', version: '1.0.0' },
       ]),
-      fetchImpl: globalThis.fetch,
+      fetchImpl: (url, options) => {
+        assert.equal(new Headers(options.headers).has('authorization'), false, 'mirrors must never get the GitHub token');
+        return globalThis.fetch(url, options);
+      },
     });
 
-    const result = await installer.installPlugin({ pluginId: 'demo-app' });
+    const preview = await installer.previewInstall({ pluginId: 'demo-app' });
+    assert.equal(await pathExists(pluginsDir), false, 'preview must not create the host plugin directory');
+    assert.equal(preview.permissionsKnown, true);
+    const result = await installer.installPlugin({ pluginId: 'demo-app', previewToken: preview.previewToken });
 
     assert.equal(result.ok, true);
     assert.equal(result.action, 'installed');
@@ -948,7 +1136,7 @@ describe('createInstaller over the GitHub API', () => {
     assert.equal((await readFile(path.join(installedDir, 'README.md'), 'utf8')).trim(), '# demo-app');
     assert.deepEqual(
       (await readdir(installedDir)).sort(),
-      ['.minimax-plugin', 'README.md', 'assets', 'miniapp', 'package.json'].sort(),
+      ['.miniapp-market-owner', '.minimax-plugin', 'README.md', 'assets', 'miniapp', 'package.json'].sort(),
     );
 
     assert.equal(await pathExists(path.join(installedDir, 'node_modules')), false);
@@ -958,6 +1146,7 @@ describe('createInstaller over the GitHub API', () => {
     assert.equal(await pathExists(path.join(pluginsDir, 'escape.txt')), false);
     assert.deepEqual(await readdir(pluginsDir), ['demo-app']);
 
+    assert.ok(fake.requests.some((request) => request.endsWith(`/git/trees/${'a'.repeat(40)}?recursive=1`)));
     const downloaded = fake.requests.filter((request) => !request.startsWith('/repos/'));
     assert.ok(downloaded.length > 0, 'the API download should fetch raw blobs');
     for (const request of downloaded) {
@@ -969,7 +1158,10 @@ describe('createInstaller over the GitHub API', () => {
     }
 
     const treeRequests = fake.requests.filter((request) => request.startsWith('/repos/'));
-    assert.deepEqual(treeRequests, ['/repos/MiniMax-AI/MiniMax-Code-MiniApps/git/trees/main?recursive=1']);
+    assert.deepEqual(treeRequests, [
+      '/repos/MiniMax-AI/MiniMax-Code-MiniApps/commits/main',
+      '/repos/MiniMax-AI/MiniMax-Code-MiniApps/git/trees/' + 'a'.repeat(40) + '?recursive=1',
+    ]);
   });
 
   it('falls back to the API when git fails in auto mode', async () => {
@@ -996,7 +1188,7 @@ describe('createInstaller over the GitHub API', () => {
       fetchImpl: globalThis.fetch,
     });
 
-    const result = await fallbackInstaller.installPlugin({ pluginId: 'demo-app' });
+    const result = await confirmInstall(fallbackInstaller, 'demo-app');
 
     assert.equal(result.method, 'api');
     assert.equal(result.action, 'installed');
@@ -1031,7 +1223,7 @@ describe('createInstaller over the GitHub API', () => {
       });
 
       await assert.rejects(
-        limitedInstaller.installPlugin({ pluginId: 'demo-app' }),
+        limitedInstaller.previewInstall({ pluginId: 'demo-app' }),
         (error) => assertAppError(error, {
           code: 'GITHUB_RATE_LIMITED',
           status: 429,
@@ -1040,40 +1232,6 @@ describe('createInstaller over the GitHub API', () => {
       );
     } finally {
       await limited.close();
-    }
-  });
-
-  it('treats an exhausted x-ratelimit-remaining header as a rate limit even on 200', async () => {
-    const exhausted = await startFakeGitHub({
-      treeStatus: 200,
-      treeHeaders: { 'x-ratelimit-remaining': '0' },
-      tree: apiTree(),
-      files: apiFiles(),
-    });
-
-    try {
-      const exhaustedData = path.join(rootDir, 'data-exhausted');
-      await mkdir(exhaustedData, { recursive: true });
-      const exhaustedInstaller = createInstaller({
-        dataDir: exhaustedData,
-        selfPluginId: SELF_PLUGIN_ID,
-        platform: 'win32',
-        configStore: createConfigStoreStub({
-          pluginsDir: path.join(rootDir, 'plugins-exhausted'),
-          settings: { downloadMethod: 'api', apiBaseUrl: exhausted.url, rawBaseUrl: exhausted.url },
-        }),
-        catalogService: createCatalogStub([
-          { pluginId: 'demo-app', author: 'alice', repoPath: 'plugins/alice/demo-app', version: '1.0.0' },
-        ]),
-        fetchImpl: globalThis.fetch,
-      });
-
-      await assert.rejects(
-        exhaustedInstaller.installPlugin({ pluginId: 'demo-app' }),
-        (error) => assertAppError(error, { code: 'GITHUB_RATE_LIMITED', status: 429 }),
-      );
-    } finally {
-      await exhausted.close();
     }
   });
 
@@ -1102,7 +1260,7 @@ describe('createInstaller over the GitHub API', () => {
       });
 
       await assert.rejects(
-        forbiddenInstaller.installPlugin({ pluginId: 'demo-app' }),
+        forbiddenInstaller.previewInstall({ pluginId: 'demo-app' }),
         (error) => assertAppError(error, { code: 'DOWNLOAD_FAILED', status: 502 }),
       );
     } finally {
@@ -1144,7 +1302,7 @@ describe('createInstaller over the GitHub API', () => {
         fetchImpl: globalThis.fetch,
       });
 
-      const result = await trustedInstaller.installPlugin({ pluginId: 'demo-app' });
+      const result = await confirmInstall(trustedInstaller, 'demo-app');
       assert.equal(result.ok, true);
       assert.equal(result.method, 'api');
     } finally {
@@ -1178,7 +1336,7 @@ describe('createInstaller over the GitHub API', () => {
       });
 
       await assert.rejects(
-        rawLimitedInstaller.installPlugin({ pluginId: 'demo-app' }),
+        rawLimitedInstaller.previewInstall({ pluginId: 'demo-app' }),
         (error) => assertAppError(error, { code: 'GITHUB_RATE_LIMITED', status: 429 }),
       );
     } finally {
@@ -1212,7 +1370,7 @@ describe('createInstaller over the GitHub API', () => {
       });
 
       await assert.rejects(
-        rawForbiddenInstaller.installPlugin({ pluginId: 'demo-app' }),
+        rawForbiddenInstaller.previewInstall({ pluginId: 'demo-app' }),
         (error) => assertAppError(error, { code: 'DOWNLOAD_FAILED', status: 502 }),
       );
     } finally {
@@ -1262,7 +1420,7 @@ describe('createInstaller guards', () => {
 
   it('refuses to install, uninstall or roll back the market plugin itself', async () => {
     await assert.rejects(
-      installer.installPlugin({ pluginId: SELF_PLUGIN_ID }),
+      installer.previewInstall({ pluginId: SELF_PLUGIN_ID }),
       (error) => assertAppError(error, {
         code: 'SELF_PROTECTED',
         status: 403,
@@ -1291,11 +1449,11 @@ describe('createInstaller guards', () => {
     assert.deepEqual(await readdir(pluginsDir), []);
   });
 
-  it('refuses plugin mutations on host platforms that were not verified', async () => {
+  it('refuses plugin mutations on Linux', async () => {
     const unsupported = createInstaller({
       dataDir: path.join(rootDir, 'unsupported-data'),
       selfPluginId: SELF_PLUGIN_ID,
-      platform: 'darwin',
+      platform: 'linux',
       configStore: createConfigStoreStub({ pluginsDir, settings: { downloadMethod: 'api' } }),
       catalogService: createCatalogStub([
         { pluginId: 'demo-app', author: 'alice', repoPath: 'plugins/alice/demo-app', version: '1.0.0' },
@@ -1306,7 +1464,8 @@ describe('createInstaller guards', () => {
     });
 
     for (const operation of [
-      () => unsupported.installPlugin({ pluginId: 'demo-app' }),
+      () => unsupported.previewInstall({ pluginId: 'demo-app' }),
+      () => unsupported.installPlugin({ pluginId: 'demo-app', previewToken: 'placeholder' }),
       () => unsupported.uninstallPlugin({ pluginId: 'demo-app' }),
       () => unsupported.rollbackPlugin({ pluginId: 'demo-app', backupId: '20240101T000000Z-abcdef' }),
     ]) {
@@ -1314,11 +1473,11 @@ describe('createInstaller guards', () => {
         assertAppError(error, {
           code: 'HOST_UNSUPPORTED',
           status: 403,
-          message: 'Plugin changes are only verified on Windows with MiniMax Code 3.1.26 or newer',
+          message: 'Plugin changes require MiniMax Code 3.1.26 or newer on Windows or macOS',
         });
         assert.deepEqual(error.detail, {
-          platform: 'darwin',
-          supportedPlatform: 'win32',
+          platform: 'linux',
+          supportedPlatforms: ['win32', 'darwin'],
           minHostVersion: '3.1.26',
         });
         return true;
@@ -1332,7 +1491,7 @@ describe('createInstaller guards', () => {
   it('rejects malformed plugin ids and backup ids', async () => {
     for (const pluginId of ['', 'Demo-App', 'demo app', '-demo', 'demo/app']) {
       await assert.rejects(
-        installer.installPlugin({ pluginId }),
+        installer.previewInstall({ pluginId }),
         (error) => assertAppError(error, { code: 'INVALID_ARGUMENTS', status: 400 }),
       );
       await assert.rejects(
@@ -1404,16 +1563,15 @@ describe('createInstaller guards', () => {
       },
     });
 
-    // The first mutation enters `runMutation` synchronously, so the second call sees it.
-    const first = busyInstaller.installPlugin({ pluginId: 'demo-app' });
-    const second = busyInstaller.installPlugin({ pluginId: 'demo-app' });
+    // The first preview reserves preparation before awaiting any I/O.
+    const first = busyInstaller.previewInstall({ pluginId: 'demo-app' });
+    const second = busyInstaller.previewInstall({ pluginId: 'demo-app' });
 
     await assert.rejects(
       second,
       (error) => assertAppError(error, {
         code: 'MUTATION_BUSY',
         status: 409,
-        message: 'Another install/uninstall/rollback operation is in progress',
       }),
     );
 
@@ -1429,7 +1587,30 @@ describe('createInstaller guards', () => {
     assert.deepEqual(await readdir(busyPlugins), []);
   });
 
-  it('serializes clearRepoCache with active mutations and deletes repo-cache when idle', async () => {
+  it('does not finish a cancelled Git probe before its child has closed', async () => {
+    const controller = new AbortController();
+    const started = Promise.withResolvers();
+    const probe = checkGitAvailable((_, __, options, callback) => {
+      const child = execFile(process.execPath, ['-e', 'setInterval(() => {}, 1000)']);
+      options.signal.addEventListener('abort', () => callback(options.signal.reason), { once: true });
+      started.resolve(child);
+      return child;
+    }, { signal: controller.signal });
+    const child = await started.promise;
+    try {
+      controller.abort();
+      const race = await Promise.race([
+        probe.catch(() => 'probe completed'),
+        new Promise((resolve) => setImmediate(() => resolve('child is still running'))),
+      ]);
+      assert.equal(race, 'child is still running');
+    } finally {
+      child.kill();
+      await assert.rejects(probe, { name: 'AbortError' });
+    }
+  });
+
+  it('serializes clearRepoCache with active preparation and deletes repo-cache when idle', async () => {
     const cachePlugins = path.join(rootDir, 'cache-plugins');
     const cacheData = path.join(rootDir, 'cache-data');
     const repoCacheDir = path.join(cacheData, 'repo-cache');
@@ -1462,7 +1643,7 @@ describe('createInstaller guards', () => {
       },
     });
 
-    const activeInstall = guardedInstaller.installPlugin({ pluginId: 'demo-app' });
+    const activeInstall = guardedInstaller.previewInstall({ pluginId: 'demo-app' });
     await assert.rejects(
       guardedInstaller.clearRepoCache(),
       (error) => assertAppError(error, { code: 'MUTATION_BUSY', status: 409 }),
@@ -1478,5 +1659,614 @@ describe('createInstaller guards', () => {
     const cleared = await guardedInstaller.clearRepoCache();
     assert.equal(cleared.ok, true);
     assert.equal(await pathExists(repoCacheDir), false);
+  });
+});
+
+describe('portable installation on case-insensitive volumes', () => {
+  for (const downloadMethod of ['api', 'git']) {
+    for (const names of [['icon.png', 'Icon.png'], ['UI/a.js', 'ui/b.js']]) {
+      it(`rejects ${names.join(' and ')} before ${downloadMethod} writes the files`, async (t) => {
+        const root = await createTempDir('case');
+        t.after(() => removeTempTree(root));
+        const pluginId = 'demo-app';
+        const repoPath = 'plugins/alice/demo-app';
+        const files = names.map((name) => `${repoPath}/${name}`);
+        const installer = createInstaller({
+          dataDir: path.join(root, 'data'),
+          platform: 'darwin',
+          configStore: createConfigStoreStub({ pluginsDir: path.join(root, 'plugins'), settings: { downloadMethod } }),
+          catalogService: createCatalogStub([{ pluginId, repoPath }]),
+          async fetchImpl(url) {
+            if (url.endsWith('/commits/main')) return Response.json({ sha: 'a'.repeat(40) });
+            if (url.includes('/git/trees/')) return Response.json({ tree: files.map(path => ({ path, type: 'blob' })) });
+            throw new Error('Unexpected blob download');
+          },
+          async execFileImpl(_, args) {
+            if (args.includes('--version')) return { stdout: 'git version 2.50.1' };
+            if (args.includes('clone') || args.includes('fetch')) return { stdout: '' };
+            if (args.includes('ls-tree')) return { stdout: files.join('\0') + '\0' };
+            throw new Error('Unexpected checkout');
+          },
+        });
+        await assert.rejects(installer.previewInstall({ pluginId }), {
+          code: 'VALIDATION_FAILED', message: /differ only by case/,
+        });
+      });
+    }
+  }
+
+  it('ignores only regular Finder metadata and still detects content changes', async (t) => {
+    const root = await createTempDir('finder');
+    t.after(() => removeTempTree(root));
+    const target = path.join(root, 'demo-app');
+    const data = path.join(root, 'data');
+    await writePluginPackage(target, { files: { 'README.md': 'original' } });
+    await stampMarketOwnership(data, target, target, 'demo-app');
+    const owned = () => isMarketOwned(data, target, target, 'demo-app');
+    await writeFile(path.join(target, '.DS_Store'), 'Finder metadata');
+    assert.equal(owned(), true);
+    await writeFile(path.join(target, 'README.md'), 'edited');
+    assert.equal(owned(), false);
+    await writeFile(path.join(target, 'README.md'), 'original');
+    assert.equal(owned(), true);
+    await mkdir(path.join(target, 'miniapp', '.DS_Store'));
+    assert.equal(owned(), false);
+  });
+});
+
+describe('installer replacement failures and recovery', () => {
+  const pluginId = 'demo-app';
+  const repoPath = 'plugins/alice/demo-app';
+
+  async function setup(t, platform = 'win32', { remoteVersion = '4.0.0', permissionFields = {}, beforeDownload } = {}) {
+    const rootDir = await createTempDir('swap');
+    t.after(() => removeTempTree(rootDir));
+    const dataDir = path.join(rootDir, 'data');
+    const pluginsDir = path.join(rootDir, 'plugins');
+    const targetDir = path.join(pluginsDir, pluginId);
+    const configStore = createConfigStoreStub({
+      pluginsDir,
+      settings: { downloadMethod: 'api', maxBackupsPerPlugin: 3 },
+    });
+    const coordination = createCoordination({ dataDir });
+    const buildInstaller = (hostPlatform = platform) => createInstaller({
+      coordination,
+      dataDir,
+      platform: hostPlatform,
+      configStore,
+      catalogService: createCatalogStub([{ pluginId, repoPath }]),
+      async fetchImpl(input) {
+        const sha = 'a'.repeat(40);
+        const files = {
+          '.minimax-plugin/plugin.json': buildPluginManifest(pluginId, remoteVersion),
+          'package.json': buildPackageManifest(pluginId, remoteVersion),
+          'miniapp/miniapp.json': buildMiniappManifest(permissionFields),
+        };
+        const { pathname } = new URL(input);
+        if (pathname.endsWith('/commits/main')) {
+          await beforeDownload?.();
+          return Response.json({ sha });
+        }
+        if (pathname.endsWith('/git/trees/' + sha)) {
+          return Response.json({
+            tree: Object.keys(files).map((name) => ({ type: 'blob', path: repoPath + '/' + name })),
+          });
+        }
+        const name = pathname.split('/' + repoPath + '/')[1];
+        return Object.hasOwn(files, name) ? Response.json(files[name]) : new Response(null, { status: 404 });
+      },
+    });
+
+    await mkdir(pluginsDir, { recursive: true });
+    const originalBackups = [];
+    for (const version of ['1.0.0', '2.0.0', '3.0.0']) {
+      await writePluginPackage(targetDir, { version, files: { 'README.md': version } });
+      await stampMarketOwnership(dataDir, targetDir, targetDir, pluginId);
+      if (version === '3.0.0') break;
+      originalBackups.push(await createBackup(dataDir, pluginsDir, pluginId, { version }));
+      await rm(targetDir, { recursive: true });
+    }
+
+    const installer = buildInstaller();
+    t.after(() => installer.dispose());
+    return { rootDir, dataDir, pluginsDir, targetDir, platform, buildInstaller, installer, originalBackups, coordination };
+  }
+
+  async function failRenames(matches, operation) {
+    const realRename = fs.rename;
+    fs.rename = async (source, destination) => {
+      if (matches(source, destination)) {
+        throw Object.assign(new Error('simulated sharing violation'), { code: 'EPERM' });
+      }
+      return realRename(source, destination);
+    };
+    syncBuiltinESMExports();
+    try {
+      await operation();
+    } finally {
+      fs.rename = realRename;
+      syncBuiltinESMExports();
+    }
+  }
+
+  async function interruptRollback(fixture, phase = 'before-activation') {
+    const { rootDir, dataDir, pluginsDir, targetDir, platform, originalBackups } = fixture;
+    const script = path.join(rootDir, 'interrupt-rollback.mjs');
+    await writeFile(script, `
+      import fs from 'node:fs/promises';
+      import { syncBuiltinESMExports } from 'node:module';
+      import { createInstaller } from ${JSON.stringify(new URL('../miniapp/node/installer.mjs', import.meta.url).href)};
+      const destinationPath = ${JSON.stringify(targetDir)};
+      const phase = ${JSON.stringify(phase)};
+      const swapPath = ${JSON.stringify(path.join(dataDir, 'install-swap-' + pluginId))};
+      const realRename = fs.rename;
+      fs.rename = async (source, destination) => {
+        if (phase === 'before-copy' && destination === swapPath) {
+          await realRename(source, destination);
+          process.exit(71);
+        }
+        if (phase === 'before-metadata' && destination.endsWith('meta.json')) process.exit(71);
+        if (phase === 'before-move' && source === destinationPath) process.exit(71);
+        if (destination === destinationPath && source.includes('.miniapp-market-stage-')) {
+          if (phase === 'after-activation') await realRename(source, destination);
+          process.exit(71);
+        }
+        return realRename(source, destination);
+      };
+      syncBuiltinESMExports();
+      const installer = createInstaller({
+        dataDir: ${JSON.stringify(dataDir)},
+        platform: ${JSON.stringify(platform)},
+        configStore: { async getEffectivePluginsDir() { return { path: ${JSON.stringify(pluginsDir)} }; } },
+      });
+      await installer.rollbackPlugin(${JSON.stringify({ pluginId, backupId: originalBackups[0].backupId })});
+    `);
+    await assert.rejects(execFileAsync(process.execPath, [script], { timeout: 10_000 }), { code: 71 });
+  }
+
+  function backupVersions(dataDir) {
+    return listBackups(dataDir).then((backups) => backups.map(({ version }) => version).sort());
+  }
+
+  function requestPreview(fixture, intent = 'update', extra = {}) {
+    const { coordination, installer, pluginsDir } = fixture;
+    return installer.previewInstall({
+      pluginId, intent,
+      sourceRevision: coordination.sourceRevision(),
+      targetRevision: coordination.targetRevision(pluginsDir, pluginId),
+      ...extra,
+    });
+  }
+
+  function gatedDownload(t) {
+    const started = Promise.withResolvers();
+    const finish = Promise.withResolvers();
+    t.after(finish.resolve);
+    return {
+      started: started.promise,
+      release: finish.resolve,
+      async beforeDownload() {
+        started.resolve();
+        await finish.promise;
+      },
+    };
+  }
+
+  it('rejects stale local and source references before downloading', async (t) => {
+    let downloads = 0;
+    const fixture = await setup(t, 'darwin', { beforeDownload() { downloads += 1; } });
+    await assert.rejects(requestPreview(fixture, 'install', { targetRevision: 'absent' }), {
+      code: 'TARGET_CHANGED', status: 409,
+    });
+    await assert.rejects(requestPreview(fixture, 'install'), { code: 'INTENT_CHANGED', status: 409 });
+    const oldSource = fixture.coordination.sourceRevision();
+    fixture.coordination.invalidateSource();
+    await assert.rejects(requestPreview(fixture, 'update', { sourceRevision: oldSource }), {
+      code: 'SOURCE_CHANGED', status: 409,
+    });
+    assert.equal(downloads, 0);
+    assert.deepEqual(await backupVersions(fixture.dataDir), ['1.0.0', '2.0.0']);
+  });
+
+  it('allows local changes during a blocked download and rejects the obsolete preview', async (t) => {
+    const gate = gatedDownload(t);
+    const fixture = await setup(t, 'darwin', gate);
+    const { coordination, installer, pluginsDir, targetDir, originalBackups } = fixture;
+    const preview = requestPreview(fixture);
+    await gate.started;
+    await assert.rejects(installer.clearRepoCache(), { code: 'MUTATION_BUSY', status: 409 });
+    const targetRevision = coordination.targetRevision(pluginsDir, pluginId);
+    const removed = await installer.uninstallPlugin({ pluginId, targetRevision });
+    assert.equal(await pathExists(targetDir), false);
+    assert.ok(removed.backupId);
+    await assert.rejects(installer.rollbackPlugin({ pluginId, backupId: originalBackups[0].backupId, targetRevision }), {
+      code: 'TARGET_CHANGED', status: 409,
+    });
+    gate.release();
+    await assert.rejects(preview, { code: 'TARGET_CHANGED', status: 409 });
+  });
+
+  it('revokes a staged confirmation after same-version replacement and source changes', async (t) => {
+    const fixture = await setup(t, 'darwin', { remoteVersion: '3.0.0' });
+    const { installer, coordination, pluginsDir } = fixture;
+    await assert.rejects(requestPreview(fixture), { code: 'INTENT_CHANGED', status: 409 });
+    const seen = coordination.targetRevision(pluginsDir, pluginId);
+    const first = await requestPreview(fixture, 'reinstall');
+    assert.equal(first.installedVersion, '3.0.0');
+    assert.equal(first.intent, 'reinstall');
+    await installer.installPlugin({ pluginId, previewToken: first.previewToken });
+    await assert.rejects(installer.uninstallPlugin({ pluginId, targetRevision: seen }), { code: 'TARGET_CHANGED' });
+
+    const second = await requestPreview(fixture, 'reinstall');
+    coordination.invalidateSource();
+    coordination.invalidateSource();
+    await assert.rejects(installer.installPlugin({ pluginId, previewToken: second.previewToken }), {
+      code: 'SOURCE_CHANGED', status: 409,
+    });
+    await assert.rejects(installer.installPlugin({ pluginId, previewToken: second.previewToken }), {
+      code: 'CONFIRMATION_REQUIRED', status: 409,
+    });
+  });
+
+  it('does not publish a preview when the source switches during a download', async (t) => {
+    const gate = gatedDownload(t);
+    const fixture = await setup(t, 'darwin', gate);
+    const preview = requestPreview(fixture);
+    await gate.started;
+    await fixture.coordination.write(() => fixture.coordination.invalidateSource());
+    gate.release();
+    await assert.rejects(preview, { code: 'SOURCE_CHANGED', status: 409 });
+    assert.ok(!(await readdir(fixture.dataDir)).some((name) => name.startsWith('install-preview-')));
+  });
+
+  it('rejects a confirmed first install after a same-instance restore and uninstall returns the target to absent', async (t) => {
+    const fixture = await setup(t, 'darwin');
+    const { installer, originalBackups, targetDir } = fixture;
+    await installer.uninstallPlugin({ pluginId });
+    const preview = await requestPreview(fixture, 'install');
+    assert.equal(preview.installedVersion, null);
+    assert.equal(preview.intent, 'install');
+    await installer.rollbackPlugin({ pluginId, backupId: originalBackups[0].backupId });
+    await installer.uninstallPlugin({ pluginId });
+    assert.equal(await pathExists(targetDir), false);
+    await assert.rejects(installer.installPlugin({ pluginId, previewToken: preview.previewToken }), {
+      code: 'TARGET_CHANGED', status: 409,
+    });
+    assert.equal(await pathExists(targetDir), false);
+  });
+
+  it('rejects downgrades even when the user confirms them as an update or reinstall', async (t) => {
+    const fixture = await setup(t, 'win32', { remoteVersion: '3.0.0-rc.1' });
+    for (const intent of ['update', 'reinstall']) {
+      await assert.rejects(requestPreview(fixture, intent), { code: 'INTENT_CHANGED', status: 409 });
+    }
+    assert.deepEqual(await backupVersions(fixture.dataDir), ['1.0.0', '2.0.0']);
+  });
+
+  it('cleans late results after cancellation and does not release shared Git-cache preparation early', async (t) => {
+    const gate = gatedDownload(t);
+    const fixture = await setup(t, 'darwin', gate);
+    const controller = new AbortController();
+    const pending = requestPreview(fixture, 'update', { signal: controller.signal });
+    await gate.started;
+    controller.abort();
+    await assert.rejects(fixture.installer.clearRepoCache(), { code: 'MUTATION_BUSY', status: 409 });
+    gate.release();
+    await assert.rejects(pending, { code: 'REQUEST_CANCELLED', status: 503 });
+    assert.ok(!(await readdir(fixture.dataDir)).some((name) => name.startsWith('install-preview-')));
+    assert.equal((await fixture.installer.clearRepoCache()).ok, true);
+  });
+
+  it('protects a claimed staging directory from preview expiration and shutdown', async (t) => {
+    const fixture = await setup(t, 'darwin');
+    const { installer } = fixture;
+    let expire;
+    const setPreviewTimer = setTimeout;
+    const timer = t.mock.method(globalThis, 'setTimeout', (callback, timeout, ...args) => {
+      if (timeout === 5 * 60_000) expire = callback;
+      return setPreviewTimer(callback, timeout, ...args);
+    });
+    const preview = await requestPreview(fixture);
+    timer.mock.restore();
+    assert.equal(typeof expire, 'function');
+
+    const copyStarted = Promise.withResolvers();
+    const keepCopying = Promise.withResolvers();
+    const realCopy = fs.cp;
+    fs.cp = async (source, destination, options) => {
+      if (path.basename(source).startsWith('install-preview-')) {
+        copyStarted.resolve(source);
+        await keepCopying.promise;
+      }
+      return realCopy(source, destination, options);
+    };
+    syncBuiltinESMExports();
+    try {
+      const install = installer.installPlugin({ pluginId, previewToken: preview.previewToken });
+      const previewDir = await copyStarted.promise;
+      expire();
+      await installer.dispose();
+      assert.equal(await pathExists(previewDir), true);
+      keepCopying.resolve();
+      assert.equal((await install).version, '4.0.0');
+      assert.equal(await pathExists(previewDir), false);
+    } finally {
+      keepCopying.resolve();
+      fs.cp = realCopy;
+      syncBuiltinESMExports();
+    }
+  });
+
+  it('retains unknown permission declarations and refuses malformed staged declarations', async (t) => {
+    const unknown = { permissions: { futureNamespace: ['grant'] } };
+    const fixture = await setup(t, 'darwin', { permissionFields: unknown });
+    const preview = await requestPreview(fixture);
+    assert.equal(preview.permissionsKnown, false);
+    assert.deepEqual(preview.permissionsDeclaration, unknown);
+    assert.ok(preview.unknownPermissions.length > 0);
+
+    const malformed = await setup(t, 'darwin', { permissionFields: { permissions: { agent: 'run' } } });
+    await assert.rejects(requestPreview(malformed), { code: 'VALIDATION_FAILED', status: 422 });
+    assert.ok(!(await readdir(malformed.dataDir)).some((name) => name.startsWith('install-preview-')));
+  });
+
+  it('rejects backup deletion concurrently with a rollback and holds local readers until activation', async (t) => {
+    const fixture = await setup(t, 'win32');
+    const { installer, coordination, pluginsDir, targetDir, originalBackups } = fixture;
+    const targetRevision = coordination.targetRevision(pluginsDir, pluginId);
+    const backupId = originalBackups[0].backupId;
+    const realRename = fs.rename;
+    const directoryMoved = Promise.withResolvers();
+    const allowActivation = Promise.withResolvers();
+    fs.rename = async (source, destination) => {
+      if (source !== targetDir) return realRename(source, destination);
+      await realRename(source, destination);
+      directoryMoved.resolve();
+      await allowActivation.promise;
+    };
+    syncBuiltinESMExports();
+    try {
+      const rollback = installer.rollbackPlugin({ pluginId, backupId, targetRevision });
+      await directoryMoved.promise;
+      const read = coordination.read(() => readFile(path.join(targetDir, 'README.md'), 'utf8'));
+      assert.equal(await pathExists(targetDir), false);
+      await assert.rejects(installer.deletePluginBackup({ pluginId, backupId }), { code: 'MUTATION_BUSY', status: 409 });
+      allowActivation.resolve();
+      assert.equal((await rollback).restoredVersion, '1.0.0');
+      assert.equal(await read, '1.0.0');
+    } finally {
+      allowActivation.resolve();
+      fs.rename = realRename;
+      syncBuiltinESMExports();
+    }
+  });
+
+  it('keeps a successful uninstall recoverable after backup settlement fails and the service is recreated', async (t) => {
+    const { installer, dataDir, pluginsDir, targetDir, originalBackups, buildInstaller } = await setup(t, 'darwin');
+    const record = path.join(dataDir, 'install-swap-' + pluginId);
+    let backupId;
+    const realRename = fs.rename;
+    fs.rename = async (source, destination) => {
+      if (destination.endsWith('meta.json') && !await pathExists(targetDir)) {
+        throw Object.assign(new Error('simulated settlement write failure'), { code: 'EPERM' });
+      }
+      return realRename(source, destination);
+    };
+    syncBuiltinESMExports();
+    try {
+      ({ backupId } = await installer.uninstallPlugin({ pluginId }));
+      assert.equal(await pathExists(targetDir), false);
+      assert.equal(await pathExists(record), true);
+      assert.equal((await inspectBackup(dataDir, pluginsDir, pluginId, backupId)).protected, true);
+      await assert.rejects(installer.deletePluginBackup({ pluginId, backupId }), {
+        code: 'BACKUP_PROTECTED', status: 409,
+      });
+    } finally {
+      fs.rename = realRename;
+      syncBuiltinESMExports();
+    }
+    await installer.dispose();
+    const replacement = buildInstaller();
+    t.after(() => replacement.dispose());
+    assert.equal((await replacement.deletePluginBackup({ pluginId, backupId: originalBackups[0].backupId })).ok, true);
+    await replacement.recoverInterruptedSwaps();
+    assert.equal(await pathExists(targetDir), false);
+    assert.equal(await pathExists(record), false);
+    assert.equal((await inspectBackup(dataDir, pluginsDir, pluginId, backupId)).protected, false);
+    assert.deepEqual(await readdir(pluginsDir), []);
+  });
+
+  it('protects the active backup while an already settled swap is waiting to remove old files', async (t) => {
+    const { installer, dataDir, pluginsDir } = await setup(t, 'darwin');
+    const record = path.join(dataDir, 'install-swap-' + pluginId);
+    const realRemove = fs.rm;
+    fs.rm = async (filename, options) => {
+      if (path.dirname(filename) === pluginsDir && path.basename(filename).startsWith('.miniapp-market-old-')) {
+        throw Object.assign(new Error('simulated locked old directory'), { code: 'EPERM' });
+      }
+      return realRemove(filename, options);
+    };
+    syncBuiltinESMExports();
+    let backupId;
+    try {
+      ({ backupId } = await installer.uninstallPlugin({ pluginId }));
+      assert.equal(await pathExists(record), true);
+      assert.equal((await inspectBackup(dataDir, pluginsDir, pluginId, backupId)).protected, true);
+      await assert.rejects(installer.deletePluginBackup({ pluginId, backupId }), { code: 'BACKUP_PROTECTED' });
+    } finally {
+      fs.rm = realRemove;
+      syncBuiltinESMExports();
+    }
+    await installer.recoverInterruptedSwaps();
+    assert.equal(await pathExists(record), false);
+    assert.equal((await installer.deletePluginBackup({ pluginId, backupId })).ok, true);
+    assert.deepEqual(await readdir(pluginsDir), []);
+  });
+
+  it('keeps existing backup history across failed update, uninstall and rollback retries', async (t) => {
+    const { dataDir, targetDir, installer, originalBackups } = await setup(t);
+    const rollback = { pluginId, backupId: originalBackups[0].backupId };
+    const installUpdate = async () => {
+      const { previewToken } = await installer.previewInstall({ pluginId });
+      return installer.installPlugin({ pluginId, previewToken });
+    };
+
+    await failRenames((source) => source === targetDir, async () => {
+      await assert.rejects(installUpdate(), { code: 'PLUGIN_IN_USE' });
+      await assert.rejects(installUpdate(), { code: 'PLUGIN_IN_USE' });
+      await assert.rejects(installer.uninstallPlugin({ pluginId }), { code: 'PLUGIN_IN_USE' });
+      await assert.rejects(installer.rollbackPlugin(rollback), { code: 'PLUGIN_IN_USE' });
+    });
+    await failRenames((source, destination) =>
+      destination === targetDir && path.basename(source).startsWith('.miniapp-market-stage-'), async () => {
+      await assert.rejects(installUpdate(), { code: 'PLUGIN_IN_USE' });
+      await assert.rejects(installer.rollbackPlugin(rollback), { code: 'PLUGIN_IN_USE' });
+    });
+    assert.equal(await readFile(path.join(targetDir, 'README.md'), 'utf8'), '3.0.0');
+    assert.deepEqual(await backupVersions(dataDir), ['1.0.0', '2.0.0']);
+
+    assert.equal((await installUpdate()).version, '4.0.0');
+    const backups = await listBackups(dataDir);
+    assert.deepEqual(backups.map(({ version }) => version).sort(), ['1.0.0', '2.0.0', '3.0.0']);
+    assert.ok(originalBackups.every(({ backupId }) => backups.some((backup) => backup.backupId === backupId)));
+  });
+
+  it('keeps the rescue backup and original directory when in-process restoration fails', async (t) => {
+    const { dataDir, pluginsDir, targetDir, installer, originalBackups } = await setup(t);
+    let rescueId;
+    await failRenames((source, destination) => destination === targetDir && path.basename(source).startsWith('.miniapp-market-'), async () => {
+      await assert.rejects(installer.rollbackPlugin({ pluginId, backupId: originalBackups[0].backupId }), (error) => {
+        assert.equal(error.detail.pluginId, pluginId);
+        rescueId = error.detail.backupId;
+        assert.match(rescueId, BACKUP_ID_RE);
+        return assertAppError(error, { code: 'PLUGIN_IN_USE', status: 409 });
+      });
+    });
+
+    assert.equal(await pathExists(targetDir), false);
+    assert.deepEqual(await backupVersions(dataDir), ['1.0.0', '2.0.0', '3.0.0']);
+    const [oldName] = await readdir(pluginsDir);
+    assert.match(oldName, /^\.miniapp-market-old-/u);
+    assert.equal(await readFile(path.join(pluginsDir, oldName, 'README.md'), 'utf8'), '3.0.0');
+    await assert.rejects(installer.deletePluginBackup({ pluginId, backupId: rescueId }), { code: 'BACKUP_PROTECTED' });
+    const rescue = await installer.rollbackPlugin({ pluginId, backupId: rescueId, targetRevision: 'absent' });
+    assert.equal(rescue.restoredVersion, '3.0.0');
+    assert.equal(await readFile(path.join(targetDir, 'README.md'), 'utf8'), '3.0.0');
+  });
+
+  for (const platform of ['win32', 'darwin']) {
+    it(`recovers an interrupted replacement once on ${platform} and skips recovery on Linux`, async (t) => {
+      const fixture = await setup(t, platform);
+      const { dataDir, pluginsDir, targetDir, installer, buildInstaller } = fixture;
+      await interruptRollback(fixture);
+      assert.equal(await pathExists(targetDir), false);
+      assert.deepEqual(await backupVersions(dataDir), ['1.0.0', '2.0.0', '3.0.0']);
+      await mkdir(path.join(pluginsDir, '.miniapp-market-old-unrelated'));
+
+      await buildInstaller('linux').recoverInterruptedSwaps();
+      assert.equal(await pathExists(targetDir), false);
+      await installer.recoverInterruptedSwaps();
+      await installer.recoverInterruptedSwaps();
+
+      assert.equal(await readFile(path.join(targetDir, 'README.md'), 'utf8'), '3.0.0');
+      assert.deepEqual(await backupVersions(dataDir), ['1.0.0', '2.0.0']);
+      assert.deepEqual((await readdir(pluginsDir)).sort(), ['.miniapp-market-old-unrelated', pluginId]);
+    });
+  }
+
+  it('retires recovery when another directory now occupies the target', async (t) => {
+    const fixture = await setup(t);
+    const { dataDir, pluginsDir, targetDir, buildInstaller } = fixture;
+    await interruptRollback(fixture);
+    await mkdir(targetDir);
+    const userFile = path.join(targetDir, 'user.txt');
+    await writeFile(userFile, 'user file');
+
+    await buildInstaller().recoverInterruptedSwaps();
+    assert.equal(await readFile(userFile, 'utf8'), 'user file');
+    assert.deepEqual(await backupVersions(dataDir), ['1.0.0', '2.0.0', '3.0.0']);
+
+    await rm(targetDir, { recursive: true });
+    await buildInstaller().recoverInterruptedSwaps();
+    assert.equal(await pathExists(targetDir), false);
+    assert.ok((await readdir(pluginsDir)).some((name) => name.startsWith('.miniapp-market-old-')));
+  });
+
+  it('does not restore a previous directory whose contents changed after interruption', async (t) => {
+    const fixture = await setup(t);
+    const { dataDir, pluginsDir, targetDir, buildInstaller } = fixture;
+    await interruptRollback(fixture);
+    const oldName = (await readdir(pluginsDir)).find((name) => name.startsWith('.miniapp-market-old-'));
+    const oldReadme = path.join(pluginsDir, oldName, 'README.md');
+    await writeFile(oldReadme, 'edited after interruption');
+
+    await buildInstaller().recoverInterruptedSwaps();
+    assert.equal(await pathExists(targetDir), false);
+    assert.equal(await readFile(oldReadme, 'utf8'), 'edited after interruption');
+    assert.deepEqual(await backupVersions(dataDir), ['1.0.0', '2.0.0', '3.0.0']);
+  });
+
+  it('discards the duplicate when the process exits before moving the original', async (t) => {
+    const fixture = await setup(t);
+    const { dataDir, pluginsDir, targetDir, buildInstaller } = fixture;
+    await interruptRollback(fixture, 'before-move');
+    await buildInstaller().recoverInterruptedSwaps();
+    assert.equal(await readFile(path.join(targetDir, 'README.md'), 'utf8'), '3.0.0');
+    assert.deepEqual(await backupVersions(dataDir), ['1.0.0', '2.0.0']);
+    assert.deepEqual(await readdir(pluginsDir), [pluginId]);
+  });
+
+  for (const phase of ['before-copy', 'before-metadata']) {
+    it(`recovers with the original live and preserves unattributed backup data after ${phase}`, async (t) => {
+      const fixture = await setup(t);
+      const { dataDir, targetDir, installer } = fixture;
+      const recordPath = path.join(dataDir, 'install-swap-' + pluginId);
+      await interruptRollback(fixture, phase);
+      const record = JSON.parse(await readFile(path.join(recordPath, 'record.json'), 'utf8'));
+      const partialBackup = path.join(dataDir, 'backups', pluginId, record.backupId);
+      const extraFile = path.join(partialBackup, 'unattributed.txt');
+      await writeFile(extraFile, 'leave this file alone');
+      assert.equal(await pathExists(path.join(partialBackup, 'meta.json')), false);
+
+      await installer.recoverInterruptedSwaps();
+      assert.equal(await pathExists(recordPath), false);
+      assert.equal(await readFile(extraFile, 'utf8'), 'leave this file alone');
+      assert.equal(await readFile(path.join(targetDir, 'README.md'), 'utf8'), '3.0.0');
+      assert.deepEqual(await backupVersions(dataDir), ['1.0.0', '2.0.0']);
+      assert.equal((await installer.uninstallPlugin({ pluginId })).ok, true);
+    });
+  }
+
+  it('retains the active replacement and its backup after completed activation', async (t) => {
+    const fixture = await setup(t);
+    const { dataDir, pluginsDir, targetDir, buildInstaller } = fixture;
+    await interruptRollback(fixture, 'after-activation');
+    await buildInstaller().recoverInterruptedSwaps();
+    assert.equal(await readFile(path.join(targetDir, 'README.md'), 'utf8'), '1.0.0');
+    assert.deepEqual(await backupVersions(dataDir), ['1.0.0', '2.0.0', '3.0.0']);
+    assert.deepEqual(await readdir(pluginsDir), [pluginId]);
+  });
+
+  it('keeps the verified previous directory when a backup is edited before settlement', async (t) => {
+    const fixture = await setup(t);
+    const { dataDir, pluginsDir, targetDir, buildInstaller } = fixture;
+    await interruptRollback(fixture, 'after-activation');
+    const recordPath = path.join(dataDir, 'install-swap-' + pluginId);
+    const { backupId } = JSON.parse(await readFile(path.join(recordPath, 'record.json'), 'utf8'));
+    const backupReadme = path.join(dataDir, 'backups', pluginId, backupId, 'payload', 'README.md');
+    await writeFile(backupReadme, 'changed after the interruption');
+    const restarted = buildInstaller();
+    await restarted.recoverInterruptedSwaps();
+    assert.equal(await readFile(path.join(targetDir, 'README.md'), 'utf8'), '1.0.0');
+    const original = (await readdir(pluginsDir)).find((name) => name.startsWith('.miniapp-market-old-'));
+    assert.ok(original);
+    assert.equal(await readFile(path.join(pluginsDir, original, 'README.md'), 'utf8'), '3.0.0');
+    assert.equal(await pathExists(recordPath), true);
+    assert.equal((await inspectBackup(dataDir, pluginsDir, pluginId, backupId)).protected, true);
+
+    await writeFile(backupReadme, '3.0.0');
+    await restarted.recoverInterruptedSwaps();
+    assert.equal(await pathExists(recordPath), false);
+    assert.deepEqual(await readdir(pluginsDir), [pluginId]);
   });
 });

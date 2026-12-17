@@ -6,9 +6,11 @@
  * dependencies and no custom socket handling are involved.
  */
 
+export const REPOSITORY_SLUG = 'MiniMax-AI/MiniMax-Code-MiniApps';
+export const REPOSITORY_BRANCH = 'main';
 export const DEFAULT_RAW_BASE = 'https://raw.githubusercontent.com';
 export const DEFAULT_API_BASE = 'https://api.github.com';
-export const DEFAULT_GIT_CLONE_URL = 'https://github.com/MiniMax-AI/MiniMax-Code-MiniApps.git';
+export const DEFAULT_GIT_CLONE_URL = `https://github.com/${REPOSITORY_SLUG}.git`;
 
 const USER_AGENT = 'miniapp-market/1.0';
 const LOCAL_HOSTNAMES = new Set(['127.0.0.1', 'localhost', '[::1]']);
@@ -117,7 +119,7 @@ export async function fetchText(
   const response = await fetchImpl(url, {
     method: 'GET',
     headers: buildHeaders(headers),
-    redirect: 'follow',
+    redirect: new Headers(headers).has('authorization') ? 'error' : 'follow',
     signal: buildSignal(timeoutMs, signal),
   });
 

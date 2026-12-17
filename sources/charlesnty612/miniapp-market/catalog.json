@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "MiniApp Market",
+    "description": "Browse community MiniApps, review declared permissions, and install, update, uninstall, or roll back plugins locally.",
+    "credit": "[charlesnty612](https://github.com/charlesnty612) · dazhi"
+  },
+  "zh-CN": {
+    "title": "MiniApp 市场",
+    "description": "浏览社区已合并的 MiniApp，安装前核对权限与说明，支持按需下载安装、更新、卸载与本地备份回滚。",
+    "credit": "[charlesnty612](https://github.com/charlesnty612) · dazhi",
+    "readme": "README.zh-CN.md"
+  }
+}

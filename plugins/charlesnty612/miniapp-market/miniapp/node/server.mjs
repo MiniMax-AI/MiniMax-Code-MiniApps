@@ -10,7 +10,7 @@
  * connections, and the returned `dispose()` shuts the whole thing down cleanly.
  */
 
-import { readFile, rm } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import path from 'node:path';
 
@@ -25,33 +25,32 @@ import {
 } from './http-utils.mjs';
 import { SELF_PLUGIN_ID, createConfigStore, isValidPluginId } from './config.mjs';
 import { createCatalogService } from './catalog-service.mjs';
+import { createCoordination } from './coordination.mjs';
 import {
   BACKUP_ID_RE,
-  compareSemver,
-  deleteBackup,
   listBackups,
   scanInstalledPlugins,
 } from './local-plugins.mjs';
-import { checkGitAvailable, createInstaller } from './installer.mjs';
+import { checkGitAvailable, createInstaller, platformSupportsChanges } from './installer.mjs';
 
 const HOST_FALLBACK = '127.0.0.1';
 const URL_BASE = 'http://miniapp.local';
+const API_PREFIX = '/api/v2/';
 const MAX_BODY_BYTES = 256 * 1024;
 const DISPOSE_TIMEOUT_MS = 1500;
-const READ_METHODS = new Set(['GET', 'HEAD']);
+const READ_METHODS = ['GET', 'HEAD'];
+const INSTALL_INTENTS = new Set(['install', 'update', 'reinstall']);
+const SOURCE_SETTINGS = ['rawBaseUrl', 'apiBaseUrl', 'gitCloneUrl', 'downloadMethod', 'githubToken'];
 
 /** The only client assets that may be served, with their exact content types. */
 const ASSET_CONTENT_TYPES = new Map([
   ['styles.css', 'text/css; charset=utf-8'],
-  ['i18n.js', 'text/javascript; charset=utf-8'],
-  ['permissions.js', 'text/javascript; charset=utf-8'],
   ['app.js', 'text/javascript; charset=utf-8'],
 ]);
 
 const CLIENT_HTML_NAME = 'index.html';
 const CLIENT_ASSETS_DIR_NAME = 'assets';
 const CLIENT_DIR_SEGMENTS = ['miniapp', 'client'];
-const CATALOG_CACHE_SEGMENTS = ['cache', 'catalog.json'];
 
 const EMPTY_LOGGER = Object.freeze({
   debug() {},
@@ -85,10 +84,6 @@ function nullableText(value) {
   return typeof value === 'string' && value !== '' ? value : null;
 }
 
-function countValue(value) {
-  return typeof value === 'number' && Number.isFinite(value) ? value : 0;
-}
-
 function isAbortError(error) {
   return error instanceof Error && error.name === 'AbortError';
 }
@@ -99,10 +94,6 @@ function notFoundError(message) {
 
 function isValidStatusCode(value) {
   return Number.isInteger(value) && value >= 100 && value <= 599;
-}
-
-function stripByteOrderMark(text) {
-  return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
 }
 
 /**
@@ -150,18 +141,6 @@ function readContextPaths(context) {
   };
 }
 
-function capabilitiesOf(value) {
-  const source = isPlainObject(value) ? value : {};
-  return {
-    skillsCount: countValue(source.skillsCount),
-    mcpServersCount: countValue(source.mcpServersCount),
-    agentsCount: countValue(source.agentsCount),
-    appsCount: countValue(source.appsCount),
-    hooksCount: countValue(source.hooksCount),
-    bindingsCount: countValue(source.bindingsCount),
-  };
-}
-
 /* ------------------------------------------------------------------------------------------- */
 /* Request handler                                                                              */
 /* ------------------------------------------------------------------------------------------- */
@@ -175,6 +154,7 @@ function capabilitiesOf(value) {
  *   catalogService?: object,
  *   installer?: object,
  *   logger?: object,
+ *   coordination?: object,
  *   fetchImpl?: typeof globalThis.fetch,
  *   execFileImpl?: Function,
  * }} [deps] Optional collaborators, used to inject fetch/exec doubles in tests.
@@ -184,36 +164,39 @@ export function createServerHandler(context, deps = {}) {
   const overrides = isPlainObject(deps) ? deps : {};
   const { pluginRoot, dataDir, selfPluginId } = readContextPaths(context);
   const logger = resolveLogger(overrides.logger ?? context?.logger);
+  const coordination = overrides.coordination ?? createCoordination({ dataDir });
 
   const configStore =
     overrides.configStore ??
-    createConfigStore({ dataDir, pluginRoot, logger });
+    createConfigStore({ dataDir, pluginId: context?.pluginId, logger });
 
   const catalogService =
     overrides.catalogService ??
     createCatalogService({
       dataDir,
       configStore,
+      coordination,
       logger,
       fetchImpl: typeof overrides.fetchImpl === 'function' ? overrides.fetchImpl : globalThis.fetch,
     });
 
+  const platform = asText(overrides.platform) || process.platform;
   const installer =
     overrides.installer ??
     createInstaller({
       dataDir,
       selfPluginId,
       configStore,
+      coordination,
       catalogService,
       logger,
-      ...(typeof overrides.platform === 'string' && overrides.platform !== '' ? { platform: overrides.platform } : {}),
+      platform,
       ...(typeof overrides.execFileImpl === 'function' ? { execFileImpl: overrides.execFileImpl } : {}),
       ...(typeof overrides.fetchImpl === 'function' ? { fetchImpl: overrides.fetchImpl } : {}),
     });
 
   const gitProbe = typeof overrides.execFileImpl === 'function' ? overrides.execFileImpl : undefined;
   const clientRoot = path.join(pluginRoot, ...CLIENT_DIR_SEGMENTS);
-  const catalogCachePath = path.join(dataDir, ...CATALOG_CACHE_SEGMENTS);
 
   /** Abort controllers of the requests currently being served. */
   const inflight = new Set();
@@ -221,16 +204,6 @@ export function createServerHandler(context, deps = {}) {
   /* ----------------------------------------------------------------------------------------- */
   /* Abort bookkeeping                                                                         */
   /* ----------------------------------------------------------------------------------------- */
-
-  function beginRequest() {
-    const controller = new AbortController();
-    inflight.add(controller);
-    return controller;
-  }
-
-  function endRequest(controller) {
-    inflight.delete(controller);
-  }
 
   /** Aborts every request still running; called by `dispose()` through `start()`. */
   function abortInflight() {
@@ -355,334 +328,228 @@ export function createServerHandler(context, deps = {}) {
   /* Boot state                                                                                */
   /* ----------------------------------------------------------------------------------------- */
 
-  /**
-   * Reads `lastSyncAt` straight from the catalog cache file. No remote request is involved, so a
-   * offline start still reports the last successful sync.
-   */
-  async function readCachedLastSyncAt() {
-    let text;
-    try {
-      text = await readFile(catalogCachePath, 'utf8');
-    } catch {
-      return null;
-    }
-
-    try {
-      const parsed = JSON.parse(stripByteOrderMark(text));
-      return isPlainObject(parsed) ? nullableText(parsed.lastSyncAt) : null;
-    } catch {
-      return null;
-    }
+  async function probeGit(signal) {
+    const result = await checkGitAvailable(gitProbe, { signal });
+    return {
+      gitAvailable: result?.available === true,
+      gitVersion: nullableText(result?.version),
+    };
   }
 
-  async function probeGit() {
-    try {
-      const result = await checkGitAvailable(gitProbe);
-      return {
-        available: result?.available === true,
-        version: nullableText(result?.version),
-      };
-    } catch {
-      return { available: false, version: null };
-    }
-  }
-
-  async function buildBootstrap() {
-    const [settings, dirInfo, pending, git, lastSyncAt] = await Promise.all([
-      configStore.getSanitizedSettings(),
-      configStore.getEffectivePluginsDir(),
-      configStore.loadPendingRestart(),
-      probeGit(),
-      readCachedLastSyncAt(),
-    ]);
-
+  async function readLocalContext() {
+    const dirInfo = await configStore.getEffectivePluginsDir();
+    const pluginsDir = asText(dirInfo?.path);
     return {
       selfPluginId,
-      pluginsDir: asText(dirInfo?.path),
-      pluginsDirSource: asText(dirInfo?.source) || 'default',
-      pluginsDirExists: dirInfo?.exists === true,
-      gitAvailable: git.available,
-      gitVersion: git.version,
-      settings,
-      restartRequired: false,
-      pendingActions: Array.isArray(pending?.actions) ? pending.actions : [],
-      lastSyncAt,
+      platformSupportsChanges: platformSupportsChanges(platform),
+      pluginsDir,
+      pluginsDirSource: asText(dirInfo?.source) || 'unresolved',
+      pluginsDirExists: pluginsDir !== '' && dirInfo?.exists === true,
     };
   }
 
-  /* ----------------------------------------------------------------------------------------- */
-  /* Catalog merge                                                                             */
-  /* ----------------------------------------------------------------------------------------- */
-
-  async function loadPluginsDir() {
-    const dirInfo = await configStore.getEffectivePluginsDir();
-    return asText(dirInfo?.path);
+  function buildBootstrap() {
+    return coordination.read(async () => {
+      const [settings, context, pending] = await Promise.all([
+        configStore.getSanitizedSettings(),
+        readLocalContext(),
+        configStore.loadPendingRestart(),
+      ]);
+      return {
+        ...context,
+        settings,
+        sourceRevision: coordination.sourceRevision(),
+        restartRequired: false,
+        pendingActions: Array.isArray(pending?.actions) ? pending.actions : [],
+      };
+    });
   }
 
-  function scanLocalPlugins(pluginsDir) {
-    if (pluginsDir === '') return [];
-    return scanInstalledPlugins(pluginsDir, selfPluginId);
-  }
-
-  function indexInstalled(installed) {
-    const map = new Map();
-    for (const entry of installed) {
-      if (isPlainObject(entry) && typeof entry.pluginId === 'string') map.set(entry.pluginId, entry);
+  function readInstalled(context) {
+    const { pluginsDir, pluginsDirExists } = context;
+    if (!pluginsDirExists) return [];
+    try {
+      return scanInstalledPlugins(pluginsDir, selfPluginId, dataDir, { requireExisting: true })
+        .map(({ miniappManifest, ...entry }) => ({
+          ...entry,
+          targetRevision: entry.marketManaged ? coordination.targetRevision(pluginsDir, entry.pluginId) : null,
+        }));
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      throw new AppError('INSTALLED_UNAVAILABLE', 'Could not read the installed plugins directory', {
+        status: 503,
+        detail: { context, code: describeErrorCode(error) },
+      });
     }
-    return map;
   }
 
-  function countBackups(backups) {
-    const map = new Map();
-    for (const backup of backups) {
-      const pluginId = isPlainObject(backup) ? backup.pluginId : null;
-      if (typeof pluginId !== 'string' || pluginId === '') continue;
-      map.set(pluginId, (map.get(pluginId) ?? 0) + 1);
+  async function readBackups(context) {
+    const { pluginsDir } = context;
+    try {
+      const backups = await listBackups(dataDir, { pluginsDir, selfPluginId });
+      return backups.map((backup) => ({
+        ...backup,
+        targetRevision: backup.managed ? coordination.targetRevision(pluginsDir, backup.pluginId) : null,
+      }));
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      throw new AppError('BACKUPS_UNAVAILABLE', 'Could not read plugin backups', {
+        status: 503,
+        detail: { context, code: describeErrorCode(error) },
+      });
     }
-    return map;
-  }
-
-  function statusFor(item, installed) {
-    if (item.pluginId === selfPluginId) return 'self';
-    if (!installed) return 'not_installed';
-    if (item.version && compareSemver(item.version, installed.version) > 0) return 'update_available';
-    return 'installed';
-  }
-
-  function summarizeItem(item, installed, backupCount) {
-    const permissions = Array.isArray(item.permissions) ? item.permissions : [];
-    return {
-      pluginId: asText(item.pluginId),
-      author: asText(item.author),
-      repoPath: asText(item.repoPath),
-      zhTitle: asText(item.zhTitle),
-      enTitle: asText(item.enTitle),
-      zhDescription: asText(item.zhDescription),
-      enDescription: asText(item.enDescription),
-      zhCredit: asText(item.zhCredit),
-      enCredit: asText(item.enCredit),
-      zhReadme: nullableText(item.zhReadme),
-      enReadme: nullableText(item.enReadme),
-      displayName: asText(item.displayName),
-      version: asText(item.version),
-      category: asText(item.category),
-      authorDisplay: asText(item.authorDisplay),
-      description: asText(item.description),
-      exampleQueries: Array.isArray(item.exampleQueries)
-        ? item.exampleQueries.filter((entry) => typeof entry === 'string')
-        : [],
-      iconPath: nullableText(item.iconPath),
-      minHostVersion: nullableText(item.minHostVersion),
-      permissions,
-      hasPermissions: permissions.length > 0,
-      capabilities: capabilitiesOf(item.capabilities),
-      status: statusFor(item, installed),
-      installedVersion: installed?.version ?? null,
-      installedPath: installed?.path ?? null,
-      isSelf: item.pluginId === selfPluginId,
-      backupCount,
-    };
-  }
-
-  function buildStats(items, localOnlyPlugins) {
-    return {
-      total: items.length,
-      installed: items.filter(
-        (item) => item.status === 'installed' || item.status === 'update_available' || item.status === 'self',
-      ).length,
-      updatesAvailable: items.filter((item) => item.status === 'update_available').length,
-      localOnly: localOnlyPlugins.length,
-    };
   }
 
   /* ----------------------------------------------------------------------------------------- */
   /* Route handlers                                                                            */
   /* ----------------------------------------------------------------------------------------- */
 
-  async function handleBootstrap(response, headOnly) {
-    sendJson(response, 200, await buildBootstrap(), { headOnly });
-  }
-
   async function handleCatalog(response, url, signal, headOnly) {
-    const refreshValue = url.searchParams.get('refresh');
-    const refresh = refreshValue === '1' || refreshValue === 'true';
-
-    const catalog = await catalogService.getCatalog({ refresh, signal });
-    const pluginsDir = await loadPluginsDir();
-    const installed = scanLocalPlugins(pluginsDir);
-    const backups = await listBackups(dataDir);
-
-    const installedMap = indexInstalled(installed);
-    const backupCountMap = countBackups(backups);
-    const catalogItems = (Array.isArray(catalog?.items) ? catalog.items : []).filter(isPlainObject);
-
-    const items = catalogItems.map((item) =>
-      summarizeItem(
-        item,
-        installedMap.get(item.pluginId) ?? null,
-        backupCountMap.get(item.pluginId) ?? 0,
-      ),
-    );
-
-    const catalogIds = new Set(catalogItems.map((item) => item.pluginId));
-    const localOnlyPlugins = installed
-      .filter((entry) => !catalogIds.has(entry.pluginId))
-      .filter((entry) => !entry.pluginId.startsWith('.miniapp-market-'))
-      .map((entry) => ({ ...entry, backupCount: backupCountMap.get(entry.pluginId) ?? 0 }));
-
-    sendJson(
-      response,
-      200,
-      {
-        lastSyncAt: nullableText(catalog?.lastSyncAt),
-        fromCache: catalog?.fromCache === true,
-        staleWarning: nullableText(catalog?.staleWarning),
-        stats: buildStats(items, localOnlyPlugins),
-        items,
-        localOnlyPlugins,
-      },
-      { headOnly },
-    );
+    const refresh = url.searchParams.get('refresh') === '1';
+    const cacheOnly = url.searchParams.get('cacheOnly') === '1';
+    if (cacheOnly && refresh) throw invalidArgument('cacheOnly');
+    const catalog = await catalogService.getCatalog({ refresh, cacheOnly, signal });
+    sendJson(response, 200, catalog, { headOnly });
   }
 
-  async function handlePluginDetail(response, rawId, signal, headOnly) {
-    const pluginId = decodePluginId(rawId);
-    const detail = await catalogService.getPluginDetail(pluginId, { signal });
-
-    const pluginsDir = await loadPluginsDir();
-    const installed = scanLocalPlugins(pluginsDir);
-    const installedEntry = indexInstalled(installed).get(pluginId) ?? null;
-    const backups = (await listBackups(dataDir)).filter((backup) => backup.pluginId === pluginId);
-
-    const item = summarizeItem(detail?.item ?? { pluginId }, installedEntry, backups.length);
-
-    sendJson(
-      response,
-      200,
-      {
-        item,
-        manifest: detail?.manifest ?? null,
-        miniappManifest: detail?.miniappManifest ?? null,
-        capabilities: detail?.capabilities ?? null,
-        permissions: Array.isArray(detail?.permissions) ? detail.permissions : [],
-        minHostVersion: detail?.minHostVersion ?? null,
-        readme: detail?.readme ?? { zh: null, en: null, dataAndAccessSection: null, testedEnvSection: null },
-        local: installedEntry,
-        backups,
-      },
-      { headOnly },
-    );
+  function catalogReference(url, signal) {
+    const sourceRevision = requireRevision(url.searchParams.get('sourceRevision'), 'sourceRevision');
+    coordination.assertSource(sourceRevision);
+    return { signal, sourceRevision, snapshotRevision: url.searchParams.get('snapshotRevision') ?? undefined };
   }
 
-  async function handlePluginIcon(response, rawId, signal, headOnly) {
+  async function handlePluginDetail(response, rawId, url, signal, headOnly) {
     const pluginId = decodePluginId(rawId);
-    const icon = await catalogService.getPluginIcon(pluginId, { signal });
+    const options = catalogReference(url, signal);
+    const cacheOnly = url.searchParams.get('cacheOnly') === '1';
+    const detail = await catalogService.getPluginDetail(pluginId, { ...options, cacheOnly });
+    sendJson(response, 200, detail, { headOnly });
+  }
 
+  async function handlePluginIcon(response, rawId, url, signal, headOnly) {
+    const pluginId = decodePluginId(rawId);
+    const icon = await catalogService.getPluginIcon(pluginId, catalogReference(url, signal));
     if (!icon || !Buffer.isBuffer(icon.buffer) || icon.buffer.byteLength === 0) {
       sendError(response, 404, 'ICON_NOT_FOUND', 'Icon not found', undefined, { headOnly });
       return;
     }
-
     response.writeHead(200, {
       'content-type': asText(icon.contentType) || 'application/octet-stream',
       'x-content-type-options': 'nosniff',
-      'cache-control': 'public, max-age=3600',
+      'cache-control': 'private, no-cache',
       'content-length': String(icon.buffer.byteLength),
     });
     response.end(headOnly ? undefined : icon.buffer);
   }
 
-  async function handleInstall(request, response, signal) {
+  async function readWriteBody(request, signal) {
     const body = await readJsonBody(request, MAX_BODY_BYTES);
+    signal.throwIfAborted();
+    return body;
+  }
+
+  async function handleInstallPreview(request, response, signal) {
+    const body = await readWriteBody(request, signal);
     const pluginId = requirePluginId(body.pluginId);
-    if (body.confirmPermissions !== true) {
+    const targetRevision = requireRevision(body.targetRevision, 'targetRevision');
+    const sourceRevision = requireRevision(body.sourceRevision, 'sourceRevision');
+    if (!INSTALL_INTENTS.has(body.intent)) throw invalidArgument('intent');
+    coordination.assertSource(sourceRevision);
+    const result = await installer.previewInstall({ pluginId, targetRevision, sourceRevision, intent: body.intent, signal });
+    sendJson(response, 200, result);
+  }
+
+  async function handleInstall(request, response, signal) {
+    const body = await readWriteBody(request, signal);
+    const pluginId = requirePluginId(body.pluginId);
+    if (body.confirmPermissions !== true || typeof body.previewToken !== 'string' || !body.previewToken.trim()) {
       throw new AppError(
         'CONFIRMATION_REQUIRED',
         'Explicit permission confirmation is required before installing',
         { status: 400 },
       );
     }
-
-    const result = await installer.installPlugin({ pluginId, signal });
+    const result = await installer.installPlugin({ pluginId, previewToken: body.previewToken });
     sendJson(response, 200, result);
   }
 
-  async function handleUninstall(request, response) {
-    const body = await readJsonBody(request, MAX_BODY_BYTES);
+  async function handleUninstall(request, response, signal) {
+    const body = await readWriteBody(request, signal);
     const pluginId = requirePluginId(body.pluginId);
-    if (body.confirm !== true) {
-      throw new AppError(
-        'CONFIRMATION_REQUIRED',
-        'Explicit confirmation is required before uninstalling',
-        { status: 400 },
-      );
-    }
-
-    const result = await installer.uninstallPlugin({ pluginId });
+    requireConfirmation(body, 'uninstalling');
+    const targetRevision = requireRevision(body.targetRevision, 'targetRevision');
+    const result = await installer.uninstallPlugin({ pluginId, targetRevision });
     sendJson(response, 200, result);
   }
 
-  async function handleRollback(request, response) {
-    const body = await readJsonBody(request, MAX_BODY_BYTES);
+  async function handleRollback(request, response, signal) {
+    const body = await readWriteBody(request, signal);
     const pluginId = requirePluginId(body.pluginId);
-    if (typeof body.backupId !== 'string' || !BACKUP_ID_RE.test(body.backupId)) {
-      throw new AppError('INVALID_ARGUMENTS', 'Invalid backup id', {
-        status: 400,
-        detail: { field: 'backupId' },
-      });
-    }
-
-    const result = await installer.rollbackPlugin({ pluginId, backupId: body.backupId });
+    const backupId = requireBackupId(body.backupId);
+    requireConfirmation(body, 'restoring a backup');
+    const targetRevision = requireRevision(body.targetRevision, 'targetRevision');
+    const result = await installer.rollbackPlugin({ pluginId, backupId, targetRevision });
     sendJson(response, 200, result);
+  }
+
+  async function handleInstalled(response, headOnly) {
+    const payload = await coordination.read(async () => {
+      const context = await readLocalContext();
+      return { context, items: readInstalled(context) };
+    });
+    sendJson(response, 200, payload, { headOnly });
   }
 
   async function handleBackups(response, headOnly) {
-    sendJson(response, 200, { backups: await listBackups(dataDir) }, { headOnly });
+    const payload = await coordination.read(async () => {
+      const context = await readLocalContext();
+      return { context, backups: await readBackups(context) };
+    });
+    sendJson(response, 200, payload, { headOnly });
   }
 
-  async function handleDeleteBackup(response, rawPluginId, rawBackupId) {
+  async function handleDeleteBackup(response, rawPluginId, rawBackupId, signal) {
     const pluginId = decodePluginId(rawPluginId);
-    const backupId = decodeSegment(rawBackupId);
-    if (backupId === null || !BACKUP_ID_RE.test(backupId)) {
-      throw new AppError('INVALID_ARGUMENTS', 'Invalid backup id', {
-        status: 400,
-        detail: { field: 'backupId' },
-      });
-    }
-
-    await deleteBackup(dataDir, pluginId, backupId);
+    const backupId = requireBackupId(decodeSegment(rawBackupId));
+    signal.throwIfAborted();
+    await installer.deletePluginBackup({ pluginId, backupId });
     sendJson(response, 200, { ok: true });
   }
 
-  /**
-   * Saves settings and answers with the same payload `/api/bootstrap` returns, so the page can
-   * refresh its banner and status bar without a second round trip. Empty URL fields reset to the
-   * published defaults instead of failing validation.
-   */
-  async function handleSettings(request, response) {
-    const body = await readJsonBody(request, MAX_BODY_BYTES);
-    const patch = { ...body };
-
+  async function handleSettings(request, response, signal) {
+    const patch = await readWriteBody(request, signal);
+    if (Object.hasOwn(patch, 'githubToken') && typeof patch.githubToken !== 'string') {
+      throw invalidArgument('githubToken');
+    }
+    if (Object.hasOwn(patch, 'clearGithubToken') && typeof patch.clearGithubToken !== 'boolean') {
+      throw invalidArgument('clearGithubToken');
+    }
     if (patch.rawBaseUrl === '') patch.rawBaseUrl = DEFAULT_RAW_BASE;
     if (patch.gitCloneUrl === '') patch.gitCloneUrl = DEFAULT_GIT_CLONE_URL;
     if (patch.apiBaseUrl === '') patch.apiBaseUrl = DEFAULT_API_BASE;
 
-    await configStore.saveSettings(patch);
-    sendJson(response, 200, await buildBootstrap());
+    const result = await coordination.write(async () => {
+      const previous = await configStore.loadSettings();
+      const settings = await configStore.saveSettings(patch);
+      const nextToken = patch.clearGithubToken === true
+        ? ''
+        : (typeof patch.githubToken === 'string' && patch.githubToken.trim()) || previous.githubToken;
+      const next = { ...settings, githubToken: nextToken };
+      if (SOURCE_SETTINGS.some((key) => previous[key] !== next[key])) coordination.invalidateSource();
+      return { settings, sourceRevision: coordination.sourceRevision() };
+    });
+    sendJson(response, 200, result);
   }
 
-  async function handleClearCache(response) {
-    if (typeof installer.clearRepoCache === 'function') {
-      await installer.clearRepoCache();
-    } else {
-      await rm(path.join(dataDir, 'repo-cache'), { recursive: true, force: true }).catch(() => undefined);
-    }
-    await catalogService.clearCache();
+  async function handleClearCache(response, signal) {
+    signal.throwIfAborted();
+    await installer.clearRepoCache(() => catalogService.clearCache());
     sendJson(response, 200, { ok: true });
   }
 
-  async function handleDismissRestartBanner(response) {
-    await configStore.clearPendingRestart();
+  async function handleDismissRestartBanner(response, signal) {
+    signal.throwIfAborted();
+    await coordination.write(() => configStore.clearPendingRestart());
     sendJson(response, 200, { ok: true });
   }
 
@@ -698,40 +565,43 @@ export function createServerHandler(context, deps = {}) {
     }
   }
 
+  function invalidArgument(field) {
+    return new AppError('INVALID_ARGUMENTS', 'Invalid or missing request field', {
+      status: 400,
+      detail: { field },
+    });
+  }
+
   function decodePluginId(raw) {
-    const value = decodeSegment(raw);
-    if (value === null || !isValidPluginId(value)) {
-      throw new AppError('INVALID_ARGUMENTS', 'Invalid plugin id', {
-        status: 400,
-        detail: { field: 'pluginId' },
-      });
-    }
-    return value;
+    return requirePluginId(decodeSegment(raw));
   }
 
   function requirePluginId(value) {
-    if (!isValidPluginId(value)) {
-      throw new AppError('INVALID_ARGUMENTS', 'Invalid plugin id', {
-        status: 400,
-        detail: { field: 'pluginId' },
-      });
-    }
+    if (!isValidPluginId(value)) throw invalidArgument('pluginId');
     return value;
+  }
+
+  function requireBackupId(value) {
+    if (typeof value !== 'string' || !BACKUP_ID_RE.test(value)) throw invalidArgument('backupId');
+    return value;
+  }
+
+  function requireRevision(value, field) {
+    if (typeof value !== 'string' || !value.trim() || value.length > 512) throw invalidArgument(field);
+    return value;
+  }
+
+  function requireConfirmation(body, action) {
+    if (body.confirm !== true) {
+      throw new AppError('CONFIRMATION_REQUIRED', 'Explicit confirmation is required before ' + action, { status: 400 });
+    }
   }
 
   function requireMethod(method, allowed) {
     if (allowed.includes(method)) return;
-    throw new AppError('METHOD_NOT_ALLOWED', `Method ${method} is not allowed here`, {
+    throw new AppError('METHOD_NOT_ALLOWED', 'Method ' + method + ' is not allowed here', {
       status: 405,
       detail: { allow: allowed.join(', ') },
-    });
-  }
-
-  function requireReadMethod(method) {
-    if (READ_METHODS.has(method)) return;
-    throw new AppError('METHOD_NOT_ALLOWED', `Method ${method} is not allowed here`, {
-      status: 405,
-      detail: { allow: 'GET, HEAD' },
     });
   }
 
@@ -752,13 +622,13 @@ export function createServerHandler(context, deps = {}) {
     const pathname = url.pathname;
 
     if (pathname === '/market' || pathname === '/market/') {
-      requireReadMethod(method);
+      requireMethod(method, READ_METHODS);
       await serveClientHtml(request, response);
       return;
     }
 
     if (pathname.startsWith('/assets/')) {
-      requireReadMethod(method);
+      requireMethod(method, READ_METHODS);
       const name = decodeSegment(pathname.slice('/assets/'.length));
       await serveAsset(request, response, name ?? '');
       return;
@@ -766,38 +636,56 @@ export function createServerHandler(context, deps = {}) {
 
     if (!pathname.startsWith('/api/')) throw notFoundError('Unknown route');
 
-    const rest = pathname.slice('/api/'.length);
     const headOnly = method === 'HEAD';
+    if (!pathname.startsWith(API_PREFIX)) {
+      // Old windows must reload before they can read or change market state.
+      sendError(response, 409, 'CLIENT_UPGRADE_REQUIRED',
+        'Reopen MiniApp Market in MiniMax Code and try again', undefined, { headOnly });
+      return;
+    }
+    const rest = pathname.slice(API_PREFIX.length);
 
     const iconMatch = PLUGIN_ICON_RE.exec(rest);
     if (iconMatch) {
-      requireReadMethod(method);
-      await handlePluginIcon(response, iconMatch[1], signal, headOnly);
+      requireMethod(method, READ_METHODS);
+      await handlePluginIcon(response, iconMatch[1], url, signal, headOnly);
       return;
     }
 
     const detailMatch = PLUGIN_DETAIL_RE.exec(rest);
     if (detailMatch) {
-      requireReadMethod(method);
-      await handlePluginDetail(response, detailMatch[1], signal, headOnly);
+      requireMethod(method, READ_METHODS);
+      await handlePluginDetail(response, detailMatch[1], url, signal, headOnly);
       return;
     }
 
     const backupMatch = BACKUP_DELETE_RE.exec(rest);
     if (backupMatch) {
       requireMethod(method, ['DELETE']);
-      await handleDeleteBackup(response, backupMatch[1], backupMatch[2]);
+      await handleDeleteBackup(response, backupMatch[1], backupMatch[2], signal);
       return;
     }
 
     switch (rest) {
       case 'bootstrap':
-        requireReadMethod(method);
-        await handleBootstrap(response, headOnly);
+        requireMethod(method, READ_METHODS);
+        sendJson(response, 200, await buildBootstrap(), { headOnly });
         return;
       case 'catalog':
-        requireReadMethod(method);
+        requireMethod(method, READ_METHODS);
         await handleCatalog(response, url, signal, headOnly);
+        return;
+      case 'git':
+        requireMethod(method, READ_METHODS);
+        sendJson(response, 200, await probeGit(signal), { headOnly });
+        return;
+      case 'installed':
+        requireMethod(method, READ_METHODS);
+        await handleInstalled(response, headOnly);
+        return;
+      case 'install-preview':
+        requireMethod(method, ['POST']);
+        await handleInstallPreview(request, response, signal);
         return;
       case 'install':
         requireMethod(method, ['POST']);
@@ -805,27 +693,27 @@ export function createServerHandler(context, deps = {}) {
         return;
       case 'uninstall':
         requireMethod(method, ['POST']);
-        await handleUninstall(request, response);
+        await handleUninstall(request, response, signal);
         return;
       case 'rollback':
         requireMethod(method, ['POST']);
-        await handleRollback(request, response);
+        await handleRollback(request, response, signal);
         return;
       case 'backups':
-        requireReadMethod(method);
+        requireMethod(method, READ_METHODS);
         await handleBackups(response, headOnly);
         return;
       case 'settings':
         requireMethod(method, ['POST']);
-        await handleSettings(request, response);
+        await handleSettings(request, response, signal);
         return;
       case 'cache/clear':
         requireMethod(method, ['POST']);
-        await handleClearCache(response);
+        await handleClearCache(response, signal);
         return;
       case 'restart-banner/dismiss':
         requireMethod(method, ['POST']);
-        await handleDismissRestartBanner(response);
+        await handleDismissRestartBanner(response, signal);
         return;
       default:
         throw notFoundError('Unknown route');
@@ -839,6 +727,7 @@ export function createServerHandler(context, deps = {}) {
    * Mini App logger and answered as a bare 500: stack traces and secrets never reach the client.
    */
   async function respondWithError(request, response, error) {
+    if (response.destroyed) return;
     if (response.headersSent || response.writableEnded) {
       if (!response.writableEnded) response.destroy();
       return;
@@ -851,6 +740,7 @@ export function createServerHandler(context, deps = {}) {
       const code = typeof error.code === 'string' && error.code !== '' ? error.code : 'INTERNAL_ERROR';
       const message = await redact(error.message);
       const detail = await redactDetail(error.detail);
+      if (status === 405 && typeof error.detail?.allow === 'string') response.setHeader('Allow', error.detail.allow);
 
       if (status >= 500) {
         logger.error('market.request_failed', {
@@ -878,17 +768,28 @@ export function createServerHandler(context, deps = {}) {
   }
 
   async function requestListener(request, response) {
-    const controller = beginRequest();
+    const controller = new AbortController();
+    const cancel = () => {
+      if (!response.writableFinished) controller.abort();
+    };
+    inflight.add(controller);
+    request.once('aborted', cancel);
+    response.once('close', cancel);
     try {
       await dispatch(request, response, controller.signal);
     } catch (error) {
       await respondWithError(request, response, error);
     } finally {
-      endRequest(controller);
+      request.off('aborted', cancel);
+      response.off('close', cancel);
+      inflight.delete(controller);
     }
   }
 
   requestListener.abortInflight = abortInflight;
+  requestListener.cleanAbandonedPreviews = () => installer.cleanAbandonedPreviews?.();
+  requestListener.recoverInterruptedSwaps = () => installer.recoverInterruptedSwaps?.();
+  requestListener.disposeInstaller = () => installer.dispose?.();
   return requestListener;
 }
 
@@ -1005,6 +906,8 @@ export async function start(context, overrides = {}) {
     });
   });
 
+  await handler.cleanAbandonedPreviews();
+  await handler.recoverInterruptedSwaps();
   await listenOnce(server, port, host);
   // A late listener error must not take the Host process down with an unhandled event.
   server.on('error', () => {});
@@ -1021,7 +924,11 @@ export async function start(context, overrides = {}) {
         signal.removeEventListener('abort', handleAbort);
       }
       abortInflight();
-      await closeHttpServer(server);
+      try {
+        await closeHttpServer(server);
+      } finally {
+        await handler.disposeInstaller();
+      }
     })();
 
     return disposePromise;

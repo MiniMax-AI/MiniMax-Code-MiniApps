@@ -1404,6 +1404,12 @@ kbd {
   gap: 14px;
 }
 
+/* Keep clipped-edge sections at their content height; the drawer body scrolls. */
+.drawer-body > .panel,
+.drawer-body > .meta-grid {
+  flex-shrink: 0;
+}
+
 .drawer-foot {
   flex: 0 0 auto;
   display: flex;
@@ -1947,8 +1953,9 @@ h6.md-h {
 }
 
 .backup-list {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) 92px 112px 148px 64px max-content;
+  column-gap: 10px;
   border: 1px solid var(--border);
   border-radius: var(--r-lg);
   background: var(--surface);
@@ -1957,7 +1964,8 @@ h6.md-h {
 
 .backup-row {
   display: grid;
-  grid-template-columns: minmax(0, 1.6fr) 92px 112px 148px 64px auto;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: center;
   gap: 10px;
   padding: 9px 12px;
@@ -2175,6 +2183,11 @@ h6.md-h {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+/* Keep wrapped paths and permissions intact; the modal body owns scrolling. */
+.modal-body > .kv-list {
+  flex-shrink: 0;
 }
 
 .modal-foot {
@@ -2579,8 +2592,8 @@ h6.md-h {
 }
 
 @media (max-width: 900px) {
-  .backup-row {
-    grid-template-columns: minmax(0, 1.4fr) 80px 140px auto;
+  .backup-list {
+    grid-template-columns: minmax(0, 1.4fr) 80px 140px max-content;
   }
   .backup-col-reason,
   .backup-col-files {
