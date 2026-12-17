@@ -1145,16 +1145,35 @@ def search_terms(value):
 
 
 def write_search_document(db, row, agent):
-    db.execute(
-        "INSERT INTO local_runtime_session_fts_keys(session_id) VALUES (?)",
-        (row["targetId"],),
-    )
-    key = db.execute(
+    """按应用自己的写法写会话索引：一张 key 行、一张以该行号为 rowid 的索引行。
+
+    应用写入时先删掉该 rowid 上已有的索引行再插入，所以它不会因 rowid 冲突失败。
+    key 表的自增计数可能远小于索引表已有的最大 rowid，直接取自增行号会撞上别的
+    会话的索引行（整批导入因此回滚），因此这里取一个在两张表里都空着的 rowid 写进
+    key 行；该会话已有 key 行时沿用它。写入顺序与应用一致：先删后插。
+    """
+    session_id = row["targetId"]
+    found = db.execute(
         "SELECT fts_rowid FROM local_runtime_session_fts_keys WHERE session_id=?",
-        (row["targetId"],),
-    ).fetchone()[0]
+        (session_id,),
+    ).fetchone()
+    if found is None:
+        highest = db.execute(
+            "SELECT MAX(value) FROM ("
+            " SELECT COALESCE(MAX(fts_rowid), 0) AS value FROM local_runtime_session_fts_keys"
+            " UNION ALL"
+            " SELECT COALESCE(MAX(rowid), 0) FROM local_runtime_sessions_fts)"
+        ).fetchone()[0]
+        key = int(highest) + 1
+        db.execute(
+            "INSERT INTO local_runtime_session_fts_keys(fts_rowid, session_id) VALUES (?, ?)",
+            (key, session_id),
+        )
+    else:
+        key = found[0]
+    db.execute("DELETE FROM local_runtime_sessions_fts WHERE rowid=?", (key,))
     values = [
-        row["targetId"],
+        session_id,
         agent,
         row["title"],
         row["workspace"],
@@ -1164,7 +1183,7 @@ def write_search_document(db, row, agent):
     ]
     db.execute(
         "INSERT INTO local_runtime_sessions_fts(rowid,session_id,session_id_terms,agent_name_terms,title_terms,workspace_dir_terms,purpose_terms,status_terms,session_type_terms) VALUES (?,?,?,?,?,?,?,?,?)",
-        [key, row["targetId"]] + [search_terms(value) for value in values],
+        [key, session_id] + [search_terms(value) for value in values],
     )
 
 
