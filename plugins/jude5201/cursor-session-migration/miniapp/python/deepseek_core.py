@@ -22,6 +22,8 @@ import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 
+import cursor_source as cs
+
 FORMAT = 1
 ADAPTER_VERSION = 2
 SOURCE_TYPE = "cursor"
@@ -55,6 +57,7 @@ TARGET_COLUMNS = {
         "archived",
         "visibility",
         "session_kind",
+        "purpose",
         "purpose_kind",
         "workspace_dir",
         "project_workspace_dir",
@@ -99,6 +102,32 @@ TARGET_COLUMNS = {
 
 class MigrationError(Exception):
     pass
+
+
+class ImportCommittedError(MigrationError):
+    """The batch committed, but its final read-back or report failed.
+
+    The store holds the batch; callers must not retry it as if it had been
+    rolled back. undo/report point at the journal and batch report it left.
+    """
+
+    def __init__(self, message, undo=None, report=None):
+        super().__init__(message)
+        self.undo = undo
+        self.report = report
+
+
+class CommitUncertainError(MigrationError):
+    """The commit call itself raised: the batch may or may not be in the store.
+
+    History files are preserved. Callers must not split or retry the batch
+    blindly; undo/report point at the journal and batch report to inspect.
+    """
+
+    def __init__(self, message, undo=None, report=None):
+        super().__init__(message)
+        self.undo = undo
+        self.report = report
 
 
 def compact(value):
@@ -542,6 +571,107 @@ def check_target(db, agent):
     ).fetchone()[0]
 
 
+PROJECT_FIELDS = (
+    "project_id",
+    "workspace_dir",
+    "hidden",
+    "extra_data_json",
+    "updated_at_ms",
+)
+
+
+def select_project(db, workspace):
+    """The workspace project row standing at a directory, or None. Reads only.
+
+    The exact workspace_dir spelling wins; otherwise an existing row whose
+    workspace_dir is the same directory identity (cursor_source.same_directory)
+    is used, so the directory is spelled the way that row spells it.
+    """
+    if not isinstance(workspace, str) or not workspace:
+        return None
+    columns = ",".join(PROJECT_FIELDS)
+    row = db.execute(
+        "SELECT "
+        + columns
+        + " FROM local_runtime_projects WHERE project_kind='workspace'"
+        " AND workspace_dir=? ORDER BY project_id LIMIT 1",
+        (workspace,),
+    ).fetchone()
+    if row is not None:
+        return dict(row)
+    rows = [
+        dict(found)
+        for found in db.execute(
+            "SELECT "
+            + columns
+            + " FROM local_runtime_projects WHERE project_kind='workspace'"
+            " ORDER BY project_id"
+        )
+    ]
+    matches = [
+        found
+        for found in rows
+        if cs.same_directory(found["workspace_dir"], workspace)
+    ]
+    if not matches:
+        return None
+    matches.sort(
+        key=lambda found: (
+            len(found["workspace_dir"] or ""),
+            found["workspace_dir"] or "",
+            found["project_id"],
+        )
+    )
+    return matches[0]
+
+
+def imported_from_values(db):
+    """importedFrom values recorded on target sessions, exactly as stored."""
+    values = set()
+    for (raw,) in db.execute(
+        "SELECT extra_data_json FROM local_runtime_sessions"
+        " WHERE extra_data_json LIKE '%importedFrom%'"
+    ):
+        try:
+            value = json.loads(raw).get("importedFrom")
+        except (ValueError, AttributeError):
+            continue
+        if isinstance(value, str) and value:
+            values.add(value)
+    return values
+
+
+def source_spellings(path):
+    """The path as given and its real path: the two spellings scan compares."""
+    if not isinstance(path, str) or not path:
+        return []
+    values = [os.path.abspath(path)]
+    real = os.path.realpath(path)
+    if real not in values:
+        values.append(real)
+    return values
+
+
+def already_imported_path(imported_from, recorded):
+    """True when a transcript path was recorded earlier under either spelling."""
+    return any(value in recorded for value in source_spellings(imported_from))
+
+
+def find_imported_session(db, imported_from):
+    """Earlier session whose importedFrom names this transcript file, matched by
+    the same sourcePath/realPath rule scan uses."""
+    if not isinstance(imported_from, str) or not imported_from:
+        return None
+    for value in source_spellings(imported_from):
+        row = db.execute(
+            "SELECT session_id,title,created_at_ms,updated_at_ms FROM local_runtime_sessions WHERE json_extract(extra_data_json,'$.importedFrom')=? LIMIT 1",
+            (value,),
+        ).fetchone()
+        if row is not None:
+            return row
+    return None
+
+
 def plan(source, key, target, agent, items, workspace=None, restore_projects=False):
     """Read-only preview of normalized items against the target. key: stable identity root."""
     with connect(target / "v2/sqlite/runtime-state.sqlite") as db:
@@ -564,7 +694,11 @@ def plan_in(
         timestamp(s["time_updated"])
         cwd = str(Path(workspace or s["directory"]).expanduser().resolve())
         if not Path(cwd).is_dir():
-            raise MigrationError("Missing workspace; use --workspace: " + cwd)
+            raise MigrationError("Missing workspace directory: " + cwd)
+        project = select_project(db, cwd)
+        if project is not None:
+            # Reuse the spelling of the project folder standing at this directory.
+            cwd = project["workspace_dir"]
         rel = history_dir(sid, created)
         directory = safe_directory(target, "v2/sessions/" + rel)
         display, canonical, warnings = [], [], []
@@ -576,6 +710,15 @@ def plan_in(
             (sid,),
         ).fetchone()
         if existing:
+            saved_rel = existing["history_relative_dir"]
+            if not isinstance(saved_rel, str) or not saved_rel:
+                raise MigrationError(
+                    "Existing target identity has no migration provenance: " + sid
+                )
+            # The directory is where the session was actually written, not a
+            # fresh one derived from source file times that may have changed.
+            rel = saved_rel
+            directory = safe_directory(target, "v2/sessions/" + rel)
             marker = directory / MARKER
             if not marker.is_file() or is_link(marker):
                 raise MigrationError(
@@ -588,8 +731,7 @@ def plan_in(
                     + s["id"]
                 )
             if (
-                existing["history_relative_dir"] != rel
-                or existing["agent_name"] != agent
+                existing["agent_name"] != agent
                 or provenance.get("workspace") != cwd
             ):
                 raise MigrationError("Existing migration target differs: " + sid)
@@ -624,10 +766,7 @@ def plan_in(
             status = "already-imported"
             existing_target = sid
         elif s.get("importedFrom") and (
-            matched := db.execute(
-                "SELECT session_id,title,created_at_ms,updated_at_ms FROM local_runtime_sessions WHERE json_extract(extra_data_json,'$.importedFrom')=? LIMIT 1",
-                (s["importedFrom"],),
-            ).fetchone()
+            matched := find_imported_session(db, s["importedFrom"])
         ):
             # An earlier import (this tool or the previous Cursor importer) already wrote
             # a session for this exact transcript file. Never create a second copy and
@@ -657,12 +796,16 @@ def plan_in(
         )
         if status == "new":
             display, canonical, warnings = convert(item, sid)
-            project = db.execute(
-                "SELECT project_id,hidden,extra_data_json,updated_at_ms FROM local_runtime_projects WHERE project_kind='workspace' AND workspace_dir=?",
-                (cwd,),
-            ).fetchone()
-            if project:
-                project_state = dict(project)
+            if project is not None:
+                project_state = {
+                    key: project[key]
+                    for key in (
+                        "project_id",
+                        "hidden",
+                        "extra_data_json",
+                        "updated_at_ms",
+                    )
+                }
                 removal = parse(project["extra_data_json"], "project extra data").get(
                     "sidebarRemoval"
                 )
@@ -828,10 +971,21 @@ def apply(
     workspace=None,
     restore_projects=False,
     fail_after=None,
+    planned=None,
+    ownership=None,
 ):
     with migration_lock(target):
         return _apply_locked(
-            source, key, target, agent, items, workspace, restore_projects, fail_after
+            source,
+            key,
+            target,
+            agent,
+            items,
+            workspace,
+            restore_projects,
+            fail_after,
+            planned=planned,
+            ownership=ownership,
         )
 
 
@@ -845,12 +999,30 @@ def _apply_locked(
     restore_projects=False,
     fail_after=None,
     journal=None,
+    planned=None,
+    ownership=None,
 ):
     # journal: the run's undo journal (deepseek_undo.Journal). No full database copy:
     # an import only adds rows keyed by its own target ids, so the journal records
     # those ids and the before-image of the one existing row it may update.
     # Files precede the DB commit. A failed/crashed import never publishes partial DB rows.
     # Orphan files are retained with an explicit recovery report, never mistaken for success.
+    owner = None
+    if ownership is not None:
+        if not isinstance(ownership, dict):
+            raise MigrationError("Invalid import ownership")
+        owner = {
+            name: ownership.get(name)
+            for name in ("reportId", "attemptId", "undoRun")
+        }
+        for name, value in owner.items():
+            if (
+                not isinstance(value, str)
+                or not value
+                or value in (".", "..")
+                or not all(ch.isalnum() or ch in "-_." for ch in value)
+            ):
+                raise MigrationError("Invalid import ownership: " + name)
     lock = safe_directory(target, LOCK_DIR)
     lock.mkdir(mode=0o700, exist_ok=True)
     created_dirs = []
@@ -860,7 +1032,13 @@ def _apply_locked(
     report_file = None
     new = []
     try:
-        rows = plan(source, key, target, agent, items, workspace, restore_projects)
+        if planned is None:
+            rows = plan(source, key, target, agent, items, workspace, restore_projects)
+        else:
+            # The caller re-planned and checked these rows against the preview
+            # the user confirmed; write them as verified instead of re-deriving
+            # a different plan under the lock.
+            rows = list(planned)
         new = [r for r in rows if r["status"] == "new"]
         # Cursor transcripts carry no attachment bytes; the reader never copies any.
         if not new:
@@ -868,7 +1046,35 @@ def _apply_locked(
         if journal is None:
             import deepseek_undo
 
-            journal = deepseek_undo.Journal.create(target, agent, source)
+            if owner is not None:
+                root = safe_directory(target, deepseek_undo.UNDO_DIR)
+                root.mkdir(mode=0o700, exist_ok=True)
+                directory = safe_directory(
+                    target, deepseek_undo.UNDO_DIR + "/" + owner["undoRun"]
+                )
+                directory.mkdir(mode=0o700)
+                journal = deepseek_undo.Journal(
+                    directory / deepseek_undo.JOURNAL,
+                    {
+                        "format": deepseek_undo.JOURNAL_FORMAT,
+                        "runId": owner["undoRun"],
+                        "state": "active",
+                        "target": str(target),
+                        "agent": agent,
+                        "source": str(source),
+                        "createdAtMs": int(time.time() * 1000),
+                        "projects": {},
+                        "sessions": [],
+                        "reportId": owner["reportId"],
+                        "attemptId": owner["attemptId"],
+                    },
+                )
+                journal.save()
+            else:
+                journal = deepseek_undo.Journal.create(target, agent, source)
+        elif owner is not None:
+            journal.data["reportId"] = owner["reportId"]
+            journal.data["attemptId"] = owner["attemptId"]
         batch = journal.batch_dir()
         report_file = batch / "report.json"
         report = {
@@ -888,6 +1094,7 @@ def _apply_locked(
             journal.prepare(db, target, new)
             prepared = True
             checked_projects = set()
+            written = {}
             for r in new:
                 if db.execute(
                     "SELECT 1 FROM local_runtime_sessions WHERE session_id=?",
@@ -921,12 +1128,15 @@ def _apply_locked(
                         "undoRun": journal.run_id,
                     }
                 )
+                if owner is not None:
+                    provenance["reportId"] = owner["reportId"]
+                    provenance["attemptId"] = owner["attemptId"]
                 private_write(directory / MARKER, compact(provenance) + "\n")
                 private_write(directory / ARCHIVE, compact(r["item"]) + "\n")
-                private_write(
-                    directory / "messages.jsonl",
-                    "".join(compact(x) + "\n" for x in r["canonical"]),
+                history_text = "".join(
+                    compact(x) + "\n" for x in r["canonical"]
                 )
+                private_write(directory / "messages.jsonl", history_text)
                 private_write(
                     directory / "manifest.json",
                     compact(
@@ -972,10 +1182,7 @@ def _apply_locked(
                     "historyRelativeDir": r["historyRelativeDir"],
                     **extra,
                 }
-                project = db.execute(
-                    "SELECT project_id FROM local_runtime_projects WHERE project_kind='workspace' AND workspace_dir=?",
-                    (r["workspace"],),
-                ).fetchone()
+                project = select_project(db, r["workspace"])
                 if (
                     r["workspace"] not in checked_projects
                     and r["projectState"] is not None
@@ -1003,10 +1210,7 @@ def _apply_locked(
                             "updated_at_ms": r["updatedAtMs"],
                         },
                     )
-                    project = db.execute(
-                        "SELECT project_id FROM local_runtime_projects WHERE project_kind='workspace' AND workspace_dir=?",
-                        (r["workspace"],),
-                    ).fetchone()
+                    project = select_project(db, r["workspace"])
                 if (
                     r["workspace"] not in checked_projects
                     and r["restoreBoundary"] is not None
@@ -1017,20 +1221,21 @@ def _apply_locked(
                     project_extra["sidebarRemoval"] = r["restoreBoundary"]
                     db.execute(
                         "UPDATE local_runtime_projects SET extra_data_json=? WHERE project_id=?",
-                        (compact(project_extra), project[0]),
+                        (compact(project_extra), project["project_id"]),
                     )
                 checked_projects.add(r["workspace"])
                 if restore_projects:
                     db.execute(
                         "UPDATE local_runtime_projects SET hidden=0 WHERE project_id=? AND hidden=1",
-                        (project[0],),
+                        (project["project_id"],),
                     )
+                record_json = compact(session)
                 insert(
                     db,
                     "local_runtime_sessions",
                     {
                         "session_id": r["targetId"],
-                        "record_json": compact(session),
+                        "record_json": record_json,
                         "updated_at_ms": r["updatedAtMs"],
                         "columnar_version": 3,
                         "agent_name": agent,
@@ -1047,7 +1252,7 @@ def _apply_locked(
                         "title": r["title"],
                         "created_at_ms": r["createdAtMs"],
                         "extra_data_json": compact(extra),
-                        "project_id": project[0],
+                        "project_id": project["project_id"],
                         "history_relative_dir": r["historyRelativeDir"],
                     },
                 )
@@ -1067,8 +1272,22 @@ def _apply_locked(
                         },
                     )
                 initialize_history(db, r["targetId"], r["canonical"])
+                written[r["targetId"]] = {
+                    "record": hashlib.sha256(record_json.encode("utf-8")).hexdigest(),
+                    "updatedAtMs": r["updatedAtMs"],
+                    "title": r["title"],
+                    "archived": int(r["archived"]),
+                    "status": "idle",
+                    "history": hashlib.sha256(
+                        history_text.encode("utf-8")
+                    ).hexdigest(),
+                    "files": sorted(entry.name for entry in directory.iterdir()),
+                }
                 if fail_after is not None and len(created_dirs) >= fail_after:
                     raise MigrationError("Injected transaction failure")
+            # The undo baseline is what this transaction wrote, recorded before
+            # commit; the post-commit read-back only verifies it.
+            journal.record(db, target, new, written)
             committing = True
             db.commit()
             committed = True
@@ -1123,16 +1342,20 @@ def _apply_locked(
                     (directory / filename).unlink(missing_ok=True)
                 directory.rmdir()
         if committed:
-            raise MigrationError(
+            raise ImportCommittedError(
                 "Import COMMITTED, but final readback/report failed; inspect "
                 + str(report_file)
                 + "; do not restore the whole DB: "
-                + str(exc)
+                + str(exc),
+                undo=str(journal.path),
+                report=str(report_file),
             ) from exc
         if committing:
-            raise MigrationError(
+            raise CommitUncertainError(
                 "Commit outcome uncertain; history files preserved. Inspect "
-                + str(report_file)
+                + str(report_file),
+                undo=str(journal.path),
+                report=str(report_file),
             ) from exc
         raise
 
@@ -1144,28 +1367,70 @@ def search_terms(value):
     )
 
 
-def write_search_document(db, row, agent):
-    db.execute(
-        "INSERT INTO local_runtime_session_fts_keys(session_id) VALUES (?)",
-        (row["targetId"],),
-    )
-    key = db.execute(
+def refresh_search_document(db, session_id):
+    """Rewrite the search index row of one existing session from its current
+    local_runtime_sessions row. Returns False when the session does not exist.
+
+    The terms come from the row as it stands (session_id, agent_name, title,
+    workspace_dir, purpose, status, session_type): the read-only store shows
+    purpose_terms matching purpose (purpose_kind is empty), and the app does
+    not maintain the index from a trigger.
+
+    按应用自己的写法写会话索引：一张 key 行、一张以该行号为 rowid 的索引行。
+    应用写入时先删掉该 rowid 上已有的索引行再插入，所以它不会因 rowid 冲突失败。
+    key 表的自增计数可能远小于索引表已有的最大 rowid，直接取自增行号会撞上别的
+    会话的索引行（整批导入因此回滚），因此这里取一个在两张表里都空着的 rowid 写进
+    key 行；该会话已有 key 行时沿用它。写入顺序与应用一致：先删后插。
+    """
+    existing = db.execute(
+        "SELECT session_id,agent_name,title,workspace_dir,purpose,status,session_type"
+        " FROM local_runtime_sessions WHERE session_id=?",
+        (session_id,),
+    ).fetchone()
+    if existing is None:
+        return False
+    found = db.execute(
         "SELECT fts_rowid FROM local_runtime_session_fts_keys WHERE session_id=?",
-        (row["targetId"],),
-    ).fetchone()[0]
+        (session_id,),
+    ).fetchone()
+    if found is None:
+        highest = db.execute(
+            "SELECT MAX(value) FROM ("
+            " SELECT COALESCE(MAX(fts_rowid), 0) AS value FROM local_runtime_session_fts_keys"
+            " UNION ALL"
+            " SELECT COALESCE(MAX(rowid), 0) FROM local_runtime_sessions_fts)"
+        ).fetchone()[0]
+        key = int(highest) + 1
+        db.execute(
+            "INSERT INTO local_runtime_session_fts_keys(fts_rowid, session_id) VALUES (?, ?)",
+            (key, session_id),
+        )
+    else:
+        key = found[0]
+    db.execute("DELETE FROM local_runtime_sessions_fts WHERE rowid=?", (key,))
     values = [
-        row["targetId"],
-        agent,
-        row["title"],
-        row["workspace"],
-        "",
-        "idle",
-        "branch",
+        existing["session_id"],
+        existing["agent_name"],
+        existing["title"],
+        existing["workspace_dir"],
+        existing["purpose"],
+        existing["status"],
+        existing["session_type"],
     ]
     db.execute(
         "INSERT INTO local_runtime_sessions_fts(rowid,session_id,session_id_terms,agent_name_terms,title_terms,workspace_dir_terms,purpose_terms,status_terms,session_type_terms) VALUES (?,?,?,?,?,?,?,?,?)",
-        [key, row["targetId"]] + [search_terms(value) for value in values],
+        [key, session_id] + [search_terms(value) for value in values],
     )
+    return True
+
+
+def write_search_document(db, row, agent):
+    """Write the search index row for a session this transaction just inserted;
+    same code path as every later refresh (refresh_search_document)."""
+    if not refresh_search_document(db, row["targetId"]):
+        raise MigrationError(
+            "Session row missing while writing search index: " + str(row["targetId"])
+        )
 
 
 def print_result(value, file=None):

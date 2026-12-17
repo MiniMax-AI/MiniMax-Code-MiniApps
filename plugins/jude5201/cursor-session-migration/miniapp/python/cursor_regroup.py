@@ -22,7 +22,8 @@ The app rewrites extra_data_json when a session is continued, which drops the
 importer's importedFrom. recover_sources() finds the transcript behind such a
 session again: a session still sitting in the history index whose first user
 message is identical to the first user message of exactly one transcript that no
-other session claims.
+other session claims, and always only when the session id is the deterministic
+target id the importer derives from that transcript.
 
   preview(db)          read-only: what would change
   apply(db)            one transaction guarded by the values read, then a read-back
@@ -33,6 +34,7 @@ import json
 import os
 
 import cursor_source as cs
+import deepseek_core as m
 
 AGGREGATE = (
     "UPDATE local_runtime_projects"
@@ -51,17 +53,95 @@ AGGREGATE = (
     " WHERE project_id = ?"
 )
 IMPORTED = "json_extract(extra_data_json,'$.importedFrom') IS NOT NULL"
+INTERNAL_KINDS = ("peek", "channel", "cron")
 
 
-def hidden_projects(db):
-    """Workspaces whose project the user took out of the sidebar: never filled."""
-    return {
-        row[0]
-        for row in db.execute(
-            "SELECT workspace_dir FROM local_runtime_projects"
-            " WHERE project_kind='workspace' AND hidden=1"
-        )
-    }
+def project_block_reason(row):
+    """'' when a project folder is shown in the task list, else why it is not:
+    'sidebar-removal' for a hidden folder that carries the app's sidebar-removal
+    mark (the deletion boundary written when a folder is taken out of the
+    sidebar), 'hidden' for any other hidden folder.
+
+    Only `hidden` decides whether the app shows a folder, and its sessions are
+    not shown while the folder is hidden whatever their own visibility says. A
+    folder that is shown again keeps the mark as a record of where the removal
+    boundary was; while it is shown it is an ordinary visible folder for every
+    session moved into it."""
+    try:
+        hidden = row["hidden"]
+    except (KeyError, IndexError):
+        hidden = 0
+    if not hidden:
+        return ""
+    try:
+        raw = row["extra_data_json"]
+    except (KeyError, IndexError):
+        raw = "{}"
+    try:
+        data = json.loads(raw) if isinstance(raw, str) and raw else {}
+    except ValueError:
+        return "hidden"
+    if isinstance(data, dict) and "sidebarRemoval" in data:
+        return "sidebar-removal"
+    return "hidden"
+
+
+def project_visible(row):
+    """True when a project folder is shown in the task list: not hidden. The
+    app's sidebar-removal mark only records where the removal boundary was
+    and does not block a folder that is shown again. Shared by the path fold
+    and the regroup pass so neither ever moves a visible session into a
+    folder that would make it disappear."""
+    return not project_block_reason(row)
+
+
+def session_visible(row):
+    """True when a session row is shown in the task list: not hidden, not
+    archived and not an internal session kind."""
+    def field(name, default):
+        try:
+            value = row[name]
+        except (KeyError, IndexError):
+            return default
+        return default if value is None else value
+
+    return (
+        field("visibility", "visible") != "hidden"
+        and not field("archived", 0)
+        and field("session_kind", "conversation") not in INTERNAL_KINDS
+    )
+
+
+def visibility_change_reason(row, old_reason, new_reason):
+    """'' when moving this session is allowed, else why moving a visible
+    session between the source folder and the target folder would show or hide
+    it. old_reason and new_reason are project_block_reason() of the folder the
+    session leaves and joins, '' when that folder is shown or has no row. Only
+    hidden blocks; sidebarRemoval only labels the reason. Shared by the path
+    repair and the regroup pass so both follow the same rule."""
+    if not session_visible(row):
+        return ""
+    old_hidden = bool(old_reason)
+    new_hidden = bool(new_reason)
+    if old_hidden == new_hidden:
+        return ""
+    if new_hidden:
+        return new_reason
+    return old_reason + "-member"
+
+
+def _blocked_projects(db):
+    """workspace_dir -> why that project folder is not shown in the task list."""
+    blocked = {}
+    for row in db.execute(
+        "SELECT workspace_dir,hidden,extra_data_json"
+        " FROM local_runtime_projects WHERE project_kind='workspace'"
+    ):
+        reason = project_block_reason(row)
+        if reason:
+            blocked[row["workspace_dir"]] = reason
+    return blocked
+
 
 
 def _imported_from(row):
@@ -97,7 +177,8 @@ def recover_sources(db, rows):
 
     Only a session still sitting in the history index is considered, and only when
     exactly one transcript that no session claims starts with the very same first
-    user message. Nothing is written."""
+    user message AND hashes to this session id with the importer's identity root;
+    a session whose identity cannot be proven is left alone. Nothing is written."""
     index = cs.workspace()
     orphans = [
         row
@@ -121,30 +202,38 @@ def recover_sources(db, rows):
     found = {}
     used = set()
     for row in orphans:
-        text = _first_user_text(db, row["session_id"])
+        sid = row["session_id"]
+        text = _first_user_text(db, sid)
         matches = [
-            path for path in (texts.get(text, []) if text else []) if path not in used
+            path
+            for path in (texts.get(text, []) if text else [])
+            if path not in used
+            and m.identity(cs.IDENTITY_ROOT, cs.source_id(path)) == sid
         ]
         if len(matches) == 1:
-            found[row["session_id"]] = matches[0]
+            found[sid] = matches[0]
             used.add(matches[0])
     return found
 
 
 def scan(db):
     """Every imported row whose original project directory can be resolved."""
-    # Imported here: cursor_relocate imports this module for its aggregate
-    # statement, so a top-level import would be a cycle.
-    import cursor_relocate as relocate
-
-    standing = relocate.standing_folders(db)
     changes = []
+    skipped = []
     scanned = 0
     unresolved = 0
-    hidden = hidden_projects(db)
+    blocked = _blocked_projects(db)
+    projects_by_id = {
+        project["project_id"]: project
+        for project in db.execute(
+            "SELECT project_id,hidden,extra_data_json"
+            " FROM local_runtime_projects"
+        )
+    }
     rows = db.execute(
         "SELECT session_id,workspace_dir,project_workspace_dir,project_id,"
-        "extra_data_json FROM local_runtime_sessions ORDER BY updated_at_ms DESC"
+        "extra_data_json,visibility,archived,session_kind"
+        " FROM local_runtime_sessions ORDER BY updated_at_ms DESC"
     ).fetchall()
     recovered = recover_sources(db, rows)
     for row in rows:
@@ -153,23 +242,51 @@ def scan(db):
             continue
         scanned += 1
         name = cs.project_name(source)
-        target = cs.project_dir(name) or cs.attachment_dir(source)
+        try:
+            target = cs.project_dir(name) or cs.attachment_dir(source)
+        except ValueError:
+            # The same path exists on more than one mounted volume: this
+            # session's directory cannot be decided, so it keeps its place.
+            unresolved += 1
+            skipped.append(
+                {
+                    "sessionId": row["session_id"],
+                    "project": name,
+                    "workspace": "",
+                    "reason": "ambiguous-directory",
+                }
+            )
+            continue
         if not target:
             unresolved += 1
             continue
-        folder = standing.get(relocate.directory_key(target))
-        if folder is not None:
+        project = m.select_project(db, target)
+        reason = ""
+        if project is not None:
             # A project folder already stands at that directory: the session
             # goes into it, spelled the way that folder is spelled. A second
             # folder at the same directory under the resolved path would be
             # folded back by the path repair at once, and the two steps would
             # keep rewriting the same rows.
-            if folder["hidden"]:
-                unresolved += 1
-                continue
-            target = folder["kept"]["workspace_dir"]
-        if target in hidden:
+            reason = project_block_reason(project)
+            target = project["workspace_dir"]
+        if not reason:
+            reason = blocked.get(target, "")
+        old_project = projects_by_id.get(row["project_id"])
+        old_reason = (
+            project_block_reason(old_project) if old_project is not None else ""
+        )
+        reason = visibility_change_reason(row, old_reason, reason)
+        if reason:
             unresolved += 1
+            skipped.append(
+                {
+                    "sessionId": row["session_id"],
+                    "project": name,
+                    "workspace": target,
+                    "reason": reason,
+                }
+            )
             continue
         if target == row["workspace_dir"] and target == row["project_workspace_dir"]:
             continue
@@ -183,17 +300,25 @@ def scan(db):
                 "oldProjectId": row["project_id"],
             }
         )
-    return {"scanned": scanned, "unresolved": unresolved, "changes": changes}
+    return {
+        "scanned": scanned,
+        "unresolved": unresolved,
+        "skipped": skipped,
+        "changes": changes,
+    }
 
 
 def summarize(result):
     groups = {}
     for change in result["changes"]:
         groups[change["workspace"]] = groups.get(change["workspace"], 0) + 1
+    skipped = result.get("skipped", [])
     return {
         "scanned": result["scanned"],
         "movable": len(result["changes"]),
         "unresolved": result["unresolved"],
+        "skipped": len(skipped),
+        "skipExamples": skipped[:20],
         "groups": [
             {"workspace": workspace, "count": count}
             for workspace, count in sorted(groups.items(), key=lambda x: (-x[1], x[0]))
@@ -301,6 +426,9 @@ def apply(db):
                 ),
             )
             moved += cursor.rowcount
+            if cursor.rowcount:
+                # The app does not maintain the search index from a trigger.
+                m.refresh_search_document(db, change["sessionId"])
         _reaggregate(
             db,
             {change["oldProjectId"] for change in result["changes"]}
@@ -335,6 +463,7 @@ def apply(db):
             for change in result["changes"]
         ],
         "createdProjects": created,
+        "skipped": result.get("skipped", []),
     }
     report["after"] = readback(
         db, [change["sessionId"] for change in result["changes"]]
@@ -371,6 +500,8 @@ def restore(db, journal):
                 ),
             )
             restored += cursor.rowcount
+            if cursor.rowcount:
+                m.refresh_search_document(db, entry["sessionId"])
         _reaggregate(
             db,
             {entry.get("oldProjectId") for entry in entries}

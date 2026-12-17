@@ -49,6 +49,7 @@ import json
 import os
 import sqlite3
 import sys
+import time
 import uuid
 from pathlib import Path
 
@@ -70,6 +71,12 @@ import deepseek_undo as undo_journal  # noqa: E402
 VERSION = 1
 DONE = {"imported", "already-imported"}
 ERRORS = (m.MigrationError, sqlite3.Error, OSError, ValueError)
+# States of a report that apply may act on: planned, and the outcomes a
+# previous apply left behind so the same report can be resumed or retried.
+APPLY_STATES = ("planned", "completed", "completed-with-errors")
+RECOVERED_PREFIX = "recovered-"
+# Command of the current invocation, so an interrupt hint can tell plan from apply.
+ACTIVE_COMMAND = None
 
 
 def save(path, report, create=False):
@@ -105,6 +112,12 @@ def summary(report, path):
             for batch in report.get("batches", [])
             if isinstance(batch, dict) and batch.get("undo")
         ],
+        "recovered": [
+            directory
+            for entry in report["sessions"]
+            for directory in entry.get("recoveredDirectories", [])
+            if isinstance(directory, str)
+        ],
     }
 
 
@@ -112,8 +125,6 @@ def scan(args):
     """Read-only inventory: every transcript, its status and the write target."""
     target = m.target_path(args.data_dir)
     workspace = cs.workspace()
-    if not os.path.isdir(workspace):
-        raise m.MigrationError("工作目录不存在: " + workspace)
     entries, errors = [], []
     for path in cs.transcript_files():
         try:
@@ -125,23 +136,13 @@ def scan(args):
         existing = {
             row[0] for row in db.execute("SELECT session_id FROM local_runtime_sessions")
         }
-        imported = set()
-        for (raw,) in db.execute(
-            "SELECT extra_data_json FROM local_runtime_sessions"
-            " WHERE extra_data_json LIKE '%importedFrom%'"
-        ):
-            try:
-                value = json.loads(raw).get("importedFrom")
-            except (ValueError, AttributeError):
-                continue
-            if isinstance(value, str) and value:
-                imported.add(value)
+        imported = m.imported_from_values(db)
     for entry in entries:
         entry["targetId"] = m.identity(cs.IDENTITY_ROOT, entry["sourceId"])
         if (
             entry["targetId"] in existing
-            or entry["sourcePath"] in imported
-            or entry["realPath"] in imported
+            or m.already_imported_path(entry["sourcePath"], imported)
+            or m.already_imported_path(entry["realPath"], imported)
         ):
             entry["status"] = "already-imported"
         elif entry["messageCount"] == 0:
@@ -164,6 +165,13 @@ def scan(args):
             )
             for entry in fresh[1:]:
                 entry["status"] = "duplicate"
+    if not os.path.isdir(workspace):
+        # Only entries that really fall back to the missing workspace are errors;
+        # everything else still scans normally.
+        for entry in entries:
+            if entry["status"] == "new" and entry["targetWorkspace"] == workspace:
+                entry["status"] = "incompatible"
+                entry["error"] = "Missing workspace directory: " + workspace
     entries.sort(key=lambda entry: (-entry["timeUpdated"], entry["sourcePath"]))
     counts = {}
     for entry in entries:
@@ -215,8 +223,6 @@ def selected_paths(args):
 def make_job(args):
     target = m.target_path(args.data_dir)
     workspace = cs.workspace()
-    if not os.path.isdir(workspace):
-        raise m.MigrationError("工作目录不存在: " + workspace)
     return {
         "source": cs.scan_root(),
         "key": cs.IDENTITY_ROOT,
@@ -238,6 +244,7 @@ def preview(job, path, paths):
     """Read-only preview of the selected transcripts; writes the report file only."""
     report = {
         "version": VERSION,
+        "reportId": uuid.uuid4().hex,
         "config": job["config"],
         "state": "previewing",
         "workspace": job["config"]["workspace"],
@@ -279,11 +286,329 @@ def preview(job, path, paths):
     return report
 
 
-def commit(job, path, report, entries, items):
+STRICT_PLAN_FIELDS = (
+    "targetId",
+    "workspace",
+    "historyRelativeDir",
+    "title",
+    "archived",
+    "messageCount",
+    "status",
+)
+
+
+def plan_changes(saved, fresh, full=None):
+    """Fields of the confirmed preview plan that differ from a fresh plan.
+
+    Identity, path, content and restore state are compared strictly. The two
+    timestamps are compared strictly too, except when a removed or hidden
+    project is explicitly restored: plan_in() then derives createdAtMs and
+    updatedAtMs from the current clock, so their exact value drifts forward
+    between preview and apply; there the restore state itself is compared.
+    """
+    changed = [
+        key for key in STRICT_PLAN_FIELDS if saved.get(key) != fresh.get(key)
+    ]
+    fresh_boundary = (
+        full.get("restoreBoundary") if isinstance(full, dict) else None
+    )
+    restore_warning = "Project explicitly restored;"
+    saved_restored = (
+        saved.get("createdAtMs") != saved.get("sourceCreatedAtMs")
+        or saved.get("restoreBoundary") is not None
+        or any(
+            isinstance(item, str) and item.startswith(restore_warning)
+            for item in saved.get("warnings") or []
+        )
+    )
+    fresh_restored = (
+        fresh.get("createdAtMs") != fresh.get("sourceCreatedAtMs")
+        or fresh_boundary is not None
+        or any(
+            isinstance(item, str) and item.startswith(restore_warning)
+            for item in fresh.get("warnings") or []
+        )
+    )
+    if saved_restored != fresh_restored:
+        changed.append("restoreBoundary")
+    elif saved_restored and saved.get("createdAtMs") != saved.get("sourceCreatedAtMs"):
+        old_order = saved.get("updatedAtMs", 0) >= saved.get("createdAtMs", 0)
+        new_order = fresh.get("updatedAtMs", 0) >= fresh.get("createdAtMs", 0)
+        if old_order != new_order:
+            changed.append("updatedAtMs")
+    else:
+        if saved.get("createdAtMs") != fresh.get("createdAtMs"):
+            changed.append("createdAtMs")
+        if saved.get("updatedAtMs") != fresh.get("updatedAtMs"):
+            changed.append("updatedAtMs")
+    # The public plan carries no boundary detail and its atMs follows the
+    # clock, so only the restore state itself is compared, never its ids.
+    return changed
+
+
+IDENTITY_PLAN_FIELDS = ("targetId", "workspace", "historyRelativeDir")
+
+
+def recovered_plan_changes(saved, fresh):
+    """Identity fields that must still match when the target session already exists.
+
+    An interrupted batch that committed before its undo link reached the report,
+    and a re-run on an older report, both plan against a session that is already
+    in the store. Its status, title, message count and timestamps then describe
+    persisted state (continued turns, a rename) instead of the approved plan, so
+    only the identity and the location of the target are compared.
+    """
+    return [key for key in IDENTITY_PLAN_FIELDS if saved.get(key) != fresh.get(key)]
+
+
+def _undo_journals(target):
+    """Readable undo journals under <target>/cursor-migration/*/undo.json with
+    their target ids and recorded ownership. Read-only; links are skipped."""
+    root = target / undo_journal.UNDO_DIR
+    if m.is_link(root) or not root.is_dir():
+        return []
+    try:
+        names = sorted(os.listdir(root))
+    except OSError:
+        return []
+    found = []
+    for name in names:
+        directory = root / name
+        if m.is_link(directory) or not directory.is_dir():
+            continue
+        path = directory / undo_journal.JOURNAL
+        if m.is_link(path) or not path.is_file():
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if (
+            not isinstance(data, dict)
+            or data.get("format") != undo_journal.JOURNAL_FORMAT
+            or data.get("target") != str(target)
+        ):
+            continue
+        sessions = data.get("sessions")
+        if not isinstance(sessions, list):
+            continue
+        ids = {
+            entry.get("targetId")
+            for entry in sessions
+            if isinstance(entry, dict)
+            and entry.get("targetId")
+            and entry.get("status") in ("committed", "pending")
+        }
+        found.append(
+            {
+                "path": path,
+                "ids": ids,
+                "runId": data.get("runId"),
+                "attemptId": data.get("attemptId"),
+                "reportId": data.get("reportId"),
+            }
+        )
+    return found
+
+
+def _session_provenance(target, relative):
+    """The provenance marker of a migrated session, or None when unreadable."""
+    if not isinstance(relative, str) or not relative:
+        return None
+    marker = target / "v2/sessions" / relative / m.MARKER
+    if m.is_link(marker) or not marker.is_file():
+        return None
+    try:
+        provenance = json.loads(marker.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return provenance if isinstance(provenance, dict) else None
+
+
+def _marker_owner(target, relative):
+    """The undo-run a session's provenance marker records.
+
+    Read the way undo() reads it: a marker that is a link or holds malformed
+    JSON is an error there, so the pre-check refuses it before anything is
+    removed instead of letting a later batch fail half-way.
+    """
+    if not isinstance(relative, str) or not relative:
+        return None
+    marker = target / "v2/sessions" / relative / m.MARKER
+    if not marker.is_file():
+        return None
+    return m.parse(marker.read_text(encoding="utf-8"), str(marker)).get("undoRun")
+
+
+def _entry_ownership(entry, report):
+    """The ownership recorded on a report entry before its batch was written.
+
+    Returns (plan, reportId, attemptId, undoRun) or None when any part is absent.
+    """
+    plan = entry.get("plan")
+    if not isinstance(plan, dict) or not isinstance(entry.get("sourceId"), str):
+        return None
+    report_id = entry.get("reportId") or report.get("reportId")
+    attempt = entry.get("attemptId")
+    run_id = entry.get("undoRun")
+    for value in (report_id, attempt, run_id):
+        if not isinstance(value, str) or not value:
+            return None
+    if (
+        plan.get("sourceId") != entry.get("sourceId")
+        or not isinstance(plan.get("targetId"), str)
+        or not plan.get("targetId")
+        or not isinstance(plan.get("historyRelativeDir"), str)
+        or not plan.get("historyRelativeDir")
+        or not isinstance(plan.get("fingerprint"), str)
+        or not plan.get("fingerprint")
+        or not isinstance(plan.get("workspace"), str)
+        or not plan.get("workspace")
+    ):
+        return None
+    return plan, report_id, attempt, run_id
+
+
+def recover_undo_journals(target, report, entries):
+    """Attach the undo journal of a batch that committed before the report was
+    saved (so its batch entry never reached report["batches"]).
+
+    Ownership is proven from the report's saved plan, the persisted report,
+    attempt and undo-run ids, the target database row and the session's own
+    provenance marker. A journal is never claimed by session id or running
+    state alone, and recovery does not depend on re-planning the source file.
+    """
+    if not entries:
+        return
+    agent = (report.get("config") or {}).get("agent")
+    if not isinstance(agent, str) or not agent:
+        return
+    dbfile = target / "v2/sqlite/runtime-state.sqlite"
+    journals = _undo_journals(target)
+    recovered = {}
+    with m.connect(dbfile) as db:
+        for entry in entries:
+            owned = _entry_ownership(entry, report)
+            if owned is None:
+                continue
+            plan, report_id, attempt, run_id = owned
+            target_id = plan["targetId"]
+            relative = plan["historyRelativeDir"]
+            row = db.execute(
+                "SELECT history_relative_dir,agent_name FROM local_runtime_sessions WHERE session_id=?",
+                (target_id,),
+            ).fetchone()
+            if row is None:
+                continue
+            if (
+                row["history_relative_dir"] != relative
+                or row["agent_name"] != agent
+            ):
+                continue
+            provenance = _session_provenance(target, relative)
+            if provenance is None:
+                continue
+            if (
+                provenance.get("targetId") != target_id
+                or provenance.get("sourceId") != entry.get("sourceId")
+                or provenance.get("fingerprint") != plan["fingerprint"]
+                or provenance.get("workspace") != plan["workspace"]
+                or provenance.get("sourceType") != m.SOURCE_TYPE
+                or provenance.get("undoRun") != run_id
+                or provenance.get("reportId") != report_id
+                or provenance.get("attemptId") != attempt
+            ):
+                continue
+            path = None
+            journal_ids = set()
+            for candidate in journals:
+                if (
+                    candidate["runId"] == run_id
+                    and candidate["attemptId"] == attempt
+                    and candidate["reportId"] == report_id
+                    and target_id in candidate["ids"]
+                ):
+                    path = candidate["path"]
+                    journal_ids = set(candidate["ids"])
+                    break
+            if path is None:
+                continue
+            key = os.path.abspath(str(path))
+            item = recovered.setdefault(
+                key,
+                {
+                    "path": str(path),
+                    "sourceIds": set(),
+                    "targetIds": set(),
+                    "journalIds": set(),
+                    "reportId": report_id,
+                    "attemptId": attempt,
+                    "undoRun": run_id,
+                },
+            )
+            item["sourceIds"].add(entry["sourceId"])
+            item["targetIds"].add(target_id)
+            item["journalIds"].update(journal_ids)
+    if not recovered:
+        return
+    # A session of this batch may be gone from the store when the report is
+    # resumed (the app or the user removed it). The journal still lists it, so
+    # the recovered batch must allow every target id this report recorded for
+    # that journal; otherwise the undo would refuse the whole report over a
+    # session that no longer exists. An id the report never recorded stays
+    # outside the batch and is still refused.
+    recorded = set()
+    for entry in report.get("sessions", []):
+        if not isinstance(entry, dict):
+            continue
+        plan = entry.get("plan")
+        recorded_id = plan.get("targetId") if isinstance(plan, dict) else None
+        if isinstance(recorded_id, str) and recorded_id:
+            recorded.add(recorded_id)
+    for item in recovered.values():
+        item["targetIds"].update(recorded & item["journalIds"])
+    referenced = {
+        os.path.abspath(str(batch["undo"]))
+        for batch in report.get("batches", [])
+        if isinstance(batch, dict) and batch.get("undo")
+    }
+    for key in sorted(recovered):
+        if key in referenced:
+            continue
+        item = recovered[key]
+        report.setdefault("batches", []).append(
+            {
+                "undo": item["path"],
+                "sourceIds": sorted(item["sourceIds"]),
+                "targetIds": sorted(item["targetIds"]),
+                "reportId": item["reportId"],
+                "attemptId": item["attemptId"],
+                "undoRun": item["undoRun"],
+            }
+        )
+
+
+def commit(job, path, report, entries, items, planned_rows):
     config = job["config"]
+    report_id = report.get("reportId")
+    if not isinstance(report_id, str) or not report_id:
+        report_id = uuid.uuid4().hex
+        report["reportId"] = report_id
+    # Persist the batch ownership before anything is written: recovery can then
+    # prove which undo journal belongs to this report's attempt.
+    attempt_id = uuid.uuid4().hex
+    run_id = str(int(time.time() * 1000)) + "-" + uuid.uuid4().hex[:8]
     for entry in entries:
         entry["status"] = "running"
+        entry["reportId"] = report_id
+        entry["attemptId"] = attempt_id
+        entry["undoRun"] = run_id
     save(path, report)
+    target_ids = [
+        row["targetId"]
+        for row in planned_rows
+        if isinstance(row, dict) and isinstance(row.get("targetId"), str)
+    ]
     try:
         result = m.apply(
             job["source"],
@@ -292,6 +617,12 @@ def commit(job, path, report, entries, items):
             config["agent"],
             items,
             restore_projects=config["restoreProjects"],
+            planned=planned_rows,
+            ownership={
+                "reportId": report_id,
+                "attemptId": attempt_id,
+                "undoRun": run_id,
+            },
         )
         report["batches"].append(
             {
@@ -299,6 +630,10 @@ def commit(job, path, report, entries, items):
                 "undo": result.get("undo"),
                 "report": result.get("report"),
                 "sourceIds": [entry["sourceId"] for entry in entries],
+                "targetIds": target_ids,
+                "reportId": report_id,
+                "attemptId": attempt_id,
+                "undoRun": run_id,
             }
         )
         for entry in entries:
@@ -307,23 +642,180 @@ def commit(job, path, report, entries, items):
             )
             entry.pop("error", None)
     except ERRORS as exc:
+        if isinstance(exc, (m.ImportCommittedError, m.CommitUncertainError)):
+            # The batch was committed (or may have been): retrying it piece by
+            # piece would duplicate or conflict with what is already written.
+            # Keep the entries resumable and record the undo journal and batch
+            # report so the same report can be applied again or undone directly.
+            committed = isinstance(exc, m.ImportCommittedError)
+            for entry in entries:
+                entry["status"] = "running"
+                entry["error"] = str(exc)
+            report.setdefault("batches", []).append(
+                {
+                    "status": "committed" if committed else "uncertain",
+                    "undo": getattr(exc, "undo", None),
+                    "report": getattr(exc, "report", None),
+                    "sourceIds": [entry["sourceId"] for entry in entries],
+                    "targetIds": target_ids,
+                    "reportId": report_id,
+                    "attemptId": attempt_id,
+                    "undoRun": run_id,
+                }
+            )
+            save(path, report)
+            return
         if len(entries) == 1:
             entries[0].update(status="failed", error=str(exc))
+            entries[0].pop("attemptId", None)
+            entries[0].pop("undoRun", None)
         else:
             # Isolate the failure: retry every member of the rolled-back batch alone.
-            for entry, item in zip(entries, items):
-                commit(job, path, report, [entry], [item])
+            for entry, item, row in zip(entries, items, planned_rows):
+                commit(job, path, report, [entry], [item], [row])
     save(path, report)
+
+
+def recover_uncommitted(job, entries):
+    """Isolate history directories left by an uncommitted attempt of this report.
+
+    Runs under the migration lock before the entries an earlier apply left
+    running are planned again. The report's saved plan, the store and the
+    provenance marker on disk must all agree that a directory belongs to this
+    report's unfinished write; it is then moved under LOCK_DIR (never deleted)
+    so the same report can import the session again. When ownership cannot be
+    proven nothing on disk is touched and the caller is told to inspect.
+    """
+    config = job["config"]
+    target = job["target"]
+    key = job["key"]
+    database = target / "v2/sqlite/runtime-state.sqlite"
+    moves = []
+    seen = set()
+    with m.migration_lock(target):
+        with m.connect(database) as db:
+            m.check_target(db, config["agent"])
+            for entry in entries:
+                plan = entry.get("plan")
+                source_id = entry.get("sourceId")
+                label = entry.get("sourcePath")
+                if isinstance(plan, dict):
+                    label = plan.get("targetId") or label
+                if not isinstance(plan, dict) or not isinstance(source_id, str):
+                    raise m.MigrationError(
+                        "无法证明中断批次的归属（报告条目缺少已确认的计划），未改动磁盘；请人工检查: "
+                        + str(label)
+                    )
+                target_id = plan.get("targetId")
+                relative = plan.get("historyRelativeDir")
+                fingerprint = plan.get("fingerprint")
+                workspace = plan.get("workspace")
+                created = plan.get("sourceCreatedAtMs")
+                if (
+                    not isinstance(target_id, str)
+                    or not target_id
+                    or not isinstance(relative, str)
+                    or not relative
+                    or not isinstance(fingerprint, str)
+                    or not fingerprint
+                    or not isinstance(workspace, str)
+                    or not workspace
+                    or plan.get("sourceId") != source_id
+                    or target_id != m.identity(key, source_id)
+                    or isinstance(created, bool)
+                    or not isinstance(created, int)
+                    or m.history_dir(target_id, created) != relative
+                ):
+                    raise m.MigrationError(
+                        "无法证明中断批次的归属（报告计划与当前配置不一致），未改动磁盘；请人工检查: "
+                        + str(label)
+                    )
+                if relative in seen:
+                    raise m.MigrationError(
+                        "多个中断条目指向同一历史目录，未改动磁盘；请人工检查: " + relative
+                    )
+                existing = db.execute(
+                    "SELECT history_relative_dir,agent_name FROM local_runtime_sessions WHERE session_id=?",
+                    (target_id,),
+                ).fetchone()
+                if existing is not None:
+                    if (
+                        existing["history_relative_dir"] != relative
+                        or existing["agent_name"] != config["agent"]
+                    ):
+                        raise m.MigrationError(
+                            "目标会话已存在，但其历史目录或代理与报告不一致，未改动磁盘；请人工检查: "
+                            + target_id
+                        )
+                    # Committed before the report was saved: the directory belongs
+                    # to a finished import and stays where it is.
+                    continue
+                directory = m.safe_directory(target, "v2/sessions/" + relative)
+                if not directory.exists():
+                    continue
+                marker = directory / m.MARKER
+                if m.is_link(marker) or not marker.is_file():
+                    raise m.MigrationError(
+                        "历史目录缺少归属标记，无法证明属于本次未提交的导入，未改动磁盘；请人工检查: "
+                        + str(directory)
+                    )
+                try:
+                    provenance = m.parse(
+                        marker.read_text(encoding="utf-8"), str(marker)
+                    )
+                except (OSError, m.MigrationError) as exc:
+                    raise m.MigrationError(
+                        "无法读取历史目录的归属标记，未改动磁盘；请人工检查: "
+                        + str(marker)
+                    ) from exc
+                if (
+                    provenance.get("targetId") != target_id
+                    or provenance.get("sourceId") != source_id
+                    or provenance.get("fingerprint") != fingerprint
+                    or provenance.get("workspace") != workspace
+                    or provenance.get("sourceType") != m.SOURCE_TYPE
+                ):
+                    raise m.MigrationError(
+                        "历史目录的归属与报告不一致，未改动磁盘；请人工检查: "
+                        + str(directory)
+                    )
+                seen.add(relative)
+                moves.append((entry, directory))
+        if not moves:
+            return
+        root = m.safe_directory(target, m.LOCK_DIR)
+        root.mkdir(mode=0o700, exist_ok=True)
+        for entry, directory in moves:
+            destination = root / (RECOVERED_PREFIX + uuid.uuid4().hex)
+            while destination.exists():
+                destination = root / (RECOVERED_PREFIX + uuid.uuid4().hex)
+            os.replace(directory, destination)
+            entry.setdefault("recoveredDirectories", []).append(str(destination))
 
 
 def run_apply(job, path, report, batch_size):
     config = job["config"]
-    pending = [entry for entry in report["sessions"] if entry["status"] == "ready"]
+    if not isinstance(report.get("reportId"), str) or not report["reportId"]:
+        report["reportId"] = uuid.uuid4().hex
+        save(path, report)
+    pending = [
+        entry
+        for entry in report["sessions"]
+        if entry["status"] in ("ready", "running")
+    ]
     emit("start", total=len(pending))
     done = 0
     for offset in range(0, len(pending), batch_size):
         chunk = pending[offset : offset + batch_size]
-        entries, items = [], []
+        entries, items, planned_rows = [], [], []
+        # Entries an earlier apply left running: only those may get an undo
+        # journal attached below, because only those batches belong to this report.
+        interrupted = [entry for entry in chunk if entry["status"] == "running"]
+        if interrupted:
+            # A hard interruption can leave history files of this report on disk
+            # with no committed rows; prove and move them aside before planning.
+            recover_uncommitted(job, interrupted)
+            save(path, report)
         # Re-check this batch against a fresh snapshot, then close it before writing.
         with m.connect(job["target"] / "v2/sqlite/runtime-state.sqlite") as db:
             legacy = m.check_target(db, config["agent"])
@@ -339,12 +831,25 @@ def run_apply(job, path, report, batch_size):
                         [item],
                         restore_projects=config["restoreProjects"],
                     )
+                    full = rows[0]
                     row = m.public_plan(rows)[0]
-                    if (
-                        isinstance(entry.get("plan"), dict)
-                        and row["fingerprint"] != entry["plan"].get("fingerprint")
-                    ):
-                        raise m.MigrationError("源文件在预览后发生变化，请重新扫描")
+                    saved = entry.get("plan")
+                    if isinstance(saved, dict):
+                        if row["fingerprint"] != saved.get("fingerprint"):
+                            raise m.MigrationError("源文件在预览后发生变化，请重新扫描")
+                        if row["status"] == "already-imported":
+                            # The target is already in the store: a batch that
+                            # committed before the report was saved, or an
+                            # earlier run. Its mutable fields are not the plan.
+                            changed = recovered_plan_changes(saved, row)
+                        else:
+                            changed = plan_changes(saved, row, full)
+                        if changed:
+                            raise m.MigrationError(
+                                "报告与当前计划不一致（"
+                                + "、".join(changed)
+                                + "），请重新扫描并预览"
+                            )
                     entry["plan"] = row
                     if row["status"] == "already-imported":
                         entry["status"] = "already-imported"
@@ -352,11 +857,13 @@ def run_apply(job, path, report, batch_size):
                         continue
                     entries.append(entry)
                     items.append(item)
+                    planned_rows.append(full)
                 except ERRORS as exc:
                     entry.update(status="failed", error=str(exc))
+        recover_undo_journals(job["target"], report, interrupted)
         save(path, report)
         if entries:
-            commit(job, path, report, entries, items)
+            commit(job, path, report, entries, items, planned_rows)
         done += len(chunk)
         emit(
             "progress",
@@ -376,6 +883,167 @@ def run_apply(job, path, report, batch_size):
     return report
 
 
+class UndoRefusedInProgress(undo_journal.UndoRefused):
+    """A batch was refused once the undo had started, or by its pre-check.
+
+    `completed` lists the batches already undone (empty when the read-only
+    pre-check refused before anything was removed) and `remaining` the
+    journals still to undo, in the order the undo would take them.
+    """
+
+    def __init__(self, message, sessions, completed, remaining):
+        super().__init__(message, sessions)
+        self.completed = completed
+        self.remaining = remaining
+
+
+def _batch_target_ids(report, batch):
+    """Target sessions this report wrote for one batch."""
+    ids = batch.get("targetIds")
+    if isinstance(ids, list):
+        found = {item for item in ids if isinstance(item, str) and item}
+        if found:
+            return found
+    raw_sources = batch.get("sourceIds")
+    sources = (
+        {item for item in raw_sources if isinstance(item, str) and item}
+        if isinstance(raw_sources, list)
+        else set()
+    )
+    found = set()
+    for entry in report.get("sessions", []):
+        if not isinstance(entry, dict) or entry.get("sourceId") not in sources:
+            continue
+        plan = entry.get("plan")
+        target_id = plan.get("targetId") if isinstance(plan, dict) else None
+        if isinstance(target_id, str) and target_id:
+            found.add(target_id)
+    return found
+
+
+def precheck_undo(target, planned, force):
+    """Validate every journal before anything is deleted.
+
+    planned holds (journal path, batch descriptor or None, allowed target ids
+    or None). A batch that was used after import refuses the whole call before
+    any deletion, so no batch is half-undone and the refusal lists every
+    modified session.
+    """
+    modified = []
+    runs = [
+        (index, batch.get("undoRun"))
+        for index, (_, batch, _) in enumerate(planned)
+        if isinstance(batch, dict)
+        and isinstance(batch.get("undoRun"), str)
+        and batch.get("undoRun")
+    ]
+    with m.connect(target / "v2/sqlite/runtime-state.sqlite") as db:
+        for position, (path, batch, allowed) in enumerate(planned):
+            # A later batch of this report is undone first, so a session it
+            # imported again belongs to it by the time this journal runs.
+            newer_runs = {run for index, run in runs if index > position}
+            journal = undo_journal.Journal.load(path, target)
+            if batch is not None:
+                for key, field in (
+                    ("undoRun", "runId"),
+                    ("attemptId", "attemptId"),
+                    ("reportId", "reportId"),
+                ):
+                    expected = batch.get(key)
+                    if (
+                        isinstance(expected, str)
+                        and expected
+                        and journal.data.get(field) != expected
+                    ):
+                        raise m.MigrationError(
+                            "撤销日志的归属与本报告不一致: " + str(path)
+                        )
+            selected = [
+                entry
+                for entry in journal.data.get("sessions", [])
+                if isinstance(entry, dict)
+                and entry.get("status") in ("committed", "pending", "undone")
+            ]
+            rows = {}
+            for entry in selected:
+                sid = entry["targetId"]
+                rows[sid] = db.execute(
+                    "SELECT history_relative_dir,agent_name FROM local_runtime_sessions WHERE session_id=?",
+                    (sid,),
+                ).fetchone()
+            if allowed is not None:
+                extra = sorted(
+                    {
+                        entry.get("targetId")
+                        for entry in selected
+                        if entry.get("status") in ("committed", "pending")
+                        and entry.get("targetId") not in allowed
+                        # A session that is no longer in the store cannot be
+                        # removed by the undo (it is reported as absent), so it
+                        # must not block the whole report.
+                        and rows.get(entry.get("targetId")) is not None
+                    }
+                )
+                if extra:
+                    raise m.MigrationError(
+                        "撤销日志包含不属于本报告的会话，已拒绝撤销: "
+                        + "、".join(str(item) for item in extra)
+                    )
+            for entry in selected:
+                sid = entry["targetId"]
+                row = rows[sid]
+                if row is None:
+                    continue
+                if (
+                    row["history_relative_dir"] != entry["historyRelativeDir"]
+                    or row["agent_name"] != journal.data["agent"]
+                ):
+                    raise m.MigrationError("Undo target identity conflict: " + sid)
+                owner = _marker_owner(target, entry["historyRelativeDir"])
+                if owner not in (None, journal.run_id):
+                    if entry.get("status") == "undone":
+                        continue
+                    if owner in newer_runs:
+                        # Removed after this batch, then imported again by a
+                        # later batch of the same report: that batch is undone
+                        # first, so this entry has no row left to check.
+                        continue
+                    raise m.MigrationError(
+                        "Session belongs to another import run: " + sid
+                    )
+                baseline = entry.get("fingerprint")
+                if not isinstance(baseline, dict):
+                    modified.append(
+                        {
+                            "targetId": sid,
+                            "sourceId": entry.get("sourceId"),
+                            "changed": ["unverified"],
+                        }
+                    )
+                else:
+                    current = undo_journal.session_state(
+                        db, target, sid, entry["historyRelativeDir"]
+                    )
+                    changed = undo_journal.changes(baseline, current)
+                    if changed:
+                        modified.append(
+                            {
+                                "targetId": sid,
+                                "sourceId": entry.get("sourceId"),
+                                "changed": changed,
+                            }
+                        )
+    if modified and not force:
+        raise UndoRefusedInProgress(
+            str(len(modified))
+            + " imported session(s) changed after import (for example the conversation "
+            "was continued); nothing was undone. Repeat with --force to remove them anyway",
+            modified,
+            [],
+            [path for path, _, _ in reversed(planned)],
+        )
+
+
 def run_undo(args):
     target = m.target_path(args.data_dir)
     if bool(args.report) == bool(args.run):
@@ -384,18 +1052,32 @@ def run_undo(args):
     if args.report:
         report_path = Path(args.report).expanduser().absolute()
         report = json.loads(m.regular(report_path).read_text(encoding="utf-8"))
-        journals = [
-            batch["undo"]
+        batches = [
+            batch
             for batch in report.get("batches", [])
             if isinstance(batch, dict) and batch.get("undo")
         ]
-        if not journals:
+        if not batches:
             raise m.MigrationError("这份报告没有可撤销的导入")
+        planned = [
+            (batch["undo"], batch, _batch_target_ids(report, batch))
+            for batch in batches
+        ]
     else:
-        journals = [args.run]
+        planned = [(args.run, None, None)]
+    precheck_undo(target, planned, args.force)
     results = []
-    for journal in reversed(journals):
-        results.append(undo_journal.undo(target, journal, force=args.force))
+    for index in range(len(planned) - 1, -1, -1):
+        path = planned[index][0]
+        try:
+            results.append(undo_journal.undo(target, path, force=args.force))
+        except undo_journal.UndoRefused as exc:
+            raise UndoRefusedInProgress(
+                str(exc),
+                exc.sessions,
+                results,
+                [planned[position][0] for position in range(index, -1, -1)],
+            ) from exc
     if report_path is not None:
         report["state"] = "undone"
         save(report_path, report)
@@ -507,6 +1189,8 @@ def run_relocate(args):
 
 
 def execute(args):
+    global ACTIVE_COMMAND
+    ACTIVE_COMMAND = args.command
     # relocate reads the database only: a saved scan directory that is gone must
     # not stop it from repairing the paths it would have been used for.
     if args.scan_dir and args.command != "relocate":
@@ -552,8 +1236,19 @@ def execute(args):
         report = json.loads(m.regular(path).read_text(encoding="utf-8"))
         if report.get("version") != VERSION or report.get("config") != job["config"]:
             raise m.MigrationError("报告与当前配置不一致；请重新扫描并预览")
-        if report.get("state") == "undone":
+        state = report.get("state")
+        if state == "undone":
             raise m.MigrationError("这份导入已撤销；请重新预览")
+        if state == "previewing":
+            raise m.MigrationError(
+                "预览尚未完成（previewing），请重新 plan 生成完整预览后再 apply"
+            )
+        if state not in APPLY_STATES:
+            raise m.MigrationError(
+                "报告状态不允许 apply: "
+                + str(state)
+                + "；请重新 plan 生成完整预览"
+            )
         report = run_apply(job, path, report, args.batch_size)
     result = summary(report, path)
     result["sourceType"] = m.SOURCE_TYPE
@@ -612,10 +1307,11 @@ def main(argv=None):
     try:
         code, result = execute(args)
     except undo_journal.UndoRefused as exc:
-        m.print_result(
-            {"error": str(exc), "type": "UndoRefused", "modified": exc.sessions},
-            file=sys.stderr,
-        )
+        payload = {"error": str(exc), "type": "UndoRefused", "modified": exc.sessions}
+        if isinstance(exc, UndoRefusedInProgress):
+            payload["completed"] = exc.completed
+            payload["remaining"] = exc.remaining
+        m.print_result(payload, file=sys.stderr)
         return 3
     except ERRORS as exc:
         m.print_result({"error": str(exc), "type": type(exc).__name__}, file=sys.stderr)
@@ -634,8 +1330,11 @@ if __name__ == "__main__":
     try:
         sys.exit(main())
     except KeyboardInterrupt:
-        m.print_result(
-            {"status": "interrupted", "resume": "用同一份报告重新 apply"},
-            file=sys.stderr,
-        )
+        if ACTIVE_COMMAND == "plan":
+            resume = "预览被中断，报告尚未完成；请换一份报告路径重新 plan"
+        elif ACTIVE_COMMAND == "apply":
+            resume = "用同一份报告重新 apply"
+        else:
+            resume = "命令被中断，请重新运行"
+        m.print_result({"status": "interrupted", "resume": resume}, file=sys.stderr)
         sys.exit(130)
