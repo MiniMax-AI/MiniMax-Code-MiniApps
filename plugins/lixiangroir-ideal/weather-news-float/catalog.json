@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "天气 · 行情挂件",
+    "description": "A small always-on-top desktop widget with the current weather, a three-day outlook, a short watchlist of A-share quotes and a few news headlines, popped out of the side panel into its own window",
+    "credit": "[lixiangroir-Ideal](https://github.com/lixiangroir-Ideal)"
+  },
+  "zh-CN": {
+    "title": "天气 · 行情挂件",
+    "description": "一个常驻桌面的迷你挂件：当前天气、三天预报、一份短自选行情和几条要闻，从侧边栏弹成自己的置顶小窗",
+    "credit": "[lixiangroir-Ideal](https://github.com/lixiangroir-Ideal)",
+    "readme": "README.zh-CN.md"
+  }
+}
