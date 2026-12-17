@@ -127,6 +127,7 @@ The MiniMax Code Agent communicates through the host MCP client. Business reques
 | [Docx Studio](plugins/ryze-t/docx-studio/) | A local Word editor: read and edit .docx with a Word-style ribbon, let an AI assistant change the document by chat or on a selection, and roll back through a version timeline. | [Ryze-T](https://github.com/Ryze-T) |
 | [Zugecang Warehouse Finder](plugins/sylvanxiao2/zugecang-find-warehouse/) | Search rental warehouses by city, use, area and rent, with an engineering-drawing map of every match. | [sylvanxiao2](https://github.com/sylvanxiao2) |
 | [King Of The Night Cycle](plugins/unclemoc/credit-cycler/) | Watches the 5-hour window and the weekly quota: it resumes the tasks that stopped when the quota ran out, and — once you arm it in the panel — spends the earliest-expiring reset card when the level drops below your threshold. Auto-spend can only be armed by you in the panel; the Agent's tools cannot turn it on, and the grant expires by itself (8 hours by default, 24 at most). Requires MiniMax Code 3.1.20 or later. | [UncleMoc (BGISMALL)](https://github.com/UncleMoc) |
+| [iPhone Interface](plugins/zxcvbnm2002/miniapp-c7069059-7166-44a3-a655-6bc7619f133c/) | Pick a connected iPhone simulator or real device in the sidebar and mirror its live screen on macOS; start shut-down simulators from the sidebar and keep your refresh preferences. Requires macOS with the Xcode command line tools and MiniMax Code 3.1.20 or later | [zxcvbnm2002](https://github.com/zxcvbnm2002) |
 <!-- miniapps-catalog:end -->
 
 <details>
