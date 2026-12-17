@@ -529,7 +529,7 @@ export function createServerHandler(context, deps = {}) {
       minHostVersion: nullableText(declaration.minHostVersion),
       permissions,
       hasPermissions: permissions.length > 0,
-      permissionsKnown: declaration.permissionsKnown === true || isPlainObject(declaration.miniappManifest),
+      permissionsKnown: declaration.permissionsKnown === true,
       capabilities: capabilitiesOf(item.capabilities),
       status,
       marketManaged: installed?.marketManaged === true,
@@ -643,12 +643,7 @@ export function createServerHandler(context, deps = {}) {
 
     const pluginBackups = backups.filter((backup) => backup.pluginId === pluginId);
     const local = installedEntry ? legacyInstalledEntry(installedEntry) : null;
-    const item = summarizeItem({
-      ...(detail?.item ?? local ?? { pluginId }),
-      miniappManifest: detail?.miniappManifest,
-      permissions: detail?.permissions ?? installedEntry?.permissions,
-      permissionsKnown: detail?.item?.permissionsKnown ?? installedEntry?.permissionsKnown,
-    }, installedEntry, pluginBackups.length);
+    const item = summarizeItem(detail?.item ?? local ?? { pluginId }, installedEntry, pluginBackups.length);
 
     sendJson(response, 200, {
       item,

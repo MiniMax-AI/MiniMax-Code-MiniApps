@@ -347,3 +347,48 @@ test('a local-only description is searchable and visible on the card and in the 
   }
   assert.equal(languages.size, 2);
 });
+
+test('download source examples match the defaults and explain the API and Raw requests in both languages', async t => {
+  const { DEFAULT_API_BASE, DEFAULT_RAW_BASE, DEFAULT_GIT_CLONE_URL } = await import('../miniapp/node/http-utils.mjs');
+  const saves = [];
+  const { document, click } = await openPage(t, (input, options) => {
+    switch (new URL(input, 'http://market.test').pathname) {
+      case '/api/v2/installed': return json({ context, items: [] });
+      case '/api/v2/backups': return json({ context, backups: [] });
+      case '/api/v2/bootstrap': return json(bootstrap);
+      case '/api/v2/catalog': return json(catalog);
+      case '/api/v2/git': return json({ gitAvailable: false, gitVersion: null });
+      case '/api/v2/settings': {
+        const payload = JSON.parse(options.body);
+        saves.push(payload);
+        return json({ sourceRevision: catalog.sourceRevision, settings: { ...bootstrap.settings, ...payload } });
+      }
+      default: return failure('NOT_FOUND', 404);
+    }
+  });
+  await waitFor(() => document.querySelector('.card-action'), 'market ready');
+  const hints = new Set();
+  for (let i = 0; i < 2; i++) {
+    click('#btn-settings');
+    await waitFor(() => document.querySelector('#settings-api-base'), 'settings ready');
+    const api = document.querySelector('#settings-api-base');
+    const raw = document.querySelector('#settings-raw-base');
+    const git = document.querySelector('#settings-git-clone');
+    assert.equal(api.placeholder, DEFAULT_API_BASE);
+    assert.equal(raw.placeholder, DEFAULT_RAW_BASE);
+    assert.equal(git.placeholder, DEFAULT_GIT_CLONE_URL);
+    const hint = api.closest('.field').querySelector('.field-hint').textContent;
+    hints.add(hint);
+    assert.match(hint, /commit|提交/i);
+    assert.match(hint, /tree|文件树/i);
+    assert.doesNotMatch(hint, /archive|压缩包/i);
+    for (const field of [api, raw, git]) field.value = field.placeholder;
+    click('.modal-foot .btn-primary');
+    await waitFor(() => !document.querySelector('#settings-api-base'), 'settings saved');
+    assert.equal(saves[i].apiBaseUrl, DEFAULT_API_BASE);
+    assert.equal(saves[i].rawBaseUrl, DEFAULT_RAW_BASE);
+    assert.equal(saves[i].gitCloneUrl, DEFAULT_GIT_CLONE_URL);
+    click('#btn-lang');
+  }
+  assert.equal(hints.size, 2);
+});

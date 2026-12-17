@@ -828,6 +828,77 @@ describe('MiniApp Market HTTP server', () => {
       }
     });
 
+    it('preserves remote permission knowledge in legacy cards and details', async (t) => {
+      const profile = await startProfile(t, 'legacy-remote-permissions');
+      const manifestPath = 'plugins/alice/demo-app/miniapp/miniapp.json';
+      const original = community.get(manifestPath);
+      t.after(() => community.set(manifestPath, original));
+
+      for (const [label, permissions, known] of [
+        ['malformed', { device: 'camera' }, false],
+        ['unknown', { futureDomain: ['read'] }, false],
+        ['known empty', {}, true],
+      ]) {
+        await t.test(label, async () => {
+          community.set(manifestPath, jsonMember({ schemaVersion: 1, permissions }));
+          const inventory = await requestJson(profile.url + '/api/v2/catalog?refresh=1');
+          assert.equal(inventory.response.status, 200, inventory.text);
+          const remote = inventory.body.items.find(item => item.pluginId === 'demo-app');
+          assert.deepEqual(remote.miniappManifest.permissions, permissions);
+          assert.equal(remote.permissionsKnown, known);
+
+          const [catalog, detail] = await Promise.all([
+            requestJson(profile.url + '/api/catalog'),
+            requestJson(profile.url + '/api/plugin/demo-app'),
+          ]);
+          assert.equal(catalog.response.status, 200, catalog.text);
+          assert.equal(detail.response.status, 200, detail.text);
+          const card = catalog.body.items.find(item => item.pluginId === 'demo-app');
+          assert.deepEqual([card.permissionsKnown, detail.body.item.permissionsKnown], [known, known]);
+          assert.deepEqual(card.permissions, []);
+          assert.deepEqual(detail.body.permissions, []);
+        });
+      }
+    });
+
+    it('preserves installed permission knowledge in legacy cards and details', async (t) => {
+      const profile = await startProfile(t, 'legacy-local-permissions');
+      const root = path.join(profile.plugins, 'demo-app');
+      await mkdir(path.join(root, '.minimax-plugin'), { recursive: true });
+      await mkdir(path.join(root, 'miniapp'));
+      await writeFile(path.join(root, '.minimax-plugin', 'plugin.json'), jsonMember(pluginManifest()));
+      const manifestPath = path.join(root, 'miniapp', 'miniapp.json');
+      const inventory = await requestJson(profile.url + '/api/v2/catalog?refresh=1');
+      assert.equal(inventory.response.status, 200, inventory.text);
+      const remote = inventory.body.items.find(item => item.pluginId === 'demo-app');
+      assert.equal(remote.permissionsKnown, true);
+      assert.ok(remote.permissions.length > 0);
+
+      for (const [label, permissions, known] of [
+        ['malformed', { device: 'camera' }, false],
+        ['unknown', { futureDomain: ['read'] }, false],
+        ['known empty', {}, true],
+      ]) {
+        await t.test(label, async () => {
+          await writeFile(manifestPath, jsonMember({ schemaVersion: 1, permissions }));
+          const [catalog, detail, installed] = await Promise.all([
+            requestJson(profile.url + '/api/catalog'),
+            requestJson(profile.url + '/api/plugin/demo-app'),
+            requestJson(profile.url + '/api/v2/installed'),
+          ]);
+          assert.equal(catalog.response.status, 200, catalog.text);
+          assert.equal(detail.response.status, 200, detail.text);
+          assert.equal(installed.response.status, 200, installed.text);
+          assert.equal(installed.body.items[0].permissionsKnown, known);
+          const card = catalog.body.items.find(item => item.pluginId === 'demo-app');
+          assert.equal(card.status, 'installed');
+          assert.deepEqual([card.permissionsKnown, detail.body.item.permissionsKnown], [known, known]);
+          assert.deepEqual(card.permissions, []);
+          assert.deepEqual(detail.body.permissions, []);
+        });
+      }
+    });
+
     it('keeps legacy host declarations local for a manually copied market itself', async (t) => {
       const profile = await startProfile(t, 'legacy-self');
       const root = path.join(profile.plugins, SELF_PLUGIN_ID);

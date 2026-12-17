@@ -19,7 +19,10 @@ import { renameSync } from 'node:fs';
 import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import { AppError, DEFAULT_API_BASE, DEFAULT_RAW_BASE, fetchBuffer, fetchJson, fetchText } from './http-utils.mjs';
+import {
+  AppError, DEFAULT_API_BASE, DEFAULT_RAW_BASE, REPOSITORY_BRANCH, REPOSITORY_SLUG,
+  fetchBuffer, fetchJson, fetchText,
+} from './http-utils.mjs';
 import { isValidAuthor, isValidPluginId } from './config.mjs';
 import { createCoordination } from './coordination.mjs';
 import { extractPluginMetadata } from './plugin-metadata.mjs';
@@ -32,9 +35,6 @@ export const CACHE_TTL_MS = 15 * 60 * 1000;
 const CATALOG_START_MARKER = '<!-- miniapps-catalog:start -->';
 const CATALOG_END_MARKER = '<!-- miniapps-catalog:end -->';
 const CATALOG_CACHE_SCHEMA_VERSION = 2;
-
-const CATALOG_REPOSITORY_PATH = 'MiniMax-AI/MiniMax-Code-MiniApps';
-const CATALOG_BRANCH = 'main';
 
 const PLUGIN_MANIFEST_PATH = '.minimax-plugin/plugin.json';
 const MINIAPP_MANIFEST_PATH = 'miniapp/miniapp.json';
@@ -608,8 +608,8 @@ export function createCatalogService({
       if (!raw) throw new AppError('CONFIG_INVALID', 'rawBaseUrl is not configured', { status: 500 });
       const api = settings.apiBaseUrl ?? DEFAULT_API_BASE;
       const pinCommit = raw === DEFAULT_RAW_BASE && api === DEFAULT_API_BASE;
-      const repo = `${raw}/${CATALOG_REPOSITORY_PATH}`;
-      const base = `${repo}/${CATALOG_BRANCH}`;
+      const repo = `${raw}/${REPOSITORY_SLUG}`;
+      const base = `${repo}/${REPOSITORY_BRANCH}`;
       const key = JSON.stringify([base, pinCommit]);
       if (captureId < activeCaptureId && (activeSource?.key !== key || activeSource.revision !== revision)) {
         throw sourceChanged();
@@ -742,7 +742,7 @@ export function createCatalogService({
     if (rows.length === 0 && parsed.items.length > 0) return null;
     const legacy = parsed.schemaVersion !== CATALOG_CACHE_SCHEMA_VERSION || rows.length !== parsed.items.length;
     const items = rows.map((item) => {
-      const contentRef = !legacy && isCommit(item.contentRef) ? item.contentRef : CATALOG_BRANCH;
+      const contentRef = !legacy && isCommit(item.contentRef) ? item.contentRef : REPOSITORY_BRANCH;
       const manifest = isPlainObject(item.manifest) ? item.manifest : null;
       const miniapp = !legacy && hasValidSchema(item.miniappManifest) ? item.miniappManifest : null;
       const proof = miniapp
@@ -797,11 +797,11 @@ export function createCatalogService({
   }
 
   async function readCatalogRef(source, signal) {
-    if (!source.pinCommit) return CATALOG_BRANCH;
+    if (!source.pinCommit) return REPOSITORY_BRANCH;
     const commit = await readJsonOrNull(
-      `${DEFAULT_API_BASE}/repos/${CATALOG_REPOSITORY_PATH}/commits/${CATALOG_BRANCH}`, signal, REF_TIMEOUT_MS,
+      `${DEFAULT_API_BASE}/repos/${REPOSITORY_SLUG}/commits/${REPOSITORY_BRANCH}`, signal, REF_TIMEOUT_MS,
     );
-    return isCommit(commit?.sha) ? commit.sha.toLowerCase() : CATALOG_BRANCH;
+    return isCommit(commit?.sha) ? commit.sha.toLowerCase() : REPOSITORY_BRANCH;
   }
 
   async function readCatalogTables(source, ref, signal) {
@@ -881,8 +881,8 @@ export function createCatalogService({
     try {
       let ref = await readCatalogRef(source, signal);
       let entries = await readCatalogTables(source, ref, signal);
-      if (entries === null && ref !== CATALOG_BRANCH) {
-        ref = CATALOG_BRANCH;
+      if (entries === null && ref !== REPOSITORY_BRANCH) {
+        ref = REPOSITORY_BRANCH;
         entries = await readCatalogTables(source, ref, signal);
       }
       if (entries === null) {
@@ -1005,7 +1005,7 @@ export function createCatalogService({
   }
 
   function itemBase(source, item) {
-    const ref = isCommit(item.contentRef) ? item.contentRef : CATALOG_BRANCH;
+    const ref = isCommit(item.contentRef) ? item.contentRef : REPOSITORY_BRANCH;
     return `${source.repo}/${ref}/${item.repoPath}`;
   }
 

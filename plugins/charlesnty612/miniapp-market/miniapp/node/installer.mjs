@@ -16,6 +16,8 @@ import {
   DEFAULT_API_BASE,
   DEFAULT_GIT_CLONE_URL,
   DEFAULT_RAW_BASE,
+  REPOSITORY_BRANCH,
+  REPOSITORY_SLUG,
   fetchBuffer,
   fetchJson,
 } from './http-utils.mjs';
@@ -72,10 +74,6 @@ export const WINDOWS_RESERVED_SET = new Set([
   'lpt9',
 ]);
 
-const REPOSITORY_OWNER = 'MiniMax-AI';
-const REPOSITORY_NAME = 'MiniMax-Code-MiniApps';
-const REPOSITORY_SLUG = `${REPOSITORY_OWNER}/${REPOSITORY_NAME}`;
-const REPOSITORY_BRANCH = 'main';
 const USER_AGENT = 'miniapp-market/1.0';
 const DOWNLOAD_CONCURRENCY = 6;
 

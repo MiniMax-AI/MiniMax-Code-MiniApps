@@ -761,18 +761,18 @@ var en = {
   "settings.gitAvailable": "git {version}",
   "settings.gitMissing": "git not found",
   "settings.gitHintOn": "Git downloads are available for clone-based updates.",
-  "settings.gitHintOff": "Git is missing — downloads fall back to the HTTP API method.",
+  "settings.gitHintOff": "Git is unavailable. Select Auto or HTTP API to download.",
   "settings.downloadTitle": "Download & sources",
   "settings.downloadMethod": "Download method",
   "settings.method.auto": "Auto (git when available)",
   "settings.method.git": "Git clone",
   "settings.method.api": "HTTP API",
   "settings.rawBaseUrl": "Raw base URL",
-  "settings.rawBaseUrlHint": "Used to fetch READMEs, manifests and icons.",
+  "settings.rawBaseUrlHint": "Raw file root for the catalog, manifests, icons and package files. The market adds the repository path.",
   "settings.gitCloneUrl": "Git clone URL",
-  "settings.gitCloneUrlHint": "Repository cloned when the git method is selected.",
+  "settings.gitCloneUrlHint": "Full clone URL of the community repository for Git and Auto downloads.",
   "settings.apiBaseUrl": "API base URL",
-  "settings.apiBaseUrlHint": "Archive download endpoint for the HTTP API method.",
+  "settings.apiBaseUrlHint": "Use a GitHub-compatible API root that supports commits and Git trees. The market adds /repos/… automatically.",
   "settings.maxBackups": "Max backups per plugin",
   "settings.maxBackupsHint": "Between 1 and 20. Oldest backups are pruned first.",
   "settings.tokenTitle": "GitHub token",
@@ -788,7 +788,7 @@ var en = {
   "settings.clearCache": "Clear catalog & icon cache",
   "settings.cacheClearedInline": "Cache cleared",
   "settings.invalidNumber": "Enter a number between 1 and 20",
-  "settings.invalidUrl": "Enter a valid http(s) URL",
+  "settings.invalidUrl": "Use HTTPS without credentials, a query or a fragment. HTTP is allowed on loopback only.",
   // ---- backups ----
   "backups.title": "Backups",
   "backups.sub": "Every install, update, uninstall and rollback keeps a copy you can restore.",
@@ -1092,18 +1092,18 @@ var zhHans = {
   "settings.gitAvailable": "git {version}",
   "settings.gitMissing": "未找到 git",
   "settings.gitHintOn": "可以使用 git 克隆方式下载与更新。",
-  "settings.gitHintOff": "未安装 git，将自动回退到 HTTP API 方式下载。",
+  "settings.gitHintOff": "未检测到 Git，请选择自动或 HTTP API 下载。",
   "settings.downloadTitle": "下载与来源",
   "settings.downloadMethod": "下载方式",
   "settings.method.auto": "自动（有 git 时用 git）",
   "settings.method.git": "Git 克隆",
   "settings.method.api": "HTTP API",
   "settings.rawBaseUrl": "Raw 基础地址",
-  "settings.rawBaseUrlHint": "用于拉取 README、清单和图标。",
+  "settings.rawBaseUrlHint": "填写原始文件根地址，用于获取目录、清单、图标和包文件。市场会自动追加仓库路径。",
   "settings.gitCloneUrl": "Git 克隆地址",
-  "settings.gitCloneUrlHint": "选择 git 方式时克隆的仓库地址。",
+  "settings.gitCloneUrlHint": "填写社区仓库的完整 Git 克隆地址，供 Git 和自动模式使用。",
   "settings.apiBaseUrl": "API 基础地址",
-  "settings.apiBaseUrlHint": "HTTP API 方式的压缩包下载地址。",
+  "settings.apiBaseUrlHint": "填写支持查询提交和 Git 文件树的 API 根地址。市场会自动追加 /repos/… 路径。",
   "settings.maxBackups": "每个插件最多保留备份",
   "settings.maxBackupsHint": "1 到 20 之间，超出后先清理最旧的备份。",
   "settings.tokenTitle": "GitHub Token",
@@ -1119,7 +1119,7 @@ var zhHans = {
   "settings.clearCache": "清除目录与图标缓存",
   "settings.cacheClearedInline": "缓存已清空",
   "settings.invalidNumber": "请输入 1 到 20 之间的数字",
-  "settings.invalidUrl": "请输入有效的 http(s) 地址",
+  "settings.invalidUrl": "请填写不含账号、密码、查询参数或片段的 HTTPS 地址。仅本机回环地址可用 HTTP。",
   // ---- backups ----
   "backups.title": "备份",
   "backups.sub": "每次安装、更新、卸载和回滚都会留一份可恢复的副本。",
@@ -3618,6 +3618,57 @@ function createSelection({ local, catalog: catalog2, iconBox: iconBox2, actions,
   };
 }
 
+// miniapp/node/http-utils.mjs
+var REPOSITORY_SLUG = "MiniMax-AI/MiniMax-Code-MiniApps";
+var DEFAULT_RAW_BASE = "https://raw.githubusercontent.com";
+var DEFAULT_API_BASE = "https://api.github.com";
+var DEFAULT_GIT_CLONE_URL = `https://github.com/${REPOSITORY_SLUG}.git`;
+var LOCAL_HOSTNAMES = /* @__PURE__ */ new Set(["127.0.0.1", "localhost", "[::1]"]);
+var AppError = class extends Error {
+  constructor(code, message, { status = 400, detail: detail2 = void 0 } = {}) {
+    super(message);
+    this.name = "AppError";
+    this.code = code;
+    this.status = status;
+    this.detail = detail2;
+  }
+};
+function invalidUrl(detail2) {
+  return new AppError("INVALID_ARGUMENTS", "Invalid URL", {
+    status: 400,
+    detail: detail2 === void 0 ? void 0 : { field: "url", reason: detail2 }
+  });
+}
+function isLocalHostname(hostname) {
+  if (typeof hostname !== "string") return false;
+  const normalized = hostname.toLowerCase();
+  return LOCAL_HOSTNAMES.has(normalized) || normalized === "::1";
+}
+function stripTrailingSlashes(value) {
+  return value.replace(/\/+$/u, "");
+}
+function validateHttpsUrl(input, { allowEmpty = false, allowLocalHttp = false } = {}) {
+  const trimmed = typeof input === "string" ? input.trim() : "";
+  if (trimmed === "") {
+    if (allowEmpty) return "";
+    throw invalidUrl("empty");
+  }
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw invalidUrl("unparsable");
+  }
+  const allowLoopback = allowLocalHttp === true && isLocalHostname(parsed.hostname);
+  const protocolOk = parsed.protocol === "https:" || parsed.protocol === "http:" && allowLoopback;
+  if (!protocolOk) throw invalidUrl("unsupported-protocol");
+  if (parsed.username !== "" || parsed.password !== "") throw invalidUrl("credentials-not-allowed");
+  if (parsed.search !== "") throw invalidUrl("query-not-allowed");
+  if (parsed.hash !== "") throw invalidUrl("fragment-not-allowed");
+  const pathname = stripTrailingSlashes(parsed.pathname);
+  return `${parsed.origin}${pathname}`;
+}
+
 // src/client/settings.ts
 function fieldBlock(options) {
   const input = options.type === "select" ? h(
@@ -3691,7 +3742,7 @@ function openSettings(bootstrap2, events) {
     id: "settings-raw-base",
     label: t("settings.rawBaseUrl"),
     value: settings2.rawBaseUrl || "",
-    placeholder: "https://raw.githubusercontent.com/…",
+    placeholder: DEFAULT_RAW_BASE,
     hint: t("settings.rawBaseUrlHint"),
     mono: true,
     full: true
@@ -3700,7 +3751,7 @@ function openSettings(bootstrap2, events) {
     id: "settings-git-clone",
     label: t("settings.gitCloneUrl"),
     value: settings2.gitCloneUrl || "",
-    placeholder: "https://github.com/owner/repo.git",
+    placeholder: DEFAULT_GIT_CLONE_URL,
     hint: t("settings.gitCloneUrlHint"),
     mono: true,
     full: true
@@ -3709,7 +3760,7 @@ function openSettings(bootstrap2, events) {
     id: "settings-api-base",
     label: t("settings.apiBaseUrl"),
     value: settings2.apiBaseUrl || "",
-    placeholder: "https://api.github.com/repos/owner/repo",
+    placeholder: DEFAULT_API_BASE,
     hint: t("settings.apiBaseUrlHint"),
     mono: true,
     full: true
@@ -3843,11 +3894,11 @@ function openSettings(bootstrap2, events) {
       gitCloneUrl: fieldValue("settings-git-clone").trim(),
       apiBaseUrl: fieldValue("settings-api-base").trim()
     };
-    for (const url of Object.values(urls)) {
-      if (url && !/^https?:\/\//i.test(url)) {
-        toast(t("settings.invalidUrl"), "error");
-        return;
-      }
+    try {
+      for (const url of Object.values(urls)) validateHttpsUrl(url, { allowEmpty: true, allowLocalHttp: true });
+    } catch {
+      toast(t("settings.invalidUrl"), "error");
+      return;
     }
     const method = fieldValue("settings-method");
     const payload = {

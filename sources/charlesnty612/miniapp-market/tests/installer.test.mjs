@@ -934,7 +934,7 @@ describe('GitHub response metadata', () => {
   const repoPath = 'plugins/alice/demo-app';
   const sha = 'a'.repeat(40);
 
-  async function setup(t, { response, scriptMode = '100755', scriptType = 'blob' } = {}) {
+  async function setup(t, { response, sources, scriptMode = '100755', scriptType = 'blob' } = {}) {
     const root = await createTempDir('metadata');
     t.after(() => removeTempTree(root));
     const dataDir = path.join(root, 'data');
@@ -955,11 +955,11 @@ describe('GitHub response metadata', () => {
     const installer = createInstaller({
       dataDir,
       platform: 'darwin',
-      configStore: createConfigStoreStub({ pluginsDir, settings: { downloadMethod: 'api' } }),
+      configStore: createConfigStoreStub({ pluginsDir, settings: { downloadMethod: 'api', ...sources } }),
       catalogService: createCatalogStub([{ pluginId, repoPath }]),
-      async fetchImpl(url) {
+      async fetchImpl(url, options) {
         const part = url.endsWith('/commits/main') ? 'commit' : url.includes('/git/trees/') ? 'tree' : 'raw';
-        const opts = response?.(part) ?? {};
+        const opts = response?.(part, url, options) ?? {};
         if (opts.status >= 400) return Response.json({ message: 'Request failed' }, opts);
         if (part === 'commit') return Response.json({ sha }, opts);
         if (part === 'tree') return Response.json({ tree }, opts);
@@ -971,6 +971,30 @@ describe('GitHub response metadata', () => {
     t.after(() => installer.dispose());
     return { installer, dataDir, pluginsDir, target: path.join(pluginsDir, pluginId) };
   }
+
+  it('preserves gateway prefixes and appends the community repository once per API and Raw request', async t => {
+    const apiBaseUrl = 'https://gateway.example/api/v3';
+    const rawBaseUrl = 'https://gateway.example/raw';
+    const calls = [];
+    const { installer } = await setup(t, {
+      sources: { apiBaseUrl, rawBaseUrl, githubToken: 'fixture-token' },
+      response(part, url, options) {
+        assert.equal(new Headers(options.headers).has('authorization'), false);
+        calls.push([part, url]);
+      },
+    });
+    await installer.previewInstall({ pluginId });
+    const repo = 'MiniMax-AI/MiniMax-Code-MiniApps';
+    assert.deepEqual(calls.slice(0, 2), [
+      ['commit', `${apiBaseUrl}/repos/${repo}/commits/main`],
+      ['tree', `${apiBaseUrl}/repos/${repo}/git/trees/${sha}?recursive=1`],
+    ]);
+    assert.ok(calls.length > 2);
+    for (const [part, url] of calls.slice(2)) {
+      assert.equal(part, 'raw');
+      assert.ok(url.startsWith(`${rawBaseUrl}/${repo}/${sha}/${repoPath}/`));
+    }
+  });
 
   for (const stage of ['commit', 'tree', 'raw']) {
     it(`accepts the last successful ${stage} response with zero quota remaining`, async t => {

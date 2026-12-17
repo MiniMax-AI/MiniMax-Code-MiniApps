@@ -16,6 +16,7 @@ import {
   DEFAULT_API_BASE,
   DEFAULT_GIT_CLONE_URL,
   DEFAULT_RAW_BASE,
+  REPOSITORY_SLUG,
   validateHttpsUrl,
 } from './http-utils.mjs';
 
@@ -131,11 +132,22 @@ export function resolvePluginsDir({ dataDir, pluginId } = {}) {
   }
 }
 
-function normalizeBaseUrl(value, fallback) {
+function validateSourceUrl(field, value) {
+  const url = validateHttpsUrl(value, { allowLocalHttp: true });
+  // Older settings suggested a repository endpoint. Repair only the two
+  // known public GitHub forms, leaving mirror paths and other origins intact.
+  if (field === 'apiBaseUrl' && (
+    url.toLowerCase() === `${DEFAULT_API_BASE}/repos/${REPOSITORY_SLUG}`.toLowerCase() ||
+    url.toLowerCase() === `${DEFAULT_API_BASE}/repos/owner/repo`
+  )) return DEFAULT_API_BASE;
+  return url;
+}
+
+function sourceUrlOrDefault(source, field) {
   try {
-    return validateHttpsUrl(value, { allowEmpty: false, allowLocalHttp: true });
+    return validateSourceUrl(field, source[field]);
   } catch {
-    return fallback;
+    return DEFAULT_SETTINGS[field];
   }
 }
 
@@ -151,9 +163,9 @@ function normalizeBackupCount(value) {
 function normalizeSettings(raw) {
   const source = isPlainObject(raw) ? raw : {};
   return {
-    rawBaseUrl: normalizeBaseUrl(source.rawBaseUrl, DEFAULT_SETTINGS.rawBaseUrl),
-    gitCloneUrl: normalizeBaseUrl(source.gitCloneUrl, DEFAULT_SETTINGS.gitCloneUrl),
-    apiBaseUrl: normalizeBaseUrl(source.apiBaseUrl, DEFAULT_SETTINGS.apiBaseUrl),
+    rawBaseUrl: sourceUrlOrDefault(source, 'rawBaseUrl'),
+    gitCloneUrl: sourceUrlOrDefault(source, 'gitCloneUrl'),
+    apiBaseUrl: sourceUrlOrDefault(source, 'apiBaseUrl'),
     downloadMethod: DOWNLOAD_METHODS.has(source.downloadMethod)
       ? source.downloadMethod
       : DEFAULT_SETTINGS.downloadMethod,
@@ -240,10 +252,7 @@ export function createConfigStore({ dataDir, pluginId, logger } = {}) {
     for (const field of ['rawBaseUrl', 'apiBaseUrl', 'gitCloneUrl']) {
       if (!Object.hasOwn(patch, field) || patch[field] === undefined) continue;
       try {
-        next[field] = validateHttpsUrl(patch[field], {
-          allowEmpty: false,
-          allowLocalHttp: true,
-        });
+        next[field] = validateSourceUrl(field, patch[field]);
       } catch {
         throw new AppError('INVALID_ARGUMENTS', `Invalid ${field}`, {
           status: 400,

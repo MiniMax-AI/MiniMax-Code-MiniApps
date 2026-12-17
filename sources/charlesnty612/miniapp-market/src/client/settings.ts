@@ -1,3 +1,4 @@
+import { DEFAULT_API_BASE, DEFAULT_GIT_CLONE_URL, DEFAULT_RAW_BASE, validateHttpsUrl } from '../../miniapp/node/http-utils.mjs';
 import { kvList, openModal } from './dialogs.js';
 import { h, icon } from './dom.js';
 import type { Bootstrap, GitInfo, SettingsPatch } from './types.js';
@@ -91,7 +92,7 @@ export function openSettings(bootstrap: Bootstrap, events: {
     id: 'settings-raw-base',
     label: t('settings.rawBaseUrl'),
     value: settings.rawBaseUrl || '',
-    placeholder: 'https://raw.githubusercontent.com/…',
+    placeholder: DEFAULT_RAW_BASE,
     hint: t('settings.rawBaseUrlHint'),
     mono: true,
     full: true,
@@ -101,7 +102,7 @@ export function openSettings(bootstrap: Bootstrap, events: {
     id: 'settings-git-clone',
     label: t('settings.gitCloneUrl'),
     value: settings.gitCloneUrl || '',
-    placeholder: 'https://github.com/owner/repo.git',
+    placeholder: DEFAULT_GIT_CLONE_URL,
     hint: t('settings.gitCloneUrlHint'),
     mono: true,
     full: true,
@@ -111,7 +112,7 @@ export function openSettings(bootstrap: Bootstrap, events: {
     id: 'settings-api-base',
     label: t('settings.apiBaseUrl'),
     value: settings.apiBaseUrl || '',
-    placeholder: 'https://api.github.com/repos/owner/repo',
+    placeholder: DEFAULT_API_BASE,
     hint: t('settings.apiBaseUrlHint'),
     mono: true,
     full: true,
@@ -261,11 +262,11 @@ export function openSettings(bootstrap: Bootstrap, events: {
       gitCloneUrl: fieldValue('settings-git-clone').trim(),
       apiBaseUrl: fieldValue('settings-api-base').trim(),
     };
-    for (const url of Object.values(urls)) {
-      if (url && !/^https?:\/\//i.test(url)) {
-        toast(t('settings.invalidUrl'), 'error');
-        return;
-      }
+    try {
+      for (const url of Object.values(urls)) validateHttpsUrl(url, { allowEmpty: true, allowLocalHttp: true });
+    } catch {
+      toast(t('settings.invalidUrl'), 'error');
+      return;
     }
 
     const method = fieldValue('settings-method');

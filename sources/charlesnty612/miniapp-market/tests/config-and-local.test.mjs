@@ -442,6 +442,20 @@ describe('createConfigStore', () => {
     });
   });
 
+  it('repairs the old repository API examples on load and save without rewriting custom gateways', async () => {
+    const { store, settingsPath } = await makeConfigStore();
+    for (const path of ['repos/MiniMax-AI/MiniMax-Code-MiniApps/', 'repos/owner/repo']) {
+      const apiBaseUrl = `${DEFAULT_API_BASE}/${path}`;
+      await writeJsonFile(settingsPath, { apiBaseUrl });
+      assert.equal((await store.loadSettings()).apiBaseUrl, DEFAULT_API_BASE);
+      assert.equal((await store.saveSettings({ apiBaseUrl })).apiBaseUrl, DEFAULT_API_BASE);
+      assert.equal(JSON.parse(await readFile(settingsPath, 'utf8')).apiBaseUrl, DEFAULT_API_BASE);
+    }
+    const gateway = 'https://mirror.example/api/v3/repos/owner/repo';
+    assert.equal((await store.saveSettings({ apiBaseUrl: gateway })).apiBaseUrl, gateway);
+    assert.equal((await store.loadSettings()).apiBaseUrl, gateway);
+  });
+
   it('exposes only hasGithubToken and never the raw token', async () => {
     const { store, settingsPath } = await makeConfigStore();
 
