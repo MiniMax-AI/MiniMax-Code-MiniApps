@@ -1,6 +1,6 @@
 # 天气 · 新闻看板
 
-一个独立运行的 Mini App，把实时天气、A 股与国际品种行情、六个可切换的新闻栏目放在同一页看板上。
+一个独立运行的 Mini App，把实时天气、A 股与国际品种行情、七个可切换的新闻栏目放在同一页看板上。
 
 - **实时天气** —— 当前温度、天气状况、体感温度、湿度、风速，以及带降水概率的三天预报。城市可以直接
   输入中文（例如 `南京`），**切换** 按钮会在同名城市之间轮换。
@@ -18,8 +18,8 @@
 - **一键按涨跌幅排序** —— 自选股上方有两个按钮：**涨幅** 把今天涨得多的排在最前，**跌幅** 把跌得多的
   排在最前。新顺序和拖动排出来的一样会写进自选股文件，刷新之后仍然保持。取不到行情的条目排在最后，
   涨跌幅相同的条目保持彼此的先后。
-- **新闻** —— 六个栏目：要闻、时政、科技、财经、热榜（今日头条）、知乎日报。顶栏的刷新按钮会立刻重取当前
-  栏目，跳过服务端 60 秒的缓存。
+- **新闻** —— 七个栏目：要闻、时政、科技、财经、热榜（今日头条）、抖音热搜（带名次与热度，每条都指向
+  抖音上对应的话题页）、知乎日报。顶栏的刷新按钮会立刻重取当前栏目，跳过服务端 60 秒的缓存。
 - **缓存优先渲染** —— 页面先把上一次取到的数据画出来，再去问服务要新的。挂在工作窗口旁边的面板因此一打开
   就有内容，而不是在服务启动期间空着卡片；服务整个不在时，那份数据也继续留在屏幕上。画面上是缓存数据
   时，顶栏会标出「缓存 · 多久之前」，一眼就知道这些数字是什么时候的；实时数据一到，这个标记就消失。
@@ -136,8 +136,9 @@ node --test "plugins/lixiangroir-ideal/weather-news-board/tests/*.test.mjs"
   手柄，确认该卡片精确取得拖动得到的宽与高、另外两张卡片尺寸不受影响、手动指定高度后内容在卡内滚
   动、尺寸按卡片分别存入本地存储；单击手柄复位单张卡片，用顶栏「重置尺寸」清空三张；刷新页面后确认
   各卡尺寸依然保留；检查深色主题；增删自选股；
-  逐个切换新闻栏目；确认一个自动刷新周期后行情时间戳与价格确实跳动；确认不带刷新标记的两次新闻请求
-  返回同一时间戳、带上刷新标记则返回新的时间戳；读回全部六个新闻栏目与行情列表，确认返回的链接全部
+  逐个切换新闻栏目，包括新增的「抖音」栏——它按名次和热度列出热搜词（和平精英刺激杯突围赛次轮第一日 /
+  1212.0万），每一条都指向对应的话题页；确认一个自动刷新周期后行情时间戳与价格确实跳动；确认不带刷新标记的两次新闻请求
+  返回同一时间戳、带上刷新标记则返回新的时间戳；读回全部七个新闻栏目与行情列表，确认返回的链接全部
   以 https 开头；刷新页面后自选股、当前栏目
   与主题均保持；把服务弄成不可达，确认页面退回到共享的退避重试——请求数没有翻三倍：这一轮
   共 9 次（服务还在线时的 3 次并发失败，加上 6 次退避探测，探测只用了一个地址），顶栏提示改成
@@ -200,13 +201,17 @@ node --test "plugins/lixiangroir-ideal/weather-news-board/tests/*.test.mjs"
   511.802 px，正好是看板宽度减去 16 px 的间距，小数宽度被完整保留，没有溢出。控制台 0 error / 0 warn。
 - 未验证：百度热榜兜底与新浪 / 腾讯行情备源只针对其接口单独做过直连验证，因为主源一直可用，
   运行时并未真正走到兜底分支。
+- 未验证：抖音热搜用的是抖音 web 端一个没有公开文档的接口，本机这次能返回完整榜单，但抖音随时可能改
+  接口或加参数。包内把空答案与坏答案都当成这个来源取失败，栏目会像别的来源一样显示「来源异常」，
+  不会显示编出来的数字。
 - 包内自测在 `tests/`：`layout.test.mjs` 管布局算法，`security-aliases.test.mjs` 管指数与 ETF
   名称，`security-index.test.mjs` 管名称搜索，`watchlist-order.test.mjs` 管排序校验，
   `news-filter.test.mjs` 管新闻筛选，`stock-sort.test.mjs` 管按涨跌幅排序，`cache.test.mjs` 管缓存
-  规则，`news-update.test.mjs` 管「不打断阅读」的判断，`retry.test.mjs` 管服务连通性与退避，
+  规则，`news-update.test.mjs` 管「不打断阅读」的判断，`douyin-hot.test.mjs` 管抖音热搜的整形，
+  `retry.test.mjs` 管服务连通性与退避，
   用 Node 自带的测试运行器执行：
   `node --test "plugins/lixiangroir-ideal/weather-news-board/tests/*.test.mjs"`，
-  共 127 个用例，在 Node.js 24.16.0 上全部通过。仓库的 `npm run check` 只跑仓库自带的测试，
+  共 131 个用例，在 Node.js 24.16.0 上全部通过。仓库的 `npm run check` 只跑仓库自带的测试，
   这条命令需要单独执行。
 - 本包未声明 `agentAccess`、`toolAccess`、`deviceAccess`、`hostAccess` 与 `surface.window`，
   因此除基础 Mini App 运行时外没有更高的客户端版本要求。
@@ -226,7 +231,8 @@ node --test "plugins/lixiangroir-ideal/weather-news-board/tests/*.test.mjs"
 - **网络主机**（全部为 Node 侧发起的只读 HTTPS 出站请求）：`wttr.in`、
   `geocoding-api.open-meteo.com`、`www.chinanews.com.cn`、`www.ithome.com`、`sspai.com`、
   `www.yicai.com`、`www.toutiao.com`、`top.baidu.com`、`news-at.zhihu.com`、
-  `push2.eastmoney.com`、`hq.sinajs.cn`、`qt.gtimg.cn`、`searchapi.eastmoney.com`。
+  `push2.eastmoney.com`、`hq.sinajs.cn`、`qt.gtimg.cn`、`searchapi.eastmoney.com`、
+  `www.douyin.com`。
 - **启动的子进程** —— 无。上游请求全部由 Node 运行时的 `fetch` 发出。Node 进程解析主机时优先用
   IPv4，因为在桌面网络上行情主机有时只有 IPv4 可达。
 - **Agent 回合** —— 无。本应用从不发起 Agent 运行。

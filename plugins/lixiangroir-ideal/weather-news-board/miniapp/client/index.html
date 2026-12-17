@@ -2430,6 +2430,7 @@
           { key: 'tech', label: '科技' },
           { key: 'finance', label: '财经' },
           { key: 'hot', label: '热榜' },
+          { key: 'douyin', label: '抖音' },
           { key: 'stories', label: '知乎日报' },
         ];
 
@@ -3167,7 +3168,7 @@
 
           var items = data.items || [];
           var shown = WNB_NEWS_FILTER.filterNewsItems(items, keywords);
-          if (state.tab === 'hot') {
+          if (state.tab === 'hot' || state.tab === 'douyin') {
             el.newsList.innerHTML = shown
               .map(function (item) {
                 return (
