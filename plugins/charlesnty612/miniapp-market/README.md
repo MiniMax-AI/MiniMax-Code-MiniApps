@@ -17,6 +17,8 @@ If an updated app still shows the old version, save your work, stop that app in 
 
 ## Upgrading from 1.0.0
 
+Close any open MiniApp Market windows and reopen the market after upgrading. An older page cannot read or change market data through the new server. You can keep your settings, cache and backups.
+
 The market now uses the active profile. It no longer follows a custom installation path or moves files from that location. Older installs and backups may lack a verifiable market ownership record. They stay on disk. Unverified items in the active profile are read-only. Check the original install location and keep a separate copy before making changes manually. A changed package may need manual recovery. If a replacement fails, check Installed and Backups before trying again.
 
 ## Tested environment

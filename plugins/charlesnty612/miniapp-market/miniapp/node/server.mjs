@@ -32,10 +32,10 @@ import {
   scanInstalledPlugins,
 } from './local-plugins.mjs';
 import { checkGitAvailable, createInstaller, platformSupportsChanges } from './installer.mjs';
-import { compareSemver, isValidVersion } from './version.mjs';
 
 const HOST_FALLBACK = '127.0.0.1';
 const URL_BASE = 'http://miniapp.local';
+const API_PREFIX = '/api/v2/';
 const MAX_BODY_BYTES = 256 * 1024;
 const DISPOSE_TIMEOUT_MS = 1500;
 const READ_METHODS = ['GET', 'HEAD'];
@@ -51,7 +51,6 @@ const ASSET_CONTENT_TYPES = new Map([
 const CLIENT_HTML_NAME = 'index.html';
 const CLIENT_ASSETS_DIR_NAME = 'assets';
 const CLIENT_DIR_SEGMENTS = ['miniapp', 'client'];
-const CATALOG_CACHE_SEGMENTS = ['cache', 'catalog.json'];
 
 const EMPTY_LOGGER = Object.freeze({
   debug() {},
@@ -85,10 +84,6 @@ function nullableText(value) {
   return typeof value === 'string' && value !== '' ? value : null;
 }
 
-function countValue(value) {
-  return typeof value === 'number' && Number.isFinite(value) ? value : 0;
-}
-
 function isAbortError(error) {
   return error instanceof Error && error.name === 'AbortError';
 }
@@ -99,10 +94,6 @@ function notFoundError(message) {
 
 function isValidStatusCode(value) {
   return Number.isInteger(value) && value >= 100 && value <= 599;
-}
-
-function stripByteOrderMark(text) {
-  return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
 }
 
 /**
@@ -147,18 +138,6 @@ function readContextPaths(context) {
     pluginRoot,
     dataDir,
     selfPluginId: declaredId === '' ? SELF_PLUGIN_ID : declaredId,
-  };
-}
-
-function capabilitiesOf(value) {
-  const source = isPlainObject(value) ? value : {};
-  return {
-    skillsCount: countValue(source.skillsCount),
-    mcpServersCount: countValue(source.mcpServersCount),
-    agentsCount: countValue(source.agentsCount),
-    appsCount: countValue(source.appsCount),
-    hooksCount: countValue(source.hooksCount),
-    bindingsCount: countValue(source.bindingsCount),
   };
 }
 
@@ -218,7 +197,6 @@ export function createServerHandler(context, deps = {}) {
 
   const gitProbe = typeof overrides.execFileImpl === 'function' ? overrides.execFileImpl : undefined;
   const clientRoot = path.join(pluginRoot, ...CLIENT_DIR_SEGMENTS);
-  const catalogCachePath = path.join(dataDir, ...CATALOG_CACHE_SEGMENTS);
 
   /** Abort controllers of the requests currently being served. */
   const inflight = new Set();
@@ -350,26 +328,6 @@ export function createServerHandler(context, deps = {}) {
   /* Boot state                                                                                */
   /* ----------------------------------------------------------------------------------------- */
 
-  /**
-   * Reads `lastSyncAt` straight from the catalog cache file. No remote request is involved, so a
-   * offline start still reports the last successful sync.
-   */
-  async function readCachedLastSyncAt() {
-    let text;
-    try {
-      text = await readFile(catalogCachePath, 'utf8');
-    } catch {
-      return null;
-    }
-
-    try {
-      const parsed = JSON.parse(stripByteOrderMark(text));
-      return isPlainObject(parsed) ? nullableText(parsed.lastSyncAt) : null;
-    } catch {
-      return null;
-    }
-  }
-
   async function probeGit(signal) {
     const result = await checkGitAvailable(gitProbe, { signal });
     return {
@@ -442,174 +400,16 @@ export function createServerHandler(context, deps = {}) {
     }
   }
 
-  async function readLegacyBackups(context) {
-    return (await readBackups(context))
-      .filter((backup) => backup.managed)
-      .map(({ managed, protected: isProtected, targetRevision, ...backup }) => ({
-        ...backup,
-        version: backup.version ?? '0.0.0',
-      }));
-  }
-
-  function readLegacyInventory() {
-    return coordination.read(async () => {
-      const context = await readLocalContext();
-      const installed = readInstalled(context);
-      const backups = await readLegacyBackups(context);
-      return { installed, backups };
-    });
-  }
-
-  function legacyInstalledEntry({ targetRevision, ...entry }) {
-    // Older pages display and search the bilingual fields for every entry.
-    return {
-      ...entry,
-      version: entry.version ?? '0.0.0',
-      zhDescription: entry.description,
-      enDescription: entry.description,
-    };
-  }
-
-  function indexInstalled(installed) {
-    const map = new Map();
-    for (const entry of installed) {
-      if (isPlainObject(entry) && typeof entry.pluginId === 'string') map.set(entry.pluginId, entry);
-    }
-    return map;
-  }
-
-  function countBackups(backups) {
-    const map = new Map();
-    for (const backup of backups) {
-      const pluginId = isPlainObject(backup) ? backup.pluginId : null;
-      if (typeof pluginId !== 'string' || pluginId === '') continue;
-      map.set(pluginId, (map.get(pluginId) ?? 0) + 1);
-    }
-    return map;
-  }
-
-  function statusFor(item, installed) {
-    if (item.pluginId === selfPluginId) return 'self';
-    if (!installed) return 'not_installed';
-    if (installed.marketManaged && installed.versionKnown && item.versionKnown
-        && isValidVersion(installed.version) && isValidVersion(item.version)
-        && compareSemver(item.version, installed.version) > 0) {
-      return 'update_available';
-    }
-    return 'installed';
-  }
-
-  function summarizeItem(item, installed, backupCount) {
-    const status = statusFor(item, installed);
-    // Even read-only installs can differ from the cached catalog. Show the
-    // on-disk declaration unless the card is offering a specific update.
-    const declaration = installed && status !== 'update_available' ? installed : item;
-    const permissions = Array.isArray(declaration.permissions) ? declaration.permissions : [];
-    return {
-      pluginId: asText(item.pluginId),
-      author: asText(item.author),
-      repoPath: asText(item.repoPath),
-      zhTitle: asText(item.zhTitle),
-      enTitle: asText(item.enTitle),
-      zhDescription: asText(item.zhDescription),
-      enDescription: asText(item.enDescription),
-      zhCredit: asText(item.zhCredit),
-      enCredit: asText(item.enCredit),
-      zhReadme: nullableText(item.zhReadme),
-      enReadme: nullableText(item.enReadme),
-      displayName: asText(item.displayName),
-      version: asText(item.version),
-      category: asText(item.category),
-      authorDisplay: asText(item.authorDisplay),
-      description: asText(item.description),
-      exampleQueries: Array.isArray(item.exampleQueries)
-        ? item.exampleQueries.filter((entry) => typeof entry === 'string')
-        : [],
-      iconPath: nullableText(item.iconPath),
-      minHostVersion: nullableText(declaration.minHostVersion),
-      permissions,
-      hasPermissions: permissions.length > 0,
-      permissionsKnown: declaration.permissionsKnown === true,
-      capabilities: capabilitiesOf(item.capabilities),
-      status,
-      marketManaged: installed?.marketManaged === true,
-      installedVersion: installed ? (installed.version ?? '0.0.0') : null,
-      installedDisplayName: installed?.displayName ?? null,
-      installedPath: installed?.path ?? null,
-      isSelf: item.pluginId === selfPluginId,
-      backupCount,
-    };
-  }
-
-  function buildStats(items, localOnlyPlugins) {
-    return {
-      total: items.length,
-      installed: items.filter(
-        (item) => item.status === 'installed' || item.status === 'update_available' || item.status === 'self',
-      ).length,
-      updatesAvailable: items.filter((item) => item.status === 'update_available').length,
-      localOnly: localOnlyPlugins.length,
-    };
-  }
-
   /* ----------------------------------------------------------------------------------------- */
   /* Route handlers                                                                            */
   /* ----------------------------------------------------------------------------------------- */
 
-  async function handleBootstrap(response, signal, headOnly, legacy) {
-    if (!legacy) {
-      sendJson(response, 200, await buildBootstrap(), { headOnly });
-      return;
-    }
-    const [bootstrap, git, lastSyncAt] = await Promise.all([
-      buildBootstrap(),
-      probeGit(signal),
-      readCachedLastSyncAt(),
-    ]);
-    sendJson(response, 200, { ...bootstrap, ...git, lastSyncAt }, { headOnly });
-  }
-
-  async function handleCatalog(response, url, signal, headOnly, legacy) {
+  async function handleCatalog(response, url, signal, headOnly) {
     const refresh = url.searchParams.get('refresh') === '1';
-    if (!legacy) {
-      const cacheOnly = url.searchParams.get('cacheOnly') === '1';
-      if (cacheOnly && refresh) throw invalidArgument('cacheOnly');
-      const catalog = await catalogService.getCatalog({ refresh, cacheOnly, signal });
-      sendJson(response, 200, catalog, { headOnly });
-      return;
-    }
-
-    let catalog;
-    let remoteError;
-    try {
-      catalog = await catalogService.getCatalog({ refresh, signal });
-    } catch (error) {
-      signal.throwIfAborted();
-      remoteError = error;
-    }
-
-    const { installed, backups } = await readLegacyInventory();
-    if (remoteError && installed.length === 0) throw remoteError;
-    const installedMap = indexInstalled(installed);
-    const backupCount = countBackups(backups);
-    const catalogItems = Array.isArray(catalog?.items) ? catalog.items : [];
-    const items = catalogItems.map((item) => summarizeItem(
-      item,
-      installedMap.get(item.pluginId) ?? null,
-      backupCount.get(item.pluginId) ?? 0,
-    ));
-    const catalogIds = new Set(catalogItems.map((item) => item.pluginId));
-    const localOnlyPlugins = installed
-      .filter((entry) => !catalogIds.has(entry.pluginId))
-      .map((entry) => ({ ...legacyInstalledEntry(entry), backupCount: backupCount.get(entry.pluginId) ?? 0 }));
-    sendJson(response, 200, {
-      lastSyncAt: nullableText(catalog?.lastSyncAt),
-      fromCache: catalog?.fromCache === true,
-      staleWarning: remoteError ? 'Community catalog unavailable' : nullableText(catalog?.staleWarning),
-      stats: buildStats(items, localOnlyPlugins),
-      items,
-      localOnlyPlugins,
-    }, { headOnly });
+    const cacheOnly = url.searchParams.get('cacheOnly') === '1';
+    if (cacheOnly && refresh) throw invalidArgument('cacheOnly');
+    const catalog = await catalogService.getCatalog({ refresh, cacheOnly, signal });
+    sendJson(response, 200, catalog, { headOnly });
   }
 
   function catalogReference(url, signal) {
@@ -618,49 +418,17 @@ export function createServerHandler(context, deps = {}) {
     return { signal, sourceRevision, snapshotRevision: url.searchParams.get('snapshotRevision') ?? undefined };
   }
 
-  async function handlePluginDetail(response, rawId, url, signal, headOnly, legacy) {
+  async function handlePluginDetail(response, rawId, url, signal, headOnly) {
     const pluginId = decodePluginId(rawId);
-    if (!legacy) {
-      const options = catalogReference(url, signal);
-      const cacheOnly = url.searchParams.get('cacheOnly') === '1';
-      const detail = await catalogService.getPluginDetail(pluginId, { ...options, cacheOnly });
-      sendJson(response, 200, detail, { headOnly });
-      return;
-    }
-
-    let detail;
-    let remoteError;
-    try {
-      detail = await catalogService.getPluginDetail(pluginId, { signal });
-    } catch (error) {
-      signal.throwIfAborted();
-      remoteError = error;
-    }
-
-    const { installed, backups } = await readLegacyInventory();
-    const installedEntry = indexInstalled(installed).get(pluginId) ?? null;
-    if (remoteError && !installedEntry) throw remoteError;
-
-    const pluginBackups = backups.filter((backup) => backup.pluginId === pluginId);
-    const local = installedEntry ? legacyInstalledEntry(installedEntry) : null;
-    const item = summarizeItem(detail?.item ?? local ?? { pluginId }, installedEntry, pluginBackups.length);
-
-    sendJson(response, 200, {
-      item,
-      manifest: detail?.manifest ?? null,
-      miniappManifest: detail?.miniappManifest ?? null,
-      capabilities: detail?.capabilities ?? null,
-      permissions: item.permissions,
-      minHostVersion: item.minHostVersion,
-      readme: detail?.readme ?? { zh: null, en: null, dataAndAccessSection: null, testedEnvSection: null },
-      local,
-      backups: pluginBackups,
-    }, { headOnly });
+    const options = catalogReference(url, signal);
+    const cacheOnly = url.searchParams.get('cacheOnly') === '1';
+    const detail = await catalogService.getPluginDetail(pluginId, { ...options, cacheOnly });
+    sendJson(response, 200, detail, { headOnly });
   }
 
-  async function handlePluginIcon(response, rawId, url, signal, headOnly, legacy) {
+  async function handlePluginIcon(response, rawId, url, signal, headOnly) {
     const pluginId = decodePluginId(rawId);
-    const icon = await catalogService.getPluginIcon(pluginId, legacy ? { signal } : catalogReference(url, signal));
+    const icon = await catalogService.getPluginIcon(pluginId, catalogReference(url, signal));
     if (!icon || !Buffer.isBuffer(icon.buffer) || icon.buffer.byteLength === 0) {
       sendError(response, 404, 'ICON_NOT_FOUND', 'Icon not found', undefined, { headOnly });
       return;
@@ -668,7 +436,7 @@ export function createServerHandler(context, deps = {}) {
     response.writeHead(200, {
       'content-type': asText(icon.contentType) || 'application/octet-stream',
       'x-content-type-options': 'nosniff',
-      'cache-control': legacy ? 'private, max-age=3600' : 'private, no-cache',
+      'cache-control': 'private, no-cache',
       'content-length': String(icon.buffer.byteLength),
     });
     response.end(headOnly ? undefined : icon.buffer);
@@ -732,12 +500,7 @@ export function createServerHandler(context, deps = {}) {
     sendJson(response, 200, payload, { headOnly });
   }
 
-  async function handleBackups(response, headOnly, legacy) {
-    if (legacy) {
-      const backups = await coordination.read(async () => readLegacyBackups(await readLocalContext()));
-      sendJson(response, 200, { backups }, { headOnly });
-      return;
-    }
+  async function handleBackups(response, headOnly) {
     const payload = await coordination.read(async () => {
       const context = await readLocalContext();
       return { context, backups: await readBackups(context) };
@@ -842,15 +605,6 @@ export function createServerHandler(context, deps = {}) {
     });
   }
 
-  function requireVersionedWrite(method, allowed, legacy) {
-    requireMethod(method, [allowed]);
-    if (legacy) {
-      throw new AppError('CLIENT_UPGRADE_REQUIRED', 'Reopen MiniApp Market in MiniMax Code and try again', {
-        status: 409,
-      });
-    }
-  }
-
   /* ----------------------------------------------------------------------------------------- */
   /* Dispatch                                                                                  */
   /* ----------------------------------------------------------------------------------------- */
@@ -882,27 +636,32 @@ export function createServerHandler(context, deps = {}) {
 
     if (!pathname.startsWith('/api/')) throw notFoundError('Unknown route');
 
-    const legacy = !pathname.startsWith('/api/v2/');
-    const rest = pathname.slice(legacy ? '/api/'.length : '/api/v2/'.length);
     const headOnly = method === 'HEAD';
+    if (!pathname.startsWith(API_PREFIX)) {
+      // Old windows must reload before they can read or change market state.
+      sendError(response, 409, 'CLIENT_UPGRADE_REQUIRED',
+        'Reopen MiniApp Market in MiniMax Code and try again', undefined, { headOnly });
+      return;
+    }
+    const rest = pathname.slice(API_PREFIX.length);
 
     const iconMatch = PLUGIN_ICON_RE.exec(rest);
     if (iconMatch) {
       requireMethod(method, READ_METHODS);
-      await handlePluginIcon(response, iconMatch[1], url, signal, headOnly, legacy);
+      await handlePluginIcon(response, iconMatch[1], url, signal, headOnly);
       return;
     }
 
     const detailMatch = PLUGIN_DETAIL_RE.exec(rest);
     if (detailMatch) {
       requireMethod(method, READ_METHODS);
-      await handlePluginDetail(response, detailMatch[1], url, signal, headOnly, legacy);
+      await handlePluginDetail(response, detailMatch[1], url, signal, headOnly);
       return;
     }
 
     const backupMatch = BACKUP_DELETE_RE.exec(rest);
     if (backupMatch) {
-      requireVersionedWrite(method, 'DELETE', legacy);
+      requireMethod(method, ['DELETE']);
       await handleDeleteBackup(response, backupMatch[1], backupMatch[2], signal);
       return;
     }
@@ -910,52 +669,50 @@ export function createServerHandler(context, deps = {}) {
     switch (rest) {
       case 'bootstrap':
         requireMethod(method, READ_METHODS);
-        await handleBootstrap(response, signal, headOnly, legacy);
+        sendJson(response, 200, await buildBootstrap(), { headOnly });
         return;
       case 'catalog':
         requireMethod(method, READ_METHODS);
-        await handleCatalog(response, url, signal, headOnly, legacy);
+        await handleCatalog(response, url, signal, headOnly);
         return;
       case 'git':
-        if (legacy) throw notFoundError('Unknown route');
         requireMethod(method, READ_METHODS);
         sendJson(response, 200, await probeGit(signal), { headOnly });
         return;
       case 'installed':
-        if (legacy) throw notFoundError('Unknown route');
         requireMethod(method, READ_METHODS);
         await handleInstalled(response, headOnly);
         return;
       case 'install-preview':
-        requireVersionedWrite(method, 'POST', legacy);
+        requireMethod(method, ['POST']);
         await handleInstallPreview(request, response, signal);
         return;
       case 'install':
-        requireVersionedWrite(method, 'POST', legacy);
+        requireMethod(method, ['POST']);
         await handleInstall(request, response, signal);
         return;
       case 'uninstall':
-        requireVersionedWrite(method, 'POST', legacy);
+        requireMethod(method, ['POST']);
         await handleUninstall(request, response, signal);
         return;
       case 'rollback':
-        requireVersionedWrite(method, 'POST', legacy);
+        requireMethod(method, ['POST']);
         await handleRollback(request, response, signal);
         return;
       case 'backups':
         requireMethod(method, READ_METHODS);
-        await handleBackups(response, headOnly, legacy);
+        await handleBackups(response, headOnly);
         return;
       case 'settings':
-        requireVersionedWrite(method, 'POST', legacy);
+        requireMethod(method, ['POST']);
         await handleSettings(request, response, signal);
         return;
       case 'cache/clear':
-        requireVersionedWrite(method, 'POST', legacy);
+        requireMethod(method, ['POST']);
         await handleClearCache(response, signal);
         return;
       case 'restart-banner/dismiss':
-        requireVersionedWrite(method, 'POST', legacy);
+        requireMethod(method, ['POST']);
         await handleDismissRestartBanner(response, signal);
         return;
       default:
