@@ -15,11 +15,13 @@ cut to 80 characters; the preview keeps the first user text verbatim.
 
 Where a session is written: the original project directory when the transcript's
 Cursor project folder name can be matched to exactly one existing directory on disk
-(project_dir), the deepest existing parent when that directory is gone, the directory
-the first user question's @ references point at when the folder name encodes no path
-at all (attachment_dir), and the history index directory when none of that resolves.
-Only directory names are read while matching and a referenced path is only tested for
-existence; no file inside a project is opened.
+(project_dir), the deepest existing continuous parent when that directory is gone, the
+directory the first user question's @ references point at when the folder name encodes
+no path at all (attachment_dir), and the history index directory when none of that
+resolves. A path that no longer exists here but is held by more than one mounted
+volume raises AmbiguousPathError instead of falling back. Only directory
+names are read while matching and a referenced path is only tested for existence; no
+file inside a project is opened.
 """
 
 import glob
@@ -210,6 +212,18 @@ def directory_key(path):
     return (info.st_dev, info.st_ino)
 
 
+class AmbiguousPathError(ValueError):
+    """A path exists at more than one distinct location on this machine (for
+    example as the same path under two mounted volumes), so no single directory
+    can be chosen for it. Subclasses ValueError so every existing caller's
+    per-entry error handling reports it instead of falling back silently."""
+
+    def __init__(self, path, candidates):
+        self.path = path
+        self.candidates = list(candidates)
+        super().__init__("路径在多个卷上同时存在，无法确定工作目录：" + str(path))
+
+
 _volume_roots_cache = None
 
 
@@ -277,9 +291,35 @@ def volume_candidates(path):
     return result
 
 
+def volume_resolution(path):
+    """(resolved, state) for path, keeping "not found" and "several distinct
+    locations" apart: ("<path>", "found") when path exists as written or at
+    exactly one mounted volume, ("", "missing") when no candidate exists, and
+    ("", "ambiguous") when path does not exist here and more than one distinct
+    volume holds it.
+
+    A path that exists as written is never ambiguous: it names that directory,
+    and only a path that has to be relocated can be in doubt. This matches
+    unique_volume_path() and cursor_relocate, which both decide a relocation
+    only for a path that no longer exists here. Ambiguity is never folded into
+    "missing", so callers can refuse to fall back to a parent directory or the
+    history index."""
+    if not isinstance(path, str) or not path:
+        return "", "missing"
+    if os.path.exists(path):
+        return path, "found"
+    candidates = volume_candidates(path)
+    if len(candidates) == 1:
+        return candidates[0], "found"
+    if not candidates:
+        return "", "missing"
+    return "", "ambiguous"
+
+
 def unique_volume_path(path):
     """The path as written when it exists, otherwise the single de-duplicated
-    volume candidate; '' when none exists or when several distinct volumes do."""
+    volume candidate; '' when none exists or when several distinct volumes do.
+    volume_resolution() tells the two empty cases apart."""
     if not isinstance(path, str) or not path:
         return ""
     if os.path.exists(path):
@@ -421,16 +461,20 @@ def _match(base, segments, index, found, budget, fold):
                 _match(child, segments, end, found, budget, fold)
 
 
-def _match_loose(base, segments, index, found, budget, skips, state):
-    """_match() that may skip a segment which matches no directory below base.
-    found maps a directory to the fewest skips that reach it; state records
+def _match_loose(base, segments, index, found, budget, state):
+    """_match() that stops at the deepest continuous prefix of segments when the
+    next segment matches no directory below base. Once a segment cannot be
+    matched, every remaining segment counts as skipped and no later segment is
+    looked for under base, so a deleted middle directory can never lead to an
+    unrelated sibling directory that shares a later segment's name. found maps
+    a directory to the fewest skipped segments that reach it; state records
     whether the visit budget ran out, because a truncated search cannot prove
     that a match is the only one."""
     if index == len(segments):
-        if len(segments) - skips >= MIN_CONSUMED:
+        if len(segments) >= MIN_CONSUMED:
             key = os.path.realpath(base)
-            if skips < found.get(key, MAX_SKIPS + 1):
-                found[key] = skips
+            if 0 < found.get(key, MAX_SKIPS + 1):
+                found[key] = 0
         return
     budget[0] -= 1
     if budget[0] < 0:
@@ -441,6 +485,7 @@ def _match_loose(base, segments, index, found, budget, skips, state):
     except OSError:
         return
     limit = min(len(segments), index + MAX_SPAN)
+    matched = False
     for name in names:
         child = os.path.join(base, name)
         if not os.path.isdir(child):
@@ -448,11 +493,17 @@ def _match_loose(base, segments, index, found, budget, skips, state):
         folded = _fold(name)
         for end in range(index + 1, limit + 1):
             if folded == "-".join(segments[index:end]):
-                _match_loose(child, segments, end, found, budget, skips, state)
+                matched = True
+                _match_loose(child, segments, end, found, budget, state)
     # The first segment always names a directory below a root: skipping it would
-    # let any name match any path.
-    if index > 0 and skips < MAX_SKIPS:
-        _match_loose(base, segments, index + 1, found, budget, skips + 1, state)
+    # let any name match any path. A segment that matches nothing ends the walk
+    # here, so the fallback is always a continuous prefix of the original path.
+    if not matched and index > 0:
+        remaining = len(segments) - index
+        if remaining <= MAX_SKIPS and index >= MIN_CONSUMED:
+            key = os.path.realpath(base)
+            if remaining < found.get(key, MAX_SKIPS + 1):
+                found[key] = remaining
 
 
 def _exact(segments, fold):
@@ -466,14 +517,14 @@ def _exact(segments, fold):
 
 
 def _deepest_parent(segments):
-    """The deepest existing directory a name still reaches when some of its
-    segments match nothing; '' unless exactly one directory is reached with the
+    """The deepest existing directory a name still reaches through a continuous
+    prefix of its segments; '' unless exactly one directory is reached with the
     fewest skipped segments."""
     found = {}
     budget = [MAX_VISITED_LOOSE]
     state = {"exhausted": False}
     for root in _roots():
-        _match_loose(root, segments, 0, found, budget, 0, state)
+        _match_loose(root, segments, 0, found, budget, state)
     if state["exhausted"] or not found:
         return ""
     best = min(found.values())
@@ -488,10 +539,11 @@ def project_dir(name):
     Three passes, in this order:
     1. every segment matches a directory, read strictly;
     2. the same, read the way Cursor writes names (non-ASCII dropped);
-    3. only when neither matched anything: segments that match no directory may
-       be skipped, and the directory reached with the fewest skips wins when it
-       is the only one. A project whose directory is gone therefore lands in its
-       deepest existing parent instead of the history index.
+    3. only when neither matched anything: the walk stops at the deepest
+       continuous prefix of the original path whose directories all exist, and
+       that directory wins when it is the only one. A project whose directory is
+       gone therefore lands in its deepest existing continuous parent instead of
+       an unrelated sibling project or the history index.
     """
     if not name:
         return ""
@@ -530,15 +582,20 @@ _attachment_cache = {}
 
 def _existing(path):
     """The path as written, or the single mounted-volume path that holds it;
-    '' when it does not exist or when several distinct volumes match."""
-    return unique_volume_path(path)
+    '' when it does not exist. Raises AmbiguousPathError when several distinct
+    volumes hold it, so no caller falls back to a parent or the index."""
+    resolved, state = volume_resolution(path)
+    if state == "ambiguous":
+        raise AmbiguousPathError(path, volume_candidates(path))
+    return resolved
 
 
 def _reference_dir(token, allow_parent):
     """The directory one reference points at: a directory is itself, a file is
     the directory holding it. With allow_parent, a path that no longer exists
     falls back to its parent directory when that still exists; a token whose
-    last component holds whitespace is prose, not a path, and never does."""
+    last component holds whitespace is prose, not a path, and never does. An
+    ambiguous token raises AmbiguousPathError before any parent fallback."""
     if len([part for part in token.split("/") if part]) < MIN_PARTS:
         return ""
     found = _existing(token)
@@ -583,7 +640,8 @@ def _reference_tokens(chunk):
 
 def _resolve_reference(chunk):
     """The directory of one reference: the first candidate that names something
-    on disk, else the first candidate whose parent directory still exists."""
+    on disk, else the first candidate whose parent directory still exists. An
+    ambiguous candidate raises immediately instead of trying shorter ones."""
     tokens = list(_reference_tokens(chunk))
     for token in tokens:
         found = _reference_dir(token, False)
@@ -611,7 +669,8 @@ def first_user_text(path):
 def attachment_dir_text(text):
     """The directory the @ references in one user text point at, or '' when
     there are none, none can be found on this machine, or they point at more
-    than one directory."""
+    than one directory. Raises AmbiguousPathError when a reference exists under
+    more than one volume."""
     if not text:
         return ""
     found = set()
@@ -625,7 +684,8 @@ def attachment_dir_text(text):
 def attachment_dir(path):
     """The directory the first user question's @ references point at, or '' when
     the question has none, when none of them can be found on this machine, or
-    when they point at more than one directory.
+    when they point at more than one directory. Raises AmbiguousPathError when
+    a reference exists under more than one volume; that is never cached.
 
     Only used when the project folder name resolves to nothing: a Cursor window
     opened without a folder (empty-window) and a folder name that is a bare
@@ -644,10 +704,11 @@ def attachment_dir(path):
 
 def target_workspace(path):
     """Where a session from this transcript is written: its original project
-    directory when that resolves, its deepest existing parent when that
-    directory is gone, the directory its first question's @ references point at
-    when the folder name encodes no path, the history index directory
-    otherwise."""
+    directory when that resolves, its deepest existing continuous parent when
+    that directory is gone, the directory its first question's @ references
+    point at when the folder name encodes no path, the history index directory
+    otherwise. An ambiguous @ reference raises AmbiguousPathError instead of
+    falling back to the history index."""
     return (
         project_dir(project_name(path))
         or attachment_dir(path)

@@ -189,10 +189,23 @@ class Journal:
             workspace = r["workspace"]
             if workspace not in self.data["projects"]:
                 before = project_row(db, workspace)
+                # Snapshot the project's sessions as they stand before this
+                # import writes: undo uses it to tell sessions added later
+                # apart from sessions the project already held.
+                known = []
+                if before is not None:
+                    known = sorted(
+                        row[0]
+                        for row in db.execute(
+                            "SELECT session_id FROM local_runtime_sessions WHERE project_id=?",
+                            (before["project_id"],),
+                        )
+                    )
                 self.data["projects"][workspace] = {
                     "existed": before is not None,
                     "before": before,
                     "after": None,
+                    "sessionIds": known,
                 }
             created = []
             path = sessions_root
@@ -353,6 +366,29 @@ def changes(saved, current):
     return sorted(k for k in saved if saved.get(k) != current.get(k))
 
 
+def later_sessions(db, project, project_id):
+    """Sessions now in the project that were not there before this import ran.
+
+    Sessions this import added were just deleted in the same transaction, so
+    what remains minus the prepare-time snapshot is exactly what later runs
+    (or the user) added after the project state was restored. A journal
+    written before the snapshot existed has no proven old sessions: every
+    remaining session then counts as unproven, which keeps undo conservative.
+    """
+    remaining = [
+        row[0]
+        for row in db.execute(
+            "SELECT session_id FROM local_runtime_sessions WHERE project_id=?",
+            (project_id,),
+        )
+    ]
+    known = project.get("sessionIds")
+    if not isinstance(known, list):
+        return remaining
+    earlier = {item for item in known if isinstance(item, str)}
+    return [sid for sid in remaining if sid not in earlier]
+
+
 def undo(target, journal_path, force=False):
     """Remove what one apply run added. Idempotent; refuses on later use unless forced."""
     target = m.target_path(target)
@@ -485,6 +521,29 @@ def _undo_locked(target, journal, force):
                 continue
             if dict(current) == after:
                 before = project["before"]
+                if (
+                    before["hidden"] == current["hidden"]
+                    and before["extra_data_json"] == current["extra_data_json"]
+                ):
+                    # Nothing to restore: the import left the project as it was.
+                    continue
+                known = project.get("sessionIds")
+                later = later_sessions(db, project, after["project_id"])
+                if later:
+                    # Restoring hidden/extra_data_json here would hide sessions
+                    # added by later imports: keep the project's visible state.
+                    if isinstance(known, list):
+                        warnings.append(
+                            "Kept the workspace project visible: it now holds "
+                            + str(len(later))
+                            + " session(s) added after this import"
+                        )
+                    else:
+                        warnings.append(
+                            "Kept the workspace project visible: it holds session(s)"
+                            " that cannot be proven older than this import"
+                        )
+                    continue
                 db.execute(
                     "UPDATE local_runtime_projects SET hidden=?,extra_data_json=? WHERE project_id=?",
                     (before["hidden"], before["extra_data_json"], after["project_id"]),

@@ -104,6 +104,32 @@ class MigrationError(Exception):
     pass
 
 
+class ImportCommittedError(MigrationError):
+    """The batch committed, but its final read-back or report failed.
+
+    The store holds the batch; callers must not retry it as if it had been
+    rolled back. undo/report point at the journal and batch report it left.
+    """
+
+    def __init__(self, message, undo=None, report=None):
+        super().__init__(message)
+        self.undo = undo
+        self.report = report
+
+
+class CommitUncertainError(MigrationError):
+    """The commit call itself raised: the batch may or may not be in the store.
+
+    History files are preserved. Callers must not split or retry the batch
+    blindly; undo/report point at the journal and batch report to inspect.
+    """
+
+    def __init__(self, message, undo=None, report=None):
+        super().__init__(message)
+        self.undo = undo
+        self.report = report
+
+
 def compact(value):
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
@@ -1222,16 +1248,20 @@ def _apply_locked(
                     (directory / filename).unlink(missing_ok=True)
                 directory.rmdir()
         if committed:
-            raise MigrationError(
+            raise ImportCommittedError(
                 "Import COMMITTED, but final readback/report failed; inspect "
                 + str(report_file)
                 + "; do not restore the whole DB: "
-                + str(exc)
+                + str(exc),
+                undo=str(journal.path),
+                report=str(report_file),
             ) from exc
         if committing:
-            raise MigrationError(
+            raise CommitUncertainError(
                 "Commit outcome uncertain; history files preserved. Inspect "
-                + str(report_file)
+                + str(report_file),
+                undo=str(journal.path),
+                report=str(report_file),
             ) from exc
         raise
 

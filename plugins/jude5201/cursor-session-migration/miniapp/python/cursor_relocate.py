@@ -80,6 +80,10 @@ PROJECT_INSERT = (
     "INSERT INTO local_runtime_projects (" + ",".join(PROJECT_COLUMNS) + ")"
     " VALUES (" + ",".join("?" * len(PROJECT_COLUMNS)) + ")"
 )
+PROJECT_CREATE = (
+    "INSERT INTO local_runtime_projects (project_kind, workspace_dir,"
+    " created_at_ms, updated_at_ms) VALUES ('workspace', ?, ?, ?)"
+)
 PROJECT_HIDE = (
     "UPDATE local_runtime_projects SET hidden=1, updated_at_ms=?, extra_data_json=?"
     " WHERE project_id=? AND hidden=0 AND workspace_dir IS ?"
@@ -207,15 +211,90 @@ def _keep(members):
     )[0]
 
 
+def _project_rows(db):
+    """Every project folder row, by project id."""
+    return {
+        row["project_id"]: row
+        for row in db.execute(
+            "SELECT " + ",".join(PROJECT_COLUMNS) + " FROM local_runtime_projects"
+        )
+    }
+
+
+def _fold_sessions(db, key, workspace):
+    """Session rows whose workspace spelling a fold at this directory would
+    rewrite to the kept folder."""
+    moved = []
+    for row in db.execute(
+        "SELECT session_id,project_id,workspace_dir,project_workspace_dir,"
+        " visibility,archived,session_kind,"
+        " CASE WHEN json_valid(record_json)"
+        " THEN json_extract(record_json,'$.workspaceDir') END AS record_workspace"
+        " FROM local_runtime_sessions"
+    ):
+        fields = (
+            row["workspace_dir"],
+            row["project_workspace_dir"],
+            row["record_workspace"],
+        )
+        if any(
+            isinstance(value, str)
+            and value
+            and value != workspace
+            and cs.directory_key(value) == key
+            for value in fields
+        ):
+            moved.append(row)
+    return moved
+
+
+def _skipped_fold(members, reason):
+    paths = sorted(row["workspace_dir"] for row in members if row["workspace_dir"])
+    return {
+        "workspace": paths[0] if paths else "",
+        "paths": paths,
+        "projectIds": sorted(row["project_id"] for row in members),
+        "reason": reason,
+    }
+
+
 def _folders(db):
     """Project folders that stand at one and the same directory: the folder to
-    keep and the ones to fold into it. Only existing directories are compared,
-    and a folder the user shaped wins over the shortest path."""
+    keep and the ones to fold into it, plus the groups that cannot be folded
+    safely and why. Only existing directories are compared, and a folder the
+    user shaped wins over the shortest path among folders shown in the task
+    list. A hidden folder is never the receiver, and a fold that would move
+    a visible session into or out of a hidden folder is skipped so its
+    ownership is kept; the sidebar-removal mark only tells the two hidden
+    reasons apart."""
     folds = []
-    for members in _groups(db).values():
+    skipped = []
+    rows_by_id = _project_rows(db)
+    for key, members in _groups(db).items():
         if len(members) < 2:
             continue
-        kept = _keep(members)
+        candidates = [row for row in members if regroup.project_visible(row)]
+        if not candidates:
+            reasons = [regroup.project_block_reason(row) for row in members]
+            reason = (
+                "sidebar-removal-project"
+                if "sidebar-removal" in reasons
+                else "hidden-project"
+            )
+            skipped.append(_skipped_fold(members, reason))
+            continue
+        kept = _keep(candidates)
+        unsafe = ""
+        for session in _fold_sessions(db, key, kept["workspace_dir"]):
+            if not regroup.session_visible(session):
+                continue
+            old = rows_by_id.get(session["project_id"])
+            if old is not None and not regroup.project_visible(old):
+                unsafe = regroup.project_block_reason(old) + "-member"
+                break
+        if unsafe:
+            skipped.append(_skipped_fold(members, unsafe))
+            continue
         folds.append(
             {
                 "kept": kept["project_id"],
@@ -227,7 +306,7 @@ def _folders(db):
                 ],
             }
         )
-    return folds
+    return folds, skipped
 
 
 def _empty_folders(db):
@@ -334,16 +413,20 @@ def scan(db):
             paths[path] = target
         return target
 
-    taken = {
-        row["workspace_dir"]
-        for row in db.execute("SELECT workspace_dir FROM local_runtime_projects")
+    project_rows = db.execute(
+        "SELECT " + ",".join(PROJECT_COLUMNS) + " FROM local_runtime_projects"
+        " ORDER BY project_id"
+    ).fetchall()
+    projects_by_id = {row["project_id"]: row for row in project_rows}
+    projects_by_workspace = {
+        row["workspace_dir"]: row
+        for row in project_rows
+        if row["project_kind"] == "workspace"
     }
+    taken = {row["workspace_dir"] for row in project_rows}
     projects = []
     conflicts = []
-    for row in db.execute(
-        "SELECT project_id,project_kind,workspace_dir FROM local_runtime_projects"
-        " ORDER BY project_id"
-    ).fetchall():
+    for row in project_rows:
         old = row["workspace_dir"]
         target = resolve(old)
         if not target:
@@ -372,16 +455,28 @@ def scan(db):
         taken.add(target)
         projects.append(change)
 
-    folds = _folders(db)
+    folds, skipped_folds = _folders(db)
     canonical = {}
     for fold in folds:
         key = cs.directory_key(fold["workspace"])
         if key is not None:
             canonical[key] = fold["workspace"]
 
+    # A project folder whose path this run rewrites is already the folder a
+    # session moved to that path belongs to, with the visibility it carries.
+    for change in projects:
+        row = projects_by_id.get(change["projectId"])
+        if row is None:
+            continue
+        if projects_by_workspace.get(change["oldWorkspace"]) is row:
+            projects_by_workspace.pop(change["oldWorkspace"], None)
+        projects_by_workspace[change["workspace"]] = row
+
     entries = []
+    session_conflicts = []
     rows = db.execute(
         "SELECT session_id,project_id,workspace_dir,project_workspace_dir,"
+        " visibility,archived,session_kind,"
         " CASE WHEN json_valid(record_json)"
         " THEN json_extract(record_json,'$.workspaceDir') END AS record_workspace"
         " FROM local_runtime_sessions ORDER BY session_id"
@@ -423,6 +518,34 @@ def scan(db):
         if not any(targets):
             continue
         has_record = isinstance(fields[2], str)
+        old_row = projects_by_id.get(row["project_id"])
+        old_visible = old_row is None or regroup.project_visible(old_row)
+        if targets[1]:
+            target_row = projects_by_workspace.get(targets[1] or fields[1])
+            new_visible = target_row is None or regroup.project_visible(target_row)
+        else:
+            target_row = old_row
+            new_visible = old_visible
+        if regroup.session_visible(row) and old_visible != new_visible:
+            # Moving this visible session would hide it (or bring back one the
+            # user hid): keep its ownership and report the conflict.
+            if target_row is not None and not new_visible:
+                reason = regroup.project_block_reason(target_row)
+            elif old_row is not None and not old_visible:
+                reason = regroup.project_block_reason(old_row) + "-member"
+            else:
+                reason = "visibility-change"
+            session_conflicts.append(
+                {
+                    "sessionId": row["session_id"],
+                    "projectId": row["project_id"],
+                    "workspace": targets[0] or fields[0],
+                    "projectWorkspace": targets[1] or fields[1],
+                    "oldProjectWorkspace": fields[1],
+                    "reason": reason,
+                }
+            )
+            continue
         entries.append(
             {
                 "sessionId": row["session_id"],
@@ -443,7 +566,9 @@ def scan(db):
         "entries": entries,
         "projects": projects,
         "projectConflicts": conflicts,
+        "sessionConflicts": session_conflicts,
         "folds": folds,
+        "skippedFolds": skipped_folds,
         "removable": _folders_to_remove(db, entries, projects),
         "clearable": clear,
         "keptFolders": keep,
@@ -464,7 +589,9 @@ def summarize(result):
         "movable": len(result["entries"]),
         "projects": len(result["projects"]),
         "projectConflicts": len(result["projectConflicts"]),
+        "sessionConflicts": len(result.get("sessionConflicts", [])),
         "folds": len(result["folds"]),
+        "skippedFolds": len(result.get("skippedFolds", [])),
         "removable": len(result["removable"]),
         "removeExamples": [
             {
@@ -502,6 +629,8 @@ def summarize(result):
             }
             for fold in result["folds"][:EXAMPLES]
         ],
+        "skippedFoldExamples": result.get("skippedFolds", [])[:EXAMPLES],
+        "sessionConflictExamples": result.get("sessionConflicts", [])[:EXAMPLES],
     }
 
 
@@ -552,6 +681,22 @@ def _reaggregate(db, project_ids):
         db.execute(regroup.AGGREGATE, (project_id,))
 
 
+def _ensure_workspace_project(db, workspace, at_ms):
+    """project_id of the workspace project standing at a directory, creating a
+    default row when none stands there. None for an empty path."""
+    if not isinstance(workspace, str) or not workspace:
+        return None
+    row = db.execute(
+        "SELECT project_id FROM local_runtime_projects"
+        " WHERE project_kind='workspace' AND workspace_dir=?",
+        (workspace,),
+    ).fetchone()
+    if row is not None:
+        return row["project_id"]
+    cursor = db.execute(PROJECT_CREATE, (workspace, at_ms, at_ms))
+    return cursor.lastrowid
+
+
 def _session_params(
     entry, workspace, project, record, guard_workspace, guard_project, guard_record
 ):
@@ -583,6 +728,18 @@ def apply(db):
     if not db.in_transaction:
         db.execute("BEGIN IMMEDIATE")
     try:
+        # The sessions each folder this run re-paths held when the run started.
+        # restore() uses them to tell a session that joined the folder later
+        # apart from one this run could not move and left behind.
+        project_sessions = {}
+        for change in result["projects"]:
+            project_sessions[str(change["projectId"])] = sorted(
+                row[0]
+                for row in db.execute(
+                    "SELECT session_id FROM local_runtime_sessions WHERE project_id=?",
+                    (change["projectId"],),
+                )
+            )
         # Project folders first: a session moved to the new directory then keeps
         # the project it already belongs to.
         for change in result["projects"]:
@@ -653,6 +810,9 @@ def apply(db):
         "removedProjects": removed,
         "hiddenProjects": hidden,
         "unresolved": result["unresolved"],
+        "skippedFolds": result["skippedFolds"],
+        "sessionConflicts": result["sessionConflicts"],
+        "projectSessions": project_sessions,
     }
     report["after"] = readback(db)
     return report
@@ -660,13 +820,25 @@ def apply(db):
 
 def restore(db, journal):
     """Put the rows back; a row that no longer holds the directory this run
-    wrote is left alone so a later change by the app is never overwritten."""
+    wrote is left alone so a later change by the app is never overwritten.
+
+    A project folder that now holds sessions the journal does not know about is
+    kept at its current path, and the journal's sessions go back to the old
+    directory through a workspace project standing there instead. A removed
+    folder whose directory was taken by a project the app created later is not
+    rebuilt over that project: the app's row is kept and the skip is reported.
+    """
     entries = journal.get("entries") if isinstance(journal, dict) else None
     projects = journal.get("projects") if isinstance(journal, dict) else None
     removed = journal.get("removedProjects") if isinstance(journal, dict) else None
     hidden = journal.get("hiddenProjects") if isinstance(journal, dict) else None
     if hidden is None:
         hidden = []
+    project_sessions = (
+        journal.get("projectSessions") if isinstance(journal, dict) else None
+    )
+    if not isinstance(project_sessions, dict):
+        project_sessions = {}
     if (
         not isinstance(entries, list)
         or not isinstance(projects, list)
@@ -678,6 +850,17 @@ def restore(db, journal):
     projects_restored = 0
     folders_restored = 0
     folders_shown = 0
+    relinked = 0
+    retained = []
+    retained_ids = set()
+    skipped_removed = []
+    ensured_ids = set()
+    relinked_from = set()
+    entry_ids = {
+        entry.get("sessionId")
+        for entry in entries
+        if isinstance(entry, dict) and entry.get("sessionId")
+    }
     if not db.in_transaction:
         db.execute("BEGIN IMMEDIATE")
     try:
@@ -687,10 +870,34 @@ def restore(db, journal):
         for row in removed:
             if not isinstance(row, dict):
                 continue
+            project_id = row.get("project_id")
             if db.execute(
                 "SELECT 1 FROM local_runtime_projects WHERE project_id=?",
-                (row.get("project_id"),),
+                (project_id,),
             ).fetchone():
+                skipped_removed.append(
+                    {
+                        "projectId": project_id,
+                        "workspace": row.get("workspace_dir"),
+                        "reason": "project-id-occupied",
+                    }
+                )
+                continue
+            if row.get("project_kind") == "workspace" and db.execute(
+                "SELECT project_id FROM local_runtime_projects"
+                " WHERE project_kind='workspace' AND workspace_dir=?",
+                (row.get("workspace_dir"),),
+            ).fetchone():
+                # The app created a project at this directory after the folder
+                # was removed: keep the app's data instead of failing on the
+                # unique workspace index.
+                skipped_removed.append(
+                    {
+                        "projectId": project_id,
+                        "workspace": row.get("workspace_dir"),
+                        "reason": "workspace-occupied",
+                    }
+                )
                 continue
             db.execute(
                 PROJECT_INSERT, [row.get(column) for column in PROJECT_COLUMNS]
@@ -699,9 +906,47 @@ def restore(db, journal):
         for change in projects:
             if not isinstance(change, dict):
                 continue
+            project_id = change.get("projectId")
+            held = db.execute(
+                "SELECT session_id,project_workspace_dir FROM local_runtime_sessions"
+                " WHERE project_id=?",
+                (project_id,),
+            ).fetchall()
+            known = project_sessions.get(str(project_id))
+            if isinstance(known, list):
+                # The folder held these sessions when this run started: whatever
+                # is in it now that is neither one of them nor a session this run
+                # moved joined the folder afterwards.
+                earlier = {item for item in known if isinstance(item, str)}
+                later = any(
+                    row[0] not in entry_ids and row[0] not in earlier for row in held
+                )
+            else:
+                # A journal written before the snapshot existed: a session that
+                # still points at the old directory was left behind by this run,
+                # one that points at the directory this run wrote joined later.
+                later = any(
+                    row[0] not in entry_ids
+                    and row[1] == change.get("workspace")
+                    for row in held
+                )
+            if later:
+                # A session created after apply() lives in this folder now:
+                # leave the folder where it is so that session keeps its place.
+                retained.append(
+                    {
+                        "projectId": project_id,
+                        "workspace": change.get("workspace"),
+                        "oldWorkspace": change.get("oldWorkspace"),
+                        "reason": "later-sessions",
+                    }
+                )
+                if project_id is not None:
+                    retained_ids.add(project_id)
+                continue
             cursor = db.execute(
                 PROJECT_UPDATE,
-                (change["oldWorkspace"], change["projectId"], change["workspace"]),
+                (change["oldWorkspace"], project_id, change["workspace"]),
             )
             projects_restored += cursor.rowcount
         # A folder this run took out of the sidebar goes back in, as long as
@@ -721,6 +966,7 @@ def restore(db, journal):
                 ),
             )
             folders_shown += cursor.rowcount
+        now = int(time.time() * 1000)
         for entry in entries:
             if not isinstance(entry, dict):
                 continue
@@ -737,8 +983,35 @@ def restore(db, journal):
                 ),
             )
             restored += cursor.rowcount
-            if cursor.rowcount:
-                m.refresh_search_document(db, entry["sessionId"])
+            if not cursor.rowcount:
+                continue
+            m.refresh_search_document(db, entry["sessionId"])
+            # Keep the session's project_id pointing at the project row that
+            # stands at its restored project directory, also when the original
+            # project folder had to stay at its current path.
+            target_id = _ensure_workspace_project(
+                db, entry.get("oldProjectWorkspace"), now
+            )
+            if target_id is None:
+                continue
+            ensured_ids.add(target_id)
+            current = db.execute(
+                "SELECT project_id FROM local_runtime_sessions WHERE session_id=?",
+                (entry["sessionId"],),
+            ).fetchone()
+            current_id = current[0] if current is not None else None
+            if current_id != target_id:
+                linked = db.execute(
+                    "UPDATE local_runtime_sessions SET project_id=?"
+                    " WHERE session_id=? AND project_id IS ?",
+                    (target_id, entry["sessionId"], current_id),
+                )
+                relinked += linked.rowcount
+                if linked.rowcount and current_id is not None:
+                    # The folder this session leaves needs its counters
+                    # recomputed as well: no trigger fires for a project_id
+                    # that is written on its own.
+                    relinked_from.add(current_id)
         _reaggregate(
             db,
             {
@@ -761,6 +1034,9 @@ def restore(db, journal):
                 for item in hidden
                 if isinstance(item, dict)
             }
+            | retained_ids
+            | ensured_ids
+            | relinked_from
             | regroup._project_ids(
                 db,
                 [
@@ -779,5 +1055,8 @@ def restore(db, journal):
         "projectsRestored": projects_restored,
         "foldersRestored": folders_restored,
         "foldersShown": folders_shown,
+        "relinked": relinked,
+        "retainedProjects": retained,
+        "skippedRemovedProjects": skipped_removed,
         "after": readback(db),
     }

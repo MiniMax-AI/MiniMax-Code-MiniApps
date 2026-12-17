@@ -70,6 +70,12 @@ import deepseek_undo as undo_journal  # noqa: E402
 VERSION = 1
 DONE = {"imported", "already-imported"}
 ERRORS = (m.MigrationError, sqlite3.Error, OSError, ValueError)
+# States of a report that apply may act on: planned, and the outcomes a
+# previous apply left behind so the same report can be resumed or retried.
+APPLY_STATES = ("planned", "completed", "completed-with-errors")
+RECOVERED_PREFIX = "recovered-"
+# Command of the current invocation, so an interrupt hint can tell plan from apply.
+ACTIVE_COMMAND = None
 
 
 def save(path, report, create=False):
@@ -104,6 +110,12 @@ def summary(report, path):
             batch["undo"]
             for batch in report.get("batches", [])
             if isinstance(batch, dict) and batch.get("undo")
+        ],
+        "recovered": [
+            directory
+            for entry in report["sessions"]
+            for directory in entry.get("recoveredDirectories", [])
+            if isinstance(directory, str)
         ],
     }
 
@@ -498,6 +510,25 @@ def commit(job, path, report, entries, items, planned_rows):
             )
             entry.pop("error", None)
     except ERRORS as exc:
+        if isinstance(exc, (m.ImportCommittedError, m.CommitUncertainError)):
+            # The batch was committed (or may have been): retrying it piece by
+            # piece would duplicate or conflict with what is already written.
+            # Keep the entries resumable and record the undo journal and batch
+            # report so the same report can be applied again or undone directly.
+            committed = isinstance(exc, m.ImportCommittedError)
+            for entry in entries:
+                entry["status"] = "running"
+                entry["error"] = str(exc)
+            report.setdefault("batches", []).append(
+                {
+                    "status": "committed" if committed else "uncertain",
+                    "undo": getattr(exc, "undo", None),
+                    "report": getattr(exc, "report", None),
+                    "sourceIds": [entry["sourceId"] for entry in entries],
+                }
+            )
+            save(path, report)
+            return
         if len(entries) == 1:
             entries[0].update(status="failed", error=str(exc))
         else:
@@ -505,6 +536,123 @@ def commit(job, path, report, entries, items, planned_rows):
             for entry, item, row in zip(entries, items, planned_rows):
                 commit(job, path, report, [entry], [item], [row])
     save(path, report)
+
+
+def recover_uncommitted(job, entries):
+    """Isolate history directories left by an uncommitted attempt of this report.
+
+    Runs under the migration lock before the entries an earlier apply left
+    running are planned again. The report's saved plan, the store and the
+    provenance marker on disk must all agree that a directory belongs to this
+    report's unfinished write; it is then moved under LOCK_DIR (never deleted)
+    so the same report can import the session again. When ownership cannot be
+    proven nothing on disk is touched and the caller is told to inspect.
+    """
+    config = job["config"]
+    target = job["target"]
+    key = job["key"]
+    database = target / "v2/sqlite/runtime-state.sqlite"
+    moves = []
+    seen = set()
+    with m.migration_lock(target):
+        with m.connect(database) as db:
+            m.check_target(db, config["agent"])
+            for entry in entries:
+                plan = entry.get("plan")
+                source_id = entry.get("sourceId")
+                label = entry.get("sourcePath")
+                if isinstance(plan, dict):
+                    label = plan.get("targetId") or label
+                if not isinstance(plan, dict) or not isinstance(source_id, str):
+                    raise m.MigrationError(
+                        "无法证明中断批次的归属（报告条目缺少已确认的计划），未改动磁盘；请人工检查: "
+                        + str(label)
+                    )
+                target_id = plan.get("targetId")
+                relative = plan.get("historyRelativeDir")
+                fingerprint = plan.get("fingerprint")
+                workspace = plan.get("workspace")
+                created = plan.get("sourceCreatedAtMs")
+                if (
+                    not isinstance(target_id, str)
+                    or not target_id
+                    or not isinstance(relative, str)
+                    or not relative
+                    or not isinstance(fingerprint, str)
+                    or not fingerprint
+                    or not isinstance(workspace, str)
+                    or not workspace
+                    or plan.get("sourceId") != source_id
+                    or target_id != m.identity(key, source_id)
+                    or isinstance(created, bool)
+                    or not isinstance(created, int)
+                    or m.history_dir(target_id, created) != relative
+                ):
+                    raise m.MigrationError(
+                        "无法证明中断批次的归属（报告计划与当前配置不一致），未改动磁盘；请人工检查: "
+                        + str(label)
+                    )
+                if relative in seen:
+                    raise m.MigrationError(
+                        "多个中断条目指向同一历史目录，未改动磁盘；请人工检查: " + relative
+                    )
+                existing = db.execute(
+                    "SELECT history_relative_dir,agent_name FROM local_runtime_sessions WHERE session_id=?",
+                    (target_id,),
+                ).fetchone()
+                if existing is not None:
+                    if (
+                        existing["history_relative_dir"] != relative
+                        or existing["agent_name"] != config["agent"]
+                    ):
+                        raise m.MigrationError(
+                            "目标会话已存在，但其历史目录或代理与报告不一致，未改动磁盘；请人工检查: "
+                            + target_id
+                        )
+                    # Committed before the report was saved: the directory belongs
+                    # to a finished import and stays where it is.
+                    continue
+                directory = m.safe_directory(target, "v2/sessions/" + relative)
+                if not directory.exists():
+                    continue
+                marker = directory / m.MARKER
+                if m.is_link(marker) or not marker.is_file():
+                    raise m.MigrationError(
+                        "历史目录缺少归属标记，无法证明属于本次未提交的导入，未改动磁盘；请人工检查: "
+                        + str(directory)
+                    )
+                try:
+                    provenance = m.parse(
+                        marker.read_text(encoding="utf-8"), str(marker)
+                    )
+                except (OSError, m.MigrationError) as exc:
+                    raise m.MigrationError(
+                        "无法读取历史目录的归属标记，未改动磁盘；请人工检查: "
+                        + str(marker)
+                    ) from exc
+                if (
+                    provenance.get("targetId") != target_id
+                    or provenance.get("sourceId") != source_id
+                    or provenance.get("fingerprint") != fingerprint
+                    or provenance.get("workspace") != workspace
+                    or provenance.get("sourceType") != m.SOURCE_TYPE
+                ):
+                    raise m.MigrationError(
+                        "历史目录的归属与报告不一致，未改动磁盘；请人工检查: "
+                        + str(directory)
+                    )
+                seen.add(relative)
+                moves.append((entry, directory))
+        if not moves:
+            return
+        root = m.safe_directory(target, m.LOCK_DIR)
+        root.mkdir(mode=0o700, exist_ok=True)
+        for entry, directory in moves:
+            destination = root / (RECOVERED_PREFIX + uuid.uuid4().hex)
+            while destination.exists():
+                destination = root / (RECOVERED_PREFIX + uuid.uuid4().hex)
+            os.replace(directory, destination)
+            entry.setdefault("recoveredDirectories", []).append(str(destination))
 
 
 def run_apply(job, path, report, batch_size):
@@ -522,6 +670,11 @@ def run_apply(job, path, report, batch_size):
         # Entries an earlier apply left running: only those may get an undo
         # journal attached below, because only those batches belong to this report.
         interrupted = [entry for entry in chunk if entry["status"] == "running"]
+        if interrupted:
+            # A hard interruption can leave history files of this report on disk
+            # with no committed rows; prove and move them aside before planning.
+            recover_uncommitted(job, interrupted)
+            save(path, report)
         # Re-check this batch against a fresh snapshot, then close it before writing.
         with m.connect(job["target"] / "v2/sqlite/runtime-state.sqlite") as db:
             legacy = m.check_target(db, config["agent"])
@@ -720,6 +873,8 @@ def run_relocate(args):
 
 
 def execute(args):
+    global ACTIVE_COMMAND
+    ACTIVE_COMMAND = args.command
     # relocate reads the database only: a saved scan directory that is gone must
     # not stop it from repairing the paths it would have been used for.
     if args.scan_dir and args.command != "relocate":
@@ -765,8 +920,19 @@ def execute(args):
         report = json.loads(m.regular(path).read_text(encoding="utf-8"))
         if report.get("version") != VERSION or report.get("config") != job["config"]:
             raise m.MigrationError("报告与当前配置不一致；请重新扫描并预览")
-        if report.get("state") == "undone":
+        state = report.get("state")
+        if state == "undone":
             raise m.MigrationError("这份导入已撤销；请重新预览")
+        if state == "previewing":
+            raise m.MigrationError(
+                "预览尚未完成（previewing），请重新 plan 生成完整预览后再 apply"
+            )
+        if state not in APPLY_STATES:
+            raise m.MigrationError(
+                "报告状态不允许 apply: "
+                + str(state)
+                + "；请重新 plan 生成完整预览"
+            )
         report = run_apply(job, path, report, args.batch_size)
     result = summary(report, path)
     result["sourceType"] = m.SOURCE_TYPE
@@ -847,8 +1013,11 @@ if __name__ == "__main__":
     try:
         sys.exit(main())
     except KeyboardInterrupt:
-        m.print_result(
-            {"status": "interrupted", "resume": "用同一份报告重新 apply"},
-            file=sys.stderr,
-        )
+        if ACTIVE_COMMAND == "plan":
+            resume = "预览被中断，报告尚未完成；请换一份报告路径重新 plan"
+        elif ACTIVE_COMMAND == "apply":
+            resume = "用同一份报告重新 apply"
+        else:
+            resume = "命令被中断，请重新运行"
+        m.print_result({"status": "interrupted", "resume": resume}, file=sys.stderr)
         sys.exit(130)
