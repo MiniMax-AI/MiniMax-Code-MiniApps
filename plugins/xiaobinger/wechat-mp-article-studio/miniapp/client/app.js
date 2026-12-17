@@ -164,6 +164,11 @@ function groupByArticle(drafts) {
  * ------------------------------------------------------------------ */
 
 function render() {
+  // A re-render replaces the whole page, so an edit typed into a prompt editor
+  // — or an Agent suggestion that is sitting there unsaved — would be lost.
+  // Only editors whose text differs from what was rendered are put back; an
+  // untouched editor keeps whatever the server now says.
+  const dirty = dirtyPromptEditors();
   const drafts = state.snapshot.drafts || [];
   navDraftCount.textContent = String(drafts.length);
   for (const button of document.querySelectorAll('.nav-item')) {
@@ -180,6 +185,8 @@ function render() {
     const frame = document.getElementById('export-frame');
     if (frame && state.exportPreview) frame.srcdoc = state.exportPreview;
   }
+  renderedPrompts = { draftId: String(state.selectedId || ''), prompts: collectRenderedPrompts() };
+  restorePromptEditors(dirty);
 }
 
 /**
@@ -1038,21 +1045,50 @@ function startPolishPolling(callId, draftId) {
 let suggestTimer = null;
 
 /**
- * What the user has typed into the prompt editors right now.
+ * What the page last rendered for each slot of the open draft.
  *
- * A re-render replaces the whole page, so an edit typed while an Agent turn
- * is being polled would be lost; it is put back after every re-render.
+ * Dirtiness is judged against this, not against the snapshot the next render
+ * is about to show: a prompt the server has just changed must not make an
+ * untouched editor look edited and get overwritten with its old text.
+ *
+ * @type {{ draftId: string, prompts: Map<string, string> }}
+ */
+let renderedPrompts = { draftId: '', prompts: new Map() };
+
+/**
+ * @returns {Map<string, string>}
+ */
+function collectRenderedPrompts() {
+  /** @type {Map<string, string>} */
+  const prompts = new Map();
+  const draft = (state.snapshot.drafts || []).find((item) => item.id === state.selectedId);
+  const slots = draft ? [draft.plan?.cover, ...(draft.plan?.illustrations || [])].filter(Boolean) : [];
+  for (const slot of slots) prompts.set(String(slot.id), String(slot.prompt ?? ''));
+  return prompts;
+}
+
+/**
+ * The prompt editors whose text is no longer what the page rendered for that
+ * slot — an edit the user typed, or an Agent suggestion that is sitting there
+ * unsaved.
+ *
+ * Only those are put back after a re-render. An untouched editor is left to
+ * show whatever the server now says, so a prompt saved or reset elsewhere is
+ * never masked by a stale copy.
  *
  * @returns {Map<string, string>}
  */
-function snapshotPromptEditors() {
+function dirtyPromptEditors() {
   /** @type {Map<string, string>} */
-  const typed = new Map();
+  const dirty = new Map();
+  if (renderedPrompts.draftId !== String(state.selectedId || '')) return dirty;
   for (const field of document.querySelectorAll('textarea.prompt-editor')) {
     const slotId = String(field.id || '').replace(/^prompt-/, '');
-    if (slotId && typeof field.value === 'string') typed.set(slotId, field.value);
+    if (!slotId || typeof field.value !== 'string') continue;
+    if (!renderedPrompts.prompts.has(slotId)) continue;
+    if (field.value !== renderedPrompts.prompts.get(slotId)) dirty.set(slotId, field.value);
   }
-  return typed;
+  return dirty;
 }
 
 /**
@@ -1063,13 +1099,6 @@ function restorePromptEditors(typed) {
     const field = document.getElementById(`prompt-${slotId}`);
     if (field && typeof field.value === 'string') field.value = value;
   }
-}
-
-/** Re-render without losing what the user typed into a prompt editor. */
-function renderKeepingPrompts() {
-  const typed = snapshotPromptEditors();
-  render();
-  restorePromptEditors(typed);
 }
 
 /**
@@ -1087,7 +1116,6 @@ function startSuggestPolling(callId, draftId, slotId) {
       const signature = [call.status, call.permission?.requestId || '', call.question?.id || '', call.message || ''].join('|');
       if (signature !== lastSignature) {
         lastSignature = signature;
-        const typed = snapshotPromptEditors();
         state.promptSuggest = {
           draftId,
           slotId,
@@ -1099,8 +1127,8 @@ function startSuggestPolling(callId, draftId, slotId) {
           question: call.question,
           suggestion: call.suggestion || '',
         };
+        // render() keeps every editor the user has changed.
         render();
-        restorePromptEditors(typed);
       }
       if (['done', 'failed', 'cancelled'].includes(call.status)) {
         clearInterval(suggestTimer);
@@ -1238,6 +1266,16 @@ document.addEventListener('click', async (event) => {
       try {
         const result = await send(`/api/drafts/${encodeURIComponent(id)}/prompt`, 'POST', { slot: slotId, prompt });
         await refresh();
+        if (action === 'reset-prompt') {
+          // A re-render keeps an editor the user changed, and this one was
+          // changed; the reset is the point, so it shows what the server has.
+          const draft = (state.snapshot.drafts || []).find((item) => item.id === id);
+          const slot = draft
+            ? [draft.plan?.cover, ...(draft.plan?.illustrations || [])].find((item) => item && item.id === slotId)
+            : null;
+          const field = document.getElementById(`prompt-${slotId}`);
+          if (slot && field && typeof field.value === 'string') field.value = String(slot.prompt ?? '');
+        }
         toast(
           result.promptSource === 'manual' ? '提示词已保存，渲染会用这一版' : '已恢复为自动提示词',
           'ok',
@@ -1266,7 +1304,7 @@ document.addEventListener('click', async (event) => {
           question: null,
           suggestion: '',
         };
-        renderKeepingPrompts();
+        render();
         startSuggestPolling(result.callId, id, slotId);
       } catch (error) {
         reportError('没能开始改写提示词', error);
@@ -1281,7 +1319,7 @@ document.addEventListener('click', async (event) => {
       clearInterval(suggestTimer);
       suggestTimer = null;
       state.promptSuggest = null;
-      renderKeepingPrompts();
+      render();
       toast('已请求取消');
       return;
     }
@@ -1294,7 +1332,7 @@ document.addEventListener('click', async (event) => {
         body: JSON.stringify({ decision: actionEl.dataset.decision }),
       });
       if (state.promptSuggest) state.promptSuggest.permission = null;
-      renderKeepingPrompts();
+      render();
       toast(result.message, result.ok ? 'ok' : 'error');
       return;
     }
@@ -1316,7 +1354,7 @@ document.addEventListener('click', async (event) => {
         body: JSON.stringify({ answers }),
       });
       if (state.promptSuggest) state.promptSuggest.question = null;
-      renderKeepingPrompts();
+      render();
       toast(result.message, result.ok ? 'ok' : 'error');
       return;
     }

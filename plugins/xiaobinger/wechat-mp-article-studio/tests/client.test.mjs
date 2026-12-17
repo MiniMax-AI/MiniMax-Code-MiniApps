@@ -62,10 +62,32 @@ function makeDom(
 
   const document = {
     getElementById(id) {
-      if (!elements.has(id)) elements.set(id, createElement());
+      if (!elements.has(id)) {
+        const element = createElement();
+        element.id = id;
+        if (String(id).startsWith('prompt-')) {
+          // Every write into a prompt editor is recorded, so a test can tell
+          // "left alone" from "put back".
+          let current = '';
+          Object.defineProperty(element, 'value', {
+            get: () => current,
+            set: (next) => {
+              writes.push({ id: String(id), value: String(next) });
+              current = String(next);
+            },
+            enumerable: true,
+          });
+        }
+        elements.set(id, element);
+      }
       return elements.get(id);
     },
-    querySelectorAll: () => [],
+    querySelectorAll(selector) {
+      // Only the prompt editors are looked up by the page; a real DOM would
+      // return the rendered ones, and the stub keeps the ones a test created.
+      if (selector !== 'textarea.prompt-editor') return [];
+      return [...elements.values()].filter((element) => String(element.id || '').startsWith('prompt-'));
+    },
     createElement,
     addEventListener(type, handler) {
       listeners[type] = handler;
@@ -80,6 +102,8 @@ function makeDom(
   const requests = [];
   /** @type {string[]} */
   const copied = [];
+  /** @type {{ id: string, value: string }[]} */
+  const writes = [];
 
   const window = {
     addEventListener() {},
@@ -125,7 +149,7 @@ function makeDom(
   };
   context.globalThis = context;
 
-  return { context, elements, listeners, document, window, confirms, requests, copied };
+  return { context, elements, listeners, document, window, confirms, requests, copied, writes };
 }
 
 /**
@@ -552,4 +576,42 @@ test('a failed rewrite says so on the slot and saves nothing', async () => {
     dom.requests.some((request) => request.path === '/api/drafts/draft-1/prompt'),
     false,
   );
+});
+
+test('a prompt typed into one slot survives saving another slot', async () => {
+  const dom = await bootClient(interfaceFixture());
+  await clickAction(dom, { action: 'open-draft', id: 'draft-1' });
+
+  // What the browser shows for an untouched editor is the rendered prompt.
+  dom.document.getElementById('prompt-cover').value = '封面提示词';
+  dom.document.getElementById('prompt-illustration-1').value = '我刚改的插图提示词';
+  await clickAction(dom, { action: 'save-prompt', slot: 'cover', id: 'draft-1' });
+
+  assert.equal(dom.document.getElementById('prompt-illustration-1').value, '我刚改的插图提示词');
+});
+
+test('an untouched editor is left to follow the server after a re-render', async () => {
+  const snapshot = interfaceFixture();
+  const dom = await bootClient(snapshot);
+  await clickAction(dom, { action: 'open-draft', id: 'draft-1' });
+
+  // What the browser shows for an untouched editor is the rendered prompt.
+  dom.document.getElementById('prompt-cover').value = '封面提示词';
+  const before = dom.writes.length;
+  // The server now holds another prompt for this slot, and nothing was typed.
+  snapshot.drafts[0].plan.cover.prompt = '服务端换过的封面提示词';
+  await clickAction(dom, { action: 'save-prompt', slot: 'illustration-1', id: 'draft-1' });
+
+  const writesToCover = dom.writes.slice(before).filter((write) => write.id === 'prompt-cover');
+  assert.deepEqual(writesToCover, [], 'an untouched editor must not be written back');
+});
+
+test('resetting a slot shows the automatic prompt again even when it was edited', async () => {
+  const dom = await bootClient(interfaceFixture());
+  await clickAction(dom, { action: 'open-draft', id: 'draft-1' });
+
+  dom.document.getElementById('prompt-cover').value = '我手改过的封面提示词';
+  await clickAction(dom, { action: 'reset-prompt', slot: 'cover', id: 'draft-1' });
+
+  assert.equal(dom.document.getElementById('prompt-cover').value, '封面提示词');
 });
