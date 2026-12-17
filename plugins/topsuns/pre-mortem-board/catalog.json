@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "Pre-Mortem Decision Board",
+    "description": "Run a pending decision through 13 pre-flight gates, get a red/amber verdict with concrete next actions, then fill in the real outcome and check how well each gate actually predicted failure",
+    "credit": "[topsuns](https://github.com/topsuns)"
+  },
+  "zh-CN": {
+    "title": "预判工作台",
+    "description": "把待决定的事先过 13 道闸门，给出红灯/黄灯判定和下一步动作；事后回填结果，反查每道闸门到底准不准",
+    "credit": "[topsuns](https://github.com/topsuns)",
+    "readme": "README.zh-CN.md"
+  }
+}
