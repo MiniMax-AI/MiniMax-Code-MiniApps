@@ -127,6 +127,7 @@ MiniMax Code Agent 通过宿主 MCP 客户端与 MiniApp 协作。业务请求�
 | [Docx Studio](plugins/ryze-t/docx-studio/README.zh-CN.md) | 本地 Word 编辑器：用类 Word 工具栏阅读和编辑 .docx，让 AI 助手通过对话或针对选中文字修改文档，并在版本时间线中回退。 | [Ryze-T](https://github.com/Ryze-T) |
 | [租个仓 · 找仓](plugins/sylvanxiao2/zugecang-find-warehouse/README.zh-CN.md) | 按城市、用途、面积与租金查找可租仓库，并用工程图纸风格的仓图展示每一条命中房源。 | [sylvanxiao2](https://github.com/sylvanxiao2) |
 | [夜蹬之王](plugins/unclemoc/credit-cycler/README.zh-CN.md) | 盯着 5 小时窗口与周额度：额度恢复就续跑挂起任务；水位跌破阈值时给出刷卡建议，自动核销只能由你在面板上授权开启，Agent 的工具开不了；授权默认 8 小时、最长 24 小时，到点自动失效。需要 MiniMax Code 3.1.20 或更高版本。 | [UncleMoc (BGISMALL)](https://github.com/UncleMoc) |
+| [临创VR全景平台](plugins/upweirong/miniapp-d67e1d83-a228-4a0d-bb97-39c08db5709b/README.zh-CN.md) | 临创装饰的 720° 等距柱状投影全景导览：导入图片、按专辑组织、用热点串联场景，并分享直接进入场景的只读链接 | [upweirong](https://github.com/upweirong) |
 <!-- miniapps-catalog:end -->
 
 <details>

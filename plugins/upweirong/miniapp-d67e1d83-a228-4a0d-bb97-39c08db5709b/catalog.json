@@ -1,0 +1,14 @@
+{
+  "en": {
+    "title": "临创VR全景平台",
+    "description": "720° equirectangular panorama tours for 临创装饰: import images, group them into albums, link the scenes with hotspots and share read-only deep links that open straight into a scene",
+    "credit": "[upweirong](https://github.com/upweirong)",
+    "readme": "README.md"
+  },
+  "zh-CN": {
+    "title": "临创VR全景平台",
+    "description": "临创装饰的 720° 等距柱状投影全景导览：导入图片、按专辑组织、用热点串联场景，并分享直接进入场景的只读链接",
+    "credit": "[upweirong](https://github.com/upweirong)",
+    "readme": "README.zh-CN.md"
+  }
+}
