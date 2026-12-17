@@ -10,7 +10,12 @@ import { loadState, publicEntry, saveState } from './store.mjs';
 
 const SURFACE = '/cursor-session-migration';
 const BATCH_SIZE = 10;
-const MAX_PATHS = 500;
+// Every selected path is passed on the command line, so the limit that matters
+// is how long that command line may be: Windows caps it at 32767 characters,
+// macOS and Linux at about a megabyte. Selecting everything on a busy machine
+// is a normal request, so the count limit only stops absurd input.
+const MAX_PATHS = 2000;
+const MAX_ARG_BYTES = process.platform === 'win32' ? 30000 : 700000;
 const TIMEOUTS = {
   dirs: 120000,
   scan: 180000,
@@ -129,12 +134,33 @@ export async function start(context) {
     if (request.method === 'POST' && path === '/api/plan') {
       const body = await readJson(request);
       const paths = Array.isArray(body.paths) ? body.paths : [];
-      if (
-        !paths.length ||
-        paths.length > MAX_PATHS ||
-        paths.some((item) => typeof item !== 'string' || !item)
-      ) {
+      // Each reason gets its own message: a full select used to be refused
+      // with "tick something first", which sends the reader the wrong way.
+      if (!paths.length) {
         return json(response, 400, { error: '请先勾选要迁入的会话' });
+      }
+      if (paths.some((item) => typeof item !== 'string' || !item)) {
+        return json(response, 400, {
+          error: '预览失败',
+          detail: '勾选的内容里有无效的会话路径，请重新扫描后再试。',
+        });
+      }
+      if (paths.length > MAX_PATHS) {
+        return json(response, 400, {
+          error: '预览失败',
+          detail: `一次最多迁入 ${MAX_PATHS} 条，当前选了 ${paths.length} 条；请先取消部分勾选，或分批迁入。`,
+        });
+      }
+      // " --path " plus the path itself, for every path.
+      const argBytes = paths.reduce(
+        (total, item) => total + Buffer.byteLength(item, 'utf8') + 8,
+        0,
+      );
+      if (argBytes > MAX_ARG_BYTES) {
+        return json(response, 400, {
+          error: '预览失败',
+          detail: `当前选的 ${paths.length} 条路径加起来有 ${argBytes} 字节，超过这台电脑一次能传的上限（${MAX_ARG_BYTES} 字节）；请先取消部分勾选，或分批迁入。`,
+        });
       }
       const planId = 'plan-' + Date.now() + '-' + randomBytes(4).toString('hex');
       const reportPath = join(reportsDir, planId + '.json');
