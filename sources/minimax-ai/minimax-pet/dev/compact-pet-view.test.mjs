@@ -395,3 +395,128 @@ domTest('a long title truncates on one line and a long reply cannot push the foo
   assert.equal(footer.parentNode, h.container.querySelector('.compact-detail'));
   assert.equal(reply.textContent.includes('第 40 行'), true);
 });
+
+domTest('aborted and errored turns render consistent status and inert error text across detail and chat without leaking stale replies', (t) => {
+  const h = harness(t);
+  const projects = [{ id: 'home', path: '' }, { id: 'other', path: '/work/other', name: 'other' }];
+
+  // 1. Real Electron CU reproduction: aborted "Hi" session with empty lastAssistantText
+  const abortedEmptySession = { sessionId: 'task-1', title: 'Hi', status: 'aborted', projectId: 'home' };
+  h.update({
+    projects,
+    chatSessions: [abortedEmptySession],
+    taskSelection: {
+      availability: 'ready',
+      selectedSessionId: 'task-1',
+      session: abortedEmptySession,
+      detail: { sessionId: 'task-1', title: 'Hi', status: 'aborted', lastAssistantText: '' },
+    },
+  });
+  h.view.open('detail');
+  assert.equal(h.container.querySelector('.compact-detail-status').textContent, '已停止');
+  assert.equal(h.container.querySelector('.compact-detail-reply').textContent, '任务已停止');
+  h.view.open('chat');
+  assert.equal(h.container.querySelector('.compact-chat .chat-preview').hidden, true);
+  assert.equal(h.container.querySelector('.compact-chat .chat-content .chat-status').textContent, '任务已停止');
+  assert.equal(h.container.querySelector('.compact-chat .chat-content .chat-status').dataset.kind, 'info');
+
+  // 2. Aborted turn after an earlier successful Reply A keeps Reply A visible AND shows stopped status in chat
+  h.update({
+    projects,
+    chatSessions: [abortedEmptySession],
+    taskSelection: {
+      availability: 'ready',
+      selectedSessionId: 'task-1',
+      session: abortedEmptySession,
+      detail: { sessionId: 'task-1', title: 'Hi', status: 'aborted', lastAssistantText: 'Reply A' },
+    },
+  });
+  h.view.open('detail');
+  assert.equal(h.container.querySelector('.compact-detail-status').textContent, '已停止');
+  assert.equal(h.container.querySelector('.compact-detail-reply').textContent, 'Reply A');
+  h.view.open('chat');
+  assert.equal(h.container.querySelector('.compact-chat .chat-preview').hidden, false);
+  assert.equal(h.container.querySelector('.compact-chat .chat-preview').textContent, 'Reply A');
+  assert.equal(h.container.querySelector('.compact-chat .chat-content .chat-status').textContent, '任务已停止');
+
+  // 3. F-0cad81 + Review Focus #1 & #2: errored turn B after Reply A hides Reply A in BOTH detail & chat,
+  // renders error copy with deliverable/HTML markup as inert plain text (0 deliverable buttons / images),
+  // and falls back to '任务出现异常' when detail.error is empty.
+  const attackError = '失败 <img src=x onerror=1> <deliver-assets><media type="file" src="out/evil.md"/></deliver-assets>';
+  const errSession = { sessionId: 'task-1', title: 'Task 1', status: 'error', projectId: 'home' };
+  for (const [rawErr, expectedText] of [[attackError, attackError], ['', '任务出现异常']]) {
+    h.update({
+      projects,
+      chatSessions: [errSession],
+      taskSelection: {
+        availability: 'ready',
+        selectedSessionId: 'task-1',
+        session: errSession,
+        detail: { sessionId: 'task-1', title: 'Task 1', status: 'error', error: rawErr, lastAssistantText: 'Reply A' },
+      },
+    });
+    h.view.open('detail');
+    assert.equal(h.container.querySelector('.compact-detail-status').textContent, '异常');
+    assert.equal(h.container.querySelector('.compact-detail-reply').textContent, expectedText);
+    assert.equal(h.container.querySelectorAll('button.md-delivery-file, img').length, 0, 'error copy never parses deliverables or HTML');
+
+    h.view.open('chat');
+    assert.equal(h.container.querySelector('.compact-chat .chat-preview').hidden, true, 'Compact Chat hides stale Reply A on failed turn B');
+    const chatStatus = h.container.querySelector('.compact-chat .chat-content .chat-status');
+    assert.equal(chatStatus.hidden, false);
+    assert.equal(chatStatus.dataset.kind, 'error');
+    assert.equal(chatStatus.textContent, expectedText);
+    assert.equal(h.container.querySelectorAll('button.md-delivery-file, img').length, 0);
+  }
+
+  // 4. Review Focus #3 & #4: viewing(id) is true for visible empty-reply idle turns, and false when hidden by project picker
+  const idleSession = { sessionId: 'task-1', title: 'Idle Empty', status: 'idle', projectId: 'home' };
+  h.update({
+    projects,
+    chatSessions: [idleSession],
+    taskSelection: {
+      availability: 'ready',
+      selectedSessionId: 'task-1',
+      session: idleSession,
+      detail: { sessionId: 'task-1', title: 'Idle Empty', status: 'idle', lastAssistantText: '' },
+    },
+  });
+  h.view.open('chat');
+  assert.equal(h.container.querySelector('.compact-chat .chat-content .chat-status').textContent, '该任务暂时没有可读取的最后回复。');
+  assert.equal(h.view.viewing('task-1'), true, 'visible idle session with empty reply is still viewed');
+  const projectSelect = h.container.querySelector('#pet-chat-project');
+  projectSelect.value = 'other';
+  projectSelect.dispatchEvent(new h.dom.window.Event('change'));
+  assert.equal(h.view.viewing('task-1'), false, 'switching project hides task-1 and stops viewing() acknowledgement');
+
+  // 5. Transition from clickable <deliver-assets> card 'x.md' to an error whose textContent is also 'x.md'
+  // must destroy the button element rather than skipping replacement on matching textContent.
+  const hd = harness(t, { onOpenSession: () => ({ kind: 'ok', text: '' }) });
+  const deliverableReply = '<deliver-assets>\n<media type="file" src="x.md" />\n</deliver-assets>';
+  hd.update({
+    projects,
+    chatSessions: [idleSession],
+    taskSelection: {
+      availability: 'ready',
+      selectedSessionId: 'task-1',
+      session: idleSession,
+      detail: { sessionId: 'task-1', title: 'Deliverable', status: 'idle', lastAssistantText: deliverableReply },
+    },
+  });
+  hd.view.open('detail');
+  assert.equal(hd.container.querySelectorAll('.compact-detail-reply button.md-delivery-file').length, 1);
+  assert.equal(hd.container.querySelector('.compact-detail-reply').textContent, 'x.md');
+  hd.update({
+    projects,
+    chatSessions: [errSession],
+    taskSelection: {
+      availability: 'ready',
+      selectedSessionId: 'task-1',
+      session: errSession,
+      detail: { sessionId: 'task-1', title: 'Deliverable', status: 'error', error: 'x.md', lastAssistantText: deliverableReply },
+    },
+  });
+  assert.equal(hd.container.querySelector('.compact-detail-reply').textContent, 'x.md');
+  assert.equal(hd.container.querySelectorAll('.compact-detail-reply button.md-delivery-file').length, 0,
+    'Markdown-to-error transition with identical textContent must strip clickable deliverable DOM');
+});

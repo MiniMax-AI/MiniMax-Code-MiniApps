@@ -1,6 +1,7 @@
 import { markdownToPlainText, renderMarkdown, resetMarkdown } from './markdown.mjs';
 import { getLanguage, t } from './i18n.mjs';
 import { createCompactChat } from './compact-chat.mjs';
+import { projectSessionView } from './compact-task-state.mjs';
 
 const STATUS_KEYS = { running: 'desk.statusRunning', error: 'status.error', completed: 'status.completed', aborted: 'status.aborted', idle: 'status.idle', needs_answer: 'status.needsAnswer' };
 const statusLabel = (status) => (STATUS_KEYS[status] ? t(STATUS_KEYS[status]) : t('desk.toView'));
@@ -188,35 +189,42 @@ export function createCompactPetView({
   }
 
   function paintDetail() {
-    const { id, session, detail, available, steps, loading, error, canOpenHost } = selection();
-    const needsAnswer = available && session?.needsAnswer === true;
+    const sel = selection();
+    const { id, session, detail, available, loading, canOpenHost } = sel;
+    const projected = projectSessionView(sel);
+    const needsAnswer = projected.phase === 'needs_answer';
     const status = taskStatus(session) || taskStatus(detail);
     setText(detailTitle, textOf(session?.title) || textOf(detail?.title) || t('desk.reply'));
     setText(detailStatus, available ? statusLabel(status) : t('desk.unavailableShort'));
     detailStatus.dataset.status = !available ? 'unavailable' : status;
     let text;
-    if (!available) text = t('desk.unavailable');
+    let isInertStatus = true;
+    if (!projected.available) text = t('desk.unavailable');
     else if (needsAnswer) text = t('status.needsAnswer');
     // A background refresh keeps the matching reply mounted; a short loading
     // placeholder would shrink its scroll range and reset a reader's position.
     else if (loading && !detail) text = t('desk.loading');
-    else if (error) text = t('desk.replyFailed', { code: failureCode(error) });
+    else if (projected.readError) text = t('desk.replyFailed', { code: projected.readError });
     else if (!id) text = t('desk.chooseTask');
-    else if (!detail) text = t('desk.loading');
-    else text = (detail.status === 'error' && textOf(detail.error)) || textOf(detail.lastAssistantText) || t('desk.replyEmpty');
-    // Status copy stays plain text; an actual reply is markdown. renderMarkdown keeps
-    // the DOM when the text is unchanged and restores the scroll offset when a
-    // streaming reply replaces it.
-    if (needsAnswer || !available || loading && !detail) {
-      if (detailReply.dataset.mdSource !== text) { resetMarkdown(detailReply); setText(detailReply, text); }
+    else if (projected.showLoading) text = t('desk.loading');
+    else if (projected.phase === 'error') text = projected.turnError || t('status.errorText');
+    else if (projected.replyText) { text = projected.replyText; isInertStatus = false; }
+    else if (projected.isAborted) text = t('status.abortedText');
+    else text = t('desk.replyEmpty');
+    // Status and error copy stay inert plain text; only an actual assistant reply is parsed as markdown.
+    if (isInertStatus) {
+      const hadMarkup = detailReply.dataset.mdSource !== undefined || detailReply.firstElementChild !== null;
+      resetMarkdown(detailReply);
+      if (hadMarkup) detailReply.textContent = String(text ?? '');
+      else setText(detailReply, text);
     } else {
       renderMarkdown(detailReply, text, { sessionId: available && canOpenHost ? id : undefined,
         onOpenSession: typeof onOpenSession === 'function' ? triggerOpenSession : undefined });
     }
-    if (steps.length !== detailSteps.children.length || steps.some((label, index) => detailSteps.children[index].textContent !== label)) {
-      detailSteps.replaceChildren(...steps.map((label) => element('li', '', label)));
+    if (projected.steps.length !== detailSteps.children.length || projected.steps.some((label, index) => detailSteps.children[index].textContent !== label)) {
+      detailSteps.replaceChildren(...projected.steps.map((label) => element('li', '', label)));
     }
-    detailSteps.hidden = steps.length === 0;
+    detailSteps.hidden = projected.steps.length === 0;
     detailPane.setAttribute('aria-busy', String(available && !needsAnswer && loading === true));
     if (paintedDetailId !== id) {
       detailReply.scrollTop = 0; detailBody.scrollTop = 0; paintedDetailId = id;

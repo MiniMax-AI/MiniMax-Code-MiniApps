@@ -303,7 +303,7 @@ async function wiring(t, { sessions = [], records = [], session }) {
     cancel(id) { streams.find((stream) => stream.input.requestId === id)?.end.resolve(); },
   };
   const app = { availability: 'connecting', sessionsError: null, sessions: [], selectedSessionId: null, detail: null,
-    detailLoading: false, detailError: null, detailErrorSessionId: null, workbenchOpen: true, originSession: null };
+    detailLoading: false, detailRejected: false, detailError: null, detailErrorSessionId: null, workbenchOpen: true, originSession: null };
   const context = vm.createContext({ app, agent, notificationTask: null, bellView: '', notificationPreviews: null,
     reminders: { getState: () => ({ items: [], mutedIds: [...muted] }), dismiss: (id) => dismissed.push(id) }, completionSequence: 0,
     openInHost: (target) => ({ opened: target }), openSessionInHost: (sessionId) => ({ opened: sessionId }),
@@ -319,6 +319,7 @@ ${panelRead}
   const { api } = context;
   const bell = doc.getElementById('bell');
   const progress = createLiveProgress({ button: bell, isVisibleSession: (id, row) => api.visible(id, row),
+    isPinnedSession: (id) => id === app.selectedSessionId || id === api.task()?.sessionId,
     onRestored: () => { if (app.availability === 'ready') void context.activitySource?.refresh(); } });
   context.liveProgress = progress;
   context.workbenchView = createCompactPetView({ container: doc.getElementById('compact'), onClose() {},
@@ -331,12 +332,15 @@ ${panelRead}
     onSessionMissing: (id) => api.forgetMissingSession(id),
     onChange(snapshot) {
       Object.assign(app, { availability: snapshot.availability, sessionsError: snapshot.error, sessions: snapshot.sessions,
-        selectedSessionId: snapshot.selectedSessionId, detail: snapshot.detail, detailLoading: snapshot.detailLoading, detailError: snapshot.detailError,
+        selectedSessionId: snapshot.selectedSessionId, detail: snapshot.detail, detailLoading: snapshot.detailLoading,
+        detailRejected: Boolean(snapshot.detailRejected), detailError: snapshot.detailError,
         detailErrorSessionId: snapshot.detailErrorSessionId });
       if (snapshot.availability !== 'ready') {
         if (snapshot.availability === 'not_permitted') context.notificationTask = null;
         progress.clear();
       }
+      if (app.workbenchOpen) api.renderCompactView();
+      progress.update(false, true);
     } });
   t.after(() => {
     context.activitySource.dispose(); progress.dispose(); context.workbenchView.dispose();
@@ -711,6 +715,184 @@ domTest('F-5276a6: Compact Chat shows the active turn stream and steps instead o
   assert.deepEqual(await h.viewed(), [{ action: 'view', sessionId: 'a', turnId: 'turn-B' }]);
   await h.context.activitySource.refresh(); await flush(); h.show();
   assert.equal(h.chatText(), 'Final B');
+});
+
+domTest('Compact Chat retains the observed turn final reply while detail read is pending, lagging on turn A, or failing', async (t) => {
+  const pendingRead = deferred(), pendingLong = deferred(), pendingMuted = deferred();
+  const longReply = `HEAD-${'B'.repeat(8040)}-TAIL`;
+  let mode = 'init';
+  let listedAt = 1000;
+  const h = await wiring(t, {
+    sessions: [{ ...listed('a', 'idle'), updatedAtMs: 1000 }],
+    session: async (id) => {
+      if (mode === 'pending') return pendingRead.promise;
+      if (mode === 'stale-A') return { ...listed(id, 'idle'), updatedAtMs: 1100, lastAssistantText: 'Reply A' };
+      if (mode === 'fail' || mode === 'fail-muted') throw { code: 'read_failed' };
+      if (mode === 'final-B') return { ...listed(id, 'idle'), updatedAtMs: 1200, lastAssistantText: 'Final B' };
+      if (mode === 'pending-long') return pendingLong.promise;
+      if (mode === 'done-long') return { ...listed(id, 'idle'), updatedAtMs: 1400, lastAssistantText: longReply };
+      if (mode === 'pending-muted') return pendingMuted.promise;
+      if (mode === 'done-muted') return { ...listed(id, 'idle'), updatedAtMs: 1600, lastAssistantText: 'Muted Final C' };
+      return { ...listed(id, 'idle'), updatedAtMs: 1000, lastAssistantText: 'Old' };
+    },
+  });
+  h.setList(async () => ({ sessions: [{ ...listed('a', 'idle'), updatedAtMs: listedAt }] }));
+  await h.context.activitySource.refresh(); await flush();
+  await h.context.activitySource.selectSession('a');
+  await h.context.openWorkbench('chat');
+  await flush(); h.show();
+
+  h.emit({ type: 'turn.started', sessionId: 'a', turnId: 'turn-A' });
+  h.emit({ type: 'turn.finished', sessionId: 'a', turnId: 'turn-A', status: 'finished', text: 'Reply A' });
+  h.emit({ type: 'turn.started', sessionId: 'a', turnId: 'turn-B' });
+  h.progress.receive({ type: 'turn.started', sessionId: 'a', turnId: 'turn-B' });
+  h.progress.receive({ type: 'text.delta', sessionId: 'a', turnId: 'turn-B', text: 'Streaming B' });
+  h.show();
+  assert.equal(h.chatText(), 'Streaming B');
+
+  // 1. Turn B finishes while detail read is still in flight: Compact Chat must keep Final B (no blank/loading flash).
+  mode = 'pending';
+  h.emit({ type: 'turn.finished', sessionId: 'a', turnId: 'turn-B', status: 'finished', text: 'Final B' });
+  await settle(); h.show();
+  assert.equal(h.chatText(), 'Final B', 'pending detail read keeps observed turn B final text');
+  assert.equal(h.chatHint().includes(translate('desk.loading')), false);
+
+  // 2. Host detail read lags and returns turn A: Compact Chat must still display Final B and keep turn B unread.
+  pendingRead.resolve({ ...listed('a', 'idle'), updatedAtMs: 1100, lastAssistantText: 'Reply A' });
+  await flush(); h.show();
+  assert.equal(h.chatText(), 'Final B', 'lagging Host detail for turn A never overwrites observed turn B in Compact Chat');
+  assert.deepEqual(await h.viewed(), []);
+
+  // 3. Subsequent detail read fails transiently: Compact Chat still shows Final B rather than read_failed.
+  mode = 'fail';
+  await h.context.activitySource.refresh(); await flush(); h.show();
+  assert.equal(h.chatText(), 'Final B', 'transient detail read failure preserves unconfirmed observed turn B');
+  assert.equal(h.chatHint().includes('read_failed'), false);
+
+  // 4. Once Host commits Final B, Compact Chat displays Final B and marks turn B viewed.
+  mode = 'final-B';
+  listedAt = 1200;
+  await h.context.activitySource.refresh(); await flush(); h.show();
+  assert.equal(h.chatText(), 'Final B');
+  assert.deepEqual(await h.viewed(), [{ action: 'view', sessionId: 'a', turnId: 'turn-B' }]);
+
+  // 5. Long >6000-char live replies stay full-length in Compact Chat while detail read is pending (never clipped to 6000-char inbox cap).
+  mode = 'pending-long';
+  h.emit({ type: 'turn.started', sessionId: 'a', turnId: 'turn-long' });
+  h.progress.receive({ type: 'turn.started', sessionId: 'a', turnId: 'turn-long' });
+  h.progress.receive({ type: 'text.delta', sessionId: 'a', turnId: 'turn-long', text: longReply });
+  h.show();
+  assert.equal(h.chatText().length, longReply.length);
+  h.emit({ type: 'turn.finished', sessionId: 'a', turnId: 'turn-long', status: 'finished', text: longReply });
+  await settle(); h.show();
+  assert.equal(h.chatText().length, longReply.length, 'pending read never shrinks 8049-char reply to 6000-char inbox preview');
+  assert.equal(h.chatText().endsWith('-TAIL'), true);
+  mode = 'done-long';
+  listedAt = 1400;
+  pendingLong.resolve({ ...listed('a', 'idle'), updatedAtMs: 1400, lastAssistantText: longReply });
+  await flush(); h.show();
+  assert.equal(h.chatText().length, longReply.length);
+
+  // 6. Muted session: bell stays suppressed (unread = 0), yet Compact Chat retains completed text across pending/lagging/failed reads.
+  h.muted.add('a');
+  mode = 'pending-muted';
+  h.emit({ type: 'turn.started', sessionId: 'a', turnId: 'turn-C' });
+  h.emit({ type: 'turn.finished', sessionId: 'a', turnId: 'turn-C', status: 'finished', text: 'Muted Final C' });
+  await settle(); h.show();
+  assert.equal(h.progress.unread.length, 0, 'muted session stays hidden from bell unread');
+  assert.equal(h.chatText(), 'Muted Final C', 'muted session keeps live completion in Compact Chat while pending');
+  pendingMuted.resolve({ ...listed('a', 'idle'), updatedAtMs: 1500, lastAssistantText: longReply });
+  await flush(); h.show();
+  assert.equal(h.chatText(), 'Muted Final C', 'muted session rejects stale previous turn reply');
+  mode = 'fail-muted';
+  await h.context.activitySource.refresh(); await flush(); h.show();
+  assert.equal(h.chatText(), 'Muted Final C', 'muted session survives transient detail read failure');
+  mode = 'done-muted';
+  listedAt = 1600;
+  await h.context.activitySource.refresh(); await flush(); h.show();
+  assert.equal(h.chatText(), 'Muted Final C');
+  h.muted.delete('a');
+  h.show();
+  assert.equal(h.progress.unread.length, 0, 'confirmed muted turn was acknowledged on view');
+
+  // 7. Legacy Host without turnId after restart with persisted `observed-1` never resurrects pre-restart text A.
+  const pendingLegacy = deferred();
+  let legacyMode = 'init';
+  const leg = await wiring(t, {
+    sessions: [{ ...listed('a', 'idle'), updatedAtMs: 1000 }],
+    records: [{ ...record('a', 'observed-1', 'Pre-restart A'), updatedAtMs: 500, exactPrefix: true }],
+    session: async (id) => legacyMode === 'pending' ? pendingLegacy.promise
+      : { ...listed(id, 'idle'), updatedAtMs: 1000, lastAssistantText: 'Pre-restart A' },
+  });
+  await leg.context.activitySource.selectSession('a');
+  await leg.context.openWorkbench('chat');
+  await flush(); leg.show();
+  legacyMode = 'pending';
+  leg.emit({ type: 'turn.started', sessionId: 'a' });
+  leg.emit({ type: 'turn.finished', sessionId: 'a', status: 'finished', text: 'Fresh Legacy B' });
+  await settle(); leg.show();
+  assert.equal(leg.chatText(), 'Fresh Legacy B', 'legacy completion without turnId never collides with pre-restart observed-1');
+
+  // Legacy 3.1.6 global finish carrying neither turnId nor text also overwrites pre-restart observed-1 instead of reviving it.
+  const pendingLegacyEmpty = deferred();
+  let legEmptyMode = 'init';
+  const legEmpty = await wiring(t, {
+    sessions: [{ ...listed('a', 'idle'), updatedAtMs: 1000 }],
+    records: [{ ...record('a', 'observed-1', 'Pre-restart A'), updatedAtMs: 500, exactPrefix: true }],
+    session: async (id) => legEmptyMode === 'pending' ? pendingLegacyEmpty.promise
+      : { ...listed(id, 'idle'), updatedAtMs: 1000, lastAssistantText: 'Pre-restart A' },
+  });
+  await legEmpty.context.activitySource.selectSession('a');
+  await legEmpty.context.openWorkbench('chat');
+  await flush(); legEmpty.show();
+  legEmptyMode = 'pending';
+  legEmpty.emit({ type: 'turn.started', sessionId: 'a' });
+  legEmpty.emit({ type: 'turn.finished', sessionId: 'a', status: 'finished' });
+  await settle(); legEmpty.show();
+  assert.equal(legEmpty.chatText(), '', 'no-text legacy finish waits for Host read rather than reviving pre-restart observed-1');
+
+  // 8. Consecutive >6000-char replies A and B sharing the same 6000-char prefix: stale A must never confirm/retire full B,
+  // and 10 unrelated background completions while pending must never evict active selected session 'a'.
+  const sharedPrefix = 'P'.repeat(6010);
+  const longA = `${sharedPrefix}-STALE-A`;
+  const longB = `${sharedPrefix}-FRESH-B`;
+  const pendingShared = deferred();
+  let sharedMode = 'init';
+  const sh = await wiring(t, {
+    sessions: [{ ...listed('a', 'idle'), updatedAtMs: 1000 }],
+    session: async (id) => {
+      if (id !== 'a') return listed(id, 'idle');
+      if (sharedMode === 'init') return { ...listed('a', 'idle'), updatedAtMs: 1000, lastAssistantText: 'Baseline' };
+      if (sharedMode === 'pending') return pendingShared.promise;
+      if (sharedMode === 'stale-long-A') return { ...listed('a', 'idle'), updatedAtMs: 2200, lastAssistantText: longA };
+      return { ...listed('a', 'idle'), updatedAtMs: 2400, lastAssistantText: longB };
+    },
+  });
+  await sh.context.activitySource.selectSession('a');
+  await sh.context.openWorkbench('chat');
+  await flush(); sh.show();
+  sh.emit({ type: 'turn.started', sessionId: 'a', turnId: 't-long-A' });
+  sh.emit({ type: 'turn.finished', sessionId: 'a', turnId: 't-long-A', status: 'finished', text: longA });
+  sharedMode = 'pending';
+  sh.emit({ type: 'turn.started', sessionId: 'a', turnId: 't-long-B' });
+  sh.emit({ type: 'turn.finished', sessionId: 'a', turnId: 't-long-B', status: 'finished', text: longB });
+  for (let idx = 0; idx < 10; idx++) {
+    sh.emit({ type: 'turn.started', sessionId: `bg-${idx}`, turnId: `bg-t-${idx}` });
+    sh.emit({ type: 'turn.finished', sessionId: `bg-${idx}`, turnId: `bg-t-${idx}`, status: 'finished', text: `BG ${idx}` });
+  }
+  await settle(); sh.show();
+  assert.equal(sh.chatText(), longB, '10 unrelated background completions never evict active selected session');
+  pendingShared.resolve({ ...listed('a', 'idle'), updatedAtMs: 2200, lastAssistantText: longA });
+  await flush(); sh.show();
+  assert.equal(sh.chatText(), longB, '6000-char inbox prefix match on stale longA must never confirm/retire full longB');
+  assert.equal(sh.progress.settled('a')?.text, longB);
+  assert.deepEqual((await sh.viewed()).filter((v) => v.sessionId === 'a'), []);
+  sharedMode = 'confirmed-B';
+  sh.setList(async () => ({ sessions: [{ ...listed('a', 'idle'), updatedAtMs: 2400 }] }));
+  await sh.context.activitySource.refresh(); await flush(); sh.show();
+  assert.equal(sh.chatText(), longB);
+  assert.equal(sh.progress.settled('a'), null);
+  assert.deepEqual((await sh.viewed()).filter((v) => v.sessionId === 'a'), [{ action: 'view', sessionId: 'a', turnId: 't-long-B' }]);
 });
 
 domTest('F-36a950: a legacy 6000-char cached preview without truncated flag is still replaced by the full Host reply', async (t) => {
@@ -1186,4 +1368,608 @@ domTest('F-6d0a6b & F-7fa23f: partial stream before global finish grows to full 
   await h.context.activitySource.refresh(); await flush();
   h.api.openTaskPreview('a'); await flush(); h.show();
   assert.deepEqual(h.steps(), []);
+});
+
+domTest('Round-5 regressions: off-list older poll never resurrects superseded unread, list-ahead timestamp never drops settled text, and Compact Chat surfaces turn error/abort & project-gated empty ack', async (t) => {
+  // 1. Round-5 P2 #2: off-list direct read confirms turn B failed first; delayed older periodic poll returning idle A must NOT resurrect A in bell!
+  const staleOffPoll = deferred();
+  let offPhase = 'init';
+  const off = await wiring(t, {
+    sessions: [listed('top')],
+    records: [record('off-race', 'turn-A', 'Old A')],
+    session: async (id) => {
+      if (id !== 'off-race') return listed(id);
+      if (offPhase === 'init') return { ...listed('off-race', 'idle'), updatedAtMs: 1000, lastAssistantText: 'Old A' };
+      if (offPhase === 'hang-poll') return staleOffPoll.promise;
+      return { ...listed('off-race', 'error'), updatedAtMs: 1800, error: { message: 'failed B' }, lastAssistantText: 'Old A' };
+    },
+  });
+  assert.equal(off.progress.unread.length, 1);
+  // Exhaust 2-skip off-list TTL so the next refresh dispatches an off-list periodic poll
+  await off.context.activitySource.refresh(); await flush();
+  await off.context.activitySource.refresh(); await flush();
+  offPhase = 'hang-poll';
+  const pendingPoll = off.context.activitySource.refresh();
+  await settle();
+  // User opens the card: newer direct read resolves immediately with status 'error' ('failed B')
+  offPhase = 'direct-error';
+  off.api.openTaskPreview('off-race');
+  await flush(); off.show();
+  assert.equal(off.status(), 'error');
+  assert.equal(off.text(), 'failed B');
+  assert.equal(off.progress.unread.length, 0, 'bell hides stale turn A once direct read observes turn B error');
+  // Now the older periodic poll resolves with pre-error idle state A
+  staleOffPoll.resolve({ ...listed('off-race', 'idle'), updatedAtMs: 1000, lastAssistantText: 'Old A' });
+  await pendingPoll; await flush(); off.show();
+  assert.equal(off.progress.unread.length, 0, 'older off-list poll must never resurrect turn A unread in bell');
+  assert.equal(off.text(), 'failed B');
+
+  // 2. Round-5 timestamp boundary (#3): list timestamp (1500) ahead of detail timestamp (1400 <= baseline 1400) with matching text
+  // must NEVER retire `settled` prematurely and leave the next render blank!
+  let tsDetail = { status: 'idle', updatedAtMs: 1400, lastAssistantText: 'Old' };
+  let tsListAt = 1400;
+  const ts = await wiring(t, {
+    sessions: [{ ...listed('a', 'idle'), updatedAtMs: 1400 }],
+    session: async (id) => ({ ...listed(id, tsDetail.status), ...tsDetail }),
+  });
+  ts.setList(async () => ({ sessions: [{ ...listed('a', 'idle'), updatedAtMs: tsListAt }] }));
+  await ts.context.activitySource.refresh(); await flush();
+  await ts.context.activitySource.selectSession('a');
+  await ts.context.openWorkbench('chat');
+  await flush(); ts.show();
+  ts.emit({ type: 'turn.started', sessionId: 'a', turnId: 'turn-B' });
+  // List moves to 1500, detail returns matching 'Final B' but at old timestamp 1400 (<= baseline 1400)
+  tsListAt = 1500;
+  tsDetail = { status: 'idle', updatedAtMs: 1400, lastAssistantText: 'Final B' };
+  ts.emit({ type: 'turn.finished', sessionId: 'a', turnId: 'turn-B', status: 'finished', text: 'Final B' });
+  await ts.context.activitySource.refresh(); await flush();
+  ts.show(); // Render 1
+  assert.equal(ts.chatText(), 'Final B');
+  assert.deepEqual(await ts.viewed(), [], 'unconfirmed detail timestamp 1400 must not prematurely acknowledge turn-B');
+  ts.show(); // Render 2 (simulating timer re-render): must still show Final B, never empty!
+  assert.equal(ts.chatText(), 'Final B', 'subsequent re-render never flashes blank before detail timestamp catches up');
+  tsDetail = { status: 'idle', updatedAtMs: 1500, lastAssistantText: 'Final B' };
+  await ts.context.activitySource.refresh(); await flush(); ts.show();
+  assert.equal(ts.chatText(), 'Final B');
+  assert.deepEqual(await ts.viewed(), [{ action: 'view', sessionId: 'a', turnId: 'turn-B' }]);
+
+  // 3. F-0cad81 & real Electron "Hi" stopped end-to-end through activitySource -> Compact Chat
+  let outcomeState = { status: 'idle', updatedAtMs: 1000, lastAssistantText: 'Reply A' };
+  const e2e = await wiring(t, {
+    sessions: [{ ...listed('a', 'idle'), workspaceDir: '/work/p1', isDefaultWorkspace: false }, { ...listed('b', 'idle'), workspaceDir: '/work/p2', isDefaultWorkspace: false }],
+    session: async (id) => id === 'a'
+      ? { ...listed('a', outcomeState.status), workspaceDir: '/work/p1', isDefaultWorkspace: false, ...outcomeState }
+      : { ...listed('b', 'idle'), workspaceDir: '/work/p2', isDefaultWorkspace: false, lastAssistantText: 'B' },
+  });
+  e2e.setList(async () => ({
+    sessions: [
+      { ...listed('a', outcomeState.status), updatedAtMs: outcomeState.updatedAtMs, workspaceDir: '/work/p1', isDefaultWorkspace: false },
+      { ...listed('b', 'idle'), updatedAtMs: 1000, workspaceDir: '/work/p2', isDefaultWorkspace: false },
+    ],
+  }));
+  await e2e.context.activitySource.refresh(); await flush();
+  await e2e.context.activitySource.selectSession('a');
+  await e2e.context.openWorkbench('chat');
+  await flush(); e2e.show();
+  assert.equal(e2e.chatText(), 'Reply A');
+
+  // Turn B fails: Compact Chat hides Reply A and shows error reason
+  outcomeState = { status: 'error', updatedAtMs: 2000, error: { message: 'task failed B' }, lastAssistantText: 'Reply A' };
+  e2e.emit({ type: 'turn.started', sessionId: 'a', turnId: 't-err' });
+  e2e.emit({ type: 'turn.finished', sessionId: 'a', turnId: 't-err', status: 'error' });
+  await e2e.context.activitySource.refresh(); await flush(); e2e.show();
+  assert.equal(e2e.chatText(), '', 'failed turn B never displays Reply A in Compact Chat');
+  assert.equal(e2e.chatHint(), 'task failed B');
+
+  // Turn C is stopped ("aborted"): Compact Chat shows '任务已停止'
+  outcomeState = { status: 'aborted', updatedAtMs: 3000, lastAssistantText: '' };
+  e2e.emit({ type: 'turn.started', sessionId: 'a', turnId: 't-abort' });
+  e2e.emit({ type: 'turn.finished', sessionId: 'a', turnId: 't-abort', status: 'aborted' });
+  await e2e.context.activitySource.refresh(); await flush(); e2e.show();
+  assert.equal(e2e.chatText(), '');
+  assert.equal(e2e.chatHint(), translate('status.abortedText'));
+
+  // Turn D finishes legitimately with empty assistant text: hidden when viewing project p2, acknowledged when viewing project p1!
+  const projectSelect = e2e.doc.querySelector('#pet-chat-project');
+  projectSelect.value = '/work/p2';
+  projectSelect.dispatchEvent(new e2e.doc.defaultView.Event('change'));
+  outcomeState = { status: 'idle', updatedAtMs: 4000, lastAssistantText: '' };
+  e2e.emit({ type: 'turn.started', sessionId: 'a', turnId: 't-empty' });
+  e2e.emit({ type: 'turn.finished', sessionId: 'a', turnId: 't-empty', status: 'finished', text: '' });
+  await e2e.context.activitySource.refresh(); await flush(); e2e.show();
+  assert.deepEqual(await e2e.viewed(), [], 'hidden session in unselected project p2 is NOT acknowledged');
+  projectSelect.value = '/work/p1';
+  projectSelect.dispatchEvent(new e2e.doc.defaultView.Event('change'));
+  e2e.show();
+  assert.equal(e2e.chatHint(), translate('desk.replyEmpty'));
+  assert.deepEqual(await e2e.viewed(), [{ action: 'view', sessionId: 'a', turnId: 't-empty' }]);
+});
+
+domTest('Final review regressions: list/detail status disagreement, delayed list promotion, off-list soft failures, and confirmed empty-Host multi-message streams', async (t) => {
+  // 1. Critical #1: session.list lags at idle@1000 while session.get returns newer error@1200 (empty error, Reply A) or aborted@1200 (empty reply)
+  let detailMode = 'error-empty-msg';
+  const disagree = await wiring(t, {
+    sessions: [{ ...listed('a', 'idle'), updatedAtMs: 1000 }],
+    session: async (id) => detailMode === 'error-empty-msg'
+      ? { ...listed(id, 'error'), updatedAtMs: 1200, error: { message: '' }, lastAssistantText: 'Reply A' }
+      : { ...listed(id, 'aborted'), updatedAtMs: 1300, lastAssistantText: '' },
+  });
+  await disagree.context.activitySource.selectSession('a');
+  await disagree.context.openWorkbench('chat');
+  await flush(); disagree.show();
+  assert.equal(disagree.chatText(), '', 'newer Host error detail hides Reply A even when session.list lagged at idle');
+  assert.equal(disagree.chatHint(), translate('status.errorText'));
+  disagree.api.openTaskPreview('a');
+  await flush(); disagree.show();
+  assert.equal(disagree.status(), 'error');
+  assert.equal(disagree.text(), translate('status.errorText'));
+
+  detailMode = 'aborted-empty';
+  await disagree.context.activitySource.refresh();
+  await disagree.context.activitySource.selectSession('a');
+  await disagree.context.openWorkbench('chat');
+  await flush(); disagree.show();
+  assert.equal(disagree.chatText(), '');
+  assert.equal(disagree.chatHint(), translate('status.abortedText'), 'newer Host aborted detail never shows desk.replyEmpty');
+  disagree.api.openTaskPreview('a');
+  await flush(); disagree.show();
+  assert.equal(disagree.status(), 'aborted');
+  assert.equal(disagree.text(), translate('status.abortedText'));
+
+  // 2. Critical #2: off-list session A has unread completion; slow list starts, openCard gets newer error (unread -> 0),
+  // then older list resolves promoting A as stale idle -> unread must stay 0!
+  const slowList = deferred();
+  let useSlowList = false;
+  let promoStatus = 'init';
+  const promoRace = await wiring(t, {
+    sessions: [listed('top')],
+    records: [record('off-p', 'turn-A', 'Old A')],
+    session: async (id) => {
+      if (id !== 'off-p') return listed(id);
+      if (promoStatus === 'init') return { ...listed('off-p', 'idle'), updatedAtMs: 1000, lastAssistantText: 'Old A' };
+      return { ...listed('off-p', 'error'), updatedAtMs: 1500, error: { message: 'boom B' }, lastAssistantText: 'Old A' };
+    },
+  });
+  assert.equal(promoRace.progress.unread.length, 1);
+  promoRace.setList(() => useSlowList ? slowList.promise : Promise.resolve({ sessions: [listed('top')] }));
+  useSlowList = true;
+  const inFlightSnap = promoRace.context.activitySource.refresh();
+  await settle();
+  promoStatus = 'error';
+  promoRace.api.openTaskPreview('off-p');
+  await flush(); promoRace.show();
+  assert.equal(promoRace.progress.unread.length, 0);
+  assert.equal(promoRace.status(), 'error');
+  slowList.resolve({ sessions: [listed('top'), { ...listed('off-p', 'idle'), updatedAtMs: 1000 }] });
+  useSlowList = false;
+  await inFlightSnap; await flush(); promoRace.show();
+  assert.equal(promoRace.progress.unread.length, 0, 'older list promotion must never drop newer off-list error or resurrect unread A');
+
+  // 3a. Critical #3A: off-list poll starts, turn.started(B) promotes session to running, then old poll rejects read_failed -> running session stays!
+  const softPoll = deferred();
+  let softMode = 'init';
+  const softEv = await wiring(t, {
+    sessions: [listed('top')],
+    records: [record('off-s', 'turn-A', 'Old A')],
+    session: async (id) => {
+      if (id !== 'off-s') return listed(id);
+      if (softMode === 'init') return { ...listed('off-s', 'idle'), updatedAtMs: 1000, lastAssistantText: 'Old A' };
+      if (softMode === 'hang') return softPoll.promise;
+      return { ...listed('off-s', 'running'), updatedAtMs: 1600 };
+    },
+  });
+  await softEv.context.activitySource.refresh(); await flush();
+  await softEv.context.activitySource.refresh(); await flush();
+  softMode = 'hang';
+  const softRefresh = softEv.context.activitySource.refresh();
+  await settle();
+  softMode = 'running';
+  softEv.emit({ type: 'turn.started', sessionId: 'off-s', turnId: 'turn-B' });
+  await settle();
+  assert.equal(softEv.app.sessions.some((s) => s.sessionId === 'off-s' && s.status === 'running'), true);
+  softPoll.reject({ code: 'read_failed' });
+  await softRefresh; await flush();
+  assert.equal(softEv.app.sessions.some((s) => s.sessionId === 'off-s' && s.status === 'running'), true,
+    'pre-event soft failure must never drop observer-promoted running session');
+
+  // 3b. Critical #3B: acknowledged off-list card displays Reply A; next periodic refresh fails with read_failed -> surfaces read_failed!
+  let cardFail = false;
+  const softCard = await wiring(t, {
+    sessions: [listed('top')],
+    records: [record('off-c', 'turn-A', 'Reply A')],
+    session: async (id) => {
+      if (id !== 'off-c') return listed(id);
+      if (cardFail) throw { code: 'read_failed' };
+      return { ...listed('off-c', 'idle'), updatedAtMs: 1500, lastAssistantText: 'Reply A' };
+    },
+  });
+  softCard.api.openTaskPreview('off-c');
+  await flush(); softCard.show();
+  assert.equal(softCard.text(), 'Reply A');
+  assert.equal(softCard.progress.unread.length, 0);
+  cardFail = true;
+  await softCard.context.activitySource.refresh();
+  await flush(); softCard.show();
+  assert.equal(softCard.text(), translate('desk.replyFailed', { code: 'read_failed' }),
+    'periodic refresh failure on acknowledged off-list card clears stale Reply A and surfaces read_failed');
+
+  // 4. Important #5: multi-message committed stream ('Intro' + 'Result') + textless finish + Host lastAssistantText: ''
+  // acknowledges once on Render 1 and retains 'IntroResult' across Render 2+ until superseded!
+  let multiDetail = { status: 'idle', updatedAtMs: 1000, lastAssistantText: 'Old' };
+  const multi = await wiring(t, {
+    sessions: [{ ...listed('m', 'idle'), updatedAtMs: 1000 }],
+    session: async (id) => ({ ...listed(id, multiDetail.status), ...multiDetail }),
+  });
+  await multi.context.activitySource.selectSession('m');
+  await multi.context.openWorkbench('chat');
+  await flush(); multi.show();
+  multiDetail = { status: 'idle', updatedAtMs: 2000, lastAssistantText: '' };
+  multi.setList(async () => ({ sessions: [{ ...listed('m', 'idle'), updatedAtMs: 2000 }] }));
+  multi.emit({ type: 'turn.started', sessionId: 'm', turnId: 't-multi' });
+  multi.progress.receive({ type: 'turn.started', sessionId: 'm', turnId: 't-multi' });
+  multi.progress.receive({ type: 'message.committed', sessionId: 'm', turnId: 't-multi', text: 'Intro' });
+  multi.progress.receive({ type: 'message.committed', sessionId: 'm', turnId: 't-multi', text: 'Result' });
+  multi.emit({ type: 'turn.finished', sessionId: 'm', turnId: 't-multi', status: 'finished' });
+  await multi.context.activitySource.refresh();
+  await flush();
+  multi.show(); // Render 1: displays assembled text and acknowledges turn
+  assert.equal(multi.chatText(), 'IntroResult');
+  assert.deepEqual(await multi.viewed(), [{ action: 'view', sessionId: 'm', turnId: 't-multi' }]);
+  multi.show(); // Render 2: must retain 'IntroResult' rather than erasing it to desk.replyEmpty!
+  assert.equal(multi.chatText(), 'IntroResult', 'confirmed empty-Host multi-message turn retains streamed text after acknowledgement');
+
+  // 5. Incremental review regressions: lagging Host detail after observed turn.finished ('error', 'aborted', 'finished')
+  // must NEVER roll back the observed terminal outcome, and stale previous-turn error must NEVER mask live stream.
+  let lagDetail = { status: 'idle', updatedAtMs: 1000, lastAssistantText: 'Reply A' };
+  const lagErr = await wiring(t, {
+    sessions: [{ ...listed('le', 'idle'), updatedAtMs: 1000 }],
+    session: async (id) => ({ ...listed(id, lagDetail.status), ...lagDetail }),
+  });
+  await lagErr.context.activitySource.selectSession('le');
+  await lagErr.context.openWorkbench('chat');
+  await flush(); lagErr.show();
+  lagDetail = { status: 'idle', updatedAtMs: 1200, lastAssistantText: 'Reply A' };
+  lagErr.setList(async () => ({ sessions: [{ ...listed('le', 'idle'), updatedAtMs: 1200 }] }));
+  lagErr.emit({ type: 'turn.started', sessionId: 'le', turnId: 't-err' });
+  lagErr.emit({ type: 'turn.finished', sessionId: 'le', turnId: 't-err', status: 'error' });
+  await flush(); lagErr.show();
+  assert.equal(lagErr.chatText(), '', 'observed turn.finished(error) hides Reply A even if detail lags at idle@1200');
+  assert.equal(lagErr.chatHint(), translate('status.errorText'));
+  await lagErr.context.activitySource.refresh();
+  await flush(); lagErr.show();
+  assert.equal(lagErr.chatText(), '', 'subsequent lagging list at idle@1200 also never undoes observed error');
+  assert.equal(lagErr.chatHint(), translate('status.errorText'));
+
+  let lagAbortDetail = { status: 'idle', updatedAtMs: 1000, lastAssistantText: 'Reply A' };
+  const lagAb = await wiring(t, {
+    sessions: [{ ...listed('la', 'idle'), updatedAtMs: 1000 }],
+    session: async (id) => ({ ...listed(id, lagAbortDetail.status), ...lagAbortDetail }),
+  });
+  await lagAb.context.activitySource.selectSession('la');
+  await lagAb.context.openWorkbench('chat');
+  await flush(); lagAb.show();
+  lagAbortDetail = { status: 'idle', updatedAtMs: 1200, lastAssistantText: 'Reply A' };
+  lagAb.setList(async () => ({ sessions: [{ ...listed('la', 'idle'), updatedAtMs: 1200 }] }));
+  lagAb.emit({ type: 'turn.started', sessionId: 'la', turnId: 't-ab' });
+  lagAb.emit({ type: 'turn.finished', sessionId: 'la', turnId: 't-ab', status: 'aborted' });
+  await flush(); lagAb.show();
+  assert.equal(lagAb.chatText(), '');
+  assert.equal(lagAb.chatHint(), translate('status.abortedText'), 'observed turn.finished(aborted) keeps stopped hint and hides lagging idle Reply A');
+  await lagAb.context.activitySource.refresh();
+  await flush(); lagAb.show();
+  assert.equal(lagAb.chatText(), '');
+  assert.equal(lagAb.chatHint(), translate('status.abortedText'), 'subsequent lagging list at idle@1200 never reverts stopped hint to desk.replyEmpty');
+
+  let lagFinDetail = { status: 'idle', updatedAtMs: 1000, lastAssistantText: 'Reply A' };
+  const lagFin = await wiring(t, {
+    sessions: [{ ...listed('lf', 'idle'), updatedAtMs: 1000 }],
+    session: async (id) => ({ ...listed(id, lagFinDetail.status), ...lagFinDetail }),
+  });
+  await lagFin.context.activitySource.selectSession('lf');
+  await lagFin.context.openWorkbench('chat');
+  await flush(); lagFin.show();
+  lagFinDetail = { status: 'running', updatedAtMs: 1200, lastAssistantText: 'Reply A' };
+  lagFin.setList(async () => ({ sessions: [{ ...listed('lf', 'running'), updatedAtMs: 1200 }] }));
+  lagFin.emit({ type: 'turn.started', sessionId: 'lf', turnId: 't-fin' });
+  lagFin.emit({ type: 'turn.finished', sessionId: 'lf', turnId: 't-fin', status: 'finished', text: 'Final B' });
+  await flush(); lagFin.show();
+  assert.equal(lagFin.chatText(), 'Final B', 'lagging running@1200 detail never erases Final B');
+  assert.equal(lagFin.progress.unread.length, 1, 'lagging running@1200 detail never drops unread or acknowledges prematurely');
+  await lagFin.context.activitySource.refresh();
+  await flush(); lagFin.show();
+  assert.equal(lagFin.chatText(), 'Final B', 'lagging running@1200 list also never erases Final B');
+  assert.equal(lagFin.progress.unread.length, 1, 'lagging running@1200 list also never bumps polledTurnGeneration or drops unread');
+  // Even after an agreeing status-only idle@1200 (still carrying stale Reply A) marks status 'matched' at 1200,
+  // a subsequent equal-timestamp running@1200 list STILL cannot undo completion or bump polledTurnGeneration!
+  lagFinDetail = { status: 'idle', updatedAtMs: 1200, lastAssistantText: 'Reply A' };
+  await lagFin.context.activitySource.selectSession('lf');
+  await flush(); lagFin.show();
+  assert.equal(lagFin.chatText(), 'Final B');
+  assert.equal(lagFin.progress.unread.length, 1);
+  lagFinDetail = { status: 'running', updatedAtMs: 1200, lastAssistantText: 'Reply A' };
+  await lagFin.context.activitySource.refresh();
+  await flush(); lagFin.show();
+  assert.equal(lagFin.chatText(), 'Final B', 'equal-ts running@1200 after matched idle@1200 is still held');
+  assert.equal(lagFin.progress.unread.length, 1);
+  assert.deepEqual(await lagFin.viewed(), []);
+  lagFinDetail = { status: 'idle', updatedAtMs: 1250, lastAssistantText: 'Final B' };
+  lagFin.setList(async () => ({ sessions: [{ ...listed('lf', 'idle'), updatedAtMs: 1250 }] }));
+  await lagFin.context.activitySource.refresh();
+  await flush(); lagFin.show();
+  assert.equal(lagFin.chatText(), 'Final B');
+  assert.equal(lagFin.progress.unread.length, 0);
+  assert.deepEqual(await lagFin.viewed(), [{ action: 'view', sessionId: 'lf', turnId: 't-fin' }]);
+
+  // 7. Schedule C: once observed turn A is confirmed at idle@1200, an agreeing list at idle@1200
+  // never prevents a strictly newer detail error@1500 ('Boom B', historical 'Reply A') from superseding A!
+  let schedCDetail = { status: 'idle', updatedAtMs: 1000, lastAssistantText: 'Old' };
+  const schedC = await wiring(t, {
+    sessions: [{ ...listed('sc', 'idle'), updatedAtMs: 1000 }],
+    session: async (id) => ({ ...listed(id, schedCDetail.status), ...schedCDetail }),
+  });
+  await schedC.context.activitySource.selectSession('sc');
+  await schedC.context.openWorkbench('chat');
+  await flush(); schedC.show();
+  schedCDetail = { status: 'idle', updatedAtMs: 1200, lastAssistantText: 'Reply A' };
+  schedC.setList(async () => ({ sessions: [{ ...listed('sc', 'idle'), updatedAtMs: 1200 }] }));
+  schedC.emit({ type: 'turn.started', sessionId: 'sc', turnId: 't-A' });
+  schedC.emit({ type: 'turn.finished', sessionId: 'sc', turnId: 't-A', status: 'finished', text: 'Reply A' });
+  await schedC.context.activitySource.refresh();
+  await flush(); schedC.show();
+  assert.equal(schedC.chatText(), 'Reply A');
+  assert.equal(schedC.progress.unread.length, 0);
+  // Agreeing list at 1200 arrives, then turn B fails on Host at 1500 while list still lags at 1200:
+  await schedC.context.activitySource.refresh();
+  await flush();
+  schedCDetail = { status: 'error', updatedAtMs: 1500, error: { message: 'Boom B' }, lastAssistantText: 'Reply A' };
+  await schedC.context.activitySource.selectSession('sc');
+  await flush(); schedC.show();
+  assert.equal(schedC.chatText(), '', 'strictly newer detail error@1500 supersedes confirmed turn A@1200 and hides Reply A');
+  assert.equal(schedC.chatHint(), 'Boom B');
+  schedC.api.openTaskPreview('sc');
+  await flush(); schedC.show();
+  assert.equal(schedC.status(), 'error');
+  assert.equal(schedC.text(), 'Boom B');
+
+  // 6. Stale previous-turn error@1000 returned during running turn B must never suppress live 'Streaming B'
+  let streamErrDetail = { status: 'error', updatedAtMs: 1000, error: { message: 'Boom A' }, lastAssistantText: 'Reply A' };
+  const streamOverErr = await wiring(t, {
+    sessions: [{ ...listed('se', 'error'), updatedAtMs: 1000 }],
+    session: async (id) => ({ ...listed(id, streamErrDetail.status), ...streamErrDetail }),
+  });
+  await streamOverErr.context.activitySource.selectSession('se');
+  await streamOverErr.context.openWorkbench('chat');
+  await flush(); streamOverErr.show();
+  assert.equal(streamOverErr.chatHint(), 'Boom A');
+  streamOverErr.emit({ type: 'turn.started', sessionId: 'se', turnId: 't-live-b' });
+  streamOverErr.progress.receive({ type: 'turn.started', sessionId: 'se', turnId: 't-live-b' });
+  streamOverErr.progress.receive({ type: 'text.delta', sessionId: 'se', turnId: 't-live-b', text: 'Streaming B' });
+  await flush(); streamOverErr.show();
+  assert.equal(streamOverErr.chatText(), 'Streaming B', 'live stream B wins over stale turn A error@1000');
+
+  // 8. Pass-4/5 Critical #1 + Important #4:
+  // turn.started(B) -> poll confirms running@1100 -> poll sees idle@1200 -> equal-ts running@1200 (held!) ->
+  // first legitimate turn.finished(B, finished, 'Final B') accepted once with matched guard ->
+  // subsequent Host transitions running@1500 -> error@1600 ('Boom C') succeed without blocking!
+  let pollFirstDetail = { status: 'idle', updatedAtMs: 1000, lastAssistantText: 'Reply A' };
+  let pollFirstList = { status: 'idle', updatedAtMs: 1000 };
+  const pollFirst = await wiring(t, {
+    sessions: [listed('other'), { ...listed('pf', 'idle'), updatedAtMs: 1000 }],
+    session: async (id) => id === 'pf' ? { ...listed(id, pollFirstDetail.status), ...pollFirstDetail } : listed(id),
+  });
+  pollFirst.setList(async () => ({
+    sessions: [listed('other', 'idle'), { ...listed('pf', pollFirstList.status), updatedAtMs: pollFirstList.updatedAtMs }],
+  }));
+  await pollFirst.context.activitySource.refresh();
+  await flush();
+  pollFirst.emit({ type: 'turn.started', sessionId: 'pf', turnId: 't-B' });
+  pollFirstList = { status: 'running', updatedAtMs: 1100 };
+  pollFirstDetail = { status: 'running', updatedAtMs: 1100, lastAssistantText: 'Reply A' };
+  await pollFirst.context.activitySource.refresh();
+  await flush();
+  pollFirstList = { status: 'idle', updatedAtMs: 1200 };
+  pollFirstDetail = { status: 'idle', updatedAtMs: 1200, lastAssistantText: 'Final B' };
+  await pollFirst.context.activitySource.refresh();
+  await flush();
+  // Equal-timestamp running@1200 before turn.finished(B) arrives MUST NOT retire t-B or bump polledTurnGeneration!
+  pollFirstList = { status: 'running', updatedAtMs: 1200 };
+  await pollFirst.context.activitySource.refresh();
+  await flush();
+  assert.equal(pollFirst.app.sessions.find((s) => s.sessionId === 'pf')?.status, 'idle');
+  assert.equal(pollFirst.app.sessions.find((s) => s.sessionId === 'pf')?.polledTurnGeneration, 0);
+  // First legitimate finish arrives:
+  pollFirstList = { status: 'idle', updatedAtMs: 1200 };
+  pollFirst.emit({ type: 'turn.finished', sessionId: 'pf', turnId: 't-B', status: 'finished', text: 'Final B' });
+  await flush();
+  assert.equal(pollFirst.app.sessions.find((s) => s.sessionId === 'pf')?.liveCompleted, true,
+    'first legitimate turn.finished after polled completion sets liveCompleted');
+  assert.equal(pollFirst.progress.unread.length, 1, 'unread completion persisted and counted once');
+  assert.equal(pollFirst.progress.unread[0].text, 'Final B');
+  // Duplicate replay of the same finish is suppressed:
+  pollFirst.emit({ type: 'turn.finished', sessionId: 'pf', turnId: 't-B', status: 'finished', text: 'Final B' });
+  await flush();
+  assert.equal(pollFirst.progress.unread.length, 1);
+  // Now subsequent unobserved Host transitions running@1500 -> error@1600 ('Boom C') MUST succeed and drop unread!
+  pollFirstList = { status: 'running', updatedAtMs: 1500 };
+  pollFirstDetail = { status: 'running', updatedAtMs: 1500, lastAssistantText: 'Final B' };
+  await pollFirst.context.activitySource.refresh();
+  await flush();
+  assert.equal(pollFirst.app.sessions.find((s) => s.sessionId === 'pf')?.status, 'running');
+  assert.equal(pollFirst.progress.unread.length, 0);
+  pollFirstList = { status: 'error', updatedAtMs: 1600 };
+  pollFirstDetail = { status: 'error', updatedAtMs: 1600, error: { message: 'Boom C' }, lastAssistantText: 'Final B' };
+  await pollFirst.context.activitySource.refresh();
+  await pollFirst.context.activitySource.selectSession('pf');
+  await pollFirst.context.openWorkbench('chat');
+  await flush(); pollFirst.show();
+  assert.equal(pollFirst.app.sessions.find((s) => s.sessionId === 'pf')?.status, 'error');
+  assert.equal(pollFirst.chatText(), '');
+  assert.equal(pollFirst.chatHint(), 'Boom C');
+
+  // 9. Pass-4 Critical #2: confirmed & acknowledged idle@1200 ('Reply B') followed by a rejected
+  // equal-timestamp error@1200 ('Reply A') detail MUST retain 'Reply B' on both Compact Chat & Task Detail!
+  let rejPayDetail = { status: 'idle', updatedAtMs: 1000, lastAssistantText: 'Reply A' };
+  const rejPay = await wiring(t, {
+    sessions: [{ ...listed('rp', 'idle'), updatedAtMs: 1000 }],
+    session: async (id) => ({ ...listed(id, rejPayDetail.status), ...rejPayDetail }),
+  });
+  await rejPay.context.activitySource.selectSession('rp');
+  await rejPay.context.openWorkbench('chat');
+  await flush(); rejPay.show();
+  rejPayDetail = { status: 'idle', updatedAtMs: 1200, lastAssistantText: 'Reply B' };
+  rejPay.setList(async () => ({ sessions: [{ ...listed('rp', 'idle'), updatedAtMs: 1200 }] }));
+  rejPay.emit({ type: 'turn.started', sessionId: 'rp', turnId: 't-rp-b' });
+  rejPay.emit({ type: 'turn.finished', sessionId: 'rp', turnId: 't-rp-b', status: 'finished', text: 'Reply B' });
+  await rejPay.context.activitySource.refresh();
+  await flush(); rejPay.show();
+  assert.equal(rejPay.chatText(), 'Reply B');
+  assert.equal(rejPay.progress.unread.length, 0);
+  // Now background refresh sees agreeing list idle@1200, but detail returns contradictory error@1200 with stale 'Reply A'
+  rejPayDetail = { status: 'error', updatedAtMs: 1200, error: { message: 'Stale err' }, lastAssistantText: 'Reply A' };
+  await rejPay.context.activitySource.refresh();
+  await flush(); rejPay.show();
+  assert.equal(rejPay.chatText(), 'Reply B', 'rejected equal-ts error detail must not overwrite confirmed Reply B in Compact Chat');
+  rejPay.api.openTaskPreview('rp');
+  await flush(); rejPay.show();
+  assert.equal(rejPay.text(), 'Reply B', 'rejected equal-ts error detail must not overwrite confirmed Reply B in Compact Task Detail');
+
+  // 10. Pass-4/5 Important #3 & Critical #3: rejected stale reads NEVER acknowledge obsolete cached Reply A
+  // across ALL three routes: (a) off-list card, (b) already-listed card, and (c) off-list card promoted into list!
+  // Route (a): off-list card
+  let offRejPhase = 'verify-1500';
+  const offRej = await wiring(t, {
+    sessions: [listed('top')],
+    records: [record('off-rej', 'turn-A', 'Reply A')],
+    session: async (id) => {
+      if (id !== 'off-rej') return listed(id);
+      if (offRejPhase === 'verify-1500') return { ...listed('off-rej', 'idle'), updatedAtMs: 1500, lastAssistantText: 'Reply B' };
+      if (offRejPhase === 'stale-1000') return { ...listed('off-rej', 'idle'), updatedAtMs: 1000, lastAssistantText: 'Reply A' };
+      return { ...listed('off-rej', 'idle'), updatedAtMs: 1500, lastAssistantText: 'Reply B' };
+    },
+  });
+  assert.equal(offRej.progress.unread.length, 1);
+  offRejPhase = 'stale-1000';
+  offRej.api.openTaskPreview('off-rej');
+  await flush(); offRej.show();
+  assert.deepEqual(await offRej.viewed(), [], 'Route (a) off-list: rejected stale read at 1000 must not acknowledge Reply A');
+  // Route (c): promote that rejected off-list card into the top-50 list while its selected detail read is STILL unresolved,
+  // and even if that selected detail read ALSO returns stale 1000!
+  const promoGet = deferred();
+  let usePromoDeferred = true;
+  offRejPhase = 'stale-1000';
+  const origOffRejSession = offRej.context.agent.session;
+  offRej.context.agent.session = (id) => {
+    if (id === 'off-rej' && usePromoDeferred) return promoGet.promise;
+    return origOffRejSession(id);
+  };
+  offRej.setList(async () => ({ sessions: [listed('top'), { ...listed('off-rej', 'idle'), updatedAtMs: 1500 }] }));
+  await offRej.context.activitySource.refresh();
+  await flush();
+  assert.deepEqual(await offRej.viewed(), [], 'Route (c) promoted with pending get: synchronous promotion must not acknowledge Reply A');
+  promoGet.resolve({ ...listed('off-rej', 'idle'), updatedAtMs: 1000, lastAssistantText: 'Reply A' });
+  await flush(); offRej.show();
+  assert.deepEqual(await offRej.viewed(), [], 'Route (c) promoted with rejected stale get@1000: must still not acknowledge Reply A');
+  usePromoDeferred = false;
+  offRejPhase = 'fresh-1500';
+  await offRej.context.activitySource.refresh();
+  await flush(); offRej.show();
+  assert.equal(offRej.text(), 'Reply B');
+
+  // Route (b): already-listed legacy completion (`afterHostUpdatedAtMs` absent) + rejected stale detail@1000
+  let listedRejMode = 'stale-1000';
+  const listedRej = await wiring(t, {
+    sessions: [listed('other', 'idle'), { ...listed('l-rej', 'idle'), updatedAtMs: 1500 }],
+    records: [record('l-rej', 'turn-A', 'Reply A')],
+    session: async (id) => {
+      if (id !== 'l-rej') return { ...listed(id, 'idle'), updatedAtMs: 1500, lastAssistantText: 'Other' };
+      if (listedRejMode === 'stale-1000') return { ...listed('l-rej', 'idle'), updatedAtMs: 1000, lastAssistantText: 'Reply A' };
+      return { ...listed('l-rej', 'idle'), updatedAtMs: 1500, lastAssistantText: 'Reply B' };
+    },
+  });
+  assert.equal(listedRej.progress.unread.length, 1);
+  listedRej.api.openTaskPreview('l-rej');
+  await flush(); listedRej.show();
+  assert.deepEqual(await listedRej.viewed(), [], 'Route (b) listed: rejected stale detail@1000 must not acknowledge Reply A');
+  listedRejMode = 'fresh-1500';
+  await listedRej.context.activitySource.refresh();
+  await flush(); listedRej.show();
+  assert.equal(listedRej.text(), 'Reply B');
+
+  // 11. Pass-5 Critical #2: immutable detail provenance — selected session displays Reply A at idle@1000,
+  // then an orphan textless turn.finished(B) arrives and immediate detail read returns contradictory running@1100 (rejected):
+  // MUST NOT relabel Reply A as turn B, display Reply A for B, or acknowledge B!
+  let orphanProvDetail = { status: 'idle', updatedAtMs: 1000, lastAssistantText: 'Reply A' };
+  const orphanProv = await wiring(t, {
+    sessions: [{ ...listed('op', 'idle'), updatedAtMs: 1000 }],
+    session: async (id) => ({ ...listed(id, orphanProvDetail.status), ...orphanProvDetail }),
+  });
+  await orphanProv.context.activitySource.selectSession('op');
+  await orphanProv.context.openWorkbench('chat');
+  await flush(); orphanProv.show();
+  assert.equal(orphanProv.chatText(), 'Reply A');
+  orphanProvDetail = { status: 'running', updatedAtMs: 1100, lastAssistantText: 'Reply A' };
+  orphanProv.emit({ type: 'turn.finished', sessionId: 'op', turnId: 'turn-B', status: 'finished' });
+  await flush(); orphanProv.show();
+  assert.equal(orphanProv.chatText(), '', 'orphan turn.finished(B) + rejected running@1100 read must never display stale Reply A');
+  assert.deepEqual(await orphanProv.viewed(), [], 'orphan turn.finished(B) must not be acknowledged by rejected read');
+  orphanProvDetail = { status: 'idle', updatedAtMs: 1200, lastAssistantText: 'Reply B' };
+  orphanProv.setList(async () => ({ sessions: [{ ...listed('op', 'idle'), updatedAtMs: 1200 }] }));
+  await orphanProv.context.activitySource.refresh();
+  await flush(); orphanProv.show();
+  assert.equal(orphanProv.chatText(), 'Reply B');
+  assert.deepEqual(await orphanProv.viewed(), [{ action: 'view', sessionId: 'op', turnId: 'turn-B' }]);
+
+  // 12. readCard thrown SESSION_NOT_FOUND preserves dispatch callSeq (an older in-flight missing error
+  // resolving after a newer alive poll must NOT bypass lastAliveRpcSeq and purge the session!)
+  // Case 12a: ticket-based cancellation when newer poll succeeds at 1500
+  let interceptCard = false;
+  const slowThrow = deferred();
+  const oldMissRace = await wiring(t, {
+    sessions: [listed('top')],
+    records: [{ ...record('om', 'turn-A', 'Cached B'), afterHostUpdatedAtMs: 2000 }],
+    session: async (id) => {
+      if (id !== 'om') return listed(id);
+      if (interceptCard) return slowThrow.promise;
+      return { ...listed('om', 'idle'), updatedAtMs: 1500, lastAssistantText: 'Old A' };
+    },
+  });
+  assert.equal(oldMissRace.progress.unread.length, 1);
+  interceptCard = true;
+  oldMissRace.api.openTaskPreview('om');
+  await flush();
+  interceptCard = false;
+  oldMissRace.context.activitySource.revalidateOffList();
+  await flush();
+  slowThrow.reject({ code: 'SESSION_NOT_FOUND' });
+  await flush();
+  assert.equal(oldMissRace.progress.unread.length, 1, 'older thrown SESSION_NOT_FOUND must not purge session (ticket cancel)');
+  assert.deepEqual(await oldMissRace.viewed(), []);
+
+  // Case 12b: dispatch callSeq watermark check directly inside applyMissingRow (newer poll returns older timestamp 1400 < verified 1500,
+  // advancing lastAliveRpcSeq WITHOUT advancing cardTicket, so the delayed SESSION_NOT_FOUND reaches applyMissingRow and MUST be rejected by callSeq < lastAliveRpcSeq!)
+  let mode12b = 'verify-1500';
+  const slowThrow12b = deferred();
+  const oldMissWatermark = await wiring(t, {
+    sessions: [listed('top')],
+    records: [{ ...record('om2', 'turn-A', 'Cached B'), afterHostUpdatedAtMs: 2000 }],
+    session: async (id) => {
+      if (id !== 'om2') return listed(id);
+      if (mode12b === 'slow-throw') return slowThrow12b.promise;
+      if (mode12b === 'lag-1400') return { ...listed('om2', 'idle'), updatedAtMs: 1400, lastAssistantText: 'Old A' };
+      return { ...listed('om2', 'idle'), updatedAtMs: 1500, lastAssistantText: 'Old A' };
+    },
+  });
+  assert.equal(oldMissWatermark.progress.unread.length, 1);
+  mode12b = 'slow-throw';
+  oldMissWatermark.api.openTaskPreview('om2');
+  await flush();
+  // Newer poll returns 1400 (< minHostUpdatedAtMs 1500): evaluateRpcResult advances lastAliveRpcSeq and returns ignore_older_rpc, leaving cardTicket untouched!
+  mode12b = 'lag-1400';
+  oldMissWatermark.context.activitySource.revalidateOffList();
+  await flush();
+  // Now the older openCard read rejects with SESSION_NOT_FOUND and enters applyMissingRow with its original dispatch callSeq:
+  slowThrow12b.reject({ code: 'SESSION_NOT_FOUND' });
+  await flush();
+  assert.equal(oldMissWatermark.progress.unread.length, 1, 'older thrown SESSION_NOT_FOUND reaching applyMissingRow must be fenced by dispatch callSeq < lastAliveRpcSeq');
+  assert.deepEqual(await oldMissWatermark.viewed(), []);
 });

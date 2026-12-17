@@ -137,6 +137,7 @@ const app = {
   selectedSessionId: null,
   detail: null,
   detailLoading: false,
+  detailRejected: false,
   detailError: null,
   detailErrorSessionId: null,
   restoringPosition: false,
@@ -396,7 +397,8 @@ async function initActivitySource() {
         availability: snapshot.availability, sessionsError: snapshot.error,
         rawSessions: snapshot.sessions, originSession: snapshot.originSession, aggregate: snapshot.aggregate,
         selectedSessionId: snapshot.selectedSessionId, detail: snapshot.detail,
-        detailLoading: snapshot.detailLoading, detailError: snapshot.detailError, detailErrorSessionId: snapshot.detailErrorSessionId,
+        detailLoading: snapshot.detailLoading, detailRejected: Boolean(snapshot.detailRejected),
+        detailError: snapshot.detailError, detailErrorSessionId: snapshot.detailErrorSessionId,
       });
       if (snapshot.availability !== 'ready') {
         if (snapshot.availability === 'not_permitted') notificationTask = null;
@@ -2336,7 +2338,9 @@ function renderDetail() {
     : app.availability !== 'ready' ? availabilityText()
       : app.detailLoading ? (detail ? t('tasks.replyUpdating') : t('tasks.replyLoading')) : !detail ? t('tasks.selectHint')
         : needsAnswer ? (canOpenSession ? t('tasks.answerNextOpen') : t('tasks.answerNextChat'))
-          : detail.lastAssistantText ? t('tasks.replyNote', { next: canOpenSession ? t('tasks.replyNextOpen') : t('tasks.replyNextChat') }) : t('tasks.replyEmpty');
+          : detail.lastAssistantText ? t('tasks.replyNote', { next: canOpenSession ? t('tasks.replyNextOpen') : t('tasks.replyNextChat') })
+            : status === 'aborted' ? t('status.abortedText')
+              : status === 'error' ? (detail.error || t('status.errorText')) : t('tasks.replyEmpty');
 }
 
 function renderDetailOpen(needsAnswer) {
@@ -2355,13 +2359,23 @@ function markPanelDetailRead(session, detail) {
   const nav = panelNavigation?.getState();
   // Only a detail on screen is read: the tasks tab, and on a narrow panel its opened detail page.
   if (app.mode === 'window' || document.hidden || app.availability !== 'ready' || nav?.tab !== 'tasks' ||
-      narrowPanel.matches && !nav.taskDetail || app.detailLoading || app.detailError) return;
+      narrowPanel.matches && !nav.taskDetail || app.detailLoading || app.detailRejected || app.detailError) return;
+  const detailTs = detail?.hostUpdatedAtMs ?? detail?.updatedAtMs;
+  const minDetailTs = Math.max(session?.minHostUpdatedAtMs ?? 0, session?.hostUpdatedAtMs ?? 0, detail?.minHostUpdatedAtMs ?? 0);
+  const earlierDetail = typeof session?.activityRevision === 'number' && typeof detail?.activityRevision === 'number'
+    && detail.activityRevision < session.activityRevision;
+  const mismatchedTurn = Boolean(session?.observedTurnId && detail?.observedTurnId && detail.observedTurnId !== session.observedTurnId);
+  if (earlierDetail || mismatchedTurn || !Number.isFinite(detailTs) || detailTs < minDetailTs) return;
   const rawUnread = liveProgress?.unread.find((row) => row.sessionId === session.sessionId);
-  const unreadRow = activeUnreadCompletion(rawUnread, session, detail);
+  const panelSettled = liveProgress?.settled?.(session.sessionId);
+  const unconfirmedPanelSettled = panelSettled?.confirmedEmptyHost ? null : panelSettled;
+  const authoritativeUnread = rawUnread && unconfirmedPanelSettled?.turnId === rawUnread.turnId ? unconfirmedPanelSettled : rawUnread;
+  const unreadRow = activeUnreadCompletion(authoritativeUnread, session, detail);
   const target = hostConfirmsCompletion(unreadRow, detail) ? unreadRow
-    : hostSupersedesCompletion(rawUnread, session, detail) ? rawUnread : null;
+    : !unconfirmedPanelSettled && hostSupersedesCompletion(rawUnread, session, detail) ? rawUnread : null;
   if (!target) return;
   reminders.dismiss(session.sessionId);
+  liveProgress?.confirmSettled?.(session.sessionId, target.turnId, { hostHasText: Boolean(detail?.lastAssistantText) });
   liveProgress?.viewed(session.sessionId, target.turnId);
 }
 
@@ -2370,6 +2384,7 @@ function initWorkbench() {
   // Persisted completions outside the latest 50 chats stay visible while the Host grants the read;
   // a newer turn of the same chat, a muted chat or any unverified connection hides them like the bell list.
   liveProgress = createLiveProgress({ button: els.quickBell,
+    isPinnedSession: (id) => id === app.selectedSessionId || id === notificationTask?.sessionId,
     onRestored: () => { if (app.availability === 'ready') void activitySource?.refresh(); },
     isVisibleSession: (id, row) => app.availability === 'ready' && !reminders.getState().mutedIds.includes(id) && (id.startsWith('pet:') || !activitySource || activitySource.isVerifiedSession(id)) && Boolean(activeUnreadCompletion(row ?? { sessionId: id }, app.sessions.find((s) => s.sessionId === id) ?? activitySource?.verifiedSession(id))),
     onChange: () => {
@@ -2414,14 +2429,25 @@ function renderCompactView() {
   const unread = liveProgress?.unread ?? [];
   const { recent, allSessions } = mergeCompactTaskLists({ sessions: app.sessions, unread, reminderItems: notice.items, previews });
   const task = workbenchView?.view === 'detail' ? notificationTask : null;
-  const detailState = task ? taskPreviewState(task, unread.find((row) => row.sessionId === task.sessionId)) : null;
+  const rawTaskUnread = task ? unread.find((row) => row.sessionId === task.sessionId) : null;
+  const taskSettled = task ? liveProgress?.settled?.(task.sessionId) : null;
+  const taskCompletion = rawTaskUnread && taskSettled?.turnId === rawTaskUnread.turnId
+    ? taskSettled
+    : (!rawTaskUnread && taskSettled?.confirmedEmptyHost ? taskSettled : rawTaskUnread);
+  const detailState = task ? taskPreviewState(task, taskCompletion) : null;
   const ready = app.availability === 'ready';
   const catalog = deriveSessionProjects(ready ? app.sessions : [], { fallbackDefault: ready });
   const chatSessions = app.sessions.map((row) => ({ ...row, projectId: catalog.bySession.get(row.sessionId) }));
-  // Compact Chat is a live conversation viewer, not an unread notification card: always show the
-  // active live stream or latest committed Host reply, never an older persisted unread preview.
+  // Compact Chat bridges only the untruncated current-epoch `settled` completion (independent of
+  // bell muting or 6000-char persistence); pre-restart `/api/completions` records never enter `settled`.
+  if (selected && selected.status !== 'idle') liveProgress?.retireSettled?.(selected.sessionId);
+  const liveSettled = app.selectedSessionId ? liveProgress?.settled?.(app.selectedSessionId) : null;
+  const selectedReadError = app.detailErrorSessionId === app.selectedSessionId ? app.detailError : null;
+  const selectedCompletion = liveSettled && !(liveSettled.confirmedEmptyHost && selectedReadError) && (selected?.observedTurnId
+    ? liveSettled.turnId === selected.observedTurnId
+    : Boolean(selected?.liveCompleted)) ? liveSettled : null;
   const selectedState = app.selectedSessionId
-    ? taskPreviewState({ sessionId: app.selectedSessionId, row: selected }, null, { useCardFallback: false })
+    ? taskPreviewState({ sessionId: app.selectedSessionId, row: selected }, selectedCompletion, { useCardFallback: false })
     : { availability: app.availability, selectedSessionId: null, session: null, detail: null, detailLoading: app.detailLoading, detailError: app.detailError };
   workbenchView?.update({ reminders: { ...notice, items: recent }, allSessions,
     chatSessions, projects: catalog.projects,
@@ -2433,38 +2459,63 @@ function renderCompactView() {
     const card = activitySource?.card(task.sessionId);
     const hostDetail = app.detail?.sessionId === task.sessionId ? app.detail : card?.detail ?? null;
     const authoritative = app.sessions.find((row) => row.sessionId === task.sessionId) ?? activitySource?.verifiedSession(task.sessionId);
-    const currentCompletion = unread.find((row) => row.sessionId === task.sessionId);
-    const saved = activeUnreadCompletion(currentCompletion, authoritative, hostDetail)
-      ?? (hostSupersedesCompletion(currentCompletion, authoritative, hostDetail) ? currentCompletion : null);
+    const unconfirmedTaskCompletion = taskCompletion?.confirmedEmptyHost ? null : taskCompletion;
+    const saved = activeUnreadCompletion(unconfirmedTaskCompletion, authoritative, hostDetail)
+      ?? (!taskSettled && hostSupersedesCompletion(rawTaskUnread, authoritative, hostDetail) ? rawTaskUnread : null);
     const turn = saved?.turnId || detailState.session?.observedTurnId || detailState.session?.updatedAtMs;
     if (task.readTurn !== turn) {
       task.readTurn = turn;
       if (detailState.reminderCompleted) reminders.dismiss(task.sessionId);
-      if (saved) liveProgress?.viewed(task.sessionId, saved.turnId);
+      if (saved) {
+        liveProgress?.confirmSettled?.(task.sessionId, saved.turnId, { hostHasText: Boolean(hostDetail?.lastAssistantText) });
+        liveProgress?.viewed(task.sessionId, saved.turnId);
+      }
     }
-  } else if (!task && selected && app.detail?.sessionId === selected.sessionId && !app.detailLoading && !app.detailError &&
-      app.detail.updatedAtMs >= selected.updatedAtMs && workbenchView?.viewing(selected.sessionId)) {
+  } else if (!task && selected && app.detail?.sessionId === selected.sessionId && !app.detailLoading && !app.detailRejected && !app.detailError &&
+      !(typeof selected.activityRevision === 'number' && typeof app.detail.activityRevision === 'number' && app.detail.activityRevision < selected.activityRevision) &&
+      (!selected.observedTurnId || !app.detail.observedTurnId || app.detail.observedTurnId === selected.observedTurnId) &&
+      (app.detail.hostUpdatedAtMs ?? app.detail.updatedAtMs) >= Math.max(selected.minHostUpdatedAtMs ?? 0, selected.hostUpdatedAtMs ?? selected.updatedAtMs, app.detail.minHostUpdatedAtMs ?? 0) &&
+      (!selectedCompletion || selectedState.readable) && workbenchView?.viewing(selected.sessionId)) {
     if (selected.liveCompleted) reminders.dismiss(selected.sessionId);
-    // A persisted completion stays unread after a restart even though the live flag is gone.
+    // When a matching current-epoch `settledRow` exists (holding up to 200k untruncated text), require
+    // confirmation against it so a 6000-char inbox prefix match on an earlier turn cannot retire it.
     const rawUnread = unread.find((row) => row.sessionId === selected.sessionId);
     const unreadRow = activeUnreadCompletion(rawUnread, selected, app.detail);
-    const ackTarget = hostConfirmsCompletion(unreadRow, app.detail) ? unreadRow
-      : hostSupersedesCompletion(rawUnread, selected, app.detail) ? rawUnread : null;
-    if (ackTarget) liveProgress?.viewed(selected.sessionId, ackTarget.turnId);
+    const unconfirmedSettled = selectedCompletion?.confirmedEmptyHost ? null : activeUnreadCompletion(selectedCompletion, selected, app.detail);
+    const ackTarget = unconfirmedSettled
+      ? (hostConfirmsCompletion(unconfirmedSettled, app.detail) ? unconfirmedSettled : null)
+      : hostConfirmsCompletion(unreadRow, app.detail) ? unreadRow
+        : hostSupersedesCompletion(rawUnread, selected, app.detail) ? rawUnread : null;
+    if (ackTarget) {
+      liveProgress?.confirmSettled?.(selected.sessionId, ackTarget.turnId, { hostHasText: Boolean(app.detail?.lastAssistantText) });
+      liveProgress?.viewed(selected.sessionId, ackTarget.turnId);
+    }
   }
 }
 
 function taskPreviewState(task, completion, { useCardFallback = true } = {}) {
   if (useCardFallback && completion) activitySource?.noteCardFallback(task.sessionId, completion);
   const card = useCardFallback ? activitySource?.card(task.sessionId) : null;
-  let effectiveCompletion = completion ?? card?.fallback ?? null;
+  const isSelected = app.selectedSessionId === task.sessionId;
+  const rejected = Boolean(card?.rejected || isSelected && app.detailRejected);
+  const reading = Boolean(card?.reading || isSelected && app.detailLoading);
   // The source forgets a deleted session at its next snapshot; the open card keeps that answer.
   const error = card?.error || (app.detailErrorSessionId === task.sessionId ? app.detailError : task.error) || null;
+  let effectiveCompletion = completion ?? (error ? null : card?.fallback) ?? null;
+  if (effectiveCompletion?.confirmedEmptyHost && error) effectiveCompletion = null;
   const verifiedOffList = !app.sessions.some((row) => row.sessionId === task.sessionId)
     ? activitySource?.verifiedSession(task.sessionId) : null;
   const hostDetail = app.detail?.sessionId === task.sessionId ? app.detail : card?.detail ?? null;
   const authoritative = app.sessions.find((row) => row.sessionId === task.sessionId) ?? verifiedOffList;
-  if (useCardFallback && effectiveCompletion && hostSupersedesCompletion(effectiveCompletion, authoritative, hostDetail)) {
+  const detailTs = hostDetail?.hostUpdatedAtMs ?? hostDetail?.updatedAtMs;
+  const minDetailTs = Math.max(authoritative?.minHostUpdatedAtMs ?? 0, authoritative?.hostUpdatedAtMs ?? 0, hostDetail?.minHostUpdatedAtMs ?? 0);
+  const earlierDetail = typeof authoritative?.activityRevision === 'number' && typeof hostDetail?.activityRevision === 'number'
+    && hostDetail.activityRevision < authoritative.activityRevision;
+  const turnMatchesDetail = !authoritative?.observedTurnId || !hostDetail?.observedTurnId || hostDetail.observedTurnId === authoritative.observedTurnId;
+  const freshClearDetail = Boolean(hostDetail) && !reading && !rejected && !error && !earlierDetail && turnMatchesDetail
+    && Number.isFinite(detailTs) && detailTs >= minDetailTs ? hostDetail : null;
+  if (useCardFallback && card?.fallback && freshClearDetail && (hostSupersedesCompletion(card.fallback, authoritative, freshClearDetail) ||
+      (hostConfirmsCompletion(card.fallback, freshClearDetail) && Boolean(freshClearDetail?.lastAssistantText)))) {
     activitySource?.clearCardFallback?.(task.sessionId);
     // Keep `completion` on this render only if still unread so `renderCompactView` can mark it viewed once.
     if (!completion) effectiveCompletion = null;
@@ -2472,16 +2523,20 @@ function taskPreviewState(task, completion, { useCardFallback = true } = {}) {
   const sessions = verifiedOffList && (!card?.detail || card.detail.status === verifiedOffList.status)
     ? [...app.sessions, verifiedOffList] : app.sessions;
   const descriptor = { sessionId: task.sessionId, row: task.row, waiting: Boolean(task.waiting || card?.loading),
-    reading: Boolean(card?.reading), error: error === 'session_not_found' ? 'session_not_found' : (card?.error ?? task.error ?? null),
+    reading: Boolean(card?.reading), rejected,
+    error: error === 'session_not_found' ? 'session_not_found' : (card?.error ?? task.error ?? null),
     detail: card?.detail ?? null };
   return buildTaskPreviewState({ task: descriptor, completion: effectiveCompletion, sessions, availability: app.availability, sessionsError: app.sessionsError,
     selectedSessionId: app.selectedSessionId,
-    appDetail: app.detail, detailLoading: app.detailLoading, detailError: error, detailErrorSessionId: error ? task.sessionId : app.detailErrorSessionId,
+    appDetail: app.detail, detailLoading: app.detailLoading, detailRejected: app.detailRejected,
+    detailError: error, detailErrorSessionId: error ? task.sessionId : app.detailErrorSessionId,
     observedProgress: liveProgress?.progress(task.sessionId) });
 }
 
 function openTaskPreview(sessionId) {
-  const completion = liveProgress?.unread.find((row) => row.sessionId === sessionId);
+  const rawUnread = liveProgress?.unread.find((row) => row.sessionId === sessionId);
+  const openSettled = liveProgress?.settled?.(sessionId);
+  const completion = rawUnread && openSettled?.turnId === rawUnread.turnId ? openSettled : rawUnread;
   const row = app.sessions.find((item) => item.sessionId === sessionId);
   if (!row && !completion) return;
   bellView = '';
@@ -2504,6 +2559,7 @@ const failureOf = (error) => String(errCode(error)).toLowerCase();
 // A session the Host no longer has leaves the bell: its unread completion is read and its reminder dismissed.
 function forgetMissingSession(sessionId) {
   reminders.dismiss(sessionId);
+  liveProgress?.retireSettled?.(sessionId);
   liveProgress?.viewed(sessionId);
   if (notificationTask?.sessionId === sessionId && app.workbenchOpen) renderCompactView();
 }
@@ -2520,10 +2576,14 @@ function openProjectInHost(projectId) {
 
 function recordSettledTurn(event) {
   liveProgress?.receive(event);
-  if (event.status !== 'finished') return;
+  if (event.status !== 'finished') {
+    liveProgress?.retireSettled?.(event.sessionId, event.turnId);
+    return;
+  }
   const row = app.sessions.find((item) => item.sessionId === event.sessionId);
-  liveProgress?.complete({ sessionId: event.sessionId, turnId: event.turnId || row?.observedTurnId || `observed-${++completionSequence}`,
-    title: event.title || row?.title, text: typeof event.text === 'string' ? event.text : '', updatedAtMs: Date.now(),
+  const nowMs = Date.now();
+  liveProgress?.complete({ sessionId: event.sessionId, turnId: event.turnId || `observed-${nowMs.toString(36)}-${++completionSequence}`,
+    title: event.title || row?.title, text: typeof event.text === 'string' ? event.text : '', updatedAtMs: nowMs,
     // Only a Host record newer than the one seen before this turn started can be its reply; a poll
     // may already have seen the finished turn before this event arrived.
     afterHostUpdatedAtMs: activitySource?.preTurnHostUpdatedAtMs(event.sessionId) ?? null,

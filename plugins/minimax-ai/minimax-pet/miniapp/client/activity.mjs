@@ -1,5 +1,12 @@
 // Public Page Agent adapter. No Host activity projection, private IPC or inferred asks/unread state.
 import { t } from './i18n.mjs';
+import {
+  acceptLifecycleEvent,
+  createSessionRecord,
+  evaluateDetailResponse,
+  evaluateRpcResult,
+} from './session-reducer.mjs';
+
 export const STATUS_ANIM = Object.freeze({ idle: 'idle', running: 'running', error: 'failed', aborted: 'idle', completed: 'review' });
 const RAW_STATUSES = new Set(['idle', 'running', 'error', 'aborted']);
 const PRIORITY = ['error', 'completed', 'running', 'aborted', 'idle'];
@@ -54,45 +61,75 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
   let timer = null;
   let desiredId = null;
   let rows = new Map();
-  const activity = new Map();
-  // The newest Host timestamp seen per session. It outlives a reconnect, which forgets every
-  // observed turn, so a completion can still tell a Host record of its own turn from an older one.
+  const records = new Map();
+  // Cross-reconnect causal memory: Host timestamps and turn clocks outlive observer reconnects
+  // so a pre-reconnect turn completion can still tell a newer Host record from a stale one.
   const knownHostUpdatedAtMs = new Map();
-  // The Host time seen before each session's current turn started, and a causal clock of finished
-  // turns, so a completion and a detail read can tell whether they predate a finish. Both outlive
-  // reconnects too.
-  const preTurnHostUpdatedAtMs = new Map();
+  const preTurnHostBySession = new Map();
   const settledClockBySession = new Map();
   const activityClockBySession = new Map();
+  const retiredTurnsBySession = new Map();
   let causalClock = 0;
-  const noteHostUpdatedAtMs = (id, updatedAtMs) => knownHostUpdatedAtMs.set(id, Math.max(knownHostUpdatedAtMs.get(id) ?? 0, updatedAtMs));
-  const removedAt = new Map();
-  const latestSuccessRpc = new Map();
   let rpcSequence = 0;
+  let currentListBatch = 0;
   let pendingRevalidate = false;
   let snapshotIds = new Set();
   let verifiedOutside = new Map();
   let cardOwnerGen = 0;
   let cardTicket = 0;
-  let cardState = { sessionId: null, ownerGen: 0, detail: null, fallback: null, loading: false, reading: false, error: null };
+  let cardState = { sessionId: null, ownerGen: 0, detail: null, fallback: null, loading: false, reading: false, rejected: false, error: null };
+
+  const noteHostUpdatedAtMs = (id, updatedAtMs) => {
+    if (Number.isFinite(updatedAtMs)) knownHostUpdatedAtMs.set(id, Math.max(knownHostUpdatedAtMs.get(id) ?? 0, updatedAtMs));
+  };
   const resetCard = () => {
     cardOwnerGen++;
     cardTicket++;
-    cardState = { sessionId: null, ownerGen: cardOwnerGen, detail: null, fallback: null, loading: false, reading: false, error: null };
+    cardState = { sessionId: null, ownerGen: cardOwnerGen, detail: null, fallback: null, loading: false, reading: false, rejected: false, error: null };
   };
-  let state = { availability: 'connecting', sessions: [], originSession: null, selectedSessionId: null, detail: null, detailLoading: false, detailError: null, detailErrorSessionId: null, error: null };
+  let state = { availability: 'connecting', sessions: [], originSession: null, selectedSessionId: null, detail: null, detailLoading: false, detailRejected: false, detailError: null, detailErrorSessionId: null, error: null };
   const releaseWaiters = new Set();
   const current = (epoch) => !disposed && generation === epoch;
-  const eventSequence = (id) => activity.get(id)?.eventSequence ?? 0;
+  const eventSequence = (id) => records.get(id)?.eventSeq ?? 0;
   const order = (a, b) => b.updatedAtMs - a.updatedAtMs || eventSequence(b.sessionId) - eventSequence(a.sessionId) || a.sessionId.localeCompare(b.sessionId);
 
-  function meta(id) {
-    if (!activity.has(id)) activity.set(id, { revision: 0, eventSequence: 0, turnId: null, outcome: null, retiredTurns: [], retainOutsideList: false, minHostUpdatedAtMs: knownHostUpdatedAtMs.get(id) ?? 0, polledTurnGeneration: 0 });
-    return activity.get(id);
+  function recordOf(id) {
+    if (!records.has(id)) {
+      const knownTs = knownHostUpdatedAtMs.get(id) ?? null;
+      const base = createSessionRecord(id, {
+        minHostUpdatedAtMs: knownTs ?? 0,
+        hostTs: knownTs,
+        retiredTurns: retiredTurnsBySession.get(id) ?? null,
+        settledClock: settledClockBySession.get(id) ?? 0,
+        activityClock: activityClockBySession.get(id) ?? 0,
+      });
+      records.set(id, base);
+    }
+    return records.get(id);
+  }
+  function saveRecord(id, rec) {
+    records.set(id, rec);
+    if (rec.activityClock > 0) activityClockBySession.set(id, rec.activityClock);
+    if (rec.settledClock > 0) settledClockBySession.set(id, rec.settledClock);
+    if (rec.retiredTurns.length > 0) {
+      retiredTurnsBySession.delete(id);
+      retiredTurnsBySession.set(id, rec.retiredTurns);
+      if (retiredTurnsBySession.size > 256) {
+        retiredTurnsBySession.delete(retiredTurnsBySession.keys().next().value);
+      }
+    }
+    return rec;
   }
   function withIdentity(row) {
-    const value = meta(row.sessionId);
-    return { ...row, observedTurnId: value.turnId, polledTurnGeneration: value.polledTurnGeneration, activityRevision: value.revision, minHostUpdatedAtMs: value.minHostUpdatedAtMs, animationKey: JSON.stringify([generation, row.sessionId, value.turnId, value.revision, displayStatus(row)]) };
+    const rec = recordOf(row.sessionId);
+    return {
+      ...row,
+      observedTurnId: rec.turnId,
+      polledTurnGeneration: rec.polledTurnGeneration,
+      activityRevision: rec.revision,
+      minHostUpdatedAtMs: rec.minHostUpdatedAtMs,
+      animationKey: JSON.stringify([generation, row.sessionId, rec.turnId, rec.revision, displayStatus(row)]),
+    };
   }
   function aggregate(sessions) {
     const counts = emptyCounts();
@@ -131,94 +168,168 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
     });
   }
   function clear(availability, error = null) {
-    rows.clear(); activity.clear(); removedAt.clear(); latestSuccessRpc.clear(); pendingRevalidate = false; snapshotIds.clear(); verifiedOutside.clear(); detailSequence++; resetCard();
-    emit({ availability, originSession: null, selectedSessionId: null, detail: null, detailLoading: false, detailError: null, detailErrorSessionId: null, error });
+    rows.clear(); records.clear(); retiredTurnsBySession.clear(); currentListBatch = 0; pendingRevalidate = false; snapshotIds.clear(); verifiedOutside.clear(); detailSequence++; resetCard();
+    emit({ availability, originSession: null, selectedSessionId: null, detail: null, detailLoading: false, detailRejected: false, detailError: null, detailErrorSessionId: null, error });
   }
   function fail(error, epoch) {
     if (!current(epoch)) return;
     advanceGeneration();
     cancelObserver();
-    if (isPermissionError(error)) { knownHostUpdatedAtMs.clear(); preTurnHostUpdatedAtMs.clear(); settledClockBySession.clear(); activityClockBySession.clear(); }
+    if (isPermissionError(error)) { knownHostUpdatedAtMs.clear(); preTurnHostBySession.clear(); settledClockBySession.clear(); activityClockBySession.clear(); }
     clear(isPermissionError(error) ? 'not_permitted' : 'unavailable', codeOf(error));
   }
-  function removeRow(id) { rows.delete(id); activity.delete(id); }
   const OFF_LIST_VERIFY_TTL_MS = 15_000;
   const OFF_LIST_VERIFY_SKIPS = 2;
   const isFreshVerified = (id) => {
     const entry = verifiedOutside.get(id);
     return Boolean(entry && entry.remainingSkips > 0 && (now() - entry.verifiedAtMs) < OFF_LIST_VERIFY_TTL_MS);
   };
-  function mergeSnapshot(row) {
-    const previous = rows.get(row.sessionId) ?? verifiedOutside.get(row.sessionId)?.row;
-    const liveCompleted = row.status === 'idle' && previous?.liveCompleted === true;
-    const value = meta(row.sessionId);
-    if (previous && (previous.status !== row.status || previous.liveCompleted !== liveCompleted)) value.revision++;
-    // Observing `running` in a snapshot proves a newer turn has started since any prior idle completion,
-    // without inventing a fake `observedTurnId` that `ask-observer` would forward to the Host.
-    if (row.status === 'running' && previous?.status !== 'running') {
-      value.polledTurnGeneration++;
-      activityClockBySession.set(row.sessionId, ++causalClock);
-      if (cardState.sessionId === row.sessionId) cardState = { ...cardState, fallback: null };
+  function applyAliveRow(row, { callSeq = 0, batch = currentListBatch, startEventSeq = eventSequence(row.sessionId), startCausalSeq = sequence } = {}) {
+    const previousRow = rows.get(row.sessionId) ?? verifiedOutside.get(row.sessionId)?.row ?? null;
+    const rec = recordOf(row.sessionId);
+    const out = evaluateRpcResult(rec, {
+      kind: 'alive',
+      callSeq,
+      batch,
+      startEventSeq,
+      startCausalSeq,
+      row,
+      previousRow,
+      nextSequence: () => ++sequence,
+      nextClock: () => ++causalClock,
+    });
+    saveRecord(row.sessionId, out.record);
+    if (out.decision === 'apply_alive') {
+      noteHostUpdatedAtMs(row.sessionId, row.updatedAtMs);
+      if (row.status === 'running' && previousRow?.status !== 'running' && cardState.sessionId === row.sessionId) {
+        cardState = { ...cardState, fallback: null };
+      }
     }
-    // A listed or directly read row carries the Host's own timestamp; later Host reads are never older.
-    value.minHostUpdatedAtMs = Math.max(value.minHostUpdatedAtMs, row.updatedAtMs);
-    noteHostUpdatedAtMs(row.sessionId, row.updatedAtMs);
-    return { ...row, liveCompleted, hostUpdatedAtMs: row.updatedAtMs };
+    return out;
+  }
+  function applyMissingRow(id, { callSeq = 0, startEventSeq = eventSequence(id), startCausalSeq = sequence } = {}) {
+    const rec = recordOf(id);
+    const out = evaluateRpcResult(rec, {
+      kind: 'missing',
+      callSeq,
+      startEventSeq,
+      startCausalSeq,
+      nextSequence: () => ++sequence,
+      nextClock: () => ++causalClock,
+    });
+    saveRecord(id, out.record);
+    return out;
+  }
+  function applyErrorRow(id, { callSeq = 0, startEventSeq = eventSequence(id), startCausalSeq = sequence } = {}) {
+    const rec = recordOf(id);
+    const out = evaluateRpcResult(rec, {
+      kind: 'error',
+      callSeq,
+      startEventSeq,
+      startCausalSeq,
+      nextSequence: () => ++sequence,
+      nextClock: () => ++causalClock,
+    });
+    saveRecord(id, out.record);
+    return out;
   }
   function attachDetailMeta(id, detail, row) {
-    const value = meta(id);
-    value.minHostUpdatedAtMs = Math.max(value.minHostUpdatedAtMs, detail.updatedAtMs);
-    noteHostUpdatedAtMs(id, detail.updatedAtMs);
-    return { ...detail, hostStatus: detail.status, hostUpdatedAtMs: detail.updatedAtMs,
-      minHostUpdatedAtMs: value.minHostUpdatedAtMs, observedTurnId: value.turnId, polledTurnGeneration: value.polledTurnGeneration, activityRevision: value.revision,
-      ...(row ? { title: row.title, status: row.status, updatedAtMs: row.updatedAtMs } : {}) };
+    const rec = recordOf(id);
+    return {
+      ...detail,
+      hostStatus: detail.status,
+      hostUpdatedAtMs: detail.updatedAtMs,
+      minHostUpdatedAtMs: rec.minHostUpdatedAtMs,
+      observedTurnId: rec.turnId,
+      polledTurnGeneration: rec.polledTurnGeneration,
+      activityRevision: rec.revision,
+      detailEventSeq: rec.eventSeq,
+      ...(row ? { title: row.title, status: row.status, updatedAtMs: row.updatedAtMs } : {}),
+    };
+  }
+  function isCurrentDetail(id, detail) {
+    const row = rows.get(id) ?? verifiedOutside.get(id)?.row ?? null;
+    if (!detail || !row || detail.sessionId !== id) return false;
+    const rec = recordOf(id);
+    return detail.detailEventSeq === rec.eventSeq
+      && detail.activityRevision === rec.revision
+      && detail.observedTurnId === rec.turnId
+      && detail.polledTurnGeneration === rec.polledTurnGeneration
+      && detail.hostStatus === row.status
+      && detail.hostUpdatedAtMs >= Math.max(rec.minHostUpdatedAtMs, rec.hostTs ?? 0, row.hostUpdatedAtMs ?? 0);
   }
   async function readCard(id, { showLoading = true } = {}, epoch = generation, ownerGen = cardState.ownerGen) {
     if (disposed || !current(epoch) || state.availability !== 'ready' || !idOf(id) || id.startsWith('pet:') || !allowSession(id)) return;
     if (cardState.sessionId !== id || cardState.ownerGen !== ownerGen) return;
     const ticket = ++cardTicket;
-    const requestClock = causalClock;
-    const previous = cardState.detail;
+    let startClock = causalClock;
+    let startEventSeq = eventSequence(id);
+    let startCausalSeq = sequence;
+    let startBatch = currentListBatch;
+    let callSeq = ++rpcSequence;
+    const previous = isCurrentDetail(id, cardState.detail) ? cardState.detail : null;
     cardState = { ...cardState, detail: previous, loading: Boolean(showLoading && !previous), reading: true, error: null };
     emit({});
     try {
-      let callSeq = ++rpcSequence;
       let raw = await agent.session(id);
       if (!current(epoch) || ticket !== cardTicket || cardState.sessionId !== id || cardState.ownerGen !== ownerGen) return;
-      if (requestClock < (settledClockBySession.get(id) ?? 0)) {
+      if (startClock < (settledClockBySession.get(id) ?? 0)) {
+        startClock = causalClock;
+        startEventSeq = eventSequence(id);
+        startCausalSeq = sequence;
+        startBatch = currentListBatch;
         callSeq = ++rpcSequence;
         raw = await agent.session(id);
         if (!current(epoch) || ticket !== cardTicket || cardState.sessionId !== id || cardState.ownerGen !== ownerGen) return;
       }
       if (!raw) {
-        cardTicket++;
-        removedAt.set(id, ++sequence);
-        verifiedOutside.delete(id);
-        cardState = { ...cardState, detail: null, fallback: null, loading: false, reading: false, error: 'session_not_found' };
-        onSessionMissing?.(id);
+        const miss = applyMissingRow(id, { callSeq, startEventSeq, startCausalSeq });
+        if (miss.decision === 'confirm_deleted') {
+          cardTicket++;
+          verifiedOutside.delete(id);
+          rows.delete(id);
+          cardState = { ...cardState, detail: null, fallback: null, loading: false, reading: false, rejected: false, error: 'session_not_found' };
+          onSessionMissing?.(id);
+        } else {
+          const retained = isCurrentDetail(id, cardState.detail) ? cardState.detail : null;
+          cardState = { ...cardState, detail: retained, loading: false, reading: false, rejected: true };
+        }
         emit({});
         return;
       }
       const row = normalizeSession(raw);
       const detail = normalizeSession(raw, { detail: true });
       if (row.sessionId !== id) throw invalid();
-      latestSuccessRpc.set(id, Math.max(latestSuccessRpc.get(id) ?? 0, callSeq));
-      const merged = mergeSnapshot(row);
-      if (!rows.has(id) && !snapshotIds.has(id)) verifiedOutside.set(id, { row: withIdentity(merged), verifiedAtMs: now(), remainingSkips: OFF_LIST_VERIFY_SKIPS });
-      cardState = { ...cardState, detail: attachDetailMeta(id, detail), loading: false, reading: false, error: null };
+      const applied = applyAliveRow(row, { callSeq, batch: startBatch, startEventSeq, startCausalSeq });
+      if (applied.decision !== 'apply_alive') {
+        const retained = isCurrentDetail(id, cardState.detail) ? cardState.detail : null;
+        cardState = { ...cardState, detail: retained, loading: false, reading: false, rejected: true };
+        emit({});
+        return;
+      }
+      if (!rows.has(id) && !snapshotIds.has(id)) {
+        verifiedOutside.set(id, { row: withIdentity(applied.mergedRow), verifiedAtMs: now(), remainingSkips: OFF_LIST_VERIFY_SKIPS });
+      }
+      cardState = { ...cardState, detail: attachDetailMeta(id, detail), loading: false, reading: false, rejected: false, error: null };
       emit({});
     } catch (error) {
       if (!current(epoch) || ticket !== cardTicket || cardState.sessionId !== id || cardState.ownerGen !== ownerGen) return;
       const code = codeOf(error);
       if (isPermissionError(error) || code === 'runtime_unavailable') { fail(error, epoch); return; }
       if (code === 'session_not_found') {
-        cardTicket++;
-        removedAt.set(id, ++sequence);
-        verifiedOutside.delete(id);
-        cardState = { ...cardState, detail: null, fallback: null, loading: false, reading: false, error: code };
-        onSessionMissing?.(id);
+        const miss = applyMissingRow(id, { callSeq, startEventSeq, startCausalSeq });
+        if (miss.decision === 'confirm_deleted') {
+          cardTicket++;
+          verifiedOutside.delete(id);
+          rows.delete(id);
+          cardState = { ...cardState, detail: null, fallback: null, loading: false, reading: false, rejected: false, error: code };
+          onSessionMissing?.(id);
+        } else {
+          const retained = isCurrentDetail(id, cardState.detail) ? cardState.detail : null;
+          cardState = { ...cardState, detail: retained, loading: false, reading: false, rejected: true };
+        }
       } else {
-        cardState = { ...cardState, detail: null, loading: false, reading: false, error: code };
+        cardState = { ...cardState, detail: null, loading: false, reading: false, rejected: false, error: code };
       }
       emit({});
     }
@@ -229,109 +340,131 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
     if (!id || !current(epoch) || !allowSession(id)) return;
     // A background refresh of the same visible task must not replace its long
     // reply with a short loading placeholder, which collapses native scrollTop.
-    // Selection changes and visibility/error paths still clear the old detail.
-    const previous = rows.has(id) && state.detail?.sessionId === id ? state.detail : null;
+    // Only an immutable payload accepted for the SAME current lifecycle state may be retained.
+    const previous = isCurrentDetail(id, state.detail) ? state.detail : null;
     emit({ detail: previous, detailLoading: true, detailError: null, detailErrorSessionId: null });
-    // The read is only as new as the activity seen when it started.
-    const { turnId: observedTurnId, revision: activityRevision } = meta(id);
+    const startRec = recordOf(id);
+    const { revision: startRevision, eventSeq: startEventSeq } = startRec;
+    const startCausalSeq = sequence;
+    const startClock = causalClock;
+    const startBatch = currentListBatch;
+    const callSeq = ++rpcSequence;
     try {
-      const requestClock = causalClock;
       const raw = await agent.session(id);
       if (!current(epoch) || ticket !== detailSequence || state.selectedSessionId !== id) return;
       if (!raw) throw Object.assign(new Error('session_not_found'), { code: 'session_not_found' });
+      const rawRow = normalizeSession(raw);
       const detail = normalizeSession(raw, { detail: true });
       if (detail.sessionId !== id) throw invalid();
-      const row = rows.get(id);
+      let row = rows.get(id);
       if (!row) return;
-      // Activity changed during the read: its answer may predate that change, so read again.
-      const value = meta(id);
-      // A finish arrived during the read, even across a reconnect: its answer may predate it.
-      if (value.revision !== activityRevision || requestClock < (settledClockBySession.get(id) ?? 0)) { void readDetail(epoch); return; }
-      value.minHostUpdatedAtMs = Math.max(value.minHostUpdatedAtMs, detail.updatedAtMs);
+      const check = evaluateDetailResponse(recordOf(id), {
+        callSeq,
+        batch: startBatch,
+        startEventSeq,
+        startCausalSeq,
+        startRevision,
+        startClock,
+        detailUpdatedAtMs: detail.updatedAtMs,
+        rawRow,
+        currentRow: row,
+        nextClock: () => ++causalClock,
+      });
+      if (check.decision === 'ignore_tombstoned') { emit({ detailLoading: false, detailRejected: true }); return; }
+      if (check.stale) { void readDetail(epoch); return; }
+      saveRecord(id, check.record);
+      if (check.decision !== 'apply_alive') {
+        const retained = isCurrentDetail(id, state.detail) ? state.detail : null;
+        emit({ detail: retained, detailLoading: false, detailRejected: true, detailError: null, detailErrorSessionId: null });
+        return;
+      }
       noteHostUpdatedAtMs(id, detail.updatedAtMs);
-      emit({ detail: { ...detail, hostStatus: detail.status, hostUpdatedAtMs: detail.updatedAtMs, minHostUpdatedAtMs: value.minHostUpdatedAtMs, observedTurnId, activityRevision,
-        title: row.title, status: row.status, updatedAtMs: row.updatedAtMs }, detailLoading: false, detailError: null, detailErrorSessionId: null });
+      row = check.mergedRow;
+      rows.set(id, row);
+      if (row.status === 'running' && cardState.sessionId === id) cardState = { ...cardState, fallback: null };
+      emit({
+        detail: attachDetailMeta(id, detail, row),
+        detailLoading: false,
+        detailRejected: false,
+        detailError: null,
+        detailErrorSessionId: null,
+      });
     } catch (error) {
       if (!current(epoch) || ticket !== detailSequence) return;
       if (codeOf(error) === 'session_not_found') {
-        if (cardState.sessionId === id) cardState = { ...cardState, detail: null, fallback: null, loading: false, reading: false, error: 'session_not_found' };
+        const miss = applyMissingRow(id, { callSeq, startEventSeq, startCausalSeq });
+        if (miss.decision !== 'confirm_deleted') { emit({ detailLoading: false, detailRejected: true }); return; }
+        if (cardState.sessionId === id) cardState = { ...cardState, detail: null, fallback: null, loading: false, reading: false, rejected: false, error: 'session_not_found' };
         onSessionMissing?.(id);
-        removeRow(id);
-        removedAt.set(id, ++sequence);
+        rows.delete(id);
+        verifiedOutside.delete(id);
         if (desiredId === id) desiredId = null;
-        emit({ selectedSessionId: null, detail: null, detailLoading: false, detailError: 'session_not_found', detailErrorSessionId: id, ...(state.originSession?.sessionId === id ? { originSession: null } : {}) });
+        emit({ selectedSessionId: null, detail: null, detailLoading: false, detailRejected: false, detailError: 'session_not_found', detailErrorSessionId: id, ...(state.originSession?.sessionId === id ? { originSession: null } : {}) });
       } else if (isPermissionError(error) || codeOf(error) === 'runtime_unavailable') fail(error, epoch);
-      else emit({ detail: null, detailLoading: false, detailError: codeOf(error), detailErrorSessionId: id });
+      else emit({ detail: null, detailLoading: false, detailRejected: false, detailError: codeOf(error), detailErrorSessionId: id });
     }
   }
   function onEvent(event, epoch) {
     if (!current(epoch) || !event || !idOf(event.sessionId)) return;
-    if (!['turn.started', 'turn.finished'].includes(event.type)) return; // Never retain message text from observer events.
-    if (event.type === 'turn.finished' && !['finished', 'error', 'aborted'].includes(event.status)) return;
-    const value = meta(event.sessionId);
-    const turnId = idOf(event.turnId);
-    const outcome = event.type === 'turn.started' ? 'running' : event.status;
-    if (turnId && value.retiredTurns.includes(turnId)) return;
-    if (turnId && value.turnId === turnId && value.outcome && value.outcome !== 'running') return;
-    // A delayed terminal event from another turn cannot finish the current running turn.
-    if (event.type === 'turn.finished' && turnId && value.turnId && value.turnId !== turnId && value.outcome === 'running') return;
-    if (value.turnId === turnId && value.outcome === outcome) return;
-    if (turnId !== value.turnId && value.turnId) {
-      value.retiredTurns.push(value.turnId);
-      if (value.retiredTurns.length > 8) value.retiredTurns.shift();
-    }
-    value.turnId = turnId;
-    value.outcome = outcome;
-    value.revision++;
-    value.eventSequence = ++sequence;
-    value.retainOutsideList = true;
-    removedAt.delete(event.sessionId);
-    const previous = rows.get(event.sessionId);
-    // Every Host record of a new turn is newer than the last Host timestamp seen before it.
-    if (event.type === 'turn.started') {
-      const before = Math.max(previous?.hostUpdatedAtMs ?? 0, value.minHostUpdatedAtMs);
-      if (before > 0) value.minHostUpdatedAtMs = before + 1;
-    }
-    const status = outcome === 'finished' ? 'idle' : outcome;
-    rows.set(event.sessionId, { ...previous, sessionId: event.sessionId, title: typeof event.title === 'string' && event.title ? event.title.slice(0, 1000) : previous?.title || t('desk.untitled'), status, updatedAtMs: now(), liveCompleted: outcome === 'finished' });
-    activityClockBySession.set(event.sessionId, ++causalClock);
-    if (event.type === 'turn.started') {
-      value.polledTurnGeneration = 0;
-      preTurnHostUpdatedAtMs.set(event.sessionId, knownHostUpdatedAtMs.get(event.sessionId) ?? null);
-    }
+    const id = event.sessionId;
+    const previous = rows.get(id);
+    const out = acceptLifecycleEvent(recordOf(id), event, {
+      batch: currentListBatch,
+      previousHostUpdatedAtMs: previous?.hostUpdatedAtMs ?? 0,
+      knownHostUpdatedAtMs: knownHostUpdatedAtMs.get(id) ?? null,
+      nextSequence: () => ++sequence,
+      nextClock: () => ++causalClock,
+    });
+    if (!out.accepted) return;
+    const rec = saveRecord(id, out.record);
+    if (event.type === 'turn.started') preTurnHostBySession.set(id, rec.preTurnHostUpdatedAtMs);
+    rows.set(id, {
+      ...previous,
+      sessionId: id,
+      title: typeof event.title === 'string' && event.title ? event.title.slice(0, 1000) : previous?.title || t('desk.untitled'),
+      status: out.status,
+      updatedAtMs: now(),
+      liveCompleted: out.liveCompleted,
+    });
     if (event.type === 'turn.finished') {
-      value.polledTurnGeneration = 0;
-      settledClockBySession.set(event.sessionId, ++causalClock);
       onSettled?.(event);
-      // A later finish whose start was missed while disconnected has no known baseline.
-      preTurnHostUpdatedAtMs.delete(event.sessionId);
+      preTurnHostBySession.delete(id);
     }
-    // The selected reply belongs to the previous turn; a new turn starts without it.
     let promotedCard = false;
-    if (cardState.sessionId === event.sessionId) {
+    let promotedRejected = false;
+    const turnId = rec.turnId;
+    if (cardState.sessionId === id) {
       cardTicket++;
+      promotedRejected = Boolean(cardState.rejected);
       const nextFallback = event.type === 'turn.started' || (turnId && cardState.fallback?.turnId && cardState.fallback.turnId !== turnId)
         ? null : cardState.fallback;
-      // Once an observer event places the open card's session into `rows`, promote it to selected-detail ownership.
-      cardState = { ...cardState, detail: null, fallback: nextFallback, loading: false, reading: false, error: null };
-      if (state.selectedSessionId !== event.sessionId) {
-        desiredId = event.sessionId;
+      cardState = { ...cardState, detail: null, fallback: nextFallback, loading: false, reading: false, rejected: false, error: null };
+      if (state.selectedSessionId !== id) {
+        desiredId = id;
         promotedCard = true;
       }
     }
-    emit({
-      ...(promotedCard ? { selectedSessionId: event.sessionId, detail: null, detailLoading: false, detailError: null, detailErrorSessionId: null } : {}),
-      ...(event.type === 'turn.started' && state.selectedSessionId === event.sessionId ? { detail: null } : {}),
-    });
-    if (event.type === 'turn.started' && !allowSession(event.sessionId) && refreshCatalog && !catalogRefresh) {
-      // A newly created desktop chat may not be in the last sidebar snapshot.
+    const affectsSelected = promotedCard || state.selectedSessionId === id;
+    if (affectsSelected && allowSession(id)) {
+      state = {
+        ...state,
+        ...(promotedCard ? { selectedSessionId: id, detailRejected: promotedRejected, detailError: null, detailErrorSessionId: null } : {}),
+        detail: null,
+      };
+      void readDetail(epoch);
+    } else {
+      emit({
+        ...(promotedCard ? { selectedSessionId: id, detail: null, detailLoading: false, detailRejected: promotedRejected, detailError: null, detailErrorSessionId: null } : {}),
+        ...(state.selectedSessionId === id ? { detail: null } : {}),
+      });
+    }
+    if (event.type === 'turn.started' && !allowSession(id) && refreshCatalog && !catalogRefresh) {
       catalogRefresh = Promise.resolve().then(refreshCatalog);
       void catalogRefresh.then(() => {
         catalogRefresh = null;
         if (current(epoch)) emit({});
       }, () => { catalogRefresh = null; });
     }
-    if (state.selectedSessionId === event.sessionId) void readDetail(epoch);
   }
   function startObserver(epoch) {
     const next = { requestId: makeRequestId(), cancelled: false, done: null };
@@ -351,29 +484,28 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
   }
   // The SDK list is only the latest 50. Revalidate previously observed off-list roots with
   // session(id), which checks current visibility/deletion. Never retain its reply text here.
-  async function readOutsideList(ids, epoch, softIds = new Set(), openId = null) {
+  async function readOutsideList(ids, epoch, softIds = new Set(), openId = null, batch = currentListBatch) {
     const results = new Map();
     let cursor = 0;
     async function worker() {
       while (current(epoch) && cursor < ids.length) {
         const id = ids[cursor++];
-        const before = eventSequence(id);
+        const startEventSeq = eventSequence(id);
+        const startCausalSeq = sequence;
         const callSeq = ++rpcSequence;
         try {
           const raw = await agent.session(id);
           if (!current(epoch)) return;
-          if (!raw) { results.set(id, { row: null, detail: null, missing: true, before, callSeq }); continue; }
+          if (!raw) { results.set(id, { row: null, detail: null, missing: true, error: null, batch, startEventSeq, startCausalSeq, callSeq }); continue; }
           const row = normalizeSession(raw);
           if (row.sessionId !== id) throw invalid();
-          latestSuccessRpc.set(id, Math.max(latestSuccessRpc.get(id) ?? 0, callSeq));
           const detail = id === openId ? normalizeSession(raw, { detail: true }) : null;
-          results.set(id, { row, detail, missing: false, before, callSeq });
+          results.set(id, { row, detail, missing: false, error: null, batch, startEventSeq, startCausalSeq, callSeq });
         } catch (error) {
           if (!current(epoch)) return;
-          if (codeOf(error) === 'session_not_found') results.set(id, { row: null, detail: null, missing: true, before, callSeq });
+          if (codeOf(error) === 'session_not_found') results.set(id, { row: null, detail: null, missing: true, error: null, batch, startEventSeq, startCausalSeq, callSeq });
           else if (softIds.has(id) && !isPermissionError(error) && codeOf(error) !== 'runtime_unavailable') {
-            // An isolated failure on a restored off-list record hides only that record, not the healthy snapshot.
-            results.set(id, { row: null, detail: null, missing: false, before, callSeq });
+            results.set(id, { row: null, detail: null, missing: false, error: codeOf(error), batch, startEventSeq, startCausalSeq, callSeq });
           } else throw error;
         }
       }
@@ -383,6 +515,8 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
   }
   async function readSnapshot(epoch) {
     const before = sequence;
+    const listCallSeq = ++rpcSequence;
+    currentListBatch = listCallSeq;
     try {
       const [result, originRaw] = await Promise.all([agent.sessions(), agent.session().catch((error) => {
         if (codeOf(error) === 'session_not_found') return null;
@@ -395,16 +529,14 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
       const origin = originRaw ? normalizeSession(originRaw) : null;
       if (origin && !incoming.some((s) => s.sessionId === origin.sessionId)) incoming.push(origin);
       const incomingIds = new Set(incoming.map((row) => row.sessionId));
-      const retainedIds = [...rows.keys()].filter((id) => !incomingIds.has(id) && allowSession(id) && activity.get(id)?.retainOutsideList);
+      const retainedIds = [...rows.keys()].filter((id) => !incomingIds.has(id) && allowSession(id) && recordOf(id).retainOutsideList);
       const retainedSet = new Set(retainedIds);
       const openId = idOf(openSessionId?.());
       if (cardState.sessionId && cardState.sessionId !== openId) resetCard();
-      // An intentionally retained open card reacquires a fresh empty owner generation on reconnect
-      // without restoring any old reply before the Host verifies it.
       if (openId && !openId.startsWith('pet:') && !cardState.sessionId && allowSession(openId)) {
         cardOwnerGen++;
         cardTicket++;
-        cardState = { sessionId: openId, ownerGen: cardOwnerGen, detail: null, fallback: null, loading: false, reading: false, error: null };
+        cardState = { sessionId: openId, ownerGen: cardOwnerGen, detail: null, fallback: null, loading: false, reading: false, rejected: false, error: null };
       }
       const dispatchedCardOwner = cardState.sessionId === openId ? cardState.ownerGen : -1;
       const dispatchedCardTicket = cardTicket;
@@ -413,7 +545,7 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
       const unverifiedExtra = (extraSessionIds?.() ?? []).filter((id) => idOf(id) && !id.startsWith('pet:') && !incomingIds.has(id) && !retainedSet.has(id) && !freshAtDispatch.has(id) && allowSession(id));
       const softIds = new Set([...monitorOpen, ...unverifiedExtra]);
       const outsideIds = [...retainedIds, ...softIds];
-      const outside = await readOutsideList(outsideIds, epoch, softIds, monitorOpen[0] ?? null);
+      const outside = await readOutsideList(outsideIds, epoch, softIds, monitorOpen[0] ?? null, listCallSeq);
       if (!current(epoch)) return;
       const latestOpenId = idOf(openSessionId?.());
       if (cardState.sessionId && cardState.sessionId !== latestOpenId) resetCard();
@@ -421,53 +553,111 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
         && cardState.ownerGen === dispatchedCardOwner && cardTicket === dispatchedCardTicket;
       const next = new Map();
       const nextVerifiedOutside = new Map();
+      const isTombstonedSince = (id, startSeq) => {
+        const deletedAt = records.get(id)?.deletedAtCausalSeq ?? 0;
+        return deletedAt > 0 && startSeq < deletedAt;
+      };
       for (const [id, entry] of verifiedOutside) {
-        if ((removedAt.get(id) ?? 0) > before) continue;
+        if (isTombstonedSince(id, before)) continue;
         if (!incomingIds.has(id) && !outside.has(id) && freshAtDispatch.has(id)) {
           nextVerifiedOutside.set(id, { ...entry, remainingSkips: Math.max(0, entry.remainingSkips - 1) });
         }
       }
       for (const row of incoming) {
-        if ((removedAt.get(row.sessionId) ?? 0) > before) continue;
-        const previous = rows.get(row.sessionId);
-        next.set(row.sessionId, eventSequence(row.sessionId) > before && previous ? { ...row, ...previous } : mergeSnapshot(row));
+        if (isTombstonedSince(row.sessionId, before)) continue;
+        const previous = rows.get(row.sessionId) ?? verifiedOutside.get(row.sessionId)?.row;
+        const carryPrevious = () => previous
+          ? { ...row, ...previous, ...(row.projectPath !== undefined ? { projectPath: row.projectPath } : {}) }
+          : null;
+        if (eventSequence(row.sessionId) > before && previous) {
+          next.set(row.sessionId, carryPrevious());
+          continue;
+        }
+        const applied = applyAliveRow(row, { callSeq: listCallSeq, batch: listCallSeq, startEventSeq: eventSequence(row.sessionId), startCausalSeq: before });
+        if (applied.decision === 'apply_alive') next.set(row.sessionId, applied.mergedRow);
+        else if (previous) next.set(row.sessionId, carryPrevious());
       }
       for (const [id, checked] of outside) {
-        if ((removedAt.get(id) ?? 0) > before) continue;
-        if (eventSequence(id) > checked.before) {
-          if (rows.has(id)) next.set(id, rows.get(id));
-          if (verifiedOutside.has(id)) nextVerifiedOutside.set(id, verifiedOutside.get(id));
-          continue;
-        }
-        // If this read was dispatched for the open card, discard its result if the card was closed,
-        // reopened, or refreshed by a newer request while the poll was in flight, without dropping rows.
-        if (monitorOpen[0] === id && !cardUnchanged(id)) {
-          if (rows.has(id)) next.set(id, rows.get(id));
-          if (verifiedOutside.has(id)) nextVerifiedOutside.set(id, verifiedOutside.get(id));
-          continue;
-        }
+        if (isTombstonedSince(id, Math.min(before, checked.startCausalSeq))) continue;
         if (checked.row) {
-          const merged = mergeSnapshot(checked.row);
+          const applied = applyAliveRow(checked.row, {
+            callSeq: checked.callSeq,
+            batch: checked.batch,
+            startEventSeq: checked.startEventSeq,
+            startCausalSeq: checked.startCausalSeq,
+          });
+          if (applied.decision !== 'apply_alive') {
+            if (rows.has(id)) next.set(id, rows.get(id));
+            if (verifiedOutside.has(id)) nextVerifiedOutside.set(id, verifiedOutside.get(id));
+            if (monitorOpen[0] === id && cardUnchanged(id)) {
+              const retained = isCurrentDetail(id, cardState.detail) ? cardState.detail : null;
+              cardState = { ...cardState, detail: retained, loading: false, reading: false, rejected: true };
+            }
+            continue;
+          }
+          if (monitorOpen[0] === id && !cardUnchanged(id)) {
+            if (rows.has(id)) next.set(id, rows.get(id));
+            nextVerifiedOutside.set(id, { row: withIdentity(applied.mergedRow), verifiedAtMs: now(), remainingSkips: OFF_LIST_VERIFY_SKIPS });
+            continue;
+          }
           // Only lightweight summary metadata is retained in verifiedOutside; full reply text lives solely
           // on cardState while `id` remains the active open card.
-          nextVerifiedOutside.set(id, { row: withIdentity(merged), verifiedAtMs: now(), remainingSkips: OFF_LIST_VERIFY_SKIPS });
-          if (rows.has(id) && activity.get(id)?.retainOutsideList) next.set(id, merged);
+          nextVerifiedOutside.set(id, { row: withIdentity(applied.mergedRow), verifiedAtMs: now(), remainingSkips: OFF_LIST_VERIFY_SKIPS });
+          if (rows.has(id) && recordOf(id).retainOutsideList) next.set(id, applied.mergedRow);
           if (checked.detail && cardUnchanged(id)) {
             cardTicket++;
-            cardState = { ...cardState, detail: attachDetailMeta(id, checked.detail), loading: false, reading: false, error: null };
+            cardState = { ...cardState, detail: attachDetailMeta(id, checked.detail), loading: false, reading: false, rejected: false, error: null };
           }
         } else if (checked.missing && (rows.has(id) || softIds.has(id))) {
-          if ((checked.callSeq ?? 0) < (latestSuccessRpc.get(id) ?? 0)) {
+          if (monitorOpen[0] === id && !cardUnchanged(id) && (eventSequence(id) > checked.startEventSeq || checked.callSeq < recordOf(id).lastAliveRpcSeq)) {
+            if (rows.has(id)) next.set(id, rows.get(id));
             if (verifiedOutside.has(id)) nextVerifiedOutside.set(id, verifiedOutside.get(id));
             continue;
           }
-          removedAt.set(id, ++sequence);
+          if (monitorOpen[0] === id && !cardUnchanged(id) && cardState.sessionId === id) {
+            if (rows.has(id)) next.set(id, rows.get(id));
+            if (verifiedOutside.has(id)) nextVerifiedOutside.set(id, verifiedOutside.get(id));
+            continue;
+          }
+          const miss = applyMissingRow(id, {
+            callSeq: checked.callSeq,
+            startEventSeq: checked.startEventSeq,
+            startCausalSeq: checked.startCausalSeq,
+          });
+          if (miss.decision !== 'confirm_deleted') {
+            if (rows.has(id)) next.set(id, rows.get(id));
+            if (verifiedOutside.has(id)) nextVerifiedOutside.set(id, verifiedOutside.get(id));
+            if (monitorOpen[0] === id && cardUnchanged(id)) {
+              const retained = isCurrentDetail(id, cardState.detail) ? cardState.detail : null;
+              cardState = { ...cardState, detail: retained, loading: false, reading: false, rejected: true };
+            }
+            continue;
+          }
           if (id === latestOpenId && cardState.sessionId === id) {
             cardTicket++;
-            cardState = { ...cardState, detail: null, fallback: null, loading: false, reading: false, error: 'session_not_found' };
+            cardState = { ...cardState, detail: null, fallback: null, loading: false, reading: false, rejected: false, error: 'session_not_found' };
           }
-          // Gone with no newer event since the check: the Host no longer has it.
           onSessionMissing?.(id);
+        } else if (checked.error) {
+          const errOut = applyErrorRow(id, {
+            callSeq: checked.callSeq,
+            startEventSeq: checked.startEventSeq,
+            startCausalSeq: checked.startCausalSeq,
+          });
+          if (errOut.decision !== 'apply_error') {
+            if (rows.has(id)) next.set(id, rows.get(id));
+            if (verifiedOutside.has(id)) nextVerifiedOutside.set(id, verifiedOutside.get(id));
+            if (monitorOpen[0] === id && cardUnchanged(id)) {
+              const retained = isCurrentDetail(id, cardState.detail) ? cardState.detail : null;
+              cardState = { ...cardState, detail: retained, loading: false, reading: false, rejected: true };
+            }
+            continue;
+          }
+          if (rows.has(id) && recordOf(id).retainOutsideList) next.set(id, rows.get(id));
+          if (monitorOpen[0] === id && cardUnchanged(id)) {
+            cardTicket++;
+            cardState = { ...cardState, detail: null, loading: false, reading: false, rejected: false, error: checked.error };
+          }
         }
       }
       // Events that arrived after the list was requested may introduce entirely new roots.
@@ -475,21 +665,54 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
       rows = next;
       snapshotIds = incomingIds;
       verifiedOutside = nextVerifiedOutside;
-      for (const id of activity.keys()) if (!rows.has(id) && !verifiedOutside.has(id)) activity.delete(id);
-      for (const [id, serial] of removedAt) if (serial <= before) removedAt.delete(id);
+      for (const [id, rec] of records) {
+        if (!rows.has(id) && !verifiedOutside.has(id) && (rec.deletedAtCausalSeq === 0 || rec.deletedAtCausalSeq <= before)) {
+          records.delete(id);
+        }
+      }
       if (desiredId && !rows.has(desiredId)) desiredId = null;
-      // An open card whose session entered `rows` (listed or observer-retained) transfers to selected-detail ownership.
+      let promotedSessionId = null;
+      let promotedRejected = false;
       if (cardState.sessionId && rows.has(cardState.sessionId)) {
+        promotedSessionId = cardState.sessionId;
+        promotedRejected = Boolean(cardState.rejected);
         cardTicket++;
-        cardState = { ...cardState, detail: null, loading: false, reading: false, error: null };
-        desiredId = cardState.sessionId;
+        cardState = { ...cardState, detail: null, loading: false, reading: false, rejected: false, error: null };
+        desiredId = promotedSessionId;
       }
       const selected = desiredId ?? (origin && rows.has(origin.sessionId) ? origin.sessionId : null);
-      const matchingDetail = selected && state.detail?.sessionId === selected;
-      emit({ availability: 'ready', originSession: origin && rows.has(origin.sessionId) ? rows.get(origin.sessionId) : null, selectedSessionId: selected, error: null,
-        ...(!matchingDetail ? { detail: null, detailLoading: false, detailError: null, detailErrorSessionId: null } : {}) });
-      if (selected) void readDetail(epoch);
-      else { detailSequence++; emit({ detail: null, detailLoading: false, detailError: null, detailErrorSessionId: null }); }
+      const matchingDetail = Boolean(selected && state.selectedSessionId === selected && isCurrentDetail(selected, state.detail));
+      const nextOrigin = origin && rows.has(origin.sessionId) ? rows.get(origin.sessionId) : null;
+      const nextDetailRejected = selected
+        ? (promotedSessionId === selected
+            ? Boolean(promotedRejected || (state.selectedSessionId === selected && state.detailRejected))
+            : state.selectedSessionId === selected ? state.detailRejected : false)
+        : false;
+      if (selected && allowSession(selected)) {
+        state = {
+          ...state,
+          availability: 'ready',
+          originSession: nextOrigin,
+          selectedSessionId: selected,
+          error: null,
+          detailRejected: nextDetailRejected,
+          ...(!matchingDetail ? { detail: null, detailError: null, detailErrorSessionId: null } : {}),
+        };
+        void readDetail(epoch);
+      } else {
+        detailSequence++;
+        emit({
+          availability: 'ready',
+          originSession: nextOrigin,
+          selectedSessionId: selected,
+          error: null,
+          detail: null,
+          detailLoading: false,
+          detailRejected: false,
+          detailError: null,
+          detailErrorSessionId: null,
+        });
+      }
     } catch (error) { fail(error, epoch); }
   }
   function refresh() {
@@ -498,7 +721,6 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
       advanceGeneration(); cancelObserver(); clear('unavailable', 'unsupported'); return Promise.resolve();
     }
     if (inFlight?.epoch === generation) {
-      // A later refresh can retry a failed cancel, while preserving the release barrier.
       if (observer?.cancelled && observer.cancelFailed) cancelObserver();
       return inFlight.promise;
     }
@@ -512,11 +734,8 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
     const epoch = generation;
     const operation = { epoch, promise: null };
     operation.promise = (async () => {
-      // cancel() acknowledges a request, not release of the Host observer slot.
-      // Admit the global observer before publishing ready to detailed followers.
       if (previous && !await waitForObserver(previous, epoch)) return;
       if (!current(epoch) || (reconnect && !startObserver(epoch))) return;
-      // A synchronously failing observer must not be followed by a reviving snapshot.
       if (!observer) return;
       await readSnapshot(epoch);
     })().finally(() => {
@@ -544,13 +763,13 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
       if (started && enabled) void refresh();
     },
     refresh,
-    preTurnHostUpdatedAtMs: (id) => preTurnHostUpdatedAtMs.get(id) ?? null,
+    preTurnHostUpdatedAtMs: (id) => preTurnHostBySession.get(id) ?? null,
     clock: () => causalClock,
     sequence: () => sequence,
     settledClock: (id) => settledClockBySession.get(id) ?? 0,
     activityClock: (id) => activityClockBySession.get(id) ?? 0,
     verifiedSession: (id) => rows.has(id) ? withIdentity(rows.get(id)) : verifiedOutside.get(id)?.row ?? null,
-    isVerifiedSession: (id) => rows.has(id) || snapshotIds.has(id) || verifiedOutside.has(id),
+    isVerifiedSession: (id) => rows.has(id) || verifiedOutside.has(id),
     revalidateOffList() {
       if (disposed) return;
       for (const [id, entry] of verifiedOutside) verifiedOutside.set(id, { ...entry, remainingSkips: 0 });
@@ -561,14 +780,21 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
     card: (id) => cardState.sessionId === id ? cardState : null,
     openCard(id, { showLoading = true, fallback = null } = {}) {
       if (disposed) return Promise.resolve();
+      const prevCardRejected = cardState.sessionId === id && cardState.rejected;
       cardOwnerGen++;
       cardTicket++;
-      cardState = { sessionId: id, ownerGen: cardOwnerGen, detail: null, fallback: fallback ?? null, loading: false, reading: false, error: null };
+      cardState = { sessionId: id, ownerGen: cardOwnerGen, detail: null, fallback: fallback ?? null, loading: false, reading: false, rejected: false, error: null };
       if (!idOf(id) || id.startsWith('pet:') || state.availability !== 'ready') { emit({}); return Promise.resolve(); }
       if (rows.has(id)) {
         desiredId = id;
-        emit({ selectedSessionId: id, detail: null, detailLoading: false, detailError: null, detailErrorSessionId: null });
-        return readDetail();
+        const retained = state.selectedSessionId === id && isCurrentDetail(id, state.detail) ? state.detail : null;
+        const detailRejected = Boolean(prevCardRejected || (state.selectedSessionId === id && state.detailRejected));
+        if (allowSession(id)) {
+          state = { ...state, selectedSessionId: id, detail: retained, detailRejected, detailError: null, detailErrorSessionId: null };
+          return readDetail();
+        }
+        emit({ selectedSessionId: id, detail: retained, detailLoading: false, detailRejected, detailError: null, detailErrorSessionId: null });
+        return Promise.resolve();
       }
       return readCard(id, { showLoading }, generation, cardOwnerGen);
     },
@@ -588,8 +814,14 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
     selectSession(id) {
       if (state.availability !== 'ready' || !rows.has(id)) throw Object.assign(new Error('session_not_found'), { code: 'session_not_found' });
       desiredId = id;
-      emit({ selectedSessionId: id, detail: null, detailLoading: false, detailError: null, detailErrorSessionId: null });
-      return readDetail();
+      const retained = state.selectedSessionId === id && isCurrentDetail(id, state.detail) ? state.detail : null;
+      const detailRejected = state.selectedSessionId === id ? state.detailRejected : false;
+      if (allowSession(id)) {
+        state = { ...state, selectedSessionId: id, detail: retained, detailRejected, detailError: null, detailErrorSessionId: null };
+        return readDetail();
+      }
+      emit({ selectedSessionId: id, detail: retained, detailLoading: false, detailRejected, detailError: null, detailErrorSessionId: null });
+      return Promise.resolve();
     },
     clearCompleted() {
       if (disposed) return;
@@ -597,22 +829,39 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
       const reread = Boolean(selected && rows.get(selected)?.liveCompleted);
       for (const [id, row] of rows) {
         if (!row.liveCompleted) continue;
-        const value = meta(id);
-        value.revision++;
-        value.retainOutsideList = false;
+        const rec = recordOf(id);
+        saveRecord(id, Object.freeze({ ...rec, revision: rec.revision + 1, retainOutsideList: false }));
         if (snapshotIds.has(id)) rows.set(id, { ...row, liveCompleted: false });
-        else removeRow(id);
+        else { rows.delete(id); records.delete(id); }
       }
       if (state.selectedSessionId && !rows.has(state.selectedSessionId)) {
         desiredId = null;
         detailSequence++;
-        emit({ selectedSessionId: null, detail: null, detailLoading: false, detailError: null, detailErrorSessionId: null });
+        emit({ selectedSessionId: null, detail: null, detailLoading: false, detailRejected: false, detailError: null, detailErrorSessionId: null });
+      } else if (reread && allowSession(selected)) {
+        void readDetail();
       } else {
         emit({});
-        // Its revision moved, so the shown detail no longer counts as current until read again.
-        if (reread) void readDetail();
       }
     },
-    dispose() { if (disposed) return; disposed = true; pendingRevalidate = false; advanceGeneration(); detailSequence++; resetCard(); clearInterval(timer); cancelObserver(); rows.clear(); activity.clear(); removedAt.clear(); latestSuccessRpc.clear(); snapshotIds.clear(); verifiedOutside.clear(); knownHostUpdatedAtMs.clear(); preTurnHostUpdatedAtMs.clear(); settledClockBySession.clear(); activityClockBySession.clear(); },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      pendingRevalidate = false;
+      advanceGeneration();
+      detailSequence++;
+      resetCard();
+      clearInterval(timer);
+      cancelObserver();
+      rows.clear();
+      records.clear();
+      snapshotIds.clear();
+      verifiedOutside.clear();
+      knownHostUpdatedAtMs.clear();
+      preTurnHostBySession.clear();
+      settledClockBySession.clear();
+      activityClockBySession.clear();
+      retiredTurnsBySession.clear();
+    },
   };
 }

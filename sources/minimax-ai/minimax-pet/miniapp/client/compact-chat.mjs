@@ -1,5 +1,6 @@
 import { t } from './i18n.mjs';
 import { renderMarkdown } from './markdown.mjs';
+import { projectSessionView } from './compact-task-state.mjs';
 
 export function createCompactChat({ document: doc, onSelect, onOpen, onAppend, onOpenProject }) {
   const element = (tag, className, parent) => {
@@ -53,13 +54,13 @@ export function createCompactChat({ document: doc, onSelect, onOpen, onAppend, o
   const status = element('p', 'compact-hint chat-status', content);
   status.setAttribute('role', 'status');
   content.hidden = true;
-  let current = {}, busy = false, notice, optionsKey = '', replyId = '', visible = false, disposed = false;
+  let current = {}, busy = false, notice, optionsKey = '', replyId = '', renderedId = '', visible = false, disposed = false;
   let pickerOpen = false, rowButtons = [], rowRequest = 0, composing = false;
   let projectKey, chosenProject, newNotice;
   let callbacks = { select: onSelect, open: onOpen, append: onAppend };
 
   function projectId() {
-    return chosenProject || current.projects?.find((project) => !project.path)?.id;
+    return chosenProject || current.projects?.find((project) => !project.path)?.id || current.projects?.[0]?.id;
   }
 
   function paintProjectPicker(projects) {
@@ -121,7 +122,9 @@ export function createCompactChat({ document: doc, onSelect, onOpen, onAppend, o
     const matches = project ? sessions.filter((row) => row.projectId === project) : [];
     const session = matches.find((row) => row.sessionId === current.id);
     const id = session?.sessionId;
+    renderedId = id || '';
     const detail = id ? current.detail : null;
+    const projected = projectSessionView({ id, session: session || current.session, detail, availability, loading, error, steps });
     if (!ready || composing) pickerOpen = false;
     const label = session?.title || t('chat.choose');
     pickerLabel.textContent = label;
@@ -150,27 +153,30 @@ export function createCompactChat({ document: doc, onSelect, onOpen, onAppend, o
     form.hidden = !canAppend;
     draft.disabled = busy;
     submit.disabled = busy || !draft.value.trim();
-    const liveSteps = id && Array.isArray(steps) ? steps : [];
+    const liveSteps = id ? projected.steps : [];
     if (liveSteps.length !== chatSteps.children.length || liveSteps.some((labelText, idx) => chatSteps.children[idx].textContent !== labelText)) {
       chatSteps.replaceChildren(...liveSteps.map((labelText) => {
         const li = doc.createElement('li'); li.textContent = labelText; return li;
       }));
     }
     chatSteps.hidden = liveSteps.length === 0;
-    const text = id && detail?.sessionId === id ? detail.lastAssistantText : '';
+    const text = id ? projected.replyText : '';
     preview.hidden = !text;
     if (replyId !== id) { replyId = id; preview.scrollTop = 0; }
     renderMarkdown(preview, text || '', { sessionId: ready ? id : undefined,
       onOpenSession: ready && id && callbacks.open ? () => perform(callbacks.open, id) : undefined });
-    const runningHint = session?.needsAnswer ? t('status.needsAnswer')
-      : session?.status === 'running' ? (liveSteps.at(-1) || t('status.running')) : '';
+    const runningHint = projected.phase === 'needs_answer' ? t('status.needsAnswer')
+      : projected.phase === 'running' ? (liveSteps.at(-1) || t('status.running')) : '';
+    const isErrorStatus = Boolean(projected.readError || (id && projected.phase === 'error'));
     const hint = notice?.text || (!ready ? t(availability === 'connecting' ? 'availability.connectingShort' : 'chat.hostUnavailable')
-      : error ? t('desk.replyFailed', { code: error })
+      : projected.readError ? t('desk.replyFailed', { code: projected.readError })
+      : id && projected.phase === 'error' ? (projected.turnError || t('status.errorText'))
       : runningHint && !text ? runningHint
-      : loading && !text ? t('desk.loading')
-      : id && !text ? t('desk.replyEmpty') : '');
+      : id && projected.isAborted ? t('status.abortedText')
+      : projected.showLoading && !text ? t('desk.loading')
+      : id && projected.isEmptyIdle ? t('desk.replyEmpty') : '');
     status.textContent = hint;
-    status.dataset.kind = notice?.kind || (error ? 'error' : 'info');
+    status.dataset.kind = notice?.kind || (isErrorStatus ? 'error' : 'info');
     status.hidden = !hint;
     content.hidden = composing || pickerOpen || (chatSteps.hidden && preview.hidden && open.hidden && form.hidden && status.hidden);
   }
@@ -286,7 +292,10 @@ export function createCompactChat({ document: doc, onSelect, onOpen, onAppend, o
 
   return {
     root,
-    viewing(id) { return visible && !composing && !pickerOpen && current.id === id && current.session?.status !== 'running' && !preview.hidden; },
+    viewing(id) {
+      return visible && !composing && !pickerOpen && Boolean(id) && renderedId === id &&
+        current.session?.status !== 'running' && (!preview.hidden || current.detail?.sessionId === id);
+    },
     suspend() { visible = false; pickerOpen = false; },
     setVisible(value) {
       const entering = value && !visible;

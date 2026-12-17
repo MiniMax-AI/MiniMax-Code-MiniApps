@@ -5,16 +5,26 @@ const { createActivitySource, createSessionAgentAdapter, normalizeSession } = ac
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 const row = (id, status = 'idle', updatedAtMs = 1) => ({ sessionId: id, title: `任务 ${id}`, status, updatedAtMs });
 function deferred() { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; }
-function harness({ list, detail, origin = row('a'), onSessionMissing } = {}) {
+function harness({ list, detail, origin = row('a'), onSessionMissing, onSettled } = {}) {
   const changes = [], streams = [], cancelled = [], calls = [];
-  let serial = 0;
+  let serial = 0, lastRows = new Map();
   const agent = {
-    sessions: () => list ? list() : Promise.resolve({ sessions: [row('a'), row('b')] }),
-    session: (id) => { calls.push(id); return detail ? detail(id) : Promise.resolve(id ? { ...row(id), lastAssistantText: '最后回复', workspaceDir: '/not-exposed' } : origin); },
+    sessions: async () => {
+      const res = await (list ? list() : Promise.resolve({ sessions: [row('a'), row('b')] }));
+      if (res && Array.isArray(res.sessions)) lastRows = new Map(res.sessions.map((s) => [s.sessionId, s]));
+      return res;
+    },
+    session: (id) => {
+      calls.push(id);
+      if (detail) return detail(id);
+      if (!id) return Promise.resolve(origin);
+      const base = lastRows.get(id) ?? row(id);
+      return Promise.resolve({ ...base, lastAssistantText: '最后回复', workspaceDir: '/not-exposed' });
+    },
     observe(input, options) { const end = deferred(); streams.push({ input, options, end }); return end.promise; },
     cancel(id) { cancelled.push(id); streams.find((s) => s.input.requestId === id)?.end.resolve(); },
   };
-  const source = createActivitySource({ agent, onChange: (value) => changes.push(value), onSessionMissing, pollIntervalMs: 0, now: () => 100, makeRequestId: () => `observer-${++serial}` });
+  const source = createActivitySource({ agent, onChange: (value) => changes.push(value), onSessionMissing, onSettled, pollIntervalMs: 0, now: () => 100, makeRequestId: () => `observer-${++serial}` });
   return { source, agent, changes, streams, cancelled, calls, latest: () => changes.at(-1), emit: (event, stream = streams.at(-1)) => stream.options.onEvent(event) };
 }
 
@@ -433,6 +443,41 @@ test('same-state polls and duplicate/retired turn events do not replay animation
   assert.equal(h.latest().aggregate.animationKey, done);
   assert.equal(h.latest().aggregate.status, 'completed');
   h.source.dispose();
+
+  // Schedule D: once turn 'two' has finished and been confirmed at idle@1200, a newer polled running@1500
+  // clears displayed observed ownership and advances polledTurnGeneration, yet a delayed duplicate
+  // turn.finished('two') is STILL rejected and cannot finish the new polled turn.
+  let listedD = [row('a', 'idle', 1000)];
+  let settledCount = 0;
+  const hd = harness({
+    list: async () => ({ sessions: listedD }),
+    detail: (id) => Promise.resolve(id === undefined ? listedD[0] : { ...listedD[0], sessionId: id, lastAssistantText: 'Reply' }),
+    onSettled: () => { settledCount++; },
+  });
+  await hd.source.start();
+  hd.emit({ type: 'turn.started', sessionId: 'a', turnId: 'two' });
+  hd.emit({ type: 'turn.finished', sessionId: 'a', turnId: 'two', status: 'finished' });
+  assert.equal(settledCount, 1);
+  listedD = [row('a', 'idle', 1200)];
+  await hd.source.refresh();
+  listedD = [row('a', 'running', 1500)];
+  await hd.source.refresh();
+  assert.equal(hd.latest().sessions[0].status, 'running');
+  assert.equal(hd.latest().sessions[0].polledTurnGeneration, 1);
+  hd.emit({ type: 'turn.finished', sessionId: 'a', turnId: 'two', status: 'finished' });
+  assert.equal(settledCount, 1, 'duplicate turn.finished after polled turn start must be rejected');
+  assert.equal(hd.latest().sessions[0].status, 'running');
+  assert.equal(hd.latest().sessions[0].polledTurnGeneration, 1);
+  // Off-list session evicted by clearCompleted() also retains retiredTurns within the same epoch
+  hd.emit({ type: 'turn.started', sessionId: 'off-dup', turnId: 't-off' });
+  hd.emit({ type: 'turn.finished', sessionId: 'off-dup', turnId: 't-off', status: 'finished' });
+  assert.equal(settledCount, 2);
+  hd.source.clearCompleted();
+  assert.equal(hd.latest().sessions.some((s) => s.sessionId === 'off-dup'), false);
+  hd.emit({ type: 'turn.finished', sessionId: 'off-dup', turnId: 't-off', status: 'finished' });
+  assert.equal(settledCount, 2, 'duplicate off-list turn.finished after clearCompleted eviction is rejected');
+  assert.equal(hd.latest().sessions.some((s) => s.sessionId === 'off-dup'), false);
+  hd.source.dispose();
 });
 
 test('same-class primary uses most recent activity and stable id ordering for historical ties', async () => {

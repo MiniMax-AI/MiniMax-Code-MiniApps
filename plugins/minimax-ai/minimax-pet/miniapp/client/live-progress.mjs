@@ -4,6 +4,7 @@ import { createCompletionInbox } from './completion-inbox.mjs';
 const textOf = (value) => typeof value === 'string' ? value : '';
 const commandTool = /(?:^|[_.:-])(?:bash|shell|terminal|powershell|command|exec|runshellcommand|run_shell_command|run_command|execute_command)(?:$|[_.:-])/i;
 const MAX_TEXT = 24_000;
+const MAX_SETTLED_TEXT = 200_000;
 const joinText = (committed, delta) => [committed, delta].filter(Boolean).join('\n\n');
 
 function toolLabel(event) {
@@ -11,9 +12,13 @@ function toolLabel(event) {
   return commandTool.test(event.name) ? t(`live.command.${action}`) : t(`live.tool.${action}`, { name: event.name });
 }
 
-export function createLiveProgress({ button, onChange, onRestored, isVisibleSession }) {
+export function createLiveProgress({ button, onChange, onRestored, isVisibleSession, isPinnedSession }) {
   const badge = button.querySelector('.desk-bell-badge');
   const conversations = new Map();
+  // Current-epoch completed turns (untruncated, independent of bell mute/persistence) so Compact
+  // Chat can bridge `turn.finished -> session.get` without losing >6000-char tails or resurrecting
+  // pre-restart `/api/completions` records.
+  const settled = new Map();
   let writes = Promise.resolve();
   const inbox = createCompletionInbox({ onChange(change) {
     writes = writes.catch(() => {}).then(async () => {
@@ -46,7 +51,12 @@ export function createLiveProgress({ button, onChange, onRestored, isVisibleSess
   }
 
   function receive(event) {
-    if (disposed || !event?.sessionId || !event.turnId) return;
+    if (disposed || !event?.sessionId) return;
+    if (event.type === 'turn.started' || (event.type === 'turn.finished' && event.status && event.status !== 'finished')) {
+      const prior = settled.get(event.sessionId);
+      if (!event.turnId || !prior || prior.turnId !== event.turnId || event.type === 'turn.finished') settled.delete(event.sessionId);
+    }
+    if (!event.turnId) return;
     if (!['turn.started', 'turn.finished', 'tool.started', 'tool.finished', 'text.delta', 'message.committed'].includes(event.type)) return;
     let progress = conversations.get(event.sessionId);
     if (!progress || progress.turnId !== event.turnId) {
@@ -54,6 +64,8 @@ export function createLiveProgress({ button, onChange, onRestored, isVisibleSess
       conversations.delete(event.sessionId);
       conversations.set(event.sessionId, progress);
       if (conversations.size > 4) conversations.delete(conversations.keys().next().value);
+      const prior = settled.get(event.sessionId);
+      if (prior && prior.turnId !== event.turnId) settled.delete(event.sessionId);
     }
     // `clipped` marks text that lost its start; `commitCount` tells a single final message apart.
     if (event.type === 'text.delta') {
@@ -76,10 +88,17 @@ export function createLiveProgress({ button, onChange, onRestored, isVisibleSess
     } else if (event.type === 'turn.finished') {
       if (event.status && event.status !== 'finished') {
         conversations.delete(event.sessionId);
+        settled.delete(event.sessionId);
       } else if (textOf(event.text)) {
         progress.committed = event.text.slice(-MAX_TEXT);
         progress.delta = '';
         progress.clipped = event.text.length > MAX_TEXT;
+        const priorSettled = settled.get(event.sessionId);
+        if (priorSettled && priorSettled.turnId === event.turnId) {
+          settled.set(event.sessionId, { ...priorSettled, title: event.title || priorSettled.title,
+            text: event.text.slice(0, MAX_SETTLED_TEXT), truncated: event.text.length > MAX_SETTLED_TEXT,
+            exactPrefix: true, updatedAtMs: Math.max(priorSettled.updatedAtMs, Date.now()) });
+        }
         const existing = inbox.rows.find((row) => row.sessionId === event.sessionId && row.turnId === event.turnId);
         if (existing) {
           inbox.complete({ ...existing, title: event.title || existing.title, text: event.text,
@@ -109,6 +128,17 @@ export function createLiveProgress({ button, onChange, onRestored, isVisibleSess
     receive, refresh,
     get unread() { return unread(); },
     get unviewedSessionIds() { return inbox.rows.map((row) => row.sessionId); },
+    settled: (sessionId) => settled.get(sessionId) ?? null,
+    retireSettled(sessionId, turnId) {
+      const prior = settled.get(sessionId);
+      if (prior && (!turnId || prior.turnId === turnId)) settled.delete(sessionId);
+    },
+    confirmSettled(sessionId, turnId, { hostHasText = false } = {}) {
+      const prior = settled.get(sessionId);
+      if (!prior || (turnId && prior.turnId !== turnId)) return;
+      if (hostHasText || !prior.text) settled.delete(sessionId);
+      else if (!prior.confirmedEmptyHost) settled.set(sessionId, { ...prior, confirmedEmptyHost: true });
+    },
     progress(sessionId) {
       const progress = conversations.get(sessionId);
       return progress && { turnId: progress.turnId, text: joinText(progress.committed, progress.delta), steps: progress.steps.map(toolLabel) };
@@ -121,6 +151,20 @@ export function createLiveProgress({ button, onChange, onRestored, isVisibleSess
       // streamed progress without a final event text is only a prefix until the Host confirms the full reply.
       const exactPrefix = row.exactPrefix === true || fromEvent || Boolean(progress && !progress.clipped && progress.commitCount <= 1 && text);
       const truncated = row.truncated === true || text.length > 6000 || (!fromEvent && Boolean(text));
+      if (!viewed && row.sessionId && row.turnId) {
+        settled.delete(row.sessionId);
+        settled.set(row.sessionId, {
+          ...row,
+          title: typeof row.title === 'string' ? row.title : '',
+          text: text.slice(0, MAX_SETTLED_TEXT),
+          truncated: row.truncated === true || text.length > MAX_SETTLED_TEXT || (!fromEvent && Boolean(text)),
+          exactPrefix,
+        });
+        if (settled.size > 8) {
+          const victim = [...settled.keys()].find((id) => !isPinnedSession?.(id));
+          if (victim !== undefined) settled.delete(victim);
+        }
+      }
       inbox.complete({ ...row, text, truncated, exactPrefix }, { viewed });
       if (progress && (!row.turnId || !progress.turnId || progress.turnId === row.turnId)) conversations.delete(row.sessionId);
       schedule();
@@ -130,8 +174,8 @@ export function createLiveProgress({ button, onChange, onRestored, isVisibleSess
       running = hasRunning; active = show;
       paint();
     },
-    clear() { conversations.clear(); schedule(); },
+    clear() { conversations.clear(); settled.clear(); schedule(); },
     translate: paint,
-    dispose() { disposed = true; clearTimeout(timer); conversations.clear(); inbox.clear(); },
+    dispose() { disposed = true; clearTimeout(timer); conversations.clear(); settled.clear(); inbox.clear(); },
   };
 }
