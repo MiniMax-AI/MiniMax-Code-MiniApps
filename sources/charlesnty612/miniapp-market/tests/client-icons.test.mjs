@@ -43,6 +43,8 @@ async function openPage(t, fetcher) {
   window.AbortSignal = AbortSignal;
   window.AbortController = AbortController;
   window.fetch = fetcher;
+  let visibilityState = 'visible';
+  Object.defineProperty(document, 'visibilityState', { get: () => visibilityState });
 
   // Drive visible targets and image decoding in JSDOM while running the packaged client code.
   window.IntersectionObserver = class {
@@ -83,6 +85,10 @@ async function openPage(t, fetcher) {
   return {
     click,
     document,
+    setVisibility(next) {
+      visibilityState = next;
+      document.dispatchEvent(new window.Event('visibilitychange'));
+    },
     async displayedIcon() {
       const img = document.querySelector('.card-icon img');
       return img ? imageLoads[Number(img.getAttribute('src').split('/').at(-1))] : undefined;
@@ -90,14 +96,18 @@ async function openPage(t, fetcher) {
   };
 }
 
-async function openMarket(t, { cacheHit = true, holdInitialIcon = false } = {}) {
+async function openMarket(t, { cacheHit = true, holdInitialIcon = false, initialInstalled } = {}) {
   let sourceRevision = 'source-one';
   const catalogReads = [];
   const iconReads = [];
+  let installedReads = 0;
   const page = await openPage(t, (input, options) => {
     const { pathname, searchParams } = new URL(input, 'http://market.test');
     switch (pathname) {
-      case '/api/v2/installed': return json({ context, items: [] });
+      case '/api/v2/installed': {
+        const result = json({ context, items: [] });
+        return ++installedReads === 1 && initialInstalled ? initialInstalled.then(() => result) : result;
+      }
       case '/api/v2/backups': return json({ context, backups: [] });
       case '/api/v2/bootstrap': return json({ ...context, sourceRevision, settings, pendingActions: [] });
       case '/api/v2/git': return json({ gitAvailable: false, gitVersion: null });
@@ -139,6 +149,26 @@ test('returning to Discover with a ready catalog restores the remote icon', asyn
     assert.equal(catalogReads.length, 1, 'returning to Discover reuses the ready catalog');
     assert.equal(await displayedIcon(), 'source-one', `returning from ${tab} restores the remote icon`);
   }
+});
+
+test('returning from a hidden render restores the remote icon', async t => {
+  const installed = Promise.withResolvers();
+  const { displayedIcon, catalogReads, iconReads, setVisibility } = await openMarket(t, {
+    initialInstalled: installed.promise,
+  });
+  assert.equal(await displayedIcon(), 'source-one', 'initial card loads its remote icon');
+  assert.equal(iconReads.length, 1);
+
+  setVisibility('hidden');
+  installed.resolve();
+  await settle();
+  assert.equal(await displayedIcon(), undefined, 'the local response redraws the hidden card with a monogram');
+  assert.equal(iconReads.length, 1, 'the hidden render starts no icon requests');
+
+  setVisibility('visible');
+  await settle();
+  assert.equal(catalogReads.length, 1, 'showing the page reuses the ready catalog');
+  assert.equal(await displayedIcon(), 'source-one', 'showing the page reloads the remote icon');
 });
 
 for (const cacheHit of [true, false]) {

@@ -187,8 +187,9 @@ export function createMarketplace(events: MarketplaceEvents, iconBox: ReturnType
     const unresolved = (tab === 'installed' || tab === 'updates') && data.installed.phase === 'ready'
       && !data.installed.data.context.pluginsDir;
     const failed = unresolved || resource.phase === 'error' || (tab === 'updates' && data.installed.phase === 'error');
-    const retry = unresolved || tab === 'installed' || (tab === 'updates' && data.installed.phase === 'error')
-      ? events.retryInstalled : events.retryCatalog;
+    const retryInstalled = unresolved || tab === 'installed' || (tab === 'updates'
+      && (data.installed.phase === 'error' || data.installed.phase === 'stale'));
+    const retry = retryInstalled ? events.retryInstalled : events.retryCatalog;
     let title = t('empty.filtered.title');
     let message = t('empty.filtered.body');
     let label = t('filter.reset');

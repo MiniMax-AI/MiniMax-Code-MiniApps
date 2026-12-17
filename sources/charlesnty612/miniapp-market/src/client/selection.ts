@@ -115,7 +115,10 @@ export function createSelection({ local, catalog, iconBox, actions, showBackups 
       render();
       if (cached.readmeLoaded) return;
       const detail = await catalog.detail(selected.id, snapshot.sourceRevision, controller.signal);
-      if (isCurrent()) selected.detail = detail;
+      if (isCurrent()) {
+        selected.detail = detail;
+        selected.detailError = !detail.readmeLoaded;
+      }
     } catch (error) {
       if (!isCurrent()) return;
       if (!selected.refreshedOnConflict && error instanceof MarketApiError

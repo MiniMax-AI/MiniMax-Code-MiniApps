@@ -180,8 +180,8 @@ function buildReadmeSection(detail: PluginDetail | null, preferred: ReadmeLangua
     );
   }
 
-  if (missingNote) section.appendChild(h('p', { class: 'panel-hint', text: missingNote }));
-  section.appendChild(markdownNode(body, t('drawer.readmeEmpty')));
+  if (missingNote && detail?.readmeLoaded) section.appendChild(h('p', { class: 'panel-hint', text: missingNote }));
+  if (body.trim() || detail?.readmeLoaded) section.appendChild(markdownNode(body, t('drawer.readmeEmpty')));
   return section;
 }
 

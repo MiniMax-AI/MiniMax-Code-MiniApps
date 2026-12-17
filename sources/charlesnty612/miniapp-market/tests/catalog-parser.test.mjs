@@ -1461,6 +1461,54 @@ describe('createCatalogService', () => {
     });
   });
 
+  it('README failure keeps the other language usable and retries only the failed download', async () => {
+    const { service, remote } = await setupService();
+    await service.getCatalog();
+    const url = `${PLUGIN_URL}/README.md`;
+    remote.routes.set(url, () => textResponse('temporary failure', 502));
+    const partial = await service.getPluginDetail('weekly-planner');
+    assert.equal(partial.readmeLoaded, false);
+    assert.equal(partial.readme.zh, PLUGIN_README_ZH);
+    assert.equal(partial.readme.en, null);
+    const before = remote.calls.length;
+    assert.deepEqual(await service.getPluginDetail('weekly-planner', { cacheOnly: true }), partial);
+    assert.equal(remote.calls.length, before);
+    remote.routes.set(url, () => textResponse(PLUGIN_README_EN));
+    const recovered = await service.getPluginDetail('weekly-planner');
+    assert.equal(recovered.readmeLoaded, true);
+    assert.equal(recovered.readme.en, PLUGIN_README_EN);
+    assert.equal(recovered.readme.zh, PLUGIN_README_ZH);
+    assert.deepEqual(await service.getPluginDetail('weekly-planner'), recovered);
+    assert.deepEqual(remote.calls.slice(before), [url]);
+  });
+
+  it('README retrieval stays retryable after two failures, including a timeout', async () => {
+    const { service, remote } = await setupService();
+    await service.getCatalog();
+    remote.routes.set(`${PLUGIN_URL}/README.md`, () => textResponse('down', 503));
+    remote.routes.set(`${PLUGIN_URL}/README.zh-CN.md`, () => { throw new DOMException('timeout', 'TimeoutError'); });
+    const failed = await service.getPluginDetail('weekly-planner');
+    assert.equal(failed.readmeLoaded, false);
+    assert.equal(failed.readme.zh, null);
+    assert.equal(failed.readme.en, null);
+    remote.routes.set(`${PLUGIN_URL}/README.md`, () => textResponse(PLUGIN_README_EN));
+    remote.routes.set(`${PLUGIN_URL}/README.zh-CN.md`, () => textResponse(PLUGIN_README_ZH));
+    assert.equal((await service.getPluginDetail('weekly-planner')).readmeLoaded, true);
+  });
+
+  it('README absence confirmed by 404 is a completed lookup', async () => {
+    const { service, remote } = await setupService();
+    await service.getCatalog();
+    remote.routes.delete(`${PLUGIN_URL}/README.zh-CN.md`);
+    const detail = await service.getPluginDetail('weekly-planner');
+    assert.equal(detail.readmeLoaded, true);
+    assert.equal(detail.readme.zh, null);
+    assert.equal(detail.readme.en, PLUGIN_README_EN);
+    const before = remote.calls.length;
+    assert.deepEqual(await service.getPluginDetail('weekly-planner'), detail);
+    assert.equal(remote.calls.length, before);
+  });
+
   it('getPluginDetail extracts both READMEs and the data/tested sections', async () => {
     const { service } = await setupService();
     await service.getCatalog();

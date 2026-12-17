@@ -654,13 +654,16 @@ export function createCatalogService({
       .then((result) => assertRemoteOk(result, label));
   }
 
-  async function readTextOrNull(url, signal) {
+  // null means the file is absent (404). An inconclusive read must remain retryable.
+  async function readMarkdown(url, signal) {
     try {
-      return normalizeTextResult(await useRemote(fetchText, url, 'remote text', signal, { maxBytes: MAX_MARKDOWN_BYTES }));
+      const result = await useRemote(fetchText, url, 'remote text', signal, { maxBytes: MAX_MARKDOWN_BYTES });
+      return normalizeTextResult(result) ?? undefined;
     } catch (error) {
       signal.throwIfAborted();
-      if (!isNotFoundError(error)) logWarn(logger, 'catalog.read_failed', { url, code: errorCode(error) });
-      return null;
+      if (isNotFoundError(error)) return null;
+      logWarn(logger, 'catalog.read_failed', { url, code: errorCode(error) });
+      return undefined;
     }
   }
 
@@ -804,8 +807,8 @@ export function createCatalogService({
   async function readCatalogTables(source, ref, signal) {
     const base = `${source.repo}/${ref}`;
     const [zh, en] = await Promise.all([
-      readTextOrNull(`${base}/${DEFAULT_ZH_README}`, signal),
-      readTextOrNull(`${base}/${DEFAULT_EN_README}`, signal),
+      readMarkdown(`${base}/${DEFAULT_ZH_README}`, signal),
+      readMarkdown(`${base}/${DEFAULT_EN_README}`, signal),
     ]);
     // A partial table cannot distinguish a removed plugin from missing data.
     const zhEntries = readCatalogTable(zh);
@@ -1058,23 +1061,27 @@ export function createCatalogService({
     const signal = AbortSignal.any([sourceSignal(source, options.signal), source.snapshotController.signal]);
     assertSnapshot(source, snapshot, signal);
     const cached = source.details.get(pluginId);
-    if (cached) return cached;
-    if (options.cacheOnly) return detailPayload(source, snapshot, item, null, null, false);
+    if (cached?.readmeLoaded) return cached;
+    if (options.cacheOnly) return cached ?? detailPayload(source, snapshot, item, null, null, false);
 
     const base = itemBase(source, item);
     const [zh, en] = await Promise.all([
-      readTextOrNull(`${base}/${readmeName(item.zhReadme, DEFAULT_ZH_README)}`, signal),
-      readTextOrNull(`${base}/${readmeName(item.enReadme, DEFAULT_EN_README)}`, signal),
+      cached?.readme.zh ?? readMarkdown(`${base}/${readmeName(item.zhReadme, DEFAULT_ZH_README)}`, signal),
+      cached?.readme.en ?? readMarkdown(`${base}/${readmeName(item.enReadme, DEFAULT_EN_README)}`, signal),
     ]);
     await confirmCurrent(source, signal);
     assertSnapshot(source, snapshot, signal);
-    const detail = detailPayload(source, snapshot, item, zh, en, true);
-    if (zh !== null || en !== null) {
-      if (source.details.size >= MAX_DETAIL_CACHE_ENTRIES) {
-        source.details.delete(source.details.keys().next().value);
-      }
-      source.details.set(pluginId, detail);
+    // Another drawer may have completed one or both downloads while this request was pending.
+    const latest = source.details.get(pluginId);
+    if (latest?.readmeLoaded) return latest;
+    const zhText = latest?.readme.zh ?? zh;
+    const enText = latest?.readme.en ?? en;
+    const complete = zhText !== undefined && enText !== undefined;
+    const detail = detailPayload(source, snapshot, item, zhText ?? null, enText ?? null, complete);
+    if (!latest && source.details.size >= MAX_DETAIL_CACHE_ENTRIES) {
+      source.details.delete(source.details.keys().next().value);
     }
+    source.details.set(pluginId, detail);
     return detail;
   }
 

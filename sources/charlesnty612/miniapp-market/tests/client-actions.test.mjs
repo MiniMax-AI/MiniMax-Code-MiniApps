@@ -213,3 +213,137 @@ test('local inventory refreshes on visibility, tab entry and Sync while the netw
     'Sync refreshes both local lists while the network request remains pending');
   assert.equal(catalogRefresh.aborted, false);
 });
+
+for (const recovery of ['retry', 'reopen']) {
+  test(`a partial README shows the available text and recovers on ${recovery}`, async t => {
+    let requests = 0;
+    const { document, click } = await openPage(t, input => {
+      const { pathname, searchParams } = new URL(input, 'http://market.test');
+      switch (pathname) {
+        case '/api/v2/installed': return json({ context, items: [] });
+        case '/api/v2/backups': return json({ context, backups: [] });
+        case '/api/v2/bootstrap': return json(bootstrap);
+        case '/api/v2/catalog': return json(catalog);
+        case '/api/v2/plugin/fixture-app': {
+          if (!searchParams.has('cacheOnly')) requests++;
+          return json({
+            item: candidate, sourceRevision: catalog.sourceRevision, snapshotRevision: catalog.snapshotRevision,
+            capabilities: null, permissions: [], minHostVersion: null, readmeLoaded: requests >= 2,
+            readme: { en: requests >= 2 ? 'Recovered English' : null, zh: requests ? '中文文档' : null,
+              dataAndAccessSection: null, testedEnvSection: null },
+          });
+        }
+        default: return failure('NOT_FOUND', 404);
+      }
+    });
+    const drawer = () => document.querySelector('#drawer').textContent;
+    await waitFor(() => document.querySelector('.card-action'), 'catalog ready');
+    click('.card-action');
+    await waitFor(() => drawer().includes('中文文档'), 'the successful translation remains readable');
+    click('#drawer .readme-tabs button:last-child');
+    assert.doesNotMatch(drawer(), /No English README|没有英文 README|ships no README|没有附带 README/);
+    assert.match(drawer(), /Retry|重试/);
+    if (recovery === 'retry') {
+      click('#drawer .drawer-body button', drawer().includes('重试') ? '重试' : 'Retry');
+    } else {
+      click('.drawer-close');
+      click('.card-action');
+    }
+    await waitFor(() => requests === 2, 'recovery requests missing text');
+    click('#drawer .readme-tabs button:last-child');
+    await waitFor(() => drawer().includes('Recovered English'), 'recovered translation can be read');
+    assert.doesNotMatch(drawer(), /Retry|重试/);
+  });
+}
+
+async function openUpdates(t) {
+  const state = { installedUnavailable: false, catalogUnavailable: false, installedReads: 0, catalogReads: 0 };
+  const { document, click } = await openPage(t, input => {
+    switch (new URL(input, 'http://market.test').pathname) {
+      case '/api/v2/installed':
+        state.installedReads++;
+        return state.installedUnavailable ? failure('INSTALLED_UNAVAILABLE', 500) : json({ context, items: [local] });
+      case '/api/v2/backups': return json({ context, backups: [] });
+      case '/api/v2/bootstrap': return json(bootstrap);
+      case '/api/v2/catalog':
+        state.catalogReads++;
+        return state.catalogUnavailable ? failure('CATALOG_UNAVAILABLE', 502)
+          : json({ ...catalog, fromCache: false, items: [{ ...candidate, version: local.version }] });
+      default: return failure('NOT_FOUND', 404);
+    }
+  });
+  const count = tab => document.querySelector(`[data-count=${tab}]`).textContent;
+  await waitFor(() => count('updates') === '0', 'initial catalog and installed inventory are ready');
+  return { document, count, click, state };
+}
+
+test('Updates Retry rereads installed inventory after a failed visibility refresh', async (t) => {
+  const { document, click, count, state } = await openUpdates(t);
+
+  state.installedUnavailable = true;
+  document.dispatchEvent(new document.defaultView.Event('visibilitychange'));
+  click('[data-tab=updates]');
+  await waitFor(() => !document.querySelector('#empty').hidden && document.querySelector('#empty button'),
+    'Updates shows Retry after the installed read fails');
+  assert.equal(count('installed'), '1', 'the previous installed snapshot is available');
+  assert.equal(count('updates'), '—');
+  assert.equal(state.installedReads, 2);
+
+  state.installedUnavailable = false;
+  const catalogReads = state.catalogReads;
+  click('#empty button');
+  await waitFor(() => count('updates') === '0', 'retry recovers the update count through a fresh installed read');
+  assert.equal(state.installedReads, 3);
+  assert.equal(state.catalogReads, catalogReads);
+});
+
+test('Updates Retry refreshes an unavailable catalog and Installed still exposes local actions', async (t) => {
+  const { document, click, count, state } = await openUpdates(t);
+  click('[data-tab=updates]');
+
+  state.catalogUnavailable = true;
+  click('#btn-sync');
+  await waitFor(() => document.querySelector('#status-dot.is-warn') && document.querySelector('#empty button'),
+    'Updates shows Retry after the catalog refresh fails');
+  const installedReads = state.installedReads;
+  const catalogReads = state.catalogReads;
+  click('#empty button');
+  await waitFor(() => state.catalogReads === catalogReads + 1 && document.querySelector('#status-dot.is-warn'),
+    'retry refreshes the still-unavailable catalog');
+  assert.equal(state.installedReads, installedReads);
+
+  click('[data-tab=installed]');
+  await waitFor(() => document.querySelector('#status-dot.is-ok') && document.querySelector('.card-action'),
+    'Installed loads independently of the catalog');
+  assert.equal(count('installed'), '1');
+  click('.card-action');
+  assert.ok(document.querySelector('.drawer-foot .btn-danger'), 'local uninstall is available');
+});
+
+test('a local-only description is searchable and visible on the card and in the drawer in both languages', async t => {
+  const item = { ...local, description: 'Offline description needle', marketManaged: false };
+  const { document, click } = await openPage(t, input => {
+    switch (new URL(input, 'http://market.test').pathname) {
+      case '/api/v2/installed': return json({ context, items: [item] });
+      case '/api/v2/backups': return json({ context, backups: [] });
+      case '/api/v2/bootstrap': return json(bootstrap);
+      case '/api/v2/catalog': return json({ ...catalog, items: [] });
+      default: return failure('NOT_FOUND', 404);
+    }
+  });
+  click('[data-tab=installed]');
+  await waitFor(() => document.querySelector('.card-action'), 'local-only card loaded');
+  const search = document.querySelector('#search');
+  const languages = new Set();
+  for (let i = 0; i < 2; i++) {
+    languages.add(document.querySelector('#btn-lang').textContent);
+    search.value = 'NEEDLE';
+    search.dispatchEvent(new document.defaultView.Event('input'));
+    assert.equal(document.querySelector('.card-desc')?.textContent, item.description);
+    click('.card-action');
+    assert.ok(document.querySelector('#drawer').textContent.includes(item.description));
+    click('.drawer-close');
+    click('#btn-lang');
+  }
+  assert.equal(languages.size, 2);
+});

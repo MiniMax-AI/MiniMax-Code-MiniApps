@@ -106,15 +106,15 @@ function boot() {
     const source = data?.sourceRevision;
     const snapshotChanged = displayedSnapshot !== data?.snapshotRevision;
     const sourceChanged = displayedSource !== source;
-    const tabChanged = iconsTab !== marketplace.tab;
+    const visibleTab = document.visibilityState !== 'hidden' ? marketplace.tab : undefined;
+    const tabChanged = iconsTab !== visibleTab;
     if (snapshotChanged || sourceChanged || tabChanged) {
-      icons.reset(source && (marketplace.tab === 'discover' || selection.hasRemoteSelection)
-        && document.visibilityState !== 'hidden'
+      icons.reset(source && visibleTab && (visibleTab === 'discover' || selection.hasRemoteSelection)
         ? (id, signal) => catalog.icon(id, source, signal) : undefined);
       if (displayedSource && sourceChanged) actions.cancelPreview();
       displayedSource = source;
       displayedSnapshot = data?.snapshotRevision;
-      iconsTab = marketplace.tab;
+      iconsTab = visibleTab;
       if (sourceChanged || snapshotChanged) selection.refreshRemote();
     }
     const platform = local.installed.state.data?.context.platformSupportsChanges

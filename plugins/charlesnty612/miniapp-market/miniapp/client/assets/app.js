@@ -686,7 +686,7 @@ var en = {
   "drawer.testedEnv": "Tested environment",
   "drawer.localBadge": "Installed locally",
   "drawer.detailError": "Could not load full details",
-  "drawer.detailErrorBody": "Showing catalog information only. The plugin detail endpoint did not answer.",
+  "drawer.detailErrorBody": "Some plugin details could not be loaded. Try again.",
   "drawer.backupsLink": "View {count} backup",
   "drawer.backupsLinkPlural": "View {count} backups",
   "drawer.unmanagedNote": "Installed outside this market. Manage it from its original source.",
@@ -1017,7 +1017,7 @@ var zhHans = {
   "drawer.testedEnv": "测试环境",
   "drawer.localBadge": "本地已安装",
   "drawer.detailError": "完整详情加载失败",
-  "drawer.detailErrorBody": "当前只显示目录信息，详情接口没有响应。",
+  "drawer.detailErrorBody": "部分详情加载失败，请重试。",
   "drawer.backupsLink": "查看 {count} 个备份",
   "drawer.backupsLinkPlural": "查看 {count} 个备份",
   "drawer.unmanagedNote": "此插件不是由本市场安装的，请从原安装渠道管理。",
@@ -2595,7 +2595,8 @@ function createMarketplace(events, iconBox2) {
     const unverified = tab === "updates" && !updateCountKnown(data.installed, data.catalog);
     const unresolved = (tab === "installed" || tab === "updates") && data.installed.phase === "ready" && !data.installed.data.context.pluginsDir;
     const failed = unresolved || resource.phase === "error" || tab === "updates" && data.installed.phase === "error";
-    const retry = unresolved || tab === "installed" || tab === "updates" && data.installed.phase === "error" ? events.retryInstalled : events.retryCatalog;
+    const retryInstalled = unresolved || tab === "installed" || tab === "updates" && (data.installed.phase === "error" || data.installed.phase === "stale");
+    const retry = retryInstalled ? events.retryInstalled : events.retryCatalog;
     let title = t("empty.filtered.title");
     let message = t("empty.filtered.body");
     let label = t("filter.reset");
@@ -3322,8 +3323,8 @@ function buildReadmeSection(detail2, preferred, select) {
       )
     );
   }
-  if (missingNote) section.appendChild(h("p", { class: "panel-hint", text: missingNote }));
-  section.appendChild(markdownNode(body, t("drawer.readmeEmpty")));
+  if (missingNote && detail2?.readmeLoaded) section.appendChild(h("p", { class: "panel-hint", text: missingNote }));
+  if (body.trim() || detail2?.readmeLoaded) section.appendChild(markdownNode(body, t("drawer.readmeEmpty")));
   return section;
 }
 function drawerActions(data, events) {
@@ -3561,7 +3562,10 @@ function createSelection({ local, catalog: catalog2, iconBox: iconBox2, actions,
       render();
       if (cached.readmeLoaded) return;
       const detail2 = await catalog2.detail(selected.id, snapshot.sourceRevision, controller.signal);
-      if (isCurrent()) selected.detail = detail2;
+      if (isCurrent()) {
+        selected.detail = detail2;
+        selected.detailError = !detail2.readmeLoaded;
+      }
     } catch (error) {
       if (!isCurrent()) return;
       if (!selected.refreshedOnConflict && error instanceof MarketApiError && (error.code === "STALE_CATALOG" || error.code === "SOURCE_CHANGED")) {
@@ -3972,13 +3976,14 @@ function boot() {
     const source = data?.sourceRevision;
     const snapshotChanged = displayedSnapshot !== data?.snapshotRevision;
     const sourceChanged = displayedSource !== source;
-    const tabChanged = iconsTab !== marketplace.tab;
+    const visibleTab = document.visibilityState !== "hidden" ? marketplace.tab : void 0;
+    const tabChanged = iconsTab !== visibleTab;
     if (snapshotChanged || sourceChanged || tabChanged) {
-      icons.reset(source && (marketplace.tab === "discover" || selection.hasRemoteSelection) && document.visibilityState !== "hidden" ? (id, signal) => catalog2.icon(id, source, signal) : void 0);
+      icons.reset(source && visibleTab && (visibleTab === "discover" || selection.hasRemoteSelection) ? (id, signal) => catalog2.icon(id, source, signal) : void 0);
       if (displayedSource && sourceChanged) actions.cancelPreview();
       displayedSource = source;
       displayedSnapshot = data?.snapshotRevision;
-      iconsTab = marketplace.tab;
+      iconsTab = visibleTab;
       if (sourceChanged || snapshotChanged) selection.refreshRemote();
     }
     const platform = local.installed.state.data?.context.platformSupportsChanges ?? local.backups.state.data?.context.platformSupportsChanges;
