@@ -939,15 +939,19 @@ function reportError(message, error) {
 }
 
 /**
- * The prompt currently typed into one slot's editor, or `''` when there is
+ * The prompt currently typed into one slot's editor, or `null` when there is
  * no editor on the page for it.
  *
+ * An empty string means the user cleared the box, which is a different thing
+ * from having no editor at all: a cleared hand-written prompt has to be sent
+ * as `''` so the slot goes back to the automatic prompt before a render.
+ *
  * @param {string} slotId
- * @returns {string}
+ * @returns {string | null}
  */
 function typedPrompt(slotId) {
   const field = document.getElementById(`prompt-${slotId}`);
-  return field && typeof field.value === 'string' ? field.value : '';
+  return field && typeof field.value === 'string' ? field.value : null;
 }
 
 /**
@@ -955,6 +959,8 @@ function typedPrompt(slotId) {
  *
  * Called before a render, because rendering replaces the page: an edit that
  * was typed but never saved must not be silently replaced by the old prompt.
+ * Clearing the box of a hand-written prompt counts as an edit — it is sent as
+ * an empty prompt, which puts the automatic one back before the render.
  *
  * @param {any} draft
  * @returns {Promise<number>} how many prompts were saved
@@ -964,9 +970,13 @@ async function syncPromptEdits(draft) {
   const slots = [plan.cover, ...(plan.illustrations || [])].filter(Boolean);
   let saved = 0;
   for (const slot of slots) {
-    const typed = typedPrompt(slot.id).trim();
-    if (!typed || typed === String(slot.prompt || '').trim()) continue;
-    await send(`/api/drafts/${encodeURIComponent(draft.id)}/prompt`, 'POST', { slot: slot.id, prompt: typed });
+    const typed = typedPrompt(slot.id);
+    if (typed === null) continue;
+    const value = typed.trim();
+    if (value === String(slot.prompt || '').trim()) continue;
+    // Nothing to clear on an automatic prompt, and no prompt to render with.
+    if (!value && slot.promptSource !== 'manual') continue;
+    await send(`/api/drafts/${encodeURIComponent(draft.id)}/prompt`, 'POST', { slot: slot.id, prompt: value });
     saved += 1;
   }
   return saved;
@@ -1262,7 +1272,12 @@ document.addEventListener('click', async (event) => {
 
     if (action === 'save-prompt' || action === 'reset-prompt') {
       const slotId = actionEl.dataset.slot || '';
-      const prompt = action === 'reset-prompt' ? '' : typedPrompt(slotId);
+      const typed = typedPrompt(slotId);
+      if (action === 'save-prompt' && typed === null) {
+        toast('这个图位的提示词框不在页面上，请刷新后重试', 'error');
+        return;
+      }
+      const prompt = action === 'reset-prompt' ? '' : String(typed);
       try {
         const result = await send(`/api/drafts/${encodeURIComponent(id)}/prompt`, 'POST', { slot: slotId, prompt });
         await refresh();

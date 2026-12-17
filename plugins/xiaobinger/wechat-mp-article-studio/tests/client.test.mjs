@@ -615,3 +615,36 @@ test('resetting a slot shows the automatic prompt again even when it was edited'
 
   assert.equal(dom.document.getElementById('prompt-cover').value, '封面提示词');
 });
+
+test('clearing a hand-written prompt and rendering puts the automatic one back first', async () => {
+  const snapshot = interfaceFixture();
+  snapshot.drafts[0].plan.cover.promptSource = 'manual';
+  const dom = await bootClient(snapshot);
+  await clickAction(dom, { action: 'open-draft', id: 'draft-1' });
+
+  // The box is emptied and Render is pressed without Save or Reset.
+  dom.document.getElementById('prompt-cover').value = '';
+  await clickAction(dom, { action: 'render', slot: 'cover', id: 'draft-1' });
+
+  const savedAt = dom.requests.findIndex(
+    (request) => request.path === '/api/drafts/draft-1/prompt' && request.method === 'POST',
+  );
+  const renderedAt = dom.requests.findIndex((request) => request.path.endsWith('/render'));
+  assert.ok(savedAt >= 0, 'the cleared prompt is sent');
+  assert.ok(renderedAt > savedAt, 'and it is sent before the render starts');
+  assert.match(dom.requests[savedAt].body, /"prompt":""/);
+});
+
+test('clearing an automatic prompt sends nothing before a render', async () => {
+  const dom = await bootClient(interfaceFixture());
+  await clickAction(dom, { action: 'open-draft', id: 'draft-1' });
+
+  dom.document.getElementById('prompt-cover').value = '';
+  await clickAction(dom, { action: 'render', slot: 'cover', id: 'draft-1' });
+
+  assert.equal(
+    dom.requests.some((request) => request.path === '/api/drafts/draft-1/prompt'),
+    false,
+    'there is no hand-written prompt to clear',
+  );
+});

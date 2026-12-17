@@ -20,6 +20,7 @@ import { renderImages } from './images.mjs';
 import { CHECK_KEYS, evaluateGates, interfaceReadiness, manualReadiness, publishViaInterface } from './publishing.mjs';
 import { createPolisher } from './polisher.mjs';
 import { createPromptWriter } from './prompt-writer.mjs';
+import { cloneRecords, nextVersion } from './versions.mjs';
 import { collectAssetPaths } from './paths.mjs';
 
 const STATUS_LABELS = {
@@ -234,19 +235,7 @@ export async function start(context) {
       draft.derived = deriveContent(draft);
       return draft;
     }
-    const next = {
-      ...draft,
-      id: randomUUID(),
-      version: draft.version + 1,
-      title: patch.title ?? draft.title,
-      body: patch.body,
-      status: 'draft',
-      publish: null,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-      versionSource: source,
-      assetsInheritedFrom: draft.version,
-    };
+    const next = nextVersion(draft, patch, source, randomUUID(), new Date().toISOString());
     next.derived = deriveContent(next);
     store.state.drafts.push(next);
     return next;
@@ -509,11 +498,14 @@ export async function start(context) {
           return;
         }
         // A prompt edit belongs to this version of the draft; it never creates
-        // a new version and never touches the body.
+        // a new version and never touches the body. The map is copied before
+        // it is written, so a version that still shares it with an older one
+        // cannot change that older version.
         await store.mutate(() => {
-          draft.promptOverrides = draft.promptOverrides || {};
-          if (outcome.record) draft.promptOverrides[outcome.slot.id] = outcome.record;
-          else delete draft.promptOverrides[outcome.slot.id];
+          const overrides = cloneRecords(draft.promptOverrides);
+          if (outcome.record) overrides[outcome.slot.id] = outcome.record;
+          else delete overrides[outcome.slot.id];
+          draft.promptOverrides = overrides;
           draft.updatedAt = new Date().toISOString();
         });
         const refreshed = buildPlan(draft, style);
@@ -554,15 +546,18 @@ export async function start(context) {
             }
             // Why a slot failed stays on the draft, so the prompt can be
             // fixed after a reload and not only in the toast that just left.
-            draft.renderFailures = draft.renderFailures || {};
-            for (const slotId of Object.keys(result.assets)) delete draft.renderFailures[slotId];
+            // The map is copied before it is written, so a version that still
+            // shares it with an older one cannot change that older version.
+            const failuresBySlot = cloneRecords(draft.renderFailures);
+            for (const slotId of Object.keys(result.assets)) delete failuresBySlot[slotId];
             for (const failure of result.failures) {
-              draft.renderFailures[failure.slotId] = {
+              failuresBySlot[failure.slotId] = {
                 reason: failure.reason,
                 code: failure.code,
                 at: new Date().toISOString(),
               };
             }
+            draft.renderFailures = failuresBySlot;
             draft.updatedAt = new Date().toISOString();
           });
           sendJson(response, 200, {
