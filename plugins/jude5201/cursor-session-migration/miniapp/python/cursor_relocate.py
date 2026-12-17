@@ -27,11 +27,11 @@ mounted right now or that the user pinned is left alone and reported.
 
 import json
 import os
-import stat
 import time
 
 import cursor_regroup as regroup
 import cursor_source as cs
+import deepseek_core as m
 
 EXAMPLES = 20
 DEFAULT_ORDER = 2147483647
@@ -90,58 +90,41 @@ PROJECT_SHOW = (
 )
 
 
-def _dead(path):
-    """True for an absolute path that no longer exists here."""
-    return isinstance(path, str) and path.startswith("/") and not os.path.exists(path)
-
-
-def directory_key(path):
-    """(st_dev, st_ino) of an existing directory; None for anything else.
-    Two paths that name the same directory through different volumes give the
-    same key, which is what makes them one folder."""
-    if not isinstance(path, str) or not path.startswith("/"):
-        return None
-    try:
-        info = os.stat(path)
-    except OSError:
-        return None
-    if not stat.S_ISDIR(info.st_mode):
-        return None
-    return (info.st_dev, info.st_ino)
-
-
 def _lookup(path, cache):
     """(directory, ambiguous) for a path that no longer exists: the same path
     under a mounted volume when exactly one volume holds it, and whether more
     than one volume does. ("", False) when the path still exists or when no
     volume holds it. os.path.isdir() only: no file is opened."""
-    if not _dead(path):
+    if not cs.is_absolute_path(path) or os.path.exists(path):
         return "", False
     if path not in cache:
-        found = []
-        seen = set()
-        for volume in cs._volumes():
-            candidate = volume + path
-            if not os.path.isdir(candidate):
-                continue
-            try:
-                info = os.stat(candidate)
-            except OSError:
-                continue
-            # One directory can be reached through two volume paths (a system
-            # volume and its data volume): compare the directory itself, not
-            # the path string, so that is not mistaken for two candidates.
-            key = (info.st_dev, info.st_ino)
-            if key not in seen:
-                seen.add(key)
-                found.append(candidate)
+        # Shared volume candidates are already de-duplicated by directory
+        # identity; relocate keeps only existing directories here.
+        found = [
+            candidate
+            for candidate in cs.volume_candidates(path)
+            if os.path.isdir(candidate)
+        ]
         cache[path] = (found[0] if len(found) == 1 else "", len(found) > 1)
     return cache[path]
 
 
 def _volume_absent(path):
-    """True for a path under /Volumes/<name> whose volume is not mounted now:
-    the directory may well come back, so nothing about it is decided."""
+    """True when the volume the path names is not mounted now: the directory
+    may well come back, so nothing about it is decided."""
+    if not isinstance(path, str) or not path:
+        return False
+    if os.name == "nt":
+        drive, _ = os.path.splitdrive(path)
+        if drive.startswith("\\\\"):
+            parts = path.replace("/", "\\").split("\\")
+            if len(parts) >= 4 and parts[2] and parts[3]:
+                root = "\\\\" + parts[2] + "\\" + parts[3]
+                return not os.path.isdir(root)
+            return False
+        if len(drive) == 2 and drive[1] == ":":
+            return not os.path.isdir(drive + "\\")
+        return False
     parts = [part for part in path.split("/") if part]
     if len(parts) < 2 or parts[0] != "Volumes":
         return False
@@ -204,7 +187,7 @@ def _groups(db):
         "SELECT " + ",".join(PROJECT_COLUMNS)
         + " FROM local_runtime_projects WHERE project_kind='workspace'"
     ).fetchall():
-        key = directory_key(row["workspace_dir"])
+        key = cs.directory_key(row["workspace_dir"])
         if key is not None:
             groups.setdefault(key, []).append(row)
     return groups
@@ -222,21 +205,6 @@ def _keep(members):
             row["project_id"],
         ),
     )[0]
-
-
-def standing_folders(db):
-    """For every directory a workspace project folder stands at: the folder that
-    stands for it — the one _folders() keeps when several stand there — and
-    whether any folder at that directory was taken out of the sidebar. Reads
-    only.
-
-    The regroup step writes a session into this folder instead of creating a
-    second folder at the same directory under another path, which the path
-    repair would fold back at once."""
-    return {
-        key: {"kept": _keep(members), "hidden": any(row["hidden"] for row in members)}
-        for key, members in _groups(db).items()
-    }
 
 
 def _folders(db):
@@ -292,7 +260,7 @@ def _stale_folders(db, after_repair=False, unrepaired=()):
         " ORDER BY project_id"
     ).fetchall():
         path = row["workspace_dir"]
-        if not _dead(path):
+        if not (cs.is_absolute_path(path) and not os.path.exists(path)):
             continue
         if not row["held"] and not _shaped(row):
             # An empty folder nobody shaped is removed, not hidden.
@@ -379,7 +347,7 @@ def scan(db):
         old = row["workspace_dir"]
         target = resolve(old)
         if not target:
-            if _dead(old):
+            if cs.is_absolute_path(old) and not os.path.exists(old):
                 note = unresolved.setdefault(
                     old,
                     {
@@ -407,7 +375,7 @@ def scan(db):
     folds = _folders(db)
     canonical = {}
     for fold in folds:
-        key = directory_key(fold["workspace"])
+        key = cs.directory_key(fold["workspace"])
         if key is not None:
             canonical[key] = fold["workspace"]
 
@@ -427,12 +395,12 @@ def scan(db):
         targets = []
         stuck = set()
         for value in fields:
-            if _dead(value):
+            if cs.is_absolute_path(value) and not os.path.exists(value):
                 target = resolve(value)
                 if not target:
                     stuck.add(value)
             else:
-                key = directory_key(value)
+                key = cs.directory_key(value)
                 target = ""
                 if key is not None and canonical.get(key, value) != value:
                     target = canonical[key]
@@ -548,7 +516,7 @@ def readback(db):
         " FROM local_runtime_sessions"
     ):
         if any(
-            _dead(value)
+            cs.is_absolute_path(value) and not os.path.exists(value)
             for value in (
                 row["workspace_dir"],
                 row["project_workspace_dir"],
@@ -559,7 +527,8 @@ def readback(db):
     dead_projects = sum(
         1
         for row in db.execute("SELECT workspace_dir FROM local_runtime_projects")
-        if _dead(row["workspace_dir"])
+        if cs.is_absolute_path(row["workspace_dir"])
+        and not os.path.exists(row["workspace_dir"])
     )
     dead_visible = sum(
         1
@@ -567,7 +536,8 @@ def readback(db):
             "SELECT workspace_dir FROM local_runtime_projects"
             " WHERE project_kind='workspace' AND hidden=0"
         )
-        if _dead(row["workspace_dir"])
+        if cs.is_absolute_path(row["workspace_dir"])
+        and not os.path.exists(row["workspace_dir"])
     )
     return {
         "deadSessions": dead_sessions,
@@ -635,6 +605,9 @@ def apply(db):
                 ),
             )
             sessions += cursor.rowcount
+            if cursor.rowcount:
+                # The app does not maintain the search index from a trigger.
+                m.refresh_search_document(db, entry["sessionId"])
         _reaggregate(
             db,
             {entry["projectId"] for entry in result["entries"]}
@@ -708,15 +681,9 @@ def restore(db, journal):
     if not db.in_transaction:
         db.execute("BEGIN IMMEDIATE")
     try:
-        for change in projects:
-            if not isinstance(change, dict):
-                continue
-            cursor = db.execute(
-                PROJECT_UPDATE,
-                (change["oldWorkspace"], change["projectId"], change["workspace"]),
-            )
-            projects_restored += cursor.rowcount
-        # A removed folder has to exist again before a session can point at it.
+        # Rebuild removed folder rows first: a folder that was both re-pathed
+        # and deleted is rebuilt carrying the path apply() wrote, so the guarded
+        # directory rollback below can match it and put the original back.
         for row in removed:
             if not isinstance(row, dict):
                 continue
@@ -729,6 +696,14 @@ def restore(db, journal):
                 PROJECT_INSERT, [row.get(column) for column in PROJECT_COLUMNS]
             )
             folders_restored += 1
+        for change in projects:
+            if not isinstance(change, dict):
+                continue
+            cursor = db.execute(
+                PROJECT_UPDATE,
+                (change["oldWorkspace"], change["projectId"], change["workspace"]),
+            )
+            projects_restored += cursor.rowcount
         # A folder this run took out of the sidebar goes back in, as long as
         # nothing has changed it since.
         for item in hidden:
@@ -762,6 +737,8 @@ def restore(db, journal):
                 ),
             )
             restored += cursor.rowcount
+            if cursor.rowcount:
+                m.refresh_search_document(db, entry["sessionId"])
         _reaggregate(
             db,
             {

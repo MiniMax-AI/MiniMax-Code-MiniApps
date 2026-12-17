@@ -23,7 +23,7 @@ Opening the app never imports a session by itself, and it never writes to the se
 - MiniMax Code 3.1.2 or later; the package declares `surface.window`.
 - `python3` on `PATH`, Python 3.9 or newer, standard library only. The Node entry spawns it.
 - The MiniMax Code data directory at `~/.minimax`. The importer targets that path, so a client configured with a different data directory is not supported. That directory may be a link to a directory elsewhere — a home directory that lives on another volume often is — and is resolved to the directory it stands for; a link below it, in `v2/sqlite` or in the database file, is still refused.
-- The fallback workspace directory (`~/.cursor/cursor-history-index`, resolved to its real path) must already exist when a session cannot be resolved to its original project.
+- The fallback workspace directory (`~/.cursor/cursor-history-index`, resolved to its real path) is needed only by a session that cannot be resolved to its original project. Opening the page, scanning and previewing never require it: an entry that would be written there is reported as an error, and every other entry is listed as usual.
 
 ## Install
 
@@ -80,7 +80,7 @@ When the machine changes — the home directory moves to another volume, a volum
 
 ### Undo
 
-**撤销本次导入** in the confirmation dialog removes exactly what one report added. It refuses when a session was used after the import; the button then turns into **仍然撤销**, which forces the undo. **撤销上次分组** puts regrouped sessions back into their previous directories, and **撤销上次路径修复** puts relocated sessions and project folders back, restores a removed project folder and shows again a folder that was taken out of the task list; each is offered only after a run that actually changed something, and each asks for a confirmation of its own before it writes.
+**撤销本次导入** in the confirmation dialog removes exactly what one report added. It refuses when a session was used after the import; the button then turns into **仍然撤销**, which forces the undo. A project folder the import created is kept, and reported, when you pinned, renamed, reordered, added it to the sidebar or otherwise shaped it afterwards. **撤销上次分组** puts regrouped sessions back into their previous directories, and **撤销上次路径修复** puts relocated sessions and project folders back, restores a removed project folder and shows again a folder that was taken out of the task list; each is offered only after a run that actually changed something, and each asks for a confirmation of its own before it writes.
 
 ## Tested environment
 
@@ -100,6 +100,9 @@ When the machine changes — the home directory moves to another volume, a volum
 - Exercised with an earlier build: the automatic regroup on the same machine, where 317 imported sessions sat in the history index. 304 of them moved into their project directories — 25 into a path Cursor had encoded lossily, 58 past an intermediate directory that no longer exists, 221 into their deepest existing parent — 13 stayed, and the three workspace fields of every imported row still agree.
 - Exercised with the previous build: the same machine after that run, where 13 sessions were left in the history index. 10 of them moved — 9 into the directory the first user question's `@` references point at (8 into a directory whose files had since been deleted, 1 into a directory that still exists) and 1 whose `importedFrom` the app had dropped when the session was continued, recognised again through its first user message — 3 stayed, no row was deleted, and the three workspace fields of every row still agree.
 
+- The package ships a regression test at `tests/test_interrupted_apply.py` (standard-library `unittest`, 12 cases, about six seconds): `python3 -B tests/test_interrupted_apply.py` from the plugin directory. Each case builds its own throwaway data directory and transcripts under the system temp directory and removes them afterwards. It covers an import interrupted before and after its batch commits, resuming it with the same report, what `undo` may remove, a preview that no longer matches the plan, reuse of a project folder on the same directory, and search-index maintenance. It skips itself on Windows.
+- Not exercised on Windows: the Windows path rules (drive letters, UNC paths, verbatim device paths, and moving a directory onto another drive) were written from string rules only and were never run on Windows.
+
 ## Data & access
 
 Files read
@@ -112,7 +115,7 @@ Files written
 
 Nothing in the session store is written when the page opens or when a scan runs; every write below happens only after a confirmation dialog.
 
-- `<dataDir>/v2/sqlite/runtime-state.sqlite`: new session and message rows for a migration; for already imported sessions only the title and `sessionOrigin` (repair), or `workspace_dir`, `project_workspace_dir` and `record_json.workspaceDir` (regroup and path repair), plus `workspace_dir` of a project row (path repair). Path repair also deletes a project row that holds no session and was never shaped by the user, and writes `hidden=1` with a `sidebarRemoval` mark in `extra_data_json` for a project row whose directory exists on no mounted volume. Repair, regroup and path repair never delete a session row and never change a message; only an explicit undo removes the rows one migration added.
+- `<dataDir>/v2/sqlite/runtime-state.sqlite`: new session and message rows for a migration, plus that session's row in the session search index (`local_runtime_session_fts_keys` and `local_runtime_sessions_fts`); for already imported sessions only the title and `sessionOrigin` (repair), or `workspace_dir`, `project_workspace_dir` and `record_json.workspaceDir` (regroup and path repair), plus `workspace_dir` of a project row (path repair), and, in the same transaction, that session's search-index row rewritten from the session row as it is now. Path repair also deletes a project row that holds no session and was never shaped by the user, and writes `hidden=1` with a `sidebarRemoval` mark in `extra_data_json` for a project row whose directory exists on no mounted volume. Repair, regroup and path repair never delete a session row and never change a message; only an explicit undo removes the rows one migration added.
 - `<dataDir>/v2/sessions/<date>/<time>-session_<id>/`: one new history directory per migrated session, holding `messages.jsonl` and a `cursor-migration.json` provenance file. Directories are created with mode 0700 and files with mode 0600.
 - `<dataDir>/cursor-migration/<run>/`: undo journals, one per batch, holding the before-images a later undo needs.
 - `<dataDir>/zcode-migration/writer.lock`: the lock that serialises writers.

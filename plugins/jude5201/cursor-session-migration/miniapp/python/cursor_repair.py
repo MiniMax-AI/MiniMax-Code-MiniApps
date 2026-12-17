@@ -13,6 +13,7 @@ the stored title is cleaned in place instead.
 import json
 
 import cursor_source as cs
+import deepseek_core as m
 
 ALLOWED_ORIGINS = ("local-runtime", "legacy-opencode", "unknown")
 FIXED_ORIGIN = "local-runtime"
@@ -142,6 +143,7 @@ def apply(db):
         db.execute("BEGIN IMMEDIATE")
     try:
         for change in result["changes"]:
+            title_changed = False
             if change["title"] is not None:
                 cursor = db.execute(
                     "UPDATE local_runtime_sessions SET title=?"
@@ -149,6 +151,7 @@ def apply(db):
                     (change["title"], change["sessionId"], change["oldTitle"]),
                 )
                 titles += cursor.rowcount
+                title_changed = cursor.rowcount > 0
             if change["origin"] is not None:
                 cursor = db.execute(
                     "UPDATE local_runtime_sessions"
@@ -158,6 +161,10 @@ def apply(db):
                     (change["origin"], change["sessionId"], change["oldOrigin"]),
                 )
                 origins += cursor.rowcount
+            if title_changed:
+                # Refresh from the row as it now stands (title included); the
+                # app does not maintain the search index from a trigger.
+                m.refresh_search_document(db, change["sessionId"])
         db.commit()
     except Exception:
         db.rollback()

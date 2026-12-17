@@ -112,8 +112,6 @@ def scan(args):
     """Read-only inventory: every transcript, its status and the write target."""
     target = m.target_path(args.data_dir)
     workspace = cs.workspace()
-    if not os.path.isdir(workspace):
-        raise m.MigrationError("工作目录不存在: " + workspace)
     entries, errors = [], []
     for path in cs.transcript_files():
         try:
@@ -164,6 +162,13 @@ def scan(args):
             )
             for entry in fresh[1:]:
                 entry["status"] = "duplicate"
+    if not os.path.isdir(workspace):
+        # Only entries that really fall back to the missing workspace are errors;
+        # everything else still scans normally.
+        for entry in entries:
+            if entry["status"] == "new" and entry["targetWorkspace"] == workspace:
+                entry["status"] = "incompatible"
+                entry["error"] = "Missing workspace directory: " + workspace
     entries.sort(key=lambda entry: (-entry["timeUpdated"], entry["sourcePath"]))
     counts = {}
     for entry in entries:
@@ -215,8 +220,6 @@ def selected_paths(args):
 def make_job(args):
     target = m.target_path(args.data_dir)
     workspace = cs.workspace()
-    if not os.path.isdir(workspace):
-        raise m.MigrationError("工作目录不存在: " + workspace)
     return {
         "source": cs.scan_root(),
         "key": cs.IDENTITY_ROOT,
@@ -279,7 +282,194 @@ def preview(job, path, paths):
     return report
 
 
-def commit(job, path, report, entries, items):
+STRICT_PLAN_FIELDS = (
+    "targetId",
+    "workspace",
+    "historyRelativeDir",
+    "title",
+    "archived",
+    "messageCount",
+    "status",
+)
+
+
+def plan_changes(saved, fresh, full=None):
+    """Fields of the confirmed preview plan that differ from a fresh plan.
+
+    Identity, path, content and restore state are compared strictly. The two
+    timestamps are compared strictly too, except when a removed or hidden
+    project is explicitly restored: plan_in() then derives createdAtMs and
+    updatedAtMs from the current clock, so their exact value drifts forward
+    between preview and apply; there the restore state itself is compared.
+    """
+    changed = [
+        key for key in STRICT_PLAN_FIELDS if saved.get(key) != fresh.get(key)
+    ]
+    fresh_boundary = (
+        full.get("restoreBoundary") if isinstance(full, dict) else None
+    )
+    restore_warning = "Project explicitly restored;"
+    saved_restored = (
+        saved.get("createdAtMs") != saved.get("sourceCreatedAtMs")
+        or saved.get("restoreBoundary") is not None
+        or any(
+            isinstance(item, str) and item.startswith(restore_warning)
+            for item in saved.get("warnings") or []
+        )
+    )
+    fresh_restored = (
+        fresh.get("createdAtMs") != fresh.get("sourceCreatedAtMs")
+        or fresh_boundary is not None
+        or any(
+            isinstance(item, str) and item.startswith(restore_warning)
+            for item in fresh.get("warnings") or []
+        )
+    )
+    if saved_restored != fresh_restored:
+        changed.append("restoreBoundary")
+    elif saved_restored and saved.get("createdAtMs") != saved.get("sourceCreatedAtMs"):
+        old_order = saved.get("updatedAtMs", 0) >= saved.get("createdAtMs", 0)
+        new_order = fresh.get("updatedAtMs", 0) >= fresh.get("createdAtMs", 0)
+        if old_order != new_order:
+            changed.append("updatedAtMs")
+    else:
+        if saved.get("createdAtMs") != fresh.get("createdAtMs"):
+            changed.append("createdAtMs")
+        if saved.get("updatedAtMs") != fresh.get("updatedAtMs"):
+            changed.append("updatedAtMs")
+    # The public plan carries no boundary detail and its atMs follows the
+    # clock, so only the restore state itself is compared, never its ids.
+    return changed
+
+
+IDENTITY_PLAN_FIELDS = ("targetId", "workspace", "historyRelativeDir")
+
+
+def recovered_plan_changes(saved, fresh):
+    """Identity fields that must still match when the target session already exists.
+
+    An interrupted batch that committed before its undo link reached the report,
+    and a re-run on an older report, both plan against a session that is already
+    in the store. Its status, title, message count and timestamps then describe
+    persisted state (continued turns, a rename) instead of the approved plan, so
+    only the identity and the location of the target are compared.
+    """
+    return [key for key in IDENTITY_PLAN_FIELDS if saved.get(key) != fresh.get(key)]
+
+
+def _undo_journals(target):
+    """Readable undo journals under <target>/cursor-migration/*/undo.json as
+    (path, set of target ids). Read-only; links are skipped."""
+    root = target / undo_journal.UNDO_DIR
+    if m.is_link(root) or not root.is_dir():
+        return []
+    try:
+        names = sorted(os.listdir(root))
+    except OSError:
+        return []
+    found = []
+    for name in names:
+        directory = root / name
+        if m.is_link(directory) or not directory.is_dir():
+            continue
+        path = directory / undo_journal.JOURNAL
+        if m.is_link(path) or not path.is_file():
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if (
+            not isinstance(data, dict)
+            or data.get("format") != undo_journal.JOURNAL_FORMAT
+            or data.get("target") != str(target)
+        ):
+            continue
+        sessions = data.get("sessions")
+        if not isinstance(sessions, list):
+            continue
+        ids = {
+            entry.get("targetId")
+            for entry in sessions
+            if isinstance(entry, dict)
+            and entry.get("targetId")
+            and entry.get("status") in ("committed", "pending")
+        }
+        found.append((path, ids))
+    return found
+
+
+def _marker_journal(target, relative):
+    """The undo journal path recorded in a migrated session's provenance marker."""
+    if not isinstance(relative, str) or not relative:
+        return None
+    marker = target / "v2/sessions" / relative / m.MARKER
+    if m.is_link(marker) or not marker.is_file():
+        return None
+    try:
+        provenance = json.loads(marker.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    run_id = provenance.get("undoRun") if isinstance(provenance, dict) else None
+    if not isinstance(run_id, str) or not run_id:
+        return None
+    path = target / undo_journal.UNDO_DIR / run_id / undo_journal.JOURNAL
+    if m.is_link(path) or not path.is_file():
+        return None
+    return path
+
+
+def recover_undo_journals(target, report, entries):
+    """Attach the undo journal of a batch that committed before the report was
+    saved (so its batch entry never reached report["batches"]).
+
+    entries are the ones an earlier apply left running: only those that now plan
+    as already-imported get a journal, because only those batches were written
+    by this report.
+    """
+    wanted = []
+    for entry in entries:
+        if entry.get("status") != "already-imported":
+            continue
+        plan = entry.get("plan") if isinstance(entry.get("plan"), dict) else {}
+        target_id = plan.get("targetId")
+        if target_id:
+            wanted.append((entry["sourceId"], target_id, plan))
+    if not wanted:
+        return
+    referenced = {
+        os.path.abspath(str(batch["undo"]))
+        for batch in report.get("batches", [])
+        if isinstance(batch, dict) and batch.get("undo")
+    }
+    journals = _undo_journals(target)
+    recovered = {}
+    for source_id, target_id, plan in wanted:
+        path = None
+        for candidate, ids in reversed(journals):
+            if target_id in ids:
+                path = candidate
+                break
+        if path is None:
+            # No journal listed this id: report the path the session's own
+            # provenance marker points at instead of losing it.
+            path = _marker_journal(target, plan.get("historyRelativeDir"))
+        if path is None:
+            continue
+        key = os.path.abspath(str(path))
+        recovered.setdefault(key, {"path": str(path), "sourceIds": set()})[
+            "sourceIds"
+        ].add(source_id)
+    for key in sorted(recovered):
+        if key in referenced:
+            continue
+        item = recovered[key]
+        report.setdefault("batches", []).append(
+            {"undo": item["path"], "sourceIds": sorted(item["sourceIds"])}
+        )
+
+
+def commit(job, path, report, entries, items, planned_rows):
     config = job["config"]
     for entry in entries:
         entry["status"] = "running"
@@ -292,6 +482,7 @@ def commit(job, path, report, entries, items):
             config["agent"],
             items,
             restore_projects=config["restoreProjects"],
+            planned=planned_rows,
         )
         report["batches"].append(
             {
@@ -311,19 +502,26 @@ def commit(job, path, report, entries, items):
             entries[0].update(status="failed", error=str(exc))
         else:
             # Isolate the failure: retry every member of the rolled-back batch alone.
-            for entry, item in zip(entries, items):
-                commit(job, path, report, [entry], [item])
+            for entry, item, row in zip(entries, items, planned_rows):
+                commit(job, path, report, [entry], [item], [row])
     save(path, report)
 
 
 def run_apply(job, path, report, batch_size):
     config = job["config"]
-    pending = [entry for entry in report["sessions"] if entry["status"] == "ready"]
+    pending = [
+        entry
+        for entry in report["sessions"]
+        if entry["status"] in ("ready", "running")
+    ]
     emit("start", total=len(pending))
     done = 0
     for offset in range(0, len(pending), batch_size):
         chunk = pending[offset : offset + batch_size]
-        entries, items = [], []
+        entries, items, planned_rows = [], [], []
+        # Entries an earlier apply left running: only those may get an undo
+        # journal attached below, because only those batches belong to this report.
+        interrupted = [entry for entry in chunk if entry["status"] == "running"]
         # Re-check this batch against a fresh snapshot, then close it before writing.
         with m.connect(job["target"] / "v2/sqlite/runtime-state.sqlite") as db:
             legacy = m.check_target(db, config["agent"])
@@ -339,12 +537,25 @@ def run_apply(job, path, report, batch_size):
                         [item],
                         restore_projects=config["restoreProjects"],
                     )
+                    full = rows[0]
                     row = m.public_plan(rows)[0]
-                    if (
-                        isinstance(entry.get("plan"), dict)
-                        and row["fingerprint"] != entry["plan"].get("fingerprint")
-                    ):
-                        raise m.MigrationError("源文件在预览后发生变化，请重新扫描")
+                    saved = entry.get("plan")
+                    if isinstance(saved, dict):
+                        if row["fingerprint"] != saved.get("fingerprint"):
+                            raise m.MigrationError("源文件在预览后发生变化，请重新扫描")
+                        if row["status"] == "already-imported":
+                            # The target is already in the store: a batch that
+                            # committed before the report was saved, or an
+                            # earlier run. Its mutable fields are not the plan.
+                            changed = recovered_plan_changes(saved, row)
+                        else:
+                            changed = plan_changes(saved, row, full)
+                        if changed:
+                            raise m.MigrationError(
+                                "报告与当前计划不一致（"
+                                + "、".join(changed)
+                                + "），请重新扫描并预览"
+                            )
                     entry["plan"] = row
                     if row["status"] == "already-imported":
                         entry["status"] = "already-imported"
@@ -352,11 +563,13 @@ def run_apply(job, path, report, batch_size):
                         continue
                     entries.append(entry)
                     items.append(item)
+                    planned_rows.append(full)
                 except ERRORS as exc:
                     entry.update(status="failed", error=str(exc))
+        recover_undo_journals(job["target"], report, interrupted)
         save(path, report)
         if entries:
-            commit(job, path, report, entries, items)
+            commit(job, path, report, entries, items, planned_rows)
         done += len(chunk)
         emit(
             "progress",

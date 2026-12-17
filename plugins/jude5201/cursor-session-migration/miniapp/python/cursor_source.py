@@ -27,6 +27,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 
 SCAN_DIR = "~/.cursor/projects"
 WORKSPACE = "~/.cursor/cursor-history-index"
@@ -90,12 +91,203 @@ def project_count(root):
     return len(glob.glob(os.path.join(root, "*", "agent-transcripts")))
 
 
-def _same_dir(first, second):
+def _windows_parts(path):
+    """(kind, root, tail) of a Windows path, or None when it is not absolute on
+    Windows. kind is "drive" (C:\work), "unc" (\\server\share\work) or
+    "verbatim" (\\?\C:\work, \\.\pipe). Pure string parsing, so the rules can be
+    checked on any platform."""
+    if not isinstance(path, str) or not path:
+        return None
+    text = path.replace("/", "\\")
+    if text.startswith("\\\\"):
+        parts = text.split("\\")
+        if len(parts) < 4 or not parts[2] or not parts[3]:
+            return None
+        kind = "verbatim" if parts[2] in ("?", ".") else "unc"
+        return kind, "\\\\" + parts[2] + "\\" + parts[3], "\\".join(parts[4:])
+    if (
+        len(text) >= 3
+        and text[1] == ":"
+        and text[0].isascii()
+        and text[0].isalpha()
+        and text[2] == "\\"
+    ):
+        return "drive", text[0].upper() + ":\\", text[3:]
+    return None
+
+
+def _windows_drive_root(root):
+    return (
+        isinstance(root, str)
+        and len(root) == 3
+        and root[1] == ":"
+        and root[0].isascii()
+        and root[0].isalpha()
+        and root[2] in "\\/"
+    )
+
+
+def _windows_rebase(root, path, own_root_exists):
+    """The Windows candidate for path under another volume root, or ''.
+
+    Conservative on purpose: only a drive path whose own drive is gone is
+    re-based onto another drive root, and only when its tail names at least two
+    directories. A UNC or verbatim path is never re-based, because dropping its
+    server and share would point at an unrelated local directory; a path on a
+    drive that is still there is simply gone, not moved."""
+    parts = _windows_parts(path)
+    if parts is None or parts[0] != "drive":
+        return ""
+    _, own_root, tail = parts
+    if own_root_exists or not _windows_drive_root(root):
+        return ""
+    if root.replace("/", "\\").lower() == own_root.lower():
+        return ""
+    if len([part for part in tail.split("\\") if part]) < 2:
+        return ""
+    return root.rstrip("\\/") + "\\" + tail
+
+
+def is_absolute_path(path):
+    """Absolute-path test adapted to this platform.
+
+    POSIX: os.path.isabs. Windows: a drive path (C:\\work), a UNC path
+    (\\\\server\\share\\work) or a verbatim path (\\\\?\\C:\\work). A path that is
+    only rooted (\\work) or written for another platform (/Users/me) is not
+    absolute here: it cannot be repaired on this machine, so nothing about it
+    is decided."""
+    if not isinstance(path, str) or not path:
+        return False
+    if os.name == "nt":
+        return _windows_parts(path) is not None
+    return os.path.isabs(path)
+
+
+def same_directory(first, second):
+    """True when both paths stand for the same directory on this machine.
+
+    POSIX compares (st_dev, st_ino), so two volume paths to one directory are
+    the same directory. On Windows two paths count as the same directory only
+    when os.path.samefile succeeds; otherwise they are distinct.
+    """
+    if not isinstance(first, str) or not isinstance(second, str):
+        return False
+    if os.name == "nt":
+        try:
+            return os.path.samefile(first, second)
+        except OSError:
+            return False
     try:
         one, two = os.stat(first), os.stat(second)
     except OSError:
         return False
     return (one.st_dev, one.st_ino) == (two.st_dev, two.st_ino)
+
+
+def directory_key(path):
+    """Identity of an existing directory, or None when it is not a directory.
+
+    POSIX uses (st_dev, st_ino), so one directory reached through two volume
+    paths has one key. Windows resolves the path to its real (case-folded)
+    name; same_directory() stays the stricter test there.
+    """
+    if not is_absolute_path(path):
+        return None
+    if not os.path.isdir(path):
+        return None
+    if os.name == "nt":
+        try:
+            resolved = os.path.realpath(path)
+        except OSError:
+            return None
+        return ("win", os.path.normcase(resolved))
+    try:
+        info = os.stat(path)
+    except OSError:
+        return None
+    if not stat.S_ISDIR(info.st_mode):
+        return None
+    return (info.st_dev, info.st_ino)
+
+
+_volume_roots_cache = None
+
+
+def volume_roots():
+    """Roots of the volumes another machine's path may now live on.
+
+    macOS: the entries of /Volumes. Windows: the drive roots that exist; the
+    network is never enumerated, and a UNC path is only ever looked for under
+    the share root it names itself, which is the path as written.
+    """
+    global _volume_roots_cache
+    if os.name == "nt":
+        return [
+            letter + ":\\"
+            for letter in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+            if os.path.isdir(letter + ":\\")
+        ]
+    if _volume_roots_cache is None:
+        try:
+            names = sorted(os.listdir("/Volumes"))
+        except OSError:
+            names = []
+        _volume_roots_cache = [
+            os.path.join("/Volumes", name)
+            for name in names
+            if os.path.isdir(os.path.join("/Volumes", name))
+        ]
+    return _volume_roots_cache
+
+
+def _volume_candidate(root, path):
+    """The same path under another volume root, or '' when it cannot be formed."""
+    if os.name == "nt":
+        parts = _windows_parts(path)
+        own = parts[1] if parts else ""
+        return _windows_rebase(root, path, bool(own) and os.path.isdir(own))
+    if not isinstance(root, str) or not root or not is_absolute_path(path):
+        return ""
+    return root.rstrip("/") + path
+
+
+def volume_candidates(path):
+    """Existing paths that name the same location as path, in order: path as
+    written first, then the same path under every volume root. Existing
+    candidates are de-duplicated by directory identity (st_dev, st_ino on
+    POSIX; os.path.samefile on Windows)."""
+    if not isinstance(path, str) or not path:
+        return []
+    raw = [path]
+    if is_absolute_path(path):
+        for root in volume_roots():
+            candidate = _volume_candidate(root, path)
+            if candidate and candidate not in raw:
+                raw.append(candidate)
+    result = []
+    for candidate in raw:
+        try:
+            if not os.path.exists(candidate):
+                continue
+        except OSError:
+            continue
+        if any(same_directory(candidate, kept) for kept in result):
+            continue
+        result.append(candidate)
+    return result
+
+
+def unique_volume_path(path):
+    """The path as written when it exists, otherwise the single de-duplicated
+    volume candidate; '' when none exists or when several distinct volumes do."""
+    if not isinstance(path, str) or not path:
+        return ""
+    if os.path.exists(path):
+        return path
+    candidates = volume_candidates(path)
+    if len(candidates) == 1:
+        return candidates[0]
+    return ""
 
 
 def _home_dirs():
@@ -139,7 +331,7 @@ def discover():
     roots = []
 
     def add(root):
-        if not os.path.isdir(root) or any(_same_dir(root, other) for other in roots):
+        if not os.path.isdir(root) or any(same_directory(root, other) for other in roots):
             return
         entry = describe(root)
         if not entry["transcripts"]:
@@ -333,34 +525,13 @@ BOUNDARY = set(" \t，。、；：！？）」』】》\"'`)]}>;|&")
 TRAILING = ".,;:!?\"'`)]}>"
 MAX_REFERENCE = 300
 MIN_PARTS = 3
-_volumes_cache = None
 _attachment_cache = {}
 
 
-def _volumes():
-    """Every mounted volume: a path Cursor wrote on the machine that owns the
-    transcripts is found here when it is not reachable as written."""
-    global _volumes_cache
-    if _volumes_cache is None:
-        try:
-            names = sorted(os.listdir("/Volumes"))
-        except OSError:
-            names = []
-        _volumes_cache = [
-            os.path.join("/Volumes", name)
-            for name in names
-            if os.path.isdir(os.path.join("/Volumes", name))
-        ]
-    return _volumes_cache
-
-
 def _existing(path):
-    """The path as written, or the same path under a mounted volume; '' when
-    neither exists. os.path.exists() only: no file is opened."""
-    for candidate in [path] + [volume + path for volume in _volumes()]:
-        if os.path.exists(candidate):
-            return candidate
-    return ""
+    """The path as written, or the single mounted-volume path that holds it;
+    '' when it does not exist or when several distinct volumes match."""
+    return unique_volume_path(path)
 
 
 def _reference_dir(token, allow_parent):
@@ -437,6 +608,20 @@ def first_user_text(path):
     return ""
 
 
+def attachment_dir_text(text):
+    """The directory the @ references in one user text point at, or '' when
+    there are none, none can be found on this machine, or they point at more
+    than one directory."""
+    if not text:
+        return ""
+    found = set()
+    for chunk in _reference_chunks(text):
+        directory = _resolve_reference(chunk)
+        if directory:
+            found.add(directory)
+    return found.pop() if len(found) == 1 else ""
+
+
 def attachment_dir(path):
     """The directory the first user question's @ references point at, or '' when
     the question has none, when none of them can be found on this machine, or
@@ -452,16 +637,7 @@ def attachment_dir(path):
         return ""
     if path in _attachment_cache:
         return _attachment_cache[path]
-    result = ""
-    text = first_user_text(path)
-    if text:
-        found = set()
-        for chunk in _reference_chunks(text):
-            directory = _resolve_reference(chunk)
-            if directory:
-                found.add(directory)
-        if len(found) == 1:
-            result = found.pop()
+    result = attachment_dir_text(first_user_text(path))
     _attachment_cache[path] = result
     return result
 
@@ -510,11 +686,14 @@ def project_name(path):
     return parts[index - 1] if index > 0 else ""
 
 
-def file_times(path):
-    """File times in Unix milliseconds: birth time when the platform has it."""
-    info = os.stat(path)
+def _file_times_from(info):
     created = getattr(info, "st_birthtime", None) or info.st_ctime
     return int(created * 1000), int(info.st_mtime * 1000)
+
+
+def file_times(path):
+    """File times in Unix milliseconds: birth time when the platform has it."""
+    return _file_times_from(os.stat(path))
 
 
 def fingerprint(path):
@@ -584,38 +763,53 @@ def visible_parts(content, stats):
     return parts
 
 
-def read_messages(path, stats=None):
-    """Yield (role, visible text parts) for every retained message, in file order."""
+STATS_KEYS = ("kept", "skipped", "dropped", "tools", "unknown", "truncated")
+
+
+def init_stats(stats=None):
     if stats is None:
         stats = {}
-    for key in ("kept", "skipped", "dropped", "tools", "unknown", "truncated"):
+    for key in STATS_KEYS:
         stats.setdefault(key, 0)
+    return stats
+
+
+def parse_message_line(line, stats):
+    """One (role, visible text parts) pair from one transcript line, or None."""
+    line = line.strip()
+    if not line:
+        return None
+    try:
+        row = json.loads(line)
+    except ValueError:
+        stats["skipped"] += 1
+        return None
+    if not isinstance(row, dict):
+        stats["skipped"] += 1
+        return None
+    message = row.get("message")
+    role = row.get("role")
+    if role not in ROLES and isinstance(message, dict):
+        role = message.get("role")
+    if role not in ROLES or not isinstance(message, dict):
+        stats["skipped"] += 1
+        return None
+    parts = visible_parts(message.get("content"), stats)
+    if not parts:
+        stats["skipped"] += 1
+        return None
+    stats["kept"] += 1
+    return role, parts
+
+
+def read_messages(path, stats=None):
+    """Yield (role, visible text parts) for every retained message, in file order."""
+    stats = init_stats(stats)
     with open(path, "r", encoding="utf-8", errors="replace") as handle:
         for line in handle:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                row = json.loads(line)
-            except ValueError:
-                stats["skipped"] += 1
-                continue
-            if not isinstance(row, dict):
-                stats["skipped"] += 1
-                continue
-            message = row.get("message")
-            role = row.get("role")
-            if role not in ROLES and isinstance(message, dict):
-                role = message.get("role")
-            if role not in ROLES or not isinstance(message, dict):
-                stats["skipped"] += 1
-                continue
-            parts = visible_parts(message.get("content"), stats)
-            if not parts:
-                stats["skipped"] += 1
-                continue
-            stats["kept"] += 1
-            yield role, parts
+            parsed = parse_message_line(line, stats)
+            if parsed is not None:
+                yield parsed
 
 
 def summarize(path):
@@ -651,34 +845,67 @@ def summarize(path):
 
 
 def build_item(path):
-    """The normalized item for deepseek_core: one session, text-only parts."""
-    created, updated = file_times(path)
-    stats = {}
+    """The normalized item for deepseek_core: one session, text-only parts.
+
+    The bytes are read in one streaming pass, so the parsed messages, the
+    attachment lookup and the fingerprint all describe the same snapshot.
+    (st_size, st_mtime_ns) are checked before and after the read; a file that
+    changed meanwhile is refused so the preview can be retried.
+    """
+    stats = init_stats({})
     messages = []
     first_user = None
     title = ""
-    for index, (role, parts) in enumerate(read_messages(path, stats), start=1):
-        message_id = "m%06d" % index
-        messages.append(
-            {
-                "id": message_id,
-                "createdAtMs": created + index,
-                "data": {"role": role},
-                "parts": [
-                    {
-                        "id": "%s-p%03d" % (message_id, position),
-                        "data": {"type": "text", "text": text},
-                    }
-                    for position, text in enumerate(parts, start=1)
-                ],
-            }
-        )
-        if role == "user":
-            text = "\n\n".join(parts)
-            if first_user is None:
-                first_user = text
-            if not title:
-                title = one_line(title_text(text))
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        before = os.fstat(handle.fileno())
+        path_before = os.stat(path)
+        if (before.st_dev, before.st_ino) != (
+            path_before.st_dev,
+            path_before.st_ino,
+        ):
+            raise ValueError("源文件在读取前被替换，请重新预览")
+        created, updated = _file_times_from(path_before)
+        index = 0
+        for raw in handle:
+            digest.update(raw)
+            parsed = parse_message_line(
+                raw.decode("utf-8", errors="replace"), stats
+            )
+            if parsed is None:
+                continue
+            role, parts = parsed
+            index += 1
+            message_id = "m%06d" % index
+            messages.append(
+                {
+                    "id": message_id,
+                    "createdAtMs": created + index,
+                    "data": {"role": role},
+                    "parts": [
+                        {
+                            "id": "%s-p%03d" % (message_id, position),
+                            "data": {"type": "text", "text": text},
+                        }
+                        for position, text in enumerate(parts, start=1)
+                    ],
+                }
+            )
+            if role == "user":
+                text = "\n\n".join(parts)
+                if first_user is None:
+                    first_user = text
+                if not title:
+                    title = one_line(title_text(text))
+        after = os.fstat(handle.fileno())
+        path_after = os.stat(path)
+    before_size = (before.st_size, before.st_mtime_ns)
+    if (
+        before_size != (after.st_size, after.st_mtime_ns)
+        or before_size != (path_after.st_size, path_after.st_mtime_ns)
+        or before_size != (path_before.st_size, path_before.st_mtime_ns)
+    ):
+        raise ValueError("源文件在读取过程中发生变化，请重新预览")
     identifiers = [message["id"] for message in messages]
     warnings = []
     if stats.get("truncated"):
@@ -687,18 +914,23 @@ def build_item(path):
         warnings.append("已丢弃 %d 段 thinking/reasoning/工具输出" % stats["dropped"])
     if stats.get("unknown"):
         warnings.append("已忽略 %d 段非文本内容，未复制附件" % stats["unknown"])
+    directory = project_dir(project_name(path))
+    if not directory:
+        directory = attachment_dir_text(first_user) if is_transcript(path) else ""
+    if not directory:
+        directory = workspace()
     return {
         "session": {
             "id": source_id(path),
             "time_created": created,
             "time_updated": updated,
             "title": title or EMPTY_TITLE,
-            "directory": target_workspace(path),
+            "directory": directory,
             "importedFrom": os.path.abspath(path),
         },
         "messages": messages,
         "histories": {"display": identifiers, "active": identifiers},
-        "fingerprint": fingerprint(path),
+        "fingerprint": digest.hexdigest(),
         "warnings": warnings,
         "desktop": None,
     }

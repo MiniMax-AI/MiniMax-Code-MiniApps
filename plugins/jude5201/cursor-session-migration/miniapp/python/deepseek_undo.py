@@ -92,6 +92,30 @@ def project_row(db, workspace):
     return dict(row) if row else None
 
 
+def unshaped_clause(db):
+    """The 'never shaped by the user' conditions cursor_regroup uses, built
+    from the columns the store actually has (same approach as project_row)."""
+    present = {
+        r["name"] for r in db.execute('PRAGMA table_info("local_runtime_projects")')
+    }
+    clauses = []
+    if "pinned" in present:
+        clauses.append("pinned=0")
+    if "hidden" in present:
+        clauses.append("hidden=0")
+    if "display_name" in present:
+        clauses.append("display_name IS NULL")
+    if "listed_at_ms" in present:
+        clauses.append("listed_at_ms IS NULL")
+    if "recent_at_ms" in present:
+        clauses.append("recent_at_ms IS NULL")
+    if "order_index" in present:
+        clauses.append("order_index=2147483647")
+    if "extra_data_json" in present:
+        clauses.append("extra_data_json='{}'")
+    return " AND ".join(clauses) if clauses else "1"
+
+
 class Journal:
     def __init__(self, path, data):
         self.path = path
@@ -196,41 +220,127 @@ class Journal:
             if e["targetId"] in ids and e["status"] == "pending"
         ]
 
-    def committed(self, db, target, rows):
-        """After commit and read-back: inserted row ids and a fingerprint per session."""
+    def record(self, db, target, rows, written):
+        """Inside the write transaction, after the batch wrote its rows and
+        history files: record the undo baseline from what was actually written
+        (inserted message-row ids, the record hash, the messages.jsonl bytes,
+        the directory file list and the project's after-image)."""
         for entry in self._entries(rows):
             sid = entry["targetId"]
-            entry["rows"] = {
-                "messageRowIds": [
-                    r[0]
-                    for r in db.execute(
-                        "SELECT id FROM local_runtime_message_rows WHERE session_id=? ORDER BY id",
-                        (sid,),
-                    )
-                ],
-                "ftsRowids": [
-                    r[0]
-                    for r in db.execute(
-                        "SELECT fts_rowid FROM local_runtime_session_fts_keys WHERE session_id=?",
-                        (sid,),
-                    )
-                ],
-                "projectId": db.execute(
-                    "SELECT project_id FROM local_runtime_sessions WHERE session_id=?",
+            data = written[sid]
+            message_row_ids = [
+                r[0]
+                for r in db.execute(
+                    "SELECT id FROM local_runtime_message_rows WHERE session_id=? ORDER BY id",
                     (sid,),
-                ).fetchone()[0],
+                )
+            ]
+            fts_rowids = [
+                r[0]
+                for r in db.execute(
+                    "SELECT fts_rowid FROM local_runtime_session_fts_keys WHERE session_id=?",
+                    (sid,),
+                )
+            ]
+            project = db.execute(
+                "SELECT project_id FROM local_runtime_sessions WHERE session_id=?",
+                (sid,),
+            ).fetchone()
+            entry["rows"] = {
+                "messageRowIds": message_row_ids,
+                "ftsRowids": fts_rowids,
+                "projectId": project[0] if project else None,
                 "historyFileMigration": True,
             }
-            entry["fingerprint"] = session_state(
-                db, target, sid, entry["historyRelativeDir"]
-            )
-            entry["status"] = "committed"
+            entry["fingerprint"] = {
+                "record": data["record"],
+                "updatedAtMs": data["updatedAtMs"],
+                "title": data["title"],
+                "archived": data["archived"],
+                "status": data["status"],
+                "messageRows": len(message_row_ids),
+                "maxMessageRowId": max(message_row_ids) if message_row_ids else None,
+                "history": data["history"],
+                "files": data["files"],
+            }
         for workspace, project in self.data["projects"].items():
             after = project_row(db, workspace)
             if after is not None:
                 project["after"] = {
                     k: after[k] for k in ("project_id", "hidden", "extra_data_json")
                 }
+        self.save()
+
+    def committed(self, db, target, rows):
+        """After commit and read-back: verify that the committed state still
+        matches the baseline recorded inside the write transaction. The
+        baseline is never rewritten from this read-back, so content the user
+        adds between commit and read-back is not absorbed as the original state."""
+        for entry in self._entries(rows):
+            sid = entry["targetId"]
+            saved = entry.get("fingerprint")
+            expected = entry.get("rows")
+            if not isinstance(saved, dict) or not isinstance(expected, dict):
+                raise m.MigrationError("Undo baseline missing for " + sid)
+            current = session_state(db, target, sid, entry["historyRelativeDir"])
+            changed = changes(saved, current)
+            if changed:
+                raise m.MigrationError(
+                    "Committed session differs from the undo baseline ("
+                    + sid
+                    + ": "
+                    + ", ".join(changed)
+                    + ")"
+                )
+            current_ids = [
+                r[0]
+                for r in db.execute(
+                    "SELECT id FROM local_runtime_message_rows WHERE session_id=? ORDER BY id",
+                    (sid,),
+                )
+            ]
+            if current_ids != expected.get("messageRowIds"):
+                raise m.MigrationError(
+                    "Committed message rows differ from the undo baseline: " + sid
+                )
+            current_fts = [
+                r[0]
+                for r in db.execute(
+                    "SELECT fts_rowid FROM local_runtime_session_fts_keys WHERE session_id=?",
+                    (sid,),
+                )
+            ]
+            if current_fts != expected.get("ftsRowids"):
+                raise m.MigrationError(
+                    "Committed search key rows differ from the undo baseline: " + sid
+                )
+            current_project = db.execute(
+                "SELECT project_id FROM local_runtime_sessions WHERE session_id=?",
+                (sid,),
+            ).fetchone()
+            if (
+                current_project is None
+                or current_project[0] != expected.get("projectId")
+            ):
+                raise m.MigrationError(
+                    "Committed session project differs from the undo baseline: " + sid
+                )
+            entry["status"] = "committed"
+        for workspace, project in self.data["projects"].items():
+            after = project_row(db, workspace)
+            current = (
+                {
+                    k: after[k]
+                    for k in ("project_id", "hidden", "extra_data_json")
+                }
+                if after is not None
+                else None
+            )
+            if current != project.get("after"):
+                raise m.MigrationError(
+                    "Committed workspace project differs from the undo baseline: "
+                    + str(workspace)
+                )
         self.save()
 
     def rolled_back(self, rows):
@@ -288,7 +398,10 @@ def _undo_locked(target, journal, force):
                     continue
                 raise m.MigrationError("Session belongs to another import run: " + sid)
             current = session_state(db, target, sid, entry["historyRelativeDir"])
-            if entry["status"] != "committed":
+            baseline = entry.get("fingerprint")
+            if not isinstance(baseline, dict):
+                # An older journal, or one written before the batch wrote its
+                # rows: there is nothing recorded to verify against.
                 modified.append(
                     {
                         "targetId": sid,
@@ -297,7 +410,10 @@ def _undo_locked(target, journal, force):
                     }
                 )
             else:
-                changed = changes(entry["fingerprint"], current)
+                # A journal that recorded its baseline inside the write
+                # transaction is verified the same way whether or not the
+                # read-back after commit got to mark the entry committed.
+                changed = changes(baseline, current)
                 if changed:
                     modified.append(
                         {
@@ -356,10 +472,16 @@ def _undo_locked(target, journal, force):
                         "Kept the workspace project: it now holds sessions not from this import"
                     )
                 else:
-                    db.execute(
-                        "DELETE FROM local_runtime_projects WHERE project_id=?",
+                    cursor = db.execute(
+                        "DELETE FROM local_runtime_projects WHERE project_id=?"
+                        " AND project_kind='workspace' AND "
+                        + unshaped_clause(db),
                         (after["project_id"],),
                     )
+                    if cursor.rowcount == 0:
+                        warnings.append(
+                            "Kept the workspace project: it has since been customised"
+                        )
                 continue
             if dict(current) == after:
                 before = project["before"]

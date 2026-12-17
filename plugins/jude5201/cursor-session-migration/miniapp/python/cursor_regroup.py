@@ -22,7 +22,8 @@ The app rewrites extra_data_json when a session is continued, which drops the
 importer's importedFrom. recover_sources() finds the transcript behind such a
 session again: a session still sitting in the history index whose first user
 message is identical to the first user message of exactly one transcript that no
-other session claims.
+other session claims, and always only when the session id is the deterministic
+target id the importer derives from that transcript.
 
   preview(db)          read-only: what would change
   apply(db)            one transaction guarded by the values read, then a read-back
@@ -33,6 +34,7 @@ import json
 import os
 
 import cursor_source as cs
+import deepseek_core as m
 
 AGGREGATE = (
     "UPDATE local_runtime_projects"
@@ -97,7 +99,8 @@ def recover_sources(db, rows):
 
     Only a session still sitting in the history index is considered, and only when
     exactly one transcript that no session claims starts with the very same first
-    user message. Nothing is written."""
+    user message AND hashes to this session id with the importer's identity root;
+    a session whose identity cannot be proven is left alone. Nothing is written."""
     index = cs.workspace()
     orphans = [
         row
@@ -121,23 +124,22 @@ def recover_sources(db, rows):
     found = {}
     used = set()
     for row in orphans:
-        text = _first_user_text(db, row["session_id"])
+        sid = row["session_id"]
+        text = _first_user_text(db, sid)
         matches = [
-            path for path in (texts.get(text, []) if text else []) if path not in used
+            path
+            for path in (texts.get(text, []) if text else [])
+            if path not in used
+            and m.identity(cs.IDENTITY_ROOT, cs.source_id(path)) == sid
         ]
         if len(matches) == 1:
-            found[row["session_id"]] = matches[0]
+            found[sid] = matches[0]
             used.add(matches[0])
     return found
 
 
 def scan(db):
     """Every imported row whose original project directory can be resolved."""
-    # Imported here: cursor_relocate imports this module for its aggregate
-    # statement, so a top-level import would be a cycle.
-    import cursor_relocate as relocate
-
-    standing = relocate.standing_folders(db)
     changes = []
     scanned = 0
     unresolved = 0
@@ -157,17 +159,17 @@ def scan(db):
         if not target:
             unresolved += 1
             continue
-        folder = standing.get(relocate.directory_key(target))
-        if folder is not None:
+        project = m.select_project(db, target)
+        if project is not None:
             # A project folder already stands at that directory: the session
             # goes into it, spelled the way that folder is spelled. A second
             # folder at the same directory under the resolved path would be
             # folded back by the path repair at once, and the two steps would
             # keep rewriting the same rows.
-            if folder["hidden"]:
+            if project["hidden"]:
                 unresolved += 1
                 continue
-            target = folder["kept"]["workspace_dir"]
+            target = project["workspace_dir"]
         if target in hidden:
             unresolved += 1
             continue
@@ -301,6 +303,9 @@ def apply(db):
                 ),
             )
             moved += cursor.rowcount
+            if cursor.rowcount:
+                # The app does not maintain the search index from a trigger.
+                m.refresh_search_document(db, change["sessionId"])
         _reaggregate(
             db,
             {change["oldProjectId"] for change in result["changes"]}
@@ -371,6 +376,8 @@ def restore(db, journal):
                 ),
             )
             restored += cursor.rowcount
+            if cursor.rowcount:
+                m.refresh_search_document(db, entry["sessionId"])
         _reaggregate(
             db,
             {entry.get("oldProjectId") for entry in entries}

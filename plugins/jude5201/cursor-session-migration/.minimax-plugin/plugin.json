@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "name": "cursor-session-migration",
   "displayName": "Cursor 会话迁移",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "扫描本机 Cursor 的 Agent 会话，勾选并确认后迁入 MiniMax Code，迁完可在任务列表里打开并继续看原文。",
   "author": "个人开发者",
   "icon": "icon.png",
