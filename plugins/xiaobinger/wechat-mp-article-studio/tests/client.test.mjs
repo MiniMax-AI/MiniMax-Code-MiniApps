@@ -32,6 +32,7 @@ function makeDom(
     html: '<p>styled html</p>',
     text: 'plain text\n\n![](C:\\assets\\one.jpg)',
   },
+  suggestPayload = { call: { status: 'done', suggestion: 'Agent 改写后的提示词', message: '' } },
 ) {
   /** @type {Map<string, any>} */
   const elements = new Map();
@@ -99,6 +100,8 @@ function makeDom(
       let payload = snapshot;
       if (String(path).startsWith('/api/tools')) payload = tools;
       else if (String(path).startsWith('/api/export/')) payload = exportPayload;
+      else if (String(path).endsWith('/prompt-suggest')) payload = { callId: 'call-1', slot: 'cover' };
+      else if (String(path).startsWith('/api/prompt-suggest/')) payload = suggestPayload;
       return { ok: true, status: 200, json: async () => payload };
     },
     setTimeout,
@@ -129,10 +132,11 @@ function makeDom(
  * @param {any} snapshot
  * @param {any} [tools]
  * @param {any} [exportPayload]
+ * @param {any} [suggestPayload]
  */
-async function bootClient(snapshot, tools, exportPayload) {
+async function bootClient(snapshot, tools, exportPayload, suggestPayload) {
   const source = await readFile(join(clientDir, 'app.js'), 'utf8');
-  const dom = makeDom(snapshot, tools, exportPayload);
+  const dom = makeDom(snapshot, tools, exportPayload, suggestPayload);
   vm.createContext(dom.context);
   vm.runInContext(source, dom.context, { filename: 'app.js' });
   // Let boot() finish its awaits.
@@ -486,4 +490,66 @@ test('a slot shows why it last failed to render', async () => {
 
   const main = dom.elements.get('app-main');
   assert.match(main.innerHTML, /上一次渲染失败：图片生成失败：内容审核未通过/);
+});
+
+/* ------------------------------------------------------------------ *
+ * 「让 Agent 重写提示词」
+ * ------------------------------------------------------------------ */
+
+/** The polling interval is 1.2 s; a terminal status stops it. */
+async function settleSuggest() {
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+}
+
+test('every image slot can ask the Agent to rewrite its prompt', async () => {
+  const dom = await bootClient(interfaceFixture());
+  await clickAction(dom, { action: 'open-draft', id: 'draft-1' });
+
+  const main = dom.elements.get('app-main');
+  assert.match(main.innerHTML, /data-action="suggest-prompt" data-slot="cover"/);
+  assert.match(main.innerHTML, /让 Agent 重写提示词/);
+});
+
+test('asking for a rewrite starts a turn for that slot', async () => {
+  const dom = await bootClient(interfaceFixture());
+  await clickAction(dom, { action: 'open-draft', id: 'draft-1' });
+  await clickAction(dom, { action: 'suggest-prompt', slot: 'cover', id: 'draft-1' });
+  await settleSuggest();
+
+  const posted = dom.requests.find(
+    (request) => request.path === '/api/drafts/draft-1/prompt-suggest' && request.method === 'POST',
+  );
+  assert.ok(posted, 'the rewrite is started for the slot');
+  assert.match(posted.body, /"slot":"cover"/);
+});
+
+test('a finished rewrite is put into the editor and left unsaved', async () => {
+  const dom = await bootClient(interfaceFixture());
+  await clickAction(dom, { action: 'open-draft', id: 'draft-1' });
+  await clickAction(dom, { action: 'suggest-prompt', slot: 'cover', id: 'draft-1' });
+  await settleSuggest();
+
+  assert.equal(dom.document.getElementById('prompt-cover').value, 'Agent 改写后的提示词');
+  assert.equal(
+    dom.requests.some((request) => request.path === '/api/drafts/draft-1/prompt'),
+    false,
+    'a suggestion is never saved on its own',
+  );
+});
+
+test('a failed rewrite says so on the slot and saves nothing', async () => {
+  const dom = await bootClient(interfaceFixture(), undefined, undefined, {
+    call: { status: 'failed', failureCode: 'AGENT_NO_RESULT', failureMessage: 'Agent 未产出可用结果', suggestion: '' },
+  });
+  await clickAction(dom, { action: 'open-draft', id: 'draft-1' });
+  await clickAction(dom, { action: 'suggest-prompt', slot: 'cover', id: 'draft-1' });
+  await settleSuggest();
+
+  const main = dom.elements.get('app-main');
+  assert.match(main.innerHTML, /改写失败（AGENT_NO_RESULT）/);
+  assert.match(main.innerHTML, /原提示词保持不变/);
+  assert.equal(
+    dom.requests.some((request) => request.path === '/api/drafts/draft-1/prompt'),
+    false,
+  );
 });

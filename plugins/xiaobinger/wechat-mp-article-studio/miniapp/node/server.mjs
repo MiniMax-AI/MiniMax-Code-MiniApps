@@ -19,6 +19,7 @@ import { buildPlan, checkDuplicate, deriveContent, preparePromptOverride, toPlai
 import { renderImages } from './images.mjs';
 import { CHECK_KEYS, evaluateGates, interfaceReadiness, manualReadiness, publishViaInterface } from './publishing.mjs';
 import { createPolisher } from './polisher.mjs';
+import { createPromptWriter } from './prompt-writer.mjs';
 import { collectAssetPaths } from './paths.mjs';
 
 const STATUS_LABELS = {
@@ -39,6 +40,7 @@ export async function start(context) {
   const store = createStore(context.dataDir);
   await store.init();
   const polisher = createPolisher(context);
+  const promptWriter = createPromptWriter(context);
   const assetsDir = join(context.dataDir, 'assets');
 
   const clientEntry = await readFile(join(context.pluginRoot, 'miniapp/client/index.html'), 'utf8');
@@ -808,6 +810,73 @@ export async function start(context) {
           state.styles = state.styles.filter((/** @type {any} */ item) => item.id !== id);
         });
         sendJson(response, 200, { snapshot: snapshot() });
+        return;
+      }
+
+      // The prompt-rewrite routes come before the polish ones on purpose: the
+      // polish routes match on a bare suffix and would otherwise claim these
+      // paths and look the call up under the wrong id.
+      if (method === 'POST' && path.endsWith('/prompt-suggest')) {
+        const id = path.slice('/api/drafts/'.length, path.length - '/prompt-suggest'.length);
+        const draft = store.draft(id);
+        if (!draft) {
+          sendJson(response, 404, { error: 'draft_not_found' });
+          return;
+        }
+        const body = await readJson(request);
+        const style = findStyle(draft.styleId, store.styles());
+        const plan = buildPlan(draft, style);
+        const slot = [plan.cover, ...(plan.illustrations || [])].find(
+          (item) => item && item.id === String(body.slot ?? ''),
+        );
+        if (!slot) {
+          sendJson(response, 400, { error: 'slot_not_found', message: '这个图位在当前方案里不存在，请刷新页面后重试。' });
+          return;
+        }
+        const failure = (draft.renderFailures || {})[slot.id];
+        // The turn only proposes a text; nothing is written and nothing is
+        // rendered here.
+        const call = promptWriter.start({
+          draft,
+          slot,
+          currentPrompt: slot.prompt,
+          failureReason: String(failure?.reason ?? ''),
+        });
+        sendJson(response, 202, { callId: call.callId, slot: slot.id });
+        return;
+      }
+
+      if (method === 'GET' && path.startsWith('/api/prompt-suggest/')) {
+        const callId = path.slice('/api/prompt-suggest/'.length);
+        const record = promptWriter.read(callId);
+        if (!record) {
+          sendJson(response, 404, { error: 'call_not_found' });
+          return;
+        }
+        sendJson(response, 200, { call: record });
+        return;
+      }
+
+      if (method === 'POST' && path.startsWith('/api/prompt-suggest/') && path.endsWith('/permission')) {
+        const callId = path.slice('/api/prompt-suggest/'.length, path.length - '/permission'.length);
+        const body = await readJson(request);
+        const outcome = await promptWriter.replyPermission(callId, body.decision === 'deny' ? 'deny' : 'allowOnce');
+        sendJson(response, outcome.ok ? 200 : 409, outcome);
+        return;
+      }
+
+      if (method === 'POST' && path.startsWith('/api/prompt-suggest/') && path.endsWith('/answer')) {
+        const callId = path.slice('/api/prompt-suggest/'.length, path.length - '/answer'.length);
+        const body = await readJson(request);
+        const answers = Array.isArray(body.answers) ? body.answers : [];
+        const outcome = await promptWriter.answerQuestion(callId, answers);
+        sendJson(response, outcome.ok ? 200 : 409, outcome);
+        return;
+      }
+
+      if (method === 'POST' && path.startsWith('/api/prompt-suggest/') && path.endsWith('/cancel')) {
+        const callId = path.slice('/api/prompt-suggest/'.length, path.length - '/cancel'.length);
+        sendJson(response, 200, promptWriter.cancel(callId));
         return;
       }
 
