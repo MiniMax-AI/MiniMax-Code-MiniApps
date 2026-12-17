@@ -127,6 +127,7 @@ The MiniMax Code Agent communicates through the host MCP client. Business reques
 | [Docx Studio](plugins/ryze-t/docx-studio/) | A local Word editor: read and edit .docx with a Word-style ribbon, let an AI assistant change the document by chat or on a selection, and roll back through a version timeline. | [Ryze-T](https://github.com/Ryze-T) |
 | [Zugecang Warehouse Finder](plugins/sylvanxiao2/zugecang-find-warehouse/) | Search rental warehouses by city, use, area and rent, with an engineering-drawing map of every match. | [sylvanxiao2](https://github.com/sylvanxiao2) |
 | [King Of The Night Cycle](plugins/unclemoc/credit-cycler/) | Watches the 5-hour window and the weekly quota: it resumes the tasks that stopped when the quota ran out, and — once you arm it in the panel — spends the earliest-expiring reset card when the level drops below your threshold. Auto-spend can only be armed by you in the panel; the Agent's tools cannot turn it on, and the grant expires by itself (8 hours by default, 24 at most). Requires MiniMax Code 3.1.20 or later. | [UncleMoc (BGISMALL)](https://github.com/UncleMoc) |
+| [临创VR全景平台](plugins/upweirong/miniapp-d67e1d83-a228-4a0d-bb97-39c08db5709b/README.md) | 720° equirectangular panorama tours for 临创装饰: import images, group them into albums, link the scenes with hotspots and share read-only deep links that open straight into a scene | [upweirong](https://github.com/upweirong) |
 <!-- miniapps-catalog:end -->
 
 <details>
