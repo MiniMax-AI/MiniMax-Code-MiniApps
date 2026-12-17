@@ -20,6 +20,7 @@ const state = {
   busy: false,
   exportPreview: null,
   polish: null,
+  renderError: null,
   form: {
     topic: '',
     title: '',
@@ -526,7 +527,10 @@ function renderDetail() {
   const assetImage = (asset) =>
     asset ? `<img src="/api/assets/${esc(asset.assetId)}" alt="${esc(asset.role || '配图')}" />` : '';
 
-  const slotCard = (slot, asset) => `
+  const slotCard = (slot, asset) => {
+    const manual = slot.promptSource === 'manual';
+    const failure = (draft.renderFailures || {})[slot.id];
+    return `
     <article class="plan-slot">
       <div class="plan-slot__media">
         ${
@@ -542,15 +546,39 @@ function renderDetail() {
         </div>
         <p class="section-desc" style="margin:0;">${esc(slot.anchor)}</p>
         <ul class="check-list">${(slot.checklist || []).map((item) => `<li>${esc(item)}</li>`).join('')}</ul>
-        <button class="btn btn--link" data-action="render" data-slot="${esc(slot.id)}" data-id="${esc(draft.id)}" type="button"${
-          state.busy ? ' disabled' : ''
-        }>${asset ? '按当前要求重渲这一张' : '按当前要求生成这一张'}</button>
-        <details>
-          <summary class="section-desc" style="cursor:pointer;">生成提示词</summary>
-          <pre class="prompt-box">${esc(slot.prompt)}</pre>
-        </details>
+        ${
+          failure
+            ? `<div class="notice notice--warn" style="margin:0;">上一次渲染失败：${esc(failure.reason)}</div>`
+            : ''
+        }
+        ${
+          slot.overrideStale
+            ? '<div class="notice notice--warn" style="margin:0;">之前手改的提示词对应的小节已经变了，这一格现在用自动提示词。</div>'
+            : ''
+        }
+        <div class="field" style="margin:0;">
+          <label class="field__label" for="prompt-${esc(slot.id)}">生成提示词${manual ? '（已手动修改）' : ''}</label>
+          <textarea id="prompt-${esc(slot.id)}" class="prompt-box prompt-editor" rows="6" spellcheck="false">${esc(slot.prompt)}</textarea>
+          <p class="field__hint" style="margin:0;">可以直接改这一段；比例仍按本图位（${esc(slot.ratio)}）生效。留空后保存即恢复自动提示词。</p>
+        </div>
+        <div class="row">
+          <button class="btn btn--link" data-action="save-prompt" data-slot="${esc(slot.id)}" data-id="${esc(draft.id)}" type="button"${
+            state.busy ? ' disabled' : ''
+          }>保存提示词</button>
+          ${
+            manual
+              ? `<button class="btn btn--link" data-action="reset-prompt" data-slot="${esc(slot.id)}" data-id="${esc(draft.id)}" type="button"${
+                  state.busy ? ' disabled' : ''
+                }>恢复自动</button>`
+              : ''
+          }
+          <button class="btn btn--link" data-action="render" data-slot="${esc(slot.id)}" data-id="${esc(draft.id)}" type="button"${
+            state.busy ? ' disabled' : ''
+          }>${asset ? '按当前要求重渲这一张' : '按当前要求生成这一张'}</button>
+        </div>
       </div>
     </article>`;
+  };
 
   const coverAsset = draft.assets?.cover;
   const illustrationAssets = draft.assets?.illustrations || {};
@@ -689,12 +717,8 @@ function renderDetail() {
       </div>
       ${state.tools.error ? `<div class="notice notice--warn" style="margin-top:12px;">${esc(state.tools.error)}</div>` : ''}
       ${
-        state.renderFailures && state.renderFailures.draftId === draft.id && state.renderFailures.failures.length
-          ? `<div class="notice notice--warn" style="margin-top:12px;">
-              ${state.renderFailures.failures
-                .map((failure) => `${esc(failure.role || failure.slotId)}：${esc(failure.reason)}`)
-                .join('<br />')}
-            </div>`
+        state.renderError && state.renderError.draftId === draft.id
+          ? `<div class="notice notice--warn" style="margin-top:12px;">${esc(state.renderError.message)}</div>`
           : ''
       }
     </section>
@@ -855,6 +879,40 @@ function reportError(message, error) {
 }
 
 /**
+ * The prompt currently typed into one slot's editor, or `''` when there is
+ * no editor on the page for it.
+ *
+ * @param {string} slotId
+ * @returns {string}
+ */
+function typedPrompt(slotId) {
+  const field = document.getElementById(`prompt-${slotId}`);
+  return field && typeof field.value === 'string' ? field.value : '';
+}
+
+/**
+ * Save every prompt the user changed but has not saved yet.
+ *
+ * Called before a render, because rendering replaces the page: an edit that
+ * was typed but never saved must not be silently replaced by the old prompt.
+ *
+ * @param {any} draft
+ * @returns {Promise<number>} how many prompts were saved
+ */
+async function syncPromptEdits(draft) {
+  const plan = draft?.plan || {};
+  const slots = [plan.cover, ...(plan.illustrations || [])].filter(Boolean);
+  let saved = 0;
+  for (const slot of slots) {
+    const typed = typedPrompt(slot.id).trim();
+    if (!typed || typed === String(slot.prompt || '').trim()) continue;
+    await send(`/api/drafts/${encodeURIComponent(draft.id)}/prompt`, 'POST', { slot: slot.id, prompt: typed });
+    saved += 1;
+  }
+  return saved;
+}
+
+/**
  * The publish interface this draft would use, named for the confirmation.
  *
  * @param {string} draftId
@@ -952,6 +1010,7 @@ document.addEventListener('click', async (event) => {
       state.view = 'detail';
       state.exportPreview = null;
       state.polish = null;
+      state.renderError = null;
       render();
       return;
     }
@@ -1025,7 +1084,35 @@ document.addEventListener('click', async (event) => {
       return;
     }
 
+    if (action === 'save-prompt' || action === 'reset-prompt') {
+      const slotId = actionEl.dataset.slot || '';
+      const prompt = action === 'reset-prompt' ? '' : typedPrompt(slotId);
+      try {
+        const result = await send(`/api/drafts/${encodeURIComponent(id)}/prompt`, 'POST', { slot: slotId, prompt });
+        await refresh();
+        toast(
+          result.promptSource === 'manual' ? '提示词已保存，渲染会用这一版' : '已恢复为自动提示词',
+          'ok',
+        );
+      } catch (error) {
+        reportError('提示词没有保存', error);
+      }
+      return;
+    }
+
     if (action === 'render') {
+      // Read the editors before the page is re-rendered: a prompt typed but
+      // not saved has to reach the server, or the render would use the old one.
+      const draft = (state.snapshot.drafts || []).find((item) => item.id === id);
+      let savedPrompts = 0;
+      if (draft) {
+        try {
+          savedPrompts = await syncPromptEdits(draft);
+        } catch (error) {
+          reportError('提示词没有保存，未开始渲染', error);
+          return;
+        }
+      }
       state.busy = true;
       render();
       try {
@@ -1033,12 +1120,17 @@ document.addEventListener('click', async (event) => {
           target: actionEl.dataset.target || 'all',
           slot: actionEl.dataset.slot || '',
         });
+        state.renderError = null;
         await refresh();
         const failures = result.failures || [];
-        state.renderFailures = { draftId: id, failures };
-        await refresh();
+        const saved = savedPrompts ? `（已先保存 ${savedPrompts} 处提示词修改）` : '';
         const detail = failures.length ? `，${failures.length} 个失败：${failures[0].reason}` : '';
-        toast(`已渲染 ${result.rendered} 张图片${detail}`, failures.length ? 'error' : 'ok');
+        toast(`已渲染 ${result.rendered} 张图片${saved}${detail}`, failures.length ? 'error' : 'ok');
+      } catch (error) {
+        // A whole render that could not start has no slot to hang the reason
+        // on, so it is shown on the page instead of only in the toast.
+        state.renderError = { draftId: id, message: error?.message || '图片渲染失败' };
+        reportError('图片渲染失败', error);
       } finally {
         state.busy = false;
         render();

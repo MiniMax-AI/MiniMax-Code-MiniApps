@@ -75,7 +75,7 @@ function makeDom(
 
   /** @type {string[]} */
   const confirms = [];
-  /** @type {{ path: string, method: string }[]} */
+  /** @type {{ path: string, method: string, body: string }[]} */
   const requests = [];
   /** @type {string[]} */
   const copied = [];
@@ -95,7 +95,7 @@ function makeDom(
     navigator: { language: 'zh-CN', clipboard: { writeText: async (/** @type {string} */ text) => { copied.push(String(text)); } } },
     console,
     fetch: async (/** @type {string} */ path, /** @type {any} */ options = {}) => {
-      requests.push({ path: String(path), method: String(options.method || 'GET') });
+      requests.push({ path: String(path), method: String(options.method || 'GET'), body: String(options.body || '') });
       let payload = snapshot;
       if (String(path).startsWith('/api/tools')) payload = tools;
       else if (String(path).startsWith('/api/export/')) payload = exportPayload;
@@ -407,4 +407,83 @@ test('re-rendering one slot asks the server for that slot only', async () => {
 
   const posted = dom.requests.find((request) => request.path.endsWith('/render') && request.method === 'POST');
   assert.ok(posted, 'the slot is sent to the server');
+});
+
+/* ------------------------------------------------------------------ *
+ * Hand-written image prompts
+ * ------------------------------------------------------------------ */
+
+test('every image slot shows a prompt that can be edited', async () => {
+  const dom = await bootClient(interfaceFixture());
+  await clickAction(dom, { action: 'open-draft', id: 'draft-1' });
+
+  const main = dom.elements.get('app-main');
+  assert.match(main.innerHTML, /<textarea id="prompt-cover"/);
+  assert.match(main.innerHTML, /<textarea id="prompt-illustration-1"/);
+  assert.match(main.innerHTML, /封面提示词/);
+  assert.match(main.innerHTML, /data-action="save-prompt" data-slot="cover"/);
+});
+
+test('saving a prompt sends the typed text to the server', async () => {
+  const dom = await bootClient(interfaceFixture());
+  await clickAction(dom, { action: 'open-draft', id: 'draft-1' });
+
+  dom.document.getElementById('prompt-cover').value = '只画一张铁面具的特写，不要出现人名';
+  await clickAction(dom, { action: 'save-prompt', slot: 'cover', id: 'draft-1' });
+
+  const posted = dom.requests.find(
+    (request) => request.path === '/api/drafts/draft-1/prompt' && request.method === 'POST',
+  );
+  assert.ok(posted, 'the prompt is sent to the server');
+  assert.match(posted.body, /只画一张铁面具的特写/);
+  assert.match(posted.body, /"slot":"cover"/);
+});
+
+test('resetting a prompt sends an empty prompt', async () => {
+  const dom = await bootClient(interfaceFixture());
+  await clickAction(dom, { action: 'open-draft', id: 'draft-1' });
+  await clickAction(dom, { action: 'reset-prompt', slot: 'cover', id: 'draft-1' });
+
+  const posted = dom.requests.find(
+    (request) => request.path === '/api/drafts/draft-1/prompt' && request.method === 'POST',
+  );
+  assert.ok(posted);
+  assert.match(posted.body, /"prompt":""/);
+});
+
+test('a prompt typed but not saved is saved before the slot is rendered', async () => {
+  const dom = await bootClient(interfaceFixture());
+  await clickAction(dom, { action: 'open-draft', id: 'draft-1' });
+
+  dom.document.getElementById('prompt-cover').value = '改过但没保存的提示词';
+  await clickAction(dom, { action: 'render', slot: 'cover', id: 'draft-1' });
+
+  const savedAt = dom.requests.findIndex((request) => request.path === '/api/drafts/draft-1/prompt');
+  const renderedAt = dom.requests.findIndex((request) => request.path.endsWith('/render'));
+  assert.ok(savedAt >= 0, 'the unsaved prompt is saved');
+  assert.ok(renderedAt >= 0, 'the slot is rendered');
+  assert.ok(savedAt < renderedAt, 'the prompt is saved before the render starts');
+});
+
+test('an untouched prompt is not sent again before a render', async () => {
+  const dom = await bootClient(interfaceFixture());
+  await clickAction(dom, { action: 'open-draft', id: 'draft-1' });
+  await clickAction(dom, { action: 'render', slot: 'cover', id: 'draft-1' });
+
+  assert.equal(
+    dom.requests.some((request) => request.path === '/api/drafts/draft-1/prompt'),
+    false,
+  );
+});
+
+test('a slot shows why it last failed to render', async () => {
+  const snapshot = interfaceFixture();
+  snapshot.drafts[0].renderFailures = {
+    cover: { reason: '图片生成失败：内容审核未通过', code: 'IMAGE_GENERATION_FAILED', at: '' },
+  };
+  const dom = await bootClient(snapshot);
+  await clickAction(dom, { action: 'open-draft', id: 'draft-1' });
+
+  const main = dom.elements.get('app-main');
+  assert.match(main.innerHTML, /上一次渲染失败：图片生成失败：内容审核未通过/);
 });
