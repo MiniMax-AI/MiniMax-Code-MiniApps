@@ -230,3 +230,7 @@ The gate never trusts a tool's prose and never trusts a cached answer.
 - The publish gate is checked against the tool inventory of the running client. On a machine with no
   WeChat Connector or MCP server connected, all three checks report 「未接入」 and the two publish
   buttons stay disabled.
+- Two known limits of the path containment, carried over from the review of 1.1.0 and left as they
+  are: an image *reference* in the body is filtered, but ordinary sentence text can still mention a
+  path; and the check compares resolved path segments, so it does not follow a symlink placed inside
+  `assets/`.
