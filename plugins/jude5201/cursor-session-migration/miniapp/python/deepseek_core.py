@@ -625,6 +625,53 @@ def select_project(db, workspace):
     return matches[0]
 
 
+def imported_from_values(db):
+    """importedFrom values recorded on target sessions, exactly as stored."""
+    values = set()
+    for (raw,) in db.execute(
+        "SELECT extra_data_json FROM local_runtime_sessions"
+        " WHERE extra_data_json LIKE '%importedFrom%'"
+    ):
+        try:
+            value = json.loads(raw).get("importedFrom")
+        except (ValueError, AttributeError):
+            continue
+        if isinstance(value, str) and value:
+            values.add(value)
+    return values
+
+
+def source_spellings(path):
+    """The path as given and its real path: the two spellings scan compares."""
+    if not isinstance(path, str) or not path:
+        return []
+    values = [os.path.abspath(path)]
+    real = os.path.realpath(path)
+    if real not in values:
+        values.append(real)
+    return values
+
+
+def already_imported_path(imported_from, recorded):
+    """True when a transcript path was recorded earlier under either spelling."""
+    return any(value in recorded for value in source_spellings(imported_from))
+
+
+def find_imported_session(db, imported_from):
+    """Earlier session whose importedFrom names this transcript file, matched by
+    the same sourcePath/realPath rule scan uses."""
+    if not isinstance(imported_from, str) or not imported_from:
+        return None
+    for value in source_spellings(imported_from):
+        row = db.execute(
+            "SELECT session_id,title,created_at_ms,updated_at_ms FROM local_runtime_sessions WHERE json_extract(extra_data_json,'$.importedFrom')=? LIMIT 1",
+            (value,),
+        ).fetchone()
+        if row is not None:
+            return row
+    return None
+
+
 def plan(source, key, target, agent, items, workspace=None, restore_projects=False):
     """Read-only preview of normalized items against the target. key: stable identity root."""
     with connect(target / "v2/sqlite/runtime-state.sqlite") as db:
@@ -719,10 +766,7 @@ def plan_in(
             status = "already-imported"
             existing_target = sid
         elif s.get("importedFrom") and (
-            matched := db.execute(
-                "SELECT session_id,title,created_at_ms,updated_at_ms FROM local_runtime_sessions WHERE json_extract(extra_data_json,'$.importedFrom')=? LIMIT 1",
-                (s["importedFrom"],),
-            ).fetchone()
+            matched := find_imported_session(db, s["importedFrom"])
         ):
             # An earlier import (this tool or the previous Cursor importer) already wrote
             # a session for this exact transcript file. Never create a second copy and
@@ -928,6 +972,7 @@ def apply(
     restore_projects=False,
     fail_after=None,
     planned=None,
+    ownership=None,
 ):
     with migration_lock(target):
         return _apply_locked(
@@ -940,6 +985,7 @@ def apply(
             restore_projects,
             fail_after,
             planned=planned,
+            ownership=ownership,
         )
 
 
@@ -954,12 +1000,29 @@ def _apply_locked(
     fail_after=None,
     journal=None,
     planned=None,
+    ownership=None,
 ):
     # journal: the run's undo journal (deepseek_undo.Journal). No full database copy:
     # an import only adds rows keyed by its own target ids, so the journal records
     # those ids and the before-image of the one existing row it may update.
     # Files precede the DB commit. A failed/crashed import never publishes partial DB rows.
     # Orphan files are retained with an explicit recovery report, never mistaken for success.
+    owner = None
+    if ownership is not None:
+        if not isinstance(ownership, dict):
+            raise MigrationError("Invalid import ownership")
+        owner = {
+            name: ownership.get(name)
+            for name in ("reportId", "attemptId", "undoRun")
+        }
+        for name, value in owner.items():
+            if (
+                not isinstance(value, str)
+                or not value
+                or value in (".", "..")
+                or not all(ch.isalnum() or ch in "-_." for ch in value)
+            ):
+                raise MigrationError("Invalid import ownership: " + name)
     lock = safe_directory(target, LOCK_DIR)
     lock.mkdir(mode=0o700, exist_ok=True)
     created_dirs = []
@@ -983,7 +1046,35 @@ def _apply_locked(
         if journal is None:
             import deepseek_undo
 
-            journal = deepseek_undo.Journal.create(target, agent, source)
+            if owner is not None:
+                root = safe_directory(target, deepseek_undo.UNDO_DIR)
+                root.mkdir(mode=0o700, exist_ok=True)
+                directory = safe_directory(
+                    target, deepseek_undo.UNDO_DIR + "/" + owner["undoRun"]
+                )
+                directory.mkdir(mode=0o700)
+                journal = deepseek_undo.Journal(
+                    directory / deepseek_undo.JOURNAL,
+                    {
+                        "format": deepseek_undo.JOURNAL_FORMAT,
+                        "runId": owner["undoRun"],
+                        "state": "active",
+                        "target": str(target),
+                        "agent": agent,
+                        "source": str(source),
+                        "createdAtMs": int(time.time() * 1000),
+                        "projects": {},
+                        "sessions": [],
+                        "reportId": owner["reportId"],
+                        "attemptId": owner["attemptId"],
+                    },
+                )
+                journal.save()
+            else:
+                journal = deepseek_undo.Journal.create(target, agent, source)
+        elif owner is not None:
+            journal.data["reportId"] = owner["reportId"]
+            journal.data["attemptId"] = owner["attemptId"]
         batch = journal.batch_dir()
         report_file = batch / "report.json"
         report = {
@@ -1037,6 +1128,9 @@ def _apply_locked(
                         "undoRun": journal.run_id,
                     }
                 )
+                if owner is not None:
+                    provenance["reportId"] = owner["reportId"]
+                    provenance["attemptId"] = owner["attemptId"]
                 private_write(directory / MARKER, compact(provenance) + "\n")
                 private_write(directory / ARCHIVE, compact(r["item"]) + "\n")
                 history_text = "".join(

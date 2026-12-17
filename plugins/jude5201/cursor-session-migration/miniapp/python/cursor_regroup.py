@@ -112,6 +112,24 @@ def session_visible(row):
     )
 
 
+def visibility_change_reason(row, old_reason, new_reason):
+    """'' when moving this session is allowed, else why moving a visible
+    session between the source folder and the target folder would show or hide
+    it. old_reason and new_reason are project_block_reason() of the folder the
+    session leaves and joins, '' when that folder is shown or has no row. Only
+    hidden blocks; sidebarRemoval only labels the reason. Shared by the path
+    repair and the regroup pass so both follow the same rule."""
+    if not session_visible(row):
+        return ""
+    old_hidden = bool(old_reason)
+    new_hidden = bool(new_reason)
+    if old_hidden == new_hidden:
+        return ""
+    if new_hidden:
+        return new_reason
+    return old_reason + "-member"
+
+
 def _blocked_projects(db):
     """workspace_dir -> why that project folder is not shown in the task list."""
     blocked = {}
@@ -205,6 +223,13 @@ def scan(db):
     scanned = 0
     unresolved = 0
     blocked = _blocked_projects(db)
+    projects_by_id = {
+        project["project_id"]: project
+        for project in db.execute(
+            "SELECT project_id,hidden,extra_data_json"
+            " FROM local_runtime_projects"
+        )
+    }
     rows = db.execute(
         "SELECT session_id,workspace_dir,project_workspace_dir,project_id,"
         "extra_data_json,visibility,archived,session_kind"
@@ -247,18 +272,22 @@ def scan(db):
             target = project["workspace_dir"]
         if not reason:
             reason = blocked.get(target, "")
+        old_project = projects_by_id.get(row["project_id"])
+        old_reason = (
+            project_block_reason(old_project) if old_project is not None else ""
+        )
+        reason = visibility_change_reason(row, old_reason, reason)
         if reason:
-            if session_visible(row):
-                unresolved += 1
-                skipped.append(
-                    {
-                        "sessionId": row["session_id"],
-                        "project": name,
-                        "workspace": target,
-                        "reason": reason,
-                    }
-                )
-                continue
+            unresolved += 1
+            skipped.append(
+                {
+                    "sessionId": row["session_id"],
+                    "project": name,
+                    "workspace": target,
+                    "reason": reason,
+                }
+            )
+            continue
         if target == row["workspace_dir"] and target == row["project_workspace_dir"]:
             continue
         changes.append(

@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Regression tests for cursor_source path resolution: ambiguous mounted-volume
 paths must become an error instead of falling back to a parent directory or the
-history index, and the missing-project fallback may only keep a continuous prefix
-of the original path.
+history index, the missing-project fallback may only keep a continuous prefix of
+the original path, the directory the user chose is never treated as a glob
+pattern, a path that already names a mount point is re-based by the part below
+it, and a Windows @ reference is recognised and parsed with its own separators.
 
 Run from anywhere:
 
@@ -437,6 +439,184 @@ class SourcePathsCase(unittest.TestCase):
         item = cs.build_item(str(transcript))
         self.assertEqual(item["session"]["directory"], expected)
         self.assertNotEqual(item["session"]["directory"], sibling)
+
+
+class ScanRootGlobTest(unittest.TestCase):
+    """The directory the user chose is escaped in the pattern and every match
+    is checked again, so a directory nobody picked is never listed, counted or
+    opened."""
+
+    def setUp(self):
+        if os.name == "nt":
+            self.skipTest("POSIX directory names holding brackets are exercised here")
+        self.tmp = Path(os.path.realpath(tempfile.mkdtemp(prefix="cursor-scan-root-")))
+        self.addCleanup(shutil.rmtree, str(self.tmp), True)
+        self._saved_scan_dir = cs._scan_dir
+        self.addCleanup(self._restore)
+        cs._project_cache.clear()
+        cs._attachment_cache.clear()
+
+    def _restore(self):
+        cs._scan_dir = self._saved_scan_dir
+        cs._project_cache.clear()
+        cs._attachment_cache.clear()
+
+    def _transcript(self, root, folder, stem):
+        directory = root / folder / "agent-transcripts" / stem
+        directory.mkdir(parents=True)
+        rows = [
+            {
+                "role": "user",
+                "message": {
+                    "role": "user",
+                    "content": [{"type": "text", "text": "<user_query>你好</user_query>"}],
+                },
+            },
+            {
+                "role": "assistant",
+                "message": {"role": "assistant", "content": [{"type": "text", "text": "已查看。"}]},
+            },
+        ]
+        path = directory / (stem + ".jsonl")
+        with open(str(path), "w", encoding="utf-8", newline="\n") as handle:
+            for row in rows:
+                handle.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
+        return path
+
+    def test_a_bracketed_scan_root_never_matches_a_sibling_directory(self):
+        chosen = self.tmp / "scan[1]"
+        sibling = self.tmp / "scan1"
+        chosen.mkdir()
+        sibling.mkdir()
+        mine = self._transcript(chosen, "proj", "aaa")
+        self._transcript(sibling, "proj", "bbb")
+        self._transcript(sibling, "other", "ccc")
+        cs.set_scan_dir(str(chosen))
+
+        self.assertEqual(cs.transcript_files(), [str(mine)])
+        self.assertEqual(cs.transcript_count(str(chosen)), 1)
+        self.assertEqual(cs.project_count(str(chosen)), 1)
+        self.assertEqual(cs.describe(str(chosen))["transcripts"], 1)
+        self.assertTrue(cs.is_transcript(str(mine)))
+        self.assertFalse(cs.is_transcript(str(sibling / "proj" / "agent-transcripts" / "bbb" / "bbb.jsonl")))
+
+
+class VolumeRenameTest(unittest.TestCase):
+    """A path that already names a mount point is re-based by its part below
+    that mount point, so a renamed volume is found; a path that starts at the
+    system root keeps its whole path."""
+
+    OLD = os.path.join(os.sep, "Volumes", "zz-old-volume-for-tests")
+
+    def setUp(self):
+        if os.name == "nt":
+            self.skipTest("POSIX mount points are exercised here")
+        self.tmp = Path(os.path.realpath(tempfile.mkdtemp(prefix="cursor-volume-rename-")))
+        self.addCleanup(shutil.rmtree, str(self.tmp), True)
+        self._saved_volumes = cs._volume_roots_cache
+        self.addCleanup(self._restore)
+        cs._volume_roots_cache = []
+        cs._project_cache.clear()
+        cs._attachment_cache.clear()
+
+    def _restore(self):
+        cs._volume_roots_cache = self._saved_volumes
+        cs._project_cache.clear()
+        cs._attachment_cache.clear()
+
+    def test_a_renamed_volume_is_found_below_the_new_mount_point(self):
+        self.assertFalse(os.path.isdir(self.OLD))
+        path = self.OLD + "/Users/me/proj"
+        self.assertFalse(os.path.exists(path))
+        root = self.tmp / "volNew"
+        root.mkdir()
+        expected = root / "Users" / "me" / "proj"
+        expected.mkdir(parents=True)
+        # The shape the old code looked for: the whole old path under the root.
+        nested = root / "Volumes" / "zz-old-volume-for-tests" / "Users" / "me" / "proj"
+        nested.mkdir(parents=True)
+        cs._volume_roots_cache = [str(root)]
+
+        self.assertEqual(cs.volume_candidates(path), [str(expected)])
+        self.assertNotIn(str(nested), cs.volume_candidates(path))
+        self.assertEqual(cs.volume_resolution(path), (str(expected), "found"))
+        self.assertEqual(cs.unique_volume_path(path), str(expected))
+        self.assertEqual(cs._existing(path), str(expected))
+
+    def test_a_system_root_path_keeps_its_whole_path(self):
+        path = str(self.tmp / "local" / "parent" / "child")
+        self.assertFalse(os.path.exists(path))
+        root = self.tmp / "volSys"
+        root.mkdir()
+        candidate = str(root) + path
+        os.makedirs(candidate)
+        cs._volume_roots_cache = [str(root)]
+        self.assertEqual(cs.volume_candidates(path), [candidate])
+
+    def test_a_path_on_a_still_mounted_volume_is_not_looked_for_elsewhere(self):
+        try:
+            names = sorted(os.listdir(os.path.join(os.sep, "Volumes")))
+        except OSError:
+            self.skipTest("this machine has no /Volumes directory")
+        mounted = [
+            name
+            for name in names
+            if os.path.isdir(os.path.join(os.sep, "Volumes", name))
+        ]
+        if not mounted:
+            self.skipTest("no mounted volume to test with")
+        path = os.path.join(
+            os.sep, "Volumes", mounted[0], "zz-no-such-directory-for-tests", "proj"
+        )
+        if os.path.exists(path):
+            self.skipTest("this machine really has that directory")
+        root = self.tmp / "volOther"
+        root.mkdir()
+        (root / "zz-no-such-directory-for-tests" / "proj").mkdir(parents=True)
+        cs._volume_roots_cache = [str(root)]
+        self.assertEqual(cs.volume_candidates(path), [])
+
+
+class WindowsReferenceTest(unittest.TestCase):
+    """A Windows @ reference is recognised and parsed with its own separators.
+    String rules only: nothing is looked up on this machine."""
+
+    def test_drive_unc_and_posix_references_are_all_recognised(self):
+        text = (
+            "看 @C:\\work\\proj\\a.txt 还有 @\\\\server\\share\\work\\b.txt "
+            "以及 @/Users/me/proj/c.txt"
+        )
+        chunks = list(cs._reference_chunks(text))
+        self.assertEqual(len(chunks), 3)
+        tokens = [token for chunk in chunks for token in cs._reference_tokens(chunk)]
+        self.assertIn("C:\\work\\proj\\a.txt", tokens)
+        self.assertIn("\\\\server\\share\\work\\b.txt", tokens)
+        self.assertIn("/Users/me/proj/c.txt", tokens)
+
+    def test_a_windows_reference_is_parsed_with_its_own_separators(self):
+        self.assertEqual(
+            cs._reference_parts("C:\\work\\proj\\a.txt"),
+            ["C:", "work", "proj", "a.txt"],
+        )
+        self.assertEqual(
+            cs._reference_parts("C:/work/proj/a.txt"),
+            ["C:", "work", "proj", "a.txt"],
+        )
+        self.assertEqual(cs._reference_parent("C:\\work\\proj\\a.txt"), "C:\\work\\proj")
+        self.assertEqual(
+            cs._reference_parent("\\\\server\\share\\work\\a.txt"),
+            "\\\\server\\share\\work",
+        )
+        self.assertEqual(cs._reference_parent("/Users/me/a.txt"), "/Users/me")
+        self.assertGreaterEqual(
+            len(cs._reference_parts("C:\\work\\proj\\a.txt")), cs.MIN_PARTS
+        )
+
+    def test_a_windows_reference_that_is_not_here_resolves_to_nothing(self):
+        if os.name == "nt":
+            self.skipTest("a Windows path may really exist there")
+        self.assertEqual(cs._reference_dir("C:\\work\\proj\\a.txt", False), "")
+        self.assertEqual(cs._reference_dir("C:\\work\\proj\\a.txt", True), "")
 
 
 if __name__ == "__main__":

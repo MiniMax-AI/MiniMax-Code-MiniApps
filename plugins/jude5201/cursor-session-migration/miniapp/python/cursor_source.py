@@ -27,7 +27,9 @@ file inside a project is opened.
 import glob
 import hashlib
 import json
+import ntpath
 import os
+import posixpath
 import re
 import stat
 
@@ -85,12 +87,22 @@ def workspace():
     return os.path.realpath(candidates[0])
 
 
+def _root_pattern(root, *parts):
+    """The glob pattern for <root>/<parts...>. Only the parts this module adds
+    are wildcards: the directory the user chose is escaped, so a name holding
+    "[", "]", "*" or "?" can never match a directory nobody picked."""
+    return os.path.join(
+        glob.escape(os.path.abspath(os.path.expanduser(root))), *parts
+    )
+
+
 def transcript_count(root):
-    return len(glob.glob(os.path.join(root, "*", "agent-transcripts", "**", "*.jsonl"), recursive=True))
+    pattern = _root_pattern(root, "*", "agent-transcripts", "**", "*.jsonl")
+    return len(glob.glob(pattern, recursive=True))
 
 
 def project_count(root):
-    return len(glob.glob(os.path.join(root, "*", "agent-transcripts")))
+    return len(glob.glob(_root_pattern(root, "*", "agent-transcripts")))
 
 
 def _windows_parts(path):
@@ -254,15 +266,37 @@ def volume_roots():
     return _volume_roots_cache
 
 
+def _posix_volume_tail(path):
+    """(mount point, tail) when path already names a path below its own
+    /Volumes/<name> mount point, else None. A renamed volume keeps its
+    contents, so only the part below the old mount point is looked for."""
+    parts = path.split("/")
+    if len(parts) < 4 or parts[0] != "" or parts[1] != "Volumes" or not parts[2]:
+        return None
+    return "/Volumes/" + parts[2], "/".join(parts[3:])
+
+
 def _volume_candidate(root, path):
-    """The same path under another volume root, or '' when it cannot be formed."""
+    """The same path under another volume root, or '' when it cannot be formed.
+
+    A path that starts at the system root keeps its whole path under the
+    candidate root. A path that already names a mount point is re-based by its
+    part below that mount point, because an old volume that was renamed still
+    holds the same directories; a path whose own volume is still mounted is
+    simply missing there and is never looked for on another volume."""
     if os.name == "nt":
         parts = _windows_parts(path)
         own = parts[1] if parts else ""
         return _windows_rebase(root, path, bool(own) and os.path.isdir(own))
     if not isinstance(root, str) or not root or not is_absolute_path(path):
         return ""
-    return root.rstrip("/") + path
+    mount = _posix_volume_tail(path)
+    if mount is None:
+        return root.rstrip("/") + path
+    point, tail = mount
+    if os.path.isdir(point) or len([part for part in tail.split("/") if part]) < 2:
+        return ""
+    return root.rstrip("/") + "/" + tail
 
 
 def volume_candidates(path):
@@ -566,12 +600,13 @@ def project_dir(name):
 
 
 # --- @ references in the first user question --------------------------------
-# Cursor writes an attached path as "@/absolute/path" inside <user_query>. A
-# reference ends at whitespace, at the next reference or at punctuation that
-# never belongs to a path; ASCII punctuation stays, because paths contain ".",
-# "," and ":". The ":L12-L20" line range Cursor appends to a file reference is
-# removed before the path is looked up.
-REFERENCE = re.compile(r"@/")
+# Cursor writes an attached path as "@/absolute/path" inside <user_query>; on
+# Windows the same reference is a drive path ("@C:\work\proj") or a UNC path
+# ("@\\server\share\proj"). A reference ends at whitespace, at the next
+# reference or at punctuation that never belongs to a path; ASCII punctuation
+# stays, because paths contain ".", "," and ":". The ":L12-L20" line range
+# Cursor appends to a file reference is removed before the path is looked up.
+REFERENCE = re.compile(r"@(?:/|[A-Za-z]:[\\/]|\\\\)")
 LINE_RANGE = re.compile(r":L\d+(?:-L\d+)?$")
 BOUNDARY = set(" \t，。、；：！？）」』】》\"'`)]}>;|&")
 TRAILING = ".,;:!?\"'`)]}>"
@@ -590,20 +625,41 @@ def _existing(path):
     return resolved
 
 
+def _token_module(token):
+    """The path module that spells this token: ntpath for a Windows path
+    (drive, UNC or verbatim), posixpath otherwise. Pure string rules, so a
+    Windows reference is parsed the same way on every machine."""
+    return ntpath if _windows_parts(token) else posixpath
+
+
+def _reference_parts(token):
+    """The non-empty components of a reference path."""
+    if _token_module(token) is ntpath:
+        return [part for part in token.replace("/", "\\").split("\\") if part]
+    return [part for part in token.split("/") if part]
+
+
+def _reference_parent(token):
+    """The parent directory of a reference path, spelled the way the path
+    itself is spelled."""
+    return _token_module(token).dirname(token)
+
+
 def _reference_dir(token, allow_parent):
     """The directory one reference points at: a directory is itself, a file is
     the directory holding it. With allow_parent, a path that no longer exists
     falls back to its parent directory when that still exists; a token whose
     last component holds whitespace is prose, not a path, and never does. An
     ambiguous token raises AmbiguousPathError before any parent fallback."""
-    if len([part for part in token.split("/") if part]) < MIN_PARTS:
+    module = _token_module(token)
+    if len(_reference_parts(token)) < MIN_PARTS:
         return ""
     found = _existing(token)
     if found:
         return os.path.realpath(found if os.path.isdir(found) else os.path.dirname(found))
-    if not allow_parent or any(char.isspace() for char in os.path.basename(token)):
+    if not allow_parent or any(char.isspace() for char in module.basename(token)):
         return ""
-    parent = os.path.dirname(token)
+    parent = _reference_parent(token)
     if parent and parent != token:
         found = _existing(parent)
         if found and os.path.isdir(found):
@@ -716,20 +772,32 @@ def target_workspace(path):
     )
 
 
+def _inside_scan_root(path):
+    """True when path lies under the scan root in the transcript layout
+    (<root>/<project>/agent-transcripts/...). Only the directory the user
+    chose counts, so nothing matched elsewhere is ever opened."""
+    absolute = os.path.abspath(os.path.expanduser(path))
+    root = os.path.abspath(scan_root())
+    if not absolute.startswith(root + os.sep):
+        return False
+    parts = os.path.relpath(absolute, root).split(os.sep)
+    return len(parts) >= 3 and parts[1] == "agent-transcripts"
+
+
 def transcript_files():
-    pattern = os.path.join(scan_root(), "*", "agent-transcripts", "**", "*.jsonl")
-    return sorted(glob.glob(pattern, recursive=True))
+    """Every transcript under the scan root, in a stable order. The root is
+    escaped in the pattern and every match is checked again, so a directory
+    the user did not choose can neither be listed nor opened."""
+    pattern = _root_pattern(scan_root(), "*", "agent-transcripts", "**", "*.jsonl")
+    return sorted(
+        path for path in glob.glob(pattern, recursive=True) if _inside_scan_root(path)
+    )
 
 
 def is_transcript(path):
     """True only for a real file inside <scan root>/<project>/agent-transcripts/."""
     absolute = os.path.abspath(os.path.expanduser(path))
-    root = os.path.abspath(scan_root())
-    if not absolute.startswith(root + os.sep) or not absolute.endswith(".jsonl"):
-        return False
-    relative = os.path.relpath(absolute, root)
-    parts = relative.split(os.sep)
-    if len(parts) < 3 or parts[1] != "agent-transcripts":
+    if not absolute.endswith(".jsonl") or not _inside_scan_root(absolute):
         return False
     return os.path.isfile(absolute) and not os.path.islink(absolute)
 

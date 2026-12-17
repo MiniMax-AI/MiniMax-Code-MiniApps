@@ -370,6 +370,64 @@ class RegroupVisibilityTest(RelocateVisibilityCase):
             (index, index),
         )
 
+    def test_regroup_skips_a_session_whose_source_project_is_hidden(self):
+        alpha = os.path.realpath(str(self.alpha))
+        beta = os.path.realpath(str(self.beta))
+        alpha_project = self._add_project(alpha)
+        beta_project = self._add_project(beta)
+        removed_source = os.path.realpath(str(self.projects / "removed-source"))
+        hidden_source = os.path.realpath(str(self.projects / "hidden-source"))
+        os.mkdir(removed_source)
+        os.mkdir(hidden_source)
+        removed_project = self._add_project(removed_source, hidden=1, extra=REMOVAL)
+        hidden_project = self._add_project(hidden_source, hidden=1)
+        self._add_session(
+            SID_ONE,
+            removed_source,
+            project_id=removed_project,
+            extra=json.dumps({"importedFrom": str(self.sources[harness.ALPHA])}),
+        )
+        self._add_session(
+            SID_TWO,
+            hidden_source,
+            project_id=hidden_project,
+            extra=json.dumps({"importedFrom": str(self.sources[harness.BETA])}),
+        )
+
+        report = self.result(self.run_cli("regroup", *self.flags()))
+        self.assertEqual(report["scanned"], 2)
+        self.assertEqual(report["movable"], 0)
+        self.assertEqual(report["unresolved"], 2)
+        self.assertEqual(report["skipped"], 2)
+        reasons = {
+            item["sessionId"]: item["reason"] for item in report["skipExamples"]
+        }
+        self.assertEqual(
+            reasons, {SID_ONE: "sidebar-removal-member", SID_TWO: "hidden-member"}
+        )
+
+        rollback = self.reports / "regroup-source-hidden.json"
+        applied = self.result(
+            self.run_cli(
+                "regroup", "--apply", "--rollback", str(rollback), *self.flags()
+            )
+        )
+        self.assertEqual(applied["applied"]["moved"], 0)
+        self.assertEqual(
+            self._session_row(
+                SID_ONE, "project_id,workspace_dir,project_workspace_dir"
+            ),
+            (removed_project, removed_source, removed_source),
+        )
+        self.assertEqual(
+            self._session_row(
+                SID_TWO, "project_id,workspace_dir,project_workspace_dir"
+            ),
+            (hidden_project, hidden_source, hidden_source),
+        )
+        self.assertEqual(self._project(alpha_project)["workspace_dir"], alpha)
+        self.assertEqual(self._project(beta_project)["workspace_dir"], beta)
+
     def test_regroup_reports_an_ambiguous_directory_without_failing(self):
         index = os.path.realpath(str(self.index))
         self._add_session(
@@ -467,6 +525,90 @@ class RestoreTest(RelocateVisibilityCase):
         self.assertNotEqual(original[0], project)
         self.assertEqual(
             self._project(original[0])["workspace_dir"], old
+        )
+        self.assertEqual(self._session_record_workspace(SID_ONE), old)
+        self.assertEqual(self._inconsistent_sessions(), 0)
+
+    def test_restore_keeps_a_project_when_the_app_created_one_at_the_old_path(
+        self,
+    ):
+        old = str(self.tmp / "old-work")
+        new = self.projects / "new-work"
+        new.mkdir()
+        project = self._add_project(old)
+        self._add_session(SID_ONE, old, project_id=project)
+
+        real_candidates = relocate_sessions.cs.volume_candidates
+
+        def candidates(path):
+            if path == old:
+                return [str(new)]
+            return real_candidates(path)
+
+        with mock.patch.object(
+            relocate_sessions.cs, "volume_candidates", side_effect=candidates
+        ):
+            with m.connect(self.database, writable=True) as db:
+                report = relocate_sessions.apply(db)
+        self.assertEqual(report["applied"]["sessions"], 1)
+        self.assertEqual(report["applied"]["projects"], 1)
+        self.assertEqual(self._project(project)["workspace_dir"], str(new))
+
+        # The app creates a project at the directory this run moved away from.
+        self._add_session(SID_APP, old)
+        db = self._connect()
+        try:
+            app_project = db.execute(
+                "SELECT project_id FROM local_runtime_projects"
+                " WHERE project_kind='workspace' AND workspace_dir=?",
+                (old,),
+            ).fetchone()[0]
+            self.assertNotEqual(app_project, project)
+            db.execute(
+                "UPDATE local_runtime_projects SET pinned=1, display_name=?"
+                " WHERE project_id=?",
+                ("app-project", app_project),
+            )
+            db.commit()
+        finally:
+            db.close()
+
+        journal = self._write_journal(
+            report["journal"], "relocate-old-occupied.json"
+        )
+        result = self.result(
+            self.run_cli(
+                "relocate", "--restore", "--rollback", str(journal), *self.flags()
+            )
+        )
+        self.assertEqual(result["mode"], "restored")
+        self.assertEqual(result["restored"], 1)
+        self.assertEqual(result["projectsRestored"], 0)
+        self.assertTrue(
+            any(
+                item["projectId"] == project
+                and item["oldWorkspace"] == old
+                and item["reason"] == "workspace-occupied"
+                for item in result["retainedProjects"]
+            ),
+            result["retainedProjects"],
+        )
+        self.assertEqual(self._project(project)["workspace_dir"], str(new))
+        app = self._project(app_project)
+        self.assertEqual(app["workspace_dir"], old)
+        self.assertEqual(app["pinned"], 1)
+        self.assertEqual(app["display_name"], "app-project")
+        self.assertEqual(
+            self._session_row(
+                SID_ONE, "project_id,workspace_dir,project_workspace_dir"
+            ),
+            (app_project, old, old),
+        )
+        self.assertEqual(
+            self._session_row(
+                SID_APP, "project_id,workspace_dir,project_workspace_dir"
+            ),
+            (app_project, old, old),
         )
         self.assertEqual(self._session_record_workspace(SID_ONE), old)
         self.assertEqual(self._inconsistent_sessions(), 0)

@@ -519,22 +519,18 @@ def scan(db):
             continue
         has_record = isinstance(fields[2], str)
         old_row = projects_by_id.get(row["project_id"])
-        old_visible = old_row is None or regroup.project_visible(old_row)
         if targets[1]:
             target_row = projects_by_workspace.get(targets[1] or fields[1])
-            new_visible = target_row is None or regroup.project_visible(target_row)
         else:
             target_row = old_row
-            new_visible = old_visible
-        if regroup.session_visible(row) and old_visible != new_visible:
+        reason = regroup.visibility_change_reason(
+            row,
+            regroup.project_block_reason(old_row) if old_row is not None else "",
+            regroup.project_block_reason(target_row) if target_row is not None else "",
+        )
+        if reason:
             # Moving this visible session would hide it (or bring back one the
             # user hid): keep its ownership and report the conflict.
-            if target_row is not None and not new_visible:
-                reason = regroup.project_block_reason(target_row)
-            elif old_row is not None and not old_visible:
-                reason = regroup.project_block_reason(old_row) + "-member"
-            else:
-                reason = "visibility-change"
             session_conflicts.append(
                 {
                     "sessionId": row["session_id"],
@@ -822,11 +818,12 @@ def restore(db, journal):
     """Put the rows back; a row that no longer holds the directory this run
     wrote is left alone so a later change by the app is never overwritten.
 
-    A project folder that now holds sessions the journal does not know about is
-    kept at its current path, and the journal's sessions go back to the old
-    directory through a workspace project standing there instead. A removed
-    folder whose directory was taken by a project the app created later is not
-    rebuilt over that project: the app's row is kept and the skip is reported.
+    A project folder that now holds sessions the journal does not know about, or
+    whose old directory is occupied by a project the app created later, is kept
+    at its current path, and the journal's sessions go back to the old directory
+    through a workspace project standing there instead. A removed folder whose
+    directory was taken by a project the app created later is not rebuilt over
+    that project: the app's row is kept and the skip is reported.
     """
     entries = journal.get("entries") if isinstance(journal, dict) else None
     projects = journal.get("projects") if isinstance(journal, dict) else None
@@ -939,6 +936,28 @@ def restore(db, journal):
                         "workspace": change.get("workspace"),
                         "oldWorkspace": change.get("oldWorkspace"),
                         "reason": "later-sessions",
+                    }
+                )
+                if project_id is not None:
+                    retained_ids.add(project_id)
+                continue
+            occupied = db.execute(
+                "SELECT project_id FROM local_runtime_projects"
+                " WHERE project_kind='workspace' AND workspace_dir=?"
+                " AND project_id IS NOT ?",
+                (change.get("oldWorkspace"), project_id),
+            ).fetchone()
+            if occupied is not None:
+                # The app created a project at the old directory after apply():
+                # keep its data and leave this folder where it is. The journal's
+                # sessions go back to the old directory and are linked to the
+                # project standing there by _ensure_workspace_project().
+                retained.append(
+                    {
+                        "projectId": project_id,
+                        "workspace": change.get("workspace"),
+                        "oldWorkspace": change.get("oldWorkspace"),
+                        "reason": "workspace-occupied",
                     }
                 )
                 if project_id is not None:
