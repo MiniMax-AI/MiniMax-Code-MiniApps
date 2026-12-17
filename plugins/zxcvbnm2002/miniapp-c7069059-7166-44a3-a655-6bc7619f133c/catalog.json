@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "iPhone Interface",
+    "description": "Pick a connected iPhone simulator or real device in the sidebar and mirror its live screen on macOS; start shut-down simulators from the sidebar and keep your refresh preferences. Requires macOS with the Xcode command line tools and MiniMax Code 3.1.20 or later",
+    "credit": "[zxcvbnm2002](https://github.com/zxcvbnm2002)"
+  },
+  "zh-CN": {
+    "title": "iPhone 界面",
+    "description": "在侧边栏选择已连接的 iPhone 模拟器或真机并实时查看对应设备的屏幕画面；可以直接启动未启动的模拟器，并记住刷新偏好。需要 macOS（安装 Xcode 命令行工具）和 MiniMax Code 3.1.20 或更高版本",
+    "credit": "[zxcvbnm2002](https://github.com/zxcvbnm2002)",
+    "readme": "README.zh-CN.md"
+  }
+}

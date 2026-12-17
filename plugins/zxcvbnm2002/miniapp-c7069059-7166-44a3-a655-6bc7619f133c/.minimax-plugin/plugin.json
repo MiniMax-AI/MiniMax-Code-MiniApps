@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "name": "miniapp-c7069059-7166-44a3-a655-6bc7619f133c",
+  "displayName": "iPhone 界面",
+  "version": "1.0.0",
+  "description": "在侧边栏选择已连接的 iPhone 模拟器或真机，查看对应设备的实时界面。",
+  "author": "zxcvbnm2002",
+  "icon": "icon.png",
+  "category": "Other",
+  "exampleQueries": [
+    "打开 iPhone 界面，查看已连接的模拟器或真机"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
