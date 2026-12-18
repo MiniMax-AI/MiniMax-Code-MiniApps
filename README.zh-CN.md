@@ -116,6 +116,7 @@ MiniMax Code Agent 通过宿主 MCP 客户端与 MiniApp 协作。业务请求�
 | [MiniApp 市场](plugins/charlesnty612/miniapp-market/README.zh-CN.md) | 浏览社区已合并的 MiniApp，安装前核对权限与说明，支持按需下载安装、更新、卸载与本地备份回滚。 | [charlesnty612](https://github.com/charlesnty612) · dazhi |
 | [世界时钟 / World Clock](plugins/chimyves/miniapp-d868fead-7427-4a03-97ae-67fb68b0b4c6/README.zh-CN.md) | 多城市世界时钟：内置 151 个城市、覆盖 114 个 IANA 时区，可自定义增删城市与时区，实时对照当地时间、时差和日期，自动适配夏令时；界面随 MiniMax Code 语言自动切换（默认英文，支持简体中文），并支持可拖动的无边框透明置顶悬浮小窗 | [chimyves](https://github.com/chimyves) |
 | [抖音原视频提取](plugins/eijdmslpk/douyin-extractor/README.zh-CN.md) | 粘贴抖音作品链接或分享文案，列出平台实际提供的全部清晰度，下载最高画质的无水印原视频；无需账号、Cookie 或登录 | [eijdmslpk](https://github.com/eijdmslpk) |
+| [供应商尽调评估](plugins/fangbb-coder/miniapp-7ed729e1-1d05-4910-8b5e-7085dda1b556/README.zh-CN.md) | 录入候选供应商与合作场景，汇总工商、经营、司法与舆情风险要点，按统一固定口径给出风险等级和结构化合作建议，支持多家公司横向对比并按公司导出独立风险报告。已连接企查查时可通过企查查 Connector 拉取数据。需要 MiniMax Code 3.1.20 或更高版本 | [fangbb-coder](https://github.com/fangbb-coder) |
 | [执行模型比较台](plugins/hjm886/miniapp-8f9e6317-7549-466c-886a-c9055decd318/README.zh-CN.md) | 在同一指导模型下比较候选执行模型，逐项加权打分并沉淀选择规则。 | [hjm886](https://github.com/hjm886) |
 | [Cursor 会话迁移](plugins/jude5201/cursor-session-migration/README.zh-CN.md) | 扫描本机 Cursor 的 Agent 会话，勾选并确认后迁入 MiniMax Code，迁完可在任务列表里打开并继续看原文 | [Jude5201](https://github.com/Jude5201) |
 | [Editor 协同编辑器](plugins/klarkxy/editor/README.zh-CN.md) | 停在对话侧边的 Notion 风格 Markdown 编辑器：每次发送前自动同步最新改稿增量与光标位置，支持 Agent 并发续写、润色、校对与单补丁撤回，打字不撞车。 | [klarkxy](https://github.com/klarkxy) |
