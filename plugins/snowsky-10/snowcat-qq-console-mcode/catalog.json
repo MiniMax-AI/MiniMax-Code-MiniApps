@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "SnowCat QQ Console",
+    "description": "Control a SnowCat portable QQ service and its OneBot/MCP endpoint: start/stop, QR login and accounts, contacts and allow/deny lists, and AI auto-reply settings.",
+    "credit": "[Snowsky](https://github.com/Snowsky-10)"
+  },
+  "zh-CN": {
+    "title": "SnowCat QQ 控制台",
+    "description": "管理 SnowCat 便携 QQ 服务及其 OneBot/MCP 端点：启停、扫码登录与账号、联系人与允许/禁止名单、AI 自动回复设置。",
+    "credit": "[Snowsky](https://github.com/Snowsky-10)",
+    "readme": "README.zh-CN.md"
+  }
+}
