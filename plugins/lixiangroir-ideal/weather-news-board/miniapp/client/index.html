@@ -3,6 +3,8 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- 视频 CDN 只认抖音域名或空 Referer，带本机地址会被判 403，所以整页不发 Referer。 -->
+    <meta name="referrer" content="no-referrer" />
     <title>天气 · 新闻看板</title>
     <style>
       /* ---------- 语义变量：浅色 / 深色两套 ---------- */
@@ -1373,6 +1375,128 @@
       .board.is-focus .card.is-focused.is-sized-w {
         width: 100%;
       }
+
+      /* ---------- 短视频流（抖音栏目） ---------- */
+      /* 短视频模式：天气与自选股让位，视频占满整块看板。
+         同样放在容器查询之后，优先级高于容器查询里的 .board。 */
+      .board.is-video {
+        grid-template-columns: minmax(0, 1fr);
+        align-items: stretch;
+      }
+      .board.is-video .weather-card,
+      .board.is-video .stocks-card {
+        display: none;
+      }
+      .board.is-video .news-card {
+        grid-column: 1 / -1;
+      }
+      .video-bar {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 10px;
+      }
+      .video-sound {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 26px;
+        height: 26px;
+        padding: 0;
+        border: 1px solid var(--mcode-border);
+        border-radius: 7px;
+        background: var(--mcode-surface);
+        color: var(--mcode-text-subtle);
+        cursor: pointer;
+        flex: none;
+      }
+      .video-sound[aria-pressed='true'] {
+        color: var(--mcode-accent);
+        border-color: var(--mcode-accent);
+      }
+      .video-sound svg {
+        width: 14px;
+        height: 14px;
+        pointer-events: none;
+      }
+      .video-hint {
+        font-size: 12px;
+        color: var(--mcode-text-subtle);
+      }
+      .video-feed {
+        margin: 8px auto 0;
+        width: min(100%, 520px);
+        height: min(68vh, 560px);
+        min-height: 260px;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        scroll-snap-type: y mandatory;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 2px;
+        border-radius: 10px;
+        background: var(--mcode-surface-muted);
+      }
+      .video-card {
+        flex: 0 0 auto;
+        height: 100%;
+        min-height: 240px;
+        scroll-snap-align: start;
+        scroll-snap-stop: always;
+        display: flex;
+        flex-direction: column;
+        border-radius: 8px;
+        overflow: hidden;
+        border: 1px solid var(--mcode-border);
+        background: var(--mcode-surface);
+      }
+      .video-frame {
+        position: relative;
+        flex: 1 1 auto;
+        min-height: 0;
+        background: #000;
+      }
+      .video-frame video {
+        display: block;
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        background: #000;
+      }
+      .video-meta {
+        flex: 0 0 auto;
+        padding: 8px 10px 9px;
+        border-top: 1px solid var(--mcode-border);
+        background: var(--mcode-surface);
+      }
+      .video-title {
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+        font-size: 13.5px;
+        font-weight: 600;
+        line-height: 1.5;
+        color: var(--mcode-text);
+        text-decoration: none;
+      }
+      .video-title:hover {
+        color: var(--mcode-accent);
+      }
+      .video-sub {
+        margin-top: 4px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 12px;
+        color: var(--mcode-text-subtle);
+      }
+      .video-author {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
     </style>
   </head>
   <body>
@@ -1530,7 +1654,7 @@
             </div>
           </div>
           <div class="news-tabs" role="tablist" aria-label="新闻栏目" id="news-tabs"></div>
-          <div class="news-filter">
+          <div class="news-filter" id="news-filter-box">
             <input type="search" id="news-filter" class="news-filter-input" placeholder="按关键词筛选标题与摘要" aria-label="按关键词筛选新闻" autocomplete="off" spellcheck="false" />
             <button class="news-filter-clear" type="button" id="news-filter-clear" aria-label="清除关键词筛选" title="清除筛选" hidden>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false">
@@ -1541,6 +1665,17 @@
           </div>
           <button class="news-new" id="news-new" type="button" hidden>↑ 0 条新的</button>
           <ul class="news-list" id="news-list" role="tabpanel" aria-labelledby="tab-headlines" style="margin-top: 10px"></ul>
+          <div class="video-bar" id="video-bar" hidden>
+            <button class="video-sound" id="video-sound" type="button" aria-pressed="false" aria-label="打开声音" title="打开声音">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                <path d="M11 5 6 9H3v6h3l5 4z" />
+                <path d="m16 9 5 6" />
+                <path d="m21 9-5 6" />
+              </svg>
+            </button>
+            <span class="video-hint">上下滑动换一条，点标题看原片</span>
+          </div>
+          <div class="video-feed" id="video-feed" role="tabpanel" aria-labelledby="tab-douyin" hidden></div>
           <button class="card-grip" type="button" aria-label="拖动调整「新闻」卡片大小，方向键微调宽高，Home 或单击恢复自适应" title="拖动调整大小，方向键微调，Home 或单击恢复自适应">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
               <path d="M14 4h6v6" />
@@ -2455,6 +2590,11 @@
           newsFilter: '',
           newsTab: null,
           pendingNews: null,
+          videos: [],
+          videoCursor: 0,
+          videoLoading: false,
+          videoHasMore: true,
+          videoSound: false,
           stocks: [],
           watchlist: [],
           stocksUpdatedAt: null,
@@ -2501,6 +2641,10 @@
           newsFilterClear: document.getElementById('news-filter-clear'),
           newsFilterCount: document.getElementById('news-filter-count'),
           newsNew: document.getElementById('news-new'),
+          newsFilterBox: document.getElementById('news-filter-box'),
+          videoFeed: document.getElementById('video-feed'),
+          videoBar: document.getElementById('video-bar'),
+          videoSound: document.getElementById('video-sound'),
           toast: document.getElementById('toast'),
         };
 
@@ -3148,6 +3292,14 @@
           var keywords = WNB_NEWS_FILTER.parseFilterQuery(state.newsFilter);
           /* 有新的一份挂着时，列表顶上标一句「N 条新的」，点了才换。 */
           var pending = state.pendingNews && state.pendingNews.tab === state.tab ? state.pendingNews : null;
+          /* 抖音这一栏是短视频，不走文字列表：整块看板让给视频。 */
+          var isVideo = state.tab === 'douyin';
+          el.board.classList.toggle('is-video', isVideo);
+          el.newsList.hidden = isVideo;
+          el.newsFilterBox.hidden = isVideo;
+          el.videoBar.hidden = !isVideo;
+          el.videoFeed.hidden = !isVideo;
+          if (!isVideo) pauseVideos();
           if (el.newsNew) {
             if (pending) {
               el.newsNew.hidden = false;
@@ -3158,7 +3310,12 @@
             }
           }
           if (!data) {
-            el.newsList.innerHTML = '<li class="list-empty">暂无内容，请稍后重试。</li>';
+            if (isVideo) {
+              el.videoFeed.innerHTML =
+                '<p class="list-empty">' + (state.videoLoading ? '正在取视频…' : '暂时没有取到视频，请稍后重试。') + '</p>';
+            } else {
+              el.newsList.innerHTML = '<li class="list-empty">暂无内容，请稍后重试。</li>';
+            }
             el.newsUpdated.textContent = '更新于 --/-- --:--';
             badge.textContent = '暂无数据';
             badge.className = 'status-badge is-warn';
@@ -3167,8 +3324,21 @@
           }
 
           var items = data.items || [];
+          if (isVideo) {
+            renderVideoFeed();
+            el.newsFilterCount.textContent = '';
+            el.newsUpdated.textContent = '更新于 ' + fmtStamp(state.newsUpdatedAt);
+            if (state.newsStale) {
+              badge.textContent = '来源异常';
+              badge.className = 'status-badge is-warn';
+            } else {
+              badge.textContent = '全部来源正常';
+              badge.className = 'status-badge is-ok';
+            }
+            return;
+          }
           var shown = WNB_NEWS_FILTER.filterNewsItems(items, keywords);
-          if (state.tab === 'hot' || state.tab === 'douyin') {
+          if (state.tab === 'hot') {
             el.newsList.innerHTML = shown
               .map(function (item) {
                 return (
@@ -3234,6 +3404,132 @@
           }
         }
 
+        /* ================= 短视频流 ================= */
+        var videoObserver = null;
+
+        /* 视频卡片：画面在上，信息条在下（不用渐变遮罩）。 */
+        function videoCardHtml(item) {
+          return (
+            '<article class="video-card">' +
+            '<div class="video-frame">' +
+            '<video src="' +
+            esc(item.playUrl || '') +
+            '"' +
+            (item.cover ? ' poster="' + esc(item.cover) + '"' : '') +
+            ' preload="none" playsinline muted loop referrerpolicy="no-referrer"></video>' +
+            '</div>' +
+            '<div class="video-meta">' +
+            '<a class="video-title" href="' +
+            esc(item.url || '#') +
+            '" target="_blank" rel="noopener noreferrer">' +
+            esc(item.title || '抖音视频') +
+            '</a>' +
+            '<div class="video-sub">' +
+            '<span class="video-author">' +
+            esc(item.author || '抖音作者') +
+            '</span>' +
+            '<span class="video-likes">' +
+            esc(fmtHotScore(item.likes)) +
+            '</span>' +
+            '<span class="video-duration">' +
+            esc(String(item.duration || 0)) +
+            ' 秒</span>' +
+            '</div>' +
+            '</div>' +
+            '</article>'
+          );
+        }
+
+        /* 只播正对着的那一条：进到视野中间就播，离开就停。 */
+        function observeVideos() {
+          if (!('IntersectionObserver' in window)) return;
+          if (!videoObserver) {
+            videoObserver = new IntersectionObserver(
+              function (entries) {
+                entries.forEach(function (entry) {
+                  var video = entry.target.querySelector('video');
+                  if (!video) return;
+                  if (entry.isIntersecting && entry.intersectionRatio >= 0.55) {
+                    video.muted = !state.videoSound;
+                    var attempt = video.play();
+                    if (attempt && typeof attempt.catch === 'function') attempt.catch(function () {});
+                  } else {
+                    video.pause();
+                  }
+                });
+              },
+              { threshold: [0, 0.55, 1] },
+            );
+          }
+          Array.prototype.forEach.call(el.videoFeed.querySelectorAll('.video-card'), function (card) {
+            videoObserver.observe(card);
+          });
+        }
+
+        function pauseVideos() {
+          if (videoObserver) {
+            videoObserver.disconnect();
+            videoObserver = null;
+          }
+          Array.prototype.forEach.call(el.videoFeed.querySelectorAll('video'), function (video) {
+            video.pause();
+          });
+        }
+
+        function renderVideoFeed() {
+          var feed = el.videoFeed;
+          var items = state.videos || [];
+          if (!items.length) {
+            feed.innerHTML =
+              '<p class="list-empty">' +
+              (state.videoLoading ? '正在取视频…' : '暂时没有取到视频，请稍后重试。') +
+              '</p>';
+            return;
+          }
+          if (videoObserver) videoObserver.disconnect();
+          var keepScroll = feed.scrollTop;
+          feed.innerHTML = items.map(videoCardHtml).join('');
+          observeVideos();
+          feed.scrollTop = keepScroll;
+        }
+
+        /* 往下滑到底了就再要一页。 */
+        function loadMoreVideos() {
+          if (state.videoLoading || !state.videoHasMore) return;
+          state.videoLoading = true;
+          getJsonResilient('/api/board?source=douyin&cursor=' + encodeURIComponent(state.videoCursor))
+            .then(function (payload) {
+              var next = payload.data || {};
+              var incoming = Array.isArray(next.items) ? next.items : [];
+              var seen = {};
+              (state.videos || []).forEach(function (item) {
+                seen[item.id] = true;
+              });
+              var fresh = incoming.filter(function (item) {
+                return item && item.id && !seen[item.id];
+              });
+              state.videos = (state.videos || []).concat(fresh);
+              if (next.nextCursor) state.videoCursor = next.nextCursor;
+              if (!incoming.length) state.videoHasMore = false;
+              state.newsStale = Boolean(payload.stale);
+              renderVideoFeed();
+            })
+            .catch(function () {
+              state.videoHasMore = false;
+              showToast('短视频没有取到', 'error');
+            })
+            .then(function () {
+              state.videoLoading = false;
+            });
+        }
+
+        /* 声音开关：浏览器不让有声自动播放，所以先静音，看客点一下才开。 */
+        function applyVideoSound() {
+          Array.prototype.forEach.call(el.videoFeed.querySelectorAll('video'), function (video) {
+            video.muted = !state.videoSound;
+          });
+        }
+
         function loadNews(options) {
           var refresh = options && options.refresh ? '1' : '0';
           var immediate = Boolean(options && options.immediate);
@@ -3246,7 +3542,18 @@
               cacheState.news = false;
               var nextItems = (next && next.items) || [];
               var sameTab = state.newsTab === state.tab;
-              if (
+              if (state.tab === 'douyin') {
+                /* 短视频是往下滑着看的：新取到的一页换掉旧的一页，
+                   不走「新内容不自动插进来」那套。 */
+                state.videos = nextItems;
+                state.videoCursor = (next && next.nextCursor) || 0;
+                state.videoHasMore = nextItems.length > 0;
+                state.videoLoading = false;
+                state.news = next;
+                state.newsUpdatedAt = updatedAt;
+                state.newsTab = state.tab;
+                state.pendingNews = null;
+              } else if (
                 !immediate &&
                 sameTab &&
                 WNB_NEWS_UPDATE.shouldDefer((state.news && state.news.items) || [], nextItems)
@@ -3268,10 +3575,11 @@
                 state.newsTab = state.tab;
                 state.pendingNews = null;
               }
-              /* 缓存里放最新的一份，页面重开时看到的是最新的内容。 */
+              /* 缓存里放最新的一份，页面重开时看到的是最新的内容。
+                 短视频不入缓存：视频直链带签名，过期了就播不了。 */
               var fresh = state.pendingNews ? state.pendingNews.data : state.news;
               var freshAt = state.pendingNews ? state.pendingNews.updatedAt : state.newsUpdatedAt;
-              if (fresh) writeCache(newsPatch(state.tab, fresh, freshAt));
+              if (fresh && state.tab !== 'douyin') writeCache(newsPatch(state.tab, fresh, freshAt));
               renderNews();
             })
             .catch(function () {
@@ -4390,6 +4698,13 @@
           if (!key || key === state.tab) return;
           state.tab = key;
           state.pendingNews = null;
+          if (key === 'douyin') {
+            /* 换到短视频这一栏就从头开始，不把上一页接着往下拼。 */
+            state.videos = [];
+            state.videoCursor = 0;
+            state.videoHasMore = true;
+            state.videoLoading = true;
+          }
           renderTabs();
           saveViewState();
           loadNews({ refresh: true }).then(updateBrandStatus);
@@ -4422,6 +4737,20 @@
           syncFilterControls();
           renderNews();
           el.newsFilter.focus();
+        });
+
+        /* 短视频：声音开关与往下滑加载更多。 */
+        el.videoSound.addEventListener('click', function () {
+          state.videoSound = !state.videoSound;
+          el.videoSound.setAttribute('aria-pressed', state.videoSound ? 'true' : 'false');
+          el.videoSound.setAttribute('aria-label', state.videoSound ? '关闭声音' : '打开声音');
+          el.videoSound.setAttribute('title', state.videoSound ? '关闭声音' : '打开声音');
+          applyVideoSound();
+        });
+
+        el.videoFeed.addEventListener('scroll', function () {
+          var feed = el.videoFeed;
+          if (feed.scrollTop + feed.clientHeight >= feed.scrollHeight - 160) loadMoreVideos();
         });
 
         el.cityForm.addEventListener('submit', function (event) {
