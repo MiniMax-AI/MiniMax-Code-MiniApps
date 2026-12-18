@@ -15,6 +15,7 @@ const ROUTES = {
   'POST /api/priority': (service, body) => service.setPriority(body.index),
   'POST /api/inbox': (service, body) => service.addInbox(body.text),
   'POST /api/inbox/remove': (service, body) => service.removeInbox(body.index),
+  'POST /api/shift': (service, body) => service.setShift(body),
   'POST /api/journal': (service, body) => service.addJournal(body),
 };
 
@@ -82,7 +83,8 @@ export async function start(context) {
       } catch (error) {
         const code = error instanceof ServiceError ? error.code : 'internal';
         context.logger.warn('miniapp.focus.state_failed', { code });
-        sendJson(response, code === 'files_unavailable' || code === 'not_configured' ? 503 : 500, { error: code });
+        const unavailable = code === 'files_unavailable' || code === 'not_configured';
+        sendJson(response, unavailable ? 503 : 500, { error: code });
       }
       return;
     }
@@ -94,7 +96,8 @@ export async function start(context) {
         sendJson(response, 200, await route(service, body || {}));
       } catch (error) {
         if (error instanceof ServiceError) {
-          sendJson(response, error.code === 'files_unavailable' || error.code === 'not_configured' ? 503 : 400, { error: error.code, message: error.message });
+          const unavailable = error.code === 'files_unavailable' || error.code === 'not_configured';
+          sendJson(response, unavailable ? 503 : 400, { error: error.code, message: error.message });
           return;
         }
         context.logger.warn('miniapp.focus.write_failed', { route: key });

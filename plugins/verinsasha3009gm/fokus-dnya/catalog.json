@@ -1,12 +1,12 @@
 {
   "en": {
     "title": "Focus of the Day",
-    "description": "One task a day kept in two Markdown files: task of the week, priorities, inbox, daily result and streak",
+    "description": "One task a day kept in Markdown files: task of the week, priorities, inbox, daily result, system rules, shift days, seven-day review and streak",
     "credit": "[verinsasha3009gm](https://github.com/verinsasha3009gm)"
   },
   "zh-CN": {
     "title": "每日聚焦",
-    "description": "把每日唯一任务记在两个 Markdown 文件里：本周任务、优先级、收集箱、每日结果与连续天数",
+    "description": "把每日唯一任务记在 Markdown 文件里：本周任务、优先级、收集箱、每日结果、系统规则、轮班日、七日回顾与连续天数",
     "credit": "[verinsasha3009gm](https://github.com/verinsasha3009gm)"
   }
 }

@@ -4,11 +4,13 @@
   var TIMER_START = 600;
   var state = null;
   var timer = { left: TIMER_START, running: false, id: null };
+  var promoteIndex = null;
+  var syncedDate = '';
 
   var ERROR_TEXT = {
-    not_configured: 'Не задана переменная окружения FOKUS_DNYA_DATA_DIR. Укажите папку с файлами ФОКУС.md и ЖУРНАЛ.md и перезапустите MiniMax Code.',
-    files_unavailable: 'Не удалось прочитать ФОКУС.md и ЖУРНАЛ.md в папке из FOKUS_DNYA_DATA_DIR.',
-    invalid: 'Проверьте введённые данные: дело не может быть пустым.',
+    files_unavailable: 'Не удалось прочитать ФОКУС.md и ЖУРНАЛ.md в папке системы.',
+    not_configured: 'Не задана папка с файлами системы (FOKUS_DNYA_DATA_DIR).',
+    invalid: 'Проверьте введённые данные: дело не может быть пустым, дата — не в будущем.',
     internal: 'Не удалось сохранить. Попробуйте ещё раз.',
     unauthorized: 'Приложение перезапустилось. Нажмите «Обновить».',
     network: 'Нет связи с приложением. Нажмите «Обновить».'
@@ -37,6 +39,12 @@
     var date = new Date(iso + 'T00:00:00');
     if (isNaN(date.getTime())) return iso;
     return date.toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' });
+  }
+
+  function shortDate(iso) {
+    var date = new Date(iso + 'T00:00:00');
+    if (isNaN(date.getTime())) return iso;
+    return date.toLocaleDateString('ru-RU', { weekday: 'short', day: 'numeric' });
   }
 
   function showAlert(text) {
@@ -71,9 +79,14 @@
     render();
   }
 
+  // Возвращает true, когда запрос удался, чтобы вызывающий код очищал поля только после успеха.
   function run(path, body) {
-    return api(path, body).then(apply).catch(function (error) {
+    return api(path, body).then(function (data) {
+      apply(data);
+      return true;
+    }).catch(function (error) {
       showAlert(ERROR_TEXT[error.message] || ERROR_TEXT.internal);
+      return false;
     });
   }
 
@@ -91,12 +104,56 @@
     return '';
   }
 
+  function rowFor(date) {
+    var rows = state.journal.filter(function (row) {
+      return row.date === date;
+    });
+    return rows.length ? rows[0] : null;
+  }
+
+  function markDate() {
+    return byId('mark-date').value || state.today;
+  }
+
+  function syncMarkForm() {
+    var date = markDate();
+    var row = rowFor(date);
+    var canMark = Boolean(state.focus.task) || Boolean(row);
+    ['mark-done', 'mark-zero', 'mark-miss'].forEach(function (id) {
+      byId(id).disabled = !canMark;
+    });
+
+    var status = byId('today-status');
+    var cls = resultClass(row ? row.result : '');
+    status.className = 'status' + (cls ? ' status--' + cls : '');
+    if (row && row.result) status.textContent = 'За ' + formatDate(date) + ' отмечено: ' + row.result;
+    else if (row) status.textContent = 'За ' + formatDate(date) + ' запись есть, итог не отмечен.';
+    else if (date === state.today) status.textContent = 'Сегодня ещё не отмечено.';
+    else status.textContent = 'За ' + formatDate(date) + ' записи нет — дело подставится текущее.';
+  }
+
+  function selectDate(date, scroll) {
+    var input = byId('mark-date');
+    input.value = date;
+    var row = rowFor(date);
+    byId('mark-note').value = row ? row.note : '';
+    syncedDate = date;
+    syncMarkForm();
+    if (scroll) {
+      input.scrollIntoView({ block: 'center' });
+      byId('mark-note').focus();
+    }
+  }
+
   function renderToday() {
     var focus = state.focus;
     var hasTask = Boolean(focus.task);
     byId('today-date').textContent = formatDate(state.today);
     byId('today-empty').hidden = hasTask;
     byId('today-fields').hidden = !hasTask;
+    byId('shift-toggle').checked = Boolean(state.shift);
+    byId('shift-note').hidden = !state.shift;
+    byId('mark-done').textContent = state.shift ? 'Минимум сделан' : 'Сделано';
 
     var dl = byId('today-fields');
     dl.textContent = '';
@@ -108,24 +165,64 @@
     ].forEach(function (pair) {
       if (!pair[1]) return;
       dl.appendChild(h('dt', { text: pair[0] }));
-      dl.appendChild(h('dd', { text: pair[1] }));
+      var isMin = pair[0] === 'Минимальная версия' && state.shift;
+      dl.appendChild(h('dd', isMin ? { class: 'is-min', text: pair[1] } : { text: pair[1] }));
     });
 
-    ['mark-done', 'mark-zero', 'mark-miss'].forEach(function (id) {
-      byId(id).disabled = !hasTask;
-    });
-
-    var result = state.stats.todayResult;
-    var status = byId('today-status');
-    var cls = resultClass(result);
-    status.className = 'status' + (cls ? ' status--' + cls : '');
-    status.textContent = result ? 'Сегодня отмечено: ' + result : 'Сегодня ещё не отмечено.';
+    var dateInput = byId('mark-date');
+    dateInput.max = state.today;
+    if (!dateInput.value || dateInput.value > state.today) dateInput.value = state.today;
+    if (syncedDate !== dateInput.value) {
+      var row = rowFor(dateInput.value);
+      byId('mark-note').value = row ? row.note : '';
+      syncedDate = dateInput.value;
+    }
+    syncMarkForm();
   }
 
   function renderStats() {
     byId('kpi-streak').textContent = String(state.stats.streak);
     byId('kpi-done').textContent = String(state.stats.done);
     byId('kpi-zero').textContent = String(state.stats.zero);
+  }
+
+  function renderWeek() {
+    var week = state.week;
+    byId('week-summary').textContent =
+      'Сделано ' + week.done + ' · нулевых ' + week.zero + ' · пропусков ' + week.missed + ' · без записи ' + week.unmarked;
+
+    var list = byId('week-days');
+    list.textContent = '';
+    week.days.forEach(function (day) {
+      var cls = resultClass(day.result);
+      var button = h('button', {
+        type: 'button',
+        class: 'day' + (cls ? ' day--' + cls : ''),
+        'aria-label': 'Отметить ' + formatDate(day.date) + ': ' + (day.result || 'нет записи')
+      }, [
+        h('span', { class: 'day__date', text: shortDate(day.date) }),
+        h('span', { class: 'day__result', text: day.result || 'нет записи' })
+      ]);
+      button.addEventListener('click', function () {
+        selectDate(day.date, true);
+      });
+      list.appendChild(h('li', null, [button]));
+    });
+  }
+
+  function renderRules() {
+    var block = byId('rules');
+    var body = byId('rules-body');
+    body.textContent = '';
+    block.hidden = !state.rules.length;
+    state.rules.forEach(function (group) {
+      body.appendChild(h('h3', { text: group.title }));
+      var list = h(group.title.toLowerCase().indexOf('правила') === 0 ? 'ol' : 'ul');
+      group.items.forEach(function (item) {
+        list.appendChild(h('li', { text: item }));
+      });
+      body.appendChild(list);
+    });
   }
 
   function renderPriorities() {
@@ -153,6 +250,17 @@
     list.textContent = '';
     byId('inbox-empty').hidden = state.inbox.length > 0;
     state.inbox.forEach(function (text, index) {
+      var promote = h('button', {
+        type: 'button',
+        class: 'btn btn-secondary',
+        text: 'В фокус',
+        'aria-label': 'Взять в фокус: ' + text
+      });
+      promote.addEventListener('click', function () {
+        promoteIndex = index;
+        openEditor(text);
+      });
+
       var remove = h('button', {
         type: 'button',
         class: 'btn btn-secondary',
@@ -162,7 +270,9 @@
       remove.addEventListener('click', function () {
         run('/api/inbox/remove', { index: index });
       });
-      list.appendChild(h('li', null, [h('span', { text: text }), remove]));
+
+      var actions = h('div', { class: 'list__actions' }, [promote, remove]);
+      list.appendChild(h('li', null, [h('span', { text: text }), actions]));
     });
   }
 
@@ -175,12 +285,22 @@
       var resultCell = h('td', null, [
         h('span', { class: 'pill' + (cls ? ' pill--' + cls : ''), text: row.result || '—' })
       ]);
+      var edit = h('button', {
+        type: 'button',
+        class: 'btn btn-secondary',
+        text: 'Править',
+        'aria-label': 'Править запись за ' + row.date
+      });
+      edit.addEventListener('click', function () {
+        selectDate(row.date, true);
+      });
       body.appendChild(
         h('tr', null, [
           h('td', { text: row.date }),
           h('td', { text: row.task || '—' }),
           resultCell,
-          h('td', { text: row.note || '' })
+          h('td', { text: row.note || '' }),
+          h('td', null, [edit])
         ])
       );
     });
@@ -190,6 +310,8 @@
     byId('loading').hidden = true;
     renderToday();
     renderStats();
+    renderWeek();
+    renderRules();
     renderPriorities();
     renderInbox();
     renderJournal();
@@ -230,20 +352,25 @@
     }, 1000);
   }
 
-  function openEditor() {
+  // Без аргумента открывает редактор текущего дела, с текстом — берёт запись из свалки в фокус.
+  function openEditor(prefill) {
     var focus = state ? state.focus : { task: '', why: '', step: '', min: '' };
-    byId('edit-task').value = focus.task;
-    byId('edit-why').value = focus.why;
-    byId('edit-step').value = focus.step;
-    byId('edit-min').value = focus.min;
+    var promote = prefill !== undefined;
+    if (!promote) promoteIndex = null;
+    byId('edit-task').value = promote ? prefill : focus.task;
+    byId('edit-why').value = promote ? '' : focus.why;
+    byId('edit-step').value = promote ? '' : focus.step;
+    byId('edit-min').value = promote ? '' : focus.min;
     byId('edit-form').hidden = false;
     byId('edit-task').focus();
   }
 
   function mark(result) {
+    var date = markDate();
     var note = byId('mark-note').value;
-    run('/api/journal', { result: result, note: note }).then(function () {
-      byId('mark-note').value = '';
+    if (state.shift && date === state.today && !note.trim()) note = 'смена';
+    run('/api/journal', { result: result, note: note, date: date }).then(function (ok) {
+      if (ok) byId('mark-note').value = '';
     });
   }
 
@@ -289,6 +416,20 @@
       mark('нет');
     });
 
+    byId('mark-date').addEventListener('change', function () {
+      var date = markDate();
+      var row = rowFor(date);
+      byId('mark-note').value = row ? row.note : '';
+      syncedDate = date;
+      syncMarkForm();
+    });
+
+    byId('shift-toggle').addEventListener('change', function (event) {
+      run('/api/shift', { on: event.target.checked }).then(function (ok) {
+        if (!ok && state) render();
+      });
+    });
+
     byId('timer-toggle').addEventListener('click', toggleTimer);
     byId('timer-reset').addEventListener('click', function () {
       stopTimer();
@@ -296,9 +437,14 @@
       renderTimer();
     });
 
-    byId('edit-toggle').addEventListener('click', openEditor);
-    byId('empty-edit').addEventListener('click', openEditor);
+    byId('edit-toggle').addEventListener('click', function () {
+      openEditor();
+    });
+    byId('empty-edit').addEventListener('click', function () {
+      openEditor();
+    });
     byId('edit-cancel').addEventListener('click', function () {
+      promoteIndex = null;
       byId('edit-form').hidden = true;
     });
     byId('edit-form').addEventListener('submit', function (event) {
@@ -308,8 +454,14 @@
         why: byId('edit-why').value,
         step: byId('edit-step').value,
         min: byId('edit-min').value
-      }).then(function () {
+      }).then(function (ok) {
+        if (!ok) return;
         byId('edit-form').hidden = true;
+        if (promoteIndex !== null) {
+          var index = promoteIndex;
+          promoteIndex = null;
+          run('/api/inbox/remove', { index: index });
+        }
       });
     });
 
@@ -317,8 +469,8 @@
       event.preventDefault();
       var input = byId('inbox-input');
       if (!input.value.trim()) return;
-      run('/api/inbox', { text: input.value }).then(function () {
-        input.value = '';
+      run('/api/inbox', { text: input.value }).then(function (ok) {
+        if (ok) input.value = '';
       });
     });
 

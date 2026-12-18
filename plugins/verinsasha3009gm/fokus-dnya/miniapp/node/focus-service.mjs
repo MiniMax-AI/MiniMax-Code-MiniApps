@@ -1,32 +1,25 @@
 import { readFile, writeFile, rename, stat, chmod } from 'node:fs/promises';
 import { join } from 'node:path';
 
-// Папка с файлами системы задаётся переменной окружения FOKUS_DNYA_DATA_DIR.
-// Путь не приходит со страницы и не зашит в пакет.
+// Данные системы лежат в рабочей папке пользователя. Путь не приходит со страницы.
+// Папка не зашита в пакет: она приходит только из переменной окружения.
+const DEFAULT_DATA_ROOT = '';
 const DATA_DIR_VARIABLE = 'FOKUS_DNYA_DATA_DIR';
+
+function resolveDataRoot() {
+  return (process.env[DATA_DIR_VARIABLE] || '').trim() || DEFAULT_DATA_ROOT;
+}
+const STORE_FILE = 'fokus-data.json';
 
 export const RESULT_VALUES = ['сделано', 'нулевой день', 'нет'];
 const MAX_TEXT = 400;
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 export class ServiceError extends Error {
   constructor(code, message) {
     super(message || code);
     this.code = code;
   }
-}
-
-function dataRoot() {
-  const value = (process.env[DATA_DIR_VARIABLE] || '').trim();
-  if (!value) throw new ServiceError('not_configured', 'Не задана переменная окружения ' + DATA_DIR_VARIABLE);
-  return value;
-}
-
-function focusFile() {
-  return join(dataRoot(), 'ФОКУС.md');
-}
-
-function journalFile() {
-  return join(dataRoot(), 'ЖУРНАЛ.md');
 }
 
 function cleanText(value, max) {
@@ -57,6 +50,16 @@ function todayIso() {
   }).format(new Date());
 }
 
+function dataPaths(root) {
+  if (!root) throw new ServiceError('not_configured', 'Не задана папка с файлами системы');
+  return {
+    focus: join(root, 'ФОКУС.md'),
+    journal: join(root, 'ЖУРНАЛ.md'),
+    system: join(root, 'СИСТЕМА.md'),
+    store: join(root, STORE_FILE),
+  };
+}
+
 async function readLines(file) {
   let text;
   try {
@@ -67,14 +70,52 @@ async function readLines(file) {
   return { lines: text.split(/\r?\n/), eol: text.includes('\r\n') ? '\r\n' : '\n' };
 }
 
+// Файл правил не обязателен: без него приложение работает, но блок правил пуст.
+async function readOptionalLines(file) {
+  try {
+    return await readLines(file);
+  } catch {
+    return null;
+  }
+}
+
 // Запись атомарная: временный файл в той же папке, затем переименование.
 // Права исходного файла сохраняются.
-async function writeLines(file, lines, eol) {
+async function writeAtomic(file, content) {
   const tmp = file + '.tmp';
   const mode = await stat(file).then((info) => info.mode & 0o777, () => undefined);
-  await writeFile(tmp, lines.join(eol), 'utf8');
+  await writeFile(tmp, content, 'utf8');
   if (mode !== undefined) await chmod(tmp, mode);
   await rename(tmp, file);
+}
+
+async function writeLines(file, lines, eol) {
+  await writeAtomic(file, lines.join(eol));
+}
+
+function normalizeStore(raw) {
+  const source = raw && Array.isArray(raw.shiftDays) ? raw.shiftDays : [];
+  const days = source.filter((day) => typeof day === 'string' && ISO_DATE.test(day));
+  return { version: 1, shiftDays: Array.from(new Set(days)).sort() };
+}
+
+async function readStore(file) {
+  let text;
+  try {
+    text = await readFile(file, 'utf8');
+  } catch (error) {
+    if (error && error.code === 'ENOENT') return normalizeStore(null);
+    throw new ServiceError('files_unavailable', 'Не удалось прочитать дополнительные данные');
+  }
+  try {
+    return normalizeStore(JSON.parse(text));
+  } catch {
+    throw new ServiceError('files_unavailable', 'Файл дополнительных данных повреждён');
+  }
+}
+
+async function writeStore(file, store) {
+  await writeAtomic(file, JSON.stringify(store, null, 2) + '\n');
 }
 
 function sectionRange(lines, keyword) {
@@ -157,7 +198,7 @@ function parseJournal(lines) {
     const text = lines[i].trim();
     if (!text.startsWith('|')) continue;
     const cells = text.replace(/^\|/, '').replace(/\|$/, '').split('|').map((cell) => cell.trim());
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(cells[0] || '')) continue;
+    if (!ISO_DATE.test(cells[0] || '')) continue;
     rows.push({
       line: i,
       date: cells[0],
@@ -173,17 +214,61 @@ function cellValue(text) {
   return String(text || '').replace(/\|/g, '/').replace(/\s+/g, ' ').trim();
 }
 
+function plainText(text) {
+  return text
+    .replace(/\*\*(.+?)\*\*/g, '$1')
+    .replace(/`([^`]*)`/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function fold(text) {
+  return text.toLowerCase().replace(/ё/g, 'е');
+}
+
+const RULE_SECTIONS = ['правила', 'как идет день', 'чего не делаем'];
+
+function parseRules(lines) {
+  const groups = [];
+  let current = null;
+  for (const line of lines) {
+    const heading = /^##\s+(.+?)\s*$/.exec(line);
+    if (heading) {
+      const key = fold(heading[1]);
+      current = RULE_SECTIONS.some((name) => key.includes(name)) ? { title: heading[1], items: [] } : null;
+      if (current) groups.push(current);
+      continue;
+    }
+    if (!current) continue;
+    const item = /^\s*(?:\d+[.)]|[-*])\s+(.*)$/.exec(line);
+    if (item) {
+      current.items.push(plainText(item[1]));
+      continue;
+    }
+    const continuation = /^\s{2,}(\S.*)$/.exec(line);
+    if (continuation && current.items.length) {
+      current.items[current.items.length - 1] += ' ' + plainText(continuation[1]);
+    }
+  }
+  return groups.filter((group) => group.items.length > 0);
+}
+
+function shiftDays(iso, count) {
+  const cursor = new Date(iso + 'T00:00:00Z');
+  cursor.setUTCDate(cursor.getUTCDate() - count);
+  return cursor.toISOString().slice(0, 10);
+}
+
 function computeStats(rows, today) {
   const byDate = new Map(rows.map((row) => [row.date, row]));
   let streak = 0;
-  const cursor = new Date(today + 'T00:00:00Z');
-  if (!byDate.has(today)) cursor.setUTCDate(cursor.getUTCDate() - 1);
+  let cursor = today;
+  if (!byDate.has(today)) cursor = shiftDays(today, 1);
   for (;;) {
-    const iso = cursor.toISOString().slice(0, 10);
-    const row = byDate.get(iso);
+    const row = byDate.get(cursor);
     if (!row || !row.result || row.result === 'нет') break;
     streak += 1;
-    cursor.setUTCDate(cursor.getUTCDate() - 1);
+    cursor = shiftDays(cursor, 1);
   }
   return {
     streak,
@@ -195,9 +280,27 @@ function computeStats(rows, today) {
   };
 }
 
+function computeWeek(rows, today) {
+  const byDate = new Map(rows.map((row) => [row.date, row]));
+  const days = [];
+  for (let i = 6; i >= 0; i -= 1) {
+    const date = shiftDays(today, i);
+    const row = byDate.get(date);
+    days.push({ date, result: row ? row.result : '' });
+  }
+  return {
+    days,
+    done: days.filter((day) => day.result === 'сделано').length,
+    zero: days.filter((day) => day.result === 'нулевой день').length,
+    missed: days.filter((day) => day.result === 'нет').length,
+    unmarked: days.filter((day) => !day.result).length,
+  };
+}
+
 export class FocusService {
   constructor(options) {
     this.logger = options && options.logger;
+    this.dataRoot = options && options.dataRoot !== undefined ? options.dataRoot : resolveDataRoot();
     this.queue = Promise.resolve();
   }
 
@@ -208,7 +311,13 @@ export class FocusService {
   }
 
   async readState() {
-    const [focus, journal] = await Promise.all([readLines(focusFile()), readLines(journalFile())]);
+    const paths = dataPaths(this.dataRoot);
+    const [focus, journal, system, store] = await Promise.all([
+      readLines(paths.focus),
+      readLines(paths.journal),
+      readOptionalLines(paths.system),
+      readStore(paths.store),
+    ]);
     const today = todayIso();
 
     const focusRange = sectionRange(focus.lines, 'дело недели') || sectionRange(focus.lines, 'дело');
@@ -223,7 +332,6 @@ export class FocusService {
     const priorities = parsePriorities(focus.lines, priorityRange);
     const inbox = parseInbox(focus.lines, inboxRange);
     const rows = parseJournal(journal.lines);
-    const stats = computeStats(rows, today);
 
     return {
       today,
@@ -242,7 +350,10 @@ export class FocusService {
       })),
       inbox: inbox.map((item) => item.text),
       journal: rows.map((row) => ({ date: row.date, task: row.task, result: row.result, note: row.note })),
-      stats,
+      stats: computeStats(rows, today),
+      week: computeWeek(rows, today),
+      shift: store.shiftDays.includes(today),
+      rules: system ? parseRules(system.lines) : [],
     };
   }
 
@@ -259,10 +370,9 @@ export class FocusService {
     };
     if (!next.task) throw new ServiceError('invalid', 'Поле «Дело» не может быть пустым');
     return this.run(async () => {
-      const file = await readLines(focusFile());
+      const file = await readLines(dataPaths(this.dataRoot).focus);
       const range = sectionRange(file.lines, 'дело недели') || sectionRange(file.lines, 'дело');
       if (!range) throw new ServiceError('files_unavailable', 'Раздел «Дело недели» не найден');
-      const parsed = parseFocusFields(file.lines, range);
       const lines = file.lines.slice();
 
       // Черновик перестаёт быть черновиком, когда дело задано руками.
@@ -295,14 +405,14 @@ export class FocusService {
         }
       });
 
-      await writeLines(focusFile(), lines, file.eol);
+      await writeLines(dataPaths(this.dataRoot).focus, lines, file.eol);
       return this.readState();
     });
   }
 
   setPriority(index) {
     return this.run(async () => {
-      const file = await readLines(focusFile());
+      const file = await readLines(dataPaths(this.dataRoot).focus);
       const range = sectionRange(file.lines, 'приоритет');
       if (!range) throw new ServiceError('files_unavailable', 'Раздел приоритетов не найден');
       const items = parsePriorities(file.lines, range);
@@ -313,7 +423,7 @@ export class FocusService {
         const cleaned = lines[item.line].replace(/\s*\*\*\s*Сейчас в фокусе\.?\s*\*\*\s*/gi, ' ').replace(/\s+$/, '');
         lines[item.line] = i === target ? cleaned + ' ' + FOCUS_MARK : cleaned;
       });
-      await writeLines(focusFile(), lines, file.eol);
+      await writeLines(dataPaths(this.dataRoot).focus, lines, file.eol);
       return this.readState();
     });
   }
@@ -322,7 +432,7 @@ export class FocusService {
     const value = cleanText(text);
     if (!value) throw new ServiceError('invalid', 'Пустая запись');
     return this.run(async () => {
-      const file = await readLines(focusFile());
+      const file = await readLines(dataPaths(this.dataRoot).focus);
       const range = sectionRange(file.lines, 'свалка');
       if (!range) throw new ServiceError('files_unavailable', 'Раздел «Свалка» не найден');
       const lines = file.lines.slice();
@@ -335,20 +445,20 @@ export class FocusService {
         for (let i = range.start + 1; i < range.end; i += 1) {
           if (/^\s*[-*]\s+\(пусто\)\s*$/.test(lines[i])) {
             lines[i] = '- ' + value;
-            await writeLines(focusFile(), lines, file.eol);
+            await writeLines(dataPaths(this.dataRoot).focus, lines, file.eol);
             return this.readState();
           }
         }
         lines.splice(insertAt, 0, '- ' + value);
       }
-      await writeLines(focusFile(), lines, file.eol);
+      await writeLines(dataPaths(this.dataRoot).focus, lines, file.eol);
       return this.readState();
     });
   }
 
   removeInbox(index) {
     return this.run(async () => {
-      const file = await readLines(focusFile());
+      const file = await readLines(dataPaths(this.dataRoot).focus);
       const range = sectionRange(file.lines, 'свалка');
       if (!range) throw new ServiceError('files_unavailable', 'Раздел «Свалка» не найден');
       const items = parseInbox(file.lines, range);
@@ -356,7 +466,25 @@ export class FocusService {
       const lines = file.lines.slice();
       lines.splice(items[target].line, 1);
       if (items.length === 1) lines.splice(items[target].line, 0, '- (пусто)');
-      await writeLines(focusFile(), lines, file.eol);
+      await writeLines(dataPaths(this.dataRoot).focus, lines, file.eol);
+      return this.readState();
+    });
+  }
+
+  setShift(input) {
+    const on = Boolean(input && input.on);
+    const today = todayIso();
+    const date = input && input.date ? String(input.date) : today;
+    if (!ISO_DATE.test(date)) throw new ServiceError('invalid', 'Неверная дата');
+    if (date > today) throw new ServiceError('invalid', 'Дата в будущем');
+    return this.run(async () => {
+      const file = dataPaths(this.dataRoot).store;
+      const store = await readStore(file);
+      const days = new Set(store.shiftDays);
+      if (on) days.add(date);
+      else days.delete(date);
+      store.shiftDays = Array.from(days).sort();
+      await writeStore(file, store);
       return this.readState();
     });
   }
@@ -364,28 +492,33 @@ export class FocusService {
   addJournal(entry) {
     const result = normalizeResult(entry.result);
     if (!result) throw new ServiceError('invalid', 'Неизвестный итог');
-    const date = entry.date ? String(entry.date) : todayIso();
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new ServiceError('invalid', 'Неверная дата');
+    const today = todayIso();
+    const date = entry.date ? String(entry.date) : today;
+    if (!ISO_DATE.test(date)) throw new ServiceError('invalid', 'Неверная дата');
+    if (date > today) throw new ServiceError('invalid', 'Дата в будущем');
     const note = cleanText(entry.note, 200);
+    const task = entry.task === undefined ? '' : cleanText(entry.task);
     return this.run(async () => {
-      const file = await readLines(journalFile());
+      const file = await readLines(dataPaths(this.dataRoot).journal);
       const rows = parseJournal(file.lines);
       const lines = file.lines.slice();
-      const row = { date, task: '', result, note };
       const existing = rows.find((item) => item.date === date);
+      let rowTask = task;
       if (existing) {
-        row.task = existing.task;
-        lines[existing.line] = '| ' + [row.date, cellValue(row.task), row.result, cellValue(note)].join(' | ') + ' |';
+        rowTask = task || existing.task;
+        lines[existing.line] = '| ' + [date, cellValue(rowTask), result, cellValue(note)].join(' | ') + ' |';
       } else {
-        const state = await this.readState().catch(() => null);
-        row.task = state ? state.focus.task : '';
-        const line = '| ' + [row.date, cellValue(row.task), row.result, cellValue(note)].join(' | ') + ' |';
+        if (!rowTask) {
+          const state = await this.readState().catch(() => null);
+          rowTask = state ? state.focus.task : '';
+        }
+        const line = '| ' + [date, cellValue(rowTask), result, cellValue(note)].join(' | ') + ' |';
         const last = rows.length ? rows[rows.length - 1].line : lines.length - 1;
         let insertAt = last + 1;
         while (insertAt < lines.length && !lines[insertAt].trim()) insertAt += 1;
         lines.splice(insertAt, 0, line);
       }
-      await writeLines(journalFile(), lines, file.eol);
+      await writeLines(dataPaths(this.dataRoot).journal, lines, file.eol);
       return this.readState();
     });
   }

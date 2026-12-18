@@ -25,9 +25,19 @@
       <main class="content">
         <section class="card card--today" aria-labelledby="today-title">
           <div class="card__head">
-            <h2 id="today-title">Сегодня</h2>
-            <p class="meta" id="today-date"></p>
+            <div>
+              <h2 id="today-title">Сегодня</h2>
+              <p class="meta" id="today-date"></p>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="shift-toggle" />
+              <span>Смена сегодня</span>
+            </label>
           </div>
+
+          <p id="shift-note" class="notice" hidden>
+            День смены: делаем только минимальную версию. Остальное не планируем.
+          </p>
 
           <div id="today-empty" class="empty" hidden>
             <p>Дело недели не выбрано.</p>
@@ -42,10 +52,16 @@
             <button type="button" class="btn btn-secondary" id="mark-miss">Не сделано</button>
           </div>
 
-          <label class="field">
-            <span class="field__label">Заметка к итогу (необязательно)</span>
-            <input id="mark-note" class="input" type="text" maxlength="200" placeholder="Что помогло или что помешало" />
-          </label>
+          <div class="mark-row">
+            <label class="field">
+              <span class="field__label">Дата</span>
+              <input id="mark-date" class="input" type="date" />
+            </label>
+            <label class="field">
+              <span class="field__label">Заметка к итогу (необязательно)</span>
+              <input id="mark-note" class="input" type="text" maxlength="200" placeholder="Что помогло или что помешало" />
+            </label>
+          </div>
 
           <p id="today-status" class="status" role="status"></p>
 
@@ -82,6 +98,11 @@
           </form>
         </section>
 
+        <details class="card rules" id="rules" hidden>
+          <summary>Правила системы</summary>
+          <div id="rules-body" class="rules__body"></div>
+        </details>
+
         <section class="kpis" aria-label="Итоги">
           <div class="card kpi">
             <p class="kpi__label">Серия</p>
@@ -98,6 +119,14 @@
             <p class="kpi__value" id="kpi-zero">0</p>
             <p class="meta">серия не рвётся</p>
           </div>
+        </section>
+
+        <section class="card" aria-labelledby="week-title">
+          <div class="card__head">
+            <h2 id="week-title">Последние 7 дней</h2>
+            <p class="meta" id="week-summary"></p>
+          </div>
+          <ul id="week-days" class="week"></ul>
         </section>
 
         <div class="grid">
@@ -130,6 +159,7 @@
                     <th scope="col">Дело</th>
                     <th scope="col">Итог</th>
                     <th scope="col">Заметка</th>
+                    <th scope="col"><span class="visually-hidden">Действие</span></th>
                   </tr>
                 </thead>
                 <tbody id="journal-body"></tbody>
