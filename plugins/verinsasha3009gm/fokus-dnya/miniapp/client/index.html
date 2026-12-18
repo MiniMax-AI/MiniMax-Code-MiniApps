@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Фокус дня</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <div class="page">
+      <header class="page-header">
+        <div>
+          <h1>Фокус дня</h1>
+          <p class="page-desc">Одно дело в день. Сделал — день уже удался.</p>
+        </div>
+        <div class="page-header__actions">
+          <button type="button" class="btn btn-secondary" id="theme-toggle">Тема</button>
+          <button type="button" class="btn btn-secondary" id="reload">Обновить</button>
+        </div>
+      </header>
+
+      <div id="alert" class="alert" role="alert" hidden></div>
+      <p id="loading" class="meta">Загружаю данные…</p>
+
+      <main class="content">
+        <section class="card card--today" aria-labelledby="today-title">
+          <div class="card__head">
+            <h2 id="today-title">Сегодня</h2>
+            <p class="meta" id="today-date"></p>
+          </div>
+
+          <div id="today-empty" class="empty" hidden>
+            <p>Дело недели не выбрано.</p>
+            <button type="button" class="btn btn-secondary" id="empty-edit">Задать дело</button>
+          </div>
+
+          <dl id="today-fields" class="fields"></dl>
+
+          <div class="today__actions">
+            <button type="button" class="btn btn-primary" id="mark-done">Сделано</button>
+            <button type="button" class="btn btn-secondary" id="mark-zero">Нулевой день</button>
+            <button type="button" class="btn btn-secondary" id="mark-miss">Не сделано</button>
+          </div>
+
+          <label class="field">
+            <span class="field__label">Заметка к итогу (необязательно)</span>
+            <input id="mark-note" class="input" type="text" maxlength="200" placeholder="Что помогло или что помешало" />
+          </label>
+
+          <p id="today-status" class="status" role="status"></p>
+
+          <div class="timer">
+            <span class="timer__label">Таймер первого шага</span>
+            <span class="timer__value" id="timer-value">10:00</span>
+            <button type="button" class="btn btn-secondary" id="timer-toggle">Старт</button>
+            <button type="button" class="btn btn-secondary" id="timer-reset">Сброс</button>
+          </div>
+
+          <button type="button" class="btn btn-link" id="edit-toggle">Изменить дело</button>
+
+          <form id="edit-form" class="form" hidden>
+            <label class="field">
+              <span class="field__label">Дело</span>
+              <input id="edit-task" class="input" type="text" maxlength="400" required />
+            </label>
+            <label class="field">
+              <span class="field__label">Зачем</span>
+              <input id="edit-why" class="input" type="text" maxlength="400" />
+            </label>
+            <label class="field">
+              <span class="field__label">Первый шаг ≤ 10 минут</span>
+              <input id="edit-step" class="input" type="text" maxlength="400" />
+            </label>
+            <label class="field">
+              <span class="field__label">Минимальная версия на нулевой день</span>
+              <input id="edit-min" class="input" type="text" maxlength="400" />
+            </label>
+            <div class="form__actions">
+              <button type="button" class="btn btn-secondary" id="edit-cancel">Отмена</button>
+              <button type="submit" class="btn btn-primary">Сохранить</button>
+            </div>
+          </form>
+        </section>
+
+        <section class="kpis" aria-label="Итоги">
+          <div class="card kpi">
+            <p class="kpi__label">Серия</p>
+            <p class="kpi__value" id="kpi-streak">0</p>
+            <p class="meta">дней подряд без пропусков</p>
+          </div>
+          <div class="card kpi">
+            <p class="kpi__label">Сделано</p>
+            <p class="kpi__value" id="kpi-done">0</p>
+            <p class="meta">дней с полным делом</p>
+          </div>
+          <div class="card kpi">
+            <p class="kpi__label">Нулевых дней</p>
+            <p class="kpi__value" id="kpi-zero">0</p>
+            <p class="meta">серия не рвётся</p>
+          </div>
+        </section>
+
+        <div class="grid">
+          <section class="card" aria-labelledby="priorities-title">
+            <h2 id="priorities-title">Приоритеты</h2>
+            <p class="meta">В фокусе одновременно только один пункт.</p>
+            <ul id="priorities" class="list list--priorities"></ul>
+          </section>
+
+          <section class="card" aria-labelledby="inbox-title">
+            <h2 id="inbox-title">Свалка</h2>
+            <p class="meta">Записал и забыл — список не читается «на совесть».</p>
+            <form id="inbox-form" class="inbox-form">
+              <label class="visually-hidden" for="inbox-input">Новая запись в свалку</label>
+              <input id="inbox-input" class="input" type="text" maxlength="400" placeholder="Записать и забыть" />
+              <button type="submit" class="btn btn-secondary">Добавить</button>
+            </form>
+            <ul id="inbox-list" class="list"></ul>
+            <p id="inbox-empty" class="empty" hidden>Свалка пуста.</p>
+          </section>
+
+          <section class="card card--wide" aria-labelledby="journal-title">
+            <h2 id="journal-title">Журнал</h2>
+            <div class="table-wrap">
+              <table class="table">
+                <caption class="visually-hidden">Итоги по дням</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Дата</th>
+                    <th scope="col">Дело</th>
+                    <th scope="col">Итог</th>
+                    <th scope="col">Заметка</th>
+                  </tr>
+                </thead>
+                <tbody id="journal-body"></tbody>
+              </table>
+            </div>
+            <p id="journal-empty" class="empty" hidden>Пока нет ни одной записи.</p>
+          </section>
+        </div>
+      </main>
+    </div>
+    <script src="/app.js" defer></script>
+  </body>
+</html>

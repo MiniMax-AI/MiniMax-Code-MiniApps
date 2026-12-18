@@ -1,0 +1,142 @@
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { FocusService, ServiceError } from './focus-service.mjs';
+
+const CLIENT_FILES = {
+  '/': { file: 'index.html', type: 'text/html; charset=utf-8' },
+  '/index.html': { file: 'index.html', type: 'text/html; charset=utf-8' },
+  '/app.js': { file: 'app.js', type: 'text/javascript; charset=utf-8' },
+  '/style.css': { file: 'style.css', type: 'text/css; charset=utf-8' },
+};
+
+const ROUTES = {
+  'POST /api/focus': (service, body) => service.updateFocus(body),
+  'POST /api/priority': (service, body) => service.setPriority(body.index),
+  'POST /api/inbox': (service, body) => service.addInbox(body.text),
+  'POST /api/inbox/remove': (service, body) => service.removeInbox(body.index),
+  'POST /api/journal': (service, body) => service.addJournal(body),
+};
+
+function sendJson(response, status, payload) {
+  const body = JSON.stringify(payload);
+  response.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+  });
+  response.end(body);
+}
+
+function readBody(request) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    request.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > 65536) {
+        request.destroy();
+        reject(new ServiceError('invalid', 'Слишком большой запрос'));
+        return;
+      }
+      chunks.push(chunk);
+    });
+    request.on('end', () => {
+      if (!chunks.length) {
+        resolve({});
+        return;
+      }
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+      } catch {
+        reject(new ServiceError('invalid', 'Некорректный JSON'));
+      }
+    });
+    request.on('error', () => reject(new ServiceError('invalid', 'Ошибка чтения запроса')));
+  });
+}
+
+export async function start(context) {
+  const clientRoot = join(context.pluginRoot, 'miniapp/client');
+  const service = new FocusService({ logger: context.logger });
+
+  const handle = async (request, response) => {
+    const url = new URL(request.url || '/', 'http://miniapp.local');
+    const path = url.pathname;
+    const key = request.method + ' ' + path;
+
+    if (request.method === 'GET' && CLIENT_FILES[path]) {
+      const entry = CLIENT_FILES[path];
+      try {
+        const content = await readFile(join(clientRoot, entry.file));
+        response.writeHead(200, { 'content-type': entry.type, 'cache-control': 'no-store' });
+        response.end(content);
+      } catch {
+        sendJson(response, 500, { error: 'client_file_missing' });
+      }
+      return;
+    }
+
+    if (request.method === 'GET' && path === '/api/state') {
+      try {
+        sendJson(response, 200, await service.getState());
+      } catch (error) {
+        const code = error instanceof ServiceError ? error.code : 'internal';
+        context.logger.warn('miniapp.focus.state_failed', { code });
+        sendJson(response, code === 'files_unavailable' || code === 'not_configured' ? 503 : 500, { error: code });
+      }
+      return;
+    }
+
+    const route = ROUTES[key];
+    if (request.method === 'POST' && route) {
+      try {
+        const body = await readBody(request);
+        sendJson(response, 200, await route(service, body || {}));
+      } catch (error) {
+        if (error instanceof ServiceError) {
+          sendJson(response, error.code === 'files_unavailable' || error.code === 'not_configured' ? 503 : 400, { error: error.code, message: error.message });
+          return;
+        }
+        context.logger.warn('miniapp.focus.write_failed', { route: key });
+        sendJson(response, 500, { error: 'internal' });
+      }
+      return;
+    }
+
+    sendJson(response, 404, { error: 'not_found' });
+  };
+
+  const server = createServer((request, response) => {
+    handle(request, response).catch(() => {
+      if (!response.headersSent) sendJson(response, 500, { error: 'internal' });
+      else response.end();
+    });
+  });
+
+  await new Promise((resolve, reject) => {
+    const onError = (error) => reject(error);
+    server.once('error', onError);
+    server.listen(context.listen.port, context.listen.host, () => {
+      server.off('error', onError);
+      resolve();
+    });
+  });
+  context.logger.info('miniapp.runtime.listening');
+
+  let disposal;
+  const dispose = () => {
+    if (disposal) return disposal;
+    context.signal.removeEventListener('abort', onAbort);
+    disposal = new Promise((resolve) => {
+      server.close(() => resolve());
+    });
+    return disposal;
+  };
+  const onAbort = () => {
+    void dispose();
+  };
+  context.signal.addEventListener('abort', onAbort, { once: true });
+  if (context.signal.aborted) await dispose();
+
+  return { dispose };
+}

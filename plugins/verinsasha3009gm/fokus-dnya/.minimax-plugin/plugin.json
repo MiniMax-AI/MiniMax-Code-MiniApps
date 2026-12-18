@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "name": "fokus-dnya",
+  "displayName": "Фокус дня",
+  "version": "1.0.0",
+  "description": "Одно дело в день: фокус недели, приоритеты, свалка и журнал из файлов системы продуктивности.",
+  "author": "verinsasha3009gm",
+  "icon": "icon.png",
+  "category": "Productivity",
+  "exampleQueries": [
+    "Открой фокус дня"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
