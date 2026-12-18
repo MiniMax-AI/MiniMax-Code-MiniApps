@@ -497,6 +497,16 @@ select:focus {
   overflow: auto;
 }
 
+/* The editable prompt of one image slot. */
+textarea.prompt-editor {
+  width: 100%;
+  min-height: 132px;
+  max-height: none;
+  resize: vertical;
+  color: var(--mcode-text);
+  white-space: pre-wrap;
+}
+
 .check-list {
   margin: 0;
   padding-left: 18px;
