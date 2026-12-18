@@ -6,6 +6,7 @@
   var timer = { left: TIMER_START, running: false, id: null };
   var promoteIndex = null;
   var syncedDate = '';
+  var editorMode = 'today';
 
   var ERROR_TEXT = {
     files_unavailable: 'Не удалось прочитать ФОКУС.md и ЖУРНАЛ.md в папке системы.',
@@ -118,7 +119,7 @@
   function syncMarkForm() {
     var date = markDate();
     var row = rowFor(date);
-    var canMark = Boolean(state.focus.task) || Boolean(row);
+    var canMark = Boolean(state.focus.task) || Boolean(state.plan) || Boolean(row);
     ['mark-done', 'mark-zero', 'mark-miss'].forEach(function (id) {
       byId(id).disabled = !canMark;
     });
@@ -145,29 +146,51 @@
     }
   }
 
+  function renderFields(dl, source, emphasizeMin) {
+    dl.textContent = '';
+    [
+      ['Дело', source.task],
+      ['Зачем', source.why],
+      ['Первый шаг', source.step],
+      ['Минимальная версия', source.min]
+    ].forEach(function (pair) {
+      if (!pair[1]) return;
+      dl.appendChild(h('dt', { text: pair[0] }));
+      var isMin = pair[0] === 'Минимальная версия' && emphasizeMin;
+      dl.appendChild(h('dd', isMin ? { class: 'is-min', text: pair[1] } : { text: pair[1] }));
+    });
+  }
+
+  function renderSlots(dl, plan) {
+    dl.textContent = '';
+    var filled = [
+      ['Утро', plan.morning],
+      ['День', plan.day],
+      ['Вечер', plan.evening]
+    ].filter(function (pair) {
+      return Boolean(pair[1]);
+    });
+    dl.hidden = filled.length === 0;
+    filled.forEach(function (pair) {
+      dl.appendChild(h('dt', { text: pair[0] }));
+      dl.appendChild(h('dd', { text: pair[1] }));
+    });
+  }
+
   function renderToday() {
-    var focus = state.focus;
-    var hasTask = Boolean(focus.task);
+    var source = state.plan || state.focus;
+    var hasTask = Boolean(source.task);
     byId('today-date').textContent = formatDate(state.today);
     byId('today-empty').hidden = hasTask;
     byId('today-fields').hidden = !hasTask;
+    byId('today-plan-note').hidden = Boolean(state.plan) || !hasTask;
     byId('shift-toggle').checked = Boolean(state.shift);
     byId('shift-note').hidden = !state.shift;
     byId('mark-done').textContent = state.shift ? 'Минимум сделан' : 'Сделано';
 
-    var dl = byId('today-fields');
-    dl.textContent = '';
-    [
-      ['Дело', focus.task],
-      ['Зачем', focus.why],
-      ['Первый шаг', focus.step],
-      ['Минимальная версия', focus.min]
-    ].forEach(function (pair) {
-      if (!pair[1]) return;
-      dl.appendChild(h('dt', { text: pair[0] }));
-      var isMin = pair[0] === 'Минимальная версия' && state.shift;
-      dl.appendChild(h('dd', isMin ? { class: 'is-min', text: pair[1] } : { text: pair[1] }));
-    });
+    renderFields(byId('today-fields'), source, state.shift);
+    if (state.plan && !state.shift) renderSlots(byId('today-slots'), state.plan);
+    else byId('today-slots').hidden = true;
 
     var dateInput = byId('mark-date');
     dateInput.max = state.today;
@@ -178,6 +201,23 @@
       syncedDate = dateInput.value;
     }
     syncMarkForm();
+  }
+
+  function renderTomorrow() {
+    var plan = state.tomorrow;
+    byId('tomorrow-date').textContent = formatDate(state.tomorrowDate);
+    byId('tomorrow-edit').textContent = plan ? 'Изменить план' : 'Составить план';
+    byId('tomorrow-empty').hidden = Boolean(plan);
+    byId('tomorrow-fields').hidden = !plan;
+    if (plan) {
+      renderFields(byId('tomorrow-fields'), plan, false);
+      renderSlots(byId('tomorrow-slots'), plan);
+    } else {
+      byId('tomorrow-slots').hidden = true;
+    }
+    byId('week-seed').textContent = state.focus.task
+      ? 'Основа — дело недели: ' + state.focus.task
+      : 'Дело недели не задано.';
   }
 
   function renderStats() {
@@ -258,7 +298,7 @@
       });
       promote.addEventListener('click', function () {
         promoteIndex = index;
-        openEditor(text);
+        openEditor('tomorrow', text);
       });
 
       var remove = h('button', {
@@ -309,6 +349,7 @@
   function render() {
     byId('loading').hidden = true;
     renderToday();
+    renderTomorrow();
     renderStats();
     renderWeek();
     renderRules();
@@ -352,17 +393,36 @@
     }, 1000);
   }
 
-  // Без аргумента открывает редактор текущего дела, с текстом — берёт запись из свалки в фокус.
-  function openEditor(prefill) {
-    var focus = state ? state.focus : { task: '', why: '', step: '', min: '' };
+  // Редактор открывается для плана на сегодня, плана на завтра или дела недели.
+  // С текстом — запись из свалки становится делом плана на завтра.
+  function openEditor(mode, prefill) {
+    if (!state) return;
+    var empty = { task: '', why: '', step: '', min: '', morning: '', day: '', evening: '' };
+    var plan = mode === 'today' ? state.plan : mode === 'tomorrow' ? state.tomorrow : null;
+    var source = plan || state.focus || empty;
     var promote = prefill !== undefined;
+    editorMode = mode;
     if (!promote) promoteIndex = null;
-    byId('edit-task').value = promote ? prefill : focus.task;
-    byId('edit-why').value = promote ? '' : focus.why;
-    byId('edit-step').value = promote ? '' : focus.step;
-    byId('edit-min').value = promote ? '' : focus.min;
-    byId('edit-form').hidden = false;
+
+    byId('edit-title').textContent =
+      mode === 'today' ? 'План на сегодня' : mode === 'tomorrow' ? 'План на завтра' : 'Дело недели';
+    byId('edit-slots').hidden = mode === 'week';
+    byId('edit-task').value = promote ? prefill : source.task || '';
+    byId('edit-why').value = promote ? '' : source.why || '';
+    byId('edit-step').value = promote ? '' : source.step || '';
+    byId('edit-min').value = promote ? '' : source.min || '';
+    byId('edit-morning').value = plan ? plan.morning || '' : '';
+    byId('edit-day').value = plan ? plan.day || '' : '';
+    byId('edit-evening').value = plan ? plan.evening || '' : '';
+
+    byId('editor').hidden = false;
+    byId('editor').scrollIntoView({ block: 'nearest' });
     byId('edit-task').focus();
+  }
+
+  function closeEditor() {
+    promoteIndex = null;
+    byId('editor').hidden = true;
   }
 
   function mark(result) {
@@ -438,25 +498,37 @@
     });
 
     byId('edit-toggle').addEventListener('click', function () {
-      openEditor();
+      openEditor('today');
     });
     byId('empty-edit').addEventListener('click', function () {
-      openEditor();
+      openEditor('week');
     });
-    byId('edit-cancel').addEventListener('click', function () {
-      promoteIndex = null;
-      byId('edit-form').hidden = true;
+    byId('tomorrow-edit').addEventListener('click', function () {
+      openEditor('tomorrow');
     });
+    byId('week-edit').addEventListener('click', function () {
+      openEditor('week');
+    });
+    byId('edit-cancel').addEventListener('click', closeEditor);
     byId('edit-form').addEventListener('submit', function (event) {
       event.preventDefault();
-      run('/api/focus', {
+      var body = {
         task: byId('edit-task').value,
         why: byId('edit-why').value,
         step: byId('edit-step').value,
         min: byId('edit-min').value
-      }).then(function (ok) {
+      };
+      var path = '/api/focus';
+      if (editorMode !== 'week') {
+        path = '/api/plan';
+        body.date = editorMode === 'today' ? state.today : state.tomorrowDate;
+        body.morning = byId('edit-morning').value;
+        body.day = byId('edit-day').value;
+        body.evening = byId('edit-evening').value;
+      }
+      run(path, body).then(function (ok) {
         if (!ok) return;
-        byId('edit-form').hidden = true;
+        closeEditor();
         if (promoteIndex !== null) {
           var index = promoteIndex;
           promoteIndex = null;

@@ -16,6 +16,7 @@ const ROUTES = {
   'POST /api/inbox': (service, body) => service.addInbox(body.text),
   'POST /api/inbox/remove': (service, body) => service.removeInbox(body.index),
   'POST /api/shift': (service, body) => service.setShift(body),
+  'POST /api/plan': (service, body) => service.savePlan(body),
   'POST /api/journal': (service, body) => service.addJournal(body),
 };
 

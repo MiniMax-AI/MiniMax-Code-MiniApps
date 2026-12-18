@@ -117,6 +117,9 @@ test('reads the task, priorities, inbox, journal, week and rules', async () => {
     assert.equal(state.journal.length, 2);
     assert.equal(state.stats.done, 1);
     assert.equal(state.shift, false);
+    assert.equal(state.plan, null);
+    assert.equal(state.tomorrow, null);
+    assert.equal(state.tomorrowDate, TOMORROW);
 
     assert.equal(state.week.days.length, 7);
     assert.equal(state.week.days[6].date, TODAY);
@@ -227,5 +230,45 @@ test('invalid input is refused before anything is written', async () => {
     await assert.rejects(async () => service.addJournal({ result: 'как-то' }), (error) => error.code === 'invalid');
     assert.equal(await readFile(join(dir, 'ФОКУС.md'), 'utf8'), FOCUS);
     assert.equal(await readFile(join(dir, 'ЖУРНАЛ.md'), 'utf8'), JOURNAL);
+  });
+});
+
+test('a plan is stored per date, becomes the task of the day and fills the journal row', async () => {
+  await withFixture(async (dir, service) => {
+    const saved = await service.savePlan({
+      date: TOMORROW,
+      task: 'Показать сайт',
+      why: 'Чтобы заказчик увидел работу',
+      step: 'Открыть файл',
+      min: 'Написать абзац',
+      morning: 'Подъём в 7:00',
+      day: 'Ученики',
+      evening: 'План на послезавтра',
+    });
+    assert.equal(saved.tomorrow.task, 'Показать сайт');
+    assert.equal(saved.tomorrow.morning, 'Подъём в 7:00');
+    assert.equal(saved.plan, null);
+
+    const todayPlan = await service.savePlan({
+      date: TODAY,
+      task: 'Позвонить заказчику',
+      why: '',
+      step: '',
+      min: '',
+      morning: '',
+      day: '',
+      evening: '',
+    });
+    assert.equal(todayPlan.plan.task, 'Позвонить заказчику');
+
+    const marked = await service.addJournal({ date: TODAY, result: 'сделано', note: '' });
+    assert.equal(marked.journal.find((row) => row.date === TODAY).task, 'Позвонить заказчику');
+
+    await assert.rejects(async () => service.savePlan({ date: YESTERDAY, task: 'Что-то' }), (error) => error.code === 'invalid');
+    await assert.rejects(async () => service.savePlan({ date: shiftDays(TODAY, 15), task: 'Что-то' }), (error) => error.code === 'invalid');
+    await assert.rejects(async () => service.savePlan({ date: TODAY, task: '   ' }), (error) => error.code === 'invalid');
+
+    const stored = JSON.parse(await readFile(join(dir, 'fokus-data.json'), 'utf8'));
+    assert.deepEqual(Object.keys(stored.plans).sort(), [TODAY, TOMORROW].sort());
   });
 });

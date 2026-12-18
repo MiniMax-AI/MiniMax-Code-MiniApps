@@ -45,6 +45,10 @@
           </div>
 
           <dl id="today-fields" class="fields"></dl>
+          <p id="today-plan-note" class="meta" hidden>
+            Плана на сегодня нет — показываю дело недели.
+          </p>
+          <dl id="today-slots" class="fields fields--slots" hidden></dl>
 
           <div class="today__actions">
             <button type="button" class="btn btn-primary" id="mark-done">Сделано</button>
@@ -72,9 +76,32 @@
             <button type="button" class="btn btn-secondary" id="timer-reset">Сброс</button>
           </div>
 
-          <button type="button" class="btn btn-link" id="edit-toggle">Изменить дело</button>
+          <button type="button" class="btn btn-link" id="edit-toggle">Изменить план на сегодня</button>
+        </section>
 
-          <form id="edit-form" class="form" hidden>
+        <section class="card" aria-labelledby="tomorrow-title">
+          <div class="card__head">
+            <div>
+              <h2 id="tomorrow-title">План на завтра</h2>
+              <p class="meta" id="tomorrow-date"></p>
+            </div>
+            <button type="button" class="btn btn-secondary" id="tomorrow-edit">Составить план</button>
+          </div>
+
+          <p id="tomorrow-empty" class="empty" hidden>
+            План не составлен. Вечером выберите одно дело и три слота.
+          </p>
+
+          <dl id="tomorrow-fields" class="fields" hidden></dl>
+          <dl id="tomorrow-slots" class="fields fields--slots" hidden></dl>
+
+          <p class="meta" id="week-seed"></p>
+          <button type="button" class="btn btn-link" id="week-edit">Изменить дело недели</button>
+        </section>
+
+        <section class="card" id="editor" aria-labelledby="edit-title" hidden>
+          <h2 id="edit-title">План</h2>
+          <form id="edit-form" class="form">
             <label class="field">
               <span class="field__label">Дело</span>
               <input id="edit-task" class="input" type="text" maxlength="400" required />
@@ -91,6 +118,20 @@
               <span class="field__label">Минимальная версия на нулевой день</span>
               <input id="edit-min" class="input" type="text" maxlength="400" />
             </label>
+            <div id="edit-slots" class="form__slots">
+              <label class="field">
+                <span class="field__label">Утро</span>
+                <input id="edit-morning" class="input" type="text" maxlength="200" />
+              </label>
+              <label class="field">
+                <span class="field__label">День</span>
+                <input id="edit-day" class="input" type="text" maxlength="200" />
+              </label>
+              <label class="field">
+                <span class="field__label">Вечер</span>
+                <input id="edit-evening" class="input" type="text" maxlength="200" />
+              </label>
+            </div>
             <div class="form__actions">
               <button type="button" class="btn btn-secondary" id="edit-cancel">Отмена</button>
               <button type="submit" class="btn btn-primary">Сохранить</button>

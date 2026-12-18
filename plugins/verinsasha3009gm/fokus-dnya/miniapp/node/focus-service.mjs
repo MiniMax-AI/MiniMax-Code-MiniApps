@@ -13,6 +13,9 @@ const STORE_FILE = 'fokus-data.json';
 
 export const RESULT_VALUES = ['сделано', 'нулевой день', 'нет'];
 const MAX_TEXT = 400;
+const MAX_NOTE = 200;
+const PLAN_HORIZON_DAYS = 14;
+const PLAN_KEEP_DAYS = 30;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 export class ServiceError extends Error {
@@ -93,10 +96,34 @@ async function writeLines(file, lines, eol) {
   await writeAtomic(file, lines.join(eol));
 }
 
+function normalizePlan(raw) {
+  const source = raw && typeof raw === 'object' ? raw : {};
+  const pick = (key, max) => {
+    const value = source[key];
+    return typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '';
+  };
+  return {
+    task: pick('task', MAX_TEXT),
+    why: pick('why', MAX_TEXT),
+    step: pick('step', MAX_TEXT),
+    min: pick('min', MAX_TEXT),
+    morning: pick('morning', MAX_NOTE),
+    day: pick('day', MAX_NOTE),
+    evening: pick('evening', MAX_NOTE),
+  };
+}
+
 function normalizeStore(raw) {
   const source = raw && Array.isArray(raw.shiftDays) ? raw.shiftDays : [];
   const days = source.filter((day) => typeof day === 'string' && ISO_DATE.test(day));
-  return { version: 1, shiftDays: Array.from(new Set(days)).sort() };
+  const rawPlans = raw && raw.plans && typeof raw.plans === 'object' ? raw.plans : {};
+  const plans = {};
+  Object.keys(rawPlans).forEach((date) => {
+    if (!ISO_DATE.test(date)) return;
+    const plan = normalizePlan(rawPlans[date]);
+    if (plan.task) plans[date] = plan;
+  });
+  return { version: 1, shiftDays: Array.from(new Set(days)).sort(), plans };
 }
 
 async function readStore(file) {
@@ -332,6 +359,7 @@ export class FocusService {
     const priorities = parsePriorities(focus.lines, priorityRange);
     const inbox = parseInbox(focus.lines, inboxRange);
     const rows = parseJournal(journal.lines);
+    const tomorrowDate = shiftDays(today, -1);
 
     return {
       today,
@@ -352,6 +380,9 @@ export class FocusService {
       journal: rows.map((row) => ({ date: row.date, task: row.task, result: row.result, note: row.note })),
       stats: computeStats(rows, today),
       week: computeWeek(rows, today),
+      plan: store.plans[today] || null,
+      tomorrowDate,
+      tomorrow: store.plans[tomorrowDate] || null,
       shift: store.shiftDays.includes(today),
       rules: system ? parseRules(system.lines) : [],
     };
@@ -489,6 +520,36 @@ export class FocusService {
     });
   }
 
+  // План на дату: одно дело с его полями и три слота. Прошедшие даты не меняются.
+  savePlan(input) {
+    const today = todayIso();
+    const date = String((input && input.date) || '');
+    if (!ISO_DATE.test(date)) throw new ServiceError('invalid', 'Неверная дата');
+    if (date < today) throw new ServiceError('invalid', 'Дата в прошлом');
+    if (date > shiftDays(today, -PLAN_HORIZON_DAYS)) throw new ServiceError('invalid', 'Слишком далеко');
+    const plan = {
+      task: cleanText(input.task),
+      why: cleanText(input.why),
+      step: cleanText(input.step),
+      min: cleanText(input.min),
+      morning: cleanText(input.morning, MAX_NOTE),
+      day: cleanText(input.day, MAX_NOTE),
+      evening: cleanText(input.evening, MAX_NOTE),
+    };
+    if (!plan.task) throw new ServiceError('invalid', 'Поле «Дело» не может быть пустым');
+    return this.run(async () => {
+      const file = dataPaths(this.dataRoot).store;
+      const store = await readStore(file);
+      store.plans[date] = plan;
+      const cutoff = shiftDays(today, PLAN_KEEP_DAYS);
+      Object.keys(store.plans).forEach((key) => {
+        if (key < cutoff) delete store.plans[key];
+      });
+      await writeStore(file, store);
+      return this.readState();
+    });
+  }
+
   addJournal(entry) {
     const result = normalizeResult(entry.result);
     if (!result) throw new ServiceError('invalid', 'Неизвестный итог');
@@ -509,8 +570,12 @@ export class FocusService {
         lines[existing.line] = '| ' + [date, cellValue(rowTask), result, cellValue(note)].join(' | ') + ' |';
       } else {
         if (!rowTask) {
-          const state = await this.readState().catch(() => null);
-          rowTask = state ? state.focus.task : '';
+          const [state, store] = await Promise.all([
+            this.readState().catch(() => null),
+            readStore(dataPaths(this.dataRoot).store),
+          ]);
+          const planned = store.plans[date];
+          rowTask = (planned && planned.task) || (state ? state.focus.task : '');
         }
         const line = '| ' + [date, cellValue(rowTask), result, cellValue(note)].join(' | ') + ' |';
         const last = rows.length ? rows[rows.length - 1].line : lines.length - 1;
