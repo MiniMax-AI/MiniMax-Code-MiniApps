@@ -97,6 +97,7 @@
     rootPath: document.getElementById('root-path'),
     btnPreviewHtml: document.getElementById('btn-preview-html'),
     btnRefresh: document.getElementById('btn-refresh'),
+    btnSettings: document.getElementById('btn-settings'),
     chkHidden: document.getElementById('chk-hidden'),
     tabFiles: document.getElementById('tab-files'),
     tabGit: document.getElementById('tab-git'),
@@ -119,11 +120,19 @@
     aiNote: document.getElementById('ai-note'),
     aiCancel: document.getElementById('ai-cancel'),
     aiSend: document.getElementById('ai-send'),
+    settingsModal: document.getElementById('settings-modal'),
+    settingsBackdrop: document.getElementById('settings-backdrop'),
+    settingsClose: document.getElementById('settings-close'),
+    prefWrites: document.getElementById('pref-writes'),
+    prefScripts: document.getElementById('pref-scripts'),
+    prefRoot: document.getElementById('pref-root'),
+    settingsError: document.getElementById('settings-error'),
   };
 
   const state = {
     root: null,
     rootNote: null,
+    preferences: { allowFileWrites: false, allowScriptExecution: false, allowCustomRoot: false },
     expanded: new Set(),
     selectedFile: null,
     showHidden: false,
@@ -548,6 +557,16 @@
         return '该文件不支持直接编辑。';
       case 'write_failed':
         return '写入文件失败，请稍后重试。';
+      case 'writes_disabled':
+        return '已禁用文件写入：请在顶部「权限设置」中开启「允许写入项目文件」。';
+      case 'script_execution_disabled':
+        return '已禁用脚本执行：请在顶部「权限设置」中开启「允许运行本地脚本」。';
+      case 'custom_root_disabled':
+        return '已禁用打开任意目录：请在顶部「权限设置」中开启「允许打开任意目录」，或从带项目的会话打开本应用。';
+      case 'forbidden_origin':
+        return '请求来源校验未通过。';
+      case 'invalid_preferences':
+        return '权限设置参数无效。';
       default:
         return '请求失败，请稍后重试。';
     }
@@ -584,6 +603,10 @@
         return '内容包含无效字符，无法保存。';
       case 'write_failed':
         return '写入文件失败，请检查磁盘空间或权限后重试。';
+      case 'writes_disabled':
+        return '已禁用文件写入：请在顶部「权限设置」中开启「允许写入项目文件」。';
+      case 'forbidden_origin':
+        return '请求来源校验未通过，无法保存。';
       case 'network':
         return '无法连接到本地服务，请重试。';
       default:
@@ -609,6 +632,10 @@
         return '该路径不是目录。';
       case 'forbidden':
         return '没有权限访问该目录。';
+      case 'custom_root_disabled':
+        return '已禁用打开任意目录：请在顶部「权限设置」中开启「允许打开任意目录」，或从带项目的会话打开本应用。';
+      case 'forbidden_origin':
+        return '请求来源校验未通过。';
       default:
         return '无法打开该目录，请检查路径后重试。';
     }
@@ -929,35 +956,124 @@
     }
   }
 
+  // ---------- 本地操作权限开关 ----------
+
+  /**
+   * 从本地服务读取权限开关；读取失败时保持默认的只读模式（全部关闭）。
+   */
+  async function loadPreferences() {
+    try {
+      const prefs = await api('/api/preferences');
+      state.preferences = {
+        allowFileWrites: prefs && prefs.allowFileWrites === true,
+        allowScriptExecution: prefs && prefs.allowScriptExecution === true,
+        allowCustomRoot: prefs && prefs.allowCustomRoot === true,
+      };
+    } catch {
+      state.preferences = { allowFileWrites: false, allowScriptExecution: false, allowCustomRoot: false };
+    }
+    syncPreferencesUi();
+  }
+
+  /**
+   * 把当前权限开关同步到设置对话框中的复选框。
+   */
+  function syncPreferencesUi() {
+    if (els.prefWrites) els.prefWrites.checked = state.preferences.allowFileWrites;
+    if (els.prefScripts) els.prefScripts.checked = state.preferences.allowScriptExecution;
+    if (els.prefRoot) els.prefRoot.checked = state.preferences.allowCustomRoot;
+  }
+
+  /**
+   * 打开权限设置对话框。
+   */
+  function openSettingsModal() {
+    if (!els.settingsModal) return;
+    syncPreferencesUi();
+    if (els.settingsError) {
+      els.settingsError.hidden = true;
+      els.settingsError.textContent = '';
+    }
+    els.settingsModal.hidden = false;
+    if (els.settingsClose) els.settingsClose.focus();
+  }
+
+  /**
+   * 关闭权限设置对话框。
+   */
+  function closeSettingsModal() {
+    if (!els.settingsModal) return;
+    els.settingsModal.hidden = true;
+  }
+
+  /**
+   * 更新单个权限开关并持久化到本地服务；失败时回滚复选框并提示。
+   * @param {'allowFileWrites' | 'allowScriptExecution' | 'allowCustomRoot'} key 开关字段
+   * @param {boolean} value 新值
+   * @param {HTMLInputElement | null} input 触发变更的复选框
+   */
+  async function updatePreference(key, value, input) {
+    const previous = state.preferences[key];
+    state.preferences = { ...state.preferences, [key]: value };
+    if (els.settingsError) {
+      els.settingsError.hidden = true;
+      els.settingsError.textContent = '';
+    }
+    try {
+      const prefs = await api('/api/preferences', {
+        method: 'POST',
+        body: JSON.stringify({ [key]: value }),
+      });
+      state.preferences = {
+        allowFileWrites: prefs && prefs.allowFileWrites === true,
+        allowScriptExecution: prefs && prefs.allowScriptExecution === true,
+        allowCustomRoot: prefs && prefs.allowCustomRoot === true,
+      };
+    } catch (error) {
+      state.preferences = { ...state.preferences, [key]: previous };
+      if (input) input.checked = previous;
+      if (els.settingsError) {
+        els.settingsError.hidden = false;
+        els.settingsError.textContent = describeError(error);
+      }
+      return;
+    }
+    syncPreferencesUi();
+    renderViewer();
+  }
+
   // ---------- 当前会话项目目录 ----------
 
   /**
    * 尝试从宿主读取当前会话的项目目录。
-   * @returns {Promise<{ workspaceDir?: string, note?: string }>} 结果
+   * @returns {Promise<{ workspaceDir?: string, sessionId?: string | null, note?: string }>} 结果
    */
   async function tryCurrentSession() {
     const sessionApi = window.miniapp && window.miniapp.session;
     if (!sessionApi || typeof sessionApi.get !== 'function') {
-      return { note: '当前环境无法读取会话信息，请输入项目目录的绝对路径。' };
+      return { note: '当前环境无法读取会话信息，需在顶部「权限设置」中开启「允许打开任意目录」后手动输入路径。' };
     }
     try {
       const session = await sessionApi.get();
       if (session && typeof session.workspaceDir === 'string' && session.workspaceDir && !session.isDefaultWorkspace) {
-        return { workspaceDir: session.workspaceDir };
+        return {
+          workspaceDir: session.workspaceDir,
+          sessionId: typeof session.sessionId === 'string' && session.sessionId ? session.sessionId : null,
+        };
       }
-      return { note: '当前会话没有关联项目目录。请先打开一个带项目的会话，或在下方输入目录路径。' };
+      return { note: '当前会话没有关联项目目录。请先打开一个带项目的会话，或在顶部「权限设置」中开启「允许打开任意目录」后输入目录路径。' };
     } catch (error) {
       const code = error && error.code;
       if (code === 'PERMISSION_DENIED') {
-        return { note: '未授权读取会话信息。可在插件详情中开启「读取会话」权限，或在下方手动输入目录路径。' };
+        return { note: '未授权读取会话信息。可在插件详情中开启「读取会话」权限，或在顶部「权限设置」中开启「允许打开任意目录」后手动输入目录路径。' };
       }
       if (code === 'APPROVAL_REQUIRED') {
-        return { note: '未能确认会话读取权限。请重试，或在下方手动输入目录路径。' };
+        return { note: '未能确认会话读取权限。请重试，或在顶部「权限设置」中开启「允许打开任意目录」后手动输入目录路径。' };
       }
       if (code === 'NOT_PERMITTED') {
-        return { note: '当前未声明会话读取权限。请在下方手动输入目录路径。' };
+        return { note: '当前未声明会话读取权限。可在顶部「权限设置」中开启「允许打开任意目录」后手动输入目录路径。' };
       }
-      return { note: '读取当前会话项目目录失败。请在下方手动输入目录路径。' };
+      return { note: '读取当前会话项目目录失败。可在顶部「权限设置」中开启「允许打开任意目录」后手动输入目录路径。' };
     }
   }
 
@@ -970,7 +1086,7 @@
       try {
         const next = await api('/api/root', {
           method: 'POST',
-          body: JSON.stringify({ path: session.workspaceDir }),
+          body: JSON.stringify({ path: session.workspaceDir, sessionId: session.sessionId || null }),
         });
         state.rootNote = null;
         await applyRootState(next);
@@ -1610,6 +1726,12 @@
     desc.className = 'setup-desc';
     desc.textContent = state.rootNote || '在带项目的会话中打开本应用会自动读取项目目录；也可以直接输入项目目录的绝对路径。';
     section.appendChild(desc);
+    if (!state.preferences.allowCustomRoot) {
+      const hint = document.createElement('p');
+      hint.className = 'setup-desc';
+      hint.textContent = '提示：手动打开会话项目目录以外的路径默认关闭，请先在顶部「权限设置」中开启「允许打开任意目录」。';
+      section.appendChild(hint);
+    }
 
     const form = document.createElement('form');
     form.className = 'setup-form';
@@ -1766,6 +1888,10 @@
         return '无法连接到本地服务，请重试。';
       case 'no_root':
         return '尚未选择项目目录。';
+      case 'script_execution_disabled':
+        return '已禁用脚本执行：请在顶部「权限设置」中开启「允许运行本地脚本」。';
+      case 'forbidden_origin':
+        return '请求来源校验未通过，无法运行。';
       default:
         return '运行失败，请稍后重试。';
     }
@@ -1820,6 +1946,12 @@
       tools.appendChild(btn);
       return;
     }
+    if (!state.preferences.allowScriptExecution) {
+      btn.disabled = true;
+      btn.title = '脚本执行已禁用：请在顶部「权限设置」中开启「允许运行本地脚本」';
+      tools.appendChild(btn);
+      return;
+    }
     if (!runBat.supported) {
       btn.disabled = true;
       btn.title = `仅支持在 Windows 上运行（当前系统：${platformLabel(runBat.platform)}）`;
@@ -1870,6 +2002,10 @@
         return '无法连接到本地服务，请重试。';
       case 'no_root':
         return '尚未选择项目目录。';
+      case 'script_execution_disabled':
+        return '已禁用脚本执行：请在顶部「权限设置」中开启「允许运行本地脚本」。';
+      case 'forbidden_origin':
+        return '请求来源校验未通过，无法运行。';
       default:
         return '运行失败，请稍后重试。';
     }
@@ -1924,6 +2060,12 @@
       tools.appendChild(btn);
       return;
     }
+    if (!state.preferences.allowScriptExecution) {
+      btn.disabled = true;
+      btn.title = '脚本执行已禁用：请在顶部「权限设置」中开启「允许运行本地脚本」';
+      tools.appendChild(btn);
+      return;
+    }
     if (!runShell.supported) {
       btn.disabled = true;
       btn.title = `仅支持在 macOS / Linux 上运行（当前系统：${platformLabel(runShell.platform)}）`;
@@ -1949,6 +2091,9 @@
    */
   function describeEditBlock(data) {
     if (!data) return '文件尚未加载';
+    if (!state.preferences.allowFileWrites) {
+      return '文件写入已禁用：请在顶部「权限设置」中开启「允许写入项目文件」';
+    }
     if (data.image) return '图片文件不支持编辑';
     if (data.binary) return '二进制文件不支持编辑';
     if (data.encoding && data.encoding !== 'utf8') {
@@ -2909,7 +3054,7 @@
         buildStateView({
           icon: 'emptyFile',
           title: '选择一个文件',
-          text: '在左侧目录树中点击文件名，这里会显示它的内容；UTF-8 文本文件可直接编辑，也可在「Git 改动」中查看未提交的差异。',
+          text: '在左侧目录树中点击文件名，这里会显示它的内容；UTF-8 文本文件可在顶部「权限设置」开启「允许写入项目文件」后编辑，也可在「Git 改动」中查看未提交的差异。',
         }),
       );
       return;
@@ -5135,6 +5280,36 @@
     if (els.btnPreviewHtml) {
       els.btnPreviewHtml.addEventListener('click', () => toggleHtmlPreview());
     }
+    if (els.btnSettings) {
+      els.btnSettings.addEventListener('click', () => openSettingsModal());
+    }
+    if (els.settingsClose) {
+      els.settingsClose.addEventListener('click', () => closeSettingsModal());
+    }
+    if (els.settingsBackdrop) {
+      els.settingsBackdrop.addEventListener('click', () => closeSettingsModal());
+    }
+    if (els.prefWrites) {
+      els.prefWrites.addEventListener('change', () => {
+        void updatePreference('allowFileWrites', els.prefWrites.checked, els.prefWrites);
+      });
+    }
+    if (els.prefScripts) {
+      els.prefScripts.addEventListener('change', () => {
+        void updatePreference('allowScriptExecution', els.prefScripts.checked, els.prefScripts);
+      });
+    }
+    if (els.prefRoot) {
+      els.prefRoot.addEventListener('change', () => {
+        void updatePreference('allowCustomRoot', els.prefRoot.checked, els.prefRoot);
+      });
+    }
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && els.settingsModal && !els.settingsModal.hidden) {
+        event.preventDefault();
+        closeSettingsModal();
+      }
+    });
     els.btnRefresh.addEventListener('click', () => {
       if (!state.root) return;
       if (state.editor && state.editor.active && state.editor.dirty) warnEditorBlocking();
@@ -5200,6 +5375,7 @@
   async function init() {
     applyHostTheme();
     bindEvents();
+    await loadPreferences();
 
     let saved = null;
     try {
@@ -5217,7 +5393,7 @@
       try {
         const next = await api('/api/root', {
           method: 'POST',
-          body: JSON.stringify({ path: session.workspaceDir }),
+          body: JSON.stringify({ path: session.workspaceDir, sessionId: session.sessionId || null }),
         });
         state.rootNote = null;
         await applyRootState(next);

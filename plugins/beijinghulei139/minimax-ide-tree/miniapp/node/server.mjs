@@ -94,6 +94,15 @@ const MAX_SEARCH_SCAN_FILES = 3000;
 const MAX_SEARCH_VISITED = 20000;
 /** 全局搜索：最多读取的总字节数（防止大仓库搜索过慢）。 */
 const MAX_SEARCH_TOTAL_BYTES = 20 * 1024 * 1024;
+/** 默认关闭的高风险本地操作开关（文件写入、脚本执行、任意目录切换）。 */
+const PREFERENCE_KEYS = ['allowFileWrites', 'allowScriptExecution', 'allowCustomRoot'];
+const DEFAULT_PREFERENCES = Object.freeze({
+  allowFileWrites: false,
+  allowScriptExecution: false,
+  allowCustomRoot: false,
+});
+/** Host / Origin 防御性校验允许的本机回环主机名。 */
+const LOOPBACK_HOSTNAMES = new Set(['127.0.0.1', 'localhost', '::1']);
 /** 全局搜索：默认跳过的依赖与构建目录。 */
 const SEARCH_IGNORED_DIRS = new Set([
   '.git', '.hg', '.svn', 'node_modules', '.venv', 'venv', '__pycache__',
@@ -1777,6 +1786,57 @@ function normalizeAiMessages(rawMessages) {
 }
 
 /**
+ * 从 Host/Origin 的 authority 中提取主机名（去掉端口与 IPv6 方括号）。
+ * @param {string} authority 主机头或 URL host
+ * @returns {string} 小写主机名
+ */
+function hostnameOfAuthority(authority) {
+  const value = String(authority || '').trim().toLowerCase();
+  if (value.startsWith('[')) {
+    const end = value.indexOf(']');
+    return end === -1 ? value : value.slice(1, end);
+  }
+  const colon = value.lastIndexOf(':');
+  return colon === -1 ? value : value.slice(0, colon);
+}
+
+/**
+ * Host / Origin 防御性校验：只接受本机回环地址与当前监听端口。
+ * 非回环 Host 一律拒绝；Origin 仅在存在时校验（同源 GET 请求通常不带 Origin）。
+ * @param {object} request HTTP 请求
+ * @param {number} port 当前监听端口
+ * @returns {boolean} 是否允许继续处理
+ */
+function requestSourceAllowed(request, port) {
+  const host = request.headers.host;
+  if (typeof host === 'string' && host.trim() !== '') {
+    let parsed;
+    try {
+      parsed = new URL(`http://${host.trim()}`);
+    } catch {
+      return false;
+    }
+    if (!LOOPBACK_HOSTNAMES.has(hostnameOfAuthority(parsed.host))) return false;
+    const hostPort = parsed.port ? Number(parsed.port) : 80;
+    if (hostPort !== port) return false;
+  }
+  const origin = request.headers.origin;
+  if (typeof origin === 'string' && origin.trim() !== '') {
+    let parsed;
+    try {
+      parsed = new URL(origin.trim());
+    } catch {
+      return false;
+    }
+    if (parsed.protocol !== 'http:') return false;
+    if (!LOOPBACK_HOSTNAMES.has(hostnameOfAuthority(parsed.host))) return false;
+    const originPort = parsed.port ? Number(parsed.port) : 80;
+    if (originPort !== port) return false;
+  }
+  return true;
+}
+
+/**
  * 发送 JSON 响应。
  * @param {object} response HTTP 响应
  * @param {number} status 状态码
@@ -1896,6 +1956,49 @@ export async function start(context) {
   }
   let aiWriteChain = Promise.resolve();
 
+  const preferencesFile = join(context.dataDir, 'preferences.json');
+  /** @type {{ allowFileWrites: boolean, allowScriptExecution: boolean, allowCustomRoot: boolean }} */
+  const preferences = { ...DEFAULT_PREFERENCES };
+  try {
+    const raw = JSON.parse(await readFile(preferencesFile, 'utf8'));
+    if (raw && typeof raw === 'object') {
+      for (const key of PREFERENCE_KEYS) {
+        if (typeof raw[key] === 'boolean') preferences[key] = raw[key];
+      }
+    }
+  } catch {
+    // 权限配置文件不存在或损坏：保持默认的只读模式（所有开关关闭）
+  }
+  let preferencesWriteChain = Promise.resolve();
+
+  /**
+   * 对本地操作权限开关的公开视图。
+   * @returns {{ allowFileWrites: boolean, allowScriptExecution: boolean, allowCustomRoot: boolean }} 权限开关
+   */
+  function publicPreferences() {
+    return { ...preferences };
+  }
+
+  /**
+   * 原子写入权限配置文件（临时文件 + rename）。
+   * @returns {Promise<void>} 写入完成
+   */
+  function persistPreferences() {
+    const snapshot = JSON.stringify({ ...preferences, updatedAt: Date.now() }, null, 2);
+    preferencesWriteChain = preferencesWriteChain
+      .then(async () => {
+        const tmp = `${preferencesFile}.tmp`;
+        await writeFile(tmp, snapshot, 'utf8');
+        await rename(tmp, preferencesFile);
+      })
+      .catch((error) => {
+        context.logger.warn('miniapp.preferences.persist_failed', {
+          message: String(error && error.code ? error.code : error),
+        });
+      });
+    return preferencesWriteChain;
+  }
+
   /**
    * 对当前 AI 会话状态的公开视图。
    * @returns {{ sessionId: string | null, messages: object[] }} 可返回给页面的 AI 状态
@@ -1981,6 +2084,27 @@ export async function start(context) {
       const code = error && error.code;
       if (code === 'EACCES' || code === 'EPERM') return { error: 'forbidden' };
       return { error: 'not_found' };
+    }
+  }
+
+  /**
+   * 判断候选目录是否为指定会话的工作目录。
+   * 默认只读模式下只允许打开当前会话的项目目录，避免切换到本机任意目录。
+   * @param {unknown} sessionId 会话 ID（由页面从当前会话取得）
+   * @param {string} candidateReal 候选目录的 realpath
+   * @returns {Promise<boolean>} 是否为该会话的工作目录
+   */
+  async function isSessionWorkspace(sessionId, candidateReal) {
+    if (typeof sessionId !== 'string' || sessionId.trim() === '') return false;
+    if (!context.session || typeof context.session.get !== 'function') return false;
+    try {
+      const session = await context.session.get(sessionId.trim());
+      if (!session || session.isDefaultWorkspace) return false;
+      if (typeof session.workspaceDir !== 'string' || session.workspaceDir === '') return false;
+      const real = await realpath(session.workspaceDir);
+      return real === candidateReal;
+    } catch {
+      return false;
     }
   }
 
@@ -2116,6 +2240,39 @@ export async function start(context) {
     const pathname = url.pathname;
     const method = request.method ?? 'GET';
 
+    if (!requestSourceAllowed(request, context.listen.port)) {
+      sendJson(response, 403, { error: 'forbidden_origin' });
+      return;
+    }
+
+    if (method === 'GET' && pathname === '/api/preferences') {
+      sendJson(response, 200, publicPreferences());
+      return;
+    }
+
+    if (method === 'POST' && pathname === '/api/preferences') {
+      let body;
+      try {
+        body = await readJsonBody(request);
+      } catch (error) {
+        sendJson(response, 400, { error: error.code ?? 'invalid_body' });
+        return;
+      }
+      if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        sendJson(response, 400, { error: 'invalid_preferences' });
+        return;
+      }
+      const keys = Object.keys(body);
+      if (keys.length === 0 || keys.some((key) => !PREFERENCE_KEYS.includes(key) || typeof body[key] !== 'boolean')) {
+        sendJson(response, 400, { error: 'invalid_preferences' });
+        return;
+      }
+      for (const key of keys) preferences[key] = body[key];
+      await persistPreferences();
+      sendJson(response, 200, publicPreferences());
+      return;
+    }
+
     if (method === 'GET' && pathname === '/api/state') {
       await ensureRoot();
       sendJson(response, 200, publicState());
@@ -2175,6 +2332,10 @@ export async function start(context) {
       const result = await validateRoot(body.path);
       if (!result.root) {
         sendJson(response, 400, { error: result.error ?? 'invalid_path' });
+        return;
+      }
+      if (!preferences.allowCustomRoot && !(await isSessionWorkspace(body.sessionId, result.root))) {
+        sendJson(response, 403, { error: 'custom_root_disabled' });
         return;
       }
       if (state.root !== result.root) {
@@ -2239,6 +2400,10 @@ export async function start(context) {
     }
 
     if (method === 'POST' && pathname === '/api/file') {
+      if (!preferences.allowFileWrites) {
+        sendJson(response, 403, { error: 'writes_disabled' });
+        return;
+      }
       const root = await ensureRoot();
       if (!root) {
         sendJson(response, 409, { error: 'no_root' });
@@ -2258,6 +2423,10 @@ export async function start(context) {
     }
 
     if (method === 'POST' && pathname === '/api/run-bat') {
+      if (!preferences.allowScriptExecution) {
+        sendJson(response, 403, { error: 'script_execution_disabled' });
+        return;
+      }
       const root = await ensureRoot();
       if (!root) {
         sendJson(response, 409, { error: 'no_root' });
@@ -2277,6 +2446,10 @@ export async function start(context) {
     }
 
     if (method === 'POST' && pathname === '/api/run-shell') {
+      if (!preferences.allowScriptExecution) {
+        sendJson(response, 403, { error: 'script_execution_disabled' });
+        return;
+      }
       const root = await ensureRoot();
       if (!root) {
         sendJson(response, 409, { error: 'no_root' });

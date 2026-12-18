@@ -1,12 +1,12 @@
 {
   "en": {
     "title": "MiniMax-ide-tree",
-    "description": "Browse a project's file tree, view and edit text files, preview images and sandboxed HTML, run Windows BAT or macOS/Linux shell scripts, review read-only Git diffs, and hand AI suggestions to the host Agent with a before/after comparison.",
+    "description": "Browse a project's file tree, view files and read-only Git diffs, preview images and sandboxed HTML, and hand AI suggestions to the host Agent; file writing, local script runs, and opening arbitrary directories are off by default and can be enabled per feature in Access settings.",
     "credit": "[beijinghulei139](https://github.com/beijinghulei139)"
   },
   "zh-CN": {
     "title": "MiniMax-ide-tree",
-    "description": "浏览项目文件树，查看与编辑文本文件，预览图片和隔离沙箱中的 HTML，运行 Windows BAT 或 macOS/Linux Shell 脚本，只读审查 Git diff，并把 AI 建议交给宿主 Agent 执行后对比修改。",
+    "description": "浏览项目文件树、查看文件与只读 Git diff、预览图片和沙箱 HTML，并把 AI 建议交给宿主 Agent 执行后对比；文件写入、本地脚本运行与打开任意目录默认关闭，可在权限设置中逐项开启。",
     "credit": "[beijinghulei139](https://github.com/beijinghulei139)",
     "readme": "README.zh-CN.md"
   }
