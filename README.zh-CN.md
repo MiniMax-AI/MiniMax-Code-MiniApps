@@ -111,6 +111,7 @@ MiniMax Code Agent 通过宿主 MCP 客户端与 MiniApp 协作。业务请求�
 | [Bunny 空间站](plugins/andre-1998/bunny-space-station/README.zh-CN.md) | 本地任务与会话记录的只读指挥台：四个状态口径、凭印象就能搜的检索、交付物就地预览与定位 | [Andre-1998](https://github.com/Andre-1998) |
 | [Bunny 悬浮球](plugins/antianqi/bunny-ball/README.zh-CN.md) | Bunny 的拓展形态，通往它的唯一入口，随时随地都能打开：桌面上常驻的兔子头像悬浮球，可拖拽吸边，点开是一扇与你当前那条 Bunny 会话双向同步的对话窗 | [antianqi](https://github.com/antianqi) |
 | [Mailgun 数据面板](plugins/boldandigital/mailgun-dashboard/) | 查看 Mailgun 发信域名的投递统计、DNS 健康状态和近期事件。 | [boldandigital](https://github.com/boldandigital) |
+| [需求管理面板](plugins/brianchankobe/requirement-inbox/README.zh-CN.md) | 个人使用的想法与需求停放池：30 秒记下一条并停放，让它别当场打断手头的事；定期回顾时挑一件真正要推进的，一次只推进一件事。支持按状态与类型筛选、按优先级或创建时间排序，并把整块面板导出为 JSON 或 Markdown。 | [brianchankobe](https://github.com/brianchankobe) |
 | [邮箱](plugins/chang-yo/mail/README.zh-CN.md) | 自填 IMAP / SMTP 设置，收信、阅读和写信，让 Agent 查信并准备待审核的草稿。 | [Dela Agent Project](https://github.com/Dela-Agent-Project) · [Chang-Yo](https://github.com/Chang-Yo) |
 | [Live Stream Recorder](plugins/charlesnty612/live-stream-recorder/README.zh-CN.md) | 多平台直播录制、弹幕分析与高能切片原生工作台；录制引擎在你同意后按需下载 | [charlesnty612](https://github.com/charlesnty612) |
 | [MiniApp 市场](plugins/charlesnty612/miniapp-market/README.zh-CN.md) | 浏览社区已合并的 MiniApp，安装前核对权限与说明，支持按需下载安装、更新、卸载与本地备份回滚。 | [charlesnty612](https://github.com/charlesnty612) · dazhi |
