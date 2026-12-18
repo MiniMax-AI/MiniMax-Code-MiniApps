@@ -404,6 +404,97 @@
         border: 0;
       }
 
+      .consent {
+        border: 1px solid var(--mcode-border);
+        border-radius: 12px;
+        background: var(--mcode-surface);
+        padding: 16px 20px;
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 16px;
+        flex-wrap: wrap;
+      }
+
+      .consent h2 {
+        font-size: 14px;
+        line-height: 22px;
+      }
+
+      .consent p {
+        margin: 4px 0 0;
+        color: var(--mcode-text-muted);
+        font-size: 13px;
+        max-width: 62ch;
+      }
+
+      .consent-actions {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+
+      .consent-account {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      .consent-account[hidden] {
+        display: none;
+      }
+
+      .consent-account label {
+        color: var(--mcode-text-muted);
+        font-size: 12px;
+      }
+
+      select {
+        font: inherit;
+        height: 36px;
+        border-radius: 8px;
+        border: 1px solid var(--mcode-border);
+        background: var(--mcode-surface-muted);
+        color: var(--mcode-text);
+        padding: 0 8px;
+        max-width: 320px;
+      }
+
+      select:focus-visible {
+        outline: 2px solid var(--mcode-accent);
+        outline-offset: 2px;
+      }
+
+      .consent-note {
+        margin: 0;
+        color: var(--mcode-text-subtle);
+        font-size: 12px;
+      }
+
+      .locked {
+        border: 1px solid var(--mcode-border);
+        border-radius: 12px;
+        background: var(--mcode-surface-muted);
+        padding: 28px 20px;
+        text-align: center;
+        color: var(--mcode-text-muted);
+      }
+
+      .locked strong {
+        display: block;
+        color: var(--mcode-text);
+        font-weight: 500;
+        margin-bottom: 6px;
+      }
+
+      .page[data-locked='true'] .kpi-grid,
+      .page[data-locked='true'] #banner-area,
+      .page[data-locked='true'] .section {
+        display: none;
+      }
+
       @media (max-width: 768px) {
         body {
           padding: 16px;
@@ -433,6 +524,29 @@
           <p id="status" class="status-line" role="status" aria-live="polite">正在读取积分数据…</p>
         </div>
       </header>
+
+      <section class="consent" aria-labelledby="consent-title">
+        <div>
+          <h2 id="consent-title">本机登录态</h2>
+          <p id="consent-desc">
+            看板需要读取本机 MiniMax Code 的登录状态来查询你的积分。该文件默认不会被读取，只有开启后才会访问；关闭后立即停止。
+          </p>
+        </div>
+        <div class="consent-actions">
+          <div class="consent-account" id="account-area" hidden>
+            <label for="account-select">查看账号</label>
+            <select id="account-select"></select>
+            <p class="consent-note" id="account-note"></p>
+          </div>
+          <button id="consent-toggle" class="primary" type="button">开启读取</button>
+          <button id="consent-off" type="button" hidden>停止读取</button>
+        </div>
+      </section>
+
+      <div class="locked" id="locked">
+        <strong>尚未开启本机登录态读取</strong>
+        开启后才会显示积分余额、到期时间与签到状态。
+      </div>
 
       <section class="kpi-grid" aria-label="积分概览">
         <article class="card">
@@ -501,11 +615,19 @@
       (function () {
         var REFRESH_MS = 60000;
         var state = { data: null, range: 'all', sort: 'expiry', loading: false, error: '' };
+        var settings = { consent: false, accountId: null, accounts: [] };
         var timer = null;
 
         var el = {
           status: document.getElementById('status'),
           refresh: document.getElementById('refresh'),
+          locked: document.getElementById('locked'),
+          consentDesc: document.getElementById('consent-desc'),
+          consentToggle: document.getElementById('consent-toggle'),
+          consentOff: document.getElementById('consent-off'),
+          accountArea: document.getElementById('account-area'),
+          accountSelect: document.getElementById('account-select'),
+          accountNote: document.getElementById('account-note'),
           remaining: document.getElementById('kpi-remaining'),
           remainingNote: document.getElementById('kpi-remaining-note'),
           granted: document.getElementById('kpi-granted'),
@@ -680,8 +802,144 @@
           renderRows(data);
         }
 
+        function renderConsent() {
+          var page = document.querySelector('.page');
+          page.setAttribute('data-locked', settings.consent ? 'false' : 'true');
+          el.locked.hidden = settings.consent;
+          el.consentToggle.hidden = settings.consent;
+          el.consentOff.hidden = !settings.consent;
+          el.consentDesc.textContent = settings.consent
+            ? '已允许读取本机 MiniMax Code 登录状态。点「停止读取」后看板会立即停止访问该文件。'
+            : '看板需要读取本机 MiniMax Code 的登录状态来查询你的积分。该文件默认不会被读取，只有开启后才会访问；关闭后立即停止。';
+
+          if (settings.consent && settings.accounts.length > 0) {
+            el.accountArea.hidden = false;
+            el.accountSelect.innerHTML = '';
+            settings.accounts.forEach(function (account) {
+              var option = document.createElement('option');
+              option.value = account.id;
+              option.textContent = account.label + (account.expired ? '（令牌已过期）' : '');
+              option.selected = account.id === settings.accountId;
+              el.accountSelect.appendChild(option);
+            });
+            el.accountNote.textContent =
+              '本机共 ' + settings.accounts.length + ' 个登录账号，切换后只显示所选账号的积分。';
+          } else {
+            el.accountArea.hidden = true;
+            el.accountSelect.innerHTML = '';
+            el.accountNote.textContent = '';
+          }
+
+          if (!settings.consent) {
+            setStatus('尚未开启本机登录态读取。', false);
+          }
+        }
+
+        function loadSettings() {
+          return fetch('/api/settings', { headers: { accept: 'application/json' } })
+            .then(function (response) {
+              return response.json();
+            })
+            .then(function (body) {
+              if (body && body.ok) {
+                settings.consent = Boolean(body.consent);
+                settings.accountId = body.accountId || null;
+                settings.accounts = Array.isArray(body.accounts) ? body.accounts : [];
+              }
+              renderConsent();
+              return settings;
+            })
+            .catch(function () {
+              renderConsent();
+              return settings;
+            });
+        }
+
+        function postSettings(patch) {
+          return fetch('/api/settings', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', accept: 'application/json' },
+            body: JSON.stringify(patch),
+          })
+            .then(function (response) {
+              return response.json();
+            })
+            .then(function (body) {
+              if (body && body.ok) {
+                settings.consent = Boolean(body.consent);
+                settings.accountId = body.accountId || null;
+                settings.accounts = Array.isArray(body.accounts) ? body.accounts : [];
+              }
+              renderConsent();
+              return body;
+            });
+        }
+
+        function enableConsent() {
+          el.consentToggle.disabled = true;
+          postSettings({ consent: true })
+            .then(function () {
+              load();
+            })
+            .catch(function () {
+              setStatus('保存设置失败，请重试。', true);
+            })
+            .finally(function () {
+              el.consentToggle.disabled = false;
+            });
+        }
+
+        function disableConsent() {
+          el.consentOff.disabled = true;
+          postSettings({ consent: false })
+            .then(function () {
+              state.data = null;
+              el.rows.innerHTML = '';
+              el.tableState.style.display = 'block';
+              el.tableState.textContent = '已停止读取本机登录态。';
+              setStatus('已停止读取本机登录态。', false);
+            })
+            .catch(function () {
+              setStatus('保存设置失败，请重试。', true);
+            })
+            .finally(function () {
+              el.consentOff.disabled = false;
+            });
+        }
+
+        function selectAccount(accountId) {
+          postSettings({ accountId: accountId })
+            .then(function () {
+              state.data = null;
+              load();
+            })
+            .catch(function () {
+              setStatus('切换账号失败，请重试。', true);
+            });
+        }
+
         function applyError(payload) {
           var message = (payload && payload.message) || '读取失败';
+          var code = payload && payload.code;
+          if (code === 'consent_required') {
+            settings.consent = false;
+            renderConsent();
+            setStatus(message, false);
+            return;
+          }
+          if (code === 'account_selection_required' && payload.accounts) {
+            settings.accounts = payload.accounts;
+            renderConsent();
+            setStatus('本机有多个已登录账号，请在上方选择要查看哪一个。', false);
+            return;
+          }
+          if (code === 'account_not_found' && payload.accounts) {
+            settings.accounts = payload.accounts;
+            settings.accountId = null;
+            renderConsent();
+            setStatus(message, false);
+            return;
+          }
           setStatus(message, true);
           if (payload && payload.stale) {
             render(payload.stale);
@@ -691,6 +949,10 @@
 
         function load() {
           if (state.loading) return;
+          if (!settings.consent) {
+            setStatus('尚未开启本机登录态读取。', false);
+            return;
+          }
           state.loading = true;
           el.refresh.disabled = true;
           setStatus('正在读取积分数据…', false);
@@ -703,6 +965,10 @@
             .then(function (result) {
               if (result.body && result.body.ok) {
                 render(result.body);
+                if (result.body.accountId && result.body.accountId !== settings.accountId) {
+                  settings.accountId = result.body.accountId;
+                  renderConsent();
+                }
                 setStatus('数据更新时间 ' + result.body.updatedAt, false);
               } else {
                 applyError(result.body);
@@ -719,6 +985,18 @@
 
         el.refresh.addEventListener('click', function () {
           load();
+        });
+
+        el.consentToggle.addEventListener('click', function () {
+          enableConsent();
+        });
+
+        el.consentOff.addEventListener('click', function () {
+          disableConsent();
+        });
+
+        el.accountSelect.addEventListener('change', function () {
+          selectAccount(el.accountSelect.value);
         });
 
         document.querySelectorAll('[data-range]').forEach(function (button) {
@@ -765,9 +1043,12 @@
 
         loadView();
         syncControls();
-        load();
+        renderConsent();
+        loadSettings().then(function () {
+          if (settings.consent) load();
+        });
         timer = setInterval(function () {
-          if (document.visibilityState === 'visible') load();
+          if (document.visibilityState === 'visible' && settings.consent) load();
         }, REFRESH_MS);
       })();
     </script>
