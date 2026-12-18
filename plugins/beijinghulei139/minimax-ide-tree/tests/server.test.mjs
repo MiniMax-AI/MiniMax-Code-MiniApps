@@ -28,6 +28,7 @@ test('default read-only mode rejects file writes and script execution with HTTP 
   const otherDir = join(baseDir, 'outside');
   await mkdir(join(baseDir, 'data'), { recursive: true });
   await mkdir(workspaceDir, { recursive: true });
+  await mkdir(join(workspaceDir, 'sub'), { recursive: true });
   await mkdir(otherDir, { recursive: true });
   const targetFile = join(workspaceDir, 'note.txt');
   await writeFile(targetFile, 'before\n', 'utf8');
@@ -87,6 +88,11 @@ test('default read-only mode rejects file writes and script execution with HTTP 
     assert.equal((await writeRes.json()).error, 'writes_disabled');
     assert.equal(await readFile(targetFile, 'utf8'), 'before\n');
 
+    // 默认只读模式：目录选择器接口被拒绝
+    const dirsDisabled = await fetch(`${base}/api/dirs?path=${encodeURIComponent(workspaceDir)}`);
+    assert.equal(dirsDisabled.status, 403);
+    assert.equal((await dirsDisabled.json()).error, 'custom_root_disabled');
+
     // 默认只读模式：本地脚本执行被拒绝
     const batRes = await postJson('/api/run-bat', { path: 'run.bat' });
     assert.equal(batRes.status, 403);
@@ -111,6 +117,20 @@ test('default read-only mode rejects file writes and script execution with HTTP 
     const allowedWrite = await postJson('/api/file', { path: 'note.txt', content: 'after\n' });
     assert.equal(allowedWrite.status, 200);
     assert.equal(await readFile(targetFile, 'utf8'), 'after\n');
+
+    // 开启「允许打开任意目录」后，目录选择器接口与切换到其他目录才可用
+    const allowedCustomRoot = await postJson('/api/preferences', { allowCustomRoot: true });
+    assert.equal(allowedCustomRoot.status, 200);
+    assert.equal((await allowedCustomRoot.json()).allowCustomRoot, true);
+    const dirsRes = await fetch(`${base}/api/dirs?path=${encodeURIComponent(workspaceDir)}`);
+    assert.equal(dirsRes.status, 200);
+    const dirsBody = await dirsRes.json();
+    assert.equal(dirsBody.dirs.some((entry) => entry.name === 'sub' && typeof entry.path === 'string'), true);
+    assert.equal(typeof dirsBody.parent, 'string');
+    const switchedRoot = await postJson('/api/root', { path: otherDir });
+    assert.equal(switchedRoot.status, 200);
+    const switchedBody = await switchedRoot.json();
+    assert.equal(switchedBody.root.endsWith('outside'), true);
   } finally {
     await lifecycle.dispose();
     controller.abort();

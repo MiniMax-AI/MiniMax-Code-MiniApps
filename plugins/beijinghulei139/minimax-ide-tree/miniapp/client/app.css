@@ -130,14 +130,28 @@ body {
   flex: 1 1 240px;
 }
 
+.title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
 .app-heading h1 {
+  flex: 0 1 auto;
+  min-width: 0;
   margin: 0;
   font-size: 18px;
   line-height: 28px;
   font-weight: 600;
+  /* 修改备注：2026-12-18 15:30，Mavis，标题显示项目名后可能较长，单行省略避免撑破头部布局 */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .root-line {
+  min-width: 0;
   margin: 2px 0 0;
   max-width: 100%;
   overflow: hidden;
@@ -147,6 +161,36 @@ body {
   font-size: 12px;
   line-height: 16px;
   color: var(--mcode-text-muted);
+}
+
+.icon-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--mcode-text-muted);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 150ms ease-out, border-color 150ms ease-out, opacity 150ms ease-out;
+}
+
+.icon-btn:hover {
+  background: var(--mcode-surface-muted);
+  border-color: var(--mcode-border);
+  color: var(--mcode-text);
+}
+
+.icon-btn:focus-visible {
+  outline: 2px solid var(--mcode-accent);
+  outline-offset: 1px;
 }
 
 .toolbar {
@@ -1494,6 +1538,22 @@ body {
   line-height: 18px;
   color: var(--mcode-text-muted);
   user-select: none;
+  list-style: none;
+}
+
+.outline-summary::-webkit-details-marker {
+  display: none;
+}
+
+.outline-toggle-icon {
+  flex: none;
+  font-size: 13px;
+  line-height: 1;
+  opacity: 0.85;
+}
+
+.outline-summary:hover .outline-toggle-icon {
+  opacity: 1;
 }
 
 .outline-summary:hover {
@@ -1950,6 +2010,121 @@ body {
   font-size: 12px;
   line-height: 18px;
   color: var(--mcode-text-muted);
+}
+
+.folder-card {
+  width: min(600px, 100%);
+}
+
+.folder-gate,
+.folder-browser {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+}
+
+.folder-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.folder-current {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--mcode-text-muted);
+}
+
+.folder-path-form {
+  display: flex;
+  gap: 6px;
+}
+
+.folder-path-form input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--mcode-border);
+  border-radius: 6px;
+  background: var(--mcode-surface);
+  color: var(--mcode-text);
+  font: inherit;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+}
+
+.folder-path-form input:focus-visible {
+  outline: 2px solid var(--mcode-accent);
+  outline-offset: -1px;
+}
+
+.folder-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 160px;
+  max-height: 300px;
+  overflow: auto;
+  padding: 4px;
+  border: 1px solid var(--mcode-border);
+  border-radius: 8px;
+  background: var(--mcode-surface-muted);
+}
+
+.folder-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--mcode-text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.folder-item:hover {
+  background: var(--mcode-surface);
+}
+
+.folder-item:focus-visible {
+  outline: 2px solid var(--mcode-accent);
+  outline-offset: -2px;
+}
+
+.folder-item-icon {
+  flex: none;
+  font-size: 13px;
+  line-height: 1;
+}
+
+.folder-list-empty {
+  margin: 0;
+  padding: 18px 10px;
+  text-align: center;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--mcode-text-muted);
+}
+
+.modal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 @media (max-width: 1000px) {

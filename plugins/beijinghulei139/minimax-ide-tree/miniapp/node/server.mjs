@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createHash } from 'node:crypto';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { readFile, writeFile, rename, stat, realpath, readdir, open, unlink } from 'node:fs/promises';
 import { join, resolve, relative, isAbsolute, basename, dirname, posix } from 'node:path';
 
@@ -61,6 +61,8 @@ const PREVIEW_MIME_BY_EXT = {
 const MAX_LINES = 4000;
 /** 单个目录最多列出的条目数。 */
 const MAX_DIR_ENTRIES = 5000;
+/** 目录选择器：单次最多返回的子目录数。 */
+const MAX_PICKER_DIRS = 500;
 /** 请求体大小上限。 */
 const MAX_BODY_BYTES = 64 * 1024;
 /** 保存文件请求体大小上限（JSON 转义后的文本可能大于原文件）。 */
@@ -800,6 +802,65 @@ async function listDir(root, rel) {
       entries,
       truncated,
       total,
+    },
+  };
+}
+
+/**
+ * 列出指定绝对目录下的子目录（供目录选择器使用；仅返回目录、跳过隐藏目录、上限 MAX_PICKER_DIRS 项）。
+ * @param {string} rawPath 绝对目录路径
+ * @returns {Promise<{ status: number, body: object }>} 响应状态与响应体
+ */
+async function listDirectories(rawPath) {
+  if (typeof rawPath !== 'string' || rawPath.trim() === '') return { status: 400, body: { error: 'invalid_path' } };
+  const trimmed = rawPath.trim();
+  if (trimmed.length > 4096) return { status: 400, body: { error: 'invalid_path' } };
+  if (!isAbsolute(trimmed)) return { status: 400, body: { error: 'not_absolute' } };
+
+  let real;
+  try {
+    real = await realpath(trimmed);
+  } catch (error) {
+    const code = error && error.code;
+    if (code === 'EACCES' || code === 'EPERM') return { status: 403, body: { error: 'forbidden' } };
+    return { status: 404, body: { error: 'not_found' } };
+  }
+
+  let info;
+  try {
+    info = await stat(real);
+  } catch (error) {
+    const code = error && error.code;
+    if (code === 'EACCES' || code === 'EPERM') return { status: 403, body: { error: 'forbidden' } };
+    return { status: 404, body: { error: 'not_found' } };
+  }
+  if (!info.isDirectory()) return { status: 400, body: { error: 'not_directory' } };
+
+  let dirents;
+  try {
+    dirents = await readdir(real, { withFileTypes: true });
+  } catch (error) {
+    const code = error && error.code;
+    if (code === 'EACCES' || code === 'EPERM') return { status: 403, body: { error: 'forbidden' } };
+    return { status: 400, body: { error: 'unreadable' } };
+  }
+
+  const dirs = dirents
+    .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.'))
+    .map((entry) => ({ name: entry.name, path: join(real, entry.name) }))
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));
+  const truncated = dirs.length > MAX_PICKER_DIRS;
+  const page = truncated ? dirs.slice(0, MAX_PICKER_DIRS) : dirs;
+  const parent = dirname(real);
+
+  return {
+    status: 200,
+    body: {
+      path: real,
+      name: basename(real) || real,
+      parent: parent !== real ? parent : null,
+      dirs: page,
+      truncated,
     },
   };
 }
@@ -2350,6 +2411,22 @@ export async function start(context) {
       state.root = result.root;
       await persistState();
       sendJson(response, 200, { ...publicState(), name: basename(result.root) });
+      return;
+    }
+
+    if (method === 'GET' && pathname === '/api/dirs') {
+      if (!preferences.allowCustomRoot) {
+        sendJson(response, 403, { error: 'custom_root_disabled' });
+        return;
+      }
+      const requested = url.searchParams.get('path') ?? '';
+      let start = requested;
+      if (!start) {
+        const root = await ensureRoot();
+        start = root || homedir();
+      }
+      const result = await listDirectories(start);
+      sendJson(response, result.status, result.body);
       return;
     }
 

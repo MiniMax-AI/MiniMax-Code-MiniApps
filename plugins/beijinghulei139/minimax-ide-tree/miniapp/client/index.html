@@ -10,12 +10,17 @@
     <div class="app">
       <header class="app-header">
         <div class="app-heading">
-          <h1>MiniMax-ide-tree</h1>
+          <!-- 修改备注：2026-12-18 15:30，Mavis，标题改为动态显示当前项目目录名称，无项目时回退为应用名 -->
+          <!-- 修改备注：2026-12-18 16:04，Mavis，📁 目录选择按钮从项目地址右侧移到项目名称前 -->
+          <div class="title-row">
+            <button type="button" class="icon-btn" id="btn-open-folder" title="打开其他目录作为当前项目" aria-label="打开其他目录" aria-haspopup="dialog">📁</button>
+            <h1 id="app-title">MiniMax-ide-tree</h1>
+          </div>
           <p class="root-line" id="root-path" title="">未选择项目目录</p>
         </div>
         <div class="toolbar" role="toolbar" aria-label="文件树操作">
           <button type="button" class="btn" id="btn-preview-html" title="预览渲染后的 HTML" hidden>预览HTML</button>
-          <button type="button" class="btn" id="btn-refresh" title="重新读取目录树与当前文件" disabled>刷新</button>
+          <button type="button" class="btn" id="btn-refresh" title="重新读取当前会话项目、目录树与当前文件" disabled>刷新</button>
           <label class="check" for="chk-hidden">
             <input type="checkbox" id="chk-hidden" />
             显示隐藏文件
@@ -127,10 +132,51 @@
           <input type="checkbox" id="pref-root" />
           <span class="setting-text">
             <strong>允许打开任意目录</strong>
-            <small>关闭时仅自动打开当前会话的项目目录；开启后可手动切换到本机其他目录（仍为只读浏览）。</small>
+            <small>关闭时仅自动打开当前会话的项目目录；开启后可点击项目名称前的 📁 选择其他目录（仍为只读浏览）。</small>
           </span>
         </label>
         <p class="field-error" id="settings-error" role="alert" hidden></p>
+      </section>
+    </div>
+    <div class="modal" id="folder-modal" hidden>
+      <div class="modal-backdrop" id="folder-backdrop"></div>
+      <section class="modal-card folder-card" role="dialog" aria-modal="true" aria-labelledby="folder-title">
+        <div class="modal-head">
+          <h2 id="folder-title">打开项目目录</h2>
+          <button type="button" class="btn btn-small" id="folder-close" aria-label="关闭选择目录">关闭</button>
+        </div>
+        <div id="folder-gate" class="folder-gate" hidden>
+          <p class="modal-desc">
+            默认只读模式下只允许打开当前会话的项目目录。如需选择其他目录，请先在「权限设置」中开启「允许打开任意目录」。
+          </p>
+          <div class="modal-actions">
+            <button type="button" class="btn btn-primary" id="folder-gate-open-settings">前往权限设置</button>
+            <button type="button" class="btn" id="folder-gate-cancel">取消</button>
+          </div>
+        </div>
+        <div id="folder-browser" class="folder-browser">
+          <div class="folder-nav">
+            <button type="button" class="btn btn-small" id="folder-up" title="返回上一级目录" disabled>↑ 上一级</button>
+            <div class="folder-current" id="folder-current" title=""></div>
+          </div>
+          <form class="folder-path-form" id="folder-path-form">
+            <input
+              type="text"
+              id="folder-path-input"
+              placeholder="输入目录绝对路径后按 Enter 前往"
+              aria-label="目录绝对路径"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <button type="submit" class="btn btn-small">前往</button>
+          </form>
+          <div class="folder-list" id="folder-list" role="listbox" aria-label="子目录列表"></div>
+          <p class="field-error" id="folder-error" role="alert" hidden></p>
+          <div class="modal-actions">
+            <button type="button" class="btn btn-primary" id="folder-select" disabled>选择当前目录</button>
+            <button type="button" class="btn" id="folder-cancel">取消</button>
+          </div>
+        </div>
       </section>
     </div>
     <script src="/assets/app.js"></script>

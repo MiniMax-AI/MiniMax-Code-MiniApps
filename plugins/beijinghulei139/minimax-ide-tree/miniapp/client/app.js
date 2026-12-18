@@ -94,10 +94,13 @@
   const MAX_LINES_HINT = 4000;
 
   const els = {
+    /* 修改备注：2026-12-18 15:30，Mavis，新增头部标题元素引用，用于显示当前项目目录名称 */
+    appTitle: document.getElementById('app-title'),
     rootPath: document.getElementById('root-path'),
     btnPreviewHtml: document.getElementById('btn-preview-html'),
     btnRefresh: document.getElementById('btn-refresh'),
     btnSettings: document.getElementById('btn-settings'),
+    btnOpenFolder: document.getElementById('btn-open-folder'),
     chkHidden: document.getElementById('chk-hidden'),
     tabFiles: document.getElementById('tab-files'),
     tabGit: document.getElementById('tab-git'),
@@ -127,12 +130,28 @@
     prefScripts: document.getElementById('pref-scripts'),
     prefRoot: document.getElementById('pref-root'),
     settingsError: document.getElementById('settings-error'),
+    folderModal: document.getElementById('folder-modal'),
+    folderBackdrop: document.getElementById('folder-backdrop'),
+    folderClose: document.getElementById('folder-close'),
+    folderGate: document.getElementById('folder-gate'),
+    folderBrowser: document.getElementById('folder-browser'),
+    folderGateOpenSettings: document.getElementById('folder-gate-open-settings'),
+    folderGateCancel: document.getElementById('folder-gate-cancel'),
+    folderUp: document.getElementById('folder-up'),
+    folderCurrent: document.getElementById('folder-current'),
+    folderPathForm: document.getElementById('folder-path-form'),
+    folderPathInput: document.getElementById('folder-path-input'),
+    folderList: document.getElementById('folder-list'),
+    folderError: document.getElementById('folder-error'),
+    folderSelect: document.getElementById('folder-select'),
+    folderCancel: document.getElementById('folder-cancel'),
   };
 
   const state = {
     root: null,
     rootNote: null,
     preferences: { allowFileWrites: false, allowScriptExecution: false, allowCustomRoot: false },
+    folder: { seq: 0, path: null, parent: null, dirs: [], truncated: false },
     expanded: new Set(),
     selectedFile: null,
     showHidden: false,
@@ -632,6 +651,8 @@
         return '该路径不是目录。';
       case 'forbidden':
         return '没有权限访问该目录。';
+      case 'unreadable':
+        return '无法读取该目录的内容。';
       case 'custom_root_disabled':
         return '已禁用打开任意目录：请在顶部「权限设置」中开启「允许打开任意目录」，或从带项目的会话打开本应用。';
       case 'forbidden_origin':
@@ -1042,7 +1063,212 @@
     renderViewer();
   }
 
+  // ---------- 目录选择器 ----------
+
+  /**
+   * 设置目录选择器的错误提示。
+   * @param {string | null} message 错误文本；null 时隐藏
+   */
+  function setFolderError(message) {
+    if (!els.folderError) return;
+    if (!message) {
+      els.folderError.hidden = true;
+      els.folderError.textContent = '';
+      return;
+    }
+    els.folderError.hidden = false;
+    els.folderError.textContent = message;
+  }
+
+  /**
+   * 关闭目录选择器并取消尚未完成的目录读取。
+   */
+  function closeFolderModal() {
+    if (!els.folderModal) return;
+    state.folder.seq += 1;
+    els.folderModal.hidden = true;
+    setFolderError(null);
+  }
+
+  /**
+   * 渲染目录选择器中的子目录列表。
+   */
+  function renderFolderList() {
+    if (!els.folderList) return;
+    els.folderList.replaceChildren();
+    if (state.folder.dirs.length === 0) {
+      const empty = document.createElement('p');
+      empty.className = 'folder-list-empty';
+      empty.textContent = '此目录下没有可进入的子目录，可直接选择当前目录。';
+      els.folderList.appendChild(empty);
+      return;
+    }
+    for (const dir of state.folder.dirs) {
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'folder-item';
+      item.setAttribute('role', 'option');
+      item.title = dir.path;
+      const icon = document.createElement('span');
+      icon.className = 'folder-item-icon';
+      icon.textContent = '📁';
+      icon.setAttribute('aria-hidden', 'true');
+      const name = document.createElement('span');
+      name.textContent = dir.name;
+      item.append(icon, name);
+      item.addEventListener('click', () => {
+        void loadFolderDirectory(dir.path);
+      });
+      els.folderList.appendChild(item);
+    }
+    if (state.folder.truncated) {
+      const note = document.createElement('p');
+      note.className = 'folder-list-empty';
+      note.textContent = '子目录较多，仅显示前 500 个；可输入绝对路径直接前往。';
+      els.folderList.appendChild(note);
+    }
+  }
+
+  /**
+   * 读取并显示指定目录（空串表示从当前项目目录或用户主目录开始）。
+   * @param {string} targetPath 目录绝对路径
+   */
+  async function loadFolderDirectory(targetPath) {
+    const seq = state.folder.seq + 1;
+    state.folder.seq = seq;
+    setFolderError(null);
+    if (!els.folderList) return;
+    els.folderList.replaceChildren();
+    const loading = document.createElement('p');
+    loading.className = 'folder-list-empty';
+    loading.textContent = '正在读取目录…';
+    els.folderList.appendChild(loading);
+    if (els.folderUp) els.folderUp.disabled = true;
+    if (els.folderSelect) els.folderSelect.disabled = true;
+    try {
+      const query = targetPath ? `?path=${encodeURIComponent(targetPath)}` : '';
+      const data = await api(`/api/dirs${query}`);
+      if (state.folder.seq !== seq) return;
+      state.folder.path = typeof data.path === 'string' ? data.path : null;
+      state.folder.parent = typeof data.parent === 'string' ? data.parent : null;
+      state.folder.dirs = Array.isArray(data.dirs)
+        ? data.dirs.filter((item) => item && typeof item.path === 'string' && typeof item.name === 'string')
+        : [];
+      state.folder.truncated = !!data.truncated;
+      if (els.folderCurrent) {
+        els.folderCurrent.textContent = state.folder.path || '';
+        els.folderCurrent.title = state.folder.path || '';
+      }
+      if (els.folderPathInput && state.folder.path) els.folderPathInput.value = state.folder.path;
+      if (els.folderUp) els.folderUp.disabled = !state.folder.parent;
+      if (els.folderSelect) els.folderSelect.disabled = !state.folder.path;
+      renderFolderList();
+    } catch (error) {
+      if (state.folder.seq !== seq) return;
+      state.folder.path = null;
+      state.folder.parent = null;
+      state.folder.dirs = [];
+      if (els.folderList) {
+        els.folderList.replaceChildren();
+        const empty = document.createElement('p');
+        empty.className = 'folder-list-empty';
+        empty.textContent = '无法读取该目录';
+        els.folderList.appendChild(empty);
+      }
+      if (els.folderUp) els.folderUp.disabled = true;
+      if (els.folderSelect) els.folderSelect.disabled = true;
+      setFolderError(describeRootError(error));
+    }
+  }
+
+  /**
+   * 打开目录选择器：未开启「允许打开任意目录」时显示门禁提示。
+   */
+  async function openFolderPicker() {
+    if (!els.folderModal) return;
+    if (state.editor && state.editor.active && state.editor.dirty) {
+      warnEditorBlocking();
+      return;
+    }
+    setFolderError(null);
+    if (!state.preferences.allowCustomRoot) {
+      if (els.folderGate) els.folderGate.hidden = false;
+      if (els.folderBrowser) els.folderBrowser.hidden = true;
+      els.folderModal.hidden = false;
+      if (els.folderClose) els.folderClose.focus();
+      return;
+    }
+    if (els.folderGate) els.folderGate.hidden = true;
+    if (els.folderBrowser) els.folderBrowser.hidden = false;
+    els.folderModal.hidden = false;
+    if (els.folderClose) els.folderClose.focus();
+    await loadFolderDirectory(state.root || '');
+  }
+
+  /**
+   * 把目录选择器当前浏览的目录设为项目根目录并关闭弹窗。
+   */
+  async function selectFolderCurrent() {
+    const target = state.folder.path;
+    if (!target) return;
+    if (els.folderSelect) els.folderSelect.disabled = true;
+    setFolderError(null);
+    try {
+      const next = await api('/api/root', {
+        method: 'POST',
+        body: JSON.stringify({ path: target }),
+      });
+      state.rootNote = null;
+      closeFolderModal();
+      await applyRootState(next);
+    } catch (error) {
+      if (els.folderSelect) els.folderSelect.disabled = false;
+      setFolderError(describeRootError(error));
+    }
+  }
+
   // ---------- 当前会话项目目录 ----------
+
+  /* 修改备注：2026-12-18 15:30，Mavis，
+     新增项目名称提取与头部标题渲染：当前项目目录名称替代固定应用名，随根目录切换同步更新 */
+  /**
+   * 提取项目目录名称（路径最后一段）。
+   * @param {string | null} root 项目根目录
+   * @returns {string} 项目名称；无目录或无法识别时回退为应用名
+   */
+  function projectDisplayName(root) {
+    if (!root || typeof root !== 'string') return 'MiniMax-ide-tree';
+    const trimmed = root.replace(/[\\/]+$/, '');
+    if (!trimmed) return 'MiniMax-ide-tree';
+    const parts = trimmed.split(/[\\/]/);
+    const name = parts[parts.length - 1];
+    if (!name || name === '.' || name === '..') return 'MiniMax-ide-tree';
+    return name;
+  }
+
+  /**
+   * 把页面头部标题更新为当前项目目录名称。
+   * @param {string | null} root 当前项目根目录
+   */
+  function renderProjectTitle(root) {
+    if (!els.appTitle) return;
+    const name = projectDisplayName(root);
+    els.appTitle.textContent = name;
+    els.appTitle.title = root ? `${name}\n${root}` : '';
+    document.title = root ? `${name} - MiniMax-ide-tree` : 'MiniMax-ide-tree';
+  }
+
+  /**
+   * 比较两个路径去掉末尾分隔符后是否相同（用于判断会话项目是否变化）。
+   * @param {string | null} a 路径一
+   * @param {string | null} b 路径二
+   * @returns {boolean} 是否视为同一路径
+   */
+  function sameRootPath(a, b) {
+    if (!a || !b) return false;
+    const norm = (value) => String(value).replace(/[\\/]+$/, '');
+    return norm(a) === norm(b);
+  }
 
   /**
    * 尝试从宿主读取当前会话的项目目录。
@@ -1146,6 +1372,8 @@
     els.chkHidden.checked = state.showHidden;
     els.rootPath.textContent = state.root || '未选择项目目录';
     els.rootPath.title = state.root || '';
+    /* 修改备注：2026-12-18 15:30，Mavis，根目录变化时同步把头部标题更新为当前项目目录名称 */
+    renderProjectTitle(state.root);
     els.btnRefresh.disabled = !state.root;
 
     renderSidebarTabs();
@@ -3115,10 +3343,17 @@
     details.open = state.outlineOpen !== false;
     details.addEventListener('toggle', () => {
       state.outlineOpen = details.open;
+      toggleIcon.title = details.open ? '点击折叠大纲与引用' : '点击展开大纲与引用';
     });
 
     const summary = document.createElement('summary');
     summary.className = 'outline-summary';
+    const toggleIcon = document.createElement('span');
+    toggleIcon.className = 'outline-toggle-icon';
+    toggleIcon.textContent = '👀';
+    toggleIcon.setAttribute('aria-hidden', 'true');
+    toggleIcon.title = details.open ? '点击折叠大纲与引用' : '点击展开大纲与引用';
+    summary.appendChild(toggleIcon);
     const title = document.createElement('span');
     title.className = 'outline-title';
     title.textContent = '大纲与引用';
@@ -5271,6 +5506,44 @@
     refreshAiControls();
   }
 
+  /* 修改备注：2026-12-18 15:30，Mavis，
+     新增刷新按钮统一处理：重新读取当前会话项目目录，项目切换时应用新项目（同步标题），未切换时按原逻辑刷新目录树与当前文件 */
+  /**
+   * 点击刷新按钮：先读取当前会话最新的项目目录；项目变化时切换到新项目并更新标题，
+   * 项目未变化时仅刷新目录树与当前文件。
+   */
+  async function handleRefreshClick() {
+    const session = await tryCurrentSession();
+    const nextRoot = session && typeof session.workspaceDir === 'string' ? session.workspaceDir : null;
+    if (nextRoot && !sameRootPath(nextRoot, state.root)) {
+      if (state.editor && state.editor.active && state.editor.dirty) {
+        warnEditorBlocking();
+        return;
+      }
+      try {
+        const next = await api('/api/root', {
+          method: 'POST',
+          body: JSON.stringify({ path: nextRoot, sessionId: session.sessionId || null }),
+        });
+        const resolvedRoot = next && typeof next.root === 'string' ? next.root : '';
+        if (resolvedRoot && state.root && sameRootPath(resolvedRoot, state.root)) {
+          // 会话路径与当前根目录仅存在末尾分隔符或链接路径差异：按普通刷新处理，避免重置当前视图
+          state.rootNote = null;
+          await refreshTree({ keepView: true });
+          return;
+        }
+        state.rootNote = null;
+        await applyRootState(next);
+        return;
+      } catch (error) {
+        state.rootNote = `无法打开当前会话的项目目录：${describeRootError(error)}`;
+      }
+    }
+    if (!state.root) return;
+    if (state.editor && state.editor.active && state.editor.dirty) warnEditorBlocking();
+    await refreshTree({ keepView: true });
+  }
+
   // ---------- 初始化 ----------
 
   /**
@@ -5282,6 +5555,51 @@
     }
     if (els.btnSettings) {
       els.btnSettings.addEventListener('click', () => openSettingsModal());
+    }
+    if (els.btnOpenFolder) {
+      els.btnOpenFolder.addEventListener('click', () => {
+        void openFolderPicker();
+      });
+    }
+    if (els.folderClose) {
+      els.folderClose.addEventListener('click', () => closeFolderModal());
+    }
+    if (els.folderBackdrop) {
+      els.folderBackdrop.addEventListener('click', () => closeFolderModal());
+    }
+    if (els.folderCancel) {
+      els.folderCancel.addEventListener('click', () => closeFolderModal());
+    }
+    if (els.folderGateCancel) {
+      els.folderGateCancel.addEventListener('click', () => closeFolderModal());
+    }
+    if (els.folderGateOpenSettings) {
+      els.folderGateOpenSettings.addEventListener('click', () => {
+        closeFolderModal();
+        openSettingsModal();
+      });
+    }
+    if (els.folderUp) {
+      els.folderUp.addEventListener('click', () => {
+        if (state.folder.parent) void loadFolderDirectory(state.folder.parent);
+      });
+    }
+    if (els.folderPathForm) {
+      els.folderPathForm.addEventListener('submit', (event) => {
+        event.preventDefault();
+        const raw = els.folderPathInput ? els.folderPathInput.value.trim() : '';
+        if (!raw) {
+          setFolderError('请输入目录的绝对路径。');
+          if (els.folderPathInput) els.folderPathInput.focus();
+          return;
+        }
+        void loadFolderDirectory(raw);
+      });
+    }
+    if (els.folderSelect) {
+      els.folderSelect.addEventListener('click', () => {
+        void selectFolderCurrent();
+      });
     }
     if (els.settingsClose) {
       els.settingsClose.addEventListener('click', () => closeSettingsModal());
@@ -5305,15 +5623,20 @@
       });
     }
     document.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape' && els.settingsModal && !els.settingsModal.hidden) {
+      if (event.key !== 'Escape') return;
+      if (els.folderModal && !els.folderModal.hidden) {
+        event.preventDefault();
+        closeFolderModal();
+        return;
+      }
+      if (els.settingsModal && !els.settingsModal.hidden) {
         event.preventDefault();
         closeSettingsModal();
       }
     });
     els.btnRefresh.addEventListener('click', () => {
-      if (!state.root) return;
-      if (state.editor && state.editor.active && state.editor.dirty) warnEditorBlocking();
-      void refreshTree({ keepView: true });
+      /* 修改备注：2026-12-18 15:30，Mavis，刷新前先同步当前会话项目目录，切换项目后点击刷新可切到新项目并更新标题 */
+      void handleRefreshClick();
     });
 
     if (els.tabFiles) {
@@ -5413,6 +5736,8 @@
     state.root = null;
     state.file = null;
     state.selection = null;
+    /* 修改备注：2026-12-18 15:30，Mavis，无项目根目录时标题回退为应用名 */
+    renderProjectTitle(null);
     els.btnRefresh.disabled = true;
     els.searchInput.disabled = true;
     renderTree();
