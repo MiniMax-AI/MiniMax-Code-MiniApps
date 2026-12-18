@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "artifacts": {
+    "client": [
+      "./miniapp/client"
+    ],
+    "node": [
+      "./miniapp/node"
+    ]
+  },
+  "runtime": {
+    "kind": "process",
+    "entry": "./miniapp/node/server.mjs",
+    "lifecycle": "on-demand"
+  },
+  "surface": {
+    "path": "/dashboard",
+    "window": {
+      "width": 1200,
+      "height": 760,
+      "minWidth": 640,
+      "minHeight": 420
+    }
+  },
+  "permissions": {
+    "agent": [
+      "run"
+    ],
+    "session": [
+      "read"
+    ]
+  },
+  "engines": {
+    "mcode": ">=3.1.20"
+  },
+  "mcpEndpoints": []
+}

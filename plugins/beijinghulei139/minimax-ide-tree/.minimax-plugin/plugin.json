@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "minimax-ide-tree",
+  "displayName": "MiniMax-ide-tree",
+  "version": "1.2.4",
+  "description": "浏览当前项目的目录树与文件内容，支持图片预览、HTML 沙箱预览、符号大纲与 import 跳转、全局搜索、直接编辑保存、在 Windows cmd 中运行 BAT、在 macOS/Linux 终端中运行 Shell 脚本、只读 Git 改动与 diff 审查，并可将 AI 建议交给宿主 Agent 执行并对比修改。",
+  "author": "胡磊",
+  "icon": "icon.png",
+  "category": "Code",
+  "exampleQueries": [
+    "打开 MiniMax-ide-tree 浏览当前项目的目录结构",
+    "在 MiniMax-ide-tree 里查看 Git 改动和 diff",
+    "直接编辑项目里的某个文件并让 AI 审查改动"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}

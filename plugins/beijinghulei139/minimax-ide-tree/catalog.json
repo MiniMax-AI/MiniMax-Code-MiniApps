@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "MiniMax-ide-tree",
+    "description": "Browse a project's file tree, view and edit text files, preview images and sandboxed HTML, run Windows BAT or macOS/Linux shell scripts, review read-only Git diffs, and hand AI suggestions to the host Agent with a before/after comparison.",
+    "credit": "[beijinghulei139](https://github.com/beijinghulei139)"
+  },
+  "zh-CN": {
+    "title": "MiniMax-ide-tree",
+    "description": "浏览项目文件树，查看与编辑文本文件，预览图片和隔离沙箱中的 HTML，运行 Windows BAT 或 macOS/Linux Shell 脚本，只读审查 Git diff，并把 AI 建议交给宿主 Agent 执行后对比修改。",
+    "credit": "[beijinghulei139](https://github.com/beijinghulei139)",
+    "readme": "README.zh-CN.md"
+  }
+}
