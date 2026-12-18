@@ -23,11 +23,11 @@
     </svg>
 
     <div class="app-shell">
-      <aside class="sidebar" aria-label="设备侧边栏">
+      <aside id="devices" popover class="sidebar" aria-label="设备侧边栏">
         <header class="sidebar-head">
           <div class="sidebar-title">
-            <h1 class="app-title">iPhone 界面</h1>
-            <p class="app-subtitle">选择要查看的设备</p>
+            <h1 class="app-title">设备与显示</h1>
+            
           </div>
           <button id="rescanBtn" class="icon-btn" type="button" aria-label="重新扫描设备" title="重新扫描设备">
             <svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>
@@ -36,7 +36,36 @@
 
         <div id="sidebarNotice" class="notice" role="status" hidden></div>
 
-        <nav class="device-nav" aria-label="设备选项">
+        <header class="main-head">
+          <div class="device-heading">
+            <div class="device-title-row">
+              <h2 id="deviceName" class="device-name">正在扫描设备…</h2>
+              <span id="deviceBadge" class="badge" hidden></span>
+            </div>
+            <p id="deviceMeta" class="device-meta"></p>
+          </div>
+          <div class="toolbar" role="group" aria-label="画面刷新控制">
+            <button id="autoToggle" class="switch" type="button" role="switch" aria-checked="true" disabled>
+              <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+              <span class="switch-label">实时投屏</span>
+            </button>
+            <label class="interval-field" for="intervalSelect">
+              <span>截图回退</span>
+              <select id="intervalSelect" disabled>
+                <option value="500">0.5 秒</option>
+                <option value="1000">1 秒</option>
+                <option value="2000">2 秒</option>
+                <option value="5000">5 秒</option>
+              </select>
+            </label>
+            <button id="refreshBtn" class="btn btn-secondary" type="button" disabled>
+              <svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>
+              <span>刷新画面</span>
+            </button>
+          </div>
+        </header><div class="options"><label><input type="checkbox" id="bare"> 纯屏幕</label><select id="zoom" aria-label="画面缩放"><option value="0.5">50%</option><option value="0.75">75%</option><option value="1" selected>适应窗口</option><option value="1.25">125%</option><option value="1.5">150%</option><option value="2">200%</option></select></div><footer class="status-bar">
+          <p id="statusText" class="status-text">正在准备…</p>
+        </footer><nav class="device-nav" aria-label="设备选项">
           <section class="device-group" aria-labelledby="groupPhysical">
             <div class="group-head">
               <h2 id="groupPhysical" class="group-title">真机</h2>
@@ -71,34 +100,20 @@
       </aside>
 
       <main class="main">
-        <header class="main-head">
-          <div class="device-heading">
-            <div class="device-title-row">
-              <h2 id="deviceName" class="device-name">正在扫描设备…</h2>
-              <span id="deviceBadge" class="badge" hidden></span>
-            </div>
-            <p id="deviceMeta" class="device-meta"></p>
-          </div>
-          <div class="toolbar" role="group" aria-label="画面刷新控制">
-            <button id="autoToggle" class="switch" type="button" role="switch" aria-checked="true" disabled>
-              <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
-              <span class="switch-label">自动刷新</span>
-            </button>
-            <label class="interval-field" for="intervalSelect">
-              <span>间隔</span>
-              <select id="intervalSelect" disabled>
-                <option value="500">0.5 秒</option>
-                <option value="1000">1 秒</option>
-                <option value="2000">2 秒</option>
-                <option value="5000">5 秒</option>
-              </select>
-            </label>
-            <button id="refreshBtn" class="btn btn-secondary" type="button" disabled>
-              <svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>
-              <span>刷新画面</span>
-            </button>
-          </div>
-        </header>
+        <button class="float" id="menu" popovertarget="devices" title="设备与显示" aria-label="设备与显示"><svg class="icon" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M9 4v16M5 8h1M5 11h1"/></svg></button>
+        <div class="float tools"><button id="control" aria-pressed="false">开启控制</button><button id="full" title="切换全屏" aria-label="切换全屏"><svg class="icon" viewBox="0 0 24 24"><path d="M9 3H3v6m12-6h6v6M3 15v6h6m6 0h6v-6"/></svg></button></div>
+        <nav id="rail" aria-label="手机快捷操作"><button id="out" title="缩小" aria-label="缩小"><svg class="icon" viewBox="0 0 24 24"><path d="M5 12h14"/></svg><span>缩小</span></button>
+<button id="fit" title="适应窗口" aria-label="适应窗口"><svg class="icon" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5M9 9h6v6H9z"/></svg><span>适应</span></button>
+<button id="plus" title="放大" aria-label="放大"><svg class="icon" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg><span>放大</span></button>
+<button id="back" title="返回" aria-label="返回"><svg class="icon" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg><span>返回</span></button>
+<button id="home" title="主屏幕" aria-label="主屏幕"><svg class="icon" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10"/></svg><span>主屏幕</span></button>
+<button id="left" title="左滑" aria-label="左滑"><svg class="icon" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg><span>左滑</span></button>
+<button id="right" title="右滑" aria-label="右滑"><svg class="icon" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></svg><span>右滑</span></button>
+<button id="up" title="上滑" aria-label="上滑"><svg class="icon" viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></svg><span>上滑</span></button>
+<button id="down" title="下滑" aria-label="下滑"><svg class="icon" viewBox="0 0 24 24"><path d="M12 4v16m-7-7 7 7 7-7"/></svg><span>下滑</span></button>
+<button id="refresh" title="刷新" aria-label="刷新"><svg class="icon" viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0 0 5M20 4v6h-6"/></svg><span>刷新</span></button>
+<button id="fold" title="收起工具栏" aria-label="收起工具栏"><svg class="icon" viewBox="0 0 24 24"><path d="M5 9l7 7 7-7"/></svg><span>收起</span></button></nav><div id="hint" role="status" hidden></div>
+        
 
         <section class="stage" id="stage" aria-label="设备画面">
           <div id="emptyState" class="state-panel" hidden>
@@ -108,7 +123,7 @@
           </div>
           <div id="phoneWrap" class="phone-wrap" hidden>
             <div id="phoneFrame" class="phone-frame">
-              <img id="screenImg" class="screen-img" alt="" hidden />
+              <div class="rim" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div><img draggable="false" id="screenImg" class="screen-img" alt="" hidden />
               <div id="frameOverlay" class="frame-overlay" data-kind="loading">
                 <span class="spinner" aria-hidden="true"></span>
                 <svg class="icon overlay-icon" aria-hidden="true"><use href="#i-alert"/></svg>
@@ -120,9 +135,7 @@
           </div>
         </section>
 
-        <footer class="status-bar">
-          <p id="statusText" class="status-text">正在准备…</p>
-        </footer>
+        
         <span id="liveStatus" class="sr-only" role="status" aria-live="polite"></span>
       </main>
     </div>

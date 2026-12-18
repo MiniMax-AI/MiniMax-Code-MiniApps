@@ -52,12 +52,17 @@
     bootingId: null,
     notice: null,
     scanIssue: null,
-    scanning: false
+    scanning: false,
+    stream: { mode: 'idle', source: '', fps: 0, latencyMs: 0, samples: [] },
+    screenshotSamples: [],
+    screenshotFps: 0
   };
 
   var loopToken = 0;
   var loopRunning = false;
   var frameAbort = null;
+  var screenshotWake = null;
+  var screenshotKick = false;
   var noticeTimer = 0;
   var overviewTimer = 0;
   var fastPollTimer = 0;
@@ -124,6 +129,7 @@
   function requestJson(url, options) {
     var opts = options || {};
     var init = { method: opts.method || 'GET', cache: 'no-store' };
+    if (opts.keepalive) init.keepalive = true;
     if (opts.body !== undefined) {
       init.body = typeof opts.body === 'string' ? opts.body : JSON.stringify(opts.body);
       init.headers = { 'content-type': 'application/json' };
@@ -348,7 +354,7 @@
       els.deviceName.textContent = app.loaded ? '未选择设备' : '正在扫描设备…';
       els.deviceBadge.hidden = true;
       els.deviceMeta.textContent = app.loaded
-        ? (app.scanIssue && app.devices.length === 0 ? app.scanIssue : '在左侧选择一个已连接的 iPhone 设备即可查看画面')
+        ? (app.scanIssue && app.devices.length === 0 ? app.scanIssue : '在设备面板中选择一个已连接的 iPhone 设备即可查看画面')
         : '';
       return;
     }
@@ -403,7 +409,7 @@
       els.emptyTitle.textContent = listFailed ? '无法读取设备列表' : '未检测到已连接的设备';
       els.emptyText.textContent = listFailed
         ? app.scanIssue
-        : '连接 iPhone 真机，或在左侧「模拟器 · 未启动」里启动一台模拟器，然后选择它查看界面。';
+        : '连接 iPhone 真机，或在设备面板中「模拟器 · 未启动」里启动一台模拟器，然后选择它查看界面。';
       return;
     }
     els.emptyState.hidden = true;
@@ -421,6 +427,12 @@
     } else if (hasFrame) {
       els.frameOverlay.dataset.kind = 'hidden';
       els.overlayDetail.hidden = true;
+      els.retryBtn.hidden = true;
+    } else if (!app.settings.autoRefresh) {
+      els.frameOverlay.dataset.kind = 'paused';
+      els.overlayText.textContent = '投屏已暂停';
+      els.overlayDetail.textContent = '点击「刷新画面」获取当前画面';
+      els.overlayDetail.hidden = false;
       els.retryBtn.hidden = true;
     } else {
       els.frameOverlay.dataset.kind = 'loading';
@@ -443,17 +455,44 @@
       els.statusText.textContent = app.settings.autoRefresh ? '画面更新失败，稍后自动重试' : '画面更新失败，可点击「重试」或「刷新画面」';
       return;
     }
+    var size = app.frame.width && app.frame.height ? ' · ' + app.frame.width + '×' + app.frame.height : '';
+    if (!app.settings.autoRefresh) {
+      if (app.fetching) {
+        els.statusText.textContent = '实时投屏已暂停 · 正在刷新画面…';
+      } else if (!app.frame.url) {
+        els.statusText.textContent = '实时投屏已暂停 · 点击「刷新画面」获取画面';
+      } else {
+        var pausedTime = timeFmt.format(new Date(app.frame.capturedAt));
+        var pausedCost = app.frame.elapsedMs ? ' · 截图耗时 ' + (app.frame.elapsedMs / 1000).toFixed(1) + ' 秒' : '';
+        els.statusText.textContent = '实时投屏已暂停 · 最近更新 ' + pausedTime + size + pausedCost;
+      }
+      return;
+    }
+    if (app.stream.mode === 'connecting') {
+      els.statusText.textContent = '正在连接 USB 实时画面…';
+      return;
+    }
     if (app.phase === 'loading' || !app.frame.url) {
       els.statusText.textContent = '正在获取首帧画面…';
       return;
     }
+    if (app.stream.mode === 'live') {
+      var source = app.stream.source === 'ffmpeg' ? 'FFmpeg MJPEG' : 'AVFoundation USB';
+      var fps = app.stream.fps > 0 ? app.stream.fps.toFixed(1) + ' FPS' : '正在测帧率';
+      var latency = Number.isFinite(app.stream.latencyMs) ? Math.round(app.stream.latencyMs) + ' ms' : '—';
+      els.statusText.textContent = '实时投屏 · ' + source + ' · ' + fps + ' · 页面延迟 ' + latency + size;
+      els.statusText.title = '页面延迟按后端收到帧到页面解码完成估算';
+      return;
+    }
     var time = timeFmt.format(new Date(app.frame.capturedAt));
-    var size = app.frame.width && app.frame.height ? ' · ' + app.frame.width + '×' + app.frame.height : '';
-    var cost = app.frame.elapsedMs ? ' · 截屏耗时 ' + (app.frame.elapsedMs / 1000).toFixed(1) + ' 秒' : '';
-    if (app.fetching) {
+    var cost = app.frame.elapsedMs ? ' · 截图耗时 ' + (app.frame.elapsedMs / 1000).toFixed(1) + ' 秒' : '';
+    if (app.stream.mode === 'screenshot') {
+      var interval = (app.settings.intervalMs / 1000).toFixed(app.settings.intervalMs % 1000 ? 1 : 0);
+      var fallback = app.stream.fallback ? 'USB 视频不可用，截图回退' : '截图轮询';
+      var measuredFps = app.screenshotFps > 0 ? ' · 实测 ' + app.screenshotFps.toFixed(1) + ' FPS' : '';
+      els.statusText.textContent = fallback + measuredFps + ' · 等待间隔 ' + interval + ' 秒 · 最近更新 ' + time + size + cost;
+    } else if (app.fetching) {
       els.statusText.textContent = '正在更新画面… 最近更新 ' + time + size + cost;
-    } else if (!app.settings.autoRefresh) {
-      els.statusText.textContent = '已暂停自动刷新 · 最近更新 ' + time + size + cost;
     } else {
       els.statusText.textContent = '最近更新 ' + time + size + cost;
     }
@@ -492,11 +531,29 @@
     } else if (!app.activeId) {
       renderFrameState();
       renderStatus();
-    } else if (app.settings.autoRefresh !== prevSettings.autoRefresh || app.settings.intervalMs !== prevSettings.intervalMs) {
-      if (app.settings.autoRefresh) startLoop();
-      else stopLoop(false);
-      renderToolbar();
-      renderStatus();
+    } else {
+      var autoChanged = app.settings.autoRefresh !== prevSettings.autoRefresh;
+      var intervalChanged = app.settings.intervalMs !== prevSettings.intervalMs;
+      if (autoChanged) {
+        if (app.settings.autoRefresh) {
+          startLoop();
+        } else {
+          stopLoop(true);
+          app.stream = Object.assign({}, app.stream, { mode: 'paused', fps: 0, latencyMs: 0, samples: [] });
+          app.error = null;
+          app.fetching = false;
+          if (!app.frame.url) app.phase = app.activeId ? 'paused' : 'idle';
+        }
+        renderFrameState();
+        renderToolbar();
+        renderStatus();
+      } else if (intervalChanged) {
+        app.screenshotSamples = [];
+        app.screenshotFps = 0;
+        // A live stream keeps its connection; only screenshot polling uses the interval.
+        if (app.settings.autoRefresh && app.stream.mode === 'screenshot') kickScreenshotLoop();
+        renderStatus();
+      }
     }
   }
 
@@ -530,41 +587,337 @@
 
   /* ---------- frame loop ---------- */
 
+  function cancelScreenshotWait() {
+    screenshotKick = false;
+    if (!screenshotWake) return;
+    var wake = screenshotWake;
+    screenshotWake = null;
+    wake();
+  }
+
   function stopLoop(abortInFlight) {
     loopToken += 1;
     loopRunning = false;
     app.fetching = false;
+    cancelScreenshotWait();
     if (abortInFlight && frameAbort) {
       try { frameAbort.abort(); } catch (err) { /* ignore */ }
     }
     frameAbort = null;
   }
 
-  function startLoop() {
-    stopLoop(true);
-    if (!app.activeId) return;
-    if (document.visibilityState === 'hidden') return;
-    var token = loopToken;
-    loopRunning = true;
+  function waitScreenshotDelay(ms) {
+    return new Promise(function (resolve) {
+      var done = false;
+      var finish = function () {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        if (screenshotWake === finish) screenshotWake = null;
+        resolve();
+      };
+      var timer = setTimeout(finish, ms);
+      screenshotWake = finish;
+    });
+  }
+
+  function kickScreenshotLoop() {
+    if (!app.settings.autoRefresh || !loopRunning) return;
+    screenshotKick = true;
+    if (!screenshotWake) return;
+    var wake = screenshotWake;
+    screenshotWake = null;
+    wake();
+  }
+
+  function startScreenshotLoop(token) {
+    if (!app.settings.autoRefresh) return;
     (async function () {
       while (token === loopToken) {
-        await loadFrame(token);
+        await loadFrame(token, { trackRate: true });
         if (token !== loopToken) return;
         if (!app.settings.autoRefresh) return;
         var wait = app.phase === 'error' ? Math.max(app.settings.intervalMs, 3000) : app.settings.intervalMs;
-        await sleep(wait);
-        if (token !== loopToken) return;
-        if (document.visibilityState === 'hidden') return;
-        if (!app.settings.autoRefresh) return;
+        // A manual refresh or completed gesture wakes the loop immediately once.
+        if (!screenshotKick) await waitScreenshotDelay(wait);
+        if (token !== loopToken || document.visibilityState === 'hidden' || !app.settings.autoRefresh) return;
+        if (screenshotKick) screenshotKick = false;
       }
     })();
+  }
+
+  function startLoop() {
+    stopLoop(true);
+    if (!app.activeId || document.visibilityState === 'hidden') return;
+    if (!app.settings.autoRefresh) {
+      app.stream = { mode: 'paused', source: '', fps: 0, latencyMs: 0, samples: [], fallback: false, validated: false };
+      app.fetching = false;
+      if (!app.frame.url) app.phase = 'paused';
+      renderFrameState();
+      renderToolbar();
+      renderStatus();
+      return;
+    }
+    var token = loopToken;
+    loopRunning = true;
+    app.screenshotSamples = [];
+    app.screenshotFps = 0;
+    app.stream = { mode: 'connecting', source: '', fps: 0, latencyMs: 0, samples: [], fallback: false, validated: false };
+    if (!app.frame.url) app.phase = 'loading';
+    if (isUsbPhysical(activeDevice())) {
+      startUsbStream(token);
+      renderStatus();
+      return;
+    }
+    app.stream.mode = 'screenshot';
+    startScreenshotLoop(token);
+  }
+
+  function isUsbPhysical(device) {
+    return Boolean(device && device.kind === 'physical' && device.transport === 'USB');
+  }
+
+  function concatBytes(left, right) {
+    var joined = new Uint8Array(left.length + right.length);
+    joined.set(left, 0);
+    joined.set(right, left.length);
+    return joined;
+  }
+
+  function indexOfBytes(buffer, pattern, from) {
+    for (var i = from || 0; i <= buffer.length - pattern.length; i += 1) {
+      var found = true;
+      for (var j = 0; j < pattern.length; j += 1) {
+        if (buffer[i + j] !== pattern[j]) { found = false; break; }
+      }
+      if (found) return i;
+    }
+    return -1;
+  }
+
+  function ascii(buffer) {
+    var text = '';
+    for (var i = 0; i < buffer.length; i += 1) text += String.fromCharCode(buffer[i]);
+    return text;
+  }
+
+  function parseMultipartFrames(buffer) {
+    var boundary = new Uint8Array([45, 45, 102, 114, 97, 109, 101, 13, 10]);
+    var separator = new Uint8Array([13, 10, 13, 10]);
+    var frames = [];
+    while (buffer.length) {
+      var start = indexOfBytes(buffer, boundary, 0);
+      if (start < 0) {
+        var keep = Math.max(0, buffer.length - boundary.length + 1);
+        return { buffer: buffer.slice(keep), frames: frames };
+      }
+      if (start > 0) buffer = buffer.slice(start);
+      var headerEnd = indexOfBytes(buffer, separator, boundary.length);
+      if (headerEnd < 0) return { buffer: buffer, frames: frames };
+      var headerText = ascii(buffer.slice(boundary.length, headerEnd));
+      var headers = {};
+      headerText.split('\r\n').forEach(function (line) {
+        var split = line.indexOf(':');
+        if (split > 0) headers[line.slice(0, split).trim().toLowerCase()] = line.slice(split + 1).trim();
+      });
+      var length = Number(headers['content-length']);
+      var bodyStart = headerEnd + separator.length;
+      if (!Number.isFinite(length) || length < 4 || length > 8 * 1024 * 1024) {
+        buffer = buffer.slice(boundary.length);
+        continue;
+      }
+      if (buffer.length < bodyStart + length + 2) return { buffer: buffer, frames: frames };
+      frames.push({ data: buffer.slice(bodyStart, bodyStart + length), headers: headers });
+      buffer = buffer.slice(bodyStart + length + 2);
+    }
+    return { buffer: buffer, frames: frames };
+  }
+
+  async function validateStreamFrame(frame, token, deviceId) {
+    var response = await fetch('/api/devices/' + encodeURIComponent(deviceId) + '/frame?source-check=' + Date.now(), {
+      cache: 'no-store',
+      signal: frameAbort ? frameAbort.signal : undefined
+    });
+    if (token !== loopToken || deviceId !== app.activeId) return;
+    if (!response.ok) {
+      var unavailable = new Error('无法核对 USB 视频源，已切换到截图回退');
+      unavailable.code = 'stream_validation_failed';
+      throw unavailable;
+    }
+
+    var stillUrl = URL.createObjectURL(await response.blob());
+    var streamUrl = URL.createObjectURL(new Blob([frame.data], { type: 'image/jpeg' }));
+    try {
+      var images;
+      try {
+        images = await Promise.all([preloadImage(streamUrl), preloadImage(stillUrl)]);
+      } catch (decodeError) {
+        var badStreamFrame = new Error('image decode failed');
+        badStreamFrame.code = 'frame_decode_failed';
+        throw badStreamFrame;
+      }
+      var streamWidth = Number(frame.headers['x-screen-width']) || images[0].width;
+      var streamHeight = Number(frame.headers['x-screen-height']) || images[0].height;
+      var stillWidth = Number(response.headers.get('x-screen-width')) || images[1].width;
+      var stillHeight = Number(response.headers.get('x-screen-height')) || images[1].height;
+      var streamAspect = streamWidth / streamHeight;
+      var stillAspect = stillWidth / stillHeight;
+      if (!Number.isFinite(streamAspect) || !Number.isFinite(stillAspect) || Math.abs(streamAspect / stillAspect - 1) > 0.08) {
+        var wrongOrientation = new Error('USB 视频方向与手机截图不一致，已切换到截图回退');
+        wrongOrientation.code = 'stream_source_mismatch';
+        throw wrongOrientation;
+      }
+
+      var canvas = document.createElement('canvas');
+      canvas.width = 48;
+      canvas.height = 48;
+      var context = canvas.getContext('2d', { willReadFrequently: true });
+      if (!context) throw new Error('无法核对 USB 视频画面');
+      var sample = function (image) {
+        context.clearRect(0, 0, canvas.width, canvas.height);
+        context.drawImage(image.element, 0, 0, canvas.width, canvas.height);
+        return context.getImageData(0, 0, canvas.width, canvas.height).data;
+      };
+      var streamPixels = sample(images[0]);
+      var stillPixels = sample(images[1]);
+      var difference = 0;
+      for (var i = 0; i < streamPixels.length; i += 4) {
+        var streamLuma = streamPixels[i] * 0.299 + streamPixels[i + 1] * 0.587 + streamPixels[i + 2] * 0.114;
+        var stillLuma = stillPixels[i] * 0.299 + stillPixels[i + 1] * 0.587 + stillPixels[i + 2] * 0.114;
+        difference += Math.abs(streamLuma - stillLuma);
+      }
+      var meanDifference = difference / (canvas.width * canvas.height);
+      if (meanDifference > 38) {
+        var wrongContent = new Error('USB 视频画面与手机截图不一致，已切换到截图回退');
+        wrongContent.code = 'stream_source_mismatch';
+        throw wrongContent;
+      }
+      if (token === loopToken && deviceId === app.activeId) app.stream.validated = true;
+    } finally {
+      URL.revokeObjectURL(streamUrl);
+      URL.revokeObjectURL(stillUrl);
+    }
+  }
+
+  async function showStreamFrame(frame, token, deviceId) {
+    if (!app.stream.validated) await validateStreamFrame(frame, token, deviceId);
+    if (token !== loopToken || deviceId !== app.activeId) return;
+    var objectUrl = URL.createObjectURL(new Blob([frame.data], { type: 'image/jpeg' }));
+    try {
+      var probe = await preloadImage(objectUrl);
+      if (token !== loopToken || deviceId !== app.activeId) { URL.revokeObjectURL(objectUrl); return; }
+      var headers = frame.headers;
+      var width = Number(headers['x-screen-width']) || probe.width;
+      var height = Number(headers['x-screen-height']) || probe.height;
+      var capturedAt = Number(headers['x-captured-at']) || Date.now();
+      var previousUrl = app.frame.url;
+      app.frame = { url: objectUrl, capturedAt: capturedAt, elapsedMs: 0, width: width, height: height };
+      els.screenImg.src = objectUrl;
+      var dev = activeDevice();
+      if (dev) els.screenImg.alt = dev.name + ' 的屏幕画面';
+      if (typeof els.screenImg.decode === 'function') {
+        try { await els.screenImg.decode(); } catch (err) { /* image probe already confirmed it */ }
+      }
+      if (previousUrl && previousUrl !== objectUrl) URL.revokeObjectURL(previousUrl);
+      var now = performance.now();
+      app.stream.samples.push(now);
+      app.stream.samples = app.stream.samples.filter(function (sample) { return now - sample <= 2000; });
+      var span = app.stream.samples.length > 1 ? app.stream.samples[app.stream.samples.length - 1] - app.stream.samples[0] : 0;
+      app.stream.fps = span > 0 ? (app.stream.samples.length - 1) * 1000 / span : 0;
+      app.stream.latencyMs = Math.max(0, Date.now() - capturedAt);
+      app.stream.source = headers['x-stream-source'] || app.stream.source;
+      app.stream.mode = 'live';
+      app.phase = 'ready';
+      app.error = null;
+      app.fetching = false;
+      applyFrameAspect();
+      renderFrameState();
+      renderToolbar();
+      renderStatus();
+    } catch (err) {
+      URL.revokeObjectURL(objectUrl);
+      if (err && err.message === 'image decode failed') err.code = 'frame_decode_failed';
+      throw err;
+    }
+  }
+
+  async function startUsbStream(token) {
+    var deviceId = app.activeId;
+    var controller = new AbortController();
+    var reader = null;
+    frameAbort = controller;
+    app.fetching = true;
+    renderToolbar();
+    renderStatus();
+    try {
+      var response = await fetch('/api/devices/' + encodeURIComponent(deviceId) + '/stream', { signal: controller.signal, cache: 'no-store' });
+      if (token !== loopToken || deviceId !== app.activeId) return;
+      if (!response.ok) {
+        var body = await response.json().catch(function () { return null; });
+        var info = body && body.error ? body.error : {};
+        var failure = new Error(info.message || 'USB 视频流不可用');
+        failure.code = info.code || 'stream_unavailable';
+        throw failure;
+      }
+      if (!response.body || typeof response.body.getReader !== 'function') throw new Error('浏览器不支持视频流读取');
+      app.stream.source = response.headers.get('x-stream-source') || '';
+      reader = response.body.getReader();
+      var buffer = new Uint8Array(0);
+      var consecutiveDecodeFailures = 0;
+      while (token === loopToken && deviceId === app.activeId) {
+        var next = await reader.read();
+        if (next.done) throw new Error('视频流已结束');
+        buffer = concatBytes(buffer, next.value);
+        var parsed = parseMultipartFrames(buffer);
+        buffer = parsed.buffer;
+        for (var i = 0; i < parsed.frames.length; i += 1) {
+          try {
+            await showStreamFrame(parsed.frames[i], token, deviceId);
+            consecutiveDecodeFailures = 0;
+          } catch (frameError) {
+            // Ignore a brief bad frame during screen transitions; fall back only
+            // after several consecutive frames remain undecodable.
+            if (frameError && frameError.code === 'frame_decode_failed' && ++consecutiveDecodeFailures <= 3) continue;
+            throw frameError;
+          }
+        }
+      }
+    } catch (err) {
+      if ((err && err.name === 'AbortError') || token !== loopToken || deviceId !== app.activeId) return;
+      controller.abort();
+      if (reader) { try { await reader.cancel(); } catch (ignored) { /* stream already closed */ } }
+      app.stream.mode = 'screenshot';
+      app.stream.source = '';
+      app.stream.fps = 0;
+      app.stream.latencyMs = 0;
+      app.stream.samples = [];
+      app.stream.fallback = true;
+      app.screenshotSamples = [];
+      app.screenshotFps = 0;
+      app.fetching = false;
+      app.phase = app.frame.url ? 'ready' : 'loading';
+      app.error = null;
+      var fallbackReason = err && err.code === 'stream_source_mismatch' ? err.message
+        : err && err.code === 'stream_validation_failed' ? err.message
+        : err && err.message === 'image decode failed' ? 'USB 视频帧解码失败，已切换到截图回退'
+        : err && err.message === '视频流已结束' ? 'USB 视频流中断，已切换到截图回退'
+        : err && err.name === 'TypeError' ? 'USB 视频数据读取失败，已切换到截图回退'
+        : 'USB 实时画面不可用，已切换到截图回退';
+      announce(fallbackReason);
+      renderFrameState();
+      renderToolbar();
+      renderStatus();
+      startScreenshotLoop(token);
+    } finally {
+      if (frameAbort === controller) frameAbort = null;
+    }
   }
 
   function preloadImage(url) {
     return new Promise(function (resolve, reject) {
       var probe = new Image();
       probe.onload = function () {
-        resolve({ width: probe.naturalWidth || 0, height: probe.naturalHeight || 0 });
+        resolve({ element: probe, width: probe.naturalWidth || 0, height: probe.naturalHeight || 0 });
       };
       probe.onerror = function () { reject(new Error('image decode failed')); };
       probe.src = url;
@@ -572,13 +925,15 @@
   }
 
   function applyFrameAspect() {
+    els.phoneFrame.classList.toggle("landscape", app.frame.width > app.frame.height);
     var w = (app.frame.width > 0 ? app.frame.width : 1206);
     var h = (app.frame.height > 0 ? app.frame.height : 2622);
     els.phoneFrame.style.setProperty('--frame-w', String(w));
     els.phoneFrame.style.setProperty('--frame-h', String(h));
   }
 
-  async function loadFrame(token) {
+  async function loadFrame(token, options) {
+    var opts = options || {};
     var deviceId = app.activeId;
     if (!deviceId) return;
     var ctrl = new AbortController();
@@ -623,13 +978,23 @@
       var headerW = Number(res.headers.get('x-screen-width')) || 0;
       var headerH = Number(res.headers.get('x-screen-height')) || 0;
       var prevUrl = app.frame.url;
+      var previousCapturedAt = app.frame.capturedAt;
+      var capturedAt = Number(res.headers.get('x-captured-at')) || Date.now();
       app.frame = {
         url: objectUrl,
-        capturedAt: Number(res.headers.get('x-captured-at')) || Date.now(),
+        capturedAt: capturedAt,
         elapsedMs: Number(res.headers.get('x-capture-ms')) || 0,
         width: headerW || probe.width,
         height: headerH || probe.height
       };
+      if (opts.trackRate && previousCapturedAt && capturedAt > previousCapturedAt) {
+        // Keep enough history for slow intervals whose period exceeds five seconds.
+        var statsWindow = Math.max(5000, app.settings.intervalMs * 3 + 2000);
+        app.screenshotSamples.push(capturedAt);
+        app.screenshotSamples = app.screenshotSamples.filter(function (sampleAt) { return capturedAt - sampleAt <= statsWindow; });
+        var screenshotSpan = app.screenshotSamples.length > 1 ? app.screenshotSamples[app.screenshotSamples.length - 1] - app.screenshotSamples[0] : 0;
+        app.screenshotFps = screenshotSpan > 0 ? (app.screenshotSamples.length - 1) * 1000 / screenshotSpan : 0;
+      }
       els.screenImg.src = objectUrl;
       var dev = activeDevice();
       if (dev) els.screenImg.alt = dev.name + ' 的屏幕画面';
@@ -666,6 +1031,7 @@
   /* ---------- actions ---------- */
 
   function switchActiveDevice() {
+    disarm();
     stopLoop(true);
     if (app.frame.url) URL.revokeObjectURL(app.frame.url);
     app.frame = { url: null, capturedAt: 0, elapsedMs: 0, width: 0, height: 0 };
@@ -675,16 +1041,22 @@
     els.screenImg.removeAttribute('src');
     els.phoneFrame.style.removeProperty('--frame-w');
     els.phoneFrame.style.removeProperty('--frame-h');
-    app.phase = app.activeId ? 'loading' : 'idle';
+    var paused = !app.settings.autoRefresh;
+    app.stream = { mode: app.activeId && paused ? 'paused' : 'idle', source: '', fps: 0, latencyMs: 0, samples: [] };
+    app.screenshotSamples = [];
+    app.screenshotFps = 0;
+    app.phase = app.activeId ? (paused ? 'paused' : 'loading') : 'idle';
     renderFrameState();
     renderToolbar();
     renderStatus();
     var dev = activeDevice();
     if (dev) announce('已切换到 ' + dev.name);
-    if (app.activeId) startLoop();
+    // While paused, selecting another device must not capture a frame automatically.
+    if (app.activeId && !paused) startLoop();
   }
 
   function selectDevice(deviceId) {
+    $('devices').hidePopover();
     if (deviceId === app.activeId && app.phase !== 'error') return;
     requestJson('/api/selection', { method: 'POST', body: { deviceId: deviceId } }).then(function (data) {
       clearNotice();
@@ -742,8 +1114,36 @@
     });
   }
 
+  async function refreshFrameOnce() {
+    if (!app.activeId) return;
+    announce('正在刷新画面');
+    await loadFrame(loopToken, { trackRate: false });
+  }
+
   function manualRefresh() {
     if (!app.activeId) return;
+    if (!app.settings.autoRefresh) {
+      refreshFrameOnce();
+      return;
+    }
+    if (app.stream.mode === 'live') {
+      announce('实时投屏持续更新');
+      return;
+    }
+    if (app.stream.mode === 'connecting') {
+      announce('正在连接 USB 实时画面…');
+      return;
+    }
+    if (app.stream.mode === 'screenshot' && loopRunning) {
+      if (app.stream.fallback && isUsbPhysical(activeDevice())) {
+        announce('正在重试 USB 实时画面…');
+        startLoop();
+        return;
+      }
+      announce('正在刷新画面');
+      kickScreenshotLoop();
+      return;
+    }
     announce('正在刷新画面');
     startLoop();
   }
@@ -771,7 +1171,7 @@
 
   function onVisibilityChange() {
     if (document.visibilityState === 'hidden') {
-      stopLoop(false);
+      stopLoop(true);
       saveViewState();
       return;
     }
@@ -781,7 +1181,116 @@
     });
   }
 
+  let key, pending=false, drag, toast, generation=0;
+  let revokeRequest = null;
+  function hint(text){
+    clearTimeout(toast); $('hint').hidden=false; $('hint').textContent=text;
+    toast=setTimeout(()=>$('hint').hidden=true,4200);
+  }
+  function disarm(){
+    generation++; key=null; drag=null;
+    $('control').textContent='开启控制'; $('control').setAttribute('aria-pressed','false');
+    els.phoneFrame.classList.remove('armed');
+  }
+  function revokeControl(options){
+    const opts=options||{};
+    const token=key;
+    const deviceId=app.activeId;
+    if(!token) return Promise.resolve();
+    disarm();
+    $('hint').hidden=true;
+    const request=requestJson('/api/input',{method:'POST',keepalive:!!opts.keepalive,body:{action:'disable',deviceId,token}})
+      .catch(function(){})
+      .finally(function(){if(revokeRequest===request)revokeRequest=null;});
+    revokeRequest=request;
+    return request;
+  }
+  async function input(action,extra={}){
+    if(action==='enable' && revokeRequest){
+      try{await revokeRequest;}catch(e){/* revocation failure leaves the UI disarmed */}
+    }
+    if(pending || document.hidden) return;
+    const gen=generation;
+    const wasLive=app.stream.mode==='live';
+    const beforeCapturedAt=app.frame.capturedAt;
+    pending=true;
+    const body={action,deviceId:app.activeId,token:key,capturedAt:app.frame.capturedAt,...extra};
+    if(action==='enable') $('control').textContent='连接中…';
+    else hint('正在执行…');
+    try {
+      const result=await requestJson('/api/input',{method:'POST',body});
+      if(gen!==generation) return;
+      if(action==='enable'){
+        key=result.token; $('control').textContent='控制中'; $('control').setAttribute('aria-pressed','true');
+        els.phoneFrame.classList.add('armed'); hint('已连接真机，可点击、拖动或滚动。再次点击「控制中」退出');
+        return;
+      }
+      $('hint').hidden=true;
+      if(wasLive || app.stream.mode==='live'){
+        // Keep the same stream connection; just wait for the next real video frame.
+        for(let i=0;i<40 && gen===generation && app.frame.capturedAt<=beforeCapturedAt;i++)await sleep(30);
+        if(gen===generation && app.stream.mode!=='live' && app.settings.autoRefresh) kickScreenshotLoop();
+      }else if(app.settings.autoRefresh){
+        kickScreenshotLoop();
+      }
+    }catch(e){
+      if(gen===generation){
+        if(!e.message.includes('返回按钮'))disarm();
+        hint(e.message);
+      }
+    }finally{pending=false;}
+  }
   function bindEvents() {
+    const img=els.screenImg, panel=$('devices');
+    $('menu').onclick=()=>{if(!panel.matches(':popover-open')) panel.scrollTop=0;};
+    $('control').onclick=()=>{
+      if(key){revokeControl();return;}
+      if(pending) return hint('控制请求正在执行，请稍候');
+      if(activeDevice()?.kind!=='physical') return hint('请选择真机，模拟器目前仅支持查看');
+      if(app.phase!=='ready') return hint('请等待真机画面加载');
+      input('enable');
+    };
+    $('full').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();}catch{hint('当前窗口不支持全屏');}};
+    $('bare').onchange=()=>document.body.classList.toggle('bare',$('bare').checked);
+    const zoom=$('zoom');
+    function scale(step){zoom.selectedIndex=step===0?2:Math.max(0,Math.min(zoom.options.length-1,zoom.selectedIndex+step));zoom.onchange();hint(step===0?'适应窗口':Math.round(zoom.value*100)+'%');}
+    $('out').onclick=()=>scale(-1);$('plus').onclick=()=>scale(1);$('fit').onclick=()=>scale(0);
+    $('refresh').onclick=manualRefresh;
+    $('fold').onclick=()=>{const folded=$('rail').classList.toggle('folded');const text=folded?'展开':'收起';$('fold').querySelector('span').textContent=text;$('fold').title=text+'工具栏';$('fold').setAttribute('aria-label',$('fold').title);};
+    function allowed(){if(!key){hint('请先点击右上角「开启控制」');return false;}if(pending||app.phase!=='ready'||!app.frame.url){hint('请等待画面更新');return false;}return true;}
+    const vectors={left:[-.6,0],right:[.6,0],up:[0,-.6],down:[0,.6]};
+    for(const name of ['back','home',...Object.keys(vectors)])$(name).onclick=()=>{if(!allowed())return;const v=vectors[name];input(v?'swipe':name,{x:.5,y:.5,shortcut:true,dx:v?.[0],dy:v?.[1]});};
+    document.addEventListener('fullscreenchange',()=>{const label=document.fullscreenElement?'退出全屏':'进入全屏';$('full').title=label;$('full').setAttribute('aria-label',label);if(document.fullscreenElement)hint('按 Esc 退出全屏');});
+    window.addEventListener('keydown',e=>{if(!(e.metaKey||e.ctrlKey)||!['-','=','+','0'].includes(e.key))return;e.preventDefault();scale(e.key==='0'?0:e.key==='-'?-1:1);});
+    $('zoom').onchange=()=>{$('out').disabled=zoom.selectedIndex===0;$('plus').disabled=zoom.selectedIndex===zoom.options.length-1;els.phoneFrame.style.setProperty('--zoom',$('zoom').value);requestAnimationFrame(()=>{const wrap=$('phoneWrap');wrap.scrollLeft=(wrap.scrollWidth-wrap.clientWidth)/2;wrap.scrollTop=0;});};
+    document.addEventListener('visibilitychange',()=>{if(document.hidden)revokeControl();});
+    document.addEventListener('keydown',e=>{if(e.key==='Escape' && document.fullscreenElement)document.exitFullscreen();});
+    let dismiss=false;
+    document.addEventListener('pointerdown',()=>{dismiss=panel.matches(':popover-open');},true);
+    function point(e){const r=img.getBoundingClientRect();const unit=v=>Math.max(0,Math.min(1,v));return {x:unit((e.clientX-r.left)/r.width),y:unit((e.clientY-r.top)/r.height)};}
+    img.onpointerdown=e=>{
+      if(panel.matches(':popover-open') || dismiss || !e.isPrimary || e.button!==0 || !allowed())return;
+      e.preventDefault();img.setPointerCapture(e.pointerId);
+      drag={id:e.pointerId,start:point(e),time:Date.now(),x:e.clientX,y:e.clientY};
+    };
+    img.onpointercancel=img.onlostpointercapture=()=>drag=null;
+    img.onpointerup=e=>{
+      if(!drag || drag.id!==e.pointerId || !key)return;
+      const d=drag,end=point(e);drag=null;
+      const dist=Math.hypot(e.clientX-d.x,e.clientY-d.y);
+      if(dist<7){if(Date.now()-d.time>550)return hint('当前不支持长按');input('tap',d.start);}
+      else input('swipe',{...d.start,dx:end.x-d.start.x,dy:end.y-d.start.y});
+    };
+    let last=0;
+    window.addEventListener('wheel',e=>{
+      const rect=img.getBoundingClientRect();
+      if(e.clientX<rect.left||e.clientX>rect.right||e.clientY<rect.top||e.clientY>rect.bottom||(!e.deltaY&&!e.deltaX))return;
+      if(panel.matches(':popover-open') || e.ctrlKey)return;if(!key){if(zoom.value<=1)hint('请先点击右上角「开启控制」');return;}
+      e.preventDefault();const gap=Date.now()-last;last=Date.now();
+      if(gap<220 && Date.now()-(img.lastWheel||0)<650 || pending || app.phase!=='ready')return;
+      img.lastWheel=Date.now();const horizontal=Math.abs(e.deltaX)>Math.abs(e.deltaY);
+      input('swipe',{...point(e),dx:horizontal?-Math.sign(e.deltaX)*.45:0,dy:horizontal?0:-Math.sign(e.deltaY)*.38});
+    },{capture:true,passive:false});
     els.rescanBtn.addEventListener('click', function () {
       loadOverview({ silent: false });
     });
@@ -796,8 +1305,9 @@
     els.retryBtn.addEventListener('click', manualRefresh);
     document.addEventListener('visibilitychange', onVisibilityChange);
     window.addEventListener('pagehide', function () {
+      revokeControl({ keepalive: true });
       saveViewState();
-      stopLoop(false);
+      stopLoop(true);
       if (themeSub && typeof themeSub.dispose === 'function') {
         try { themeSub.dispose(); } catch (err) { /* ignore */ }
       }
