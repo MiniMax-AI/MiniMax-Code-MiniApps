@@ -1,0 +1,5749 @@
+/* 项目文件树 Mini App 前端：只读浏览当前项目的目录树与文件内容。 */
+(() => {
+  'use strict';
+
+  const LANGUAGE_LABELS = {
+    javascript: 'JavaScript',
+    typescript: 'TypeScript',
+    json: 'JSON',
+    java: 'Java',
+    kotlin: 'Kotlin',
+    groovy: 'Groovy',
+    c: 'C',
+    cpp: 'C++',
+    csharp: 'C#',
+    go: 'Go',
+    rust: 'Rust',
+    php: 'PHP',
+    ruby: 'Ruby',
+    swift: 'Swift',
+    python: 'Python',
+    shell: 'Shell',
+    /* 修改备注：2026-12-17 20:35，Mavis，新增 Windows 批处理脚本语言标签，便于正确显示 .bat/.cmd 文件 */
+    batch: 'Batch',
+    yaml: 'YAML',
+    properties: '配置',
+    xml: 'XML',
+    html: 'HTML',
+    css: 'CSS',
+    sql: 'SQL',
+    markdown: 'Markdown',
+    docker: 'Dockerfile',
+    make: 'Makefile',
+    text: '纯文本',
+  };
+
+  const BRACE_KEYWORDS = new Set([
+    'async', 'await', 'break', 'case', 'catch', 'class', 'const', 'continue', 'debugger', 'default',
+    'delete', 'do', 'else', 'enum', 'export', 'extends', 'finally', 'for', 'from', 'function', 'get',
+    'if', 'implements', 'import', 'in', 'instanceof', 'interface', 'let', 'namespace', 'new', 'of',
+    'private', 'protected', 'public', 'readonly', 'return', 'satisfies', 'set', 'static', 'super',
+    'switch', 'this', 'throw', 'try', 'type', 'typeof', 'undefined', 'var', 'void', 'while', 'with',
+    'yield', 'abstract', 'assert', 'boolean', 'byte', 'char', 'double', 'final', 'float', 'int', 'long',
+    'native', 'package', 'record', 'sealed', 'short', 'synchronized', 'throws', 'transient', 'volatile',
+    'permits', 'fun', 'val', 'when', 'object', 'override', 'internal', 'open', 'data', 'bool', 'chan',
+    'defer', 'fallthrough', 'func', 'go', 'map', 'range', 'select', 'struct', 'fn', 'impl', 'mut', 'pub',
+    'trait', 'use', 'crate', 'mod', 'match', 'loop', 'unsafe', 'using', 'ref', 'out', 'string', 'decimal',
+    'virtual', 'partial', 'true', 'false', 'null', 'nil', 'True', 'False', 'None',
+  ]);
+
+  const HASH_KEYWORDS = new Set([
+    'def', 'class', 'return', 'if', 'elif', 'else', 'for', 'while', 'import', 'from', 'as', 'with',
+    'try', 'except', 'finally', 'raise', 'pass', 'break', 'continue', 'lambda', 'and', 'or', 'not', 'in',
+    'is', 'None', 'True', 'False', 'async', 'await', 'yield', 'global', 'nonlocal', 'assert', 'del',
+    'self', 'then', 'fi', 'do', 'done', 'case', 'esac', 'function', 'export', 'local', 'readonly',
+    'echo', 'exit', 'set', 'unset', 'source', 'until', 'select', 'time',
+  ]);
+
+  const SQL_KEYWORDS = new Set([
+    'select', 'from', 'where', 'insert', 'update', 'delete', 'create', 'table', 'index', 'view', 'drop',
+    'alter', 'add', 'column', 'primary', 'key', 'foreign', 'references', 'default', 'not', 'null', 'and',
+    'or', 'in', 'is', 'like', 'between', 'join', 'left', 'right', 'inner', 'outer', 'on', 'group', 'by',
+    'order', 'having', 'limit', 'offset', 'as', 'distinct', 'union', 'all', 'values', 'into', 'set',
+    'exists', 'constraint', 'unique', 'check', 'case', 'when', 'then', 'else', 'end', 'count', 'sum',
+    'avg', 'min', 'max', 'desc', 'asc',
+  ]);
+
+  /* 修改备注：2026-12-17 20:35，Mavis，新增 Windows 批处理关键字集合，用于 .bat/.cmd 高亮 */
+  const BATCH_KEYWORDS = new Set([
+    'rem', 'echo', 'set', 'setlocal', 'endlocal', 'if', 'else', 'for', 'in', 'do', 'goto', 'call',
+    'exit', 'start', 'pause', 'shift', 'not', 'exist', 'defined', 'errorlevel', 'off', 'on', 'title',
+    'cd', 'pushd', 'popd', 'copy', 'xcopy', 'del', 'erase', 'mkdir', 'rmdir', 'ren', 'type', 'find',
+    'findstr', 'dir', 'attrib', 'chcp', 'timeout',
+  ]);
+
+  const JSON_KEYWORDS = new Set(['true', 'false', 'null']);
+  const YAML_KEYWORDS = new Set(['true', 'false', 'null', 'yes', 'no']);
+
+  const ICONS = {
+    chevron:
+      '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg>',
+    folder:
+      '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.9 4.2c0-.7.5-1.2 1.2-1.2h3L7.4 4.5H13c.7 0 1.2.5 1.2 1.2v6.1c0 .7-.5 1.2-1.2 1.2H3.1c-.7 0-1.2-.5-1.2-1.2V4.2Z"/></svg>',
+    file:
+      '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 1.9h5l3.2 3.2V14a.8.8 0 0 1-.8.8H4.1a.8.8 0 0 1-.8-.8V2.7a.8.8 0 0 1 .8-.8Z"/><path d="M9 1.9v3.2h3.2"/></svg>',
+    link:
+      '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 9.5a3 3 0 0 0 4.2 0l2-2a3 3 0 0 0-4.2-4.2l-.8.8"/><path d="M9.5 6.5a3 3 0 0 0-4.2 0l-2 2a3 3 0 0 0 4.2 4.2l.8-.8"/></svg>',
+    emptyFile:
+      '<svg viewBox="0 0 16 16" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 1.9h5l3.2 3.2V14a.8.8 0 0 1-.8.8H4.1a.8.8 0 0 1-.8-.8V2.7a.8.8 0 0 1 .8-.8Z"/><path d="M9 1.9v3.2h3.2"/><path d="M5.5 8.5h5M5.5 11h3.5"/></svg>',
+    warn:
+      '<svg viewBox="0 0 16 16" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.8 14.6 13H1.4L8 1.8Z"/><path d="M8 6v3.4"/><path d="M8 11.6h.01"/></svg>',
+  };
+
+  const MAX_VISIBLE_ROWS = 6000;
+  const MAX_LINES_HINT = 4000;
+
+  const els = {
+    /* 修改备注：2026-12-18 15:30，Mavis，新增头部标题元素引用，用于显示当前项目目录名称 */
+    appTitle: document.getElementById('app-title'),
+    rootPath: document.getElementById('root-path'),
+    btnPreviewHtml: document.getElementById('btn-preview-html'),
+    btnRefresh: document.getElementById('btn-refresh'),
+    btnSettings: document.getElementById('btn-settings'),
+    btnOpenFolder: document.getElementById('btn-open-folder'),
+    chkHidden: document.getElementById('chk-hidden'),
+    tabFiles: document.getElementById('tab-files'),
+    tabGit: document.getElementById('tab-git'),
+    gitBadge: document.getElementById('git-badge'),
+    sidebarSearch: document.getElementById('sidebar-search'),
+    searchInput: document.getElementById('search-input'),
+    tree: document.getElementById('tree'),
+    treeScroll: document.getElementById('tree-scroll'),
+    treeCount: document.getElementById('tree-count'),
+    viewer: document.getElementById('viewer'),
+    aiPanel: document.getElementById('ai-panel'),
+    aiContext: document.getElementById('ai-context'),
+    aiNew: document.getElementById('ai-new'),
+    aiOpenChat: document.getElementById('ai-open-chat'),
+    aiClose: document.getElementById('ai-close'),
+    aiLog: document.getElementById('ai-log'),
+    aiInteractions: document.getElementById('ai-interactions'),
+    aiForm: document.getElementById('ai-form'),
+    aiInput: document.getElementById('ai-input'),
+    aiNote: document.getElementById('ai-note'),
+    aiCancel: document.getElementById('ai-cancel'),
+    aiSend: document.getElementById('ai-send'),
+    settingsModal: document.getElementById('settings-modal'),
+    settingsBackdrop: document.getElementById('settings-backdrop'),
+    settingsClose: document.getElementById('settings-close'),
+    prefWrites: document.getElementById('pref-writes'),
+    prefScripts: document.getElementById('pref-scripts'),
+    prefRoot: document.getElementById('pref-root'),
+    settingsError: document.getElementById('settings-error'),
+    folderModal: document.getElementById('folder-modal'),
+    folderBackdrop: document.getElementById('folder-backdrop'),
+    folderClose: document.getElementById('folder-close'),
+    folderGate: document.getElementById('folder-gate'),
+    folderBrowser: document.getElementById('folder-browser'),
+    folderGateOpenSettings: document.getElementById('folder-gate-open-settings'),
+    folderGateCancel: document.getElementById('folder-gate-cancel'),
+    folderUp: document.getElementById('folder-up'),
+    folderCurrent: document.getElementById('folder-current'),
+    folderPathForm: document.getElementById('folder-path-form'),
+    folderPathInput: document.getElementById('folder-path-input'),
+    folderList: document.getElementById('folder-list'),
+    folderError: document.getElementById('folder-error'),
+    folderSelect: document.getElementById('folder-select'),
+    folderCancel: document.getElementById('folder-cancel'),
+  };
+
+  const state = {
+    root: null,
+    rootNote: null,
+    preferences: { allowFileWrites: false, allowScriptExecution: false, allowCustomRoot: false },
+    folder: { seq: 0, path: null, parent: null, dirs: [], truncated: false },
+    expanded: new Set(),
+    selectedFile: null,
+    showHidden: false,
+    sidebarTab: 'files',
+    tree: new Map(),
+    dirLoading: new Set(),
+    dirErrors: new Map(),
+    dirTruncated: new Set(),
+    file: null,
+    viewMode: 'file',
+    htmlPreviewPath: null,
+    diff: { status: 'idle', path: null, staged: false, untracked: false, data: null, error: null, seq: 0 },
+    compare: null,
+    editor: null,
+    editorUi: null,
+    outlineOpen: true,
+    search: { query: '', status: 'idle', files: [], matches: [], truncated: false, error: null, seq: 0 },
+    selection: null,
+    git: {
+      status: 'idle',
+      available: null,
+      reason: null,
+      branch: '',
+      files: [],
+      truncated: false,
+      error: null,
+      seq: 0,
+      selected: null,
+    },
+    ai: {
+      open: false,
+      running: false,
+      requestId: null,
+      sessionId: null,
+      approvals: new Map(),
+      questionSeq: 0,
+      questionResolve: null,
+    },
+  };
+
+  let saveTimer = null;
+  let searchTimer = null;
+  let selectionTimer = null;
+  let aiSaveTimer = null;
+  let aiSaveChain = Promise.resolve();
+
+  // ---------- 基础工具 ----------
+
+  /**
+   * HTML 转义。
+   * @param {string} text 原始文本
+   * @returns {string} 转义后的文本
+   */
+  function esc(text) {
+    return String(text)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+  }
+
+  /**
+   * 创建图标元素（仅使用内置静态 SVG 字符串）。
+   * @param {string} kind 图标名
+   * @param {string} className 附加类名
+   * @returns {HTMLSpanElement} 图标外层元素
+   */
+  function iconEl(kind, className) {
+    const span = document.createElement('span');
+    span.className = className;
+    span.innerHTML = ICONS[kind] || '';
+    return span;
+  }
+
+  /**
+   * 格式化字节数。
+   * @param {number} bytes 字节数
+   * @returns {string} 可读大小
+   */
+  function formatSize(bytes) {
+    if (!Number.isFinite(bytes)) return '';
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) {
+      const kb = bytes / 1024;
+      return `${kb < 10 ? kb.toFixed(1) : Math.round(kb)} KB`;
+    }
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
+  /**
+   * 语言标识转展示名称。
+   * @param {string} language 语言标识
+   * @returns {string} 展示名称
+   */
+  function languageLabel(language) {
+    return LANGUAGE_LABELS[language] || '纯文本';
+  }
+
+  /** 图片 MIME → 展示格式名。 */
+  const IMAGE_FORMAT_LABELS = {
+    'image/png': 'PNG',
+    'image/jpeg': 'JPEG',
+    'image/gif': 'GIF',
+    'image/webp': 'WebP',
+    'image/bmp': 'BMP',
+    'image/x-icon': 'ICO',
+    'image/avif': 'AVIF',
+    'image/tiff': 'TIFF',
+  };
+
+  /**
+   * 图片格式展示名称。
+   * @param {string} mime 图片 MIME 类型
+   * @returns {string} 展示名称
+   */
+  function imageFormatLabel(mime) {
+    return IMAGE_FORMAT_LABELS[mime] || '图片';
+  }
+
+  /**
+   * 路径层级深度。
+   * @param {string} dirPath 相对路径
+   * @returns {number} 层级数
+   */
+  function depthOf(dirPath) {
+    return dirPath === '' ? 0 : dirPath.split('/').length;
+  }
+
+  // ---------- 轻量语法高亮 ----------
+
+  /**
+   * 根据语言返回高亮配置；返回 null 表示纯文本。
+   * @param {string} language 语言标识
+   * @returns {object | null} 高亮配置
+   */
+  function highlightConfig(language) {
+    switch (language) {
+      case 'javascript':
+      case 'typescript':
+      case 'java':
+      case 'kotlin':
+      case 'groovy':
+      case 'c':
+      case 'cpp':
+      case 'csharp':
+      case 'go':
+      case 'rust':
+      case 'php':
+      case 'ruby':
+      case 'swift':
+        return { line: ['//'], block: [['/*', '*/']], strings: ['"', "'", '`'], kw: BRACE_KEYWORDS, ci: false };
+      case 'python':
+        return { line: ['#'], block: [], strings: ['"', "'"], kw: HASH_KEYWORDS, ci: false };
+      case 'shell':
+      case 'docker':
+      case 'make':
+        return { line: ['#'], block: [], strings: ['"', "'"], kw: HASH_KEYWORDS, ci: false };
+      /* 修改备注：2026-12-17 20:35，Mavis，新增批处理脚本高亮配置（:: 注释、关键字大小写不敏感） */
+      case 'batch':
+        return { line: ['::'], block: [], strings: ['"'], kw: BATCH_KEYWORDS, ci: true };
+      case 'yaml':
+        return { line: ['#'], block: [], strings: ['"', "'"], kw: YAML_KEYWORDS, ci: true };
+      case 'properties':
+        return { line: ['#', '!'], block: [], strings: ['"', "'"], kw: new Set(), ci: false };
+      case 'sql':
+        return { line: ['--'], block: [['/*', '*/']], strings: ["'", '"'], kw: SQL_KEYWORDS, ci: true };
+      case 'json':
+        return { line: [], block: [], strings: ['"'], kw: JSON_KEYWORDS, ci: false };
+      case 'css':
+        return { line: [], block: [['/*', '*/']], strings: ['"', "'"], kw: new Set(), ci: false };
+      case 'xml':
+      case 'html':
+        return { markup: true };
+      default:
+        return null;
+    }
+  }
+
+  /**
+   * 把文本包成带语法类名的 span。
+   * @param {string} cls 类名后缀
+   * @param {string} text 原始文本
+   * @returns {string} HTML 片段（已转义）
+   */
+  function tok(cls, text) {
+    return `<span class="tok-${cls}">${esc(text)}</span>`;
+  }
+
+  /**
+   * XML/HTML 标记语言高亮。
+   * @param {string} code 源码
+   * @returns {string} HTML 片段（已转义）
+   */
+  function highlightMarkup(code) {
+    const out = [];
+    let i = 0;
+    const n = code.length;
+    while (i < n) {
+      if (code.startsWith('<!--', i)) {
+        const end = code.indexOf('-->', i + 4);
+        const j = end === -1 ? n : end + 3;
+        out.push(tok('com', code.slice(i, j)));
+        i = j;
+        continue;
+      }
+      const ch = code[i];
+      if (ch === '<') {
+        const slice = code.slice(i, i + 200);
+        const match = /^<\/?[A-Za-z][\w:.-]*/.exec(slice);
+        if (match) {
+          out.push(tok('kw', match[0]));
+          i += match[0].length;
+          while (i < n && code[i] !== '>') {
+            const c = code[i];
+            if (c === '"' || c === "'") {
+              const end = code.indexOf(c, i + 1);
+              const j = end === -1 ? n : end + 1;
+              out.push(tok('str', code.slice(i, j)));
+              i = j;
+              continue;
+            }
+            const attr = /^[A-Za-z_:][\w:.-]*/.exec(code.slice(i, i + 200));
+            if (attr) {
+              out.push(tok('attr', attr[0]));
+              i += attr[0].length;
+              continue;
+            }
+            out.push(esc(c));
+            i += 1;
+          }
+          if (i < n && code[i] === '>') {
+            out.push(esc('>'));
+            i += 1;
+          }
+          continue;
+        }
+      }
+      out.push(esc(ch));
+      i += 1;
+    }
+    return out.join('');
+  }
+
+  /**
+   * 通用类 C / 脚本语言高亮。
+   * @param {string} code 源码
+   * @param {object} cfg 高亮配置
+   * @returns {string} HTML 片段（已转义）
+   */
+  function highlightGeneric(code, cfg) {
+    const out = [];
+    let plain = '';
+    const flush = () => {
+      if (plain) {
+        out.push(esc(plain));
+        plain = '';
+      }
+    };
+    const emit = (cls, text) => {
+      flush();
+      out.push(tok(cls, text));
+    };
+    const kwTest = (word) => (cfg.ci ? cfg.kw.has(word.toLowerCase()) : cfg.kw.has(word));
+    const n = code.length;
+    let i = 0;
+    while (i < n) {
+      const ch = code[i];
+      let handled = false;
+
+      if (cfg.block) {
+        for (const pair of cfg.block) {
+          if (code.startsWith(pair[0], i)) {
+            const end = code.indexOf(pair[1], i + pair[0].length);
+            const j = end === -1 ? n : end + pair[1].length;
+            emit('com', code.slice(i, j));
+            i = j;
+            handled = true;
+            break;
+          }
+        }
+      }
+      if (handled) continue;
+
+      if (cfg.line) {
+        for (const marker of cfg.line) {
+          if (code.startsWith(marker, i)) {
+            const end = code.indexOf('\n', i);
+            const j = end === -1 ? n : end;
+            emit('com', code.slice(i, j));
+            i = j;
+            handled = true;
+            break;
+          }
+        }
+      }
+      if (handled) continue;
+
+      if (cfg.strings && cfg.strings.includes(ch)) {
+        let j = i + 1;
+        while (j < n && code[j] !== ch) {
+          if (code[j] === '\\') j += 2;
+          else j += 1;
+        }
+        j = Math.min(j + 1, n);
+        emit('str', code.slice(i, j));
+        i = j;
+        continue;
+      }
+
+      if (/[A-Za-z_$]/.test(ch)) {
+        let j = i + 1;
+        while (j < n && /[A-Za-z0-9_$]/.test(code[j])) j += 1;
+        const word = code.slice(i, j);
+        if (kwTest(word)) emit('kw', word);
+        else plain += word;
+        i = j;
+        continue;
+      }
+
+      if (/[0-9]/.test(ch) || (ch === '.' && /[0-9]/.test(code[i + 1] || ''))) {
+        let j = i + 1;
+        while (j < n && /[0-9A-Za-z_.]/.test(code[j])) {
+          if ((code[j] === 'e' || code[j] === 'E') && (code[j + 1] === '+' || code[j + 1] === '-')) {
+            j += 1;
+          }
+          j += 1;
+        }
+        emit('num', code.slice(i, j));
+        i = Math.min(j, n);
+        continue;
+      }
+
+      plain += ch;
+      i += 1;
+    }
+    flush();
+    return out.join('');
+  }
+
+  /**
+   * 按语言把源码转成高亮 HTML（所有文本均已转义）。
+   * @param {string} code 源码
+   * @param {string} language 语言标识
+   * @returns {string} 高亮 HTML
+   */
+  function highlightCode(code, language) {
+    const cfg = highlightConfig(language);
+    if (!cfg) return esc(code);
+    if (cfg.markup) return highlightMarkup(code);
+    return highlightGeneric(code, cfg);
+  }
+
+  // ---------- HTTP 与错误描述 ----------
+
+  /**
+   * 调用本地 Node 接口并解析 JSON。
+   * @param {string} url 请求地址
+   * @param {object} [options] fetch 选项
+   * @returns {Promise<object>} 响应 JSON
+   */
+  async function api(url, options) {
+    const headers = {};
+    if (options && options.body) headers['content-type'] = 'application/json';
+    let response;
+    try {
+      response = await fetch(url, { ...(options || {}), headers: { ...headers, ...((options && options.headers) || {}) } });
+    } catch {
+      const error = new Error('network_error');
+      error.code = 'network';
+      throw error;
+    }
+    let data = null;
+    try {
+      data = await response.json();
+    } catch {
+      data = null;
+    }
+    if (!response.ok) {
+      const error = new Error((data && data.error) || `http_${response.status}`);
+      error.code = data && data.error ? data.error : `http_${response.status}`;
+      error.status = response.status;
+      error.data = data || null;
+      throw error;
+    }
+    return data || {};
+  }
+
+  /**
+   * 把接口错误翻译成用户可读文本。
+   * @param {object} error 错误对象
+   * @returns {string} 提示文本
+   */
+  function describeError(error) {
+    const code = error && error.code;
+    switch (code) {
+      case 'network':
+        return '无法连接到本地服务，请重试。';
+      case 'invalid_path':
+        return '路径无效。';
+      case 'outside_root':
+        return '路径超出项目目录范围。';
+      case 'not_found':
+        return '文件或目录不存在，可能已被移动或删除。';
+      case 'forbidden':
+        return '没有读取该内容的权限。';
+      case 'not_directory':
+        return '该路径不是目录。';
+      case 'not_file':
+        return '该条目不是普通文件，无法预览。';
+      case 'unreadable':
+        return '无法读取该内容。';
+      case 'no_root':
+        return '尚未选择项目目录。';
+      case 'too_large':
+        return '内容过大，无法处理。';
+      case 'empty_query':
+        return '请输入搜索关键词。';
+      case 'query_too_long':
+        return '搜索关键词过长，请缩短后重试。';
+      case 'conflict':
+        return '文件内容已被其他操作修改，请重新加载后再保存。';
+      case 'not_editable':
+        return '该文件不支持直接编辑。';
+      case 'write_failed':
+        return '写入文件失败，请稍后重试。';
+      case 'writes_disabled':
+        return '已禁用文件写入：请在顶部「权限设置」中开启「允许写入项目文件」。';
+      case 'script_execution_disabled':
+        return '已禁用脚本执行：请在顶部「权限设置」中开启「允许运行本地脚本」。';
+      case 'custom_root_disabled':
+        return '已禁用打开任意目录：请在顶部「权限设置」中开启「允许打开任意目录」，或从带项目的会话打开本应用。';
+      case 'forbidden_origin':
+        return '请求来源校验未通过。';
+      case 'invalid_preferences':
+        return '权限设置参数无效。';
+      default:
+        return '请求失败，请稍后重试。';
+    }
+  }
+
+  /**
+   * 把保存文件的错误翻译成用户可读文本。
+   * @param {object} error 错误对象
+   * @returns {string} 提示文本
+   */
+  function describeSaveError(error) {
+    const code = error && error.code;
+    const reason = error && error.data && error.data.reason;
+    switch (code) {
+      case 'conflict':
+        return '文件在打开后已被其他操作修改，保存已取消以避免覆盖。请复制你的修改，再重新加载最新内容。';
+      case 'not_editable':
+        if (reason === 'encoding') {
+          return '该文件不是 UTF-8 编码，为避免损坏文件，暂不支持保存。';
+        }
+        if (reason === 'too_large') return '文件超过 256 KB，无法保存。';
+        if (reason === 'too_many_lines') return '文件超过 4000 行，无法保存。';
+        if (reason === 'binary') return '二进制文件不支持编辑。';
+        return '该文件不支持直接编辑。';
+      case 'too_large':
+        return '内容超过大小上限（256 KB 或 4000 行），无法保存。';
+      case 'forbidden':
+        return '没有写入该文件的权限（文件可能是只读的）。';
+      case 'not_found':
+        return '文件不存在，可能已被移动或删除。';
+      case 'outside_root':
+        return '路径超出项目目录范围。';
+      case 'invalid_body':
+        return '内容包含无效字符，无法保存。';
+      case 'write_failed':
+        return '写入文件失败，请检查磁盘空间或权限后重试。';
+      case 'writes_disabled':
+        return '已禁用文件写入：请在顶部「权限设置」中开启「允许写入项目文件」。';
+      case 'forbidden_origin':
+        return '请求来源校验未通过，无法保存。';
+      case 'network':
+        return '无法连接到本地服务，请重试。';
+      default:
+        return '保存失败，请稍后重试。';
+    }
+  }
+
+  /**
+   * 把打开根目录的错误翻译成用户可读文本。
+   * @param {object} error 错误对象
+   * @returns {string} 提示文本
+   */
+  function describeRootError(error) {
+    const code = error && error.code;
+    switch (code) {
+      case 'not_absolute':
+        return '请输入绝对路径（以 / 开头，或带盘符的完整路径）。';
+      case 'invalid_path':
+        return '请输入有效的目录绝对路径。';
+      case 'not_found':
+        return '目录不存在。';
+      case 'not_directory':
+        return '该路径不是目录。';
+      case 'forbidden':
+        return '没有权限访问该目录。';
+      case 'unreadable':
+        return '无法读取该目录的内容。';
+      case 'custom_root_disabled':
+        return '已禁用打开任意目录：请在顶部「权限设置」中开启「允许打开任意目录」，或从带项目的会话打开本应用。';
+      case 'forbidden_origin':
+        return '请求来源校验未通过。';
+      default:
+        return '无法打开该目录，请检查路径后重试。';
+    }
+  }
+
+  // ---------- 全局搜索 ----------
+
+  /**
+   * 清空搜索状态（不清空输入框）。
+   * @param {string} query 新的查询串
+   */
+  function resetSearchState(query) {
+    state.search = {
+      query: query || '',
+      status: query ? 'loading' : 'idle',
+      files: [],
+      matches: [],
+      truncated: false,
+      error: null,
+      seq: state.search.seq + 1,
+    };
+  }
+
+  /**
+   * 把命中的关键词包装成 <mark>，其余文本按文本节点插入。
+   * @param {HTMLElement} container 容器
+   * @param {string} text 原始文本
+   * @param {string} query 查询串
+   */
+  function appendHighlightedText(container, text, query) {
+    const source = String(text || '');
+    const needle = String(query || '');
+    if (!needle) {
+      container.appendChild(document.createTextNode(source));
+      return;
+    }
+    const lowerText = source.toLowerCase();
+    const lowerNeedle = needle.toLowerCase();
+    let cursor = 0;
+    while (cursor < source.length) {
+      const index = lowerText.indexOf(lowerNeedle, cursor);
+      if (index === -1) break;
+      if (index > cursor) container.appendChild(document.createTextNode(source.slice(cursor, index)));
+      const mark = document.createElement('mark');
+      mark.textContent = source.slice(index, index + needle.length);
+      container.appendChild(mark);
+      cursor = index + needle.length;
+      if (lowerNeedle.length === 0) break;
+    }
+    if (cursor < source.length) container.appendChild(document.createTextNode(source.slice(cursor)));
+  }
+
+  /**
+   * 创建一条搜索提示/状态行。
+   * @param {string} className 类名
+   * @param {string} text 文本
+   * @returns {HTMLDivElement} 元素
+   */
+  function buildSearchNote(className, text) {
+    const div = document.createElement('div');
+    div.className = className;
+    div.textContent = text;
+    return div;
+  }
+
+  /**
+   * 渲染搜索结果到左侧栏。
+   */
+  function renderSearchResults() {
+    const search = state.search;
+    els.tree.removeAttribute('role');
+    els.tree.setAttribute('aria-label', '搜索结果');
+    els.tree.setAttribute('role', 'region');
+
+    if (search.status === 'loading') {
+      els.treeCount.textContent = '搜索中…';
+      const loading = buildSearchNote('tree-loading', '正在搜索…');
+      const spinner = document.createElement('span');
+      spinner.className = 'spinner';
+      spinner.setAttribute('aria-hidden', 'true');
+      loading.prepend(spinner);
+      els.tree.replaceChildren(loading);
+      return;
+    }
+
+    if (search.status === 'error') {
+      els.treeCount.textContent = '';
+      const wrap = document.createElement('div');
+      const error = document.createElement('div');
+      error.className = 'tree-error';
+      error.setAttribute('role', 'alert');
+      const message = document.createElement('span');
+      message.textContent = `搜索失败：${search.error || '请稍后重试'}`;
+      error.appendChild(message);
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'btn';
+      retry.textContent = '重试';
+      retry.addEventListener('click', () => {
+        void startSearch(search.query);
+      });
+      error.appendChild(retry);
+      wrap.appendChild(error);
+      els.tree.replaceChildren(wrap);
+      return;
+    }
+
+    const files = Array.isArray(search.files) ? search.files : [];
+    const matches = Array.isArray(search.matches) ? search.matches : [];
+    els.treeCount.textContent = `${files.length} 个文件 · ${matches.length} 处匹配`;
+
+    const fragment = document.createDocumentFragment();
+    if (files.length === 0 && matches.length === 0) {
+      fragment.appendChild(buildSearchNote('tree-note', `没有找到与「${search.query}」匹配的文件或内容。`));
+    }
+
+    if (files.length > 0) {
+      fragment.appendChild(buildSearchNote('search-section', `文件（${files.length}）`));
+      for (const file of files) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'search-row';
+        btn.title = file.path;
+        const pathRow = document.createElement('span');
+        pathRow.className = 'search-path';
+        pathRow.appendChild(iconEl('file', 'tree-icon'));
+        const pathText = document.createElement('span');
+        pathText.className = 'search-path-text';
+        pathText.textContent = file.path;
+        pathRow.appendChild(pathText);
+        btn.appendChild(pathRow);
+        btn.addEventListener('click', () => {
+          void openSearchHit(file.path, null);
+        });
+        fragment.appendChild(btn);
+      }
+    }
+
+    if (matches.length > 0) {
+      fragment.appendChild(buildSearchNote('search-section', `内容匹配（${matches.length}）`));
+      for (const match of matches) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'search-row';
+        btn.title = `${match.path}:${match.line}`;
+        const pathRow = document.createElement('span');
+        pathRow.className = 'search-path';
+        const lineEl = document.createElement('span');
+        lineEl.className = 'search-line';
+        lineEl.textContent = `L${match.line}`;
+        pathRow.appendChild(lineEl);
+        const pathText = document.createElement('span');
+        pathText.className = 'search-path-text';
+        pathText.textContent = match.path;
+        pathRow.appendChild(pathText);
+        btn.appendChild(pathRow);
+        const snippet = document.createElement('span');
+        snippet.className = 'search-snippet';
+        appendHighlightedText(snippet, match.text || '', search.query);
+        btn.appendChild(snippet);
+        btn.addEventListener('click', () => {
+          void openSearchHit(match.path, match.line);
+        });
+        fragment.appendChild(btn);
+      }
+    }
+
+    if (search.truncated) {
+      fragment.appendChild(buildSearchNote('tree-note', '匹配较多，仅显示部分结果。请输入更具体的关键词。'));
+    }
+    els.tree.replaceChildren(fragment);
+  }
+
+  /**
+   * 发起一次搜索请求。
+   * @param {string} query 查询串
+   */
+  async function startSearch(query) {
+    const trimmed = String(query || '').trim();
+    if (!state.root || !trimmed) {
+      resetSearchState('');
+      renderTree();
+      return;
+    }
+    resetSearchState(trimmed);
+    const seq = state.search.seq;
+    renderTree();
+    try {
+      const hidden = state.showHidden ? '1' : '0';
+      const data = await api(`/api/search?q=${encodeURIComponent(trimmed)}&hidden=${hidden}`);
+      if (seq !== state.search.seq) return;
+      state.search.status = 'done';
+      state.search.files = Array.isArray(data.files) ? data.files : [];
+      state.search.matches = Array.isArray(data.matches) ? data.matches : [];
+      state.search.truncated = !!data.truncated;
+    } catch (error) {
+      if (seq !== state.search.seq) return;
+      state.search.status = 'error';
+      state.search.error = describeError(error);
+    }
+    renderTree();
+  }
+
+  /**
+   * 输入变化时延迟触发搜索。
+   */
+  function onSearchInputChange() {
+    if (!state.root) return;
+    const query = els.searchInput.value.trim();
+    if (searchTimer) {
+      clearTimeout(searchTimer);
+      searchTimer = null;
+    }
+    if (!query) {
+      resetSearchState('');
+      renderTree();
+      return;
+    }
+    resetSearchState(query);
+    renderTree();
+    const seq = state.search.seq;
+    searchTimer = setTimeout(() => {
+      searchTimer = null;
+      if (seq !== state.search.seq) return;
+      void startSearch(query);
+    }, 280);
+  }
+
+  /**
+   * 清空搜索框与搜索结果，回到目录树。
+   */
+  function clearSearch() {
+    if (searchTimer) {
+      clearTimeout(searchTimer);
+      searchTimer = null;
+    }
+    els.searchInput.value = '';
+    resetSearchState('');
+    renderTree();
+  }
+
+  /**
+   * 点击搜索命中项：打开文件并在需要时定位到行。
+   * @param {string} relPath 相对路径
+   * @param {number | null} line 行号
+   */
+  async function openSearchHit(relPath, line) {
+    if (state.editor && state.editor.active && state.editor.dirty) {
+      warnEditorBlocking();
+      return;
+    }
+    state.selectedFile = relPath;
+    persistState(false);
+    await loadFile(relPath, line);
+  }
+
+  // ---------- 视图状态持久化 ----------
+
+  /**
+   * 保存当前视图状态到 Node（展开项、选中文件、隐藏文件开关）。
+   * @param {boolean} immediate 是否立即发送
+   */
+  function persistState(immediate) {
+    if (!state.root) return;
+    const payload = JSON.stringify({
+      expanded: [...state.expanded],
+      selectedFile: state.selectedFile,
+      showHidden: state.showHidden,
+    });
+    const send = () => {
+      fetch('/api/state', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: payload,
+        keepalive: true,
+      }).catch(() => undefined);
+    };
+    if (immediate) {
+      if (saveTimer) {
+        clearTimeout(saveTimer);
+        saveTimer = null;
+      }
+      send();
+      return;
+    }
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      saveTimer = null;
+      send();
+    }, 150);
+  }
+
+  // ---------- 主题 ----------
+
+  /**
+   * 跟随宿主主题与界面语言；宿主不可用时退回 prefers-color-scheme。
+   */
+  function applyHostTheme() {
+    const host = window.miniapp && window.miniapp.host;
+    const hostUi = host && host.ui;
+    if (hostUi && typeof hostUi.subscribe === 'function') {
+      try {
+        hostUi.subscribe(
+          (snapshot) => {
+            if (!snapshot) return;
+            if (snapshot.theme === 'light' || snapshot.theme === 'dark') {
+              document.documentElement.dataset.theme = snapshot.theme;
+            }
+            if (typeof snapshot.language === 'string' && snapshot.language) {
+              document.documentElement.lang = snapshot.language;
+            }
+          },
+          { onError: () => undefined },
+        );
+      } catch {
+        // 退回系统配色
+      }
+    }
+  }
+
+  // ---------- 本地操作权限开关 ----------
+
+  /**
+   * 从本地服务读取权限开关；读取失败时保持默认的只读模式（全部关闭）。
+   */
+  async function loadPreferences() {
+    try {
+      const prefs = await api('/api/preferences');
+      state.preferences = {
+        allowFileWrites: prefs && prefs.allowFileWrites === true,
+        allowScriptExecution: prefs && prefs.allowScriptExecution === true,
+        allowCustomRoot: prefs && prefs.allowCustomRoot === true,
+      };
+    } catch {
+      state.preferences = { allowFileWrites: false, allowScriptExecution: false, allowCustomRoot: false };
+    }
+    syncPreferencesUi();
+  }
+
+  /**
+   * 把当前权限开关同步到设置对话框中的复选框。
+   */
+  function syncPreferencesUi() {
+    if (els.prefWrites) els.prefWrites.checked = state.preferences.allowFileWrites;
+    if (els.prefScripts) els.prefScripts.checked = state.preferences.allowScriptExecution;
+    if (els.prefRoot) els.prefRoot.checked = state.preferences.allowCustomRoot;
+  }
+
+  /**
+   * 打开权限设置对话框。
+   */
+  function openSettingsModal() {
+    if (!els.settingsModal) return;
+    syncPreferencesUi();
+    if (els.settingsError) {
+      els.settingsError.hidden = true;
+      els.settingsError.textContent = '';
+    }
+    els.settingsModal.hidden = false;
+    if (els.settingsClose) els.settingsClose.focus();
+  }
+
+  /**
+   * 关闭权限设置对话框。
+   */
+  function closeSettingsModal() {
+    if (!els.settingsModal) return;
+    els.settingsModal.hidden = true;
+  }
+
+  /**
+   * 更新单个权限开关并持久化到本地服务；失败时回滚复选框并提示。
+   * @param {'allowFileWrites' | 'allowScriptExecution' | 'allowCustomRoot'} key 开关字段
+   * @param {boolean} value 新值
+   * @param {HTMLInputElement | null} input 触发变更的复选框
+   */
+  async function updatePreference(key, value, input) {
+    const previous = state.preferences[key];
+    state.preferences = { ...state.preferences, [key]: value };
+    if (els.settingsError) {
+      els.settingsError.hidden = true;
+      els.settingsError.textContent = '';
+    }
+    try {
+      const prefs = await api('/api/preferences', {
+        method: 'POST',
+        body: JSON.stringify({ [key]: value }),
+      });
+      state.preferences = {
+        allowFileWrites: prefs && prefs.allowFileWrites === true,
+        allowScriptExecution: prefs && prefs.allowScriptExecution === true,
+        allowCustomRoot: prefs && prefs.allowCustomRoot === true,
+      };
+    } catch (error) {
+      state.preferences = { ...state.preferences, [key]: previous };
+      if (input) input.checked = previous;
+      if (els.settingsError) {
+        els.settingsError.hidden = false;
+        els.settingsError.textContent = describeError(error);
+      }
+      return;
+    }
+    syncPreferencesUi();
+    renderViewer();
+  }
+
+  // ---------- 目录选择器 ----------
+
+  /**
+   * 设置目录选择器的错误提示。
+   * @param {string | null} message 错误文本；null 时隐藏
+   */
+  function setFolderError(message) {
+    if (!els.folderError) return;
+    if (!message) {
+      els.folderError.hidden = true;
+      els.folderError.textContent = '';
+      return;
+    }
+    els.folderError.hidden = false;
+    els.folderError.textContent = message;
+  }
+
+  /**
+   * 关闭目录选择器并取消尚未完成的目录读取。
+   */
+  function closeFolderModal() {
+    if (!els.folderModal) return;
+    state.folder.seq += 1;
+    els.folderModal.hidden = true;
+    setFolderError(null);
+  }
+
+  /**
+   * 渲染目录选择器中的子目录列表。
+   */
+  function renderFolderList() {
+    if (!els.folderList) return;
+    els.folderList.replaceChildren();
+    if (state.folder.dirs.length === 0) {
+      const empty = document.createElement('p');
+      empty.className = 'folder-list-empty';
+      empty.textContent = '此目录下没有可进入的子目录，可直接选择当前目录。';
+      els.folderList.appendChild(empty);
+      return;
+    }
+    for (const dir of state.folder.dirs) {
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'folder-item';
+      item.setAttribute('role', 'option');
+      item.title = dir.path;
+      const icon = document.createElement('span');
+      icon.className = 'folder-item-icon';
+      icon.textContent = '📁';
+      icon.setAttribute('aria-hidden', 'true');
+      const name = document.createElement('span');
+      name.textContent = dir.name;
+      item.append(icon, name);
+      item.addEventListener('click', () => {
+        void loadFolderDirectory(dir.path);
+      });
+      els.folderList.appendChild(item);
+    }
+    if (state.folder.truncated) {
+      const note = document.createElement('p');
+      note.className = 'folder-list-empty';
+      note.textContent = '子目录较多，仅显示前 500 个；可输入绝对路径直接前往。';
+      els.folderList.appendChild(note);
+    }
+  }
+
+  /**
+   * 读取并显示指定目录（空串表示从当前项目目录或用户主目录开始）。
+   * @param {string} targetPath 目录绝对路径
+   */
+  async function loadFolderDirectory(targetPath) {
+    const seq = state.folder.seq + 1;
+    state.folder.seq = seq;
+    setFolderError(null);
+    if (!els.folderList) return;
+    els.folderList.replaceChildren();
+    const loading = document.createElement('p');
+    loading.className = 'folder-list-empty';
+    loading.textContent = '正在读取目录…';
+    els.folderList.appendChild(loading);
+    if (els.folderUp) els.folderUp.disabled = true;
+    if (els.folderSelect) els.folderSelect.disabled = true;
+    try {
+      const query = targetPath ? `?path=${encodeURIComponent(targetPath)}` : '';
+      const data = await api(`/api/dirs${query}`);
+      if (state.folder.seq !== seq) return;
+      state.folder.path = typeof data.path === 'string' ? data.path : null;
+      state.folder.parent = typeof data.parent === 'string' ? data.parent : null;
+      state.folder.dirs = Array.isArray(data.dirs)
+        ? data.dirs.filter((item) => item && typeof item.path === 'string' && typeof item.name === 'string')
+        : [];
+      state.folder.truncated = !!data.truncated;
+      if (els.folderCurrent) {
+        els.folderCurrent.textContent = state.folder.path || '';
+        els.folderCurrent.title = state.folder.path || '';
+      }
+      if (els.folderPathInput && state.folder.path) els.folderPathInput.value = state.folder.path;
+      if (els.folderUp) els.folderUp.disabled = !state.folder.parent;
+      if (els.folderSelect) els.folderSelect.disabled = !state.folder.path;
+      renderFolderList();
+    } catch (error) {
+      if (state.folder.seq !== seq) return;
+      state.folder.path = null;
+      state.folder.parent = null;
+      state.folder.dirs = [];
+      if (els.folderList) {
+        els.folderList.replaceChildren();
+        const empty = document.createElement('p');
+        empty.className = 'folder-list-empty';
+        empty.textContent = '无法读取该目录';
+        els.folderList.appendChild(empty);
+      }
+      if (els.folderUp) els.folderUp.disabled = true;
+      if (els.folderSelect) els.folderSelect.disabled = true;
+      setFolderError(describeRootError(error));
+    }
+  }
+
+  /**
+   * 打开目录选择器：未开启「允许打开任意目录」时显示门禁提示。
+   */
+  async function openFolderPicker() {
+    if (!els.folderModal) return;
+    if (state.editor && state.editor.active && state.editor.dirty) {
+      warnEditorBlocking();
+      return;
+    }
+    setFolderError(null);
+    if (!state.preferences.allowCustomRoot) {
+      if (els.folderGate) els.folderGate.hidden = false;
+      if (els.folderBrowser) els.folderBrowser.hidden = true;
+      els.folderModal.hidden = false;
+      if (els.folderClose) els.folderClose.focus();
+      return;
+    }
+    if (els.folderGate) els.folderGate.hidden = true;
+    if (els.folderBrowser) els.folderBrowser.hidden = false;
+    els.folderModal.hidden = false;
+    if (els.folderClose) els.folderClose.focus();
+    await loadFolderDirectory(state.root || '');
+  }
+
+  /**
+   * 把目录选择器当前浏览的目录设为项目根目录并关闭弹窗。
+   */
+  async function selectFolderCurrent() {
+    const target = state.folder.path;
+    if (!target) return;
+    if (els.folderSelect) els.folderSelect.disabled = true;
+    setFolderError(null);
+    try {
+      const next = await api('/api/root', {
+        method: 'POST',
+        body: JSON.stringify({ path: target }),
+      });
+      state.rootNote = null;
+      closeFolderModal();
+      await applyRootState(next);
+    } catch (error) {
+      if (els.folderSelect) els.folderSelect.disabled = false;
+      setFolderError(describeRootError(error));
+    }
+  }
+
+  // ---------- 当前会话项目目录 ----------
+
+  /* 修改备注：2026-12-18 15:30，Mavis，
+     新增项目名称提取与头部标题渲染：当前项目目录名称替代固定应用名，随根目录切换同步更新 */
+  /**
+   * 提取项目目录名称（路径最后一段）。
+   * @param {string | null} root 项目根目录
+   * @returns {string} 项目名称；无目录或无法识别时回退为应用名
+   */
+  function projectDisplayName(root) {
+    if (!root || typeof root !== 'string') return 'MiniMax-ide-tree';
+    const trimmed = root.replace(/[\\/]+$/, '');
+    if (!trimmed) return 'MiniMax-ide-tree';
+    const parts = trimmed.split(/[\\/]/);
+    const name = parts[parts.length - 1];
+    if (!name || name === '.' || name === '..') return 'MiniMax-ide-tree';
+    return name;
+  }
+
+  /**
+   * 把页面头部标题更新为当前项目目录名称。
+   * @param {string | null} root 当前项目根目录
+   */
+  function renderProjectTitle(root) {
+    if (!els.appTitle) return;
+    const name = projectDisplayName(root);
+    els.appTitle.textContent = name;
+    els.appTitle.title = root ? `${name}\n${root}` : '';
+    document.title = root ? `${name} - MiniMax-ide-tree` : 'MiniMax-ide-tree';
+  }
+
+  /**
+   * 比较两个路径去掉末尾分隔符后是否相同（用于判断会话项目是否变化）。
+   * @param {string | null} a 路径一
+   * @param {string | null} b 路径二
+   * @returns {boolean} 是否视为同一路径
+   */
+  function sameRootPath(a, b) {
+    if (!a || !b) return false;
+    const norm = (value) => String(value).replace(/[\\/]+$/, '');
+    return norm(a) === norm(b);
+  }
+
+  /**
+   * 尝试从宿主读取当前会话的项目目录。
+   * @returns {Promise<{ workspaceDir?: string, sessionId?: string | null, note?: string }>} 结果
+   */
+  async function tryCurrentSession() {
+    const sessionApi = window.miniapp && window.miniapp.session;
+    if (!sessionApi || typeof sessionApi.get !== 'function') {
+      return { note: '当前环境无法读取会话信息，需在顶部「权限设置」中开启「允许打开任意目录」后手动输入路径。' };
+    }
+    try {
+      const session = await sessionApi.get();
+      if (session && typeof session.workspaceDir === 'string' && session.workspaceDir && !session.isDefaultWorkspace) {
+        return {
+          workspaceDir: session.workspaceDir,
+          sessionId: typeof session.sessionId === 'string' && session.sessionId ? session.sessionId : null,
+        };
+      }
+      return { note: '当前会话没有关联项目目录。请先打开一个带项目的会话，或在顶部「权限设置」中开启「允许打开任意目录」后输入目录路径。' };
+    } catch (error) {
+      const code = error && error.code;
+      if (code === 'PERMISSION_DENIED') {
+        return { note: '未授权读取会话信息。可在插件详情中开启「读取会话」权限，或在顶部「权限设置」中开启「允许打开任意目录」后手动输入目录路径。' };
+      }
+      if (code === 'APPROVAL_REQUIRED') {
+        return { note: '未能确认会话读取权限。请重试，或在顶部「权限设置」中开启「允许打开任意目录」后手动输入目录路径。' };
+      }
+      if (code === 'NOT_PERMITTED') {
+        return { note: '当前未声明会话读取权限。可在顶部「权限设置」中开启「允许打开任意目录」后手动输入目录路径。' };
+      }
+      return { note: '读取当前会话项目目录失败。可在顶部「权限设置」中开启「允许打开任意目录」后手动输入目录路径。' };
+    }
+  }
+
+  /**
+   * 重试从当前会话解析项目目录。
+   */
+  async function retrySessionRoot() {
+    const session = await tryCurrentSession();
+    if (session.workspaceDir) {
+      try {
+        const next = await api('/api/root', {
+          method: 'POST',
+          body: JSON.stringify({ path: session.workspaceDir, sessionId: session.sessionId || null }),
+        });
+        state.rootNote = null;
+        await applyRootState(next);
+        return;
+      } catch (error) {
+        state.rootNote = `无法打开当前会话的项目目录：${describeRootError(error)}`;
+      }
+    } else if (session.note) {
+      state.rootNote = session.note;
+    }
+    renderViewer();
+  }
+
+  // ---------- 根目录状态切换 ----------
+
+  /**
+   * 应用新的根目录状态并开始加载目录树。
+   * @param {object} rootState 服务端返回的状态对象
+   */
+  async function applyRootState(rootState) {
+    state.root = rootState.root || null;
+    state.expanded = new Set(Array.isArray(rootState.expanded) ? rootState.expanded : []);
+    state.selectedFile = typeof rootState.selectedFile === 'string' ? rootState.selectedFile : null;
+    state.showHidden = !!rootState.showHidden;
+    state.tree.clear();
+    state.dirErrors.clear();
+    state.dirLoading.clear();
+    state.dirTruncated.clear();
+    state.file = null;
+    state.selection = null;
+    state.sidebarTab = 'files';
+    state.viewMode = 'file';
+    state.htmlPreviewPath = null;
+    state.diff = { status: 'idle', path: null, staged: false, untracked: false, data: null, error: null, seq: 0 };
+    state.compare = null;
+    state.editor = null;
+    state.editorUi = null;
+    state.git = {
+      status: 'idle',
+      available: null,
+      reason: null,
+      branch: '',
+      files: [],
+      truncated: false,
+      error: null,
+      seq: state.git.seq + 1,
+      selected: null,
+    };
+    if (searchTimer) {
+      clearTimeout(searchTimer);
+      searchTimer = null;
+    }
+    els.searchInput.value = '';
+    els.searchInput.disabled = !state.root;
+    resetSearchState('');
+
+    els.chkHidden.checked = state.showHidden;
+    els.rootPath.textContent = state.root || '未选择项目目录';
+    els.rootPath.title = state.root || '';
+    /* 修改备注：2026-12-18 15:30，Mavis，根目录变化时同步把头部标题更新为当前项目目录名称 */
+    renderProjectTitle(state.root);
+    els.btnRefresh.disabled = !state.root;
+
+    renderSidebarTabs();
+    renderTree();
+    renderViewer();
+    updateAiContextLabel();
+    if (state.root) {
+      await refreshTree();
+      void loadGitStatus();
+      await loadAiState();
+    }
+  }
+
+  // ---------- 目录树 ----------
+
+  /**
+   * 加载某个目录的直接子项（'' 表示项目根）。
+   * @param {string} dirPath 相对目录路径
+   */
+  async function loadDir(dirPath) {
+    state.dirErrors.delete(dirPath);
+    state.dirLoading.add(dirPath);
+    if (dirPath !== '') renderTree();
+    try {
+      const data = await api(`/api/tree?dir=${encodeURIComponent(dirPath)}`);
+      state.tree.set(dirPath, Array.isArray(data.entries) ? data.entries : []);
+      if (data.truncated) state.dirTruncated.add(dirPath);
+      else state.dirTruncated.delete(dirPath);
+    } catch (error) {
+      state.dirErrors.set(dirPath, describeError(error));
+    } finally {
+      state.dirLoading.delete(dirPath);
+      renderTree();
+    }
+  }
+
+  /**
+   * 重新加载根目录与已展开目录，并恢复选中文件。
+   * @param {{ keepView?: boolean }} [options] keepView 为 true 时保留当前 diff/compare 视图或编辑中的内容
+   */
+  async function refreshTree(options) {
+    const keepView = !!(options && options.keepView);
+    state.tree.clear();
+    state.dirErrors.clear();
+    state.dirLoading.clear();
+    state.dirTruncated.clear();
+    renderTree();
+    await loadDir('');
+    const expanded = [...state.expanded].sort((a, b) => depthOf(a) - depthOf(b));
+    for (const dirPath of expanded) {
+      if (state.tree.has(dirPath) || state.dirErrors.has(dirPath)) continue;
+      const parent = dirPath.includes('/') ? dirPath.slice(0, dirPath.lastIndexOf('/')) : '';
+      if (!state.tree.has(parent)) continue;
+      await loadDir(dirPath);
+    }
+    if (!keepView) {
+      if (state.selectedFile) await loadFile(state.selectedFile);
+      else {
+        state.file = null;
+        renderViewer();
+      }
+    } else {
+      if (state.viewMode === 'diff' && state.diff && state.diff.path) {
+        void reloadGitDiff();
+      } else if (state.viewMode === 'compare' && state.compare) {
+        renderViewer();
+      } else if (state.viewMode === 'file' && state.selectedFile) {
+        if (!(state.editor && state.editor.active && state.editor.dirty)) {
+          await loadFile(state.selectedFile);
+        }
+      } else if (!state.file) {
+        renderViewer();
+      }
+      void loadGitStatus();
+    }
+    if (state.search.query) await startSearch(state.search.query);
+  }
+
+  /**
+   * 收集当前可见的树行（按展开状态展开）。
+   * @param {string} dirPath 当前目录
+   * @param {number} depth 深度
+   * @param {object[]} out 输出数组
+   */
+  function collectRows(dirPath, depth, out) {
+    const entries = state.tree.get(dirPath) || [];
+    for (const ent of entries) {
+      if (out.length >= MAX_VISIBLE_ROWS) return;
+      if (!state.showHidden && ent.name.startsWith('.')) continue;
+      out.push({ kind: 'entry', ent, depth });
+      if (ent.type === 'dir' && state.expanded.has(ent.path)) {
+        if (state.dirErrors.has(ent.path)) {
+          out.push({ kind: 'error', message: state.dirErrors.get(ent.path), retry: ent.path, depth: depth + 1 });
+        } else if (state.tree.has(ent.path)) {
+          if (state.dirTruncated.has(ent.path)) {
+            out.push({ kind: 'note', text: '目录条目过多，仅显示前若干项。', depth: depth + 1 });
+          }
+          collectRows(ent.path, depth + 1, out);
+        } else {
+          out.push({ kind: 'loading', text: '正在读取…', depth: depth + 1 });
+        }
+      }
+    }
+  }
+
+  /**
+   * 构建一个目录/文件行元素。
+   * @param {object} ent 条目
+   * @param {number} depth 深度
+   * @returns {HTMLButtonElement} 行按钮
+   */
+  function buildEntryRow(ent, depth) {
+    const isDir = ent.type === 'dir';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'tree-row';
+    btn.dataset.path = ent.path;
+    btn.setAttribute('role', 'treeitem');
+    btn.setAttribute('aria-level', String(depth + 1));
+    btn.style.setProperty('--depth', String(depth));
+    if (isDir) {
+      const isOpen = state.expanded.has(ent.path);
+      btn.setAttribute('aria-expanded', String(isOpen));
+      if (isOpen) btn.classList.add('is-expanded');
+    }
+    if (state.selectedFile === ent.path) btn.setAttribute('aria-current', 'true');
+
+    const chevron = document.createElement('span');
+    chevron.className = 'tree-chevron';
+    if (isDir) chevron.innerHTML = ICONS.chevron;
+    btn.appendChild(chevron);
+
+    let iconKind = 'file';
+    if (ent.type === 'dir') iconKind = 'folder';
+    else if (ent.type === 'link') iconKind = 'link';
+    btn.appendChild(iconEl(iconKind, 'tree-icon'));
+
+    const name = document.createElement('span');
+    name.className = 'tree-name';
+    name.textContent = ent.name;
+    btn.appendChild(name);
+
+    if (ent.type === 'link') btn.title = '符号链接（暂不支持展开/预览）';
+    btn.addEventListener('click', () => {
+      void onEntryActivate(ent);
+    });
+    return btn;
+  }
+
+  /**
+   * 构建一条占位行（加载中 / 错误 / 提示）。
+   * @param {object} row 行描述
+   * @returns {HTMLDivElement} 行元素
+   */
+  function buildAuxRow(row) {
+    const div = document.createElement('div');
+    div.style.setProperty('--depth', String(row.depth || 0));
+    if (row.kind === 'loading') {
+      div.className = 'tree-loading';
+      div.setAttribute('role', 'status');
+      const spinner = document.createElement('span');
+      spinner.className = 'spinner';
+      spinner.setAttribute('aria-hidden', 'true');
+      div.appendChild(spinner);
+      const text = document.createElement('span');
+      text.textContent = row.text || '正在读取…';
+      div.appendChild(text);
+      return div;
+    }
+    if (row.kind === 'error') {
+      div.className = 'tree-error';
+      div.setAttribute('role', 'alert');
+      const text = document.createElement('span');
+      text.textContent = `加载失败：${row.message}`;
+      div.appendChild(text);
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'btn';
+      retry.textContent = '重试';
+      retry.addEventListener('click', () => {
+        if (typeof row.onRetry === 'function') row.onRetry();
+        else void loadDir(row.retry);
+      });
+      div.appendChild(retry);
+      return div;
+    }
+    div.className = 'tree-note';
+    div.textContent = row.text || '';
+    return div;
+  }
+
+  // ---------- 侧栏标签与 Git 改动 ----------
+
+  const GIT_REASON_TEXT = {
+    not_a_repo: '当前目录不在 Git 仓库中，或尚未初始化仓库。',
+    git_unavailable: '未检测到 git 命令，无法显示 Git 改动。',
+    too_large: 'Git 输出内容过大，无法显示。',
+    timeout: 'Git 命令执行超时。',
+    git_failed: '读取 Git 状态失败。',
+  };
+
+  const GIT_STATUS_LABELS = {
+    modified: '修改',
+    added: '新增',
+    deleted: '删除',
+    renamed: '重命名',
+    untracked: '未跟踪',
+    conflict: '冲突',
+  };
+
+  const GIT_STATUS_BADGES = {
+    modified: 'M',
+    added: 'A',
+    deleted: 'D',
+    renamed: 'R',
+    untracked: 'U',
+    conflict: 'C',
+  };
+
+  /**
+   * 刷新侧栏标签、搜索框显隐与 Git 改动数量徽标。
+   */
+  function renderSidebarTabs() {
+    const gitActive = !!state.root && state.sidebarTab === 'git';
+    const filesActive = !gitActive;
+    if (els.tabFiles) {
+      els.tabFiles.classList.toggle('is-active', filesActive);
+      els.tabFiles.setAttribute('aria-selected', String(filesActive));
+      els.tabFiles.disabled = !state.root;
+    }
+    if (els.tabGit) {
+      els.tabGit.classList.toggle('is-active', gitActive);
+      els.tabGit.setAttribute('aria-selected', String(gitActive));
+      els.tabGit.disabled = !state.root;
+    }
+    if (els.sidebarSearch) els.sidebarSearch.hidden = gitActive;
+    if (els.gitBadge) {
+      const git = state.git;
+      if (state.root && git.available === true && git.files.length > 0) {
+        els.gitBadge.hidden = false;
+        els.gitBadge.textContent = git.truncated ? `${git.files.length}+` : String(git.files.length);
+      } else {
+        els.gitBadge.hidden = true;
+        els.gitBadge.textContent = '';
+      }
+    }
+  }
+
+  /**
+   * 切换侧栏标签（文件 / Git 改动）。
+   * @param {'files' | 'git'} tab 标签
+   */
+  function switchSidebarTab(tab) {
+    if (tab === 'git' && !state.root) return;
+    if (state.sidebarTab === tab) return;
+    state.sidebarTab = tab;
+    renderTree();
+    if (tab === 'git' && state.git.status !== 'loading') {
+      void loadGitStatus();
+    }
+  }
+
+  /**
+   * 读取当前项目的 Git 改动状态（只读）。
+   */
+  async function loadGitStatus() {
+    if (!state.root) return;
+    const seq = state.git.seq + 1;
+    state.git.seq = seq;
+    if (state.git.status !== 'ready') state.git.status = 'loading';
+    renderSidebarTabs();
+    if (state.sidebarTab === 'git') renderTree();
+    try {
+      const data = await api('/api/git/status');
+      if (seq !== state.git.seq) return;
+      const available = data.available !== false;
+      state.git = {
+        ...state.git,
+        status: 'ready',
+        available,
+        reason: available ? null : data.reason || 'not_a_repo',
+        branch: available ? data.branch || '' : '',
+        files: available && Array.isArray(data.files) ? data.files : [],
+        truncated: !!data.truncated,
+        error: null,
+      };
+    } catch (error) {
+      if (seq !== state.git.seq) return;
+      state.git = { ...state.git, status: 'error', error: describeError(error), files: [], available: null };
+    }
+    renderSidebarTabs();
+    if (state.sidebarTab === 'git') renderTree();
+  }
+
+  /**
+   * 构建一条 Git 改动行。
+   * @param {object} entry Git 状态条目
+   * @returns {HTMLButtonElement} 行按钮
+   */
+  function buildGitRow(entry) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'git-row';
+    btn.dataset.path = entry.path;
+    if (state.git.selected === entry.path && state.viewMode === 'diff') btn.classList.add('is-active');
+
+    const badge = document.createElement('span');
+    badge.className = `git-badge is-${entry.status}`;
+    badge.textContent = GIT_STATUS_BADGES[entry.status] || 'M';
+    badge.setAttribute('aria-hidden', 'true');
+    btn.appendChild(badge);
+
+    const body = document.createElement('span');
+    body.className = 'git-row-body';
+    const pathEl = document.createElement('span');
+    pathEl.className = 'git-path';
+    pathEl.textContent = entry.path;
+    pathEl.title = entry.path;
+    body.appendChild(pathEl);
+    const metaParts = [GIT_STATUS_LABELS[entry.status] || '修改'];
+    if (entry.untracked) metaParts.push('未暂存');
+    else {
+      if (entry.staged) metaParts.push('已暂存');
+      if (entry.unstaged) metaParts.push('未暂存');
+    }
+    if (entry.origPath) metaParts.push(`← ${entry.origPath}`);
+    const meta = document.createElement('span');
+    meta.className = 'git-meta';
+    meta.textContent = metaParts.join(' · ');
+    body.appendChild(meta);
+    btn.appendChild(body);
+
+    btn.addEventListener('click', () => {
+      if (state.editor && state.editor.active && state.editor.dirty) {
+        warnEditorBlocking();
+        return;
+      }
+      void openGitDiff(entry);
+    });
+    return btn;
+  }
+
+  /**
+   * 渲染侧栏 Git 改动列表（空状态、非仓库与错误降级）。
+   */
+  function renderGitList() {
+    els.tree.setAttribute('role', 'list');
+    els.tree.setAttribute('aria-label', 'Git 改动');
+    const git = state.git;
+    const fragment = document.createDocumentFragment();
+
+    if (git.status === 'idle' || git.status === 'loading') {
+      fragment.appendChild(buildAuxRow({ kind: 'loading', text: '正在读取 Git 改动…', depth: 0 }));
+      els.tree.replaceChildren(fragment);
+      els.treeCount.textContent = '';
+      return;
+    }
+
+    if (git.status === 'error') {
+      fragment.appendChild(
+        buildAuxRow({
+          kind: 'error',
+          message: git.error || '读取失败',
+          depth: 0,
+          onRetry: () => {
+            void loadGitStatus();
+          },
+        }),
+      );
+      els.tree.replaceChildren(fragment);
+      els.treeCount.textContent = '';
+      return;
+    }
+
+    if (git.available === false) {
+      const reason = GIT_REASON_TEXT[git.reason] || '当前目录无法读取 Git 改动。';
+      fragment.appendChild(buildAuxRow({ kind: 'note', text: reason, depth: 0 }));
+      els.tree.replaceChildren(fragment);
+      els.treeCount.textContent = '';
+      return;
+    }
+
+    if (git.files.length === 0) {
+      const branchText = git.branch ? `当前分支：${git.branch}` : '';
+      fragment.appendChild(
+        buildAuxRow({ kind: 'note', text: branchText ? `${branchText}，工作区干净。` : '工作区干净，没有未提交的改动。', depth: 0 }),
+      );
+      els.tree.replaceChildren(fragment);
+      els.treeCount.textContent = '';
+      return;
+    }
+
+    fragment.appendChild(
+      buildAuxRow({
+        kind: 'note',
+        text: `分支：${git.branch || '（未知）'}${git.truncated ? ' · 仅显示前 1000 项' : ''}`,
+        depth: 0,
+      }),
+    );
+    for (const entry of git.files) fragment.appendChild(buildGitRow(entry));
+    els.tree.replaceChildren(fragment);
+    els.treeCount.textContent = git.truncated ? `${git.files.length}+ 项` : `${git.files.length} 项`;
+  }
+
+  /**
+   * 渲染整个目录树（或搜索结果、Git 改动列表）。
+   */
+  function renderTree() {
+    renderSidebarTabs();
+    if (!state.root) {
+      els.tree.setAttribute('role', 'tree');
+      els.tree.setAttribute('aria-label', '项目结构');
+      els.tree.replaceChildren();
+      els.treeCount.textContent = '';
+      return;
+    }
+    if (state.sidebarTab === 'git') {
+      renderGitList();
+      return;
+    }
+    if (state.search.query) {
+      renderSearchResults();
+      return;
+    }
+    els.tree.setAttribute('role', 'tree');
+    els.tree.setAttribute('aria-label', '项目结构');
+    const rows = [];
+    if (!state.tree.has('') && !state.dirErrors.has('')) {
+      rows.push({ kind: 'loading', text: '正在读取目录…', depth: 0 });
+    } else if (state.dirErrors.has('')) {
+      rows.push({ kind: 'error', message: state.dirErrors.get(''), retry: '', depth: 0 });
+    } else {
+      collectRows('', 0, rows);
+      if (rows.length === 0) {
+        rows.push({ kind: 'note', text: '目录为空。', depth: 0 });
+      }
+    }
+
+    const fragment = document.createDocumentFragment();
+    let entryCount = 0;
+    for (const row of rows) {
+      if (row.kind === 'entry') {
+        fragment.appendChild(buildEntryRow(row.ent, row.depth));
+        entryCount += 1;
+      } else {
+        fragment.appendChild(buildAuxRow(row));
+      }
+    }
+    els.tree.replaceChildren(fragment);
+    els.treeCount.textContent = entryCount > 0 ? `${entryCount} 项` : '';
+  }
+
+  /**
+   * 点击树节点：目录展开/折叠，文件读取内容。
+   * @param {object} ent 条目
+   */
+  async function onEntryActivate(ent) {
+    if (ent.type === 'dir') {
+      if (state.expanded.has(ent.path)) {
+        state.expanded.delete(ent.path);
+        persistState(false);
+        renderTree();
+        return;
+      }
+      state.expanded.add(ent.path);
+      persistState(false);
+      renderTree();
+      if (!state.tree.has(ent.path) && !state.dirLoading.has(ent.path)) {
+        await loadDir(ent.path);
+      }
+      return;
+    }
+    if (state.editor && state.editor.active && state.editor.dirty) {
+      warnEditorBlocking();
+      return;
+    }
+    state.selectedFile = ent.path;
+    persistState(false);
+    renderTree();
+    await loadFile(ent.path);
+  }
+
+  // ---------- 文件内容 ----------
+
+  /**
+   * 读取并展示一个文件。
+   * @param {string} relPath 相对文件路径
+   * @param {number | null} [targetLine] 需要定位的行号
+   */
+  async function loadFile(relPath, targetLine) {
+    if (state.editor && state.editor.active && state.editor.dirty) {
+      warnEditorBlocking();
+      return;
+    }
+    state.editor = null;
+    state.editorUi = null;
+    state.selection = null;
+    state.viewMode = 'file';
+    state.htmlPreviewPath = null;
+    state.compare = null;
+    state.diff = {
+      status: 'idle',
+      path: null,
+      staged: false,
+      untracked: false,
+      data: null,
+      error: null,
+      seq: state.diff.seq + 1,
+    };
+    state.file = { status: 'loading', path: relPath, targetLine: null };
+    renderViewer();
+    updateAiContextLabel();
+    try {
+      const data = await api(`/api/file?path=${encodeURIComponent(relPath)}`);
+      if (state.selectedFile !== relPath) return;
+      const line = Number.isInteger(targetLine) && targetLine > 0 ? targetLine : null;
+      state.file = { status: 'ready', path: relPath, data, targetLine: line };
+    } catch (error) {
+      if (state.selectedFile !== relPath) return;
+      state.file = { status: 'error', path: relPath, message: describeError(error), targetLine: null };
+    }
+    renderViewer();
+    updateAiContextLabel();
+  }
+
+  /**
+   * 构建一个“状态视图”（空/加载/错误），保持页面结构。
+   * @param {object} options 选项
+   * @returns {HTMLDivElement} 元素
+   */
+  function buildStateView(options) {
+    const wrap = document.createElement('div');
+    wrap.className = `viewer-state${options.isError ? ' is-error' : ''}`;
+    if (options.spinner) {
+      const spinner = document.createElement('span');
+      spinner.className = 'spinner';
+      spinner.setAttribute('aria-hidden', 'true');
+      wrap.appendChild(spinner);
+    } else if (options.icon) {
+      wrap.appendChild(iconEl(options.icon, 'state-icon'));
+    }
+    const heading = document.createElement('h2');
+    heading.textContent = options.title || '';
+    wrap.appendChild(heading);
+    if (options.text) {
+      const p = document.createElement('p');
+      p.textContent = options.text;
+      wrap.appendChild(p);
+    }
+    if (options.actionLabel) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn';
+      btn.textContent = options.actionLabel;
+      btn.addEventListener('click', () => {
+        if (options.onAction) options.onAction();
+      });
+      wrap.appendChild(btn);
+    }
+    return wrap;
+  }
+
+  /**
+   * 渲染“未连接项目目录”的设置视图。
+   * @returns {HTMLDivElement} 元素
+   */
+  function buildRootSetup() {
+    const scroller = document.createElement('div');
+    scroller.className = 'viewer-scroll';
+    const section = document.createElement('section');
+    section.className = 'setup';
+
+    const heading = document.createElement('h2');
+    heading.textContent = '连接到项目目录';
+    section.appendChild(heading);
+
+    const desc = document.createElement('p');
+    desc.className = 'setup-desc';
+    desc.textContent = state.rootNote || '在带项目的会话中打开本应用会自动读取项目目录；也可以直接输入项目目录的绝对路径。';
+    section.appendChild(desc);
+    if (!state.preferences.allowCustomRoot) {
+      const hint = document.createElement('p');
+      hint.className = 'setup-desc';
+      hint.textContent = '提示：手动打开会话项目目录以外的路径默认关闭，请先在顶部「权限设置」中开启「允许打开任意目录」。';
+      section.appendChild(hint);
+    }
+
+    const form = document.createElement('form');
+    form.className = 'setup-form';
+    const label = document.createElement('label');
+    label.htmlFor = 'root-input';
+    label.textContent = '项目目录（绝对路径）';
+    const input = document.createElement('input');
+    input.id = 'root-input';
+    input.type = 'text';
+    input.placeholder = '/path/to/project';
+    input.autocomplete = 'off';
+    input.spellcheck = false;
+    const error = document.createElement('p');
+    error.className = 'field-error';
+    error.id = 'root-error';
+    error.setAttribute('role', 'alert');
+    error.hidden = true;
+    form.appendChild(label);
+    form.appendChild(input);
+    form.appendChild(error);
+    section.appendChild(form);
+
+    const submit = document.createElement('button');
+    submit.type = 'submit';
+    submit.className = 'btn btn-primary';
+    submit.textContent = '打开目录';
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.className = 'btn';
+    retry.textContent = '重试读取当前会话项目';
+    retry.addEventListener('click', () => {
+      void retrySessionRoot();
+    });
+    const buttonRow = document.createElement('div');
+    buttonRow.className = 'setup-actions';
+    buttonRow.appendChild(submit);
+    buttonRow.appendChild(retry);
+    section.appendChild(buttonRow);
+
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      void (async () => {
+        const raw = input.value.trim();
+        if (!raw) {
+          error.hidden = false;
+          error.textContent = '请输入项目目录的绝对路径。';
+          input.focus();
+          return;
+        }
+        try {
+          const next = await api('/api/root', {
+            method: 'POST',
+            body: JSON.stringify({ path: raw }),
+          });
+          state.rootNote = null;
+          await applyRootState(next);
+        } catch (err) {
+          error.hidden = false;
+          error.textContent = describeRootError(err);
+        }
+      })();
+    });
+
+    scroller.appendChild(section);
+    return scroller;
+  }
+
+  /**
+   * 创建文件工具条上的 AI 预设按钮组。
+   * @param {HTMLElement} container 工具条
+   * @param {{ action: string, label: string }[]} presets 预设列表
+   * @param {string} labelText 分组标签
+   * @param {(spec: { action: string, label: string }) => string} [titleFor] 按钮提示文本生成器
+   */
+  function appendAiPresetButtons(container, presets, labelText, titleFor) {
+    const label = document.createElement('span');
+    label.className = 'file-tools-label';
+    label.textContent = labelText;
+    container.appendChild(label);
+    for (const spec of presets) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn';
+      btn.textContent = spec.label;
+      btn.title = titleFor ? titleFor(spec) : `让 AI ${spec.label}`;
+      btn.addEventListener('mousedown', (event) => event.preventDefault());
+      btn.addEventListener('click', () => runAiPreset(spec.action));
+      container.appendChild(btn);
+    }
+  }
+
+  /**
+   * 在工具条右侧追加「AI 面板」按钮与弹性占位。
+   * @param {HTMLElement} container 工具条
+   * @param {boolean} [withSpacer] 是否在按钮前添加弹性占位
+   */
+  function appendAiPanelButton(container, withSpacer = true) {
+    if (withSpacer) {
+      const spacer = document.createElement('span');
+      spacer.className = 'file-tools-spacer';
+      container.appendChild(spacer);
+    }
+    const panelBtn = document.createElement('button');
+    panelBtn.type = 'button';
+    panelBtn.className = 'btn';
+    panelBtn.textContent = 'AI 面板';
+    panelBtn.setAttribute('aria-expanded', String(!!state.ai.open));
+    panelBtn.addEventListener('click', () => {
+      toggleAiPanel();
+      panelBtn.setAttribute('aria-expanded', String(!!state.ai.open));
+    });
+    container.appendChild(panelBtn);
+  }
+
+  /**
+   * 将 Node 平台标识翻译成展示名称。
+   * @param {string} platform 平台标识
+   * @returns {string} 展示名称
+   */
+  function platformLabel(platform) {
+    if (platform === 'win32') return 'Windows';
+    if (platform === 'darwin') return 'macOS';
+    if (platform === 'linux') return 'Linux';
+    return platform || '当前系统';
+  }
+
+  /**
+   * 把运行 BAT 的错误翻译成用户可读文本。
+   * @param {object} error 错误对象
+   * @returns {string} 提示文本
+   */
+  function describeBatRunError(error) {
+    const code = error && error.code;
+    switch (code) {
+      case 'unsupported_platform':
+        return '仅支持在 Windows 上运行 BAT 文件。';
+      case 'not_bat':
+        return '只有 .bat 文件可以运行。';
+      case 'invalid_path':
+        return '文件路径无效。';
+      case 'outside_root':
+        return '文件不在当前项目目录内，无法运行。';
+      case 'not_found':
+        return '文件不存在，可能已被移动或删除。';
+      case 'forbidden':
+        return '没有运行该文件的权限。';
+      case 'not_file':
+        return '只能运行 .bat 文件。';
+      case 'unsupported_path':
+        return '文件路径包含 cmd 不支持的字符，无法运行。';
+      case 'spawn_failed':
+        return '无法启动 Windows cmd。';
+      case 'network':
+        return '无法连接到本地服务，请重试。';
+      case 'no_root':
+        return '尚未选择项目目录。';
+      case 'script_execution_disabled':
+        return '已禁用脚本执行：请在顶部「权限设置」中开启「允许运行本地脚本」。';
+      case 'forbidden_origin':
+        return '请求来源校验未通过，无法运行。';
+      default:
+        return '运行失败，请稍后重试。';
+    }
+  }
+
+  /**
+   * 调用本地接口在 Windows cmd 中启动运行当前 BAT 文件。
+   * @param {string} path 相对路径
+   * @param {HTMLButtonElement} button 运行按钮
+   * @param {HTMLElement} status 状态文本元素
+   */
+  async function runBatFile(path, button, status) {
+    button.disabled = true;
+    status.className = 'run-script-status';
+    status.textContent = '正在启动 cmd…';
+    try {
+      const result = await api('/api/run-bat', {
+        method: 'POST',
+        body: JSON.stringify({ path }),
+      });
+      if (!result || !result.started) {
+        const error = new Error('run_failed');
+        error.code = (result && result.error) || 'run_failed';
+        throw error;
+      }
+      status.className = 'run-script-status is-success';
+      status.textContent = '已在新 cmd 窗口启动运行';
+    } catch (error) {
+      status.className = 'run-script-status is-error';
+      status.textContent = describeBatRunError(error);
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  /**
+   * 为 .bat 文件追加「运行BAT」按钮（非 .bat 文件不显示）。
+   * @param {HTMLElement} tools 工具条
+   * @param {object} data 文件响应
+   * @param {boolean} editing 是否处于编辑模式
+   */
+  function appendRunBatButton(tools, data, editing) {
+    const runBat = data && data.runBat && typeof data.runBat === 'object' ? data.runBat : null;
+    if (!runBat) return;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn';
+    btn.textContent = '运行BAT';
+    if (editing) {
+      btn.disabled = true;
+      btn.title = '请先保存并退出编辑后再运行 BAT 文件';
+      tools.appendChild(btn);
+      return;
+    }
+    if (!state.preferences.allowScriptExecution) {
+      btn.disabled = true;
+      btn.title = '脚本执行已禁用：请在顶部「权限设置」中开启「允许运行本地脚本」';
+      tools.appendChild(btn);
+      return;
+    }
+    if (!runBat.supported) {
+      btn.disabled = true;
+      btn.title = `仅支持在 Windows 上运行（当前系统：${platformLabel(runBat.platform)}）`;
+      tools.appendChild(btn);
+      return;
+    }
+    btn.title = '在 Windows cmd 窗口中运行此 BAT 文件（工作目录为文件所在目录）';
+    const status = document.createElement('span');
+    status.className = 'run-script-status';
+    status.setAttribute('role', 'status');
+    btn.addEventListener('click', () => {
+      if (btn.disabled) return;
+      void runBatFile(data.path, btn, status);
+    });
+    tools.appendChild(btn);
+    tools.appendChild(status);
+  }
+
+  /**
+   * 把运行 Shell 脚本的错误翻译成用户可读文本。
+   * @param {object} error 错误对象
+   * @returns {string} 提示文本
+   */
+  function describeShellRunError(error) {
+    const code = error && error.code;
+    switch (code) {
+      case 'unsupported_platform':
+        return '仅支持在 macOS / Linux 上运行 Shell 脚本。';
+      case 'not_shell':
+        return '只有 shell 脚本（.sh / .bash / .zsh）可以运行。';
+      case 'invalid_path':
+        return '文件路径无效。';
+      case 'outside_root':
+        return '文件不在当前项目目录内，无法运行。';
+      case 'not_found':
+        return '文件不存在，可能已被移动或删除。';
+      case 'forbidden':
+        return '没有运行该文件的权限。';
+      case 'not_file':
+        return '只能运行 shell 脚本文件。';
+      case 'unsupported_path':
+        return '文件路径包含不支持的字符，无法运行。';
+      case 'no_terminal':
+        return '未找到可用的终端程序，请在图形桌面环境中重试。';
+      case 'spawn_failed':
+        return '无法启动终端窗口。';
+      case 'network':
+        return '无法连接到本地服务，请重试。';
+      case 'no_root':
+        return '尚未选择项目目录。';
+      case 'script_execution_disabled':
+        return '已禁用脚本执行：请在顶部「权限设置」中开启「允许运行本地脚本」。';
+      case 'forbidden_origin':
+        return '请求来源校验未通过，无法运行。';
+      default:
+        return '运行失败，请稍后重试。';
+    }
+  }
+
+  /**
+   * 调用本地接口在系统终端中启动运行当前 shell 脚本。
+   * @param {string} path 相对路径
+   * @param {HTMLButtonElement} button 运行按钮
+   * @param {HTMLElement} status 状态文本元素
+   */
+  async function runShellFile(path, button, status) {
+    button.disabled = true;
+    status.className = 'run-script-status';
+    status.textContent = '正在打开终端…';
+    try {
+      const result = await api('/api/run-shell', {
+        method: 'POST',
+        body: JSON.stringify({ path }),
+      });
+      if (!result || !result.started) {
+        const error = new Error('run_failed');
+        error.code = (result && result.error) || 'run_failed';
+        throw error;
+      }
+      status.className = 'run-script-status is-success';
+      status.textContent = '已在新终端窗口启动运行';
+    } catch (error) {
+      status.className = 'run-script-status is-error';
+      status.textContent = describeShellRunError(error);
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  /**
+   * 为 shell 脚本文件追加「运行Shell脚本」按钮（非 shell 文件不显示）。
+   * @param {HTMLElement} tools 工具条
+   * @param {object} data 文件响应
+   * @param {boolean} editing 是否处于编辑模式
+   */
+  function appendRunShellButton(tools, data, editing) {
+    const runShell = data && data.runShell && typeof data.runShell === 'object' ? data.runShell : null;
+    if (!runShell) return;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn';
+    btn.textContent = '运行Shell脚本';
+    if (editing) {
+      btn.disabled = true;
+      btn.title = '请先保存并退出编辑后再运行 Shell 脚本';
+      tools.appendChild(btn);
+      return;
+    }
+    if (!state.preferences.allowScriptExecution) {
+      btn.disabled = true;
+      btn.title = '脚本执行已禁用：请在顶部「权限设置」中开启「允许运行本地脚本」';
+      tools.appendChild(btn);
+      return;
+    }
+    if (!runShell.supported) {
+      btn.disabled = true;
+      btn.title = `仅支持在 macOS / Linux 上运行（当前系统：${platformLabel(runShell.platform)}）`;
+      tools.appendChild(btn);
+      return;
+    }
+    btn.title = '在系统终端窗口中运行此 Shell 脚本（工作目录为文件所在目录）';
+    const status = document.createElement('span');
+    status.className = 'run-script-status';
+    status.setAttribute('role', 'status');
+    btn.addEventListener('click', () => {
+      if (btn.disabled) return;
+      void runShellFile(data.path, btn, status);
+    });
+    tools.appendChild(btn);
+    tools.appendChild(status);
+  }
+
+  /**
+   * 判断文件不可编辑的原因，可编辑时返回 null。
+   * @param {object} data 文件响应
+   * @returns {string | null} 原因文本
+   */
+  function describeEditBlock(data) {
+    if (!data) return '文件尚未加载';
+    if (!state.preferences.allowFileWrites) {
+      return '文件写入已禁用：请在顶部「权限设置」中开启「允许写入项目文件」';
+    }
+    if (data.image) return '图片文件不支持编辑';
+    if (data.binary) return '二进制文件不支持编辑';
+    if (data.encoding && data.encoding !== 'utf8') {
+      return `仅支持 UTF-8 文件编辑（当前编码：${data.encoding === 'gb18030' ? 'GB18030' : data.encoding}）`;
+    }
+    if (data.truncated) return '文件过大且内容被截断，不支持编辑';
+    if (data.editable === false) return '该文件不支持直接编辑';
+    return null;
+  }
+
+  /**
+   * 渲染文件内容区域（头部元信息 + 大纲 + 代码/编辑/二进制占位）。
+   * @param {HTMLElement} container 容器
+   * @param {object} data 服务端文件响应
+   * @param {number | null} [targetLineHint] 需要定位的行号
+   */
+  function renderFileView(container, data, targetLineHint) {
+    const article = document.createElement('article');
+    article.className = 'file-view';
+    const image = data.image && typeof data.image === 'object' ? data.image : null;
+
+    const head = document.createElement('div');
+    head.className = 'file-head';
+    const pathEl = document.createElement('div');
+    pathEl.className = 'file-path';
+    pathEl.textContent = data.path;
+    pathEl.title = data.path;
+    head.appendChild(pathEl);
+
+    const meta = document.createElement('div');
+    meta.className = 'file-meta';
+    const sizeEl = document.createElement('span');
+    sizeEl.textContent = formatSize(data.size);
+    meta.appendChild(sizeEl);
+    if (!data.binary) {
+      const linesEl = document.createElement('span');
+      linesEl.textContent = `${data.lineCount} 行`;
+      meta.appendChild(linesEl);
+    }
+    let dimsEl = null;
+    if (image) {
+      dimsEl = document.createElement('span');
+      dimsEl.className = 'file-image-dims';
+      dimsEl.hidden = true;
+      meta.appendChild(dimsEl);
+    }
+    if (data.encoding && data.encoding !== 'utf8') {
+      const encEl = document.createElement('span');
+      encEl.textContent =
+        data.encoding === 'gb18030'
+          ? 'GB18030'
+          : data.encoding === 'utf16le' || data.encoding === 'utf16be'
+            ? 'UTF-16'
+            : data.encoding;
+      meta.appendChild(encEl);
+    }
+    if (data.eol === 'crlf') {
+      const eolEl = document.createElement('span');
+      eolEl.textContent = 'CRLF';
+      meta.appendChild(eolEl);
+    }
+    const tag = document.createElement('span');
+    tag.className = 'tag';
+    tag.textContent = image ? imageFormatLabel(image.mime) : data.binary ? '二进制' : languageLabel(data.language);
+    meta.appendChild(tag);
+    head.appendChild(meta);
+    article.appendChild(head);
+
+    if (!data.binary && data.truncated) {
+      const parts = [];
+      if (data.truncatedBytes) parts.push(`仅显示前 256 KB`);
+      if (data.truncatedLines) parts.push(`仅显示前 ${MAX_LINES_HINT} 行`);
+      const notice = document.createElement('p');
+      notice.className = 'notice';
+      notice.setAttribute('role', 'status');
+      notice.textContent = `文件较大，${parts.join('，')}。`;
+      article.appendChild(notice);
+    }
+    if (state.file && state.file.notice) {
+      const notice = document.createElement('p');
+      notice.className = 'notice notice-success';
+      notice.setAttribute('role', 'status');
+      notice.textContent = state.file.notice;
+      article.appendChild(notice);
+    }
+
+    if (data.previewHtml && state.htmlPreviewPath === data.path) {
+      article.appendChild(buildHtmlPreview(data));
+      container.appendChild(article);
+      return;
+    }
+
+    if (image) {
+      article.appendChild(buildImagePreview(data, image, dimsEl));
+      container.appendChild(article);
+      return;
+    }
+
+    if (data.binary) {
+      const box = document.createElement('div');
+      box.className = 'file-binary';
+      const title = document.createElement('h2');
+      title.textContent = '二进制文件';
+      const text = document.createElement('p');
+      text.textContent = '该文件不是文本内容，暂不支持预览。';
+      box.appendChild(title);
+      box.appendChild(text);
+      article.appendChild(box);
+      container.appendChild(article);
+      return;
+    }
+
+    const isEditing = !!(state.editor && state.editor.active && state.editor.path === data.path);
+    const tools = document.createElement('div');
+    tools.className = 'file-tools';
+    tools.setAttribute('role', 'toolbar');
+    tools.setAttribute('aria-label', isEditing ? '编辑文件操作' : '文件操作');
+    if (isEditing) {
+      const label = document.createElement('span');
+      label.className = 'file-tools-label';
+      label.textContent = '编辑';
+      tools.appendChild(label);
+      const saveBtn = document.createElement('button');
+      saveBtn.type = 'button';
+      saveBtn.className = 'btn btn-primary';
+      saveBtn.textContent = '保存';
+      saveBtn.title = '保存到磁盘（Ctrl/⌘ + S）';
+      saveBtn.addEventListener('click', () => {
+        void saveEditedFile();
+      });
+      tools.appendChild(saveBtn);
+      const cancelBtn = document.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.className = 'btn';
+      cancelBtn.textContent = state.editor.confirmCancel ? '放弃修改' : '取消';
+      cancelBtn.title = '退出编辑（Esc）';
+      cancelBtn.addEventListener('click', () => handleCancelEdit());
+      tools.appendChild(cancelBtn);
+      const ghostBtn = document.createElement('button');
+      ghostBtn.type = 'button';
+      ghostBtn.className = 'btn';
+      ghostBtn.textContent = '还原';
+      ghostBtn.title = '撤销尚未保存的修改';
+      ghostBtn.addEventListener('click', () => {
+        if (!state.editor || state.editor.saving) return;
+        state.editor.draft = state.editor.original;
+        state.editor.dirty = false;
+        state.editor.confirmCancel = false;
+        renderViewer();
+        focusEditor();
+      });
+      tools.appendChild(ghostBtn);
+      appendRunBatButton(tools, data, true);
+      appendRunShellButton(tools, data, true);
+      const status = document.createElement('span');
+      status.className = 'editor-status';
+      status.setAttribute('role', 'status');
+      tools.appendChild(status);
+      const spacer = document.createElement('span');
+      spacer.className = 'file-tools-spacer';
+      tools.appendChild(spacer);
+      const hint = document.createElement('span');
+      hint.className = 'editor-hint';
+      hint.textContent = 'Ctrl/⌘+S 保存 · Esc 取消';
+      tools.appendChild(hint);
+      state.editorUi = { ...(state.editorUi || {}), save: saveBtn, cancel: cancelBtn, ghost: ghostBtn, status };
+    } else {
+      appendRunBatButton(tools, data, false);
+      appendRunShellButton(tools, data, false);
+      const blockReason = describeEditBlock(data);
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'btn';
+      editBtn.textContent = '编辑';
+      editBtn.disabled = !!blockReason;
+      editBtn.title = blockReason || '直接编辑并保存该文件';
+      editBtn.addEventListener('click', () => startEditing(data));
+      tools.appendChild(editBtn);
+      const sep = document.createElement('span');
+      sep.className = 'file-tools-sep';
+      sep.setAttribute('aria-hidden', 'true');
+      tools.appendChild(sep);
+      appendAiPresetButtons(
+        tools,
+        [
+          { action: 'explain', label: '解释' },
+          { action: 'review', label: '审查' },
+          { action: 'tests', label: '生成测试' },
+        ],
+        'AI',
+        (spec) => `让 AI ${spec.label}当前文件或选中代码`,
+      );
+      appendAiPanelButton(tools);
+    }
+    article.appendChild(tools);
+
+    if (isEditing) {
+      const editorArea = buildEditorArea(data);
+      article.appendChild(editorArea.banner);
+      article.appendChild(editorArea.wrap);
+      if (state.editorUi) {
+        state.editorUi.banner = editorArea.banner;
+        state.editorUi.textarea = editorArea.textarea;
+        state.editorUi.gutter = editorArea.gutter;
+      }
+      container.appendChild(article);
+      refreshEditorUi();
+      renderEditorBanner();
+      const ta = editorArea.textarea;
+      requestAnimationFrame(() => {
+        ta.focus();
+        editorArea.gutter.scrollTop = ta.scrollTop;
+      });
+      return;
+    }
+
+    const selectionBar = document.createElement('div');
+    selectionBar.className = 'selection-bar';
+    selectionBar.id = 'selection-bar';
+    selectionBar.hidden = true;
+    const selectionInfo = document.createElement('span');
+    selectionInfo.className = 'selection-info';
+    selectionBar.appendChild(selectionInfo);
+    const selectionExplain = document.createElement('button');
+    selectionExplain.type = 'button';
+    selectionExplain.className = 'btn';
+    selectionExplain.textContent = '解释选中';
+    selectionExplain.addEventListener('mousedown', (event) => event.preventDefault());
+    selectionExplain.addEventListener('click', () => runAiPreset('explain'));
+    selectionBar.appendChild(selectionExplain);
+    const selectionReview = document.createElement('button');
+    selectionReview.type = 'button';
+    selectionReview.className = 'btn';
+    selectionReview.textContent = '审查选中';
+    selectionReview.addEventListener('mousedown', (event) => event.preventDefault());
+    selectionReview.addEventListener('click', () => runAiPreset('review'));
+    selectionBar.appendChild(selectionReview);
+    const selectionQuote = document.createElement('button');
+    selectionQuote.type = 'button';
+    selectionQuote.className = 'btn';
+    selectionQuote.textContent = '引用提问';
+    selectionQuote.addEventListener('mousedown', (event) => event.preventDefault());
+    selectionQuote.addEventListener('click', () => {
+      openAiPanel();
+      setAiNote('已引用选中行，输入问题后发送。');
+      els.aiInput.focus();
+    });
+    selectionBar.appendChild(selectionQuote);
+    const selectionSpacer = document.createElement('span');
+    selectionSpacer.className = 'selection-bar-spacer';
+    selectionBar.appendChild(selectionSpacer);
+    const selectionClear = document.createElement('button');
+    selectionClear.type = 'button';
+    selectionClear.className = 'btn';
+    selectionClear.textContent = '清除选择';
+    selectionClear.addEventListener('mousedown', (event) => event.preventDefault());
+    selectionClear.addEventListener('click', () => {
+      state.selection = null;
+      const selection = window.getSelection();
+      if (selection) selection.removeAllRanges();
+      updateSelectionUi();
+    });
+    selectionBar.appendChild(selectionClear);
+    article.appendChild(selectionBar);
+    article.appendChild(buildOutlinePanel(data));
+
+    const wrap = document.createElement('div');
+    wrap.className = 'code-wrap';
+    wrap.tabIndex = 0;
+    wrap.setAttribute('role', 'region');
+    wrap.setAttribute('aria-label', `${data.path} 文件内容`);
+
+    const gutter = document.createElement('div');
+    gutter.className = 'gutter';
+    gutter.setAttribute('aria-hidden', 'true');
+    const lines = String(data.content || '').split('\n');
+    const numbers = [];
+    for (let i = 1; i <= lines.length; i += 1) numbers.push(String(i));
+    gutter.textContent = numbers.join('\n');
+
+    const pre = document.createElement('pre');
+    pre.className = 'code';
+    const code = document.createElement('code');
+    code.innerHTML = highlightCode(String(data.content || ''), data.language);
+    pre.appendChild(code);
+
+    wrap.appendChild(gutter);
+    wrap.appendChild(pre);
+
+    const targetLine =
+      Number.isInteger(targetLineHint) && targetLineHint > 0 && targetLineHint <= lines.length ? targetLineHint : null;
+    if (targetLine) {
+      const highlight = document.createElement('div');
+      highlight.className = 'code-line-highlight';
+      highlight.style.top = `${12 + (targetLine - 1) * 20}px`;
+      wrap.appendChild(highlight);
+    }
+
+    article.appendChild(wrap);
+    container.appendChild(article);
+    updateSelectionUi();
+    if (targetLine) {
+      requestAnimationFrame(() => {
+        wrap.scrollTop = Math.max(0, (targetLine - 4) * 20);
+      });
+    }
+  }
+
+  /**
+   * 构建图片预览区域（自适应/原始大小切换、尺寸回填与加载失败提示）。
+   * @param {object} data 文件响应
+   * @param {{ mime: string, tooLarge: boolean, url: string }} image 图片信息
+   * @param {HTMLElement | null} dimsEl 头部用于显示图片尺寸的元素
+   * @returns {HTMLElement} 预览容器
+   */
+  function buildImagePreview(data, image, dimsEl) {
+    if (image.tooLarge) {
+      const blocked = document.createElement('div');
+      blocked.className = 'file-binary';
+      const title = document.createElement('h2');
+      title.textContent = '图片过大';
+      const text = document.createElement('p');
+      text.textContent = `图片大小 ${formatSize(data.size)}，超过 20 MB 预览上限，暂不支持预览。`;
+      blocked.appendChild(title);
+      blocked.appendChild(text);
+      return blocked;
+    }
+
+    const box = document.createElement('div');
+    box.className = 'file-image';
+    const stage = document.createElement('div');
+    stage.className = 'image-stage';
+    stage.setAttribute('role', 'region');
+    stage.setAttribute('aria-label', `${data.path} 图片预览`);
+    stage.title = '点击图片切换适应窗口 / 原始大小';
+
+    const caption = document.createElement('div');
+    caption.className = 'image-caption';
+    caption.textContent = '图片加载中…';
+
+    const img = document.createElement('img');
+    img.className = 'image-preview';
+    img.alt = data.name;
+    img.decoding = 'async';
+    let loaded = false;
+    img.addEventListener('load', () => {
+      loaded = true;
+      const dims = `${img.naturalWidth} × ${img.naturalHeight}`;
+      if (dimsEl) {
+        dimsEl.textContent = dims;
+        dimsEl.hidden = false;
+      }
+      caption.textContent = `${dims} · 点击图片切换适应窗口 / 原始大小`;
+    });
+    img.addEventListener('error', () => {
+      stage.classList.add('image-failed');
+      stage.title = '';
+      stage.replaceChildren();
+      const errorBox = document.createElement('div');
+      errorBox.className = 'image-error';
+      const title = document.createElement('h2');
+      title.textContent = '无法显示图片';
+      const text = document.createElement('p');
+      text.textContent = '图片数据可能已损坏，或当前浏览器不支持该图片格式。';
+      errorBox.appendChild(title);
+      errorBox.appendChild(text);
+      stage.appendChild(errorBox);
+      caption.textContent = '图片加载失败';
+    });
+    stage.addEventListener('click', () => {
+      if (!loaded) return;
+      const actual = stage.classList.toggle('is-actual');
+      stage.title = actual ? '点击恢复适应窗口' : '点击图片切换适应窗口 / 原始大小';
+    });
+    img.src = image.url;
+    stage.appendChild(img);
+    box.appendChild(stage);
+    box.appendChild(caption);
+    return box;
+  }
+
+  /**
+   * 构造 HTML 预览地址（按路径段编码，保留相对资源解析所需的目录结构）。
+   * @param {string} path 相对文件路径
+   * @returns {string} 预览 URL
+   */
+  function htmlPreviewUrl(path) {
+    const encoded = String(path || '')
+      .split('/')
+      .map((segment) => encodeURIComponent(segment))
+      .join('/');
+    return `/preview/${encoded}`;
+  }
+
+  /**
+   * 同步顶部「预览HTML」按钮的显隐与文案（仅当前文件为 HTML 时显示）。
+   */
+  function syncHtmlPreviewButton() {
+    const btn = els.btnPreviewHtml;
+    if (!btn) return;
+    if (state.viewMode !== 'file' || (state.editor && state.editor.active)) {
+      btn.hidden = true;
+      return;
+    }
+    const file = state.file;
+    const canPreview = !!(file && file.status === 'ready' && file.data && file.data.previewHtml);
+    if (!canPreview) {
+      btn.hidden = true;
+      btn.disabled = true;
+      btn.textContent = '预览HTML';
+      btn.title = '预览渲染后的 HTML';
+      return;
+    }
+    const active = state.htmlPreviewPath === file.path;
+    btn.hidden = false;
+    btn.disabled = false;
+    btn.textContent = active ? '退出预览' : '预览HTML';
+    btn.title = active ? '退出预览并返回 HTML 源码' : '在隔离沙箱中预览 HTML 渲染结果';
+  }
+
+  /**
+   * 切换当前 HTML 文件的预览视图。
+   */
+  function toggleHtmlPreview() {
+    const file = state.file;
+    if (state.viewMode !== 'file' || !file || file.status !== 'ready' || !file.data || !file.data.previewHtml) {
+      return;
+    }
+    state.htmlPreviewPath = state.htmlPreviewPath === file.path ? null : file.path;
+    renderViewer();
+  }
+
+  /** HTML 预览：内联资源时的限制与沙箱文档 CSP。 */
+  const PREVIEW_MAX_HTML_DEPTH = 2;
+  const PREVIEW_MAX_CSS_DEPTH = 4;
+  const PREVIEW_MAX_ASSETS = 200;
+  const PREVIEW_MAX_TOTAL_BYTES = 25 * 1024 * 1024;
+  const PREVIEW_INLINE_CSP =
+    "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' data: blob: https: http:; " +
+    "style-src 'unsafe-inline' data: blob: https: http:; img-src data: blob: https: http:; " +
+    "font-src data: blob: https: http:; media-src data: blob: https: http:; " +
+    "frame-src data: blob: https: http:; connect-src 'none'; form-action 'none'; " +
+    "object-src 'none'; base-uri 'none'";
+  const PREVIEW_BASE_NOTICE =
+    'HTML 预览在隔离沙箱中运行：本地相对资源已自动内联，脚本可执行，外部 CDN 资源仍可加载；已禁用网络请求与表单提交，无法访问编辑器接口。';
+  /** 预览构建序号：避免切换文件或退出预览后旧的异步构建结果继续写入。 */
+  let htmlPreviewSeq = 0;
+
+  /**
+   * 判断资源引用是否为外部地址或特殊协议（不参与本地内联）。
+   * @param {string} ref 引用值
+   * @returns {boolean} 是否保持原样
+   */
+  function isPreviewSpecialRef(ref) {
+    const value = String(ref || '').trim();
+    if (!value || value.startsWith('#')) return true;
+    if (value.startsWith('//')) return true;
+    return /^[a-z][a-z0-9+.\-]*:/i.test(value);
+  }
+
+  /**
+   * 取项目相对路径的目录部分（POSIX 分隔符）。
+   * @param {string} path 路径
+   * @returns {string} 目录路径
+   */
+  function previewDirname(path) {
+    const index = String(path || '').lastIndexOf('/');
+    return index < 0 ? '' : path.slice(0, index);
+  }
+
+  /**
+   * 把页面里的本地相对引用解析为项目相对路径；外部地址返回 null。
+   * @param {string} ref 引用值
+   * @param {string} baseDir 当前文件所在目录（项目相对路径）
+   * @returns {string|null} 项目相对路径
+   */
+  function resolvePreviewRef(ref, baseDir) {
+    if (isPreviewSpecialRef(ref)) return null;
+    const value = String(ref || '').trim();
+    let clean = value.split('#')[0].split('?')[0].trim();
+    if (!clean) return null;
+    try {
+      clean = decodeURIComponent(clean);
+    } catch (error) {
+      /* 保留原值继续解析 */
+    }
+    const base = baseDir ? `/${baseDir.replace(/^\/+|\/+$/g, '')}/` : '/';
+    let resolved;
+    try {
+      resolved = new URL(clean.startsWith('/') ? clean : base + clean, 'http://preview.local');
+    } catch (error) {
+      return null;
+    }
+    return resolved.pathname
+      .split('/')
+      .filter(Boolean)
+      .map((segment) => {
+        try {
+          return decodeURIComponent(segment);
+        } catch (error) {
+          return segment;
+        }
+      })
+      .join('/');
+  }
+
+  /**
+   * Uint8Array 转 Base64。
+   * @param {Uint8Array} bytes 字节
+   * @returns {string} Base64 文本
+   */
+  function bytesToBase64(bytes) {
+    let binary = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return btoa(binary);
+  }
+
+  /**
+   * 文本按指定 MIME 转为 data: URL。
+   * @param {string} text 文本
+   * @param {string} mime MIME
+   * @returns {string} data: URL
+   */
+  function textToDataUrl(text, mime) {
+    return `data:${mime};base64,${bytesToBase64(new TextEncoder().encode(text))}`;
+  }
+
+  /**
+   * 字节按指定 MIME 转为 data: URL。
+   * @param {Uint8Array} bytes 字节
+   * @param {string} mime MIME
+   * @returns {string} data: URL
+   */
+  function bytesToDataUrl(bytes, mime) {
+    return `data:${mime || 'application/octet-stream'};base64,${bytesToBase64(bytes)}`;
+  }
+
+  /**
+   * 创建一次预览构建的上下文（缓存已抓取的资源并统计数量/体积）。
+   * @returns {object} 预览构建上下文
+   */
+  function createPreviewContext() {
+    return { cache: new Map(), assets: 0, bytes: 0, failures: 0 };
+  }
+
+  /**
+   * 通过同源 /preview/ 路由抓取本地资源（仅主框架请求携带宿主凭据）。
+   * @param {string} path 项目相对路径
+   * @param {object} ctx 预览构建上下文
+   * @returns {Promise<{bytes: Uint8Array, type: string}>} 资源内容
+   */
+  async function fetchPreviewAsset(path, ctx) {
+    if (ctx.cache.has(path)) return ctx.cache.get(path);
+    const pending = (async () => {
+      const response = await fetch(htmlPreviewUrl(path), { cache: 'no-store', credentials: 'same-origin' });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      if (ctx.assets + 1 > PREVIEW_MAX_ASSETS) throw new Error('资源数量超限');
+      if (ctx.bytes + bytes.length > PREVIEW_MAX_TOTAL_BYTES) throw new Error('资源体积超限');
+      ctx.assets += 1;
+      ctx.bytes += bytes.length;
+      return { bytes, type: response.headers.get('content-type') || 'application/octet-stream' };
+    })();
+    ctx.cache.set(path, pending);
+    return pending;
+  }
+
+  /**
+   * 抓取并重写 CSS 文件，返回 data: URL。
+   * @param {string} path CSS 文件路径
+   * @param {object} ctx 预览构建上下文
+   * @param {number} depth 嵌套深度
+   * @returns {Promise<string>} data: URL
+   */
+  async function buildCssDataUrl(path, ctx, depth = 0) {
+    const asset = await fetchPreviewAsset(path, ctx);
+    const text = new TextDecoder('utf-8').decode(asset.bytes);
+    const rewritten = await rewriteCssText(text, previewDirname(path), ctx, depth);
+    return textToDataUrl(rewritten, 'text/css');
+  }
+
+  /**
+   * 重写 CSS 文本：@import 与 url(...) 中的本地相对资源改为内联 data: URL。
+   * @param {string} cssText CSS 文本
+   * @param {string} baseDir 相对资源基准目录
+   * @param {object} ctx 预览构建上下文
+   * @param {number} depth 嵌套深度
+   * @returns {Promise<string>} 重写后的 CSS 文本
+   */
+  async function rewriteCssText(cssText, baseDir, ctx, depth = 0) {
+    const text = String(cssText || '');
+    if (depth > PREVIEW_MAX_CSS_DEPTH) return text;
+
+    let afterImport = '';
+    let last = 0;
+    const importRe = /@import\s+(?:url\(\s*(?:"([^"]+)"|'([^']+)'|([^)']+))\s*\)|"([^"]+)"|'([^']+)')\s*([^;]*);/gi;
+    let match;
+    while ((match = importRe.exec(text)) !== null) {
+      const ref = (match[1] || match[2] || match[3] || match[4] || match[5] || '').trim();
+      const rest = (match[6] || '').trim();
+      let replacement = match[0];
+      if (!isPreviewSpecialRef(ref)) {
+        const targetPath = resolvePreviewRef(ref, baseDir);
+        if (targetPath) {
+          try {
+            const dataUrl = await buildCssDataUrl(targetPath, ctx, depth + 1);
+            replacement = `@import url("${dataUrl}")${rest ? ` ${rest}` : ''};`;
+          } catch (error) {
+            ctx.failures += 1;
+            replacement = '';
+          }
+        }
+      }
+      afterImport += text.slice(last, match.index) + replacement;
+      last = match.index + match[0].length;
+    }
+    afterImport += text.slice(last);
+
+    let output = '';
+    last = 0;
+    const urlRe = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)'"\s]+))\s*\)/gi;
+    while ((match = urlRe.exec(afterImport)) !== null) {
+      const ref = (match[1] ?? match[2] ?? match[3] ?? '').trim();
+      let replacement = match[0];
+      if (ref && !isPreviewSpecialRef(ref)) {
+        const targetPath = resolvePreviewRef(ref, baseDir);
+        if (targetPath) {
+          try {
+            const asset = await fetchPreviewAsset(targetPath, ctx);
+            replacement = `url("${bytesToDataUrl(asset.bytes, asset.type)}")`;
+          } catch (error) {
+            ctx.failures += 1;
+            replacement = 'url("")';
+          }
+        }
+      }
+      output += afterImport.slice(last, match.index) + replacement;
+      last = match.index + match[0].length;
+    }
+    output += afterImport.slice(last);
+    return output;
+  }
+
+  /**
+   * 把本地引用转为 data: URL；外部引用返回 null（保持原样），加载失败返回空串。
+   * @param {string} ref 资源引用
+   * @param {string} baseDir 基准目录
+   * @param {object} ctx 预览构建上下文
+   * @returns {Promise<string|null>} data: URL / null / ''
+   */
+  async function resolveLocalAssetUrl(ref, baseDir, ctx) {
+    if (isPreviewSpecialRef(ref)) return null;
+    const targetPath = resolvePreviewRef(ref, baseDir);
+    if (!targetPath) return null;
+    try {
+      const asset = await fetchPreviewAsset(targetPath, ctx);
+      return bytesToDataUrl(asset.bytes, asset.type);
+    } catch (error) {
+      ctx.failures += 1;
+      return '';
+    }
+  }
+
+  /**
+   * 解码 HTML 字节：按 BOM / <meta charset> 选择解码器，兼容 GBK 等编码页面。
+   * @param {Uint8Array} bytes HTML 字节
+   * @returns {string} HTML 文本
+   */
+  function decodePreviewHtml(bytes) {
+    if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
+      return new TextDecoder('utf-8').decode(bytes.subarray(3));
+    }
+    let head = '';
+    const limit = Math.min(bytes.length, 2048);
+    for (let i = 0; i < limit; i += 1) head += String.fromCharCode(bytes[i]);
+    const match = head.match(/<meta[^>]+charset\s*=\s*["']?\s*([a-z0-9_\-]+)/i);
+    const label = match ? match[1].toLowerCase() : 'utf-8';
+    try {
+      return new TextDecoder(label).decode(bytes);
+    } catch (error) {
+      return new TextDecoder('utf-8').decode(bytes);
+    }
+  }
+
+  /**
+   * 抓取 HTML 并把本地相对资源（样式、脚本、图片、字体、嵌套页面等）内联，生成可交给沙箱 srcdoc 的完整文档。
+   * @param {string} htmlPath HTML 文件的项目相对路径
+   * @param {object} ctx 预览构建上下文
+   * @param {number} depth 嵌套深度
+   * @returns {Promise<{html: string}>} 内联后的 HTML
+   */
+  async function buildInlinedHtmlDocument(htmlPath, ctx, depth = 0) {
+    const response = await fetch(htmlPreviewUrl(htmlPath), { cache: 'no-store', credentials: 'same-origin' });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    const doc = new DOMParser().parseFromString(decodePreviewHtml(bytes), 'text/html');
+    const baseDir = previewDirname(htmlPath);
+
+    // 移除会干扰内联文档解析/加载的 meta 与 base：srcdoc 已按 Unicode 传入，无需 charset 声明。
+    for (const meta of Array.from(doc.querySelectorAll('meta'))) {
+      if (meta.hasAttribute('charset')) {
+        meta.remove();
+        continue;
+      }
+      const equiv = (meta.getAttribute('http-equiv') || '').trim().toLowerCase();
+      if (equiv === 'content-type' || equiv === 'content-security-policy' || equiv === 'refresh') meta.remove();
+    }
+    for (const base of Array.from(doc.querySelectorAll('base'))) base.remove();
+
+    // 注入沙箱文档 CSP（默认禁止所有加载，按需放开内联、data:/blob: 与外部 http(s) 资源，禁用网络请求与表单提交）。
+    const head = doc.head || doc.documentElement;
+    const cspMeta = doc.createElement('meta');
+    cspMeta.setAttribute('http-equiv', 'Content-Security-Policy');
+    cspMeta.setAttribute('content', PREVIEW_INLINE_CSP);
+    head.insertBefore(cspMeta, head.firstChild);
+
+    // 样式表与图标链接
+    for (const link of Array.from(doc.querySelectorAll('link[href]'))) {
+      const rel = (link.getAttribute('rel') || '').toLowerCase().split(/\s+/).filter(Boolean);
+      const href = link.getAttribute('href') || '';
+      if (isPreviewSpecialRef(href)) continue;
+      const targetPath = resolvePreviewRef(href, baseDir);
+      if (!targetPath) continue;
+      if (rel.includes('stylesheet')) {
+        try {
+          const dataUrl = await buildCssDataUrl(targetPath, ctx, 0);
+          link.setAttribute('href', dataUrl);
+          link.removeAttribute('integrity');
+          link.removeAttribute('crossorigin');
+        } catch (error) {
+          ctx.failures += 1;
+          link.remove();
+        }
+      } else if (rel.some((item) => item === 'icon' || item === 'shortcut' || item === 'apple-touch-icon')) {
+        const dataUrl = await resolveLocalAssetUrl(href, baseDir, ctx);
+        if (dataUrl) link.setAttribute('href', dataUrl);
+        else link.remove();
+      }
+    }
+
+    // 外部脚本内联为 data: URL（保留 type/async/defer 等属性）
+    for (const script of Array.from(doc.querySelectorAll('script[src]'))) {
+      const src = script.getAttribute('src') || '';
+      if (isPreviewSpecialRef(src)) continue;
+      const dataUrl = await resolveLocalAssetUrl(src, baseDir, ctx);
+      if (dataUrl) {
+        script.setAttribute('src', dataUrl);
+        script.removeAttribute('integrity');
+        script.removeAttribute('crossorigin');
+      } else {
+        script.remove();
+      }
+    }
+
+    // 图片、音视频、内嵌对象等媒体资源
+    const mediaAttrs = [
+      ['img[src]', 'src'],
+      ['input[src]', 'src'],
+      ['source[src]', 'src'],
+      ['video[src]', 'src'],
+      ['video[poster]', 'poster'],
+      ['audio[src]', 'src'],
+      ['track[src]', 'src'],
+      ['embed[src]', 'src'],
+      ['object[data]', 'data'],
+    ];
+    for (const [selector, attr] of mediaAttrs) {
+      for (const el of Array.from(doc.querySelectorAll(selector))) {
+        const ref = el.getAttribute(attr) || '';
+        if (isPreviewSpecialRef(ref)) continue;
+        const dataUrl = await resolveLocalAssetUrl(ref, baseDir, ctx);
+        if (dataUrl) el.setAttribute(attr, dataUrl);
+        else el.removeAttribute(attr);
+      }
+    }
+
+    // srcset：data: URL 在 srcset 里易被逗号解析破坏，图片取首个候选为主图，<source> 本地候选移除后回退到 <img>。
+    for (const img of Array.from(doc.querySelectorAll('img[srcset]'))) {
+      const srcset = img.getAttribute('srcset') || '';
+      if (!img.hasAttribute('src')) {
+        const first = srcset.split(',')[0].trim().split(/\s+/)[0];
+        if (first) {
+          if (isPreviewSpecialRef(first)) img.setAttribute('src', first);
+          else {
+            const dataUrl = await resolveLocalAssetUrl(first, baseDir, ctx);
+            if (dataUrl) img.setAttribute('src', dataUrl);
+          }
+        }
+      }
+      img.removeAttribute('srcset');
+    }
+    for (const source of Array.from(doc.querySelectorAll('picture source[srcset], video source[srcset], audio source[srcset]'))) {
+      const srcset = source.getAttribute('srcset') || '';
+      const hasLocal = srcset
+        .split(',')
+        .map((item) => item.trim().split(/\s+/)[0])
+        .some((ref) => ref && !isPreviewSpecialRef(ref));
+      if (hasLocal) source.remove();
+    }
+
+    // <style> 块与 style 属性里的 url() / @import
+    for (const styleEl of Array.from(doc.querySelectorAll('style'))) {
+      if (styleEl.textContent && /url\(|@import/i.test(styleEl.textContent)) {
+        styleEl.textContent = await rewriteCssText(styleEl.textContent, baseDir, ctx, 0);
+      }
+    }
+    for (const el of Array.from(doc.querySelectorAll('[style]'))) {
+      const inlineStyle = el.getAttribute('style') || '';
+      if (/url\(/i.test(inlineStyle)) {
+        el.setAttribute('style', await rewriteCssText(inlineStyle, baseDir, ctx, 0));
+      }
+    }
+
+    // 嵌套的本地 HTML iframe 递归内联为 srcdoc
+    for (const frameEl of Array.from(doc.querySelectorAll('iframe[src]'))) {
+      const src = frameEl.getAttribute('src') || '';
+      if (isPreviewSpecialRef(src)) continue;
+      const targetPath = resolvePreviewRef(src, baseDir);
+      if (!targetPath || !/\.html?$/i.test(targetPath) || depth >= PREVIEW_MAX_HTML_DEPTH || targetPath === htmlPath) {
+        frameEl.removeAttribute('src');
+        continue;
+      }
+      try {
+        const inner = await buildInlinedHtmlDocument(targetPath, ctx, depth + 1);
+        frameEl.setAttribute('srcdoc', inner.html);
+        frameEl.removeAttribute('src');
+      } catch (error) {
+        ctx.failures += 1;
+        frameEl.removeAttribute('src');
+      }
+    }
+
+    // 拦截相对链接跳转，避免预览 iframe 被导航到受限地址后变空白。
+    const guard = doc.createElement('script');
+    guard.textContent =
+      "(function(){function show(h){var d=document.createElement('div');d.textContent='预览中已禁用页面内跳转：'+h;d.style.cssText='position:fixed;left:12px;bottom:12px;z-index:2147483647;padding:8px 12px;border-radius:8px;background:rgba(15,23,42,.92);color:#fff;font:12px/1.5 sans-serif;max-width:80%;';document.body.appendChild(d);setTimeout(function(){d.remove();},2600);}document.addEventListener('click',function(e){var t=e.target;var a=t&&t.closest?t.closest('a[href]'):null;if(!a)return;var h=a.getAttribute('href')||'';if(!h||h.charAt(0)==='#'||/^(?:https?:|mailto:|tel:|javascript:)/i.test(h))return;e.preventDefault();show(h);},true);})();";
+    (doc.body || doc.documentElement).appendChild(guard);
+
+    const doctype = doc.doctype ? '<!DOCTYPE html>\n' : '';
+    return { html: doctype + doc.documentElement.outerHTML };
+  }
+
+  /**
+   * 构建 HTML 预览区域（沙箱 iframe + 预览工具条）。
+   * 说明：宿主只为位于 Mini App 源的框架请求注入回环凭据，opaque-origin 的沙箱 iframe 直接请求
+   * /preview/ 会被 401；因此由主页面抓取 HTML 与相对资源并内联为 srcdoc，再交给不含
+   * allow-same-origin 的沙箱 iframe 渲染，兼顾可用性与隔离性。
+   * @param {object} data 文件响应
+   * @returns {HTMLElement} 预览容器
+   */
+  function buildHtmlPreview(data) {
+    const wrap = document.createElement('div');
+    wrap.className = 'html-preview';
+
+    const tools = document.createElement('div');
+    tools.className = 'file-tools';
+    tools.setAttribute('role', 'toolbar');
+    tools.setAttribute('aria-label', 'HTML 预览操作');
+    const label = document.createElement('span');
+    label.className = 'file-tools-label';
+    label.textContent = 'HTML 预览';
+    tools.appendChild(label);
+    const backBtn = document.createElement('button');
+    backBtn.type = 'button';
+    backBtn.className = 'btn';
+    backBtn.textContent = '返回源码';
+    backBtn.title = '退出预览并查看 HTML 源码';
+    backBtn.addEventListener('click', () => {
+      state.htmlPreviewPath = null;
+      renderViewer();
+    });
+    tools.appendChild(backBtn);
+    const spacer = document.createElement('span');
+    spacer.className = 'file-tools-spacer';
+    tools.appendChild(spacer);
+    const reloadBtn = document.createElement('button');
+    reloadBtn.type = 'button';
+    reloadBtn.className = 'btn';
+    reloadBtn.textContent = '重新加载预览';
+    reloadBtn.title = '重新读取文件并刷新预览';
+    reloadBtn.addEventListener('click', () => {
+      renderViewer();
+    });
+    tools.appendChild(reloadBtn);
+    wrap.appendChild(tools);
+
+    const notice = document.createElement('p');
+    notice.className = 'notice';
+    notice.setAttribute('role', 'status');
+    notice.textContent = PREVIEW_BASE_NOTICE;
+    wrap.appendChild(notice);
+
+    const stage = document.createElement('div');
+    stage.className = 'html-preview-stage';
+    const loading = document.createElement('div');
+    loading.className = 'html-preview-loading';
+    loading.textContent = '正在构建沙箱预览…';
+    stage.appendChild(loading);
+    wrap.appendChild(stage);
+
+    const seq = (htmlPreviewSeq += 1);
+    const ctx = createPreviewContext();
+    const isCurrent = () => seq === htmlPreviewSeq && state.htmlPreviewPath === data.path && stage.isConnected;
+    buildInlinedHtmlDocument(data.path, ctx, 0)
+      .then((result) => {
+        if (!isCurrent()) return;
+        if (ctx.failures > 0) {
+          notice.textContent = `${PREVIEW_BASE_NOTICE}（有 ${ctx.failures} 个本地资源未能加载）`;
+        }
+        const frame = document.createElement('iframe');
+        frame.className = 'html-preview-frame';
+        frame.setAttribute('sandbox', 'allow-scripts allow-modals allow-popups');
+        frame.setAttribute('referrerpolicy', 'no-referrer');
+        frame.title = `${data.path} HTML 预览`;
+        frame.srcdoc = result.html;
+        loading.remove();
+        stage.appendChild(frame);
+      })
+      .catch((error) => {
+        if (!isCurrent()) return;
+        loading.classList.add('html-preview-error');
+        loading.textContent = `无法构建 HTML 预览：${error && error.message ? error.message : error}`;
+      });
+
+    return wrap;
+  }
+
+  /**
+   * 渲染右侧文件内容区域（含空/加载/错误/二进制状态）。
+   */
+  function renderViewer() {
+    const viewer = els.viewer;
+    if (!(state.editor && state.editor.active)) state.editorUi = null;
+    viewer.replaceChildren();
+    syncHtmlPreviewButton();
+
+    if (!state.root) {
+      viewer.appendChild(buildRootSetup());
+      return;
+    }
+
+    if (state.viewMode === 'diff' && state.diff && state.diff.path) {
+      renderDiffView(viewer, state.diff);
+      return;
+    }
+
+    if (state.viewMode === 'compare' && state.compare) {
+      renderCompareView(viewer, state.compare);
+      return;
+    }
+
+    const file = state.file;
+    if (!file) {
+      viewer.appendChild(
+        buildStateView({
+          icon: 'emptyFile',
+          title: '选择一个文件',
+          text: '在左侧目录树中点击文件名，这里会显示它的内容；UTF-8 文本文件可在顶部「权限设置」开启「允许写入项目文件」后编辑，也可在「Git 改动」中查看未提交的差异。',
+        }),
+      );
+      return;
+    }
+
+    if (file.status === 'loading') {
+      const view = buildStateView({
+        spinner: true,
+        title: '正在读取文件…',
+        text: file.path,
+      });
+      view.setAttribute('role', 'status');
+      viewer.appendChild(view);
+      return;
+    }
+
+    if (file.status === 'error') {
+      const view = buildStateView({
+        icon: 'warn',
+        isError: true,
+        title: '无法显示该文件',
+        text: file.message,
+        actionLabel: '重试',
+        onAction: () => {
+          void loadFile(file.path);
+        },
+      });
+      view.setAttribute('role', 'alert');
+      viewer.appendChild(view);
+      return;
+    }
+
+    renderFileView(viewer, file.data, file.targetLine);
+  }
+
+  // ---------- 符号大纲与 import 跳转 ----------
+
+  const SYMBOL_KIND_LABELS = {
+    function: '函数',
+    class: '类',
+    method: '方法',
+    interface: '接口',
+    type: '类型',
+    enum: '枚举',
+    heading: '标题',
+  };
+
+  /**
+   * 构建文件视图中的可折叠「大纲与引用」面板。
+   * @param {object} data 文件响应
+   * @returns {HTMLDetailsElement} 面板元素
+   */
+  function buildOutlinePanel(data) {
+    const symbols = Array.isArray(data.symbols) ? data.symbols : [];
+    const imports = Array.isArray(data.imports) ? data.imports : [];
+    const details = document.createElement('details');
+    details.className = 'outline-panel';
+    details.open = state.outlineOpen !== false;
+    details.addEventListener('toggle', () => {
+      state.outlineOpen = details.open;
+      toggleIcon.title = details.open ? '点击折叠大纲与引用' : '点击展开大纲与引用';
+    });
+
+    const summary = document.createElement('summary');
+    summary.className = 'outline-summary';
+    const toggleIcon = document.createElement('span');
+    toggleIcon.className = 'outline-toggle-icon';
+    toggleIcon.textContent = '👀';
+    toggleIcon.setAttribute('aria-hidden', 'true');
+    toggleIcon.title = details.open ? '点击折叠大纲与引用' : '点击展开大纲与引用';
+    summary.appendChild(toggleIcon);
+    const title = document.createElement('span');
+    title.className = 'outline-title';
+    title.textContent = '大纲与引用';
+    summary.appendChild(title);
+    const count = document.createElement('span');
+    count.className = 'outline-count';
+    count.textContent = `${symbols.length} 个符号 · ${imports.length} 个引用`;
+    summary.appendChild(count);
+    details.appendChild(summary);
+
+    const body = document.createElement('div');
+    body.className = 'outline-body';
+
+    const symbolCol = document.createElement('div');
+    symbolCol.className = 'outline-col';
+    const symbolHead = document.createElement('div');
+    symbolHead.className = 'outline-col-title';
+    symbolHead.textContent = `符号（${symbols.length}）`;
+    symbolCol.appendChild(symbolHead);
+    if (symbols.length === 0) {
+      const empty = document.createElement('p');
+      empty.className = 'outline-empty';
+      empty.textContent = '未识别到符号（当前语言暂不支持或文件中没有定义）。';
+      symbolCol.appendChild(empty);
+    } else {
+      for (const sym of symbols) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'outline-item';
+        btn.dataset.line = String(sym.line);
+        btn.style.paddingLeft = `${8 + Math.min(3, sym.depth || 0) * 12}px`;
+        btn.title = `${sym.name}（第 ${sym.line} 行）`;
+        const kind = document.createElement('span');
+        kind.className = `outline-kind is-${sym.kind || 'symbol'}`;
+        kind.textContent = SYMBOL_KIND_LABELS[sym.kind] || sym.kind || '符号';
+        btn.appendChild(kind);
+        const nameEl = document.createElement('span');
+        nameEl.className = 'outline-name';
+        nameEl.textContent = sym.name;
+        btn.appendChild(nameEl);
+        const lineEl = document.createElement('span');
+        lineEl.className = 'outline-line';
+        lineEl.textContent = `L${sym.line}`;
+        btn.appendChild(lineEl);
+        btn.addEventListener('click', () => {
+          scrollCodeToLine(sym.line);
+        });
+        symbolCol.appendChild(btn);
+      }
+    }
+    body.appendChild(symbolCol);
+
+    const importCol = document.createElement('div');
+    importCol.className = 'outline-col';
+    const importHead = document.createElement('div');
+    importHead.className = 'outline-col-title';
+    importHead.textContent = `引用 / import（${imports.length}）`;
+    importCol.appendChild(importHead);
+    if (imports.length === 0) {
+      const empty = document.createElement('p');
+      empty.className = 'outline-empty';
+      empty.textContent = '未识别到 import 或 require 引用。';
+      importCol.appendChild(empty);
+    } else {
+      for (const imp of imports) {
+        const row = document.createElement('button');
+        row.type = 'button';
+        row.className = `outline-import${imp.target ? ' is-link' : ''}`;
+        row.title = imp.target ? `打开 ${imp.target}` : `${imp.spec}（未在项目内找到对应文件）`;
+        if (imp.target) {
+          row.addEventListener('click', () => {
+            void openSearchHit(imp.target, 1).then(() => renderTree());
+          });
+        } else {
+          row.disabled = true;
+        }
+        const specEl = document.createElement('span');
+        specEl.className = 'outline-import-spec';
+        specEl.textContent = imp.spec;
+        row.appendChild(specEl);
+        const metaEl = document.createElement('span');
+        metaEl.className = 'outline-import-meta';
+        metaEl.textContent = imp.target ? `L${imp.line} → ${imp.target}` : `L${imp.line}`;
+        row.appendChild(metaEl);
+        importCol.appendChild(row);
+      }
+    }
+    body.appendChild(importCol);
+    details.appendChild(body);
+    return details;
+  }
+
+  /**
+   * 在代码视图中定位并高亮指定行。
+   * @param {number} line 行号（1 起）
+   */
+  function scrollCodeToLine(line) {
+    const wrap = els.viewer.querySelector('.code-wrap');
+    if (!wrap) return;
+    const target = Math.max(1, Number(line) || 1);
+    let highlight = wrap.querySelector('.code-line-highlight');
+    if (!highlight) {
+      highlight = document.createElement('div');
+      highlight.className = 'code-line-highlight';
+      wrap.appendChild(highlight);
+    }
+    highlight.hidden = false;
+    highlight.style.top = `${12 + (target - 1) * 20}px`;
+    wrap.scrollTop = Math.max(0, (target - 4) * 20);
+    if (state.file && state.file.status === 'ready') state.file.targetLine = target;
+  }
+
+  // ---------- 文件直接编辑 ----------
+
+  /**
+   * 把焦点放回编辑器文本框。
+   */
+  function focusEditor() {
+    const ta = state.editorUi && state.editorUi.textarea;
+    if (ta) ta.focus();
+  }
+
+  /**
+   * 编辑中有未保存修改时阻止切换文件，并在编辑工具条上提示。
+   */
+  function warnEditorBlocking() {
+    const ui = state.editorUi;
+    if (!ui) return;
+    if (ui.status) {
+      ui.status.textContent = '请先保存或取消当前编辑，再切换文件。';
+      ui.status.classList.add('is-error');
+    }
+    focusEditor();
+  }
+
+  /**
+   * 进入文件编辑模式。
+   * @param {object} data 文件响应
+   */
+  function startEditing(data) {
+    if (!state.file || state.file.status !== 'ready') return;
+    const reason = describeEditBlock(data);
+    if (reason) return;
+    state.selection = null;
+    state.htmlPreviewPath = null;
+    if (state.file) state.file.notice = null;
+    const normalized = String(data.content || '').replace(/\r\n/g, '\n');
+    state.editor = {
+      active: true,
+      path: data.path,
+      draft: normalized,
+      original: normalized,
+      dirty: false,
+      saving: false,
+      confirmCancel: false,
+      error: null,
+      canReload: false,
+    };
+    state.editorUi = null;
+    renderViewer();
+    updateAiContextLabel();
+  }
+
+  /**
+   * 构建编辑器区域（行号 + 文本框）与错误横幅。
+   * @param {object} data 文件响应
+   * @returns {{ banner: HTMLDivElement, wrap: HTMLDivElement, textarea: HTMLTextAreaElement, gutter: HTMLDivElement }} 元素
+   */
+  function buildEditorArea(data) {
+    const ed = state.editor;
+    const banner = document.createElement('div');
+    banner.className = 'notice notice-error editor-banner';
+    banner.setAttribute('role', 'alert');
+    banner.hidden = true;
+
+    const wrap = document.createElement('div');
+    wrap.className = 'editor-wrap';
+
+    const gutter = document.createElement('div');
+    gutter.className = 'gutter editor-gutter';
+    gutter.setAttribute('aria-hidden', 'true');
+
+    const ta = document.createElement('textarea');
+    ta.className = 'editor-input';
+    ta.spellcheck = false;
+    ta.wrap = 'off';
+    ta.setAttribute('autocapitalize', 'off');
+    ta.setAttribute('autocomplete', 'off');
+    ta.setAttribute('aria-label', `${data.path} 编辑内容`);
+    ta.value = ed.draft;
+
+    const updateGutter = () => {
+      const count = ta.value.split('\n').length;
+      if (gutter.dataset.count === String(count)) return;
+      gutter.dataset.count = String(count);
+      let text = '';
+      for (let i = 1; i <= count; i += 1) text += `${i}\n`;
+      gutter.textContent = text;
+    };
+    updateGutter();
+
+    ta.addEventListener('scroll', () => {
+      gutter.scrollTop = ta.scrollTop;
+    });
+    ta.addEventListener('input', () => {
+      const editor = state.editor;
+      if (!editor || !editor.active) return;
+      editor.draft = ta.value;
+      editor.dirty = editor.draft !== editor.original;
+      if (editor.confirmCancel) editor.confirmCancel = false;
+      updateGutter();
+      refreshEditorUi();
+    });
+    ta.addEventListener('keydown', (event) => {
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 's') {
+        event.preventDefault();
+        void saveEditedFile();
+        return;
+      }
+      if (event.key === 'Tab' && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey) {
+        event.preventDefault();
+        const start = ta.selectionStart;
+        const end = ta.selectionEnd;
+        ta.setRangeText('  ', start, end, 'end');
+        ta.dispatchEvent(new Event('input', { bubbles: true }));
+        return;
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        handleCancelEdit();
+      }
+    });
+
+    wrap.appendChild(gutter);
+    wrap.appendChild(ta);
+    return { banner, wrap, textarea: ta, gutter };
+  }
+
+  /**
+   * 刷新编辑工具条按钮状态与提示文本。
+   */
+  function refreshEditorUi() {
+    const ui = state.editorUi;
+    const ed = state.editor;
+    if (!ui || !ed || !ed.active) return;
+    if (ui.save) ui.save.disabled = !ed.dirty || ed.saving;
+    if (ui.ghost) ui.ghost.disabled = !ed.dirty || ed.saving;
+    if (ui.cancel) {
+      ui.cancel.disabled = ed.saving;
+      ui.cancel.textContent = ed.confirmCancel ? '放弃修改' : '取消';
+    }
+    if (ui.status) {
+      ui.status.classList.remove('is-error');
+      if (ed.saving) ui.status.textContent = '正在保存…';
+      else if (ed.dirty) ui.status.textContent = '有未保存的修改';
+      else ui.status.textContent = '未修改';
+    }
+  }
+
+  /**
+   * 渲染或隐藏编辑器错误横幅（支持冲突后重新加载）。
+   */
+  function renderEditorBanner() {
+    const ui = state.editorUi;
+    const ed = state.editor;
+    if (!ui || !ui.banner) return;
+    const banner = ui.banner;
+    banner.replaceChildren();
+    if (!ed || !ed.error) {
+      banner.hidden = true;
+      return;
+    }
+    banner.hidden = false;
+    const text = document.createElement('span');
+    text.textContent = ed.error;
+    banner.appendChild(text);
+    if (ed.canReload) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn btn-small';
+      btn.textContent = '重新加载最新内容';
+      btn.addEventListener('click', () => {
+        const target =
+          state.file && state.file.status === 'ready' && state.file.data ? state.file.data.path : null;
+        state.editor = null;
+        state.editorUi = null;
+        if (!target) {
+          renderViewer();
+          return;
+        }
+        void loadFile(target);
+      });
+      banner.appendChild(btn);
+    }
+  }
+
+  /**
+   * 取消编辑（有未保存修改时需要再次点击确认放弃）。
+   */
+  function handleCancelEdit() {
+    const ed = state.editor;
+    if (!ed || ed.saving) return;
+    if (ed.dirty && !ed.confirmCancel) {
+      ed.confirmCancel = true;
+      refreshEditorUi();
+      return;
+    }
+    state.editor = null;
+    state.editorUi = null;
+    renderViewer();
+    updateAiContextLabel();
+  }
+
+  /**
+   * 保存当前编辑的文件（带内容哈希冲突检测）。
+   */
+  async function saveEditedFile() {
+    const ed = state.editor;
+    const file = state.file;
+    if (!ed || !ed.active || ed.saving || !file || file.status !== 'ready' || ed.dirty === false) return;
+    ed.saving = true;
+    ed.error = null;
+    ed.canReload = false;
+    ed.confirmCancel = false;
+    refreshEditorUi();
+    renderEditorBanner();
+    try {
+      const updated = await api('/api/file', {
+        method: 'POST',
+        body: JSON.stringify({ path: file.path, content: ed.draft, contentHash: file.data.contentHash }),
+      });
+      if (state.editor !== ed) return;
+      const now = new Date();
+      const stamp = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(
+        now.getSeconds(),
+      ).padStart(2, '0')}`;
+      state.editor = null;
+      state.editorUi = null;
+      state.selection = null;
+      state.file = { status: 'ready', path: file.path, data: updated, targetLine: null, notice: `已保存 · ${stamp}` };
+      renderViewer();
+      updateAiContextLabel();
+      renderTree();
+      void loadGitStatus();
+    } catch (error) {
+      if (state.editor !== ed) return;
+      ed.saving = false;
+      ed.error = describeSaveError(error);
+      ed.canReload = !!(error && error.code === 'conflict');
+      refreshEditorUi();
+      renderEditorBanner();
+    }
+  }
+
+  // ---------- 差异解析与渲染 ----------
+
+  /**
+   * 解析 unified diff 文本为带行号的展示条目。
+   * @param {string} diffText diff 文本
+   * @returns {{ type: string, text: string, oldLine: number | null, newLine: number | null }[]} 条目
+   */
+  function parseUnifiedDiff(diffText) {
+    const lines = String(diffText || '').split('\n');
+    const entries = [];
+    let oldLine = 0;
+    let newLine = 0;
+    let inHunk = false;
+    for (const line of lines) {
+      const hunk = line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
+      if (hunk) {
+        oldLine = Number(hunk[1]);
+        newLine = Number(hunk[2]);
+        inHunk = true;
+        entries.push({ type: 'hunk', text: line, oldLine: null, newLine: null });
+        continue;
+      }
+      if (!inHunk) {
+        entries.push({ type: 'meta', text: line, oldLine: null, newLine: null });
+        continue;
+      }
+      if (line.startsWith('\\')) {
+        entries.push({ type: 'meta', text: line, oldLine: null, newLine: null });
+        continue;
+      }
+      if (line.startsWith('+')) {
+        entries.push({ type: 'add', text: line.slice(1), oldLine: null, newLine });
+        newLine += 1;
+        continue;
+      }
+      if (line.startsWith('-')) {
+        entries.push({ type: 'del', text: line.slice(1), oldLine, newLine: null });
+        oldLine += 1;
+        continue;
+      }
+      if (line.startsWith(' ')) {
+        entries.push({ type: 'ctx', text: line.slice(1), oldLine, newLine });
+        oldLine += 1;
+        newLine += 1;
+        continue;
+      }
+      entries.push({ type: 'meta', text: line, oldLine: null, newLine: null });
+    }
+    while (entries.length > 0 && entries[entries.length - 1].type === 'meta' && entries[entries.length - 1].text === '') {
+      entries.pop();
+    }
+    return entries;
+  }
+
+  /**
+   * 把差异条目渲染为带新旧行号的容器。
+   * @param {HTMLElement} container 容器
+   * @param {object[]} entries 差异条目
+   */
+  function renderDiffEntries(container, entries) {
+    const fragment = document.createDocumentFragment();
+    for (const entry of entries) {
+      const row = document.createElement('div');
+      row.className = `diff-line is-${entry.type}`;
+      const oldNo = document.createElement('span');
+      oldNo.className = 'diff-no';
+      oldNo.textContent = entry.oldLine != null ? String(entry.oldLine) : '';
+      const newNo = document.createElement('span');
+      newNo.className = 'diff-no';
+      newNo.textContent = entry.newLine != null ? String(entry.newLine) : '';
+      const sign = document.createElement('span');
+      sign.className = 'diff-sign';
+      sign.textContent = entry.type === 'add' ? '+' : entry.type === 'del' ? '-' : ' ';
+      const text = document.createElement('span');
+      text.className = 'diff-text';
+      text.textContent = entry.text;
+      row.appendChild(oldNo);
+      row.appendChild(newNo);
+      row.appendChild(sign);
+      row.appendChild(text);
+      fragment.appendChild(row);
+    }
+    container.replaceChildren(fragment);
+  }
+
+  /**
+   * 创建 diff 模式切换按钮。
+   * @param {string} label 按钮文本
+   * @param {boolean} active 是否当前模式
+   * @param {() => void} onClick 点击回调
+   * @returns {HTMLButtonElement} 按钮
+   */
+  function buildModeButton(label, active, onClick) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `btn${active ? ' is-active' : ''}`;
+    btn.textContent = label;
+    btn.setAttribute('aria-pressed', String(active));
+    btn.addEventListener('click', onClick);
+    return btn;
+  }
+
+  /**
+   * 打开某个 Git 改动条目的差异视图。
+   * @param {object} entry Git 状态条目
+   */
+  async function openGitDiff(entry) {
+    if (!entry || !entry.path) return;
+    state.selection = null;
+    state.compare = null;
+    state.htmlPreviewPath = null;
+    state.viewMode = 'diff';
+    state.git.selected = entry.path;
+    const staged = !!entry.staged && !entry.unstaged && !entry.untracked;
+    state.diff = {
+      status: 'loading',
+      path: entry.path,
+      staged,
+      untracked: !!entry.untracked,
+      entry,
+      data: null,
+      error: null,
+      reason: null,
+      seq: state.diff.seq + 1,
+    };
+    renderTree();
+    renderViewer();
+    updateAiContextLabel();
+    await fetchGitDiff(state.diff.seq);
+  }
+
+  /**
+   * 请求当前 diff 数据。
+   * @param {number} seq 请求序号（用于丢弃过期响应）
+   */
+  async function fetchGitDiff(seq) {
+    const diff = state.diff;
+    if (!diff || !diff.path) return;
+    const params = new URLSearchParams();
+    params.set('path', diff.path);
+    if (diff.staged) params.set('staged', '1');
+    if (diff.untracked) params.set('untracked', '1');
+    try {
+      const data = await api(`/api/git/diff?${params.toString()}`);
+      if (state.diff.seq !== seq) return;
+      if (data.available === false) {
+        state.diff = { ...state.diff, status: 'error', data: null, error: null, reason: data.reason || 'not_a_repo' };
+      } else {
+        state.diff = {
+          ...state.diff,
+          status: 'ready',
+          data,
+          error: null,
+          reason: null,
+          staged: !!data.staged,
+          untracked: !!data.untracked,
+        };
+      }
+    } catch (error) {
+      if (state.diff.seq !== seq) return;
+      state.diff = { ...state.diff, status: 'error', data: null, error: describeError(error), reason: null };
+    }
+    if (state.viewMode === 'diff') renderViewer();
+    updateAiContextLabel();
+    renderTree();
+  }
+
+  /**
+   * 重新加载当前 diff（保留旧内容直到新结果返回）。
+   */
+  async function reloadGitDiff() {
+    const diff = state.diff;
+    if (!diff || !diff.path) return;
+    const seq = state.diff.seq + 1;
+    state.diff = { ...diff, seq, status: state.diff.data ? 'ready' : 'loading', error: null };
+    if (state.viewMode === 'diff') renderViewer();
+    await fetchGitDiff(seq);
+  }
+
+  /**
+   * 在「工作区 / 暂存区」差异之间切换。
+   * @param {boolean} staged 是否查看暂存区
+   */
+  async function switchGitDiffMode(staged) {
+    const diff = state.diff;
+    if (!diff || diff.staged === staged) return;
+    const seq = state.diff.seq + 1;
+    state.diff = { ...diff, seq, staged, status: 'loading', data: null, error: null, reason: null };
+    if (state.viewMode === 'diff') renderViewer();
+    updateAiContextLabel();
+    await fetchGitDiff(seq);
+  }
+
+  /**
+   * 渲染 Git 差异视图。
+   * @param {HTMLElement} viewer 容器
+   * @param {object} diff diff 状态
+   */
+  function renderDiffView(viewer, diff) {
+    const article = document.createElement('article');
+    article.className = 'file-view diff-view';
+
+    const head = document.createElement('div');
+    head.className = 'file-head';
+    const pathEl = document.createElement('div');
+    pathEl.className = 'file-path';
+    pathEl.textContent = diff.path;
+    pathEl.title = diff.path;
+    head.appendChild(pathEl);
+
+    const meta = document.createElement('div');
+    meta.className = 'file-meta';
+    const data = diff.data;
+    if (diff.status === 'ready' && data) {
+      const add = document.createElement('span');
+      add.className = 'diff-stat-add';
+      add.textContent = `+${data.additions || 0}`;
+      meta.appendChild(add);
+      const del = document.createElement('span');
+      del.className = 'diff-stat-del';
+      del.textContent = `−${data.deletions || 0}`;
+      meta.appendChild(del);
+    }
+    const tag = document.createElement('span');
+    tag.className = 'tag';
+    tag.textContent = diff.untracked ? '未跟踪' : diff.staged ? '暂存区改动' : 'Git 改动';
+    meta.appendChild(tag);
+    head.appendChild(meta);
+    article.appendChild(head);
+
+    if (diff.status === 'loading') {
+      const note = document.createElement('p');
+      note.className = 'notice';
+      note.setAttribute('role', 'status');
+      note.textContent = '正在读取 Git 差异…';
+      article.appendChild(note);
+      viewer.appendChild(article);
+      return;
+    }
+    if (diff.status === 'error') {
+      const note = document.createElement('p');
+      note.className = 'notice notice-error';
+      note.setAttribute('role', 'alert');
+      note.textContent = diff.reason
+        ? GIT_REASON_TEXT[diff.reason] || '无法读取 Git 差异。'
+        : diff.error || '无法读取 Git 差异。';
+      article.appendChild(note);
+      viewer.appendChild(article);
+      return;
+    }
+
+    const tools = document.createElement('div');
+    tools.className = 'file-tools';
+    tools.setAttribute('role', 'toolbar');
+    tools.setAttribute('aria-label', 'Git 改动操作');
+    appendAiPresetButtons(
+      tools,
+      [
+        { action: 'explain', label: '解释改动' },
+        { action: 'review', label: '审查改动' },
+        { action: 'tests', label: '生成测试' },
+      ],
+      'AI',
+      (spec) => `让 AI ${spec.label}当前文件的 Git 改动`,
+    );
+    if (diff.entry && diff.entry.staged && diff.entry.unstaged) {
+      const modes = document.createElement('span');
+      modes.className = 'diff-mode';
+      modes.appendChild(buildModeButton('工作区', !diff.staged, () => void switchGitDiffMode(false)));
+      modes.appendChild(buildModeButton('暂存区', diff.staged, () => void switchGitDiffMode(true)));
+      tools.appendChild(modes);
+    }
+    const spacer = document.createElement('span');
+    spacer.className = 'file-tools-spacer';
+    tools.appendChild(spacer);
+    const openFileBtn = document.createElement('button');
+    openFileBtn.type = 'button';
+    openFileBtn.className = 'btn';
+    openFileBtn.textContent = '在文件中打开';
+    openFileBtn.title = '打开该文件的当前内容';
+    openFileBtn.addEventListener('click', () => {
+      state.selectedFile = diff.path;
+      persistState(false);
+      renderTree();
+      void loadFile(diff.path);
+    });
+    tools.appendChild(openFileBtn);
+    appendAiPanelButton(tools, false);
+    article.appendChild(tools);
+
+    if (data && data.error) {
+      const note = document.createElement('p');
+      note.className = 'notice notice-error';
+      note.setAttribute('role', 'alert');
+      note.textContent = '读取 Git 差异失败，请重试。';
+      article.appendChild(note);
+    } else if (data && data.binary) {
+      const note = document.createElement('p');
+      note.className = 'notice';
+      note.textContent = '二进制文件无法以文本形式显示差异，可在「在文件中打开」查看文件信息。';
+      article.appendChild(note);
+    } else if (data && data.tooLarge) {
+      const note = document.createElement('p');
+      note.className = 'notice';
+      note.textContent = '差异内容过大，无法显示；请使用「在文件中打开」查看当前内容。';
+      article.appendChild(note);
+    } else if (data && data.diff && data.diff.trim()) {
+      if (data.truncated) {
+        const note = document.createElement('p');
+        note.className = 'notice';
+        note.textContent = '差异内容过长，仅显示前 2000 行。';
+        article.appendChild(note);
+      }
+      const wrap = document.createElement('div');
+      wrap.className = 'diff-wrap';
+      wrap.tabIndex = 0;
+      wrap.setAttribute('role', 'region');
+      wrap.setAttribute('aria-label', `${diff.path} 的 Git 差异`);
+      renderDiffEntries(wrap, parseUnifiedDiff(data.diff));
+      article.appendChild(wrap);
+    } else {
+      const note = document.createElement('p');
+      note.className = 'notice';
+      note.textContent = '没有可显示的差异（可能改动已被撤销，或文件内容与已提交版本一致）。';
+      article.appendChild(note);
+    }
+    viewer.appendChild(article);
+  }
+
+  // ---------- 本地修改对比（AI 执行后） ----------
+
+  /**
+   * 按行拆分文本，统一换行符并去掉末尾换行产生的空行。
+   * @param {string} text 文本
+   * @returns {string[]} 行数组
+   */
+  function splitTextLines(text) {
+    const normalized = String(text || '').replace(/\r\n/g, '\n');
+    if (normalized === '') return [];
+    const lines = normalized.split('\n');
+    if (lines.length > 0 && lines[lines.length - 1] === '') lines.pop();
+    return lines;
+  }
+
+  /**
+   * 计算修改前后的行级差异操作序列（LCS，超大规模退化为整块替换）。
+   * @param {string[]} beforeLines 修改前行
+   * @param {string[]} afterLines 修改后行
+   * @returns {{ type: 'ctx' | 'add' | 'del', text: string }[]} 操作序列
+   */
+  function computeDiffOps(beforeLines, afterLines) {
+    const n = beforeLines.length;
+    const m = afterLines.length;
+    let start = 0;
+    while (start < n && start < m && beforeLines[start] === afterLines[start]) start += 1;
+    let endN = n;
+    let endM = m;
+    while (endN > start && endM > start && beforeLines[endN - 1] === afterLines[endM - 1]) {
+      endN -= 1;
+      endM -= 1;
+    }
+    const ops = [];
+    for (let i = 0; i < start; i += 1) ops.push({ type: 'ctx', text: beforeLines[i] });
+    const midN = endN - start;
+    const midM = endM - start;
+    if (midN * midM <= 1000000) {
+      const width = midM + 1;
+      const dp = new Int32Array((midN + 1) * width);
+      for (let i = midN - 1; i >= 0; i -= 1) {
+        for (let j = midM - 1; j >= 0; j -= 1) {
+          if (beforeLines[start + i] === afterLines[start + j]) {
+            dp[i * width + j] = dp[(i + 1) * width + j + 1] + 1;
+          } else {
+            dp[i * width + j] = Math.max(dp[(i + 1) * width + j], dp[i * width + j + 1]);
+          }
+        }
+      }
+      let i = 0;
+      let j = 0;
+      while (i < midN && j < midM) {
+        if (beforeLines[start + i] === afterLines[start + j]) {
+          ops.push({ type: 'ctx', text: beforeLines[start + i] });
+          i += 1;
+          j += 1;
+        } else if (dp[(i + 1) * width + j] >= dp[i * width + j + 1]) {
+          ops.push({ type: 'del', text: beforeLines[start + i] });
+          i += 1;
+        } else {
+          ops.push({ type: 'add', text: afterLines[start + j] });
+          j += 1;
+        }
+      }
+      while (i < midN) {
+        ops.push({ type: 'del', text: beforeLines[start + i] });
+        i += 1;
+      }
+      while (j < midM) {
+        ops.push({ type: 'add', text: afterLines[start + j] });
+        j += 1;
+      }
+    } else {
+      for (let i = start; i < endN; i += 1) ops.push({ type: 'del', text: beforeLines[i] });
+      for (let j = start; j < endM; j += 1) ops.push({ type: 'add', text: afterLines[j] });
+    }
+    for (let i = endN; i < n; i += 1) ops.push({ type: 'ctx', text: beforeLines[i] });
+    return ops;
+  }
+
+  /**
+   * 由行差异生成带上下文（上下各 3 行）的 hunks 条目与统一 diff 文本。
+   * @param {string[]} beforeLines 修改前行
+   * @param {string[]} afterLines 修改后行
+   * @returns {{ entries: object[], additions: number, deletions: number, diffText: string }} 结果
+   */
+  function buildCompareData(beforeLines, afterLines) {
+    const ops = computeDiffOps(beforeLines, afterLines);
+    let oldLine = 1;
+    let newLine = 1;
+    let additions = 0;
+    let deletions = 0;
+    const changes = [];
+    const numbered = ops.map((op, index) => {
+      const entry = { type: op.type, text: op.text, oldLine: null, newLine: null };
+      if (op.type === 'ctx') {
+        entry.oldLine = oldLine;
+        entry.newLine = newLine;
+        oldLine += 1;
+        newLine += 1;
+      } else if (op.type === 'del') {
+        entry.oldLine = oldLine;
+        oldLine += 1;
+        deletions += 1;
+        changes.push(index);
+      } else {
+        entry.newLine = newLine;
+        newLine += 1;
+        additions += 1;
+        changes.push(index);
+      }
+      return entry;
+    });
+    if (changes.length === 0) return { entries: [], additions: 0, deletions: 0, diffText: '' };
+
+    const context = 3;
+    const ranges = [];
+    let rangeStart = Math.max(0, changes[0] - context);
+    let rangeEnd = Math.min(numbered.length - 1, changes[0] + context);
+    for (let k = 1; k < changes.length; k += 1) {
+      const s = Math.max(0, changes[k] - context);
+      const e = Math.min(numbered.length - 1, changes[k] + context);
+      if (s <= rangeEnd + 1) rangeEnd = Math.max(rangeEnd, e);
+      else {
+        ranges.push([rangeStart, rangeEnd]);
+        rangeStart = s;
+        rangeEnd = e;
+      }
+    }
+    ranges.push([rangeStart, rangeEnd]);
+
+    const entries = [];
+    const diffLines = [];
+    for (const [s, e] of ranges) {
+      const slice = numbered.slice(s, e + 1);
+      let oldStart = null;
+      let newStart = null;
+      let oldCount = 0;
+      let newCount = 0;
+      for (const item of slice) {
+        if (item.oldLine != null) {
+          if (oldStart == null) oldStart = item.oldLine;
+          oldCount += 1;
+        }
+        if (item.newLine != null) {
+          if (newStart == null) newStart = item.newLine;
+          newCount += 1;
+        }
+      }
+      const header = `@@ -${oldStart ?? 0},${oldCount} +${newStart ?? 0},${newCount} @@`;
+      entries.push({ type: 'hunk', text: header, oldLine: null, newLine: null });
+      diffLines.push(header);
+      for (const item of slice) {
+        entries.push(item);
+        diffLines.push(`${item.type === 'add' ? '+' : item.type === 'del' ? '-' : ' '}${item.text}`);
+      }
+    }
+    return { entries, additions, deletions, diffText: diffLines.join('\n') };
+  }
+
+  /**
+   * 打开本地修改对比视图（修改前内容 → 修改后内容）。
+   * @param {string} path 相对路径
+   * @param {object} before 修改前文件响应
+   * @param {object} after 修改后文件响应
+   * @param {string} label 对比标签
+   */
+  function openCompareView(path, before, after, label) {
+    const beforeLines = splitTextLines(before.content);
+    const afterLines = splitTextLines(after.content);
+    const built = buildCompareData(beforeLines, afterLines);
+    state.selection = null;
+    state.editor = null;
+    state.editorUi = null;
+    state.htmlPreviewPath = null;
+    state.diff = { ...state.diff, seq: state.diff.seq + 1 };
+    state.viewMode = 'compare';
+    state.compare = {
+      path,
+      label: label || '修改对比',
+      beforeHash: before.contentHash,
+      afterHash: after.contentHash,
+      beforeLineCount: beforeLines.length,
+      afterLineCount: afterLines.length,
+      additions: built.additions,
+      deletions: built.deletions,
+      entries: built.entries,
+      diffText: built.diffText,
+      identical: built.entries.length === 0,
+    };
+    renderViewer();
+    updateAiContextLabel();
+  }
+
+  /**
+   * 渲染本地修改对比视图。
+   * @param {HTMLElement} viewer 容器
+   * @param {object} compare 对比状态
+   */
+  function renderCompareView(viewer, compare) {
+    const article = document.createElement('article');
+    article.className = 'file-view compare-view';
+
+    const head = document.createElement('div');
+    head.className = 'file-head';
+    const pathEl = document.createElement('div');
+    pathEl.className = 'file-path';
+    pathEl.textContent = compare.path;
+    pathEl.title = compare.path;
+    head.appendChild(pathEl);
+
+    const meta = document.createElement('div');
+    meta.className = 'file-meta';
+    const add = document.createElement('span');
+    add.className = 'diff-stat-add';
+    add.textContent = `+${compare.additions}`;
+    meta.appendChild(add);
+    const del = document.createElement('span');
+    del.className = 'diff-stat-del';
+    del.textContent = `−${compare.deletions}`;
+    meta.appendChild(del);
+    const linesEl = document.createElement('span');
+    linesEl.textContent = `${compare.beforeLineCount} → ${compare.afterLineCount} 行`;
+    meta.appendChild(linesEl);
+    const tag = document.createElement('span');
+    tag.className = 'tag';
+    tag.textContent = '修改对比';
+    meta.appendChild(tag);
+    head.appendChild(meta);
+    article.appendChild(head);
+
+    const tools = document.createElement('div');
+    tools.className = 'file-tools';
+    tools.setAttribute('role', 'toolbar');
+    tools.setAttribute('aria-label', '修改对比操作');
+    appendAiPresetButtons(
+      tools,
+      [
+        { action: 'explain', label: '解释改动' },
+        { action: 'review', label: '审查改动' },
+        { action: 'tests', label: '生成测试' },
+      ],
+      'AI',
+      (spec) => `让 AI ${spec.label}当前修改对比`,
+    );
+    const spacer = document.createElement('span');
+    spacer.className = 'file-tools-spacer';
+    tools.appendChild(spacer);
+    const backBtn = document.createElement('button');
+    backBtn.type = 'button';
+    backBtn.className = 'btn';
+    backBtn.textContent = '返回文件';
+    backBtn.addEventListener('click', () => {
+      state.selectedFile = compare.path;
+      persistState(false);
+      renderTree();
+      void loadFile(compare.path);
+    });
+    tools.appendChild(backBtn);
+    appendAiPanelButton(tools, false);
+    article.appendChild(tools);
+
+    const notice = document.createElement('p');
+    notice.className = 'notice';
+    notice.setAttribute('role', 'status');
+    notice.textContent = `${compare.label}：共新增 ${compare.additions} 行、删除 ${compare.deletions} 行。`;
+    article.appendChild(notice);
+
+    if (compare.identical) {
+      const empty = document.createElement('p');
+      empty.className = 'notice';
+      empty.textContent = '修改前后内容一致，没有差异。';
+      article.appendChild(empty);
+    } else {
+      const wrap = document.createElement('div');
+      wrap.className = 'diff-wrap';
+      wrap.tabIndex = 0;
+      wrap.setAttribute('role', 'region');
+      wrap.setAttribute('aria-label', `${compare.path} 修改对比`);
+      renderDiffEntries(wrap, compare.entries);
+      article.appendChild(wrap);
+    }
+    viewer.appendChild(article);
+  }
+
+  // ---------- 选中行与 AI 上下文 ----------
+
+  /**
+   * 根据 state.selection 更新文件视图中的选中行提示条。
+   */
+  function updateSelectionUi() {
+    const bar = document.getElementById('selection-bar');
+    updateAiContextLabel();
+    if (!bar) return;
+    const sel = state.selection;
+    const file = state.file;
+    if (
+      !sel ||
+      !file ||
+      file.status !== 'ready' ||
+      file.path !== sel.path ||
+      state.viewMode !== 'file' ||
+      (state.editor && state.editor.active)
+    ) {
+      bar.hidden = true;
+      return;
+    }
+    bar.hidden = false;
+    const info = bar.querySelector('.selection-info');
+    if (info) {
+      info.textContent = sel.start === sel.end ? `已选第 ${sel.start} 行` : `已选第 ${sel.start}–${sel.end} 行`;
+    }
+  }
+
+  /**
+   * 更新 AI 面板头部的当前上下文提示。
+   */
+  function updateAiContextLabel() {
+    if (!els.aiContext) return;
+    if (state.viewMode === 'diff' && state.diff && state.diff.path) {
+      const diff = state.diff;
+      let text = `${diff.path} · Git 改动`;
+      if (diff.status === 'loading') text = `${diff.path} · 读取差异中…`;
+      else if (diff.status === 'ready' && diff.data) {
+        text = `${diff.path} · ${diff.untracked ? '未跟踪' : diff.staged ? '暂存区' : 'Git 改动'}（+${
+          diff.data.additions || 0
+        } −${diff.data.deletions || 0}）`;
+      }
+      els.aiContext.textContent = text;
+      els.aiContext.title = diff.path;
+      return;
+    }
+    if (state.viewMode === 'compare' && state.compare) {
+      els.aiContext.textContent = `${state.compare.path} · 修改对比`;
+      els.aiContext.title = state.compare.path;
+      return;
+    }
+    const file = state.file;
+    if (!file || file.status !== 'ready' || !file.data || file.data.binary) {
+      if (file && file.status === 'loading') {
+        els.aiContext.textContent = `${file.path} · 读取中…`;
+        els.aiContext.title = file.path;
+      } else if (file && file.status === 'ready' && file.data && file.data.binary) {
+        els.aiContext.textContent = `${file.path} · ${file.data.image ? '图片' : '二进制文件'}`;
+        els.aiContext.title = file.path;
+      } else {
+        els.aiContext.textContent = '未选择文件';
+        els.aiContext.title = '';
+      }
+      return;
+    }
+    const sel = state.selection;
+    if (sel && sel.path === file.path) {
+      const range = sel.start === sel.end ? `第 ${sel.start} 行` : `第 ${sel.start}–${sel.end} 行`;
+      els.aiContext.textContent = `${file.path} · ${range}`;
+      els.aiContext.title = `${file.path}:L${sel.start}-L${sel.end}`;
+      return;
+    }
+    els.aiContext.textContent = `${file.path} · 整文件`;
+    els.aiContext.title = file.path;
+  }
+
+  /**
+   * 统计文本前 endExclusive 个字符内的换行数量。
+   * @param {string} text 文本
+   * @param {number} endExclusive 结束位置（不含）
+   * @returns {number} 换行数
+   */
+  function countNewlinesUpTo(text, endExclusive) {
+    const limit = Math.max(0, Math.min(text.length, endExclusive));
+    let count = 0;
+    for (let i = 0; i < limit; i += 1) {
+      if (text.charCodeAt(i) === 10) count += 1;
+    }
+    return count;
+  }
+
+  /**
+   * 从页面文本选区同步选中行范围（只处理落在代码区内的选区）。
+   */
+  function syncSelectionFromDom() {
+    const file = state.file;
+    if (!file || file.status !== 'ready' || !file.data || file.data.binary) return;
+    if (state.viewMode !== 'file' || (state.editor && state.editor.active)) return;
+    const codeEl = els.viewer.querySelector('.code code');
+    const selection = window.getSelection();
+    if (!codeEl || !selection || selection.rangeCount === 0 || selection.isCollapsed) return;
+    const range = selection.getRangeAt(0);
+    if (!codeEl.contains(range.startContainer) || !codeEl.contains(range.endContainer)) return;
+    const content = codeEl.textContent || '';
+    const selectedText = range.toString();
+    if (!selectedText) return;
+    const prefix = document.createRange();
+    prefix.selectNodeContents(codeEl);
+    prefix.setEnd(range.startContainer, range.startOffset);
+    const startOffset = Math.min(content.length, prefix.toString().length);
+    const endIndex = Math.max(startOffset, Math.min(Math.max(0, content.length - 1), startOffset + selectedText.length - 1));
+    const start = countNewlinesUpTo(content, startOffset) + 1;
+    const end = countNewlinesUpTo(content, endIndex) + 1;
+    const lineCount = Math.max(1, String(content).split('\n').length);
+    const next = {
+      path: file.path,
+      start: Math.max(1, Math.min(start, lineCount)),
+      end: Math.max(1, Math.min(end, lineCount)),
+    };
+    if (next.end < next.start) next.end = next.start;
+    if (
+      state.selection &&
+      state.selection.path === next.path &&
+      state.selection.start === next.start &&
+      state.selection.end === next.end
+    ) {
+      return;
+    }
+    state.selection = next;
+    updateSelectionUi();
+  }
+
+  /**
+   * 当前 AI 上下文：差异/对比视图优先，其次选中行，最后当前文件。
+   * @returns {object | null} 上下文对象
+   */
+  function getAiContext() {
+    if (state.viewMode === 'diff' && state.diff) {
+      const diff = state.diff;
+      if (diff.status !== 'ready' || !diff.data) return null;
+      if (diff.data.binary || diff.data.tooLarge || !diff.data.diff || !diff.data.diff.trim()) return null;
+      return {
+        kind: 'diff',
+        path: diff.path,
+        staged: !!diff.staged,
+        untracked: !!diff.untracked,
+        additions: diff.data.additions || 0,
+        deletions: diff.data.deletions || 0,
+        diff: diff.data.diff,
+        truncated: !!diff.data.truncated,
+      };
+    }
+    if (state.viewMode === 'compare' && state.compare) {
+      const compare = state.compare;
+      if (compare.identical || !compare.diffText) return null;
+      return {
+        kind: 'compare',
+        path: compare.path,
+        label: compare.label,
+        additions: compare.additions,
+        deletions: compare.deletions,
+        diff: compare.diffText,
+      };
+    }
+    const file = state.file;
+    if (!file || file.status !== 'ready' || !file.data || file.data.binary) return null;
+    const data = file.data;
+    const sel = state.selection;
+    if (sel && sel.path === data.path) {
+      const lines = String(data.content || '').split('\n');
+      const start = Math.max(1, Math.min(sel.start, lines.length));
+      const end = Math.max(start, Math.min(sel.end, lines.length));
+      return {
+        kind: 'selection',
+        path: data.path,
+        language: data.language,
+        lineCount: data.lineCount,
+        start,
+        end,
+        code: lines.slice(start - 1, end).join('\n'),
+      };
+    }
+    return {
+      kind: 'file',
+      path: data.path,
+      language: data.language,
+      lineCount: data.lineCount,
+    };
+  }
+
+  // ---------- AI 助手 ----------
+
+  const AI_PRESET_LABELS = { explain: '解释', review: '审查', tests: '生成测试' };
+
+  /**
+   * 生成新的取消/请求 ID。
+   * @returns {string} ID
+   */
+  function newAiRequestId() {
+    try {
+      if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+    } catch {
+      // 回退到时间戳 + 随机数
+    }
+    return `ai-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  }
+
+  /**
+   * 把 AI 调用错误翻译为可读提示。
+   * @param {object} error 错误对象
+   * @returns {string} 提示文本
+   */
+  function describeAiError(error) {
+    const code = error && error.code ? String(error.code) : '';
+    switch (code) {
+      case 'NOT_PERMITTED':
+        return '当前插件未声明 AI 权限（permissions.agent）。';
+      case 'PERMISSION_DENIED':
+        return 'AI 权限已被关闭，请在插件详情中开启「运行 Agent」权限后重试。';
+      case 'APPROVAL_REQUIRED':
+        return '未能确认 AI 权限。请保持页面打开后在提示中允许，然后重试。';
+      case 'BUSY':
+        return '当前有 AI 任务或会话正忙，请稍后重试。';
+      case 'CANCELLED':
+        return '已取消。';
+      case 'RESULT_UNKNOWN':
+        return '结果未知，任务可能已经执行。请先在会话中确认，避免重复发送。';
+      case 'RUNTIME_UNAVAILABLE':
+        return 'AI 运行时暂不可用，请稍后重试。';
+      case 'SESSION_NOT_FOUND':
+        return '找不到对应的会话。';
+      case 'INVALID_ARGUMENTS':
+        return '请求参数无效。';
+      case 'REQUEST_NOT_FOUND':
+        return '该请求已失效或已被处理。';
+      default:
+        return `AI 调用失败${code ? `：${code}` : ''}。`;
+    }
+  }
+
+  /**
+   * 设置 AI 面板底部状态提示。
+   * @param {string} text 文本
+   * @param {boolean} [isError] 是否错误
+   */
+  function setAiNote(text, isError) {
+    els.aiNote.textContent = text || '';
+    els.aiNote.classList.toggle('is-error', !!isError);
+  }
+
+  /**
+   * 滚动 AI 对话记录到底部。
+   */
+  function scrollAiLog() {
+    els.aiLog.scrollTop = els.aiLog.scrollHeight;
+  }
+
+  /**
+   * 打开 AI 面板。
+   */
+  function openAiPanel() {
+    state.ai.open = true;
+    els.aiPanel.hidden = false;
+    updateAiContextLabel();
+    refreshAiControls();
+  }
+
+  /**
+   * 关闭 AI 面板（不取消正在运行的 AI 任务）。
+   */
+  function closeAiPanel() {
+    state.ai.open = false;
+    els.aiPanel.hidden = true;
+    refreshAiControls();
+  }
+
+  /**
+   * 切换 AI 面板的显示状态。
+   */
+  function toggleAiPanel() {
+    if (state.ai.open) closeAiPanel();
+    else openAiPanel();
+  }
+
+  /**
+   * 刷新 AI 面板按钮可用状态。
+   */
+  function refreshAiControls() {
+    const running = state.ai.running;
+    els.aiSend.disabled = running;
+    els.aiNew.disabled = running || state.ai.approvals.size > 0;
+    els.aiCancel.hidden = !running || !state.ai.requestId;
+    els.aiOpenChat.disabled = !state.ai.sessionId;
+    const panelBtn = els.viewer.querySelector('.file-tools button[aria-expanded]');
+    if (panelBtn) panelBtn.setAttribute('aria-expanded', String(!!state.ai.open));
+  }
+
+  /**
+   * 追加一条对话消息。
+   * @param {'user' | 'assistant'} role 角色
+   * @param {string} text 文本
+   * @param {string} [extraClass] 额外类名
+   * @returns {{ wrap: HTMLDivElement, body: HTMLDivElement }} 元素引用
+   */
+  function appendAiMessage(role, text, extraClass) {
+    const empty = els.aiLog.querySelector('.ai-empty');
+    if (empty) empty.remove();
+    const wrap = document.createElement('div');
+    wrap.className = `ai-msg ai-msg-${role}${extraClass ? ` ${extraClass}` : ''}`;
+    const roleEl = document.createElement('div');
+    roleEl.className = 'ai-role';
+    roleEl.textContent = role === 'user' ? '你' : 'AI';
+    const body = document.createElement('div');
+    body.className = 'ai-msg-body';
+    body.textContent = text || '';
+    wrap.appendChild(roleEl);
+    wrap.appendChild(body);
+    els.aiLog.appendChild(wrap);
+    scrollAiLog();
+    return { wrap, body };
+  }
+
+  /**
+   * 在一条 AI 消息内追加工具调用记录。
+   * @param {HTMLElement} wrap 消息容器
+   * @param {string} text 文本
+   */
+  function appendAiTool(wrap, text) {
+    const line = document.createElement('div');
+    line.className = 'ai-tool';
+    line.textContent = text;
+    wrap.appendChild(line);
+    scrollAiLog();
+  }
+
+  /**
+   * 构造发送给 Agent 的上下文引用文本。
+   * @param {object} ctx 上下文
+   * @returns {string} 引用文本
+   */
+  function buildAiReference(ctx) {
+    const rootLine = state.root ? `项目根目录：${state.root}\n` : '';
+    const absolute = state.root ? `${state.root}/${ctx.path}` : ctx.path;
+    if (ctx.kind === 'diff' || ctx.kind === 'compare') {
+      const scope =
+        ctx.kind === 'diff'
+          ? ctx.untracked
+            ? '未跟踪的新文件'
+            : ctx.staged
+              ? '暂存区改动'
+              : '工作区改动'
+          : ctx.label || '修改前后对比';
+      let diff = String(ctx.diff || '');
+      let clipped = false;
+      if (diff.length > 20000) {
+        diff = diff.slice(0, 20000);
+        clipped = true;
+      }
+      const fence = '```';
+      const header =
+        ctx.kind === 'compare' ? `--- 修改前\n+++ 修改后\n` : '';
+      return (
+        `${rootLine}目标：文件 ${ctx.path}（绝对路径：${absolute}）的${scope}（+${ctx.additions} −${ctx.deletions}）\n\n` +
+        `差异内容：\n${fence}diff\n${header}${diff}\n${fence}${clipped ? '\n（差异过长，已截断）' : ''}\n\n`
+      );
+    }
+    if (ctx.kind === 'selection') {
+      const range = ctx.start === ctx.end ? `第 ${ctx.start} 行` : `第 ${ctx.start}-${ctx.end} 行`;
+      let code = ctx.code;
+      let clipped = false;
+      if (code.length > 20000) {
+        code = code.slice(0, 20000);
+        clipped = true;
+      }
+      const fence = '```';
+      const lang = ctx.language && ctx.language !== 'text' ? ctx.language : '';
+      return (
+        `${rootLine}目标：文件 ${ctx.path}（绝对路径：${absolute}）的${range}（引用：${ctx.path}:L${ctx.start}-L${ctx.end}）\n\n` +
+        `选中代码：\n${fence}${lang}\n${code}\n${fence}${clipped ? '\n（选中内容过长，已截断）' : ''}\n\n`
+      );
+    }
+    return `${rootLine}目标文件：${ctx.path}（绝对路径：${absolute}，共 ${ctx.lineCount} 行，引用：${ctx.path}）\n\n`;
+  }
+
+  /**
+   * 构造预设按钮的提示词。
+   * @param {string} action 预设动作
+   * @param {object} ctx 上下文
+   * @returns {string} 提示词
+   */
+  function buildPresetPrompt(action, ctx) {
+    const reference = buildAiReference(ctx);
+    const isDiff = ctx.kind === 'diff' || ctx.kind === 'compare';
+    const target = ctx.kind === 'selection' ? '选中的代码' : isDiff ? '这些改动' : '这个文件';
+    let task;
+    if (action === 'review') {
+      task = isDiff
+        ? `审查${target}，重点找出潜在 bug、边界问题、安全风险、兼容性与可维护性问题，并给出具体、可执行的修改建议。`
+        : `审查${target}，找出潜在 bug、边界问题、安全风险和可维护性问题，并给出具体、可执行的修改建议。`;
+    } else if (action === 'tests') {
+      task = isDiff
+        ? `针对${target}设计单元测试，列出需要新增或更新的测试用例（输入、预期结果），并指出需要优先覆盖的分支与边界情况。`
+        : `为${target}设计单元测试，列出测试用例（输入、预期结果）并指出需要优先覆盖的分支与边界情况。`;
+    } else {
+      task = isDiff
+        ? `解释${target}的目的、具体修改内容与可能的影响范围，指出需要注意的风险。`
+        : `解释${target}的作用、整体结构和关键逻辑，指出入口、数据流与值得注意的实现细节。`;
+    }
+    const suffix =
+      ctx.kind === 'selection'
+        ? ''
+        : isDiff
+          ? '\n如需更准确判断，请直接读取项目中的相关文件核对上下文。'
+          : '\n如果项目文件可访问，请直接读取并核对文件内容。';
+    return `${reference}请${task}${suffix}`;
+  }
+
+  /**
+   * 构造预设动作在对话中展示的简短标签。
+   * @param {string} action 预设动作
+   * @param {object} ctx 上下文
+   * @returns {string} 标签
+   */
+  function buildPresetLabel(action, ctx) {
+    const label = AI_PRESET_LABELS[action] || action;
+    if (ctx.kind === 'selection') {
+      const range = ctx.start === ctx.end ? `第 ${ctx.start} 行` : `第 ${ctx.start}–${ctx.end} 行`;
+      return `${label} ${ctx.path} ${range}`;
+    }
+    if (ctx.kind === 'diff') return `${label} ${ctx.path} 的 Git 改动`;
+    if (ctx.kind === 'compare') return `${label} ${ctx.path} 的修改对比`;
+    return `${label} ${ctx.path}`;
+  }
+
+  /**
+   * 构造自定义问题的完整提示词。
+   * @param {string} question 用户问题
+   * @param {object | null} [ctx] 上下文
+   * @returns {string} 提示词
+   */
+  function buildCustomPrompt(question, ctx) {
+    const context = ctx === undefined ? getAiContext() : ctx;
+    if (!context) return question;
+    return `${buildAiReference(context)}用户的请求：${question}`;
+  }
+
+  /**
+   * 执行文件级预设 AI 动作。
+   * @param {'explain' | 'review' | 'tests'} action 动作
+   */
+  function runAiPreset(action) {
+    openAiPanel();
+    if (state.ai.running) {
+      setAiNote('请等待当前 AI 任务完成，或先点击停止。', true);
+      return;
+    }
+    const ctx = getAiContext();
+    if (!ctx) {
+      setAiNote(
+        state.viewMode === 'diff' || state.viewMode === 'compare'
+          ? '当前没有可供 AI 分析的差异内容。'
+          : '请先打开一个文本文件。',
+        true,
+      );
+      return;
+    }
+    const prompt = buildPresetPrompt(action, ctx);
+    const label = buildPresetLabel(action, ctx);
+    void runAgentPrompt(prompt, label);
+  }
+
+  /**
+   * 显示一次工具调用授权卡片。
+   * @param {object} event permission.requested 事件
+   */
+  function handlePermissionRequested(event) {
+    if (!event || !event.requestId || !event.sessionId) return;
+    if (state.ai.approvals.has(event.requestId)) return;
+    const record = { event, card: null };
+    state.ai.approvals.set(event.requestId, record);
+
+    const card = document.createElement('div');
+    card.className = 'ai-card';
+    card.setAttribute('role', 'group');
+    card.setAttribute('aria-label', '工具调用授权');
+    const title = document.createElement('div');
+    title.className = 'ai-card-title';
+    title.textContent = `需要授权：${event.toolName || '工具调用'}`;
+    card.appendChild(title);
+    if (event.reason) {
+      const reason = document.createElement('p');
+      reason.className = 'ai-card-text';
+      reason.textContent = String(event.reason);
+      card.appendChild(reason);
+    }
+    if (event.toolInput !== undefined && event.toolInput !== null) {
+      let inputText = '';
+      try {
+        inputText = typeof event.toolInput === 'string' ? event.toolInput : JSON.stringify(event.toolInput, null, 2);
+      } catch {
+        inputText = '';
+      }
+      if (inputText) {
+        if (inputText.length > 2000) inputText = `${inputText.slice(0, 2000)}\n…`;
+        const pre = document.createElement('pre');
+        pre.className = 'ai-card-pre';
+        pre.textContent = inputText;
+        card.appendChild(pre);
+      }
+    }
+    const actions = document.createElement('div');
+    actions.className = 'ai-card-actions';
+    const allow = document.createElement('button');
+    allow.type = 'button';
+    allow.className = 'btn btn-small btn-primary';
+    allow.textContent = '允许一次';
+    const deny = document.createElement('button');
+    deny.type = 'button';
+    deny.className = 'btn btn-small';
+    deny.textContent = '拒绝';
+    const status = document.createElement('span');
+    status.className = 'ai-card-status';
+    actions.appendChild(allow);
+    actions.appendChild(deny);
+    actions.appendChild(status);
+    card.appendChild(actions);
+
+    const decide = (decision) => {
+      allow.disabled = true;
+      deny.disabled = true;
+      status.textContent = '正在提交…';
+      const agentApi = window.miniapp && window.miniapp.agent;
+      if (!agentApi || typeof agentApi.reply !== 'function') {
+        status.textContent = '当前环境无法提交授权决定。';
+        return;
+      }
+      Promise.resolve(
+        agentApi.reply({
+          sessionId: event.sessionId,
+          requestId: event.requestId,
+          decision,
+        }),
+      )
+        .then(() => {
+          removeApproval(event.requestId);
+          setAiNote(decision === 'allowOnce' ? '已允许一次工具调用。' : '已拒绝工具调用。');
+        })
+        .catch((error) => {
+          const code = error && error.code;
+          if (code === 'REQUEST_NOT_FOUND') {
+            removeApproval(event.requestId);
+            return;
+          }
+          allow.disabled = false;
+          deny.disabled = false;
+          status.textContent = describeAiError(error);
+        });
+    };
+    allow.addEventListener('click', () => decide('allowOnce'));
+    deny.addEventListener('click', () => decide('deny'));
+
+    record.card = card;
+    els.aiInteractions.appendChild(card);
+    els.aiInteractions.scrollTop = els.aiInteractions.scrollHeight;
+    refreshAiControls();
+    setAiNote('工具调用等待你的授权。');
+  }
+
+  /**
+   * 移除一张授权卡片并释放状态。
+   * @param {string} requestId 请求 ID
+   */
+  function removeApproval(requestId) {
+    const record = state.ai.approvals.get(requestId);
+    if (!record) return;
+    state.ai.approvals.delete(requestId);
+    if (record.card && record.card.parentNode) record.card.remove();
+    refreshAiControls();
+  }
+
+  /**
+   * 在面板中渲染问卷并等待用户提交回答。
+   * @param {object} request 问卷请求
+   * @returns {Promise<object[]>} 回答数组
+   */
+  function askQuestionInPage(request) {
+    return new Promise((resolveQuestion) => {
+      const card = document.createElement('div');
+      card.className = 'ai-card';
+      card.setAttribute('role', 'group');
+      card.setAttribute('aria-label', 'AI 需要你的回答');
+      const title = document.createElement('div');
+      title.className = 'ai-card-title';
+      title.textContent = (request && request.title) || 'AI 需要你的回答';
+      card.appendChild(title);
+
+      const questionSeq = ++state.ai.questionSeq;
+      const steps = request && Array.isArray(request.steps) ? request.steps : [];
+      const controls = [];
+      for (const step of steps) {
+        const stepEl = document.createElement('div');
+        stepEl.className = 'ai-question-step';
+        const label = document.createElement('div');
+        label.className = 'ai-question-label';
+        label.textContent = step.question || step.header || '请选择';
+        stepEl.appendChild(label);
+        if (step.description) {
+          const desc = document.createElement('p');
+          desc.className = 'ai-question-desc';
+          desc.textContent = step.description;
+          stepEl.appendChild(desc);
+        }
+        const inputType = step.selectionMode === 'multiple' ? 'checkbox' : 'radio';
+        const options = Array.isArray(step.options) ? step.options : [];
+        const inputs = [];
+        for (const option of options) {
+          const optionLabel = document.createElement('label');
+          optionLabel.className = 'ai-question-option';
+          const input = document.createElement('input');
+          input.type = inputType;
+          input.name = `ai-q-${questionSeq}-${step.id}`;
+          input.value = option.id;
+          optionLabel.appendChild(input);
+          const textWrap = document.createElement('span');
+          textWrap.className = 'ai-question-option-text';
+          const textEl = document.createElement('span');
+          textEl.textContent = option.label || option.id;
+          textWrap.appendChild(textEl);
+          if (option.description) {
+            const optionDesc = document.createElement('span');
+            optionDesc.className = 'ai-question-option-desc';
+            optionDesc.textContent = option.description;
+            textWrap.appendChild(optionDesc);
+          }
+          optionLabel.appendChild(textWrap);
+          stepEl.appendChild(optionLabel);
+          inputs.push(input);
+        }
+        const otherCaption = document.createElement('div');
+        otherCaption.className = 'ai-question-desc';
+        otherCaption.textContent = '其他（可选，填写自定义回答）';
+        const otherInput = document.createElement('input');
+        otherInput.type = 'text';
+        otherInput.className = 'ai-question-other';
+        otherInput.placeholder = '输入自定义回答';
+        otherInput.setAttribute('aria-label', `${step.question || '回答'} 的其他回答`);
+        stepEl.appendChild(otherCaption);
+        stepEl.appendChild(otherInput);
+        card.appendChild(stepEl);
+        controls.push({ step, inputs, otherInput });
+      }
+
+      const actions = document.createElement('div');
+      actions.className = 'ai-card-actions';
+      const submit = document.createElement('button');
+      submit.type = 'button';
+      submit.className = 'btn btn-small btn-primary';
+      submit.textContent = '提交回答';
+      const skip = document.createElement('button');
+      skip.type = 'button';
+      skip.className = 'btn btn-small';
+      skip.textContent = '跳过并继续';
+      actions.appendChild(submit);
+      actions.appendChild(skip);
+      card.appendChild(actions);
+      els.aiInteractions.appendChild(card);
+      els.aiInteractions.scrollTop = els.aiInteractions.scrollHeight;
+
+      const finish = (answers) => {
+        card.remove();
+        resolveQuestion(answers);
+      };
+      submit.addEventListener('click', () => {
+        const answers = controls.map(({ step, inputs, otherInput }) => {
+          const selectedOptionIds = inputs.filter((input) => input.checked).map((input) => input.value);
+          const otherText = otherInput.value.trim();
+          const selectedOther = otherText.length > 0;
+          return {
+            stepId: step.id,
+            selectedOptionIds,
+            selectedOther,
+            ...(selectedOther ? { otherText } : {}),
+            ...(selectedOptionIds.length === 0 && !selectedOther ? { skipped: true } : {}),
+          };
+        });
+        finish(answers);
+      });
+      skip.addEventListener('click', () => {
+        finish(steps.map((step) => ({ stepId: step.id, selectedOptionIds: [], selectedOther: false, skipped: true })));
+      });
+      submit.focus();
+    });
+  }
+
+  // ---------- AI 会话持久化与「交给 Agent 执行」 ----------
+
+  /**
+   * 把 AI 对话记录重置为空状态提示。
+   */
+  function renderAiEmpty() {
+    els.aiLog.replaceChildren();
+    els.aiInteractions.replaceChildren();
+    const empty = document.createElement('p');
+    empty.className = 'ai-empty';
+    empty.textContent =
+      '选择文件后点击「解释」「审查」或「生成测试」，也可以在下方直接提问。AI 由宿主会话中的 Agent 执行，对话会自动保存。';
+    els.aiLog.appendChild(empty);
+  }
+
+  /**
+   * 从 AI 对话 DOM 收集可持久化的消息记录。
+   * @returns {{ role: string, text: string, error?: boolean, tools?: string[] }[]} 消息记录
+   */
+  function collectAiMessages() {
+    const messages = [];
+    const wraps = els.aiLog.querySelectorAll('.ai-msg');
+    for (const wrap of wraps) {
+      const isUser = wrap.classList.contains('ai-msg-user');
+      const body = wrap.querySelector('.ai-msg-body');
+      const text = body ? body.textContent || '' : '';
+      const msg = { role: isUser ? 'user' : 'assistant', text };
+      if (wrap.classList.contains('is-error')) msg.error = true;
+      const tools = [];
+      for (const toolEl of wrap.querySelectorAll('.ai-tool')) {
+        const value = toolEl.textContent || '';
+        if (value) tools.push(value);
+      }
+      if (tools.length > 0) msg.tools = tools;
+      if (isUser || text || tools.length > 0) messages.push(msg);
+    }
+    return messages;
+  }
+
+  /**
+   * 把当前 AI 会话（sessionId 与消息）持久化到 Node 服务。
+   * @param {boolean} immediate 是否立即发送
+   */
+  function persistAiState(immediate) {
+    if (!state.root) return;
+    const schedule = () => {
+      const snapshot = { sessionId: state.ai.sessionId, messages: collectAiMessages() };
+      aiSaveChain = aiSaveChain
+        .then(() =>
+          fetch('/api/ai-state', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(snapshot),
+            keepalive: true,
+          }).catch(() => undefined),
+        )
+        .catch(() => undefined);
+    };
+    if (immediate) {
+      if (aiSaveTimer) {
+        clearTimeout(aiSaveTimer);
+        aiSaveTimer = null;
+      }
+      schedule();
+      return;
+    }
+    if (aiSaveTimer) clearTimeout(aiSaveTimer);
+    aiSaveTimer = setTimeout(() => {
+      aiSaveTimer = null;
+      schedule();
+    }, 300);
+  }
+
+  /**
+   * 渲染从服务端恢复的 AI 对话记录。
+   * @param {object[]} messages 消息记录
+   */
+  function renderPersistedAiLog(messages) {
+    els.aiLog.replaceChildren();
+    els.aiInteractions.replaceChildren();
+    let lastAssistant = null;
+    let lastAssistantText = '';
+    for (const msg of messages) {
+      if (!msg || (msg.role !== 'user' && msg.role !== 'assistant')) continue;
+      if (typeof msg.text !== 'string') continue;
+      const { wrap } = appendAiMessage(msg.role, msg.text, msg.error ? 'is-error' : undefined);
+      if (Array.isArray(msg.tools)) {
+        for (const tool of msg.tools) {
+          if (typeof tool === 'string' && tool) appendAiTool(wrap, tool);
+        }
+      }
+      if (msg.role === 'assistant') {
+        lastAssistant = wrap;
+        lastAssistantText = msg.text;
+      }
+    }
+    if (lastAssistant && lastAssistantText && !lastAssistant.classList.contains('is-error')) {
+      attachExecuteAction(lastAssistant, lastAssistantText);
+    }
+    scrollAiLog();
+  }
+
+  /**
+   * 从服务端读取并恢复 AI 会话状态。
+   */
+  async function loadAiState() {
+    const rootAtStart = state.root;
+    let data = null;
+    try {
+      data = await api('/api/ai-state');
+    } catch {
+      data = null;
+    }
+    if (state.root !== rootAtStart) return;
+    state.ai.sessionId = data && typeof data.sessionId === 'string' && data.sessionId ? data.sessionId : null;
+    const messages = data && Array.isArray(data.messages) ? data.messages : [];
+    if (messages.length > 0) renderPersistedAiLog(messages);
+    else renderAiEmpty();
+    setAiNote('');
+    refreshAiControls();
+  }
+
+  /**
+   * 为一条已完成的 AI 回复追加「交给 Agent 执行」按钮。
+   * @param {HTMLElement} wrap 消息容器
+   * @param {string} suggestionText AI 回复文本
+   */
+  function attachExecuteAction(wrap, suggestionText) {
+    if (!wrap || !suggestionText) return;
+    if (wrap.querySelector('.ai-actions')) return;
+    const actions = document.createElement('div');
+    actions.className = 'ai-actions';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn btn-small';
+    btn.textContent = '交给 Agent 执行';
+    btn.title = '让宿主 Agent 按这条建议修改当前文件；修改前会请求你的授权';
+    const status = document.createElement('span');
+    status.className = 'ai-action-status';
+    btn.addEventListener('click', () => {
+      void executeAiSuggestion(suggestionText, btn, status);
+    });
+    actions.appendChild(btn);
+    actions.appendChild(status);
+    wrap.appendChild(actions);
+    scrollAiLog();
+  }
+
+  /**
+   * 构造交给宿主 Agent 执行修改的提示词。
+   * @param {string} path 目标文件相对路径
+   * @param {string} suggestion AI 建议文本
+   * @returns {string} 提示词
+   */
+  function buildAgentExecutionPrompt(path, suggestion) {
+    const absolute = state.root ? `${state.root}/${path}` : path;
+    let text = String(suggestion || '');
+    if (text.length > 20000) text = `${text.slice(0, 20000)}\n（建议内容过长，已截断）`;
+    const fence = '```';
+    return (
+      `项目根目录：${state.root}\n` +
+      `目标文件：${path}（绝对路径：${absolute}）\n\n` +
+      `请按下面的 AI 建议修改目标文件。执行前先用读取工具确认文件当前内容，只修改与建议直接相关的部分，` +
+      `保持原有代码风格，不要改动无关内容或创建无关文件。完成后简要说明修改了哪些内容。\n\n` +
+      `AI 建议：\n${fence}\n${text}\n${fence}\n`
+    );
+  }
+
+  /**
+   * 把 AI 建议交给宿主 Agent 执行，完成后读取文件并展示本地修改对比。
+   * @param {string} suggestionText AI 建议文本
+   * @param {HTMLButtonElement} btn 触发按钮
+   * @param {HTMLElement} status 状态文本元素
+   */
+  async function executeAiSuggestion(suggestionText, btn, status) {
+    if (state.ai.running) {
+      status.textContent = '请等待当前 AI 任务完成。';
+      return;
+    }
+    if (!state.root) {
+      status.textContent = '尚未选择项目目录。';
+      return;
+    }
+    if (state.editor && state.editor.active) {
+      status.textContent = '请先保存或取消当前编辑。';
+      return;
+    }
+    let targetPath = null;
+    if (state.viewMode === 'diff' && state.diff && state.diff.path) targetPath = state.diff.path;
+    else if (state.viewMode === 'compare' && state.compare) targetPath = state.compare.path;
+    else if (state.file && state.file.status === 'ready' && state.file.data && !state.file.data.binary) {
+      targetPath = state.file.data.path;
+    }
+    if (!targetPath) {
+      status.textContent = '请先打开要修改的文件。';
+      return;
+    }
+
+    const rootAtStart = state.root;
+    btn.disabled = true;
+    status.textContent = '正在读取修改前内容…';
+    let before;
+    try {
+      before = await api(`/api/file?path=${encodeURIComponent(targetPath)}`);
+    } catch (error) {
+      btn.disabled = false;
+      status.textContent = `无法读取目标文件：${describeError(error)}`;
+      return;
+    }
+    if (before.binary || typeof before.content !== 'string') {
+      btn.disabled = false;
+      status.textContent = '目标文件无法作为文本修改。';
+      return;
+    }
+
+    status.textContent = '正在交给 Agent 执行…';
+    const prompt = buildAgentExecutionPrompt(targetPath, suggestionText);
+    const result = await runAgentPrompt(prompt, `交给 Agent 执行：修改 ${targetPath}`);
+    if (!result || !result.ok) {
+      status.textContent = 'Agent 未完成执行，请查看上方回复。';
+      btn.disabled = false;
+      void loadGitStatus();
+      return;
+    }
+
+    if (state.root !== rootAtStart) {
+      status.textContent = '项目目录已切换，未显示修改对比。';
+      btn.disabled = false;
+      return;
+    }
+    if (state.editor && state.editor.active) {
+      status.textContent = '已执行修改；请先保存或取消当前编辑，再查看对比。';
+      btn.disabled = false;
+      void loadGitStatus();
+      return;
+    }
+    status.textContent = '正在读取修改结果…';
+    let after;
+    try {
+      after = await api(`/api/file?path=${encodeURIComponent(targetPath)}`);
+    } catch (error) {
+      status.textContent = `无法读取修改后的文件：${describeError(error)}`;
+      btn.disabled = false;
+      void loadGitStatus();
+      return;
+    }
+    if (after.content === before.content) {
+      status.textContent = 'Agent 已执行，但目标文件内容没有变化。';
+      btn.disabled = false;
+      if (
+        state.viewMode === 'file' &&
+        state.file &&
+        state.file.status === 'ready' &&
+        state.file.data &&
+        state.file.data.path === targetPath &&
+        !(state.editor && state.editor.active)
+      ) {
+        state.file.data = after;
+        renderViewer();
+        updateAiContextLabel();
+      }
+      void loadGitStatus();
+      return;
+    }
+    openCompareView(targetPath, before, after, 'Agent 执行后的修改');
+    status.textContent = '已执行，正在显示修改对比。';
+    btn.disabled = false;
+    void loadGitStatus();
+  }
+
+  /**
+   * 运行一次 Agent 回合，并把过程渲染到 AI 面板。
+   * @param {string} prompt 完整提示词
+   * @param {string} displayText 展示给用户的简短内容
+   * @returns {Promise<{ ok: boolean }>} 是否正常完成
+   */
+  async function runAgentPrompt(prompt, displayText) {
+    if (state.ai.running) return { ok: false };
+    openAiPanel();
+    const agentApi = window.miniapp && window.miniapp.agent;
+    const caps = window.miniapp && window.miniapp.capabilities;
+    if (
+      !agentApi ||
+      typeof agentApi.run !== 'function' ||
+      (caps && typeof caps.has === 'function' && !caps.has('agent.run'))
+    ) {
+      appendAiMessage('assistant', '当前宿主不支持 AI 助手功能（需要 MiniMax Code 3.1.20 及以上并启用 Agent 能力）。', 'is-error');
+      return { ok: false };
+    }
+
+    let assistant = null;
+    let streamed = '';
+    let streamedFromCommitted = '';
+
+    const onEvent = (event) => {
+      if (!event || typeof event.type !== 'string') return;
+      switch (event.type) {
+        case 'run.queued':
+          setAiNote('排队等待 AI 运行…');
+          break;
+        case 'turn.started':
+          if (event.sessionId) state.ai.sessionId = event.sessionId;
+          refreshAiControls();
+          setAiNote('AI 正在处理中…');
+          break;
+        case 'text.delta':
+          if (assistant && typeof event.text === 'string') {
+            streamed += event.text;
+            assistant.body.textContent = streamed;
+            scrollAiLog();
+          }
+          break;
+        case 'message.committed':
+          if (assistant && typeof event.text === 'string' && event.text) {
+            streamedFromCommitted = event.text;
+            assistant.body.textContent = streamedFromCommitted;
+            scrollAiLog();
+          }
+          break;
+        case 'tool.started':
+          if (assistant) appendAiTool(assistant.wrap, `调用工具：${event.name || ''}`);
+          break;
+        case 'tool.finished':
+          if (assistant) appendAiTool(assistant.wrap, `${event.ok === false ? '工具失败' : '工具完成'}：${event.name || ''}`);
+          break;
+        case 'permission.requested':
+          handlePermissionRequested(event);
+          break;
+        default:
+          break;
+      }
+    };
+
+    let ok = false;
+    try {
+      const requestId = newAiRequestId();
+      state.ai.running = true;
+      state.ai.requestId = requestId;
+      refreshAiControls();
+      setAiNote('等待授权或 AI 响应中…');
+      appendAiMessage('user', displayText || prompt);
+      assistant = appendAiMessage('assistant', '');
+      const payload = { text: prompt, requestId };
+      if (state.ai.sessionId) payload.sessionId = state.ai.sessionId;
+      let result;
+      try {
+        result = await agentApi.run(payload, { onEvent });
+      } catch (error) {
+        if (payload.sessionId && error && error.code === 'SESSION_NOT_FOUND') {
+          state.ai.sessionId = null;
+          delete payload.sessionId;
+          setAiNote('原会话已失效，正在开始新会话…');
+          result = await agentApi.run(payload, { onEvent });
+        } else {
+          throw error;
+        }
+      }
+      if (result && result.sessionId) state.ai.sessionId = result.sessionId;
+      refreshAiControls();
+
+      while (result && result.pendingQuestion) {
+        const pending = result.pendingQuestion;
+        state.ai.requestId = null;
+        refreshAiControls();
+        setAiNote('等待你的回答…');
+        const answers = await askQuestionInPage(pending.request);
+        const answerRequestId = newAiRequestId();
+        state.ai.requestId = answerRequestId;
+        refreshAiControls();
+        setAiNote('正在提交回答…');
+        result = await agentApi.answer(
+          {
+            sessionId: result.sessionId,
+            questionId: pending.requestId,
+            answers,
+            requestId: answerRequestId,
+          },
+          { onEvent },
+        );
+        if (result && result.sessionId) state.ai.sessionId = result.sessionId;
+        refreshAiControls();
+      }
+
+      if (result && assistant) {
+        const finalText = streamed || streamedFromCommitted || (typeof result.text === 'string' ? result.text : '');
+        if (result.status === 'aborted') {
+          assistant.body.textContent = finalText || '已停止生成。';
+          setAiNote('已停止');
+        } else if (result.status === 'error') {
+          const detail = result.error && (result.error.message || result.error.code);
+          if (!finalText) assistant.wrap.classList.add('is-error');
+          assistant.body.textContent = finalText || `AI 运行失败${detail ? `：${detail}` : ''}`;
+          setAiNote('AI 运行失败', true);
+        } else {
+          assistant.body.textContent = finalText || '（没有返回文本）';
+          setAiNote('完成');
+          ok = true;
+          if (finalText) attachExecuteAction(assistant.wrap, finalText);
+        }
+      }
+    } catch (error) {
+      const message = describeAiError(error);
+      if (!assistant || assistant.body.textContent) {
+        appendAiMessage('assistant', message, 'is-error');
+      } else {
+        assistant.wrap.classList.add('is-error');
+        assistant.body.textContent = message;
+      }
+      setAiNote(message, true);
+    } finally {
+      state.ai.running = false;
+      state.ai.requestId = null;
+      refreshAiControls();
+      scrollAiLog();
+      persistAiState(false);
+    }
+    return { ok };
+  }
+
+  /**
+   * 清空当前 AI 对话并开始新会话。
+   */
+  function resetAiConversation() {
+    if (state.ai.running) return;
+    if (state.ai.approvals.size > 0) {
+      setAiNote('请先处理等待中的工具授权。', true);
+      return;
+    }
+    state.ai.sessionId = null;
+    state.ai.requestId = null;
+    renderAiEmpty();
+    setAiNote('');
+    refreshAiControls();
+    persistAiState(true);
+  }
+
+  /**
+   * 绑定 AI 面板事件。
+   */
+  function bindAiEvents() {
+    els.aiClose.addEventListener('click', closeAiPanel);
+    els.aiNew.addEventListener('click', resetAiConversation);
+    els.aiCancel.addEventListener('click', () => {
+      const agentApi = window.miniapp && window.miniapp.agent;
+      if (state.ai.requestId && agentApi && typeof agentApi.cancel === 'function') {
+        setAiNote('正在停止…');
+        agentApi.cancel(state.ai.requestId);
+      }
+    });
+    els.aiOpenChat.addEventListener('click', () => {
+      const agentApi = window.miniapp && window.miniapp.agent;
+      if (!state.ai.sessionId || !agentApi || typeof agentApi.open !== 'function') return;
+      Promise.resolve(agentApi.open(state.ai.sessionId)).catch((error) => {
+        setAiNote(describeAiError(error), true);
+      });
+    });
+    els.aiForm.addEventListener('submit', (event) => {
+      event.preventDefault();
+      if (state.ai.running) return;
+      const question = els.aiInput.value.trim();
+      if (!question) {
+        setAiNote('请输入问题。', true);
+        els.aiInput.focus();
+        return;
+      }
+      const ctx = getAiContext();
+      const reference = ctx
+        ? ctx.kind === 'selection'
+          ? `${ctx.path}:L${ctx.start}-L${ctx.end}`
+          : ctx.kind === 'diff'
+            ? `${ctx.path} · Git 改动`
+            : ctx.kind === 'compare'
+              ? `${ctx.path} · 修改对比`
+              : ctx.path
+        : '';
+      const displayText = reference ? `${question}\n\n引用：${reference}` : question;
+      const prompt = buildCustomPrompt(question, ctx);
+      els.aiInput.value = '';
+      openAiPanel();
+      void runAgentPrompt(prompt, displayText);
+    });
+    els.aiInput.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+        event.preventDefault();
+        els.aiSend.click();
+      }
+    });
+    refreshAiControls();
+  }
+
+  /* 修改备注：2026-12-18 15:30，Mavis，
+     新增刷新按钮统一处理：重新读取当前会话项目目录，项目切换时应用新项目（同步标题），未切换时按原逻辑刷新目录树与当前文件 */
+  /**
+   * 点击刷新按钮：先读取当前会话最新的项目目录；项目变化时切换到新项目并更新标题，
+   * 项目未变化时仅刷新目录树与当前文件。
+   */
+  async function handleRefreshClick() {
+    const session = await tryCurrentSession();
+    const nextRoot = session && typeof session.workspaceDir === 'string' ? session.workspaceDir : null;
+    if (nextRoot && !sameRootPath(nextRoot, state.root)) {
+      if (state.editor && state.editor.active && state.editor.dirty) {
+        warnEditorBlocking();
+        return;
+      }
+      try {
+        const next = await api('/api/root', {
+          method: 'POST',
+          body: JSON.stringify({ path: nextRoot, sessionId: session.sessionId || null }),
+        });
+        const resolvedRoot = next && typeof next.root === 'string' ? next.root : '';
+        if (resolvedRoot && state.root && sameRootPath(resolvedRoot, state.root)) {
+          // 会话路径与当前根目录仅存在末尾分隔符或链接路径差异：按普通刷新处理，避免重置当前视图
+          state.rootNote = null;
+          await refreshTree({ keepView: true });
+          return;
+        }
+        state.rootNote = null;
+        await applyRootState(next);
+        return;
+      } catch (error) {
+        state.rootNote = `无法打开当前会话的项目目录：${describeRootError(error)}`;
+      }
+    }
+    if (!state.root) return;
+    if (state.editor && state.editor.active && state.editor.dirty) warnEditorBlocking();
+    await refreshTree({ keepView: true });
+  }
+
+  // ---------- 初始化 ----------
+
+  /**
+   * 绑定工具栏与页面生命周期事件。
+   */
+  function bindEvents() {
+    if (els.btnPreviewHtml) {
+      els.btnPreviewHtml.addEventListener('click', () => toggleHtmlPreview());
+    }
+    if (els.btnSettings) {
+      els.btnSettings.addEventListener('click', () => openSettingsModal());
+    }
+    if (els.btnOpenFolder) {
+      els.btnOpenFolder.addEventListener('click', () => {
+        void openFolderPicker();
+      });
+    }
+    if (els.folderClose) {
+      els.folderClose.addEventListener('click', () => closeFolderModal());
+    }
+    if (els.folderBackdrop) {
+      els.folderBackdrop.addEventListener('click', () => closeFolderModal());
+    }
+    if (els.folderCancel) {
+      els.folderCancel.addEventListener('click', () => closeFolderModal());
+    }
+    if (els.folderGateCancel) {
+      els.folderGateCancel.addEventListener('click', () => closeFolderModal());
+    }
+    if (els.folderGateOpenSettings) {
+      els.folderGateOpenSettings.addEventListener('click', () => {
+        closeFolderModal();
+        openSettingsModal();
+      });
+    }
+    if (els.folderUp) {
+      els.folderUp.addEventListener('click', () => {
+        if (state.folder.parent) void loadFolderDirectory(state.folder.parent);
+      });
+    }
+    if (els.folderPathForm) {
+      els.folderPathForm.addEventListener('submit', (event) => {
+        event.preventDefault();
+        const raw = els.folderPathInput ? els.folderPathInput.value.trim() : '';
+        if (!raw) {
+          setFolderError('请输入目录的绝对路径。');
+          if (els.folderPathInput) els.folderPathInput.focus();
+          return;
+        }
+        void loadFolderDirectory(raw);
+      });
+    }
+    if (els.folderSelect) {
+      els.folderSelect.addEventListener('click', () => {
+        void selectFolderCurrent();
+      });
+    }
+    if (els.settingsClose) {
+      els.settingsClose.addEventListener('click', () => closeSettingsModal());
+    }
+    if (els.settingsBackdrop) {
+      els.settingsBackdrop.addEventListener('click', () => closeSettingsModal());
+    }
+    if (els.prefWrites) {
+      els.prefWrites.addEventListener('change', () => {
+        void updatePreference('allowFileWrites', els.prefWrites.checked, els.prefWrites);
+      });
+    }
+    if (els.prefScripts) {
+      els.prefScripts.addEventListener('change', () => {
+        void updatePreference('allowScriptExecution', els.prefScripts.checked, els.prefScripts);
+      });
+    }
+    if (els.prefRoot) {
+      els.prefRoot.addEventListener('change', () => {
+        void updatePreference('allowCustomRoot', els.prefRoot.checked, els.prefRoot);
+      });
+    }
+    document.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      if (els.folderModal && !els.folderModal.hidden) {
+        event.preventDefault();
+        closeFolderModal();
+        return;
+      }
+      if (els.settingsModal && !els.settingsModal.hidden) {
+        event.preventDefault();
+        closeSettingsModal();
+      }
+    });
+    els.btnRefresh.addEventListener('click', () => {
+      /* 修改备注：2026-12-18 15:30，Mavis，刷新前先同步当前会话项目目录，切换项目后点击刷新可切到新项目并更新标题 */
+      void handleRefreshClick();
+    });
+
+    if (els.tabFiles) {
+      els.tabFiles.addEventListener('click', () => switchSidebarTab('files'));
+    }
+    if (els.tabGit) {
+      els.tabGit.addEventListener('click', () => switchSidebarTab('git'));
+    }
+
+    els.chkHidden.addEventListener('change', () => {
+      state.showHidden = els.chkHidden.checked;
+      persistState(false);
+      if (state.search.query) {
+        void startSearch(state.search.query);
+      } else {
+        renderTree();
+      }
+    });
+
+    els.searchInput.addEventListener('input', onSearchInputChange);
+    els.searchInput.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        if (searchTimer) {
+          clearTimeout(searchTimer);
+          searchTimer = null;
+        }
+        const query = els.searchInput.value.trim();
+        if (query) void startSearch(query);
+        else clearSearch();
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        clearSearch();
+        els.searchInput.blur();
+      }
+    });
+
+    document.addEventListener('selectionchange', () => {
+      if (selectionTimer) return;
+      selectionTimer = setTimeout(() => {
+        selectionTimer = null;
+        syncSelectionFromDom();
+      }, 100);
+    });
+
+    bindAiEvents();
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') {
+        persistState(true);
+        persistAiState(true);
+      }
+    });
+  }
+
+  /**
+   * 启动流程：恢复/解析项目根目录并渲染界面。
+   */
+  async function init() {
+    applyHostTheme();
+    bindEvents();
+    await loadPreferences();
+
+    let saved = null;
+    try {
+      saved = await api('/api/state');
+    } catch {
+      saved = null;
+    }
+    if (saved) {
+      state.showHidden = !!saved.showHidden;
+      els.chkHidden.checked = state.showHidden;
+    }
+
+    const session = await tryCurrentSession();
+    if (session.workspaceDir) {
+      try {
+        const next = await api('/api/root', {
+          method: 'POST',
+          body: JSON.stringify({ path: session.workspaceDir, sessionId: session.sessionId || null }),
+        });
+        state.rootNote = null;
+        await applyRootState(next);
+        return;
+      } catch (error) {
+        state.rootNote = `无法打开当前会话的项目目录：${describeRootError(error)}`;
+      }
+    } else if (session.note) {
+      state.rootNote = session.note;
+    }
+
+    if (saved && saved.root) {
+      await applyRootState(saved);
+      return;
+    }
+
+    state.root = null;
+    state.file = null;
+    state.selection = null;
+    /* 修改备注：2026-12-18 15:30，Mavis，无项目根目录时标题回退为应用名 */
+    renderProjectTitle(null);
+    els.btnRefresh.disabled = true;
+    els.searchInput.disabled = true;
+    renderTree();
+    renderViewer();
+    updateAiContextLabel();
+  }
+
+  void init();
+})();
