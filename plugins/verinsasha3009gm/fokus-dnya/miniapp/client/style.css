@@ -629,3 +629,149 @@ h2 {
     transition: none !important;
   }
 }
+
+.tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--mcode-border);
+}
+
+.tab {
+  height: 36px;
+  padding: 0 14px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--mcode-text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.tab:hover {
+  color: var(--mcode-text);
+}
+
+.tab[aria-selected='true'] {
+  color: var(--mcode-text);
+  border-bottom-color: var(--mcode-accent);
+  font-weight: 500;
+}
+
+.tab:focus-visible {
+  outline: 2px solid var(--mcode-accent);
+  outline-offset: -2px;
+}
+
+.flash {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.flash__deck {
+  margin: 0;
+  color: var(--mcode-text-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.flash__front {
+  font-size: 20px;
+  line-height: 28px;
+  overflow-wrap: anywhere;
+}
+
+.flash__back {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--mcode-border);
+  overflow-wrap: anywhere;
+}
+
+.flash__back:focus-visible {
+  outline: 2px solid var(--mcode-accent);
+  outline-offset: 4px;
+}
+
+.flash__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.flash__hint {
+  margin-left: 8px;
+  color: var(--mcode-text-subtle);
+  font-size: 12px;
+}
+
+.flash b,
+.flash strong {
+  font-weight: 600;
+}
+
+.flash ruby rt {
+  font-size: 0.55em;
+  color: var(--mcode-text-muted);
+}
+
+.card-reading {
+  font-size: 16px;
+  line-height: 24px;
+}
+
+.card-meaning {
+  font-weight: 500;
+}
+
+.card-sentence-meaning,
+.card-notes {
+  color: var(--mcode-text-muted);
+}
+
+.card-notes {
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.input--area {
+  height: auto;
+  padding: 10px 12px;
+  resize: vertical;
+  line-height: 20px;
+}
+
+.field--inline {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+#panel-cards details summary {
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 500;
+}
+
+#panel-cards .form {
+  margin-top: 12px;
+}
+
+@media (max-width: 768px) {
+  #panel-cards .card__head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .field--inline {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

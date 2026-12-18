@@ -127,6 +127,57 @@ test('the page and its routes answer over HTTP', async () => {
     assert.equal(bad.status, 400);
     assert.equal((await bad.json()).error, 'invalid');
 
+    const headers = { 'content-type': 'application/json' };
+    const cards = await (await fetch(base + '/api/cards')).json();
+    assert.equal(cards.card, null);
+    assert.equal(cards.newPerDay, 20);
+
+    const added = await fetch(base + '/api/cards/add', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ deck: 'Тест', front: 'Вопрос', back: 'Ответ' }),
+    });
+    assert.equal(added.status, 200);
+    const afterAdd = await added.json();
+    assert.equal(afterAdd.card.front, 'Вопрос');
+    assert.equal(afterAdd.counts.total, 1);
+
+    const rated = await fetch(base + '/api/cards/rate', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ id: afterAdd.card.id, rating: 'good' }),
+    });
+    assert.equal(rated.status, 200);
+    const afterRate = await rated.json();
+    assert.equal(afterRate.card, null);
+    assert.equal(afterRate.counts.newDone, 1);
+
+    const badRate = await fetch(base + '/api/cards/rate', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ id: 'нет', rating: 'good' }),
+    });
+    assert.equal(badRate.status, 400);
+    assert.equal((await badRate.json()).error, 'invalid');
+
+    const badLimit = await fetch(base + '/api/cards/settings', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ newPerDay: 0 }),
+    });
+    assert.equal(badLimit.status, 400);
+
+    const limit = await fetch(base + '/api/cards/settings', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ newPerDay: 7 }),
+    });
+    assert.equal((await limit.json()).newPerDay, 7);
+
+    const byDeck = await (await fetch(base + '/api/cards?deck=' + encodeURIComponent('Тест'))).json();
+    assert.equal(byDeck.deck, 'Тест');
+    assert.equal(byDeck.counts.total, 1);
+
     const missing = await fetch(base + '/api/nothing', { method: 'POST' });
     assert.equal(missing.status, 404);
   });

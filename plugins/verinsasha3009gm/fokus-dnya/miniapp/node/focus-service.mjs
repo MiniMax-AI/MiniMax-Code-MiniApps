@@ -44,7 +44,7 @@ function normalizeResult(value) {
   return '';
 }
 
-function todayIso() {
+export function todayIso() {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Europe/Moscow',
     year: 'numeric',
@@ -84,7 +84,7 @@ async function readOptionalLines(file) {
 
 // Запись атомарная: временный файл в той же папке, затем переименование.
 // Права исходного файла сохраняются.
-async function writeAtomic(file, content) {
+export async function writeAtomic(file, content) {
   const tmp = file + '.tmp';
   const mode = await stat(file).then((info) => info.mode & 0o777, () => undefined);
   await writeFile(tmp, content, 'utf8');
@@ -280,7 +280,7 @@ function parseRules(lines) {
   return groups.filter((group) => group.items.length > 0);
 }
 
-function shiftDays(iso, count) {
+export function shiftDays(iso, count) {
   const cursor = new Date(iso + 'T00:00:00Z');
   cursor.setUTCDate(cursor.getUTCDate() - count);
   return cursor.toISOString().slice(0, 10);

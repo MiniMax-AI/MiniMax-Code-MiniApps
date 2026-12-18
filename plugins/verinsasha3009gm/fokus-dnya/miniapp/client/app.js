@@ -7,6 +7,7 @@
   var promoteIndex = null;
   var syncedDate = '';
   var editorMode = 'today';
+  var cards = { tab: 'today', data: null, deck: '', revealed: false, busy: false };
 
   var ERROR_TEXT = {
     files_unavailable: 'Не удалось прочитать ФОКУС.md и ЖУРНАЛ.md в папке системы.',
@@ -64,7 +65,11 @@
         return res.json().catch(function () {
           return {};
         }).then(function (data) {
-          if (!res.ok) throw new Error(data.error || 'internal');
+          if (!res.ok) {
+            var failure = new Error(data.error || 'internal');
+            failure.detail = data.message || '';
+            throw failure;
+          }
           return data;
         });
       },
@@ -358,6 +363,105 @@
     renderJournal();
   }
 
+  // Карточки для повторения живут во вкладке «Карточки»: по одной карточке за раз.
+  function setTab(name) {
+    var isCards = name === 'cards';
+    cards.tab = isCards ? 'cards' : 'today';
+    byId('panel-today').hidden = isCards;
+    byId('panel-cards').hidden = !isCards;
+    byId('tab-today').setAttribute('aria-selected', String(!isCards));
+    byId('tab-cards').setAttribute('aria-selected', String(isCards));
+    if (isCards && !cards.data) loadCards();
+  }
+
+  function cardsError(error) {
+    showAlert(error.detail || ERROR_TEXT[error.message] || ERROR_TEXT.internal);
+  }
+
+  function loadCards() {
+    return api('/api/cards?deck=' + encodeURIComponent(cards.deck)).then(function (data) {
+      cards.data = data;
+      cards.revealed = false;
+      byId('cards-status').textContent = '';
+      showAlert('');
+      renderCards();
+    }).catch(function (error) {
+      byId('cards-summary').textContent = 'Не удалось загрузить карточки.';
+      cardsError(error);
+    });
+  }
+
+  function emptyCardsText(data) {
+    if (!data.decks.length) return 'Карточек пока нет. Добавьте свою карточку или импортируйте колоду.';
+    if (!data.counts.total) return 'В этой колоде нет карточек.';
+    if (data.counts.fresh) {
+      return 'На сегодня всё: повторений нет, новые карточки на сегодня закончились (осталось ' + data.counts.fresh + ').';
+    }
+    return 'На сегодня всё: карточек к повторению нет.';
+  }
+
+  function renderCards() {
+    var data = cards.data;
+    if (!data) return;
+    var select = byId('cards-deck');
+    var options = byId('cards-deck-list');
+    select.textContent = '';
+    options.textContent = '';
+    select.appendChild(h('option', { value: '', text: 'Все колоды' }));
+    data.decks.forEach(function (deck) {
+      select.appendChild(h('option', {
+        value: deck.name,
+        text: deck.name + ' — повторить ' + deck.due + ', новых ' + deck.fresh
+      }));
+      options.appendChild(h('option', { value: deck.name }));
+    });
+    select.value = data.deck;
+
+    var counts = data.counts;
+    byId('cards-summary').textContent =
+      'К повторению ' + counts.due + ' · новых сегодня ' + counts.newToday +
+      ' (лимит ' + data.newPerDay + ') · всего ' + counts.total;
+    byId('cards-new-per-day').value = String(data.newPerDay);
+
+    var card = data.card;
+    byId('flash').hidden = !card;
+    byId('cards-empty').hidden = Boolean(card);
+    if (!card) {
+      byId('cards-empty').textContent = emptyCardsText(data);
+      return;
+    }
+    byId('flash-deck').textContent = card.deck + (card.isNew ? ' · новая карточка' : '');
+    byId('flash-front').innerHTML = card.front;
+    byId('flash-back').innerHTML = card.back;
+    byId('flash-back').hidden = !cards.revealed;
+    byId('flash-actions').hidden = !cards.revealed;
+    byId('flash-reveal').hidden = cards.revealed;
+  }
+
+  function revealCard() {
+    if (!cards.data || !cards.data.card || cards.revealed) return;
+    cards.revealed = true;
+    renderCards();
+    byId('flash-back').focus();
+  }
+
+  function rateCard(rating) {
+    var card = cards.data && cards.data.card;
+    if (!card || !cards.revealed || cards.busy) return;
+    cards.busy = true;
+    api('/api/cards/rate', { id: card.id, rating: rating, deck: cards.deck }).then(function (data) {
+      cards.data = data;
+      cards.revealed = false;
+      cards.busy = false;
+      byId('cards-status').textContent = '';
+      showAlert('');
+      renderCards();
+    }).catch(function (error) {
+      cards.busy = false;
+      cardsError(error);
+    });
+  }
+
   function renderTimer() {
     var minutes = Math.floor(timer.left / 60);
     var seconds = timer.left % 60;
@@ -463,7 +567,10 @@
     initTheme();
     renderTimer();
 
-    byId('reload').addEventListener('click', load);
+    byId('reload').addEventListener('click', function () {
+      load();
+      if (cards.tab === 'cards') loadCards();
+    });
     byId('theme-toggle').setAttribute('aria-label', 'Переключить тему');
 
     byId('mark-done').addEventListener('click', function () {
@@ -544,6 +651,77 @@
       run('/api/inbox', { text: input.value }).then(function (ok) {
         if (ok) input.value = '';
       });
+    });
+
+    byId('tab-today').addEventListener('click', function () {
+      setTab('today');
+    });
+    byId('tab-cards').addEventListener('click', function () {
+      setTab('cards');
+    });
+
+    byId('cards-deck').addEventListener('change', function (event) {
+      cards.deck = event.target.value;
+      loadCards();
+    });
+    byId('flash-reveal').addEventListener('click', revealCard);
+    Array.prototype.forEach.call(document.querySelectorAll('#flash-actions [data-rating]'), function (button) {
+      button.addEventListener('click', function () {
+        rateCard(button.getAttribute('data-rating'));
+      });
+    });
+
+    byId('cards-add-form').addEventListener('submit', function (event) {
+      event.preventDefault();
+      var body = {
+        deck: byId('add-deck').value,
+        front: byId('add-front').value,
+        back: byId('add-back').value
+      };
+      if (!body.front.trim()) return;
+      api('/api/cards/add', body).then(function (data) {
+        cards.data = data;
+        cards.deck = '';
+        cards.revealed = false;
+        byId('add-deck').value = '';
+        byId('add-front').value = '';
+        byId('add-back').value = '';
+        showAlert('');
+        renderCards();
+        byId('cards-status').textContent = 'Карточка добавлена.';
+      }).catch(cardsError);
+    });
+
+    byId('cards-settings-form').addEventListener('submit', function (event) {
+      event.preventDefault();
+      var body = { newPerDay: Number(byId('cards-new-per-day').value), deck: cards.deck };
+      api('/api/cards/settings', body).then(function (data) {
+        cards.data = data;
+        cards.revealed = false;
+        showAlert('');
+        renderCards();
+        byId('cards-status').textContent = 'Лимит сохранён.';
+      }).catch(cardsError);
+    });
+
+    // Пробел или Enter показывают ответ, цифры 1–3 ставят оценку.
+    document.addEventListener('keydown', function (event) {
+      if (cards.tab !== 'cards' || !cards.data || !cards.data.card) return;
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      var active = document.activeElement;
+      var tag = active && active.tagName ? active.tagName : '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (event.key === ' ' || event.key === 'Enter') {
+        if (tag === 'BUTTON' || tag === 'SUMMARY' || tag === 'A') return;
+        event.preventDefault();
+        revealCard();
+        return;
+      }
+      var rating = { '1': 'again', '2': 'good', '3': 'easy' }[event.key];
+      if (rating && cards.revealed) {
+        event.preventDefault();
+        rateCard(rating);
+      }
     });
 
     document.addEventListener('visibilitychange', function () {

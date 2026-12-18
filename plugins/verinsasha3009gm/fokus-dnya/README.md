@@ -5,8 +5,9 @@ the day (one task with its "why", first step and minimum version, plus a morning
 evening slot), lets you plan tomorrow in the evening, switch the current priority, drop thoughts
 into an inbox, take an inbox item into tomorrow's plan, mark any day, flag a shift day, read the
 system rules, and see the last seven days with the streak. Without a plan for today it falls back
-to the task of the week from `ФОКУС.md`. The page is in Russian and edits the same files you write
-by hand, so nothing lives in a second place.
+to the task of the week from `ФОКУС.md`. A second tab repeats flashcards with spaced repetition
+from `fokus-cards.json`. The page is in Russian and edits the same files you write by hand, so
+nothing lives in a second place.
 
 ## Install
 
@@ -38,33 +39,82 @@ shown in a collapsed block under the task; without the file the block is hidden.
 marked as shift days and one plan per date (`YYYY-MM-DD`). Plans older than 30 days are dropped on
 the next save.
 
+## Flashcards
+
+The «Карточки» tab shows one card at a time: the question, then the answer after «Показать ответ»,
+then three ratings. Cards due for review come first; new cards follow until the daily limit is
+reached. A deck can be chosen in the list, and the counters show how many cards are due, how many
+new cards are left today and how many cards the deck holds.
+
+- Ratings: «Снова» brings the card back today, «Хорошо» multiplies its interval by its ease,
+  «Легко» also raises the ease. Keyboard: Space or Enter shows the answer, 1, 2 and 3 rate it.
+- «Новых карточек в день» sets the daily limit (1 to 200, 20 by default).
+- «Добавить свою карточку» adds a card in plain text; line breaks are kept and the text is
+  escaped.
+- Card text may contain simple formatting (`b`, `i`, `br`, `ruby`, `span` with a safe `style` and
+  similar tags). Everything else, including scripts and event handlers, is removed before a card
+  reaches the page.
+
+`fokus-cards.json` holds the cards. It is created by the first rating, the first added card or the
+first limit change, and it can also be written by hand:
+
+```json
+{
+  "version": 1,
+  "newPerDay": 20,
+  "cards": [
+    {
+      "id": "1",
+      "deck": "Мои карточки",
+      "front": "Что такое стек?",
+      "back": "Область памяти с принципом LIFO.",
+      "due": "",
+      "ivl": 0,
+      "ease": 2.5,
+      "reps": 0,
+      "lapses": 0,
+      "last": ""
+    }
+  ],
+  "days": { "2026-12-19": { "newDone": 0, "reviews": 0 } }
+}
+```
+
+An empty `due` marks a card as new; a date (`YYYY-MM-DD`) is the day it is due. `days` counts the
+new cards and reviews of each day and is trimmed to the last 60 days. The package ships no cards
+and no importer: an Anki `.colpkg` file can be converted into this file with a script of your own.
+
 ## Tested environment
 
 - MiniMax Code 3.1.26 on Windows 10 (x64). The page was opened through the Agent and reading the
   files, adding and removing an inbox item, switching the priority, the "Изменить дело" form, the
   rules block, the seven-day strip, choosing a past date in the date field, the "Смена сегодня"
   switch on and off, the plan editor for tomorrow (opened with the task of the week prefilled and
-  closed without saving), and both themes were exercised against the author's own files. The published
-  package differs from that build only in how it finds the folder (`FOKUS_DNYA_DATA_DIR` instead of
-  a fixed path); both are covered by `tests/focus-service.test.mjs`, run on Node.js 22. Not
-  verified: the three result buttons («Сделано», «Нулевой день», «Не сделано») were not pressed
-  against a real journal, no plan was saved against the author's own files, the "В фокус" button of
-  the inbox was not pressed because the inbox was empty, and the package was not installed from
-  this directory on macOS.
+  closed without saving), and both themes were exercised against the author's own files. The
+  «Карточки» tab was opened with 1756 cards in `fokus-cards.json`: the counters, the deck list,
+  choosing one deck and going back to all decks, and showing the answer were checked
+  in the page. The published package differs from that build only in how it finds the folder
+  (`FOKUS_DNYA_DATA_DIR` instead of a fixed path); both are covered by
+  `tests/focus-service.test.mjs`, run on Node.js 22. Not verified: the three result buttons
+  («Сделано», «Нулевой день», «Не сделано») were not pressed against a real journal, no plan was
+  saved against the author's own files, the "В фокус" button of the inbox was not pressed because
+  the inbox was empty, the three rating buttons, the add form and the limit form were not used
+  against the author's own cards, and the package was not installed from this directory on macOS.
 
 ## Data & access
 
-- Files read: `ФОКУС.md`, `ЖУРНАЛ.md`, and, when present, `СИСТЕМА.md` and `fokus-data.json` inside
-  the folder named by `FOKUS_DNYA_DATA_DIR`. No other file is read, and no path ever comes from the
-  page.
-- Files written: `ФОКУС.md`, `ЖУРНАЛ.md` and `fokus-data.json`, in place. Each write goes to
-  `<file>.tmp` in the same folder and is then renamed over the original; the original file mode is
-  kept, and writes are serialized inside the Node process. Edits replace single lines: the four
-  task fields, the «Сейчас в фокусе» mark, inbox items, and one journal row per date. A row can be
-  written for today or any past date; a future date is refused. A new row for a past date takes the
-  current task of the week as its task, or the task of that day's plan when there is one. A plan
-  can be saved for today or any of the next 14 days; a past date is refused. No backups are made and
-  there is no undo.
+- Files read: `ФОКУС.md`, `ЖУРНАЛ.md`, and, when present, `СИСТЕМА.md`, `fokus-data.json` and
+  `fokus-cards.json` inside the folder named by `FOKUS_DNYA_DATA_DIR`. No other file is read, and
+  no path ever comes from the page.
+- Files written: `ФОКУС.md`, `ЖУРНАЛ.md`, `fokus-data.json` and `fokus-cards.json`, in place. Each
+  write goes to `<file>.tmp` in the same folder and is then renamed over the original; the
+  original file mode is kept, and writes are serialized inside the Node process. Edits replace
+  single lines: the four task fields, the «Сейчас в фокусе» mark, inbox items, and one journal row
+  per date. A row can be written for today or any past date; a future date is refused. A new row
+  for a past date takes the current task of the week as its task, or the task of that day's plan
+  when there is one. A plan can be saved for today or any of the next 14 days; a past date is
+  refused. `fokus-cards.json` is rewritten as a whole on every rating, added card or limit change.
+  No backups are made and there is no undo.
 - Locating the files: MiniMax Code has no supported API for reading files outside the plugin, so the
   Node entry reads them directly with `node:fs` at the folder you set. This relies on the layout of
   your own files, which MiniMax Code knows nothing about.
@@ -84,12 +134,15 @@ package.json                  Mini App declaration
 catalog.json                  Catalog entry for the root README tables
 miniapp/miniapp.json          Payload roots, Node entry, page route, window
 miniapp/client/index.html     The page served at /
-miniapp/client/app.js         Page logic: fetch to the Node routes, rendering, 10-minute timer
+miniapp/client/app.js         Page logic: fetch to the Node routes, rendering, tabs, 10-minute timer
 miniapp/client/style.css      Light and dark theme
 miniapp/node/server.mjs       Node entry: start(context) → { dispose }
 miniapp/node/focus-service.mjs  Reads and edits the Markdown files and the shift-day store
+miniapp/node/cards-service.mjs  Flashcard queue, ratings, own cards and the daily limit
+miniapp/node/html-safe.mjs    HTML cleanup used for card text
 tests/focus-service.test.mjs  Node test for the file service
-tests/server.test.mjs        Node test for the page and its HTTP routes
+tests/cards-service.test.mjs  Node test for the card service
+tests/server.test.mjs         Node test for the page and its HTTP routes
 icon.png                      Plugin icon
 ```
 

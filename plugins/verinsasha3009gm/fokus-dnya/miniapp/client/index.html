@@ -19,10 +19,15 @@
         </div>
       </header>
 
+      <nav class="tabs" role="tablist" aria-label="Разделы">
+        <button type="button" class="tab" id="tab-today" role="tab" aria-selected="true" aria-controls="panel-today">Сегодня</button>
+        <button type="button" class="tab" id="tab-cards" role="tab" aria-selected="false" aria-controls="panel-cards">Карточки</button>
+      </nav>
+
       <div id="alert" class="alert" role="alert" hidden></div>
       <p id="loading" class="meta">Загружаю данные…</p>
 
-      <main class="content">
+      <main class="content" id="panel-today" role="tabpanel" aria-labelledby="tab-today">
         <section class="card card--today" aria-labelledby="today-title">
           <div class="card__head">
             <div>
@@ -210,6 +215,71 @@
           </section>
         </div>
       </main>
+
+      <section class="content" id="panel-cards" role="tabpanel" aria-labelledby="tab-cards" hidden>
+        <section class="card" aria-labelledby="cards-title">
+          <div class="card__head">
+            <div>
+              <h2 id="cards-title">Карточки для повторения</h2>
+              <p class="meta" id="cards-summary">Загружаю карточки…</p>
+            </div>
+            <label class="field field--inline">
+              <span class="field__label">Колода</span>
+              <select id="cards-deck" class="input"></select>
+            </label>
+          </div>
+
+          <p id="cards-empty" class="empty" hidden></p>
+
+          <div id="flash" class="flash" hidden>
+            <p class="flash__deck" id="flash-deck"></p>
+            <div class="flash__front" id="flash-front"></div>
+            <button type="button" class="btn btn-primary" id="flash-reveal">Показать ответ</button>
+            <div class="flash__back" id="flash-back" tabindex="-1" hidden></div>
+            <div class="flash__actions" id="flash-actions" hidden>
+              <button type="button" class="btn btn-secondary" data-rating="again">Снова<span class="flash__hint">1</span></button>
+              <button type="button" class="btn btn-secondary" data-rating="good">Хорошо<span class="flash__hint">2</span></button>
+              <button type="button" class="btn btn-secondary" data-rating="easy">Легко<span class="flash__hint">3</span></button>
+            </div>
+          </div>
+
+          <p id="cards-status" class="status" role="status"></p>
+        </section>
+
+        <section class="card" aria-labelledby="cards-add-title">
+          <details id="cards-add">
+            <summary id="cards-add-title">Добавить свою карточку</summary>
+            <form id="cards-add-form" class="form">
+              <label class="field">
+                <span class="field__label">Колода</span>
+                <input id="add-deck" class="input" type="text" maxlength="100" list="cards-deck-list" placeholder="Без колоды" />
+              </label>
+              <datalist id="cards-deck-list"></datalist>
+              <label class="field">
+                <span class="field__label">Вопрос</span>
+                <textarea id="add-front" class="input input--area" rows="2" maxlength="2000" required></textarea>
+              </label>
+              <label class="field">
+                <span class="field__label">Ответ</span>
+                <textarea id="add-back" class="input input--area" rows="4" maxlength="8000"></textarea>
+              </label>
+              <div class="form__actions">
+                <button type="submit" class="btn btn-secondary">Добавить</button>
+              </div>
+            </form>
+          </details>
+        </section>
+
+        <section class="card" aria-labelledby="cards-settings-title">
+          <h2 id="cards-settings-title">Новых карточек в день</h2>
+          <form id="cards-settings-form" class="inbox-form">
+            <label class="visually-hidden" for="cards-new-per-day">Новых карточек в день</label>
+            <input id="cards-new-per-day" class="input" type="number" min="1" max="200" step="1" />
+            <button type="submit" class="btn btn-secondary">Сохранить</button>
+          </form>
+          <p class="meta">Сколько новых карточек показывать в день сверх тех, что пора повторить.</p>
+        </section>
+      </section>
     </div>
     <script src="/app.js" defer></script>
   </body>

@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { FocusService, ServiceError } from './focus-service.mjs';
+import { CardsService } from './cards-service.mjs';
 
 const CLIENT_FILES = {
   '/': { file: 'index.html', type: 'text/html; charset=utf-8' },
@@ -18,6 +19,9 @@ const ROUTES = {
   'POST /api/shift': (service, body) => service.setShift(body),
   'POST /api/plan': (service, body) => service.savePlan(body),
   'POST /api/journal': (service, body) => service.addJournal(body),
+  'POST /api/cards/rate': (service, body, cards) => cards.rate(body),
+  'POST /api/cards/add': (service, body, cards) => cards.add(body),
+  'POST /api/cards/settings': (service, body, cards) => cards.setSettings(body),
 };
 
 function sendJson(response, status, payload) {
@@ -60,6 +64,7 @@ function readBody(request) {
 export async function start(context) {
   const clientRoot = join(context.pluginRoot, 'miniapp/client');
   const service = new FocusService({ logger: context.logger });
+  const cards = new CardsService({ logger: context.logger, dataRoot: service.dataRoot });
 
   const handle = async (request, response) => {
     const url = new URL(request.url || '/', 'http://miniapp.local');
@@ -90,18 +95,31 @@ export async function start(context) {
       return;
     }
 
+    if (request.method === 'GET' && path === '/api/cards') {
+      try {
+        sendJson(response, 200, await cards.getQueue(url.searchParams.get('deck') || ''));
+      } catch (error) {
+        const code = error instanceof ServiceError ? error.code : 'internal';
+        context.logger.warn('miniapp.cards.state_failed', { code });
+        const unavailable = code === 'files_unavailable' || code === 'not_configured';
+        sendJson(response, unavailable ? 503 : 500, { error: code });
+      }
+      return;
+    }
+
     const route = ROUTES[key];
     if (request.method === 'POST' && route) {
       try {
         const body = await readBody(request);
-        sendJson(response, 200, await route(service, body || {}));
+        sendJson(response, 200, await route(service, body || {}, cards));
       } catch (error) {
         if (error instanceof ServiceError) {
           const unavailable = error.code === 'files_unavailable' || error.code === 'not_configured';
           sendJson(response, unavailable ? 503 : 400, { error: error.code, message: error.message });
           return;
         }
-        context.logger.warn('miniapp.focus.write_failed', { route: key });
+        const label = path.indexOf('/api/cards') === 0 ? 'miniapp.cards.write_failed' : 'miniapp.focus.write_failed';
+        context.logger.warn(label, { route: key });
         sendJson(response, 500, { error: 'internal' });
       }
       return;
