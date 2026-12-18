@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "Vendor Due Diligence Assessment",
+    "description": "Record candidate suppliers and cooperation scenarios, review business registration, operational, judicial and public-sentiment risk points, get a risk level and a structured cooperation recommendation under one fixed rubric, compare companies side by side, and export one report per company. Fetches data through the Qichacha Connector when connected. Requires MiniMax Code 3.1.20 or later",
+    "credit": "[fangbb-coder](https://github.com/fangbb-coder)"
+  },
+  "zh-CN": {
+    "title": "供应商尽调评估",
+    "description": "录入候选供应商与合作场景，汇总工商、经营、司法与舆情风险要点，按统一固定口径给出风险等级和结构化合作建议，支持多家公司横向对比并按公司导出独立风险报告。已连接企查查时可通过企查查 Connector 拉取数据。需要 MiniMax Code 3.1.20 或更高版本",
+    "credit": "[fangbb-coder](https://github.com/fangbb-coder)",
+    "readme": "README.zh-CN.md"
+  }
+}
