@@ -52,12 +52,19 @@ test('opening and closing the card never resizes the window', async () => {
   }
 });
 
-test('failed reposition preserves the visible size and saved preference', async () => {
-  const h = harness({ fitWindowToScreen: async () => ({ error: 'runtime_unavailable' }) });
-  await h.setScale(0.5);
-  assert.equal(h.prefs.scale, 1);
-  // The window was already resized for the new pet size; only the scale is held back.
-  assert.deepEqual(h.calls.map((call) => call[0]), ['update', 'state', 'error']);
+test('failed reposition rolls back native window geometry and preserves the visible size and saved preference', async () => {
+  const h = harness({ fitWindowToScreen: async () => ({ error: 'screen_too_small' }) });
+  h.prefs.scale = 0.75;
+  h.app.winBounds = { x: 120, y: 80, width: 400, height: 578 };
+  await h.setScale(1);
+  assert.equal(h.prefs.scale, 0.75);
+  assert.deepEqual(JSON.parse(JSON.stringify(h.calls)), [
+    ['update', { width: 400, height: 630, x: 120, y: 28 }],
+    ['state', 630],
+    ['update', { x: 120, y: 80, width: 400, height: 578 }],
+    ['state', 578],
+    ['error', 'mode.resizeFailed'],
+  ]);
 });
 
 test('latest size wins after an older in-flight geometry response', async () => {

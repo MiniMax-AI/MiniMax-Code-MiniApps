@@ -4,7 +4,6 @@
 // createTextNode, so model output can never inject markup.
 import { parseMarkdown } from './vendor/markdown.mjs';
 import { t } from './i18n.mjs';
-import { deliveryFormat } from './delivery-formats.mjs';
 
 // A reply is at most a few thousand characters in practice. Keep a ceiling so one
 // pathological response cannot stall the page, and bound the parse cache.
@@ -33,6 +32,20 @@ function remember(map, key, value) {
   return value;
 }
 
+function collectDefinitions(root) {
+  const definitions = new Map();
+  const walk = (node) => {
+    if (!node || typeof node !== 'object') return;
+    if (node.type === 'definition' && typeof node.identifier === 'string' && typeof node.url === 'string') {
+      const id = node.identifier.toLowerCase();
+      if (!definitions.has(id)) definitions.set(id, node.url);
+    }
+    if (Array.isArray(node.children)) for (const child of node.children) walk(child);
+  };
+  walk(root);
+  return definitions;
+}
+
 function tree(text) {
   const source = text.length > MAX_SOURCE ? text.slice(0, MAX_SOURCE) + truncatedNote() : text;
   const hit = parses.get(source);
@@ -40,6 +53,7 @@ function tree(text) {
   let parsed;
   try {
     parsed = parseMarkdown(source);
+    parsed.definitions = collectDefinitions(parsed);
   } catch (error) {
     console.warn('[pet] markdown_parse_failed:', error?.message ?? error);
     parsed = { type: 'root', children: [{ type: 'paragraph', children: [{ type: 'text', value: source }] }] };
@@ -51,7 +65,7 @@ function tree(text) {
 // Inline nodes
 // ---------------------------------------------------------------------------
 
-function inlineNode(doc, node) {
+function inlineNode(doc, node, definitions) {
   switch (node.type) {
     case 'text':
       return doc.createTextNode(typeof node.value === 'string' ? node.value : '');
@@ -84,16 +98,19 @@ function inlineNode(doc, node) {
       span.textContent = t('markdown.image', { alt: node.alt ? t('markdown.imageAlt', { alt: node.alt }) : '' });
       return span;
     }
-    case 'link': {
+    case 'link':
+    case 'linkReference': {
       // The page cannot open external URLs; keep the label and show the target on hover.
       // Only sane web targets are exposed, so a reply cannot hang a javascript: URL on
       // a hover label where a reader might copy it.
       const span = doc.createElement('span');
       span.className = 'md-link';
-      const url = typeof node.url === 'string' ? node.url : '';
+      const resolvedUrl = node.type === 'linkReference' && typeof node.identifier === 'string'
+        ? definitions?.get(node.identifier.toLowerCase()) : node.url;
+      const url = typeof resolvedUrl === 'string' ? resolvedUrl : '';
       if (/^(?:https?:|mailto:)/iu.test(url)) span.title = url;
       else if (url) span.classList.add('md-link-blocked');
-      appendInline(doc, span, node.children);
+      appendInline(doc, span, node.children, definitions);
       return span;
     }
     case 'strong':
@@ -101,87 +118,42 @@ function inlineNode(doc, node) {
     case 'delete': {
       const tag = node.type === 'strong' ? 'strong' : node.type === 'emphasis' ? 'em' : 'del';
       const el = doc.createElement(tag);
-      appendInline(doc, el, node.children);
+      appendInline(doc, el, node.children, definitions);
       return el;
     }
     default: {
       const span = doc.createElement('span');
-      appendInline(doc, span, node.children);
+      appendInline(doc, span, node.children, definitions);
       return span;
     }
   }
 }
 
-function appendInline(doc, parent, children) {
-  for (const child of Array.isArray(children) ? children : []) parent.append(inlineNode(doc, child));
+function appendInline(doc, parent, children, definitions) {
+  for (const child of Array.isArray(children) ? children : []) parent.append(inlineNode(doc, child, definitions));
 }
 
 // ---------------------------------------------------------------------------
 // Block nodes
 // ---------------------------------------------------------------------------
 
-function deliveryItems(value) {
-  const block = /^\s*<deliver-assets>\s*([\s\S]*?)<\/deliver-assets>\s*$/iu.exec(value);
-  if (!block) return [];
-  const items = [];
-  for (const [, attributes] of block[1].matchAll(/<media\b((?:[^"'<>]|"[^"]*"|'[^']*')*)\/>/giu)) {
-    const fields = new Map();
-    for (const [, name, double, single] of attributes.matchAll(/([\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/gu)) {
-      fields.set(name.toLowerCase(), double ?? single);
-    }
-    const path = fields.get('src') || '';
-    const name = path.split(/[/\\]/u).at(-1) || '';
-    const caption = (fields.get('caption') || '').trim();
-    const nodeId = fields.get('node_id') || '';
-    const kind = deliveryFormat(path)?.kind || (fields.get('type')?.toLowerCase() === 'image' && nodeId ? 'image' : '');
-    items.push({ path, name, caption, nodeId, kind });
-  }
-  return items;
-}
-
 function imageLabel(caption) {
   return t('markdown.image', { alt: caption ? t('markdown.imageAlt', { alt: caption }) : '' });
 }
 
-function renderDeliveries(doc, items, { sessionId, onOpenDelivery }) {
+// Deliverables live in the Host workspace. The pet never fetches or serves them;
+// a card opens the conversation in the Host, where the deliverable is shown.
+function renderDeliveries(doc, items, { sessionId, onOpenSession } = {}) {
   const group = doc.createElement('div');
   group.className = 'md-delivery';
-  for (const { nodeId, name, path, caption, kind } of items) {
-    const title = caption || name || (kind === 'image' ? imageLabel('') : t('delivery.file'));
-    const params = new URLSearchParams({ session: sessionId || '' });
-    if (kind === 'image' && /^[\w-]{1,128}$/u.test(nodeId)) params.set('node', nodeId);
-    else if (path) params.set('file', path);
-    const url = '/api/session-asset?' + params;
-    const previewable = Boolean(kind && sessionId && onOpenDelivery && (params.has('node') || params.has('file')));
-    const open = () => onOpenDelivery({ asset: Object.fromEntries(params), title });
-    if (kind === 'image' && previewable) {
-      const figure = doc.createElement('figure');
-      const label = doc.createElement('figcaption');
-      label.textContent = title;
-      const button = doc.createElement('button');
-      button.type = 'button';
-      button.className = 'md-delivery-thumbnail';
-      button.setAttribute('aria-label', t('delivery.openImage', { title }));
-      button.addEventListener('click', open);
-      const image = doc.createElement('img');
-      image.alt = title;
-      image.loading = 'lazy';
-      image.decoding = 'async';
-      image.addEventListener('error', () => {
-        button.remove();
-        label.append(doc.createTextNode(` · ${t('markdown.imageUnavailable')}`));
-      }, { once: true });
-      image.src = url;
-      button.append(image);
-      figure.append(button, label);
-      group.append(figure);
-      continue;
-    }
-    const file = doc.createElement(previewable ? 'button' : 'div');
+  const clickable = Boolean(sessionId && typeof onOpenSession === 'function');
+  for (const { name, caption, image } of items) {
+    const title = caption || name || (image ? imageLabel('') : t('delivery.file'));
+    const file = doc.createElement(clickable ? 'button' : 'div');
     file.className = 'md-delivery-file';
-    if (previewable) {
+    if (clickable) {
       file.type = 'button';
-      file.addEventListener('click', open);
+      file.addEventListener('click', () => onOpenSession());
     }
     const label = doc.createElement('span');
     label.textContent = title;
@@ -201,7 +173,7 @@ function blockNode(doc, node, context) {
     case 'paragraph': {
       const p = doc.createElement('p');
       p.className = 'md-p';
-      appendInline(doc, p, node.children);
+      appendInline(doc, p, node.children, context?.definitions);
       return p;
     }
     case 'heading': {
@@ -212,7 +184,7 @@ function blockNode(doc, node, context) {
       div.dataset.depth = String(Math.min(Math.max(Number(node.depth) || 1, 1), 6));
       div.setAttribute('role', 'heading');
       div.setAttribute('aria-level', String(Math.min((Number(node.depth) || 1) + HEADING_LEVEL_BASE, 6)));
-      appendInline(doc, div, node.children);
+      appendInline(doc, div, node.children, context?.definitions);
       return div;
     }
     case 'list': {
@@ -265,22 +237,24 @@ function blockNode(doc, node, context) {
       const header = rows.find((row) => row.type === 'tableRow');
       if (header) {
         const thead = doc.createElement('thead');
-        thead.append(tableRow(doc, header, 'th', align));
+        thead.append(tableRow(doc, header, 'th', align, context?.definitions));
         table.append(thead);
       }
       const body = rows.filter((row) => row.type === 'tableRow' && row !== header);
       if (body.length) {
         const tbody = doc.createElement('tbody');
-        for (const row of body) tbody.append(tableRow(doc, row, 'td', align));
+        for (const row of body) tbody.append(tableRow(doc, row, 'td', align, context?.definitions));
         table.append(tbody);
       }
       wrap.append(table);
       return wrap;
     }
+    case 'delivery': {
+      const items = Array.isArray(node.items) ? node.items : [];
+      return items.length ? renderDeliveries(doc, items, context) : null;
+    }
     case 'html': {
-      const items = deliveryItems(node.value);
-      if (items.length) return renderDeliveries(doc, items, context);
-      // Other HTML stays literal text.
+      // Raw HTML stays literal text.
       const p = doc.createElement('p');
       p.className = 'md-p md-raw';
       p.textContent = typeof node.value === 'string' ? node.value : '';
@@ -309,7 +283,7 @@ function textParagraph(doc, text) {
   return p;
 }
 
-function tableRow(doc, row, cellTag, align = []) {
+function tableRow(doc, row, cellTag, align = [], definitions) {
   const tr = doc.createElement('tr');
   const cells = Array.isArray(row.children) ? row.children.filter((cell) => cell.type === 'tableCell') : [];
   for (const [index, cell] of cells.entries()) {
@@ -318,7 +292,7 @@ function tableRow(doc, row, cellTag, align = []) {
     // remark-gfm records alignment once per column on the table, not on each cell.
     const column = align[index];
     if (column === 'left' || column === 'center' || column === 'right') td.dataset.align = column;
-    appendInline(doc, td, cell.children);
+    appendInline(doc, td, cell.children, definitions);
     tr.append(td);
   }
   return tr;
@@ -326,13 +300,13 @@ function tableRow(doc, row, cellTag, align = []) {
 
 function appendBlocks(doc, parent, children, { tight = false, context } = {}) {
   for (const child of Array.isArray(children) ? children : []) {
-    if (!child || child.type === 'footnoteDefinition') continue;
+    if (!child || child.type === 'footnoteDefinition' || child.type === 'definition') continue;
     const node = blockNode(doc, child, context);
     // A list item that holds only paragraphs becomes plain inline content when the
     // list is tight, matching how markdown renders without paragraph spacing.
     if (tight && child.type === 'paragraph' && node.classList?.contains('md-p')) {
       const fragment = doc.createDocumentFragment();
-      appendInline(doc, fragment, child.children);
+      appendInline(doc, fragment, child.children, context?.definitions);
       parent.append(fragment);
     } else if (node) {
       parent.append(node);
@@ -351,13 +325,16 @@ function appendBlocks(doc, parent, children, { tight = false, context } = {}) {
  */
 export function renderMarkdown(target, text, context = {}) {
   const source = typeof text === 'string' ? text : '';
-  const key = `${context.sessionId || ''}:${sourceKey(source)}`;
+  // Whether deliverable cards are clickable is part of the rendered DOM.
+  const key = `${context.sessionId || ''}:${typeof context.onOpenSession === 'function' ? 'open' : ''}:${sourceKey(source)}`;
   if (target.dataset.mdSource === key) return false;
   const doc = target.ownerDocument;
   const fragment = doc.createDocumentFragment();
-  for (const child of tree(source).children) {
-    if (!child || child.type === 'footnoteDefinition') continue;
-    const node = blockNode(doc, child, context);
+  const root = tree(source);
+  const renderContext = { ...context, definitions: root.definitions };
+  for (const child of root.children) {
+    if (!child || child.type === 'footnoteDefinition' || child.type === 'definition') continue;
+    const node = blockNode(doc, child, renderContext);
     if (node) fragment.append(node);
   }
   const keepTop = target.scrollTop;
@@ -410,11 +387,13 @@ function blockText(node, depth = 0) {
       return typeof node.value === 'string' ? node.value : '';
     case 'thematicBreak':
       return '—';
-    case 'html': {
-      const items = deliveryItems(node.value);
-      return items.length ? items.map(({ kind, caption, name }) => kind === 'image'
-        ? imageLabel(caption || name) : caption || name || t('delivery.file')).join(' · ') : typeof node.value === 'string' ? node.value : '';
+    case 'delivery': {
+      const items = Array.isArray(node.items) ? node.items : [];
+      return items.map(({ image, caption, name }) => image
+        ? imageLabel(caption || name) : caption || name || t('delivery.file')).join(' · ');
     }
+    case 'html':
+      return typeof node.value === 'string' ? node.value : '';
     case 'list': {
       const items = Array.isArray(node.children) ? node.children : [];
       return items.map((item, index) => {
@@ -422,7 +401,10 @@ function blockText(node, depth = 0) {
           : node.ordered ? `${(Number.isInteger(node.start) ? node.start : 1) + index}. ` : '• ';
         // A nested list carries no depth of its own, so collect the item's blocks
         // here and indent every continuation line under the marker text.
-        const body = (Array.isArray(item.children) ? item.children : []).map((child) => blockText(child, depth)).join('\n');
+        const body = (Array.isArray(item.children) ? item.children : [])
+          .filter((child) => child && child.type !== 'footnoteDefinition' && child.type !== 'definition')
+          .map((child) => blockText(child, depth))
+          .join('\n');
         const indent = `${'  '.repeat(depth)}${' '.repeat(marker.length)}`;
         const indented = body.split('\n').filter((line, lineIndex) => lineIndex === 0 || line).join(`\n${indent}`);
         return `${'  '.repeat(depth)}${marker}${indented}`;
@@ -433,7 +415,10 @@ function blockText(node, depth = 0) {
       return rows.map((row) => (Array.isArray(row.children) ? row.children : []).map((cell) => (Array.isArray(cell.children) ? cell.children : []).map(inlineText).join('')).join('\t')).join('\n');
     }
     case 'blockquote':
-      return (Array.isArray(node.children) ? node.children : []).map((child) => blockText(child, depth)).join('\n');
+      return (Array.isArray(node.children) ? node.children : [])
+        .filter((child) => child && child.type !== 'footnoteDefinition' && child.type !== 'definition')
+        .map((child) => blockText(child, depth))
+        .join('\n');
     default:
       return (Array.isArray(node.children) ? node.children : []).map((child) => blockText(child, depth)).join('\n');
   }
@@ -446,10 +431,10 @@ export function markdownToPlainText(text) {
   const hit = flats.get(source);
   if (hit !== undefined) return hit;
   const flat = tree(source).children
-    .filter((child) => child && child.type !== 'footnoteDefinition')
+    .filter((child) => child && child.type !== 'footnoteDefinition' && child.type !== 'definition')
     .map((child) => blockText(child))
+    .filter((chunk) => chunk.length > 0)
     .join('\n')
-    .replace(/\n{3,}/g, '\n\n')
     .trim();
   return remember(flats, source, flat);
 }

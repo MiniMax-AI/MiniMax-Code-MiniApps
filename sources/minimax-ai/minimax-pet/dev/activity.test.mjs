@@ -1,19 +1,30 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createActivitySource, normalizeSession } from '../miniapp/client/activity.mjs';
+import * as activity from '../miniapp/client/activity.mjs';
+const { createActivitySource, createSessionAgentAdapter, normalizeSession } = activity;
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 const row = (id, status = 'idle', updatedAtMs = 1) => ({ sessionId: id, title: `任务 ${id}`, status, updatedAtMs });
 function deferred() { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; }
-function harness({ list, detail, origin = row('a') } = {}) {
+function harness({ list, detail, origin = row('a'), onSessionMissing, onSettled } = {}) {
   const changes = [], streams = [], cancelled = [], calls = [];
-  let serial = 0;
+  let serial = 0, lastRows = new Map();
   const agent = {
-    sessions: () => list ? list() : Promise.resolve({ sessions: [row('a'), row('b')] }),
-    session: (id) => { calls.push(id); return detail ? detail(id) : Promise.resolve(id ? { ...row(id), lastAssistantText: '最后回复', workspaceDir: '/not-exposed' } : origin); },
+    sessions: async () => {
+      const res = await (list ? list() : Promise.resolve({ sessions: [row('a'), row('b')] }));
+      if (res && Array.isArray(res.sessions)) lastRows = new Map(res.sessions.map((s) => [s.sessionId, s]));
+      return res;
+    },
+    session: (id) => {
+      calls.push(id);
+      if (detail) return detail(id);
+      if (!id) return Promise.resolve(origin);
+      const base = lastRows.get(id) ?? row(id);
+      return Promise.resolve({ ...base, lastAssistantText: '最后回复', workspaceDir: '/not-exposed' });
+    },
     observe(input, options) { const end = deferred(); streams.push({ input, options, end }); return end.promise; },
     cancel(id) { cancelled.push(id); streams.find((s) => s.input.requestId === id)?.end.resolve(); },
   };
-  const source = createActivitySource({ agent, onChange: (value) => changes.push(value), pollIntervalMs: 0, now: () => 100, makeRequestId: () => `observer-${++serial}` });
+  const source = createActivitySource({ agent, onChange: (value) => changes.push(value), onSessionMissing, onSettled, pollIntervalMs: 0, now: () => 100, makeRequestId: () => `observer-${++serial}` });
   return { source, agent, changes, streams, cancelled, calls, latest: () => changes.at(-1), emit: (event, stream = streams.at(-1)) => stream.options.onEvent(event) };
 }
 
@@ -92,6 +103,50 @@ test('observer rejection and read revocation clear data and permit bounded manua
   permitted = true; await h.source.refresh();
   assert.equal(h.latest().availability, 'ready');
   h.source.dispose();
+});
+
+test('createSessionAgentAdapter prefers window.miniapp.session and falls back to legacy window.mcode.miniapp.agent', async () => {
+  const calls = [];
+  const session = {
+    list: () => { calls.push(['list']); return 'listed'; },
+    get: (...args) => { calls.push(['get', ...args]); return 'got'; },
+    observe: (target, opts) => { calls.push(['observe', target, opts]); return 'observing'; },
+  };
+  const legacy = { agent: { cancel: (id) => { calls.push(['legacy-cancel', id]); } } };
+  const adapter = createSessionAgentAdapter({ miniapp: { session, agent: { cancel: (id) => { calls.push(['cancel', id]); } } }, legacyMiniapp: legacy });
+  const opts = { onEvent() {} };
+  assert.equal(adapter.sessions(), 'listed');
+  assert.equal(adapter.session(), 'got');
+  assert.equal(adapter.session('s-1'), 'got');
+  assert.equal(adapter.observe({ all: true }, opts), 'observing');
+  adapter.cancel('r-1');
+  assert.deepEqual(calls, [['list'], ['get'], ['get', 's-1'], ['observe', { all: true }, opts], ['cancel', 'r-1']]);
+  calls.length = 0;
+  createSessionAgentAdapter({ miniapp: { session }, legacyMiniapp: legacy }).cancel('r-2');
+  assert.deepEqual(calls, [['legacy-cancel', 'r-2']]);
+  assert.equal(createSessionAgentAdapter({ miniapp: {}, legacyMiniapp: legacy }), legacy.agent);
+  assert.equal(createSessionAgentAdapter({ legacyMiniapp: legacy }), legacy.agent);
+  assert.equal(createSessionAgentAdapter(), null);
+});
+
+test('3.1.20 PERMISSION_DENIED rejection sets availability to not_permitted on list, stream and detail', async () => {
+  const denied = () => ({ code: 'PERMISSION_DENIED', message: 'permission_denied' });
+  const listed = harness({ list: async () => { throw denied(); } });
+  await listed.source.start(); await settle();
+  assert.equal(listed.latest().availability, 'not_permitted');
+  listed.source.dispose();
+  const streamed = harness();
+  await streamed.source.start(); await settle();
+  assert.equal(streamed.latest().availability, 'ready');
+  streamed.streams[0].end.reject(denied()); await settle();
+  assert.equal(streamed.latest().availability, 'not_permitted');
+  assert.deepEqual(streamed.latest().sessions, []);
+  streamed.source.dispose();
+  const detailed = harness({ detail: (id) => id ? Promise.reject(denied()) : Promise.resolve(row('a')) });
+  await detailed.source.start(); await settle();
+  assert.equal(detailed.latest().availability, 'not_permitted');
+  assert.equal(detailed.latest().detail, null);
+  detailed.source.dispose();
 });
 
 test('reconnect waits for cancelled global settlement before taking a slot beside three detailed observers', async () => {
@@ -195,7 +250,7 @@ test('a synchronous global admission failure never publishes ready and can recov
   h.agent.observe = () => { throw { code: 'BUSY' }; };
   await h.source.start();
   assert.equal(h.latest().availability, 'unavailable');
-  assert.equal(h.latest().error, 'BUSY');
+  assert.equal(h.latest().error, 'busy', 'Host error codes are normalized to lower case');
   assert.equal(h.changes.some((snapshot) => snapshot.availability === 'ready'), false);
   h.agent.observe = originalObserve;
   await h.source.refresh();
@@ -388,6 +443,41 @@ test('same-state polls and duplicate/retired turn events do not replay animation
   assert.equal(h.latest().aggregate.animationKey, done);
   assert.equal(h.latest().aggregate.status, 'completed');
   h.source.dispose();
+
+  // Schedule D: once turn 'two' has finished and been confirmed at idle@1200, a newer polled running@1500
+  // clears displayed observed ownership and advances polledTurnGeneration, yet a delayed duplicate
+  // turn.finished('two') is STILL rejected and cannot finish the new polled turn.
+  let listedD = [row('a', 'idle', 1000)];
+  let settledCount = 0;
+  const hd = harness({
+    list: async () => ({ sessions: listedD }),
+    detail: (id) => Promise.resolve(id === undefined ? listedD[0] : { ...listedD[0], sessionId: id, lastAssistantText: 'Reply' }),
+    onSettled: () => { settledCount++; },
+  });
+  await hd.source.start();
+  hd.emit({ type: 'turn.started', sessionId: 'a', turnId: 'two' });
+  hd.emit({ type: 'turn.finished', sessionId: 'a', turnId: 'two', status: 'finished' });
+  assert.equal(settledCount, 1);
+  listedD = [row('a', 'idle', 1200)];
+  await hd.source.refresh();
+  listedD = [row('a', 'running', 1500)];
+  await hd.source.refresh();
+  assert.equal(hd.latest().sessions[0].status, 'running');
+  assert.equal(hd.latest().sessions[0].polledTurnGeneration, 1);
+  hd.emit({ type: 'turn.finished', sessionId: 'a', turnId: 'two', status: 'finished' });
+  assert.equal(settledCount, 1, 'duplicate turn.finished after polled turn start must be rejected');
+  assert.equal(hd.latest().sessions[0].status, 'running');
+  assert.equal(hd.latest().sessions[0].polledTurnGeneration, 1);
+  // Off-list session evicted by clearCompleted() also retains retiredTurns within the same epoch
+  hd.emit({ type: 'turn.started', sessionId: 'off-dup', turnId: 't-off' });
+  hd.emit({ type: 'turn.finished', sessionId: 'off-dup', turnId: 't-off', status: 'finished' });
+  assert.equal(settledCount, 2);
+  hd.source.clearCompleted();
+  assert.equal(hd.latest().sessions.some((s) => s.sessionId === 'off-dup'), false);
+  hd.emit({ type: 'turn.finished', sessionId: 'off-dup', turnId: 't-off', status: 'finished' });
+  assert.equal(settledCount, 2, 'duplicate off-list turn.finished after clearCompleted eviction is rejected');
+  assert.equal(hd.latest().sessions.some((s) => s.sessionId === 'off-dup'), false);
+  hd.source.dispose();
 });
 
 test('same-class primary uses most recent activity and stable id ordering for historical ties', async () => {
@@ -526,5 +616,116 @@ test('ask followers receive only an observed turn identity and snapshots never i
   assert.equal(h.latest().sessions[0].observedTurnId, 'actual-turn');
   await h.source.refresh();
   assert.equal(h.latest().sessions[0].observedTurnId, 'actual-turn');
+  h.source.dispose();
+});
+
+test('permission codes from either Host generation are recognised', () => {
+  for (const code of ['PERMISSION_DENIED', 'permission_denied', 'not_permitted']) assert.equal(activity.isPermissionError({ code }), true, code);
+  assert.equal(activity.isPermissionError({ message: 'not_permitted' }), true);
+  for (const error of [{ code: 'read_failed' }, { code: 'RUNTIME_UNAVAILABLE' }, null]) assert.equal(activity.isPermissionError(error), false);
+});
+
+test('a new turn clears the selected reply and each detail records the Host status and observed turn', async () => {
+  const pending = deferred(); let hold = false;
+  const h = harness({ detail: (id) => id === undefined ? Promise.resolve(row('a'))
+    : hold ? pending.promise : Promise.resolve({ ...row(id), lastAssistantText: 'Reply A' }) });
+  await h.source.start(); await settle();
+  const provenance = ({ hostStatus, hostUpdatedAtMs, observedTurnId, activityRevision, status, lastAssistantText }) =>
+    ({ hostStatus, hostUpdatedAtMs, observedTurnId, activityRevision, status, lastAssistantText });
+  assert.deepEqual(provenance(h.latest().detail), { hostStatus: 'idle', hostUpdatedAtMs: 1, observedTurnId: null, activityRevision: 0, status: 'idle', lastAssistantText: 'Reply A' });
+  hold = true;
+  const before = h.changes.length;
+  h.emit({ type: 'turn.started', sessionId: 'a', turnId: 't2' });
+  assert.equal(h.changes.slice(before).every((snapshot) => snapshot.detail === null), true, 'turn A reply is not kept for turn B');
+  pending.resolve({ ...row('a', 'running', 50), lastAssistantText: 'Reply A' }); await settle();
+  assert.deepEqual(provenance(h.latest().detail), { hostStatus: 'running', hostUpdatedAtMs: 50, observedTurnId: 't2', activityRevision: 1, status: 'running', lastAssistantText: 'Reply A' });
+  h.source.dispose();
+});
+
+test('a detail read overtaken by a newer activity revision is read again instead of published', async () => {
+  const pending = deferred(); let hold = false;
+  const h = harness({ detail: (id) => id === undefined ? Promise.resolve(row('a'))
+    : hold ? pending.promise : Promise.resolve({ ...row(id), lastAssistantText: 'fresh' }) });
+  await h.source.start(); await settle();
+  hold = true;
+  h.emit({ type: 'turn.finished', sessionId: 'a', turnId: 't1', status: 'finished' });
+  const reads = h.calls.length;
+  hold = false;
+  h.source.clearCompleted();
+  pending.resolve({ ...row('a'), lastAssistantText: 'stale' }); await settle(); await settle();
+  assert.equal(h.calls.length, reads + 1);
+  const latest = h.latest();
+  assert.equal(latest.detail.lastAssistantText, 'fresh');
+  assert.equal(latest.detail.activityRevision, latest.sessions.find((s) => s.sessionId === 'a').activityRevision);
+  h.source.dispose();
+});
+
+test('revoke publishes not_permitted synchronously while a refresh is still pending', async () => {
+  const pending = deferred(); let hold = false;
+  const h = harness({ list: () => hold ? pending.promise : Promise.resolve({ sessions: [row('a')] }) });
+  await h.source.start(); await settle();
+  hold = true; const refreshing = h.source.refresh();
+  assert.equal(h.latest().availability, 'ready');
+  h.source.revoke({ code: 'PERMISSION_DENIED' });
+  assert.deepEqual([h.latest().availability, h.latest().sessions, h.latest().error], ['not_permitted', [], 'permission_denied']);
+  pending.resolve({ sessions: [row('a')] }); await refreshing; await settle();
+  assert.equal(h.latest().availability, 'not_permitted', 'the stale refresh cannot revive the revoked data');
+  h.source.dispose();
+});
+
+test('a failed or missing detail read names the session it failed for', async () => {
+  const h = harness({ detail: (id) => id === undefined ? Promise.resolve(row('a'))
+    : id === 'b' ? Promise.reject({ code: 'SESSION_NOT_FOUND' }) : Promise.reject({ code: 'read_failed' }) });
+  await h.source.start(); await settle();
+  assert.deepEqual([h.latest().selectedSessionId, h.latest().detailError, h.latest().detailErrorSessionId], ['a', 'read_failed', 'a']);
+  await h.source.selectSession('b');
+  assert.deepEqual([h.latest().selectedSessionId, h.latest().detailLoading, h.latest().detailError, h.latest().detailErrorSessionId],
+    [null, false, 'session_not_found', 'b']);
+  h.source.selectSession('a');
+  assert.equal(h.latest().detailErrorSessionId, null);
+  h.source.dispose();
+});
+
+test('every Host answer that a session no longer exists reports it as missing; other failures do not', async () => {
+  const missing = [];
+  const answers = { b: () => Promise.reject({ code: 'SESSION_NOT_FOUND' }), c: () => Promise.resolve(null),
+    out1: () => Promise.resolve(null), out2: () => Promise.reject({ code: 'session_not_found' }), d: () => Promise.reject({ code: 'read_failed' }) };
+  const h = harness({ onSessionMissing: (id) => missing.push(id),
+    list: async () => ({ sessions: [row('a'), row('b'), row('c'), row('d')] }),
+    detail: (id) => id === undefined ? Promise.resolve(row('a')) : answers[id]?.() ?? Promise.resolve({ ...row(id), lastAssistantText: 'reply' }) });
+  await h.source.start(); await settle();
+  for (const id of ['b', 'c', 'd']) { await h.source.selectSession(id).catch(() => {}); await settle(); }
+  assert.deepEqual(missing, ['b', 'c']);
+  for (const id of ['out1', 'out2']) h.emit({ type: 'turn.started', sessionId: id, turnId: 't' });
+  await h.source.refresh(); await settle();
+  assert.deepEqual(missing.sort(), ['b', 'c', 'out1', 'out2']);
+  h.source.dispose();
+});
+
+test('an off-list session that a newer event revives during its check is not reported missing', async () => {
+  const missing = [], pending = deferred();
+  let outside = () => Promise.resolve({ ...row('out'), lastAssistantText: 'reply' });
+  const h = harness({ onSessionMissing: (id) => missing.push(id),
+    detail: (id) => id === undefined ? Promise.resolve(row('a')) : id === 'out' ? outside() : Promise.resolve({ ...row(id), lastAssistantText: 'reply' }) });
+  await h.source.start(); await settle();
+  h.emit({ type: 'turn.started', sessionId: 'out', turnId: 't1' });
+  outside = () => pending.promise;
+  const refresh = h.source.refresh(); await settle();
+  h.emit({ type: 'turn.finished', sessionId: 'out', turnId: 't1', status: 'finished' });
+  pending.resolve(null); await refresh; await settle();
+  assert.deepEqual(missing, []);
+  assert.equal(h.latest().sessions.some((s) => s.sessionId === 'out'), true);
+  h.source.dispose();
+});
+
+test('Host timestamps carry into rows and details and bound the reply of the next turn', async () => {
+  const h = harness({ list: async () => ({ sessions: [row('a', 'idle', 100)] }),
+    detail: (id) => Promise.resolve(id === undefined ? row('a', 'idle', 100) : { ...row(id, 'idle', 100), lastAssistantText: 'Reply A' }) });
+  await h.source.start(); await settle();
+  const a = () => h.latest().sessions.find((s) => s.sessionId === 'a');
+  assert.deepEqual([a().hostUpdatedAtMs, a().minHostUpdatedAtMs], [100, 100]);
+  assert.deepEqual([h.latest().detail.hostUpdatedAtMs, h.latest().detail.minHostUpdatedAtMs], [100, 100]);
+  h.emit({ type: 'turn.started', sessionId: 'a', turnId: 't2' });
+  assert.equal(a().minHostUpdatedAtMs, 101, 'any Host record of the new turn is newer than the last one seen');
   h.source.dispose();
 });

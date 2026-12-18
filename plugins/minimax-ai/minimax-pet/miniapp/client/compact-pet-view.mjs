@@ -1,6 +1,7 @@
 import { markdownToPlainText, renderMarkdown, resetMarkdown } from './markdown.mjs';
 import { getLanguage, t } from './i18n.mjs';
 import { createCompactChat } from './compact-chat.mjs';
+import { projectSessionView } from './compact-task-state.mjs';
 
 const STATUS_KEYS = { running: 'desk.statusRunning', error: 'status.error', completed: 'status.completed', aborted: 'status.aborted', idle: 'status.idle', needs_answer: 'status.needsAnswer' };
 const statusLabel = (status) => (STATUS_KEYS[status] ? t(STATUS_KEYS[status]) : t('desk.toView'));
@@ -14,7 +15,7 @@ export const taskStatus = (row) => row?.needsAnswer === true ? 'needs_answer'
 
 /** Task notifications and their complete replies stay beside the pet. */
 export function createCompactPetView({
-  container, getAnchor, onClose, onSelectTask, onOpenSession, onChangeView, onSelectChat, onAppendDraft, onOpenProject, onOpenDelivery, quota,
+  container, getAnchor, onClose, onSelectTask, onOpenSession, onChangeView, onSelectChat, onAppendDraft, onOpenProject, quota,
 }) {
   if (!container?.ownerDocument) throw new TypeError('A compact pet container is required.');
   const doc = container.ownerDocument;
@@ -129,10 +130,11 @@ export function createCompactPetView({
   const back = button('', 'compact-detail-back compact-link', () => api.open(detailBackView));
   const openHint = element('p', 'compact-hint'); openHint.setAttribute('role', 'status'); openHint.hidden = true;
   const setHint = (text, kind = 'info') => { setText(openHint, text); openHint.dataset.kind = kind; openHint.hidden = !openHint.textContent; };
-  // The Host checks user activation, so the callback must run synchronously inside this click.
-  const openSession = button(t('tasks.open'), 'compact-open', () => {
+  // The Host checks user activation, so the callback must run synchronously inside the
+  // click on the open button or on a deliverable card in the reply.
+  function triggerOpenSession() {
     const { id, canOpenHost } = selection();
-    if (disposed || !id || !canOpenHost || typeof onOpenSession !== 'function') return;
+    if (disposed || !id || !canOpenHost || typeof onOpenSession !== 'function' || openSession.disabled) return;
     const token = ++openToken;
     openSession.disabled = true; setHint(t('desk.openHint'));
     void call(onOpenSession, id).then((result) => {
@@ -141,11 +143,12 @@ export function createCompactPetView({
       const failed = result?.ok === false;
       setHint(textOf(result?.text) || (failed ? t('desk.openFailed', { code: failureCode(result) }) : ''), textOf(result?.kind) || (failed ? 'error' : 'info'));
     });
-  });
+  }
+  const openSession = button(t('tasks.open'), 'compact-open', triggerOpenSession);
   detailFooter.append(back, openSession);
   detailPane.append(detailHead, detailBody, detailFooter, openHint);
   const chat = createCompactChat({
-    document: doc, onSelect: onSelectChat, onOpen: onOpenSession, onAppend: onAppendDraft, onOpenProject, onOpenDelivery,
+    document: doc, onSelect: onSelectChat, onOpen: onOpenSession, onAppend: onAppendDraft, onOpenProject,
   });
   container.append(header, tasksPane, detailPane, chat.root);
   if (quota) container.append(quota.panel);
@@ -186,34 +189,42 @@ export function createCompactPetView({
   }
 
   function paintDetail() {
-    const { id, session, detail, available, steps, loading, error, canOpenHost } = selection();
-    const needsAnswer = available && session?.needsAnswer === true;
+    const sel = selection();
+    const { id, session, detail, available, loading, canOpenHost } = sel;
+    const projected = projectSessionView(sel);
+    const needsAnswer = projected.phase === 'needs_answer';
     const status = taskStatus(session) || taskStatus(detail);
     setText(detailTitle, textOf(session?.title) || textOf(detail?.title) || t('desk.reply'));
     setText(detailStatus, available ? statusLabel(status) : t('desk.unavailableShort'));
     detailStatus.dataset.status = !available ? 'unavailable' : status;
     let text;
-    if (!available) text = t('desk.unavailable');
+    let isInertStatus = true;
+    if (!projected.available) text = t('desk.unavailable');
     else if (needsAnswer) text = t('status.needsAnswer');
     // A background refresh keeps the matching reply mounted; a short loading
     // placeholder would shrink its scroll range and reset a reader's position.
     else if (loading && !detail) text = t('desk.loading');
-    else if (error) text = t('desk.replyFailed', { code: failureCode(error) });
+    else if (projected.readError) text = t('desk.replyFailed', { code: projected.readError });
     else if (!id) text = t('desk.chooseTask');
-    else if (!detail) text = t('desk.loading');
-    else text = (detail.status === 'error' && textOf(detail.error)) || textOf(detail.lastAssistantText) || t('desk.replyEmpty');
-    // Status copy stays plain text; an actual reply is markdown. renderMarkdown keeps
-    // the DOM when the text is unchanged and restores the scroll offset when a
-    // streaming reply replaces it.
-    if (needsAnswer || !available || loading && !detail) {
-      if (detailReply.dataset.mdSource !== text) { resetMarkdown(detailReply); setText(detailReply, text); }
+    else if (projected.showLoading) text = t('desk.loading');
+    else if (projected.phase === 'error') text = projected.turnError || t('status.errorText');
+    else if (projected.replyText) { text = projected.replyText; isInertStatus = false; }
+    else if (projected.isAborted) text = t('status.abortedText');
+    else text = t('desk.replyEmpty');
+    // Status and error copy stay inert plain text; only an actual assistant reply is parsed as markdown.
+    if (isInertStatus) {
+      const hadMarkup = detailReply.dataset.mdSource !== undefined || detailReply.firstElementChild !== null;
+      resetMarkdown(detailReply);
+      if (hadMarkup) detailReply.textContent = String(text ?? '');
+      else setText(detailReply, text);
     } else {
-      renderMarkdown(detailReply, text, { sessionId: available && canOpenHost ? id : undefined, onOpenDelivery });
+      renderMarkdown(detailReply, text, { sessionId: available && canOpenHost ? id : undefined,
+        onOpenSession: typeof onOpenSession === 'function' ? triggerOpenSession : undefined });
     }
-    if (steps.length !== detailSteps.children.length || steps.some((label, index) => detailSteps.children[index].textContent !== label)) {
-      detailSteps.replaceChildren(...steps.map((label) => element('li', '', label)));
+    if (projected.steps.length !== detailSteps.children.length || projected.steps.some((label, index) => detailSteps.children[index].textContent !== label)) {
+      detailSteps.replaceChildren(...projected.steps.map((label) => element('li', '', label)));
     }
-    detailSteps.hidden = steps.length === 0;
+    detailSteps.hidden = projected.steps.length === 0;
     detailPane.setAttribute('aria-busy', String(available && !needsAnswer && loading === true));
     if (paintedDetailId !== id) {
       detailReply.scrollTop = 0; detailBody.scrollTop = 0; paintedDetailId = id;
@@ -245,11 +256,12 @@ export function createCompactPetView({
     }
     if (quota) quota.panel.hidden = !chatting;
     if (chatting) {
-      const { id, session, detail } = selection();
+      const { id, session, detail, steps, loading, error } = selection();
       const allowed = chatSessions.some((row) => row.sessionId === id);
-      chat.update({ sessions: chatSessions, id: allowed ? id : '', session: allowed ? session : null, detail: allowed ? detail : null, originId, projects,
-        availability: taskSelection.availability, desktopDataDisabled: taskSelection.desktopDataDisabled,
-        loading: taskSelection.detailLoading, error: taskSelection.detailError });
+      chat.update({ sessions: chatSessions, id: allowed ? id : '', session: allowed ? session : null, detail: allowed ? detail : null,
+        steps: allowed ? steps : [], originId, projects,
+        availability: taskSelection.availability,
+        loading: allowed ? loading : taskSelection.detailLoading, error: allowed ? error : taskSelection.detailError });
     }
     chat.setVisible(chatting);
     if (view === 'detail') paintDetail();

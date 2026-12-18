@@ -18,7 +18,8 @@ export function createPetQuota({ document: doc, ring, button }) {
 
   function paint() {
     const windows = snapshot?.windows || [];
-    const main = windows.find((item) => item.id === 'interval') || windows[0];
+    // The shortcut ring is the 5-hour window only; the weekly balance stays in the panel.
+    const main = windows.find((item) => item.id === 'interval') ?? null;
     const labelText = t('chat.quota.label');
     panel.setAttribute('aria-label', labelText);
     const heading = make('strong', 'chat-quota-title', snapshot?.tier ? 'MiniMax ' + snapshot.tier : 'MiniMax');

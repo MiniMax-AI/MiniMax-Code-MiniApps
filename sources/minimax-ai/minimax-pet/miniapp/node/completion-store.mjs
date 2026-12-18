@@ -1,32 +1,39 @@
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { completionRecord } from '../client/completion-inbox.mjs';
+import { canUpgradeSameTurn, completionRecord, pruneViewedRecords } from '../client/completion-inbox.mjs';
 
-export function createCompletionStore(dataDir) {
+export function createCompletionStore(dataDir, { readFile: read = readFile } = {}) {
   const file = join(dataDir, 'completions.json');
   let queue = Promise.resolve();
-  let records;
-  async function load() {
-    if (records) return records;
-    let data;
-    try { data = JSON.parse(await readFile(file, 'utf8')); }
-    catch (error) { if (error.code !== 'ENOENT') throw error; }
-    if (data && (data.version !== 1 || !Array.isArray(data.records))) throw new Error('completion_store_invalid');
-    records = new Map((data?.records || []).map(completionRecord).filter(Boolean).map((row) => [row.sessionId, row]));
-    return records;
+  let records, loading;
+  function load() {
+    if (records) return Promise.resolve(records);
+    return loading ??= (async () => {
+      let data;
+      try { data = JSON.parse(await read(file, 'utf8')); }
+      catch (error) { if (error.code !== 'ENOENT') throw error; }
+      if (data && (data.version !== 1 || !Array.isArray(data.records))) throw new Error('completion_store_invalid');
+      records ??= pruneViewedRecords(new Map((data?.records || []).map(completionRecord).filter(Boolean).map((row) => [row.sessionId, row])));
+      return records;
+    })().finally(() => { loading = null; });
   }
   return {
-    async get() { await queue; return [...(await load()).values()]; },
+    get() {
+      const result = queue.then(async () => [...(await load()).values()]);
+      queue = result.catch(() => {});
+      return result;
+    },
     apply(change) {
       const result = queue.then(async () => {
         const values = await load();
         const row = change?.action === 'complete' ? completionRecord(change.row) : null;
         const current = values.get(row?.sessionId || change?.sessionId);
-        const next = row && current?.turnId !== row.turnId && (!current || row.updatedAtMs >= current.updatedAtMs) ? row :
-          change?.action === 'view' && current && !current.viewed && current.turnId === change.turnId ? { ...current, text: '', viewed: true } : null;
+        const sameTurnUpgrade = canUpgradeSameTurn(current, row);
+        const next = row && (current?.turnId !== row.turnId || sameTurnUpgrade) && (!current || row.updatedAtMs >= current.updatedAtMs) ? row :
+          change?.action === 'view' && current && !current.viewed && current.turnId === change.turnId ? { ...current, text: '', truncated: false, exactPrefix: false, viewed: true } : null;
         if (!next) return;
-        const updated = new Map(values).set(next.sessionId, next);
+        const updated = pruneViewedRecords(new Map(values).set(next.sessionId, next));
         const temporary = join(dataDir, `.completions-${randomUUID()}.tmp`);
         await mkdir(dataDir, { recursive: true });
         try {
