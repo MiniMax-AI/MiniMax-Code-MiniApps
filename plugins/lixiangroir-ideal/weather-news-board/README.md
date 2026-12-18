@@ -1,6 +1,6 @@
 # 天气 · 新闻看板
 
-A standalone Mini App that shows live weather, A-share and international commodity quotes, and six
+A standalone Mini App that shows live weather, A-share and international commodity quotes, and seven
 switchable news columns in one dashboard page.
 
 - **实时天气** — current temperature, weather condition, apparent temperature, humidity and wind
@@ -25,9 +25,10 @@ switchable news columns in one dashboard page.
   **涨幅** puts the biggest gainers first, **跌幅** puts the biggest losers first. The new order is
   written to the watchlist file like a dragged order, so it survives a reload. An entry whose quote
   is unavailable is put at the end, and entries with the same change keep their relative order.
-- **新闻** — six tabs: 要闻, 时政, 科技, 财经, 热榜 (Toutiao hot board) and 知乎日报. The refresh
-  button in the top bar re-fetches the selected column right away, skipping the 60-second server
-  cache.
+- **新闻** — seven tabs: 要闻, 时政, 科技, 财经, 热榜 (Toutiao hot board), 抖音 (the Douyin hot
+  search list, with its rank and hot value; every entry links to its topic page on douyin.com) and
+  知乎日报. The refresh button in the top bar re-fetches the selected column right away, skipping the
+  60-second server cache.
 - **缓存优先渲染** — the page paints the values it saw last before it asks the service for new
   ones. A panel that stays open next to the work window therefore shows its contents right away
   instead of empty cards while the service starts up, and it keeps showing them when the service
@@ -198,9 +199,11 @@ against a fixed allow list on the server; anything else is rejected.
   that the sizes were stored per card; clicked one handle to reset that single card and used the
   top-bar reset button to clear all three; reloaded the page and confirmed the per-card sizes came
   back; checked the dark theme; added and removed watchlist
-  entries; switched every news tab; confirmed that one auto-refresh cycle advances the quote
+  entries; switched every news tab, including the new 抖音 column — it listed the hot search words
+  with their rank and hot value (和平精英刺激杯突围赛次轮第一日 / 1212.0万) and every entry linked to
+  its Douyin topic page; confirmed that one auto-refresh cycle advances the quote
   timestamp and the price; confirmed that two news requests without the refresh flag return the
-  same timestamp while the same request with it returns a new one; read back all six news columns
+  same timestamp while the same request with it returns a new one; read back all seven news columns
   and the quote list and confirmed every returned link starts with https; reloaded the page and
   confirmed the watchlist, the selected tab, and the theme persisted; made the service
   unreachable and confirmed the request count did not triple — that round cost nine requests (the
@@ -290,15 +293,20 @@ against a fixed allow list on the server; anything else is rejected.
 - Not verified: the Baidu hot-board fallback and the Sina/Tencent quote fallbacks were exercised
   only against their endpoints directly, because the primary sources kept succeeding and the
   fallback branches never ran in the live app.
+- Not verified: the Douyin hot-search endpoint is an undocumented web endpoint of the Douyin web app.
+  It answered with the full list here, but Douyin may change it or ask for more parameters without
+  notice. The package treats an empty or malformed answer as a failed source — the column shows
+  「来源异常」 like any other broken source — instead of inventing numbers.
 - The package's own self-tests live in `tests/` — `layout.test.mjs` for the layout arithmetic,
   `security-aliases.test.mjs` for the index and ETF names, `security-index.test.mjs` for the
   name search, `watchlist-order.test.mjs` for the reorder validation, `news-filter.test.mjs`
   for the news filter, `stock-sort.test.mjs` for the change-percentage sort, `cache.test.mjs`
-  for the cache rules, `news-update.test.mjs` for the "do not interrupt the reader" rules, and
-  `retry.test.mjs` for the service connectivity and backoff rules — and
+  for the cache rules, `news-update.test.mjs` for the "do not interrupt the reader" rules,
+  `douyin-hot.test.mjs` for the Douyin hot-list shaping, and `retry.test.mjs` for the service
+  connectivity and backoff rules — and
   run with
   Node's built-in test runner:
-  `node --test "plugins/lixiangroir-ideal/weather-news-board/tests/*.test.mjs"` — 127 cases, all
+  `node --test "plugins/lixiangroir-ideal/weather-news-board/tests/*.test.mjs"` — 131 cases, all
   passing on Node.js 24.16.0. The repository's `npm run check` only runs the repository's own
   tests, so this command has to be run separately.
 - The package declares no `agentAccess`, `toolAccess`, `deviceAccess`, `hostAccess`, or
@@ -323,7 +331,8 @@ against a fixed allow list on the server; anything else is rejected.
 - **Network hosts** (all read-only, outbound HTTPS from the Node service):
   `wttr.in`, `geocoding-api.open-meteo.com`, `www.chinanews.com.cn`, `www.ithome.com`,
   `sspai.com`, `www.yicai.com`, `www.toutiao.com`, `top.baidu.com`, `news-at.zhihu.com`,
-  `push2.eastmoney.com`, `hq.sinajs.cn`, `qt.gtimg.cn`, `searchapi.eastmoney.com`.
+  `push2.eastmoney.com`, `hq.sinajs.cn`, `qt.gtimg.cn`, `searchapi.eastmoney.com`,
+  `www.douyin.com`.
 - **Spawned processes** — none. All upstream calls are made with the Node runtime's own `fetch`.
   The Node process prefers IPv4 when it resolves a host, because the quote host is sometimes
   reachable only over IPv4 on desktop networks.
