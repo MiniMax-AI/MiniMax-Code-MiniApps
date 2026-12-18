@@ -1922,16 +1922,20 @@ function setScale(value) {
     if (!current()) return;
     if (app.mode === 'window') {
       // Keep the pet centered above the same bottom edge as the window changes size.
+      const previousBounds = app.winBounds
+        ? { x: app.winBounds.x, y: app.winBounds.y, width: app.winBounds.width, height: app.winBounds.height }
+        : null;
       const height = deskHeight(value);
       const patch = { width: DESK_WIDTH, height };
-      if (app.winBounds) {
-        patch.x = Math.round(app.winBounds.x + (app.winBounds.width - DESK_WIDTH) / 2);
-        patch.y = Math.round(app.winBounds.y + app.winBounds.height - height);
+      if (previousBounds) {
+        patch.x = Math.round(previousBounds.x + (previousBounds.width - DESK_WIDTH) / 2);
+        patch.y = Math.round(previousBounds.y + previousBounds.height - height);
       }
       let state = null;
       try { state = await win.update(patch); }
       catch (error) {
         if (!current()) return;
+        renderScale();
         showTransient(t('mode.resizeFailed', { code: errCode(error) }), 'error');
         return;
       }
@@ -1944,7 +1948,18 @@ function setScale(value) {
         isCurrent: () => current() && app.mode === 'window',
       });
       if (!current() || result.cancelled) return;
-      if (result.error) { showTransient(t('mode.resizeFailed', { code: result.error }), 'error'); return; }
+      if (result.error) {
+        if (previousBounds && [previousBounds.x, previousBounds.y, previousBounds.width, previousBounds.height].every(Number.isFinite)) {
+          try {
+            const restored = await win.update(previousBounds);
+            if (current() && restored) onWindowState(restored);
+          } catch { /* Preserve the original fit error report below. */ }
+        }
+        if (!current()) return;
+        renderScale();
+        showTransient(t('mode.resizeFailed', { code: result.error }), 'error');
+        return;
+      }
       if (result.state) onWindowState(result.state);
       player.setScale(value);
       if (app.menuOpen) positionMenu();
@@ -2564,7 +2579,8 @@ function forgetMissingSession(sessionId) {
   if (notificationTask?.sessionId === sessionId && app.workbenchOpen) renderCompactView();
 }
 
-// The compact chat's new-conversation target; with no history the default workspace stays offered.
+// The compact chat's project handoff target: opens the selected workspace's latest visible session (or Host
+// home for the default workspace, since `host.navigation.open` accepts `home` or a known `sessionId`).
 function openProjectInHost(projectId) {
   const catalog = deriveSessionProjects(app.sessions, { fallbackDefault: app.availability === 'ready' });
   const project = catalog.projects.find((item) => item.id === projectId);
@@ -2582,7 +2598,9 @@ function recordSettledTurn(event) {
   }
   const row = app.sessions.find((item) => item.sessionId === event.sessionId);
   const nowMs = Date.now();
-  liveProgress?.complete({ sessionId: event.sessionId, turnId: event.turnId || `observed-${nowMs.toString(36)}-${++completionSequence}`,
+  const hasTurnId = typeof event.turnId === 'string' && event.turnId.length > 0;
+  liveProgress?.complete({ sessionId: event.sessionId, turnId: hasTurnId ? event.turnId : `observed-${nowMs.toString(36)}-${++completionSequence}`,
+    syntheticTurnId: !hasTurnId,
     title: event.title || row?.title, text: typeof event.text === 'string' ? event.text : '', updatedAtMs: nowMs,
     // Only a Host record newer than the one seen before this turn started can be its reply; a poll
     // may already have seen the finished turn before this event arrived.
@@ -2592,8 +2610,11 @@ function recordSettledTurn(event) {
 
 function clearCompletedTasks() {
   activitySource?.clearCompleted();
-  // The bell's completions are the same finished tasks; clearing one list clears both.
-  for (const row of [...(liveProgress?.unread ?? [])]) liveProgress?.viewed(row.sessionId, row.turnId);
+  // Mark every unviewed completion read — including muted or off-list completed sessions — so unmuting later
+  // never resurrects tasks whose completion notices were explicitly cleared.
+  for (const row of [...(liveProgress?.unviewedRows ?? liveProgress?.unread ?? [])]) {
+    liveProgress?.viewed(row.sessionId, row.turnId);
+  }
 }
 
 function focusFullPanel(view) {

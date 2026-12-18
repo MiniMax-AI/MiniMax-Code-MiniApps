@@ -109,3 +109,32 @@ test('authoritative final replies upgrade provisional multi-message and tail-cli
   assert.equal(clipped.text.startsWith('bbbbbbbbbbb'), true);
   assert.deepEqual([clipped.exactPrefix, clipped.truncated], [true, true]);
 });
+
+test('F-5ffc0e: viewed completion tombstones are bounded across store, disk load, and inbox without dropping unread records', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'pet-inbox-test-'));
+  t.after(() => rm(directory, { force: true, recursive: true }));
+  const store = createCompletionStore(directory);
+  for (let i = 1; i <= 5; i++) {
+    await store.apply({ action: 'complete', row: row(`unread-${i}`, `t-u-${i}`, i) });
+  }
+  for (let i = 1; i <= 80; i++) {
+    const id = `viewed-${i}`;
+    await store.apply({ action: 'complete', row: row(id, `t-v-${i}`, 100 + i) });
+    await store.apply({ action: 'view', sessionId: id, turnId: `t-v-${i}` });
+  }
+  const persisted = await createCompletionStore(directory).get();
+  const unreadIds = persisted.filter((item) => !item.viewed).map((item) => item.sessionId);
+  const viewedRows = persisted.filter((item) => item.viewed);
+  assert.equal(unreadIds.length, 5, 'all active unread completions must be preserved even if older than viewed tombstones');
+  assert.equal(viewedRows.length, 64, 'viewed tombstones on disk and GET responses are capped to 64 newest entries');
+  assert.equal(viewedRows.some((item) => item.sessionId === 'viewed-16'), false, 'oldest viewed tombstones are pruned');
+  assert.equal(viewedRows.some((item) => item.sessionId === 'viewed-80'), true, 'newest viewed tombstones are retained');
+
+  const inbox = createCompletionInbox();
+  for (let i = 1; i <= 80; i++) {
+    inbox.complete(row(`mem-${i}`, `tm-${i}`, i), { viewed: true });
+  }
+  inbox.complete(row('mem-unread', 'tm-u', 0));
+  assert.equal(inbox.count, 1);
+  assert.equal(inbox.retainedCount <= 65, true, 'in-memory inbox also bounds viewed tombstones');
+});

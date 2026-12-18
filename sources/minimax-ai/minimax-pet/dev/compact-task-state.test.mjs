@@ -1973,3 +1973,175 @@ domTest('Final review regressions: list/detail status disagreement, delayed list
   assert.equal(oldMissWatermark.progress.unread.length, 1, 'older thrown SESSION_NOT_FOUND reaching applyMissingRow must be fenced by dispatch callSeq < lastAliveRpcSeq');
   assert.deepEqual(await oldMissWatermark.viewed(), []);
 });
+
+domTest('F-8741b4: clearCompletedTasks marks muted and off-list live-completed tasks viewed so unmuting never resurrects them', async (t) => {
+  const muteClear = await wiring(t, {
+    sessions: [listed('vis'), listed('mut')],
+    records: [record('vis', 't-vis', 'Vis reply'), record('mut', 't-mut', 'Muted reply')],
+    session: async (id) => ({ ...listed(id, 'idle'), updatedAtMs: 1500, lastAssistantText: 'Reply' }),
+  });
+  muteClear.emit({ type: 'turn.started', sessionId: 'off-live', turnId: 't-off' });
+  muteClear.emit({ type: 'turn.finished', sessionId: 'off-live', turnId: 't-off', status: 'finished', text: 'Off live reply' });
+  await flush();
+  muteClear.muted.add('mut');
+  muteClear.show();
+  assert.deepEqual(muteClear.progress.unread.map((r) => r.sessionId).sort(), ['off-live', 'vis']);
+  muteClear.api.clearCompletedTasks();
+  await flush();
+  muteClear.muted.delete('mut');
+  muteClear.show();
+  assert.deepEqual(muteClear.progress.unread, [], 'unmuting after clearCompletedTasks must not resurrect cleared muted completion');
+  assert.deepEqual((await muteClear.viewed()).map((v) => v.sessionId).sort(), ['mut', 'off-live', 'vis']);
+});
+
+domTest('F-9c79a7: committed intermediate message plus second message delta is not marked exactPrefix so final Host reply acknowledges cleanly', async (t) => {
+  let twoMsgDetail = { status: 'running', updatedAtMs: 1000, lastAssistantText: '' };
+  const twoMsg = await wiring(t, {
+    sessions: [{ ...listed('tm', 'running'), updatedAtMs: 1000 }],
+    session: async (id) => ({ ...listed(id, twoMsgDetail.status), ...twoMsgDetail }),
+  });
+  twoMsg.emit({ type: 'turn.started', sessionId: 'tm', turnId: 't-2m' });
+  twoMsg.progress.receive({ type: 'turn.started', sessionId: 'tm', turnId: 't-2m' });
+  twoMsg.progress.receive({ type: 'message.committed', sessionId: 'tm', turnId: 't-2m', text: 'Checking files first.' });
+  twoMsg.progress.receive({ type: 'text.delta', sessionId: 'tm', turnId: 't-2m', text: 'Here is the final answer.' });
+  twoMsgDetail = { status: 'idle', updatedAtMs: 1500, lastAssistantText: 'Here is the final answer completely.' };
+  twoMsg.setList(async () => ({ sessions: [{ ...listed('tm', 'idle'), updatedAtMs: 1500 }] }));
+  twoMsg.emit({ type: 'turn.finished', sessionId: 'tm', turnId: 't-2m', status: 'finished' });
+  await flush();
+  assert.equal(twoMsg.progress.unread[0]?.exactPrefix, false, 'concatenated committed + delta from two messages is not an exact prefix of final reply');
+  twoMsg.api.openTaskPreview('tm');
+  await flush(); twoMsg.show();
+  assert.equal(twoMsg.text(), 'Here is the final answer completely.');
+  assert.deepEqual(await twoMsg.viewed(), [{ action: 'view', sessionId: 'tm', turnId: 't-2m' }]);
+});
+
+domTest('F-e161db: detailed turn.finished carrying >24k or >200k text before global turn.finished preserves start-anchored reply and accurate truncation metadata', async (t) => {
+  const long30k = `START_ANCHOR_${'x'.repeat(30_000)}_END`;
+  const earlyDet = await wiring(t, {
+    sessions: [{ ...listed('ed', 'running'), updatedAtMs: 1000 }],
+    session: async (id) => ({ ...listed(id, 'running'), updatedAtMs: 1000, lastAssistantText: '' }),
+  });
+  earlyDet.emit({ type: 'turn.started', sessionId: 'ed', turnId: 't-30k' });
+  earlyDet.progress.receive({ type: 'turn.started', sessionId: 'ed', turnId: 't-30k' });
+  earlyDet.progress.receive({ type: 'turn.finished', sessionId: 'ed', turnId: 't-30k', status: 'finished', text: long30k });
+  earlyDet.emit({ type: 'turn.finished', sessionId: 'ed', turnId: 't-30k', status: 'finished' });
+  await flush();
+  assert.equal(earlyDet.progress.settled('ed')?.text, long30k, 'full 30k reply preserved without 24k tail clipping');
+  assert.equal(earlyDet.progress.settled('ed')?.truncated, false);
+  assert.equal(earlyDet.progress.unread[0]?.text.startsWith('START_ANCHOR_'), true, 'inbox preview starts at beginning of 30k reply');
+  assert.equal(earlyDet.progress.unread[0]?.exactPrefix, true);
+  // Same-turn turn.started replay on a fresh detailed watch must NOT wipe the settled reply bridge:
+  earlyDet.progress.receive({ type: 'turn.started', sessionId: 'ed', turnId: 't-30k' });
+  assert.equal(earlyDet.progress.settled('ed')?.text, long30k, 'same-turn turn.started replay preserves settled reply');
+
+  // >200k reply arriving on detailed turn.finished first MUST mark settled.truncated=true so 250k Host reply confirms & acknowledges!
+  const huge210k = `HUGE_START_${'y'.repeat(210_000)}_TAIL`;
+  let hugeDetail = { status: 'running', updatedAtMs: 1000, lastAssistantText: '' };
+  const huge = await wiring(t, {
+    sessions: [{ ...listed('hg', 'running'), updatedAtMs: 1000 }],
+    session: async (id) => ({ ...listed(id, hugeDetail.status), ...hugeDetail }),
+  });
+  huge.emit({ type: 'turn.started', sessionId: 'hg', turnId: 't-210k' });
+  huge.progress.receive({ type: 'turn.started', sessionId: 'hg', turnId: 't-210k' });
+  huge.progress.receive({ type: 'turn.finished', sessionId: 'hg', turnId: 't-210k', status: 'finished', text: huge210k });
+  hugeDetail = { status: 'idle', updatedAtMs: 1500, lastAssistantText: huge210k };
+  huge.setList(async () => ({ sessions: [{ ...listed('hg', 'idle'), updatedAtMs: 1500 }] }));
+  huge.emit({ type: 'turn.finished', sessionId: 'hg', turnId: 't-210k', status: 'finished' });
+  await flush();
+  assert.equal(huge.progress.settled('hg')?.text.length, 200_000);
+  assert.equal(huge.progress.settled('hg')?.truncated, true, '>200k detailed finish must mark settled.truncated=true');
+  assert.equal(huge.progress.settled('hg')?.exactPrefix, true);
+  huge.api.openTaskPreview('hg');
+  await flush(); huge.show();
+  assert.deepEqual(await huge.viewed(), [{ action: 'view', sessionId: 'hg', turnId: 't-210k' }], 'full 210k Host reply confirms and acknowledges 200k truncated settled prefix');
+});
+
+domTest('F-246567: delayed global turn.finished for older turn A never overwrites or steals active turn B progress', async (t) => {
+  const crossStream = await wiring(t, {
+    sessions: [{ ...listed('cs', 'running'), updatedAtMs: 1000 }],
+    session: async (id) => ({ ...listed(id, 'running'), updatedAtMs: 1000, lastAssistantText: '' }),
+  });
+  crossStream.emit({ type: 'turn.started', sessionId: 'cs', turnId: 't-cs-A' });
+  crossStream.progress.receive({ type: 'turn.started', sessionId: 'cs', turnId: 't-cs-A' });
+  crossStream.progress.receive({ type: 'text.delta', sessionId: 'cs', turnId: 't-cs-A', text: 'Old A' });
+  crossStream.progress.receive({ type: 'turn.finished', sessionId: 'cs', turnId: 't-cs-A', status: 'finished', text: 'Old A' });
+  crossStream.progress.receive({ type: 'turn.started', sessionId: 'cs', turnId: 't-cs-B' });
+  crossStream.progress.receive({ type: 'tool.started', sessionId: 'cs', turnId: 't-cs-B', name: 'Read' });
+  crossStream.progress.receive({ type: 'text.delta', sessionId: 'cs', turnId: 't-cs-B', text: 'Live B stream' });
+  crossStream.api.recordSettledTurn({ type: 'turn.finished', sessionId: 'cs', turnId: 't-cs-A', status: 'finished' });
+  await flush();
+  assert.equal(crossStream.progress.progress('cs')?.turnId, 't-cs-B', 'lagging global finish for A must not wipe active turn B progress');
+  assert.equal(crossStream.progress.progress('cs')?.text, 'Live B stream');
+  assert.equal(crossStream.progress.progress('cs')?.steps.length, 1);
+  crossStream.progress.receive({ type: 'turn.finished', sessionId: 'cs', turnId: 't-cs-B', status: 'finished', text: 'Final B authoritative' });
+  crossStream.emit({ type: 'turn.started', sessionId: 'cs', turnId: 't-cs-B' });
+  crossStream.emit({ type: 'turn.finished', sessionId: 'cs', turnId: 't-cs-B', status: 'finished' });
+  await flush();
+  assert.equal(crossStream.progress.settled('cs')?.text, 'Final B authoritative');
+
+  // Reverse-order F-246567 (code-reviewer Pass-2): detailed watch subscribes AFTER turn A and sees ONLY turn B,
+  // then lagging global turn.finished(A) arrives while B is active -> must NOT silence B's subsequent stream/completion,
+  // AND if B instead aborts, A's completion remains in unread!
+  const rev = await wiring(t, {
+    sessions: [{ ...listed('rv', 'running'), updatedAtMs: 1000 }, { ...listed('rv-abort', 'running'), updatedAtMs: 1000 }],
+    session: async (id) => ({ ...listed(id, 'running'), updatedAtMs: 1000, lastAssistantText: '' }),
+  });
+  // Session 'rv': detailed stream only sees B, global A arrives late, then B streams more and finishes
+  rev.progress.receive({ type: 'turn.started', sessionId: 'rv', turnId: 't-rv-B' });
+  rev.progress.receive({ type: 'text.delta', sessionId: 'rv', turnId: 't-rv-B', text: 'Part 1 of B' });
+  rev.api.recordSettledTurn({ type: 'turn.finished', sessionId: 'rv', turnId: 't-rv-A', status: 'finished', text: 'Late A' });
+  await flush();
+  assert.equal(rev.progress.progress('rv')?.turnId, 't-rv-B', 'active B progress survives late global A');
+  rev.progress.receive({ type: 'text.delta', sessionId: 'rv', turnId: 't-rv-B', text: ' + Part 2' });
+  assert.equal(rev.progress.progress('rv')?.text, 'Part 1 of B + Part 2', 'later B deltas are not dropped after late global A');
+  rev.progress.receive({ type: 'turn.finished', sessionId: 'rv', turnId: 't-rv-B', status: 'finished', text: 'Complete B' });
+  rev.emit({ type: 'turn.started', sessionId: 'rv', turnId: 't-rv-B' });
+  rev.emit({ type: 'turn.finished', sessionId: 'rv', turnId: 't-rv-B', status: 'finished' });
+  await flush();
+  assert.equal(rev.progress.settled('rv')?.text, 'Complete B', 'B completion lands in settled');
+  assert.equal(rev.progress.unread.find((r) => r.sessionId === 'rv')?.turnId, 't-rv-B', 'B completion replaces A in unread');
+  assert.equal(rev.progress.unread.find((r) => r.sessionId === 'rv')?.text, 'Complete B');
+
+  // Session 'rv-abort': detailed stream sees A then B, global A arrives late, then B aborts -> A's completion was not dropped!
+  rev.progress.receive({ type: 'turn.started', sessionId: 'rv-abort', turnId: 't-ra-A' });
+  rev.progress.receive({ type: 'turn.started', sessionId: 'rv-abort', turnId: 't-ra-B' });
+  rev.api.recordSettledTurn({ type: 'turn.finished', sessionId: 'rv-abort', turnId: 't-ra-A', status: 'finished', text: 'Saved A' });
+  rev.emit({ type: 'turn.started', sessionId: 'rv-abort', turnId: 't-ra-B' });
+  rev.emit({ type: 'turn.finished', sessionId: 'rv-abort', turnId: 't-ra-B', status: 'aborted' });
+  await flush();
+  assert.equal(rev.posts.some((p) => p.action === 'complete' && p.row?.sessionId === 'rv-abort' && p.row?.turnId === 't-ra-A' && p.row?.text === 'Saved A'),
+    true, 'late global completion for older turn A is still recorded in inbox when B has not completed');
+
+  // 3-turn out-of-order: B completed in inbox, C is active on detailed stream, and super-late global A arrives -> must NOT overwrite B in inbox!
+  const multi = await wiring(t, {
+    sessions: [
+      { ...listed('m3', 'running'), updatedAtMs: 1000 },
+      { ...listed('syn', 'running'), updatedAtMs: 1000 },
+    ],
+    session: async (id) => ({ ...listed(id, 'running'), updatedAtMs: 1000, lastAssistantText: '' }),
+  });
+  multi.progress.receive({ type: 'turn.started', sessionId: 'm3', turnId: 't-m3-B' });
+  multi.progress.receive({ type: 'turn.finished', sessionId: 'm3', turnId: 't-m3-B', status: 'finished', text: 'Completed B' });
+  multi.api.recordSettledTurn({ type: 'turn.finished', sessionId: 'm3', turnId: 't-m3-B', status: 'finished' });
+  multi.progress.receive({ type: 'turn.started', sessionId: 'm3', turnId: 't-m3-C' });
+  multi.api.recordSettledTurn({ type: 'turn.finished', sessionId: 'm3', turnId: 't-m3-A', status: 'finished', text: 'Super-late A' });
+  await flush();
+  assert.equal(multi.progress.unviewedRows.find((r) => r.sessionId === 'm3')?.turnId, 't-m3-B', 'super-late A must not overwrite already-completed B in inbox');
+
+  // Synthetic ID-less global finish never silences detailed turns, and 64-session / 16-turn bounds + clear() on reconnect work cleanly:
+  multi.api.recordSettledTurn({ type: 'turn.finished', sessionId: 'syn', status: 'finished', text: 'Anonymous finish' });
+  multi.progress.receive({ type: 'turn.started', sessionId: 'syn', turnId: 't-syn-real' });
+  multi.progress.receive({ type: 'text.delta', sessionId: 'syn', turnId: 't-syn-real', text: 'Real turn live' });
+  assert.equal(multi.progress.progress('syn')?.text, 'Real turn live', 'synthetic observed-* ID never marks real detailed turns superseded');
+  for (let s = 0; s < 68; s++) {
+    for (let k = 0; k < 18; k++) {
+      multi.progress.receive({ type: 'turn.started', sessionId: `cap-${s}`, turnId: `t-${k}` });
+    }
+  }
+  assert.equal(multi.progress.progress('cap-67')?.turnId, 't-17');
+  multi.progress.clear();
+  assert.equal(multi.progress.progress('cap-67'), undefined, 'clear() resets conversations and detailed turn tracking on reconnect');
+  multi.progress.receive({ type: 'turn.started', sessionId: 'cap-67', turnId: 't-16' });
+  multi.progress.receive({ type: 'text.delta', sessionId: 'cap-67', turnId: 't-16', text: 'Post-reconnect replay' });
+  assert.equal(multi.progress.progress('cap-67')?.text, 'Post-reconnect replay', 'turn IDs seen before clear() are accepted after reconnect');
+});

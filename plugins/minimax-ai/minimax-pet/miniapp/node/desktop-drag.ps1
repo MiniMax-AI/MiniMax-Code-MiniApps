@@ -2,6 +2,7 @@ $ErrorActionPreference = 'Stop'
 
 Add-Type -TypeDefinition @'
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -13,9 +14,23 @@ public static class MiniMaxPetDrag {
     private struct Rect { public int Left, Top, Right, Bottom; }
     [StructLayout(LayoutKind.Sequential)]
     private struct Point { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct ProcessEntry32 {
+        public uint dwSize;
+        public uint cntUsage;
+        public uint th32ProcessID;
+        public IntPtr th32DefaultHeapID;
+        public uint th32ModuleID;
+        public uint cntThreads;
+        public uint th32ParentProcessID;
+        public int pcPriClassBase;
+        public uint dwFlags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
+        public string szExeFile;
+    }
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern IntPtr FindWindow(string className, string title);
+    private static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string className, string title);
     [DllImport("user32.dll")]
     private static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
     [DllImport("user32.dll")]
@@ -34,6 +49,14 @@ public static class MiniMaxPetDrag {
     private static extern int GetSystemMetrics(int index);
     [DllImport("user32.dll")]
     private static extern bool SetWindowPos(IntPtr window, IntPtr order, int x, int y, int width, int height, uint flags);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint processId);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool Process32First(IntPtr snapshot, ref ProcessEntry32 entry);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool Process32Next(IntPtr snapshot, ref ProcessEntry32 entry);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool CloseHandle(IntPtr handle);
     [DllImport("winmm.dll")]
     private static extern uint timeBeginPeriod(uint period);
     [DllImport("winmm.dll")]
@@ -43,27 +66,67 @@ public static class MiniMaxPetDrag {
         Interlocked.Increment(ref cancellation);
     }
 
-    private static IntPtr FindPetWindow() {
-        IntPtr window = FindWindow("Chrome_WidgetWin_1", "MiniMax Pet");
-        uint owner;
-        GetWindowThreadProcessId(window, out owner);
-        if (window == IntPtr.Zero || !IsWindowVisible(window) || owner == 0) return IntPtr.Zero;
-        // Either app can run beside the other; the pet belongs to the one whose main window shares its process.
-        string app = null;
-        foreach (string title in new[] { "MiniMax Code", "MiniMax Internal Code" }) {
-            IntPtr main = FindWindow("Chrome_WidgetWin_1", title);
-            uint mainOwner;
-            GetWindowThreadProcessId(main, out mainOwner);
-            if (main != IntPtr.Zero && mainOwner == owner) { app = title; break; }
-        }
-        if (app == null) return IntPtr.Zero;
+    private static HashSet<uint> GetAncestorProcessIds() {
+        Dictionary<uint, uint> parents = new Dictionary<uint, uint>();
+        IntPtr snapshot = CreateToolhelp32Snapshot(0x00000002, 0); // TH32CS_SNAPPROCESS
+        if (snapshot == IntPtr.Zero || snapshot == new IntPtr(-1)) return null;
         try {
-            using (Process process = Process.GetProcessById((int)owner)) {
-                if (process.ProcessName != app) return IntPtr.Zero;
+            ProcessEntry32 entry = new ProcessEntry32();
+            entry.dwSize = (uint)Marshal.SizeOf(typeof(ProcessEntry32));
+            if (Process32First(snapshot, ref entry)) {
+                do {
+                    parents[entry.th32ProcessID] = entry.th32ParentProcessID;
+                } while (Process32Next(snapshot, ref entry));
             }
-        } catch (ArgumentException) { return IntPtr.Zero; }
-          catch (InvalidOperationException) { return IntPtr.Zero; }
-        return window;
+        } finally {
+            CloseHandle(snapshot);
+        }
+        HashSet<uint> ancestors = new HashSet<uint>();
+        uint current;
+        DateTime childStart;
+        try {
+            using (Process self = Process.GetCurrentProcess()) {
+                current = (uint)self.Id;
+                childStart = self.StartTime;
+            }
+        } catch {
+            return null;
+        }
+        for (int depth = 0; depth < 16; depth++) {
+            uint parent;
+            if (!parents.TryGetValue(current, out parent) || parent == 0 || !ancestors.Add(parent)) break;
+            try {
+                using (Process parentProcess = Process.GetProcessById((int)parent)) {
+                    DateTime parentStart = parentProcess.StartTime;
+                    if (parentStart > childStart) {
+                        ancestors.Remove(parent);
+                        break;
+                    }
+                    childStart = parentStart;
+                }
+            } catch {
+                ancestors.Remove(parent);
+                break;
+            }
+            current = parent;
+        }
+        return ancestors;
+    }
+
+    private static IntPtr FindPetWindow() {
+        HashSet<uint> ancestors = GetAncestorProcessIds();
+        if (ancestors == null || ancestors.Count == 0) return IntPtr.Zero;
+        IntPtr matched = IntPtr.Zero;
+        IntPtr cursor = IntPtr.Zero;
+        while ((cursor = FindWindowEx(IntPtr.Zero, cursor, "Chrome_WidgetWin_1", "MiniMax Pet")) != IntPtr.Zero) {
+            if (!IsWindowVisible(cursor)) continue;
+            uint owner;
+            GetWindowThreadProcessId(cursor, out owner);
+            if (owner == 0 || !ancestors.Contains(owner)) continue;
+            if (matched != IntPtr.Zero) return IntPtr.Zero;
+            matched = cursor;
+        }
+        return matched;
     }
 
     public static bool Start(int dx, int dy) {

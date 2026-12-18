@@ -24,6 +24,20 @@ export function canUpgradeSameTurn(current, next) {
   return nextRank > currentRank || (nextRank === currentRank && next.text.length > current.text.length);
 }
 
+const MAX_VIEWED_RECORDS = 64;
+
+export function pruneViewedRecords(map, maxViewed = MAX_VIEWED_RECORDS) {
+  const viewed = [];
+  for (const [id, row] of map) {
+    if (row.viewed) viewed.push([id, row.updatedAtMs]);
+  }
+  if (viewed.length <= maxViewed) return map;
+  viewed.sort((a, b) => a[1] - b[1]);
+  const excess = viewed.length - maxViewed;
+  for (let i = 0; i < excess; i++) map.delete(viewed[i][0]);
+  return map;
+}
+
 export function createCompletionInbox({ onChange } = {}) {
   const latest = new Map();
   const unread = () => [...latest.values()].filter((row) => !row.viewed);
@@ -36,12 +50,14 @@ export function createCompletionInbox({ onChange } = {}) {
         ? (!upgrade || !canUpgradeSameTurn(current, record))
         : current.updatedAtMs > record.updatedAtMs)) return;
       latest.set(record.sessionId, record);
+      pruneViewedRecords(latest);
       onChange?.({ action: 'complete', row: record });
     },
     view(sessionId, turnId) {
       const row = latest.get(sessionId);
       if (!row || row.viewed || turnId && row.turnId !== turnId) return undefined;
       latest.set(sessionId, { ...row, text: '', truncated: false, exactPrefix: false, viewed: true });
+      pruneViewedRecords(latest);
       onChange?.({ action: 'view', sessionId, turnId: row.turnId });
       return row;
     },
@@ -53,8 +69,11 @@ export function createCompletionInbox({ onChange } = {}) {
         if (!current || current.updatedAtMs < row.updatedAtMs ||
             (current.turnId === row.turnId && row.viewed && !current.viewed)) latest.set(row.sessionId, row);
       }
+      pruneViewedRecords(latest);
     },
     get count() { return unread().length; },
+    get retainedCount() { return latest.size; },
+    turnOf: (sessionId) => (typeof sessionId === 'string' && sessionId ? latest.get(sessionId)?.turnId ?? null : null),
     get rows() { return unread().sort((a, b) => b.updatedAtMs - a.updatedAtMs); },
     clear() { latest.clear(); },
   };
