@@ -31,5 +31,6 @@
   "engines": {
     "mcode": ">=3.1.20"
   },
+  "permissions": { "tool": ["call"] },
   "mcpEndpoints": []
 }

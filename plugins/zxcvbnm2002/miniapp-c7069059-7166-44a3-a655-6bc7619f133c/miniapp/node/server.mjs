@@ -5,6 +5,7 @@ import { mkdir, readFile, readdir, rename, unlink, writeFile } from 'node:fs/pro
 import { createServer } from 'node:http';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { createUsbStreamer, UsbStreamError } from './usb-stream.mjs';
 
 const XCRUN = '/usr/bin/xcrun';
 const SIPS = '/usr/bin/sips';
@@ -33,6 +34,7 @@ export async function start(context) {
 
   await mkdir(tmpDir, { recursive: true });
   await removeStaleTmp(tmpDir);
+  const usbStreamer = createUsbStreamer({ pluginRoot: context.pluginRoot, tmpDir });
 
   let state = await loadState(stateFile);
   let writeChain = Promise.resolve();
@@ -199,6 +201,33 @@ export async function start(context) {
     }
   }
 
+  async function handleStream(deviceId, response) {
+    if (!DEVICE_ID_RE.test(deviceId)) {
+      sendJson(response, 400, errorPayload('invalid_device', '设备标识无效'));
+      return;
+    }
+    const snap = await getDevices({ maxAgeMs: 2000 });
+    const device = snap.devices.find((d) => d.id === deviceId);
+    if (!device) {
+      sendJson(response, 404, errorPayload('device_not_found', '设备已移除或不存在，请重新选择设备'));
+      return;
+    }
+    if (!device.viewable) {
+      sendJson(response, 409, errorPayload('device_disconnected', '真机未连接，请检查数据线连接'));
+      return;
+    }
+    try {
+      await usbStreamer.open(device, snap, response);
+    } catch (err) {
+      if (response.headersSent) {
+        if (!response.writableEnded) response.end();
+        return;
+      }
+      context.logger?.info?.('miniapp.stream.fallback', { code: err instanceof UsbStreamError ? err.code : 'stream_unavailable' });
+      sendJson(response, 503, errorPayload('stream_unavailable', 'USB 视频流不可用，将使用截图回退'));
+    }
+  }
+
   async function getFrame(device) {
     const cached = frames.get(device.id);
     if (cached && Date.now() - cached.capturedAt < FRAME_FRESH_MS) return cached;
@@ -263,9 +292,78 @@ export async function start(context) {
     });
   }
 
+  let control, busy = false;
+  async function input(req, res) {
+    const body = await readJsonBody(req);
+    const fail = message => { throw new HttpError(409, 'control', message); };
+    const {deviceId, action, token, x, y, dx, dy} = body || {};
+    // Revocation is immediate and must not wait for a gesture already in flight.
+    if (action === 'disable' && control && control.id === deviceId && control.token === token) {
+      control = null;
+      return sendJson(res, 200, { ok: true });
+    }
+    if (busy) fail('上一次手势仍在执行');
+    busy = true;
+    try {
+      const selected = async () => buildOverview(await getDevices({maxAgeMs:1200})).state.activeId;
+      if (!deviceId?.startsWith('p:') || await selected() !== deviceId) fail('请选择当前连接的真机');
+      if (action !== 'enable' && (!control || control.id !== deviceId || control.token !== token)) fail('请重新开启控制');
+      if (!context.tool) fail('当前版本不支持调用 iPhone Use');
+      const {tools} = await context.tool.list();
+      async function call(tool,args) {
+        const item = tools.find(t=>t.kind==='mcp' && t.server==='iphone_use' && t.tool===tool);
+        if (!item || item.permission==='deny') fail('请启用 Phone Use 插件，并允许此应用调用 iPhone Use');
+        const r = await context.tool.call(item.name,args);
+        let data = r.structuredContent;
+        if (!data) { try { data = JSON.parse(r.content.find(c=>c.type==='text').text); } catch {} }
+        if (!data || r.isError || data.ok===false || data.error || data.uncertain) fail('iPhone Use 调用未完成，请检查手机画面和连接后重新开启控制');
+        return data;
+      }
+      const status = await call('pua_setup',{action:'status'});
+      if ('p:'+status.config?.udid !== deviceId) fail('iPhone Use 绑定的设备与当前真机不一致');
+      if (!status.service?.ready) fail('请先启动 iPhone Use 服务，再开启控制');
+      if (action==='enable') {
+        const result = await call('pua_ready',{screenshot:false,recover:true});
+        const viewport = result.observation?.viewport;
+        if (!result.ready || result.preview?.paused || !(viewport?.width>0 && viewport.height>0)) fail('请解锁手机并确认 iPhone Use 已就绪');
+        control = {id:deviceId, token:randomUUID(), width:viewport.width,height:viewport.height};
+        return sendJson(res,200,{token:control.token});
+      }
+      const {width:w,height:h} = control;
+      const shotFrame = frames.get(deviceId);
+      const liveFrame = usbStreamer.latest(deviceId);
+      const frame = [shotFrame, liveFrame]
+        .filter(Boolean)
+        .sort((a, b) => (b.capturedAt || 0) - (a.capturedAt || 0))[0] || null;
+      const usableFrame = Boolean(frame && Number.isFinite(frame.capturedAt) && Date.now() - frame.capturedAt <= 10000 && frame.width > 0 && frame.height > 0);
+      const freshClientFrame = Number.isFinite(body.capturedAt) && Date.now() - body.capturedAt <= 10000;
+      if ((action !== 'home' && !usableFrame) || !freshClientFrame || (usableFrame && Math.abs(frame.width / frame.height - w / h) > .02) || await selected() !== deviceId) fail('画面已过期或方向改变，请刷新后重新开启控制');
+      if (![x,y].every(v=>Number.isFinite(v)&&v>=0&&v<=1)) fail('点击位置无效');
+      if (action==='home') await call('pua_press_button',{name:'home',verify:true});
+      else if (action==='back') {
+        const tree=await call('pua_observe',{mode:'tree'});
+        const btn=tree.nodes?.find(n=>n.type==='Button' && n.rect?.[0]<w*.25 && n.rect[1]<h*.2 && (n.name==='BackButton'||['返回','Back'].includes(n.label)));
+        if (!btn) fail('没有识别到返回按钮，请直接点击应用内的返回入口');
+        await call('pua_tap',{selector:{type:'Button',...(btn.name==='BackButton'?{name:btn.name}:{label:btn.label})},observation_id:tree.observation_id});
+      }
+      else if (action==='tap') await call('pua_tap',{x:Math.min(w-1,Math.round(x*w)),y:Math.min(h-1,Math.round(y*h))});
+      else if (action==='swipe' && [dx,dy].every(v=>Number.isFinite(v)&&Math.abs(v)<=1)) {
+        const swipe = swipeRegion({ width: w, height: h, x, y, dx, dy, shortcut: Boolean(body.shortcut) });
+        await call('pua_swipe', body.shortcut && !swipe.horiz ? { direction: swipe.direction } : { direction: swipe.direction, region: swipe.region });
+      } else fail('不支持此手势');
+      await framesInFlight.get(deviceId)?.catch(()=>{});
+      frames.delete(deviceId);
+      return sendJson(res,200,{ok:true});
+    } catch(e) {
+      if (e instanceof HttpError) throw e;
+      fail('控制请求未完成，请检查工具授权及手机画面，操作不会自动重试');
+    } finally { busy = false; }
+  }
+
   async function handleApi(request, response, pathname) {
     const method = request.method || 'GET';
 
+    if (pathname === '/api/input' && method === 'POST') return input(request,response);
     if (pathname === '/api/overview') {
       if (method !== 'GET') return sendJson(response, 405, errorPayload('method_not_allowed', '不支持的请求方法'));
       const snap = await getDevices({ maxAgeMs: 1500 });
@@ -289,6 +387,7 @@ export async function start(context) {
           isSim ? '模拟器尚未启动，请先启动后再选择' : '真机当前未连接，无法选择',
         ));
       }
+      control = null;
       await commitState({ selectedId: deviceId });
       return sendJson(response, 200, buildOverview(snap));
     }
@@ -322,6 +421,14 @@ export async function start(context) {
       const deviceId = decodeSegment(frameMatch[1]);
       if (!deviceId) return sendJson(response, 400, errorPayload('invalid_device', '设备标识无效'));
       return handleFrame(deviceId, response);
+    }
+
+    const streamMatch = /^\/api\/devices\/([^/]+)\/stream$/.exec(pathname);
+    if (streamMatch) {
+      if (method !== 'GET') return sendJson(response, 405, errorPayload('method_not_allowed', '不支持的请求方法'));
+      const deviceId = decodeSegment(streamMatch[1]);
+      if (!deviceId) return sendJson(response, 400, errorPayload('invalid_device', '设备标识无效'));
+      return handleStream(deviceId, response);
     }
 
     const bootMatch = /^\/api\/devices\/([^/]+)\/boot$/.exec(pathname);
@@ -391,6 +498,7 @@ export async function start(context) {
     if (disposal) return disposal;
     disposed = true;
     context.signal.removeEventListener('abort', onAbort);
+    const streamDisposal = usbStreamer.dispose();
     for (const child of children) {
       try { child.kill('SIGKILL'); } catch { /* ignore */ }
     }
@@ -398,7 +506,7 @@ export async function start(context) {
     framesInFlight.clear();
     server.closeIdleConnections?.();
     server.closeAllConnections?.();
-    disposal = new Promise((resolve) => {
+    const closeServer = new Promise((resolve) => {
       let settled = false;
       const done = () => {
         if (settled) return;
@@ -413,7 +521,8 @@ export async function start(context) {
       } catch {
         done();
       }
-    }).then(async () => {
+    });
+    disposal = Promise.all([closeServer, streamDisposal]).then(async () => {
       await Promise.all([...tmpFiles].map((f) => unlink(f).catch(() => undefined)));
       tmpFiles.clear();
     });
@@ -423,6 +532,33 @@ export async function start(context) {
   if (context.signal.aborted) await dispose();
 
   return { dispose };
+}
+
+export function swipeRegion({ width: w, height: h, x, y, dx, dy, shortcut = false }) {
+  const horiz = Math.abs(dx * w) > Math.abs(dy * h);
+  const direction = horiz ? (dx < 0 ? 'left' : 'right') : (dy < 0 ? 'up' : 'down');
+  if (horiz && shortcut) {
+    const height = Math.round(h * 0.18);
+    return {
+      horiz,
+      direction,
+      region: {
+        x: 0,
+        width: w,
+        height,
+        y: Math.round(Math.max(0, Math.min(h - height, 0.69 * h - height / 2))),
+      },
+    };
+  }
+  const width = Math.min(w, Math.max(90, Math.abs(dx * w) * 1.25));
+  const height = Math.min(h, Math.max(horiz ? 90 : h * 0.42, Math.abs(dy * h) * 1.25));
+  const region = {
+    width,
+    height,
+    x: Math.max(0, Math.min(w - width, (x + dx / 2) * w - width / 2)),
+    y: Math.max(0, Math.min(h - height, (y + dy / 2) * h - height / 2)),
+  };
+  return { horiz, direction, region };
 }
 
 class HttpError extends Error {
@@ -660,13 +796,18 @@ function parsePhysical(stdout) {
     if (!item || typeof item !== 'object') continue;
     const props = item.properties || {};
     const hw = props.hardware || {};
-    if (hw.reality !== 'physical') continue;
-    if (hw.deviceType !== 'iPhone') continue;
+    const conn = props.connection || {};
+    // Current CoreDevice omits the legacy reality/deviceType fields when
+    // --omit-deprecated-fields-in-json is used. sameMachine denotes simulators.
+    const physical = hw.reality
+      ? hw.reality === 'physical'
+      : ['wired', 'localNetwork'].includes(conn.transportType);
+    const iPhone = hw.deviceType ? hw.deviceType === 'iPhone' : hw.productFamily === 'iPhone';
+    if (!physical || !iPhone) continue;
     const udid = typeof hw.udid === 'string' && hw.udid ? hw.udid : item.identifier;
     if (typeof udid !== 'string' || !udid) continue;
     if (!/^[A-Za-z0-9-]+$/.test(udid)) continue;
     const st = props.state || {};
-    const conn = props.connection || {};
     // devicectl only lists devices CoreDevice can currently see; connection.state can read
     // "disconnected" while the tunnel is idle even though capture still succeeds, so a listed,
     // paired iPhone is treated as viewable and capture reports any real connection failure.
@@ -844,7 +985,7 @@ async function removeStaleTmp(tmpDir) {
   try {
     const entries = await readdir(tmpDir);
     for (const name of entries) {
-      if (!/\.(png|jpg)$/.test(name)) continue;
+      if (!/\.(png|jpg)$/.test(name) && !/^usb-capture-[a-f0-9-]+$/.test(name)) continue;
       await unlink(join(tmpDir, name)).catch(() => undefined);
     }
   } catch {

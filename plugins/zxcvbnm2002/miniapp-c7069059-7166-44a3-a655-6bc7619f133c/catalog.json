@@ -1,12 +1,12 @@
 {
   "en": {
     "title": "iPhone Interface",
-    "description": "Pick a connected iPhone simulator or real device in the sidebar and mirror its live screen on macOS; start shut-down simulators from the sidebar and keep your refresh preferences. Requires macOS with the Xcode command line tools and MiniMax Code 3.1.20 or later",
+    "description": "View a connected iPhone or simulator on macOS with live USB video when available and automatic screenshot fallback; control a real iPhone through the iPhone Use plugin. Requires macOS with Xcode command line tools, MiniMax Code 3.1.20 or later, and Phone Use for touch control",
     "credit": "[zxcvbnm2002](https://github.com/zxcvbnm2002)"
   },
   "zh-CN": {
     "title": "iPhone 界面",
-    "description": "在侧边栏选择已连接的 iPhone 模拟器或真机并实时查看对应设备的屏幕画面；可以直接启动未启动的模拟器，并记住刷新偏好。需要 macOS（安装 Xcode 命令行工具）和 MiniMax Code 3.1.20 或更高版本",
+    "description": "在 macOS 上查看已连接的 iPhone 或模拟器画面，USB 真机优先实时视频并自动回退截图；通过 iPhone Use 插件控制真机点击与滑动。需要 macOS（安装 Xcode 命令行工具）、MiniMax Code 3.1.20 或更高版本，触控控制需要 Phone Use",
     "credit": "[zxcvbnm2002](https://github.com/zxcvbnm2002)",
     "readme": "README.zh-CN.md"
   }
