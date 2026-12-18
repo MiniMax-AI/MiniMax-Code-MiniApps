@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "name": "boldy-lighting-laboratory",
+  "displayName": "Boldy Lighting Laboratory",
+  "version": "1.0.0",
+  "description": "A Three.js physical-lighting reference on a 3D mannequin: 13 illustrative lighting presets, full light, exposure, camera and head controls, and saved lighting recipes. Bring your own mannequin GLB.",
+  "author": "Mixasko",
+  "icon": "icon.png",
+  "category": "Other",
+  "exampleQueries": [
+    "Open the Boldy Lighting Laboratory and compare lighting presets."
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
