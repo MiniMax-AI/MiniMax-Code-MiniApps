@@ -68,12 +68,15 @@ function readBody(request) {
   });
 }
 
-export async function start(context) {
-  const clientRoot = join(context.pluginRoot, 'miniapp/client');
-  const service = new FocusService({ logger: context.logger });
-  const cards = new CardsService({ logger: context.logger, dataRoot: service.dataRoot });
-  const food = new FoodService({ logger: context.logger, dataRoot: service.dataRoot });
-  const workout = new WorkoutService({ logger: context.logger, dataRoot: service.dataRoot });
+// Обработчик запросов страницы: статические файлы и маршруты данных. Хост и отдельный локальный
+// запуск используют его одинаково, поэтому набор маршрутов и правила записи остаются одними.
+export function createApp(options) {
+  const clientRoot = options.clientRoot;
+  const service = options.service;
+  const cards = options.cards;
+  const food = options.food;
+  const workout = options.workout;
+  const logger = options.logger || { info() {}, warn() {} };
 
   const handle = async (request, response) => {
     const url = new URL(request.url || '/', 'http://miniapp.local');
@@ -97,7 +100,7 @@ export async function start(context) {
         sendJson(response, 200, await service.getState());
       } catch (error) {
         const code = error instanceof ServiceError ? error.code : 'internal';
-        context.logger.warn('miniapp.focus.state_failed', { code });
+        logger.warn('miniapp.focus.state_failed', { code });
         const unavailable = code === 'files_unavailable' || code === 'not_configured';
         sendJson(response, unavailable ? 503 : 500, { error: code });
       }
@@ -109,7 +112,7 @@ export async function start(context) {
         sendJson(response, 200, await cards.getQueue(url.searchParams.get('deck') || ''));
       } catch (error) {
         const code = error instanceof ServiceError ? error.code : 'internal';
-        context.logger.warn('miniapp.cards.state_failed', { code });
+        logger.warn('miniapp.cards.state_failed', { code });
         const unavailable = code === 'files_unavailable' || code === 'not_configured';
         sendJson(response, unavailable ? 503 : 500, { error: code });
       }
@@ -121,7 +124,7 @@ export async function start(context) {
         sendJson(response, 200, await food.getDay(url.searchParams.get('date') || ''));
       } catch (error) {
         const code = error instanceof ServiceError ? error.code : 'internal';
-        context.logger.warn('miniapp.food.state_failed', { code });
+        logger.warn('miniapp.food.state_failed', { code });
         const unavailable = code === 'files_unavailable' || code === 'not_configured';
         const status = unavailable ? 503 : code === 'invalid' ? 400 : 500;
         sendJson(response, status, { error: code, message: error.message });
@@ -134,7 +137,7 @@ export async function start(context) {
         sendJson(response, 200, await workout.getDay(url.searchParams.get('date') || ''));
       } catch (error) {
         const code = error instanceof ServiceError ? error.code : 'internal';
-        context.logger.warn('miniapp.workout.state_failed', { code });
+        logger.warn('miniapp.workout.state_failed', { code });
         const unavailable = code === 'files_unavailable' || code === 'not_configured';
         const status = unavailable ? 503 : code === 'invalid' ? 400 : 500;
         sendJson(response, status, { error: code, message: error.message });
@@ -160,7 +163,7 @@ export async function start(context) {
             : path.indexOf('/api/workout') === 0
               ? 'miniapp.workout.write_failed'
               : 'miniapp.focus.write_failed';
-        context.logger.warn(label, { route: key });
+        logger.warn(label, { route: key });
         sendJson(response, 500, { error: 'internal' });
       }
       return;
@@ -169,12 +172,22 @@ export async function start(context) {
     sendJson(response, 404, { error: 'not_found' });
   };
 
-  const server = createServer((request, response) => {
+  return (request, response) => {
     handle(request, response).catch(() => {
       if (!response.headersSent) sendJson(response, 500, { error: 'internal' });
       else response.end();
     });
-  });
+  };
+}
+
+export async function start(context) {
+  const clientRoot = join(context.pluginRoot, 'miniapp/client');
+  const service = new FocusService({ logger: context.logger });
+  const cards = new CardsService({ logger: context.logger, dataRoot: service.dataRoot });
+  const food = new FoodService({ logger: context.logger, dataRoot: service.dataRoot });
+  const workout = new WorkoutService({ logger: context.logger, dataRoot: service.dataRoot });
+
+  const server = createServer(createApp({ clientRoot, service, cards, food, workout, logger: context.logger }));
 
   await new Promise((resolve, reject) => {
     const onError = (error) => reject(error);
