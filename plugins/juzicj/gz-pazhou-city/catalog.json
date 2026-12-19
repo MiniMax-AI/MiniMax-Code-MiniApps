@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "Guangzhou Pazhou-Canton Tower 3D Scene",
+    "description": "A third-person 3D walk through Guangzhou's Pazhou-Canton Tower waterfront built from OpenStreetMap data, with day/night lighting, traffic and a circular minimap",
+    "credit": "[juzicj](https://github.com/juzicj)"
+  },
+  "zh-CN": {
+    "title": "广州琶洲—广州塔 3D 场景",
+    "description": "按公开地图数据生成的广州琶洲—广州塔一带第三人称 3D 场景：沿着真实街道走动，从琶洲大桥过珠江，看着车流、路灯、行道树与昼夜变化在身边发生。",
+    "credit": "[juzicj](https://github.com/juzicj)",
+    "readme": "README.zh-CN.md"
+  }
+}
