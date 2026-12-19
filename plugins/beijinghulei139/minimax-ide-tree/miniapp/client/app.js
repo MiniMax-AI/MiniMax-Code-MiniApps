@@ -2,6 +2,12 @@
 (() => {
   'use strict';
 
+  /* 界面缩放：范围与步长，⌘+/⌘-（Windows/Linux 为 Ctrl+/Ctrl-）按步长调整整体界面 */
+  const MIN_UI_SCALE = 0.6;
+  const MAX_UI_SCALE = 2;
+  const DEFAULT_UI_SCALE = 1;
+  const UI_SCALE_STEP = 0.1;
+
   const LANGUAGE_LABELS = {
     javascript: 'JavaScript',
     typescript: 'TypeScript',
@@ -189,6 +195,7 @@
     expanded: new Set(),
     selectedFile: null,
     showHidden: false,
+    uiScale: DEFAULT_UI_SCALE,
     sidebarTab: 'files',
     tree: new Map(),
     dirLoading: new Set(),
@@ -959,6 +966,7 @@
       expanded: [...state.expanded],
       selectedFile: state.selectedFile,
       showHidden: state.showHidden,
+      uiScale: state.uiScale,
     });
     const send = () => {
       fetch('/api/state', {
@@ -981,6 +989,27 @@
       saveTimer = null;
       send();
     }, 150);
+  }
+
+  /**
+   * 规范化界面缩放比例：限制范围并保留两位小数。
+   * @param {unknown} value 输入值
+   * @returns {number} 规范化后的缩放比例
+   */
+  function normalizeUiScale(value) {
+    if (typeof value !== 'number' || !Number.isFinite(value)) return DEFAULT_UI_SCALE;
+    return Math.min(MAX_UI_SCALE, Math.max(MIN_UI_SCALE, Math.round(value * 100) / 100));
+  }
+
+  /**
+   * 应用整体界面缩放比例，并按需持久化。
+   * @param {unknown} value 缩放比例
+   * @param {boolean} persist 是否立即保存
+   */
+  function applyUiScale(value, persist) {
+    state.uiScale = normalizeUiScale(value);
+    document.documentElement.style.zoom = String(state.uiScale);
+    if (persist) persistState(true);
   }
 
   // ---------- 主题 ----------
@@ -1623,6 +1652,7 @@
     state.expanded = new Set(Array.isArray(rootState.expanded) ? rootState.expanded : []);
     state.selectedFile = typeof rootState.selectedFile === 'string' ? rootState.selectedFile : null;
     state.showHidden = !!rootState.showHidden;
+    applyUiScale(rootState.uiScale, false);
     state.tree.clear();
     state.dirErrors.clear();
     state.dirLoading.clear();
@@ -6260,6 +6290,18 @@
         closeSettingsModal();
       }
     });
+    /* 修改备注：2026-12-20，Mavis，新增 ⌘+/⌘-（Windows/Linux 为 Ctrl+/Ctrl-）整体界面缩放，⌘0/Ctrl0 恢复 100% */
+    document.addEventListener('keydown', (event) => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
+      const zoomIn = event.code === 'Equal' || event.key === '+' || event.key === '=';
+      const zoomOut = event.code === 'Minus' || event.key === '-' || event.key === '_';
+      const reset = event.code === 'Digit0' || event.key === '0';
+      if (!zoomIn && !zoomOut && !reset) return;
+      event.preventDefault();
+      if (reset) applyUiScale(DEFAULT_UI_SCALE, true);
+      else if (zoomIn) applyUiScale(state.uiScale + UI_SCALE_STEP, true);
+      else applyUiScale(state.uiScale - UI_SCALE_STEP, true);
+    });
     els.btnRefresh.addEventListener('click', () => {
       /* 修改备注：2026-12-18 15:30，Mavis，刷新前先同步当前会话项目目录，切换项目后点击刷新可切到新项目并更新标题 */
       void handleRefreshClick();
@@ -6335,6 +6377,7 @@
     if (saved) {
       state.showHidden = !!saved.showHidden;
       els.chkHidden.checked = state.showHidden;
+      applyUiScale(saved.uiScale, false);
     }
 
     const session = await tryCurrentSession();

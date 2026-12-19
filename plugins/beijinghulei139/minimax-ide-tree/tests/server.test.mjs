@@ -739,3 +739,62 @@ test('MCP tools reject missing root, traversal and symlink escapes with stable e
     await rm(baseDir, { recursive: true, force: true });
   }
 });
+
+test('state route stores and clamps the persisted UI zoom scale', async () => {
+  const baseDir = await mkdtemp(join(tmpdir(), 'minimax-ide-tree-scale-test-'));
+  const workspaceDir = join(baseDir, 'workspace');
+  const dataDir = join(baseDir, 'data');
+  await mkdir(dataDir, { recursive: true });
+  await mkdir(workspaceDir, { recursive: true });
+
+  const port = await freePort();
+  const controller = new AbortController();
+  const context = {
+    pluginId: 'minimax-ide-tree',
+    pluginRoot: packageRoot,
+    dataDir,
+    listen: { host: '127.0.0.1', port },
+    signal: controller.signal,
+    session: {
+      async get(sessionId) {
+        if (sessionId === 'session-1') return { sessionId, workspaceDir, isDefaultWorkspace: false };
+        const error = new Error('session_not_found');
+        error.code = 'SESSION_NOT_FOUND';
+        throw error;
+      },
+    },
+    logger: { debug() {}, info() {}, warn() {}, error() {} },
+  };
+  const lifecycle = await start(context);
+  const base = `http://127.0.0.1:${port}`;
+  const postJson = (path, body) =>
+    fetch(`${base}${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: base },
+      body: JSON.stringify(body),
+    });
+
+  try {
+    const rootRes = await postJson('/api/root', { path: workspaceDir, sessionId: 'session-1' });
+    assert.equal(rootRes.status, 200);
+
+    const setRes = await postJson('/api/state', { uiScale: 1.25 });
+    assert.equal(setRes.status, 200);
+    assert.equal((await setRes.json()).uiScale, 1.25);
+    assert.equal((await (await fetch(`${base}/api/state`)).json()).uiScale, 1.25);
+
+    const high = await postJson('/api/state', { uiScale: 9 });
+    assert.equal((await high.json()).uiScale, 2);
+    const low = await postJson('/api/state', { uiScale: 0.1 });
+    assert.equal((await low.json()).uiScale, 0.6);
+    const invalid = await postJson('/api/state', { uiScale: 'bad' });
+    assert.equal((await invalid.json()).uiScale, 0.6);
+
+    const saved = JSON.parse(await readFile(join(dataDir, 'state.json'), 'utf8'));
+    assert.equal(saved.uiScale, 0.6);
+  } finally {
+    await lifecycle.dispose();
+    controller.abort();
+    await rm(baseDir, { recursive: true, force: true });
+  }
+});

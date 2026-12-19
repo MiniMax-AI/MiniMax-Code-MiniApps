@@ -103,6 +103,10 @@ const MAX_SEARCH_TOTAL_BYTES = 20 * 1024 * 1024;
 const MAX_MCP_LINES = 400;
 /** 托管 MCP：服务端支持的协议版本。 */
 const MCP_PROTOCOL_VERSION = '2025-06-18';
+/** 界面缩放：允许范围与默认值。 */
+const MIN_UI_SCALE = 0.6;
+const MAX_UI_SCALE = 2;
+const DEFAULT_UI_SCALE = 1;
 /* 修改备注：2026-12-19，Mavis，新增托管 MCP 工具定义（全部只读，不提供写入/执行/切换目录工具） */
 /** 托管 MCP 暴露给宿主 Agent 的只读工具清单。 */
 const MCP_TOOLS = Object.freeze([
@@ -2378,6 +2382,17 @@ function sendJson(response, status, body) {
 }
 
 /**
+ * 规范化界面缩放比例：限制范围并保留两位小数。
+ * @param {unknown} value 输入值
+ * @returns {number} 规范化后的缩放比例
+ */
+function normalizeUiScale(value) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return DEFAULT_UI_SCALE;
+  const rounded = Math.round(value * 100) / 100;
+  return Math.min(MAX_UI_SCALE, Math.max(MIN_UI_SCALE, rounded));
+}
+
+/**
  * 读取并解析 JSON 请求体（带大小上限）。
  * @param {object} request HTTP 请求
  * @param {number} [maxBytes] 请求体大小上限
@@ -2447,8 +2462,8 @@ export async function start(context) {
   }
 
   const stateFile = join(context.dataDir, 'state.json');
-  /** @type {{ root: string | null, expanded: string[], selectedFile: string | null, showHidden: boolean }} */
-  const state = { root: null, expanded: [], selectedFile: null, showHidden: false };
+  /** @type {{ root: string | null, expanded: string[], selectedFile: string | null, showHidden: boolean, uiScale: number }} */
+  const state = { root: null, expanded: [], selectedFile: null, showHidden: false, uiScale: DEFAULT_UI_SCALE };
   try {
     const raw = JSON.parse(await readFile(stateFile, 'utf8'));
     if (raw && typeof raw === 'object') {
@@ -2460,6 +2475,7 @@ export async function start(context) {
       }
       if (typeof raw.selectedFile === 'string') state.selectedFile = raw.selectedFile;
       if (typeof raw.showHidden === 'boolean') state.showHidden = raw.showHidden;
+      state.uiScale = normalizeUiScale(raw.uiScale);
     }
   } catch {
     // 状态文件不存在或损坏：用默认值开始
@@ -2642,13 +2658,14 @@ export async function start(context) {
    */
   function publicState() {
     if (!rootReal) {
-      return { root: null, expanded: [], selectedFile: null, showHidden: state.showHidden };
+      return { root: null, expanded: [], selectedFile: null, showHidden: state.showHidden, uiScale: state.uiScale };
     }
     return {
       root: rootReal,
       expanded: state.expanded.slice(),
       selectedFile: state.selectedFile,
       showHidden: state.showHidden,
+      uiScale: state.uiScale,
     };
   }
 
@@ -2837,6 +2854,9 @@ export async function start(context) {
         if (parts && parts.length > 0) state.selectedFile = parts.join('/');
       }
       if (typeof body.showHidden === 'boolean') state.showHidden = body.showHidden;
+      if (typeof body.uiScale === 'number' && Number.isFinite(body.uiScale)) {
+        state.uiScale = normalizeUiScale(body.uiScale);
+      }
       state.root = rootReal;
       await persistState();
       sendJson(response, 200, publicState());
@@ -3328,7 +3348,7 @@ export async function start(context) {
         result: {
           protocolVersion: requested,
           capabilities: { tools: { listChanged: false } },
-          serverInfo: { name: 'minimax-ide-tree', version: '1.3.0' },
+          serverInfo: { name: 'minimax-ide-tree', version: '1.3.1' },
           instructions: '只读代码工作台工具：可列目录、搜索、按行读文件、查看符号/引用与 Git 状态/diff。',
         },
       });
