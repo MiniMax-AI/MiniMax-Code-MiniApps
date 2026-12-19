@@ -1,0 +1,12 @@
+{
+  "en": {
+    "title": "Operations Hub",
+    "description": "Small-business operations dashboard for inbox, bookings, customers, quotes, invoices, bookkeeping, stock and follow-ups — run by AI chat or voice.",
+    "credit": "[luxrugcare-cmyk](https://github.com/luxrugcare-cmyk)"
+  },
+  "zh-CN": {
+    "title": "运营工作台",
+    "description": "面向小企业的运营仪表盘：收件箱、预约、客户、报价、发票、记账、库存与待办跟进，可通过 AI 对话或语音操作。",
+    "credit": "[luxrugcare-cmyk](https://github.com/luxrugcare-cmyk)"
+  }
+}

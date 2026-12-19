@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "name": "operations-hub",
+  "displayName": "Operations Hub",
+  "version": "1.0.0",
+  "description": "Small-business operations dashboard for inbox, bookings, customers, quotes, invoices, bookkeeping, inventory and follow-ups — operated by AI through a chat box or voice.",
+  "author": "luxrugcare-cmyk",
+  "icon": "icon.png",
+  "category": "Business",
+  "exampleQueries": [
+    "Open my Operations Hub dashboard.",
+    "Use Operations Hub to log today's takings and tell me what needs attention."
+  ],
+  "apps": [],
+  "mcpServers": [
+    "servers.mcp.json"
+  ],
+  "skills": []
+}

@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "mcpServers": {
+    "opsdesk": {
+      "type": "streamable-http",
+      "url": "http://127.0.0.1:9/mcp/opsdesk",
+      "headers": {},
+      "description": "Reads and updates the Operations Hub dashboard: inbox messages, bookings, customers, quotes, invoices, bookkeeping, inventory and follow-ups.",
+      "timeout": 30000
+    }
+  }
+}
