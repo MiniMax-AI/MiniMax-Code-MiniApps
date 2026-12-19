@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Token 用量统计</title>
+    <link rel="stylesheet" href="/assets/styles.css" />
+  </head>
+  <body>
+    <div class="page">
+      <header class="page-header">
+        <div class="page-header__text">
+          <h1>Token 用量统计</h1>
+          <p class="page-desc">
+            按时间和会话查看本机 MiniMax Code 的 token 消耗。数据读取自本地运行时用量记录，全程只读。
+          </p>
+        </div>
+        <div class="page-header__actions">
+          <button id="theme-toggle" class="btn btn-secondary" type="button">主题：跟随系统</button>
+          <button id="refresh" class="btn btn-primary" type="button">刷新数据</button>
+        </div>
+      </header>
+
+      <section class="toolbar" aria-labelledby="toolbar-heading">
+        <h2 id="toolbar-heading" class="visually-hidden">筛选条件</h2>
+
+        <div class="toolbar__group">
+          <span class="field-label" id="range-label">时间范围</span>
+          <div class="segmented" role="group" aria-labelledby="range-label" id="preset-group">
+            <button type="button" class="segmented__item" data-preset="today" aria-pressed="false">
+              今日
+            </button>
+            <button type="button" class="segmented__item" data-preset="7d" aria-pressed="false">
+              近 7 天
+            </button>
+            <button type="button" class="segmented__item" data-preset="30d" aria-pressed="false">
+              近 30 天
+            </button>
+            <button type="button" class="segmented__item" data-preset="all" aria-pressed="false">
+              全部
+            </button>
+            <button type="button" class="segmented__item" data-preset="custom" aria-pressed="false">
+              自定义
+            </button>
+          </div>
+        </div>
+
+        <div class="toolbar__group toolbar__group--dates">
+          <label class="field">
+            <span class="field-label">开始日期</span>
+            <input id="date-from" class="input" type="date" />
+          </label>
+          <label class="field">
+            <span class="field-label">结束日期</span>
+            <input id="date-to" class="input" type="date" />
+          </label>
+        </div>
+
+        <div class="toolbar__group">
+          <label class="field">
+            <span class="field-label">模型</span>
+            <select id="filter-model" class="input">
+              <option value="">全部模型</option>
+            </select>
+          </label>
+          <label class="field">
+            <span class="field-label">Agent</span>
+            <select id="filter-agent" class="input">
+              <option value="">全部 Agent</option>
+            </select>
+          </label>
+        </div>
+
+        <fieldset class="toolbar__group toolbar__group--checks">
+          <legend class="field-label">统计口径</legend>
+          <label class="check">
+            <input id="flag-tasks" type="checkbox" />
+            <span>包含子 Agent 任务会话</span>
+          </label>
+          <label class="check">
+            <input id="flag-rollup" type="checkbox" />
+            <span>子任务并入父会话</span>
+          </label>
+          <label class="check">
+            <input id="flag-archived" type="checkbox" />
+            <span>包含已归档会话</span>
+          </label>
+          <label class="check">
+            <input id="flag-hidden" type="checkbox" />
+            <span>包含隐藏会话</span>
+          </label>
+        </fieldset>
+
+        <div class="toolbar__group toolbar__group--end">
+          <button id="reset-filters" class="btn btn-secondary" type="button">重置筛选</button>
+        </div>
+      </section>
+
+      <div id="status" class="status" role="status" aria-live="polite"></div>
+
+      <div id="error" class="notice notice--error" role="alert" hidden>
+        <p id="error-message" class="notice__text"></p>
+        <button id="error-retry" class="btn btn-secondary" type="button">重试</button>
+      </div>
+
+      <main class="content">
+        <section class="section" aria-labelledby="kpi-heading">
+          <h2 id="kpi-heading" class="section__title">概览</h2>
+          <div class="kpi-grid" id="kpi-grid">
+            <article class="card kpi">
+              <h3 class="kpi__label">总 Token</h3>
+              <p class="kpi__value" id="kpi-total">—</p>
+              <p class="kpi__meta" id="kpi-total-meta">—</p>
+            </article>
+            <article class="card kpi">
+              <h3 class="kpi__label">模型调用次数</h3>
+              <p class="kpi__value" id="kpi-calls">—</p>
+              <p class="kpi__meta" id="kpi-calls-meta">—</p>
+            </article>
+            <article class="card kpi">
+              <h3 class="kpi__label">会话数</h3>
+              <p class="kpi__value" id="kpi-sessions">—</p>
+              <p class="kpi__meta" id="kpi-sessions-meta">—</p>
+            </article>
+            <article class="card kpi">
+              <h3 class="kpi__label">缓存读取占比</h3>
+              <p class="kpi__value" id="kpi-cache">—</p>
+              <p class="kpi__meta" id="kpi-cache-meta">—</p>
+            </article>
+          </div>
+        </section>
+
+        <section class="section" aria-labelledby="trend-heading">
+          <div class="section__head">
+            <div>
+              <h2 id="trend-heading" class="section__title">用量趋势</h2>
+              <p class="section__sub" id="trend-summary">—</p>
+            </div>
+            <div class="section__controls">
+              <div class="segmented" role="group" aria-label="趋势指标" id="metric-group">
+                <button type="button" class="segmented__item" data-metric="total" aria-pressed="true">
+                  总计
+                </button>
+                <button type="button" class="segmented__item" data-metric="input" aria-pressed="false">
+                  输入
+                </button>
+                <button type="button" class="segmented__item" data-metric="output" aria-pressed="false">
+                  输出
+                </button>
+                <button type="button" class="segmented__item" data-metric="cacheRead" aria-pressed="false">
+                  缓存读取
+                </button>
+                <button type="button" class="segmented__item" data-metric="cacheWrite" aria-pressed="false">
+                  缓存写入
+                </button>
+              </div>
+              <button
+                id="toggle-table"
+                class="btn btn-secondary"
+                type="button"
+                aria-expanded="false"
+                aria-controls="trend-table-wrap"
+              >
+                显示数据表
+              </button>
+            </div>
+          </div>
+
+          <div class="card chart-card">
+            <div class="chart" id="trend-chart" aria-busy="true"></div>
+            <ul class="legend" id="trend-legend" aria-label="图例"></ul>
+            <div id="trend-table-wrap" class="table-scroll" hidden>
+              <table class="table table--compact">
+                <caption class="visually-hidden">用量趋势数据表</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">时间</th>
+                    <th scope="col" class="num">调用</th>
+                    <th scope="col" class="num">总 Token</th>
+                    <th scope="col" class="num">输入</th>
+                    <th scope="col" class="num">输出</th>
+                    <th scope="col" class="num">缓存读取</th>
+                    <th scope="col" class="num">缓存写入</th>
+                  </tr>
+                </thead>
+                <tbody id="trend-table-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <section class="section" aria-labelledby="sessions-heading">
+            <div class="section__head">
+              <div>
+                <h2 id="sessions-heading" class="section__title">会话用量</h2>
+                <p class="section__sub" id="sessions-summary">—</p>
+              </div>
+              <div class="section__controls">
+                <label class="field field--inline">
+                  <span class="field-label">搜索会话</span>
+                  <input
+                    id="session-search"
+                    class="input"
+                    type="search"
+                    placeholder="标题或会话 ID"
+                    maxlength="200"
+                  />
+                </label>
+              </div>
+            </div>
+
+            <div class="card table-card">
+              <div class="table-scroll">
+                <table class="table" id="sessions-table">
+                  <caption class="visually-hidden">按会话统计的 token 用量</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">会话</th>
+                      <th scope="col" class="num">
+                        <button type="button" class="sort" data-sort="calls">调用</button>
+                      </th>
+                      <th scope="col" class="num">
+                        <button type="button" class="sort" data-sort="total">总 Token</button>
+                      </th>
+                      <th scope="col" class="num col-optional">
+                        <button type="button" class="sort" data-sort="input">输入</button>
+                      </th>
+                      <th scope="col" class="num col-optional">
+                        <button type="button" class="sort" data-sort="output">输出</button>
+                      </th>
+                      <th scope="col" class="num">
+                        <button type="button" class="sort" data-sort="cacheRead">缓存读取</button>
+                      </th>
+                      <th scope="col" class="num">
+                        <button type="button" class="sort" data-sort="lastTs">最近活动</button>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody id="sessions-body"></tbody>
+                </table>
+              </div>
+              <div class="pagination" id="pagination">
+                <button id="page-prev" class="btn btn-secondary" type="button">上一页</button>
+                <span id="page-info" class="pagination__info">—</span>
+                <button id="page-next" class="btn btn-secondary" type="button">下一页</button>
+              </div>
+            </div>
+        </section>
+
+        <section class="section" aria-labelledby="dist-heading">
+          <h2 id="dist-heading" class="section__title">构成</h2>
+          <div class="dist-grid">
+            <article class="card">
+              <h3 class="card__title">按模型</h3>
+              <div class="table-scroll">
+                <table class="table table--compact">
+                  <caption class="visually-hidden">按模型统计的 token 用量</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">模型</th>
+                      <th scope="col" class="num">调用</th>
+                      <th scope="col" class="num">总 Token</th>
+                      <th scope="col" class="col-share">占比</th>
+                    </tr>
+                  </thead>
+                  <tbody id="model-body"></tbody>
+                </table>
+              </div>
+            </article>
+            <article class="card">
+              <h3 class="card__title">按 Agent</h3>
+              <div class="table-scroll">
+                <table class="table table--compact">
+                  <caption class="visually-hidden">按 Agent 统计的 token 用量</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Agent</th>
+                      <th scope="col" class="num">调用</th>
+                      <th scope="col" class="num">总 Token</th>
+                      <th scope="col" class="col-share">占比</th>
+                    </tr>
+                  </thead>
+                  <tbody id="agent-body"></tbody>
+                </table>
+              </div>
+            </article>
+          </div>
+        </section>
+      </main>
+
+      <div class="modal" id="detail-modal" hidden>
+        <div class="modal__backdrop" id="detail-backdrop"></div>
+        <div
+          class="modal__panel"
+          id="detail-panel"
+          role="dialog"
+          tabindex="-1"
+          aria-modal="true"
+          aria-labelledby="detail-title"
+          aria-describedby="detail-sub"
+        >
+          <div class="modal__head">
+            <div class="modal__heading">
+              <h2 class="modal__title" id="detail-title">会话详情</h2>
+              <p class="modal__sub" id="detail-sub">—</p>
+            </div>
+            <button
+              id="detail-close"
+              class="btn btn-secondary"
+              type="button"
+              aria-label="关闭会话详情"
+            >
+              关闭
+            </button>
+          </div>
+          <div class="modal__body" id="detail-body"></div>
+        </div>
+      </div>
+
+      <footer class="page-footer">
+        <p id="footer-source">数据来源：本机 MiniMax Code 运行时用量记录（只读）。</p>
+        <p id="footer-read">—</p>
+      </footer>
+    </div>
+
+    <script type="module" src="/assets/app.js"></script>
+  </body>
+</html>
