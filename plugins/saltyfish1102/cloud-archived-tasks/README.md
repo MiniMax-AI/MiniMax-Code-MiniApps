@@ -56,6 +56,11 @@ reaches the MiniMax Cloud API directly. It therefore needs a signed-in MiniMax C
 network access to `agent.minimax.cn`. The account is read from the local credential file; nothing
 is configured by hand and no credential is embedded in this package.
 
+Reading that credential file is **not** a supported Host API. The Mini App locates it at
+`~/.minimax/auth/prod/cn/mcode-public/auth.json`, which relies on the current on-disk layout of the
+MiniMax Code data directory and is therefore unspecified: if that layout changes, the Mini App
+stops working until it is updated.
+
 ### Notes
 
 - Archiving hides a conversation; it does not delete it. Restoring is the exact inverse of archiving
