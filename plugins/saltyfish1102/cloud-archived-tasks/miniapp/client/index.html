@@ -1,0 +1,578 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>云端归档任务</title>
+    <style>
+      :root,
+      [data-theme='light'] {
+        --mcode-bg: #ffffff;
+        --mcode-bg-secondary: #f5f5f5;
+        --mcode-surface: #ffffff;
+        --mcode-surface-muted: #fafafa;
+        --mcode-text: #171717;
+        --mcode-text-muted: #666666;
+        --mcode-text-subtle: #adadad;
+        --mcode-border: #0a0a0a14;
+        --mcode-border-strong: #0a0a0af2;
+        --mcode-accent: #0094fc;
+        --mcode-success: #04b54b;
+        --mcode-warning: #f56811;
+        --mcode-danger: #f73646;
+        --mcode-primary-action-bg: #171717;
+        --mcode-primary-action-text: #ffffff;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --mcode-bg: #171717;
+          --mcode-bg-secondary: #1c1c1c;
+          --mcode-surface: #262626;
+          --mcode-surface-muted: #262626;
+          --mcode-text: #ededed;
+          --mcode-text-muted: #949494;
+          --mcode-text-subtle: #666666;
+          --mcode-border: #ffffff14;
+          --mcode-border-strong: #fffffff2;
+          --mcode-accent: #0077d9;
+          --mcode-success: #009c3d;
+          --mcode-warning: #e25507;
+          --mcode-danger: #e31937;
+          --mcode-primary-action-bg: #ffffff;
+          --mcode-primary-action-text: #171717;
+        }
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      [hidden] {
+        display: none !important;
+      }
+
+      body {
+        margin: 0;
+        padding: 24px;
+        background: var(--mcode-bg);
+        color: var(--mcode-text);
+        font-family: ui-sans-serif, -apple-system, system-ui, 'Segoe UI', Helvetica, Arial, sans-serif;
+        font-size: 14px;
+        line-height: 1.6;
+      }
+
+      .page {
+        max-width: 1080px;
+        margin: 0 auto;
+      }
+
+      .page-header {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 16px;
+        flex-wrap: wrap;
+        margin-bottom: 16px;
+      }
+
+      h1 {
+        margin: 0 0 4px;
+        font-size: 18px;
+        line-height: 28px;
+        font-weight: 600;
+      }
+
+      .page-description {
+        margin: 0;
+        color: var(--mcode-text-muted);
+        font-size: 13px;
+      }
+
+      .toolbar {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        flex-wrap: wrap;
+        margin-bottom: 20px;
+      }
+
+      input[type='search'] {
+        flex: 1 1 260px;
+        min-width: 200px;
+        height: 36px;
+        padding: 0 12px;
+        border: 1px solid var(--mcode-border);
+        border-radius: 8px;
+        background: var(--mcode-surface-muted);
+        color: var(--mcode-text);
+        font-size: 14px;
+      }
+
+      input[type='search']::placeholder {
+        color: var(--mcode-text-subtle);
+      }
+
+      input[type='search']:focus-visible,
+      button:focus-visible {
+        outline: 2px solid var(--mcode-accent);
+        outline-offset: 1px;
+        border-color: var(--mcode-accent);
+      }
+
+      button {
+        height: 34px;
+        padding: 0 14px;
+        border-radius: 8px;
+        border: 1px solid var(--mcode-border);
+        background: var(--mcode-surface-muted);
+        color: var(--mcode-text);
+        font-size: 13px;
+        font-family: inherit;
+        cursor: pointer;
+      }
+
+      button:hover:not(:disabled) {
+        background: var(--mcode-bg-secondary);
+      }
+
+      button:disabled {
+        color: var(--mcode-text-subtle);
+        cursor: not-allowed;
+      }
+
+      button.primary {
+        background: var(--mcode-primary-action-bg);
+        color: var(--mcode-primary-action-text);
+        border-color: transparent;
+      }
+
+      button.primary:hover:not(:disabled) {
+        opacity: 0.88;
+      }
+
+      button.link {
+        height: auto;
+        padding: 2px 4px;
+        border: none;
+        background: none;
+        color: var(--mcode-accent);
+      }
+
+      .status {
+        min-height: 22px;
+        margin-bottom: 12px;
+        font-size: 13px;
+        color: var(--mcode-text-muted);
+      }
+
+      .status[data-tone='error'] {
+        color: var(--mcode-danger);
+      }
+
+      .status[data-tone='success'] {
+        color: var(--mcode-success);
+      }
+
+      section {
+        margin-bottom: 24px;
+      }
+
+      h2 {
+        margin: 0 0 12px;
+        font-size: 16px;
+        line-height: 24px;
+        font-weight: 500;
+      }
+
+      .card {
+        border: 1px solid var(--mcode-border);
+        border-radius: 12px;
+        background: var(--mcode-surface);
+        overflow: hidden;
+      }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+      }
+
+      caption {
+        padding: 12px 16px;
+        text-align: left;
+        color: var(--mcode-text-muted);
+        font-size: 12px;
+      }
+
+      th,
+      td {
+        padding: 12px 16px;
+        text-align: left;
+        border-top: 1px solid var(--mcode-border);
+        vertical-align: middle;
+      }
+
+      th {
+        background: var(--mcode-surface-muted);
+        color: var(--mcode-text-muted);
+        font-size: 12px;
+        font-weight: 500;
+      }
+
+      td.time {
+        color: var(--mcode-text-muted);
+        font-size: 12px;
+        white-space: nowrap;
+      }
+
+      td.id {
+        font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 12px;
+        color: var(--mcode-text-muted);
+        white-space: nowrap;
+      }
+
+      td.actions {
+        text-align: right;
+        white-space: nowrap;
+      }
+
+      .title-cell {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+
+      .title-cell strong {
+        font-weight: 500;
+      }
+
+      .title-cell span {
+        color: var(--mcode-text-subtle);
+        font-size: 12px;
+      }
+
+      .pill {
+        display: inline-block;
+        padding: 1px 8px;
+        border-radius: 999px;
+        font-size: 12px;
+        background: var(--mcode-surface-muted);
+        color: var(--mcode-text-muted);
+      }
+
+      .empty {
+        padding: 20px 16px;
+        color: var(--mcode-text-subtle);
+        font-size: 13px;
+      }
+
+      .footnote {
+        color: var(--mcode-text-subtle);
+        font-size: 12px;
+      }
+
+      @media (max-width: 768px) {
+        body {
+          padding: 16px;
+        }
+
+        .card {
+          overflow-x: auto;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <header class="page-header">
+        <div>
+          <h1>云端归档任务</h1>
+          <p class="page-description">
+            桌面端侧边栏不会列出已归档的云端任务，这里直接读取云端归档列表，并支持一键恢复。
+          </p>
+        </div>
+        <button id="refresh" type="button" class="primary">刷新</button>
+      </header>
+
+      <div class="toolbar">
+        <input
+          id="search"
+          type="search"
+          placeholder="搜索标题或会话 ID"
+          aria-label="搜索标题或会话 ID"
+          autocomplete="off"
+        />
+        <span id="summary" class="footnote"></span>
+      </div>
+
+      <p id="status" class="status" role="status" aria-live="polite"></p>
+
+      <section aria-labelledby="archived-heading">
+        <h2 id="archived-heading">已归档（可恢复）</h2>
+        <div class="card">
+          <table>
+            <caption>归档只是隐藏，对话内容仍保存在云端服务器上。</caption>
+            <thead>
+              <tr>
+                <th scope="col">任务</th>
+                <th scope="col">会话 ID</th>
+                <th scope="col">最后更新</th>
+                <th scope="col">操作</th>
+              </tr>
+            </thead>
+            <tbody id="archived-body"></tbody>
+          </table>
+          <p id="archived-empty" class="empty" hidden>当前没有已归档的云端任务。</p>
+        </div>
+      </section>
+
+      <section aria-labelledby="live-heading">
+        <h2 id="live-heading">使用中</h2>
+        <div class="card">
+          <table>
+            <caption>这些任务当前显示在桌面端侧边栏的「云端」列表里。</caption>
+            <thead>
+              <tr>
+                <th scope="col">任务</th>
+                <th scope="col">会话 ID</th>
+                <th scope="col">最后更新</th>
+                <th scope="col">操作</th>
+              </tr>
+            </thead>
+            <tbody id="live-body"></tbody>
+          </table>
+          <p id="live-empty" class="empty" hidden>当前没有使用中的云端任务。</p>
+        </div>
+      </section>
+
+      <p class="footnote">
+        数据来自当前登录账号的 MiniMax Code 云端接口；本页面不保存、不显示任何登录凭据。
+      </p>
+    </div>
+
+    <script>
+      (function () {
+        var STORAGE_KEY = 'cloud-archived-tasks.view';
+        var state = { archived: [], live: [], fetchedAt: 0 };
+        var busy = false;
+
+        var el = {
+          refresh: document.getElementById('refresh'),
+          search: document.getElementById('search'),
+          summary: document.getElementById('summary'),
+          status: document.getElementById('status'),
+          archivedBody: document.getElementById('archived-body'),
+          liveBody: document.getElementById('live-body'),
+          archivedEmpty: document.getElementById('archived-empty'),
+          liveEmpty: document.getElementById('live-empty')
+        };
+
+        function setStatus(message, tone) {
+          el.status.textContent = message || '';
+          if (tone) {
+            el.status.setAttribute('data-tone', tone);
+          } else {
+            el.status.removeAttribute('data-tone');
+          }
+        }
+
+        function formatTime(ms) {
+          if (!ms) return '—';
+          try {
+            return new Intl.DateTimeFormat('zh-CN', {
+              timeZone: 'Asia/Shanghai',
+              year: 'numeric',
+              month: '2-digit',
+              day: '2-digit',
+              hour: '2-digit',
+              minute: '2-digit',
+              hour12: false
+            }).format(new Date(ms));
+          } catch (error) {
+            return new Date(ms).toLocaleString();
+          }
+        }
+
+        function matches(item, keyword) {
+          if (!keyword) return true;
+          var haystack = (item.title + ' ' + item.id).toLowerCase();
+          return haystack.indexOf(keyword.toLowerCase()) !== -1;
+        }
+
+        function buildRow(item, archived) {
+          var tr = document.createElement('tr');
+
+          var titleCell = document.createElement('td');
+          var wrap = document.createElement('div');
+          wrap.className = 'title-cell';
+          var strong = document.createElement('strong');
+          strong.textContent = item.title;
+          var sub = document.createElement('span');
+          sub.textContent = archived ? '已归档' : '使用中';
+          wrap.appendChild(strong);
+          wrap.appendChild(sub);
+          titleCell.appendChild(wrap);
+
+          var idCell = document.createElement('td');
+          idCell.className = 'id';
+          idCell.textContent = item.id;
+
+          var timeCell = document.createElement('td');
+          timeCell.className = 'time';
+          timeCell.textContent = formatTime(item.updatedAt);
+
+          var actionCell = document.createElement('td');
+          actionCell.className = 'actions';
+
+          var copy = document.createElement('button');
+          copy.type = 'button';
+          copy.className = 'link';
+          copy.textContent = '复制 ID';
+          copy.setAttribute('aria-label', '复制会话 ID ' + item.id);
+          copy.addEventListener('click', function () {
+            copyId(item.id);
+          });
+          actionCell.appendChild(copy);
+
+          var toggle = document.createElement('button');
+          toggle.type = 'button';
+          toggle.textContent = archived ? '恢复' : '归档';
+          toggle.setAttribute('aria-label', (archived ? '恢复任务 ' : '归档任务 ') + item.title);
+          toggle.addEventListener('click', function () {
+            setArchived(item, archived, toggle);
+          });
+          actionCell.appendChild(toggle);
+
+          tr.appendChild(titleCell);
+          tr.appendChild(idCell);
+          tr.appendChild(timeCell);
+          tr.appendChild(actionCell);
+          return tr;
+        }
+
+        function render() {
+          var keyword = el.search.value.trim();
+          var archivedShown = state.archived.filter(function (item) { return matches(item, keyword); });
+          var liveShown = state.live.filter(function (item) { return matches(item, keyword); });
+
+          el.archivedBody.replaceChildren();
+          el.liveBody.replaceChildren();
+
+          archivedShown.forEach(function (item) {
+            el.archivedBody.appendChild(buildRow(item, true));
+          });
+          liveShown.forEach(function (item) {
+            el.liveBody.appendChild(buildRow(item, false));
+          });
+
+          el.archivedEmpty.hidden = archivedShown.length > 0;
+          el.liveEmpty.hidden = liveShown.length > 0;
+
+          var total = state.archived.length + state.live.length;
+          el.summary.textContent = state.fetchedAt
+            ? '共 ' + total + ' 个云端任务（归档 ' + state.archived.length + ' · 使用中 ' + state.live.length + '）· 更新于 ' + formatTime(state.fetchedAt)
+            : '';
+        }
+
+        function applySnapshot(snapshot) {
+          state.archived = Array.isArray(snapshot.archived) ? snapshot.archived : [];
+          state.live = Array.isArray(snapshot.live) ? snapshot.live : [];
+          state.fetchedAt = Number(snapshot.fetchedAt) || Date.now();
+          render();
+        }
+
+        function load() {
+          if (busy) return;
+          busy = true;
+          el.refresh.disabled = true;
+          setStatus('正在读取云端任务…');
+          fetch('/api/sessions', { headers: { Accept: 'application/json' } })
+            .then(function (response) {
+              return response.json().then(function (body) {
+                if (!response.ok) throw new Error(body && body.message ? body.message : '读取失败');
+                return body;
+              });
+            })
+            .then(function (snapshot) {
+              applySnapshot(snapshot);
+              setStatus('已更新。');
+            })
+            .catch(function (error) {
+              setStatus(error && error.message ? error.message : '读取失败', 'error');
+            })
+            .then(function () {
+              busy = false;
+              el.refresh.disabled = false;
+            });
+        }
+
+        function setArchived(item, archived, button) {
+          if (busy) return;
+          busy = true;
+          el.refresh.disabled = true;
+          button.disabled = true;
+          setStatus(archived ? '正在恢复「' + item.title + '」…' : '正在归档「' + item.title + '」…');
+          fetch('/api/sessions/archive', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+            body: JSON.stringify({ sessionId: item.id, archived: !archived })
+          })
+            .then(function (response) {
+              return response.json().then(function (body) {
+                if (!response.ok) throw new Error(body && body.message ? body.message : '操作失败');
+                return body;
+              });
+            })
+            .then(function (snapshot) {
+              applySnapshot(snapshot);
+              setStatus(archived ? '已恢复「' + item.title + '」，它现在会出现在桌面端侧边栏。' : '已归档「' + item.title + '」。', 'success');
+            })
+            .catch(function (error) {
+              setStatus(error && error.message ? error.message : '操作失败', 'error');
+              button.disabled = false;
+            })
+            .then(function () {
+              busy = false;
+              el.refresh.disabled = false;
+            });
+        }
+
+        function copyId(id) {
+          var done = function () {
+            setStatus('已复制会话 ID ' + id, 'success');
+          };
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(id).then(done).catch(function () {
+              setStatus('复制失败，请手动选中 ID ' + id, 'error');
+            });
+            return;
+          }
+          setStatus('请手动复制会话 ID ' + id);
+        }
+
+        el.refresh.addEventListener('click', load);
+        el.search.addEventListener('input', render);
+
+        try {
+          var saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+          if (saved && typeof saved.search === 'string') el.search.value = saved.search;
+        } catch (error) {
+          /* 视图状态读取失败不影响主流程 */
+        }
+
+        document.addEventListener('visibilitychange', function () {
+          if (document.visibilityState !== 'hidden') return;
+          try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify({ search: el.search.value }));
+          } catch (error) {
+            /* 存储不可用时忽略 */
+          }
+        });
+
+        render();
+        load();
+      })();
+    </script>
+  </body>
+</html>

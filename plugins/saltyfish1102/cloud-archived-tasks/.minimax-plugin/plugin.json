@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "name": "cloud-archived-tasks",
+  "displayName": "云端归档任务",
+  "version": "1.0.0",
+  "description": "查看 MiniMax Code 云端已归档的任务，并支持一键恢复到桌面端侧边栏。",
+  "author": "saltyfish1102",
+  "icon": "icon.png",
+  "category": "Other",
+  "exampleQueries": [
+    "打开云端归档任务列表",
+    "把已归档的任务恢复到侧边栏"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
