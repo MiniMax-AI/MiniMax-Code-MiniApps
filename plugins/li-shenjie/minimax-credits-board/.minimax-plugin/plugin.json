@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "name": "minimax-credits-board",
+  "displayName": "积分到期看板",
+  "version": "1.0.0",
+  "description": "Shows your MiniMax Code credit balance, the expiry date of every credit grant, and today's check-in status on one board.",
+  "author": "Li-shenjie",
+  "icon": "icon.png",
+  "category": "Business",
+  "exampleQueries": [
+    "Open my MiniMax credits board",
+    "How many MiniMax credits do I have left and when do they expire?"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
