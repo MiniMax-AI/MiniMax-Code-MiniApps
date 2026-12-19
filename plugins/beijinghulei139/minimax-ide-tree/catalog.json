@@ -1,12 +1,12 @@
 {
   "en": {
     "title": "MiniMax-ide-tree",
-    "description": "A lightweight code workbench for MiniMax Code: project tree, syntax-highlighted viewer, global search, symbol outline and import jump, image and sandboxed HTML preview, read-only Git diffs, AI explain/review and one-click Chinese comments, Markdown export to PDF/Word, and ▶️ one-click project run; file writes, script execution, and opening arbitrary directories are off by default and can be enabled per feature in Access settings.",
+    "description": "A lightweight code workbench for MiniMax Code: project tree, syntax-highlighted viewer, global search, symbol outline and import jump, image and sandboxed HTML preview, read-only Git diffs, AI explain/review and one-click Chinese comments, Markdown export to PDF/Word, and ▶️ one-click project run; file writes, script execution, and opening arbitrary directories are off by default and can be enabled per feature in Access settings. Includes the ide-tree-guide Skill for Agent guidance.",
     "credit": "[beijinghulei139](https://github.com/beijinghulei139)"
   },
   "zh-CN": {
     "title": "MiniMax-ide-tree",
-    "description": "面向 MiniMax Code 的轻量代码工作台：项目目录树、语法高亮查看、全局搜索、符号大纲与 import 跳转、图片与沙箱 HTML 预览、只读 Git diff、AI 解释/审查与一键加中文注释、Markdown 导出 PDF/Word，以及项目名称右侧 ▶️ 一键运行项目；文件写入、本地脚本运行与打开任意目录默认关闭，可在权限设置中逐项开启。",
+    "description": "面向 MiniMax Code 的轻量代码工作台：项目目录树、语法高亮查看、全局搜索、符号大纲与 import 跳转、图片与沙箱 HTML 预览、只读 Git diff、AI 解释/审查与一键加中文注释、Markdown 导出 PDF/Word，以及项目名称右侧 ▶️ 一键运行项目；文件写入、本地脚本运行与打开任意目录默认关闭，可在权限设置中逐项开启。内置 ide-tree-guide Skill 提供 Agent 使用指导。",
     "credit": "[beijinghulei139](https://github.com/beijinghulei139)",
     "readme": "README.zh-CN.md"
   }
