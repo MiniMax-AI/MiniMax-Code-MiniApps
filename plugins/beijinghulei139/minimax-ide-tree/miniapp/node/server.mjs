@@ -1230,15 +1230,33 @@ async function runShellFile(root, rel) {
     if (typeof timer.unref === 'function') timer.unref();
   };
 
-  let launched = false;
+  /* 修改备注：2026-12-19，Mavis，提取终端启动与清理逻辑，供项目一键运行复用 */
+  const launched = await openTerminalWrapper(wrapper);
+  if (!launched) {
+    await unlink(wrapper).catch(() => undefined);
+    return { status: 500, body: { error: 'no_terminal' } };
+  }
+  scheduleCleanup();
+  return { status: 200, body: { started: true, path: parts.join('/') } };
+}
+
+/* 修改备注：2026-12-19，Mavis，在系统终端窗口中运行临时包装脚本，供 Shell 脚本与一键运行项目共用 */
+/**
+ * 把已经写好的临时包装脚本在系统终端窗口中打开。
+ * macOS 使用系统 Terminal；Linux 依次尝试常见终端模拟器。
+ * @param {string} wrapper 包装脚本绝对路径
+ * @returns {Promise<boolean>} 是否成功启动终端
+ */
+async function openTerminalWrapper(wrapper) {
   if (process.platform === 'darwin') {
     try {
       await execFileAsync('/usr/bin/open', ['-a', 'Terminal', wrapper], { timeout: 10000 });
-      launched = true;
+      return true;
     } catch {
-      launched = false;
+      return false;
     }
-  } else if (process.env.DISPLAY || process.env.WAYLAND_DISPLAY) {
+  }
+  if (process.env.DISPLAY || process.env.WAYLAND_DISPLAY) {
     const candidates = [
       ['gnome-terminal', ['--', '/bin/sh', wrapper]],
       ['konsole', ['-e', '/bin/sh', wrapper]],
@@ -1249,18 +1267,316 @@ async function runShellFile(root, rel) {
       ['xterm', ['-e', '/bin/sh', wrapper]],
     ];
     for (const [bin, args] of candidates) {
-      if (await launchDetached(bin, args)) {
-        launched = true;
-        break;
+      if (await launchDetached(bin, args)) return true;
+    }
+  }
+  return false;
+}
+
+/* 修改备注：2026-12-19，Mavis，临时包装脚本五分钟后自动清理 */
+/**
+ * 安排临时包装脚本的延迟清理。
+ * @param {string} wrapper 包装脚本绝对路径
+ */
+function scheduleWrapperCleanup(wrapper) {
+  const timer = setTimeout(() => {
+    void unlink(wrapper).catch(() => undefined);
+  }, 5 * 60 * 1000);
+  if (typeof timer.unref === 'function') timer.unref();
+}
+
+/* 修改备注：2026-12-19，Mavis，
+   新增项目类型自动识别与一键运行（▶️）：按项目根目录的清单文件识别启动命令，命令仅由服务端白名单模板生成 */
+const MAX_RUN_MANIFEST_BYTES = 512 * 1024;
+
+/**
+ * 读取项目根目录中的小体积清单文件；不存在、不是文件或超出上限时返回 null。
+ * @param {string} root 项目根目录（realpath）
+ * @param {string} name 相对根目录的文件名
+ * @returns {Promise<string | null>} 文件文本或 null
+ */
+async function readRunManifest(root, name) {
+  const abs = join(root, name);
+  let info;
+  try {
+    info = await stat(abs);
+  } catch {
+    return null;
+  }
+  if (!info.isFile() || info.size > MAX_RUN_MANIFEST_BYTES) return null;
+  try {
+    return await readFile(abs, 'utf8');
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 判断项目根目录下的相对路径是否为普通文件；存在时返回 stat 信息。
+ * @param {string} root 项目根目录（realpath）
+ * @param {string} rel 相对路径
+ * @returns {Promise<import('node:fs').Stats | null>} stat 信息或 null
+ */
+async function entryFileInfo(root, rel) {
+  const abs = join(root, rel);
+  if (!isInside(root, abs)) return null;
+  try {
+    const info = await stat(abs);
+    return info.isFile() ? info : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 根据 lockfile 或 package.json 的 packageManager 字段判断 Node 包管理器。
+ * @param {string} root 项目根目录（realpath）
+ * @param {object | null} pkg package.json 解析结果
+ * @returns {Promise<'npm' | 'pnpm' | 'yarn' | 'bun'>} 包管理器
+ */
+async function detectNodePackageManager(root, pkg) {
+  const markers = [
+    ['pnpm-lock.yaml', 'pnpm'],
+    ['yarn.lock', 'yarn'],
+    ['bun.lockb', 'bun'],
+    ['bun.lock', 'bun'],
+    ['package-lock.json', 'npm'],
+    ['npm-shrinkwrap.json', 'npm'],
+  ];
+  for (const [file, manager] of markers) {
+    if (await entryFileInfo(root, file)) return manager;
+  }
+  const declared = pkg && typeof pkg.packageManager === 'string' ? pkg.packageManager.trim().toLowerCase() : '';
+  if (declared.startsWith('pnpm@')) return 'pnpm';
+  if (declared.startsWith('yarn@')) return 'yarn';
+  if (declared.startsWith('bun@')) return 'bun';
+  if (declared.startsWith('npm@')) return 'npm';
+  return 'npm';
+}
+
+/**
+ * 优先使用项目内的 Maven / Gradle wrapper，不存在时回退到全局命令。
+ * @param {string} root 项目根目录（realpath）
+ * @param {boolean} isWin 是否为 Windows 平台
+ * @param {string} base wrapper 基础名（mvnw / gradlew）
+ * @param {string} fallback 全局命令（mvn / gradle）
+ * @returns {Promise<string[]>} 命令前缀参数
+ */
+async function resolveJavaWrapper(root, isWin, base, fallback) {
+  if (isWin) {
+    if (await entryFileInfo(root, `${base}.cmd`)) return [`${base}.cmd`];
+    if (await entryFileInfo(root, `${base}.bat`)) return [`${base}.bat`];
+    return [fallback];
+  }
+  const info = await entryFileInfo(root, base);
+  if (info) {
+    if ((info.mode & 0o111) !== 0) return [`./${base}`];
+    return ['sh', `./${base}`];
+  }
+  return [fallback];
+}
+
+/**
+ * 选择运行 Python 入口的解释器：优先项目内虚拟环境，其次系统 Python。
+ * @param {string} root 项目根目录（realpath）
+ * @param {boolean} isWin 是否为 Windows 平台
+ * @returns {Promise<string>} 解释器相对路径或命令名
+ */
+async function detectPythonInterpreter(root, isWin) {
+  const candidates = isWin
+    ? ['.venv\\Scripts\\python.exe', 'venv\\Scripts\\python.exe', 'env\\Scripts\\python.exe']
+    : ['.venv/bin/python', 'venv/bin/python', 'env/bin/python'];
+  for (const rel of candidates) {
+    if (await entryFileInfo(root, rel)) return rel;
+  }
+  return isWin ? 'python' : 'python3';
+}
+
+/**
+ * 自动识别项目类型与启动命令（只读，不执行）。
+ * 顺序：Node/Web（package.json）→ Python 入口 → Java（Maven/Gradle）→ Go/Rust/.NET
+ * → 根目录通用启动脚本（start.sh / run.sh / start.bat / run.bat）。
+ * @param {string} root 项目根目录（realpath）
+ * @returns {Promise<{ kind: string, label: string, command: string, argv?: string[], script?: string, shell?: string } | null>} 识别结果
+ */
+async function detectProjectRun(root) {
+  const isWin = process.platform === 'win32';
+
+  // 1. Node / Web 项目：读取 package.json 的 scripts，按常见启动脚本优先级选择
+  const pkgText = await readRunManifest(root, 'package.json');
+  if (pkgText) {
+    let pkg = null;
+    try {
+      pkg = JSON.parse(pkgText);
+    } catch {
+      pkg = null;
+    }
+    const scripts = pkg && typeof pkg === 'object' && pkg.scripts && typeof pkg.scripts === 'object' ? pkg.scripts : null;
+    if (scripts) {
+      const scriptName = ['dev', 'start', 'serve', 'develop', 'preview'].find(
+        (name) => typeof scripts[name] === 'string' && scripts[name].trim() !== '',
+      );
+      if (scriptName) {
+        const manager = await detectNodePackageManager(root, pkg);
+        const argv = [manager, 'run', scriptName];
+        return { kind: 'node', label: 'Node / Web 项目', command: argv.join(' '), argv };
       }
     }
   }
+
+  // 2. Python 项目：识别常见入口文件，优先使用项目虚拟环境的 Python
+  for (const entry of ['manage.py', 'main.py', 'app.py', 'run.py']) {
+    if (!(await entryFileInfo(root, entry))) continue;
+    const python = await detectPythonInterpreter(root, isWin);
+    const argv = entry === 'manage.py' ? [python, entry, 'runserver'] : [python, entry];
+    return { kind: 'python', label: 'Python 项目', command: argv.join(' '), argv };
+  }
+
+  // 3. Java 项目：Maven（Spring Boot / exec-maven-plugin）与 Gradle（Spring Boot / application 插件）
+  const pomText = await readRunManifest(root, 'pom.xml');
+  if (pomText) {
+    const usesSpringBoot = /spring-boot-maven-plugin|spring-boot-starter-parent/.test(pomText);
+    const usesExec = /exec-maven-plugin/.test(pomText) && /<mainClass>/.test(pomText);
+    if (usesSpringBoot || usesExec) {
+      const base = await resolveJavaWrapper(root, isWin, 'mvnw', 'mvn');
+      const goal = usesSpringBoot ? 'spring-boot:run' : 'exec:java';
+      const argv = [...base, goal];
+      return { kind: 'java', label: 'Java 项目（Maven）', command: argv.join(' '), argv };
+    }
+  }
+  for (const file of ['build.gradle', 'build.gradle.kts']) {
+    const text = await readRunManifest(root, file);
+    if (!text) continue;
+    let goal = null;
+    if (/org\.springframework\.boot/.test(text)) goal = 'bootRun';
+    else if (/id\s*\(?\s*['"]application['"]/.test(text) || /apply\s+plugin\s*:\s*['"]application['"]/.test(text)) goal = 'run';
+    if (!goal) continue;
+    const base = await resolveJavaWrapper(root, isWin, 'gradlew', 'gradle');
+    const argv = [...base, goal];
+    return { kind: 'java', label: 'Java 项目（Gradle）', command: argv.join(' '), argv };
+  }
+
+  // 4. Go / Rust / .NET
+  if (await entryFileInfo(root, 'go.mod')) {
+    return { kind: 'go', label: 'Go 项目', command: 'go run .', argv: ['go', 'run', '.'] };
+  }
+  if (await entryFileInfo(root, 'Cargo.toml')) {
+    return { kind: 'rust', label: 'Rust 项目', command: 'cargo run', argv: ['cargo', 'run'] };
+  }
+  let entries = [];
+  try {
+    entries = await readdir(root, { withFileTypes: true });
+  } catch {
+    entries = [];
+  }
+  if (entries.some((entry) => entry.isFile() && /\.csproj$/i.test(entry.name))) {
+    return { kind: 'dotnet', label: '.NET 项目', command: 'dotnet run', argv: ['dotnet', 'run'] };
+  }
+
+  // 5. 通用兜底：项目根目录已有启动脚本
+  const scripts = isWin ? ['start.bat', 'run.bat'] : ['start.sh', 'run.sh'];
+  for (const name of scripts) {
+    if (!(await entryFileInfo(root, name))) continue;
+    return {
+      kind: 'script',
+      label: '项目启动脚本',
+      command: name,
+      script: name,
+      shell: isWin ? 'bat' : 'sh',
+    };
+  }
+  return null;
+}
+
+/**
+ * 在系统终端窗口中以项目根目录为工作目录运行检测到的启动命令。
+ * macOS/Linux 写入临时 .command 包装脚本；Windows 启动新 cmd 窗口。
+ * @param {string} root 项目根目录（realpath）
+ * @param {{ argv: string[], command: string }} detected 识别结果
+ * @returns {Promise<{ status: number, body: object }>} 响应状态与响应体
+ */
+async function launchProjectCommand(root, detected) {
+  const argv = Array.isArray(detected.argv) ? detected.argv : [];
+  if (argv.length === 0) return { status: 400, body: { error: 'not_runnable' } };
+  if (process.platform === 'win32') {
+    /* 修改备注：2026-12-19，Mavis，Windows 下用新 cmd 窗口运行；拒绝含 cmd 元字符的路径/参数，避免命令注入 */
+    if (/["%!^&|<>?\r\n\0]/.test(root)) return { status: 400, body: { error: 'unsupported_path' } };
+    for (const arg of argv) {
+      if (/["%!^&|<>?\r\n\0]/.test(arg)) return { status: 400, body: { error: 'unsupported_path' } };
+    }
+    const comspec = process.env.ComSpec || 'cmd.exe';
+    let child;
+    try {
+      child = spawn(comspec, ['/d', '/s', '/k', argv.join(' ')], {
+        cwd: root,
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: false,
+        windowsVerbatimArguments: true,
+      });
+    } catch {
+      return { status: 500, body: { error: 'spawn_failed' } };
+    }
+    const spawned = await new Promise((resolveSpawn) => {
+      child.once('spawn', () => resolveSpawn(true));
+      child.once('error', () => resolveSpawn(false));
+    });
+    if (!spawned) return { status: 500, body: { error: 'spawn_failed' } };
+    child.on('error', () => undefined);
+    child.unref();
+    return { status: 200, body: { started: true, command: detected.command } };
+  }
+
+  /* 修改备注：2026-12-19，Mavis，包装脚本改为单层登录交互 shell 执行命令并自行保留交互终端，避免命令退出后嵌套 zsh 因进程组切换被挂起 */
+  // POSIX：包装脚本用用户默认登录交互 shell 执行命令（加载 nvm/conda 等 PATH 配置），结束后在同一前台进程组内保留交互终端
+  const commandLine = argv.map(shQuote).join(' ');
+  const wrapper = join(
+    tmpdir(),
+    `minimax-ide-tree-project-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.command`,
+  );
+  /* 修改备注：2026-12-19，Mavis，zsh 中 status 为只读特殊变量，改用 project_exit_code 保存退出码 */
+  const innerCommand = `${commandLine}; project_exit_code=$?; printf '\\n[Process exited with code %s]\\n' "$project_exit_code"; exec "$project_shell" -i`;
+  const wrapperScript = [
+    '#!/bin/sh',
+    `cd ${shQuote(root)} || exit 1`,
+    'project_shell="${SHELL:-/bin/zsh}"',
+    'if [ ! -x "$project_shell" ]; then project_shell=/bin/zsh; fi',
+    'export project_shell',
+    `exec "$project_shell" -ilc ${shQuote(innerCommand)}`,
+    '',
+  ].join('\n');
+  try {
+    await writeFile(wrapper, wrapperScript, { mode: 0o700, encoding: 'utf8' });
+  } catch {
+    return { status: 500, body: { error: 'spawn_failed' } };
+  }
+  const launched = await openTerminalWrapper(wrapper);
   if (!launched) {
     await unlink(wrapper).catch(() => undefined);
     return { status: 500, body: { error: 'no_terminal' } };
   }
-  scheduleCleanup();
-  return { status: 200, body: { started: true, path: parts.join('/') } };
+  scheduleWrapperCleanup(wrapper);
+  return { status: 200, body: { started: true, command: detected.command } };
+}
+
+/**
+ * 执行识别到的项目启动方式：根目录启动脚本复用现有 BAT/Shell 启动逻辑，其余命令走通用终端启动。
+ * @param {string} root 项目根目录（realpath）
+ * @param {object} detected detectProjectRun 的返回结果
+ * @returns {Promise<{ status: number, body: object }>} 响应状态与响应体
+ */
+async function runDetectedProject(root, detected) {
+  if (detected.script) {
+    const result =
+      detected.shell === 'bat'
+        ? await runBatFile(root, detected.script)
+        : await runShellFile(root, detected.script);
+    if (result.status === 200 && result.body && result.body.started) {
+      return { status: 200, body: { ...result.body, started: true, command: detected.command } };
+    }
+    return result;
+  }
+  return launchProjectCommand(root, detected);
 }
 
 /**
@@ -2575,6 +2891,50 @@ export async function start(context) {
         return;
       }
       const result = await saveExportFile(body);
+      sendJson(response, result.status, result.body);
+      return;
+    }
+
+    /* 修改备注：2026-12-19，Mavis，新增项目类型识别接口（只读，不执行任何命令） */
+    if (method === 'GET' && pathname === '/api/run-project') {
+      const root = await ensureRoot();
+      if (!root) {
+        sendJson(response, 200, { runnable: false, reason: 'no_root', platform: process.platform });
+        return;
+      }
+      const detected = await detectProjectRun(root);
+      if (!detected) {
+        sendJson(response, 200, { runnable: false, reason: 'unrecognized', platform: process.platform });
+        return;
+      }
+      sendJson(response, 200, {
+        runnable: true,
+        kind: detected.kind,
+        label: detected.label,
+        command: detected.command,
+        supported: true,
+        platform: process.platform,
+      });
+      return;
+    }
+
+    /* 修改备注：2026-12-19，Mavis，新增一键运行项目接口：复用「允许运行本地脚本」开关并在系统终端启动 */
+    if (method === 'POST' && pathname === '/api/run-project') {
+      if (!preferences.allowScriptExecution) {
+        sendJson(response, 403, { error: 'script_execution_disabled' });
+        return;
+      }
+      const root = await ensureRoot();
+      if (!root) {
+        sendJson(response, 409, { error: 'no_root' });
+        return;
+      }
+      const detected = await detectProjectRun(root);
+      if (!detected) {
+        sendJson(response, 400, { error: 'not_runnable' });
+        return;
+      }
+      const result = await runDetectedProject(root, detected);
       sendJson(response, result.status, result.body);
       return;
     }

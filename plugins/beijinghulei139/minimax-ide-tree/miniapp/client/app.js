@@ -124,6 +124,9 @@
   const els = {
     /* 修改备注：2026-12-18 15:30，Mavis，新增头部标题元素引用，用于显示当前项目目录名称 */
     appTitle: document.getElementById('app-title'),
+    /* 修改备注：2026-12-19，Mavis，新增项目名称右侧 ▶️ 一键运行按钮与状态提示元素引用 */
+    btnRunProject: document.getElementById('btn-run-project'),
+    runProjectStatus: document.getElementById('run-project-status'),
     rootPath: document.getElementById('root-path'),
     btnPreviewHtml: document.getElementById('btn-preview-html'),
     btnRefresh: document.getElementById('btn-refresh'),
@@ -179,6 +182,9 @@
     root: null,
     rootNote: null,
     preferences: { allowFileWrites: false, allowScriptExecution: false, allowCustomRoot: false },
+    /* 修改备注：2026-12-19，Mavis，项目一键运行状态：服务端识别结果、加载/启动中标记与状态提示定时器 */
+    /* 修改备注：2026-12-20，Mavis，新增 reason 保存未就绪原因（no_root / unrecognized / lookup_failed），用于禁用态悬浮提示 */
+    runProject: { info: null, runnable: false, loading: false, busy: false, reason: null, seq: 0, statusTimer: null },
     folder: { seq: 0, path: null, parent: null, dirs: [], truncated: false },
     expanded: new Set(),
     selectedFile: null,
@@ -1089,6 +1095,8 @@
     }
     syncPreferencesUi();
     renderViewer();
+    /* 修改备注：2026-12-19，Mavis，权限开关变化后同步刷新 ▶️ 一键运行按钮的可用状态 */
+    renderProjectRunButton();
   }
 
   // ---------- 目录选择器 ----------
@@ -1298,6 +1306,232 @@
     return norm(a) === norm(b);
   }
 
+  /* 修改备注：2026-12-19，Mavis，
+     新增项目一键运行（▶️）：识别当前项目启动方式、在标题栏显示按钮与状态，点击后在系统终端窗口启动 */
+  /**
+   * 把一键运行项目的错误翻译成用户可读文本。
+   * @param {object} error 错误对象
+   * @returns {string} 提示文本
+   */
+  function describeProjectRunError(error) {
+    const code = error && error.code;
+    switch (code) {
+      case 'script_execution_disabled':
+        return '已禁用脚本执行：请在顶部「权限设置」中开启「允许运行本地脚本」。';
+      case 'no_root':
+        return '尚未选择项目目录。';
+      case 'not_runnable':
+        return '未识别到可运行的项目类型。';
+      case 'no_terminal':
+        return '未找到可用的终端程序，请在图形桌面环境中重试。';
+      case 'unsupported_platform':
+        return '当前系统不支持以这种方式运行项目。';
+      case 'spawn_failed':
+        return '无法启动终端窗口。';
+      case 'unsupported_path':
+        return '项目路径或启动命令包含不支持的字符，无法启动。';
+      case 'network':
+        return '无法连接到本地服务，请重试。';
+      case 'forbidden_origin':
+        return '请求来源校验未通过，无法运行。';
+      default:
+        return '启动项目失败，请稍后重试。';
+    }
+  }
+
+  /**
+   * 清除标题栏中的项目运行状态提示与定时器。
+   */
+  function clearRunProjectStatus() {
+    const run = state.runProject;
+    if (run.statusTimer) {
+      clearTimeout(run.statusTimer);
+      run.statusTimer = null;
+    }
+    const el = els.runProjectStatus;
+    if (!el) return;
+    el.hidden = true;
+    el.textContent = '';
+    el.title = '';
+    el.className = 'run-project-status';
+  }
+
+  /**
+   * 在标题栏显示项目运行状态提示。
+   * @param {string} message 提示文本
+   * @param {'success' | 'error' | null} tone 提示类型
+   */
+  function setRunProjectStatus(message, tone) {
+    const el = els.runProjectStatus;
+    const run = state.runProject;
+    if (run.statusTimer) {
+      clearTimeout(run.statusTimer);
+      run.statusTimer = null;
+    }
+    if (!el) return;
+    if (!message) {
+      el.hidden = true;
+      el.textContent = '';
+      el.title = '';
+      el.className = 'run-project-status';
+      return;
+    }
+    el.hidden = false;
+    el.textContent = message;
+    el.title = message;
+    el.className = `run-project-status${tone === 'success' ? ' is-success' : tone === 'error' ? ' is-error' : ''}`;
+    if (tone === 'success') {
+      run.statusTimer = setTimeout(() => {
+        run.statusTimer = null;
+        if (!els.runProjectStatus) return;
+        els.runProjectStatus.hidden = true;
+        els.runProjectStatus.textContent = '';
+        els.runProjectStatus.title = '';
+        els.runProjectStatus.className = 'run-project-status';
+      }, 5000);
+    }
+  }
+
+  /**
+   * 构造 ▶️ 一键运行按钮的悬浮提示：禁用时说明不可点击的原因与启用条件，可用时显示将执行的命令。
+   * @returns {string} 提示文本
+   */
+  /* 修改备注：2026-12-20，Mavis，补充禁用态 tooltip 文案：逐项说明不可点击原因与需要满足的条件 */
+  function buildRunProjectTooltip() {
+    const run = state.runProject;
+    if (!state.root) return '';
+    if (run.busy) {
+      return run.info
+        ? `正在启动项目：${run.info.command}…启动完成后可再次点击运行。`
+        : '正在启动项目…请稍候。';
+    }
+    if (run.loading) {
+      return '正在识别项目类型…识别完成后将显示启动命令，并在开启「允许运行本地脚本」后可点击运行。';
+    }
+    const info = run.info;
+    if (run.runnable && info && info.runnable) {
+      if (info.supported === false) {
+        return `当前不可点击：已识别为${info.label || '可运行项目'}（${info.command}），但当前系统暂不支持以这种方式启动。`;
+      }
+      if (!state.preferences.allowScriptExecution) {
+        return `当前不可点击：已识别为${info.label || '可运行项目'}（${info.command}），但「允许运行本地脚本」未开启。请点击右上角「权限设置」开启该开关，开启后即可点击 ▶️ 在系统终端中运行。`;
+      }
+      return `${info.label || '项目'}：${info.command}（点击在系统终端窗口启动）`;
+    }
+    if (run.reason === 'lookup_failed') {
+      return '当前不可点击：无法获取项目的可运行状态（本地服务未响应）。请点击右上角「刷新」或确认插件服务正常后重试，恢复后即可点击运行。';
+    }
+    if (run.reason === 'no_root') {
+      return '当前不可点击：没有可用的项目目录。请先打开或选择项目目录（📁），或点击右上角「刷新」重新读取当前会话项目目录。';
+    }
+    return '当前不可点击：未在当前项目根目录识别到可运行的启动入口。请在根目录提供 package.json（含 dev/start/serve/develop/preview 脚本）、manage.py/main.py/app.py/run.py、pom.xml 或 build.gradle、go.mod、Cargo.toml、*.csproj，或 start.sh/run.sh（Windows 为 start.bat/run.bat）；识别到后并开启「允许运行本地脚本」，即可点击 ▶️ 运行。';
+  }
+
+  /**
+   * 根据识别结果与权限开关刷新 ▶️ 一键运行按钮的可见性、禁用态与悬停提示。
+   */
+  function renderProjectRunButton() {
+    const btn = els.btnRunProject;
+    if (!btn) return;
+    const run = state.runProject;
+    if (!state.root) {
+      btn.hidden = true;
+      btn.disabled = true;
+      delete btn.dataset.tooltip;
+      return;
+    }
+    btn.hidden = false;
+    const info = run.info;
+    const canRun = !run.busy
+      && !run.loading
+      && run.runnable
+      && !!info
+      && !!info.runnable
+      && info.supported !== false
+      && state.preferences.allowScriptExecution;
+    btn.disabled = !canRun;
+    const tooltip = buildRunProjectTooltip();
+    if (tooltip) {
+      btn.dataset.tooltip = tooltip;
+    } else {
+      delete btn.dataset.tooltip;
+    }
+  }
+
+  /**
+   * 从服务端读取当前项目的启动方式识别结果并刷新 ▶️ 按钮；切换项目时以序号丢弃过期响应。
+   */
+  async function loadProjectRunInfo() {
+    const run = state.runProject;
+    const seq = run.seq + 1;
+    run.seq = seq;
+    run.loading = false;
+    run.runnable = false;
+    run.info = null;
+    run.reason = null;
+    if (!state.root) {
+      renderProjectRunButton();
+      return;
+    }
+    run.loading = true;
+    renderProjectRunButton();
+    try {
+      const info = await api('/api/run-project');
+      if (seq !== run.seq) return;
+      if (info && info.runnable) {
+        run.info = info;
+        run.runnable = true;
+        run.reason = null;
+      } else {
+        run.info = null;
+        run.runnable = false;
+        run.reason = info && typeof info.reason === 'string' ? info.reason : 'unrecognized';
+      }
+    } catch {
+      if (seq !== run.seq) return;
+      run.info = null;
+      run.runnable = false;
+      run.reason = 'lookup_failed';
+    } finally {
+      if (seq === run.seq) {
+        run.loading = false;
+        renderProjectRunButton();
+      }
+    }
+  }
+
+  /**
+   * 点击 ▶️ 按钮：调用本地接口按识别出的方式在系统终端窗口启动项目，并显示成功/失败提示。
+   */
+  async function handleRunProjectClick() {
+    const btn = els.btnRunProject;
+    const run = state.runProject;
+    if (!btn || btn.disabled || run.busy) return;
+    const info = run.info;
+    if (!state.root || !info || !info.runnable) return;
+    if (!state.preferences.allowScriptExecution) {
+      setRunProjectStatus('已禁用脚本执行：请在顶部「权限设置」中开启「允许运行本地脚本」。', 'error');
+      return;
+    }
+    run.busy = true;
+    renderProjectRunButton();
+    setRunProjectStatus(`正在启动：${info.command}`, null);
+    try {
+      const result = await api('/api/run-project', { method: 'POST' });
+      if (!result || !result.started) {
+        const error = new Error('run_failed');
+        error.code = (result && result.error) || 'run_failed';
+        throw error;
+      }
+      setRunProjectStatus(`已启动：${result.command || info.command}`, 'success');
+    } catch (error) {
+      setRunProjectStatus(describeProjectRunError(error), 'error');
+    } finally {
+      run.busy = false;
+      renderProjectRunButton();
+    }
+  }
+
   /* 修改备注：2026-12-19 14:38，Mavis，
      补充非聊天标签页打开时的项目目录回退：session.get() 在轻应用页/独立窗口返回空时，改用最近更新的带项目会话 */
   /**
@@ -1426,6 +1660,9 @@
     els.rootPath.title = state.root || '';
     /* 修改备注：2026-12-18 15:30，Mavis，根目录变化时同步把头部标题更新为当前项目目录名称 */
     renderProjectTitle(state.root);
+    /* 修改备注：2026-12-19，Mavis，切换项目或刷新后清除旧提示并重新识别项目启动方式，更新 ▶️ 按钮 */
+    clearRunProjectStatus();
+    void loadProjectRunInfo();
     els.btnRefresh.disabled = !state.root;
 
     renderSidebarTabs();
@@ -5944,6 +6181,12 @@
         void openFolderPicker();
       });
     }
+    /* 修改备注：2026-12-19，Mavis，绑定项目名称右侧 ▶️ 一键运行按钮点击事件 */
+    if (els.btnRunProject) {
+      els.btnRunProject.addEventListener('click', () => {
+        void handleRunProjectClick();
+      });
+    }
     if (els.folderClose) {
       els.folderClose.addEventListener('click', () => closeFolderModal());
     }
@@ -6121,6 +6364,8 @@
     state.selection = null;
     /* 修改备注：2026-12-18 15:30，Mavis，无项目根目录时标题回退为应用名 */
     renderProjectTitle(null);
+    /* 修改备注：2026-12-19，Mavis，无项目根目录时隐藏 ▶️ 一键运行按钮 */
+    void loadProjectRunInfo();
     els.btnRefresh.disabled = true;
     els.searchInput.disabled = true;
     renderTree();
