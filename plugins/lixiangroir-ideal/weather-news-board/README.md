@@ -295,6 +295,12 @@ against a fixed allow list on the server; anything else is rejected.
   six backoff steps it drops to one probe every 30 s, and when the service returns the page
   re-fetches the weather, the news and the quotes by itself.
 - **Widths that keep their proportion (1.0.21):** a board 754 px wide with the three cards stored at 900, 600 and 300 px settled at 402, 336 and 300 px — the wide card stayed wider than the narrow one instead of both cards in the row being clamped to the same ceiling, and the two cards in the first row filled the board exactly (402 + 336 + 16 px of gap = 754 px) with the board's scroll width matching its client width, so nothing was cut off on the right. Dragging the weather card's handle to the right edge settled it at 478 px, exactly the upper bound the badge had shown (260–478), sent the neighbour card down to its 260 px minimum and left the scroll width equal to the client width. The default layout was measured the same way: the two columns came out at 226.198 px and 511.802 px, which is the board width minus the 16 px gap, with the fractional widths kept and no overflow. The Console showed 0 errors and 0 warnings.
+- **A first paint that admits it is still loading (1.0.24):** the page was reopened with the 抖音
+  tab still selected, and for the second before the first page of videos arrived the video area
+  read 「暂时没有取到视频，请稍后重试。」 — the column was known, but the page had not marked the
+  video column as still loading, so it drew the wording for a failed source. It now reads
+  「正在取视频…」 while the first page is on its way, and the six cards that came back were the six
+  the feed had actually served. The Console showed 0 errors and 0 warnings.
 - Not verified: the Baidu hot-board fallback and the Sina/Tencent quote fallbacks were exercised
   only against their endpoints directly, because the primary sources kept succeeding and the
   fallback branches never ran in the live app.

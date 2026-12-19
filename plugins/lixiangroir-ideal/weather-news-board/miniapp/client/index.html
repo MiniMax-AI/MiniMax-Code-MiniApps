@@ -2795,6 +2795,8 @@
             var saved = JSON.parse(raw);
             if (saved && typeof saved === 'object') {
               if (TABS.some(function (tab) { return tab.key === saved.tab; })) state.tab = saved.tab;
+              /* 恢复成短视频这一栏时，首屏还没取到数据，要说「正在取视频…」而不是「没取到」。 */
+              if (state.tab === 'douyin') state.videoLoading = true;
               if (typeof saved.autoRefresh === 'boolean') state.autoRefresh = saved.autoRefresh;
               if (typeof saved.interval === 'number') state.interval = saved.interval;
               if (typeof saved.quoteAuto === 'boolean') state.quoteAuto = saved.quoteAuto;
