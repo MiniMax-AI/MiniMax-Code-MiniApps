@@ -53,10 +53,16 @@ async function loadSettings() {
   }
 }
 
-async function saveSettings() {
-  const tmp = settingsPath + '.tmp';
-  await writeFile(tmp, JSON.stringify(settings, null, 2), 'utf8');
-  await rename(tmp, settingsPath);
+let saveQueue = Promise.resolve();
+
+function saveSettings() {
+  const write = saveQueue.then(async () => {
+    const tmp = settingsPath + '.tmp';
+    await writeFile(tmp, JSON.stringify(settings, null, 2), 'utf8');
+    await rename(tmp, settingsPath);
+  });
+  saveQueue = write.catch(() => {});
+  return write;
 }
 
 function publicSettings() {
@@ -542,6 +548,12 @@ async function pumpQueue(context) {
   }
 }
 
+export function resolvePolicy(ev, contacts) {
+  const isGroup = ev.message_type === 'group';
+  const key = isGroup ? 'group:' + String(ev.group_id) : 'friend:' + String(ev.user_id || '');
+  return (contacts && contacts[key]) || '';
+}
+
 function onOneBotEvent(ev, context) {
   if (!ev || typeof ev !== 'object') return;
   auto.lastEventAt = new Date().toISOString();
@@ -553,7 +565,7 @@ function onOneBotEvent(ev, context) {
   if (settings.strategy === 'off') return;
   const isGroup = ev.message_type === 'group';
   const chatKey = isGroup ? 'group:' + String(ev.group_id) : 'private:' + senderId;
-  const policy = settings.contacts[chatKey] || '';
+  const policy = resolvePolicy(ev, settings.contacts);
   if (policy === 'deny') return;
   let mentioned = false;
   const parts = [];
