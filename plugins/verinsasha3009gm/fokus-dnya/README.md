@@ -6,8 +6,9 @@ evening slot), lets you plan tomorrow in the evening, switch the current priorit
 into an inbox, take an inbox item into tomorrow's plan, mark any day, flag a shift day, read the
 system rules, and see the last seven days with the streak. Without a plan for today it falls back
 to the task of the week from `ФОКУС.md`. A second tab repeats flashcards with spaced repetition
-from `fokus-cards.json`. The page is in Russian and edits the same files you write by hand, so
-nothing lives in a second place.
+from `fokus-cards.json`, and a third tab counts calories from `fokus-food.json`.
+The page is in Russian and edits the same files you write by hand, so nothing lives in a second
+place.
 
 ## Install
 
@@ -84,6 +85,39 @@ An empty `due` marks a card as new; a date (`YYYY-MM-DD`) is the day it is due. 
 new cards and reviews of each day and is trimmed to the last 60 days. The package ships no cards
 and no importer: an Anki `.colpkg` file can be converted into this file with a script of your own.
 
+## Calories
+
+The «Калории» tab shows the calories of one day: the total, the entries with their meal, a strip of
+the last seven days ending on the chosen day, and the day picker. A day can be today or any past
+day; a future date is refused.
+
+- «Добавить запись» adds an entry with a name, its calories and an optional meal (завтрак, обед,
+  ужин, перекус). Each entry can be deleted.
+- «Дневная норма» sets a daily target from 1 to 10000 kcal; 0 means no target, and only the total
+  is shown. With a target the tab also shows what is left or how much is over.
+- Entries recorded from a chat photo are marked with «≈»: their calories are an estimate.
+- A local script can write the same file without opening the page; the package itself ships no
+  such script.
+
+`fokus-food.json` holds the entries and is created by the first entry or the first norm change:
+
+```json
+{
+  "version": 1,
+  "norm": 0,
+  "days": {
+    "2026-12-19": {
+      "items": [
+        { "id": "1", "name": "Гречка отварная, 200 г", "kcal": 220, "meal": "обед", "source": "photo" }
+      ]
+    }
+  }
+}
+```
+
+`source` is `manual` for entries typed in the page and `photo` for estimates. Days older than 365
+days are dropped on the next write.
+
 ## Tested environment
 
 - MiniMax Code 3.1.26 on Windows 10 (x64). The page was opened through the Agent and reading the
@@ -93,27 +127,31 @@ and no importer: an Anki `.colpkg` file can be converted into this file with a s
   closed without saving), and both themes were exercised against the author's own files. The
   «Карточки» tab was opened with 1756 cards in `fokus-cards.json`: the counters, the deck list,
   choosing one deck and going back to all decks, and showing the answer were checked
-  in the page. The published package differs from that build only in how it finds the folder
+  in the page. The «Калории» tab was opened on an empty day: the date, the total, the week strip,
+  the empty-day message and the add form were checked in the page. The published package differs from that build only in how it finds the folder
   (`FOKUS_DNYA_DATA_DIR` instead of a fixed path); both are covered by
   `tests/focus-service.test.mjs`, run on Node.js 22. Not verified: the three result buttons
   («Сделано», «Нулевой день», «Не сделано») were not pressed against a real journal, no plan was
   saved against the author's own files, the "В фокус" button of the inbox was not pressed because
   the inbox was empty, the three rating buttons, the add form and the limit form were not used
-  against the author's own cards, and the package was not installed from this directory on macOS.
+  against the author's own cards, the calorie add form, the delete button and the norm form were
+  not used against the author's own files, and the package was not installed from this directory on macOS.
 
 ## Data & access
 
 - Files read: `ФОКУС.md`, `ЖУРНАЛ.md`, and, when present, `СИСТЕМА.md`, `fokus-data.json` and
-  `fokus-cards.json` inside the folder named by `FOKUS_DNYA_DATA_DIR`. No other file is read, and
-  no path ever comes from the page.
-- Files written: `ФОКУС.md`, `ЖУРНАЛ.md`, `fokus-data.json` and `fokus-cards.json`, in place. Each
+  `fokus-cards.json` and `fokus-food.json` inside the folder named by `FOKUS_DNYA_DATA_DIR`. No other
+  file is read, and no path ever comes from the page.
+- Files written: `ФОКУС.md`, `ЖУРНАЛ.md`, `fokus-data.json`, `fokus-cards.json` and `fokus-food.json`,
+  in place. Each
   write goes to `<file>.tmp` in the same folder and is then renamed over the original; the
   original file mode is kept, and writes are serialized inside the Node process. Edits replace
   single lines: the four task fields, the «Сейчас в фокусе» mark, inbox items, and one journal row
   per date. A row can be written for today or any past date; a future date is refused. A new row
   for a past date takes the current task of the week as its task, or the task of that day's plan
   when there is one. A plan can be saved for today or any of the next 14 days; a past date is
-  refused. `fokus-cards.json` is rewritten as a whole on every rating, added card or limit change.
+  refused. `fokus-cards.json` is rewritten as a whole on every rating, added card or limit change,
+  and `fokus-food.json` on every added or removed entry and on every norm change.
   No backups are made and there is no undo.
 - Locating the files: MiniMax Code has no supported API for reading files outside the plugin, so the
   Node entry reads them directly with `node:fs` at the folder you set. This relies on the layout of
@@ -140,8 +178,10 @@ miniapp/node/server.mjs       Node entry: start(context) → { dispose }
 miniapp/node/focus-service.mjs  Reads and edits the Markdown files and the shift-day store
 miniapp/node/cards-service.mjs  Flashcard queue, ratings, own cards and the daily limit
 miniapp/node/html-safe.mjs    HTML cleanup used for card text
+miniapp/node/food-service.mjs   Calorie entries per day, the daily norm and the week strip
 tests/focus-service.test.mjs  Node test for the file service
 tests/cards-service.test.mjs  Node test for the card service
+tests/food-service.test.mjs    Node test for the calorie service
 tests/server.test.mjs         Node test for the page and its HTTP routes
 icon.png                      Plugin icon
 ```

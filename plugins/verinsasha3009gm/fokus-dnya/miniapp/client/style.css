@@ -764,8 +764,53 @@ h2 {
   margin-top: 12px;
 }
 
+.food-total {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  margin-top: 12px;
+}
+
+.food-total__value {
+  margin: 0;
+  font-size: 28px;
+  line-height: 32px;
+  font-weight: 600;
+}
+
+.food-total__unit {
+  margin: 0;
+  color: var(--mcode-text-muted);
+}
+
+.food-total .meta {
+  flex-basis: 100%;
+}
+
+.food-form-row {
+  display: grid;
+  grid-template-columns: 140px 1fr;
+  gap: 12px;
+}
+
+#panel-food .form {
+  margin-top: 12px;
+  padding-top: 0;
+  border-top: none;
+}
+
+.day--current {
+  border-color: var(--mcode-accent);
+}
+
+.day--future {
+  opacity: 0.5;
+}
+
 @media (max-width: 768px) {
-  #panel-cards .card__head {
+  #panel-cards .card__head,
+  #panel-food .card__head {
     flex-direction: column;
     align-items: stretch;
   }
@@ -773,5 +818,9 @@ h2 {
   .field--inline {
     flex-direction: column;
     align-items: stretch;
+  }
+
+  .food-form-row {
+    grid-template-columns: 1fr;
   }
 }

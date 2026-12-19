@@ -7,7 +7,9 @@
   var promoteIndex = null;
   var syncedDate = '';
   var editorMode = 'today';
-  var cards = { tab: 'today', data: null, deck: '', revealed: false, busy: false };
+  var activeTab = 'today';
+  var cards = { data: null, deck: '', revealed: false, busy: false };
+  var food = { data: null, date: '' };
 
   var ERROR_TEXT = {
     files_unavailable: 'Не удалось прочитать ФОКУС.md и ЖУРНАЛ.md в папке системы.',
@@ -365,13 +367,14 @@
 
   // Карточки для повторения живут во вкладке «Карточки»: по одной карточке за раз.
   function setTab(name) {
-    var isCards = name === 'cards';
-    cards.tab = isCards ? 'cards' : 'today';
-    byId('panel-today').hidden = isCards;
-    byId('panel-cards').hidden = !isCards;
-    byId('tab-today').setAttribute('aria-selected', String(!isCards));
-    byId('tab-cards').setAttribute('aria-selected', String(isCards));
-    if (isCards && !cards.data) loadCards();
+    activeTab = name;
+    ['today', 'cards', 'food'].forEach(function (key) {
+      var isActive = key === name;
+      byId('panel-' + key).hidden = !isActive;
+      byId('tab-' + key).setAttribute('aria-selected', String(isActive));
+    });
+    if (name === 'cards' && !cards.data) loadCards();
+    if (name === 'food' && !food.data) loadFood();
   }
 
   function cardsError(error) {
@@ -460,6 +463,101 @@
       cards.busy = false;
       cardsError(error);
     });
+  }
+
+  // Калории живут во вкладке «Калории»: выбранный день, сумма, список записей и полоса за неделю.
+  function foodError(error) {
+    showAlert(error.detail || ERROR_TEXT[error.message] || ERROR_TEXT.internal);
+  }
+
+  function loadFood() {
+    var query = food.date ? '?date=' + encodeURIComponent(food.date) : '';
+    return api('/api/food' + query).then(function (data) {
+      food.data = data;
+      food.date = data.date;
+      showAlert('');
+      renderFood();
+    }).catch(function (error) {
+      byId('food-date-label').textContent = 'Не удалось загрузить записи.';
+      foodError(error);
+    });
+  }
+
+  function selectFoodDate(date) {
+    food.date = date || '';
+    loadFood();
+  }
+
+  function normNote(data) {
+    if (!data.norm) return 'Норма не задана — только сумма за день.';
+    if (data.left >= 0) return 'Из ' + data.norm + ' ккал осталось ' + data.left + '.';
+    return 'Из ' + data.norm + ' ккал перебор на ' + Math.abs(data.left) + '.';
+  }
+
+  function renderFood() {
+    var data = food.data;
+    if (!data) return;
+    var dateInput = byId('food-date');
+    dateInput.max = data.today;
+    dateInput.value = data.date;
+    byId('food-date-label').textContent = formatDate(data.date) + (data.date === data.today ? ' · сегодня' : '');
+    byId('food-total').textContent = String(data.total);
+    byId('food-norm-note').textContent = normNote(data);
+    byId('food-norm').value = String(data.norm);
+
+    var week = byId('food-week');
+    week.textContent = '';
+    data.week.forEach(function (day) {
+      var cls = 'day';
+      if (day.date === data.date) cls += ' day--current';
+      if (day.isFuture) cls += ' day--future';
+      var button = h('button', {
+        type: 'button',
+        class: cls,
+        'aria-label': formatDate(day.date) + ': ' + day.total + ' ккал'
+      }, [
+        h('span', { class: 'day__date', text: shortDate(day.date) }),
+        h('span', { class: 'day__result', text: day.total ? day.total + ' ккал' : '—' })
+      ]);
+      button.addEventListener('click', function () {
+        selectFoodDate(day.date);
+      });
+      week.appendChild(h('li', null, [button]));
+    });
+
+    var list = byId('food-list');
+    list.textContent = '';
+    byId('food-empty').hidden = data.items.length > 0;
+    data.items.forEach(function (item) {
+      var details = [];
+      if (item.meal) details.push(item.meal);
+      details.push((item.source === 'photo' ? '≈ ' : '') + item.kcal + ' ккал');
+      var remove = h('button', {
+        type: 'button',
+        class: 'btn btn-secondary',
+        text: 'Удалить',
+        'aria-label': 'Удалить запись: ' + item.name
+      });
+      remove.addEventListener('click', function () {
+        removeFood(item.id);
+      });
+      list.appendChild(h('li', null, [
+        h('div', null, [
+          h('p', { class: 'list__name', text: item.name }),
+          h('p', { class: 'list__desc', text: details.join(' · ') })
+        ]),
+        h('div', { class: 'list__actions' }, [remove])
+      ]));
+    });
+  }
+
+  function removeFood(id) {
+    api('/api/food/remove', { date: food.date, id: id }).then(function (data) {
+      food.data = data;
+      food.date = data.date;
+      showAlert('');
+      renderFood();
+    }).catch(foodError);
   }
 
   function renderTimer() {
@@ -569,7 +667,8 @@
 
     byId('reload').addEventListener('click', function () {
       load();
-      if (cards.tab === 'cards') loadCards();
+      if (activeTab === 'cards') loadCards();
+      if (activeTab === 'food') loadFood();
     });
     byId('theme-toggle').setAttribute('aria-label', 'Переключить тему');
 
@@ -659,6 +758,38 @@
     byId('tab-cards').addEventListener('click', function () {
       setTab('cards');
     });
+    byId('tab-food').addEventListener('click', function () {
+      setTab('food');
+    });
+
+    byId('food-date').addEventListener('change', function (event) {
+      selectFoodDate(event.target.value);
+    });
+    byId('food-add-form').addEventListener('submit', function (event) {
+      event.preventDefault();
+      var body = {
+        date: food.date,
+        name: byId('food-name').value,
+        kcal: Number(byId('food-kcal').value),
+        meal: byId('food-meal').value,
+        source: 'manual'
+      };
+      if (!body.name.trim()) return;
+      api('/api/food/add', body).then(function (data) {
+        food.data = data;
+        food.date = data.date;
+        byId('food-name').value = '';
+        byId('food-kcal').value = '';
+        showAlert('');
+        renderFood();
+      }).catch(foodError);
+    });
+    byId('food-norm-form').addEventListener('submit', function (event) {
+      event.preventDefault();
+      api('/api/food/norm', { norm: Number(byId('food-norm').value) }).then(function () {
+        loadFood();
+      }).catch(foodError);
+    });
 
     byId('cards-deck').addEventListener('change', function (event) {
       cards.deck = event.target.value;
@@ -706,7 +837,7 @@
 
     // Пробел или Enter показывают ответ, цифры 1–3 ставят оценку.
     document.addEventListener('keydown', function (event) {
-      if (cards.tab !== 'cards' || !cards.data || !cards.data.card) return;
+      if (activeTab !== 'cards' || !cards.data || !cards.data.card) return;
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       var active = document.activeElement;
       var tag = active && active.tagName ? active.tagName : '';

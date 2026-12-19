@@ -22,6 +22,7 @@
       <nav class="tabs" role="tablist" aria-label="Разделы">
         <button type="button" class="tab" id="tab-today" role="tab" aria-selected="true" aria-controls="panel-today">Сегодня</button>
         <button type="button" class="tab" id="tab-cards" role="tab" aria-selected="false" aria-controls="panel-cards">Карточки</button>
+        <button type="button" class="tab" id="tab-food" role="tab" aria-selected="false" aria-controls="panel-food">Калории</button>
       </nav>
 
       <div id="alert" class="alert" role="alert" hidden></div>
@@ -278,6 +279,71 @@
             <button type="submit" class="btn btn-secondary">Сохранить</button>
           </form>
           <p class="meta">Сколько новых карточек показывать в день сверх тех, что пора повторить.</p>
+        </section>
+      </section>
+      <section class="content" id="panel-food" role="tabpanel" aria-labelledby="tab-food" hidden>
+        <section class="card" aria-labelledby="food-title">
+          <div class="card__head">
+            <div>
+              <h2 id="food-title">Калории</h2>
+              <p class="meta" id="food-date-label">Загружаю записи…</p>
+            </div>
+            <label class="field field--inline">
+              <span class="field__label">Дата</span>
+              <input id="food-date" class="input" type="date" />
+            </label>
+          </div>
+
+          <div class="food-total">
+            <p class="food-total__value" id="food-total">0</p>
+            <p class="food-total__unit">ккал за день</p>
+            <p class="meta" id="food-norm-note"></p>
+          </div>
+
+          <ul id="food-week" class="week"></ul>
+
+          <ul id="food-list" class="list"></ul>
+          <p id="food-empty" class="empty" hidden>За этот день записей нет.</p>
+        </section>
+
+        <section class="card" aria-labelledby="food-add-title">
+          <h2 id="food-add-title">Добавить запись</h2>
+          <form id="food-add-form" class="form">
+            <label class="field">
+              <span class="field__label">Что съели</span>
+              <input id="food-name" class="input" type="text" maxlength="200" placeholder="Гречка отварная, 200 г" required />
+            </label>
+            <div class="food-form-row">
+              <label class="field">
+                <span class="field__label">Ккал</span>
+                <input id="food-kcal" class="input" type="number" min="0" max="5000" step="1" required />
+              </label>
+              <label class="field">
+                <span class="field__label">Приём</span>
+                <select id="food-meal" class="input">
+                  <option value="">Без приёма</option>
+                  <option value="завтрак">Завтрак</option>
+                  <option value="обед">Обед</option>
+                  <option value="ужин">Ужин</option>
+                  <option value="перекус">Перекус</option>
+                </select>
+              </label>
+            </div>
+            <div class="form__actions">
+              <button type="submit" class="btn btn-secondary">Добавить</button>
+            </div>
+          </form>
+          <p class="meta">Вручную вводить не обязательно: пришлите в чат фото еды — я назову блюда и ккал и запишу их сюда.</p>
+        </section>
+
+        <section class="card" aria-labelledby="food-norm-title">
+          <h2 id="food-norm-title">Дневная норма</h2>
+          <form id="food-norm-form" class="inbox-form">
+            <label class="visually-hidden" for="food-norm">Дневная норма, ккал</label>
+            <input id="food-norm" class="input" type="number" min="0" max="10000" step="1" />
+            <button type="submit" class="btn btn-secondary">Сохранить</button>
+          </form>
+          <p class="meta">0 — без нормы: показывается только сумма за день.</p>
         </section>
       </section>
     </div>

@@ -178,6 +178,45 @@ test('the page and its routes answer over HTTP', async () => {
     assert.equal(byDeck.deck, 'Тест');
     assert.equal(byDeck.counts.total, 1);
 
+    const food = await (await fetch(base + '/api/food')).json();
+    assert.equal(food.total, 0);
+    assert.deepEqual(food.items, []);
+
+    const addedFood = await fetch(base + '/api/food/add', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ name: 'Гречка', kcal: 220, meal: 'обед' }),
+    });
+    assert.equal(addedFood.status, 200);
+    const afterFood = await addedFood.json();
+    assert.equal(afterFood.total, 220);
+    assert.equal(afterFood.items[0].name, 'Гречка');
+
+    const removedFood = await fetch(base + '/api/food/remove', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ id: afterFood.items[0].id }),
+    });
+    assert.equal((await removedFood.json()).total, 0);
+
+    const badFood = await fetch(base + '/api/food/add', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ name: 'Хлеб', kcal: 'много' }),
+    });
+    assert.equal(badFood.status, 400);
+    assert.equal((await badFood.json()).error, 'invalid');
+
+    const normFood = await fetch(base + '/api/food/norm', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ norm: 2000 }),
+    });
+    assert.equal((await normFood.json()).norm, 2000);
+
+    const futureFood = await fetch(base + '/api/food?date=' + shiftDays(moscowToday(), 1));
+    assert.equal(futureFood.status, 400);
+
     const missing = await fetch(base + '/api/nothing', { method: 'POST' });
     assert.equal(missing.status, 404);
   });

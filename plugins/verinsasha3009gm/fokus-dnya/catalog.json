@@ -1,12 +1,12 @@
 {
   "en": {
     "title": "Focus of the Day",
-    "description": "One task a day kept in Markdown files: plan for today and tomorrow, priorities, inbox, daily result, system rules, shift days, seven-day review, streak and flashcards for spaced repetition",
+    "description": "One task a day kept in Markdown files: plan for today and tomorrow, priorities, inbox, daily result, system rules, shift days, seven-day review, streak, flashcards for spaced repetition and a calorie counter",
     "credit": "[verinsasha3009gm](https://github.com/verinsasha3009gm)"
   },
   "zh-CN": {
     "title": "每日聚焦",
-    "description": "把每日唯一任务记在 Markdown 文件里：今日与明日计划、优先级、收集箱、每日结果、系统规则、轮班日、七日回顾、连续天数与间隔重复卡片",
+    "description": "把每日唯一任务记在 Markdown 文件里：今日与明日计划、优先级、收集箱、每日结果、系统规则、轮班日、七日回顾、连续天数、间隔重复卡片与卡路里记录",
     "credit": "[verinsasha3009gm](https://github.com/verinsasha3009gm)"
   }
 }
