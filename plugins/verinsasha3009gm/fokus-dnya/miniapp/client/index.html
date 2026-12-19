@@ -1,0 +1,440 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Фокус дня</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <div class="page">
+      <header class="page-header">
+        <div>
+          <h1>Фокус дня</h1>
+          <p class="page-desc">Одно дело в день. Сделал — день уже удался.</p>
+        </div>
+        <div class="page-header__actions">
+          <button type="button" class="btn btn-secondary" id="theme-toggle">Тема</button>
+          <button type="button" class="btn btn-secondary" id="reload">Обновить</button>
+        </div>
+      </header>
+
+      <nav class="tabs" role="tablist" aria-label="Разделы">
+        <button type="button" class="tab" id="tab-today" role="tab" aria-selected="true" aria-controls="panel-today">Сегодня</button>
+        <button type="button" class="tab" id="tab-cards" role="tab" aria-selected="false" aria-controls="panel-cards">Карточки</button>
+        <button type="button" class="tab" id="tab-food" role="tab" aria-selected="false" aria-controls="panel-food">Калории</button>
+        <button type="button" class="tab" id="tab-workout" role="tab" aria-selected="false" aria-controls="panel-workout">Тренировки</button>
+      </nav>
+
+      <div id="alert" class="alert" role="alert" hidden></div>
+      <p id="loading" class="meta">Загружаю данные…</p>
+
+      <main class="content" id="panel-today" role="tabpanel" aria-labelledby="tab-today">
+        <section class="card card--today" aria-labelledby="today-title">
+          <div class="card__head">
+            <div>
+              <h2 id="today-title">Сегодня</h2>
+              <p class="meta" id="today-date"></p>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="shift-toggle" />
+              <span>Смена сегодня</span>
+            </label>
+          </div>
+
+          <p id="shift-note" class="notice" hidden>
+            День смены: делаем только минимальную версию. Остальное не планируем.
+          </p>
+
+          <div id="today-empty" class="empty" hidden>
+            <p>Дело недели не выбрано.</p>
+            <button type="button" class="btn btn-secondary" id="empty-edit">Задать дело</button>
+          </div>
+
+          <dl id="today-fields" class="fields"></dl>
+          <p id="today-plan-note" class="meta" hidden>
+            Плана на сегодня нет — показываю дело недели.
+          </p>
+          <dl id="today-slots" class="fields fields--slots" hidden></dl>
+
+          <div class="today__actions">
+            <button type="button" class="btn btn-primary" id="mark-done">Сделано</button>
+            <button type="button" class="btn btn-secondary" id="mark-zero">Нулевой день</button>
+            <button type="button" class="btn btn-secondary" id="mark-miss">Не сделано</button>
+          </div>
+
+          <div class="mark-row">
+            <label class="field">
+              <span class="field__label">Дата</span>
+              <input id="mark-date" class="input" type="date" />
+            </label>
+            <label class="field">
+              <span class="field__label">Заметка к итогу (необязательно)</span>
+              <input id="mark-note" class="input" type="text" maxlength="200" placeholder="Что помогло или что помешало" />
+            </label>
+          </div>
+
+          <p id="today-status" class="status" role="status"></p>
+
+          <div class="timer">
+            <span class="timer__label">Таймер первого шага</span>
+            <span class="timer__value" id="timer-value">10:00</span>
+            <button type="button" class="btn btn-secondary" id="timer-toggle">Старт</button>
+            <button type="button" class="btn btn-secondary" id="timer-reset">Сброс</button>
+          </div>
+
+          <button type="button" class="btn btn-link" id="edit-toggle">Изменить план на сегодня</button>
+        </section>
+
+        <section class="card" aria-labelledby="tomorrow-title">
+          <div class="card__head">
+            <div>
+              <h2 id="tomorrow-title">План на завтра</h2>
+              <p class="meta" id="tomorrow-date"></p>
+            </div>
+            <button type="button" class="btn btn-secondary" id="tomorrow-edit">Составить план</button>
+          </div>
+
+          <p id="tomorrow-empty" class="empty" hidden>
+            План не составлен. Вечером выберите одно дело и три слота.
+          </p>
+
+          <dl id="tomorrow-fields" class="fields" hidden></dl>
+          <dl id="tomorrow-slots" class="fields fields--slots" hidden></dl>
+
+          <p class="meta" id="week-seed"></p>
+          <button type="button" class="btn btn-link" id="week-edit">Изменить дело недели</button>
+        </section>
+
+        <section class="card" id="editor" aria-labelledby="edit-title" hidden>
+          <h2 id="edit-title">План</h2>
+          <form id="edit-form" class="form">
+            <label class="field">
+              <span class="field__label">Дело</span>
+              <input id="edit-task" class="input" type="text" maxlength="400" required />
+            </label>
+            <label class="field">
+              <span class="field__label">Зачем</span>
+              <input id="edit-why" class="input" type="text" maxlength="400" />
+            </label>
+            <label class="field">
+              <span class="field__label">Первый шаг ≤ 10 минут</span>
+              <input id="edit-step" class="input" type="text" maxlength="400" />
+            </label>
+            <label class="field">
+              <span class="field__label">Минимальная версия на нулевой день</span>
+              <input id="edit-min" class="input" type="text" maxlength="400" />
+            </label>
+            <div id="edit-slots" class="form__slots">
+              <label class="field">
+                <span class="field__label">Утро</span>
+                <input id="edit-morning" class="input" type="text" maxlength="200" />
+              </label>
+              <label class="field">
+                <span class="field__label">День</span>
+                <input id="edit-day" class="input" type="text" maxlength="200" />
+              </label>
+              <label class="field">
+                <span class="field__label">Вечер</span>
+                <input id="edit-evening" class="input" type="text" maxlength="200" />
+              </label>
+            </div>
+            <div class="form__actions">
+              <button type="button" class="btn btn-secondary" id="edit-cancel">Отмена</button>
+              <button type="submit" class="btn btn-primary">Сохранить</button>
+            </div>
+          </form>
+        </section>
+
+        <details class="card rules" id="rules" hidden>
+          <summary>Правила системы</summary>
+          <div id="rules-body" class="rules__body"></div>
+        </details>
+
+        <section class="kpis" aria-label="Итоги">
+          <div class="card kpi">
+            <p class="kpi__label">Серия</p>
+            <p class="kpi__value" id="kpi-streak">0</p>
+            <p class="meta">дней подряд без пропусков</p>
+          </div>
+          <div class="card kpi">
+            <p class="kpi__label">Сделано</p>
+            <p class="kpi__value" id="kpi-done">0</p>
+            <p class="meta">дней с полным делом</p>
+          </div>
+          <div class="card kpi">
+            <p class="kpi__label">Нулевых дней</p>
+            <p class="kpi__value" id="kpi-zero">0</p>
+            <p class="meta">серия не рвётся</p>
+          </div>
+        </section>
+
+        <section class="card" aria-labelledby="week-title">
+          <div class="card__head">
+            <h2 id="week-title">Последние 7 дней</h2>
+            <p class="meta" id="week-summary"></p>
+          </div>
+          <ul id="week-days" class="week"></ul>
+        </section>
+
+        <div class="grid">
+          <section class="card" aria-labelledby="priorities-title">
+            <h2 id="priorities-title">Приоритеты</h2>
+            <p class="meta">В фокусе одновременно только один пункт.</p>
+            <ul id="priorities" class="list list--priorities"></ul>
+          </section>
+
+          <section class="card" aria-labelledby="inbox-title">
+            <h2 id="inbox-title">Свалка</h2>
+            <p class="meta">Записал и забыл — список не читается «на совесть».</p>
+            <form id="inbox-form" class="inbox-form">
+              <label class="visually-hidden" for="inbox-input">Новая запись в свалку</label>
+              <input id="inbox-input" class="input" type="text" maxlength="400" placeholder="Записать и забыть" />
+              <button type="submit" class="btn btn-secondary">Добавить</button>
+            </form>
+            <ul id="inbox-list" class="list"></ul>
+            <p id="inbox-empty" class="empty" hidden>Свалка пуста.</p>
+          </section>
+
+          <section class="card card--wide" aria-labelledby="journal-title">
+            <h2 id="journal-title">Журнал</h2>
+            <div class="table-wrap">
+              <table class="table">
+                <caption class="visually-hidden">Итоги по дням</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Дата</th>
+                    <th scope="col">Дело</th>
+                    <th scope="col">Итог</th>
+                    <th scope="col">Заметка</th>
+                    <th scope="col"><span class="visually-hidden">Действие</span></th>
+                  </tr>
+                </thead>
+                <tbody id="journal-body"></tbody>
+              </table>
+            </div>
+            <p id="journal-empty" class="empty" hidden>Пока нет ни одной записи.</p>
+          </section>
+        </div>
+      </main>
+
+      <section class="content" id="panel-cards" role="tabpanel" aria-labelledby="tab-cards" hidden>
+        <section class="card" aria-labelledby="cards-title">
+          <div class="card__head">
+            <div>
+              <h2 id="cards-title">Карточки для повторения</h2>
+              <p class="meta" id="cards-summary">Загружаю карточки…</p>
+            </div>
+            <label class="field field--inline">
+              <span class="field__label">Колода</span>
+              <select id="cards-deck" class="input"></select>
+            </label>
+          </div>
+
+          <p id="cards-empty" class="empty" hidden></p>
+
+          <div id="flash" class="flash" hidden>
+            <p class="flash__deck" id="flash-deck"></p>
+            <div class="flash__front" id="flash-front"></div>
+            <button type="button" class="btn btn-primary" id="flash-reveal">Показать ответ</button>
+            <div class="flash__back" id="flash-back" tabindex="-1" hidden></div>
+            <div class="flash__actions" id="flash-actions" hidden>
+              <button type="button" class="btn btn-secondary" data-rating="again">Снова<span class="flash__hint">1</span></button>
+              <button type="button" class="btn btn-secondary" data-rating="good">Хорошо<span class="flash__hint">2</span></button>
+              <button type="button" class="btn btn-secondary" data-rating="easy">Легко<span class="flash__hint">3</span></button>
+            </div>
+          </div>
+
+          <p id="cards-status" class="status" role="status"></p>
+        </section>
+
+        <section class="card" aria-labelledby="cards-add-title">
+          <details id="cards-add">
+            <summary id="cards-add-title">Добавить свою карточку</summary>
+            <form id="cards-add-form" class="form">
+              <label class="field">
+                <span class="field__label">Колода</span>
+                <input id="add-deck" class="input" type="text" maxlength="100" list="cards-deck-list" placeholder="Без колоды" />
+              </label>
+              <datalist id="cards-deck-list"></datalist>
+              <label class="field">
+                <span class="field__label">Вопрос</span>
+                <textarea id="add-front" class="input input--area" rows="2" maxlength="2000" required></textarea>
+              </label>
+              <label class="field">
+                <span class="field__label">Ответ</span>
+                <textarea id="add-back" class="input input--area" rows="4" maxlength="8000"></textarea>
+              </label>
+              <div class="form__actions">
+                <button type="submit" class="btn btn-secondary">Добавить</button>
+              </div>
+            </form>
+          </details>
+        </section>
+
+        <section class="card" aria-labelledby="cards-settings-title">
+          <h2 id="cards-settings-title">Новых карточек в день</h2>
+          <form id="cards-settings-form" class="inbox-form">
+            <label class="visually-hidden" for="cards-new-per-day">Новых карточек в день</label>
+            <input id="cards-new-per-day" class="input" type="number" min="1" max="200" step="1" />
+            <button type="submit" class="btn btn-secondary">Сохранить</button>
+          </form>
+          <p class="meta">Сколько новых карточек показывать в день сверх тех, что пора повторить.</p>
+        </section>
+      </section>
+      <section class="content" id="panel-food" role="tabpanel" aria-labelledby="tab-food" hidden>
+        <section class="card" aria-labelledby="food-title">
+          <div class="card__head">
+            <div>
+              <h2 id="food-title">Калории</h2>
+              <p class="meta" id="food-date-label">Загружаю записи…</p>
+            </div>
+            <label class="field field--inline">
+              <span class="field__label">Дата</span>
+              <input id="food-date" class="input" type="date" />
+            </label>
+          </div>
+
+          <div class="food-total">
+            <p class="food-total__value" id="food-total">0</p>
+            <p class="food-total__unit">ккал за день</p>
+            <p class="meta" id="food-norm-note"></p>
+          </div>
+
+          <ul id="food-week" class="week"></ul>
+
+          <ul id="food-list" class="list"></ul>
+          <p id="food-empty" class="empty" hidden>За этот день записей нет.</p>
+        </section>
+
+        <section class="card" aria-labelledby="food-add-title">
+          <h2 id="food-add-title">Добавить запись</h2>
+          <form id="food-add-form" class="form">
+            <label class="field">
+              <span class="field__label">Что съели</span>
+              <input id="food-name" class="input" type="text" maxlength="200" placeholder="Гречка отварная, 200 г" required />
+            </label>
+            <div class="food-form-row">
+              <label class="field">
+                <span class="field__label">Ккал</span>
+                <input id="food-kcal" class="input" type="number" min="0" max="5000" step="1" required />
+              </label>
+              <label class="field">
+                <span class="field__label">Приём</span>
+                <select id="food-meal" class="input">
+                  <option value="">Без приёма</option>
+                  <option value="завтрак">Завтрак</option>
+                  <option value="обед">Обед</option>
+                  <option value="ужин">Ужин</option>
+                  <option value="перекус">Перекус</option>
+                </select>
+              </label>
+            </div>
+            <div class="form__actions">
+              <button type="submit" class="btn btn-secondary">Добавить</button>
+            </div>
+          </form>
+          <p class="meta">Вручную вводить не обязательно: пришлите в чат фото еды — я назову блюда и ккал и запишу их сюда.</p>
+        </section>
+
+        <section class="card" aria-labelledby="food-norm-title">
+          <h2 id="food-norm-title">Дневная норма</h2>
+          <form id="food-norm-form" class="inbox-form">
+            <label class="visually-hidden" for="food-norm">Дневная норма, ккал</label>
+            <input id="food-norm" class="input" type="number" min="0" max="10000" step="1" />
+            <button type="submit" class="btn btn-secondary">Сохранить</button>
+          </form>
+          <p class="meta">0 — без нормы: показывается только сумма за день.</p>
+        </section>
+      </section>
+      <section class="content" id="panel-workout" role="tabpanel" aria-labelledby="tab-workout" hidden>
+        <section class="card" aria-labelledby="workout-title">
+          <div class="card__head">
+            <div>
+              <h2 id="workout-title">Тренировка</h2>
+              <p class="meta" id="workout-date-label">Загружаю журнал…</p>
+            </div>
+            <label class="field field--inline">
+              <span class="field__label">Дата</span>
+              <input id="workout-date" class="input" type="date" />
+            </label>
+          </div>
+
+          <p id="workout-entry" class="status" role="status"></p>
+          <ul id="workout-week" class="week"></ul>
+          <p class="meta" id="workout-stats"></p>
+
+          <div class="workout-setup">
+            <label class="field field--inline">
+              <span class="field__label">Кругов</span>
+              <select id="workout-rounds" class="input"></select>
+            </label>
+            <label class="switch">
+              <input type="checkbox" id="workout-warmup" checked />
+              <span>Разминка</span>
+            </label>
+          </div>
+          <p class="meta" id="workout-plan-note"></p>
+
+          <div class="workout-timer">
+            <div>
+              <p class="workout-timer__phase" id="workout-phase">Готов к старту</p>
+              <p class="workout-timer__name" id="workout-step-name">Нажмите «Старт»</p>
+              <p class="meta" id="workout-step-note"></p>
+            </div>
+            <span class="timer__value" id="workout-time">00:00</span>
+          </div>
+          <div class="today__actions">
+            <button type="button" class="btn btn-primary" id="workout-toggle">Старт</button>
+            <button type="button" class="btn btn-secondary" id="workout-next">Дальше</button>
+            <button type="button" class="btn btn-secondary" id="workout-reset">Сброс</button>
+          </div>
+          <p class="meta" id="workout-progress"></p>
+
+          <div class="today__actions">
+            <button type="button" class="btn btn-secondary" id="workout-complete">Отметить тренировку</button>
+            <button type="button" class="btn btn-secondary" id="workout-remove">Снять отметку</button>
+          </div>
+          <p id="workout-status" class="status" role="status"></p>
+
+          <p class="notice">
+            Прекратите упражнение, если появилась боль или вам стало плохо. Если сомневаетесь, подходит ли вам такая нагрузка, посоветуйтесь с врачом.
+          </p>
+        </section>
+
+        <section class="card" aria-labelledby="workout-list-title">
+          <h2 id="workout-list-title">Упражнения</h2>
+          <p class="meta">Нужны стул и стена. Каждое упражнение — 30 секунд, отдых между ними — 10 секунд. Круг выходит на 7 минут 50 секунд — отсюда «7-минутная» в названии.</p>
+          <ol id="workout-circuit" class="workout-items"></ol>
+          <h2 class="workout-subtitle">Разминка</h2>
+          <p class="meta">Около 6 минут. Её можно пропустить, если вы только что ходили или делали другую нагрузку.</p>
+          <ol id="workout-warmup-list" class="workout-items"></ol>
+          <p class="meta">
+            Схема: Klika B., Jordan C. «High-intensity circuit training using body weight», ACSM's Health & Fitness Journal, 2013. Разминка: NHS, «How to warm up before exercising». Пауза 30 секунд между кругами добавлена в приложении.
+          </p>
+        </section>
+
+        <section class="card" aria-labelledby="workout-journal-title">
+          <h2 id="workout-journal-title">Журнал</h2>
+          <div class="table-wrap">
+            <table class="table">
+              <caption class="visually-hidden">Тренировки по дням</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Дата</th>
+                  <th scope="col">Кругов</th>
+                  <th scope="col">Разминка</th>
+                  <th scope="col">Время</th>
+                  <th scope="col"><span class="visually-hidden">Действие</span></th>
+                </tr>
+              </thead>
+              <tbody id="workout-journal-body"></tbody>
+            </table>
+          </div>
+          <p id="workout-journal-empty" class="empty" hidden>Пока нет ни одной тренировки.</p>
+        </section>
+      </section>
+    </div>
+    <script src="/app.js" defer></script>
+  </body>
+</html>
