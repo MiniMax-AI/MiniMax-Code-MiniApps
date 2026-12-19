@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "LOL Comp Advisor",
+    "description": "Champion draft board for the Chinese server: pick and ban advice, comp gap hints and live champion-select sync.",
+    "credit": "[galaxy-magic](https://github.com/galaxy-magic)"
+  },
+  "zh-CN": {
+    "title": "LOL 阵容推荐助手",
+    "description": "国服选人阶段的阵容板：实时推荐 pick 与 ban、提示阵容缺口，并与本机客户端自动同步。",
+    "credit": "[galaxy-magic](https://github.com/galaxy-magic)",
+    "readme": "README.zh-CN.md"
+  }
+}

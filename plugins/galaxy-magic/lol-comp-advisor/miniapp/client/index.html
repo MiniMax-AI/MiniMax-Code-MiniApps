@@ -1,0 +1,700 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>LOL 阵容推荐助手</title>
+    <style>
+      :root {
+        --mcode-bg: #ffffff;
+        --mcode-bg-secondary: #f5f5f5;
+        --mcode-surface: #ffffff;
+        --mcode-surface-muted: #fafafa;
+        --mcode-text: #171717;
+        --mcode-text-muted: #666666;
+        --mcode-text-subtle: #adadad;
+        --mcode-border: #0a0a0a14;
+        --mcode-border-strong: #0a0a0af2;
+        --mcode-accent: #0094fc;
+        --mcode-success: #04b54b;
+        --mcode-warning: #f56811;
+        --mcode-danger: #f73646;
+        --mcode-primary-action-bg: #171717;
+        --mcode-primary-action-text: #ffffff;
+        --radius: 8px;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --mcode-bg: #171717;
+          --mcode-bg-secondary: #1c1c1c;
+          --mcode-surface: #262626;
+          --mcode-surface-muted: #262626;
+          --mcode-text: #ededed;
+          --mcode-text-muted: #949494;
+          --mcode-text-subtle: #666666;
+          --mcode-border: #ffffff14;
+          --mcode-border-strong: #fffffff2;
+          --mcode-accent: #0077d9;
+          --mcode-success: #009c3d;
+          --mcode-warning: #e25507;
+          --mcode-danger: #e31937;
+          --mcode-primary-action-bg: #ffffff;
+          --mcode-primary-action-text: #171717;
+        }
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--mcode-bg);
+        color: var(--mcode-text);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+        font-size: 14px;
+        line-height: 1.5;
+      }
+      header {
+        display: flex; align-items: center; gap: 12px;
+        padding: 12px 20px; border-bottom: 1px solid var(--mcode-border);
+        background: var(--mcode-surface);
+        position: sticky; top: 0; z-index: 20;
+      }
+      header h1 { font-size: 15px; font-weight: 600; margin: 0; }
+      .meta { color: var(--mcode-text-muted); font-size: 12px; margin-left: auto; text-align: right; }
+      main { padding: 20px; max-width: 1400px; margin: 0 auto; }
+      .layout { display: grid; grid-template-columns: 320px 1fr; gap: 20px; align-items: start; }
+      @media (max-width: 980px) { .layout { grid-template-columns: 1fr; } }
+      .panel {
+        background: var(--mcode-surface); border: 1px solid var(--mcode-border);
+        border-radius: var(--radius); padding: 14px;
+      }
+      .panel + .panel { margin-top: 14px; }
+      .panel h2 {
+        font-size: 12px; font-weight: 600;
+        color: var(--mcode-text-muted); margin: 0 0 10px;
+      }
+      .team-block + .team-block { margin-top: 14px; }
+      .team-label { font-size: 12px; color: var(--mcode-text-muted); margin-bottom: 6px; display: flex; align-items: center; gap: 6px; }
+      .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+      .slots { display: flex; flex-wrap: wrap; gap: 6px; min-height: 34px; }
+      .slot {
+        display: inline-flex; align-items: center; gap: 6px;
+        border: 1px solid var(--mcode-border); border-radius: 6px;
+        padding: 4px 8px; background: var(--mcode-surface-muted);
+        font-size: 12px; cursor: pointer; font-family: inherit; color: inherit;
+      }
+      .slot:hover { border-color: var(--mcode-danger); color: var(--mcode-danger); }
+      .slot img { width: 20px; height: 20px; border-radius: 4px; }
+      .slot.ally { border-color: rgba(4,181,75,.45); }
+      .slot.enemy { border-color: rgba(247,54,70,.45); }
+      .empty { color: var(--mcode-text-subtle); font-size: 12px; padding: 6px 0; }
+      label.field { display: block; margin-bottom: 12px; }
+      label.field span { display: block; font-size: 12px; color: var(--mcode-text-muted); margin-bottom: 4px; }
+      select, input[type="search"] {
+        width: 100%; padding: 7px 9px; font-size: 13px; font-family: inherit;
+        background: var(--mcode-surface-muted); color: var(--mcode-text);
+        border: 1px solid var(--mcode-border); border-radius: 6px;
+      }
+      .actions { display: flex; gap: 8px; margin-top: 4px; }
+      .live-status { font-size: 12px; color: var(--mcode-text-muted); margin-bottom: 8px; line-height: 1.5; }
+      .live-status.on { color: var(--mcode-success); }
+      .live-status.busy { color: var(--mcode-warning); }
+      label.check { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--mcode-text-muted); }
+      .seg { display: flex; gap: 6px; }
+      .seg button { flex: 1; padding: 6px 4px; }
+      .seg button[aria-checked="true"] {
+        background: var(--mcode-primary-action-bg);
+        color: var(--mcode-primary-action-text);
+        border-color: transparent;
+      }
+      button {
+        font-family: inherit; font-size: 13px; cursor: pointer;
+        border-radius: 6px; padding: 7px 12px; border: 1px solid var(--mcode-border);
+        background: var(--mcode-surface-muted); color: var(--mcode-text);
+      }
+      button:hover { border-color: var(--mcode-border-strong); }
+      .results { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+      @media (max-width: 1180px) { .results { grid-template-columns: 1fr; } }
+      .rec {
+        display: flex; gap: 10px; align-items: flex-start;
+        padding: 10px; border: 1px solid var(--mcode-border); border-radius: 6px;
+        background: var(--mcode-surface-muted); margin-bottom: 8px;
+      }
+      .rec img { width: 36px; height: 36px; border-radius: 6px; flex-shrink: 0; }
+      .rec-body { flex: 1; min-width: 0; }
+      .rec-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+      .rec-name { font-weight: 600; font-size: 14px; }
+      .badge {
+        font-size: 11px; padding: 1px 6px; border-radius: 4px;
+        border: 1px solid var(--mcode-border); color: var(--mcode-text-muted);
+      }
+      .badge.tier-S, .badge.tier-Splus { background: rgba(247,54,70,.15); color: var(--mcode-danger); border-color: transparent; }
+      .badge.tier-A { background: rgba(245,104,17,.15); color: var(--mcode-warning); border-color: transparent; }
+      .badge.tier-B, .badge.tier-C { color: var(--mcode-text-subtle); }
+      .score { margin-left: auto; font-variant-numeric: tabular-nums; font-size: 12px; color: var(--mcode-accent); font-weight: 600; }
+      .why { margin: 5px 0 0; padding-left: 16px; font-size: 12px; color: var(--mcode-text-muted); }
+      .why li { margin: 2px 0; }
+      .stat { font-size: 11px; color: var(--mcode-text-subtle); margin-top: 4px; }
+      .warning {
+        display: flex; gap: 8px; padding: 8px 10px; border-radius: 6px; font-size: 12px;
+        margin-bottom: 6px; border: 1px solid var(--mcode-border); background: var(--mcode-surface-muted);
+      }
+      .warning.warn { border-color: rgba(245,104,17,.45); }
+      .warning.info { border-color: rgba(0,148,252,.4); }
+      .picker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 6px; max-height: 340px; overflow-y: auto; padding: 2px; }
+      .pick {
+        display: flex; flex-direction: column; align-items: center; gap: 3px;
+        padding: 6px 4px; border: 1px solid var(--mcode-border); border-radius: 6px;
+        background: var(--mcode-surface-muted); cursor: pointer; font-family: inherit; color: inherit;
+      }
+      .pick:hover { border-color: var(--mcode-accent); }
+      .pick img { width: 30px; height: 30px; border-radius: 5px; }
+      .pick span { font-size: 11px; text-align: center; line-height: 1.25; }
+      .hint { font-size: 12px; color: var(--mcode-text-muted); margin: 0 0 12px; }
+      .sources { display: flex; flex-direction: column; gap: 8px; }
+      .src { display: flex; flex-direction: column; gap: 2px; padding-bottom: 7px; border-bottom: 1px solid var(--mcode-border); }
+      .src:last-of-type { border-bottom: none; padding-bottom: 0; }
+      .src-name { font-size: 12px; font-weight: 600; }
+      .src-scope { font-size: 11px; color: var(--mcode-text-muted); }
+      .src-role { font-size: 11px; color: var(--mcode-text-subtle); }
+      .src-note { font-size: 11px; color: var(--mcode-warning); line-height: 1.5; }
+      .src-note.ok { color: var(--mcode-success); }
+      .badge.cn { background: rgba(4,181,75,.16); color: var(--mcode-success); border-color: transparent; }
+      .panel-actions { margin-top: 10px; display: flex; gap: 8px; flex-wrap: wrap; }
+      .panel-actions button { flex: 1; min-width: 108px; }
+      .panel-actions button:disabled { opacity: .6; cursor: progress; }
+      .status { font-size: 12px; color: var(--mcode-text-muted); padding: 20px; text-align: center; }
+      .err { color: var(--mcode-danger); }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>LOL 阵容推荐助手</h1>
+      <div class="meta" id="meta">加载中…</div>
+    </header>
+
+    <main>
+      <p class="hint">先选择要加入的一方（敌方 / 我方 / 禁用），再点击下方英雄，右侧会实时给出推荐选人与禁用建议。</p>
+      <div class="layout">
+        <section>
+          <div class="panel">
+            <h2>对局状态</h2>
+            <div class="field">
+              <span>点击英雄时加入</span>
+              <div class="seg" id="target" role="radiogroup" aria-label="加入到哪一方">
+                <button type="button" data-target="enemy" role="radio" aria-checked="false">敌方</button>
+                <button type="button" data-target="ally" role="radio" aria-checked="true">我方</button>
+                <button type="button" data-target="banned" role="radio" aria-checked="false">禁用</button>
+              </div>
+            </div>
+            <label class="field">
+              <span>我方位置</span>
+              <select id="role">
+                <option value="">全部位置</option>
+                <option value="Top">上单 Top</option>
+                <option value="Jungle">打野 Jungle</option>
+                <option value="Mid">中单 Mid</option>
+                <option value="Bot">下路 Bot</option>
+                <option value="Support">辅助 Support</option>
+              </select>
+            </label>
+            <div class="actions">
+              <button id="reset" type="button">清空</button>
+              <button id="sample" type="button">示例对局</button>
+            </div>
+          </div>
+
+          <div class="panel">
+            <h2>客户端同步</h2>
+            <div class="live-status" id="live-status" role="status">正在检测客户端…</div>
+            <div class="actions">
+              <label class="check"><input type="checkbox" id="autosync" checked /> 自动跟随选人</label>
+              <button id="sync" type="button">立即同步</button>
+            </div>
+          </div>
+
+          <div class="panel">
+            <h2>数据源</h2>
+            <div class="sources" id="sources"><div class="status">加载中…</div></div>
+            <div class="panel-actions">
+              <button id="refresh-data" type="button">拉取最新数据</button>
+              <button id="refresh-full" type="button">完整更新</button>
+            </div>
+            <div class="live-status" id="refresh-status" role="status" style="margin-top: 8px">数据快照：内置版本</div>
+            <p class="hint" style="margin: 8px 0 0">「拉取最新数据」更新国服梯队与 OP.GG 梯队；「完整更新」额外抓取国服对位与搭档数据（耗时较长）。</p>
+          </div>
+
+          <div class="panel">
+            <h2>已选英雄</h2>
+            <div class="team-block">
+              <div class="team-label"><span class="dot" style="background: var(--mcode-danger)"></span>敌方</div>
+              <div class="slots" id="enemy-slots"><span class="empty">点击下方英雄添加</span></div>
+            </div>
+            <div class="team-block">
+              <div class="team-label"><span class="dot" style="background: var(--mcode-success)"></span>我方</div>
+              <div class="slots" id="ally-slots"><span class="empty">点击下方英雄添加</span></div>
+            </div>
+            <div class="team-block">
+              <div class="team-label"><span class="dot" style="background: var(--mcode-text-subtle)"></span>禁用</div>
+              <div class="slots" id="banned-slots"><span class="empty">点击下方英雄添加</span></div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <h2>选择英雄</h2>
+            <input type="search" id="search" placeholder="搜索英雄名（中文或英文）" />
+            <div class="picker-grid" id="picker"><div class="status">加载中…</div></div>
+          </div>
+        </section>
+
+        <section>
+          <div id="warnings"></div>
+          <div class="results">
+            <div class="panel">
+              <h2>推荐选人</h2>
+              <div id="picks"><div class="status">等待选择英雄</div></div>
+            </div>
+            <div class="panel">
+              <h2>推荐禁用</h2>
+              <div id="bans"><div class="status">等待选择英雄</div></div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <script>
+      const state = { enemy: [], ally: [], banned: [], role: '', target: 'ally', follow: true };
+      let liveSignature = '';
+      let liveTimer = null;
+      let champions = [];
+      let byName = new Map();
+      const ROLE_MAP = { top: 'Top', jungle: 'Jungle', middle: 'Mid', bottom: 'Bot', utility: 'Support' };
+      const label = (id) => {
+        const c = byName.get(id);
+        return c ? (c.cn || c.name) : id;
+      };
+      const tip = (id) => {
+        const c = byName.get(id);
+        if (!c) return '';
+        return c.cn ? c.name + ' · ' + (c.cnTitle || c.cn) : c.name;
+      };
+
+      const $ = (id) => document.getElementById(id);
+      const CDN = 'https://ddragon.leagueoflegends.com/cdn/16.23.1/img/champion/';
+      const img = (id) => '/img/' + id + '.png';
+      // decorative portrait: the adjacent champion name already labels it
+      const imgTag = (id, alt, lazy) =>
+        '<img src="' + img(id) + '" data-cid="' + id + '" alt=""' + (lazy ? ' loading="lazy"' : '') + ' />';
+
+      function tierBadges(p) {
+        let html = '';
+        if (p.cnTier !== null && p.cnTier !== undefined) html += '<span class="badge cn">国服 T' + p.cnTier + '</span>';
+        if (p.ogTier !== null && p.ogTier !== undefined) html += '<span class="badge">OP.GG T' + p.ogTier + '</span>';
+        if (p.rotation) html += '<span class="badge">轮换池</span>';
+        return html;
+      }
+
+      function statLine(p) {
+        const parts = [];
+        if (p.cnWinRate !== null && p.cnWinRate !== undefined) {
+          parts.push('国服胜率 ' + p.cnWinRate + '%');
+          if (p.cnPickRate !== null && p.cnPickRate !== undefined) parts.push('登场 ' + p.cnPickRate + '%');
+          if (p.cnBanRate !== null && p.cnBanRate !== undefined) parts.push('禁用 ' + p.cnBanRate + '%');
+          if (p.cnRank) parts.push('分路第 ' + p.cnRank);
+        }
+        parts.push('全球胜率 ' + p.winRate + '%');
+        if (p.officialDifficulty !== null && p.officialDifficulty !== undefined) {
+          parts.push('官方难度 ' + p.officialDifficulty + '/10');
+        }
+        if (p.cnLanes && p.cnLanes.length) parts.push('国服分路 ' + p.cnLanes.join('/'));
+        return parts.join(' · ');
+      }
+
+      function banLine(b) {
+        const parts = [];
+        if (b.cnBanRate !== null && b.cnBanRate !== undefined) parts.push('国服禁用率 ' + b.cnBanRate + '%');
+        parts.push('禁用率 ' + b.banRate + '%');
+        parts.push('登场率 ' + b.pickRate + '%');
+        if (b.cnTier !== null && b.cnTier !== undefined) parts.push('国服 T' + b.cnTier);
+        return parts.join(' · ');
+      }
+      async function runRefresh(full) {
+        const buttons = [$('refresh-data'), $('refresh-full')];
+        for (const button of buttons) button.disabled = true;
+        const status = $('refresh-status');
+        status.className = 'live-status busy';
+        status.textContent = full ? '正在完整更新：抓取国服对位与搭档数据，请稍候…' : '正在拉取最新数据…';
+        const poll = setInterval(async () => {
+          try {
+            const state = await (await fetch('/api/refresh/status')).json();
+            if (state && state.message) status.textContent = state.message;
+          } catch (e) {}
+        }, 1500);
+        try {
+          const res = await fetch('/api/refresh', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ full: !!full })
+          });
+          const data = await res.json();
+          clearInterval(poll);
+          if (data.ok) {
+            status.className = 'live-status on';
+            status.textContent = (data.state && data.state.message) || '更新完成';
+          } else {
+            status.className = 'live-status';
+            status.textContent = (data.state && data.state.message) || '更新失败';
+          }
+          await load();
+          refresh();
+        } catch (e) {
+          clearInterval(poll);
+          status.className = 'live-status';
+          status.textContent = '更新失败：' + e.message;
+        } finally {
+          for (const button of buttons) button.disabled = false;
+        }
+      }
+      function renderSlots() {
+        const map = [['enemy', 'enemy-slots'], ['ally', 'ally-slots'], ['banned', 'banned-slots']];
+        for (const [key, container] of map) {
+          const el = $(container);
+          const ids = state[key];
+          if (!ids.length) {
+            el.innerHTML = '<span class="empty">点击下方英雄添加</span>';
+            continue;
+          }
+          el.innerHTML = '';
+          for (const id of ids) {
+            const c = byName.get(id);
+            if (!c) continue;
+            const btn = document.createElement('button');
+            btn.className = 'slot ' + key;
+            btn.type = 'button';
+            btn.title = tip(c.id) + '（点击移除）';
+            btn.innerHTML = imgTag(c.id, label(c.id)) + '<span>' + label(c.id) + '</span>';
+            btn.addEventListener('click', () => {
+              state[key] = state[key].filter((x) => x !== id);
+              renderSlots();
+              renderPicker();
+              refresh();
+            });
+            el.appendChild(btn);
+          }
+        }
+      }
+
+      function renderPicker() {
+        const q = $('search').value.trim().toLowerCase();
+        const grid = $('picker');
+        grid.innerHTML = '';
+        const used = new Set(state.enemy.concat(state.ally, state.banned));
+        const list = champions.filter((c) => !used.has(c.id) && (
+          !q ||
+          c.name.toLowerCase().indexOf(q) >= 0 ||
+          c.id.toLowerCase().indexOf(q) >= 0 ||
+          (c.cn && c.cn.indexOf(q) >= 0) ||
+          (c.cnTitle && c.cnTitle.indexOf(q) >= 0)));
+        if (!list.length) {
+          grid.innerHTML = '<div class="status">没有匹配的英雄</div>';
+          return;
+        }
+        for (const c of list) {
+          const btn = document.createElement('button');
+          btn.className = 'pick';
+          btn.type = 'button';
+          btn.title = tip(c.id);
+          btn.innerHTML = imgTag(c.id, label(c.id), true) + '<span>' + label(c.id) + '</span>';
+          btn.addEventListener('click', () => {
+            state[state.target].push(c.id);
+            renderSlots();
+            renderPicker();
+            refresh();
+          });
+          grid.appendChild(btn);
+        }
+      }
+
+      function setTarget(target) {
+        state.target = target;
+        for (const btn of $('target').querySelectorAll('button')) {
+          btn.setAttribute('aria-checked', btn.dataset.target === target ? 'true' : 'false');
+        }
+      }
+
+      function reasonList(reasons) {
+        const items = reasons.filter((r) => r.weight !== 0).sort((a, b) => b.weight - a.weight).slice(0, 4);
+        if (!items.length) return '';
+        return '<ul class="why">' + items.map((r) => '<li>' + r.text + '</li>').join('') + '</ul>';
+      }
+
+      function renderResults(data) {
+        const warns = $('warnings');
+        if (data.warnings && data.warnings.length) {
+          warns.innerHTML = data.warnings.map((w) =>
+            '<div class="warning ' + w.level + '"><span>' + (w.level === 'warn' ? '!' : 'i') + '</span><span>' + w.text + '</span></div>'
+          ).join('');
+        } else {
+          warns.innerHTML = '';
+        }
+
+        const picks = $('picks');
+        if (!data.picks.length) {
+          picks.innerHTML = '<div class="status">当前位置已无可选英雄</div>';
+        } else {
+          picks.innerHTML = data.picks.map((p) =>
+            '<div class="rec">' +
+              imgTag(p.id, p.cn || p.name) +
+              '<div class="rec-body">' +
+                '<div class="rec-head">' +
+                  '<span class="rec-name">' + (p.cn || p.name) + '</span>' +
+                  '<span class="badge tier-' + p.tier + '">' + p.tier + '</span>' +
+                  tierBadges(p) +
+                  '<span class="badge">' + p.damage + '</span>' +
+                  '<span class="score">' + p.score + '</span>' +
+                '</div>' +
+                reasonList(p.reasons) +
+                '<div class="stat">' + statLine(p) + '</div>' +
+              '</div>' +
+            '</div>').join('');
+        }
+
+        const bans = $('bans');
+        if (!data.bans.length) {
+          bans.innerHTML = '<div class="status">暂无可禁用英雄</div>';
+        } else {
+          bans.innerHTML = data.bans.map((b) =>
+            '<div class="rec">' +
+              imgTag(b.id, b.cn || b.name) +
+              '<div class="rec-body">' +
+                '<div class="rec-head">' +
+                  '<span class="rec-name">' + (b.cn || b.name) + '</span>' +
+                  '<span class="badge tier-' + b.tier + '">' + b.tier + '</span>' +
+                  '<span class="score">' + b.score + '</span>' +
+                '</div>' +
+                (b.texts.length ? '<ul class="why">' + b.texts.map((t) => '<li>' + t + '</li>').join('') + '</ul>' : '') +
+                '<div class="stat">' + banLine(b) + '</div>' +
+              '</div>' +
+            '</div>').join('');
+        }
+      }
+
+      function liveSignatureOf(live) {
+        if (!live || !live.draft) return '';
+        const ids = (list) => (list || []).map((c) => c.id).join(',');
+        const draft = live.draft;
+        return [ids(draft.ally), ids(draft.enemy), ids(draft.banned)].join('|');
+      }
+
+      function applyLive(live) {
+        const draft = live.draft || { enemy: [], ally: [], banned: [] };
+        state.enemy = draft.enemy.map((c) => c.id);
+        state.ally = draft.ally.map((c) => c.id);
+        state.banned = draft.banned.map((c) => c.id);
+        // the live draft knows which lane the local player is on, so follow it
+        const role = ROLE_MAP[live.localPosition];
+        if (role) {
+          state.role = role;
+          $('role').value = role;
+        }
+        renderSlots();
+        renderPicker();
+        refresh();
+      }
+
+      function renderLiveStatus(live) {
+        const el = $('live-status');
+        if (!live || !live.available) {
+          el.className = 'live-status';
+          el.textContent = (live && live.message) || '未检测到英雄联盟客户端';
+          return;
+        }
+        const draft = live.draft || { enemy: [], ally: [], banned: [] };
+        if (!live.inChampSelect && !live.finished) {
+          el.className = 'live-status busy';
+          el.textContent = '客户端已连接 · 当前不在选人阶段' + (live.queue ? '（' + live.queue + '）' : '');
+          return;
+        }
+        const parts = [];
+        if (live.inChampSelect) {
+          parts.push('选人阶段');
+          if (live.localPosition) parts.push(ROLE_MAP[live.localPosition] || live.localPosition);
+        } else {
+          parts.push('选人已结束');
+        }
+        parts.push('我方 ' + draft.ally.length + '/5');
+        parts.push('对方 ' + draft.enemy.length + '/5');
+        parts.push('禁用 ' + draft.banned.length);
+        const left = live.timer && typeof live.timer.adjustedTimeLeftInPhase === 'number'
+          ? Math.max(0, Math.round(live.timer.adjustedTimeLeftInPhase / 1000))
+          : null;
+        if (left !== null && live.inChampSelect) parts.push('剩 ' + left + 's');
+        if (live.pending && live.pending.length && live.inChampSelect) {
+          const next = live.pending[0];
+          parts.push((next.ally ? '我方' : '对方') + '正在选' + (next.champion ? ' ' + next.champion.cn : ''));
+        }
+        el.className = live.inChampSelect ? 'live-status on' : 'live-status busy';
+        el.textContent = parts.join(' · ');
+      }
+
+      async function pollLive(force) {
+        let live = null;
+        try {
+          const res = await fetch('/api/live');
+          live = await res.json();
+        } catch (error) {
+          renderLiveStatus(null);
+          return;
+        }
+        renderLiveStatus(live);
+        if (!live || !live.draft) return;
+        const draft = live.draft;
+        const empty = !draft.ally.length && !draft.enemy.length && !draft.banned.length;
+        if (empty) return; // keep a hand-made draft while the client is idle
+        const signature = liveSignatureOf(live);
+        if (signature === liveSignature) return;
+        liveSignature = signature;
+        if (state.follow || force) applyLive(live);
+      }
+
+      function startLivePolling() {
+        if (liveTimer) clearInterval(liveTimer);
+        // keep watching while the panel is hidden too, just more slowly
+        const interval = document.visibilityState === 'hidden' ? 6000 : 2500;
+        liveTimer = setInterval(() => pollLive(false), interval);
+      }
+
+      function saveState() {
+        try { localStorage.setItem('lol-comp-state', JSON.stringify(state)); } catch (e) {}
+      }
+
+      let pending = null;
+      async function refresh() {
+        saveState();
+        const total = state.enemy.length + state.ally.length + state.banned.length;
+        if (!total) {
+          $('picks').innerHTML = '<div class="status">等待选择英雄</div>';
+          $('bans').innerHTML = '<div class="status">等待选择英雄</div>';
+          $('warnings').innerHTML = '';
+          return;
+        }
+        if (pending) pending.abort();
+        const controller = new AbortController();
+        pending = controller;
+        try {
+          const res = await fetch('/api/recommend', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              enemy: state.enemy, ally: state.ally, banned: state.banned,
+              role: state.role, limit: 8
+            }),
+            signal: controller.signal
+          });
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          renderResults(await res.json());
+        } catch (e) {
+          if (e.name === 'AbortError') return;
+          $('picks').innerHTML = '<div class="status err">推荐失败：' + e.message + '</div>';
+        }
+      }
+
+      async function load() {
+        try {
+          const res = await fetch('/api/champions');
+          const data = await res.json();
+          champions = data.champions;
+          byName = new Map(champions.map((c) => [c.id, c]));
+          const m = data.meta || {};
+          const st = data.cn101 || {};
+          $('meta').innerHTML = '版本 ' + m.patch + ' · 更新 ' + m.refreshed + '<br />' + (m.scope || '');
+          const box = $('sources');
+          if (m.sources && m.sources.length) {
+            let html = '';
+            for (const s of m.sources) {
+              html += '<div class="src"><span class="src-name">' + s.name + '</span><span class="src-scope">' + (s.scope || '') + '</span><span class="src-role">' + (s.role || '') + '</span></div>';
+            }
+            html += '<div class="src-note' + (st.state === 'ok' ? ' ok' : '') + '">101 国服榜 · ' + (st.message || '未探测') + '</div>';
+            box.innerHTML = html;
+          } else {
+            box.innerHTML = '<div class="status">暂无数据源信息</div>';
+          }
+          renderPicker();
+        } catch (e) {
+          $('picker').innerHTML = '<div class="status err">英雄数据加载失败：' + e.message + '</div>';
+        }
+      }
+
+      // if a bundled portrait is missing, fall back to the public Data Dragon CDN
+      document.addEventListener(
+        'error',
+        (event) => {
+          const node = event.target;
+          if (!node || node.tagName !== 'IMG' || node.dataset.cdn) return;
+          const cid = node.dataset.cid;
+          const champion = cid ? byName.get(cid) : null;
+          if (!champion || !champion.art) return;
+          node.dataset.cdn = '1';
+          node.src = CDN + champion.art + '.png';
+        },
+        true
+      );
+
+      $('sync').addEventListener('click', () => pollLive(true));
+      $('refresh-data').addEventListener('click', () => runRefresh(false));
+      $('refresh-full').addEventListener('click', () => runRefresh(true));
+      $('autosync').addEventListener('change', (e) => {
+        state.follow = e.target.checked;
+        if (state.follow) pollLive(true);
+      });
+      $('target').addEventListener('click', (e) => {
+        const btn = e.target.closest('button[data-target]');
+        if (btn) setTarget(btn.dataset.target);
+      });
+      $('role').addEventListener('change', (e) => { state.role = e.target.value; refresh(); });
+      $('search').addEventListener('input', renderPicker);
+      $('reset').addEventListener('click', () => {
+        state.enemy = []; state.ally = []; state.banned = [];
+        renderSlots(); renderPicker(); refresh();
+      });
+      $('sample').addEventListener('click', () => {
+        state.enemy = ['talon', 'leona', 'jinx'];
+        state.ally = ['ornn'];
+        state.banned = ['zed'];
+        state.role = 'Mid';
+        $('role').value = 'Mid';
+        renderSlots(); renderPicker(); refresh();
+      });
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') {
+          saveState();
+          if (liveTimer) clearInterval(liveTimer);
+          liveTimer = null;
+        } else {
+          saveState();
+          startLivePolling();
+          pollLive(true);
+        }
+      });
+      try {
+        const saved = localStorage.getItem('lol-comp-state');
+        if (saved) {
+          const s = JSON.parse(saved);
+          state.enemy = s.enemy || [];
+          state.ally = s.ally || [];
+          state.banned = s.banned || [];
+          state.role = s.role || '';
+          state.target = s.target || 'ally';
+          state.follow = s.follow !== false;
+          $('autosync').checked = state.follow;
+          $('role').value = state.role;
+          setTarget(state.target);
+        }
+      } catch (e) {}
+
+      load().then(() => { renderSlots(); refresh(); });
+      pollLive(true);
+      startLivePolling();
+    </script>
+  </body>
+</html>
