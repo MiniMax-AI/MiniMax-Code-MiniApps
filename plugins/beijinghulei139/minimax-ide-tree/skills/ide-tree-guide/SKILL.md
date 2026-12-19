@@ -1,6 +1,6 @@
 ---
 name: ide-tree-guide
-description: 在 MiniMax Code 中使用 MiniMax-ide-tree 轻量代码工作台：浏览项目目录树、搜索代码、查看只读 Git diff、让 AI 解释/审查/生成测试/一键加中文注释、按权限编辑保存文件、预览图片与 HTML、导出 Markdown 为 PDF/Word，以及运行 BAT/Shell 脚本或 ▶️ 一键运行项目时使用。
+description: 在 MiniMax Code 中使用 MiniMax-ide-tree 轻量代码工作台：浏览项目目录树、搜索代码、查看只读 Git diff、通过托管 MCP 工具让 Agent 读取目录/搜索/行级代码/Git 状态、让 AI 解释/审查/生成测试/一键加中文注释、按权限编辑保存文件、预览图片与 HTML、导出 Markdown 为 PDF/Word，以及运行 BAT/Shell 脚本或 ▶️ 一键运行项目时使用。
 ---
 
 # MiniMax-ide-tree 使用指南
@@ -55,6 +55,36 @@ description: 在 MiniMax Code 中使用 MiniMax-ide-tree 轻量代码工作台�
 - 不要替用户擅自开启权限或修改 `preferences.json`；先说明需要哪个开关以及为什么。
 - 只在所选项目根目录内读取和操作；不要把项目外文件或凭据内容带到页面上。开关关闭时服务端会返回 HTTP 403，这是预期的安全限制，不要尝试绕过。
 - 不要仅凭按钮点击就声称保存、运行或修改成功：以页面反馈、diff 或终端输出为准。
+
+## MCP 工具契约（1.3.0，设计冻结）
+
+- MCP server 名为 `idetree`，端点为 `/mcp/idetree`，全部工具只读；不提供写文件、跑脚本或切换目录的工具。
+- 路径参数一律是相对当前项目根目录的 `/` 分隔路径，禁止 `.` 与 `..`；越界返回 `outside_root`。
+- 每个工具的正常结果放在 MCP `content[0].text` 中，为单行 JSON；失败时返回 `isError: true`，并在 `content[0].text` 中给出 `{ "error": { "code": "...", "message": "..." } }`。
+- 稳定错误码：`no_root`、`invalid_path`、`outside_root`、`not_found`、`not_file`、`not_directory`、`unreadable`、`forbidden`、`git_unavailable`、`not_a_repo`、`empty_query`、`query_too_long`、`tool_error`。
+
+| 工具 | 入参 | 正常返回（JSON摘要） |
+| --- | --- | --- |
+| `idetree.tree` | `{ dir?: string, showHidden?: boolean }` | `{ root, dir, entries: [{ name, path, type }], truncated, total }` |
+| `idetree.search` | `{ query: string, includeHidden?: boolean }` | `{ query, files: [{ path, name }], matches: [{ path, name, line, text }], truncated, scannedFiles }` |
+| `idetree.read_lines` | `{ path: string, start?: number, end?: number }` | `{ path, name, language, totalLines, range: { start, end }, lines: [{ line, text }], hasMore, truncated, contentHash }`；`start`/`end` 为 1-based 闭区间，单次最多 400 行 |
+| `idetree.outline` | `{ path: string }` | `{ path, symbols: [{ name, kind, line, depth }] }` |
+| `idetree.imports` | `{ path: string }` | `{ path, imports: [{ spec, line, target }] }`；`target` 为解析到的项目内相对路径或 `null` |
+| `idetree.git_status` | `{}` | `{ available, branch, files: [{ path, status, xy, staged, unstaged, untracked }], truncated, reason? }` |
+| `idetree.git_diff` | `{ path: string, staged?: boolean, untracked?: boolean }` | `{ available, path, staged, untracked, diff, additions, deletions, truncated, binary, tooLarge?, reason? }` |
+
+**交给输入框的送审文本格式（M2 使用，现冻结）**：
+
+```text
+【MiniMax-ide-tree】
+项目：<项目目录名>
+位置：<相对路径>:<起始行>-<结束行>   # 无行号时省略本行
+任务：<用户问题或审查要求>
+上下文：
+<选中的代码行 / diff 片段 / 搜索结果，保持原样>
+```
+
+调用 `host.composer.append` 时每次都会弹出宿主确认框，用户确认后文字进入输入框，必须由用户自己发送；不要绕过确认直接当作已发送。
 
 ## 排障
 

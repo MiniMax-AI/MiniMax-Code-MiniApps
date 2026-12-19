@@ -12,6 +12,7 @@ English documentation: [README.md](README.md)。
 
 - **看代码**：项目目录树、文件内容与语法高亮、全局搜索、符号大纲、import 跳转、图片预览、沙箱 HTML 预览、只读 Git 改动与 diff。
 - **让 AI 干活**：对当前文件、选中代码或 Git diff 执行解释 / 审查 / 生成测试；一键为程序文件添加中文注释；把 AI 建议交给宿主 Agent 修改文件并展示修改对比。
+- **让 Agent 直接调用**：内置托管 MCP 工具 `idetree.*`，宿主 Agent 可列目录、搜索、按行读文件、查看符号/引用与 Git 状态/diff，全部只读且限定在当前项目根目录内。
 - **动手改与跑**：按需开启权限后编辑保存文件、运行 Shell/BAT 脚本、点击项目名称右侧的 ▶️ 自动识别项目类型并在系统终端启动；Markdown 可一键导出 PDF / Word。
 - **默认安全**：默认只读，不联网、不上传代码；文件写入、脚本执行与打开任意目录默认关闭，可在「权限设置」中逐项开启。
 
@@ -82,6 +83,13 @@ English documentation: [README.md](README.md)。
 - 可浏览子目录、点击「↑ 上一级」返回上级，或在输入框填写目录绝对路径后按 Enter / 点击「前往」跳转；点击「选择当前目录」即可切换项目，标题、路径与目录树同步更新。
 - 未开启该开关时只自动打开当前会话的项目目录：如果当前会话没有项目目录，或关闭了 `session: read`，请开启后手动输入路径。
 
+### 9. 让 Agent 直接调用 MCP 工具
+
+- 插件声明了托管 MCP server `idetree`（端点 `/mcp/idetree`），宿主 Agent 无需打开页面即可调用 7 个只读工具：`idetree.tree`、`idetree.search`、`idetree.read_lines`、`idetree.outline`、`idetree.imports`、`idetree.git_status`、`idetree.git_diff`。
+- 工具复用工作台同一套路径校验与只读逻辑：只读取当前项目根目录内的内容，禁止 `..` 与符号链接越界，不提供写文件、执行脚本或切换目录的工具。
+- `idetree.read_lines` 的行号为 1-based 闭区间，单次最多 400 行，超出时返回 `hasMore` / `truncated`；`idetree.search` 返回文件名命中与带行号的文本命中。
+- 工具清单与错误码见内置 Skill `skills/ide-tree-guide/SKILL.md`；这些工具不增加新的数据访问范围，也不影响三个本地操作开关。
+
 ## 界面按钮速查
 
 | 位置 | 按钮 / 入口 | 作用 | 前提 |
@@ -135,6 +143,7 @@ HTML 预览运行在不透明源沙箱中，并通过 CSP 禁止页面脚本发�
 
 ## 最近更新
 
+- **1.3.0**：新增托管 MCP server `idetree`，向宿主 Agent 暴露 7 个只读工具（目录、搜索、按行读取、符号大纲、import 引用、Git 状态与 diff）；工具复用工作台的路径边界与只读逻辑，并更新内置 Skill 与双语文档。
 - **1.2.12**：新增内置 Skill `ide-tree-guide`，让宿主 Agent 按统一说明指导用户打开工作台、浏览/搜索代码、处理 Git 与 AI 操作、按权限编辑或运行项目。
 - **1.2.11**：▶️ 一键运行项目按钮禁用时，悬浮提示会明确说明不可点击的原因（未识别到启动入口、未开启「允许运行本地脚本」、无法读取运行状态等）以及启用条件。
 - **1.2.10**：项目名称右侧新增 **▶️ 一键运行项目**，自动识别 Node/Web、Python、Java、Go、Rust、.NET 与根目录启动脚本并在系统终端窗口运行；新增中文使用指南与界面预览图。
@@ -188,6 +197,7 @@ HTML 预览运行在不透明源沙箱中，并通过 CSP 禁止页面脚本发�
 
 - MiniMax Code 3.1.27 桌面端，macOS（Apple silicon）。
 - 要求 MiniMax Code 3.1.20 及以上版本（`miniapp/miniapp.json` 中的 `engines.mcode`）。
+- 1.3.0 的 MCP 端点与 7 个只读工具由 `node --test tests/server.test.mjs` 覆盖（初始化、工具清单、搜索与按行读取、目录/大纲/引用、Git 状态与 diff，以及无根目录、路径穿越、符号链接越界的错误码）；托管 MCP 在宿主客户端内的工具发现与调用尚未实测。
 - 客户端验收覆盖（1.2.3–1.2.9；从 1.2.5 起，写入与脚本功能需先开启对应开关）：自动加载当前项目目录树、嵌套目录展开与折叠、点击文件显示高亮内容与行号、二进制文件占位、隐藏文件开关、刷新后状态恢复、全局搜索与点击命中定位行、符号大纲定位与 import 跳转、GBK 编码的 `.bat` 文件显示、图片预览、Git 状态与工作区/暂存区/未跟踪 diff、直接编辑与 `Ctrl/⌘+S` 保存、外部修改冲突保留草稿、AI 会话刷新后恢复、「交给 Agent 执行」后自动展示修改对比、`.bat` 文件显示「运行BAT」按钮且非 Windows 下禁用并提示、shell 脚本显示「运行Shell脚本」按钮且非 shell 文件不显示、HTML 文件顶部显示「预览HTML」按钮并可在沙箱中渲染页面与相对资源，以及浏览器 console 与网络日志无错误、无失败请求。Windows 上调用 `cmd.exe` 实际运行 BAT 的行为需在 Windows 宿主上验证；Linux 下终端模拟器启动需在对应桌面环境验证。1.2.5 的默认关闭「权限设置」对话框已在同一客户端验证（三个开关默认关闭，开启「允许写入项目文件」前「编辑」禁用、开启后可用、关闭后再次禁用），服务端 403 行为由 `node --test tests/server.test.mjs` 覆盖（默认只读模式下文件写入、脚本执行与自定义目录切换均返回 HTTP 403；开启写入开关后保存成功）。1.2.6–1.2.8 的头部项目名称/路径同步、📁 目录选择器与 👀 大纲折叠也在同一客户端验证（头部标题显示项目目录名、刷新同步当前会话项目，📁 按钮位于项目名称前；开启「允许打开任意目录」后目录选择器可浏览子目录、返回上一级、输入绝对路径前往并切换项目，关闭时显示门禁提示并引导到权限设置；点击 👀 折叠与展开大纲与引用），且 console 与网络日志无错误、无失败请求；`node --test tests/server.test.mjs` 同时覆盖 `GET /api/dirs` 默认 403、开启后列出子目录并切换自定义目录。1.2.9 在同一客户端验证：仅 Markdown 文件显示「导出PDF格式」「导出Word格式」按钮，可将 `README.pdf`（9 页，已目视检查首页标题层级、加粗、行内代码、链接与中文）与 `README.docx`（有效 OOXML 压缩包，中文内容可提取）保存到 `~/Downloads` 且不覆盖已有文件；临时 Python 文件显示「一键加注释」按钮，点击后调用宿主 Agent 添加简洁中文注释且未改动可执行代码，并自动展示修改对比；截断大文件的 Markdown 导出与 Microsoft Word 中打开 `.docx` 的显示效果未单独验证。1.2.10 在同一客户端验证：工作区根目录无可用启动清单时 **▶️** 按钮禁用并显示说明；切换到临时 Node 测试项目（`package.json` 的 `dev` 脚本）后按钮启用且悬停显示识别到的命令，点击后页面显示「已启动：npm run dev」，macOS Terminal 在项目根目录打开并执行 `npm run dev`，窗口可看到脚本输出与 `[Process exited with code 0]`，退出后停留在项目目录提示符且无挂起作业；切回原项目后按钮恢复禁用。`node --test tests/server.test.mjs` 覆盖 Node/Python/Java/Go/根目录脚本识别、未识别与无目录状态，以及 `POST /api/run-project` 默认返回 HTTP 403。Python/Java/Go 项目的实际启动与 Windows/Linux 终端启动未单独验证。1.2.11 在同一客户端验证：无启动入口时悬浮 ▶️ 显示未识别原因与支持清单；临时 Node 测试项目关闭「允许运行本地脚本」后悬浮显示不可点击原因与开启路径，重新开启后恢复可点击并显示识别命令。1.2.12 新增内置 Skill `skills/ide-tree-guide/SKILL.md`，并通过社区仓库 `npm run check` 与 `npm run validate` 校验（Skill frontmatter、manifest 引用与包结构均通过）。
 
 ## 数据与访问
@@ -199,7 +209,7 @@ HTML 预览运行在不透明源沙箱中，并通过 CSP 禁止页面脚本发�
   - 插件自有状态：Mini App 自有数据目录（`context.dataDir`）下的 `state.json`（选中的项目目录、展开目录、选中文件、隐藏文件开关）、`ai-state.json`（AI 会话 ID 与有界消息记录，最多保留 200 条、单条 20,000 字符）与 `preferences.json`（三个本地操作开关，默认全部关闭），均采用原子写入。不会修改或删除项目目录中的其他内容。
 - **网络**：无。应用不发起任何对外网络请求，不访问外部主机，不上报遥测，所有数据都保存在本机。
 - **进程**：MiniMax Code 启动的包内 Node 服务（`miniapp/node/server.mjs`）；查看 Git 改动或 diff 时以只读方式调用本机 `git`（`git status`、`git diff`、`git ls-files` 等只读子命令），通过 `execFile` 直接传参、不经过 shell、不使用 `--` 之外的路径拼接，并限制输出大小。本地脚本执行默认关闭（见[本地操作开关](#本地操作开关)）；「允许运行本地脚本」未开启时，`POST /api/run-bat`、`POST /api/run-shell` 与 `POST /api/run-project` 返回 HTTP 403 `script_execution_disabled`，不会启动任何进程或终端。`GET /api/run-project` 为只读识别：只读取当前项目根目录内的清单文件和文件名以选择固定启动命令。开启后，在 Windows 上，仅当用户点击 `.bat` 文件工具条中的「运行BAT」按钮时，才通过 `cmd.exe` 在新控制台窗口启动运行该文件（工作目录为文件所在目录）；在 macOS 上，点击 `.sh`/`.bash`/`.zsh` 文件的「运行Shell脚本」按钮时，会在系统临时目录生成一个一次性 `.command` 包装脚本（约 5 分钟后清理），并通过系统 Terminal 在新窗口运行；在 Linux 上则尝试 `gnome-terminal`、`konsole`、`xfce4-terminal`、`x-terminal-emulator`、`kitty`、`alacritty`、`xterm` 等已安装的终端模拟器（需要图形桌面环境）。点击顶部 **▶️** 按钮时，通过相同的终端启动路径在项目根目录运行服务端识别出的项目命令（macOS/Linux 使用调用用户登录 shell 的临时 `.command` 包装脚本；Windows 打开新的 `cmd` 窗口），根目录启动脚本复用现有 `.bat`/`.sh` 启动逻辑；Windows 下参数含 cmd 特殊字符会被拒绝。页面无法传入任意命令，识别只根据项目清单套用固定命令模板。命令均以当前用户权限执行项目代码，请开启开关后只运行可信项目。本应用不会自动运行任何脚本，也不会在不支持的系统上执行对应脚本。非 Git 仓库或缺少 `git` 时自动降级。
-- **Agent 访问**：仅在用户点击 AI 操作、发送问题、点击「一键加注释」或点击「交给 Agent 执行」时，通过宿主 `window.miniapp.agent` API 在当前会话的 Agent 上发起一轮对话。提示词会附带项目根目录、文件相对路径以及（如有）选中行范围和代码片段或 diff 摘要。「一键加注释」要求宿主 Agent 直接编辑目标文件以添加中文注释（Agent 的编辑操作走其自身授权流程），「交给 Agent 执行」把修改要求交给宿主 Agent，本应用不直接应用 AI 补丁；修改后本应用仅重新读取目标文件并展示本地对比。本应用自身不调用外部模型 API，不保存任何密钥，也不读取会话消息内容（仅使用 `window.miniapp.session.get()` 返回的 `workspaceDir`）。
+- **Agent 访问**：仅在用户点击 AI 操作、发送问题、点击「一键加注释」或点击「交给 Agent 执行」时，通过宿主 `window.miniapp.agent` API 在当前会话的 Agent 上发起一轮对话。提示词会附带项目根目录、文件相对路径以及（如有）选中行范围和代码片段或 diff 摘要。「一键加注释」要求宿主 Agent 直接编辑目标文件以添加中文注释（Agent 的编辑操作走其自身授权流程），「交给 Agent 执行」把修改要求交给宿主 Agent，本应用不直接应用 AI 补丁；修改后本应用仅重新读取目标文件并展示本地对比。本应用自身不调用外部模型 API，不保存任何密钥，也不读取会话消息内容（仅使用 `window.miniapp.session.get()` 返回的 `workspaceDir`）。1.3.0 起，宿主 Agent 还可通过托管 MCP 工具读取同一项目根目录内的目录、文件行、符号/引用与 Git 状态/diff；这些工具只读，不增加写入或执行能力。
 - **HTML 预览隔离**：预览内容由主页面通过只读 `/preview/` 路由抓取并内联本地资源后，以 `srcdoc` 交给 `sandbox="allow-scripts allow-modals allow-popups"`（不含 `allow-same-origin`）的 `iframe` 渲染，运行在不透明源（opaque origin）中，不能读取或修改编辑器页面 DOM、存储或调用 `/api/*`。内联文档注入 CSP，禁止脚本发起的网络请求（`connect-src 'none'`，即 `fetch`/XHR/WebSocket 等）与表单提交（`form-action 'none'`），并禁止 `<object>` 嵌入；页面显式引用的 http/https 外部资源（如 CDN 脚本、图片、字体、外部 iframe）仍可加载，请只预览可信的 HTML 文件。
 - **设备访问**：不使用麦克风、摄像头、系统通知或宿主导航读取。
 - **状态位置**：由 MiniMax Code 管理的插件自有数据目录，而非项目目录；删除 `state.json` / `ai-state.json` / `preferences.json` 可重置记住的视图状态、AI 会话与本地操作开关（所有开关恢复为关闭）。
@@ -209,7 +219,8 @@ HTML 预览运行在不透明源沙箱中，并通过 CSP 禁止页面脚本发�
 ```text
 minimax-ide-tree/
 ├── .minimax-plugin/
-│   └── plugin.json        # 插件清单（名称、版本、图标、元数据）
+│   └── plugin.json        # 插件清单（名称、版本、图标、元数据、MCP 声明）
+├── servers.mcp.json       # 托管 MCP server 声明（streamable-http）
 ├── package.json           # Mini App 声明入口（mcode.miniApp）
 ├── icon.png
 ├── README.md

@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import { createServer } from 'node:http';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import test from 'node:test';
 
 import { start } from '../miniapp/node/server.mjs';
 
+const execFileAsync = promisify(execFile);
 const packageRoot = fileURLToPath(new URL('..', import.meta.url));
 
 function freePort() {
@@ -20,6 +23,36 @@ function freePort() {
       server.close((error) => (error ? reject(error) : resolve(port)));
     });
   });
+}
+
+async function mcpCall(base, method, params = {}) {
+  const response = await fetch(`${base}/mcp/idetree`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream',
+      origin: base,
+    },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+  });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.jsonrpc, '2.0');
+  return body;
+}
+
+async function mcpTool(base, name, args = {}) {
+  const body = await mcpCall(base, 'tools/call', { name, arguments: args });
+  assert.equal(body.error, undefined);
+  assert.equal(body.result.isError, undefined);
+  return JSON.parse(body.result.content[0].text);
+}
+
+async function mcpToolError(base, name, args = {}) {
+  const body = await mcpCall(base, 'tools/call', { name, arguments: args });
+  assert.equal(body.error, undefined);
+  assert.equal(body.result.isError, true);
+  return JSON.parse(body.result.content[0].text);
 }
 
 test('default read-only mode rejects file writes and script execution with HTTP 403', async () => {
@@ -273,6 +306,433 @@ test('project run detection identifies Node, Python, Java, Go and script project
     const denied = await postJson('/api/run-project', {});
     assert.equal(denied.status, 403);
     assert.equal((await denied.json()).error, 'script_execution_disabled');
+  } finally {
+    await lifecycle.dispose();
+    controller.abort();
+    await rm(baseDir, { recursive: true, force: true });
+  }
+});
+
+test('MCP endpoint initializes and lists read-only idetree tools', async () => {
+  const baseDir = await mkdtemp(join(tmpdir(), 'minimax-ide-tree-mcp-test-'));
+  const workspaceDir = join(baseDir, 'workspace');
+  await mkdir(join(baseDir, 'data'), { recursive: true });
+  await mkdir(workspaceDir, { recursive: true });
+  await writeFile(join(workspaceDir, 'app.js'), 'export function greet() { return 1; }\n', 'utf8');
+
+  const port = await freePort();
+  const controller = new AbortController();
+  const context = {
+    pluginId: 'minimax-ide-tree',
+    pluginRoot: packageRoot,
+    dataDir: join(baseDir, 'data'),
+    listen: { host: '127.0.0.1', port },
+    signal: controller.signal,
+    session: {
+      async get(sessionId) {
+        if (sessionId === 'session-1') {
+          return { sessionId, workspaceDir, isDefaultWorkspace: false };
+        }
+        const error = new Error('session_not_found');
+        error.code = 'SESSION_NOT_FOUND';
+        throw error;
+      },
+    },
+    logger: { debug() {}, info() {}, warn() {}, error() {} },
+  };
+  const lifecycle = await start(context);
+  const base = `http://127.0.0.1:${port}`;
+  const mcpPost = (body) =>
+    fetch(`${base}/mcp/idetree`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+        origin: base,
+      },
+      body: JSON.stringify(body),
+    });
+
+  try {
+    const rootRes = await fetch(`${base}/api/root`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: base },
+      body: JSON.stringify({ path: workspaceDir, sessionId: 'session-1' }),
+    });
+    assert.equal(rootRes.status, 200);
+
+    const initRes = await mcpPost({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: {
+        protocolVersion: '2025-06-18',
+        capabilities: {},
+        clientInfo: { name: 'test', version: '1' },
+      },
+    });
+    assert.equal(initRes.status, 200);
+    const init = await initRes.json();
+    assert.equal(init.result.serverInfo.name, 'minimax-ide-tree');
+    assert.equal(init.result.protocolVersion, '2025-06-18');
+
+    const listRes = await mcpPost({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} });
+    assert.equal(listRes.status, 200);
+    const list = await listRes.json();
+    const names = list.result.tools.map((tool) => tool.name).sort();
+    assert.deepEqual(names, [
+      'idetree.git_diff',
+      'idetree.git_status',
+      'idetree.imports',
+      'idetree.outline',
+      'idetree.read_lines',
+      'idetree.search',
+      'idetree.tree',
+    ]);
+    assert.equal(list.result.tools.every((tool) => tool.inputSchema && tool.inputSchema.type === 'object'), true);
+  } finally {
+    await lifecycle.dispose();
+    controller.abort();
+    await rm(baseDir, { recursive: true, force: true });
+  }
+});
+
+test('MCP idetree.search returns file and line matches scoped to the current project', async () => {
+  const baseDir = await mkdtemp(join(tmpdir(), 'minimax-ide-tree-mcp-search-test-'));
+  const workspaceDir = join(baseDir, 'workspace');
+  await mkdir(join(baseDir, 'data'), { recursive: true });
+  await mkdir(join(workspaceDir, 'src'), { recursive: true });
+  await mkdir(join(workspaceDir, 'node_modules', 'pkg'), { recursive: true });
+  await writeFile(join(workspaceDir, 'src', 'app.js'), 'export function greet() { return 42; }\n// marker\n', 'utf8');
+  await writeFile(join(workspaceDir, 'src', 'util.js'), 'export const marker = 1;\n', 'utf8');
+  await writeFile(join(workspaceDir, 'node_modules', 'pkg', 'index.js'), 'marker\n', 'utf8');
+
+  const port = await freePort();
+  const controller = new AbortController();
+  const context = {
+    pluginId: 'minimax-ide-tree',
+    pluginRoot: packageRoot,
+    dataDir: join(baseDir, 'data'),
+    listen: { host: '127.0.0.1', port },
+    signal: controller.signal,
+    session: {
+      async get(sessionId) {
+        if (sessionId === 'session-1') return { sessionId, workspaceDir, isDefaultWorkspace: false };
+        const error = new Error('session_not_found');
+        error.code = 'SESSION_NOT_FOUND';
+        throw error;
+      },
+    },
+    logger: { debug() {}, info() {}, warn() {}, error() {} },
+  };
+  const lifecycle = await start(context);
+  const base = `http://127.0.0.1:${port}`;
+
+  try {
+    const rootRes = await fetch(`${base}/api/root`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: base },
+      body: JSON.stringify({ path: workspaceDir, sessionId: 'session-1' }),
+    });
+    assert.equal(rootRes.status, 200);
+
+    const result = await mcpTool(base, 'idetree.search', { query: 'marker' });
+    assert.equal(result.query, 'marker');
+    assert.deepEqual(result.files, []);
+    assert.deepEqual([...new Set(result.matches.map((item) => item.path))].sort(), ['src/app.js', 'src/util.js']);
+    const appMatch = result.matches.find((item) => item.path === 'src/app.js');
+    assert.equal(appMatch.line, 2);
+    assert.equal(appMatch.text, '// marker');
+    assert.equal(result.matches.some((item) => item.path.startsWith('node_modules/')), false);
+  } finally {
+    await lifecycle.dispose();
+    controller.abort();
+    await rm(baseDir, { recursive: true, force: true });
+  }
+});
+
+test('MCP idetree.read_lines returns the requested 1-based inclusive line range', async () => {
+  const baseDir = await mkdtemp(join(tmpdir(), 'minimax-ide-tree-mcp-lines-test-'));
+  const workspaceDir = join(baseDir, 'workspace');
+  await mkdir(join(baseDir, 'data'), { recursive: true });
+  await mkdir(workspaceDir, { recursive: true });
+  await writeFile(join(workspaceDir, 'note.txt'), 'alpha\nbeta\ngamma', 'utf8');
+
+  const port = await freePort();
+  const controller = new AbortController();
+  const context = {
+    pluginId: 'minimax-ide-tree',
+    pluginRoot: packageRoot,
+    dataDir: join(baseDir, 'data'),
+    listen: { host: '127.0.0.1', port },
+    signal: controller.signal,
+    session: {
+      async get(sessionId) {
+        if (sessionId === 'session-1') return { sessionId, workspaceDir, isDefaultWorkspace: false };
+        const error = new Error('session_not_found');
+        error.code = 'SESSION_NOT_FOUND';
+        throw error;
+      },
+    },
+    logger: { debug() {}, info() {}, warn() {}, error() {} },
+  };
+  const lifecycle = await start(context);
+  const base = `http://127.0.0.1:${port}`;
+
+  try {
+    const rootRes = await fetch(`${base}/api/root`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: base },
+      body: JSON.stringify({ path: workspaceDir, sessionId: 'session-1' }),
+    });
+    assert.equal(rootRes.status, 200);
+
+    const result = await mcpTool(base, 'idetree.read_lines', { path: 'note.txt', start: 1, end: 2 });
+    assert.equal(result.path, 'note.txt');
+    assert.equal(result.totalLines, 3);
+    assert.deepEqual(result.range, { start: 1, end: 2 });
+    assert.deepEqual(result.lines, [
+      { line: 1, text: 'alpha' },
+      { line: 2, text: 'beta' },
+    ]);
+    assert.equal(result.hasMore, true);
+    assert.equal(typeof result.contentHash, 'string');
+  } finally {
+    await lifecycle.dispose();
+    controller.abort();
+    await rm(baseDir, { recursive: true, force: true });
+  }
+});
+
+test('MCP idetree.tree lists one directory level and can include hidden entries', async () => {
+  const baseDir = await mkdtemp(join(tmpdir(), 'minax-ide-tree-mcp-tree-test-'));
+  const workspaceDir = join(baseDir, 'workspace');
+  await mkdir(join(baseDir, 'data'), { recursive: true });
+  await mkdir(join(workspaceDir, 'src'), { recursive: true });
+  await writeFile(join(workspaceDir, 'README.md'), '# Demo\n', 'utf8');
+  await writeFile(join(workspaceDir, '.secret'), 'hidden\n', 'utf8');
+  await writeFile(join(workspaceDir, 'src', 'app.js'), 'export const x = 1;\n', 'utf8');
+
+  const port = await freePort();
+  const controller = new AbortController();
+  const context = {
+    pluginId: 'minimax-ide-tree',
+    pluginRoot: packageRoot,
+    dataDir: join(baseDir, 'data'),
+    listen: { host: '127.0.0.1', port },
+    signal: controller.signal,
+    session: {
+      async get(sessionId) {
+        if (sessionId === 'session-1') return { sessionId, workspaceDir, isDefaultWorkspace: false };
+        const error = new Error('session_not_found');
+        error.code = 'SESSION_NOT_FOUND';
+        throw error;
+      },
+    },
+    logger: { debug() {}, info() {}, warn() {}, error() {} },
+  };
+  const lifecycle = await start(context);
+  const base = `http://127.0.0.1:${port}`;
+
+  try {
+    const rootRes = await fetch(`${base}/api/root`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: base },
+      body: JSON.stringify({ path: workspaceDir, sessionId: 'session-1' }),
+    });
+    assert.equal(rootRes.status, 200);
+
+    const root = await mcpTool(base, 'idetree.tree', { dir: '' });
+    assert.equal(root.root, await realpath(workspaceDir));
+    assert.equal(root.dir, '');
+    const names = root.entries.map((entry) => entry.name);
+    assert.deepEqual(names, ['src', 'README.md']);
+    assert.equal(root.entries.find((entry) => entry.name === 'src').type, 'dir');
+
+    const withHidden = await mcpTool(base, 'idetree.tree', { dir: '', showHidden: true });
+    assert.equal(withHidden.entries.some((entry) => entry.name === '.secret'), true);
+
+    const src = await mcpTool(base, 'idetree.tree', { dir: 'src' });
+    assert.deepEqual(src.entries.map((entry) => entry.path), ['src/app.js']);
+  } finally {
+    await lifecycle.dispose();
+    controller.abort();
+    await rm(baseDir, { recursive: true, force: true });
+  }
+});
+
+test('MCP idetree.outline and idetree.imports reuse the workbench code analysis', async () => {
+  const baseDir = await mkdtemp(join(tmpdir(), 'minimax-ide-tree-mcp-analysis-test-'));
+  const workspaceDir = join(baseDir, 'workspace');
+  await mkdir(join(baseDir, 'data'), { recursive: true });
+  await mkdir(join(workspaceDir, 'src'), { recursive: true });
+  await writeFile(
+    join(workspaceDir, 'src', 'app.js'),
+    "import { helper } from './util.js';\nexport function greet() { return helper(); }\n",
+    'utf8',
+  );
+  await writeFile(join(workspaceDir, 'src', 'util.js'), 'export function helper() { return 1; }\n', 'utf8');
+
+  const port = await freePort();
+  const controller = new AbortController();
+  const context = {
+    pluginId: 'minimax-ide-tree',
+    pluginRoot: packageRoot,
+    dataDir: join(baseDir, 'data'),
+    listen: { host: '127.0.0.1', port },
+    signal: controller.signal,
+    session: {
+      async get(sessionId) {
+        if (sessionId === 'session-1') return { sessionId, workspaceDir, isDefaultWorkspace: false };
+        const error = new Error('session_not_found');
+        error.code = 'SESSION_NOT_FOUND';
+        throw error;
+      },
+    },
+    logger: { debug() {}, info() {}, warn() {}, error() {} },
+  };
+  const lifecycle = await start(context);
+  const base = `http://127.0.0.1:${port}`;
+
+  try {
+    const rootRes = await fetch(`${base}/api/root`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: base },
+      body: JSON.stringify({ path: workspaceDir, sessionId: 'session-1' }),
+    });
+    assert.equal(rootRes.status, 200);
+
+    const outline = await mcpTool(base, 'idetree.outline', { path: 'src/app.js' });
+    assert.equal(outline.path, 'src/app.js');
+    assert.deepEqual(outline.symbols, [{ name: 'greet', kind: 'function', line: 2, depth: 0 }]);
+
+    const imports = await mcpTool(base, 'idetree.imports', { path: 'src/app.js' });
+    assert.deepEqual(imports.imports, [{ spec: './util.js', line: 1, target: 'src/util.js' }]);
+  } finally {
+    await lifecycle.dispose();
+    controller.abort();
+    await rm(baseDir, { recursive: true, force: true });
+  }
+});
+
+test('MCP git tools expose read-only status and diffs for the current project', async () => {
+  const baseDir = await mkdtemp(join(tmpdir(), 'minimax-ide-tree-mcp-git-test-'));
+  const workspaceDir = join(baseDir, 'workspace');
+  await mkdir(join(baseDir, 'data'), { recursive: true });
+  await mkdir(workspaceDir, { recursive: true });
+  const git = (args) => execFileAsync('git', ['-C', workspaceDir, ...args]);
+  await git(['init', '-q']);
+  await git(['config', 'user.email', 'test@example.com']);
+  await git(['config', 'user.name', 'Test']);
+  await writeFile(join(workspaceDir, 'note.txt'), 'before\n', 'utf8');
+  await git(['add', 'note.txt']);
+  await git(['commit', '-q', '-m', 'initial']);
+  await writeFile(join(workspaceDir, 'note.txt'), 'before\nafter\n', 'utf8');
+  await writeFile(join(workspaceDir, 'untracked.txt'), 'new\n', 'utf8');
+
+  const port = await freePort();
+  const controller = new AbortController();
+  const context = {
+    pluginId: 'minimax-ide-tree',
+    pluginRoot: packageRoot,
+    dataDir: join(baseDir, 'data'),
+    listen: { host: '127.0.0.1', port },
+    signal: controller.signal,
+    session: {
+      async get(sessionId) {
+        if (sessionId === 'session-1') return { sessionId, workspaceDir, isDefaultWorkspace: false };
+        const error = new Error('session_not_found');
+        error.code = 'SESSION_NOT_FOUND';
+        throw error;
+      },
+    },
+    logger: { debug() {}, info() {}, warn() {}, error() {} },
+  };
+  const lifecycle = await start(context);
+  const base = `http://127.0.0.1:${port}`;
+
+  try {
+    const rootRes = await fetch(`${base}/api/root`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: base },
+      body: JSON.stringify({ path: workspaceDir, sessionId: 'session-1' }),
+    });
+    assert.equal(rootRes.status, 200);
+
+    const status = await mcpTool(base, 'idetree.git_status', {});
+    assert.equal(status.available, true);
+    assert.equal(typeof status.branch, 'string');
+    const note = status.files.find((file) => file.path === 'note.txt');
+    assert.equal(note.status, 'modified');
+    assert.equal(note.unstaged, true);
+    assert.equal(status.files.some((file) => file.path === 'untracked.txt' && file.status === 'untracked'), true);
+
+    const diff = await mcpTool(base, 'idetree.git_diff', { path: 'note.txt' });
+    assert.equal(diff.available, true);
+    assert.equal(diff.path, 'note.txt');
+    assert.equal(diff.diff.includes('+after'), true);
+    assert.equal(diff.additions >= 1, true);
+
+    const untracked = await mcpTool(base, 'idetree.git_diff', { path: 'untracked.txt', untracked: true });
+    assert.equal(untracked.untracked, true);
+    assert.equal(untracked.diff.includes('+new'), true);
+  } finally {
+    await lifecycle.dispose();
+    controller.abort();
+    await rm(baseDir, { recursive: true, force: true });
+  }
+});
+
+test('MCP tools reject missing root, traversal and symlink escapes with stable error codes', async () => {
+  const baseDir = await mkdtemp(join(tmpdir(), 'minimax-ide-tree-mcp-boundary-test-'));
+  const workspaceDir = join(baseDir, 'workspace');
+  const outsideDir = join(baseDir, 'outside');
+  await mkdir(join(baseDir, 'data'), { recursive: true });
+  await mkdir(workspaceDir, { recursive: true });
+  await mkdir(outsideDir, { recursive: true });
+  await writeFile(join(outsideDir, 'secret.txt'), 'secret\n', 'utf8');
+  await symlink(join(outsideDir, 'secret.txt'), join(workspaceDir, 'leak.txt'));
+
+  const port = await freePort();
+  const controller = new AbortController();
+  const context = {
+    pluginId: 'minimax-ide-tree',
+    pluginRoot: packageRoot,
+    dataDir: join(baseDir, 'data'),
+    listen: { host: '127.0.0.1', port },
+    signal: controller.signal,
+    session: {
+      async get(sessionId) {
+        if (sessionId === 'session-1') return { sessionId, workspaceDir, isDefaultWorkspace: false };
+        const error = new Error('session_not_found');
+        error.code = 'SESSION_NOT_FOUND';
+        throw error;
+      },
+    },
+    logger: { debug() {}, info() {}, warn() {}, error() {} },
+  };
+  const lifecycle = await start(context);
+  const base = `http://127.0.0.1:${port}`;
+
+  try {
+    const noRoot = await mcpToolError(base, 'idetree.read_lines', { path: 'secret.txt' });
+    assert.equal(noRoot.error.code, 'no_root');
+
+    const rootRes = await fetch(`${base}/api/root`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: base },
+      body: JSON.stringify({ path: workspaceDir, sessionId: 'session-1' }),
+    });
+    assert.equal(rootRes.status, 200);
+
+    const traversal = await mcpToolError(base, 'idetree.read_lines', { path: '../outside/secret.txt' });
+    assert.equal(traversal.error.code, 'invalid_path');
+
+    const escaped = await mcpToolError(base, 'idetree.read_lines', { path: 'leak.txt' });
+    assert.equal(escaped.error.code, 'outside_root');
+
+    const empty = await mcpToolError(base, 'idetree.search', { query: '' });
+    assert.equal(empty.error.code, 'empty_query');
   } finally {
     await lifecycle.dispose();
     controller.abort();

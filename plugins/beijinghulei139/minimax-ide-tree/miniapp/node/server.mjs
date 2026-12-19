@@ -99,6 +99,92 @@ const MAX_SEARCH_SCAN_FILES = 3000;
 const MAX_SEARCH_VISITED = 20000;
 /** 全局搜索：最多读取的总字节数（防止大仓库搜索过慢）。 */
 const MAX_SEARCH_TOTAL_BYTES = 20 * 1024 * 1024;
+/** 托管 MCP：单次 read_lines 最多返回的行数。 */
+const MAX_MCP_LINES = 400;
+/** 托管 MCP：服务端支持的协议版本。 */
+const MCP_PROTOCOL_VERSION = '2025-06-18';
+/* 修改备注：2026-12-19，Mavis，新增托管 MCP 工具定义（全部只读，不提供写入/执行/切换目录工具） */
+/** 托管 MCP 暴露给宿主 Agent 的只读工具清单。 */
+const MCP_TOOLS = Object.freeze([
+  {
+    name: 'idetree.tree',
+    description: '列出当前项目目录树中某一层的文件与目录（只读，限定在项目根目录内）。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dir: { type: 'string', description: '相对项目根目录的目录路径，空字符串表示根目录' },
+        showHidden: { type: 'boolean', description: '是否包含以点开头的隐藏条目' },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'idetree.search',
+    description: '在当前项目内按文件名或文本内容全局搜索，返回带行号的命中（只读）。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: '搜索关键词' },
+        includeHidden: { type: 'boolean', description: '是否搜索隐藏文件与隐藏目录' },
+      },
+      required: ['query'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'idetree.read_lines',
+    description: '读取当前项目内某个文本文件的指定行范围（1-based 闭区间，单次最多 400 行）。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: '相对项目根目录的文件路径' },
+        start: { type: 'integer', minimum: 1, description: '起始行，从 1 开始' },
+        end: { type: 'integer', minimum: 1, description: '结束行（含），从 1 开始' },
+      },
+      required: ['path'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'idetree.outline',
+    description: '提取当前项目内某个程序文件的符号大纲（函数、类、方法、标题等）。',
+    inputSchema: {
+      type: 'object',
+      properties: { path: { type: 'string', description: '相对项目根目录的文件路径' } },
+      required: ['path'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'idetree.imports',
+    description: '提取当前项目内某个文件的 import/require 引用，并解析项目内目标文件。',
+    inputSchema: {
+      type: 'object',
+      properties: { path: { type: 'string', description: '相对项目根目录的文件路径' } },
+      required: ['path'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'idetree.git_status',
+    description: '读取当前项目的只读 Git 工作区状态（已修改、已暂存、未跟踪文件）。',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
+    name: 'idetree.git_diff',
+    description: '读取当前项目内某个文件的只读 unified diff，可切换工作区/暂存区/未跟踪文件。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: '相对项目根目录的文件路径' },
+        staged: { type: 'boolean', description: '是否读取暂存区 diff' },
+        untracked: { type: 'boolean', description: '是否读取未跟踪文件的合成 diff' },
+      },
+      required: ['path'],
+      additionalProperties: false,
+    },
+  },
+]);
 /** 默认关闭的高风险本地操作开关（文件写入、脚本执行、任意目录切换）。 */
 const PREFERENCE_KEYS = ['allowFileWrites', 'allowScriptExecution', 'allowCustomRoot'];
 const DEFAULT_PREFERENCES = Object.freeze({
@@ -3067,6 +3153,232 @@ export async function start(context) {
     sendJson(response, 404, { error: 'not_found' });
   }
 
+  /**
+   * 抛出带稳定错误码的 MCP 工具错误。
+   * @param {string} code 错误码
+   * @param {string} [message] 可读信息
+   * @returns {never} 不返回
+   */
+  function mcpFail(code, message) {
+    throw Object.assign(new Error(message || code), { code });
+  }
+
+  /**
+   * 获取 MCP 工具使用的当前项目根目录。
+   * @returns {Promise<string>} 项目根目录 realpath
+   */
+  async function mcpRequireRoot() {
+    const root = await ensureRoot();
+    if (!root) mcpFail('no_root', 'no project root selected');
+    return root;
+  }
+
+  /**
+   * 托管 MCP 工具分发：全部复用现有只读业务逻辑，不提供写操作。
+   * @param {string} name 工具名
+   * @param {object} args 工具入参
+   * @returns {Promise<object>} 工具返回的业务 JSON
+   */
+  async function callMcpTool(name, args) {
+    if (name === 'idetree.search') {
+      const root = await mcpRequireRoot();
+      const query = typeof args.query === 'string' ? args.query.trim() : '';
+      if (!query) mcpFail('empty_query', 'query must not be empty');
+      if (query.length > MAX_SEARCH_QUERY) mcpFail('query_too_long', 'query is too long');
+      return searchProject(root, query, { includeHidden: args.includeHidden === true });
+    }
+
+    if (name === 'idetree.tree') {
+      const root = await mcpRequireRoot();
+      const listed = await listDir(root, typeof args.dir === 'string' ? args.dir : '');
+      if (listed.status !== 200) mcpFail(listed.body.error || 'tool_error', 'cannot list directory');
+      const showHidden = args.showHidden === true;
+      const entries = showHidden
+        ? listed.body.entries
+        : listed.body.entries.filter((entry) => !entry.name.startsWith('.'));
+      return {
+        root,
+        dir: listed.body.dir,
+        entries,
+        truncated: listed.body.truncated,
+        total: showHidden ? listed.body.total : entries.length,
+      };
+    }
+
+    if (name === 'idetree.outline' || name === 'idetree.imports') {
+      const root = await mcpRequireRoot();
+      const parts = normalizeRel(typeof args.path === 'string' ? args.path : '');
+      if (parts === null || parts.length === 0) mcpFail('invalid_path', 'invalid file path');
+      const info = await readFileInfo(root, parts.join('/'));
+      if (info.status !== 200) mcpFail(info.body.error || 'tool_error', 'cannot read file');
+      if (info.body.binary) mcpFail('unreadable', 'binary file cannot be analyzed');
+      if (name === 'idetree.outline') {
+        return { path: info.body.path, symbols: info.body.symbols };
+      }
+      return { path: info.body.path, imports: info.body.imports };
+    }
+
+    if (name === 'idetree.git_status') {
+      const root = await mcpRequireRoot();
+      return getGitStatus(root);
+    }
+
+    if (name === 'idetree.git_diff') {
+      const root = await mcpRequireRoot();
+      const parts = normalizeRel(typeof args.path === 'string' ? args.path : '');
+      if (parts === null || parts.length === 0) mcpFail('invalid_path', 'invalid file path');
+      const diff = await getGitDiff(root, parts.join('/'), {
+        staged: args.staged === true,
+        untracked: args.untracked === true,
+      });
+      if (diff.status !== 200) mcpFail(diff.body.error || 'tool_error', 'cannot read git diff');
+      return diff.body;
+    }
+
+    if (name === 'idetree.read_lines') {
+      const root = await mcpRequireRoot();
+      const parts = normalizeRel(typeof args.path === 'string' ? args.path : '');
+      if (parts === null || parts.length === 0) mcpFail('invalid_path', 'invalid file path');
+      const info = await readFileInfo(root, parts.join('/'));
+      if (info.status !== 200) mcpFail(info.body.error || 'tool_error', 'cannot read file');
+      if (info.body.binary) mcpFail('unreadable', 'binary file cannot be read as lines');
+
+      const allLines = String(info.body.content || '')
+        .split('\n')
+        .map((line) => (line.endsWith('\r') ? line.slice(0, -1) : line));
+      const totalLines = allLines.length;
+      const start = args.start === undefined ? 1 : Number(args.start);
+      const end = args.end === undefined ? start + MAX_MCP_LINES - 1 : Number(args.end);
+      if (!Number.isInteger(start) || start < 1) mcpFail('invalid_path', 'start must be an integer >= 1');
+      if (!Number.isInteger(end) || end < start) mcpFail('invalid_path', 'end must be an integer >= start');
+      if (start > totalLines) mcpFail('invalid_path', 'start is beyond end of file');
+
+      let clamped = false;
+      let requestedEnd = end;
+      if (requestedEnd - start + 1 > MAX_MCP_LINES) {
+        requestedEnd = start + MAX_MCP_LINES - 1;
+        clamped = true;
+      }
+      const safeEnd = Math.min(requestedEnd, totalLines);
+      const lines = allLines.slice(start - 1, safeEnd).map((text, index) => ({ line: start + index, text }));
+      return {
+        path: info.body.path,
+        name: info.body.name,
+        language: info.body.language,
+        totalLines,
+        range: { start, end: safeEnd },
+        lines,
+        hasMore: safeEnd < totalLines,
+        truncated: Boolean(info.body.truncated || clamped || safeEnd < end),
+        contentHash: info.body.contentHash,
+      };
+    }
+
+    mcpFail('tool_error', `unknown tool: ${name}`);
+  }
+
+  /**
+   * 处理托管 MCP 的 Streamable HTTP 请求（当前仅使用 JSON 响应）。
+   * @param {object} request HTTP 请求
+   * @param {object} response HTTP 响应
+   * @returns {Promise<void>} 处理完成
+   */
+  async function handleMcp(request, response) {
+    if (!requestSourceAllowed(request, context.listen.port)) {
+      sendJson(response, 403, {
+        jsonrpc: '2.0',
+        id: null,
+        error: { code: -32000, message: 'forbidden_origin' },
+      });
+      return;
+    }
+    if (request.method !== 'POST') {
+      response.writeHead(405, { allow: 'POST' });
+      response.end();
+      return;
+    }
+
+    let body;
+    try {
+      body = await readJsonBody(request);
+    } catch (error) {
+      sendJson(response, 400, {
+        jsonrpc: '2.0',
+        id: null,
+        error: { code: -32700, message: error.code ?? 'invalid_body' },
+      });
+      return;
+    }
+
+    if (body.id === undefined || body.id === null) {
+      response.writeHead(202);
+      response.end();
+      return;
+    }
+    const id = body.id;
+    const params = body.params && typeof body.params === 'object' ? body.params : {};
+
+    if (body.method === 'initialize') {
+      const requested = typeof params.protocolVersion === 'string' && params.protocolVersion
+        ? params.protocolVersion
+        : MCP_PROTOCOL_VERSION;
+      sendJson(response, 200, {
+        jsonrpc: '2.0',
+        id,
+        result: {
+          protocolVersion: requested,
+          capabilities: { tools: { listChanged: false } },
+          serverInfo: { name: 'minimax-ide-tree', version: '1.3.0' },
+          instructions: '只读代码工作台工具：可列目录、搜索、按行读文件、查看符号/引用与 Git 状态/diff。',
+        },
+      });
+      return;
+    }
+
+    if (body.method === 'ping') {
+      sendJson(response, 200, { jsonrpc: '2.0', id, result: {} });
+      return;
+    }
+
+    if (body.method === 'tools/list') {
+      sendJson(response, 200, { jsonrpc: '2.0', id, result: { tools: MCP_TOOLS } });
+      return;
+    }
+
+    if (body.method === 'tools/call') {
+      const name = typeof params.name === 'string' ? params.name : '';
+      const args = params.arguments && typeof params.arguments === 'object' && !Array.isArray(params.arguments)
+        ? params.arguments
+        : {};
+      try {
+        const payload = await callMcpTool(name, args);
+        sendJson(response, 200, {
+          jsonrpc: '2.0',
+          id,
+          result: { content: [{ type: 'text', text: JSON.stringify(payload) }] },
+        });
+      } catch (error) {
+        const code = error && typeof error.code === 'string' ? error.code : 'tool_error';
+        const message = error && error.message ? error.message : 'tool_failed';
+        sendJson(response, 200, {
+          jsonrpc: '2.0',
+          id,
+          result: {
+            isError: true,
+            content: [{ type: 'text', text: JSON.stringify({ error: { code, message } }) }],
+          },
+        });
+      }
+      return;
+    }
+
+    sendJson(response, 200, {
+      jsonrpc: '2.0',
+      id,
+      error: { code: -32601, message: `method not found: ${String(body.method)}` },
+    });
+  }
+
   const server = createServer((request, response) => {
     void (async () => {
       try {
@@ -3087,6 +3399,10 @@ export async function start(context) {
             response.end(asset.body);
             return;
           }
+        }
+        if (pathname === '/mcp/idetree') {
+          await handleMcp(request, response);
+          return;
         }
         if (pathname.startsWith('/api/')) {
           await handleApi(request, response, url);
