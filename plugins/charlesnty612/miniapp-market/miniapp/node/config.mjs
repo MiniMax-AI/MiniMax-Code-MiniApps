@@ -91,7 +91,7 @@ export async function atomicWriteFile(filePath, content, { mode } = {}) {
 }
 
 /**
- * MiniMax Code 3.1.26 starts the package with persistent data at
+ * The active MiniMax Code profile stores this package’s persistent data at
  * <active profile>/v2/plugin-data/liveboards/<encoded plugin id>.
  * The running package may itself be in the official cache or runtime staging, so its source
  * path says nothing about where the active profile installs local plugins.
