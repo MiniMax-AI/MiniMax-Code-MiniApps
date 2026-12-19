@@ -4,7 +4,7 @@ import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createHash } from 'node:crypto';
 import { homedir, tmpdir } from 'node:os';
-import { readFile, writeFile, rename, stat, realpath, readdir, open, unlink } from 'node:fs/promises';
+import { readFile, writeFile, rename, stat, realpath, readdir, open, unlink, mkdir } from 'node:fs/promises';
 import { join, resolve, relative, isAbsolute, basename, dirname, posix } from 'node:path';
 
 const execFileAsync = promisify(execFile);
@@ -67,6 +67,9 @@ const MAX_PICKER_DIRS = 500;
 const MAX_BODY_BYTES = 64 * 1024;
 /** 保存文件请求体大小上限（JSON 转义后的文本可能大于原文件）。 */
 const MAX_WRITE_BODY_BYTES = 2 * 1024 * 1024;
+/* 修改备注：2026-12-19，Mavis，Markdown 导出文件保存请求体与成品大小上限 */
+const MAX_EXPORT_BODY_BYTES = 64 * 1024 * 1024;
+const MAX_EXPORT_FILE_BYTES = 48 * 1024 * 1024;
 /** 持久化的已展开目录数量上限，防止状态文件无限膨胀。 */
 const MAX_EXPANDED_PATHS = 3000;
 /** AI 会话持久化：最多保留的消息条数与状态文件大小上限。 */
@@ -730,6 +733,66 @@ async function writeFileContent(root, rawPath, rawContent, expectedHash) {
     return { status: 400, body: { error: 'write_failed' } };
   }
   return readFileInfo(root, rawPath);
+}
+
+/**
+ * 修改备注：2026-12-19，Mavis，将前端生成的导出文件保存到用户下载目录。
+ * 仅写入新建文件（同名时追加序号，不覆盖已有文件），文件名会过滤路径分隔符与控制字符。
+ * @param {object} body 请求体（name、format、data）
+ * @returns {Promise<{ status: number, body: object }>} 响应
+ */
+async function saveExportFile(body) {
+  const format = body && body.format;
+  if (format !== 'pdf' && format !== 'word') return { status: 400, body: { error: 'invalid_format' } };
+  const rawData = body && typeof body.data === 'string' ? body.data : '';
+  if (!rawData) return { status: 400, body: { error: 'empty_data' } };
+  let buffer;
+  try {
+    buffer = Buffer.from(rawData, 'base64');
+  } catch {
+    return { status: 400, body: { error: 'invalid_data' } };
+  }
+  if (buffer.length === 0) return { status: 400, body: { error: 'empty_data' } };
+  if (buffer.length > MAX_EXPORT_FILE_BYTES) return { status: 413, body: { error: 'too_large' } };
+
+  const ext = format === 'pdf' ? '.pdf' : '.docx';
+  let base = basename(String(body.name || body.path || 'document').replace(/\\/g, '/'));
+  base = base
+    .replace(/\.(md|markdown)$/i, '')
+    .replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_')
+    .trim()
+    .replace(/^\.+/, '');
+  if (!base) base = 'document';
+  if (base.length > 120) base = base.slice(0, 120);
+
+  let dir = join(homedir(), 'Downloads');
+  try {
+    const info = await stat(dir);
+    if (!info.isDirectory()) dir = homedir();
+  } catch {
+    try {
+      await mkdir(dir, { recursive: true });
+    } catch {
+      dir = homedir();
+    }
+  }
+
+  for (let index = 0; index < 100; index += 1) {
+    const filename = index === 0 ? `${base}${ext}` : `${base} (${index})${ext}`;
+    const target = join(dir, filename);
+    try {
+      await writeFile(target, buffer, { flag: 'wx' });
+      return { status: 200, body: { path: target, name: filename, size: buffer.length } };
+    } catch (error) {
+      const code = error && error.code;
+      if (code === 'EEXIST') continue;
+      if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS') {
+        return { status: 403, body: { error: 'forbidden' } };
+      }
+      return { status: 400, body: { error: 'write_failed' } };
+    }
+  }
+  return { status: 409, body: { error: 'too_many_conflicts' } };
 }
 
 /**
@@ -1972,6 +2035,8 @@ export async function start(context) {
   const assetSpecs = new Map([
     ['/dashboard', { file: join(clientDir, 'index.html'), type: 'text/html; charset=utf-8' }],
     ['/assets/app.css', { file: join(clientDir, 'app.css'), type: 'text/css; charset=utf-8' }],
+    /* 修改备注：2026-12-19，Mavis，新增 Markdown 导出模块静态资源 /assets/export.js */
+    ['/assets/export.js', { file: join(clientDir, 'export.js'), type: 'text/javascript; charset=utf-8' }],
     ['/assets/app.js', { file: join(clientDir, 'app.js'), type: 'text/javascript; charset=utf-8' }],
   ]);
   const assets = new Map();
@@ -2495,6 +2560,21 @@ export async function start(context) {
         return;
       }
       const result = await writeFileContent(root, body.path, body.content, body.contentHash);
+      sendJson(response, result.status, result.body);
+      return;
+    }
+
+    /* 修改备注：2026-12-19，Mavis，新增 Markdown 导出文件保存接口（保存到用户下载目录） */
+    if (method === 'POST' && pathname === '/api/export-save') {
+      let body;
+      try {
+        body = await readJsonBody(request, MAX_EXPORT_BODY_BYTES);
+      } catch (error) {
+        const code = error.code ?? 'invalid_body';
+        sendJson(response, code === 'too_large' ? 413 : 400, { error: code });
+        return;
+      }
+      const result = await saveExportFile(body);
       sendJson(response, result.status, result.body);
       return;
     }

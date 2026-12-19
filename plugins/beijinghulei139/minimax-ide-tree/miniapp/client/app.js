@@ -33,6 +33,34 @@
     text: '纯文本',
   };
 
+  /* 修改备注：2026-12-19，Mavis，一键加注释：各语言注释语法提示，并据此确定可加注释的程序文件类型 */
+  const COMMENT_SYNTAX_HINTS = {
+    javascript: '// 或 /* */',
+    typescript: '// 或 /* */',
+    java: '// 或 /* */',
+    kotlin: '// 或 /* */',
+    groovy: '// 或 /* */',
+    c: '// 或 /* */',
+    cpp: '// 或 /* */',
+    csharp: '// 或 /* */',
+    go: '// 或 /* */',
+    rust: '// 或 /* */',
+    php: '// 或 /* */',
+    swift: '// 或 /* */',
+    python: '#',
+    shell: '#',
+    yaml: '#',
+    properties: '# 或 !',
+    docker: '#',
+    make: '#',
+    html: '<!-- -->',
+    xml: '<!-- -->',
+    css: '/* */',
+    sql: '-- 或 /* */',
+    batch: 'rem 或 ::',
+  };
+  const COMMENTABLE_LANGUAGES = new Set(Object.keys(COMMENT_SYNTAX_HINTS));
+
   const BRACE_KEYWORDS = new Set([
     'async', 'await', 'break', 'case', 'catch', 'class', 'const', 'continue', 'debugger', 'default',
     'delete', 'do', 'else', 'enum', 'export', 'extends', 'finally', 'for', 'from', 'function', 'get',
@@ -1270,8 +1298,10 @@
     return norm(a) === norm(b);
   }
 
+  /* 修改备注：2026-12-19 14:38，Mavis，
+     补充非聊天标签页打开时的项目目录回退：session.get() 在轻应用页/独立窗口返回空时，改用最近更新的带项目会话 */
   /**
-   * 尝试从宿主读取当前会话的项目目录。
+   * 尝试从宿主读取当前会话的项目目录；页面不在聊天标签页中时，回退到最近更新的带项目会话。
    * @returns {Promise<{ workspaceDir?: string, sessionId?: string | null, note?: string }>} 结果
    */
   async function tryCurrentSession() {
@@ -1286,6 +1316,28 @@
           workspaceDir: session.workspaceDir,
           sessionId: typeof session.sessionId === 'string' && session.sessionId ? session.sessionId : null,
         };
+      }
+      if (session && Object.keys(session).length > 0) {
+        // 页面在聊天标签页中，但该会话本身没有项目目录
+        return { note: '当前会话没有关联项目目录。请先打开一个带项目的会话，或在顶部「权限设置」中开启「允许打开任意目录」后输入目录路径。' };
+      }
+      // 页面不在聊天标签页中（如从轻应用页或独立窗口打开）：跟随最近更新的带项目会话
+      if (typeof sessionApi.list === 'function') {
+        const data = await sessionApi.list();
+        const sessions = data && Array.isArray(data.sessions) ? data.sessions : [];
+        const latest = sessions.find(
+          (item) =>
+            item &&
+            !item.isDefaultWorkspace &&
+            typeof item.workspaceDir === 'string' &&
+            item.workspaceDir.length > 0,
+        );
+        if (latest) {
+          return {
+            workspaceDir: latest.workspaceDir,
+            sessionId: typeof latest.sessionId === 'string' && latest.sessionId ? latest.sessionId : null,
+          };
+        }
       }
       return { note: '当前会话没有关联项目目录。请先打开一个带项目的会话，或在顶部「权限设置」中开启「允许打开任意目录」后输入目录路径。' };
     } catch (error) {
@@ -2075,6 +2127,160 @@
   }
 
   /**
+   * 将二进制字节转换为 Base64 字符串（分块拼接，避免参数过多导致栈溢出）。
+   * @param {Uint8Array} bytes 字节数组
+   * @returns {string} Base64 文本
+   */
+  function bytesToBase64(bytes) {
+    const chunkSize = 0x8000;
+    const pieces = [];
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+      pieces.push(String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize)));
+    }
+    return btoa(pieces.join(''));
+  }
+
+  /**
+   * 修改备注：2026-12-19，Mavis，通过服务端保存导出文件（Electron Mini App 内页面下载受限）。
+   * 生成 Markdown 导出文件并保存到用户下载目录，更新按钮与状态提示。
+   * @param {object} data 文件响应
+   * @param {'pdf' | 'word'} format 导出格式
+   * @param {HTMLButtonElement[]} buttons 导出按钮列表
+   * @param {HTMLElement} status 状态提示元素
+   */
+  async function exportMarkdownFile(data, format, buttons, status) {
+    const api = window.IdeTreeExport;
+    if (!api) {
+      status.className = 'run-script-status export-status is-error';
+      status.textContent = '导出模块未加载，请重新打开插件';
+      return;
+    }
+    const label = format === 'pdf' ? 'PDF' : 'Word';
+    for (const btn of buttons) btn.disabled = true;
+    status.className = 'run-script-status export-status';
+    status.title = '';
+    status.textContent = `正在生成 ${label}…`;
+    // 让浏览器先绘制「正在生成」状态，再执行同步排版
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    try {
+      const content = String(data.content || '');
+      const bytes = format === 'pdf' ? api.buildPdfBytes(content) : api.buildDocxBytes(content);
+      const response = await fetch('/api/export-save', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          name: data.name || data.path,
+          format,
+          data: bytesToBase64(bytes),
+        }),
+      });
+      let result = {};
+      try {
+        result = await response.json();
+      } catch {
+        result = {};
+      }
+      if (!response.ok) {
+        const error = new Error(result.error || 'export_save_failed');
+        error.code = result.error || 'export_save_failed';
+        throw error;
+      }
+      let note = `已导出到：${result.path || result.name || '下载目录'}`;
+      if (data.truncated) note += '（文件较大，仅包含当前已加载部分）';
+      status.className = 'run-script-status export-status is-success';
+      status.title = note;
+      status.textContent = note;
+    } catch (error) {
+      const code = error && error.code;
+      let message = `${label} 导出失败，请稍后重试`;
+      if (code === 'forbidden') message = '导出失败：没有写入下载目录的权限';
+      else if (code === 'too_large' || code === 'too_many_conflicts') message = `${label} 导出失败：文件过大或同名文件过多`;
+      else if (code === 'invalid_format' || code === 'empty_data' || code === 'invalid_data') message = `${label} 导出失败：导出数据无效`;
+      status.className = 'run-script-status export-status is-error';
+      status.title = message;
+      status.textContent = message;
+    } finally {
+      for (const btn of buttons) btn.disabled = false;
+    }
+  }
+
+  /**
+   * 为 .md 文件工具条追加「导出PDF格式」「导出Word格式」按钮。
+   * @param {HTMLElement} tools 工具条
+   * @param {object} data 文件响应
+   */
+  function appendMarkdownExportButtons(tools, data) {
+    /* 修改备注：2026-12-19，Mavis，为 .md 文件新增导出 PDF / Word 按钮 */
+    if (!data || data.binary || data.language !== 'markdown') return;
+    const pdfBtn = document.createElement('button');
+    pdfBtn.type = 'button';
+    pdfBtn.className = 'btn';
+    pdfBtn.textContent = '导出PDF格式';
+    pdfBtn.title = '将当前 Markdown 文件导出为 PDF 文档';
+    const wordBtn = document.createElement('button');
+    wordBtn.type = 'button';
+    wordBtn.className = 'btn';
+    wordBtn.textContent = '导出Word格式';
+    wordBtn.title = '将当前 Markdown 文件导出为 Word（.docx）文档';
+    const status = document.createElement('span');
+    status.className = 'run-script-status export-status';
+    status.setAttribute('role', 'status');
+    const buttons = [pdfBtn, wordBtn];
+    pdfBtn.addEventListener('click', () => {
+      void exportMarkdownFile(data, 'pdf', buttons, status);
+    });
+    wordBtn.addEventListener('click', () => {
+      void exportMarkdownFile(data, 'word', buttons, status);
+    });
+    tools.appendChild(pdfBtn);
+    tools.appendChild(wordBtn);
+    tools.appendChild(status);
+  }
+
+  /**
+   * 修改备注：2026-12-19，Mavis，判断文件是否可用于「一键加注释」。
+   * @param {object} data 文件响应
+   * @returns {boolean} 是否显示按钮
+   */
+  function isCommentableFile(data) {
+    if (!data || data.binary || data.image) return false;
+    const name = String(data.name || '');
+    // .env 文件常含密钥，不主动提供一键加注释，避免将敏感配置交给 AI
+    if (data.language === 'properties' && /(^|\/)\.env(\..*)?$/i.test(name)) return false;
+    if (COMMENTABLE_LANGUAGES.has(data.language)) return true;
+    return data.language === 'json' && /\.jsonc$/i.test(name);
+  }
+
+  /**
+   * 修改备注：2026-12-19，Mavis，为程序文件工具条追加「一键加注释」按钮。
+   * @param {HTMLElement} tools 工具条
+   * @param {object} data 文件响应
+   */
+  function appendCodeCommentButton(tools, data) {
+    if (!isCommentableFile(data)) return;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn';
+    btn.textContent = '一键加注释';
+    btn.title = '调用 AI 为当前文件的主要和关键位置添加简洁的中文注释（修改前会请求授权）';
+    const status = document.createElement('span');
+    status.className = 'run-script-status export-status';
+    status.setAttribute('role', 'status');
+    if (data.truncated) {
+      btn.disabled = true;
+      btn.title = '文件过大已被截断，暂不支持一键加注释';
+      tools.appendChild(btn);
+      tools.appendChild(status);
+      return;
+    }
+    btn.addEventListener('click', () => {
+      void runOneClickComment(data, btn, status);
+    });
+    tools.appendChild(btn);
+    tools.appendChild(status);
+  }
+
+  /**
    * 将 Node 平台标识翻译成展示名称。
    * @param {string} platform 平台标识
    * @returns {string} 展示名称
@@ -2167,7 +2373,7 @@
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'btn';
-    btn.textContent = '运行BAT';
+    btn.textContent = '▶️ 运行BAT';
     if (editing) {
       btn.disabled = true;
       btn.title = '请先保存并退出编辑后再运行 BAT 文件';
@@ -2281,7 +2487,7 @@
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'btn';
-    btn.textContent = '运行Shell脚本';
+    btn.textContent = '▶️ 运行Shell脚本';
     if (editing) {
       btn.disabled = true;
       btn.title = '请先保存并退出编辑后再运行 Shell 脚本';
@@ -2500,6 +2706,10 @@
       editBtn.title = blockReason || '直接编辑并保存该文件';
       editBtn.addEventListener('click', () => startEditing(data));
       tools.appendChild(editBtn);
+      /* 修改备注：2026-12-19，Mavis，非编辑态下 .md 文件显示导出 PDF / Word 按钮 */
+      appendMarkdownExportButtons(tools, data);
+      /* 修改备注：2026-12-19，Mavis，程序文件显示「一键加注释」按钮 */
+      appendCodeCommentButton(tools, data);
       const sep = document.createElement('span');
       sep.className = 'file-tools-sep';
       sep.setAttribute('aria-hidden', 'true');
@@ -5027,7 +5237,7 @@
     const empty = document.createElement('p');
     empty.className = 'ai-empty';
     empty.textContent =
-      '选择文件后点击「解释」「审查」或「生成测试」，也可以在下方直接提问。AI 由宿主会话中的 Agent 执行，对话会自动保存。';
+      '选择文件后点击「解释」「审查」或「生成测试」，程序文件可点击「一键加注释」，也可以在下方直接提问。AI 由宿主会话中的 Agent 执行，对话会自动保存。';
     els.aiLog.appendChild(empty);
   }
 
@@ -5287,12 +5497,162 @@
   }
 
   /**
+   * 修改备注：2026-12-19，Mavis，返回某语言可用的注释语法提示。
+   * @param {object} data 文件响应
+   * @returns {string} 注释语法提示
+   */
+  function commentSyntaxForFile(data) {
+    if (data.language === 'json') return '// 或 /* */';
+    return COMMENT_SYNTAX_HINTS[data.language] || '该语言合法的注释语法';
+  }
+
+  /**
+   * 修改备注：2026-12-19，Mavis，构造「一键加注释」交给宿主 Agent 的提示词。
+   * @param {object} data 文件响应
+   * @param {string} targetPath 目标文件相对路径
+   * @returns {string} 提示词
+   */
+  function buildCommentPrompt(data, targetPath) {
+    const absolute = state.root ? `${state.root}/${targetPath}` : targetPath;
+    const langLabel = LANGUAGE_LABELS[data.language] || data.language || '文本';
+    const syntax = commentSyntaxForFile(data);
+    return (
+      `项目根目录：${state.root}\n` +
+      `目标文件：${targetPath}（绝对路径：${absolute}，语言：${langLabel}）\n\n` +
+      `请直接修改目标文件，为其中的主要和关键位置添加简洁、清晰表达程序含义的中文注释：\n` +
+      `1. 只添加或更新注释，不改动任何可执行代码、逻辑、导入顺序、缩进、空行或原有格式，不创建或修改其他文件。\n` +
+      `2. 在文件顶部（适合时）添加文件用途概述；在包、类、接口、主要函数/方法、关键变量与常量、复杂分支/循环、边界处理与关键算法步骤前添加简明中文注释。\n` +
+      `3. 必须使用该语言合法的注释语法（${syntax}），注释内容为简体中文、言简意赅，说明作用、意图或关键约束，避免逐行翻译和冗余注释。\n` +
+      `4. 保留原有换行风格与文件末尾换行状态，不要改动与注释无关的内容。\n` +
+      `完成后简要列出添加注释的主要位置。`
+    );
+  }
+
+  /**
+   * 修改备注：2026-12-19，Mavis，「一键加注释」：调用宿主 Agent 直接为当前文件添加中文注释，完成后展示修改对比。
+   * @param {object} data 文件响应
+   * @param {HTMLButtonElement} btn 触发按钮
+   * @param {HTMLElement} status 状态文本元素
+   */
+  async function runOneClickComment(data, btn, status) {
+    openAiPanel();
+    if (state.ai.running) {
+      const message = '请等待当前 AI 任务完成，或先点击停止。';
+      setAiNote(message, true);
+      status.className = 'run-script-status export-status is-error';
+      status.title = message;
+      status.textContent = message;
+      return;
+    }
+    if (!state.root) {
+      const message = '尚未选择项目目录。';
+      status.className = 'run-script-status export-status is-error';
+      status.title = message;
+      status.textContent = message;
+      return;
+    }
+    if (state.editor && state.editor.active) {
+      const message = '请先保存或取消当前编辑。';
+      status.className = 'run-script-status export-status is-error';
+      status.title = message;
+      status.textContent = message;
+      return;
+    }
+    const targetPath = data && data.path;
+    if (!targetPath) return;
+    const rootAtStart = state.root;
+    btn.disabled = true;
+    status.className = 'run-script-status export-status';
+    status.title = '';
+    status.textContent = '正在读取文件…';
+    let before;
+    try {
+      before = await api(`/api/file?path=${encodeURIComponent(targetPath)}`);
+    } catch (error) {
+      const message = `无法读取目标文件：${describeError(error)}`;
+      status.className = 'run-script-status export-status is-error';
+      status.title = message;
+      status.textContent = message;
+      btn.disabled = false;
+      return;
+    }
+    if (before.binary || typeof before.content !== 'string' || before.truncated) {
+      const message = '目标文件不支持一键加注释。';
+      status.className = 'run-script-status export-status is-error';
+      status.title = message;
+      status.textContent = message;
+      btn.disabled = false;
+      return;
+    }
+
+    status.textContent = 'AI 正在添加注释…';
+    setAiNote('AI 正在为文件添加注释…');
+    const prompt = buildCommentPrompt(data, targetPath);
+    const result = await runAgentPrompt(prompt, `一键加注释 ${targetPath}`, { skipExecuteAction: true });
+    if (!result || !result.ok) {
+      const message = 'AI 未完成，请查看 AI 面板回复。';
+      status.className = 'run-script-status export-status is-error';
+      status.title = message;
+      status.textContent = message;
+      btn.disabled = false;
+      void loadGitStatus();
+      return;
+    }
+    if (state.root !== rootAtStart) {
+      const message = '项目目录已切换，未显示修改对比。';
+      status.className = 'run-script-status export-status is-error';
+      status.title = message;
+      status.textContent = message;
+      btn.disabled = false;
+      return;
+    }
+    if (state.editor && state.editor.active) {
+      const message = '已执行修改；请先保存或取消当前编辑，再查看对比。';
+      status.className = 'run-script-status export-status is-success';
+      status.title = message;
+      status.textContent = message;
+      btn.disabled = false;
+      void loadGitStatus();
+      return;
+    }
+    status.textContent = '正在读取修改结果…';
+    let after;
+    try {
+      after = await api(`/api/file?path=${encodeURIComponent(targetPath)}`);
+    } catch (error) {
+      const message = `无法读取修改后的文件：${describeError(error)}`;
+      status.className = 'run-script-status export-status is-error';
+      status.title = message;
+      status.textContent = message;
+      btn.disabled = false;
+      void loadGitStatus();
+      return;
+    }
+    if (after.content === before.content) {
+      const message = 'AI 已执行，但文件内容没有变化（可能已有注释或无需补充）。';
+      status.className = 'run-script-status export-status is-success';
+      status.title = message;
+      status.textContent = message;
+      btn.disabled = false;
+      void loadGitStatus();
+      return;
+    }
+    status.className = 'run-script-status export-status is-success';
+    status.title = '已添加注释，正在显示修改对比。';
+    status.textContent = '已添加注释，正在显示修改对比。';
+    btn.disabled = false;
+    openCompareView(targetPath, before, after, 'AI 添加注释后的修改');
+    void loadGitStatus();
+  }
+
+  /**
    * 运行一次 Agent 回合，并把过程渲染到 AI 面板。
    * @param {string} prompt 完整提示词
    * @param {string} displayText 展示给用户的简短内容
+   * @param {{ skipExecuteAction?: boolean }} [options] 选项（skipExecuteAction=true 时不追加「交给 Agent 执行」按钮）
    * @returns {Promise<{ ok: boolean }>} 是否正常完成
    */
-  async function runAgentPrompt(prompt, displayText) {
+  async function runAgentPrompt(prompt, displayText, options) {
     if (state.ai.running) return { ok: false };
     openAiPanel();
     const agentApi = window.miniapp && window.miniapp.agent;
@@ -5413,7 +5773,8 @@
           assistant.body.textContent = finalText || '（没有返回文本）';
           setAiNote('完成');
           ok = true;
-          if (finalText) attachExecuteAction(assistant.wrap, finalText);
+          /* 修改备注：2026-12-19，Mavis，一键加注释已直接修改文件，不再追加「交给 Agent 执行」按钮 */
+          if (finalText && !(options && options.skipExecuteAction)) attachExecuteAction(assistant.wrap, finalText);
         }
       }
     } catch (error) {
@@ -5508,36 +5869,58 @@
 
   /* 修改备注：2026-12-18 15:30，Mavis，
      新增刷新按钮统一处理：重新读取当前会话项目目录，项目切换时应用新项目（同步标题），未切换时按原逻辑刷新目录树与当前文件 */
+  /* 修改备注：2026-12-18 21:26，Mavis，
+     修复刷新后目录树与主界面项目目录不一致：服务端根目录为所有会话共用，可能已被其他会话改为别的项目；
+     刷新时同时核对服务端根目录，并始终以当前会话项目目录校正服务端，失败时不再读取可能不一致的目录 */
   /**
-   * 点击刷新按钮：先读取当前会话最新的项目目录；项目变化时切换到新项目并更新标题，
-   * 项目未变化时仅刷新目录树与当前文件。
+   * 点击刷新按钮：先读取当前会话最新的项目目录；本地或服务端根目录任一与项目目录不一致时
+   * 切换到项目目录并同步标题，一致时仅刷新目录树与当前文件。
    */
   async function handleRefreshClick() {
     const session = await tryCurrentSession();
     const nextRoot = session && typeof session.workspaceDir === 'string' ? session.workspaceDir : null;
-    if (nextRoot && !sameRootPath(nextRoot, state.root)) {
-      if (state.editor && state.editor.active && state.editor.dirty) {
-        warnEditorBlocking();
-        return;
-      }
+    if (nextRoot) {
+      // 服务端根目录可能被其他会话/窗口改走，不能只比较本地 state.root，否则会读到别的项目的目录树
+      let serverRoot = null;
       try {
-        const next = await api('/api/root', {
-          method: 'POST',
-          body: JSON.stringify({ path: nextRoot, sessionId: session.sessionId || null }),
-        });
-        const resolvedRoot = next && typeof next.root === 'string' ? next.root : '';
-        if (resolvedRoot && state.root && sameRootPath(resolvedRoot, state.root)) {
-          // 会话路径与当前根目录仅存在末尾分隔符或链接路径差异：按普通刷新处理，避免重置当前视图
-          state.rootNote = null;
-          await refreshTree({ keepView: true });
+        const info = await api('/api/root');
+        serverRoot = info && typeof info.root === 'string' ? info.root : null;
+      } catch {
+        serverRoot = null;
+      }
+      const localNeedsSwitch = !sameRootPath(nextRoot, state.root);
+      const serverNeedsSwitch = !sameRootPath(nextRoot, serverRoot);
+      if (localNeedsSwitch || serverNeedsSwitch) {
+        if (localNeedsSwitch && state.editor && state.editor.active && state.editor.dirty) {
+          warnEditorBlocking();
           return;
         }
-        state.rootNote = null;
-        await applyRootState(next);
-        return;
-      } catch (error) {
-        state.rootNote = `无法打开当前会话的项目目录：${describeRootError(error)}`;
+        try {
+          const next = await api('/api/root', {
+            method: 'POST',
+            body: JSON.stringify({ path: nextRoot, sessionId: session.sessionId || null }),
+          });
+          const resolvedRoot = next && typeof next.root === 'string' ? next.root : '';
+          if (resolvedRoot && state.root && sameRootPath(resolvedRoot, state.root)) {
+            // 本地根目录未变（仅服务端被其他会话改走，或仅存在末尾分隔符/链接路径差异）：保留当前视图，仅刷新目录树并回写本地展开/选中状态
+            state.rootNote = null;
+            await refreshTree({ keepView: true });
+            persistState(false);
+            return;
+          }
+          state.rootNote = null;
+          await applyRootState(next);
+          return;
+        } catch (error) {
+          // 切换失败时不继续刷新，避免把服务端当前项目（可能与主界面项目不同）的目录树显示出来
+          state.rootNote = `无法打开当前会话的项目目录：${describeRootError(error)}`;
+          return;
+        }
       }
+      if (!state.root) return;
+      if (state.editor && state.editor.active && state.editor.dirty) warnEditorBlocking();
+      await refreshTree({ keepView: true });
+      return;
     }
     if (!state.root) return;
     if (state.editor && state.editor.active && state.editor.dirty) warnEditorBlocking();

@@ -765,6 +765,14 @@ body {
   color: var(--mcode-danger);
 }
 
+/* 修改备注：2026-12-19，Mavis，Markdown 导出状态提示，过长时省略 */
+.export-status {
+  max-width: 340px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .selection-bar {
   display: flex;
   align-items: center;
