@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "name": "snowcat-qq-console-mcode",
+  "displayName": "SnowCat QQ Console",
+  "version": "1.2.0",
+  "description": "A MiniMax Code Mini App that controls a SnowCat portable QQ service and its OneBot/MCP endpoint: start/stop, QR login and accounts, contacts and allow/deny lists, and Agent-powered auto-reply settings.",
+  "author": "Snowsky",
+  "icon": "icon.png",
+  "category": "Other",
+  "exampleQueries": [
+    "Open SnowCat QQ Console",
+    "打开 SnowCat QQ 控制台"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": [
+    "skills/snowcat-qq-setup/SKILL.md"
+  ]
+}

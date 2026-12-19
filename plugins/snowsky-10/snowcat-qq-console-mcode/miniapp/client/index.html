@@ -1,0 +1,894 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SnowCat QQ 控制台</title>
+    <style>
+      :root {
+        --mcode-bg: #ffffff; --mcode-bg-secondary: #f5f5f5; --mcode-surface: #ffffff; --mcode-surface-muted: #fafafa;
+        --mcode-text: #171717; --mcode-text-muted: #666666; --mcode-text-subtle: #adadad; --mcode-border: #0a0a0a14;
+        --mcode-border-strong: #0a0a0af2; --mcode-accent: #0094fc; --mcode-success: #04b54b; --mcode-warning: #f56811;
+        --mcode-danger: #f73646; --mcode-primary-action-bg: #171717; --mcode-primary-action-text: #ffffff;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --mcode-bg: #171717; --mcode-bg-secondary: #1c1c1c; --mcode-surface: #262626; --mcode-surface-muted: #262626;
+          --mcode-text: #ededed; --mcode-text-muted: #949494; --mcode-text-subtle: #666666; --mcode-border: #ffffff14;
+          --mcode-border-strong: #fffffff2; --mcode-accent: #0077d9; --mcode-success: #009c3d; --mcode-warning: #e25507;
+          --mcode-danger: #e31937; --mcode-primary-action-bg: #ffffff; --mcode-primary-action-text: #171717;
+        }
+      }
+      [hidden] { display: none !important; }
+      * { box-sizing: border-box; }
+      body { margin: 0; background: var(--mcode-bg); color: var(--mcode-text); font-family: ui-sans-serif, -apple-system, system-ui, 'Segoe UI', 'Microsoft YaHei', Helvetica, Arial, sans-serif; font-size: 14px; line-height: 1.6; }
+      .page { max-width: 1040px; margin: 0 auto; padding: 24px; display: flex; flex-direction: column; gap: 16px; }
+      header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+      h1 { margin: 0; font-size: 18px; line-height: 28px; font-weight: 600; }
+      .desc { margin: 4px 0 0; color: var(--mcode-text-muted); font-size: 13px; }
+      .card { background: var(--mcode-surface); border: 1px solid var(--mcode-border); border-radius: 12px; padding: 20px; }
+      .card h2 { margin: 0 0 12px; font-size: 15px; line-height: 24px; font-weight: 500; }
+      .card h3 { margin: 16px 0 8px; font-size: 14px; font-weight: 500; }
+      .status-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+      .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--mcode-text-subtle); flex: none; }
+      .dot.ok { background: var(--mcode-success); } .dot.warn { background: var(--mcode-warning); } .dot.danger { background: var(--mcode-danger); } .dot.off { background: var(--mcode-text-subtle); }
+      .status-title { font-size: 16px; font-weight: 500; margin: 0; }
+      .status-sub { margin: 2px 0 0; color: var(--mcode-text-muted); font-size: 12px; }
+      dl.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 16px 0 0; }
+      dl.stats div { background: var(--mcode-surface-muted); border: 1px solid var(--mcode-border); border-radius: 8px; padding: 10px 12px; min-width: 0; }
+      dt { color: var(--mcode-text-muted); font-size: 12px; margin: 0; }
+      dd { margin: 2px 0 0; font-size: 14px; font-weight: 500; overflow-wrap: anywhere; }
+      .mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+      .hint { margin: 12px 0 0; color: var(--mcode-text-muted); font-size: 12px; }
+      .endpoint { color: var(--mcode-text-muted); }
+      button { height: 34px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--mcode-border); background: var(--mcode-surface-muted); color: var(--mcode-text); font-size: 13px; font-family: inherit; cursor: pointer; white-space: nowrap; }
+      button:hover:not(:disabled) { border-color: var(--mcode-border-strong); }
+      button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--mcode-accent); outline-offset: 2px; }
+      button:disabled { opacity: 0.5; cursor: not-allowed; }
+      button.primary { background: var(--mcode-primary-action-bg); color: var(--mcode-primary-action-text); border-color: transparent; }
+      button.danger { background: var(--mcode-danger); color: #ffffff; border-color: transparent; }
+      button.small { height: 28px; padding: 0 10px; font-size: 12px; }
+      select, input[type=text], input[type=number], textarea { border: 1px solid var(--mcode-border); border-radius: 8px; background: var(--mcode-surface-muted); color: var(--mcode-text); font-family: inherit; font-size: 13px; padding: 0 10px; height: 34px; }
+      textarea { height: auto; padding: 8px 10px; line-height: 1.5; resize: vertical; width: 100%; }
+      select { padding-right: 6px; }
+      .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+      .tabs { display: flex; gap: 4px; flex-wrap: wrap; border-bottom: 1px solid var(--mcode-border); padding-bottom: 0; }
+      .tab { border: none; background: transparent; border-radius: 8px 8px 0 0; height: 36px; padding: 0 14px; color: var(--mcode-text-muted); border-bottom: 2px solid transparent; }
+      .tab[aria-selected=true] { color: var(--mcode-text); border-bottom-color: var(--mcode-primary-action-bg); font-weight: 500; }
+      .tabpane { display: flex; flex-direction: column; gap: 16px; }
+      .toast { border-radius: 8px; padding: 10px 12px; font-size: 13px; border: 1px solid var(--mcode-border); background: var(--mcode-surface-muted); }
+      .toast.ok { color: var(--mcode-success); border-color: var(--mcode-success); }
+      .toast.error { color: var(--mcode-danger); border-color: var(--mcode-danger); }
+      .kv { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 6px 12px; font-size: 13px; margin: 0; }
+      .kv dt { margin: 0; } .kv dd { margin: 0; font-weight: 400; }
+      .subnav { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+      .seg { display: inline-flex; background: var(--mcode-surface-muted); border: 1px solid var(--mcode-border); border-radius: 8px; padding: 2px; gap: 2px; }
+      .seg button { border: none; background: transparent; height: 28px; padding: 0 12px; border-radius: 6px; font-size: 13px; color: var(--mcode-text-muted); }
+      .seg button[aria-pressed=true] { background: var(--mcode-surface); color: var(--mcode-text); font-weight: 500; box-shadow: 0 0 0 1px var(--mcode-border); }
+      .grow { flex: 1; min-width: 140px; }
+      .list { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+      .item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--mcode-border); border-radius: 10px; background: var(--mcode-surface-muted); flex-wrap: wrap; }
+      .item-main { min-width: 0; flex: 1 1 200px; }
+      .item-name { font-weight: 500; overflow-wrap: anywhere; }
+      .item-sub { color: var(--mcode-text-muted); font-size: 12px; overflow-wrap: anywhere; }
+      .item-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+      .empty { color: var(--mcode-text-muted); font-size: 13px; margin: 8px 0; }
+      .badge { display: inline-block; font-size: 11px; padding: 1px 8px; border-radius: 999px; background: var(--mcode-surface); border: 1px solid var(--mcode-border); color: var(--mcode-text-muted); margin-left: 6px; }
+      .members { margin-top: 10px; border-top: 1px dashed var(--mcode-border); padding-top: 10px; display: flex; flex-direction: column; gap: 6px; max-height: 340px; overflow: auto; }
+      .member-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 10px; border-radius: 8px; background: var(--mcode-surface); border: 1px solid var(--mcode-border); flex-wrap: wrap; }
+      .qr-box { display: flex; gap: 20px; align-items: flex-start; flex-wrap: wrap; }
+      .qr-box img { width: 200px; height: 200px; border-radius: 8px; border: 1px solid var(--mcode-border); background: #ffffff; padding: 8px; image-rendering: pixelated; }
+      .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+      .field label { font-size: 12px; color: var(--mcode-text-muted); }
+      .radio-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+      .radio-card { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--mcode-border); border-radius: 8px; background: var(--mcode-surface-muted); cursor: pointer; font-size: 13px; }
+      .radio-card input { margin: 0; }
+      .radio-card.checked { border-color: var(--mcode-border-strong); background: var(--mcode-surface); }
+      pre.log { margin: 0; background: var(--mcode-surface-muted); border: 1px solid var(--mcode-border); border-radius: 8px; padding: 12px; max-height: 220px; overflow: auto; white-space: pre-wrap; word-break: break-all; color: var(--mcode-text-muted); }
+      dialog { border: 1px solid var(--mcode-border); border-radius: 12px; padding: 20px; width: min(420px, 92vw); background: var(--mcode-surface); color: var(--mcode-text); box-shadow: 0 0 20px rgb(10 10 10 / 8%); }
+      dialog::backdrop { background: rgb(0 0 0 / 35%); }
+      dialog h3 { margin: 0 0 8px; font-size: 15px; font-weight: 500; }
+      .dlg-msg { color: var(--mcode-text-muted); font-size: 13px; margin: 0 0 12px; overflow-wrap: anywhere; }
+      .dlg-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+      .dlg-error { color: var(--mcode-danger); font-size: 12px; margin-top: 8px; }
+      @media (max-width: 768px) { .page { padding: 16px; } dl.stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .radio-cards { grid-template-columns: 1fr; } }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <header>
+        <div>
+          <h1>SnowCat QQ 控制台</h1>
+          <p class="desc">管理 SnowCat 便携 QQ 的服务、账号、联系人与 AI 自动回复</p>
+        </div>
+        <button id="btnToggle" class="primary" type="button" disabled>启动</button>
+      </header>
+
+      <div id="globalMsg" class="toast" role="status" aria-live="polite" hidden></div>
+
+      <nav class="tabs" role="tablist" aria-label="功能分区">
+        <button class="tab" type="button" role="tab" data-tab="overview" aria-selected="true" aria-controls="tab-overview">概览</button>
+        <button class="tab" type="button" role="tab" data-tab="contacts" aria-selected="false" aria-controls="tab-contacts">联系人</button>
+        <button class="tab" type="button" role="tab" data-tab="account" aria-selected="false" aria-controls="tab-account">账号</button>
+        <button class="tab" type="button" role="tab" data-tab="reply" aria-selected="false" aria-controls="tab-reply">回答模式</button>
+      </nav>
+
+      <main>
+        <div id="approvalsCard" class="card" hidden style="margin-bottom:16px">
+          <h2>Agent 授权请求</h2>
+          <p class="hint" style="margin-top:0">自动回复时 Agent 请求使用工具，需要你决定；180 秒未处理会自动拒绝。</p>
+          <div id="approvalList" class="list"></div>
+        </div>
+        <section id="tab-overview" class="tabpane" role="tabpanel" aria-labelledby="tab-overview-title">
+          <h2 id="tab-overview-title" class="sr-only" hidden>概览</h2>
+          <div class="card">
+            <div class="status-head">
+              <span id="statusDot" class="dot off" aria-hidden="true"></span>
+              <h2 id="statusTitle" class="status-title" style="margin:0">读取状态中…</h2>
+            </div>
+            <p id="statusSub" class="status-sub">正在连接本地控制服务</p>
+            <dl class="stats">
+              <div><dt>QQ 账号</dt><dd id="statAccount">—</dd></div>
+              <div><dt>MCP 服务</dt><dd id="statMcp">—</dd></div>
+              <div><dt>可用工具</dt><dd id="statTools">—</dd></div>
+              <div><dt>QQ 进程</dt><dd id="statProcs">—</dd></div>
+            </dl>
+            <p class="hint">MCP 端点 <span class="mono endpoint">http://127.0.0.1:3002/mcp</span></p>
+          </div>
+
+          <div class="card">
+            <h2>服务控制</h2>
+            <div class="controls">
+              <button id="btnRestart" type="button" disabled>重启</button>
+              <button id="btnRefresh" type="button">刷新状态</button>
+            </div>
+            <p class="hint">启动会结束本机其他 QQ 进程并启动 SnowCat 便携版（未登录时在「账号」页扫码）；停止只结束便携版 QQ 并退出登录。</p>
+          </div>
+
+          <div class="card">
+            <h2>自动回复状态</h2>
+            <dl class="kv">
+              <dt>当前策略</dt><dd id="ovStrategy">—</dd>
+              <dt>事件监听</dt><dd id="ovAutoConn">—</dd>
+              <dt>最近回复</dt><dd id="ovLastReply">—</dd>
+              <dt>最近错误</dt><dd id="ovLastError">—</dd>
+            </dl>
+            <p class="hint">在「回答模式」页配置自动回复策略与提示词。</p>
+          </div>
+
+          <div class="card">
+            <div class="status-head" style="justify-content:space-between">
+              <h2 style="margin:0">注入日志</h2>
+              <button id="btnLog" type="button" class="small">刷新日志</button>
+            </div>
+            <pre id="logBox" class="log mono" style="margin-top:12px">暂无日志</pre>
+          </div>
+        </section>
+
+        <section id="tab-contacts" class="tabpane" role="tabpanel" hidden>
+          <div class="card">
+            <h2>联系人管理</h2>
+            <div class="subnav">
+              <div class="seg" role="group" aria-label="联系人分类">
+                <button id="ctFriends" type="button" aria-pressed="true">好友</button>
+                <button id="ctGroups" type="button" aria-pressed="false">群聊</button>
+              </div>
+              <input id="contactSearch" class="grow" type="text" placeholder="搜索昵称、备注、群名或 QQ 号" aria-label="搜索联系人" />
+              <button id="btnContactsRefresh" type="button">刷新列表</button>
+            </div>
+            <p class="hint">每个好友/群可设置「允许 / 禁止 / 默认」：允许表示无视回复策略总是触发自动回复，禁止表示永不自动回复，默认遵循「回答模式」里的策略。</p>
+            <p id="contactsNotice" class="empty" hidden>QQ 未登录或服务未就绪，登录后才能读取和管理联系人。</p>
+            <div id="contactList" class="list"></div>
+          </div>
+        </section>
+
+        <section id="tab-account" class="tabpane" role="tabpanel" hidden>
+          <div class="card">
+            <h2>当前账号</h2>
+            <dl class="kv">
+              <dt>账号状态</dt><dd id="acctCurrent">—</dd>
+              <dt>登录阶段</dt><dd id="acctPhase">—</dd>
+              <dt>服务</dt><dd id="acctService">—</dd>
+            </dl>
+            <div class="controls" style="margin-top:12px">
+              <button id="btnLogout" type="button" class="danger" disabled>退出登录</button>
+            </div>
+            <p class="hint">退出登录会停止 SnowCat QQ 并断开当前登录；已保存的账号列表保留。</p>
+          </div>
+
+          <div id="qrCard" class="card" hidden>
+            <h2>扫码登录</h2>
+            <div class="qr-box">
+              <img id="qrImg" alt="QQ 登录二维码" />
+              <div>
+                <p class="hint" style="margin-top:0">用手机 QQ 扫描左侧二维码，并在手机上确认登录。二维码过期或无法显示时点「刷新二维码」。</p>
+                <div class="controls">
+                  <button id="btnQrRefresh" type="button" class="primary">刷新二维码</button>
+                </div>
+                <p id="qrFallback" class="hint" hidden>二维码暂未生成，请点「刷新二维码」。</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2>账号管理</h2>
+            <p class="hint" style="margin-top:0">保存多个 QQ 账号用于快速切换登录。切换会先停止当前 SnowCat QQ，再用该账号启动；若本机没有它的快速登录记录，会显示二维码需要扫码。</p>
+            <div class="controls" style="margin-top:12px">
+              <input id="accUin" type="text" inputmode="numeric" placeholder="QQ 号（5-11 位数字）" aria-label="QQ 号" style="width:190px" />
+              <input id="accLabel" type="text" placeholder="备注名（可选）" aria-label="账号备注名" style="width:170px" />
+              <button id="btnAccAdd" type="button" class="primary">添加账号</button>
+            </div>
+            <div id="accountList" class="list"></div>
+          </div>
+        </section>
+
+        <section id="tab-reply" class="tabpane" role="tabpanel" hidden>
+          <div class="card">
+            <h2>回答模式</h2>
+            <div class="seg" role="group" aria-label="回答模式">
+              <button id="modeSimple" type="button" aria-pressed="true">简易模式</button>
+              <button id="modeCustom" type="button" aria-pressed="false">自定义模式</button>
+            </div>
+            <p class="hint">简易模式只配置自动回复策略；自定义模式额外配置回复风格、回复格式和额外提示词。</p>
+          </div>
+
+          <div class="card">
+            <h2>自动回复策略</h2>
+            <div class="radio-cards" id="strategyGroup" role="radiogroup" aria-label="自动回复策略">
+              <label class="radio-card"><input type="radio" name="strategy" value="off" /> 关闭自动回复</label>
+              <label class="radio-card"><input type="radio" name="strategy" value="all" /> 全部消息</label>
+              <label class="radio-card"><input type="radio" name="strategy" value="private" /> 仅私聊</label>
+              <label class="radio-card"><input type="radio" name="strategy" value="at" /> 仅群内 @我</label>
+            </div>
+            <p class="hint">被设为「允许」的联系人不受策略限制；被设为「禁止」的联系人永不自动回复。修改后立即生效。</p>
+          </div>
+
+          <div id="customBlock" class="card" hidden>
+            <h2>自定义回复</h2>
+            <div class="field">
+              <label for="selStyle">回复风格</label>
+              <select id="selStyle">
+                <option value="brief">简短</option>
+                <option value="normal">标准</option>
+                <option value="detailed">详细</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="selFormat">回复格式</label>
+              <select id="selFormat">
+                <option value="plain">纯文本</option>
+                <option value="quote">引用原消息</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="txtExtraPrompt">额外提示词</label>
+              <textarea id="txtExtraPrompt" rows="5" placeholder="例如：你是群里的技术宅，回答简短带点幽默；不要讨论政治。"></textarea>
+            </div>
+            <div class="controls">
+              <button id="btnSavePrompt" type="button" class="primary">保存额外提示词</button>
+            </div>
+            <p class="hint">额外提示词会拼进自动回复的系统提示，只在自动回复 QQ 消息时生效。</p>
+          </div>
+
+          <div class="card">
+            <h2>运行状况</h2>
+            <dl class="kv">
+              <dt>事件监听</dt><dd id="rpAutoConn">—</dd>
+              <dt>最近回复</dt><dd id="rpLastReply">—</dd>
+              <dt>最近错误</dt><dd id="rpLastError">—</dd>
+            </dl>
+            <p class="hint">自动回复由 MCode Agent 生成，回复内容会回发到对应 QQ 聊天。首次触发时如果本页开着，宿主会弹出授权询问，选「始终允许」后关闭页面也能自动回复；Agent 请求工具权限时会显示在页面顶部，由你选择「允许一次」或「拒绝」（180 秒未处理自动拒绝）。</p>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <dialog id="dlg" aria-labelledby="dlgTitle">
+      <h3 id="dlgTitle"></h3>
+      <p id="dlgMsg" class="dlg-msg"></p>
+      <div id="dlgField" class="field" hidden>
+        <label id="dlgLabel" for="dlgInput"></label>
+        <input id="dlgInput" type="text" />
+      </div>
+      <p id="dlgError" class="dlg-error" role="alert" hidden></p>
+      <div class="dlg-actions">
+        <button id="dlgCancel" type="button">取消</button>
+        <button id="dlgOk" type="button" class="primary">确定</button>
+      </div>
+    </dialog>
+
+    <script>
+      (function () {
+        'use strict';
+        function $(id) { return document.getElementById(id); }
+        function h(tag, props) {
+          var el = document.createElement(tag);
+          if (props) {
+            for (var k in props) {
+              if (k === 'text') el.textContent = props[k];
+              else if (k === 'class') el.className = props[k];
+              else if (k.indexOf('on') === 0 && typeof props[k] === 'function') el.addEventListener(k.slice(2), props[k]);
+              else if (k === 'disabled' || k === 'hidden' || k === 'checked' || k === 'selected') el[k] = !!props[k];
+              else el.setAttribute(k, props[k]);
+            }
+          }
+          for (var i = 2; i < arguments.length; i++) {
+            var c = arguments[i];
+            if (c == null) continue;
+            if (Array.isArray(c)) {
+              for (var j = 0; j < c.length; j++) if (c[j] != null) el.appendChild(typeof c[j] === 'string' ? document.createTextNode(c[j]) : c[j]);
+            } else el.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+          }
+          return el;
+        }
+        function api(path, opts) {
+          return fetch(path, opts || {}).then(function (res) {
+            return res.json().catch(function () { return null; }).then(function (data) {
+              if (!res.ok) {
+                var msg = (data && data.message) || ('请求失败（' + res.status + '）');
+                var err = new Error(msg);
+                err.status = res.status; err.data = data;
+                throw err;
+              }
+              return data;
+            });
+          });
+        }
+        var STRATEGY_LABEL = { off: '关闭自动回复', all: '全部消息', private: '仅私聊', at: '仅群内 @我' };
+        var STYLE_LABEL = { brief: '简短', normal: '标准', detailed: '详细' };
+        var FORMAT_LABEL = { plain: '纯文本', quote: '引用原消息' };
+        var ROLE_LABEL = { owner: '群主', admin: '管理员', member: '成员' };
+        var PHASE_LABEL = { ready: '已就绪', waiting_qrcode: '等待扫码登录', initializing: '初始化中', reconnecting: '重连中', offline: '已离线', unknown: '未知' };
+        var S = {
+          status: null, settings: null, accounts: [], lastUin: '', loading: true, busy: false, action: null,
+          tab: 'overview', contactsTab: 'friends', friends: [], groups: [], members: {}, membersOpen: {},
+          membersLoading: {}, contactsError: '', qrTick: Date.now(), qrShownTick: '', wasReady: false
+        };
+        var msgTimer = null;
+
+        function showMsg(text, kind) {
+          var el = $('globalMsg');
+          if (!text) { el.hidden = true; return; }
+          el.textContent = text;
+          el.className = 'toast' + (kind ? ' ' + kind : '');
+          el.hidden = false;
+          if (msgTimer) clearTimeout(msgTimer);
+          msgTimer = setTimeout(function () { el.hidden = true; }, kind === 'error' ? 7000 : 4000);
+        }
+        function setText(id, text) { var el = $(id); if (el && el.textContent !== text) el.textContent = text; }
+        function fmtTime(iso) {
+          if (!iso) return '';
+          var d = new Date(iso);
+          if (isNaN(d.getTime())) return '';
+          function p(n) { return n < 10 ? '0' + n : '' + n; }
+          return p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+        }
+        function chatLabel(key) {
+          if (!key) return '';
+          var parts = key.split(':');
+          if (parts.length !== 2) return key;
+          var id = parts[1], name = '';
+          if (parts[0] === 'group') { for (var i = 0; i < S.groups.length; i++) if (S.groups[i].group_id === id) { name = S.groups[i].group_name || S.groups[i].group_remark || ''; break; } return '群 ' + (name || id); }
+          for (var j = 0; j < S.friends.length; j++) if (S.friends[j].user_id === id) { name = S.friends[j].remark || S.friends[j].nickname || ''; break; }
+          return '好友 ' + (name || id);
+        }
+
+        function describe(st) {
+          if (!st) return { label: '状态未知', tone: 'off', sub: '尚未获取到状态' };
+          if (!st.running) return { label: '已停止', tone: 'off', sub: '便携 QQ 未运行，MCP 端点不可用' };
+          if (!st.webuiPort) return { label: '启动中', tone: 'warn', sub: 'QQ 进程已存在，WebUI 尚未就绪' };
+          if (!st.login.isLogin) {
+            var sub = st.login.phase === 'waiting_qrcode' ? '请在「账号」页用手机 QQ 扫码登录' : ('登录阶段：' + (PHASE_LABEL[st.login.phase] || st.login.phase || '未知'));
+            return { label: '等待登录', tone: 'warn', sub: sub };
+          }
+          if (!st.mcpPort) return { label: '已登录，MCP 未监听', tone: 'warn', sub: '请尝试重启服务以重新打开 MCP 端点' };
+          return { label: '运行中', tone: 'ok', sub: 'QQ 已登录，MCP 端点正在监听' };
+        }
+
+        function renderHeader() {
+          var st = S.status;
+          var running = !!(st && st.running);
+          var btn = $('btnToggle');
+          btn.disabled = S.busy || S.loading || !st;
+          btn.textContent = S.busy ? (S.action + '中…') : (running ? '停止' : '启动');
+          btn.className = running ? 'danger' : 'primary';
+        }
+
+        function renderAuto(idConn, idReply) {
+          var st = S.status;
+          var ar = (st && st.autoReply) || {};
+          var conn = ar.connected ? '已连接 OneBot 事件流' : '未连接（服务未启动或未登录）';
+          setText(idConn, conn);
+          var reply = ar.lastReplyAt ? (fmtTime(ar.lastReplyAt) + ' → ' + chatLabel(ar.lastChat)) : '尚无';
+          setText(idReply, reply);
+          return ar;
+        }
+
+        function renderStatus() {
+          var st = S.status;
+          var info = describe(st);
+          $('statusDot').className = 'dot ' + info.tone;
+          setText('statusTitle', info.label);
+          setText('statusSub', info.sub);
+          if (st) {
+            var acc = st.account && (st.account.uin || st.account.nickname);
+            var accountText = st.running && st.login.isLogin && acc ? ((st.account.nickname ? st.account.nickname + '（' + (st.account.uin || '') + '）' : String(st.account.uin))) : '—';
+            setText('statAccount', accountText);
+            setText('statMcp', st.mcpPort ? '在线' : '离线');
+            setText('statTools', st.mcpPort && st.mcp && st.mcp.tools ? (st.mcp.tools + ' 个') : '—');
+            setText('statProcs', String((st && st.processCount) || 0));
+          } else {
+            setText('statAccount', '—'); setText('statMcp', '—'); setText('statTools', '—'); setText('statProcs', '—');
+          }
+          setText('ovStrategy', S.settings ? STRATEGY_LABEL[S.settings.strategy] || '—' : '读取中…');
+          var ar = renderAuto('ovAutoConn', 'ovLastReply');
+          setText('ovLastError', ar.lastError ? (fmtTime(ar.lastErrorAt) + ' · ' + ar.lastError) : '无');
+          $('ovLastError').style.color = ar.lastError ? 'var(--mcode-danger)' : '';
+          renderAuto('rpAutoConn', 'rpLastReply');
+          setText('rpLastError', ar.lastError ? (fmtTime(ar.lastErrorAt) + ' · ' + ar.lastError) : '无');
+          $('rpLastError').style.color = ar.lastError ? 'var(--mcode-danger)' : '';
+          renderApprovals();
+          $('btnRestart').disabled = S.busy || S.loading;
+          renderHeader();
+        }
+
+        function renderApprovals() {
+          var approvals = (S.status && S.status.approvals) || [];
+          $('approvalsCard').hidden = approvals.length === 0;
+          var box = $('approvalList');
+          box.textContent = '';
+          approvals.forEach(function (a) {
+            box.appendChild(h('div', { class: 'item' },
+              h('div', { class: 'item-main' },
+                h('div', { class: 'item-name', text: a.toolName || '工具' }),
+                h('div', { class: 'item-sub', text: (a.reason || 'Agent 请求使用该工具') + (a.toolInput ? ' · ' + a.toolInput : '') })
+              ),
+              h('div', { class: 'item-actions' },
+                h('button', { type: 'button', class: 'small primary', text: '允许一次', onclick: function () { decideApproval(a.requestId, 'allowOnce'); } }),
+                h('button', { type: 'button', class: 'small', text: '拒绝', onclick: function () { decideApproval(a.requestId, 'deny'); } })
+              )
+            ));
+          });
+        }
+
+        function decideApproval(requestId, decision) {
+          api('/api/approvals/decision', { method: 'POST', body: JSON.stringify({ requestId: requestId, decision: decision }) }).then(function (r) {
+            showMsg(r.message || '已处理', 'ok');
+            refreshStatus();
+          }).catch(function (e) {
+            showMsg(e.message || '处理失败', 'error');
+            refreshStatus();
+          });
+        }
+
+        function renderAccount() {
+          var st = S.status;
+          var running = !!(st && st.running);
+          var logged = !!(st && running && st.login.isLogin);
+          if (!st) setText('acctCurrent', '—');
+          else if (!running) setText('acctCurrent', '未启动');
+          else if (logged) {
+            var acc = st.account || {};
+            setText('acctCurrent', (acc.nickname ? acc.nickname + '（' + (acc.uin || '') + '）' : String(acc.uin || '未知')) + ' · 在线');
+          } else setText('acctCurrent', '未登录');
+          setText('acctPhase', st && running && st.login ? (PHASE_LABEL[st.login.phase] || st.login.phase || '未知') : '—');
+          setText('acctService', st ? (running ? (st.mcpPort ? '运行中，MCP 在线' : '运行中，MCP 离线') : '已停止') : '—');
+          $('btnLogout').disabled = S.busy || !running;
+
+          var showQr = !!(st && running && st.webuiPort && !st.login.isLogin);
+          $('qrCard').hidden = !showQr;
+          if (showQr && S.qrShownTick !== String(S.qrTick)) loadQr();
+          if (!showQr && S.qrShownTick) { S.qrShownTick = ''; }
+
+          var list = $('accountList');
+          list.textContent = '';
+          if (!S.accounts.length) {
+            list.appendChild(h('p', { class: 'empty', text: '还没有保存的账号，可在上方添加。' }));
+          } else {
+            S.accounts.forEach(function (a) {
+              var isCurrent = logged && st.account && st.account.uin === a.uin;
+              var title = a.label || '未命名账号';
+              var badges = [h('span', { class: 'badge', text: a.uin })];
+              if (isCurrent) badges.push(h('span', { class: 'badge', text: '当前' }));
+              else if (S.lastUin === a.uin) badges.push(h('span', { class: 'badge', text: '上次使用' }));
+              list.appendChild(h('div', { class: 'item' },
+                h('div', { class: 'item-main' }, h('div', { class: 'item-name' }, [title, badges]), h('div', { class: 'item-sub', text: 'QQ ' + a.uin })),
+                h('div', { class: 'item-actions' },
+                  h('button', { type: 'button', class: 'small primary', disabled: S.busy, text: '切换登录', onclick: function () { act('switch', { uin: a.uin }, '切换登录'); } }),
+                  h('button', { type: 'button', class: 'small', text: '删除', onclick: function () {
+                    confirmDialog('删除已保存账号', '从账号列表移除 ' + title + '（' + a.uin + '）？不会退出当前登录，也不会删除本机 QQ 数据。', '移除', function (fail) {
+                      return api('/api/accounts/remove', { method: 'POST', body: JSON.stringify({ uin: a.uin }) }).then(function (r) { S.accounts = r.accounts || []; if (S.lastUin === a.uin) S.lastUin = ''; renderAccount(); showMsg('已移除', 'ok'); return true; }).catch(function (e) { fail(e.message); return false; });
+                    });
+                  } })
+                )
+              ));
+            });
+          }
+        }
+
+        /* ---------------- generic dialog ---------------- */
+        var dlgState = null;
+        var dlgBusy = false;
+        function openDialog(opts) {
+          dlgState = opts;
+          $('dlgTitle').textContent = opts.title || '';
+          var msg = $('dlgMsg');
+          msg.textContent = opts.message || '';
+          msg.hidden = !opts.message;
+          var field = $('dlgField');
+          if (opts.inputLabel) {
+            field.hidden = false;
+            $('dlgLabel').textContent = opts.inputLabel;
+            var inp = $('dlgInput');
+            inp.type = opts.inputType || 'text';
+            inp.value = opts.inputValue != null ? String(opts.inputValue) : '';
+          } else field.hidden = true;
+          $('dlgError').hidden = true;
+          var ok = $('dlgOk');
+          ok.textContent = opts.confirmText || '确定';
+          ok.className = opts.danger ? 'danger' : 'primary';
+          ok.disabled = false;
+          $('dlgCancel').disabled = false;
+          if (!$('dlg').open) $('dlg').showModal();
+          if (opts.inputLabel) setTimeout(function () { try { $('dlgInput').focus(); $('dlgInput').select(); } catch (e) {} }, 0);
+        }
+        function closeDialog() { if ($('dlg').open) $('dlg').close(); dlgState = null; }
+        function failDialog(text) { var el = $('dlgError'); el.textContent = text || '操作失败'; el.hidden = false; }
+        function confirmDialog(title, message, confirmText, onConfirm, danger) {
+          openDialog({ title: title, message: message, confirmText: confirmText, danger: danger !== false, onConfirm: onConfirm });
+        }
+        $('dlgCancel').addEventListener('click', function () { if (!dlgBusy) closeDialog(); });
+        $('dlgOk').addEventListener('click', function () {
+          if (dlgBusy || !dlgState) return;
+          if (!dlgState.onConfirm) { closeDialog(); return; }
+          var value = $('dlgInput').value;
+          dlgBusy = true;
+          $('dlgOk').disabled = true;
+          $('dlgCancel').disabled = true;
+          Promise.resolve(dlgState.onConfirm(value, failDialog)).then(function (okResult) {
+            dlgBusy = false;
+            if (okResult === false) { $('dlgOk').disabled = false; $('dlgCancel').disabled = false; }
+            else closeDialog();
+          }).catch(function (e) {
+            dlgBusy = false;
+            $('dlgOk').disabled = false; $('dlgCancel').disabled = false;
+            failDialog(e.message || String(e));
+          });
+        });
+
+        /* ---------------- actions ---------------- */
+        function act(name, body, label) {
+          if (S.busy) return Promise.resolve(null);
+          S.busy = true; S.action = label || name;
+          renderHeader(); renderStatus(); renderAccount();
+          showMsg(S.action + '中…', '');
+          return api('/api/' + name, { method: 'POST', body: JSON.stringify(body || {}) }).then(function (r) {
+            if (r && r.status) S.status = r.status;
+            showMsg((r && r.message) || (S.action + '完成'), r && r.ok ? 'ok' : 'error');
+            return r;
+          }).catch(function (e) {
+            showMsg(e.message || '操作失败', 'error');
+            return null;
+          }).then(function (r) {
+            S.busy = false; S.action = null;
+            renderStatus(); renderAccount();
+            return refreshStatus().then(function () { loadAccounts(); return r; });
+          });
+        }
+
+        function refreshStatus() {
+          return api('/api/status').then(function (st) {
+            S.status = st; S.loading = false;
+            var ready = !!(st.running && st.login.isLogin && st.mcpPort);
+            if (ready && !S.wasReady && S.tab === 'contacts') loadContacts(false);
+            if (!ready) { S.friends = []; S.groups = []; S.members = {}; S.membersOpen = {}; S.membersLoading = {}; }
+            S.wasReady = ready;
+            renderStatus();
+            if (S.tab === 'contacts') renderContacts(); else if (S.tab === 'account') renderAccount();
+            if (S.tab === 'contacts' && ready && S.friends.length === 0 && S.groups.length === 0 && !S.contactsLoading) loadContacts(false);
+          }).catch(function (e) {
+            S.loading = false;
+            showMsg('无法读取状态：' + e.message, 'error');
+            renderStatus();
+          });
+        }
+        function loadLog() {
+          return api('/api/logs').then(function (d) {
+            var lines = (d && d.lines) || [];
+            $('logBox').textContent = lines.length ? lines.join('\n') : '暂无日志';
+          }).catch(function () { $('logBox').textContent = '日志读取失败'; });
+        }
+
+        /* ---------------- tabs ---------------- */
+        document.querySelectorAll('.tab').forEach(function (btn) {
+          btn.addEventListener('click', function () { switchTab(btn.dataset.tab); });
+        });
+        function switchTab(tab) {
+          S.tab = tab;
+          document.querySelectorAll('.tab').forEach(function (b) {
+            var on = b.dataset.tab === tab;
+            b.setAttribute('aria-selected', on ? 'true' : 'false');
+            b.tabIndex = on ? 0 : -1;
+          });
+          ['overview', 'contacts', 'account', 'reply'].forEach(function (t) { $('tab-' + t).hidden = t !== tab; });
+          if (tab === 'contacts') { renderContacts(); if (contactsReady() && !S.friends.length && !S.groups.length) loadContacts(false); }
+          if (tab === 'account') { loadAccounts(); renderAccount(); }
+          if (tab === 'reply') renderReplySettings();
+          if (tab === 'overview') loadLog();
+        }
+
+        /* ---------------- contacts ---------------- */
+        function contactsReady() { var st = S.status; return !!(st && st.running && st.login.isLogin && st.mcpPort); }
+        function loadContacts(force) {
+          S.contactsError = '';
+          if (!contactsReady()) { renderContacts(); return Promise.resolve(); }
+          S.contactsLoading = true;
+          var q = force ? '?force=1' : '';
+          var p1 = api('/api/contacts/list?type=friends' + q).then(function (d) { S.friends = d.items || []; }).catch(function (e) { S.contactsError = e.message; });
+          var p2 = api('/api/contacts/list?type=groups' + q).then(function (d) { S.groups = d.items || []; }).catch(function (e) { S.contactsError = S.contactsError || e.message; });
+          return Promise.all([p1, p2]).then(function () { S.contactsLoading = false; renderContacts(); });
+        }
+        function loadMembers(gid, force) {
+          S.membersLoading[gid] = true;
+          renderContacts();
+          return api('/api/contacts/list?type=members&group_id=' + encodeURIComponent(gid) + (force ? '&force=1' : '')).then(function (d) {
+            S.members[gid] = d.items || [];
+          }).catch(function (e) {
+            showMsg('读取群成员失败：' + e.message, 'error');
+            S.membersOpen[gid] = false;
+          }).then(function () { S.membersLoading[gid] = false; renderContacts(); });
+        }
+        function setPolicy(key, policy) {
+          api('/api/contacts/policy', { method: 'POST', body: JSON.stringify({ key: key, policy: policy }) }).then(function () {
+            showMsg('名单已更新', 'ok');
+            var parts = key.split(':');
+            if (parts[0] === 'friend') { S.friends.forEach(function (f) { if (f.user_id === parts[1]) f.policy = policy; }); }
+            else { S.groups.forEach(function (g) { if (g.group_id === parts[1]) g.policy = policy; }); }
+            renderContacts();
+          }).catch(function (e) { showMsg('保存失败：' + e.message, 'error'); renderContacts(); });
+        }
+        function policySelect(key, current) {
+          var sel = h('select', { 'aria-label': '是否允许机器人联系' });
+          [['', '默认（遵循策略）'], ['allow', '允许'], ['deny', '禁止']].forEach(function (o) {
+            var opt = h('option', { value: o[0], text: o[1] });
+            if ((current || '') === o[0]) opt.selected = true;
+            sel.appendChild(opt);
+          });
+          sel.addEventListener('change', function () { setPolicy(key, sel.value); });
+          return sel;
+        }
+        $('ctFriends').addEventListener('click', function () { S.contactsTab = 'friends'; $('ctFriends').setAttribute('aria-pressed', 'true'); $('ctGroups').setAttribute('aria-pressed', 'false'); renderContacts(); });
+        $('ctGroups').addEventListener('click', function () { S.contactsTab = 'groups'; $('ctFriends').setAttribute('aria-pressed', 'false'); $('ctGroups').setAttribute('aria-pressed', 'true'); renderContacts(); });
+        $('contactSearch').addEventListener('input', function () { renderContacts(); });
+        $('btnContactsRefresh').addEventListener('click', function () { loadContacts(true).then(function () { showMsg('联系人列表已刷新', 'ok'); }); });
+
+        function searchTerm() { return ($('contactSearch').value || '').trim().toLowerCase(); }
+        function matches(term) {
+          if (!term) return true;
+          for (var i = 0; i < arguments.length; i++) if (arguments[i] && String(arguments[i]).toLowerCase().indexOf(term) !== -1) return true;
+          return false;
+        }
+
+        function renderContacts() {
+          $('contactsNotice').hidden = contactsReady();
+          if (S.contactsError) { $('contactsNotice').hidden = false; $('contactsNotice').textContent = '读取联系人失败：' + S.contactsError; }
+          else { $('contactsNotice').textContent = 'QQ 未登录或服务未就绪，登录后才能读取和管理联系人。'; }
+          var wrap = $('contactList');
+          wrap.textContent = '';
+          if (!contactsReady()) return;
+          var term = searchTerm();
+          if (S.contactsTab === 'friends') {
+            var friends = S.friends.filter(function (f) { return matches(term, f.remark, f.nickname, f.user_id); });
+            if (!friends.length) { wrap.appendChild(h('p', { class: 'empty', text: S.friends.length ? '没有匹配的好友' : '暂无好友数据' })); return; }
+            friends.forEach(function (f) {
+              var title = f.remark || f.nickname || f.user_id;
+              var sub = (f.remark && f.nickname ? f.nickname + ' · ' : '') + 'QQ ' + f.user_id;
+              wrap.appendChild(h('div', { class: 'item' },
+                h('div', { class: 'item-main' }, h('div', { class: 'item-name', text: title }), h('div', { class: 'item-sub', text: sub })),
+                h('div', { class: 'item-actions' },
+                  policySelect('friend:' + f.user_id, f.policy),
+                  h('button', { type: 'button', class: 'small', text: '改备注', onclick: function () {
+                    openDialog({ title: '修改好友备注', message: '好友：' + title + '（' + f.user_id + '）', inputLabel: '备注（留空清除）', inputValue: f.remark || '', confirmText: '保存', onConfirm: function (value, fail) {
+                      return api('/api/contacts/remark', { method: 'POST', body: JSON.stringify({ user_id: f.user_id, remark: value }) }).then(function (r) { showMsg(r.message || '备注已更新', 'ok'); loadContacts(true); return true; }).catch(function (e) { fail(e.message); return false; });
+                    } });
+                  } }),
+                  h('button', { type: 'button', class: 'small danger', text: '删除', onclick: function () {
+                    confirmDialog('删除好友', '确定从好友列表删除 ' + title + '（' + f.user_id + '）？这会调用 QQ 删除好友。', '删除', function (fail) {
+                      return api('/api/contacts/delete', { method: 'POST', body: JSON.stringify({ user_id: f.user_id }) }).then(function (r) { showMsg(r.message || '已请求删除', 'ok'); loadContacts(true); return true; }).catch(function (e) { fail(e.message); return false; });
+                    });
+                  } })
+                )
+              ));
+            });
+            return;
+          }
+          var groups = S.groups.filter(function (g) { return matches(term, g.group_name, g.group_remark, g.group_id); });
+          if (!groups.length) { wrap.appendChild(h('p', { class: 'empty', text: S.groups.length ? '没有匹配的群聊' : '暂无群聊数据' })); return; }
+          groups.forEach(function (g) {
+            var title = g.group_name || g.group_id;
+            var sub = (g.group_remark ? '备注：' + g.group_remark + ' · ' : '') + '群号 ' + g.group_id + ' · ' + (g.member_count || 0) + ' 人';
+            var open = !!S.membersOpen[g.group_id];
+            var memberPanel = null;
+            if (open) {
+              var box = h('div', { class: 'members' });
+              if (S.membersLoading[g.group_id]) box.appendChild(h('p', { class: 'empty', text: '正在加载群成员…' }));
+              else {
+                var members = (S.members[g.group_id] || []).filter(function (m) { return matches(term, m.nickname, m.card, m.user_id); });
+                if (!members.length) box.appendChild(h('p', { class: 'empty', text: '没有匹配的群成员' }));
+                var shown = members.slice(0, 150);
+                shown.forEach(function (m) {
+                  var mname = m.card || m.nickname || m.user_id;
+                  var msub = (m.card && m.nickname ? m.nickname + ' · ' : '') + 'QQ ' + m.user_id;
+                  box.appendChild(h('div', { class: 'member-row' },
+                    h('div', { class: 'item-main' }, h('div', { class: 'item-name' }, [mname, h('span', { class: 'badge', text: ROLE_LABEL[m.role] || m.role || '成员' })]), h('div', { class: 'item-sub', text: msub })),
+                    h('div', { class: 'item-actions' },
+                      h('button', { type: 'button', class: 'small', text: '改名片', onclick: function () {
+                        openDialog({ title: '修改群名片', message: '群：' + title + ' · 成员：' + mname + '（' + m.user_id + '）', inputLabel: '群名片（留空清除）', inputValue: m.card || '', confirmText: '保存', onConfirm: function (value, fail) {
+                          return api('/api/contacts/card', { method: 'POST', body: JSON.stringify({ group_id: g.group_id, user_id: m.user_id, card: value }) }).then(function (r) { showMsg(r.message || '群名片已更新', 'ok'); loadMembers(g.group_id, true); return true; }).catch(function (e) { fail(e.message); return false; });
+                        } });
+                      } }),
+                      h('button', { type: 'button', class: 'small', text: '禁言', onclick: function () {
+                        openDialog({ title: '禁言成员', message: '群：' + title + ' · 成员：' + mname + '（' + m.user_id + '）', inputLabel: '禁言时长（秒，60~2592000）', inputValue: '600', confirmText: '禁言', danger: true, onConfirm: function (value, fail) {
+                          var sec = parseInt(value, 10);
+                          if (!isFinite(sec) || sec < 60 || sec > 2592000) { fail('请输入 60 到 2592000 之间的秒数'); return false; }
+                          return api('/api/contacts/ban', { method: 'POST', body: JSON.stringify({ group_id: g.group_id, user_id: m.user_id, duration: sec }) }).then(function (r) { showMsg(r.message || '已禁言', 'ok'); return true; }).catch(function (e) { fail(e.message); return false; });
+                        } });
+                      } }),
+                      h('button', { type: 'button', class: 'small', text: '解除禁言', onclick: function () {
+                        api('/api/contacts/ban', { method: 'POST', body: JSON.stringify({ group_id: g.group_id, user_id: m.user_id, duration: 0 }) }).then(function (r) { showMsg(r.message || '已解除禁言', 'ok'); }).catch(function (e) { showMsg(e.message, 'error'); });
+                      } })
+                    )
+                  ));
+                });
+                if (members.length > shown.length) box.appendChild(h('p', { class: 'empty', text: '仅显示前 ' + shown.length + ' 位成员，可用搜索缩小范围。' }));
+              }
+              memberPanel = box;
+            }
+            wrap.appendChild(h('div', {},
+              h('div', { class: 'item' },
+                h('div', { class: 'item-main' }, h('div', { class: 'item-name', text: title }), h('div', { class: 'item-sub', text: sub })),
+                h('div', { class: 'item-actions' },
+                  policySelect('group:' + g.group_id, g.policy),
+                  h('button', { type: 'button', class: 'small', text: open ? '收起成员' : '查看成员', onclick: function () {
+                    if (S.membersOpen[g.group_id]) { S.membersOpen[g.group_id] = false; renderContacts(); }
+                    else { S.membersOpen[g.group_id] = true; if (S.members[g.group_id]) renderContacts(); else loadMembers(g.group_id, false); }
+                  } })
+                )
+              ),
+              memberPanel
+            ));
+          });
+        }
+
+        /* ---------------- account ---------------- */
+        var qrUrl = null;
+        function loadQr() {
+          var tick = String(S.qrTick);
+          S.qrShownTick = tick;
+          var img = $('qrImg');
+          fetch('/api/qr?t=' + Date.now()).then(function (res) {
+            if (!res.ok) throw new Error('no_qr');
+            return res.blob();
+          }).then(function (blob) {
+            if (S.qrShownTick !== tick) return;
+            if (qrUrl) URL.revokeObjectURL(qrUrl);
+            qrUrl = URL.createObjectURL(blob);
+            img.hidden = false;
+            $('qrFallback').hidden = true;
+            img.src = qrUrl;
+          }).catch(function () {
+            if (S.qrShownTick !== tick) return;
+            img.hidden = true;
+            $('qrFallback').hidden = false;
+          });
+        }
+        function loadAccounts() {
+          return api('/api/accounts').then(function (d) {
+            S.accounts = d.accounts || [];
+            S.lastUin = d.lastUin || '';
+            renderAccount();
+          }).catch(function () {});
+        }
+        $('accUin').addEventListener('input', function () { this.value = this.value.replace(/[^0-9]/g, '').slice(0, 11); });
+        $('btnAccAdd').addEventListener('click', function () {
+          var uin = $('accUin').value.trim();
+          var label = $('accLabel').value.trim();
+          if (!/^[0-9]{5,11}$/.test(uin)) { showMsg('QQ 号必须是 5-11 位数字', 'error'); return; }
+          api('/api/accounts/add', { method: 'POST', body: JSON.stringify({ uin: uin, label: label }) }).then(function (r) {
+            S.accounts = r.accounts || [];
+            $('accUin').value = ''; $('accLabel').value = '';
+            renderAccount();
+            showMsg('账号已保存', 'ok');
+          }).catch(function (e) { showMsg(e.message, 'error'); });
+        });
+        $('btnQrRefresh').addEventListener('click', function () {
+          $('btnQrRefresh').disabled = true;
+          api('/api/qr/refresh', { method: 'POST', body: '{}' }).then(function () {
+            S.qrTick = Date.now();
+            renderAccount();
+            showMsg('二维码已刷新', 'ok');
+          }).catch(function (e) { showMsg(e.message || '刷新二维码失败', 'error'); }).then(function () { $('btnQrRefresh').disabled = false; });
+        });
+        $('qrImg').addEventListener('error', function () { $('qrImg').hidden = true; $('qrFallback').hidden = false; });
+        $('btnLogout').addEventListener('click', function () {
+          confirmDialog('退出登录', '将停止 SnowCat QQ 并断开当前登录会话；已保存的账号列表保留。', '退出登录', function (fail) {
+            S.busy = true; S.action = '退出登录'; renderHeader();
+            return api('/api/account/logout', { method: 'POST', body: '{}' }).then(function (r) {
+              if (r && r.status) S.status = r.status;
+              showMsg((r && r.message) || '已退出登录', 'ok');
+              return true;
+            }).catch(function (e) { fail(e.message); return false; }).then(function (ok) {
+              S.busy = false; S.action = null; renderHeader(); renderStatus(); renderAccount();
+              if (ok !== false) refreshStatus();
+              return ok;
+            });
+          });
+        });
+
+        /* ---------------- reply settings ---------------- */
+        function saveSettings(patch, okText) {
+          return api('/api/settings', { method: 'POST', body: JSON.stringify(patch) }).then(function (r) {
+            if (r && r.settings) S.settings = r.settings;
+            renderReplySettings();
+            showMsg(okText || '设置已保存', 'ok');
+          }).catch(function (e) { showMsg('保存失败：' + e.message, 'error'); renderReplySettings(); });
+        }
+        function renderReplySettings() {
+          var st = S.settings;
+          if (!st) return;
+          $('modeSimple').setAttribute('aria-pressed', st.mode === 'simple' ? 'true' : 'false');
+          $('modeCustom').setAttribute('aria-pressed', st.mode === 'custom' ? 'true' : 'false');
+          var radios = document.querySelectorAll('#strategyGroup input[name=strategy]');
+          for (var i = 0; i < radios.length; i++) radios[i].checked = radios[i].value === st.strategy;
+          var cards = document.querySelectorAll('#strategyGroup .radio-card');
+          for (var j = 0; j < cards.length; j++) {
+            var input = cards[j].querySelector('input');
+            cards[j].className = 'radio-card' + (input && input.checked ? ' checked' : '');
+          }
+          $('customBlock').hidden = st.mode !== 'custom';
+          $('selStyle').value = st.style || 'normal';
+          $('selFormat').value = st.replyFormat || 'plain';
+          var ta = $('txtExtraPrompt');
+          if (document.activeElement !== ta) ta.value = st.extraPrompt || '';
+        }
+        $('modeSimple').addEventListener('click', function () { saveSettings({ mode: 'simple' }, '已切换到简易模式'); });
+        $('modeCustom').addEventListener('click', function () { saveSettings({ mode: 'custom' }, '已切换到自定义模式'); });
+        $('strategyGroup').addEventListener('change', function (e) {
+          if (e.target && e.target.name === 'strategy') saveSettings({ strategy: e.target.value }, '自动回复策略已更新');
+        });
+        $('selStyle').addEventListener('change', function () { saveSettings({ style: this.value }, '回复风格已更新'); });
+        $('selFormat').addEventListener('change', function () { saveSettings({ replyFormat: this.value }, '回复格式已更新'); });
+        $('btnSavePrompt').addEventListener('click', function () { saveSettings({ extraPrompt: $('txtExtraPrompt').value }, '额外提示词已保存'); });
+
+        /* ---------------- header & controls ---------------- */
+        $('btnToggle').addEventListener('click', function () {
+          var running = !!(S.status && S.status.running);
+          if (running) act('stop', {}, '停止');
+          else act('start', { uin: S.lastUin || '' }, '启动');
+        });
+        $('btnRestart').addEventListener('click', function () { act('restart', { uin: S.lastUin || '' }, '重启'); });
+        $('btnRefresh').addEventListener('click', function () { showMsg(''); refreshStatus(); loadLog(); });
+        $('btnLog').addEventListener('click', function () { loadLog(); });
+
+        /* ---------------- polling ---------------- */
+        var pollTimer = null;
+        function startPolling() {
+          if (!pollTimer) pollTimer = setInterval(function () {
+            if (S.busy) return;
+            refreshStatus();
+          }, 3500);
+        }
+        function stopPolling() { if (pollTimer) { clearInterval(pollTimer); pollTimer = null; } }
+        document.addEventListener('visibilitychange', function () {
+          if (document.visibilityState === 'hidden') stopPolling();
+          else { refreshStatus(); if (S.tab === 'overview') loadLog(); startPolling(); }
+        });
+
+        renderStatus();
+        refreshStatus(); loadLog(); loadAccounts();
+        api('/api/settings').then(function (s) { S.settings = s; renderReplySettings(); renderStatus(); }).catch(function () {});
+        startPolling();
+      })();
+    </script>
+  </body>
+</html>
