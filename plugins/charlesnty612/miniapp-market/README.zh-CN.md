@@ -2,7 +2,7 @@
 
 [English](README.md) · 简体中文
 
-浏览[社区轻应用](https://github.com/MiniMax-AI/MiniMax-Code-MiniApps)，核对权限，管理通过本市场安装的应用。需要 MiniMax Code 3.1.26 或更新版本。Windows 和 macOS 支持安装、更新、卸载和回滚，Linux 支持浏览。
+浏览[社区轻应用](https://github.com/MiniMax-AI/MiniMax-Code-MiniApps)，核对权限，管理通过本市场安装的应用。需要 MiniMax Code 3.1.20 或更新版本。Windows 和 macOS 支持安装、更新、卸载和回滚，Linux 支持浏览。
 
 ## 如何打开
 
@@ -22,6 +22,8 @@
 新版使用当前宿主配置，不再按旧版自定义路径安装，也不自动搬迁原目录。部分旧安装和备份没有可验证的市场归属记录，文件会原样保留。当前配置中无法确认归属的项目只读。手动调整前请核对原始安装位置并另存副本。替换失败后，先检查「已安装」和「备份」中的实际状态，再决定是否恢复。
 
 ## 测试环境
+
+MiniApp 市场 1.1.1 在 macOS 26.6.2（Apple Silicon）和 MiniMax Code 3.1.20 正式版上通过验收。我们在独立配置中使用本地测试源安装、更新了测试轻应用，关闭测试源后完成了回滚和卸载。本次未在 Windows 实机上验证，也未测试从 GitHub 公网下载。
 
 原社区版本曾在 Windows 11 和 MiniMax Code 3.1.26 上验收。macOS 版本曾在 Apple Silicon 和 MiniMax Code 3.1.27 预览版上验收。各次更新对应的安装包、实测平台和未覆盖范围请查阅对应 PR。在本地模拟下载源进行的测试不能证明公网可达。
 

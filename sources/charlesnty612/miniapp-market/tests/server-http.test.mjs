@@ -1382,7 +1382,7 @@ describe('MiniApp Market HTTP server', () => {
         assert.deepEqual(body.detail, {
           platform: 'linux',
           supportedPlatforms: ['win32', 'darwin'],
-          minHostVersion: '3.1.26',
+          minHostVersion: '3.1.20',
         }, route);
       }
 

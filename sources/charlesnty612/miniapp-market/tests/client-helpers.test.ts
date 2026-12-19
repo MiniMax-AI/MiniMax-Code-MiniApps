@@ -101,6 +101,14 @@ describe('client i18n dictionaries', () => {
     assert.equal(formatMessage('{count} {state}', { count: 0, state: false }), '0 false');
   });
 
+  it('shows the supported minimum in both languages for browse-only devices', () => {
+    for (const lang of LANGUAGES) {
+      for (const key of ['drawer.browseOnly', 'error.HOST_UNSUPPORTED'] as const) {
+        assert.ok(DICT[lang][key].includes('3.1.20'), `${lang} ${key}`);
+      }
+    }
+  });
+
   it('keeps en and zh-Hans dictionaries in complete key parity', () => {
     const diff = dictionaryKeyDiff();
     assert.deepEqual(diff.missingInZh, []);

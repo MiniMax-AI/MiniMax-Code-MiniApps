@@ -1473,12 +1473,12 @@ describe('createInstaller guards', () => {
         assertAppError(error, {
           code: 'HOST_UNSUPPORTED',
           status: 403,
-          message: 'Plugin changes require MiniMax Code 3.1.26 or newer on Windows or macOS',
+          message: 'Plugin changes require MiniMax Code 3.1.20 or newer on Windows or macOS',
         });
         assert.deepEqual(error.detail, {
           platform: 'linux',
           supportedPlatforms: ['win32', 'darwin'],
-          minHostVersion: '3.1.26',
+          minHostVersion: '3.1.20',
         });
         return true;
       });

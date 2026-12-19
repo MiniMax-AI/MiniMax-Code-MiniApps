@@ -40,7 +40,7 @@ import { compareSemver, isValidVersion } from './version.mjs';
 
 export const PORTABLE_SEGMENT_RE = /^[A-Za-z0-9._-]+$/u;
 
-export const MIN_SUPPORTED_HOST_VERSION = '3.1.26';
+export const MIN_SUPPORTED_HOST_VERSION = '3.1.20';
 const SUPPORTED_HOST_PLATFORMS = Object.freeze(['win32', 'darwin']);
 
 // The active profile determines the directory on both desktop platforms.
