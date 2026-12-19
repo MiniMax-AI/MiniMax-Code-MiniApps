@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "name": "pomodoro-timer",
+  "displayName": "番茄钟",
+  "version": "1.0.0",
+  "description": "本地番茄钟：专注与休息循环、任务清单与今日专注统计，计时基于绝对时间，切后台或休眠后依然准确，数据只保存在本机。",
+  "author": "ShaoYuHg",
+  "icon": "icon.png",
+  "category": "Productivity",
+  "exampleQueries": [
+    "打开番茄钟，开始一段专注计时。",
+    "查看我今天的专注统计。"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
