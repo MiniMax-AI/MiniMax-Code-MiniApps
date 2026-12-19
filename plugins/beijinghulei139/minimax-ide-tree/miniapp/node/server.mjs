@@ -4,7 +4,7 @@ import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createHash } from 'node:crypto';
 import { homedir, tmpdir } from 'node:os';
-import { readFile, writeFile, rename, stat, realpath, readdir, open, unlink } from 'node:fs/promises';
+import { readFile, writeFile, rename, stat, realpath, readdir, open, unlink, mkdir } from 'node:fs/promises';
 import { join, resolve, relative, isAbsolute, basename, dirname, posix } from 'node:path';
 
 const execFileAsync = promisify(execFile);
@@ -67,6 +67,9 @@ const MAX_PICKER_DIRS = 500;
 const MAX_BODY_BYTES = 64 * 1024;
 /** 保存文件请求体大小上限（JSON 转义后的文本可能大于原文件）。 */
 const MAX_WRITE_BODY_BYTES = 2 * 1024 * 1024;
+/* 修改备注：2026-12-19，Mavis，Markdown 导出文件保存请求体与成品大小上限 */
+const MAX_EXPORT_BODY_BYTES = 64 * 1024 * 1024;
+const MAX_EXPORT_FILE_BYTES = 48 * 1024 * 1024;
 /** 持久化的已展开目录数量上限，防止状态文件无限膨胀。 */
 const MAX_EXPANDED_PATHS = 3000;
 /** AI 会话持久化：最多保留的消息条数与状态文件大小上限。 */
@@ -96,6 +99,96 @@ const MAX_SEARCH_SCAN_FILES = 3000;
 const MAX_SEARCH_VISITED = 20000;
 /** 全局搜索：最多读取的总字节数（防止大仓库搜索过慢）。 */
 const MAX_SEARCH_TOTAL_BYTES = 20 * 1024 * 1024;
+/** 托管 MCP：单次 read_lines 最多返回的行数。 */
+const MAX_MCP_LINES = 400;
+/** 托管 MCP：服务端支持的协议版本。 */
+const MCP_PROTOCOL_VERSION = '2025-06-18';
+/** 界面缩放：允许范围与默认值。 */
+const MIN_UI_SCALE = 0.6;
+const MAX_UI_SCALE = 2;
+const DEFAULT_UI_SCALE = 1;
+/* 修改备注：2026-12-19，Mavis，新增托管 MCP 工具定义（全部只读，不提供写入/执行/切换目录工具） */
+/** 托管 MCP 暴露给宿主 Agent 的只读工具清单。 */
+const MCP_TOOLS = Object.freeze([
+  {
+    name: 'idetree.tree',
+    description: '列出当前项目目录树中某一层的文件与目录（只读，限定在项目根目录内）。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dir: { type: 'string', description: '相对项目根目录的目录路径，空字符串表示根目录' },
+        showHidden: { type: 'boolean', description: '是否包含以点开头的隐藏条目' },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'idetree.search',
+    description: '在当前项目内按文件名或文本内容全局搜索，返回带行号的命中（只读）。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: '搜索关键词' },
+        includeHidden: { type: 'boolean', description: '是否搜索隐藏文件与隐藏目录' },
+      },
+      required: ['query'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'idetree.read_lines',
+    description: '读取当前项目内某个文本文件的指定行范围（1-based 闭区间，单次最多 400 行）。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: '相对项目根目录的文件路径' },
+        start: { type: 'integer', minimum: 1, description: '起始行，从 1 开始' },
+        end: { type: 'integer', minimum: 1, description: '结束行（含），从 1 开始' },
+      },
+      required: ['path'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'idetree.outline',
+    description: '提取当前项目内某个程序文件的符号大纲（函数、类、方法、标题等）。',
+    inputSchema: {
+      type: 'object',
+      properties: { path: { type: 'string', description: '相对项目根目录的文件路径' } },
+      required: ['path'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'idetree.imports',
+    description: '提取当前项目内某个文件的 import/require 引用，并解析项目内目标文件。',
+    inputSchema: {
+      type: 'object',
+      properties: { path: { type: 'string', description: '相对项目根目录的文件路径' } },
+      required: ['path'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'idetree.git_status',
+    description: '读取当前项目的只读 Git 工作区状态（已修改、已暂存、未跟踪文件）。',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
+    name: 'idetree.git_diff',
+    description: '读取当前项目内某个文件的只读 unified diff，可切换工作区/暂存区/未跟踪文件。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: '相对项目根目录的文件路径' },
+        staged: { type: 'boolean', description: '是否读取暂存区 diff' },
+        untracked: { type: 'boolean', description: '是否读取未跟踪文件的合成 diff' },
+      },
+      required: ['path'],
+      additionalProperties: false,
+    },
+  },
+]);
 /** 默认关闭的高风险本地操作开关（文件写入、脚本执行、任意目录切换）。 */
 const PREFERENCE_KEYS = ['allowFileWrites', 'allowScriptExecution', 'allowCustomRoot'];
 const DEFAULT_PREFERENCES = Object.freeze({
@@ -733,6 +826,66 @@ async function writeFileContent(root, rawPath, rawContent, expectedHash) {
 }
 
 /**
+ * 修改备注：2026-12-19，Mavis，将前端生成的导出文件保存到用户下载目录。
+ * 仅写入新建文件（同名时追加序号，不覆盖已有文件），文件名会过滤路径分隔符与控制字符。
+ * @param {object} body 请求体（name、format、data）
+ * @returns {Promise<{ status: number, body: object }>} 响应
+ */
+async function saveExportFile(body) {
+  const format = body && body.format;
+  if (format !== 'pdf' && format !== 'word') return { status: 400, body: { error: 'invalid_format' } };
+  const rawData = body && typeof body.data === 'string' ? body.data : '';
+  if (!rawData) return { status: 400, body: { error: 'empty_data' } };
+  let buffer;
+  try {
+    buffer = Buffer.from(rawData, 'base64');
+  } catch {
+    return { status: 400, body: { error: 'invalid_data' } };
+  }
+  if (buffer.length === 0) return { status: 400, body: { error: 'empty_data' } };
+  if (buffer.length > MAX_EXPORT_FILE_BYTES) return { status: 413, body: { error: 'too_large' } };
+
+  const ext = format === 'pdf' ? '.pdf' : '.docx';
+  let base = basename(String(body.name || body.path || 'document').replace(/\\/g, '/'));
+  base = base
+    .replace(/\.(md|markdown)$/i, '')
+    .replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_')
+    .trim()
+    .replace(/^\.+/, '');
+  if (!base) base = 'document';
+  if (base.length > 120) base = base.slice(0, 120);
+
+  let dir = join(homedir(), 'Downloads');
+  try {
+    const info = await stat(dir);
+    if (!info.isDirectory()) dir = homedir();
+  } catch {
+    try {
+      await mkdir(dir, { recursive: true });
+    } catch {
+      dir = homedir();
+    }
+  }
+
+  for (let index = 0; index < 100; index += 1) {
+    const filename = index === 0 ? `${base}${ext}` : `${base} (${index})${ext}`;
+    const target = join(dir, filename);
+    try {
+      await writeFile(target, buffer, { flag: 'wx' });
+      return { status: 200, body: { path: target, name: filename, size: buffer.length } };
+    } catch (error) {
+      const code = error && error.code;
+      if (code === 'EEXIST') continue;
+      if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS') {
+        return { status: 403, body: { error: 'forbidden' } };
+      }
+      return { status: 400, body: { error: 'write_failed' } };
+    }
+  }
+  return { status: 409, body: { error: 'too_many_conflicts' } };
+}
+
+/**
  * 列出目录的直接子项（目录优先、名称自然排序）。
  * @param {string} root 项目根目录（realpath）
  * @param {string} rel 相对目录路径（'' 表示根）
@@ -1167,15 +1320,33 @@ async function runShellFile(root, rel) {
     if (typeof timer.unref === 'function') timer.unref();
   };
 
-  let launched = false;
+  /* 修改备注：2026-12-19，Mavis，提取终端启动与清理逻辑，供项目一键运行复用 */
+  const launched = await openTerminalWrapper(wrapper);
+  if (!launched) {
+    await unlink(wrapper).catch(() => undefined);
+    return { status: 500, body: { error: 'no_terminal' } };
+  }
+  scheduleCleanup();
+  return { status: 200, body: { started: true, path: parts.join('/') } };
+}
+
+/* 修改备注：2026-12-19，Mavis，在系统终端窗口中运行临时包装脚本，供 Shell 脚本与一键运行项目共用 */
+/**
+ * 把已经写好的临时包装脚本在系统终端窗口中打开。
+ * macOS 使用系统 Terminal；Linux 依次尝试常见终端模拟器。
+ * @param {string} wrapper 包装脚本绝对路径
+ * @returns {Promise<boolean>} 是否成功启动终端
+ */
+async function openTerminalWrapper(wrapper) {
   if (process.platform === 'darwin') {
     try {
       await execFileAsync('/usr/bin/open', ['-a', 'Terminal', wrapper], { timeout: 10000 });
-      launched = true;
+      return true;
     } catch {
-      launched = false;
+      return false;
     }
-  } else if (process.env.DISPLAY || process.env.WAYLAND_DISPLAY) {
+  }
+  if (process.env.DISPLAY || process.env.WAYLAND_DISPLAY) {
     const candidates = [
       ['gnome-terminal', ['--', '/bin/sh', wrapper]],
       ['konsole', ['-e', '/bin/sh', wrapper]],
@@ -1186,18 +1357,316 @@ async function runShellFile(root, rel) {
       ['xterm', ['-e', '/bin/sh', wrapper]],
     ];
     for (const [bin, args] of candidates) {
-      if (await launchDetached(bin, args)) {
-        launched = true;
-        break;
+      if (await launchDetached(bin, args)) return true;
+    }
+  }
+  return false;
+}
+
+/* 修改备注：2026-12-19，Mavis，临时包装脚本五分钟后自动清理 */
+/**
+ * 安排临时包装脚本的延迟清理。
+ * @param {string} wrapper 包装脚本绝对路径
+ */
+function scheduleWrapperCleanup(wrapper) {
+  const timer = setTimeout(() => {
+    void unlink(wrapper).catch(() => undefined);
+  }, 5 * 60 * 1000);
+  if (typeof timer.unref === 'function') timer.unref();
+}
+
+/* 修改备注：2026-12-19，Mavis，
+   新增项目类型自动识别与一键运行（▶️）：按项目根目录的清单文件识别启动命令，命令仅由服务端白名单模板生成 */
+const MAX_RUN_MANIFEST_BYTES = 512 * 1024;
+
+/**
+ * 读取项目根目录中的小体积清单文件；不存在、不是文件或超出上限时返回 null。
+ * @param {string} root 项目根目录（realpath）
+ * @param {string} name 相对根目录的文件名
+ * @returns {Promise<string | null>} 文件文本或 null
+ */
+async function readRunManifest(root, name) {
+  const abs = join(root, name);
+  let info;
+  try {
+    info = await stat(abs);
+  } catch {
+    return null;
+  }
+  if (!info.isFile() || info.size > MAX_RUN_MANIFEST_BYTES) return null;
+  try {
+    return await readFile(abs, 'utf8');
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 判断项目根目录下的相对路径是否为普通文件；存在时返回 stat 信息。
+ * @param {string} root 项目根目录（realpath）
+ * @param {string} rel 相对路径
+ * @returns {Promise<import('node:fs').Stats | null>} stat 信息或 null
+ */
+async function entryFileInfo(root, rel) {
+  const abs = join(root, rel);
+  if (!isInside(root, abs)) return null;
+  try {
+    const info = await stat(abs);
+    return info.isFile() ? info : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 根据 lockfile 或 package.json 的 packageManager 字段判断 Node 包管理器。
+ * @param {string} root 项目根目录（realpath）
+ * @param {object | null} pkg package.json 解析结果
+ * @returns {Promise<'npm' | 'pnpm' | 'yarn' | 'bun'>} 包管理器
+ */
+async function detectNodePackageManager(root, pkg) {
+  const markers = [
+    ['pnpm-lock.yaml', 'pnpm'],
+    ['yarn.lock', 'yarn'],
+    ['bun.lockb', 'bun'],
+    ['bun.lock', 'bun'],
+    ['package-lock.json', 'npm'],
+    ['npm-shrinkwrap.json', 'npm'],
+  ];
+  for (const [file, manager] of markers) {
+    if (await entryFileInfo(root, file)) return manager;
+  }
+  const declared = pkg && typeof pkg.packageManager === 'string' ? pkg.packageManager.trim().toLowerCase() : '';
+  if (declared.startsWith('pnpm@')) return 'pnpm';
+  if (declared.startsWith('yarn@')) return 'yarn';
+  if (declared.startsWith('bun@')) return 'bun';
+  if (declared.startsWith('npm@')) return 'npm';
+  return 'npm';
+}
+
+/**
+ * 优先使用项目内的 Maven / Gradle wrapper，不存在时回退到全局命令。
+ * @param {string} root 项目根目录（realpath）
+ * @param {boolean} isWin 是否为 Windows 平台
+ * @param {string} base wrapper 基础名（mvnw / gradlew）
+ * @param {string} fallback 全局命令（mvn / gradle）
+ * @returns {Promise<string[]>} 命令前缀参数
+ */
+async function resolveJavaWrapper(root, isWin, base, fallback) {
+  if (isWin) {
+    if (await entryFileInfo(root, `${base}.cmd`)) return [`${base}.cmd`];
+    if (await entryFileInfo(root, `${base}.bat`)) return [`${base}.bat`];
+    return [fallback];
+  }
+  const info = await entryFileInfo(root, base);
+  if (info) {
+    if ((info.mode & 0o111) !== 0) return [`./${base}`];
+    return ['sh', `./${base}`];
+  }
+  return [fallback];
+}
+
+/**
+ * 选择运行 Python 入口的解释器：优先项目内虚拟环境，其次系统 Python。
+ * @param {string} root 项目根目录（realpath）
+ * @param {boolean} isWin 是否为 Windows 平台
+ * @returns {Promise<string>} 解释器相对路径或命令名
+ */
+async function detectPythonInterpreter(root, isWin) {
+  const candidates = isWin
+    ? ['.venv\\Scripts\\python.exe', 'venv\\Scripts\\python.exe', 'env\\Scripts\\python.exe']
+    : ['.venv/bin/python', 'venv/bin/python', 'env/bin/python'];
+  for (const rel of candidates) {
+    if (await entryFileInfo(root, rel)) return rel;
+  }
+  return isWin ? 'python' : 'python3';
+}
+
+/**
+ * 自动识别项目类型与启动命令（只读，不执行）。
+ * 顺序：Node/Web（package.json）→ Python 入口 → Java（Maven/Gradle）→ Go/Rust/.NET
+ * → 根目录通用启动脚本（start.sh / run.sh / start.bat / run.bat）。
+ * @param {string} root 项目根目录（realpath）
+ * @returns {Promise<{ kind: string, label: string, command: string, argv?: string[], script?: string, shell?: string } | null>} 识别结果
+ */
+async function detectProjectRun(root) {
+  const isWin = process.platform === 'win32';
+
+  // 1. Node / Web 项目：读取 package.json 的 scripts，按常见启动脚本优先级选择
+  const pkgText = await readRunManifest(root, 'package.json');
+  if (pkgText) {
+    let pkg = null;
+    try {
+      pkg = JSON.parse(pkgText);
+    } catch {
+      pkg = null;
+    }
+    const scripts = pkg && typeof pkg === 'object' && pkg.scripts && typeof pkg.scripts === 'object' ? pkg.scripts : null;
+    if (scripts) {
+      const scriptName = ['dev', 'start', 'serve', 'develop', 'preview'].find(
+        (name) => typeof scripts[name] === 'string' && scripts[name].trim() !== '',
+      );
+      if (scriptName) {
+        const manager = await detectNodePackageManager(root, pkg);
+        const argv = [manager, 'run', scriptName];
+        return { kind: 'node', label: 'Node / Web 项目', command: argv.join(' '), argv };
       }
     }
   }
+
+  // 2. Python 项目：识别常见入口文件，优先使用项目虚拟环境的 Python
+  for (const entry of ['manage.py', 'main.py', 'app.py', 'run.py']) {
+    if (!(await entryFileInfo(root, entry))) continue;
+    const python = await detectPythonInterpreter(root, isWin);
+    const argv = entry === 'manage.py' ? [python, entry, 'runserver'] : [python, entry];
+    return { kind: 'python', label: 'Python 项目', command: argv.join(' '), argv };
+  }
+
+  // 3. Java 项目：Maven（Spring Boot / exec-maven-plugin）与 Gradle（Spring Boot / application 插件）
+  const pomText = await readRunManifest(root, 'pom.xml');
+  if (pomText) {
+    const usesSpringBoot = /spring-boot-maven-plugin|spring-boot-starter-parent/.test(pomText);
+    const usesExec = /exec-maven-plugin/.test(pomText) && /<mainClass>/.test(pomText);
+    if (usesSpringBoot || usesExec) {
+      const base = await resolveJavaWrapper(root, isWin, 'mvnw', 'mvn');
+      const goal = usesSpringBoot ? 'spring-boot:run' : 'exec:java';
+      const argv = [...base, goal];
+      return { kind: 'java', label: 'Java 项目（Maven）', command: argv.join(' '), argv };
+    }
+  }
+  for (const file of ['build.gradle', 'build.gradle.kts']) {
+    const text = await readRunManifest(root, file);
+    if (!text) continue;
+    let goal = null;
+    if (/org\.springframework\.boot/.test(text)) goal = 'bootRun';
+    else if (/id\s*\(?\s*['"]application['"]/.test(text) || /apply\s+plugin\s*:\s*['"]application['"]/.test(text)) goal = 'run';
+    if (!goal) continue;
+    const base = await resolveJavaWrapper(root, isWin, 'gradlew', 'gradle');
+    const argv = [...base, goal];
+    return { kind: 'java', label: 'Java 项目（Gradle）', command: argv.join(' '), argv };
+  }
+
+  // 4. Go / Rust / .NET
+  if (await entryFileInfo(root, 'go.mod')) {
+    return { kind: 'go', label: 'Go 项目', command: 'go run .', argv: ['go', 'run', '.'] };
+  }
+  if (await entryFileInfo(root, 'Cargo.toml')) {
+    return { kind: 'rust', label: 'Rust 项目', command: 'cargo run', argv: ['cargo', 'run'] };
+  }
+  let entries = [];
+  try {
+    entries = await readdir(root, { withFileTypes: true });
+  } catch {
+    entries = [];
+  }
+  if (entries.some((entry) => entry.isFile() && /\.csproj$/i.test(entry.name))) {
+    return { kind: 'dotnet', label: '.NET 项目', command: 'dotnet run', argv: ['dotnet', 'run'] };
+  }
+
+  // 5. 通用兜底：项目根目录已有启动脚本
+  const scripts = isWin ? ['start.bat', 'run.bat'] : ['start.sh', 'run.sh'];
+  for (const name of scripts) {
+    if (!(await entryFileInfo(root, name))) continue;
+    return {
+      kind: 'script',
+      label: '项目启动脚本',
+      command: name,
+      script: name,
+      shell: isWin ? 'bat' : 'sh',
+    };
+  }
+  return null;
+}
+
+/**
+ * 在系统终端窗口中以项目根目录为工作目录运行检测到的启动命令。
+ * macOS/Linux 写入临时 .command 包装脚本；Windows 启动新 cmd 窗口。
+ * @param {string} root 项目根目录（realpath）
+ * @param {{ argv: string[], command: string }} detected 识别结果
+ * @returns {Promise<{ status: number, body: object }>} 响应状态与响应体
+ */
+async function launchProjectCommand(root, detected) {
+  const argv = Array.isArray(detected.argv) ? detected.argv : [];
+  if (argv.length === 0) return { status: 400, body: { error: 'not_runnable' } };
+  if (process.platform === 'win32') {
+    /* 修改备注：2026-12-19，Mavis，Windows 下用新 cmd 窗口运行；拒绝含 cmd 元字符的路径/参数，避免命令注入 */
+    if (/["%!^&|<>?\r\n\0]/.test(root)) return { status: 400, body: { error: 'unsupported_path' } };
+    for (const arg of argv) {
+      if (/["%!^&|<>?\r\n\0]/.test(arg)) return { status: 400, body: { error: 'unsupported_path' } };
+    }
+    const comspec = process.env.ComSpec || 'cmd.exe';
+    let child;
+    try {
+      child = spawn(comspec, ['/d', '/s', '/k', argv.join(' ')], {
+        cwd: root,
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: false,
+        windowsVerbatimArguments: true,
+      });
+    } catch {
+      return { status: 500, body: { error: 'spawn_failed' } };
+    }
+    const spawned = await new Promise((resolveSpawn) => {
+      child.once('spawn', () => resolveSpawn(true));
+      child.once('error', () => resolveSpawn(false));
+    });
+    if (!spawned) return { status: 500, body: { error: 'spawn_failed' } };
+    child.on('error', () => undefined);
+    child.unref();
+    return { status: 200, body: { started: true, command: detected.command } };
+  }
+
+  /* 修改备注：2026-12-19，Mavis，包装脚本改为单层登录交互 shell 执行命令并自行保留交互终端，避免命令退出后嵌套 zsh 因进程组切换被挂起 */
+  // POSIX：包装脚本用用户默认登录交互 shell 执行命令（加载 nvm/conda 等 PATH 配置），结束后在同一前台进程组内保留交互终端
+  const commandLine = argv.map(shQuote).join(' ');
+  const wrapper = join(
+    tmpdir(),
+    `minimax-ide-tree-project-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.command`,
+  );
+  /* 修改备注：2026-12-19，Mavis，zsh 中 status 为只读特殊变量，改用 project_exit_code 保存退出码 */
+  const innerCommand = `${commandLine}; project_exit_code=$?; printf '\\n[Process exited with code %s]\\n' "$project_exit_code"; exec "$project_shell" -i`;
+  const wrapperScript = [
+    '#!/bin/sh',
+    `cd ${shQuote(root)} || exit 1`,
+    'project_shell="${SHELL:-/bin/zsh}"',
+    'if [ ! -x "$project_shell" ]; then project_shell=/bin/zsh; fi',
+    'export project_shell',
+    `exec "$project_shell" -ilc ${shQuote(innerCommand)}`,
+    '',
+  ].join('\n');
+  try {
+    await writeFile(wrapper, wrapperScript, { mode: 0o700, encoding: 'utf8' });
+  } catch {
+    return { status: 500, body: { error: 'spawn_failed' } };
+  }
+  const launched = await openTerminalWrapper(wrapper);
   if (!launched) {
     await unlink(wrapper).catch(() => undefined);
     return { status: 500, body: { error: 'no_terminal' } };
   }
-  scheduleCleanup();
-  return { status: 200, body: { started: true, path: parts.join('/') } };
+  scheduleWrapperCleanup(wrapper);
+  return { status: 200, body: { started: true, command: detected.command } };
+}
+
+/**
+ * 执行识别到的项目启动方式：根目录启动脚本复用现有 BAT/Shell 启动逻辑，其余命令走通用终端启动。
+ * @param {string} root 项目根目录（realpath）
+ * @param {object} detected detectProjectRun 的返回结果
+ * @returns {Promise<{ status: number, body: object }>} 响应状态与响应体
+ */
+async function runDetectedProject(root, detected) {
+  if (detected.script) {
+    const result =
+      detected.shell === 'bat'
+        ? await runBatFile(root, detected.script)
+        : await runShellFile(root, detected.script);
+    if (result.status === 200 && result.body && result.body.started) {
+      return { status: 200, body: { ...result.body, started: true, command: detected.command } };
+    }
+    return result;
+  }
+  return launchProjectCommand(root, detected);
 }
 
 /**
@@ -1913,6 +2382,17 @@ function sendJson(response, status, body) {
 }
 
 /**
+ * 规范化界面缩放比例：限制范围并保留两位小数。
+ * @param {unknown} value 输入值
+ * @returns {number} 规范化后的缩放比例
+ */
+function normalizeUiScale(value) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return DEFAULT_UI_SCALE;
+  const rounded = Math.round(value * 100) / 100;
+  return Math.min(MAX_UI_SCALE, Math.max(MIN_UI_SCALE, rounded));
+}
+
+/**
  * 读取并解析 JSON 请求体（带大小上限）。
  * @param {object} request HTTP 请求
  * @param {number} [maxBytes] 请求体大小上限
@@ -1972,6 +2452,8 @@ export async function start(context) {
   const assetSpecs = new Map([
     ['/dashboard', { file: join(clientDir, 'index.html'), type: 'text/html; charset=utf-8' }],
     ['/assets/app.css', { file: join(clientDir, 'app.css'), type: 'text/css; charset=utf-8' }],
+    /* 修改备注：2026-12-19，Mavis，新增 Markdown 导出模块静态资源 /assets/export.js */
+    ['/assets/export.js', { file: join(clientDir, 'export.js'), type: 'text/javascript; charset=utf-8' }],
     ['/assets/app.js', { file: join(clientDir, 'app.js'), type: 'text/javascript; charset=utf-8' }],
   ]);
   const assets = new Map();
@@ -1980,8 +2462,8 @@ export async function start(context) {
   }
 
   const stateFile = join(context.dataDir, 'state.json');
-  /** @type {{ root: string | null, expanded: string[], selectedFile: string | null, showHidden: boolean }} */
-  const state = { root: null, expanded: [], selectedFile: null, showHidden: false };
+  /** @type {{ root: string | null, expanded: string[], selectedFile: string | null, showHidden: boolean, uiScale: number }} */
+  const state = { root: null, expanded: [], selectedFile: null, showHidden: false, uiScale: DEFAULT_UI_SCALE };
   try {
     const raw = JSON.parse(await readFile(stateFile, 'utf8'));
     if (raw && typeof raw === 'object') {
@@ -1993,6 +2475,7 @@ export async function start(context) {
       }
       if (typeof raw.selectedFile === 'string') state.selectedFile = raw.selectedFile;
       if (typeof raw.showHidden === 'boolean') state.showHidden = raw.showHidden;
+      state.uiScale = normalizeUiScale(raw.uiScale);
     }
   } catch {
     // 状态文件不存在或损坏：用默认值开始
@@ -2175,13 +2658,14 @@ export async function start(context) {
    */
   function publicState() {
     if (!rootReal) {
-      return { root: null, expanded: [], selectedFile: null, showHidden: state.showHidden };
+      return { root: null, expanded: [], selectedFile: null, showHidden: state.showHidden, uiScale: state.uiScale };
     }
     return {
       root: rootReal,
       expanded: state.expanded.slice(),
       selectedFile: state.selectedFile,
       showHidden: state.showHidden,
+      uiScale: state.uiScale,
     };
   }
 
@@ -2370,6 +2854,9 @@ export async function start(context) {
         if (parts && parts.length > 0) state.selectedFile = parts.join('/');
       }
       if (typeof body.showHidden === 'boolean') state.showHidden = body.showHidden;
+      if (typeof body.uiScale === 'number' && Number.isFinite(body.uiScale)) {
+        state.uiScale = normalizeUiScale(body.uiScale);
+      }
       state.root = rootReal;
       await persistState();
       sendJson(response, 200, publicState());
@@ -2495,6 +2982,65 @@ export async function start(context) {
         return;
       }
       const result = await writeFileContent(root, body.path, body.content, body.contentHash);
+      sendJson(response, result.status, result.body);
+      return;
+    }
+
+    /* 修改备注：2026-12-19，Mavis，新增 Markdown 导出文件保存接口（保存到用户下载目录） */
+    if (method === 'POST' && pathname === '/api/export-save') {
+      let body;
+      try {
+        body = await readJsonBody(request, MAX_EXPORT_BODY_BYTES);
+      } catch (error) {
+        const code = error.code ?? 'invalid_body';
+        sendJson(response, code === 'too_large' ? 413 : 400, { error: code });
+        return;
+      }
+      const result = await saveExportFile(body);
+      sendJson(response, result.status, result.body);
+      return;
+    }
+
+    /* 修改备注：2026-12-19，Mavis，新增项目类型识别接口（只读，不执行任何命令） */
+    if (method === 'GET' && pathname === '/api/run-project') {
+      const root = await ensureRoot();
+      if (!root) {
+        sendJson(response, 200, { runnable: false, reason: 'no_root', platform: process.platform });
+        return;
+      }
+      const detected = await detectProjectRun(root);
+      if (!detected) {
+        sendJson(response, 200, { runnable: false, reason: 'unrecognized', platform: process.platform });
+        return;
+      }
+      sendJson(response, 200, {
+        runnable: true,
+        kind: detected.kind,
+        label: detected.label,
+        command: detected.command,
+        supported: true,
+        platform: process.platform,
+      });
+      return;
+    }
+
+    /* 修改备注：2026-12-19，Mavis，新增一键运行项目接口：复用「允许运行本地脚本」开关并在系统终端启动 */
+    if (method === 'POST' && pathname === '/api/run-project') {
+      if (!preferences.allowScriptExecution) {
+        sendJson(response, 403, { error: 'script_execution_disabled' });
+        return;
+      }
+      const root = await ensureRoot();
+      if (!root) {
+        sendJson(response, 409, { error: 'no_root' });
+        return;
+      }
+      const detected = await detectProjectRun(root);
+      if (!detected) {
+        sendJson(response, 400, { error: 'not_runnable' });
+        return;
+      }
+      const result = await runDetectedProject(root, detected);
       sendJson(response, result.status, result.body);
       return;
     }
@@ -2627,6 +3173,232 @@ export async function start(context) {
     sendJson(response, 404, { error: 'not_found' });
   }
 
+  /**
+   * 抛出带稳定错误码的 MCP 工具错误。
+   * @param {string} code 错误码
+   * @param {string} [message] 可读信息
+   * @returns {never} 不返回
+   */
+  function mcpFail(code, message) {
+    throw Object.assign(new Error(message || code), { code });
+  }
+
+  /**
+   * 获取 MCP 工具使用的当前项目根目录。
+   * @returns {Promise<string>} 项目根目录 realpath
+   */
+  async function mcpRequireRoot() {
+    const root = await ensureRoot();
+    if (!root) mcpFail('no_root', 'no project root selected');
+    return root;
+  }
+
+  /**
+   * 托管 MCP 工具分发：全部复用现有只读业务逻辑，不提供写操作。
+   * @param {string} name 工具名
+   * @param {object} args 工具入参
+   * @returns {Promise<object>} 工具返回的业务 JSON
+   */
+  async function callMcpTool(name, args) {
+    if (name === 'idetree.search') {
+      const root = await mcpRequireRoot();
+      const query = typeof args.query === 'string' ? args.query.trim() : '';
+      if (!query) mcpFail('empty_query', 'query must not be empty');
+      if (query.length > MAX_SEARCH_QUERY) mcpFail('query_too_long', 'query is too long');
+      return searchProject(root, query, { includeHidden: args.includeHidden === true });
+    }
+
+    if (name === 'idetree.tree') {
+      const root = await mcpRequireRoot();
+      const listed = await listDir(root, typeof args.dir === 'string' ? args.dir : '');
+      if (listed.status !== 200) mcpFail(listed.body.error || 'tool_error', 'cannot list directory');
+      const showHidden = args.showHidden === true;
+      const entries = showHidden
+        ? listed.body.entries
+        : listed.body.entries.filter((entry) => !entry.name.startsWith('.'));
+      return {
+        root,
+        dir: listed.body.dir,
+        entries,
+        truncated: listed.body.truncated,
+        total: showHidden ? listed.body.total : entries.length,
+      };
+    }
+
+    if (name === 'idetree.outline' || name === 'idetree.imports') {
+      const root = await mcpRequireRoot();
+      const parts = normalizeRel(typeof args.path === 'string' ? args.path : '');
+      if (parts === null || parts.length === 0) mcpFail('invalid_path', 'invalid file path');
+      const info = await readFileInfo(root, parts.join('/'));
+      if (info.status !== 200) mcpFail(info.body.error || 'tool_error', 'cannot read file');
+      if (info.body.binary) mcpFail('unreadable', 'binary file cannot be analyzed');
+      if (name === 'idetree.outline') {
+        return { path: info.body.path, symbols: info.body.symbols };
+      }
+      return { path: info.body.path, imports: info.body.imports };
+    }
+
+    if (name === 'idetree.git_status') {
+      const root = await mcpRequireRoot();
+      return getGitStatus(root);
+    }
+
+    if (name === 'idetree.git_diff') {
+      const root = await mcpRequireRoot();
+      const parts = normalizeRel(typeof args.path === 'string' ? args.path : '');
+      if (parts === null || parts.length === 0) mcpFail('invalid_path', 'invalid file path');
+      const diff = await getGitDiff(root, parts.join('/'), {
+        staged: args.staged === true,
+        untracked: args.untracked === true,
+      });
+      if (diff.status !== 200) mcpFail(diff.body.error || 'tool_error', 'cannot read git diff');
+      return diff.body;
+    }
+
+    if (name === 'idetree.read_lines') {
+      const root = await mcpRequireRoot();
+      const parts = normalizeRel(typeof args.path === 'string' ? args.path : '');
+      if (parts === null || parts.length === 0) mcpFail('invalid_path', 'invalid file path');
+      const info = await readFileInfo(root, parts.join('/'));
+      if (info.status !== 200) mcpFail(info.body.error || 'tool_error', 'cannot read file');
+      if (info.body.binary) mcpFail('unreadable', 'binary file cannot be read as lines');
+
+      const allLines = String(info.body.content || '')
+        .split('\n')
+        .map((line) => (line.endsWith('\r') ? line.slice(0, -1) : line));
+      const totalLines = allLines.length;
+      const start = args.start === undefined ? 1 : Number(args.start);
+      const end = args.end === undefined ? start + MAX_MCP_LINES - 1 : Number(args.end);
+      if (!Number.isInteger(start) || start < 1) mcpFail('invalid_path', 'start must be an integer >= 1');
+      if (!Number.isInteger(end) || end < start) mcpFail('invalid_path', 'end must be an integer >= start');
+      if (start > totalLines) mcpFail('invalid_path', 'start is beyond end of file');
+
+      let clamped = false;
+      let requestedEnd = end;
+      if (requestedEnd - start + 1 > MAX_MCP_LINES) {
+        requestedEnd = start + MAX_MCP_LINES - 1;
+        clamped = true;
+      }
+      const safeEnd = Math.min(requestedEnd, totalLines);
+      const lines = allLines.slice(start - 1, safeEnd).map((text, index) => ({ line: start + index, text }));
+      return {
+        path: info.body.path,
+        name: info.body.name,
+        language: info.body.language,
+        totalLines,
+        range: { start, end: safeEnd },
+        lines,
+        hasMore: safeEnd < totalLines,
+        truncated: Boolean(info.body.truncated || clamped || safeEnd < end),
+        contentHash: info.body.contentHash,
+      };
+    }
+
+    mcpFail('tool_error', `unknown tool: ${name}`);
+  }
+
+  /**
+   * 处理托管 MCP 的 Streamable HTTP 请求（当前仅使用 JSON 响应）。
+   * @param {object} request HTTP 请求
+   * @param {object} response HTTP 响应
+   * @returns {Promise<void>} 处理完成
+   */
+  async function handleMcp(request, response) {
+    if (!requestSourceAllowed(request, context.listen.port)) {
+      sendJson(response, 403, {
+        jsonrpc: '2.0',
+        id: null,
+        error: { code: -32000, message: 'forbidden_origin' },
+      });
+      return;
+    }
+    if (request.method !== 'POST') {
+      response.writeHead(405, { allow: 'POST' });
+      response.end();
+      return;
+    }
+
+    let body;
+    try {
+      body = await readJsonBody(request);
+    } catch (error) {
+      sendJson(response, 400, {
+        jsonrpc: '2.0',
+        id: null,
+        error: { code: -32700, message: error.code ?? 'invalid_body' },
+      });
+      return;
+    }
+
+    if (body.id === undefined || body.id === null) {
+      response.writeHead(202);
+      response.end();
+      return;
+    }
+    const id = body.id;
+    const params = body.params && typeof body.params === 'object' ? body.params : {};
+
+    if (body.method === 'initialize') {
+      const requested = typeof params.protocolVersion === 'string' && params.protocolVersion
+        ? params.protocolVersion
+        : MCP_PROTOCOL_VERSION;
+      sendJson(response, 200, {
+        jsonrpc: '2.0',
+        id,
+        result: {
+          protocolVersion: requested,
+          capabilities: { tools: { listChanged: false } },
+          serverInfo: { name: 'minimax-ide-tree', version: '1.3.1' },
+          instructions: '只读代码工作台工具：可列目录、搜索、按行读文件、查看符号/引用与 Git 状态/diff。',
+        },
+      });
+      return;
+    }
+
+    if (body.method === 'ping') {
+      sendJson(response, 200, { jsonrpc: '2.0', id, result: {} });
+      return;
+    }
+
+    if (body.method === 'tools/list') {
+      sendJson(response, 200, { jsonrpc: '2.0', id, result: { tools: MCP_TOOLS } });
+      return;
+    }
+
+    if (body.method === 'tools/call') {
+      const name = typeof params.name === 'string' ? params.name : '';
+      const args = params.arguments && typeof params.arguments === 'object' && !Array.isArray(params.arguments)
+        ? params.arguments
+        : {};
+      try {
+        const payload = await callMcpTool(name, args);
+        sendJson(response, 200, {
+          jsonrpc: '2.0',
+          id,
+          result: { content: [{ type: 'text', text: JSON.stringify(payload) }] },
+        });
+      } catch (error) {
+        const code = error && typeof error.code === 'string' ? error.code : 'tool_error';
+        const message = error && error.message ? error.message : 'tool_failed';
+        sendJson(response, 200, {
+          jsonrpc: '2.0',
+          id,
+          result: {
+            isError: true,
+            content: [{ type: 'text', text: JSON.stringify({ error: { code, message } }) }],
+          },
+        });
+      }
+      return;
+    }
+
+    sendJson(response, 200, {
+      jsonrpc: '2.0',
+      id,
+      error: { code: -32601, message: `method not found: ${String(body.method)}` },
+    });
+  }
+
   const server = createServer((request, response) => {
     void (async () => {
       try {
@@ -2647,6 +3419,10 @@ export async function start(context) {
             response.end(asset.body);
             return;
           }
+        }
+        if (pathname === '/mcp/idetree') {
+          await handleMcp(request, response);
+          return;
         }
         if (pathname.startsWith('/api/')) {
           await handleApi(request, response, url);

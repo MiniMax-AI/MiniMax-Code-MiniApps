@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "mcpServers": {
+    "idetree": {
+      "type": "streamable-http",
+      "url": "http://127.0.0.1:9/mcp/idetree",
+      "headers": {},
+      "description": "MiniMax-ide-tree 的只读代码工作台工具：列目录、搜索、按行读文件、查看符号/引用与 Git 状态/diff。",
+      "timeout": 30000
+    }
+  }
+}

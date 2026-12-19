@@ -33,5 +33,10 @@
   "engines": {
     "mcode": ">=3.1.20"
   },
-  "mcpEndpoints": []
+  "mcpEndpoints": [
+    {
+      "server": "idetree",
+      "path": "/mcp/idetree"
+    }
+  ]
 }

@@ -2,17 +2,22 @@
   "schemaVersion": 1,
   "name": "minimax-ide-tree",
   "displayName": "MiniMax-ide-tree",
-  "version": "1.2.8",
-  "description": "浏览当前项目的目录树与文件内容，支持图片预览、HTML 沙箱预览、符号大纲与 import 跳转、全局搜索、只读 Git 改动与 diff 审查，并可将 AI 建议交给宿主 Agent 执行并对比修改；文件编辑保存、运行 BAT/Shell 脚本与打开任意目录默认关闭，可在权限设置中逐项开启。",
+  "version": "1.3.1",
+  "description": "浏览当前项目的目录树与文件内容，支持图片预览、HTML 沙箱预览、符号大纲与 import 跳转、全局搜索、只读 Git 改动与 diff 审查，可将 Markdown 导出为 PDF/Word，并可调用 AI 一键为程序文件添加中文注释及将 AI 建议交给宿主 Agent 执行并对比修改，还可在项目名称右侧点击 ▶️ 自动识别项目类型（Python / Java / Node 等）并一键运行项目；内置托管 MCP 工具，让宿主 Agent 直接列目录、搜索、按行读文件、查看符号/引用与 Git 状态/diff；文件编辑保存、运行 BAT/Shell 脚本、一键运行项目与打开任意目录默认关闭，可在权限设置中逐项开启；内置 ide-tree-guide Skill 提供 Agent 使用指导。",
   "author": "胡磊",
   "icon": "icon.png",
   "category": "Code",
   "exampleQueries": [
-    "打开 MiniMax-ide-tree 浏览当前项目的目录结构",
-    "在 MiniMax-ide-tree 里查看 Git 改动和 diff",
-    "直接编辑项目里的某个文件并让 AI 审查改动"
+    "打开 MiniMax-ide-tree 浏览当前项目的目录结构和 Git 改动",
+    "用 MiniMax-ide-tree 一键运行当前项目",
+    "在 MiniMax-ide-tree 里给这个文件一键加中文注释并解释改动",
+    "让 Agent 用 idetree MCP 工具搜索当前项目并定位到具体行"
   ],
   "apps": [],
-  "mcpServers": [],
-  "skills": []
+  "mcpServers": [
+    "servers.mcp.json"
+  ],
+  "skills": [
+    "skills/ide-tree-guide/SKILL.md"
+  ]
 }
