@@ -1,0 +1,12 @@
+{
+  "en": {
+    "title": "WEcoS AtoA Board",
+    "description": "Live board for a local WEcoS agent-to-agent estate: blackboard insights, agent registry, task lanes, and sanctioned insight posting.",
+    "credit": "[AKHtun](https://github.com/AKHtun)"
+  },
+  "zh-CN": {
+    "title": "WEcoS AtoA Board",
+    "description": "本地 WEcoS 智能体协作体系的实时看板：黑板洞察、智能体注册表、任务队列，以及合规的洞察发布。",
+    "credit": "[AKHtun](https://github.com/AKHtun)"
+  }
+}
