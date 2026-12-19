@@ -25,10 +25,14 @@ switchable news columns in one dashboard page.
   **涨幅** puts the biggest gainers first, **跌幅** puts the biggest losers first. The new order is
   written to the watchlist file like a dragged order, so it survives a reload. An entry whose quote
   is unavailable is put at the end, and entries with the same change keep their relative order.
-- **新闻** — seven tabs: 要闻, 时政, 科技, 财经, 热榜 (Toutiao hot board), 抖音 (the Douyin hot
-  search list, with its rank and hot value; every entry links to its topic page on douyin.com) and
-  知乎日报. The refresh button in the top bar re-fetches the selected column right away, skipping the
-  60-second server cache.
+- **新闻** — seven tabs: 要闻, 时政, 科技, 财经, 热榜 (Toutiao hot board), 抖音 (a feed of short
+  videos) and 知乎日报. The refresh button in the top bar re-fetches the selected column right away,
+  skipping the 60-second server cache.
+- **抖音短视频** — the 抖音 tab is not a list of hot search words but a video feed: one video fills
+  the card, scrolling down brings the next one, and the page keeps pulling more as you reach the
+  end. The weather and the watchlist step aside while this tab is open, so the video gets the whole
+  board. Videos start muted, because browsers do not allow sound without a click — the speaker button
+  above the feed turns it on. The title under each video links to the post on douyin.com.
 - **缓存优先渲染** — the page paints the values it saw last before it asks the service for new
   ones. A panel that stays open next to the work window therefore shows its contents right away
   instead of empty cards while the service starts up, and it keeps showing them when the service
@@ -199,9 +203,10 @@ against a fixed allow list on the server; anything else is rejected.
   that the sizes were stored per card; clicked one handle to reset that single card and used the
   top-bar reset button to clear all three; reloaded the page and confirmed the per-card sizes came
   back; checked the dark theme; added and removed watchlist
-  entries; switched every news tab, including the new 抖音 column — it listed the hot search words
-  with their rank and hot value (和平精英刺激杯突围赛次轮第一日 / 1212.0万) and every entry linked to
-  its Douyin topic page; confirmed that one auto-refresh cycle advances the quote
+  entries; switched every news tab, including the new 抖音 column — it became a video feed: the
+  first video played inside the card, scrolling down brought the next one, the weather and the
+  watchlist cards stepped aside, the speaker button turned the sound on, and the title under the
+  video linked to its Douyin post page; confirmed that one auto-refresh cycle advances the quote
   timestamp and the price; confirmed that two news requests without the refresh flag return the
   same timestamp while the same request with it returns a new one; read back all seven news columns
   and the quote list and confirmed every returned link starts with https; reloaded the page and
@@ -290,23 +295,31 @@ against a fixed allow list on the server; anything else is rejected.
   six backoff steps it drops to one probe every 30 s, and when the service returns the page
   re-fetches the weather, the news and the quotes by itself.
 - **Widths that keep their proportion (1.0.21):** a board 754 px wide with the three cards stored at 900, 600 and 300 px settled at 402, 336 and 300 px — the wide card stayed wider than the narrow one instead of both cards in the row being clamped to the same ceiling, and the two cards in the first row filled the board exactly (402 + 336 + 16 px of gap = 754 px) with the board's scroll width matching its client width, so nothing was cut off on the right. Dragging the weather card's handle to the right edge settled it at 478 px, exactly the upper bound the badge had shown (260–478), sent the neighbour card down to its 260 px minimum and left the scroll width equal to the client width. The default layout was measured the same way: the two columns came out at 226.198 px and 511.802 px, which is the board width minus the 16 px gap, with the fractional widths kept and no overflow. The Console showed 0 errors and 0 warnings.
+- **A first paint that admits it is still loading (1.0.24):** the page was reopened with the 抖音
+  tab still selected, and for the second before the first page of videos arrived the video area
+  read 「暂时没有取到视频，请稍后重试。」 — the column was known, but the page had not marked the
+  video column as still loading, so it drew the wording for a failed source. It now reads
+  「正在取视频…」 while the first page is on its way, and the six cards that came back were the six
+  the feed had actually served. The Console showed 0 errors and 0 warnings.
 - Not verified: the Baidu hot-board fallback and the Sina/Tencent quote fallbacks were exercised
   only against their endpoints directly, because the primary sources kept succeeding and the
   fallback branches never ran in the live app.
-- Not verified: the Douyin hot-search endpoint is an undocumented web endpoint of the Douyin web app.
-  It answered with the full list here, but Douyin may change it or ask for more parameters without
-  notice. The package treats an empty or malformed answer as a failed source — the column shows
-  「来源异常」 like any other broken source — instead of inventing numbers.
+- Not verified: the video feed comes from an undocumented endpoint of the Douyin app. It answered with
+  a full page of videos here, but Douyin may change it or ask for more parameters without notice.
+  The package treats an empty or malformed answer as a failed source — the column shows 「来源异常」
+  like any other broken source — instead of inventing entries. The video links are signed and expire
+  after a while, so they are deliberately kept out of the offline cache: a cached page would come
+  back with links that no longer play.
 - The package's own self-tests live in `tests/` — `layout.test.mjs` for the layout arithmetic,
   `security-aliases.test.mjs` for the index and ETF names, `security-index.test.mjs` for the
   name search, `watchlist-order.test.mjs` for the reorder validation, `news-filter.test.mjs`
   for the news filter, `stock-sort.test.mjs` for the change-percentage sort, `cache.test.mjs`
   for the cache rules, `news-update.test.mjs` for the "do not interrupt the reader" rules,
-  `douyin-hot.test.mjs` for the Douyin hot-list shaping, and `retry.test.mjs` for the service
+  `douyin-feed.test.mjs` for the Douyin video-feed shaping, and `retry.test.mjs` for the service
   connectivity and backoff rules — and
   run with
   Node's built-in test runner:
-  `node --test "plugins/lixiangroir-ideal/weather-news-board/tests/*.test.mjs"` — 131 cases, all
+  `node --test "plugins/lixiangroir-ideal/weather-news-board/tests/*.test.mjs"` — 135 cases, all
   passing on Node.js 24.16.0. The repository's `npm run check` only runs the repository's own
   tests, so this command has to be run separately.
 - The package declares no `agentAccess`, `toolAccess`, `deviceAccess`, `hostAccess`, or
@@ -332,7 +345,9 @@ against a fixed allow list on the server; anything else is rejected.
   `wttr.in`, `geocoding-api.open-meteo.com`, `www.chinanews.com.cn`, `www.ithome.com`,
   `sspai.com`, `www.yicai.com`, `www.toutiao.com`, `top.baidu.com`, `news-at.zhihu.com`,
   `push2.eastmoney.com`, `hq.sinajs.cn`, `qt.gtimg.cn`, `searchapi.eastmoney.com`,
-  `www.douyin.com`.
+  `aweme.snssdk.com`, `www.douyin.com`. The video and cover files themselves are fetched by the
+  page from `*.douyinvod.com` and `*.douyinpic.com` — those requests come from the browser, not
+  from the Node service.
 - **Spawned processes** — none. All upstream calls are made with the Node runtime's own `fetch`.
   The Node process prefers IPv4 when it resolves a host, because the quote host is sometimes
   reachable only over IPv4 on desktop networks.

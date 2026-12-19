@@ -2,12 +2,12 @@
   "legacyOrder": 8,
   "en": {
     "title": "天气 · 新闻看板",
-    "description": "One dashboard page for live weather, A-share and gold, silver, crude oil and Bitcoin quotes, and seven switchable news columns, with precious metals always shown in CNY per gram",
+    "description": "One dashboard page for live weather, A-share and gold, silver, crude oil and Bitcoin quotes, and seven switchable columns, one of them a swipeable Douyin video feed, with precious metals always shown in CNY per gram",
     "credit": "[lixiangroir-Ideal](https://github.com/lixiangroir-Ideal)"
   },
   "zh-CN": {
     "title": "天气 · 新闻看板",
-    "description": "一个看板页同时看实时天气、A 股与黄金白银原油比特币行情、七个可切换的新闻栏目，贵金属统一按人民币每克显示",
+    "description": "一个看板页同时看实时天气、A 股与黄金白银原油比特币行情、七个可切换的栏目（其中一个是能上下滑的抖音短视频流），贵金属统一按人民币每克显示",
     "credit": "[lixiangroir-Ideal](https://github.com/lixiangroir-Ideal)"
   }
 }

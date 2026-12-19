@@ -12,7 +12,7 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
-import { DOUYIN_HOT_URL, shapeDouyinHot } from './douyin-hot.mjs';
+import { DOUYIN_APP_UA, DOUYIN_FEED_URL, shapeDouyinFeed } from './douyin-feed.mjs';
 import { resolveSecurityAlias } from './security-aliases.mjs';
 import { createSecurityIndexStore } from './security-index.mjs';
 import { resolveReorder } from './watchlist-order.mjs';
@@ -550,13 +550,27 @@ async function fetchHotBoard() {
 }
 
 /**
- * 抖音热搜榜。
+ * 抖音短视频流。
+ *
+ * 走 app 端的推荐流接口：它认的是 app 端的参数和 UA，网页端的签名接口这里用不了。
+ * cursor 是上一页给的时间游标，0 表示从头取。
+ *
+ * @param {number} cursor
  */
-async function fetchDouyinHot() {
-  const json = await httpJson(DOUYIN_HOT_URL, {
-    headers: { referer: 'https://www.douyin.com/hot' },
+async function fetchDouyinFeed(cursor) {
+  const url = new URL(DOUYIN_FEED_URL);
+  url.searchParams.set('count', '6');
+  url.searchParams.set('max_cursor', String(Math.max(0, Math.trunc(Number(cursor) || 0))));
+  url.searchParams.set('min_cursor', '0');
+  url.searchParams.set('aid', '1128');
+  url.searchParams.set('version_code', '110101');
+  url.searchParams.set('device_platform', 'android');
+  url.searchParams.set('channel', 'channel_pc_web');
+  const json = await httpJson(url.toString(), {
+    headers: { 'user-agent': DOUYIN_APP_UA, referer: 'https://www.douyin.com/' },
   });
-  return shapeDouyinHot(json);
+  if (json?.status_code !== 0) throw new Error(`douyin_status_${json?.status_code ?? 'unknown'}`);
+  return shapeDouyinFeed(json);
 }
 
 /**
@@ -589,11 +603,14 @@ async function fetchZhihuStories() {
 /**
  * @param {string} key
  * @param {boolean} refresh
+ * @param {number} [cursor]
  */
-async function loadNews(key, refresh) {
+async function loadNews(key, refresh, cursor) {
   const definition = NEWS_DEFINITIONS[key];
   if (!definition) throw new Error('unknown_source');
-  const cached = contentCache.get(`news:${key}`);
+  /* 短视频是往下滑着看的，页与页之间不能共用一份缓存。 */
+  const cacheKey = key === 'douyin' && cursor ? `news:${key}:${cursor}` : `news:${key}`;
+  const cached = contentCache.get(cacheKey);
   if (!refresh && cached && Date.now() - cached.at < CONTENT_TTL) return cached.value;
 
   /** @type {{sourceName:string, items:any[], status:string, updatedAt?:string}} */
@@ -604,8 +621,8 @@ async function loadNews(key, refresh) {
   } else if (key === 'stories') {
     result = { sourceName: '知乎日报', items: await fetchZhihuStories(), status: 'ok' };
   } else if (key === 'douyin') {
-    const hot = await fetchDouyinHot();
-    result = { sourceName: hot.sourceName, items: hot.items, status: 'ok' };
+    const feed = await fetchDouyinFeed(cursor);
+    result = { sourceName: feed.sourceName, items: feed.items, status: 'ok', nextCursor: feed.nextCursor };
   } else if (key === 'tech') {
     result = { sourceName: 'IT之家 · 少数派', items: await fetchTech(), status: 'ok' };
   } else if (key === 'finance') {
@@ -640,7 +657,7 @@ async function loadNews(key, refresh) {
   }
 
   result.updatedAt = new Date().toISOString();
-  contentCache.set(`news:${key}`, { at: Date.now(), value: result });
+  contentCache.set(cacheKey, { at: Date.now(), value: result });
   return result;
 }
 
@@ -1224,7 +1241,9 @@ async function handleRequest(context, watchlist, securityIndex, request, respons
 
     if (NEWS_DEFINITIONS[source]) {
       try {
-        const data = await loadNews(source, refresh);
+        /* 短视频往下翻时带上上一页给的时间游标。 */
+        const cursor = source === 'douyin' ? Math.max(0, Math.trunc(Number(url.searchParams.get('cursor')) || 0)) : 0;
+        const data = await loadNews(source, refresh, cursor);
         sendJson(response, 200, { ok: true, source, updatedAt: data.updatedAt, data });
       } catch (error) {
         context.logger.warn('miniapp.news.failed', { source });
