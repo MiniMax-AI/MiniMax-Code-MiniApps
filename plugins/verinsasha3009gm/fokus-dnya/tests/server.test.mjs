@@ -217,6 +217,41 @@ test('the page and its routes answer over HTTP', async () => {
     const futureFood = await fetch(base + '/api/food?date=' + shiftDays(moscowToday(), 1));
     assert.equal(futureFood.status, 400);
 
+    const workout = await (await fetch(base + '/api/workout')).json();
+    assert.equal(workout.entry, null);
+    assert.equal(workout.program.circuit.length, 12);
+    assert.equal(workout.program.plans.length, 3);
+
+    const doneWorkout = await fetch(base + '/api/workout/complete', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ rounds: 2, warmup: true }),
+    });
+    assert.equal(doneWorkout.status, 200);
+    const afterWorkout = await doneWorkout.json();
+    assert.equal(afterWorkout.entry.rounds, 2);
+    assert.equal(afterWorkout.entry.warmup, true);
+    assert.equal(afterWorkout.stats.total, 1);
+    assert.equal(afterWorkout.week[6].rounds, 2);
+
+    const badWorkout = await fetch(base + '/api/workout/complete', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ rounds: 5 }),
+    });
+    assert.equal(badWorkout.status, 400);
+    assert.equal((await badWorkout.json()).error, 'invalid');
+
+    const removedWorkout = await fetch(base + '/api/workout/remove', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({}),
+    });
+    assert.equal((await removedWorkout.json()).entry, null);
+
+    const futureWorkout = await fetch(base + '/api/workout?date=' + shiftDays(moscowToday(), 1));
+    assert.equal(futureWorkout.status, 400);
+
     const missing = await fetch(base + '/api/nothing', { method: 'POST' });
     assert.equal(missing.status, 404);
   });

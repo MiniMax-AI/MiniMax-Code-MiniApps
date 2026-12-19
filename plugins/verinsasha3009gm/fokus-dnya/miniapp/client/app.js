@@ -10,6 +10,20 @@
   var activeTab = 'today';
   var cards = { data: null, deck: '', revealed: false, busy: false };
   var food = { data: null, date: '' };
+  var workout = {
+    data: null,
+    date: '',
+    rounds: 1,
+    warmup: true,
+    steps: [],
+    index: 0,
+    left: 0,
+    running: false,
+    started: false,
+    finished: false,
+    id: null
+  };
+  var beepContext = null;
 
   var ERROR_TEXT = {
     files_unavailable: 'Не удалось прочитать ФОКУС.md и ЖУРНАЛ.md в папке системы.',
@@ -368,13 +382,14 @@
   // Карточки для повторения живут во вкладке «Карточки»: по одной карточке за раз.
   function setTab(name) {
     activeTab = name;
-    ['today', 'cards', 'food'].forEach(function (key) {
+    ['today', 'cards', 'food', 'workout'].forEach(function (key) {
       var isActive = key === name;
       byId('panel-' + key).hidden = !isActive;
       byId('tab-' + key).setAttribute('aria-selected', String(isActive));
     });
     if (name === 'cards' && !cards.data) loadCards();
     if (name === 'food' && !food.data) loadFood();
+    if (name === 'workout' && !workout.data) loadWorkout();
   }
 
   function cardsError(error) {
@@ -560,6 +575,312 @@
     }).catch(foodError);
   }
 
+  // Тренировки живут во вкладке «Тренировки»: схема на день, таймер по шагам и журнал по дням.
+  function workoutError(error) {
+    showAlert(error.detail || ERROR_TEXT[error.message] || ERROR_TEXT.internal);
+  }
+
+  function loadWorkout() {
+    var query = workout.date ? '?date=' + encodeURIComponent(workout.date) : '';
+    return api('/api/workout' + query).then(function (data) {
+      workout.data = data;
+      workout.date = data.date;
+      showAlert('');
+      renderWorkout();
+    }).catch(function (error) {
+      byId('workout-date-label').textContent = 'Не удалось загрузить журнал.';
+      workoutError(error);
+    });
+  }
+
+  function selectWorkoutDate(date) {
+    workout.date = date || '';
+    loadWorkout();
+  }
+
+  function plural(count, one, few, many) {
+    var mod100 = count % 100;
+    var mod10 = count % 10;
+    if (mod100 > 10 && mod100 < 20) return many;
+    if (mod10 > 1 && mod10 < 5) return few;
+    if (mod10 === 1) return one;
+    return many;
+  }
+
+  function minutesOf(seconds) {
+    return Math.round(seconds / 60);
+  }
+
+  function clock(seconds) {
+    var minutes = Math.floor(seconds / 60);
+    var rest = seconds % 60;
+    return (minutes < 10 ? '0' : '') + minutes + ':' + (rest < 10 ? '0' : '') + rest;
+  }
+
+  function durationLabel(seconds) {
+    return seconds >= 60 ? minutesOf(seconds) + ' мин' : seconds + ' с';
+  }
+
+  // Шаги идут подряд: разминка, затем круги по 12 упражнений с отдыхом между ними.
+  function buildWorkoutSteps() {
+    var program = workout.data && workout.data.program;
+    if (!program) return [];
+    var steps = [];
+    if (workout.warmup) {
+      program.warmup.forEach(function (item, index) {
+        steps.push({
+          kind: 'warmup',
+          seconds: item.seconds,
+          name: item.name,
+          note: item.note,
+          label: 'Разминка, движение ' + (index + 1) + ' из ' + program.warmup.length,
+          itemId: ''
+        });
+      });
+    }
+    for (var round = 1; round <= workout.rounds; round += 1) {
+      program.circuit.forEach(function (item, index) {
+        steps.push({
+          kind: 'work',
+          seconds: program.workSeconds,
+          name: item.name,
+          note: item.note,
+          label: 'Круг ' + round + ', упражнение ' + (index + 1) + ' из ' + program.circuit.length,
+          itemId: item.id
+        });
+        if (index < program.circuit.length - 1) {
+          steps.push({
+            kind: 'rest',
+            seconds: program.restSeconds,
+            name: 'Отдых',
+            note: 'Дальше: ' + program.circuit[index + 1].name,
+            label: 'Круг ' + round + ', отдых',
+            itemId: ''
+          });
+        }
+      });
+      if (round < workout.rounds) {
+        steps.push({
+          kind: 'rest',
+          seconds: program.roundRestSeconds,
+          name: 'Отдых между кругами',
+          note: 'Восстановите дыхание, попейте воды.',
+          label: 'Круг ' + round + ' закончен',
+          itemId: ''
+        });
+      }
+    }
+    return steps;
+  }
+
+  function resetWorkoutTimer() {
+    if (workout.id) clearInterval(workout.id);
+    workout.id = null;
+    workout.running = false;
+    workout.started = false;
+    workout.finished = false;
+    workout.steps = buildWorkoutSteps();
+    workout.index = 0;
+    workout.left = workout.steps.length ? workout.steps[0].seconds : 0;
+    byId('workout-status').textContent = '';
+    renderWorkoutTimer();
+  }
+
+  function beep() {
+    try {
+      var Audio = window.AudioContext || window.webkitAudioContext;
+      if (!Audio) return;
+      if (!beepContext) beepContext = new Audio();
+      var oscillator = beepContext.createOscillator();
+      var gain = beepContext.createGain();
+      oscillator.frequency.value = 880;
+      gain.gain.value = 0.05;
+      oscillator.connect(gain);
+      gain.connect(beepContext.destination);
+      oscillator.start();
+      oscillator.stop(beepContext.currentTime + 0.15);
+    } catch (error) {
+      /* без звука таймер всё равно работает */
+    }
+  }
+
+  function renderWorkoutTimer() {
+    var step = workout.steps[workout.index];
+    byId('workout-toggle').textContent = workout.running ? 'Пауза' : 'Старт';
+    if (workout.finished || !step) {
+      byId('workout-phase').textContent = 'Тренировка закончена';
+      byId('workout-step-name').textContent = 'Отметьте тренировку или сбросьте таймер';
+      byId('workout-step-note').textContent = '';
+      byId('workout-time').textContent = '00:00';
+      byId('workout-progress').textContent = '';
+    } else {
+      byId('workout-phase').textContent = step.kind === 'work' ? 'Работа' : step.kind === 'warmup' ? 'Разминка' : 'Отдых';
+      byId('workout-step-name').textContent = step.name;
+      byId('workout-step-note').textContent = step.note;
+      byId('workout-time').textContent = clock(workout.left);
+      byId('workout-progress').textContent = step.label + ' · шаг ' + (workout.index + 1) + ' из ' + workout.steps.length;
+    }
+    byId('workout-next').disabled = workout.finished || !step;
+    var current = step && step.kind === 'work' && !workout.finished ? step.itemId : '';
+    Array.prototype.forEach.call(document.querySelectorAll('#workout-circuit [data-id]'), function (item) {
+      item.className = current && item.getAttribute('data-id') === current ? 'is-current' : '';
+    });
+  }
+
+  function advanceWorkout() {
+    if (workout.finished || !workout.steps.length) return;
+    workout.index += 1;
+    if (workout.index >= workout.steps.length) {
+      workout.index = workout.steps.length - 1;
+      workout.finished = true;
+      workout.left = 0;
+      if (workout.id) clearInterval(workout.id);
+      workout.id = null;
+      workout.running = false;
+      byId('workout-status').textContent = 'Тренировка закончена. Нажмите «Отметить тренировку».';
+    } else {
+      workout.left = workout.steps[workout.index].seconds;
+    }
+    beep();
+    renderWorkoutTimer();
+  }
+
+  function toggleWorkout() {
+    if (workout.running) {
+      if (workout.id) clearInterval(workout.id);
+      workout.id = null;
+      workout.running = false;
+      renderWorkoutTimer();
+      return;
+    }
+    if (workout.finished || !workout.steps.length) resetWorkoutTimer();
+    if (!workout.steps.length) return;
+    workout.running = true;
+    workout.started = true;
+    byId('workout-status').textContent = '';
+    renderWorkoutTimer();
+    workout.id = setInterval(function () {
+      workout.left -= 1;
+      if (workout.left <= 0) advanceWorkout();
+      else renderWorkoutTimer();
+    }, 1000);
+  }
+
+  function renderWorkout() {
+    var data = workout.data;
+    if (!data) return;
+    var dateInput = byId('workout-date');
+    dateInput.max = data.today;
+    dateInput.value = data.date;
+    byId('workout-date-label').textContent = formatDate(data.date) + (data.date === data.today ? ' · сегодня' : '');
+
+    var entry = byId('workout-entry');
+    if (data.entry) {
+      entry.className = 'status status--done';
+      entry.textContent = 'За ' + formatDate(data.date) + ' отмечено: ' + data.entry.rounds + ' ' +
+        plural(data.entry.rounds, 'круг', 'круга', 'кругов') + ', ' + data.entry.minutes + ' мин' +
+        (data.entry.warmup ? ', с разминкой' : '') + '.';
+    } else {
+      entry.className = 'status';
+      entry.textContent = data.date === data.today
+        ? 'Сегодня тренировки ещё не было.'
+        : 'За ' + formatDate(data.date) + ' записи нет.';
+    }
+    byId('workout-remove').disabled = !data.entry;
+
+    var week = byId('workout-week');
+    week.textContent = '';
+    data.week.forEach(function (day) {
+      var cls = 'day';
+      if (day.date === data.date) cls += ' day--current';
+      if (day.seconds) cls += ' day--done';
+      var button = h('button', {
+        type: 'button',
+        class: cls,
+        'aria-label': formatDate(day.date) + ': ' + (day.seconds ? day.minutes + ' мин' : 'нет тренировки')
+      }, [
+        h('span', { class: 'day__date', text: shortDate(day.date) }),
+        h('span', { class: 'day__result', text: day.seconds ? day.minutes + ' мин' : '—' })
+      ]);
+      button.addEventListener('click', function () {
+        selectWorkoutDate(day.date);
+      });
+      week.appendChild(h('li', null, [button]));
+    });
+
+    byId('workout-stats').textContent =
+      'За 7 дней: ' + data.stats.weekCount + ' ' + plural(data.stats.weekCount, 'тренировка', 'тренировки', 'тренировок') +
+      ' · ' + data.stats.weekMinutes + ' мин. Всего: ' + data.stats.total + ' · ' + data.stats.totalMinutes + ' мин.';
+
+    var select = byId('workout-rounds');
+    select.textContent = '';
+    data.program.plans.forEach(function (plan) {
+      select.appendChild(h('option', {
+        value: String(plan.rounds),
+        text: plan.rounds + ' ' + plural(plan.rounds, 'круг', 'круга', 'кругов') + ' — ≈ ' + minutesOf(plan.seconds) + ' мин'
+      }));
+    });
+    select.value = String(workout.rounds);
+    byId('workout-warmup').checked = workout.warmup;
+
+    var plan = data.program.plans[workout.rounds - 1];
+    var total = workout.warmup ? plan.withWarmupSeconds : plan.seconds;
+    byId('workout-plan-note').textContent = 'Сейчас: ' +
+      (workout.warmup ? 'разминка ' + minutesOf(data.program.warmupSeconds) + ' мин + ' : '') +
+      workout.rounds + ' ' + plural(workout.rounds, 'круг', 'круга', 'кругов') + ' по ' + minutesOf(data.program.circuitSeconds) + ' мин' +
+      (workout.rounds > 1 ? ' + паузы между кругами' : '') + ' ≈ ' + minutesOf(total) + ' мин.';
+
+    var circuit = byId('workout-circuit');
+    circuit.textContent = '';
+    data.program.circuit.forEach(function (item) {
+      circuit.appendChild(h('li', { 'data-id': item.id }, [
+        h('div', null, [
+          h('p', { class: 'list__name', text: item.name }),
+          h('p', { class: 'list__desc', text: item.note })
+        ]),
+        h('span', { class: 'pill', text: item.focus })
+      ]));
+    });
+
+    var warmup = byId('workout-warmup-list');
+    warmup.textContent = '';
+    data.program.warmup.forEach(function (item) {
+      warmup.appendChild(h('li', { 'data-id': item.id }, [
+        h('div', null, [
+          h('p', { class: 'list__name', text: item.name }),
+          h('p', { class: 'list__desc', text: item.note })
+        ]),
+        h('span', { class: 'pill', text: durationLabel(item.seconds) })
+      ]));
+    });
+
+    var body = byId('workout-journal-body');
+    body.textContent = '';
+    byId('workout-journal-empty').hidden = data.journal.length > 0;
+    data.journal.forEach(function (row) {
+      var open = h('button', {
+        type: 'button',
+        class: 'btn btn-secondary',
+        text: 'Открыть',
+        'aria-label': 'Открыть ' + formatDate(row.date)
+      });
+      open.addEventListener('click', function () {
+        selectWorkoutDate(row.date);
+      });
+      body.appendChild(h('tr', null, [
+        h('td', { text: row.date }),
+        h('td', { text: row.rounds + ' ' + plural(row.rounds, 'круг', 'круга', 'кругов') }),
+        h('td', { text: row.warmup ? 'да' : 'нет' }),
+        h('td', { text: row.minutes + ' мин' }),
+        h('td', null, [open])
+      ]));
+    });
+
+    // Идущий таймер не сбрасывается при перерисовке журнала.
+    if (workout.started) renderWorkoutTimer();
+    else resetWorkoutTimer();
+  }
+
   function renderTimer() {
     var minutes = Math.floor(timer.left / 60);
     var seconds = timer.left % 60;
@@ -669,6 +990,7 @@
       load();
       if (activeTab === 'cards') loadCards();
       if (activeTab === 'food') loadFood();
+      if (activeTab === 'workout') loadWorkout();
     });
     byId('theme-toggle').setAttribute('aria-label', 'Переключить тему');
 
@@ -789,6 +1111,49 @@
       api('/api/food/norm', { norm: Number(byId('food-norm').value) }).then(function () {
         loadFood();
       }).catch(foodError);
+    });
+
+    byId('tab-workout').addEventListener('click', function () {
+      setTab('workout');
+    });
+
+    byId('workout-date').addEventListener('change', function (event) {
+      selectWorkoutDate(event.target.value);
+    });
+    byId('workout-rounds').addEventListener('change', function (event) {
+      workout.rounds = Number(event.target.value) || 1;
+      resetWorkoutTimer();
+      renderWorkout();
+    });
+    byId('workout-warmup').addEventListener('change', function (event) {
+      workout.warmup = event.target.checked;
+      resetWorkoutTimer();
+      renderWorkout();
+    });
+    byId('workout-toggle').addEventListener('click', toggleWorkout);
+    byId('workout-next').addEventListener('click', advanceWorkout);
+    byId('workout-reset').addEventListener('click', resetWorkoutTimer);
+    byId('workout-complete').addEventListener('click', function () {
+      api('/api/workout/complete', {
+        date: workout.date,
+        rounds: workout.rounds,
+        warmup: workout.warmup
+      }).then(function (data) {
+        workout.data = data;
+        workout.date = data.date;
+        showAlert('');
+        renderWorkout();
+        byId('workout-status').textContent = 'Тренировка отмечена.';
+      }).catch(workoutError);
+    });
+    byId('workout-remove').addEventListener('click', function () {
+      api('/api/workout/remove', { date: workout.date }).then(function (data) {
+        workout.data = data;
+        workout.date = data.date;
+        showAlert('');
+        renderWorkout();
+        byId('workout-status').textContent = 'Отметка снята.';
+      }).catch(workoutError);
     });
 
     byId('cards-deck').addEventListener('change', function (event) {

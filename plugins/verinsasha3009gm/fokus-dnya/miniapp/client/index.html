@@ -23,6 +23,7 @@
         <button type="button" class="tab" id="tab-today" role="tab" aria-selected="true" aria-controls="panel-today">Сегодня</button>
         <button type="button" class="tab" id="tab-cards" role="tab" aria-selected="false" aria-controls="panel-cards">Карточки</button>
         <button type="button" class="tab" id="tab-food" role="tab" aria-selected="false" aria-controls="panel-food">Калории</button>
+        <button type="button" class="tab" id="tab-workout" role="tab" aria-selected="false" aria-controls="panel-workout">Тренировки</button>
       </nav>
 
       <div id="alert" class="alert" role="alert" hidden></div>
@@ -344,6 +345,93 @@
             <button type="submit" class="btn btn-secondary">Сохранить</button>
           </form>
           <p class="meta">0 — без нормы: показывается только сумма за день.</p>
+        </section>
+      </section>
+      <section class="content" id="panel-workout" role="tabpanel" aria-labelledby="tab-workout" hidden>
+        <section class="card" aria-labelledby="workout-title">
+          <div class="card__head">
+            <div>
+              <h2 id="workout-title">Тренировка</h2>
+              <p class="meta" id="workout-date-label">Загружаю журнал…</p>
+            </div>
+            <label class="field field--inline">
+              <span class="field__label">Дата</span>
+              <input id="workout-date" class="input" type="date" />
+            </label>
+          </div>
+
+          <p id="workout-entry" class="status" role="status"></p>
+          <ul id="workout-week" class="week"></ul>
+          <p class="meta" id="workout-stats"></p>
+
+          <div class="workout-setup">
+            <label class="field field--inline">
+              <span class="field__label">Кругов</span>
+              <select id="workout-rounds" class="input"></select>
+            </label>
+            <label class="switch">
+              <input type="checkbox" id="workout-warmup" checked />
+              <span>Разминка</span>
+            </label>
+          </div>
+          <p class="meta" id="workout-plan-note"></p>
+
+          <div class="workout-timer">
+            <div>
+              <p class="workout-timer__phase" id="workout-phase">Готов к старту</p>
+              <p class="workout-timer__name" id="workout-step-name">Нажмите «Старт»</p>
+              <p class="meta" id="workout-step-note"></p>
+            </div>
+            <span class="timer__value" id="workout-time">00:00</span>
+          </div>
+          <div class="today__actions">
+            <button type="button" class="btn btn-primary" id="workout-toggle">Старт</button>
+            <button type="button" class="btn btn-secondary" id="workout-next">Дальше</button>
+            <button type="button" class="btn btn-secondary" id="workout-reset">Сброс</button>
+          </div>
+          <p class="meta" id="workout-progress"></p>
+
+          <div class="today__actions">
+            <button type="button" class="btn btn-secondary" id="workout-complete">Отметить тренировку</button>
+            <button type="button" class="btn btn-secondary" id="workout-remove">Снять отметку</button>
+          </div>
+          <p id="workout-status" class="status" role="status"></p>
+
+          <p class="notice">
+            Прекратите упражнение, если появилась боль или вам стало плохо. Если сомневаетесь, подходит ли вам такая нагрузка, посоветуйтесь с врачом.
+          </p>
+        </section>
+
+        <section class="card" aria-labelledby="workout-list-title">
+          <h2 id="workout-list-title">Упражнения</h2>
+          <p class="meta">Нужны стул и стена. Каждое упражнение — 30 секунд, отдых между ними — 10 секунд. Круг выходит на 7 минут 50 секунд — отсюда «7-минутная» в названии.</p>
+          <ol id="workout-circuit" class="workout-items"></ol>
+          <h2 class="workout-subtitle">Разминка</h2>
+          <p class="meta">Около 6 минут. Её можно пропустить, если вы только что ходили или делали другую нагрузку.</p>
+          <ol id="workout-warmup-list" class="workout-items"></ol>
+          <p class="meta">
+            Схема: Klika B., Jordan C. «High-intensity circuit training using body weight», ACSM's Health & Fitness Journal, 2013. Разминка: NHS, «How to warm up before exercising». Пауза 30 секунд между кругами добавлена в приложении.
+          </p>
+        </section>
+
+        <section class="card" aria-labelledby="workout-journal-title">
+          <h2 id="workout-journal-title">Журнал</h2>
+          <div class="table-wrap">
+            <table class="table">
+              <caption class="visually-hidden">Тренировки по дням</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Дата</th>
+                  <th scope="col">Кругов</th>
+                  <th scope="col">Разминка</th>
+                  <th scope="col">Время</th>
+                  <th scope="col"><span class="visually-hidden">Действие</span></th>
+                </tr>
+              </thead>
+              <tbody id="workout-journal-body"></tbody>
+            </table>
+          </div>
+          <p id="workout-journal-empty" class="empty" hidden>Пока нет ни одной тренировки.</p>
         </section>
       </section>
     </div>

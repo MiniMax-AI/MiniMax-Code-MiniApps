@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { FocusService, ServiceError } from './focus-service.mjs';
 import { CardsService } from './cards-service.mjs';
 import { FoodService } from './food-service.mjs';
+import { WorkoutService } from './workout-service.mjs';
 
 const CLIENT_FILES = {
   '/': { file: 'index.html', type: 'text/html; charset=utf-8' },
@@ -26,6 +27,8 @@ const ROUTES = {
   'POST /api/food/add': (service, body, cards, food) => food.add(body),
   'POST /api/food/remove': (service, body, cards, food) => food.remove(body),
   'POST /api/food/norm': (service, body, cards, food) => food.setNorm(body),
+  'POST /api/workout/complete': (service, body, cards, food, workout) => workout.complete(body),
+  'POST /api/workout/remove': (service, body, cards, food, workout) => workout.remove(body),
 };
 
 function sendJson(response, status, payload) {
@@ -70,6 +73,7 @@ export async function start(context) {
   const service = new FocusService({ logger: context.logger });
   const cards = new CardsService({ logger: context.logger, dataRoot: service.dataRoot });
   const food = new FoodService({ logger: context.logger, dataRoot: service.dataRoot });
+  const workout = new WorkoutService({ logger: context.logger, dataRoot: service.dataRoot });
 
   const handle = async (request, response) => {
     const url = new URL(request.url || '/', 'http://miniapp.local');
@@ -125,11 +129,24 @@ export async function start(context) {
       return;
     }
 
+    if (request.method === 'GET' && path === '/api/workout') {
+      try {
+        sendJson(response, 200, await workout.getDay(url.searchParams.get('date') || ''));
+      } catch (error) {
+        const code = error instanceof ServiceError ? error.code : 'internal';
+        context.logger.warn('miniapp.workout.state_failed', { code });
+        const unavailable = code === 'files_unavailable' || code === 'not_configured';
+        const status = unavailable ? 503 : code === 'invalid' ? 400 : 500;
+        sendJson(response, status, { error: code, message: error.message });
+      }
+      return;
+    }
+
     const route = ROUTES[key];
     if (request.method === 'POST' && route) {
       try {
         const body = await readBody(request);
-        sendJson(response, 200, await route(service, body || {}, cards, food));
+        sendJson(response, 200, await route(service, body || {}, cards, food, workout));
       } catch (error) {
         if (error instanceof ServiceError) {
           const unavailable = error.code === 'files_unavailable' || error.code === 'not_configured';
@@ -140,7 +157,9 @@ export async function start(context) {
           ? 'miniapp.cards.write_failed'
           : path.indexOf('/api/food') === 0
             ? 'miniapp.food.write_failed'
-            : 'miniapp.focus.write_failed';
+            : path.indexOf('/api/workout') === 0
+              ? 'miniapp.workout.write_failed'
+              : 'miniapp.focus.write_failed';
         context.logger.warn(label, { route: key });
         sendJson(response, 500, { error: 'internal' });
       }

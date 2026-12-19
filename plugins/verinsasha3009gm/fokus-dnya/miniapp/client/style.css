@@ -824,3 +824,95 @@ h2 {
     grid-template-columns: 1fr;
   }
 }
+
+.workout-setup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  margin-top: 16px;
+}
+
+.workout-timer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 16px;
+  padding: 16px;
+  border: 1px solid var(--mcode-border);
+  border-radius: 8px;
+  background: var(--mcode-surface-muted);
+}
+
+.workout-timer__phase {
+  margin: 0;
+  color: var(--mcode-text-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.workout-timer__name {
+  margin: 4px 0 0;
+  font-size: 18px;
+  line-height: 24px;
+  font-weight: 500;
+}
+
+.workout-items {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  counter-reset: workout;
+}
+
+.workout-items li {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--mcode-border);
+  border-radius: 8px;
+  background: var(--mcode-surface-muted);
+  counter-increment: workout;
+}
+
+.workout-items li::before {
+  content: counter(workout) '.';
+  min-width: 20px;
+  color: var(--mcode-text-muted);
+  font-size: 12px;
+  line-height: 20px;
+}
+
+.workout-items li > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.workout-items li.is-current {
+  border-color: var(--mcode-accent);
+}
+
+.workout-subtitle {
+  margin-top: 20px;
+}
+
+#panel-workout .today__actions {
+  margin-top: 12px;
+}
+
+#panel-workout .workout-timer .meta {
+  margin-top: 4px;
+}
+
+@media (max-width: 768px) {
+  .workout-timer {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
