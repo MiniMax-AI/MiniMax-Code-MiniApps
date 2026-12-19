@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Boldy Lighting Laboratory</title>
+    <link rel="stylesheet" href="/assets/app.css" />
+    <script type="importmap">{ "imports": { "three": "/assets/lib/three.module.js" } }</script>
+  </head>
+  <body>
+    <div id="app">
+      <header class="page-head">
+        <div class="head-text">
+          <p class="kicker">WSH-46 · Shared 3D Workshop · physical-lighting baseline</p>
+          <h1>Boldy Lighting Laboratory</h1>
+          <p class="lede">A reproducible, non-stylized lighting reference on the Boldy mannequin (bring your own Boldy LOD1 GLB — the asset is not bundled). The 13 illustrative presets share one face, camera and neutral PBR material — only lights, ambient, background and the explicit ACES exposure change.</p>
+        </div>
+        <div class="head-actions">
+          <button type="button" class="btn" id="reset-all">Reset</button>
+          <button type="button" class="btn primary" id="save-recipe-btn">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 2.5h7.6L13.5 5.4V13.5H3V2.5Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M5.2 2.5v3.6h5V2.5M5.2 13.5V9.2h5.6v4.3" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
+            Save current look
+          </button>
+        </div>
+      </header>
+
+      <div class="layout">
+        <aside class="panel" id="panel" aria-label="Lighting laboratory controls">
+          <section class="card" aria-labelledby="recipes-h">
+            <div class="card-head">
+              <h2 id="recipes-h">Saved recipes</h2>
+              <span class="count" id="recipes-count"></span>
+            </div>
+            <div id="recipes-error" class="inline-error" role="alert" hidden></div>
+            <p id="recipes-empty" class="empty">No saved looks yet. Tune the light, then choose <strong>Save current look</strong>.</p>
+            <ul id="recipes-list" class="recipe-list" aria-label="Saved lighting recipes"></ul>
+          </section>
+
+          <section class="card" aria-labelledby="presets-h">
+            <div class="card-head">
+              <h2 id="presets-h">Lighting presets</h2>
+              <span class="chip" id="preset-index"></span>
+              <span class="chip warn" id="edited-chip" hidden>Edited</span>
+            </div>
+            <div id="preset-list" class="preset-grid" role="group" aria-label="Lighting presets"></div>
+            <p id="preset-desc" class="desc"></p>
+          </section>
+
+          <section class="card" aria-labelledby="keylight-h">
+            <div class="card-head">
+              <h2 id="keylight-h">Key light</h2>
+              <span class="chip" id="key-type"></span>
+            </div>
+            <div class="row"><label for="key-azimuth">Azimuth</label><input id="key-azimuth" type="range" min="-180" max="180" step="1" /><output id="key-azimuth-out" for="key-azimuth"></output></div>
+            <div class="row"><label for="key-elevation">Elevation</label><input id="key-elevation" type="range" min="-30" max="90" step="1" /><output id="key-elevation-out" for="key-elevation"></output></div>
+            <div class="row"><label for="key-intensity">Intensity</label><input id="key-intensity" type="range" min="0" max="10" step="0.01" /><output id="key-intensity-out" for="key-intensity"></output></div>
+            <div class="row"><label for="key-color">Color</label><input id="key-color" type="color" /><output id="key-color-out" for="key-color"></output></div>
+            <p class="mini" id="key-pos-out"></p>
+          </section>
+
+          <section class="card" aria-labelledby="ambient-h">
+            <h2 id="ambient-h">Ambient and fill</h2>
+            <div class="row"><label for="amb-intensity">Ambient</label><input id="amb-intensity" type="range" min="0" max="3" step="0.01" /><output id="amb-intensity-out" for="amb-intensity"></output></div>
+            <div class="row"><label for="amb-color">Amb. color</label><input id="amb-color" type="color" /><output id="amb-color-out" for="amb-color"></output></div>
+            <div class="row"><label for="fill-intensity">Fill</label><input id="fill-intensity" type="range" min="0" max="3" step="0.01" /><output id="fill-intensity-out" for="fill-intensity"></output></div>
+          </section>
+
+          <section class="card" aria-labelledby="exposure-h">
+            <h2 id="exposure-h">Exposure</h2>
+            <div class="row"><label for="exposure">ACES exp.</label><input id="exposure" type="range" min="0.2" max="2.5" step="0.01" /><output id="exposure-out" for="exposure"></output></div>
+            <p class="mini" id="exposure-note"></p>
+          </section>
+
+          <section class="card" aria-labelledby="camera-h">
+            <h2 id="camera-h">Camera</h2>
+            <div class="seg" role="group" aria-label="Camera views">
+              <button type="button" class="seg-btn" data-view="bust" aria-pressed="true">Bust (compare)</button>
+              <button type="button" class="seg-btn" data-view="face" aria-pressed="false">Face close-up</button>
+              <button type="button" class="seg-btn" data-view="full" aria-pressed="false">Full body</button>
+            </div>
+            <p class="mini">Preset switches never move the camera or change the material. Drag to orbit, wheel to zoom, right-drag to pan.</p>
+          </section>
+
+          <section class="card" aria-labelledby="head-h">
+            <h2 id="head-h">Head and face</h2>
+            <div class="row"><label for="head-yaw">Head yaw</label><input id="head-yaw" type="range" min="-60" max="60" step="1" /><output id="head-yaw-out" for="head-yaw"></output></div>
+            <div class="row"><label for="head-pitch">Head pitch</label><input id="head-pitch" type="range" min="-35" max="35" step="1" /><output id="head-pitch-out" for="head-pitch"></output></div>
+            <div class="btn-row"><button type="button" class="btn small" id="head-reset">Reset head</button></div>
+            <div class="sub-h">Facial morph target <span class="chip">72 unnamed</span></div>
+            <div class="row"><label for="morph-select">Target</label><select id="morph-select"></select></div>
+            <div class="row"><label for="morph-weight">Weight</label><input id="morph-weight" type="range" min="0" max="1" step="0.01" /><output id="morph-weight-out" for="morph-weight"></output></div>
+            <div class="btn-row"><button type="button" class="btn small" id="morph-clear">Clear morphs</button></div>
+            <p class="mini">The source GLB carries 72 facial morph targets with no names; targets are labelled only by measured displacement (mm · moved vertices · centroid height).</p>
+          </section>
+
+          <section class="card" aria-labelledby="playback-h">
+            <h2 id="playback-h">Playback and shadow inspection</h2>
+            <div class="btn-row">
+              <button type="button" class="btn small" id="pause-btn">Freeze time</button>
+              <label class="check"><input type="checkbox" id="flicker-chk" /> Flicker</label>
+              <label class="check"><input type="checkbox" id="shadows-chk" /> Shadows</label>
+              <label class="check"><input type="checkbox" id="markers-chk" /> Markers</label>
+            </div>
+            <div class="row"><label for="shadow-bias">Shadow bias</label><input id="shadow-bias" type="range" min="-0.01" max="0.01" step="0.0001" /><output id="shadow-bias-out" for="shadow-bias"></output></div>
+            <div class="row"><label for="shadow-normalbias">Normal bias</label><input id="shadow-normalbias" type="range" min="0" max="0.1" step="0.001" /><output id="shadow-normalbias-out" for="shadow-normalbias"></output></div>
+            <p class="mini" id="time-out"></p>
+          </section>
+
+          <section class="card about" aria-labelledby="about-h">
+            <h2 id="about-h">About this baseline</h2>
+            <p class="mini">Illustrative lighting setups, not calibrated real-world measurements. The mannequin GLB is not included: supply your own authorized Boldy LOD1 copy (the lab was built and tested for 18,439 v / 36,874 tris / 127 joints / 72 unnamed morphs; SHA-256 0595c7f9…4490b8). The source GLB has no body UVs or materials, so the lab supplies one neutral PBR material (#b7b7b7, roughness 0.58) as a documented approximation. No anime shading, custom normals, SDF maps or shading rigs.</p>
+          </section>
+        </aside>
+
+        <section class="stage-col" aria-label="3D preview">
+          <div class="stage-card" id="stage-card">
+            <canvas id="view" aria-label="Boldy mannequin under the selected lighting preset"></canvas>
+            <div class="hud" aria-hidden="true">
+              <span class="hud-chip" id="hud-preset">—</span>
+              <span class="hud-chip" id="hud-exp"></span>
+              <span class="hud-chip" id="hud-fps"></span>
+              <span class="hud-chip" id="hud-three"></span>
+            </div>
+            <div class="stage-overlay" id="stage-overlay" role="status"><span class="spinner" aria-hidden="true"></span><p id="stage-msg">Loading Boldy LOD1…</p></div>
+          </div>
+          <div class="stage-meta">
+            <span id="camera-out"></span>
+            <span id="foot-status"></span>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <dialog id="save-dialog" aria-labelledby="save-dialog-title">
+      <form id="save-form" novalidate>
+        <div class="dialog-body">
+          <h2 id="save-dialog-title">Save current look</h2>
+          <p class="dialog-desc" id="save-summary"></p>
+          <div class="field">
+            <label for="recipe-name">Recipe name</label>
+            <input id="recipe-name" name="recipe-name" type="text" maxlength="60" autocomplete="off" placeholder="e.g. Warm candle portrait" required />
+          </div>
+          <p class="field-error" id="save-error" role="alert" hidden></p>
+        </div>
+        <div class="dialog-actions">
+          <button type="button" class="btn" id="save-cancel">Cancel</button>
+          <button type="submit" class="btn primary" id="save-submit">Save recipe</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="delete-dialog" aria-labelledby="delete-dialog-title">
+      <div class="dialog-body">
+        <h2 id="delete-dialog-title">Delete recipe</h2>
+        <p class="dialog-desc">Delete the saved recipe <strong id="delete-name"></strong>? This removes it from your saved recipes and cannot be undone.</p>
+        <p class="field-error" id="delete-error" role="alert" hidden></p>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="delete-cancel">Cancel</button>
+        <button type="button" class="btn danger" id="delete-confirm">Delete recipe</button>
+      </div>
+    </dialog>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <script type="module" src="/assets/app.js"></script>
+  </body>
+</html>
