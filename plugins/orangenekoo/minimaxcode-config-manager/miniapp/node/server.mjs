@@ -8,7 +8,14 @@ import {createInterface} from 'node:readline';
 
 const fail = error => ({ok:false,error});
 const unavailable = '无法启动本地组件，请检查 normal 环境、Tk、PyYAML 和 cryptography。';
-const methods = new Set(['scan','export','preview','apply','cancel']);
+const methods = new Set(['scan','export','preview','apply','cancel','write-preference']);
+
+async function hostConfigWritesEnabled(dataDir) {
+  try {
+    const value=JSON.parse(await readFile(join(dataDir,'config-manager-preferences.json'),'utf8'));
+    return value.allow_config_writes===true && Object.keys(value).length===1;
+  } catch { return false; }
+}
 
 function profileFor(ctx) {
   // The host supplies isolated storage, not a client-selectable profile path.
@@ -110,10 +117,12 @@ export async function start(context) {
         (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site']!=='same-origin'))return send(fail('请求不受支持。'),403);
       const chunks=[];let size=0;
       for await(const buf of req){size+=buf.length;if(size>65536)return send(fail('请求过大。'),413);chunks.push(buf);}
-      const {session,revision,ids,encrypted}=JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      const {session,revision,ids,encrypted,enabled}=JSON.parse(Buffer.concat(chunks).toString('utf8'));
       if(typeof session!=='string'||!/^[a-f0-9]{32}$/.test(session)) return send(fail('会话无效。'),400);
       if(['apply','export'].includes(action) && (typeof revision!=='string'||!Array.isArray(ids)||!ids.length||!ids.every(x=>typeof x==='string'&&/^[a-f0-9]{24}$/.test(x))))return send(fail('请选择有效的配置项。'),400);
-      send(await app.call({action,session,revision,ids,encrypted}));
+      if(action==='apply' && !(await hostConfigWritesEnabled(context.dataDir)))return send(fail('写入本机配置当前处于关闭状态，请先显式启用写入开关。'),403);
+      if(action==='write-preference' && typeof enabled!=='boolean')return send(fail('写入设置无效。'),400);
+      send(await app.call({action:action==='write-preference'?'write_preference':action,session,revision,ids,encrypted,enabled}));
     } catch {send(fail('无法处理本次操作。'),400);}
   });
   await new Promise((resolve,reject)=>{
