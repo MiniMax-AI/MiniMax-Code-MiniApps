@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "name": "minimaxcode-config-manager",
+  "displayName": "MiniMax Code 配置管理器",
+  "version": "1.0.2",
+  "description": "在本机选择、加密备份并预览恢复模型、用户 MCP 配置和个人规则。",
+  "author": "OrangeNekoo",
+  "icon": "icon.jpeg",
+  "category": "Productivity",
+  "exampleQueries": [
+    "打开配置管理器，备份或恢复我的本机配置。"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}

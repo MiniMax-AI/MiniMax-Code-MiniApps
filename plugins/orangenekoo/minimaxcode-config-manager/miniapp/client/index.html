@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>MiniMax Code 配置管理器</title>
+    <link rel="stylesheet" href="./style.css" />
+    <script src="./app.js" defer></script>
+  </head>
+  <body>
+    <main id="app">
+      <header class="masthead">
+        <svg class="mark" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M3 6h4m5 0h9M3 12h10m5 0h3M3 18h3m5 0h10" />
+          <circle cx="9.5" cy="6" r="2.5" /><circle cx="15.5" cy="12" r="2.5" /><circle cx="8.5" cy="18" r="2.5" />
+        </svg>
+        <h1>MiniMax Code 配置管理器</h1>
+        <a class="byline" href="https://github.com/OrangeNekoo/minimaxcode-config-manager" target="_blank" rel="noopener noreferrer" title="在新窗口打开 GitHub 仓库" aria-label="作者 OrangeNekoo，打开 GitHub 仓库（新窗口）">作者 OrangeNekoo</a>
+      </header>
+      <div role="tablist" aria-label="配置操作">
+        <button id="export" role="tab" aria-selected="true" aria-controls="workspace">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5" /></svg>
+          导出配置
+        </button>
+        <button id="import" role="tab" aria-selected="false" aria-controls="workspace" tabindex="-1">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m-5 5 5-5 5 5M4 15v5h16v-5" /></svg>
+          导入配置
+        </button>
+      </div>
+      <section id="workspace" role="tabpanel" aria-labelledby="export">
+        <label class="card option" id="protection">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2" /></svg>
+          <span class="copy"><strong>加密导出</strong><span id="save-hint"></span></span>
+          <input id="encrypted" type="checkbox" role="switch" aria-label="加密导出" aria-describedby="save-hint" checked />
+        </label>
+        <section id="picker" class="card" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v2M3 19h16l3-8H6Z" /></svg>
+          <h2>选择配置文件</h2>
+          <p>文件选择和密钥输入均在系统窗口中进行。预览不会修改本机配置。</p>
+          <button id="choose" class="primary">选择文件并预览</button>
+        </section>
+        <section id="inventory" aria-labelledby="list-title">
+          <div class="toolbar">
+            <h2 id="list-title">本机配置</h2>
+            <span id="total"></span>
+            <button id="refresh">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6" /></svg>
+              <span id="refresh-text">刷新</span>
+            </button>
+          </div>
+          <p id="preview-hint" hidden>仅写入勾选项。冲突项将覆盖本机对应配置，不变或不可用的项目无法选择。</p>
+          <ul id="notices" hidden></ul>
+          <p id="empty" class="card" hidden></p>
+          <fieldset id="groups" aria-labelledby="list-title"></fieldset>
+        </section>
+        <footer>
+          <p id="feedback" role="status" aria-live="polite" aria-atomic="true"></p>
+          <p id="warning" role="alert"></p>
+          <div id="actions" class="actions">
+            <div class="copy" aria-live="polite" aria-atomic="true">
+              <strong id="selected"></strong>
+              <span id="summary"></span>
+            </div>
+            <button id="submit" class="primary" aria-describedby="summary warning" disabled>导出配置</button>
+          </div>
+        </footer>
+      </section>
+    </main>
+    <dialog id="confirm" aria-labelledby="confirm-title" aria-describedby="confirm-body">
+      <h2 id="confirm-title">确认导入配置？</h2>
+      <p id="confirm-body"></p>
+      <form method="dialog">
+        <button value="cancel" autofocus>取消</button>
+        <button class="primary" value="apply">确认导入</button>
+      </form>
+    </dialog>
+  </body>
+</html>
