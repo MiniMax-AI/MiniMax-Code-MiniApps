@@ -162,6 +162,25 @@ def dpapi(data,decrypt=False):
     finally:ctypes.windll.kernel32.LocalFree(ctypes.c_void_p(dst.pbData))
 
 
+class WritePreference:
+    def __init__(self,folder):
+        self.folder=folder
+        self.file=folder/'config-manager-preferences.json'
+
+    def enabled(self):
+        try:
+            value=parse(readfile(self.file,4096),'json')
+            return set(value)=={'allow_config_writes'} and value['allow_config_writes'] is True
+        except Exception:
+            return False
+
+    def set(self,enabled):
+        require(type(enabled) is bool,'写入设置无效。')
+        self.folder.mkdir(parents=True,exist_ok=True,mode=0o700)
+        atomic(self.file,dump({'allow_config_writes':enabled}))
+        return self.enabled()
+
+
 class Vault:
     def __init__(self,folder):
         self.folder=folder
@@ -204,7 +223,8 @@ class Vault:
             try:self.ring().delete_password(self.service,self.account)
             except Exception:pass
 
-    def restore(self,root):
+    def restore(self,root,*,enabled=False):
+        require(enabled,'写入本机配置当前处于关闭状态，拒绝回滚。')
         payload=self.load(root)
         for n,prior in payload['old'].items():
             path=root/n
@@ -219,7 +239,8 @@ class Vault:
         self.clear()
 
 
-def commit(root,s,changes,vault):
+def commit(root,s,changes,vault,*,writes_enabled=False):
+    require(writes_enabled,'写入本机配置当前处于关闭状态，拒绝应用。')
     require(changes and set(changes)<=set(FILES) and not set(changes)&s['bad'])
     require(scan(root)['revision']==s['revision'],'配置已变更，请重新预览。')
     try:vault.save(root,s,changes)
@@ -235,6 +256,6 @@ def commit(root,s,changes,vault):
             require(readfile(path)==raw)
         vault.clear()
     except Exception:
-        try:vault.restore(root)
+        try:vault.restore(root,enabled=writes_enabled)
         except Exception:raise Invalid('未能完成回滚，已保留加密恢复材料，请检查目标后重试。') from None
         raise Invalid('写入失败，本次更改已回滚。') from None
