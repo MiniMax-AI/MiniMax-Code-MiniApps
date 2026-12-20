@@ -17,6 +17,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 
+import { MIN_SUPPORTED_HOST_VERSION } from '../miniapp/node/installer.mjs';
+
 import {
   AppError,
   DEFAULT_API_BASE,
@@ -1282,13 +1284,9 @@ describe('fetchText', () => {
 });
 
 describe('package host requirement', () => {
-  it('requires MiniMax Code 3.1.26 or newer for the Mini App', async () => {
+  it('admits MiniMax Code 3.1.20 and keeps the installer requirement in sync', async () => {
     const manifest = JSON.parse(await readFile(new URL('../miniapp/miniapp.json', import.meta.url), 'utf8'));
-    const match = /^>=\s*(\d+\.\d+\.\d+)$/u.exec(manifest.engines?.mcode ?? '');
-    assert.ok(match, 'engines.mcode must be a >=MAJOR.MINOR.PATCH requirement');
-    assert.ok(
-      compareSemver(match[1], '3.1.26') >= 0,
-      `engines.mcode floor ${match[1]} is below the verified 3.1.26 host`,
-    );
+    assert.equal(manifest.engines?.mcode, '>=3.1.20');
+    assert.equal(manifest.engines.mcode, `>=${MIN_SUPPORTED_HOST_VERSION}`);
   });
 });

@@ -2,7 +2,7 @@
 
 English · [简体中文](README.zh-CN.md)
 
-Browse [community MiniApps](https://github.com/MiniMax-AI/MiniMax-Code-MiniApps), review their declared permissions and manage the apps installed by this market. MiniMax Code 3.1.26 or later is required. Windows and macOS support installation, updates, uninstallation and rollback. Linux supports browsing.
+Browse [community MiniApps](https://github.com/MiniMax-AI/MiniMax-Code-MiniApps), review their declared permissions and manage the apps installed by this market. MiniMax Code 3.1.20 or later is required. Windows and macOS support installation, updates, uninstallation and rollback. Linux supports browsing.
 
 ## Open the market
 
@@ -22,6 +22,8 @@ Close any open MiniApp Market windows and reopen the market after upgrading. An 
 The market now uses the active profile. It no longer follows a custom installation path or moves files from that location. Older installs and backups may lack a verifiable market ownership record. They stay on disk. Unverified items in the active profile are read-only. Check the original install location and keep a separate copy before making changes manually. A changed package may need manual recovery. If a replacement fails, check Installed and Backups before trying again.
 
 ## Tested environment
+
+MiniApp Market 1.1.1 was tested on macOS 26.6.2 (Apple Silicon) with the MiniMax Code 3.1.20 release. Using a local test catalog in an isolated profile, we installed a test MiniApp, updated it, then took the catalog offline and rolled back and uninstalled the app. This run did not cover Windows or a public GitHub download.
 
 The original community release was exercised on Windows 11 with MiniMax Code 3.1.26. The macOS builds have been exercised on Apple Silicon with MiniMax Code 3.1.27 preview. See the corresponding pull request for the exact package, platforms and scenarios verified for this update. A simulated download source does not test public network availability.
 
