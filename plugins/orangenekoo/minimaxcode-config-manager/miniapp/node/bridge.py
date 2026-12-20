@@ -11,7 +11,7 @@ from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from core import (FILES, MAX, Invalid, require, parse, scan, readfile, pack, unpack,
                   envelope, items, select, rows, encode, dump)
-from storage import atomic, Vault, preview, merge, commit
+from storage import atomic, Vault, WritePreference, preview, merge, commit
 
 
 class Cancelled(Exception):pass
@@ -95,7 +95,9 @@ def preview_file(root,s,ui):
 
 class Service:
     def __init__(self,root,folder):
-        self.root=root;self.vault=Vault(folder);self.sessions={};self.lock=threading.Lock()
+        self.root=root;self.vault=Vault(folder);self.preferences=WritePreference(folder);self.sessions={};self.lock=threading.Lock()
+
+    def writes_enabled(self):return self.preferences.enabled()
 
     def keep(self,session,state):
         token=secrets.token_hex(16)
@@ -113,19 +115,28 @@ class Service:
         session=req['session'];action=req['action']
         with self.lock: prev=self.sessions.pop(session,None)
         if action=='cancel':return {'message':'已取消。'}
+        if action=='write_preference':
+            enabled=req.get('enabled')
+            require(type(enabled) is bool,'写入设置无效。')
+            if enabled:
+                with Native() as ui:ui.confirm('允许修改本机配置','启用后，只有点击「应用配置」并确认时，才会写入 config.yaml、mcp.json 或 AGENTS.md。关闭此开关会同时阻止恢复上次未完成的回滚。继续启用？')
+            self.preferences.set(enabled)
+            return {'writes_enabled':self.writes_enabled(),'message':'本机配置写入已'+('启用' if enabled else '关闭')+'。'}
+        require(action in ('scan','preview','export','apply'),'不支持的操作。')
         if action in ('scan','preview'):
             s=scan(self.root)
             notices=list(s['notices'])
-            if self.vault.pending():notices.append('检测到未完成的恢复。选择导入时可先回滚。')
+            if self.vault.pending():notices.append('检测到未完成的恢复。'+('可选择回滚。' if self.writes_enabled() else '当前写入已关闭，回滚操作不可用。'))
             data=None
             if action=='preview':
                 with Native() as ui:
-                    if self.vault.pending():
+                    if self.vault.pending() and self.writes_enabled():
                         try:
                             ui.confirm('恢复上一次操作','上次写入未完成。是否先用本机加密副本回滚？选“否”仅预览，不写入。')
-                            self.vault.restore(self.root);s=scan(self.root);notices=list(s['notices'])
+                            self.vault.restore(self.root,enabled=True);s=scan(self.root);notices=list(s['notices'])
                         except Cancelled:pass
                         except Exception:notices.append('回滚未完成，已保留恢复材料。本次仅供预览。')
+                    elif self.vault.pending():notices.append('检测到未完成的恢复。写入本机配置当前关闭，本次仅供预览，不会执行回滚。')
                     data=preview_file(self.root,s,ui)
                 listing=preview(s,data)
                 if self.vault.pending():
@@ -133,7 +144,7 @@ class Service:
                 notices.append('仅从可信备份恢复。导入的 MCP 默认禁用；更换服务地址时不沿用旧凭据。')
             else:listing=items(s)
             token=self.keep(session,(s['revision'],data))
-            return {'revision':token,'items':listing,'notices':notices}
+            return {'revision':token,'items':listing,'notices':notices,'writes_enabled':self.writes_enabled()}
         require(prev and prev[0]==req.get('revision') and time.monotonic()-prev[1]<600,'预览已失效，请刷新后重试。')
         revision,data=prev[2];s=scan(self.root)
         require(s['revision']==revision,'配置已变更，请刷新后重新选择。')
@@ -143,6 +154,7 @@ class Service:
             with Native() as ui:export_file(self.root,s,ids,req['encrypted'],ui)
             return {'message':'备份已保存。'}
         require(action=='apply' and data is not None)
+        require(self.writes_enabled(),'写入本机配置当前处于关闭状态，请先在导入页启用开关。')
         with self.lock:self.sessions[session]=prev
         choices=preview(s,data);mapping={i['id']:i for i in choices}
         for i in ids:
@@ -156,7 +168,8 @@ class Service:
             if FILES[1] in changes:warnings.append('恢复的 MCP 保持禁用，请在设置中检查后启用。')
             if FILES[2] in changes:warnings.append('个人规则将被替换，可能改变后续对话行为。')
             ui.confirm('确认写入本机配置','\n\n'.join(warnings+['确认应用这些更改？']))
-        commit(self.root,s,changes,self.vault)
+        require(self.writes_enabled(),'写入本机配置当前处于关闭状态，拒绝应用。')
+        commit(self.root,s,changes,self.vault,writes_enabled=True)
         with self.lock:self.sessions.clear()
         return {'message':'已恢复，请在新对话中确认效果。'}
 
