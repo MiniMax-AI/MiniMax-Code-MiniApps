@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "name": "charmmy-word-quest-miniapp",
+  "displayName": "茶米元旦英语闯关",
+  "version": "1.0.0",
+  "description": "手绘涂鸦风的元旦主题英语闯关游戏：看句子，砍倒举着正确单词的怪兽。共四关，含易混词、高频短语和 BOSS 战，支持键盘、鼠标与触屏。",
+  "author": "茶米老师",
+  "icon": "icon.png",
+  "category": "Education",
+  "exampleQueries": [
+    "打开茶米元旦英语闯关",
+    "开始元旦英语闯关游戏"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
