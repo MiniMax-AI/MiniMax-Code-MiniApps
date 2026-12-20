@@ -85,6 +85,47 @@ class Core(unittest.TestCase):
         self.assertTrue(any(i['status']=='冲突' for i in preview(self.s,self.data)))
         self.assertNotIn(self.secret,str(preview(self.s,self.data)))
 
+    def test_write_preference_defaults_off_and_persists(self):
+        import bridge
+        from contextlib import nullcontext
+        from unittest.mock import Mock
+        service=bridge.Service(self.root,self.root/'vault')
+        ui=Mock()
+        with patch.object(bridge,'Native',lambda:nullcontext(ui)):
+            result=service.run(dict(action='scan',session='1'))
+            self.assertFalse(result['writes_enabled'])
+            enabled=service.run(dict(action='write_preference',session='1',enabled=True))
+            self.assertTrue(enabled['writes_enabled'])
+            ui.confirm.assert_called_once()
+            disabled=service.run(dict(action='write_preference',session='1',enabled=False))
+            self.assertFalse(disabled['writes_enabled'])
+            enabled=service.run(dict(action='write_preference',session='1',enabled=True))
+            self.assertTrue(enabled['writes_enabled'])
+        restarted=bridge.Service(self.root,self.root/'vault')
+        self.assertTrue(restarted.writes_enabled())
+        self.assertTrue(restarted.run(dict(action='scan',session='2'))['writes_enabled'])
+
+    def test_default_off_blocks_apply_and_vault_rollback(self):
+        import bridge, storage
+        from unittest.mock import Mock
+        service=bridge.Service(self.root,self.root/'vault')
+        source=self.root/'AGENTS.md'
+        original=source.read_bytes()
+        vault=service.vault
+        vault.save(self.root,self.s,{'AGENTS.md':b'changed'})
+        self.assertRaises(self.c.Invalid,vault.restore,self.root)
+        self.assertRaises(self.c.Invalid,storage.commit,self.root,self.s,{'AGENTS.md':b'forbidden'},vault)
+        self.assertEqual(source.read_bytes(),original)
+        with patch.object(bridge,'preview_file',return_value=self.data), patch.object(bridge,'Native') as native:
+            result=service.run(dict(action='preview',session='1'))
+        self.assertTrue(vault.pending())
+        self.assertIn('仅供预览',str(result['notices']))
+        self.assertFalse(any(x['status']!='不可用' for x in result['items']))
+        self.assertRaises(self.c.Invalid,service.run,dict(action='apply',session='1',revision=result['revision'],ids=[x['id'] for x in result['items']]))
+        self.assertEqual(source.read_bytes(),original)
+        vault.restore(self.root,enabled=True)
+        self.assertEqual(source.read_bytes(),original)
+
     def test_lifecycle(self):
         import bridge
         from contextlib import nullcontext
@@ -109,6 +150,10 @@ class Core(unittest.TestCase):
             call('cancel')
             self.assertRaises(self.c.Invalid,call,'apply',revision=draft['revision'],ids=ids)
             self.assertEqual((root/'AGENTS.md').read_bytes(),b'changed')
+            draft=call('preview')
+            self.assertFalse(draft['writes_enabled'])
+            self.assertRaises(self.c.Invalid,call,'apply',revision=draft['revision'],ids=ids)
+            call('write_preference',enabled=True)
             draft=call('preview')
             call('apply',revision=draft['revision'],ids=ids)
             self.assertEqual((root/'AGENTS.md').read_text('utf-8'),'规则')
@@ -200,12 +245,12 @@ class Core(unittest.TestCase):
             if path.name=='mcp.json' and raw==new['mcp.json']: raise OSError('simulated')
             original(path,raw)
         with patch.object(storage,'atomic',fail):
-            self.assertRaises(self.c.Invalid,storage.commit,self.root,self.s,new,vault)
+            self.assertRaises(self.c.Invalid,storage.commit,self.root,self.s,new,vault,writes_enabled=True)
         self.assertEqual(before,{n:(self.root/n).read_bytes() for n in new})
         self.assertFalse(vault.pending())
-        storage.commit(self.root,self.s,new,vault)
+        storage.commit(self.root,self.s,new,vault,writes_enabled=True)
         self.assertEqual((self.root/'AGENTS.md').read_bytes(),b'new')
-        self.assertRaises(self.c.Invalid,storage.commit,self.root,self.s,before,vault)
+        self.assertRaises(self.c.Invalid,storage.commit,self.root,self.s,before,vault,writes_enabled=True)
 
 
 if __name__=='__main__': unittest.main()
