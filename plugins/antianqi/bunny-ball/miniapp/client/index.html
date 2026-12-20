@@ -36,6 +36,13 @@
 
   * { box-sizing: border-box; }
 
+  /* 图片素材一律不许被浏览器原生拖拽（否则能从浮窗拖出窗口、落到桌面/文件管理器）。
+     ⚠️ #ball 上的 -webkit-user-drag: none 不继承 ⇒ 必须直接落在 img 本身。 */
+  img {
+    -webkit-user-drag: none;
+    user-drag: none;
+  }
+
   html, body {
     height: 100%;
     margin: 0;
@@ -2617,7 +2624,7 @@
     <section id="panel" hidden>
       <header id="head">
         <!-- ⚠️ 薄面板（浮窗）自带一个小头像：球留在原地，不再飞进标题栏 -->
-        <img id="thinAvatar" src="/assets/bunny-avatar-96.png" alt="Bunny" />
+        <img id="thinAvatar" src="/assets/bunny-avatar-96.png" alt="Bunny" draggable="false" />
         <div class="who">
           <div class="name">Bunny</div>
           <div class="meta" id="meta">连接中…</div>
@@ -2830,7 +2837,7 @@
     <div id="ball" title="拖动可移动，拖到边缘自动吸边；单击展开对话；右键出菜单">
       <div class="glow" id="glow"></div>
       <div class="face">
-        <img id="sprite" src="/assets/bunny-avatar.png" alt="Bunny" />
+        <img id="sprite" src="/assets/bunny-avatar.png" alt="Bunny" draggable="false" />
       </div>
     </div>
 
@@ -3390,6 +3397,19 @@
   // 而那个置顶标记会掉（宿主主窗口最大化后会把浮窗整个盖住 → 球收不到 pointerdown）。
   var topmostDeclared = false;
   var topmostAt = 0;
+  // 全屏让位（2026-12-20）：前台是独占全屏/全屏应用时藏窗、停置顶看门狗，退出全屏恢复。
+  // 宿主没有前台全屏状态 ⇒ 由服务端常驻 Win32 探针经 /api/float-window/fullscreen 提供。
+  var fullscreenYield = {
+    active: false,        // 当前判定为前台全屏、正在让位
+    hiddenByUs: false,    // 这次让位把窗口藏起来了（退出时要由我们显示回来）
+    deferShow: false,     // 全屏期间有人要显示窗口 ⇒ 记下来，退出全屏再显示
+    pollTimer: 0,
+    pollInFlight: false,
+    unknownSince: 0       // 探针不可用的起始时刻（持续不可用太久 ⇒ 放弃让位，避免永久隐藏）
+  };
+  var FULLSCREEN_POLL_MS = 400;
+  var FULLSCREEN_REQUEST_TIMEOUT_MS = 1200;
+  var FULLSCREEN_UNKNOWN_MAX_MS = 15000;
 
   var ballAbs = { x: -1, y: -1 };   // **收起态那颗球**在屏幕上的左上角
   // 拖动过程中被抓住的那个元素的屏幕位置：收起态 = 球，展开态 = 标题栏里的头像。
@@ -6317,6 +6337,8 @@
   function bbMaybeRestoreMinimizedWindow(w) {
     if (!bbWindowMinimizedState(w)) return false;
     if (typeof mode !== 'undefined' && mode !== 'window') return false;
+    // 全屏让位期间不把窗口拉回来（那会显示到全屏应用上）
+    if (typeof fullscreenYield !== 'undefined' && fullscreenYield.active) return false;
     // ⚠️ 插件自己「最小化」时（用户右键 → 最小化）**不许**自动拉回
     //   （那是用户明确要的隐藏 ⇒ 恢复入口是托盘「显示悬浮球」）。
     if (floatHiddenByUser) return false;
@@ -6347,6 +6369,136 @@
     }
     return true;
   }
+
+  /* --- BUNNY_FULLSCREEN_YIELD_START ---
+   * 前台全屏让位（2026-12-20）
+   *
+   * 宿主不提供「前台是不是独占全屏」的状态 ⇒ 服务端常驻 Win32 探针给判决，
+   * 这里只做动作：
+   *   · 进入全屏：用宿主已有的 windowHandle.update({visible:false}) 藏窗
+   *     （宿主走 window.hide()，不需要手势、不抢焦点）；
+   *   · 全屏期间：ensureTopmost / reclaimTopmost / probeFloatOcclusion / 看门狗 /
+   *     updateWindow / 弹窗 / 自动弹回 全部早退。不调 focus()，不调 show()（退出恢复
+   *     走的是无手势的 visible:true ⇒ 宿主 showInactive）；
+   *   · 退出全屏：无手势 visible:true 显示回来（showInactive 不抢焦点），补一次
+   *     非 toggle 置顶，重新对齐几何。
+   *   · 探针不可用（known!==true）时不切换状态；若正在让位且持续不可用超过 15s，
+   *     放弃让位把球显示回来（宁可多一颗球，也不能让它永久消失）。
+   */
+  function fullscreenYieldActive() {
+    return typeof fullscreenYield !== 'undefined' && !!fullscreenYield && fullscreenYield.active === true;
+  }
+
+  function fullscreenHideWindow() {
+    if (mode !== 'window' || !windowHandle || typeof windowHandle.update !== 'function') return;
+    if (fullscreenYield.hiddenByUs) return;
+    var hostHidden = !!(lastWindow && lastWindow.visible === false);
+    if (hostHidden || floatHiddenByUser) return;
+    fullscreenYield.hiddenByUs = true;
+    try {
+      var p = windowHandle.update({ visible: false });
+      if (p && typeof p.catch === 'function') p.catch(function () {});
+    } catch (e) {}
+  }
+
+  function fullscreenShowWindow() {
+    if (mode !== 'window' || !windowHandle || typeof windowHandle.update !== 'function') return;
+    var need = fullscreenYield.hiddenByUs === true || fullscreenYield.deferShow === true;
+    fullscreenYield.hiddenByUs = false;
+    fullscreenYield.deferShow = false;
+    if (!need || floatHiddenByUser) return;
+    try {
+      var p = windowHandle.update({ visible: true });
+      if (p && typeof p.then === 'function') {
+        p.then(function () {
+          if (typeof fullscreenYield !== 'undefined' && fullscreenYield.active) return;
+          if (typeof syncWindowState === 'function') {
+            try { syncWindowState('fullscreen-exit'); } catch (e) {}
+          }
+          if (typeof expanded !== 'undefined' && expanded && typeof syncThinGeometry === 'function') {
+            try {
+              var sg = syncThinGeometry();
+              if (sg && typeof sg.catch === 'function') sg.catch(function () {});
+            } catch (e) {}
+          }
+        }, function () {});
+      }
+    } catch (e) {}
+  }
+
+  function enterFullscreenYield(data) {
+    if (fullscreenYield.active) return;
+    fullscreenYield.active = true;
+    fullscreenYield.unknownSince = 0;
+    if (typeof traceAdd === 'function') traceAdd('fullscreen.enter', { reason: String((data && data.reason) || ''), mode: mode });
+    fullscreenHideWindow();
+  }
+
+  function exitFullscreenYield(data) {
+    if (!fullscreenYield.active) return;
+    fullscreenYield.active = false;
+    fullscreenYield.unknownSince = 0;
+    if (typeof traceAdd === 'function') traceAdd('fullscreen.exit', { reason: String((data && data.reason) || ''), mode: mode });
+    fullscreenShowWindow();
+    if (mode === 'window' && windowHandle && typeof windowHandle.update === 'function' && !floatHiddenByUser) {
+      setTimeout(function () {
+        if (typeof fullscreenYield !== 'undefined' && fullscreenYield.active) return;
+        try { ensureTopmost('fullscreen-exit'); } catch (e) {}
+      }, 140);
+    }
+  }
+
+  function applyFullscreenSnapshot(data) {
+    if (!data || typeof data !== 'object') return;
+    if (data.known !== true) return;   // 未知不切换（避免陈旧/失败快照误判）
+    var fs = data.fullscreen === true;
+    if (fs && !fullscreenYield.active) enterFullscreenYield(data);
+    else if (!fs && fullscreenYield.active) exitFullscreenYield(data);
+  }
+
+  function onFullscreenUnknown(data) {
+    if (!fullscreenYield.active) return;
+    var now = Date.now();
+    if (!fullscreenYield.unknownSince) fullscreenYield.unknownSince = now;
+    if (now - fullscreenYield.unknownSince >= FULLSCREEN_UNKNOWN_MAX_MS) {
+      exitFullscreenYield({ reason: 'probe-lost' });
+    }
+  }
+
+  function pollFullscreenState() {
+    if (fullscreenYield.pollInFlight) return;
+    var needPoll = (mode === 'window')
+      || (typeof autoRestoreArmed !== 'undefined' && autoRestoreArmed === true
+          && typeof autoRestoreDone !== 'undefined' && autoRestoreDone !== true);
+    if (!needPoll) {
+      if (fullscreenYield.active) applyFullscreenSnapshot({ known: true, fullscreen: false, reason: 'not-window' });
+      return;
+    }
+    fullscreenYield.pollInFlight = true;
+    var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    var timer = 0;
+    if (ctl) timer = setTimeout(function () { try { ctl.abort(); } catch (e) {} }, FULLSCREEN_REQUEST_TIMEOUT_MS);
+    var fin = function (data, failed) {
+      fullscreenYield.pollInFlight = false;
+      if (timer) { clearTimeout(timer); timer = 0; }
+      if (failed || !data || data.known !== true) { onFullscreenUnknown(data); return; }
+      fullscreenYield.unknownSince = 0;
+      applyFullscreenSnapshot(data);
+    };
+    try {
+      fetch('/api/float-window/fullscreen', { cache: 'no-store', signal: ctl ? ctl.signal : undefined })
+        .then(function (res) { return res && res.ok ? res.json() : null; })
+        .then(function (data) { fin(data, false); }, function () { fin(null, true); });
+    } catch (e) { fin(null, true); }
+  }
+
+  function startFullscreenPoll() {
+    if (fullscreenYield.pollTimer) return;
+    if (typeof windowHandle === 'undefined' || !windowHandle) return;
+    fullscreenYield.pollTimer = setInterval(pollFullscreenState, FULLSCREEN_POLL_MS);
+    pollFullscreenState();
+  }
+  /* --- BUNNY_FULLSCREEN_YIELD_END --- */
 
   function clampBall(abs) {
     var box = screenBox();
@@ -6582,6 +6734,11 @@
 
   function updateWindow(patch) {
     if (!windowHandle || !windowHandle.update) return Promise.resolve();
+    // 全屏让位期间不发任何窗口补丁（setContentBounds / setAlwaysOnTop 会打扰全屏应用）
+    if (typeof fullscreenYield !== 'undefined' && fullscreenYield.active) {
+      if (typeof traceAdd === 'function') traceAdd('win.skip', { why: 'fullscreen' });
+      return Promise.resolve(true);
+    }
     // ⚠️ **幂等**（2026-11-22 闪烁修复）：几何和上次发出去的一模一样 ⇒ 不重发。
     //    重发会让宿主重排窗口 ⇒ 视口跟着重排 ⇒ 肉眼闪（闪烁的第二条来源）。
     var geo = geomOf(patch);
@@ -7006,6 +7163,10 @@
 
   function setClickThrough(value) {
     if (!windowHandle || !windowHandle.update) return;
+    if (typeof fullscreenYield !== 'undefined' && fullscreenYield.active) {
+      if (typeof traceAdd === 'function') traceAdd('click.skip', { v: value, why: 'fullscreen' });
+      return;
+    }
     // ⚠️⚠️ **2026-11-30 · 任务 132**：拖拽期间**不许发**。
     //   setIgnoreMouseEvents 改的是扩展样式（WS_EX_TRANSPARENT）⇒ 整窗级重绘
     //   ⇒ 拖拽期间一次就是一次可见闪。只**记下**目标值，松手后补发。
@@ -7044,6 +7205,10 @@
   function ensureTopmost(reason) {
     if (mode !== 'window') return Promise.resolve(false);
     if (!windowHandle || !windowHandle.update) return Promise.resolve(false);
+    if (typeof fullscreenYield !== 'undefined' && fullscreenYield.active) {
+      if (typeof traceAdd === 'function') traceAdd('topmost.skip', { reason: reason, why: 'fullscreen' });
+      return Promise.resolve(false);
+    }
     // ⚠️⚠️ **2026-11-30 · 任务 132**：拖拽期间**一律不许发起原生窗口操作**。
     //   宿主每收到一次 alwaysOnTop 就 setAlwaysOnTop(true) ⇒ z 序重排 ⇒ 整窗重绘。
     //   看门狗本来就在 sizeDrag 时早退，但**宿主回推路径**
@@ -7132,6 +7297,10 @@
   function reclaimTopmost(reason, opts) {
     if (mode !== 'window') return Promise.resolve(false);
     if (!windowHandle || !windowHandle.update) return Promise.resolve(false);
+    if (typeof fullscreenYield !== 'undefined' && fullscreenYield.active) {
+      if (typeof traceAdd === 'function') traceAdd('topmost.skip', { reason: reason, why: 'fullscreen', reclaim: true });
+      return Promise.resolve(false);
+    }
     if (reclaimTopmostBusy) return Promise.resolve(false);
     // ⚠️ 任务 132：拖拽期间不许发起（toggle = 两次整窗级原生操作 = 两次整窗重绘）
     if (typeof sizeDrag !== 'undefined' && sizeDrag) {
@@ -7212,12 +7381,28 @@
       if (typeof traceAdd === 'function') traceAdd('probe.skip', { why: 'dragging' });
       return Promise.resolve(null);
     }
+    if (typeof fullscreenYield !== 'undefined' && fullscreenYield.active) {
+      if (typeof traceAdd === 'function') traceAdd('probe.skip', { why: 'fullscreen' });
+      return Promise.resolve(null);
+    }
     var rect = floatWindowRect();
     if (!rect) return Promise.resolve(null);
     var qs = '?x=' + rect.x + '&y=' + rect.y + '&w=' + rect.w + '&h=' + rect.h;
     lastOcclusionProbeAt = Date.now();
     return ioFetchJson('/api/float-window/occlusion' + qs).then(function (data) {
       occlusionState = data || null;
+      // 2026-12-20 全屏让位：这次探针顺带给的「前台全屏」判决也接进来（与轮询同一口径）
+      if (data && data.fullscreen && typeof data.fullscreen === 'object'
+          && typeof applyFullscreenSnapshot === 'function') {
+        try {
+          applyFullscreenSnapshot({
+            known: true,
+            fullscreen: data.fullscreen.fullscreen === true,
+            reason: String(data.fullscreen.reason || ''),
+            notificationState: Number(data.fullscreen.notificationState) || 0
+          });
+        } catch (e) {}
+      }
       // ⚠️ 确认真被压住才抢回（toggle 会让窗口短暂离开置顶带 ⇒ 别乱抢，会闪）
       // ⚠️ 任务 132：allowToggle 由调用方给（拖拽结束那条路径传 false ⇒ 不 toggle ⇒ 不下沉）
       if (occlusionState && occlusionState.occluded === true) {
@@ -7229,6 +7414,11 @@
 
   /** 在接下来几拍里探遮挡（提交后用：宿主主窗口是「过一会儿」才被唤醒的） */
   function scheduleOcclusionProbe(reason, delays, opts) {
+    if (typeof fullscreenYield !== 'undefined' && fullscreenYield.active) {
+      occlusionProbeTimers.forEach(function (t) { try { clearTimeout(t); } catch (e) {} });
+      occlusionProbeTimers = [];
+      return 0;
+    }
     var list = Array.isArray(delays) ? delays : [300];
     occlusionProbeTimers.forEach(function (t) { try { clearTimeout(t); } catch (e) {} });
     occlusionProbeTimers = list.map(function (ms) {
@@ -7264,6 +7454,7 @@
    */
   function startTopmostWatchdog() {
     setInterval(function () {
+      if (typeof fullscreenYield !== 'undefined' && fullscreenYield.active) return;
       if (mode !== 'window') return;
       if (dragBig) return;            // 拖动中正在改几何，别插队
       // ⚠️⚠️ **2026-11-30 · 任务 131**：**拖把手期间不续置顶**
@@ -8192,7 +8383,12 @@
     if (el.taskCard) el.taskCard.dataset.show = '0';
     if (windowHandle && windowHandle.update) {
       try {
-        windowHandle.update({ visible: !on });
+        if (typeof fullscreenYield !== 'undefined' && fullscreenYield.active) {
+          // 全屏让位期间不碰宿主窗口：要显示也先记下，退出全屏再显示（不抢焦点）
+          if (!on) fullscreenYield.deferShow = true;
+        } else {
+          windowHandle.update({ visible: !on });
+        }
       } catch (e) {}
     }
   }
@@ -8766,6 +8962,10 @@
    */
   function requestFloatWindow(reason) {
     if (!windowHandle || !windowHandle.update) return Promise.resolve(false);
+    if (typeof fullscreenYield !== 'undefined' && fullscreenYield.active) {
+      if (typeof traceAdd === 'function') traceAdd('float.skip', { reason: reason, why: 'fullscreen' });
+      return Promise.resolve(false);
+    }
     var w0 = windowFor(ballAbs);
     // ⚠️ **开之前先问**：已经有人占着桌面浮窗 ⇒ 不开第二个，
     //   改成请它挪到我想要的位置（复用）。
@@ -8823,6 +9023,10 @@
    * @returns {Promise<boolean>}
    */
   function floatDoPopOut(reason, w0) {
+    if (typeof fullscreenYield !== 'undefined' && fullscreenYield.active) {
+      if (typeof traceAdd === 'function') traceAdd('float.skip', { reason: reason || '', why: 'fullscreen' });
+      return Promise.resolve(false);
+    }
     // ⚠️ 弹出来的就是**薄面板**形态（球留原地 + 面板在球那侧）
     // 新弹出来的浮窗：偏移重新量一次
     thinBaseOffset = 0;
@@ -8902,6 +9106,10 @@
    */
   function floatRestoreAttempt(reason, force) {
     if (!autoRestoreArmed || autoRestoreDone) return;
+    if (typeof fullscreenYield !== 'undefined' && fullscreenYield.active) {
+      if (typeof traceAdd === 'function') traceAdd('float.skip', { reason: reason, why: 'fullscreen' });
+      return;
+    }
     // ⚠️ **别把在途请求期间到来的手势吞掉**：
     //   实测踩过 —— 用户在启动那次请求还没回来时就点了面板，
     //   手势被 inFlight 判断直接丢掉，之后再没有任何重试，浮窗永远回不来。
@@ -9019,6 +9227,10 @@
    */
   function openFloatOrCard(reason) {
     expand();
+    if (typeof fullscreenYield !== 'undefined' && fullscreenYield.active) {
+      if (typeof traceAdd === 'function') traceAdd('float.skip', { reason: reason || 'manual', why: 'fullscreen' });
+      return;
+    }
     if (!hasWindowCapability()) {
       traceAdd('float.card.only', { reason: reason || 'manual', mode: mode });
       showBubble('当前环境没有桌面窗口能力，这里是内嵌卡片（消息、附件照常）');
@@ -11349,6 +11561,8 @@
     node.setAttribute('title', String(item.name || ''));
     if (item.kind === 'image' && item.url) {
       var img = document.createElement('img');
+      img.draggable = false;
+      img.setAttribute('draggable', 'false');
       img.className = 'att-pill__img';
       img.src = String(item.url);
       img.alt = String(item.name || '');
@@ -12213,6 +12427,28 @@
     });
   }
 
+  /**
+   * 图片元素不许被浏览器原生拖出窗口（2026-12-20）。
+   *
+   * ⚠️ 只在 dragstart 捕获阶段拦「图片类元素」（img 本身或祖先里包着 img）：
+   *   · 球本身的拖拽走 pointer 事件，不经过原生 dragstart ⇒ 不受影响；
+   *   · 输入框/普通文字拖选目标不是 img ⇒ 不拦；
+   *   · 面板自己的文件拖入只走 dragover / dragleave / drop ⇒ 不碰。
+   *
+   * @param {DragEvent} event
+   */
+  function blockImageDragStart(event) {
+    var node = event && event.target;
+    if (!node) return;
+    if (!node.tagName && node.parentElement) node = node.parentElement;
+    var isImg = false;
+    if (node.tagName && String(node.tagName).toUpperCase() === 'IMG') isImg = true;
+    else if (typeof node.closest === 'function') isImg = !!node.closest('img');
+    if (!isImg) return;
+    if (typeof event.preventDefault === 'function') event.preventDefault();
+  }
+  document.addEventListener('dragstart', blockImageDragStart, true);
+
   el.input.addEventListener('paste', function (event) {
     var dt = event.clipboardData;
     var files = (dt && dt.files) ? dt.files : null;
@@ -12566,6 +12802,8 @@
     node.setAttribute('contenteditable', 'false');
     if (kind === 'plugin' && ref.iconUrl) {
       var img = document.createElement('img');
+      img.draggable = false;
+      img.setAttribute('draggable', 'false');
       img.className = 'ref-tag__logo';
       img.setAttribute('src', String(ref.iconUrl));
       img.setAttribute('alt', '');
@@ -13147,6 +13385,8 @@
           //   就落到字母块 —— 与宿主同一个兜底，不是「空着」。
           if (it.iconUrl) {
             var im = document.createElement('img');
+            im.draggable = false;
+            im.setAttribute('draggable', 'false');
             im.className = 'ref-tag__logo';
             im.setAttribute('src', it.iconUrl);
             im.setAttribute('alt', '');
@@ -14719,6 +14959,8 @@
     btn.className = 'user-message-tag-action';
     btn.setAttribute('aria-label', String(pl.displayName || pl.name || ''));
     var img = document.createElement('img');
+    img.draggable = false;
+    img.setAttribute('draggable', 'false');
     img.className = 'user-message-tag-icon';
     img.setAttribute('src', String(pl.iconUrl || ''));
     img.setAttribute('alt', '');
@@ -14917,7 +15159,7 @@
     var url = plugin && plugin.iconUrl ? String(plugin.iconUrl) : '';
     if (url) {
       return '<span class="as-icon as-icon-img"><img class="as-img" src="' + ioEscapeHtml(url)
-        + '" alt="" loading="lazy" /></span>';
+        + '" alt="" loading="lazy" draggable="false" /></span>';
     }
     return '<span class="as-icon">' + ioSubmenuPluginPlaceholder() + '</span>';
   }
@@ -17333,6 +17575,7 @@
 
   el.body.dataset.mode = mode;
   startTopmostWatchdog();
+  startFullscreenPoll();
   // ⚠️ **浮窗失去前台 ⇒ 可能被别人压住了**（2026-11-26）：
   //   宿主主窗口被唤醒时，浮窗会掉到它后面 ⇒ 探一次遮挡，确认被压才抢回置顶。
   if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {

@@ -6,7 +6,7 @@
 
 [English](README.md) | 简体中文
 
-作者：[antianqi](https://github.com/antianqi) · 版本：`1.4.1` · 插件 ID：`bunny-ball` · 分类：`Productivity`
+作者：[antianqi](https://github.com/antianqi) · 版本：`1.4.2` · 插件 ID：`bunny-ball` · 分类：`Productivity`
 
 ## 它做什么
 
