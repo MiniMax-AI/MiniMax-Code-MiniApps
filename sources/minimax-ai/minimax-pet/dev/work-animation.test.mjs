@@ -374,3 +374,14 @@ test('a new completion received while dragging plays when the drag finishes', as
   release();
   assert.equal(pet.player.pose, 'review');
 });
+
+test('hovering never replaces the waiting-for-answer pose with a jump', async (t) => {
+  const pet = await openPet(t);
+  pet.event('turn.started', 'asking');
+  pet.app.sessions = pet.app.sessions.map((row) => ({ ...row, needsAnswer: true }));
+  pet.apply();
+  assert.equal(pet.player.state, 'waiting');
+  pet.hover(50);
+  assert.notEqual(pet.player.pose, 'jumping');
+  assert.equal(pet.player.state, 'waiting');
+});

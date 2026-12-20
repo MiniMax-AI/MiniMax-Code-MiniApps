@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "name": "mailgun-dashboard",
+  "displayName": "Mailgun Dashboard",
+  "version": "1.0.0",
+  "description": "Delivery stats, DNS health and recent events for your Mailgun sending domains.",
+  "author": "boldandigital",
+  "icon": "icon.png",
+  "category": "Office",
+  "exampleQueries": [
+    "Open my Mailgun dashboard."
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}

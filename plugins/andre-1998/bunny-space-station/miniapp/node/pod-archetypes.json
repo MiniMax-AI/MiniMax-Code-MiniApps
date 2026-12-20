@@ -1,0 +1,625 @@
+{
+  "schema": "space-archetypes/v1",
+  "note": "预置舱型卡目录。每张卡是一份 pod.json 的默认值，用户认领后可改名/改编号/改交付物/改流程，改完即为自有舱。卡只给默认值，不含任何行业逻辑。",
+  "core_question_set": {
+    "note": "行业无关的诊断问题。用户回答后即可反推出舱声明，不需要他懂 schema。Q2 的取值三选一：ledger_item=按单建目录并登记台账；date_dir=按日期批次建目录；no_entry=不建目录也不登记台账（类型值可作描述性标签）。",
+    "questions": [
+      {
+        "id": "Q1",
+        "ask": "你交付什么？",
+        "maps": "deliverables",
+        "hint": "报告 / 代码 / 数据表 / 文档 / 演示稿 / 别的",
+        "default": [
+          {
+            "pattern": "结论与报告/*.html",
+            "kind": "html",
+            "priority": 1
+          },
+          {
+            "pattern": "结论与报告/*.md",
+            "kind": "md",
+            "priority": 1
+          }
+        ]
+      },
+      {
+        "id": "Q2",
+        "ask": "活从哪来？",
+        "maps": "entry_shape",
+        "hint": "有单号就按单号建目录 / 按日期批次建 / 不建目录",
+        "default": "ledger_item | date_dir | no_entry"
+      },
+      {
+        "id": "Q3",
+        "ask": "一件事怎么算做完？",
+        "maps": "flow[].done_when + 状态语义",
+        "hint": "要能一句话说清、可判定",
+        "default": "交付物齐 + 证据齐 + 台账已登记"
+      },
+      {
+        "id": "Q4",
+        "ask": "编号长什么样？",
+        "maps": "id_prefixes",
+        "hint": "前缀 + 形态（日期流水 / 单号 / 流水号）",
+        "default": []
+      },
+      {
+        "id": "Q5",
+        "ask": "干完放哪？",
+        "maps": "dir",
+        "hint": "母港下的哪个目录",
+        "default": ""
+      },
+      {
+        "id": "Q6",
+        "ask": "干这活要什么工具？",
+        "maps": "instruments",
+        "hint": "取数脚本 / 校验脚本 / 生成脚本",
+        "default": []
+      },
+      {
+        "id": "Q7",
+        "ask": "谁来找你？交班怎么交？",
+        "maps": "collaboration",
+        "hint": "接谁的话、留下什么给人接",
+        "default": {
+          "dir": "_协作",
+          "brief": "_协作/BRIEF.md",
+          "messages": "_协作/消息/",
+          "progress": "_协作/进度.jsonl",
+          "closeout": "_协作/结项.md"
+        }
+      }
+    ]
+  },
+  "archetypes": [
+    {
+      "id": "demand",
+      "label": "需求舱",
+      "answers": {
+        "Q1": "需求分析报告 + 变更表 + 代码定位",
+        "Q2": "有单号按单号建目录",
+        "Q3": "报告定稿 + 代码定位齐全 + 台账已完成",
+        "Q4": "按本公司需求号前缀 + 10 位数字",
+        "Q5": "20_需求",
+        "Q6": "无专用脚本",
+        "Q7": "接 OA 单的人与开发来找；交班靠 _协作/ 结项与台账行"
+      },
+      "defaults": {
+        "dir": "20_需求",
+        "entry_shape": "ledger_item",
+        "types": [
+          "需求"
+        ],
+        "id_prefixes": [],
+        "flow": [
+          {
+            "key": "land",
+            "name": "落位",
+            "done_when": "台账已加行且目录已建"
+          },
+          {
+            "key": "evidence",
+            "name": "取证",
+            "done_when": "证据/ 下有原始输出"
+          },
+          {
+            "key": "report",
+            "name": "结论与报告",
+            "done_when": "HTML 与同名 md 并列"
+          },
+          {
+            "key": "ledger",
+            "name": "台账登记",
+            "done_when": "台账状态与最后更新同改"
+          }
+        ],
+        "deliverables": [
+          {
+            "pattern": "结论与报告/*.html",
+            "kind": "html",
+            "priority": 1
+          },
+          {
+            "pattern": "结论与报告/*.md",
+            "kind": "md",
+            "priority": 1
+          },
+          {
+            "pattern": "证据/",
+            "kind": "dir",
+            "priority": 2
+          }
+        ],
+        "evidence": {
+          "dir": "证据/",
+          "rule": "每个结论要么有命令输出，要么标「推断」"
+        },
+        "archive": {
+          "after_days": 30,
+          "to": "_归档/<YYYY>/20_需求"
+        }
+      }
+    },
+    {
+      "id": "review",
+      "label": "检视舱",
+      "answers": {
+        "Q1": "检视报告 HTML + md + 取数证据",
+        "Q2": "按批次日期建目录",
+        "Q3": "逐单报告齐 + 索引已登记 + 根层收干净",
+        "Q4": "批次前缀 + 日期流水",
+        "Q5": "30_检视",
+        "Q6": "取数脚本 + 启动脚本",
+        "Q7": "发布负责人与上级来看轮次报告；交班靠索引与逐单报告"
+      },
+      "defaults": {
+        "dir": "30_检视",
+        "entry_shape": "date_dir",
+        "types": [
+          "检视"
+        ],
+        "id_prefixes": [],
+        "flow": [
+          {
+            "key": "start",
+            "name": "启动",
+            "done_when": "根层白名单通过且当日取数目录已建"
+          },
+          {
+            "key": "fetch",
+            "name": "取数",
+            "done_when": "取数中间物在取数目录内"
+          },
+          {
+            "key": "report",
+            "name": "写报告",
+            "done_when": "逐单报告齐"
+          },
+          {
+            "key": "index",
+            "name": "索引",
+            "done_when": "索引已加行"
+          },
+          {
+            "key": "close",
+            "name": "收口",
+            "done_when": "根层散物已收且校验通过"
+          }
+        ],
+        "deliverables": [
+          {
+            "pattern": "*.html",
+            "kind": "html",
+            "priority": 1
+          },
+          {
+            "pattern": "*.md",
+            "kind": "md",
+            "priority": 1
+          },
+          {
+            "pattern": "evidence/",
+            "kind": "dir",
+            "priority": 2
+          }
+        ],
+        "evidence": {
+          "dir": "evidence/",
+          "rule": "无头渲染实测，量几何确认刻度非零"
+        },
+        "archive": {
+          "after_days": 365,
+          "to": "_归档/<YYYY>/30_检视"
+        }
+      }
+    },
+    {
+      "id": "ops",
+      "label": "排查舱",
+      "answers": {
+        "Q1": "根因结论 + 处置报告 + 证据/SQL",
+        "Q2": "按问题建目录",
+        "Q3": "根因写清（机制/实际分栏）+ 两档方案 + 台账已登记",
+        "Q4": "排查前缀 + 日期流水",
+        "Q5": "40_运维",
+        "Q6": "取数与日志脚本",
+        "Q7": "运维同侪与开发来找；交班靠处置报告与证据目录"
+      },
+      "defaults": {
+        "dir": "40_运维",
+        "entry_shape": "ledger_item",
+        "types": [
+          "排查"
+        ],
+        "id_prefixes": [],
+        "flow": [
+          {
+            "key": "repro",
+            "name": "复现与定位",
+            "done_when": "现象可稳定复现并有原始输出"
+          },
+          {
+            "key": "rootcause",
+            "name": "根因",
+            "done_when": "机制与实际分栏写清"
+          },
+          {
+            "key": "fix",
+            "name": "处置",
+            "done_when": "当天可做与治本两档都给出"
+          },
+          {
+            "key": "report",
+            "name": "报告",
+            "done_when": "HTML 与同名 md 并列"
+          }
+        ],
+        "deliverables": [
+          {
+            "pattern": "处置报告.html",
+            "kind": "html",
+            "priority": 1
+          },
+          {
+            "pattern": "处置报告.md",
+            "kind": "md",
+            "priority": 1
+          },
+          {
+            "pattern": "证据/",
+            "kind": "dir",
+            "priority": 2
+          },
+          {
+            "pattern": "SQL/",
+            "kind": "dir",
+            "priority": 3
+          }
+        ],
+        "evidence": {
+          "dir": "证据/",
+          "rule": "区分「机制上会」与「实际会」，没跑过的写未实测"
+        },
+        "archive": {
+          "after_days": 90,
+          "to": "_归档/<YYYY>/40_运维"
+        }
+      }
+    },
+    {
+      "id": "doc",
+      "label": "文档舱",
+      "answers": {
+        "Q1": "专题评审 / 总结 / 周报",
+        "Q2": "按主题建目录",
+        "Q3": "成稿 + 索引已登记",
+        "Q4": "文档前缀 + 日期流水",
+        "Q5": "50_文档",
+        "Q6": "无",
+        "Q7": "上级与团队来找；交班靠成稿与索引登记"
+      },
+      "defaults": {
+        "dir": "50_文档",
+        "entry_shape": "ledger_item",
+        "types": [
+          "文档"
+        ],
+        "id_prefixes": [],
+        "flow": [
+          {
+            "key": "topic",
+            "name": "选题",
+            "done_when": "主题与读者写清"
+          },
+          {
+            "key": "draft",
+            "name": "成稿",
+            "done_when": "HTML 与同名 md 并列"
+          },
+          {
+            "key": "index",
+            "name": "登记",
+            "done_when": "索引已加行"
+          }
+        ],
+        "deliverables": [
+          {
+            "pattern": "*.html",
+            "kind": "html",
+            "priority": 1
+          },
+          {
+            "pattern": "*.md",
+            "kind": "md",
+            "priority": 1
+          }
+        ],
+        "archive": {
+          "after_days": 90,
+          "to": "_归档/<YYYY>/50_文档"
+        }
+      }
+    },
+    {
+      "id": "project",
+      "label": "项目舱",
+      "answers": {
+        "Q1": "跨多轮的跟进记录 + 交付物",
+        "Q2": "按项目建目录",
+        "Q3": "结项报告 + 交付物齐 + 台账已完成",
+        "Q4": "项目前缀 + 日期流水",
+        "Q5": "60_项目",
+        "Q6": "无",
+        "Q7": "管理层与项目成员来找；交班靠跟进记录"
+      },
+      "defaults": {
+        "dir": "60_项目",
+        "entry_shape": "ledger_item",
+        "types": [
+          "项目"
+        ],
+        "id_prefixes": [],
+        "flow": [
+          {
+            "key": "kickoff",
+            "name": "立项",
+            "done_when": "目标与验收写清"
+          },
+          {
+            "key": "follow",
+            "name": "跟进",
+            "done_when": "跟进记录持续追加"
+          },
+          {
+            "key": "close",
+            "name": "结项",
+            "done_when": "结项报告齐且台账已完成"
+          }
+        ],
+        "deliverables": [
+          {
+            "pattern": "跟进记录.md",
+            "kind": "md",
+            "priority": 1
+          },
+          {
+            "pattern": "交付物/",
+            "kind": "dir",
+            "priority": 2
+          }
+        ],
+        "archive": {
+          "after_days": 30,
+          "to": "_归档/<YYYY>/60_项目"
+        }
+      }
+    },
+    {
+      "id": "chore",
+      "label": "杂务舱",
+      "answers": {
+        "Q1": "不产出成品，办完即销",
+        "Q2": "不建目录",
+        "Q3": "办完或留痕",
+        "Q4": "不编号",
+        "Q5": "70_杂务",
+        "Q6": "无",
+        "Q7": "无人来找；办完即销或留痕"
+      },
+      "defaults": {
+        "dir": "70_杂务",
+        "entry_shape": "no_entry",
+        "types": [
+          "杂务"
+        ],
+        "id_prefixes": [],
+        "flow": [
+          {
+            "key": "do",
+            "name": "处理",
+            "done_when": "办完即销或留痕"
+          }
+        ],
+        "deliverables": [],
+        "archive": {
+          "after_days": 30,
+          "to": "_归档/<YYYY>/70_杂务"
+        }
+      }
+    },
+    {
+      "id": "affair",
+      "label": "事项舱",
+      "answers": {
+        "Q1": "工具产出 / 治理结论",
+        "Q2": "按事项建目录",
+        "Q3": "产出可用 + 证据齐 + 台账一行",
+        "Q4": "事项子前缀 + 日期流水",
+        "Q5": "80_事项",
+        "Q6": "校验脚本",
+        "Q7": "本人与治理复核来找；交班靠产出目录与证据"
+      },
+      "defaults": {
+        "dir": "80_事项",
+        "entry_shape": "ledger_item",
+        "types": [
+          "事项"
+        ],
+        "id_prefixes": [],
+        "flow": [
+          {
+            "key": "land",
+            "name": "落位",
+            "done_when": "台账已加行且目录已建"
+          },
+          {
+            "key": "produce",
+            "name": "产出",
+            "done_when": "产出可用"
+          },
+          {
+            "key": "evidence",
+            "name": "证据",
+            "done_when": "证据齐"
+          }
+        ],
+        "deliverables": [
+          {
+            "pattern": "产出/",
+            "kind": "dir",
+            "priority": 1
+          },
+          {
+            "pattern": "证据/",
+            "kind": "dir",
+            "priority": 2
+          }
+        ],
+        "archive": {
+          "after_days": 30,
+          "to": "_归档/<YYYY>/80_事项"
+        }
+      }
+    },
+    {
+      "id": "code",
+      "label": "代码舱",
+      "answers": {
+        "Q1": "源码改动（只在工作树里）",
+        "Q2": "按仓建只读基线，按任务建工作树",
+        "Q3": "改动已验 + 补丁已导出 + 台账已更新",
+        "Q4": "分支名带需求号",
+        "Q5": "10_代码",
+        "Q6": "克隆 / 铺盘 / 检索脚本",
+        "Q7": "开发与测试来找；交班靠工作树、补丁与台账更新"
+      },
+      "defaults": {
+        "dir": "10_代码",
+        "entry_shape": "no_entry",
+        "types": [],
+        "id_prefixes": [],
+        "flow": [
+          {
+            "key": "pick",
+            "name": "选仓",
+            "done_when": "仓与分支已确定"
+          },
+          {
+            "key": "locate",
+            "name": "定位",
+            "done_when": "命中文件与行号"
+          },
+          {
+            "key": "wt",
+            "name": "工作树",
+            "done_when": "工作树已建且已声明"
+          },
+          {
+            "key": "verify",
+            "name": "改与验",
+            "done_when": "已验且补丁已导出"
+          },
+          {
+            "key": "close",
+            "name": "收尾",
+            "done_when": "工作树已移除且台账已更新"
+          }
+        ],
+        "deliverables": [
+          {
+            "pattern": "_wt/<Repo>-<用途>/",
+            "kind": "dir",
+            "priority": 1
+          }
+        ],
+        "archive": {
+          "after_days": 365,
+          "to": "_归档/<YYYY>/10_代码"
+        }
+      }
+    },
+    {
+      "id": "handover",
+      "label": "交接舱",
+      "answers": {
+        "Q1": "他人经验与材料的吸收与摘要",
+        "Q2": "按交接批次建目录",
+        "Q3": "业务知识摘要 + 凭据扫描通过 + 复核留痕",
+        "Q4": "沿用文档前缀",
+        "Q5": "50_文档/<交接批次>",
+        "Q6": "凭据扫描脚本",
+        "Q7": "接手其工作的人来找；交班靠业务知识摘要"
+      },
+      "defaults": {
+        "dir": "50_文档",
+        "entry_shape": "no_entry",
+        "types": [],
+        "id_prefixes": [],
+        "flow": [
+          {
+            "key": "collect",
+            "name": "收料",
+            "done_when": "材料清单齐"
+          },
+          {
+            "key": "summary",
+            "name": "摘要",
+            "done_when": "HTML 与同名 md 并列"
+          },
+          {
+            "key": "scan",
+            "name": "凭据扫描",
+            "done_when": "扫描通过且复核留痕"
+          }
+        ],
+        "deliverables": [
+          {
+            "pattern": "业务知识摘要_*.html",
+            "kind": "html",
+            "priority": 1
+          },
+          {
+            "pattern": "业务知识摘要_*.md",
+            "kind": "md",
+            "priority": 1
+          },
+          {
+            "pattern": "交接材料/",
+            "kind": "dir",
+            "priority": 2
+          }
+        ],
+        "evidence": {
+          "dir": "证据/",
+          "rule": "大文件只登记元数据与哈希，不入库正文"
+        }
+      }
+    },
+    {
+      "id": "blank",
+      "label": "空白舱",
+      "answers": {
+        "Q1": "（自填）",
+        "Q2": "（自填）",
+        "Q3": "（自填）",
+        "Q4": "（自填）",
+        "Q5": "（自填）",
+        "Q6": "（自填）",
+        "Q7": "（自填）"
+      },
+      "defaults": {
+        "dir": "",
+        "entry_shape": "no_entry",
+        "types": [],
+        "id_prefixes": [],
+        "flow": [],
+        "deliverables": [],
+        "archive": {
+          "after_days": 30,
+          "to": "_归档/<YYYY>/"
+        }
+      }
+    }
+  ]
+}

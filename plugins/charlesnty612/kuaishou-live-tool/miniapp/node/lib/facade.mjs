@@ -14,6 +14,7 @@ export const FACADE = {
   stock: 'stockView stockMeta startStock pauseStock resumeStock stopStock stockTick',
   follow: 'listKeywordReplies addKeywordReply importKeywordReplies updateKeywordReply deleteKeywordReply toggleKeywordReply listFieldMsgs saveFieldMsgs sendManualReply fieldControlView startFieldControl pauseFieldControl resumeFieldControl stopFieldControl fieldControlTick',
   danmaku: 'danmakuView startDanmaku pauseDanmaku resumeDanmaku stopDanmaku',
+  ai: 'aiSnapshot aiSetConfig aiStart aiStop aiConfirm aiReject aiModels',
   jobs: 'jobViews jobView suspendJobs',
   lifecycle: 'dispose',
 };

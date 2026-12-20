@@ -363,6 +363,7 @@ function bindFollow() {
       document.querySelectorAll('.follow-tab').forEach((t) => t.classList.toggle('active', t === tab));
       $('follow-tab-replies').classList.toggle('hidden', follow.tab !== 'replies');
       $('follow-tab-field').classList.toggle('hidden', follow.tab !== 'field');
+      if ($('follow-tab-ai')) $('follow-tab-ai').classList.toggle('hidden', follow.tab !== 'ai');
     });
   });
   $('field-msgs').addEventListener('input', () => {

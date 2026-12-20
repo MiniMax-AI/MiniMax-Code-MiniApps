@@ -12,7 +12,7 @@
 import { isInside, localImagePath } from './paths.mjs';
 
 /** @typedef {{ type: string, text: string, items: string[] }} Block */
-/** @typedef {{ id: string, role: string, ratio: string, pixels: string, anchor: string, prompt: string, checklist: string[], status: string }} PlanSlot */
+/** @typedef {{ id: string, role: string, ratio: string, pixels: string, anchor: string, prompt: string, autoPrompt?: string, promptSource?: 'auto'|'manual', overrideStale?: boolean, checklist: string[], status: string }} PlanSlot */
 /** @typedef {{ illustrations?: Record<string, string>, cover?: string, assetsRoot?: string }} AssetPaths */
 
 export const COVER_RATIOS = {
@@ -22,6 +22,24 @@ export const COVER_RATIOS = {
 
 const MAX_ILLUSTRATIONS = 4;
 const DIGEST_LIMIT = 120;
+
+/** How long a hand-written image prompt may be. */
+export const MAX_PROMPT_LENGTH = 2000;
+
+/**
+ * A prompt as it is stored: line endings normalised, trailing spaces and
+ * runs of blank lines collapsed, and the whole thing trimmed.
+ *
+ * @param {unknown} value
+ * @returns {string}
+ */
+export function normalizePrompt(value) {
+  return String(value ?? '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
 
 /* ------------------------------------------------------------------ *
  * Body parsing — a deliberately small markdown subset
@@ -250,7 +268,71 @@ export function buildPlan(draft, style) {
     });
   });
 
-  return { cover, illustrations, styleName: style.name };
+  const overrides = draft.promptOverrides && typeof draft.promptOverrides === 'object' ? draft.promptOverrides : {};
+
+  return {
+    cover: withPromptOverride(cover, overrides),
+    illustrations: illustrations.map((slot) => withPromptOverride(slot, overrides)),
+    styleName: style.name,
+  };
+}
+
+/**
+ * One slot with the prompt that will actually be sent.
+ *
+ * The automatic prompt is always kept as `autoPrompt`, so the page can show
+ * what a slot would say without the edit and put it back. A hand-written
+ * prompt replaces it only for the slot it was written for: a body edit can
+ * move section N somewhere else, and a prompt written for another section
+ * must not silently follow it — that slot keeps the automatic prompt and says
+ * so through `overrideStale`.
+ *
+ * @param {PlanSlot} slot
+ * @param {Record<string, any>} overrides
+ * @returns {PlanSlot & { autoPrompt: string, promptSource: 'auto'|'manual', overrideStale?: boolean }}
+ */
+function withPromptOverride(slot, overrides) {
+  const autoPrompt = slot.prompt;
+  const record = overrides[slot.id];
+  const manual = normalizePrompt(record?.prompt);
+  if (!manual) return { ...slot, autoPrompt, promptSource: 'auto' };
+
+  const sameSlot = slot.id === 'cover' || !record.anchor || record.anchor === slot.anchor;
+  if (!sameSlot) return { ...slot, autoPrompt, promptSource: 'auto', overrideStale: true };
+
+  return { ...slot, prompt: manual, autoPrompt, promptSource: 'manual' };
+}
+
+/**
+ * What to keep for one slot's hand-written prompt.
+ *
+ * An empty prompt — and a prompt identical to the automatic one — means the
+ * slot goes back to the automatic prompt, so nothing is stored for it.
+ *
+ * @param {{ cover: any, illustrations: any[] }} plan
+ * @param {string} slotId
+ * @param {unknown} value
+ * @param {string} [now]
+ * @returns {{ ok: true, record: { prompt: string, anchor: string, updatedAt: string } | null, slot: any } | { ok: false, code: string, message: string }}
+ */
+export function preparePromptOverride(plan, slotId, value, now = new Date().toISOString()) {
+  const slots = [plan?.cover, ...(plan?.illustrations || [])].filter(Boolean);
+  const slot = slots.find((item) => item.id === slotId);
+  if (!slot) {
+    return { ok: false, code: 'slot_not_found', message: '这个图位在当前方案里不存在，请刷新页面后重试。' };
+  }
+
+  const prompt = normalizePrompt(value);
+  if (prompt.length > MAX_PROMPT_LENGTH) {
+    return {
+      ok: false,
+      code: 'prompt_too_long',
+      message: `提示词最多 ${MAX_PROMPT_LENGTH} 字，当前 ${prompt.length} 字。`,
+    };
+  }
+  if (!prompt || prompt === slot.autoPrompt) return { ok: true, record: null, slot };
+
+  return { ok: true, record: { prompt, anchor: slot.anchor, updatedAt: now }, slot };
 }
 
 /**

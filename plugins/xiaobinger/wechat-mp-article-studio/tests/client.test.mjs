@@ -32,6 +32,7 @@ function makeDom(
     html: '<p>styled html</p>',
     text: 'plain text\n\n![](C:\\assets\\one.jpg)',
   },
+  suggestPayload = { call: { status: 'done', suggestion: 'Agent 改写后的提示词', message: '' } },
 ) {
   /** @type {Map<string, any>} */
   const elements = new Map();
@@ -61,10 +62,32 @@ function makeDom(
 
   const document = {
     getElementById(id) {
-      if (!elements.has(id)) elements.set(id, createElement());
+      if (!elements.has(id)) {
+        const element = createElement();
+        element.id = id;
+        if (String(id).startsWith('prompt-')) {
+          // Every write into a prompt editor is recorded, so a test can tell
+          // "left alone" from "put back".
+          let current = '';
+          Object.defineProperty(element, 'value', {
+            get: () => current,
+            set: (next) => {
+              writes.push({ id: String(id), value: String(next) });
+              current = String(next);
+            },
+            enumerable: true,
+          });
+        }
+        elements.set(id, element);
+      }
       return elements.get(id);
     },
-    querySelectorAll: () => [],
+    querySelectorAll(selector) {
+      // Only the prompt editors are looked up by the page; a real DOM would
+      // return the rendered ones, and the stub keeps the ones a test created.
+      if (selector !== 'textarea.prompt-editor') return [];
+      return [...elements.values()].filter((element) => String(element.id || '').startsWith('prompt-'));
+    },
     createElement,
     addEventListener(type, handler) {
       listeners[type] = handler;
@@ -75,10 +98,12 @@ function makeDom(
 
   /** @type {string[]} */
   const confirms = [];
-  /** @type {{ path: string, method: string }[]} */
+  /** @type {{ path: string, method: string, body: string }[]} */
   const requests = [];
   /** @type {string[]} */
   const copied = [];
+  /** @type {{ id: string, value: string }[]} */
+  const writes = [];
 
   const window = {
     addEventListener() {},
@@ -95,10 +120,12 @@ function makeDom(
     navigator: { language: 'zh-CN', clipboard: { writeText: async (/** @type {string} */ text) => { copied.push(String(text)); } } },
     console,
     fetch: async (/** @type {string} */ path, /** @type {any} */ options = {}) => {
-      requests.push({ path: String(path), method: String(options.method || 'GET') });
+      requests.push({ path: String(path), method: String(options.method || 'GET'), body: String(options.body || '') });
       let payload = snapshot;
       if (String(path).startsWith('/api/tools')) payload = tools;
       else if (String(path).startsWith('/api/export/')) payload = exportPayload;
+      else if (String(path).endsWith('/prompt-suggest')) payload = { callId: 'call-1', slot: 'cover' };
+      else if (String(path).startsWith('/api/prompt-suggest/')) payload = suggestPayload;
       return { ok: true, status: 200, json: async () => payload };
     },
     setTimeout,
@@ -122,17 +149,18 @@ function makeDom(
   };
   context.globalThis = context;
 
-  return { context, elements, listeners, document, window, confirms, requests, copied };
+  return { context, elements, listeners, document, window, confirms, requests, copied, writes };
 }
 
 /**
  * @param {any} snapshot
  * @param {any} [tools]
  * @param {any} [exportPayload]
+ * @param {any} [suggestPayload]
  */
-async function bootClient(snapshot, tools, exportPayload) {
+async function bootClient(snapshot, tools, exportPayload, suggestPayload) {
   const source = await readFile(join(clientDir, 'app.js'), 'utf8');
-  const dom = makeDom(snapshot, tools, exportPayload);
+  const dom = makeDom(snapshot, tools, exportPayload, suggestPayload);
   vm.createContext(dom.context);
   vm.runInContext(source, dom.context, { filename: 'app.js' });
   // Let boot() finish its awaits.
@@ -407,4 +435,216 @@ test('re-rendering one slot asks the server for that slot only', async () => {
 
   const posted = dom.requests.find((request) => request.path.endsWith('/render') && request.method === 'POST');
   assert.ok(posted, 'the slot is sent to the server');
+});
+
+/* ------------------------------------------------------------------ *
+ * Hand-written image prompts
+ * ------------------------------------------------------------------ */
+
+test('every image slot shows a prompt that can be edited', async () => {
+  const dom = await bootClient(interfaceFixture());
+  await clickAction(dom, { action: 'open-draft', id: 'draft-1' });
+
+  const main = dom.elements.get('app-main');
+  assert.match(main.innerHTML, /<textarea id="prompt-cover"/);
+  assert.match(main.innerHTML, /<textarea id="prompt-illustration-1"/);
+  assert.match(main.innerHTML, /封面提示词/);
+  assert.match(main.innerHTML, /data-action="save-prompt" data-slot="cover"/);
+});
+
+test('saving a prompt sends the typed text to the server', async () => {
+  const dom = await bootClient(interfaceFixture());
+  await clickAction(dom, { action: 'open-draft', id: 'draft-1' });
+
+  dom.document.getElementById('prompt-cover').value = '只画一张铁面具的特写，不要出现人名';
+  await clickAction(dom, { action: 'save-prompt', slot: 'cover', id: 'draft-1' });
+
+  const posted = dom.requests.find(
+    (request) => request.path === '/api/drafts/draft-1/prompt' && request.method === 'POST',
+  );
+  assert.ok(posted, 'the prompt is sent to the server');
+  assert.match(posted.body, /只画一张铁面具的特写/);
+  assert.match(posted.body, /"slot":"cover"/);
+});
+
+test('resetting a prompt sends an empty prompt', async () => {
+  const dom = await bootClient(interfaceFixture());
+  await clickAction(dom, { action: 'open-draft', id: 'draft-1' });
+  await clickAction(dom, { action: 'reset-prompt', slot: 'cover', id: 'draft-1' });
+
+  const posted = dom.requests.find(
+    (request) => request.path === '/api/drafts/draft-1/prompt' && request.method === 'POST',
+  );
+  assert.ok(posted);
+  assert.match(posted.body, /"prompt":""/);
+});
+
+test('a prompt typed but not saved is saved before the slot is rendered', async () => {
+  const dom = await bootClient(interfaceFixture());
+  await clickAction(dom, { action: 'open-draft', id: 'draft-1' });
+
+  dom.document.getElementById('prompt-cover').value = '改过但没保存的提示词';
+  await clickAction(dom, { action: 'render', slot: 'cover', id: 'draft-1' });
+
+  const savedAt = dom.requests.findIndex((request) => request.path === '/api/drafts/draft-1/prompt');
+  const renderedAt = dom.requests.findIndex((request) => request.path.endsWith('/render'));
+  assert.ok(savedAt >= 0, 'the unsaved prompt is saved');
+  assert.ok(renderedAt >= 0, 'the slot is rendered');
+  assert.ok(savedAt < renderedAt, 'the prompt is saved before the render starts');
+});
+
+test('an untouched prompt is not sent again before a render', async () => {
+  const dom = await bootClient(interfaceFixture());
+  await clickAction(dom, { action: 'open-draft', id: 'draft-1' });
+  await clickAction(dom, { action: 'render', slot: 'cover', id: 'draft-1' });
+
+  assert.equal(
+    dom.requests.some((request) => request.path === '/api/drafts/draft-1/prompt'),
+    false,
+  );
+});
+
+test('a slot shows why it last failed to render', async () => {
+  const snapshot = interfaceFixture();
+  snapshot.drafts[0].renderFailures = {
+    cover: { reason: '图片生成失败：内容审核未通过', code: 'IMAGE_GENERATION_FAILED', at: '' },
+  };
+  const dom = await bootClient(snapshot);
+  await clickAction(dom, { action: 'open-draft', id: 'draft-1' });
+
+  const main = dom.elements.get('app-main');
+  assert.match(main.innerHTML, /上一次渲染失败：图片生成失败：内容审核未通过/);
+});
+
+/* ------------------------------------------------------------------ *
+ * 「让 Agent 重写提示词」
+ * ------------------------------------------------------------------ */
+
+/** The polling interval is 1.2 s; a terminal status stops it. */
+async function settleSuggest() {
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+}
+
+test('every image slot can ask the Agent to rewrite its prompt', async () => {
+  const dom = await bootClient(interfaceFixture());
+  await clickAction(dom, { action: 'open-draft', id: 'draft-1' });
+
+  const main = dom.elements.get('app-main');
+  assert.match(main.innerHTML, /data-action="suggest-prompt" data-slot="cover"/);
+  assert.match(main.innerHTML, /让 Agent 重写提示词/);
+});
+
+test('asking for a rewrite starts a turn for that slot', async () => {
+  const dom = await bootClient(interfaceFixture());
+  await clickAction(dom, { action: 'open-draft', id: 'draft-1' });
+  await clickAction(dom, { action: 'suggest-prompt', slot: 'cover', id: 'draft-1' });
+  await settleSuggest();
+
+  const posted = dom.requests.find(
+    (request) => request.path === '/api/drafts/draft-1/prompt-suggest' && request.method === 'POST',
+  );
+  assert.ok(posted, 'the rewrite is started for the slot');
+  assert.match(posted.body, /"slot":"cover"/);
+});
+
+test('a finished rewrite is put into the editor and left unsaved', async () => {
+  const dom = await bootClient(interfaceFixture());
+  await clickAction(dom, { action: 'open-draft', id: 'draft-1' });
+  await clickAction(dom, { action: 'suggest-prompt', slot: 'cover', id: 'draft-1' });
+  await settleSuggest();
+
+  assert.equal(dom.document.getElementById('prompt-cover').value, 'Agent 改写后的提示词');
+  assert.equal(
+    dom.requests.some((request) => request.path === '/api/drafts/draft-1/prompt'),
+    false,
+    'a suggestion is never saved on its own',
+  );
+});
+
+test('a failed rewrite says so on the slot and saves nothing', async () => {
+  const dom = await bootClient(interfaceFixture(), undefined, undefined, {
+    call: { status: 'failed', failureCode: 'AGENT_NO_RESULT', failureMessage: 'Agent 未产出可用结果', suggestion: '' },
+  });
+  await clickAction(dom, { action: 'open-draft', id: 'draft-1' });
+  await clickAction(dom, { action: 'suggest-prompt', slot: 'cover', id: 'draft-1' });
+  await settleSuggest();
+
+  const main = dom.elements.get('app-main');
+  assert.match(main.innerHTML, /改写失败（AGENT_NO_RESULT）/);
+  assert.match(main.innerHTML, /原提示词保持不变/);
+  assert.equal(
+    dom.requests.some((request) => request.path === '/api/drafts/draft-1/prompt'),
+    false,
+  );
+});
+
+test('a prompt typed into one slot survives saving another slot', async () => {
+  const dom = await bootClient(interfaceFixture());
+  await clickAction(dom, { action: 'open-draft', id: 'draft-1' });
+
+  // What the browser shows for an untouched editor is the rendered prompt.
+  dom.document.getElementById('prompt-cover').value = '封面提示词';
+  dom.document.getElementById('prompt-illustration-1').value = '我刚改的插图提示词';
+  await clickAction(dom, { action: 'save-prompt', slot: 'cover', id: 'draft-1' });
+
+  assert.equal(dom.document.getElementById('prompt-illustration-1').value, '我刚改的插图提示词');
+});
+
+test('an untouched editor is left to follow the server after a re-render', async () => {
+  const snapshot = interfaceFixture();
+  const dom = await bootClient(snapshot);
+  await clickAction(dom, { action: 'open-draft', id: 'draft-1' });
+
+  // What the browser shows for an untouched editor is the rendered prompt.
+  dom.document.getElementById('prompt-cover').value = '封面提示词';
+  const before = dom.writes.length;
+  // The server now holds another prompt for this slot, and nothing was typed.
+  snapshot.drafts[0].plan.cover.prompt = '服务端换过的封面提示词';
+  await clickAction(dom, { action: 'save-prompt', slot: 'illustration-1', id: 'draft-1' });
+
+  const writesToCover = dom.writes.slice(before).filter((write) => write.id === 'prompt-cover');
+  assert.deepEqual(writesToCover, [], 'an untouched editor must not be written back');
+});
+
+test('resetting a slot shows the automatic prompt again even when it was edited', async () => {
+  const dom = await bootClient(interfaceFixture());
+  await clickAction(dom, { action: 'open-draft', id: 'draft-1' });
+
+  dom.document.getElementById('prompt-cover').value = '我手改过的封面提示词';
+  await clickAction(dom, { action: 'reset-prompt', slot: 'cover', id: 'draft-1' });
+
+  assert.equal(dom.document.getElementById('prompt-cover').value, '封面提示词');
+});
+
+test('clearing a hand-written prompt and rendering puts the automatic one back first', async () => {
+  const snapshot = interfaceFixture();
+  snapshot.drafts[0].plan.cover.promptSource = 'manual';
+  const dom = await bootClient(snapshot);
+  await clickAction(dom, { action: 'open-draft', id: 'draft-1' });
+
+  // The box is emptied and Render is pressed without Save or Reset.
+  dom.document.getElementById('prompt-cover').value = '';
+  await clickAction(dom, { action: 'render', slot: 'cover', id: 'draft-1' });
+
+  const savedAt = dom.requests.findIndex(
+    (request) => request.path === '/api/drafts/draft-1/prompt' && request.method === 'POST',
+  );
+  const renderedAt = dom.requests.findIndex((request) => request.path.endsWith('/render'));
+  assert.ok(savedAt >= 0, 'the cleared prompt is sent');
+  assert.ok(renderedAt > savedAt, 'and it is sent before the render starts');
+  assert.match(dom.requests[savedAt].body, /"prompt":""/);
+});
+
+test('clearing an automatic prompt sends nothing before a render', async () => {
+  const dom = await bootClient(interfaceFixture());
+  await clickAction(dom, { action: 'open-draft', id: 'draft-1' });
+
+  dom.document.getElementById('prompt-cover').value = '';
+  await clickAction(dom, { action: 'render', slot: 'cover', id: 'draft-1' });
+
+  assert.equal(
+    dom.requests.some((request) => request.path === '/api/drafts/draft-1/prompt'),
+    false,
+    'there is no hand-written prompt to clear',
+  );
 });

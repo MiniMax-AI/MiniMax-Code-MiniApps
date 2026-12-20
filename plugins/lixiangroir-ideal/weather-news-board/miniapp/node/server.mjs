@@ -12,6 +12,7 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
+import { DOUYIN_HOT_URL, shapeDouyinHot } from './douyin-hot.mjs';
 import { resolveSecurityAlias } from './security-aliases.mjs';
 import { createSecurityIndexStore } from './security-index.mjs';
 import { resolveReorder } from './watchlist-order.mjs';
@@ -443,6 +444,7 @@ const NEWS_DEFINITIONS = {
   },
   finance: { label: '财经', yicaiCids: [54, 53] },
   hot: { label: '热榜' },
+  douyin: { label: '抖音' },
   stories: { label: '知乎日报' },
 };
 
@@ -548,6 +550,16 @@ async function fetchHotBoard() {
 }
 
 /**
+ * 抖音热搜榜。
+ */
+async function fetchDouyinHot() {
+  const json = await httpJson(DOUYIN_HOT_URL, {
+    headers: { referer: 'https://www.douyin.com/hot' },
+  });
+  return shapeDouyinHot(json);
+}
+
+/**
  * @returns {Promise<any[]>}
  */
 async function fetchZhihuStories() {
@@ -591,6 +603,9 @@ async function loadNews(key, refresh) {
     result = { sourceName: hot.sourceName, items: hot.items, status: 'ok' };
   } else if (key === 'stories') {
     result = { sourceName: '知乎日报', items: await fetchZhihuStories(), status: 'ok' };
+  } else if (key === 'douyin') {
+    const hot = await fetchDouyinHot();
+    result = { sourceName: hot.sourceName, items: hot.items, status: 'ok' };
   } else if (key === 'tech') {
     result = { sourceName: 'IT之家 · 少数派', items: await fetchTech(), status: 'ok' };
   } else if (key === 'finance') {

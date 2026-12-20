@@ -15,10 +15,12 @@ import { randomUUID } from 'node:crypto';
 
 import { createStore } from './store.mjs';
 import { findStyle } from './styles.mjs';
-import { buildPlan, checkDuplicate, deriveContent, toPlainBody, toStandaloneHtml, toWeChatHtml } from './content.mjs';
+import { buildPlan, checkDuplicate, deriveContent, preparePromptOverride, toPlainBody, toStandaloneHtml, toWeChatHtml } from './content.mjs';
 import { renderImages } from './images.mjs';
 import { CHECK_KEYS, evaluateGates, interfaceReadiness, manualReadiness, publishViaInterface } from './publishing.mjs';
 import { createPolisher } from './polisher.mjs';
+import { createPromptWriter } from './prompt-writer.mjs';
+import { cloneRecords, nextVersion } from './versions.mjs';
 import { collectAssetPaths } from './paths.mjs';
 
 const STATUS_LABELS = {
@@ -39,6 +41,7 @@ export async function start(context) {
   const store = createStore(context.dataDir);
   await store.init();
   const polisher = createPolisher(context);
+  const promptWriter = createPromptWriter(context);
   const assetsDir = join(context.dataDir, 'assets');
 
   const clientEntry = await readFile(join(context.pluginRoot, 'miniapp/client/index.html'), 'utf8');
@@ -232,19 +235,7 @@ export async function start(context) {
       draft.derived = deriveContent(draft);
       return draft;
     }
-    const next = {
-      ...draft,
-      id: randomUUID(),
-      version: draft.version + 1,
-      title: patch.title ?? draft.title,
-      body: patch.body,
-      status: 'draft',
-      publish: null,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-      versionSource: source,
-      assetsInheritedFrom: draft.version,
-    };
+    const next = nextVersion(draft, patch, source, randomUUID(), new Date().toISOString());
     next.derived = deriveContent(next);
     store.state.drafts.push(next);
     return next;
@@ -491,6 +482,45 @@ export async function start(context) {
         return;
       }
 
+      if (method === 'POST' && path.endsWith('/prompt')) {
+        const id = path.slice('/api/drafts/'.length, path.length - '/prompt'.length);
+        const draft = store.draft(id);
+        if (!draft) {
+          sendJson(response, 404, { error: 'draft_not_found' });
+          return;
+        }
+        const body = await readJson(request);
+        const style = findStyle(draft.styleId, store.styles());
+        const plan = buildPlan(draft, style);
+        const outcome = preparePromptOverride(plan, String(body.slot ?? ''), body.prompt);
+        if (!outcome.ok) {
+          sendJson(response, 400, { error: outcome.code, message: outcome.message });
+          return;
+        }
+        // A prompt edit belongs to this version of the draft; it never creates
+        // a new version and never touches the body. The map is copied before
+        // it is written, so a version that still shares it with an older one
+        // cannot change that older version.
+        await store.mutate(() => {
+          const overrides = cloneRecords(draft.promptOverrides);
+          if (outcome.record) overrides[outcome.slot.id] = outcome.record;
+          else delete overrides[outcome.slot.id];
+          draft.promptOverrides = overrides;
+          draft.updatedAt = new Date().toISOString();
+        });
+        const refreshed = buildPlan(draft, style);
+        const slot =
+          [refreshed.cover, ...(refreshed.illustrations || [])].find((item) => item && item.id === outcome.slot.id) || null;
+        sendJson(response, 200, {
+          slot: outcome.slot.id,
+          promptSource: slot?.promptSource || 'auto',
+          prompt: slot?.prompt || '',
+          draft: decorate(draft),
+          snapshot: snapshot(),
+        });
+        return;
+      }
+
       if (method === 'POST' && path.endsWith('/render')) {
         const id = path.slice('/api/drafts/'.length, path.length - '/render'.length);
         const draft = store.draft(id);
@@ -502,6 +532,8 @@ export async function start(context) {
         const target = String(body.target ?? 'all');
         const slot = String(body.slot ?? '');
         const style = findStyle(draft.styleId, store.styles());
+        // The plan carries the prompt that will be sent, hand-written one
+        // included, so what the page shows is what the renderer receives.
         const plan = buildPlan(draft, style);
         try {
           const result = await renderImages(context, draft, plan, assetsDir, { target, slot });
@@ -512,6 +544,20 @@ export async function start(context) {
               if (slotId === 'cover') draft.assets.cover = asset;
               else draft.assets.illustrations[slotId] = asset;
             }
+            // Why a slot failed stays on the draft, so the prompt can be
+            // fixed after a reload and not only in the toast that just left.
+            // The map is copied before it is written, so a version that still
+            // shares it with an older one cannot change that older version.
+            const failuresBySlot = cloneRecords(draft.renderFailures);
+            for (const slotId of Object.keys(result.assets)) delete failuresBySlot[slotId];
+            for (const failure of result.failures) {
+              failuresBySlot[failure.slotId] = {
+                reason: failure.reason,
+                code: failure.code,
+                at: new Date().toISOString(),
+              };
+            }
+            draft.renderFailures = failuresBySlot;
             draft.updatedAt = new Date().toISOString();
           });
           sendJson(response, 200, {
@@ -759,6 +805,73 @@ export async function start(context) {
           state.styles = state.styles.filter((/** @type {any} */ item) => item.id !== id);
         });
         sendJson(response, 200, { snapshot: snapshot() });
+        return;
+      }
+
+      // The prompt-rewrite routes come before the polish ones on purpose: the
+      // polish routes match on a bare suffix and would otherwise claim these
+      // paths and look the call up under the wrong id.
+      if (method === 'POST' && path.endsWith('/prompt-suggest')) {
+        const id = path.slice('/api/drafts/'.length, path.length - '/prompt-suggest'.length);
+        const draft = store.draft(id);
+        if (!draft) {
+          sendJson(response, 404, { error: 'draft_not_found' });
+          return;
+        }
+        const body = await readJson(request);
+        const style = findStyle(draft.styleId, store.styles());
+        const plan = buildPlan(draft, style);
+        const slot = [plan.cover, ...(plan.illustrations || [])].find(
+          (item) => item && item.id === String(body.slot ?? ''),
+        );
+        if (!slot) {
+          sendJson(response, 400, { error: 'slot_not_found', message: '这个图位在当前方案里不存在，请刷新页面后重试。' });
+          return;
+        }
+        const failure = (draft.renderFailures || {})[slot.id];
+        // The turn only proposes a text; nothing is written and nothing is
+        // rendered here.
+        const call = promptWriter.start({
+          draft,
+          slot,
+          currentPrompt: slot.prompt,
+          failureReason: String(failure?.reason ?? ''),
+        });
+        sendJson(response, 202, { callId: call.callId, slot: slot.id });
+        return;
+      }
+
+      if (method === 'GET' && path.startsWith('/api/prompt-suggest/')) {
+        const callId = path.slice('/api/prompt-suggest/'.length);
+        const record = promptWriter.read(callId);
+        if (!record) {
+          sendJson(response, 404, { error: 'call_not_found' });
+          return;
+        }
+        sendJson(response, 200, { call: record });
+        return;
+      }
+
+      if (method === 'POST' && path.startsWith('/api/prompt-suggest/') && path.endsWith('/permission')) {
+        const callId = path.slice('/api/prompt-suggest/'.length, path.length - '/permission'.length);
+        const body = await readJson(request);
+        const outcome = await promptWriter.replyPermission(callId, body.decision === 'deny' ? 'deny' : 'allowOnce');
+        sendJson(response, outcome.ok ? 200 : 409, outcome);
+        return;
+      }
+
+      if (method === 'POST' && path.startsWith('/api/prompt-suggest/') && path.endsWith('/answer')) {
+        const callId = path.slice('/api/prompt-suggest/'.length, path.length - '/answer'.length);
+        const body = await readJson(request);
+        const answers = Array.isArray(body.answers) ? body.answers : [];
+        const outcome = await promptWriter.answerQuestion(callId, answers);
+        sendJson(response, outcome.ok ? 200 : 409, outcome);
+        return;
+      }
+
+      if (method === 'POST' && path.startsWith('/api/prompt-suggest/') && path.endsWith('/cancel')) {
+        const callId = path.slice('/api/prompt-suggest/'.length, path.length - '/cancel'.length);
+        sendJson(response, 200, promptWriter.cancel(callId));
         return;
       }
 

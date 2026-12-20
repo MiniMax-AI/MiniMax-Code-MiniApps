@@ -28,10 +28,11 @@ const entry = `
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
+import remarkDelivery from './tools/remark-delivery.mjs';
 
 export const MARKDOWN_VERSIONS = ${JSON.stringify(versions)};
 
-const parser = unified().use(remarkParse).use(remarkGfm);
+const parser = unified().use(remarkParse).use(remarkGfm).use(remarkDelivery);
 
 /** Parse one markdown document into an mdast tree. Raw HTML stays an inert node; nothing is rendered here. */
 export function parseMarkdown(text) {

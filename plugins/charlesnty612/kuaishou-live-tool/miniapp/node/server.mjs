@@ -671,6 +671,39 @@ export async function start(context) {
         const r = await services.follow.stopFieldControl({ accountId: readAccountId(body), reason: String(body.reason || '用户停止') });
         return isOk(r) ? sendJson(res, 200, { ok: true, data: r.value }) : sendFail(res, r);
       }
+      // ---------- AI 自动回复（Host 内置 MiniMax Code 订阅模型） ----------
+      if (req.method === 'GET' && p === '/api/ai') {
+        return sendJson(res, 200, { ok: true, data: services.ai.aiSnapshot() });
+      }
+      if (req.method === 'POST' && p === '/api/ai/config') {
+        const body = await readBody(req);
+        const r = await services.ai.aiSetConfig(body.config && typeof body.config === 'object' ? body.config : body);
+        return isOk(r) ? sendJson(res, 200, { ok: true, data: r.value }) : sendFail(res, r);
+      }
+      if (req.method === 'POST' && p === '/api/ai/start') {
+        const body = await readBody(req);
+        const r = await services.ai.aiStart({ accountId: readAccountId(body) });
+        return isOk(r) ? sendJson(res, 200, { ok: true, data: r.value }) : sendFail(res, r);
+      }
+      if (req.method === 'POST' && p === '/api/ai/stop') {
+        const body = await readBody(req);
+        const r = await services.ai.aiStop({ reason: String(body.reason || '用户停止') });
+        return isOk(r) ? sendJson(res, 200, { ok: true, data: r.value }) : sendFail(res, r);
+      }
+      if (req.method === 'POST' && p === '/api/ai/confirm') {
+        const body = await readBody(req);
+        const r = await services.ai.aiConfirm(String(body.id || ''));
+        return isOk(r) ? sendJson(res, 200, { ok: true, data: r.value }) : sendFail(res, r);
+      }
+      if (req.method === 'POST' && p === '/api/ai/reject') {
+        const body = await readBody(req);
+        const r = await services.ai.aiReject(String(body.id || ''));
+        return isOk(r) ? sendJson(res, 200, { ok: true, data: r.value }) : sendFail(res, r);
+      }
+      if (req.method === 'GET' && p === '/api/ai/models') {
+        const r = await services.ai.aiModels();
+        return isOk(r) ? sendJson(res, 200, { ok: true, data: r.value }) : sendFail(res, r);
+      }
       if (req.method === 'GET' && p === '/api/health') {
         return sendJson(res, 200, { ok: true, data: { service: 'kuaishou-live-tool', at: Date.now() } });
       }
@@ -711,6 +744,7 @@ export async function start(context) {
     explainBackoffMaxMs: context.explainBackoffMaxMs,
     explainTooFastLimit: context.explainTooFastLimit,
     rotationTimers: context.rotationTimers,
+    agent: context.agent || null,
   });
   const services = domain.services;
   await services.accounts.init();

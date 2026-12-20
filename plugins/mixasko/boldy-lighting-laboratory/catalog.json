@@ -1,0 +1,12 @@
+{
+  "en": {
+    "title": "Boldy Lighting Laboratory",
+    "description": "A Three.js physical-lighting reference on a 3D mannequin: 13 illustrative lighting presets with key-light, ambient/fill, exposure, camera, head and facial-morph controls, and saved lighting recipes. Bring your own mannequin GLB.",
+    "credit": "[Mixasko](https://github.com/Mixasko)"
+  },
+  "zh-CN": {
+    "title": "Boldy 光照实验室",
+    "description": "基于 3D 人台的 Three.js 物理光照参考：13 个示意性光照预设，可调主光、环境光/补光、曝光、相机、头部与面部表情变形，并保存光照配方。人台 GLB 需自行提供。",
+    "credit": "[Mixasko](https://github.com/Mixasko)"
+  }
+}

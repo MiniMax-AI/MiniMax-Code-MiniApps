@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <title>需求管理面板</title>
+    <link rel="stylesheet" href="./app.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#list-title">跳到条目列表</a>
+
+    <main class="layout">
+      <header class="page-header">
+        <div class="page-header-text">
+          <h1 class="page-title">需求管理面板</h1>
+          <p class="page-subtitle">记下来、停放住，一次只推进一件事</p>
+        </div>
+        <div class="page-header-actions">
+          <button class="btn" type="button" id="btn-export-json">导出 JSON</button>
+          <button class="btn" type="button" id="btn-export-md">导出 Markdown</button>
+        </div>
+      </header>
+
+      <section class="focus" aria-labelledby="focus-title">
+        <h2 class="section-title" id="focus-title">
+          <svg class="section-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+            <path d="M9 1.5 3.5 9H8l-1 5.5L12.5 7H8l1-5.5Z" fill="currentColor" />
+          </svg>
+          现在只推进这一件
+        </h2>
+        <div class="focus-body" id="focus-body">
+          <p class="placeholder">正在载入…</p>
+        </div>
+      </section>
+
+      <section class="capture" aria-labelledby="capture-title">
+        <h2 class="section-title" id="capture-title">
+          <svg class="section-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+            <path d="M8 3.5v9M3.5 8h9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none" />
+          </svg>
+          快速记一条
+        </h2>
+        <form class="capture-form" id="capture-form" novalidate>
+          <div class="field">
+            <label class="field-label" for="capture-title-input">标题</label>
+            <input
+              class="input"
+              id="capture-title-input"
+              name="title"
+              type="text"
+              maxlength="120"
+              placeholder="一句话说清是什么"
+              autocomplete="off"
+              required
+            />
+          </div>
+
+          <div class="field">
+            <label class="field-label" for="capture-note">
+              说明<span class="field-optional">（选填）</span>
+            </label>
+            <input
+              class="input"
+              id="capture-note"
+              name="note"
+              type="text"
+              maxlength="500"
+              placeholder="补一句上下文"
+              autocomplete="off"
+            />
+          </div>
+
+          <fieldset class="field field-group">
+            <legend class="field-label">类型</legend>
+            <div class="chip-set" id="capture-type-set"></div>
+          </fieldset>
+
+          <fieldset class="field field-group">
+            <legend class="field-label">优先级</legend>
+            <div class="chip-set" id="capture-priority-set"></div>
+          </fieldset>
+
+          <div class="field">
+            <label class="field-label" for="capture-archive">归档去向</label>
+            <select class="input select" id="capture-archive" name="archive"></select>
+          </div>
+
+          <p class="form-error" id="capture-error" role="alert" hidden></p>
+
+          <button class="btn btn-primary btn-block" type="submit" id="capture-submit">保存并停放</button>
+        </form>
+      </section>
+
+      <section class="stats" aria-labelledby="stats-title">
+        <h2 class="section-title" id="stats-title">统计</h2>
+        <div class="stat-grid" id="stat-grid"></div>
+      </section>
+
+      <section class="list-section" aria-labelledby="list-title">
+        <h2 class="section-title" id="list-title">条目列表</h2>
+
+        <div class="toolbar" role="group" aria-label="筛选与排序">
+          <fieldset class="field field-group">
+            <legend class="field-label">状态</legend>
+            <div class="chip-set" id="filter-status-set"></div>
+          </fieldset>
+          <div class="toolbar-row">
+            <div class="field">
+              <label class="field-label" for="filter-type">类型</label>
+              <select class="input select" id="filter-type"></select>
+            </div>
+            <div class="field">
+              <label class="field-label" for="filter-sort">排序</label>
+              <select class="input select" id="filter-sort"></select>
+            </div>
+          </div>
+        </div>
+
+        <ul class="item-list" id="item-list"></ul>
+        <p class="placeholder" id="list-empty" hidden>这里还没有条目，先在上面记一条。</p>
+      </section>
+    </main>
+
+    <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

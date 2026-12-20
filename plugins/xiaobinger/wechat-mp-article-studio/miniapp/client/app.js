@@ -20,6 +20,8 @@ const state = {
   busy: false,
   exportPreview: null,
   polish: null,
+  promptSuggest: null,
+  renderError: null,
   form: {
     topic: '',
     title: '',
@@ -162,6 +164,11 @@ function groupByArticle(drafts) {
  * ------------------------------------------------------------------ */
 
 function render() {
+  // A re-render replaces the whole page, so an edit typed into a prompt editor
+  // — or an Agent suggestion that is sitting there unsaved — would be lost.
+  // Only editors whose text differs from what was rendered are put back; an
+  // untouched editor keeps whatever the server now says.
+  const dirty = dirtyPromptEditors();
   const drafts = state.snapshot.drafts || [];
   navDraftCount.textContent = String(drafts.length);
   for (const button of document.querySelectorAll('.nav-item')) {
@@ -178,6 +185,8 @@ function render() {
     const frame = document.getElementById('export-frame');
     if (frame && state.exportPreview) frame.srcdoc = state.exportPreview;
   }
+  renderedPrompts = { draftId: String(state.selectedId || ''), prompts: collectRenderedPrompts() };
+  restorePromptEditors(dirty);
 }
 
 /**
@@ -526,7 +535,42 @@ function renderDetail() {
   const assetImage = (asset) =>
     asset ? `<img src="/api/assets/${esc(asset.assetId)}" alt="${esc(asset.role || '配图')}" />` : '';
 
-  const slotCard = (slot, asset) => `
+  const slotCard = (slot, asset) => {
+    const manual = slot.promptSource === 'manual';
+    const failure = (draft.renderFailures || {})[slot.id];
+    const suggest =
+      state.promptSuggest && state.promptSuggest.draftId === draft.id && state.promptSuggest.slotId === slot.id
+        ? state.promptSuggest
+        : null;
+    const suggestBlock = !suggest
+      ? ''
+      : suggest.status === 'running'
+        ? '<p class="section-desc" style="margin:0;">Agent 正在改写这个图位的提示词…</p>'
+        : suggest.status === 'waiting_answer'
+          ? `<div class="stack">
+              <p class="section-desc" style="margin:0;">Agent 在等你的回答：</p>
+              ${(suggest.question?.steps || [])
+                .map(
+                  (step) => `<div class="field" style="margin:0;">
+                    <span class="field__label">${esc(step.question)}</span>
+                    <div class="row">
+                      ${(step.options || [])
+                        .map(
+                          (option) =>
+                            `<button class="btn" data-action="suggest-answer" data-step="${esc(step.id)}" data-option="${esc(option.id)}" type="button">${esc(option.label)}</button>`,
+                        )
+                        .join('')}
+                    </div>
+                  </div>`,
+                )
+                .join('')}
+            </div>`
+          : suggest.status === 'done'
+            ? '<div class="notice notice--ok" style="margin:0;">Agent 的改写已经填进上面的提示词框，还没有保存；检查后点「保存提示词」，或直接渲染（渲染前会自动保存）。</div>'
+            : suggest.status === 'cancelled'
+              ? '<div class="notice" style="margin:0;">已取消这次改写，提示词没有变化。</div>'
+              : `<div class="notice notice--danger" style="margin:0;">改写失败${suggest.failureCode ? `（${esc(suggest.failureCode)}）` : ''}：${esc(suggest.message || 'Agent 没有给出可用结果')}。原提示词保持不变。</div>`;
+    return `
     <article class="plan-slot">
       <div class="plan-slot__media">
         ${
@@ -542,15 +586,59 @@ function renderDetail() {
         </div>
         <p class="section-desc" style="margin:0;">${esc(slot.anchor)}</p>
         <ul class="check-list">${(slot.checklist || []).map((item) => `<li>${esc(item)}</li>`).join('')}</ul>
-        <button class="btn btn--link" data-action="render" data-slot="${esc(slot.id)}" data-id="${esc(draft.id)}" type="button"${
-          state.busy ? ' disabled' : ''
-        }>${asset ? '按当前要求重渲这一张' : '按当前要求生成这一张'}</button>
-        <details>
-          <summary class="section-desc" style="cursor:pointer;">生成提示词</summary>
-          <pre class="prompt-box">${esc(slot.prompt)}</pre>
-        </details>
+        ${
+          failure
+            ? `<div class="notice notice--warn" style="margin:0;">上一次渲染失败：${esc(failure.reason)}</div>`
+            : ''
+        }
+        ${
+          slot.overrideStale
+            ? '<div class="notice notice--warn" style="margin:0;">之前手改的提示词对应的小节已经变了，这一格现在用自动提示词。</div>'
+            : ''
+        }
+        <div class="field" style="margin:0;">
+          <label class="field__label" for="prompt-${esc(slot.id)}">生成提示词${manual ? '（已手动修改）' : ''}</label>
+          <textarea id="prompt-${esc(slot.id)}" class="prompt-box prompt-editor" rows="6" spellcheck="false">${esc(slot.prompt)}</textarea>
+          <p class="field__hint" style="margin:0;">可以直接改这一段；比例仍按本图位（${esc(slot.ratio)}）生效。留空后保存即恢复自动提示词。</p>
+        </div>
+        <div class="row">
+          <button class="btn btn--link" data-action="save-prompt" data-slot="${esc(slot.id)}" data-id="${esc(draft.id)}" type="button"${
+            state.busy ? ' disabled' : ''
+          }>保存提示词</button>
+          ${
+            manual
+              ? `<button class="btn btn--link" data-action="reset-prompt" data-slot="${esc(slot.id)}" data-id="${esc(draft.id)}" type="button"${
+                  state.busy ? ' disabled' : ''
+                }>恢复自动</button>`
+              : ''
+          }
+          <button class="btn btn--link" data-action="render" data-slot="${esc(slot.id)}" data-id="${esc(draft.id)}" type="button"${
+            state.busy ? ' disabled' : ''
+          }>${asset ? '按当前要求重渲这一张' : '按当前要求生成这一张'}</button>
+        </div>
+        <div class="row">
+          <button class="btn btn--link" data-action="suggest-prompt" data-slot="${esc(slot.id)}" data-id="${esc(draft.id)}" type="button"${
+            state.busy || (suggest && suggest.status === 'running') ? ' disabled' : ''
+          }>让 Agent 重写提示词</button>
+          ${
+            suggest && suggest.status === 'running'
+              ? '<button class="btn btn--link" data-action="cancel-suggest" type="button">取消</button>'
+              : ''
+          }
+        </div>
+        ${
+          suggest && suggest.permission
+            ? `<div class="row">
+                <span>Agent 请求调用 ${esc(suggest.permission.toolName)}</span>
+                <button class="btn" data-action="suggest-permission" data-decision="allowOnce" type="button">允许一次</button>
+                <button class="btn btn--link" data-action="suggest-permission" data-decision="deny" type="button">拒绝</button>
+              </div>`
+            : ''
+        }
+        ${suggestBlock}
       </div>
     </article>`;
+  };
 
   const coverAsset = draft.assets?.cover;
   const illustrationAssets = draft.assets?.illustrations || {};
@@ -689,12 +777,8 @@ function renderDetail() {
       </div>
       ${state.tools.error ? `<div class="notice notice--warn" style="margin-top:12px;">${esc(state.tools.error)}</div>` : ''}
       ${
-        state.renderFailures && state.renderFailures.draftId === draft.id && state.renderFailures.failures.length
-          ? `<div class="notice notice--warn" style="margin-top:12px;">
-              ${state.renderFailures.failures
-                .map((failure) => `${esc(failure.role || failure.slotId)}：${esc(failure.reason)}`)
-                .join('<br />')}
-            </div>`
+        state.renderError && state.renderError.draftId === draft.id
+          ? `<div class="notice notice--warn" style="margin-top:12px;">${esc(state.renderError.message)}</div>`
           : ''
       }
     </section>
@@ -855,6 +939,50 @@ function reportError(message, error) {
 }
 
 /**
+ * The prompt currently typed into one slot's editor, or `null` when there is
+ * no editor on the page for it.
+ *
+ * An empty string means the user cleared the box, which is a different thing
+ * from having no editor at all: a cleared hand-written prompt has to be sent
+ * as `''` so the slot goes back to the automatic prompt before a render.
+ *
+ * @param {string} slotId
+ * @returns {string | null}
+ */
+function typedPrompt(slotId) {
+  const field = document.getElementById(`prompt-${slotId}`);
+  return field && typeof field.value === 'string' ? field.value : null;
+}
+
+/**
+ * Save every prompt the user changed but has not saved yet.
+ *
+ * Called before a render, because rendering replaces the page: an edit that
+ * was typed but never saved must not be silently replaced by the old prompt.
+ * Clearing the box of a hand-written prompt counts as an edit — it is sent as
+ * an empty prompt, which puts the automatic one back before the render.
+ *
+ * @param {any} draft
+ * @returns {Promise<number>} how many prompts were saved
+ */
+async function syncPromptEdits(draft) {
+  const plan = draft?.plan || {};
+  const slots = [plan.cover, ...(plan.illustrations || [])].filter(Boolean);
+  let saved = 0;
+  for (const slot of slots) {
+    const typed = typedPrompt(slot.id);
+    if (typed === null) continue;
+    const value = typed.trim();
+    if (value === String(slot.prompt || '').trim()) continue;
+    // Nothing to clear on an automatic prompt, and no prompt to render with.
+    if (!value && slot.promptSource !== 'manual') continue;
+    await send(`/api/drafts/${encodeURIComponent(draft.id)}/prompt`, 'POST', { slot: slot.id, prompt: value });
+    saved += 1;
+  }
+  return saved;
+}
+
+/**
  * The publish interface this draft would use, named for the confirmation.
  *
  * @param {string} draftId
@@ -921,6 +1049,119 @@ function startPolishPolling(callId, draftId) {
 }
 
 /* ------------------------------------------------------------------ *
+ * Prompt-rewrite polling
+ * ------------------------------------------------------------------ */
+
+let suggestTimer = null;
+
+/**
+ * What the page last rendered for each slot of the open draft.
+ *
+ * Dirtiness is judged against this, not against the snapshot the next render
+ * is about to show: a prompt the server has just changed must not make an
+ * untouched editor look edited and get overwritten with its old text.
+ *
+ * @type {{ draftId: string, prompts: Map<string, string> }}
+ */
+let renderedPrompts = { draftId: '', prompts: new Map() };
+
+/**
+ * @returns {Map<string, string>}
+ */
+function collectRenderedPrompts() {
+  /** @type {Map<string, string>} */
+  const prompts = new Map();
+  const draft = (state.snapshot.drafts || []).find((item) => item.id === state.selectedId);
+  const slots = draft ? [draft.plan?.cover, ...(draft.plan?.illustrations || [])].filter(Boolean) : [];
+  for (const slot of slots) prompts.set(String(slot.id), String(slot.prompt ?? ''));
+  return prompts;
+}
+
+/**
+ * The prompt editors whose text is no longer what the page rendered for that
+ * slot — an edit the user typed, or an Agent suggestion that is sitting there
+ * unsaved.
+ *
+ * Only those are put back after a re-render. An untouched editor is left to
+ * show whatever the server now says, so a prompt saved or reset elsewhere is
+ * never masked by a stale copy.
+ *
+ * @returns {Map<string, string>}
+ */
+function dirtyPromptEditors() {
+  /** @type {Map<string, string>} */
+  const dirty = new Map();
+  if (renderedPrompts.draftId !== String(state.selectedId || '')) return dirty;
+  for (const field of document.querySelectorAll('textarea.prompt-editor')) {
+    const slotId = String(field.id || '').replace(/^prompt-/, '');
+    if (!slotId || typeof field.value !== 'string') continue;
+    if (!renderedPrompts.prompts.has(slotId)) continue;
+    if (field.value !== renderedPrompts.prompts.get(slotId)) dirty.set(slotId, field.value);
+  }
+  return dirty;
+}
+
+/**
+ * @param {Map<string, string>} typed
+ */
+function restorePromptEditors(typed) {
+  for (const [slotId, value] of typed) {
+    const field = document.getElementById(`prompt-${slotId}`);
+    if (field && typeof field.value === 'string') field.value = value;
+  }
+}
+
+/**
+ * @param {string} callId
+ * @param {string} draftId
+ * @param {string} slotId
+ */
+function startSuggestPolling(callId, draftId, slotId) {
+  clearInterval(suggestTimer);
+  let lastSignature = '';
+  suggestTimer = setInterval(async () => {
+    try {
+      const data = await api(`/api/prompt-suggest/${encodeURIComponent(callId)}`);
+      const call = data.call;
+      const signature = [call.status, call.permission?.requestId || '', call.question?.id || '', call.message || ''].join('|');
+      if (signature !== lastSignature) {
+        lastSignature = signature;
+        state.promptSuggest = {
+          draftId,
+          slotId,
+          callId,
+          status: call.status,
+          message: call.message || call.failureMessage || '',
+          failureCode: call.failureCode || '',
+          permission: call.permission,
+          question: call.question,
+          suggestion: call.suggestion || '',
+        };
+        // render() keeps every editor the user has changed.
+        render();
+      }
+      if (['done', 'failed', 'cancelled'].includes(call.status)) {
+        clearInterval(suggestTimer);
+        suggestTimer = null;
+        if (call.status === 'done' && call.suggestion) {
+          // The suggestion is put into the editor and left unsaved: the user
+          // reads it before it becomes the prompt that gets rendered.
+          const field = document.getElementById(`prompt-${slotId}`);
+          if (field && typeof field.value === 'string') field.value = call.suggestion;
+          toast('Agent 已给出改写，检查后点「保存提示词」或直接渲染', 'ok');
+        } else if (call.status === 'failed') {
+          toast(`改写失败：${call.failureMessage || call.message || 'Agent 没有给出可用结果'}`, 'error');
+        }
+      }
+    } catch (error) {
+      clearInterval(suggestTimer);
+      suggestTimer = null;
+      reportError('读取提示词改写状态失败', error);
+    }
+  }, 1200);
+}
+
+/* ------------------------------------------------------------------ *
  * Events
  * ------------------------------------------------------------------ */
 
@@ -952,6 +1193,10 @@ document.addEventListener('click', async (event) => {
       state.view = 'detail';
       state.exportPreview = null;
       state.polish = null;
+      state.promptSuggest = null;
+      state.renderError = null;
+      clearInterval(suggestTimer);
+      suggestTimer = null;
       render();
       return;
     }
@@ -1025,7 +1270,123 @@ document.addEventListener('click', async (event) => {
       return;
     }
 
+    if (action === 'save-prompt' || action === 'reset-prompt') {
+      const slotId = actionEl.dataset.slot || '';
+      const typed = typedPrompt(slotId);
+      if (action === 'save-prompt' && typed === null) {
+        toast('这个图位的提示词框不在页面上，请刷新后重试', 'error');
+        return;
+      }
+      const prompt = action === 'reset-prompt' ? '' : String(typed);
+      try {
+        const result = await send(`/api/drafts/${encodeURIComponent(id)}/prompt`, 'POST', { slot: slotId, prompt });
+        await refresh();
+        if (action === 'reset-prompt') {
+          // A re-render keeps an editor the user changed, and this one was
+          // changed; the reset is the point, so it shows what the server has.
+          const draft = (state.snapshot.drafts || []).find((item) => item.id === id);
+          const slot = draft
+            ? [draft.plan?.cover, ...(draft.plan?.illustrations || [])].find((item) => item && item.id === slotId)
+            : null;
+          const field = document.getElementById(`prompt-${slotId}`);
+          if (slot && field && typeof field.value === 'string') field.value = String(slot.prompt ?? '');
+        }
+        toast(
+          result.promptSource === 'manual' ? '提示词已保存，渲染会用这一版' : '已恢复为自动提示词',
+          'ok',
+        );
+      } catch (error) {
+        reportError('提示词没有保存', error);
+      }
+      return;
+    }
+
+    if (action === 'suggest-prompt') {
+      const slotId = actionEl.dataset.slot || '';
+      try {
+        const result = await api(`/api/drafts/${encodeURIComponent(id)}/prompt-suggest`, {
+          method: 'POST',
+          body: JSON.stringify({ slot: slotId }),
+        });
+        state.promptSuggest = {
+          draftId: id,
+          slotId,
+          callId: result.callId,
+          status: 'running',
+          message: '',
+          failureCode: '',
+          permission: null,
+          question: null,
+          suggestion: '',
+        };
+        render();
+        startSuggestPolling(result.callId, id, slotId);
+      } catch (error) {
+        reportError('没能开始改写提示词', error);
+      }
+      return;
+    }
+
+    if (action === 'cancel-suggest') {
+      const callId = state.promptSuggest?.callId;
+      if (!callId) return;
+      await api(`/api/prompt-suggest/${encodeURIComponent(callId)}/cancel`, { method: 'POST', body: '{}' });
+      clearInterval(suggestTimer);
+      suggestTimer = null;
+      state.promptSuggest = null;
+      render();
+      toast('已请求取消');
+      return;
+    }
+
+    if (action === 'suggest-permission') {
+      const callId = state.promptSuggest?.callId;
+      if (!callId) return;
+      const result = await api(`/api/prompt-suggest/${encodeURIComponent(callId)}/permission`, {
+        method: 'POST',
+        body: JSON.stringify({ decision: actionEl.dataset.decision }),
+      });
+      if (state.promptSuggest) state.promptSuggest.permission = null;
+      render();
+      toast(result.message, result.ok ? 'ok' : 'error');
+      return;
+    }
+
+    if (action === 'suggest-answer') {
+      const callId = state.promptSuggest?.callId;
+      if (!callId) return;
+      const stepId = actionEl.dataset.step;
+      const optionId = actionEl.dataset.option;
+      const question = state.promptSuggest.question;
+      const answers = (question?.steps || []).map((step) => ({
+        stepId: step.id,
+        selectedOptionIds: step.id === stepId ? [optionId] : [],
+        selectedOther: false,
+        skipped: step.id !== stepId,
+      }));
+      const result = await api(`/api/prompt-suggest/${encodeURIComponent(callId)}/answer`, {
+        method: 'POST',
+        body: JSON.stringify({ answers }),
+      });
+      if (state.promptSuggest) state.promptSuggest.question = null;
+      render();
+      toast(result.message, result.ok ? 'ok' : 'error');
+      return;
+    }
+
     if (action === 'render') {
+      // Read the editors before the page is re-rendered: a prompt typed but
+      // not saved has to reach the server, or the render would use the old one.
+      const draft = (state.snapshot.drafts || []).find((item) => item.id === id);
+      let savedPrompts = 0;
+      if (draft) {
+        try {
+          savedPrompts = await syncPromptEdits(draft);
+        } catch (error) {
+          reportError('提示词没有保存，未开始渲染', error);
+          return;
+        }
+      }
       state.busy = true;
       render();
       try {
@@ -1033,12 +1394,17 @@ document.addEventListener('click', async (event) => {
           target: actionEl.dataset.target || 'all',
           slot: actionEl.dataset.slot || '',
         });
+        state.renderError = null;
         await refresh();
         const failures = result.failures || [];
-        state.renderFailures = { draftId: id, failures };
-        await refresh();
+        const saved = savedPrompts ? `（已先保存 ${savedPrompts} 处提示词修改）` : '';
         const detail = failures.length ? `，${failures.length} 个失败：${failures[0].reason}` : '';
-        toast(`已渲染 ${result.rendered} 张图片${detail}`, failures.length ? 'error' : 'ok');
+        toast(`已渲染 ${result.rendered} 张图片${saved}${detail}`, failures.length ? 'error' : 'ok');
+      } catch (error) {
+        // A whole render that could not start has no slot to hang the reason
+        // on, so it is shown on the page instead of only in the toast.
+        state.renderError = { draftId: id, message: error?.message || '图片渲染失败' };
+        reportError('图片渲染失败', error);
       } finally {
         state.busy = false;
         render();

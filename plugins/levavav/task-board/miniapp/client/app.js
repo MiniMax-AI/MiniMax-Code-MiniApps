@@ -6,11 +6,24 @@
   const i18n = window.TaskBoardI18n;
   const t = (key, params) => i18n.t(key, params);
 
+  // The motion helpers live in their own file, so the tests can check them
+  // without a browser. The board still works if the file is missing.
+  const motion = window.TaskBoardMotion || {
+    clamp01: (value) => Math.min(1, Math.max(0, Number(value) || 0)),
+    easeSpring: (progress) => Math.min(1, Math.max(0, Number(progress) || 0)),
+    counterAt: (_from, to, progress) => (progress >= 1 ? to : to),
+    flipDelta: () => ({ dx: 0, dy: 0 }),
+    shouldFlip: () => false,
+    cascadeDelay: () => 0,
+    prefersReducedMotion: () => false,
+    supportsViewTransitions: () => false,
+  };
+
   const PRIORITY_ORDER = { high: 0, medium: 1, low: 2 };
   const VIEW_KEY = 'task-board:view';
   const THEME_KEY = 'task-board:theme';
   const DISPLAY_KEY = 'task-board:display';
-  const QUICK_VALUES = ['none', 'overdue', 'today', 'week'];
+  const QUICK_VALUES = ['now', 'none', 'overdue', 'today', 'week'];
   const STATUS_FILTERS = ['all', 'todo', 'in_progress', 'done'];
   const THEME_MODES = ['auto', 'light', 'dark'];
   const ACTIVITY_DAYS = 14;
@@ -26,6 +39,16 @@
     selected: new Set(),
     /** @type {string | null} */
     dragId: null,
+    /** Tasks the Agent is working on right now. @type {Set<string>} */
+    running: new Set(),
+    /** Tasks where the Agent waits for an answer. @type {Set<string>} */
+    awaiting: new Set(),
+    /** The answer the Agent is writing at the moment. @type {Map<string, string>} */
+    live: new Map(),
+    /** The worklogs the user opened. @type {Set<string>} */
+    openLogs: new Set(),
+    /** The folders of the board. @type {string[]} */
+    folders: [],
     view: {
       q: '',
       status: 'all',
@@ -34,6 +57,7 @@
       hideDone: false,
       quick: 'none',
       tag: '',
+      folder: '',
       archived: 'active',
       group: 'off',
     },
@@ -78,6 +102,10 @@
     quickFilter: document.getElementById('quick-filter'),
     tagBlock: document.getElementById('tag-block'),
     tagFilter: document.getElementById('tag-filter'),
+    folderBlock: document.getElementById('folder-block'),
+    folderFilter: document.getElementById('folder-filter'),
+    folderForm: document.getElementById('folder-form'),
+    folderName: document.getElementById('folder-name'),
     activityBars: document.getElementById('activity-bars'),
     activityStamp: document.getElementById('activity-stamp'),
     kpiTotal: document.getElementById('kpi-total'),
@@ -91,6 +119,8 @@
     donutTodo: document.getElementById('donut-todo'),
     donutActive: document.getElementById('donut-active'),
     donutDone: document.getElementById('donut-done'),
+    donut: document.querySelector('.donut'),
+    dotsActive: document.querySelectorAll('.dot--active'),
     legendTodo: document.getElementById('legend-todo'),
     legendActive: document.getElementById('legend-active'),
     legendDone: document.getElementById('legend-done'),
@@ -105,9 +135,12 @@
     taskDue: document.getElementById('task-due'),
     taskTags: document.getElementById('task-tags'),
     taskRepeat: document.getElementById('task-repeat'),
+    taskStartsNow: document.getElementById('task-starts-now'),
+    taskFolder: document.getElementById('task-folder'),
     repeatHint: document.getElementById('repeat-hint'),
     tagOptions: document.getElementById('tag-options'),
     taskSubmit: document.getElementById('task-submit'),
+    taskToChat: document.getElementById('task-to-chat'),
     taskTitleError: document.getElementById('task-title-error'),
     dueHint: document.getElementById('due-hint'),
     formError: document.getElementById('form-error'),
@@ -186,6 +219,7 @@
             hideDone: Boolean(parsed.hideDone),
             quick: QUICK_VALUES.includes(parsed.quick) ? parsed.quick : 'none',
             tag: typeof parsed.tag === 'string' ? parsed.tag : '',
+            folder: typeof parsed.folder === 'string' ? parsed.folder : '',
             archived: parsed.archived === 'archived' ? 'archived' : 'active',
             group: parsed.group === 'due' ? 'due' : 'off',
           };
@@ -262,7 +296,8 @@
 
   function cycleTheme() {
     const current = themeMode();
-    applyTheme(THEME_MODES[(THEME_MODES.indexOf(current) + 1) % THEME_MODES.length]);
+    const next = THEME_MODES[(THEME_MODES.indexOf(current) + 1) % THEME_MODES.length];
+    withViewTransition(() => applyTheme(next));
   }
 
   /* ---------------- Language ---------------- */
@@ -274,7 +309,9 @@
   }
 
   function toggleLocale() {
-    i18n.setLocale(i18n.nextLocale());
+    withViewTransition(() => {
+      i18n.setLocale(i18n.nextLocale());
+    });
   }
 
   /* ---------------- Detached window ---------------- */
@@ -349,6 +386,7 @@
     try {
       const payload = await request('/tasks');
       state.tasks = Array.isArray(payload.tasks) ? payload.tasks : [];
+      if (Array.isArray(payload.folders)) state.folders = payload.folders.map((item) => String(item));
       state.error = '';
       el.activityStamp.textContent = i18n.formatTime(new Date());
       if (!recoveryNoticeShown && payload.notice) {
@@ -377,6 +415,8 @@
       const stamp = previous.get(task.id);
       return stamp !== undefined && stamp !== task.updatedAt;
     });
+    // A task the Agent has just created is new to the board.
+    const added = tasks.filter((task) => !previous.has(task.id));
 
     // A task the Agent removed must not stay in the selection.
     for (const id of [...state.selected]) {
@@ -386,13 +426,23 @@
     state.tasks = tasks;
     state.error = '';
 
-    if (changed.length) {
+    const highlight = added[0] || changed[0];
+    if (highlight) {
       // The changed card gets the short entrance animation, so the eye catches it.
-      freshTaskId = changed[0].id;
+      freshTaskId = highlight.id;
       window.setTimeout(() => {
-        if (freshTaskId === changed[0].id) freshTaskId = '';
+        if (freshTaskId === highlight.id) freshTaskId = '';
       }, 700);
     }
+
+    // The Agent works on the same board, so the page says what happened.
+    const notice = added[0]
+      ? t('toast.agentAdded', { title: added[0].title })
+      : changed[0]
+        ? t('toast.agentUpdated', { title: changed[0].title })
+        : '';
+    if (notice) toast(notice);
+
     render();
   }
 
@@ -409,7 +459,62 @@
       try {
         const payload = JSON.parse(event.data);
         if (!payload || !Array.isArray(payload.tasks)) return;
+        if (Array.isArray(payload.folders)) state.folders = payload.folders.map((item) => String(item));
+        if (payload.sync) {
+          // The service sends the current state after a reconnect. Take it
+          // quietly: the user was away, so there is nothing to announce.
+          state.tasks = payload.tasks;
+          state.error = '';
+          render();
+          return;
+        }
         applyLiveTasks(payload.tasks);
+      } catch {
+        /* a broken event must not break the board */
+      }
+    });
+
+    // What the Agent does on a task reaches the board while it happens.
+    liveSource.addEventListener('agent', (event) => {
+      try {
+        const payload = JSON.parse(event.data);
+        if (!payload || typeof payload !== 'object') return;
+        if (Array.isArray(payload.running)) {
+          state.running = new Set(payload.running.filter((item) => typeof item === 'string'));
+          if (Array.isArray(payload.awaiting)) {
+            state.awaiting = new Set(payload.awaiting.filter((item) => typeof item === 'string'));
+          }
+          render();
+          return;
+        }
+        const taskId = typeof payload.taskId === 'string' ? payload.taskId : '';
+        if (!taskId) return;
+        if (payload.kind === 'state') {
+          if (payload.running) state.running.add(taskId);
+          else {
+            state.running.delete(taskId);
+            state.live.delete(taskId);
+            state.awaiting.delete(taskId);
+          }
+          render();
+          return;
+        }
+        if (payload.kind === 'text') {
+          state.live.set(taskId, `${state.live.get(taskId) || ''}${payload.text || ''}`);
+          paintLive(taskId);
+          return;
+        }
+        if (payload.kind === 'ask') {
+          // The Agent waits for an answer, so the card gets a light of its own.
+          state.awaiting.add(taskId);
+          render();
+          return;
+        }
+        if (payload.kind === 'ask-done') {
+          state.awaiting.delete(taskId);
+          render();
+          return;
+        }
       } catch {
         /* a broken event must not break the board */
       }
@@ -461,6 +566,7 @@
   }
 
   function matchesQuick(task, quick) {
+    if (quick === 'now') return Boolean(task.startsNow);
     if (quick === 'overdue') return isOverdue(task);
     if (quick === 'today') return Boolean(task.due) && task.due === today();
     if (quick === 'week') {
@@ -569,6 +675,7 @@
       if (state.view.status !== 'all' && task.status !== state.view.status) return false;
       if (state.view.priority !== 'all' && task.priority !== state.view.priority) return false;
       if (state.view.tag && !task.tags.some((tag) => tag.toLowerCase() === state.view.tag.toLowerCase())) return false;
+      if (state.view.folder && (task.folder || '') !== state.view.folder) return false;
       if (!matchesQuick(task, state.view.quick)) return false;
       if (query) {
         const steps = (task.subtasks || []).map((item) => item.title).join(' ');
@@ -581,8 +688,13 @@
     const sort = state.view.sort;
     const byTitle = (a, b) => a.title.localeCompare(b.title, i18n.getLocale() === 'ru' ? 'ru' : 'en');
     const pinnedFirst = (a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned));
+    // A task marked "start now" has a deadline later, but the work starts now:
+    // it goes to the top of the board under every sort.
+    const nowFirst = (a, b) => Number(Boolean(b.startsNow)) - Number(Boolean(a.startsNow));
 
     return [...list].sort((a, b) => {
+      const now = nowFirst(a, b);
+      if (now !== 0) return now;
       if (sort === 'manual') {
         const diff = (a.order ?? 0) - (b.order ?? 0);
         if (diff !== 0) return diff;
@@ -639,6 +751,275 @@
     return svg;
   }
 
+  /* ---------------- Motion ---------------- */
+
+  // While a view transition is on screen, the cards must not move on their own.
+  let skipFlip = false;
+
+  // The board moves, but only when the user is happy with movement.
+  function prefersReducedMotion() {
+    return motion.prefersReducedMotion();
+  }
+
+  function supportsViewTransitions() {
+    return motion.supportsViewTransitions();
+  }
+
+  /**
+   * Runs a change with a soft cross-fade where the browser knows how to do it.
+   * @param {() => void} update
+   */
+  function withViewTransition(update) {
+    if (!supportsViewTransitions() || prefersReducedMotion()) {
+      update();
+      return;
+    }
+    skipFlip = true;
+    try {
+      const transition = document.startViewTransition(() => {
+        update();
+      });
+      transition.finished
+        .catch(() => {})
+        .finally(() => {
+          skipFlip = false;
+        });
+    } catch {
+      skipFlip = false;
+      update();
+    }
+  }
+
+  /** @type {WeakMap<HTMLElement, number>} */
+  const counterFrames = new WeakMap();
+
+  /**
+   * Counts a number up or down instead of snapping it.
+   * @param {HTMLElement} node
+   * @param {number} value
+   * @param {(value: number) => string} [format]
+   */
+  function setCounter(node, value, format) {
+    const paint = format || ((number) => String(number));
+    const stored = node.dataset.count;
+    const from = stored === undefined ? value : Number(stored);
+    node.dataset.count = String(value);
+
+    const frame = counterFrames.get(node);
+    if (frame) {
+      window.cancelAnimationFrame(frame);
+      counterFrames.delete(node);
+    }
+
+    if (prefersReducedMotion() || !Number.isFinite(from) || from === value) {
+      node.textContent = paint(value);
+      return;
+    }
+
+    const duration = 420;
+    const start = performance.now();
+    const step = (now) => {
+      const progress = Math.min(1, (now - start) / duration);
+      node.textContent = paint(motion.counterAt(from, value, progress));
+      if (progress < 1) {
+        counterFrames.set(node, window.requestAnimationFrame(step));
+        return;
+      }
+      node.textContent = paint(value);
+      counterFrames.delete(node);
+    };
+    counterFrames.set(node, window.requestAnimationFrame(step));
+  }
+
+  /**
+   * Slides the cards that stayed to their new place with a soft spring.
+   * @param {{ node: HTMLElement, dx: number, dy: number }[]} items
+   */
+  function playSpring(items) {
+    if (!items.length) return;
+    const duration = 520;
+    const start = performance.now();
+    for (const item of items) {
+      item.node.style.transition = 'none';
+    }
+    const step = (now) => {
+      const progress = Math.min(1, (now - start) / duration);
+      const eased = motion.easeSpring(progress);
+      for (const item of items) {
+        const scale = 1 - eased;
+        item.node.style.transform = `translate(${item.dx * scale}px, ${item.dy * scale}px)`;
+      }
+      if (progress < 1) {
+        window.requestAnimationFrame(step);
+        return;
+      }
+      for (const item of items) {
+        item.node.style.transform = '';
+        item.node.style.transition = '';
+      }
+    };
+    window.requestAnimationFrame(step);
+  }
+
+  /**
+   * Takes a card out of the flow, so the cards below it can move up, and lets
+   * it shrink away instead of blinking out.
+   * @param {HTMLElement} node
+   */
+  function detachForExit(node) {
+    const parent = node.parentElement;
+    if (!parent) return;
+    const rect = node.getBoundingClientRect();
+    const parentRect = parent.getBoundingClientRect();
+    node.style.position = 'absolute';
+    node.style.left = `${rect.left - parentRect.left - parent.clientLeft}px`;
+    node.style.top = `${rect.top - parentRect.top - parent.clientTop}px`;
+    node.style.width = `${rect.width}px`;
+    node.style.margin = '0';
+    node.classList.add('task--leaving');
+    node.classList.add('task--leave');
+    const remove = () => {
+      node.remove();
+    };
+    node.addEventListener('animationend', remove, { once: true });
+    window.setTimeout(remove, 800);
+  }
+
+  /**
+   * Puts fresh content into a card that is already on the board, so the card
+   * keeps its place in the list.
+   * @param {HTMLElement} node
+   * @param {HTMLElement} fresh
+   */
+  function refreshRow(node, fresh) {
+    const wasFresh = node.classList.contains('task--fresh');
+    node.className = fresh.className;
+    node.dataset.id = fresh.dataset.id;
+    node.replaceChildren(...fresh.childNodes);
+    if (wasFresh && fresh.classList.contains('task--fresh')) {
+      // The Agent touched the same card again: the highlight has to start over.
+      node.classList.remove('task--fresh');
+      void node.offsetWidth;
+      node.classList.add('task--fresh');
+    }
+  }
+
+  /** @type {WeakMap<HTMLElement, number>} */
+  const freshTimers = new WeakMap();
+
+  /**
+   * The highlight of a card the Agent touched fades away on its own.
+   * @param {HTMLElement} node
+   */
+  function scheduleFreshFade(node) {
+    const previous = freshTimers.get(node);
+    if (previous) window.clearTimeout(previous);
+    const timer = window.setTimeout(() => {
+      node.classList.remove('task--fresh');
+      freshTimers.delete(node);
+    }, 900);
+    freshTimers.set(node, timer);
+  }
+
+  /**
+   * Keeps the list in place while the content changes: cards that stay slide
+   * to their new place, new cards fade in, removed cards shrink away.
+   * @param {{ key: string, node: HTMLElement }[]} items
+   */
+  function reconcileList(items) {
+    const list = el.list;
+    /** @type {Map<string, HTMLElement>} */
+    const current = new Map();
+    for (const child of list.children) {
+      const key = child.dataset.key;
+      // A card that is already on its way out keeps its place until it is gone.
+      if (!key || child.classList.contains('task--leaving')) continue;
+      current.set(key, child);
+    }
+
+    const wanted = new Set(items.map((item) => item.key));
+    const animated = !prefersReducedMotion();
+    // Where every card stands right now.
+    /** @type {Map<string, DOMRect>} */
+    const before = new Map();
+    if (animated) {
+      for (const [key, node] of current) {
+        if (!wanted.has(key)) continue;
+        before.set(key, node.getBoundingClientRect());
+      }
+    }
+
+    // Cards that leave the board step out of the flow, so the rest can move up.
+    for (const [key, node] of [...current]) {
+      if (wanted.has(key)) continue;
+      current.delete(key);
+      if (animated) detachForExit(node);
+      else node.remove();
+    }
+
+    // Put the cards in the new order.
+    /** @type {Map<string, HTMLElement>} */
+    const placed = new Map();
+    let next = null;
+    for (let index = items.length - 1; index >= 0; index -= 1) {
+      const item = items[index];
+      const existing = current.get(item.key);
+      let node = existing;
+      if (node) {
+        refreshRow(node, item.node);
+      } else {
+        node = item.node;
+        node.classList.add('task--enter');
+        const delay = animated ? motion.cascadeDelay(index, 24, 6) : 0;
+        if (delay) node.style.animationDelay = `${delay}ms`;
+        // The entrance is over after a moment, so the card can light up again.
+        window.setTimeout(() => node.classList.remove('task--enter'), 320 + delay);
+        if (animated) {
+          // A new card gets one soft shine, so the eye finds it on the board.
+          node.classList.add('task--shine');
+          window.setTimeout(() => node.classList.remove('task--shine'), 1000);
+        }
+      }
+      current.delete(item.key);
+      placed.set(item.key, node);
+      list.insertBefore(node, next);
+      next = node;
+    }
+
+    for (const node of placed.values()) {
+      if (node.classList.contains('task--fresh')) scheduleFreshFade(node);
+    }
+
+    if (!animated || skipFlip) return;
+
+    // Slide the cards that stayed to their new place.
+    /** @type {{ node: HTMLElement, dx: number, dy: number }[]} */
+    const moved = [];
+    for (const [key, node] of placed) {
+      const oldRect = before.get(key);
+      if (!oldRect) continue;
+      if (node.classList.contains('task--dragging')) continue;
+      const delta = motion.flipDelta(oldRect, node.getBoundingClientRect());
+      if (!motion.shouldFlip(delta.dx, delta.dy)) continue;
+      moved.push({ node, dx: delta.dx, dy: delta.dy });
+    }
+    playSpring(moved);
+  }
+
+  /**
+   * Plays a short accent on one card, for example after a task is done.
+   * @param {string} id
+   * @param {string} className
+   */
+  function pulseTask(id, className) {
+    const node = el.list.querySelector(`.task[data-id="${id.replace(/"/g, '\\"')}"]`);
+    if (!node) return;
+    node.classList.remove(className);
+    void node.offsetWidth;
+    node.classList.add(className);
+    window.setTimeout(() => node.classList.remove(className), 700);
+  }
+
   /* ---------------- Rendering ---------------- */
 
   function render() {
@@ -650,6 +1031,7 @@
     renderDonut();
     renderActivity();
     renderTags();
+    renderFolders();
     renderList();
     renderBulkBar();
   }
@@ -665,10 +1047,10 @@
     const todo = tasks.filter((task) => task.status === 'todo').length;
     const overdue = tasks.filter(isOverdue).length;
 
-    el.kpiTotal.textContent = String(tasks.length);
-    el.kpiActive.textContent = String(active);
-    el.kpiTodo.textContent = String(todo);
-    el.kpiDone.textContent = String(done);
+    setCounter(el.kpiTotal, tasks.length);
+    setCounter(el.kpiActive, active);
+    setCounter(el.kpiTodo, todo);
+    setCounter(el.kpiDone, done);
     el.kpiOverdue.textContent = overdue ? t('kpi.overdue', { count: overdue }) : t('kpi.overdue.none');
     el.kpiDoneHint.textContent = tasks.length
       ? t('kpi.share', { percent: Math.round((done / tasks.length) * 100) })
@@ -693,8 +1075,18 @@
     segment(el.donutActive, active, percent(todo));
     segment(el.donutDone, done, percent(todo) + percent(active));
 
-    el.donutTotal.textContent = String(total);
-    el.donutPercent.textContent = total ? `${Math.round(percent(done))}%` : '—';
+    // The three segments catch up one after another.
+    el.donutTodo.style.transitionDelay = '0ms';
+    el.donutActive.style.transitionDelay = '40ms';
+    el.donutDone.style.transitionDelay = '80ms';
+
+    setCounter(el.donutTotal, total);
+    if (total) {
+      setCounter(el.donutPercent, Math.round(percent(done)), (value) => `${value}%`);
+    } else {
+      el.donutPercent.dataset.count = '0';
+      el.donutPercent.textContent = '—';
+    }
     el.donutPercent.title = t('kpi.share', { percent: Math.round(percent(done)) });
     el.legendTodo.textContent = String(todo);
     el.legendActive.textContent = String(active);
@@ -703,6 +1095,11 @@
     el.donutTodo.setAttribute('aria-label', t('summary.status', { status: t('status.todo'), count: todo }));
     el.donutActive.setAttribute('aria-label', t('summary.status', { status: t('status.in_progress'), count: active }));
     el.donutDone.setAttribute('aria-label', t('summary.status', { status: t('status.done'), count: done }));
+
+    // Work is going on: the ring breathes and the marks of the active status glow.
+    const alive = active > 0;
+    if (el.donut) el.donut.classList.toggle('donut--alive', alive);
+    for (const dot of el.dotsActive) dot.classList.toggle('is-alive', alive);
   }
 
   function renderActivity() {
@@ -728,35 +1125,103 @@
       ...[...buckets.values()].map((bucket) => bucket.todo + bucket.active + bucket.done),
     );
 
-    el.activityBars.replaceChildren();
+    // The columns stay where they are, so the bars grow instead of blinking.
+    /** @type {Map<string, HTMLElement>} */
+    const columns = new Map();
+    for (const child of el.activityBars.children) {
+      const key = child.dataset.day;
+      if (key) columns.set(key, child);
+    }
+
     for (const key of days) {
       const bucket = buckets.get(key);
-      const total = bucket.todo + bucket.active + bucket.done;
-      const column = document.createElement('div');
-      column.className = 'activity__day';
-      column.title = `${i18n.formatDate(key)} — ${t('chart.day', { count: total })}`;
-
-      const stack = document.createElement('div');
-      stack.className = 'activity__stack';
-      for (const [key2, count] of [
-        ['todo', bucket.todo],
-        ['active', bucket.active],
-        ['done', bucket.done],
-      ]) {
-        if (!count) continue;
-        const part = document.createElement('span');
-        part.className = `activity__part activity__part--${key2}`;
-        part.style.height = `${(count / max) * 100}%`;
-        stack.append(part);
+      let column = columns.get(key);
+      if (!column) {
+        column = buildActivityColumn(key);
+        el.activityBars.append(column);
+        columns.set(key, column);
       }
-      column.append(stack);
+      updateActivityColumn(column, bucket, max);
+    }
 
-      const dayLabel = document.createElement('span');
-      dayLabel.className = 'activity__label';
-      dayLabel.textContent = key.slice(8);
-      column.append(dayLabel);
+    for (const [key, column] of [...columns]) {
+      if (days.includes(key)) continue;
+      column.remove();
+      columns.delete(key);
+    }
+  }
 
-      el.activityBars.append(column);
+  /**
+   * @param {string} key
+   * @returns {HTMLElement}
+   */
+  function buildActivityColumn(key) {
+    const column = document.createElement('div');
+    column.className = 'activity__day';
+    column.dataset.day = key;
+
+    const stack = document.createElement('div');
+    stack.className = 'activity__stack';
+    column.append(stack);
+
+    const dayLabel = document.createElement('span');
+    dayLabel.className = 'activity__label';
+    dayLabel.textContent = key.slice(8);
+    column.append(dayLabel);
+
+    return column;
+  }
+
+  /**
+   * @param {HTMLElement} column
+   * @param {{ todo: number, active: number, done: number }} bucket
+   * @param {number} max
+   */
+  function updateActivityColumn(column, bucket, max) {
+    const stack = column.querySelector('.activity__stack');
+    if (!stack) return;
+    const total = bucket.todo + bucket.active + bucket.done;
+    column.title = `${i18n.formatDate(column.dataset.day)} — ${t('chart.day', { count: total })}`;
+    /** @type {Map<string, HTMLElement>} */
+    const parts = new Map();
+    for (const part of stack.children) {
+      const status = part.dataset.status;
+      if (status) parts.set(status, part);
+    }
+
+    for (const [status, count] of [
+      ['todo', bucket.todo],
+      ['active', bucket.active],
+      ['done', bucket.done],
+    ]) {
+      let part = parts.get(status);
+      if (!count) {
+        if (part) {
+          part.remove();
+          parts.delete(status);
+        }
+        continue;
+      }
+      if (!part) {
+        part = document.createElement('span');
+        part.className = `activity__part activity__part--${status}`;
+        part.dataset.status = status;
+        part.style.height = '0%';
+        parts.set(status, part);
+        stack.append(part);
+        // The bar grows from nothing to its height.
+        window.requestAnimationFrame(() => {
+          part.style.height = `${(count / max) * 100}%`;
+        });
+      } else {
+        part.style.height = `${(count / max) * 100}%`;
+      }
+    }
+
+    // The stack always reads: to do, in work, done.
+    for (const status of ['todo', 'active', 'done']) {
+      const part = parts.get(status);
+      if (part) stack.append(part);
     }
   }
 
@@ -785,10 +1250,104 @@
     }
   }
 
+  /**
+   * The folders of the board. A chip shows the folder with the number of its
+   * tasks and filters the list, so one group of tasks can be handed to one Agent.
+   */
+  function renderFolders() {
+    /** @type {Map<string, number>} */
+    const counts = new Map();
+    for (const task of state.tasks) {
+      const name = task.folder || '';
+      if (!name) continue;
+      counts.set(name, (counts.get(name) || 0) + 1);
+    }
+    const names = [...new Set([...state.folders, ...counts.keys()])].sort((a, b) =>
+      a.localeCompare(b, i18n.getLocale() === 'ru' ? 'ru' : 'en'),
+    );
+    el.folderFilter.replaceChildren();
+    for (const name of names) {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'chip chip--folder';
+      chip.setAttribute('aria-pressed', String(state.view.folder === name));
+      chip.textContent = `${name} · ${counts.get(name) || 0}`;
+      chip.addEventListener('click', () => {
+        state.view.folder = state.view.folder === name ? '' : name;
+        saveView();
+        render();
+      });
+      el.folderFilter.append(chip);
+
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'chip chip--remove';
+      remove.textContent = '×';
+      remove.setAttribute('aria-label', `${t('folders.remove')}: ${name}`);
+      remove.title = t('folders.remove');
+      remove.addEventListener('click', () => {
+        void removeFolder(name);
+      });
+      el.folderFilter.append(remove);
+    }
+
+    const add = document.createElement('button');
+    add.type = 'button';
+    add.className = 'chip chip--add';
+    add.textContent = '+';
+    add.setAttribute('aria-label', t('folders.create'));
+    add.title = t('folders.create');
+    add.addEventListener('click', () => {
+      if (!el.folderForm.hidden) {
+        el.folderForm.hidden = true;
+        return;
+      }
+      el.folderForm.hidden = false;
+      el.folderName.value = '';
+      el.folderName.focus();
+    });
+    el.folderFilter.append(add);
+  }
+
+  /**
+   * Creates a folder.
+   */
+  async function createFolder() {
+    const name = el.folderName.value.trim();
+    if (!name) return;
+    try {
+      const payload = await request('/folders', { method: 'POST', body: JSON.stringify({ name }) });
+      if (Array.isArray(payload.folders)) state.folders = payload.folders.map((item) => String(item));
+      el.folderForm.hidden = true;
+      render();
+      toast(t('folders.created', { name }));
+    } catch (error) {
+      toast(error instanceof Error ? error.message : t('error.generic'));
+    }
+  }
+
+  /**
+   * Deletes a folder. The tasks stay on the board, they just lose the folder.
+   *
+   * @param {string} name
+   */
+  async function removeFolder(name) {
+    try {
+      const payload = await request(`/folders/${encodeURIComponent(name)}`, { method: 'DELETE' });
+      if (Array.isArray(payload.folders)) state.folders = payload.folders.map((item) => String(item));
+      if (state.view.folder === name) state.view.folder = '';
+      saveView();
+      render();
+      toast(t('folders.removed', { name }));
+    } catch (error) {
+      toast(error instanceof Error ? error.message : t('error.generic'));
+    }
+  }
+
   function renderList() {
     const list = visibleTasks();
-    el.list.replaceChildren();
-    el.list.setAttribute('aria-busy', String(state.loading));
+    /** @type {{ key: string, node: HTMLElement }[]} */
+    const items = [];
 
     if (state.view.group === 'due') {
       // The list can be grouped by due date: overdue, today, tomorrow, this week, later, no date.
@@ -803,16 +1362,19 @@
       for (const key of GROUP_ORDER) {
         const bucket = buckets.get(key);
         if (!bucket || !bucket.length) continue;
-        el.list.append(buildGroupHeader(key, bucket.length));
+        items.push({ key: `group:${key}`, node: buildGroupHeader(key, bucket.length) });
         for (const task of bucket) {
-          el.list.append(buildRow(task));
+          items.push({ key: task.id, node: buildRow(task) });
         }
       }
     } else {
       for (const task of list) {
-        el.list.append(buildRow(task));
+        items.push({ key: task.id, node: buildRow(task) });
       }
     }
+
+    reconcileList(items);
+    el.list.setAttribute('aria-busy', String(state.loading));
 
     const archivedCount = state.tasks.filter((task) => task.archived).length;
     const archivedView = state.view.archived === 'archived';
@@ -843,7 +1405,7 @@
 
   /* ---------------- Groups ---------------- */
 
-  const GROUP_ORDER = ['overdue', 'today', 'tomorrow', 'week', 'later', 'none', 'done'];
+  const GROUP_ORDER = ['now', 'overdue', 'today', 'tomorrow', 'week', 'later', 'none', 'done'];
 
   /**
    * @param {Task} task
@@ -851,6 +1413,8 @@
    */
   function dueGroup(task) {
     if (task.status === 'done') return 'done';
+    // The deadline can be later, but the work starts now.
+    if (task.startsNow) return 'now';
     if (!task.due) return 'none';
     const days = daysBetween(today(), task.due);
     if (days < 0) return 'overdue';
@@ -868,6 +1432,7 @@
   function buildGroupHeader(key, count) {
     const item = document.createElement('li');
     item.className = 'task-group';
+    item.dataset.key = `group:${key}`;
     const title = document.createElement('h3');
     title.className = 'task-group__title';
     title.textContent = t(`group.${key}`);
@@ -890,12 +1455,17 @@
     const item = document.createElement('li');
     item.className = 'task';
     item.dataset.id = task.id;
+    item.dataset.key = task.id;
     item.draggable = true;
     if (task.status === 'done') item.classList.add('task--done');
     if (task.pinned) item.classList.add('task--pinned');
     if (task.priority) item.classList.add(`task--${task.priority}`);
     if (state.selected.has(task.id)) item.classList.add('task--selected');
     if (freshTaskId && freshTaskId === task.id) item.classList.add('task--fresh');
+    const isRunning = state.running.has(task.id);
+    const isAwaiting = state.awaiting.has(task.id);
+    if (isRunning) item.classList.add('task--beaming');
+    if (isAwaiting) item.classList.add('task--awaiting');
 
     const check = document.createElement('input');
     check.type = 'checkbox';
@@ -936,6 +1506,21 @@
     const meta = document.createElement('div');
     meta.className = 'task__meta';
 
+    if (task.startsNow) {
+      // The mark can be taken off again with a click.
+      const flag = document.createElement('button');
+      flag.type = 'button';
+      flag.className = 'pill pill--now';
+      flag.textContent = t('flag.now');
+      flag.title = t('field.startsNow.hint');
+      flag.setAttribute('aria-label', `${t('task.startsNow')}: ${task.title}`);
+      flag.addEventListener('click', (event) => {
+        event.stopPropagation();
+        void toggleStartsNow(task);
+      });
+      meta.append(flag);
+    }
+
     const priority = document.createElement('span');
     priority.className = `pill pill--${task.priority}`;
     priority.textContent = t('task.priority', { priority: t(`priority.${task.priority}`) });
@@ -952,6 +1537,14 @@
       repeat.textContent = t(`repeat.${task.repeat}`);
       repeat.title = t('task.repeat', { rule: t(`repeat.${task.repeat}`) });
       meta.append(repeat);
+    }
+
+    if (task.folder) {
+      const folder = document.createElement('span');
+      folder.className = 'pill pill--folder';
+      folder.textContent = task.folder;
+      folder.title = `${t('field.folder')}: ${task.folder}`;
+      meta.append(folder);
     }
 
     const badge = dueBadge(task);
@@ -1035,8 +1628,23 @@
 
     body.append(meta);
 
+    const worklog = buildWorklog(task);
+    if (worklog) body.append(worklog);
+
     const actions = document.createElement('div');
     actions.className = 'task__actions';
+
+    const run = document.createElement('button');
+    run.type = 'button';
+    run.className = `btn btn--link btn--icon-only task__run${isRunning ? ' is-running' : ''}`;
+    run.append(icon(isRunning ? ['M7 7h10v10H7z'] : ['M8 5l11 7-11 7z']));
+    run.setAttribute('aria-label', isRunning ? t('btn.stop.aria') : t('btn.run.aria', { title: task.title }));
+    run.setAttribute('title', isRunning ? t('btn.stop') : t('btn.run'));
+    run.addEventListener('click', (event) => {
+      event.stopPropagation();
+      if (isRunning) void stopRun(task);
+      else void startRun(task);
+    });
 
     const pin = document.createElement('button');
     pin.type = 'button';
@@ -1080,8 +1688,17 @@
     remove.setAttribute('aria-label', `${t('task.delete')}: ${task.title}`);
     remove.addEventListener('click', () => openDeleteDialog(task));
 
-    actions.append(pin, edit, archive, remove);
-    item.append(check, body, actions);
+    actions.append(run, pin, edit, archive, remove);
+
+    // Two layers of light: the beam along the border and the shine over the card.
+    const beam = document.createElement('span');
+    beam.className = 'task__beam';
+    beam.setAttribute('aria-hidden', 'true');
+    const shimmer = document.createElement('span');
+    shimmer.className = 'task__shimmer';
+    shimmer.setAttribute('aria-hidden', 'true');
+
+    item.append(check, body, actions, beam, shimmer);
 
     item.addEventListener('click', (event) => {
       if (!event.ctrlKey && !event.metaKey) return;
@@ -1144,7 +1761,220 @@
     });
   }
 
+  /* ---------------- The Agent on a task ---------------- */
+
+  /**
+   * The diary of the Agent under a task: what it started, which tools it used
+   * and what it answered.
+   *
+   * @param {Task} task
+   * @returns {HTMLElement | null}
+   */
+  function buildWorklog(task) {
+    const entries = Array.isArray(task.worklog) ? task.worklog : [];
+    const running = state.running.has(task.id);
+    if (!entries.length && !running) return null;
+
+    const wrapper = document.createElement('div');
+    wrapper.className = 'worklog';
+
+    const open = state.openLogs.has(task.id) || running;
+    const head = document.createElement('button');
+    head.type = 'button';
+    head.className = 'worklog__head';
+    head.setAttribute('aria-expanded', String(open));
+    const label = document.createElement('span');
+    label.textContent = entries.length ? t('worklog.count', { count: entries.length }) : t('worklog.title');
+    const chevron = document.createElement('span');
+    chevron.className = 'worklog__chevron';
+    chevron.setAttribute('aria-hidden', 'true');
+    chevron.textContent = '▾';
+    head.append(label, chevron);
+    head.addEventListener('click', (event) => {
+      event.stopPropagation();
+      if (state.openLogs.has(task.id)) state.openLogs.delete(task.id);
+      else state.openLogs.add(task.id);
+      const expanded = state.openLogs.has(task.id) || running;
+      wrapper.classList.toggle('is-open', expanded);
+      head.setAttribute('aria-expanded', String(expanded));
+    });
+    wrapper.append(head);
+    wrapper.classList.toggle('is-open', open);
+
+    const list = document.createElement('ol');
+    list.className = 'worklog__list';
+    for (const entry of entries) list.append(buildWorklogItem(entry, task));
+    wrapper.append(list);
+
+    if (running) {
+      const live = document.createElement('div');
+      live.className = 'worklog__live';
+      live.dataset.live = task.id;
+      live.textContent = state.live.get(task.id) || t('worklog.live');
+      wrapper.append(live);
+    }
+    return wrapper;
+  }
+
+  /**
+   * @param {{ kind?: string, text?: string, at?: string, requestId?: string }} entry
+   * @param {Task} task
+   * @returns {HTMLLIElement}
+   */
+  function buildWorklogItem(entry, task) {
+    const item = document.createElement('li');
+    item.className = `worklog__item worklog__item--${entry.kind || 'note'}`;
+
+    const time = document.createElement('span');
+    time.className = 'worklog__time';
+    time.textContent = i18n.formatTime(new Date(entry.at || Date.now()));
+
+    const text = document.createElement('span');
+    text.className = 'worklog__text';
+    text.textContent = worklogText(entry);
+
+    item.append(time, text);
+
+    // The Agent waits for a permission: the user decides here, on the board.
+    if (entry.kind === 'ask' && entry.requestId) {
+      const actions = document.createElement('span');
+      actions.className = 'worklog__actions';
+      const allow = document.createElement('button');
+      allow.type = 'button';
+      allow.className = 'btn btn--link';
+      allow.textContent = t('worklog.allow');
+      allow.addEventListener('click', (event) => {
+        event.stopPropagation();
+        void answerPermission(task, entry.requestId, 'allow');
+      });
+      const deny = document.createElement('button');
+      deny.type = 'button';
+      deny.className = 'btn btn--link btn--link--danger';
+      deny.textContent = t('worklog.deny');
+      deny.addEventListener('click', (event) => {
+        event.stopPropagation();
+        void answerPermission(task, entry.requestId, 'deny');
+      });
+      actions.append(allow, deny);
+      item.append(actions);
+    }
+    return item;
+  }
+
+  /**
+   * @param {{ kind?: string, text?: string }} entry
+   * @returns {string}
+   */
+  function worklogText(entry) {
+    const text = entry.text || '';
+    if (entry.kind === 'run') {
+      if (text === 'start') return t('worklog.run.start');
+      if (text === 'finish') return t('worklog.run.finish');
+      if (text === 'stop') return t('worklog.run.stop');
+      return text;
+    }
+    if (entry.kind === 'tool') return t('worklog.tool', { name: text });
+    if (entry.kind === 'ask') return text ? t('worklog.ask', { name: text }) : t('worklog.ask.empty');
+    return text;
+  }
+
+  /**
+   * Shows the answer the Agent writes at the moment.
+   *
+   * @param {string} taskId
+   */
+  function paintLive(taskId) {
+    const node = el.list.querySelector(`[data-live="${taskId}"]`);
+    if (!node) return;
+    node.textContent = state.live.get(taskId) || t('worklog.live');
+  }
+
+  /**
+   * Lets the Agent work on a task.
+   *
+   * @param {Task} task
+   */
+  async function startRun(task) {
+    try {
+      await request(`/tasks/${encodeURIComponent(task.id)}/run`, { method: 'POST' });
+      state.running.add(task.id);
+      state.live.set(task.id, '');
+      render();
+      toast(t('toast.runStarted'));
+    } catch {
+      toast(t('toast.runFailed'));
+    }
+  }
+
+  /**
+   * @param {Task} task
+   */
+  async function stopRun(task) {
+    try {
+      await request(`/tasks/${encodeURIComponent(task.id)}/stop`, { method: 'POST' });
+      toast(t('toast.runStopped'));
+    } catch {
+      toast(t('toast.runFailed'));
+    }
+  }
+
+  /**
+   * Answers a permission request of the Agent.
+   *
+   * @param {Task} task
+   * @param {string} requestId
+   * @param {'allow' | 'deny'} decision
+   */
+  async function answerPermission(task, requestId, decision) {
+    try {
+      await request(`/tasks/${encodeURIComponent(task.id)}/approve`, {
+        method: 'POST',
+        body: JSON.stringify({ requestId, decision }),
+      });
+    } catch {
+      toast(t('toast.runFailed'));
+    }
+  }
+
+  /**
+   * The text that hands the task to the chat of the user.
+   *
+   * @param {Task} task
+   * @returns {string}
+   */
+  function chatPrompt(task) {
+    const lines = [t('chat.prompt', { title: task.title })];
+    if (task.note) lines.push(t('chat.prompt.note', { note: task.note }));
+    if (task.due) lines.push(t('chat.prompt.due', { date: formatDue(task.due) }));
+    lines.push(t('chat.prompt.tail'));
+    return lines.join('\n');
+  }
+
+  /**
+   * Puts the task into the composer of the chat, so the Agent of the user can
+   * take it there.
+   *
+   * @param {Task} task
+   */
+  async function handToChat(task) {
+    const composer = window.miniapp && window.miniapp.host ? window.miniapp.host.composer : null;
+    if (!composer || typeof composer.append !== 'function') {
+      toast(t('toast.toChatUnavailable'));
+      return;
+    }
+    try {
+      await composer.append(chatPrompt(task));
+      toast(t('toast.toChat'));
+    } catch (error) {
+      const code = error && typeof error.code === 'string' ? error.code : '';
+      toast(code === 'USER_CANCELLED' ? t('toast.toChatCancelled') : t('toast.toChatUnavailable'));
+    }
+  }
+
   /* ---------------- Drag and drop ---------------- */
+
+  /** @type {{ node: HTMLElement, after: boolean } | null} */
+  let dropMark = null;
 
   function initDragAndDrop() {
     el.list.addEventListener('dragstart', (event) => {
@@ -1163,10 +1993,10 @@
       const row = event.target.closest('.task');
       if (!row || row.dataset.id === state.dragId) return;
       event.preventDefault();
-      clearDropMarks();
       const box = row.getBoundingClientRect();
       const after = event.clientY > box.top + box.height / 2;
-      row.classList.add(after ? 'task--drop-after' : 'task--drop-before');
+      // The mark stays where it is, so the line does not blink while the pointer moves.
+      setDropMark(row, after);
     });
 
     el.list.addEventListener('drop', (event) => {
@@ -1186,7 +2016,24 @@
     });
   }
 
+  /**
+   * @param {HTMLElement | null} node
+   * @param {boolean} after
+   */
+  function setDropMark(node, after) {
+    if (dropMark && dropMark.node === node && dropMark.after === after) return;
+    clearDropMarks();
+    if (!node) return;
+    node.classList.add(after ? 'task--drop-after' : 'task--drop-before');
+    dropMark = { node, after };
+  }
+
   function clearDropMarks() {
+    if (dropMark) {
+      dropMark.node.classList.remove('task--drop-before', 'task--drop-after');
+      dropMark = null;
+      return;
+    }
     for (const node of el.list.querySelectorAll('.task--drop-before, .task--drop-after')) {
       node.classList.remove('task--drop-before', 'task--drop-after');
     }
@@ -1270,6 +2117,7 @@
     try {
       const payload = await patchTask(task.id, { status: done ? 'done' : 'todo' });
       const repeated = Boolean(payload && payload.spawned);
+      pulseTask(task.id, 'task--pop');
       toast(repeated ? t('toast.repeated') : done ? t('toast.done') : t('toast.undone'), {
         label: t('toast.undo'),
         onClick: () => void undo(),
@@ -1299,6 +2147,19 @@
         label: t('toast.undo'),
         onClick: () => void undo(),
       });
+    } catch (error) {
+      toast(error instanceof Error ? error.message : t('toast.error'));
+    }
+  }
+
+  /**
+   * Takes the mark "start now" off a task, or puts it on.
+   *
+   * @param {Task} task
+   */
+  async function toggleStartsNow(task) {
+    try {
+      await patchTask(task.id, { startsNow: !task.startsNow });
     } catch (error) {
       toast(error instanceof Error ? error.message : t('toast.error'));
     }
@@ -1395,12 +2256,37 @@
     el.taskDue.value = task ? task.due : '';
     el.taskTags.value = task && task.tags ? task.tags.join(', ') : '';
     el.taskRepeat.value = task && task.repeat ? task.repeat : '';
+    el.taskStartsNow.checked = Boolean(task && task.startsNow);
+    // The folder of the project the task belongs to.
+    el.taskFolder.replaceChildren();
+    const noFolder = document.createElement('option');
+    noFolder.value = '';
+    noFolder.textContent = t('folders.none');
+    el.taskFolder.append(noFolder);
+    for (const name of state.folders) {
+      const option = document.createElement('option');
+      option.value = name;
+      option.textContent = name;
+      el.taskFolder.append(option);
+    }
+    const currentFolder = task && task.folder ? task.folder : '';
+    if (currentFolder && !state.folders.includes(currentFolder)) {
+      // The folder of the task is not on the board yet, so offer it anyway.
+      const option = document.createElement('option');
+      option.value = currentFolder;
+      option.textContent = currentFolder;
+      el.taskFolder.append(option);
+    }
+    el.taskFolder.value = currentFolder;
     draftSubtasks = task && task.subtasks ? task.subtasks.map((item) => ({ ...item })) : [];
     renderSubtaskEditor();
     hideTitleError();
     hideFormError();
     hideDueHint();
     updateRepeatHint();
+    // A task that does not exist yet cannot be handed to the chat.
+    el.taskToChat.hidden = !task;
+    if (task) el.taskToChat.setAttribute('aria-label', t('btn.toChat.aria', { title: task.title }));
     el.taskDialog.showModal();
     el.taskTitle.focus();
   }
@@ -1848,7 +2734,21 @@
 
   /* ---------------- Events ---------------- */
 
+  /**
+   * Lets the spotlight follow the pointer over the counters.
+   */
+  function initSpotlight() {
+    el.overview.addEventListener('mousemove', (event) => {
+      const target = event.target instanceof Element ? event.target.closest('.kpi, .chart-card') : null;
+      if (!target) return;
+      const rect = target.getBoundingClientRect();
+      target.style.setProperty('--spot-x', `${Math.round(event.clientX - rect.left)}px`);
+      target.style.setProperty('--spot-y', `${Math.round(event.clientY - rect.top)}px`);
+    });
+  }
+
   function initEvents() {
+    initSpotlight();
     el.addTask.addEventListener('click', () => openTaskDialog(null));
     el.refresh.addEventListener('click', () => {
       void loadTasks();
@@ -1992,6 +2892,19 @@
       }
     });
 
+    // The task goes to the chat of the user, so their own Agent can take it.
+    el.taskToChat.addEventListener('click', (event) => {
+      event.preventDefault();
+      const task = state.tasks.find((item) => item.id === state.editingId);
+      if (!task) return;
+      void handToChat(task);
+    });
+
+    el.folderForm.addEventListener('submit', (event) => {
+      event.preventDefault();
+      void createFolder();
+    });
+
     el.taskForm.addEventListener('submit', (event) => {
       event.preventDefault();
       const title = el.taskTitle.value.trim();
@@ -2014,6 +2927,8 @@
           .filter(Boolean),
         subtasks: draftSubtasks.map((subtask) => ({ title: subtask.title, done: subtask.done })),
         repeat: el.taskRepeat.value,
+        startsNow: el.taskStartsNow.checked,
+        folder: el.taskFolder.value,
       };
       el.taskSubmit.disabled = true;
       submitTask(payload)
@@ -2088,6 +3003,12 @@
       }
       openLiveUpdates();
       // The board may have changed from the Agent in the meantime: refresh when the tab comes back.
+      void loadTasks();
+    });
+
+    // The window can come back without a visibility change, for example when
+    // the user returns from another chat. Then the board may be behind.
+    window.addEventListener('focus', () => {
       void loadTasks();
     });
   }

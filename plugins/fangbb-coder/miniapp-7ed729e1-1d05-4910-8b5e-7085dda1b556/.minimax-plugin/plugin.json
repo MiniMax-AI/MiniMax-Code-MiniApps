@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "miniapp-7ed729e1-1d05-4910-8b5e-7085dda1b556",
+  "displayName": "供应商尽调评估",
+  "version": "1.0.0",
+  "description": "录入候选公司与合作场景，汇总工商、经营、司法、舆情风险要点，按统一口径给出风险等级与合作建议，支持横向对比与按公司导出独立风险报告。",
+  "author": "fangbb-coder",
+  "icon": "icon.png",
+  "category": "Business",
+  "exampleQueries": [
+    "打开供应商尽调评估",
+    "录入候选公司并查看风险等级与合作建议",
+    "对比多家候选公司并导出各自的风险报告"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}

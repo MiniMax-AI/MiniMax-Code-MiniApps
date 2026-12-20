@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>MiniMax-ide-tree</title>
+    <link rel="stylesheet" href="/assets/app.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="app-header">
+        <div class="app-heading">
+          <!-- 修改备注：2026-12-18 15:30，Mavis，标题改为动态显示当前项目目录名称，无项目时回退为应用名 -->
+          <!-- 修改备注：2026-12-18 16:04，Mavis，📁 目录选择按钮从项目地址右侧移到项目名称前 -->
+          <div class="title-row">
+            <button type="button" class="icon-btn" id="btn-open-folder" title="打开其他目录作为当前项目" aria-label="打开其他目录" aria-haspopup="dialog">📁</button>
+            <h1 id="app-title">MiniMax-ide-tree</h1>
+          </div>
+          <p class="root-line" id="root-path" title="">未选择项目目录</p>
+        </div>
+        <div class="toolbar" role="toolbar" aria-label="文件树操作">
+          <button type="button" class="btn" id="btn-preview-html" title="预览渲染后的 HTML" hidden>预览HTML</button>
+          <button type="button" class="btn" id="btn-refresh" title="重新读取当前会话项目、目录树与当前文件" disabled>刷新</button>
+          <label class="check" for="chk-hidden">
+            <input type="checkbox" id="chk-hidden" />
+            显示隐藏文件
+          </label>
+          <button type="button" class="btn" id="btn-settings" title="本地操作权限设置（文件写入与脚本执行默认关闭）" aria-haspopup="dialog">权限设置</button>
+        </div>
+      </header>
+      <div class="layout">
+        <aside class="sidebar" aria-label="项目文件树">
+          <div class="sidebar-head">
+            <div class="sidebar-tabs" role="tablist" aria-label="侧栏视图">
+              <button
+                type="button"
+                class="sidebar-tab is-active"
+                id="tab-files"
+                role="tab"
+                aria-selected="true"
+                title="项目文件树"
+              >
+                文件
+              </button>
+              <button
+                type="button"
+                class="sidebar-tab"
+                id="tab-git"
+                role="tab"
+                aria-selected="false"
+                title="Git 改动（只读）"
+              >
+                Git 改动
+                <span class="sidebar-badge" id="git-badge" hidden></span>
+              </button>
+            </div>
+            <span class="sidebar-count" id="tree-count" aria-live="polite"></span>
+          </div>
+          <div class="sidebar-search" id="sidebar-search">
+            <input
+              type="search"
+              id="search-input"
+              placeholder="搜索文件名或内容"
+              aria-label="搜索文件名或内容"
+              autocomplete="off"
+              spellcheck="false"
+              disabled
+            />
+          </div>
+          <div class="tree-scroll" id="tree-scroll">
+            <div id="tree" role="tree" aria-label="项目结构"></div>
+          </div>
+        </aside>
+        <main class="viewer" id="viewer" aria-label="文件内容"></main>
+        <aside class="ai-panel" id="ai-panel" hidden aria-label="AI 助手">
+          <div class="ai-head">
+            <div class="ai-head-title">
+              <h2>AI 助手</h2>
+              <p class="ai-context" id="ai-context" title="">未选择文件</p>
+            </div>
+            <div class="ai-head-actions">
+              <button type="button" class="btn btn-small" id="ai-new" title="开始新对话">新对话</button>
+              <button type="button" class="btn btn-small" id="ai-open-chat" title="在会话面板中查看本次 AI 对话" disabled>打开会话</button>
+              <button type="button" class="btn btn-small" id="ai-close" aria-label="关闭 AI 面板">关闭</button>
+            </div>
+          </div>
+          <div class="ai-log" id="ai-log" role="log" aria-live="polite" aria-label="AI 对话记录">
+            <p class="ai-empty">选择文件后点击「解释」「审查」或「生成测试」，也可以在下方直接提问。AI 由宿主会话中的 Agent 执行，对话会自动保存。</p>
+          </div>
+          <div class="ai-interactions" id="ai-interactions"></div>
+          <form class="ai-form" id="ai-form">
+            <textarea
+              id="ai-input"
+              rows="2"
+              placeholder="向 AI 提问，例如：解释这段代码的作用、帮我找潜在 bug…"
+              aria-label="向 AI 提问"
+            ></textarea>
+            <div class="ai-form-row">
+              <span class="ai-note" id="ai-note" role="status"></span>
+              <button type="button" class="btn" id="ai-cancel" hidden>停止</button>
+              <button type="submit" class="btn btn-primary" id="ai-send">发送</button>
+            </div>
+          </form>
+        </aside>
+      </div>
+    </div>
+    <div class="modal" id="settings-modal" hidden>
+      <div class="modal-backdrop" id="settings-backdrop"></div>
+      <section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+        <div class="modal-head">
+          <h2 id="settings-title">本地操作权限</h2>
+          <button type="button" class="btn btn-small" id="settings-close" aria-label="关闭权限设置">关闭</button>
+        </div>
+        <p class="modal-desc">
+          为保护本机文件与进程，以下非只读操作默认关闭。开启后立即生效，并保存在插件数据目录的 <code>preferences.json</code> 中，可随时关闭。
+        </p>
+        <label class="setting-item" for="pref-writes">
+          <input type="checkbox" id="pref-writes" />
+          <span class="setting-text">
+            <strong>允许写入项目文件</strong>
+            <small>开启后可在编辑器中修改并保存当前项目里的 UTF-8 文本文件。</small>
+          </span>
+        </label>
+        <label class="setting-item" for="pref-scripts">
+          <input type="checkbox" id="pref-scripts" />
+          <span class="setting-text">
+            <strong>允许运行本地脚本</strong>
+            <small>开启后可通过「运行BAT」或「运行Shell脚本」在系统终端或命令提示符中启动项目内的 .bat / .sh 文件。</small>
+          </span>
+        </label>
+        <label class="setting-item" for="pref-root">
+          <input type="checkbox" id="pref-root" />
+          <span class="setting-text">
+            <strong>允许打开任意目录</strong>
+            <small>关闭时仅自动打开当前会话的项目目录；开启后可点击项目名称前的 📁 选择其他目录（仍为只读浏览）。</small>
+          </span>
+        </label>
+        <p class="field-error" id="settings-error" role="alert" hidden></p>
+      </section>
+    </div>
+    <div class="modal" id="folder-modal" hidden>
+      <div class="modal-backdrop" id="folder-backdrop"></div>
+      <section class="modal-card folder-card" role="dialog" aria-modal="true" aria-labelledby="folder-title">
+        <div class="modal-head">
+          <h2 id="folder-title">打开项目目录</h2>
+          <button type="button" class="btn btn-small" id="folder-close" aria-label="关闭选择目录">关闭</button>
+        </div>
+        <div id="folder-gate" class="folder-gate" hidden>
+          <p class="modal-desc">
+            默认只读模式下只允许打开当前会话的项目目录。如需选择其他目录，请先在「权限设置」中开启「允许打开任意目录」。
+          </p>
+          <div class="modal-actions">
+            <button type="button" class="btn btn-primary" id="folder-gate-open-settings">前往权限设置</button>
+            <button type="button" class="btn" id="folder-gate-cancel">取消</button>
+          </div>
+        </div>
+        <div id="folder-browser" class="folder-browser">
+          <div class="folder-nav">
+            <button type="button" class="btn btn-small" id="folder-up" title="返回上一级目录" disabled>↑ 上一级</button>
+            <div class="folder-current" id="folder-current" title=""></div>
+          </div>
+          <form class="folder-path-form" id="folder-path-form">
+            <input
+              type="text"
+              id="folder-path-input"
+              placeholder="输入目录绝对路径后按 Enter 前往"
+              aria-label="目录绝对路径"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <button type="submit" class="btn btn-small">前往</button>
+          </form>
+          <div class="folder-list" id="folder-list" role="listbox" aria-label="子目录列表"></div>
+          <p class="field-error" id="folder-error" role="alert" hidden></p>
+          <div class="modal-actions">
+            <button type="button" class="btn btn-primary" id="folder-select" disabled>选择当前目录</button>
+            <button type="button" class="btn" id="folder-cancel">取消</button>
+          </div>
+        </div>
+      </section>
+    </div>
+    <script src="/assets/app.js"></script>
+  </body>
+</html>

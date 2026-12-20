@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "MiniApp Market",
+    "description": "Browse community MiniApps, review permissions, and install, update, uninstall or roll back MiniApps on macOS and Windows.",
+    "credit": "[charlesnty612](https://github.com/charlesnty612) · dazhi"
+  },
+  "zh-CN": {
+    "title": "MiniApp 市场",
+    "description": "浏览社区轻应用，查看权限声明，支持在 macOS 和 Windows 上安装、更新、卸载和回滚轻应用。",
+    "credit": "[charlesnty612](https://github.com/charlesnty612) · dazhi",
+    "readme": "README.zh-CN.md"
+  }
+}

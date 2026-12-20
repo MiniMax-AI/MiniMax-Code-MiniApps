@@ -3,7 +3,7 @@ import test from 'node:test';
 import * as fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createPreferenceStore } from '../miniapp/node/preferences-store.mjs';
+import { PreferenceError, createPreferenceStore } from '../miniapp/node/preferences-store.mjs';
 import { DEFAULT_PREFERENCES, LEGACY_KEYS, loadPreferences, validatePreferences } from '../miniapp/client/preferences.mjs';
 
 async function directory(t) { const path = await fs.mkdtemp(join(tmpdir(), 'pet-preferences-test-')); t.after(() => fs.rm(path, { recursive: true, force: true })); return path; }
@@ -66,8 +66,20 @@ test('a file written before noticeTimeout existed still loads with the default',
   assert.equal(loaded.persisted, true);
   assert.equal(loaded.preferences.noticeTimeout, 10);
   assert.equal(loaded.preferences.petId, 'old-pet');
-  assert.equal(loaded.preferences.desktopDataEnabled, false);
+  assert.equal('desktopDataEnabled' in loaded.preferences, false);
   assert.equal(loaded.preferences.quotaEnabled, false);
+});
+
+test('preference store tolerates retired boolean desktopDataEnabled in 0.10.3 files but rejects non-boolean values', async (t) => {
+  const dataDir = await directory(t);
+  const target = join(dataDir, 'preferences.json');
+  await fs.writeFile(target, '{"version":1,"preferences":{"desktopDataEnabled":true,"quotaEnabled":true}}');
+  const loaded = await createPreferenceStore({ dataDir }).get();
+  assert.equal(loaded.persisted, true);
+  assert.equal(loaded.preferences.quotaEnabled, true);
+  assert.equal('desktopDataEnabled' in loaded.preferences, false);
+  await fs.writeFile(target, '{"version":1,"preferences":{"desktopDataEnabled":"yes"}}');
+  await assert.rejects(createPreferenceStore({ dataDir }).get(), (error) => error instanceof PreferenceError && error.code === 'preferences_unreadable');
 });
 
 test('serialized patches keep independent changes and produce valid final JSON', async (t) => {
@@ -75,7 +87,35 @@ test('serialized patches keep independent changes and produce valid final JSON',
   const store = createPreferenceStore({ dataDir });
   await Promise.all([store.patch({ petId: 'pet-a' }), store.patch({ scale: 0.5 }), store.patch({ autoCycle: true }), store.patch({ petId: 'pet-b' })]);
   assert.deepEqual((await store.get()).preferences, { ...DEFAULT_PREFERENCES, petId: 'pet-b', scale: 0.5, autoCycle: true });
-  assert.deepEqual(JSON.parse(await fs.readFile(join(dataDir, 'preferences.json'), 'utf8')).preferences, (await store.get()).preferences);
+  const disk = JSON.parse(await fs.readFile(join(dataDir, 'preferences.json'), 'utf8'));
+  assert.deepEqual({ ...disk.preferences, quotaEnabled: disk.quotaEnabled }, (await store.get()).preferences);
+});
+
+test('persisted preferences keep body.preferences strictly within the 0.9.1 v1 schema for rollback safety', async (t) => {
+  const v091Keys = ['autoCycle', 'language', 'noticeTimeout', 'petId', 'scale', 'windowPosition'];
+  const dataDir = await directory(t);
+  const target = join(dataDir, 'preferences.json');
+  const store = createPreferenceStore({ dataDir });
+  await store.patch({ petId: 'pet-a', scale: 0.5 });
+  const initialDisk = JSON.parse(await fs.readFile(target, 'utf8'));
+  assert.deepEqual(Object.keys(initialDisk.preferences).sort(), v091Keys);
+  assert.equal(initialDisk.quotaEnabled, false);
+  await store.patch({ quotaEnabled: true });
+  const enabledDisk = JSON.parse(await fs.readFile(target, 'utf8'));
+  assert.deepEqual(Object.keys(enabledDisk.preferences).sort(), v091Keys);
+  assert.equal(enabledDisk.quotaEnabled, true);
+  assert.equal((await createPreferenceStore({ dataDir }).get()).preferences.quotaEnabled, true);
+  await fs.writeFile(target, JSON.stringify({ ...enabledDisk, quotaEnabled: 'yes' }));
+  await assert.rejects(createPreferenceStore({ dataDir }).get(), (error) => error instanceof PreferenceError && error.code === 'preferences_unreadable');
+  await fs.writeFile(target, JSON.stringify({ version: 1, preferences: { ...enabledDisk.preferences, futureSetting: 'next' }, quotaEnabled: true }));
+  const forward = await createPreferenceStore({ dataDir }).get();
+  assert.equal(forward.preferences.petId, 'pet-a');
+  assert.equal(forward.preferences.quotaEnabled, true);
+  assert.equal('futureSetting' in forward.preferences, false);
+  for (const malformed of [null, [], 'bad', 123]) {
+    await fs.writeFile(target, JSON.stringify({ version: 1, preferences: malformed }));
+    await assert.rejects(createPreferenceStore({ dataDir }).get(), (error) => error instanceof PreferenceError && error.code === 'preferences_unreadable');
+  }
 });
 
 test('window position persists with bounded integer coordinates; invalid patches cannot change it', async (t) => {

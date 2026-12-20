@@ -1,10 +1,13 @@
 // Desktop pet page: a three-tab inline panel and a compact desktop companion.
-import { STATUS_ANIM, createActivitySource } from './activity.mjs';
+import { STATUS_ANIM, createActivitySource, createSessionAgentAdapter, isPermissionError, normalizeSession } from './activity.mjs';
 import { DEFAULT_PREFERENCES, MAX_NOTICE_TIMEOUT_SECONDS, loadPreferences, preferenceRequest } from './preferences.mjs';
 import { restoreWindowPosition, fitWindowToScreen } from './window-position.mjs';
 import { aggregateText, notificationItems, noticeKey, noticeRemaining, notificationText, visibleNotices, createAnimationGate } from './pet-presentation.mjs';
 import { createReminderStore } from './activity-reminders.mjs';
 import { createCompactPetView, taskStatus } from './compact-pet-view.mjs';
+import {
+  activeUnreadCompletion, buildBellTasks, buildTaskPreviewState, deriveSessionProjects, expandedNoticeColumns, hostConfirmsCompletion, hostSupersedesCompletion, mergeCompactTaskLists,
+} from './compact-task-state.mjs';
 import { createPetQuota } from './pet-quota.mjs';
 import { createLiveProgress } from './live-progress.mjs';
 import { createNotificationPreviews } from './notification-previews.mjs';
@@ -82,16 +85,21 @@ function callBridge(fn) {
 }
 
 // ---------------------------------------------------------------------------
-// Public Mini App bridge. Resource preview must be explicitly requested.
+// Public Mini App bridge: `window.miniapp` (3.1.20+) with the 3.1.6 `window.mcode.miniapp` fallback.
 const params = new URLSearchParams(location.search);
+const modernHost = window.miniapp ?? null;
 const host = window.mcode?.miniapp ?? null;
-const win = host?.window ?? null;
-const agent = host?.agent ?? null;
-const hostMessage = host?.message ?? null;
-const hostNavigation = host?.host?.navigation ?? null;
+const win = modernHost?.window ?? host?.window ?? null;
+const agent = createSessionAgentAdapter();
+// Both expose append(text): the 3.1.20 composer and the 3.1.6 message bridge.
+const hostMessage = modernHost?.host?.composer ?? host?.message ?? null;
+const hostNavigation = modernHost?.host?.navigation ?? host?.host?.navigation ?? null;
+const hostUi = modernHost?.host?.ui ?? host?.host?.ui ?? null;
 const canOpenSession = typeof hostNavigation?.open === 'function';
 const explicitDemo = params.get('demo') === '1';
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+// pet.css hides the task detail card behind the list at this width until the detail is opened.
+const narrowPanel = matchMedia('(max-width: 640px)');
 
 // ---------------------------------------------------------------------------
 // State
@@ -129,7 +137,9 @@ const app = {
   selectedSessionId: null,
   detail: null,
   detailLoading: false,
+  detailRejected: false,
   detailError: null,
+  detailErrorSessionId: null,
   restoringPosition: false,
   awaitingPointer: false,
   positionRestoreToken: 0,
@@ -225,7 +235,6 @@ const els = {
   detailNote: $('detail-note'),
   activityRetry: $('activity-retry'),
   preferenceMsg: $('preference-msg'),
-  desktopDataToggle: $('desktop-data-enabled'),
   quotaToggle: $('subscription-quota-enabled'),
   accessMsg: $('access-msg'),
   noticeInput: $('notice-timeout'),
@@ -264,32 +273,11 @@ const els = {
 };
 let animationGate = null;
 let workbenchView = null;
-let previewBlurDeadline = 0;
 let bellView = '';
 let petNod;
 let shortcutHideTimer;
 let shortcutSize = { width: 84, height: 42 };
 let completionSequence = 0;
-let desktopCatalog;
-let catalogAccess;
-
-async function refreshDesktopCatalog() {
-  if (disposed || document.hidden || !prefs.desktopDataEnabled) return;
-  const { signal } = catalogAccess ??= new AbortController();
-  try {
-    const response = await fetch('/api/desktop-catalog', { cache: 'no-store', signal });
-    if (!response.ok) throw new Error('desktop_catalog_unavailable');
-    const { sessions, projects } = await response.json();
-    if (signal.aborted) return;
-    const bySession = new Map();
-    const firstSession = new Map();
-    for (const row of sessions) {
-      bySession.set(row.id, row.projectId);
-      if (!firstSession.has(row.projectId)) firstSession.set(row.projectId, row.id);
-    }
-    desktopCatalog = { bySession, firstSession, projects };
-  } catch { if (!signal.aborted) desktopCatalog = undefined; }
-}
 let petQuota = null;
 let liveProgress = null;
 let notificationTask = null;
@@ -395,35 +383,27 @@ async function initActivitySource() {
     if (disposed) return;
     syncObservedSessionState();
     applyActivity();
-  }, onProgress: (event) => {
-    if (desktopCatalog?.bySession.has(event.sessionId)) liveProgress?.receive(event);
-  } });
+  }, onProgress: (event) => { liveProgress?.receive(event); } });
   disposers.push(() => askObserver.dispose());
   activitySource = createActivitySource({
     agent,
-    refreshCatalog: refreshDesktopCatalog,
-    allowSession: (id) => Boolean(desktopCatalog?.bySession.has(id)),
-    onSettled: (event) => {
-      if (desktopCatalog?.bySession.has(event.sessionId)) liveProgress?.receive(event);
-      if (event.status === 'finished') {
-        const row = app.sessions.find((item) => item.sessionId === event.sessionId);
-        const completion = { sessionId: event.sessionId, turnId: event.turnId || row?.observedTurnId || `observed-${++completionSequence}`,
-          title: event.title || row?.title, text: typeof event.text === 'string' ? event.text : '', updatedAtMs: Date.now() };
-        if (desktopCatalog?.bySession.has(event.sessionId)) liveProgress?.complete(completion);
-        else void refreshDesktopCatalog().then(() => {
-          if (!disposed && desktopCatalog?.bySession.has(event.sessionId)) liveProgress?.complete(completion);
-        });
-      }
-    },
+    extraSessionIds: () => liveProgress?.unviewedSessionIds ?? [],
+    openSessionId: () => notificationTask?.sessionId ?? null,
+    onSettled: (event) => recordSettledTurn(event),
+    onSessionMissing: forgetMissingSession,
     pollingEnabled: !document.hidden,
     onChange(snapshot) {
       Object.assign(app, {
         availability: snapshot.availability, sessionsError: snapshot.error,
         rawSessions: snapshot.sessions, originSession: snapshot.originSession, aggregate: snapshot.aggregate,
         selectedSessionId: snapshot.selectedSessionId, detail: snapshot.detail,
-        detailLoading: snapshot.detailLoading, detailError: snapshot.detailError,
+        detailLoading: snapshot.detailLoading, detailRejected: Boolean(snapshot.detailRejected),
+        detailError: snapshot.detailError, detailErrorSessionId: snapshot.detailErrorSessionId,
       });
-      if (snapshot.availability === 'not_permitted') liveProgress?.clear();
+      if (snapshot.availability !== 'ready') {
+        if (snapshot.availability === 'not_permitted') notificationTask = null;
+        liveProgress?.clear();
+      }
       syncAskWatches();
       syncObservedSessionState();
       if (app.mode !== 'window' && !document.hidden) renderHeader();
@@ -448,16 +428,14 @@ function syncObservedSessionState() {
   const observed = askObserver?.getState();
   const needsAnswer = new Set(observed?.needsAnswerIds);
   const output = new Map(observed?.outputTurns.map((turn) => [turn.sessionId, turn]));
-  app.sessions = app.rawSessions.filter((row) => desktopCatalog?.bySession.has(row.sessionId))
-    .map((row) => ({ ...row, needsAnswer: row.status === 'running' && needsAnswer.has(row.sessionId),
+  app.sessions = app.rawSessions.map((row) => ({ ...row, needsAnswer: row.status === 'running' && needsAnswer.has(row.sessionId),
       outputTurn: row.status === 'running' ? output.get(row.sessionId) : undefined }));
   reminders.update(app.sessions);
 }
 
 function syncAskWatches() {
-  const eligible = app.rawSessions.filter((row) => desktopCatalog?.bySession.has(row.sessionId));
-  askObserver?.update({ availability: app.availability, sessions: eligible, trackSelected: app.mode === 'window',
-    selectedSessionId: app.selectedSessionId || eligible.find((row) => row.status === 'running')?.sessionId });
+  askObserver?.update({ availability: app.availability, sessions: app.rawSessions, trackSelected: app.mode === 'window',
+    selectedSessionId: app.selectedSessionId || app.rawSessions.find((row) => row.status === 'running')?.sessionId });
 }
 
 function setDemoStatus(status) {
@@ -499,7 +477,6 @@ function savePreferences(patch, message = els.preferenceMsg) {
 }
 
 function renderDataAccess() {
-  els.desktopDataToggle.checked = prefs.desktopDataEnabled;
   els.quotaToggle.checked = prefs.quotaEnabled;
   petQuota?.setEnabled(prefs.quotaEnabled);
 }
@@ -507,24 +484,6 @@ function renderDataAccess() {
 function updateDataAccess(key, enabled) {
   prefs[key] = enabled;
   renderDataAccess();
-  if (key === 'quotaEnabled') return;
-  if (enabled) {
-    void refreshDesktopCatalog().then(() => {
-      if (disposed || !prefs.desktopDataEnabled) return;
-      syncAskWatches();
-      syncObservedSessionState();
-      applyActivity();
-      if (app.mode !== 'window') renderHeader();
-    });
-  } else {
-    catalogAccess?.abort();
-    catalogAccess = desktopCatalog = undefined;
-    notificationTask = null;
-    syncAskWatches();
-    syncObservedSessionState();
-    applyActivity();
-    if (app.mode !== 'window') renderHeader();
-  }
 }
 
 async function setDataAccess(key, input) {
@@ -554,12 +513,14 @@ function selectSession(sessionId, report = (text, kind) => setMsg(els.sessionMsg
 // ---------------------------------------------------------------------------
 
 function describeOpenError(code) {
-  switch (code) {
+  // 3.1.20+ Hosts report upper-case codes (PERMISSION_DENIED); 3.1.6 uses lower-case ones.
+  switch (String(code).toLowerCase()) {
     case 'target_unavailable':
       return t('tasks.openTargetUnavailable');
     case 'unsupported_source':
       return t('tasks.openUnsupportedSource');
     case 'not_permitted':
+    case 'permission_denied':
       return t('tasks.openNotPermitted');
     case 'host_unavailable':
       return t('tasks.openHostUnavailable');
@@ -599,8 +560,8 @@ function appendDraftToHost(text) {
     () => ({ kind: 'ok', text: t('chat.draftAdded') }),
     (error) => {
       const code = errCode(error);
-      if (code === 'user_cancelled') return { kind: 'info', text: t('common.cancelled') };
-      if (code === 'result_unknown') return { kind: 'error', text: t('chat.draftUnknown') };
+      if (String(code).toLowerCase() === 'user_cancelled') return { kind: 'info', text: t('common.cancelled') };
+      if (String(code).toLowerCase() === 'result_unknown') return { kind: 'error', text: t('chat.draftUnknown') };
       return { kind: 'error', text: t('chat.actionError', { code }) };
     },
   );
@@ -661,10 +622,9 @@ function rememberHostLanguage(tag) {
 }
 
 function initHostUi() {
-  const ui = host?.host?.ui;
-  if (typeof ui?.subscribe !== 'function') return;
+  if (typeof hostUi?.subscribe !== 'function') return;
   try {
-    const subscription = ui.subscribe(({ theme, language }) => {
+    const subscription = hostUi.subscribe(({ theme, language }) => {
       if (theme === 'light' || theme === 'dark') root.dataset.theme = theme;
       if (rememberHostLanguage(language) && preferencesReady && prefs.language === 'auto') applyLanguage();
     }, { onError: (error) => console.warn('[pet] host_ui_unavailable:', errCode(error), error) });
@@ -703,7 +663,7 @@ function describeModeError(code, target) {
 }
 
 async function initMode() {
-  if (!host) {
+  if (!modernHost && !host) {
     applyMode('standalone');
     return;
   }
@@ -797,8 +757,8 @@ function applyMode(mode) {
   if (leavingWindow) { app.hovered = false; animationGate?.invalidate(); }
   app.mode = mode;
   bellView = '';
-  previewBlurDeadline = 0;
   notificationTask = null;
+  activitySource?.closeCard();
   syncAskWatches();
   app.workbenchOpen = false;
   app.workbenchNodded = false;
@@ -1042,7 +1002,9 @@ function resetHoverJump() {
 
 function updateHoverJump() {
   const point = app.pointer;
+  // A question waiting for an answer keeps its pose, as it does against the pointer gaze.
   if (disposed || app.mode !== 'window' || !app.pet || !point || app.drag || app.menuOpen || document.hidden ||
+      player.state === 'waiting' ||
       reducedMotion.matches || !pointInRect(els.sprite.getBoundingClientRect(), point.x, point.y)) {
     resetHoverJump();
     return;
@@ -1151,11 +1113,40 @@ function onSpritePointerDown(e) {
   }, HOLD_DELAY);
 }
 
+// Moves the window through the Host by a window-relative pointer offset, one confirmed step at a time.
+function moveHostWindow(dx, dy, absoluteTarget = null) {
+  if (!app.winPos || typeof win?.update !== 'function' || app.dragMove) return false;
+  const origin = app.winPos;
+  const x = absoluteTarget ? Math.round(absoluteTarget.x) : Math.round(origin.x + dx);
+  const y = absoluteTarget ? Math.round(absoluteTarget.y) : Math.round(origin.y + dy);
+  if (x === origin.x && y === origin.y) return false;
+  // Wait for the Host's new bounds before using another window-relative pointer sample.
+  const modeToken = app.positionRestoreToken;
+  app.dragMove = callBridge(() => win.update({ x, y, width: DESK_WIDTH, height: deskHeight(prefs.scale) }))
+    .then((state) => {
+      if (!disposed && app.mode === 'window' && modeToken === app.positionRestoreToken) onWindowState(state);
+    }).catch((error) => {
+      if (errCode(error) !== 'not_permitted') console.warn('[pet] drag_move_failed:', errCode(error));
+    }).finally(() => {
+      app.dragMove = null;
+      const release = app.pendingReleasePos;
+      app.pendingReleasePos = null;
+      if (release && !app.drag && !disposed && app.mode === 'window' && modeToken === app.positionRestoreToken) {
+        moveHostWindow(0, 0, release);
+      }
+    });
+  return true;
+}
+
 function onSpritePointerMove(e) {
   const d = app.drag;
-  if (!d || e.pointerId !== d.pointerId || app.scaleChanging || (!WINDOWS_DESKTOP && app.dragMove)) return;
+  // Windows drags natively; a gesture whose helper could not start is moved by the Host instead.
+  const hostDrag = !WINDOWS_DESKTOP || d?.hostDrag === true;
+  if (!d || e.pointerId !== d.pointerId || app.scaleChanging || (hostDrag && app.dragMove)) return;
   const dx = e.clientX - d.grabX;
   const dy = e.clientY - d.grabY;
+  d.lastDx = dx;
+  d.lastDy = dy;
   if (!d.active) {
     if (Math.hypot(dx, dy) <= DRAG_THRESHOLD) return;
     clearTimeout(d.holdTimer);
@@ -1166,29 +1157,20 @@ function onSpritePointerMove(e) {
     renderDeskShortcuts();
     els.sprite.classList.add('is-dragging');
     refreshInteractivity();
-    if (WINDOWS_DESKTOP) {
+    if (!hostDrag) {
       const limit = (offset) => Math.max(-512, Math.min(512, Math.round(offset)));
       void requestDesktopDrag('drag', { dx: limit(dx), dy: limit(dy) }).then((started) => {
-        if (!started && app.drag === d && !disposed && app.mode === 'window') {
-          showTransient(t('mode.positionFailed', { code: 'desktop_drag_unavailable' }), 'error');
-        }
+        // A helper that answers after release only ignored a finished flick; the next drag tries again.
+        if (started || app.drag !== d || disposed || app.mode !== 'window') return;
+        if (typeof win?.update === 'function' && app.winPos) {
+          d.hostDrag = true;
+          moveHostWindow(d.lastDx, d.lastDy);
+        } else showTransient(t('mode.positionFailed', { code: 'desktop_drag_unavailable' }), 'error');
       });
     }
   }
   if (!d.held) updateDragDirection(d, e.screenX);
-  if (!WINDOWS_DESKTOP && app.winPos) {
-    const origin = app.winPos;
-    const x = Math.round(origin.x + dx), y = Math.round(origin.y + dy);
-    if (x === origin.x && y === origin.y) return;
-    // Wait for the Host's new bounds before using another window-relative pointer sample.
-    const modeToken = app.positionRestoreToken;
-    app.dragMove = callBridge(() => win.update({ x, y, width: DESK_WIDTH, height: deskHeight(prefs.scale) }))
-      .then((state) => {
-        if (!disposed && app.mode === 'window' && modeToken === app.positionRestoreToken) onWindowState(state);
-      }).catch((error) => {
-        if (errCode(error) !== 'not_permitted') console.warn('[pet] drag_move_failed:', errCode(error));
-      }).finally(() => { app.dragMove = null; });
-  }
+  if (hostDrag) moveHostWindow(dx, dy);
 }
 
 function updateDragDirection(d, sx) {
@@ -1218,8 +1200,12 @@ function finishDrag(e, cancelled) {
   const d = app.drag;
   if (!d || e.pointerId !== d.pointerId) return;
   clearTimeout(d.holdTimer);
-  if (cancelled && d.active && WINDOWS_DESKTOP) void requestDesktopDrag('stop');
-  if (!cancelled && d.active) onSpritePointerMove(e);
+  if (cancelled && d.active && WINDOWS_DESKTOP && !d.hostDrag) void requestDesktopDrag('stop');
+  if (!cancelled && d.active) {
+    if ((!WINDOWS_DESKTOP || d.hostDrag) && app.dragMove && app.winPos) {
+      app.pendingReleasePos = { x: Math.round(app.winPos.x + (e.clientX - d.grabX)), y: Math.round(app.winPos.y + (e.clientY - d.grabY)) };
+    } else onSpritePointerMove(e);
+  }
   app.drag = null;
   try {
     if (els.sprite.hasPointerCapture(e.pointerId)) els.sprite.releasePointerCapture(e.pointerId);
@@ -1242,9 +1228,10 @@ function finishDrag(e, cancelled) {
 }
 
 function cancelDrag() {
+  app.pendingReleasePos = null;
   if (!app.drag && !app.dragging) return undefined;
   clearTimeout(app.drag?.holdTimer);
-  const stopped = app.drag?.active && WINDOWS_DESKTOP ? requestDesktopDrag('stop') : app.dragMove;
+  const stopped = app.drag?.active && WINDOWS_DESKTOP && !app.drag.hostDrag ? requestDesktopDrag('stop') : app.dragMove;
   if (app.dragging || app.drag?.held) player?.resumeAfterDrag();
   app.drag = null;
   app.dragging = false;
@@ -1342,23 +1329,10 @@ function pauseNotices(paused) {
 }
 
 function bellTasks() {
-  const running = app.sessions.filter((row) => row.status === 'running')
-    .sort((a, b) => Number(b.needsAnswer === true) - Number(a.needsAnswer === true) || b.updatedAtMs - a.updatedAtMs);
-  const runningIds = new Set(running.map((row) => row.sessionId));
-  const finished = (liveProgress?.unread ?? []).filter((row) => !runningIds.has(row.sessionId));
-  const included = new Set([...runningIds, ...finished.map((row) => row.sessionId)]);
   const previews = notificationPreviews?.getState().previews ?? {};
-  const errors = reminders.getState().items.filter((row) => row.displayStatus === 'error' && !included.has(row.sessionId));
-  return [
-    ...running.map((row) => {
-      const progress = liveProgress?.progress(row.sessionId);
-      const preview = row.needsAnswer ? t('status.needsAnswer')
-        : progress?.steps.at(-1) || progress?.text || t('status.runningText');
-      return { ...row, displayStatus: 'running', preview };
-    }),
-    ...finished.map((row) => ({ ...row, displayStatus: 'completed', preview: row.text || t('desk.noticeCompleted') })),
-    ...errors.map((row) => ({ ...row, preview: notificationText(row, previews) })),
-  ];
+  return buildBellTasks({ sessions: app.sessions, unread: liveProgress?.unread ?? [], reminderItems: reminders.getState().items,
+    getProgress: (id) => liveProgress?.progress(id), getNotificationText: (row) => notificationText(row, previews),
+    labels: { needsAnswer: t('status.needsAnswer'), running: t('status.runningText'), completed: t('desk.noticeCompleted') } });
 }
 
 function closeBellStack() {
@@ -1370,7 +1344,7 @@ function closeBellStack() {
 }
 
 function openNoticeInHost(id, toStop = false) {
-  if (app.availability !== 'ready' || !desktopCatalog?.bySession.has(id)) return;
+  if (app.availability !== 'ready') return;
   if (toStop && !app.sessions.some((row) => row.sessionId === id && row.status === 'running')) return;
   const completion = !toStop && liveProgress?.unread.find((row) => row.sessionId === id);
   void openSessionInHost(id).then((result) => {
@@ -1379,10 +1353,13 @@ function openNoticeInHost(id, toStop = false) {
       showTransient(result.text, 'error');
       return;
     }
-    if (result.kind !== 'ok' || !completion) return;
+    if (result.kind !== 'ok') return;
+    // A newer turn of this chat may have started while the Host opened it; its reply is still unseen.
     const native = app.sessions.find((row) => row.sessionId === id);
-    if (native?.liveCompleted && (!native.observedTurnId || native.observedTurnId === completion.turnId)) reminders.dismiss(id);
-    liveProgress?.viewed(id, completion.turnId);
+    const active = activeUnreadCompletion(completion, native);
+    if (!active) return;
+    if (native?.liveCompleted) reminders.dismiss(id);
+    liveProgress?.viewed(id, active.turnId);
     applyActivity();
   });
 }
@@ -1467,8 +1444,9 @@ function layoutExpandedNotices(count) {
   if (!expanded) return;
   const lower = app.workbenchOpen ? Math.max(100, Math.min(els.workbench.offsetHeight, 220)) : 48;
   const available = Math.max(40, els.desk.clientHeight - els.sprite.offsetHeight - lower - 24);
-  const columns = Math.ceil(count / Math.max(1, Math.floor(available / 41)));
+  const columns = expandedNoticeColumns({ count, availableHeight: available, availableWidth: els.notificationStack.clientWidth || undefined });
   els.desk.style.setProperty('--notice-lower-reserve', `${lower}px`);
+  els.noticeList.style.setProperty('--notice-max-height', `${available}px`);
   els.noticeList.style.setProperty('--notice-columns', String(columns));
 }
 
@@ -1944,16 +1922,20 @@ function setScale(value) {
     if (!current()) return;
     if (app.mode === 'window') {
       // Keep the pet centered above the same bottom edge as the window changes size.
+      const previousBounds = app.winBounds
+        ? { x: app.winBounds.x, y: app.winBounds.y, width: app.winBounds.width, height: app.winBounds.height }
+        : null;
       const height = deskHeight(value);
       const patch = { width: DESK_WIDTH, height };
-      if (app.winBounds) {
-        patch.x = Math.round(app.winBounds.x + (app.winBounds.width - DESK_WIDTH) / 2);
-        patch.y = Math.round(app.winBounds.y + app.winBounds.height - height);
+      if (previousBounds) {
+        patch.x = Math.round(previousBounds.x + (previousBounds.width - DESK_WIDTH) / 2);
+        patch.y = Math.round(previousBounds.y + previousBounds.height - height);
       }
       let state = null;
       try { state = await win.update(patch); }
       catch (error) {
         if (!current()) return;
+        renderScale();
         showTransient(t('mode.resizeFailed', { code: errCode(error) }), 'error');
         return;
       }
@@ -1966,7 +1948,18 @@ function setScale(value) {
         isCurrent: () => current() && app.mode === 'window',
       });
       if (!current() || result.cancelled) return;
-      if (result.error) { showTransient(t('mode.resizeFailed', { code: result.error }), 'error'); return; }
+      if (result.error) {
+        if (previousBounds && [previousBounds.x, previousBounds.y, previousBounds.width, previousBounds.height].every(Number.isFinite)) {
+          try {
+            const restored = await win.update(previousBounds);
+            if (current() && restored) onWindowState(restored);
+          } catch { /* Preserve the original fit error report below. */ }
+        }
+        if (!current()) return;
+        renderScale();
+        showTransient(t('mode.resizeFailed', { code: result.error }), 'error');
+        return;
+      }
       if (result.state) onWindowState(result.state);
       player.setScale(value);
       if (app.menuOpen) positionMenu();
@@ -2350,14 +2343,19 @@ function renderDetail() {
   const reply = needsAnswer ? t('status.needsAnswer') : detail?.lastAssistantText || '';
   // The reply is markdown; renderMarkdown keeps the DOM when the text is unchanged,
   // so a background refresh cannot disturb the reading position.
-  renderMarkdown(els.detailReply, reply);
+  // Deliverable cards open the conversation, like the detail's own open button.
+  renderMarkdown(els.detailReply, reply, { sessionId: canOpenSession && app.availability === 'ready' ? app.selectedSessionId : undefined,
+    onOpenSession: canOpenSession ? openSelectedSession : undefined });
   if (panelDetailId !== app.selectedSessionId) { els.detailReply.scrollTop = 0; panelDetailId = app.selectedSessionId; }
   renderDetailOpen(needsAnswer);
+  if (session && detail?.sessionId === session.sessionId) markPanelDetailRead(session, detail);
   els.detailNote.textContent = app.source === 'demo' ? t('tasks.demoNote')
     : app.availability !== 'ready' ? availabilityText()
       : app.detailLoading ? (detail ? t('tasks.replyUpdating') : t('tasks.replyLoading')) : !detail ? t('tasks.selectHint')
         : needsAnswer ? (canOpenSession ? t('tasks.answerNextOpen') : t('tasks.answerNextChat'))
-          : detail.lastAssistantText ? t('tasks.replyNote', { next: canOpenSession ? t('tasks.replyNextOpen') : t('tasks.replyNextChat') }) : t('tasks.replyEmpty');
+          : detail.lastAssistantText ? t('tasks.replyNote', { next: canOpenSession ? t('tasks.replyNextOpen') : t('tasks.replyNextChat') })
+            : status === 'aborted' ? t('status.abortedText')
+              : status === 'error' ? (detail.error || t('status.errorText')) : t('tasks.replyEmpty');
 }
 
 function renderDetailOpen(needsAnswer) {
@@ -2372,29 +2370,38 @@ function renderDetailOpen(needsAnswer) {
   els.detailOpen.textContent = needsAnswer ? t('tasks.goAnswer') : t('tasks.open');
 }
 
-async function openDeliveryWindow({ asset, title }) {
-  // The separate viewer can focus itself after the spawn request has returned.
-  const deadline = performance.now() + 5000;
-  previewBlurDeadline = deadline;
-  try {
-    const response = await fetch('/api/delivery-preview', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        asset, title, language: root.lang, theme: root.dataset.theme,
-        area: { x: screen.availLeft, y: screen.availTop, width: screen.availWidth, height: screen.availHeight },
-      }),
-    });
-    if (!response.ok) throw new Error('preview_window_unavailable');
-  } catch {
-    if (previewBlurDeadline === deadline) previewBlurDeadline = 0;
-    if (!disposed) showTransient(t('delivery.windowFailed'), 'error');
-  }
+function markPanelDetailRead(session, detail) {
+  const nav = panelNavigation?.getState();
+  // Only a detail on screen is read: the tasks tab, and on a narrow panel its opened detail page.
+  if (app.mode === 'window' || document.hidden || app.availability !== 'ready' || nav?.tab !== 'tasks' ||
+      narrowPanel.matches && !nav.taskDetail || app.detailLoading || app.detailRejected || app.detailError) return;
+  const detailTs = detail?.hostUpdatedAtMs ?? detail?.updatedAtMs;
+  const minDetailTs = Math.max(session?.minHostUpdatedAtMs ?? 0, session?.hostUpdatedAtMs ?? 0, detail?.minHostUpdatedAtMs ?? 0);
+  const earlierDetail = typeof session?.activityRevision === 'number' && typeof detail?.activityRevision === 'number'
+    && detail.activityRevision < session.activityRevision;
+  const mismatchedTurn = Boolean(session?.observedTurnId && detail?.observedTurnId && detail.observedTurnId !== session.observedTurnId);
+  if (earlierDetail || mismatchedTurn || !Number.isFinite(detailTs) || detailTs < minDetailTs) return;
+  const rawUnread = liveProgress?.unread.find((row) => row.sessionId === session.sessionId);
+  const panelSettled = liveProgress?.settled?.(session.sessionId);
+  const unconfirmedPanelSettled = panelSettled?.confirmedEmptyHost ? null : panelSettled;
+  const authoritativeUnread = rawUnread && unconfirmedPanelSettled?.turnId === rawUnread.turnId ? unconfirmedPanelSettled : rawUnread;
+  const unreadRow = activeUnreadCompletion(authoritativeUnread, session, detail);
+  const target = hostConfirmsCompletion(unreadRow, detail) ? unreadRow
+    : !unconfirmedPanelSettled && hostSupersedesCompletion(rawUnread, session, detail) ? rawUnread : null;
+  if (!target) return;
+  reminders.dismiss(session.sessionId);
+  liveProgress?.confirmSettled?.(session.sessionId, target.turnId, { hostHasText: Boolean(detail?.lastAssistantText) });
+  liveProgress?.viewed(session.sessionId, target.turnId);
 }
 
 function initWorkbench() {
   petQuota = createPetQuota({ document, ring: els.quotaRing, button: els.quickQuota });
-  liveProgress = createLiveProgress({ button: els.quickBell, isVisibleSession: (id) => desktopCatalog?.bySession.has(id),
+  // Persisted completions outside the latest 50 chats stay visible while the Host grants the read;
+  // a newer turn of the same chat, a muted chat or any unverified connection hides them like the bell list.
+  liveProgress = createLiveProgress({ button: els.quickBell,
+    isPinnedSession: (id) => id === app.selectedSessionId || id === notificationTask?.sessionId,
+    onRestored: () => { if (app.availability === 'ready') void activitySource?.refresh(); },
+    isVisibleSession: (id, row) => app.availability === 'ready' && !reminders.getState().mutedIds.includes(id) && (id.startsWith('pet:') || !activitySource || activitySource.isVerifiedSession(id)) && Boolean(activeUnreadCompletion(row ?? { sessionId: id }, app.sessions.find((s) => s.sessionId === id) ?? activitySource?.verifiedSession(id))),
     onChange: () => {
       syncQuickbar();
       if (app.mode === 'window' && !document.hidden) {
@@ -2410,14 +2417,7 @@ function initWorkbench() {
     onSelectTask: openTaskPreview,
     onOpenSession: canOpenSession ? openSessionInHost : null,
     onSelectChat: (sessionId) => activitySource?.selectSession(sessionId),
-    onOpenDelivery: openDeliveryWindow,
-    onOpenProject: typeof hostNavigation?.open === 'function' ? (projectId) => {
-      const project = desktopCatalog?.projects.find((item) => item.id === projectId);
-      if (!project) return { kind: 'error', text: t('chat.project.unavailable') };
-      if (!project.path) return openInHost({ id: 'home' });
-      const sessionId = desktopCatalog.firstSession.get(projectId);
-      return sessionId ? openSessionInHost(sessionId) : openInHost({ id: 'home' });
-    } : null,
+    onOpenProject: canOpenSession ? openProjectInHost : null,
     onAppendDraft: typeof hostMessage?.append === 'function' ? appendDraftToHost : null,
     quota: petQuota,
   });
@@ -2442,81 +2442,179 @@ function renderCompactView() {
   const previews = notificationPreviews?.getState().previews ?? {};
   const selected = app.sessions.find((row) => row.sessionId === app.selectedSessionId);
   const unread = liveProgress?.unread ?? [];
-  const unreadIds = new Set(unread.map((row) => row.sessionId));
-  const finishedRows = unread.map((row) => ({ ...row, status: 'idle', liveCompleted: true, previewText: row.text }));
-  const recent = [...finishedRows, ...notice.items.filter((item) => !unreadIds.has(item.sessionId)).map((item) => ({
-    ...item, previewText: previews[item.sessionId] || '',
-  }))];
+  const { recent, allSessions } = mergeCompactTaskLists({ sessions: app.sessions, unread, reminderItems: notice.items, previews });
   const task = workbenchView?.view === 'detail' ? notificationTask : null;
-  const detailState = task ? taskPreviewState(task, unread.find((row) => row.sessionId === task.sessionId)) : null;
-  const chatSessions = app.sessions.map((row) => ({ ...row, projectId: desktopCatalog?.bySession.get(row.sessionId) }));
-  const projects = app.availability === 'ready' ? desktopCatalog?.projects || [] : [];
-  workbenchView?.update({ reminders: { ...notice, items: recent },
-    allSessions: [...finishedRows, ...app.sessions.filter((row) => !unreadIds.has(row.sessionId))],
-    chatSessions, projects,
+  const rawTaskUnread = task ? unread.find((row) => row.sessionId === task.sessionId) : null;
+  const taskSettled = task ? liveProgress?.settled?.(task.sessionId) : null;
+  const taskCompletion = rawTaskUnread && taskSettled?.turnId === rawTaskUnread.turnId
+    ? taskSettled
+    : (!rawTaskUnread && taskSettled?.confirmedEmptyHost ? taskSettled : rawTaskUnread);
+  const detailState = task ? taskPreviewState(task, taskCompletion) : null;
+  const ready = app.availability === 'ready';
+  const catalog = deriveSessionProjects(ready ? app.sessions : [], { fallbackDefault: ready });
+  const chatSessions = app.sessions.map((row) => ({ ...row, projectId: catalog.bySession.get(row.sessionId) }));
+  // Compact Chat bridges only the untruncated current-epoch `settled` completion (independent of
+  // bell muting or 6000-char persistence); pre-restart `/api/completions` records never enter `settled`.
+  if (selected && selected.status !== 'idle') liveProgress?.retireSettled?.(selected.sessionId);
+  const liveSettled = app.selectedSessionId ? liveProgress?.settled?.(app.selectedSessionId) : null;
+  const selectedReadError = app.detailErrorSessionId === app.selectedSessionId ? app.detailError : null;
+  const selectedCompletion = liveSettled && !(liveSettled.confirmedEmptyHost && selectedReadError) && (selected?.observedTurnId
+    ? liveSettled.turnId === selected.observedTurnId
+    : Boolean(selected?.liveCompleted)) ? liveSettled : null;
+  const selectedState = app.selectedSessionId
+    ? taskPreviewState({ sessionId: app.selectedSessionId, row: selected }, selectedCompletion, { useCardFallback: false })
+    : { availability: app.availability, selectedSessionId: null, session: null, detail: null, detailLoading: app.detailLoading, detailError: app.detailError };
+  workbenchView?.update({ reminders: { ...notice, items: recent }, allSessions,
+    chatSessions, projects: catalog.projects,
     originId: app.originSession?.sessionId,
     notificationSelection: detailState,
-    taskSelection: { availability: app.availability, desktopDataDisabled: !prefs.desktopDataEnabled,
-      selectedSessionId: app.selectedSessionId, session: selected, detail: app.detail, detailLoading: app.detailLoading, detailError: app.detailError } });
+    taskSelection: selectedState });
   if (detailState?.readable && workbenchView.viewing(task.sessionId)) {
-    const turn = task.completion?.turnId || detailState.session?.observedTurnId || detailState.session?.updatedAtMs;
+    // Only the completion of the turn on screen (or an older pre-restart completion superseded by it) is read.
+    const card = activitySource?.card(task.sessionId);
+    const hostDetail = app.detail?.sessionId === task.sessionId ? app.detail : card?.detail ?? null;
+    const authoritative = app.sessions.find((row) => row.sessionId === task.sessionId) ?? activitySource?.verifiedSession(task.sessionId);
+    const unconfirmedTaskCompletion = taskCompletion?.confirmedEmptyHost ? null : taskCompletion;
+    const saved = activeUnreadCompletion(unconfirmedTaskCompletion, authoritative, hostDetail)
+      ?? (!taskSettled && hostSupersedesCompletion(rawTaskUnread, authoritative, hostDetail) ? rawTaskUnread : null);
+    const turn = saved?.turnId || detailState.session?.observedTurnId || detailState.session?.updatedAtMs;
     if (task.readTurn !== turn) {
       task.readTurn = turn;
       if (detailState.reminderCompleted) reminders.dismiss(task.sessionId);
-      liveProgress?.viewed(task.sessionId, task.completion?.turnId);
+      if (saved) {
+        liveProgress?.confirmSettled?.(task.sessionId, saved.turnId, { hostHasText: Boolean(hostDetail?.lastAssistantText) });
+        liveProgress?.viewed(task.sessionId, saved.turnId);
+      }
     }
-  } else if (!task && selected?.liveCompleted && app.detail?.sessionId === selected.sessionId &&
-      app.detail.updatedAtMs >= selected.updatedAtMs && workbenchView?.viewing(selected.sessionId)) {
-    reminders.dismiss(selected.sessionId);
-    liveProgress?.viewed(selected.sessionId, selected.observedTurnId);
+  } else if (!task && selected && app.detail?.sessionId === selected.sessionId && !app.detailLoading && !app.detailRejected && !app.detailError &&
+      !(typeof selected.activityRevision === 'number' && typeof app.detail.activityRevision === 'number' && app.detail.activityRevision < selected.activityRevision) &&
+      (!selected.observedTurnId || !app.detail.observedTurnId || app.detail.observedTurnId === selected.observedTurnId) &&
+      (app.detail.hostUpdatedAtMs ?? app.detail.updatedAtMs) >= Math.max(selected.minHostUpdatedAtMs ?? 0, selected.hostUpdatedAtMs ?? selected.updatedAtMs, app.detail.minHostUpdatedAtMs ?? 0) &&
+      (!selectedCompletion || selectedState.readable) && workbenchView?.viewing(selected.sessionId)) {
+    if (selected.liveCompleted) reminders.dismiss(selected.sessionId);
+    // When a matching current-epoch `settledRow` exists (holding up to 200k untruncated text), require
+    // confirmation against it so a 6000-char inbox prefix match on an earlier turn cannot retire it.
+    const rawUnread = unread.find((row) => row.sessionId === selected.sessionId);
+    const unreadRow = activeUnreadCompletion(rawUnread, selected, app.detail);
+    const unconfirmedSettled = selectedCompletion?.confirmedEmptyHost ? null : activeUnreadCompletion(selectedCompletion, selected, app.detail);
+    const ackTarget = unconfirmedSettled
+      ? (hostConfirmsCompletion(unconfirmedSettled, app.detail) ? unconfirmedSettled : null)
+      : hostConfirmsCompletion(unreadRow, app.detail) ? unreadRow
+        : hostSupersedesCompletion(rawUnread, selected, app.detail) ? rawUnread : null;
+    if (ackTarget) {
+      liveProgress?.confirmSettled?.(selected.sessionId, ackTarget.turnId, { hostHasText: Boolean(app.detail?.lastAssistantText) });
+      liveProgress?.viewed(selected.sessionId, ackTarget.turnId);
+    }
   }
 }
 
-function taskPreviewState(task, completion) {
-  const id = task.sessionId;
-  if (completion) task.completion = completion;
-  const saved = task.completion;
-  const native = app.sessions.find((row) => row.sessionId === id);
-  const allowed = app.availability === 'ready';
-  const observed = liveProgress?.progress(id);
-  const progress = saved && observed?.turnId !== saved.turnId ? null : observed;
-  const session = saved ? { ...saved, status: 'idle', liveCompleted: true } : native || task.row;
-  const hostDetail = app.detail?.sessionId === id ? app.detail : task.detail;
-  const hasReply = Boolean(saved?.text || hostDetail || progress?.text);
-  const detailLoading = Boolean(task.waiting || app.selectedSessionId === id && app.detailLoading);
-  const hostError = typeof hostDetail?.error === 'string' ? hostDetail.error
-    : typeof hostDetail?.error?.message === 'string' ? hostDetail.error.message : '';
-  const detailStatus = !saved && (hostDetail?.status === 'error' || session?.status === 'error') ? 'error' : session?.status;
-  const detail = hasReply || saved && !detailLoading ? { ...session, sessionId: id, status: detailStatus,
-    ...(!saved && hostError ? { error: hostError } : {}),
-    lastAssistantText: saved?.text || progress?.text || hostDetail?.lastAssistantText || '' } : null;
-  return { availability: allowed || saved || progress ? 'ready' : app.availability, selectedSessionId: id, session, detail,
-    detailLoading, detailError: saved ? null : task.error || (app.selectedSessionId === id ? app.detailError : null),
-    steps: progress?.steps, canOpenHost: allowed && !id.startsWith('pet:'),
-    reminderCompleted: native?.liveCompleted && (!saved || !native.observedTurnId || native.observedTurnId === saved.turnId),
-    readable: Boolean(detail && (saved || native?.liveCompleted && hostDetail && hostDetail.updatedAtMs >= native.updatedAtMs)) };
+function taskPreviewState(task, completion, { useCardFallback = true } = {}) {
+  if (useCardFallback && completion) activitySource?.noteCardFallback(task.sessionId, completion);
+  const card = useCardFallback ? activitySource?.card(task.sessionId) : null;
+  const isSelected = app.selectedSessionId === task.sessionId;
+  const rejected = Boolean(card?.rejected || isSelected && app.detailRejected);
+  const reading = Boolean(card?.reading || isSelected && app.detailLoading);
+  // The source forgets a deleted session at its next snapshot; the open card keeps that answer.
+  const error = card?.error || (app.detailErrorSessionId === task.sessionId ? app.detailError : task.error) || null;
+  let effectiveCompletion = completion ?? (error ? null : card?.fallback) ?? null;
+  if (effectiveCompletion?.confirmedEmptyHost && error) effectiveCompletion = null;
+  const verifiedOffList = !app.sessions.some((row) => row.sessionId === task.sessionId)
+    ? activitySource?.verifiedSession(task.sessionId) : null;
+  const hostDetail = app.detail?.sessionId === task.sessionId ? app.detail : card?.detail ?? null;
+  const authoritative = app.sessions.find((row) => row.sessionId === task.sessionId) ?? verifiedOffList;
+  const detailTs = hostDetail?.hostUpdatedAtMs ?? hostDetail?.updatedAtMs;
+  const minDetailTs = Math.max(authoritative?.minHostUpdatedAtMs ?? 0, authoritative?.hostUpdatedAtMs ?? 0, hostDetail?.minHostUpdatedAtMs ?? 0);
+  const earlierDetail = typeof authoritative?.activityRevision === 'number' && typeof hostDetail?.activityRevision === 'number'
+    && hostDetail.activityRevision < authoritative.activityRevision;
+  const turnMatchesDetail = !authoritative?.observedTurnId || !hostDetail?.observedTurnId || hostDetail.observedTurnId === authoritative.observedTurnId;
+  const freshClearDetail = Boolean(hostDetail) && !reading && !rejected && !error && !earlierDetail && turnMatchesDetail
+    && Number.isFinite(detailTs) && detailTs >= minDetailTs ? hostDetail : null;
+  if (useCardFallback && card?.fallback && freshClearDetail && (hostSupersedesCompletion(card.fallback, authoritative, freshClearDetail) ||
+      (hostConfirmsCompletion(card.fallback, freshClearDetail) && Boolean(freshClearDetail?.lastAssistantText)))) {
+    activitySource?.clearCardFallback?.(task.sessionId);
+    // Keep `completion` on this render only if still unread so `renderCompactView` can mark it viewed once.
+    if (!completion) effectiveCompletion = null;
+  }
+  const sessions = verifiedOffList && (!card?.detail || card.detail.status === verifiedOffList.status)
+    ? [...app.sessions, verifiedOffList] : app.sessions;
+  const descriptor = { sessionId: task.sessionId, row: task.row, waiting: Boolean(task.waiting || card?.loading),
+    reading: Boolean(card?.reading), rejected,
+    error: error === 'session_not_found' ? 'session_not_found' : (card?.error ?? task.error ?? null),
+    detail: card?.detail ?? null };
+  return buildTaskPreviewState({ task: descriptor, completion: effectiveCompletion, sessions, availability: app.availability, sessionsError: app.sessionsError,
+    selectedSessionId: app.selectedSessionId,
+    appDetail: app.detail, detailLoading: app.detailLoading, detailRejected: app.detailRejected,
+    detailError: error, detailErrorSessionId: error ? task.sessionId : app.detailErrorSessionId,
+    observedProgress: liveProgress?.progress(task.sessionId) });
 }
 
 function openTaskPreview(sessionId) {
-  const completion = liveProgress?.unread.find((row) => row.sessionId === sessionId);
+  const rawUnread = liveProgress?.unread.find((row) => row.sessionId === sessionId);
+  const openSettled = liveProgress?.settled?.(sessionId);
+  const completion = rawUnread && openSettled?.turnId === rawUnread.turnId ? openSettled : rawUnread;
   const row = app.sessions.find((item) => item.sessionId === sessionId);
   if (!row && !completion) return;
   bellView = '';
-  if (row?.liveCompleted) reminders.dismiss(sessionId);
-  const task = { sessionId, row, completion, waiting: false };
+  // Reminders are dismissed by renderCompactView once the reply is actually readable.
+  const task = { sessionId, row, waiting: false };
   notificationTask = task;
-  if (!sessionId.startsWith('pet:') && app.availability === 'ready') {
-    if (row && activitySource) {
-      task.waiting = !completion?.text;
-      void callBridge(() => activitySource.selectSession(sessionId)).catch((error) => { task.error = errCode(error); })
-        .finally(() => { task.waiting = false; if (notificationTask === task && app.workbenchOpen) renderCompactView(); });
-    } else if (typeof agent?.session === 'function' && !completion?.text) {
-      task.waiting = true;
-      void callBridge(() => agent.session(sessionId)).then((detail) => { task.detail = detail; }, (error) => { task.error = errCode(error); })
-        .finally(() => { task.waiting = false; if (notificationTask === task && app.workbenchOpen) renderCompactView(); });
-    }
+  const cached = activeUnreadCompletion(completion, row ?? activitySource?.verifiedSession(sessionId))?.text;
+  if (!sessionId.startsWith('pet:') && app.availability === 'ready' && activitySource) {
+    task.waiting = Boolean(row && !cached);
+    void callBridge(() => activitySource.openCard(sessionId, { showLoading: !cached, fallback: completion }))
+      .catch((error) => { task.error = failureOf(error); })
+      .finally(() => { task.waiting = false; if (notificationTask === task && app.workbenchOpen) renderCompactView(); });
   }
   void openWorkbench('detail');
+}
+
+// 3.1.20+ Hosts report upper-case codes; the activity source and the card compare lower case.
+const failureOf = (error) => String(errCode(error)).toLowerCase();
+
+// A session the Host no longer has leaves the bell: its unread completion is read and its reminder dismissed.
+function forgetMissingSession(sessionId) {
+  reminders.dismiss(sessionId);
+  liveProgress?.retireSettled?.(sessionId);
+  liveProgress?.viewed(sessionId);
+  if (notificationTask?.sessionId === sessionId && app.workbenchOpen) renderCompactView();
+}
+
+// The compact chat's project handoff target: opens the selected workspace's latest visible session (or Host
+// home for the default workspace, since `host.navigation.open` accepts `home` or a known `sessionId`).
+function openProjectInHost(projectId) {
+  const catalog = deriveSessionProjects(app.sessions, { fallbackDefault: app.availability === 'ready' });
+  const project = catalog.projects.find((item) => item.id === projectId);
+  if (!project) return { kind: 'error', text: t('chat.project.unavailable') };
+  if (!project.path) return openInHost({ id: 'home' });
+  const sessionId = catalog.firstSession.get(projectId);
+  return sessionId ? openSessionInHost(sessionId) : openInHost({ id: 'home' });
+}
+
+function recordSettledTurn(event) {
+  liveProgress?.receive(event);
+  if (event.status !== 'finished') {
+    liveProgress?.retireSettled?.(event.sessionId, event.turnId);
+    return;
+  }
+  const row = app.sessions.find((item) => item.sessionId === event.sessionId);
+  const nowMs = Date.now();
+  const hasTurnId = typeof event.turnId === 'string' && event.turnId.length > 0;
+  liveProgress?.complete({ sessionId: event.sessionId, turnId: hasTurnId ? event.turnId : `observed-${nowMs.toString(36)}-${++completionSequence}`,
+    syntheticTurnId: !hasTurnId,
+    title: event.title || row?.title, text: typeof event.text === 'string' ? event.text : '', updatedAtMs: nowMs,
+    // Only a Host record newer than the one seen before this turn started can be its reply; a poll
+    // may already have seen the finished turn before this event arrived.
+    afterHostUpdatedAtMs: activitySource?.preTurnHostUpdatedAtMs(event.sessionId) ?? null,
+    exactPrefix: typeof event.text === 'string' && event.text.length > 0 });
+}
+
+function clearCompletedTasks() {
+  activitySource?.clearCompleted();
+  // Mark every unviewed completion read — including muted or off-list completed sessions — so unmuting later
+  // never resurrects tasks whose completion notices were explicitly cleared.
+  for (const row of [...(liveProgress?.unviewedRows ?? liveProgress?.unread ?? [])]) {
+    liveProgress?.viewed(row.sessionId, row.turnId);
+  }
 }
 
 function focusFullPanel(view) {
@@ -2538,6 +2636,13 @@ function keepDeskPartVisible(element) {
 
 async function openWorkbench(view = 'tasks') {
   if (disposed) return;
+  if (view !== 'detail') {
+    notificationTask = null;
+    activitySource?.closeCard();
+    if ((view === 'tasks' || view === 'allTasks') && (!app.workbenchOpen || workbenchView?.view !== view)) {
+      activitySource?.revalidateOffList?.();
+    }
+  }
   app.workbenchView = view;
   if (app.mode !== 'window') {
     focusFullPanel(view);
@@ -2565,11 +2670,11 @@ async function openWorkbench(view = 'tasks') {
 
 async function closeWorkbench({ restoreFocus = true } = {}) {
   const token = ++app.workbenchRevision;
-  previewBlurDeadline = 0;
   app.compacting = true;
   app.workbenchOpen = false;
   app.workbenchNodded = false;
   notificationTask = null;
+  activitySource?.closeCard();
   if (restoreFocus && els.workbench.contains(document.activeElement)) els.sprite.focus({ preventScroll: true });
   workbenchView.close();
   root.classList.remove('workbench-open');
@@ -2767,12 +2872,11 @@ function bindPanel() {
   buildSegmented(els.scaleGroup, 'scale', SCALES, setScale);
   buildSegmented(els.languageGroup, 'language', LANGUAGE_OPTIONS, setLanguagePreference);
   listen(els.activityRetry, 'click', () => { void activitySource?.refresh(); });
-  listen(els.clearCompleted, 'click', () => { activitySource?.clearCompleted(); });
+  listen(els.clearCompleted, 'click', clearCompletedTasks);
   listen(els.popoutBtn, 'click', popOut);
   listen(els.detailOpen, 'click', openSelectedSession);
   listen(els.noticeInput, 'change', () => setNoticeTimeout(els.noticeInput.value));
   listen(els.noticeInput, 'blur', () => setNoticeTimeout(els.noticeInput.value));
-  listen(els.desktopDataToggle, 'change', () => { void setDataAccess('desktopDataEnabled', els.desktopDataToggle); });
   listen(els.quotaToggle, 'change', () => { void setDataAccess('quotaEnabled', els.quotaToggle); });
   listen(window, 'languagechange', () => { if (prefs.language === 'auto' && !hostTag()) applyLanguage(); });
 
@@ -2817,12 +2921,10 @@ function bindDesk() {
   });
   listen(window, 'blur', () => {
     if (app.mode !== 'window') return;
-    const openingPreview = performance.now() < previewBlurDeadline;
-    previewBlurDeadline = 0;
     onPointerLeave();
     closeMenu();
-    if (!openingPreview) closeBellStack();
-    if (app.workbenchOpen && !openingPreview && !app.dragging && !app.modeSwitching) {
+    closeBellStack();
+    if (app.workbenchOpen && !app.dragging && !app.modeSwitching) {
       void closeWorkbench({ restoreFocus: false });
     }
   });
@@ -2877,7 +2979,6 @@ function bindDesk() {
 
   listen(document, 'pointerdown', (e) => {
     if (app.mode !== 'window') return;
-    previewBlurDeadline = 0;
     noteInteraction();
     if (app.menuOpen && !els.menu.contains(e.target)) closeMenu();
     if (bellView && !els.quickBell.contains(e.target) && !els.notificationStack.contains(e.target)) closeBellStack();
@@ -2991,7 +3092,6 @@ async function boot() {
 function disposeApp() {
   if (disposed) return;
   disposed = true;
-  catalogAccess?.abort();
   resetHoverJump();
   stopLook();
   if (deskPointerFrame !== null) cancelAnimationFrame(deskPointerFrame);

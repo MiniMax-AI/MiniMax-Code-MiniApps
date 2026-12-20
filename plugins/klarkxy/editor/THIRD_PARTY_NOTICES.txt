@@ -1,0 +1,24 @@
+THIRD-PARTY NOTICES
+
+This package bundles the following third-party software into miniapp/client.
+The versions are pinned by sources/klarkxy/editor/package.json.
+
+1. BlockNote (@blocknote/core, @blocknote/react, @blocknote/mantine)
+   License: Mozilla Public License 2.0 (MPL-2.0), except the XL packages.
+   Source: https://github.com/TypeCellOS/BlockNote
+   The bundled files are unmodified build output. MPL-2.0 applies to those
+   files; modifications to them must be published under MPL-2.0.
+
+2. React and React DOM
+   License: MIT. Source: https://github.com/facebook/react
+
+3. Mantine (@mantine/core)
+   License: MIT. Source: https://github.com/mantinedev/mantine
+
+4. Vite and @vitejs/plugin-react (build tooling, not shipped)
+   License: MIT. Source: https://github.com/vitejs/vite
+
+5. ProseMirror packages (transitive dependency of BlockNote)
+   License: MIT. Source: https://github.com/ProseMirror
+
+Full license texts are available from the sources above.

@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "Requirement Inbox",
+    "description": "A personal parking lot for ideas, requirements and desires: capture one in seconds and keep it parked so it stops interrupting you, then push exactly one thing at a time. Filter by status and type, sort by priority or creation time, and export the whole board as JSON or Markdown.",
+    "credit": "[brianchankobe](https://github.com/brianchankobe)"
+  },
+  "zh-CN": {
+    "title": "需求管理面板",
+    "description": "个人使用的想法与需求停放池：30 秒记下一条并停放，让它别当场打断手头的事；定期回顾时挑一件真正要推进的，一次只推进一件事。支持按状态与类型筛选、按优先级或创建时间排序，并把整块面板导出为 JSON 或 Markdown。",
+    "credit": "[brianchankobe](https://github.com/brianchankobe)",
+    "readme": "README.zh-CN.md"
+  }
+}

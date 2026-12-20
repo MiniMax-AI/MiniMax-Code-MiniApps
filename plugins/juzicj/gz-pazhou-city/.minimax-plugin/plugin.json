@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "name": "gz-pazhou-city",
+  "displayName": "广州琶洲—广州塔 3D 场景",
+  "version": "1.0.0",
+  "description": "按公开地图数据（OpenStreetMap）生成的广州琶洲—广州塔一带三维城市场景，可第三人称走动、跑、跳，含车流、路灯、行道树、昼夜切换、小地图与数据署名。",
+  "author": "User",
+  "icon": "icon.png",
+  "category": "Other",
+  "exampleQueries": [
+    "打开广州琶洲—广州塔 3D 场景"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}

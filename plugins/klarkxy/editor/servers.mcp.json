@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "mcpServers": {
+    "editor": {
+      "type": "streamable-http",
+      "url": "http://127.0.0.1:9/mcp/editor",
+      "headers": {},
+      "description": "Editor 的托管 MCP：doc_status / doc_find / doc_open / doc_read / doc_insert / doc_replace / doc_edit_text / doc_undo。doc_find 按路径或正文在工作区找 .md；doc_open 支持只给文件名自动定位。写工具改的是用户侧边栏里看得见的内容；doc_undo 只还原最近一次 AI 补丁；编辑器未打开时先调 doc_open。",
+      "timeout": 60000
+    }
+  }
+}

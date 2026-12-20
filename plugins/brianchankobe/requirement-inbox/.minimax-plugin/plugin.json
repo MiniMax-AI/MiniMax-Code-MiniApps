@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "name": "requirement-inbox",
+  "displayName": "Requirement Inbox",
+  "version": "1.0.0",
+  "description": "A personal parking lot for ideas, requirements and desires: capture in seconds, keep them parked so they stop interrupting you, and push exactly one thing at a time.",
+  "author": "brianchankobe",
+  "icon": "icon.png",
+  "category": "Other",
+  "exampleQueries": [
+    "Open my requirement inbox.",
+    "Capture a new idea and park it."
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
