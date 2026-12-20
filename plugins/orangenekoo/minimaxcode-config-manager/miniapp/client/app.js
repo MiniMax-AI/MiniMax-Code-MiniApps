@@ -5,8 +5,10 @@ const session = Array.from(crypto.getRandomValues(new Uint8Array(16)),
   byte => byte.toString(16).padStart(2, '0')).join('');
 const tabs = [$('export'), $('import')];
 const encrypted = $('encrypted');
+const writeEnabled = $('write-enabled');
 const dialog = $('confirm');
 let importing = false;
+let writesEnabled = false;
 let busy = false;
 let revision = null;
 let items = [];
@@ -57,7 +59,7 @@ async function run(working, failure, operation) {
 }
 
 function selectable(item) {
-  return !importing || item.status === '新增' || item.status === '冲突';
+  return !importing || (writesEnabled && (item.status === '新增' || item.status === '冲突'));
 }
 
 function choose(item, checked) {
@@ -125,24 +127,23 @@ function addGroup(name, entries) {
   heading.append(toggle);
   const count = element('span', 'count');
   const all = element('label', 'all');
-  const available = entries.filter(selectable);
   const check = checkbox('全选' + name, checked => {
-    for (const item of available) choose(item, checked);
+    for (const item of entries) if (selectable(item)) choose(item, checked);
   });
-  check.disabled = !available.length;
   all.append(check, '全选');
   head.append(heading, count, all);
   const rows = entries.map(row);
   for (const entry of rows) body.append(entry.label);
   card.append(head, body);
   $('groups').append(card);
-  groups.push({ rows, count, check, available: available.length });
+  groups.push({ rows, count, check });
 }
 
 function populate(data, keepSelection = false) {
   const previous = new Set(selected);
   selected.clear();
   revision = data?.revision ?? null;
+  if (typeof data?.writes_enabled === 'boolean') writesEnabled = data.writes_enabled;
   items = data?.items ?? [];
   byId = new Map(items.map(item => [item.id, item]));
   const categories = new Map();
@@ -168,7 +169,9 @@ function selection() {
   const missing = chosen.some(item => item.requires && !selected.has(item.requires)
     && byId.get(item.requires)?.status !== '不变');
   let warning = '';
-  if (!importing && sensitive && !encrypted.checked) {
+  if (importing && revision !== null && !writesEnabled) {
+    warning = '写入本机配置当前关闭。你仍可预览；启用开关后才能选择并应用项目。';
+  } else if (!importing && sensitive && !encrypted.checked) {
     warning = '已保留敏感项。请开启加密，或取消勾选所有敏感项后再导出。';
   } else if (missing) {
     warning = '缺少依赖项。请勾选所需配置，或取消勾选依赖它的项目。';
@@ -191,6 +194,10 @@ function update() {
     if (active) $('workspace').setAttribute('aria-labelledby', tab.id);
   }
   $('protection').hidden = importing;
+  $('write-permission').hidden = !importing;
+  writeEnabled.checked = writesEnabled;
+  $('write-permission').setAttribute('aria-disabled', String(busy));
+  writeEnabled.disabled = busy;
   $('save-hint').textContent = encrypted.checked
     ? '保存位置和密钥均在系统窗口中设置。敏感项必须加密。'
     : '文件将以明文保存。请在系统窗口中选择安全的保存位置。';
@@ -204,12 +211,16 @@ function update() {
   $('empty').hidden = !!items.length || busy;
   $('empty').textContent = revision === null ? '尚未读取配置，请点击刷新。'
     : importing ? '文件中没有配置项。' : '未发现可导出的配置。';
-  for (const { rows, count, check, available } of groups) {
+  for (const { rows, count, check } of groups) {
     let n = 0;
+    let available = 0;
     for (const { id, input } of rows) {
+      input.disabled = !selectable(byId.get(id));
+      if (selectable(byId.get(id))) available++;
       input.checked = selected.has(id);
       if (input.checked) n++;
     }
+    check.disabled = busy || available === 0;
     check.checked = available > 0 && n === available;
     check.indeterminate = n > 0 && n < available;
     count.textContent = n + ' / ' + rows.length;
@@ -220,7 +231,7 @@ function update() {
     ? '新增 ' + (selected.size - conflicts) + ' 项 · 覆盖 ' + conflicts + ' 项'
     : (encrypted.checked ? '加密' : '明文') + '导出 · 敏感 ' + sensitive + ' 项';
   $('submit').textContent = importing ? '应用配置' : '导出配置';
-  $('submit').disabled = busy || !selected.size || !!warning || revision === null;
+  $('submit').disabled = busy || !selected.size || !!warning || revision === null || (importing && !writesEnabled);
 }
 
 async function scan(success = '') {
@@ -243,6 +254,7 @@ async function switchTab(next) {
     importing = next;
     encrypted.checked = true;
     feedback('');
+    if (next) writesEnabled = (await request('scan')).writes_enabled === true;
   });
   tabs[Number(importing)].focus();
   if (!importing) await scan();
@@ -290,6 +302,16 @@ tabs.forEach((tab, index) => {
   });
 });
 encrypted.addEventListener('change', () => { feedback(''); update(); });
+writeEnabled.addEventListener('change', () => {
+  const requested = writeEnabled.checked;
+  run(requested ? '请在系统窗口中确认启用本机配置写入…' : '正在关闭本机配置写入…',
+    '未能保存写入设置，请刷新后重试。', async () => {
+      const result = await request('write-preference', { enabled: requested });
+      writesEnabled = result.writes_enabled === true;
+      if (!writesEnabled) selected.clear();
+      feedback(result.message || (writesEnabled ? '已启用本机配置写入。' : '已关闭本机配置写入。'), writesEnabled ? 'warning' : '');
+    });
+});
 $('refresh').addEventListener('click', () => importing ? preview() : scan());
 $('choose').addEventListener('click', preview);
 $('submit').addEventListener('click', () => {
