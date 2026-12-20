@@ -136,6 +136,13 @@
     rootPath: document.getElementById('root-path'),
     btnPreviewHtml: document.getElementById('btn-preview-html'),
     btnRefresh: document.getElementById('btn-refresh'),
+    /* 修改备注：2026-12-19，Mavis，新增顶栏「代码调用层次图」按钮与弹窗元素引用 */
+    btnCallGraph: document.getElementById('btn-call-graph'),
+    callGraphModal: document.getElementById('call-graph-modal'),
+    callGraphClose: document.getElementById('call-graph-close'),
+    callGraphBackdrop: document.getElementById('call-graph-backdrop'),
+    callGraphBody: document.getElementById('call-graph-body'),
+    callGraphError: document.getElementById('call-graph-error'),
     btnSettings: document.getElementById('btn-settings'),
     btnOpenFolder: document.getElementById('btn-open-folder'),
     chkHidden: document.getElementById('chk-hidden'),
@@ -204,6 +211,9 @@
     file: null,
     viewMode: 'file',
     htmlPreviewPath: null,
+    erDiagram: null,
+    /* 修改备注：2026-12-19，Mavis，新增调用图状态（打开状态、模型、加载中与错误） */
+    callGraph: { open: false, model: null, loading: false, error: null, mode: 'file', focusId: null, drillFile: null },
     diff: { status: 'idle', path: null, staged: false, untracked: false, data: null, error: null, seq: 0 },
     compare: null,
     editor: null,
@@ -2192,6 +2202,7 @@
     state.selection = null;
     state.viewMode = 'file';
     state.htmlPreviewPath = null;
+    state.erDiagram = null;
     state.compare = null;
     state.diff = {
       status: 'idle',
@@ -2811,6 +2822,169 @@
    * @param {object} data 服务端文件响应
    * @param {number | null} [targetLineHint] 需要定位的行号
    */
+  /**
+   * 在 SQL 文件工具栏中追加“显示ER图”按钮。
+   * @param {HTMLElement} tools 工具栏容器
+   * @param {object} data 服务端文件响应
+   */
+  function appendErDiagramButton(tools, data) {
+    if (!window.MinimaxErDiagram || data.language !== 'sql' || data.binary || data.truncated) return;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn';
+    button.textContent = '显示ER图';
+    button.title = '根据当前 SQL 文件生成图形化 ER 图';
+    button.addEventListener('click', () => {
+      state.erDiagram = {
+        path: data.path,
+        model: window.MinimaxErDiagram.parseSqlEr(data.content || ''),
+      };
+      renderViewer();
+    });
+    tools.appendChild(button);
+  }
+
+  /**
+   * 关闭 ER 图视图，返回源码。
+   */
+  function closeErDiagram() {
+    state.erDiagram = null;
+    renderViewer();
+  }
+
+  /**
+   * 重新读取当前 SQL 文件并刷新 ER 图。
+   */
+  async function refreshErDiagram() {
+    const active = state.erDiagram;
+    if (!active) return;
+    const data = await api(`/api/file?path=${encodeURIComponent(active.path)}`);
+    if (!state.file || state.file.path !== active.path || !state.erDiagram) return;
+    state.file = { ...state.file, data };
+    state.erDiagram = {
+      path: active.path,
+      model: window.MinimaxErDiagram.parseSqlEr(data.content || ''),
+    };
+    renderViewer();
+  }
+
+  /* 修改备注：2026-12-19，Mavis，新增代码调用层次图的打开/关闭、加载与渲染逻辑 */
+
+  /**
+   * 同步顶栏「代码调用层次图」按钮的可用状态与文案。
+   */
+  function syncCallGraphButton() {
+    const btn = els.btnCallGraph;
+    if (!btn) return;
+    const active = state.callGraph.open;
+    btn.disabled = !state.root && !active;
+    btn.textContent = active ? '关闭调用图' : '代码调用层次图';
+    btn.title = active ? '关闭代码调用层次图' : '扫描项目并显示代码调用层次图';
+  }
+
+  /**
+   * 关闭调用层次图弹窗。
+   */
+  function closeCallGraph() {
+    state.callGraph.open = false;
+    state.callGraph.model = null;
+    state.callGraph.error = null;
+    state.callGraph.focusId = null;
+    state.callGraph.drillFile = null;
+    if (els.callGraphModal) els.callGraphModal.hidden = true;
+    if (els.callGraphBody) els.callGraphBody.replaceChildren();
+    syncCallGraphButton();
+  }
+
+  /**
+   * 渲染调用层次图弹窗内容。
+   */
+  function renderCallGraph() {
+    if (!els.callGraphBody) return;
+    els.callGraphBody.replaceChildren();
+    if (els.callGraphError) {
+      els.callGraphError.hidden = !state.callGraph.error;
+      els.callGraphError.textContent = state.callGraph.error || '';
+    }
+    if (state.callGraph.loading) {
+      const loading = document.createElement('p');
+      loading.className = 'modal-desc';
+      loading.setAttribute('role', 'status');
+      loading.textContent = '正在扫描项目…';
+      els.callGraphBody.appendChild(loading);
+      return;
+    }
+    if (!state.callGraph.model) return;
+    els.callGraphBody.appendChild(
+      window.MinimaxCallGraph.buildCallGraphView(
+        state.callGraph.model,
+        {
+          onClose: closeCallGraph,
+          onRefresh: () => loadCallGraph(true),
+          onJump: (file, line) => {
+            closeCallGraph();
+            void loadFile(file, line || null);
+          },
+          onModeChange: (mode) => {
+            state.callGraph.mode = mode;
+            if (mode !== 'file') state.callGraph.drillFile = null;
+            if (mode !== 'focus') state.callGraph.focusId = null;
+            renderCallGraph();
+          },
+          onFocusChange: (id) => {
+            state.callGraph.focusId = id;
+            renderCallGraph();
+          },
+          onDrillDown: (file) => {
+            state.callGraph.mode = 'method';
+            state.callGraph.focusId = null;
+            state.callGraph.drillFile = file;
+            renderCallGraph();
+          },
+        },
+        {
+          mode: state.callGraph.mode,
+          focusId: state.callGraph.focusId,
+          drillFile: state.callGraph.drillFile,
+        },
+      ),
+    );
+  }
+
+  /**
+   * 请求并展示调用层次图。
+   */
+  async function loadCallGraph(refresh) {
+    state.callGraph.open = true;
+    state.callGraph.loading = true;
+    state.callGraph.error = null;
+    syncCallGraphButton();
+    if (els.callGraphModal) els.callGraphModal.hidden = false;
+    renderCallGraph();
+    try {
+      const suffix = refresh ? '?refresh=1' : '';
+      state.callGraph.model = await api(`/api/call-graph${suffix}`);
+      state.callGraph.error = null;
+    } catch (error) {
+      state.callGraph.model = null;
+      state.callGraph.error = describeError(error);
+    } finally {
+      state.callGraph.loading = false;
+      renderCallGraph();
+    }
+  }
+
+  /**
+   * 打开或关闭调用层次图。
+   */
+  function toggleCallGraph() {
+    if (state.callGraph.open) {
+      closeCallGraph();
+      return;
+    }
+    void loadCallGraph(false);
+  }
+
   function renderFileView(container, data, targetLineHint) {
     const article = document.createElement('article');
     article.className = 'file-view';
@@ -2975,6 +3149,8 @@
       tools.appendChild(editBtn);
       /* 修改备注：2026-12-19，Mavis，非编辑态下 .md 文件显示导出 PDF / Word 按钮 */
       appendMarkdownExportButtons(tools, data);
+      /* 修改备注：2026-12-19，Mavis，SQL 文件显示「显示ER图」按钮 */
+      appendErDiagramButton(tools, data);
       /* 修改备注：2026-12-19，Mavis，程序文件显示「一键加注释」按钮 */
       appendCodeCommentButton(tools, data);
       const sep = document.createElement('span');
@@ -3737,6 +3913,8 @@
     if (!(state.editor && state.editor.active)) state.editorUi = null;
     viewer.replaceChildren();
     syncHtmlPreviewButton();
+    /* 修改备注：2026-12-19，Mavis，项目根目录变化后同步「代码调用层次图」按钮可用状态 */
+    syncCallGraphButton();
 
     if (!state.root) {
       viewer.appendChild(buildRootSetup());
@@ -3789,6 +3967,19 @@
       });
       view.setAttribute('role', 'alert');
       viewer.appendChild(view);
+      return;
+    }
+
+    if (state.erDiagram && state.erDiagram.path === file.path && file.status === 'ready') {
+      viewer.appendChild(
+        window.MinimaxErDiagram.buildErDiagramView(file.data, state.erDiagram.model, {
+          onBack: closeErDiagram,
+          onRefresh: refreshErDiagram,
+          onError: (error) => {
+            window.alert(describeError(error));
+          },
+        }),
+      );
       return;
     }
 
@@ -6280,6 +6471,12 @@
     }
     document.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape') return;
+      /* 修改备注：2026-12-19，Mavis，Esc 优先关闭代码调用层次图弹窗 */
+      if (els.callGraphModal && !els.callGraphModal.hidden) {
+        event.preventDefault();
+        closeCallGraph();
+        return;
+      }
       if (els.folderModal && !els.folderModal.hidden) {
         event.preventDefault();
         closeFolderModal();
@@ -6306,6 +6503,23 @@
       /* 修改备注：2026-12-18 15:30，Mavis，刷新前先同步当前会话项目目录，切换项目后点击刷新可切到新项目并更新标题 */
       void handleRefreshClick();
     });
+
+    /* 修改备注：2026-12-19，Mavis，顶栏「代码调用层次图」按钮：打开/关闭调用层次图弹窗 */
+    if (els.btnCallGraph) {
+      els.btnCallGraph.addEventListener('click', () => {
+        toggleCallGraph();
+      });
+    }
+    if (els.callGraphClose) {
+      els.callGraphClose.addEventListener('click', () => {
+        closeCallGraph();
+      });
+    }
+    if (els.callGraphBackdrop) {
+      els.callGraphBackdrop.addEventListener('click', () => {
+        closeCallGraph();
+      });
+    }
 
     if (els.tabFiles) {
       els.tabFiles.addEventListener('click', () => switchSidebarTab('files'));

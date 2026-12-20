@@ -24,6 +24,8 @@
         </div>
         <div class="toolbar" role="toolbar" aria-label="文件树操作">
           <button type="button" class="btn" id="btn-preview-html" title="预览渲染后的 HTML" hidden>预览HTML</button>
+          <!-- 修改备注：2026-12-19，Mavis，新增「代码调用层次图」按钮，位于刷新按钮左侧 -->
+          <button type="button" class="btn" id="btn-call-graph" title="扫描项目并显示代码调用层次图" disabled>代码调用层次图</button>
           <button type="button" class="btn" id="btn-refresh" title="重新读取当前会话项目、目录树与当前文件" disabled>刷新</button>
           <label class="check" for="chk-hidden">
             <input type="checkbox" id="chk-hidden" />
@@ -108,6 +110,18 @@
         </aside>
       </div>
     </div>
+    <!-- 修改备注：2026-12-19，Mavis，新增代码调用层次图弹窗（与设置/目录弹窗平级） -->
+    <div class="modal" id="call-graph-modal" hidden>
+      <div class="modal-backdrop" id="call-graph-backdrop"></div>
+      <section class="modal-card call-graph-card" role="dialog" aria-modal="true" aria-labelledby="call-graph-title">
+        <div class="modal-head">
+          <h2 id="call-graph-title">代码调用层次图</h2>
+          <button type="button" class="btn btn-small" id="call-graph-close" aria-label="关闭调用层次图">关闭</button>
+        </div>
+        <div id="call-graph-body" class="call-graph-body"></div>
+        <p class="field-error" id="call-graph-error" role="alert" hidden></p>
+      </section>
+    </div>
     <div class="modal" id="settings-modal" hidden>
       <div class="modal-backdrop" id="settings-backdrop"></div>
       <section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="settings-title">
@@ -185,6 +199,8 @@
       </section>
     </div>
     <script src="/assets/export.js"></script>
+    <script src="/assets/er-diagram.js"></script>
+    <script src="/assets/call-graph.js"></script>
     <script src="/assets/app.js"></script>
   </body>
 </html>

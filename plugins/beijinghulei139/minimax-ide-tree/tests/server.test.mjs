@@ -381,6 +381,7 @@ test('MCP endpoint initializes and lists read-only idetree tools', async () => {
     const list = await listRes.json();
     const names = list.result.tools.map((tool) => tool.name).sort();
     assert.deepEqual(names, [
+      'idetree.call_graph',
       'idetree.git_diff',
       'idetree.git_status',
       'idetree.imports',
@@ -792,6 +793,69 @@ test('state route stores and clamps the persisted UI zoom scale', async () => {
 
     const saved = JSON.parse(await readFile(join(dataDir, 'state.json'), 'utf8'));
     assert.equal(saved.uiScale, 0.6);
+  } finally {
+    await lifecycle.dispose();
+    controller.abort();
+    await rm(baseDir, { recursive: true, force: true });
+  }
+});
+
+test('call graph route analyzes the project and caches the result', async () => {
+  /* 修改备注：2026-12-19，Mavis，新增调用图路由测试：覆盖只读扫描、node_modules 跳过与进程内缓存 */
+  const baseDir = await mkdtemp(join(tmpdir(), 'minimax-ide-tree-call-graph-test-'));
+  const workspaceDir = join(baseDir, 'workspace');
+  const dataDir = join(baseDir, 'data');
+  await mkdir(dataDir, { recursive: true });
+  await mkdir(join(workspaceDir, 'src'), { recursive: true });
+  await mkdir(join(workspaceDir, 'node_modules', 'pkg'), { recursive: true });
+  await writeFile(
+    join(workspaceDir, 'src', 'app.js'),
+    'export function main() {\n  loadConfig();\n}\nexport function loadConfig() {\n  return 1;\n}\n',
+    'utf8',
+  );
+  await writeFile(join(workspaceDir, 'node_modules', 'pkg', 'index.js'), 'export function skipped() {}\n', 'utf8');
+
+  const port = await freePort();
+  const controller = new AbortController();
+  const context = {
+    pluginId: 'minimax-ide-tree',
+    pluginRoot: packageRoot,
+    dataDir,
+    listen: { host: '127.0.0.1', port },
+    signal: controller.signal,
+    session: {
+      async get(sessionId) {
+        if (sessionId === 'session-1') return { sessionId, workspaceDir, isDefaultWorkspace: false };
+        const error = new Error('session_not_found');
+        error.code = 'SESSION_NOT_FOUND';
+        throw error;
+      },
+    },
+    logger: { debug() {}, info() {}, warn() {}, error() {} },
+  };
+  const lifecycle = await start(context);
+  const base = `http://127.0.0.1:${port}`;
+
+  try {
+    const rootRes = await fetch(`${base}/api/root`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: base },
+      body: JSON.stringify({ path: workspaceDir, sessionId: 'session-1' }),
+    });
+    assert.equal(rootRes.status, 200);
+
+    const res = await fetch(`${base}/api/call-graph`);
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    const ids = body.nodes.map((node) => node.id);
+    assert.equal(ids.includes('src/app.js::main'), true);
+    assert.equal(ids.includes('src/app.js::loadConfig'), true);
+    assert.equal(ids.includes('node_modules/pkg/index.js::skipped'), false);
+    assert.equal(body.edges.some((edge) => edge.from === 'src/app.js::main'), true);
+    assert.equal(body.stats.scannedFiles >= 1, true);
+
+    const cached = await (await fetch(`${base}/api/call-graph`)).json();
+    assert.equal(cached.generatedAt, body.generatedAt);
   } finally {
     await lifecycle.dispose();
     controller.abort();

@@ -85,7 +85,7 @@ English documentation: [README.md](README.md)。
 
 ### 9. 让 Agent 直接调用 MCP 工具
 
-- 插件声明了托管 MCP server `idetree`（端点 `/mcp/idetree`），宿主 Agent 无需打开页面即可调用 7 个只读工具：`idetree.tree`、`idetree.search`、`idetree.read_lines`、`idetree.outline`、`idetree.imports`、`idetree.git_status`、`idetree.git_diff`。
+- 插件声明了托管 MCP server `idetree`（端点 `/mcp/idetree`），宿主 Agent 无需打开页面即可调用 8 个只读工具：`idetree.tree`、`idetree.search`、`idetree.read_lines`、`idetree.outline`、`idetree.imports`、`idetree.call_graph`、`idetree.git_status`、`idetree.git_diff`。
 - 工具复用工作台同一套路径校验与只读逻辑：只读取当前项目根目录内的内容，禁止 `..` 与符号链接越界，不提供写文件、执行脚本或切换目录的工具。
 - `idetree.read_lines` 的行号为 1-based 闭区间，单次最多 400 行，超出时返回 `hasMore` / `truncated`；`idetree.search` 返回文件名命中与带行号的文本命中。
 - 工具清单与错误码见内置 Skill `skills/ide-tree-guide/SKILL.md`；这些工具不增加新的数据访问范围，也不影响三个本地操作开关。
@@ -95,6 +95,22 @@ English documentation: [README.md](README.md)。
 - 在 MacBook 上按 `Command +`（`⌘+`，部分键盘为 `⌘=`）放大整个工作台，按 `Command -`（`⌘-`）缩小；按 `Command 0`（`⌘0`）恢复 100%。
 - 缩放作用于整个界面：目录树、工具条、代码区、符号大纲、Git diff 与 AI 面板一起变化；它只改变显示比例，不会修改项目文件内容。
 - 每次调整 10%，范围为 60%–200%；缩放比例会记住，刷新或重新打开后恢复。Windows / Linux 可使用 `Ctrl+` / `Ctrl-` / `Ctrl0`。
+
+### 11. 查看 SQL 文件的 ER 图
+
+- 打开 `.sql` 文件后，在文件工具条点击「显示ER图」，当前文件视图会切换为根据当前 SQL 文本在本地生成的 ER 图。
+- 解析器识别 `CREATE TABLE`、字段、主键和外键，兼容 MySQL / PostgreSQL / SQLite 常见写法；不支持的语句会被跳过并在图上方提示。
+- 图视图支持缩放、拖拽、查看字段详情、从磁盘刷新、导出 SVG/PNG，以及返回源码。
+
+### 12. 代码调用层次图
+
+- 点击顶栏（刷新按钮左侧）的「代码调用层次图」，会扫描当前项目并以弹窗展示分层调用图：每个函数只出现一次，层级按调用深度排列，曲线箭头从调用方指向被调用方。
+- 扫描完全在本地只读进行：用与语言无关的启发式识别函数定义与调用，并与项目内符号消歧；无法在项目内匹配的调用显示为灰色外部节点。
+- 弹窗默认「文件级」：方法按文件折叠成节点，跨文件边按调用次数加粗，未匹配的外部调用折叠为一个灰色节点；点击文件可下钻到该文件的方法及 1 跳调用上下文。
+- 可切换到「方法级」看全量函数图，或「聚焦」只看某个函数上下各 2 层的调用链；聚焦模式下点任意节点即可换焦点，「重置焦点」回到代表性入口。
+- 单击节点高亮调用链，双击打开文件并定位到定义行；工具条还提供缩放、适应窗口与 SVG/PNG 导出。
+- 文档与数据文件（`.md`、`.json`、`.yaml` 等）不参与扫描，避免文档里的代码示例变成假节点。
+- 大项目有明确上限：最多扫描 3000 个文件、20 MB 源码、1500 个节点与 200 个外部节点，弹窗会说明跳过了什么、截断了什么。
 
 ## 界面按钮速查
 
@@ -149,6 +165,9 @@ HTML 预览运行在不透明源沙箱中，并通过 CSP 禁止页面脚本发�
 
 ## 最近更新
 
+- **1.5.0**：新增项目级代码调用层次图弹窗，支持文件级/方法级/聚焦三档粒度、文件下钻、调用链高亮、跳转代码与 SVG/PNG 导出；新增只读 MCP 工具 `idetree.call_graph`。
+- **1.4.1**：修复 ER 图配色：表框统一使用显式白色背景与黑色文字，不再依赖 SVG 呈现属性无法解析的主题变量。
+- **1.4.0**：新增 SQL 文件 ER 图视图，本地绘制表、字段、主键和外键，支持缩放、拖拽、字段详情、导出 SVG/PNG、刷新与返回代码。
 - **1.3.1**：新增整体界面缩放：MacBook 上 `⌘+` 放大、`⌘-` 缩小、`⌘0` 恢复 100%（Windows / Linux 为 `Ctrl+` / `Ctrl-` / `Ctrl0`）；比例限制在 60%–200%，每次 10%，并随视图状态持久化。
 - **1.3.0**：新增托管 MCP server `idetree`，向宿主 Agent 暴露 7 个只读工具（目录、搜索、按行读取、符号大纲、import 引用、Git 状态与 diff）；工具复用工作台的路径边界与只读逻辑，并更新内置 Skill 与双语文档。
 - **1.2.12**：新增内置 Skill `ide-tree-guide`，让宿主 Agent 按统一说明指导用户打开工作台、浏览/搜索代码、处理 Git 与 AI 操作、按权限编辑或运行项目。
@@ -204,7 +223,7 @@ HTML 预览运行在不透明源沙箱中，并通过 CSP 禁止页面脚本发�
 
 - MiniMax Code 3.1.27 桌面端，macOS（Apple silicon）。
 - 要求 MiniMax Code 3.1.20 及以上版本（`miniapp/miniapp.json` 中的 `engines.mcode`）。
-- 1.3.0 的 MCP 端点与 7 个只读工具由 `node --test tests/server.test.mjs` 覆盖（初始化、工具清单、搜索与按行读取、目录/大纲/引用、Git 状态与 diff，以及无根目录、路径穿越、符号链接越界的错误码）；托管 MCP 在宿主客户端内的工具发现与调用尚未实测。
+- MCP 端点由 `node --test tests/server.test.mjs` 覆盖（初始化、全部 8 个工具的工具清单、搜索与按行读取、目录/大纲/引用、调用图路由与缓存、Git 状态与 diff，以及无根目录、路径穿越、符号链接越界的错误码）；托管 MCP 在宿主客户端内的工具发现与调用尚未实测。
 - 客户端验收覆盖（1.2.3–1.2.9；从 1.2.5 起，写入与脚本功能需先开启对应开关）：自动加载当前项目目录树、嵌套目录展开与折叠、点击文件显示高亮内容与行号、二进制文件占位、隐藏文件开关、刷新后状态恢复、全局搜索与点击命中定位行、符号大纲定位与 import 跳转、GBK 编码的 `.bat` 文件显示、图片预览、Git 状态与工作区/暂存区/未跟踪 diff、直接编辑与 `Ctrl/⌘+S` 保存、外部修改冲突保留草稿、AI 会话刷新后恢复、「交给 Agent 执行」后自动展示修改对比、`.bat` 文件显示「运行BAT」按钮且非 Windows 下禁用并提示、shell 脚本显示「运行Shell脚本」按钮且非 shell 文件不显示、HTML 文件顶部显示「预览HTML」按钮并可在沙箱中渲染页面与相对资源，以及浏览器 console 与网络日志无错误、无失败请求。Windows 上调用 `cmd.exe` 实际运行 BAT 的行为需在 Windows 宿主上验证；Linux 下终端模拟器启动需在对应桌面环境验证。1.2.5 的默认关闭「权限设置」对话框已在同一客户端验证（三个开关默认关闭，开启「允许写入项目文件」前「编辑」禁用、开启后可用、关闭后再次禁用），服务端 403 行为由 `node --test tests/server.test.mjs` 覆盖（默认只读模式下文件写入、脚本执行与自定义目录切换均返回 HTTP 403；开启写入开关后保存成功）。1.2.6–1.2.8 的头部项目名称/路径同步、📁 目录选择器与 👀 大纲折叠也在同一客户端验证（头部标题显示项目目录名、刷新同步当前会话项目，📁 按钮位于项目名称前；开启「允许打开任意目录」后目录选择器可浏览子目录、返回上一级、输入绝对路径前往并切换项目，关闭时显示门禁提示并引导到权限设置；点击 👀 折叠与展开大纲与引用），且 console 与网络日志无错误、无失败请求；`node --test tests/server.test.mjs` 同时覆盖 `GET /api/dirs` 默认 403、开启后列出子目录并切换自定义目录。1.2.9 在同一客户端验证：仅 Markdown 文件显示「导出PDF格式」「导出Word格式」按钮，可将 `README.pdf`（9 页，已目视检查首页标题层级、加粗、行内代码、链接与中文）与 `README.docx`（有效 OOXML 压缩包，中文内容可提取）保存到 `~/Downloads` 且不覆盖已有文件；临时 Python 文件显示「一键加注释」按钮，点击后调用宿主 Agent 添加简洁中文注释且未改动可执行代码，并自动展示修改对比；截断大文件的 Markdown 导出与 Microsoft Word 中打开 `.docx` 的显示效果未单独验证。1.2.10 在同一客户端验证：工作区根目录无可用启动清单时 **▶️** 按钮禁用并显示说明；切换到临时 Node 测试项目（`package.json` 的 `dev` 脚本）后按钮启用且悬停显示识别到的命令，点击后页面显示「已启动：npm run dev」，macOS Terminal 在项目根目录打开并执行 `npm run dev`，窗口可看到脚本输出与 `[Process exited with code 0]`，退出后停留在项目目录提示符且无挂起作业；切回原项目后按钮恢复禁用。`node --test tests/server.test.mjs` 覆盖 Node/Python/Java/Go/根目录脚本识别、未识别与无目录状态，以及 `POST /api/run-project` 默认返回 HTTP 403。Python/Java/Go 项目的实际启动与 Windows/Linux 终端启动未单独验证。1.2.11 在同一客户端验证：无启动入口时悬浮 ▶️ 显示未识别原因与支持清单；临时 Node 测试项目关闭「允许运行本地脚本」后悬浮显示不可点击原因与开启路径，重新开启后恢复可点击并显示识别命令。1.2.12 新增内置 Skill `skills/ide-tree-guide/SKILL.md`，并通过社区仓库 `npm run check` 与 `npm run validate` 校验（Skill frontmatter、manifest 引用与包结构均通过）。
 
 ## 数据与访问

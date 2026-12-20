@@ -7,6 +7,9 @@ import { homedir, tmpdir } from 'node:os';
 import { readFile, writeFile, rename, stat, realpath, readdir, open, unlink, mkdir } from 'node:fs/promises';
 import { join, resolve, relative, isAbsolute, basename, dirname, posix } from 'node:path';
 
+/* 修改备注：2026-12-19，Mavis，新增项目级调用关系分析模块（只读扫描，产出函数调用图） */
+import { analyzeCallGraph } from './call-graph.mjs';
+
 const execFileAsync = promisify(execFile);
 
 /** 单个文件最多读取的字节数（超出部分截断，只读查看足够）。 */
@@ -168,6 +171,12 @@ const MCP_TOOLS = Object.freeze([
       required: ['path'],
       additionalProperties: false,
     },
+  },
+  {
+    /* 修改备注：2026-12-19，Mavis，新增调用图工具：输出按调用深度分层的函数节点与调用边 */
+    name: 'idetree.call_graph',
+    description: '分析当前项目内的函数调用关系，返回按调用深度分层的节点、调用边与统计信息。',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
     name: 'idetree.git_status',
@@ -2454,6 +2463,9 @@ export async function start(context) {
     ['/assets/app.css', { file: join(clientDir, 'app.css'), type: 'text/css; charset=utf-8' }],
     /* 修改备注：2026-12-19，Mavis，新增 Markdown 导出模块静态资源 /assets/export.js */
     ['/assets/export.js', { file: join(clientDir, 'export.js'), type: 'text/javascript; charset=utf-8' }],
+    ['/assets/er-diagram.js', { file: join(clientDir, 'er-diagram.js'), type: 'text/javascript; charset=utf-8' }],
+    /* 修改备注：2026-12-19，Mavis，新增代码调用层次图模块静态资源 /assets/call-graph.js */
+    ['/assets/call-graph.js', { file: join(clientDir, 'call-graph.js'), type: 'text/javascript; charset=utf-8' }],
     ['/assets/app.js', { file: join(clientDir, 'app.js'), type: 'text/javascript; charset=utf-8' }],
   ]);
   const assets = new Map();
@@ -2464,6 +2476,8 @@ export async function start(context) {
   const stateFile = join(context.dataDir, 'state.json');
   /** @type {{ root: string | null, expanded: string[], selectedFile: string | null, showHidden: boolean, uiScale: number }} */
   const state = { root: null, expanded: [], selectedFile: null, showHidden: false, uiScale: DEFAULT_UI_SCALE };
+  /** 调用图结果缓存：键为项目根目录 realpath，值为最近一次分析结果。 */
+  const callGraphCache = new Map();
   try {
     const raw = JSON.parse(await readFile(stateFile, 'utf8'));
     if (raw && typeof raw === 'object') {
@@ -3170,6 +3184,25 @@ export async function start(context) {
       return;
     }
 
+    /* 修改备注：2026-12-19，Mavis，新增只读调用图接口：按项目根目录缓存，refresh=1 强制重扫 */
+    if (method === 'GET' && pathname === '/api/call-graph') {
+      const root = await ensureRoot();
+      if (!root) {
+        sendJson(response, 409, { error: 'no_root' });
+        return;
+      }
+      const refresh = url.searchParams.get('refresh') === '1';
+      const cached = callGraphCache.get(root);
+      if (cached && !refresh) {
+        sendJson(response, 200, cached);
+        return;
+      }
+      const result = await analyzeCallGraph(root);
+      callGraphCache.set(root, result);
+      sendJson(response, 200, result);
+      return;
+    }
+
     sendJson(response, 404, { error: 'not_found' });
   }
 
@@ -3223,6 +3256,13 @@ export async function start(context) {
         truncated: listed.body.truncated,
         total: showHidden ? listed.body.total : entries.length,
       };
+    }
+
+    if (name === 'idetree.call_graph') {
+      /* 修改备注：2026-12-19，Mavis，新增调用图工具分支：只读扫描当前项目并返回分层调用图 */
+      const root = await mcpRequireRoot();
+      const result = await analyzeCallGraph(root);
+      return { root: result.root, stats: result.stats, nodes: result.nodes, edges: result.edges };
     }
 
     if (name === 'idetree.outline' || name === 'idetree.imports') {
@@ -3348,7 +3388,7 @@ export async function start(context) {
         result: {
           protocolVersion: requested,
           capabilities: { tools: { listChanged: false } },
-          serverInfo: { name: 'minimax-ide-tree', version: '1.3.1' },
+          serverInfo: { name: 'minimax-ide-tree', version: '1.5.0' },
           instructions: '只读代码工作台工具：可列目录、搜索、按行读文件、查看符号/引用与 Git 状态/diff。',
         },
       });
