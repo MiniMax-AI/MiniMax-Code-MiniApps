@@ -1,0 +1,637 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <title>笔记内容创作台 v1.0.16 — 文章与视频脚本</title>
+  <link rel="stylesheet" href="/app/styles/tokens.css" />
+  <link rel="stylesheet" href="/app/styles/base.css" />
+  <link rel="stylesheet" href="/app/styles/layout.css" />
+  <link rel="stylesheet" href="/app/styles/components.css" />
+  <link rel="stylesheet" href="/app/styles/host-theme.css" />
+</head>
+<body>
+  <svg aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <symbol id="i-command" viewBox="0 0 24 24"><path d="M8 8V5a3 3 0 1 0-3 3h14a3 3 0 1 0-3-3v14a3 3 0 1 0 3-3H5a3 3 0 1 0 3 3z"/></symbol>
+      <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+      <symbol id="i-circle-dot" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></symbol>
+      <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></symbol>
+      <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+      <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+      <symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 3 2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+      <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+      <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></symbol>
+      <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1"/></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+      <symbol id="i-quote" viewBox="0 0 24 24"><path d="M9 6H4v7h5v5H4M20 6h-5v7h5v5h-5"/></symbol>
+    </defs>
+  </svg>
+
+  <header class="topbar">
+    <button class="icon-btn mobile-nav" id="mobile-nav-toggle" type="button" aria-label="打开项目导航" aria-expanded="false" aria-controls="sidebar"><svg class="icon"><use href="#i-menu"/></svg></button>
+    <button class="brand" id="brand-home" type="button" aria-label="返回笔记内容创作台首页">
+      <span class="brand-mark"><svg class="icon"><use href="#i-command"/></svg></span>
+      <span class="brand-copy"><span class="brand-name">笔记内容创作台</span></span>
+    </button>
+    <span class="version-badge" id="version-badge" aria-label="当前版本 v1.0.16">v1.0.16</span>
+    <button class="button workspace-root-button" id="workspace-root-button" type="button" aria-label="选择工作区" aria-haspopup="dialog" title="选择工作区"><svg class="icon sm"><use href="#i-file"/></svg><span>工作区</span></button>
+    <button class="global-search" id="global-search" type="button" aria-label="搜索灵感库">
+      <svg class="icon sm"><use href="#i-search"/></svg><span>搜索灵感、来源或下一步</span><kbd>Ctrl K</kbd>
+    </button>
+    <span class="top-spacer"></span>
+    <button class="icon-btn mobile-ai" id="mobile-ai-toggle" type="button" aria-label="打开 AI 副驾驶与来源栏" aria-expanded="false" aria-controls="rightbar"><svg class="icon"><use href="#i-panel"/></svg></button>
+  </header>
+  <div class="runtime-recovery" id="runtime-recovery" role="alert" hidden><span>本地服务已重新启动或连接失效。当前内容已尽量保存，重新加载即可恢复。</span><button class="button primary" id="runtime-reload" type="button">重新加载</button></div>
+  <div class="progress-wrap" id="global-progress" hidden>
+    <div class="progress" role="progressbar" aria-label="正在处理" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+      <div class="progress-fill"></div>
+    </div>
+    <span class="progress-label" role="status"></span>
+  </div>
+
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar" aria-label="项目导航">
+      <div class="side-scroll">
+        <nav class="nav" aria-label="主导航">
+          <button class="nav-item active" id="nav-inspiration" type="button"><svg class="icon"><use href="#i-grid"/></svg><span>灵感库</span><span class="count" id="nav-inspiration-count">—</span></button>
+          <button class="nav-item" id="nav-materials" type="button"><svg class="icon"><use href="#i-file"/></svg><span>素材库</span><span class="count" id="nav-materials-count">—</span></button>
+          <button class="nav-item" id="nav-featured" type="button"><svg class="icon"><use href="#i-spark"/></svg><span>收藏</span><span class="count" id="nav-featured-count">—</span></button>
+          <button class="nav-item" id="nav-done" type="button"><svg class="icon"><use href="#i-check"/></svg><span>已完成</span><span class="count" id="nav-done-count">—</span></button>
+          <button class="nav-item" id="nav-archived" type="button"><svg class="icon"><use href="#i-file"/></svg><span>已归档</span><span class="count" id="nav-archived-count">—</span></button>
+        </nav>
+        <button class="section-label" id="nav-active" type="button"><span>正在做</span><span id="nav-active-count">—</span></button>
+        <div class="side-list" id="sidebar-active-list"></div>
+        <div class="side-empty" id="sidebar-active-empty">暂无正在进行的条目</div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <div class="main-header">
+        <div class="breadcrumbs" id="breadcrumbs"><span>工作区</span><svg class="icon sm"><use href="#i-arrow-right"/></svg><span class="crumb-current">灵感库</span></div>
+        <div class="main-header-actions">
+          <span class="saved" id="saved-state" role="status" aria-live="polite"><svg class="icon sm" aria-hidden="true"><use href="#i-check"/></svg><span>所有更改已保存</span></span>
+        </div>
+      </div>
+      <div class="content-scroll" id="content-scroll">
+        <section class="view library" id="dashboard-view" aria-labelledby="dashboard-title">
+          <span class="sr-only" id="dashboard-title">今日焦点与灵感流</span>
+          <div id="loading-state" class="state-box" role="status"><div class="spinner" aria-hidden="true"></div>正在读取本地灵感库…</div>
+          <div id="error-state" class="state-box error" role="alert" hidden><strong>读取失败</strong><div id="error-message">无法读取本地条目。</div><button class="button" id="retry-button" type="button" style="margin-top:12px">重试</button></div>
+          <div id="dashboard-content" hidden>
+            <section class="capture-section" id="capture-section" aria-labelledby="capture-title">
+              <h2 class="sr-only" id="capture-title">快速收集</h2>
+              <form class="capture-form" id="capture-form">
+                <input class="input" id="capture-input" type="text" autocomplete="off" aria-label="随手记想法，粘贴链接或分享文本" placeholder="随手记想法，粘贴链接或分享文本…" />
+                <button class="button primary" id="capture-submit" type="submit">收集</button>
+              </form>
+              <p class="capture-note">一句想法存入「我的灵感」；链接或文件存入「素材库」。也可以直接把文件或链接拖到下方今日焦点。</p>
+            </section>
+            <section class="focus-section" id="focus-section" aria-labelledby="focus-label">
+              <div class="focus-stage" id="active-dropzone" role="region" tabindex="-1" aria-label="今日焦点；将灵感拖到这里开始推进">
+                <div id="focus-content">
+                  <div class="focus-head"><span class="focus-label" id="focus-label">今日焦点</span><span class="focus-status" id="focus-status"></span></div>
+                  <h2 class="focus-title" id="focus-title"></h2>
+                  <p class="focus-summary" id="focus-summary"></p>
+                  <p class="focus-next"><span>下一步</span><strong id="focus-next"></strong></p>
+                  <div class="focus-actions">
+                    <button class="button primary" id="focus-primary" type="button" aria-label="开始制作或进入工作区"></button>
+                    <button class="button quiet" id="focus-detail" type="button">查看详情</button>
+                    <span class="capture-hint"><svg class="icon sm"><use href="#i-file"/></svg>拖入素材</span>
+                  </div>
+                </div>
+                <div class="focus-empty" id="focus-empty" hidden><strong>今天先聚焦一件事</strong>从下方灵感流选择一个选题，开始制作。</div>
+                <div class="workspace-pill" id="workspace-dropzone" role="region" aria-label="将选题拖到这里进入工作区">
+                  <svg class="icon sm"><use href="#i-file"/></svg>
+                  <strong>工作区</strong>
+                  <span>拖到这里，接着做</span>
+                  <svg class="icon sm pill-arrow"><use href="#i-arrow-right"/></svg>
+                </div>
+              </div>
+            </section>
+            <section class="continue-section" id="continue-section" aria-labelledby="continue-title" hidden>
+              <div class="section-head"><h2 id="continue-title">继续制作</h2></div>
+              <div class="recent-grid" id="continue-list"></div>
+            </section>
+            <section class="recent-section" id="recent-section" aria-labelledby="recent-title">
+              <div class="section-head"><h2 id="recent-title">最近内容</h2></div>
+              <div class="recent-grid">
+                <section aria-labelledby="recent-ideas-title"><h3 id="recent-ideas-title">近期灵感</h3><div class="idea-list" id="recent-ideas"></div></section>
+                <section aria-labelledby="recent-materials-title"><h3 id="recent-materials-title">近期素材</h3><div class="idea-list" id="recent-materials"></div></section>
+              </div>
+            </section>
+            <section class="continue-section" id="completed-cases-section" aria-labelledby="completed-cases-title" hidden>
+              <div class="section-head"><h2 id="completed-cases-title">已完成作品</h2></div>
+              <div class="recent-grid" id="completed-cases-list"></div>
+            </section>
+            <section class="composition-section" id="composition-dropzone" aria-labelledby="composition-title">
+              <div class="section-head"><h2 id="composition-title">这次想做</h2><span id="composition-count">0 条灵感</span></div>
+              <div class="composition-list" id="composition-list"></div>
+              <p class="composition-empty" id="composition-empty">把灵感加入这里，或从下方列表点「加入」。</p>
+              <div class="composition-controls">
+                <input class="input" id="composition-intent" maxlength="2000" aria-label="创作意图" placeholder="这次想怎么讲？（选填）" />
+                <select class="select" id="composition-format" aria-label="作品类型"><option value="article">文章</option><option value="video">视频</option></select>
+                <span class="composition-state" id="composition-state" role="status">组合已保存</span>
+                <button class="button primary" id="composition-start" type="button">开始制作</button>
+              </div>
+            </section>
+            <section class="inspiration-section" id="inspiration-section" aria-labelledby="inspiration-title">
+              <div class="section-head"><h2 id="inspiration-title">灵感流</h2><span id="inspiration-count"></span></div>
+              <div class="material-tabs" role="group" aria-label="灵感归属">
+                <button class="material-tab" type="button" data-idea-tab="discovery" aria-pressed="false">为你发现 <span class="material-tab-count" id="idea-tab-discovery-count">0</span></button>
+                <button class="material-tab active" type="button" data-idea-tab="personal" aria-pressed="true">我的灵感 <span class="material-tab-count" id="idea-tab-personal-count">0</span></button>
+                <button class="button quiet" id="idea-refresh" type="button" hidden>换一批</button>
+              </div>
+              <div class="inspiration-tools" role="search">
+                <input class="input" id="search-input" type="search" aria-label="搜索标题、摘要、来源或下一步" placeholder="搜索灵感" autocomplete="off" />
+                <select class="select" id="kind-filter" aria-label="条目类型">
+                  <option value="all">全部类型</option>
+                  <option value="idea">选题</option>
+                  <option value="reference">参考</option>
+                  <option value="case">案例</option>
+                </select>
+              </div>
+              <div class="search-status" id="search-status" role="status" hidden></div>
+              <div class="idea-list" id="inspiration-list"></div>
+              <div class="empty" id="inspiration-empty" hidden><strong id="inspiration-empty-title">没有匹配的灵感</strong><span id="inspiration-empty-detail">调整搜索条件后再看。</span><button class="button" id="clear-filters" type="button" style="margin-top:12px" hidden>清除筛选</button></div>
+            </section>
+          </div>
+        </section>
+
+        <section class="view materials-page" id="materials-view" aria-labelledby="materials-title" hidden>
+          <div class="page-actions"><h1 id="materials-title">素材库</h1><div class="page-actions"><button class="button" id="discovery-toggle" type="button" aria-expanded="false" aria-controls="discovery-form">找热点</button><button class="button" id="add-link" type="button" aria-expanded="false" aria-controls="link-form">添加链接</button></div></div>
+          <form class="link-form" id="discovery-form" hidden>
+            <label for="discovery-topic">主题<input class="input" id="discovery-topic" maxlength="100" placeholder="例如：前端交互、AI 写作" required /></label>
+            <label for="discovery-range">时间范围<select class="select" id="discovery-range"><option value="week">近一周</option><option value="month" selected>近一月</option><option value="quarter">近三月</option><option value="year">近一年</option></select></label>
+            <label class="checkbox-row" for="discovery-consent"><input type="checkbox" id="discovery-consent" required /> 我确认发起外部搜索，并授权宿主调用已接入的搜索插件</label>
+            <div><button class="button primary" id="discovery-search" type="submit">搜索近期案例</button></div>
+            <div class="progress-wrap" id="discovery-progress" hidden>
+              <div class="progress" role="progressbar" aria-label="正在检索" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="progress-fill"></div></div>
+              <span class="progress-label" role="status"></span>
+            </div>
+            <p class="material-idea-empty" id="discovery-status" role="status">搜索需要宿主授权插件。当前未接入真实搜索提供方，不会生成候选。</p>
+            <div class="idea-list" id="discovery-candidates"></div>
+          </form>
+          <div class="material-dropzone" id="material-dropzone" role="region" tabindex="0" aria-label="将本地文件或链接拖入素材库">
+            <svg class="icon"><use href="#i-file"/></svg><strong>拖入文件或链接</strong><span>.md / .txt / http(s)</span>
+          </div>
+          <form class="link-form" id="link-form" hidden>
+            <label for="link-url">链接<input class="input" id="link-url" type="url" placeholder="https://" required /></label>
+            <label for="link-note">摘录（可选，仅首次保存时写入素材）<textarea class="editor" id="link-note" placeholder="保存链接时一起记下的内容"></textarea></label>
+            <label for="link-idea">我的想法（可选）<textarea class="editor" id="link-idea" placeholder="作为一条个人灵感保存并关联到这条链接"></textarea></label>
+            <label class="checkbox-row" for="link-clip"><input type="checkbox" id="link-clip" checked /> 保存时尝试剪藏正文到本地</label>
+            <div><button class="button primary" type="submit">保存到素材库</button></div>
+          </form>
+          <div class="material-tabs" role="group" aria-label="素材范围">
+            <button class="material-tab active" type="button" data-material-tab="all" aria-pressed="true">全部 <span class="material-tab-count">0</span></button>
+            <button class="material-tab" type="button" data-material-tab="favorite" aria-pressed="false">已收藏 <span class="material-tab-count">0</span></button>
+            <button class="material-tab" type="button" data-material-tab="archived" aria-pressed="false">已归档 <span class="material-tab-count">0</span></button>
+          </div>
+          <div class="inspiration-tools material-tools">
+            <input class="input" id="material-search" type="search" aria-label="搜索素材" placeholder="搜索素材" autocomplete="off" />
+            <select class="select" id="material-source-filter" aria-label="按来源筛选"><option value="">全部来源</option></select>
+            <select class="select" id="material-type-filter" aria-label="按类型筛选"><option value="">全部类型</option></select>
+          </div>
+          <div class="idea-list" id="material-list"></div>
+          <div class="empty" id="material-empty" hidden><strong id="material-empty-title">暂无素材</strong><span id="material-empty-detail">拖入文件或链接，或点「添加链接」保存第一份素材。</span><button class="button" id="material-clear-filters" type="button" style="margin-top:12px" hidden>清除筛选</button></div>
+        </section>
+
+        <section class="view material-page" id="material-view" aria-labelledby="material-title" hidden>
+          <div class="page-actions"><button class="button" id="material-back" type="button">返回素材库</button><button class="button primary" id="material-ai" type="button">让 AI 提炼灵感点</button></div>
+          <nav class="material-pager" aria-label="按素材列表翻阅">
+            <button class="button" type="button" id="material-prev" disabled>上一篇</button>
+            <span id="material-position" aria-live="polite" aria-atomic="true">素材</span>
+            <button class="button" type="button" id="material-next" disabled>下一篇</button>
+          </nav>
+          <h1 id="material-title">素材</h1>
+          <p class="material-archived-note" id="material-archived-note" role="status" hidden>这条素材已归档，默认不在素材库列表中显示。历史引用仍可打开。</p>
+          <form class="material-meta-form" id="material-meta-form">
+            <label for="material-source">来源<input class="input" id="material-source" maxlength="200" required /></label>
+            <label for="material-type">类型<select class="select" id="material-type"></select></label>
+            <button class="button" id="material-meta-save" type="submit">保存来源与类型</button>
+            <button class="button quiet" id="material-favorite" type="button" aria-pressed="false">收藏</button>
+            <button class="button quiet" id="material-archive" type="button">归档</button>
+          </form>
+          <p class="material-body-status" id="material-body-status" role="status"></p>
+          <img class="material-cover" id="material-cover" alt="素材封面" hidden />
+          <div class="markdown-body" id="material-content" tabindex="0" aria-label="素材原文"></div>
+          <div class="material-selection-tools" id="material-selection-tools" role="toolbar" aria-label="划选原文操作" hidden>
+            <button class="button primary" id="material-selection-save" type="button">记为灵感</button>
+            <button class="button" id="material-selection-copy" type="button">复制</button>
+            <button class="button quiet" id="material-selection-ai" type="button">让 AI 拓展</button>
+          </div>
+          <section class="detail-section" id="material-media-section" aria-labelledby="material-media-title" hidden>
+            <h2 id="material-media-title">媒体附件</h2>
+            <video class="material-media-video" id="material-media-video" controls hidden aria-label="本地视频"></video>
+            <p id="material-media-pdf-row" hidden><a class="button" id="material-media-link" href="#" target="_blank" rel="noopener">打开本地 PDF</a></p>
+            <p class="material-idea-empty" id="material-media-status" role="status"></p>
+            <p><button class="button" id="material-media-download" type="button">下载到本地</button></p>
+          </section>
+          <section class="detail-section" id="material-body-import-section" aria-labelledby="material-body-import-title">
+            <h2 id="material-body-import-title">导入剪藏正文</h2>
+            <p class="material-idea-empty" id="material-body-note">粘贴已剪藏的 Markdown 正文，保存在本地后可离线阅读。配图保持原文写法，本版不下载。</p>
+            <p><button class="button" id="material-clip-button" type="button">从链接剪藏正文</button><button class="button quiet" id="material-assets-button" type="button" hidden>补齐配图</button></p>
+            <form class="link-form" id="material-body-form">
+              <label for="material-body-input">Markdown 正文<textarea class="editor" id="material-body-input" placeholder="# 标题&#10;&#10;正文…"></textarea></label>
+              <label class="checkbox-row" id="material-body-replace-row" for="material-body-replace" hidden><input type="checkbox" id="material-body-replace" /> 覆盖已有正文</label>
+              <div><button class="button primary" id="material-body-save" type="submit">保存正文</button></div>
+            </form>
+          </section>
+          <section class="detail-section" id="material-ideas-section" aria-labelledby="material-ideas-title">
+            <h2 id="material-ideas-title">关联灵感</h2>
+            <ul class="source-list" id="material-idea-refs"></ul>
+            <p class="material-idea-empty" id="material-idea-empty">还没有灵感引用这条素材。在下方填写灵感点并保存，就会出现在这里。</p>
+          </section>
+          <form class="idea-point-form" id="idea-point-form">
+            <h2>新建灵感点</h2>
+            <span class="material-row-meta" id="idea-point-hint" role="status" hidden>灵感点尚未保存。翻页会保留输入，刷新或关闭前请先保存。</span>
+            <label for="idea-point-title">灵感点标题<input class="input" id="idea-point-title" maxlength="200" required /></label>
+            <label for="idea-point-description">我的想法<textarea class="editor" id="idea-point-description" maxlength="20000" required></textarea></label>
+            <label for="idea-point-excerpt">原文摘录（可选）<textarea class="editor" id="idea-point-excerpt" maxlength="20000" placeholder="从上文摘录的原文片段，与我的想法分开保存"></textarea></label>
+            <div><button class="button primary" id="idea-point-save" type="submit">保存为独立选题</button></div>
+          </form>
+        </section>
+
+        <section class="view detail-page" id="case-view" aria-labelledby="case-title" hidden>
+          <div class="page-actions"><button class="button" id="case-back" type="button">返回首页</button><span class="content-mode" id="case-format">文章</span><span class="content-mode" id="case-opening-state">开场：pending</span></div>
+          <p class="eyebrow">独立案例</p>
+          <h1 id="case-title">案例</h1>
+          <dl class="detail-grid"><dt>创作意图</dt><dd id="case-intent"></dd></dl>
+          <section class="detail-section"><h2>选用灵感</h2><ul class="source-list" id="case-ideas"></ul></section>
+          <section class="detail-section interview-section" id="case-interview-section" aria-labelledby="case-interview-title" hidden>
+            <div class="content-toolbar"><h2 id="case-interview-title">访谈写作</h2><span class="content-mode" id="case-interview-state">未启用</span></div>
+            <div class="interview-steps" id="case-interview-steps" aria-label="访谈写作阶段"></div>
+            <div id="case-interview-disabled">
+              <p class="material-idea-empty">AI 先采访你，逐字保存原话；确认主心骨和大纲后，缺口由你复述，最后才生成候选稿。候选稿只有点击“采用为正文”后才会写入文章。</p>
+              <button class="button primary" id="case-interview-start" type="button" data-interview-action="start">开始访谈写作</button>
+            </div>
+            <div id="case-interview-active" hidden>
+              <div class="interview-settings">
+                <label for="case-interview-topic">想写什么<input class="input" id="case-interview-topic" maxlength="2000" /></label>
+                <label for="case-interview-audience">写给谁<input class="input" id="case-interview-audience" maxlength="2000" /></label>
+                <label for="case-interview-goal">为什么现在写<input class="input" id="case-interview-goal" maxlength="4000" /></label>
+              </div>
+              <div id="case-interview-stage-panel"></div>
+              <details class="interview-transcript"><summary>访谈底稿（逐字记录，只追加）</summary><div id="case-interview-transcript"></div></details>
+            </div>
+          </section>
+          <section class="detail-section"><div class="content-toolbar"><h2>正文</h2><span class="content-mode" id="case-save-state">所有更改已保存</span><button class="button primary" id="case-save" type="button">保存</button><button class="button" id="case-review-toggle" type="button">修改建议</button></div><div class="markdown-body" id="case-content"></div></section>
+          <section class="detail-section case-cards-section" id="case-cards-section" aria-labelledby="case-cards-title" hidden>
+            <div class="content-toolbar">
+              <h2 id="case-cards-title">图文卡片（3:4 测高排版）</h2>
+              <button class="button" id="case-cards-refresh" type="button">刷新测高</button>
+              <button class="button" id="case-cards-ai-fix" type="button">体检单发给 AI</button>
+              <button class="button primary" id="case-cards-export" type="button">导出高清 PNG</button>
+            </div>
+            <div class="case-cards-controls">
+              <label for="case-cards-cover-title">封面标题<input class="input" id="case-cards-cover-title" maxlength="120" placeholder="例如：把长文自动排成 3:4 卡片" /></label>
+              <label for="case-cards-cover-topic">页眉话题<input class="input" id="case-cards-cover-topic" maxlength="60" placeholder="例如：开发效率" /></label>
+              <label for="case-cards-theme">卡片风格<select class="select" id="case-cards-theme"><option value="warm">浅暖纸感</option><option value="minimal">极简留白</option><option value="dark">深色代码</option></select></label>
+            </div>
+            <label for="case-cards-cover-subtitle">封面导语（选填）<input class="input" id="case-cards-cover-subtitle" maxlength="240" placeholder="一句说明这篇笔记解决什么问题" /></label>
+            <div class="case-cards-meta-row">
+              <label class="checkbox-row" for="case-cards-occlusion"><input type="checkbox" id="case-cards-occlusion" checked /> 显示封面底部 15% 遮挡参考线</label>
+              <span class="case-cards-summary" id="case-cards-report" role="status">点击「刷新测高」查看分页体检。</span>
+            </div>
+            <ul class="source-list case-cards-issues" id="case-cards-issues"></ul>
+            <div class="xhs-card-grid" id="case-cards-grid" aria-label="3:4 卡片分页预览"></div>
+            <div class="case-cards-exported-wrap" id="case-cards-exported-wrap" hidden>
+              <h3 id="case-cards-exported-title">已导出的高清卡片（2160×2880 PNG）</h3>
+              <p class="material-idea-empty" id="case-cards-exported-state" role="status"></p>
+              <ul class="source-list" id="case-cards-exported-list"></ul>
+            </div>
+          </section>
+          <section class="detail-section" id="case-video-section" aria-labelledby="case-video-title" hidden>
+            <div class="content-toolbar"><h2 id="case-video-title">分镜与时长</h2><span class="content-mode" id="case-video-duration"></span><button class="button" id="case-video-save" type="button">保存分镜</button></div>
+            <p class="material-idea-empty" id="case-video-warning" role="status"></p>
+            <div id="case-video-chapters"></div>
+            <div class="video-settings">
+              <label for="case-video-width">宽度<input class="input" id="case-video-width" type="number" min="320" max="1920" step="1" /></label>
+              <label for="case-video-height">高度<input class="input" id="case-video-height" type="number" min="320" max="1920" step="1" /></label>
+              <label for="case-video-fps">帧率<input class="input" id="case-video-fps" type="number" min="12" max="60" step="1" /></label>
+            </div>
+            <label for="case-video-code">渲染代码<textarea class="editor render-code" id="case-video-code" spellcheck="false"></textarea></label>
+            <div class="video-actions"><button class="button" id="case-video-add-point" type="button">添加观点</button><button class="button" id="case-video-add-scene" type="button">添加镜头</button><button class="button primary" id="case-video-save-bottom" type="button">保存分镜</button></div>
+            <div class="case-library">
+              <h3>风格来源与已有示例</h3>
+              <form class="link-form" id="case-library-form">
+                <label for="case-library-id">来源 ID<input class="input" id="case-library-id" maxlength="100" placeholder="例如 style-repo-a" /></label>
+                <label for="case-library-type">类型<select class="select" id="case-library-type"><option value="repository">仓库</option><option value="skill">Skill</option></select></label>
+                <label for="case-library-path">本地路径<input class="input" id="case-library-path" placeholder="D:\\path\\to\\repo" required /></label>
+                <label for="case-library-label">显示名称<input class="input" id="case-library-label" maxlength="200" placeholder="可选" /></label>
+                <label for="case-library-version">版本<input class="input" id="case-library-version" maxlength="200" placeholder="可选" /></label>
+                <div><button class="button" type="submit">登记来源</button><button class="button quiet" id="case-library-refresh" type="button">刷新示例</button></div>
+              </form>
+              <ul class="source-list" id="case-library-sources"></ul>
+              <ul class="source-list" id="case-style-examples"></ul>
+              <div class="case-compare">
+                <h4>同镜头三图比较</h4>
+                <label for="case-compare-scene">镜头<select class="select" id="case-compare-scene"></select></label>
+                <div id="case-compare-styles"></div>
+                <div class="review-actions"><button class="button" id="case-compare-generate" type="button">生成三张比较图</button></div>
+                <div class="case-compare-grid" id="case-compare-grid"></div>
+                <div class="case-samples">
+                  <h4>章节静态样片组</h4>
+                  <label for="case-sample-chapter">章节<select class="select" id="case-sample-chapter"></select></label>
+                  <label for="case-sample-style">已选风格<select class="select" id="case-sample-style"></select></label>
+                  <div class="review-actions"><button class="button" id="case-sample-prepare" type="button">生成样片组</button><button class="button primary" id="case-sample-approve" type="button">批准当前样片组</button></div>
+                  <p class="material-idea-empty" id="case-sample-state" role="status"></p>
+                  <div class="case-compare-grid" id="case-sample-grid"></div>
+                  <div class="case-preview">
+                    <h4>动态预览</h4>
+                    <div class="case-video-times">
+                      <label for="case-preview-start">全片开始秒<input class="input" id="case-preview-start" type="number" min="0" step="0.1" value="0" /></label>
+                      <label for="case-preview-end">全片结束秒<input class="input" id="case-preview-end" type="number" min="0" step="0.1" value="5" /></label>
+                    </div>
+                    <label for="case-preview-chapter">或整章<select class="select" id="case-preview-chapter"></select></label>
+                    <div class="review-actions"><button class="button primary" id="case-preview-generate" type="button">生成区间预览</button><button class="button" id="case-preview-cancel" type="button" disabled>取消</button></div>
+                    <p class="material-idea-empty" id="case-preview-state" role="status">需要先批准当前样片组。</p>
+                    <video class="video-artifact" id="case-preview-video" controls hidden aria-label="动态区间预览"></video>
+                    <ul class="source-list" id="case-preview-list"></ul>
+                  </div>
+                </div>
+              </div>
+              <div class="case-narration">
+                <h4>配音与校时</h4>
+                <p class="material-idea-empty" id="case-narration-default" role="status">项目默认音色读取中…</p>
+                <p class="material-idea-empty">本案例音色只影响这一件作品，留空沿用项目默认；本案例音色随「保存分镜」保存，单段设置与校时即时保存。纯视觉案例（无口播）无需配音。</p>
+                <div class="case-video-times">
+                  <label for="case-voice-id">本案例音色<input class="input" id="case-voice-id" maxlength="80" placeholder="留空用项目默认" /></label>
+                  <label for="case-voice-speed">本案例语速<input class="input" id="case-voice-speed" type="number" min="0.5" max="2" step="0.05" placeholder="留空用默认" /></label>
+                  <label for="case-voice-emotion">本案例情绪<select class="select" id="case-voice-emotion"><option value="">沿用上一层</option><option value="neutral">neutral 平静</option><option value="calm">calm 舒缓</option><option value="warm">warm 温暖</option><option value="energetic">energetic 有活力</option><option value="serious">serious 严肃</option></select></label>
+                </div>
+                <label for="case-narration-scene">口播镜头<select class="select" id="case-narration-scene"></select></label>
+                <div class="case-video-times">
+                  <label for="case-narration-voice">本段音色<input class="input" id="case-narration-voice" maxlength="80" placeholder="留空沿用案例/默认" /></label>
+                  <label for="case-narration-speed">本段语速<input class="input" id="case-narration-speed" type="number" min="0.5" max="2" step="0.05" placeholder="留空沿用" /></label>
+                  <label for="case-narration-emotion">本段情绪<select class="select" id="case-narration-emotion"><option value="">沿用上一层</option><option value="neutral">neutral 平静</option><option value="calm">calm 舒缓</option><option value="warm">warm 温暖</option><option value="energetic">energetic 有活力</option><option value="serious">serious 严肃</option></select></label>
+                </div>
+                <label for="case-narration-measured">实际配音秒数<input class="input" id="case-narration-measured" type="number" min="0.1" step="0.1" placeholder="例如按真实录音时长填写" /></label>
+                <div class="review-actions"><button class="button" id="case-narration-save" type="button">保存本段设置</button><button class="button primary" id="case-narration-calibrate" type="button">按实际时长校准</button></div>
+                <p class="material-idea-empty" id="case-narration-state" role="status"></p>
+                <ul class="source-list" id="case-narration-list"></ul>
+              </div>
+              <div class="case-audio">
+                <h4>音乐与音效</h4>
+                <p class="material-idea-empty">配置只保存在本案例；写明原因或反馈的选择会记入项目经验供以后检索，未说明的原因不会被补写。普通按钮点击声（click）与连续按键声（keys）分开配置。</p>
+                <div class="case-video-times">
+                  <label for="case-music-track">曲目 ID<input class="input" id="case-music-track" maxlength="80" placeholder="例如 theme-a" /></label>
+                  <label for="case-music-context">场景<input class="input" id="case-music-context" maxlength="40" placeholder="讲解段 / 3D展示段" /></label>
+                  <label for="case-music-label">显示名<input class="input" id="case-music-label" maxlength="200" placeholder="可选" /></label>
+                </div>
+                <div class="case-video-times">
+                  <label for="case-music-scene">绑定镜头<select class="select" id="case-music-scene"></select></label>
+                  <label for="case-music-start">开始秒<input class="input" id="case-music-start" type="number" min="0" step="0.1" placeholder="留空=开头" /></label>
+                  <label for="case-music-end">结束秒<input class="input" id="case-music-end" type="number" min="0" step="0.1" placeholder="留空=片尾" /></label>
+                  <label for="case-music-volume">音量 0–1<input class="input" id="case-music-volume" type="number" min="0" max="1" step="0.1" placeholder="默认 0.8" /></label>
+                </div>
+                <div class="case-video-times">
+                  <label for="case-music-action">本次动作<select class="select" id="case-music-action"><option value="kept">kept 保留</option><option value="replaced">replaced 替换</option><option value="enabled">enabled 启用</option><option value="disabled">disabled 停用</option></select></label>
+                  <label for="case-music-enabled">启用<input type="checkbox" id="case-music-enabled" checked /></label>
+                </div>
+                <label for="case-music-reason">原因（可选，留空不记经验）<input class="input" id="case-music-reason" maxlength="500" /></label>
+                <label for="case-music-feedback">反馈（可选）<input class="input" id="case-music-feedback" maxlength="500" /></label>
+                <div class="review-actions"><button class="button primary" id="case-music-save" type="button">保存音乐配置</button></div>
+                <div class="case-video-times">
+                  <label for="case-effect-scene">音效镜头<select class="select" id="case-effect-scene"></select></label>
+                  <label for="case-effect-kind">类型<select class="select" id="case-effect-kind"><option value="keys">keys 连续按键</option><option value="countdown">countdown 倒计时</option><option value="result">result 结果提示</option><option value="click">click 普通点击</option><option value="custom">custom 其他</option></select></label>
+                  <label for="case-effect-volume">音量 0–1<input class="input" id="case-effect-volume" type="number" min="0" max="1" step="0.1" placeholder="默认 0.8" /></label>
+                  <label for="case-effect-enabled">启用<input type="checkbox" id="case-effect-enabled" checked /></label>
+                </div>
+                <label for="case-effect-reason">原因（可选，如取消连续按键声的原因）<input class="input" id="case-effect-reason" maxlength="500" /></label>
+                <label for="case-effect-feedback">反馈（可选）<input class="input" id="case-effect-feedback" maxlength="500" /></label>
+                <div class="review-actions"><button class="button" id="case-effect-save" type="button">保存音效配置</button></div>
+                <p class="material-idea-empty" id="case-audio-state" role="status"></p>
+                <h5>音乐配置</h5>
+                <ul class="source-list" id="case-music-list"></ul>
+                <h5>音效配置</h5>
+                <ul class="source-list" id="case-effect-list"></ul>
+                <h5>项目经验（供参考，不自动套用）</h5>
+                <ul class="source-list" id="case-audio-experiences"></ul>
+              </div>
+              <div class="case-renders">
+                <h4>全片三版</h4>
+                <p class="material-idea-empty">同一画面时间轴：①纯画面（无声音）②背景音版（画面加音乐与音效）③完整配音版（再加旁白）。渲染边录边分片上传，可以取消；没有可混入的音频来源时，对应版本只含画面并明确标记，不补假声音。</p>
+                <div class="review-actions">
+                  <button class="button" id="case-render-silent" type="button">渲染①纯画面</button>
+                  <button class="button" id="case-render-background" type="button">渲染②背景音版</button>
+                  <button class="button primary" id="case-render-full" type="button">渲染③完整配音版</button>
+                  <button class="button" id="case-render-cancel" type="button" disabled>取消渲染</button>
+                </div>
+                <p class="material-idea-empty" id="case-render-state" role="status">需要先批准当前样片组。</p>
+                <video class="video-artifact" id="case-render-video" controls hidden aria-label="全片渲染结果"></video>
+                <ul class="source-list" id="case-render-list"></ul>
+              </div>
+              <div class="case-sop">
+                <h4>制作经验与 SOP</h4>
+                <p class="material-idea-empty" id="case-sop-pinned" role="status"></p>
+                <p class="material-idea-empty" id="case-sop-current" role="status">SOP 读取中…</p>
+                <h5>正式版章节</h5>
+                <ul class="source-list" id="case-sop-sections"></ul>
+                <form class="link-form" id="case-lesson-form">
+                  <label for="case-lesson-section">章节<select class="select" id="case-lesson-section"><option value="storyboard">分镜 storyboard</option><option value="audio">声音 audio</option><option value="render">渲染 render</option></select></label>
+                  <label for="case-lesson-title">标题<input class="input" id="case-lesson-title" maxlength="200" placeholder="可选" /></label>
+                  <label for="case-lesson-body">做法<textarea class="editor" id="case-lesson-body" rows="3" required></textarea></label>
+                  <label for="case-lesson-scope">范围<select class="select" id="case-lesson-scope"><option value="default">以后默认（进草稿待采纳）</option><option value="case-only">仅本次例外（只记录，不进草稿）</option></select></label>
+                  <label for="case-lesson-outcome">结果<select class="select" id="case-lesson-outcome"><option value="adopted">adopted 采用此做法</option><option value="rejected">rejected 否定下面所选做法</option></select></label>
+                  <label for="case-lesson-supersedes">否定的做法<select class="select" id="case-lesson-supersedes"><option value="">（无）</option></select></label>
+                  <label for="case-lesson-reason">说明（可选）<input class="input" id="case-lesson-reason" maxlength="500" /></label>
+                  <div><button class="button" type="submit">存入经验草稿</button></div>
+                </form>
+                <p class="material-idea-empty" id="case-sop-state" role="status"></p>
+                <h5>草稿待采纳（未采纳前不改正式版）</h5>
+                <ul class="source-list" id="case-sop-draft"></ul>
+                <h5>经验记录</h5>
+                <ul class="source-list" id="case-sop-lessons"></ul>
+                <h5>历史版本</h5>
+                <ul class="source-list" id="case-sop-revisions"></ul>
+                <p class="material-idea-empty" id="case-sop-revision-detail" role="status"></p>
+              </div>
+            </div>
+          </section>
+          <section class="detail-section" id="case-review-section" aria-labelledby="case-review-title" hidden>
+            <h2 id="case-review-title">单处修改建议</h2>
+            <form class="link-form" id="case-review-form" hidden>
+              <label for="case-review-block">目标块<select class="select" id="case-review-block"></select></label>
+              <label for="case-review-after">建议替换为<textarea class="editor" id="case-review-after" required></textarea></label>
+              <label for="case-review-reason">原因<input class="input" id="case-review-reason" maxlength="2000" /></label>
+              <div><button class="button primary" type="submit">生成建议</button></div>
+            </form>
+            <div id="case-review-panel"></div>
+          </section>
+          <section class="detail-section" id="case-history-section" aria-labelledby="case-history-title"><h2 id="case-history-title">历史版本</h2><ul class="source-list" id="case-history"></ul><p class="material-idea-empty" id="case-history-empty">还没有历史版本。</p></section>
+          <section class="detail-section" id="case-publication-section" aria-labelledby="case-publication-title">
+            <div class="content-toolbar"><h2 id="case-publication-title">发布准备</h2><button class="button" id="case-publication-prepare" type="button">按当前定稿生成</button><button class="button primary" id="case-publication-save" type="button">保存发布材料</button><button class="button quiet" id="case-publication-copy" type="button">复制</button></div>
+            <label for="case-publication-title-input">标题<input class="input" id="case-publication-title-input" maxlength="200" /></label>
+            <label for="case-publication-body-input">正文<textarea class="editor" id="case-publication-body-input"></textarea></label>
+            <label for="case-publication-tags-input">标签（逗号分隔）<input class="input" id="case-publication-tags-input" placeholder="前端, AI 写作" /></label>
+            <div class="review-actions"><button class="button" id="case-publication-check" type="button">运行发布前检查</button></div>
+            <ul class="source-list" id="case-publication-checks"></ul>
+            <div class="review-actions"><button class="button" id="case-production-toggle" type="button">完成作品</button><label class="checkbox-row" for="case-publication-marked"><input type="checkbox" id="case-publication-marked" /> 标记已发布</label></div>
+            <label for="case-publication-url">发布链接（可空）<input class="input" id="case-publication-url" type="url" placeholder="https://" /></label>
+            <div class="review-actions"><button class="button primary" id="case-publication-record-save" type="button">保存发布记录</button></div>
+            <p class="material-idea-empty" id="case-publication-state" role="status">尚未生成发布材料。</p>
+          </section>
+        </section>
+        <section class="view detail-page" id="detail-view" aria-labelledby="detail-title" hidden>
+          <div class="page-actions"><button class="button" id="detail-back" type="button">返回灵感库</button><button class="button" id="detail-featured" type="button" aria-pressed="false" hidden>收藏</button><button class="button" id="detail-video" type="button" hidden>视频脚本</button><button class="button primary" id="detail-activate" type="button" hidden>制作</button></div>
+          <p class="eyebrow">条目详情</p>
+          <h1 id="detail-title">条目详情</h1>
+          <dl class="detail-grid">
+            <dt>状态</dt><dd><select class="select detail-status" id="detail-status" aria-label="条目状态"></select></dd>
+            <dt>下一步</dt><dd id="detail-next"></dd>
+          </dl>
+          <section class="detail-section" id="detail-provenance-section" aria-labelledby="detail-provenance-title" hidden>
+            <h2 id="detail-provenance-title">出处</h2>
+            <div id="detail-provenance"></div>
+          </section>
+          <section class="detail-section" id="detail-history-section" aria-labelledby="detail-history-title" hidden>
+            <h2 id="detail-history-title">历史版本</h2>
+            <ul class="source-list" id="detail-history"></ul>
+          </section>
+          <section class="detail-section" aria-labelledby="detail-content-title">
+            <div class="content-toolbar"><h2 id="detail-content-title">完整内容</h2><span class="content-mode" id="detail-content-mode">Markdown 预览</span><button class="button" id="detail-content-edit" type="button">编辑</button><button class="button primary" id="detail-content-save" type="button" hidden>保存</button><button class="button" id="detail-content-cancel" type="button" hidden>取消</button></div>
+            <div class="markdown-body" id="detail-content" tabindex="0" aria-label="正文 Markdown 预览；点击任意块进入源码编辑"></div>
+          </section>
+        </section>
+
+        <section class="view workspace-page" id="workspace-view" aria-labelledby="workspace-title" hidden>
+          <div class="page-actions"><button class="button" id="workspace-back" type="button">返回详情</button><button class="button primary" id="workspace-video" type="button">视频脚本</button></div>
+          <p class="eyebrow">制作工作区</p>
+          <h1 id="workspace-title">工作区</h1>
+          <dl class="detail-grid">
+            <dt>状态</dt><dd id="workspace-status"></dd>
+          </dl>
+          <div class="workspace-grid" id="workspace-grid"></div>
+          <div class="page-actions" style="margin-top:18px"><span class="saved" id="workspace-save-state">尚无未保存修改</span><button class="button primary" id="save-all" type="button">保存全部</button></div>
+        </section>
+
+        <section class="view video-page" id="video-view" aria-labelledby="video-title" hidden>
+          <div class="page-actions"><button class="button" id="video-back" type="button">返回工作区</button><button class="button" id="video-format-switch" type="button">改为文章模式</button></div>
+          <p class="eyebrow">视频脚本</p>
+          <h1 id="video-title">视频脚本</h1>
+          <div class="video-steps" aria-label="视频制作步骤">
+            <span class="video-step active" data-video-step="points"><span class="video-step-index">1</span>核心观点</span><span class="video-step-line"></span>
+            <span class="video-step" data-video-step="script"><span class="video-step-index">2</span>分镜脚本</span><span class="video-step-line"></span>
+            <span class="video-step" data-video-step="render"><span class="video-step-index">3</span>代码生成</span>
+          </div>
+          <section class="video-card" id="video-step-points" aria-labelledby="video-points-title">
+            <h2 id="video-points-title">先确认要讲什么</h2>
+            <div class="video-point-list" id="video-point-list"></div>
+            <div class="video-actions"><button class="button" id="video-add-point" type="button">添加观点</button><button class="button primary next" id="video-to-script" type="button">下一步：分镜脚本</button></div>
+          </section>
+          <section class="video-card" id="video-step-script" aria-labelledby="video-script-title" hidden>
+            <div class="section-head"><h2 id="video-script-title">分镜脚本</h2><span>左右滑动切换观点与脚本</span></div>
+            <div class="video-swiper" id="video-swiper">
+              <div class="video-track" id="video-track">
+                <section class="video-pane" data-video-pane="points" aria-label="核心观点"><h2>核心观点</h2><div class="video-point-list" id="video-swipe-points"></div></section>
+                <section class="video-pane" data-video-pane="script" aria-label="分镜脚本"><h2>脚本与时间轴</h2><div class="scene-list" id="video-scene-list"></div></section>
+              </div>
+              <div class="swipe-dots"><button class="swipe-dot" type="button" data-video-swipe="0" aria-label="切换到核心观点"></button><button class="swipe-dot active" type="button" data-video-swipe="1" aria-label="切换到分镜脚本"></button></div>
+            </div>
+            <div class="video-actions"><button class="button" id="video-back-points" type="button">上一步</button><button class="button" id="video-save-script" type="button">保存脚本</button><button class="button primary next" id="video-to-render" type="button">下一步：代码生成</button></div>
+          </section>
+          <section class="video-card" id="video-step-render" aria-labelledby="video-render-title" hidden>
+            <h2 id="video-render-title">用代码生成视频</h2>
+            <div class="video-settings">
+              <label for="video-width">宽度<input class="input" id="video-width" type="number" min="320" max="1920" step="1" /></label>
+              <label for="video-height">高度<input class="input" id="video-height" type="number" min="320" max="1920" step="1" /></label>
+              <label for="video-fps">帧率<input class="input" id="video-fps" type="number" min="12" max="60" step="1" /></label>
+              <label for="video-style">画面风格<select class="select" id="video-style"><option value="minimal">简约</option><option value="bold">醒目</option></select></label>
+            </div>
+            <label for="video-render-code">渲染代码<textarea class="editor render-code" id="video-render-code" spellcheck="false"></textarea></label>
+            <canvas class="render-preview" id="video-preview" width="1080" height="1920" aria-label="视频画面预览"></canvas>
+            <div class="render-status" id="video-render-status" role="status">尚未生成。</div>
+            <video class="video-artifact" id="video-artifact" controls hidden aria-label="已生成视频"></video>
+            <div class="video-actions"><button class="button" id="video-back-script" type="button">上一步</button><button class="button" id="video-save-render" type="button">保存代码</button><button class="button" id="video-skill-update" type="button">准备技能更新指令</button><button class="button primary next" id="video-generate" type="button">生成视频</button></div>
+          </section>
+        </section>
+      </div>
+    </main>
+
+    <aside class="rightbar" id="rightbar" aria-label="AI 副驾驶与来源">
+      <div class="right-tabs" role="tablist" aria-label="右栏面板">
+        <button class="right-tab active" id="tab-copilot" type="button" role="tab" aria-selected="true" aria-controls="copilot-panel"><svg class="icon sm"><use href="#i-spark"/></svg>AI 副驾驶</button>
+        <button class="right-tab" id="tab-sources" type="button" role="tab" aria-selected="false" aria-controls="sources-panel" hidden><svg class="icon sm"><use href="#i-quote"/></svg>来源</button>
+        <button class="icon-btn right-close" id="right-close" type="button" aria-label="关闭 AI 副驾驶栏"><svg class="icon"><use href="#i-x"/></svg></button>
+      </div>
+      <div class="right-body">
+        <section class="copilot-panel" id="copilot-panel" role="tabpanel" aria-labelledby="tab-copilot">
+          <div class="copilot-scroll" id="copilot-scroll">
+            <div class="ai-intro">
+              <div class="context-strip"><svg class="icon sm"><use href="#i-circle-dot"/></svg><span id="copilot-context">全局上下文 — 未选择条目</span><button id="view-current-item" type="button" aria-label="查看当前条目" hidden><svg class="icon sm"><use href="#i-arrow-right"/></svg></button></div>
+              <div class="notice" id="copilot-unknown" role="alert" hidden>上次任务状态未知，请打开主聊天查看。页面不会自动重发。<button class="button" id="copilot-open-chat" type="button">打开主聊天</button></div>
+              <div class="notice error" id="agent-unavailable" role="alert" hidden>当前宿主未提供可用的 MCode Agent API。请使用支持 Agent 的 MiniMax Code 打开，并确认已声明且开启 agent:run 权限。</div>
+              <div class="notice neutral" id="copilot-persistence-note" role="status" hidden></div>
+            </div>
+            <div class="messages" id="copilot-messages" role="log" aria-live="polite" aria-label="Copilot 消息列表"></div>
+            <div class="event-feed" id="copilot-events"></div>
+          </div>
+          <form class="composer" id="copilot-form">
+            <div class="skill-picker">
+              <label for="copilot-skill">复用技能</label>
+              <select class="select" id="copilot-skill" aria-label="复用技能"><option value="">暂无技能</option></select>
+            </div>
+            <div class="mode-switch" role="group" aria-label="Copilot 模式" hidden>
+              <button class="mode-button active" id="mode-chat" type="button" aria-pressed="true">聊思路</button>
+              <button class="mode-button" id="mode-task" type="button" aria-pressed="false">派任务</button>
+              <button class="mode-button" id="mode-interview" type="button" aria-pressed="false">访谈</button>
+            </div>
+            <div class="copilot-references" id="copilot-references" aria-label="本轮引用"></div>
+            <label class="copilot-local-only" for="copilot-local-only"><input type="checkbox" id="copilot-local-only" /> 仅本地讨论（不发送正文摘要）</label>
+            <div class="prompt-box">
+              <label class="sr-only" for="copilot-input">给 MCode Agent 的消息</label>
+              <div class="progress-wrap copilot-progress" id="copilot-progress" hidden>
+                <div class="progress" role="progressbar" aria-label="AI 正在生成" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="progress-fill"></div></div>
+                <span class="progress-label" role="status"></span>
+              </div>
+              <textarea class="prompt-input" id="copilot-input" placeholder="输入完整请求；Enter 发送，Shift+Enter 换行" maxlength="100000"></textarea>
+              <div class="composer-actions">
+                <button class="button quiet" id="copilot-stop" type="button" hidden><svg class="icon sm"><use href="#i-stop"/></svg>停止</button>
+                <button class="button quiet" id="copilot-new" type="button"><svg class="icon sm"><use href="#i-plus"/></svg>新对话</button>
+                <button class="button send-button" id="copilot-send" type="submit">发送</button>
+              </div>
+            </div>
+          </form>
+        </section>
+
+        <section class="source-panel" id="sources-panel" role="tabpanel" aria-labelledby="tab-sources" hidden>
+          <h1>来源</h1>
+          <p id="sources-summary">当前条目的来源与工作区文件。</p>
+          <div id="sources-content"></div>
+        </section>
+      </div>
+    </aside>
+  </div>
+  <div class="drawer-scrim" id="drawer-scrim" aria-hidden="true"></div>
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+  <div class="drag-status" id="drag-status" role="status" hidden><span id="drag-status-text"></span></div>
+  <dialog id="draft-conflict-dialog" aria-labelledby="draft-conflict-title">
+    <div class="dialog-body">
+      <h2 id="draft-conflict-title">发现草稿冲突</h2>
+      <p id="draft-conflict-target"></p>
+      <p id="draft-conflict-external-state"></p>
+      <div id="draft-conflict-diff"></div>
+      <div id="draft-conflict-baseline"></div>
+      <div class="dialog-actions conflict-actions">
+        <button class="button" id="draft-conflict-cancel" type="button">取消</button>
+        <button class="button" id="draft-conflict-copy" type="button">另存为</button>
+        <button class="button" id="draft-conflict-external" type="button">采用外部</button>
+        <button class="button danger" id="draft-conflict-keep" type="button">保留本地</button>
+      </div>
+    </div>
+  </dialog>
+  <dialog id="workspace-root-dialog" aria-labelledby="workspace-root-title">
+    <form class="dialog-body" id="workspace-root-form">
+      <h2 id="workspace-root-title">选择工作区</h2>
+      <p>填写包含 10_Items 文件夹的本地目录。切换后会重新读取该目录下的灵感、素材、项目和技能。首次启动若未找到可用工作区，会在宿主 dataDir 下自动创建模板工作区（10_Items / 15_Materials / 20_Projects / .xhs-os），也可在此改为你自己的目录。</p>
+      <label for="workspace-root-input">工作区目录<input class="input" id="workspace-root-input" type="text" spellcheck="false" required /></label>
+      <div class="dialog-actions"><button class="button" id="workspace-root-cancel" type="button">取消</button><button class="button primary" type="submit">切换工作区</button></div>
+    </form>
+  </dialog>
+  <script type="module" src="/app/js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "Note Content Workbench",
+    "description": "Local-first workspace for notes, article and video scripts, 3:4 card layouts, pre-publication checks, SOP drafting, and an MCode copilot.",
+    "credit": "[huang-yi-dae](https://github.com/huang-yi-dae)"
+  },
+  "zh-CN": {
+    "title": "笔记内容创作台",
+    "description": "本地优先的笔记创作工作台：灵感素材、文章与视频脚本、3:4 图文卡片、发布前质检、SOP 草稿与 MCode 副驾驶。",
+    "credit": "[huang-yi-dae](https://github.com/huang-yi-dae)",
+    "readme": "README.zh-CN.md"
+  }
+}

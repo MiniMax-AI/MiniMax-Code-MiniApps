@@ -1,0 +1,73 @@
+:root {
+  --probe-css-loaded: 1;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #FFF9F7;
+  --left: #FFF7F4;
+  --right: #FFFCFA;
+  --surface: #FFFFFF;
+  --surface-2: #F8F1EE;
+  --line: #EFE7E3;
+  --line-soft: #F5EEEB;
+  --text: #262626;
+  --muted: #6F6A67;
+  --faint: #6F6862;
+  --accent: #FF2442;
+  --accent-strong: #D21934;
+  --accent-soft: #FFE8EC;
+  --accent-hover: #E91B38;
+  --primary-action-bg: #FF2442;
+  --primary-action-text: #FFFFFF;
+  --green: #2F9E68;
+  --green-soft: #EAF6EF;
+  --warning: #E58A2B;
+  --warning-soft: #FFF3E4;
+  --red: #D93A4A;
+  --red-soft: #FDECEF;
+  --blue: #527B93;
+  --diff-add: #EAF6EF;
+  --diff-del: #FDECEF;
+  --shadow: 0 6px 24px rgba(89, 62, 52, .08);
+  --shadow-drawer: -12px 0 36px rgba(89, 62, 52, .12);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #181614;
+  --left: #201C1A;
+  --right: #1D1A18;
+  --surface: #262220;
+  --surface-2: #302A27;
+  --line: #403733;
+  --line-soft: #352E2B;
+  --text: #F2ECE8;
+  --muted: #B9AEA7;
+  --faint: #A0948D;
+  --accent: #FF5A72;
+  --accent-strong: #FF7B8E;
+  --accent-soft: #44242B;
+  --accent-hover: #FF8B9B;
+  --primary-action-bg: #FF7B8E;
+  --primary-action-text: #211518;
+  --green: #66C793;
+  --green-soft: #203A2C;
+  --warning: #F0AE68;
+  --warning-soft: #3C2E20;
+  --red: #FF8491;
+  --red-soft: #42252A;
+  --blue: #91B8CE;
+  --diff-add: #203A2C;
+  --diff-del: #42252A;
+  --shadow: 0 6px 24px rgba(0, 0, 0, .24);
+  --shadow-drawer: -12px 0 36px rgba(0, 0, 0, .38);
+}
+
+:root[data-theme="dark"] .focus-stage { background: var(--surface); }
+:root[data-theme="dark"] .idea-row:hover,
+:root[data-theme="dark"] .article-block:hover { background: rgba(255, 255, 255, .035); }
+:root[data-theme="dark"] .sidebar { box-shadow: 12px 0 36px rgba(0, 0, 0, .34); }
+:root[data-theme="dark"] .mode-button.active { box-shadow: 0 1px 4px rgba(0, 0, 0, .24); }
+:root[data-theme="dark"] dialog::backdrop,
+:root[data-theme="dark"] .drawer-scrim { background: rgba(0, 0, 0, .48); }
