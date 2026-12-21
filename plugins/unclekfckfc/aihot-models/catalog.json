@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "AIHOT Global Models",
+    "description": "Dashboard of global and Chinese model releases, upgrades, and capability changes from AIHOT's public feed, with search, filters, and on-demand refresh.",
+    "credit": "[unclekfckfc](https://github.com/unclekfckfc)"
+  },
+  "zh-CN": {
+    "title": "AIHOT 全球模型版",
+    "description": "AIHOT「模型」分类看板：全球与国产大模型的发布、升级、能力变化，支持搜索、筛选和按需刷新。",
+    "credit": "[unclekfckfc](https://github.com/unclekfckfc)",
+    "readme": "README.zh-CN.md"
+  }
+}

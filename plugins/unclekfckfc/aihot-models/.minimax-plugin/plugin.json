@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "name": "aihot-models",
+  "displayName": "AIHOT 全球模型版",
+  "version": "1.0.0",
+  "description": "AIHOT「模型」分类的看板：全球与国产大模型的发布、升级、能力变化，可搜索、筛选和刷新。",
+  "author": "unclekfckfc",
+  "icon": "icon.png",
+  "category": "Other",
+  "exampleQueries": [
+    "打开 AIHOT 全球模型版",
+    "看看今天有哪些大模型发布"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
