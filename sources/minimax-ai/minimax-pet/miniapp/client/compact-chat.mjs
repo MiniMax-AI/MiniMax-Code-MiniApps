@@ -193,12 +193,13 @@ export function createCompactChat({ document: doc, onSelect, onOpen, onAppend, o
       : runningHint && !text ? runningHint
       : id && projected.isAborted ? t('status.abortedText')
       : projected.showLoading && !text ? t('desk.loading')
+      : session?.provisional && text ? t('tasks.recentUnconfirmed')
       : id && projected.isEmptyIdle ? t('desk.replyEmpty') : '';
     status.textContent = hint;
     status.dataset.kind = isErrorStatus ? 'error' : 'info';
     status.hidden = !hint;
     content.hidden = composing || pickerOpen || (chatSteps.hidden && preview.hidden && open.hidden && form.hidden && status.hidden && feedback.hidden);
-    readableId = ready && !content.hidden && !loading && !projected.readError &&
+    readableId = ready && !content.hidden && !loading && !projected.readError && !session?.provisional &&
       (projected.phase === 'idle' || projected.phase === 'completed') &&
       (!preview.hidden || (projected.isEmptyIdle && !status.hidden)) ? id : '';
   }

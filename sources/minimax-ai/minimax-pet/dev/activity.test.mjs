@@ -71,6 +71,107 @@ test('events received during initial list fetch win over older rows and new even
   h.source.dispose();
 });
 
+test('a missed finish recovers from independent snapshots, never from repeated detail reads', async (t) => {
+  const settled = [];
+  let current = row('a', 'idle', 1000);
+  const h = harness({ origin: null, list: async () => ({ sessions: [current] }),
+    detail: async (id) => id && { ...current, lastAssistantText: 'Host reply' },
+    onSettled: (event) => settled.push(event.turnId) });
+  t.after(() => h.source.dispose());
+  await h.source.start();
+  const session = () => h.latest().sessions[0];
+  const refresh = async () => { await h.source.refresh(); await settle(); };
+  const finish = { type: 'turn.finished', sessionId: 'a', turnId: 'B', status: 'finished' };
+  h.emit({ type: 'turn.started', sessionId: 'a', turnId: 'B' });
+  current = row('a', 'idle', 1500);
+  await refresh();
+  for (let i = 0; i < 3; i++) await h.source.selectSession('a');
+  assert.equal(session().status, 'running');
+  assert.equal(h.latest().detail, null);
+  await refresh();
+  assert.equal(session().status, 'idle');
+  assert.equal(session().liveCompleted, false);
+  assert.equal(h.latest().aggregate.counts.running, 0);
+  assert.equal(h.latest().detail.lastAssistantText, 'Host reply');
+  assert.equal(h.latest().detail.observedTurnId, null, 'session text does not establish a turn id');
+  assert.deepEqual(settled, []);
+
+  // The idle snapshot could have been a late publication of A. Do not retire B
+  // when its running state finally appears.
+  current = row('a', 'running', 1600);
+  await refresh();
+  assert.equal(session().status, 'running');
+  assert.equal(session().observedTurnId, 'B');
+  current = row('a', 'idle', 1700);
+  h.emit(finish); h.emit(finish); await settle();
+  assert.equal(session().liveCompleted, true);
+  assert.deepEqual(settled, ['B']);
+});
+
+test('provisional status requires consecutive fresh polls of the same pending start, including off-list', async (t) => {
+  let current = row('a', 'idle', 1000);
+  let listed = true;
+  const h = harness({ list: async () => ({ sessions: listed ? [current] : [] }),
+    detail: async (id) => id && { ...current, lastAssistantText: 'Older reply', error: { message: 'Failed' } } });
+  t.after(() => h.source.dispose());
+  await h.source.start();
+  const start = (turnId) => h.emit({ type: 'turn.started', sessionId: 'a', turnId });
+  const poll = async (status, ts, expected) => {
+    current = row('a', status, ts);
+    await h.source.refresh(); await settle();
+    assert.equal(h.latest().sessions[0].status, expected);
+  };
+  start('B');
+  await poll('idle', 1000, 'running');
+  await poll('idle', 1000, 'running');
+  await poll('idle', 1200, 'running');
+  start('C');
+  await poll('idle', 1200, 'running');
+  await poll('error', 1300, 'running');
+  await poll('error', 1350, 'error');
+  await h.source.selectSession('a');
+  assert.equal(h.latest().detail.error, 'Failed');
+  assert.equal(h.latest().detail.lastAssistantText, '');
+  listed = false;
+  current = row('a', 'aborted', 1400);
+  start('D');
+  await poll('aborted', 1400, 'running');
+  await poll('aborted', 1400, 'aborted');
+  assert.equal(h.latest().detail.lastAssistantText, '');
+  h.streams[0].end.resolve(); await settle();
+  assert.equal(h.latest().detail, null);
+  await h.source.refresh();
+  start('E');
+  await poll('aborted', 1500, 'running');
+});
+
+test('a provisional reply cannot roll back, cross a newer contradictory detail or carry into the next start', async (t) => {
+  let summary = row('a', 'idle', 1000), detail = summary;
+  const h = harness({ list: async () => ({ sessions: [summary] }), detail: async (id) => id && detail });
+  t.after(() => h.source.dispose());
+  await h.source.start();
+  const refresh = async () => { await h.source.refresh(); await settle(); };
+  h.emit({ type: 'turn.started', sessionId: 'a', turnId: 'B' });
+  summary = row('a', 'idle', 1500);
+  detail = { ...summary, updatedAtMs: 1600, lastAssistantText: 'Latest' };
+  await refresh(); await refresh();
+  await h.source.selectSession('a');
+  assert.equal(h.latest().detail.lastAssistantText, 'Latest');
+  detail = { ...summary, lastAssistantText: 'Earlier' };
+  await refresh();
+  assert.equal(h.latest().detail.lastAssistantText, 'Latest');
+  detail = { ...row('a', 'error', 1700), lastAssistantText: 'Earlier' };
+  await refresh();
+  assert.equal(h.latest().detail, null, 'conflicting detail invalidates the tentative reply');
+  summary = detail = { ...row('a', 'idle', 1800), lastAssistantText: 'Latest' };
+  await refresh(); await refresh();
+  assert.equal(h.latest().detail.lastAssistantText, 'Latest');
+  h.emit({ type: 'turn.started', sessionId: 'a', turnId: 'C' });
+  await refresh(); await refresh();
+  assert.equal(h.latest().sessions[0].status, 'running', 'a snapshot already seen before C is not fresh');
+  assert.equal(h.latest().detail, null);
+});
+
 test('resolved stream clears data, fences delayed callbacks and snapshot, then reconnects without resurrecting completion', async () => {
   const list = deferred(); let first = true;
   const h = harness({ list: () => first ? list.promise : Promise.resolve({ sessions: [row('a')] }) });
