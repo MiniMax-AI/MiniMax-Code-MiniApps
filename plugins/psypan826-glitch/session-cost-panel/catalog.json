@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "Session Cost Panel",
+    "description": "View each conversation's token usage by turn and model call, and estimate its cost from unit prices you enter.",
+    "credit": "[seeu-panpan](https://github.com/psypan826-glitch)"
+  },
+  "zh-CN": {
+    "title": "会话 Token 花费面板",
+    "description": "按会话、轮次和单次调用查看 Token 消耗，并按你填写的单价估算费用。",
+    "credit": "[seeu-panpan](https://github.com/psypan826-glitch)",
+    "readme": "README.zh-CN.md"
+  }
+}

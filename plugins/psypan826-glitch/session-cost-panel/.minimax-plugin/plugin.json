@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "name": "session-cost-panel",
+  "displayName": "会话 Token 花费面板",
+  "version": "1.0.0",
+  "description": "只读查看每个会话的 Token 用量与分轮明细，并按自填单价估算费用。",
+  "author": "seeu-panpan",
+  "icon": "icon.png",
+  "category": "Other",
+  "exampleQueries": [
+    "打开会话花费面板，看看每个会话用了多少 Token、大概多少钱",
+    "查看各个对话的 Token 消耗"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}

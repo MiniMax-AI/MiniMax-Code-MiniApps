@@ -1,6 +1,6 @@
 {
   "name": "bunny-ball",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "private": true,
   "description": "Bunny Ball: a desktop floating ball for MiniMax Code that talks to the user's Bunny session and shows the real reply back in the ball.",
   "mcode": {

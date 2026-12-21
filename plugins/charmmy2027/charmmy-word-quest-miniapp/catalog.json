@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "Charmmy's New Year English Quest",
+    "description": "A hand-drawn New Year English game: read the sentence, then knock down the monster holding the word that fits the blank.",
+    "credit": "[charmmy2027](https://github.com/charmmy2027)"
+  },
+  "zh-CN": {
+    "title": "茶米元旦英语闯关",
+    "description": "手绘涂鸦风的元旦主题英语闯关游戏：看句子，砍倒举着正确单词的怪兽。",
+    "credit": "[charmmy2027](https://github.com/charmmy2027)",
+    "readme": "README.zh-CN.md"
+  }
+}
