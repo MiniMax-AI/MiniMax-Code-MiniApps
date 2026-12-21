@@ -2351,6 +2351,7 @@ function renderDetail() {
   if (session && detail?.sessionId === session.sessionId) markPanelDetailRead(session, detail);
   els.detailNote.textContent = app.source === 'demo' ? t('tasks.demoNote')
     : app.availability !== 'ready' ? availabilityText()
+      : session?.provisional && detail?.lastAssistantText ? t('tasks.recentUnconfirmed')
       : app.detailLoading ? (detail ? t('tasks.replyUpdating') : t('tasks.replyLoading')) : !detail ? t('tasks.selectHint')
         : needsAnswer ? (canOpenSession ? t('tasks.answerNextOpen') : t('tasks.answerNextChat'))
           : detail.lastAssistantText ? t('tasks.replyNote', { next: canOpenSession ? t('tasks.replyNextOpen') : t('tasks.replyNextChat') })

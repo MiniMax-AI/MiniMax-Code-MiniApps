@@ -22,6 +22,7 @@ export const MESSAGES = Object.freeze({
 
     // Status words
     'status.idle': '空闲',
+    'status.unconfirmed': '本轮待确认',
     'status.running': '工作中',
     'status.error': '异常',
     'status.aborted': '已停止',
@@ -171,6 +172,7 @@ export const MESSAGES = Object.freeze({
     'tasks.selectHint': '选择任务后查看最近回复。',
     'tasks.replyLoading': '正在读取任务…',
     'tasks.replyUpdating': '正在更新…',
+    'tasks.recentUnconfirmed': '主窗口最近回复 · 本轮结果待确认',
     'tasks.replyNote': '显示任务的最近回复。{{next}}',
     'tasks.replyNextOpen': '点「打开对话」继续处理。',
     'tasks.replyNextChat': '后续处理请回到对应聊天。',
@@ -341,6 +343,7 @@ export const MESSAGES = Object.freeze({
     'app.fatal.boot': 'Could not start ({{code}})',
 
     'status.idle': 'Idle',
+    'status.unconfirmed': 'Turn unconfirmed',
     'status.running': 'Working',
     'status.error': 'Error',
     'status.aborted': 'Stopped',
@@ -485,6 +488,7 @@ export const MESSAGES = Object.freeze({
     'tasks.selectHint': 'Select a task to read its latest reply.',
     'tasks.replyLoading': 'Reading the task…',
     'tasks.replyUpdating': 'Updating…',
+    'tasks.recentUnconfirmed': 'Latest reply in the main window · Turn unconfirmed',
     'tasks.replyNote': 'Showing the latest reply. {{next}}',
     'tasks.replyNextOpen': 'Select Open conversation to keep working.',
     'tasks.replyNextChat': 'Continue in the matching chat.',

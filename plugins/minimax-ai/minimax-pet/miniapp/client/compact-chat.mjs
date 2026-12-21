@@ -42,6 +42,8 @@ export function createCompactChat({ document: doc, onSelect, onOpen, onAppend, o
   const chatSteps = element('ul', 'compact-detail-steps chat-steps', content);
   chatSteps.hidden = true;
   const preview = element('div', 'chat-preview md', content);
+  const status = element('p', 'compact-hint chat-status', content);
+  status.setAttribute('role', 'status');
   const actions = element('div', 'chat-actions', content);
   const open = element('button', 'compact-button chat-open', actions);
   open.type = 'button';
@@ -51,13 +53,31 @@ export function createCompactChat({ document: doc, onSelect, onOpen, onAppend, o
   draft.maxLength = 100_000;
   const submit = element('button', 'compact-button chat-draft-submit', form);
   submit.type = 'submit';
-  const status = element('p', 'compact-hint chat-status', content);
-  status.setAttribute('role', 'status');
+  const feedback = element('p', 'compact-hint chat-feedback', content);
+  feedback.setAttribute('role', 'status');
   content.hidden = true;
-  let current = {}, busy = false, notice, optionsKey = '', replyId = '', renderedId = '', visible = false, disposed = false;
-  let pickerOpen = false, rowButtons = [], rowRequest = 0, composing = false;
+  let current = {}, busy = false, optionsKey = '', replyId = '', readableId = '', visible = false, disposed = false;
+  let pickerOpen = false, rowButtons = [], composing = false;
+  let feedbackTicket = 0, feedbackTimer;
   let projectKey, chosenProject, newNotice;
   let callbacks = { select: onSelect, open: onOpen, append: onAppend };
+
+  // A navigation can resolve after the same chat has been closed and reopened.
+  function clearFeedback() {
+    feedbackTicket++;
+    clearTimeout(feedbackTimer);
+    feedback.textContent = '';
+    feedback.hidden = true;
+  }
+  clearFeedback();
+
+  function showFeedback(ticket, result) {
+    if (disposed || ticket !== feedbackTicket) return;
+    feedback.textContent = result?.text || '';
+    feedback.dataset.kind = result?.kind || 'info';
+    feedback.hidden = !feedback.textContent;
+    if (result?.kind === 'ok') feedbackTimer = setTimeout(clearFeedback, 3000);
+  }
 
   function projectId() {
     return chosenProject || current.projects?.find((project) => !project.path)?.id || current.projects?.[0]?.id;
@@ -122,7 +142,6 @@ export function createCompactChat({ document: doc, onSelect, onOpen, onAppend, o
     const matches = project ? sessions.filter((row) => row.projectId === project) : [];
     const session = matches.find((row) => row.sessionId === current.id);
     const id = session?.sessionId;
-    renderedId = id || '';
     const detail = id ? current.detail : null;
     const projected = projectSessionView({ id, session: session || current.session, detail, availability, loading, error, steps });
     if (!ready || composing) pickerOpen = false;
@@ -168,17 +187,21 @@ export function createCompactChat({ document: doc, onSelect, onOpen, onAppend, o
     const runningHint = projected.phase === 'needs_answer' ? t('status.needsAnswer')
       : projected.phase === 'running' ? (liveSteps.at(-1) || t('status.running')) : '';
     const isErrorStatus = Boolean(projected.readError || (id && projected.phase === 'error'));
-    const hint = notice?.text || (!ready ? t(availability === 'connecting' ? 'availability.connectingShort' : 'chat.hostUnavailable')
+    const hint = !ready ? t(availability === 'connecting' ? 'availability.connectingShort' : 'chat.hostUnavailable')
       : projected.readError ? t('desk.replyFailed', { code: projected.readError })
       : id && projected.phase === 'error' ? (projected.turnError || t('status.errorText'))
       : runningHint && !text ? runningHint
       : id && projected.isAborted ? t('status.abortedText')
       : projected.showLoading && !text ? t('desk.loading')
-      : id && projected.isEmptyIdle ? t('desk.replyEmpty') : '');
+      : session?.provisional && text ? t('tasks.recentUnconfirmed')
+      : id && projected.isEmptyIdle ? t('desk.replyEmpty') : '';
     status.textContent = hint;
-    status.dataset.kind = notice?.kind || (isErrorStatus ? 'error' : 'info');
+    status.dataset.kind = isErrorStatus ? 'error' : 'info';
     status.hidden = !hint;
-    content.hidden = composing || pickerOpen || (chatSteps.hidden && preview.hidden && open.hidden && form.hidden && status.hidden);
+    content.hidden = composing || pickerOpen || (chatSteps.hidden && preview.hidden && open.hidden && form.hidden && status.hidden && feedback.hidden);
+    readableId = ready && !content.hidden && !loading && !projected.readError && !session?.provisional &&
+      (projected.phase === 'idle' || projected.phase === 'completed') &&
+      (!preview.hidden || (projected.isEmptyIdle && !status.hidden)) ? id : '';
   }
 
   function setPickerOpen(opened, focus = false) {
@@ -195,11 +218,10 @@ export function createCompactChat({ document: doc, onSelect, onOpen, onAppend, o
   function selectRow(id) {
     setPickerOpen(false, true);
     if (id === current.id) return;
-    const request = ++rowRequest;
-    notice = null;
+    clearFeedback();
+    const ticket = feedbackTicket;
     Promise.resolve().then(() => callbacks.select?.(id)).catch((error) => {
-      if (disposed || request !== rowRequest) return;
-      notice = { kind: 'error', text: t('chat.actionError', { code: error?.code || 'result_unknown' }) };
+      showFeedback(ticket, { kind: 'error', text: t('chat.actionError', { code: error?.code || 'result_unknown' }) });
       paint();
     });
   }
@@ -207,16 +229,18 @@ export function createCompactChat({ document: doc, onSelect, onOpen, onAppend, o
   // Calling the bridge directly in the gesture preserves short-lived user activation.
   function perform(action, value) {
     if (!action || busy || disposed) return;
-    busy = true; notice = null;
+    busy = true;
+    clearFeedback();
+    const ticket = feedbackTicket;
     let pending;
     try { pending = action(value); } catch (error) { pending = Promise.reject(error); }
     paint();
     Promise.resolve(pending).then((result) => {
-      notice = result?.ok === false && !result.text
-        ? { kind: 'error', text: t('chat.actionError', { code: result.code || 'result_unknown' }) } : result;
+      showFeedback(ticket, result?.ok === false && !result.text
+        ? { kind: 'error', text: t('chat.actionError', { code: result.code || 'result_unknown' }) } : result);
       if (action === callbacks.append && result?.kind === 'ok' && draft.value === value) draft.value = '';
     }, (error) => {
-      notice = { kind: 'error', text: t('chat.actionError', { code: error?.code || error?.message || 'result_unknown' }) };
+      showFeedback(ticket, { kind: 'error', text: t('chat.actionError', { code: error?.code || error?.message || 'result_unknown' }) });
     }).finally(() => { busy = false; paint(); });
   }
   picker.addEventListener('click', () => setPickerOpen(!pickerOpen));
@@ -253,12 +277,13 @@ export function createCompactChat({ document: doc, onSelect, onOpen, onAppend, o
   doc.addEventListener('pointerdown', outside);
   create.addEventListener('click', () => {
     setPickerOpen(false);
+    clearFeedback();
     composing = !composing;
     newNotice = null;
     paint();
     (composing ? newInput : picker).focus({ preventScroll: true });
   });
-  projectPicker.addEventListener('change', () => { chosenProject = projectPicker.value; newNotice = null; paint(); });
+  projectPicker.addEventListener('change', () => { clearFeedback(); chosenProject = projectPicker.value; newNotice = null; paint(); });
   newInput.addEventListener('input', () => { handoff.disabled = busy || !projectId() || !newInput.value.trim(); });
   newForm.addEventListener('submit', (event) => {
     event.preventDefault();
@@ -293,19 +318,22 @@ export function createCompactChat({ document: doc, onSelect, onOpen, onAppend, o
   return {
     root,
     viewing(id) {
-      return visible && !composing && !pickerOpen && Boolean(id) && renderedId === id &&
-        current.session?.status !== 'running' && (!preview.hidden || current.detail?.sessionId === id);
+      return visible && Boolean(id) && readableId === id;
     },
-    suspend() { visible = false; pickerOpen = false; },
+    suspend() { clearFeedback(); visible = false; pickerOpen = false; },
     setVisible(value) {
       const entering = value && !visible;
+      if (visible && !value) clearFeedback();
       visible = value;
       root.hidden = !value;
       if (!value) pickerOpen = false;
       if (entering) paint();
     },
     update(snapshot) {
-      if (snapshot.id !== current.id) notice = null;
+      if (snapshot.id !== current.id || snapshot.availability !== current.availability ||
+          snapshot.session?.activityRevision !== current.session?.activityRevision ||
+          snapshot.session?.observedTurnId !== current.session?.observedTurnId ||
+          snapshot.session?.status !== current.session?.status) clearFeedback();
       current = snapshot;
       paint();
     },
@@ -322,6 +350,6 @@ export function createCompactChat({ document: doc, onSelect, onOpen, onAppend, o
       handoff.setAttribute('aria-label', handoff.title);
       paint();
     },
-    dispose() { disposed = true; callbacks = {}; doc.removeEventListener('pointerdown', outside); root.remove(); },
+    dispose() { disposed = true; clearFeedback(); callbacks = {}; doc.removeEventListener('pointerdown', outside); root.remove(); },
   };
 }

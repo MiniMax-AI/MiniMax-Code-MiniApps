@@ -1974,6 +1974,33 @@ domTest('Final review regressions: list/detail status disagreement, delayed list
   assert.deepEqual(await oldMissWatermark.viewed(), []);
 });
 
+domTest('missed finish: show the latest Host reply without acknowledging it until the real finish', async (t) => {
+  let reply = { ...listed('a'), lastAssistantText: 'Old A' };
+  const h = await wiring(t, { sessions: [reply], records: [record('a', 'A', 'Old A')], session: async () => reply });
+  h.setList(async () => ({ sessions: [reply] }));
+  reply = { ...listed('a'), updatedAtMs: 1500, lastAssistantText: 'Final B' };
+  h.emit({ type: 'turn.started', sessionId: 'a', turnId: 'B' });
+  h.progress.receive({ type: 'tool.started', sessionId: 'a', turnId: 'B', name: 'Read' });
+  for (let i = 0; i < 8; i++) await h.context.activitySource.refresh();
+  h.api.openTaskPreview('a'); await flush(); h.show();
+  assert.equal(h.status(), 'idle');
+  assert.equal(h.text(), 'Final B');
+  assert.deepEqual(h.steps(), []);
+  await h.context.openWorkbench('chat'); await flush(); h.show();
+  assert.equal(h.chatText(), 'Final B');
+  assert.match(h.chatHint(), /待确认/u);
+  assert.equal(h.context.workbenchView.viewing('a'), false);
+  assert.deepEqual(h.posts, [], 'no completion or read receipt for a provisional reply');
+  assert.deepEqual(h.progress.unviewedRows.map((r) => r.turnId), ['A']);
+
+  const finish = { type: 'turn.finished', sessionId: 'a', turnId: 'B', status: 'finished', text: 'Final B' };
+  h.emit(finish); h.emit(finish); await flush(); h.show();
+  assert.equal(h.chatText(), 'Final B');
+  assert.equal(h.chatHint(), '');
+  assert.deepEqual(h.posts.filter((p) => p.action === 'complete').map((p) => p.row.turnId), ['B']);
+  assert.deepEqual(await h.viewed(), [{ action: 'view', sessionId: 'a', turnId: 'B' }]);
+});
+
 domTest('F-8741b4: clearCompletedTasks marks muted and off-list live-completed tasks viewed so unmuting never resurrects them', async (t) => {
   const muteClear = await wiring(t, {
     sessions: [listed('vis'), listed('mut')],

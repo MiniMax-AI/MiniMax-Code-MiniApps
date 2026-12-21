@@ -33,7 +33,8 @@ const replyMatchesSaved = (saved, reply) => typeof reply === 'string'
  * `exactPrefix` cache, a newer turn finished while the pet was offline: the old cached turn is obsolete.
  */
 export function hostSupersedesCompletion(completion, authoritative, hostDetail) {
-  if (!completion || authoritative?.observedTurnId || !hostDetail || hostDetail.sessionId !== completion.sessionId) return false;
+  if (!completion || authoritative?.observedTurnId || authoritative?.provisional || !hostDetail ||
+      hostDetail.provisional || hostDetail.sessionId !== completion.sessionId) return false;
   if ((hostDetail.hostStatus ?? hostDetail.status) !== 'idle') return false;
   const hostTs = hostDetail.hostUpdatedAtMs ?? hostDetail.updatedAtMs;
   if (!Number.isFinite(hostTs) || hostTs <= completion.updatedAtMs) return false;
@@ -47,7 +48,7 @@ export function activeUnreadCompletion(completion, native, hostDetail = null) {
   // An off-list session has no list row; a direct Host read of it is just as authoritative.
   const authoritative = native || (hostDetail?.sessionId === completion.sessionId ? hostDetail : null);
   if (!authoritative) return completion;
-  if ((authoritative.polledTurnGeneration ?? 0) > 0) return null;
+  if (authoritative.provisional || (authoritative.polledTurnGeneration ?? 0) > 0) return null;
   if (hostSupersedesCompletion(completion, authoritative, hostDetail)) return null;
   const status = authoritative.hostStatus ?? authoritative.status;
   return status === 'idle' && (!authoritative.observedTurnId || authoritative.observedTurnId === completion.turnId) ? completion : null;
@@ -93,7 +94,7 @@ export function mergeCompactTaskLists({ sessions, unread, reminderItems, preview
  * the turn started, and, when the cached text is exactly the reply's start, holding that text.
  */
 export function hostConfirmsCompletion(saved, hostDetail) {
-  if (!saved || !hostDetail || (hostDetail.hostStatus ?? hostDetail.status) !== 'idle') return false;
+  if (!saved || !hostDetail || hostDetail.provisional || (hostDetail.hostStatus ?? hostDetail.status) !== 'idle') return false;
   const hostTs = hostDetail.hostUpdatedAtMs ?? hostDetail.updatedAtMs;
   const afterTs = Number.isSafeInteger(saved.afterHostUpdatedAtMs) ? saved.afterHostUpdatedAtMs : null;
   if (!Number.isFinite(hostTs) || afterTs !== null && hostTs <= afterTs) return false;
@@ -131,7 +132,7 @@ export function buildTaskPreviewState({ task, completion, sessions, availability
   const superseded = hostSupersedesCompletion(rawCompletion, native, freshHostDetail);
   const saved = missing || superseded ? null : activeUnreadCompletion(rawCompletion, native, freshHostDetail);
   const targetTurnId = saved ? saved.turnId : native?.observedTurnId;
-  const progress = targetTurnId && observedProgress?.turnId !== targetTurnId ? null : observedProgress ?? null;
+  const progress = native?.provisional || (targetTurnId && observedProgress?.turnId !== targetTurnId) ? null : observedProgress ?? null;
   const session = saved ? { ...saved, status: 'idle', liveCompleted: true } : native || freshHostDetail || task.row;
   const hostStatus = hostDetail?.hostStatus ?? hostDetail?.status;
   // A Host read speaks for the turn on screen only when it is at least as new as every Host record

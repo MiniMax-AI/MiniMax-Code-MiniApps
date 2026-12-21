@@ -317,12 +317,58 @@ domTest('clicking a deliverable card in detail or chat opens the conversation in
       card.click();
       assert.deepEqual(opened, ['task-1'], `${pane} calls the Host inside the click`);
       await tick();
-      const hint = scope.querySelector('.compact-hint');
+      const hint = scope.querySelector('.compact-hint:not([hidden])');
       assert.equal(hint.hidden, false, `${pane} shows the failure`);
       assert.equal(hint.dataset.kind, 'error');
       assert.match(hint.textContent, expected);
     }
   }
+});
+
+function showChat(h, n, status, turnId) {
+  const session = { ...task(n), projectId: 'home', status, observedTurnId: turnId };
+  h.update({ projects: [{ id: 'home', path: '' }], chatSessions: [session],
+    taskSelection: { ...selection(n), session, detail: { ...session, lastAssistantText: '', error: status === 'error' ? '失败 B' : '' } } });
+  h.view.open('chat');
+  return h.container.querySelector('.chat-content');
+}
+
+domTest('opening a stopped chat in Host never replaces its status or survives a panel reopen', async (t) => {
+  const h = harness(t, { onOpenSession: () => ({ kind: 'ok', text: '已打开 A' }) });
+  const chat = showChat(h, 1, 'aborted', 'A');
+  chat.querySelector('.chat-open').click(); await tick();
+  assert.match(chat.textContent, /已打开 A/u);
+  assert.equal(chat.querySelector('.chat-status').textContent, '任务已停止');
+  assert.equal(h.view.viewing('task-1'), false, 'a stop message is not a reply');
+  h.view.close(); h.view.open('chat');
+  assert.doesNotMatch(chat.textContent, /已打开 A/u);
+  assert.equal(chat.querySelector('.chat-status').textContent, '任务已停止');
+});
+
+domTest('a late navigation result cannot cross a turn, selection or visit to the chat', async (t) => {
+  for (const change of ['turn', 'selection', 'reopen', 'tab']) {
+    const pending = deferred();
+    const h = harness(t, { onOpenSession: () => pending.promise });
+    const chat = showChat(h, 1, 'error', 'A');
+    chat.querySelector('.chat-open').click();
+    if (change === 'reopen') h.view.close();
+    if (change === 'tab') h.view.open('tasks');
+    showChat(h, change === 'selection' ? 2 : 1, 'error', change === 'turn' ? 'B' : 'A');
+    pending.resolve({ kind: 'ok', text: '旧操作' }); await tick();
+    assert.equal(chat.querySelector('.chat-status').textContent, '失败 B', change);
+    assert.doesNotMatch(chat.textContent, /旧操作/u, change);
+    assert.equal(chat.querySelector('.chat-open').disabled, false);
+  }
+});
+
+domTest('chat only counts an empty reply as seen when its empty state is visible', async (t) => {
+  const h = harness(t, { onOpenSession: () => ({ kind: 'ok', text: '已打开' }) });
+  const chat = showChat(h, 1, 'idle', 'A');
+  chat.querySelector('.chat-open').click(); await tick();
+  assert.equal(chat.querySelector('.chat-status').textContent, '该任务暂时没有可读取的最后回复。');
+  assert.equal(h.view.viewing('task-1'), true);
+  h.view.open('tasks');
+  assert.equal(h.view.viewing('task-1'), false);
 });
 
 domTest('a markdown reply renders as structure in the detail, previews stay flat text', (t) => {
