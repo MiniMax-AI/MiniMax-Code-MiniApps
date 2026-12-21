@@ -116,6 +116,7 @@ MiniMax Code Agent 通过宿主 MCP 客户端与 MiniApp 协作。业务请求�
 | [邮箱](plugins/chang-yo/mail/README.zh-CN.md) | 自填 IMAP / SMTP 设置，收信、阅读和写信，让 Agent 查信并准备待审核的草稿。 | [Dela Agent Project](https://github.com/Dela-Agent-Project) · [Chang-Yo](https://github.com/Chang-Yo) |
 | [Live Stream Recorder](plugins/charlesnty612/live-stream-recorder/README.zh-CN.md) | 多平台直播录制、弹幕分析与高能切片原生工作台；录制引擎在你同意后按需下载 | [charlesnty612](https://github.com/charlesnty612) |
 | [MiniApp 市场](plugins/charlesnty612/miniapp-market/README.zh-CN.md) | 浏览社区轻应用，查看权限声明，支持在 macOS 和 Windows 上安装、更新、卸载和回滚轻应用。 | [charlesnty612](https://github.com/charlesnty612) · dazhi |
+| [茶米元旦英语闯关](plugins/charmmy2027/charmmy-word-quest-miniapp/README.zh-CN.md) | 手绘涂鸦风的元旦主题英语闯关游戏：看句子，砍倒举着正确单词的怪兽。 | [charmmy2027](https://github.com/charmmy2027) |
 | [世界时钟 / World Clock](plugins/chimyves/miniapp-d868fead-7427-4a03-97ae-67fb68b0b4c6/README.zh-CN.md) | 多城市世界时钟：内置 151 个城市、覆盖 114 个 IANA 时区，可自定义增删城市与时区，实时对照当地时间、时差和日期，自动适配夏令时；界面随 MiniMax Code 语言自动切换（默认英文，支持简体中文），并支持可拖动的无边框透明置顶悬浮小窗 | [chimyves](https://github.com/chimyves) |
 | [Vibe Learning](plugins/chriswangc/vibe-learning/README.zh-CN.md) | 问一句，AI 边讲边画一张图讲给你听；也能按路线图系统学一门技能，或上一门带幻灯片、动手实验和小测的课；完全跑在你自己这台电脑上 | [Chriswangc](https://github.com/Chriswangc) |
 | [抖音原视频提取](plugins/eijdmslpk/douyin-extractor/README.zh-CN.md) | 粘贴抖音作品链接或分享文案，列出平台实际提供的全部清晰度，下载最高画质的无水印原视频；无需账号、Cookie 或登录 | [eijdmslpk](https://github.com/eijdmslpk) |
@@ -128,6 +129,7 @@ MiniMax Code Agent 通过宿主 MCP 客户端与 MiniApp 协作。业务请求�
 | [任务看板](plugins/levavav/task-board/README.zh-CN.md) | 支持搜索、状态与优先级筛选、排序和完整增删改查的任务列表，数据保存在本地磁盘；Agent 通过 MCP 工具读取并管理同一份任务，可以执行任务并把过程写进卡片上的日志，还可以用文件夹把同一个项目的任务聚给一个 Agent。 | [Lev](https://github.com/Levavav) |
 | [模型 Token 用量看板 / Model Token Usage Board](plugins/lingluo720/miniapp-7c1bae52-5602-4765-b74e-bc914e56001d/README.zh-CN.md) | 按模型与计费渠道统计 zcode 历史用量与 MiniMax Code 会话中的 token 用量，含套餐与官方 API Key 构成、DeepSeek 用量拆分、用量趋势与明细，以及可选的 MiniMax 订阅套餐额度（默认关闭，含 5 小时窗口、周额度与重置时间） | [lingluo720](https://github.com/lingluo720) |
 | [Boldy 光照实验室](plugins/mixasko/boldy-lighting-laboratory/) | 基于 3D 人台的 Three.js 物理光照参考：13 个示意性光照预设，可调主光、环境光/补光、曝光、相机、头部与面部表情变形，并保存光照配方。人台 GLB 需自行提供。 | [Mixasko](https://github.com/Mixasko) |
+| [MiniMax Code 配置管理器](plugins/orangenekoo/minimaxcode-config-manager/README.zh-CN.md) | 在本机选择、加密备份并预览恢复模型与供应商、默认模型偏好、用户 MCP 和个人规则；敏感项强制使用 AES-256-GCM 加密，导入前逐项展示差异并确认。 | [OrangeNekoo](https://github.com/OrangeNekoo) |
 | [手势吉他](plugins/renmiantaohua123/gesture-guitar/README.zh-CN.md) | 用摄像头捕捉手势弹吉他，内置曲目跟弹与实时判定；手部追踪与音频合成全部在本机完成。 | [yuancoder](https://github.com/renmiantaohua123) |
 | [穿搭教练](plugins/roydevch/outfit-coach/README.zh-CN.md) | 按身高体重给成套穿搭推荐，每件单品带搜索关键词和购买入口。 | [RoyDevCh](https://github.com/RoyDevCh) |
 | [Docx Studio](plugins/ryze-t/docx-studio/README.zh-CN.md) | 本地 Word 编辑器：用类 Word 工具栏阅读和编辑 .docx，让 AI 助手通过对话或针对选中文字修改文档，并在版本时间线中回退。 | [Ryze-T](https://github.com/Ryze-T) |
