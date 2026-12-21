@@ -25,8 +25,8 @@
       </div>
       <div class="scan-dir-controls">
         <label class="field">
-          <span class="label">本机找到的 Cursor 目录</span>
-          <select id="dir-select" aria-label="本机找到的 Cursor 目录"></select>
+          <span class="label">当前用户主目录下找到的 Cursor 目录</span>
+          <select id="dir-select" aria-label="当前用户主目录下找到的 Cursor 目录"></select>
         </label>
         <label class="field">
           <span class="label">或者手动填入目录</span>
@@ -100,7 +100,7 @@
           站在同一个目录上的几个项目文件夹（系统卷与数据卷都能到达的同一个目录）合成一个，只是同名但目录不同的不合并；
           不再有任何会话、并且没有置顶、隐藏、改名或调序的项目文件夹会被删除，有会话的文件夹不会删；
           处理完还指向本机已不存在目录的项目文件夹会被移出任务列表，会话保留，可用「撤销上次路径修复」恢复；所在卷当前没挂载或被你置顶的文件夹保持原样。
-          这些改动对所有工作目录已失效的会话和项目文件夹生效，不限于从 Cursor 导入的会话；不删会话行、不改消息内容。
+          这些改动只针对本插件自己导入的会话和自己创建的项目文件夹；不删会话行、不改消息内容。
           待处理的内容列在下面，点「应用路径修复」并在确认框里确认后才会写入，改完要完全退出并重新打开 MiniMax Code 才生效。
         </p>
         <p id="relocate-status" class="repair-status" role="status">正在检查…</p>

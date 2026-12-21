@@ -20,7 +20,7 @@ Defaults: --data-dir ~/.minimax, --agent mavis, --scan-dir ~/.cursor/projects.
 The data directory itself may be a link (a home directory on another volume is
 often reached through one): it is resolved to the directory it stands for, while
 a link below it is still refused.
-`dirs` lists the transcript directories found on this machine plus the active one;
+`dirs` lists the transcript directories found under the current user's home directory plus the active one;
 --scan-dir switches to another one (the path itself when it holds transcripts, else
 its projects/ subdirectory). A session is written to the project directory its
 Cursor project folder name resolves to, then to the directory the first user
@@ -176,7 +176,13 @@ def scan(args):
     counts = {}
     for entry in entries:
         counts[entry["status"]] = counts.get(entry["status"], 0) + 1
-    return 0, {
+    # A scan that could not read a transcript, or that holds an entry which
+    # cannot be imported, is not a clean run: the exit code says so, as the
+    # table in SKILL.md does.
+    incomplete = bool(errors) or any(
+        entry["status"] == "incompatible" for entry in entries
+    )
+    return (2 if incomplete else 0), {
         "scanDir": cs.scan_root(),
         "workspace": workspace,
         "dataDir": str(target),
@@ -190,7 +196,7 @@ def scan(args):
 
 
 def run_dirs(args):
-    """Read-only: transcript directories found on this machine and the active one."""
+    """Read-only: transcript directories under the current user's home directory and the active one."""
     found = cs.discover()
     active = cs.scan_root()
     if not any(entry["path"] == active for entry in found):
@@ -1091,11 +1097,11 @@ def run_repair(args):
     if not args.apply:
         with m.connect(database) as db:
             m.check_target(db, args.agent)
-            return 0, dict(repair_sessions.preview(db), mode="preview")
+            return 0, dict(repair_sessions.preview(db, target), mode="preview")
     with m.migration_lock(target):
         with m.connect(database, writable=True) as db:
             m.check_target(db, args.agent)
-            result = repair_sessions.apply(db)
+            result = repair_sessions.apply(db, target)
     return 0, dict(result, mode="applied")
 
 
@@ -1113,12 +1119,12 @@ def run_regroup(args):
         with m.migration_lock(target):
             with m.connect(database, writable=True) as db:
                 m.check_target(db, args.agent)
-                result = regroup_sessions.restore(db, journal)
+                result = regroup_sessions.restore(db, journal, target)
         return 0, dict(result, mode="restored", rollback=str(path))
     if not args.apply:
         with m.connect(database) as db:
             m.check_target(db, args.agent)
-            return 0, dict(regroup_sessions.preview(db), mode="preview")
+            return 0, dict(regroup_sessions.preview(db, target), mode="preview")
     if not args.rollback:
         raise m.MigrationError("写入需要 --rollback <回滚记录路径>")
     path = Path(args.rollback).expanduser().absolute()
@@ -1127,7 +1133,7 @@ def run_regroup(args):
     with m.migration_lock(target):
         with m.connect(database, writable=True) as db:
             m.check_target(db, args.agent)
-            result = regroup_sessions.apply(db)
+            result = regroup_sessions.apply(db, target)
     journal = result.pop("journal", {"entries": [], "createdProjects": []})
     rollback = None
     if journal.get("entries"):
@@ -1159,7 +1165,7 @@ def run_relocate(args):
     if not args.apply:
         with m.connect(database) as db:
             m.check_target(db, args.agent)
-            result = relocate_sessions.preview(db)
+            result = relocate_sessions.preview(db, target)
         result["paths"] = dict(
             result["paths"], **relocate_sessions.resolve_paths(extras)
         )
@@ -1172,7 +1178,7 @@ def run_relocate(args):
     with m.migration_lock(target):
         with m.connect(database, writable=True) as db:
             m.check_target(db, args.agent)
-            result = relocate_sessions.apply(db)
+            result = relocate_sessions.apply(db, target)
     result["paths"] = dict(result["paths"], **relocate_sessions.resolve_paths(extras))
     journal = result.pop("journal", {"entries": [], "projects": []})
     rollback = None
@@ -1252,7 +1258,15 @@ def execute(args):
         report = run_apply(job, path, report, args.batch_size)
     result = summary(report, path)
     result["sourceType"] = m.SOURCE_TYPE
-    return (2 if result["status"] == "completed-with-errors" else 0), result
+    code = 2 if result["status"] == "completed-with-errors" else 0
+    if args.command == "plan" and any(
+        isinstance(entry, dict) and entry.get("status") == "incompatible"
+        for entry in report.get("sessions", [])
+    ):
+        # A preview that could not plan one of the chosen transcripts is not a
+        # clean run: the exit code says so, as the table in SKILL.md does.
+        code = 2
+    return code, result
 
 
 def parser():

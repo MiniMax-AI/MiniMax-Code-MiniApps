@@ -25,9 +25,15 @@ message is identical to the first user message of exactly one transcript that no
 other session claims, and always only when the session id is the deterministic
 target id the importer derives from that transcript.
 
-  preview(db)          read-only: what would change
-  apply(db)            one transaction guarded by the values read, then a read-back
-  restore(db, journal) put the rows back exactly as the journal recorded them
+Only sessions this plugin's own provenance marker proves it imported are moved
+(deepseek_core.owns_session); a session the app itself or another migration tool
+wrote is counted in notOwned and left where it is. After the write, the undo
+journals that own the moved sessions get the new state as their baseline
+(deepseek_undo.maintain), so undo still works for a session nobody used.
+
+  preview(db, target)          read-only: what would change
+  apply(db, target)            one transaction guarded by the values read, then a read-back
+  restore(db, journal, target) put the rows back exactly as the journal recorded them
 """
 
 import json
@@ -35,6 +41,7 @@ import os
 
 import cursor_source as cs
 import deepseek_core as m
+import deepseek_undo as undo
 
 AGGREGATE = (
     "UPDATE local_runtime_projects"
@@ -52,7 +59,6 @@ AGGREGATE = (
     "     AND s.parent_session_id IS NULL)"
     " WHERE project_id = ?"
 )
-IMPORTED = "json_extract(extra_data_json,'$.importedFrom') IS NOT NULL"
 INTERNAL_KINDS = ("peek", "channel", "cron")
 
 
@@ -154,6 +160,13 @@ def _imported_from(row):
     return source if isinstance(source, str) and source else ""
 
 
+def _marker_source(marker):
+    """The transcript this plugin's own provenance marker recorded for a
+    session; '' when the marker names none."""
+    source = marker.get("importedFrom")
+    return source if isinstance(source, str) and source else ""
+
+
 def _first_user_text(db, session_id):
     """The visible text of the session's first user message, as stored."""
     row = db.execute(
@@ -171,7 +184,7 @@ def _first_user_text(db, session_id):
     return text if isinstance(text, str) else ""
 
 
-def recover_sources(db, rows):
+def recover_sources(db, rows, claimed=None):
     """session id -> transcript path, for sessions whose importedFrom the app
     dropped when it continued them.
 
@@ -187,11 +200,11 @@ def recover_sources(db, rows):
     ]
     if not orphans:
         return {}
-    claimed = {
-        os.path.realpath(source)
-        for source in (_imported_from(row) for row in rows)
-        if source
-    }
+    if claimed is None:
+        claimed = (_imported_from(row) for row in rows)
+    # claimed names the transcripts other sessions already stand for, so a
+    # transcript another session owns is never handed to a second one.
+    claimed = {os.path.realpath(source) for source in claimed if source}
     texts = {}
     for path in cs.transcript_files():
         if os.path.realpath(path) in claimed:
@@ -216,12 +229,14 @@ def recover_sources(db, rows):
     return found
 
 
-def scan(db):
-    """Every imported row whose original project directory can be resolved."""
+def scan(db, target):
+    """Every row this plugin imported whose original project directory can be
+    resolved. Reads only."""
     changes = []
     skipped = []
     scanned = 0
     unresolved = 0
+    not_owned = 0
     blocked = _blocked_projects(db)
     projects_by_id = {
         project["project_id"]: project
@@ -232,12 +247,43 @@ def scan(db):
     }
     rows = db.execute(
         "SELECT session_id,workspace_dir,project_workspace_dir,project_id,"
-        "extra_data_json,visibility,archived,session_kind"
+        "extra_data_json,visibility,archived,session_kind,history_relative_dir"
         " FROM local_runtime_sessions ORDER BY updated_at_ms DESC"
     ).fetchall()
-    recovered = recover_sources(db, rows)
+    owners = m.session_owners(target, rows)
+    claimed = []
     for row in rows:
-        source = _imported_from(row) or recovered.get(row["session_id"], "")
+        source = _imported_from(row)
+        if source:
+            claimed.append(source)
+        marker = owners.get(row["session_id"])
+        if marker is not None:
+            claimed.append(_marker_source(marker))
+    recovered = recover_sources(
+        db,
+        [
+            row
+            for row in rows
+            if row["session_id"] in owners
+            and not (
+                _imported_from(row) or _marker_source(owners[row["session_id"]])
+            )
+        ],
+        claimed,
+    )
+    for row in rows:
+        marker = owners.get(row["session_id"])
+        if marker is None:
+            # Not proven to be ours: another migration tool's session or a native
+            # one. A row that still names an importedFrom is reported, not moved.
+            if _imported_from(row):
+                not_owned += 1
+            continue
+        source = (
+            _imported_from(row)
+            or _marker_source(marker)
+            or recovered.get(row["session_id"], "")
+        )
         if not source:
             continue
         scanned += 1
@@ -303,6 +349,7 @@ def scan(db):
     return {
         "scanned": scanned,
         "unresolved": unresolved,
+        "notOwned": not_owned,
         "skipped": skipped,
         "changes": changes,
     }
@@ -317,6 +364,7 @@ def summarize(result):
         "scanned": result["scanned"],
         "movable": len(result["changes"]),
         "unresolved": result["unresolved"],
+        "notOwned": result["notOwned"],
         "skipped": len(skipped),
         "skipExamples": skipped[:20],
         "groups": [
@@ -326,22 +374,33 @@ def summarize(result):
     }
 
 
-def readback(db, session_ids=()):
+def readback(db, target, session_ids=()):
     """Rows whose three workspace fields no longer agree, and the project count.
-    session_ids adds the rows this run touched that carry no importedFrom."""
-    ids = sorted({session_id for session_id in session_ids if session_id})
-    clause = IMPORTED
-    params = []
-    if ids:
-        clause = "(" + IMPORTED + " OR session_id IN (" + ",".join("?" * len(ids)) + "))"
-        params = ids
-    broken = db.execute(
-        "SELECT COUNT(*) FROM local_runtime_sessions WHERE "
-        + clause
-        + " AND (workspace_dir IS NOT project_workspace_dir"
-        " OR json_extract(record_json,'$.workspaceDir') IS NOT workspace_dir)",
-        params,
-    ).fetchone()[0]
+    Only rows this plugin's own marker proves it imported are counted, plus the
+    rows this run touched."""
+    written = {session_id for session_id in session_ids if session_id}
+    broken = 0
+    for row in db.execute(
+        "SELECT session_id,workspace_dir,project_workspace_dir,record_json,"
+        "history_relative_dir FROM local_runtime_sessions"
+    ):
+        session_id = row["session_id"]
+        if session_id not in written and (
+            m.owns_session(target, session_id, row["history_relative_dir"]) is None
+        ):
+            continue
+        record_workspace = None
+        try:
+            record = json.loads(row["record_json"] or "")
+        except ValueError:
+            record = None
+        if isinstance(record, dict):
+            record_workspace = record.get("workspaceDir")
+        if (
+            row["workspace_dir"] != row["project_workspace_dir"]
+            or record_workspace != row["workspace_dir"]
+        ):
+            broken += 1
     projects = db.execute(
         "SELECT COUNT(*) FROM local_runtime_projects WHERE project_kind='workspace'"
     ).fetchone()[0]
@@ -397,14 +456,16 @@ def _project_ids(db, session_ids):
     return found
 
 
-def preview(db):
-    return summarize(scan(db))
+def preview(db, target):
+    return summarize(scan(db, target))
 
 
-def apply(db):
+def apply(db, target):
     """Rewrite only what scan() found, and only while the row still holds the
     value that was read: a row the app moved in the meantime is left alone."""
-    result = scan(db)
+    result = scan(db, target)
+    ids = [change["sessionId"] for change in result["changes"]]
+    before = undo.states(db, target, ids)
     known = existing_projects(db)
     moved = 0
     if not db.in_transaction:
@@ -465,13 +526,14 @@ def apply(db):
         "createdProjects": created,
         "skipped": result.get("skipped", []),
     }
-    report["after"] = readback(
-        db, [change["sessionId"] for change in result["changes"]]
+    report["after"] = readback(db, target, ids)
+    report["undoJournals"] = undo.maintain(
+        db, target, before, undo.states(db, target, ids), "regroup"
     )
     return report
 
 
-def restore(db, journal):
+def restore(db, journal, target):
     """Put the rows back; a row that no longer holds the grouped workspace is
     left alone so a later change by the app is never overwritten."""
     entries = journal.get("entries") if isinstance(journal, dict) else None
@@ -517,6 +579,7 @@ def restore(db, journal):
         "droppedProjects": dropped,
         "after": readback(
             db,
+            target,
             [
                 entry.get("sessionId")
                 for entry in entries

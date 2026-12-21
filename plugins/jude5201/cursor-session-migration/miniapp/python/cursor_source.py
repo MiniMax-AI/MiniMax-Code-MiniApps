@@ -3,8 +3,9 @@
 Reads <scan directory>/*/agent-transcripts/**/*.jsonl and produces the normalized
 items that deepseek_core.convert()/plan()/apply() expect. Python 3.9+, standard
 library only. The scan directory is ~/.cursor/projects by default; discover() lists
-the transcript directories found on this machine and set_scan_dir() switches to the
-one the user picked or typed. Nothing outside the chosen directory is ever opened.
+the transcript directories found under the current user's home directory, and
+set_scan_dir() switches to the one the user picked or typed. Nothing outside the
+chosen directory is ever opened.
 
 What is kept: the visible text of user and assistant messages only. thinking,
 reasoning, tool arguments and tool results are dropped; a tool call leaves at most
@@ -365,26 +366,14 @@ def unique_volume_path(path):
 
 
 def _home_dirs():
-    """Every home directory this machine can show, without opening any of them."""
-    homes = [os.path.expanduser("~")]
-    try:
-        for name in sorted(os.listdir("/Users")):
-            homes.append(os.path.join("/Users", name))
-    except OSError:
-        pass
-    try:
-        for volume in sorted(os.listdir("/Volumes")):
-            users = os.path.join("/Volumes", volume, "Users")
-            if not os.path.isdir(users):
-                continue
-            try:
-                for name in sorted(os.listdir(users)):
-                    homes.append(os.path.join(users, name))
-            except OSError:
-                pass
-    except OSError:
-        pass
-    return homes
+    """The home directory of the user running this, and nothing else.
+
+    Discovery used to walk /Users and the Users directory of every mounted
+    volume and report the transcripts of every other account on the machine.
+    Only the current user's home directory is looked at now: another account's
+    or another volume's transcripts are never counted, listed or opened.
+    A directory the user wants is still chosen with --scan-dir."""
+    return [os.path.expanduser("~")]
 
 
 def describe(root):
@@ -398,9 +387,9 @@ def describe(root):
 
 
 def discover():
-    """Transcript directories found on this machine, the default one first. Only
-    directory listings are read; no transcript file is opened. One directory that
-    can be reached through two volume paths is listed once."""
+    """Transcript directories under the current user's home directory, the default
+    one first. Only directory listings are read; no transcript file is opened. One
+    directory that can be reached through two volume paths is listed once."""
     found = []
     roots = []
 
@@ -775,9 +764,13 @@ def target_workspace(path):
 def _inside_scan_root(path):
     """True when path lies under the scan root in the transcript layout
     (<root>/<project>/agent-transcripts/...). Only the directory the user
-    chose counts, so nothing matched elsewhere is ever opened."""
-    absolute = os.path.abspath(os.path.expanduser(path))
-    root = os.path.abspath(scan_root())
+    chose counts, so nothing matched elsewhere is ever opened.
+
+    Both sides are resolved with realpath first: a directory link inside the
+    root that points somewhere else on the machine would otherwise make a path
+    outside the chosen directory look like it lies inside it."""
+    absolute = os.path.realpath(os.path.expanduser(path))
+    root = os.path.realpath(scan_root())
     if not absolute.startswith(root + os.sep):
         return False
     parts = os.path.relpath(absolute, root).split(os.sep)

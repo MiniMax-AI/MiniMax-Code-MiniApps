@@ -535,13 +535,13 @@ class MigrationCase(unittest.TestCase):
         self.assertEqual(proc.returncode, 70, proc.stdout + proc.stderr)
         return proc
 
-    def plan(self, *sources, name):
+    def plan(self, *sources, name, expect=0):
         path = self.reports / name
         args = ["plan"]
         for source in sources:
             args += ["--path", str(source)]
         args += ["--report", str(path)]
-        self.run_cli(*args, *self.flags())
+        self.run_cli(*args, *self.flags(), expect=expect)
         return path, self.load(path)
 
     # --- reading the result --------------------------------------------------
@@ -757,14 +757,18 @@ class PlanCheckTest(MigrationCase):
         loose = self._transcript(LOOSE, None, reference=False)
         self.index.rmdir()
 
-        listed = self.result(self.run_cli("scan", *self.flags()))
+        # One entry cannot be imported, so scan and plan are not clean runs:
+        # both report it with exit code 2, as the table in SKILL.md does.
+        listed = self.result(self.run_cli("scan", *self.flags(), expect=2))
         entries = {entry["sourceId"]: entry for entry in listed["sessions"]}
         self.assertEqual(entries[LOOSE]["status"], "incompatible")
         self.assertIn("Missing workspace directory", entries[LOOSE]["error"])
         self.assertEqual(entries[ALPHA]["status"], "new")
         self.assertEqual(entries[BETA]["status"], "new")
 
-        path, report = self.plan(loose, self.sources[ALPHA], name="plan.json")
+        path, report = self.plan(
+            loose, self.sources[ALPHA], name="plan.json", expect=2
+        )
         planned = self.by_source(report)
         self.assertEqual(planned[LOOSE]["status"], "incompatible")
         self.assertEqual(planned[ALPHA]["status"], "ready")

@@ -641,6 +641,63 @@ def imported_from_values(db):
     return values
 
 
+def session_marker(target, relative):
+    """This plugin's own provenance marker of one session directory, or None.
+
+    <target>/v2/sessions/<history_relative_dir>/cursor-migration.json is the file
+    this importer writes for every session it imports, and no other tool writes
+    it (the DeepSeek importer writes deepseek-migration.json). A link, a missing
+    file, malformed JSON or an object that is not this plugin's marker proves
+    nothing.
+    """
+    if not isinstance(relative, str) or not relative:
+        return None
+    try:
+        directory = safe_directory(Path(target), "v2/sessions/" + relative)
+    except MigrationError:
+        return None
+    marker = directory / MARKER
+    if is_link(marker) or not marker.is_file():
+        return None
+    try:
+        data = json.loads(marker.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def owns_session(target, session_id, relative):
+    """The provenance marker when it proves this plugin imported the session:
+    sourceType "cursor" and that session's own target id. None otherwise, so a
+    session the app itself or another migration tool wrote is never rewritten."""
+    marker = session_marker(target, relative)
+    if marker is None:
+        return None
+    if (
+        marker.get("sourceType") != SOURCE_TYPE
+        or marker.get("targetId") != session_id
+    ):
+        return None
+    return marker
+
+
+def session_owners(target, rows):
+    """session id -> this plugin's provenance marker, for the rows whose own
+    marker proves this plugin imported them. rows carry session_id and
+    history_relative_dir; a row without them proves nothing."""
+    found = {}
+    for row in rows:
+        try:
+            session_id = row["session_id"]
+            relative = row["history_relative_dir"]
+        except (KeyError, IndexError, TypeError):
+            continue
+        marker = owns_session(target, session_id, relative)
+        if marker is not None:
+            found[session_id] = marker
+    return found
+
+
 def source_spellings(path):
     """The path as given and its real path: the two spellings scan compares."""
     if not isinstance(path, str) or not path:

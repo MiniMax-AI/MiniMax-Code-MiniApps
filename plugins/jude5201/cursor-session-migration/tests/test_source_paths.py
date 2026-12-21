@@ -256,7 +256,7 @@ class SourcePathsCase(unittest.TestCase):
         cs._attachment_cache.clear()
         return path, str(local_parent), candidates
 
-    def _run_cli(self, *args):
+    def _run_cli(self, *args, expect=0):
         runner = self.tmp / "runner.py"
         runner.write_text(RUNNER, encoding="utf-8")
         env = dict(os.environ)
@@ -270,7 +270,7 @@ class SourcePathsCase(unittest.TestCase):
             env=env,
             cwd=str(self.tmp),
         )
-        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(proc.returncode, expect, proc.stdout + proc.stderr)
         return json.loads(proc.stdout.strip().splitlines()[-1])
 
     # --- review 6: ambiguity is an error, never a parent fallback -----------
@@ -380,7 +380,10 @@ class SourcePathsCase(unittest.TestCase):
             "--agent",
             AGENT,
         ]
-        scanned = self._run_cli("scan", *flags)
+        # A transcript that could not be read makes the scan incomplete, and an
+        # entry that cannot be planned makes the preview incomplete: both report
+        # it with exit code 2, as the table in SKILL.md does.
+        scanned = self._run_cli("scan", *flags, expect=2)
         self.assertEqual(scanned["errors"], [{
             "sourcePath": os.path.abspath(str(transcript)),
             "error": AMBIGUOUS_MESSAGE + path,
@@ -401,6 +404,7 @@ class SourcePathsCase(unittest.TestCase):
             str(transcript),
             "--report",
             str(report_path),
+            expect=2,
             *flags
         )
         self.assertEqual(summary["counts"], {"incompatible": 1})

@@ -455,8 +455,8 @@ function showRepair(proposal) {
   const head = state.written.repair;
   setRepairStatus(
     pending
-      ? `${head}已检查 ${proposal.scanned} 条已导入会话：${proposal.titleChanged} 条标题、${proposal.originChanged} 条 sessionOrigin 需要修复。点「应用标题修复」，在确认框里确认后才会写入。`
-      : `${head}已检查 ${proposal.scanned} 条已导入会话，没有需要修复的内容。`,
+      ? `${head}已检查 ${proposal.scanned} 条本插件导入的会话：${proposal.titleChanged} 条标题、${proposal.originChanged} 条 sessionOrigin 需要修复。点「应用标题修复」，在确认框里确认后才会写入。`
+      : `${head}已检查 ${proposal.scanned} 条本插件导入的会话，没有需要修复的内容。`,
   );
 }
 
@@ -759,7 +759,7 @@ function relocateSummary(proposal) {
   if (proposal.folds) parts.push(`把 ${proposal.folds} 组站在同一个目录上的项目文件夹合成一个`);
   if (proposal.removable) parts.push(`删除 ${proposal.removable} 个空的项目文件夹`);
   if (proposal.clearable) parts.push(`把 ${proposal.clearable} 个失效目录的项目文件夹移出任务列表`);
-  return `将${parts.join('，')}。这些改动对所有工作目录已失效的会话和项目文件夹生效，不限于从 Cursor 导入的会话；不删会话行，不改消息内容。`;
+  return `将${parts.join('，')}。这些改动只针对本插件自己导入的会话和自己创建的项目文件夹；不删会话行，不改消息内容。`;
 }
 
 function relocateItems(proposal) {
@@ -919,8 +919,8 @@ function showRegroup(proposal) {
   const head = state.written.regroup;
   setRegroupStatus(
     proposal.movable
-      ? `${head}已检查 ${proposal.scanned} 条已导入会话：${proposal.movable} 条可以改到它们原来的工程目录（${proposal.groups.length} 个目录）。点「应用分组」，在确认框里确认后才会写入。`
-      : `${head}已检查 ${proposal.scanned} 条已导入会话，没有需要分组的内容。`,
+      ? `${head}已检查 ${proposal.scanned} 条本插件导入的会话：${proposal.movable} 条可以改到它们原来的工程目录（${proposal.groups.length} 个目录）。点「应用分组」，在确认框里确认后才会写入。`
+      : `${head}已检查 ${proposal.scanned} 条本插件导入的会话，没有需要分组的内容。`,
   );
 }
 
@@ -966,7 +966,7 @@ function askRegroup() {
   if (!proposal || regrouping || proposal.movable === 0) return;
   openConfirm({
     title: '确认按原工程分组',
-    summary: `将把 ${proposal.movable} 条已导入会话改到 ${proposal.groups.length} 个原工程目录。只改工作目录归属，不删行，不改消息内容。`,
+    summary: `将把 ${proposal.movable} 条本插件导入的会话改到 ${proposal.groups.length} 个原工程目录。只改工作目录归属，不删行，不改消息内容。`,
     items: regroupItems(proposal),
     goLabel: '确认写入',
     run: applyRegroup,
