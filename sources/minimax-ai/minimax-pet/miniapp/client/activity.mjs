@@ -132,7 +132,8 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
     const poll = provisionalStatus(recordOf(row.sessionId));
     // This is a display override only: the reducer still owns the running turn.
     // Neither idle nor a later running snapshot can retire it based on this hint.
-    return poll ? { ...row, status: poll.status, hostUpdatedAtMs: poll.ts, provisional: true, liveCompleted: false } : row;
+    // Sort and expire reminders from the Host status time, not the turn's start.
+    return poll ? { ...row, status: poll.status, updatedAtMs: poll.ts, hostUpdatedAtMs: poll.ts, provisional: true, liveCompleted: false } : row;
   }
   function withIdentity(row) {
     const rec = recordOf(row.sessionId);
@@ -155,7 +156,7 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
   }
   function emit(patch) {
     if (disposed) return;
-    state = { ...state, ...patch, sessions: [...rows.values()].sort(order).map(withIdentity) };
+    state = { ...state, ...patch, sessions: [...rows.values()].map(withIdentity).sort(order) };
     const combined = aggregate(state.sessions);
     onChange({ ...state, sessions: state.sessions.map((s) => ({ ...s })), originSession: state.originSession ? { ...state.originSession } : null, detail: state.detail ? { ...state.detail } : null, aggregate: { ...combined, counts: { ...combined.counts }, primarySession: combined.primarySession ? { ...combined.primarySession } : null } });
   }

@@ -2,7 +2,7 @@
 
 English | [简体中文](README.zh-CN.md)
 
-MiniMax Pet **0.10.4** is a desktop companion for MiniMax Code. Hover over the pet or focus its shortcuts to open chats, check MiniMax subscription limits, or review task activity.
+MiniMax Pet **0.10.5** is a desktop companion for MiniMax Code. Hover over the pet or focus its shortcuts to open chats, check MiniMax subscription limits, or review task activity.
 
 - **Chats:** choose a project to see its recent chats, grouped by workspace from the public session list, then read the latest reply and live activity. Continue a chat in the main window with its original tools, or send a draft to the pet's bound chat after Host confirmation. Choose **+** to compose a draft, copy it to the clipboard, and jump to MiniMax Code (opening the selected project's latest chat, or the home view for the default workspace) where you can start a new chat or paste and send.
 - **Tasks:** the bell opens a stack above the pet. Click the stack to expand the cards, or use the arrow on a card to open its chat. Active cards show progress such as tool activity. The stop shortcut takes you to the running chat, where you can stop it. Completed cards animate in and out and dismiss individually after five seconds. An unread completion stays in the bell count across restarts until you view its reply.
@@ -21,6 +21,7 @@ MiniMax Pet **0.10.4** is a desktop companion for MiniMax Code. Hover over the p
 ## Tested environment
 
 - The manifest's API baseline is MiniMax Code **3.1.6**. Chat navigation and Host theme/language detection use APIs available from **3.1.11**.
+- 0.10.5 regression tests use simulated sessions to check that error reminders recovered by polling expire one hour after the Host recorded the failure and that switching projects hides the previous chat's status.
 - 0.10.4 adds “MiniMax娘 · 甶丶” (`octopus-minimax-fuzhu`) as an optional community pet on top of 0.10.3; the atlas was imported and exercised in MiniMax Code **3.1.22** on Windows 11 (macOS and Linux detached windows were not tested).
 - The 0.10.3 regression tests use synthetic sessions and quota responses. Windows native drag and non-Windows Host drag are covered by simulated bridge tests. The animation build was loaded in MiniMax Code 3.1.20.234 on Windows 11. A clean install, real-account acceptance, and physical macOS and Linux detached-window behavior were not tested for this release.
 - The earlier Windows drag fix and Chao Yin atlas were checked with MiniMax Code **3.1.19.232** on Windows 11 x64.

@@ -333,6 +333,41 @@ function showChat(h, n, status, turnId) {
   return h.container.querySelector('.chat-content');
 }
 
+for (const [state, fields] of [
+  ['running', { status: 'running' }],
+  ['waiting for an answer', { status: 'running', needsAnswer: true }],
+  ['loading', { status: 'idle', detailLoading: true }],
+  ['a failed read', { status: 'idle', detailError: 'read_failed' }],
+]) {
+  domTest(`switching projects hides ${state} from the previous chat, including on refresh`, (t) => {
+    const h = harness(t, { onOpenSession: () => assert.fail('must not open the old chat') });
+    const { status, needsAnswer, detailLoading, detailError } = fields;
+    const session = { ...task(1), projectId: 'home', status, needsAnswer };
+    const snapshot = {
+      projects: [{ id: 'home', path: '' }, { id: 'other', path: '/other' }],
+      chatSessions: [session, { ...task(2), projectId: 'other', status: 'idle' }],
+      taskSelection: { ...selection(1), session, detail: null, detailLoading, detailError, steps: ['Read'] },
+    };
+    h.update(snapshot); h.view.open('chat');
+    const picker = h.container.querySelector('#pet-chat-project');
+    const content = h.container.querySelector('.chat-content');
+    const hint = content.querySelector('.chat-status');
+    const original = hint.textContent;
+    assert.ok(original);
+    picker.value = 'other';
+    picker.dispatchEvent(new h.dom.window.Event('change'));
+    assert.equal(content.hidden, true);
+    h.update(snapshot);
+    assert.equal(hint.textContent, '');
+    assert.equal(content.querySelector('.chat-steps').children.length, 0);
+    assert.equal(h.view.viewing('task-1'), false);
+    picker.value = 'home';
+    picker.dispatchEvent(new h.dom.window.Event('change'));
+    assert.equal(hint.textContent, original);
+    assert.equal(content.hidden, false);
+  });
+}
+
 domTest('opening a stopped chat in Host never replaces its status or survives a panel reopen', async (t) => {
   const h = harness(t, { onOpenSession: () => ({ kind: 'ok', text: '已打开 A' }) });
   const chat = showChat(h, 1, 'aborted', 'A');
