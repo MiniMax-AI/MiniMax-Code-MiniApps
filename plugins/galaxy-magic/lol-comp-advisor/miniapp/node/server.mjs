@@ -11,25 +11,24 @@ import { fileURLToPath } from 'node:url';
 const HERE = dirname(fileURLToPath(import.meta.url));
 
 /**
- * Champion dataset shape, derived from the verified GamGem 26.23 snapshot.
+ * Champion dataset shape.
+ *
+ * The statistics come from two sources only: the 101 CN server board
+ * (cnBoard) and the OP.GG tier list (og, countersOut, countersIn). The
+ * traits block holds the static kit traits of a champion (classes,
+ * damage, utility); it never carries a version or match-up number.
  * @typedef {object} Champion
  * @property {string} id
  * @property {string} name
- * @property {string} lanes
- * @property {string} classes
- * @property {string} damage
- * @property {string} utility
- * @property {string} tier
- * @property {number} winRate
- * @property {number} pickRate
- * @property {number} banRate
- * @property {number} games
- * @property {string} confidence
- * @property {string} blindSafety
- * @property {number} difficulty
- * @property {Array<{lane:string,winRate:number,pickRate:number,games:number,margin:number}>} laneStats
- * @property {Array<{slug:string,name:string,winRate:number,games:number}>} counters
- * @property {string[]} build
+ * @property {string} cn
+ * @property {string} cnTitle
+ * @property {string} art
+ * @property {number} key
+ * @property {{classes:string[],damage:string,utility:string[]}} traits
+ * @property {string[]} lanes
+ * @property {string[]} cnLanes
+ * @property {object} og
+ * @property {object} cnBoard
  */
 
 let dataset = null;
@@ -56,36 +55,11 @@ async function ensureDataset() {
   }
 
 
-  // counters lists who BEATS this champion; invert it so each champion knows
-  // the full set of opponents it out-performs.
-  /** @type {Map<string, Array<{slug:string,name:string,winRate:number,games:number}>>} */
-  const beats = new Map();
-  for (const champion of champions) {
-    for (const counter of champion.counters) {
-      // counter beats champion -> champion counters counter
-      const list = beats.get(counter.slug) ?? [];
-      list.push({
-        slug: champion.id,
-        name: champion.name,
-        winRate: champion.winRate,
-        games: counter.games,
-      });
-      beats.set(counter.slug, list);
-    }
-  }
 
   /** @type {Map<string, Champion>} */
   const byId = new Map();
   for (const champion of champions) byId.set(champion.id, champion);
 
-  /** @type {Map<string, number>} */
-  const tierScore = new Map([
-    ['S+', 100],
-    ['S', 80],
-    ['A', 60],
-    ['B', 40],
-    ['C', 20],
-  ]);
 
   /** @type {Map<number, Champion>} */
   const byRiotId = new Map();
@@ -93,10 +67,9 @@ async function ensureDataset() {
     if (typeof champion.key === 'number') byRiotId.set(champion.key, champion);
   }
 
-  // Multi-source lookup tables.
-  //  - beats          GamGem "who beats me" (the enemy's overall win rate)
-  //  - matchupBeats   OP.GG real match-up win rates for the picks I out-perform
-  //  - matchupLoses   OP.GG real match-up win rates for the picks that out-perform me
+  // OP.GG match-up lookup tables.
+  //  - matchupBeats   the picks I out-perform, with my measured win rate
+  //  - matchupLoses   the picks that out-perform me, with their win rate
   /** @type {Map<string, Array<{slug:string,name:string,myWinRate:number,games:number}>>} */
   const matchupBeats = new Map();
   /** @type {Map<string, Array<{slug:string,name:string,theirWinRate:number,games:number}>>} */
@@ -120,7 +93,7 @@ async function ensureDataset() {
     if (champion.cnBoard) cnBoard.set(champion.key, champion.cnBoard);
   }
 
-  index = { byId, beats, tierScore, byRiotId, matchupBeats, matchupLoses, cnBoard };
+  index = { byId, byRiotId, matchupBeats, matchupLoses, cnBoard };
   dataset = { meta: parsed.meta, champions };
   return dataset;
 }
@@ -180,15 +153,6 @@ function scoreChampion(champion, input) {
   const reasons = [];
   let score = 0;
 
-  // Version strength blended across the sources that actually cover this
-  // champion: the 101 CN board wins when it is reachable, OP.GG 16.24 is the
-  // next signal and GamGem Master+ closes the gap.
-  // Version strength blended across the sources that actually cover this
-  // champion: the CN board wins, OP.GG 16.24 is the next signal and GamGem
-  // Master+ closes the gap.
-  const tier = index.tierScore.get(champion.tier) ?? 20;
-  const ogTier = champion.og ? (role && champion.og.tier[role] ? champion.og.tier[role] : champion.og.bestTier) : null;
-  const ogScore = ogTier ? (6 - ogTier) * 20 : null;
   const cnBaked = champion.cnBoard || null;
   const cnLiveEntry = cnLive.get(champion.key) || null;
   let cnTier = null;
@@ -203,52 +167,66 @@ function scoreChampion(champion, input) {
     cnTier = pickCnTier(cnBaked, role);
   }
   const cnScore = cnTier === null ? null : (4 - cnTier) * 20 + 20;
-  let metaScore = tier;
-  const metaBits = [];
-  if (cnScore !== null) {
-    metaScore = cnScore * 0.45 + (ogScore !== null ? ogScore : tier) * 0.3 + tier * 0.25;
-    metaBits.push("国服 T" + cnTier);
-  } else if (ogScore !== null) {
-    metaScore = ogScore * 0.55 + tier * 0.45;
-  }
-  if (ogTier) metaBits.push("OP.GG T" + ogTier);
-  metaBits.push("GamGem " + champion.tier);
-  score += metaScore * 0.28;
-  reasons.push({ kind: 'meta', text: '版本强度 ' + metaBits.join(' / ') + '（胜率 ' + champion.winRate + '%）', weight: metaScore * 0.28 });
+
+  const ogTier = champion.og
+    ? role && champion.og.tier[role]
+      ? champion.og.tier[role]
+      : champion.og.bestTier
+    : null;
+  const ogScore = ogTier ? (6 - ogTier) * 20 : null;
+
   // lane-specific strength is more relevant than the global number
-  const laneStat = (champion.laneStats || []).find((s) => s.lane === role);
   const ogLaneWin = champion.og ? champion.og.winRate[role] : undefined;
   const cnLane = cnBaked && cnBaked.lanes ? cnBaked.lanes[role] : null;
   const cnLaneLive = cnLiveEntry && cnLiveEntry.lanes ? cnLiveEntry.lanes[role] : null;
-  const cnLaneWin = cnLaneLive ? cnLaneLive.winRate : (cnLane ? cnLane.winRate : undefined);
-  const laneWin =
-    cnLaneWin !== undefined
-      ? cnLaneWin
-      : ogLaneWin !== undefined
-        ? ogLaneWin
-        : laneStat
-          ? laneStat.winRate
-          : undefined;
+  const cnLaneWin = cnLaneLive ? cnLaneLive.winRate : cnLane ? cnLane.winRate : undefined;
+  const laneWin = cnLaneWin !== undefined ? cnLaneWin : ogLaneWin;
+
+  // Version strength: the 101 CN board leads, OP.GG 16.24 fills in.
+  let metaScore = 0;
+  const metaBits = [];
+  if (cnScore !== null) {
+    metaScore = ogScore !== null ? cnScore * 0.65 + ogScore * 0.35 : cnScore;
+    metaBits.push("国服 T" + cnTier);
+  } else if (ogScore !== null) {
+    metaScore = ogScore;
+  }
+  if (ogTier) metaBits.push("OP.GG T" + ogTier);
+  const metaWin = cnLaneWin !== undefined ? cnLaneWin : ogLaneWin;
+  score += metaScore * 0.28;
+  reasons.push({
+    kind: 'meta',
+    text:
+      '版本强度 ' +
+      metaBits.join(' / ') +
+      (metaWin !== undefined ? '（胜率 ' + metaWin + '%）' : ''),
+    weight: metaScore * 0.28,
+  });
+
   if (role && laneWin !== undefined) {
     const laneBonus = (laneWin - 50) * 1.2;
     score += laneBonus;
-    const laneSource =
-      cnLaneWin !== undefined ? "国服 101" : ogLaneWin !== undefined ? "OP.GG 16.24" : "GamGem";
+    const laneSource = cnLaneWin !== undefined ? "国服 101" : "OP.GG 16.24";
     reasons.push({
       kind: 'lane',
       text: role + " 位胜率 " + laneWin + "%（" + laneSource + "）",
       weight: laneBonus,
     });
   }
-  // the CN server tells which lane a champion is actually played on
-  const cnLanes = champion.cnOfficial ? champion.cnOfficial.lanes : [];
+  // the CN board tells which lane a champion is actually played on, and how
+  // popular it is there
+  const cnLanes = champion.cnLanes || [];
   if (role && cnLanes.length) {
-    const heat = (champion.cnOfficial.laneHeat && champion.cnOfficial.laneHeat[role]) || 0;
+    const pickRate = cnLaneLive ? cnLaneLive.pickRate : cnLane ? cnLane.pickRate : null;
     if (cnLanes.indexOf(role) >= 0) {
-      const heatBonus = Math.min(6, heat / 250);
+      const heatBonus = pickRate ? Math.min(6, pickRate / 4) : 0;
       if (heatBonus > 0.5) {
         score += heatBonus;
-        reasons.push({ kind: 'cn', text: '国服' + role + '位热度 ' + heat, weight: heatBonus });
+        reasons.push({
+          kind: 'cn',
+          text: '国服' + role + '位登场率 ' + pickRate + '%',
+          weight: heatBonus,
+        });
       }
     } else {
       score -= 4;
@@ -256,7 +234,6 @@ function scoreChampion(champion, input) {
     }
   }
   // counter value: how well this champion performs against the enemy picks
-  const outgoing = index.beats.get(champion.id) ?? [];
   const ogOutgoing = index.matchupBeats.get(champion.id) ?? [];
   const ogIncoming = index.matchupLoses.get(champion.id) ?? [];
   const cnMatches = cnBaked && cnBaked.matchups
@@ -317,18 +294,6 @@ function scoreChampion(champion, input) {
       });
       continue;
     }
-    const edge = outgoing.find((e) => e.slug === enemyId);
-    if (!edge) continue;
-    // edge.winRate is the enemy champion overall win rate; the gap to 50
-    // plus the matchup margin tells how safe this pick is versus them.
-    const matchupDelta = (50 - edge.winRate) * 1.4;
-    counterScore += matchupDelta;
-    counterHits.push({
-      enemy: label,
-      enemyWinRate: edge.winRate,
-      delta: Number(matchupDelta.toFixed(1)),
-      source: "GamGem 克制",
-    });
   }
   score += counterScore;
   if (counterHits.length) {
@@ -346,12 +311,12 @@ function scoreChampion(champion, input) {
   for (const allyId of ally) {
     const allyChampion = index.byId.get(allyId);
     if (!allyChampion) continue;
-    for (const tag of allyChampion.utility.split(',').filter(Boolean)) allyUtilities.add(tag);
-    for (const tag of allyChampion.classes.split(',').filter(Boolean)) allyClasses.add(tag);
+    for (const tag of allyChampion.traits.utility) allyUtilities.add(tag);
+    for (const tag of allyChampion.traits.classes) allyClasses.add(tag);
   }
 
-  const ownUtilities = champion.utility.split(',').filter(Boolean);
-  const ownClasses = champion.classes.split(',').filter(Boolean);
+  const ownUtilities = champion.traits.utility;
+  const ownClasses = champion.traits.classes;
 
   const synergyScore = computeSynergy(ownUtilities, ownClasses, allyUtilities, allyClasses);
   score += synergyScore.score;
@@ -392,8 +357,11 @@ function scoreChampion(champion, input) {
   // prefer champions that are actually available
   const ogBans = champion.og ? Object.values(champion.og.banRate) : [];
   const ogBan = ogBans.length ? Math.max.apply(null, ogBans) : null;
-  const banRate = ogBan !== null ? ogBan : champion.banRate;
-  if (banRate > 12) {
+  const cnBans =
+    cnBaked && cnBaked.lanes ? Object.values(cnBaked.lanes).map((l) => l.banRate || 0) : [];
+  const cnBan = cnBans.length ? Math.max.apply(null, cnBans) : null;
+  const banRate = ogBan !== null ? ogBan : cnBan;
+  if (banRate !== null && banRate > 12) {
     score -= (banRate - 12) * 0.5;
     reasons.push({ kind: 'risk', text: '禁用率较高（' + banRate + '%），可能拿不到', weight: -((banRate - 12) * 0.5) });
   }
@@ -402,17 +370,10 @@ function scoreChampion(champion, input) {
     name: champion.name,
     cn: champion.cn,
     cnTitle: champion.cnTitle,
-    tier: champion.tier,
-    winRate: champion.winRate,
-    pickRate: champion.pickRate,
-    banRate: champion.banRate,
-    lanes: champion.lanes.split(',').filter(Boolean),
-    damage: champion.damage,
+    lanes: champion.lanes,
+    damage: champion.traits.damage,
     utility: ownUtilities,
     classes: ownClasses,
-    difficulty: champion.difficulty,
-    blindSafety: champion.blindSafety,
-    build: champion.build,
     ogTier: ogTier,
     cnTier: cnTier,
     cnWinRate: cnLaneLive ? cnLaneLive.winRate : cnLane ? cnLane.winRate : null,
@@ -421,11 +382,10 @@ function scoreChampion(champion, input) {
     cnRank: cnLaneLive ? cnLaneLive.rank : cnLane ? cnLane.rank : null,
     cnVersion: cnBaked ? cnBaked.version : null,
     rotation: champion.og ? champion.og.rotation : false,
-    cnLanes: champion.cnOfficial ? champion.cnOfficial.lanes : [],
-    officialDifficulty: champion.cnOfficial ? champion.cnOfficial.difficulty : null,
-    officialRoles: champion.cnOfficial ? champion.cnOfficial.roles : [],
+    cnLanes: champion.cnLanes || [],
     ogTrend: role && champion.og ? (champion.og.trend[role] ?? null) : null,
     ogWinRate: role && champion.og ? (champion.og.winRate[role] ?? null) : null,
+    ogPickRate: role && champion.og ? (champion.og.pickRate[role] ?? null) : null,
     ogBanRate: role && champion.og ? (champion.og.banRate[role] ?? null) : null,
 
     score: Number(score.toFixed(1)),
@@ -478,32 +438,32 @@ function computeSynergy(ownUtilities, ownClasses, allyUtilities, allyClasses) {
 function computeComposition(ally, enemy, champion) {
   let score = 0;
   const texts = [];
-  const allyDamage = ally.map((id) => index.byId.get(id)?.damage).filter(Boolean);
-  const enemyDamage = enemy.map((id) => index.byId.get(id)?.damage).filter(Boolean);
+  const allyDamage = ally.map((id) => index.byId.get(id)?.traits.damage).filter(Boolean);
+  const enemyDamage = enemy.map((id) => index.byId.get(id)?.traits.damage).filter(Boolean);
 
   const allyUtilities = new Set();
   for (const id of ally) {
     const c = index.byId.get(id);
-    if (c) for (const tag of c.utility.split(',').filter(Boolean)) allyUtilities.add(tag);
+    if (c) for (const tag of c.traits.utility) allyUtilities.add(tag);
   }
 
   const needEngage = !allyUtilities.has('Engage') && !allyUtilities.has('Pick');
-  if (needEngage && champion.utility.includes('Engage')) {
+  if (needEngage && champion.traits.utility.includes('Engage')) {
     score += 16;
     texts.push('我方缺少开团');
-  } else if (needEngage && champion.utility.includes('Pick')) {
+  } else if (needEngage && champion.traits.utility.includes('Pick')) {
     score += 10;
     texts.push('我方缺少稳定开团');
   }
 
   const needPeel = !allyUtilities.has('Peel') && !allyUtilities.has('Protect');
-  if (needPeel && (champion.utility.includes('Peel') || champion.utility.includes('Protect'))) {
+  if (needPeel && (champion.traits.utility.includes('Peel') || champion.traits.utility.includes('Protect'))) {
     score += 14;
     texts.push('我方缺少保护');
   }
 
   const needDamage = !allyUtilities.has('Burst') && !allyUtilities.has('Duelist');
-  if (needDamage && (champion.utility.includes('Burst') || champion.utility.includes('Duelist'))) {
+  if (needDamage && (champion.traits.utility.includes('Burst') || champion.traits.utility.includes('Duelist'))) {
     score += 12;
     texts.push('我方缺少输出');
   }
@@ -511,7 +471,7 @@ function computeComposition(ally, enemy, champion) {
   // damage-type balance: a tanky front line answers an all-AD enemy
   const enemyAd = enemyDamage.filter((d) => d === 'AD').length;
   const enemyAp = enemyDamage.filter((d) => d === 'AP').length;
-  const isTank = champion.classes.includes('Tank') || champion.utility.includes('Frontline');
+  const isTank = champion.traits.classes.includes('Tank') || champion.traits.utility.includes('Frontline');
   if (enemyAd >= 3 && isTank) {
     score += 12;
     texts.push('敌方物理偏多，需要坦克');
@@ -523,11 +483,11 @@ function computeComposition(ally, enemy, champion) {
 
   // an all-AD ally lineup wants a mage
   const allyAd = allyDamage.filter((d) => d === 'AD').length;
-  if (ally.length >= 2 && allyAd === allyDamage.length && champion.damage === 'AP') {
+  if (ally.length >= 2 && allyAd === allyDamage.length && champion.traits.damage === 'AP') {
     score += 10;
     texts.push('我方全物理，补充法术伤害');
   }
-  if (ally.length >= 2 && allyDamage.length && allyDamage.every((d) => d === 'AP') && champion.damage === 'AD') {
+  if (ally.length >= 2 && allyDamage.length && allyDamage.every((d) => d === 'AP') && champion.traits.damage === 'AD') {
     score += 10;
     texts.push('我方全法术，补充物理伤害');
   }
@@ -551,7 +511,7 @@ function recommend(body) {
 
   const candidates = dataset.champions
     .filter((c) => !unavailable.has(c.id))
-    .filter((c) => (role ? c.lanes.includes(role) : true))
+    .filter((c) => (role ? c.lanes.indexOf(role) >= 0 : true))
     .map((c) => scoreChampion(c, { enemy, ally, banned, role }))
     .sort((a, b) => b.score - a.score);
 
@@ -560,38 +520,47 @@ function recommend(body) {
   const banCandidates = dataset.champions
     .filter((c) => !picked.has(c.id) && !banned.includes(c.id))
     .map((c) => {
-      const tier = index.tierScore.get(c.tier) ?? 20;
+      const cnTier = c.cnBoard ? pickCnTier(c.cnBoard, '') : null;
       const ogTier = c.og ? c.og.bestTier : null;
-      const ogScore = ogTier ? (6 - ogTier) * 20 : tier;
+      const cnScore = cnTier === null ? null : (4 - cnTier) * 20 + 20;
+      const ogScore = ogTier ? (6 - ogTier) * 20 : null;
       const ogBans = c.og ? Object.values(c.og.banRate) : [];
-      const banRate = ogBans.length ? Math.max.apply(null, ogBans) : c.banRate;
-      let score = ogScore * 0.5 + banRate * 1.4;
+      const ogBan = ogBans.length ? Math.max.apply(null, ogBans) : null;
+      const cnBans =
+        c.cnBoard && c.cnBoard.lanes
+          ? Object.values(c.cnBoard.lanes).map((l) => l.banRate || 0)
+          : [];
+      const cnBan = cnBans.length ? Math.max.apply(null, cnBans) : null;
+      const banRate = ogBan !== null ? ogBan : cnBan;
+      const strength =
+        cnScore !== null
+          ? ogScore !== null
+            ? cnScore * 0.65 + ogScore * 0.35
+            : cnScore
+          : ogScore !== null
+            ? ogScore
+            : 0;
+      let score = strength * 0.5 + (banRate || 0) * 1.4;
       const texts = [];
-      if (banRate >= 12) {
+      if (banRate !== null && banRate >= 12) {
         score += 18;
         texts.push('禁用率 ' + banRate + '%，对方大概率会禁用');
       }
-      if (ogTier && ogTier <= 2) {
+      if (cnTier !== null && cnTier <= 1) {
+        score += 20;
+        texts.push('国服强势英雄（国服 T' + cnTier + '）');
+      } else if (ogTier && ogTier <= 2) {
         score += 20;
         texts.push('版本强势英雄（OP.GG T' + ogTier + '，胜率 ' + c.og.bestWinRate + '%）');
-      } else if (c.tier === 'S+' || c.tier === 'S') {
-        score += 20;
-        texts.push('版本强势英雄（' + c.tier + '，胜率 ' + c.winRate + '%）');
       }
       // an enemy counter-pick against the allied lineup is worth banning
       for (const allyId of ally) {
         const allyChampion = index.byId.get(allyId);
         const allyName = allyChampion ? (allyChampion.cn || allyChampion.name) : '';
-        const gmEdges = index.beats.get(allyId) ?? [];
         const ogLosses = index.matchupLoses.get(allyId) ?? [];
         if (ogLosses.some((e) => e.slug === c.id)) {
           score += 12;
           texts.push('对位克制我方 ' + allyName);
-          break;
-        }
-        if (gmEdges.some((e) => e.slug === c.id)) {
-          score += 10;
-          texts.push('克制我方 ' + allyName);
           break;
         }
       }
@@ -600,15 +569,15 @@ function recommend(body) {
         name: c.name,
         cn: c.cn,
         cnTitle: c.cnTitle,
-        tier: c.tier,
-        winRate: c.winRate,
-        banRate: c.banRate,
-        pickRate: c.pickRate,
-        lanes: c.lanes.split(',').filter(Boolean),
-        damage: c.damage,
-        classes: c.classes.split(',').filter(Boolean),
-        cnTier: c.cnBoard ? pickCnTier(c.cnBoard, '') : null,
-        cnBanRate: c.cnBoard && Object.keys(c.cnBoard.lanes).length ? Math.max.apply(null, Object.values(c.cnBoard.lanes).map((l) => l.banRate || 0)) : null,
+        banRate: banRate,
+        ogBanRate: ogBan,
+        ogPickRate: c.og ? Math.max.apply(null, Object.values(c.og.pickRate)) : null,
+        lanes: c.lanes,
+        damage: c.traits.damage,
+        classes: c.traits.classes,
+        cnTier: cnTier,
+        ogTier: ogTier,
+        cnBanRate: cnBan,
         score: Number(score.toFixed(1)),
         texts,
       };
@@ -623,8 +592,8 @@ function recommend(body) {
   for (const id of ally) {
     const c = index.byId.get(id);
     if (!c) continue;
-    for (const tag of c.utility.split(',').filter(Boolean)) allyUtilities.add(tag);
-    allyDamage.push(c.damage);
+    for (const tag of c.traits.utility) allyUtilities.add(tag);
+    allyDamage.push(c.traits.damage);
   }
   if (ally.length >= 2) {
     if (!allyUtilities.has('Engage') && !allyUtilities.has('Pick')) {
@@ -640,8 +609,8 @@ function recommend(body) {
       warnings.push({ level: 'info', text: '我方全法术伤害，需要补物理输出，避免被护甲阵容克制' });
     }
   }
-  const enemyAd = enemy.map((id) => index.byId.get(id)?.damage).filter((d) => d === 'AD').length;
-  const enemyAp = enemy.map((id) => index.byId.get(id)?.damage).filter((d) => d === 'AP').length;
+  const enemyAd = enemy.map((id) => index.byId.get(id)?.traits.damage).filter((d) => d === 'AD').length;
+  const enemyAp = enemy.map((id) => index.byId.get(id)?.traits.damage).filter((d) => d === 'AP').length;
   if (enemy.length >= 2) {
     if (enemyAd >= 3) warnings.push({ level: 'warn', text: '敌方物理伤害集中，注意出装和站位' });
     if (enemyAp >= 3) warnings.push({ level: 'warn', text: '敌方法术伤害集中，需要魔抗和前排' });

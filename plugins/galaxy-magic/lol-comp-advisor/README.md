@@ -6,14 +6,14 @@ which champion to pick next, which champions to ban, and where your own line-up 
 can also read the champion-select session from the League Client running on this machine, so
 both teams and the bans update on their own during the pick phase.
 
-Every number comes from a verified public data source — the 101 CN server ranking, the official
-Tencent champion list, the OP.GG tier list and GamGem. Nothing is generated or invented. The
-page UI is in Chinese, because the data and the game client it talks to are the Chinese server.
+Every number comes from a verified public data source — the 101 CN server ranking and the
+OP.GG tier list. Nothing is generated or invented. The page UI is in Chinese, because the
+data and the game client it talks to are the Chinese server.
 
 ## What it does
 
 - **Pick recommendation** — scores every champion for the role you need and shows why each
-  suggestion was made: version tier, win rate, lane heat, who you out-match.
+  suggestion was made: version tier, win rate, CN pick rate, who you out-match.
 - **Ban recommendation** — proposes bans against the enemy line-up and the current pick rate.
 - **Comp gaps** — points out the roles your team still lacks and the enemy pick that hurts you.
 - **Live client sync** — reads the champion-select session from the local League Client
@@ -34,10 +34,17 @@ The board works without a League Client as well: enter the line-ups by hand with
 
 | Source | What it provides |
 | --- | --- |
-| 101 data station (CN server) | CN tier list, per-lane win / pick / ban rate, measured match-ups, duo partners |
-| Official Tencent champion list | Official roles, official difficulty, CN lanes and lane heat |
-| OP.GG tier list | Global tier list, win / pick / ban rate per lane |
-| GamGem | Tier fallback, synergy tags, item builds |
+| 101 data station (CN server) | CN tier list, per-lane win / pick / ban rate, CN lanes, measured match-ups, duo partners |
+| OP.GG tier list | Global tier list, win / pick / ban rate per lane, measured match-ups |
+
+Champion names, titles and the portrait identifiers come from Riot's public Data Dragon. That
+is static text only: it never reaches the scoring code.
+
+Every number that influences a recommendation comes from the 101 CN ranking and the OP.GG tier
+list. Earlier builds also blended in the official Tencent champion list and the GamGem
+Master+ snapshot; both are gone, because their tier lists and match-ups came from other
+servers and pulled the advice away from the Chinese server. The CN lane and pick-rate signals
+that used to come from the official Tencent list now come from the 101 board itself.
 
 `miniapp/node/data/champions.json` holds the bundled dataset built from those sources and is
 the offline baseline. The **拉取最新数据** button refreshes the tier list and rates, the
@@ -50,8 +57,8 @@ the offline baseline. The **拉取最新数据** button refreshes the tier list 
   buttons (the full update rebuilt 2310 match-up rows and 2772 duo rows without a failure).
 - The live sync was verified against the Tencent (WeGame) Chinese client; the champion-select
   session, both teams and the bans were read correctly.
-- The CN numbers were checked against the 101 data station ranking, the OP.GG tier list against
-  the OP.GG page, and the official roles and lane heat against the official Tencent list.
+- The CN numbers were checked against the 101 data station ranking and the OP.GG tier list
+  against the OP.GG page; the Chinese champion names were checked against Riot's Data Dragon.
 
 ## Data & access
 
@@ -68,8 +75,8 @@ the offline baseline. The **拉取最新数据** button refreshes the tier list 
   (`context.dataDir`), written atomically through a temporary file in the same directory. No
   other file is written and the game client is never modified.
 - **Network**: `mlol.qt.qq.com` (101 data station rankings, match-ups and duo partners),
-  `op.gg` (tier list page) and `ddragon.leagueoflegends.com` (champion portraits, loaded by
-  the page from Riot's public Data Dragon CDN). The live client connection is loopback only.
+  `op.gg` (tier list page) and `ddragon.leagueoflegends.com` (champion names and portraits,
+  from Riot's public Data Dragon CDN). The live client connection is loopback only.
 - **Processes**: none — no child process is spawned and no shell command is run.
 - **Agent turns**: none. **Conversations read**: none. **Tools or Connectors called**: none.
 - **Microphone, camera, system notifications**: not used.
@@ -79,6 +86,10 @@ the offline baseline. The **拉取最新数据** button refreshes the tier list 
 
 ## Notes and limits
 
+- The board judges the Chinese server first: the CN tier list leads the version strength
+  (0.65 against 0.35 for the global OP.GG list), the CN per-lane win rate wins over the global
+  one, and the measured CN match-ups win over the OP.GG ones. The global list only fills the
+  gaps the CN board does not cover.
 - Champion portraits are not bundled in this package, because they are Riot assets. The page
   loads them from Riot's public Data Dragon CDN at runtime and shows the champion name when the
   network is unavailable.

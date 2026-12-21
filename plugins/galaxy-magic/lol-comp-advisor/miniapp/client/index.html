@@ -275,7 +275,7 @@
       const tip = (id) => {
         const c = byName.get(id);
         if (!c) return '';
-        return c.cn ? c.name + ' · ' + (c.cnTitle || c.cn) : c.name;
+        return c.cn ? c.cn + ' · ' + (c.cnTitle || c.name) : c.name;
       };
 
       const $ = (id) => document.getElementById(id);
@@ -301,9 +301,10 @@
           if (p.cnBanRate !== null && p.cnBanRate !== undefined) parts.push('禁用 ' + p.cnBanRate + '%');
           if (p.cnRank) parts.push('分路第 ' + p.cnRank);
         }
-        parts.push('全球胜率 ' + p.winRate + '%');
-        if (p.officialDifficulty !== null && p.officialDifficulty !== undefined) {
-          parts.push('官方难度 ' + p.officialDifficulty + '/10');
+        } else if (p.ogWinRate !== null && p.ogWinRate !== undefined) {
+          parts.push('OP.GG 胜率 ' + p.ogWinRate + '%');
+          if (p.ogPickRate !== null && p.ogPickRate !== undefined) parts.push('登场 ' + p.ogPickRate + '%');
+          if (p.ogBanRate !== null && p.ogBanRate !== undefined) parts.push('禁用 ' + p.ogBanRate + '%');
         }
         if (p.cnLanes && p.cnLanes.length) parts.push('国服分路 ' + p.cnLanes.join('/'));
         return parts.join(' · ');
@@ -312,9 +313,10 @@
       function banLine(b) {
         const parts = [];
         if (b.cnBanRate !== null && b.cnBanRate !== undefined) parts.push('国服禁用率 ' + b.cnBanRate + '%');
-        parts.push('禁用率 ' + b.banRate + '%');
-        parts.push('登场率 ' + b.pickRate + '%');
+        if (b.ogBanRate !== null && b.ogBanRate !== undefined) parts.push('OP.GG 禁用率 ' + b.ogBanRate + '%');
+        if (b.ogPickRate !== null && b.ogPickRate !== undefined) parts.push('OP.GG 登场率 ' + b.ogPickRate + '%');
         if (b.cnTier !== null && b.cnTier !== undefined) parts.push('国服 T' + b.cnTier);
+        if (b.ogTier !== null && b.ogTier !== undefined) parts.push('OP.GG T' + b.ogTier);
         return parts.join(' · ');
       }
       async function runRefresh(full) {
@@ -447,7 +449,6 @@
               '<div class="rec-body">' +
                 '<div class="rec-head">' +
                   '<span class="rec-name">' + (p.cn || p.name) + '</span>' +
-                  '<span class="badge tier-' + p.tier + '">' + p.tier + '</span>' +
                   tierBadges(p) +
                   '<span class="badge">' + p.damage + '</span>' +
                   '<span class="score">' + p.score + '</span>' +
@@ -468,7 +469,7 @@
               '<div class="rec-body">' +
                 '<div class="rec-head">' +
                   '<span class="rec-name">' + (b.cn || b.name) + '</span>' +
-                  '<span class="badge tier-' + b.tier + '">' + b.tier + '</span>' +
+
                   '<span class="score">' + b.score + '</span>' +
                 '</div>' +
                 (b.texts.length ? '<ul class="why">' + b.texts.map((t) => '<li>' + t + '</li>').join('') + '</ul>' : '') +
