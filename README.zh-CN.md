@@ -130,6 +130,7 @@ MiniMax Code Agent 通过宿主 MCP 客户端与 MiniApp 协作。业务请求�
 | [模型 Token 用量看板 / Model Token Usage Board](plugins/lingluo720/miniapp-7c1bae52-5602-4765-b74e-bc914e56001d/README.zh-CN.md) | 按模型与计费渠道统计 zcode 历史用量与 MiniMax Code 会话中的 token 用量，含套餐与官方 API Key 构成、DeepSeek 用量拆分、用量趋势与明细，以及可选的 MiniMax 订阅套餐额度（默认关闭，含 5 小时窗口、周额度与重置时间） | [lingluo720](https://github.com/lingluo720) |
 | [Boldy 光照实验室](plugins/mixasko/boldy-lighting-laboratory/) | 基于 3D 人台的 Three.js 物理光照参考：13 个示意性光照预设，可调主光、环境光/补光、曝光、相机、头部与面部表情变形，并保存光照配方。人台 GLB 需自行提供。 | [Mixasko](https://github.com/Mixasko) |
 | [MiniMax Code 配置管理器](plugins/orangenekoo/minimaxcode-config-manager/README.zh-CN.md) | 在本机选择、加密备份并预览恢复模型与供应商、默认模型偏好、用户 MCP 和个人规则；敏感项强制使用 AES-256-GCM 加密，导入前逐项展示差异并确认。 | [OrangeNekoo](https://github.com/OrangeNekoo) |
+| [会话 Token 花费面板](plugins/psypan826-glitch/session-cost-panel/README.zh-CN.md) | 按会话、轮次和单次调用查看 Token 消耗，并按你填写的单价估算费用。 | [seeu-panpan](https://github.com/psypan826-glitch) |
 | [手势吉他](plugins/renmiantaohua123/gesture-guitar/README.zh-CN.md) | 用摄像头捕捉手势弹吉他，内置曲目跟弹与实时判定；手部追踪与音频合成全部在本机完成。 | [yuancoder](https://github.com/renmiantaohua123) |
 | [穿搭教练](plugins/roydevch/outfit-coach/README.zh-CN.md) | 按身高体重给成套穿搭推荐，每件单品带搜索关键词和购买入口。 | [RoyDevCh](https://github.com/RoyDevCh) |
 | [Docx Studio](plugins/ryze-t/docx-studio/README.zh-CN.md) | 本地 Word 编辑器：用类 Word 工具栏阅读和编辑 .docx，让 AI 助手通过对话或针对选中文字修改文档，并在版本时间线中回退。 | [Ryze-T](https://github.com/Ryze-T) |
