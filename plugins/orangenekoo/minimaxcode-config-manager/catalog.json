@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "MiniMax Code Config Manager",
+    "description": "Back up and selectively restore local user-level MiniMax Code configuration: model providers and models, default model preferences, user MCP servers, and personal AGENTS.md rules. Sensitive items are always encrypted with AES-256-GCM, and imports show a per-item diff before you apply them.",
+    "credit": "[OrangeNekoo](https://github.com/OrangeNekoo)"
+  },
+  "zh-CN": {
+    "title": "MiniMax Code 配置管理器",
+    "description": "在本机选择、加密备份并预览恢复模型与供应商、默认模型偏好、用户 MCP 和个人规则；敏感项强制使用 AES-256-GCM 加密，导入前逐项展示差异并确认。",
+    "credit": "[OrangeNekoo](https://github.com/OrangeNekoo)",
+    "readme": "README.zh-CN.md"
+  }
+}
