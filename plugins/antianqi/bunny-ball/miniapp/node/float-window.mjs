@@ -46,7 +46,7 @@
  * @module miniapp/node/float-window
  */
 
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
@@ -134,6 +134,68 @@ export function toDipRect(rect, info) {
   };
 }
 
+/** 全屏探针的轮询间隔（毫秒）：只查前台窗口 + 通知状态，一次循环只做几个 P/Invoke。 */
+export const FULLSCREEN_WATCH_INTERVAL_MS = 300;
+
+/** 快照多久没更新算陈旧（毫秒）：陈旧 ⇒ 判「未知」，不拿来切换让位状态。 */
+export const FULLSCREEN_SNAPSHOT_STALE_MS = 3000;
+
+/**
+ * 前台是不是「全屏应用」（独占全屏游戏 / 全屏播放器 / F11 全屏 / 无边框全屏）。
+ *
+ * ⚠️ **宿主没有提供这种状态**（preload API / Hook / MCP / window state 都没有），
+ *   所以由插件自己的 Win32 探针给出原始字段，这里做**纯函数判决**（自检可直接跑）：
+ *   ① SHQueryUserNotificationState()：3 = D3D 独占全屏，4 = 演示模式 ⇒ 直接算全屏；
+ *   ② 其余看前台窗口矩形：盖住它所在显示器的整块显示器、且不是最大化（最大化只盖工作区）、
+ *      且不是桌面壳（Progman / WorkerW / 任务栏）⇒ 算全屏（无边框全屏 / 全屏视频 / F11）。
+ *   ③ 前台窗口是我们自己（标题 = 浮窗标题）或无效句柄 ⇒ 不算。
+ *
+ * @param {{foreground?: any, notificationState?: number, myTitle?: string}} [input]
+ * @returns {{fullscreen: boolean, reason: string, notificationState: number,
+ *            handle: number, title: string, className: string}}
+ */
+export function decideForegroundFullscreen(input) {
+  const src = (input && typeof input === 'object') ? input : {};
+  const fg = (src.foreground && typeof src.foreground === 'object') ? src.foreground : null;
+  const state = Number(src.notificationState) || 0;
+  const myTitle = String(src.myTitle || FLOAT_WINDOW_TITLE);
+  const out = { fullscreen: false, reason: 'no-foreground', notificationState: state, handle: 0, title: '', className: '' };
+  if (!fg) return out;
+  const handle = Number(fg.handle) || 0;
+  const title = String(fg.title || '');
+  const className = String(fg.className || fg.class || '');
+  out.handle = handle;
+  out.title = title;
+  out.className = className;
+  if (!handle) return { ...out, reason: 'no-foreground' };
+  if (title === myTitle) return { ...out, reason: 'self' };
+  // 桌面壳 / 任务栏不是「全屏应用」（Progman、WorkerW 盖满整块屏）
+  const SHELL_CLASSES = ['Progman', 'WorkerW', 'Shell_TrayWnd', 'Shell_SecondaryTrayWnd', 'Windows.UI.Core.CoreWindow'];
+  if (SHELL_CLASSES.indexOf(className) >= 0) return { ...out, reason: 'shell' };
+  if (fg.visible === false) return { ...out, reason: 'not-visible' };
+  // ① 系统直报：3 = D3D 独占全屏（QUNS_RUNNING_D3D_FULL_SCREEN）；4 = 演示模式（QUNS_PRESENTATION_MODE）
+  if (state === 3) return { ...out, fullscreen: true, reason: 'd3d-fullscreen' };
+  if (state === 4) return { ...out, fullscreen: true, reason: 'presentation-mode' };
+  // ② 几何：前台窗口盖住整块显示器、且不是最大化
+  if (fg.zoomed === true) return { ...out, reason: 'maximized' };
+  const mon = (fg.monitor && typeof fg.monitor === 'object') ? fg.monitor : null;
+  if (!mon) return { ...out, reason: 'no-monitor' };
+  const x = Number(fg.x);
+  const y = Number(fg.y);
+  const w = Number(fg.w);
+  const h = Number(fg.h);
+  const ml = Number(mon.left);
+  const mt = Number(mon.top);
+  const mr = Number(mon.right);
+  const mb = Number(mon.bottom);
+  if (![x, y, w, h, ml, mt, mr, mb].every(Number.isFinite) || w <= 0 || h <= 0 || mr <= ml || mb <= mt) {
+    return { ...out, reason: 'bad-rect' };
+  }
+  const TOL = 2;
+  const covers = x <= ml + TOL && y <= mt + TOL && (x + w) >= mr - TOL && (y + h) >= mb - TOL;
+  return covers ? { ...out, fullscreen: true, reason: 'covers-monitor' } : { ...out, reason: 'not-fullscreen' };
+}
+
 /**
  * 枚举窗口用的 PowerShell（EnumWindows + GetWindowRect + GetWindowText + z 序 + DPI）。
  *
@@ -179,12 +241,18 @@ export function buildEnumScript(title, options) {
     ' [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);',
     ' [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);',
     ' [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();',
+    ' [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);',
+    ' [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr h);',
+    ' [DllImport("user32.dll")] public static extern IntPtr MonitorFromWindow(IntPtr h, uint flags);',
+    ' [DllImport("user32.dll")] public static extern bool GetMonitorInfo(IntPtr m, ref MONITORINFO mi);',
+    ' [DllImport("shell32.dll")] public static extern int SHQueryUserNotificationState(out int state);',
     ' [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr v);',
     ' [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();',
     ' [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);',
     ' [DllImport("shcore.dll")] public static extern uint GetDpiForSystem();',
     ' [DllImport("shcore.dll")] public static extern int GetProcessDpiAwareness(IntPtr p, out int a);',
     ' [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }',
+    ' [StructLayout(LayoutKind.Sequential)] public struct MONITORINFO { public int cbSize; public RECT rcMonitor; public RECT rcWork; public uint dwFlags; }',
     '}',
     "'@",
     "if (-not ('FW' -as [type])) { Add-Type -TypeDefinition $src }",
@@ -212,6 +280,8 @@ export function buildEnumScript(title, options) {
     "$rh = " + rh,
     // ===== ③ 枚举（顺带记 z 序 / 自己的 DPI / 前台窗口）=====
     "$state = @{ z = 0; fg = [FW]::GetForegroundWindow(); fgInfo = $null }",
+    "$notif = 0",
+    "try { $ns = 0; if ([FW]::SHQueryUserNotificationState([ref]$ns) -eq 0) { $notif = [int]$ns } } catch { }",
     "$all = New-Object System.Collections.ArrayList",
     "$cb = [FW+EnumWindowsProc]{",
     " param($h,$l)",
@@ -232,7 +302,22 @@ export function buildEnumScript(title, options) {
     " $f = Get-Factor $dpi",
     " $rec = [pscustomobject]@{ handle=$h.ToInt64(); title=$t; x=$r.Left; y=$r.Top; w=$ww; h=$hh; pid=$procId; dpi=$dpi; z=$z; dx=[int][Math]::Round([double]$r.Left * $f); dy=[int][Math]::Round([double]$r.Top * $f); dw=[int][Math]::Round([double]$ww * $f); dh=[int][Math]::Round([double]$hh * $f) }",
     " [void]$all.Add($rec)",
-    " if ($h -eq $state.fg) { $state.fgInfo = $rec }",
+    " if ($h -eq $state.fg) {",
+    "  $cls = New-Object System.Text.StringBuilder 256",
+    "  [void][FW]::GetClassName($h,$cls,256)",
+    "  $zoom = $false",
+    "  try { $zoom = [FW]::IsZoomed($h) } catch { }",
+    "  $vis = $false",
+    "  try { $vis = [FW]::IsWindowVisible($h) } catch { }",
+    "  $mon = $null",
+    "  try {",
+    "   $mh = [FW]::MonitorFromWindow($h, 2)",
+    "   $mi = New-Object FW+MONITORINFO",
+    "   $mi.cbSize = [System.Runtime.InteropServices.Marshal]::SizeOf([type][FW+MONITORINFO])",
+    "   if ([FW]::GetMonitorInfo($mh, [ref]$mi)) { $mon = [pscustomobject]@{ left=$mi.rcMonitor.Left; top=$mi.rcMonitor.Top; right=$mi.rcMonitor.Right; bottom=$mi.rcMonitor.Bottom } }",
+    "  } catch { }",
+    "  $state.fgInfo = [pscustomobject]@{ handle=$rec.handle; title=$rec.title; x=$rec.x; y=$rec.y; w=$rec.w; h=$rec.h; pid=$rec.pid; dpi=$rec.dpi; z=$rec.z; dx=$rec.dx; dy=$rec.dy; dw=$rec.dw; dh=$rec.dh; className=$cls.ToString(); zoomed=$zoom; visible=$vis; monitor=$mon }",
+    " }",
     " return $true",
     "}",
     "[void][FW]::EnumWindows($cb,[IntPtr]::Zero)",
@@ -246,7 +331,7 @@ export function buildEnumScript(title, options) {
     "if ($hasRect) {",
     " $covers = @($all | Where-Object { $_.handle -ne $myHandle -and $_.dw -gt 0 -and $_.dh -gt 0 -and $_.dx -lt ($rx + $rw) -and ($_.dx + $_.dw) -gt $rx -and $_.dy -lt ($ry + $rh) -and ($_.dy + $_.dh) -gt $ry })",
     "}",
-    "$payload = [pscustomobject]@{ awareness=$awareness; systemDpi=$systemDpi; myHandle=$myHandle; windows=@($bunny); covers=@($covers); foreground=$state.fgInfo }",
+    "$payload = [pscustomobject]@{ awareness=$awareness; systemDpi=$systemDpi; myHandle=$myHandle; windows=@($bunny); covers=@($covers); foreground=$state.fgInfo; notificationState=$notif }",
     "ConvertTo-Json -InputObject $payload -Compress -Depth 5",
   ].join('\n');
 }
@@ -271,7 +356,7 @@ export function parseEnumPayload(stdout) {
     return null;
   }
   if (Array.isArray(parsed)) {
-    return { awareness: null, systemDpi: 0, myHandle: 0, windows: parsed, covers: [], foreground: null };
+    return { awareness: null, systemDpi: 0, myHandle: 0, windows: parsed, covers: [], foreground: null, notificationState: 0 };
   }
   if (!parsed || typeof parsed !== 'object') return null;
   const list = (v) => (Array.isArray(v) ? v : (v ? [v] : []));
@@ -283,6 +368,7 @@ export function parseEnumPayload(stdout) {
     windows: list(parsed.windows),
     covers: list(parsed.covers),
     foreground: (parsed.foreground && typeof parsed.foreground === 'object') ? parsed.foreground : null,
+    notificationState: Number(parsed.notificationState) || 0,
   };
 }
 
@@ -339,7 +425,7 @@ export async function runEnumScript(options = {}) {
       reason: 'unsupported_platform',
       platform,
     });
-    return { ok: false, reason: 'unsupported_platform', windows: [], covers: [], foreground: null, myHandle: 0, meta: {} };
+    return { ok: false, reason: 'unsupported_platform', windows: [], covers: [], foreground: null, fullscreen: null, myHandle: 0, meta: {} };
   }
   try {
     // ⚠️ spawn 可注入：自检要在**不真的起进程**的前提下断言「确实没起」。
@@ -355,17 +441,23 @@ export async function runEnumScript(options = {}) {
     );
     const env = parseEnumPayload(stdout);
     if (!env) {
-      return { ok: false, reason: 'bad-payload', windows: [], covers: [], foreground: null, myHandle: 0, meta: {} };
+      return { ok: false, reason: 'bad-payload', windows: [], covers: [], foreground: null, fullscreen: null, myHandle: 0, meta: {} };
     }
     const windows = env.windows.map((i) => mapEnumWindow(i, env)).filter(Boolean);
     const covers = env.covers.map((i) => mapEnumWindow(i, env)).filter(Boolean);
     const foreground = env.foreground ? mapEnumWindow(env.foreground, env) : null;
+    const fullscreen = decideForegroundFullscreen({
+      foreground: env.foreground,
+      notificationState: env.notificationState,
+      myTitle: title,
+    });
     return {
       ok: true,
       reason: 'ok',
       windows,
       covers,
       foreground,
+      fullscreen,
       myHandle: env.myHandle,
       meta: {
         awareness: env.awareness,
@@ -378,7 +470,7 @@ export async function runEnumScript(options = {}) {
     options.logger?.warn?.('bunny_ball.float_window.enum_failed', {
       reason: error instanceof Error ? error.message : 'unknown',
     });
-    return { ok: false, reason: 'enum_failed', windows: [], covers: [], foreground: null, myHandle: 0, meta: {} };
+    return { ok: false, reason: 'enum_failed', windows: [], covers: [], foreground: null, fullscreen: null, myHandle: 0, meta: {} };
   }
 }
 
@@ -477,7 +569,7 @@ export async function probeFloatOcclusion(options = {}) {
   if (!res.ok) {
     return {
       ok: false, occluded: false, reason: res.reason, cover: null, myZ: -1, myHandle: 0,
-      windows: [], covers: [], foreground: null, meta: res.meta || {},
+      windows: [], covers: [], foreground: null, fullscreen: null, meta: res.meta || {},
     };
   }
   // ⚠️ **Node 侧再过一次相交筛**：脚本里那道筛用的是脚本自己的换算，
@@ -498,7 +590,7 @@ export async function probeFloatOcclusion(options = {}) {
     myRect,
     myHandle: res.myHandle,
   });
-  return { ok: true, ...decision, windows: res.windows, covers, meta: res.meta };
+  return { ok: true, ...decision, windows: res.windows, covers, fullscreen: res.fullscreen || null, meta: res.meta };
 }
 
 /**
@@ -621,4 +713,289 @@ export function decideFloatClaim(input) {
   }
   // ⚠ 桌面上已经有浮窗了 ⇒ 谁都不许把它挪走（见上面的「第 3 条」）。
   return { allow: false, reason: 'already-open', owner, ownerBall: ball, foreign };
+}
+
+/* ------------------------------------------------------------------ *
+ * 前台全屏常驻探针（2026-12-20 全屏让位）
+ *
+ * 宿主没有「前台是不是独占全屏」的状态（window state / preload / hooks / MCP 都没有），
+ * 只能插件自己问 Windows。现有的一次性枚举探针要 EnumWindows + spawn 一次 PowerShell
+ * （0.5~1 秒/次），拿来做 300ms 级轮询太贵 ⇒ 这里用一个**常驻 PowerShell 子进程**，
+ * 每 <intervalMs> 毫秒只查「前台窗口 + 通知状态」几个 P/Invoke，写一行 JSON 到 stdout；
+ * Node 侧读最后一行、用 decideForegroundFullscreen() 判决。父进程没了就自己退出，
+ * Node dispose 时也会 kill。
+ * ------------------------------------------------------------------ */
+
+/**
+ * 常驻全屏探针的 PowerShell 脚本。
+ *
+ * @param {{intervalMs?: number, parentPid?: number}} [options]
+ * @returns {string}
+ */
+export function buildFullscreenWatchScript(options = {}) {
+  const opts = (options && typeof options === 'object') ? options : {};
+  const intervalMs = Number(opts.intervalMs) > 0 ? Math.round(Number(opts.intervalMs)) : FULLSCREEN_WATCH_INTERVAL_MS;
+  const parentPid = Number(opts.parentPid) > 0 ? Math.round(Number(opts.parentPid)) : 0;
+  return [
+    "$ErrorActionPreference='SilentlyContinue'",
+    "try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }",
+    "$src = @'",
+    'using System;using System.Runtime.InteropServices;using System.Text;',
+    'public class BBFs {',
+    ' [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();',
+    ' [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);',
+    ' [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);',
+    ' [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);',
+    ' [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr h);',
+    ' [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);',
+    ' [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);',
+    ' [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr v);',
+    ' [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();',
+    ' [DllImport("user32.dll")] public static extern IntPtr MonitorFromWindow(IntPtr h, uint flags);',
+    ' [DllImport("user32.dll")] public static extern bool GetMonitorInfo(IntPtr m, ref MONITORINFO mi);',
+    ' [DllImport("shell32.dll")] public static extern int SHQueryUserNotificationState(out int state);',
+    ' [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }',
+    ' [StructLayout(LayoutKind.Sequential)] public struct MONITORINFO { public int cbSize; public RECT rcMonitor; public RECT rcWork; public uint dwFlags; }',
+    ' static string B64(string s) { return Convert.ToBase64String(Encoding.UTF8.GetBytes(s == null ? "" : s)); }',
+    // 一行用 | 分隔（字段值里的标题/类名走 base64，不拼 JSON，免得转义/对象构造拖慢每轮采样）：
+    // at|notif|handle|titleB64|classB64|x|y|w|h|zoomed|visible|hasMon|ml|mt|mr|mb
+    ' public static string Sample() {',
+    '  int notif = 0;',
+    '  try { int ns; if (SHQueryUserNotificationState(out ns) == 0) notif = ns; } catch { }',
+    '  long at = 0;',
+    '  try { at = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(); } catch { }',
+    '  IntPtr fg = GetForegroundWindow();',
+    '  if (fg == IntPtr.Zero) return at + "|" + notif + "|0||||||||||||";',
+    '  StringBuilder sb = new StringBuilder(512); GetWindowText(fg, sb, 512);',
+    '  StringBuilder cb = new StringBuilder(256); GetClassName(fg, cb, 256);',
+    '  RECT r; GetWindowRect(fg, out r);',
+    '  uint pid; GetWindowThreadProcessId(fg, out pid);',
+    '  int zoom = 0; try { if (IsZoomed(fg)) zoom = 1; } catch { }',
+    '  int vis = 0; try { if (IsWindowVisible(fg)) vis = 1; } catch { }',
+    '  int hasMon = 0; int ml = 0, mt = 0, mr = 0, mb = 0;',
+    '  try { IntPtr mh = MonitorFromWindow(fg, 2); MONITORINFO mi = new MONITORINFO(); mi.cbSize = Marshal.SizeOf(typeof(MONITORINFO)); if (GetMonitorInfo(mh, ref mi)) { hasMon = 1; ml = mi.rcMonitor.Left; mt = mi.rcMonitor.Top; mr = mi.rcMonitor.Right; mb = mi.rcMonitor.Bottom; } } catch { }',
+    '  return at + "|" + notif + "|" + fg.ToInt64() + "|" + B64(sb.ToString()) + "|" + B64(cb.ToString()) + "|" + r.Left + "|" + r.Top + "|" + (r.Right - r.Left) + "|" + (r.Bottom - r.Top) + "|" + zoom + "|" + vis + "|" + hasMon + "|" + ml + "|" + mt + "|" + mr + "|" + mb;',
+    ' }',
+    // 常驻循环整个放在 C# 里（PowerShell 解释器每轮上百毫秒级开销 ⇒ 300ms 轮询会吃 ~4% 单核）
+    ' public static void Run(int parentPid, int intervalMs) {',
+    '  int n = 0;',
+    '  while (true) {',
+    // ⚠️ Process.GetProcessById 单次约 50ms（实测）⇒ 不能每 300ms 查一次；每 20 轮（~6 秒）查一次
+    '   if (parentPid > 0 && (n % 20) == 0) { try { System.Diagnostics.Process.GetProcessById(parentPid); } catch { break; } }',
+    '   n++;',
+    '   try { Console.Out.WriteLine(Sample()); Console.Out.Flush(); } catch { }',
+    '   System.Threading.Thread.Sleep(intervalMs);',
+    '  }',
+    ' }',
+    '}',
+    "'@",
+    "if (-not ('BBFs' -as [type])) { Add-Type -TypeDefinition $src }",
+    "try { [void][BBFs]::SetProcessDpiAwarenessContext([IntPtr](-4)) } catch { }",
+    "try { [void][BBFs]::SetProcessDPIAware() } catch { }",
+    "$parentPid = " + parentPid,
+    "try { [BBFs]::Run($parentPid, " + intervalMs + ") } catch { }",
+  ].join('\n');
+}
+
+/**
+ * 解析常驻探针的一行 JSON 输出 → 与 decideForegroundFullscreen 同口径的判决快照。
+ *
+ * @param {string} line
+ * @param {{title?: string}} [options]
+ * @returns {{fullscreen: boolean, reason: string, notificationState: number,
+ *            handle: number, title: string, className: string, at: number}|null}
+ */
+export function parseFullscreenWatchLine(line, options = {}) {
+  const raw = String(line == null ? '' : line).replace(/^\uFEFF/, '').trim();
+  if (!raw) return null;
+  const title = String((options && options.title) || FLOAT_WINDOW_TITLE);
+  let parsed = null;
+  let foreground = null;
+  let notificationState = 0;
+  let at = 0;
+  if (raw[0] === '{') {
+    try { parsed = JSON.parse(raw); } catch (e) { return null; }
+    if (!parsed || typeof parsed !== 'object') return null;
+    foreground = (parsed.foreground && typeof parsed.foreground === 'object') ? parsed.foreground : null;
+    notificationState = Number(parsed.notificationState) || 0;
+    at = Number(parsed.at) || 0;
+  } else {
+    // 常驻探针的紧凑行：at|notif|handle|titleB64|classB64|x|y|w|h|zoomed|visible|hasMon|ml|mt|mr|mb
+    const parts = raw.split('|');
+    if (parts.length < 16) return null;
+    at = Number(parts[0]) || 0;
+    notificationState = Number(parts[1]) || 0;
+    const handle = Number(parts[2]) || 0;
+    if (handle) {
+      const dec = (v) => { try { return Buffer.from(String(v || ''), 'base64').toString('utf8'); } catch (e) { return ''; } };
+      const hasMon = parts[11] === '1';
+      foreground = {
+        handle,
+        title: dec(parts[3]),
+        className: dec(parts[4]),
+        x: Number(parts[5]) || 0,
+        y: Number(parts[6]) || 0,
+        w: Number(parts[7]) || 0,
+        h: Number(parts[8]) || 0,
+        zoomed: parts[9] === '1',
+        visible: parts[10] !== '0',
+        monitor: hasMon ? { left: Number(parts[12]) || 0, top: Number(parts[13]) || 0, right: Number(parts[14]) || 0, bottom: Number(parts[15]) || 0 } : null,
+      };
+    }
+  }
+  const decision = decideForegroundFullscreen({ foreground, notificationState, myTitle: title });
+  return { ...decision, at: at || Date.now() };
+}
+
+
+/**
+ * 创建一个常驻全屏探针（懒启动；可由服务端按需 start / stop，或 dispose 时 stop）。
+ *
+ * @param {{platform?: string, spawn?: Function, intervalMs?: number, staleMs?: number,
+ *          title?: string, parentPid?: number, logger?: any}} [options]
+ * @returns {{start: () => void, stop: () => void, getState: () => any}}
+ */
+export function createFullscreenWatcher(options = {}) {
+  const opts = (options && typeof options === 'object') ? options : {};
+  const platform = String(opts.platform || process.platform);
+  const spawnFn = typeof opts.spawn === 'function' ? opts.spawn : spawn;
+  const intervalMs = Number(opts.intervalMs) > 0 ? Number(opts.intervalMs) : FULLSCREEN_WATCH_INTERVAL_MS;
+  const staleMs = Number(opts.staleMs) > 0 ? Number(opts.staleMs) : FULLSCREEN_SNAPSHOT_STALE_MS;
+  const title = String(opts.title || FLOAT_WINDOW_TITLE);
+  const parentPid = Number(opts.parentPid) > 0 ? Number(opts.parentPid) : (Number(process.pid) || 0);
+  const logger = opts.logger || null;
+  const MAX_BUF = 64 * 1024;
+  let child = null;
+  let wanted = false;
+  let buf = '';
+  let snapshot = null;
+  let snapshotAt = 0;
+  let restartTimer = null;
+  let restartDelay = 1000;
+  let lastError = '';
+
+  function clearRestart() {
+    if (restartTimer) {
+      clearTimeout(restartTimer);
+      restartTimer = null;
+    }
+  }
+
+  function scheduleRestart() {
+    if (!wanted || restartTimer) return;
+    restartTimer = setTimeout(function () {
+      restartTimer = null;
+      if (wanted && !child) spawnChild();
+    }, restartDelay);
+    if (typeof restartTimer.unref === 'function') restartTimer.unref();
+    restartDelay = Math.min(restartDelay * 2, 5000);
+  }
+
+  function handleLine(line) {
+    const snap = parseFullscreenWatchLine(line, { title });
+    if (!snap) return;
+    snapshot = snap;
+    snapshotAt = Date.now();
+    restartDelay = 1000;
+  }
+
+  function onData(chunk) {
+    buf += String(chunk == null ? '' : chunk);
+    if (buf.length > MAX_BUF) buf = buf.slice(-MAX_BUF);
+    let idx = buf.indexOf('\n');
+    while (idx >= 0) {
+      const line = buf.slice(0, idx).replace(/\r$/, '');
+      buf = buf.slice(idx + 1);
+      handleLine(line);
+      idx = buf.indexOf('\n');
+    }
+  }
+
+  function onDown(reason) {
+    child = null;
+    buf = '';
+    // 子进程没了 ⇒ 旧快照立刻作废（不能拿退出前的快照继续说「还在全屏」）
+    snapshot = null;
+    snapshotAt = 0;
+    lastError = String(reason || '');
+    if (logger) {
+      try { logger.warn?.('bunny_ball.fullscreen.watcher_down', { reason: lastError }); } catch (e) { /* ignore */ }
+    }
+    if (wanted) scheduleRestart();
+  }
+
+  function spawnChild() {
+    if (!floatWindowEnumSupported(platform)) {
+      lastError = 'unsupported_platform';
+      return;
+    }
+    if (child) return;
+    let proc;
+    try {
+      proc = spawnFn(
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-Command', buildFullscreenWatchScript({ intervalMs, parentPid })],
+        { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }
+      );
+    } catch (error) {
+      lastError = error instanceof Error ? error.message : 'spawn_failed';
+      scheduleRestart();
+      return;
+    }
+    child = proc;
+    try {
+      if (proc.stdout && typeof proc.stdout.setEncoding === 'function') proc.stdout.setEncoding('utf8');
+    } catch (e) { /* ignore */ }
+    if (proc.stdout && typeof proc.stdout.on === 'function') proc.stdout.on('data', onData);
+    if (proc.stderr && typeof proc.stderr.on === 'function') proc.stderr.on('data', function () {});
+    if (typeof proc.on === 'function') {
+      proc.on('error', function (error) {
+        if (child === proc) onDown(error instanceof Error ? error.message : 'child_error');
+      });
+      proc.on('exit', function (code) {
+        if (child === proc) onDown('exit:' + String(code));
+      });
+    }
+  }
+
+  function start() {
+    wanted = true;
+    if (!child) spawnChild();
+  }
+
+  function stop() {
+    wanted = false;
+    clearRestart();
+    if (child) {
+      const proc = child;
+      child = null;
+      try { if (typeof proc.kill === 'function') proc.kill(); } catch (e) { /* ignore */ }
+    }
+    snapshot = null;
+    snapshotAt = 0;
+    buf = '';
+    lastError = '';
+  }
+
+  function getState() {
+    if (!floatWindowEnumSupported(platform)) {
+      return { ok: false, fullscreen: false, reason: 'unsupported_platform', notificationState: 0, handle: 0, title: '', className: '', at: 0 };
+    }
+    const now = Date.now();
+    if (!snapshot || !snapshotAt || now - snapshotAt > staleMs) {
+      return {
+        ok: false,
+        fullscreen: false,
+        reason: snapshot ? 'stale' : (lastError || (wanted ? 'starting' : 'idle')),
+        notificationState: 0,
+        handle: 0,
+        title: '',
+        className: '',
+        at: snapshot ? snapshot.at : 0,
+      };
+    }
+    return { ...snapshot, ok: true };
+  }
+
+  return { start, stop, getState };
 }

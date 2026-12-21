@@ -28,6 +28,7 @@ import {
   decideYieldOwners,
   floatWindowEnumSupported,
   probeFloatOcclusion,
+  createFullscreenWatcher,
   FLOAT_WINDOW_TITLE,
 } from './float-window.mjs';
 import {
@@ -276,6 +277,10 @@ export async function start(context, deps = {}) {
   const listWindows = typeof deps.listWindows === 'function' ? deps.listWindows : listFloatWindows;
   // ⚠️ **遮挡探针可注入**（2026-11-26）：会起一次 PowerShell 查 z 序 ⇒ 自检必须能换掉。
   const probeOcclusion = typeof deps.probeOcclusion === 'function' ? deps.probeOcclusion : probeFloatOcclusion;
+  // ⚠️ **全屏探针可注入**（2026-12-20）：真身会起一个常驻 PowerShell 子进程 ⇒ 自检注入假对象，不 spawn。
+  const injectedFullscreenWatcher = deps.fullscreenWatcher && typeof deps.fullscreenWatcher === 'object'
+    ? deps.fullscreenWatcher
+    : null;
   // ⚠️ **退出进程可注入**：自检点了「退出」也不能把自检自己带走。
   const exitProcess = typeof deps.exitProcess === 'function' ? deps.exitProcess : (code) => process.exit(code);
   // ⚠️ **托盘可注入**：自检不能真的在测试机上弹出托盘图标。
@@ -304,6 +309,36 @@ export async function start(context, deps = {}) {
     warn: () => {},
     error: () => {},
   };
+
+  // ===== 前台全屏探针（2026-12-20 全屏让位）=====
+  // 宿主没有「前台是不是独占全屏」的接口（见 miniapp-window-handle / preload），
+  // 所以由插件自己的常驻 Win32 探针给出；这里懒启动（客户端按需轮询才起），
+  // 客户端不再轮询后空闲自动停，dispose 也收掉。
+  const FULLSCREEN_WATCHER_IDLE_MS = 20000;
+  let fullscreenWatcher = injectedFullscreenWatcher;
+  let fullscreenWatcherIdleTimer = null;
+
+  function fullscreenWatcherState() {
+    if (!fullscreenWatcher) fullscreenWatcher = createFullscreenWatcher({ logger });
+    if (typeof fullscreenWatcher.start === 'function') fullscreenWatcher.start();
+    if (fullscreenWatcherIdleTimer) {
+      clearTimeout(fullscreenWatcherIdleTimer);
+      fullscreenWatcherIdleTimer = null;
+    }
+    if (!injectedFullscreenWatcher) {
+      fullscreenWatcherIdleTimer = setTimeout(function () {
+        fullscreenWatcherIdleTimer = null;
+        if (fullscreenWatcher && typeof fullscreenWatcher.stop === 'function') {
+          try { fullscreenWatcher.stop(); } catch (e) { /* ignore */ }
+        }
+      }, FULLSCREEN_WATCHER_IDLE_MS);
+      if (typeof fullscreenWatcherIdleTimer.unref === 'function') fullscreenWatcherIdleTimer.unref();
+    }
+    const st = typeof fullscreenWatcher.getState === 'function' ? fullscreenWatcher.getState() : null;
+    return st && typeof st === 'object'
+      ? st
+      : { ok: false, fullscreen: false, reason: 'unavailable', notificationState: 0, at: 0 };
+  }
 
   const dataDir = context.dataDir;
   const state = new BallState(dataDir, logger);
@@ -3851,6 +3886,26 @@ export async function start(context, deps = {}) {
         return;
       }
 
+      // ===== 前台是不是独占全屏 / 全屏应用？（2026-12-20 全屏让位）=====
+      // 只回常驻探针的最新快照（不在这里 spawn）：known=false ⇒ 客户端维持现状，不误判。
+      if (request.method === 'GET' && path === '/api/float-window/fullscreen') {
+        const st = fullscreenWatcherState();
+        const known = st.ok === true;
+        sendJson(response, 200, {
+          ok: true,
+          known,
+          fullscreen: known && st.fullscreen === true,
+          reason: String(st.reason || ''),
+          notificationState: Number(st.notificationState) || 0,
+          foreground: known && st.title
+            ? { title: String(st.title), className: String(st.className || ''), handle: Number(st.handle) || 0 }
+            : null,
+          at: Number(st.at) || 0,
+          watcher: { ok: known, reason: String(st.reason || '') },
+        });
+        return;
+      }
+
       if (request.method === 'POST') {
         // ===== 附件上传：走**原始字节**，必须在 readJsonBody 之前分出去 =====
         //   （二进制拿 JSON 解析只会得到空对象，文件就静默丢了）
@@ -4507,10 +4562,13 @@ export async function start(context, deps = {}) {
             myZ: Number((probe && probe.myZ) ?? -1),
             cover: (probe && probe.cover) || null,
             foreground: (probe && probe.foreground) || null,
+            // 2026-12-20 全屏让位：这一次探针顺带给出的「前台全屏」判决（拿不到就是 null）
+            fullscreen: (probe && probe.fullscreen) || null,
             meta: (probe && probe.meta) || {},
           });
           return;
         }
+
 
         // ===== 桌面上现在有几个浮窗（**只读**，给「该不该让位」当唯一事实）=====
         // ⚠️ 2026-12-03 · 154：让位是**销毁桌面窗口**的不可逆动作，
@@ -4924,6 +4982,14 @@ export async function start(context, deps = {}) {
     commands.stop();
     // ⚠️ **托盘进程要一起收掉** —— 否则它会靠心跳判定插件还活着而一直赖着。
     stopTray();
+    // 全屏探针子进程也一起收掉（父进程没了的兜底在 PowerShell 循环里）。
+    if (fullscreenWatcherIdleTimer) {
+      clearTimeout(fullscreenWatcherIdleTimer);
+      fullscreenWatcherIdleTimer = null;
+    }
+    if (fullscreenWatcher && typeof fullscreenWatcher.stop === 'function') {
+      try { fullscreenWatcher.stop(); } catch (e) { /* ignore */ }
+    }
     for (const client of sseClients) {
       try {
         client.end();

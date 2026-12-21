@@ -11,6 +11,8 @@ runs.
 | `asset-check.mjs` | Minimal PNG decoder used to judge the mood assets by their pixels |
 | `proofs/` | Decoded pixel proofs of the four mood tracks |
 | `dev-harness.mjs` | Shim that loads the development harness (`tools/`) when it is present |
+| `fullscreen-yield-check.mjs` | Fullscreen-yield self-check (Win32 probe + client yield state machine + guards + server route); runnable in the package: `node tests/fullscreen-yield-check.mjs` |
+| `image-drag-guard-check.mjs` | Image drag-guard self-check (no-drag CSS, static/dynamic `img` attributes, capture-phase `dragstart` blocker, negative injections); runnable in the package: `node tests/image-drag-guard-check.mjs` |
 
 ## Running it
 
