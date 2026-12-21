@@ -16,7 +16,7 @@ MiniMax Code 的 Mini App，用于在本机选择、加密备份、预览并恢�
 
 本仓库的 `miniapps/minimaxcode-config-manager/` 目录就是完整的 MiniMax Plugin 包。
 
-1. 在 MiniMax Code 中安装：打开插件市场 →「创建」→「轻应用」→「从 Git 仓库导入」，填入本仓库插件目录链接（`https://github.com/OrangeNekoo/minimaxcode-config-manager/tree/main/miniapps/minimaxcode-config-manager`），预览后导入；也可以把整个目录复制到 `<dataDir>/plugins/minimaxcode-config-manager/`。
+1. 在 MiniMax Code 中安装：打开插件市场 →「创建」→「轻应用」→「从 Git 仓库导入」，填入本仓库插件目录链接（`https://github.com/OrangeNekoo/MiniMax-Code-MiniApps/tree/add-minimaxcode-config-manager/plugins/orangenekoo/minimaxcode-config-manager`），预览后导入；也可以把整个目录复制到 `<dataDir>/plugins/minimaxcode-config-manager/`。
 2. 确认插件已启用，然后在插件中打开「MiniMax Code 配置管理器」Mini App 页面。
 3. 页面默认进入「导出配置」页签，可通过顶部页签在导出与导入之间切换。
 
@@ -92,7 +92,7 @@ flowchart TD
 ## 测试环境
 
 - Windows 11 x64；MiniMax Code 桌面端 3.1.26.252；Node.js v24.22.2；Python 3（Anaconda `normal` 环境），已安装 PyYAML、cryptography、tkinter。
-- 1.0.3 版本：19/19 项隔离单元测试通过（`python -I -B tests/test_core.py`），涵盖默认关闭写入、回滚门禁与设置持久化。使用合成配置档案在无头 Chromium 中验证了页面与页签切换：导出页列出 6 类 / 11 项并默认勾选非敏感项；导入页显示文件选择入口。
+- 1.0.4 版本：19/19 项隔离单元测试通过（`python -I -B tests/test_core.py`），涵盖默认关闭写入、回滚门禁与设置持久化。使用合成配置档案在无头 Chromium 中验证了页面与页签切换：导出页列出 6 类 / 11 项并默认勾选非敏感项；导入页显示文件选择入口。
 - 本次未验证：Tk 原生对话框、真实 MiniMax Code 桌面端窗口交互、macOS/Linux 上的加密导出导入往返，以及失败与回滚路径。
 
 ## 数据与访问
