@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "name": "model-maids",
+  "displayName": "声波值班室",
+  "version": "0.3.0",
+  "description": "跟随会话模型与任务进度的桌宠，含 60 个单人动作、9 个顾问双人动作。可关闭本机顾问选项读取。",
+  "author": "SelYio666",
+  "icon": "icon.png",
+  "category": "Other",
+  "exampleQueries": [
+    "打开声波值班室，看看哪位助手正在值班"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}

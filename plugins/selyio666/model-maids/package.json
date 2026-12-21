@@ -1,0 +1,9 @@
+{
+  "name": "model-maids",
+  "version": "0.3.0",
+  "private": true,
+  "mcode": {
+    "schemaVersion": 2,
+    "miniApp": "./miniapp/miniapp.json"
+  }
+}

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,"><title>声波值班室 · MiniMax Code</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<main>
+<header><div><b class="wave">∿</b>声波值班室</div><button id="pop">放到桌面 ↗</button></header>
+<section class="stage">
+<div class="stars" aria-hidden="true">✦</div>
+<div class="hanger">MINIMAX　/　MODEL CLUB</div>
+<div id="say" aria-live="polite"></div>
+<button id="pet" aria-label="轻触敬礼，放到桌面后按住角色拖动" title="轻触敬礼，放到桌面后按住角色拖动"></button>
+<div class="plate"><i></i><strong id="name"></strong><span id="state"></span></div>
+<button id="back" title="返回面板" aria-label="返回面板">↙</button><div class="grab" role="img" aria-label="拖动窗口" title="拖动窗口">⠿</div>
+</section>
+<section class="controls">
+<div class="line"><h2>今日值班</h2><button id="auto" aria-pressed="true">自动跟随</button></div>
+<div id="roster"></div>
+<div class="poses"><div class="forms"><button id="half">半身</button><button id="full">全身</button></div><select id="motion" aria-label="动作预览"></select><button id="replay">重播</button><button id="reset">恢复</button></div><div id="demo"><h2>模拟任务</h2><div id="actions"></div></div>
+<details id="advisor">
+<summary>顾问模式 <span id="advisor-title"></span></summary>
+<div id="advisor-settings">
+<label><input id="advisor-auto" type="checkbox" checked> 咨询时播放双人动作</label>
+<label><input id="advisor-local" type="checkbox" checked> 只读本机会话的顾问选项</label>
+<div class="adrow"><label>未知顾问用 <select id="advisor-fallback" aria-label="顾问备选形象"><option value="0">橙子导演</option><option value="1">章鱼娘</option><option value="2">鲸鱼娘</option></select></label><button id="advisor-refresh">重新检测</button></div>
+</div>
+<p id="advisor-info"></p><div id="pairs"></div>
+<button id="advisor-stop">返回单人</button>
+</details>
+<footer><span id="signal"></span><button id="mode">跟随最近任务</button></footer>
+<details hidden id="models"><summary>查看模型与角色对应关系</summary><div id="aliases"></div></details>
+</section>
+</main><script src="art.js"></script><script src="motions.js"></script><script src="playback.js"></script><script src="advisor.js"></script><script src="shift.js"></script></body></html>
+
