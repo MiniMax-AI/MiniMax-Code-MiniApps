@@ -58,6 +58,7 @@ class RelocateVisibilityCase(harness.MigrationCase):
         pinned=0,
         display_name=None,
         project_id=None,
+        own=True,
     ):
         db = self._connect()
         try:
@@ -88,9 +89,11 @@ class RelocateVisibilityCase(harness.MigrationCase):
                     ),
                 )
             db.commit()
-            return project_id
         finally:
             db.close()
+        if own:
+            self._prove_project(project_id, workspace, hidden, extra)
+        return project_id
 
     def _add_session(
         self,
@@ -101,6 +104,7 @@ class RelocateVisibilityCase(harness.MigrationCase):
         archived=0,
         extra="{}",
         record_workspace=None,
+        own=True,
     ):
         record = {
             "sessionId": session_id,
@@ -118,6 +122,7 @@ class RelocateVisibilityCase(harness.MigrationCase):
             "sessionOrigin": "local-runtime",
             "origin": "user",
         }
+        relative = "test/" + session_id
         db = self._connect()
         try:
             db.execute(
@@ -126,8 +131,8 @@ class RelocateVisibilityCase(harness.MigrationCase):
                 "runtime,session_type,status,archived,visibility,session_kind,"
                 "purpose,purpose_kind,workspace_dir,project_workspace_dir,"
                 "is_default_workspace,title,created_at_ms,extra_data_json,"
-                "project_id)"
-                " VALUES (?,?,?,3,?,?,?,?,?,?,?,NULL,'',?,?,0,?,?,?,?)",
+                "project_id,history_relative_dir)"
+                " VALUES (?,?,?,3,?,?,?,?,?,?,?,NULL,'',?,?,0,?,?,?,?,?)",
                 (
                     session_id,
                     json.dumps(record, ensure_ascii=False),
@@ -145,11 +150,66 @@ class RelocateVisibilityCase(harness.MigrationCase):
                     10,
                     extra,
                     project_id,
+                    relative,
                 ),
             )
             db.commit()
         finally:
             db.close()
+        if own:
+            self._own_session(session_id, relative, workspace)
+
+    def _prove_project(self, project_id, workspace, hidden, extra):
+        """Record in this plugin's own import journal that an import created
+        this folder, the way an import run does. Without such a record relocate
+        leaves the folder exactly as it is."""
+        directory = self.data / "cursor-migration" / "test-run"
+        directory.mkdir(parents=True, exist_ok=True)
+        path = directory / "undo.json"
+        if path.exists():
+            data = json.loads(path.read_text(encoding="utf-8"))
+        else:
+            data = {
+                "format": "cursor-undo/1",
+                "runId": "test-run",
+                "state": "active",
+                "target": str(Path(self.data).resolve()),
+                "agent": harness.AGENT,
+                "source": str(self.scan),
+                "createdAtMs": 1,
+                "projects": {},
+                "sessions": [],
+            }
+        data["projects"][workspace] = {
+            "existed": False,
+            "before": None,
+            "after": {
+                "project_id": project_id,
+                "hidden": hidden,
+                "extra_data_json": extra,
+            },
+            "sessionIds": [],
+        }
+        path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+    def _own_session(self, session_id, relative, workspace):
+        """Write this plugin's own provenance marker for a session, the way an
+        import run does. Without it the session is not proven to be ours."""
+        directory = self.data / "v2" / "sessions" / relative
+        directory.mkdir(parents=True, exist_ok=True)
+        marker = {
+            "format": 1,
+            "adapterVersion": 2,
+            "sourceType": "cursor",
+            "sourceId": session_id,
+            "targetId": session_id,
+            "workspace": workspace,
+            "importedFrom": None,
+            "undoRun": "test-run",
+        }
+        (directory / "cursor-migration.json").write_text(
+            json.dumps(marker, ensure_ascii=False), encoding="utf-8"
+        )
 
     def _project(self, project_id, columns="project_id,workspace_dir,hidden,extra_data_json,pinned,display_name"):
         db = sqlite3.connect("file:" + str(self.database) + "?mode=ro", uri=True)
@@ -442,9 +502,9 @@ class RegroupVisibilityTest(RelocateVisibilityCase):
             regroup_sessions.cs, "attachment_dir", side_effect=error
         ):
             with m.connect(self.database) as db:
-                preview = regroup_sessions.preview(db)
+                preview = regroup_sessions.preview(db, self.data)
             with m.connect(self.database, writable=True) as db:
-                applied = regroup_sessions.apply(db)
+                applied = regroup_sessions.apply(db, self.data)
         self.assertEqual(preview["scanned"], 1)
         self.assertEqual(preview["movable"], 0)
         self.assertEqual(preview["unresolved"], 1)
@@ -479,7 +539,7 @@ class RestoreTest(RelocateVisibilityCase):
             relocate_sessions.cs, "volume_candidates", side_effect=candidates
         ):
             with m.connect(self.database, writable=True) as db:
-                report = relocate_sessions.apply(db)
+                report = relocate_sessions.apply(db, self.data)
         self.assertEqual(report["applied"]["sessions"], 1)
         self.assertEqual(report["applied"]["projects"], 1)
         self.assertEqual(
@@ -549,7 +609,7 @@ class RestoreTest(RelocateVisibilityCase):
             relocate_sessions.cs, "volume_candidates", side_effect=candidates
         ):
             with m.connect(self.database, writable=True) as db:
-                report = relocate_sessions.apply(db)
+                report = relocate_sessions.apply(db, self.data)
         self.assertEqual(report["applied"]["sessions"], 1)
         self.assertEqual(report["applied"]["projects"], 1)
         self.assertEqual(self._project(project)["workspace_dir"], str(new))
@@ -620,7 +680,7 @@ class RestoreTest(RelocateVisibilityCase):
         self._add_session(SID_ONE, str(real), project_id=removed)
 
         with m.connect(self.database, writable=True) as db:
-            report = relocate_sessions.apply(db)
+            report = relocate_sessions.apply(db, self.data)
         removed_rows = report["journal"]["removedProjects"]
         self.assertEqual(len(removed_rows), 1)
         self.assertEqual(removed_rows[0]["workspace_dir"], str(real))
@@ -699,7 +759,7 @@ class SessionConflictTest(RelocateVisibilityCase):
             relocate_sessions.cs, "volume_candidates", side_effect=candidates
         ):
             with m.connect(self.database, writable=True) as db:
-                report = relocate_sessions.apply(db)
+                report = relocate_sessions.apply(db, self.data)
         self.assertEqual(report["applied"]["sessions"], 0)
         self.assertEqual(report["sessionConflicts"], 1)
         conflict = report["sessionConflictExamples"][0]
@@ -796,7 +856,7 @@ class RestoreLeftBehindTest(RelocateVisibilityCase):
             relocate_sessions.cs, "volume_candidates", side_effect=candidates
         ):
             with m.connect(self.database, writable=True) as db:
-                report = relocate_sessions.apply(db)
+                report = relocate_sessions.apply(db, self.data)
         self.assertEqual(report["applied"]["sessions"], 1)
         self.assertEqual(report["applied"]["projects"], 1)
         self.assertEqual(self._project(project)["workspace_dir"], str(new))

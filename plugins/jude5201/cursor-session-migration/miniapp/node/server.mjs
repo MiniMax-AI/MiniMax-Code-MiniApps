@@ -122,7 +122,9 @@ export async function start(context) {
         ['scan', ...scanArgs(requested || state.scanDir)],
         { timeout: TIMEOUTS.scan },
       );
-      if (code !== 0 || !result) {
+      // Exit code 2 means the scan finished, but a transcript could not be read
+      // or cannot be imported; the result still lists what it found.
+      if ((code !== 0 && code !== 2) || !result) {
         // The directory is only switched once the importer accepted it.
         return json(response, 400, { error: '扫描失败', detail: reason(stderr) });
       }
@@ -174,7 +176,9 @@ export async function start(context) {
       ];
       for (const item of paths) args.push('--path', item);
       const { code, result, stderr } = await python(args, { timeout: TIMEOUTS.plan });
-      if (code !== 0 || !result) {
+      // Exit code 2 means the preview finished, but one of the chosen
+      // transcripts cannot be imported; the report still holds the rest.
+      if ((code !== 0 && code !== 2) || !result) {
         return json(response, 400, { error: '预览失败', detail: reason(stderr) });
       }
       const report = JSON.parse(await readFile(reportPath, 'utf8'));

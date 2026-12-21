@@ -366,6 +366,163 @@ def changes(saved, current):
     return sorted(k for k in saved if saved.get(k) != current.get(k))
 
 
+def _resolved(target):
+    return Path(target).resolve()
+
+
+def journals(target):
+    """Every undo journal of this data directory as a path; links are skipped.
+
+    An undo directory reached through a link proves nothing about what this
+    plugin created, so it is reported as holding no journal at all."""
+    try:
+        root = m.safe_directory(_resolved(target), UNDO_DIR)
+    except m.MigrationError:
+        return []
+    if not root.is_dir():
+        return []
+    found = []
+    for name in sorted(os.listdir(root)):
+        directory = root / name
+        if m.is_link(directory) or not directory.is_dir():
+            continue
+        path = directory / JOURNAL
+        if m.is_link(path) or not path.is_file():
+            continue
+        found.append(path)
+    return found
+
+
+def created_projects(target):
+    """project id -> what this plugin's own import journals recorded about it,
+    for every project folder an import run created.
+
+    A journal counts only when the run recorded that the folder did not exist
+    before it wrote (existed False and no before-image) and its after-image
+    names that project id. Nothing else is taken as proof that this plugin
+    created a folder, so a folder the app or another tool created is never
+    removed, hidden or re-pathed."""
+    target = _resolved(target)
+    found = {}
+    for path in journals(target):
+        try:
+            journal = Journal.load(path, target)
+        except (m.MigrationError, OSError, ValueError):
+            continue
+        projects = journal.data.get("projects")
+        if not isinstance(projects, dict):
+            continue
+        for workspace, project in projects.items():
+            if not isinstance(project, dict):
+                continue
+            after = project.get("after")
+            if (
+                project.get("existed") is not False
+                or project.get("before") is not None
+                or not isinstance(after, dict)
+            ):
+                continue
+            project_id = after.get("project_id")
+            if isinstance(project_id, bool) or not isinstance(project_id, int):
+                continue
+            found[project_id] = {
+                "workspace": workspace,
+                "hidden": after.get("hidden"),
+                "extra": after.get("extra_data_json"),
+            }
+    return found
+
+
+def states(db, target, session_ids):
+    """session_state() of several sessions, keyed by session id; a session
+    without a history directory is left out."""
+    target = _resolved(target)
+    found = {}
+    for session_id in session_ids:
+        row = db.execute(
+            "SELECT history_relative_dir FROM local_runtime_sessions WHERE session_id=?",
+            (session_id,),
+        ).fetchone()
+        if row is None or not row[0]:
+            continue
+        state = session_state(db, target, session_id, row[0])
+        if state is not None:
+            found[session_id] = state
+    return found
+
+
+MAINTAINED_KEYS = {
+    "repair": ("record", "title"),
+    "regroup": ("record",),
+    "relocate": ("record",),
+}
+
+
+def maintain(db, target, before, after, command):
+    """Bring the undo journals up to date after this plugin's own maintenance
+    (repair / regroup / relocate) rewrote session fields.
+
+    before and after hold session_state() of the sessions the maintenance
+    touched, read right before and right after it wrote. An entry's baseline is
+    refreshed only while every difference between the baseline and the state
+    right before the write is one this command itself writes (MAINTAINED_KEYS):
+    a session whose messages, history file, timestamps or status changed keeps
+    the baseline the import recorded, so undo keeps refusing it. Returns how
+    many entries were adopted and which journals could not be read."""
+    target = _resolved(target)
+    adopted = 0
+    unreadable = []
+    if not after:
+        return {"adopted": 0, "unreadable": unreadable}
+    for path in journals(target):
+        try:
+            journal = Journal.load(path, target)
+        except (m.MigrationError, OSError, ValueError):
+            unreadable.append(str(path))
+            continue
+        touched = False
+        for entry in journal.data.get("sessions", []):
+            if not isinstance(entry, dict):
+                continue
+            session_id = entry.get("targetId")
+            if entry.get("status") not in ("committed", "pending"):
+                continue
+            if session_id not in after:
+                continue
+            saved = entry.get("fingerprint")
+            previous = before.get(session_id)
+            current = after.get(session_id)
+            if not isinstance(saved, dict) or previous is None or current is None:
+                continue
+            allowed = MAINTAINED_KEYS.get(command, ())
+            if any(key not in allowed for key in changes(saved, previous)):
+                # The session changed in a way this command does not write (the
+                # user kept chatting, for example): undo must keep refusing it.
+                continue
+            if not changes(saved, current):
+                # This run left the session exactly as the baseline has it.
+                continue
+            entry["fingerprint"] = {key: current.get(key) for key in saved}
+            rows = entry.get("rows")
+            if isinstance(rows, dict):
+                project = db.execute(
+                    "SELECT project_id FROM local_runtime_sessions WHERE session_id=?",
+                    (session_id,),
+                ).fetchone()
+                if project is not None:
+                    rows["projectId"] = project[0]
+            notes = entry.get("maintenance")
+            if not isinstance(notes, list):
+                notes = []
+            notes.append({"command": command, "atMs": int(time.time() * 1000)})
+            entry["maintenance"] = notes
+            adopted += 1
+            touched = True
+        if touched:
+            journal.save()
+    return {"adopted": adopted, "unreadable": unreadable}
+
+
 def later_sessions(db, project, project_id):
     """Sessions now in the project that were not there before this import ran.
 

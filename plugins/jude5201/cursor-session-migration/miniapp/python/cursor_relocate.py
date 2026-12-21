@@ -19,9 +19,17 @@ takes one out: hidden, with the app's own sidebar-removal mark. Its sessions are
 kept, the values it had are in the journal, and a folder whose volume is not
 mounted right now or that the user pinned is left alone and reported.
 
-  preview(db)           read-only: what would change, the folders apply()
+Only what this plugin can prove is its own is ever touched. A session row is
+rewritten only when its own provenance marker proves this plugin imported it
+(deepseek_core.owns_session); a project folder is re-pathed, removed or taken
+out of the sidebar only when this plugin's own import journals prove it created
+that folder (deepseek_undo.created_projects). Everything else is reported in
+notOwned, in skippedFolds with the reason "not-owned" or in keptFolders with
+the reason "not-owned", and left exactly as it is.
+
+  preview(db, target)   read-only: what would change, the folders apply()
                          would delete included
-  apply(db)             one transaction guarded by the values read, then a read-back
+  apply(db, target)     one transaction guarded by the values read, then a read-back
   restore(db, journal)  put the rows back exactly as the journal recorded them
 """
 
@@ -32,6 +40,7 @@ import time
 import cursor_regroup as regroup
 import cursor_source as cs
 import deepseek_core as m
+import deepseek_undo as undo
 
 EXAMPLES = 20
 DEFAULT_ORDER = 2147483647
@@ -183,6 +192,21 @@ def _shaped(row):
     )
 
 
+def _owns_project(row, own):
+    """True when this plugin's own import journal proves it created this folder:
+    the journal recorded that the folder did not exist before the import wrote it,
+    and the after-image it recorded still matches the row. A folder this plugin
+    cannot prove it created is never re-pathed, removed or hidden."""
+    proof = own.get(row["project_id"])
+    if not proof:
+        return False
+    return (
+        proof["workspace"] == row["workspace_dir"]
+        and proof["hidden"] == row["hidden"]
+        and proof["extra"] == row["extra_data_json"]
+    )
+
+
 def _groups(db):
     """Workspace project folders that stand at a directory which exists, by that
     directory: (st_dev, st_ino) -> the folders standing there."""
@@ -258,7 +282,7 @@ def _skipped_fold(members, reason):
     }
 
 
-def _folders(db):
+def _folders(db, own, owners):
     """Project folders that stand at one and the same directory: the folder to
     keep and the ones to fold into it, plus the groups that cannot be folded
     safely and why. Only existing directories are compared, and a folder the
@@ -266,12 +290,16 @@ def _folders(db):
     list. A hidden folder is never the receiver, and a fold that would move
     a visible session into or out of a hidden folder is skipped so its
     ownership is kept; the sidebar-removal mark only tells the two hidden
-    reasons apart."""
+    reasons apart. A group holding a folder or a session this plugin cannot
+    prove is its own is skipped as "not-owned" and left exactly as it is."""
     folds = []
     skipped = []
     rows_by_id = _project_rows(db)
     for key, members in _groups(db).items():
         if len(members) < 2:
+            continue
+        if any(not _owns_project(row, own) for row in members):
+            skipped.append(_skipped_fold(members, "not-owned"))
             continue
         candidates = [row for row in members if regroup.project_visible(row)]
         if not candidates:
@@ -286,6 +314,9 @@ def _folders(db):
         kept = _keep(candidates)
         unsafe = ""
         for session in _fold_sessions(db, key, kept["workspace_dir"]):
+            if session["session_id"] not in owners:
+                unsafe = "not-owned"
+                break
             if not regroup.session_visible(session):
                 continue
             old = rows_by_id.get(session["project_id"])
@@ -309,24 +340,30 @@ def _folders(db):
     return folds, skipped
 
 
-def _empty_folders(db):
+def _empty_folders(db, own=None):
     """Workspace project folders that hold no session and were never shaped by
-    the user: nothing would be lost by removing them."""
-    return db.execute(
+    the user: nothing would be lost by removing them. With own given, only the
+    folders this plugin's own import journals prove it created."""
+    rows = db.execute(
         "SELECT " + ",".join(PROJECT_COLUMNS)
         + " FROM local_runtime_projects WHERE project_kind='workspace' AND " + UNSHAPED
         + " AND NOT EXISTS (SELECT 1 FROM local_runtime_sessions"
         + "   WHERE project_id=local_runtime_projects.project_id)"
         + " ORDER BY project_id"
     ).fetchall()
+    if own is None:
+        return rows
+    return [row for row in rows if _owns_project(row, own)]
 
 
-def _stale_folders(db, after_repair=False, unrepaired=()):
+def _stale_folders(db, own, after_repair=False, unrepaired=()):
     """Workspace folders the task list still shows although their directory is
     not on this machine: the ones to take out of the sidebar, and the ones left
     alone with the reason. Before the repair pass a folder that can still be
     moved to the directory it stands for is none of them, unless another folder
-    already stands there and this one therefore stays where it is."""
+    already stands there and this one therefore stays where it is. A folder this
+    plugin's own journals cannot prove it created is never taken out of the
+    sidebar: it is kept with the reason "not-owned"."""
     cache = {}
     clear = []
     keep = []
@@ -345,8 +382,6 @@ def _stale_folders(db, after_repair=False, unrepaired=()):
             # An empty folder nobody shaped is removed, not hidden.
             continue
         target, ambiguous = _lookup(path, cache)
-        if target and not after_repair and row["project_id"] not in unrepaired:
-            continue
         entry = {
             "projectId": row["project_id"],
             "workspace": path,
@@ -355,6 +390,13 @@ def _stale_folders(db, after_repair=False, unrepaired=()):
             "updatedAtMs": row["updated_at_ms"],
             "ambiguous": ambiguous,
         }
+        if not _owns_project(row, own):
+            # Not proven to be ours: the app's or another tool's folder stays
+            # exactly as it is, whether or not its directory can be resolved.
+            keep.append({**entry, "reason": "not-owned"})
+            continue
+        if target and not after_repair and row["project_id"] not in unrepaired:
+            continue
         data = _extra_object(row["extra_data_json"])
         if _volume_absent(path):
             keep.append({**entry, "reason": "unmounted"})
@@ -367,9 +409,9 @@ def _stale_folders(db, after_repair=False, unrepaired=()):
     return clear, keep
 
 
-def _folders_to_remove(db, entries, projects):
-    """The folders apply() would delete: never shaped by the user, and holding
-    no session once the rows above are moved. Reads only.
+def _folders_to_remove(db, entries, projects, own):
+    """The folders apply() would delete: never shaped by the user, proven created
+    by this plugin, and holding no session once the rows above are moved. Reads only.
 
     A session whose project directory changes ends up in the folder that stands
     at the new directory; a session that stays keeps the folder it is in now."""
@@ -395,17 +437,29 @@ def _folders_to_remove(db, entries, projects):
             continue
         if final_paths.get(row["project_id"], row["workspace_dir"]) in targets:
             continue
+        if not _owns_project(row, own):
+            continue
         remove.append({column: row[column] for column in PROJECT_COLUMNS})
     return remove
 
 
-def scan(db):
-    """Every row whose working directory no longer exists here but exists under
-    exactly one mounted volume, and every row that stands at a directory under
-    a path other than the one its folder uses. Reads only."""
+def scan(db, target):
+    """Every row this plugin owns whose working directory no longer exists here
+    but exists under exactly one mounted volume, and every row that stands at a
+    directory under a path other than the one its folder uses. Reads only.
+
+    A session is this plugin's only when its own provenance marker proves it; a
+    project folder only when this plugin's own import journals prove it created
+    that folder. Rows that are not proven are counted in notOwned and left
+    exactly as they are."""
     cache = {}
     paths = {}
     unresolved = {}
+    # The loops below use `target` for a resolved path; the data directory this
+    # plugin's own records are read from is kept under another name.
+    data_dir = target
+    own = undo.created_projects(data_dir)
+    not_owned = {"sessions": 0, "projects": 0, "folders": 0}
 
     def resolve(path):
         target, _ = _lookup(path, cache)
@@ -428,6 +482,12 @@ def scan(db):
     conflicts = []
     for row in project_rows:
         old = row["workspace_dir"]
+        if not _owns_project(row, own):
+            # Not proven to be ours: the app's or another tool's folder is left
+            # exactly as it is; only counted when this run would have moved it.
+            if resolve(old):
+                not_owned["projects"] += 1
+            continue
         target = resolve(old)
         if not target:
             if cs.is_absolute_path(old) and not os.path.exists(old):
@@ -455,7 +515,15 @@ def scan(db):
         taken.add(target)
         projects.append(change)
 
-    folds, skipped_folds = _folders(db)
+    rows = db.execute(
+        "SELECT session_id,project_id,workspace_dir,project_workspace_dir,"
+        " visibility,archived,session_kind,history_relative_dir,"
+        " CASE WHEN json_valid(record_json)"
+        " THEN json_extract(record_json,'$.workspaceDir') END AS record_workspace"
+        " FROM local_runtime_sessions ORDER BY session_id"
+    ).fetchall()
+    owners = m.session_owners(data_dir, rows)
+    folds, skipped_folds = _folders(db, own, owners)
     canonical = {}
     for fold in folds:
         key = cs.directory_key(fold["workspace"])
@@ -474,13 +542,6 @@ def scan(db):
 
     entries = []
     session_conflicts = []
-    rows = db.execute(
-        "SELECT session_id,project_id,workspace_dir,project_workspace_dir,"
-        " visibility,archived,session_kind,"
-        " CASE WHEN json_valid(record_json)"
-        " THEN json_extract(record_json,'$.workspaceDir') END AS record_workspace"
-        " FROM local_runtime_sessions ORDER BY session_id"
-    ).fetchall()
     for row in rows:
         fields = [
             row["workspace_dir"],
@@ -500,6 +561,13 @@ def scan(db):
                 if key is not None and canonical.get(key, value) != value:
                     target = canonical[key]
             targets.append(target)
+        if row["session_id"] not in owners:
+            # Not proven to be ours: another migration tool's session or a native
+            # one is left exactly as it is; only counted when this run would
+            # have rewritten it.
+            if any(targets):
+                not_owned["sessions"] += 1
+            continue
         for value in stuck:
             note = unresolved.setdefault(
                 value,
@@ -555,8 +623,12 @@ def scan(db):
             }
         )
     clear, keep = _stale_folders(
-        db, unrepaired={change["projectId"] for change in conflicts}
+        db, own, unrepaired={change["projectId"] for change in conflicts}
     )
+    empty = _empty_folders(db)
+    not_owned["folders"] = sum(
+        1 for row in empty if not _owns_project(row, own)
+    ) + sum(1 for item in keep if item["reason"] == "not-owned")
     return {
         "scanned": len(rows),
         "entries": entries,
@@ -565,7 +637,8 @@ def scan(db):
         "sessionConflicts": session_conflicts,
         "folds": folds,
         "skippedFolds": skipped_folds,
-        "removable": _folders_to_remove(db, entries, projects),
+        "notOwned": not_owned,
+        "removable": _folders_to_remove(db, entries, projects, own),
         "clearable": clear,
         "keptFolders": keep,
         "unresolved": sorted(
@@ -588,6 +661,7 @@ def summarize(result):
         "sessionConflicts": len(result.get("sessionConflicts", [])),
         "folds": len(result["folds"]),
         "skippedFolds": len(result.get("skippedFolds", [])),
+        "notOwned": result["notOwned"],
         "removable": len(result["removable"]),
         "removeExamples": [
             {
@@ -710,14 +784,17 @@ def _session_params(
     )
 
 
-def preview(db):
-    return summarize(scan(db))
+def preview(db, target):
+    return summarize(scan(db, target))
 
 
-def apply(db):
+def apply(db, target):
     """Rewrite only what scan() found, and only while the row still holds the
     value that was read: a row the app moved in the meantime is left alone."""
-    result = scan(db)
+    result = scan(db, target)
+    own = undo.created_projects(target)
+    ids = [entry["sessionId"] for entry in result["entries"]]
+    before = undo.states(db, target, ids)
     sessions = 0
     projects = 0
     removed = []
@@ -769,14 +846,14 @@ def apply(db):
         )
         # Only now, with every session in its place, does a folder that holds
         # none and was never shaped by the user go away.
-        for row in _empty_folders(db):
+        for row in _empty_folders(db, own):
             cursor = db.execute(PROJECT_DELETE, (row["project_id"],))
             if cursor.rowcount:
                 removed.append({column: row[column] for column in PROJECT_COLUMNS})
         # What the task list still shows although its directory is gone goes
         # out of the sidebar the way the app itself takes a folder out.
         now = int(time.time() * 1000)
-        clear, kept = _stale_folders(db, after_repair=True)
+        clear, kept = _stale_folders(db, own, after_repair=True)
         hidden = []
         for item in clear:
             marked = _removal(_extra_object(item["extra"]), now)
@@ -811,6 +888,9 @@ def apply(db):
         "projectSessions": project_sessions,
     }
     report["after"] = readback(db)
+    report["undoJournals"] = undo.maintain(
+        db, target, before, undo.states(db, target, ids), "relocate"
+    )
     return report
 
 
