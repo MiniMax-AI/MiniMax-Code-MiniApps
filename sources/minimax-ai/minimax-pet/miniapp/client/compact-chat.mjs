@@ -142,8 +142,10 @@ export function createCompactChat({ document: doc, onSelect, onOpen, onAppend, o
     const matches = project ? sessions.filter((row) => row.projectId === project) : [];
     const session = matches.find((row) => row.sessionId === current.id);
     const id = session?.sessionId;
-    const detail = id ? current.detail : null;
-    const projected = projectSessionView({ id, session: session || current.session, detail, availability, loading, error, steps });
+    // The Host selection can still belong to the project the user just left.
+    const projected = projectSessionView(id
+      ? { id, session, detail: current.detail, availability, loading, error, steps }
+      : { availability });
     if (!ready || composing) pickerOpen = false;
     const label = session?.title || t('chat.choose');
     pickerLabel.textContent = label;

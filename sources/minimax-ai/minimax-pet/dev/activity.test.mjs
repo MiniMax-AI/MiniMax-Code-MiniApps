@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as activity from '../miniapp/client/activity.mjs';
+import { createReminderStore } from '../miniapp/client/activity-reminders.mjs';
 const { createActivitySource, createSessionAgentAdapter, normalizeSession } = activity;
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 const row = (id, status = 'idle', updatedAtMs = 1) => ({ sessionId: id, title: `任务 ${id}`, status, updatedAtMs });
 function deferred() { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; }
-function harness({ list, detail, origin = row('a'), onSessionMissing, onSettled } = {}) {
+function harness({ list, detail, origin = row('a'), onSessionMissing, onSettled, now = () => 100 } = {}) {
   const changes = [], streams = [], cancelled = [], calls = [];
   let serial = 0, lastRows = new Map();
   const agent = {
@@ -24,7 +25,7 @@ function harness({ list, detail, origin = row('a'), onSessionMissing, onSettled 
     observe(input, options) { const end = deferred(); streams.push({ input, options, end }); return end.promise; },
     cancel(id) { cancelled.push(id); streams.find((s) => s.input.requestId === id)?.end.resolve(); },
   };
-  const source = createActivitySource({ agent, onChange: (value) => changes.push(value), onSessionMissing, onSettled, pollIntervalMs: 0, now: () => 100, makeRequestId: () => `observer-${++serial}` });
+  const source = createActivitySource({ agent, onChange: (value) => changes.push(value), onSessionMissing, onSettled, pollIntervalMs: 0, now, makeRequestId: () => `observer-${++serial}` });
   return { source, agent, changes, streams, cancelled, calls, latest: () => changes.at(-1), emit: (event, stream = streams.at(-1)) => stream.options.onEvent(event) };
 }
 
@@ -106,6 +107,34 @@ test('a missed finish recovers from independent snapshots, never from repeated d
   h.emit(finish); h.emit(finish); await settle();
   assert.equal(session().liveCompleted, true);
   assert.deepEqual(settled, ['B']);
+});
+
+test('a long hidden task gets one hour of error reminders from the Host failure, not the start or the refresh', async (t) => {
+  let time = 1_700_000_000_000;
+  const now = () => time;
+  const reminders = createReminderStore({ now });
+  let rows = [row('a', 'idle', time - 1000)];
+  const h = harness({ now, origin: null, list: async () => ({ sessions: rows }) });
+  t.after(() => h.source.dispose());
+  await h.source.start();
+  h.source.setPollingEnabled(false);
+  h.emit({ type: 'turn.started', sessionId: 'a', turnId: 'long' });
+  reminders.update(h.latest().sessions);
+
+  time += 65 * 60_000;
+  const failedAt = time - 200;
+  rows = [row('a', 'error', failedAt), row('b', 'idle', failedAt - 1000)];
+  h.source.setPollingEnabled(true);
+  await h.source.refresh(); // Join the foreground refresh. No turn.finished was delivered.
+  await h.source.refresh();
+  const { items } = reminders.update(h.latest().sessions);
+  assert.deepEqual(items.map((item) => item.displayStatus), ['error']);
+  assert.equal(items[0].expiresAtMs, failedAt + 3_600_000);
+  assert.equal(h.latest().sessions[0].sessionId, 'a', 'the recent failure sorts ahead of older activity');
+
+  time = failedAt + 3_600_000;
+  await h.source.refresh();
+  assert.deepEqual(reminders.update(h.latest().sessions).items, [], 'polling does not extend the reminder');
 });
 
 test('provisional status requires consecutive fresh polls of the same pending start, including off-list', async (t) => {
