@@ -52,6 +52,8 @@ const dom = {
   filterType: document.getElementById('filter-type'),
   filterSort: document.getElementById('filter-sort'),
   statGrid: document.getElementById('stat-grid'),
+  importJson: document.getElementById('btn-import-json'),
+  importFile: document.getElementById('import-file'),
   exportJson: document.getElementById('btn-export-json'),
   exportMd: document.getElementById('btn-export-md'),
   list: document.getElementById('item-list'),
@@ -85,6 +87,8 @@ dom.filterType.addEventListener('change', onFilterTypeChange);
 dom.filterSort.addEventListener('change', onSortChange);
 dom.exportJson.addEventListener('click', () => void exportFile('json'));
 dom.exportMd.addEventListener('click', () => void exportFile('md'));
+dom.importJson.addEventListener('click', () => dom.importFile.click());
+dom.importFile.addEventListener('change', () => void importData());
 document.addEventListener('click', onDelegatedClick);
 document.addEventListener('submit', onDelegatedSubmit);
 document.addEventListener('visibilitychange', () => {
@@ -130,9 +134,43 @@ async function mutate(url, options = {}) {
 /** 用服务端快照刷新页面 */
 function applySnapshot(snapshot) {
   state.snapshot = snapshot;
-  renderFocus();
-  renderStats();
-  renderList();
+  renderKeepingView(() => {
+    renderFocus();
+    renderStats();
+    renderList();
+  });
+}
+
+/**
+ * 重建页面片段时保住滚动位置与键盘焦点。
+ * 实测列表整块重建时，已聚焦的按钮被移出 DOM 会让页面突然跳到上方；
+ * 这里在渲染前后记下并还原滚动位置与同一个操作控件。
+ * @param {() => void} render
+ */
+function renderKeepingView(render) {
+  const scrollTop = window.scrollY;
+  const focused = activeControlKey();
+  render();
+  if (window.scrollY !== scrollTop) window.scrollTo(0, scrollTop);
+  if (focused) {
+    const next = findControl(focused.action, focused.id);
+    if (next) next.focus({ preventScroll: true });
+  }
+}
+
+/** 当前聚焦的操作按钮定位信息（action + 条目 id） */
+function activeControlKey() {
+  const active = document.activeElement;
+  if (!active || !active.dataset || !active.dataset.action || active.dataset.id === undefined) return null;
+  return { action: active.dataset.action, id: active.dataset.id };
+}
+
+/** 在焦点区与列表里找回同一个操作按钮 */
+function findControl(action, id) {
+  for (const node of document.querySelectorAll('#focus-body [data-action], #item-list [data-action]')) {
+    if (node.dataset.action === action && node.dataset.id === id) return node;
+  }
+  return null;
 }
 
 // ============================ 渲染 ============================
@@ -225,6 +263,11 @@ function renderList() {
       dom.list.append(renderItemRow(item));
     }
   }
+}
+
+/** 列表重渲染的统一入口：保住滚动位置与焦点，避免页面跳走 */
+function refreshList() {
+  renderKeepingView(renderList);
 }
 
 /** 普通条目行 */
@@ -362,17 +405,27 @@ function onDelegatedClick(event) {
   else if (action === 'edit') {
     state.editingId = id;
     state.deletingId = null;
-    renderList();
+    refreshList();
+    // 编辑按钮被表单替换，焦点移到标题输入框，方便直接改
+    const titleInput = dom.list.querySelector('.edit-form input[name="title"]');
+    if (titleInput) titleInput.focus({ preventScroll: true });
   } else if (action === 'cancel-edit') {
     state.editingId = null;
-    renderList();
+    refreshList();
+    const editButton = findControl('edit', id);
+    if (editButton) editButton.focus({ preventScroll: true });
   } else if (action === 'delete') {
     state.deletingId = id;
     state.editingId = null;
-    renderList();
+    refreshList();
+    // 删除按钮被确认行替换后焦点会落到 body，移到「取消」上，回车不会误删
+    const cancelButton = findControl('cancel-delete', id);
+    if (cancelButton) cancelButton.focus({ preventScroll: true });
   } else if (action === 'cancel-delete') {
     state.deletingId = null;
-    renderList();
+    refreshList();
+    const deleteButton = findControl('delete', id);
+    if (deleteButton) deleteButton.focus({ preventScroll: true });
   } else if (action === 'confirm-delete') {
     void deleteItem(id);
   }
@@ -405,7 +458,7 @@ async function saveEdit(form) {
     });
     state.editingId = null;
     showToast('已保存。');
-    renderList();
+    refreshList();
   } catch (error) {
     showToast(error.message);
   }
@@ -426,14 +479,14 @@ async function deleteItem(id) {
 function onFilterTypeChange() {
   state.filterType = dom.filterType.value;
   saveViewState();
-  renderList();
+  refreshList();
 }
 
 /** 排序变化 */
 function onSortChange() {
   state.sort = dom.filterSort.value;
   saveViewState();
-  renderList();
+  refreshList();
 }
 
 /**
@@ -455,6 +508,42 @@ async function exportFile(format) {
     // 立即 revoke 会打断下载，延后释放
     setTimeout(() => URL.revokeObjectURL(url), 2000);
     showToast('已导出。');
+  } catch (error) {
+    showToast(error.message);
+  }
+}
+
+/**
+ * 导入 JSON：读回导出的文件，按 id 合并（同 id 更新、新 id 追加），现有其他条目保留。
+ * 服务端整批校验并在事务里提交，失败时不会写入半截数据。
+ */
+async function importData() {
+  const file = dom.importFile.files?.[0];
+  if (!file) return;
+  // 清空选择，之后还能再次选同一个文件
+  dom.importFile.value = '';
+  try {
+    let parsed;
+    try {
+      parsed = JSON.parse(await file.text());
+    } catch {
+      throw new Error('文件不是有效的 JSON。');
+    }
+    if (!parsed || !Array.isArray(parsed.items)) {
+      throw new Error('导入文件格式不对：缺少 items 列表。');
+    }
+    const response = await fetch('/api/import', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ items: parsed.items }),
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.message || '导入失败，请重试。');
+    state.editingId = null;
+    state.deletingId = null;
+    applySnapshot(payload.snapshot);
+    const { added, updated } = payload.result;
+    showToast(added + updated === 0 ? '导入文件里没有条目。' : `已导入：新增 ${added} 条，更新 ${updated} 条。`);
   } catch (error) {
     showToast(error.message);
   }
@@ -502,7 +591,7 @@ function buildStatusFilter() {
       if (!input.checked) return;
       state.filterStatus = option;
       saveViewState();
-      renderList();
+      refreshList();
     });
     label.append(input, el('span', null, option));
     dom.filterStatusSet.append(label);

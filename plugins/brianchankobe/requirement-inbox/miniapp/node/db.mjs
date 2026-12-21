@@ -122,6 +122,12 @@ function prepareStatements(db) {
     updateStatus: db.prepare(`
       UPDATE items SET status = ?, updated_at = ?, started_at = ?, completed_at = ?, killed_at = ? WHERE id = ?
     `),
+    // 导入时按 id 覆盖整条记录（连同原始时间戳一起恢复）
+    importUpdate: db.prepare(`
+      UPDATE items SET title = ?, note = ?, type = ?, priority = ?, status = ?, archive = ?,
+        created_at = ?, updated_at = ?, started_at = ?, completed_at = ?, killed_at = ?
+      WHERE id = ?
+    `),
     remove: db.prepare('DELETE FROM items WHERE id = ?'),
     getMeta: db.prepare('SELECT value FROM meta WHERE key = ?'),
     setMeta: db.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)'),

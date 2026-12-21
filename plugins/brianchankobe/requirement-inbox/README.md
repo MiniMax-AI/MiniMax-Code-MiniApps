@@ -14,6 +14,7 @@ The user interface is in Simplified Chinese, the language the author uses for th
 - **Per-item actions** — start pushing, mark done, kill it, put it back in the parking lot, edit it in place, or delete it (with a confirmation step).
 - **Lightweight stats** — parked, in progress, added this week, killed this week.
 - **Export** — the whole board as JSON or as Markdown, grouped by status.
+- **Backup import** — pick a JSON export with 导入 JSON to merge it back by id: matching ids are updated, new ids are added, and other existing items stay. Exports from the earlier standalone panel format (numeric ids, `archiveTo`, ISO dates) are accepted too. The whole file is validated first; one bad item rejects the import without writing anything.
 
 The board starts with five parked examples so the layout is not empty on first run; delete them and it is yours.
 
@@ -33,7 +34,8 @@ It runs entirely on your machine. There is no account, no server, and no sync.
 
 ## Data & access
 
-- **Files written:** one SQLite database (`requirements.db`) inside the Host-owned `context.dataDir`. The Host creates and owns that directory; the plugin treats its location as opaque and reads nothing else from disk.
+- **Files written:** one SQLite database (`requirements.db`) inside the Host-owned `context.dataDir`. The Host creates and owns that directory; the plugin treats its location as opaque.
+- **Files read:** only the JSON backup you pick yourself through the page's own file picker when you click 导入 JSON. The browser reads that file locally and posts its contents to the app's own service; nothing else is read from disk.
 - **View state:** the status filter, type filter, and sort order live in the page's own `localStorage` under the key `requirement-board-view`.
 - **Network hosts:** none. The page only talks to its own Mini App service on the loopback address the Host assigns.
 - **Spawned processes:** none.
@@ -42,14 +44,15 @@ It runs entirely on your machine. There is no account, no server, and no sync.
 - **Tools and Connectors called:** none.
 - **Microphone, camera, notifications:** not used.
 - **Host navigation read:** not used.
-- **File extensions handled:** none.
+- **File extensions handled:** none (the plugin registers no `fileHandlers`; importing a `.json` backup only uses the page's own file picker).
 - **Current MiniMax Code page:** not read.
 - **Permissions declared:** none. The manifest declares no `permissions` grants, and the code calls no Host capability that would need one.
 
 ## Tested environment
 
 - MiniMax Code 3.1.27 on macOS (Apple Silicon, macOS 27.2.1), Node.js 24.19.0 inside the MiniMax Code runtime.
-- Verified in the desktop app: capture, push / complete / kill / restore, edit in place, delete with confirmation, the status and type filters, all three sort orders, the stats, and both export formats.
+- Verified in the desktop app: capture, push / complete / kill / restore, edit in place, delete with confirmation, the status and type filters, all three sort orders, the stats, both export formats, and JSON import (merge by id, atomic rollback on invalid items, and the older panel export format).
+- Also checked that per-row actions in the list (delete confirmation, edit, and status changes) keep the scroll position instead of jumping back to the top.
 - The layout is mobile-first and was also checked at desktop width; there is no horizontal page scrolling at 530 CSS pixels.
 - Light and dark rendering were both checked.
 

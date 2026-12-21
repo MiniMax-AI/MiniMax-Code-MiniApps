@@ -14,6 +14,8 @@ import { openDatabase } from './db.mjs';
 import { createService, HttpError } from './service.mjs';
 
 const MAX_BODY_BYTES = 64 * 1024;
+// 导入整份备份的 JSON 会比单条写入大，单独放宽到 2 MB
+const MAX_IMPORT_BYTES = 2 * 1024 * 1024;
 
 /** 单条条目的路由：/api/items/:id 与 /api/items/:id/status */
 const ITEM_ROUTE = /^\/api\/items\/([^/]+)$/;
@@ -99,6 +101,16 @@ async function handleRequest(request, response, deps) {
   }
   if (method === 'GET' && pathname === '/api/export.md') {
     sendDownload(response, deps.service.exportMarkdown(), 'text/markdown; charset=utf-8', '需求管理面板');
+    return;
+  }
+
+  // ---------- 导入 ----------
+  // 读回导出的 JSON，按 id 合并：同 id 覆盖更新，新 id 追加；整批在一个事务里提交
+  if (method === 'POST' && pathname === '/api/import') {
+    const body = await readJsonBody(request, MAX_IMPORT_BYTES);
+    if (!Array.isArray(body.items)) throw new HttpError(400, 'invalid_import', '导入内容里缺少 items 列表。');
+    const result = deps.service.withTransaction(() => deps.service.importItems(body.items));
+    sendJson(response, 200, { snapshot: deps.service.getSnapshot(), result });
     return;
   }
 
@@ -188,12 +200,12 @@ function sendDownload(response, text, contentType, baseName) {
 }
 
 /** 读取 JSON 请求体，超过上限直接拒绝，避免被大包拖住 */
-async function readJsonBody(request) {
+async function readJsonBody(request, maxBytes = MAX_BODY_BYTES) {
   const chunks = [];
   let size = 0;
   for await (const chunk of request) {
     size += chunk.length;
-    if (size > MAX_BODY_BYTES) {
+    if (size > maxBytes) {
       throw new HttpError(413, 'payload_too_large', '内容太长了。');
     }
     chunks.push(chunk);
