@@ -1,0 +1,1425 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>会话 Token 花费面板</title>
+    <style>
+      :root {
+        --mcode-bg: #ffffff;
+        --mcode-bg-secondary: #f5f5f5;
+        --mcode-surface: #ffffff;
+        --mcode-surface-muted: #fafafa;
+        --mcode-text: #171717;
+        --mcode-text-muted: #666666;
+        --mcode-text-subtle: #adadad;
+        --mcode-border: #0a0a0a14;
+        --mcode-border-strong: #0a0a0af2;
+        --mcode-accent: #0094fc;
+        --mcode-success: #04b54b;
+        --mcode-warning: #f56811;
+        --mcode-danger: #f73646;
+        --mcode-primary-action-bg: #171717;
+        --mcode-primary-action-text: #ffffff;
+        --mcode-chart-1: #0094fc;
+        --mcode-chart-2: #04b54b;
+        --mcode-chart-3: #f56811;
+        --mcode-chart-4: #8c8c8c;
+        color-scheme: light dark;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --mcode-bg: #171717;
+          --mcode-bg-secondary: #1c1c1c;
+          --mcode-surface: #262626;
+          --mcode-surface-muted: #2f2f2f;
+          --mcode-text: #ededed;
+          --mcode-text-muted: #949494;
+          --mcode-text-subtle: #666666;
+          --mcode-border: #ffffff14;
+          --mcode-border-strong: #fffffff2;
+          --mcode-accent: #4aa8f0;
+          --mcode-success: #009c3d;
+          --mcode-warning: #e25507;
+          --mcode-danger: #e31937;
+          --mcode-primary-action-bg: #ffffff;
+          --mcode-primary-action-text: #171717;
+          --mcode-chart-1: #4aa8f0;
+          --mcode-chart-2: #26b85e;
+          --mcode-chart-3: #e25507;
+          --mcode-chart-4: #949494;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+      }
+      body {
+        background: var(--mcode-bg-secondary);
+        color: var(--mcode-text);
+        font-family: ui-sans-serif, -apple-system, system-ui, "Segoe UI", Helvetica, Arial, sans-serif;
+        font-size: 14px;
+        line-height: 1.55;
+        -webkit-font-smoothing: antialiased;
+      }
+      button,
+      input {
+        font-family: inherit;
+      }
+      button:focus-visible,
+      input:focus-visible {
+        outline: 2px solid var(--mcode-accent);
+        outline-offset: 2px;
+      }
+      .page {
+        max-width: 1280px;
+        margin: 0 auto;
+        padding: 24px;
+      }
+      .page-header {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 16px;
+        flex-wrap: wrap;
+        margin-bottom: 20px;
+      }
+      h1 {
+        font-size: 18px;
+        line-height: 28px;
+        font-weight: 600;
+        margin: 0 0 4px;
+      }
+      h2 {
+        font-size: 16px;
+        line-height: 24px;
+        font-weight: 500;
+        margin: 0;
+      }
+      h3 {
+        font-size: 14px;
+        line-height: 22px;
+        font-weight: 500;
+        margin: 0;
+      }
+      .subtitle {
+        margin: 0;
+        color: var(--mcode-text-muted);
+        font-size: 12px;
+        line-height: 18px;
+      }
+      .header-actions {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        flex-shrink: 0;
+      }
+      .btn {
+        height: 36px;
+        padding: 0 14px;
+        border-radius: 8px;
+        border: 1px solid transparent;
+        font-size: 13px;
+        font-weight: 500;
+        cursor: pointer;
+        transition: background-color 150ms ease-out, opacity 150ms ease-out;
+        white-space: nowrap;
+      }
+      .btn.primary {
+        background: var(--mcode-primary-action-bg);
+        color: var(--mcode-primary-action-text);
+      }
+      .btn.primary:hover {
+        opacity: 0.88;
+      }
+      .btn.secondary {
+        background: transparent;
+        border-color: var(--mcode-border);
+        color: var(--mcode-text);
+      }
+      .btn.secondary:hover {
+        background: var(--mcode-surface-muted);
+      }
+      .btn:disabled {
+        opacity: 0.55;
+        cursor: default;
+      }
+      .alert {
+        margin: 0 0 16px;
+        padding: 10px 12px;
+        border: 1px solid var(--mcode-danger);
+        border-radius: 8px;
+        color: var(--mcode-danger);
+        font-size: 13px;
+        background: var(--mcode-surface);
+      }
+      .kpis {
+        display: grid;
+        grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.25fr) minmax(0, 1fr);
+        gap: 16px;
+        margin-bottom: 24px;
+      }
+      .kpi {
+        background: var(--mcode-surface);
+        border: 1px solid var(--mcode-border);
+        border-radius: 12px;
+        padding: 16px 20px;
+        min-width: 0;
+      }
+      .kpi-label {
+        margin: 0 0 6px;
+        font-size: 12px;
+        line-height: 16px;
+        color: var(--mcode-text-muted);
+      }
+      .kpi-value {
+        margin: 0 0 4px;
+        font-size: 26px;
+        line-height: 32px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+        overflow-wrap: anywhere;
+      }
+      .kpi-value.is-muted {
+        font-size: 18px;
+        color: var(--mcode-text-muted);
+        font-weight: 500;
+      }
+      .kpi-sub {
+        margin: 0;
+        font-size: 12px;
+        line-height: 18px;
+        color: var(--mcode-text-muted);
+      }
+      .workspace {
+        display: grid;
+        grid-template-columns: minmax(320px, 0.92fr) minmax(0, 1.35fr);
+        gap: 16px;
+        align-items: start;
+      }
+      .panel {
+        background: var(--mcode-surface);
+        border: 1px solid var(--mcode-border);
+        border-radius: 12px;
+        padding: 16px 20px 20px;
+        min-width: 0;
+      }
+      .panel-head {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 12px;
+      }
+      .muted {
+        color: var(--mcode-text-muted);
+      }
+      .small {
+        font-size: 12px;
+        line-height: 18px;
+      }
+      .toolbar {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-bottom: 12px;
+      }
+      .search {
+        flex: 1 1 160px;
+        min-width: 0;
+        height: 36px;
+        padding: 0 10px;
+        border: 1px solid var(--mcode-border);
+        border-radius: 8px;
+        background: var(--mcode-surface);
+        color: var(--mcode-text);
+        font-size: 13px;
+      }
+      .search::placeholder {
+        color: var(--mcode-text-subtle);
+      }
+      .search:focus {
+        border-color: var(--mcode-border-strong);
+      }
+      .segmented {
+        display: inline-flex;
+        gap: 2px;
+        padding: 2px;
+        border: 1px solid var(--mcode-border);
+        border-radius: 8px;
+        background: var(--mcode-surface-muted);
+      }
+      .filter-btn {
+        height: 30px;
+        padding: 0 10px;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--mcode-text-muted);
+        font-size: 12.5px;
+        cursor: pointer;
+        transition: background-color 150ms ease-out, color 150ms ease-out;
+      }
+      .filter-btn[aria-pressed="true"] {
+        background: var(--mcode-surface);
+        color: var(--mcode-text);
+        font-weight: 500;
+      }
+      .table-wrap {
+        overflow-x: auto;
+        border: 1px solid var(--mcode-border);
+        border-radius: 8px;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13px;
+      }
+      th {
+        text-align: left;
+        font-weight: 500;
+        font-size: 12px;
+        color: var(--mcode-text-muted);
+        background: var(--mcode-surface-muted);
+        padding: 8px 10px;
+        white-space: nowrap;
+        border-bottom: 1px solid var(--mcode-border);
+      }
+      td {
+        padding: 9px 10px;
+        border-bottom: 1px solid var(--mcode-border);
+        vertical-align: top;
+      }
+      tbody tr:last-child td {
+        border-bottom: 0;
+      }
+      .num {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      .cell-muted {
+        color: var(--mcode-text-subtle);
+      }
+      .session-table td:first-child {
+        width: 100%;
+      }
+      .session-btn {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        align-items: flex-start;
+        width: 100%;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        color: inherit;
+        text-align: left;
+        cursor: pointer;
+        font: inherit;
+      }
+      .session-title {
+        font-size: 13.5px;
+        font-weight: 500;
+        line-height: 20px;
+        overflow-wrap: anywhere;
+      }
+      .session-meta {
+        font-size: 12px;
+        line-height: 16px;
+        color: var(--mcode-text-muted);
+      }
+      .session-btn:hover .session-title {
+        color: var(--mcode-accent);
+      }
+      .session-row.selected {
+        background: var(--mcode-surface-muted);
+      }
+      .session-row.selected .session-btn {
+        box-shadow: inset 2px 0 0 var(--mcode-accent);
+        padding-left: 8px;
+        margin-left: -8px;
+      }
+      .loading-cell {
+        text-align: center;
+        color: var(--mcode-text-muted);
+        padding: 28px 12px;
+        font-size: 13px;
+      }
+      .empty {
+        margin: 0;
+        padding: 24px 12px;
+        text-align: center;
+        color: var(--mcode-text-muted);
+        font-size: 13px;
+      }
+      .empty-state {
+        padding: 48px 16px;
+        text-align: center;
+        color: var(--mcode-text-muted);
+        font-size: 13px;
+      }
+      .detail-head {
+        display: flex;
+        justify-content: space-between;
+        gap: 16px;
+        flex-wrap: wrap;
+        margin-bottom: 16px;
+      }
+      .detail-head-main {
+        min-width: 0;
+        flex: 1 1 220px;
+      }
+      .detail-head-main h2 {
+        overflow-wrap: anywhere;
+        margin-bottom: 4px;
+      }
+      .detail-head-main p {
+        margin: 0;
+        overflow-wrap: anywhere;
+      }
+      .detail-cost {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 2px;
+        flex-shrink: 0;
+      }
+      .detail-cost strong {
+        font-size: 24px;
+        line-height: 30px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+      }
+      .detail-cost strong.is-muted {
+        font-size: 16px;
+        line-height: 30px;
+        color: var(--mcode-text-muted);
+        font-weight: 500;
+      }
+      .detail-cost .label {
+        color: var(--mcode-text-muted);
+      }
+      .stat-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
+        gap: 8px;
+        margin: 0 0 12px;
+      }
+      .stat {
+        background: var(--mcode-surface-muted);
+        border-radius: 8px;
+        padding: 8px 10px;
+        min-width: 0;
+      }
+      .stat dt {
+        margin: 0 0 2px;
+        font-size: 12px;
+        line-height: 16px;
+        color: var(--mcode-text-muted);
+      }
+      .stat dd {
+        margin: 0;
+        font-size: 15px;
+        line-height: 22px;
+        font-weight: 500;
+        font-variant-numeric: tabular-nums;
+        overflow-wrap: anywhere;
+      }
+      .bar {
+        display: flex;
+        height: 8px;
+        border-radius: 999px;
+        overflow: hidden;
+        background: var(--mcode-surface-muted);
+        margin-top: 4px;
+      }
+      .seg {
+        display: block;
+        min-width: 2px;
+      }
+      .legend {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 16px;
+        list-style: none;
+        padding: 0;
+        margin: 8px 0 0;
+        font-size: 12px;
+        line-height: 16px;
+        color: var(--mcode-text-muted);
+      }
+      .legend li {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .swatch {
+        display: inline-block;
+        width: 8px;
+        height: 8px;
+        border-radius: 2px;
+        flex-shrink: 0;
+      }
+      .detail-section-head {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 12px;
+        margin: 20px 0 10px;
+      }
+      .turn-toggle {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 2px 0;
+        border: 0;
+        border-radius: 4px;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .turn-toggle:hover {
+        color: var(--mcode-accent);
+      }
+      .chevron {
+        display: inline-block;
+        width: 0;
+        height: 0;
+        border-top: 4px solid transparent;
+        border-bottom: 4px solid transparent;
+        border-left: 5px solid currentColor;
+        transition: transform 150ms ease-out;
+      }
+      .chevron.open {
+        transform: rotate(90deg);
+      }
+      .calls-row > td {
+        padding: 8px 12px 12px;
+        background: var(--mcode-surface-muted);
+      }
+      .calls-wrap {
+        background: var(--mcode-surface);
+      }
+      .calls-table {
+        font-size: 12px;
+      }
+      .calls-table th,
+      .calls-table td {
+        padding: 6px 8px;
+      }
+      .calls-note {
+        margin: 4px 0;
+        font-size: 12px;
+        color: var(--mcode-text-muted);
+      }
+      .error-text {
+        color: var(--mcode-danger);
+      }
+      .mono {
+        font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 11.5px;
+        white-space: nowrap;
+      }
+      dialog {
+        width: min(460px, calc(100vw - 32px));
+        padding: 0;
+        border: 1px solid var(--mcode-border);
+        border-radius: 12px;
+        background: var(--mcode-surface);
+        color: var(--mcode-text);
+        box-shadow: 0 0 20px rgb(10 10 10 / 8%);
+      }
+      dialog::backdrop {
+        background: rgb(0 0 0 / 35%);
+      }
+      dialog form {
+        padding: 20px;
+      }
+      .dialog-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 8px;
+      }
+      .dialog-desc {
+        margin: 0 0 4px;
+        font-size: 12px;
+        line-height: 18px;
+        color: var(--mcode-text-muted);
+      }
+      .form-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12px;
+        margin: 14px 0 10px;
+      }
+      .field {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        font-size: 12.5px;
+        color: var(--mcode-text-muted);
+        min-width: 0;
+      }
+      .input-wrap {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .field input {
+        width: 100%;
+        min-width: 0;
+        height: 36px;
+        padding: 0 10px;
+        border: 1px solid var(--mcode-border);
+        border-radius: 8px;
+        background: var(--mcode-surface);
+        color: var(--mcode-text);
+        font-size: 13px;
+      }
+      .field input:focus {
+        border-color: var(--mcode-border-strong);
+      }
+      .unit {
+        font-size: 11.5px;
+        color: var(--mcode-text-muted);
+        white-space: nowrap;
+      }
+      .form-error {
+        margin: 8px 0 0;
+        font-size: 12px;
+        color: var(--mcode-danger);
+      }
+      .dialog-actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: 8px;
+        margin-top: 16px;
+      }
+      .toast {
+        position: fixed;
+        left: 50%;
+        bottom: 24px;
+        transform: translateX(-50%);
+        max-width: calc(100vw - 32px);
+        padding: 8px 14px;
+        border-radius: 8px;
+        background: var(--mcode-primary-action-bg);
+        color: var(--mcode-primary-action-text);
+        font-size: 13px;
+        box-shadow: 0 0 20px rgb(10 10 10 / 8%);
+        z-index: 10;
+      }
+      .visually-hidden {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        margin: -1px;
+        padding: 0;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
+        border: 0;
+      }
+      @media (max-width: 900px) {
+        .kpis {
+          grid-template-columns: 1fr;
+        }
+        .workspace {
+          grid-template-columns: 1fr;
+        }
+      }
+      @media (max-width: 640px) {
+        .page {
+          padding: 16px;
+        }
+        .panel {
+          padding: 14px 14px 16px;
+        }
+        .form-grid {
+          grid-template-columns: 1fr;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        * {
+          transition: none !important;
+          animation: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <header class="page-header">
+        <div>
+          <h1>会话 Token 花费面板</h1>
+          <p class="subtitle">查看每个会话的 Token 用量，并按你填写的单价估算费用 · 数据来自本机运行时只读记录</p>
+        </div>
+        <div class="header-actions">
+          <button id="refreshBtn" class="btn secondary" type="button">刷新</button>
+          <button id="settingsBtn" class="btn primary" type="button">单价设置</button>
+        </div>
+      </header>
+
+      <div id="alertBanner" class="alert" role="alert" hidden></div>
+
+      <section class="kpis" aria-label="全部会话汇总">
+        <article class="kpi">
+          <p class="kpi-label">会话</p>
+          <p class="kpi-value" id="kpiSessions">—</p>
+          <p class="kpi-sub" id="kpiSessionsSub">正在读取…</p>
+        </article>
+        <article class="kpi">
+          <p class="kpi-label">总 Token</p>
+          <p class="kpi-value" id="kpiTokens">—</p>
+          <p class="kpi-sub" id="kpiTokensSub">—</p>
+        </article>
+        <article class="kpi">
+          <p class="kpi-label">预估总费用</p>
+          <p class="kpi-value" id="kpiCost">—</p>
+          <p class="kpi-sub" id="kpiCostSub">—</p>
+        </article>
+      </section>
+
+      <main class="workspace">
+        <section class="panel list-panel" aria-labelledby="sessionListTitle">
+          <div class="panel-head">
+            <h2 id="sessionListTitle">会话列表</h2>
+            <span id="listCount" class="muted small"></span>
+          </div>
+          <div class="toolbar">
+            <input id="searchInput" class="search" type="search" placeholder="搜索标题、ID 或代理" aria-label="搜索会话" />
+            <div class="segmented" role="group" aria-label="会话类型筛选">
+              <button type="button" class="filter-btn selected" data-filter="all" aria-pressed="true">全部</button>
+              <button type="button" class="filter-btn" data-filter="conversation" aria-pressed="false">对话</button>
+              <button type="button" class="filter-btn" data-filter="task" aria-pressed="false">子任务</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="session-table">
+              <caption class="visually-hidden">会话列表，包含 Token 总量与预估费用</caption>
+              <thead>
+                <tr>
+                  <th scope="col">会话</th>
+                  <th scope="col" class="num">Token</th>
+                  <th scope="col" class="num">预估费用</th>
+                </tr>
+              </thead>
+              <tbody id="sessionBody"></tbody>
+            </table>
+          </div>
+          <p id="listEmpty" class="empty" hidden>没有匹配的会话</p>
+        </section>
+
+        <section class="panel detail-panel" aria-labelledby="detailTitle">
+          <div id="detailEmpty" class="empty-state">从左侧选择一个会话查看分轮明细</div>
+          <div id="detailLoading" class="empty-state" role="status" hidden>正在加载会话明细…</div>
+          <div id="detailError" class="empty-state" role="alert" hidden></div>
+          <div id="detailContent" hidden>
+            <div class="detail-head">
+              <div class="detail-head-main">
+                <h2 id="detailTitle"></h2>
+                <p id="detailMeta" class="muted small"></p>
+              </div>
+              <div class="detail-cost">
+                <span class="label small">该会话预估费用</span>
+                <strong id="detailCost">—</strong>
+                <span id="detailRecordedCost" class="muted small"></span>
+              </div>
+            </div>
+            <dl class="stat-grid" id="detailStats"></dl>
+            <div class="bar" id="detailBar" aria-hidden="true"></div>
+            <ul class="legend" id="detailLegend" aria-label="Token 构成占比"></ul>
+            <div class="detail-section-head">
+              <h3>分轮明细</h3>
+              <span id="turnCount" class="muted small"></span>
+            </div>
+            <div class="table-wrap">
+              <table class="turn-table">
+                <caption class="visually-hidden">按对话轮次汇总的 Token 用量与预估费用</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">轮次</th>
+                    <th scope="col">时间</th>
+                    <th scope="col" class="num">调用</th>
+                    <th scope="col" class="num">输入</th>
+                    <th scope="col" class="num">缓存命中</th>
+                    <th scope="col" class="num">输出</th>
+                    <th scope="col" class="num">预估费用</th>
+                  </tr>
+                </thead>
+                <tbody id="turnBody"></tbody>
+              </table>
+            </div>
+            <p id="turnEmpty" class="empty" hidden>该会话还没有 Token 用量记录</p>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <dialog id="settingsDialog" aria-labelledby="settingsTitle">
+      <form id="settingsForm" novalidate>
+        <div class="dialog-head">
+          <h2 id="settingsTitle">单价设置</h2>
+          <button type="button" class="btn secondary" id="settingsClose">关闭</button>
+        </div>
+        <p class="dialog-desc">
+          填写你所用模型的单价（每百万 Token）。本机用量记录里的平台费用字段目前为 0，所以这里的金额是估算值，不是账单。
+        </p>
+        <div class="form-grid">
+          <label class="field">
+            <span>输入（未命中缓存）</span>
+            <span class="input-wrap">
+              <input id="priceInput" type="number" min="0" step="any" inputmode="decimal" placeholder="0" />
+              <span class="unit">¥ / 百万</span>
+            </span>
+          </label>
+          <label class="field">
+            <span>缓存命中读取</span>
+            <span class="input-wrap">
+              <input id="priceCacheRead" type="number" min="0" step="any" inputmode="decimal" placeholder="0" />
+              <span class="unit">¥ / 百万</span>
+            </span>
+          </label>
+          <label class="field">
+            <span>缓存写入</span>
+            <span class="input-wrap">
+              <input id="priceCacheWrite" type="number" min="0" step="any" inputmode="decimal" placeholder="0" />
+              <span class="unit">¥ / 百万</span>
+            </span>
+          </label>
+          <label class="field">
+            <span>输出</span>
+            <span class="input-wrap">
+              <input id="priceOutput" type="number" min="0" step="any" inputmode="decimal" placeholder="0" />
+              <span class="unit">¥ / 百万</span>
+            </span>
+          </label>
+          <label class="field">
+            <span>货币符号</span>
+            <input id="currencyInput" type="text" maxlength="4" placeholder="¥" autocomplete="off" />
+          </label>
+        </div>
+        <p class="muted small" style="margin: 4px 0 0">留空的单价按 0 计算。费用 = 各 Token 数 × 对应单价 ÷ 1,000,000。</p>
+        <p id="settingsError" class="form-error" role="alert" hidden></p>
+        <div class="dialog-actions">
+          <button type="button" class="btn secondary" id="settingsCancel">取消</button>
+          <button type="submit" class="btn primary" id="settingsSave">保存</button>
+        </div>
+      </form>
+    </dialog>
+
+    <div id="toast" class="toast" role="status" hidden></div>
+
+    <script>
+      (() => {
+        'use strict';
+        const PRICE_KEYS = ['inputPerM', 'cacheReadPerM', 'cacheWritePerM', 'outputPerM'];
+        const state = {
+          overview: null,
+          settings: { currency: '¥', inputPerM: null, cacheReadPerM: null, cacheWritePerM: null, outputPerM: null },
+          filter: 'all',
+          query: '',
+          selectedSessionId: null,
+          detail: null,
+          expandedTurns: new Set(),
+          callsCache: new Map(),
+          detailSeq: 0,
+          loadingOverview: false,
+        };
+        const $ = (id) => document.getElementById(id);
+        const nf = new Intl.NumberFormat('zh-CN');
+
+        function h(tag, props = {}, ...children) {
+          const node = document.createElement(tag);
+          for (const [key, value] of Object.entries(props)) {
+            if (value === null || value === undefined || value === false) continue;
+            if (key === 'class') node.className = value;
+            else if (key === 'text') node.textContent = String(value);
+            else if (key === 'dataset') Object.assign(node.dataset, value);
+            else if (key === 'onclick') node.addEventListener('click', value);
+            else node.setAttribute(key, value === true ? '' : String(value));
+          }
+          const append = (child) => {
+            if (child === null || child === undefined || child === false) return;
+            if (Array.isArray(child)) {
+              child.forEach(append);
+              return;
+            }
+            node.append(child instanceof Node ? child : document.createTextNode(String(child)));
+          };
+          children.forEach(append);
+          return node;
+        }
+
+        function fmtInt(n) {
+          return nf.format(Math.round(Number(n) || 0));
+        }
+        function hasPricing(settings = state.settings) {
+          return PRICE_KEYS.some((key) => typeof settings[key] === 'number' && Number.isFinite(settings[key]));
+        }
+        function computeCost(usage, settings = state.settings) {
+          if (!hasPricing(settings)) return null;
+          const total =
+            (Number(usage.inputTokens) || 0) * (settings.inputPerM || 0) +
+            (Number(usage.cacheReadTokens) || 0) * (settings.cacheReadPerM || 0) +
+            (Number(usage.cacheWriteTokens) || 0) * (settings.cacheWritePerM || 0) +
+            (Number(usage.outputTokens) || 0) * (settings.outputPerM || 0);
+          return total / 1000000;
+        }
+        function fmtCost(value) {
+          if (value === null || value === undefined) return '—';
+          const symbol = state.settings.currency || '¥';
+          const abs = Math.abs(value);
+          const digits = value === 0 ? 2 : abs < 0.01 ? 6 : abs < 1 ? 4 : 2;
+          const text = Number(value).toLocaleString('zh-CN', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+          return symbol + text;
+        }
+        function fmtUsd(value) {
+          const n = Number(value) || 0;
+          return '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+        }
+        function pad2(n) {
+          return String(n).padStart(2, '0');
+        }
+        function fmtTime(ms) {
+          if (!ms) return '—';
+          const d = new Date(Number(ms));
+          if (Number.isNaN(d.getTime())) return '—';
+          const base = d.getMonth() + 1 + '-' + pad2(d.getDate()) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+          return d.getFullYear() === new Date().getFullYear() ? base : d.getFullYear() + '-' + base;
+        }
+        function fmtDateTime(ms) {
+          if (!ms) return '—';
+          const d = new Date(Number(ms));
+          if (Number.isNaN(d.getTime())) return '—';
+          return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds());
+        }
+        function fmtClock(ms) {
+          const d = new Date(Number(ms));
+          if (Number.isNaN(d.getTime())) return '—';
+          return pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds());
+        }
+
+        function showAlert(message) {
+          const el = $('alertBanner');
+          el.textContent = message;
+          el.hidden = false;
+        }
+        function clearAlert() {
+          const el = $('alertBanner');
+          el.textContent = '';
+          el.hidden = true;
+        }
+        let toastTimer = null;
+        function showToast(message) {
+          const el = $('toast');
+          el.textContent = message;
+          el.hidden = false;
+          clearTimeout(toastTimer);
+          toastTimer = setTimeout(() => {
+            el.hidden = true;
+          }, 2600);
+        }
+
+        async function api(path, options = {}) {
+          const init = { method: options.method || 'GET', headers: {} };
+          if (options.body !== undefined) {
+            init.headers['content-type'] = 'application/json';
+            init.body = JSON.stringify(options.body);
+          }
+          const res = await fetch(path, init);
+          let data = null;
+          try {
+            data = await res.json();
+          } catch {
+            data = null;
+          }
+          if (!res.ok) {
+            const error = new Error((data && data.message) || '请求失败（' + res.status + '）');
+            error.status = res.status;
+            throw error;
+          }
+          return data;
+        }
+
+        function visibleSessions() {
+          const list = (state.overview && state.overview.sessions) || [];
+          const q = state.query.trim().toLowerCase();
+          return list.filter((s) => {
+            if (state.filter === 'conversation' && s.sessionKind !== 'conversation') return false;
+            if (state.filter === 'task' && s.sessionKind !== 'task') return false;
+            if (!q) return true;
+            return (
+              String(s.title || '').toLowerCase().includes(q) ||
+              String(s.sessionId || '').toLowerCase().includes(q) ||
+              String(s.agent || '').toLowerCase().includes(q)
+            );
+          });
+        }
+
+        function renderKpis() {
+          const overview = state.overview;
+          if (!overview) return;
+          const t = overview.totals;
+          $('kpiSessions').textContent = fmtInt(t.sessions);
+          $('kpiSessionsSub').textContent =
+            fmtInt(t.sessionsWithUsage) + ' 个有用量 · ' + fmtInt(t.turns) + ' 轮 · ' + fmtInt(t.calls) + ' 次模型调用';
+          $('kpiTokens').textContent = fmtInt(t.totalTokens);
+          let tokensSub =
+            '输入 ' + fmtInt(t.inputTokens) + ' · 缓存命中 ' + fmtInt(t.cacheReadTokens) + ' · 输出 ' + fmtInt(t.outputTokens);
+          if (t.cacheWriteTokens > 0) tokensSub += ' · 缓存写入 ' + fmtInt(t.cacheWriteTokens);
+          $('kpiTokensSub').textContent = tokensSub;
+
+          const cost = computeCost(t);
+          const costEl = $('kpiCost');
+          if (cost === null) {
+            costEl.textContent = '未设置单价';
+            costEl.classList.add('is-muted');
+            $('kpiCostSub').textContent = '平台记录费用 ' + fmtUsd(t.recordedCostUsd) + ' · 点击「单价设置」后估算';
+          } else {
+            costEl.textContent = fmtCost(cost);
+            costEl.classList.remove('is-muted');
+            $('kpiCostSub').textContent = '按自填单价估算 · 平台记录费用 ' + fmtUsd(t.recordedCostUsd);
+          }
+        }
+
+        function setListMessage(text) {
+          const tbody = $('sessionBody');
+          tbody.replaceChildren(h('tr', {}, h('td', { colspan: '3', class: 'loading-cell', text })));
+          $('listEmpty').hidden = true;
+        }
+
+        function renderSessionList() {
+          const tbody = $('sessionBody');
+          tbody.replaceChildren();
+          const all = (state.overview && state.overview.sessions) || [];
+          const list = visibleSessions();
+          $('listCount').textContent = fmtInt(list.length) + ' / ' + fmtInt(all.length) + ' 个会话';
+          if (!list.length) {
+            $('listEmpty').hidden = false;
+            $('sessionBody').replaceChildren();
+            return;
+          }
+          $('listEmpty').hidden = true;
+          for (const s of list) {
+            const selected = s.sessionId === state.selectedSessionId;
+            const cost = computeCost(s);
+            const title = s.title || '（未命名会话）';
+            const metaParts = [s.agent || '未知代理', fmtTime(s.updatedAtMs)];
+            if (s.sessionKind === 'task' || s.parentSessionId) metaParts.push('子任务');
+            if (s.archived) metaParts.push('已归档');
+            const btn = h(
+              'button',
+              {
+                type: 'button',
+                class: 'session-btn',
+                'aria-pressed': selected ? 'true' : 'false',
+                dataset: { id: s.sessionId },
+                onclick: () => {
+                  void selectSession(s.sessionId);
+                },
+              },
+              h('span', { class: 'session-title', text: title, title }),
+              h('span', { class: 'session-meta', text: metaParts.join(' · ') })
+            );
+            const costCell = cost === null ? '—' : fmtCost(cost);
+            tbody.append(
+              h(
+                'tr',
+                { class: 'session-row' + (selected ? ' selected' : '') },
+                h('td', {}, btn),
+                h('td', { class: 'num' + (s.calls ? '' : ' cell-muted') }, fmtInt(s.totalTokens)),
+                h('td', { class: 'num' + (cost === null ? ' cell-muted' : '') }, costCell)
+              )
+            );
+          }
+        }
+
+        function showDetailEmpty(message) {
+          $('detailContent').hidden = true;
+          $('detailLoading').hidden = true;
+          $('detailError').hidden = true;
+          $('detailEmpty').hidden = false;
+          $('detailEmpty').textContent = message || '从左侧选择一个会话查看分轮明细';
+        }
+        function showDetailLoading() {
+          $('detailContent').hidden = true;
+          $('detailEmpty').hidden = true;
+          $('detailError').hidden = true;
+          $('detailLoading').hidden = false;
+        }
+        function showDetailError(message) {
+          $('detailContent').hidden = true;
+          $('detailEmpty').hidden = true;
+          $('detailLoading').hidden = true;
+          $('detailError').hidden = false;
+          $('detailError').textContent = message || '加载会话明细失败';
+        }
+
+        async function selectSession(sessionId) {
+          if (!sessionId) return;
+          state.selectedSessionId = sessionId;
+          state.expandedTurns = new Set();
+          state.callsCache = new Map();
+          renderSessionList();
+          await loadDetail(sessionId);
+        }
+
+        async function loadDetail(sessionId) {
+          const seq = ++state.detailSeq;
+          showDetailLoading();
+          try {
+            const data = await api('/api/sessions/' + encodeURIComponent(sessionId));
+            if (seq !== state.detailSeq) return;
+            state.detail = data;
+            renderDetail();
+          } catch (error) {
+            if (seq !== state.detailSeq) return;
+            state.detail = null;
+            showDetailError(error.message || '加载会话明细失败');
+          }
+        }
+
+        function renderDetail() {
+          const detail = state.detail;
+          if (!detail) return;
+          const s = detail.session;
+          $('detailEmpty').hidden = true;
+          $('detailLoading').hidden = true;
+          $('detailError').hidden = true;
+          $('detailContent').hidden = false;
+
+          $('detailTitle').textContent = s.title || '（未命名会话）';
+          const meta = [s.agent || '未知代理', '会话 ' + s.sessionId];
+          if (s.sessionKind === 'task') meta.push('子任务');
+          if (s.archived) meta.push('已归档');
+          if (s.models && s.models.length) meta.push('模型 ' + s.models.join('、'));
+          $('detailMeta').textContent = meta.join(' · ');
+
+          const cost = computeCost(s);
+          const costEl = $('detailCost');
+          if (cost === null) {
+            costEl.textContent = '未设置单价';
+            costEl.classList.add('is-muted');
+          } else {
+            costEl.textContent = fmtCost(cost);
+            costEl.classList.remove('is-muted');
+          }
+          $('detailRecordedCost').textContent = '平台记录费用 ' + fmtUsd(s.recordedCostUsd);
+
+          renderDetailStats(s);
+          renderTokenBar(s);
+          renderTurns(detail);
+        }
+
+        function renderDetailStats(s) {
+          const dl = $('detailStats');
+          dl.replaceChildren();
+          const items = [
+            ['总 Token', s.totalTokens],
+            ['输入', s.inputTokens],
+            ['缓存命中', s.cacheReadTokens],
+          ];
+          if (s.cacheWriteTokens > 0) items.push(['缓存写入', s.cacheWriteTokens]);
+          items.push(['输出', s.outputTokens]);
+          if (s.reasoningTokens > 0) items.push(['推理', s.reasoningTokens]);
+          items.push(['模型调用', s.calls]);
+          items.push(['对话轮次', s.turns]);
+          for (const [label, value] of items) {
+            dl.append(h('div', { class: 'stat' }, h('dt', { text: label }), h('dd', { text: fmtInt(value) })));
+          }
+        }
+
+        function renderTokenBar(s) {
+          const bar = $('detailBar');
+          const legend = $('detailLegend');
+          bar.replaceChildren();
+          legend.replaceChildren();
+          const parts = [
+            ['输入', s.inputTokens, 'var(--mcode-chart-1)'],
+            ['缓存命中', s.cacheReadTokens, 'var(--mcode-chart-2)'],
+            ['缓存写入', s.cacheWriteTokens, 'var(--mcode-chart-3)'],
+            ['输出', s.outputTokens, 'var(--mcode-chart-4)'],
+          ].filter((item) => item[1] > 0);
+          const total = parts.reduce((sum, item) => sum + item[1], 0);
+          if (!total) return;
+          for (const [label, value, color] of parts) {
+            bar.append(h('span', { class: 'seg', style: 'flex:' + value + ' 1 0;background:' + color }));
+            legend.append(
+              h(
+                'li',
+                {},
+                h('span', { class: 'swatch', style: 'background:' + color, 'aria-hidden': 'true' }),
+                label + ' ' + ((value / total) * 100).toFixed(1) + '%'
+              )
+            );
+          }
+        }
+
+        function renderTurns(detail) {
+          const tbody = $('turnBody');
+          tbody.replaceChildren();
+          const turns = (detail && detail.turns) || [];
+          $('turnCount').textContent = turns.length ? turns.length + ' 轮' : '';
+          $('turnEmpty').hidden = turns.length > 0;
+          turns.forEach((turn, index) => {
+            const turnId = String(turn.turnId || '');
+            const expanded = state.expandedTurns.has(turnId);
+            const turnCost = computeCost(turn);
+            const toggle = h(
+              'button',
+              {
+                type: 'button',
+                class: 'turn-toggle',
+                'aria-expanded': expanded ? 'true' : 'false',
+                'aria-label': '第 ' + (index + 1) + ' 轮，' + (expanded ? '收起' : '展开') + '调用明细',
+                dataset: { turnId },
+                onclick: () => {
+                  void toggleTurn(turnId);
+                },
+              },
+              h('span', { class: 'chevron' + (expanded ? ' open' : ''), 'aria-hidden': 'true' }),
+              '第 ' + (index + 1) + ' 轮'
+            );
+            tbody.append(
+              h(
+                'tr',
+                { class: 'turn-row' },
+                h('td', {}, toggle),
+                h('td', { title: '开始 ' + fmtDateTime(turn.firstTs) + ' · 结束 ' + fmtDateTime(turn.lastTs) }, fmtTime(turn.firstTs)),
+                h('td', { class: 'num' }, fmtInt(turn.calls)),
+                h('td', { class: 'num' }, fmtInt(turn.inputTokens)),
+                h('td', { class: 'num' }, fmtInt(turn.cacheReadTokens)),
+                h('td', { class: 'num' }, fmtInt(turn.outputTokens)),
+                h('td', { class: 'num' + (turnCost === null ? ' cell-muted' : '') }, turnCost === null ? '—' : fmtCost(turnCost))
+              )
+            );
+            if (expanded) tbody.append(buildCallsRow(turnId));
+          });
+        }
+
+        function buildCallsRow(turnId) {
+          const sid = state.detail && state.detail.session ? state.detail.session.sessionId : '';
+          const entry = state.callsCache.get(sid + ':' + turnId);
+          let content;
+          if (!entry || entry.status === 'loading') {
+            content = h('p', { class: 'calls-note', role: 'status', text: '正在加载调用明细…' });
+          } else if (entry.status === 'error') {
+            content = h('p', { class: 'calls-note error-text', role: 'alert', text: entry.message });
+          } else if (!entry.calls.length) {
+            content = h('p', { class: 'calls-note', text: '该轮没有调用记录' });
+          } else {
+            const head = h(
+              'tr',
+              {},
+              ['#', '时间', '模型', '输入', '缓存命中', '输出', '预估费用'].map((label, i) =>
+                h('th', { scope: 'col', class: i >= 3 ? 'num' : '', text: label })
+              )
+            );
+            const rows = entry.calls.map((c, i) => {
+              const cc = computeCost(c);
+              return h(
+                'tr',
+                {},
+                h('td', {}, String(i + 1)),
+                h('td', { title: fmtDateTime(c.ts) }, fmtClock(c.ts)),
+                h('td', { class: 'mono', text: c.model || '—' }),
+                h('td', { class: 'num' }, fmtInt(c.inputTokens)),
+                h('td', { class: 'num' }, fmtInt(c.cacheReadTokens)),
+                h('td', { class: 'num' }, fmtInt(c.outputTokens)),
+                h('td', { class: 'num' + (cc === null ? ' cell-muted' : '') }, cc === null ? '—' : fmtCost(cc))
+              );
+            });
+            const table = h(
+              'table',
+              { class: 'calls-table' },
+              h('caption', { class: 'visually-hidden', text: '该轮每次模型调用的 Token 用量与预估费用' }),
+              h('thead', {}, head),
+              h('tbody', {}, rows)
+            );
+            content = h('div', { class: 'table-wrap calls-wrap' }, table);
+          }
+          return h('tr', { class: 'calls-row' }, h('td', { colspan: '7' }, content));
+        }
+
+        async function toggleTurn(turnId) {
+          if (!turnId) return;
+          if (state.expandedTurns.has(turnId)) state.expandedTurns.delete(turnId);
+          else state.expandedTurns.add(turnId);
+          renderTurns(state.detail);
+          if (state.expandedTurns.has(turnId)) await ensureCalls(turnId);
+        }
+
+        async function ensureCalls(turnId) {
+          const sid = state.detail && state.detail.session ? state.detail.session.sessionId : '';
+          if (!sid) return;
+          const key = sid + ':' + turnId;
+          if (state.callsCache.has(key)) return;
+          state.callsCache.set(key, { status: 'loading' });
+          renderTurns(state.detail);
+          try {
+            const data = await api(
+              '/api/sessions/' + encodeURIComponent(sid) + '/turns/' + encodeURIComponent(turnId) + '/calls'
+            );
+            state.callsCache.set(key, { status: 'ready', calls: data.calls || [] });
+          } catch (error) {
+            state.callsCache.set(key, { status: 'error', message: error.message || '加载调用明细失败' });
+          }
+          if (state.detail && state.detail.session && state.detail.session.sessionId === sid) renderTurns(state.detail);
+        }
+
+        function renderAll() {
+          renderKpis();
+          renderSessionList();
+          if (state.detail) renderDetail();
+        }
+
+        async function loadOverview() {
+          if (state.loadingOverview) return;
+          state.loadingOverview = true;
+          const refreshBtn = $('refreshBtn');
+          refreshBtn.disabled = true;
+          refreshBtn.textContent = '刷新中…';
+          clearAlert();
+          if (!state.overview) {
+            setListMessage('正在读取本机用量记录…');
+            showDetailLoading();
+            $('detailLoading').textContent = '正在读取本机用量记录…';
+          }
+          try {
+            const data = await api('/api/overview');
+            state.overview = data;
+            if (data.settings) state.settings = data.settings;
+            $('detailLoading').textContent = '正在加载会话明细…';
+            renderKpis();
+            renderSessionList();
+            const sessions = visibleSessions();
+            if (state.selectedSessionId && sessions.some((s) => s.sessionId === state.selectedSessionId)) {
+              await loadDetail(state.selectedSessionId);
+            } else if (sessions.length) {
+              await selectSession(sessions[0].sessionId);
+            } else {
+              state.selectedSessionId = null;
+              state.detail = null;
+              showDetailEmpty('没有可显示的会话');
+            }
+          } catch (error) {
+            showAlert('无法加载用量数据：' + (error.message || '未知错误'));
+            if (!state.overview) {
+              setListMessage('加载失败');
+              showDetailError('暂时无法读取本机用量记录');
+            }
+          } finally {
+            state.loadingOverview = false;
+            refreshBtn.disabled = false;
+            refreshBtn.textContent = '刷新';
+          }
+        }
+
+        const dialog = $('settingsDialog');
+        const priceInputs = {
+          inputPerM: $('priceInput'),
+          cacheReadPerM: $('priceCacheRead'),
+          cacheWritePerM: $('priceCacheWrite'),
+          outputPerM: $('priceOutput'),
+        };
+
+        function syncCurrencyUnits() {
+          const symbol = $('currencyInput').value.trim() || '¥';
+          document.querySelectorAll('.unit').forEach((el) => {
+            el.textContent = symbol + ' / 百万';
+          });
+        }
+        function openSettings() {
+          for (const key of PRICE_KEYS) {
+            priceInputs[key].value = typeof state.settings[key] === 'number' ? String(state.settings[key]) : '';
+          }
+          $('currencyInput').value = state.settings.currency || '¥';
+          $('settingsError').hidden = true;
+          $('settingsError').textContent = '';
+          syncCurrencyUnits();
+          dialog.showModal();
+          priceInputs.inputPerM.focus();
+        }
+
+        $('settingsBtn').addEventListener('click', openSettings);
+        $('settingsClose').addEventListener('click', () => dialog.close());
+        $('settingsCancel').addEventListener('click', () => dialog.close());
+        $('currencyInput').addEventListener('input', syncCurrencyUnits);
+        dialog.addEventListener('click', (event) => {
+          if (event.target === dialog) dialog.close();
+        });
+
+        $('settingsForm').addEventListener('submit', async (event) => {
+          event.preventDefault();
+          const errorEl = $('settingsError');
+          const payload = { currency: $('currencyInput').value.trim() || '¥' };
+          for (const key of PRICE_KEYS) {
+            const raw = priceInputs[key].value.trim();
+            if (raw === '') {
+              payload[key] = null;
+              continue;
+            }
+            const value = Number(raw);
+            if (!Number.isFinite(value) || value < 0 || value > 1000000) {
+              errorEl.textContent = '单价需要是 0 到 1,000,000 之间的数字。';
+              errorEl.hidden = false;
+              priceInputs[key].focus();
+              return;
+            }
+            payload[key] = value;
+          }
+          const saveBtn = $('settingsSave');
+          saveBtn.disabled = true;
+          saveBtn.textContent = '保存中…';
+          try {
+            const data = await api('/api/settings', { method: 'PUT', body: payload });
+            state.settings = data.settings;
+            dialog.close();
+            renderAll();
+            showToast('单价已保存，预估费用已更新');
+          } catch (error) {
+            errorEl.textContent = error.message || '保存失败，请稍后重试。';
+            errorEl.hidden = false;
+          } finally {
+            saveBtn.disabled = false;
+            saveBtn.textContent = '保存';
+          }
+        });
+
+        $('refreshBtn').addEventListener('click', () => {
+          void loadOverview();
+        });
+        $('searchInput').addEventListener('input', (event) => {
+          state.query = event.target.value;
+          renderSessionList();
+        });
+        document.querySelectorAll('.filter-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            state.filter = btn.dataset.filter || 'all';
+            document.querySelectorAll('.filter-btn').forEach((other) => {
+              const active = other === btn;
+              other.classList.toggle('selected', active);
+              other.setAttribute('aria-pressed', active ? 'true' : 'false');
+            });
+            renderSessionList();
+          });
+        });
+
+        void loadOverview();
+      })();
+    </script>
+  </body>
+</html>
