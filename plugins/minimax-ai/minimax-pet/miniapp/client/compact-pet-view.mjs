@@ -195,7 +195,8 @@ export function createCompactPetView({
     const needsAnswer = projected.phase === 'needs_answer';
     const status = taskStatus(session) || taskStatus(detail);
     setText(detailTitle, textOf(session?.title) || textOf(detail?.title) || t('desk.reply'));
-    setText(detailStatus, available ? statusLabel(status) : t('desk.unavailableShort'));
+    setText(detailStatus, !available ? t('desk.unavailableShort')
+      : session?.provisional && status === 'idle' ? t('status.unconfirmed') : statusLabel(status));
     detailStatus.dataset.status = !available ? 'unavailable' : status;
     let text;
     let isInertStatus = true;

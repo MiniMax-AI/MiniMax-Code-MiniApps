@@ -62,6 +62,9 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
   let desiredId = null;
   let rows = new Map();
   const records = new Map();
+  // Only the last completed snapshot contributes evidence. A detail read, including
+  // one requested by the same snapshot, must never count as a second poll.
+  let terminalPolls = new Map();
   // Cross-reconnect causal memory: Host timestamps and turn clocks outlive observer reconnects
   // so a pre-reconnect turn completion can still tell a newer Host record from a stale one.
   const knownHostUpdatedAtMs = new Map();
@@ -120,8 +123,20 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
     }
     return rec;
   }
+  function provisionalStatus(rec) {
+    const poll = terminalPolls.get(rec.sessionId);
+    return poll?.repeated && poll.eventSeq === rec.eventSeq &&
+      rec.observed?.guard === 'pending' && rec.observed.outcome === 'running' ? poll : null;
+  }
+  function displayRow(row) {
+    const poll = provisionalStatus(recordOf(row.sessionId));
+    // This is a display override only: the reducer still owns the running turn.
+    // Neither idle nor a later running snapshot can retire it based on this hint.
+    return poll ? { ...row, status: poll.status, hostUpdatedAtMs: poll.ts, provisional: true, liveCompleted: false } : row;
+  }
   function withIdentity(row) {
     const rec = recordOf(row.sessionId);
+    row = displayRow(row);
     return {
       ...row,
       observedTurnId: rec.turnId,
@@ -168,6 +183,7 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
     });
   }
   function clear(availability, error = null) {
+    terminalPolls.clear();
     rows.clear(); records.clear(); retiredTurnsBySession.clear(); currentListBatch = 0; pendingRevalidate = false; snapshotIds.clear(); verifiedOutside.clear(); detailSequence++; resetCard();
     emit({ availability, originSession: null, selectedSessionId: null, detail: null, detailLoading: false, detailRejected: false, detailError: null, detailErrorSessionId: null, error });
   }
@@ -251,6 +267,11 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
     const row = rows.get(id) ?? verifiedOutside.get(id)?.row ?? null;
     if (!detail || !row || detail.sessionId !== id) return false;
     const rec = recordOf(id);
+    if (detail.provisional) {
+      const poll = provisionalStatus(rec);
+      return Boolean(poll && detail.detailEventSeq === rec.eventSeq &&
+        detail.hostStatus === poll.status && detail.hostUpdatedAtMs >= poll.ts);
+    }
     return detail.detailEventSeq === rec.eventSeq
       && detail.activityRevision === rec.revision
       && detail.observedTurnId === rec.turnId
@@ -374,7 +395,21 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
       if (check.stale) { void readDetail(epoch); return; }
       saveRecord(id, check.record);
       if (check.decision !== 'apply_alive') {
+        const poll = provisionalStatus(check.record);
+        if (check.decision === 'hold_observed' && poll && detail.updatedAtMs >= poll.ts && detail.status !== poll.status) {
+          terminalPolls.delete(id);
+        }
         const retained = isCurrentDetail(id, state.detail) ? state.detail : null;
+        if (check.decision === 'hold_observed' && poll && detail.status === poll.status &&
+            detail.updatedAtMs >= Math.max(poll.ts, retained?.hostUpdatedAtMs ?? 0)) {
+          // get() describes a session, not a turn. Only show its latest reply for
+          // idle; an error or abort can still carry a previous successful reply.
+          const latest = { ...attachDetailMeta(id, detail), observedTurnId: null, provisional: true,
+            lastAssistantText: detail.status === 'idle' ? detail.lastAssistantText : '' };
+          noteHostUpdatedAtMs(id, detail.updatedAtMs);
+          emit({ detail: latest, detailLoading: false, detailRejected: false, detailError: null, detailErrorSessionId: null });
+          return;
+        }
         emit({ detail: retained, detailLoading: false, detailRejected: true, detailError: null, detailErrorSessionId: null });
         return;
       }
@@ -408,7 +443,13 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
     if (!current(epoch) || !event || !idOf(event.sessionId)) return;
     const id = event.sessionId;
     const previous = rows.get(id);
-    const out = acceptLifecycleEvent(recordOf(id), event, {
+    const prior = recordOf(id);
+    // Even an unconfirmed reply predates the *next* observed start. Do not
+    // advance the current turn's confirmation floor while awaiting its finish.
+    const lastSeen = knownHostUpdatedAtMs.get(id);
+    const before = event.type === 'turn.started' && lastSeen > (prior.hostTs ?? 0)
+      ? { ...prior, hostTs: lastSeen } : prior;
+    const out = acceptLifecycleEvent(before, event, {
       batch: currentListBatch,
       previousHostUpdatedAtMs: previous?.hostUpdatedAtMs ?? 0,
       knownHostUpdatedAtMs: knownHostUpdatedAtMs.get(id) ?? null,
@@ -553,6 +594,24 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
         && cardState.ownerGen === dispatchedCardOwner && cardTicket === dispatchedCardTicket;
       const next = new Map();
       const nextVerifiedOutside = new Map();
+      const nextPolls = new Map();
+      // A short turn can finish between polls with its finish event lost. Two
+      // independent post-start snapshots may agree even at an unchanged timestamp.
+      // Keep that observation out of openTurn, retirement and completion handling.
+      function applyPoll(row, request) {
+        const out = applyAliveRow(row, request);
+        const { record } = out;
+        if (out.decision === 'hold_observed' && record.observed?.outcome === 'running' &&
+            record.observed.guard === 'pending' && record.eventSeq <= before &&
+            row.updatedAtMs > (record.openTurn?.beforeHostTs ?? 0)) {
+          const previous = terminalPolls.get(row.sessionId);
+          const repeated = previous?.eventSeq === record.eventSeq &&
+            previous.status === row.status && previous.ts <= row.updatedAtMs;
+          if (repeated) noteHostUpdatedAtMs(row.sessionId, row.updatedAtMs);
+          nextPolls.set(row.sessionId, { eventSeq: record.eventSeq, status: row.status, ts: row.updatedAtMs, repeated });
+        }
+        return out;
+      }
       const isTombstonedSince = (id, startSeq) => {
         const deletedAt = records.get(id)?.deletedAtCausalSeq ?? 0;
         return deletedAt > 0 && startSeq < deletedAt;
@@ -573,14 +632,14 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
           next.set(row.sessionId, carryPrevious());
           continue;
         }
-        const applied = applyAliveRow(row, { callSeq: listCallSeq, batch: listCallSeq, startEventSeq: eventSequence(row.sessionId), startCausalSeq: before });
+        const applied = applyPoll(row, { callSeq: listCallSeq, batch: listCallSeq, startEventSeq: eventSequence(row.sessionId), startCausalSeq: before });
         if (applied.decision === 'apply_alive') next.set(row.sessionId, applied.mergedRow);
         else if (previous) next.set(row.sessionId, carryPrevious());
       }
       for (const [id, checked] of outside) {
         if (isTombstonedSince(id, Math.min(before, checked.startCausalSeq))) continue;
         if (checked.row) {
-          const applied = applyAliveRow(checked.row, {
+          const applied = applyPoll(checked.row, {
             callSeq: checked.callSeq,
             batch: checked.batch,
             startEventSeq: checked.startEventSeq,
@@ -663,6 +722,7 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
       // Events that arrived after the list was requested may introduce entirely new roots.
       for (const [id, row] of rows) if (eventSequence(id) > before && !incomingIds.has(id) && !outside.has(id)) next.set(id, row);
       rows = next;
+      terminalPolls = nextPolls;
       snapshotIds = incomingIds;
       verifiedOutside = nextVerifiedOutside;
       for (const [id, rec] of records) {
@@ -682,7 +742,7 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
       }
       const selected = desiredId ?? (origin && rows.has(origin.sessionId) ? origin.sessionId : null);
       const matchingDetail = Boolean(selected && state.selectedSessionId === selected && isCurrentDetail(selected, state.detail));
-      const nextOrigin = origin && rows.has(origin.sessionId) ? rows.get(origin.sessionId) : null;
+      const nextOrigin = origin && rows.has(origin.sessionId) ? displayRow(rows.get(origin.sessionId)) : null;
       const nextDetailRejected = selected
         ? (promotedSessionId === selected
             ? Boolean(promotedRejected || (state.selectedSessionId === selected && state.detailRejected))
@@ -854,6 +914,7 @@ export function createActivitySource({ agent, onChange, onSettled, onSessionMiss
       clearInterval(timer);
       cancelObserver();
       rows.clear();
+      terminalPolls.clear();
       records.clear();
       snapshotIds.clear();
       verifiedOutside.clear();
