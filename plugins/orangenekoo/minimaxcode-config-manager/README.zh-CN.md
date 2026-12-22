@@ -16,7 +16,7 @@ MiniMax Code 的 Mini App，用于在本机选择、加密备份、预览并恢�
 
 本仓库的 `miniapps/minimaxcode-config-manager/` 目录就是完整的 MiniMax Plugin 包。
 
-1. 在 MiniMax Code 中安装：打开插件市场 →「创建」→「轻应用」→「从 Git 仓库导入」，填入本仓库插件目录链接（`https://github.com/OrangeNekoo/MiniMax-Code-MiniApps/tree/add-minimaxcode-config-manager/plugins/orangenekoo/minimaxcode-config-manager`），预览后导入；也可以把整个目录复制到 `<dataDir>/plugins/minimaxcode-config-manager/`。
+1. 在 MiniMax Code 中安装：打开插件市场 →「创建」→「轻应用」→「从 Git 仓库导入」，填入本仓库插件目录链接（`https://github.com/OrangeNekoo/MiniMax-Code-MiniApps/tree/main/plugins/orangenekoo/minimaxcode-config-manager`），预览后导入；也可以把整个目录复制到 `<dataDir>/plugins/minimaxcode-config-manager/`。
 2. 确认插件已启用，然后在插件中打开「MiniMax Code 配置管理器」Mini App 页面。
 3. 页面默认进入「导出配置」页签，可通过顶部页签在导出与导入之间切换。
 4. 右上角语言选择默认「跟随应用」：简体中文界面显示简体中文，英文界面显示 English，并兼容未来的繁体中文语言代码；也可手动切换为简体中文、繁體中文或 English。

@@ -16,7 +16,7 @@ A Mini App for MiniMax Code that selects, encrypts, backs up, previews, and rest
 
 The directory `miniapps/minimaxcode-config-manager/` in this repository is a complete MiniMax Plugin package.
 
-1. Install it in MiniMax Code: open the plugin marketplace → Create → Mini App → Import from Git repository, enter this plugin directory link (`https://github.com/OrangeNekoo/MiniMax-Code-MiniApps/tree/add-minimaxcode-config-manager/plugins/orangenekoo/minimaxcode-config-manager`), preview, and import. Alternatively copy the whole directory to `<dataDir>/plugins/minimaxcode-config-manager/`.
+1. Install it in MiniMax Code: open the plugin marketplace → Create → Mini App → Import from Git repository, enter this plugin directory link (`https://github.com/OrangeNekoo/MiniMax-Code-MiniApps/tree/main/plugins/orangenekoo/minimaxcode-config-manager`), preview, and import. Alternatively copy the whole directory to `<dataDir>/plugins/minimaxcode-config-manager/`.
 2. Make sure the plugin is enabled, then open the **MiniMax Code 配置管理器** Mini App page from the plugin.
 3. The page starts on the "导出配置" (Export) tab. Use the tabs at the top to switch between export and import.
 4. The language selector at the top right defaults to **Follow app**: a Simplified Chinese app shows Simplified Chinese, an English app shows English, and future Traditional Chinese language codes are recognized. You can also switch manually between 简体中文, 繁體中文, and English.
