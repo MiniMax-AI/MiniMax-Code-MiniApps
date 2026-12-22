@@ -1,0 +1,908 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>A股行情看板</title>
+    <style>
+      :root,
+      [data-theme='light'] {
+        --mcode-bg: #ffffff;
+        --mcode-bg-secondary: #f5f5f5;
+        --mcode-surface: #ffffff;
+        --mcode-surface-muted: #fafafa;
+        --mcode-text: #171717;
+        --mcode-text-muted: #666666;
+        --mcode-text-subtle: #adadad;
+        --mcode-border: #0a0a0a14;
+        --mcode-border-strong: #0a0a0af2;
+        --mcode-accent: #0094fc;
+        --mcode-success: #04b54b;
+        --mcode-warning: #f56811;
+        --mcode-danger: #f73646;
+        --mcode-primary-action-bg: #171717;
+        --mcode-primary-action-text: #ffffff;
+        --mcode-quote-up: var(--mcode-danger);
+        --mcode-quote-down: var(--mcode-success);
+        --mcode-quote-flat: var(--mcode-text-muted);
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --mcode-bg: #171717;
+          --mcode-bg-secondary: #1c1c1c;
+          --mcode-surface: #262626;
+          --mcode-surface-muted: #262626;
+          --mcode-text: #ededed;
+          --mcode-text-muted: #949494;
+          --mcode-text-subtle: #666666;
+          --mcode-border: #ffffff14;
+          --mcode-border-strong: #fffffff2;
+          --mcode-accent: #0077d9;
+          --mcode-success: #009c3d;
+          --mcode-warning: #e25507;
+          --mcode-danger: #e31937;
+          --mcode-primary-action-bg: #ffffff;
+          --mcode-primary-action-text: #171717;
+        }
+      }
+
+      [hidden] {
+        display: none !important;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--mcode-bg);
+        color: var(--mcode-text);
+        font-family: ui-sans-serif, -apple-system, system-ui, 'Segoe UI', Helvetica, Arial, sans-serif;
+        font-size: 14px;
+        line-height: 1.55;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      .page {
+        max-width: 1080px;
+        margin: 0 auto;
+        padding: 24px 24px 48px;
+      }
+
+      .page-head {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 16px;
+        align-items: flex-start;
+        justify-content: space-between;
+        margin-bottom: 16px;
+      }
+
+      h1 {
+        margin: 0;
+        font-size: 18px;
+        line-height: 28px;
+        font-weight: 600;
+      }
+
+      .subtitle {
+        margin: 4px 0 0;
+        color: var(--mcode-text-muted);
+        font-size: 13px;
+      }
+
+      .head-actions {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+
+      button {
+        font-family: inherit;
+        font-size: 13px;
+        border-radius: 8px;
+        border: 1px solid var(--mcode-border);
+        background: var(--mcode-surface);
+        color: var(--mcode-text);
+        padding: 8px 14px;
+        cursor: pointer;
+        transition: border-color 0.15s ease, background 0.15s ease;
+      }
+
+      button:hover {
+        border-color: var(--mcode-border-strong);
+      }
+
+      button:focus-visible,
+      input:focus-visible {
+        outline: 2px solid var(--mcode-accent);
+        outline-offset: 2px;
+      }
+
+      .btn-primary {
+        background: var(--mcode-primary-action-bg);
+        color: var(--mcode-primary-action-text);
+        border-color: transparent;
+      }
+
+      .btn-primary:disabled {
+        opacity: 0.6;
+        cursor: progress;
+      }
+
+      .status-bar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+        padding: 10px 14px;
+        margin-bottom: 24px;
+        border: 1px solid var(--mcode-border);
+        border-radius: 12px;
+        background: var(--mcode-surface-muted);
+        color: var(--mcode-text-muted);
+        font-size: 12px;
+      }
+
+      .dot {
+        display: inline-block;
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--mcode-success);
+        margin-right: 6px;
+        vertical-align: 1px;
+      }
+
+      .dot[data-state='loading'] {
+        background: var(--mcode-warning);
+      }
+
+      .dot[data-state='error'] {
+        background: var(--mcode-danger);
+      }
+
+      .status-source {
+        margin-left: auto;
+        color: var(--mcode-text-subtle);
+      }
+
+      .alert {
+        border: 1px solid var(--mcode-danger);
+        border-radius: 12px;
+        background: var(--mcode-surface);
+        padding: 14px 16px;
+        margin-bottom: 24px;
+      }
+
+      .alert strong {
+        display: block;
+        margin-bottom: 4px;
+        color: var(--mcode-danger);
+      }
+
+      .alert p {
+        margin: 0 0 10px;
+        color: var(--mcode-text-muted);
+        font-size: 13px;
+      }
+
+      section {
+        margin-bottom: 32px;
+      }
+
+      h2 {
+        margin: 0 0 12px;
+        font-size: 16px;
+        line-height: 24px;
+        font-weight: 500;
+      }
+
+      .index-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+        gap: 12px;
+      }
+
+      .card {
+        border: 1px solid var(--mcode-border);
+        border-radius: 12px;
+        background: var(--mcode-surface);
+        padding: 16px 18px;
+      }
+
+      .card-label {
+        color: var(--mcode-text-muted);
+        font-size: 12px;
+        margin-bottom: 6px;
+      }
+
+      .card-value {
+        font-size: 22px;
+        line-height: 30px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .card-sub {
+        margin-top: 2px;
+        font-size: 13px;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .focus {
+        border: 1px solid var(--mcode-border-strong);
+        border-radius: 12px;
+        background: var(--mcode-surface);
+        padding: 20px 22px;
+      }
+
+      .focus-head {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px 24px;
+        align-items: baseline;
+        justify-content: space-between;
+        margin-bottom: 16px;
+      }
+
+      .focus-name {
+        font-size: 16px;
+        font-weight: 600;
+      }
+
+      .focus-code {
+        color: var(--mcode-text-subtle);
+        font-size: 13px;
+        margin-left: 8px;
+        font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+      }
+
+      .focus-price {
+        font-size: 30px;
+        line-height: 38px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .metrics {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+        gap: 12px 20px;
+        padding-top: 16px;
+        border-top: 1px solid var(--mcode-border);
+      }
+
+      .metric-label {
+        color: var(--mcode-text-muted);
+        font-size: 12px;
+      }
+
+      .metric-value {
+        font-size: 15px;
+        font-weight: 500;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 12px;
+      }
+
+      .toolbar h2 {
+        margin: 0;
+      }
+
+      input[type='search'] {
+        font-family: inherit;
+        font-size: 13px;
+        padding: 8px 12px;
+        min-width: 200px;
+        border-radius: 8px;
+        border: 1px solid var(--mcode-border);
+        background: var(--mcode-surface);
+        color: var(--mcode-text);
+      }
+
+      .table-wrap {
+        border: 1px solid var(--mcode-border);
+        border-radius: 12px;
+        overflow-x: auto;
+        background: var(--mcode-surface);
+      }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-variant-numeric: tabular-nums;
+      }
+
+      caption {
+        text-align: left;
+        padding: 12px 12px 0;
+        color: var(--mcode-text-subtle);
+        font-size: 12px;
+      }
+
+      th,
+      td {
+        padding: 10px 10px;
+        text-align: right;
+        white-space: nowrap;
+        font-size: 13px;
+        border-bottom: 1px solid var(--mcode-border);
+      }
+
+      th:first-child,
+      td:first-child {
+        text-align: left;
+      }
+
+      thead th {
+        background: var(--mcode-surface-muted);
+        color: var(--mcode-text-muted);
+        font-weight: 500;
+        font-size: 12px;
+        padding: 0;
+      }
+
+      thead th.plain {
+        padding: 10px 10px;
+      }
+
+      .sort-btn {
+        width: 100%;
+        border: 0;
+        background: transparent;
+        color: inherit;
+        font-size: 12px;
+        font-weight: 500;
+        padding: 10px 10px;
+        text-align: right;
+        border-radius: 0;
+      }
+
+      .sort-btn:hover {
+        background: var(--mcode-surface-muted);
+        border-color: transparent;
+      }
+
+      th:first-child .sort-btn {
+        text-align: left;
+      }
+
+      tbody tr:last-child td {
+        border-bottom: 0;
+      }
+
+      tbody tr:hover {
+        background: var(--mcode-surface-muted);
+      }
+
+      .name-cell {
+        display: flex;
+        flex-direction: column;
+      }
+
+      .name-cell .code {
+        color: var(--mcode-text-subtle);
+        font-size: 11px;
+        font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+      }
+
+      .tag {
+        display: inline-block;
+        margin-left: 6px;
+        padding: 1px 6px;
+        border-radius: 999px;
+        border: 1px solid var(--mcode-border);
+        color: var(--mcode-text-muted);
+        font-size: 11px;
+      }
+
+      .up {
+        color: var(--mcode-quote-up);
+      }
+
+      .down {
+        color: var(--mcode-quote-down);
+      }
+
+      .flat {
+        color: var(--mcode-quote-flat);
+      }
+
+      .empty {
+        padding: 28px 16px;
+        text-align: center;
+        color: var(--mcode-text-muted);
+      }
+
+      .foot {
+        padding-top: 16px;
+        border-top: 1px solid var(--mcode-border);
+        color: var(--mcode-text-subtle);
+        font-size: 12px;
+      }
+
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
+        border: 0;
+      }
+
+      @media (max-width: 640px) {
+        .page {
+          padding: 16px 16px 32px;
+        }
+
+        .focus-price {
+          font-size: 26px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="page">
+      <header class="page-head">
+        <div>
+          <h1>A股行情看板</h1>
+          <p class="subtitle">宁德时代（300750）为核心的持仓与锂电产业链自选清单</p>
+        </div>
+        <div class="head-actions">
+          <button id="refresh" class="btn-primary" type="button">刷新行情</button>
+        </div>
+      </header>
+
+      <div class="status-bar" role="status" aria-live="polite">
+        <span><span class="dot" id="status-dot" data-state="loading"></span><span id="status-text">正在加载行情…</span></span>
+        <span id="status-time"></span>
+        <span class="status-source" id="status-source"></span>
+      </div>
+
+      <div class="alert" id="error-box" role="alert" hidden>
+        <strong>行情获取失败</strong>
+        <p id="error-text"></p>
+        <button id="retry" type="button">重试</button>
+      </div>
+
+      <section aria-labelledby="index-title">
+        <h2 id="index-title">大盘指数</h2>
+        <div class="index-grid" id="index-grid"></div>
+      </section>
+
+      <section aria-labelledby="focus-title">
+        <h2 id="focus-title">焦点标的</h2>
+        <div class="focus" id="focus-card"></div>
+      </section>
+
+      <section aria-labelledby="list-title">
+        <div class="toolbar">
+          <h2 id="list-title">自选清单</h2>
+          <input id="filter" type="search" placeholder="按名称或代码筛选" aria-label="筛选自选清单" />
+        </div>
+        <div class="table-wrap">
+          <table id="quote-table">
+            <caption>自选清单实时行情，数值随行情接口实时刷新</caption>
+            <thead>
+              <tr>
+                <th scope="col" class="plain">名称 / 代码</th>
+                <th scope="col" aria-sort="none"><button class="sort-btn" type="button" data-sort-key="price">现价</button></th>
+                <th scope="col" class="plain">涨跌</th>
+                <th scope="col" aria-sort="descending"><button class="sort-btn" type="button" data-sort-key="changePct">涨跌幅</button></th>
+                <th scope="col" class="plain">换手率</th>
+                <th scope="col" aria-sort="none"><button class="sort-btn" type="button" data-sort-key="peTtm">PE(TTM)</button></th>
+                <th scope="col" aria-sort="none"><button class="sort-btn" type="button" data-sort-key="pb">PB</button></th>
+                <th scope="col" aria-sort="none"><button class="sort-btn" type="button" data-sort-key="marketCap">总市值</button></th>
+              </tr>
+            </thead>
+            <tbody id="quote-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <footer class="foot">
+        数据来源：东方财富 push2 实时行情接口，备援腾讯财经与新浪财经行情接口。估值指标口径：PE(TTM) 为滚动市盈率，PB 对应最新每股净资产。仅供研究参考，不构成投资建议。
+      </footer>
+    </main>
+
+    <script>
+      (function () {
+        'use strict';
+
+        var REFRESH_MS = 20000;
+        var STORAGE_KEY = 'ashare-quote-board.view';
+
+        var state = {
+          quotes: [],
+          indices: [],
+          source: '',
+          updatedAtLocal: '',
+          sortKey: 'changePct',
+          sortDir: 'desc',
+          filter: '',
+          loading: false,
+          error: ''
+        };
+
+        var els = {
+          statusDot: document.getElementById('status-dot'),
+          statusText: document.getElementById('status-text'),
+          statusTime: document.getElementById('status-time'),
+          statusSource: document.getElementById('status-source'),
+          errorBox: document.getElementById('error-box'),
+          errorText: document.getElementById('error-text'),
+          refresh: document.getElementById('refresh'),
+          retry: document.getElementById('retry'),
+          indexGrid: document.getElementById('index-grid'),
+          focusCard: document.getElementById('focus-card'),
+          quoteBody: document.getElementById('quote-body'),
+          filter: document.getElementById('filter')
+        };
+
+        function isNumber(value) {
+          return typeof value === 'number' && isFinite(value);
+        }
+
+        function fmt(value, digits) {
+          if (!isNumber(value)) return '—';
+          return value.toFixed(digits === undefined ? 2 : digits);
+        }
+
+        function fmtSigned(value, digits) {
+          if (!isNumber(value)) return '—';
+          return (value > 0 ? '+' : '') + value.toFixed(digits === undefined ? 2 : digits);
+        }
+
+        function fmtYi(value) {
+          if (!isNumber(value)) return '—';
+          return (value / 100000000).toFixed(2) + '亿';
+        }
+
+        // Compact market-cap text for the narrow table column.
+        function fmtYiCompact(value) {
+          if (!isNumber(value)) return '—';
+          var yi = value / 100000000;
+          if (yi >= 1000) return Math.round(yi).toLocaleString('en-US') + '亿';
+          return yi.toFixed(2) + '亿';
+        }
+
+        function trendClass(value) {
+          if (!isNumber(value) || value === 0) return 'flat';
+          return value > 0 ? 'up' : 'down';
+        }
+
+        function arrow(value) {
+          if (!isNumber(value) || value === 0) return '—';
+          return value > 0 ? '▲' : '▼';
+        }
+
+        function changeCell(value) {
+          if (!isNumber(value)) return '<span class="flat">—</span>';
+          var cls = trendClass(value);
+          return '<span class="' + cls + '">' + arrow(value) + ' ' + fmtSigned(value) + '%</span>';
+        }
+
+        function changeAmountCell(value) {
+          if (!isNumber(value)) return '<span class="flat">—</span>';
+          var cls = trendClass(value);
+          return '<span class="' + cls + '">' + fmtSigned(value) + '</span>';
+        }
+
+        function saveView() {
+          try {
+            window.localStorage.setItem(
+              STORAGE_KEY,
+              JSON.stringify({ sortKey: state.sortKey, sortDir: state.sortDir, filter: state.filter })
+            );
+          } catch (error) {
+            /* 视图偏好不可保存时静默忽略 */
+          }
+        }
+
+        function restoreView() {
+          try {
+            var raw = window.localStorage.getItem(STORAGE_KEY);
+            if (!raw) return;
+            var saved = JSON.parse(raw);
+            if (saved && typeof saved.sortKey === 'string') state.sortKey = saved.sortKey;
+            if (saved && (saved.sortDir === 'asc' || saved.sortDir === 'desc')) state.sortDir = saved.sortDir;
+            if (saved && typeof saved.filter === 'string') state.filter = saved.filter;
+          } catch (error) {
+            /* 视图偏好损坏时使用默认值 */
+          }
+        }
+
+        function renderIndices() {
+          if (!state.indices.length) {
+            els.indexGrid.innerHTML = '<div class="card"><div class="card-label">暂无指数数据</div></div>';
+            return;
+          }
+          var html = '';
+          state.indices.forEach(function (item) {
+            var cls = trendClass(item.changePct);
+            html +=
+              '<div class="card">' +
+              '<div class="card-label">' +
+              item.name +
+              ' <span class="code">' +
+              item.code +
+              '</span></div>' +
+              '<div class="card-value">' +
+              fmt(item.price) +
+              '</div>' +
+              '<div class="card-sub ' +
+              cls +
+              '">' +
+              arrow(item.changePct) +
+              ' ' +
+              fmtSigned(item.changePct) +
+              '% · ' +
+              fmtSigned(item.change) +
+              '</div>' +
+              '</div>';
+          });
+          els.indexGrid.innerHTML = html;
+        }
+
+        function renderFocus() {
+          var item = null;
+          for (var i = 0; i < state.quotes.length; i += 1) {
+            if (state.quotes[i].focus) {
+              item = state.quotes[i];
+              break;
+            }
+          }
+          if (!item) {
+            els.focusCard.innerHTML = '<div class="card-label">暂无焦点标的行情</div>';
+            return;
+          }
+          var cls = trendClass(item.changePct);
+          var metrics = [
+            ['PE(TTM)', fmt(item.peTtm)],
+            ['动态PE', fmt(item.peDynamic)],
+            ['市净率 PB', fmt(item.pb)],
+            ['总市值', fmtYi(item.marketCap)],
+            ['换手率', isNumber(item.turnover) ? fmt(item.turnover) + '%' : '—'],
+            ['成交额', fmtYi(item.amount)],
+            ['最高 / 最低', fmt(item.high) + ' / ' + fmt(item.low)],
+            ['今开 / 昨收', fmt(item.open) + ' / ' + fmt(item.prevClose)]
+          ];
+          var metricHtml = '';
+          metrics.forEach(function (metric) {
+            metricHtml +=
+              '<div><div class="metric-label">' +
+              metric[0] +
+              '</div><div class="metric-value">' +
+              metric[1] +
+              '</div></div>';
+          });
+          els.focusCard.innerHTML =
+            '<div class="focus-head">' +
+            '<div><span class="focus-name">' +
+            item.name +
+            '</span><span class="focus-code">' +
+            item.code +
+            ' · ' +
+            item.group +
+            '</span></div>' +
+            '<div style="text-align:right">' +
+            '<div class="focus-price">' +
+            fmt(item.price) +
+            '</div>' +
+            '<div class="card-sub ' +
+            cls +
+            '">' +
+            arrow(item.changePct) +
+            ' ' +
+            fmtSigned(item.changePct) +
+            '% · ' +
+            fmtSigned(item.change) +
+            '</div>' +
+            '</div>' +
+            '</div>' +
+            '<div class="metrics">' +
+            metricHtml +
+            '</div>';
+        }
+
+        function sortQuotes(list) {
+          var key = state.sortKey;
+          var dir = state.sortDir === 'asc' ? 1 : -1;
+          var copy = list.slice();
+          copy.sort(function (a, b) {
+            var av = a[key];
+            var bv = b[key];
+            if (!isNumber(av) && !isNumber(bv)) return a.code.localeCompare(b.code);
+            if (!isNumber(av)) return 1;
+            if (!isNumber(bv)) return -1;
+            if (av === bv) return a.code.localeCompare(b.code);
+            return (av - bv) * dir;
+          });
+          return copy;
+        }
+
+        function renderTable() {
+          var needle = state.filter.trim().toLowerCase();
+          var rows = state.quotes.filter(function (item) {
+            if (!needle) return true;
+            return (
+              item.name.toLowerCase().indexOf(needle) >= 0 || item.code.indexOf(needle) >= 0
+            );
+          });
+          rows = sortQuotes(rows);
+          if (!rows.length) {
+            els.quoteBody.innerHTML =
+              '<tr><td colspan="8" class="empty">' +
+              (state.quotes.length ? '没有匹配的自选标的，换个关键词试试' : '暂无行情数据') +
+              '</td></tr>';
+            return;
+          }
+          var html = '';
+          rows.forEach(function (item) {
+            html +=
+              '<tr>' +
+              '<td><span class="name-cell"><span>' +
+              item.name +
+              (item.focus ? '<span class="tag">焦点</span>' : '') +
+              '</span><span class="code">' +
+              item.code +
+              ' · ' +
+              item.group +
+              '</span></span></td>' +
+              '<td>' +
+              fmt(item.price) +
+              '</td>' +
+              '<td>' +
+              changeAmountCell(item.change) +
+              '</td>' +
+              '<td>' +
+              changeCell(item.changePct) +
+              '</td>' +
+              '<td>' +
+              (isNumber(item.turnover) ? fmt(item.turnover) + '%' : '—') +
+              '</td>' +
+              '<td>' +
+              fmt(item.peTtm) +
+              '</td>' +
+              '<td>' +
+              fmt(item.pb) +
+              '</td>' +
+              '<td>' +
+              fmtYiCompact(item.marketCap) +
+              '</td>' +
+              '</tr>';
+          });
+          els.quoteBody.innerHTML = html;
+        }
+
+        function updateSortIndicators() {
+          var buttons = document.querySelectorAll('#quote-table thead .sort-btn');
+          for (var i = 0; i < buttons.length; i += 1) {
+            var button = buttons[i];
+            var th = button.closest('th');
+            if (button.getAttribute('data-sort-key') === state.sortKey) {
+              th.setAttribute('aria-sort', state.sortDir === 'asc' ? 'ascending' : 'descending');
+            } else {
+              th.setAttribute('aria-sort', 'none');
+            }
+          }
+        }
+
+        function render() {
+          renderIndices();
+          renderFocus();
+          renderTable();
+          updateSortIndicators();
+          els.statusSource.textContent = state.source ? '来源：' + state.source : '';
+          els.statusTime.textContent = state.updatedAtLocal ? '更新于 ' + state.updatedAtLocal : '';
+          if (state.error) {
+            els.statusDot.setAttribute('data-state', 'error');
+            els.statusText.textContent = '行情获取失败';
+            els.errorText.textContent = state.error;
+            els.errorBox.hidden = false;
+          } else {
+            els.statusDot.setAttribute('data-state', 'ok');
+            els.statusText.textContent = state.loading
+              ? '正在加载行情…'
+              : '行情已更新（每 ' + Math.round(REFRESH_MS / 1000) + ' 秒自动刷新）';
+            els.errorBox.hidden = true;
+          }
+        }
+
+        async function loadQuotes() {
+          state.loading = true;
+          state.error = '';
+          els.refresh.disabled = true;
+          render();
+          try {
+            var response = await fetch('/api/quotes', { headers: { accept: 'application/json' } });
+            var payload = await response.json();
+            if (!response.ok) {
+              throw new Error(payload && payload.message ? payload.message : 'HTTP ' + response.status);
+            }
+            var quotes = Array.isArray(payload.quotes) ? payload.quotes : [];
+            var indices = quotes.filter(function (item) {
+              return item.isIndex;
+            });
+            var stocks = quotes.filter(function (item) {
+              return !item.isIndex;
+            });
+            state.quotes = stocks;
+            state.indices = indices;
+            state.source = payload.source || '';
+            state.updatedAtLocal = payload.updatedAtLocal || '';
+          } catch (error) {
+            state.error = error && error.message ? error.message : String(error);
+          } finally {
+            state.loading = false;
+            els.refresh.disabled = false;
+            render();
+          }
+        }
+
+        function scheduleRefresh() {
+          window.setInterval(function () {
+            if (document.visibilityState === 'visible') {
+              void loadQuotes();
+            }
+          }, REFRESH_MS);
+        }
+
+        els.refresh.addEventListener('click', function () {
+          void loadQuotes();
+        });
+        els.retry.addEventListener('click', function () {
+          void loadQuotes();
+        });
+        els.filter.addEventListener('input', function (event) {
+          state.filter = event.target.value;
+          saveView();
+          renderTable();
+        });
+
+        var sortButtons = document.querySelectorAll('#quote-table thead .sort-btn');
+        for (var i = 0; i < sortButtons.length; i += 1) {
+          sortButtons[i].addEventListener('click', function (event) {
+            var key = event.currentTarget.getAttribute('data-sort-key');
+            if (state.sortKey === key) {
+              state.sortDir = state.sortDir === 'asc' ? 'desc' : 'asc';
+            } else {
+              state.sortKey = key;
+              state.sortDir = key === 'changePct' ? 'desc' : 'asc';
+            }
+            saveView();
+            renderTable();
+            updateSortIndicators();
+          });
+        }
+
+        document.addEventListener('visibilitychange', function () {
+          if (document.visibilityState === 'hidden') {
+            saveView();
+          } else {
+            void loadQuotes();
+          }
+        });
+
+        restoreView();
+        els.filter.value = state.filter;
+        render();
+        void loadQuotes();
+        scheduleRefresh();
+      })();
+    </script>
+  </body>
+</html>
