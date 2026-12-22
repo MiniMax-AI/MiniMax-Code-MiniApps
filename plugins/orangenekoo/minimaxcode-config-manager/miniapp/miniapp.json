@@ -16,5 +16,8 @@
   "surface": {
     "path": "/dashboard"
   },
+  "engines": {
+    "mcode": ">=3.1.20"
+  },
   "mcpEndpoints": []
 }
