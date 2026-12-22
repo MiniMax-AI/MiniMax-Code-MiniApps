@@ -15,6 +15,10 @@
           <div class="title-row">
             <button type="button" class="icon-btn" id="btn-open-folder" title="打开其他目录作为当前项目" aria-label="打开其他目录" aria-haspopup="dialog">📁</button>
             <h1 id="app-title">MiniMax-ide-tree</h1>
+            <!-- 修改备注：2026-12-19，Mavis，项目名称右侧新增 ▶️ 一键运行项目按钮（自动识别项目类型）及状态提示 -->
+            <!-- 修改备注：2026-12-20，Mavis，改用 data-tooltip 自绘悬浮提示，确保禁用态也能说明不可点击原因与启用条件 -->
+            <button type="button" class="icon-btn" id="btn-run-project" aria-label="运行项目" data-tooltip="正在识别项目类型…" hidden>▶️</button>
+            <span class="run-project-status" id="run-project-status" role="status" aria-live="polite" hidden></span>
           </div>
           <p class="root-line" id="root-path" title="">未选择项目目录</p>
         </div>
@@ -121,11 +125,12 @@
             <small>开启后可在编辑器中修改并保存当前项目里的 UTF-8 文本文件。</small>
           </span>
         </label>
+        <!-- 修改备注：2026-12-19，Mavis，权限说明补充项目名称右侧 ▶️ 一键运行项目 -->
         <label class="setting-item" for="pref-scripts">
           <input type="checkbox" id="pref-scripts" />
           <span class="setting-text">
             <strong>允许运行本地脚本</strong>
-            <small>开启后可通过「运行BAT」或「运行Shell脚本」在系统终端或命令提示符中启动项目内的 .bat / .sh 文件。</small>
+            <small>开启后可通过「运行BAT」「运行Shell脚本」或在项目名称右侧点击 ▶️ 一键运行项目（自动识别 Python / Java / Node 等启动方式）在系统终端或命令提示符中启动。</small>
           </span>
         </label>
         <label class="setting-item" for="pref-root">
@@ -179,6 +184,7 @@
         </div>
       </section>
     </div>
+    <script src="/assets/export.js"></script>
     <script src="/assets/app.js"></script>
   </body>
 </html>
