@@ -193,16 +193,18 @@ export async function ensureTemplateWorkspace(workspaceRoot) {
   return workspaceRoot;
 }
 
+// 首次启动时，在用户选定目录之前，只使用 dataDir 下的模板工作区。
+// 不再探测 pluginRoot/../.. 或 process.cwd()：按 README 的安装路径
+// ~/.minimax/plugins/xhs-content-os/，上两级就是 ~/.minimax，
+// 那样保存的笔记与 .xhs-os 设置、日志都会落到用户没有选择过的目录。
 export function defaultWorkspaceRoot(context) {
-  const candidates = [
-    resolve(context.pluginRoot, '../..'),
-    process.cwd(),
-  ];
-  const existing = candidates.find((candidate) => existsSync(join(candidate, '10_Items')));
-  if (existing) return existing;
-  // 既有候选都不可用时，回落到 dataDir 下的模板工作区（由 server 启动时创建并写回索引）。
-  if (context.dataDir) return templateWorkspaceRoot(context.dataDir);
-  return candidates[0];
+  const dataDir = typeof context?.dataDir === 'string' ? context.dataDir.trim() : '';
+  if (!dataDir) {
+    // dataDir 由宿主注入，是唯一被允许的默认落点。缺失时直接报错，
+    // 不猜测任何目录，避免把内容写进用户未选择的位置。
+    throw new Error('data_dir_required');
+  }
+  return templateWorkspaceRoot(dataDir);
 }
 
 export function rootsFromWorkspaceRoot(workspaceRoot) {
