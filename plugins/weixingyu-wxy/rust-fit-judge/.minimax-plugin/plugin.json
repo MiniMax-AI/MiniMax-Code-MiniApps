@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "name": "rust-fit-judge",
+  "displayName": "Rust 适用性判定器",
+  "version": "1.0.0",
+  "description": "按项目类型、关键特征、团队 Rust 经验与工期压力，判断一个项目该不该上 Rust，并给出理由、风险、下一步与替代方案。",
+  "author": "moyu",
+  "icon": "icon.png",
+  "category": "Code",
+  "exampleQueries": [
+    "帮我判断这个项目该不该用 Rust",
+    "打开 Rust 适用性判定器"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}

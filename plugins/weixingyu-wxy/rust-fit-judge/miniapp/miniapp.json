@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "artifacts": {
+    "client": [
+      "./miniapp/client"
+    ],
+    "node": [
+      "./miniapp/node"
+    ]
+  },
+  "runtime": {
+    "kind": "process",
+    "entry": "./miniapp/node/server.mjs",
+    "lifecycle": "on-demand"
+  },
+  "surface": {
+    "path": "/judge",
+    "window": {
+      "width": 1080,
+      "height": 820,
+      "minWidth": 480,
+      "minHeight": 480,
+      "resizable": true,
+      "frame": true
+    }
+  },
+  "mcpEndpoints": []
+}
