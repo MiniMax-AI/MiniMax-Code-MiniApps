@@ -92,7 +92,7 @@ flowchart TD
 ## 测试环境
 
 - Windows 11 x64；MiniMax Code 桌面端 3.1.26.252；Node.js v24.22.2。
-- 1.1.0 版本：8 组 Node 隔离测试通过（`node --test tests/test_core.mjs`），覆盖严格 YAML/JSON 解析、敏感项脱敏与加密、导出导入往返、默认关闭写入门禁、回滚、绝对路径 MCP 拦截、默认模型校验、语言偏好持久化和 HTTP 服务同源接口。
+- 1.1.1 版本：9 组 Node 隔离测试通过（`node --test tests/test_core.mjs`），覆盖严格 YAML/JSON 解析（含 YAML 锚点与别名）、敏感项脱敏与加密、导出导入往返、默认关闭写入门禁、回滚、绝对路径 MCP 拦截、默认模型校验、语言偏好持久化和 HTTP 服务同源接口。
 - 本次未验证：真实 MiniMax Code 桌面端窗口内与 `window.miniapp.host.ui` 的语言联动、macOS/Linux 上的系统凭据服务与加密导出导入往返，以及浏览器下载行为。
 
 ## 数据与访问
