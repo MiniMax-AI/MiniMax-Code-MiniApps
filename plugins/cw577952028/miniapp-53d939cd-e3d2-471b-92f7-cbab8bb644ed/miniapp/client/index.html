@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>十八岁的梦 · 短剧剧本打磨工作台</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="layout">
+      <aside class="sidebar" aria-label="工作台导航">
+        <div class="brand">
+          <p class="brand-title">十八岁的梦</p>
+          <p class="brand-sub">V6.1 剧本打磨工作台</p>
+        </div>
+        <nav class="nav" aria-label="主导航">
+          <button type="button" class="nav-item" data-view="overview" aria-current="page">概览</button>
+          <button type="button" class="nav-item" data-view="shots">镜头表</button>
+          <button type="button" class="nav-item" data-view="bible">人物与场景</button>
+          <button type="button" class="nav-item" data-view="method">打磨方法论</button>
+          <button type="button" class="nav-item" data-view="versions">版本对照</button>
+          <button type="button" class="nav-item" data-view="workspace">打磨工作台</button>
+        </nav>
+        <p class="sidebar-foot" id="sidebar-foot">载入中…</p>
+      </aside>
+      <main class="main">
+        <header class="page-header">
+          <div class="page-head-text">
+            <h1 id="view-title">概览</h1>
+            <p id="view-desc" class="page-desc"></p>
+          </div>
+          <div class="page-actions" id="page-actions"></div>
+        </header>
+        <div id="view-root" class="view-root">
+          <p class="state-note" role="status">正在载入《十八岁的梦》V6.1 拍摄稿…</p>
+        </div>
+      </main>
+    </div>
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+    <script src="/app.js"></script>
+  </body>
+</html>
