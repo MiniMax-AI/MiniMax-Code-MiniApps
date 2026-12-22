@@ -1,4 +1,4 @@
-"""Cursor agent transcript reader for the Cursor Session Migration Mini App.
+"""Cursor agent transcript reader for the Cursor Session Migration plugin.
 
 Reads <scan directory>/*/agent-transcripts/**/*.jsonl and produces the normalized
 items that deepseek_core.convert()/plan()/apply() expect. Python 3.9+, standard
@@ -97,13 +97,33 @@ def _root_pattern(root, *parts):
     )
 
 
-def transcript_count(root):
+def _scan_transcript_paths(root):
+    """Every transcript under one root that passes the scan-root boundary
+    check (<root>/<project>/agent-transcripts/...). Directory statistics,
+    normalize_scan_dir() and the real scan all share this rule."""
     pattern = _root_pattern(root, "*", "agent-transcripts", "**", "*.jsonl")
-    return len(glob.glob(pattern, recursive=True))
+    return sorted(
+        path
+        for path in glob.glob(pattern, recursive=True)
+        if _inside_scan_root(path, root)
+    )
+
+
+def transcript_count(root):
+    return len(_scan_transcript_paths(root))
 
 
 def project_count(root):
-    return len(glob.glob(_root_pattern(root, "*", "agent-transcripts")))
+    """Project directories under one root whose real path stays inside it; a
+    project directory link pointing outside the chosen root is not counted."""
+    pattern = _root_pattern(root, "*", "agent-transcripts")
+    return len(
+        [
+            entry
+            for entry in glob.glob(pattern)
+            if _inside_scan_root(os.path.join(entry, "probe"), root)
+        ]
+    )
 
 
 def _windows_parts(path):
@@ -161,6 +181,29 @@ def _windows_rebase(root, path, own_root_exists):
     if len([part for part in tail.split("\\") if part]) < 2:
         return ""
     return root.rstrip("\\/") + "\\" + tail
+
+
+def _windows_project_roots():
+    """(prefix_segments, real_root) pairs of the Windows roots an encoded
+    project folder name may start with.
+
+    On Windows: every mounted drive (the encoded name starts with its letter,
+    "C-Users-me-proj") and the UNC root the scan directory itself lives on
+    ("\\\\server\\share\\work" -> "server-share-work"); the network is never
+    enumerated. Everywhere else this is empty and the module keeps its POSIX
+    roots. It is a separate read-only hook so tests on any platform can stand
+    in fake roots for the Windows name rules."""
+    if os.name != "nt":
+        return []
+    roots = []
+    for root in volume_roots():
+        if _windows_drive_root(root):
+            roots.append(([root[0].upper()], root))
+    parts = _windows_parts(scan_root())
+    if parts is not None and parts[0] == "unc":
+        server, share = parts[1].lstrip("\\").split("\\", 1)
+        roots.append(([server, share], parts[1] + "\\"))
+    return roots
 
 
 def is_absolute_path(path):
@@ -462,6 +505,58 @@ def _roots():
     return sorted(roots)
 
 
+def _fold_ci(fold):
+    """The Windows reading: encoded segments and directory names compare
+    case-insensitively."""
+
+    def folded(name):
+        return fold(name).lower()
+
+    return folded
+
+
+def _project_roots():
+    """(prefix, root, ignore_case) for every place an encoded path may start.
+
+    POSIX: the filesystem root and every mounted volume above the scan root,
+    no prefix, case-sensitive names. Windows: each known drive or UNC root,
+    whose prefix (drive letter, or server and share) is cut off the folder
+    name before matching and is never looked for as a subdirectory."""
+    windows = _windows_project_roots()
+    if windows:
+        return [(prefix, root, True) for prefix, root in windows]
+    if os.name == "nt":
+        return []
+    return [([], root, False) for root in _roots()]
+
+
+def _root_specs(segments):
+    """(root, remaining_segments, strict_fold, relaxed_fold, consumed_prefix)
+    for every root whose encoded prefix matches the start of segments."""
+    specs = []
+    for prefix, root, ignore_case in _project_roots():
+        if len(segments) <= len(prefix):
+            continue
+        if ignore_case:
+            if [part.lower() for part in segments[: len(prefix)]] != [
+                part.lower() for part in prefix
+            ]:
+                continue
+            remaining = [part.lower() for part in segments[len(prefix):]]
+            specs.append(
+                (
+                    root,
+                    remaining,
+                    _fold_ci(_fold_plain),
+                    _fold_ci(_fold),
+                    len(prefix),
+                )
+            )
+        elif not prefix:
+            specs.append((root, segments, _fold_plain, _fold, 0))
+    return specs
+
+
 def _match(base, segments, index, found, budget, fold):
     if index == len(segments):
         found.add(os.path.realpath(base))
@@ -484,7 +579,9 @@ def _match(base, segments, index, found, budget, fold):
                 _match(child, segments, end, found, budget, fold)
 
 
-def _match_loose(base, segments, index, found, budget, state):
+def _match_loose(
+    base, segments, index, found, budget, state, fold=_fold, consumed=0
+):
     """_match() that stops at the deepest continuous prefix of segments when the
     next segment matches no directory below base. Once a segment cannot be
     matched, every remaining segment counts as skipped and no later segment is
@@ -494,7 +591,7 @@ def _match_loose(base, segments, index, found, budget, state):
     whether the visit budget ran out, because a truncated search cannot prove
     that a match is the only one."""
     if index == len(segments):
-        if len(segments) >= MIN_CONSUMED:
+        if len(segments) + consumed >= MIN_CONSUMED:
             key = os.path.realpath(base)
             if 0 < found.get(key, MAX_SKIPS + 1):
                 found[key] = 0
@@ -513,41 +610,46 @@ def _match_loose(base, segments, index, found, budget, state):
         child = os.path.join(base, name)
         if not os.path.isdir(child):
             continue
-        folded = _fold(name)
+        folded = fold(name)
         for end in range(index + 1, limit + 1):
             if folded == "-".join(segments[index:end]):
                 matched = True
-                _match_loose(child, segments, end, found, budget, state)
+                _match_loose(
+                    child, segments, end, found, budget, state, fold, consumed
+                )
     # The first segment always names a directory below a root: skipping it would
     # let any name match any path. A segment that matches nothing ends the walk
     # here, so the fallback is always a continuous prefix of the original path.
     if not matched and index > 0:
         remaining = len(segments) - index
-        if remaining <= MAX_SKIPS and index >= MIN_CONSUMED:
+        if remaining <= MAX_SKIPS and index + consumed >= MIN_CONSUMED:
             key = os.path.realpath(base)
             if remaining < found.get(key, MAX_SKIPS + 1):
                 found[key] = remaining
 
 
-def _exact(segments, fold):
+def _exact(specs, relaxed):
     """Every directory that matches all segments, and whether the visit budget
     ran out, which makes the answer unreliable."""
     found = set()
     budget = [MAX_VISITED]
-    for root in _roots():
-        _match(root, segments, 0, found, budget, fold)
+    for root, remaining, strict_fold, relaxed_fold, _ in specs:
+        fold = relaxed_fold if relaxed else strict_fold
+        _match(root, remaining, 0, found, budget, fold)
     return found, budget[0] < 0
 
 
-def _deepest_parent(segments):
+def _deepest_parent(specs):
     """The deepest existing directory a name still reaches through a continuous
     prefix of its segments; '' unless exactly one directory is reached with the
     fewest skipped segments."""
     found = {}
     budget = [MAX_VISITED_LOOSE]
     state = {"exhausted": False}
-    for root in _roots():
-        _match_loose(root, segments, 0, found, budget, state)
+    for root, remaining, _, relaxed_fold, consumed in specs:
+        _match_loose(
+            root, remaining, 0, found, budget, state, relaxed_fold, consumed
+        )
     if state["exhausted"] or not found:
         return ""
     best = min(found.values())
@@ -567,6 +669,9 @@ def project_dir(name):
        that directory wins when it is the only one. A project whose directory is
        gone therefore lands in its deepest existing continuous parent instead of
        an unrelated sibling project or the history index.
+
+    On Windows the drive letter (or UNC server and share) is the root prefix:
+    it is cut off before matching and names compare case-insensitively.
     """
     if not name:
         return ""
@@ -575,15 +680,16 @@ def project_dir(name):
     segments = [part for part in name.split("-") if part]
     result = ""
     if segments:
-        strict, strict_cut = _exact(segments, _fold_plain)
+        specs = _root_specs(segments)
+        strict, strict_cut = _exact(specs, False)
         if len(strict) == 1:
             result = strict.pop()
         elif not strict_cut:
-            relaxed, relaxed_cut = _exact(segments, _fold)
+            relaxed, relaxed_cut = _exact(specs, True)
             if len(relaxed) == 1:
                 result = relaxed.pop()
             elif not strict and not relaxed and not relaxed_cut:
-                result = _deepest_parent(segments)
+                result = _deepest_parent(specs)
     _project_cache[name] = result
     return result
 
@@ -761,30 +867,30 @@ def target_workspace(path):
     )
 
 
-def _inside_scan_root(path):
-    """True when path lies under the scan root in the transcript layout
-    (<root>/<project>/agent-transcripts/...). Only the directory the user
-    chose counts, so nothing matched elsewhere is ever opened.
+def _inside_scan_root(path, root=None):
+    """True when path lies under root in the transcript layout
+    (<root>/<project>/agent-transcripts/...). root defaults to the scan root;
+    only the directory the user chose counts, so nothing matched elsewhere is
+    ever opened.
 
     Both sides are resolved with realpath first: a directory link inside the
     root that points somewhere else on the machine would otherwise make a path
     outside the chosen directory look like it lies inside it."""
     absolute = os.path.realpath(os.path.expanduser(path))
-    root = os.path.realpath(scan_root())
-    if not absolute.startswith(root + os.sep):
+    base = os.path.realpath(
+        os.path.expanduser(scan_root() if root is None else root)
+    )
+    if not absolute.startswith(base + os.sep):
         return False
-    parts = os.path.relpath(absolute, root).split(os.sep)
+    parts = os.path.relpath(absolute, base).split(os.sep)
     return len(parts) >= 3 and parts[1] == "agent-transcripts"
 
 
-def transcript_files():
-    """Every transcript under the scan root, in a stable order. The root is
-    escaped in the pattern and every match is checked again, so a directory
-    the user did not choose can neither be listed nor opened."""
-    pattern = _root_pattern(scan_root(), "*", "agent-transcripts", "**", "*.jsonl")
-    return sorted(
-        path for path in glob.glob(pattern, recursive=True) if _inside_scan_root(path)
-    )
+def transcript_files(root=None):
+    """Every transcript under root (the scan root by default), in a stable
+    order. The root is escaped in the pattern and every match is checked again,
+    so a directory the user did not choose can neither be listed nor opened."""
+    return _scan_transcript_paths(scan_root() if root is None else root)
 
 
 def is_transcript(path):

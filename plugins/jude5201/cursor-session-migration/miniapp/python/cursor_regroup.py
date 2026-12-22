@@ -424,9 +424,10 @@ def existing_projects(db):
 
 
 def _drop_empty_projects(db, project_ids):
-    """After a restore: remove a project row this run created only while it still
-    holds no session and the app has not touched it."""
-    dropped = 0
+    """还原时删掉本次运行建出的项目行：只在它还没有会话、应用也没碰过它时删。
+
+    返回真正删掉的 project id，调用方据此撤销本插件为它留下的维护凭据。"""
+    dropped = []
     for project_id in project_ids:
         if db.execute(
             "SELECT COUNT(*) FROM local_runtime_sessions WHERE project_id=?",
@@ -440,7 +441,8 @@ def _drop_empty_projects(db, project_ids):
             " AND order_index=2147483647 AND extra_data_json='{}'",
             (project_id,),
         )
-        dropped += cursor.rowcount
+        if cursor.rowcount:
+            dropped.append(project_id)
     return dropped
 
 
@@ -520,6 +522,31 @@ def apply(db, target):
                     }
                 )
                 continue
+            record = db.execute(
+                "SELECT typeof(record_json),"
+                " CASE WHEN typeof(record_json)='text'"
+                " THEN CASE WHEN json_valid(record_json)"
+                " THEN json_type(record_json) END END"
+                " FROM local_runtime_sessions WHERE session_id=?",
+                (change["sessionId"],),
+            ).fetchone()
+            if record is None:
+                # 扫描之后这一行被删掉了：没有可写的行，也不算畸形记录。
+                continue
+            if record[0] != "text" or record[1] != "object":
+                # record_json 不是文本存储的合法对象：json_set 要么直接报 malformed
+                # JSON 让整条命令失败，要么在数组/标量/BLOB 上静默不写，列与记录变成
+                # 两套值。这条会话保持原样并被报告。
+                result["unresolved"] = result.get("unresolved", 0) + 1
+                result.setdefault("skipped", []).append(
+                    {
+                        "sessionId": change["sessionId"],
+                        "project": change["project"],
+                        "workspace": change["workspace"],
+                        "reason": "malformed-record",
+                    }
+                )
+                continue
             cursor = db.execute(
                 "UPDATE local_runtime_sessions"
                 " SET workspace_dir=?, project_workspace_dir=?,"
@@ -548,10 +575,19 @@ def apply(db, target):
         after = undo.states(db, target, ids)
         db.commit()
     except Exception:
-        db.rollback()
+        # 回滚本身失败（连接或磁盘已经坏了）时不能盖掉最初那个错误。
+        try:
+            db.rollback()
+        except Exception:
+            pass
         raise
+    # 只有真正写进去的会话才进入回滚记录：被可见性复核跳过、或应用在扫描之后
+    # 自己移走（守护条件未命中）的会话这次没有写入，回滚不得撤掉别人的改动。
+    applied_changes = [
+        change for change in result["changes"] if change["sessionId"] in written
+    ]
     created = []
-    for workspace in sorted({change["workspace"] for change in result["changes"]}):
+    for workspace in sorted({change["workspace"] for change in applied_changes}):
         if workspace in known:
             continue
         row = db.execute(
@@ -573,12 +609,12 @@ def apply(db, target):
                 "oldProjectWorkspace": change["oldProjectWorkspace"],
                 "oldProjectId": change["oldProjectId"],
             }
-            for change in result["changes"]
+            for change in applied_changes
         ],
         "createdProjects": created,
         "skipped": result.get("skipped", []),
     }
-    report["after"] = readback(db, target, ids)
+    report["after"] = readback(db, target, sorted(written))
     report["undoJournals"] = undo.maintain(
         db, target, before, after, "regroup", written
     )
@@ -592,6 +628,29 @@ def restore(db, journal, target):
     if not isinstance(entries, list):
         raise ValueError("回滚记录缺少 entries")
     created = journal.get("createdProjects") if isinstance(journal, dict) else None
+    if created is None:
+        created = []
+    # 旧格式的记录没有 createdProjects；形状不对的记录直接拒绝：项目编号不是整数
+    # 时 _drop_empty_projects 会按列亲和性匹配到同号的另一个项目，把别人的行删掉。
+    if not isinstance(created, list):
+        raise ValueError("回滚记录里的 createdProjects 无效，未改动数据库")
+    for project_id in created:
+        if isinstance(project_id, bool) or not isinstance(project_id, int):
+            raise ValueError("回滚记录里的项目编号不是整数，未改动数据库")
+    # 条目形状先核对：缺字段或类型不对会让后面的写入直接抛 KeyError/TypeError，
+    # 那不是一行 JSON 能报告的错误，也没人知道数据库改到了哪一步。
+    for entry in entries:
+        if (
+            not isinstance(entry, dict)
+            or not isinstance(entry.get("sessionId"), str)
+            or not entry["sessionId"]
+        ):
+            raise ValueError("回滚记录里的会话条目无效，未改动数据库")
+        for key in ("workspace", "oldWorkspace", "oldProjectWorkspace"):
+            if key not in entry:
+                raise ValueError(
+                    "回滚记录里的会话条目缺少字段 " + key + "，未改动数据库"
+                )
     restored = 0
     ids = [
         entry.get("sessionId")
@@ -601,6 +660,8 @@ def restore(db, journal, target):
     before = {}
     after = {}
     written = set()
+    dropped = []
+    kept_credentials = {}
     if not db.in_transaction:
         db.execute("BEGIN IMMEDIATE")
     try:
@@ -613,7 +674,11 @@ def restore(db, journal, target):
                 " SET workspace_dir=?, project_workspace_dir=?,"
                 " record_json=json_set(record_json,'$.workspaceDir',?)"
                 " WHERE session_id=? AND workspace_dir IS ? AND project_workspace_dir IS ?"
-                " AND json_extract(record_json,'$.workspaceDir') IS ?",
+                " AND typeof(record_json)='text' AND json_valid(record_json)"
+                " AND CASE WHEN json_valid(record_json)"
+                " THEN json_type(record_json) END='object'"
+                " AND CASE WHEN json_valid(record_json)"
+                " THEN json_extract(record_json,'$.workspaceDir') END IS ?",
                 (
                     entry["oldWorkspace"],
                     entry["oldProjectWorkspace"],
@@ -634,16 +699,53 @@ def restore(db, journal, target):
             {entry.get("oldProjectId") for entry in entries}
             | _project_ids(db, [entry["sessionId"] for entry in entries]),
         )
-        dropped = _drop_empty_projects(db, created if isinstance(created, list) else [])
+        dropped = _drop_empty_projects(db, created)
         after = undo.states(db, target, ids)
+        # 项目行已经删掉：本插件为它留下的维护凭据描述的是删除之前的状态，留着会
+        # 误认领用户后来建成同样样子的项目，所以一并撤销。凭据文件写不进去时整个
+        # 还原回滚，不留下「行已删、凭据还在」的半截状态。
+        kept_credentials = {
+            project_id: proof
+            for project_id, proof in undo.maintained_projects(target).items()
+            if project_id in set(dropped)
+        }
+        undo.forget_maintained(target, dropped)
         db.commit()
     except Exception:
-        db.rollback()
+        # 回滚本身失败（连接或磁盘已经坏了）时不能盖掉最初那个错误。
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        # 提交失败时数据库回到还原之前：行还在、凭据却已经撤销同样是半截状态，把
+        # 凭据写回去。按数据库现在的样子判断：项目行确实还在才写回，行已经删掉
+        # （提交结果不确定）就保持没有凭据，宁可缺少凭据也不误认领。写回失败不能
+        # 盖掉原始错误。
+        try:
+            alive = {
+                project_id
+                for project_id in dropped
+                if db.execute(
+                    "SELECT 1 FROM local_runtime_projects WHERE project_id=?",
+                    (project_id,),
+                ).fetchone()
+            }
+            if alive:
+                undo.maintain_project(
+                    target,
+                    {
+                        project_id: proof
+                        for project_id, proof in kept_credentials.items()
+                        if project_id in alive
+                    },
+                )
+        except Exception:
+            pass
         raise
     return {
         "restored": restored,
-        "droppedProjects": dropped,
-        "after": readback(db, target, ids),
+        "droppedProjects": len(dropped),
+        "after": readback(db, target, sorted(written)),
         "undoJournals": undo.maintain(
             db, target, before, after, "regroup", written
         ),

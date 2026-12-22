@@ -50,6 +50,21 @@ def sha256_file(path):
     return digest.hexdigest()
 
 
+def _record_digest(raw):
+    """Digest of a record_json value as it is stored.
+
+    Text keeps the digest every undo journal already recorded. A value that is
+    not text (a BLOB or NULL written by something else) gets its own prefixed
+    digest instead of raising, so a damaged row is reported by the command that
+    reads it rather than crashing it before it can be skipped.
+    """
+    if isinstance(raw, str):
+        return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    if isinstance(raw, (bytes, bytearray, memoryview)):
+        return hashlib.sha256(b"blob\0" + bytes(raw)).hexdigest()
+    return hashlib.sha256(b"other\0" + repr(raw).encode("utf-8")).hexdigest()
+
+
 def session_state(db, target, sid, relative):
     """What later use of a session would change: its record, rows and history file."""
     row = db.execute(
@@ -66,7 +81,7 @@ def session_state(db, target, sid, relative):
     history = directory / "messages.jsonl"
     files = sorted(p.name for p in directory.iterdir()) if directory.is_dir() else None
     return {
-        "record": hashlib.sha256(row["record_json"].encode("utf-8")).hexdigest(),
+        "record": _record_digest(row["record_json"]),
         "updatedAtMs": row["updated_at_ms"],
         "title": row["title"],
         "archived": row["archived"],
@@ -526,7 +541,12 @@ def maintain_project(target, proofs):
     target = _resolved(target)
     if not proofs:
         return False
-    root = m.safe_directory(target, UNDO_DIR)
+    try:
+        root = m.safe_directory(target, UNDO_DIR)
+    except m.MigrationError:
+        # 撤销目录本身是链接或不是目录：凭据文件本来就不可用（maintained_projects
+        # 也读不到它），没有可写的地方就不写，不能让已经提交的操作因此报错。
+        return False
     root.mkdir(mode=0o700, exist_ok=True)
     path = root / MAINTAINED
     data = {"format": MAINTAINED_FORMAT, "target": str(target), "projects": {}}
@@ -574,7 +594,11 @@ def forget_maintained(target, project_ids):
     target = _resolved(target)
     if not project_ids:
         return False
-    path = m.safe_directory(target, UNDO_DIR) / MAINTAINED
+    try:
+        path = m.safe_directory(target, UNDO_DIR) / MAINTAINED
+    except m.MigrationError:
+        # 同 maintain_project：撤销目录不可用时凭据本来就读不到，没有可撤销的。
+        return False
     if not (path.exists() or m.is_link(path)):
         return False
     try:
@@ -825,7 +849,12 @@ def _undo_locked(target, journal, force):
                     )
             removed.append(entry)
         if modified and not force:
-            db.rollback()
+            # 回滚本身失败（连接或磁盘已经坏了）时不能盖掉拒绝原因：调用方靠
+            # UndoRefused 得到退出码 3，换成底层异常会把它变成一次崩溃。
+            try:
+                db.rollback()
+            except Exception:
+                pass
             raise UndoRefused(
                 str(len(modified))
                 + " imported session(s) changed after import (for example the conversation "

@@ -1,4 +1,4 @@
-"""Native MiniMax Code session writer for the Cursor Session Migration Mini App.
+"""Native MiniMax Code session writer for the Cursor Session Migration plugin.
 
 Python 3.9+, standard library only. Adapted from the storage core of MiniMax Code's
 agent-session-migration plugin (author: Insider) as carried by the public
@@ -104,6 +104,14 @@ class MigrationError(Exception):
     pass
 
 
+class MigrationLockBusy(MigrationError):
+    """另一个写入者正持有迁移锁：尚未写入任何内容，可以稍后重试。
+
+    只有锁被其他写入者占用这一种情况用这个异常；遗留 apply.lock 等需要
+    人工检查的迁移错误保持普通 MigrationError，不可重试。
+    """
+
+
 class ImportCommittedError(MigrationError):
     """The batch committed, but its final read-back or report failed.
 
@@ -126,6 +134,22 @@ class CommitUncertainError(MigrationError):
 
     def __init__(self, message, undo=None, report=None):
         super().__init__(message)
+        self.undo = undo
+        self.report = report
+
+
+class CommitUncertainInterrupt(BaseException):
+    """提交窗口（committing 为真、尚未 committed）内收到了取消信号。
+
+    提交调用本身被打断，批次可能已写入也可能没有。undo/report 指向撤销日志
+    与批次报告。调用方必须先记录不确定结果与撤销链接、保存报告，然后重新
+    抛出 signal，让批次循环立即停止。不继承 MigrationError：取消信号不能
+    被当作普通错误吞掉。
+    """
+
+    def __init__(self, message, signal=None, undo=None, report=None):
+        super().__init__(message)
+        self.signal = signal
         self.undo = undo
         self.report = report
 
@@ -300,12 +324,54 @@ def safe_directory(root, relative):
 
 
 def private_write(path, value):
+    """Create a new private file whose mode is 0600 from the first byte written.
+
+    The target must not exist (O_EXCL, same contract as open(..., "xb")), and the
+    mode is set at creation so no other account can read the file before it is
+    restricted. umask can only narrow the mode; fchmod restores 0600 on the fd.
+
+    Encoding happens before the file is opened, and a file this call created is
+    removed again when writing it fails or is interrupted, so no half-written
+    file is left behind. That cleanup removes the path only while it still is
+    the file this call created: a file another writer put at the same path, or
+    a file this call cannot identify (fstat failed), is left alone. A file that
+    was already there is never touched: only os.open can fail with
+    FileExistsError, and that is raised as it is.
+    """
     data = value.encode("utf-8")
-    with open(path, "xb") as out:
-        os.chmod(path, 0o600)
-        out.write(data)
-        out.flush()
-        os.fsync(out.fileno())
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        identity = os.fstat(fd)
+    except OSError:
+        identity = None
+    try:
+        try:
+            if hasattr(os, "fchmod"):
+                os.fchmod(fd, 0o600)
+            with os.fdopen(fd, "wb") as out:
+                fd = None
+                out.write(data)
+                out.flush()
+                os.fsync(out.fileno())
+        finally:
+            if fd is not None:
+                os.close(fd)
+    except BaseException:
+        # 走到这里说明文件是本次调用新建的（os.open 已经成功）：清掉自己写了一半
+        # 的文件。清理前先确认路径上现在还是本次打开的那一个：别人可能已经把它
+        # 移走并在同一路径放了它自己的文件，那不是本次调用建出来的，不能删。认不
+        # 出来（fstat 失败）时同样不删；清理本身失败也不能盖掉原始错误。
+        try:
+            if identity is not None:
+                current = os.stat(path)
+                if (current.st_dev, current.st_ino) == (
+                    identity.st_dev,
+                    identity.st_ino,
+                ):
+                    os.unlink(path)
+        except OSError:
+            pass
+        raise
 
 
 def identity(root, source_id):
@@ -579,7 +645,7 @@ def check_target(db, agent):
     ).fetchone()
     if future:
         raise MigrationError(
-            "Newer session data contract detected; update the Cursor Session Migration Mini App"
+            "Newer session data contract detected; update the Cursor Session Migration plugin"
         )
     return db.execute(
         "SELECT COUNT(*) FROM local_runtime_sessions WHERE columnar_version=0"
@@ -1026,12 +1092,47 @@ def migration_lock(target):
 
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as exc:
-            raise MigrationError("Migration lock is held by another writer") from exc
+            # 只有「锁被别的写入者占用」才算忙、可以稍后重试；其余 OSError（句柄
+            # 失效、文件系统不支持锁、锁表耗尽、只读介质）不是占用，报成普通迁移
+            # 错误，免得调用方把它当成别人占用而反复重试、或把条目放回待处理队列。
+            import errno
+
+            if os.name == "nt":
+                # msvcrt.locking 抢不到锁时把 errno 设成 EACCES。
+                busy = (errno.EACCES, errno.EAGAIN, errno.EWOULDBLOCK, errno.EDEADLK)
+            else:
+                busy = (errno.EAGAIN, errno.EWOULDBLOCK)
+            if exc.errno in busy:
+                raise MigrationLockBusy(
+                    "Migration lock is held by another writer"
+                ) from exc
+            raise MigrationError(
+                "Migration lock could not be taken: " + str(exc)
+            ) from exc
         yield
     finally:
         # Closing releases OS locks even after an abrupt process exit. Do not unlink
         # the inode: another process may already be waiting on this same file.
         os.close(fd)
+
+
+def _private_parents(directory):
+    """建出 directory 缺失的上层目录，每个都按 0700 建。
+
+    pathlib 的 parents=True 只把 mode 用在最后一级，上层目录跟着 umask 走；会话
+    历史上层目录对别人可读，就不是叶子目录 0700 承诺的样子。已存在的目录不动
+    （另一个写入者可能刚建好，它的权限不归本次迁移改），只有本次新建的按 0700。
+    """
+    missing = []
+    parent = directory.parent
+    while not parent.exists() and parent != parent.parent:
+        missing.append(parent)
+        parent = parent.parent
+    for ancestor in reversed(missing):
+        try:
+            ancestor.mkdir(mode=0o700)
+        except FileExistsError:
+            pass
 
 
 def apply(
@@ -1177,7 +1278,8 @@ def _apply_locked(
                 directory = safe_directory(
                     target, "v2/sessions/" + r["historyRelativeDir"]
                 )
-                directory.mkdir(mode=0o700, parents=True, exist_ok=False)
+                _private_parents(directory)
+                directory.mkdir(mode=0o700, exist_ok=False)
                 created_dirs.append(directory)
                 provenance = {
                     k: r[k]
@@ -1435,6 +1537,16 @@ def _apply_locked(
                 + str(report_file)
                 + "; do not restore the whole DB: "
                 + str(exc),
+                undo=str(journal.path),
+                report=str(report_file),
+            ) from exc
+        if committing and isinstance(exc, (KeyboardInterrupt, SystemExit)):
+            # 提交窗口内收到取消信号：提交结果不确定，保留原始取消信号，
+            # 不能包装成普通 MigrationError（那会让批次循环继续下一批）。
+            raise CommitUncertainInterrupt(
+                "Commit outcome uncertain; history files preserved. Inspect "
+                + str(report_file),
+                signal=exc,
                 undo=str(journal.path),
                 report=str(report_file),
             ) from exc
