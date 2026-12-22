@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "name": "miniapp-31790415-da2f-4eb6-8b4f-de8e985a91d0",
+  "displayName": "Java 复盘本",
+  "version": "1.0.0",
+  "description": "粘贴带编号的 Java 学习内容，按编号整理条目，生成简明解释、示例代码与易错点，并标记已掌握/需复习，本地保存便于连续复盘。",
+  "author": "阿升",
+  "icon": "icon.png",
+  "category": "Other",
+  "exampleQueries": [
+    "打开 Java 复盘本",
+    "把我的 Java 复习清单按编号整理一下"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
