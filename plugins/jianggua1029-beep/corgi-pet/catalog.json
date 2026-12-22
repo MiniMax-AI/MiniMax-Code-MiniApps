@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "Corgi Desk Pet",
+    "description": "A pixel corgi on your desktop that reminds you to eat, drink, rest and stretch: it raises a bubble above its head at every routine moment. The times and intervals are yours to set, and it reacts to your MiniMax Code tasks as well.",
+    "credit": "[__GITHUB_LOGIN__](https://github.com/__GITHUB_LOGIN__)"
+  },
+  "zh-CN": {
+    "title": "柯基桌宠",
+    "description": "桌面上的像素柯基，按你设定的时间提醒你吃饭、喝水、休息和活动：每个作息时刻它都会在头顶弹出气泡。吃饭、喝水、午睡、玩球的时间与频率都能自己改，也会跟随 MiniMax Code 的任务状态做出反应。",
+    "credit": "[__GITHUB_LOGIN__](https://github.com/__GITHUB_LOGIN__)",
+    "readme": "README.zh-CN.md"
+  }
+}
