@@ -190,6 +190,26 @@ class RelocateVisibilityCase(harness.MigrationCase):
             },
             "sessionIds": [],
         }
+        # A real import journal carries the committed session entries that
+        # wrote the folder: a project after-image on its own, with no session
+        # that proves the transaction committed, proves nothing.
+        proven = data.setdefault("sessions", [])
+        if not any(
+            isinstance(entry, dict)
+            and entry.get("workspace") == workspace
+            and entry.get("status") == "committed"
+            for entry in proven
+        ):
+            proven.append(
+                {
+                    "targetId": "proven-%d" % project_id,
+                    "sourceId": "proven-%d" % project_id,
+                    "historyRelativeDir": "proven/%d" % project_id,
+                    "workspace": workspace,
+                    "createdDirs": [],
+                    "status": "committed",
+                }
+            )
         path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
 
     def _own_session(self, session_id, relative, workspace):

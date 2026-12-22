@@ -393,13 +393,55 @@ def journals(target):
     return found
 
 
-def created_projects(target):
+def _committed_workspaces(journal, target, db):
+    """该撤销日志中已证明提交过的 workspace。
+
+    只有真正提交过的运行才能证明它创建了项目文件夹：条目状态是 committed，
+    或者报告没来得及保存（pending）但数据库里已有该会话、且其来源标记记着
+    本次运行的 undoRun。未提交事务里写下的项目后像不算证明。"""
+    proven = set()
+    for entry in journal.data.get("sessions", []):
+        if not isinstance(entry, dict):
+            continue
+        workspace = entry.get("workspace")
+        session_id = entry.get("targetId")
+        if (
+            not isinstance(workspace, str)
+            or not workspace
+            or not isinstance(session_id, str)
+            or not session_id
+        ):
+            continue
+        status = entry.get("status")
+        if status == "committed":
+            proven.add(workspace)
+        elif status == "pending" and db is not None:
+            row = db.execute(
+                "SELECT history_relative_dir FROM local_runtime_sessions WHERE session_id=?",
+                (session_id,),
+            ).fetchone()
+            if row is None or not row[0]:
+                continue
+            marker = m.session_marker(target, row[0])
+            if marker is None:
+                continue
+            if (
+                marker.get("sourceType") == m.SOURCE_TYPE
+                and marker.get("targetId") == session_id
+                and marker.get("undoRun") == journal.run_id
+            ):
+                proven.add(workspace)
+    return proven
+
+
+def created_projects(target, db=None):
     """project id -> what this plugin's own import journals recorded about it,
     for every project folder an import run created.
 
     A journal counts only when the run recorded that the folder did not exist
-    before it wrote (existed False and no before-image) and its after-image
-    names that project id. Nothing else is taken as proof that this plugin
+    before it wrote (existed False and no before-image), its after-image names
+    that project id, and the run is proven to have committed that workspace
+    (_committed_workspaces). Nothing else is taken as proof that this plugin
     created a folder, so a folder the app or another tool created is never
     removed, hidden or re-pathed."""
     target = _resolved(target)
@@ -412,8 +454,11 @@ def created_projects(target):
         projects = journal.data.get("projects")
         if not isinstance(projects, dict):
             continue
+        proven = _committed_workspaces(journal, target, db)
         for workspace, project in projects.items():
             if not isinstance(project, dict):
+                continue
+            if workspace not in proven:
                 continue
             after = project.get("after")
             if (
@@ -430,6 +475,152 @@ def created_projects(target):
                 "hidden": after.get("hidden"),
                 "extra": after.get("extra_data_json"),
             }
+    return found
+
+
+MAINTAINED = "maintained-projects.json"
+MAINTAINED_FORMAT = "cursor-maintained-projects/1"
+
+
+def maintained_projects(target):
+    """project id -> 本插件自己改写项目路径或可见状态后留下的当前归属凭据。
+
+    导入撤销日志里的原始快照保持不变（撤销导入时仍按它判断项目是否还是导入
+    时的样子），这里记录的是本插件最近一次成功改写后的项目状态，供后续修复
+    验证归属。读取失败或记录不属于本数据目录时一律当作没有凭据。"""
+    target = _resolved(target)
+    try:
+        path = m.regular(m.safe_directory(target, UNDO_DIR) / MAINTAINED)
+        data = m.parse(path.read_text(encoding="utf-8"), str(path))
+    except (m.MigrationError, OSError, ValueError):
+        return {}
+    if data.get("format") != MAINTAINED_FORMAT or data.get("target") != str(target):
+        return {}
+    projects = data.get("projects")
+    if not isinstance(projects, dict):
+        return {}
+    found = {}
+    for key, proof in projects.items():
+        if not isinstance(proof, dict):
+            continue
+        try:
+            project_id = int(key)
+        except (TypeError, ValueError):
+            continue
+        workspace = proof.get("workspace")
+        if isinstance(project_id, bool) or not isinstance(workspace, str) or not workspace:
+            continue
+        found[project_id] = {
+            "workspace": workspace,
+            "hidden": proof.get("hidden"),
+            "extra": proof.get("extra"),
+        }
+    return found
+
+
+def maintain_project(target, proofs):
+    """记下本插件自己改写后的项目当前状态：project id -> {workspace, hidden, extra}。
+
+    只接受本插件确实写入的状态；已有记录无法解析或不属于本数据目录时不覆盖，
+    宁可缺少凭据也不误认领。返回是否写入了文件。"""
+    target = _resolved(target)
+    if not proofs:
+        return False
+    root = m.safe_directory(target, UNDO_DIR)
+    root.mkdir(mode=0o700, exist_ok=True)
+    path = root / MAINTAINED
+    data = {"format": MAINTAINED_FORMAT, "target": str(target), "projects": {}}
+    if path.exists() or m.is_link(path):
+        try:
+            existing = m.parse(m.regular(path).read_text(encoding="utf-8"), str(path))
+        except (m.MigrationError, OSError, ValueError):
+            return False
+        if (
+            not isinstance(existing, dict)
+            or existing.get("format") != MAINTAINED_FORMAT
+            or existing.get("target") != str(target)
+            or not isinstance(existing.get("projects"), dict)
+        ):
+            return False
+        data["projects"] = existing["projects"]
+    now = int(time.time() * 1000)
+    for project_id, proof in proofs.items():
+        if isinstance(project_id, bool) or not isinstance(project_id, int):
+            continue
+        workspace = proof.get("workspace")
+        if not isinstance(workspace, str) or not workspace:
+            continue
+        data["projects"][str(project_id)] = {
+            "workspace": workspace,
+            "hidden": proof.get("hidden"),
+            "extra": proof.get("extra"),
+            "atMs": now,
+        }
+    temporary = path.with_name(path.name + "." + uuid.uuid4().hex + ".tmp")
+    try:
+        m.private_write(temporary, m.compact(data) + "\n")
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return True
+
+
+def forget_maintained(target, project_ids):
+    """回滚之后撤销这些项目的维护凭据。
+
+    回滚把项目改回导入撤销日志记录的状态，归属重新由原始快照证明；留在这里的
+    维护凭据描述的是回滚之前本插件写入的状态，留着会误认领用户后来改成同样
+    状态的项目。返回是否改写了文件。"""
+    target = _resolved(target)
+    if not project_ids:
+        return False
+    path = m.safe_directory(target, UNDO_DIR) / MAINTAINED
+    if not (path.exists() or m.is_link(path)):
+        return False
+    try:
+        existing = m.parse(m.regular(path).read_text(encoding="utf-8"), str(path))
+    except (m.MigrationError, OSError, ValueError):
+        return False
+    if (
+        not isinstance(existing, dict)
+        or existing.get("format") != MAINTAINED_FORMAT
+        or existing.get("target") != str(target)
+        or not isinstance(existing.get("projects"), dict)
+    ):
+        return False
+    keys = {
+        str(project_id)
+        for project_id in project_ids
+        if not isinstance(project_id, bool) and isinstance(project_id, int)
+    }
+    kept = {
+        key: value
+        for key, value in existing["projects"].items()
+        if key not in keys
+    }
+    if len(kept) == len(existing["projects"]):
+        return False
+    existing["projects"] = kept
+    temporary = path.with_name(path.name + "." + uuid.uuid4().hex + ".tmp")
+    try:
+        m.private_write(temporary, m.compact(existing) + "\n")
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return True
+
+
+def owned_projects(target, db=None):
+    """project id -> 本插件能证明归属的凭据列表。
+
+    两个来源：导入撤销日志记录的项目创建（created_projects），以及本插件自己
+    改写项目路径或可见状态后留下的维护记录（maintained_projects）。任一凭据与
+    项目当前行逐字段一致即可证明归属；用户或应用改过的项目两个都对不上。"""
+    found = {}
+    for project_id, proof in created_projects(target, db).items():
+        found.setdefault(project_id, []).append(proof)
+    for project_id, proof in maintained_projects(target).items():
+        found.setdefault(project_id, []).append(proof)
     return found
 
 
@@ -458,17 +649,25 @@ MAINTAINED_KEYS = {
 }
 
 
-def maintain(db, target, before, after, command):
+def maintain(db, target, before, after, command, written=None):
     """Bring the undo journals up to date after this plugin's own maintenance
     (repair / regroup / relocate) rewrote session fields.
 
     before and after hold session_state() of the sessions the maintenance
     touched, read right before and right after it wrote. An entry's baseline is
     refreshed only while every difference between the baseline and the state
-    right before the write is one this command itself writes (MAINTAINED_KEYS):
-    a session whose messages, history file, timestamps or status changed keeps
-    the baseline the import recorded, so undo keeps refusing it. Returns how
-    many entries were adopted and which journals could not be read."""
+    right before the write is one this command itself writes (MAINTAINED_KEYS),
+    and only while every difference between the state right before the write and
+    the state right after it is one this command itself writes: a session whose
+    messages, history file, timestamps or status changed keeps the baseline the
+    import recorded, so undo keeps refusing it. A session that gained messages
+    between the write and the read-back (a concurrent continuation) is therefore
+    never absorbed into the baseline either. written, when given, limits the
+    refresh to the sessions the run really wrote: a session it skipped (a guard
+    that no longer matched, a visibility conflict) keeps the baseline the import
+    recorded, so a change somebody else made to it is never taken for the result
+    of this maintenance. Returns how many entries were adopted and which
+    journals could not be read."""
     target = _resolved(target)
     adopted = 0
     unreadable = []
@@ -489,6 +688,10 @@ def maintain(db, target, before, after, command):
                 continue
             if session_id not in after:
                 continue
+            if written is not None and session_id not in written:
+                # 本次维护没有真正写这条会话（守护条件已不匹配，或因可见性冲突被
+                # 跳过）：它现在的状态不是维护结果，基线保持导入时记录的样子。
+                continue
             saved = entry.get("fingerprint")
             previous = before.get(session_id)
             current = after.get(session_id)
@@ -498,6 +701,11 @@ def maintain(db, target, before, after, command):
             if any(key not in allowed for key in changes(saved, previous)):
                 # The session changed in a way this command does not write (the
                 # user kept chatting, for example): undo must keep refusing it.
+                continue
+            if any(key not in allowed for key in changes(previous, current)):
+                # 维护写完之后、读回之前会话又被使用（并发续聊）：本次维护只
+                # 允许改动 allowed 里的字段，写前到写后出现其他变化时保留导入
+                # 记录的基线，撤销继续拒绝这条会话。
                 continue
             if not changes(saved, current):
                 # This run left the session exactly as the baseline has it.
@@ -716,6 +924,20 @@ def _undo_locked(target, journal, force):
                     "The workspace project changed after import; its settings were left as they are"
                 )
         db.commit()
+        # 项目行已经不在了：维护凭据里对应的条目一并撤销，免得留下残留。
+        gone = []
+        for workspace, project in journal.data["projects"].items():
+            image = project.get("after")
+            if not image or project.get("existed"):
+                continue
+            project_id = image.get("project_id")
+            if isinstance(project_id, int) and not db.execute(
+                "SELECT 1 FROM local_runtime_projects WHERE project_id=?",
+                (project_id,),
+            ).fetchone():
+                gone.append(project_id)
+        if gone:
+            forget_maintained(target, gone)
     with m.connect(dbfile) as check:
         for entry in removed:
             sid = entry["targetId"]

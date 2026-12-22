@@ -800,12 +800,36 @@ def source_id(path):
 
 
 def project_name(path):
-    """The original Cursor project folder; shown only as a label in the list."""
-    parts = os.path.abspath(path).split(os.sep)
-    if "agent-transcripts" not in parts:
+    """原 Cursor 工程目录名；只作为列表里的标签。
+
+    扫描根内的转录只按相对扫描根的布局
+    （<root>/<project>/agent-transcripts/...）取第一层工程目录，扫描根自身或
+    祖先目录名不参与解析；扫描根之外的历史来源路径从末尾反向定位最近的
+    agent-transcripts，按 <...>/<project>/agent-transcripts/<会话>/<文件>.jsonl
+    的布局取上一级目录。无法证明布局时返回空字符串，绝不猜。路径与扫描根都先
+    取 realpath，避免软链接让两侧的比较失真。
+    """
+    absolute = os.path.realpath(os.path.expanduser(path))
+    root = os.path.realpath(os.path.expanduser(scan_root()))
+    if absolute.startswith(root + os.sep):
+        parts = os.path.relpath(absolute, root).split(os.sep)
+        if len(parts) >= 3 and parts[1] == "agent-transcripts":
+            project = parts[0]
+            if project not in ("", os.curdir, os.pardir):
+                return project
         return ""
-    index = parts.index("agent-transcripts")
-    return parts[index - 1] if index > 0 else ""
+    if not absolute.endswith(".jsonl"):
+        return ""
+    parts = absolute.split(os.sep)
+    for index in range(len(parts) - 1, -1, -1):
+        if parts[index] != "agent-transcripts":
+            continue
+        if index >= 1 and index <= len(parts) - 3:
+            project = parts[index - 1]
+            if project not in ("", os.curdir, os.pardir):
+                return project
+        return ""
+    return ""
 
 
 def _file_times_from(info):

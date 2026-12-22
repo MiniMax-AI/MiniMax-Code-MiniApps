@@ -215,14 +215,20 @@ def apply(db, target):
     column and record_json are written in one statement, so they cannot drift."""
     result = scan(db, target)
     ids = [change["sessionId"] for change in result["changes"]]
-    before = undo.states(db, target, ids)
     titles = 0
     origins = 0
+    written = set()
+    before = {}
+    after = {}
     if not db.in_transaction:
         db.execute("BEGIN IMMEDIATE")
     try:
+        # 写锁已经拿到：写前状态在锁内读，写后状态在提交前读，两者之间只有本次
+        # 维护自己的写入；提交之后才发生的改动不会被吸收进撤销基线。
+        before = undo.states(db, target, ids)
         for change in result["changes"]:
             title_changed = False
+            changed = False
             if change["title"] is not None:
                 cursor = db.execute(
                     "UPDATE local_runtime_sessions"
@@ -239,6 +245,7 @@ def apply(db, target):
                 )
                 titles += cursor.rowcount
                 title_changed = cursor.rowcount > 0
+                changed = changed or title_changed
             if change["origin"] is not None:
                 cursor = db.execute(
                     "UPDATE local_runtime_sessions"
@@ -256,10 +263,15 @@ def apply(db, target):
                     ),
                 )
                 origins += cursor.rowcount
+                changed = changed or cursor.rowcount > 0
+            if changed:
+                # 只有真正写进去的会话才算这次维护的结果。
+                written.add(change["sessionId"])
             if title_changed:
                 # Refresh from the row as it now stands (title included); the
                 # app does not maintain the search index from a trigger.
                 m.refresh_search_document(db, change["sessionId"])
+        after = undo.states(db, target, ids)
         db.commit()
     except Exception:
         db.rollback()
@@ -268,6 +280,6 @@ def apply(db, target):
     report["applied"] = {"titles": titles, "origins": origins}
     report["after"] = readback(db, target, ids)
     report["undoJournals"] = undo.maintain(
-        db, target, before, undo.states(db, target, ids), "repair"
+        db, target, before, after, "repair", written
     )
     return report

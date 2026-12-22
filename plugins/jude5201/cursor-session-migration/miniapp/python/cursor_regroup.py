@@ -460,18 +460,66 @@ def preview(db, target):
     return summarize(scan(db, target))
 
 
+def _recheck_visibility(db, change):
+    """事务内重新读取来源与目标项目的可见性，返回跳过原因，没有冲突时为空串。
+
+    scan() 在事务外读完会话与两个项目的可见性；另一个连接可以在扫描之后把来源
+    或目标项目隐藏起来。这里在写锁内按当前行再判一次：冲突的条目保持原样并被
+    报告，绝不把一条可见会话写进会被隐藏的项目里。"""
+    row = db.execute(
+        "SELECT visibility,archived,session_kind FROM local_runtime_sessions"
+        " WHERE session_id=?",
+        (change["sessionId"],),
+    ).fetchone()
+    if row is None:
+        return ""
+    old = db.execute(
+        "SELECT hidden,extra_data_json FROM local_runtime_projects WHERE project_id=?",
+        (change["oldProjectId"],),
+    ).fetchone()
+    new = db.execute(
+        "SELECT hidden,extra_data_json FROM local_runtime_projects"
+        " WHERE project_kind='workspace' AND workspace_dir=?",
+        (change["workspace"],),
+    ).fetchone()
+    return visibility_change_reason(
+        row,
+        project_block_reason(old) if old is not None else "",
+        project_block_reason(new) if new is not None else "",
+    )
+
+
 def apply(db, target):
     """Rewrite only what scan() found, and only while the row still holds the
     value that was read: a row the app moved in the meantime is left alone."""
     result = scan(db, target)
     ids = [change["sessionId"] for change in result["changes"]]
-    before = undo.states(db, target, ids)
-    known = existing_projects(db)
     moved = 0
+    conflicts = []
+    known = {}
+    before = {}
+    after = {}
+    written = set()
     if not db.in_transaction:
         db.execute("BEGIN IMMEDIATE")
     try:
+        # 写锁已经拿到：写前状态在锁内读，写后状态在提交前读，两者之间只有本次
+        # 维护自己的写入；并发续聊既进不了基线，也不会被当成维护结果吸收。
+        known = existing_projects(db)
+        before = undo.states(db, target, ids)
         for change in result["changes"]:
+            reason = _recheck_visibility(db, change)
+            if reason:
+                # 扫描之后来源或目标项目被隐藏：保持原样并报告。
+                conflicts.append(
+                    {
+                        "sessionId": change["sessionId"],
+                        "project": change["project"],
+                        "workspace": change["workspace"],
+                        "reason": reason,
+                    }
+                )
+                continue
             cursor = db.execute(
                 "UPDATE local_runtime_sessions"
                 " SET workspace_dir=?, project_workspace_dir=?,"
@@ -488,6 +536,8 @@ def apply(db, target):
             )
             moved += cursor.rowcount
             if cursor.rowcount:
+                # 只有真正写进去的会话才算这次维护的结果。
+                written.add(change["sessionId"])
                 # The app does not maintain the search index from a trigger.
                 m.refresh_search_document(db, change["sessionId"])
         _reaggregate(
@@ -495,6 +545,7 @@ def apply(db, target):
             {change["oldProjectId"] for change in result["changes"]}
             | _project_ids(db, [change["sessionId"] for change in result["changes"]]),
         )
+        after = undo.states(db, target, ids)
         db.commit()
     except Exception:
         db.rollback()
@@ -512,6 +563,7 @@ def apply(db, target):
             created.append(row[0])
     report = summarize(result)
     report["applied"] = {"moved": moved}
+    report["visibilityConflicts"] = conflicts
     report["journal"] = {
         "entries": [
             {
@@ -528,7 +580,7 @@ def apply(db, target):
     }
     report["after"] = readback(db, target, ids)
     report["undoJournals"] = undo.maintain(
-        db, target, before, undo.states(db, target, ids), "regroup"
+        db, target, before, after, "regroup", written
     )
     return report
 
@@ -541,9 +593,20 @@ def restore(db, journal, target):
         raise ValueError("回滚记录缺少 entries")
     created = journal.get("createdProjects") if isinstance(journal, dict) else None
     restored = 0
+    ids = [
+        entry.get("sessionId")
+        for entry in entries
+        if isinstance(entry, dict) and entry.get("sessionId")
+    ]
+    before = {}
+    after = {}
+    written = set()
     if not db.in_transaction:
         db.execute("BEGIN IMMEDIATE")
     try:
+        # 回滚同样是本插件自己的维护：写前写后状态都在锁内采集，提交后按保守
+        # 校验刷新导入撤销基线，让回滚之后仍能非强制撤销那次导入。
+        before = undo.states(db, target, ids)
         for entry in entries:
             cursor = db.execute(
                 "UPDATE local_runtime_sessions"
@@ -563,6 +626,8 @@ def restore(db, journal, target):
             )
             restored += cursor.rowcount
             if cursor.rowcount:
+                # 只有真正写回去的会话才算这次回滚的结果。
+                written.add(entry["sessionId"])
                 m.refresh_search_document(db, entry["sessionId"])
         _reaggregate(
             db,
@@ -570,6 +635,7 @@ def restore(db, journal, target):
             | _project_ids(db, [entry["sessionId"] for entry in entries]),
         )
         dropped = _drop_empty_projects(db, created if isinstance(created, list) else [])
+        after = undo.states(db, target, ids)
         db.commit()
     except Exception:
         db.rollback()
@@ -577,13 +643,8 @@ def restore(db, journal, target):
     return {
         "restored": restored,
         "droppedProjects": dropped,
-        "after": readback(
-            db,
-            target,
-            [
-                entry.get("sessionId")
-                for entry in entries
-                if isinstance(entry, dict)
-            ],
+        "after": readback(db, target, ids),
+        "undoJournals": undo.maintain(
+            db, target, before, after, "regroup", written
         ),
     }
