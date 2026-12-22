@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "engines": {
+    "mcode": ">=3.1.20"
+  },
+  "permissions": {
+    "session": [
+      "read"
+    ],
+    "agent": [
+      "run"
+    ]
+  },
+  "artifacts": {
+    "client": [
+      "./miniapp/client"
+    ],
+    "node": [
+      "./miniapp/node"
+    ]
+  },
+  "runtime": {
+    "kind": "process",
+    "entry": "./miniapp/node/server.mjs",
+    "lifecycle": "on-demand"
+  },
+  "surface": {
+    "path": "/shift",
+    "window": {
+      "width": 244,
+      "height": 300,
+      "minWidth": 200,
+      "minHeight": 222,
+      "resizable": true,
+      "frame": false,
+      "transparent": true,
+      "alwaysOnTop": true,
+      "skipTaskbar": true,
+      "clickThrough": false
+    }
+  },
+  "mcpEndpoints": []
+}
+

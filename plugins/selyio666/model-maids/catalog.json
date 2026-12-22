@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "Signal Shift",
+    "description": "Three illustrated companions change shifts with the chat model and pair up during advisor calls.",
+    "credit": "SelYio666"
+  },
+  "zh-CN": {
+    "title": "声波值班室",
+    "description": "三位桌宠跟着聊天模型换班，咨询顾问时以双人动画登场。",
+    "credit": "SelYio666",
+    "readme": "README.zh-CN.md"
+  }
+}
