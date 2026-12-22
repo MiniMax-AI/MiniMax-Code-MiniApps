@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "Weekly Planner",
+    "description": "A local weekly planner: add tasks by hand with a date and a priority, review them day by day, mark them done, and track the week's completion rate.",
+    "credit": "[dorian0326](https://github.com/dorian0326)"
+  },
+  "zh-CN": {
+    "title": "周计划",
+    "description": "本地周计划：手动录入任务、日期与优先级，按天查看安排，标记完成并跟踪本周完成率。",
+    "credit": "[dorian0326](https://github.com/dorian0326)",
+    "readme": "README.zh-CN.md"
+  }
+}

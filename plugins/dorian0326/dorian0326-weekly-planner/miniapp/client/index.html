@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>周计划</title>
+    <link rel="stylesheet" href="/assets/styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="app-header">
+        <div class="app-header__heading">
+          <h1>周计划</h1>
+          <p class="app-header__subtitle" id="week-range">正在读取本周安排…</p>
+        </div>
+        <div class="app-header__actions">
+          <button type="button" class="icon-button" id="theme-toggle" aria-label="切换主题"></button>
+          <button type="button" class="button button--primary" id="new-task-button">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            新建任务
+          </button>
+        </div>
+      </header>
+
+      <main class="app-main">
+        <div id="app-status"></div>
+
+        <section class="panel progress-panel" aria-labelledby="progress-heading">
+          <div class="panel__head">
+            <h2 id="progress-heading">本周进度</h2>
+            <p class="panel__hint" id="progress-summary"></p>
+          </div>
+          <div class="kpi-row">
+            <div class="kpi">
+              <span class="kpi__value" id="kpi-done">0</span>
+              <span class="kpi__label">已完成</span>
+            </div>
+            <div class="kpi">
+              <span class="kpi__value" id="kpi-total">0</span>
+              <span class="kpi__label">任务总数</span>
+            </div>
+            <div class="kpi">
+              <span class="kpi__value" id="kpi-rate">0%</span>
+              <span class="kpi__label">完成率</span>
+            </div>
+          </div>
+          <div class="progress-track" id="progress-track" role="progressbar" aria-labelledby="progress-heading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <div class="progress-fill" id="progress-fill"></div>
+          </div>
+          <div class="week-chart" id="week-chart" role="group" aria-label="每日完成情况"></div>
+        </section>
+
+        <div class="toolbar">
+          <div class="week-nav" role="group" aria-label="切换周次">
+            <button type="button" class="icon-button" id="prev-week" aria-label="上一周">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+            </button>
+            <button type="button" class="button button--secondary" id="current-week">本周</button>
+            <button type="button" class="icon-button" id="next-week" aria-label="下一周">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+            </button>
+          </div>
+          <div class="segmented" role="group" aria-label="视图模式">
+            <button type="button" class="segmented__item" data-mode="day" aria-pressed="true">按天</button>
+            <button type="button" class="segmented__item" data-mode="week" aria-pressed="false">按周</button>
+          </div>
+        </div>
+
+        <section class="panel" id="day-panel" aria-label="按天查看">
+          <div class="day-strip" id="day-strip" role="group" aria-label="选择日期"></div>
+          <div id="day-content"></div>
+        </section>
+
+        <section class="panel is-hidden" id="week-panel" aria-label="按周查看" hidden>
+          <div id="week-content"></div>
+        </section>
+      </main>
+    </div>
+
+    <dialog class="dialog" id="task-dialog" aria-labelledby="task-dialog-title">
+      <form class="dialog__form" id="task-form" novalidate>
+        <h2 class="dialog__title" id="task-dialog-title">新建任务</h2>
+        <div class="field">
+          <label class="field__label" for="task-title">任务名称</label>
+          <input class="input" id="task-title" name="title" type="text" maxlength="120" autocomplete="off" placeholder="例如：完成周报初稿" />
+          <p class="field__error" id="task-title-error" role="alert" hidden></p>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label class="field__label" for="task-date">日期</label>
+            <input class="input" id="task-date" name="date" type="date" />
+            <p class="field__error" id="task-date-error" role="alert" hidden></p>
+          </div>
+          <div class="field">
+            <span class="field__label" id="priority-label">优先级</span>
+            <div class="radio-group" role="radiogroup" aria-labelledby="priority-label">
+              <label class="radio-chip"><input type="radio" name="priority" value="high" /><span>高</span></label>
+              <label class="radio-chip"><input type="radio" name="priority" value="medium" /><span>中</span></label>
+              <label class="radio-chip"><input type="radio" name="priority" value="low" /><span>低</span></label>
+            </div>
+          </div>
+        </div>
+        <div class="field">
+          <label class="field__label" for="task-note">备注<span class="field__optional">（可选）</span></label>
+          <textarea class="input" id="task-note" name="note" rows="3" maxlength="500" placeholder="补充说明"></textarea>
+        </div>
+        <p class="form-error" id="task-form-error" role="alert" hidden></p>
+        <div class="dialog__actions">
+          <button type="button" class="button button--secondary" id="task-cancel">取消</button>
+          <button type="submit" class="button button--primary" id="task-submit">保存</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog class="dialog" id="delete-dialog" aria-labelledby="delete-dialog-title">
+      <div class="dialog__form">
+        <h2 class="dialog__title" id="delete-dialog-title">删除任务</h2>
+        <p class="dialog__text">确定删除「<strong id="delete-task-title"></strong>」吗？该操作不可撤销。</p>
+        <div class="dialog__actions">
+          <button type="button" class="button button--secondary" id="delete-cancel">取消</button>
+          <button type="button" class="button button--danger" id="delete-confirm">删除</button>
+        </div>
+      </div>
+    </dialog>
+
+    <div class="toast-region" id="toast-region" role="status" aria-live="polite"></div>
+
+    <script src="/assets/app.js" defer></script>
+  </body>
+</html>
