@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "name": "reading-notes",
+  "displayName": "阅读摘记 / Reading Notes",
+  "version": "1.0.0",
+  "description": "阅读摘记：手动记录书名或文章标题、原文摘录与个人想法，按主题标签筛选、搜索和编辑，数据保存在本机。",
+  "author": "FinnZen",
+  "icon": "icon.png",
+  "category": "Productivity",
+  "exampleQueries": [
+    "打开我的阅读摘记",
+    "在阅读摘记里搜索关于决策的摘录"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
