@@ -355,6 +355,53 @@ def plan_changes(saved, fresh, full=None):
 IDENTITY_PLAN_FIELDS = ("targetId", "workspace", "historyRelativeDir")
 
 
+def _retryable_pending_error(exc):
+    """未提交且可重试的数据库忙/写锁错误，条目可回到待处理队列。
+
+    计划失配、指纹变化、项目在迁移中变化等必须重新预览的错误不在此列。
+    """
+    return isinstance(exc, sqlite3.OperationalError) and any(
+        word in str(exc).lower() for word in ("locked", "busy")
+    )
+
+
+def _checked_plan(db, legacy, job, entry):
+    """重新规划一个报告条目，并与用户确认的计划核对指纹、计划与身份。
+
+    返回 (item, 完整计划行, 公开计划行)；指纹或计划失配时抛 MigrationError。
+    """
+    config = job["config"]
+    item = cs.build_item(entry["sourcePath"])
+    rows = m.plan_in(
+        db,
+        legacy,
+        job["key"],
+        job["target"],
+        config["agent"],
+        [item],
+        restore_projects=config["restoreProjects"],
+    )
+    full = rows[0]
+    row = m.public_plan(rows)[0]
+    saved = entry.get("plan")
+    if isinstance(saved, dict):
+        if row["fingerprint"] != saved.get("fingerprint"):
+            raise m.MigrationError("源文件在预览后发生变化，请重新扫描")
+        if row["status"] == "already-imported":
+            # 目标已在库里：可能是报告保存前已提交的批次，或更早的运行；
+            # 它的可变字段不属于用户确认的计划。
+            changed = recovered_plan_changes(saved, row)
+        else:
+            changed = plan_changes(saved, row, full)
+        if changed:
+            raise m.MigrationError(
+                "报告与当前计划不一致（"
+                + "、".join(changed)
+                + "），请重新扫描并预览"
+            )
+    return item, full, row
+
+
 def recovered_plan_changes(saved, fresh):
     """Identity fields that must still match when the target session already exists.
 
@@ -594,6 +641,26 @@ def recover_undo_journals(target, report, entries):
         )
 
 
+def _replan_member(job, entry):
+    """拆分重试一个成员前，重新读取当前项目状态并核对确认过的计划。
+
+    同批其它成员的重试可能已经创建或恢复了项目，因此不能用批次开始时
+    的项目快照。返回 (item, 完整计划行)；若成员此刻已经导入则返回 None。
+    """
+    config = job["config"]
+    with m.connect(job["target"] / "v2/sqlite/runtime-state.sqlite") as db:
+        legacy = m.check_target(db, config["agent"])
+        item, full, row = _checked_plan(db, legacy, job, entry)
+    entry["plan"] = row
+    if row["status"] == "already-imported":
+        entry["status"] = "already-imported"
+        entry.pop("error", None)
+        entry.pop("attemptId", None)
+        entry.pop("undoRun", None)
+        return None
+    return item, full
+
+
 def commit(job, path, report, entries, items, planned_rows):
     config = job["config"]
     report_id = report.get("reportId")
@@ -647,6 +714,26 @@ def commit(job, path, report, entries, items, planned_rows):
                 "imported" if result.get("status") == "imported" else "already-imported"
             )
             entry.pop("error", None)
+    except m.ImportCommittedInterrupt as exc:
+        # 批次已提交但收到取消信号：先保存批次记录与撤销链接，再传播中断，
+        # 让 run_apply 的批次循环停下，不再导入后续批次。
+        for entry in entries:
+            entry["status"] = "running"
+            entry["error"] = str(exc)
+        report.setdefault("batches", []).append(
+            {
+                "status": "committed",
+                "undo": exc.undo,
+                "report": exc.report,
+                "sourceIds": [entry["sourceId"] for entry in entries],
+                "targetIds": target_ids,
+                "reportId": report_id,
+                "attemptId": attempt_id,
+                "undoRun": run_id,
+            }
+        )
+        save(path, report)
+        raise exc.signal
     except ERRORS as exc:
         if isinstance(exc, (m.ImportCommittedError, m.CommitUncertainError)):
             # The batch was committed (or may have been): retrying it piece by
@@ -671,26 +758,55 @@ def commit(job, path, report, entries, items, planned_rows):
             )
             save(path, report)
             return
+        if _retryable_pending_error(exc):
+            # 未提交的数据库写锁/忙错误：条目回到待处理队列，同一份报告可在
+            # 锁释放后重新 apply；已保存的指纹与计划校验保持不变。
+            for entry in entries:
+                entry["status"] = "ready"
+                entry["error"] = str(exc)
+                entry.pop("attemptId", None)
+                entry.pop("undoRun", None)
+            save(path, report)
+            return
         if len(entries) == 1:
             entries[0].update(status="failed", error=str(exc))
             entries[0].pop("attemptId", None)
             entries[0].pop("undoRun", None)
         else:
             # Isolate the failure: retry every member of the rolled-back batch alone.
-            for entry, item, row in zip(entries, items, planned_rows):
+            # 每个成员重试前重新规划，读取当前项目状态，允许采用本次重试已经
+            # 创建或恢复的项目；身份、指纹、工作目录仍按用户确认的计划校验。
+            for entry in entries:
+                try:
+                    replanned = _replan_member(job, entry)
+                except ERRORS as inner:
+                    if _retryable_pending_error(inner):
+                        entry["status"] = "ready"
+                    else:
+                        entry["status"] = "failed"
+                    entry["error"] = str(inner)
+                    entry.pop("attemptId", None)
+                    entry.pop("undoRun", None)
+                    continue
+                if replanned is None:
+                    continue
+                item, row = replanned
                 commit(job, path, report, [entry], [item], [row])
     save(path, report)
 
 
-def recover_uncommitted(job, entries):
+def recover_uncommitted(job, report, entries):
     """Isolate history directories left by an uncommitted attempt of this report.
 
     Runs under the migration lock before the entries an earlier apply left
     running are planned again. The report's saved plan, the store and the
     provenance marker on disk must all agree that a directory belongs to this
-    report's unfinished write; it is then moved under LOCK_DIR (never deleted)
-    so the same report can import the session again. When ownership cannot be
-    proven nothing on disk is touched and the caller is told to inspect.
+    report's unfinished write: same source, target, workspace and fingerprint,
+    and the same reportId/attemptId/undoRun recorded on the entry. It is then
+    moved under LOCK_DIR (never deleted) so the same report can import the
+    session again. When ownership cannot be proven (another report's or another
+    attempt's marker included) nothing on disk is touched and the caller is told
+    to inspect.
     """
     config = job["config"]
     target = job["target"]
@@ -736,6 +852,15 @@ def recover_uncommitted(job, entries):
                         "无法证明中断批次的归属（报告计划与当前配置不一致），未改动磁盘；请人工检查: "
                         + str(label)
                     )
+                owned = _entry_ownership(entry, report)
+                if owned is None:
+                    # 没有报告、尝试与撤销运行标识就无法证明目录属于本次尝试，
+                    # 两个同源报告的报告条目会命中同一计划；此时保持原样。
+                    raise m.MigrationError(
+                        "无法证明中断批次的归属（报告条目缺少报告、尝试或撤销运行标识），未改动磁盘；请人工检查: "
+                        + str(label)
+                    )
+                _, report_id, attempt, run_id = owned
                 if relative in seen:
                     raise m.MigrationError(
                         "多个中断条目指向同一历史目录，未改动磁盘；请人工检查: " + relative
@@ -780,9 +905,14 @@ def recover_uncommitted(job, entries):
                     or provenance.get("fingerprint") != fingerprint
                     or provenance.get("workspace") != workspace
                     or provenance.get("sourceType") != m.SOURCE_TYPE
+                    or provenance.get("undoRun") != run_id
+                    or provenance.get("reportId") != report_id
+                    or provenance.get("attemptId") != attempt
                 ):
+                    # 同源的另一份报告或另一次尝试可能留下同一目标的目录；
+                    # 归属不一致时绝不能把别人的目录移走。
                     raise m.MigrationError(
-                        "历史目录的归属与报告不一致，未改动磁盘；请人工检查: "
+                        "历史目录的归属与报告不一致或属于另一次导入尝试，未改动磁盘；请人工检查: "
                         + str(directory)
                     )
                 seen.add(relative)
@@ -820,42 +950,14 @@ def run_apply(job, path, report, batch_size):
         if interrupted:
             # A hard interruption can leave history files of this report on disk
             # with no committed rows; prove and move them aside before planning.
-            recover_uncommitted(job, interrupted)
+            recover_uncommitted(job, report, interrupted)
             save(path, report)
         # Re-check this batch against a fresh snapshot, then close it before writing.
         with m.connect(job["target"] / "v2/sqlite/runtime-state.sqlite") as db:
             legacy = m.check_target(db, config["agent"])
             for entry in chunk:
                 try:
-                    item = cs.build_item(entry["sourcePath"])
-                    rows = m.plan_in(
-                        db,
-                        legacy,
-                        job["key"],
-                        job["target"],
-                        config["agent"],
-                        [item],
-                        restore_projects=config["restoreProjects"],
-                    )
-                    full = rows[0]
-                    row = m.public_plan(rows)[0]
-                    saved = entry.get("plan")
-                    if isinstance(saved, dict):
-                        if row["fingerprint"] != saved.get("fingerprint"):
-                            raise m.MigrationError("源文件在预览后发生变化，请重新扫描")
-                        if row["status"] == "already-imported":
-                            # The target is already in the store: a batch that
-                            # committed before the report was saved, or an
-                            # earlier run. Its mutable fields are not the plan.
-                            changed = recovered_plan_changes(saved, row)
-                        else:
-                            changed = plan_changes(saved, row, full)
-                        if changed:
-                            raise m.MigrationError(
-                                "报告与当前计划不一致（"
-                                + "、".join(changed)
-                                + "），请重新扫描并预览"
-                            )
+                    item, full, row = _checked_plan(db, legacy, job, entry)
                     entry["plan"] = row
                     if row["status"] == "already-imported":
                         entry["status"] = "already-imported"
@@ -1160,7 +1262,7 @@ def run_relocate(args):
         with m.migration_lock(target):
             with m.connect(database, writable=True) as db:
                 m.check_target(db, args.agent)
-                result = relocate_sessions.restore(db, journal)
+                result = relocate_sessions.restore(db, journal, target)
         return 0, dict(result, mode="restored", rollback=str(path))
     if not args.apply:
         with m.connect(database) as db:

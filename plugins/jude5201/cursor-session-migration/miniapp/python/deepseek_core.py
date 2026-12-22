@@ -130,6 +130,21 @@ class CommitUncertainError(MigrationError):
         self.report = report
 
 
+class ImportCommittedInterrupt(BaseException):
+    """数据库提交已完成，但在保存批次报告或读回校验期间收到了取消信号。
+
+    undo/report 指向这次已提交批次留下的撤销日志与批次报告。调用方必须先
+    记录批次与撤销链接、保存报告，然后重新抛出 signal，让批次循环立即停止。
+    不继承 MigrationError：取消信号不能被当作普通错误吞掉。
+    """
+
+    def __init__(self, message, signal=None, undo=None, report=None):
+        super().__init__(message)
+        self.signal = signal
+        self.undo = undo
+        self.report = report
+
+
 def compact(value):
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
@@ -1086,6 +1101,7 @@ def _apply_locked(
     committed = False
     committing = False
     prepared = False
+    report_written = False
     report_file = None
     new = []
     try:
@@ -1351,9 +1367,8 @@ def _apply_locked(
         report.update(
             {"state": "committed", "createdDirectories": [str(p) for p in created_dirs]}
         )
-        temp = report_file.with_suffix(".complete")
-        private_write(temp, compact(report) + "\n")
-        os.replace(temp, report_file)
+        publish_batch_report(report_file, report)
+        report_written = True
         # Read-back is independent from the write transaction.
         with connect(dbfile) as check:
             for row in new:
@@ -1398,6 +1413,22 @@ def _apply_locked(
                 ):
                     (directory / filename).unlink(missing_ok=True)
                 directory.rmdir()
+        if committed and isinstance(exc, (KeyboardInterrupt, SystemExit)):
+            # 数据库已提交：取消信号不能包装成普通提交后错误（那会让批次循环
+            # 继续导入后面的批次）。先把批次报告落盘——若是保存报告本身被打断，
+            # 这里补写一次——再把取消信号交给调用方持久化批次记录后传播。
+            if not report_written:
+                try:
+                    publish_batch_report(report_file, report)
+                except BaseException:
+                    pass
+            raise ImportCommittedInterrupt(
+                "Import COMMITTED, then cancelled before final readback/report; inspect "
+                + str(report_file),
+                signal=exc,
+                undo=str(journal.path),
+                report=str(report_file),
+            ) from exc
         if committed:
             raise ImportCommittedError(
                 "Import COMMITTED, but final readback/report failed; inspect "
@@ -1479,6 +1510,14 @@ def refresh_search_document(db, session_id):
         [key, session_id] + [search_terms(value) for value in values],
     )
     return True
+
+
+def publish_batch_report(report_file, report):
+    """原子写入提交后的批次报告；上次保存中断留下的临时文件先清掉再重写。"""
+    temporary = report_file.with_suffix(".complete")
+    temporary.unlink(missing_ok=True)
+    private_write(temporary, compact(report) + "\n")
+    os.replace(temporary, report_file)
 
 
 def write_search_document(db, row, agent):

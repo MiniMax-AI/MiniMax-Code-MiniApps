@@ -370,6 +370,99 @@ sys.exit(import_cursor.main(sys.argv[2:]))
 """
 
 
+# 在写事务内、历史文件写入之后、数据库提交之前中断：什么都不提交，磁盘留下目录。
+CRASH_BEFORE_DB_COMMIT = """
+import os
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[1])
+
+import deepseek_undo
+
+
+def _die(*args, **kwargs):
+    os._exit(70)
+
+
+deepseek_undo.Journal.record = _die
+
+import import_cursor
+
+sys.exit(import_cursor.main(sys.argv[2:]))
+"""
+
+# 只让同一个新工程中的一个成员写入失败，其余成员正常；用于拆分重试回归。
+FAIL_ONE_MEMBER_WRITE = """
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[1])
+
+import cursor_source
+import deepseek_core as core
+
+bad = core.identity(
+    cursor_source.IDENTITY_ROOT, "33333333-3333-4333-8333-333333333333"
+)
+_write_document = core.write_search_document
+
+
+def _fail_one_member(db, row, agent):
+    if row["targetId"] == bad:
+        raise OSError("injected write failure for one member")
+    return _write_document(db, row, agent)
+
+
+core.write_search_document = _fail_one_member
+
+import import_cursor
+
+sys.exit(import_cursor.main(sys.argv[2:]))
+"""
+
+# 缩短 SQLite 忙等待，用来模拟写锁被另一个连接占用时的暂时性失败。
+LOCKED_APPLY = """
+import contextlib
+import os
+import runpy
+import sqlite3
+import sys
+
+sys.dont_write_bytecode = True
+scripts = sys.argv[1]
+sys.path.insert(0, scripts)
+
+import deepseek_core as core
+
+
+@contextlib.contextmanager
+def _short_connect(path, writable=False):
+    path = core.regular(path).resolve()
+    db = sqlite3.connect(
+        path.as_uri() + ("?mode=rw" if writable else "?mode=ro"),
+        uri=True,
+        timeout=0.2,
+    )
+    try:
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA foreign_keys=ON")
+        if not writable:
+            db.execute("PRAGMA query_only=ON")
+            db.execute("BEGIN")
+        yield db
+    finally:
+        db.close()
+
+
+core.connect = _short_connect
+
+entry = os.path.join(scripts, "import_cursor.py")
+sys.argv = [entry] + sys.argv[2:]
+runpy.run_path(entry, run_name="__main__")
+"""
+
+
 class MigrationCase(unittest.TestCase):
     """A throwaway store, transcripts whose workspace is pinned by an @
     reference, and the CLI as a child process."""
@@ -596,6 +689,21 @@ class MigrationCase(unittest.TestCase):
             ).fetchone()
         finally:
             db.close()
+
+
+class RunnerCase(MigrationCase):
+    """Runs a patched runner script in a child process and returns its result."""
+
+    def run_runner(self, source, *args):
+        runner = self.tmp / "runner.py"
+        runner.write_text(source, encoding="utf-8")
+        return subprocess.run(
+            [sys.executable, "-B", str(runner), str(SCRIPTS), *args],
+            capture_output=True,
+            text=True,
+            env=self._env(),
+            cwd=str(self.tmp),
+        )
 
 
 class InterruptedApplyTest(MigrationCase):
@@ -1001,10 +1109,182 @@ class SearchIndexTest(MigrationCase):
             db.commit()
         finally:
             db.close()
-        # The row was rewritten after the import, so its baseline no longer
-        # matches: undo refuses until it is forced.
-        self.run_cli("undo", "--report", str(path), *self.flags(), expect=3)
-        self.run_cli("undo", "--report", str(path), "--force", *self.flags())
+        # 回滚分组时同步刷新了导入撤销基线：这条会话只被改过本插件自己会写的
+        # 字段，所以撤销不再需要 --force。
+        self.run_cli("undo", "--report", str(path), *self.flags())
+        self.assertEqual(self.load(path)["state"], "undone")
+        self.assertIsNone(self._session_row(target, "session_id"))
+        self.assertEqual(self.counts(), self.baseline)
+        self.assertEqual(self.history_files(), 0)
+
+
+TEAM_A = "55555555-5555-4555-8555-555555555555"
+TEAM_B = "66666666-6666-4666-8666-666666666666"
+
+
+class SplitRetryTest(RunnerCase):
+    def test_split_retry_reuses_a_project_created_by_an_earlier_member(self):
+        team = self.projects / "team"
+        team.mkdir()
+        first = self._transcript(TEAM_A, team)
+        gamma = self._transcript(GAMMA, team)
+        second = self._transcript(TEAM_B, team)
+        path, report = self.plan(first, gamma, second, name="plan.json")
+
+        proc = self.run_runner(
+            FAIL_ONE_MEMBER_WRITE, "apply", "--report", str(path), *self.flags()
+        )
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        after = self.load(path)
+        entries = self.by_source(after)
+        self.assertEqual(after["state"], "completed-with-errors")
+        self.assertEqual(entries[TEAM_A]["status"], "imported")
+        self.assertEqual(entries[GAMMA]["status"], "failed")
+        self.assertIn("injected write failure", entries[GAMMA]["error"])
+        # 同批后面的正常成员必须能采用前一个成员重试时新建的项目。
+        self.assertEqual(entries[TEAM_B]["status"], "imported")
+        self.assertEqual(self.counts()["local_runtime_sessions"], 3)
+        self.assertEqual(
+            self.counts()["local_runtime_projects"],
+            self.baseline["local_runtime_projects"] + 1,
+        )
+        workspace = entries[TEAM_A]["plan"]["workspace"]
+        db = sqlite3.connect("file:" + str(self.database) + "?mode=ro", uri=True)
+        try:
+            projects = db.execute(
+                "SELECT COUNT(*) FROM local_runtime_projects"
+                " WHERE project_kind='workspace' AND workspace_dir=?",
+                (workspace,),
+            ).fetchone()[0]
+        finally:
+            db.close()
+        self.assertEqual(projects, 1)
+        self.assertEqual(len(after["batches"]), 2)
+        for batch in after["batches"]:
+            self.assertTrue(os.path.isfile(batch["undo"]), batch)
+            self.assertEqual(batch["status"], "imported")
+
+        self.run_cli("undo", "--report", str(path), *self.flags())
+        self.assertEqual(self.load(path)["state"], "undone")
+        self.assertEqual(self.counts(), self.baseline)
+        self.assertEqual(self.history_files(), 0)
+
+
+class CrossReportRecoveryTest(RunnerCase):
+    def test_recovery_does_not_move_another_reports_uncommitted_directories(self):
+        path_a, _ = self.plan(self.sources[ALPHA], self.sources[BETA], name="a.json")
+        path_b, _ = self.plan(self.sources[ALPHA], self.sources[BETA], name="b.json")
+
+        # A 在写入前中断：报告里留下 running 与 A 的归属标识，磁盘上没有目录。
+        self.run_crash(
+            CRASH_BEFORE_COMMIT, "apply", "--report", str(path_a), *self.flags()
+        )
+        crashed_a = self.load(path_a)
+        self.assertEqual(
+            [entry["status"] for entry in crashed_a["sessions"]], ["running", "running"]
+        )
+        self.assertEqual(crashed_a["batches"], [])
+        self.assertEqual(self.history_files(), 0)
+
+        # B 在数据库提交前中断：历史目录已落盘并带 B 的归属标记。
+        self.run_crash(
+            CRASH_BEFORE_DB_COMMIT, "apply", "--report", str(path_b), *self.flags()
+        )
+        crashed_b = self.load(path_b)
+        self.assertEqual(
+            [entry["status"] for entry in crashed_b["sessions"]], ["running", "running"]
+        )
+        self.assertEqual(crashed_b["batches"], [])
+        self.assertEqual(self.counts(), self.baseline)
+        relatives = {
+            entry["sourceId"]: entry["plan"]["historyRelativeDir"]
+            for entry in crashed_b["sessions"]
+        }
+        directories = [
+            self.data / "v2" / "sessions" / relative
+            for relative in relatives.values()
+        ]
+        for directory in directories:
+            self.assertTrue((directory / "cursor-migration.json").is_file())
+            self.assertTrue((directory / "messages.jsonl").is_file())
+
+        # 恢复 A：同源另一份报告的目录归属不一致，必须保持原样并报告。
+        refused = self.run_cli(
+            "apply", "--report", str(path_a), *self.flags(), expect=1
+        )
+        error = json.loads((refused.stderr or refused.stdout).strip().splitlines()[-1])
+        self.assertIn("未改动磁盘", error["error"])
+        self.assertIn("归属", error["error"])
+        for directory in directories:
+            self.assertTrue((directory / "cursor-migration.json").is_file())
+            self.assertTrue((directory / "messages.jsonl").is_file())
+        lock = self.data / "zcode-migration"
+        self.assertEqual(list(lock.glob("recovered-*")) if lock.is_dir() else [], [])
+        again_a = self.load(path_a)
+        self.assertEqual(
+            [entry["status"] for entry in again_a["sessions"]], ["running", "running"]
+        )
+        self.assertEqual(again_a["batches"], [])
+        self.assertEqual(self.counts(), self.baseline)
+
+        # 恢复 B：归属一致，隔离自己的目录后重新导入成功。
+        self.run_cli("apply", "--report", str(path_b), *self.flags())
+        resumed_b = self.load(path_b)
+        self.assertEqual(resumed_b["state"], "completed")
+        self.assertEqual(
+            {entry["status"] for entry in resumed_b["sessions"]}, {"imported"}
+        )
+        self.assertEqual(resumed_b["batches"][0]["status"], "imported")
+        self.assertEqual(self.counts()["local_runtime_sessions"], 3)
+        for entry in resumed_b["sessions"]:
+            self.assertEqual(len(entry["recoveredDirectories"]), 1)
+
+        self.run_cli("undo", "--report", str(path_b), *self.flags())
+        self.assertEqual(self.load(path_b)["state"], "undone")
+        self.assertEqual(self.counts(), self.baseline)
+        self.assertEqual(self.history_files(), 0)
+
+
+class WriteLockRetryTest(RunnerCase):
+    def test_a_write_lock_failure_keeps_the_entry_pending_for_the_same_report(self):
+        path, _ = self.plan(self.sources[ALPHA], self.sources[BETA], name="plan.json")
+        holder = sqlite3.connect(str(self.database), isolation_level=None)
+        self.addCleanup(holder.close)
+        holder.execute("BEGIN IMMEDIATE")
+        try:
+            proc = self.run_runner(
+                LOCKED_APPLY, "apply", "--report", str(path), *self.flags()
+            )
+        finally:
+            holder.execute("ROLLBACK")
+            holder.close()
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        locked = self.load(path)
+        self.assertEqual(locked["state"], "completed-with-errors")
+        self.assertEqual(
+            [entry["status"] for entry in locked["sessions"]], ["ready", "ready"]
+        )
+        for entry in locked["sessions"]:
+            self.assertIn("locked", entry["error"].lower())
+            self.assertNotIn("attemptId", entry)
+            self.assertNotIn("undoRun", entry)
+        self.assertEqual(locked["batches"], [])
+        self.assertEqual(self.counts(), self.baseline)
+
+        # 释放写锁后，用原报告重试：指纹与计划校验不变，条目被重新处理。
+        proc = self.run_cli("apply", "--report", str(path), *self.flags())
+        self.assertEqual(self.result(proc)["status"], "completed")
+        resumed = self.load(path)
+        self.assertEqual(resumed["state"], "completed")
+        self.assertEqual(
+            {entry["status"] for entry in resumed["sessions"]}, {"imported"}
+        )
+        for entry in resumed["sessions"]:
+            self.assertNotIn("error", entry)
+        self.assertEqual(self.counts()["local_runtime_sessions"], 3)
+        self.assertEqual(len(resumed["batches"]), 1)
+
+        self.run_cli("undo", "--report", str(path), *self.flags())
         self.assertEqual(self.counts(), self.baseline)
         self.assertEqual(self.history_files(), 0)
 

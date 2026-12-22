@@ -193,17 +193,23 @@ def _shaped(row):
 
 
 def _owns_project(row, own):
-    """True when this plugin's own import journal proves it created this folder:
-    the journal recorded that the folder did not exist before the import wrote it,
-    and the after-image it recorded still matches the row. A folder this plugin
-    cannot prove it created is never re-pathed, removed or hidden."""
-    proof = own.get(row["project_id"])
-    if not proof:
+    """True when this plugin's own records prove it created this folder and the
+    state they recorded still matches the row: the import journal recorded that
+    the folder did not exist before the import wrote it and its after-image still
+    matches, or this plugin itself later re-pathed or hid the folder and recorded
+    the state it wrote. A folder this plugin cannot prove it created is never
+    re-pathed, removed or hidden, and a folder the user or the app changed since
+    matches neither proof."""
+    proofs = own.get(row["project_id"])
+    if not proofs:
         return False
-    return (
+    if isinstance(proofs, dict):
+        proofs = [proofs]
+    return any(
         proof["workspace"] == row["workspace_dir"]
         and proof["hidden"] == row["hidden"]
         and proof["extra"] == row["extra_data_json"]
+        for proof in proofs
     )
 
 
@@ -458,7 +464,7 @@ def scan(db, target):
     # The loops below use `target` for a resolved path; the data directory this
     # plugin's own records are read from is kept under another name.
     data_dir = target
-    own = undo.created_projects(data_dir)
+    own = undo.owned_projects(data_dir, db)
     not_owned = {"sessions": 0, "projects": 0, "folders": 0}
 
     def resolve(path):
@@ -784,6 +790,53 @@ def _session_params(
     )
 
 
+def _remember(db, project_id, out):
+    """事务内读回本插件刚改写的项目行，记进待写维护凭据。"""
+    row = db.execute(
+        "SELECT workspace_dir,hidden,extra_data_json FROM local_runtime_projects"
+        " WHERE project_id=?",
+        (project_id,),
+    ).fetchone()
+    if row is not None:
+        out[project_id] = {
+            "workspace": row["workspace_dir"],
+            "hidden": row["hidden"],
+            "extra": row["extra_data_json"],
+        }
+
+
+def _recheck_visibility(db, entry):
+    """事务内重新读取来源与目标项目的可见性，返回跳过原因，没有冲突时为空串。
+
+    scan() 在事务外读完会话与两个项目的可见性；另一个连接可以在扫描之后把来源
+    或目标项目隐藏起来。这里在写锁内按当前行再判一次：冲突的条目保持原样并被
+    报告，绝不把一条可见会话写进会被隐藏的项目里。"""
+    row = db.execute(
+        "SELECT visibility,archived,session_kind FROM local_runtime_sessions"
+        " WHERE session_id=?",
+        (entry["sessionId"],),
+    ).fetchone()
+    if row is None:
+        return ""
+    old = db.execute(
+        "SELECT hidden,extra_data_json FROM local_runtime_projects WHERE project_id=?",
+        (entry["projectId"],),
+    ).fetchone()
+    if entry["projectWorkspace"] != entry["oldProjectWorkspace"]:
+        target = db.execute(
+            "SELECT hidden,extra_data_json FROM local_runtime_projects"
+            " WHERE project_kind='workspace' AND workspace_dir=?",
+            (entry["projectWorkspace"],),
+        ).fetchone()
+    else:
+        target = old
+    return regroup.visibility_change_reason(
+        row,
+        regroup.project_block_reason(old) if old is not None else "",
+        regroup.project_block_reason(target) if target is not None else "",
+    )
+
+
 def preview(db, target):
     return summarize(scan(db, target))
 
@@ -792,15 +845,26 @@ def apply(db, target):
     """Rewrite only what scan() found, and only while the row still holds the
     value that was read: a row the app moved in the meantime is left alone."""
     result = scan(db, target)
-    own = undo.created_projects(target)
     ids = [entry["sessionId"] for entry in result["entries"]]
-    before = undo.states(db, target, ids)
     sessions = 0
     projects = 0
     removed = []
+    hidden = []
+    kept = []
+    conflicts = []
+    maintained = {}
+    own = {}
+    before = {}
+    after = {}
+    written = set()
+    dropped = set()
     if not db.in_transaction:
         db.execute("BEGIN IMMEDIATE")
     try:
+        # 写锁已经拿到：归属凭据与写前状态在锁内读，写后状态在提交前读，两者
+        # 之间只有本次维护自己的写入；并发续聊不会被吸收进撤销基线。
+        own = undo.owned_projects(target, db)
+        before = undo.states(db, target, ids)
         # The sessions each folder this run re-paths held when the run started.
         # restore() uses them to tell a session that joined the folder later
         # apart from one this run could not move and left behind.
@@ -821,7 +885,25 @@ def apply(db, target):
                 (change["workspace"], change["projectId"], change["oldWorkspace"]),
             )
             projects += cursor.rowcount
+            if cursor.rowcount:
+                # 本插件改写了项目路径：记下写入后的当前状态，作为后续修复
+                # 可验证的归属凭据（导入撤销日志里的原始快照保持不变）。
+                _remember(db, change["projectId"], maintained)
         for entry in result["entries"]:
+            reason = _recheck_visibility(db, entry)
+            if reason:
+                # 扫描之后来源或目标项目被隐藏：保持原样并报告。
+                conflicts.append(
+                    {
+                        "sessionId": entry["sessionId"],
+                        "projectId": entry["projectId"],
+                        "workspace": entry["workspace"],
+                        "projectWorkspace": entry["projectWorkspace"],
+                        "oldProjectWorkspace": entry["oldProjectWorkspace"],
+                        "reason": reason,
+                    }
+                )
+                continue
             cursor = db.execute(
                 SESSION_UPDATE,
                 _session_params(
@@ -836,6 +918,8 @@ def apply(db, target):
             )
             sessions += cursor.rowcount
             if cursor.rowcount:
+                # 只有真正写进去的会话才算这次维护的结果。
+                written.add(entry["sessionId"])
                 # The app does not maintain the search index from a trigger.
                 m.refresh_search_document(db, entry["sessionId"])
         _reaggregate(
@@ -850,11 +934,12 @@ def apply(db, target):
             cursor = db.execute(PROJECT_DELETE, (row["project_id"],))
             if cursor.rowcount:
                 removed.append({column: row[column] for column in PROJECT_COLUMNS})
+                dropped.add(row["project_id"])
+                maintained.pop(row["project_id"], None)
         # What the task list still shows although its directory is gone goes
         # out of the sidebar the way the app itself takes a folder out.
         now = int(time.time() * 1000)
         clear, kept = _stale_folders(db, own, after_repair=True)
-        hidden = []
         for item in clear:
             marked = _removal(_extra_object(item["extra"]), now)
             if marked is None:
@@ -864,6 +949,9 @@ def apply(db, target):
             )
             if cursor.rowcount:
                 hidden.append({**item, "marked": marked, "atMs": now})
+                # 本插件改写了项目可见状态：同样记下写入后的当前状态。
+                _remember(db, item["projectId"], maintained)
+        after = undo.states(db, target, ids)
         db.commit()
     except Exception:
         db.rollback()
@@ -887,16 +975,25 @@ def apply(db, target):
         "sessionConflicts": result["sessionConflicts"],
         "projectSessions": project_sessions,
     }
+    report["visibilityConflicts"] = conflicts
     report["after"] = readback(db)
     report["undoJournals"] = undo.maintain(
-        db, target, before, undo.states(db, target, ids), "relocate"
+        db, target, before, after, "relocate", written
     )
+    report["maintainedProjects"] = undo.maintain_project(target, maintained)
+    if dropped:
+        # 这些项目行已经删除：它们在维护凭据里的条目一并撤销。
+        report["forgottenProjects"] = undo.forget_maintained(target, dropped)
     return report
 
 
-def restore(db, journal):
+def restore(db, journal, target):
     """Put the rows back; a row that no longer holds the directory this run
     wrote is left alone so a later change by the app is never overwritten.
+
+    target is this plugin's own data directory: the rollback is itself a
+    maintenance run, so the import undo journals are brought up to date from
+    the states read right before and right after it wrote.
 
     A project folder that now holds sessions the journal does not know about, or
     whose old directory is occupied by a project the app created later, is kept
@@ -933,14 +1030,23 @@ def restore(db, journal):
     skipped_removed = []
     ensured_ids = set()
     relinked_from = set()
+    written = set()
+    rolled_back = set()
+    skipped_ids = set()
     entry_ids = {
         entry.get("sessionId")
         for entry in entries
         if isinstance(entry, dict) and entry.get("sessionId")
     }
+    ids = sorted(entry_ids)
+    before = {}
+    after = {}
     if not db.in_transaction:
         db.execute("BEGIN IMMEDIATE")
     try:
+        # 回滚同样是本插件自己的维护：写前写后状态都在锁内采集，提交后按保守
+        # 校验刷新导入撤销基线，让回滚之后仍能非强制撤销那次导入。
+        before = undo.states(db, target, ids)
         # Rebuild removed folder rows first: a folder that was both re-pathed
         # and deleted is rebuilt carrying the path apply() wrote, so the guarded
         # directory rollback below can match it and put the original back.
@@ -959,6 +1065,8 @@ def restore(db, journal):
                         "reason": "project-id-occupied",
                     }
                 )
+                if isinstance(project_id, int):
+                    skipped_ids.add(project_id)
                 continue
             if row.get("project_kind") == "workspace" and db.execute(
                 "SELECT project_id FROM local_runtime_projects"
@@ -975,11 +1083,15 @@ def restore(db, journal):
                         "reason": "workspace-occupied",
                     }
                 )
+                if isinstance(project_id, int):
+                    skipped_ids.add(project_id)
                 continue
             db.execute(
                 PROJECT_INSERT, [row.get(column) for column in PROJECT_COLUMNS]
             )
             folders_restored += 1
+            if isinstance(project_id, int):
+                rolled_back.add(project_id)
         for change in projects:
             if not isinstance(change, dict):
                 continue
@@ -1048,6 +1160,9 @@ def restore(db, journal):
                 (change["oldWorkspace"], project_id, change["workspace"]),
             )
             projects_restored += cursor.rowcount
+            if cursor.rowcount:
+                # 这个项目确实被回滚了：它的维护凭据随之撤销。
+                rolled_back.add(project_id)
         # A folder this run took out of the sidebar goes back in, as long as
         # nothing has changed it since.
         for item in hidden:
@@ -1065,6 +1180,9 @@ def restore(db, journal):
                 ),
             )
             folders_shown += cursor.rowcount
+            if cursor.rowcount:
+                # 可见状态确实被还原了：它的维护凭据随之撤销。
+                rolled_back.add(item.get("projectId"))
         now = int(time.time() * 1000)
         for entry in entries:
             if not isinstance(entry, dict):
@@ -1084,6 +1202,8 @@ def restore(db, journal):
             restored += cursor.rowcount
             if not cursor.rowcount:
                 continue
+            # 只有真正写回去的会话才算这次回滚的结果。
+            written.add(entry["sessionId"])
             m.refresh_search_document(db, entry["sessionId"])
             # Keep the session's project_id pointing at the project row that
             # stands at its restored project directory, also when the original
@@ -1145,6 +1265,7 @@ def restore(db, journal):
                 ],
             ),
         )
+        after = undo.states(db, target, ids)
         db.commit()
     except Exception:
         db.rollback()
@@ -1158,4 +1279,13 @@ def restore(db, journal):
         "retainedProjects": retained,
         "skippedRemovedProjects": skipped_removed,
         "after": readback(db),
+        "undoJournals": undo.maintain(
+            db, target, before, after, "relocate", written
+        ),
+        # 只撤销确实回滚掉的项目的维护凭据：保留在当前路径的项目（后来加入了
+        # 会话，或旧路径已被别的项目占用）以及没被改动的项目，凭据继续有效，
+        # 下一次修复仍然认得它们。
+        "maintainedProjects": undo.forget_maintained(
+            target, (rolled_back | skipped_ids) - retained_ids
+        ),
     }

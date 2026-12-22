@@ -29,8 +29,12 @@ ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / "miniapp" / "python"
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(SCRIPTS))
+HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
 
 import cursor_source as cs  # noqa: E402
+import test_interrupted_apply as harness  # noqa: E402
 
 AGENT = "mavis"
 AMBIGUOUS_MESSAGE = "路径在多个卷上同时存在，无法确定工作目录："
@@ -621,6 +625,225 @@ class WindowsReferenceTest(unittest.TestCase):
             self.skipTest("a Windows path may really exist there")
         self.assertEqual(cs._reference_dir("C:\\work\\proj\\a.txt", False), "")
         self.assertEqual(cs._reference_dir("C:\\work\\proj\\a.txt", True), "")
+
+
+class ProjectNameLayoutTest(unittest.TestCase):
+    """工程名只按转录布局解析：扫描根内按相对布局取第一层工程目录，扫描根之外
+    的历史来源路径按最近的转录布局反推；扫描根或其祖先目录名恰好是
+    agent-transcripts 时不能被误用，无法证明布局时返回空字符串。"""
+
+    def setUp(self):
+        if os.name == "nt":
+            self.skipTest("POSIX 目录布局与软链接在这里验证")
+        self.tmp = Path(os.path.realpath(tempfile.mkdtemp(prefix="cursor-project-name-")))
+        self.addCleanup(shutil.rmtree, str(self.tmp), True)
+        if any(char.isspace() for char in str(self.tmp)):
+            self.skipTest("the temp directory path contains whitespace")
+        self.scan = self.tmp / "scan"
+        self.scan.mkdir()
+        self._saved_scan_dir = cs._scan_dir
+        self._saved_volumes = cs._volume_roots_cache
+        cs._scan_dir = ""
+        cs._volume_roots_cache = None
+        cs._project_cache.clear()
+        cs._attachment_cache.clear()
+        self.addCleanup(self._restore_module_state)
+
+    def _restore_module_state(self):
+        cs._project_cache.clear()
+        cs._attachment_cache.clear()
+        cs._scan_dir = self._saved_scan_dir
+        cs._volume_roots_cache = self._saved_volumes
+
+    def _write(self, root, folder, stem, question="你好"):
+        directory = root / folder / "agent-transcripts" / stem
+        directory.mkdir(parents=True, exist_ok=True)
+        rows = [
+            {
+                "role": "user",
+                "message": {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": "<user_query>" + question + "</user_query>"}
+                    ],
+                },
+            },
+            {
+                "role": "assistant",
+                "message": {"role": "assistant", "content": [{"type": "text", "text": "已查看。"}]},
+            },
+        ]
+        path = directory / (stem + ".jsonl")
+        with open(str(path), "w", encoding="utf-8", newline="\n") as handle:
+            for row in rows:
+                handle.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
+        return path
+
+    def test_scan_root_under_agent_transcripts_ancestor_keeps_first_level_project(self):
+        ancestor = self.tmp / "agent-transcripts"
+        root = ancestor / "scan-root"
+        path = self._write(root, "proj-under-root", "ancestor01")
+        cs.set_scan_dir(str(root))
+
+        self.assertEqual(cs.project_name(str(path)), "proj-under-root")
+        # 通过指向扫描根的软链接传入，也按 realpath 的相对布局解析。
+        link = self.tmp / "scan-link"
+        os.symlink(str(root), str(link))
+        linked = link / "proj-under-root" / "agent-transcripts" / "ancestor01" / "ancestor01.jsonl"
+        self.assertEqual(cs.project_name(str(linked)), "proj-under-root")
+        # 扫描根自身和根内不符合转录布局的路径都不猜，也不回头使用祖先目录名。
+        self.assertEqual(cs.project_name(str(root)), "")
+        loose = root / "loose.jsonl"
+        loose.write_text("", encoding="utf-8")
+        self.assertEqual(cs.project_name(str(loose)), "")
+
+    def test_saved_source_outside_scan_root_uses_nearest_transcript_layout(self):
+        cs.set_scan_dir(str(self.scan))
+        # 历史来源路径在扫描根之外，且它的祖先目录也叫 agent-transcripts：
+        # 必须取最靠后的转录标记前一级目录，而不是第一个标记的上级。
+        historical = (
+            self.tmp
+            / "agent-transcripts"
+            / "old"
+            / "old-proj"
+            / "agent-transcripts"
+            / "conv01"
+            / "conv01.jsonl"
+        )
+        historical.parent.mkdir(parents=True)
+        historical.write_text("", encoding="utf-8")
+        self.assertEqual(cs.project_name(str(historical)), "old-proj")
+
+        # 只有祖先目录叫 agent-transcripts、路径本身不是转录布局时不猜。
+        loose = self.tmp / "agent-transcripts" / "loose.jsonl"
+        loose.parent.mkdir(parents=True, exist_ok=True)
+        loose.write_text("", encoding="utf-8")
+        self.assertEqual(cs.project_name(str(loose)), "")
+        note = self.tmp / "agent-transcripts" / "old" / "note.txt"
+        note.parent.mkdir(parents=True, exist_ok=True)
+        note.write_text("", encoding="utf-8")
+        self.assertEqual(cs.project_name(str(note)), "")
+        # 完全没有转录布局的路径返回空字符串。
+        plain = self.tmp / "plain" / "x.jsonl"
+        self.assertEqual(cs.project_name(str(plain)), "")
+
+
+class ProjectNameAncestorEndToEndTest(harness.MigrationCase):
+    """扫描根的祖先目录名为 agent-transcripts 时，扫描、预览和分组路径仍按
+    扫描根下的第一层工程目录解析，不受祖先目录名影响。"""
+
+    def setUp(self):
+        super(ProjectNameAncestorEndToEndTest, self).setUp()
+        self.ancestor = self.tmp / "agent-transcripts"
+        self.hosted_scan = self.ancestor / "scan-root"
+        self.hosted_scan.mkdir(parents=True)
+        self.folder = _folder_name(self.alpha)
+        self.transcript = self._named_transcript(
+            self.hosted_scan, self.folder, "ancestor0001", "总结一下这个工程"
+        )
+
+    def _named_transcript(self, root, folder, stem, question):
+        directory = root / folder / "agent-transcripts" / stem
+        directory.mkdir(parents=True, exist_ok=True)
+        rows = [
+            {
+                "role": "user",
+                "message": {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": "<user_query>" + question + "</user_query>"}
+                    ],
+                },
+            },
+            {
+                "role": "assistant",
+                "message": {"role": "assistant", "content": [{"type": "text", "text": "已查看。"}]},
+            },
+        ]
+        path = directory / (stem + ".jsonl")
+        with open(str(path), "w", encoding="utf-8", newline="\n") as handle:
+            for row in rows:
+                handle.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
+        return path
+
+    def flags(self, scan=None):
+        return [
+            "--data-dir",
+            str(self.data),
+            "--scan-dir",
+            str(scan if scan is not None else self.hosted_scan),
+            "--agent",
+            harness.AGENT,
+        ]
+
+    def test_scan_and_plan_keep_the_first_level_project_under_the_ancestor(self):
+        expected = os.path.realpath(str(self.alpha))
+        listed = self.result(self.run_cli("scan", *self.flags()))
+        self.assertEqual(listed["errors"], [])
+        self.assertEqual(len(listed["sessions"]), 1)
+        entry = listed["sessions"][0]
+        self.assertEqual(entry["sourcePath"], str(self.transcript))
+        self.assertEqual(entry["project"], self.folder)
+        self.assertEqual(entry["targetWorkspace"], expected)
+        self.assertEqual(entry["status"], "new")
+
+        _, report = self.plan(self.transcript, name="ancestor-plan.json")
+        planned = report["sessions"][0]
+        self.assertEqual(planned["status"], "ready")
+        self.assertEqual(planned["plan"]["workspace"], expected)
+
+    def test_regroup_preview_and_grouping_resolve_the_saved_source(self):
+        expected = os.path.realpath(str(self.alpha))
+        path, report = self.plan(self.transcript, name="ancestor-import.json")
+        self.assertEqual(report["sessions"][0]["plan"]["workspace"], expected)
+        self.run_cli("apply", "--report", str(path), *self.flags())
+        target = report["sessions"][0]["plan"]["targetId"]
+        workspace, project_workspace = self._session_row(
+            target, "workspace_dir,project_workspace_dir"
+        )
+        self.assertEqual(workspace, expected)
+        self.assertEqual(project_workspace, expected)
+
+        # 模拟会话停在历史索引目录：regroup 预览与分组要把它放回工程目录。
+        index_dir = os.path.realpath(str(self.index))
+        db = sqlite3.connect(str(self.database))
+        try:
+            db.execute(
+                "UPDATE local_runtime_sessions SET workspace_dir=?,"
+                " project_workspace_dir=?,"
+                " record_json=json_set(record_json,'$.workspaceDir',?)"
+                " WHERE session_id=?",
+                (index_dir, index_dir, index_dir, target),
+            )
+            db.commit()
+        finally:
+            db.close()
+
+        # 来源路径在扫描根范围内：按相对布局解析。
+        inside = self.result(self.run_cli("regroup", *self.flags()))
+        self.assertEqual(inside["scanned"], 1)
+        self.assertEqual(inside["movable"], 1)
+        self.assertEqual(inside["skipped"], 0)
+        self.assertEqual(inside["groups"], [{"workspace": expected, "count": 1}])
+
+        # 换一个空的扫描根，来源路径成为扫描根之外的历史路径：按最近的转录布局解析。
+        other_scan = self.tmp / "agent-transcripts" / "other-empty-scan"
+        other_scan.mkdir(parents=True)
+        outside = self.result(self.run_cli("regroup", *self.flags(other_scan)))
+        self.assertEqual(outside["scanned"], 1)
+        self.assertEqual(outside["movable"], 1)
+        self.assertEqual(outside["skipped"], 0)
+        self.assertEqual(outside["groups"], [{"workspace": expected, "count": 1}])
+
+        rollback = self.reports / "ancestor-regroup.json"
+        self.run_cli(
+            "regroup", "--apply", "--rollback", str(rollback), *self.flags(other_scan)
+        )
+        workspace, project_workspace = self._session_row(
+            target, "workspace_dir,project_workspace_dir"
+        )
+        self.assertEqual(workspace, expected)
+        self.assertEqual(project_workspace, expected)
 
 
 if __name__ == "__main__":
