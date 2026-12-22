@@ -176,3 +176,239 @@ test('core item flow: create, edit, status timestamps, stats and delete', async 
   assert.equal(removedAgain.status, 404);
   assert.equal(removedAgain.body.error, 'item_not_found');
 });
+
+test('JSON import merges by id: updates matching items, appends new ones, keeps the rest', async (t) => {
+  const app = await boot();
+  t.after(() => app.close());
+
+  const initial = await request(app.base, '/api/snapshot');
+  const seed = initial.body.items.find((entry) => entry.id === 'seed-1');
+  assert.ok(seed);
+
+  const exportedItems = [
+    {
+      ...seed,
+      title: '导入恢复后的标题',
+      priority: '低',
+      status: '已完成',
+      startedAt: 1700000000000,
+      completedAt: 1700000001000,
+      killedAt: null,
+      updatedAt: 1700000001000,
+    },
+    {
+      id: 'imported-1',
+      title: '导入的新条目',
+      note: '来自备份',
+      type: '灵感',
+      priority: '高',
+      status: '推进中',
+      archive: '不归档',
+      createdAt: 1690000000000,
+      updatedAt: 1690000000500,
+      startedAt: 1690000000500,
+      completedAt: null,
+      killedAt: null,
+    },
+  ];
+
+  // 本地先新增一条不在导入文件里的条目，导入后必须保留
+  const local = await request(app.base, '/api/items', { method: 'POST', body: { title: '本地新增条目' } });
+  const localItem = local.body.items.find((entry) => entry.title === '本地新增条目');
+
+  const imported = await request(app.base, '/api/import', { method: 'POST', body: { items: exportedItems } });
+  assert.equal(imported.status, 200);
+  assert.deepEqual(imported.body.result, { added: 1, updated: 1 });
+
+  const snapshot = imported.body.snapshot;
+  const restored = snapshot.items.find((entry) => entry.id === 'seed-1');
+  assert.equal(restored.title, '导入恢复后的标题');
+  assert.equal(restored.priority, '低');
+  assert.equal(restored.status, '已完成');
+  assert.equal(restored.startedAt, 1700000000000);
+  assert.equal(restored.completedAt, 1700000001000);
+  assert.equal(restored.killedAt, null);
+
+  const appended = snapshot.items.find((entry) => entry.id === 'imported-1');
+  assert.equal(appended.title, '导入的新条目');
+  assert.equal(appended.status, '推进中');
+  assert.equal(appended.createdAt, 1690000000000);
+  assert.equal(snapshot.items.some((entry) => entry.id === localItem.id), true);
+  assert.equal(snapshot.items.length, 7);
+  assert.equal(snapshot.focus.current.id, 'imported-1');
+});
+
+test('JSON import rejects invalid items atomically with a row number in the message', async (t) => {
+  const app = await boot();
+  t.after(() => app.close());
+
+  const initial = await request(app.base, '/api/snapshot');
+  const seed = initial.body.items.find((entry) => entry.id === 'seed-1');
+  const validNew = {
+    id: 'should-not-land',
+    title: '不该写入的条目',
+    note: '',
+    type: '想法',
+    priority: '中',
+    status: '停放',
+    archive: '不归档',
+    createdAt: 1,
+    updatedAt: 1,
+    startedAt: null,
+    completedAt: null,
+    killedAt: null,
+  };
+
+  const missingList = await request(app.base, '/api/import', { method: 'POST', body: { rows: [] } });
+  assert.equal(missingList.status, 400);
+  assert.equal(missingList.body.error, 'invalid_import');
+
+  const missingId = await request(app.base, '/api/import', {
+    method: 'POST',
+    body: { items: [validNew, { ...validNew, id: ' ' }] },
+  });
+  assert.equal(missingId.status, 400);
+  assert.match(missingId.body.message, /第 2 条：缺少 id/);
+
+  const badStatus = await request(app.base, '/api/import', {
+    method: 'POST',
+    body: { items: [{ ...seed, status: '瞎写的状态' }] },
+  });
+  assert.equal(badStatus.status, 400);
+  assert.match(badStatus.body.message, /第 1 条：未知的状态/);
+
+  const badTime = await request(app.base, '/api/import', {
+    method: 'POST',
+    body: { items: [{ ...seed, createdAt: '不是时间' }] },
+  });
+  assert.equal(badTime.status, 400);
+  assert.match(badTime.body.message, /第 1 条：创建时间格式不对/);
+
+  // 超出 JS Date 可表示范围的时间戳（±8.64e15）会让客户端渲染时抛错，必须拒绝
+  const tooLargeTime = await request(app.base, '/api/import', {
+    method: 'POST',
+    body: { items: [{ ...validNew, createdAt: 8.64e15 + 1 }] },
+  });
+  assert.equal(tooLargeTime.status, 400);
+  assert.match(tooLargeTime.body.message, /第 1 条：创建时间格式不对/);
+
+  const tooLargeFlowTime = await request(app.base, '/api/import', {
+    method: 'POST',
+    body: { items: [{ ...validNew, startedAt: 1e20 }] },
+  });
+  assert.equal(tooLargeFlowTime.status, 400);
+  assert.match(tooLargeFlowTime.body.message, /第 1 条：开始时间格式不对/);
+
+  // 整批回滚：前一条合法的新条目也不能落库
+  const snapshot = await request(app.base, '/api/snapshot');
+  assert.equal(snapshot.body.items.some((entry) => entry.id === 'should-not-land'), false);
+  assert.equal(snapshot.body.items.length, 5);
+  assert.equal(app.errors.length, 0);
+});
+
+test('JSON import also accepts the older panel export format', async (t) => {
+  const app = await boot();
+  t.after(() => app.close());
+
+  const legacyItems = [
+    {
+      id: 8,
+      title: '旧版条目-停放',
+      note: '',
+      type: '需求',
+      priority: '高',
+      status: '停放',
+      archiveTo: '',
+      createdAt: '2026-12-17T16:29:07.382Z',
+      updatedAt: '2026-12-17T16:29:07.382Z',
+      statusChangedAt: '2026-12-17T16:29:07.382Z',
+    },
+    {
+      id: 2,
+      title: '旧版条目-推进中',
+      note: '说明',
+      type: '想法',
+      priority: '中',
+      status: '推进中',
+      archiveTo: '思路沉淀',
+      createdAt: '2026-12-16T17:02:56.397Z',
+      updatedAt: '2026-12-17T16:48:34.488Z',
+      statusChangedAt: '2026-12-17T16:48:34.488Z',
+    },
+    {
+      id: 1,
+      title: '旧版条目-已完成',
+      note: '',
+      type: '个人输出',
+      priority: '低',
+      status: '已完成',
+      archiveTo: '创意灵感',
+      createdAt: '2026-12-16T17:02:56.397Z',
+      updatedAt: '2026-12-17T16:43:20.750Z',
+      statusChangedAt: '2026-12-17T16:43:20.750Z',
+    },
+    {
+      id: 5,
+      title: '旧版条目-已砍掉',
+      note: '',
+      type: '灵感',
+      priority: '低',
+      status: '已砍掉',
+      archiveTo: '思路沉淀',
+      createdAt: '2026-12-16T17:02:56.397Z',
+      updatedAt: '2026-12-16T17:17:39.152Z',
+      statusChangedAt: '2026-12-16T17:17:39.152Z',
+    },
+  ];
+
+  const imported = await request(app.base, '/api/import', { method: 'POST', body: { items: legacyItems } });
+  assert.equal(imported.status, 200);
+  assert.deepEqual(imported.body.result, { added: 4, updated: 0 });
+
+  const snapshot = imported.body.snapshot;
+  const parked = snapshot.items.find((entry) => entry.id === '8');
+  assert.equal(parked.archive, '不归档');
+  assert.equal(parked.createdAt, Date.parse('2026-12-17T16:29:07.382Z'));
+  assert.equal(parked.startedAt, null);
+  const active = snapshot.items.find((entry) => entry.id === '2');
+  assert.equal(active.archive, '思路沉淀');
+  assert.equal(active.startedAt, Date.parse('2026-12-17T16:48:34.488Z'));
+  const done = snapshot.items.find((entry) => entry.id === '1');
+  assert.equal(done.completedAt, Date.parse('2026-12-17T16:43:20.750Z'));
+  const killed = snapshot.items.find((entry) => entry.id === '5');
+  assert.equal(killed.killedAt, Date.parse('2026-12-16T17:17:39.152Z'));
+  assert.equal(snapshot.items.length, 9);
+
+  // 同样内容再导一次：按 id 合并，只更新不新增
+  const again = await request(app.base, '/api/import', { method: 'POST', body: { items: legacyItems } });
+  assert.equal(again.status, 200);
+  assert.deepEqual(again.body.result, { added: 0, updated: 4 });
+  assert.equal(again.body.snapshot.items.length, 9);
+});
+
+test('JSON import accepts a backup larger than the single-item request limit', async (t) => {
+  const app = await boot();
+  t.after(() => app.close());
+
+  const items = Array.from({ length: 200 }, (_, index) => ({
+    id: `bulk-${index}`,
+    title: `批量导入 ${index}`,
+    note: 'n'.repeat(300),
+    type: '想法',
+    priority: '中',
+    status: '停放',
+    archive: '不归档',
+    createdAt: 1000 + index,
+    updatedAt: 1000 + index,
+    startedAt: null,
+    completedAt: null,
+    killedAt: null,
+  }));
+  const body = JSON.stringify({ items });
+  assert.ok(Buffer.byteLength(body) > 64 * 1024);
+
+  const imported = await request(app.base, '/api/import', { method: 'POST', body });
+  assert.equal(imported.status, 200);
+  assert.deepEqual(imported.body.result, { added: 200, updated: 0 });
+  assert.equal(imported.body.snapshot.items.length, 205);
+});

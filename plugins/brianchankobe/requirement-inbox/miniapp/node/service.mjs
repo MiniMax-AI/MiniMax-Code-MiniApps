@@ -12,6 +12,7 @@ const PRIORITY_RANK = { 高: 0, 中: 1, 低: 2 };
 
 const MAX_TITLE = 120;
 const MAX_NOTE = 500;
+const MAX_ID = 200;
 
 /** 业务错误：带 HTTP 状态码，路由层直接转成响应 */
 export class HttpError extends Error {
@@ -104,6 +105,53 @@ export function createService(handle) {
     mustGet(id);
     statements.remove.run(id);
     return { id };
+  }
+
+  /**
+   * 按 id 合并导入：同 id 的条目用导入内容整体覆盖（含原始时间戳），新 id 追加；
+   * 任一条校验失败都会抛错，由外层事务整批回滚。
+   * @param {unknown[]} items
+   */
+  function importItems(items) {
+    const normalized = items.map((raw, index) => normalizeImportedItem(raw, index));
+    let added = 0;
+    let updated = 0;
+    for (const item of normalized) {
+      if (statements.getById.get(item.id)) {
+        statements.importUpdate.run(
+          item.title,
+          item.note,
+          item.type,
+          item.priority,
+          item.status,
+          item.archive,
+          item.createdAt,
+          item.updatedAt,
+          item.startedAt,
+          item.completedAt,
+          item.killedAt,
+          item.id,
+        );
+        updated += 1;
+      } else {
+        statements.insert.run(
+          item.id,
+          item.title,
+          item.note,
+          item.type,
+          item.priority,
+          item.status,
+          item.archive,
+          item.createdAt,
+          item.updatedAt,
+          item.startedAt,
+          item.completedAt,
+          item.killedAt,
+        );
+        added += 1;
+      }
+    }
+    return { added, updated };
   }
 
   /** 统计：停放数量、推进中数量、本周新增、本周砍掉 */
@@ -232,6 +280,7 @@ export function createService(handle) {
     updateItem,
     changeStatus,
     deleteItem,
+    importItems,
     getStats,
     getFocus,
     getSnapshot,
@@ -283,6 +332,97 @@ function readEnum(value, allowed, label, fallback) {
     throw new HttpError(400, 'invalid_input', `未知的${label}：${value}`);
   }
   return value;
+}
+
+/**
+ * 校验并规整一条待导入的条目；错误信息带上序号，方便在导入文件里定位。
+ * 兼容两个版本：当前导出（字符串 id、archive、毫秒时间戳、三个流转时间）与
+ * 旧版面板导出（数字 id、archiveTo、ISO 时间字符串、只有一个 statusChangedAt）。
+ */
+function normalizeImportedItem(raw, index) {
+  const prefix = `第 ${index + 1} 条：`;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new HttpError(400, 'invalid_import', `${prefix}格式不对。`);
+  }
+  let id = '';
+  if (typeof raw.id === 'string') id = raw.id.trim();
+  else if (typeof raw.id === 'number' && Number.isFinite(raw.id)) id = String(raw.id);
+  if (!id) {
+    throw new HttpError(400, 'invalid_import', `${prefix}缺少 id，无法按 id 合并。`);
+  }
+  if (id.length > MAX_ID) {
+    throw new HttpError(400, 'invalid_import', `${prefix}id 太长了。`);
+  }
+  try {
+    const now = Date.now();
+    const createdAt = readTimestamp(raw.createdAt, now, '创建时间');
+    const updatedAt = readTimestamp(raw.updatedAt, createdAt, '更新时间');
+    const status = readEnum(raw.status, STATUSES, '状态');
+
+    // 归档字段：当前版本叫 archive；旧版叫 archiveTo，空字符串表示「不归档」
+    let archiveValue = raw.archive;
+    if (archiveValue === undefined && raw.archiveTo !== undefined) {
+      archiveValue = raw.archiveTo === '' ? '不归档' : raw.archiveTo;
+    }
+
+    let startedAt = readOptionalTimestamp(raw.startedAt, '开始时间');
+    let completedAt = readOptionalTimestamp(raw.completedAt, '完成时间');
+    let killedAt = readOptionalTimestamp(raw.killedAt, '砍掉时间');
+    // 旧版只有一个 statusChangedAt：按当前状态折算成对应的流转时间
+    const changedAt = readOptionalTimestamp(raw.statusChangedAt, '状态变化时间');
+    if (changedAt !== null) {
+      if (status === '推进中' && startedAt === null) startedAt = changedAt;
+      else if (status === '已完成' && completedAt === null) completedAt = changedAt;
+      else if (status === '已砍掉' && killedAt === null) killedAt = changedAt;
+    }
+
+    return {
+      id,
+      title: readString(raw.title, '标题', MAX_TITLE, true),
+      note: readString(raw.note, '说明', MAX_NOTE, false),
+      type: readEnum(raw.type, TYPES, '类型'),
+      priority: readEnum(raw.priority, PRIORITIES, '优先级'),
+      status,
+      archive: readEnum(archiveValue, ARCHIVES, '归档去向'),
+      createdAt,
+      updatedAt,
+      startedAt,
+      completedAt,
+      killedAt,
+    };
+  } catch (error) {
+    if (error instanceof HttpError) throw new HttpError(error.status, error.code, `${prefix}${error.message}`);
+    throw error;
+  }
+}
+
+// JS Date 能表示的毫秒上界；超出后客户端 new Date(...).toISOString() 会抛错，导入时必须挡住
+const MAX_TIMESTAMP = 8.64e15;
+
+/** 时间戳统一成毫秒：接受合法范围内的非负数字，或可解析的日期字符串（旧版导出是 ISO 字符串） */
+function parseTimestampValue(value) {
+  if (typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= MAX_TIMESTAMP) return value;
+  if (typeof value === 'string' && value.trim() !== '') {
+    const parsed = Date.parse(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return null;
+}
+
+/** 导入用时间戳：缺省时回退到 fallback */
+function readTimestamp(value, fallback, label) {
+  if (value === undefined || value === null) return fallback;
+  const parsed = parseTimestampValue(value);
+  if (parsed !== null) return parsed;
+  throw new HttpError(400, 'invalid_import', `${label}格式不对。`);
+}
+
+/** 导入用可选时间戳：缺省为 null */
+function readOptionalTimestamp(value, label) {
+  if (value === undefined || value === null) return null;
+  const parsed = parseTimestampValue(value);
+  if (parsed !== null) return parsed;
+  throw new HttpError(400, 'invalid_import', `${label}格式不对。`);
 }
 
 /** 本自然周的周一 00:00（本地时区） */
