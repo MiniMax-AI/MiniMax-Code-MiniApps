@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "name": "mcode-blender-miniapp",
+  "displayName": "Blender 直连（轻应用）",
+  "version": "0.2.1",
+  "description": "把 dsh-blender-plugin 3.1.0-alpha.2（main · R54 建模技能）移植为 Mini App：Agent 可驱动真实 Blender 会话与后台无头作业，页面可看状态、截视口、执行 Python、提交作业。不限定 Blender 版本。",
+  "author": "sixtysevenlf",
+  "icon": "icon.png",
+  "category": "Studio",
+  "exampleQueries": [
+    "看一下当前 Blender 视口，然后改一步再确认",
+    "检查这个场景的装配有没有穿模、浮空或间隙",
+    "把这个模型导出成 GLB，并跑一遍交付门"
+  ],
+  "apps": [],
+  "mcpServers": [
+    "blender.mcp.json"
+  ],
+  "skills": [
+    "skills/blender-modeling/SKILL.md"
+  ]
+}

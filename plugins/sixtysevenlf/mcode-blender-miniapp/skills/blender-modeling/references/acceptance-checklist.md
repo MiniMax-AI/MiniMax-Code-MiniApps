@@ -1,0 +1,147 @@
+# 验收清单（独立验证者专用）
+
+> 先独立读取 [还原 SOP §1.0](reference-image-reconstruction-sop.md#workflow) 和 [多视图 §10.11–10.12](multiview-calibration.md#existing-inspection)。没有原作者过程表时按当前存盘重新建立 S7。只读外部委托指定的材料，不采信创作者结论。
+
+## 独立验收入口
+
+同一对物件有多个接口时，按位置逐个列出。用 [contact_lines.py](contact_lines.py) 在各接口抽测正面和偏置位置，另用剖面或实体相交检查复核。刚性接触、设计留隙与软压缩分开判读。一个位置的近接触、一个测点的负间距或一组均值均不能代表整个装配。
+
+只读重开工程。先判断目标、版本和姿态，按主参考核对成品；其他状态的照片仅用于看结构，不能自动变成新增的开闭、动画、打印或导出要求。不要把程序化材质没有图像纹理直接判为缺陷。
+
+- 按原图先列一张主形计划，至少覆盖可见的跨件连续边、内部层次与禁交接口。对各方向扫中段，按实际可见范围分别记录多出来的材料和本应有材料的空隙。重叠遮挡或分割不可靠时须另查视图。先报缺件、意外峰谷、错误遮挡和内部件穿出。另把主形偏差、局部可读性、装配和未核项分开。
+- 要求：
+  1. **数值门自己跑**（下表），不许采信构建者的结论；
+  2. **关键项必须换一条计算通路**（见下"反 Goodhart"）；
+  3. 先用对应机位测连续区段，再查交界两侧和内外件。按任务格式保留测点、装配证据及未核范围。列实际纳入和排除的对象，核对组合总数与跳过数。用[实物接合检查](physical-modeling-in-practice.md)交叉检查有符号侧别、透空测线、薄壁露底和多点支撑。平面接触还需用[极点与有限支承检查](physical-modeling-in-practice.md#plane-seat)复核倾斜后的低侧边缘。检查[固定端至末件](physical-modeling-in-practice.md#joint-gaps)的连接路径，列出分离下界超限的直接接头和未能连至底座的组。对可能接近的面再验穿插、位置和受力。抽查通过不能代表全部零件已查。
+  4. 证据不足就写 `unresolved`，**禁止**在证据不足时二选一硬判。
+
+## 数值门（脚本跑，别交给模型）
+
+| 验什么 | 调用（都走 `blender_op`） | 通过判据 |
+|---|---|---|
+| 单件网格健康 | `op="audit_mesh", args={objects:[…], summary_only:true}` | `state=pass`（= `verdict`）且 boundary / nonmanifold / degenerate / loose_verts / loose_edges 全 0；法线看 `normals_state=pass`（**逐壳**判，别只看总 `signed_volume`） |
+| 全场景最脏 | `op="audit_scene", args={summary_only:true, top_k:5, self_intersect:true}` | `state=pass`；★ **不传 `self_intersect:true` 时默认跳过自交检查 ⇒ 只能给 `degraded`**，那不是通过；否则只看 worst 的 score |
+| 装配连通（浮块） | `op="audit_connectivity", args={scope:"COL_Geo"}` | ★ 顶层**没有** `state` —— 读 `gate.state=pass`（或 `gate.verdict`）且 `floaters=[]`；`degraded` **不等于**通过；**别拿"分量数=1"当判据**（贴而未焊天然是多分量） |
+| 干涉 / 重叠（三角级） | `op="audit_interference"` / `op="audit_overlap"` | `audit_interference.volume_mm3 ≈ 0` 且 `verdict="refuted"`；`unresolved` **不等于**通过（采样不够就判不了）；`analyzed=false` ≠ 无重叠；⚠ **贴合会给出 `pair_count ≥ 1` 与 `unresolved`** —— 设计接触要白名单化，别拿 `pair_count` 当穿模开关；**没给两侧来源时门记 `skipped` —— 跳过不是通过（见下面第 4 条）** |
+| **展示拼接交叠** | `op="audit_measure", args={objects:[…], neighbors:true}` | 按项目接口表 `overlap_mm` 复核；`axis_overlap_mm` 仅在接口法线与世界轴一致且几何适用时作粗筛。旋转接口沿真实接口局部坐标量测表面，并复查浮空/异常互穿；不据此判结构连接强度 |
+| 形状漂移 | `op="audit_drift"` | chamfer ≤ 约定阈值（默认口径 ≈ 最长边 2.5%） |
+| 打印初筛 | `op="print_report", args={min_mm:…, max_angle_deg:45}` | `thin_samples_total=0` 且 `walls_ok=true`，并检查 `detail.walls.objects[]` 的分辨率/警告；阈值低于测量分辨率时结论不可信。`gate_run(preset="print")` 默认只查活动对象并会因此降级，多对象需逐件指定；这不构成完整制造认证 |
+| 交付完整性 | `op="deliver_verify"` | md5 清单齐全、单位盒归一化、贴图随包 |
+| UV / 材质 | `op="uv_stats"` / `op="material_scan"` | 有 UV 层且零面积 UV 面=0；材质非空、procedural 项已 bake |
+| 形体 | `op="qc_render_views"`（**每视分开**）+ `audit_measure` + `clear_check` | 尺寸/间隙数字达标；IoU 见下 |
+
+回执太大时先瘦身：`summary_only:true`、`top_k:N`（实测 40 对象场景 9,176 → 1,148 字符，判定不变）。
+
+**四条口径陷阱（否则会把结论读反）**：
+
+- ★ **三态，不是二态**：`audit_mesh` / `audit_scene` 顶层 `state`（= `verdict`）∈ `pass` / `fail` / `degraded`。
+  **`clean=false` 有两种成因**：`fail`（确有缺陷，看 `totals` 里非 0 的字段）或 `degraded`（**没查完/判不出来**：
+  自交检查被跳过（`self_intersect=false`）或抛异常、`normals_state=unknown`、逐壳分析超面数上限）。
+  ⇒ 见到 `clean=false` **先读 `state` 与 `reason`**：`degraded` 要**补查**（`self_intersect=true` 重跑 / 看 `normals_reason`），
+  **不许**当"没过"也不许当"过了"；`ok=false`、`analyzed=false` 同理都不是通过。
+  法线也别只看聚合 `signed_volume`：它把**所有壳相加**，大正向壳 + 分离的小反向壳仍可能为正 ⇒ 看 `normals_state` 与 `normals_shells[]`（逐壳 `state`/`nested`），**`unknown` 一律不给 pass**（无其它缺陷时 `degraded`，有缺陷时 `fail`）。
+- `audit_measure` 的 `axis_overlap_mm` 是**逐轴 AABB 重叠**（回执自带 `note: "bbox 级（不是三角级）"`）。
+  仅在接口法线与世界轴一致且几何适用时可作粗筛；旋转接口必须在真实接口局部坐标中量测表面。
+  全内含浮块也可能给出三轴正重叠，须结合连通与干涉检查；`volume_mm3` 是交集体积，不能代替接口深度或结构强度。
+- `audit_mesh` 读**未求值**的 `ob.data`：未 apply 的修改器不算数；装配级 `audit_*` 走**求值网格**。两者别混。
+- ★ **门包（`gate_run`/`gate_plan`）的顶层只看 `verdict` 三态**：`ok` 只在**每一门都真跑过且都过**时为 `true`。
+  **任一门 `skipped` 或 `degraded` ⇒ 顶层 `degraded`（fail 优先）** —— `skipped` = 未配置来源 / 该门不适用
+  （如 assembly preset 的 `no_clash` 没给两侧 objects），**跳过 ≠ 通过**：默认 `gate_run(preset="assembly")`
+  判 `degraded` 是**正确行为**，要 pass 必须补 `overrides={门id:{args…}}` 或自己写 spec；
+  回执 `coverage.all_gates_ran=false` 与 `skipped[]` 就是"哪些门没跑"的自证。
+  同理 **判据为真 ≠ 证据可信**：`degrade_if` 命中（如 `print_report` 的 `min_mm` 低于测量分辨率
+  `resolution_mm`）把该门判 `degraded`，回执 `echo` 里的真实字段就是降级证据。
+
+## 反 Goodhart：什么叫"换一条计算通路"
+
+同一件事**不许**用构建时那条通路复核。判据：换通路后，若构建逻辑本身有 bug，结论会翻转。
+
+- 构建用 `Object.dimensions`（局部 bbox × scale，**不含旋转**）⇒ 验证用 `matrix_world @ v.co` 求世界 AABB；
+- 构建用内环 score ⇒ 验证换独立脚本/独立 op 复算，不读内环的 best；
+- 构建用导出器自检 ⇒ 验证用 `deliver_verify` 对 md5 与单位盒；
+- 构建说"看起来对" ⇒ 验证必须给**数值 + 画面**两条证据（缺一不可）。
+
+<a id="fidelity-check"></a>
+## 对应参考的还原度与成品质量
+
+先将主参考与成图按原比例并排看，回答是否足够还原。列出最影响辨识的差异，用另一角度与灰模核实。主形、分件层次或开口一项明显错就返工，未核区单列。近景看到正确的部件但整图仍不像时不能通过。算子、文件、渲染和几何报告均不是相似度。只获验收授权时不改模。
+
+**记录看图结论。** 对每个决定辨识度的部位，先写实拍看得见什么，再写作品对应处实际是什么。说明差异的位置、方向和影响。整图先看形体是否一眼成立，局部再分清是否由机位、光照或几何造成。相同方向的另一张裁图不能充当第二角度。视觉验收不要求复述工具调用。
+
+需要核对记录覆盖时用 `node references/shape-check.mjs --fidelity-example` 查看输入，再用 `--fidelity 记录.json`。以工程和图像的真实 SHA-256 区分版本，`required` 列原片特征，`views` 绑定同版且等比的参照与成图，`observations` 按 `region,reference,observed,views,state` 写观察。确定不符用 mismatch，证据不够用 unknown。需要确认纵深时提供另一角度或独立的 `sectionProof`。只有平面特征可将 `depthRequired` 设为 false。工具只检查证据覆盖，无法看图或证明摘要来自真实原件。主形明确不符即退回，不能拿网格通过或工具次数相抵。
+
+| 栏目 | 逐项复核 | 发现问题时 |
+|---|---|---|
+| 证据可比性 | 记录参考、像素宽高、投影、裁切与每视标尺。`vision_compare` 在 ROI 前检查宽高是否完全一致 | 尺寸不同先做等比比图副本。检查前景分割，白模漏分时停用该指标。沿[几何边界](physical-modeling-in-practice.md#clay-readability)分别看轮廓、件间接缝和薄边遗漏，保留同机位调光前后对照。无图按文字核查 |
+| 还原度 | 主轮廓、比例、辨识点、负空间、材料与分缝。跨件查新增峰谷、缺层与错序 | 记录偏差最大的连续区间、首命中和第二视角。部件存在、可见、可读和无穿插分别核验，平均分不能抵消错形 |
+| 成品质量 | 灰模曲面、缝宽、厚度、承力连接、接触、材质物理尺度和视觉层次。按交付目标检查可编辑性、打印或动画要求 | 从对应视图、补充斜视和局部剖面定位问题。标出在终稿上复查过的部件，别把低模预览当终稿证据 |
+| 重点对象 | 回转件看剖面与开口，机壳看面板深度和切线，家具看落点与软硬接触，管架[分角查间隙和鞍口](physical-modeling-in-practice.md#saddle)，建筑看开间和窗洞，角色看骨点与关节，植物看分枝附着 | 指明哪个约束失败和应返工的层级。陌生品类按主轴、内腔、支承、表面四方面逐项判断 |
+| 未核实项 | 记录参考遮挡、推定深度、没有测到的局部、只跑了静态的活动件和未覆盖视角 | 工具的 `degraded`、缺输入和不可见项不记通过。确认存在的缺件应记失败，不得用不可见项代替 |
+
+用留出尺寸或留出视图检验调整是否有效。逐视读 `visualreport_report` 的轮廓、漏出和多出区域。必要时用 `qc_render_views` 的 `mode="parts_color"` 和 `parts_flat=true` 查内部边界。有效参考不足时不强算 IoU。还原度和成品质量分开给结论，保留每项限制。
+
+### 指定型号与分件交付
+
+- 区分同岛自交、跨岛重叠、跨对象干涉及设计连接。曲线和文字按求值网格查尺寸。多次重复件先核母件节点，倾斜支撑按局部法向查间隙。装配角色、实际连通块数和原生状态单列。
+
+- 每台相机按最终像素宽高复测主体四边和近远面。检查全装配首命中是否符合参考。测点要覆盖端点以外的形体与间隙，区分最大横纵分量与二维距离。独立件存在和能在装配中看见应分列。
+
+- 旧工程没有 S1/S2 记录时自行从原图选段，按[独立验收](multiview-calibration.md#existing-inspection) 建立 S7。用 `vehicle_package.inspection` 读当前存盘，保留原始回执并运行 `shape-check.mjs --primary`。对内件外露必须区分透光、裸露和穿出，按实件名列交线或内部证据，不因未提供历史记录跳过。
+- 对照源图和候选时先查方向、开闭、投影和画布。核实裁切变换是否等比，锚点与检查点是否独立。遇到圆口、叠层薄壳和深腔，复读[左右切点与口沿纵深](physical-modeling-in-practice.md#side-profile)，记录失配区间和受遮挡侧。匹配依据不足就标未核实。照片与正交图的拉伸叠图不能作为通过证据。
+- 逐件对照原始清单和终稿里的真实对象。暂时关掉缝线、贴花和发光，分别隐藏或隔离主体面板。查看原位是否仍有完整同形表皮、分件能否独立编辑，孔腔是否有真实深度。在检查副本操作，不改变用户当前显示。
+- 贯穿特征分别检查零件和装配，列明各孔射程及首个遮挡物。显示窗、透光组件检查正面和斜视边缘，原物暗处不得擅加遮片。
+- 针对反馈提供同一角度的旧、新结构图和至少一项独立量测或可复查的结构差异。只有新渲染图、没有对应证据时，说明还未核实。保留已有模块的合格范围。
+- 再检一次最终交付文件。检查源工程和缩略图是否来自同一修订，导出后重新打开核对分件、比例和对象引用。对明确要求分件的作品，合并后的展示副本不能作为唯一交付。
+
+<a id="vehicle-check"></a>
+## 车辆专项复核
+
+车辆先按[还原 SOP §6.7–6.8](reference-image-reconstruction-sop.md#shell-review) 和[主形首检](multiview-calibration.md#primary-form) 复核。按车身结构逐段记录前、中、后外轮廓，尤其车顶、侧窗、立柱、肩部与后盖交接。区分主体外皮、独立附件与内部支架，保存第一命中，检查交界前后斜率反转及最深凹入。每个真实分缝和台阶按参考保留。按位置重叠生成待查件对，查外壳对内骨架、玻璃对相邻玻璃与支承、光学罩对灯腔。实际读 `vehicle_help`，支持时先调用 `vehicle_fit` 的 `landmarks.contours` 与 `vehicle_package` 的 `assembled.interface_checks`，再用独立剖面或几何回放复核。旧版按多视图 §10.11 的只读方法。至少给出最差区间的真实首命中、最差点、两侧部件和对应的禁交检查。不得仅用车顶最高点、包围盒尺寸或总体相似度代替。
+
+| 核对对象 | 独立证据与判定 |
+|---|---|
+| 姿态和比例 | 把求值后各轮心转到同一车身坐标系。按轴核对左右轮距、轴距、前后悬和外胎直径。总高从路面量至指定最高点，单壳高度、轮胎外缘余量和整车尺寸分别记录 |
+| 接地 | 在目标载荷下逐胎量最低接触面到路面的有符号距离。平路检查浮空和陷地，坡面按局部路面法线。低压胎按变形后的接地面判断。标明离地轮、备胎和展示架等预期例外 |
+| 轮组和开口 | 每次布尔、镜像、分件或应用修改器后，在完整装配下从左右两侧向内检查每个轮面。分别记录上下半轮辐首命中、遮挡物、落座和胎面间隙。检查切割体是否残留在壳上，一侧正常不能推断另一侧。补查前后斜视、进气喉部和灯带载体距离 |
+| 轮内配合 | 按 §10.12 复核每轮完整实件清单。查 `wheel_pairs` 的应检与已检组合数，分开记录严格交叉、无交线内埋和待核接触。在同一轮心的剖面标记轮辐两端、胎圈、盘帽、轮盖和装饰件，留实测截面或双向射线。确认实际开孔与支承面。漏件、超限或仅测禁交对都不能判整轮合格。接头检查把轮辐写在 `parts` 第一位，第二位填同轮轮辋或毂。`ends` 给 `edge`（`outer` 或 `inner`）、`fraction`（小于半径跨度一半的端部比例）、`expected`（实际应有的独立端数）。按实物分叉确定。比如五个 Y 形件有十个外端，五个内端。核对 `found` 与 `grouping_matches`。 |
+| 原图像素 | 按 [多视图方法](multiview-calibration.md#registration) §10.7 在原相机圈定外皮小窗。核实首命中件、光轴深度、连片失败和回投偏差。把真实开口、穿透至内衬、黑色材质和端板形状分开，再按修后原画布复测 |
+| 接头与支承 | 按 §10.13 检查轮辐两端、轮辋与胎圈、翼面与支架等应配合的零件。间隙下限、上限按真实结构给出。零交线仍需排查内埋和虚接，单点相切也不足以证明有支承面积 |
+| 贴合与分块 | 按多视图 §10.8 复核 `contact_patch` 的相向和同向面积、接口分叉数。只把相向面作为接触证据。相交时按 `crossing_regions` 识别分区，确认首个三角片和交点边界，分别处理截面跨界和加厚回折 |
+| 回折边框 | 按多视图 §10.9 核对投影是否单值、曲面是否该拆片、角点和内外圈是否反折。用 `patch_mm.perimeter` 时分别检查左右件实际投影孔口、边框与灯腔的首命中，装配后复查透光区、罩件、舌尖和相邻板缝 |
+| 坐标重面 | 依多视图 §10.10 检查 `exact_face_copies`，比对 `face_copy_scanned` 与清单。核对同向叠面、反向双面、重复组数和多余面数。修后用真实连通数和原机位确认条带仍在 |
+| 逐对净空 | 从最终对象清单生成应检组合，按实际轮组的轮胎、轮辋、轮辐和制动件分别对车壳、轮衬和附近结构跑 `clear_check`。按 ID 对照 `pairs`，核对 `pairs_failed`、`gap_mm`、`interpenetrating` 和约定下限。没列入的对象、空值、错误行或占位轮替代成品轮均记为未核实。接近下限时加密采样并用独立剖面复核 |
+| 活动范围 | 仅对要求活动的机构核验转向、悬架、车门。检查中位、两端及中间最近姿态，覆盖转向与压缩组合。记录最小间隙、对象对、帧号或姿态和未覆盖范围。只测静态不得声称全行程通过 |
+
+记录轮廓区间、首命中对象、实测最差点、故意留空或遮挡、禁交件对、接触待核和检查范围。使用 `node references/shape-check.mjs --primary evidence.json` 核对原始记录。缺少工具环境则说明未执行项。用户有指定格式时按其格式交付。
+
+## 输出格式（用四个字段概括，保留失败与缺口）
+
+```
+verdict: 还原度 <pass / fail / unresolved> · 成品质量 <pass / fail / unresolved>
+evidence: <图号和部件、目标、实测、偏差方向及复核范围>
+failures: <确认的缺陷、对应要求与未核实项，原始检查异常单列>
+repro: <视图 ID、检查命令、可重现的设置或输入>
+```
+
+## 自查（跑偏的信号）
+
+- 只看主入口或验收清单就下结论时，补读本任务适用的主形与复测方法，核对实际工程。
+- 你在复述构建步骤 ⇒ 删掉，只留证据行；
+- 只有变更清单与同版主形依据齐全时才可只验差异。初次验收必须独立覆盖主要轮廓和结构接口。
+- 你打算写"应该没问题" ⇒ 那是 `unresolved`，或者去补一条证据。
+
+## 补充工具检查（按交付范围选用）
+
+| 验什么 | 调用 | 通过判据 |
+|---|---|---|
+| 装配全对全 | `asm_scan`（manifest/scope） | 读 clash/contained/float/unresolved 计数与 verdict；hidden_ok 是声明允许，不是穿模 |
+| 装配门 | `asm_gate` / `gate_run` | `verdict=pass`；degraded/skipped/failed 逐项解释；export_allowed 仅 pass |
+| 装配修复 | `asm_repair(policy="safe", dry_run=true)` | 先看 plan/risk/blocked；执行后重跑 asm_scan，clash=0 或已解释 |
+| 装配交付 | `asm_export`（merge=true） | manifest + merge_ledger + GLB/FBX/OBJ md5；合并导出门不过不写盘 |
+| 参考图数字 | `img_digest → probe/measure/calib` | 无标定 verdict=needs_scale；px_per_mm 可复算；mm 不猜 |
+| 轮廓拟合 | `shapesolve_solve` | best/逐视 IoU/敏感性；**必须换通路复核**，不许拿目标函数当验收 |
+| 同机位像不像 | `visualreport_report` | verdict 三态；同机位/同分辨率；IoU 只是轮廓必要条件 |
+| 缺陷/基线 | `eval_run` | capture_rate/missed/false_positive/baseline_pass；缺依赖→degraded 不假通过 |
+| 强制交付 | `gate_preflight → gate_checkpoint → gate_deliver` | 门不过 blocked 不写盘；degraded 需显式 allow_degraded |
+
+> 插件检查保留原始结论。几何复量和关键点偏差用来补充与定位，不替代装配、网格或交付检查。

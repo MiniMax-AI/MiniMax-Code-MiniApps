@@ -1,0 +1,282 @@
+/**
+ * blender_run：唯一作业入口（第 6 节有界队列的模型面）。
+ *
+ * submit 立即返回 jobId；之后用 status/wait/collect/cancel/list/perf 观察。
+ * 没有同步模式、没有第二个作业工具。tune 保留旧 Cycles 分析（/perf）。
+ */
+import { BACKEND_HINT, T } from '../../constants.js';
+import { text } from '../../contracts/dynamic.js';
+import { ensureGateway } from '../shared/gateway.js';
+import { gatewayPost } from '../../gateway-client/index.js';
+import { toolError } from '../errors.js';
+import { formatCancel, formatCollect, formatJob, formatList, formatPerf, formatSubmit, formatWait, runHelp, } from './presenter.js';
+import { TOOL_ACTION_SETS } from '../action-sets.js';
+const RENDER_KEYS = [
+    'file',
+    'output',
+    'outdir',
+    'frames',
+    'resolution',
+    'samples',
+    'engine',
+    'format',
+    'camera',
+];
+const HEADLESS_KEYS = [
+    'script',
+    'script_file',
+    'file',
+    'outdir',
+    'timeout_ms',
+    'engine',
+    'preload',
+    'factory_startup',
+    'bootstrap',
+    'workdir',
+    'include_noise',
+    'out_json',
+    'args',
+    'env',
+    'shots',
+    'expect',
+    'hard_exit',
+    'gpu',
+    'run_id',
+];
+/** Render passes accepted by blender_run(kind=render); order is the documented order. */
+export const RENDER_PASSES = ['beauty', 'depth', 'normal', 'object_index', 'alpha'];
+/**
+ * Declarative pass list. Absent => [] (the old beauty-only render path, no
+ * manifest, no cache). A string is one comma-separated declaration so the tool
+ * stays usable from a shell. Everything else is rejected here, before the
+ * Gateway sees the payload: the queue never repairs a bad pass set.
+ */
+export function normalizeRenderPasses(value) {
+    if (value === undefined || value === null)
+        return [];
+    if (typeof value === 'string' && value.trim() === '')
+        return 'passes 不能为空；允许：' + RENDER_PASSES.join('/');
+    const list = Array.isArray(value) ? value : typeof value === 'string' ? value.split(',') : null;
+    if (!list)
+        return 'passes 必须是数组或逗号分隔字符串；允许：' + RENDER_PASSES.join('/');
+    const seen = new Set();
+    const passes = [];
+    for (const item of list) {
+        if (typeof item !== 'string')
+            return 'passes 的每一项必须是字符串；允许：' + RENDER_PASSES.join('/');
+        const name = item.trim();
+        if (!name)
+            return 'passes 不能包含空项；允许：' + RENDER_PASSES.join('/');
+        if (!RENDER_PASSES.includes(name))
+            return '未知 render pass：' + name + '；允许：' + RENDER_PASSES.join('/');
+        if (seen.has(name))
+            return 'passes 重复：' + name + '；每个 pass 只能出现一次';
+        seen.add(name);
+        passes.push(name);
+    }
+    if (passes.length === 0)
+        return 'passes 不能为空数组；允许：' + RENDER_PASSES.join('/');
+    return passes;
+}
+function present(v) {
+    return v !== undefined && v !== null && String(v).trim() !== '';
+}
+function failureOf(body, action) {
+    const code = text(body.code) || 'backend_error';
+    const stage = typeof body.stage === 'string' ? body.stage : undefined;
+    if (code === 'queue_unknown_job')
+        return toolError('queue_unknown_job', {
+            message: 'RUN ' + action + ' 失败 · 没有这个 jobId：' + text(body.root_cause || body.error || ''),
+            next_action: '先 blender_run action=list 取现有 jobId',
+            detail: JSON.stringify(body.evidence || {}),
+        }, 'queue');
+    if (body.root_cause || body.fix)
+        return toolError(code, {
+            message: 'RUN ' + action + ' 失败 · ' + text(body.root_cause || body.error || 'unknown'),
+            next_action: text(body.fix || '读日志修原因后重新 submit'),
+            detail: body.evidence ? JSON.stringify(body.evidence) : undefined,
+        }, stage);
+    return toolError('backend_error', {
+        message: 'RUN ' + action + ' 失败 · ' + text(body.error || body.raw || 'unknown'),
+        next_action: '先 blender_session action=status 看 Gateway/addon 状态',
+        detail: undefined,
+    }, stage);
+}
+async function postQueue(binding, payload, timeoutMs) {
+    try {
+        return await gatewayPost(binding.client, '/job', payload, timeoutMs);
+    }
+    catch (e) {
+        return {
+            ok: false,
+            code: 'gateway_unreachable',
+            stage: 'transport',
+            root_cause: 'Gateway 不可达 · ' + text(e instanceof Error ? e.message : e),
+            fix: BACKEND_HINT,
+        };
+    }
+}
+/** Exported for the host-side validation tests: pure payload builder, no HTTP. */
+export function submitPayload(args) {
+    const kind = text(args.kind).trim();
+    if (kind !== 'render' && kind !== 'headless')
+        return 'submit 需要 kind=render|headless（render=声明式最终渲染；headless=跑脚本）';
+    const payload = { op: 'start', kind };
+    if (present(args.priority))
+        payload.priority = Number(args.priority);
+    if (kind === 'render') {
+        if (present(args.script) || present(args.script_file))
+            return 'render 不接受 script/script_file：最终渲染是声明式入口；跑脚本请用 kind=headless 或 blender_py';
+        const passes = normalizeRenderPasses(args.passes);
+        if (typeof passes === 'string')
+            return passes;
+        for (const k of RENDER_KEYS)
+            if (present(args[k]))
+                payload[k] = args[k];
+        if (passes.length > 0)
+            payload.passes = passes;
+        return payload;
+    }
+    // passes is a render concept; dropping it silently would look like it worked.
+    if (args.passes !== undefined && args.passes !== null)
+        return 'passes 只用于 kind=render；headless 请在脚本内自己保存产物';
+    if (!present(args.script) && !present(args.script_file) && !present(args.file))
+        return 'headless 需要 script / script_file / file 之一';
+    for (const k of HEADLESS_KEYS) {
+        if (k === 'args')
+            continue;
+        if (present(args[k]))
+            payload[k] = args[k];
+    }
+    if (args.args !== undefined && args.args !== null) {
+        if (typeof args.args !== 'string')
+            return 'headless args 必须是命令行字符串（成对引号不拆），不能传对象/数组';
+        if (args.args !== '')
+            payload.args = args.args;
+    }
+    return payload;
+}
+/** tune args: plain JSON object or a JSON-object string become the same record. */
+export function tuneArgs(raw) {
+    if (raw === undefined || raw === null || raw === '')
+        return { ok: true };
+    let v = raw;
+    if (typeof v === 'string') {
+        try {
+            v = JSON.parse(v);
+        }
+        catch {
+            return { ok: false, message: 'tune args 不是合法 JSON 对象' };
+        }
+    }
+    if (typeof v !== 'object' || v === null || Array.isArray(v))
+        return { ok: false, message: 'tune args 必须是 JSON 对象或对象字符串，不能是数组/标量' };
+    return Object.keys(v).length
+        ? { ok: true, value: { ...v } }
+        : { ok: true };
+}
+async function tune(binding, args) {
+    const op = text(args.op).trim() || 'status';
+    const normalized = tuneArgs(args.args);
+    if (!normalized.ok)
+        return toolError('invalid_params', {
+            message: normalized.message,
+            next_action: 'tune args 传对象，例如 {"engine":"cycles"}，或等价的 JSON 对象字符串',
+        });
+    const pargs = normalized.value || {};
+    let r;
+    try {
+        r = await gatewayPost(binding.client, '/perf', { op, args: Object.keys(pargs).length ? pargs : undefined }, T.perf);
+    }
+    catch (e) {
+        return toolError('gateway_unreachable', {
+            message: 'RUN tune 失败 · ' + text(e),
+            next_action: BACKEND_HINT,
+        });
+    }
+    if (!r || r.ok !== true)
+        return toolError('backend_error', {
+            message: 'RUN tune ' + op + ' 失败 · ' + text(r.error || r.raw || 'unknown'),
+            next_action: 'op=status 看渲染设置；analyze 需要已打开的场景',
+        });
+    return { text: 'RUN tune ' + op + ' ' + JSON.stringify(r.result ?? r) };
+}
+export async function executeRun(binding, args) {
+    const action = text(args.action).trim() || (present(args.kind) ? 'submit' : 'list');
+    if (action === 'help')
+        return { text: runHelp() };
+    if (!TOOL_ACTION_SETS.blender_run.includes(action))
+        return toolError('invalid_params', {
+            message: '未知 blender_run action：' + action,
+            next_action: '可用：' + TOOL_ACTION_SETS.blender_run.join(' | '),
+        });
+    const unavailable = await ensureGateway(binding, 'gateway_unreachable');
+    if (unavailable)
+        return unavailable;
+    if (action === 'tune')
+        return tune(binding, args);
+    if (action === 'submit') {
+        const built = submitPayload(args);
+        if (typeof built === 'string')
+            return toolError('invalid_params', {
+                message: built,
+                next_action: 'action=help 查看 render/headless 参数',
+            });
+        const body = await postQueue(binding, built, 60000);
+        if (body.ok !== true)
+            return failureOf(body, action);
+        return { text: formatSubmit(body.job) };
+    }
+    if (action === 'list') {
+        const payload = { op: 'list' };
+        for (const k of ['state', 'kind', 'owner'])
+            if (present(args[k]))
+                payload[k] = args[k];
+        const body = await postQueue(binding, payload, 60000);
+        if (body.ok !== true)
+            return failureOf(body, action);
+        return {
+            text: formatList(Array.isArray(body.jobs) ? body.jobs : []),
+        };
+    }
+    if (action === 'perf') {
+        const body = await postQueue(binding, { op: 'perf' }, 60000);
+        if (body.ok !== true)
+            return failureOf(body, action);
+        return { text: formatPerf((body.perf || {})) };
+    }
+    if (!present(args.id))
+        return toolError('invalid_params', {
+            message: action + ' 需要 id（jobId）',
+            next_action: '先 action=submit 或 action=list',
+        });
+    const id = text(args.id);
+    if (action === 'status') {
+        const body = await postQueue(binding, { op: 'status', id }, 60000);
+        if (body.ok !== true)
+            return failureOf(body, action);
+        return { text: formatJob(body.job).join(String.fromCharCode(10)) };
+    }
+    if (action === 'wait') {
+        const timeoutMs = Number(args.timeout_ms) || 120000;
+        const budget = Math.min(600000, Math.max(1000, timeoutMs)) + 30000;
+        const body = await postQueue(binding, { op: 'wait', id, timeout_ms: timeoutMs }, budget);
+        if (body.ok !== true)
+            return failureOf(body, action);
+        return {
+            text: formatWait(body.job, body.waitedMs, body.waitTimedOut),
+        };
+    }
+    if (action === 'collect') {
+        const body = await postQueue(binding, { op: 'collect', id, tail: Number(args.tail) || 4000 }, 60000);
+        if (body.ok !== true)
+            return failureOf(body, action);
+        return { text: formatCollect(body.job) };
+    }
+    // cancel
+    const body = await postQueue(binding, { op: 'cancel', id }, 60000);
+    if (body.ok !== true)
+        return failureOf(body, action);
+    return { text: formatCancel(body) };
+}
+//# sourceMappingURL=execute.js.map

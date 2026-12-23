@@ -1,0 +1,124 @@
+import { ADDON_KINDS, ADDON_MINIMUM_VERSION, ADDON_PROTOCOL_VERSION, ADDON_WS_PATH, HANDSHAKE_REQUIRED_FIELDS, } from './gateway-schema.generated.js';
+import { compareAddonVersion } from './addon-version.js';
+const REQUIRED = HANDSHAKE_REQUIRED_FIELDS;
+const UPGRADE_FIX = '升级 Blender 中的 DSH Blender Bridge 扩展到 2.1.1（protocol 13），然后重启 Blender；3.1 不支持旧 addon。';
+function fail(code, message, fix, upgradeRequired = false) {
+    return {
+        ok: false,
+        stage: 'handshake',
+        code,
+        message,
+        fix,
+        ...(upgradeRequired ? { upgrade_required: true } : {}),
+    };
+}
+function validateVersion(raw) {
+    // Version is a compatibility gate, not a generic required field: missing,
+    // non-string, empty and blank values are all malformed versions and must name
+    // the supported addon version (2.1.1) so the user knows what to install.
+    if (typeof raw.version !== 'string' || raw.version.trim() === '') {
+        return fail('unsupported_addon_version', 'addon 版本缺失或格式不合法（需要 ' +
+            ADDON_MINIMUM_VERSION +
+            '，protocol ' +
+            String(ADDON_PROTOCOL_VERSION) +
+            '）。', UPGRADE_FIX, true);
+    }
+    return null;
+}
+/** Validate and normalise one addon handshake; never throws on hostile input. */
+export function validateHandshake(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+        return fail('invalid_field', '握手必须是 JSON 对象。', '升级 addon 到 2.1.1 后重连 Gateway。', true);
+    }
+    const raw = value;
+    const version = raw.version;
+    if (typeof version !== 'string' || version.trim() === '') {
+        const versionFailure = validateVersion(raw);
+        if (versionFailure)
+            return versionFailure;
+    }
+    if (typeof version !== 'string')
+        return fail('invalid_field', 'addon 版本缺失。', UPGRADE_FIX, true);
+    for (const field of REQUIRED) {
+        if (raw[field] === undefined || raw[field] === null) {
+            return fail('missing_field', '握手缺少字段 ' + field + '。', UPGRADE_FIX, true);
+        }
+    }
+    if (typeof raw.protocol !== 'number' || !Number.isInteger(raw.protocol)) {
+        return fail('invalid_field', '握手字段 protocol 必须是整数。', UPGRADE_FIX, true);
+    }
+    if (raw.protocol !== ADDON_PROTOCOL_VERSION) {
+        return fail('unsupported_protocol', 'addon 协议版本 ' +
+            String(raw.protocol) +
+            ' 不受支持（需要 ' +
+            String(ADDON_PROTOCOL_VERSION) +
+            '）。', UPGRADE_FIX, true);
+    }
+    if (typeof raw.instanceId !== 'string' || raw.instanceId.trim() === '') {
+        return fail('invalid_field', '握手字段 instanceId 必须是非空字符串。', UPGRADE_FIX, true);
+    }
+    if (typeof raw.kind !== 'string' || !ADDON_KINDS.includes(raw.kind)) {
+        return fail('unknown_kind', '未知的 addon kind：' + String(raw.kind) + '（允许 ' + ADDON_KINDS.join(' / ') + '）。', 'Blender 侧 addon 需要升级到 2.1.1 并重新连接 Gateway。', true);
+    }
+    if (compareAddonVersion(version, ADDON_MINIMUM_VERSION) < 0) {
+        return fail('unsupported_addon_version', 'addon 版本 ' +
+            version +
+            ' 低于最低支持版本 ' +
+            ADDON_MINIMUM_VERSION +
+            '；请升级 addon 到 ' +
+            ADDON_MINIMUM_VERSION +
+            ' 后重连 Gateway。', UPGRADE_FIX, true);
+    }
+    if (typeof raw.project !== 'string') {
+        return fail('invalid_field', '握手字段 project 必须是字符串（未保存场景用空串）。', UPGRADE_FIX);
+    }
+    if (!Array.isArray(raw.capabilities) || raw.capabilities.some((c) => typeof c !== 'string')) {
+        return fail('invalid_field', '握手字段 capabilities 必须是字符串数组。', UPGRADE_FIX);
+    }
+    return {
+        ok: true,
+        handshake: {
+            instanceId: raw.instanceId,
+            kind: raw.kind,
+            version,
+            protocol: raw.protocol,
+            project: raw.project,
+            capabilities: raw.capabilities.slice(),
+        },
+    };
+}
+/** Return the instance registry when `addon` is a Gateway client (3.1), null for the legacy TCP client. */
+export function gatewayInstances(addon) {
+    const value = addon?.instances;
+    return Array.isArray(value) ? value : null;
+}
+/** Return the last rejected handshake on a Gateway client, null for the legacy client. */
+export function gatewayHandshakeError(addon) {
+    const value = addon?.lastHandshakeError;
+    if (!value || typeof value !== 'object' || Array.isArray(value))
+        return null;
+    return value;
+}
+/** Origins allowed to open the addon channel; an absent Origin (native client) is allowed. */
+const ORIGIN_RE = /^(http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?|dsh-app:\/\/app)$/;
+/**
+ * Validate an /addon WebSocket upgrade before the 101 is written. Browsers always
+ * send Origin, native clients (the addon, DSH) do not, so a page origin is refused
+ * to keep a random website from taking over the control channel.
+ */
+export function checkUpgrade(req) {
+    const key = String(req.headers['sec-websocket-key'] || '');
+    const path = String(req.url || '').split('?')[0];
+    if (path !== ADDON_WS_PATH)
+        return { reject: { status: 404, text: 'Not Found', reason: 'not the addon path' }, key };
+    const origin = String(req.headers.origin || '');
+    if (origin && !ORIGIN_RE.test(origin))
+        return { reject: { status: 403, text: 'Forbidden', reason: 'origin not allowed' }, key };
+    const upgrade = String(req.headers.upgrade || '').toLowerCase();
+    if (upgrade !== 'websocket' ||
+        !key ||
+        String(req.headers['sec-websocket-version'] || '') !== '13')
+        return { reject: { status: 400, text: 'Bad Request', reason: 'not a websocket upgrade' }, key };
+    return { reject: null, key };
+}
+//# sourceMappingURL=addon-handshake.js.map

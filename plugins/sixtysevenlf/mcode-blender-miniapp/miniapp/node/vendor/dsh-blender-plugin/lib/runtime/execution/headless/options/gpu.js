@@ -1,0 +1,53 @@
+export function buildHeadlessPreload(opts, deps) {
+    // preload: 把 runtime 里的 python 模块（view/perf/runner/contract/planner...）源码拼进脚本开头
+    const mods = Array.isArray(opts.preload)
+        ? opts.preload
+        : opts.preload
+            ? String(opts.preload).split(',')
+            : [];
+    // ---- v0.9.3：shots=[…] 多视角渲染一体化 —— 自动带上 qc_render（渲染 harness 就在里面）
+    const shotsSpec = Array.isArray(opts.shots)
+        ? { views: opts.shots }
+        : opts.shots && typeof opts.shots === 'object'
+            ? Object.assign({}, opts.shots)
+            : null;
+    const shotsWanted = !!(shotsSpec && Array.isArray(shotsSpec.views) && shotsSpec.views.length);
+    if (shotsWanted && !mods.some((m) => String(m).trim() === 'render.qc_render'))
+        mods.push('render.qc_render');
+    let pre = '';
+    for (const m of mods) {
+        const addr = String(m).trim();
+        if (!addr)
+            continue;
+        // 地址（"render.qc"）：按生成的地址表校验，生成 sys.path + import 一行
+        pre += deps.pyImportExpr(addr) + String.fromCharCode(10);
+    }
+    return { mods, pre, shotsSpec, shotsWanted };
+}
+export function buildEnginePrelude(opts) {
+    // ---- 引擎前导（v0.8.0）：默认 eevee + 光追；可选 cycles / keep（向后兼容 gpu:"false"=keep）
+    const engineMode = String(opts.engine === undefined || opts.engine === null ? 'eevee' : opts.engine).toLowerCase();
+    const legacyGpu = String(opts.gpu === undefined || opts.gpu === null ? '' : opts.gpu).toLowerCase();
+    const gpuOff = engineMode === 'keep' ||
+        engineMode === 'off' ||
+        engineMode === 'none' ||
+        legacyGpu === 'false' ||
+        legacyGpu === 'off' ||
+        legacyGpu === '0';
+    const gpuManual = legacyGpu === 'true' || legacyGpu === 'required';
+    let gpuPre = '';
+    if (!gpuOff) {
+        const modeLit = engineMode === 'cycles' || engineMode === 'cycle' ? 'cycles' : 'eevee';
+        gpuPre =
+            '# ---- DSH engine prelude (' +
+                modeLit +
+                ') ----\n' +
+                '_dsh_boot.engine_prelude("' +
+                modeLit +
+                '", ' +
+                (gpuManual ? 'True' : 'False') +
+                ')\n';
+    }
+    return { engineMode, gpuOff, gpuManual, gpuPre };
+}
+//# sourceMappingURL=gpu.js.map

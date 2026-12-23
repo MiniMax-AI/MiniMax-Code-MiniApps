@@ -1,0 +1,14 @@
+/** 插件对外接缝装配：dsh-TUI 宿主半边与六个模型工具。 */
+import { HOLDER } from './constants.js';
+import { registerTools } from './tools/index.js';
+import { registerTuiHost } from './tui/index.js';
+export function registerTuiSurface(ctx, binding, cfgIn) {
+    // v2.6.1：dsh-TUI 宿主半边（契约 v2.3 增补）。各块按接缝是否存在启用；Web / headless 上什么都不做。
+    if (cfgIn.tui !== false)
+        registerTuiHost(ctx, { gateway: binding, holder: HOLDER });
+}
+export function registerToolSurface(ctx, binding) {
+    // ---------- 工具面：六个模型工具按固定顺序注册（各工具的 ctx.effect 键不变） ----------
+    registerTools(ctx, binding);
+}
+//# sourceMappingURL=plugin-surfaces.js.map

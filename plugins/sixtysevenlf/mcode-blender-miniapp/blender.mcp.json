@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "mcpServers": {
+    "blender": {
+      "type": "streamable-http",
+      "url": "http://127.0.0.1:9/mcp/blender",
+      "headers": {},
+      "description": "Blender 直连：6 个模型工具（blender_session / blender_op / blender_py / blender_see / blender_run / blender_inspect）",
+      "timeout": 1200000
+    }
+  }
+}
