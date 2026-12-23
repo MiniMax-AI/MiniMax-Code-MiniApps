@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "Agent Quota Dashboard",
+    "description": "Track subscription limits for MiniMax M Plan, Codex, OpenCode, and OpenDesign in a resizable Windows desktop window with compact quota rings.",
+    "credit": "[hhw247485038](https://github.com/hhw247485038)"
+  },
+  "zh-CN": {
+    "title": "Agent 额度看板",
+    "description": "在可缩放的 Windows 桌面悬浮窗中查看 MiniMax M Plan、Codex、OpenCode 和 OpenDesign 的订阅额度，可缩成一组额度圆环。",
+    "credit": "[hhw247485038](https://github.com/hhw247485038)",
+    "readme": "README.zh-CN.md"
+  }
+}
