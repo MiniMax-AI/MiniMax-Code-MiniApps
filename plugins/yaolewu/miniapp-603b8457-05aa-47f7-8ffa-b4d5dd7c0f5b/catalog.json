@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "AI Infra Architecture Guide",
+    "description": "An interactive guide to AI inference infrastructure architecture: Mooncake, NIXL and NCCL official docs in 7 chapters with 4 inline diagrams, 8 self-test questions with notes, and locally saved reading progress. Requires MiniMax Code 3.1.20 or later.",
+    "credit": "[YaoleWu](https://github.com/YaoleWu)"
+  },
+  "zh-CN": {
+    "title": "AI Infra 系统架构导读",
+    "description": "结合 Mooncake、NIXL、NCCL 官方文档的 AI Infra 系统架构互动导读：7 个章节、4 张架构图、带笔记的 8 道闭卷自测，以及本地保存的学习进度。需要 MiniMax Code 3.1.20 或更高版本。",
+    "credit": "[YaoleWu](https://github.com/YaoleWu)",
+    "readme": "README.zh-CN.md"
+  }
+}

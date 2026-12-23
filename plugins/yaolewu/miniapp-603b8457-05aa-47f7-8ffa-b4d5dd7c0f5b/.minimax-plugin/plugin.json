@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "name": "miniapp-603b8457-05aa-47f7-8ffa-b4d5dd7c0f5b",
+  "displayName": "AI Infra 系统架构导读",
+  "version": "1.0.0",
+  "description": "结合 Mooncake、NIXL、NCCL 官方文档的 AI Infra 系统架构互动导读：7 章、4 张架构图、8 道闭卷自测与本地学习进度。",
+  "author": "YaoleWu",
+  "icon": "icon.png",
+  "category": "Education",
+  "exampleQueries": [
+    "打开 AI Infra 系统架构导读",
+    "复习 Mooncake、NIXL 和 NCCL 的架构文档"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
