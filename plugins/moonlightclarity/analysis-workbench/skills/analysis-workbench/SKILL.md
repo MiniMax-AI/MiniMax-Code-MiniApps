@@ -1,6 +1,6 @@
 ---
 name: analysis-workbench
-description: Build a structured analysis in the Analysis Workbench Mini App. Use when the user asks to open Analysis Workbench, weigh competing explanations, test a judgment against evidence or documents, or run a method such as a premortem or key assumptions check. Skip it for simple factual lookups.
+description: Build a structured analysis in the Analysis Workbench Mini App. Use only when the user asks for Analysis Workbench, for a structured analysis method such as a premortem or key assumptions check, or to build or update an analysis that weighs evidence against several hypotheses.
 ---
 
 # Analysis Workbench
