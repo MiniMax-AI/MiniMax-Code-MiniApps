@@ -1,0 +1,68 @@
+/* The parts of BLACKICE 3.0.9's shell that its Analysis tab stands on (public/next/base.css, brand.css and controls.css),
+   Apache-2.0. The dark values are BLACKICE's; the light theme is new. */
+@font-face{font-family:"Blackice Display";font-weight:100 900;font-display:swap;src:url('/fonts/Oxanium-Variable.ttf') format('truetype')}
+:root{
+  color-scheme:dark;--ink:255 255 255;--shade:1;--tone:72%;
+  --workspace:#0a0a0b;--main-background:#0d0e0f;--thin-background:#0d0e0f99;--veil:#0a0b0de6;--drawer:#121315;
+  --next-sidebar-background:linear-gradient(110deg,#09090aef,#141517e6);
+  --next-header-background:linear-gradient(100deg,#131415e8,#161719bd);
+  --next-card-background:linear-gradient(135deg,#1b2027ef,#11161dee);
+  --next-selection-background:linear-gradient(100deg,#4d505575,#27292c60);--next-selection-border:#b4b7bc52;
+  --next-button-background:linear-gradient(145deg,#2c333c,#1b2027);--next-button-hover-background:linear-gradient(145deg,#39424e,#282f39);
+  --next-button-foreground:#e3e8ee;--next-button-border:#8995a34a;--next-button-hover-border:#b0bbc76b;
+  --next-primary-background:linear-gradient(135deg,#d2d7dd,#aeb8c3);--next-primary-hover-background:linear-gradient(135deg,#e5e9ed,#c6cfd8);
+  --next-primary-border:#cbd2da;--next-primary-hover-border:#e4e9ee;--next-primary-foreground:#151a21;
+  --next-control-background:#0e1217;--next-control-menu-background:#1b2027;--next-control-foreground:#e7ebef;
+  --next-control-selection-background:#424d5b;--next-control-selection-foreground:#fafbfc;--next-control-muted:#a9b2bd;
+  --field:#0d1117;--field-border:#8492a34a;--placeholder:#939eac;
+  --line:#8794a34a;--muted:#a3adba;--accent:#c4ccd5;--text:#e6eaef;
+  --warn:#f2b33d;--info:#8ab6d8;--amber:#e08d2b;--good:#4aa873;--against:#e0705f;--for:#5aa9d6;
+}
+:root[data-theme=light]{
+  color-scheme:light;--ink:22 30 40;--shade:.28;--tone:80%;
+  --workspace:#e6e9ed;--main-background:#fbfcfd;--thin-background:#f2f4f7;--veil:#dfe3e8d9;--drawer:#f4f6f8;
+  --next-sidebar-background:linear-gradient(110deg,#f8f9fb,#eff2f5);
+  --next-header-background:linear-gradient(100deg,#fafbfc,#f1f4f7);
+  --next-card-background:linear-gradient(135deg,#ffffff,#f5f7f9);
+  --next-selection-background:linear-gradient(100deg,#d3dbe4,#e7ecf1);--next-selection-border:#6f7d8d;
+  --next-button-background:linear-gradient(145deg,#ffffff,#edf0f4);--next-button-hover-background:linear-gradient(145deg,#f4f6f9,#dfe4ea);
+  --next-button-foreground:#1c242d;--next-button-border:#7f8c9b66;--next-button-hover-border:#5d6a7a99;
+  --next-primary-background:linear-gradient(135deg,#3d4855,#242d38);--next-primary-hover-background:linear-gradient(135deg,#4a5765,#2f3945);
+  --next-primary-border:#2a333e;--next-primary-hover-border:#1d252e;--next-primary-foreground:#f5f7f9;
+  --next-control-background:#ffffff;--next-control-menu-background:#ffffff;--next-control-foreground:#1a222b;
+  --next-control-selection-background:#d3dbe4;--next-control-selection-foreground:#11171d;--next-control-muted:#5b6675;
+  --field:#ffffff;--field-border:#7f8c9b80;--placeholder:#66717f;
+  --line:#7f8c9b59;--muted:#55606e;--accent:#4a5665;--text:#1a222b;
+  --warn:#8a5a00;--info:#1f5f8b;--amber:#a85c06;--good:#23744a;--against:#b8402e;--for:#1f6ea3;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden}
+body{font:14px/1.5 "Segoe UI",system-ui,Arial,sans-serif;background:var(--workspace);color:var(--text)}
+#workspace{height:100%;min-width:0}
+button,input,textarea,select{font:inherit}
+button{border-radius:4px;border:1px solid var(--next-button-border);background:var(--next-button-background);box-shadow:inset 0 1px rgb(255 255 255/.05);color:var(--next-button-foreground);padding:8px 12px;cursor:pointer}
+button:hover:not(:disabled){background:var(--next-button-hover-background);border-color:var(--next-button-hover-border)}
+button:disabled{opacity:.46;cursor:default}
+:is(button,input,select,textarea,summary,a):focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+[hidden]{display:none!important}
+:is(h1,h2,h3){font-family:"Blackice Display","Bahnschrift","Segoe UI",sans-serif;letter-spacing:.01em}
+h2{font-size:16px}
+p{line-height:1.6}
+a{color:var(--accent)}
+::placeholder{color:var(--placeholder);opacity:1}
+.next-primary{background:var(--next-primary-background);border-color:var(--next-primary-border);color:var(--next-primary-foreground);font-weight:600}
+.next-primary:hover:not(:disabled){background:var(--next-primary-hover-background);border-color:var(--next-primary-hover-border)}
+.next-field{padding:10px 12px;border:1px solid var(--field-border);border-radius:4px;background:var(--field);color:var(--next-control-foreground);min-width:0;width:100%;min-height:37px}
+.next-help{color:var(--muted);font-size:12px}
+.next-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+select{background-color:var(--next-control-background);color:var(--next-control-foreground);border:1px solid var(--line);border-radius:4px;padding:4px 6px}
+select :is(option,optgroup){background-color:var(--next-control-menu-background);color:var(--next-control-foreground)}
+select option:checked{background-color:var(--next-control-selection-background);color:var(--next-control-selection-foreground)}
+.next-toast{position:fixed;bottom:20px;right:20px;max-width:min(380px,calc(100vw - 40px));z-index:60;pointer-events:none}
+.next-toast p{margin:0;padding:11px 15px;border:1px solid var(--next-selection-border);background:var(--next-control-menu-background);border-radius:4px;box-shadow:0 8px 24px rgb(0 0 0/calc(.5*var(--shade)))}
+.next-toast.problem p{border-left:3px solid var(--against)}
+#ask{max-width:min(420px,calc(100vw - 32px));border:1px solid var(--next-selection-border);border-radius:10px;padding:18px;background:var(--drawer);color:var(--text);box-shadow:0 16px 40px rgb(0 0 0/calc(.6*var(--shade)))}
+#ask::backdrop{background:var(--veil)}
+#ask p{margin:0 0 16px;overflow-wrap:anywhere}
+#ask .next-row{justify-content:flex-end}
+@media (forced-colors:active){button,select,.next-field{forced-color-adjust:auto}}
