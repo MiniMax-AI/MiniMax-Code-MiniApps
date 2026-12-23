@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>预判工作台</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div>
+        <h1>预判工作台</h1>
+        <p class="sub">
+          做事前的预判台账：13 道闸门先过一遍，再决定要不要上。事后把结果填回来，这里会算每道闸门的命中率和漏报率——闸门自己也要能被证伪。
+        </p>
+      </div>
+      <div class="topbar-actions">
+        <button type="button" class="btn" id="btn-calibration" aria-pressed="false">校准统计</button>
+        <button type="button" class="btn btn-primary" id="btn-new">新建决策</button>
+      </div>
+    </header>
+
+    <div class="layout">
+      <nav class="sidebar" aria-label="决策台账">
+        <h2>决策台账</h2>
+        <ul class="ledger" id="ledger"></ul>
+      </nav>
+
+      <main class="main" id="main"></main>
+    </div>
+
+    <dialog id="confirm-dialog" aria-labelledby="confirm-title">
+      <h2 id="confirm-title">确认删除</h2>
+      <p class="muted" id="confirm-text"></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="confirm-cancel">取消</button>
+        <button type="button" class="btn btn-danger" id="confirm-ok">删除</button>
+      </div>
+    </dialog>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

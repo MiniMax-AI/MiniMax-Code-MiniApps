@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "pre-mortem-board",
+  "displayName": "预判工作台",
+  "version": "1.0.0",
+  "description": "A pre-decision board: run a pending decision through 13 gates (survival, reversibility, information timing, half-life, failure rehearsal, falsifier, peer failures, mismatch, reciprocity, exploration slack, asymmetry, constraint gaps, feedback), get a red/amber verdict with concrete next actions, then fill in the real outcome and see how well each gate actually predicted failure.",
+  "author": "topsuns",
+  "icon": "icon.png",
+  "category": "Productivity",
+  "exampleQueries": [
+    "Open the pre-mortem decision board",
+    "打开预判工作台，帮我把这个决定过一遍闸门",
+    "看看预判工作台的闸门校准统计"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
