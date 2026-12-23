@@ -122,6 +122,7 @@ MiniMax Code Agent 通过宿主 MCP 客户端与 MiniApp 协作。业务请求�
 | [抖音原视频提取](plugins/eijdmslpk/douyin-extractor/README.zh-CN.md) | 粘贴抖音作品链接或分享文案，列出平台实际提供的全部清晰度，下载最高画质的无水印原视频；无需账号、Cookie 或登录 | [eijdmslpk](https://github.com/eijdmslpk) |
 | [供应商尽调评估](plugins/fangbb-coder/miniapp-7ed729e1-1d05-4910-8b5e-7085dda1b556/README.zh-CN.md) | 录入候选供应商与合作场景，汇总工商、经营、司法与舆情风险要点，按统一固定口径给出风险等级和结构化合作建议，支持多家公司横向对比并按公司导出独立风险报告。已连接企查查时可通过企查查 Connector 拉取数据。需要 MiniMax Code 3.1.20 或更高版本 | [fangbb-coder](https://github.com/fangbb-coder) |
 | [执行模型比较台](plugins/hjm886/miniapp-8f9e6317-7549-466c-886a-c9055decd318/README.zh-CN.md) | 在同一指导模型下比较候选执行模型，逐项加权打分并沉淀选择规则。 | [hjm886](https://github.com/hjm886) |
+| [笔记内容创作台](plugins/huang-yi-dae/xhs-content-os/README.zh-CN.md) | 本地优先的笔记创作工作台：灵感素材、文章与视频脚本、3:4 图文卡片、发布前质检、SOP 草稿与 MCode 副驾驶。 | [huang-yi-dae](https://github.com/huang-yi-dae) |
 | [Cursor 会话迁移](plugins/jude5201/cursor-session-migration/README.zh-CN.md) | 扫描本机 Cursor 的 Agent 会话，勾选并确认后迁入 MiniMax Code，迁完可在任务列表里打开并继续看原文 | [Jude5201](https://github.com/Jude5201) |
 | [广州琶洲—广州塔 3D 场景](plugins/juzicj/gz-pazhou-city/README.zh-CN.md) | 按公开地图数据生成的广州琶洲—广州塔一带第三人称 3D 场景：沿着真实街道走动，从琶洲大桥过珠江，看着车流、路灯、行道树与昼夜变化在身边发生。 | [juzicj](https://github.com/juzicj) |
 | [Editor 协同编辑器](plugins/klarkxy/editor/README.zh-CN.md) | 停在对话侧边的 Notion 风格 Markdown 编辑器：每次发送前自动同步最新改稿增量与光标位置，支持 Agent 并发续写、润色、校对与单补丁撤回，打字不撞车。 | [klarkxy](https://github.com/klarkxy) |
