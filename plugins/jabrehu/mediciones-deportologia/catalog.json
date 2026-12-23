@@ -1,0 +1,12 @@
+{
+  "en": {
+    "title": "Sports Science & Nutrition Measurements",
+    "description": "A personal log for anthropometry (ISAK), performance tests and nutrition assessments: computes body fat, somatotype, VO2max, 1RM, TDEE and macros, charts progress, and asks your local Agent to interpret the measurements.",
+    "credit": "[jabrehu](https://github.com/jabrehu)"
+  },
+  "zh-CN": {
+    "title": "运动医学与营养测量",
+    "description": "个人运动人体测量（ISAK）、体能测试与营养评估记录本：计算体脂、体型、最大摄氧量、1RM、TDEE 与宏量营养素，追踪变化，并让本地 Agent 解读测量结果。",
+    "credit": "[jabrehu](https://github.com/jabrehu)"
+  }
+}
