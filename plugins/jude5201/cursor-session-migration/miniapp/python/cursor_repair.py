@@ -217,6 +217,7 @@ def apply(db, target):
     ids = [change["sessionId"] for change in result["changes"]]
     titles = 0
     origins = 0
+    malformed = []
     written = set()
     before = {}
     after = {}
@@ -227,6 +228,24 @@ def apply(db, target):
         # 维护自己的写入；提交之后才发生的改动不会被吸收进撤销基线。
         before = undo.states(db, target, ids)
         for change in result["changes"]:
+            record = db.execute(
+                "SELECT typeof(record_json),"
+                " CASE WHEN typeof(record_json)='text'"
+                " THEN CASE WHEN json_valid(record_json)"
+                " THEN json_type(record_json) END END"
+                " FROM local_runtime_sessions WHERE session_id=?",
+                (change["sessionId"],),
+            ).fetchone()
+            if record is None:
+                # 扫描之后这一行被删掉了：没有可写的行，也不算畸形记录。
+                continue
+            if record[0] != "text" or record[1] != "object":
+                # record_json 不是文本存储的合法对象：列写了记录不会跟着写，两边会
+                # 各说一套。这条会话整条不改写，只计数。
+                malformed.append(
+                    {"sessionId": change["sessionId"], "reason": "malformed-record"}
+                )
+                continue
             title_changed = False
             changed = False
             if change["title"] is not None:
@@ -253,8 +272,12 @@ def apply(db, target):
                     " record_json=CASE WHEN json_valid(record_json)"
                     " THEN json_set(record_json,'$.sessionOrigin',?)"
                     " ELSE record_json END"
-                    " WHERE session_id=? AND json_valid(extra_data_json)"
-                    " AND json_extract(extra_data_json,'$.sessionOrigin') IS ?",
+                    " WHERE session_id=? AND typeof(extra_data_json)='text'"
+                    " AND json_valid(extra_data_json)"
+                    " AND CASE WHEN json_valid(extra_data_json)"
+                    " THEN json_type(extra_data_json) END='object'"
+                    " AND CASE WHEN json_valid(extra_data_json)"
+                    " THEN json_extract(extra_data_json,'$.sessionOrigin') END IS ?",
                     (
                         change["origin"],
                         change["origin"],
@@ -274,11 +297,19 @@ def apply(db, target):
         after = undo.states(db, target, ids)
         db.commit()
     except Exception:
-        db.rollback()
+        # 回滚本身失败（连接或磁盘已经坏了）时不能盖掉最初那个错误。
+        try:
+            db.rollback()
+        except Exception:
+            pass
         raise
     report = summarize(result)
     report["applied"] = {"titles": titles, "origins": origins}
-    report["after"] = readback(db, target, ids)
+    report["malformedRecords"] = {
+        "count": len(malformed),
+        "examples": malformed[:EXAMPLES],
+    }
+    report["after"] = readback(db, target, sorted(written))
     report["undoJournals"] = undo.maintain(
         db, target, before, after, "repair", written
     )

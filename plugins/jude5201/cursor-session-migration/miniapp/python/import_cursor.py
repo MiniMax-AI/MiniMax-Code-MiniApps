@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Migrate selected Cursor agent transcripts into MiniMax Code as native sessions.
 
-Bundled with the Cursor Session Migration Mini App; Python 3.9+, standard library only.
+Bundled with the Cursor Session Migration command-line plugin; Python 3.9+, standard library only.
 
   import_cursor.py dirs
   import_cursor.py scan
@@ -77,23 +77,74 @@ APPLY_STATES = ("planned", "completed", "completed-with-errors")
 RECOVERED_PREFIX = "recovered-"
 # Command of the current invocation, so an interrupt hint can tell plan from apply.
 ACTIVE_COMMAND = None
+# What this process last read or wrote at a report path, so a second apply on the
+# same report can never save a stale copy over the newer one.
+_LAST_WRITTEN = {}
+# Marks a report path this process has neither read nor written yet, so the
+# guard stays off there. None is a real baseline: the file could not be read.
+_UNKNOWN = object()
+
+
+def _snapshot(path):
+    try:
+        return m.regular(path).read_bytes()
+    except (m.MigrationError, OSError):
+        return None
+
+
+def _note(path, data):
+    """Record the bytes this process last read or wrote at a report path.
+
+    The caller passes the bytes it actually used. Re-reading the path here would
+    turn a rewrite that landed while the caller parsed its own copy into the
+    baseline, and the guard would then let a stale copy be saved over the newer
+    report.
+    """
+    _LAST_WRITTEN[str(path)] = data
+
+
+def _guard(path):
+    """Refuse to go on when another process rewrote this report in the meantime.
+
+    Two apply runs on one report would otherwise save a stale copy over the
+    newer one and drop its batches, leaving undo --report with nothing to undo.
+    """
+    known = _LAST_WRITTEN.get(str(path), _UNKNOWN)
+    if known is _UNKNOWN:
+        return
+    if _snapshot(path) != known:
+        raise m.MigrationError(
+            "这份报告已被另一个进程改写（并发 apply）；本次没有覆盖它。"
+            "请等另一个 apply 结束后，用同一份报告重新 apply"
+        )
 
 
 def save(path, report, create=False):
+    # 序列化与编码都在碰文件系统之前完成：它们失败时路径上原有的文件必须原样
+    # 保留。private_write 只清理自己新建的文件，路径已存在时按「只新建」的契约报错。
+    payload = m.compact(report) + "\n"
+    data = payload.encode("utf-8")
     if create:
-        m.private_write(path, m.compact(report) + "\n")
+        m.private_write(path, payload)
+        _note(path, data)
         return
+    _guard(path)
     m.regular(path)
     temporary = path.with_name(path.name + "." + uuid.uuid4().hex + ".tmp")
     try:
-        m.private_write(temporary, m.compact(report) + "\n")
+        m.private_write(temporary, payload)
+        # 写临时文件期间别人可能已经改过这份报告：替换之前再比一次。
+        _guard(path)
         os.replace(temporary, path)
     finally:
         temporary.unlink(missing_ok=True)
+    # 基线是本次真正写进去的字节，不再读一次路径：替换之后别人可能已经又改过，
+    # 再读一次会把对方的内容当成自己的基线。
+    _note(path, data)
 
 
 def emit(event, **fields):
-    """One progress line on stderr; the Mini App reads these while apply runs."""
+    """One progress line on stderr; the caller reads these while apply runs."""
     m.print_result(dict(event=event, **fields), file=sys.stderr)
     sys.stderr.flush()
 
@@ -356,10 +407,13 @@ IDENTITY_PLAN_FIELDS = ("targetId", "workspace", "historyRelativeDir")
 
 
 def _retryable_pending_error(exc):
-    """未提交且可重试的数据库忙/写锁错误，条目可回到待处理队列。
+    """未提交且可重试的数据库忙/写锁或迁移进程锁占用，条目可回到待处理队列。
 
-    计划失配、指纹变化、项目在迁移中变化等必须重新预览的错误不在此列。
+    计划失配、指纹变化、项目在迁移中变化等必须重新预览的错误不在此列；
+    遗留 apply.lock 需要人工检查的 MigrationError 也不在此列。
     """
+    if isinstance(exc, m.MigrationLockBusy):
+        return True
     return isinstance(exc, sqlite3.OperationalError) and any(
         word in str(exc).lower() for word in ("locked", "busy")
     )
@@ -714,6 +768,26 @@ def commit(job, path, report, entries, items, planned_rows):
                 "imported" if result.get("status") == "imported" else "already-imported"
             )
             entry.pop("error", None)
+    except m.CommitUncertainInterrupt as exc:
+        # 提交窗口内收到取消信号：提交结果不确定，先记录不确定结果、撤销日志
+        # 与批次报告，保存报告，再传播原始取消信号让批次循环停下。
+        for entry in entries:
+            entry["status"] = "running"
+            entry["error"] = str(exc)
+        report.setdefault("batches", []).append(
+            {
+                "status": "uncertain",
+                "undo": exc.undo,
+                "report": exc.report,
+                "sourceIds": [entry["sourceId"] for entry in entries],
+                "targetIds": target_ids,
+                "reportId": report_id,
+                "attemptId": attempt_id,
+                "undoRun": run_id,
+            }
+        )
+        save(path, report)
+        raise exc.signal
     except m.ImportCommittedInterrupt as exc:
         # 批次已提交但收到取消信号：先保存批次记录与撤销链接，再传播中断，
         # 让 run_apply 的批次循环停下，不再导入后续批次。
@@ -852,19 +926,6 @@ def recover_uncommitted(job, report, entries):
                         "无法证明中断批次的归属（报告计划与当前配置不一致），未改动磁盘；请人工检查: "
                         + str(label)
                     )
-                owned = _entry_ownership(entry, report)
-                if owned is None:
-                    # 没有报告、尝试与撤销运行标识就无法证明目录属于本次尝试，
-                    # 两个同源报告的报告条目会命中同一计划；此时保持原样。
-                    raise m.MigrationError(
-                        "无法证明中断批次的归属（报告条目缺少报告、尝试或撤销运行标识），未改动磁盘；请人工检查: "
-                        + str(label)
-                    )
-                _, report_id, attempt, run_id = owned
-                if relative in seen:
-                    raise m.MigrationError(
-                        "多个中断条目指向同一历史目录，未改动磁盘；请人工检查: " + relative
-                    )
                 existing = db.execute(
                     "SELECT history_relative_dir,agent_name FROM local_runtime_sessions WHERE session_id=?",
                     (target_id,),
@@ -883,7 +944,22 @@ def recover_uncommitted(job, report, entries):
                     continue
                 directory = m.safe_directory(target, "v2/sessions/" + relative)
                 if not directory.exists():
+                    # 磁盘上没有这次未提交尝试留下的目录：没有什么要隔离的，旧版本
+                    # 写下的、没有归属字段的中断报告照常续跑。
                     continue
+                owned = _entry_ownership(entry, report)
+                if owned is None:
+                    # 没有报告、尝试与撤销运行标识就无法证明目录属于本次尝试，
+                    # 两个同源报告的报告条目会命中同一计划；此时保持原样。
+                    raise m.MigrationError(
+                        "无法证明中断批次的归属（报告条目缺少报告、尝试或撤销运行标识），未改动磁盘；请人工检查: "
+                        + str(label)
+                    )
+                _, report_id, attempt, run_id = owned
+                if relative in seen:
+                    raise m.MigrationError(
+                        "多个中断条目指向同一历史目录，未改动磁盘；请人工检查: " + relative
+                    )
                 marker = directory / m.MARKER
                 if m.is_link(marker) or not marker.is_file():
                     raise m.MigrationError(
@@ -931,6 +1007,7 @@ def recover_uncommitted(job, report, entries):
 
 def run_apply(job, path, report, batch_size):
     config = job["config"]
+    _guard(path)
     if not isinstance(report.get("reportId"), str) or not report["reportId"]:
         report["reportId"] = uuid.uuid4().hex
         save(path, report)
@@ -967,7 +1044,11 @@ def run_apply(job, path, report, batch_size):
                     items.append(item)
                     planned_rows.append(full)
                 except ERRORS as exc:
-                    entry.update(status="failed", error=str(exc))
+                    if _retryable_pending_error(exc):
+                        # 复核阶段的暂时锁冲突：条目回到待处理队列，锁释放后可续跑。
+                        entry.update(status="ready", error=str(exc))
+                    else:
+                        entry.update(status="failed", error=str(exc))
         recover_undo_journals(job["target"], report, interrupted)
         save(path, report)
         if entries:
@@ -1159,7 +1240,13 @@ def run_undo(args):
     report_path = None
     if args.report:
         report_path = Path(args.report).expanduser().absolute()
-        report = json.loads(m.regular(report_path).read_text(encoding="utf-8"))
+        raw = m.regular(report_path).read_bytes()
+        # 基线是本次真正读到的字节：解析期间别人改写过这份报告时，下面的守卫照样
+        # 认得出来，不会把对方写下的内容当成自己的基线。
+        _note(report_path, raw)
+        report = json.loads(raw.decode("utf-8"))
+        if not isinstance(report, dict):
+            raise m.MigrationError("报告文件不是一份有效的报告")
         batches = [
             batch
             for batch in report.get("batches", [])
@@ -1173,6 +1260,15 @@ def run_undo(args):
         ]
     else:
         planned = [(args.run, None, None)]
+    if report_path is not None:
+        try:
+            _guard(report_path)
+        except m.MigrationError:
+            # 撤销会改数据库：报告已经被别人改写过就不要开始。
+            raise m.MigrationError(
+                "这份报告已被另一个进程改写，未开始撤销；"
+                "请等另一个进程结束后重新 undo"
+            ) from None
     precheck_undo(target, planned, args.force)
     results = []
     for index in range(len(planned) - 1, -1, -1):
@@ -1188,6 +1284,14 @@ def run_undo(args):
             ) from exc
     if report_path is not None:
         report["state"] = "undone"
+        try:
+            _guard(report_path)
+        except m.MigrationError:
+            # 数据库已经撤销，不能再把旧报告盖到别人新写的报告上：如实说明状态。
+            raise m.MigrationError(
+                "数据库已按回滚记录撤销，但这份报告已被另一个进程改写，未更新报告；"
+                "请人工核对报告与数据库"
+            ) from None
         save(report_path, report)
     return 0, {"status": "undone", "runs": results}
 
@@ -1340,8 +1444,12 @@ def execute(args):
         report = preview(job, path, selected_paths(args))
     else:
         if not path.exists():
-            raise m.MigrationError("没有预览报告；请先 plan 并在界面上确认后再 apply")
-        report = json.loads(m.regular(path).read_text(encoding="utf-8"))
+            raise m.MigrationError("没有预览报告；请先 plan 并由用户确认后再 apply")
+        raw = m.regular(path).read_bytes()
+        _note(path, raw)
+        report = json.loads(raw.decode("utf-8"))
+        if not isinstance(report, dict):
+            raise m.MigrationError("报告文件不是一份有效的报告；请重新 plan")
         if report.get("version") != VERSION or report.get("config") != job["config"]:
             raise m.MigrationError("报告与当前配置不一致；请重新扫描并预览")
         state = report.get("state")
@@ -1371,8 +1479,16 @@ def execute(args):
     return code, result
 
 
+class _Parser(argparse.ArgumentParser):
+    """参数错误也按契约走：stderr 一行 JSON、退出码 1。"""
+
+    def error(self, message):
+        m.print_result({"error": message, "type": "ArgumentError"}, file=sys.stderr)
+        raise SystemExit(1)
+
+
 def parser():
-    p = argparse.ArgumentParser(
+    p = _Parser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     p.add_argument(

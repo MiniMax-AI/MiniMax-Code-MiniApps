@@ -72,6 +72,9 @@ SESSION_UPDATE = (
     " record_json=CASE WHEN ? IS NULL THEN record_json"
     " ELSE json_set(record_json,'$.workspaceDir',?) END"
     " WHERE session_id=? AND workspace_dir IS ? AND project_workspace_dir IS ?"
+    " AND typeof(record_json)='text' AND json_valid(record_json)"
+    " AND CASE WHEN json_valid(record_json)"
+    " THEN json_type(record_json) END='object'"
     " AND CASE WHEN json_valid(record_json)"
     " THEN json_extract(record_json,'$.workspaceDir') END IS ?"
 )
@@ -362,17 +365,48 @@ def _empty_folders(db, own=None):
     return [row for row in rows if _owns_project(row, own)]
 
 
-def _stale_folders(db, own, after_repair=False, unrepaired=()):
+def _project_members(db):
+    """project id -> session ids of every member the project holds now."""
+    members = {}
+    for row in db.execute(
+        "SELECT project_id,session_id FROM local_runtime_sessions"
+        " WHERE project_id IS NOT NULL ORDER BY session_id"
+    ):
+        members.setdefault(row["project_id"], []).append(row["session_id"])
+    return members
+
+
+def _mixed_projects(db, owners):
+    """Project ids holding at least one session this plugin did not import:
+    such a folder is never re-pathed or hidden as a whole."""
+    return {
+        project_id
+        for project_id, session_ids in _project_members(db).items()
+        if any(session_id not in owners for session_id in session_ids)
+    }
+
+
+def _owners_now(db, target):
+    """Provenance check of every session currently in the database."""
+    rows = db.execute(
+        "SELECT session_id,history_relative_dir FROM local_runtime_sessions"
+    ).fetchall()
+    return m.session_owners(target, rows)
+
+
+def _stale_folders(db, own, after_repair=False, unrepaired=(), owners=None):
     """Workspace folders the task list still shows although their directory is
     not on this machine: the ones to take out of the sidebar, and the ones left
     alone with the reason. Before the repair pass a folder that can still be
     moved to the directory it stands for is none of them, unless another folder
     already stands there and this one therefore stays where it is. A folder this
     plugin's own journals cannot prove it created is never taken out of the
-    sidebar: it is kept with the reason "not-owned"."""
+    sidebar: it is kept with the reason "not-owned". A folder that now holds a
+    native or another plugin's session is kept with "not-owned-members"."""
     cache = {}
     clear = []
     keep = []
+    mixed = _mixed_projects(db, owners) if owners is not None else set()
     for row in db.execute(
         "SELECT " + ",".join(PROJECT_COLUMNS) + ","
         " (SELECT COUNT(*) FROM local_runtime_sessions s"
@@ -400,6 +434,11 @@ def _stale_folders(db, own, after_repair=False, unrepaired=()):
             # Not proven to be ours: the app's or another tool's folder stays
             # exactly as it is, whether or not its directory can be resolved.
             keep.append({**entry, "reason": "not-owned"})
+            continue
+        if row["project_id"] in mixed:
+            # Later joined non-plugin sessions: never hide the shared folder as
+            # a whole; this plugin's own sessions are handled on their own.
+            keep.append({**entry, "reason": "not-owned-members"})
             continue
         if target and not after_repair and row["project_id"] not in unrepaired:
             continue
@@ -473,6 +512,16 @@ def scan(db, target):
             paths[path] = target
         return target
 
+    rows = db.execute(
+        "SELECT session_id,project_id,workspace_dir,project_workspace_dir,"
+        " visibility,archived,session_kind,history_relative_dir,"
+        " CASE WHEN json_valid(record_json)"
+        " THEN json_extract(record_json,'$.workspaceDir') END AS record_workspace"
+        " FROM local_runtime_sessions ORDER BY session_id"
+    ).fetchall()
+    owners = m.session_owners(data_dir, rows)
+    mixed = _mixed_projects(db, owners)
+    blocked_projects = {}
     project_rows = db.execute(
         "SELECT " + ",".join(PROJECT_COLUMNS) + " FROM local_runtime_projects"
         " ORDER BY project_id"
@@ -514,6 +563,12 @@ def scan(db, target):
             "workspace": target,
             "oldWorkspace": old,
         }
+        if row["project_id"] in mixed:
+            # 非本插件会话也在该项目里：不改写共享项目的路径，本插件的会话
+            # 也不单独搬走，免得归属与目录不一致。
+            conflicts.append({**change, "reason": "not-owned-members"})
+            blocked_projects[row["project_id"]] = "not-owned-members"
+            continue
         if target in taken:
             # Another project folder already stands at that directory.
             conflicts.append(change)
@@ -521,14 +576,6 @@ def scan(db, target):
         taken.add(target)
         projects.append(change)
 
-    rows = db.execute(
-        "SELECT session_id,project_id,workspace_dir,project_workspace_dir,"
-        " visibility,archived,session_kind,history_relative_dir,"
-        " CASE WHEN json_valid(record_json)"
-        " THEN json_extract(record_json,'$.workspaceDir') END AS record_workspace"
-        " FROM local_runtime_sessions ORDER BY session_id"
-    ).fetchall()
-    owners = m.session_owners(data_dir, rows)
     folds, skipped_folds = _folders(db, own, owners)
     canonical = {}
     for fold in folds:
@@ -591,6 +638,19 @@ def scan(db, target):
             continue
         if not any(targets):
             continue
+        blocked = blocked_projects.get(row["project_id"])
+        if blocked:
+            session_conflicts.append(
+                {
+                    "sessionId": row["session_id"],
+                    "projectId": row["project_id"],
+                    "workspace": targets[0] or fields[0],
+                    "projectWorkspace": targets[1] or fields[1],
+                    "oldProjectWorkspace": fields[1],
+                    "reason": blocked,
+                }
+            )
+            continue
         has_record = isinstance(fields[2], str)
         old_row = projects_by_id.get(row["project_id"])
         if targets[1]:
@@ -629,7 +689,10 @@ def scan(db, target):
             }
         )
     clear, keep = _stale_folders(
-        db, own, unrepaired={change["projectId"] for change in conflicts}
+        db,
+        own,
+        unrepaired={change["projectId"] for change in conflicts},
+        owners=owners,
     )
     empty = _empty_folders(db)
     not_owned["folders"] = sum(
@@ -864,32 +927,98 @@ def apply(db, target):
         # 写锁已经拿到：归属凭据与写前状态在锁内读，写后状态在提交前读，两者
         # 之间只有本次维护自己的写入；并发续聊不会被吸收进撤销基线。
         own = undo.owned_projects(target, db)
+        # 写锁内先记下已有的项目行：会话改写 project_workspace_dir 之后，数据库触发
+        # 器会在目标目录上新建项目行，那些行同样是本次维护写出来的。
+        known_project_ids = {
+            row[0]
+            for row in db.execute("SELECT project_id FROM local_runtime_projects")
+        }
         before = undo.states(db, target, ids)
+        # 本次操作之前的项目维护凭据：回滚时据此恢复成操作前的样子。
+        previous_maintained = undo.maintained_projects(target)
+        # 成员来源也在写锁内按当前行重读：扫描之后加入的非本插件会话同样
+        # 让共享项目保持原样。
+        owners_now = _owners_now(db, target)
+        mixed_now = _mixed_projects(db, owners_now)
+        project_conflicts = list(result.get("projectConflicts") or [])
+        blocked_projects = {}
+        written_projects = []
         # The sessions each folder this run re-paths held when the run started.
         # restore() uses them to tell a session that joined the folder later
         # apart from one this run could not move and left behind.
         project_sessions = {}
-        for change in result["projects"]:
-            project_sessions[str(change["projectId"])] = sorted(
-                row[0]
-                for row in db.execute(
-                    "SELECT session_id FROM local_runtime_sessions WHERE project_id=?",
-                    (change["projectId"],),
-                )
-            )
         # Project folders first: a session moved to the new directory then keeps
         # the project it already belongs to.
         for change in result["projects"]:
-            cursor = db.execute(
-                PROJECT_UPDATE,
-                (change["workspace"], change["projectId"], change["oldWorkspace"]),
-            )
-            projects += cursor.rowcount
-            if cursor.rowcount:
-                # 本插件改写了项目路径：记下写入后的当前状态，作为后续修复
-                # 可验证的归属凭据（导入撤销日志里的原始快照保持不变）。
-                _remember(db, change["projectId"], maintained)
+            project_id = change["projectId"]
+            current = db.execute(
+                "SELECT " + ",".join(PROJECT_COLUMNS)
+                + " FROM local_runtime_projects WHERE project_id=?",
+                (project_id,),
+            ).fetchone()
+            reason = ""
+            if (
+                current is None
+                or current["project_kind"] != "workspace"
+                or current["workspace_dir"] != change["oldWorkspace"]
+                or not _owns_project(current, own)
+            ):
+                # 扫描之后项目被隐藏、改了额外数据或换了路径：本次不改写它，
+                # 也不留下新的维护凭据。
+                reason = "not-owned"
+            elif project_id in mixed_now:
+                # 共享项目里还有原生或其他插件的会话：整个项目留在旧目录。
+                reason = "not-owned-members"
+            elif db.execute(
+                "SELECT project_id FROM local_runtime_projects"
+                " WHERE project_kind='workspace' AND workspace_dir=?"
+                " AND project_id IS NOT ?",
+                (change["workspace"], project_id),
+            ).fetchone() is not None:
+                # 扫描之后另一个连接在目标目录上建了项目：改写会撞上工作区唯一
+                # 索引。本次整条跳过并报告冲突，成员会话也留在原处，归属与目录
+                # 保持一致，也不留下新的维护凭据。
+                reason = "workspace-occupied"
+            if not reason:
+                member_ids = sorted(
+                    row[0]
+                    for row in db.execute(
+                        "SELECT session_id FROM local_runtime_sessions"
+                        " WHERE project_id=?",
+                        (project_id,),
+                    )
+                )
+                cursor = db.execute(
+                    PROJECT_UPDATE,
+                    (change["workspace"], project_id, change["oldWorkspace"]),
+                )
+                if cursor.rowcount:
+                    projects += cursor.rowcount
+                    written_projects.append(change)
+                    project_sessions[str(project_id)] = member_ids
+                    # 本插件改写了项目路径：记下写入后的当前状态，作为后续修复
+                    # 可验证的归属凭据（导入撤销日志里的原始快照保持不变）。
+                    _remember(db, project_id, maintained)
+                    continue
+                reason = "not-owned"
+            blocked_projects[project_id] = reason
+            project_conflicts.append({**change, "reason": reason})
+        result["projectConflicts"] = project_conflicts
         for entry in result["entries"]:
+            blocked = blocked_projects.get(entry["projectId"])
+            if blocked:
+                # 项目没有改写：成员会话也留在原处，保持归属与目录一致。
+                conflicts.append(
+                    {
+                        "sessionId": entry["sessionId"],
+                        "projectId": entry["projectId"],
+                        "workspace": entry["workspace"],
+                        "projectWorkspace": entry["projectWorkspace"],
+                        "oldProjectWorkspace": entry["oldProjectWorkspace"],
+                        "reason": blocked,
+                    }
+                )
+                continue
             reason = _recheck_visibility(db, entry)
             if reason:
                 # 扫描之后来源或目标项目被隐藏：保持原样并报告。
@@ -922,10 +1051,20 @@ def apply(db, target):
                 written.add(entry["sessionId"])
                 # The app does not maintain the search index from a trigger.
                 m.refresh_search_document(db, entry["sessionId"])
+        # 触发器新建的项目行同样留下归属凭据：否则还原之后会留下一个永远认不出、
+        # 也删不掉的空项目。
+        for project_id in sorted(
+            {
+                row[0]
+                for row in db.execute("SELECT project_id FROM local_runtime_projects")
+            }
+            - known_project_ids
+        ):
+            _remember(db, project_id, maintained)
         _reaggregate(
             db,
             {entry["projectId"] for entry in result["entries"]}
-            | {change["projectId"] for change in result["projects"]}
+            | {change["projectId"] for change in written_projects}
             | regroup._project_ids(db, [entry["sessionId"] for entry in result["entries"]]),
         )
         # Only now, with every session in its place, does a folder that holds
@@ -939,7 +1078,9 @@ def apply(db, target):
         # What the task list still shows although its directory is gone goes
         # out of the sidebar the way the app itself takes a folder out.
         now = int(time.time() * 1000)
-        clear, kept = _stale_folders(db, own, after_repair=True)
+        clear, kept = _stale_folders(
+            db, own, after_repair=True, owners=owners_now
+        )
         for item in clear:
             marked = _removal(_extra_object(item["extra"]), now)
             if marked is None:
@@ -954,8 +1095,15 @@ def apply(db, target):
         after = undo.states(db, target, ids)
         db.commit()
     except Exception:
-        db.rollback()
+        # 回滚本身失败（连接或磁盘已经坏了）时不能盖掉最初那个错误。
+        try:
+            db.rollback()
+        except Exception:
+            pass
         raise
+    # apply 阶段新增的会话冲突同样进摘要：摘要、回滚记录与 visibilityConflicts
+    # 三处口径一致，读取摘要的调用方不会以为“没有会话冲突”。
+    result["sessionConflicts"] = list(result.get("sessionConflicts") or []) + conflicts
     report = summarize(result)
     report["applied"] = {
         "sessions": sessions,
@@ -965,15 +1113,28 @@ def apply(db, target):
         "hiddenAmbiguous": sum(1 for item in hidden if item["ambiguous"]),
     }
     report["keptFolders"] = kept
+    credential_ids = (
+        {change["projectId"] for change in written_projects}
+        | {item["projectId"] for item in hidden}
+        | {row["project_id"] for row in removed}
+    )
     report["journal"] = {
-        "entries": result["entries"],
-        "projects": result["projects"],
+        "entries": [
+            entry
+            for entry in result["entries"]
+            if entry["sessionId"] in written
+        ],
+        "projects": written_projects,
         "removedProjects": removed,
         "hiddenProjects": hidden,
         "unresolved": result["unresolved"],
         "skippedFolds": result["skippedFolds"],
         "sessionConflicts": result["sessionConflicts"],
         "projectSessions": project_sessions,
+        "projectCredentials": {
+            str(project_id): previous_maintained.get(project_id)
+            for project_id in sorted(credential_ids)
+        },
     }
     report["visibilityConflicts"] = conflicts
     report["after"] = readback(db)
@@ -1000,7 +1161,9 @@ def restore(db, journal, target):
     at its current path, and the journal's sessions go back to the old directory
     through a workspace project standing there instead. A removed folder whose
     directory was taken by a project the app created later is not rebuilt over
-    that project: the app's row is kept and the skip is reported.
+    that project: the app's row is kept and the skip is reported. A removed
+    folder whose id now stands at a directory this journal does not know is left
+    exactly as it is, and the credential a later run left for it is kept.
     """
     entries = journal.get("entries") if isinstance(journal, dict) else None
     projects = journal.get("projects") if isinstance(journal, dict) else None
@@ -1008,6 +1171,11 @@ def restore(db, journal, target):
     hidden = journal.get("hiddenProjects") if isinstance(journal, dict) else None
     if hidden is None:
         hidden = []
+    project_credentials = (
+        journal.get("projectCredentials") if isinstance(journal, dict) else None
+    )
+    if not isinstance(project_credentials, dict):
+        project_credentials = None
     project_sessions = (
         journal.get("projectSessions") if isinstance(journal, dict) else None
     )
@@ -1020,6 +1188,45 @@ def restore(db, journal, target):
         or not isinstance(hidden, list)
     ):
         raise ValueError("回滚记录缺少 entries、projects 或 removedProjects")
+    # 项目编号与条目字段先核对：类型混杂会让后面的排序直接抛 TypeError，缺字段会
+    # 抛 KeyError，不是对象的条目会被静默跳过，都不是一行 JSON 能报告的错误。
+    for item in projects:
+        if not isinstance(item, dict):
+            raise ValueError("回滚记录里的项目条目无效，未改动数据库")
+        project_id = item.get("projectId")
+        if isinstance(project_id, bool) or not isinstance(project_id, int):
+            raise ValueError("回滚记录里的项目编号不是整数，未改动数据库")
+        if "workspace" not in item or "oldWorkspace" not in item:
+            raise ValueError("回滚记录里的项目条目缺少目录字段，未改动数据库")
+    for item in hidden:
+        if not isinstance(item, dict):
+            raise ValueError("回滚记录里的项目条目无效，未改动数据库")
+        project_id = item.get("projectId")
+        if isinstance(project_id, bool) or not isinstance(project_id, int):
+            raise ValueError("回滚记录里的项目编号不是整数，未改动数据库")
+    for row in removed:
+        if not isinstance(row, dict):
+            raise ValueError("回滚记录里的项目条目无效，未改动数据库")
+        project_id = row.get("project_id")
+        if isinstance(project_id, bool) or not isinstance(project_id, int):
+            raise ValueError("回滚记录里的项目编号不是整数，未改动数据库")
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise ValueError("回滚记录里的会话条目无效，未改动数据库")
+        if not isinstance(entry.get("sessionId"), str) or not entry["sessionId"]:
+            raise ValueError("回滚记录里的会话条目缺少 sessionId，未改动数据库")
+        for key in (
+            "workspace",
+            "oldWorkspace",
+            "projectWorkspace",
+            "oldProjectWorkspace",
+            "recordWorkspace",
+            "oldRecordWorkspace",
+        ):
+            if key not in entry:
+                raise ValueError(
+                    "回滚记录里的会话条目缺少字段 " + key + "，未改动数据库"
+                )
     restored = 0
     projects_restored = 0
     folders_restored = 0
@@ -1030,9 +1237,17 @@ def restore(db, journal, target):
     skipped_removed = []
     ensured_ids = set()
     relinked_from = set()
+    restore_proofs = {}
+    created_proofs = {}
+    rewritten_proofs = {}
+    forget_credentials = set()
     written = set()
     rolled_back = set()
     skipped_ids = set()
+    # 同 id 的项目行还在、但目录不在这份记录认识的范围内：这一行现在的状态是后来
+    # 别的操作（正常重定位、还原另一份记录）写出来的，这份记录既没写过它，也不该
+    # 动它现在的归属凭据。
+    untouched_ids = set()
     entry_ids = {
         entry.get("sessionId")
         for entry in entries
@@ -1047,6 +1262,21 @@ def restore(db, journal, target):
         # 回滚同样是本插件自己的维护：写前写后状态都在锁内采集，提交后按保守
         # 校验刷新导入撤销基线，让回滚之后仍能非强制撤销那次导入。
         before = undo.states(db, target, ids)
+        # 回滚开始时已经存在的项目行。之后出现在还原目录上的行是本次回滚自己
+        # 写入带来的（会话写回时数据库触发器建的项目，或 _ensure_workspace_project
+        # 建的行），这些行同样要留下维护凭据，否则永远被判 not-owned。
+        known_project_ids = {
+            row[0]
+            for row in db.execute("SELECT project_id FROM local_runtime_projects")
+        }
+        # 同一份记录里被改路径的项目会被改回这些旧目录：重复还原时据此认出
+        # 自己还原出来的行。
+        restored_dirs = {}
+        for change in projects:
+            if isinstance(change, dict) and isinstance(change.get("projectId"), int):
+                restored_dirs.setdefault(change["projectId"], set()).add(
+                    change.get("oldWorkspace")
+                )
         # Rebuild removed folder rows first: a folder that was both re-pathed
         # and deleted is rebuilt carrying the path apply() wrote, so the guarded
         # directory rollback below can match it and put the original back.
@@ -1054,19 +1284,44 @@ def restore(db, journal, target):
             if not isinstance(row, dict):
                 continue
             project_id = row.get("project_id")
-            if db.execute(
-                "SELECT 1 FROM local_runtime_projects WHERE project_id=?",
+            existing = db.execute(
+                "SELECT project_kind,workspace_dir,hidden,extra_data_json"
+                " FROM local_runtime_projects WHERE project_id=?",
                 (project_id,),
-            ).fetchone():
+            ).fetchone()
+            if existing is not None:
+                expected = {row.get("workspace_dir")}
+                expected |= restored_dirs.get(project_id, set())
+                # 可见状态也要和被删时的快照一致，才算这份记录还原出来的行：不一样
+                # 说明它后来被别的操作改过（重定位回来之后又被移出任务列表等），即使
+                # 目录恰好回到这份记录认识的那个，也按别的操作留下的状态处理。
+                same_state = all(
+                    row.get(column) is None or existing[column] == row.get(column)
+                    for column in ("hidden", "extra_data_json")
+                )
+                if (
+                    existing["project_kind"] == "workspace"
+                    and existing["workspace_dir"] in expected
+                    and same_state
+                ):
+                    # 同一份回滚记录重复还原：这一行已经是这份记录还原出来的样子
+                    # （停在被删之前的目录，或已被改回旧目录）。不再重建也不算冲突，
+                    # 按已还原处理，凭据与第一次还原保持一致。
+                    if isinstance(project_id, int):
+                        rolled_back.add(project_id)
+                    continue
                 skipped_removed.append(
                     {
                         "projectId": project_id,
                         "workspace": row.get("workspace_dir"),
+                        "currentWorkspace": existing["workspace_dir"],
                         "reason": "project-id-occupied",
                     }
                 )
                 if isinstance(project_id, int):
                     skipped_ids.add(project_id)
+                    # 这一行停在别的目录上：它现在的凭据属于后来那次操作，原样保留。
+                    untouched_ids.add(project_id)
                 continue
             if row.get("project_kind") == "workspace" and db.execute(
                 "SELECT project_id FROM local_runtime_projects"
@@ -1096,6 +1351,10 @@ def restore(db, journal, target):
             if not isinstance(change, dict):
                 continue
             project_id = change.get("projectId")
+            if project_id in untouched_ids:
+                # 同一个项目在 removedProjects 里已经被判为「这一行现在的状态不是这份
+                # 记录写出来的」：项目行与凭据都原样不动，也不把它改回旧路径。
+                continue
             held = db.execute(
                 "SELECT session_id,project_workspace_dir FROM local_runtime_sessions"
                 " WHERE project_id=?",
@@ -1167,6 +1426,9 @@ def restore(db, journal, target):
         # nothing has changed it since.
         for item in hidden:
             if not isinstance(item, dict):
+                continue
+            if item.get("projectId") in untouched_ids:
+                # 同上：这一行现在的状态不归这份记录管，不改它的可见状态。
                 continue
             cursor = db.execute(
                 PROJECT_SHOW,
@@ -1265,11 +1527,68 @@ def restore(db, journal, target):
                 ],
             ),
         )
+        created_ids = {
+            project_id
+            for project_id in ensured_ids
+            if project_id not in known_project_ids and project_id not in rolled_back
+        }
+        for project_id in sorted(created_ids):
+            # 本次回滚自己建的项目行：记下写入后的当前状态作为归属凭据。
+            _remember(db, project_id, created_proofs)
+        if project_credentials is None:
+            for project_id in sorted(rolled_back):
+                # 旧格式记录没有操作前凭据可恢复：这次还原确实改写过的行按写完后的
+                # 当前状态留下凭据，否则它会变成再也认不出的无主文件夹。
+                _remember(db, project_id, rewritten_proofs)
         after = undo.states(db, target, ids)
         db.commit()
     except Exception:
-        db.rollback()
+        # 回滚本身失败（连接或磁盘已经坏了）时不能盖掉最初那个错误。
+        try:
+            db.rollback()
+        except Exception:
+            pass
         raise
+    # 没能重建、而行现在的目录这份记录又不认识的项目不在凭据逻辑里：既不恢复这份
+    # 记录里的旧凭据，也不撤销它现在的凭据。这次还原确实改写过的项目照常处理。
+    untouched = untouched_ids - rolled_back
+    if project_credentials is None:
+        # 旧回滚记录没有操作前凭据：这次还原确实改写过的项目行按写完后的当前状态
+        # 留下凭据；没能重建、也没被改写的行撤销凭据。
+        restore_proofs = dict(rewritten_proofs)
+        forget_credentials = skipped_ids - retained_ids - untouched
+    else:
+        for project_id in sorted(
+            (rolled_back | skipped_ids) - retained_ids - untouched
+        ):
+            if project_id in skipped_ids or str(project_id) not in project_credentials:
+                forget_credentials.add(project_id)
+                continue
+            proof = project_credentials.get(str(project_id))
+            if (
+                isinstance(proof, dict)
+                and isinstance(proof.get("workspace"), str)
+                and proof.get("workspace")
+            ):
+                # 本次操作之前已有维护凭据：还原成当时的样子，后续修复仍认得
+                # 这个文件夹。
+                restore_proofs[project_id] = {
+                    "workspace": proof.get("workspace"),
+                    "hidden": proof.get("hidden"),
+                    "extra": proof.get("extra"),
+                }
+            else:
+                # 操作之前没有维护凭据：已回到原始导入状态（或项目行已删除），
+                # 维护凭据随之清除。
+                forget_credentials.add(project_id)
+        forget_credentials -= set(restore_proofs)
+    forget_credentials -= created_ids
+    proofs = dict(restore_proofs)
+    proofs.update(created_proofs)
+    restored_credential = (
+        undo.maintain_project(target, proofs) if proofs else False
+    )
+    forgotten = undo.forget_maintained(target, forget_credentials)
     return {
         "restored": restored,
         "projectsRestored": projects_restored,
@@ -1278,14 +1597,14 @@ def restore(db, journal, target):
         "relinked": relinked,
         "retainedProjects": retained,
         "skippedRemovedProjects": skipped_removed,
+        # 本次回滚在还原目录上自己新建的项目行：已留下维护凭据，后续修复认得。
+        "createdProjects": sorted(created_ids),
         "after": readback(db),
         "undoJournals": undo.maintain(
             db, target, before, after, "relocate", written
         ),
-        # 只撤销确实回滚掉的项目的维护凭据：保留在当前路径的项目（后来加入了
+        # 只改动确实回滚掉的项目的维护凭据：保留在当前路径的项目（后来加入了
         # 会话，或旧路径已被别的项目占用）以及没被改动的项目，凭据继续有效，
         # 下一次修复仍然认得它们。
-        "maintainedProjects": undo.forget_maintained(
-            target, (rolled_back | skipped_ids) - retained_ids
-        ),
+        "maintainedProjects": bool(restored_credential or forgotten),
     }
