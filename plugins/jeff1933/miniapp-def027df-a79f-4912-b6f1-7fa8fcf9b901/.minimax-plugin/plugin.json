@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "name": "miniapp-def027df-a79f-4912-b6f1-7fa8fcf9b901",
+  "displayName": "2FA 验证器",
+  "version": "1.0.0",
+  "description": "输入 2FA 密钥（Base32 或 otpauth:// 链接），由本机 Python 计算当前 TOTP 验证码，用于 GitHub 等网站的两步验证。",
+  "author": "Jeff1933",
+  "icon": "icon.png",
+  "category": "Other",
+  "exampleQueries": [
+    "打开 2FA 验证器，输入 GitHub 的 Setup key 生成验证码"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
