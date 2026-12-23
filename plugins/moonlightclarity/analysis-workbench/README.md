@@ -5,6 +5,12 @@ evidence, the sources it came from and the methods used to test it are in one pl
 Agent edit at the same time. This is the Analysis tab of
 [BLACKICE](https://github.com/MoonlightClarity/BLACKICE) as a Mini App. It does not need BLACKICE.
 
+It was made to get models out of their default way of thinking about complex topics. The question is made
+unfamiliar and visible: instead of answering straight away, the model splits it into rival explanations,
+says what would overturn each one, and looks at its own reasoning as a picture. The vocabulary, such as
+"key judgment" and ICD-203, comes from intelligence analysis. That is only the method; use it for bugs,
+plans, research or decisions.
+
 - **Five views of one analysis.** A report, a map, an outline, a matrix of evidence against hypotheses,
   and a single picture. The Agent can look at that picture too, unless you switch it off.
 - **What bears on what.** Link items as supporting, contradicting, qualifying, causing and more, with a
