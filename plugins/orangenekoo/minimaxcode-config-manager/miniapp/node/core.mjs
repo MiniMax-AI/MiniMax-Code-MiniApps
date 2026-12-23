@@ -159,8 +159,20 @@ function strictYaml(raw) {
     doc = YAML.parseDocument(text, { schema: 'core', merge: false, uniqueKeys: true, prettyErrors: false });
   } catch { throw new Invalid(); }
   need(doc.errors.length === 0 && doc.warnings.length === 0);
-  function convert(node) {
-    if (!node || YAML.isAlias(node) || node.anchor) throw new Invalid();
+  let aliasCount = 0;
+  let nodeBudget = 100000;
+  const active = new Set();
+  function convert(node, depth = 0) {
+    if (!node || depth > 200 || --nodeBudget < 0) throw new Invalid();
+    if (YAML.isAlias(node)) {
+      aliasCount += 1;
+      need(aliasCount <= 200);
+      let target;
+      try { target = node.resolve(doc); } catch { throw new Invalid(); }
+      if (!target || active.has(target)) throw new Invalid();
+      active.add(target);
+      try { return convert(target, depth + 1); } finally { active.delete(target); }
+    }
     if (YAML.isMap(node)) {
       const out = {};
       for (const pair of node.items) {
@@ -169,11 +181,11 @@ function strictYaml(raw) {
         if (typeof pair.key.value !== 'string') throw new Invalid();
         const key = pair.key.value;
         need(!has(out, key) && !FORBIDDEN_KEYS.has(key));
-        out[key] = convert(pair.value);
+        out[key] = convert(pair.value, depth + 1);
       }
       return out;
     }
-    if (YAML.isSeq(node)) return node.items.map(convert);
+    if (YAML.isSeq(node)) return node.items.map(item => convert(item, depth + 1));
     if (YAML.isScalar(node)) {
       if (node.tag && !/^tag:yaml\.org,2002:(str|int|float|bool|null)$/.test(node.tag)) throw new Invalid();
       const v = node.value;

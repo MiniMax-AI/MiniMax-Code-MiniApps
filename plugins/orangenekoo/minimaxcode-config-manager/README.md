@@ -92,7 +92,7 @@ Never read or exported: plugins, scheduled tasks, chat history, memory, sessions
 ## Tested environment
 
 - Windows 11 x64; MiniMax Code desktop 3.1.26.252; Node.js v24.22.2.
-- Version 1.1.0: 8 isolated Node test groups pass (`node --test tests/test_core.mjs`), covering strict YAML/JSON parsing, sensitive-item redaction and encryption, export/import round-trips, the default-off write gate, rollback, absolute-path MCP rejection, default model validation, language preference persistence, and same-origin HTTP routes.
+- Version 1.1.1: 9 isolated Node test groups pass (`node --test tests/test_core.mjs`), covering strict YAML/JSON parsing (including YAML anchors and aliases), sensitive-item redaction and encryption, export/import round-trips, the default-off write gate, rollback, absolute-path MCP rejection, default model validation, language preference persistence, and same-origin HTTP routes.
 - Not verified in this session: language coupling with `window.miniapp.host.ui` inside the real MiniMax Code window, platform credential services and export/import round-trips on macOS/Linux, and browser download behavior.
 
 ## Data & access

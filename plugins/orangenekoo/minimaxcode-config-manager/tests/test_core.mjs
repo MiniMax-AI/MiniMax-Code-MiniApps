@@ -65,8 +65,7 @@ test('scan redacts items and keeps whitelist', async () => {
 test('strict yaml and json parsers reject unsafe forms', () => {
   for (const bad of [
     'a: 1\na: 2\n',
-    'a: &x {b: 1}\nc: *x\n',
-    'a: &x {b: 1}\n',
+    'c: *missing\n',
     'c:\n  <<: {b: 1}\n',
     'a: !!js/function "x"\n',
     'a: .nan\n',
@@ -78,6 +77,9 @@ test('strict yaml and json parsers reject unsafe forms', () => {
     assert.throws(() => core.parse(Buffer.from(bad), 'config.yaml'), core.Invalid, JSON.stringify(bad));
   }
   assert.deepEqual(core.parse(Buffer.from('a: 1\nb: true\nc: null\nd: 1.5\n'), 'config.yaml'), { a: 1, b: true, c: null, d: 1.5 });
+  assert.deepEqual(core.parse(Buffer.from('a: &x {b: 1}\n'), 'config.yaml'), { a: { b: 1 } });
+  assert.deepEqual(core.parse(Buffer.from('a: &x {b: 1}\nc: *x\n'), 'config.yaml'), { a: { b: 1 }, c: { b: 1 } });
+  assert.deepEqual(core.parse(Buffer.from('base: &b\n  x: 1\ncopy: *b\n'), 'config.yaml'), { base: { x: 1 }, copy: { x: 1 } });
   for (const bad of [
     '{"a":1,"a":2}',
     '{"a":1, /* c */ "b":2}',
@@ -89,6 +91,52 @@ test('strict yaml and json parsers reject unsafe forms', () => {
   }
   assert.deepEqual(core.parse(Buffer.from('{"mcpServers":{}}'), 'mcp.json'), { mcpServers: {} });
   assert.throws(() => core.parse(Buffer.from([0xff, 0xfe], 'latin1'), 'AGENTS.md'), core.Invalid);
+});
+
+test('anchored config.yaml scans and round-trips without losing unrelated settings', async () => {
+  const base = await mkdtemp(join(tmpdir(), 'cm-anchor-'));
+  try {
+    const root = join(base, 'profile');
+    await mkdir(root, { recursive: true });
+    await writeFile(join(root, 'config.yaml'), [
+      'logLevel: info',
+      'provider:',
+      '  minimax:',
+      '    name: MiniMax',
+      '    models:',
+      '      MiniMax-M4:',
+      '        capabilities: &ref_0',
+      '          support_files_api: true',
+      '          max_attachments_count: 4',
+      'defaultModel: minimax/MiniMax-M4',
+      'custom_provider:',
+      '  demo:',
+      '    name: Demo',
+      '    api: openai',
+      '    options:',
+      '      baseURL: https://example.org/v1',
+      '      apiKey: test-secret-key-1234567890',
+      '    models:',
+      '      m:',
+      '        name: M',
+      '        enabled: true',
+      'defaultModelVariant: standard',
+      'unrelated: 17',
+      '',
+    ].join('\n'), 'utf8');
+    await writeFile(join(root, 'mcp.json'), JSON.stringify({ mcpServers: {} }), 'utf8');
+    await writeFile(join(root, 'AGENTS.md'), '', 'utf8');
+    const s = await core.scan(root);
+    assert.ok(![...s.bad].includes('config.yaml'));
+    assert.equal(s.docs['config.yaml'].provider.minimax.models['MiniMax-M4'].capabilities.max_attachments_count, 4);
+    assert.equal(s.data.providers.demo.models.m.name, 'M');
+    const data = core.select(s, core.items(s).map(i => i.id));
+    const merged = storage.merge(s, data, null);
+    const reparsed = core.parse(merged['config.yaml'], 'config.yaml');
+    assert.equal(reparsed.unrelated, 17);
+    assert.equal(reparsed.defaultModel, 'minimax/MiniMax-M4');
+    assert.equal(reparsed.provider.minimax.models['MiniMax-M4'].capabilities.support_files_api, true);
+  } finally { await rm(base, { recursive: true, force: true }); }
 });
 
 test('pack/unpack roundtrip and plaintext sensitive rejection', async () => {
