@@ -1,0 +1,111 @@
+/* What this Mini App adds to BLACKICE's Analysis tab: the Matrix view, a few controls, and layouts for a narrow page. */
+.next-analysis-credit{color:var(--muted);font-size:11.5px;text-decoration:underline dotted;text-underline-offset:3px;padding:8px 4px 0;border-top:1px solid var(--line)}
+.next-analysis-credit:hover{color:inherit}
+.next-analysis-scrim,.next-analysis-railtoggle,.next-analysis-sidetoggle,.next-analysis-tabs .next-analysis-sideclose{display:none}
+.next-analysis-railtoggle,.next-analysis-sidetoggle{padding:5px 8px;min-height:0;flex:none}
+.next-analysis-head-actions>button{padding:5px 12px;min-height:0;white-space:nowrap}
+.next-analysis-report-card.selected{border-color:var(--next-selection-border);background:rgb(var(--ink)/.06)}
+.next-analysis-page{display:flex;flex-direction:column;gap:8px}
+.next-analysis-page:empty{display:none}
+.next-analysis-rating{display:flex;flex-wrap:wrap;gap:6px}
+.next-analysis-rating>*{flex:1 1 120px}
+.next-analysis-rating>input{flex-basis:100%}
+.next-analysis-side .next-analysis-weight{padding:1px 4px;font-size:11px;flex:none;width:auto}
+.next-analysis-diagnostic{padding:1px 6px;min-height:0;font-size:11px;background:transparent;color:var(--muted);box-shadow:none;flex:none}
+.next-analysis-diagnostic[aria-pressed=true]{color:inherit;background:rgb(var(--ink)/.14);border-color:var(--next-selection-border)}
+.next-analysis-side .next-analysis-linkrow{display:flex;flex-wrap:wrap;align-items:center;gap:3px 6px;padding:6px 0}
+.next-analysis-side .next-analysis-linkrow>.next-analysis-linktarget{order:9;flex:1 1 100%;min-width:0;text-align:left;justify-content:flex-start}
+.next-analysis-side .next-analysis-linkrow>:nth-last-child(1){margin-left:auto}
+.next-analysis-side .next-analysis-facets{display:grid;grid-template-columns:1fr 1fr}
+.next-analysis-cluster>summary{cursor:pointer;display:flex;align-items:baseline;gap:8px;padding:6px 4px;border-radius:6px}
+.next-analysis-cluster>summary::before{content:"";flex:none;width:6px;height:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg);opacity:.6;align-self:center}
+.next-analysis-cluster[open]>summary::before{transform:rotate(45deg)}
+.next-analysis-cluster>summary:hover{background:rgb(var(--ink)/.05)}
+.next-analysis-cluster>summary h5{margin:0;font-size:11px;opacity:.8}
+.next-analysis-picture img{background:#fff}
+.next-analysis-chipbutton{min-height:0;background:transparent;box-shadow:none;font-weight:inherit;letter-spacing:inherit;text-transform:inherit;cursor:pointer}
+.next-analysis-criterion{display:inline;vertical-align:top;min-height:0;padding:0;border:0;background:none;box-shadow:none;color:inherit;font:inherit;font-weight:600;text-align:left;text-decoration:underline dotted;text-underline-offset:3px}
+:is(.next-analysis-chipbutton,.next-analysis-criterion):hover{background:none;text-decoration:underline}
+
+/* A short panel scrolls; it does not squeeze its lines into each other. */
+.next-analysis-side-body>*{flex-shrink:0}
+
+/* The matrix */
+.next-analysis-matrix{width:100%}
+.next-analysis-matrix>p{margin:0 0 10px}
+.next-analysis-matrixscroll{overflow-x:auto;border:1px solid var(--line);border-radius:8px;background:var(--main-background)}
+.next-analysis-matrix table{border-collapse:separate;border-spacing:0;width:100%}
+.next-analysis-matrix :is(th,td){border-bottom:1px solid var(--line);border-right:1px solid var(--line);padding:0;text-align:left;vertical-align:top;font-weight:400}
+.next-analysis-matrix tr>:last-child{border-right:0}
+.next-analysis-matrix tbody tr:last-child>*{border-bottom:0}
+.next-analysis-matrix thead th{min-width:112px;vertical-align:bottom}
+.next-analysis-matrix tr>th:first-child{position:sticky;left:0;z-index:1;background:var(--main-background);width:36%;min-width:170px}
+.next-analysis-matrix thead th:first-child{padding:8px 10px;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.06em}
+.next-analysis-matrixhead{width:100%;text-align:left;background:none;border:0;box-shadow:none;border-radius:0;padding:8px 10px;color:inherit;font-size:12.5px;line-height:1.35;display:flex;flex-direction:column;gap:2px}
+.next-analysis-matrixhead>span:last-child{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;overflow-wrap:anywhere}
+.next-analysis-matrix thead .next-analysis-matrixhead{font-weight:600}
+.next-analysis-matrixhead.selected{background:rgb(var(--ink)/.08)}
+.next-analysis-tally{display:block;padding:0 10px 8px;font-size:11.5px;color:var(--muted)}
+.next-analysis-tally b{color:var(--against);font-size:13px}
+.next-analysis-tally b.none{color:inherit}
+.next-analysis-matrix td{height:1px}
+.next-analysis-cell{width:100%;height:100%;min-height:52px;background:none;border:0;box-shadow:none;border-radius:0;padding:6px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:var(--muted);font-size:11px}
+.next-analysis-cell.selected{outline:2px solid var(--accent);outline-offset:-2px}
+.next-analysis-mark{display:flex;align-items:center;justify-content:center;gap:2px;height:16px}
+.next-analysis-mark i{width:5px;height:14px;border-radius:1px;background:currentColor}
+.next-analysis-mark.against{color:var(--against)}
+.next-analysis-mark.for{color:var(--for)}
+.next-analysis-mark.none::before{content:"";width:12px;height:12px;border-radius:50%;border:1.5px dashed var(--line)}
+.next-analysis-mark.other::before{content:"";width:9px;height:9px;border-radius:50%;border:1.5px solid var(--muted)}
+.next-analysis-mark.diagnostic{outline:1.5px solid currentColor;outline-offset:3px;border-radius:2px}
+.next-analysis-judge{display:flex;flex-direction:column;gap:3px}
+.next-analysis-judge button{text-align:left;padding:6px 10px;min-height:0;background:transparent;box-shadow:none}
+.next-analysis-judge button[aria-pressed=true]{background:rgb(var(--ink)/.15);border-color:var(--next-selection-border);font-weight:600}
+
+/* Up to 1000 px BLACKICE stacks its three panes. Here the list becomes a drawer, so the work stays in view. */
+@media (max-width:1000px){
+  .next-analysis{grid-template-columns:minmax(0,1fr) clamp(270px,36vw,330px);gap:8px;padding:8px}
+  .next-analysis-railtoggle{display:inline-flex}
+  .next-analysis-rail{position:absolute;inset:0 auto 0 0;width:min(300px,86%);z-index:20;border-radius:0;background:var(--drawer);visibility:hidden;transform:translateX(-100%);transition:transform .16s,visibility .16s}
+  .next-analysis.show-rail .next-analysis-rail{visibility:visible;transform:none}
+  .next-analysis.show-rail .next-analysis-scrim{display:block;position:absolute;inset:0;z-index:19;background:var(--veil)}
+  .next-analysis-head{padding:8px 10px}
+  .next-analysis-canvas{padding:12px 12px 40px}
+  .next-analysis-report{padding:0 0 24px;gap:12px}
+}
+/* A side panel has room for one pane: the details open under the work and close again. */
+@media (max-width:760px){
+  .next-analysis{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);gap:0;padding:0}
+  .next-analysis-main,.next-analysis-side{border-width:0;border-radius:0;box-shadow:none}
+  .next-analysis-side{display:none;border-top-width:1px;padding:8px 10px;gap:8px;background:var(--drawer)}
+  .next-analysis.show-side{grid-template-rows:minmax(0,1fr) minmax(0,46%)}
+  .next-analysis.show-side .next-analysis-side{display:flex}
+  .next-analysis-sidetoggle{display:inline-flex}
+  .next-analysis-tabs .next-analysis-sideclose{display:inline-flex;flex:none;align-items:center}
+  .next-analysis-head-top{flex-wrap:wrap;gap:6px 8px}
+  .next-analysis-heading{flex:1 1 150px}
+  .next-analysis-head-actions{margin-left:auto}
+  .next-analysis-title{font-size:15px;margin-left:0}
+  .next-analysis-counts{padding-left:7px}
+  .next-analysis-head-bar{gap:6px}
+  .next-analysis-head-bar>.next-analysis-switch:first-child{flex:1 1 auto}
+  .next-analysis-head-bar>:not(.next-analysis-switch:first-child,.next-analysis-add){order:2}
+  .next-analysis-head-bar>.next-analysis-add{order:1;padding:5px 8px;white-space:nowrap}
+  .next-analysis-head-bar>.next-analysis-switch:first-child button{flex:1;padding:4px 2px}
+  .next-analysis-findbox{flex:1 1 130px}
+  .next-analysis-find{width:100%}
+  .next-analysis-report-masthead,.next-analysis-report-section{padding:12px}
+  .next-analysis-report-badges select{max-width:100%}
+  .next-analysis-side .next-analysis-note,.next-analysis-side textarea{max-height:30vh}
+  .next-analysis-actions{display:none}
+  .next-analysis-matrix thead th{min-width:92px}
+  .next-analysis-matrix tr>th:first-child{min-width:132px}
+  .next-analysis-presets{padding:8px}
+}
+@media (max-width:520px){
+  .next-analysis-matrix thead th{min-width:82px}
+  .next-analysis-matrix tr>th:first-child{min-width:108px;width:32%}
+  .next-analysis-matrixhead{padding:6px 7px}
+  .next-analysis-tally{padding:0 7px 6px}
+}
+.next-analysis-export>div{background:var(--drawer)}

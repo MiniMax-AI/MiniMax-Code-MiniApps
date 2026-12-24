@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "mcpServers": {
+    "analysis-workbench": {
+      "type": "streamable-http",
+      "url": "http://127.0.0.1:9/mcp/analysis-workbench",
+      "headers": {},
+      "description": "Build and edit analyses in Analysis Workbench."
+    }
+  }
+}

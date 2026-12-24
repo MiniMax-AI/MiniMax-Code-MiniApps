@@ -1,0 +1,20 @@
+Analysis Workbench
+Copyright 2026 BLACKICE
+
+The Analysis tab of BLACKICE 3.0.9 (https://github.com/MoonlightClarity/BLACKICE)
+as a standalone Mini App, licensed under Apache-2.0. Files taken from BLACKICE
+say so on their first line, with what was changed.
+
+miniapp/node/methods.json contains the 581 method definitions (name, summary,
+step titles and step prompts) that BLACKICE 3.0.9 offers from Catalyst
+(https://github.com/MoonlightClarity/Catalyst), commit
+1c50eea56ea4c05de8055084583145882dc8d302, licensed under Apache-2.0.
+
+Third-party components, unmodified:
+
+- miniapp/node/vendor/pdfium: @hyzyla/pdfium 3.0.0 (MIT, LICENSE-wrapper.md) and
+  the PDFium WebAssembly binary it ships (LICENSE-PDFium.txt). provenance.json
+  records the npm archive and checksums.
+- miniapp/client/fonts/Oxanium-Variable.ttf: Copyright 2019 The Oxanium Project
+  Authors (https://github.com/sevmeyer/oxanium), SIL Open Font License 1.1
+  (oxanium-OFL.txt).

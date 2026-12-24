@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "analysis-workbench",
+  "displayName": "Analysis Workbench",
+  "version": "1.0.0",
+  "description": "Work through a hard question with your Agent. Set the evidence against every explanation, quote sources by page, test your answer with 581 analysis methods, and see what is still missing.",
+  "author": "MoonlightClarity",
+  "icon": "icon.png",
+  "category": "Productivity",
+  "exampleQueries": [
+    "Open Analysis Workbench and help me work out why sign-ups dropped last week.",
+    "Use Analysis Workbench to compare the possible causes of this bug against the evidence.",
+    "Run a premortem on this plan in Analysis Workbench."
+  ],
+  "apps": [],
+  "mcpServers": ["servers.mcp.json"],
+  "skills": ["skills/analysis-workbench/SKILL.md"]
+}

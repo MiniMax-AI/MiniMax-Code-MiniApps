@@ -1,0 +1,12 @@
+{
+  "en": {
+    "title": "Analysis Workbench",
+    "description": "Work through a hard question with your Agent: set evidence against every explanation, quote sources by page, test the answer with 581 methods, and find the gaps",
+    "credit": "[MoonlightClarity](https://github.com/MoonlightClarity)"
+  },
+  "zh-CN": {
+    "title": "分析工作台",
+    "description": "和 Agent 一起解决难题：用证据检验每种解释，按页引用资料，用 581 种方法检验结论，并找出遗漏",
+    "credit": "[MoonlightClarity](https://github.com/MoonlightClarity)"
+  }
+}
