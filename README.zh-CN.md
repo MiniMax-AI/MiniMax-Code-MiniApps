@@ -138,10 +138,12 @@ MiniMax Code Agent 通过宿主 MCP 客户端与 MiniApp 协作。业务请求�
 | [穿搭教练](plugins/roydevch/outfit-coach/README.zh-CN.md) | 按身高体重给成套穿搭推荐，每件单品带搜索关键词和购买入口。 | [RoyDevCh](https://github.com/RoyDevCh) |
 | [Docx Studio](plugins/ryze-t/docx-studio/README.zh-CN.md) | 本地 Word 编辑器：用类 Word 工具栏阅读和编辑 .docx，让 AI 助手通过对话或针对选中文字修改文档，并在版本时间线中回退。 | [Ryze-T](https://github.com/Ryze-T) |
 | [声波值班室](plugins/selyio666/model-maids/README.zh-CN.md) | 三位桌宠跟着聊天模型换班，咨询顾问时以双人动画登场。 | SelYio666 |
+| [Blender 直连](plugins/sixtysevenlf/mcode-blender-miniapp/) | 通过 6 个 Agent 工具驱动真实 Blender 会话与后台无头作业，随包附带 R54 建模技能。 | [sixtysevenlf](https://github.com/sixtysevenlf) |
 | [SnowCat QQ 控制台](plugins/snowsky-10/snowcat-qq-console-mcode/README.zh-CN.md) | 管理 SnowCat 便携 QQ 服务及其 OneBot/MCP 端点：启停、扫码登录与账号、联系人与允许/禁止名单、AI 自动回复设置。 | [Snowsky](https://github.com/Snowsky-10) |
 | [租个仓 · 找仓](plugins/sylvanxiao2/zugecang-find-warehouse/README.zh-CN.md) | 按城市、用途、面积与租金查找可租仓库，并用工程图纸风格的仓图展示每一条命中房源。 | [sylvanxiao2](https://github.com/sylvanxiao2) |
 | [AIHOT 全球模型版](plugins/unclekfckfc/aihot-models/README.zh-CN.md) | AIHOT「模型」分类看板：全球与国产大模型的发布、升级、能力变化，支持搜索、筛选和按需刷新。 | [unclekfckfc](https://github.com/unclekfckfc) |
 | [夜蹬之王](plugins/unclemoc/credit-cycler/README.zh-CN.md) | 盯着 5 小时窗口与周额度：额度恢复就续跑挂起任务；水位跌破阈值时给出刷卡建议，自动核销只能由你在面板上授权开启，Agent 的工具开不了；授权默认 8 小时、最长 24 小时，到点自动失效。需要 MiniMax Code 3.1.20 或更高版本。 | [UncleMoc (BGISMALL)](https://github.com/UncleMoc) |
+| [Rust 适用性判定器](plugins/weixingyu-wxy/rust-fit-judge/README.zh-CN.md) | 判断一个项目该不该用 Rust 写，给出理由、风险、下一步与替代方案。 | [weixingyu-wxy](https://github.com/weixingyu-wxy) |
 | [iPhone 界面](plugins/zxcvbnm2002/miniapp-c7069059-7166-44a3-a655-6bc7619f133c/README.zh-CN.md) | 在 macOS 上查看已连接的 iPhone 或模拟器画面，USB 真机优先实时视频并自动回退截图；通过 iPhone Use 插件控制真机点击与滑动。需要 macOS（安装 Xcode 命令行工具）、MiniMax Code 3.1.20 或更高版本，触控控制需要 Phone Use | [zxcvbnm2002](https://github.com/zxcvbnm2002) |
 <!-- miniapps-catalog:end -->
 
