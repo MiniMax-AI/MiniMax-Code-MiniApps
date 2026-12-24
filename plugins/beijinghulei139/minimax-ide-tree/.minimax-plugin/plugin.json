@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "name": "minimax-ide-tree",
   "displayName": "MiniMax-ide-tree",
-  "version": "1.9.3",
+  "version": "1.9.4",
   "description": "浏览当前项目的目录树与文件内容，支持图片预览、PDF/DOCX 只读文档预览、HTML 沙箱预览、符号大纲与 import 跳转、全局搜索、只读 Git 改动与 diff 审查，可将 Markdown 导出为 PDF/Word，并可调用 AI 一键为程序文件添加中文注释及将 AI 建议交给宿主 Agent 执行并对比修改，还可在项目名称右侧点击 ▶️ 自动识别项目类型（Python / Java / Node 等）并一键运行项目；内置托管 MCP 工具，让宿主 Agent 直接列目录、搜索、按行读文件、查看符号/引用与 Git 状态/diff；可为 SQL 文件在本地生成 ER 图；可扫描整个项目生成代码调用层次图，支持文件级/方法级/聚焦三档粒度、文件下钻、调用链高亮、双击跳转与 SVG/PNG 导出；文件编辑保存、导出文档保存、运行 BAT/Shell 脚本、一键运行项目与打开任意目录默认关闭，可在权限设置中逐项开启；文件工具条提供「调用流」面板，左侧显示调用本文件的文件、右侧显示本文件调用的文件（可拖动方框与曲线箭头），点击方框可在图下方直接预览该文件的只读代码内容（高亮 + 行号、带在主视图打开）；支持 Markdown 渲染预览（标题/强调/代码块高亮与复制/列表/表格/引用/front matter、右侧目录、本地图片与相对链接打开）；内置 ide-tree-guide Skill 提供 Agent 使用指导。",
   "author": "胡磊",
   "icon": "icon.png",

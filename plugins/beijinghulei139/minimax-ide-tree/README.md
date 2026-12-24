@@ -16,6 +16,16 @@ A lightweight code workbench for MiniMax Code. Browse the project tree, Git chan
 
 ![MiniMax-ide-tree interface preview: project tree on the left, source code with symbol outline and import references on the right, and the ▶️ one-click run button next to the project name](docs/preview.png)
 
+### Call flow in real projects
+
+| `jjzhwebms` · `app.py` | `bdc-agents` · `database.py` |
+| :---: | :---: |
+| ![Call flow for app.py in the jjzhwebms project: 3 caller files on the left and 6 callee files on the right](docs/demo-real-app-py.jpg) | ![Call flow for database.py in the bdc-agents project: 6 caller files on the left and no downstream calls, with the call flow panel outlined in red](docs/demo-real-database-py.jpg) |
+
+![Call flow for akshare_service.py in the jjzhwebms project: 8 caller files on the left and 3 callee files on the right](docs/demo-real-akshare-service-py.jpg)
+
+> Real-project screenshots of the call flow panel: callers of the current file are listed on the left and files the current file calls on the right, with arrows showing call direction. Drag boxes to rearrange the layout, or click a box to preview that file's code directly below the diagram.
+
 **At a glance**
 
 - **Read code**: project tree, syntax-highlighted file viewer, global search, symbol outline, import navigation, image preview, rendered Markdown preview, sandboxed HTML preview, and read-only Git changes with diffs.
@@ -192,6 +202,7 @@ Verified on the MiniMax Code 3.1.27 desktop app on macOS (Apple silicon); requir
 
 ## Recent updates
 
+- **1.9.4**: added real-project call flow screenshots (`app.py` and `akshare_service.py` from `jjzhwebms`, `database.py` from `bdc-agents`) to the README demo section; no functional changes.
 - **1.9.3**: added real UI demos to the top of the README (a call flow click-to-preview GIF, a Git review GIF, and a one-click project run screenshot); no functional changes.
 - **1.9.2**: fixed valid `.docx` files larger than about 64 KB failing with `invalid_docx` (the EOCD scan now searches the last 64 KB from the end of the file); DOCX decompression now caps output at 32 MB to guard against high-compression-ratio ZIP payloads; `POST /api/export-save` is now gated behind a default-off **允许保存导出文档** switch (`allowExportSave`, returns 403 `export_save_disabled` while off), and an unavailable `~/Downloads` returns an error (`downloads_unavailable`) instead of falling back to the home directory.
 - **1.9.1**: package metadata fix for the plugin marketplace: `.minimax-plugin/plugin.json` now lists 3 example queries (the submission guideline allows at most 3) and the version is bumped to 1.9.1; no functional changes.

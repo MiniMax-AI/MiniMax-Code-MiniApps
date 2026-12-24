@@ -16,6 +16,16 @@ English documentation: [README.md](README.md)。
 
 ![MiniMax-ide-tree 界面预览：左侧项目目录树，右侧代码内容、符号大纲与 import 跳转，顶部项目名称右侧有 ▶️ 一键运行按钮](docs/preview.png)
 
+### 真实项目中的调用流
+
+| `jjzhwebms` · `app.py` | `bdc-agents` · `database.py` |
+| :---: | :---: |
+| ![jjzhwebms 项目 app.py 的调用流：左侧 3 个调用方文件，右侧 6 个被调用文件](docs/demo-real-app-py.jpg) | ![bdc-agents 项目 database.py 的调用流：左侧 6 个调用方文件，没有下游调用，红框标出调用流区域](docs/demo-real-database-py.jpg) |
+
+![jjzhwebms 项目 akshare_service.py 的调用流：左侧 8 个调用方文件，右侧 3 个被调用文件](docs/demo-real-akshare-service-py.jpg)
+
+> 以上为真实项目中的调用流面板截图：左侧列出调用当前文件的文件，右侧列出当前文件调用的文件，箭头表示调用方向；可拖动方框调整布局，点击方框可在图下方直接预览该文件代码。
+
 **一分钟了解它能做什么**
 
 - **看代码**：项目目录树、文件内容与语法高亮、全局搜索、符号大纲、import 跳转、图片预览、Markdown 渲染预览、沙箱 HTML 预览、只读 Git 改动与 diff。
@@ -193,6 +203,7 @@ HTML 预览运行在不透明源沙箱中，并通过 CSP 禁止页面脚本发�
 
 ## 最近更新
 
+- **1.9.4**：README 演示区新增真实项目的调用流截图（`jjzhwebms` 的 `app.py`、`akshare_service.py` 与 `bdc-agents` 的 `database.py`），功能无变化。
 - **1.9.3**：README 首屏新增真实界面演示（调用流点击预览 GIF、Git 审查 GIF、一键运行截图），功能无变化。
 - **1.9.2**：修复超过约 64 KB 的合法 `.docx` 解析报 `invalid_docx` 的问题（EOCD 扫描范围改为从文件尾部向前 64 KB）；DOCX 解压增加 32 MB 输出上限，防止高压缩比 ZIP 造成内存放大；`POST /api/export-save` 增加默认关闭的「允许保存导出文档」开关（`allowExportSave`，关闭返回 403 `export_save_disabled`），`~/Downloads` 不可用时返回错误（`downloads_unavailable`）而不再回退用户主目录。
 - **1.9.1**：按插件市场上架规范调整 `.minimax-plugin/plugin.json`：`exampleQueries` 精简为 3 条（规范上限 3 条），版本号升至 1.9.1，功能无变化。
