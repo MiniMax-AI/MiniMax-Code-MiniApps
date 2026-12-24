@@ -4,9 +4,17 @@ A lightweight code workbench for MiniMax Code. Browse the project tree, Git chan
 
 中文说明见 [README.zh-CN.md](README.zh-CN.md)。
 
-![MiniMax-ide-tree interface preview: project tree on the left, source code with symbol outline and import references on the right, and the ▶️ one-click run button next to the project name](docs/preview.png)
+## Demos
 
-> The screenshot uses a synthetic demo project (`ide-tree-demo`) to show the project tree, syntax highlighting, symbol outline, import jump, one-click comments, and the one-click project run button.
+![Call flow click-to-preview demo: click a box in the call flow diagram to preview that file's code below the diagram](docs/demo-call-flow.gif)
+
+| Git review | One-click project run |
+| :---: | :---: |
+| ![Git review demo: inspect Git changes on the left and unified diffs on the right, then hand them to AI for review](docs/demo-git-review.gif) | ![One-click project run demo: hover ▶️ next to the project name to see the detected launch command](docs/demo-run-project.png) |
+
+> The demos use a synthetic demo project (`ide-tree-demo`). The overview screenshot also shows the project tree, syntax highlighting, symbol outline, import jump, one-click comments, and the one-click project run entry:
+
+![MiniMax-ide-tree interface preview: project tree on the left, source code with symbol outline and import references on the right, and the ▶️ one-click run button next to the project name](docs/preview.png)
 
 **At a glance**
 
@@ -184,6 +192,7 @@ Verified on the MiniMax Code 3.1.27 desktop app on macOS (Apple silicon); requir
 
 ## Recent updates
 
+- **1.9.3**: added real UI demos to the top of the README (a call flow click-to-preview GIF, a Git review GIF, and a one-click project run screenshot); no functional changes.
 - **1.9.2**: fixed valid `.docx` files larger than about 64 KB failing with `invalid_docx` (the EOCD scan now searches the last 64 KB from the end of the file); DOCX decompression now caps output at 32 MB to guard against high-compression-ratio ZIP payloads; `POST /api/export-save` is now gated behind a default-off **允许保存导出文档** switch (`allowExportSave`, returns 403 `export_save_disabled` while off), and an unavailable `~/Downloads` returns an error (`downloads_unavailable`) instead of falling back to the home directory.
 - **1.9.1**: package metadata fix for the plugin marketplace: `.minimax-plugin/plugin.json` now lists 3 example queries (the submission guideline allows at most 3) and the version is bumped to 1.9.1; no functional changes.
 - **1.9.0**: click-to-preview in the call flow panel — clicking any box (movement under 5 px counts as a click; dragging still repositions the box) expands a read-only preview of that file directly below the diagram, with syntax highlighting, line numbers and its own scroll area. The preview header offers **在主视图打开** and **收起**; the current file reuses the already loaded content while other files are read through the local read-only `/api/file` endpoint, with notices for loading, errors, binary/image/document files and truncated large files.

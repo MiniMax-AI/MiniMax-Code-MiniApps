@@ -4,9 +4,17 @@
 
 English documentation: [README.md](README.md)。
 
-![MiniMax-ide-tree 界面预览：左侧项目目录树，右侧代码内容、符号大纲与 import 跳转，顶部项目名称右侧有 ▶️ 一键运行按钮](docs/preview.png)
+## 演示
 
-> 配图使用合成演示项目 `ide-tree-demo`，展示目录树、语法高亮、符号大纲、import 跳转、一键加注释以及项目一键运行入口。
+![调用流点击预览演示：点击「调用流」中的方框，在调用流图下方直接预览该文件代码](docs/demo-call-flow.gif)
+
+| Git 审查 | 一键运行项目 |
+| :---: | :---: |
+| ![Git 审查演示：左侧查看 Git 改动，右侧对比 unified diff 并交给 AI 审查](docs/demo-git-review.gif) | ![一键运行项目演示：悬停项目名称右侧 ▶️ 显示识别到的启动命令](docs/demo-run-project.png) |
+
+> 以上演示使用合成示例项目 `ide-tree-demo`。界面总览还可查看目录树、语法高亮、符号大纲、import 跳转与一键加注释：
+
+![MiniMax-ide-tree 界面预览：左侧项目目录树，右侧代码内容、符号大纲与 import 跳转，顶部项目名称右侧有 ▶️ 一键运行按钮](docs/preview.png)
 
 **一分钟了解它能做什么**
 
@@ -185,6 +193,7 @@ HTML 预览运行在不透明源沙箱中，并通过 CSP 禁止页面脚本发�
 
 ## 最近更新
 
+- **1.9.3**：README 首屏新增真实界面演示（调用流点击预览 GIF、Git 审查 GIF、一键运行截图），功能无变化。
 - **1.9.2**：修复超过约 64 KB 的合法 `.docx` 解析报 `invalid_docx` 的问题（EOCD 扫描范围改为从文件尾部向前 64 KB）；DOCX 解压增加 32 MB 输出上限，防止高压缩比 ZIP 造成内存放大；`POST /api/export-save` 增加默认关闭的「允许保存导出文档」开关（`allowExportSave`，关闭返回 403 `export_save_disabled`），`~/Downloads` 不可用时返回错误（`downloads_unavailable`）而不再回退用户主目录。
 - **1.9.1**：按插件市场上架规范调整 `.minimax-plugin/plugin.json`：`exampleQueries` 精简为 3 条（规范上限 3 条），版本号升至 1.9.1，功能无变化。
 - **1.9.0**：调用流支持点击预览：点击调用流中的任意方框（位移小于 5px 视为点击，拖动仍可调整位置），会在调用流图正下方展开该文件的只读内容预览（语法高亮 + 行号、独立滚动），头部提供「在主视图打开」与「收起」；当前文件直接复用已加载内容，其他文件经本地只读 `/api/file` 读取，并提示加载中、读取失败、二进制/图片/文档与大文件截断。
