@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "name": "fiora-audit",
+  "displayName": "Fiora 代码审计",
+  "version": "0.1.0",
+  "description": "对本机任意代码仓库做证据挂载式 AI 安全审计：规则扫描、项目画像、判定、对抗复核，进度与结果实时展示。",
+  "author": "Theo",
+  "icon": "icon.png",
+  "category": "Code",
+  "exampleQueries": ["审计这个仓库", "打开代码审计平台"],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}

@@ -1,0 +1,161 @@
+{
+  "sinks": [
+    {
+      "method": "evaluate",
+      "class": "XPath",
+      "type": "xpath_injection",
+      "cwe": "CWE-643",
+      "severity": "critical",
+      "arg_positions": [
+        0
+      ],
+      "note": "XPath injection if user input in expression"
+    },
+    {
+      "method": "compile",
+      "class": "XPath",
+      "type": "xpath_injection",
+      "cwe": "CWE-643",
+      "severity": "critical",
+      "arg_positions": [
+        0
+      ]
+    },
+    {
+      "method": "evaluate",
+      "class": "XPathExpression",
+      "type": "xpath_injection",
+      "cwe": "CWE-643",
+      "severity": "critical",
+      "arg_positions": [
+        0
+      ]
+    },
+    {
+      "method": "evaluate",
+      "class": "XPathEvaluator",
+      "type": "xpath_injection",
+      "cwe": "CWE-643",
+      "severity": "critical",
+      "arg_positions": [
+        0
+      ]
+    },
+    {
+      "method": "selectNodes",
+      "class": "XPath",
+      "type": "xpath_injection",
+      "cwe": "CWE-643",
+      "severity": "critical",
+      "arg_positions": [
+        0
+      ]
+    },
+    {
+      "method": "selectSingleNode",
+      "class": "XPath",
+      "type": "xpath_injection",
+      "cwe": "CWE-643",
+      "severity": "critical",
+      "arg_positions": [
+        0
+      ]
+    },
+    {
+      "method": "selectNodes",
+      "class": "Node",
+      "type": "xpath_injection",
+      "cwe": "CWE-643",
+      "severity": "critical",
+      "arg_positions": [
+        0
+      ]
+    },
+    {
+      "method": "selectSingleNode",
+      "class": "Node",
+      "type": "xpath_injection",
+      "cwe": "CWE-643",
+      "severity": "critical",
+      "arg_positions": [
+        0
+      ]
+    },
+    {
+      "method": "createXPath",
+      "class": "DocumentHelper",
+      "type": "xpath_injection",
+      "cwe": "CWE-643",
+      "severity": "critical",
+      "arg_positions": [
+        0
+      ]
+    },
+    {
+      "method": "setQuery",
+      "class": "XQPreparedExpression",
+      "type": "xpath_injection",
+      "cwe": "CWE-643",
+      "severity": "critical",
+      "arg_positions": [
+        0
+      ]
+    }
+  ],
+  "sanitizers": [
+    {
+      "method": "setXPathVariableResolver",
+      "class": "XPath",
+      "removes": [
+        "xpath_injection"
+      ],
+      "note": "Using variables is safe"
+    },
+    {
+      "method": "setXPathVariableResolver",
+      "class": "XPathExpression",
+      "removes": [
+        "xpath_injection"
+      ],
+      "note": "cognium-dev #238 A.2 — XPathExpression receiver variant"
+    },
+    {
+      "method": "encodeForXPath",
+      "removes": [
+        "xpath_injection"
+      ]
+    },
+    {
+      "method": "encodeForXPath",
+      "class": "Encoder",
+      "removes": [
+        "xpath_injection"
+      ],
+      "note": "cognium-dev #238 A.2 — ESAPI.encoder().encodeForXPath()"
+    },
+    {
+      "method": "escapeXml",
+      "class": "StringEscapeUtils",
+      "removes": [
+        "xpath_injection"
+      ],
+      "note": "cognium-dev #238 A.2 — commons-text / commons-lang3"
+    },
+    {
+      "method": "escapeXml10",
+      "class": "StringEscapeUtils",
+      "removes": [
+        "xpath_injection"
+      ],
+      "note": "cognium-dev #238 A.2 — commons-text"
+    },
+    {
+      "method": "escapeXml11",
+      "class": "StringEscapeUtils",
+      "removes": [
+        "xpath_injection"
+      ],
+      "note": "cognium-dev #238 A.2 — commons-text"
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "Fiora Code Audit",
+    "description": "Run local, evidence-first static security audits on source repositories with traceable AI review.",
+    "credit": "[Ryze-T](https://github.com/Ryze-T)"
+  },
+  "zh-CN": {
+    "title": "Fiora 代码审计",
+    "description": "对本机代码仓库做证据优先的静态安全审计，支持可追溯的 AI 复核。",
+    "credit": "[Ryze-T](https://github.com/Ryze-T)",
+    "readme": "README.zh-CN.md"
+  }
+}
