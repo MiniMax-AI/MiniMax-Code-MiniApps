@@ -1,0 +1,18 @@
+This plugin does not bundle Visual Studio Code or VS Code Server.
+
+On first use it downloads the VS Code Server web build for the host's operating
+system and architecture from Microsoft's update server
+(https://update.code.visualstudio.com) into its own data directory. That
+software is copyright Microsoft Corporation and is governed by the Visual
+Studio Code Server License Terms (https://aka.ms/vscode-server-license) and
+the Microsoft Privacy Statement (https://privacy.microsoft.com/privacystatement).
+The plugin asks for acceptance of those terms in its page before the first
+download; passing `--accept-server-license-terms` to the server is how that
+acceptance is communicated.
+
+The plugin bundles the JetBrains Mono font (latin and latin-ext subsets, weights
+400 and 700) under the SIL Open Font License 1.1; the full text is in
+`miniapp/node/fonts/OFL.txt`.
+
+"VS Code" and "Visual Studio Code" are trademarks of Microsoft Corporation.
+This plugin is not affiliated with or endorsed by Microsoft.
