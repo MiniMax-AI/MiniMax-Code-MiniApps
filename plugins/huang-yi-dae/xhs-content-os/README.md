@@ -56,4 +56,4 @@ See PRIVACY.md for the data map and deletion behavior.
 
 ## License and icon notice
 
-The project source is under the MIT license in LICENSE. The bundled icon.png is byte-identical to the official hello-miniapp example icon and is not original artwork by this project’s author. The example’s full MIT license, copyright (c) 2026 MiniMax, is preserved in THIRD_PARTY_LICENSES.md. User workspace content and clipped materials are not covered by these licenses.
+The project source and the bundled 512×512 `icon.png` are under the MIT license in LICENSE. The canonical `package.json` Mini App declaration follows `examples/hello-miniapp`, whose MIT license (copyright (c) 2026 MiniMax) is preserved in THIRD_PARTY_LICENSES.md. User workspace content and clipped materials are not covered by these licenses.

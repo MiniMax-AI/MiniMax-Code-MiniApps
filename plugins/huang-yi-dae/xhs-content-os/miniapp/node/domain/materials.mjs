@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, open, readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { writeTextAtomic } from '../lib/atomic-write.mjs';
+import { mapConcurrent } from '../lib/concurrency.mjs';
 import { FRONTMATTER_RE, parseFrontmatter, serializeFrontmatter, updateFrontmatter } from '../lib/frontmatter.mjs';
 import {
   MATERIAL_CONTENT_LIMIT,
@@ -94,15 +95,14 @@ async function listMaterialFiles(materialRoot) {
 }
 
 export async function readMaterials(materialRoot) {
-  const materials = [];
-  for (const file of await listMaterialFiles(materialRoot)) materials.push(await readMaterialFile(materialRoot, file));
-  return materials;
+  const files = await listMaterialFiles(materialRoot);
+  return mapConcurrent(files, (file) => readMaterialFile(materialRoot, file));
 }
 
-// 只取 frontmatter 的轻量索引，供出处解析使用，不读正文。
+// 只取 frontmatter 的轻量索引，供出处解析和链接查重使用，不读正文。
 export async function readMaterialIndex(materialRoot) {
-  const index = [];
-  for (const file of await listMaterialFiles(materialRoot)) {
+  const files = await listMaterialFiles(materialRoot);
+  return mapConcurrent(files, async (file) => {
     const filePath = join(materialRoot, file);
     const handle = await open(filePath, 'r');
     let head = '';
@@ -115,9 +115,8 @@ export async function readMaterialIndex(materialRoot) {
     }
     // frontmatter 超出开头窗口或文件没有 frontmatter 时，退回读全文。
     const text = FRONTMATTER_RE.test(head) ? head : await readFile(filePath, 'utf8');
-    index.push(normalizeMaterial(parseFrontmatter(text).data, file, ''));
-  }
-  return index;
+    return normalizeMaterial(parseFrontmatter(text).data, file, '');
+  });
 }
 
 // 归档只改变列表可见性，素材文件仍按 ID 可读，所以详情和历史引用不受影响。
@@ -147,9 +146,12 @@ export async function findMaterialByLink(materialRoot, url) {
   const raw = typeof url === 'string' ? url.trim() : '';
   if (!raw) return null;
   const key = canonicalLinkKey(raw);
-  const materials = await readMaterials(materialRoot);
-  return materials.find((material) => material.source_type === 'link'
-    && (material.source_ref === raw || (key && material.link_key === key))) || null;
+  // 先用轻量 frontmatter 索引定位，命中后再读取该条完整正文，避免大素材库全量读盘。
+  const index = await readMaterialIndex(materialRoot);
+  const matched = index.find((material) => material.source_type === 'link'
+    && (material.source_ref === raw || (key && material.link_key === key)));
+  if (!matched) return null;
+  return readMaterialFile(materialRoot, matched.file);
 }
 
 const MATERIAL_ASSET_CONTENT_TYPES = {

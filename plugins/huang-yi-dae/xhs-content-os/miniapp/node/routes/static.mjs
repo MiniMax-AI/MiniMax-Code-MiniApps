@@ -3,6 +3,28 @@ import { extname, resolve, sep } from 'node:path';
 
 export const STATIC_PREFIX = '/app/';
 
+// 缓存 clientRoot 的 realpath，避免每次静态资源请求重复解析根目录符号链接。
+const realRootCache = new Map();
+
+async function resolveRealRoot(resolvedRoot) {
+  let cached = realRootCache.get(resolvedRoot);
+  if (!cached) {
+    cached = await realpath(resolvedRoot);
+    realRootCache.set(resolvedRoot, cached);
+  }
+  return cached;
+}
+
+function buildWeakEtag(info) {
+  return `W/"${info.size}-${Math.trunc(info.mtimeMs)}"`;
+}
+
+function etagMatches(headerValue, etag) {
+  if (typeof headerValue !== 'string' || !headerValue.trim()) return false;
+  if (headerValue.trim() === '*') return true;
+  return headerValue.split(',').some((candidate) => candidate.trim() === etag);
+}
+
 const ALLOWED_MIME_TYPES = new Map([
   ['.js', 'text/javascript; charset=utf-8'],
   ['.mjs', 'text/javascript; charset=utf-8'],
@@ -77,7 +99,7 @@ export async function handleStaticAsset(request, response, clientRoot, pathname)
   let realRoot;
   let realTarget;
   try {
-    realRoot = await realpath(resolvedRoot);
+    realRoot = await resolveRealRoot(resolvedRoot);
     realTarget = await realpath(candidatePath);
   } catch (error) {
     if (error && error.code === 'ENOENT') {
@@ -98,13 +120,24 @@ export async function handleStaticAsset(request, response, clientRoot, pathname)
     return true;
   }
 
-  const body = await readFile(realTarget);
-  response.writeHead(200, {
+  const etag = buildWeakEtag(info);
+  const commonHeaders = {
     'content-type': contentType,
-    'content-length': body.length,
+    'etag': etag,
     'x-content-type-options': 'nosniff',
-    'cache-control': 'no-store',
+    'cache-control': 'no-cache',
+  };
+  if (etagMatches(request.headers['if-none-match'], etag)) {
+    response.writeHead(304, commonHeaders);
+    response.end();
+    return true;
+  }
+
+  const body = request.method === 'HEAD' ? null : await readFile(realTarget);
+  response.writeHead(200, {
+    ...commonHeaders,
+    'content-length': body ? body.length : info.size,
   });
-  response.end(request.method === 'HEAD' ? undefined : body);
+  response.end(body || undefined);
   return true;
 }

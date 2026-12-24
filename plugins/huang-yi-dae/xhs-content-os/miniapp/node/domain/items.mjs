@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { writeTextAtomic } from '../lib/atomic-write.mjs';
+import { mapConcurrent } from '../lib/concurrency.mjs';
 import { assertFileBaseline, readFileBaseline, readTextWithBaseline, validateBaseHash } from '../lib/file-baseline.mjs';
 import { itemLockKey, withScopedLock } from '../lib/locks.mjs';
 import { FRONTMATTER_RE, parseFrontmatter, serializeFrontmatter, updateFrontmatter } from '../lib/frontmatter.mjs';
@@ -61,9 +62,7 @@ export async function readItems(itemRoot) {
     .filter((entry) => entry.isFile() && ITEM_FILE_RE.test(entry.name))
     .map((entry) => entry.name)
     .sort();
-  const items = [];
-  for (const file of files) items.push(await readItemFile(itemRoot, file));
-  return items;
+  return mapConcurrent(files, (file) => readItemFile(itemRoot, file));
 }
 
 export async function ensureWorkspace(projectRoot, itemId, item) {
@@ -86,8 +85,11 @@ export async function readWorkspace(projectRoot, itemId) {
   const workspaceDir = join(projectRoot, itemId);
   const files = {};
   const baselines = {};
-  for (const file of WRITABLE_WORKSPACE_FILES) {
-    const record = await readTextWithBaseline(join(workspaceDir, file));
+  const records = await mapConcurrent(
+    WRITABLE_WORKSPACE_FILES,
+    async (file) => ({ file, record: await readTextWithBaseline(join(workspaceDir, file)) }),
+  );
+  for (const { file, record } of records) {
     baselines[file] = record.baseline;
     if (record.content !== null) files[file] = record.content;
   }

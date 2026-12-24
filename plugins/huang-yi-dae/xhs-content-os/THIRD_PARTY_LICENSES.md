@@ -1,10 +1,10 @@
 # Third-party notices
 
-## Official hello-miniapp example icon and package declaration
+## Official hello-miniapp example package declaration
 
 Source: MiniMax-AI/MiniMax-Code-MiniApps, examples/hello-miniapp at commit 6116d9f4bfb350bd2f0ab3789af0a78883c6d82e.
 
-The bundled icon.png is byte-identical to examples/hello-miniapp/icon.png (SHA-256: 2fb641d755c8b51e7eba8d80bc18d5d89250ba74546dbcae974a123f44204471). The canonical package.json Mini App declaration is also identical to the example. The icon is not original artwork by this project's author.
+The canonical package.json Mini App declaration follows examples/hello-miniapp. (The bundled icon.png has been replaced with original 512×512 artwork created for Note Content Workbench.)
 
 The example's own LICENSE is reproduced in full below.
 
