@@ -195,8 +195,11 @@ test('export save requires the opt-in switch and never falls back to the home di
   await mkdir(workspaceDir, { recursive: true });
   await mkdir(join(homeDir, 'Downloads'), { recursive: true });
 
+  /* 修改备注：2026-12-24，Mavis，POSIX 读 HOME、Windows 读 USERPROFILE，两处都指向临时主目录，避免真实写入用户的下载目录 */
   const originalHome = process.env.HOME;
+  const originalUserProfile = process.env.USERPROFILE;
   process.env.HOME = homeDir;
+  process.env.USERPROFILE = homeDir;
 
   const port = await freePort();
   const controller = new AbortController();
@@ -259,6 +262,8 @@ test('export save requires the opt-in switch and never falls back to the home di
     await assert.rejects(readFile(join(homeDir, 'README.pdf')));
   } finally {
     process.env.HOME = originalHome;
+    if (originalUserProfile === undefined) delete process.env.USERPROFILE;
+    else process.env.USERPROFILE = originalUserProfile;
     await lifecycle.dispose();
     controller.abort();
     await rm(baseDir, { recursive: true, force: true });
