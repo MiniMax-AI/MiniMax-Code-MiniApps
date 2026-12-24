@@ -882,17 +882,11 @@ async function saveExportFile(body) {
     if (!info.isDirectory()) return { status: 500, body: { error: 'downloads_unavailable' } };
   } catch (error) {
     if (!error || error.code !== 'ENOENT') {
-      if (error && (error.code === 'EACCES' || error.code === 'EPERM')) {
-        return { status: 403, body: { error: 'forbidden' } };
-      }
       return { status: 500, body: { error: 'downloads_unavailable' } };
     }
     try {
       await mkdir(dir, { recursive: true });
-    } catch (mkdirError) {
-      if (mkdirError && (mkdirError.code === 'EACCES' || mkdirError.code === 'EPERM')) {
-        return { status: 403, body: { error: 'forbidden' } };
-      }
+    } catch {
       return { status: 500, body: { error: 'downloads_unavailable' } };
     }
   }
