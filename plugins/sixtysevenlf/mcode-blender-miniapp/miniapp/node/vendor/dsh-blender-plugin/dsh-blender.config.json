@@ -1,0 +1,6 @@
+{
+  "addonHost": "127.0.0.1",
+  "addonPort": 9876,
+  "httpPort": 29877,
+  "gatewayPort": 29877
+}

@@ -1,0 +1,67 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { blenderPath } from '../config/platform.js';
+import { moduleNameOf } from '../paths/manifest.js';
+import { ACT, BOOT } from '../../shared/protocol/boot.generated.js';
+/** Build the two preload expressions once the runtime paths are known. */
+export function createPySource(input) {
+    const preload = (addrs) => {
+        const names = addrs.map((a) => moduleNameOf(a));
+        if (!names.length)
+            throw new Error('preload 列表为空');
+        return ('import sys;sys.path.insert(0,' +
+            JSON.stringify(blenderPath(input.pyRoot, input.blenderExe, input.isWsl)) +
+            ');import ' +
+            names.join(', '));
+    };
+    return { pyImportExpr: (addr) => preload([addr]), pyPreloadExpr: preload };
+}
+const sha256 = (text) => crypto.createHash('sha256').update(text, 'utf8').digest('hex');
+/** Hash the LF-normalized source; Windows checkouts must not change the digest. */
+export function sourceDigest(text) {
+    return sha256(text.replace(/\r\n?/g, '\n'));
+}
+function repoFile(pyRoot, relative) {
+    const full = path.resolve(pyRoot, '..', '..', relative);
+    if (!fs.existsSync(full))
+        throw new Error(`Python source missing: ${relative}`);
+    return full;
+}
+function verifiedSource(pyRoot, relative, expected) {
+    const text = fs.readFileSync(repoFile(pyRoot, relative), 'utf8');
+    const actual = sourceDigest(text);
+    if (actual !== expected) {
+        throw new Error(`Python source drifted: ${relative} sha256 ${actual} != generated ${expected}; run node scripts/gen.mjs`);
+    }
+    return text;
+}
+function pyLiteral(value) {
+    // Python string literal containing the JSON text: json.loads reads it once.
+    return JSON.stringify(JSON.stringify(value));
+}
+/**
+ * Build fixed Python prefixes for the two entry points. The only dynamic part is
+ * one JSON string literal; the runtime imports its own kernel/boot.py or
+ * kernel/act.py, so no Python implementation is embedded in TypeScript.
+ */
+export function createPythonInvoker(input) {
+    verifiedSource(input.pyRoot, BOOT.path, BOOT.sha256);
+    verifiedSource(input.pyRoot, ACT.path, ACT.sha256);
+    const runtimeDir = blenderPath(input.pyRoot, input.blenderExe, input.isWsl);
+    const entry = (module, call) => [
+        'import sys as _dsh_sys, json as _dsh_json',
+        `if ${JSON.stringify(runtimeDir)} not in _dsh_sys.path:`,
+        `    _dsh_sys.path.insert(0, ${JSON.stringify(runtimeDir)})`,
+        `from dsh_blender_runtime.kernel import ${module} as _dsh_${module}`,
+        call,
+    ];
+    return {
+        runtimeDir,
+        bootSourcePath: BOOT.path,
+        actSourcePath: ACT.path,
+        boot: (payload) => entry('boot', `_dsh_boot.invoke(_dsh_json.loads(${pyLiteral(payload)}), globals())`).join('\n'),
+        act: (code, payload) => entry('act', `_dsh_act.main(_dsh_json.loads(${pyLiteral({ code, boot: payload })}))`).join('\n'),
+    };
+}
+//# sourceMappingURL=python-source.js.map

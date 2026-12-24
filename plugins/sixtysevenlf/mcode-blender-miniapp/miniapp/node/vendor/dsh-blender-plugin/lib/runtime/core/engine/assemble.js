@@ -1,0 +1,97 @@
+// engine 装配：deps 上下文 + 各能力接线
+import { launchBlender } from '../../launch/index.js';
+import { gatewayInstances } from '../../transport/addon-ws.js';
+import { createKernel } from '../kernel/index.js';
+import { createDumpResult } from '../output/index.js';
+import { createLedger } from '../../execution/ledger/index.js';
+import { createTrajectory } from '../../execution/trajectory/index.js';
+import { createWorkersApi } from '../../execution/workers/index.js';
+import { createTxnApi } from '../../execution/txn.js';
+import { createPresetApi } from '../../execution/preset.js';
+import { createEngineApi } from '../engine-api/index.js';
+import { createPlanCallInner } from '../dispatcher/index.js';
+import { createPlanDispatch } from '../plan-dispatch.js';
+import { createHeadlessRun } from '../../execution/headless/index.js';
+export function assembleEngine(ctx) {
+    const { addon, readRenderFlag, runtime, vision } = ctx;
+    const kernel = createKernel(ctx);
+    const dumpResult = createDumpResult(ctx).dumpResult;
+    const ledger = createLedger(ctx);
+    const trajectory = createTrajectory(ctx);
+    const workersApi = createWorkersApi(ctx);
+    const txnApi = createTxnApi(ctx);
+    const presetApi = createPresetApi(ctx);
+    const shared = {
+        ...ctx,
+        ...kernel,
+        ...ledger,
+        ...trajectory,
+        ...workersApi,
+        dumpResult,
+    };
+    const jobStart = ctx.jobStart ??
+        (() => {
+            throw new Error('headless job mode requires the App JobQueue');
+        });
+    const dispatchApi = createPlanCallInner({
+        ...shared,
+        jobStart: jobStart,
+    });
+    const visionOp = (op, payload) => vision.op(op, payload);
+    const loopApi = createEngineApi({
+        ...shared,
+        perfCall: async () => ({}),
+        vision,
+    });
+    const planDispatch = createPlanDispatch({
+        ...shared,
+        ...loopApi,
+        loopStatus: loopApi.loopStatus,
+        planCallInner: dispatchApi.planCallInner,
+        visionOp,
+    });
+    const perfCall = planDispatch.perfCall;
+    const engineApi = createEngineApi({ ...shared, perfCall, vision });
+    const headlessApi = createHeadlessRun({
+        ...shared,
+        ...engineApi,
+        metrics: ctx.metrics,
+    });
+    const surface = {
+        ...engineApi,
+        addon,
+        plan: (op, payload) => planDispatch.planCall(op, payload),
+        txn: (op, payload) => txnApi.txnCall(op, payload),
+        preset: (op, payload) => presetApi.presetCall(op, payload),
+        worker: {
+            start: workersApi.workerStart,
+            exec: workersApi.workerExec,
+            see: workersApi.workerSee,
+            watch: workersApi.workerWatch,
+            reset: workersApi.workerReset,
+            status: workersApi.workerStatus,
+            stop: workersApi.workerStop,
+            restart: workersApi.workerRestart,
+            list: workersApi.workerList,
+            snapshot: workersApi.workerSnapshot,
+            state: workersApi.workerState,
+        },
+        launchBlender: (o) => launchBlender((o || {}), {
+            paths: runtime.paths,
+            config: runtime.config,
+            supervisor: ctx.supervisor,
+            instanceCount: () => (gatewayInstances(addon) || []).filter((instance) => instance.ready).length,
+        }),
+        sceneEpoch: kernel.sceneEpoch,
+        renderFlag: () => readRenderFlag(),
+        perf: (op, payload) => perfCall(op, payload),
+        opt: (op, payload) => perfCall(op, payload),
+        headless: headlessApi.headless,
+        headlessJob: headlessApi.headlessJob,
+        start: engineApi.start,
+        stop: engineApi.stop,
+        vision,
+    };
+    return { surface, trajectory };
+}
+//# sourceMappingURL=assemble.js.map

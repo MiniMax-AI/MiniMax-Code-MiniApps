@@ -1,0 +1,12 @@
+{
+  "en": {
+    "title": "Blender Direct",
+    "description": "Drive a live Blender session and background headless jobs through six Agent tools, with the bundled R54 modeling skill.",
+    "credit": "[sixtysevenlf](https://github.com/sixtysevenlf)"
+  },
+  "zh-CN": {
+    "title": "Blender 直连",
+    "description": "通过 6 个 Agent 工具驱动真实 Blender 会话与后台无头作业，随包附带 R54 建模技能。",
+    "credit": "[sixtysevenlf](https://github.com/sixtysevenlf)"
+  }
+}

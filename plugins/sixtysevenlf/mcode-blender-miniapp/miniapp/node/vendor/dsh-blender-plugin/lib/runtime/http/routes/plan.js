@@ -1,0 +1,31 @@
+import { errorMessage, errorField } from '../../core/json.js';
+// HTTP 路由 /plan：契约层/规划器/catalog
+export function createPlanRoutes(E) {
+    const { engine, pushRtt, stats } = E;
+    return {
+        async plan(ctx) {
+            // 契约层与规划器统一入口：op + args
+            const payload = ctx.payload;
+            const op = String(payload.op || 'status');
+            stats.plan = (stats.plan || 0) + 1;
+            const t0p = Date.now();
+            try {
+                const out2 = await engine.plan(op, payload.args || {});
+                stats.lastPlanMs = Date.now() - t0p;
+                pushRtt('plan', stats.lastPlanMs);
+                ctx.json(200, { ok: true, op: op, result: out2 });
+            }
+            catch (e) {
+                stats.lastError = errorMessage(e);
+                ctx.json(200, {
+                    ok: false,
+                    op: op,
+                    error: stats.lastError,
+                    diagnosis: errorField(e, 'diagnosis') || null,
+                });
+            }
+            return;
+        },
+    };
+}
+//# sourceMappingURL=plan.js.map

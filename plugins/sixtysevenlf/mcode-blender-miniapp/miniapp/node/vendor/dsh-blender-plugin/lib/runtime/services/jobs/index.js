@@ -1,0 +1,10 @@
+// Public entry point for the jobs service (coverage + package surface).
+//
+// Only model/store/queue/cache public interfaces are re-exported; internal
+// helpers stay private to their module.
+export { DEFAULT_CAPACITY, JOB_STATES, TERMINAL_STATES, TRANSITION_TABLE, canTransition, isTerminalState, transition, } from './model.js';
+export { EVENTS_MAX_BYTES, JobStore, LOG_CAP, MAX_EVENTS_PER_JOB, MAX_JOBS, SNAPSHOT_SCHEMA, defaultQueueFile, failureForCancelTimeout, failureForRestart, failureForShutdown, migrateLegacyQueueState, snapshot, tailText, } from './store.js';
+export { CANCEL_TIMEOUT_MS, JobQueue, QueueError, ownerKeyOf, pendingCount, slotFor, slotUse, } from './queue.js';
+export { RENDER_CACHE_DEFAULTS, RENDER_CACHE_LIMIT_RANGES, RENDER_CACHE_MAX_ENTRY_BYTES, RENDER_PASSES_MANIFEST_VERSION, RenderCache, createRenderCache, normalizeRenderCacheLimits, planRenderCache, planRenderCacheWithReason, renderCacheKey, } from './cache.js';
+export { JobSurface } from './surface.js';
+//# sourceMappingURL=index.js.map

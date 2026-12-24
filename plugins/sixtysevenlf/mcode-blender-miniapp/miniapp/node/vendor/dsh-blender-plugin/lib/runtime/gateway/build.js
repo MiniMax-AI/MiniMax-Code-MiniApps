@@ -1,0 +1,119 @@
+// Graph builder: addon/engine/session/job wiring only. It does not create the
+// HTTP server, routes, owner file or signals; createApp/App.start own those.
+import { createEngine } from '../engine.js';
+import { createApp } from '../app.js';
+import { engineDefault } from '../settings-values.js';
+import { createSelectionStore } from '../selectionstore.js';
+import { SessionRegistry } from '../core/sessions/registry.js';
+import { gatewayInstances } from '../transport/addon-handshake.js';
+import { AddonGateway, GatewayAddonClient } from '../transport/addon-ws.js';
+import { createProcessSupervisor } from '../capabilities/process-supervisor.js';
+import { createVisionService } from '../vision/service.js';
+import { getHome, resolveSharedHome } from '../home.js';
+import { JobQueue, JobStore, createRenderCache } from '../services/jobs/index.js';
+import { SpawnJobExecutor } from '../services/jobs/executors/index.js';
+function createAppJobQueue(sessions, runtime, engine, renderCache, supervisor, store) {
+    return new JobQueue({
+        store,
+        executor: new SpawnJobExecutor({
+            blenderExe: runtime.config.blenderExe || undefined,
+            mapPath: runtime.paths.toBlenderPath,
+            pyPreloadExpr: engine.pyPreloadExpr,
+            engineDefault: engineDefault(runtime.config),
+            supervisor,
+            headlessRun: (job) => engine.headlessJob(job),
+        }),
+        reservedGpu: () => sessions.virtualGuiCount(),
+        renderCache: renderCache === undefined
+            ? (createRenderCache({ config: runtime.config })?.cache ?? null)
+            : renderCache,
+    });
+}
+function addonEventSink(opts, registryRef) {
+    return (event) => {
+        if (event.type === 'event' && event.name === 'pause' && registryRef.current) {
+            registryRef.current.applyHumanPause(event.instanceId === null ? undefined : String(event.instanceId), event.paused === true);
+        }
+        if (event.type === 'connection_closed' && registryRef.current) {
+            registryRef.current.handleInstanceGone(String(event.instanceId || ''));
+        }
+        if (event.type === 'event' && event.name === 'human_edit' && registryRef.current) {
+            registryRef.current.applyHumanEdits(event.instanceId === null ? undefined : String(event.instanceId), [
+                ...(Array.isArray(event.objects) ? event.objects : []),
+                ...(Array.isArray(event.collections) ? event.collections : []),
+            ]);
+        }
+        opts.onEvent?.(event);
+    };
+}
+export function buildGatewayApp(opts) {
+    const { runtime, port, host, homeLayout } = opts;
+    const registryRef = { current: null };
+    const addonGateway = new AddonGateway({
+        ...opts,
+        runtime,
+        onEvent: addonEventSink(opts, registryRef),
+    });
+    const addonClient = new GatewayAddonClient(addonGateway);
+    // One supervisor per App: it owns this App's children and pid table. Startup
+    // reaps only children left by a previous Gateway that used the same home.
+    const supervisor = createProcessSupervisor({ homeDir: getHome() });
+    const supervisorReady = supervisor.reapOrphans();
+    const vision = createVisionService({
+        homeDir: getHome(),
+        sharedRoot: resolveSharedHome(process.env).root,
+        config: runtime.config,
+        supervisor,
+    });
+    const jobStore = new JobStore({ homeDir: getHome() });
+    let jobQueue = null;
+    const jobStart = (opts) => {
+        if (!jobQueue)
+            throw new Error('job queue is not ready');
+        const input = (opts ?? {});
+        const caller = input.caller;
+        if (!caller)
+            throw new Error('jobStart requires a caller identity');
+        return { id: jobQueue.submit(caller, input).id };
+    };
+    const engine = createEngine({ addonClient, runtime }, {
+        supervisor,
+        vision,
+        jobStore,
+        jobStart,
+        jobQueue: { snapshot: () => jobQueue?.list() ?? [] },
+    });
+    const bootGuardStartedAt = Number(process.env.DSH_BLENDER_SWITCH_STARTED_AT);
+    const sessions = new SessionRegistry(() => (gatewayInstances(addonClient) || []).map((x) => ({
+        instanceId: x.instanceId,
+        kind: x.kind,
+        ready: x.ready,
+        project: x.project,
+    })), {
+        config: runtime.config,
+        supervisor,
+        bootGuardId: process.env.DSH_BLENDER_SWITCH_GUARD_ID,
+        bootGuardStartedAt: Number.isFinite(bootGuardStartedAt) && bootGuardStartedAt > 0
+            ? bootGuardStartedAt
+            : undefined,
+    });
+    registryRef.current = sessions;
+    const cache = homeLayout.ok ? undefined : null;
+    jobQueue = createAppJobQueue(sessions, runtime, engine, cache, supervisor, jobStore);
+    return createApp({
+        runtimeEnv: runtime,
+        engine,
+        jobQueue,
+        supervisor,
+        supervisorReady,
+        addonGateway,
+        addonClient,
+        vision,
+        sessions,
+        selectionStore: createSelectionStore(),
+        port,
+        host,
+        homeLayout,
+    });
+}
+//# sourceMappingURL=build.js.map

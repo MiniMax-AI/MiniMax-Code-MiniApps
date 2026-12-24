@@ -1,0 +1,2 @@
+export { AVAILABILITY_BUDGETS_MS, AVAILABILITY_FALLBACK_KINDS, AVAILABILITY_REQUIRED_FIELDS, AVAILABILITY_STAGES, availabilityBudgetMs, availabilityFailure, validateAvailabilityEnvelope, } from '#shared/protocol/availability.js';
+//# sourceMappingURL=availability.js.map
