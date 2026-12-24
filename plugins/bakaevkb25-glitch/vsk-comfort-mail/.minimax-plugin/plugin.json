@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "vsk-comfort-mail",
+  "displayName": "ВСК Комфорт — почта",
+  "version": "1.0.0",
+  "description": "Корпоративный веб-клиент почты: три ролевых ящика на одном домене, папки, поиск, черновики, ответы и доставка между своими ящиками.",
+  "author": "bakaevkb25-glitch",
+  "icon": "icon.png",
+  "category": "Business",
+  "exampleQueries": [
+    "Открой почту ВСК Комфорт.",
+    "Покажи входящие в ящике sales@vskcomfort.ru.",
+    "Напиши письмо клиенту в ящике info@vskcomfort.ru."
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
