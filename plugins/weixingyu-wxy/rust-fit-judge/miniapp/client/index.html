@@ -1,0 +1,769 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Rust 适用性判定器</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --mcode-bg: #ffffff;
+        --mcode-bg-secondary: #f5f5f5;
+        --mcode-surface: #ffffff;
+        --mcode-surface-muted: #fafafa;
+        --mcode-text: #171717;
+        --mcode-text-muted: #666666;
+        --mcode-text-subtle: #adadad;
+        --mcode-border: #0a0a0a14;
+        --mcode-border-strong: #0a0a0af2;
+        --mcode-accent: #0094fc;
+        --mcode-success: #04b54b;
+        --mcode-warning: #f56811;
+        --mcode-danger: #f73646;
+        --mcode-primary-action-bg: #171717;
+        --mcode-primary-action-text: #ffffff;
+        --mcode-radius-card: 12px;
+        --mcode-radius-control: 8px;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --mcode-bg: #171717;
+          --mcode-bg-secondary: #1c1c1c;
+          --mcode-surface: #262626;
+          --mcode-surface-muted: #262626;
+          --mcode-text: #ededed;
+          --mcode-text-muted: #949494;
+          --mcode-text-subtle: #666666;
+          --mcode-border: #ffffff14;
+          --mcode-border-strong: #fffffff2;
+          --mcode-accent: #0077d9;
+          --mcode-success: #009c3d;
+          --mcode-warning: #e25507;
+          --mcode-danger: #e31937;
+          --mcode-primary-action-bg: #ffffff;
+          --mcode-primary-action-text: #171717;
+        }
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--mcode-bg);
+        color: var(--mcode-text);
+        font-family: ui-sans-serif, -apple-system, system-ui, 'Segoe UI', Helvetica, Arial, sans-serif;
+        font-size: 14px;
+        line-height: 1.6;
+      }
+      .page { max-width: 1120px; margin: 0 auto; padding: 24px; }
+      .page-head {
+        display: flex; align-items: flex-start; justify-content: space-between;
+        gap: 16px; flex-wrap: wrap; margin-bottom: 20px;
+      }
+      h1 { font-size: 18px; line-height: 28px; font-weight: 600; margin: 0 0 4px; }
+      h2 { font-size: 16px; line-height: 24px; font-weight: 500; margin: 0 0 12px; }
+      h3 { font-size: 13px; line-height: 20px; font-weight: 500; margin: 16px 0 6px; color: var(--mcode-text-muted); }
+      .lede { color: var(--mcode-text-muted); margin: 0; max-width: 64ch; }
+      .head-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+      .layout { display: grid; grid-template-columns: minmax(320px, 380px) 1fr; gap: 16px; align-items: start; }
+      .panel {
+        background: var(--mcode-surface);
+        border: 1px solid var(--mcode-border);
+        border-radius: var(--mcode-radius-card);
+        padding: 20px;
+      }
+      .stack { display: flex; flex-direction: column; gap: 16px; }
+      .field { margin-bottom: 16px; }
+      .field:last-child { margin-bottom: 0; }
+      .label { display: block; font-size: 13px; font-weight: 500; margin-bottom: 6px; }
+      .label output { float: right; font-weight: 400; color: var(--mcode-text-muted); font-size: 12px; }
+      fieldset { border: 0; padding: 0; margin: 0 0 16px; }
+      legend { padding: 0; }
+      .control {
+        width: 100%; height: 38px; padding: 0 10px;
+        border: 1px solid var(--mcode-border); border-radius: var(--mcode-radius-control);
+        background: var(--mcode-surface-muted); color: var(--mcode-text);
+        font: inherit; font-size: 13px;
+      }
+      textarea.control { height: auto; padding: 10px; font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; line-height: 1.55; resize: vertical; }
+      .checks { display: grid; grid-template-columns: 1fr; gap: 2px; }
+      .checks label { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; padding: 3px 0; cursor: pointer; }
+      .checks input { margin: 3px 0 0; accent-color: var(--mcode-accent); width: 14px; height: 14px; }
+      input[type='range'] { width: 100%; accent-color: var(--mcode-accent); }
+      .scale { display: flex; justify-content: space-between; font-size: 12px; color: var(--mcode-text-subtle); }
+      .btn {
+        height: 36px; padding: 0 14px; border-radius: var(--mcode-radius-control);
+        border: 1px solid var(--mcode-border); background: var(--mcode-surface-muted);
+        color: var(--mcode-text); font: inherit; font-size: 13px; cursor: pointer;
+        transition: background-color 150ms ease-out, opacity 150ms ease-out;
+      }
+      .btn:hover { background: var(--mcode-bg-secondary); }
+      .btn:disabled { opacity: 0.55; cursor: default; }
+      .btn-primary { background: var(--mcode-primary-action-bg); color: var(--mcode-primary-action-text); border-color: transparent; }
+      .btn-ghost { background: transparent; }
+      .btn-sm { height: 30px; padding: 0 10px; font-size: 12px; }
+      .btn-danger { color: var(--mcode-danger); }
+      :focus-visible { outline: 2px solid var(--mcode-accent); outline-offset: 2px; }
+      .verdict { font-size: 22px; line-height: 30px; font-weight: 600; margin: 0; }
+      .tone-success { color: var(--mcode-success); }
+      .tone-warning { color: var(--mcode-warning); }
+      .tone-danger { color: var(--mcode-danger); }
+      .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+      .chip {
+        display: inline-flex; align-items: center; padding: 2px 10px; border-radius: 999px;
+        font-size: 12px; background: var(--mcode-surface-muted);
+        border: 1px solid var(--mcode-border); color: var(--mcode-text);
+      }
+      .chip.pos { color: var(--mcode-success); border-color: transparent; background: color-mix(in srgb, var(--mcode-success) 14%, transparent); }
+      .chip.neg { color: var(--mcode-danger); border-color: transparent; background: color-mix(in srgb, var(--mcode-danger) 14%, transparent); }
+      .list { margin: 0; padding-left: 18px; }
+      .list li { margin-bottom: 5px; }
+      .para { margin: 0; }
+      .history { margin-top: 8px; }
+      .history-row {
+        display: flex; align-items: center; justify-content: space-between; gap: 12px;
+        padding: 10px 0; border-top: 1px solid var(--mcode-border); flex-wrap: wrap;
+      }
+      .history-title { font-size: 13px; font-weight: 500; }
+      .history-meta { font-size: 12px; color: var(--mcode-text-muted); }
+      .history-actions { display: flex; gap: 6px; align-items: center; }
+      .empty { font-size: 13px; color: var(--mcode-text-muted); margin: 8px 0 0; }
+      details { border-top: 1px solid var(--mcode-border); padding: 10px 0; }
+      details:first-of-type { border-top: 0; }
+      summary { cursor: pointer; font-size: 13px; font-weight: 500; }
+      details p { margin: 8px 0 0; color: var(--mcode-text-muted); font-size: 13px; }
+      .toast {
+        position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
+        background: var(--mcode-text); color: var(--mcode-bg);
+        padding: 8px 14px; border-radius: var(--mcode-radius-control); font-size: 13px; z-index: 20;
+      }
+      [hidden] { display: none !important; }
+      @media (max-width: 880px) {
+        .layout { grid-template-columns: 1fr; }
+        .page { padding: 16px; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        * { transition: none !important; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <header class="page-head">
+        <div>
+          <h1>Rust 适用性判定器</h1>
+          <p class="lede">
+            按项目类型、关键特征、团队 Rust 经验与工期压力，判断这个项目该不该上 Rust，并给出理由、风险、下一步与替代方案。
+          </p>
+        </div>
+        <div class="head-actions">
+          <button id="btn-copy" class="btn btn-ghost" type="button">复制结论</button>
+          <button id="btn-save" class="btn btn-primary" type="button">保存本次判定</button>
+        </div>
+      </header>
+
+      <main class="stack">
+        <div class="layout">
+          <section class="panel" aria-labelledby="h-input">
+            <h2 id="h-input">输入条件</h2>
+
+            <div class="field">
+              <label class="label" for="f-type">项目类型</label>
+              <select id="f-type" class="control">
+                <optgroup label="基础设施与工具">
+                  <option value="cli">CLI / 命令行工具</option>
+                  <option value="agent" selected>采集器 / Agent / 巡检工具</option>
+                  <option value="proxy">网关 / 代理 / 中间件</option>
+                  <option value="sys">系统级组件 / 守护进程</option>
+                  <option value="data">日志 / 数据处理管线</option>
+                  <option value="embedded">嵌入式 / IoT</option>
+                </optgroup>
+                <optgroup label="服务与应用">
+                  <option value="service">服务端 API / 业务后端</option>
+                  <option value="wasm">浏览器 / WASM</option>
+                  <option value="library">给其它语言调用的库（FFI）</option>
+                  <option value="mobile">移动端 App</option>
+                  <option value="gui">桌面 GUI 应用</option>
+                </optgroup>
+                <optgroup label="慎用区">
+                  <option value="webui">前端页面 / Node 后端</option>
+                  <option value="ml">ML 训练 / 模型推理</option>
+                  <option value="script">一次性运维脚本</option>
+                </optgroup>
+              </select>
+            </div>
+
+            <fieldset>
+              <legend class="label">项目特征（可多选，会实时改判）</legend>
+              <div class="checks" id="f-feats">
+                <label><input type="checkbox" id="f-perf" /><span>性能或内存敏感</span></label>
+                <label><input type="checkbox" id="f-conc" /><span>高并发 / 异步 IO 密集</span></label>
+                <label><input type="checkbox" id="f-single" checked /><span>要单文件、零依赖分发</span></label>
+                <label><input type="checkbox" id="f-long" checked /><span>长期维护，怕内存与并发 bug</span></label>
+                <label><input type="checkbox" id="f-ffi" /><span>必须封装 C 库 / 硬件 SDK</span></label>
+                <label><input type="checkbox" id="f-safety" /><span>等保 / 审计等合规硬要求</span></label>
+                <label><input type="checkbox" id="f-pythoneco" /><span>强依赖 Python 生态（ML / 科学计算）</span></label>
+                <label><input type="checkbox" id="f-dynamic" /><span>业务规则极动态，靠 GC 省心更划算</span></label>
+                <label><input type="checkbox" id="f-legacy" /><span>改造存量老系统，而不是重写</span></label>
+              </div>
+            </fieldset>
+
+            <div class="field">
+              <label class="label" for="f-team">团队 Rust 经验 <output id="o-team" for="f-team">有人略懂</output></label>
+              <input type="range" id="f-team" min="0" max="3" step="1" value="1" />
+              <div class="scale"><span>没人懂</span><span>有人略懂</span><span>有人能带</span><span>有熟手</span></div>
+            </div>
+
+            <div class="field">
+              <label class="label" for="f-sched">工期压力 <output id="o-sched" for="f-sched">正常</output></label>
+              <input type="range" id="f-sched" min="0" max="3" step="1" value="1" />
+              <div class="scale"><span>不急</span><span>正常</span><span>偏紧</span><span>极紧</span></div>
+            </div>
+          </section>
+
+          <section class="panel" aria-labelledby="h-result">
+            <h2 id="h-result">判定结果</h2>
+            <p id="verdict" class="verdict tone-success" role="status">强烈推荐用 Rust</p>
+            <p id="verdict-desc" class="lede" style="margin-top: 4px;"></p>
+
+            <h3>命中信号</h3>
+            <div id="chips" class="chips"></div>
+
+            <h3>判定依据</h3>
+            <ul id="why" class="list"></ul>
+
+            <h3>需要注意</h3>
+            <ul id="caveat" class="list"></ul>
+
+            <h3>下一步</h3>
+            <p id="next" class="para"></p>
+
+            <h3>换一门语言的话</h3>
+            <p id="alt" class="para"></p>
+          </section>
+        </div>
+
+        <section class="panel" aria-labelledby="h-share">
+          <h2 id="h-share">结论文本（可直接贴进工单或纪要）</h2>
+          <textarea id="share-text" class="control" readonly rows="12" aria-label="判定结论文本"></textarea>
+        </section>
+
+        <section class="panel" aria-labelledby="h-history">
+          <h2 id="h-history">判定历史</h2>
+          <p class="lede">保存在本 Mini App 的数据目录，关闭页面、重启电脑都不会丢。</p>
+          <p id="history-status" class="empty" role="status"></p>
+          <div id="history" class="history"></div>
+          <p id="history-empty" class="empty" hidden>还没有保存过判定。调整上面的条件后，点右上角「保存本次判定」。</p>
+        </section>
+
+        <section class="panel" aria-labelledby="h-myth">
+          <h2 id="h-myth">常见误区</h2>
+          <details>
+            <summary>Rust 能消灭一切 bug</summary>
+            <p>不能。Rust 消灭的是内存安全类 bug（空指针、越界、释放后使用、数据竞争）。逻辑错误、需求理解偏差、配置写错、依赖被投毒，它一个都不管。</p>
+          </details>
+          <details>
+            <summary>没有 GC 所以一定更快</summary>
+            <p>真实差距通常在 10%~40% 之间，且取决于负载。在 I/O 密集型服务里，差距会被网络和数据库吞掉。Rust 更可靠的优势是延迟可预测、内存占用可控，不是跑分更高。</p>
+          </details>
+          <details>
+            <summary>用了 Rust 就得重写整个系统</summary>
+            <p>不需要。常见做法是让 Rust 只承担内核与热点：规则引擎、协议解析、采集、加密，通过 FFI、HTTP 或消息队列与老系统共存。</p>
+          </details>
+          <details>
+            <summary>Rust 的学习曲线是免费的</summary>
+            <p>不免费。借用检查、生命周期标注、异步 trait 都会真实占用工期；团队里没有能 review 的人时，收益会明显打折。所以判定器把「团队 Rust 经验」和「工期压力」也算进了结论。</p>
+          </details>
+          <details>
+            <summary>有 Rust 版本的库就直接换</summary>
+            <p>依赖越多，供应链与许可证风险越大。引入前至少要做一次依赖清单与漏洞审计，确认维护活跃度与安全响应流程。</p>
+          </details>
+        </section>
+      </main>
+    </div>
+
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+    <script>
+      const ENGINE = {
+        types: {
+          cli: { label: 'CLI / 命令行工具', base: 90,
+            why: ['单文件分发、启动即用，运维现场没有"还得先装运行时"这一层事故', '编译期消灭空指针和数据竞争，脚本化调用不会偶发崩溃', '一份源码交叉编译到 Windows / Linux / macOS'],
+            caveat: ['终端交互、彩色输出、表格渲染用 clap 等现成库，别自己造', '一次性脚本不值得用 Rust 写'],
+            alt: 'Go（编译快、部署同样轻）、Python + PyInstaller（生态优先时）' },
+          agent: { label: '采集器 / Agent / 巡检工具', base: 84,
+            why: ['常驻进程跑在生产环境，内存安全意味着不会跑到第三天突然 OOM', '并发抓几十台设备时没有数据竞争，行为可预期', '单个二进制丢到服务器就能跑，容器镜像不再叠一层运行时'],
+            caveat: ['要对接大量 Python 生态库时，把边界划在消息队列或 FFI 上，Rust 只做采集内核', '依赖升级要写锁文件，重建镜像比脚本语言慢'],
+            alt: 'Go、Python（生态优先时，配合 PyInstaller）' },
+          proxy: { label: '网关 / 代理 / 中间件', base: 88,
+            why: ['高并发连接下无 GC 停顿，p99 延迟可控', '安全网关把内存安全当硬指标，Rust 正好对口', 'tokio / axum / hyper 生态已经成熟'],
+            caveat: ['TLS 卸载、协议兼容要交给成熟库，别自己实现密码学', '网卡零拷贝要用 unsafe 和特定内核，可维护性下降'],
+            alt: 'Go、Envoy（C++）' },
+          sys: { label: '系统级组件 / 守护进程', base: 85,
+            why: ['无运行时，启动快、故障面小', '和 C 系统库对接顺畅', '内存占用和线程数可以精确控制'],
+            caveat: ['systemd、权限、信号处理的细节仍要靠实机验证，不能想当然', '内核模块不推荐用 Rust 写'],
+            alt: 'Go、C++' },
+          data: { label: '日志 / 数据处理管线', base: 78,
+            why: ['解析吞吐高、内存峰值可控，几十 G 日志不会打爆机器', '多线程解析互不干扰', 'CSV / Parquet / JSON 都有现成 crate'],
+            caveat: ['下游是向量库或 ML 时，Rust 只做前段解析，后段接 Python', '超大文件要留意 mmap 与内存峰值，别一次全读'],
+            alt: 'Python + Polars / Arrow、Rust 内核 + Python 编排' },
+          service: { label: '服务端 API / 业务后端', base: 68,
+            why: ['长期运行、并发出流量下稳定', '类型系统让大规模重构敢下手', '单二进制部署，容器镜像小'],
+            caveat: ['CRUD 和业务规则快速迭代时，编译期成本会拖慢节奏', 'Web 框架生态不如 Java / Go 完整'],
+            alt: 'Go、Java（Spring）、Python（FastAPI）' },
+          embedded: { label: '嵌入式 / IoT', base: 86,
+            why: ['无 GC，实时性可预测', '无运行时，内存占用小，适合裸机', '可移植到 MCU / RTOS'],
+            caveat: ['硬件厂商 SDK 多为 C，需要 FFI 封装', '没有硬件就验证不了，调试链路要提前搭'],
+            alt: 'C++、C、Embedded Rust 本身' },
+          wasm: { label: '浏览器 / WASM', base: 72,
+            why: ['同一份 Rust 也能编译到 wasm，前端能复用系统级逻辑', '产物体积比 JS 实现小一个量级'],
+            caveat: ['交互 UI 还是得靠前端框架', 'wasm 体积和编译时间需要控制'],
+            alt: 'TypeScript' },
+          library: { label: '给其它语言调用的库（FFI）', base: 66,
+            why: ['把性能敏感的部分单独用 Rust 写，其它语言调用', '同一份代码可供给 Python / Go / Node'],
+            caveat: ['FFI 边界要处理 panic 和内存所有权，跨语言崩溃会很难查', '多语言调用需要维护 ABI 稳定性'],
+            alt: 'C / C++ ABI、Go cgo' },
+          mobile: { label: '移动端 App', base: 52,
+            why: ['包体小、启动快', '跨 iOS / Android 一套核心逻辑'],
+            caveat: ['UI 生态弱，页面复杂时 Swift / Kotlin / Flutter 更省事', 'Rust 与原生桥接会增加调试成本'],
+            alt: 'Kotlin / Swift、Flutter' },
+          gui: { label: '桌面 GUI 应用', base: 38,
+            why: ['把业务内核用 Rust 写是划算的'],
+            caveat: ['GUI 框架生态（Egui / Tauri）远不如 Electron / WPF / Qt', '界面最终还要写 HTML/CSS/JS，收益被稀释'],
+            alt: 'Electron + TypeScript、C# / WPF、Python + Qt' },
+          webui: { label: '前端页面 / Node 后端', base: 32,
+            why: ['Node 侧真有性能热点时，可以换成 Rust'],
+            caveat: ['前端生态 Rust 完全不占优', 'SSR / 构建链换 Rust 会显著拖慢迭代'],
+            alt: 'TypeScript' },
+          ml: { label: 'ML 训练 / 模型推理', base: 24,
+            why: ['推理侧可用 Rust：tokenizer、高性能预处理、ONNX 绑定'],
+            caveat: ['训练生态完全在 Python / PyTorch，没有替代品', '大量现成模型代码无法直接搬到 Rust'],
+            alt: 'Python（PyTorch / JAX），只在推理热路径用 Rust 加速' },
+          script: { label: '一次性运维脚本', base: 42,
+            why: ['高频重复执行的脚本，用 Rust 能避免偶发失败'],
+            caveat: ['几十行脚本写 Rust 成本高于收益', '改一行要重新编译'],
+            alt: 'PowerShell、Python、Bash' },
+        },
+        feats: [
+          { id: 'perf', label: '性能或内存敏感', d: 8,
+            why: 'Rust 没有 GC、内存受控，这正是它最硬的卖点，项目的核心矛盾正好对上',
+            risk: '性能不是这个项目的瓶颈，Rust 的优势用不上' },
+          { id: 'conc', label: '高并发 / 异步 IO 密集', d: 7,
+            why: '无数据竞争加无 GC 停顿，并发场景下 Rust 的延迟曲线最稳',
+            risk: '并发量不高，高并发带来的优势体现不出来' },
+          { id: 'single', label: '要单文件、零依赖分发', d: 9,
+            why: '编译产物自包含，拷贝即用，运维现场少一层环境事故',
+            risk: '部署方式本来就不要求单文件，收益一般' },
+          { id: 'long', label: '长期维护，怕内存与并发 bug', d: 8,
+            why: 'Rust 把一大类线上事故消灭在编译期，长期维护成本最低',
+            risk: '项目生命周期短，内存类 bug 的代价有限' },
+          { id: 'ffi', label: '必须封装 C 库 / 硬件 SDK', d: 6,
+            why: 'Rust 天然就是 C 生态的替代品，封装 C 库是它的主场',
+            risk: '要接的其实是 Java / .NET 生态，C 系 SDK 占比不高' },
+          { id: 'safety', label: '等保 / 审计等合规硬要求', d: 5,
+            why: '内存安全加可审计的依赖清单，合规评审时是加分项',
+            risk: '合规不考察实现语言，写什么语言都一样' },
+          { id: 'pythoneco', label: '强依赖 Python 生态（ML / 科学计算）', d: -14,
+            why: '',
+            risk: '核心能力都在 Python 生态里，硬上 Rust 要重写一大片，等于自己造轮子' },
+          { id: 'dynamic', label: '业务规则极动态，靠 GC 省心更划算', d: -10,
+            why: '',
+            risk: '业务规则天天改，Rust 的重构成本和编译等待会持续消耗排期' },
+          { id: 'legacy', label: '改造存量老系统，而不是重写', d: -9,
+            why: '',
+            risk: '只是往老系统里塞模块，用 Rust 会被迫重写周边，等于给自己加活' },
+        ],
+        team: [
+          { label: '没人懂 Rust', d: -12,
+            note: '团队从零起步：借用检查和异步 trait 的学习曲线约 2~4 周，还要有人能 review，否则容易写出一堆 panic' },
+          { label: '有人略懂', d: -6,
+            note: '团队只是略懂：能写能跑，但借用检查和异步 trait 需要有人把关，后期难维护' },
+          { label: '有人能带', d: 0, note: '团队有人能带：不会卡在语言细节上，可以直接按 Rust 的地道写法做' },
+          { label: '有熟手', d: 6, note: '团队有熟手：语言本身不构成任何阻力' },
+        ],
+        sched: [
+          { label: '不急', d: 6, note: '工期宽松：可以给 Rust 留出学习与试错的时间' },
+          { label: '正常', d: 3, note: '' },
+          { label: '偏紧', d: 0, note: '工期偏紧：Rust 的编译等待和重构会开始挤占排期' },
+          { label: '极紧', d: -12, note: '工期极紧：要快速试错迭代，Rust 的改一行编一次会明显拖慢节奏' },
+        ],
+        tiers: [
+          { min: 85, title: '强烈推荐用 Rust', tone: 'tone-success',
+            desc: '这个场景 Rust 几乎全面占优：既免掉了运行时和依赖负担，又正好吃到它在内存安全和并发上的强项。',
+            next: '直接用 cargo new 起骨架，把高危逻辑（并发、内存、协议解析）优先迁到 Rust；先花 1~2 天做一个最小切片，验证编译、链接与部署链路。' },
+          { min: 70, title: '推荐用 Rust', tone: 'tone-success',
+            desc: 'Rust 的强项和你项目的核心矛盾对得上，值得按 Rust 的方式来做。',
+            next: '先写 2~3 个核心模块验证编译耗时与团队上手成本，其余部分按迭代逐步迁移，不要一次性重写。' },
+          { min: 55, title: '可以用 Rust，但不是最优', tone: 'tone-warning',
+            desc: '技术上完全可行，但项目里有更强的约束在起作用，换一门语言可能更快交付、更少返工。',
+            next: '如果一定要用 Rust，把范围收窄到性能热点模块，业务编排留在原语言；如果目标是尽快上线，换语言更划算。' },
+          { min: 0, title: '不建议用 Rust', tone: 'tone-danger',
+            desc: '这个场景下 Rust 的成本大于收益：生态、迭代速度或改动对象的性质更站在另一边。',
+            next: '换更贴生态的语言，把边界划清：只在确实需要的地方（热点、内核、C 库封装）再引入 Rust。' },
+        ],
+      };
+
+      const VIEW_KEY = 'rustfit.view.v1';
+      const typeSelect = document.getElementById('f-type');
+      const teamRange = document.getElementById('f-team');
+      const schedRange = document.getElementById('f-sched');
+      const teamOutput = document.getElementById('o-team');
+      const schedOutput = document.getElementById('o-sched');
+      const verdictEl = document.getElementById('verdict');
+      const descEl = document.getElementById('verdict-desc');
+      const chipsEl = document.getElementById('chips');
+      const whyEl = document.getElementById('why');
+      const caveatEl = document.getElementById('caveat');
+      const nextEl = document.getElementById('next');
+      const altEl = document.getElementById('alt');
+      const shareEl = document.getElementById('share-text');
+      const historyEl = document.getElementById('history');
+      const historyEmptyEl = document.getElementById('history-empty');
+      const historyStatusEl = document.getElementById('history-status');
+      const toastEl = document.getElementById('toast');
+      let records = [];
+      let toastTimer = null;
+
+      function clampIndex(value, fallback) {
+        const number = Number(value);
+        if (!Number.isFinite(number)) return fallback;
+        return Math.min(3, Math.max(0, Math.round(number)));
+      }
+
+      function currentFeats() {
+        return ENGINE.feats.filter((feat) => {
+          const box = document.getElementById('f-' + feat.id);
+          return box && box.checked;
+        });
+      }
+
+      function currentState() {
+        return {
+          type: typeSelect.value,
+          feats: currentFeats().map((feat) => feat.id),
+          team: clampIndex(teamRange.value, 1),
+          sched: clampIndex(schedRange.value, 1),
+        };
+      }
+
+      function tierOf(score) {
+        return ENGINE.tiers.find((tier) => score >= tier.min) || ENGINE.tiers[ENGINE.tiers.length - 1];
+      }
+
+      function computeVerdict(state) {
+        const type = ENGINE.types[state.type] || ENGINE.types.agent;
+        const picked = ENGINE.feats.filter((feat) => state.feats.indexOf(feat.id) !== -1);
+        let score = type.base + ENGINE.team[state.team].d + ENGINE.sched[state.sched].d;
+        picked.forEach((feat) => { score += feat.d; });
+        score = Math.max(0, Math.min(100, score));
+        return { type, picked, score, tier: tierOf(score), whyItems: [], caveatItems: [] };
+      }
+
+      function buildConclusion(state, verdict) {
+        const lines = [];
+        lines.push('# Rust 适用性判定：' + verdict.type.label);
+        lines.push('');
+        lines.push('结论：' + verdict.tier.title);
+        lines.push('');
+        lines.push('- 项目类型：' + verdict.type.label);
+        if (verdict.picked.length > 0) {
+          lines.push('- 命中信号：' + verdict.picked.map((feat) => feat.label).join('、'));
+        }
+        const negative = verdict.picked.filter((feat) => feat.d < 0);
+        if (negative.length > 0) {
+          lines.push('- 反向信号：' + negative.map((feat) => feat.label).join('、'));
+        }
+        lines.push('- 团队 Rust 经验：' + ENGINE.team[state.team].label);
+        lines.push('- 工期压力：' + ENGINE.sched[state.sched].label);
+        lines.push('');
+        lines.push('## 判定依据');
+        verdict.whyItems.forEach((item) => lines.push('- ' + item));
+        lines.push('');
+        lines.push('## 需要注意');
+        verdict.caveatItems.forEach((item) => lines.push('- ' + item));
+        lines.push('');
+        lines.push('## 下一步');
+        lines.push(verdict.tier.next);
+        lines.push('');
+        lines.push('## 换一门语言的话');
+        lines.push(verdict.type.alt);
+        return lines.join('\n');
+      }
+
+      function escapeHtml(value) {
+        return String(value).replace(/[&<>"']/g, (character) => ({
+          '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+        })[character]);
+      }
+
+      function saveView(state) {
+        try {
+          window.localStorage.setItem(VIEW_KEY, JSON.stringify(state));
+        } catch (error) {
+          void error;
+        }
+      }
+
+      function loadView() {
+        try {
+          const raw = window.localStorage.getItem(VIEW_KEY);
+          if (!raw) return null;
+          const parsed = JSON.parse(raw);
+          if (!parsed || typeof parsed !== 'object') return null;
+          return parsed;
+        } catch (error) {
+          void error;
+          return null;
+        }
+      }
+
+      function applyState(state) {
+        if (!state) return;
+        if (ENGINE.types[state.type]) typeSelect.value = state.type;
+        const known = Array.isArray(state.feats) ? state.feats : [];
+        ENGINE.feats.forEach((feat) => {
+          const box = document.getElementById('f-' + feat.id);
+          if (box) box.checked = known.indexOf(feat.id) !== -1;
+        });
+        if (state.team !== undefined) teamRange.value = clampIndex(state.team, 1);
+        if (state.sched !== undefined) schedRange.value = clampIndex(state.sched, 1);
+      }
+
+      function render() {
+        const state = currentState();
+        const verdict = computeVerdict(state);
+        const whyItems = verdict.type.why.slice();
+        verdict.picked.forEach((feat) => {
+          whyItems.push(feat.d > 0
+            ? '命中「' + feat.label + '」：' + feat.why
+            : '反向「' + feat.label + '」：' + feat.risk);
+        });
+        if (ENGINE.team[state.team].note) whyItems.push(ENGINE.team[state.team].note);
+        if (ENGINE.sched[state.sched].note) whyItems.push(ENGINE.sched[state.sched].note);
+        const caveatItems = verdict.type.caveat.slice();
+        if (state.team <= 1) {
+          caveatItems.push('Rust 的学习曲线会真实占用工期：把它当成一项要排期的成本，而不是顺手就会的东西');
+        }
+        if (state.sched >= 2) {
+          caveatItems.push('排期紧时先做一个 1~2 天的最小切片验证可行性，再决定要不要整体切换');
+        }
+        caveatItems.push('不管选哪门语言：把边界划清楚——Rust 做内核和高频热点，胶水与业务编排留在团队最熟的语言里');
+
+        verdict.whyItems = whyItems;
+        verdict.caveatItems = caveatItems;
+
+        verdictEl.textContent = verdict.tier.title;
+        verdictEl.className = 'verdict ' + verdict.tier.tone;
+        descEl.textContent = verdict.tier.desc;
+        nextEl.textContent = verdict.tier.next;
+        altEl.textContent = verdict.type.alt;
+        teamOutput.textContent = ENGINE.team[state.team].label;
+        schedOutput.textContent = ENGINE.sched[state.sched].label;
+        teamRange.setAttribute('aria-valuetext', ENGINE.team[state.team].label);
+        schedRange.setAttribute('aria-valuetext', ENGINE.sched[state.sched].label);
+
+        const chips = ['<span class="chip">' + escapeHtml(verdict.type.label) + '</span>'];
+        verdict.picked.forEach((feat) => {
+          chips.push('<span class="chip ' + (feat.d > 0 ? 'pos' : 'neg') + '">' + (feat.d > 0 ? '＋' : '－') + escapeHtml(feat.label) + '</span>');
+        });
+        if (ENGINE.team[state.team].d !== 0) {
+          chips.push('<span class="chip ' + (ENGINE.team[state.team].d > 0 ? 'pos' : 'neg') + '">团队：' + ENGINE.team[state.team].label + '</span>');
+        }
+        if (ENGINE.sched[state.sched].d !== 0) {
+          chips.push('<span class="chip ' + (ENGINE.sched[state.sched].d > 0 ? 'pos' : 'neg') + '">工期：' + ENGINE.sched[state.sched].label + '</span>');
+        }
+        chipsEl.innerHTML = chips.join('');
+        whyEl.innerHTML = whyItems.map((item) => '<li>' + escapeHtml(item) + '</li>').join('');
+        caveatEl.innerHTML = caveatItems.map((item) => '<li>' + escapeHtml(item) + '</li>').join('');
+        shareEl.value = buildConclusion(state, verdict);
+        saveView(state);
+      }
+
+      function showToast(message) {
+        toastEl.textContent = message;
+        toastEl.hidden = false;
+        if (toastTimer) window.clearTimeout(toastTimer);
+        toastTimer = window.setTimeout(() => { toastEl.hidden = true; }, 2600);
+      }
+
+      function formatTime(value) {
+        const date = new Date(value);
+        if (Number.isNaN(date.getTime())) return '';
+        try {
+          return new Intl.DateTimeFormat('zh-CN', {
+            year: 'numeric', month: '2-digit', day: '2-digit',
+            hour: '2-digit', minute: '2-digit', hour12: false,
+          }).format(date);
+        } catch (error) {
+          void error;
+          return date.toISOString().slice(0, 16).replace('T', ' ');
+        }
+      }
+
+      function renderHistory() {
+        historyEl.innerHTML = '';
+        historyEmptyEl.hidden = records.length > 0;
+        records.forEach((record) => {
+          const verdict = computeVerdict({
+            type: record.type,
+            feats: record.feats,
+            team: record.team,
+            sched: record.sched,
+          });
+          const row = document.createElement('div');
+          row.className = 'history-row';
+          const main = document.createElement('div');
+          const title = document.createElement('div');
+          title.className = 'history-title';
+          title.textContent = verdict.type.label;
+          const meta = document.createElement('div');
+          meta.className = 'history-meta';
+          meta.textContent = verdict.tier.title + ' · ' + formatTime(record.createdAt);
+          main.appendChild(title);
+          main.appendChild(meta);
+          const actions = document.createElement('div');
+          actions.className = 'history-actions';
+          const loadButton = document.createElement('button');
+          loadButton.type = 'button';
+          loadButton.className = 'btn btn-sm';
+          loadButton.dataset.action = 'load';
+          loadButton.dataset.id = record.id;
+          loadButton.textContent = '载入';
+          const deleteButton = document.createElement('button');
+          deleteButton.type = 'button';
+          deleteButton.className = 'btn btn-sm btn-danger';
+          deleteButton.dataset.action = 'delete';
+          deleteButton.dataset.id = record.id;
+          deleteButton.textContent = '删除';
+          actions.appendChild(loadButton);
+          actions.appendChild(deleteButton);
+          row.appendChild(main);
+          row.appendChild(actions);
+          historyEl.appendChild(row);
+        });
+      }
+
+      async function loadRecords() {
+        historyStatusEl.textContent = '正在读取历史…';
+        try {
+          const response = await fetch('/api/records', { headers: { accept: 'application/json' } });
+          if (!response.ok) throw new Error('http_' + response.status);
+          const payload = await response.json();
+          records = Array.isArray(payload.records) ? payload.records : [];
+          renderHistory();
+          historyStatusEl.textContent = '';
+        } catch (error) {
+          void error;
+          records = [];
+          renderHistory();
+          historyStatusEl.textContent = '历史记录读取失败，本次仍可正常判定。';
+        }
+      }
+
+      async function saveRecord() {
+        const state = currentState();
+        const button = document.getElementById('btn-save');
+        button.disabled = true;
+        try {
+          const response = await fetch('/api/records', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', accept: 'application/json' },
+            body: JSON.stringify(state),
+          });
+          if (!response.ok) throw new Error('http_' + response.status);
+          const payload = await response.json();
+          records = Array.isArray(payload.records) ? payload.records : records;
+          renderHistory();
+          showToast('已保存到判定历史');
+        } catch (error) {
+          void error;
+          showToast('保存失败：数据目录写入异常');
+        } finally {
+          button.disabled = false;
+        }
+      }
+
+      async function deleteRecord(id) {
+        try {
+          const response = await fetch('/api/records/' + encodeURIComponent(id), { method: 'DELETE' });
+          if (!response.ok) throw new Error('http_' + response.status);
+          const payload = await response.json();
+          records = Array.isArray(payload.records) ? payload.records : records.filter((item) => item.id !== id);
+          renderHistory();
+          showToast('已删除');
+        } catch (error) {
+          void error;
+          showToast('删除失败');
+        }
+      }
+
+      function confirmDelete(row, id) {
+        const actions = row.querySelector('.history-actions');
+        actions.innerHTML = '';
+        const confirmButton = document.createElement('button');
+        confirmButton.type = 'button';
+        confirmButton.className = 'btn btn-sm btn-danger';
+        confirmButton.textContent = '确认删除';
+        confirmButton.addEventListener('click', () => { void deleteRecord(id); });
+        const cancelButton = document.createElement('button');
+        cancelButton.type = 'button';
+        cancelButton.className = 'btn btn-sm';
+        cancelButton.textContent = '取消';
+        cancelButton.addEventListener('click', () => { renderHistory(); });
+        actions.appendChild(confirmButton);
+        actions.appendChild(cancelButton);
+        confirmButton.focus();
+      }
+
+      historyEl.addEventListener('click', (event) => {
+        const button = event.target.closest('button');
+        if (!button) return;
+        const id = button.dataset.id;
+        if (!id) return;
+        if (button.dataset.action === 'load') {
+          const record = records.find((item) => item.id === id);
+          if (!record) return;
+          applyState({ type: record.type, feats: record.feats, team: record.team, sched: record.sched });
+          render();
+          showToast('已载入这条判定');
+        } else if (button.dataset.action === 'delete') {
+          confirmDelete(button.closest('.history-row'), id);
+        }
+      });
+
+      typeSelect.addEventListener('change', render);
+      teamRange.addEventListener('input', render);
+      schedRange.addEventListener('input', render);
+      ENGINE.feats.forEach((feat) => {
+        const box = document.getElementById('f-' + feat.id);
+        if (box) box.addEventListener('change', render);
+      });
+
+      document.getElementById('btn-save').addEventListener('click', () => { void saveRecord(); });
+      document.getElementById('btn-copy').addEventListener('click', async () => {
+        const text = shareEl.value;
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(text);
+            showToast('结论已复制到剪贴板');
+          } else {
+            shareEl.focus();
+            shareEl.select();
+            showToast('已选中结论文本，按 Ctrl+C 复制');
+          }
+        } catch (error) {
+          void error;
+          shareEl.focus();
+          shareEl.select();
+          showToast('剪贴板不可用，已选中结论文本，按 Ctrl+C 复制');
+        }
+      });
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') saveView(currentState());
+      });
+
+      applyState(loadView());
+      render();
+      void loadRecords();
+    </script>
+  </body>
+</html>

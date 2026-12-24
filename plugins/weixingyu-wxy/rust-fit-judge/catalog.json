@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "Rust Fit Judge",
+    "description": "Decide whether a project should be written in Rust, and get the reasoning, the risks, the next step, and the alternatives.",
+    "credit": "[weixingyu-wxy](https://github.com/weixingyu-wxy)"
+  },
+  "zh-CN": {
+    "title": "Rust 适用性判定器",
+    "description": "判断一个项目该不该用 Rust 写，给出理由、风险、下一步与替代方案。",
+    "credit": "[weixingyu-wxy](https://github.com/weixingyu-wxy)",
+    "readme": "README.zh-CN.md"
+  }
+}
