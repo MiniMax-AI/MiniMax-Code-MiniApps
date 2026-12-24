@@ -3,7 +3,7 @@
  *
  * 一个 Node 服务同时承担三件事：
  *   1. 以最小假 ctx 加载上游 host 插件（lib/plugin.js 的 apply），由上游自己看护 Gateway 子进程；
- *   2. 在 context.listen 端口上提供页面与页面 API（/、/api/info、/api/call）；
+ *   2. 在 context.listen 端口上提供极简状态页与 /api/info；
  *   3. 在同一端口上提供受管 MCP（Streamable HTTP，/mcp/blender），把上游 6 个模型工具交给 Agent。
  *
  * 不重写上游工具：工具入参表（parameters）转成 JSON Schema，回执复用工具自带的 output.render。
@@ -20,7 +20,7 @@ const VENDOR = path.join(HERE, 'vendor', 'dsh-blender-plugin')
 const CLIENT_DIR = path.join(HERE, '..', 'client')
 
 const SERVER_NAME = 'mcode-blender-miniapp'
-const SERVER_VERSION = '0.2.0'
+const SERVER_VERSION = '0.2.2'
 const UPSTREAM_VERSION = '3.1.0-alpha.2'
 const DEFAULT_GATEWAY_PORT = 29877
 const MCP_PATH = '/mcp/blender'
@@ -376,14 +376,6 @@ export async function start(context) {
           bootError,
           tools: tools.map((t) => ({ name: t.name, description: String(t.description || '').split('\n')[0].slice(0, 200) })),
         })
-        return
-      }
-      if (req.method === 'POST' && pathname === '/api/call') {
-        const body = await readJson(req)
-        const name = body && typeof body.name === 'string' ? body.name : ''
-        const args = body && body.args && typeof body.args === 'object' ? body.args : {}
-        const result = await invokeTool(name, args)
-        sendJson(res, 200, { ok: true, isError: result.isError, content: result.content })
         return
       }
       if (pathname === MCP_PATH) {
