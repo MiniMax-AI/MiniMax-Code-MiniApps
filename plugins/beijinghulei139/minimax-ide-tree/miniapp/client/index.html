@@ -139,6 +139,14 @@
             <small>开启后可在编辑器中修改并保存当前项目里的 UTF-8 文本文件。</small>
           </span>
         </label>
+        <!-- 修改备注：2026-12-24，Mavis，新增默认关闭的「允许保存导出文档」开关，控制 POST /api/export-save -->
+        <label class="setting-item" for="pref-export">
+          <input type="checkbox" id="pref-export" />
+          <span class="setting-text">
+            <strong>允许保存导出文档</strong>
+            <small>开启后可将 Markdown 文件「导出PDF格式」「导出Word格式」生成的新文档保存到下载目录（~/Downloads）；关闭时导出保存不可用。</small>
+          </span>
+        </label>
         <!-- 修改备注：2026-12-19，Mavis，权限说明补充项目名称右侧 ▶️ 一键运行项目 -->
         <label class="setting-item" for="pref-scripts">
           <input type="checkbox" id="pref-scripts" />
@@ -199,8 +207,12 @@
       </section>
     </div>
     <script src="/assets/export.js"></script>
+    <!-- 修改备注：2026-12-24，Mavis，加载 Markdown 渲染预览模块（复用 export.js 的 parseMarkdown） -->
+    <script src="/assets/markdown-preview.js"></script>
     <script src="/assets/er-diagram.js"></script>
     <script src="/assets/call-graph.js"></script>
+    <!-- 修改备注：2026-12-24，Mavis，加载调用流方框点击预览工具（点击/拖动判定与预览提示纯函数） -->
+    <script src="/assets/call-flow-preview.js"></script>
     <script src="/assets/app.js"></script>
   </body>
 </html>

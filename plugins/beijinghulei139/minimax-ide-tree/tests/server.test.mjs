@@ -103,6 +103,7 @@ test('default read-only mode rejects file writes and script execution with HTTP 
       allowFileWrites: false,
       allowScriptExecution: false,
       allowCustomRoot: false,
+      allowExportSave: false,
     });
 
     // 默认只允许打开当前会话的项目目录（由服务端通过会话 API 校验）
@@ -125,6 +126,15 @@ test('default read-only mode rejects file writes and script execution with HTTP 
     const dirsDisabled = await fetch(`${base}/api/dirs?path=${encodeURIComponent(workspaceDir)}`);
     assert.equal(dirsDisabled.status, 403);
     assert.equal((await dirsDisabled.json()).error, 'custom_root_disabled');
+
+    /* 修改备注：2026-12-24，Mavis，默认只读模式下导出保存接口同样被拒绝 */
+    const exportDisabled = await postJson('/api/export-save', {
+      name: 'note.md',
+      format: 'pdf',
+      data: Buffer.from('pdf-bytes').toString('base64'),
+    });
+    assert.equal(exportDisabled.status, 403);
+    assert.equal((await exportDisabled.json()).error, 'export_save_disabled');
 
     // 默认只读模式：本地脚本执行被拒绝
     const batRes = await postJson('/api/run-bat', { path: 'run.bat' });
@@ -169,6 +179,86 @@ test('default read-only mode rejects file writes and script execution with HTTP 
     const switchedBody = await switchedRoot.json();
     assert.equal(switchedBody.root.endsWith('outside'), true);
   } finally {
+    await lifecycle.dispose();
+    controller.abort();
+    await rm(baseDir, { recursive: true, force: true });
+  }
+});
+
+/* 修改备注：2026-12-24，Mavis，
+   测试导出保存开关（allowExportSave，默认关闭）与下载目录不可用时的错误返回（不回退用户主目录） */
+test('export save requires the opt-in switch and never falls back to the home directory', async () => {
+  const baseDir = await mkdtemp(join(tmpdir(), 'minimax-ide-tree-export-test-'));
+  const workspaceDir = join(baseDir, 'workspace');
+  const homeDir = join(baseDir, 'home');
+  await mkdir(join(baseDir, 'data'), { recursive: true });
+  await mkdir(workspaceDir, { recursive: true });
+  await mkdir(join(homeDir, 'Downloads'), { recursive: true });
+
+  const originalHome = process.env.HOME;
+  process.env.HOME = homeDir;
+
+  const port = await freePort();
+  const controller = new AbortController();
+  const context = {
+    pluginId: 'minimax-ide-tree',
+    pluginRoot: packageRoot,
+    dataDir: join(baseDir, 'data'),
+    listen: { host: '127.0.0.1', port },
+    signal: controller.signal,
+    session: {
+      async get(sessionId) {
+        if (sessionId === 'session-1') {
+          return { sessionId: 'session-1', workspaceDir, isDefaultWorkspace: false };
+        }
+        const error = new Error('session_not_found');
+        error.code = 'SESSION_NOT_FOUND';
+        throw error;
+      },
+    },
+    logger: { debug() {}, info() {}, warn() {}, error() {} },
+  };
+  const lifecycle = await start(context);
+  const base = `http://127.0.0.1:${port}`;
+  const jsonHeaders = { 'content-type': 'application/json', origin: base };
+  const postJson = (path, body) =>
+    fetch(`${base}${path}`, { method: 'POST', headers: jsonHeaders, body: JSON.stringify(body) });
+  const exportBody = (name) => ({
+    name,
+    format: 'pdf',
+    data: Buffer.from(`%PDF-1.4 ${name}`).toString('base64'),
+  });
+
+  try {
+    // 默认关闭：导出保存返回 403 export_save_disabled，且不落盘
+    const disabled = await postJson('/api/export-save', exportBody('README.md'));
+    assert.equal(disabled.status, 403);
+    assert.equal((await disabled.json()).error, 'export_save_disabled');
+    await assert.rejects(readFile(join(homeDir, 'Downloads', 'README.pdf')));
+
+    // 显式开启开关后才能保存到 ~/Downloads
+    const enabled = await postJson('/api/preferences', { allowExportSave: true });
+    assert.equal(enabled.status, 200);
+    assert.equal((await enabled.json()).allowExportSave, true);
+    const saved = await postJson('/api/export-save', exportBody('README.md'));
+    assert.equal(saved.status, 200);
+    const savedBody = await saved.json();
+    assert.equal(savedBody.path, join(homeDir, 'Downloads', 'README.pdf'));
+    assert.equal(await readFile(savedBody.path, 'utf8'), '%PDF-1.4 README.md');
+    // 同名文件不覆盖，追加序号
+    const savedAgain = await postJson('/api/export-save', exportBody('README.md'));
+    assert.equal(savedAgain.status, 200);
+    assert.equal((await savedAgain.json()).name, 'README (1).pdf');
+
+    // ~/Downloads 不可用（这里是普通文件）时返回错误，不再回退到用户主目录
+    await rm(join(homeDir, 'Downloads'), { recursive: true, force: true });
+    await writeFile(join(homeDir, 'Downloads'), 'not a directory\n', 'utf8');
+    const unavailable = await postJson('/api/export-save', exportBody('README.md'));
+    assert.equal(unavailable.status, 500);
+    assert.equal((await unavailable.json()).error, 'downloads_unavailable');
+    await assert.rejects(readFile(join(homeDir, 'README.pdf')));
+  } finally {
+    process.env.HOME = originalHome;
     await lifecycle.dispose();
     controller.abort();
     await rm(baseDir, { recursive: true, force: true });
@@ -856,6 +946,133 @@ test('call graph route analyzes the project and caches the result', async () => 
 
     const cached = await (await fetch(`${base}/api/call-graph`)).json();
     assert.equal(cached.generatedAt, body.generatedAt);
+  } finally {
+    await lifecycle.dispose();
+    controller.abort();
+    await rm(baseDir, { recursive: true, force: true });
+  }
+});
+
+test('state route persists open tabs and recent files with limits', async () => {
+  const baseDir = await mkdtemp(join(tmpdir(), 'minimax-ide-tree-tabs-test-'));
+  const workspaceDir = join(baseDir, 'workspace');
+  const otherWorkspaceDir = join(baseDir, 'workspace-2');
+  const dataDir = join(baseDir, 'data');
+  await mkdir(dataDir, { recursive: true });
+  await mkdir(workspaceDir, { recursive: true });
+  await mkdir(otherWorkspaceDir, { recursive: true });
+
+  const port = await freePort();
+  const controller = new AbortController();
+  const context = {
+    pluginId: 'minimax-ide-tree',
+    pluginRoot: packageRoot,
+    dataDir,
+    listen: { host: '127.0.0.1', port },
+    signal: controller.signal,
+    session: {
+      async get(sessionId) {
+        if (sessionId === 'session-1') return { sessionId, workspaceDir, isDefaultWorkspace: false };
+        if (sessionId === 'session-2') return { sessionId, workspaceDir: otherWorkspaceDir, isDefaultWorkspace: false };
+        const error = new Error('session_not_found');
+        error.code = 'SESSION_NOT_FOUND';
+        throw error;
+      },
+    },
+    logger: { debug() {}, info() {}, warn() {}, error() {} },
+  };
+  const lifecycle = await start(context);
+  const base = `http://127.0.0.1:${port}`;
+  const postJson = (path, body) =>
+    fetch(`${base}${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: base },
+      body: JSON.stringify(body),
+    });
+
+  try {
+    assert.equal((await postJson('/api/root', { path: workspaceDir, sessionId: 'session-1' })).status, 200);
+
+    const setRes = await postJson('/api/state', {
+      openTabs: ['src/a.js', 'src/a.js', '../escape.js', 'src/b.js'],
+      recentFiles: ['src/b.js', 'src/a.js', 42],
+    });
+    assert.equal(setRes.status, 200);
+    const body = await setRes.json();
+    assert.deepEqual(body.openTabs, ['src/a.js', 'src/b.js']);
+    assert.deepEqual(body.recentFiles, ['src/b.js', 'src/a.js']);
+
+    const many = await postJson('/api/state', {
+      openTabs: Array.from({ length: 30 }, (_, i) => `src/f${i}.js`),
+      recentFiles: Array.from({ length: 80 }, (_, i) => `src/r${i}.js`),
+    });
+    const capped = await many.json();
+    assert.equal(capped.openTabs.length, 12);
+    assert.equal(capped.recentFiles.length, 50);
+
+    const saved = JSON.parse(await readFile(join(dataDir, 'state.json'), 'utf8'));
+    assert.equal(saved.openTabs.length, 12);
+    assert.equal(saved.recentFiles.length, 50);
+
+    // 切换项目目录后清空标签与最近文件
+    const switched = await postJson('/api/root', { path: otherWorkspaceDir, sessionId: 'session-2' });
+    assert.equal(switched.status, 200);
+    const switchedBody = await switched.json();
+    assert.deepEqual(switchedBody.openTabs, []);
+    assert.deepEqual(switchedBody.recentFiles, []);
+    const afterSwitch = JSON.parse(await readFile(join(dataDir, 'state.json'), 'utf8'));
+    assert.deepEqual(afterSwitch.openTabs, []);
+    assert.deepEqual(afterSwitch.recentFiles, []);
+    assert.deepEqual((await (await fetch(`${base}/api/state`)).json()).openTabs, []);
+  } finally {
+    await lifecycle.dispose();
+    controller.abort();
+    await rm(baseDir, { recursive: true, force: true });
+  }
+});
+
+test('files route lists project files and honours hidden flag', async () => {
+  const baseDir = await mkdtemp(join(tmpdir(), 'minimax-ide-tree-files-test-'));
+  const workspaceDir = join(baseDir, 'workspace');
+  const dataDir = join(baseDir, 'data');
+  await mkdir(dataDir, { recursive: true });
+  await mkdir(join(workspaceDir, 'src'), { recursive: true });
+  await writeFile(join(workspaceDir, 'src', 'app.js'), 'export const a = 1;\n');
+  await writeFile(join(workspaceDir, '.env'), 'A=1\n');
+
+  const port = await freePort();
+  const controller = new AbortController();
+  const context = {
+    pluginId: 'minimax-ide-tree',
+    pluginRoot: packageRoot,
+    dataDir,
+    listen: { host: '127.0.0.1', port },
+    signal: controller.signal,
+    session: {
+      async get(sessionId) {
+        if (sessionId === 'session-1') return { sessionId, workspaceDir, isDefaultWorkspace: false };
+        const error = new Error('session_not_found');
+        error.code = 'SESSION_NOT_FOUND';
+        throw error;
+      },
+    },
+    logger: { debug() {}, info() {}, warn() {}, error() {} },
+  };
+  const lifecycle = await start(context);
+  const base = `http://127.0.0.1:${port}`;
+
+  try {
+    await fetch(`${base}/api/root`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: base },
+      body: JSON.stringify({ path: workspaceDir, sessionId: 'session-1' }),
+    });
+
+    const visible = await (await fetch(`${base}/api/files`)).json();
+    assert.deepEqual(visible.files.map((f) => f.path), ['src/app.js']);
+
+    const hidden = await (await fetch(`${base}/api/files?hidden=1`)).json();
+    assert.deepEqual(hidden.files.map((f) => f.path), ['.env', 'src/app.js']);
   } finally {
     await lifecycle.dispose();
     controller.abort();

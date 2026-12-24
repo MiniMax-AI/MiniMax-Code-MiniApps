@@ -182,7 +182,7 @@ test('lays out nodes in depth layers with bezier edges', () => {
 
 /* 修改备注：2026-12-19，Mavis，新增三档视图的模型变换测试 */
 
-const { aggregateByFile, buildNeighborhood, pickDefaultFocus, prepareModel } = require(
+const { aggregateByFile, buildNeighborhood, pickDefaultFocus, prepareModel, buildFileFlow } = require(
   '../miniapp/client/call-graph.js',
 );
 
@@ -247,6 +247,54 @@ test('prepareModel dispatches to file, focus and drill-down views', () => {
   assert.equal(drilled.nodes.some((node) => node.id === 'b.js::run'), true);
   assert.equal(drilled.nodes.find((node) => node.id === 'b.js::run').focus, true);
   assert.equal(drilled.nodes.find((node) => node.id === 'c.js::leaf').context, true);
+});
+
+/* 修改备注：2026-12-24 18:35，Mavis，新增文件级调用流（左右两侧文件与文件间直接调用边）测试 */
+
+test('buildFileFlow collects callers, callees and direct edges between displayed files', () => {
+  const model = buildCallGraph([
+    { path: 'src/main.js', text: "import { boot } from './app.js';\nexport function start() {\n  boot();\n}\n" },
+    {
+      path: 'src/app.js',
+      text: "import { parse } from './util.js';\nimport { load } from './service.js';\nexport function boot() {\n  parse();\n  load();\n}\n",
+    },
+    {
+      path: 'src/service.js',
+      text: "import { parse } from './util.js';\nexport function load() {\n  parse();\n}\n",
+    },
+    { path: 'src/util.js', text: 'export function parse() {\n  return 1;\n}\n' },
+  ]);
+  const flow = buildFileFlow(model, 'src/app.js');
+
+  assert.equal(flow.analyzed, true);
+  assert.equal(flow.current.file, 'src/app.js');
+  assert.equal(flow.current.label, 'app.js');
+  assert.deepEqual(flow.callers.map((item) => item.file), ['src/main.js']);
+  assert.deepEqual(flow.callees.map((item) => item.file), ['src/service.js', 'src/util.js']);
+  const pairs = flow.edges.map((edge) => `${edge.from}->${edge.to}`).sort();
+  assert.deepEqual(pairs, [
+    'src/app.js->src/service.js',
+    'src/app.js->src/util.js',
+    'src/main.js->src/app.js',
+    'src/service.js->src/util.js',
+  ]);
+});
+
+test('buildFileFlow returns an unanalyzed flow and ignores external calls for unknown files', () => {
+  const flow = buildFileFlow(sampleModel, 'src/missing.js');
+
+  assert.equal(flow.analyzed, false);
+  assert.equal(flow.current.file, 'src/missing.js');
+  assert.deepEqual(flow.callers, []);
+  assert.deepEqual(flow.callees, []);
+  assert.deepEqual(flow.edges, []);
+
+  const existing = buildFileFlow(sampleModel, 'src/a.js');
+  assert.deepEqual(existing.callers, []);
+  assert.deepEqual(existing.callees.map((item) => item.file), ['src/b.js']);
+  assert.equal(existing.edges.every((edge) => edge.from !== 'src/a.js' || edge.to !== 'src/a.js'), true);
+  assert.equal(existing.edges.some((edge) => edge.to === 'ext::log'), false);
+  assert.equal(existing.callees[0].count, 2);
 });
 
 test('skips documentation and data files when scanning a project', async () => {

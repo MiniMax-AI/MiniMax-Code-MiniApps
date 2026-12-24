@@ -9,6 +9,8 @@ import { join, resolve, relative, isAbsolute, basename, dirname, posix } from 'n
 
 /* 修改备注：2026-12-19，Mavis，新增项目级调用关系分析模块（只读扫描，产出函数调用图） */
 import { analyzeCallGraph } from './call-graph.mjs';
+/* 修改备注：2026-12-24，Mavis，命令面板使用全项目文件清单；忽略目录集合改为复用该模块 */
+import { listProjectFiles, SEARCH_IGNORED_DIRS } from './file-index.mjs';
 /* 修改备注：2026-12-20，Mavis，新增只读文档预览解析（DOCX 转 HTML） */
 import { parseDocx } from './document-preview.mjs';
 
@@ -79,6 +81,12 @@ const MAX_EXPORT_BODY_BYTES = 64 * 1024 * 1024;
 const MAX_EXPORT_FILE_BYTES = 48 * 1024 * 1024;
 /** 持久化的已展开目录数量上限，防止状态文件无限膨胀。 */
 const MAX_EXPANDED_PATHS = 3000;
+/** 持久化的已打开标签数量上限。 */
+const MAX_OPEN_TABS = 12;
+/** 持久化的最近打开文件数量上限。 */
+const MAX_RECENT_FILES = 50;
+/** 命令面板文件清单：单次最多返回的文件数。 */
+const MAX_FILE_INDEX = 5000;
 /** AI 会话持久化：最多保留的消息条数与状态文件大小上限。 */
 const MAX_AI_MESSAGES = 200;
 const MAX_AI_STATE_BYTES = 256 * 1024;
@@ -202,20 +210,18 @@ const MCP_TOOLS = Object.freeze([
     },
   },
 ]);
-/** 默认关闭的高风险本地操作开关（文件写入、脚本执行、任意目录切换）。 */
-const PREFERENCE_KEYS = ['allowFileWrites', 'allowScriptExecution', 'allowCustomRoot'];
+/** 默认关闭的高风险本地操作开关（文件写入、脚本执行、任意目录切换、导出文档保存）。 */
+/* 修改备注：2026-12-24，Mavis，
+   新增导出文档保存开关 allowExportSave（默认关闭），将 POST /api/export-save 纳入默认只读边界 */
+const PREFERENCE_KEYS = ['allowFileWrites', 'allowScriptExecution', 'allowCustomRoot', 'allowExportSave'];
 const DEFAULT_PREFERENCES = Object.freeze({
   allowFileWrites: false,
   allowScriptExecution: false,
   allowCustomRoot: false,
+  allowExportSave: false,
 });
 /** Host / Origin 防御性校验允许的本机回环主机名。 */
 const LOOPBACK_HOSTNAMES = new Set(['127.0.0.1', 'localhost', '::1']);
-/** 全局搜索：默认跳过的依赖与构建目录。 */
-const SEARCH_IGNORED_DIRS = new Set([
-  '.git', '.hg', '.svn', 'node_modules', '.venv', 'venv', '__pycache__',
-  '.idea', '.next', '.nuxt', '.turbo', 'dist', 'build', 'coverage', 'target', '.gradle',
-]);
 
 /* 修改备注：2026-12-17 20:35，Mavis，
    把 bat/cmd 映射为批处理语言，修复 .bat 文件因 GBK 编码被误判为二进制文件无法查看的问题 */
@@ -868,15 +874,26 @@ async function saveExportFile(body) {
   if (!base) base = 'document';
   if (base.length > 120) base = base.slice(0, 120);
 
-  let dir = join(homedir(), 'Downloads');
+  /* 修改备注：2026-12-24，Mavis，
+     下载目录（~/Downloads）不可用（不是目录或无法创建）时直接返回错误，不再回退到用户主目录 */
+  const dir = join(homedir(), 'Downloads');
   try {
     const info = await stat(dir);
-    if (!info.isDirectory()) dir = homedir();
-  } catch {
+    if (!info.isDirectory()) return { status: 500, body: { error: 'downloads_unavailable' } };
+  } catch (error) {
+    if (!error || error.code !== 'ENOENT') {
+      if (error && (error.code === 'EACCES' || error.code === 'EPERM')) {
+        return { status: 403, body: { error: 'forbidden' } };
+      }
+      return { status: 500, body: { error: 'downloads_unavailable' } };
+    }
     try {
       await mkdir(dir, { recursive: true });
-    } catch {
-      dir = homedir();
+    } catch (mkdirError) {
+      if (mkdirError && (mkdirError.code === 'EACCES' || mkdirError.code === 'EPERM')) {
+        return { status: 403, body: { error: 'forbidden' } };
+      }
+      return { status: 500, body: { error: 'downloads_unavailable' } };
     }
   }
 
@@ -2484,6 +2501,29 @@ function normalizeUiScale(value) {
 }
 
 /**
+ * 清洗路径数组：仅保留合法相对路径、去重并截断到上限。
+ * @param {unknown} value 输入值
+ * @param {number} limit 数量上限
+ * @returns {string[]} 清洗后的路径数组
+ */
+function sanitizePathList(value, limit) {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set();
+  const cleaned = [];
+  for (const item of value) {
+    if (typeof item !== 'string' || item.length > 1024) continue;
+    const parts = normalizeRel(item);
+    if (parts === null || parts.length === 0) continue;
+    const normalized = parts.join('/');
+    if (seen.has(normalized)) continue;
+    seen.add(normalized);
+    cleaned.push(normalized);
+    if (cleaned.length >= limit) break;
+  }
+  return cleaned;
+}
+
+/**
  * 读取并解析 JSON 请求体（带大小上限）。
  * @param {object} request HTTP 请求
  * @param {number} [maxBytes] 请求体大小上限
@@ -2545,9 +2585,16 @@ export async function start(context) {
     ['/assets/app.css', { file: join(clientDir, 'app.css'), type: 'text/css; charset=utf-8' }],
     /* 修改备注：2026-12-19，Mavis，新增 Markdown 导出模块静态资源 /assets/export.js */
     ['/assets/export.js', { file: join(clientDir, 'export.js'), type: 'text/javascript; charset=utf-8' }],
+    /* 修改备注：2026-12-24，Mavis，新增 Markdown 渲染预览模块静态资源 /assets/markdown-preview.js */
+    ['/assets/markdown-preview.js', { file: join(clientDir, 'markdown-preview.js'), type: 'text/javascript; charset=utf-8' }],
     ['/assets/er-diagram.js', { file: join(clientDir, 'er-diagram.js'), type: 'text/javascript; charset=utf-8' }],
     /* 修改备注：2026-12-19，Mavis，新增代码调用层次图模块静态资源 /assets/call-graph.js */
     ['/assets/call-graph.js', { file: join(clientDir, 'call-graph.js'), type: 'text/javascript; charset=utf-8' }],
+    /* 修改备注：2026-12-24，Mavis，新增标签页与命令面板模块静态资源 */
+    ['/assets/tabs.js', { file: join(clientDir, 'tabs.js'), type: 'text/javascript; charset=utf-8' }],
+    ['/assets/command-palette.js', { file: join(clientDir, 'command-palette.js'), type: 'text/javascript; charset=utf-8' }],
+    /* 修改备注：2026-12-24，Mavis，新增调用流方框点击预览工具静态资源 /assets/call-flow-preview.js */
+    ['/assets/call-flow-preview.js', { file: join(clientDir, 'call-flow-preview.js'), type: 'text/javascript; charset=utf-8' }],
     ['/assets/app.js', { file: join(clientDir, 'app.js'), type: 'text/javascript; charset=utf-8' }],
   ]);
   const assets = new Map();
@@ -2556,8 +2603,16 @@ export async function start(context) {
   }
 
   const stateFile = join(context.dataDir, 'state.json');
-  /** @type {{ root: string | null, expanded: string[], selectedFile: string | null, showHidden: boolean, uiScale: number }} */
-  const state = { root: null, expanded: [], selectedFile: null, showHidden: false, uiScale: DEFAULT_UI_SCALE };
+  /** @type {{ root: string | null, expanded: string[], selectedFile: string | null, showHidden: boolean, uiScale: number, openTabs: string[], recentFiles: string[] }} */
+  const state = {
+    root: null,
+    expanded: [],
+    selectedFile: null,
+    showHidden: false,
+    uiScale: DEFAULT_UI_SCALE,
+    openTabs: [],
+    recentFiles: [],
+  };
   /** 调用图结果缓存：键为项目根目录 realpath，值为最近一次分析结果。 */
   const callGraphCache = new Map();
   try {
@@ -2572,6 +2627,8 @@ export async function start(context) {
       if (typeof raw.selectedFile === 'string') state.selectedFile = raw.selectedFile;
       if (typeof raw.showHidden === 'boolean') state.showHidden = raw.showHidden;
       state.uiScale = normalizeUiScale(raw.uiScale);
+      state.openTabs = sanitizePathList(raw.openTabs, MAX_OPEN_TABS);
+      state.recentFiles = sanitizePathList(raw.recentFiles, MAX_RECENT_FILES);
     }
   } catch {
     // 状态文件不存在或损坏：用默认值开始
@@ -2597,7 +2654,7 @@ export async function start(context) {
   let aiWriteChain = Promise.resolve();
 
   const preferencesFile = join(context.dataDir, 'preferences.json');
-  /** @type {{ allowFileWrites: boolean, allowScriptExecution: boolean, allowCustomRoot: boolean }} */
+  /** @type {{ allowFileWrites: boolean, allowScriptExecution: boolean, allowCustomRoot: boolean, allowExportSave: boolean }} */
   const preferences = { ...DEFAULT_PREFERENCES };
   try {
     const raw = JSON.parse(await readFile(preferencesFile, 'utf8'));
@@ -2613,7 +2670,7 @@ export async function start(context) {
 
   /**
    * 对本地操作权限开关的公开视图。
-   * @returns {{ allowFileWrites: boolean, allowScriptExecution: boolean, allowCustomRoot: boolean }} 权限开关
+   * @returns {{ allowFileWrites: boolean, allowScriptExecution: boolean, allowCustomRoot: boolean, allowExportSave: boolean }} 权限开关
    */
   function publicPreferences() {
     return { ...preferences };
@@ -2754,7 +2811,15 @@ export async function start(context) {
    */
   function publicState() {
     if (!rootReal) {
-      return { root: null, expanded: [], selectedFile: null, showHidden: state.showHidden, uiScale: state.uiScale };
+      return {
+        root: null,
+        expanded: [],
+        selectedFile: null,
+        showHidden: state.showHidden,
+        uiScale: state.uiScale,
+        openTabs: state.openTabs.slice(),
+        recentFiles: state.recentFiles.slice(),
+      };
     }
     return {
       root: rootReal,
@@ -2762,6 +2827,8 @@ export async function start(context) {
       selectedFile: state.selectedFile,
       showHidden: state.showHidden,
       uiScale: state.uiScale,
+      openTabs: state.openTabs.slice(),
+      recentFiles: state.recentFiles.slice(),
     };
   }
 
@@ -2953,6 +3020,8 @@ export async function start(context) {
       if (typeof body.uiScale === 'number' && Number.isFinite(body.uiScale)) {
         state.uiScale = normalizeUiScale(body.uiScale);
       }
+      if (body.openTabs !== undefined) state.openTabs = sanitizePathList(body.openTabs, MAX_OPEN_TABS);
+      if (body.recentFiles !== undefined) state.recentFiles = sanitizePathList(body.recentFiles, MAX_RECENT_FILES);
       state.root = rootReal;
       await persistState();
       sendJson(response, 200, publicState());
@@ -2985,6 +3054,9 @@ export async function start(context) {
       if (state.root !== result.root) {
         state.expanded = [];
         state.selectedFile = null;
+        /* 修改备注：2026-12-24，Mavis，切换项目目录后清空已打开标签与最近文件，避免残留旧项目路径 */
+        state.openTabs = [];
+        state.recentFiles = [];
         if (aiState.sessionId || aiState.messages.length > 0) {
           aiState = { sessionId: null, messages: [] };
           await persistAiState();
@@ -3022,6 +3094,19 @@ export async function start(context) {
       const dir = url.searchParams.get('dir') ?? '';
       const result = await listDir(root, dir);
       sendJson(response, result.status, result.body);
+      return;
+    }
+
+    /* 修改备注：2026-12-24，Mavis，新增只读文件清单接口，供命令面板跳转使用 */
+    if (method === 'GET' && pathname === '/api/files') {
+      const root = await ensureRoot();
+      if (!root) {
+        sendJson(response, 409, { error: 'no_root' });
+        return;
+      }
+      const includeHidden = url.searchParams.get('hidden') === '1';
+      const result = await listProjectFiles(root, { includeHidden, limit: MAX_FILE_INDEX });
+      sendJson(response, 200, result);
       return;
     }
 
@@ -3111,7 +3196,12 @@ export async function start(context) {
     }
 
     /* 修改备注：2026-12-19，Mavis，新增 Markdown 导出文件保存接口（保存到用户下载目录） */
+    /* 修改备注：2026-12-24，Mavis，导出保存接口受默认关闭的 allowExportSave 开关保护，关闭时返回 403 export_save_disabled */
     if (method === 'POST' && pathname === '/api/export-save') {
+      if (!preferences.allowExportSave) {
+        sendJson(response, 403, { error: 'export_save_disabled' });
+        return;
+      }
       let body;
       try {
         body = await readJsonBody(request, MAX_EXPORT_BODY_BYTES);

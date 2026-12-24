@@ -92,7 +92,8 @@
         if (link) {
           flush();
           const alt = link.label.replace(/\s+/g, ' ').trim() || '图片';
-          runs.push({ ...baseStyle, text: `[图片：${alt}]`, italic: true });
+          /* 修改备注：2026-12-24，Mavis，补充 image 字段供 Markdown 预览渲染，导出仅读取 text/italic */
+          runs.push({ ...baseStyle, text: `[图片：${alt}]`, italic: true, image: { src: link.href, alt } });
           i = link.end;
           continue;
         }
@@ -105,11 +106,16 @@
           flush();
           const children = parseInline(link.label, baseStyle);
           for (const child of children) {
-            if (link.href) child.link = true;
+            if (link.href) {
+              /* 修改备注：2026-12-24，Mavis，补充 href 字段供 Markdown 预览渲染，导出仍只读取 link 布尔值 */
+              child.link = true;
+              if (!child.href) child.href = link.href;
+            }
             runs.push(child);
           }
           if (/^https?:\/\//i.test(link.href) && link.label.trim() !== link.href.trim()) {
-            runs.push({ ...baseStyle, text: ` (${link.href})`, link: true });
+            /* 修改备注：2026-12-24，Mavis，外链后缀 run 标记 linkSuffix 供 Markdown 预览跳过，导出保持不变 */
+            runs.push({ ...baseStyle, text: ` (${link.href})`, link: true, href: link.href, linkSuffix: true });
           }
           i = link.end;
           continue;
@@ -122,7 +128,8 @@
         const auto = /^<((?:https?:\/\/|mailto:)[^>\s]+)>/.exec(rest);
         if (auto) {
           flush();
-          runs.push({ ...baseStyle, text: auto[1], link: true });
+          /* 修改备注：2026-12-24，Mavis，自动链接补充 href 字段供 Markdown 预览渲染 */
+          runs.push({ ...baseStyle, text: auto[1], link: true, href: auto[1] });
           i += auto[0].length;
           continue;
         }

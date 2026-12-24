@@ -1,6 +1,10 @@
 // 文档预览解析：DOCX（OOXML）只读提取段落与表格，输出转成 HTML 片段。
 import { inflateRawSync } from 'node:zlib';
 
+/* 修改备注：2026-12-24，Mavis，
+   限制单个 ZIP 条目解压后的最大字节数，防止高压缩比 ZIP 造成内存放大 */
+const MAX_ENTRY_OUTPUT_BYTES = 32 * 1024 * 1024;
+
 /**
  * 把 DOCX 字节里的 word/document.xml 解析为转义后的 HTML 片段。
  * 仅提取 w:p / w:t / w:tbl / w:tr / w:tc / w:br / w:tab，忽略版式与图片。
@@ -41,7 +45,17 @@ function extractZipEntry(buffer, wanted) {
       const dataStart = localOffset + 30 + localNameLength + localExtraLength;
       const compressed = view.subarray(dataStart, dataStart + compressedSize);
       if (method === 0) return compressed.toString('utf8');
-      if (method === 8) return inflateRawSync(compressed).toString('utf8');
+      /* 修改备注：2026-12-24，Mavis，解压时传入 maxOutputLength，超限时按无效 DOCX 处理 */
+      if (method === 8) {
+        try {
+          return inflateRawSync(compressed, { maxOutputLength: MAX_ENTRY_OUTPUT_BYTES }).toString('utf8');
+        } catch (error) {
+          if (error && error.code === 'ERR_BUFFER_TOO_LARGE') {
+            throw Object.assign(new Error('zip entry too large'), { code: 'invalid_docx' });
+          }
+          throw error;
+        }
+      }
       throw Object.assign(new Error(`unsupported zip method ${method}`), { code: 'invalid_docx' });
     }
     offset += 46 + nameLength + extraLength + commentLength;
@@ -51,12 +65,18 @@ function extractZipEntry(buffer, wanted) {
 
 /**
  * 从尾部向前找 ZIP 结束记录（EOCD）。
+ * EOCD 固定 22 字节且注释最长 65535 字节，因此只需在文件最后 64KB + 22 字节范围内从后向前扫描。
  * @param {Buffer} view ZIP 字节
  * @returns {number|null} EOCD 偏移
  */
 function findEndOfCentralDirectory(view) {
-  const max = Math.min(view.length - 22, 65535);
-  for (let i = max; i >= 0; i -= 1) {
+  /* 修改备注：2026-12-24，Mavis，
+     修复大文件 DOCX 解析：原先从 Math.min(view.length - 22, 65535) 起向前扫只覆盖文件前 64KB，
+     超过约 64KB 的合法 .docx 会找不到 EOCD 而报 invalid_docx；改为从尾部向前扫最后 64KB */
+  if (view.length < 22) return null;
+  const last = view.length - 22;
+  const first = Math.max(0, last - 65535);
+  for (let i = last; i >= first; i -= 1) {
     if (view.readUInt32LE(i) === 0x06054b50) return i;
   }
   return null;

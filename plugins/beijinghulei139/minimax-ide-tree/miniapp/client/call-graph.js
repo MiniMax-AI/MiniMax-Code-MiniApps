@@ -734,6 +734,68 @@
     return root;
   }
 
+  /**
+   * 修改备注：2026-12-24 18:20，Mavis，
+   * 提取单个文件的调用流：左侧为调用本文件的其他文件，右侧为本文件调用的其他文件，
+   * 并保留这些文件之间（含左/右两侧内部）的直接调用边，供「调用流」面板画曲线箭头。
+   * @param {object} model 原始调用图模型
+   * @param {string} currentFile 当前文件相对路径
+   * @returns {{ current: object, callers: object[], callees: object[], edges: object[], analyzed: boolean }}
+   */
+  function buildFileFlow(model, currentFile) {
+    const nodes = (model && model.nodes) || [];
+    const edges = (model && model.edges) || [];
+    const fileByNode = new Map();
+    const functionCounts = new Map();
+    for (const node of nodes) {
+      if (node.external || !node.file) continue;
+      fileByNode.set(node.id, node.file);
+      functionCounts.set(node.file, (functionCounts.get(node.file) || 0) + 1);
+    }
+    const fileEdges = new Map();
+    for (const edge of edges) {
+      const fromFile = fileByNode.get(edge.from);
+      const toFile = fileByNode.get(edge.to);
+      if (!fromFile || !toFile || fromFile === toFile) continue;
+      const key = `${fromFile}\u0000${toFile}`;
+      fileEdges.set(key, (fileEdges.get(key) || 0) + 1);
+    }
+    const callers = [];
+    const callees = [];
+    for (const [key, count] of fileEdges) {
+      const [fromFile, toFile] = key.split('\u0000');
+      if (toFile === currentFile) callers.push({ file: fromFile, count });
+      if (fromFile === currentFile) callees.push({ file: toFile, count });
+    }
+    const byCountThenFile = (a, b) => b.count - a.count || a.file.localeCompare(b.file);
+    const toEntry = (item) => ({
+      file: item.file,
+      label: basenameOf(item.file),
+      count: item.count,
+      methodCount: functionCounts.get(item.file) || 0,
+    });
+    const callerList = callers.sort(byCountThenFile).map(toEntry);
+    const calleeList = callees.sort(byCountThenFile).map(toEntry);
+    const visible = new Set([currentFile, ...callerList.map((item) => item.file), ...calleeList.map((item) => item.file)]);
+    const flowEdges = [];
+    for (const [key, count] of fileEdges) {
+      const [fromFile, toFile] = key.split('\u0000');
+      if (visible.has(fromFile) && visible.has(toFile)) flowEdges.push({ from: fromFile, to: toFile, count });
+    }
+    return {
+      current: {
+        file: currentFile,
+        label: basenameOf(currentFile),
+        count: functionCounts.get(currentFile) || 0,
+        methodCount: functionCounts.get(currentFile) || 0,
+      },
+      callers: callerList,
+      callees: calleeList,
+      edges: flowEdges,
+      analyzed: functionCounts.has(currentFile),
+    };
+  }
+
   return {
     layoutCallGraph,
     buildCallGraphView,
@@ -741,6 +803,7 @@
     buildNeighborhood,
     pickDefaultFocus,
     prepareModel,
+    buildFileFlow,
     CALL_GRAPH_COLORS,
   };
 });
