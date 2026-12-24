@@ -420,10 +420,7 @@ async function loadWeather(cityName, pick, refresh) {
   const index = Math.min(Math.max(pick, 0), candidates.length - 1);
   const selected = candidates[index];
   const data = await fetchWeatherAt(selected);
-  contentCache.set(`weather:${key}`, {
-    at: Date.now(),
-    value: { query: key, candidates, data },
-  });
+  setContentCache(`weather:${key}`, { query: key, candidates, data });
   lastGoodWeather = { candidates, data };
   return { ...data, candidates, index };
 }
@@ -657,7 +654,7 @@ async function loadNews(key, refresh, cursor) {
   }
 
   result.updatedAt = new Date().toISOString();
-  contentCache.set(cacheKey, { at: Date.now(), value: result });
+  setContentCache(cacheKey, result);
   return result;
 }
 
@@ -958,7 +955,7 @@ async function loadFxRate(refresh) {
     const quote = await fetchEastmoneyQuote('133.USDCNH');
     if (quote.price > 3 && quote.price < 10) {
       const value = { rate: quote.price, label: '美元兑离岸人民币', provider: '东方财富' };
-      contentCache.set('fx', { at: Date.now(), value });
+      setContentCache('fx', value);
       return value;
     }
     throw new Error('fx_range');
@@ -972,7 +969,7 @@ async function loadFxRate(refresh) {
     const rate = Number(fields[1]);
     if (!Number.isFinite(rate) || rate <= 3 || rate >= 10) throw new Error('fx_unavailable');
     const value = { rate, label: '美元兑人民币', provider: '新浪财经' };
-    contentCache.set('fx', { at: Date.now(), value });
+    setContentCache('fx', value);
     return value;
   }
 }
@@ -1141,6 +1138,26 @@ function createWatchlistStore(dataDir, context) {
 
 /** @type {Map<string, {at:number, value:any}>} */
 const contentCache = new Map();
+/** 缓存条目上限：短视频翻页每页一个键，不封顶会一直长。 */
+const CONTENT_CACHE_MAX = 64;
+
+/**
+ * 写缓存，顺手把过期的清掉并封顶。
+ * @param {string} key
+ * @param {any} value
+ */
+function setContentCache(key, value) {
+  const now = Date.now();
+  for (const [entryKey, entry] of contentCache) {
+    if (now - entry.at > CONTENT_TTL) contentCache.delete(entryKey);
+  }
+  contentCache.set(key, { at: now, value });
+  while (contentCache.size > CONTENT_CACHE_MAX) {
+    const oldest = contentCache.keys().next().value;
+    if (oldest === undefined) break;
+    contentCache.delete(oldest);
+  }
+}
 /** @type {Map<string, {at:number, value:any}>} */
 const quoteCache = new Map();
 /** @type {{candidates:any[], data:any}|null} */

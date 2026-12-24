@@ -3412,7 +3412,9 @@
         /* 视频卡片：画面在上，信息条在下（不用渐变遮罩）。 */
         function videoCardHtml(item) {
           return (
-            '<article class="video-card">' +
+            '<article class="video-card" data-id="' +
+            esc(item.id || '') +
+            '">' +
             '<div class="video-frame">' +
             '<video src="' +
             esc(item.playUrl || '') +
@@ -3443,7 +3445,8 @@
         }
 
         /* 只播正对着的那一条：进到视野中间就播，离开就停。 */
-        function observeVideos() {
+        /* 只观察新加进来的那几张：已经画好的卡片不用重新挂一遍。 */
+        function observeVideos(items) {
           if (!('IntersectionObserver' in window)) return;
           if (!videoObserver) {
             videoObserver = new IntersectionObserver(
@@ -3463,7 +3466,9 @@
               { threshold: [0, 0.55, 1] },
             );
           }
-          Array.prototype.forEach.call(el.videoFeed.querySelectorAll('.video-card'), function (card) {
+          var cards = Array.prototype.slice.call(el.videoFeed.querySelectorAll('.video-card'));
+          if (items && items.length) cards = cards.slice(-items.length);
+          cards.forEach(function (card) {
             videoObserver.observe(card);
           });
         }
@@ -3478,6 +3483,9 @@
           });
         }
 
+        /* 已经画出来的卡片一律不动：整块重写会把正在播的那条 <video> 节点销毁掉，
+           播放就断了。往下翻页只把新的一条条接在后面；只有列表整个换掉了
+           （手动刷新）才重画。 */
         function renderVideoFeed() {
           var feed = el.videoFeed;
           var items = state.videos || [];
@@ -3488,11 +3496,40 @@
               '</p>';
             return;
           }
+          var rendered = videoRenderedIds();
+          var currentIds = {};
+          items.forEach(function (item) {
+            if (item && item.id) currentIds[item.id] = true;
+          });
+          var kept = Object.keys(rendered).every(function (id) {
+            return Boolean(currentIds[id]);
+          });
+          if (kept) {
+            var added = items.filter(function (item) {
+              return item && item.id && !rendered[item.id];
+            });
+            if (!added.length) return;
+            var empty = feed.querySelector('.list-empty');
+            if (empty) empty.remove();
+            feed.insertAdjacentHTML('beforeend', added.map(videoCardHtml).join(''));
+            observeVideos(added);
+            return;
+          }
           if (videoObserver) videoObserver.disconnect();
           var keepScroll = feed.scrollTop;
           feed.innerHTML = items.map(videoCardHtml).join('');
           observeVideos();
           feed.scrollTop = keepScroll;
+        }
+
+        /* 画出来过的卡片 id，用来分出哪些是新的。 */
+        function videoRenderedIds() {
+          var ids = {};
+          Array.prototype.forEach.call(el.videoFeed.querySelectorAll('.video-card'), function (card) {
+            var id = card.getAttribute('data-id');
+            if (id) ids[id] = true;
+          });
+          return ids;
         }
 
         /* 往下滑到底了就再要一页。 */
@@ -3501,6 +3538,8 @@
           state.videoLoading = true;
           getJsonResilient('/api/board?source=douyin&cursor=' + encodeURIComponent(state.videoCursor))
             .then(function (payload) {
+              /* 中途换栏了：这一页作废，别再改状态、别再重画。 */
+              if (state.tab !== 'douyin') return;
               var next = payload.data || {};
               var incoming = Array.isArray(next.items) ? next.items : [];
               var seen = {};
@@ -3512,7 +3551,9 @@
               });
               state.videos = (state.videos || []).concat(fresh);
               if (next.nextCursor) state.videoCursor = next.nextCursor;
-              if (!incoming.length) state.videoHasMore = false;
+              /* 上游只给了已经看过的条目时，说明没有更新的了；
+                 不在这里收手就会一直翻同一页。 */
+              if (!fresh.length) state.videoHasMore = false;
               state.newsStale = Boolean(payload.stale);
               renderVideoFeed();
             })
@@ -3593,6 +3634,9 @@
                 cacheState.news = true;
               }
               state.newsStale = true;
+              /* 短视频这一栏取失败时要把「还在取」放下来：
+                 否则栏目一直停在「正在取视频…」，往下翻也翻不动。 */
+              if (state.tab === 'douyin') state.videoLoading = false;
               renderNews();
             });
         }
@@ -4653,6 +4697,12 @@
           if (contentTimer) clearTimeout(contentTimer);
           if (!state.autoRefresh) return;
           contentTimer = setTimeout(function () {
+            /* 短视频这一栏正在看的时候不自动刷新：自动换掉列表会把正在播的那条打断，
+               手动点刷新才算。 */
+            if (state.tab === 'douyin') {
+              scheduleContent();
+              return;
+            }
             loadNews({ refresh: true }).then(function () {
               updateBrandStatus();
               scheduleContent();

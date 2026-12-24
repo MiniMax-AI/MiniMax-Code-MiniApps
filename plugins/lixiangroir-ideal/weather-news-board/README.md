@@ -301,6 +301,22 @@ against a fixed allow list on the server; anything else is rejected.
   video column as still loading, so it drew the wording for a failed source. It now reads
   「正在取视频…」 while the first page is on its way, and the six cards that came back were the six
   the feed had actually served. The Console showed 0 errors and 0 warnings.
+- **A video feed that survives a refresh (1.0.25):** three problems in the short-video column were
+  fixed. A feed request that fails now clears the 「正在取视频…」 state instead of leaving the column
+  stuck on it — the request to the upstream was forced to fail on purpose and the column then read
+  「暂时没有取到视频，请稍后重试。」 instead of spinning forever, and the next page could be asked for
+  again. Loading the next page now appends the new cards to the ones already on screen instead of
+  redrawing the whole list: the first page carried 5 cards, scrolling to the bottom brought in 5 more,
+  and the first card was still the same element afterwards, so the video that was playing was never
+  thrown away. The background refresh no longer touches this column: with the refresh interval at one
+  minute the list was still the same 10 cards with the same first element 85 seconds later, and the
+  news timestamp still read the time of the first load. A page that comes back after the user has
+  switched to another column is dropped instead of being written into the column they left, and a
+  page that only repeats items already seen ends the pagination instead of asking for the same page
+  again. On the server the content cache is capped at 64 entries and drops expired ones, so the
+  page-by-page keys of the video feed cannot pile up. The package tests stayed at 135 cases and
+  passed, the repository validator reported `weather-news-board: OK`, and the Console showed 0 errors
+  and 0 warnings.
 - Not verified: the Baidu hot-board fallback and the Sina/Tencent quote fallbacks were exercised
   only against their endpoints directly, because the primary sources kept succeeding and the
   fallback branches never ran in the live app.
@@ -346,8 +362,9 @@ against a fixed allow list on the server; anything else is rejected.
   `sspai.com`, `www.yicai.com`, `www.toutiao.com`, `top.baidu.com`, `news-at.zhihu.com`,
   `push2.eastmoney.com`, `hq.sinajs.cn`, `qt.gtimg.cn`, `searchapi.eastmoney.com`,
   `aweme.snssdk.com`, `www.douyin.com`. The video and cover files themselves are fetched by the
-  page from `*.douyinvod.com` and `*.douyinpic.com` — those requests come from the browser, not
-  from the Node service.
+  page from the eight CDN suffixes the package allows — `*.douyinvod.com`, `*.douyincdn.com`,
+  `*.douyinpic.com`, `*.amemv.com`, `*.bytecdn.com`, `*.byteimg.com`, `*.ixigua.com` and
+  `*.zjcdn.com` — those requests come from the browser, not from the Node service.
 - **Spawned processes** — none. All upstream calls are made with the Node runtime's own `fetch`.
   The Node process prefers IPv4 when it resolves a host, because the quote host is sometimes
   reachable only over IPv4 on desktop networks.

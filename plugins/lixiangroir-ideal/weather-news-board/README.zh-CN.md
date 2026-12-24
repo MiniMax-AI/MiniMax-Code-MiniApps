@@ -208,6 +208,15 @@ node --test "plugins/lixiangroir-ideal/weather-news-board/tests/*.test.mjs"
   「暂时没有取到视频，请稍后重试。」，随后才把取到的那一页换上去——栏目是恢复出来的，但页面没把
   视频栏标成「还在取」，于是把「还没取到」当成了「取失败了」。现在首屏显示「正在取视频…」，
   数据到了再换成卡片；这次换上去的 6 条就是短视频流实际给出的那 6 条。控制台 0 error / 0 warn。
+- 短视频流经得起刷新了（1.0.25）：这一栏的三个问题都改掉了。取数失败时现在会把「正在取视频…」放下来，
+  不会一直转在那儿——这里特意把上游请求打成失败，栏目随后显示「暂时没有取到视频，请稍后重试。」，
+  也还能重新要下一页。往下翻页时新卡片接在原来那些后面，不再整块重画：第一页是 5 张，滑到底又接上
+  5 张，第一张仍是同一个元素，正在播的那条视频没有被销毁。后台自动刷新也不再动这一栏——把刷新间隔
+  设成一分钟，85 秒后列表还是那 10 张、第一张还是同一个元素，新闻的「更新于」仍停在首次取到的时间。
+  中途切到别的栏目后回来的那一页会被丢掉，不再写进用户已经离开的栏目；上游只回了看过的条目时翻页
+  就此收手，不会一直要同一页。服务端的缓存条目封顶 64 条并清掉过期的，短视频一页一个键，不会越堆
+  越多。包内自测仍是 135 个用例并全部通过，仓库校验器报 `weather-news-board: OK`，控制台 0 error /
+  0 warn。
 - 未验证：百度热榜兜底与新浪 / 腾讯行情备源只针对其接口单独做过直连验证，因为主源一直可用，
   运行时并未真正走到兜底分支。
 - 未验证：短视频流取自抖音 app 端一个没有公开文档的接口，本机这次能返回整页视频，但抖音随时可能改
@@ -242,8 +251,9 @@ node --test "plugins/lixiangroir-ideal/weather-news-board/tests/*.test.mjs"
   `geocoding-api.open-meteo.com`、`www.chinanews.com.cn`、`www.ithome.com`、`sspai.com`、
   `www.yicai.com`、`www.toutiao.com`、`top.baidu.com`、`news-at.zhihu.com`、
   `push2.eastmoney.com`、`hq.sinajs.cn`、`qt.gtimg.cn`、`searchapi.eastmoney.com`、
-  `aweme.snssdk.com`、`www.douyin.com`。视频与封面文件由页面自己从 `*.douyinvod.com` 与
-  `*.douyinpic.com` 取，这部分请求出自浏览器，不在 Node 服务这一侧。
+  `aweme.snssdk.com`、`www.douyin.com`。视频与封面文件由页面自己从包内放行的八个 CDN 后缀取：
+  `*.douyinvod.com`、`*.douyincdn.com`、`*.douyinpic.com`、`*.amemv.com`、`*.bytecdn.com`、
+  `*.byteimg.com`、`*.ixigua.com`、`*.zjcdn.com`；这部分请求出自浏览器，不在 Node 服务这一侧。
 - **启动的子进程** —— 无。上游请求全部由 Node 运行时的 `fetch` 发出。Node 进程解析主机时优先用
   IPv4，因为在桌面网络上行情主机有时只有 IPv4 可达。
 - **Agent 回合** —— 无。本应用从不发起 Agent 运行。
