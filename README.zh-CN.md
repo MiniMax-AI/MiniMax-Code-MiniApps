@@ -144,6 +144,7 @@ MiniMax Code Agent 通过宿主 MCP 客户端与 MiniApp 协作。业务请求�
 | [AIHOT 全球模型版](plugins/unclekfckfc/aihot-models/README.zh-CN.md) | AIHOT「模型」分类看板：全球与国产大模型的发布、升级、能力变化，支持搜索、筛选和按需刷新。 | [unclekfckfc](https://github.com/unclekfckfc) |
 | [夜蹬之王](plugins/unclemoc/credit-cycler/README.zh-CN.md) | 盯着 5 小时窗口与周额度：额度恢复就续跑挂起任务；水位跌破阈值时给出刷卡建议，自动核销只能由你在面板上授权开启，Agent 的工具开不了；授权默认 8 小时、最长 24 小时，到点自动失效。需要 MiniMax Code 3.1.20 或更高版本。 | [UncleMoc (BGISMALL)](https://github.com/UncleMoc) |
 | [Rust 适用性判定器](plugins/weixingyu-wxy/rust-fit-judge/README.zh-CN.md) | 判断一个项目该不该用 Rust 写，给出理由、风险、下一步与替代方案。 | [weixingyu-wxy](https://github.com/weixingyu-wxy) |
+| [AI Infra 系统架构导读](plugins/yaolewu/miniapp-603b8457-05aa-47f7-8ffa-b4d5dd7c0f5b/README.zh-CN.md) | 结合 Mooncake、NIXL、NCCL 官方文档的 AI Infra 系统架构互动导读：7 个章节、4 张架构图、带笔记的 8 道闭卷自测，以及本地保存的学习进度。需要 MiniMax Code 3.1.20 或更高版本。 | [YaoleWu](https://github.com/YaoleWu) |
 | [iPhone 界面](plugins/zxcvbnm2002/miniapp-c7069059-7166-44a3-a655-6bc7619f133c/README.zh-CN.md) | 在 macOS 上查看已连接的 iPhone 或模拟器画面，USB 真机优先实时视频并自动回退截图；通过 iPhone Use 插件控制真机点击与滑动。需要 macOS（安装 Xcode 命令行工具）、MiniMax Code 3.1.20 或更高版本，触控控制需要 Phone Use | [zxcvbnm2002](https://github.com/zxcvbnm2002) |
 <!-- miniapps-catalog:end -->
 
