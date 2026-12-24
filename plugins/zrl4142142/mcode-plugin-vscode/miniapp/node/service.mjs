@@ -282,10 +282,16 @@ export function createVscodeService(options) {
 
   /**
    * Ship the bundled JetBrains Mono into the served workbench and, unless the
-   * user already chose a font, point the editor and terminal at it.
+   * user already chose a font, point the editor and terminal at it. Only the
+   * plugin-managed server is modified; an external server directory is left
+   * untouched.
    */
   const applyFont = (cfg) => {
     if (!cfg.font) return;
+    if (cfg.userServerDir) {
+      log("font: skipped for external server directory");
+      return;
+    }
     const cssDir = path.join(cfg.serverDir, "out", "vs", "code", "browser", "workbench");
     const cssFile = path.join(cssDir, "workbench.css");
     if (!existsSync(cssFile)) {

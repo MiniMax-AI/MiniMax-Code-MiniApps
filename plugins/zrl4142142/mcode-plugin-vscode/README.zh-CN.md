@@ -13,7 +13,7 @@
 - **不额外暴露端口。** Node 入口把 `/vscode/`（HTTP 与 WebSocket 升级）反向代理到动态选择的本地回环端口，并注入连接令牌 Cookie；工作台 HTML、CSP 和重定向地址会重写为页面上报的浏览器来源地址与路径前缀，因此既支持每应用独立来源，也支持共享路径前缀的宿主代理。
 - **自动清理。** POSIX 下服务器运行在独立进程组中（Windows 下用 `taskkill /T` 结束进程树），Mini App 停止时一并关闭；上一次运行留下的健康服务器可通过保存的端口和令牌被接管复用。
 - **适配宿主外观。** 宿主提供 `host.ui` 时，亮/暗主题和英文/简体中文文案跟随宿主；旧宿主则回退到系统主题与浏览器语言。语言包版本不匹配时显示可关闭的提示横幅。
-- **内置字体。** 把 JetBrains Mono（latin 与 latin-ext，400/700 字重）注入下载后的工作台样式表；只有在你没有自定义字体时，才写入编辑器与终端默认字体设置。
+- **内置字体。** 把 JetBrains Mono（latin 与 latin-ext，400/700 字重）注入插件管理的服务器工作台样式表（外部 `serverDir` 不会被修改）；只有在你没有自定义字体时，才写入编辑器与终端默认字体设置。
 
 ## 安装与打开
 
@@ -42,12 +42,12 @@
 | `telemetryLevel` | `off` | 以 `--telemetry-level` 传给服务器：`off`、`crash`、`error` 或 `all`。 |
 | `autoDownload` | `true` | 未安装服务器时自动下载。关闭后页面会显示“下载”按钮。 |
 | `autoRestart` | `true` | 服务器意外退出后自动重启（最多 5 次）。 |
-| `font` | `true` | 把内置 JetBrains Mono 注入工作台，并作为编辑器/终端默认字体。 |
-| `serverDir` | 空 | 使用这个已安装的服务器目录，而不是插件管理的目录。 |
+| `font` | `true` | 把内置 JetBrains Mono 注入插件管理的服务器工作台，并作为编辑器/终端默认字体。`serverDir` 指向外部安装时跳过。 |
+| `serverDir` | 空 | 使用这个已安装的服务器目录，而不是插件管理的目录。插件只读取并启动该目录，不会修改其中的文件。 |
 
 ## 数据与权限
 
-- **读写文件。** 插件自身状态全部位于 `context.dataDir`：`settings.json`、`state.json`、`connection-token`、`vscode.log`、`server.pid`，`download/` 下的压缩包，`server/` 或 `server-<版本>/` 下解压的服务器，以及 `vscode-data/` 服务器数据目录。字体功能会修改解压后的工作台样式表并复制四个字体文件到该目录；若服务器用户设置中没有对应键，也可能写入默认的 `editor.fontFamily`、`editor.fontLigatures` 和 `terminal.integrated.fontFamily`。编辑器按 VS Code 的正常行为读写你打开的文件夹。插件自身不会写这些位置以外的文件。
+- **读写文件。** 插件自身状态全部位于 `context.dataDir`：`settings.json`、`state.json`、`connection-token`、`vscode.log`、`server.pid`，`download/` 下的压缩包，`server/` 或 `server-<版本>/` 下解压的服务器，以及 `vscode-data/` 服务器数据目录。对插件管理的服务器，字体功能会修改解压后的工作台样式表并复制四个字体文件到该目录，若 `vscode-data/` 下的服务器用户设置中没有对应键，也可能写入默认的 `editor.fontFamily`、`editor.fontLigatures` 和 `terminal.integrated.fontFamily`。外部 `serverDir` 只读取并启动，插件不会修改该目录，也不会向其中注入字体文件。编辑器按 VS Code 的正常行为读写你打开的文件夹。插件自身不会写这些位置以外的文件。
 - **网络主机。** `update.code.visualstudio.com`（下载服务器）、`api.github.com`（解析固定版本的提交哈希），以及你修改后的 `downloadBase`。VS Code Server 自身可能访问扩展市场或你安装扩展对应服务；插件不发其他请求，也不上报自己的遥测。
 - **启动的进程。** `<serverDir>/node out/server-main.js --host 127.0.0.1 --port <动态空闲端口> --connection-token-file <dataDir>/connection-token --server-data-dir <dataDir>/vscode-data --telemetry-level <级别> --server-base-path /vscode --accept-server-license-terms`。POSIX 下以独立进程组启动，先 SIGTERM，宽限期后 SIGKILL；Windows 下用 `taskkill /pid <pid> /T /F` 结束进程树。
 - **Agent 对话。** 不发起任何 Agent 轮次。
@@ -60,8 +60,8 @@
 
 - 最低客户端：**MiniMax Code 3.1.6**（声明 `agentAccess: ["session.read"]`；当前 3.1.20 及更高版本仍接受该旧写法且不产生读取诊断；页面会先探测 `window.miniapp`，并以 `window.mcode` 作为回退）。
 - 已在 Linux arm64、Node v24.22.3 上使用 MiniMax Code WebUI 0.1.9（社区 Web 宿主及其内置本地运行时）验证：未做任何修改的插件包可以列出并打开；从 `update.code.visualstudio.com` 真实下载、解压并启动微软 VS Code Server 1.151.1；页面、`/api/*` 路由、共享路径模式下的工作台 HTML 重写、CSS/JS 静态资源，以及经 WebUI 代理和 Mini App `/vscode/` 反向代理的 WebSocket 升级（101 Switching Protocols）均正常。
-- `npm test` 的 24 项测试全部通过，覆盖平台映射、固定版本提交解析、设置校验、断点续传下载、HTTP 与 WebSocket 反向代理（含共享路径前缀重写）、使用桩服务器替换初始化及服务生命周期、Node 入口启动与释放。
-- 当前环境尚未验证：macOS/Windows 上真实的 MiniMax Code 桌面端，以及浏览器中可视化操作工作台（这台 Linux arm64 主机没有可用的 Chrome/Chromium）。提交社区仓库前请先在自己的电脑上用 MiniMax Code 安装并测试。
+- `npm test` 的 26 项测试全部通过，覆盖平台映射、固定版本提交解析、设置校验、断点续传下载、HTTP 与 WebSocket 反向代理（含共享路径前缀重写）、使用桩服务器替换初始化及服务生命周期、字体注入（插件管理的服务器与外部 `serverDir`）、Node 入口启动与释放。
+- 当前环境尚未验证：macOS/Windows 上真实的 MiniMax Code 桌面端，以及浏览器中可视化操作工作台（这台 Linux arm64 主机没有可用的 Chrome/Chromium）。
 
 ## 限制
 

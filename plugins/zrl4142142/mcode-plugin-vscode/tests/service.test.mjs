@@ -8,6 +8,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -355,4 +356,93 @@ test("autoDownload off reports missing and download starts on request", async (t
   const badContext = service.setContext(null);
   assert.equal(badContext.ok, false);
   assert.equal(badContext.error, "invalid_context");
+});
+
+function stubDeps(overrides = {}) {
+  let nextPid = 52000;
+  return {
+    platform: PLATFORM,
+    download: async () => assert.fail("unexpected download"),
+    extract: async () => assert.fail("unexpected extract"),
+    launchServer: (spec) => {
+      const child = new EventEmitter();
+      child.pid = nextPid++;
+      child.stdout = new PassThrough();
+      child.stderr = new PassThrough();
+      setImmediate(() => child.stdout.write("Extension host agent listening on " + spec.port + "\n"));
+      return child;
+    },
+    probeAdoptable: async () => false,
+    pickFreePort: async () => 46777,
+    killTree: () => {},
+    waitGone: async () => true,
+    runningServerPid: () => undefined,
+    rememberPid: () => {},
+    forgetPid: () => {},
+    resolveCommit: async () => assert.fail("unexpected commit lookup"),
+    ...overrides,
+  };
+}
+
+test("font injection leaves an external server directory untouched", async (t) => {
+  const dataDir = mkdtempSync(path.join(tmpdir(), "mcode-vscode-font-ext-"));
+  const externalDir = mkdtempSync(path.join(tmpdir(), "mcode-vscode-external-"));
+  fakeServerFiles(externalDir);
+  const cssDir = path.join(externalDir, "out", "vs", "code", "browser", "workbench");
+  mkdirSync(cssDir, { recursive: true });
+  const cssFile = path.join(cssDir, "workbench.css");
+  writeFileSync(cssFile, "/* external workbench */\n");
+  writeFileSync(
+    path.join(dataDir, "settings.json"),
+    JSON.stringify({ acceptLicenseTerms: true, serverDir: externalDir }),
+  );
+  const service = createVscodeService({
+    dataDir,
+    pluginRoot: ROOT,
+    fontsDir: FONTS_DIR,
+    logger: SILENT,
+    deps: stubDeps(),
+  });
+  t.after(() => {
+    service.dispose();
+    rmSync(dataDir, { recursive: true, force: true });
+    rmSync(externalDir, { recursive: true, force: true });
+  });
+  await service.ensureStarted();
+  await waitFor(() => service.getStatus().status === "ready");
+  assert.equal(readFileSync(cssFile, "utf8"), "/* external workbench */\n");
+  assert.deepEqual(readdirSync(cssDir), ["workbench.css"]);
+  assert.equal(existsSync(path.join(dataDir, "vscode-data", "data", "User", "settings.json")), false);
+});
+
+test("font injection updates the managed server workbench", async (t) => {
+  const dataDir = mkdtempSync(path.join(tmpdir(), "mcode-vscode-font-managed-"));
+  const serverDir = path.join(dataDir, "server");
+  fakeServerFiles(serverDir);
+  const cssDir = path.join(serverDir, "out", "vs", "code", "browser", "workbench");
+  mkdirSync(cssDir, { recursive: true });
+  const cssFile = path.join(cssDir, "workbench.css");
+  writeFileSync(cssFile, "/* managed workbench */\n");
+  writeFileSync(path.join(dataDir, "settings.json"), JSON.stringify({ acceptLicenseTerms: true }));
+  const service = createVscodeService({
+    dataDir,
+    pluginRoot: ROOT,
+    fontsDir: FONTS_DIR,
+    logger: SILENT,
+    deps: stubDeps(),
+  });
+  t.after(() => {
+    service.dispose();
+    rmSync(dataDir, { recursive: true, force: true });
+  });
+  await service.ensureStarted();
+  await waitFor(() => service.getStatus().status === "ready");
+  const css = readFileSync(cssFile, "utf8");
+  assert.ok(css.includes("/* mcode-plugin-vscode: font jetbrains-mono */"));
+  assert.ok(existsSync(path.join(cssDir, "mcode-plugin-vscode-jetbrains-mono-latin-400.woff2")));
+  const userSettings = JSON.parse(
+    readFileSync(path.join(dataDir, "vscode-data", "data", "User", "settings.json"), "utf8"),
+  );
+  assert.equal(userSettings["editor.fontFamily"], "'JetBrains Mono', 'Droid Sans Mono', monospace");
+  assert.equal(userSettings["terminal.integrated.fontFamily"], "'JetBrains Mono', monospace");
 });
