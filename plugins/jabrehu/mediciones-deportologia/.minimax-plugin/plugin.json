@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "mediciones-deportologia",
+  "displayName": "Mediciones de Deportología y Nutrición",
+  "version": "1.0.0",
+  "description": "Mini App personal para cargar mediciones de deportología y nutrición (antropometría ISAK, tests de rendimiento, evaluación nutricional y seguimiento), calcular composición corporal, VO2máx, TDEE y macros, y analizar todo con el agente Deportólogo Nutricionista.",
+  "author": "jabrehu",
+  "icon": "icon.png",
+  "category": "Science & Healthcare",
+  "exampleQueries": [
+    "Abrir mis mediciones de deportología y nutrición",
+    "Cargar una nueva medición antropométrica",
+    "Analizar mis últimas mediciones con el agente Deportólogo Nutricionista"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}

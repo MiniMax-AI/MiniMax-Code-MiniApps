@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Mediciones de Deportología y Nutrición</title>
+    <link rel="stylesheet" href="/app.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div>
+        <h1>Mediciones de Deportología y Nutrición</h1>
+        <p class="subtitle" id="headerSub">Perfil personal · datos guardados localmente en esta Mini App</p>
+      </div>
+      <div class="topbar-actions">
+        <span class="badge ok" id="agentBadge" title="Agente que interpreta las mediciones">Agente</span>
+        <button class="btn primary" id="btnAnalyzeTop" type="button">Analizar con el agente</button>
+      </div>
+    </header>
+
+    <nav class="tabs" role="tablist" aria-label="Secciones de la Mini App">
+      <button role="tab" class="tab-btn" data-tab="inicio" aria-selected="true" aria-controls="panel-inicio" id="tabbtn-inicio">Inicio</button>
+      <button role="tab" class="tab-btn" data-tab="antropo" aria-selected="false" aria-controls="panel-antropo" id="tabbtn-antropo">Antropometría</button>
+      <button role="tab" class="tab-btn" data-tab="rendimiento" aria-selected="false" aria-controls="panel-rendimiento" id="tabbtn-rendimiento">Rendimiento</button>
+      <button role="tab" class="tab-btn" data-tab="nutricion" aria-selected="false" aria-controls="panel-nutricion" id="tabbtn-nutricion">Nutrición</button>
+      <button role="tab" class="tab-btn" data-tab="tamizaje" aria-selected="false" aria-controls="panel-tamizaje" id="tabbtn-tamizaje">Tamizaje</button>
+      <button role="tab" class="tab-btn" data-tab="evolucion" aria-selected="false" aria-controls="panel-evolucion" id="tabbtn-evolucion">Evolución</button>
+      <button role="tab" class="tab-btn" data-tab="agente" aria-selected="false" aria-controls="panel-agente" id="tabbtn-agente">Agente</button>
+    </nav>
+
+    <div id="globalStatus" aria-live="polite"></div>
+
+    <main id="main">
+      <!-- ══════════════ INICIO ══════════════ -->
+      <section class="tab-panel" id="panel-inicio" data-panel="inicio" role="tabpanel" aria-labelledby="tabbtn-inicio">
+        <div class="card">
+          <div class="section-head">
+            <div>
+              <h2>Resumen</h2>
+              <p class="hint">Valores calculados a partir de tus últimas mediciones guardadas.</p>
+            </div>
+            <div class="row">
+              <button class="btn" type="button" data-goto="antropo">Cargar antropometría</button>
+              <button class="btn" type="button" data-goto="rendimiento">Cargar rendimiento</button>
+              <button class="btn" type="button" data-goto="nutricion">Cargar nutrición</button>
+            </div>
+          </div>
+          <div class="grid" id="homeKpis">
+            <div class="kpi"><div class="kpi-label">Peso</div><div class="kpi-value" id="kpiWeight">—</div><div class="kpi-sub" id="kpiWeightSub">sin datos</div></div>
+            <div class="kpi"><div class="kpi-label">% de grasa (estimado)</div><div class="kpi-value" id="kpiBodyFat">—</div><div class="kpi-sub" id="kpiBodyFatSub">sin datos</div></div>
+            <div class="kpi"><div class="kpi-label">Cintura</div><div class="kpi-value" id="kpiWaist">—</div><div class="kpi-sub" id="kpiWaistSub">sin datos</div></div>
+            <div class="kpi"><div class="kpi-label">VO2máx</div><div class="kpi-value" id="kpiVo2">—</div><div class="kpi-sub" id="kpiVo2Sub">sin datos</div></div>
+            <div class="kpi"><div class="kpi-label">TDEE estimado</div><div class="kpi-value" id="kpiTdee">—</div><div class="kpi-sub" id="kpiTdeeSub">sin datos</div></div>
+            <div class="kpi"><div class="kpi-label">Kcal objetivo</div><div class="kpi-value" id="kpiKcal">—</div><div class="kpi-sub" id="kpiKcalSub">sin datos</div></div>
+          </div>
+        </div>
+
+        <div class="card" id="homeFlagsCard" hidden>
+          <h2>Banderas de seguridad</h2>
+          <div id="homeFlags" role="alert"></div>
+        </div>
+
+        <div class="card">
+          <div class="section-head">
+            <div><h2>Perfil</h2><p class="hint">Datos estables del usuario: los cálculos (edad, IMC, TDEE, ecuaciones por sexo) salen de acá.</p></div>
+          </div>
+          <form id="formProfile" novalidate>
+            <div class="form-grid wide">
+              <label class="field" for="pName">Nombre<input type="text" id="pName" maxlength="80" /></label>
+              <label class="field" for="pBirth">Fecha de nacimiento<input type="date" id="pBirth" /></label>
+              <label class="field" for="pSex">Sexo biológico
+                <select id="pSex"><option value="">Sin definir</option><option value="M">Masculino</option><option value="F">Femenino</option></select>
+              </label>
+              <label class="field" for="pHeight">Altura <span class="unit">(cm)</span><input type="number" id="pHeight" min="100" max="250" step="0.1" inputmode="decimal" /></label>
+              <label class="field" for="pActivity">Factor de actividad
+                <select id="pActivity">
+                  <option value="1.2">Sedentario (1,2)</option>
+                  <option value="1.375">Ligero: 1–3 días (1,375)</option>
+                  <option value="1.55">Moderado: 3–5 días (1,55)</option>
+                  <option value="1.725">Alto: 6–7 días o trabajo físico (1,725)</option>
+                  <option value="1.9">Muy alto (1,9)</option>
+                </select>
+              </label>
+              <label class="field" for="pGoal">Objetivo actual
+                <select id="pGoal">
+                  <option value="recomp">Recomposición</option>
+                  <option value="deficit">Déficit (perder grasa)</option>
+                  <option value="maintenance">Mantenimiento</option>
+                  <option value="surplus">Superávit (ganar músculo)</option>
+                </select>
+              </label>
+              <label class="field" for="pDays">Días de entrenamiento <span class="unit">(por semana)</span><input type="number" id="pDays" min="0" max="7" step="1" /></label>
+              <label class="field" for="pVolume">Volumen de entrenamiento
+                <select id="pVolume">
+                  <option value="light">Ligero (≤1 h/día)</option>
+                  <option value="moderate">Moderado (~1 h/día)</option>
+                  <option value="high">Alto (1–3 h/día)</option>
+                  <option value="veryHigh">Muy alto (≥4–5 h/día)</option>
+                </select>
+              </label>
+            </div>
+            <div style="margin-top: 12px">
+              <label class="field" for="pNotes">Notas (deporte, lesiones, restricciones alimentarias, medicación)
+                <textarea id="pNotes" maxlength="600" rows="2"></textarea>
+              </label>
+            </div>
+            <div class="form-actions">
+              <button class="btn primary" type="submit">Guardar perfil</button>
+              <span class="small muted" id="profileStatus" role="status"></span>
+            </div>
+          </form>
+        </div>
+
+        <div class="card">
+          <div class="section-head">
+            <div><h2>Últimas mediciones</h2><p class="hint">Un resumen de lo último cargado en cada módulo.</p></div>
+            <button class="btn link" type="button" data-goto="agente">Ver informe del agente</button>
+          </div>
+          <div id="homeLatest"></div>
+        </div>
+      </section>
+
+      <!-- ══════════════ ANTROPOMETRÍA ══════════════ -->
+      <section class="tab-panel" id="panel-antropo" data-panel="antropo" role="tabpanel" aria-labelledby="tabbtn-antropo" hidden>
+        <div class="card">
+          <div class="section-head">
+            <div>
+              <h2>Nueva medición antropométrica</h2>
+              <p class="hint">Protocolo ISAK (perfil restringido): lado derecho, misma hora y mismo evaluador. Los pliegues en mm; perímetros y diámetros en cm.</p>
+            </div>
+          </div>
+          <form id="formAnthro" novalidate>
+            <div class="form-grid wide">
+              <label class="field" for="aDate">Fecha<input type="date" id="aDate" /></label>
+              <label class="field" for="aWeight">Peso <span class="unit">(kg)</span><input type="number" id="aWeight" min="20" max="400" step="0.1" inputmode="decimal" /></label>
+              <label class="field" for="aHeight">Talla <span class="unit">(cm, si se midió hoy)</span><input type="number" id="aHeight" min="100" max="250" step="0.1" inputmode="decimal" /></label>
+              <label class="field" for="aNote">Nota<input type="text" id="aNote" maxlength="400" placeholder="Opcional" /></label>
+            </div>
+            <fieldset>
+              <legend>Perímetros (cm)</legend>
+              <div class="form-grid">
+                <label class="field" for="aWaist">Cintura<input type="number" id="aWaist" min="30" max="250" step="0.1" inputmode="decimal" /></label>
+                <label class="field" for="aHip">Cadera<input type="number" id="aHip" min="40" max="250" step="0.1" inputmode="decimal" /></label>
+                <label class="field" for="aNeck">Cuello<input type="number" id="aNeck" min="20" max="80" step="0.1" inputmode="decimal" /></label>
+                <label class="field" for="aChest">Pecho<input type="number" id="aChest" min="40" max="200" step="0.1" inputmode="decimal" /></label>
+                <label class="field" for="aArmRelaxed">Brazo relajado<input type="number" id="aArmRelaxed" min="10" max="80" step="0.1" inputmode="decimal" /></label>
+                <label class="field" for="aArmContracted">Brazo contraído<input type="number" id="aArmContracted" min="10" max="80" step="0.1" inputmode="decimal" /></label>
+                <label class="field" for="aThigh">Muslo<input type="number" id="aThigh" min="20" max="120" step="0.1" inputmode="decimal" /></label>
+                <label class="field" for="aCalf">Pantorrilla<input type="number" id="aCalf" min="15" max="80" step="0.1" inputmode="decimal" /></label>
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend>Pliegues ISAK 8 (mm) · 2–3 mediciones no consecutivas, promedio</legend>
+              <div class="form-grid">
+                <label class="field" for="sfBiceps">Bíceps<input type="number" id="sfBiceps" min="1" max="80" step="0.1" inputmode="decimal" /></label>
+                <label class="field" for="sfTriceps">Tríceps<input type="number" id="sfTriceps" min="1" max="80" step="0.1" inputmode="decimal" /></label>
+                <label class="field" for="sfSubscapular">Subescapular<input type="number" id="sfSubscapular" min="1" max="80" step="0.1" inputmode="decimal" /></label>
+                <label class="field" for="sfIliacCrest">Cresta ilíaca<input type="number" id="sfIliacCrest" min="1" max="80" step="0.1" inputmode="decimal" /></label>
+                <label class="field" for="sfSupraspinale">Supraespinal / suprailíaca<input type="number" id="sfSupraspinale" min="1" max="80" step="0.1" inputmode="decimal" /></label>
+                <label class="field" for="sfAbdominal">Abdominal<input type="number" id="sfAbdominal" min="1" max="80" step="0.1" inputmode="decimal" /></label>
+                <label class="field" for="sfThigh">Muslo anterior<input type="number" id="sfThigh" min="1" max="80" step="0.1" inputmode="decimal" /></label>
+                <label class="field" for="sfMedialCalf">Pantorrilla medial<input type="number" id="sfMedialCalf" min="1" max="80" step="0.1" inputmode="decimal" /></label>
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend>Sitios extra para Jackson–Pollock (mm)</legend>
+              <div class="form-grid">
+                <label class="field" for="sfChest">Pectoral <span class="unit">(JP hombres)</span><input type="number" id="sfChest" min="1" max="80" step="0.1" inputmode="decimal" /></label>
+                <label class="field" for="sfMidaxillary">Axila media <span class="unit">(JP 7 sitios)</span><input type="number" id="sfMidaxillary" min="1" max="80" step="0.1" inputmode="decimal" /></label>
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend>Diámetros óseos (cm) · para somatotipo Heath–Carter</legend>
+              <div class="form-grid">
+                <label class="field" for="bdHumerus">Húmero (epicóndilos)<input type="number" id="bdHumerus" min="3" max="20" step="0.1" inputmode="decimal" /></label>
+                <label class="field" for="bdFemur">Fémur (cóndilos)<input type="number" id="bdFemur" min="4" max="25" step="0.1" inputmode="decimal" /></label>
+              </div>
+            </fieldset>
+            <div class="form-actions">
+              <button class="btn primary" type="submit">Guardar medición</button>
+              <button class="btn" type="reset">Limpiar</button>
+              <span class="small muted" id="anthroFormStatus" role="status"></span>
+            </div>
+          </form>
+        </div>
+        <div class="card">
+          <h2>Resultado</h2>
+          <div id="anthroResult"><p class="empty">Guardá una medición o elegí una del historial para ver el cálculo.</p></div>
+        </div>
+        <div class="card">
+          <h2>Historial de antropometrías</h2>
+          <div id="anthroHistory"><p class="empty">Sin mediciones todavía.</p></div>
+        </div>
+      </section>
+
+      <!-- ══════════════ RENDIMIENTO ══════════════ -->
+      <section class="tab-panel" id="panel-rendimiento" data-panel="rendimiento" role="tabpanel" aria-labelledby="tabbtn-rendimiento" hidden>
+        <div class="card">
+          <div class="section-head">
+            <div>
+              <h2>Nueva evaluación de rendimiento</h2>
+              <p class="hint">Cargá solo los tests que hiciste. Antes de tests máximos, revisá el Tamizaje (PAR-Q+ sin respuestas afirmativas ni dolor activo).</p>
+            </div>
+          </div>
+          <form id="formPerf" novalidate>
+            <div class="form-grid wide">
+              <label class="field" for="pfDate">Fecha<input type="date" id="pfDate" /></label>
+              <label class="field" for="pfNote">Nota / condiciones<input type="text" id="pfNote" maxlength="400" placeholder="Pista, temperatura, RPE final…" /></label>
+            </div>
+            <fieldset>
+              <legend>Resistencia aeróbica · estimación de VO2máx</legend>
+              <div class="form-grid">
+                <label class="field" for="pfCooper">Cooper 12 min <span class="unit">(distancia m)</span><input type="number" id="pfCooper" min="500" max="6000" step="10" inputmode="numeric" /></label>
+                <label class="field" for="pfNavetteLevel">Navette 20 m · nivel<input type="number" id="pfNavetteLevel" min="1" max="30" step="1" inputmode="numeric" /></label>
+                <label class="field" for="pfNavetteShuttles">Navette 20 m · tramos del nivel<input type="number" id="pfNavetteShuttles" min="0" max="30" step="1" inputmode="numeric" /></label>
+                <label class="field" for="pfYoyo">Yo-Yo IR1 <span class="unit">(distancia m)</span><input type="number" id="pfYoyo" min="40" max="5000" step="20" inputmode="numeric" /></label>
+                <label class="field" for="pfLabVo2">VO2máx laboratorio <span class="unit">(mL/kg/min)</span><input type="number" id="pfLabVo2" min="10" max="100" step="0.1" inputmode="decimal" /></label>
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend>Fuerza · 1RM estimado a partir de una serie (mejor 3–5 reps, hasta 10)</legend>
+              <div id="oneRmRows"></div>
+              <div class="row mt-8">
+                <button class="btn small" type="button" id="btnAddOneRm">Agregar ejercicio</button>
+              </div>
+              <div class="form-grid" style="margin-top: 12px">
+                <label class="field" for="pfHandgrip">Prensión manual <span class="unit">(kg, mejor intento)</span><input type="number" id="pfHandgrip" min="5" max="120" step="0.1" inputmode="decimal" /></label>
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend>Potencia y velocidad</legend>
+              <div class="form-grid">
+                <label class="field" for="pfJump">Salto vertical CMJ / Sargent <span class="unit">(cm)</span><input type="number" id="pfJump" min="5" max="150" step="0.1" inputmode="decimal" /></label>
+                <label class="field" for="pfSprint10">Sprint 10 m <span class="unit">(s)</span><input type="number" id="pfSprint10" min="1" max="20" step="0.01" inputmode="decimal" /></label>
+                <label class="field" for="pfSprint20">Sprint 20 m <span class="unit">(s)</span><input type="number" id="pfSprint20" min="1" max="20" step="0.01" inputmode="decimal" /></label>
+                <label class="field" for="pfSprint40">Sprint 40 m <span class="unit">(s)</span><input type="number" id="pfSprint40" min="1" max="30" step="0.01" inputmode="decimal" /></label>
+                <label class="field" for="pfIllinois">Agilidad Illinois <span class="unit">(s)</span><input type="number" id="pfIllinois" min="5" max="60" step="0.01" inputmode="decimal" /></label>
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend>Flexibilidad, core y frecuencia cardíaca</legend>
+              <div class="form-grid">
+                <label class="field" for="pfSitReach">Sit and reach <span class="unit">(cm)</span><input type="number" id="pfSitReach" min="-30" max="60" step="0.5" inputmode="decimal" /></label>
+                <label class="field" for="pfPlank">Plancha abdominal <span class="unit">(s)</span><input type="number" id="pfPlank" min="5" max="3600" step="1" inputmode="numeric" /></label>
+                <label class="field" for="pfRestingHr">FC en reposo <span class="unit">(lpm)</span><input type="number" id="pfRestingHr" min="30" max="120" step="1" inputmode="numeric" /></label>
+                <label class="field" for="pfMaxHr">FC máx observada <span class="unit">(lpm, opcional)</span><input type="number" id="pfMaxHr" min="120" max="230" step="1" inputmode="numeric" /></label>
+              </div>
+            </fieldset>
+            <div class="form-actions">
+              <button class="btn primary" type="submit">Guardar evaluación</button>
+              <button class="btn" type="reset">Limpiar</button>
+              <span class="small muted" id="perfFormStatus" role="status"></span>
+            </div>
+          </form>
+        </div>
+        <div class="card">
+          <h2>Resultado</h2>
+          <div id="perfResult"><p class="empty">Guardá una evaluación o elegí una del historial para ver el cálculo.</p></div>
+        </div>
+        <div class="card">
+          <h2>Historial de rendimiento</h2>
+          <div id="perfHistory"><p class="empty">Sin evaluaciones todavía.</p></div>
+        </div>
+        <template id="tplOneRm">
+          <div class="form-grid" data-onerm-row style="margin-top: 8px">
+            <label class="field">Ejercicio<input type="text" data-ex maxlength="40" placeholder="Ej.: Sentadilla" /></label>
+            <label class="field">Peso <span class="unit">(kg)</span><input type="number" data-w min="1" max="600" step="0.5" inputmode="decimal" /></label>
+            <label class="field">Reps <span class="unit">(1–10)</span><input type="number" data-r min="1" max="15" step="1" inputmode="numeric" /></label>
+            <div style="display:flex;align-items:flex-end"><button class="btn small danger" type="button" data-remove-row>Quitar</button></div>
+          </div>
+        </template>
+      </section>
+
+      <!-- ══════════════ NUTRICIÓN ══════════════ -->
+      <section class="tab-panel" id="panel-nutricion" data-panel="nutricion" role="tabpanel" aria-labelledby="tabbtn-nutricion" hidden>
+        <div class="card">
+          <div class="section-head">
+            <div>
+              <h2>Evaluación nutricional</h2>
+              <p class="hint">TDEE por Mifflin-St Jeor (y Katch-McArdle si hay masa magra), calibrado con ingesta y cambio de peso real cuando lo cargás. Macros: proteína → grasa → carbohidratos.</p>
+            </div>
+          </div>
+          <form id="formNutrition" novalidate>
+            <div class="form-grid wide">
+              <label class="field" for="nDate">Fecha<input type="date" id="nDate" /></label>
+              <label class="field" for="nGoal">Objetivo
+                <select id="nGoal">
+                  <option value="recomp">Recomposición</option>
+                  <option value="deficit">Déficit (perder grasa)</option>
+                  <option value="maintenance">Mantenimiento</option>
+                  <option value="surplus">Superávit (ganar músculo)</option>
+                </select>
+              </label>
+              <label class="field" for="nAdjust">Ajuste sobre el TDEE <span class="unit">(%)</span><input type="number" id="nAdjust" min="0" max="60" step="1" inputmode="numeric" placeholder="Por defecto: déficit 20 · superávit 10" /></label>
+              <label class="field" for="nActivity">Factor de actividad
+                <select id="nActivity">
+                  <option value="1.2">Sedentario (1,2)</option>
+                  <option value="1.375">Ligero: 1–3 días (1,375)</option>
+                  <option value="1.55">Moderado: 3–5 días (1,55)</option>
+                  <option value="1.725">Alto: 6–7 días o trabajo físico (1,725)</option>
+                  <option value="1.9">Muy alto (1,9)</option>
+                </select>
+              </label>
+              <label class="field" for="nVolume">Volumen de entrenamiento
+                <select id="nVolume">
+                  <option value="light">Ligero (≤1 h/día)</option>
+                  <option value="moderate">Moderado (~1 h/día)</option>
+                  <option value="high">Alto (1–3 h/día)</option>
+                  <option value="veryHigh">Muy alto (≥4–5 h/día)</option>
+                </select>
+              </label>
+              <label class="field" for="nProteinGkg">Proteína <span class="unit">(g/kg)</span><input type="number" id="nProteinGkg" min="0.8" max="4.5" step="0.1" inputmode="decimal" placeholder="Déficit 2,4 · recomp 2,0" /></label>
+              <label class="field" for="nFatGkg">Grasa <span class="unit">(g/kg)</span><input type="number" id="nFatGkg" min="0.2" max="2" step="0.1" inputmode="decimal" placeholder="0,8 (mín. 0,5)" /></label>
+              <label class="field" for="nFiberG">Fibra <span class="unit">(g/día)</span><input type="number" id="nFiberG" min="0" max="100" step="1" inputmode="numeric" placeholder="30" /></label>
+            </div>
+            <fieldset>
+              <legend>Calibración con datos reales (opcional, 2–3 semanas)</legend>
+              <div class="form-grid">
+                <label class="field" for="nIntake">Ingesta promedio <span class="unit">(kcal/día)</span><input type="number" id="nIntake" min="500" max="8000" step="10" inputmode="numeric" /></label>
+                <label class="field" for="nChangeKg">Cambio de peso <span class="unit">(kg, + ganó / − perdió)</span><input type="number" id="nChangeKg" min="-30" max="30" step="0.1" inputmode="decimal" /></label>
+                <label class="field" for="nChangeDays">En cuántos días <span class="unit">(mín. 7)</span><input type="number" id="nChangeDays" min="0" max="120" step="1" inputmode="numeric" /></label>
+                <label class="field" for="nExerciseKcal">Gasto del ejercicio <span class="unit">(kcal/día, para energía disponible)</span><input type="number" id="nExerciseKcal" min="0" max="4000" step="10" inputmode="numeric" /></label>
+                <label class="field" for="nNote">Nota<input type="text" id="nNote" maxlength="400" placeholder="Opcional" /></label>
+              </div>
+            </fieldset>
+            <div class="form-actions">
+              <button class="btn primary" type="submit">Calcular y guardar</button>
+              <button class="btn" type="reset">Limpiar</button>
+              <span class="small muted" id="nutriFormStatus" role="status"></span>
+            </div>
+          </form>
+        </div>
+        <div class="card">
+          <h2>Resultado</h2>
+          <div id="nutriResult"><p class="empty">Guardá una evaluación para ver TDEE, macros y banderas.</p></div>
+        </div>
+        <div class="card">
+          <div class="section-head">
+            <div><h2>Seguimiento diario</h2><p class="hint">Registrá peso y lo que comiste para promediar y calibrar el TDEE con datos reales.</p></div>
+          </div>
+          <form id="formIntake" novalidate>
+            <div class="form-grid">
+              <label class="field" for="iDate">Fecha<input type="date" id="iDate" /></label>
+              <label class="field" for="iWeight">Peso <span class="unit">(kg)</span><input type="number" id="iWeight" min="20" max="400" step="0.1" inputmode="decimal" /></label>
+              <label class="field" for="iKcal">Calorías <span class="unit">(kcal)</span><input type="number" id="iKcal" min="300" max="10000" step="10" inputmode="numeric" /></label>
+              <label class="field" for="iProtein">Proteína <span class="unit">(g)</span><input type="number" id="iProtein" min="0" max="500" step="1" inputmode="numeric" /></label>
+              <label class="field" for="iCarbs">Carbohidratos <span class="unit">(g)</span><input type="number" id="iCarbs" min="0" max="1200" step="1" inputmode="numeric" /></label>
+              <label class="field" for="iFat">Grasa <span class="unit">(g)</span><input type="number" id="iFat" min="0" max="400" step="1" inputmode="numeric" /></label>
+              <label class="field" for="iWater">Agua <span class="unit">(mL)</span><input type="number" id="iWater" min="0" max="10000" step="50" inputmode="numeric" /></label>
+              <label class="field" for="iAdherence">Adherencia al plan <span class="unit">(%)</span><input type="number" id="iAdherence" min="0" max="100" step="1" inputmode="numeric" /></label>
+            </div>
+            <div class="form-actions">
+              <button class="btn primary" type="submit">Guardar registro</button>
+              <span class="small muted" id="intakeFormStatus" role="status"></span>
+            </div>
+          </form>
+          <div id="intakeSummary" class="mt-16"></div>
+          <div id="intakeHistory"></div>
+        </div>
+        <div class="card">
+          <h2>Historial de evaluaciones</h2>
+          <div id="nutriHistory"><p class="empty">Sin evaluaciones todavía.</p></div>
+        </div>
+      </section>
+
+      <!-- ══════════════ TAMIZAJE ══════════════ -->
+      <section class="tab-panel" id="panel-tamizaje" data-panel="tamizaje" role="tabpanel" aria-labelledby="tabbtn-tamizaje" hidden>
+        <div class="card">
+          <div class="section-head">
+            <div>
+              <h2>Tamizaje previo al ejercicio</h2>
+              <p class="hint">PAR-Q+ 2024, señales de REDs (IOC 2023) y dolor actual. No es un diagnóstico: es un filtro de seguridad. Ante cualquier bandera, se deriva.</p>
+            </div>
+          </div>
+          <h3>PAR-Q+ · 7 preguntas</h3>
+          <div id="parqList"></div>
+          <h3>Señales de REDs / déficit energético relativo</h3>
+          <div id="redsList" class="check-list"></div>
+          <h3>Dolor actual</h3>
+          <div class="form-grid wide">
+            <label class="field" for="scPainLevel">Intensidad <span class="unit">(0–10)</span><input type="number" id="scPainLevel" min="0" max="10" step="1" inputmode="numeric" /></label>
+            <label class="field" for="scPainNote">Dónde y con qué movimiento<input type="text" id="scPainNote" maxlength="300" placeholder="Opcional" /></label>
+          </div>
+          <div class="form-actions">
+            <button class="btn primary" type="button" id="btnSaveScreener">Guardar tamizaje</button>
+            <span class="small muted" id="screenerStatus" role="status"></span>
+          </div>
+          <div id="screenerFlags" class="mt-16" role="alert"></div>
+        </div>
+      </section>
+
+      <!-- ══════════════ EVOLUCIÓN ══════════════ -->
+      <section class="tab-panel" id="panel-evolucion" data-panel="evolucion" role="tabpanel" aria-labelledby="tabbtn-evolucion" hidden>
+        <div class="card">
+          <div class="section-head">
+            <div><h2>Evolución</h2><p class="hint">Comparación de tus mediciones a lo largo del tiempo.</p></div>
+            <label class="field" for="evoMetric" style="min-width: 220px">Métrica
+              <select id="evoMetric">
+                <option value="weightKg">Peso (kg)</option>
+                <option value="bodyFatPct">% de grasa</option>
+                <option value="waistCm">Cintura (cm)</option>
+                <option value="leanMassKg">Masa magra (kg)</option>
+                <option value="vo2max">VO2máx (mL/kg/min)</option>
+                <option value="jumpCm">Salto vertical (cm)</option>
+                <option value="tdee">TDEE (kcal)</option>
+                <option value="kcalTarget">Kcal objetivo</option>
+              </select>
+            </label>
+          </div>
+          <div class="chart-wrap" id="evoChart"></div>
+          <div id="evoTable"></div>
+        </div>
+      </section>
+
+      <!-- ══════════════ AGENTE ══════════════ -->
+      <section class="tab-panel" id="panel-agente" data-panel="agente" role="tabpanel" aria-labelledby="tabbtn-agente" hidden>
+        <div class="card">
+          <div class="section-head">
+            <div>
+              <h2>Análisis con el agente</h2>
+              <p class="hint">El agente lee tus últimas mediciones cargadas y responde con recomendaciones de entrenamiento, deportología y nutrición. La primera vez el Host te pide permiso para usar el agente.</p>
+            </div>
+            <div class="row">
+              <button class="btn primary" type="button" id="btnAnalyzeAgent">Analizar mis mediciones</button>
+              <button class="btn" type="button" id="btnResetChat">Nueva conversación</button>
+            </div>
+          </div>
+          <p class="small muted" id="agentStatus" role="status" aria-live="polite"></p>
+          <div class="chat-log" id="chatLog" aria-live="polite"></div>
+          <form class="chat-form" id="formChat">
+            <label class="field" for="chatInput" style="flex:1">Preguntale al agente (ej.: "¿qué ajusto esta semana?", "armame la rutina de 3 días")
+              <textarea id="chatInput" rows="2" maxlength="4000" placeholder="Escribí tu pregunta…"></textarea>
+            </label>
+            <button class="btn primary" type="submit" id="btnSendChat">Enviar</button>
+          </form>
+        </div>
+      </section>
+    </main>
+
+    <noscript>Esta Mini App necesita JavaScript habilitado.</noscript>
+    <script src="/app.js" defer></script>
+  </body>
+</html>
