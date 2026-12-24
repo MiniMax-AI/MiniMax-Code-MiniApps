@@ -44,6 +44,7 @@
     const rows = [];
     const perRow = nodesPerRow(nodes.length);
     let y = MARGIN;
+    let lastRowY = MARGIN;
     for (const depth of depths) {
       const layer = byDepth
         .get(depth)
@@ -56,6 +57,7 @@
         for (const node of chunk) {
           positions.set(node.id, { node, x: MARGIN, y, width: NODE_WIDTH, height: NODE_HEIGHT });
         }
+        lastRowY = y;
         y += NODE_HEIGHT + GAP_Y;
       }
       y += LAYER_GAP;
@@ -73,31 +75,34 @@
       }
     }
 
+    /* 修改备注：2026-12-20，Mavis，层级自下而上：根节点（入口）在底部，被调用方在上方，箭头由下向上 */
+    const height = Math.max(360, lastRowY + NODE_HEIGHT + MARGIN);
+    for (const position of positions.values()) {
+      position.y = MARGIN + (lastRowY - position.y);
+    }
+
     const edges = [];
     for (const edge of (model && model.edges ? model.edges : [])) {
       const from = positions.get(edge.from);
       const to = positions.get(edge.to);
       if (!from || !to) continue;
-      const startX = from.x + from.width;
-      const startY = from.y + from.height / 2;
-      const endX = to.x;
-      const endY = to.y + to.height / 2;
-      let path;
-      if (endX >= startX - 4) {
-        const bend = Math.max(36, Math.abs(endX - startX) * 0.45);
-        path = `M ${startX} ${startY} C ${startX + bend} ${startY}, ${endX - bend} ${endY}, ${endX} ${endY}`;
-      } else {
-        /* 回边（被调用方排在调用方左侧或上层）改为纵向 S 形，避免曲线折返重叠 */
-        const fromX = from.x + from.width / 2;
-        const toX = to.x + to.width / 2;
-        const fromBottom = from.y + from.height;
-        path = `M ${fromX} ${fromBottom} C ${fromX} ${fromBottom + 36}, ${toX} ${to.y - 36}, ${toX} ${to.y}`;
-      }
-      edges.push({ ...edge, path });
+      /* 从调用方上边缘出发、到被调用方下边缘结束：箭头方向为从下往上、从左往右 */
+      const fromX = from.x + from.width / 2;
+      const toX = to.x + to.width / 2;
+      const startY = from.y;
+      const endY = to.y + to.height;
+      const rise = endY - startY;
+      const forward = toX >= fromX;
+      const bend = Math.max(24, Math.abs(toX - fromX) * 0.45);
+      const c1x = forward ? fromX + bend : fromX - bend;
+      const c2x = toX - bend;
+      edges.push({
+        ...edge,
+        path: `M ${fromX} ${startY} C ${c1x} ${startY + rise * 0.35}, ${c2x} ${endY - rise * 0.35}, ${toX} ${endY}`,
+      });
     }
 
     const width = Math.max(640, maxWidth + MARGIN * 2);
-    const height = Math.max(360, y - GAP_Y + MARGIN);
     return { nodes: [...positions.values()], edges, width, height };
   }
 
@@ -578,10 +583,10 @@
       view.y = (layout.height - canvasHeight() / view.scale) / 2;
       applyView();
     };
-    /* 初始视图：从根节点开始，保证文字可读；「适应窗口」可切换到全图概览 */
+    /* 初始视图：根节点在底部，从底部开始展示；「适应窗口」可切换到全图概览 */
     view.scale = Math.max(0.75, Math.min(1, canvasWidth() / layout.width));
     view.x = 0;
-    view.y = 0;
+    view.y = Math.max(0, layout.height - canvasHeight() / view.scale);
     applyView();
     canvas.addEventListener(
       'wheel',

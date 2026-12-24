@@ -174,7 +174,7 @@ test('lays out nodes in depth layers with bezier edges', () => {
   assert.equal(layout.edges.length, 2);
   const main = layout.nodes.find((node) => node.node.id === 'a');
   const load = layout.nodes.find((node) => node.node.id === 'b');
-  assert.equal(load.y > main.y, true);
+  assert.equal(load.y < main.y, true, '被调用方应位于调用方上方');
   assert.match(layout.edges[0].path, /^M /);
   assert.equal(layout.width >= 640, true);
   assert.equal(layout.height >= 360, true);

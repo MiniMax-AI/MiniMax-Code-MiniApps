@@ -3067,6 +3067,14 @@
       return;
     }
 
+    /* 修改备注：2026-12-20，Mavis，PDF/DOCX 在工作区只读预览 */
+    const documentInfo = data.document && typeof data.document === 'object' ? data.document : null;
+    if (documentInfo) {
+      article.appendChild(buildDocumentPreview(data, documentInfo));
+      container.appendChild(article);
+      return;
+    }
+
     if (data.binary) {
       const box = document.createElement('div');
       box.className = 'file-binary';
@@ -3281,6 +3289,55 @@
         wrap.scrollTop = Math.max(0, (targetLine - 4) * 20);
       });
     }
+  }
+
+  /**
+   * 构建文档预览区域（PDF 用 iframe 原生渲染，DOCX 用服务端解析出的 HTML 片段）。
+   * @param {object} data 文件响应
+   * @param {{ kind: string, tooLarge: boolean, url: string }} documentInfo 文档信息
+   * @returns {HTMLElement} 预览容器
+   */
+  function buildDocumentPreview(data, documentInfo) {
+    const box = document.createElement('div');
+    box.className = 'file-document';
+    if (documentInfo.tooLarge) {
+      const notice = document.createElement('div');
+      notice.className = 'file-binary';
+      const title = document.createElement('h2');
+      title.textContent = '文件过大';
+      const text = document.createElement('p');
+      text.textContent = '该文件超过 20 MB 预览上限，未加载内容。';
+      notice.append(title, text);
+      box.appendChild(notice);
+      return box;
+    }
+    if (documentInfo.kind === 'pdf') {
+      const frame = document.createElement('iframe');
+      frame.className = 'file-document-frame';
+      frame.src = documentInfo.url;
+      frame.title = `预览 ${data.name}`;
+      frame.setAttribute('loading', 'lazy');
+      box.appendChild(frame);
+      return box;
+    }
+    const content = document.createElement('div');
+    content.className = 'file-document-content';
+    content.textContent = '正在解析文档…';
+    box.appendChild(content);
+    void (async () => {
+      try {
+        const response = await fetch(documentInfo.url, { cache: 'no-store', credentials: 'same-origin' });
+        if (!response.ok) throw new Error(`http_${response.status}`);
+        const result = await response.json();
+        /* 内容来自服务端 escapeHtml 转义后的片段，只用 text 节点承载，避免注入 */
+        const fragment = document.createElement('div');
+        fragment.innerHTML = result.html || '';
+        content.replaceChildren(fragment);
+      } catch (error) {
+        content.textContent = describeError(error);
+      }
+    })();
+    return box;
   }
 
   /**

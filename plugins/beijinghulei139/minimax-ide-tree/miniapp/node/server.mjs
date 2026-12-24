@@ -9,6 +9,8 @@ import { join, resolve, relative, isAbsolute, basename, dirname, posix } from 'n
 
 /* 修改备注：2026-12-19，Mavis，新增项目级调用关系分析模块（只读扫描，产出函数调用图） */
 import { analyzeCallGraph } from './call-graph.mjs';
+/* 修改备注：2026-12-20，Mavis，新增只读文档预览解析（DOCX 转 HTML） */
+import { parseDocx } from './document-preview.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -16,6 +18,8 @@ const execFileAsync = promisify(execFile);
 const MAX_FILE_BYTES = 256 * 1024;
 /** 图片预览：单张图片大小上限（超过时不返回图片字节，仅展示文件信息）。 */
 const MAX_IMAGE_PREVIEW_BYTES = 20 * 1024 * 1024;
+/** 文档预览大小上限：PDF 原样输出、DOCX 解析，均限制在 20 MB。 */
+const MAX_DOCUMENT_PREVIEW_BYTES = 20 * 1024 * 1024;
 /** 图片预览：支持在文件视图直接显示的图片格式（按小写扩展名映射 MIME，SVG 仍按可编辑文本处理）。 */
 const IMAGE_MIME_BY_EXT = {
   png: 'image/png',
@@ -1074,6 +1078,60 @@ async function readImageFile(root, rel) {
 }
 
 /**
+ * 读取文档文件用于工作区预览：PDF 返回原始字节，DOCX 解析为 HTML 片段。
+ * 仅限根目录内、受支持格式且不超过预览大小上限；完全只读。
+ * @param {string} root 项目根目录（realpath）
+ * @param {string} rel 相对文件路径
+ * @returns {Promise<{ status: number, kind?: string, mime?: string, buffer?: Buffer, html?: string, error?: string }>} 结果
+ */
+async function readDocumentFile(root, rel) {
+  const parts = normalizeRel(rel);
+  if (parts === null || parts.length === 0) return { status: 400, error: 'invalid_path' };
+  const name = parts[parts.length - 1];
+  const ext = name.toLowerCase();
+  const kind = ext.endsWith('.pdf') ? 'pdf' : ext.endsWith('.docx') ? 'docx' : null;
+  if (!kind) return { status: 400, error: 'unsupported_document' };
+  const abs = toAbs(root, parts);
+  if (!isInside(root, abs)) return { status: 403, error: 'outside_root' };
+
+  let real;
+  try {
+    real = await realpath(abs);
+  } catch (error) {
+    const code = error && error.code;
+    if (code === 'EACCES' || code === 'EPERM') return { status: 403, error: 'forbidden' };
+    return { status: 404, error: 'not_found' };
+  }
+  if (!isInside(root, real)) return { status: 403, error: 'outside_root' };
+
+  let info;
+  try {
+    info = await stat(real);
+  } catch (error) {
+    const code = error && error.code;
+    if (code === 'EACCES' || code === 'EPERM') return { status: 403, error: 'forbidden' };
+    return { status: 404, error: 'not_found' };
+  }
+  if (!info.isFile()) return { status: 400, error: 'not_file' };
+  if (info.size > MAX_DOCUMENT_PREVIEW_BYTES) return { status: 413, error: 'too_large' };
+
+  try {
+    const buffer = await readFile(real);
+    if (kind === 'pdf') {
+      if (buffer.subarray(0, 5).toString('latin1') !== '%PDF-') return { status: 400, error: 'invalid_pdf' };
+      return { status: 200, kind, mime: 'application/pdf', buffer };
+    }
+    const html = parseDocx(buffer);
+    return { status: 200, kind, html };
+  } catch (error) {
+    const code = error && error.code;
+    if (code === 'EACCES' || code === 'EPERM') return { status: 403, error: 'forbidden' };
+    if (code === 'invalid_docx') return { status: 400, error: 'invalid_docx' };
+    return { status: 400, error: 'unreadable' };
+  }
+}
+
+/**
  * 在 Windows cmd 中启动运行 .bat 文件（新控制台窗口，脱离当前 Node 进程）。
  * 仅允许运行当前项目根目录内的 .bat 文件；非 Windows 平台返回 unsupported_platform。
  * @param {string} root 项目根目录（realpath）
@@ -1723,6 +1781,30 @@ async function readFileInfo(root, rel) {
     : null;
   const previewHtml = /\.html?$/i.test(name);
   const imageMime = detectImageMime(name);
+  /* 修改备注：2026-12-20，Mavis，PDF/DOCX 返回结构化 document 信息供前端通过 /api/document 预览 */
+  const documentKind = /\.pdf$/i.test(name) ? 'pdf' : /\.docx$/i.test(name) ? 'docx' : null;
+  if (documentKind) {
+    const docPath = parts.join('/');
+    const mtimeMs = Math.round(info.mtimeMs);
+    return {
+      status: 200,
+      body: {
+        path: docPath,
+        name,
+        size,
+        binary: true,
+        language,
+        document: {
+          kind: documentKind,
+          tooLarge: size > MAX_DOCUMENT_PREVIEW_BYTES,
+          url: `/api/document?path=${encodeURIComponent(docPath)}&v=${mtimeMs}`,
+        },
+        mtimeMs,
+        editable: false,
+        previewHtml: false,
+      },
+    };
+  }
   if (imageMime) {
     /* 修改备注：2026-12-18，Mavis，
        图片文件不再读取文本内容，返回结构化的 image 信息供前端通过 /api/image 预览 */
@@ -2974,6 +3056,34 @@ export async function start(context) {
         'x-content-type-options': 'nosniff',
       });
       response.end(result.buffer);
+      return;
+    }
+
+    /* 修改备注：2026-12-20，Mavis，新增只读文档预览：PDF 输出 application/pdf，DOCX 输出解析后的 HTML 片段 */
+    if (method === 'GET' && pathname === '/api/document') {
+      const root = await ensureRoot();
+      if (!root) {
+        sendJson(response, 409, { error: 'no_root' });
+        return;
+      }
+      const filePath = url.searchParams.get('path') ?? '';
+      const result = await readDocumentFile(root, filePath);
+      if (result.status !== 200) {
+        sendJson(response, result.status, { error: result.error ?? 'unreadable' });
+        return;
+      }
+      if (result.kind === 'pdf') {
+        response.writeHead(200, {
+          'content-type': result.mime,
+          'content-length': result.buffer.length,
+          'cache-control': 'no-store',
+          'x-content-type-options': 'nosniff',
+          'content-security-policy': "default-src 'none'; sandbox",
+        });
+        response.end(result.buffer);
+        return;
+      }
+      sendJson(response, 200, { kind: 'docx', html: result.html });
       return;
     }
 

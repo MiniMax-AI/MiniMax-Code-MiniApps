@@ -52,9 +52,10 @@ A lightweight code workbench for MiniMax Code. Browse the project tree, Git chan
 - Saving uses an optimistic content-hash lock: if the file changed on disk, the save is rejected with a conflict notice, the draft is kept, and **Reload latest** is offered.
 - This first release edits only untruncated UTF-8 plain text files (≤256 KB, ≤4,000 lines); saves preserve a UTF-8 BOM, CRLF/LF line endings, and file permissions.
 
-### 5. Preview images and HTML
+### 5. Preview images, documents, and HTML
 
 - Click PNG, JPEG, GIF, WebP, BMP, ICO, AVIF, or TIFF images to see a preview with dimensions, size, and format; click the image to toggle between fit-to-window and actual size. Images over 20 MB show a notice.
+- Open a `.pdf` or `.docx` file for a read-only preview in the workspace: PDF renders in the built-in viewer (`iframe`); DOCX is parsed locally into paragraphs, tables, and text (layout and images are ignored), and macros or scripts are never run. Files over 20 MB are not loaded and show a notice.
 - Open a `.html` or `.htm` file and click **Preview HTML** to render it in a sandboxed `iframe` on the right; page scripts and same-directory relative assets (CSS, JS, images, fonts, media) are supported. Click **Back to source** or **Exit preview** to return.
 - The preview runs in an opaque-origin sandbox whose CSP blocks page-initiated network API requests (`fetch`/XHR/WebSocket) and form submission; explicitly referenced http/https resources still load, so only preview trusted HTML files.
 
@@ -104,7 +105,7 @@ A lightweight code workbench for MiniMax Code. Browse the project tree, Git chan
 
 ### 12. Code call hierarchy
 
-- Click **代码调用层次图** in the top toolbar (left of **Refresh**) to scan the current project and open a layered call graph in a dialog: every function appears once, layers follow the call depth, and curved arrows with arrowheads point from caller to callee.
+- Click **代码调用层次图** in the top toolbar (left of **Refresh**) to scan the current project and open a layered call graph in a dialog: every function appears once, layers grow upward with the entry point at the bottom, and curved arrows with arrowheads point upward/rightward from caller to callee.
 - The scan is read-only and local: it detects function definitions and calls with language-agnostic heuristics, resolves calls against project symbols, and shows calls that cannot be matched as grey external nodes.
 - The dialog opens in **File** mode: methods are folded into file nodes, cross-file edges are weighted by call count, and unmatched calls are folded into one grey external node. Click a file to drill into its methods plus one hop of callers/callees.
 - Switch to **Method** mode for the full function-level graph, or **Focus** mode to see only one function with two levels of upstream/downstream calls; clicking any node in Focus mode makes it the new centre, and **Reset focus** returns to a representative entry point.
@@ -165,6 +166,7 @@ Verified on the MiniMax Code 3.1.27 desktop app on macOS (Apple silicon); requir
 
 ## Recent updates
 
+- **1.6.0**: added read-only PDF/DOCX preview (PDF renders in the built-in viewer, DOCX is parsed locally into paragraphs and tables; files over 20 MB are not loaded); changed the call hierarchy graph to grow bottom-up with the entry point at the bottom and arrows pointing from caller to callee.
 - **1.5.0**: added a project-wide code call hierarchy graph in a dialog, with file/method/focus granularity, file drill-down, chain highlighting, code jumping and SVG/PNG export; added the read-only `idetree.call_graph` MCP tool.
 - **1.4.1**: fixed the ER diagram colours — table boxes now use an explicit white background with black text in every theme, instead of theme variables that SVG presentation attributes could not resolve.
 - **1.4.0**: added a local SQL ER diagram view for `.sql` files, with table/field/primary-key/foreign-key rendering, zoom, drag, field details, SVG/PNG export, refresh and return-to-code.
@@ -228,7 +230,7 @@ With all three switches off (the default), the app is read-only for project file
 
 ## Data & access
 
-- **Files read**: directory listings and file contents inside the selected project directory only. Reads are confined to the selected root (paths are resolved and validated against the root), capped at 256 KB per file, 4,000 lines, and 5,000 entries per directory; image previews also validate the path against the root and only read supported image formats up to 20 MB each. HTML preview reads the page and same-directory relative assets through the local read-only `/preview/…` route and inlines them into a sandboxed `srcdoc` (restricted MIME types by extension, 20 MB per file, at most 200 inlined assets and 25 MB total) and only accepts paths inside the project root. Global search also stays inside the selected root (it does not follow symbolic links, skips dependency/build directories, reads at most 512 KB per file for content matches, and caps scanned files and total bytes). When **Allow opening any directory** is on, the directory picker reads subdirectory names through the read-only `GET /api/dirs` route (directories only, hidden directories skipped, at most 500 entries per listing; starts from the current project directory or the user's home directory when no path is given).
+- **Files read**: directory listings and file contents inside the selected project directory only. Reads are confined to the selected root (paths are resolved and validated against the root), capped at 256 KB per file, 4,000 lines, and 5,000 entries per directory; image previews also validate the path against the root and only read supported image formats up to 20 MB each. Read-only PDF/DOCX preview reads documents inside the project root through the local `GET /api/document` route (path validated against the root; PDF returns raw `application/pdf` bytes, DOCX parses only paragraphs, tables, and text from `word/document.xml` and returns an escaped HTML fragment; 20 MB per file). HTML preview reads the page and same-directory relative assets through the local read-only `/preview/…` route and inlines them into a sandboxed `srcdoc` (restricted MIME types by extension, 20 MB per file, at most 200 inlined assets and 25 MB total) and only accepts paths inside the project root. Global search also stays inside the selected root (it does not follow symbolic links, skips dependency/build directories, reads at most 512 KB per file for content matches, and caps scanned files and total bytes). When **Allow opening any directory** is on, the directory picker reads subdirectory names through the read-only `GET /api/dirs` route (directories only, hidden directories skipped, at most 500 entries per listing; starts from the current project directory or the user's home directory when no path is given).
 - **Files written**:
   - Project files (opt-in, off by default): written only after **Allow writing project files** is enabled in **Access settings** and you explicitly save in the editor (or trigger the save shortcut); the currently open file is written. Before saving, the app verifies the path stays inside the root and the file is untruncated UTF-8 text, and uses a sha256 `contentHash` optimistic lock (a conflict returns 409, keeps the draft, and never overwrites external changes). Writes are atomic (temporary file + rename) and preserve a UTF-8 BOM, CRLF line endings, and file permissions. The app never modifies other project files on its own.
   - Exported documents (user action): clicking **导出PDF格式** or **导出Word格式** on a Markdown file sends the generated PDF or DOCX bytes from the page to the local `POST /api/export-save` route, which creates a new file in the user's Downloads directory (`~/Downloads`, falling back to the home directory if Downloads is unavailable). Existing files are never overwritten — a numbered suffix such as `name (1).pdf` is used on conflict — and the base name is sanitized to exclude path separators and control characters. The route is bounded to 48 MB per document and is only triggered by the explicit export button click.
@@ -259,8 +261,8 @@ minimax-ide-tree/
 │       └── SKILL.md       # bundled Skill: Agent usage guide
 ├── miniapp/
 │   ├── miniapp.json       # Mini App declaration (surface, permissions, engines)
-│   ├── client/            # page payload: index.html, app.css, app.js, export.js
-│   └── node/              # Node runtime payload: server.mjs
+│   ├── client/            # page payload: index.html, app.css, app.js, call-graph.js, er-diagram.js, export.js
+│   └── node/              # Node runtime payload: server.mjs, call-graph.mjs, document-preview.mjs
 └── tests/
     └── server.test.mjs    # default read-only mode checks (HTTP 403 for writes/scripts)
 ```
