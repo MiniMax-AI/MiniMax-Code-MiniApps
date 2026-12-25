@@ -110,7 +110,7 @@ MiniMax Code Agent 通过宿主 MCP 客户端与 MiniApp 协作。业务请求�
 | [每日新闻简报](plugins/llsktsl-debug/miniapp-52d26296-e0f9-462a-ab2f-e917d2508233/README.zh-CN.md) | 每日简报页：汇总境外与独立媒体报道并排除中国大陆官方媒体，另附中文维基百科的历史上的今天、每日人物与每日一图；每小时自动刷新并标出新条目。需要 MiniMax Code 3.1.20 或更高版本 | [llsktsl-debug](https://github.com/llsktsl-debug) |
 | [Bunny 空间站](plugins/andre-1998/bunny-space-station/README.zh-CN.md) | 本地任务与会话记录的只读指挥台：四个状态口径、凭印象就能搜的检索、交付物就地预览与定位 | [Andre-1998](https://github.com/Andre-1998) |
 | [Bunny 悬浮球](plugins/antianqi/bunny-ball/README.zh-CN.md) | Bunny 的拓展形态，通往它的唯一入口，随时随地都能打开：桌面上常驻的兔子头像悬浮球，可拖拽吸边，点开是一扇与你当前那条 Bunny 会话双向同步的对话窗 | [antianqi](https://github.com/antianqi) |
-| [MiniMax-ide-tree](plugins/beijinghulei139/minimax-ide-tree/README.zh-CN.md) | 浏览项目文件树、查看文件与只读 Git diff、预览图片和沙箱 HTML，并把 AI 建议交给宿主 Agent 执行后对比；文件写入、本地脚本运行与打开任意目录默认关闭，可在权限设置中逐项开启。 | [beijinghulei139](https://github.com/beijinghulei139) |
+| [MiniMax-ide-tree](plugins/beijinghulei139/minimax-ide-tree/README.zh-CN.md) | 面向 MiniMax Code 的轻量代码工作台：项目目录树、语法高亮查看、全局搜索、符号大纲与 import 跳转、图片、PDF/DOCX 只读预览与沙箱 HTML 预览、只读 Git diff、SQL ER 图与项目级代码调用层次图（文件级/方法级/聚焦三档，支持下钻与调用链高亮），并向宿主 Agent 暴露 8 个只读 MCP 工具；支持 AI 解释/审查与一键加中文注释、Markdown 导出 PDF/Word，以及项目名称右侧 ▶️ 一键运行项目；支持 ⌘+/⌘-（Windows/Linux 为 Ctrl+/Ctrl-）整体界面缩放、⌘0/Ctrl0 恢复 100%，比例范围 60%–200% 并持久化；文件写入、导出文档保存、本地脚本运行与打开任意目录默认关闭，可在权限设置中逐项开启。内置 ide-tree-guide Skill 提供 Agent 使用指导。 | [beijinghulei139](https://github.com/beijinghulei139) |
 | [Mailgun 数据面板](plugins/boldandigital/mailgun-dashboard/) | 查看 Mailgun 发信域名的投递统计、DNS 健康状态和近期事件。 | [boldandigital](https://github.com/boldandigital) |
 | [需求管理面板](plugins/brianchankobe/requirement-inbox/README.zh-CN.md) | 个人使用的想法与需求停放池：30 秒记下一条并停放，让它别当场打断手头的事；定期回顾时挑一件真正要推进的，一次只推进一件事。支持按状态与类型筛选、按优先级或创建时间排序，把整块面板导出为 JSON 或 Markdown，以及导入 JSON 备份（按 id 合并）。 | [brianchankobe](https://github.com/brianchankobe) |
 | [邮箱](plugins/chang-yo/mail/README.zh-CN.md) | 自填 IMAP / SMTP 设置，收信、阅读和写信，让 Agent 查信并准备待审核的草稿。 | [Dela Agent Project](https://github.com/Dela-Agent-Project) · [Chang-Yo](https://github.com/Chang-Yo) |
@@ -137,6 +137,7 @@ MiniMax Code Agent 通过宿主 MCP 客户端与 MiniApp 协作。业务请求�
 | [手势吉他](plugins/renmiantaohua123/gesture-guitar/README.zh-CN.md) | 用摄像头捕捉手势弹吉他，内置曲目跟弹与实时判定；手部追踪与音频合成全部在本机完成。 | [yuancoder](https://github.com/renmiantaohua123) |
 | [穿搭教练](plugins/roydevch/outfit-coach/README.zh-CN.md) | 按身高体重给成套穿搭推荐，每件单品带搜索关键词和购买入口。 | [RoyDevCh](https://github.com/RoyDevCh) |
 | [Docx Studio](plugins/ryze-t/docx-studio/README.zh-CN.md) | 本地 Word 编辑器：用类 Word 工具栏阅读和编辑 .docx，让 AI 助手通过对话或针对选中文字修改文档，并在版本时间线中回退。 | [Ryze-T](https://github.com/Ryze-T) |
+| [Fiora 代码审计](plugins/ryze-t/fiora-audit/README.zh-CN.md) | 对本机代码仓库做证据优先的静态安全审计，支持可追溯的 AI 复核。 | [Ryze-T](https://github.com/Ryze-T) |
 | [声波值班室](plugins/selyio666/model-maids/README.zh-CN.md) | 三位桌宠跟着聊天模型换班，咨询顾问时以双人动画登场。 | SelYio666 |
 | [Blender 直连](plugins/sixtysevenlf/mcode-blender-miniapp/) | 通过 6 个 Agent 工具驱动真实 Blender 会话与后台无头作业，随包附带 R54 建模技能。 | [sixtysevenlf](https://github.com/sixtysevenlf) |
 | [SnowCat QQ 控制台](plugins/snowsky-10/snowcat-qq-console-mcode/README.zh-CN.md) | 管理 SnowCat 便携 QQ 服务及其 OneBot/MCP 端点：启停、扫码登录与账号、联系人与允许/禁止名单、AI 自动回复设置。 | [Snowsky](https://github.com/Snowsky-10) |
