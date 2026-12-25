@@ -3,6 +3,7 @@
 import { readFile, writeFile, rename, mkdir, unlink } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
+import { randomBytes } from 'node:crypto';
 
 /** @typedef {import('./miniapp-api.js').MiniAppContext} MiniAppContext */
 /** @typedef {import('./miniapp-api.js').MiniAppLifecycle} MiniAppLifecycle */
@@ -81,7 +82,9 @@ async function loadSnippets(dataDir) {
 async function saveSnippets(dataDir, snippets) {
   await mkdir(dataDir, { recursive: true });
   const target = join(dataDir, STORE_FILE);
-  const temp = join(dataDir, `${STORE_FILE}.tmp`);
+  // A unique temp name per write, so two concurrent saves never share a file
+  // and overwrite each other's result.
+  const temp = join(dataDir, `${STORE_FILE}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`);
   await writeFile(temp, JSON.stringify({ snippets }, null, 2), 'utf8');
   try {
     await rename(temp, target);
@@ -164,7 +167,15 @@ export async function start(context) {
     }
 
     if (method === 'DELETE' && url.pathname.startsWith('/api/snippets/')) {
-      const id = decodeURIComponent(url.pathname.slice('/api/snippets/'.length));
+      const rawId = url.pathname.slice('/api/snippets/'.length);
+      let id;
+      try {
+        id = decodeURIComponent(rawId);
+      } catch {
+        // A malformed percent-encoding must not take the Node process down.
+        sendJson(response, 400, { error: 'encoded_invalid' });
+        return;
+      }
       loadSnippets(dataDir)
         .then(async (snippets) => {
           const next = snippets.filter((item) => item.id !== id);
