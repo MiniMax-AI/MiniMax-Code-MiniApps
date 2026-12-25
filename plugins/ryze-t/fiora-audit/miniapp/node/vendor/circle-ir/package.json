@@ -1,0 +1,124 @@
+{
+  "name": "circle-ir",
+  "version": "4.27.0",
+  "description": "Core library of cognium, the open-source checking engine behind Cognium Autonomous Loop: deterministic taint analysis (SAST) and quality passes for 8 languages",
+  "main": "dist/index.js",
+  "module": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.js"
+    },
+    "./core": {
+      "types": "./dist/core/circle-ir-core.d.ts",
+      "import": "./dist/core/circle-ir-core.js",
+      "require": "./dist/core/circle-ir-core.cjs"
+    },
+    "./browser": {
+      "types": "./dist/browser.d.ts",
+      "import": "./dist/browser/circle-ir.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "sideEffects": false,
+  "files": [
+    "dist",
+    "configs",
+    "examples",
+    "schemas",
+    "docs/SPEC.md",
+    "THIRD_PARTY_NOTICES"
+  ],
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "build": "tsc && node scripts/copy-wasm.mjs",
+    "build:browser": "esbuild src/browser.ts --bundle --format=esm --platform=browser --external:fs --external:fs/promises --external:path --external:module --external:crypto --external:apache-arrow --outfile=dist/browser/circle-ir.js && mkdir -p dist/wasm && cp ../../node_modules/web-tree-sitter/web-tree-sitter.wasm dist/wasm/ && cp wasm/*.wasm dist/wasm/",
+    "build:core": "esbuild src/core-lib.ts --bundle --format=esm --platform=neutral --external:fs --external:fs/promises --external:path --external:module --external:crypto --external:apache-arrow --outfile=dist/core/circle-ir-core.js && esbuild src/core-lib.ts --bundle --format=cjs --platform=neutral --external:fs --external:fs/promises --external:path --external:module --external:crypto --external:apache-arrow --outfile=dist/core/circle-ir-core.cjs && cp dist/core-lib.d.ts dist/core/circle-ir-core.d.ts",
+    "build:all": "npm run build && npm run build:browser && npm run build:core",
+    "clean": "rm -rf dist coverage *.tsbuildinfo *.tgz",
+    "typecheck": "tsc --noEmit",
+    "prepublishOnly": "npm run build:all && npm test",
+    "prepack": "npm run build:all",
+    "dogfood": "npx tsx scripts/dogfood.ts",
+    "config:drift": "npx tsx scripts/config-drift.ts",
+    "passes:gen": "node scripts/gen-pass-registry.mjs",
+    "passes:check": "node scripts/gen-pass-registry.mjs --check"
+  },
+  "keywords": [
+    "sast",
+    "security",
+    "static-analysis",
+    "taint-analysis",
+    "vulnerability-detection",
+    "code-analysis",
+    "java",
+    "javascript",
+    "typescript",
+    "python",
+    "go",
+    "golang",
+    "rust",
+    "bash",
+    "shell",
+    "tree-sitter",
+    "sql-injection",
+    "xss",
+    "command-injection",
+    "path-traversal",
+    "owasp",
+    "cognium",
+    "sarif"
+  ],
+  "author": {
+    "name": "Cognium Labs",
+    "url": "https://github.com/cogniumhq"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cogniumhq/cognium-dev.git",
+    "directory": "packages/circle-ir"
+  },
+  "homepage": "https://cognium.dev",
+  "bugs": {
+    "url": "https://github.com/cogniumhq/cognium-dev/issues"
+  },
+  "funding": {
+    "type": "github",
+    "url": "https://github.com/sponsors/cogniumhq"
+  },
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "type": "module",
+  "publishConfig": {
+    "access": "public",
+    "provenance": true,
+    "registry": "https://registry.npmjs.org/"
+  },
+  "dependencies": {
+    "web-tree-sitter": "file:../web-tree-sitter",
+    "yaml": "file:../yaml"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@vitest/coverage-v8": "^5.1.2",
+    "esbuild": "^0.28.0",
+    "tree-sitter-bash": "^0.25.1",
+    "tree-sitter-html": "^0.23.2",
+    "tree-sitter-java": "^0.23.5",
+    "tree-sitter-python": "^0.25.0",
+    "tree-sitter-rust": "^0.24.0",
+    "tree-sitter-typescript": "^0.23.2",
+    "typescript": "^7.0.2",
+    "vitest": "^5.0.1"
+  },
+  "optionalDependencies": {
+    "apache-arrow": "21.2.0"
+  },
+  "gitHead": "e8589d93316327a37d3fb671d20de59c1e2bbbe9"
+}
