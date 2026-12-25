@@ -9,7 +9,7 @@ Author: [ZRL4142142](https://github.com/ZRL4142142) · Version: `1.0.0`
 ## What it does
 
 - **Background polling** — each monitored target has its own interval (15 s to 24 h). The Node service checks up to three targets concurrently, with a 25 s timeout and a 4 MB response cap per page.
-- **Change detection** — the page HTML is reduced to normalised text lines and fingerprinted. Only a changed fingerprint counts as a change, so re-renders that keep the text identical stay quiet.
+- **Change detection** — the page HTML is reduced to normalised text lines and fingerprinted. Only a changed fingerprint counts as a change, so re-renders that keep the text identical stay quiet. A response that is not 2xx is an error state, never a change: the previous snapshot and fingerprint are kept, so a 502 does not become a "the page changed" alert and the site recovering does not fire a second one.
 - **Before and after snapshots** — every change keeps the raw HTML, the normalised text and the metadata of both versions. The detail view shows a line-by-line diff with additions and deletions marked, and either snapshot can be read on its own.
 - **Five categories** — price, stock, announcement, competitor and job. The sidebar filters the change feed by category, and each target carries the category it belongs to.
 - **Push, not polling** — a change reaches the open page over Server-Sent Events the moment it is detected. It can also raise a desktop notification and post to a group-bot webhook you configure.
@@ -64,7 +64,7 @@ Built against the MiniMax Code **3.1.20** package contract (`permissions`, `wind
 Verified in this repository's own harness, with MiniMax Code **3.1.20** as the contract version:
 
 - `npm run check` in this repository reports no errors and no warnings for this package.
-- `node --test tests/smoke.test.mjs` passes: the page is served, targets are seeded, a first check establishes a baseline without a change, a later check records a change with a line diff, the before and after snapshots are written to the data directory, an SSE client receives the change event, all five MCP tools answer over Streamable HTTP, target create/update/delete works, an unknown category is refused with 400, and the summary endpoint returns an Agent summary.
+- `node --test tests/smoke.test.mjs` passes (12 cases): the page is served, targets are seeded, a first check establishes a baseline without a change, a later check records a change with a line diff, the before and after snapshots are written to the data directory, an SSE client receives the change event, all five MCP tools answer over Streamable HTTP, target create/update/delete works, an unknown category is refused with 400, and the summary endpoint returns an Agent summary. Four further cases lock down the issues found in review: a raw request whose path contains a dot segment is refused, the MCP snapshot tool refuses an unsafe target id, a non-2xx response never becomes a change, snapshot pruning removes the metadata file as well, `dispose()` closes open SSE connections and returns promptly, and only `http`, `https` and `fixture:` are accepted as target URLs.
 - The MCP endpoint was additionally driven by the official `@modelcontextprotocol/sdk` 1.32.3 Streamable HTTP client: `initialize`, `tools/list`, every `tools/call`, and the error path all behave as expected.
 - The page was exercised at the DOM level with jsdom: category filtering, change cards, diff rows with additions and deletions marked, the before-snapshot tab, the scan button and the settings panel.
 
@@ -72,7 +72,7 @@ Verified in this repository's own harness, with MiniMax Code **3.1.20** as the c
 
 ## Data & access
 
-- **Files read** — the web pages you configure as targets (one HTTP GET per check), and the package's own `miniapp/client/` files, which the Node service reads to serve the page. Nothing else on disk is read: no Host files, no browser profile, no user documents.
+- **Files read** — the web pages you configure as targets (one HTTP GET per check), and the package's own `miniapp/client/` files, which the Node service reads to serve the page. Nothing else on disk is read: no Host files, no browser profile, no user documents. Snapshot paths are checked before they are opened: a target or snapshot id has to be a plain ASCII name, and a raw request path that contains a dot segment is refused before routing, so a snapshot read can only ever reach `<dataDir>/snapshots/<targetId>/`.
 - **Files written** — only under the directory the Host passes as `context.dataDir`:
   - `targets.json` — monitored targets and settings
   - `changes.json` — the change records
@@ -81,7 +81,7 @@ Verified in this repository's own harness, with MiniMax Code **3.1.20** as the c
 
   The path comes from `context.dataDir` alone; nothing is hardcoded and nothing outside that directory is written. Each JSON write goes to a temporary file and is renamed over the target, so a reader never sees a half-written file. The most recent 800 changes and 40 snapshots per target are kept; older ones are deleted.
 - **Browser storage** — none. The page keeps no state in local storage or cookies.
-- **Network** — the target URLs you configure, one GET each per interval, with a 25 s timeout and a 4 MB cap. If you set a group-bot webhook in the settings, one POST is sent per change to that address. There is no telemetry, no analytics and no other host contacted. The five built-in demo pages are generated inside the process and never touch the network.
+- **Network** — the target URLs you configure, one GET each per interval, with a 25 s timeout and a 4 MB cap. Only `http`, `https` and `fixture:` are accepted as target URLs and only `http` or `https` as a webhook; anything else is refused when it is saved, so a `file:` URL can never point the fetcher at the local disk. If you set a group-bot webhook in the settings, one POST is sent per change to that address. There is no telemetry, no analytics and no other host contacted. The five built-in demo pages are generated inside the process and never touch the network.
 - **Subprocesses** — none.
 - **Agent turns** — `permissions.agent: ["run"]` is declared. An Agent turn is started when you press **Summarise today with the Agent**, when the optional auto-summary is on and a change arrives, or when the Agent calls the `summarize_changes` MCP tool. The turn runs in this Mini App's own Agent session with the runtime's default model; the prompt contains the recorded changes and instructs the Agent to answer from them alone.
 - **Conversations read** — none. `permissions.session` is not declared, so the app cannot read your chat history. The Agent sessions it creates belong to the Mini App and do not appear in your session list.

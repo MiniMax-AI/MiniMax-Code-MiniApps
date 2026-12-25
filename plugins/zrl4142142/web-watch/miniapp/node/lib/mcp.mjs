@@ -4,7 +4,7 @@
 
 import { categoryLabel } from './categories.mjs';
 import { summarizeChanges, buildDigest } from './agent.mjs';
-import { hoursAgoIso } from './util.mjs';
+import { hoursAgoIso, isSafePathSegment } from './util.mjs';
 
 const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const DEFAULT_PROTOCOL = '2025-06-18';
@@ -165,6 +165,9 @@ export function createMcpHandler({ store, context, logger }) {
       case 'get_snapshot_text': {
         const targetId = String(args.targetId ?? '');
         const snapshotId = String(args.snapshotId ?? '');
+        if (!isSafePathSegment(targetId) || !isSafePathSegment(snapshotId)) {
+          return textResult('targetId 或 snapshotId 不合法', true);
+        }
         const snapshot = await store.readSnapshot(targetId, snapshotId);
         if (!snapshot) return textResult(`找不到快照：${targetId}/${snapshotId}`, true);
         return jsonResult({

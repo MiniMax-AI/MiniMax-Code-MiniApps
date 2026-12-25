@@ -24,6 +24,19 @@ export function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
 }
 
+/**
+ * 校验单个路径段（目标 ID、快照 ID）。
+ * 只接受 ASCII 字母数字与 . _ -，并拒绝任何含 '..' 的片段，
+ * 避免 '..'、'../..' 之类把读取带出快照目录。
+ */
+export function isSafePathSegment(value) {
+  if (typeof value !== 'string') return false;
+  if (!value || value.length > 128) return false;
+  if (!/^[A-Za-z0-9._-]+$/.test(value)) return false;
+  if (value.includes('..')) return false;
+  return true;
+}
+
 export function todayKey(date = new Date()) {
   const d = new Date(date);
   const pad = (n) => String(n).padStart(2, '0');

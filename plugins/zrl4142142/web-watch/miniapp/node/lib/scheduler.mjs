@@ -71,6 +71,20 @@ export class Scheduler {
       const result = await fetchTarget(target, { timeoutMs: 25_000 });
       this.stats.checks += 1;
       this.stats.lastCheckAt = nowIso();
+
+      // 失败响应不是页面内容：保留上一份快照与指纹，不记变更、不推送。
+      // 否则一次 5xx 会把错误页当成「页面变了」，站点恢复时还会再报一次。
+      if (!result.ok) {
+        this.store.updateTarget(target.id, {
+          lastCheckedAt: result.fetchedAt,
+          lastStatus: 'http_error',
+          lastError: `HTTP ${result.status}`,
+          lastDurationMs: result.durationMs,
+        });
+        this.onStatus(target);
+        return { targetId: target.id, changed: false, error: `http_${result.status}` };
+      }
+
       const previousHash = target.lastHash ?? null;
       const previousSnapshotId = target.lastSnapshotId ?? null;
       const changed = previousHash !== null && previousHash !== result.hash;
@@ -117,8 +131,8 @@ export class Scheduler {
 
       this.store.updateTarget(target.id, {
         lastCheckedAt: result.fetchedAt,
-        lastStatus: result.ok ? 'ok' : 'http_error',
-        lastError: result.ok ? null : `HTTP ${result.status}`,
+        lastStatus: 'ok',
+        lastError: null,
         lastHash: result.hash,
         lastSnapshotId: newSnapshotId,
         lastDurationMs: result.durationMs,

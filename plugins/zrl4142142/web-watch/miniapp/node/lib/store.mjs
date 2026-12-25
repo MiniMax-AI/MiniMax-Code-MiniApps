@@ -3,7 +3,7 @@
 
 import { mkdir, readFile, writeFile, rename, rm, readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { nowIso, nextSeq, safeJsonParse } from './util.mjs';
+import { nowIso, nextSeq, safeJsonParse, isSafePathSegment } from './util.mjs';
 
 const MAX_CHANGES = 800;
 const MAX_SNAPSHOTS_PER_TARGET = 40;
@@ -144,6 +144,7 @@ export class Store {
   // ---- 快照 ----
 
   snapshotDir(targetId) {
+    if (!isSafePathSegment(targetId)) throw new Error('unsafe_target_id');
     return join(this.snapshotsDir, targetId);
   }
 
@@ -169,7 +170,7 @@ export class Store {
   }
 
   async readSnapshot(targetId, snapshotId) {
-    if (!/^[A-Za-z0-9._-]+$/.test(String(snapshotId))) return null;
+    if (!isSafePathSegment(targetId) || !isSafePathSegment(snapshotId)) return null;
     const dir = this.snapshotDir(targetId);
     const meta = safeJsonParse(await readText(join(dir, `${snapshotId}.json`)), null);
     if (!meta) return null;
@@ -178,7 +179,7 @@ export class Store {
   }
 
   async readSnapshotHtml(targetId, snapshotId) {
-    if (!/^[A-Za-z0-9._-]+$/.test(String(snapshotId))) return null;
+    if (!isSafePathSegment(targetId) || !isSafePathSegment(snapshotId)) return null;
     return await readText(join(this.snapshotDir(targetId), `${snapshotId}.html`));
   }
 
@@ -200,7 +201,7 @@ export class Store {
     metas.sort((a, b) => b.time - a.time);
     for (const old of metas.slice(keep)) {
       const base = old.name.replace(/\.json$/, '');
-      await rm(join(dir, base), { force: true });
+      await rm(join(dir, `${base}.json`), { force: true });
       await rm(join(dir, `${base}.txt`), { force: true });
       await rm(join(dir, `${base}.html`), { force: true });
     }

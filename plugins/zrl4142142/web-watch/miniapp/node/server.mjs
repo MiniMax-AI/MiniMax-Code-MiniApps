@@ -13,11 +13,54 @@ import { summarizeChanges } from './lib/agent.mjs';
 import { defaultTargets } from './lib/seeds.mjs';
 import { CATEGORIES, CATEGORY_KEYS, EXTRACT_MODES, categoryLabel, isCategory, isExtractMode } from './lib/categories.mjs';
 import { bumpFixture, FIXTURE_KINDS } from './lib/fixtures.mjs';
-import { nowIso, clamp, nextSeq } from './lib/util.mjs';
+import { nowIso, clamp, nextSeq, isSafePathSegment } from './lib/util.mjs';
 
 const SURFACE_PATH = '/watch';
 const MCP_PATH = '/mcp/web-watch';
 const MAX_BODY = 512 * 1024;
+// 只允许这些协议作为监控目标与 webhook，避免 file: 之类把本机文件带进来。
+const TARGET_URL_SCHEMES = new Set(['http:', 'https:', 'fixture:']);
+const WEBHOOK_URL_SCHEMES = new Set(['http:', 'https:']);
+
+function urlProtocol(value) {
+  try {
+    return new URL(String(value)).protocol;
+  } catch {
+    return null;
+  }
+}
+
+function hasAllowedScheme(value, schemes) {
+  const protocol = urlProtocol(value);
+  return protocol !== null && schemes.has(protocol);
+}
+
+function safeDecode(value) {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 原始路径里出现点段（'.'、'..' 或它们的百分号编码形式）就拒绝。
+ * URL 解析会把 %2e%2e 规范化成别的路由（'/api/snapshots/%2e%2e/settings'
+ * 会变成 '/api/settings'），所以必须在规范化之前拦。
+ */
+function hasDotSegment(rawPath) {
+  const pathOnly = String(rawPath ?? '').split('?')[0];
+  for (const segment of pathOnly.split('/')) {
+    let decoded = segment;
+    try {
+      decoded = decodeURIComponent(segment);
+    } catch {
+      return true;
+    }
+    if (decoded === '.' || decoded === '..' || decoded.includes('..')) return true;
+  }
+  return false;
+}
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -102,6 +145,7 @@ export async function start(context) {
     }
   }
 
+  const heartbeats = new Set();
   const server = createServer((req, res) => {
     handleRequest(req, res).catch((error) => {
       logger.error('web-watch.request.failed', { error: String(error?.message ?? error) });
@@ -115,6 +159,12 @@ export async function start(context) {
   async function handleRequest(req, res) {
     const url = new URL(req.url ?? '/', `http://${context.listen.host}:${context.listen.port}`);
     const path = decodeURIComponent(url.pathname);
+
+    // 点段一律拒绝，避免被规范化到别的路由上。
+    if (hasDotSegment(req.url ?? '')) {
+      sendJson(res, 404, { error: 'not_found' });
+      return;
+    }
 
     // 托管 MCP
     if (path === MCP_PATH) {
@@ -150,8 +200,10 @@ export async function start(context) {
         }
       }, 25_000);
       heartbeat.unref?.();
+      heartbeats.add(heartbeat);
       req.on('close', () => {
         clearInterval(heartbeat);
+        heartbeats.delete(heartbeat);
         remove();
       });
       return;
@@ -234,6 +286,10 @@ export async function start(context) {
             sendJson(res, 400, { error: 'invalid_url', message: 'URL 不能为空' });
             return;
           }
+          if (!hasAllowedScheme(url, TARGET_URL_SCHEMES)) {
+            sendJson(res, 400, { error: 'invalid_url', message: '只支持 http、https 或 fixture:// 开头' });
+            return;
+          }
           patch.url = url;
           patch.fixture = url.startsWith('fixture://');
         }
@@ -308,9 +364,15 @@ export async function start(context) {
       return;
     }
 
-    const snapshotMatch = path.match(/\/api\/snapshots\/([^/]+)\/([^/]+)$/);
+    // 按原始路径分段匹配：解码后的斜杠不能改变路由，路径段再单独校验。
+    const snapshotMatch = url.pathname.match(/\/api\/snapshots\/([^/]+)\/([^/]+)$/);
     if (snapshotMatch) {
-      const [, targetId, snapshotId] = snapshotMatch;
+      const targetId = safeDecode(snapshotMatch[1]);
+      const snapshotId = safeDecode(snapshotMatch[2]);
+      if (!targetId || !snapshotId || !isSafePathSegment(targetId) || !isSafePathSegment(snapshotId)) {
+        sendJson(res, 404, { error: 'not_found' });
+        return;
+      }
       if (url.searchParams.get('raw') === 'html') {
         const html = await store.readSnapshotHtml(targetId, snapshotId);
         sendJson(res, 200, { targetId, snapshotId, html });
@@ -351,7 +413,14 @@ export async function start(context) {
         const body = await readJson(req);
         if (body.autoSummarize !== undefined) store.settings.autoSummarize = Boolean(body.autoSummarize);
         if (body.desktopNotify !== undefined) store.settings.desktopNotify = Boolean(body.desktopNotify);
-        if (body.webhookUrl !== undefined) store.settings.webhookUrl = String(body.webhookUrl).trim().slice(0, 500);
+        if (body.webhookUrl !== undefined) {
+          const webhookUrl = String(body.webhookUrl).trim().slice(0, 500);
+          if (webhookUrl && !hasAllowedScheme(webhookUrl, WEBHOOK_URL_SCHEMES)) {
+            sendJson(res, 400, { error: 'invalid_webhook_url', message: 'webhook 只支持 http 或 https' });
+            return;
+          }
+          store.settings.webhookUrl = webhookUrl;
+        }
         await store.persistSettings();
       }
       sendJson(res, 200, {
@@ -410,6 +479,7 @@ export async function start(context) {
     const url = String(body?.url ?? '').trim().slice(0, 1000);
     const category = body?.category;
     if (!name || !url || !isCategory(category)) return null;
+    if (!hasAllowedScheme(url, TARGET_URL_SCHEMES)) return null;
     const extract = isExtractMode(body?.extract) ? body.extract : 'auto';
     const intervalSec = clamp(Number(body?.intervalSec) || 60, 15, 86400);
     const now = nowIso();
@@ -441,7 +511,12 @@ export async function start(context) {
     if (disposed) return;
     disposed = true;
     scheduler.stop();
+    for (const heartbeat of heartbeats) clearInterval(heartbeat);
+    heartbeats.clear();
+    notifier.closeAll();
     context.signal.removeEventListener('abort', onAbort);
+    // SSE 是长连接，不主动断开会挂住 close()。
+    server.closeAllConnections?.();
     await close(server);
   };
   const onAbort = () => { void dispose(); };

@@ -1,11 +1,14 @@
-// 端到端冒烟测试：用假的宿主 context 拉起 Node 服务，覆盖抓取→差异→快照→推送→MCP→CRUD。
-// 运行：node --test tests/
+// 端到端冒烟测试：用假的宿主 context 拉起 Node 服务，覆盖抓取→差异→快照→推送→MCP→CRUD，
+// 并锁住审阅中发现的四个问题：路径穿越、非 2xx 被当成变更、快照清理漏删元数据、dispose 挂住。
+// 运行：node --test tests/smoke.test.mjs
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createServer } from 'node:http';
+import { connect } from 'node:net';
 
 import { start } from '../miniapp/node/server.mjs';
 
@@ -29,12 +32,15 @@ async function withService(run) {
     },
   };
   const lifecycle = await start(context);
-  try {
-    await run({ dataDir });
-  } finally {
+  const dispose = async () => {
     await lifecycle.dispose();
     controller.abort();
     await rm(dataDir, { recursive: true, force: true });
+  };
+  try {
+    await run({ dataDir, dispose });
+  } finally {
+    await dispose();
   }
 }
 
@@ -44,11 +50,30 @@ const post = (path, body) => fetch(`${BASE}${path}`, {
   headers: { 'content-type': 'application/json' },
   body: body ? JSON.stringify(body) : undefined,
 }).then((r) => r.json());
+const postRaw = (path, body) => fetch(`${BASE}${path}`, {
+  method: 'POST',
+  headers: { 'content-type': 'application/json' },
+  body: body ? JSON.stringify(body) : undefined,
+});
 const rpc = (payload) => fetch(`${BASE}/mcp/web-watch`, {
   method: 'POST',
   headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
   body: JSON.stringify(payload),
 }).then((r) => r.json());
+
+// fetch 会在发出前把 %2e%2e 规范化掉，穿越必须用裸请求原样发出。
+function rawRequest(path) {
+  return new Promise((resolve, reject) => {
+    const socket = connect(PORT, '127.0.0.1', () => {
+      socket.write(`GET ${path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n`);
+    });
+    let data = '';
+    socket.setEncoding('utf8');
+    socket.on('data', (chunk) => { data += chunk; });
+    socket.on('end', () => resolve(data));
+    socket.on('error', reject);
+  });
+}
 
 test('页面与默认目标', async () => {
   await withService(async () => {
@@ -160,11 +185,7 @@ test('目标增删改查与入参校验', async () => {
     const removed = await fetch(`${BASE}/api/targets/${created.target.id}`, { method: 'DELETE' }).then((r) => r.json());
     assert.equal(removed.removed, true);
 
-    const bad = await fetch(`${BASE}/api/targets`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ name: 'x', category: 'nope', url: 'https://example.com' }),
-    });
+    const bad = await postRaw('/api/targets', { name: 'x', category: 'nope', url: 'https://example.com' });
     assert.equal(bad.status, 400);
   });
 });
@@ -178,5 +199,148 @@ test('摘要接口', async () => {
     assert.ok(summary.count > 0);
     assert.equal(summary.source, 'agent');
     assert.ok(summary.text.length > 0);
+  });
+});
+
+// ---- 审阅中发现的四个问题，各有一条回归测试 ----
+
+test('快照接口拒绝路径穿越', async () => {
+  await withService(async () => {
+    // 让 dataDir 下真的存在 settings.json，穿越若成立就会读到它
+    await postRaw('/api/settings', { webhookUrl: 'https://example.com/hook' });
+
+    // %2e%2e 会被 URL 规范化成别的路由，原始路径里的点段必须先被拒绝。
+    for (const raw of [
+      '/api/snapshots/%2e%2e/settings',
+      '/api/snapshots/..%2f..%2fsettings/x',
+      '/api/snapshots/seed-price/%2e%2e%2f%2e%2e%2fsettings',
+    ]) {
+      const response = await rawRequest(raw);
+      assert.match(response, /^HTTP\/1\.1 404 /, `${raw} 必须被拒绝`);
+      assert.doesNotMatch(response, /webhook/i, '不能泄露 settings.json 的内容');
+    }
+
+    // 正常读取快照仍然可用
+    await post('/api/targets/seed-price/check');
+    await post('/api/fixtures/price/advance');
+    await post('/api/targets/seed-price/check');
+    const state = await get('/api/state?category=price');
+    const change = state.changes.find((c) => c.targetId === 'seed-price');
+    assert.ok(change, '先产生一条变更');
+    const ok = await fetch(`${BASE}/api/snapshots/seed-price/${change.newSnapshotId}`);
+    assert.equal(ok.status, 200);
+    const payload = await ok.json();
+    assert.ok(payload.snapshot.text.length > 0);
+  });
+});
+
+test('MCP 工具拒绝路径穿越', async () => {
+  await withService(async () => {
+    const result = await rpc({
+      jsonrpc: '2.0', id: 1, method: 'tools/call',
+      params: { name: 'get_snapshot_text', arguments: { targetId: '../..', snapshotId: 'settings' } },
+    });
+    assert.equal(result.result.isError, true);
+    assert.doesNotMatch(result.result.content[0].text, /webhook/i);
+  });
+});
+
+test('非 2xx 响应不会记成变更', async () => {
+  let mode = 'error';
+  const upstream = createServer((request, response) => {
+    if (mode === 'error') {
+      response.writeHead(502, { 'content-type': 'text/html; charset=utf-8' });
+      response.end('<html><body><h1>502 Bad Gateway</h1></body></html>');
+      return;
+    }
+    const price = mode === 'ok' ? '199' : '299';
+    response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    response.end(`<html><body><h1>价格</h1><p>¥${price}.00</p></body></html>`);
+  });
+  await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+  const port = upstream.address().port;
+
+  await withService(async () => {
+    const created = await post('/api/targets', {
+      name: '故障站点', category: 'price', url: `http://127.0.0.1:${port}/price`,
+    });
+    const id = created.target.id;
+
+    // 502：记为错误状态，不记变更，也不把错误页当成新快照
+    const failed = await post(`/api/targets/${id}/check`);
+    assert.equal(failed.result.changed, false);
+    let state = await get('/api/state?category=price');
+    let target = state.targets.find((t) => t.id === id);
+    assert.equal(target.lastStatus, 'http_error');
+    assert.match(target.lastError, /502/);
+    assert.equal(state.changes.filter((c) => c.targetId === id).length, 0);
+
+    // 站点恢复：建立基线，而不是"从错误页到正常页"的假变更
+    mode = 'ok';
+    const recovered = await post(`/api/targets/${id}/check`);
+    assert.equal(recovered.result.changed, false);
+    state = await get('/api/state?category=price');
+    target = state.targets.find((t) => t.id === id);
+    assert.equal(target.lastStatus, 'ok');
+    assert.equal(state.changes.filter((c) => c.targetId === id).length, 0);
+
+    // 内容真的变了才记变更
+    mode = 'changed';
+    const changed = await post(`/api/targets/${id}/check`);
+    assert.equal(changed.result.changed, true);
+    state = await get('/api/state?category=price');
+    assert.equal(state.changes.filter((c) => c.targetId === id).length, 1);
+  });
+
+  await new Promise((resolve) => upstream.close(resolve));
+});
+
+test('快照清理会一并删除元数据文件', async () => {
+  await withService(async ({ dataDir }) => {
+    await post('/api/targets/seed-price/check');
+    for (let i = 0; i < 45; i += 1) {
+      await post('/api/fixtures/price/advance');
+      await post('/api/targets/seed-price/check');
+    }
+    const files = await readdir(join(dataDir, 'snapshots', 'seed-price'));
+    const metas = files.filter((f) => f.endsWith('.json'));
+    const texts = files.filter((f) => f.endsWith('.txt'));
+    const htmls = files.filter((f) => f.endsWith('.html'));
+    assert.ok(metas.length > 0);
+    assert.equal(metas.length, texts.length, '.json 与 .txt 数量应当一致');
+    assert.equal(metas.length, htmls.length, '.json 与 .html 数量应当一致');
+    assert.ok(metas.length <= 40, `只保留最近 40 份，实际 ${metas.length}`);
+  });
+});
+
+test('dispose 会断开 SSE 连接并及时返回', async () => {
+  await withService(async ({ dispose }) => {
+    const response = await fetch(`${BASE}/api/events`);
+    const reader = response.body.getReader();
+    await reader.read();
+    const started = Date.now();
+    await dispose();
+    assert.ok(Date.now() - started < 3000, 'dispose 必须在 3 秒内返回');
+    await reader.cancel().catch(() => {});
+  });
+});
+
+test('只接受 http(s) 与 fixture 协议', async () => {
+  await withService(async () => {
+    const fileTarget = await postRaw('/api/targets', {
+      name: '本地文件', category: 'price', url: 'file:///etc/passwd',
+    });
+    assert.equal(fileTarget.status, 400);
+
+    const fileHook = await postRaw('/api/settings', { webhookUrl: 'file:///tmp/x' });
+    assert.equal(fileHook.status, 400);
+
+    const okHook = await postRaw('/api/settings', { webhookUrl: 'https://example.com/hook' });
+    assert.equal(okHook.status, 200);
+
+    const okTarget = await postRaw('/api/targets', {
+      name: '正常目标', category: 'price', url: 'https://example.com/price',
+    });
+    assert.equal(okTarget.status, 201);
   });
 });

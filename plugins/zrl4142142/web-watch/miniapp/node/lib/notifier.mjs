@@ -28,6 +28,18 @@ export class Notifier {
     return this.clients.size;
   }
 
+  /** 结束所有 SSE 连接，供 dispose 收尾时调用。 */
+  closeAll() {
+    for (const client of this.clients) {
+      try {
+        client.res.end();
+      } catch {
+        /* ignore */
+      }
+    }
+    this.clients.clear();
+  }
+
   /** 按 webhook 域名猜协议；猜不到就用通用 text 格式。 */
   async pushWebhook(url, title, content) {
     if (!url) return { sent: false, reason: 'no_webhook' };
