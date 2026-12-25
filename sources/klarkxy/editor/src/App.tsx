@@ -25,10 +25,28 @@ const host: any = (window as any).miniapp ?? (window as any).mcode?.miniapp;
 export function App() {
   const docIdRef = useRef('');
   const docPathRef = useRef('');
+  const linkNavRef = useRef<(rawUrl: string) => Promise<void>>(async () => {});
   const editorHost = useRef<HTMLDivElement | null>(null);
   const bridgeRef = useRef<any>(null);
   const editor = useCreateBlockNote(
-    createEditorOptions(() => docIdRef.current || bridgeRef.current?.docId || ''),
+    createEditorOptions(
+      () => docIdRef.current || bridgeRef.current?.docId || '',
+      (event: MouseEvent) => {
+        const target = event.target as HTMLElement | null;
+        const anchor = target?.closest('a[href]') as HTMLAnchorElement | null;
+        if (!anchor) return false;
+        event.preventDefault();
+        if (event.metaKey || event.ctrlKey) {
+          event.stopPropagation();
+          const rawHref = anchor.getAttribute('href') ?? '';
+          void linkNavRef.current(rawHref);
+          return true;
+        }
+        // Returning false suppresses BlockNote's default window.open while letting
+        // ProseMirror place the cursor inside the link so CustomLinkToolbar appears.
+        return false;
+      },
+    ),
   );
   const [docPath, setDocPath] = useState('');
   docPathRef.current = docPath;
@@ -97,15 +115,14 @@ export function App() {
     async (path: string, create: boolean, workspaceDir?: string) => {
       const bridge = bridgeRef.current;
       if (!bridge) return false;
-      const effectiveWorkspace = workspaceDir || workspaceRef.current || undefined;
+      const effectiveWorkspace = workspaceDir !== undefined ? workspaceDir : workspaceRef.current;
       try {
-        const opened = await bridge.openDocument(path, create, effectiveWorkspace);
+        const opened = await bridge.openDocument(path, create, effectiveWorkspace || undefined);
         setDocPath(opened.docPath);
         docPathRef.current = opened.docPath;
         const mirrored = await bridge.start({
           docId: opened.docId,
           docPath: opened.docPath,
-          workspaceDir: opened.workspaceDir || effectiveWorkspace,
         });
         const folded = (mirrored?.blocks ?? [])
           .filter((block: any) => block.folded)
@@ -168,7 +185,6 @@ export function App() {
     [openPath, scrollToHeading],
   );
 
-  const linkNavRef = useRef(handleLinkNavigation);
   linkNavRef.current = handleLinkNavigation;
   const CustomLinkToolbar = useMemo(
     () => createCustomLinkToolbar((url: string) => void linkNavRef.current(url)),
@@ -255,7 +271,7 @@ export function App() {
         current?.docPath
       ) {
         setModal(null);
-        await openPath(current.docPath, false, current.workspaceDir || workspace);
+        await openPath(current.docPath, false, workspace);
         return;
       }
 
@@ -313,6 +329,11 @@ export function App() {
     // never resolve to http://127.0.0.1:<port>/... or navigate the Mini App page.
     event.preventDefault();
     const isNonEditable = Boolean(anchor.closest('[contenteditable="false"]'));
+    const isEditableBlockNoteLink =
+      anchor.getAttribute('data-inline-content-type') === 'link' && !isNonEditable;
+    // Editable BlockNote links are handled by links.onClick in createEditorOptions
+    // (avoiding double-firing on Ctrl/Cmd+click while still handling non-editable anchors).
+    if (isEditableBlockNoteLink) return;
     if (event.metaKey || event.ctrlKey || isNonEditable) {
       event.stopPropagation();
       void linkNavRef.current(rawHref);

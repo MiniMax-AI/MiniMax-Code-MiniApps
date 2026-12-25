@@ -191,11 +191,8 @@ export function createEditorBridge(editor: any, options: any) {
     }
   };
 
-  const start = (doc: { docId: string; docPath: string; workspaceDir?: string }) => {
+  const start = (doc: { docId: string; docPath: string }) => {
     setDocIdentity(doc.docId, doc.docPath);
-    if (doc.workspaceDir !== undefined && doc.workspaceDir) {
-      activeWorkspace = String(doc.workspaceDir).trim();
-    }
     edited = false;
     connect();
     return mirror();

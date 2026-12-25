@@ -17,9 +17,13 @@ export const editorOptions = {
   },
 };
 
-export function createEditorOptions(getDocId: () => string) {
+export function createEditorOptions(
+  getDocId: () => string,
+  onLinkClick?: (event: MouseEvent, editor: any) => boolean | void,
+) {
   return {
     ...editorOptions,
     resolveFileUrl: async (url: string) => resolveAssetUrl(url, getDocId()),
+    ...(onLinkClick ? { links: { onClick: onLinkClick } } : {}),
   };
 }
