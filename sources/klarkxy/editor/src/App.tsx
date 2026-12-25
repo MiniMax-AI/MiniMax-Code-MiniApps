@@ -432,6 +432,7 @@ export function App() {
         <FileModal
           mode={modal}
           workspace={workspace}
+          currentDocPath={docPath}
           onClose={() => setModal(null)}
           onOpen={(path: string, create: boolean) => {
             setModal(null);
