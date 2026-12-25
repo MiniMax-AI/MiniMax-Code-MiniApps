@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "name": "xhs-content-os",
   "displayName": "笔记内容创作台",
-  "version": "1.0.16",
+  "version": "1.0.17",
   "description": "本地优先的笔记内容创作台（可用于小红书笔记的创作准备）：文章与视频脚本、灵感素材、3:4 图文卡片测高排版、发布前本地质检、代码生成视频与 MCode 副驾驶。",
   "author": "抱抱大鹅",
   "icon": "icon.png",

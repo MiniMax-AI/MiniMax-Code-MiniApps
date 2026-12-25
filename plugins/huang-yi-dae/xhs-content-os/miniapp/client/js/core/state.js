@@ -147,7 +147,11 @@ export function draftKey(kind, itemId, file = '') {
   return `xhs-draft:${kind}:${itemId}${file ? `:${file}` : ''}`;
 }
 
-const draftWrites = new Map();
+export const DRAFT_DEBOUNCE_MS = 250;
+// 每个草稿 key 最多保留一份最新待写值与一个进行中的网络任务：
+// 连续打字时只做防抖合并，避免每次按键都触发一次 HTTP PUT + 服务端 fsync。
+const draftPending = new Map();
+const draftInFlight = new Map();
 
 function draftQuery(key) {
   const [prefix, kind, itemId, file = ''] = String(key).split(':');
@@ -165,6 +169,19 @@ async function requestDraft(key, options = {}) {
 }
 
 export async function readDraft(key) {
+  // 若本页仍有尚未落盘的最新暂存值，优先直接返回，避免防抖窗口内回读到旧草稿。
+  if (draftPending.has(key)) {
+    const pendingValue = draftPending.get(key).value;
+    return typeof pendingValue === 'string' ? pendingValue : null;
+  }
+  const inFlight = draftInFlight.get(key);
+  if (inFlight) {
+    await inFlight.catch(() => {});
+    if (draftPending.has(key)) {
+      const pendingValue = draftPending.get(key).value;
+      return typeof pendingValue === 'string' ? pendingValue : null;
+    }
+  }
   try {
     const payload = await requestDraft(key);
     return typeof payload.value === 'string' ? payload.value : null;
@@ -186,15 +203,71 @@ async function persistDraft(key, value) {
   });
 }
 
-export function writeDraft(key, value) {
-  const previous = draftWrites.get(key) || Promise.resolve();
-  const task = previous.catch(() => undefined).then(() => persistDraft(key, value));
-  draftWrites.set(key, task);
-  task.finally(() => {
-    if (draftWrites.get(key) === task) draftWrites.delete(key);
+function settleWaiters(waiters, error) {
+  for (const waiter of waiters) {
+    if (error) waiter.reject(error);
+    else waiter.resolve();
+  }
+}
+
+function pumpDraft(key) {
+  if (draftInFlight.has(key)) return draftInFlight.get(key);
+  const run = (async () => {
+    let lastError = null;
+    while (draftPending.has(key) && draftPending.get(key).timer === null) {
+      const entry = draftPending.get(key);
+      draftPending.delete(key);
+      try {
+        await persistDraft(key, entry.value);
+        settleWaiters(entry.waiters, null);
+      } catch (error) {
+        lastError = error;
+        console.warn('草稿保存失败', error);
+        settleWaiters(entry.waiters, error);
+      }
+    }
+    if (lastError) throw lastError;
+  })();
+  draftInFlight.set(key, run);
+  run.finally(() => {
+    if (draftInFlight.get(key) === run) draftInFlight.delete(key);
+    // 若在收尾瞬间又有新的立即可写条目，继续冲刷。
+    const next = draftPending.get(key);
+    if (next && next.timer === null) {
+      pumpDraft(key).catch(() => {});
+    }
   }).catch(() => {});
-  task.catch((error) => console.warn('草稿保存失败', error));
-  return task;
+  return run;
+}
+
+export function writeDraft(key, value, options = {}) {
+  const immediate = value === null || options.immediate === true;
+  let entry = draftPending.get(key);
+  if (!entry) {
+    entry = { value, timer: null, waiters: [] };
+    draftPending.set(key, entry);
+  } else {
+    entry.value = value;
+    if (entry.timer !== null) {
+      clearTimeout(entry.timer);
+      entry.timer = null;
+    }
+  }
+  const waiterPromise = new Promise((resolve, reject) => {
+    entry.waiters.push({ resolve, reject });
+  });
+  // 防止未显式 await 的调用方在网络异常时触发 unhandledrejection。
+  waiterPromise.catch(() => {});
+  if (immediate) {
+    pumpDraft(key).catch(() => {});
+  } else {
+    entry.timer = setTimeout(() => {
+      const current = draftPending.get(key);
+      if (current) current.timer = null;
+      pumpDraft(key).catch(() => {});
+    }, DRAFT_DEBOUNCE_MS);
+  }
+  return waiterPromise;
 }
 
 export async function readDraftRecord(key) {
@@ -220,9 +293,25 @@ export function writeDraftRecord(key, content, baseHash, baseContent = '') {
 }
 
 export async function flushDrafts() {
-  const tasks = [...draftWrites.values()];
-  const results = await Promise.allSettled(tasks);
-  return { flushed: tasks.length, failed: results.filter((result) => result.status === 'rejected').length };
+  let flushed = 0;
+  let failed = 0;
+  while (draftPending.size > 0 || draftInFlight.size > 0) {
+    const keys = [...draftPending.keys()];
+    for (const key of keys) {
+      const entry = draftPending.get(key);
+      if (entry && entry.timer !== null) {
+        clearTimeout(entry.timer);
+        entry.timer = null;
+      }
+      pumpDraft(key).catch(() => {});
+    }
+    const tasks = [...draftInFlight.values()];
+    if (tasks.length === 0) break;
+    const results = await Promise.allSettled(tasks);
+    flushed += tasks.length;
+    failed += results.filter((result) => result.status === 'rejected').length;
+  }
+  return { flushed, failed };
 }
 
 export function makeButton(label, className, attributes, handler) {

@@ -56,4 +56,4 @@
 
 ## 许可证与图标说明
 
-项目源码采用 LICENSE 中的 MIT 许可。包内 icon.png 与官方 hello-miniapp 示例图标逐字节相同，不是作者原创作品。示例的完整 MIT 许可与版权人 MiniMax 保留在 THIRD_PARTY_LICENSES.md。用户工作区内容与被剪藏素材不在这些许可证范围内。
+项目源码及包内 512×512 `icon.png` 采用 LICENSE 中的 MIT 许可。`package.json` 中的 Mini App 声明沿用官方 `examples/hello-miniapp` 结构，其 MIT 许可与版权人 MiniMax 保留在 THIRD_PARTY_LICENSES.md。用户工作区内容与被剪藏素材不在这些许可证范围内。

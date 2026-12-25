@@ -49,9 +49,9 @@ import { listDiagnostics, recordDiagnostic, recordDiagnostics } from '../lib/dia
 import { readFileBaseline } from '../lib/file-baseline.mjs';
 import { SearchIndexService } from '../domain/search-index.mjs';
 
-// 出处解析在读取时附加，不写回条目文件。
-async function withProvenance(materialRoot, items) {
-  const index = await readMaterialIndex(materialRoot);
+// 出处解析在读取时附加，不写回条目文件；条目目录与素材索引并行读取，减少串行 IO 等待。
+async function readItemsWithProvenance(itemRoot, materialRoot) {
+  const [items, index] = await Promise.all([readItems(itemRoot), readMaterialIndex(materialRoot)]);
   return items.map((item) => ({ ...item, provenance: resolveItemProvenance(item, index) }));
 }
 
@@ -172,7 +172,7 @@ export async function handleApiRequest(request, response, url, runtimeState) {
   }
 
   if (request.method === 'GET' && url.pathname === '/api/items') {
-    const items = await withProvenance(materialRoot, await readItems(itemRoot));
+    const items = await readItemsWithProvenance(itemRoot, materialRoot);
     sendJson(response, 200, { items, count: items.length, source: '10_Items' });
     return true;
   }
@@ -190,7 +190,7 @@ export async function handleApiRequest(request, response, url, runtimeState) {
   }
   const detailMatch = url.pathname.match(/^\/api\/items\/([^/]+)$/);
   if (request.method === 'GET' && detailMatch) {
-    const allItems = await withProvenance(materialRoot, await readItems(itemRoot));
+    const allItems = await readItemsWithProvenance(itemRoot, materialRoot);
     const item = allItems.find((entry) => entry.item_id === decodeURIComponent(detailMatch[1]));
     if (!item) throw new Error('item_not_found');
     const materialIds = new Set(item.provenance.filter((entry) => entry.status === 'resolved').map((entry) => entry.material_id));
@@ -214,8 +214,10 @@ export async function handleApiRequest(request, response, url, runtimeState) {
   }
   const materialDetailMatch = url.pathname.match(/^\/api\/materials\/([^/]+)$/);
   if (request.method === 'GET' && materialDetailMatch) {
-    const item = await findMaterial(materialRoot, decodeURIComponent(materialDetailMatch[1]));
-    const ideas = await withProvenance(materialRoot, await readItems(itemRoot));
+    const [item, ideas] = await Promise.all([
+      findMaterial(materialRoot, decodeURIComponent(materialDetailMatch[1])),
+      readItemsWithProvenance(itemRoot, materialRoot),
+    ]);
     sendJson(response, 200, { item, idea_refs: collectIdeaRefs(ideas, item.item_id) });
     return true;
   }

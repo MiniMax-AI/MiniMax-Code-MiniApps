@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readJsonFile, writeTextAtomic } from '../lib/atomic-write.mjs';
+import { mapConcurrent } from '../lib/concurrency.mjs';
 import { beijingDate } from '../lib/ids.mjs';
 import { itemLockKey, withScopedLock } from '../lib/locks.mjs';
 import { readSopCurrentRevision, xhsOsPaths } from '../lib/xhs-os-store.mjs';
@@ -54,12 +55,9 @@ export async function readCase(projectRoot, caseId) {
 export async function listCases(projectRoot) {
   let entries;
   try { entries = await readdir(projectRoot, { withFileTypes: true }); } catch (error) { if (error?.code === 'ENOENT') return []; throw error; }
-  const cases = [];
-  for (const entry of entries) {
-    if (!entry.isDirectory() || !CASE_ID_RE.test(entry.name)) continue;
-    const data = await readJsonFile(join(projectRoot, entry.name, 'case.json'), null);
-    if (data) cases.push(data);
-  }
+  const dirs = entries.filter((entry) => entry.isDirectory() && CASE_ID_RE.test(entry.name));
+  const records = await mapConcurrent(dirs, (entry) => readJsonFile(join(projectRoot, entry.name, 'case.json'), null));
+  const cases = records.filter(Boolean);
   return cases.sort((left, right) => right.created_at.localeCompare(left.created_at));
 }
 
@@ -97,11 +95,9 @@ export async function readCaseHistory(workspaceRoot, projectRoot, caseId) {
   const directory = caseHistoryDir(workspaceRoot, caseId);
   let names = [];
   try { names = await readdir(directory); } catch (error) { if (error?.code !== 'ENOENT') throw error; }
-  const versions = [];
-  for (const name of names.filter((entry) => /^v\d+\.json$/.test(entry)).sort()) {
-    const snapshot = await readJsonFile(join(directory, name), null);
-    if (snapshot) versions.push(snapshot);
-  }
+  const versionNames = names.filter((entry) => /^v\d+\.json$/.test(entry)).sort();
+  const snapshots = await mapConcurrent(versionNames, (name) => readJsonFile(join(directory, name), null));
+  const versions = snapshots.filter(Boolean);
   return { item, versions: versions.sort((left, right) => right.revision - left.revision) };
 }
 
