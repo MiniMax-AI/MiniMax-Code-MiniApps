@@ -26,6 +26,7 @@ export function createEditorBridge(editor: any, options: any) {
   let connectedWorkspace: string | null = null;
   let edited = false;
   let editSeq = 0;
+  let openReqSeq = 0;
   const markDirty = () => {
     edited = true;
     editSeq += 1;
@@ -137,6 +138,10 @@ export function createEditorBridge(editor: any, options: any) {
     if (foldedIds) payload.foldedBnIds = foldedIds;
     try {
       const result = await post('/api/doc/mirror', payload);
+      if (result?.ok !== true) {
+        options.onMirrorError?.(result?.error ?? 'MIRROR_FAILED');
+        return result;
+      }
       for (const block of result.blocks ?? []) shortIds.set(block.bnId, block.shortId);
       options.onMirrored?.(result);
       if (dirty && seq === editSeq) edited = false;
@@ -157,7 +162,9 @@ export function createEditorBridge(editor: any, options: any) {
   let connected = false;
   const connect = (workspaceDir?: string) => {
     if (workspaceDir !== undefined) {
-      activeWorkspace = String(workspaceDir ?? '').trim();
+      const next = String(workspaceDir ?? '').trim();
+      if (next !== activeWorkspace) openReqSeq += 1;
+      activeWorkspace = next;
     }
     if (connected && connectedWorkspace === activeWorkspace) return;
     if (source) {
@@ -185,6 +192,7 @@ export function createEditorBridge(editor: any, options: any) {
   const setWorkspace = (workspaceDir: string) => {
     const next = String(workspaceDir ?? '').trim();
     if (next === activeWorkspace && connected && connectedWorkspace === next) return;
+    if (next !== activeWorkspace) openReqSeq += 1;
     activeWorkspace = next;
     if (connected) {
       connect(activeWorkspace);
@@ -199,12 +207,14 @@ export function createEditorBridge(editor: any, options: any) {
   };
 
   const openDocument = async (filePath: string, createIfMissing = false, workspaceDir?: string) => {
+    const reqSeq = ++openReqSeq;
     const effectiveWorkspace = String(workspaceDir || activeWorkspace || '').trim();
     const response = await post('/api/doc/open', {
       path: filePath,
       createIfMissing,
       workspaceDir: effectiveWorkspace || undefined,
     });
+    if (reqSeq !== openReqSeq) return null;
     if (response.status !== 'OPENED') throw new Error(response.status);
     // Update docId synchronously BEFORE editor.replaceBlocks so BlockNote's resolveFileUrl reads the new docId.
     setDocIdentity(response.docId, response.docPath);
@@ -220,6 +230,7 @@ export function createEditorBridge(editor: any, options: any) {
   };
 
   const clearDocument = () => {
+    openReqSeq += 1;
     if (mirrorTimer) {
       clearTimeout(mirrorTimer);
       mirrorTimer = null;

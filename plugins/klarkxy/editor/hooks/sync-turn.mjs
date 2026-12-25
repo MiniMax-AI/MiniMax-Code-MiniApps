@@ -137,7 +137,8 @@ function loadLiveCandidates() {
       // ignore unreadable directory
     }
   }
-  if (fs.existsSync(LIVE_FILE)) files.push(LIVE_FILE);
+  // Only fall back to legacy single-file mirror when no per-workspace mirrors exist.
+  if (!files.length && fs.existsSync(LIVE_FILE)) files.push(LIVE_FILE);
 
   const now = Date.now();
   const candidates = [];

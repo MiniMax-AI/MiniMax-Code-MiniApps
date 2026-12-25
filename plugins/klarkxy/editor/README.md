@@ -5,7 +5,7 @@ A side-panel Notion-style Markdown editor for MiniMax Code. It edits a real `.md
 ## What it does
 
 - **Block editing in the side panel.** Headings, lists, quotes, code, tables, images, a slash menu and a drag handle.
-- **Doc-relative images and in-editor links.** Markdown `![]()` and HTML `<img>` paths resolve relative to the open document's directory (keeping the saved Markdown paths clean). Same-document `#heading` links scroll in place, relative `.md`/`.markdown` links open inside the editor, external `http(s)`/`mailto` links open in a browser tab, and non-Markdown local links copy their resolved path instead of opening a blank tab.
+- **Doc-relative images and in-editor links.** Markdown `![]()` and HTML `<img>` paths resolve relative to the open document's directory (and leading `/` paths resolve against the workspace root), keeping saved Markdown paths clean. Same-document `#heading` links scroll in place, relative `.md`/`.markdown` links open inside the editor, external `http(s)`/`mailto` links open in a browser tab, and non-Markdown local links copy their resolved path instead of opening a blank tab.
 - **Per-workspace isolation.** Each workspace keeps its own editor state, SSE stream, recent document memory, and live hook snapshot so switching projects never leaks another workspace's document or edits.
 - **Section folding without touching the file.** H1 to H3 sections fold through a view-layer decoration; the saved Markdown stays standard, and the folded set is stored per document in the shadow file.
 - **Eight flat MCP tools.** `doc_status`, `doc_find`, `doc_open`, `doc_read`, `doc_insert`, `doc_replace`, `doc_edit_text`, `doc_undo`.

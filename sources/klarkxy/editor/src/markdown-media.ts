@@ -1,12 +1,12 @@
 import type { BlockNoteEditor } from '@blocknote/core';
 
-const ABSOLUTE_OR_SCHEME = /^(?:[a-z][a-z0-9+.-]*:|\/\/|\/)/i;
+const NON_RELATIVE = /^(?:[a-z][a-z0-9+.-]*:|\/\/|\/api\/doc\/asset(?:[?#]|$))/i;
 const ASSET = /\/api\/doc\/asset\?docId=[^&)\s"']+&rel=([^)\s"']+)/g;
 
 export function isRelativeMediaUrl(url: string): boolean {
   const trimmed = String(url ?? '').trim();
   if (!trimmed) return false;
-  return !ABSOLUTE_OR_SCHEME.test(trimmed);
+  return !NON_RELATIVE.test(trimmed);
 }
 
 export function resolveAssetUrl(url: string, docId: string): string {

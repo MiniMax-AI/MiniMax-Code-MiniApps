@@ -205,5 +205,20 @@ test('hook scans live-sessions/*.json and picks the best matching workspace for 
   const outBNewer = runHook(home, data, { session_id: 'multi-b-tie', cwd: wsB });
   assert.match(outBNewer, /doc_id: doc_b_newer/);
 
+  // Stale legacy live-session.json must NOT override disconnected workspace mirror once live-sessions/*.json exists
+  await fs.writeFile(
+    path.join(sessionsDir, 'b.json'),
+    JSON.stringify(makeLive({ ...liveB, editorConnected: false, updatedAt: now + 2000 })),
+  );
+  await fs.writeFile(
+    path.join(sessionsDir, 'b-newer.json'),
+    JSON.stringify(makeLive({ ...liveB, docId: 'doc_b_newer', editorConnected: false, updatedAt: now + 2000 })),
+  );
+  await fs.writeFile(
+    path.join(home, '.minimax-editor', 'live-session.json'),
+    JSON.stringify(makeLive({ ...liveB, docId: 'doc_b_legacy', editorConnected: true, updatedAt: now + 3000 })),
+  );
+  assert.equal(runHook(home, data, { session_id: 'multi-b-closed', cwd: wsB }), '');
+
   await fs.rm(home, { recursive: true, force: true });
 });

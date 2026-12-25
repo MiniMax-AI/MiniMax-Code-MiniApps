@@ -300,32 +300,61 @@ export function createEditorServer(context) {
     if (!matchingDocs.length) return json(response, 404, { error: 'DOC_NOT_FOUND' });
     const rawRel = url.searchParams.get('rel');
     if (!rawRel) return json(response, 400, { error: 'REL_MISSING' });
-    const cleanRel = rawRel.split(/[?#]/)[0];
-    if (!cleanRel) return json(response, 400, { error: 'REL_MISSING' });
 
     const doc = matchingDocs[0];
     const docDir = path.dirname(doc.docPath);
     const realDocDir = await fs.realpath(docDir).catch(() => path.resolve(docDir));
-    let candidate = path.resolve(realDocDir, cleanRel);
-    let resolved = await fs.realpath(candidate).catch(() => null);
-    if (!resolved && cleanRel.includes('%')) {
-      try {
-        const decoded = decodeURIComponent(cleanRel);
-        const decodedCandidate = path.resolve(realDocDir, decoded);
-        resolved = await fs.realpath(decodedCandidate).catch(() => null);
-        candidate = decodedCandidate;
-      } catch {
-        resolved = null;
-      }
-    }
-    const allowedRoots = [realDocDir];
+    const realWorkspaceDirs = [];
     for (const item of matchingDocs) {
       if (item.workspaceDir) {
-        allowedRoots.push(await fs.realpath(item.workspaceDir).catch(() => path.resolve(item.workspaceDir)));
+        realWorkspaceDirs.push(await fs.realpath(item.workspaceDir).catch(() => path.resolve(item.workspaceDir)));
+      }
+    }
+    const allowedRoots = [realDocDir, ...realWorkspaceDirs];
+
+    const isRootRelative = rawRel.startsWith('/') && !rawRel.startsWith('//');
+    const baseDir = isRootRelative ? (realWorkspaceDirs[0] ?? realDocDir) : realDocDir;
+    const relVariants = [];
+    const pushRel = (value) => {
+      if (value && !relVariants.includes(value)) relVariants.push(value);
+    };
+    // Try full rel first (preserves literal '#' or '?' in filenames), then fall back to query/hash stripped.
+    pushRel(rawRel);
+    if (rawRel.includes('%')) {
+      try {
+        pushRel(decodeURIComponent(rawRel));
+      } catch {
+        // ignore malformed percent sequence
+      }
+    }
+    const strippedRel = rawRel.split(/[?#]/)[0];
+    if (strippedRel && strippedRel !== rawRel) {
+      pushRel(strippedRel);
+      if (strippedRel.includes('%')) {
+        try {
+          pushRel(decodeURIComponent(strippedRel));
+        } catch {
+          // ignore malformed percent sequence
+        }
+      }
+    }
+    if (!relVariants.length) return json(response, 400, { error: 'REL_MISSING' });
+
+    let resolved = null;
+    const candidates = [];
+    for (const rel of relVariants) {
+      const normalized = isRootRelative ? rel.replace(/^\/+/, '') : rel;
+      if (!normalized) continue;
+      const candidate = path.resolve(baseDir, normalized);
+      candidates.push(candidate);
+      const real = await fs.realpath(candidate).catch(() => null);
+      if (real) {
+        resolved = real;
+        break;
       }
     }
     if (!resolved) {
-      const insideAny = allowedRoots.some((root) => isInside(root, candidate));
+      const insideAny = candidates.some((candidate) => allowedRoots.some((root) => isInside(root, candidate)));
       return json(response, insideAny ? 404 : 403, { error: insideAny ? 'FILE_NOT_FOUND' : 'OUT_OF_WORKSPACE' });
     }
     if (!allowedRoots.some((root) => isInside(root, resolved))) {

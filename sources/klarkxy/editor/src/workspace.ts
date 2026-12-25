@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 export type WorkspaceState = {
   ready: boolean;
   workspace: string;
+  permissionDenied: boolean;
 };
 
 async function querySession(host: any): Promise<any> {
@@ -28,11 +29,16 @@ export function useWorkspace(host: any): WorkspaceState {
   const [state, setState] = useState<WorkspaceState>(() => ({
     ready: !hasSessionApi,
     workspace: '',
+    permissionDenied: false,
   }));
 
   useEffect(() => {
     if (!hasSessionApi) {
-      setState((prev) => (prev.ready && prev.workspace === '' ? prev : { ready: true, workspace: '' }));
+      setState((prev) =>
+        prev.ready && prev.workspace === '' && !prev.permissionDenied
+          ? prev
+          : { ready: true, workspace: '', permissionDenied: false },
+      );
       return;
     }
 
@@ -47,17 +53,18 @@ export function useWorkspace(host: any): WorkspaceState {
           if (cancelled || currentSeq !== seq) return;
           const nextWorkspace = extractWorkspace(session);
           setState((prev) =>
-            prev.ready && prev.workspace === nextWorkspace
+            prev.ready && prev.workspace === nextWorkspace && !prev.permissionDenied
               ? prev
-              : { ready: true, workspace: nextWorkspace },
+              : { ready: true, workspace: nextWorkspace, permissionDenied: false },
           );
         })
-        .catch(() => {
+        .catch((error: any) => {
           if (cancelled || currentSeq !== seq) return;
+          const permissionDenied = error?.code === 'PERMISSION_DENIED';
           setState((prev) =>
-            prev.ready && prev.workspace === ''
+            prev.ready && prev.workspace === '' && prev.permissionDenied === permissionDenied
               ? prev
-              : { ready: true, workspace: '' },
+              : { ready: true, workspace: '', permissionDenied },
           );
         });
     };

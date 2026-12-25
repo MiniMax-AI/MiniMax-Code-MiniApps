@@ -53,9 +53,10 @@ export function App() {
   const [words, setWords] = useState(0);
   const { settings, setSettings, resolvedTheme } = useAppearance();
   const [modal, setModal] = useState<'open' | 'new' | null>(null);
-  const { ready: workspaceReady, workspace } = useWorkspace(host);
+  const { ready: workspaceReady, workspace, permissionDenied } = useWorkspace(host);
   const workspaceRef = useRef(workspace);
   workspaceRef.current = workspace;
+  const [dismissedPermNotice, setDismissedPermNotice] = useState(false);
   const [menu, setMenu] = useState<any>(null);
   const [pending, setPending] = useState<any[]>([]);
   const [banner, setBanner] = useState<any>(null);
@@ -111,6 +112,15 @@ export function App() {
     [editor],
   );
 
+  const clearView = useCallback(() => {
+    bridgeRef.current?.clearDocument();
+    setDocPath('');
+    docPathRef.current = '';
+    setBanner(null);
+    seedFolded([]);
+    count();
+  }, [count]);
+
   const openPath = useCallback(
     async (path: string, create: boolean, workspaceDir?: string) => {
       const bridge = bridgeRef.current;
@@ -118,6 +128,7 @@ export function App() {
       const effectiveWorkspace = workspaceDir !== undefined ? workspaceDir : workspaceRef.current;
       try {
         const opened = await bridge.openDocument(path, create, effectiveWorkspace || undefined);
+        if (!opened) return false;
         setDocPath(opened.docPath);
         docPathRef.current = opened.docPath;
         const mirrored = await bridge.start({
@@ -220,6 +231,7 @@ export function App() {
         docIdRef.current = id;
       },
       onPending: (list: any[]) => setPending(list),
+      onMirrorError: () => setToast('当前文档与工作区状态不同步，请重新打开文档'),
       onPatched: (patch: any, ids: string[]) => {
         setBanner({ patchId: patch.patchId, count: Math.max(1, ids.length) });
         markChanged(ids);
@@ -271,25 +283,23 @@ export function App() {
         current?.docPath
       ) {
         setModal(null);
-        await openPath(current.docPath, false, workspace);
-        return;
+        const ok = await openPath(current.docPath, false, workspace);
+        if (cancelled || ok) return;
       }
 
-      if (current?.status === 'NO_DOCUMENT') {
-        bridge.clearDocument();
-        setDocPath('');
-        docPathRef.current = '';
-        setBanner(null);
-        seedFolded([]);
-        count();
-        if (workspace) setModal('open');
-      }
+      if (cancelled) return;
+      clearView();
+      if (workspace) setModal('open');
     })();
 
     return () => {
       cancelled = true;
     };
-  }, [workspaceReady, workspace, openPath, count]);
+  }, [workspaceReady, workspace, openPath, clearView]);
+
+  useEffect(() => {
+    if (!permissionDenied) setDismissedPermNotice(false);
+  }, [permissionDenied]);
 
   useEffect(() => {
     if (!toast) return;
@@ -437,6 +447,12 @@ export function App() {
         }}
         onClose={() => setMenu(null)}
       />
+      {permissionDenied && !dismissedPermNotice ? (
+        <div className="ai-banner">
+          <span>会话读取权限已关闭，无法自动同步当前工作区；可在插件设置中重新开启以恢复多工作区隔离。</span>
+          <button onClick={() => setDismissedPermNotice(true)}>知道了</button>
+        </div>
+      ) : null}
       {toast ? <div className="ai-banner">{toast}</div> : null}
     </div>
   );

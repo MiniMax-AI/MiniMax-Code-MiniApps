@@ -131,6 +131,7 @@ test('doc-relative asset resolution serves docDir and workspaceDir assets while 
     const pngB = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x02]);
     const outsidePng = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x03]);
     await fs.writeFile(path.join(docsDir, 'assets', 'margo.png'), pngA);
+    await fs.writeFile(path.join(docsDir, 'assets', 'step #1.png'), pngA);
     await fs.writeFile(path.join(repo, 'assets', 'logo.png'), pngB);
     await fs.writeFile(path.join(root, 'secret.png'), outsidePng);
     await fs.writeFile(path.join(repo, 'config.json'), '{}');
@@ -166,6 +167,19 @@ test('doc-relative asset resolution serves docDir and workspaceDir assets while 
     // 6. Unknown docId returns 404 DOC_NOT_FOUND
     const res6 = await fetch(base + '/api/doc/asset?docId=doc_missing&rel=assets/margo.png');
     assert.equal(res6.status, 404);
+
+    // 6b. Filenames containing literal '#' resolve without truncation
+    const resHash = await fetch(base + `/api/doc/asset?docId=${encodeURIComponent(docId)}&rel=${encodeURIComponent('assets/step #1.png')}`);
+    assert.equal(resHash.status, 200);
+    assert.deepEqual(Buffer.from(await resHash.arrayBuffer()), pngA);
+
+    // 6c. Root-relative '/assets/logo.png' resolves against workspaceDir, while '/../secret.png' is blocked
+    const resRootRel = await fetch(base + `/api/doc/asset?docId=${encodeURIComponent(docId)}&rel=${encodeURIComponent('/assets/logo.png')}`);
+    assert.equal(resRootRel.status, 200);
+    assert.deepEqual(Buffer.from(await resRootRel.arrayBuffer()), pngB);
+    const resRootEscape = await fetch(base + `/api/doc/asset?docId=${encodeURIComponent(docId)}&rel=${encodeURIComponent('/../secret.png')}`);
+    assert.equal(resRootEscape.status, 403);
+    assert.equal((await resRootEscape.json()).error, 'OUT_OF_WORKSPACE');
 
     // 7. Missing file inside a junctioned/symlinked docDir returns 404 FILE_NOT_FOUND (not 403)
     const linkRepo = path.join(root, 'repo-link');
