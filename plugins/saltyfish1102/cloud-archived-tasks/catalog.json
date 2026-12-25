@@ -1,0 +1,12 @@
+{
+  "en": {
+    "title": "Cloud Archived Tasks",
+    "description": "List the MiniMax Code cloud tasks that are archived and restore any of them with one click.",
+    "credit": "[saltyfish1102](https://github.com/saltyfish1102)"
+  },
+  "zh-CN": {
+    "title": "云端归档任务",
+    "description": "列出 MiniMax Code 云端已归档的任务，并支持一键恢复到桌面端侧边栏。",
+    "credit": "[saltyfish1102](https://github.com/saltyfish1102)"
+  }
+}
