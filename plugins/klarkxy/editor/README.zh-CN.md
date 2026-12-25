@@ -7,6 +7,7 @@
 - **侧边栏块编辑**：标题、列表、引用、代码、表格、图片、斜杠菜单、拖拽手柄。
 - **文档相对图片与编辑器内链跳转**：Markdown `![]()` 与 HTML `<img>` 按当前文档所在目录解析加载（单个 `/` 开头按工作区根目录解析，写回磁盘仍保持干净的相对路径）；文档内 `#heading` 锚点平滑滚动，相对 `.md`/`.markdown` 链接直接在编辑器内打开，外部 `http(s)`/`mailto` 链接在浏览器新标签页打开，非 Markdown 本地文件复制解析后的路径而不打开空白页。
 - **多工作区隔离**：每个工作区拥有独立的编辑器状态、SSE 事件流、最近打开记录与 Hook 实时镜像，切换项目不会串开其他工作区的文档。
+- **可折叠工作区文件树**：打开 / 新建弹窗以可折叠目录树展示工作区 `.md` 文件，支持单子目录路径折叠、实时筛选、当前文档高亮与手动目录浏览回退。
 - **章节折叠不改文件**：H1 到 H3 通过视图层 decoration 折叠，保存下来的 Markdown 保持标准，折叠集合按文档存进影子文件。
 - **八个扁平 MCP 工具**：`doc_status`、`doc_find`、`doc_open`、`doc_read`、`doc_insert`、`doc_replace`、`doc_edit_text`、`doc_undo`。
 - **每轮发送前同步**：`UserPromptSubmit` Hook 注入上一轮之后改过的块、光标块与选区。
@@ -54,7 +55,7 @@
 ## Tested environment
 
 - MiniMax Code 3.1.30，Windows 11，Node 22 / Node 26。
-- 已通过包校验（`node scripts/validate.mjs`）、Node 单元与集成测试（`node --test sources/klarkxy/editor/tests/*.test.mjs`，覆盖文档相对资源、多工作区隔离、Hook 匹配、MCP 路由与插入版本校验），以及无头 Chromium 端到端验证（Markdown/HTML 图片渲染、各类链接路由与默认/命名工作区同步）。
+- 已通过包校验（`node scripts/validate.mjs`）、Node 单元与集成测试（`node --test sources/klarkxy/editor/tests/*.test.mjs`，覆盖文档相对资源、多工作区隔离、Hook 匹配、MCP 路由、插入版本校验与工作区文件树构建筛选），以及无头 Chromium 端到端验证（Markdown/HTML 图片渲染、各类链接路由、工作区文件树浏览与默认/命名工作区同步）。
 
 ## 限制
 

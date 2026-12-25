@@ -7,6 +7,7 @@ A side-panel Notion-style Markdown editor for MiniMax Code. It edits a real `.md
 - **Block editing in the side panel.** Headings, lists, quotes, code, tables, images, a slash menu and a drag handle.
 - **Doc-relative images and in-editor links.** Markdown `![]()` and HTML `<img>` paths resolve relative to the open document's directory (and leading `/` paths resolve against the workspace root), keeping saved Markdown paths clean. Same-document `#heading` links scroll in place, relative `.md`/`.markdown` links open inside the editor, external `http(s)`/`mailto` links open in a browser tab, and non-Markdown local links copy their resolved path instead of opening a blank tab.
 - **Per-workspace isolation.** Each workspace keeps its own editor state, SSE stream, recent document memory, and live hook snapshot so switching projects never leaks another workspace's document or edits.
+- **Collapsible workspace file tree.** The Open / New dialog displays the workspace's `.md` files as a collapsible directory tree with compact single-child folder paths, live path filtering, active-document highlighting, and a manual folder-browser fallback.
 - **Section folding without touching the file.** H1 to H3 sections fold through a view-layer decoration; the saved Markdown stays standard, and the folded set is stored per document in the shadow file.
 - **Eight flat MCP tools.** `doc_status`, `doc_find`, `doc_open`, `doc_read`, `doc_insert`, `doc_replace`, `doc_edit_text`, `doc_undo`.
 - **Live context before each turn.** A `UserPromptSubmit` hook injects blocks changed since the last turn, plus the cursor block and any selection.
@@ -54,7 +55,7 @@ Statuses: `APPLIED`, `APPLIED_DEFERRED` (the patch waits for the user), `BLOCK_M
 ## Tested environment
 
 - MiniMax Code 3.1.30 on Windows 11, Node 22 / Node 26.
-- Verified against the package validator (`node scripts/validate.mjs`), Node unit and integration tests (`node --test sources/klarkxy/editor/tests/*.test.mjs`, covering doc-relative assets, multi-workspace isolation, hook matching, MCP routing, and insert revision checks), and live headless Chromium E2E checks for Markdown/HTML image rendering, link routing, and default/named workspace sync.
+- Verified against the package validator (`node scripts/validate.mjs`), Node unit and integration tests (`node --test sources/klarkxy/editor/tests/*.test.mjs`, covering doc-relative assets, multi-workspace isolation, hook matching, MCP routing, insert revision checks, and workspace file tree building/filtering), and live headless Chromium E2E checks for Markdown/HTML image rendering, link routing, workspace file tree navigation, and default/named workspace sync.
 
 ## Limitations
 
