@@ -1,0 +1,1056 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>MiniMax Code 积分看板</title>
+    <style>
+      :root,
+      [data-theme='light'] {
+        --mcode-bg: #ffffff;
+        --mcode-bg-secondary: #f5f5f5;
+        --mcode-surface: #ffffff;
+        --mcode-surface-muted: #fafafa;
+        --mcode-text: #171717;
+        --mcode-text-muted: #666666;
+        --mcode-text-subtle: #adadad;
+        --mcode-border: #0a0a0a14;
+        --mcode-border-strong: #0a0a0af2;
+        --mcode-accent: #0094fc;
+        --mcode-success: #04b54b;
+        --mcode-warning: #f56811;
+        --mcode-danger: #f73646;
+        --mcode-primary-action-bg: #171717;
+        --mcode-primary-action-text: #ffffff;
+      }
+
+      [data-theme='dark'] {
+        --mcode-bg: #171717;
+        --mcode-bg-secondary: #1c1c1c;
+        --mcode-surface: #262626;
+        --mcode-surface-muted: #262626;
+        --mcode-text: #ededed;
+        --mcode-text-muted: #949494;
+        --mcode-text-subtle: #666666;
+        --mcode-border: #ffffff14;
+        --mcode-border-strong: #fffffff2;
+        --mcode-accent: #0077d9;
+        --mcode-success: #009c3d;
+        --mcode-warning: #e25507;
+        --mcode-danger: #e31937;
+        --mcode-primary-action-bg: #ffffff;
+        --mcode-primary-action-text: #171717;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        padding: 24px;
+        background: var(--mcode-bg);
+        color: var(--mcode-text);
+        font-family:
+          ui-sans-serif,
+          -apple-system,
+          system-ui,
+          'Segoe UI',
+          Helvetica,
+          Arial,
+          sans-serif;
+        font-size: 14px;
+        line-height: 1.6;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      h1,
+      h2 {
+        margin: 0;
+        font-weight: 600;
+      }
+
+      h1 {
+        font-size: 18px;
+        line-height: 28px;
+      }
+
+      h2 {
+        font-size: 16px;
+        line-height: 24px;
+      }
+
+      .page {
+        max-width: 1120px;
+        margin: 0 auto;
+        display: flex;
+        flex-direction: column;
+        gap: 24px;
+      }
+
+      .page-header {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 16px;
+        flex-wrap: wrap;
+      }
+
+      .page-header p {
+        margin: 4px 0 0;
+        color: var(--mcode-text-muted);
+        font-size: 13px;
+      }
+
+      button {
+        font: inherit;
+        cursor: pointer;
+        border-radius: 8px;
+        border: 1px solid var(--mcode-border);
+        background: var(--mcode-surface-muted);
+        color: var(--mcode-text);
+        height: 36px;
+        padding: 0 16px;
+        transition: opacity 150ms ease-out, background-color 150ms ease-out;
+      }
+
+      button:hover {
+        opacity: 0.85;
+      }
+
+      button:focus-visible {
+        outline: 2px solid var(--mcode-accent);
+        outline-offset: 2px;
+      }
+
+      button.primary {
+        background: var(--mcode-primary-action-bg);
+        color: var(--mcode-primary-action-text);
+        border-color: transparent;
+      }
+
+      button[disabled] {
+        opacity: 0.5;
+        cursor: default;
+      }
+
+      .status-line {
+        margin: 0;
+        color: var(--mcode-text-muted);
+        font-size: 12px;
+      }
+
+      .status-line.error {
+        color: var(--mcode-danger);
+      }
+
+      .kpi-grid {
+        display: grid;
+        grid-template-columns: 1.2fr 1fr 1fr;
+        gap: 16px;
+      }
+
+      .card {
+        background: var(--mcode-surface);
+        border: 1px solid var(--mcode-border);
+        border-radius: 12px;
+        padding: 20px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .card-label {
+        color: var(--mcode-text-muted);
+        font-size: 12px;
+      }
+
+      .card-value {
+        font-size: 28px;
+        line-height: 34px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .card-value small {
+        font-size: 14px;
+        font-weight: 400;
+        color: var(--mcode-text-muted);
+        margin-left: 4px;
+      }
+
+      .card-note {
+        color: var(--mcode-text-subtle);
+        font-size: 12px;
+      }
+
+      .banner {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+        border: 1px solid var(--mcode-border);
+        border-left: 3px solid var(--mcode-warning);
+        border-radius: 12px;
+        background: var(--mcode-surface-muted);
+        padding: 14px 16px;
+        font-size: 13px;
+      }
+
+      .banner strong {
+        font-weight: 600;
+      }
+
+      .section {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+
+      .section-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+
+      .toolbar {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      .segmented {
+        display: inline-flex;
+        padding: 3px;
+        gap: 3px;
+        background: var(--mcode-bg-secondary);
+        border-radius: 8px;
+        border: 1px solid var(--mcode-border);
+      }
+
+      .segmented button {
+        height: 28px;
+        padding: 0 12px;
+        border: none;
+        background: transparent;
+        color: var(--mcode-text-muted);
+        font-size: 13px;
+      }
+
+      .segmented button[aria-pressed='true'] {
+        background: var(--mcode-surface);
+        color: var(--mcode-text);
+        box-shadow: 0 0 0 1px var(--mcode-border);
+      }
+
+      .cycle {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      .cycle-day {
+        border: 1px solid var(--mcode-border);
+        border-radius: 12px;
+        padding: 10px 14px;
+        min-width: 104px;
+        background: var(--mcode-surface);
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+
+      .cycle-day.is-today {
+        border-color: var(--mcode-accent);
+      }
+
+      .cycle-day .day {
+        font-size: 12px;
+        color: var(--mcode-text-muted);
+      }
+
+      .cycle-day .points {
+        font-size: 16px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .cycle-day .state {
+        font-size: 12px;
+      }
+
+      .state-done {
+        color: var(--mcode-success);
+      }
+
+      .state-open {
+        color: var(--mcode-text-subtle);
+      }
+
+      .table-wrap {
+        border: 1px solid var(--mcode-border);
+        border-radius: 12px;
+        overflow: auto;
+        background: var(--mcode-surface);
+      }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13px;
+      }
+
+      caption {
+        text-align: left;
+        padding: 14px 16px 0;
+        color: var(--mcode-text-muted);
+        font-size: 12px;
+      }
+
+      th,
+      td {
+        text-align: left;
+        padding: 10px 16px;
+        border-bottom: 1px solid var(--mcode-border);
+        white-space: nowrap;
+      }
+
+      th {
+        color: var(--mcode-text-muted);
+        font-weight: 500;
+        background: var(--mcode-surface-muted);
+        position: sticky;
+        top: 0;
+      }
+
+      tbody tr:last-child td {
+        border-bottom: none;
+      }
+
+      tbody tr:hover {
+        background: var(--mcode-surface-muted);
+      }
+
+      td.num {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .meter {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .meter-track {
+        width: 88px;
+        height: 6px;
+        border-radius: 3px;
+        background: var(--mcode-bg-secondary);
+        overflow: hidden;
+      }
+
+      .meter-fill {
+        height: 100%;
+        border-radius: 3px;
+        background: var(--mcode-accent);
+      }
+
+      .meter-fill.warn {
+        background: var(--mcode-warning);
+      }
+
+      .meter-fill.danger {
+        background: var(--mcode-danger);
+      }
+
+      .tag {
+        display: inline-block;
+        padding: 1px 8px;
+        border-radius: 999px;
+        font-size: 12px;
+        border: 1px solid var(--mcode-border);
+        color: var(--mcode-text-muted);
+      }
+
+      .tag.warn {
+        color: var(--mcode-warning);
+        border-color: var(--mcode-warning);
+      }
+
+      .tag.danger {
+        color: var(--mcode-danger);
+        border-color: var(--mcode-danger);
+      }
+
+      .empty,
+      .loading {
+        padding: 32px 16px;
+        text-align: center;
+        color: var(--mcode-text-muted);
+      }
+
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
+      }
+
+      .consent {
+        border: 1px solid var(--mcode-border);
+        border-radius: 12px;
+        background: var(--mcode-surface);
+        padding: 16px 20px;
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 16px;
+        flex-wrap: wrap;
+      }
+
+      .consent h2 {
+        font-size: 14px;
+        line-height: 22px;
+      }
+
+      .consent p {
+        margin: 4px 0 0;
+        color: var(--mcode-text-muted);
+        font-size: 13px;
+        max-width: 62ch;
+      }
+
+      .consent-actions {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+
+      .consent-account {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      .consent-account[hidden] {
+        display: none;
+      }
+
+      .consent-account label {
+        color: var(--mcode-text-muted);
+        font-size: 12px;
+      }
+
+      select {
+        font: inherit;
+        height: 36px;
+        border-radius: 8px;
+        border: 1px solid var(--mcode-border);
+        background: var(--mcode-surface-muted);
+        color: var(--mcode-text);
+        padding: 0 8px;
+        max-width: 320px;
+      }
+
+      select:focus-visible {
+        outline: 2px solid var(--mcode-accent);
+        outline-offset: 2px;
+      }
+
+      .consent-note {
+        margin: 0;
+        color: var(--mcode-text-subtle);
+        font-size: 12px;
+      }
+
+      .locked {
+        border: 1px solid var(--mcode-border);
+        border-radius: 12px;
+        background: var(--mcode-surface-muted);
+        padding: 28px 20px;
+        text-align: center;
+        color: var(--mcode-text-muted);
+      }
+
+      .locked strong {
+        display: block;
+        color: var(--mcode-text);
+        font-weight: 500;
+        margin-bottom: 6px;
+      }
+
+      .page[data-locked='true'] .kpi-grid,
+      .page[data-locked='true'] #banner-area,
+      .page[data-locked='true'] .section {
+        display: none;
+      }
+
+      @media (max-width: 768px) {
+        body {
+          padding: 16px;
+        }
+
+        .kpi-grid {
+          grid-template-columns: 1fr;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        * {
+          transition: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <header class="page-header">
+        <div>
+          <h1>MiniMax Code 积分看板</h1>
+          <p>显示账户积分余额、每一笔签到积分的到期时间，以及今天的签到状态。</p>
+        </div>
+        <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 8px">
+          <button id="refresh" class="primary" type="button">刷新</button>
+          <p id="status" class="status-line" role="status" aria-live="polite">正在读取积分数据…</p>
+        </div>
+      </header>
+
+      <section class="consent" aria-labelledby="consent-title">
+        <div>
+          <h2 id="consent-title">本机登录态</h2>
+          <p id="consent-desc">
+            看板需要读取本机 MiniMax Code 的登录状态来查询你的积分。该文件默认不会被读取，只有开启后才会访问；关闭后立即停止。
+          </p>
+        </div>
+        <div class="consent-actions">
+          <div class="consent-account" id="account-area" hidden>
+            <label for="account-select">查看账号</label>
+            <select id="account-select"></select>
+            <p class="consent-note" id="account-note"></p>
+          </div>
+          <button id="consent-toggle" class="primary" type="button">开启读取</button>
+          <button id="consent-off" type="button" hidden>停止读取</button>
+        </div>
+      </section>
+
+      <div class="locked" id="locked">
+        <strong>尚未开启本机登录态读取</strong>
+        开启后才会显示积分余额、到期时间与签到状态。
+      </div>
+
+      <section class="kpi-grid" aria-label="积分概览">
+        <article class="card">
+          <span class="card-label">当前剩余积分</span>
+          <span class="card-value" id="kpi-remaining">—<small>分</small></span>
+          <span class="card-note" id="kpi-remaining-note">读取中</span>
+        </article>
+        <article class="card">
+          <span class="card-label">累计发放 / 已消耗</span>
+          <span class="card-value" id="kpi-granted">—</span>
+          <span class="card-note" id="kpi-consumed-note">读取中</span>
+        </article>
+        <article class="card">
+          <span class="card-label">最近一笔到期</span>
+          <span class="card-value" id="kpi-next">—</span>
+          <span class="card-note" id="kpi-next-note">读取中</span>
+        </article>
+      </section>
+
+      <div id="banner-area"></div>
+
+      <section class="section" aria-labelledby="cycle-title">
+        <div class="section-head">
+          <h2 id="cycle-title">本周签到</h2>
+        </div>
+        <div class="cycle" id="cycle"></div>
+      </section>
+
+      <section class="section" aria-labelledby="batches-title">
+        <div class="section-head">
+          <h2 id="batches-title">积分批次与到期时间</h2>
+          <div class="toolbar">
+            <div class="segmented" role="group" aria-label="范围筛选">
+              <button type="button" data-range="all" aria-pressed="true">全部</button>
+              <button type="button" data-range="7" aria-pressed="false">7 天内到期</button>
+              <button type="button" data-range="30" aria-pressed="false">30 天内到期</button>
+            </div>
+            <div class="segmented" role="group" aria-label="排序方式">
+              <button type="button" data-sort="expiry" aria-pressed="true">按到期时间</button>
+              <button type="button" data-sort="remaining" aria-pressed="false">按剩余积分</button>
+            </div>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <caption id="table-caption">按到期时间升序排列</caption>
+            <thead>
+              <tr>
+                <th scope="col">发放时间</th>
+                <th scope="col">到期时间</th>
+                <th scope="col">剩余天数</th>
+                <th scope="col" style="text-align: right">发放积分</th>
+                <th scope="col" style="text-align: right">剩余积分</th>
+                <th scope="col" style="text-align: right">已消耗</th>
+                <th scope="col">来源</th>
+              </tr>
+            </thead>
+            <tbody id="rows"></tbody>
+          </table>
+          <div id="table-state" class="empty">读取中…</div>
+        </div>
+      </section>
+    </div>
+
+    <script>
+      (function () {
+        var REFRESH_MS = 60000;
+        var state = { data: null, range: 'all', sort: 'expiry', loading: false, error: '' };
+        var settings = { consent: false, accountId: null, accounts: [] };
+        var timer = null;
+
+        var el = {
+          status: document.getElementById('status'),
+          refresh: document.getElementById('refresh'),
+          locked: document.getElementById('locked'),
+          consentDesc: document.getElementById('consent-desc'),
+          consentToggle: document.getElementById('consent-toggle'),
+          consentOff: document.getElementById('consent-off'),
+          accountArea: document.getElementById('account-area'),
+          accountSelect: document.getElementById('account-select'),
+          accountNote: document.getElementById('account-note'),
+          remaining: document.getElementById('kpi-remaining'),
+          remainingNote: document.getElementById('kpi-remaining-note'),
+          granted: document.getElementById('kpi-granted'),
+          consumedNote: document.getElementById('kpi-consumed-note'),
+          next: document.getElementById('kpi-next'),
+          nextNote: document.getElementById('kpi-next-note'),
+          banner: document.getElementById('banner-area'),
+          cycle: document.getElementById('cycle'),
+          rows: document.getElementById('rows'),
+          tableState: document.getElementById('table-state'),
+          caption: document.getElementById('table-caption'),
+        };
+
+        function saveView() {
+          try {
+            localStorage.setItem('credits-board-view', JSON.stringify({ range: state.range, sort: state.sort }));
+          } catch (error) {
+            /* 视图偏好保存失败不影响使用 */
+          }
+        }
+
+        function loadView() {
+          try {
+            var raw = localStorage.getItem('credits-board-view');
+            if (!raw) return;
+            var view = JSON.parse(raw);
+            if (view && (view.range === 'all' || view.range === '7' || view.range === '30')) state.range = view.range;
+            if (view && (view.sort === 'expiry' || view.sort === 'remaining')) state.sort = view.sort;
+          } catch (error) {
+            /* 忽略损坏的视图偏好 */
+          }
+        }
+
+        function fmt(n) {
+          var value = Number(n) || 0;
+          return value.toLocaleString('zh-CN', { maximumFractionDigits: 2 });
+        }
+
+        function setStatus(text, isError) {
+          el.status.textContent = text;
+          el.status.classList.toggle('error', Boolean(isError));
+        }
+
+        function renderKpis(data) {
+          el.remaining.innerHTML = fmt(data.remaining) + '<small>分</small>';
+          el.remainingNote.textContent = '共 ' + data.totalCount + ' 笔批次，7 天内到期 ' + fmt(data.expiringSoon) + ' 分';
+          el.granted.textContent = fmt(data.granted);
+          el.consumedNote.textContent = '已消耗 ' + fmt(data.consumed) + ' 分';
+          if (data.nextExpiry) {
+            el.next.innerHTML = data.nextExpiry.daysLeft + '<small>天后</small>';
+            el.nextNote.textContent = data.nextExpiry.expiresAt + ' 到期，剩余 ' + fmt(data.nextExpiry.remaining) + ' 分';
+          } else {
+            el.next.textContent = '无';
+            el.nextNote.textContent = '暂无未过期的积分批次';
+          }
+        }
+
+        function renderBanner(data) {
+          el.banner.innerHTML = '';
+          if (!data.expiringSoon || data.expiringSoon <= 0) return;
+          var box = document.createElement('div');
+          box.className = 'banner';
+          box.setAttribute('role', 'status');
+          var text = document.createElement('div');
+          text.innerHTML =
+            '<strong>临期提醒</strong>：7 天内有 <strong>' +
+            fmt(data.expiringSoon) +
+            '</strong> 分积分到期，过期后作废。系统会优先扣减最早到期的那一批。';
+          box.appendChild(text);
+          el.banner.appendChild(box);
+        }
+
+        function renderCycle(data) {
+          el.cycle.innerHTML = '';
+          if (!data.signin || !data.signin.cycle || !data.signin.cycle.length) {
+            var empty = document.createElement('p');
+            empty.className = 'empty';
+            empty.textContent = '暂无签到周期数据';
+            el.cycle.appendChild(empty);
+            return;
+          }
+          data.signin.cycle.forEach(function (day) {
+            var box = document.createElement('div');
+            box.className = 'cycle-day' + (day.isToday ? ' is-today' : '');
+            var title = document.createElement('span');
+            title.className = 'day';
+            title.textContent = '第 ' + day.dayNo + ' 天' + (day.isToday ? ' · 今天' : '');
+            var points = document.createElement('span');
+            points.className = 'points';
+            points.textContent = fmt(day.points) + ' 分';
+            var status = document.createElement('span');
+            status.className = 'state ' + (day.status === 3 ? 'state-done' : 'state-open');
+            status.textContent = day.status === 3 ? '已领取' : day.status === 1 ? '待领取' : '未知';
+            box.appendChild(title);
+            box.appendChild(points);
+            box.appendChild(status);
+            el.cycle.appendChild(box);
+          });
+        }
+
+        function visibleBatches(data) {
+          var list = (data.batches || []).slice();
+          if (state.range !== 'all') {
+            var limit = Number(state.range);
+            list = list.filter(function (item) {
+              return item.remaining > 0 && item.daysLeft <= limit;
+            });
+          }
+          if (state.sort === 'remaining') {
+            list.sort(function (a, b) {
+              return b.remaining - a.remaining || a.expireAtMs - b.expireAtMs;
+            });
+          } else {
+            list.sort(function (a, b) {
+              return a.expireAtMs - b.expireAtMs;
+            });
+          }
+          return list;
+        }
+
+        function renderRows(data) {
+          var list = visibleBatches(data);
+          el.rows.innerHTML = '';
+          el.caption.textContent =
+            state.sort === 'remaining' ? '按剩余积分降序排列' : '按到期时间升序排列';
+          if (!list.length) {
+            el.tableState.style.display = 'block';
+            el.tableState.textContent = '当前筛选条件下没有积分批次。';
+            return;
+          }
+          el.tableState.style.display = 'none';
+          list.forEach(function (item) {
+            var tr = document.createElement('tr');
+            var ratio = Math.max(0, Math.min(1, item.daysLeft / 30));
+            var level = item.daysLeft <= 1 ? 'danger' : item.daysLeft <= 7 ? 'warn' : '';
+            var daysText = item.daysLeft < 0 ? '已过期' : item.daysLeft + ' 天';
+
+            var cells = [
+              { text: item.grantedAt },
+              { text: item.expiresAt },
+              {
+                html:
+                  '<span class="meter"><span class="meter-track"><span class="meter-fill ' +
+                  level +
+                  '" style="width:' +
+                  Math.round(ratio * 100) +
+                  '%"></span></span><span>' +
+                  daysText +
+                  '</span></span>',
+              },
+              { text: fmt(item.granted), cls: 'num' },
+              { text: fmt(item.remaining), cls: 'num' },
+              { text: fmt(item.consumed), cls: 'num' },
+              { html: '<span class="tag' + (level ? ' ' + level : '') + '">' + item.source + '</span>' },
+            ];
+            cells.forEach(function (cell) {
+              var td = document.createElement('td');
+              if (cell.cls) td.className = cell.cls;
+              if (cell.html) td.innerHTML = cell.html;
+              else td.textContent = cell.text;
+              tr.appendChild(td);
+            });
+            el.rows.appendChild(tr);
+          });
+        }
+
+        function render(data) {
+          state.data = data;
+          renderKpis(data);
+          renderBanner(data);
+          renderCycle(data);
+          renderRows(data);
+        }
+
+        function renderConsent() {
+          var page = document.querySelector('.page');
+          page.setAttribute('data-locked', settings.consent ? 'false' : 'true');
+          el.locked.hidden = settings.consent;
+          el.consentToggle.hidden = settings.consent;
+          el.consentOff.hidden = !settings.consent;
+          el.consentDesc.textContent = settings.consent
+            ? '已允许读取本机 MiniMax Code 登录状态。点「停止读取」后看板会立即停止访问该文件。'
+            : '看板需要读取本机 MiniMax Code 的登录状态来查询你的积分。该文件默认不会被读取，只有开启后才会访问；关闭后立即停止。';
+
+          if (settings.consent && settings.accounts.length > 0) {
+            el.accountArea.hidden = false;
+            el.accountSelect.innerHTML = '';
+            settings.accounts.forEach(function (account) {
+              var option = document.createElement('option');
+              option.value = account.id;
+              option.textContent = account.label + (account.expired ? '（令牌已过期）' : '');
+              option.selected = account.id === settings.accountId;
+              el.accountSelect.appendChild(option);
+            });
+            el.accountNote.textContent =
+              '本机共 ' + settings.accounts.length + ' 个登录账号，切换后只显示所选账号的积分。';
+          } else {
+            el.accountArea.hidden = true;
+            el.accountSelect.innerHTML = '';
+            el.accountNote.textContent = '';
+          }
+
+          if (!settings.consent) {
+            setStatus('尚未开启本机登录态读取。', false);
+          }
+        }
+
+        function loadSettings() {
+          return fetch('/api/settings', { headers: { accept: 'application/json' } })
+            .then(function (response) {
+              return response.json();
+            })
+            .then(function (body) {
+              if (body && body.ok) {
+                settings.consent = Boolean(body.consent);
+                settings.accountId = body.accountId || null;
+                settings.accounts = Array.isArray(body.accounts) ? body.accounts : [];
+              }
+              renderConsent();
+              return settings;
+            })
+            .catch(function () {
+              renderConsent();
+              return settings;
+            });
+        }
+
+        function postSettings(patch) {
+          return fetch('/api/settings', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', accept: 'application/json' },
+            body: JSON.stringify(patch),
+          })
+            .then(function (response) {
+              return response.json();
+            })
+            .then(function (body) {
+              if (body && body.ok) {
+                settings.consent = Boolean(body.consent);
+                settings.accountId = body.accountId || null;
+                settings.accounts = Array.isArray(body.accounts) ? body.accounts : [];
+              }
+              renderConsent();
+              return body;
+            });
+        }
+
+        function enableConsent() {
+          el.consentToggle.disabled = true;
+          postSettings({ consent: true })
+            .then(function () {
+              load();
+            })
+            .catch(function () {
+              setStatus('保存设置失败，请重试。', true);
+            })
+            .finally(function () {
+              el.consentToggle.disabled = false;
+            });
+        }
+
+        function disableConsent() {
+          el.consentOff.disabled = true;
+          postSettings({ consent: false })
+            .then(function () {
+              state.data = null;
+              el.rows.innerHTML = '';
+              el.tableState.style.display = 'block';
+              el.tableState.textContent = '已停止读取本机登录态。';
+              setStatus('已停止读取本机登录态。', false);
+            })
+            .catch(function () {
+              setStatus('保存设置失败，请重试。', true);
+            })
+            .finally(function () {
+              el.consentOff.disabled = false;
+            });
+        }
+
+        function selectAccount(accountId) {
+          postSettings({ accountId: accountId })
+            .then(function () {
+              state.data = null;
+              load();
+            })
+            .catch(function () {
+              setStatus('切换账号失败，请重试。', true);
+            });
+        }
+
+        function applyError(payload) {
+          var message = (payload && payload.message) || '读取失败';
+          var code = payload && payload.code;
+          if (code === 'consent_required') {
+            settings.consent = false;
+            renderConsent();
+            setStatus(message, false);
+            return;
+          }
+          if (code === 'account_selection_required' && payload.accounts) {
+            settings.accounts = payload.accounts;
+            renderConsent();
+            setStatus('本机有多个已登录账号，请在上方选择要查看哪一个。', false);
+            return;
+          }
+          if (code === 'account_not_found' && payload.accounts) {
+            settings.accounts = payload.accounts;
+            settings.accountId = null;
+            renderConsent();
+            setStatus(message, false);
+            return;
+          }
+          setStatus(message, true);
+          if (payload && payload.stale) {
+            render(payload.stale);
+            el.status.textContent = '实时读取失败，显示的是 ' + payload.stale.updatedAt + ' 的缓存数据。' + message;
+          }
+        }
+
+        function load() {
+          if (state.loading) return;
+          if (!settings.consent) {
+            setStatus('尚未开启本机登录态读取。', false);
+            return;
+          }
+          state.loading = true;
+          el.refresh.disabled = true;
+          setStatus('正在读取积分数据…', false);
+          fetch('/api/credits', { headers: { accept: 'application/json' } })
+            .then(function (response) {
+              return response.json().then(function (body) {
+                return { status: response.status, body: body };
+              });
+            })
+            .then(function (result) {
+              if (result.body && result.body.ok) {
+                render(result.body);
+                if (result.body.accountId && result.body.accountId !== settings.accountId) {
+                  settings.accountId = result.body.accountId;
+                  renderConsent();
+                }
+                setStatus('数据更新时间 ' + result.body.updatedAt, false);
+              } else {
+                applyError(result.body);
+              }
+            })
+            .catch(function () {
+              setStatus('无法连接到看板服务，请刷新重试。', true);
+            })
+            .finally(function () {
+              state.loading = false;
+              el.refresh.disabled = false;
+            });
+        }
+
+        el.refresh.addEventListener('click', function () {
+          load();
+        });
+
+        el.consentToggle.addEventListener('click', function () {
+          enableConsent();
+        });
+
+        el.consentOff.addEventListener('click', function () {
+          disableConsent();
+        });
+
+        el.accountSelect.addEventListener('change', function () {
+          selectAccount(el.accountSelect.value);
+        });
+
+        document.querySelectorAll('[data-range]').forEach(function (button) {
+          button.addEventListener('click', function () {
+            state.range = button.getAttribute('data-range');
+            document.querySelectorAll('[data-range]').forEach(function (other) {
+              other.setAttribute('aria-pressed', String(other === button));
+            });
+            saveView();
+            if (state.data) renderRows(state.data);
+          });
+        });
+
+        document.querySelectorAll('[data-sort]').forEach(function (button) {
+          button.addEventListener('click', function () {
+            state.sort = button.getAttribute('data-sort');
+            document.querySelectorAll('[data-sort]').forEach(function (other) {
+              other.setAttribute('aria-pressed', String(other === button));
+            });
+            saveView();
+            if (state.data) renderRows(state.data);
+          });
+        });
+
+        function syncControls() {
+          document.querySelectorAll('[data-range]').forEach(function (button) {
+            button.setAttribute('aria-pressed', String(button.getAttribute('data-range') === state.range));
+          });
+          document.querySelectorAll('[data-sort]').forEach(function (button) {
+            button.setAttribute('aria-pressed', String(button.getAttribute('data-sort') === state.sort));
+          });
+        }
+
+        document.addEventListener('visibilitychange', function () {
+          if (document.visibilityState === 'hidden') {
+            saveView();
+          } else if (!timer) {
+            load();
+            timer = setInterval(function () {
+              if (document.visibilityState === 'visible') load();
+            }, REFRESH_MS);
+          }
+        });
+
+        loadView();
+        syncControls();
+        renderConsent();
+        loadSettings().then(function () {
+          if (settings.consent) load();
+        });
+        timer = setInterval(function () {
+          if (document.visibilityState === 'visible' && settings.consent) load();
+        }, REFRESH_MS);
+      })();
+    </script>
+  </body>
+</html>
