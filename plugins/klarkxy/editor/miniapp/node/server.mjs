@@ -306,12 +306,14 @@ export function createEditorServer(context) {
     const doc = matchingDocs[0];
     const docDir = path.dirname(doc.docPath);
     const realDocDir = await fs.realpath(docDir).catch(() => path.resolve(docDir));
-    const candidate = path.resolve(docDir, cleanRel);
+    let candidate = path.resolve(realDocDir, cleanRel);
     let resolved = await fs.realpath(candidate).catch(() => null);
     if (!resolved && cleanRel.includes('%')) {
       try {
         const decoded = decodeURIComponent(cleanRel);
-        resolved = await fs.realpath(path.resolve(docDir, decoded)).catch(() => null);
+        const decodedCandidate = path.resolve(realDocDir, decoded);
+        resolved = await fs.realpath(decodedCandidate).catch(() => null);
+        candidate = decodedCandidate;
       } catch {
         resolved = null;
       }

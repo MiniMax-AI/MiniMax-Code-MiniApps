@@ -230,7 +230,7 @@ async function callTool(name, args, router) {
       router.touch(entry);
       return entry.state.openViaPage({
         path: target,
-        workspaceDir: base,
+        workspaceDir: entry.key === '__default__' ? undefined : (entry.workspaceDir ?? base),
         createIfMissing: args.createIfMissing === true,
         initialMarkdown: typeof args.initialMarkdown === 'string' ? args.initialMarkdown : undefined,
         title: typeof args.title === 'string' ? args.title : undefined,
@@ -244,6 +244,8 @@ async function callTool(name, args, router) {
     case 'doc_insert': {
       const { entry, explicitDocId } = await resolveDocEntry(entries, args);
       if (!entry) return { status: explicitDocId ? 'NO_DOCUMENT' : 'EDITOR_CLOSED' };
+      if (!entry.state.isConnected()) return { status: 'EDITOR_CLOSED' };
+      if (!entry.state.doc) return { status: 'NO_DOCUMENT' };
       router.touch(entry);
       return entry.state.patchInsert(args);
     }

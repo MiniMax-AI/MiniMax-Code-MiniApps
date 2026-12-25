@@ -166,6 +166,26 @@ test('doc-relative asset resolution serves docDir and workspaceDir assets while 
     // 6. Unknown docId returns 404 DOC_NOT_FOUND
     const res6 = await fetch(base + '/api/doc/asset?docId=doc_missing&rel=assets/margo.png');
     assert.equal(res6.status, 404);
+
+    // 7. Missing file inside a junctioned/symlinked docDir returns 404 FILE_NOT_FOUND (not 403)
+    const linkRepo = path.join(root, 'repo-link');
+    let linkCreated = false;
+    try {
+      await fs.symlink(repo, linkRepo, process.platform === 'win32' ? 'junction' : 'dir');
+      linkCreated = true;
+    } catch {
+      linkCreated = false;
+    }
+    if (linkCreated) {
+      const linkDocPath = path.join(linkRepo, 'docs', 'README.zh-CN.md');
+      const openedLink = await postJson(base, '/api/doc/open', { path: linkDocPath, workspaceDir: linkRepo });
+      assert.equal(openedLink.json.status, 'OPENED');
+      const res7 = await fetch(
+        base + `/api/doc/asset?docId=${encodeURIComponent(openedLink.json.docId)}&rel=${encodeURIComponent('assets/missing-via-link.png')}`,
+      );
+      assert.equal(res7.status, 404);
+      assert.equal((await res7.json()).error, 'FILE_NOT_FOUND');
+    }
   } finally {
     await app.dispose();
     await fs.rm(root, { recursive: true, force: true });
@@ -511,6 +531,72 @@ test('multi-workspace MCP routing for doc_status, doc_open, doc_read, doc_replac
 
     sseA.close();
     sseB.close();
+  } finally {
+    await app.dispose();
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test('doc_insert returns NO_DOCUMENT when connected without an open doc, and doc_open fallback to __default__ keeps SSE and state aligned', async () => {
+  const { root, app, base } = await boot();
+  const ws = path.join(root, 'legacy-ws');
+  try {
+    await fs.mkdir(ws, { recursive: true });
+    const docFile = path.join(ws, 'draft.md');
+    await fs.writeFile(docFile, '# Draft\n\nBody.\n');
+
+    // Connect an empty __default__ SSE stream (no workspaceDir)
+    const sseDefault = await connectSse(base, '');
+
+    // doc_insert while connected with no open doc must return NO_DOCUMENT and emit no patch event
+    const insertNoDoc = await rpcTool(base, 'doc_insert', { markdown: 'orphan' });
+    assert.equal(insertNoDoc.status, 'NO_DOCUMENT');
+    assert.equal(sseDefault.events.some((e) => e.type === 'patch'), false);
+
+    // doc_open with workspaceDir falls back to empty __default__ SSE, resolving target against ws
+    // while omitting workspaceDir in the doc-open payload so /api/doc/open stays in __default__
+    const waitOpen = sseDefault.waitFor('doc-open');
+    const mcpOpen = rpcTool(base, 'doc_open', { path: 'draft.md', workspaceDir: ws });
+    const openEvt = await waitOpen;
+    assert.equal(path.resolve(openEvt.request.path), path.resolve(docFile));
+    assert.equal(openEvt.request.workspaceDir, undefined);
+
+    const opened = await postJson(base, '/api/doc/open', {
+      path: openEvt.request.path,
+      workspaceDir: openEvt.request.workspaceDir,
+    });
+    assert.equal(opened.json.status, 'OPENED');
+    await postJson(base, '/api/doc/mirror', {
+      docId: opened.json.docId,
+      blocks: [
+        { bnId: 'd1', type: 'heading', level: 1, markdown: '# Draft' },
+        { bnId: 'd2', type: 'paragraph', level: 0, markdown: 'Body.' },
+      ],
+      documentMarkdown: '# Draft\n\nBody.\n',
+    });
+    await postJson(base, '/api/doc/open-ack', {
+      requestId: openEvt.request.requestId,
+      status: 'OPENED',
+      docId: opened.json.docId,
+    });
+    assert.equal((await mcpOpen).status, 'OPENED');
+
+    // Subsequent doc_insert reaches the same __default__ SSE stream without split-brain
+    const waitPatch = sseDefault.waitFor('patch');
+    const insertOk = rpcTool(base, 'doc_insert', { docId: opened.json.docId, markdown: 'Appended.', position: 'end' });
+    const patchEvt = await waitPatch;
+    await postJson(base, '/api/doc/patch-ack', {
+      patchId: patchEvt.patch.patchId,
+      status: 'APPLIED',
+      blocks: [
+        { bnId: 'd1', type: 'heading', level: 1, markdown: '# Draft' },
+        { bnId: 'd2', type: 'paragraph', level: 0, markdown: 'Body.' },
+        { bnId: 'd3', type: 'paragraph', level: 0, markdown: 'Appended.' },
+      ],
+    });
+    assert.equal((await insertOk).status, 'APPLIED');
+
+    sseDefault.close();
   } finally {
     await app.dispose();
     await fs.rm(root, { recursive: true, force: true });
