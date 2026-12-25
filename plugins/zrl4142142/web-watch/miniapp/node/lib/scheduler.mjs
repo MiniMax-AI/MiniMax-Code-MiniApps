@@ -17,6 +17,7 @@ export class Scheduler {
     this.concurrency = concurrency;
     this.tickMs = tickMs;
     this.timer = null;
+    this.controller = new AbortController();
     this.inFlight = new Set();
     this.running = 0;
     this.stopped = false;
@@ -26,6 +27,7 @@ export class Scheduler {
   start() {
     if (this.timer) return;
     this.stopped = false;
+    this.controller = new AbortController();
     this.timer = setInterval(() => { void this.tick(); }, this.tickMs);
     setTimeout(() => { void this.tick(); }, 1500).unref?.();
   }
@@ -34,6 +36,8 @@ export class Scheduler {
     this.stopped = true;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+    // 取消在途抓取：插件关闭后不再落盘、也不再推送。
+    this.controller.abort();
   }
 
   async tick() {
@@ -68,7 +72,9 @@ export class Scheduler {
     this.running += 1;
     const started = Date.now();
     try {
-      const result = await fetchTarget(target, { timeoutMs: 25_000 });
+      const result = await fetchTarget(target, { timeoutMs: 25_000, signal: this.controller.signal });
+      // 关闭期间拿到的结果直接丢弃，避免关掉插件后还写入变更或推送。
+      if (this.stopped) return { targetId: target.id, changed: false, reason: 'stopped' };
       this.stats.checks += 1;
       this.stats.lastCheckAt = nowIso();
 
@@ -150,6 +156,10 @@ export class Scheduler {
       }
       return { targetId: target.id, changed: Boolean(change), change };
     } catch (error) {
+      // 关闭导致的取消不算错误状态。
+      if (error?.code === 'cancelled' || this.stopped) {
+        return { targetId: target.id, changed: false, reason: 'cancelled' };
+      }
       this.stats.errors += 1;
       this.store.updateTarget(target.id, {
         lastCheckedAt: nowIso(),

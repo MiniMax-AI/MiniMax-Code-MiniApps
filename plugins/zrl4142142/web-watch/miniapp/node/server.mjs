@@ -99,7 +99,8 @@ export async function start(context) {
     logger.info('web-watch.seeded', { count: defaultTargets().length });
   }
 
-  const mcpHandler = createMcpHandler({ store, context, logger });
+  const pluginVersion = await readPluginVersion(context.pluginRoot);
+  const mcpHandler = createMcpHandler({ store, context, logger, version: pluginVersion });
   const scheduler = new Scheduler({
     store,
     logger,
@@ -157,12 +158,27 @@ export async function start(context) {
   });
 
   async function handleRequest(req, res) {
-    const url = new URL(req.url ?? '/', `http://${context.listen.host}:${context.listen.port}`);
-    const path = decodeURIComponent(url.pathname);
+    const rawUrl = req.url ?? '/';
+    let url;
+    try {
+      url = new URL(rawUrl, `http://${context.listen.host}:${context.listen.port}`);
+    } catch {
+      sendJson(res, 400, { error: 'invalid_url' });
+      return;
+    }
 
     // 点段一律拒绝，避免被规范化到别的路由上。
-    if (hasDotSegment(req.url ?? '')) {
+    // 判断放在解码之前：非法百分号编码在解码时会抛错，这里一并挡掉。
+    if (hasDotSegment(rawUrl)) {
       sendJson(res, 404, { error: 'not_found' });
+      return;
+    }
+
+    let path;
+    try {
+      path = decodeURIComponent(url.pathname);
+    } catch {
+      sendJson(res, 400, { error: 'invalid_path' });
       return;
     }
 
@@ -524,6 +540,20 @@ export async function start(context) {
   if (context.signal.aborted) await dispose();
 
   return { dispose };
+}
+
+/** 读取插件版本，供 MCP serverInfo 使用；读不到就退回 0.0.0。 */
+async function readPluginVersion(pluginRoot) {
+  for (const relative of ['.minimax-plugin/plugin.json', 'package.json']) {
+    try {
+      const raw = await readFile(join(pluginRoot, relative), 'utf8');
+      const meta = JSON.parse(raw);
+      if (typeof meta?.version === 'string' && meta.version) return meta.version;
+    } catch {
+      /* 换下一个来源 */
+    }
+  }
+  return '0.0.0';
 }
 
 async function sendFile(res, file) {

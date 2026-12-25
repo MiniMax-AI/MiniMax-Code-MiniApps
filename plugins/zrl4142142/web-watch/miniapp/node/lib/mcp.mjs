@@ -83,7 +83,7 @@ function jsonResult(value) {
   return textResult(JSON.stringify(value, null, 2));
 }
 
-export function createMcpHandler({ store, context, logger }) {
+export function createMcpHandler({ store, context, logger, version }) {
   async function callTool(name, args = {}) {
     switch (name) {
       case 'list_targets': {
@@ -213,7 +213,7 @@ export function createMcpHandler({ store, context, logger }) {
           result: {
             protocolVersion,
             capabilities: { tools: { listChanged: false } },
-            serverInfo: { name: 'web-watch', version: '1.0.0' },
+            serverInfo: { name: 'web-watch', version: version || '0.0.0' },
           },
         };
       }

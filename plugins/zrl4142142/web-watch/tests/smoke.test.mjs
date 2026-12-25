@@ -1,10 +1,11 @@
 // 端到端冒烟测试：用假的宿主 context 拉起 Node 服务，覆盖抓取→差异→快照→推送→MCP→CRUD，
-// 并锁住审阅中发现的四个问题：路径穿越、非 2xx 被当成变更、快照清理漏删元数据、dispose 挂住。
+// 并锁住审阅与复核中发现的问题：路径穿越、非 2xx 被当成变更、快照清理漏删元数据、dispose 挂住、
+// 关闭后仍在途的抓取、畸形百分号编码。
 // 运行：node --test tests/smoke.test.mjs
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readdir } from 'node:fs/promises';
+import { mkdtemp, rm, readdir, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
@@ -38,7 +39,7 @@ async function withService(run) {
     await rm(dataDir, { recursive: true, force: true });
   };
   try {
-    await run({ dataDir, dispose });
+    await run({ dataDir, dispose, lifecycle });
   } finally {
     await dispose();
   }
@@ -343,4 +344,88 @@ test('只接受 http(s) 与 fixture 协议', async () => {
     });
     assert.equal(okTarget.status, 201);
   });
+});
+
+// ---- 复核中发现的问题：畸形编码、版本漂移、关闭后仍在途的抓取 ----
+
+test('畸形百分号编码返回 404 而不是 500', async () => {
+  await withService(async () => {
+    for (const raw of [
+      '/api/snapshots/%c0%ae%c0%ae/settings',
+      '/api/snapshots/%zz/x',
+      '/api/%e0%80',
+    ]) {
+      const response = await rawRequest(raw);
+      assert.match(response, /^HTTP\/1\.1 (400|404) /, `${raw} 不应触发 500`);
+    }
+  });
+});
+
+test('MCP initialize 的版本与插件清单一致', async () => {
+  await withService(async () => {
+    const init = await rpc({
+      jsonrpc: '2.0', id: 1, method: 'initialize',
+      params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } },
+    });
+    const meta = JSON.parse(await readFile(join(process.cwd(), '.minimax-plugin', 'plugin.json'), 'utf8'));
+    assert.equal(init.result.serverInfo.version, meta.version);
+  });
+});
+
+test('关闭时会取消在途抓取，不再写入变更也不推送', async () => {
+  const hookBodies = [];
+  let hits = 0;
+  const upstream = createServer((request, response) => {
+    if (request.url.startsWith('/hook')) {
+      let body = '';
+      request.on('data', (chunk) => { body += chunk; });
+      request.on('end', () => {
+        hookBodies.push(body);
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.end('{}');
+      });
+      return;
+    }
+    hits += 1;
+    const price = hits === 1 ? '199' : '299';
+    setTimeout(() => {
+      response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      response.end(`<html><body><h1>价格</h1><p>¥${price}.00</p></body></html>`);
+    }, 1200);
+  });
+  await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+  const port = upstream.address().port;
+
+  await withService(async ({ dataDir, lifecycle }) => {
+    await post('/api/settings', { webhookUrl: `http://127.0.0.1:${port}/hook` });
+    const created = await post('/api/targets', {
+      name: '慢速站点', category: 'price', url: `http://127.0.0.1:${port}/price`,
+    });
+    const id = created.target.id;
+    // 第一次检查建立基线
+    await post(`/api/targets/${id}/check`);
+
+    // 第二次检查内容会变，但请求还在路上时就把服务关掉
+    const pending = postRaw(`/api/targets/${id}/check`).catch(() => null);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    await lifecycle.dispose();
+    await pending;
+    await new Promise((resolve) => setTimeout(resolve, 2200));
+
+    assert.equal(
+      hookBodies.filter((body) => body.includes('慢速站点')).length,
+      0,
+      '关闭后不应再推送该目标的变更',
+    );
+    const changes = await readFile(join(dataDir, 'changes.json'), 'utf8')
+      .then((text) => JSON.parse(text))
+      .catch(() => ({ changes: [] }));
+    assert.equal(
+      (changes.changes ?? []).filter((c) => c.targetId === id).length,
+      0,
+      '关闭后不应再写入变更记录',
+    );
+  });
+
+  await new Promise((resolve) => upstream.close(resolve));
 });

@@ -22,6 +22,7 @@ export function fixtureKindOf(url) {
  */
 export async function fetchTarget(target, options = {}) {
   const timeoutMs = options.timeoutMs ?? 20_000;
+  const externalSignal = options.signal ?? null;
   const startedAt = Date.now();
 
   if (isFixtureUrl(target.url)) {
@@ -46,6 +47,10 @@ export async function fetchTarget(target, options = {}) {
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  timer.unref?.();
+  // 宿主关闭插件时，外部 signal 会把在途抓取一起取消。
+  const onExternalAbort = () => controller.abort();
+  externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
   try {
     const response = await fetch(target.url, {
       redirect: 'follow',
@@ -73,6 +78,11 @@ export async function fetchTarget(target, options = {}) {
       source: 'http',
     };
   } catch (error) {
+    if (externalSignal?.aborted) {
+      const failure = new Error('抓取已取消');
+      failure.code = 'cancelled';
+      throw failure;
+    }
     const message = error?.name === 'AbortError'
       ? `抓取超时（${timeoutMs}ms）`
       : String(error?.message ?? error);
@@ -81,6 +91,7 @@ export async function fetchTarget(target, options = {}) {
     throw failure;
   } finally {
     clearTimeout(timer);
+    externalSignal?.removeEventListener('abort', onExternalAbort);
   }
 }
 
