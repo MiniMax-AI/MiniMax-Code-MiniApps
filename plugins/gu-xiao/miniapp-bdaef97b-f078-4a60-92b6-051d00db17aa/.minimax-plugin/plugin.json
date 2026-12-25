@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "name": "miniapp-bdaef97b-f078-4a60-92b6-051d00db17aa",
+  "displayName": "项目更新看板",
+  "version": "1.0.0",
+  "description": "Track updates across multiple local projects on a merged timeline, per-project timelines, and a calendar heatmap, with manual entries and read-only CHANGELOG import.",
+  "author": "Gu-Xiao",
+  "icon": "icon.png",
+  "category": "Productivity",
+  "exampleQueries": [
+    "Open Project Update Board to see recent updates across my projects.",
+    "打开项目更新看板，看看最近各项目更新了什么"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
