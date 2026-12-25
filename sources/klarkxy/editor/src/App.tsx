@@ -1,29 +1,43 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { useCreateBlockNote, SuggestionMenuController, getDefaultReactSlashMenuItems } from '@blocknote/react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
+import {
+  useCreateBlockNote,
+  SuggestionMenuController,
+  LinkToolbarController,
+  getDefaultReactSlashMenuItems,
+} from '@blocknote/react';
 import { BlockNoteView } from '@blocknote/mantine';
 import { filterSuggestionItems } from '@blocknote/core';
 
 import { createEditorBridge } from './editor-bridge';
 import { onFoldChange, seedFolded } from './folding';
-import { editorOptions } from './editor-options';
+import { createEditorOptions } from './editor-options';
 import { FileModal } from './file-modal';
 import { AiBanner } from './diff-overlay';
 import { SelectionMenu } from './selection-menu';
 import { Toolbar } from './toolbar';
 import { useAppearance } from './appearance';
 import { useWorkspace } from './workspace';
+import { classifyLink, findHeadingBlockId } from './links';
+import { createCustomLinkToolbar } from './link-toolbar';
 
 const host: any = (window as any).miniapp ?? (window as any).mcode?.miniapp;
 
 export function App() {
-  const editor = useCreateBlockNote(editorOptions);
+  const docIdRef = useRef('');
+  const docPathRef = useRef('');
   const editorHost = useRef<HTMLDivElement | null>(null);
   const bridgeRef = useRef<any>(null);
+  const editor = useCreateBlockNote(
+    createEditorOptions(() => docIdRef.current || bridgeRef.current?.docId || ''),
+  );
   const [docPath, setDocPath] = useState('');
+  docPathRef.current = docPath;
   const [words, setWords] = useState(0);
   const { settings, setSettings, resolvedTheme } = useAppearance();
   const [modal, setModal] = useState<'open' | 'new' | null>(null);
-  const workspace = useWorkspace(host);
+  const { ready: workspaceReady, workspace } = useWorkspace(host);
+  const workspaceRef = useRef(workspace);
+  workspaceRef.current = workspace;
   const [menu, setMenu] = useState<any>(null);
   const [pending, setPending] = useState<any[]>([]);
   const [banner, setBanner] = useState<any>(null);
@@ -59,34 +73,125 @@ export function App() {
     }
   }, []);
 
-  const openPath = useCallback(async (path: string, create: boolean) => {
-    const bridge = bridgeRef.current;
-    if (!bridge) return false;
-    try {
-      const opened = await bridge.openDocument(path, create);
-      setDocPath(opened.docPath);
-      const mirrored = await bridge.start({ docId: opened.docId, docPath: opened.docPath });
-      const folded = (mirrored?.blocks ?? [])
-        .filter((block: any) => block.folded)
-        .map((block: any) => block.bnId);
-      seedFolded(folded);
-      bridge.setFolded(folded);
-      count();
+  const scrollToHeading = useCallback(
+    (hash: string) => {
+      const blockId = findHeadingBlockId(editor.document, hash);
+      if (!blockId) {
+        setToast('未找到对应标题：#' + hash);
+        return false;
+      }
+      const root = editorHost.current;
+      const node = root?.querySelector('[data-id="' + CSS.escape(blockId) + '"]');
+      const target = (node?.closest('.bn-block-outer') ?? node) as HTMLElement | null;
+      if (!target) {
+        setToast('未找到对应标题：#' + hash);
+        return false;
+      }
+      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
       return true;
-    } catch (error) {
-      setToast('打开失败：' + String(error));
-      return false;
-    }
-  }, [count]);
+    },
+    [editor],
+  );
 
-  const handleOpenRequest = useCallback(async (request: any) => {
-    const ok = await openPath(request.path, request.createIfMissing === true);
-    await fetch('/api/doc/open-ack', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ requestId: request.requestId, status: ok ? 'OPENED' : 'FAILED', docPath: request.path }),
-    }).catch(() => {});
-  }, [openPath]);
+  const openPath = useCallback(
+    async (path: string, create: boolean, workspaceDir?: string) => {
+      const bridge = bridgeRef.current;
+      if (!bridge) return false;
+      const effectiveWorkspace = workspaceDir || workspaceRef.current || undefined;
+      try {
+        const opened = await bridge.openDocument(path, create, effectiveWorkspace);
+        setDocPath(opened.docPath);
+        docPathRef.current = opened.docPath;
+        const mirrored = await bridge.start({
+          docId: opened.docId,
+          docPath: opened.docPath,
+          workspaceDir: opened.workspaceDir || effectiveWorkspace,
+        });
+        const folded = (mirrored?.blocks ?? [])
+          .filter((block: any) => block.folded)
+          .map((block: any) => block.bnId);
+        seedFolded(folded);
+        bridge.setFolded(folded);
+        count();
+        return true;
+      } catch (error) {
+        setToast('打开失败：' + String(error));
+        return false;
+      }
+    },
+    [count],
+  );
+
+  const handleLinkNavigation = useCallback(
+    async (rawUrl: string) => {
+      const target = classifyLink(
+        rawUrl,
+        docPathRef.current || bridgeRef.current?.docPath || '',
+        workspaceRef.current,
+        window.location.origin,
+      );
+      if (target.kind === 'ignore') return;
+      if (target.kind === 'external') {
+        window.open(target.url, '_blank', 'noopener,noreferrer');
+        return;
+      }
+      if (target.kind === 'anchor') {
+        scrollToHeading(target.hash);
+        return;
+      }
+      if (target.kind === 'markdown') {
+        const ok = await openPath(target.path, false, workspaceRef.current);
+        if (ok && target.hash) {
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+              scrollToHeading(target.hash);
+            });
+          });
+        }
+        return;
+      }
+      if (target.kind === 'local-file') {
+        try {
+          if (navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(target.path);
+            setToast('非 Markdown 文件暂不支持在编辑器中打开（已复制路径）');
+            return;
+          }
+        } catch {
+          // Clipboard write unavailable or denied; fall back to filename toast
+        }
+        setToast('暂不支持打开非 Markdown 文件：' + target.displayName);
+        return;
+      }
+      setToast('暂不支持打开此链接');
+    },
+    [openPath, scrollToHeading],
+  );
+
+  const linkNavRef = useRef(handleLinkNavigation);
+  linkNavRef.current = handleLinkNavigation;
+  const CustomLinkToolbar = useMemo(
+    () => createCustomLinkToolbar((url: string) => void linkNavRef.current(url)),
+    [],
+  );
+
+  const handleOpenRequest = useCallback(
+    async (request: any) => {
+      const reqWorkspace = request.workspaceDir || workspaceRef.current || undefined;
+      const ok = await openPath(request.path, request.createIfMissing === true, reqWorkspace);
+      await fetch('/api/doc/open-ack', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          requestId: request.requestId,
+          status: ok ? 'OPENED' : 'FAILED',
+          docPath: request.path,
+          workspaceDir: reqWorkspace,
+        }),
+      }).catch(() => {});
+    },
+    [openPath],
+  );
 
   useEffect(() => {
     const bridge = createEditorBridge(editor, {
@@ -94,6 +199,9 @@ export function App() {
       selection: () => {
         const text = window.getSelection?.()?.toString() ?? '';
         return { blockId: cursorId(), text: text.slice(0, 400) };
+      },
+      onDocIdChange: (id: string) => {
+        docIdRef.current = id;
       },
       onPending: (list: any[]) => setPending(list),
       onPatched: (patch: any, ids: string[]) => {
@@ -103,32 +211,73 @@ export function App() {
       onOpenRequest: handleOpenRequest,
     });
     bridgeRef.current = bridge;
-    bridge.connect();
     onFoldChange((ids) => {
       bridge.setFolded(ids);
       void bridge.mirror();
     });
 
-    void (async () => {
-      const current = await fetch('/api/doc/current').then((response) => response.json()).catch(() => null);
-      if (current?.status === 'OPEN') await openPath(current.docPath, false);
-    })();
-
     const flush = () => {
       void bridgeRef.current?.mirror();
     };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flush();
+    };
     window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
       window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', onVisibility);
       if (countTimer.current) clearTimeout(countTimer.current);
       bridge.dispose();
       bridgeRef.current = null;
     };
-  }, [editor, cursorId, handleOpenRequest, markChanged, openPath, countTimer]);
+  }, [editor, cursorId, handleOpenRequest, markChanged]);
+
+  useEffect(() => {
+    if (!workspaceReady) return;
+    const bridge = bridgeRef.current;
+    if (!bridge) return;
+
+    let cancelled = false;
+    bridge.connect(workspace);
+
+    void (async () => {
+      const url = workspace
+        ? '/api/doc/current?workspaceDir=' + encodeURIComponent(workspace)
+        : '/api/doc/current';
+      const current = await fetch(url)
+        .then((response) => (response.ok ? response.json() : null))
+        .catch(() => null);
+      if (cancelled) return;
+
+      if (
+        (current?.status === 'OPEN' || current?.status === 'RECENT' || current?.status === 'AUTO') &&
+        current?.docPath
+      ) {
+        setModal(null);
+        await openPath(current.docPath, false, current.workspaceDir || workspace);
+        return;
+      }
+
+      if (current?.status === 'NO_DOCUMENT') {
+        bridge.clearDocument();
+        setDocPath('');
+        docPathRef.current = '';
+        setBanner(null);
+        seedFolded([]);
+        count();
+        if (workspace) setModal('open');
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [workspaceReady, workspace, openPath, count]);
 
   useEffect(() => {
     if (!toast) return;
-    const timer = setTimeout(() => setToast(''), 2400);
+    const timer = setTimeout(() => setToast(''), 2800);
     return () => clearTimeout(timer);
   }, [toast]);
 
@@ -155,6 +304,32 @@ export function App() {
     }
   };
 
+  const handleEditorClick = useCallback((event: ReactMouseEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement | null;
+    const anchor = target?.closest('a[href]') as HTMLAnchorElement | null;
+    if (!anchor) return;
+    const rawHref = anchor.getAttribute('href') ?? '';
+    // Always prevent browser navigation on anchors inside the editor so relative links
+    // never resolve to http://127.0.0.1:<port>/... or navigate the Mini App page.
+    event.preventDefault();
+    const isNonEditable = Boolean(anchor.closest('[contenteditable="false"]'));
+    if (event.metaKey || event.ctrlKey || isNonEditable) {
+      event.stopPropagation();
+      void linkNavRef.current(rawHref);
+    }
+  }, []);
+
+  const handleEditorAuxClick = useCallback((event: ReactMouseEvent<HTMLDivElement>) => {
+    if (event.button !== 1) return;
+    const target = event.target as HTMLElement | null;
+    const anchor = target?.closest('a[href]') as HTMLAnchorElement | null;
+    if (!anchor) return;
+    const rawHref = anchor.getAttribute('href') ?? '';
+    event.preventDefault();
+    event.stopPropagation();
+    void linkNavRef.current(rawHref);
+  }, []);
+
   const name = docPath ? docPath.split(/[\\/]/).filter(Boolean).pop() : '';
 
   return (
@@ -178,11 +353,17 @@ export function App() {
           setMenu({ x: event.clientX, y: event.clientY, text });
         }}
       >
-        <div className="editor-host" ref={editorHost}>
+        <div
+          className="editor-host"
+          ref={editorHost}
+          onClick={handleEditorClick}
+          onAuxClick={handleEditorAuxClick}
+        >
           <BlockNoteView
             editor={editor}
             theme={resolvedTheme}
             slashMenu={false}
+            linkToolbar={false}
             onChange={() => {
               bridgeRef.current?.markTyped();
               bridgeRef.current?.markEdit();
@@ -190,6 +371,7 @@ export function App() {
             }}
           >
             <SuggestionMenuController triggerCharacter="/" getItems={slashItems} />
+            <LinkToolbarController linkToolbar={CustomLinkToolbar} />
           </BlockNoteView>
         </div>
       </div>
@@ -222,7 +404,7 @@ export function App() {
           onClose={() => setModal(null)}
           onOpen={(path: string, create: boolean) => {
             setModal(null);
-            void openPath(path, create);
+            void openPath(path, create, workspace);
           }}
         />
       ) : null}

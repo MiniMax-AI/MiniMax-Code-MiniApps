@@ -1,6 +1,7 @@
 import { zh } from '@blocknote/core/locales';
 
 import { foldExtension } from './folding';
+import { resolveAssetUrl } from './markdown-media';
 
 export const editorOptions = {
   extensions: [foldExtension],
@@ -15,3 +16,10 @@ export const editorOptions = {
     codeBlock: '代码',
   },
 };
+
+export function createEditorOptions(getDocId: () => string) {
+  return {
+    ...editorOptions,
+    resolveFileUrl: async (url: string) => resolveAssetUrl(url, getDocId()),
+  };
+}

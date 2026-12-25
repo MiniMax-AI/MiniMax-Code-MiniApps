@@ -14,6 +14,8 @@ export function FileModal({ mode, workspace, onClose, onOpen }: any) {
       setBrowse(true);
       return;
     }
+    setBrowse(false);
+    setError('');
     fetch('/api/fs/workspace?dir=' + encodeURIComponent(workspace))
       .then((response) => (response.ok ? response.json() : Promise.reject(new Error('LIST_FAILED'))))
       .then((result) => {
