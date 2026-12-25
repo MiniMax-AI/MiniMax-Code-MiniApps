@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "name": "editor",
   "displayName": "Editor",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Side-panel Notion-style Markdown editor for the current project: lists its Markdown files, syncs live edits and cursor position into chat turns, and supports concurrent AI continuation, polishing, proofreading, and per-patch undo.",
   "author": "klarkxy",
   "icon": "icon.png",

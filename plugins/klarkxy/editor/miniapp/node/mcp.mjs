@@ -284,7 +284,7 @@ export async function handleRpc(body, target) {
       result: {
         protocolVersion: '2025-03-26',
         capabilities: { tools: {} },
-        serverInfo: { name: 'editor', version: '0.1.0' },
+        serverInfo: { name: 'editor', version: '0.2.0' },
       },
     };
   }
