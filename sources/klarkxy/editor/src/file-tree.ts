@@ -39,6 +39,10 @@ function compareNodes(a: FileTreeNode, b: FileTreeNode): number {
   return compareNames(a.name, b.name);
 }
 
+function isWindowsPath(norm: string): boolean {
+  return WINDOWS_DRIVE_PATH.test(norm) || norm.startsWith('//');
+}
+
 function normalizePathForCompare(raw: string | null | undefined): string {
   const trimmed = String(raw ?? '').trim();
   if (!trimmed) return '';
@@ -62,15 +66,44 @@ export function sameFilePath(
   const normA = normalizePathForCompare(a);
   const normB = normalizePathForCompare(b);
   if (!normA || !normB) return false;
-  const isWindows =
-    WINDOWS_DRIVE_PATH.test(normA) ||
-    WINDOWS_DRIVE_PATH.test(normB) ||
-    normA.startsWith('//') ||
-    normB.startsWith('//');
-  if (isWindows) {
+  if (isWindowsPath(normA) || isWindowsPath(normB)) {
     return normA.toLowerCase() === normB.toLowerCase();
   }
   return normA === normB;
+}
+
+/**
+ * Rewrites `activePath` from the raw `workspace` prefix to `resolvedRoot` when
+ * the workspace is accessed through a symlink, junction, or subst drive
+ * (e.g. macOS `/tmp/ws` -> `/private/tmp/ws` or Windows `Z:\ws` -> `H:\Code\ws`),
+ * so comparisons against `/api/fs/workspace` realpath entries still match.
+ */
+export function resolveActivePathForRoot(
+  activePath: string | null | undefined,
+  workspace: string | null | undefined,
+  resolvedRoot: string | null | undefined,
+): string {
+  const rawActive = String(activePath ?? '').trim();
+  if (!rawActive) return '';
+  const normWorkspace = normalizePathForCompare(workspace);
+  const normRoot = normalizePathForCompare(resolvedRoot);
+  if (!normWorkspace || !normRoot || sameFilePath(normWorkspace, normRoot)) {
+    return rawActive;
+  }
+
+  const normActive = normalizePathForCompare(rawActive);
+  const caseInsensitive = isWindowsPath(normActive) || isWindowsPath(normWorkspace);
+  const cmpActive = caseInsensitive ? normActive.toLowerCase() : normActive;
+  const cmpWorkspace = caseInsensitive ? normWorkspace.toLowerCase() : normWorkspace;
+  const prefix = cmpWorkspace.endsWith('/') ? cmpWorkspace : cmpWorkspace + '/';
+
+  if (!cmpActive.startsWith(prefix)) {
+    return rawActive;
+  }
+
+  const suffix = normActive.slice(prefix.length);
+  const rootBase = normRoot.endsWith('/') ? normRoot : normRoot + '/';
+  return rootBase + suffix;
 }
 
 interface MutableDir {
@@ -121,9 +154,15 @@ export function buildWorkspaceTree(
 
   for (const entry of files) {
     if (!entry) continue;
-    const rawRel = String(entry.rel ?? '')
-      .replace(/\\/g, '/')
-      .replace(/^\/+|\/+$/g, '');
+    const rawPath = String(entry.path ?? '');
+    const windowsEntry =
+      !rawPath ||
+      WINDOWS_DRIVE_PATH.test(rawPath.replace(/\\/g, '/')) ||
+      rawPath.startsWith('\\\\');
+    const normalizedRelInput = windowsEntry
+      ? String(entry.rel ?? '').replace(/\\/g, '/')
+      : String(entry.rel ?? '');
+    const rawRel = normalizedRelInput.replace(/^\/+|\/+$/g, '');
     const segments = rawRel
       .split('/')
       .filter((segment) => segment.length > 0 && segment !== '.');
@@ -190,6 +229,35 @@ export function collectDirKeys(nodes: readonly FileTreeNode[]): Set<string> {
   };
   walk(nodes);
   return keys;
+}
+
+export function findActiveAncestorDirs(
+  nodes: readonly FileTreeNode[],
+  activePath?: string | null,
+): Set<string> {
+  const expanded = new Set<string>();
+  if (!activePath) return expanded;
+
+  const walk = (list: readonly FileTreeNode[], ancestors: string[]): boolean => {
+    for (const node of list) {
+      if (node.kind === 'file') {
+        if (sameFilePath(node.path, activePath)) {
+          for (const dirRel of ancestors) {
+            expanded.add(dirRel);
+          }
+          return true;
+        }
+        continue;
+      }
+      ancestors.push(node.rel);
+      const found = walk(node.children, ancestors);
+      ancestors.pop();
+      if (found) return true;
+    }
+    return false;
+  };
+  walk(nodes, []);
+  return expanded;
 }
 
 export function filterWorkspaceTree(
@@ -263,29 +331,8 @@ export function defaultExpandedDirs(
     }
   }
 
-  if (activePath) {
-    const findActiveAncestors = (
-      list: readonly FileTreeNode[],
-      ancestors: string[],
-    ): boolean => {
-      for (const node of list) {
-        if (node.kind === 'file') {
-          if (sameFilePath(node.path, activePath)) {
-            for (const dirRel of ancestors) {
-              expanded.add(dirRel);
-            }
-            return true;
-          }
-          continue;
-        }
-        ancestors.push(node.rel);
-        const found = findActiveAncestors(node.children, ancestors);
-        ancestors.pop();
-        if (found) return true;
-      }
-      return false;
-    };
-    findActiveAncestors(nodes, []);
+  for (const ancestor of findActiveAncestorDirs(nodes, activePath)) {
+    expanded.add(ancestor);
   }
 
   return expanded;

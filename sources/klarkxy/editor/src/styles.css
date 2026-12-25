@@ -179,6 +179,40 @@ body {
 .modal .tree-row:hover { background: var(--ed-surface-2); border-color: transparent; color: var(--ed-ink); }
 .modal .tree-row:active { transform: none; }
 .modal .tree-dir { font-weight: 520; }
+.modal .tree-dir-split { padding: 2px 4px 2px 4px; gap: 2px; }
+.modal .tree-chevron-btn {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ed-muted);
+}
+.modal .tree-chevron-btn:hover { background: var(--ed-line); border-color: transparent; color: var(--ed-ink); }
+.modal .tree-chevron-btn:active { transform: none; }
+.modal .tree-dir-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  text-align: left;
+  height: auto;
+  min-height: 24px;
+  padding: 3px 4px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+}
+.modal .tree-dir-main:hover { background: transparent; border-color: transparent; color: inherit; }
+.modal .tree-dir-main:active { transform: none; }
 .modal .tree-dir[data-selected="true"] {
   background: var(--ed-accent-soft);
   border-color: rgba(180, 85, 45, 0.24);

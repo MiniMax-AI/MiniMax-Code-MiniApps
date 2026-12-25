@@ -5,6 +5,8 @@ import {
   collectDirKeys,
   defaultExpandedDirs,
   filterWorkspaceTree,
+  findActiveAncestorDirs,
+  resolveActivePathForRoot,
   sameFilePath,
   type FileTreeNode,
   type WorkspaceFileEntry,
@@ -147,7 +149,10 @@ export function FileModal({
   }, []);
 
   useEffect(() => {
+    setFiles([]);
+    setRoot('');
     setSelectedDir('');
+    setError('');
     if (!workspace) {
       setLoading(false);
       setBrowse(true);
@@ -156,7 +161,6 @@ export function FileModal({
     let cancelled = false;
     setBrowse(false);
     setLoading(true);
-    setError('');
     fetch('/api/fs/workspace?dir=' + encodeURIComponent(workspace))
       .then((response) => (response.ok ? response.json() : Promise.reject(new Error('LIST_FAILED'))))
       .then((result) => {
@@ -190,20 +194,48 @@ export function FileModal({
     if (browse) void loadDir('');
   }, [browse]);
 
+  const effectiveActivePath = useMemo(
+    () => resolveActivePathForRoot(currentDocPath, workspace, root),
+    [currentDocPath, workspace, root],
+  );
+  const activePathRef = useRef(effectiveActivePath);
+  activePathRef.current = effectiveActivePath;
+
   const tree = useMemo(() => buildWorkspaceTree(files), [files]);
   const allDirKeys = useMemo(() => collectDirKeys(tree), [tree]);
   const hasDirs = allDirKeys.size > 0;
 
   useEffect(() => {
-    setExpandedDirs(defaultExpandedDirs(tree, files.length, currentDocPath));
-  }, [tree, files.length, currentDocPath]);
+    setExpandedDirs(defaultExpandedDirs(tree, files.length, activePathRef.current));
+  }, [tree, files.length]);
+
+  useEffect(() => {
+    if (!effectiveActivePath) return;
+    const ancestors = findActiveAncestorDirs(tree, effectiveActivePath);
+    if (ancestors.size === 0) return;
+    setExpandedDirs((prev) => {
+      let changed = false;
+      for (const key of ancestors) {
+        if (!prev.has(key)) {
+          changed = true;
+          break;
+        }
+      }
+      if (!changed) return prev;
+      const next = new Set(prev);
+      for (const key of ancestors) next.add(key);
+      return next;
+    });
+  }, [tree, effectiveActivePath]);
+
+  const trimmedFilter = filter.trim();
+  const isFiltering = trimmedFilter.length > 0;
 
   useEffect(() => {
     setFilterToggled(new Set());
-  }, [filter]);
+  }, [trimmedFilter, tree]);
 
-  const isFiltering = filter.trim().length > 0;
-  const filtered = useMemo(() => filterWorkspaceTree(tree, filter), [tree, filter]);
+  const filtered = useMemo(() => filterWorkspaceTree(tree, trimmedFilter), [tree, trimmedFilter]);
   const visibleTree = isFiltering ? filtered.nodes : tree;
   const visibleDirKeys = useMemo(() => collectDirKeys(visibleTree), [visibleTree]);
 
@@ -221,24 +253,43 @@ export function FileModal({
     visibleDirKeys.size > 0 &&
     Array.from(visibleDirKeys).every((key) => effectiveExpanded.has(key));
 
-  const toggleDir = (rel: string) => {
+  const setDirExpanded = (rel: string, expand: boolean) => {
     if (isFiltering) {
+      const defaultOpen = filtered.expandedKeys.has(rel);
       setFilterToggled((prev) => {
         const next = new Set(prev);
-        if (next.has(rel)) next.delete(rel);
+        if (expand === defaultOpen) next.delete(rel);
         else next.add(rel);
         return next;
       });
-    } else {
-      setExpandedDirs((prev) => {
-        const next = new Set(prev);
-        if (next.has(rel)) next.delete(rel);
-        else next.add(rel);
-        return next;
-      });
+      return;
     }
-    if (mode === 'new') {
+    setExpandedDirs((prev) => {
+      if (prev.has(rel) === expand) return prev;
+      const next = new Set(prev);
+      if (expand) next.add(rel);
+      else next.delete(rel);
+      return next;
+    });
+  };
+
+  const toggleDirExpandOnly = (rel: string) => {
+    setDirExpanded(rel, !effectiveExpanded.has(rel));
+  };
+
+  const handleDirMainClick = (rel: string) => {
+    const isExpanded = effectiveExpanded.has(rel);
+    if (mode !== 'new') {
+      setDirExpanded(rel, !isExpanded);
+      return;
+    }
+    if (!isExpanded) {
+      setDirExpanded(rel, true);
       setSelectedDir(rel);
+    } else if (selectedDir !== rel) {
+      setSelectedDir(rel);
+    } else {
+      setDirExpanded(rel, false);
     }
   };
 
@@ -289,20 +340,49 @@ export function FileModal({
             aria-expanded={isExpanded}
             aria-selected={mode === 'new' ? isSelected : undefined}
           >
-            <button
-              type="button"
-              className="tree-row tree-dir"
-              data-selected={isSelected ? 'true' : 'false'}
-              title={node.rel}
-              onClick={() => toggleDir(node.rel)}
-            >
-              <ChevronIcon expanded={isExpanded} />
-              <FolderIcon open={isExpanded} />
-              <span className="tree-label">{renderDirLabel(node.name)}</span>
-              <span className="tree-count" aria-label={`${node.fileCount} 篇文稿`}>
-                {node.fileCount}
-              </span>
-            </button>
+            {mode === 'new' ? (
+              <div
+                className="tree-row tree-dir tree-dir-split"
+                data-selected={isSelected ? 'true' : 'false'}
+              >
+                <button
+                  type="button"
+                  className="tree-chevron-btn"
+                  aria-label={isExpanded ? `折叠 ${node.rel}` : `展开 ${node.rel}`}
+                  title={isExpanded ? '折叠目录' : '展开目录'}
+                  onClick={() => toggleDirExpandOnly(node.rel)}
+                >
+                  <ChevronIcon expanded={isExpanded} />
+                </button>
+                <button
+                  type="button"
+                  className="tree-dir-main"
+                  title={node.rel}
+                  onClick={() => handleDirMainClick(node.rel)}
+                >
+                  <FolderIcon open={isExpanded} />
+                  <span className="tree-label">{renderDirLabel(node.name)}</span>
+                  <span className="tree-count" aria-label={`${node.fileCount} 篇文稿`}>
+                    {node.fileCount}
+                  </span>
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="tree-row tree-dir"
+                data-selected="false"
+                title={node.rel}
+                onClick={() => handleDirMainClick(node.rel)}
+              >
+                <ChevronIcon expanded={isExpanded} />
+                <FolderIcon open={isExpanded} />
+                <span className="tree-label">{renderDirLabel(node.name)}</span>
+                <span className="tree-count" aria-label={`${node.fileCount} 篇文稿`}>
+                  {node.fileCount}
+                </span>
+              </button>
+            )}
             {isExpanded ? (
               <div className="tree-children" role="group">
                 {renderNodes(node.children)}
@@ -312,7 +392,7 @@ export function FileModal({
         );
       }
 
-      const isActive = sameFilePath(node.path, currentDocPath);
+      const isActive = sameFilePath(node.path, effectiveActivePath);
       return (
         <button
           key={`file:${node.path}`}

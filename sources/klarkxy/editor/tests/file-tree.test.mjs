@@ -6,6 +6,8 @@ import {
   collectDirKeys,
   defaultExpandedDirs,
   filterWorkspaceTree,
+  findActiveAncestorDirs,
+  resolveActivePathForRoot,
   sameFilePath,
 } from '../src/file-tree.ts';
 
@@ -281,4 +283,63 @@ test('sameFilePath compares Windows paths case-insensitively and POSIX paths cas
   assert.equal(sameFilePath('', ''), false);
   assert.equal(sameFilePath(null, 'C:\\a.md'), false);
   assert.equal(sameFilePath(undefined, undefined), false);
+});
+
+test('buildWorkspaceTree preserves literal backslashes in POSIX filenames', () => {
+  const tree = buildWorkspaceTree([
+    { name: 'notes\\2024.md', rel: 'notes\\2024.md', path: '/workspace/notes\\2024.md' },
+    { name: 'a\\b.md', rel: 'docs/a\\b.md', path: '/workspace/docs/a\\b.md' },
+  ]);
+
+  assert.deepEqual(
+    tree.map((n) => `${n.kind}:${n.name}`),
+    ['dir:docs', 'file:notes\\2024.md'],
+  );
+  assert.deepEqual([...collectDirKeys(tree)], ['docs']);
+  assert.equal(tree[0].children[0].name, 'a\\b.md');
+});
+
+test('resolveActivePathForRoot maps symlink/subst workspace paths to resolvedRoot', () => {
+  // macOS /tmp -> /private/tmp symlink workspace
+  const macResolved = resolveActivePathForRoot(
+    '/tmp/ws/docs/design/spec.md',
+    '/tmp/ws',
+    '/private/tmp/ws',
+  );
+  assert.equal(macResolved, '/private/tmp/ws/docs/design/spec.md');
+
+  // Windows subst / junction workspace (case-insensitive)
+  const winResolved = resolveActivePathForRoot(
+    'z:\\ws\\Docs\\Spec.md',
+    'Z:\\ws',
+    'H:\\Code\\ws',
+  );
+  assert.equal(
+    sameFilePath(winResolved, 'H:\\Code\\ws\\docs\\spec.md'),
+    true,
+  );
+
+  // Already resolved or outside workspace: passed through unchanged
+  assert.equal(
+    resolveActivePathForRoot('/other/file.md', '/tmp/ws', '/private/tmp/ws'),
+    '/other/file.md',
+  );
+  assert.equal(
+    resolveActivePathForRoot('/private/tmp/ws/a.md', '/private/tmp/ws', '/private/tmp/ws'),
+    '/private/tmp/ws/a.md',
+  );
+});
+
+test('findActiveAncestorDirs returns only ancestors of the active file', () => {
+  const tree = buildWorkspaceTree([
+    entry('docs/index.md'),
+    entry('docs/design/desktop-workbench/spec.md'),
+    entry('guides/intro.md'),
+  ]);
+  const ancestors = findActiveAncestorDirs(
+    tree,
+    'h:/code/demo/docs/design/desktop-workbench/spec.md',
+  );
+  assert.deepEqual([...ancestors].sort(), ['docs', 'docs/design/desktop-workbench']);
+  assert.equal(findActiveAncestorDirs(tree, 'H:\\code\\demo\\missing.md').size, 0);
 });
