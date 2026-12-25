@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "Minimax SSH",
+    "description": "Keep SSH servers in one local list and open an interactive terminal inside MiniMax Code, with encrypted password storage, masked addresses, live CPU and memory for connected Linux hosts, Chinese input and 10 eye-care themes",
+    "credit": "[beijinghulei139](https://github.com/beijinghulei139)"
+  },
+  "zh-CN": {
+    "title": "Minimax SSH",
+    "description": "在 MiniMax Code 内管理 SSH 服务器并打开交互式终端：本地加密保存密码、地址默认掩码可点开、已连接服务器的 CPU 与内存占用、中文输入与 10 套护眼配色",
+    "credit": "[beijinghulei139](https://github.com/beijinghulei139)",
+    "readme": "README.zh-CN.md"
+  }
+}

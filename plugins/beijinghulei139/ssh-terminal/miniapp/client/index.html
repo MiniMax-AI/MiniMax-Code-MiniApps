@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="forest">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" content="#11211b" id="themeColorMeta" />
+    <title>Minimax SSH</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/assets/xterm.css" />
+    <link rel="stylesheet" href="/assets/app.css" />
+    <script src="/assets/app.js" defer></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#mainContent">跳到主要内容</a>
+    <div class="app-shell" id="appShell">
+      <aside class="sidebar" id="sidebar" aria-label="服务器与历史记录">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3" /><path d="m7 9 3 3-3 3" /><path d="M13 15h4" /></svg>
+          </div>
+          <div class="brand-text">
+            <span class="brand-kicker">LOCAL SSH WORKBENCH</span>
+            <h1>Minimax SSH</h1>
+          </div>
+          <button type="button" id="sidebarCloseBtn" class="icon-btn sidebar-close" aria-label="关闭服务器列表">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+          </button>
+        </div>
+
+        <div class="sidebar-top">
+          <button type="button" id="addServerBtn" class="btn btn-primary btn-block">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+            添加服务器
+          </button>
+          <div class="search-box">
+            <span class="search-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+            </span>
+            <label class="sr-only" for="serverSearch">搜索服务器</label>
+            <input id="serverSearch" type="search" placeholder="搜索名称、IP 或账号" autocomplete="off" spellcheck="false" />
+          </div>
+        </div>
+
+        <div class="sidebar-scroll">
+          <section class="side-section" aria-labelledby="serversHeading">
+            <div class="section-head">
+              <h2 id="serversHeading">服务器</h2>
+              <span class="count-badge" id="serverCount" aria-label="服务器数量">0</span>
+            </div>
+            <ul id="serverList" class="server-list" aria-label="已保存的服务器"></ul>
+            <div id="serverEmpty" class="side-empty" hidden>
+              <p><strong>还没有服务器</strong></p>
+              <p>添加 IP、端口、账号和密码，下次打开直接连接。</p>
+            </div>
+            <div id="searchEmpty" class="side-empty" hidden>
+              <p><strong>没有匹配的服务器</strong></p>
+              <p>换一个名称、IP 或账号关键词试试。</p>
+              <button type="button" id="clearSearchBtn" class="link-btn">清除搜索</button>
+            </div>
+          </section>
+
+          <section class="side-section history-section" aria-labelledby="historyHeading">
+            <div class="section-head">
+              <h2 id="historyHeading">最近连接</h2>
+              <button type="button" id="clearHistoryBtn" class="link-btn" hidden>清空记录</button>
+            </div>
+            <ul id="historyList" class="history-list" aria-label="最近连接记录"></ul>
+            <div id="historyEmpty" class="side-empty side-empty-compact" hidden>
+              <p>连接成功后，记录会出现在这里。</p>
+            </div>
+          </section>
+        </div>
+
+        <div class="sidebar-foot">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 5 6v6c0 4.4 3 7.4 7 9 4-1.6 7-4.6 7-9V6l-7-3Z" /><path d="m9 12 2 2 4-4" /></svg>
+          <span>密码经 AES-256 加密后仅保存在本机</span>
+        </div>
+      </aside>
+
+      <div id="sidebarScrim" class="scrim" hidden></div>
+
+      <main class="main" id="mainContent">
+        <header class="topbar">
+          <button type="button" id="menuBtn" class="icon-btn menu-btn" aria-label="打开服务器列表" aria-controls="sidebar" aria-expanded="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+          </button>
+          <div class="topbar-context" aria-label="当前位置">
+            <span class="crumb-root">工作台</span>
+            <span class="crumb-sep" aria-hidden="true">/</span>
+            <span class="crumb-current" id="topbarCurrent">尚未连接</span>
+          </div>
+          <div class="topbar-actions">
+            <div class="theme-picker" id="themePicker">
+              <button type="button" id="themeBtn" class="btn btn-ghost theme-btn" aria-haspopup="true" aria-expanded="false" aria-controls="themeMenu">
+                <span class="swatch-dot" id="themeSwatchDot" aria-hidden="true"></span>
+                <span id="themeBtnLabel">森林墨绿</span>
+                <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+              </button>
+              <div class="popover theme-menu" id="themeMenu" role="menu" aria-label="护眼配色" hidden>
+                <div class="popover-head">
+                  <strong>护眼配色</strong>
+                  <span>页面与终端颜色同步切换</span>
+                </div>
+                <div id="themeMenuList" class="theme-menu-list" role="none"></div>
+              </div>
+            </div>
+          </div>
+        </header>
+
+        <section class="welcome" id="welcomeView" aria-labelledby="welcomeTitle">
+          <div class="welcome-intro">
+            <p class="eyebrow">本机保存 · 即开即连</p>
+            <h2 id="welcomeTitle">连接一台服务器，<br />从这里开始工作。</h2>
+            <p class="welcome-lede">把常用主机收进列表，下次打开直接连接；账号与密码留在本机，不必反复输入。</p>
+            <div class="welcome-actions">
+              <button type="button" id="welcomeAddBtn" class="btn btn-primary">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+                添加服务器
+              </button>
+              <button type="button" id="welcomeQuickBtn" class="btn" hidden>连接最近使用</button>
+            </div>
+          </div>
+
+          <div class="welcome-grid">
+            <section class="panel recent-panel" aria-labelledby="recentTitle">
+              <div class="panel-head">
+                <div>
+                  <p class="eyebrow">QUICK CONNECT</p>
+                  <h3 id="recentTitle">常用服务器</h3>
+                </div>
+                <span class="panel-meta" id="recentMeta"></span>
+              </div>
+              <ul id="recentList" class="recent-list"></ul>
+              <div id="recentEmpty" class="panel-empty" hidden>
+                <div class="empty-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="7" rx="2" /><rect x="4" y="13" width="16" height="7" rx="2" /><path d="M8 7.5h.01M8 16.5h.01" /></svg>
+                </div>
+                <p><strong>还没有保存的服务器</strong></p>
+                <p>添加 IP、端口、账号和密码后，下次打开就能直接连接。</p>
+                <button type="button" id="recentAddBtn" class="btn btn-small">添加第一台服务器</button>
+              </div>
+            </section>
+
+            <section class="panel theme-panel" aria-labelledby="themeTitle">
+              <div class="panel-head">
+                <div>
+                  <p class="eyebrow">EYE-CARE PALETTES</p>
+                  <h3 id="themeTitle">护眼配色</h3>
+                </div>
+                <span class="panel-meta">10 套</span>
+              </div>
+              <p class="panel-desc">点选即可切换页面与终端的配色，选择会自动保存。</p>
+              <div id="themeGallery" class="theme-gallery" role="group" aria-label="护眼配色方案"></div>
+            </section>
+          </div>
+
+          <div class="tips-row" aria-label="使用提示">
+            <div class="tip">
+              <span class="tip-num mono" aria-hidden="true">01</span>
+              <div>
+                <strong>终端直接输入</strong>
+                <p>点击终端区域即可键入命令，中文输入法候选完成后自动发送。</p>
+              </div>
+            </div>
+            <div class="tip">
+              <span class="tip-num mono" aria-hidden="true">02</span>
+              <div>
+                <strong>命令栏整行发送</strong>
+                <p>在终端底部输入中文或长命令，按回车即可送到远程主机。</p>
+              </div>
+            </div>
+            <div class="tip">
+              <span class="tip-num mono" aria-hidden="true">03</span>
+              <div>
+                <strong>本地加密保存</strong>
+                <p>密码不回传到页面或日志；编辑服务器时留空即可沿用原密码。</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="workspace" id="workspaceView" aria-label="SSH 终端工作区" hidden>
+          <div class="term-frame">
+            <div class="term-bar">
+              <div class="term-identity">
+                <span class="status-dot" id="termStatusDot" data-state="connecting" aria-hidden="true"></span>
+                <div class="term-titles">
+                  <h2 id="termServerName">—</h2>
+                  <div class="term-endpoint-row">
+                    <p id="termEndpoint" class="mono">—</p>
+                    <button type="button" id="termEndpointToggle" class="endpoint-toggle term-endpoint-toggle" aria-label="显示 IP 地址" aria-pressed="false" title="显示 IP 地址">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" /><circle cx="12" cy="12" r="3" /></svg>
+                    </button>
+                  </div>
+                </div>
+              </div>
+              <div class="term-actions">
+                <span class="status-pill" id="termStatusPill" data-state="connecting" role="status">连接中</span>
+                <button type="button" id="clearTermBtn" class="icon-btn" aria-label="清空本地屏幕" title="清空本地屏幕">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2" /><path d="M8 21h8M12 17v4" /></svg>
+                </button>
+                <button type="button" id="reconnectBtn" class="btn btn-small" hidden>重连</button>
+                <button type="button" id="disconnectBtn" class="btn btn-small btn-ghost-danger">断开</button>
+              </div>
+            </div>
+
+            <div class="term-stage" id="termStage">
+              <div id="terminal" class="terminal" aria-label="SSH 交互式终端"></div>
+              <div id="connectOverlay" class="connect-overlay" hidden>
+                <div class="overlay-card" role="alert" aria-live="assertive">
+                  <div class="overlay-spinner" id="overlaySpinner" aria-hidden="true"></div>
+                  <div class="overlay-icon" id="overlayIcon" aria-hidden="true" hidden>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4 3.5 19h17L12 4Z" /><path d="M12 10v4M12 17h.01" /></svg>
+                  </div>
+                  <h3 id="overlayTitle">正在建立连接</h3>
+                  <p id="overlayMessage">正在与服务器握手，请稍候…</p>
+                  <div class="overlay-actions" id="overlayActions" hidden>
+                    <button type="button" id="overlayRetryBtn" class="btn btn-primary btn-small">重试连接</button>
+                    <button type="button" id="overlayBackBtn" class="btn btn-small">返回工作台</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <form class="command-bar" id="commandForm" autocomplete="off" novalidate>
+              <label class="sr-only" for="commandInput">输入要发送到远程终端的命令</label>
+              <span class="command-prompt mono" aria-hidden="true">$</span>
+              <input id="commandInput" class="command-input" type="text" placeholder="输入命令，回车发送到远程终端（支持中文）" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="send" disabled />
+              <button type="submit" id="commandSendBtn" class="btn btn-primary btn-small" disabled>发送</button>
+            </form>
+          </div>
+          <p class="workspace-hint">提示：点击终端可直接输入，中文输入法候选完成后自动发送；命令栏适合整行发送。</p>
+        </section>
+
+        <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+      </main>
+    </div>
+
+    <dialog id="serverDialog" class="modal" aria-labelledby="serverDialogTitle">
+      <form id="serverForm" class="modal-card" method="dialog" novalidate>
+        <header class="modal-head">
+          <div>
+            <p class="eyebrow" id="serverDialogEyebrow">NEW CONNECTION</p>
+            <h2 id="serverDialogTitle">添加服务器</h2>
+          </div>
+          <button type="button" id="serverDialogClose" class="icon-btn" aria-label="关闭对话框">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+          </button>
+        </header>
+        <div class="form-error" id="serverFormError" role="alert" hidden></div>
+        <div class="form-grid">
+          <div class="field field-span-2">
+            <label for="fieldName">名称 <span class="optional">可选</span></label>
+            <input id="fieldName" name="name" type="text" maxlength="80" placeholder="例如：生产环境 · 上海" autocomplete="off" />
+          </div>
+          <div class="field field-host">
+            <label for="fieldHost">IP 地址或主机名 <span class="req" aria-hidden="true">*</span></label>
+            <input id="fieldHost" name="host" type="text" maxlength="255" placeholder="192.168.1.10 或 server.example.com" autocomplete="off" autocapitalize="off" spellcheck="false" required aria-describedby="fieldHostError" />
+            <p class="field-error" id="fieldHostError" hidden></p>
+          </div>
+          <div class="field field-port">
+            <label for="fieldPort">端口 <span class="req" aria-hidden="true">*</span></label>
+            <input id="fieldPort" name="port" type="number" inputmode="numeric" min="1" max="65535" step="1" value="22" required aria-describedby="fieldPortError" />
+            <p class="field-error" id="fieldPortError" hidden></p>
+          </div>
+          <div class="field field-span-2">
+            <label for="fieldUsername">账号 <span class="req" aria-hidden="true">*</span></label>
+            <input id="fieldUsername" name="username" type="text" maxlength="128" placeholder="例如：root" autocomplete="off" autocapitalize="off" spellcheck="false" required aria-describedby="fieldUsernameError" />
+            <p class="field-error" id="fieldUsernameError" hidden></p>
+          </div>
+          <div class="field field-span-2">
+            <label for="fieldPassword">密码 <span class="req" id="passwordRequiredMark" aria-hidden="true">*</span> <span class="optional" id="passwordOptionalHint" hidden>留空则保持原密码</span></label>
+            <div class="password-wrap">
+              <input id="fieldPassword" name="password" type="password" maxlength="4096" placeholder="输入登录密码" autocomplete="new-password" spellcheck="false" required aria-describedby="fieldPasswordError fieldPasswordHint" />
+              <button type="button" id="togglePasswordBtn" class="password-toggle" aria-label="显示密码" aria-pressed="false">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" /><circle cx="12" cy="12" r="3" /></svg>
+              </button>
+            </div>
+            <p class="field-error" id="fieldPasswordError" hidden></p>
+            <p class="field-hint" id="fieldPasswordHint">密码经 AES-256 加密后保存在本机，不会显示在列表中，也不会回传到页面。</p>
+          </div>
+          <div class="field field-span-2" id="fingerprintField" hidden>
+            <label class="checkbox-row" for="fieldClearFingerprint">
+              <input type="checkbox" id="fieldClearFingerprint" />
+              <span>
+                <strong>清除已保存的主机指纹</strong>
+                <small>服务器重装系统或更换 SSH 密钥后，勾选此项并在保存后重新连接。</small>
+              </span>
+            </label>
+          </div>
+        </div>
+        <footer class="modal-foot">
+          <button type="button" id="serverDialogCancel" class="btn">取消</button>
+          <div class="modal-foot-primary">
+            <button type="submit" id="serverSaveOnlyBtn" class="btn" value="save">仅保存</button>
+            <button type="submit" id="serverSaveConnectBtn" class="btn btn-primary" value="connect">保存并连接</button>
+          </div>
+        </footer>
+      </form>
+    </dialog>
+
+    <dialog id="confirmDialog" class="modal" aria-labelledby="confirmTitle">
+      <form method="dialog" class="modal-card modal-card-small">
+        <header class="modal-head">
+          <div>
+            <p class="eyebrow">PLEASE CONFIRM</p>
+            <h2 id="confirmTitle">删除服务器？</h2>
+          </div>
+          <button type="button" id="confirmCloseBtn" class="icon-btn" aria-label="关闭对话框">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+          </button>
+        </header>
+        <p class="confirm-message" id="confirmMessage"></p>
+        <footer class="modal-foot">
+          <button type="button" id="confirmCancelBtn" class="btn">取消</button>
+          <button type="button" id="confirmOkBtn" class="btn btn-danger">删除</button>
+        </footer>
+      </form>
+    </dialog>
+  </body>
+</html>
