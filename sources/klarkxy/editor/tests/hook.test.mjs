@@ -95,3 +95,115 @@ test('hook skips a live document that belongs to another workspace', async () =>
 
   await fs.rm(home, { recursive: true, force: true });
 });
+
+test('hook scans live-sessions/*.json and picks the best matching workspace for cwd', async () => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'editor-hook-multi-'));
+  const data = path.join(home, 'plugin-data');
+  const sessionsDir = path.join(home, '.minimax-editor', 'live-sessions');
+  await fs.mkdir(sessionsDir, { recursive: true });
+
+  const wsA = path.join(home, 'repo-a');
+  const wsANested = path.join(wsA, 'packages', 'app');
+  const wsB = path.join(home, 'repo-b');
+  await fs.mkdir(wsANested, { recursive: true });
+  await fs.mkdir(wsB, { recursive: true });
+
+  const now = Date.now();
+  const makeLive = (over) => ({
+    schema: 'minimax-editor-live/v1',
+    updatedAt: now,
+    editorConnected: true,
+    rev: 1,
+    activeBlockId: 'b1',
+    ...over,
+  });
+
+  // Workspace A root doc
+  await fs.writeFile(
+    path.join(sessionsDir, 'a-root.json'),
+    JSON.stringify(makeLive({
+      docId: 'doc_a_root',
+      docPath: path.join(wsA, 'README.md'),
+      workspaceDir: wsA,
+      updatedAt: now - 2000,
+      blocks: [{ id: 'b1', type: 'paragraph', level: 0, hash: 'h-a', markdown: 'Workspace A root doc.' }],
+    })),
+  );
+  // Workspace A nested package doc (more specific than wsA)
+  await fs.writeFile(
+    path.join(sessionsDir, 'a-nested.json'),
+    JSON.stringify(makeLive({
+      docId: 'doc_a_nested',
+      docPath: path.join(wsANested, 'GUIDE.md'),
+      workspaceDir: wsANested,
+      updatedAt: now - 3000,
+      blocks: [{ id: 'b1', type: 'paragraph', level: 0, hash: 'h-an', markdown: 'Workspace A nested doc.' }],
+    })),
+  );
+  // Workspace B doc (newer, also written to legacy live-session.json)
+  const liveB = makeLive({
+    docId: 'doc_b',
+    docPath: path.join(wsB, 'NOTES.md'),
+    workspaceDir: wsB,
+    updatedAt: now,
+    blocks: [{ id: 'b1', type: 'paragraph', level: 0, hash: 'h-b', markdown: 'Workspace B doc.' }],
+  });
+  await fs.writeFile(path.join(sessionsDir, 'b.json'), JSON.stringify(liveB));
+  await fs.writeFile(path.join(home, '.minimax-editor', 'live-session.json'), JSON.stringify(liveB));
+
+  // Disconnected and stale entries for wsA must be ignored
+  await fs.writeFile(
+    path.join(sessionsDir, 'a-disconnected.json'),
+    JSON.stringify(makeLive({
+      docId: 'doc_a_disc',
+      docPath: path.join(wsANested, 'DEAD.md'),
+      workspaceDir: wsANested,
+      editorConnected: false,
+      updatedAt: now + 5000,
+      blocks: [{ id: 'b1', type: 'paragraph', level: 0, hash: 'h-d', markdown: 'Disconnected.' }],
+    })),
+  );
+  await fs.writeFile(
+    path.join(sessionsDir, 'a-stale.json'),
+    JSON.stringify(makeLive({
+      docId: 'doc_a_stale',
+      docPath: path.join(wsANested, 'STALE.md'),
+      workspaceDir: wsANested,
+      updatedAt: now - 60000,
+      blocks: [{ id: 'b1', type: 'paragraph', level: 0, hash: 'h-s', markdown: 'Stale.' }],
+    })),
+  );
+
+  // cwd inside wsA/packages/app matches the most specific workspace (wsANested)
+  const nestedSrc = path.join(wsANested, 'src');
+  await fs.mkdir(nestedSrc, { recursive: true });
+  const outNested = runHook(home, data, { session_id: 'multi-nested', cwd: nestedSrc });
+  assert.match(outNested, /doc_id: doc_a_nested/);
+  assert.match(outNested, /Workspace A nested doc\./);
+
+  // cwd at wsA root matches wsA root (exact match) rather than wsB or wsANested
+  const outRoot = runHook(home, data, { session_id: 'multi-root', cwd: wsA });
+  assert.match(outRoot, /doc_id: doc_a_root/);
+  assert.match(outRoot, /Workspace A root doc\./);
+
+  // cwd in wsB matches wsB
+  const outB = runHook(home, data, { session_id: 'multi-b', cwd: wsB });
+  assert.match(outB, /doc_id: doc_b/);
+  assert.match(outB, /Workspace B doc\./);
+
+  // Tie-break by latest updatedAt for same workspaceDir
+  await fs.writeFile(
+    path.join(sessionsDir, 'b-newer.json'),
+    JSON.stringify(makeLive({
+      docId: 'doc_b_newer',
+      docPath: path.join(wsB, 'LATEST.md'),
+      workspaceDir: wsB,
+      updatedAt: now + 1000,
+      blocks: [{ id: 'b1', type: 'paragraph', level: 0, hash: 'h-bn', markdown: 'Workspace B latest.' }],
+    })),
+  );
+  const outBNewer = runHook(home, data, { session_id: 'multi-b-tie', cwd: wsB });
+  assert.match(outBNewer, /doc_id: doc_b_newer/);
+
+  await fs.rm(home, { recursive: true, force: true });
+});

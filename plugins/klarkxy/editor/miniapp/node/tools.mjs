@@ -30,6 +30,8 @@ export const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
+        docId: { type: 'string', description: '目标文档 ID（多工作区时用于精确路由）' },
+        workspaceDir: { type: 'string', description: '目标工作区目录（多工作区时用于路由）' },
         blockIds: { type: 'array', items: { type: 'string' } },
         aroundBlockId: { type: 'string' },
         radius: { type: 'integer', minimum: 0, maximum: 20 },
@@ -43,6 +45,8 @@ export const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
+        docId: { type: 'string', description: '目标文档 ID（多工作区时用于精确路由）' },
+        workspaceDir: { type: 'string', description: '目标工作区目录（多工作区时用于路由）' },
         markdown: { type: 'string' },
         targetBlockId: { type: 'string' },
         baseRev: { type: 'integer', minimum: 1 },
@@ -58,6 +62,8 @@ export const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
+        docId: { type: 'string', description: '目标文档 ID（多工作区时用于精确路由）' },
+        workspaceDir: { type: 'string', description: '目标工作区目录（多工作区时用于路由）' },
         blockId: { type: 'string' },
         markdown: { type: 'string' },
         baseRev: { type: 'integer' },
@@ -73,6 +79,8 @@ export const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
+        docId: { type: 'string', description: '目标文档 ID（多工作区时用于精确路由）' },
+        workspaceDir: { type: 'string', description: '目标工作区目录（多工作区时用于路由）' },
         edits: {
           type: 'array',
           items: {
@@ -94,7 +102,11 @@ export const TOOLS = [
     description: '撤回一次 AI 补丁。不传 patchId 时撤回最近一次已应用的补丁，只还原该补丁涉及的块。',
     inputSchema: {
       type: 'object',
-      properties: { patchId: { type: 'string' } },
+      properties: {
+        docId: { type: 'string', description: '目标文档 ID（多工作区时用于精确路由）' },
+        workspaceDir: { type: 'string', description: '目标工作区目录（多工作区时用于路由）' },
+        patchId: { type: 'string' },
+      },
       additionalProperties: false,
     },
   },

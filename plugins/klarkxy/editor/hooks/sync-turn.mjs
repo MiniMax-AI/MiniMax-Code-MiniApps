@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+const LIVE_DIR = path.join(os.homedir(), '.minimax-editor', 'live-sessions');
 const LIVE_FILE = path.join(os.homedir(), '.minimax-editor', 'live-session.json');
 const HEARTBEAT_TTL_MS = 35000;
 const CHAR_BUDGET = 4000;
@@ -107,31 +108,108 @@ function formatSyncContext(live, prev) {
   return lines.join('\n');
 }
 
+function normPath(value) {
+  const abs = path.resolve(String(value));
+  let real = abs;
+  try {
+    real = fs.realpathSync(abs);
+  } catch {
+    real = abs;
+  }
+  const trimmed = real.replace(/[\\/]+$/, '');
+  return process.platform === 'win32' ? trimmed.toLowerCase() : trimmed;
+}
+
 function sameTree(a, b) {
-  const norm = (value) => {
-    const abs = path.resolve(String(value));
-    try {
-      return fs.realpathSync(abs).toLowerCase().replace(/[\\/]+$/, '');
-    } catch {
-      return abs.toLowerCase().replace(/[\\/]+$/, '');
-    }
-  };
-  const one = norm(a);
-  const two = norm(b);
+  const one = normPath(a);
+  const two = normPath(b);
   return one === two || one.startsWith(two + path.sep) || two.startsWith(one + path.sep);
+}
+
+function loadLiveCandidates() {
+  const files = [];
+  if (fs.existsSync(LIVE_DIR)) {
+    try {
+      for (const name of fs.readdirSync(LIVE_DIR)) {
+        if (name.endsWith('.json')) files.push(path.join(LIVE_DIR, name));
+      }
+    } catch {
+      // ignore unreadable directory
+    }
+  }
+  if (fs.existsSync(LIVE_FILE)) files.push(LIVE_FILE);
+
+  const now = Date.now();
+  const candidates = [];
+  for (const file of files) {
+    try {
+      const live = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (!live || typeof live !== 'object') continue;
+      if (live.editorConnected !== true) continue;
+      if (typeof live.updatedAt !== 'number' || now - live.updatedAt > HEARTBEAT_TTL_MS) continue;
+      if (!live.docId && !live.docPath) continue;
+      candidates.push(live);
+    } catch {
+      // ignore broken or transiently unreadable file
+    }
+  }
+  return candidates;
+}
+
+function pickBestLive(candidates, cwd) {
+  const trimmedCwd = String(cwd ?? '').trim();
+  if (!trimmedCwd) {
+    if (!candidates.length) return null;
+    return [...candidates].sort((a, b) => b.updatedAt - a.updatedAt)[0];
+  }
+
+  const normCwd = normPath(trimmedCwd);
+  const scored = [];
+  for (const live of candidates) {
+    const workspace = String(live.workspaceDir ?? '').trim();
+    if (workspace) {
+      if (!sameTree(trimmedCwd, workspace)) continue;
+      const normWs = normPath(workspace);
+      const isExact = normCwd === normWs ? 1 : 0;
+      const cwdInsideWs = isExact || normCwd.startsWith(normWs + path.sep) ? 1 : 0;
+      scored.push({
+        live,
+        hasWorkspace: 1,
+        isExact,
+        cwdInsideWs,
+        wsLen: normWs.length,
+        updatedAt: live.updatedAt,
+      });
+    } else {
+      scored.push({
+        live,
+        hasWorkspace: 0,
+        isExact: 0,
+        cwdInsideWs: 0,
+        wsLen: 0,
+        updatedAt: live.updatedAt,
+      });
+    }
+  }
+
+  if (!scored.length) return null;
+  scored.sort((a, b) =>
+    (b.hasWorkspace - a.hasWorkspace) ||
+    (b.isExact - a.isExact) ||
+    (b.cwdInsideWs - a.cwdInsideWs) ||
+    (b.wsLen - a.wsLen) ||
+    (b.updatedAt - a.updatedAt),
+  );
+  return scored[0].live;
 }
 
 async function main() {
   let output = '';
   try {
     const input = await readStdinJson();
-    if (!fs.existsSync(LIVE_FILE)) return;
-    const live = JSON.parse(fs.readFileSync(LIVE_FILE, 'utf8'));
-    if (!live || live.editorConnected !== true) return;
-    if (typeof live.updatedAt !== 'number' || Date.now() - live.updatedAt > HEARTBEAT_TTL_MS) return;
-    const cwd = String(input.cwd ?? '');
-    const workspace = String(live.workspaceDir ?? '');
-    if (cwd && workspace && !sameTree(cwd, workspace)) return;
+    const candidates = loadLiveCandidates();
+    const live = pickBestLive(candidates, input.cwd);
+    if (!live) return;
 
     const sessionKey = createHash('sha256')
       .update(String(input.session_id || input.cwd || 'default'))

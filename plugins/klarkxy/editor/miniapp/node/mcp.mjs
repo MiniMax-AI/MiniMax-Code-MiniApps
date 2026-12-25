@@ -1,8 +1,7 @@
 import path from 'node:path';
 
-import { findWorkspaceMarkdown, listWorkspaceMarkdown } from './fs-browser.mjs';
+import { findWorkspaceMarkdown, listWorkspaceMarkdown, resolveWorkspace, sameTree } from './fs-browser.mjs';
 import { TOOLS } from './tools.mjs';
-
 
 function statusOf(state) {
   state.seenRev();
@@ -21,6 +20,19 @@ function statusOf(state) {
       level: block.level,
       preview: String(block.markdown).replace(/\s+/g, ' ').slice(0, 50),
     })),
+  };
+}
+
+function emptyStatus(workspaceDir) {
+  return {
+    status: 'NO_DOCUMENT',
+    docPath: null,
+    docId: null,
+    workspaceDir: workspaceDir ?? null,
+    rev: 0,
+    activeBlockId: null,
+    editorConnected: false,
+    outline: [],
   };
 }
 
@@ -45,6 +57,7 @@ function readOf(state, args) {
   }
   return {
     status: 'OK',
+    docId: state.doc.docId,
     rev: state.rev,
     baseVersion: state.rev,
     blocks: picked.map((block) => ({
@@ -56,11 +69,114 @@ function readOf(state, args) {
   };
 }
 
-async function callTool(name, args, state) {
+function asRouter(target) {
+  if (target && typeof target.entries === 'function') return target;
+  const entry = {
+    key: '__default__',
+    workspaceDir: target?.doc?.workspaceDir ?? null,
+    state: target,
+    lastActiveAt: 0,
+  };
+  return {
+    entries: () => (target ? [entry] : []),
+    touch: () => {},
+  };
+}
+
+function entryWorkspace(entry) {
+  return entry.workspaceDir ?? entry.state.doc?.workspaceDir ?? null;
+}
+
+async function matchByWorkspace(entries, workspaceDir, { connectedOnly = false } = {}) {
+  const { key: targetKey, root: targetRoot } = await resolveWorkspace(workspaceDir);
+  if (!targetRoot) return [];
+  const matches = [];
+  for (const entry of entries) {
+    if (connectedOnly && !entry.state.isConnected()) continue;
+    const ws = entryWorkspace(entry);
+    if (!ws) continue;
+    if (!(await sameTree(targetRoot, ws))) continue;
+    const { key: entryKey } = await resolveWorkspace(ws);
+    const prefix = entryKey === path.sep ? '' : entryKey;
+    const targetInside = entryKey === targetKey || targetKey.startsWith(prefix + path.sep);
+    matches.push({
+      entry,
+      exact: entryKey === targetKey ? 1 : 0,
+      connected: entry.state.isConnected() ? 1 : 0,
+      hasDoc: entry.state.doc ? 1 : 0,
+      targetInside: targetInside ? 1 : 0,
+      specificity: entryKey.length,
+      lastActiveAt: entry.lastActiveAt ?? 0,
+    });
+  }
+  matches.sort((a, b) =>
+    (b.exact - a.exact) ||
+    (b.connected - a.connected) ||
+    (b.hasDoc - a.hasDoc) ||
+    (b.targetInside - a.targetInside) ||
+    (b.specificity - a.specificity) ||
+    (b.lastActiveAt - a.lastActiveAt),
+  );
+  return matches.map((item) => item.entry);
+}
+
+function pickMostRecent(entries, { connectedOnly = false, preferDoc = true } = {}) {
+  const pool = connectedOnly ? entries.filter((entry) => entry.state.isConnected()) : [...entries];
+  if (!pool.length) return null;
+  pool.sort((a, b) => {
+    const connDiff = (b.state.isConnected() ? 1 : 0) - (a.state.isConnected() ? 1 : 0);
+    if (connDiff !== 0) return connDiff;
+    if (preferDoc) {
+      const docDiff = (b.state.doc ? 1 : 0) - (a.state.doc ? 1 : 0);
+      if (docDiff !== 0) return docDiff;
+    }
+    return (b.lastActiveAt ?? 0) - (a.lastActiveAt ?? 0);
+  });
+  return pool[0];
+}
+
+async function resolveDocEntry(entries, args, { allowUndoPatchLookup = false } = {}) {
+  const docId = typeof args.docId === 'string' ? args.docId.trim() : '';
+  const workspaceDir = typeof args.workspaceDir === 'string' ? args.workspaceDir.trim() : '';
+
+  if (docId) {
+    const byDoc = entries.filter((entry) => entry.state.doc?.docId === docId);
+    if (!byDoc.length) return { entry: null, explicitDocId: true, explicitWorkspace: Boolean(workspaceDir) };
+    if (workspaceDir && byDoc.length > 1) {
+      const narrowed = await matchByWorkspace(byDoc, workspaceDir);
+      if (narrowed.length) return { entry: narrowed[0], explicitDocId: true, explicitWorkspace: true };
+    }
+    return { entry: pickMostRecent(byDoc, { preferDoc: true }), explicitDocId: true, explicitWorkspace: Boolean(workspaceDir) };
+  }
+
+  if (allowUndoPatchLookup && typeof args.patchId === 'string' && args.patchId.trim()) {
+    const patchId = args.patchId.trim();
+    const owner = entries.find((entry) => entry.state.hasUndo?.(patchId));
+    if (owner) return { entry: owner, explicitDocId: false, explicitWorkspace: Boolean(workspaceDir) };
+  }
+
+  if (workspaceDir) {
+    const matched = await matchByWorkspace(entries, workspaceDir);
+    return { entry: matched[0] ?? null, explicitDocId: false, explicitWorkspace: true };
+  }
+
+  return { entry: pickMostRecent(entries, { preferDoc: true }), explicitDocId: false, explicitWorkspace: false };
+}
+
+async function callTool(name, args, router) {
+  const entries = router.entries();
+
   switch (name) {
     case 'doc_status': {
-      const result = statusOf(state);
-      const workspaceDir = args.workspaceDir ? String(args.workspaceDir) : result.workspaceDir;
+      const wantedWs = typeof args.workspaceDir === 'string' && args.workspaceDir.trim() ? args.workspaceDir.trim() : null;
+      let entry = null;
+      if (wantedWs) {
+        entry = (await matchByWorkspace(entries, wantedWs))[0] ?? null;
+      } else {
+        entry = pickMostRecent(entries, { preferDoc: true });
+      }
+      const result = entry ? statusOf(entry.state) : emptyStatus(wantedWs);
+      const workspaceDir = wantedWs ?? result.workspaceDir ?? entry?.workspaceDir ?? null;
       let files = [];
       if (workspaceDir) {
         try {
@@ -72,7 +188,9 @@ async function callTool(name, args, state) {
       return { ...result, workspaceDir, workspaceFiles: files };
     }
     case 'doc_find': {
-      const workspaceDir = args.workspaceDir ? String(args.workspaceDir) : (state.doc?.workspaceDir ?? null);
+      const wantedWs = typeof args.workspaceDir === 'string' && args.workspaceDir.trim() ? args.workspaceDir.trim() : null;
+      const fallbackEntry = wantedWs ? null : pickMostRecent(entries, { preferDoc: true });
+      const workspaceDir = wantedWs ?? (fallbackEntry ? entryWorkspace(fallbackEntry) : null);
       if (!workspaceDir) return { status: 'NO_WORKSPACE' };
       const limit = Number.isInteger(args.limit) ? Math.min(Math.max(args.limit, 1), 50) : 20;
       try {
@@ -85,7 +203,19 @@ async function callTool(name, args, state) {
     case 'doc_open': {
       if (typeof args.path !== 'string' || !args.path.trim()) return { status: 'INVALID_ARGUMENTS' };
       const raw = String(args.path);
-      const base = args.workspaceDir ? String(args.workspaceDir) : (state.doc?.workspaceDir ?? null);
+      const wantedWs = typeof args.workspaceDir === 'string' && args.workspaceDir.trim() ? args.workspaceDir.trim() : null;
+      let entry = null;
+      if (wantedWs) {
+        entry = (await matchByWorkspace(entries, wantedWs, { connectedOnly: true }))[0] ?? null;
+        if (!entry) {
+          const def = entries.find((item) => item.key === '__default__' && item.state.isConnected() && !item.state.doc);
+          if (def) entry = def;
+        }
+      } else {
+        entry = pickMostRecent(entries, { connectedOnly: true, preferDoc: false });
+      }
+      if (!entry) return { status: 'EDITOR_CLOSED' };
+      const base = wantedWs ?? entryWorkspace(entry);
       let target = base && !path.isAbsolute(raw) ? path.join(base, raw) : raw;
       if (base && !raw.includes('/') && !raw.includes('\\')) {
         try {
@@ -97,7 +227,8 @@ async function callTool(name, args, state) {
           // keep the direct target
         }
       }
-      return state.openViaPage({
+      router.touch(entry);
+      return entry.state.openViaPage({
         path: target,
         workspaceDir: base,
         createIfMissing: args.createIfMissing === true,
@@ -105,22 +236,41 @@ async function callTool(name, args, state) {
         title: typeof args.title === 'string' ? args.title : undefined,
       });
     }
-    case 'doc_read':
-      return readOf(state, args);
-    case 'doc_insert':
-      return state.patchInsert(args);
-    case 'doc_replace':
-      return state.patchReplace(args);
-    case 'doc_edit_text':
-      return state.patchEditText(args);
-    case 'doc_undo':
-      return state.undo(args);
+    case 'doc_read': {
+      const { entry } = await resolveDocEntry(entries, args);
+      if (!entry) return { status: 'NO_DOCUMENT' };
+      return readOf(entry.state, args);
+    }
+    case 'doc_insert': {
+      const { entry, explicitDocId } = await resolveDocEntry(entries, args);
+      if (!entry) return { status: explicitDocId ? 'NO_DOCUMENT' : 'EDITOR_CLOSED' };
+      router.touch(entry);
+      return entry.state.patchInsert(args);
+    }
+    case 'doc_replace': {
+      const { entry } = await resolveDocEntry(entries, args);
+      if (!entry || !entry.state.doc) return { status: 'NO_DOCUMENT' };
+      router.touch(entry);
+      return entry.state.patchReplace(args);
+    }
+    case 'doc_edit_text': {
+      const { entry } = await resolveDocEntry(entries, args);
+      if (!entry || !entry.state.doc) return { status: 'NO_DOCUMENT' };
+      router.touch(entry);
+      return entry.state.patchEditText(args);
+    }
+    case 'doc_undo': {
+      const { entry } = await resolveDocEntry(entries, args, { allowUndoPatchLookup: true });
+      if (!entry) return { status: 'PATCH_NOT_FOUND' };
+      router.touch(entry);
+      return entry.state.undo(args);
+    }
     default:
       return null;
   }
 }
 
-export async function handleRpc(body, state) {
+export async function handleRpc(body, target) {
   if (!body || typeof body !== 'object' || body.jsonrpc !== '2.0') {
     return { jsonrpc: '2.0', id: body?.id ?? null, error: { code: -32600, message: 'Invalid Request' } };
   }
@@ -146,7 +296,7 @@ export async function handleRpc(body, state) {
       return { jsonrpc: '2.0', id, error: { code: -32602, message: 'Unknown tool: ' + String(name) } };
     }
     try {
-      const result = await callTool(name, args, state);
+      const result = await callTool(name, args, asRouter(target));
       if (result === null) return { jsonrpc: '2.0', id, error: { code: -32602, message: 'Unknown tool: ' + String(name) } };
       return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(result) }], isError: false } };
     } catch (error) {
