@@ -193,6 +193,75 @@ body {
   outline-offset: 1px;
 }
 
+/* 修改备注：2026-12-19，Mavis，▶️ 一键运行按钮的禁用态与标题栏内状态提示 */
+.icon-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.icon-btn:disabled:hover {
+  background: transparent;
+  border-color: transparent;
+  color: var(--mcode-text-muted);
+}
+
+/* 修改备注：2026-12-20，Mavis，▶️ 按钮自绘悬浮提示：禁用态也能显示不可点击原因与启用条件，并避免被按钮禁用透明度淡化 */
+#btn-run-project {
+  position: relative;
+}
+
+#btn-run-project:disabled {
+  opacity: 1;
+  color: var(--mcode-text-subtle);
+}
+
+#btn-run-project:disabled:hover {
+  color: var(--mcode-text-subtle);
+}
+
+#btn-run-project[data-tooltip]:hover::after,
+#btn-run-project[data-tooltip]:focus-visible::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 40;
+  width: max-content;
+  max-width: min(360px, calc(100vw - 48px));
+  padding: 8px 10px;
+  border: 1px solid var(--mcode-border);
+  border-radius: 8px;
+  background: var(--mcode-bg-secondary);
+  color: var(--mcode-text);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.55;
+  text-align: left;
+  white-space: normal;
+  word-break: break-word;
+  pointer-events: none;
+}
+
+.run-project-status {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--mcode-text-muted);
+}
+
+.run-project-status.is-success {
+  color: var(--mcode-success);
+}
+
+.run-project-status.is-error {
+  color: var(--mcode-danger);
+}
+
 .toolbar {
   display: flex;
   align-items: center;
@@ -765,6 +834,14 @@ body {
   color: var(--mcode-danger);
 }
 
+/* 修改备注：2026-12-19，Mavis，Markdown 导出状态提示，过长时省略 */
+.export-status {
+  max-width: 340px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .selection-bar {
   display: flex;
   align-items: center;
@@ -1042,6 +1119,49 @@ body {
   height: 100%;
   border: 0;
   background: #ffffff;
+}
+
+.file-document {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--mcode-bg);
+  border-top: 1px solid var(--mcode-border);
+}
+
+.file-document-frame {
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #ffffff;
+}
+
+.file-document-content {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 24px 32px;
+  background: #ffffff;
+  color: #1d1d1f;
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.file-document-content p {
+  margin: 0 0 10px;
+}
+
+.file-document-content table {
+  border-collapse: collapse;
+  margin: 12px 0;
+}
+
+.file-document-content td {
+  border: 1px solid #d1d5db;
+  padding: 6px 10px;
+  vertical-align: top;
 }
 
 /* ---------- AI 助手面板 ---------- */
@@ -2202,5 +2322,850 @@ body {
   *::after {
     animation: none !important;
     transition: none !important;
+  }
+}
+
+.er-diagram-view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: #ffffff;
+  color: #1d1d1f;
+}
+
+.er-diagram-notice {
+  flex: none;
+  padding: 6px 20px;
+  border-bottom: 1px solid #d1d1d6;
+  background: #ffffff;
+  color: #1d1d1f;
+  font-size: 12px;
+}
+
+.er-diagram-notice ul {
+  margin: 6px 0 2px 18px;
+}
+
+.er-diagram-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.er-diagram-canvas {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  background: #ffffff;
+  cursor: grab;
+}
+
+.er-diagram-canvas:active {
+  cursor: grabbing;
+}
+
+.er-diagram-details {
+  width: 280px;
+  flex: none;
+  overflow: auto;
+  padding: 12px 14px;
+  border-left: 1px solid #d1d1d6;
+  background: #ffffff;
+  color: #1d1d1f;
+  font-size: 12px;
+}
+
+.er-diagram-details h2 {
+  font-size: 14px;
+  margin-bottom: 8px;
+  color: #1d1d1f;
+}
+
+.er-diagram-details-hint {
+  color: #4b5563;
+}
+
+.er-diagram-field-table {
+  width: 100%;
+  border-collapse: collapse;
+  color: #1d1d1f;
+}
+
+.er-diagram-field-table td {
+  padding: 4px 6px;
+  border-bottom: 1px solid #e5e5e7;
+  vertical-align: top;
+  word-break: break-word;
+}
+
+.er-diagram-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 32px;
+  background: #ffffff;
+  color: #4b5563;
+  text-align: center;
+}
+
+.er-diagram-empty h2 {
+  font-size: 16px;
+  color: #1d1d1f;
+}
+
+.call-graph-card {
+  width: min(1280px, 94vw);
+  height: min(880px, 90vh);
+  max-height: none;
+  padding: 12px 14px 14px;
+  gap: 8px;
+}
+
+.call-graph-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.call-graph-view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: #ffffff;
+  color: #1d1d1f;
+}
+
+.call-graph-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid #d1d1d6;
+}
+
+.call-graph-filter {
+  height: 26px;
+  margin-left: auto;
+  padding: 0 8px;
+  border: 1px solid #d1d1d6;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #1d1d1f;
+  font-size: 12px;
+  min-width: 200px;
+}
+
+.call-graph-notice {
+  margin: 0;
+  padding: 4px 8px;
+  border: 1px solid #f0d9a8;
+  border-radius: 6px;
+  background: #fdf6e6;
+  color: #6b4e16;
+  font-size: 12px;
+}
+
+.call-graph-canvas {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid #d1d1d6;
+  border-radius: 8px;
+  background: #ffffff;
+  cursor: grab;
+}
+
+.call-graph-canvas:active {
+  cursor: grabbing;
+}
+
+.call-graph-tools button[data-active='1'] {
+  background: #1d1d1f;
+  color: #ffffff;
+  border-color: #1d1d1f;
+}
+
+.call-graph-nodes g[data-context='1'] rect {
+  stroke-dasharray: 4 3;
+}
+
+.call-graph-nodes g[data-focus='1'] text {
+  font-weight: 700;
+}
+
+.call-graph-canvas g[data-dim='1'] {
+  opacity: 0.22;
+}
+
+.call-graph-edges path[data-dim='1'] {
+  opacity: 0.16;
+}
+
+.call-graph-nodes g {
+  cursor: pointer;
+}
+
+.call-graph-empty {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: #4b5563;
+  text-align: center;
+}
+
+.call-graph-empty h2 {
+  font-size: 16px;
+  color: #1d1d1f;
+}
+
+/* 修改备注：2026-12-24 18:30，Mavis，新增文件「调用流」面板样式（左侧调用方、右侧被调用方，方框可拖动） */
+.file-tools .btn[data-active='1'] {
+  border-color: var(--mcode-accent);
+  color: var(--mcode-accent);
+}
+
+.call-flow-panel {
+  flex: none;
+  padding: 8px 20px 12px;
+  border-bottom: 1px solid var(--mcode-border);
+  background: var(--mcode-surface);
+  overflow-x: auto;
+}
+
+.call-flow-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.call-flow-title {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--mcode-text);
+}
+
+.call-flow-hint {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--mcode-text-muted);
+}
+
+.call-flow-spacer {
+  flex: 1;
+}
+
+.call-flow-notice {
+  margin: 2px 0 8px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--mcode-text-muted);
+}
+
+.call-flow-notice.is-error {
+  color: var(--mcode-danger);
+}
+
+.call-flow-stage {
+  position: relative;
+  border: 1px solid var(--mcode-border);
+  border-radius: 8px;
+  background: var(--mcode-surface-muted);
+  user-select: none;
+}
+
+.call-flow-svg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.call-flow-arrow-head {
+  fill: var(--mcode-text-muted);
+}
+
+.call-flow-edge {
+  fill: none;
+  stroke: var(--mcode-text-muted);
+  stroke-width: 1.6;
+}
+
+.call-flow-edge[data-count] {
+  stroke-width: 2.4;
+}
+
+.call-flow-col-label {
+  position: absolute;
+  top: 8px;
+  z-index: 2;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  color: var(--mcode-text-muted);
+  pointer-events: none;
+}
+
+.call-flow-col-label.is-left {
+  left: 14px;
+}
+
+.call-flow-col-label.is-center {
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.call-flow-col-label.is-right {
+  right: 14px;
+}
+
+.call-flow-box {
+  position: absolute;
+  z-index: 1;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  padding: 6px 10px;
+  border: 1px solid var(--mcode-border);
+  border-radius: 8px;
+  background: var(--mcode-surface);
+  color: var(--mcode-text);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+  cursor: grab;
+  touch-action: none;
+}
+
+.call-flow-box.is-current {
+  border: 2px solid var(--mcode-accent);
+}
+
+.call-flow-box.is-dragging {
+  z-index: 3;
+  cursor: grabbing;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.18);
+}
+
+.call-flow-box-name {
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.call-flow-box-path {
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--mcode-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.call-flow-empty {
+  position: absolute;
+  top: 45%;
+  z-index: 2;
+  max-width: 220px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--mcode-text-muted);
+  text-align: center;
+  pointer-events: none;
+}
+
+.call-flow-empty.is-left {
+  left: 16px;
+}
+
+.call-flow-empty.is-right {
+  right: 16px;
+}
+
+/* ---------- 修改备注：2026-12-24，Mavis，调用流方框选中态与图下方文件内容预览样式（复用 --mcode-* 变量自动适配明暗主题） ---------- */
+.call-flow-box.is-selected {
+  border-color: var(--mcode-accent);
+  box-shadow: 0 0 0 2px var(--mcode-highlight-bg);
+}
+
+.call-flow-box.is-current.is-selected {
+  box-shadow: 0 0 0 2px var(--mcode-highlight-bg);
+}
+
+.call-flow-preview {
+  margin-top: 10px;
+  border: 1px solid var(--mcode-border);
+  border-radius: 8px;
+  background: var(--mcode-surface);
+  overflow: hidden;
+}
+
+.call-flow-preview-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--mcode-border);
+  background: var(--mcode-surface-muted);
+}
+
+.call-flow-preview-path {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--mcode-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 60%;
+}
+
+.call-flow-preview-meta {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--mcode-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.call-flow-preview-head .btn {
+  height: 24px;
+  padding: 0 8px;
+  font-size: 12px;
+  background: var(--mcode-surface);
+}
+
+.call-flow-preview-body {
+  max-height: 360px;
+  overflow: auto;
+  background: var(--mcode-code-bg);
+}
+
+.call-flow-preview-body > .call-flow-notice {
+  margin: 0;
+  padding: 10px 12px;
+}
+
+.call-flow-preview-code {
+  display: flex;
+  align-items: flex-start;
+}
+
+.call-flow-preview-code .gutter {
+  padding: 8px 8px 8px 12px;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.call-flow-preview-code .code {
+  padding: 8px 12px;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+@media (max-width: 920px) {
+  .call-flow-preview-body {
+    max-height: 260px;
+  }
+}
+
+/* ---------- 修改备注：2026-12-24，Mavis，新增 Markdown 渲染预览视图样式（复用 --mcode-* 变量自动适配明暗主题） ---------- */
+.md-preview {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.md-preview-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: stretch;
+  overflow: hidden;
+  background: var(--mcode-bg);
+}
+
+.md-preview-doc-scroll {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: 24px 32px 72px;
+}
+
+.md-preview-doc {
+  max-width: 860px;
+  margin: 0 auto;
+  font-size: 14px;
+  line-height: 1.78;
+  color: var(--mcode-text);
+  word-break: break-word;
+}
+
+.md-preview-doc > :first-child {
+  margin-top: 0;
+}
+
+.md-heading {
+  margin: 26px 0 12px;
+  font-weight: 600;
+  line-height: 1.35;
+  scroll-margin-top: 16px;
+}
+
+.md-preview-doc h1.md-heading {
+  margin-top: 8px;
+  font-size: 26px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--mcode-border);
+}
+
+.md-preview-doc h2.md-heading {
+  font-size: 20px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--mcode-border);
+}
+
+.md-preview-doc h3.md-heading {
+  font-size: 17px;
+}
+
+.md-preview-doc h4.md-heading {
+  font-size: 15px;
+}
+
+.md-preview-doc h5.md-heading,
+.md-preview-doc h6.md-heading {
+  font-size: 14px;
+  color: var(--mcode-text-muted);
+}
+
+.md-heading.is-target {
+  animation: md-heading-flash 1.2s ease-out;
+}
+
+@keyframes md-heading-flash {
+  0% {
+    background: var(--mcode-highlight-bg);
+  }
+  100% {
+    background: transparent;
+  }
+}
+
+.md-preview-doc p {
+  margin: 0 0 12px;
+}
+
+.md-preview-doc strong {
+  font-weight: 600;
+}
+
+.md-preview-doc s {
+  color: var(--mcode-text-muted);
+}
+
+.md-preview-doc hr {
+  margin: 20px 0;
+  border: 0;
+  border-top: 1px solid var(--mcode-border);
+}
+
+.md-link {
+  color: var(--mcode-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.md-link:hover {
+  text-decoration-thickness: 2px;
+}
+
+.md-link-disabled {
+  color: var(--mcode-text-muted);
+  text-decoration: underline dotted;
+  cursor: not-allowed;
+}
+
+.md-inline-code {
+  padding: 1px 5px;
+  border: 1px solid var(--mcode-border);
+  border-radius: 4px;
+  background: var(--mcode-code-bg);
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  word-break: break-all;
+}
+
+.md-code-block {
+  margin: 0 0 14px;
+  border: 1px solid var(--mcode-border);
+  border-radius: 8px;
+  background: var(--mcode-code-bg);
+  overflow: hidden;
+}
+
+.md-code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 8px 4px 12px;
+  border-bottom: 1px solid var(--mcode-border);
+  background: var(--mcode-surface-muted);
+}
+
+.md-code-lang {
+  font-size: 11px;
+  line-height: 16px;
+  letter-spacing: 0.02em;
+  color: var(--mcode-text-muted);
+  text-transform: lowercase;
+}
+
+.md-code-head .md-code-copy {
+  height: 22px;
+  padding: 0 8px;
+  font-size: 11px;
+  border-radius: 5px;
+  background: var(--mcode-surface);
+}
+
+.md-code-copy.is-success {
+  color: var(--mcode-success);
+}
+
+.md-code-pre {
+  margin: 0;
+  padding: 12px 14px;
+  overflow: auto;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--mcode-text);
+  tab-size: 4;
+}
+
+.md-code-pre code {
+  font-family: inherit;
+  white-space: pre;
+}
+
+.md-list {
+  margin: 0 0 12px;
+  padding-left: 24px;
+}
+
+.md-list .md-list {
+  margin: 4px 0 0;
+}
+
+.md-list li {
+  margin: 4px 0;
+}
+
+.md-list li > p {
+  margin: 0;
+}
+
+.md-task-item {
+  list-style: none;
+  margin-left: -20px;
+}
+
+.md-task-item input[type='checkbox'] {
+  margin: 0 6px 0 0;
+  vertical-align: middle;
+  accent-color: var(--mcode-accent);
+}
+
+.md-table-scroll {
+  margin: 0 0 14px;
+  overflow-x: auto;
+}
+
+.md-preview-doc table {
+  border-collapse: collapse;
+  min-width: 100%;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.md-preview-doc th,
+.md-preview-doc td {
+  padding: 6px 12px;
+  border: 1px solid var(--mcode-border);
+  vertical-align: top;
+}
+
+.md-preview-doc th {
+  font-weight: 600;
+  background: var(--mcode-surface-muted);
+}
+
+.md-preview-doc blockquote {
+  margin: 0 0 12px;
+  padding: 6px 14px;
+  border-left: 3px solid var(--mcode-accent);
+  border-radius: 0 6px 6px 0;
+  background: var(--mcode-surface-muted);
+  color: var(--mcode-text-muted);
+}
+
+.md-preview-doc blockquote > :last-child {
+  margin-bottom: 0;
+}
+
+.md-image {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: middle;
+}
+
+.md-image img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--mcode-border);
+  border-radius: 6px;
+  background: var(--mcode-surface-muted);
+}
+
+.md-image-missing,
+.md-image-external {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 1px dashed var(--mcode-border);
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--mcode-text-muted);
+}
+
+.md-image-note {
+  font-size: 11px;
+  color: var(--mcode-text-subtle);
+}
+
+.md-front-matter {
+  margin: 0 0 16px;
+  padding: 6px 12px;
+  border: 1px solid var(--mcode-border);
+  border-radius: 8px;
+  background: var(--mcode-surface-muted);
+  font-size: 12px;
+  color: var(--mcode-text-muted);
+}
+
+.md-front-matter summary {
+  cursor: pointer;
+  user-select: none;
+}
+
+.md-front-matter pre {
+  margin: 8px 0 4px;
+  overflow: auto;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--mcode-text);
+}
+
+.md-empty {
+  color: var(--mcode-text-muted);
+}
+
+.md-preview-toc {
+  flex: none;
+  width: 224px;
+  overflow: auto;
+  padding: 14px 10px 20px;
+  border-left: 1px solid var(--mcode-border);
+  background: var(--mcode-surface-muted);
+  font-size: 12px;
+}
+
+.md-toc-title {
+  padding: 0 8px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--mcode-text-muted);
+}
+
+.md-toc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.md-toc-item {
+  display: block;
+  width: 100%;
+  padding: 4px 8px;
+  border: 0;
+  border-left: 2px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--mcode-text-muted);
+  font: inherit;
+  line-height: 18px;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.md-toc-item:hover {
+  background: var(--mcode-bg);
+  color: var(--mcode-text);
+}
+
+.md-toc-item:focus-visible {
+  outline: 2px solid var(--mcode-accent);
+  outline-offset: -2px;
+}
+
+.md-toc-item.is-active {
+  border-left-color: var(--mcode-accent);
+  color: var(--mcode-text);
+  font-weight: 500;
+}
+
+@media (max-width: 920px) {
+  .md-preview-body {
+    flex-direction: column-reverse;
+  }
+
+  .md-preview-toc {
+    width: auto;
+    max-height: 28vh;
+    border-left: 0;
+    border-bottom: 1px solid var(--mcode-border);
+  }
+
+  .md-preview-doc-scroll {
+    padding: 18px 18px 56px;
   }
 }

@@ -2,6 +2,12 @@
 (() => {
   'use strict';
 
+  /* 界面缩放：范围与步长，⌘+/⌘-（Windows/Linux 为 Ctrl+/Ctrl-）按步长调整整体界面 */
+  const MIN_UI_SCALE = 0.6;
+  const MAX_UI_SCALE = 2;
+  const DEFAULT_UI_SCALE = 1;
+  const UI_SCALE_STEP = 0.1;
+
   const LANGUAGE_LABELS = {
     javascript: 'JavaScript',
     typescript: 'TypeScript',
@@ -32,6 +38,34 @@
     make: 'Makefile',
     text: '纯文本',
   };
+
+  /* 修改备注：2026-12-19，Mavis，一键加注释：各语言注释语法提示，并据此确定可加注释的程序文件类型 */
+  const COMMENT_SYNTAX_HINTS = {
+    javascript: '// 或 /* */',
+    typescript: '// 或 /* */',
+    java: '// 或 /* */',
+    kotlin: '// 或 /* */',
+    groovy: '// 或 /* */',
+    c: '// 或 /* */',
+    cpp: '// 或 /* */',
+    csharp: '// 或 /* */',
+    go: '// 或 /* */',
+    rust: '// 或 /* */',
+    php: '// 或 /* */',
+    swift: '// 或 /* */',
+    python: '#',
+    shell: '#',
+    yaml: '#',
+    properties: '# 或 !',
+    docker: '#',
+    make: '#',
+    html: '<!-- -->',
+    xml: '<!-- -->',
+    css: '/* */',
+    sql: '-- 或 /* */',
+    batch: 'rem 或 ::',
+  };
+  const COMMENTABLE_LANGUAGES = new Set(Object.keys(COMMENT_SYNTAX_HINTS));
 
   const BRACE_KEYWORDS = new Set([
     'async', 'await', 'break', 'case', 'catch', 'class', 'const', 'continue', 'debugger', 'default',
@@ -96,9 +130,19 @@
   const els = {
     /* 修改备注：2026-12-18 15:30，Mavis，新增头部标题元素引用，用于显示当前项目目录名称 */
     appTitle: document.getElementById('app-title'),
+    /* 修改备注：2026-12-19，Mavis，新增项目名称右侧 ▶️ 一键运行按钮与状态提示元素引用 */
+    btnRunProject: document.getElementById('btn-run-project'),
+    runProjectStatus: document.getElementById('run-project-status'),
     rootPath: document.getElementById('root-path'),
     btnPreviewHtml: document.getElementById('btn-preview-html'),
     btnRefresh: document.getElementById('btn-refresh'),
+    /* 修改备注：2026-12-19，Mavis，新增顶栏「代码调用层次图」按钮与弹窗元素引用 */
+    btnCallGraph: document.getElementById('btn-call-graph'),
+    callGraphModal: document.getElementById('call-graph-modal'),
+    callGraphClose: document.getElementById('call-graph-close'),
+    callGraphBackdrop: document.getElementById('call-graph-backdrop'),
+    callGraphBody: document.getElementById('call-graph-body'),
+    callGraphError: document.getElementById('call-graph-error'),
     btnSettings: document.getElementById('btn-settings'),
     btnOpenFolder: document.getElementById('btn-open-folder'),
     chkHidden: document.getElementById('chk-hidden'),
@@ -129,6 +173,7 @@
     prefWrites: document.getElementById('pref-writes'),
     prefScripts: document.getElementById('pref-scripts'),
     prefRoot: document.getElementById('pref-root'),
+    prefExport: document.getElementById('pref-export'),
     settingsError: document.getElementById('settings-error'),
     folderModal: document.getElementById('folder-modal'),
     folderBackdrop: document.getElementById('folder-backdrop'),
@@ -147,14 +192,31 @@
     folderCancel: document.getElementById('folder-cancel'),
   };
 
+  /* 修改备注：2026-12-24，Mavis，
+     调用流面板状态工厂：open 是否打开、path 当前文件、loading/error/model 调用图加载状态、
+     selected 选中的方框文件、preview 图下方的文件内容预览（path/status/data/error/seq） */
+  const CALL_FLOW_EMPTY = () => ({
+    open: false,
+    path: null,
+    loading: false,
+    error: null,
+    model: null,
+    selected: null,
+    preview: { path: null, status: 'idle', data: null, error: null, seq: 0 },
+  });
+
   const state = {
     root: null,
     rootNote: null,
-    preferences: { allowFileWrites: false, allowScriptExecution: false, allowCustomRoot: false },
+    preferences: { allowFileWrites: false, allowScriptExecution: false, allowCustomRoot: false, allowExportSave: false },
+    /* 修改备注：2026-12-19，Mavis，项目一键运行状态：服务端识别结果、加载/启动中标记与状态提示定时器 */
+    /* 修改备注：2026-12-20，Mavis，新增 reason 保存未就绪原因（no_root / unrecognized / lookup_failed），用于禁用态悬浮提示 */
+    runProject: { info: null, runnable: false, loading: false, busy: false, reason: null, seq: 0, statusTimer: null },
     folder: { seq: 0, path: null, parent: null, dirs: [], truncated: false },
     expanded: new Set(),
     selectedFile: null,
     showHidden: false,
+    uiScale: DEFAULT_UI_SCALE,
     sidebarTab: 'files',
     tree: new Map(),
     dirLoading: new Set(),
@@ -163,6 +225,14 @@
     file: null,
     viewMode: 'file',
     htmlPreviewPath: null,
+    /* 修改备注：2026-12-24，Mavis，新增 Markdown 渲染预览状态：当前处于预览视图的 .md 文件路径（不持久化） */
+    mdPreviewPath: null,
+    erDiagram: null,
+    /* 修改备注：2026-12-24 18:30，Mavis，新增文件「调用流」面板状态（是否打开、目标文件、加载中、错误、调用图模型） */
+    /* 修改备注：2026-12-24，Mavis，补充选中方框与下方文件内容预览状态，由 CALL_FLOW_EMPTY 统一构造 */
+    callFlow: CALL_FLOW_EMPTY(),
+    /* 修改备注：2026-12-19，Mavis，新增调用图状态（打开状态、模型、加载中与错误） */
+    callGraph: { open: false, model: null, loading: false, error: null, mode: 'file', focusId: null, drillFile: null },
     diff: { status: 'idle', path: null, staged: false, untracked: false, data: null, error: null, seq: 0 },
     compare: null,
     editor: null,
@@ -582,6 +652,11 @@
         return '已禁用脚本执行：请在顶部「权限设置」中开启「允许运行本地脚本」。';
       case 'custom_root_disabled':
         return '已禁用打开任意目录：请在顶部「权限设置」中开启「允许打开任意目录」，或从带项目的会话打开本应用。';
+      /* 修改备注：2026-12-24，Mavis，新增导出保存开关与下载目录不可用的错误文案 */
+      case 'export_save_disabled':
+        return '已禁用导出文档保存：请在顶部「权限设置」中开启「允许保存导出文档」。';
+      case 'downloads_unavailable':
+        return '下载目录（~/Downloads）不可用，无法保存导出的文档。';
       case 'forbidden_origin':
         return '请求来源校验未通过。';
       case 'invalid_preferences':
@@ -925,6 +1000,7 @@
       expanded: [...state.expanded],
       selectedFile: state.selectedFile,
       showHidden: state.showHidden,
+      uiScale: state.uiScale,
     });
     const send = () => {
       fetch('/api/state', {
@@ -947,6 +1023,27 @@
       saveTimer = null;
       send();
     }, 150);
+  }
+
+  /**
+   * 规范化界面缩放比例：限制范围并保留两位小数。
+   * @param {unknown} value 输入值
+   * @returns {number} 规范化后的缩放比例
+   */
+  function normalizeUiScale(value) {
+    if (typeof value !== 'number' || !Number.isFinite(value)) return DEFAULT_UI_SCALE;
+    return Math.min(MAX_UI_SCALE, Math.max(MIN_UI_SCALE, Math.round(value * 100) / 100));
+  }
+
+  /**
+   * 应用整体界面缩放比例，并按需持久化。
+   * @param {unknown} value 缩放比例
+   * @param {boolean} persist 是否立即保存
+   */
+  function applyUiScale(value, persist) {
+    state.uiScale = normalizeUiScale(value);
+    document.documentElement.style.zoom = String(state.uiScale);
+    if (persist) persistState(true);
   }
 
   // ---------- 主题 ----------
@@ -989,9 +1086,10 @@
         allowFileWrites: prefs && prefs.allowFileWrites === true,
         allowScriptExecution: prefs && prefs.allowScriptExecution === true,
         allowCustomRoot: prefs && prefs.allowCustomRoot === true,
+        allowExportSave: prefs && prefs.allowExportSave === true,
       };
     } catch {
-      state.preferences = { allowFileWrites: false, allowScriptExecution: false, allowCustomRoot: false };
+      state.preferences = { allowFileWrites: false, allowScriptExecution: false, allowCustomRoot: false, allowExportSave: false };
     }
     syncPreferencesUi();
   }
@@ -1003,6 +1101,7 @@
     if (els.prefWrites) els.prefWrites.checked = state.preferences.allowFileWrites;
     if (els.prefScripts) els.prefScripts.checked = state.preferences.allowScriptExecution;
     if (els.prefRoot) els.prefRoot.checked = state.preferences.allowCustomRoot;
+    if (els.prefExport) els.prefExport.checked = state.preferences.allowExportSave;
   }
 
   /**
@@ -1029,7 +1128,7 @@
 
   /**
    * 更新单个权限开关并持久化到本地服务；失败时回滚复选框并提示。
-   * @param {'allowFileWrites' | 'allowScriptExecution' | 'allowCustomRoot'} key 开关字段
+   * @param {'allowFileWrites' | 'allowScriptExecution' | 'allowCustomRoot' | 'allowExportSave'} key 开关字段
    * @param {boolean} value 新值
    * @param {HTMLInputElement | null} input 触发变更的复选框
    */
@@ -1049,6 +1148,7 @@
         allowFileWrites: prefs && prefs.allowFileWrites === true,
         allowScriptExecution: prefs && prefs.allowScriptExecution === true,
         allowCustomRoot: prefs && prefs.allowCustomRoot === true,
+        allowExportSave: prefs && prefs.allowExportSave === true,
       };
     } catch (error) {
       state.preferences = { ...state.preferences, [key]: previous };
@@ -1061,6 +1161,8 @@
     }
     syncPreferencesUi();
     renderViewer();
+    /* 修改备注：2026-12-19，Mavis，权限开关变化后同步刷新 ▶️ 一键运行按钮的可用状态 */
+    renderProjectRunButton();
   }
 
   // ---------- 目录选择器 ----------
@@ -1270,8 +1372,236 @@
     return norm(a) === norm(b);
   }
 
+  /* 修改备注：2026-12-19，Mavis，
+     新增项目一键运行（▶️）：识别当前项目启动方式、在标题栏显示按钮与状态，点击后在系统终端窗口启动 */
   /**
-   * 尝试从宿主读取当前会话的项目目录。
+   * 把一键运行项目的错误翻译成用户可读文本。
+   * @param {object} error 错误对象
+   * @returns {string} 提示文本
+   */
+  function describeProjectRunError(error) {
+    const code = error && error.code;
+    switch (code) {
+      case 'script_execution_disabled':
+        return '已禁用脚本执行：请在顶部「权限设置」中开启「允许运行本地脚本」。';
+      case 'no_root':
+        return '尚未选择项目目录。';
+      case 'not_runnable':
+        return '未识别到可运行的项目类型。';
+      case 'no_terminal':
+        return '未找到可用的终端程序，请在图形桌面环境中重试。';
+      case 'unsupported_platform':
+        return '当前系统不支持以这种方式运行项目。';
+      case 'spawn_failed':
+        return '无法启动终端窗口。';
+      case 'unsupported_path':
+        return '项目路径或启动命令包含不支持的字符，无法启动。';
+      case 'network':
+        return '无法连接到本地服务，请重试。';
+      case 'forbidden_origin':
+        return '请求来源校验未通过，无法运行。';
+      default:
+        return '启动项目失败，请稍后重试。';
+    }
+  }
+
+  /**
+   * 清除标题栏中的项目运行状态提示与定时器。
+   */
+  function clearRunProjectStatus() {
+    const run = state.runProject;
+    if (run.statusTimer) {
+      clearTimeout(run.statusTimer);
+      run.statusTimer = null;
+    }
+    const el = els.runProjectStatus;
+    if (!el) return;
+    el.hidden = true;
+    el.textContent = '';
+    el.title = '';
+    el.className = 'run-project-status';
+  }
+
+  /**
+   * 在标题栏显示项目运行状态提示。
+   * @param {string} message 提示文本
+   * @param {'success' | 'error' | null} tone 提示类型
+   */
+  function setRunProjectStatus(message, tone) {
+    const el = els.runProjectStatus;
+    const run = state.runProject;
+    if (run.statusTimer) {
+      clearTimeout(run.statusTimer);
+      run.statusTimer = null;
+    }
+    if (!el) return;
+    if (!message) {
+      el.hidden = true;
+      el.textContent = '';
+      el.title = '';
+      el.className = 'run-project-status';
+      return;
+    }
+    el.hidden = false;
+    el.textContent = message;
+    el.title = message;
+    el.className = `run-project-status${tone === 'success' ? ' is-success' : tone === 'error' ? ' is-error' : ''}`;
+    if (tone === 'success') {
+      run.statusTimer = setTimeout(() => {
+        run.statusTimer = null;
+        if (!els.runProjectStatus) return;
+        els.runProjectStatus.hidden = true;
+        els.runProjectStatus.textContent = '';
+        els.runProjectStatus.title = '';
+        els.runProjectStatus.className = 'run-project-status';
+      }, 5000);
+    }
+  }
+
+  /**
+   * 构造 ▶️ 一键运行按钮的悬浮提示：禁用时说明不可点击的原因与启用条件，可用时显示将执行的命令。
+   * @returns {string} 提示文本
+   */
+  /* 修改备注：2026-12-20，Mavis，补充禁用态 tooltip 文案：逐项说明不可点击原因与需要满足的条件 */
+  function buildRunProjectTooltip() {
+    const run = state.runProject;
+    if (!state.root) return '';
+    if (run.busy) {
+      return run.info
+        ? `正在启动项目：${run.info.command}…启动完成后可再次点击运行。`
+        : '正在启动项目…请稍候。';
+    }
+    if (run.loading) {
+      return '正在识别项目类型…识别完成后将显示启动命令，并在开启「允许运行本地脚本」后可点击运行。';
+    }
+    const info = run.info;
+    if (run.runnable && info && info.runnable) {
+      if (info.supported === false) {
+        return `当前不可点击：已识别为${info.label || '可运行项目'}（${info.command}），但当前系统暂不支持以这种方式启动。`;
+      }
+      if (!state.preferences.allowScriptExecution) {
+        return `当前不可点击：已识别为${info.label || '可运行项目'}（${info.command}），但「允许运行本地脚本」未开启。请点击右上角「权限设置」开启该开关，开启后即可点击 ▶️ 在系统终端中运行。`;
+      }
+      return `${info.label || '项目'}：${info.command}（点击在系统终端窗口启动）`;
+    }
+    if (run.reason === 'lookup_failed') {
+      return '当前不可点击：无法获取项目的可运行状态（本地服务未响应）。请点击右上角「刷新」或确认插件服务正常后重试，恢复后即可点击运行。';
+    }
+    if (run.reason === 'no_root') {
+      return '当前不可点击：没有可用的项目目录。请先打开或选择项目目录（📁），或点击右上角「刷新」重新读取当前会话项目目录。';
+    }
+    return '当前不可点击：未在当前项目根目录识别到可运行的启动入口。请在根目录提供 package.json（含 dev/start/serve/develop/preview 脚本）、manage.py/main.py/app.py/run.py、pom.xml 或 build.gradle、go.mod、Cargo.toml、*.csproj，或 start.sh/run.sh（Windows 为 start.bat/run.bat）；识别到后并开启「允许运行本地脚本」，即可点击 ▶️ 运行。';
+  }
+
+  /**
+   * 根据识别结果与权限开关刷新 ▶️ 一键运行按钮的可见性、禁用态与悬停提示。
+   */
+  function renderProjectRunButton() {
+    const btn = els.btnRunProject;
+    if (!btn) return;
+    const run = state.runProject;
+    if (!state.root) {
+      btn.hidden = true;
+      btn.disabled = true;
+      delete btn.dataset.tooltip;
+      return;
+    }
+    btn.hidden = false;
+    const info = run.info;
+    const canRun = !run.busy
+      && !run.loading
+      && run.runnable
+      && !!info
+      && !!info.runnable
+      && info.supported !== false
+      && state.preferences.allowScriptExecution;
+    btn.disabled = !canRun;
+    const tooltip = buildRunProjectTooltip();
+    if (tooltip) {
+      btn.dataset.tooltip = tooltip;
+    } else {
+      delete btn.dataset.tooltip;
+    }
+  }
+
+  /**
+   * 从服务端读取当前项目的启动方式识别结果并刷新 ▶️ 按钮；切换项目时以序号丢弃过期响应。
+   */
+  async function loadProjectRunInfo() {
+    const run = state.runProject;
+    const seq = run.seq + 1;
+    run.seq = seq;
+    run.loading = false;
+    run.runnable = false;
+    run.info = null;
+    run.reason = null;
+    if (!state.root) {
+      renderProjectRunButton();
+      return;
+    }
+    run.loading = true;
+    renderProjectRunButton();
+    try {
+      const info = await api('/api/run-project');
+      if (seq !== run.seq) return;
+      if (info && info.runnable) {
+        run.info = info;
+        run.runnable = true;
+        run.reason = null;
+      } else {
+        run.info = null;
+        run.runnable = false;
+        run.reason = info && typeof info.reason === 'string' ? info.reason : 'unrecognized';
+      }
+    } catch {
+      if (seq !== run.seq) return;
+      run.info = null;
+      run.runnable = false;
+      run.reason = 'lookup_failed';
+    } finally {
+      if (seq === run.seq) {
+        run.loading = false;
+        renderProjectRunButton();
+      }
+    }
+  }
+
+  /**
+   * 点击 ▶️ 按钮：调用本地接口按识别出的方式在系统终端窗口启动项目，并显示成功/失败提示。
+   */
+  async function handleRunProjectClick() {
+    const btn = els.btnRunProject;
+    const run = state.runProject;
+    if (!btn || btn.disabled || run.busy) return;
+    const info = run.info;
+    if (!state.root || !info || !info.runnable) return;
+    if (!state.preferences.allowScriptExecution) {
+      setRunProjectStatus('已禁用脚本执行：请在顶部「权限设置」中开启「允许运行本地脚本」。', 'error');
+      return;
+    }
+    run.busy = true;
+    renderProjectRunButton();
+    setRunProjectStatus(`正在启动：${info.command}`, null);
+    try {
+      const result = await api('/api/run-project', { method: 'POST' });
+      if (!result || !result.started) {
+        const error = new Error('run_failed');
+        error.code = (result && result.error) || 'run_failed';
+        throw error;
+      }
+      setRunProjectStatus(`已启动：${result.command || info.command}`, 'success');
+    } catch (error) {
+      setRunProjectStatus(describeProjectRunError(error), 'error');
+    } finally {
+      run.busy = false;
+      renderProjectRunButton();
+    }
+  }
+
+  /* 修改备注：2026-12-19 14:38，Mavis，
+     补充非聊天标签页打开时的项目目录回退：session.get() 在轻应用页/独立窗口返回空时，改用最近更新的带项目会话 */
+  /**
+   * 尝试从宿主读取当前会话的项目目录；页面不在聊天标签页中时，回退到最近更新的带项目会话。
    * @returns {Promise<{ workspaceDir?: string, sessionId?: string | null, note?: string }>} 结果
    */
   async function tryCurrentSession() {
@@ -1286,6 +1616,28 @@
           workspaceDir: session.workspaceDir,
           sessionId: typeof session.sessionId === 'string' && session.sessionId ? session.sessionId : null,
         };
+      }
+      if (session && Object.keys(session).length > 0) {
+        // 页面在聊天标签页中，但该会话本身没有项目目录
+        return { note: '当前会话没有关联项目目录。请先打开一个带项目的会话，或在顶部「权限设置」中开启「允许打开任意目录」后输入目录路径。' };
+      }
+      // 页面不在聊天标签页中（如从轻应用页或独立窗口打开）：跟随最近更新的带项目会话
+      if (typeof sessionApi.list === 'function') {
+        const data = await sessionApi.list();
+        const sessions = data && Array.isArray(data.sessions) ? data.sessions : [];
+        const latest = sessions.find(
+          (item) =>
+            item &&
+            !item.isDefaultWorkspace &&
+            typeof item.workspaceDir === 'string' &&
+            item.workspaceDir.length > 0,
+        );
+        if (latest) {
+          return {
+            workspaceDir: latest.workspaceDir,
+            sessionId: typeof latest.sessionId === 'string' && latest.sessionId ? latest.sessionId : null,
+          };
+        }
       }
       return { note: '当前会话没有关联项目目录。请先打开一个带项目的会话，或在顶部「权限设置」中开启「允许打开任意目录」后输入目录路径。' };
     } catch (error) {
@@ -1337,15 +1689,21 @@
     state.expanded = new Set(Array.isArray(rootState.expanded) ? rootState.expanded : []);
     state.selectedFile = typeof rootState.selectedFile === 'string' ? rootState.selectedFile : null;
     state.showHidden = !!rootState.showHidden;
+    applyUiScale(rootState.uiScale, false);
     state.tree.clear();
     state.dirErrors.clear();
     state.dirLoading.clear();
     state.dirTruncated.clear();
     state.file = null;
     state.selection = null;
+    /* 修改备注：2026-12-24 18:18，Mavis，切换项目根目录时保留调用流选中状态，调用图模型清空以便在新项目重新扫描 */
+    /* 修改备注：2026-12-24，Mavis，切换根目录时清空调用流选中的方框与内容预览，仅保留面板开合状态 */
+    state.callFlow = { ...CALL_FLOW_EMPTY(), open: state.callFlow.open };
     state.sidebarTab = 'files';
     state.viewMode = 'file';
     state.htmlPreviewPath = null;
+    /* 修改备注：2026-12-24，Mavis，切换项目根目录时退出 Markdown 渲染预览 */
+    state.mdPreviewPath = null;
     state.diff = { status: 'idle', path: null, staged: false, untracked: false, data: null, error: null, seq: 0 };
     state.compare = null;
     state.editor = null;
@@ -1374,6 +1732,9 @@
     els.rootPath.title = state.root || '';
     /* 修改备注：2026-12-18 15:30，Mavis，根目录变化时同步把头部标题更新为当前项目目录名称 */
     renderProjectTitle(state.root);
+    /* 修改备注：2026-12-19，Mavis，切换项目或刷新后清除旧提示并重新识别项目启动方式，更新 ▶️ 按钮 */
+    clearRunProjectStatus();
+    void loadProjectRunInfo();
     els.btnRefresh.disabled = !state.root;
 
     renderSidebarTabs();
@@ -1442,7 +1803,8 @@
         renderViewer();
       } else if (state.viewMode === 'file' && state.selectedFile) {
         if (!(state.editor && state.editor.active && state.editor.dirty)) {
-          await loadFile(state.selectedFile);
+          /* 修改备注：2026-12-24，Mavis，刷新当前文件时保留 Markdown 渲染预览状态并重新渲染 */
+          await loadFile(state.selectedFile, null, { keepMdPreview: true });
         }
       } else if (!state.file) {
         renderViewer();
@@ -1862,8 +2224,9 @@
    * 读取并展示一个文件。
    * @param {string} relPath 相对文件路径
    * @param {number | null} [targetLine] 需要定位的行号
+   * @param {{ keepMdPreview?: boolean }} [options] keepMdPreview 为 true 且路径未变时保留 Markdown 渲染预览（用于刷新）
    */
-  async function loadFile(relPath, targetLine) {
+  async function loadFile(relPath, targetLine, options) {
     if (state.editor && state.editor.active && state.editor.dirty) {
       warnEditorBlocking();
       return;
@@ -1873,6 +2236,18 @@
     state.selection = null;
     state.viewMode = 'file';
     state.htmlPreviewPath = null;
+    /* 修改备注：2026-12-24，Mavis，切换文件时退出 Markdown 渲染预览；刷新同一文件时保留预览并重新渲染 */
+    state.mdPreviewPath =
+      options && options.keepMdPreview && state.mdPreviewPath === relPath ? state.mdPreviewPath : null;
+    state.erDiagram = null;
+    /* 修改备注：2026-12-24 18:18，Mavis，调用流选中后切换文件保持开启并指向新文件，复用已加载的项目调用图模型自动展示 */
+    /* 修改备注：2026-12-24，Mavis，切换主文件时清空调用流方框选中与内容预览，仅保留面板开合、目标文件与已加载模型 */
+    state.callFlow = {
+      ...CALL_FLOW_EMPTY(),
+      open: state.callFlow.open,
+      path: state.callFlow.open ? relPath : null,
+      model: state.callFlow.open ? state.callFlow.model : null,
+    };
     state.compare = null;
     state.diff = {
       status: 'idle',
@@ -1897,6 +2272,8 @@
     }
     renderViewer();
     updateAiContextLabel();
+    /* 修改备注：2026-12-24 18:18，Mavis，调用流选中状态下切换到新文件后自动加载调用关系并展示 */
+    ensureCallFlowLoaded();
   }
 
   /**
@@ -2075,6 +2452,322 @@
   }
 
   /**
+   * 将二进制字节转换为 Base64 字符串（分块拼接，避免参数过多导致栈溢出）。
+   * @param {Uint8Array} bytes 字节数组
+   * @returns {string} Base64 文本
+   */
+  function bytesToBase64(bytes) {
+    const chunkSize = 0x8000;
+    const pieces = [];
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+      pieces.push(String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize)));
+    }
+    return btoa(pieces.join(''));
+  }
+
+  /**
+   * 修改备注：2026-12-19，Mavis，通过服务端保存导出文件（Electron Mini App 内页面下载受限）。
+   * 生成 Markdown 导出文件并保存到用户下载目录，更新按钮与状态提示。
+   * @param {object} data 文件响应
+   * @param {'pdf' | 'word'} format 导出格式
+   * @param {HTMLButtonElement[]} buttons 导出按钮列表
+   * @param {HTMLElement} status 状态提示元素
+   */
+  async function exportMarkdownFile(data, format, buttons, status) {
+    const api = window.IdeTreeExport;
+    if (!api) {
+      status.className = 'run-script-status export-status is-error';
+      status.textContent = '导出模块未加载，请重新打开插件';
+      return;
+    }
+    const label = format === 'pdf' ? 'PDF' : 'Word';
+    for (const btn of buttons) btn.disabled = true;
+    status.className = 'run-script-status export-status';
+    status.title = '';
+    status.textContent = `正在生成 ${label}…`;
+    // 让浏览器先绘制「正在生成」状态，再执行同步排版
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    try {
+      const content = String(data.content || '');
+      const bytes = format === 'pdf' ? api.buildPdfBytes(content) : api.buildDocxBytes(content);
+      const response = await fetch('/api/export-save', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          name: data.name || data.path,
+          format,
+          data: bytesToBase64(bytes),
+        }),
+      });
+      let result = {};
+      try {
+        result = await response.json();
+      } catch {
+        result = {};
+      }
+      if (!response.ok) {
+        const error = new Error(result.error || 'export_save_failed');
+        error.code = result.error || 'export_save_failed';
+        throw error;
+      }
+      let note = `已导出到：${result.path || result.name || '下载目录'}`;
+      if (data.truncated) note += '（文件较大，仅包含当前已加载部分）';
+      status.className = 'run-script-status export-status is-success';
+      status.title = note;
+      status.textContent = note;
+    } catch (error) {
+      const code = error && error.code;
+      let message = `${label} 导出失败，请稍后重试`;
+      if (code === 'forbidden') message = '导出失败：没有写入下载目录的权限';
+      /* 修改备注：2026-12-24，Mavis，导出保存开关默认关闭，新增禁用与下载目录不可用的提示 */
+      else if (code === 'export_save_disabled') message = '已禁用导出文档保存：请在顶部「权限设置」中开启「允许保存导出文档」';
+      else if (code === 'downloads_unavailable') message = '导出失败：下载目录（~/Downloads）不可用';
+      else if (code === 'too_large' || code === 'too_many_conflicts') message = `${label} 导出失败：文件过大或同名文件过多`;
+      else if (code === 'invalid_format' || code === 'empty_data' || code === 'invalid_data') message = `${label} 导出失败：导出数据无效`;
+      status.className = 'run-script-status export-status is-error';
+      status.title = message;
+      status.textContent = message;
+    } finally {
+      for (const btn of buttons) btn.disabled = false;
+    }
+  }
+
+  /**
+   * 修改备注：2026-12-24，Mavis，
+   * 为 .md 文件工具条追加「预览Markdown」按钮，点击后整文件视图切换为渲染预览。
+   * @param {HTMLElement} tools 工具条
+   * @param {object} data 文件响应
+   */
+  function appendMarkdownPreviewButton(tools, data) {
+    if (!window.MinimaxMarkdownPreview || !data || data.binary || data.language !== 'markdown') return;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn';
+    btn.textContent = '预览Markdown';
+    btn.title = '渲染显示当前 Markdown 文档（标题、代码块、表格、目录与本地图片）';
+    btn.addEventListener('click', () => {
+      state.mdPreviewPath = data.path;
+      renderViewer();
+    });
+    tools.appendChild(btn);
+  }
+
+  /**
+   * 关闭 Markdown 渲染预览并返回源码视图。
+   */
+  function closeMarkdownPreview() {
+    state.mdPreviewPath = null;
+    renderViewer();
+  }
+
+  /**
+   * 从 Markdown 预览的相对链接打开项目内文件。
+   * @param {string} targetPath 项目相对路径
+   */
+  function openMarkdownLinkFile(targetPath) {
+    if (!targetPath) return;
+    if (state.editor && state.editor.active && state.editor.dirty) {
+      warnEditorBlocking();
+      return;
+    }
+    state.selectedFile = targetPath;
+    persistState(false);
+    renderTree();
+    void loadFile(targetPath);
+  }
+
+  /**
+   * 把 Markdown 代码围栏语言名映射为工作台语法高亮语言标识。
+   * @param {string} lang 围栏语言名
+   * @returns {string} 高亮语言标识
+   */
+  function markdownFenceLanguage(lang) {
+    const key = String(lang || '').trim().toLowerCase();
+    const map = {
+      js: 'javascript',
+      jsx: 'javascript',
+      mjs: 'javascript',
+      cjs: 'javascript',
+      javascript: 'javascript',
+      ts: 'typescript',
+      tsx: 'typescript',
+      typescript: 'typescript',
+      py: 'python',
+      python: 'python',
+      sh: 'shell',
+      bash: 'shell',
+      zsh: 'shell',
+      shell: 'shell',
+      yml: 'yaml',
+      yaml: 'yaml',
+      json: 'json',
+      jsonc: 'json',
+      sql: 'sql',
+      html: 'html',
+      xml: 'xml',
+      css: 'css',
+      scss: 'css',
+      less: 'css',
+      java: 'java',
+      kt: 'kotlin',
+      kotlin: 'kotlin',
+      groovy: 'groovy',
+      c: 'c',
+      h: 'c',
+      cpp: 'cpp',
+      'c++': 'cpp',
+      hpp: 'cpp',
+      cs: 'csharp',
+      csharp: 'csharp',
+      go: 'go',
+      golang: 'go',
+      rust: 'rust',
+      rs: 'rust',
+      php: 'php',
+      rb: 'ruby',
+      ruby: 'ruby',
+      swift: 'swift',
+      dockerfile: 'docker',
+      docker: 'docker',
+      makefile: 'make',
+      make: 'make',
+      bat: 'batch',
+      cmd: 'batch',
+      properties: 'properties',
+    };
+    return map[key] || key;
+  }
+
+  /**
+   * 修改备注：2026-12-24，Mavis，构建 Markdown 渲染预览视图（工具条 + 渲染正文 + 目录）。
+   * @param {object} data 文件响应
+   * @returns {HTMLElement} 预览容器
+   */
+  function buildMarkdownPreview(data) {
+    const wrap = document.createElement('div');
+    wrap.className = 'md-preview';
+
+    const preview = window.MinimaxMarkdownPreview.buildPreviewBody(data, {
+      highlight: (code, lang) => highlightCode(code, markdownFenceLanguage(lang)),
+      onOpenFile: (path) => openMarkdownLinkFile(path),
+    });
+
+    const tools = document.createElement('div');
+    tools.className = 'file-tools';
+    tools.setAttribute('role', 'toolbar');
+    tools.setAttribute('aria-label', 'Markdown 预览操作');
+    const label = document.createElement('span');
+    label.className = 'file-tools-label';
+    label.textContent = 'Markdown 预览';
+    tools.appendChild(label);
+    const backBtn = document.createElement('button');
+    backBtn.type = 'button';
+    backBtn.className = 'btn';
+    backBtn.textContent = '返回源码';
+    backBtn.title = '退出渲染预览并查看 Markdown 源码';
+    backBtn.addEventListener('click', () => closeMarkdownPreview());
+    tools.appendChild(backBtn);
+    appendMarkdownExportButtons(tools, data);
+    if (preview.toc) {
+      const spacer = document.createElement('span');
+      spacer.className = 'file-tools-spacer';
+      tools.appendChild(spacer);
+      const tocBtn = document.createElement('button');
+      tocBtn.type = 'button';
+      tocBtn.className = 'btn';
+      tocBtn.textContent = '目录';
+      tocBtn.title = '显示或隐藏文档目录';
+      tocBtn.setAttribute('aria-pressed', 'true');
+      tocBtn.addEventListener('click', () => {
+        const hidden = !preview.toc.hidden;
+        preview.setTocVisible(!hidden);
+        tocBtn.setAttribute('aria-pressed', String(!hidden));
+        tocBtn.title = hidden ? '显示文档目录' : '隐藏文档目录';
+      });
+      tools.appendChild(tocBtn);
+    }
+    wrap.appendChild(tools);
+    wrap.appendChild(preview.element);
+    return wrap;
+  }
+
+  /**
+   * 为 .md 文件工具条追加「导出PDF格式」「导出Word格式」按钮。
+   * @param {HTMLElement} tools 工具条
+   * @param {object} data 文件响应
+   */
+  function appendMarkdownExportButtons(tools, data) {
+    /* 修改备注：2026-12-19，Mavis，为 .md 文件新增导出 PDF / Word 按钮 */
+    if (!data || data.binary || data.language !== 'markdown') return;
+    const pdfBtn = document.createElement('button');
+    pdfBtn.type = 'button';
+    pdfBtn.className = 'btn';
+    pdfBtn.textContent = '导出PDF格式';
+    pdfBtn.title = '将当前 Markdown 文件导出为 PDF 文档';
+    const wordBtn = document.createElement('button');
+    wordBtn.type = 'button';
+    wordBtn.className = 'btn';
+    wordBtn.textContent = '导出Word格式';
+    wordBtn.title = '将当前 Markdown 文件导出为 Word（.docx）文档';
+    const status = document.createElement('span');
+    status.className = 'run-script-status export-status';
+    status.setAttribute('role', 'status');
+    const buttons = [pdfBtn, wordBtn];
+    pdfBtn.addEventListener('click', () => {
+      void exportMarkdownFile(data, 'pdf', buttons, status);
+    });
+    wordBtn.addEventListener('click', () => {
+      void exportMarkdownFile(data, 'word', buttons, status);
+    });
+    tools.appendChild(pdfBtn);
+    tools.appendChild(wordBtn);
+    tools.appendChild(status);
+  }
+
+  /**
+   * 修改备注：2026-12-19，Mavis，判断文件是否可用于「一键加注释」。
+   * @param {object} data 文件响应
+   * @returns {boolean} 是否显示按钮
+   */
+  function isCommentableFile(data) {
+    if (!data || data.binary || data.image) return false;
+    const name = String(data.name || '');
+    // .env 文件常含密钥，不主动提供一键加注释，避免将敏感配置交给 AI
+    if (data.language === 'properties' && /(^|\/)\.env(\..*)?$/i.test(name)) return false;
+    if (COMMENTABLE_LANGUAGES.has(data.language)) return true;
+    return data.language === 'json' && /\.jsonc$/i.test(name);
+  }
+
+  /**
+   * 修改备注：2026-12-19，Mavis，为程序文件工具条追加「一键加注释」按钮。
+   * @param {HTMLElement} tools 工具条
+   * @param {object} data 文件响应
+   */
+  function appendCodeCommentButton(tools, data) {
+    if (!isCommentableFile(data)) return;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn';
+    btn.textContent = '一键加注释';
+    btn.title = '调用 AI 为当前文件的主要和关键位置添加简洁的中文注释（修改前会请求授权）';
+    const status = document.createElement('span');
+    status.className = 'run-script-status export-status';
+    status.setAttribute('role', 'status');
+    if (data.truncated) {
+      btn.disabled = true;
+      btn.title = '文件过大已被截断，暂不支持一键加注释';
+      tools.appendChild(btn);
+      tools.appendChild(status);
+      return;
+    }
+    btn.addEventListener('click', () => {
+      void runOneClickComment(data, btn, status);
+    });
+    tools.appendChild(btn);
+    tools.appendChild(status);
+  }
+
+  /**
    * 将 Node 平台标识翻译成展示名称。
    * @param {string} platform 平台标识
    * @returns {string} 展示名称
@@ -2167,7 +2860,7 @@
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'btn';
-    btn.textContent = '运行BAT';
+    btn.textContent = '▶️ 运行BAT';
     if (editing) {
       btn.disabled = true;
       btn.title = '请先保存并退出编辑后再运行 BAT 文件';
@@ -2281,7 +2974,7 @@
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'btn';
-    btn.textContent = '运行Shell脚本';
+    btn.textContent = '▶️ 运行Shell脚本';
     if (editing) {
       btn.disabled = true;
       btn.title = '请先保存并退出编辑后再运行 Shell 脚本';
@@ -2338,6 +3031,797 @@
    * @param {object} data 服务端文件响应
    * @param {number | null} [targetLineHint] 需要定位的行号
    */
+  /**
+   * 在 SQL 文件工具栏中追加“显示ER图”按钮。
+   * @param {HTMLElement} tools 工具栏容器
+   * @param {object} data 服务端文件响应
+   */
+  function appendErDiagramButton(tools, data) {
+    if (!window.MinimaxErDiagram || data.language !== 'sql' || data.binary || data.truncated) return;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn';
+    button.textContent = '显示ER图';
+    button.title = '根据当前 SQL 文件生成图形化 ER 图';
+    button.addEventListener('click', () => {
+      state.erDiagram = {
+        path: data.path,
+        model: window.MinimaxErDiagram.parseSqlEr(data.content || ''),
+      };
+      renderViewer();
+    });
+    tools.appendChild(button);
+  }
+
+  /**
+   * 关闭 ER 图视图，返回源码。
+   */
+  function closeErDiagram() {
+    state.erDiagram = null;
+    renderViewer();
+  }
+
+  /**
+   * 重新读取当前 SQL 文件并刷新 ER 图。
+   */
+  async function refreshErDiagram() {
+    const active = state.erDiagram;
+    if (!active) return;
+    const data = await api(`/api/file?path=${encodeURIComponent(active.path)}`);
+    if (!state.file || state.file.path !== active.path || !state.erDiagram) return;
+    state.file = { ...state.file, data };
+    state.erDiagram = {
+      path: active.path,
+      model: window.MinimaxErDiagram.parseSqlEr(data.content || ''),
+    };
+    renderViewer();
+  }
+
+  /* 修改备注：2026-12-24 18:25，Mavis，
+     新增文件级「调用流」面板：位于文件工具条「生成测试」按钮之后，
+     左侧显示调用本文件的文件、右侧显示本文件调用的文件，曲线箭头表示文件间调用关系，方框可拖动 */
+  /* 修改备注：2026-12-24，Mavis，CALL_FLOW_EMPTY 已提升到 state 之前定义，便于统一重置面板与预览状态 */
+
+  /**
+   * 在文件工具条「生成测试」按钮后追加「调用流」按钮。
+   * @param {HTMLElement} tools 文件工具条
+   * @param {object} data 当前文件响应
+   */
+  function appendCallFlowButton(tools, data) {
+    if (!window.MinimaxCallGraph || typeof window.MinimaxCallGraph.buildFileFlow !== 'function') return;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn';
+    button.textContent = '调用流';
+    button.title = '查看调用本文件的文件（左）与本文件调用的文件（右）';
+    const active = state.callFlow.open && state.callFlow.path === data.path;
+    button.setAttribute('aria-expanded', String(active));
+    if (active) button.dataset.active = '1';
+    button.addEventListener('click', () => {
+      void toggleCallFlow(data);
+    });
+    tools.appendChild(button);
+  }
+
+  /**
+   * 打开或收起当前文件的调用流面板。
+   * @param {object} data 当前文件响应
+   */
+  async function toggleCallFlow(data) {
+    if (state.callFlow.open && state.callFlow.path === data.path) {
+      state.callFlow = CALL_FLOW_EMPTY();
+      renderViewer();
+      return;
+    }
+    /* 修改备注：2026-12-24，Mavis，打开调用流时初始化选中方框与预览状态为空 */
+    state.callFlow = { ...CALL_FLOW_EMPTY(), open: true, path: data.path, loading: true };
+    renderViewer();
+    await loadCallFlow(false);
+  }
+
+  /**
+   * 读取项目调用图并刷新调用流面板（复用 /api/call-graph 缓存，refresh=true 时重扫）。
+   * @param {boolean} refresh 是否强制重新扫描
+   */
+  async function loadCallFlow(refresh) {
+    const target = state.callFlow.path;
+    if (!target) return;
+    state.callFlow.loading = true;
+    state.callFlow.error = null;
+    refreshCallFlowPanel();
+    try {
+      const model = await api(`/api/call-graph${refresh ? '?refresh=1' : ''}`);
+      if (!state.callFlow.open || state.callFlow.path !== target) return;
+      state.callFlow.model = model;
+    } catch (error) {
+      if (!state.callFlow.open || state.callFlow.path !== target) return;
+      state.callFlow.model = null;
+      state.callFlow.error = describeError(error);
+    }
+    if (!state.callFlow.open || state.callFlow.path !== target) return;
+    state.callFlow.loading = false;
+    refreshCallFlowPanel();
+    /* 修改备注：2026-12-24，Mavis，强制刷新调用图后，若仍有选中的方框则重新读取该文件内容 */
+    if (refresh && state.callFlow.selected) void selectCallFlowFile(state.callFlow.selected, true);
+  }
+
+  /**
+   * 调用流选中状态下，切换文件后若尚无调用图模型则自动请求加载。
+   * 修改备注：2026-12-24 18:18，Mavis，支持「调用流」保持选中并随文件切换自动展示
+   */
+  function ensureCallFlowLoaded() {
+    if (!state.callFlow.open) return;
+    if (state.callFlow.loading || state.callFlow.model || state.callFlow.error) return;
+    const file = state.file;
+    if (!file || file.status !== 'ready' || !state.callFlow.path) return;
+    void loadCallFlow(false);
+  }
+
+  /**
+   * 原地替换调用流面板，避免刷新时重建整个文件视图与代码区。
+   */
+  function refreshCallFlowPanel() {
+    const panel = document.getElementById('call-flow-panel');
+    if (!panel) return;
+    const file = state.file;
+    if (!file || file.status !== 'ready' || !file.data || !state.callFlow.open || state.callFlow.path !== file.data.path) return;
+    panel.replaceWith(buildCallFlowPanel(file.data));
+  }
+
+  /* 修改备注：2026-12-24，Mavis，
+     调用流方框点击预览：点击左侧/当前/右侧方框时，在调用流图正下方展开只读文件内容（高亮 + 行号），
+     预览只更新选中态与预览区，不重建图，避免已拖动的方框位置被重置 */
+
+  /**
+   * 点击调用流方框：选中该文件并在图下方加载只读内容预览。
+   * 当前主文件直接复用 state.file.data，其它文件请求 /api/file。
+   * @param {string} file 文件相对路径
+   * @param {boolean} [force] 为 true 时忽略相同文件短路，强制重新读取（用于刷新调用图后）
+   */
+  function selectCallFlowFile(file, force) {
+    if (!file || !state.callFlow.open) return;
+    const preview = state.callFlow.preview || CALL_FLOW_EMPTY().preview;
+    if (!force && state.callFlow.selected === file && preview.path === file && preview.status !== 'error') return;
+    const currentData =
+      state.file && state.file.status === 'ready' && state.file.data && state.file.data.path === file
+        ? state.file.data
+        : null;
+    const seq = (preview.seq || 0) + 1;
+    state.callFlow.selected = file;
+    if (currentData) {
+      state.callFlow.preview = { path: file, status: 'ready', data: currentData, error: null, seq };
+      syncCallFlowSelection();
+      return;
+    }
+    state.callFlow.preview = { path: file, status: 'loading', data: null, error: null, seq };
+    syncCallFlowSelection();
+    void loadCallFlowPreview(file, seq);
+  }
+
+  /**
+   * 读取选中方框对应的文件内容并更新下方预览区。
+   * @param {string} file 文件相对路径
+   * @param {number} seq 请求序号，用于丢弃过期响应
+   */
+  async function loadCallFlowPreview(file, seq) {
+    try {
+      const data = await api(`/api/file?path=${encodeURIComponent(file)}`);
+      if (!state.callFlow.open || state.callFlow.selected !== file || state.callFlow.preview.seq !== seq) return;
+      state.callFlow.preview = { path: file, status: 'ready', data, error: null, seq };
+    } catch (error) {
+      if (!state.callFlow.open || state.callFlow.selected !== file || state.callFlow.preview.seq !== seq) return;
+      state.callFlow.preview = { path: file, status: 'error', data: null, error: describeError(error), seq };
+    }
+    syncCallFlowSelection();
+  }
+
+  /**
+   * 收起调用流下方的内容预览并取消方框选中态。
+   */
+  function closeCallFlowPreview() {
+    const seq = ((state.callFlow.preview && state.callFlow.preview.seq) || 0) + 1;
+    state.callFlow.selected = null;
+    state.callFlow.preview = { path: null, status: 'idle', data: null, error: null, seq };
+    syncCallFlowSelection();
+  }
+
+  /**
+   * 「在主视图打开」：把调用流中选中的文件作为当前主文件打开（调用流随新文件重绘）。
+   * @param {string} file 文件相对路径
+   */
+  function openCallFlowFile(file) {
+    if (!file) return;
+    if (state.editor && state.editor.active && state.editor.dirty) {
+      warnEditorBlocking();
+      return;
+    }
+    state.selectedFile = file;
+    persistState(false);
+    renderTree();
+    void loadFile(file);
+  }
+
+  /**
+   * 同步调用流方框选中态与图下方的内容预览区（局部更新，不重建调用图）。
+   */
+  function syncCallFlowSelection() {
+    const panel = document.getElementById('call-flow-panel');
+    if (!panel) return;
+    for (const box of panel.querySelectorAll('.call-flow-box')) {
+      box.classList.toggle('is-selected', box.dataset.file === state.callFlow.selected);
+    }
+    const old = document.getElementById('call-flow-preview');
+    const next = buildCallFlowPreview();
+    if (old && next) old.replaceWith(next);
+    else if (old) old.remove();
+    else if (next) panel.appendChild(next);
+  }
+
+  /**
+   * 构建调用流图下方的文件内容预览区（只读代码高亮 + 行号，独立滚动）。
+   * @returns {HTMLElement | null} 未选中方框时返回 null
+   */
+  function buildCallFlowPreview() {
+    const selected = state.callFlow.selected;
+    const preview = state.callFlow.preview || {};
+    if (!selected || preview.path !== selected) return null;
+    const section = document.createElement('section');
+    section.className = 'call-flow-preview';
+    section.id = 'call-flow-preview';
+    section.setAttribute('aria-label', `${selected} 文件内容预览`);
+
+    const head = document.createElement('div');
+    head.className = 'call-flow-preview-head';
+    const pathEl = document.createElement('span');
+    pathEl.className = 'call-flow-preview-path';
+    pathEl.textContent = selected;
+    pathEl.title = selected;
+    head.appendChild(pathEl);
+
+    const meta = document.createElement('span');
+    meta.className = 'call-flow-preview-meta';
+    if (preview.status === 'ready' && preview.data) {
+      const data = preview.data;
+      const parts = [formatSize(data.size)];
+      if (!data.binary) parts.push(`${data.lineCount} 行`);
+      if (data.language) parts.push(languageLabel(data.language));
+      meta.textContent = parts.join(' · ');
+    } else if (preview.status === 'loading') {
+      meta.textContent = '正在读取…';
+    }
+    head.appendChild(meta);
+
+    const spacer = document.createElement('span');
+    spacer.className = 'call-flow-spacer';
+    head.appendChild(spacer);
+
+    const openBtn = document.createElement('button');
+    openBtn.type = 'button';
+    openBtn.className = 'btn btn-small';
+    openBtn.textContent = '在主视图打开';
+    openBtn.title = '在主代码区打开该文件';
+    openBtn.addEventListener('click', () => openCallFlowFile(selected));
+    head.appendChild(openBtn);
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'btn btn-small';
+    closeBtn.textContent = '收起';
+    closeBtn.title = '收起文件内容预览';
+    closeBtn.addEventListener('click', () => closeCallFlowPreview());
+    head.appendChild(closeBtn);
+    section.appendChild(head);
+
+    const body = document.createElement('div');
+    body.className = 'call-flow-preview-body';
+    const previewApi = window.MinimaxCallFlowPreview;
+    if (preview.status === 'loading') {
+      const notice = document.createElement('p');
+      notice.className = 'call-flow-notice';
+      notice.setAttribute('role', 'status');
+      notice.textContent = '正在读取文件内容…';
+      body.appendChild(notice);
+    } else if (preview.status === 'error') {
+      const error = document.createElement('p');
+      error.className = 'call-flow-notice is-error';
+      error.setAttribute('role', 'alert');
+      error.textContent = `无法读取文件内容：${preview.error}`;
+      body.appendChild(error);
+    } else if (preview.status === 'ready' && preview.data) {
+      const data = preview.data;
+      const unavailable =
+        previewApi && typeof previewApi.previewUnavailableReason === 'function'
+          ? previewApi.previewUnavailableReason(data)
+          : null;
+      if (unavailable) {
+        const notice = document.createElement('p');
+        notice.className = 'call-flow-notice';
+        notice.textContent = unavailable;
+        body.appendChild(notice);
+      } else {
+        const truncated =
+          previewApi && typeof previewApi.previewTruncationNotice === 'function'
+            ? previewApi.previewTruncationNotice(data, MAX_LINES_HINT)
+            : null;
+        if (truncated) {
+          const notice = document.createElement('p');
+          notice.className = 'call-flow-notice';
+          notice.textContent = truncated;
+          body.appendChild(notice);
+        }
+        const content = String(data.content || '');
+        const lines = content.split('\n');
+        const codeBody = document.createElement('div');
+        codeBody.className = 'call-flow-preview-code';
+        const gutter = document.createElement('div');
+        gutter.className = 'gutter';
+        gutter.setAttribute('aria-hidden', 'true');
+        const numbers = [];
+        for (let i = 1; i <= lines.length; i += 1) numbers.push(String(i));
+        gutter.textContent = numbers.join('\n');
+        const pre = document.createElement('pre');
+        pre.className = 'code';
+        const code = document.createElement('code');
+        code.innerHTML = highlightCode(content, data.language);
+        pre.appendChild(code);
+        codeBody.appendChild(gutter);
+        codeBody.appendChild(pre);
+        body.appendChild(codeBody);
+      }
+    }
+    section.appendChild(body);
+    return section;
+  }
+
+  /**
+   * 构建「调用流」面板（标题栏 + 加载/错误提示 + 调用流图画布）。
+   * @param {object} data 当前文件响应
+   * @returns {HTMLElement} 面板元素
+   */
+  function buildCallFlowPanel(data) {
+    const panel = document.createElement('section');
+    panel.className = 'call-flow-panel';
+    panel.id = 'call-flow-panel';
+    panel.setAttribute('aria-label', `${data.path} 调用流`);
+
+    const head = document.createElement('div');
+    head.className = 'call-flow-head';
+    const title = document.createElement('h2');
+    title.className = 'call-flow-title';
+    title.textContent = '调用流';
+    head.appendChild(title);
+    const hint = document.createElement('span');
+    hint.className = 'call-flow-hint';
+    /* 修改备注：2026-12-24，Mavis，提示补充「点击方框查看内容」 */
+    hint.textContent = '左侧：调用本文件的文件 · 右侧：本文件调用的文件 · 点击方框查看内容 · 拖动可调整位置';
+    head.appendChild(hint);
+    const spacer = document.createElement('span');
+    spacer.className = 'call-flow-spacer';
+    head.appendChild(spacer);
+    const refreshBtn = document.createElement('button');
+    refreshBtn.type = 'button';
+    refreshBtn.className = 'btn btn-small';
+    refreshBtn.textContent = '刷新';
+    refreshBtn.title = '重新扫描项目并更新调用关系';
+    refreshBtn.disabled = state.callFlow.loading;
+    refreshBtn.addEventListener('click', () => {
+      void loadCallFlow(true);
+    });
+    head.appendChild(refreshBtn);
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'btn btn-small';
+    closeBtn.textContent = '关闭';
+    closeBtn.title = '收起调用流面板';
+    closeBtn.addEventListener('click', () => {
+      state.callFlow = CALL_FLOW_EMPTY();
+      renderViewer();
+    });
+    head.appendChild(closeBtn);
+    panel.appendChild(head);
+
+    if (state.callFlow.loading) {
+      const loading = document.createElement('p');
+      loading.className = 'call-flow-notice';
+      loading.setAttribute('role', 'status');
+      loading.textContent = '正在分析项目调用关系…';
+      panel.appendChild(loading);
+      return panel;
+    }
+    if (state.callFlow.error) {
+      const error = document.createElement('p');
+      error.className = 'call-flow-notice is-error';
+      error.setAttribute('role', 'alert');
+      error.textContent = `无法读取调用关系：${state.callFlow.error}`;
+      panel.appendChild(error);
+      return panel;
+    }
+    if (!state.callFlow.model) {
+      /* 修改备注：2026-12-24 18:18，Mavis，模型尚未加载时也显示加载提示，避免切换文件瞬间出现空白面板 */
+      const loading = document.createElement('p');
+      loading.className = 'call-flow-notice';
+      loading.setAttribute('role', 'status');
+      loading.textContent = '正在分析项目调用关系…';
+      panel.appendChild(loading);
+      return panel;
+    }
+    const api = window.MinimaxCallGraph;
+    if (!api || typeof api.buildFileFlow !== 'function') {
+      const error = document.createElement('p');
+      error.className = 'call-flow-notice is-error';
+      error.setAttribute('role', 'alert');
+      error.textContent = '调用图模块未加载，请重新打开插件。';
+      panel.appendChild(error);
+      return panel;
+    }
+
+    const flow = api.buildFileFlow(state.callFlow.model, data.path);
+    /* 修改备注：2026-12-24，Mavis，若选中的方框已不在新的调用流中（文件被移动或调用关系变化），清空选中与预览 */
+    if (state.callFlow.selected) {
+      const selected = state.callFlow.selected;
+      const inFlow = (item) => !!item && item.file === selected;
+      const stillPresent = inFlow(flow.current) || flow.callers.some(inFlow) || flow.callees.some(inFlow);
+      if (!stillPresent) {
+        const seq = ((state.callFlow.preview && state.callFlow.preview.seq) || 0) + 1;
+        state.callFlow.selected = null;
+        state.callFlow.preview = { path: null, status: 'idle', data: null, error: null, seq };
+      }
+    }
+    const notice = document.createElement('p');
+    notice.className = 'call-flow-notice';
+    const parts = [`调用本文件：${flow.callers.length} 个文件`, `本文件调用：${flow.callees.length} 个文件`];
+    if (!flow.analyzed) parts.push('调用图中未识别到该文件的函数（可能不是代码文件，或函数定义未识别）');
+    notice.textContent = parts.join(' · ');
+    panel.appendChild(notice);
+    panel.appendChild(buildCallFlowDiagram(flow));
+    /* 修改备注：2026-12-24，Mavis，在调用流图正下方追加所选文件的内容预览区 */
+    const preview = buildCallFlowPreview();
+    if (preview) panel.appendChild(preview);
+    return panel;
+  }
+
+  /**
+   * 构建可拖动方框 + 曲线箭头的调用流图画布。
+   * @param {{ current: object, callers: object[], callees: object[], edges: object[] }} flow 文件调用流
+   * @returns {HTMLElement} 画布元素
+   */
+  function buildCallFlowDiagram(flow) {
+    /* 修改备注：2026-12-24 18:40，Mavis，方框宽度改为 200 并放宽最小画布宽度到 640，适配侧栏展开后的查看区宽度 */
+    const BOX_W = 200;
+    const BOX_H = 54;
+    const GAP_Y = 16;
+    const PAD = 16;
+    const TOP = 34;
+    const viewerWidth = els.viewer && els.viewer.clientWidth ? els.viewer.clientWidth - 44 : 900;
+    const width = Math.max(640, viewerWidth);
+    const rows = Math.max(flow.callers.length, flow.callees.length, 1);
+    const colHeight = rows * BOX_H + (rows - 1) * GAP_Y;
+    const height = TOP + colHeight + PAD;
+
+    const stage = document.createElement('div');
+    stage.className = 'call-flow-stage';
+    stage.style.width = `${width}px`;
+    stage.style.height = `${height}px`;
+
+    const addLabel = (text, side) => {
+      const label = document.createElement('div');
+      label.className = `call-flow-col-label is-${side}`;
+      label.textContent = text;
+      stage.appendChild(label);
+    };
+    addLabel(`调用本文件的文件（${flow.callers.length}）`, 'left');
+    addLabel('当前文件', 'center');
+    addLabel(`本文件调用的文件（${flow.callees.length}）`, 'right');
+
+    const svgNS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(svgNS, 'svg');
+    svg.setAttribute('class', 'call-flow-svg');
+    svg.setAttribute('width', String(width));
+    svg.setAttribute('height', String(height));
+    svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+    svg.setAttribute('aria-hidden', 'true');
+    const defs = document.createElementNS(svgNS, 'defs');
+    const marker = document.createElementNS(svgNS, 'marker');
+    marker.setAttribute('id', 'call-flow-arrow');
+    marker.setAttribute('markerWidth', '9');
+    marker.setAttribute('markerHeight', '9');
+    marker.setAttribute('refX', '8');
+    marker.setAttribute('refY', '4.5');
+    marker.setAttribute('orient', 'auto');
+    const arrowHead = document.createElementNS(svgNS, 'path');
+    arrowHead.setAttribute('d', 'M 0 0 L 9 4.5 L 0 9 z');
+    arrowHead.setAttribute('class', 'call-flow-arrow-head');
+    marker.appendChild(arrowHead);
+    defs.appendChild(marker);
+    svg.appendChild(defs);
+    const edgeGroup = document.createElementNS(svgNS, 'g');
+    svg.appendChild(edgeGroup);
+    stage.appendChild(svg);
+
+    const positions = new Map();
+    const leftX = PAD;
+    const rightX = width - PAD - BOX_W;
+    const centerX = Math.round((width - BOX_W) / 2);
+    const stack = (items, x) => {
+      const columnHeight = items.length * BOX_H + Math.max(0, items.length - 1) * GAP_Y;
+      const startY = TOP + Math.max(0, (colHeight - columnHeight) / 2);
+      return items.map((item, index) => ({ item, x, y: startY + index * (BOX_H + GAP_Y) }));
+    };
+    const entries = [
+      ...stack(flow.callers, leftX),
+      { item: flow.current, x: centerX, y: Math.round(TOP + (colHeight - BOX_H) / 2), current: true },
+      ...stack(flow.callees, rightX),
+    ];
+    for (const entry of entries) {
+      const box = document.createElement('div');
+      box.className = `call-flow-box${entry.current ? ' is-current' : ''}${state.callFlow.selected === entry.item.file ? ' is-selected' : ''}`;
+      box.style.width = `${BOX_W}px`;
+      box.style.height = `${BOX_H}px`;
+      box.style.left = `${entry.x}px`;
+      box.style.top = `${entry.y}px`;
+      box.dataset.file = entry.item.file;
+      /* 修改备注：2026-12-24，Mavis，方框提示补充点击查看内容 */
+      box.title = `${entry.item.file}\n点击查看内容 · 拖动可调整位置`;
+      const name = document.createElement('div');
+      name.className = 'call-flow-box-name';
+      name.textContent = entry.item.label;
+      box.appendChild(name);
+      const path = document.createElement('div');
+      path.className = 'call-flow-box-path';
+      path.textContent = entry.current
+        ? `当前文件 · ${entry.item.file}`
+        : entry.item.file === entry.item.label
+          ? '项目根目录'
+          : entry.item.file;
+      box.appendChild(path);
+      stage.appendChild(box);
+      positions.set(entry.item.file, { x: entry.x, y: entry.y, el: box });
+    }
+
+    if (!flow.callers.length) {
+      const empty = document.createElement('div');
+      empty.className = 'call-flow-empty is-left';
+      empty.textContent = '没有找到调用本文件的其他文件';
+      stage.appendChild(empty);
+    }
+    if (!flow.callees.length) {
+      const empty = document.createElement('div');
+      empty.className = 'call-flow-empty is-right';
+      empty.textContent = '本文件没有调用其他文件';
+      stage.appendChild(empty);
+    }
+
+    /**
+     * 计算两个方框之间的曲线箭头路径（水平相邻从左右边缘连，同列从上下边缘连）。
+     * @param {string} from 调用方文件路径
+     * @param {string} to 被调用方文件路径
+     * @returns {string} SVG path d 属性
+     */
+    const edgePath = (from, to) => {
+      const a = positions.get(from);
+      const b = positions.get(to);
+      if (!a || !b) return '';
+      const aCx = a.x + BOX_W / 2;
+      const aCy = a.y + BOX_H / 2;
+      const bCx = b.x + BOX_W / 2;
+      const bCy = b.y + BOX_H / 2;
+      if (Math.abs(bCx - aCx) < 8) {
+        const down = bCy >= aCy;
+        const sy = down ? a.y + BOX_H : a.y;
+        const ey = down ? b.y : b.y + BOX_H;
+        const bend = Math.max(36, Math.abs(ey - sy) * 0.45) * (down ? 1 : -1);
+        return `M ${aCx} ${sy} C ${aCx} ${sy + bend}, ${bCx} ${ey - bend}, ${bCx} ${ey}`;
+      }
+      const right = bCx > aCx;
+      const sx = right ? a.x + BOX_W : a.x;
+      const ex = right ? b.x : b.x + BOX_W;
+      const sy = aCy;
+      const ey = bCy;
+      const dx = Math.max(28, Math.abs(ex - sx) * 0.5);
+      const dir = right ? 1 : -1;
+      return `M ${sx} ${sy} C ${sx + dx * dir} ${sy}, ${ex - dx * dir} ${ey}, ${ex} ${ey}`;
+    };
+
+    const edgeEls = [];
+    for (const edge of flow.edges || []) {
+      const path = document.createElementNS(svgNS, 'path');
+      path.setAttribute('class', 'call-flow-edge');
+      path.setAttribute('marker-end', 'url(#call-flow-arrow)');
+      path.dataset.from = edge.from;
+      path.dataset.to = edge.to;
+      if (edge.count > 1) path.dataset.count = String(edge.count);
+      const tip = document.createElementNS(svgNS, 'title');
+      tip.textContent = `${edge.from} → ${edge.to}（${edge.count || 1} 次调用）`;
+      path.appendChild(tip);
+      edgeGroup.appendChild(path);
+      edgeEls.push({ edge, path });
+    }
+    const redraw = () => {
+      for (const { edge, path } of edgeEls) path.setAttribute('d', edgePath(edge.from, edge.to));
+    };
+    redraw();
+
+    const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+    /* 修改备注：2026-12-24，Mavis，点击与拖动共用指针手势：位移小于阈值视为点击（选中方框并预览内容），超过阈值才拖动方框 */
+    const previewApi = window.MinimaxCallFlowPreview;
+    const isClickGesture =
+      previewApi && typeof previewApi.isClickGesture === 'function' ? previewApi.isClickGesture : null;
+    let drag = null;
+    for (const [file, pos] of positions) {
+      const box = pos.el;
+      box.addEventListener('pointerdown', (event) => {
+        if (event.button !== 0) return;
+        event.preventDefault();
+        const rect = stage.getBoundingClientRect();
+        drag = {
+          file,
+          pointerId: event.pointerId,
+          grabX: event.clientX - rect.left - pos.x,
+          grabY: event.clientY - rect.top - pos.y,
+          startX: event.clientX,
+          startY: event.clientY,
+          moving: false,
+        };
+        try {
+          box.setPointerCapture(event.pointerId);
+        } catch {
+          /* 忽略不支持指针捕获的环境 */
+        }
+      });
+      box.addEventListener('pointermove', (event) => {
+        if (!drag || drag.file !== file || drag.pointerId !== event.pointerId) return;
+        if (!drag.moving) {
+          if (isClickGesture && isClickGesture(drag.startX, drag.startY, event.clientX, event.clientY)) return;
+          drag.moving = true;
+          box.classList.add('is-dragging');
+        }
+        const rect = stage.getBoundingClientRect();
+        const x = clamp(event.clientX - rect.left - drag.grabX, 0, width - BOX_W);
+        const y = clamp(event.clientY - rect.top - drag.grabY, 0, height - BOX_H);
+        pos.x = x;
+        pos.y = y;
+        box.style.left = `${x}px`;
+        box.style.top = `${y}px`;
+        redraw();
+      });
+      const endDrag = (event) => {
+        if (!drag || drag.file !== file) return;
+        try {
+          box.releasePointerCapture(event.pointerId);
+        } catch {
+          /* 忽略指针捕获释放失败 */
+        }
+        box.classList.remove('is-dragging');
+        const gesture = drag;
+        drag = null;
+        const clicked =
+          event.type === 'pointerup' &&
+          (!isClickGesture || isClickGesture(gesture.startX, gesture.startY, event.clientX, event.clientY));
+        if (clicked) selectCallFlowFile(file);
+      };
+      box.addEventListener('pointerup', endDrag);
+      box.addEventListener('pointercancel', endDrag);
+    }
+    return stage;
+  }
+
+  /* 修改备注：2026-12-19，Mavis，新增代码调用层次图的打开/关闭、加载与渲染逻辑 */
+
+  /**
+   * 同步顶栏「代码调用层次图」按钮的可用状态与文案。
+   */
+  function syncCallGraphButton() {
+    const btn = els.btnCallGraph;
+    if (!btn) return;
+    const active = state.callGraph.open;
+    btn.disabled = !state.root && !active;
+    btn.textContent = active ? '关闭调用图' : '代码调用层次图';
+    btn.title = active ? '关闭代码调用层次图' : '扫描项目并显示代码调用层次图';
+  }
+
+  /**
+   * 关闭调用层次图弹窗。
+   */
+  function closeCallGraph() {
+    state.callGraph.open = false;
+    state.callGraph.model = null;
+    state.callGraph.error = null;
+    state.callGraph.focusId = null;
+    state.callGraph.drillFile = null;
+    if (els.callGraphModal) els.callGraphModal.hidden = true;
+    if (els.callGraphBody) els.callGraphBody.replaceChildren();
+    syncCallGraphButton();
+  }
+
+  /**
+   * 渲染调用层次图弹窗内容。
+   */
+  function renderCallGraph() {
+    if (!els.callGraphBody) return;
+    els.callGraphBody.replaceChildren();
+    if (els.callGraphError) {
+      els.callGraphError.hidden = !state.callGraph.error;
+      els.callGraphError.textContent = state.callGraph.error || '';
+    }
+    if (state.callGraph.loading) {
+      const loading = document.createElement('p');
+      loading.className = 'modal-desc';
+      loading.setAttribute('role', 'status');
+      loading.textContent = '正在扫描项目…';
+      els.callGraphBody.appendChild(loading);
+      return;
+    }
+    if (!state.callGraph.model) return;
+    els.callGraphBody.appendChild(
+      window.MinimaxCallGraph.buildCallGraphView(
+        state.callGraph.model,
+        {
+          onClose: closeCallGraph,
+          onRefresh: () => loadCallGraph(true),
+          onJump: (file, line) => {
+            closeCallGraph();
+            void loadFile(file, line || null);
+          },
+          onModeChange: (mode) => {
+            state.callGraph.mode = mode;
+            if (mode !== 'file') state.callGraph.drillFile = null;
+            if (mode !== 'focus') state.callGraph.focusId = null;
+            renderCallGraph();
+          },
+          onFocusChange: (id) => {
+            state.callGraph.focusId = id;
+            renderCallGraph();
+          },
+          onDrillDown: (file) => {
+            state.callGraph.mode = 'method';
+            state.callGraph.focusId = null;
+            state.callGraph.drillFile = file;
+            renderCallGraph();
+          },
+        },
+        {
+          mode: state.callGraph.mode,
+          focusId: state.callGraph.focusId,
+          drillFile: state.callGraph.drillFile,
+        },
+      ),
+    );
+  }
+
+  /**
+   * 请求并展示调用层次图。
+   */
+  async function loadCallGraph(refresh) {
+    state.callGraph.open = true;
+    state.callGraph.loading = true;
+    state.callGraph.error = null;
+    syncCallGraphButton();
+    if (els.callGraphModal) els.callGraphModal.hidden = false;
+    renderCallGraph();
+    try {
+      const suffix = refresh ? '?refresh=1' : '';
+      state.callGraph.model = await api(`/api/call-graph${suffix}`);
+      state.callGraph.error = null;
+    } catch (error) {
+      state.callGraph.model = null;
+      state.callGraph.error = describeError(error);
+    } finally {
+      state.callGraph.loading = false;
+      renderCallGraph();
+    }
+  }
+
+  /**
+   * 打开或关闭调用层次图。
+   */
+  function toggleCallGraph() {
+    if (state.callGraph.open) {
+      closeCallGraph();
+      return;
+    }
+    void loadCallGraph(false);
+  }
+
   function renderFileView(container, data, targetLineHint) {
     const article = document.createElement('article');
     article.className = 'file-view';
@@ -2414,8 +3898,23 @@
       return;
     }
 
+    /* 修改备注：2026-12-24，Mavis，Markdown 渲染预览：处于预览状态时整文件视图切换为渲染文档 */
+    if (state.mdPreviewPath === data.path && data.language === 'markdown' && !data.binary) {
+      article.appendChild(buildMarkdownPreview(data));
+      container.appendChild(article);
+      return;
+    }
+
     if (image) {
       article.appendChild(buildImagePreview(data, image, dimsEl));
+      container.appendChild(article);
+      return;
+    }
+
+    /* 修改备注：2026-12-20，Mavis，PDF/DOCX 在工作区只读预览 */
+    const documentInfo = data.document && typeof data.document === 'object' ? data.document : null;
+    if (documentInfo) {
+      article.appendChild(buildDocumentPreview(data, documentInfo));
       container.appendChild(article);
       return;
     }
@@ -2500,6 +3999,13 @@
       editBtn.title = blockReason || '直接编辑并保存该文件';
       editBtn.addEventListener('click', () => startEditing(data));
       tools.appendChild(editBtn);
+      /* 修改备注：2026-12-24，Mavis，非编辑态下 .md 文件显示「预览Markdown」与导出 PDF / Word 按钮 */
+      appendMarkdownPreviewButton(tools, data);
+      appendMarkdownExportButtons(tools, data);
+      /* 修改备注：2026-12-19，Mavis，SQL 文件显示「显示ER图」按钮 */
+      appendErDiagramButton(tools, data);
+      /* 修改备注：2026-12-19，Mavis，程序文件显示「一键加注释」按钮 */
+      appendCodeCommentButton(tools, data);
       const sep = document.createElement('span');
       sep.className = 'file-tools-sep';
       sep.setAttribute('aria-hidden', 'true');
@@ -2514,9 +4020,15 @@
         'AI',
         (spec) => `让 AI ${spec.label}当前文件或选中代码`,
       );
+      /* 修改备注：2026-12-24 18:30，Mavis，在「生成测试」按钮之后新增「调用流」按钮 */
+      appendCallFlowButton(tools, data);
       appendAiPanelButton(tools);
     }
     article.appendChild(tools);
+    /* 修改备注：2026-12-24 18:30，Mavis，调用流打开时在文件工具条下方插入可拖动调用关系面板 */
+    if (!isEditing && state.callFlow.open && state.callFlow.path === data.path) {
+      article.appendChild(buildCallFlowPanel(data));
+    }
 
     if (isEditing) {
       const editorArea = buildEditorArea(data);
@@ -2628,6 +4140,55 @@
         wrap.scrollTop = Math.max(0, (targetLine - 4) * 20);
       });
     }
+  }
+
+  /**
+   * 构建文档预览区域（PDF 用 iframe 原生渲染，DOCX 用服务端解析出的 HTML 片段）。
+   * @param {object} data 文件响应
+   * @param {{ kind: string, tooLarge: boolean, url: string }} documentInfo 文档信息
+   * @returns {HTMLElement} 预览容器
+   */
+  function buildDocumentPreview(data, documentInfo) {
+    const box = document.createElement('div');
+    box.className = 'file-document';
+    if (documentInfo.tooLarge) {
+      const notice = document.createElement('div');
+      notice.className = 'file-binary';
+      const title = document.createElement('h2');
+      title.textContent = '文件过大';
+      const text = document.createElement('p');
+      text.textContent = '该文件超过 20 MB 预览上限，未加载内容。';
+      notice.append(title, text);
+      box.appendChild(notice);
+      return box;
+    }
+    if (documentInfo.kind === 'pdf') {
+      const frame = document.createElement('iframe');
+      frame.className = 'file-document-frame';
+      frame.src = documentInfo.url;
+      frame.title = `预览 ${data.name}`;
+      frame.setAttribute('loading', 'lazy');
+      box.appendChild(frame);
+      return box;
+    }
+    const content = document.createElement('div');
+    content.className = 'file-document-content';
+    content.textContent = '正在解析文档…';
+    box.appendChild(content);
+    void (async () => {
+      try {
+        const response = await fetch(documentInfo.url, { cache: 'no-store', credentials: 'same-origin' });
+        if (!response.ok) throw new Error(`http_${response.status}`);
+        const result = await response.json();
+        /* 内容来自服务端 escapeHtml 转义后的片段，只用 text 节点承载，避免注入 */
+        const fragment = document.createElement('div');
+        fragment.innerHTML = result.html || '';
+        content.replaceChildren(fragment);
+      } catch (error) {
+        content.textContent = describeError(error);
+      }
+    })();
+    return box;
   }
 
   /**
@@ -3260,6 +4821,8 @@
     if (!(state.editor && state.editor.active)) state.editorUi = null;
     viewer.replaceChildren();
     syncHtmlPreviewButton();
+    /* 修改备注：2026-12-19，Mavis，项目根目录变化后同步「代码调用层次图」按钮可用状态 */
+    syncCallGraphButton();
 
     if (!state.root) {
       viewer.appendChild(buildRootSetup());
@@ -3312,6 +4875,19 @@
       });
       view.setAttribute('role', 'alert');
       viewer.appendChild(view);
+      return;
+    }
+
+    if (state.erDiagram && state.erDiagram.path === file.path && file.status === 'ready') {
+      viewer.appendChild(
+        window.MinimaxErDiagram.buildErDiagramView(file.data, state.erDiagram.model, {
+          onBack: closeErDiagram,
+          onRefresh: refreshErDiagram,
+          onError: (error) => {
+            window.alert(describeError(error));
+          },
+        }),
+      );
       return;
     }
 
@@ -3499,6 +5075,8 @@
     if (reason) return;
     state.selection = null;
     state.htmlPreviewPath = null;
+    /* 修改备注：2026-12-24，Mavis，进入编辑态时退出 Markdown 渲染预览 */
+    state.mdPreviewPath = null;
     if (state.file) state.file.notice = null;
     const normalized = String(data.content || '').replace(/\r\n/g, '\n');
     state.editor = {
@@ -3819,6 +5397,8 @@
     state.selection = null;
     state.compare = null;
     state.htmlPreviewPath = null;
+    /* 修改备注：2026-12-24，Mavis，查看 Git diff 时退出 Markdown 渲染预览 */
+    state.mdPreviewPath = null;
     state.viewMode = 'diff';
     state.git.selected = entry.path;
     const staged = !!entry.staged && !entry.unstaged && !entry.untracked;
@@ -4211,6 +5791,8 @@
     state.editor = null;
     state.editorUi = null;
     state.htmlPreviewPath = null;
+    /* 修改备注：2026-12-24，Mavis，查看修改对比时退出 Markdown 渲染预览 */
+    state.mdPreviewPath = null;
     state.diff = { ...state.diff, seq: state.diff.seq + 1 };
     state.viewMode = 'compare';
     state.compare = {
@@ -5027,7 +6609,7 @@
     const empty = document.createElement('p');
     empty.className = 'ai-empty';
     empty.textContent =
-      '选择文件后点击「解释」「审查」或「生成测试」，也可以在下方直接提问。AI 由宿主会话中的 Agent 执行，对话会自动保存。';
+      '选择文件后点击「解释」「审查」或「生成测试」，程序文件可点击「一键加注释」，也可以在下方直接提问。AI 由宿主会话中的 Agent 执行，对话会自动保存。';
     els.aiLog.appendChild(empty);
   }
 
@@ -5287,12 +6869,162 @@
   }
 
   /**
+   * 修改备注：2026-12-19，Mavis，返回某语言可用的注释语法提示。
+   * @param {object} data 文件响应
+   * @returns {string} 注释语法提示
+   */
+  function commentSyntaxForFile(data) {
+    if (data.language === 'json') return '// 或 /* */';
+    return COMMENT_SYNTAX_HINTS[data.language] || '该语言合法的注释语法';
+  }
+
+  /**
+   * 修改备注：2026-12-19，Mavis，构造「一键加注释」交给宿主 Agent 的提示词。
+   * @param {object} data 文件响应
+   * @param {string} targetPath 目标文件相对路径
+   * @returns {string} 提示词
+   */
+  function buildCommentPrompt(data, targetPath) {
+    const absolute = state.root ? `${state.root}/${targetPath}` : targetPath;
+    const langLabel = LANGUAGE_LABELS[data.language] || data.language || '文本';
+    const syntax = commentSyntaxForFile(data);
+    return (
+      `项目根目录：${state.root}\n` +
+      `目标文件：${targetPath}（绝对路径：${absolute}，语言：${langLabel}）\n\n` +
+      `请直接修改目标文件，为其中的主要和关键位置添加简洁、清晰表达程序含义的中文注释：\n` +
+      `1. 只添加或更新注释，不改动任何可执行代码、逻辑、导入顺序、缩进、空行或原有格式，不创建或修改其他文件。\n` +
+      `2. 在文件顶部（适合时）添加文件用途概述；在包、类、接口、主要函数/方法、关键变量与常量、复杂分支/循环、边界处理与关键算法步骤前添加简明中文注释。\n` +
+      `3. 必须使用该语言合法的注释语法（${syntax}），注释内容为简体中文、言简意赅，说明作用、意图或关键约束，避免逐行翻译和冗余注释。\n` +
+      `4. 保留原有换行风格与文件末尾换行状态，不要改动与注释无关的内容。\n` +
+      `完成后简要列出添加注释的主要位置。`
+    );
+  }
+
+  /**
+   * 修改备注：2026-12-19，Mavis，「一键加注释」：调用宿主 Agent 直接为当前文件添加中文注释，完成后展示修改对比。
+   * @param {object} data 文件响应
+   * @param {HTMLButtonElement} btn 触发按钮
+   * @param {HTMLElement} status 状态文本元素
+   */
+  async function runOneClickComment(data, btn, status) {
+    openAiPanel();
+    if (state.ai.running) {
+      const message = '请等待当前 AI 任务完成，或先点击停止。';
+      setAiNote(message, true);
+      status.className = 'run-script-status export-status is-error';
+      status.title = message;
+      status.textContent = message;
+      return;
+    }
+    if (!state.root) {
+      const message = '尚未选择项目目录。';
+      status.className = 'run-script-status export-status is-error';
+      status.title = message;
+      status.textContent = message;
+      return;
+    }
+    if (state.editor && state.editor.active) {
+      const message = '请先保存或取消当前编辑。';
+      status.className = 'run-script-status export-status is-error';
+      status.title = message;
+      status.textContent = message;
+      return;
+    }
+    const targetPath = data && data.path;
+    if (!targetPath) return;
+    const rootAtStart = state.root;
+    btn.disabled = true;
+    status.className = 'run-script-status export-status';
+    status.title = '';
+    status.textContent = '正在读取文件…';
+    let before;
+    try {
+      before = await api(`/api/file?path=${encodeURIComponent(targetPath)}`);
+    } catch (error) {
+      const message = `无法读取目标文件：${describeError(error)}`;
+      status.className = 'run-script-status export-status is-error';
+      status.title = message;
+      status.textContent = message;
+      btn.disabled = false;
+      return;
+    }
+    if (before.binary || typeof before.content !== 'string' || before.truncated) {
+      const message = '目标文件不支持一键加注释。';
+      status.className = 'run-script-status export-status is-error';
+      status.title = message;
+      status.textContent = message;
+      btn.disabled = false;
+      return;
+    }
+
+    status.textContent = 'AI 正在添加注释…';
+    setAiNote('AI 正在为文件添加注释…');
+    const prompt = buildCommentPrompt(data, targetPath);
+    const result = await runAgentPrompt(prompt, `一键加注释 ${targetPath}`, { skipExecuteAction: true });
+    if (!result || !result.ok) {
+      const message = 'AI 未完成，请查看 AI 面板回复。';
+      status.className = 'run-script-status export-status is-error';
+      status.title = message;
+      status.textContent = message;
+      btn.disabled = false;
+      void loadGitStatus();
+      return;
+    }
+    if (state.root !== rootAtStart) {
+      const message = '项目目录已切换，未显示修改对比。';
+      status.className = 'run-script-status export-status is-error';
+      status.title = message;
+      status.textContent = message;
+      btn.disabled = false;
+      return;
+    }
+    if (state.editor && state.editor.active) {
+      const message = '已执行修改；请先保存或取消当前编辑，再查看对比。';
+      status.className = 'run-script-status export-status is-success';
+      status.title = message;
+      status.textContent = message;
+      btn.disabled = false;
+      void loadGitStatus();
+      return;
+    }
+    status.textContent = '正在读取修改结果…';
+    let after;
+    try {
+      after = await api(`/api/file?path=${encodeURIComponent(targetPath)}`);
+    } catch (error) {
+      const message = `无法读取修改后的文件：${describeError(error)}`;
+      status.className = 'run-script-status export-status is-error';
+      status.title = message;
+      status.textContent = message;
+      btn.disabled = false;
+      void loadGitStatus();
+      return;
+    }
+    if (after.content === before.content) {
+      const message = 'AI 已执行，但文件内容没有变化（可能已有注释或无需补充）。';
+      status.className = 'run-script-status export-status is-success';
+      status.title = message;
+      status.textContent = message;
+      btn.disabled = false;
+      void loadGitStatus();
+      return;
+    }
+    status.className = 'run-script-status export-status is-success';
+    status.title = '已添加注释，正在显示修改对比。';
+    status.textContent = '已添加注释，正在显示修改对比。';
+    btn.disabled = false;
+    openCompareView(targetPath, before, after, 'AI 添加注释后的修改');
+    void loadGitStatus();
+  }
+
+  /**
    * 运行一次 Agent 回合，并把过程渲染到 AI 面板。
    * @param {string} prompt 完整提示词
    * @param {string} displayText 展示给用户的简短内容
+   * @param {{ skipExecuteAction?: boolean }} [options] 选项（skipExecuteAction=true 时不追加「交给 Agent 执行」按钮）
    * @returns {Promise<{ ok: boolean }>} 是否正常完成
    */
-  async function runAgentPrompt(prompt, displayText) {
+  async function runAgentPrompt(prompt, displayText, options) {
     if (state.ai.running) return { ok: false };
     openAiPanel();
     const agentApi = window.miniapp && window.miniapp.agent;
@@ -5413,7 +7145,8 @@
           assistant.body.textContent = finalText || '（没有返回文本）';
           setAiNote('完成');
           ok = true;
-          if (finalText) attachExecuteAction(assistant.wrap, finalText);
+          /* 修改备注：2026-12-19，Mavis，一键加注释已直接修改文件，不再追加「交给 Agent 执行」按钮 */
+          if (finalText && !(options && options.skipExecuteAction)) attachExecuteAction(assistant.wrap, finalText);
         }
       }
     } catch (error) {
@@ -5508,36 +7241,58 @@
 
   /* 修改备注：2026-12-18 15:30，Mavis，
      新增刷新按钮统一处理：重新读取当前会话项目目录，项目切换时应用新项目（同步标题），未切换时按原逻辑刷新目录树与当前文件 */
+  /* 修改备注：2026-12-18 21:26，Mavis，
+     修复刷新后目录树与主界面项目目录不一致：服务端根目录为所有会话共用，可能已被其他会话改为别的项目；
+     刷新时同时核对服务端根目录，并始终以当前会话项目目录校正服务端，失败时不再读取可能不一致的目录 */
   /**
-   * 点击刷新按钮：先读取当前会话最新的项目目录；项目变化时切换到新项目并更新标题，
-   * 项目未变化时仅刷新目录树与当前文件。
+   * 点击刷新按钮：先读取当前会话最新的项目目录；本地或服务端根目录任一与项目目录不一致时
+   * 切换到项目目录并同步标题，一致时仅刷新目录树与当前文件。
    */
   async function handleRefreshClick() {
     const session = await tryCurrentSession();
     const nextRoot = session && typeof session.workspaceDir === 'string' ? session.workspaceDir : null;
-    if (nextRoot && !sameRootPath(nextRoot, state.root)) {
-      if (state.editor && state.editor.active && state.editor.dirty) {
-        warnEditorBlocking();
-        return;
-      }
+    if (nextRoot) {
+      // 服务端根目录可能被其他会话/窗口改走，不能只比较本地 state.root，否则会读到别的项目的目录树
+      let serverRoot = null;
       try {
-        const next = await api('/api/root', {
-          method: 'POST',
-          body: JSON.stringify({ path: nextRoot, sessionId: session.sessionId || null }),
-        });
-        const resolvedRoot = next && typeof next.root === 'string' ? next.root : '';
-        if (resolvedRoot && state.root && sameRootPath(resolvedRoot, state.root)) {
-          // 会话路径与当前根目录仅存在末尾分隔符或链接路径差异：按普通刷新处理，避免重置当前视图
-          state.rootNote = null;
-          await refreshTree({ keepView: true });
+        const info = await api('/api/root');
+        serverRoot = info && typeof info.root === 'string' ? info.root : null;
+      } catch {
+        serverRoot = null;
+      }
+      const localNeedsSwitch = !sameRootPath(nextRoot, state.root);
+      const serverNeedsSwitch = !sameRootPath(nextRoot, serverRoot);
+      if (localNeedsSwitch || serverNeedsSwitch) {
+        if (localNeedsSwitch && state.editor && state.editor.active && state.editor.dirty) {
+          warnEditorBlocking();
           return;
         }
-        state.rootNote = null;
-        await applyRootState(next);
-        return;
-      } catch (error) {
-        state.rootNote = `无法打开当前会话的项目目录：${describeRootError(error)}`;
+        try {
+          const next = await api('/api/root', {
+            method: 'POST',
+            body: JSON.stringify({ path: nextRoot, sessionId: session.sessionId || null }),
+          });
+          const resolvedRoot = next && typeof next.root === 'string' ? next.root : '';
+          if (resolvedRoot && state.root && sameRootPath(resolvedRoot, state.root)) {
+            // 本地根目录未变（仅服务端被其他会话改走，或仅存在末尾分隔符/链接路径差异）：保留当前视图，仅刷新目录树并回写本地展开/选中状态
+            state.rootNote = null;
+            await refreshTree({ keepView: true });
+            persistState(false);
+            return;
+          }
+          state.rootNote = null;
+          await applyRootState(next);
+          return;
+        } catch (error) {
+          // 切换失败时不继续刷新，避免把服务端当前项目（可能与主界面项目不同）的目录树显示出来
+          state.rootNote = `无法打开当前会话的项目目录：${describeRootError(error)}`;
+          return;
+        }
       }
+      if (!state.root) return;
+      if (state.editor && state.editor.active && state.editor.dirty) warnEditorBlocking();
+      await refreshTree({ keepView: true });
+      return;
     }
     if (!state.root) return;
     if (state.editor && state.editor.active && state.editor.dirty) warnEditorBlocking();
@@ -5559,6 +7314,12 @@
     if (els.btnOpenFolder) {
       els.btnOpenFolder.addEventListener('click', () => {
         void openFolderPicker();
+      });
+    }
+    /* 修改备注：2026-12-19，Mavis，绑定项目名称右侧 ▶️ 一键运行按钮点击事件 */
+    if (els.btnRunProject) {
+      els.btnRunProject.addEventListener('click', () => {
+        void handleRunProjectClick();
       });
     }
     if (els.folderClose) {
@@ -5622,8 +7383,20 @@
         void updatePreference('allowCustomRoot', els.prefRoot.checked, els.prefRoot);
       });
     }
+    /* 修改备注：2026-12-24，Mavis，绑定「允许保存导出文档」开关 */
+    if (els.prefExport) {
+      els.prefExport.addEventListener('change', () => {
+        void updatePreference('allowExportSave', els.prefExport.checked, els.prefExport);
+      });
+    }
     document.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape') return;
+      /* 修改备注：2026-12-19，Mavis，Esc 优先关闭代码调用层次图弹窗 */
+      if (els.callGraphModal && !els.callGraphModal.hidden) {
+        event.preventDefault();
+        closeCallGraph();
+        return;
+      }
       if (els.folderModal && !els.folderModal.hidden) {
         event.preventDefault();
         closeFolderModal();
@@ -5634,10 +7407,39 @@
         closeSettingsModal();
       }
     });
+    /* 修改备注：2026-12-20，Mavis，新增 ⌘+/⌘-（Windows/Linux 为 Ctrl+/Ctrl-）整体界面缩放，⌘0/Ctrl0 恢复 100% */
+    document.addEventListener('keydown', (event) => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
+      const zoomIn = event.code === 'Equal' || event.key === '+' || event.key === '=';
+      const zoomOut = event.code === 'Minus' || event.key === '-' || event.key === '_';
+      const reset = event.code === 'Digit0' || event.key === '0';
+      if (!zoomIn && !zoomOut && !reset) return;
+      event.preventDefault();
+      if (reset) applyUiScale(DEFAULT_UI_SCALE, true);
+      else if (zoomIn) applyUiScale(state.uiScale + UI_SCALE_STEP, true);
+      else applyUiScale(state.uiScale - UI_SCALE_STEP, true);
+    });
     els.btnRefresh.addEventListener('click', () => {
       /* 修改备注：2026-12-18 15:30，Mavis，刷新前先同步当前会话项目目录，切换项目后点击刷新可切到新项目并更新标题 */
       void handleRefreshClick();
     });
+
+    /* 修改备注：2026-12-19，Mavis，顶栏「代码调用层次图」按钮：打开/关闭调用层次图弹窗 */
+    if (els.btnCallGraph) {
+      els.btnCallGraph.addEventListener('click', () => {
+        toggleCallGraph();
+      });
+    }
+    if (els.callGraphClose) {
+      els.callGraphClose.addEventListener('click', () => {
+        closeCallGraph();
+      });
+    }
+    if (els.callGraphBackdrop) {
+      els.callGraphBackdrop.addEventListener('click', () => {
+        closeCallGraph();
+      });
+    }
 
     if (els.tabFiles) {
       els.tabFiles.addEventListener('click', () => switchSidebarTab('files'));
@@ -5709,6 +7511,7 @@
     if (saved) {
       state.showHidden = !!saved.showHidden;
       els.chkHidden.checked = state.showHidden;
+      applyUiScale(saved.uiScale, false);
     }
 
     const session = await tryCurrentSession();
@@ -5738,6 +7541,8 @@
     state.selection = null;
     /* 修改备注：2026-12-18 15:30，Mavis，无项目根目录时标题回退为应用名 */
     renderProjectTitle(null);
+    /* 修改备注：2026-12-19，Mavis，无项目根目录时隐藏 ▶️ 一键运行按钮 */
+    void loadProjectRunInfo();
     els.btnRefresh.disabled = true;
     els.searchInput.disabled = true;
     renderTree();

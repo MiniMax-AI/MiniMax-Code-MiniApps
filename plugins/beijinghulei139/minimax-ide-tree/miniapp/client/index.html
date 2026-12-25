@@ -15,11 +15,17 @@
           <div class="title-row">
             <button type="button" class="icon-btn" id="btn-open-folder" title="打开其他目录作为当前项目" aria-label="打开其他目录" aria-haspopup="dialog">📁</button>
             <h1 id="app-title">MiniMax-ide-tree</h1>
+            <!-- 修改备注：2026-12-19，Mavis，项目名称右侧新增 ▶️ 一键运行项目按钮（自动识别项目类型）及状态提示 -->
+            <!-- 修改备注：2026-12-20，Mavis，改用 data-tooltip 自绘悬浮提示，确保禁用态也能说明不可点击原因与启用条件 -->
+            <button type="button" class="icon-btn" id="btn-run-project" aria-label="运行项目" data-tooltip="正在识别项目类型…" hidden>▶️</button>
+            <span class="run-project-status" id="run-project-status" role="status" aria-live="polite" hidden></span>
           </div>
           <p class="root-line" id="root-path" title="">未选择项目目录</p>
         </div>
         <div class="toolbar" role="toolbar" aria-label="文件树操作">
           <button type="button" class="btn" id="btn-preview-html" title="预览渲染后的 HTML" hidden>预览HTML</button>
+          <!-- 修改备注：2026-12-19，Mavis，新增「代码调用层次图」按钮，位于刷新按钮左侧 -->
+          <button type="button" class="btn" id="btn-call-graph" title="扫描项目并显示代码调用层次图" disabled>代码调用层次图</button>
           <button type="button" class="btn" id="btn-refresh" title="重新读取当前会话项目、目录树与当前文件" disabled>刷新</button>
           <label class="check" for="chk-hidden">
             <input type="checkbox" id="chk-hidden" />
@@ -104,6 +110,18 @@
         </aside>
       </div>
     </div>
+    <!-- 修改备注：2026-12-19，Mavis，新增代码调用层次图弹窗（与设置/目录弹窗平级） -->
+    <div class="modal" id="call-graph-modal" hidden>
+      <div class="modal-backdrop" id="call-graph-backdrop"></div>
+      <section class="modal-card call-graph-card" role="dialog" aria-modal="true" aria-labelledby="call-graph-title">
+        <div class="modal-head">
+          <h2 id="call-graph-title">代码调用层次图</h2>
+          <button type="button" class="btn btn-small" id="call-graph-close" aria-label="关闭调用层次图">关闭</button>
+        </div>
+        <div id="call-graph-body" class="call-graph-body"></div>
+        <p class="field-error" id="call-graph-error" role="alert" hidden></p>
+      </section>
+    </div>
     <div class="modal" id="settings-modal" hidden>
       <div class="modal-backdrop" id="settings-backdrop"></div>
       <section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="settings-title">
@@ -121,11 +139,20 @@
             <small>开启后可在编辑器中修改并保存当前项目里的 UTF-8 文本文件。</small>
           </span>
         </label>
+        <!-- 修改备注：2026-12-24，Mavis，新增默认关闭的「允许保存导出文档」开关，控制 POST /api/export-save -->
+        <label class="setting-item" for="pref-export">
+          <input type="checkbox" id="pref-export" />
+          <span class="setting-text">
+            <strong>允许保存导出文档</strong>
+            <small>开启后可将 Markdown 文件「导出PDF格式」「导出Word格式」生成的新文档保存到下载目录（~/Downloads）；关闭时导出保存不可用。</small>
+          </span>
+        </label>
+        <!-- 修改备注：2026-12-19，Mavis，权限说明补充项目名称右侧 ▶️ 一键运行项目 -->
         <label class="setting-item" for="pref-scripts">
           <input type="checkbox" id="pref-scripts" />
           <span class="setting-text">
             <strong>允许运行本地脚本</strong>
-            <small>开启后可通过「运行BAT」或「运行Shell脚本」在系统终端或命令提示符中启动项目内的 .bat / .sh 文件。</small>
+            <small>开启后可通过「运行BAT」「运行Shell脚本」或在项目名称右侧点击 ▶️ 一键运行项目（自动识别 Python / Java / Node 等启动方式）在系统终端或命令提示符中启动。</small>
           </span>
         </label>
         <label class="setting-item" for="pref-root">
@@ -179,6 +206,13 @@
         </div>
       </section>
     </div>
+    <script src="/assets/export.js"></script>
+    <!-- 修改备注：2026-12-24，Mavis，加载 Markdown 渲染预览模块（复用 export.js 的 parseMarkdown） -->
+    <script src="/assets/markdown-preview.js"></script>
+    <script src="/assets/er-diagram.js"></script>
+    <script src="/assets/call-graph.js"></script>
+    <!-- 修改备注：2026-12-24，Mavis，加载调用流方框点击预览工具（点击/拖动判定与预览提示纯函数） -->
+    <script src="/assets/call-flow-preview.js"></script>
     <script src="/assets/app.js"></script>
   </body>
 </html>
