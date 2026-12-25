@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "MJ Universe Prompt Studio",
+    "description": "Assemble ready-to-copy image prompts for MJ Universe Campus style AI short drama, with the locked style suffix, negative prompt, motion prompt and voice card attached.",
+    "credit": "[chenbx-cn](https://github.com/chenbx-cn)"
+  },
+  "zh-CN": {
+    "title": "MJ 宇宙校园 提示词工坊",
+    "description": "为「MJ 宇宙校园」风格 AI 短剧拼装可直接复制的出图提示词，锁定风格尾缀、负向提示词、图生视频动作提示词与配音建议一并附上。",
+    "credit": "[chenbx-cn](https://github.com/chenbx-cn)",
+    "readme": "README.zh-CN.md"
+  }
+}
