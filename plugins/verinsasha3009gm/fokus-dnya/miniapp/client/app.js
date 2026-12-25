@@ -53,6 +53,63 @@
     return node;
   }
 
+  // Разметка карточек приходит из чужих файлов, поэтому она не вставляется как HTML.
+  // Текст разбирается в отключённом документе, и из него заново собираются только разрешённые теги,
+  // обычный текст и оформление из списка. Скрипты, обработчики событий и любые атрибуты отбрасываются.
+  var SAFE_TAGS = {
+    b: 1, strong: 1, i: 1, em: 1, u: 1, s: 1, br: 1, span: 1, div: 1, p: 1, ruby: 1, rt: 1, rp: 1,
+    ul: 1, ol: 1, li: 1, code: 1, pre: 1, sup: 1, sub: 1, hr: 1, blockquote: 1,
+    table: 1, thead: 1, tbody: 1, tr: 1, td: 1, th: 1, h1: 1, h2: 1, h3: 1, h4: 1
+  };
+  var BLOCKED_TAGS = {
+    script: 1, style: 1, iframe: 1, object: 1, embed: 1, svg: 1, math: 1, form: 1, input: 1, button: 1
+  };
+  var SAFE_STYLES = {
+    color: /^#[0-9a-f]{3,8}$|^rgb\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*\)$|^(?:black|white|red|green|blue|yellow|orange|purple|pink|brown|gray|grey|cyan|magenta|navy|teal|olive|maroon|silver|gold|lime|aqua|fuchsia|indigo|violet|salmon|tomato|crimson|darkred|darkblue|darkgreen|darkgray|darkgrey|lightgray|lightgrey|dimgray|dimgrey|beige|tan|khaki|plum|orchid|turquoise|steelblue|skyblue|royalblue|forestgreen|seagreen|slategray|slategrey|whitesmoke|ivory|azure|lavender|coral|chocolate|peru|sienna|firebrick|hotpink|deeppink|mediumblue|midnightblue)$/i,
+    'font-weight': /^(normal|bold|[1-9]00)$/i,
+    'text-decoration': /^(none|underline|line-through)$/i,
+    'border-bottom': /^\d{1,2}px\s(solid|dashed|dotted)\s#[0-9a-f]{3,8}$/i
+  };
+
+  function applySafeStyle(node, cssText) {
+    String(cssText || '').split(';').forEach(function (part) {
+      var cut = part.indexOf(':');
+      if (cut === -1) return;
+      var name = part.slice(0, cut).trim().toLowerCase();
+      var value = part.slice(cut + 1).trim();
+      var pattern = SAFE_STYLES[name];
+      if (!pattern || !pattern.test(value)) return;
+      node.style.setProperty(name, value);
+    });
+  }
+
+  function appendSafeNodes(target, source) {
+    for (var i = 0; i < source.childNodes.length; i += 1) {
+      var node = source.childNodes[i];
+      if (node.nodeType === 3) {
+        target.appendChild(document.createTextNode(node.nodeValue));
+        continue;
+      }
+      if (node.nodeType !== 1) continue;
+      var name = node.tagName.toLowerCase();
+      if (BLOCKED_TAGS[name]) continue;
+      if (!SAFE_TAGS[name]) {
+        appendSafeNodes(target, node);
+        continue;
+      }
+      var clean = document.createElement(name);
+      if (name === 'span') applySafeStyle(clean, node.getAttribute('style'));
+      appendSafeNodes(clean, node);
+      target.appendChild(clean);
+    }
+  }
+
+  function renderSafeHtml(id, html) {
+    var host = byId(id);
+    host.textContent = '';
+    var parsed = new DOMParser().parseFromString('<body>' + String(html || '') + '</body>', 'text/html');
+    appendSafeNodes(host, parsed.body);
+  }
   function formatDate(iso) {
     var date = new Date(iso + 'T00:00:00');
     if (isNaN(date.getTime())) return iso;
@@ -449,8 +506,8 @@
       return;
     }
     byId('flash-deck').textContent = card.deck + (card.isNew ? ' · новая карточка' : '');
-    byId('flash-front').innerHTML = card.front;
-    byId('flash-back').innerHTML = card.back;
+    renderSafeHtml('flash-front', card.front);
+    renderSafeHtml('flash-back', card.back);
     byId('flash-back').hidden = !cards.revealed;
     byId('flash-actions').hidden = !cards.revealed;
     byId('flash-reveal').hidden = cards.revealed;
@@ -1056,12 +1113,9 @@
       }
       run(path, body).then(function (ok) {
         if (!ok) return;
+        var index = promoteIndex;
         closeEditor();
-        if (promoteIndex !== null) {
-          var index = promoteIndex;
-          promoteIndex = null;
-          run('/api/inbox/remove', { index: index });
-        }
+        if (index !== null) run('/api/inbox/remove', { index: index });
       });
     });
 

@@ -224,7 +224,7 @@ test('из выдачи вырезаются скрипты и обработч�
   await withStore([dirty], 2, async (service) => {
     const queue = await service.getQueue('');
     assert.equal(queue.card.front, 'Что?');
-    assert.equal(queue.card.back, '<div>ok</div><span style="color:red">цвет</span>');
+    assert.equal(queue.card.back, '<div>ok</div><span style="color: red">цвет</span>');
   });
 });
 
