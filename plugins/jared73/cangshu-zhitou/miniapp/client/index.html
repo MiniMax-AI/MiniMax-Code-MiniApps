@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>仓鼠智投 · 行情轻应用</title>
+    <link rel="stylesheet" href="/app.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar" aria-label="主导航">
+        <a class="brand" href="#/watch" aria-label="仓鼠智投首页">
+          <svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true">
+            <rect x="2" y="2" width="36" height="36" rx="12" fill="#8A5A3A"/>
+            <circle cx="12" cy="13" r="4.4" fill="#FFFDF7"/>
+            <circle cx="28" cy="13" r="4.4" fill="#FFFDF7"/>
+            <circle cx="12" cy="13" r="2.2" fill="#E8B6A4"/>
+            <circle cx="28" cy="13" r="2.2" fill="#E8B6A4"/>
+            <ellipse cx="20" cy="23" rx="11" ry="10" fill="#FFFDF7"/>
+            <circle cx="15.5" cy="21.5" r="1.6" fill="#2B2620"/>
+            <circle cx="24.5" cy="21.5" r="1.6" fill="#2B2620"/>
+            <ellipse cx="20" cy="25.6" rx="2.1" ry="1.4" fill="#C97C6A"/>
+            <path d="M17.2 28.2 Q20 30.2 22.8 28.2" fill="none" stroke="#8A5A3A" stroke-width="1.2" stroke-linecap="round"/>
+            <circle cx="31" cy="30" r="6" fill="#F0C667" stroke="#B07A2E" stroke-width="1"/>
+            <text x="31" y="33" text-anchor="middle" font-size="8" font-weight="700" fill="#7B5020">¥</text>
+          </svg>
+          <span class="brand-text">
+            <strong>仓鼠智投</strong>
+            <small>轻应用 · 行情</small>
+          </span>
+        </a>
+
+        <nav class="nav" id="nav" aria-label="行情分区">
+          <a href="#/watch" data-tab="watch" title="自选">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.6 9.7l5.8-.8L12 3.6z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
+            <span>自选</span>
+          </a>
+          <a href="#/cn" data-tab="cn" title="A股">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5M4 19h16M7.5 15l3-4 3 2.4 5-6.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>A股</span>
+          </a>
+          <a href="#/us" data-tab="us" title="美股">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M3.8 12h16.4M12 3.8c2.4 2.2 3.6 4.9 3.6 8.2s-1.2 6-3.6 8.2c-2.4-2.2-3.6-4.9-3.6-8.2s1.2-6 3.6-8.2z" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+            <span>美股</span>
+          </a>
+          <a href="#/dark" data-tab="dark" title="暗盘">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v3M7 17v3M5 7h4v10H5zM17 4v4M17 16v4M15 8h4v8h-4z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>暗盘</span>
+          </a>
+          <a href="#/funds" data-tab="funds" title="美基">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="6.4" rx="6.4" ry="2.8" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M5.6 6.4v5.2c0 1.55 2.86 2.8 6.4 2.8s6.4-1.25 6.4-2.8V6.4M5.6 11.6v5.2c0 1.55 2.86 2.8 6.4 2.8s6.4-1.25 6.4-2.8v-5.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+            <span>美基</span>
+          </a>
+          <a href="#/news" data-tab="news" title="资讯">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5.5h14v13H5zM8 9h8M8 12.3h8M8 15.6h5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>资讯</span>
+          </a>
+        </nav>
+
+        <div class="side-foot">
+          <div class="status-card" id="sideStatus">
+            <span class="status-dot" aria-hidden="true"></span>
+            <div>
+              <strong>行情状态</strong>
+              <p id="sideStatusText">正在连接…</p>
+            </div>
+          </div>
+          <p class="source-note">行情来自东方财富公开接口，仅供个人学习参考，不构成投资建议。</p>
+        </div>
+      </aside>
+
+      <div class="content">
+        <header class="topbar">
+          <div class="topbar-title">
+            <h1 id="pageTitle">自选</h1>
+            <p id="pageSub"></p>
+          </div>
+          <div class="search" id="search">
+            <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M16 16l4.2 4.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+            <input id="searchInput" type="search" autocomplete="off" spellcheck="false" placeholder="搜索代码或名称：600519 / 510300 / NVDA" aria-label="搜索股票或 ETF" />
+            <div class="search-pop" id="searchPop" role="listbox" hidden></div>
+          </div>
+        </header>
+        <main id="view" class="view"></main>
+      </div>
+    </div>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <script src="/app.js"></script>
+  </body>
+</html>
