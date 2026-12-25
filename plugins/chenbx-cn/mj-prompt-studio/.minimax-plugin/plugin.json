@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "name": "mj-prompt-studio",
+  "displayName": "MJ宇宙校园 提示词工坊",
+  "version": "1.0.0",
+  "description": "把 MJ宇宙校园 系列的 12 张角色定妆卡、8 个校园场景、锁定风格尾缀与负向提示词拼成可直接复制的出图提示词，并同时给出图生视频动作提示词和 Seed TTS 配音标签建议。",
+  "author": "chenbx-cn",
+  "icon": "icon.png",
+  "category": "Other",
+  "exampleQueries": [
+    "打开 MJ宇宙校园 提示词工坊",
+    "生成一条灭霸在教室的出图提示词"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}

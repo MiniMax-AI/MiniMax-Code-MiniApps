@@ -1,0 +1,1148 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>MJ宇宙校园 提示词工坊</title>
+    <style>
+      :root,
+      [data-theme='light'] {
+        --mcode-bg: #ffffff;
+        --mcode-bg-secondary: #f5f5f5;
+        --mcode-surface: #ffffff;
+        --mcode-surface-muted: #fafafa;
+        --mcode-text: #171717;
+        --mcode-text-muted: #666666;
+        --mcode-text-subtle: #adadad;
+        --mcode-border: #0a0a0a14;
+        --mcode-border-strong: #0a0a0af2;
+        --mcode-accent: #0094fc;
+        --mcode-success: #04b54b;
+        --mcode-warning: #f56811;
+        --mcode-danger: #f73646;
+        --mcode-primary-action-bg: #171717;
+        --mcode-primary-action-text: #ffffff;
+      }
+      [data-theme='dark'] {
+        --mcode-bg: #171717;
+        --mcode-bg-secondary: #1c1c1c;
+        --mcode-surface: #262626;
+        --mcode-surface-muted: #262626;
+        --mcode-text: #ededed;
+        --mcode-text-muted: #949494;
+        --mcode-text-subtle: #666666;
+        --mcode-border: #ffffff14;
+        --mcode-border-strong: #fffffff2;
+        --mcode-accent: #0077d9;
+        --mcode-success: #009c3d;
+        --mcode-warning: #e25507;
+        --mcode-danger: #e31937;
+        --mcode-primary-action-bg: #ffffff;
+        --mcode-primary-action-text: #171717;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme='light']) {
+          --mcode-bg: #171717;
+          --mcode-bg-secondary: #1c1c1c;
+          --mcode-surface: #262626;
+          --mcode-surface-muted: #262626;
+          --mcode-text: #ededed;
+          --mcode-text-muted: #949494;
+          --mcode-text-subtle: #666666;
+          --mcode-border: #ffffff14;
+          --mcode-border-strong: #fffffff2;
+          --mcode-accent: #0077d9;
+          --mcode-success: #009c3d;
+          --mcode-warning: #e25507;
+          --mcode-danger: #e31937;
+          --mcode-primary-action-bg: #ffffff;
+          --mcode-primary-action-text: #171717;
+        }
+      }
+
+      * { box-sizing: border-box; }
+
+      body {
+        margin: 0;
+        background: var(--mcode-bg);
+        color: var(--mcode-text);
+        font-family: ui-sans-serif, -apple-system, system-ui, 'Segoe UI', Helvetica, Arial, sans-serif;
+        font-size: 14px;
+        line-height: 1.6;
+      }
+
+      .mono {
+        font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+      }
+
+      .page {
+        max-width: 1440px;
+        margin: 0 auto;
+        padding: 24px;
+      }
+
+      .page-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 24px;
+        flex-wrap: wrap;
+        padding-bottom: 20px;
+        border-bottom: 1px solid var(--mcode-border);
+      }
+      .page-head h1 {
+        margin: 0;
+        font-size: 18px;
+        line-height: 28px;
+        font-weight: 600;
+      }
+      .page-head p {
+        margin: 4px 0 0;
+        color: var(--mcode-text-muted);
+        font-size: 13px;
+        max-width: 720px;
+      }
+
+      .layout {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 340px;
+        gap: 24px;
+        align-items: start;
+        margin-top: 24px;
+      }
+      .col {
+        display: flex;
+        flex-direction: column;
+        gap: 24px;
+        min-width: 0;
+      }
+
+      section {
+        border: 1px solid var(--mcode-border);
+        border-radius: 12px;
+        background: var(--mcode-surface);
+        padding: 20px;
+      }
+      section > h2 {
+        margin: 0 0 4px;
+        font-size: 16px;
+        line-height: 24px;
+        font-weight: 500;
+      }
+      section > .hint {
+        margin: 0 0 16px;
+        color: var(--mcode-text-muted);
+        font-size: 12px;
+      }
+
+      .field { margin-bottom: 16px; }
+      .field:last-child { margin-bottom: 0; }
+      .field > label,
+      .field > .field-label {
+        display: block;
+        font-size: 12px;
+        color: var(--mcode-text-muted);
+        margin-bottom: 6px;
+      }
+
+      .char-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+        gap: 8px;
+      }
+      .char-btn {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 2px;
+        padding: 8px 10px;
+        min-height: 52px;
+        border: 1px solid var(--mcode-border);
+        border-radius: 8px;
+        background: var(--mcode-surface-muted);
+        color: var(--mcode-text);
+        cursor: pointer;
+        text-align: left;
+        font: inherit;
+        transition: background 150ms ease-out, border-color 150ms ease-out, opacity 150ms ease-out;
+      }
+      .char-btn:hover { border-color: var(--mcode-border-strong); }
+      .char-btn:focus-visible {
+        outline: 2px solid var(--mcode-accent);
+        outline-offset: 1px;
+      }
+      .char-btn[aria-pressed='true'] {
+        background: var(--mcode-surface);
+        border-color: var(--mcode-accent);
+        box-shadow: inset 0 0 0 1px var(--mcode-accent);
+      }
+      .char-btn .n { font-size: 14px; font-weight: 500; }
+      .char-btn .r { font-size: 11px; color: var(--mcode-text-muted); }
+      .char-btn[aria-pressed='true'] .r { color: var(--mcode-text-muted); }
+
+      .segmented {
+        display: inline-flex;
+        padding: 3px;
+        gap: 3px;
+        background: var(--mcode-surface-muted);
+        border: 1px solid var(--mcode-border);
+        border-radius: 8px;
+      }
+      .segmented button {
+        border: 0;
+        background: transparent;
+        color: var(--mcode-text-muted);
+        font: inherit;
+        font-size: 13px;
+        padding: 6px 14px;
+        border-radius: 8px;
+        cursor: pointer;
+        transition: background 150ms ease-out, color 150ms ease-out;
+      }
+      .segmented button:hover { color: var(--mcode-text); }
+      .segmented button:focus-visible {
+        outline: 2px solid var(--mcode-accent);
+        outline-offset: 1px;
+      }
+      .segmented button[aria-pressed='true'] {
+        background: var(--mcode-surface);
+        color: var(--mcode-text);
+        border: 1px solid var(--mcode-border);
+      }
+
+      select.form,
+      input.form {
+        width: 100%;
+        height: 38px;
+        padding: 0 10px;
+        border: 1px solid var(--mcode-border);
+        border-radius: 8px;
+        background: var(--mcode-surface);
+        color: var(--mcode-text);
+        font: inherit;
+        font-size: 13px;
+      }
+      select.form:focus-visible,
+      input.form:focus-visible,
+      textarea:focus-visible,
+      button:focus-visible {
+        outline: 2px solid var(--mcode-accent);
+        outline-offset: 1px;
+        border-color: var(--mcode-accent);
+      }
+
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        height: 36px;
+        padding: 0 14px;
+        border-radius: 8px;
+        border: 1px solid var(--mcode-border);
+        background: var(--mcode-surface-muted);
+        color: var(--mcode-text);
+        font: inherit;
+        font-size: 13px;
+        cursor: pointer;
+        transition: background 150ms ease-out, opacity 150ms ease-out;
+        white-space: nowrap;
+      }
+      .btn:hover { border-color: var(--mcode-border-strong); }
+      .btn-primary {
+        background: var(--mcode-primary-action-bg);
+        color: var(--mcode-primary-action-text);
+        border-color: transparent;
+        font-weight: 500;
+      }
+      .btn-primary:hover { opacity: 0.88; }
+      .btn-ghost {
+        background: transparent;
+        border-color: transparent;
+        color: var(--mcode-accent);
+        padding: 0 6px;
+        height: 28px;
+      }
+      .btn-danger {
+        background: transparent;
+        border-color: transparent;
+        color: var(--mcode-danger);
+        padding: 0 6px;
+        height: 28px;
+      }
+      .btn[disabled] { opacity: 0.45; cursor: not-allowed; }
+
+      .card {
+        border: 1px solid var(--mcode-border);
+        border-radius: 12px;
+        background: var(--mcode-surface);
+        padding: 16px;
+      }
+      .card-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 10px;
+      }
+      .card-head h3 {
+        margin: 0;
+        font-size: 14px;
+        line-height: 20px;
+        font-weight: 500;
+      }
+      .card-head .meta {
+        font-size: 12px;
+        color: var(--mcode-text-subtle);
+      }
+
+      textarea {
+        width: 100%;
+        min-height: 96px;
+        padding: 10px 12px;
+        border: 1px solid var(--mcode-border);
+        border-radius: 8px;
+        background: var(--mcode-surface-muted);
+        color: var(--mcode-text);
+        font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 12px;
+        line-height: 1.7;
+        resize: vertical;
+      }
+      textarea.tall { min-height: 132px; }
+      textarea.tiny { min-height: 64px; }
+
+      .grid-2 {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 16px;
+      }
+
+      .anchor-list {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .pill {
+        display: inline-block;
+        padding: 3px 10px;
+        border-radius: 999px;
+        background: var(--mcode-surface-muted);
+        border: 1px solid var(--mcode-border);
+        font-size: 12px;
+        color: var(--mcode-text);
+      }
+
+      .voice-row {
+        display: grid;
+        grid-template-columns: 84px minmax(0, 1fr);
+        gap: 8px 12px;
+        font-size: 13px;
+      }
+      .voice-row dt { color: var(--mcode-text-muted); margin: 0; }
+      .voice-row dd { margin: 0; }
+
+      .snippet-list {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        margin-top: 12px;
+        max-height: 320px;
+        overflow-y: auto;
+      }
+      .snippet {
+        border: 1px solid var(--mcode-border);
+        border-radius: 8px;
+        background: var(--mcode-surface-muted);
+        padding: 8px 10px;
+      }
+      .snippet .top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .snippet .nm {
+        font-size: 13px;
+        font-weight: 500;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .snippet .pv {
+        font-size: 11px;
+        color: var(--mcode-text-subtle);
+        margin-top: 2px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .empty {
+        color: var(--mcode-text-subtle);
+        font-size: 12px;
+        padding: 12px 0;
+        text-align: center;
+      }
+
+      .toast {
+        position: fixed;
+        left: 50%;
+        bottom: 28px;
+        transform: translateX(-50%);
+        background: var(--mcode-text);
+        color: var(--mcode-bg);
+        padding: 8px 16px;
+        border-radius: 8px;
+        font-size: 13px;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 150ms ease-out;
+        z-index: 40;
+      }
+      .toast.show { opacity: 1; }
+
+      .warn {
+        color: var(--mcode-warning);
+        font-size: 12px;
+        margin-top: 8px;
+      }
+
+      @media (max-width: 1100px) {
+        .layout { grid-template-columns: minmax(0, 1fr); }
+        .grid-2 { grid-template-columns: minmax(0, 1fr); }
+      }
+      @media (max-width: 768px) {
+        .page { padding: 16px; }
+        .page-head { gap: 12px; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        * { transition: none !important; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <header class="page-head">
+        <div>
+          <h1>MJ宇宙校园 提示词工坊</h1>
+          <p>
+            选角色、场景、景别和动作，拼出可直接复制的出图提示词。风格尾缀与负向提示词是锁定常量，
+            每次都会原样附加，不会漏。
+          </p>
+        </div>
+        <button class="btn btn-primary" id="copyAll" type="button">复制中文提示词</button>
+      </header>
+
+      <div class="layout">
+        <div class="col">
+          <section aria-labelledby="combiner-title">
+            <h2 id="combiner-title">组合</h2>
+            <p class="hint">一次只放一个角色。多角色同框容易崩，先分开出图再用后期合成。</p>
+
+            <div class="field">
+              <span class="field-label" id="char-label">角色</span>
+              <div class="char-grid" id="charGrid" role="group" aria-labelledby="char-label"></div>
+            </div>
+
+            <div class="grid-2">
+              <div class="field">
+                <label for="sceneSelect">场景</label>
+                <select class="form" id="sceneSelect"></select>
+              </div>
+              <div class="field">
+                <span class="field-label" id="shot-label">景别</span>
+                <div class="segmented" id="shotGroup" role="group" aria-labelledby="shot-label"></div>
+              </div>
+            </div>
+
+            <div class="grid-2">
+              <div class="field">
+                <label for="actionSelect">主体动作</label>
+                <select class="form" id="actionSelect"></select>
+              </div>
+              <div class="field">
+                <label for="cameraSelect">运镜（图生视频用）</label>
+                <select class="form" id="cameraSelect"></select>
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="extraInput">额外描述（可选）</label>
+              <input class="form" id="extraInput" type="text" placeholder="例如：手里拿着一包辣条，桌上摊着课本" />
+            </div>
+          </section>
+
+          <section aria-labelledby="output-title">
+            <h2 id="output-title">输出</h2>
+            <p class="hint">全部内容可直接复制到即梦、Midjourney、Stable Diffusion 或 Flux。</p>
+
+            <div class="card" style="margin-bottom: 16px">
+              <div class="card-head">
+                <h3>出图提示词（中文）</h3>
+                <button class="btn btn-ghost" type="button" data-copy="cnPrompt">复制</button>
+              </div>
+              <textarea class="tall mono" id="cnPrompt" readonly rows="5"></textarea>
+            </div>
+
+            <div class="card" style="margin-bottom: 16px">
+              <div class="card-head">
+                <h3>出图提示词（English）</h3>
+                <button class="btn btn-ghost" type="button" data-copy="enPrompt">复制</button>
+              </div>
+              <textarea class="tall mono" id="enPrompt" readonly rows="5"></textarea>
+            </div>
+
+            <div class="grid-2" style="margin-bottom: 16px">
+              <div class="card">
+                <div class="card-head">
+                  <h3>负向提示词</h3>
+                  <button class="btn btn-ghost" type="button" data-copy="negative">复制</button>
+                </div>
+                <textarea class="tiny mono" id="negative" readonly rows="3"></textarea>
+              </div>
+              <div class="card">
+                <div class="card-head">
+                  <h3>图生视频动作提示词</h3>
+                  <button class="btn btn-ghost" type="button" data-copy="motion">复制</button>
+                </div>
+                <textarea class="tiny mono" id="motion" readonly rows="3"></textarea>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <h3>配音建议（Seed TTS 3.0）</h3>
+                <button class="btn btn-ghost" type="button" data-copy="voice">复制</button>
+              </div>
+              <dl class="voice-row">
+                <dt>音色描述</dt>
+                <dd id="voiceDesc"></dd>
+                <dt>标签示例</dt>
+                <dd id="voiceTag" class="mono"></dd>
+                <dt>写法</dt>
+                <dd id="voiceRule" class="text-muted"></dd>
+              </dl>
+              <p class="warn">一个角色做一次声音设计，拿到 voice_type 后所有集复用；每句只带一个情感标签。</p>
+            </div>
+          </section>
+        </div>
+
+        <aside class="col">
+          <section aria-labelledby="anchor-title">
+            <h2 id="anchor-title">角色锚点词</h2>
+            <p class="hint" id="anchorWho">每个镜头都要带上这些特征词，否则会换脸。</p>
+            <div class="anchor-list" id="anchorList"></div>
+          </section>
+
+          <section aria-labelledby="lock-title">
+            <h2 id="lock-title">锁定常量</h2>
+            <p class="hint">全片不改，每次自动附加。</p>
+            <div class="field">
+              <span class="field-label">风格尾缀（中文）</span>
+              <textarea class="tiny mono" id="lockStyleCn" readonly rows="4"></textarea>
+            </div>
+            <div class="field">
+              <span class="field-label">风格尾缀（English）</span>
+              <textarea class="tiny mono" id="lockStyleEn" readonly rows="4"></textarea>
+            </div>
+            <div class="field">
+              <span class="field-label">负向提示词（English）</span>
+              <textarea class="tiny mono" id="lockNegativeEn" readonly rows="4"></textarea>
+            </div>
+          </section>
+
+          <section aria-labelledby="lib-title">
+            <h2 id="lib-title">我的片段库</h2>
+            <p class="hint">把常用组合存下来，存到本地运行目录，重开还在。</p>
+            <div class="field">
+              <label for="snippetName">名称</label>
+              <input class="form" id="snippetName" type="text" placeholder="例如：E01 教室·灭霸近景" />
+            </div>
+            <button class="btn" id="saveSnippet" type="button" style="width: 100%">保存当前中文提示词</button>
+            <div class="snippet-list" id="snippetList"></div>
+          </section>
+        </aside>
+      </div>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+    <script>
+      const STYLE_CN =
+        '中式校园短剧风格，国产青春校园剧，AI生成短剧质感，画面略柔和低饱和，不要电影质感，不要超写实，不要3D渲染塑料感，9:16竖屏构图，柔和均匀的日光，高细节';
+      const STYLE_EN =
+        'chinese high school campus drama style, low-budget AI short drama look, soft slightly desaturated colors, NOT cinematic, NOT photorealistic, NOT 3d render, 9:16 vertical, soft even daylight, high detail';
+      const NEGATIVE_CN =
+        '多余手指，肢体畸变，脸部崩坏，五官不对称，多余手臂，多余腿，穿模，服装融合，文字乱码，水印，真人写实脸，恐怖，血腥，塑料3D质感，过曝，模糊，变形，低分辨率';
+      const NEGATIVE_EN =
+        'extra fingers, deformed limbs, distorted face, asymmetric eyes, extra arms, extra legs, merging bodies, bad anatomy, garbled text, watermark, photorealistic human face, horror, gore, 3d plastic render, overexposed, blurry, deformed, lowres';
+
+      const CHARACTERS = [
+        {
+          id: 'thanos',
+          name: '灭霸',
+          role: '主角 · 扎啤',
+          subjectCn: '紫色皮肤的高大男中学生，光头，下颌有竖向纹路，脖子上戴一条粗金色项链，穿蓝白色中国高中校服外套和深蓝色长裤，肩膀宽，表情认真时显得有点呆',
+          subjectEn: 'a tall male high school student with purple skin, shaved head, vertical chin ridges, a thick gold necklace, wearing a blue-and-white Chinese school uniform jacket and dark navy trousers, broad shoulders, earnest and slightly blank expression',
+          anchors: ['紫色皮肤', '光头', '金色项链', '蓝白校服'],
+          voice: '青年男声，偏低沉，音色厚实，语速中等偏慢',
+          voiceTag: '[语气平缓，一本正经]灭霸的爸爸叫灭建国。'
+        },
+        {
+          id: 'rocket',
+          name: '火箭',
+          role: '信息位 · 小浣熊',
+          subjectCn: '戴浣熊头套的高中男学生，灰褐色毛绒头套，白色口鼻和黑色圆眼，体型矮小，穿蓝白色中国高中校服外套，背着书包，手里拿着一部手机，表情机灵',
+          subjectEn: 'a male high school student wearing a raccoon head mask, grey-brown plush fur, white muzzle and round black eyes, short in stature, blue-and-white Chinese school uniform jacket, backpack on his shoulders, holding a smartphone, sly expression',
+          anchors: ['浣熊头套', '灰褐色毛绒', '白口鼻', '矮小体型'],
+          voice: '少年音，声音尖细偏快，带一点沙哑',
+          voiceTag: '[语速偏快，抢着说，急促]我知道了！我知道了！'
+        },
+        {
+          id: 'ironman',
+          name: '钢铁侠',
+          role: '技术 · 整蛊',
+          subjectCn: '穿蓝白色中国高中校服的男高中生，棕色短发，戴细框眼镜，校服外面套着一件红金色的轻型装甲马甲，胸口有一个圆形发光反应堆装置，低着头看手机，表情自信带点炫耀',
+          subjectEn: 'a male high school student in a blue-and-white Chinese school uniform, brown short hair, thin-framed glasses, a light red-and-gold armored vest over the uniform, a circular glowing arc reactor on the chest, looking down at a phone, confident expression',
+          anchors: ['棕色短发', '细框眼镜', '红金装甲马甲', '胸口反应堆'],
+          voice: '青年男声，清晰自信，略带笑意',
+          voiceTag: '[轻松自信，语气上扬]这个，交给我。'
+        },
+        {
+          id: 'doctor',
+          name: '奇异博士',
+          role: '学霸 · 临时班长',
+          subjectCn: '穿蓝白色中国高中校服的男高中生，短黑发，脖子上系一条深蓝色长披风，红色内衬，手里捏着一张写满符号的作业纸，表情冷静带一点装模作样',
+          subjectEn: 'a male high school student in a blue-and-white Chinese school uniform, short black hair, a long dark blue cape with red lining around his neck, holding a sheet of paper covered in symbols, calm and slightly pretentious expression',
+          anchors: ['短黑发', '深蓝披风', '红色内衬', '蓝白校服'],
+          voice: '青年男声，清冷，音调平稳',
+          voiceTag: '[冷静克制，略微拖长]这不是传送的问题。'
+        },
+        {
+          id: 'kay',
+          name: '古一',
+          role: '班主任',
+          subjectCn: '中国高中女教师，四十岁上下，长黑发在脑后盘成发髻，穿米白色宽松长袍式上衣与深色长裤，手里拿着一本教案，表情平静威严',
+          subjectEn: 'a Chinese high school female teacher, around forty, long black hair tied in a bun, wearing a loose cream-colored robe-style top and dark trousers, holding a lesson plan book, calm and authoritative expression',
+          anchors: ['盘发发髻', '米白长袍', '手持教案'],
+          voice: '中年女声，沉稳有分量，语速慢',
+          voiceTag: '[沉稳，缓慢，不容置疑]都回座位。'
+        },
+        {
+          id: 'captain',
+          name: '美国队长',
+          role: '班长',
+          subjectCn: '穿蓝白色中国高中校服的健壮男高中生，金色短发，肌肉结实，站姿笔直挺胸，肩上挎着一个红蓝配色的旧圆盾，书包整齐地背在身后',
+          subjectEn: 'a muscular male high school student in a blue-and-white Chinese school uniform, golden short hair, strong build, standing upright with chest out, a worn red-and-blue round shield slung over his shoulder, backpack neatly on his back',
+          anchors: ['金色短发', '健壮挺胸', '红蓝圆盾'],
+          voice: '青年男声，厚实正直',
+          voiceTag: '[端正，语气坚定]我承认，是我的责任。'
+        },
+        {
+          id: 'hulk',
+          name: '浩克',
+          role: '体力 · 资源',
+          subjectCn: '身材魁梧高大得不像学生的男高中生，绿色皮肤，肩膀和手臂肌肉夸张到不合比例，穿蓝白色中国高中校服但袖子被撑开，表情憨厚',
+          subjectEn: 'an impossibly tall and bulky male high school student, green skin, exaggerated shoulders and arms, a blue-and-white Chinese school uniform straining at the seams, simple honest expression',
+          anchors: ['绿色皮肤', '夸张肌肉', '校服被撑开'],
+          voice: '低沉粗重男声，憨厚',
+          voiceTag: '[低沉，略带委屈]我…我不是故意的。'
+        },
+        {
+          id: 'thor',
+          name: '雷神',
+          role: '走读生',
+          subjectCn: '高大健壮的男高中生，金色长发和金色短胡须，脖子上挂一块粗钝的铁锤，穿蓝白色中国高中校服外面披一条深色长披风',
+          subjectEn: 'a tall muscular male high school student, long golden hair and short golden beard, a chunky square hammer hanging around his neck, blue-and-white Chinese school uniform under a dark long cape',
+          anchors: ['金色长发短胡须', '深色披风', '方块铁锤'],
+          voice: '洪亮男声，中气足',
+          voiceTag: '[爽朗洪亮]哈哈哈哈！'
+        },
+        {
+          id: 'xiaomin',
+          name: '小敏',
+          role: '学生会 · CP线',
+          subjectCn: '穿蓝白色中国高中校服的中国女高中生，齐肩黑发，肩上斜挎着一条红蓝配色的绶带，胸口别着一枚圆形的蓝星徽章，校服外套披在肩上没穿袖子，表情自信带笑',
+          subjectEn: 'a Chinese female high school student in a blue-and-white school uniform, shoulder-length black hair, a red-and-blue sash worn diagonally, a round blue star badge pinned on her chest, uniform jacket draped over her shoulders, confident smile',
+          anchors: ['齐肩黑发', '红蓝绶带', '蓝星徽章'],
+          voice: '青年女声，清晰干练',
+          voiceTag: '[自信，带笑]走吗？'
+        },
+        {
+          id: 'jarvis',
+          name: '贾维斯',
+          role: 'AI助手',
+          subjectCn: '悬浮在半空中的半透明蓝色圆形全息界面，蓝白色数据流和图标在球面上旋转，周围有细微的电子光点，空气中有淡淡的蓝色辉光',
+          subjectEn: 'a translucent blue circular holographic interface floating in mid-air, blue-white data streams and icons rotating on the sphere surface, fine electronic light points around it, faint blue glow in the air',
+          anchors: ['蓝色全息球', '数据流', '蓝色辉光'],
+          voice: '青年男声，清晰平稳，无情绪波动',
+          voiceTag: '[平直，毫无起伏]检测到三个异常信号。'
+        },
+        {
+          id: 'antman',
+          name: '蚁人',
+          role: '常缺席（少出现）',
+          subjectCn: '身高很矮的男生，穿红黑相间的紧身衣，戴着一顶银红色头盔，头盔上有两只透明小眼睛，体型像十二岁小孩',
+          subjectEn: 'a very short male student, red-and-black skintight suit, a silver-and-red helmet with two small transparent eye lenses, the body of a twelve-year-old',
+          anchors: ['红黑紧身衣', '银红头盔', '极矮体型'],
+          voice: '童声偏尖，语速快',
+          voiceTag: '[急急忙忙]哎！等等我！'
+        },
+        {
+          id: 'miejianGuo',
+          name: '灭建国',
+          role: '父亲',
+          subjectCn: '五十岁上下的中国中年男人，皮肤呈深紫色，下颌有竖向纹路，光头，穿一件洗得发白的深蓝色旧夹克，脖子上挂一条粗金项链，一脸憨厚老实的笑',
+          subjectEn: 'a Chinese man around fifty, deep purple skin, vertical chin ridges, shaved head, a faded dark blue old jacket, a thick gold necklace, an honest simple smile',
+          anchors: ['深紫皮肤', '光头', '旧深蓝夹克', '粗金项链'],
+          voice: '中年男声，憨厚土气，略带方言味',
+          voiceTag: '[憨厚老实，带点方言腔]建国，建国到！'
+        }
+      ];
+
+      const SCENES = [
+        {
+          id: 'classroom',
+          name: '教室',
+          cn: '普通中国高中教室，浅绿色黑板，粉笔槽，木质课桌成排排列，墙上贴着值日表和班级公告，窗外是操场，午后阳光从窗户斜射进来，地面有轻微磨损',
+          en: 'a typical Chinese high school classroom, pale green blackboard, chalk tray, wooden desks in rows, a duty roster and class notices on the wall, a sports field outside the window, afternoon sunlight slanting in, slightly worn floor'
+        },
+        {
+          id: 'evening',
+          name: '晚自习教室',
+          cn: '中国高中教室但天已经黑了，教室内只有几盏日光灯和台灯亮着，窗外是深蓝色夜空，其他同学的背影虚化在背景里',
+          en: 'the same Chinese high school classroom at night, only a few ceiling lights and desk lamps on, deep blue night sky outside, other students blurred in the background'
+        },
+        {
+          id: 'dorm',
+          name: '宿舍',
+          cn: '中国高中四人间宿舍，上下铺铁架床挂着白色蚊帐，靠窗摆着木书桌和塑料脸盆，地上放着运动鞋和暖水壶，墙面贴着贴纸',
+          en: 'a four-bed Chinese high school dormitory, iron bunk beds with white mosquito nets, a wooden desk and plastic basin by the window, sneakers and a thermos on the floor, stickers on the wall'
+        },
+        {
+          id: 'canteen',
+          name: '食堂',
+          cn: '中国高中食堂，排队打饭的不锈钢窗口，塑料托盘和不锈钢餐盘，绿色长条桌椅，墙上贴着节约粮食的标语',
+          en: 'a Chinese high school canteen, stainless steel serving windows with a queue, plastic trays and metal plates, green bench tables, a save-food slogan on the wall'
+        },
+        {
+          id: 'corridor',
+          name: '走廊',
+          cn: '中国高中教学楼走廊，水磨石地面，一侧是连续的木门教室，另一侧是绿色消防门和宣传栏，墙上贴着红色锦旗',
+          en: 'a Chinese high school corridor, terrazzo floor, a row of wooden classroom doors on one side, green fire doors and notice boards on the other, red pennants on the wall'
+        },
+        {
+          id: 'ground',
+          name: '操场',
+          cn: '中国高中塑胶操场，红色跑道，绿色人造草坪，白色足球门，远处看台和一排法国梧桐',
+          en: 'a Chinese high school sports ground, red running track, green artificial turf, white goal posts, a distant stand and a row of plane trees'
+        },
+        {
+          id: 'gate',
+          name: '校门口',
+          cn: '中国高中校门口，蓝色铁栅栏大门和门卫室，门外是马路和行道树，墙上贴着校训标语',
+          en: 'a Chinese high school gate, blue iron railings and a guard booth, a road and street trees outside, the school motto on the wall'
+        },
+        {
+          id: 'snow',
+          name: '雪天',
+          cn: '中国高中校园的雪天，飘着大雪，地面结了一层薄冰并反光，树枝积雪，远处教学楼轮廓朦胧，冷色调',
+          en: 'a snowy Chinese high school campus, heavy snow falling, thin ice on the ground reflecting light, snow on the branches, a hazy school building in the distance, cold color tone'
+        }
+      ];
+
+      const SHOTS = [
+        { id: 'wide', name: '全景', cn: 'wide establishing shot', en: 'wide establishing shot' },
+        { id: 'medium', name: '中景', cn: 'medium shot, 腰部以上', en: 'medium shot, waist up' },
+        { id: 'close', name: '近景', cn: 'close-up, 肩部以上', en: 'close-up, shoulders up' },
+        { id: 'extreme', name: '特写', cn: 'extreme close-up', en: 'extreme close-up' }
+      ];
+
+      const ACTIONS = [
+        { id: 'stand', name: '站着不动', cn: '站着不动', en: 'standing still' },
+        { id: 'phone', name: '低头看手机', cn: '低着头看手机', en: 'looking down at a phone' },
+        { id: 'turn', name: '转头看向镜头', cn: '转头看向镜头', en: 'turning his head to look at the camera' },
+        { id: 'raise', name: '举起一只手', cn: '举起一只手', en: 'raising one hand' },
+        { id: 'lean', name: '趴在课桌上', cn: '趴在课桌上', en: 'slumped over the desk' },
+        { id: 'point', name: '指向另一人', cn: '伸手指向画面另一侧', en: 'pointing toward the other side of the frame' },
+        { id: 'run', name: '跑动', cn: '正在跑动', en: 'running' },
+        { id: 'sit', name: '坐在课桌前', cn: '坐在课桌前', en: 'sitting at the desk' },
+        { id: 'surrender', name: '双手举起', cn: '双手举起做投降状', en: 'both hands raised in surrender' },
+        { id: 'crouch', name: '蹲着', cn: '蹲在地上', en: 'crouching on the ground' }
+      ];
+
+      const CAMERAS = [
+        { id: 'push', name: '缓慢推近', en: 'the camera slowly pushes in' },
+        { id: 'pull', name: '缓慢拉远', en: 'the camera slowly pulls back' },
+        { id: 'pan', name: '横向平移', en: 'the camera pans slowly sideways' },
+        { id: 'static', name: '固定机位', en: 'the camera stays fixed' },
+        { id: 'handheld', name: '轻微手持晃动', en: 'slight handheld camera shake' },
+        { id: 'high', name: '俯拍', en: 'a high angle looking down' },
+        { id: 'low', name: '仰拍', en: 'a low angle looking up' }
+      ];
+
+      const MOTION_BASE_CN = '镜头缓慢向前推进，人物轻微转头，背景有细微自然变化，动作幅度小，保持画面稳定，人物五官不变';
+      const MOTION_BASE_EN = 'the camera slowly pushes in, the character makes a small head turn, subtle natural background movement, small motion amplitude, stable framing, consistent facial features';
+
+      const state = {
+        characterId: 'thanos',
+        sceneId: 'classroom',
+        shotId: 'medium',
+        actionId: 'stand',
+        cameraId: 'push',
+        extra: ''
+      };
+
+      const el = (id) => document.getElementById(id);
+      const charGrid = el('charGrid');
+      const sceneSelect = el('sceneSelect');
+      const shotGroup = el('shotGroup');
+      const actionSelect = el('actionSelect');
+      const cameraSelect = el('cameraSelect');
+      const extraInput = el('extraInput');
+      const anchorList = el('anchorList');
+      const anchorWho = el('anchorWho');
+      const snippetList = el('snippetList');
+      const toast = el('toast');
+
+      function currentCharacter() {
+        return CHARACTERS.find((c) => c.id === state.characterId) ?? CHARACTERS[0];
+      }
+      function currentScene() {
+        return SCENES.find((s) => s.id === state.sceneId) ?? SCENES[0];
+      }
+      function currentShot() {
+        return SHOTS.find((s) => s.id === state.shotId) ?? SHOTS[0];
+      }
+      function currentAction() {
+        return ACTIONS.find((a) => a.id === state.actionId) ?? ACTIONS[0];
+      }
+      function currentCamera() {
+        return CAMERAS.find((c) => c.id === state.cameraId) ?? CAMERAS[0];
+      }
+
+      function buildCharacterButtons() {
+        charGrid.replaceChildren();
+        for (const c of CHARACTERS) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'char-btn';
+          btn.dataset.id = c.id;
+          btn.setAttribute('aria-pressed', String(c.id === state.characterId));
+          const n = document.createElement('span');
+          n.className = 'n';
+          n.textContent = c.name;
+          const r = document.createElement('span');
+          r.className = 'r';
+          r.textContent = c.role;
+          btn.appendChild(n);
+          btn.appendChild(r);
+          btn.addEventListener('click', () => {
+            state.characterId = c.id;
+            for (const other of charGrid.querySelectorAll('.char-btn')) {
+              other.setAttribute('aria-pressed', String(other.dataset.id === c.id));
+            }
+            render();
+            saveViewState();
+          });
+          charGrid.appendChild(btn);
+        }
+      }
+
+      function buildShotButtons() {
+        shotGroup.replaceChildren();
+        for (const s of SHOTS) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.textContent = s.name;
+          btn.dataset.id = s.id;
+          btn.setAttribute('aria-pressed', String(s.id === state.shotId));
+          btn.addEventListener('click', () => {
+            state.shotId = s.id;
+            for (const other of shotGroup.querySelectorAll('button')) {
+              other.setAttribute('aria-pressed', String(other.dataset.id === s.id));
+            }
+            render();
+            saveViewState();
+          });
+          shotGroup.appendChild(btn);
+        }
+      }
+
+      function fillSelect(select, items, labelFn) {
+        select.replaceChildren();
+        for (const item of items) {
+          const opt = document.createElement('option');
+          opt.value = item.id;
+          opt.textContent = labelFn(item);
+          select.appendChild(opt);
+        }
+      }
+
+      function buildControls() {
+        buildCharacterButtons();
+        fillSelect(sceneSelect, SCENES, (s) => s.name);
+        buildShotButtons();
+        fillSelect(actionSelect, ACTIONS, (a) => a.name);
+        fillSelect(cameraSelect, CAMERAS, (c) => c.name);
+        sceneSelect.value = state.sceneId;
+        actionSelect.value = state.actionId;
+        cameraSelect.value = state.cameraId;
+        extraInput.value = state.extra;
+      }
+
+      function composeCn() {
+        const c = currentCharacter();
+        const s = currentScene();
+        const shot = currentShot();
+        const action = currentAction();
+        const parts = [c.subjectCn, action.cn, s.cn, shot.cn];
+        if (state.extra.trim()) parts.push(state.extra.trim());
+        parts.push(STYLE_CN);
+        return parts.join('，');
+      }
+
+      function composeEn() {
+        const c = currentCharacter();
+        const s = currentScene();
+        const shot = currentShot();
+        const action = currentAction();
+        const parts = [c.subjectEn, action.en, s.en, shot.en];
+        if (state.extra.trim()) parts.push(state.extra.trim());
+        parts.push(STYLE_EN);
+        return parts.join(', ');
+      }
+
+      function composeMotion() {
+        const cam = currentCamera();
+        return `3–5 秒。${MOTION_BASE_CN}。运镜：${cam.en}。只写轻微动作和运镜，不要写奔跑、挥拳这类大动作。`;
+      }
+
+      function composeVoice() {
+        const c = currentCharacter();
+        return [
+          `角色：${c.name}`,
+          `音色描述（做声音设计时填进去）：${c.voice}`,
+          `标签示例：${c.voiceTag}`,
+          '写法：一句只带一个情感标签，方括号里写具体表演，不写形容词堆砌。',
+          '生成后在剪映里统一变速 1.1–1.2x 去掉机械感，但别过度修音。'
+        ].join('\n');
+      }
+
+      function render() {
+        el('cnPrompt').value = composeCn();
+        el('enPrompt').value = composeEn();
+        el('negative').value = NEGATIVE_CN;
+        el('motion').value = composeMotion();
+        el('voiceDesc').textContent = currentCharacter().voice;
+        el('voiceTag').textContent = currentCharacter().voiceTag;
+        el('voiceRule').textContent = '一句只带一个情感标签，方括号里写具体表演。';
+
+        anchorList.replaceChildren();
+        for (const word of currentCharacter().anchors) {
+          const pill = document.createElement('span');
+          pill.className = 'pill';
+          pill.textContent = word;
+          anchorList.appendChild(pill);
+        }
+        anchorWho.textContent = `${currentCharacter().name} 的辨识特征。每个镜头都要带上，否则会换脸。`;
+      }
+
+      function showToast(message) {
+        toast.textContent = message;
+        toast.classList.add('show');
+        window.clearTimeout(showToast.timer);
+        showToast.timer = window.setTimeout(() => toast.classList.remove('show'), 1600);
+      }
+
+      async function copyText(text, label) {
+        try {
+          await navigator.clipboard.writeText(text);
+        } catch {
+          const area = document.createElement('textarea');
+          area.value = text;
+          area.setAttribute('readonly', '');
+          area.style.position = 'fixed';
+          area.style.opacity = '0';
+          document.body.appendChild(area);
+          area.select();
+          try {
+            document.execCommand('copy');
+          } catch {
+            showToast('复制失败，请手动选中复制');
+            area.remove();
+            return;
+          }
+          area.remove();
+        }
+        showToast(label ? `${label}已复制` : '已复制');
+      }
+
+      document.addEventListener('click', (event) => {
+        const btn = event.target.closest('button[data-copy]');
+        if (!btn) return;
+        const map = {
+          cnPrompt: [el('cnPrompt').value, '中文提示词'],
+          enPrompt: [el('enPrompt').value, '英文提示词'],
+          negative: [el('negative').value, '负向提示词'],
+          motion: [el('motion').value, '动作提示词'],
+          voice: [composeVoice(), '配音建议']
+        };
+        const entry = map[btn.dataset.copy];
+        if (entry) void copyText(entry[0], entry[1]);
+      });
+
+      el('copyAll').addEventListener('click', () => {
+        void copyText(composeCn(), '中文提示词');
+      });
+
+      sceneSelect.addEventListener('change', () => {
+        state.sceneId = sceneSelect.value;
+        render();
+        saveViewState();
+      });
+      actionSelect.addEventListener('change', () => {
+        state.actionId = actionSelect.value;
+        render();
+        saveViewState();
+      });
+      cameraSelect.addEventListener('change', () => {
+        state.cameraId = cameraSelect.value;
+        render();
+        saveViewState();
+      });
+      extraInput.addEventListener('input', () => {
+        state.extra = extraInput.value;
+        render();
+        saveViewState();
+      });
+
+      const VIEW_KEY = 'mj-prompt-studio.view';
+      function saveViewState() {
+        try {
+          window.localStorage.setItem(VIEW_KEY, JSON.stringify(state));
+        } catch {
+          // view state is a convenience only
+        }
+      }
+      function restoreViewState() {
+        try {
+          const raw = window.localStorage.getItem(VIEW_KEY);
+          if (!raw) return;
+          const saved = JSON.parse(raw);
+          if (!saved || typeof saved !== 'object') return;
+          if (CHARACTERS.some((c) => c.id === saved.characterId)) state.characterId = saved.characterId;
+          if (SCENES.some((s) => s.id === saved.sceneId)) state.sceneId = saved.sceneId;
+          if (SHOTS.some((s) => s.id === saved.shotId)) state.shotId = saved.shotId;
+          if (ACTIONS.some((a) => a.id === saved.actionId)) state.actionId = saved.actionId;
+          if (CAMERAS.some((c) => c.id === saved.cameraId)) state.cameraId = saved.cameraId;
+          if (typeof saved.extra === 'string') state.extra = saved.extra.slice(0, 200);
+        } catch {
+          // ignore malformed view state
+        }
+      }
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') saveViewState();
+      });
+
+      async function loadSnippets() {
+        try {
+          const response = await fetch('/api/snippets', { headers: { accept: 'application/json' } });
+          if (!response.ok) throw new Error('load_failed');
+          const data = await response.json();
+          renderSnippets(Array.isArray(data.snippets) ? data.snippets : []);
+        } catch {
+          renderSnippets([]);
+        }
+      }
+
+      function renderSnippets(items) {
+        snippetList.replaceChildren();
+        if (items.length === 0) {
+          const empty = document.createElement('p');
+          empty.className = 'empty';
+          empty.textContent = '还没有保存的片段。';
+          snippetList.appendChild(empty);
+          return;
+        }
+        for (const item of items) {
+          const row = document.createElement('div');
+          row.className = 'snippet';
+          const top = document.createElement('div');
+          top.className = 'top';
+          const name = document.createElement('span');
+          name.className = 'nm';
+          name.textContent = item.name;
+          name.title = item.name;
+          const actions = document.createElement('span');
+          const copyBtn = document.createElement('button');
+          copyBtn.type = 'button';
+          copyBtn.className = 'btn btn-ghost';
+          copyBtn.textContent = '复制';
+          copyBtn.addEventListener('click', () => void copyText(item.text, '片段'));
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'btn btn-danger';
+          delBtn.textContent = '删除';
+          delBtn.setAttribute('aria-label', `删除片段 ${item.name}`);
+          delBtn.addEventListener('click', () => void removeSnippet(item.id));
+          actions.appendChild(copyBtn);
+          actions.appendChild(delBtn);
+          top.appendChild(name);
+          top.appendChild(actions);
+          const preview = document.createElement('div');
+          preview.className = 'pv';
+          preview.textContent = item.text;
+          preview.title = item.text;
+          row.appendChild(top);
+          row.appendChild(preview);
+          snippetList.appendChild(row);
+        }
+      }
+
+      async function removeSnippet(id) {
+        try {
+          const response = await fetch(`/api/snippets/${encodeURIComponent(id)}`, { method: 'DELETE' });
+          if (!response.ok) throw new Error('delete_failed');
+          await loadSnippets();
+          showToast('已删除');
+        } catch {
+          showToast('删除失败');
+        }
+      }
+
+      el('saveSnippet').addEventListener('click', async () => {
+        const text = composeCn();
+        const nameInput = el('snippetName');
+        const name = nameInput.value.trim();
+        const btn = el('saveSnippet');
+        btn.disabled = true;
+        try {
+          const response = await fetch('/api/snippets', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ name, text })
+          });
+          if (!response.ok) throw new Error('save_failed');
+          nameInput.value = '';
+          await loadSnippets();
+          showToast('已保存到片段库');
+        } catch {
+          showToast('保存失败');
+        } finally {
+          btn.disabled = false;
+        }
+      });
+
+      el('lockStyleCn').value = STYLE_CN;
+      el('lockStyleEn').value = STYLE_EN;
+      el('lockNegativeEn').value = NEGATIVE_EN;
+
+      restoreViewState();
+      buildControls();
+      render();
+      void loadSnippets();
+    </script>
+  </body>
+</html>
