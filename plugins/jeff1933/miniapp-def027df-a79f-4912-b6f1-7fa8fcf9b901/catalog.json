@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "2FA Authenticator",
+    "description": "Generate local TOTP codes from a Base32 key or otpauth link, with a countdown and saved accounts.",
+    "credit": "[Jeff1933](https://github.com/Jeff1933)"
+  },
+  "zh-CN": {
+    "title": "2FA 验证器",
+    "description": "输入 Base32 密钥或 otpauth 链接，在本机生成 TOTP 验证码，带倒计时与已保存账户。",
+    "credit": "[Jeff1933](https://github.com/Jeff1933)",
+    "readme": "README.zh-CN.md"
+  }
+}
