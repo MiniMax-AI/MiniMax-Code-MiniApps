@@ -6,8 +6,54 @@ import { join, resolve, relative, dirname, isAbsolute } from 'node:path';
 import { analyzeProject, LANGUAGE_LABELS } from './analyzer.mjs';
 import { applyTeachingPlan } from './teach.mjs';
 
-// No demo project is bundled: the user points the app at a folder on their own machine.
 const PRESET_PROJECT = '';
+const TEACH_WRITE_ENV = 'MINDMAP_TEACH_WRITE';
+const EXPORT_DOWNLOADS_ENV = 'MINDMAP_EXPORT_DOWNLOADS';
+
+function isEnabled(value) {
+  if (value === true || value === 1) return true;
+  const text = String(value === null || value === undefined ? '' : value).trim().toLowerCase();
+  return text === '1' || text === 'true' || text === 'yes' || text === 'on';
+}
+
+// Writing into the user's source files and writing into the OS Downloads folder are
+// opt-in. Both switches are off by default and can be turned on with an environment
+// variable or with the settings file in the Mini App data directory.
+async function readSettings(dataDir) {
+  let file = {};
+  try {
+    const parsed = JSON.parse(await readFile(join(dataDir, 'settings.json'), 'utf8'));
+    if (parsed && typeof parsed === 'object') file = parsed;
+  } catch (error) { }
+  return {
+    teachWriteEnabled: isEnabled(file.teachWriteEnabled) || isEnabled(process.env[TEACH_WRITE_ENV]),
+    exportToDownloads: isEnabled(file.exportToDownloads) || isEnabled(process.env[EXPORT_DOWNLOADS_ENV]),
+    settingsPath: join(dataDir, 'settings.json')
+  };
+}
+
+async function writeSettings(dataDir, patch) {
+  const current = await readSettings(dataDir);
+  const next = {
+    teachWriteEnabled: typeof patch.teachWriteEnabled === 'boolean' ? patch.teachWriteEnabled : current.teachWriteEnabled,
+    exportToDownloads: typeof patch.exportToDownloads === 'boolean' ? patch.exportToDownloads : current.exportToDownloads
+  };
+  await writeAtomic(join(dataDir, 'settings.json'), JSON.stringify(next, null, 2));
+  return next;
+}
+
+// Never overwrite an existing file: add a numbered suffix instead.
+async function uniquePath(target) {
+  if ((await pathExists(target)) !== 'file') return target;
+  const dot = target.lastIndexOf('.');
+  const stem = dot > 0 ? target.slice(0, dot) : target;
+  const ext = dot > 0 ? target.slice(dot) : '';
+  for (let i = 2; i < 100; i++) {
+    const candidate = stem + ' (' + i + ')' + ext;
+    if ((await pathExists(candidate)) !== 'file') return candidate;
+  }
+  return stem + '-' + Date.now() + ext;
+}
 
 function sendJson(response, status, payload) {
   const body = JSON.stringify(payload);
@@ -142,6 +188,27 @@ export async function start(context) {
         });
         return;
       }
+      if (request.method === 'GET' && path === '/api/settings') {
+        const settings = await readSettings(dataDir);
+        sendJson(response, 200, {
+          teachWriteEnabled: settings.teachWriteEnabled,
+          exportToDownloads: settings.exportToDownloads,
+          settingsPath: settings.settingsPath,
+          teachWriteEnv: TEACH_WRITE_ENV,
+          exportDownloadsEnv: EXPORT_DOWNLOADS_ENV
+        });
+        return;
+      }
+      if (request.method === 'POST' && path === '/api/settings') {
+        const body = await readBody(request);
+        const next = await writeSettings(dataDir, body);
+        sendJson(response, 200, {
+          teachWriteEnabled: next.teachWriteEnabled,
+          exportToDownloads: next.exportToDownloads,
+          settingsPath: join(dataDir, 'settings.json')
+        });
+        return;
+      }
       if (request.method === 'GET' && path === '/api/browse') {
         const target = normalizePath(url.searchParams.get('path'));
         if (!target || !isAbsolute(target)) { sendJson(response, 400, { error: '需要一个绝对路径' }); return; }
@@ -208,6 +275,14 @@ export async function start(context) {
       }
       if (request.method === 'POST' && path === '/api/teach/apply') {
         const body = await readBody(request);
+        const settings = await readSettings(dataDir);
+        if (!settings.teachWriteEnabled) {
+          sendJson(response, 403, {
+            error: '写回源文件默认关闭。请在「教学注释」区域点击「开启写回」，或设置环境变量 ' + TEACH_WRITE_ENV + '=1 后重启客户端。',
+            code: 'TEACH_WRITE_DISABLED'
+          });
+          return;
+        }
         if (!body.confirm) { sendJson(response, 400, { error: '需要确认后才能写入源文件' }); return; }
         const rootPath = normalizePath(body.path);
         if (!rootPath) { sendJson(response, 400, { error: '请填写工程目录' }); return; }
@@ -246,16 +321,27 @@ export async function start(context) {
       }
       if (request.method === 'POST' && path === '/api/teach/undo') {
         const body = await readBody(request);
-        const backupId = safeName(body.backupId);
-        if (!backupId) { sendJson(response, 400, { error: '缺少备份编号' }); return; }
-        const backupDir = join(dataDir, 'backups', backupId);
+        const backupId = String(body.backupId || '');
+        if (!/^b\d{10,}-\d{1,6}$/.test(backupId)) {
+          sendJson(response, 400, { error: '备份编号格式不正确' });
+          return;
+        }
+        const backupRoot = join(dataDir, 'backups');
+        const backupDir = join(backupRoot, backupId);
+        if (!isInside(backupRoot, backupDir)) { sendJson(response, 400, { error: '非法备份路径' }); return; }
         let manifest = null;
         try { manifest = JSON.parse(await readFile(join(backupDir, 'manifest.json'), 'utf8')); }
         catch (error) { sendJson(response, 404, { error: '找不到该备份' }); return; }
+        const root = normalizePath(manifest && manifest.root);
+        if (!root || (await pathExists(root)) !== 'dir') {
+          sendJson(response, 400, { error: '备份记录里的工程目录无效' });
+          return;
+        }
         const restored = [];
         for (const rel of manifest.files || []) {
           const source = join(backupDir, rel);
-          const target = join(manifest.root, rel);
+          const target = join(root, rel);
+          if (!isInside(backupDir, source) || !isInside(root, target)) { continue; }
           try {
             await mkdir(dirname(target), { recursive: true });
             await copyFile(source, target);
@@ -277,18 +363,24 @@ export async function start(context) {
         const exportDir = join(dataDir, 'exports');
         await mkdir(exportDir, { recursive: true });
         await writeAtomic(join(exportDir, fileName), content);
+        const dataPath = join(exportDir, fileName);
         let savedPath = '';
         let savedError = '';
-        const downloads = await downloadsFolder();
-        if (!downloads) {
-          savedError = '找不到「下载」文件夹';
+        const settings = await readSettings(dataDir);
+        if (!settings.exportToDownloads) {
+          savedError = '未开启直写「下载」文件夹，文件只保存在 Mini App 数据目录';
         } else {
-          try {
-            const target = join(downloads, name);
-            await writeAtomic(target, content);
-            savedPath = target;
-          } catch (error) {
-            savedError = String((error && error.message) || error);
+          const downloads = await downloadsFolder();
+          if (!downloads) {
+            savedError = '找不到「下载」文件夹';
+          } else {
+            try {
+              const target = await uniquePath(join(downloads, name));
+              await writeAtomic(target, content);
+              savedPath = target;
+            } catch (error) {
+              savedError = String((error && error.message) || error);
+            }
           }
         }
         sendJson(response, 200, {
@@ -296,8 +388,10 @@ export async function start(context) {
           downloadName: name,
           kind: body.kind || 'md',
           downloadUrl: '/api/export/download?file=' + encodeURIComponent(fileName) + '&kind=' + encodeURIComponent(body.kind || 'md'),
+          dataPath: dataPath,
           savedPath: savedPath,
           savedError: savedError,
+          downloadsEnabled: settings.exportToDownloads,
           size: content.length
         });
         return;
@@ -315,7 +409,12 @@ export async function start(context) {
         const type = fileName.endsWith('.html') ? 'text/html; charset=utf-8'
           : fileName.endsWith('.json') ? 'application/json; charset=utf-8'
             : 'text/markdown; charset=utf-8';
-        response.writeHead(200, { 'content-type': type, 'cache-control': 'no-store' });
+        response.writeHead(200, {
+          'content-type': type,
+          'cache-control': 'no-store',
+          'content-security-policy': "default-src 'none'; sandbox",
+          'x-content-type-options': 'nosniff'
+        });
         response.end(content);
         return;
       }
@@ -336,6 +435,7 @@ export async function start(context) {
         const asciiName = asciiFileName(cleanName, url.searchParams.get('kind') || '');
         response.writeHead(200, {
           'content-type': type,
+          'x-content-type-options': 'nosniff',
           'content-disposition': "attachment; filename=\"" + asciiName + "\"; filename*=UTF-8''" + encodeURIComponent(cleanName)
         });
         response.end(content);

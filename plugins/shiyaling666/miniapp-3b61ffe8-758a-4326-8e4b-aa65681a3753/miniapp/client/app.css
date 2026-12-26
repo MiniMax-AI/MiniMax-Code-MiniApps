@@ -232,3 +232,15 @@ svg.map .toggle text { font-size: 10px; fill: var(--mcode-text-muted); text-anch
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 
+
+.notice {
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--mcode-border);
+  border-radius: 10px;
+  background: var(--mcode-surface-muted);
+  color: var(--mcode-text-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.notice .btn { margin-top: 6px; }

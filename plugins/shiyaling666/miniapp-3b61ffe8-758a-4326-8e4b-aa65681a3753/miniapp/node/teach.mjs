@@ -246,8 +246,13 @@ export function applyTeachingPlan(content, entry) {
   const eol = content.indexOf('\r\n') >= 0 ? '\r\n' : '\n';
   let lines = content.split(/\r\n|\r|\n/);
   const insertions = entry.insertions.slice().sort((a, b) => b.line - a.line);
+  // The file header marker is looked up in the original file, not in the result: every
+  // inserted block carries the marker itself, so testing the result would always report
+  // "already annotated" and the file header would never be written to disk.
+  const hadHeader = content.indexOf(SENTINEL) >= 0 || content.indexOf(LEGACY_SENTINEL) >= 0;
   let applied = 0;
   let skipped = 0;
+  let addedLines = 0;
   for (const insertion of insertions) {
     const index = insertion.line - 1;
     if (index < 0 || index >= lines.length) { skipped += 1; continue; }
@@ -255,11 +260,14 @@ export function applyTeachingPlan(content, entry) {
     if (lookBack.indexOf(SENTINEL) >= 0 || lookBack.indexOf(LEGACY_SENTINEL) >= 0) { skipped += 1; continue; }
     lines = lines.slice(0, index).concat(insertion.lines, lines.slice(index));
     applied += 1;
+    addedLines += insertion.lines.length;
   }
   let out = lines.join(eol);
-  if (entry.header && entry.header.length && out.indexOf(SENTINEL) < 0 && out.indexOf(LEGACY_SENTINEL) < 0) {
+  if (entry.header && entry.header.length && !hadHeader) {
     out = entry.header.join(eol) + eol + eol + out;
+    applied += 1;
+    addedLines += entry.header.length;
   }
-  return { content: out, applied: applied, skipped: skipped };
+  return { content: out, applied: applied, skipped: skipped, addedLines: addedLines };
 }
 

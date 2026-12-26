@@ -6,6 +6,7 @@ var state = {
   analysis: null, chapter: 0, selected: '', collapsed: {}, level: 'all',
   layers: {}, search: '', chainId: '', focusFiles: [], busy: false,
   presetPath: '', lastBackupId: '', lastExport: '',
+  settings: { teachWriteEnabled: false, exportToDownloads: false },
   teachOptions: { includeHeader: true, includeTypes: true, includeMethods: true, includeFields: true, verbose: false }
 };
 
@@ -59,7 +60,9 @@ function api(path, body) {
       try { data = JSON.parse(text); } catch (error) { data = null; }
       if (!response.ok) {
         var message = (data && data.error) ? data.error : ('请求失败（' + response.status + '）');
-        throw new Error(message);
+        var failure = new Error(message);
+        failure.code = (data && data.code) ? data.code : '';
+        throw failure;
       }
       return data;
     });
@@ -79,9 +82,10 @@ function boot() {
   renderPanels();
   api('/api/state').then(function (data) {
     state.presetPath = data.presetPath || '';
-    if (!data.presetExists) { var presetBtn = $('btn-preset'); if (presetBtn) presetBtn.hidden = true; }
     $('input-path').value = data.lastProject || '';
     renderRecent(data.recentProjects || []);
+    loadSettings();
+    if (!data.presetExists) { var presetBtn = $('btn-preset'); if (presetBtn) presetBtn.hidden = true; }
     if (data.lastProject) analyze(data.lastProject, true);
     else renderEmpty();
   }).catch(function (error) {
@@ -1122,7 +1126,7 @@ function buildReadingList() {
 function openExportMenu() {
   if (!state.analysis) { toast('请先生成脑图', true); return; }
   var body = el('div');
-  body.appendChild(el('p', { class: 'status', text: '导出文件会按正常文件名存进「下载」文件夹（同时留一份在 Mini App 数据目录），不会写入工程目录。' }));
+  body.appendChild(el('p', { class: 'status', text: '导出文件会写入 Mini App 数据目录，并通过浏览器下载保存；默认不会直接写进系统「下载」文件夹，也不会写入工程目录。' }));
   if (state.lastExport) {
     body.appendChild(el('p', { class: 'status', style: 'margin:0 0 10px', text: '上次已保存：' + state.lastExport + '（双击即可打开）' }));
   }
@@ -1163,20 +1167,19 @@ function openPreview(row) {
 
 function doExport(filename, content, kind) {
   api('/api/export', { filename: filename, content: content, kind: kind }).then(function (data) {
-    if (data.savedPath) {
-      state.lastExport = data.savedPath;
-      toast('已保存到：' + data.savedPath);
-      closeModal();
-      openExportMenu();
-      return;
-    }
     var link = document.createElement('a');
     link.href = data.downloadUrl;
     link.download = data.downloadName || data.file;
     document.body.appendChild(link);
     link.click();
     link.remove();
-    toast('已导出：' + (data.downloadName || data.file) + '（浏览器下载' + (data.savedError ? '，写盘失败：' + data.savedError : '') + '）');
+    state.lastExport = data.dataPath || '';
+    var message = '已导出 ' + (data.downloadName || data.file);
+    if (data.savedPath) message += '，已保存到 ' + data.savedPath;
+    message += '；应用数据目录副本：' + (data.dataPath || '');
+    toast(message);
+    closeModal();
+    openExportMenu();
   }).catch(function (error) { toast(error.message, true); });
 }
 function buildReportHtml() {
@@ -1252,6 +1255,43 @@ function buildReportHtml() {
   return out.join('\n');
 }
 
+function loadSettings() {
+  return api('/api/settings').then(function (data) {
+    state.settings = {
+      teachWriteEnabled: Boolean(data.teachWriteEnabled),
+      exportToDownloads: Boolean(data.exportToDownloads)
+    };
+    renderTeachNotice();
+    return state.settings;
+  }).catch(function () { return state.settings; });
+}
+
+function setTeachSwitch(enabled) {
+  return api('/api/settings', { teachWriteEnabled: enabled }).then(function (data) {
+    state.settings.teachWriteEnabled = Boolean(data.teachWriteEnabled);
+    state.settings.exportToDownloads = Boolean(data.exportToDownloads);
+    renderTeachNotice();
+    toast(enabled ? '已开启写回源文件' : '已关闭写回源文件');
+  }).catch(function (error) { toast(error.message, true); });
+}
+
+function renderTeachNotice() {
+  var box = $('teach-write-box');
+  if (!box) return;
+  box.innerHTML = '';
+  if (state.settings.teachWriteEnabled) {
+    box.appendChild(el('p', { style: 'margin:0 0 6px', text: '写回源文件已开启：确认预览后会直接修改工程里的源文件，写入前自动备份，可一键回滚。' }));
+    var off = el('button', { type: 'button', class: 'btn small', text: '关闭写回' });
+    off.addEventListener('click', function () { setTeachSwitch(false); });
+    box.appendChild(off);
+  } else {
+    box.appendChild(el('p', { style: 'margin:0 0 6px', text: '写回源文件默认关闭。开启后才会修改你工程里的源文件；也可设置环境变量 MINDMAP_TEACH_WRITE=1 后重启客户端。' }));
+    var on = el('button', { type: 'button', class: 'btn small', text: '开启写回' });
+    on.addEventListener('click', function () { setTeachSwitch(true); });
+    box.appendChild(on);
+  }
+}
+
 function previewTeaching() {
   var path = $('input-path').value.trim();
   if (!path) { toast('请先填写工程目录', true); return; }
@@ -1303,6 +1343,7 @@ function applyTeaching(path) {
     openModal('教学注释已写入', body, actions);
   }).catch(function (error) {
     setStatus('写入失败', false);
+    if (error.code === 'TEACH_WRITE_DISABLED') { renderTeachNotice(); }
     toast(error.message, true);
   });
 }
