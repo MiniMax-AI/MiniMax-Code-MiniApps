@@ -1,12 +1,12 @@
 {
   "en": {
     "title": "抖音原视频提取 · Douyin Extractor",
-    "description": "Paste a Douyin share link, list every rendition the platform really serves, and download the highest-resolution watermark-free MP4; no account, no cookie, no login",
+    "description": "Paste a Douyin share link and the post type is detected automatically: it lists every rendition the platform really serves and downloads the highest-resolution watermark-free MP4, or fetches every original image plus the live-photo clips of an image post; no account, no cookie, no login",
     "credit": "[eijdmslpk](https://github.com/eijdmslpk)"
   },
   "zh-CN": {
     "title": "抖音原视频提取",
-    "description": "粘贴抖音作品链接或分享文案，列出平台实际提供的全部清晰度，下载最高画质的无水印原视频；无需账号、Cookie 或登录",
+    "description": "粘贴抖音作品链接或分享文案，自动识别作品类型：视频作品下载最高画质的无水印原视频，图文作品取回全部无水印原图与实况动态段；无需账号、Cookie 或登录",
     "readme": "README.zh-CN.md",
     "credit": "[eijdmslpk](https://github.com/eijdmslpk)"
   }
