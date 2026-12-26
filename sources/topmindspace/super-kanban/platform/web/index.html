@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Super Kanban</title>
+<style>
+html, body, #root { margin: 0; height: 100%; }
+body { font: 14px/1.5 system-ui, sans-serif; background: var(--dsw-alias-bg-base, white); }
+button, input, textarea, select { color: inherit; font: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: default; }
+:root {
+  --dsw-alias-brand-primary: #285dcc;
+  --dsw-alias-state-business-primary: #285dcc;
+  --dsw-alias-state-warn-primary: #aa5909;
+  --dsw-alias-state-success-primary: #137952;
+  --dsw-alias-label-tertiary: #606876;
+}
+:root[data-theme=dark] {
+  color-scheme: dark;
+  --dsw-alias-bg-base: #16181b;
+  --dsw-alias-bg-layer-1: #1e2126;
+  --dsw-alias-bg-module-platform: #292d33;
+  --dsw-alias-border-l1: #ffffff12;
+  --dsw-alias-border-l2: #ffffff20;
+  --dsw-alias-border-l3: #ffffff32;
+  --dsw-alias-label-primary: #f1f3f5;
+  --dsw-alias-label-secondary: #c1c7d0;
+  --dsw-alias-label-tertiary: #a9b2c0;
+  --dsw-alias-label-caption: #9ba7b6;
+  --dsw-alias-button-primary-fill: #edf1f7;
+  --dsw-alias-button-primary-hover: #dbe4f1;
+  --dsw-alias-label-primary-foreground: #171b22;
+  --dsw-alias-brand-primary: #8cb1ff;
+  --dsw-alias-state-business-primary: #8cb1ff;
+  --dsw-alias-state-warn-primary: #ffc16f;
+  --dsw-alias-state-success-primary: #70d8a9;
+  --dsw-alias-state-error-primary: #ff9191;
+  --dsw-alias-interactive-bg-hover: #ffffff10;
+  --dsw-alias-interactive-bg-active: #ffffff19;
+  --dsw-alias-bg-mask-3: #000000b8;
+  --dsw-alias-scrollbar-bg-l1: #697483;
+  --dsw-alias-scrollbar-hover-l1: #909aa9;
+  --dsw-alias-switch-thumb: #f1f3f5;
+  --dsw-alias-toast-bg: #e8edf5;
+  --dsw-alias-toast-label: #16181b;
+  --dsw-elevation-panel: 0 8px 28px #00000066;
+}
+</style>
+<script src="./react.js" defer></script>
+<script src="./react-dom.js" defer></script>
+<script src="./board.js" defer></script>
+</head>
+<body><div id="root"></div></body>
+</html>
