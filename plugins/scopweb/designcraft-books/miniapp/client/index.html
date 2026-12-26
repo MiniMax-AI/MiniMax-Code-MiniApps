@@ -1,0 +1,4051 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Libros DesignCraft</title>
+    <style>
+      :root {
+        --mcode-bg: #ffffff;
+        --mcode-bg-secondary: #f5f5f5;
+        --mcode-surface: #ffffff;
+        --mcode-surface-muted: #fafafa;
+        --mcode-text: #171717;
+        --mcode-text-muted: #666666;
+        --mcode-text-subtle: #adadad;
+        --mcode-border: #0a0a0a14;
+        --mcode-border-strong: #0a0a0af2;
+        --mcode-input-border: #0a0a0a3d;
+        --mcode-accent: #0094fc;
+        --books-mode-blue: #2b8de0;
+        --books-interval-green: #1a9d63;
+        --mcode-success: #04b54b;
+        --mcode-warning: #f56811;
+        --mcode-danger: #f73646;
+        --mcode-primary-action-bg: #171717;
+        --mcode-primary-action-text: #ffffff;
+        --mcode-backdrop: rgb(10 10 10 / 40%);
+        color-scheme: light;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme='light']) {
+          --mcode-bg: #171717;
+          --mcode-bg-secondary: #1c1c1c;
+          --mcode-surface: #262626;
+          --mcode-surface-muted: #262626;
+          --mcode-text: #ededed;
+          --mcode-text-muted: #949494;
+          --mcode-text-subtle: #666666;
+          --mcode-border: #ffffff14;
+          --mcode-border-strong: #fffffff2;
+          --mcode-input-border: #ffffff3d;
+          --mcode-accent: #0077d9;
+          --books-mode-blue: #7cc4ff;
+          --books-interval-green: #6fd8a8;
+          --mcode-success: #009c3d;
+          --mcode-warning: #e25507;
+          --mcode-danger: #e31937;
+          --mcode-primary-action-bg: #ffffff;
+          --mcode-primary-action-text: #171717;
+          --mcode-backdrop: rgb(0 0 0 / 60%);
+          color-scheme: dark;
+        }
+      }
+
+      [data-theme='dark'] {
+        --mcode-bg: #171717;
+        --mcode-bg-secondary: #1c1c1c;
+        --mcode-surface: #262626;
+        --mcode-surface-muted: #262626;
+        --mcode-text: #ededed;
+        --mcode-text-muted: #949494;
+        --mcode-text-subtle: #666666;
+        --mcode-border: #ffffff14;
+        --mcode-border-strong: #fffffff2;
+        --mcode-input-border: #ffffff3d;
+        --mcode-accent: #0077d9;
+        --books-mode-blue: #7cc4ff;
+        --books-interval-green: #6fd8a8;
+        --mcode-success: #009c3d;
+        --mcode-warning: #e25507;
+        --mcode-danger: #e31937;
+        --mcode-primary-action-bg: #ffffff;
+        --mcode-primary-action-text: #171717;
+        --mcode-backdrop: rgb(0 0 0 / 60%);
+        color-scheme: dark;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      [hidden] {
+        display: none !important;
+      }
+
+      body {
+        margin: 0;
+        background: var(--mcode-bg);
+        color: var(--mcode-text);
+        font-family: ui-sans-serif, -apple-system, system-ui, 'Segoe UI', Helvetica, Arial, sans-serif;
+        font-size: 14px;
+        line-height: 20px;
+      }
+
+      .page {
+        max-width: 1360px;
+        margin: 0 auto;
+        padding: 24px;
+      }
+
+      .page-header {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 16px;
+        margin-bottom: 24px;
+      }
+
+      h1 {
+        margin: 0;
+        font-size: 18px;
+        line-height: 28px;
+        font-weight: 600;
+      }
+
+      h2 {
+        margin: 0;
+        font-size: 16px;
+        line-height: 24px;
+        font-weight: 500;
+      }
+
+      h3 {
+        margin: 0 0 12px;
+        font-size: 16px;
+        line-height: 24px;
+        font-weight: 500;
+      }
+
+      .subtitle {
+        margin: 4px 0 0;
+        max-width: 64ch;
+        color: var(--mcode-text-muted);
+      }
+
+      .muted {
+        color: var(--mcode-text-muted);
+      }
+
+      .small {
+        font-size: 12px;
+        line-height: 16px;
+      }
+
+      .path {
+        margin: 4px 0 0;
+        font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 12px;
+        line-height: 16px;
+        color: var(--mcode-text-muted);
+        overflow-wrap: anywhere;
+      }
+
+      .layout {
+        display: grid;
+        grid-template-columns: 240px minmax(0, 1fr);
+        gap: 24px;
+        align-items: start;
+      }
+
+      .content {
+        display: grid;
+        gap: 24px;
+        min-width: 0;
+      }
+
+      .panel {
+        background: var(--mcode-surface);
+        border: 1px solid var(--mcode-border);
+        border-radius: 12px;
+        padding: 16px;
+      }
+
+      .sidebar {
+        position: sticky;
+        top: 24px;
+      }
+
+      .sidebar h2 {
+        margin-bottom: 12px;
+      }
+
+      .book-list,
+      .jobs,
+      .scan-results {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+
+      .book-list {
+        display: grid;
+        gap: 4px;
+      }
+
+      .book-item {
+        display: block;
+        width: 100%;
+        padding: 8px 10px;
+        text-align: left;
+        background: transparent;
+        border: 1px solid transparent;
+        border-radius: 8px;
+        color: inherit;
+        font: inherit;
+        cursor: pointer;
+        transition: background-color 150ms ease-out;
+      }
+
+      .book-item:hover {
+        background: var(--mcode-surface-muted);
+      }
+
+      .book-item[aria-current='true'] {
+        background: var(--mcode-surface-muted);
+        border-color: var(--mcode-border);
+        box-shadow: inset 2px 0 0 var(--mcode-accent);
+      }
+
+      .book-name {
+        display: block;
+        font-weight: 500;
+        overflow-wrap: anywhere;
+      }
+
+      .book-meta {
+        display: block;
+        margin-top: 2px;
+        font-size: 12px;
+        line-height: 16px;
+        color: var(--mcode-text-muted);
+      }
+
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        height: 36px;
+        padding: 0 14px;
+        border: 1px solid var(--mcode-input-border);
+        border-radius: 8px;
+        background: var(--mcode-surface-muted);
+        color: var(--mcode-text);
+        font: inherit;
+        cursor: pointer;
+        white-space: nowrap;
+        transition: background-color 150ms ease-out, opacity 150ms ease-out;
+      }
+
+      .btn:hover:not(:disabled) {
+        background: var(--mcode-bg-secondary);
+      }
+
+      .btn.primary {
+        background: var(--mcode-primary-action-bg);
+        border-color: transparent;
+        color: var(--mcode-primary-action-text);
+      }
+
+      .btn.primary:hover:not(:disabled) {
+        background: var(--mcode-primary-action-bg);
+        opacity: 0.88;
+      }
+
+      .btn.danger {
+        background: transparent;
+        border-color: var(--mcode-danger);
+        color: var(--mcode-danger);
+      }
+
+      .btn.small {
+        height: 32px;
+        padding: 0 12px;
+      }
+
+      .btn:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+
+      :focus-visible {
+        outline: 2px solid var(--mcode-accent);
+        outline-offset: 2px;
+      }
+
+      input[type='text'] {
+        width: 100%;
+        height: 36px;
+        padding: 0 10px;
+        border: 1px solid var(--mcode-input-border);
+        border-radius: 8px;
+        background: var(--mcode-surface);
+        color: var(--mcode-text);
+        font: inherit;
+      }
+
+      input[type='text']::placeholder {
+        color: var(--mcode-text-subtle);
+      }
+
+      input[type='text']:focus-visible {
+        outline: 2px solid var(--mcode-accent);
+        outline-offset: 1px;
+        border-color: var(--mcode-border-strong);
+      }
+
+      select,
+      input[type='number'] {
+        width: 100%;
+        height: 36px;
+        padding: 0 10px;
+        border: 1px solid var(--mcode-input-border);
+        border-radius: 8px;
+        background: var(--mcode-surface);
+        color: var(--mcode-text);
+        font: inherit;
+      }
+
+      select:focus-visible,
+      input[type='number']:focus-visible {
+        outline: 2px solid var(--mcode-accent);
+        outline-offset: 1px;
+        border-color: var(--mcode-border-strong);
+      }
+
+      .options {
+        display: grid;
+        gap: 12px;
+        padding: 12px;
+        border: 1px solid var(--mcode-border);
+        border-radius: 12px;
+        background: var(--mcode-surface-muted);
+      }
+
+      .options-title {
+        margin: 0;
+        font-size: 14px;
+        line-height: 20px;
+        font-weight: 500;
+      }
+
+      .options-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+        gap: 12px;
+      }
+
+      .checks {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+        gap: 8px 16px;
+      }
+
+      .check {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-weight: 400;
+      }
+
+      .check input {
+        width: 16px;
+        height: 16px;
+        margin: 0;
+        accent-color: var(--mcode-accent);
+      }
+
+      .job-preset {
+        padding: 2px 8px;
+        border: 1px solid var(--mcode-border);
+        border-radius: 999px;
+        font-size: 12px;
+        line-height: 16px;
+        color: var(--mcode-text-muted);
+      }
+
+      .job-warnings {
+        margin: 0;
+        font-size: 12px;
+        line-height: 16px;
+        color: var(--mcode-text-muted);
+      }
+
+      .job-warnings summary {
+        cursor: pointer;
+      }
+
+      .job-warnings ul {
+        display: grid;
+        gap: 4px;
+        margin: 8px 0 0;
+        padding-left: 18px;
+        overflow-wrap: anywhere;
+      }
+
+      .img-channel {
+        display: grid;
+        gap: 8px;
+        padding-top: 12px;
+        border-top: 1px solid var(--mcode-border);
+      }
+
+      .img-channel-name {
+        font-weight: 500;
+      }
+
+      .field {
+        display: grid;
+        gap: 4px;
+      }
+
+      label {
+        font-weight: 500;
+      }
+
+      .row {
+        display: flex;
+        gap: 8px;
+        align-items: flex-end;
+      }
+
+      .row .field {
+        flex: 1;
+        min-width: 0;
+      }
+
+      .message {
+        margin: 0;
+        padding: 10px 12px;
+        border: 1px solid var(--mcode-border);
+        border-radius: 8px;
+        background: var(--mcode-surface-muted);
+      }
+
+      .message.error {
+        border-color: var(--mcode-danger);
+        color: var(--mcode-danger);
+      }
+
+      .banner {
+        margin-bottom: 24px;
+      }
+
+      .detail-header {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 16px;
+        margin-bottom: 16px;
+      }
+
+      .detail-header > div {
+        min-width: 0;
+      }
+
+      .detail-stack {
+        display: grid;
+        gap: 16px;
+      }
+
+      .kpis {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 12px;
+      }
+
+      .kpi {
+        display: grid;
+        gap: 4px;
+        padding: 12px;
+        border: 1px solid var(--mcode-border);
+        border-radius: 12px;
+        background: var(--mcode-surface-muted);
+      }
+
+      .kpi-label {
+        font-size: 12px;
+        line-height: 16px;
+        color: var(--mcode-text-muted);
+      }
+
+      .kpi-value {
+        font-size: 24px;
+        line-height: 32px;
+        font-weight: 600;
+      }
+
+      .kpi-value.kpi-text {
+        font-size: 14px;
+        line-height: 20px;
+        font-weight: 500;
+        overflow-wrap: anywhere;
+      }
+
+      .export-form {
+        display: grid;
+        gap: 8px;
+      }
+
+      .export-status {
+        margin: 12px 0 0;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 20px;
+      }
+
+      .note {
+        margin: 12px 0 0;
+      }
+
+      .table-wrap {
+        overflow-x: auto;
+      }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+      }
+
+      th,
+      td {
+        padding: 8px 12px;
+        text-align: left;
+        border-bottom: 1px solid var(--mcode-border);
+        vertical-align: top;
+      }
+
+      th {
+        font-size: 12px;
+        line-height: 16px;
+        font-weight: 500;
+        color: var(--mcode-text-muted);
+      }
+
+      tbody tr:last-child td {
+        border-bottom: none;
+      }
+
+      .num {
+        text-align: right;
+        white-space: nowrap;
+      }
+
+      .docs-table th,
+      .docs-table td {
+        padding: 4px 10px;
+        vertical-align: middle;
+      }
+
+      .chapter-name {
+        overflow-wrap: anywhere;
+      }
+
+      .chapter-cell {
+        min-width: 170px;
+      }
+
+      /* Contenido de la celda «Capítulo» / «Intervalo» en una sola línea: sin saltos que hinchen la fila. */
+      .cell-line {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        white-space: nowrap;
+      }
+
+      .cell-line--end {
+        justify-content: flex-end;
+      }
+
+      .cell-line .badge,
+      .cell-line .mode-badge {
+        margin-left: 0;
+      }
+
+      .cell-line .chapter-meta {
+        margin-top: 0;
+      }
+
+      .chapter-label {
+        font-size: 15px;
+        font-weight: 600;
+      }
+
+      .chapter-meta {
+        display: block;
+        margin-top: 2px;
+        font-size: 12px;
+        line-height: 16px;
+        color: var(--mcode-text-muted);
+      }
+
+      .source-options {
+        display: grid;
+        gap: 6px;
+        margin: 0;
+        padding: 0;
+        border: 0;
+      }
+
+      .source-options legend {
+        padding: 0;
+        margin-bottom: 4px;
+        font-weight: 500;
+      }
+
+      .source-option {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-weight: 400;
+      }
+
+      .source-option input {
+        margin: 0;
+      }
+
+      .empty-state {
+        display: grid;
+        gap: 8px;
+        justify-items: start;
+      }
+
+      .empty-state p {
+        margin: 0;
+        max-width: 60ch;
+        color: var(--mcode-text-muted);
+      }
+
+      .jobs {
+        display: grid;
+        gap: 12px;
+      }
+
+      .job {
+        display: grid;
+        gap: 8px;
+        padding: 12px;
+        border: 1px solid var(--mcode-border);
+        border-radius: 12px;
+        background: var(--mcode-surface-muted);
+      }
+
+      .job-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .job-book {
+        font-weight: 500;
+      }
+
+      .job-meta {
+        font-size: 12px;
+        line-height: 16px;
+        color: var(--mcode-text-muted);
+      }
+
+      .job-error {
+        margin: 0;
+        color: var(--mcode-danger);
+        overflow-wrap: anywhere;
+      }
+
+      .job-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+
+      .status-label {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 2px 10px;
+        border: 1px solid currentcolor;
+        border-radius: 999px;
+        font-size: 12px;
+        line-height: 16px;
+        font-weight: 500;
+      }
+
+      .status-label::before {
+        content: '';
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: currentcolor;
+      }
+
+      .status-running {
+        color: var(--mcode-warning);
+      }
+
+      .status-done {
+        color: var(--mcode-success);
+      }
+
+      .status-failed {
+        color: var(--mcode-danger);
+      }
+
+      .status-cancelled {
+        color: var(--mcode-text-muted);
+      }
+
+      .spinner {
+        width: 14px;
+        height: 14px;
+        border: 2px solid var(--mcode-border);
+        border-top-color: var(--mcode-accent);
+        border-radius: 50%;
+        animation: spin 800ms linear infinite;
+      }
+
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+
+      dialog {
+        width: min(560px, calc(100vw - 32px));
+        padding: 20px;
+        border: 1px solid var(--mcode-border);
+        border-radius: 12px;
+        background: var(--mcode-surface);
+        color: var(--mcode-text);
+        box-shadow: 0 0 20px rgb(10 10 10 / 8%);
+      }
+
+      dialog::backdrop {
+        background: var(--mcode-backdrop);
+      }
+
+      .dialog-body {
+        display: grid;
+        gap: 12px;
+        margin-top: 16px;
+      }
+
+      .dialog-actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: 8px;
+        margin-top: 16px;
+      }
+
+      .divider {
+        height: 1px;
+        margin: 4px 0;
+        border: 0;
+        background: var(--mcode-border);
+      }
+
+      .scan-results {
+        display: grid;
+        gap: 4px;
+        max-height: 240px;
+        overflow-y: auto;
+      }
+
+      .scan-item {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 6px 8px;
+        border-radius: 8px;
+      }
+
+      .scan-item:hover {
+        background: var(--mcode-surface-muted);
+      }
+
+      .scan-item-name {
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+
+      .section-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 12px;
+      }
+
+      .section-head h3 {
+        margin: 0;
+      }
+
+      .section-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+
+      .doc-actions {
+        display: flex;
+        gap: 4px;
+        white-space: nowrap;
+      }
+
+      /* .btn.icon-btn gana a .btn.small (misma especificidad, va después): padding 0 real. */
+      .btn.icon-btn {
+        width: 32px;
+        padding: 0;
+        font-size: 16px;
+        line-height: 1;
+      }
+
+      .btn.icon-btn svg {
+        flex: none;
+        width: 16px;
+        height: 16px;
+        display: block;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        pointer-events: none;
+      }
+
+      /* Botones de fila más bajos para compactar la tabla de documentos. */
+      .docs-table .btn.small {
+        height: 26px;
+        padding: 0 10px;
+      }
+
+      .docs-table .btn.icon-btn {
+        width: 26px;
+        font-size: 15px;
+      }
+
+
+      /* Documentos cuyo número de capítulo cambia con los cambios pendientes. El tinte va en la
+         fila (y no en las celdas) porque la celda de acciones es un flex que no estira su fondo. */
+      tbody tr.renumbered {
+        background: var(--mcode-surface-muted);
+        background: color-mix(in srgb, var(--mcode-warning) 12%, transparent);
+      }
+
+      tbody tr.renumbered .chapter-label,
+      tbody tr.renumbered td.num:first-child {
+        color: var(--mcode-warning);
+      }
+
+      tbody tr[draggable='true'] {
+        cursor: grab;
+      }
+
+      tbody tr.dragging {
+        opacity: 0.5;
+      }
+
+      tbody tr.drag-over td {
+        background: var(--mcode-surface-muted);
+        box-shadow: inset 0 2px 0 var(--mcode-accent);
+      }
+
+      .badge {
+        display: inline-block;
+        margin-left: 8px;
+        padding: 0 8px;
+        border: 1px solid var(--mcode-border);
+        border-radius: 999px;
+        font-size: 12px;
+        line-height: 16px;
+        color: var(--mcode-text-muted);
+        white-space: nowrap;
+      }
+
+      .badge.renumbered-badge {
+        border-color: var(--mcode-warning);
+        color: var(--mcode-warning);
+      }
+
+      /* Origen de la numeración: una sola letra. Azul claro = Capítulo; verde = Intervalo. */
+      .mode-badge {
+        display: inline-block;
+        margin-left: 8px;
+        min-width: 18px;
+        padding: 0 5px;
+        border: 1px solid var(--mode-badge-color, var(--books-mode-blue));
+        border-radius: 4px;
+        background: color-mix(in srgb, var(--mode-badge-color, var(--books-mode-blue)) 14%, transparent);
+        color: var(--mode-badge-color, var(--books-mode-blue));
+        font-size: 12px;
+        font-weight: 600;
+        line-height: 16px;
+        text-align: center;
+        white-space: nowrap;
+      }
+
+      /* Leyenda de las letras, encima de la tabla de documentos. */
+      .mode-legend {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 20px;
+        margin: 0 0 8px;
+        font-size: 12px;
+        line-height: 16px;
+        color: var(--mcode-text-muted);
+      }
+
+      .mode-legend-group {
+        display: inline-flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px 10px;
+      }
+
+      /* El grupo «Intervalo» de la leyenda usa el verde, distinto del azul de «Capítulo». */
+      .mode-legend-group--interval {
+        --mode-badge-color: var(--books-interval-green);
+      }
+
+      .mode-legend-title {
+        font-weight: 600;
+      }
+
+      .mode-legend-item {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+      }
+
+      .mode-legend .mode-badge {
+        margin-left: 0;
+      }
+
+      .page-mode {
+        --mode-badge-color: var(--books-interval-green);
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 12px;
+        line-height: 16px;
+        color: var(--books-interval-green);
+        white-space: nowrap;
+      }
+
+      .page-mode .mode-badge {
+        margin-left: 0;
+      }
+
+      .message.warning {
+        border-color: var(--mcode-warning);
+        color: var(--mcode-warning);
+      }
+
+      .file-list {
+        list-style: none;
+        display: grid;
+        gap: 4px;
+        max-height: 260px;
+        margin: 0;
+        padding: 0;
+        overflow-y: auto;
+      }
+
+      .file-list li {
+        display: grid;
+        gap: 2px;
+        padding: 6px 8px;
+        border: 1px solid var(--mcode-border);
+        border-radius: 8px;
+        background: var(--mcode-surface-muted);
+      }
+
+      .file-list .path {
+        margin: 0;
+      }
+
+      .section-list-title {
+        font-weight: 500;
+      }
+
+      .visually-hidden {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        margin: -1px;
+        padding: 0;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
+        border: 0;
+      }
+
+      @media (max-width: 768px) {
+        .page {
+          padding: 16px;
+        }
+
+        .page-header,
+        .detail-header {
+          flex-direction: column;
+          align-items: stretch;
+        }
+
+        .layout {
+          grid-template-columns: 1fr;
+        }
+
+        .sidebar {
+          position: static;
+        }
+
+        .kpis {
+          grid-template-columns: 1fr;
+        }
+
+        .row {
+          flex-direction: column;
+          align-items: stretch;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .btn,
+        .book-item {
+          transition: none;
+        }
+
+        .spinner {
+          animation: none;
+          border-top-color: var(--mcode-border);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <header class="page-header">
+        <div>
+          <h1>Libros DesignCraft</h1>
+          <p class="subtitle">
+            Crea libros, añade y ordena sus documentos, actualiza su numeración y exporta el libro completo a un único
+            PDF con el CLI de DesignCraft, sin abrir la aplicación de escritorio.
+          </p>
+        </div>
+        <div class="section-actions">
+          <button id="add-book" class="btn" type="button">Añadir libro</button>
+          <button id="new-book" class="btn primary" type="button">Nuevo libro</button>
+        </div>
+      </header>
+
+      <p id="banner" class="message error banner" role="alert" hidden></p>
+
+      <div class="layout">
+        <aside class="panel sidebar" aria-labelledby="books-title">
+          <h2 id="books-title">Libros</h2>
+          <ul id="book-list" class="book-list"></ul>
+          <p id="books-empty" class="muted" hidden>Todavía no hay libros en la lista.</p>
+        </aside>
+
+        <main class="content">
+          <section id="no-selection" class="panel empty-state" aria-labelledby="no-selection-title">
+            <h2 id="no-selection-title">Ningún libro seleccionado</h2>
+            <p id="no-selection-text">
+              Añade un libro con su ruta .dcbook. La Mini App lo abre con el CLI de DesignCraft, muestra sus capítulos y
+              exporta el libro completo a PDF.
+            </p>
+          </section>
+
+          <section id="book-detail" aria-labelledby="book-title" hidden>
+            <header class="detail-header">
+              <div>
+                <h2 id="book-title"></h2>
+                <p id="book-path" class="path"></p>
+              </div>
+              <button id="remove-book" class="btn danger" type="button">Quitar de la lista</button>
+            </header>
+
+            <div class="detail-stack">
+              <p id="detail-status" class="muted" role="status"></p>
+              <p id="detail-error" class="message error" role="alert" hidden></p>
+
+              <section class="panel" aria-labelledby="summary-title">
+                <h3 id="summary-title">Resumen</h3>
+                <div class="kpis">
+                  <div class="kpi">
+                    <span class="kpi-label">Capítulos</span>
+                    <span id="kpi-chapters" class="kpi-value">—</span>
+                  </div>
+                  <div class="kpi">
+                    <span class="kpi-label">Páginas</span>
+                    <span id="kpi-pages" class="kpi-value">—</span>
+                  </div>
+                  <div class="kpi">
+                    <span class="kpi-label">Origen de estilos</span>
+                    <span id="kpi-style" class="kpi-value kpi-text">—</span>
+                  </div>
+                </div>
+              </section>
+
+              <section class="panel" aria-labelledby="export-title">
+                <h3 id="export-title">Exportar a PDF</h3>
+                <form id="export-form" class="export-form">
+                  <label for="export-path">Archivo PDF de salida</label>
+                  <input id="export-path" type="text" spellcheck="false" autocomplete="off" />
+                  <div class="field">
+                    <label for="export-preset">Preajuste</label>
+                    <select id="export-preset"></select>
+                  </div>
+                  <p id="preset-note" class="muted small"></p>
+
+                  <div id="export-options" class="options" role="group" aria-labelledby="options-title" hidden>
+                    <h4 id="options-title" class="options-title">Opciones del PDF</h4>
+                    <div class="field">
+                      <label for="opt-range">Intervalo de páginas</label>
+                      <input
+                        id="opt-range"
+                        type="text"
+                        spellcheck="false"
+                        autocomplete="off"
+                        placeholder="Todas las páginas (por ejemplo 1-3, 5, 8-)"
+                      />
+                    </div>
+                    <div class="checks">
+                      <label class="check"><input id="opt-spreads" type="checkbox" /> Pliegos</label>
+                      <label class="check"><input id="opt-compress" type="checkbox" /> Comprimir imágenes al exportar</label>
+                      <label class="check"><input id="opt-bleed" type="checkbox" /> Incluir sangrado del documento</label>
+                      <label class="check"><input id="opt-tagged" type="checkbox" /> PDF etiquetado</label>
+                    </div>
+                    <div class="checks">
+                      <label class="check"><input id="opt-crop" type="checkbox" /> Marcas de corte</label>
+                      <label class="check"><input id="opt-bleedmarks" type="checkbox" /> Marcas de sangrado</label>
+                      <label class="check"><input id="opt-pageinfo" type="checkbox" /> Información de página</label>
+                    </div>
+                    <div class="options-grid">
+                      <div class="field">
+                        <label for="opt-weight">Grosor de las marcas (pt)</label>
+                        <input id="opt-weight" type="number" min="0.05" max="10" step="0.05" />
+                      </div>
+                      <div class="field">
+                        <label for="opt-offset">Desplazamiento de las marcas (pt)</label>
+                        <input id="opt-offset" type="number" min="0" max="72" step="1" />
+                      </div>
+                      <div class="field">
+                        <label for="opt-standard">Estándar</label>
+                        <select id="opt-standard">
+                          <option value="none">Ninguno</option>
+                          <option value="x1a">PDF/X-1a:2003</option>
+                          <option value="x4">PDF/X-4</option>
+                          <option value="a2b">PDF/A-2b</option>
+                        </select>
+                      </div>
+                      <div class="field">
+                        <label for="opt-flatten">Acoplador de transparencia</label>
+                        <select id="opt-flatten">
+                          <option value="">Sin acoplar</option>
+                          <option value="high">Resolución alta</option>
+                          <option value="medium">Resolución media</option>
+                          <option value="low">Resolución baja</option>
+                        </select>
+                      </div>
+                    </div>
+                    <p class="muted small">
+                      Con un preajuste el libro se exporta capítulo a capítulo con estas opciones y los PDF se unen con
+                      Ghostscript. Los capítulos no se modifican.
+                    </p>
+                  </div>
+
+                  <div id="img-options" class="options" role="group" aria-labelledby="img-title">
+                    <h4 id="img-title" class="options-title">Compresión de imágenes</h4>
+                    <label class="check">
+                      <input id="img-enabled" type="checkbox" /> Comprimir y recomprimir las imágenes del PDF final
+                    </label>
+
+                    <div id="img-channels" hidden>
+                      <div class="img-channel">
+                        <span class="img-channel-name">Imágenes en color</span>
+                        <label class="check">
+                          <input id="img-color-down" type="checkbox" /> Disminuir la resolución
+                        </label>
+                        <div class="options-grid">
+                          <div class="field">
+                            <label for="img-color-ppi">Resolución (ppp)</label>
+                            <input id="img-color-ppi" type="number" min="36" max="1200" step="1" />
+                          </div>
+                          <div class="field">
+                            <label for="img-color-above">Para imágenes de más de (ppp)</label>
+                            <input id="img-color-above" type="number" min="36" max="4800" step="1" />
+                          </div>
+                          <div class="field">
+                            <label for="img-color-method">Compresión</label>
+                            <select id="img-color-method">
+                              <option value="jpeg">JPEG</option>
+                              <option value="zip">ZIP (sin pérdida)</option>
+                            </select>
+                          </div>
+                          <div class="field">
+                            <label for="img-color-quality">Calidad de imagen</label>
+                            <select id="img-color-quality">
+                              <option value="maxima">Máxima</option>
+                              <option value="alta">Alta</option>
+                              <option value="media">Media</option>
+                              <option value="baja">Baja</option>
+                              <option value="minima">Mínima</option>
+                            </select>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div class="img-channel">
+                        <span class="img-channel-name">Imágenes en escala de grises</span>
+                        <label class="check">
+                          <input id="img-gray-down" type="checkbox" /> Disminuir la resolución
+                        </label>
+                        <div class="options-grid">
+                          <div class="field">
+                            <label for="img-gray-ppi">Resolución (ppp)</label>
+                            <input id="img-gray-ppi" type="number" min="36" max="1200" step="1" />
+                          </div>
+                          <div class="field">
+                            <label for="img-gray-above">Para imágenes de más de (ppp)</label>
+                            <input id="img-gray-above" type="number" min="36" max="4800" step="1" />
+                          </div>
+                          <div class="field">
+                            <label for="img-gray-method">Compresión</label>
+                            <select id="img-gray-method">
+                              <option value="jpeg">JPEG</option>
+                              <option value="zip">ZIP (sin pérdida)</option>
+                            </select>
+                          </div>
+                          <div class="field">
+                            <label for="img-gray-quality">Calidad de imagen</label>
+                            <select id="img-gray-quality">
+                              <option value="maxima">Máxima</option>
+                              <option value="alta">Alta</option>
+                              <option value="media">Media</option>
+                              <option value="baja">Baja</option>
+                              <option value="minima">Mínima</option>
+                            </select>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div class="img-channel">
+                        <span class="img-channel-name">Imágenes monocromas</span>
+                        <label class="check">
+                          <input id="img-mono-down" type="checkbox" /> Disminuir la resolución
+                        </label>
+                        <div class="options-grid">
+                          <div class="field">
+                            <label for="img-mono-ppi">Resolución (ppp)</label>
+                            <input id="img-mono-ppi" type="number" min="36" max="1200" step="1" />
+                          </div>
+                          <div class="field">
+                            <label for="img-mono-above">Para imágenes de más de (ppp)</label>
+                            <input id="img-mono-above" type="number" min="36" max="4800" step="1" />
+                          </div>
+                          <div class="field">
+                            <label for="img-mono-method">Compresión</label>
+                            <select id="img-mono-method">
+                              <option value="ccitt">CCITT Grupo 4</option>
+                              <option value="zip">ZIP (sin pérdida)</option>
+                              <option value="runlength">RunLength</option>
+                            </select>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <p class="muted small">
+                      Se aplica al PDF final con Ghostscript, en cualquier preajuste. Sin marcar la casilla la exportación
+                      no cambia. Recomprimir un JPEG pierde una generación de calidad.
+                    </p>
+                  </div>
+
+                  <p id="export-warning" class="message error" role="alert" hidden></p>
+                  <div>
+                    <button id="export-button" class="btn primary" type="submit">Exportar PDF</button>
+                  </div>
+                </form>
+                <p id="export-status" class="export-status" role="status"></p>
+                <p class="muted small note">
+                  El libro se exporta siempre a un único PDF y los capítulos no se modifican. Mantén esta pestaña abierta
+                  hasta que termine.
+                </p>
+              </section>
+
+              <section class="panel" aria-labelledby="chapters-title">
+                <div class="section-head">
+                  <h3 id="chapters-title">Documentos del libro</h3>
+                  <div class="section-actions">
+                    <button id="add-doc" class="btn small" type="button">Añadir documento</button>
+                    <button id="update-numbering" class="btn small" type="button">Actualizar numeración</button>
+                    <button id="discard-numbering" class="btn small danger" type="button" hidden>
+                      Descartar renumeración
+                    </button>
+                  </div>
+                </div>
+                <p id="docs-status" class="muted small" role="status"></p>
+                <p id="chapters-status" class="muted small" role="status"></p>
+                <p id="docs-note" class="message warning" role="status" hidden>
+                  Has cambiado el orden del libro o la numeración de algún capítulo. Los números dentro de los documentos no
+                  cambian hasta que pulses «Actualizar numeración».
+                </p>
+                <p class="mode-legend" aria-label="Leyenda de las letras de origen de la numeración">
+                  <span class="mode-legend-group">
+                    <span class="mode-legend-title">Capítulo:</span>
+                    <span class="mode-legend-item"><span class="mode-badge">A</span> Automático</span>
+                    <span class="mode-legend-item"><span class="mode-badge">I</span> Igual que el anterior</span>
+                    <span class="mode-legend-item"><span class="mode-badge">N</span> Número propio</span>
+                  </span>
+                  <span class="mode-legend-group mode-legend-group--interval">
+                    <span class="mode-legend-title">Intervalo:</span>
+                    <span class="mode-legend-item"><span class="mode-badge">A</span> Automático</span>
+                    <span class="mode-legend-item"><span class="mode-badge">S</span> Por sección</span>
+                  </span>
+                </p>
+                <div class="table-wrap">
+                  <table class="docs-table">
+                    <caption class="visually-hidden">Documentos del libro en orden de exportación</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col" class="num">#</th>
+                        <th scope="col">Documento</th>
+                        <th scope="col">Capítulo</th>
+                        <th scope="col" class="num">Intervalo</th>
+                        <th scope="col" class="num">Páginas</th>
+                        <th scope="col">Acciones</th>
+                      </tr>
+                    </thead>
+                    <tbody id="chapters-body"></tbody>
+                  </table>
+                </div>
+                <p id="renumbered-note" class="muted small note" hidden></p>
+                <p class="muted small note">
+                  Arrastra una fila o usa los botones para cambiar el orden. Cambiar el orden solo modifica el archivo del
+                  libro; los documentos no se tocan hasta que actualices la numeración. La columna «Intervalo» es la
+                  numeración que tendrá cada documento en el libro tras pulsar «Actualizar numeración» (por ejemplo 13-16),
+                  como en el panel Libro de InDesign. La columna «Capítulo» es el número que tendrá cada documento tras
+                  actualizar la numeración; el botón con el icono de lista de cada fila cambia su origen, su número o su
+                  estilo. El botón con el icono de eslabón (Revincular) cambia el archivo al que apunta una fila cuando el
+                  documento se ha movido o se ha renombrado, y el de la cruz roja (Quitar) la saca del libro sin borrar su
+                  archivo. Pasa el cursor por un icono para ver qué hace.
+                </p>
+                <p class="muted small note">
+                  Con una letra de color se indica de dónde sale la numeración de cada documento (leyenda encima de la
+                  tabla): en azul claro las de «Capítulo» y en verde las de «Intervalo». En «Intervalo»: A si la
+                  numeración de página guardada en el documento sigue la serie del libro y S si la fijan las secciones
+                  del propio documento, en cuyo caso se muestra también el intervalo real que tiene ahora (por ejemplo
+                  «real: 1-4»). En «Capítulo»: el origen del número (A, I o N). Pasa el cursor por una letra para ver el
+                  detalle. Pulsa «Actualizar numeración» para que los documentos sigan la serie del libro.
+                </p>
+              </section>
+            </div>
+          </section>
+
+          <section class="panel" aria-labelledby="jobs-title">
+            <h2 id="jobs-title">Exportaciones recientes</h2>
+            <p id="jobs-empty" class="muted">Todavía no has exportado ningún libro.</p>
+            <ul id="jobs-list" class="jobs"></ul>
+          </section>
+        </main>
+      </div>
+    </div>
+
+    <dialog id="add-dialog" aria-labelledby="add-dialog-title">
+      <h2 id="add-dialog-title">Añadir libro</h2>
+      <div class="dialog-body">
+        <form id="add-form" class="export-form">
+          <label for="add-path">Ruta del libro (.dcbook)</label>
+          <input
+            id="add-path"
+            type="text"
+            spellcheck="false"
+            autocomplete="off"
+            placeholder="C:\carpeta\Mi libro.dcbook"
+          />
+          <div>
+            <button id="add-submit" class="btn primary" type="submit">Añadir</button>
+          </div>
+        </form>
+        <p id="add-error" class="message error" role="alert" hidden></p>
+
+        <hr class="divider" />
+
+        <form id="scan-form" class="export-form">
+          <label for="scan-dir">Buscar libros en una carpeta</label>
+          <div class="row">
+            <div class="field">
+              <input id="scan-dir" type="text" spellcheck="false" autocomplete="off" placeholder="C:\carpeta" />
+            </div>
+            <button id="scan-submit" class="btn" type="submit">Buscar</button>
+          </div>
+        </form>
+        <p id="scan-status" class="muted small" role="status"></p>
+        <ul id="scan-results" class="scan-results"></ul>
+      </div>
+      <div class="dialog-actions">
+        <button id="add-close" class="btn" type="button">Cerrar</button>
+      </div>
+    </dialog>
+
+    <dialog id="new-dialog" aria-labelledby="new-dialog-title">
+      <h2 id="new-dialog-title">Nuevo libro</h2>
+      <div class="dialog-body">
+        <form id="new-form" class="export-form">
+          <label for="new-dir">Carpeta donde se creará</label>
+          <input id="new-dir" type="text" spellcheck="false" autocomplete="off" placeholder="C:\carpeta" />
+          <label for="new-name">Nombre del libro</label>
+          <input id="new-name" type="text" spellcheck="false" autocomplete="off" placeholder="Mi libro" />
+          <p class="muted small">
+            Se creará un archivo .dcbook vacío en esa carpeta. Si ya existe uno con ese nombre, no se toca.
+          </p>
+          <div>
+            <button id="new-submit" class="btn primary" type="submit">Crear libro</button>
+          </div>
+        </form>
+        <p id="new-error" class="message error" role="alert" hidden></p>
+      </div>
+      <div class="dialog-actions">
+        <button id="new-close" class="btn" type="button">Cerrar</button>
+      </div>
+    </dialog>
+
+    <dialog id="doc-dialog" aria-labelledby="doc-dialog-title">
+      <h2 id="doc-dialog-title">Añadir documento</h2>
+      <div class="dialog-body">
+        <form id="doc-form" class="export-form">
+          <label for="doc-path">Ruta del documento (.designcraft)</label>
+          <input
+            id="doc-path"
+            type="text"
+            spellcheck="false"
+            autocomplete="off"
+            placeholder="C:\carpeta\capitulo.designcraft"
+          />
+          <div>
+            <button id="doc-submit" class="btn primary" type="submit">Añadir al final</button>
+          </div>
+        </form>
+        <p id="doc-error" class="message error" role="alert" hidden></p>
+
+        <hr class="divider" />
+
+        <form id="doc-scan-form" class="export-form">
+          <label for="doc-scan-dir">Buscar documentos en una carpeta</label>
+          <div class="row">
+            <div class="field">
+              <input id="doc-scan-dir" type="text" spellcheck="false" autocomplete="off" placeholder="C:\carpeta" />
+            </div>
+            <button id="doc-scan-submit" class="btn" type="submit">Buscar</button>
+          </div>
+        </form>
+        <p id="doc-scan-status" class="muted small" role="status"></p>
+        <ul id="doc-scan-results" class="scan-results"></ul>
+        <p class="muted small">
+          Solo se admiten documentos nativos .designcraft; un .indd o un IDML hay que convertirlos antes.
+        </p>
+      </div>
+      <div class="dialog-actions">
+        <button id="doc-close" class="btn" type="button">Cerrar</button>
+      </div>
+    </dialog>
+
+    <dialog id="relink-dialog" aria-labelledby="relink-dialog-title">
+      <h2 id="relink-dialog-title">Revincular documento</h2>
+      <div class="dialog-body">
+        <p class="muted small">Esta fila del libro apunta ahora a:</p>
+        <p id="relink-current" class="path"></p>
+        <p class="muted small">
+          El libro pasará a apuntar al archivo que elijas, en esta misma posición. Solo se modifica el archivo del libro y
+          antes se guarda una copia; los documentos no se tocan.
+        </p>
+        <form id="relink-form" class="export-form">
+          <label for="relink-path">Ruta del documento (.designcraft)</label>
+          <input
+            id="relink-path"
+            type="text"
+            spellcheck="false"
+            autocomplete="off"
+            placeholder="C:\carpeta\capitulo.designcraft"
+          />
+          <div>
+            <button id="relink-submit" class="btn primary" type="submit">Revincular</button>
+          </div>
+        </form>
+        <p id="relink-error" class="message error" role="alert" hidden></p>
+
+        <hr class="divider" />
+
+        <form id="relink-scan-form" class="export-form">
+          <label for="relink-scan-dir">Buscar documentos en una carpeta</label>
+          <div class="row">
+            <div class="field">
+              <input id="relink-scan-dir" type="text" spellcheck="false" autocomplete="off" placeholder="C:\carpeta" />
+            </div>
+            <button id="relink-scan-submit" class="btn" type="submit">Buscar</button>
+          </div>
+        </form>
+        <p id="relink-scan-status" class="muted small" role="status"></p>
+        <ul id="relink-scan-results" class="scan-results"></ul>
+      </div>
+      <div class="dialog-actions">
+        <button id="relink-close" class="btn" type="button">Cerrar</button>
+      </div>
+    </dialog>
+
+    <dialog id="numbering-dialog" aria-labelledby="numbering-title">
+      <h2 id="numbering-title">Actualizar numeración</h2>
+      <div class="dialog-body">
+        <p id="numbering-text" class="muted" style="margin: 0"></p>
+        <p id="numbering-warning" class="message warning" role="alert" hidden></p>
+        <ul id="numbering-files" class="file-list"></ul>
+        <p id="numbering-error" class="message error" role="alert" hidden></p>
+      </div>
+      <div class="dialog-actions">
+        <button id="numbering-cancel" class="btn" type="button">Cancelar</button>
+        <button id="numbering-accept" class="btn primary" type="button">Actualizar numeración</button>
+      </div>
+    </dialog>
+
+    <dialog id="chapter-dialog" aria-labelledby="chapter-dialog-title">
+      <h2 id="chapter-dialog-title">Numeración del capítulo</h2>
+      <div class="dialog-body">
+        <p id="chapter-dialog-doc" class="muted" style="margin: 0"></p>
+        <form id="chapter-form" class="export-form">
+          <fieldset class="source-options">
+            <legend>Origen del número</legend>
+            <div id="chapter-sources"></div>
+          </fieldset>
+          <div class="field" id="chapter-start-field">
+            <label for="chapter-start">Número de inicio</label>
+            <input id="chapter-start" type="number" min="1" max="99999" step="1" />
+          </div>
+          <div class="field">
+            <label for="chapter-style">Estilo</label>
+            <select id="chapter-style"></select>
+          </div>
+          <p id="chapter-preview" class="muted small" style="margin: 0" role="status"></p>
+          <div class="field">
+            <span class="section-list-title">Numeración de página guardada en el documento</span>
+            <ul id="chapter-sections" class="file-list"></ul>
+            <p class="muted small" style="margin: 0">
+              Solo lectura: la numeración de página se cambia en DesignCraft (Layout › Numbering &amp; Section Options).
+            </p>
+          </div>
+          <p class="muted small" style="margin: 0">
+            Los ajustes se guardan en el documento; antes se hace una copia de seguridad. El número dentro de los
+            documentos se escribe al pulsar «Actualizar numeración».
+          </p>
+          <div class="dialog-actions">
+            <button id="chapter-cancel" class="btn" type="button">Cancelar</button>
+            <button id="chapter-save" class="btn primary" type="submit">Guardar</button>
+          </div>
+        </form>
+        <p id="chapter-error" class="message error" role="alert" hidden></p>
+      </div>
+    </dialog>
+
+    <dialog id="confirm-dialog" aria-labelledby="confirm-title">
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-text" class="muted" style="margin: 12px 0 0"></p>
+      <div class="dialog-actions">
+        <button id="confirm-cancel" class="btn" type="button">Cancelar</button>
+        <button id="confirm-accept" class="btn primary" type="button">Confirmar</button>
+      </div>
+    </dialog>
+
+    <script>
+      (() => {
+        const VIEW_KEY = 'designcraft-books.view';
+        const numberFormat = new Intl.NumberFormat('es-ES');
+        const STATUS_TEXT = {
+          running: 'En curso',
+          done: 'Completada',
+          failed: 'Fallida',
+          cancelled: 'Cancelada',
+        };
+        // Valores por defecto del diálogo «Exportar PDF» de DesignCraft.
+        const DEFAULT_OPTIONS = {
+          range: '',
+          spreads: false,
+          compressImages: false,
+          bleed: true,
+          tagged: true,
+          marks: { crop: false, bleed: false, pageInfo: false, weight: 0.25, offset: 6 },
+          standard: 'none',
+          flatten: '',
+        };
+        // Compresión de imágenes: desactivada por defecto; los valores son los de InDesign [A medida].
+        const DEFAULT_COMPRESSION = {
+          enabled: false,
+          color: { downsample: false, ppi: 150, above: 225, method: 'jpeg', quality: 'media' },
+          gray: { downsample: false, ppi: 150, above: 225, method: 'jpeg', quality: 'media' },
+          mono: { downsample: false, ppi: 300, above: 450, method: 'ccitt' },
+        };
+
+        const state = {
+          books: [],
+          jobs: [],
+          presets: [],
+          selectedId: null,
+          detail: null,
+          defaultOutputPath: '',
+          loadingDetail: false,
+          detailError: null,
+          cliAvailable: true,
+          ghostscriptAvailable: true,
+          connectionLost: false,
+          preset: 'book',
+          mutating: false,
+          opening: false,
+          docsStatus: '',
+          pendingNumbering: [],
+          // Numeración que tenía cada documento (por ruta) antes del primer cambio pendiente.
+          renumbered: {},
+          chapters: null,
+          chaptersLoading: false,
+          chaptersError: null,
+          chapterOptions: { sources: [], styles: [], maxStart: 99999 },
+          chapterEdit: null,
+        };
+        const openWarnings = new Set();
+        let dragIndex = null;
+        let chaptersRequest = 0;
+        // El diálogo «Añadir documento» no recalcula el libro por cada documento: encola los
+        // añadidos ligeros y hace una sola lectura completa (detalle y numeración) al cerrarse.
+        let docAddChain = Promise.resolve();
+        let docDialogAdded = 0;
+
+        // Nombres de los estilos para el desplegable; la lista y los ejemplos vienen del servicio.
+        const STYLE_NAMES = {
+          arabic: 'Números arábigos',
+          upperRoman: 'Romanos en mayúsculas',
+          lowerRoman: 'Romanos en minúsculas',
+          upperLetters: 'Letras en mayúsculas',
+          lowerLetters: 'Letras en minúsculas',
+          arabicLeadingZero: 'Árabigos con cero delante',
+          arabicThreeDigits: 'Árabigos de tres cifras',
+          arabicFourDigits: 'Árabigos de cuatro cifras',
+          kanji: 'Cifras chinas',
+          symbols: 'Símbolos',
+        };
+        const SOURCE_NAMES = {
+          automatic: 'Automático',
+          sameAsPrevious: 'Igual que el anterior',
+          userDefined: 'Número propio',
+        };
+        // En la tabla solo se muestra la letra; el texto completo queda en el tooltip y en la leyenda.
+        const SOURCE_LETTERS = {
+          automatic: 'A',
+          sameAsPrevious: 'I',
+          userDefined: 'N',
+        };
+
+        const el = (id) => document.getElementById(id);
+        const els = {
+          banner: el('banner'),
+          bookList: el('book-list'),
+          booksEmpty: el('books-empty'),
+          noSelection: el('no-selection'),
+          noSelectionTitle: el('no-selection-title'),
+          noSelectionText: el('no-selection-text'),
+          detail: el('book-detail'),
+          bookTitle: el('book-title'),
+          bookPath: el('book-path'),
+          detailStatus: el('detail-status'),
+          detailError: el('detail-error'),
+          kpiChapters: el('kpi-chapters'),
+          kpiPages: el('kpi-pages'),
+          kpiStyle: el('kpi-style'),
+          exportForm: el('export-form'),
+          exportPath: el('export-path'),
+          exportButton: el('export-button'),
+          exportStatus: el('export-status'),
+          exportPreset: el('export-preset'),
+          presetNote: el('preset-note'),
+          exportOptions: el('export-options'),
+          exportWarning: el('export-warning'),
+          optRange: el('opt-range'),
+          optSpreads: el('opt-spreads'),
+          optCompress: el('opt-compress'),
+          optBleed: el('opt-bleed'),
+          optTagged: el('opt-tagged'),
+          optCrop: el('opt-crop'),
+          optBleedMarks: el('opt-bleedmarks'),
+          optPageInfo: el('opt-pageinfo'),
+          optWeight: el('opt-weight'),
+          optOffset: el('opt-offset'),
+          optStandard: el('opt-standard'),
+          optFlatten: el('opt-flatten'),
+          imgOptions: el('img-options'),
+          imgEnabled: el('img-enabled'),
+          imgChannels: el('img-channels'),
+          imgColorDown: el('img-color-down'),
+          imgColorPpi: el('img-color-ppi'),
+          imgColorAbove: el('img-color-above'),
+          imgColorMethod: el('img-color-method'),
+          imgColorQuality: el('img-color-quality'),
+          imgGrayDown: el('img-gray-down'),
+          imgGrayPpi: el('img-gray-ppi'),
+          imgGrayAbove: el('img-gray-above'),
+          imgGrayMethod: el('img-gray-method'),
+          imgGrayQuality: el('img-gray-quality'),
+          imgMonoDown: el('img-mono-down'),
+          imgMonoPpi: el('img-mono-ppi'),
+          imgMonoAbove: el('img-mono-above'),
+          imgMonoMethod: el('img-mono-method'),
+          chaptersBody: el('chapters-body'),
+          docsStatus: el('docs-status'),
+          chaptersStatus: el('chapters-status'),
+          docsNote: el('docs-note'),
+          renumberedNote: el('renumbered-note'),
+          addDoc: el('add-doc'),
+          updateNumbering: el('update-numbering'),
+          discardNumbering: el('discard-numbering'),
+          newBook: el('new-book'),
+          newDialog: el('new-dialog'),
+          newForm: el('new-form'),
+          newDir: el('new-dir'),
+          newName: el('new-name'),
+          newSubmit: el('new-submit'),
+          newError: el('new-error'),
+          newClose: el('new-close'),
+          docDialog: el('doc-dialog'),
+          docForm: el('doc-form'),
+          docPath: el('doc-path'),
+          docSubmit: el('doc-submit'),
+          docError: el('doc-error'),
+          docScanForm: el('doc-scan-form'),
+          docScanDir: el('doc-scan-dir'),
+          docScanSubmit: el('doc-scan-submit'),
+          docScanStatus: el('doc-scan-status'),
+          docScanResults: el('doc-scan-results'),
+          docClose: el('doc-close'),
+          relinkDialog: el('relink-dialog'),
+          relinkCurrent: el('relink-current'),
+          relinkForm: el('relink-form'),
+          relinkPath: el('relink-path'),
+          relinkSubmit: el('relink-submit'),
+          relinkError: el('relink-error'),
+          relinkScanForm: el('relink-scan-form'),
+          relinkScanDir: el('relink-scan-dir'),
+          relinkScanSubmit: el('relink-scan-submit'),
+          relinkScanStatus: el('relink-scan-status'),
+          relinkScanResults: el('relink-scan-results'),
+          relinkClose: el('relink-close'),
+          numberingDialog: el('numbering-dialog'),
+          numberingText: el('numbering-text'),
+          numberingWarning: el('numbering-warning'),
+          numberingFiles: el('numbering-files'),
+          numberingError: el('numbering-error'),
+          numberingCancel: el('numbering-cancel'),
+          numberingAccept: el('numbering-accept'),
+          chapterDialog: el('chapter-dialog'),
+          chapterDoc: el('chapter-dialog-doc'),
+          chapterForm: el('chapter-form'),
+          chapterSources: el('chapter-sources'),
+          chapterStartField: el('chapter-start-field'),
+          chapterStart: el('chapter-start'),
+          chapterStyle: el('chapter-style'),
+          chapterPreview: el('chapter-preview'),
+          chapterSections: el('chapter-sections'),
+          chapterError: el('chapter-error'),
+          chapterCancel: el('chapter-cancel'),
+          chapterSave: el('chapter-save'),
+          jobsEmpty: el('jobs-empty'),
+          jobsList: el('jobs-list'),
+          addBook: el('add-book'),
+          addDialog: el('add-dialog'),
+          addForm: el('add-form'),
+          addPath: el('add-path'),
+          addSubmit: el('add-submit'),
+          addError: el('add-error'),
+          addClose: el('add-close'),
+          scanForm: el('scan-form'),
+          scanDir: el('scan-dir'),
+          scanSubmit: el('scan-submit'),
+          scanStatus: el('scan-status'),
+          scanResults: el('scan-results'),
+          removeBook: el('remove-book'),
+          confirmDialog: el('confirm-dialog'),
+          confirmTitle: el('confirm-title'),
+          confirmText: el('confirm-text'),
+          confirmCancel: el('confirm-cancel'),
+          confirmAccept: el('confirm-accept'),
+        };
+
+        let pollTimer = null;
+        let detailRequest = 0;
+
+        function h(tag, props = {}, ...children) {
+          const node = document.createElement(tag);
+          for (const [key, value] of Object.entries(props)) {
+            if (value === undefined || value === null || value === false) continue;
+            if (key === 'class') node.className = value;
+            else if (key === 'text') node.textContent = value;
+            else if (key === 'dataset') Object.assign(node.dataset, value);
+            else if (key.startsWith('on')) node.addEventListener(key.slice(2).toLowerCase(), value);
+            else node.setAttribute(key, value === true ? '' : String(value));
+          }
+          for (const child of children.flat()) {
+            if (child === null || child === undefined || child === false) continue;
+            node.append(child instanceof Node ? child : document.createTextNode(String(child)));
+          }
+          return node;
+        }
+
+        // Iconos de los botones de acciones de cada fila (SVG en línea: heredan el color del botón).
+        const ROW_ICONS = {
+          open: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>',
+          numbering:
+            '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10 6h11"/><path d="M10 12h11"/><path d="M10 18h11"/><path d="M4 6h1v4"/><path d="M4 10h2"/><path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/></svg>',
+          relink:
+            '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>',
+          remove:
+            '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>',
+        };
+
+        function rowIcon(name) {
+          const template = document.createElement('template');
+          template.innerHTML = ROW_ICONS[name];
+          return template.content.firstElementChild;
+        }
+
+        async function api(path, { method = 'GET', body } = {}) {
+          const response = await fetch(path, {
+            method,
+            headers: body === undefined ? undefined : { 'content-type': 'application/json' },
+            body: body === undefined ? undefined : JSON.stringify(body),
+          });
+          let payload = null;
+          try {
+            payload = await response.json();
+          } catch {
+            payload = null;
+          }
+          if (!response.ok) {
+            const error = new Error(payload?.error?.message || 'No se ha podido completar la operación.');
+            error.code = payload?.error?.code || `http_${response.status}`;
+            throw error;
+          }
+          return payload;
+        }
+
+        function formatInt(value) {
+          return Number.isFinite(value) ? numberFormat.format(value) : '—';
+        }
+
+        /**
+         * La numeración que tendrá el documento en el libro, como en el panel Libro de InDesign:
+         * «13-16», o solo «15» si tiene una página. Sin páginas (el archivo no existe) no hay
+         * intervalo. Cifras sin separador de miles, igual que InDesign.
+         */
+        function pageRange(chapter) {
+          const first = chapter?.firstPage;
+          const pages = chapter?.pages;
+          if (!Number.isFinite(first) || !Number.isFinite(pages) || pages < 1) return '—';
+          return pages === 1 ? String(first) : `${first}-${first + pages - 1}`;
+        }
+
+        function formatBytes(bytes) {
+          if (!Number.isFinite(bytes)) return '—';
+          const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+          let value = bytes;
+          let unit = 0;
+          while (value >= 1024 && unit < units.length - 1) {
+            value /= 1024;
+            unit += 1;
+          }
+          const digits = value >= 100 || unit === 0 ? 0 : 1;
+          return `${value.toLocaleString('es-ES', { maximumFractionDigits: digits })} ${units[unit]}`;
+        }
+
+        function formatDateTime(iso) {
+          if (!iso) return '—';
+          const date = new Date(iso);
+          return Number.isNaN(date.getTime())
+            ? '—'
+            : date.toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' });
+        }
+
+        function formatElapsed(iso) {
+          const seconds = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
+          const minutes = Math.floor(seconds / 60);
+          const rest = String(seconds % 60).padStart(2, '0');
+          return minutes > 0 ? `${minutes} min ${rest} s` : `${rest} s`;
+        }
+
+        function selectedBook() {
+          return state.books.find((book) => book.id === state.selectedId) || null;
+        }
+
+        function statusLabel(status) {
+          return h('span', { class: `status-label status-${status}` }, STATUS_TEXT[status] || status);
+        }
+
+        function withFocusRestore(container, render) {
+          const active = document.activeElement;
+          const key = active && container.contains(active) ? active.dataset.key : null;
+          render();
+          if (key) {
+            const target = container.querySelector(`[data-key="${key}"]`);
+            if (target) target.focus();
+          }
+        }
+
+        function saveView() {
+          try {
+            localStorage.setItem(
+              VIEW_KEY,
+              JSON.stringify({
+                selectedId: state.selectedId,
+                preset: state.preset,
+                pendingNumbering: state.pendingNumbering,
+                renumbered: state.renumbered,
+              }),
+            );
+          } catch {
+            // sin almacenamiento local: la selección no se recuerda
+          }
+        }
+
+        function sanitizeRenumbered(value) {
+          const result = {};
+          if (!value || typeof value !== 'object' || Array.isArray(value)) return result;
+          for (const [bookId, entries] of Object.entries(value)) {
+            if (!/^[a-f0-9]{16}$/.test(bookId)) continue;
+            if (!entries || typeof entries !== 'object' || Array.isArray(entries)) continue;
+            const baseline = Object.create(null);
+            for (const [path, number] of Object.entries(entries)) {
+              if (typeof path === 'string' && Number.isInteger(number)) baseline[path] = number;
+            }
+            // Una línea base vacía no dice nada (se guardó con el libro sin documentos): se descarta.
+            if (Object.keys(baseline).length > 0) result[bookId] = baseline;
+          }
+          return result;
+        }
+
+        function loadView() {
+          try {
+            const raw = localStorage.getItem(VIEW_KEY);
+            const parsed = raw ? JSON.parse(raw) : null;
+            return {
+              selectedId: typeof parsed?.selectedId === 'string' ? parsed.selectedId : null,
+              preset: typeof parsed?.preset === 'string' ? parsed.preset : null,
+              pendingNumbering: Array.isArray(parsed?.pendingNumbering)
+                ? parsed.pendingNumbering.filter((id) => typeof id === 'string')
+                : [],
+              renumbered: sanitizeRenumbered(parsed?.renumbered),
+            };
+          } catch {
+            return { selectedId: null, preset: null, pendingNumbering: [], renumbered: {} };
+          }
+        }
+
+        function markPendingNumbering(bookId) {
+          if (!state.pendingNumbering.includes(bookId)) state.pendingNumbering.push(bookId);
+          saveView();
+        }
+
+        function clearPendingNumbering(bookId) {
+          state.pendingNumbering = state.pendingNumbering.filter((id) => id !== bookId);
+          saveView();
+        }
+
+        /** La marca de pendiente la manda el servicio; la local solo refleja su última respuesta. */
+        function syncPendingNumbering(bookId, pending) {
+          if (pending) markPendingNumbering(bookId);
+          else {
+            clearPendingNumbering(bookId);
+            clearRenumbered(bookId);
+          }
+        }
+
+        /** ¿El libro tiene cambios sin aplicar a los documentos? Lo dice el servicio; la marca
+         *  local solo cubre los cambios hechos antes de que el servicio lo registrara. */
+        function isPendingNumbering(book) {
+          return Boolean(book?.pending) || state.pendingNumbering.includes(book?.id);
+        }
+
+        // ── Documentos que se renumerarán ──────────────────────────────────────────────────
+        // Al cambiar el libro (orden, documentos o ajustes de numeración) se guarda el número de
+        // capítulo que tenía cada documento antes del primer cambio pendiente y se compara por
+        // ruta con el que tendrá tras «Actualizar numeración». Los que cambian se muestran en
+        // otro color; un documento añadido no tiene número anterior y no se marca.
+
+        function renumberedBaseline(bookId) {
+          const stored = state.renumbered[bookId];
+          return stored && typeof stored === 'object' ? stored : null;
+        }
+
+        /** Guarda la numeración actual del libro si aún no había una pendiente de comparar. */
+        function captureNumberingBaseline(bookId) {
+          if (renumberedBaseline(bookId)) return;
+          const rows = state.chapters && state.chapters.bookId === bookId ? state.chapters.rows : null;
+          if (!Array.isArray(rows)) return;
+          const baseline = Object.create(null);
+          for (const row of rows) {
+            if (!row?.readable || !Number.isInteger(row.resolvedNumber)) continue;
+            baseline[row.path] = row.resolvedNumber;
+          }
+          // Sin ningún número que comparar (libro vacío o sin leer) no hay línea base que guardar.
+          if (Object.keys(baseline).length === 0) return;
+          state.renumbered[bookId] = baseline;
+          saveView();
+        }
+
+        function clearRenumbered(bookId) {
+          if (!(bookId in state.renumbered)) return;
+          delete state.renumbered[bookId];
+          saveView();
+        }
+
+        /** Ruta del documento → { before, after } de los que cambian de número de capítulo. */
+        function renumberedChanges(bookId) {
+          const changes = new Map();
+          const baseline = renumberedBaseline(bookId);
+          const rows = state.chapters && state.chapters.bookId === bookId ? state.chapters.rows : null;
+          if (!baseline || !Array.isArray(rows)) return changes;
+          for (const row of rows) {
+            if (!row?.readable || !Number.isInteger(row.resolvedNumber)) continue;
+            const before = baseline[row.path];
+            if (!Number.isInteger(before) || before === row.resolvedNumber) continue;
+            changes.set(row.path, { before, after: row.resolvedNumber });
+          }
+          return changes;
+        }
+
+        function renderBanner() {
+          let text = null;
+          if (!state.cliAvailable) {
+            text =
+              'No se encuentra el CLI de DesignCraft en la ruta configurada. Instálalo o revisa la variable DESIGNCRAFT_CLI.';
+          } else if (state.connectionLost) {
+            text = 'Se ha perdido la conexión con el servicio. Recarga la página para continuar.';
+          }
+          els.banner.hidden = !text;
+          els.banner.textContent = text || '';
+        }
+
+        function renderBooks() {
+          withFocusRestore(els.bookList, () => {
+            els.bookList.replaceChildren(
+              ...state.books.map((book) => {
+                const known = book.lastKnown;
+                const meta = known
+                  ? `${formatInt(known.chapters)} ${known.chapters === 1 ? 'capítulo' : 'capítulos'} · ${formatInt(known.pages)} ${known.pages === 1 ? 'página' : 'páginas'}`
+                  : 'Sin leer todavía';
+                return h(
+                  'li',
+                  {},
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      class: 'book-item',
+                      'aria-current': book.id === state.selectedId ? 'true' : 'false',
+                      dataset: { key: `book-${book.id}` },
+                      onclick: () => selectBook(book.id),
+                    },
+                    h('span', { class: 'book-name', text: book.name }),
+                    h('span', { class: 'book-meta', text: meta }),
+                  ),
+                );
+              }),
+            );
+          });
+          els.booksEmpty.hidden = state.books.length > 0;
+        }
+
+        // ── Numeración de capítulo ────────────────────────────────────────────────────────
+        // La columna «Capítulo» y la vista previa del diálogo usan la misma regla que el motor
+        // (book.paginate): automático = uno más que el anterior; número propio = el del documento;
+        // igual que el anterior = el del documento previo. El número que se muestra siempre viene
+        // del servicio; esto solo sirve para la vista previa antes de guardar.
+
+        const ROMAN_TABLE = [
+          [1000, 'M'],
+          [900, 'CM'],
+          [500, 'D'],
+          [400, 'CD'],
+          [100, 'C'],
+          [90, 'XC'],
+          [50, 'L'],
+          [40, 'XL'],
+          [10, 'X'],
+          [9, 'IX'],
+          [5, 'V'],
+          [4, 'IV'],
+          [1, 'I'],
+        ];
+        const KANJI_DIGITS = ['〇', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
+        const SYMBOLS = ['*', '†', '‡', '§', '¶', '‖'];
+
+        function romanNumber(value) {
+          let rest = value;
+          let out = '';
+          for (const [amount, symbol] of ROMAN_TABLE) {
+            while (rest >= amount) {
+              out += symbol;
+              rest -= amount;
+            }
+          }
+          return out;
+        }
+
+        function lettersNumber(value) {
+          if (value === 0) return '';
+          const letter = String.fromCharCode(65 + ((value - 1) % 26));
+          return letter.repeat(Math.floor((value - 1) / 26) + 1);
+        }
+
+        function formatChapterNumber(value, style) {
+          const repeated =
+            style === 'upperRoman' ||
+            style === 'lowerRoman' ||
+            style === 'upperLetters' ||
+            style === 'lowerLetters' ||
+            style === 'symbols';
+          if (repeated && value > 3999) return String(value);
+          switch (style) {
+            case 'upperRoman':
+              return romanNumber(value);
+            case 'lowerRoman':
+              return romanNumber(value).toLowerCase();
+            case 'upperLetters':
+              return lettersNumber(value);
+            case 'lowerLetters':
+              return lettersNumber(value).toLowerCase();
+            case 'symbols': {
+              const index = Math.max(value, 1) - 1;
+              return SYMBOLS[index % SYMBOLS.length].repeat(Math.floor(index / SYMBOLS.length) + 1);
+            }
+            case 'kanji':
+              return String(value).replace(/\d/g, (digit) => KANJI_DIGITS[Number(digit)]);
+            case 'arabicLeadingZero':
+              return String(value).padStart(2, '0');
+            case 'arabicThreeDigits':
+              return String(value).padStart(3, '0');
+            case 'arabicFourDigits':
+              return String(value).padStart(4, '0');
+            default:
+              return String(value);
+          }
+        }
+
+        function resolveChapterNumbers(settings) {
+          let chapter = 0;
+          let estimated = false;
+          return settings.map((entry) => {
+            if (!entry) {
+              chapter += 1;
+              estimated = true;
+              return { number: null, estimated: true };
+            }
+            if (entry.source === 'userDefined') chapter = Math.max(entry.number, 1);
+            else if (entry.source === 'sameAsPrevious') chapter = Math.max(chapter, 1);
+            else chapter += 1;
+            return { number: chapter, estimated };
+          });
+        }
+
+        function chapterRows() {
+          const book = selectedBook();
+          return book && state.chapters && state.chapters.bookId === book.id ? state.chapters.rows : null;
+        }
+
+        async function loadChapters(bookId) {
+          const request = ++chaptersRequest;
+          state.chaptersLoading = true;
+          state.chaptersError = null;
+          renderDetail();
+          try {
+            const result = await api(`/api/books/${encodeURIComponent(bookId)}/chapters`);
+            if (request !== chaptersRequest) return;
+            state.chapters = { bookId, rows: Array.isArray(result.chapters) ? result.chapters : [] };
+          } catch (error) {
+            if (request !== chaptersRequest) return;
+            state.chapters = null;
+            state.chaptersError = error.message;
+          } finally {
+            if (request === chaptersRequest) {
+              state.chaptersLoading = false;
+              renderDetail();
+            }
+          }
+        }
+
+        function styleLabel(style) {
+          return state.chapterOptions.styles.find((entry) => entry.id === style)?.label || style || '—';
+        }
+
+        function sourceText(row) {
+          if (row.source === 'userDefined') return `Número propio (${row.start})`;
+          return SOURCE_NAMES[row.source] || '—';
+        }
+
+        function sourceLetter(row) {
+          return SOURCE_LETTERS[row.source] || '—';
+        }
+
+        // ── Numeración real de página de cada documento ────────────────────────────────────
+        // Lo que el documento tiene guardado en sus secciones (document.json › sections), no la
+        // serie que le asigna el libro. Una sección sin número inicial continúa la anterior.
+
+        function realPageRange(sections, pages) {
+          if (!Array.isArray(sections) || sections.length === 0) return null;
+          if (!Number.isFinite(pages) || pages < 1) return null;
+          const ordered = [...sections].sort((a, b) => a.page - b.page);
+          if (ordered[0].page > 1) return null;
+          let first = null;
+          let last = null;
+          let previousEnd = null;
+          let continuous = true;
+          for (let index = 0; index < ordered.length; index += 1) {
+            const section = ordered[index];
+            const next = ordered[index + 1];
+            const endPage = next ? Math.min(next.page - 1, pages) : pages;
+            if (endPage < section.page) continue;
+            let start = Number.isInteger(section.startNumber) ? section.startNumber : null;
+            if (start === null) {
+              if (previousEnd === null) return null;
+              start = previousEnd + 1;
+            } else if (previousEnd !== null && start !== previousEnd + 1) {
+              continuous = false;
+            }
+            const end = start + (endPage - section.page);
+            if (first === null) first = start;
+            last = end;
+            previousEnd = end;
+          }
+          if (first === null) return null;
+          return { first, last, continuous };
+        }
+
+        function rangeText(first, last) {
+          return first === last ? String(first) : `${first}-${last}`;
+        }
+
+        /**
+         * Origen de la numeración de página del documento: «Automático» si sus secciones siguen
+         * la serie que le asigna el libro; «Por sección» si el documento fija sus propios números.
+         */
+        function pageNumberingInfo(chapter, row) {
+          const real = realPageRange(row?.sections, chapter.pages);
+          if (!real) return null;
+          const bookFirst = chapter.firstPage;
+          const bookLast =
+            Number.isFinite(bookFirst) && Number.isFinite(chapter.pages) ? bookFirst + chapter.pages - 1 : null;
+          const followsBook =
+            bookLast !== null && real.first === bookFirst && real.last === bookLast && real.continuous;
+          return {
+            mode: followsBook ? 'automatic' : 'section',
+            label: followsBook ? 'Automático' : 'Por sección',
+            letter: followsBook ? 'A' : 'S',
+            realText: rangeText(real.first, real.last),
+            bookText: bookLast === null ? null : rangeText(bookFirst, bookLast),
+            continuous: real.continuous,
+            sections: (row.sections || []).map((section) =>
+              `Página ${section.page}: ${
+                Number.isInteger(section.startNumber) ? `empieza en ${section.startNumber}` : 'continúa'
+              }`,
+            ),
+          };
+        }
+
+        /** La celda «Intervalo»: la serie del libro y, en verde, el origen y el número real. */
+        function pageCell(chapter, row) {
+          const info = pageNumberingInfo(chapter, row);
+          if (!info) return h('td', { class: 'num', text: pageRange(chapter) });
+          const own = info.mode === 'section';
+          const title = own
+            ? `El documento fija su propia numeración de página: ${info.realText}${
+                info.continuous ? '' : ' (con saltos)'
+              }. El libro le asigna ${info.bookText ?? '—'}. Secciones del documento: ${info.sections.join('; ')}.`
+            : `La numeración de página del documento sigue la serie del libro (${info.realText}).`;
+          return h(
+            'td',
+            { class: 'num' },
+            h(
+              'div',
+              { class: 'cell-line cell-line--end' },
+              h('span', { text: pageRange(chapter) }),
+              h(
+                'span',
+                { class: 'page-mode', title },
+                h('span', { class: 'mode-badge', text: info.letter, 'aria-label': info.label }),
+                own ? h('span', { class: 'page-real', text: `real: ${info.realText}` }) : null,
+              ),
+            ),
+          );
+        }
+
+        function chapterCell(chapter, busy, change) {
+          const rows = chapterRows();
+          const row = rows ? rows[chapter.index] : null;
+          if (!row) {
+            const text = state.chaptersLoading ? 'Leyendo…' : state.chaptersError ? 'Sin datos' : '—';
+            return h('td', { class: 'chapter-cell' }, h('span', { class: 'muted small', text }));
+          }
+          if (!row.readable) {
+            return h(
+              'td',
+              { class: 'chapter-cell' },
+              h('span', { class: 'muted small', text: 'No se pudo leer' }),
+              h('span', { class: 'chapter-meta', text: 'No existe o no se puede abrir' }),
+            );
+          }
+          const label = row.resolvedLabel ?? '—';
+          const editable = isNativeDocument(chapter.resolved);
+          return h(
+            'td',
+            { class: 'chapter-cell' },
+            h(
+              'div',
+              { class: 'cell-line' },
+              h('span', {
+                class: 'chapter-label',
+                text: row.estimated ? `≈ ${label}` : label,
+                title: row.estimated
+                  ? 'Número orientativo: hay un documento anterior que no se ha podido leer.'
+                  : undefined,
+              }),
+              change
+                ? h('span', {
+                    class: 'badge renumbered-badge',
+                    text: 'Se renumerará',
+                    title: `Antes: ${formatChapterNumber(change.before, row.style)} → ahora: ${formatChapterNumber(change.after, row.style)}`,
+                  })
+                : null,
+              h('span', {
+                class: 'mode-badge',
+                text: sourceLetter(row),
+                title: `Origen del número de capítulo: ${sourceText(row)}.`,
+                'aria-label': sourceText(row),
+              }),
+              h('span', { class: 'chapter-meta', text: styleLabel(row.style) }),
+              editable
+                ? h(
+                    'button',
+                    {
+                      type: 'button',
+                      class: 'btn small icon-btn',
+                      disabled: busy,
+                      dataset: { key: `numbering-${chapter.path}` },
+                      'aria-label': `Numeración de ${chapter.name}`,
+                      title: `Cambiar la numeración de ${chapter.name}`,
+                      onclick: () => openChapterDialog(chapter.index),
+                    },
+                    rowIcon('numbering'),
+                  )
+                : h('span', {
+                    class: 'chapter-meta',
+                    text: 'IDML',
+                    title: 'Un IDML no se puede modificar: convierte el capítulo a un documento .designcraft para cambiar su numeración.',
+                  }),
+            ),
+          );
+        }
+
+        function isNativeDocument(filePath) {
+          return /\.designcraft$/i.test(filePath || '');
+        }
+
+        function chapterPreviewText(index, source, start, style) {
+          const rows = chapterRows();
+          if (!rows || !rows[index]) return '';
+          if (source === 'userDefined' && (!Number.isInteger(start) || start < 1 || start > state.chapterOptions.maxStart)) {
+            return `Vista previa: escribe un número de inicio entre 1 y ${state.chapterOptions.maxStart}.`;
+          }
+          const settings = rows.map((row, position) => {
+            if (position === index) return { source, number: start, style };
+            return row.readable ? { source: row.source, number: row.start ?? row.number, style: row.style } : null;
+          });
+          const resolved = resolveChapterNumbers(settings);
+          const own = resolved[index];
+          if (own.number === null) return 'Vista previa: no se puede calcular el número de este documento.';
+          let text = `Vista previa: este documento será el capítulo ${formatChapterNumber(own.number, style)}.`;
+          const next = resolved[index + 1];
+          if (next && next.number !== null) {
+            text += ` El siguiente será ${formatChapterNumber(next.number, rows[index + 1].style)}.`;
+          }
+          if (own.estimated) {
+            text += ' Los números desde aquí son orientativos porque hay un documento anterior que no se ha podido leer.';
+          }
+          return text;
+        }
+
+        function renderChapterSources(selected) {
+          els.chapterSources.replaceChildren(
+            ...state.chapterOptions.sources.map((option) =>
+              h(
+                'label',
+                { class: 'source-option' },
+                h('input', {
+                  type: 'radio',
+                  name: 'chapter-source',
+                  value: option.id,
+                  checked: option.id === selected,
+                }),
+                option.label,
+              ),
+            ),
+          );
+        }
+
+        function renderChapterStyles(selected) {
+          const options = state.chapterOptions.styles.map((option) =>
+            h('option', {
+              value: option.id,
+              text: `${STYLE_NAMES[option.id] || option.id} (${option.label})`,
+            }),
+          );
+          if (selected && !state.chapterOptions.styles.some((option) => option.id === selected)) {
+            // El documento usa un estilo que esta versión de DesignCraft no puede guardar.
+            options.push(
+              h('option', {
+                value: selected,
+                disabled: true,
+                selected: true,
+                text: `${STYLE_NAMES[selected] || selected} (esta versión de DesignCraft no lo puede guardar)`,
+              }),
+            );
+          }
+          els.chapterStyle.replaceChildren(...options);
+          if (!els.chapterStyle.value || els.chapterStyle.selectedIndex < 0) els.chapterStyle.selectedIndex = 0;
+          if (selected && state.chapterOptions.styles.some((option) => option.id === selected)) {
+            els.chapterStyle.value = selected;
+          }
+        }
+
+        function currentChapterForm() {
+          return {
+            source: els.chapterSources.querySelector('input:checked')?.value || 'automatic',
+            start: Number(els.chapterStart.value),
+            style: els.chapterStyle.value,
+          };
+        }
+
+        function updateChapterForm() {
+          const { source, start, style } = currentChapterForm();
+          els.chapterStartField.hidden = source !== 'userDefined';
+          const edit = state.chapterEdit;
+          els.chapterPreview.textContent = edit ? chapterPreviewText(edit.index, source, start, style) : '';
+        }
+
+        function showChapterError(message) {
+          els.chapterError.textContent = message;
+          els.chapterError.hidden = !message;
+        }
+
+        function sectionText(section) {
+          const parts = [
+            section.startNumber === null
+              ? 'continúa la numeración anterior'
+              : `empieza en ${section.startNumber}`,
+          ];
+          if (section.style) parts.push(STYLE_NAMES[section.style] || section.style);
+          if (section.prefix) {
+            parts.push(`prefijo «${section.prefix}»${section.includePrefix ? '' : ' (no se incluye)'}`);
+          }
+          if (section.marker) parts.push(`marcador «${section.marker}»`);
+          return parts.join(' · ');
+        }
+
+        // La numeración de página que el documento tiene guardada (sus secciones). Es solo lectura:
+        // el plugin no la modifica, la muestra para que se vea la configuración real del documento.
+        function renderChapterSections(row) {
+          const sections = row?.sections;
+          let items;
+          if (!Array.isArray(sections)) {
+            items = [
+              h('li', {
+                class: 'muted small',
+                text: 'No se ha podido leer la numeración de página de este documento.',
+              }),
+            ];
+          } else if (sections.length === 0) {
+            items = [h('li', { class: 'muted small', text: 'Este documento no tiene secciones de numeración de página.' })];
+          } else {
+            items = sections.map((section) =>
+              h(
+                'li',
+                {},
+                h('span', { text: `Página ${section.page} del documento` }),
+                h('span', { class: 'muted small', text: sectionText(section) }),
+              ),
+            );
+          }
+          els.chapterSections.replaceChildren(...items);
+        }
+
+        async function openChapterDialog(index) {
+          const book = selectedBook();
+          const chapter = state.detail?.chapters?.[index];
+          if (!book || !chapter) return;
+          state.chapterEdit = null;
+          showChapterError('');
+          els.chapterDoc.textContent = `Documento ${index + 1} de ${state.detail.chapters.length}: ${chapter.name}`;
+          els.chapterSources.replaceChildren();
+          els.chapterStyle.replaceChildren();
+          els.chapterPreview.textContent = '';
+          els.chapterSections.replaceChildren();
+          els.chapterSave.disabled = true;
+          els.chapterCancel.disabled = true;
+          els.chapterDialog.showModal();
+          let row = chapterRows()?.[index] ?? null;
+          if (!row) {
+            try {
+              const result = await api(`/api/books/${encodeURIComponent(book.id)}/documents/${index}/numbering`);
+              row = result.chapters?.[0] ?? null;
+            } catch (error) {
+              showChapterError(error.message);
+              els.chapterCancel.disabled = false;
+              return;
+            }
+          }
+          if (!row || !row.readable) {
+            showChapterError('No se ha podido leer la numeración de este documento.');
+            els.chapterCancel.disabled = false;
+            return;
+          }
+          state.chapterEdit = { bookId: book.id, index, row };
+          els.chapterStart.max = String(state.chapterOptions.maxStart);
+          els.chapterStart.value = String(row.start ?? row.resolvedNumber ?? 1);
+          renderChapterSources(row.source);
+          renderChapterStyles(row.style);
+          renderChapterSections(row);
+          updateChapterForm();
+          els.chapterSave.disabled = false;
+          els.chapterCancel.disabled = false;
+          const focus =
+            els.chapterSources.querySelector('input:checked') || els.chapterSources.querySelector('input');
+          if (focus) focus.focus();
+        }
+
+        async function saveChapterNumbering(event) {
+          event.preventDefault();
+          const edit = state.chapterEdit;
+          const book = selectedBook();
+          if (!edit || !book || edit.bookId !== book.id) return;
+          const { source, start, style } = currentChapterForm();
+          if (!state.chapterOptions.styles.some((option) => option.id === style)) {
+            showChapterError('Elige un estilo que esta versión de DesignCraft pueda guardar.');
+            return;
+          }
+          if (source === 'userDefined' && (!Number.isInteger(start) || start < 1 || start > state.chapterOptions.maxStart)) {
+            showChapterError(`El número de inicio debe estar entre 1 y ${state.chapterOptions.maxStart}.`);
+            return;
+          }
+          const body = { confirm: true, source, style };
+          if (source === 'userDefined') body.start = start;
+          els.chapterSave.disabled = true;
+          els.chapterCancel.disabled = true;
+          showChapterError('');
+          try {
+            const result = await runMutation(
+              (id) =>
+                api(`/api/books/${encodeURIComponent(id)}/documents/${edit.index}/numbering`, {
+                  method: 'POST',
+                  body,
+                }),
+              {
+                rethrow: true,
+                status: `Numeración de «${edit.row.name}» guardada. Pulsa «Actualizar numeración» para escribir los números en los documentos.`,
+              },
+            );
+            if (result) {
+              state.chapterEdit = null;
+              els.chapterDialog.close();
+            }
+          } catch (error) {
+            // El error se muestra en el diálogo; el aviso de la página no hace falta detrás.
+            state.detailError = null;
+            renderDetail();
+            showChapterError(error.message);
+            els.chapterSave.disabled = false;
+            els.chapterCancel.disabled = false;
+          }
+        }
+
+        function renderDocuments(book, detail) {
+          const running = state.jobs.some((job) => job.bookId === book.id && job.status === 'running');
+          const busy = state.mutating || state.loadingDetail || running;
+          els.addDoc.disabled = busy;
+          els.updateNumbering.disabled = busy || !detail || detail.chaptersCount === 0;
+          const discardable = Boolean(book.pending) && book.pending.restorable !== false;
+          els.discardNumbering.hidden = !discardable;
+          els.discardNumbering.disabled = busy || !detail;
+          els.docsStatus.textContent = state.mutating ? 'Aplicando el cambio en el libro…' : state.docsStatus;
+          els.docsNote.hidden = !isPendingNumbering(book);
+          els.docsNote.textContent = discardable
+            ? 'Has cambiado el orden del libro o la numeración de algún capítulo. Los números dentro de los documentos no cambian hasta que pulses «Actualizar numeración»; «Descartar renumeración» vuelve al estado anterior a esos cambios sin aplicarlos.'
+            : 'Has cambiado el orden del libro o la numeración de algún capítulo. Los números dentro de los documentos no cambian hasta que pulses «Actualizar numeración».';
+          const renumbered = detail ? renumberedChanges(book.id) : new Map();
+          const renumberedCount = renumbered.size;
+          els.renumberedNote.hidden = renumberedCount === 0;
+          els.renumberedNote.textContent = renumberedCount
+            ? `En naranja: ${renumberedCount} ${renumberedCount === 1 ? 'documento cambia' : 'documentos cambian'} de número de capítulo con los cambios pendientes. El número nuevo se escribirá dentro de los documentos al pulsar «Actualizar numeración».`
+            : '';
+          els.chaptersStatus.className = state.chaptersError ? 'message error' : 'muted small';
+          els.chaptersStatus.textContent = state.chaptersError
+            ? `No se ha podido leer la numeración de los capítulos: ${state.chaptersError}`
+            : state.chaptersLoading
+              ? 'Leyendo la numeración de los capítulos…'
+              : '';
+
+          if (!detail) {
+            els.chaptersBody.replaceChildren(
+              h(
+                'tr',
+                {},
+                h('td', {
+                  colspan: '6',
+                  class: 'muted',
+                  text: state.loadingDetail ? 'Cargando documentos…' : 'Sin datos de documentos.',
+                }),
+              ),
+            );
+            return;
+          }
+          if (detail.chapters.length === 0) {
+            els.chaptersBody.replaceChildren(
+              h(
+                'tr',
+                {},
+                h(
+                  'td',
+                  { colspan: '6', class: 'muted' },
+                  'Este libro todavía no tiene documentos. Pulsa «Añadir documento» para empezar.',
+                ),
+              ),
+            );
+            return;
+          }
+          const last = detail.chapters.length - 1;
+          const active = document.activeElement;
+          const focusKey = active && els.chaptersBody.contains(active) ? active.dataset.key : null;
+          els.chaptersBody.replaceChildren(
+            ...detail.chapters.map((chapter) => {
+              const change = renumbered.get(chapter.resolved) || null;
+              const row = h(
+                'tr',
+                {
+                  class: change ? 'renumbered' : undefined,
+                  draggable: busy ? null : 'true',
+                  dataset: { key: `doc-${chapter.path}` },
+                  ondragstart: (event) => {
+                    dragIndex = chapter.index;
+                    event.dataTransfer.effectAllowed = 'move';
+                    event.dataTransfer.setData('text/plain', String(chapter.index));
+                    row.classList.add('dragging');
+                  },
+                  ondragover: (event) => {
+                    if (dragIndex === null) return;
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = 'move';
+                    row.classList.add('drag-over');
+                  },
+                  ondrop: (event) => {
+                    event.preventDefault();
+                    row.classList.remove('drag-over');
+                    const from = dragIndex;
+                    dragIndex = null;
+                    if (from !== null && from !== chapter.index) void moveDocument(from, chapter.index);
+                  },
+                  ondragend: () => {
+                    dragIndex = null;
+                    for (const other of els.chaptersBody.querySelectorAll('tr')) {
+                      other.classList.remove('dragging', 'drag-over');
+                    }
+                  },
+                },
+                h('td', { class: 'num', text: formatInt(chapter.index + 1) }),
+                h(
+                  'td',
+                  { class: 'chapter-name' },
+                  h('span', { text: chapter.name }),
+                  chapter.outside ? h('span', { class: 'badge', text: 'Fuera de la carpeta del libro' }) : null,
+                ),
+                chapterCell(chapter, busy, change),
+                pageCell(chapter, chapterRows()?.[chapter.index] ?? null),
+                h('td', { class: 'num', text: formatInt(chapter.pages) }),
+                h(
+                  'td',
+                  { class: 'doc-actions' },
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      class: 'btn small icon-btn',
+                      disabled: busy,
+                      dataset: { key: `relink-${chapter.path}` },
+                      'aria-label': `Revincular ${chapter.name} a otro archivo`,
+                      title: `Revincular: cambiar el archivo al que apunta ${chapter.name}`,
+                      onclick: () => openRelinkDialog(chapter.index),
+                    },
+                    rowIcon('relink'),
+                  ),
+                  h('button', {
+                    type: 'button',
+                    class: 'btn small icon-btn',
+                    disabled: busy || state.opening,
+                    dataset: { key: `open-${chapter.path}` },
+                    'aria-label': `Abrir ${chapter.name} en DesignCraft`,
+                    title: `Abrir ${chapter.name} en DesignCraft`,
+                    onclick: () => openDocument(chapter.index),
+                  }, rowIcon('open')),
+                  h('button', {
+                    type: 'button',
+                    class: 'btn small icon-btn',
+                    disabled: busy || chapter.index === 0,
+                    dataset: { key: `up-${chapter.path}` },
+                    'aria-label': `Subir ${chapter.name} una posición`,
+                    onclick: () => moveDocument(chapter.index, chapter.index - 1),
+                    text: '↑',
+                  }),
+                  h('button', {
+                    type: 'button',
+                    class: 'btn small icon-btn',
+                    disabled: busy || chapter.index === last,
+                    dataset: { key: `down-${chapter.path}` },
+                    'aria-label': `Bajar ${chapter.name} una posición`,
+                    onclick: () => moveDocument(chapter.index, chapter.index + 1),
+                    text: '↓',
+                  }),
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      class: 'btn small icon-btn danger',
+                      disabled: busy,
+                      dataset: { key: `remove-${chapter.path}` },
+                      'aria-label': `Quitar ${chapter.name} del libro`,
+                      title: `Quitar ${chapter.name} del libro (el archivo no se borra)`,
+                      onclick: () => removeDocument(chapter.index),
+                    },
+                    rowIcon('remove'),
+                  ),
+                ),
+              );
+              return row;
+            }),
+          );
+          if (focusKey) {
+            const target = [...els.chaptersBody.querySelectorAll('[data-key]')].find(
+              (node) => node.dataset.key === focusKey,
+            );
+            if (target && !target.disabled) target.focus();
+          }
+        }
+
+        function renderDetail() {
+          const book = selectedBook();
+          els.noSelection.hidden = Boolean(book);
+          els.detail.hidden = !book;
+          if (!book) {
+            const hasBooks = state.books.length > 0;
+            els.noSelectionTitle.textContent = hasBooks ? 'Ningún libro seleccionado' : 'Añade tu primer libro';
+            els.noSelectionText.textContent = hasBooks
+              ? 'Elige un libro de la lista para ordenar sus documentos, actualizar la numeración o exportarlo a PDF.'
+              : 'Crea un libro nuevo o añade uno existente con su ruta .dcbook. La Mini App lo abre con el CLI de DesignCraft, ordena sus documentos y exporta el libro completo a PDF.';
+            return;
+          }
+
+          els.bookTitle.textContent = book.name;
+          els.bookPath.textContent = book.path;
+
+          const detail = state.detail && state.detail.bookId === book.id ? state.detail : null;
+          els.detailError.hidden = !state.detailError;
+          els.detailError.textContent = state.detailError || '';
+          els.detailStatus.textContent = state.loadingDetail ? 'Leyendo el libro con el CLI de DesignCraft…' : '';
+
+          els.kpiChapters.textContent = detail ? formatInt(detail.chaptersCount) : '—';
+          els.kpiPages.textContent = detail ? formatInt(detail.pagesTotal) : '—';
+          els.kpiStyle.textContent = detail
+            ? detail.styleSourceName
+              ? `${detail.styleSourceName} (capítulo ${detail.styleSource + 1})`
+              : 'Sin definir'
+            : '—';
+
+          if (document.activeElement !== els.exportPath) {
+            const wanted = state.defaultOutputPath || '';
+            if (els.exportPath.value !== wanted) els.exportPath.value = wanted;
+          }
+
+          renderDocuments(book, detail);
+          renderExportState();
+        }
+
+        function readOptions() {
+          return {
+            range: els.optRange.value.trim(),
+            spreads: els.optSpreads.checked,
+            compressImages: els.optCompress.checked,
+            bleed: els.optBleed.checked,
+            tagged: els.optTagged.checked,
+            marks: {
+              crop: els.optCrop.checked,
+              bleed: els.optBleedMarks.checked,
+              pageInfo: els.optPageInfo.checked,
+              weight: Number(els.optWeight.value),
+              offset: Number(els.optOffset.value),
+            },
+            standard: els.optStandard.value,
+            flatten: els.optFlatten.value,
+          };
+        }
+
+        function writeOptions(options) {
+          const source = options || DEFAULT_OPTIONS;
+          const marks = source.marks || {};
+          els.optRange.value = source.range || '';
+          els.optSpreads.checked = source.spreads === true;
+          els.optCompress.checked = source.compressImages === true;
+          els.optBleed.checked = source.bleed === true;
+          els.optTagged.checked = source.tagged === true;
+          els.optCrop.checked = marks.crop === true;
+          els.optBleedMarks.checked = marks.bleed === true;
+          els.optPageInfo.checked = marks.pageInfo === true;
+          els.optWeight.value = marks.weight ?? 0.25;
+          els.optOffset.value = marks.offset ?? 6;
+          els.optStandard.value = source.standard || 'none';
+          els.optFlatten.value = source.flatten || '';
+        }
+
+        function readCompression() {
+          return {
+            enabled: els.imgEnabled.checked,
+            color: {
+              downsample: els.imgColorDown.checked,
+              ppi: Number(els.imgColorPpi.value),
+              above: Number(els.imgColorAbove.value),
+              method: els.imgColorMethod.value,
+              quality: els.imgColorQuality.value,
+            },
+            gray: {
+              downsample: els.imgGrayDown.checked,
+              ppi: Number(els.imgGrayPpi.value),
+              above: Number(els.imgGrayAbove.value),
+              method: els.imgGrayMethod.value,
+              quality: els.imgGrayQuality.value,
+            },
+            mono: {
+              downsample: els.imgMonoDown.checked,
+              ppi: Number(els.imgMonoPpi.value),
+              above: Number(els.imgMonoAbove.value),
+              method: els.imgMonoMethod.value,
+            },
+          };
+        }
+
+        function writeCompression(source) {
+          const c = source || DEFAULT_COMPRESSION;
+          els.imgEnabled.checked = c.enabled === true;
+          els.imgColorDown.checked = c.color.downsample === true;
+          els.imgColorPpi.value = c.color.ppi;
+          els.imgColorAbove.value = c.color.above;
+          els.imgColorMethod.value = c.color.method;
+          els.imgColorQuality.value = c.color.quality;
+          els.imgGrayDown.checked = c.gray.downsample === true;
+          els.imgGrayPpi.value = c.gray.ppi;
+          els.imgGrayAbove.value = c.gray.above;
+          els.imgGrayMethod.value = c.gray.method;
+          els.imgGrayQuality.value = c.gray.quality;
+          els.imgMonoDown.checked = c.mono.downsample === true;
+          els.imgMonoPpi.value = c.mono.ppi;
+          els.imgMonoAbove.value = c.mono.above;
+          els.imgMonoMethod.value = c.mono.method;
+          renderCompression();
+        }
+
+        function renderCompression() {
+          els.imgChannels.hidden = !els.imgEnabled.checked;
+        }
+
+        function needsGhostscript() {
+          return usesOptions() || els.imgEnabled.checked;
+        }
+
+        function usesOptions() {
+          return state.preset !== 'book';
+        }
+
+        function renderPresets() {
+          const entries = [
+            { id: 'book', label: 'Libro completo (un solo paso)' },
+            ...state.presets,
+            { id: 'custom', label: 'Personalizado' },
+          ];
+          els.exportPreset.replaceChildren(...entries.map((entry) => h('option', { value: entry.id }, entry.label)));
+          els.exportPreset.value = state.preset;
+        }
+
+        function renderExportOptions() {
+          const uses = usesOptions();
+          const preset = state.presets.find((entry) => entry.id === state.preset);
+          els.exportOptions.hidden = !uses;
+          els.presetNote.textContent = !uses
+            ? 'Exporta el libro completo en un solo paso con las opciones por defecto de DesignCraft: sin marcas, sin sangrado y sin estándar PDF. Elige un preajuste para aplicar marcas, sangrado, estándar o un intervalo de páginas.'
+            : preset
+              ? `${preset.label}: los valores son los del diálogo «Exportar PDF» de DesignCraft. Si cambias alguno, el preajuste pasa a «Personalizado».`
+              : 'Personalizado: se exporta cada capítulo con estas opciones y los PDF se unen con Ghostscript.';
+          const missing = needsGhostscript() && !state.ghostscriptAvailable;
+          els.exportWarning.hidden = !missing;
+          els.exportWarning.textContent = missing
+            ? 'No se encuentra Ghostscript, necesario para unir los capítulos o comprimir las imágenes. Instálalo o indica su ruta con la variable GHOSTSCRIPT_BIN.'
+            : '';
+        }
+
+        function applyPreset(id) {
+          const previous = state.preset;
+          const preset = state.presets.find((entry) => entry.id === id);
+          state.preset = preset ? id : id === 'custom' ? 'custom' : 'book';
+          if (state.preset === 'book' || (state.preset === 'custom' && previous === 'book')) {
+            writeOptions(DEFAULT_OPTIONS);
+          } else if (preset) {
+            writeOptions(preset.options);
+          }
+          els.exportPreset.value = state.preset;
+          saveView();
+          renderExportOptions();
+          renderExportState();
+        }
+
+        function onOptionEdited() {
+          if (state.preset !== 'book' && state.preset !== 'custom') {
+            state.preset = 'custom';
+            els.exportPreset.value = 'custom';
+            saveView();
+          }
+          renderExportOptions();
+        }
+
+        function setOptionsDisabled(disabled) {
+          for (const input of els.exportOptions.querySelectorAll('input, select')) input.disabled = disabled;
+          for (const input of els.imgOptions.querySelectorAll('input, select')) input.disabled = disabled;
+        }
+
+        function progressText(job) {
+          const elapsed = `${formatElapsed(job.startedAt)} transcurridos`;
+          if (job.phase === 'book' || !job.phase) {
+            return `Exportando «${job.bookName}»… ${elapsed}. Mantén esta pestaña abierta.`;
+          }
+          if (job.phase === 'merging') {
+            return `Uniendo los capítulos de «${job.bookName}» con Ghostscript… ${elapsed}.`;
+          }
+          if (job.phase === 'compressing') {
+            return `Comprimiendo las imágenes de «${job.bookName}» con Ghostscript… ${elapsed}.`;
+          }
+          const total = Number.isFinite(job.chaptersTotal) ? job.chaptersTotal : null;
+          const done = Number.isFinite(job.chaptersDone) ? job.chaptersDone : 0;
+          const chapter = total ? `capítulo ${Math.min(done + 1, total)} de ${total}` : `capítulo ${done + 1}`;
+          const pages = job.pagesSoFar ? `, ${formatInt(job.pagesSoFar)} páginas exportadas` : '';
+          return `Exportando «${job.bookName}» (${chapter}${pages})… ${elapsed}.`;
+        }
+
+        function renderExportState() {
+          const book = selectedBook();
+          if (!book) return;
+          const running = state.jobs.find((job) => job.bookId === book.id && job.status === 'running');
+          const last = state.jobs.find((job) => job.bookId === book.id && job.status !== 'running');
+          const blocked = needsGhostscript() && !state.ghostscriptAvailable;
+          els.exportButton.disabled = Boolean(running) || blocked;
+          els.exportPath.disabled = Boolean(running);
+          els.exportPreset.disabled = Boolean(running);
+          setOptionsDisabled(Boolean(running));
+          const parts = [];
+          if (running) {
+            parts.push(h('span', { class: 'spinner', 'aria-hidden': 'true' }));
+            parts.push(h('span', { text: progressText(running) }));
+          } else if (last) {
+            const label = last.presetLabel ? ` (${last.presetLabel})` : '';
+            if (last.status === 'done') {
+              parts.push(
+                h('span', {
+                  text: `Última exportación completada${label}: ${formatInt(last.pages)} páginas, ${formatBytes(last.bytes)}.`,
+                }),
+              );
+            } else {
+              parts.push(h('span', { text: `Última exportación${label}: ${STATUS_TEXT[last.status] || last.status}.` }));
+            }
+          }
+          els.exportStatus.replaceChildren(...parts);
+        }
+
+        function renderJobs() {
+          withFocusRestore(els.jobsList, () => {
+            els.jobsList.replaceChildren(
+              ...state.jobs.map((job) => {
+                const meta = [];
+                if (job.status === 'done') {
+                  meta.push(`${formatInt(job.pages)} páginas`);
+                  meta.push(formatBytes(job.bytes));
+                }
+                if (job.status === 'running') meta.push(`${formatElapsed(job.startedAt)} transcurridos`);
+                meta.push(formatDateTime(job.startedAt));
+                const actions = [];
+                if (job.status === 'running') {
+                  actions.push(
+                    h('button', {
+                      type: 'button',
+                      class: 'btn small danger',
+                      dataset: { key: `cancel-${job.id}` },
+                      'aria-label': `Cancelar la exportación de ${job.bookName}`,
+                      onclick: () => cancelJob(job.id),
+                      text: 'Cancelar',
+                    }),
+                  );
+                }
+                if (job.status === 'done') {
+                  actions.push(
+                    h('button', {
+                      type: 'button',
+                      class: 'btn small',
+                      dataset: { key: `copy-${job.id}` },
+                      'aria-label': `Copiar la ruta del PDF de ${job.bookName}`,
+                      onclick: () => copyPath(job.outputPath, job.id),
+                      text: 'Copiar ruta',
+                    }),
+                  );
+                }
+                const warnings = Array.isArray(job.warnings) ? job.warnings : [];
+                const warningBlock = warnings.length
+                  ? h(
+                      'details',
+                      {
+                        class: 'job-warnings',
+                        open: openWarnings.has(job.id),
+                        ontoggle: (event) => {
+                          if (event.target.open) openWarnings.add(job.id);
+                          else openWarnings.delete(job.id);
+                        },
+                      },
+                      h('summary', {
+                        text: `${formatInt(warnings.length)} ${warnings.length === 1 ? 'aviso' : 'avisos'} de preflight${job.warningsTruncated ? ' (se muestran los primeros)' : ''}`,
+                      }),
+                      h(
+                        'ul',
+                        {},
+                        ...warnings.map((warning) =>
+                          h('li', {
+                            text: warning.chapter ? `${warning.chapter}: ${warning.message}` : String(warning.message),
+                          }),
+                        ),
+                      ),
+                    )
+                  : null;
+                return h(
+                  'li',
+                  { class: 'job' },
+                  h(
+                    'div',
+                    { class: 'job-head' },
+                    statusLabel(job.status),
+                    h('span', { class: 'job-book', text: job.bookName }),
+                    job.presetLabel ? h('span', { class: 'job-preset', text: job.presetLabel }) : null,
+                    job.compressionLabel
+                      ? h('span', { class: 'job-preset', text: `Imágenes: ${job.compressionLabel}` })
+                      : null,
+                    h('span', { class: 'job-meta', text: meta.join(' · ') }),
+                  ),
+                  h('p', { class: 'path', text: job.outputPath }),
+                  job.error ? h('p', { class: 'job-error', text: job.error }) : null,
+                  warningBlock,
+                  actions.length ? h('div', { class: 'job-actions' }, actions) : null,
+                );
+              }),
+            );
+          });
+          els.jobsEmpty.hidden = state.jobs.length > 0;
+        }
+
+        function renderAll() {
+          renderBanner();
+          renderBooks();
+          renderDetail();
+          renderJobs();
+        }
+
+        function schedulePoll() {
+          clearTimeout(pollTimer);
+          pollTimer = null;
+          if (state.jobs.some((job) => job.status === 'running')) {
+            pollTimer = setTimeout(refreshJobs, 2000);
+          }
+        }
+
+        async function refreshJobs() {
+          try {
+            const { jobs } = await api('/api/jobs');
+            state.jobs = jobs;
+            state.connectionLost = false;
+          } catch {
+            state.connectionLost = true;
+          }
+          renderBanner();
+          renderJobs();
+          renderExportState();
+          schedulePoll();
+        }
+
+        async function loadState() {
+          const data = await api('/api/state');
+          state.books = data.books;
+          state.jobs = data.jobs;
+          state.presets = Array.isArray(data.presets) ? data.presets : [];
+          state.chapterOptions =
+            data.chapter && Array.isArray(data.chapter.sources) && Array.isArray(data.chapter.styles)
+              ? data.chapter
+              : { sources: [], styles: [], maxStart: 99999 };
+          state.cliAvailable = data.cliAvailable !== false;
+          state.ghostscriptAvailable = data.ghostscriptAvailable !== false;
+          state.connectionLost = false;
+          const known = state.presets.some((entry) => entry.id === state.preset);
+          if (!known && state.preset !== 'book' && state.preset !== 'custom') state.preset = 'book';
+          renderPresets();
+          if (state.preset !== 'custom') {
+            const preset = state.presets.find((entry) => entry.id === state.preset);
+            writeOptions(state.preset === 'book' ? DEFAULT_OPTIONS : preset?.options);
+          }
+          renderExportOptions();
+          if (!state.books.some((book) => book.id === state.selectedId)) {
+            state.selectedId = state.books.length ? state.books[0].id : null;
+            state.detail = null;
+            state.defaultOutputPath = '';
+          }
+          // El servicio es la fuente de verdad del estado pendiente: cualquier marca local que no
+          // tenga respaldo en el servicio (de una versión anterior o de otro libro) se descarta.
+          state.pendingNumbering = [];
+          for (const book of state.books) syncPendingNumbering(book.id, book.pending);
+          const pendingIds = new Set(state.pendingNumbering);
+          for (const id of Object.keys(state.renumbered)) {
+            if (!pendingIds.has(id)) delete state.renumbered[id];
+          }
+          saveView();
+          renderAll();
+          schedulePoll();
+        }
+
+        async function selectBook(id, { silent = false } = {}) {
+          state.selectedId = id;
+          state.detailError = null;
+          state.docsStatus = '';
+          state.loadingDetail = true;
+          state.chapters = null;
+          state.chaptersError = null;
+          // Descarta la lectura de capítulos del libro anterior que aún esté en vuelo.
+          chaptersRequest += 1;
+          state.chaptersLoading = false;
+          saveView();
+          renderBooks();
+          renderDetail();
+          const request = ++detailRequest;
+          try {
+            const result = await api(`/api/books/${encodeURIComponent(id)}`);
+            if (request !== detailRequest) return;
+            state.detail = { ...result.detail, bookId: id };
+            state.defaultOutputPath = result.defaultOutputPath || '';
+            const book = state.books.find((entry) => entry.id === id);
+            if (book) {
+              book.lastKnown = {
+                chapters: result.detail.chaptersCount,
+                pages: result.detail.pagesTotal,
+                styleSource: result.detail.styleSource,
+              };
+              book.pending = result.book?.pending ?? null;
+              syncPendingNumbering(id, book.pending);
+            }
+          } catch (error) {
+            if (request !== detailRequest) return;
+            state.detail = null;
+            state.detailError = error.message;
+          } finally {
+            if (request === detailRequest) {
+              state.loadingDetail = false;
+              renderBooks();
+              renderDetail();
+            }
+          }
+          if (!silent) els.exportPath.value = state.defaultOutputPath || '';
+          // La numeración de capítulo se lee abriendo cada documento: va después del detalle del libro.
+          if (state.detail && state.detail.bookId === id) void loadChapters(id);
+        }
+
+        function folderOf(filePath) {
+          const cut = Math.max(filePath.lastIndexOf('\\'), filePath.lastIndexOf('/'));
+          return cut > 0 ? filePath.slice(0, cut) : '';
+        }
+
+        /** Una mutación del libro: pide, actualiza el detalle con la respuesta y deja el estado listo. */
+        async function runMutation(request, { status, dirty = true, rethrow = false } = {}) {
+          const book = selectedBook();
+          if (!book || state.mutating) return null;
+          if (dirty) captureNumberingBaseline(book.id);
+          state.mutating = true;
+          state.detailError = null;
+          renderDetail();
+          try {
+            const result = await request(book.id);
+            state.detail = { ...result.detail, bookId: book.id };
+            const entry = state.books.find((item) => item.id === book.id);
+            if (entry) {
+              entry.lastKnown = {
+                chapters: result.detail.chaptersCount,
+                pages: result.detail.pagesTotal,
+                styleSource: result.detail.styleSource,
+              };
+              if (result.book) {
+                entry.pending = result.book.pending ?? null;
+                syncPendingNumbering(book.id, entry.pending);
+              }
+            }
+            state.docsStatus = typeof status === 'function' ? status(result) : status || '';
+            // El orden o los ajustes de los documentos pueden haber cambiado: se releen.
+            void loadChapters(book.id);
+            return result;
+          } catch (error) {
+            state.detailError = error.message;
+            if (rethrow) throw error;
+            return null;
+          } finally {
+            state.mutating = false;
+            renderBooks();
+            renderDetail();
+          }
+        }
+
+        /** Abre un documento del libro en la aplicación de DesignCraft. No modifica el libro. */
+        async function openDocument(index) {
+          const book = selectedBook();
+          const chapter = state.detail?.chapters?.[index];
+          if (!book || !chapter || state.opening) return;
+          state.opening = true;
+          state.detailError = null;
+          state.docsStatus = `Abriendo «${chapter.name}» en DesignCraft…`;
+          renderDetail();
+          try {
+            await api(`/api/books/${encodeURIComponent(book.id)}/documents/${index}/open`, {
+              method: 'POST',
+              body: {},
+            });
+            state.docsStatus = `«${chapter.name}» abierto en DesignCraft.`;
+          } catch (error) {
+            state.docsStatus = '';
+            state.detailError = error.message;
+          } finally {
+            state.opening = false;
+            renderDetail();
+          }
+        }
+
+        /**
+         * Los documentos que cambiarían de número de capítulo al mover `from` a `to`, con la misma
+         * regla que el motor. `null` si no se puede calcular (la numeración aún no se ha leído).
+         */
+        function simulateMoveChanges(from, to) {
+          const chapters = state.detail?.chapters || [];
+          const rows = chapterRows();
+          if (!rows || rows.length !== chapters.length) return null;
+          const settings = new Map();
+          const names = new Map();
+          chapters.forEach((chapter, index) => {
+            const row = rows[index];
+            settings.set(
+              chapter.resolved,
+              row?.readable ? { source: row.source, number: row.start ?? row.number, style: row.style } : null,
+            );
+            names.set(chapter.resolved, chapter.name);
+          });
+          const order = chapters.map((chapter) => chapter.resolved);
+          const [moved] = order.splice(from, 1);
+          order.splice(to, 0, moved);
+          const before = resolveChapterNumbers(chapters.map((chapter) => settings.get(chapter.resolved) ?? null));
+          const after = resolveChapterNumbers(order.map((path) => settings.get(path) ?? null));
+          const changes = [];
+          order.forEach((path, index) => {
+            const previous = before[chapters.findIndex((chapter) => chapter.resolved === path)];
+            const next = after[index];
+            if (!previous || !next || previous.number === null || next.number === null) return;
+            if (previous.number === next.number) return;
+            const style = settings.get(path)?.style;
+            changes.push({
+              name: names.get(path),
+              before: formatChapterNumber(previous.number, style),
+              after: formatChapterNumber(next.number, style),
+            });
+          });
+          return changes;
+        }
+
+        function moveConfirmationText(from, to) {
+          const chapter = state.detail?.chapters?.[from];
+          let text = `«${chapter?.name ?? ''}» pasará de la posición ${from + 1} a la posición ${to + 1}.`;
+          const changes = simulateMoveChanges(from, to);
+          if (changes === null) {
+            text += ' Los números de capítulo se recalcularán al moverlo.';
+          } else if (changes.length === 0) {
+            text += ' Ningún documento cambia de número de capítulo.';
+          } else {
+            const shown = changes.slice(0, 6);
+            const list = shown.map((change) => `${change.name} (${change.before} → ${change.after})`).join(', ');
+            const rest = changes.length > shown.length ? ` y ${changes.length - shown.length} más` : '';
+            text += ` Cambiarán de número de capítulo ${changes.length} ${changes.length === 1 ? 'documento' : 'documentos'}: ${list}${rest}.`;
+          }
+          return `${text} Solo se modifica el archivo del libro; los documentos no se tocan hasta pulsar «Actualizar numeración».`;
+        }
+
+        async function moveDocument(from, to) {
+          const book = selectedBook();
+          const chapters = state.detail?.chapters;
+          if (!book || !Array.isArray(chapters)) return;
+          if (!Number.isInteger(from) || !Number.isInteger(to)) return;
+          if (from < 0 || to < 0 || from >= chapters.length || to >= chapters.length) return;
+          if (from === to || state.mutating || state.loadingDetail) return;
+          const accepted = await confirmDialog({
+            title: 'Mover el documento',
+            text: moveConfirmationText(from, to),
+            acceptLabel: 'Mover',
+          });
+          if (!accepted) return;
+          await runMutation(
+            (id) =>
+              api(`/api/books/${encodeURIComponent(id)}/documents/move`, {
+                method: 'POST',
+                body: { from, to },
+              }),
+            { status: 'Orden del libro actualizado. Los documentos no se han modificado.' },
+          );
+        }
+
+        async function removeDocument(index) {
+          const book = selectedBook();
+          const chapter = state.detail?.chapters?.[index];
+          if (!book || !chapter) return;
+          const accepted = await confirmDialog({
+            title: 'Quitar el documento del libro',
+            text: `«${chapter.name}» dejará de formar parte de «${book.name}». El archivo del documento no se borra.`,
+            acceptLabel: 'Quitar del libro',
+            danger: true,
+          });
+          if (!accepted) return;
+          await runMutation(
+            (id) =>
+              api(`/api/books/${encodeURIComponent(id)}/documents/remove`, {
+                method: 'POST',
+                body: { index },
+              }),
+            { status: `«${chapter.name}» ya no forma parte del libro.` },
+          );
+        }
+
+        function fileNameOf(filePath) {
+          const cut = Math.max(filePath.lastIndexOf('\\'), filePath.lastIndexOf('/'));
+          return cut >= 0 ? filePath.slice(cut + 1) : filePath;
+        }
+
+        /** Fila del libro que se está revinculando, o null si el diálogo está cerrado. */
+        let relinkIndex = null;
+
+        function openRelinkDialog(index) {
+          const book = selectedBook();
+          const chapter = state.detail?.chapters?.[index];
+          if (!book || !chapter || state.mutating) return;
+          relinkIndex = index;
+          els.relinkCurrent.textContent = chapter.resolved;
+          els.relinkPath.value = '';
+          els.relinkError.hidden = true;
+          els.relinkScanStatus.textContent = '';
+          els.relinkScanResults.replaceChildren();
+          els.relinkScanDir.value = folderOf(book.path);
+          els.relinkDialog.showModal();
+          els.relinkPath.focus();
+          // El archivo renombrado suele estar en la carpeta del libro: se busca ya al abrir.
+          const dir = els.relinkScanDir.value.trim();
+          if (dir) void scanRelinkDocuments(dir);
+        }
+
+        async function submitRelink(event) {
+          event.preventDefault();
+          const book = selectedBook();
+          const path = els.relinkPath.value.trim();
+          if (!book || relinkIndex === null) return;
+          if (!path) {
+            els.relinkError.textContent = 'Escribe la ruta del documento.';
+            els.relinkError.hidden = false;
+            return;
+          }
+          const index = relinkIndex;
+          els.relinkSubmit.disabled = true;
+          els.relinkError.hidden = true;
+          try {
+            const result = await runMutation(
+              (id) =>
+                api(`/api/books/${encodeURIComponent(id)}/documents/relink`, {
+                  method: 'POST',
+                  body: { index, path },
+                }),
+              { status: `Fila revinculada a «${fileNameOf(path)}».`, dirty: false, rethrow: true },
+            );
+            if (result) els.relinkDialog.close();
+          } catch (error) {
+            els.relinkError.textContent = error.message;
+            els.relinkError.hidden = false;
+          } finally {
+            els.relinkSubmit.disabled = false;
+          }
+        }
+
+        /** Documentos de una carpeta para el diálogo de revincular: los que ya están en el libro no se eligen. */
+        async function scanRelinkDocuments(dir) {
+          const book = selectedBook();
+          if (!book) return;
+          els.relinkScanSubmit.disabled = true;
+          els.relinkScanStatus.textContent = 'Buscando…';
+          els.relinkScanResults.replaceChildren();
+          try {
+            const result = await api(`/api/books/${encodeURIComponent(book.id)}/documents/scan`, {
+              method: 'POST',
+              body: { dir },
+            });
+            const files = result.files || [];
+            if (!files.length) {
+              els.relinkScanStatus.textContent = 'No hay archivos .designcraft en esa carpeta.';
+            } else {
+              els.relinkScanStatus.textContent = result.truncated
+                ? `Se muestran los primeros ${files.length} documentos encontrados.`
+                : `${files.length} ${files.length === 1 ? 'documento encontrado' : 'documentos encontrados'}.`;
+            }
+            els.relinkScanResults.replaceChildren(
+              ...files.map((file) =>
+                h(
+                  'li',
+                  { class: 'scan-item' },
+                  h('span', { class: 'scan-item-name', text: file.name }),
+                  file.inBook
+                    ? h('span', { class: 'muted small', text: 'Ya está en el libro' })
+                    : h('button', {
+                        type: 'button',
+                        class: 'btn small',
+                        'aria-label': `Elegir ${file.name}`,
+                        onclick: () => {
+                          els.relinkPath.value = file.path;
+                          els.relinkError.hidden = true;
+                          els.relinkSubmit.focus();
+                        },
+                        text: 'Elegir',
+                      }),
+                ),
+              ),
+            );
+          } catch (error) {
+            els.relinkScanStatus.textContent = error.message;
+          } finally {
+            els.relinkScanSubmit.disabled = false;
+          }
+        }
+
+        /** Añade al final sin recalcular; los añadidos se encadenan y se contabilizan para el cierre. */
+        function addDocumentInDialog(path) {
+          const book = selectedBook();
+          if (!book) return Promise.resolve(null);
+          const bookId = book.id;
+          const task = async () => {
+            if (state.selectedId !== bookId) return null;
+            const result = await api(`/api/books/${encodeURIComponent(bookId)}/documents`, {
+              method: 'POST',
+              body: { path, light: true },
+            });
+            docDialogAdded += 1;
+            return result;
+          };
+          const result = docAddChain.then(task, task);
+          docAddChain = result.catch(() => undefined);
+          return result;
+        }
+
+        /** Un único recálculo del libro al cerrar «Añadir documento», solo si se añadió algo. */
+        function onDocDialogClosed() {
+          const book = selectedBook();
+          if (!book) {
+            docDialogAdded = 0;
+            return;
+          }
+          const bookId = book.id;
+          const pending = docAddChain;
+          void (async () => {
+            await pending;
+            const added = docDialogAdded;
+            if (added === 0) return;
+            docDialogAdded = 0;
+            if (state.selectedId !== bookId) return;
+            captureNumberingBaseline(bookId);
+            markPendingNumbering(bookId);
+            await selectBook(bookId, { silent: true });
+            if (state.selectedId === bookId) {
+              state.docsStatus =
+                added === 1
+                  ? 'Documento añadido al final del libro.'
+                  : `${added} documentos añadidos al final del libro.`;
+              renderDetail();
+            }
+          })();
+        }
+
+        function openDocDialog() {
+          const book = selectedBook();
+          if (!book) return;
+          els.docError.hidden = true;
+          els.docPath.value = '';
+          els.docScanStatus.textContent = '';
+          els.docScanResults.replaceChildren();
+          els.docScanDir.value = folderOf(book.path);
+          els.docDialog.showModal();
+          els.docPath.focus();
+        }
+
+        async function submitDocPath(event) {
+          event.preventDefault();
+          const path = els.docPath.value.trim();
+          if (!path) {
+            els.docError.textContent = 'Escribe la ruta del documento.';
+            els.docError.hidden = false;
+            return;
+          }
+          els.docSubmit.disabled = true;
+          els.docError.hidden = true;
+          try {
+            const result = await addDocumentInDialog(path);
+            if (result) els.docDialog.close();
+          } catch (error) {
+            els.docError.textContent = error.message;
+            els.docError.hidden = false;
+          } finally {
+            els.docSubmit.disabled = false;
+          }
+        }
+
+        async function scanDocuments(dir) {
+          const book = selectedBook();
+          if (!book) return;
+          // La búsqueda lee el .dcbook ya actualizado: espera a los añadidos que sigan en cola.
+          await docAddChain;
+          els.docScanSubmit.disabled = true;
+          els.docScanStatus.textContent = 'Buscando…';
+          els.docScanResults.replaceChildren();
+          try {
+            const result = await api(`/api/books/${encodeURIComponent(book.id)}/documents/scan`, {
+              method: 'POST',
+              body: { dir },
+            });
+            const files = result.files || [];
+            if (!files.length) {
+              els.docScanStatus.textContent = 'No hay archivos .designcraft en esa carpeta.';
+            } else {
+              els.docScanStatus.textContent = result.truncated
+                ? `Se muestran los primeros ${files.length} documentos encontrados.`
+                : `${files.length} ${files.length === 1 ? 'documento encontrado' : 'documentos encontrados'}.`;
+            }
+            els.docScanResults.replaceChildren(
+              ...files.map((file) => {
+                let button = null;
+                if (!file.inBook) {
+                  button = h('button', {
+                    type: 'button',
+                    class: 'btn small',
+                    'aria-label': `Añadir ${file.name}`,
+                    onclick: () => addScannedDocument(file.path, button),
+                    text: 'Añadir',
+                  });
+                }
+                return h(
+                  'li',
+                  { class: 'scan-item' },
+                  h('span', { class: 'scan-item-name', text: file.name }),
+                  file.inBook
+                    ? h('span', { class: 'muted small', text: 'Ya está en el libro' })
+                    : button,
+                );
+              }),
+            );
+          } catch (error) {
+            els.docScanStatus.textContent = error.message;
+          } finally {
+            els.docScanSubmit.disabled = false;
+          }
+        }
+
+        async function addScannedDocument(path, button) {
+          els.docError.hidden = true;
+          if (button) button.disabled = true;
+          try {
+            await addDocumentInDialog(path);
+            // La fila se actualiza sin volver a buscar la carpeta; el recálculo espera al cierre.
+            if (button) button.replaceWith(h('span', { class: 'muted small', text: 'Ya está en el libro' }));
+          } catch (error) {
+            if (button) button.disabled = false;
+            if (els.docDialog.open) {
+              els.docError.textContent = error.message;
+              els.docError.hidden = false;
+            } else {
+              state.detailError = error.message;
+              renderDetail();
+            }
+          }
+        }
+
+        function openNewDialog() {
+          const book = selectedBook();
+          els.newError.hidden = true;
+          els.newDir.value = book ? folderOf(book.path) : '';
+          els.newName.value = '';
+          els.newDialog.showModal();
+          els.newDir.focus();
+        }
+
+        async function createBook(event) {
+          event.preventDefault();
+          const dir = els.newDir.value.trim();
+          const name = els.newName.value.trim();
+          if (!dir || !name) {
+            els.newError.textContent = 'Escribe la carpeta y el nombre del libro.';
+            els.newError.hidden = false;
+            return;
+          }
+          els.newSubmit.disabled = true;
+          els.newError.hidden = true;
+          try {
+            const result = await api('/api/books/create', { method: 'POST', body: { dir, name } });
+            els.newDialog.close();
+            await loadState();
+            await selectBook(result.book.id);
+          } catch (error) {
+            els.newError.textContent = error.message;
+            els.newError.hidden = false;
+          } finally {
+            els.newSubmit.disabled = false;
+          }
+        }
+
+        function renderNumberingPreview(preview) {
+          const count = preview.files.length;
+          els.numberingText.textContent =
+            count === 0
+              ? 'Este libro no tiene documentos que numerar.'
+              : `Se reescribirá la numeración interna de ${count} ${count === 1 ? 'documento' : 'documentos'} (${formatInt(preview.pagesTotal)} páginas en total): cada documento empezará donde acabó el anterior. Antes se guarda una copia de todos ellos en la carpeta de datos de la Mini App.`;
+          const outside = preview.files.filter((file) => file.outside);
+          els.numberingWarning.hidden = outside.length === 0;
+          els.numberingWarning.textContent = outside.length
+            ? `${outside.length} ${outside.length === 1 ? 'documento está fuera' : 'documentos están fuera'} de la carpeta del libro y también se reescribirán.`
+            : '';
+          els.numberingFiles.replaceChildren(
+            ...preview.files.map((file) =>
+              h(
+                'li',
+                {},
+                h('span', { text: `${file.index + 1}. ${file.name}` }),
+                h('span', { class: 'path', text: file.path }),
+              ),
+            ),
+          );
+          els.numberingError.hidden = preview.blocked.length === 0;
+          els.numberingError.textContent = preview.blocked.length
+            ? `No se puede actualizar la numeración: ${preview.blocked.map((file) => file.name).join(', ')} no ${preview.blocked.length === 1 ? 'es un documento nativo .designcraft o no existe' : 'son documentos nativos .designcraft o no existen'}.`
+            : '';
+          els.numberingAccept.disabled = !preview.canUpdate;
+        }
+
+        async function openNumberingDialog() {
+          const book = selectedBook();
+          if (!book) return;
+          els.numberingError.hidden = true;
+          els.numberingWarning.hidden = true;
+          els.numberingFiles.replaceChildren();
+          els.numberingText.textContent = 'Comprobando los documentos del libro…';
+          els.numberingAccept.disabled = true;
+          els.numberingDialog.showModal();
+          els.numberingCancel.focus();
+          try {
+            renderNumberingPreview(await api(`/api/books/${encodeURIComponent(book.id)}/numbering`));
+          } catch (error) {
+            els.numberingText.textContent = '';
+            els.numberingError.textContent = error.message;
+            els.numberingError.hidden = false;
+          }
+        }
+
+        async function runNumbering() {
+          const book = selectedBook();
+          if (!book) return;
+          els.numberingAccept.disabled = true;
+          els.numberingCancel.disabled = true;
+          els.numberingError.hidden = true;
+          els.numberingText.textContent = 'Actualizando la numeración de los documentos…';
+          try {
+            const result = await runMutation(
+              (id) => api(`/api/books/${encodeURIComponent(id)}/numbering`, { method: 'POST', body: { confirm: true } }),
+              {
+                dirty: false,
+                rethrow: true,
+                status: (value) =>
+                  `Numeración actualizada: ${formatInt(value.pages)} páginas. Capítulos: ${value.chapters.join(', ')}.`,
+              },
+            );
+            if (result) els.numberingDialog.close();
+          } catch (error) {
+            els.numberingError.textContent = error.message;
+            els.numberingError.hidden = false;
+            els.numberingAccept.disabled = false;
+          } finally {
+            els.numberingCancel.disabled = false;
+          }
+        }
+
+        /** Vuelve al estado anterior a los cambios pendientes, sin llegar a aplicar la numeración. */
+        async function discardNumbering() {
+          const book = selectedBook();
+          if (!book || !book.pending || state.mutating) return;
+          const files = Number.isInteger(book.pending.files) ? book.pending.files : 0;
+          const accepted = await confirmDialog({
+            title: 'Descartar la renumeración pendiente',
+            text:
+              `El libro y ${files === 1 ? 'su documento' : `sus ${files} documentos`} volverán al estado anterior a los cambios pendientes: ` +
+              'los documentos añadidos dejarán de estar en el libro y los quitados volverán (ningún archivo se borra). ' +
+              'Antes se guarda una copia del estado actual, por si quieres recuperarlo.',
+            acceptLabel: 'Descartar cambios',
+            danger: true,
+          });
+          if (!accepted) return;
+          await runMutation(
+            (id) =>
+              api(`/api/books/${encodeURIComponent(id)}/numbering/discard`, {
+                method: 'POST',
+                body: { confirm: true },
+              }),
+            {
+              dirty: false,
+              status: (value) =>
+                `Renumeración pendiente descartada: se han restaurado ${value.restored} archivos. Copia del estado anterior guardada.`,
+            },
+          );
+        }
+
+        async function startExport(overwrite = false) {
+          const book = selectedBook();
+          if (!book) return;
+          const outputPath = els.exportPath.value.trim();
+          els.exportButton.disabled = true;
+          try {
+            const body = {
+              outputPath: outputPath || undefined,
+              overwrite,
+              preset: state.preset,
+              options: { compression: readCompression() },
+            };
+            if (usesOptions()) Object.assign(body.options, readOptions());
+            const { job } = await api(`/api/books/${encodeURIComponent(book.id)}/export`, {
+              method: 'POST',
+              body,
+            });
+            state.jobs = [job, ...state.jobs.filter((entry) => entry.id !== job.id)];
+            renderJobs();
+            schedulePoll();
+          } catch (error) {
+            if (error.code === 'output_exists') {
+              const accepted = await confirmDialog({
+                title: 'Sobrescribir el PDF',
+                text: 'Ya existe un archivo con ese nombre. ¿Quieres sobrescribirlo?',
+                acceptLabel: 'Sobrescribir',
+                danger: true,
+              });
+              if (accepted) {
+                await startExport(true);
+                return;
+              }
+            } else {
+              state.detailError = error.message;
+            }
+          } finally {
+            renderDetail();
+          }
+        }
+
+        async function cancelJob(jobId) {
+          try {
+            await api(`/api/jobs/${encodeURIComponent(jobId)}/cancel`, { method: 'POST' });
+          } catch (error) {
+            state.detailError = error.message;
+            renderDetail();
+          }
+          await refreshJobs();
+        }
+
+        async function copyPath(path, jobId) {
+          const button = els.jobsList.querySelector(`[data-key="copy-${jobId}"]`);
+          try {
+            await navigator.clipboard.writeText(path);
+            if (button) button.textContent = 'Ruta copiada';
+          } catch {
+            if (button) button.textContent = 'No se pudo copiar';
+          }
+          setTimeout(() => {
+            const current = els.jobsList.querySelector(`[data-key="copy-${jobId}"]`);
+            if (current) current.textContent = 'Copiar ruta';
+          }, 2000);
+        }
+
+        async function removeSelectedBook() {
+          const book = selectedBook();
+          if (!book) return;
+          const accepted = await confirmDialog({
+            title: 'Quitar el libro de la lista',
+            text: `«${book.name}» dejará de aparecer en esta lista. El archivo del libro y sus capítulos no se borran.`,
+            acceptLabel: 'Quitar',
+            danger: true,
+          });
+          if (!accepted) return;
+          try {
+            await api(`/api/books/${encodeURIComponent(book.id)}`, { method: 'DELETE' });
+            state.selectedId = null;
+            state.detail = null;
+            state.detailError = null;
+            state.chapters = null;
+            state.chaptersError = null;
+            delete state.renumbered[book.id];
+            saveView();
+            await loadState();
+          } catch (error) {
+            state.detailError = error.message;
+            renderDetail();
+          }
+        }
+
+        function confirmDialog({ title, text, acceptLabel, danger }) {
+          return new Promise((resolve) => {
+            const previous = document.activeElement;
+            els.confirmTitle.textContent = title;
+            els.confirmText.textContent = text;
+            els.confirmAccept.textContent = acceptLabel || 'Confirmar';
+            els.confirmAccept.className = danger ? 'btn danger' : 'btn primary';
+            const finish = (value) => {
+              els.confirmAccept.removeEventListener('click', onAccept);
+              els.confirmCancel.removeEventListener('click', onCancel);
+              els.confirmDialog.removeEventListener('cancel', onCancel);
+              els.confirmDialog.close();
+              if (previous && typeof previous.focus === 'function') previous.focus();
+              resolve(value);
+            };
+            const onAccept = () => finish(true);
+            const onCancel = (event) => {
+              if (event) event.preventDefault();
+              finish(false);
+            };
+            els.confirmAccept.addEventListener('click', onAccept);
+            els.confirmCancel.addEventListener('click', onCancel);
+            els.confirmDialog.addEventListener('cancel', onCancel);
+            els.confirmDialog.showModal();
+            els.confirmCancel.focus();
+          });
+        }
+
+        function openAddDialog() {
+          els.addError.hidden = true;
+          els.addPath.value = '';
+          els.scanDir.value = '';
+          els.scanStatus.textContent = '';
+          els.scanResults.replaceChildren();
+          els.addDialog.showModal();
+          els.addPath.focus();
+        }
+
+        async function addBookByPath(path) {
+          els.addSubmit.disabled = true;
+          els.addError.hidden = true;
+          try {
+            const result = await api('/api/books', { method: 'POST', body: { path } });
+            els.addDialog.close();
+            await loadState();
+            await selectBook(result.book.id);
+          } catch (error) {
+            els.addError.textContent = error.message;
+            els.addError.hidden = false;
+          } finally {
+            els.addSubmit.disabled = false;
+          }
+        }
+
+        async function scanFolder(dir) {
+          els.scanSubmit.disabled = true;
+          els.scanStatus.textContent = 'Buscando…';
+          els.scanResults.replaceChildren();
+          try {
+            const result = await api('/api/books/scan', { method: 'POST', body: { dir } });
+            const files = result.files || [];
+            if (!files.length) {
+              els.scanStatus.textContent = 'No hay archivos .dcbook en esa carpeta.';
+            } else {
+              els.scanStatus.textContent = result.truncated
+                ? `Se muestran los primeros ${files.length} libros encontrados.`
+                : `${files.length} ${files.length === 1 ? 'libro encontrado' : 'libros encontrados'}.`;
+            }
+            els.scanResults.replaceChildren(
+              ...files.map((file) =>
+                h(
+                  'li',
+                  { class: 'scan-item' },
+                  h('span', { class: 'scan-item-name', text: file.name }),
+                  file.registered
+                    ? h('span', { class: 'muted small', text: 'Ya añadido' })
+                    : h('button', {
+                        type: 'button',
+                        class: 'btn small',
+                        'aria-label': `Añadir ${file.name}`,
+                        onclick: () => addBookByPath(file.path),
+                        text: 'Añadir',
+                      }),
+                ),
+              ),
+            );
+          } catch (error) {
+            els.scanStatus.textContent = error.message;
+          } finally {
+            els.scanSubmit.disabled = false;
+          }
+        }
+
+        els.addBook.addEventListener('click', openAddDialog);
+        els.addClose.addEventListener('click', () => els.addDialog.close());
+        els.addForm.addEventListener('submit', (event) => {
+          event.preventDefault();
+          const path = els.addPath.value.trim();
+          if (!path) {
+            els.addError.textContent = 'Escribe la ruta del libro.';
+            els.addError.hidden = false;
+            return;
+          }
+          void addBookByPath(path);
+        });
+        els.scanForm.addEventListener('submit', (event) => {
+          event.preventDefault();
+          const dir = els.scanDir.value.trim();
+          if (!dir) {
+            els.scanStatus.textContent = 'Escribe la ruta de la carpeta.';
+            return;
+          }
+          void scanFolder(dir);
+        });
+        els.exportForm.addEventListener('submit', (event) => {
+          event.preventDefault();
+          void startExport(false);
+        });
+        els.exportPreset.addEventListener('change', () => applyPreset(els.exportPreset.value));
+        els.exportOptions.addEventListener('input', onOptionEdited);
+        els.exportOptions.addEventListener('change', onOptionEdited);
+        els.imgEnabled.addEventListener('change', () => {
+          renderCompression();
+          renderExportOptions();
+          renderExportState();
+        });
+        els.removeBook.addEventListener('click', () => {
+          void removeSelectedBook();
+        });
+        els.newBook.addEventListener('click', openNewDialog);
+        els.newClose.addEventListener('click', () => els.newDialog.close());
+        els.newForm.addEventListener('submit', (event) => {
+          void createBook(event);
+        });
+        els.addDoc.addEventListener('click', openDocDialog);
+        els.docClose.addEventListener('click', () => els.docDialog.close());
+        els.docDialog.addEventListener('close', onDocDialogClosed);
+        els.docForm.addEventListener('submit', (event) => {
+          void submitDocPath(event);
+        });
+        els.docScanForm.addEventListener('submit', (event) => {
+          event.preventDefault();
+          const dir = els.docScanDir.value.trim();
+          if (!dir) {
+            els.docScanStatus.textContent = 'Escribe la ruta de la carpeta.';
+            return;
+          }
+          void scanDocuments(dir);
+        });
+        els.relinkClose.addEventListener('click', () => els.relinkDialog.close());
+        els.relinkDialog.addEventListener('close', () => {
+          relinkIndex = null;
+        });
+        els.relinkForm.addEventListener('submit', (event) => {
+          void submitRelink(event);
+        });
+        els.relinkScanForm.addEventListener('submit', (event) => {
+          event.preventDefault();
+          const dir = els.relinkScanDir.value.trim();
+          if (!dir) {
+            els.relinkScanStatus.textContent = 'Escribe la ruta de la carpeta.';
+            return;
+          }
+          void scanRelinkDocuments(dir);
+        });
+        els.updateNumbering.addEventListener('click', () => {
+          void openNumberingDialog();
+        });
+        els.discardNumbering.addEventListener('click', () => {
+          void discardNumbering();
+        });
+        els.numberingCancel.addEventListener('click', () => els.numberingDialog.close());
+        els.numberingAccept.addEventListener('click', () => {
+          void runNumbering();
+        });
+        els.chapterCancel.addEventListener('click', () => els.chapterDialog.close());
+        els.chapterDialog.addEventListener('close', () => {
+          state.chapterEdit = null;
+        });
+        els.chapterForm.addEventListener('submit', (event) => {
+          void saveChapterNumbering(event);
+        });
+        els.chapterSources.addEventListener('change', updateChapterForm);
+        els.chapterStart.addEventListener('input', updateChapterForm);
+        els.chapterStyle.addEventListener('change', updateChapterForm);
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'hidden') saveView();
+        });
+
+        async function boot() {
+          const remembered = loadView();
+          if (remembered.selectedId) state.selectedId = remembered.selectedId;
+          if (remembered.preset) state.preset = remembered.preset;
+          state.pendingNumbering = remembered.pendingNumbering;
+          state.renumbered = remembered.renumbered;
+          writeOptions(DEFAULT_OPTIONS);
+          writeCompression(DEFAULT_COMPRESSION);
+          renderPresets();
+          renderExportOptions();
+          try {
+            await loadState();
+          } catch {
+            state.connectionLost = true;
+            renderBanner();
+          }
+          if (state.selectedId) await selectBook(state.selectedId, { silent: true });
+        }
+
+        void boot();
+      })();
+    </script>
+  </body>
+</html>

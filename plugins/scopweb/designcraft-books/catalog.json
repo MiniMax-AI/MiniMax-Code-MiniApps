@@ -1,0 +1,12 @@
+{
+  "en": {
+    "title": "DesignCraft Books",
+    "description": "Manage DesignCraft books and export a whole book to a single PDF through the DesignCraft CLI.",
+    "credit": "[scopweb](https://github.com/scopweb)"
+  },
+  "zh-CN": {
+    "title": "DesignCraft 书籍",
+    "description": "通过 DesignCraft CLI 管理书籍，并把整本书导出为一个 PDF。",
+    "credit": "[scopweb](https://github.com/scopweb)"
+  }
+}
