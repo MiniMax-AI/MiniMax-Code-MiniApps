@@ -4,7 +4,7 @@
 
 Turn unfinished work from a chat into a task you can pick up tomorrow. You can manage tasks without chat access or a model.
 
-Mini App `0.2.0` for MiniMax Code desktop `>=3.1.20`. DSH is optional.
+Mini App `0.2.1` for MiniMax Code desktop `>=3.1.20`. DSH is optional.
 
 ## Install
 
@@ -44,7 +44,7 @@ Before upgrading, pause sync and choose **Maintenance & backup → Back up to a 
 <details>
 <summary>ZIP download, manual installation, rollback or removal</summary>
 
-[Download ZIP](https://github.com/topmindspace/dsh-super-kanban/releases/download/minimax-v0.2.0/super-kanban.zip) · [Checksum](https://github.com/topmindspace/dsh-super-kanban/releases/download/minimax-v0.2.0/super-kanban.zip.sha256) · [Install with an agent](https://code.minimax.cn/docs/miniapp/authors/quickstart#finished)
+[Download ZIP](https://github.com/topmindspace/dsh-super-kanban/releases/download/minimax-v0.2.1/super-kanban.zip) · [Checksum](https://github.com/topmindspace/dsh-super-kanban/releases/download/minimax-v0.2.1/super-kanban.zip.sha256) · [Install with an agent](https://code.minimax.cn/docs/miniapp/authors/quickstart#finished)
 
 1. Keep both files together. On macOS, run `shasum -a 256 -c super-kanban.zip.sha256` in their folder and look for `OK`. On Windows, compare the result of `Get-FileHash -Algorithm SHA256 .\super-kanban.zip` in PowerShell with the checksum. Stop if they differ.
 2. Quit the client. If upgrading, move the old `super-kanban/` folder outside `plugins/` and keep it. Stop if you cannot find the old build.
@@ -79,7 +79,11 @@ Tracking never calls AI, changes cards or accepts work automatically. Select **C
 
 - **Chats.** `session:read` covers every user chat, even when you pick one. Check access under **Mini Apps → Installed → App actions → View details**. Some versions use permission switches. After revocation the app may learn of a denial on its next read. Saved cards remain.
 - **Agent.** Confirm each request for refinement, ranking, planning or review. The host agent runs through `agent:run` and may use remote models, credits, files, shell commands and tools. The board requests text only, denies tool requests and tries to cancel when a tool starts. Preauthorized actions may still run. Stopped or timed-out requests may still incur charges.
-- **Local access.** The host starts a Node service on `127.0.0.1`. The board and saved files live under `context.dataDir/super-kanban/`. Imports can read selected files, logs or local tool histories. Optional same-computer sync exchanges encrypted data through `~/.super-kanban-exchange/`. The app does not directly launch external programs, invoke installed tools or Connectors, use the microphone or camera, send system notifications, handle file extensions or monitor your active host page.
+- **Local access.** The host starts a Node service on `127.0.0.1`. The board and saved files live under `context.dataDir/super-kanban/`. Imports can read selected files, logs or local tool histories. The app does not directly launch external programs, invoke installed tools or Connectors, use the microphone or camera, send system notifications, handle file extensions or monitor your active host page.
+
+**Pairing on this computer is off by default.** To sync with DSH, choose **Maintenance & backup → Keep both apps in sync → Background sync → Allow pairing on this computer**. Confirm the scope in both apps for a new pairing. Turning it on after an upgrade resumes any existing pairing.
+
+The switch is stored in `context.dataDir/super-kanban/paired-exchange.json`. When enabled, the Mini App can create, read, update and remove encrypted exchange files outside its data directory in `~/.super-kanban-exchange/`. Switching it off stops access and keeps the pairing. To disconnect permanently, unlink in both apps before switching it off.
 
 ## Backups and transfers
 
@@ -95,7 +99,7 @@ Chat links, settings and deletions stay local. Backups exclude schedules and bri
 
 ## Build from source
 
-From the root of [this release’s source](https://github.com/topmindspace/dsh-super-kanban/tree/minimax-v0.2.0), use Node.js `>=22.19.0`.
+From the root of [this release’s source](https://github.com/topmindspace/dsh-super-kanban/tree/minimax-v0.2.1), use Node.js `>=22.19.0`.
 
 ```sh
 npm ci --prefix platform --ignore-scripts

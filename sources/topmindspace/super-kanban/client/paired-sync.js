@@ -67,9 +67,10 @@ function PairedSync({ busy, run, standalone, clearPreview, pushToast, syncAttent
         pushToast(syncActionLabel(preview, choices, true), "info");
       }
       if (next.state !== "invited") { setCode(""); setVisible(false); }
-      if (next.state !== "off") { clearInput(); setJoining(false); }
+      if (next.state !== "off" || next.exchangeEnabled === false) { clearInput(); setJoining(false); }
       if (secret) setCode(secret);
-      if (op !== "read" || next.pending?.packet !== status?.pending?.packet || status?.revision !== next.revision) {
+      if (op !== "read" || next.exchangeEnabled !== status?.exchangeEnabled ||
+          next.pending?.packet !== status?.pending?.packet || status?.revision !== next.revision) {
         // Pausing does not resolve a packet. Keep the draft choices only
         // for this exact packet; the server rechecks the board on confirm.
         if (!(preview && next.state === "active" && next.pending?.packet === status?.pending?.packet &&
@@ -113,6 +114,8 @@ function PairedSync({ busy, run, standalone, clearPreview, pushToast, syncAttent
   }, [open, busy, status, panelActive]);
   React.useEffect(() => () => { generation.current++; reading.current?.abort(); }, []);
   const state = status?.state;
+  const allowed = !standalone || status?.exchangeEnabled === true;
+  const exchangeHint = standalone && t("开启后，轻应用可在 ~/.super-kanban-exchange/ 读写和清理交换文件。关闭会保留配对，重新开启后恢复。");
   const host = standalone ? "minimax" : "dsh";
   const peer = standalone ? "DSH" : "MiniMax Code";
   const app = standalone ? "MiniMax Code" : "DSH";
@@ -127,7 +130,7 @@ function PairedSync({ busy, run, standalone, clearPreview, pushToast, syncAttent
     file: t("目标已有不同内容的同版副本。请先下载并核对，未覆盖任何文件。"),
     failed: t("同步未完成。请检查剩余空间和两边的应用版本，再点「现在同步」。"),
   }[status?.issue];
-  const label = state === "off" ? t("未开启") : state === "closed" ? t("另一端已断开")
+  const label = state === "off" ? (standalone && allowed ? t("尚未连接") : t("未开启")) : state === "closed" ? t("另一端已断开")
     : state === "expired" ? t("配对码已过期") : state === "invited" ? t("等待另一端连接")
     : state === "error" ? t("无法打开同步文件夹") : status?.paused && status.peerPaused ? t("两个应用均已暂停")
     : paused ? t("{0} 已暂停", [status.paused ? app : peer])
@@ -154,7 +157,12 @@ function PairedSync({ busy, run, standalone, clearPreview, pushToast, syncAttent
   } },
     h("summary", { ref: summary }, t("后台自动同步"), status ? " · " + label : syncAttention > 0 ? " · " + t("待核对 {0} 处", [syncAttention]) : ""),
     open && h(React.Fragment, null,
-      state === "off" && h(React.Fragment, null,
+      standalone && status && h("div", { className: "sk-settings-row" },
+        h("div", { className: "label" }, h("b", null, t("允许同机配对")), h("span", null, exchangeHint)),
+        h("button", { type: "button", role: "switch", className: cx("sk-switch", allowed && "on"),
+          "aria-label": t("允许同机配对"), "aria-checked": allowed, "aria-description": exchangeHint,
+          disabled: busy, onClick: () => call("setExchange", { enabled: !allowed }) }, h("i"))),
+      allowed && state === "off" && h(React.Fragment, null,
         h("p", { className: "sk-pair-guide" }, joining
           ? t("粘贴 {0} 在这台电脑同一用户下生成的配对码。", [peer])
           : t("在这里生成配对码，再到这台电脑同一用户下的 {0} 输入。", [peer])),

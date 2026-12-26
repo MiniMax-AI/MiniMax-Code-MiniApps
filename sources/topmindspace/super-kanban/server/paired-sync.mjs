@@ -11,7 +11,15 @@ import { receivePairedPackage, sendPairedPackage } from "./board-package.mjs";
 import { checkPairedLedger, pairedReceipt, openPairedLedger, syncReceipts } from "./sync-ledger.mjs";
 
 const config = dir => join(dir, "paired-sync.json");
+const permission = dir => join(dir, "paired-exchange.json");
 const limit = 4096;
+// An existing pairing, a restored board and consent for a single invitation
+// never grant the Mini App access outside its own data directory.
+function exchangeEnabled(dir) {
+  try { return readSidecar(permission(dir), limit)?.enabled === true; }
+  catch { return false; }
+}
+const denied = message => Object.assign(new Error(message), { code: "pairing-forbidden" });
 const expired = () => badRequest(t("配对码无效、已使用或已过期。请在另一端重新生成。"));
 const stale = () => conflict(t("配对状态已变化，请刷新后重试。"));
 const stamp = path => {
@@ -22,12 +30,18 @@ const stamp = path => {
 export function hasPairedSync(dataDir) {
   const dir = join(dataDir, "super-kanban");
   return [dataDir, dir].every(d => fs.lstatSync(d, { throwIfNoEntry: false })?.isDirectory()) &&
-    !!fs.lstatSync(config(dir), { throwIfNoEntry: false })?.isFile();
+    exchangeEnabled(dir) && !!fs.lstatSync(config(dir), { throwIfNoEntry: false })?.isFile();
 }
 
 export function createPairedSync(options) {
   const { store, current, standalone } = options;
-  const home = () => options.syncHome || homedir();
+  const allowed = () => !standalone || exchangeEnabled(store.dir);
+  const forbidden = () => denied(t("请先开启「允许同机配对」。"));
+  function home() {
+    // Large transfers release and reacquire the relay across an async gap.
+    if (!allowed()) throw forbidden();
+    return options.syncHome || homedir();
+  }
   const host = standalone ? "minimax" : "dsh", peer = standalone ? "dsh" : "minimax";
   const file = config(store.dir);
   const ledger = join(store.dir, "paired-ledger.json");
@@ -154,6 +168,16 @@ export function createPairedSync(options) {
   function command(input) {
     if (stopped) throw Object.assign(new Error(t("服务已停止")), { code: "stopped" });
     if (input?.op === "receipts") return syncReceipts(store.dir, current());
+    if (input?.op === "setExchange") {
+      if (!standalone) throw denied(t("该请求不支持此操作"));
+      if (typeof input.enabled !== "boolean") throw badRequest("invalid-command");
+      // Drain an in-flight background packet before acknowledging revocation.
+      if (sending) return sending.catch(() => {}).then(() => command(input));
+      store.withBoardLease(() => writeSidecar(permission(store.dir), { enabled: input.enabled }, limit));
+      if (input.enabled) start();
+      else disarm();
+      input = { op: "read" };
+    }
     const status = perform(input);
     if (status?.then) return sending = status.then(notify).finally(() => { sending = null; });
     return notify(status);
@@ -168,12 +192,17 @@ export function createPairedSync(options) {
       attention = next;
       options.onAttention?.();
     }
-    return status;
+    return standalone ? { ...status, exchangeEnabled: allowed() } : status;
   }
 
   function perform(input) {
-    const local = load();
     const op = input?.op;
+    if (!allowed()) {
+      disarm();
+      if (op === "read" || op === "tick") return off;
+      throw forbidden();
+    }
+    const local = load();
     if (!local) {
       if (op === "read" || op === "tick") return off;
       if (op === "invite" || op === "join") return enter(input);
@@ -272,7 +301,7 @@ export function createPairedSync(options) {
   function disarm() { clearInterval(timer); timer = null; }
   function stop() { stopped = true; disarm(); }
   function start() {
-    if (stopped || timer || !fs.lstatSync(file, { throwIfNoEntry: false })?.isFile()) return;
+    if (stopped || timer || !allowed() || !fs.lstatSync(file, { throwIfNoEntry: false })?.isFile()) return;
     const active = timer = setInterval(tick, 10000);
     active.unref();
     queueMicrotask(() => { if (active === timer) tick(); });

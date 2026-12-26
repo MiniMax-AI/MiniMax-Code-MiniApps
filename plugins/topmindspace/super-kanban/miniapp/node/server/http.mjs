@@ -129,6 +129,7 @@ export function classifyError(error) {
   const code = error?.code || "internal";
   if (isStorageFull(error)) return 503;
   if (code === "invalid-input") return 400;
+  if (code === "pairing-forbidden") return 403;
   if (code === "backup-too-large" || code === "archive-too-large") return 413;
   if (code === "not-found") return 404;
   if (code === "busy" || code === "revision-conflict" || code === "storage-conflict" || code === "route-changed") return 409;

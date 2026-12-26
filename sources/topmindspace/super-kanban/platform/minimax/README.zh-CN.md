@@ -4,7 +4,7 @@
 
 把对话里的待办变成任务卡，明天回来接着做。手动记任务无需读取对话或使用模型。
 
-轻应用 `0.2.0`，适用于 MiniMax Code 桌面端 `>=3.1.20`。无需安装 DSH。
+轻应用 `0.2.1`，适用于 MiniMax Code 桌面端 `>=3.1.20`。无需安装 DSH。
 
 ## 安装
 
@@ -44,7 +44,7 @@ https://github.com/topmindspace/dsh-super-kanban/tree/minimax-dist/super-kanban
 <details>
 <summary>下载 ZIP、手动安装、回退或卸载</summary>
 
-[下载 ZIP](https://github.com/topmindspace/dsh-super-kanban/releases/download/minimax-v0.2.0/super-kanban.zip) · [校验文件](https://github.com/topmindspace/dsh-super-kanban/releases/download/minimax-v0.2.0/super-kanban.zip.sha256) · [交给智能体安装](https://code.minimax.cn/docs/miniapp/authors/quickstart#finished)
+[下载 ZIP](https://github.com/topmindspace/dsh-super-kanban/releases/download/minimax-v0.2.1/super-kanban.zip) · [校验文件](https://github.com/topmindspace/dsh-super-kanban/releases/download/minimax-v0.2.1/super-kanban.zip.sha256) · [交给智能体安装](https://code.minimax.cn/docs/miniapp/authors/quickstart#finished)
 
 1. 两个文件放在同一目录。macOS 运行 `shasum -a 256 -c super-kanban.zip.sha256`，应显示 `OK`。Windows 用 PowerShell 运行 `Get-FileHash -Algorithm SHA256 .\super-kanban.zip`，与校验文件逐位核对。不一致就停止。
 2. 完全退出客户端。升级时先把旧的 `super-kanban/` 移到 `plugins/` 之外保留。找不到旧版时先停下。
@@ -79,7 +79,11 @@ https://github.com/topmindspace/dsh-super-kanban/tree/minimax-dist/super-kanban
 
 - **对话。** `session:read` 覆盖全部用户对话，即使你只点了一条。在「轻应用 → 已安装 → 应用操作 → 查看详情」检查「读取你的对话」。部分版本直接使用权限开关。撤权后可能要到下一次读取才收到拒绝，已保存的卡片仍保留。
 - **智能体。** 提炼、排序、拆分和复盘按次确认后通过 `agent:run` 请求宿主，可能使用远程模型和额度。智能体可能有文件、命令和工具权限。看板要求只返回文字、拒绝工具授权并尝试取消工具调用。预授权操作仍可能执行，停止或超时也可能已计费。
-- **本机。** 宿主启动 Node 服务，仅在 `127.0.0.1` 提供页面和接口。看板和已存文件写入 `context.dataDir/super-kanban/`。导入会读取所选文件、日志或本机工具历史。开启同机配对后，两端通过 `~/.super-kanban-exchange/` 交换加密数据。轻应用不直接启动外部程序、调用已安装的工具或连接器，不用麦克风或摄像头，不发系统通知，不注册文件扩展名，不跟踪你当前查看的宿主页面。
+- **本机。** 宿主启动 Node 服务，仅在 `127.0.0.1` 提供页面和接口。看板和已存文件写入 `context.dataDir/super-kanban/`。导入会读取所选文件、日志或本机工具历史。轻应用不直接启动外部程序、调用已安装的工具或连接器，不用麦克风或摄像头，不发系统通知，不注册文件扩展名，不跟踪你当前查看的宿主页面。
+
+**同机配对默认关闭。** 要和 DSH 自动同步，打开「维护与备份 → 保持两边更新 → 后台自动同步 → 允许同机配对」。首次配对还要在两端确认同步范围。升级前已有的配对会在开启后恢复。
+
+开关保存在 `context.dataDir/super-kanban/paired-exchange.json`。开启后，轻应用可在应用目录外的 `~/.super-kanban-exchange/` 创建、读写和清理加密交换文件。关闭后不再访问该目录，保留配对关系。需要解绑时，先在两端断开配对，再关闭开关。
 
 ## 备份与跨应用迁移
 
@@ -95,7 +99,7 @@ DSH 和 MiniMax Code 默认各自保存。在「更多看板操作 → 维护与
 
 ## 从源码构建
 
-在[本版源码](https://github.com/topmindspace/dsh-super-kanban/tree/minimax-v0.2.0)根目录使用 Node.js `>=22.19.0` 运行。
+在[本版源码](https://github.com/topmindspace/dsh-super-kanban/tree/minimax-v0.2.1)根目录使用 Node.js `>=22.19.0` 运行。
 
 ```sh
 npm ci --prefix platform --ignore-scripts

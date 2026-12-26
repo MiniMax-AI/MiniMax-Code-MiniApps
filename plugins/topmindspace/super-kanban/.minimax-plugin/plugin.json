@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "name": "super-kanban",
   "displayName": "Super Kanban · 个人工作台",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "从最近会话或 DSH 等本机工具的回复提取任务，核对进度与交付后继续工作。",
   "author": "topmindspace",
   "category": "Productivity",
