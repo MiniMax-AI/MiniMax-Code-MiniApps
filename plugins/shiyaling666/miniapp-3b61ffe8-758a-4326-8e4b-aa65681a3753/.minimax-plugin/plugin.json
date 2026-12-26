@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "miniapp-3b61ffe8-758a-4326-8e4b-aa65681a3753",
+  "displayName": "脑图秒成",
+  "version": "1.0.0",
+  "description": "读取本地代码工程，生成可展开的职责思维脑图、跨文件调用链与新手阅读路线，并可为源文件生成老师视角的教学注释。",
+  "author": "shiyaling666",
+  "icon": "icon.png",
+  "category": "Other",
+  "exampleQueries": [
+    "分析这个代码工程，生成思维脑图",
+    "生成新手阅读路线并导出阅读清单",
+    "给源文件加老师视角的教学注释"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
