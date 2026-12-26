@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "Mind Map in Seconds",
+    "description": "Point it at a source folder and get a responsibility mind map, a cross-file call graph, a newcomer reading route and teacher-style teaching comments.",
+    "credit": "[shiyaling666](https://github.com/shiyaling666)"
+  },
+  "zh-CN": {
+    "title": "脑图秒成",
+    "description": "指向一个源码目录，生成职责思维脑图、跨文件调用链与新手阅读路线，并可写入老师视角的教学注释。",
+    "credit": "[shiyaling666](https://github.com/shiyaling666)",
+    "readme": "README.zh-CN.md"
+  }
+}
