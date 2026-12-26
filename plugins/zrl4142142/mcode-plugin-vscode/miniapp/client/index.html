@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <title>VS Code Web</title>
+    <link rel="stylesheet" href="app.css" />
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <div class="app">
+      <header class="topbar">
+        <div class="brand">
+          <span class="mark" aria-hidden="true">&lt;/&gt;</span>
+          <span class="brand-name">VS Code Web</span>
+        </div>
+        <div class="topbar-right">
+          <span id="folder-chip" class="chip hidden"></span>
+          <button id="settings-button" class="topbar-button" type="button" aria-label="Settings">
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5h.1a1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"></path>
+            </svg>
+            <span data-i18n="settings">Settings</span>
+          </button>
+        </div>
+      </header>
+
+      <main class="stage">
+        <section id="view-loading" class="screen center">
+          <div class="loading-box">
+            <div class="spinner" aria-hidden="true"></div>
+            <p id="loading-text" class="lede">Loading VS Code Web…</p>
+          </div>
+        </section>
+
+        <section id="view-busy" class="screen center hidden">
+          <div class="card">
+            <div class="card-head">
+              <div class="mark large" aria-hidden="true">&lt;/&gt;</div>
+              <div class="card-head-text">
+                <h1 id="busy-title"></h1>
+                <p id="busy-sub" class="kicker hidden"></p>
+              </div>
+            </div>
+            <p id="busy-text" class="lede"></p>
+            <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100">
+              <div class="progress-bar" id="progress-bar"></div>
+            </div>
+            <p id="progress-meta" class="progress-meta" aria-live="polite"></p>
+            <div class="actions">
+              <button id="busy-settings" class="btn" type="button" data-i18n="openSettings">Settings</button>
+            </div>
+          </div>
+        </section>
+
+        <section id="view-setup" class="screen center hidden">
+          <div class="card">
+            <div class="card-head">
+              <div class="mark large" aria-hidden="true">&lt;/&gt;</div>
+              <div class="card-head-text">
+                <h1 id="setup-title"></h1>
+                <p id="setup-kicker" class="kicker hidden"></p>
+              </div>
+            </div>
+            <p id="setup-text" class="lede"></p>
+            <div id="setup-license" class="license hidden">
+              <p class="fine" id="license-note"></p>
+              <ul class="links">
+                <li><a id="license-link" target="_blank" rel="noopener noreferrer"></a></li>
+                <li><a id="privacy-link" target="_blank" rel="noopener noreferrer"></a></li>
+              </ul>
+            </div>
+            <div id="setup-detail" class="detail hidden"></div>
+            <div class="actions">
+              <button id="setup-primary" class="btn primary" type="button"></button>
+              <button id="setup-secondary" class="btn hidden" type="button"></button>
+            </div>
+            <p id="setup-status" class="status-line" role="status"></p>
+          </div>
+        </section>
+
+        <section id="view-ready" class="ready hidden">
+          <div id="banner" class="banner hidden" role="status">
+            <span id="banner-text"></span>
+            <button id="banner-close" class="banner-close" type="button" aria-label="Dismiss">×</button>
+          </div>
+          <iframe id="editor" class="editor" title="VS Code Web" allow="clipboard-read; clipboard-write; fullscreen"></iframe>
+        </section>
+      </main>
+    </div>
+
+    <div id="settings-drawer" class="drawer hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+      <div id="settings-backdrop" class="backdrop"></div>
+      <aside class="drawer-body">
+        <header class="drawer-head">
+          <h2 id="settings-title" data-i18n="settings">Settings</h2>
+          <button id="settings-close" class="icon-button" type="button" aria-label="Close">×</button>
+        </header>
+        <form id="settings-form" class="settings-form" novalidate>
+          <label class="field">
+            <span data-i18n="fieldFolder">Folder to open</span>
+            <input id="set-folder" name="folder" type="text" spellcheck="false" autocomplete="off" />
+            <small data-i18n="fieldFolderHint">Absolute path. Empty uses the current chat's project folder.</small>
+          </label>
+
+          <div class="field-row">
+            <label class="field">
+              <span data-i18n="fieldVersion">VS Code version</span>
+              <input id="set-version" name="vscodeVersion" type="text" spellcheck="false" autocomplete="off" placeholder="latest" />
+              <small data-i18n="fieldVersionHint">Empty or latest follows the newest server release.</small>
+            </label>
+            <label class="field">
+              <span data-i18n="fieldQuality">Release channel</span>
+              <select id="set-quality" name="quality">
+                <option value="stable" data-i18n="qualityStable">Stable</option>
+                <option value="insider" data-i18n="qualityInsider">Insiders</option>
+              </select>
+            </label>
+          </div>
+
+          <label class="field">
+            <span data-i18n="fieldTelemetry">Telemetry</span>
+            <select id="set-telemetry" name="telemetryLevel">
+              <option value="off" data-i18n="telemetryOff">Off</option>
+              <option value="crash" data-i18n="telemetryCrash">Crash reports only</option>
+              <option value="error" data-i18n="telemetryError">Errors</option>
+              <option value="all" data-i18n="telemetryAll">All</option>
+            </select>
+            <small data-i18n="fieldTelemetryHint">Passed to the VS Code Server process.</small>
+          </label>
+
+          <label class="field">
+            <span data-i18n="fieldDownloadBase">Download base URL</span>
+            <input id="set-download-base" name="downloadBase" type="url" spellcheck="false" autocomplete="off" />
+          </label>
+
+          <label class="field">
+            <span data-i18n="fieldServerDir">Manual server directory</span>
+            <input id="set-server-dir" name="serverDir" type="text" spellcheck="false" autocomplete="off" />
+            <small data-i18n="fieldServerDirHint">Use an already installed VS Code Server instead of downloading one.</small>
+          </label>
+
+          <label class="check">
+            <input id="set-auto-download" type="checkbox" />
+            <span data-i18n="fieldAutoDownload">Download automatically when missing</span>
+          </label>
+          <label class="check">
+            <input id="set-auto-restart" type="checkbox" />
+            <span data-i18n="fieldAutoRestart">Restart after an unexpected exit</span>
+          </label>
+          <label class="check">
+            <input id="set-font" type="checkbox" />
+            <span data-i18n="fieldFont">Use bundled JetBrains Mono in the editor</span>
+          </label>
+
+          <p id="settings-result" class="status-line" role="status"></p>
+          <div class="actions form-actions">
+            <button id="settings-save" class="btn primary" type="submit" data-i18n="save">Save</button>
+            <button id="settings-cancel" class="btn" type="button" data-i18n="cancel">Cancel</button>
+          </div>
+        </form>
+      </aside>
+    </div>
+  </body>
+</html>
