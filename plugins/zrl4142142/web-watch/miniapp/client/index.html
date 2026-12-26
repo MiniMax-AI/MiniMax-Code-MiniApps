@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>网页变更监控台</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="pulse" id="pulse" aria-hidden="true"></span>
+      <h1>网页变更监控台</h1>
+      <span class="brand-sub" id="brand-sub">正在连接…</span>
+    </div>
+    <div class="topbar-actions">
+      <span class="stat" id="stat-changes" role="status">0 条变更</span>
+      <button type="button" id="btn-scan" class="btn">立即扫描</button>
+      <button type="button" id="btn-summary" class="btn btn-primary">让 Agent 总结今天</button>
+      <button type="button" id="btn-settings" class="btn btn-ghost" aria-label="设置">设置</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <aside class="sidebar">
+      <nav class="cats" aria-label="监控分类"></nav>
+
+      <section class="targets" aria-label="监控目标">
+        <h2>监控目标</h2>
+        <ul id="target-list" class="target-list"></ul>
+        <button type="button" id="btn-add" class="btn btn-block">＋ 添加监控目标</button>
+      </section>
+
+      <form id="add-form" class="add-form" hidden>
+        <h2>添加监控目标</h2>
+        <label>名称<input type="text" name="name" required maxlength="80" placeholder="例：官方价格页"></label>
+        <label>分类
+          <select name="category" id="add-category"></select>
+        </label>
+        <label>URL<input type="text" name="url" required placeholder="https://example.com/pricing"></label>
+        <label>抓取间隔（秒）<input type="number" name="intervalSec" min="15" max="86400" value="60"></label>
+        <label>关注点
+          <select name="extract" id="add-extract"></select>
+        </label>
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary">开始盯</button>
+          <button type="button" id="btn-add-cancel" class="btn btn-ghost">取消</button>
+        </div>
+      </form>
+    </aside>
+
+    <section class="stream" aria-label="变更流">
+      <div class="stream-head">
+        <h2 id="stream-title">全部变更</h2>
+        <span class="muted" id="stream-hint">按检测时间倒序</span>
+      </div>
+      <div id="cards" class="cards" role="feed" aria-busy="false"></div>
+      <p id="empty" class="empty" hidden>还没有检测到变更。监控目标每分钟检查一次，页面会实时推送新结果。</p>
+    </section>
+
+    <section class="detail" id="detail" aria-label="变更详情">
+      <div class="detail-placeholder" id="detail-placeholder">
+        <p>选中一条变更，这里会显示<strong>前后快照</strong>与逐行差异。</p>
+      </div>
+      <div id="detail-body" hidden></div>
+    </section>
+  </main>
+
+  <div id="settings-panel" class="panel" hidden>
+    <div class="panel-card" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+      <h2 id="settings-title">推送与自动化</h2>
+      <label class="field">
+        <span>群机器人 Webhook（可选）</span>
+        <input type="url" id="set-webhook" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/...">
+        <small>支持飞书 / 企业微信 / 钉钉群机器人。地址只保存在本机数据目录，不进插件包。</small>
+      </label>
+      <label class="field">
+        <span>检测到变更时自动让 Agent 写摘要</span>
+        <input type="checkbox" id="set-autosummary">
+      </label>
+      <label class="field">
+        <span>桌面通知</span>
+        <input type="checkbox" id="set-notify">
+      </label>
+      <div class="form-actions">
+        <button type="button" id="btn-settings-save" class="btn btn-primary">保存</button>
+        <button type="button" id="btn-settings-cancel" class="btn btn-ghost">关闭</button>
+      </div>
+      <p class="hint" id="settings-hint"></p>
+    </div>
+  </div>
+
+  <div id="toasts" class="toasts" role="status" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
