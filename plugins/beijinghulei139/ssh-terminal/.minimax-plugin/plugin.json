@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "ssh-terminal",
+  "displayName": "Minimax SSH",
+  "version": "1.1.8",
+  "description": "在 MiniMax Code 内管理 SSH 服务器并打开交互式终端：本地加密保存账号、连接历史、服务器卡片、常用服务器、最近连接与工作台地址默认隐藏并可点击眼睛查看、已连接服务器的 CPU 与内存占用、中文输入与 10 套护眼配色。",
+  "author": "hulei",
+  "icon": "icon.png",
+  "category": "Code",
+  "exampleQueries": [
+    "打开 Minimax SSH，连接我保存的服务器",
+    "帮我添加一台 SSH 服务器",
+    "把 Minimax SSH 换成暖纸米黄配色"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}

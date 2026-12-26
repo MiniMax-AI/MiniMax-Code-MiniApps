@@ -1,0 +1,136 @@
+# Minimax SSH
+
+A local SSH workbench that runs inside MiniMax Code: keep servers in one list, open an interactive terminal without leaving the conversation, and manage saved credentials locally.
+
+English | [简体中文](README.zh-CN.md)
+
+## Screenshots
+
+All screenshots and the GIF use synthetic data: servers are named as demo environments, hosts sit on RFC 5737 documentation ranges (`203.0.113.10`, `198.51.100.24`) or a loopback test fixture (`127.0.0.1`), and no real host, account or credential appears in any of them.
+
+![Welcome screen: saved server cards, QUICK CONNECT with masked endpoints, recent connections and the theme gallery](docs/screenshots/01-welcome.png)
+
+*The welcome screen: saved servers on the left, QUICK CONNECT and the 10-theme gallery in the centre. Addresses are masked by default.*
+
+![Clicking the eye icon on one QUICK CONNECT card reveals its IP and port while the other cards stay masked](docs/screenshots/02-masking.png)
+
+*The eye button on a QUICK CONNECT card reveals that one address; the other cards and the history list stay masked.*
+
+![Connected terminal in the dark "豆沙暖棕" theme, with live CPU and memory usage in the sidebar](docs/screenshots/03-terminal-dark.png)
+
+*Connected session: the active server card shows live CPU and memory usage; the terminal header address is masked by default too.*
+
+![The eye button in the workspace terminal header reveals the address while the sidebar and history stay masked](docs/screenshots/06-workspace-masking.png)
+
+*The eye button in the terminal header reveals that header's address only; the sidebar, QUICK CONNECT and history stay masked.*
+
+![The same connected terminal in the light "日光米白" (Solarized) theme](docs/screenshots/04-terminal-light.png)
+
+*The same session in a light theme — page and terminal colours switch together and the header stays masked.*
+
+![Theme menu open, listing all 10 eye-care palettes](docs/screenshots/05-themes.png)
+
+*All 10 built-in eye-care palettes.*
+
+![Animated demo: switching through six colour palettes while the terminal stays connected](docs/screenshots/demo-themes.gif)
+
+*Switching themes on a live session.*
+
+## What it does
+
+- **Server list** — add, edit and delete servers (up to 200), with search by name, IP or username. Each card shows the name, endpoint and last-connected time.
+- **Address masking with an eye toggle** — IP address and port are hidden by default in the sidebar server cards, in **QUICK CONNECT** (常用服务器, the first three servers ordered by most recent connection; never-connected servers fall back to their creation time), in the recent-connection list and in the terminal header of the open session in the workspace. The username stays visible, the host is shown as `***.***.***.***` and each port digit as `@` (for example `tester@***.***.***.***:@@@@@`). Each eye button reveals only its own item or area — the workspace button reveals only the terminal header; click again to hide it. The state lives in the page, resets on reload, and the workspace address is hidden again when switching servers. Masking is a display convenience, not a security boundary: the full address stays stored locally.
+- **Interactive terminal** — xterm.js 6.0.0 with the fit addon 0.11.0, 6000 lines of scrollback, 13.5 px font. Typing works directly in the terminal, including Chinese input methods (committed candidate text is sent to the remote PTY); a command bar below the terminal sends a whole line, which suits long or non-ASCII commands. The PTY is resized to follow the window. Buttons: clear local screen, reconnect, disconnect. `Ctrl+Shift+C` copies the current terminal selection with `navigator.clipboard.writeText`.
+- **Live CPU and memory** — while a session is connected, the active server card in the sidebar shows whole-host CPU and memory percentages. The values are read inside the SSH session from Linux `/proc/stat` and `/proc/meminfo` (the app runs `LC_ALL=C cat /proc/stat /proc/meminfo 2>/dev/null` on its own), first sampled 1.2 s after connecting and then every 4 s. Where this is unavailable (for example a non-Linux host) the card reads "资源占用不可用" and the terminal keeps working.
+- **Encrypted credentials** — passwords are encrypted with AES-256-GCM before they reach the local SQLite file. A stored password is never returned to the page or written to logs; editing a server with an empty password field keeps the existing password. The add/edit dialog has a show/hide toggle for the value you are typing.
+- **Host key pinning (trust on first use)** — the SSH host key fingerprint (SHA-256) is recorded when the first connection succeeds. A later connection presenting a different fingerprint is refused before authentication. After a legitimate reinstall or key rotation, edit the server, tick **清除已保存的主机指纹** and connect again to trust the new key.
+- **Recent connections** — the last 20 connections (name, endpoint snapshot, time) appear in the sidebar; entries for deleted servers remain marked "已删除". **清空记录** clears the history.
+- **Themes** — 10 palettes applied to both the page and the terminal: 森林墨绿, 暖纸米黄, 豆沙暖棕, 雾蓝浅灰, 暗夜靛蓝, 琥珀炭黑, 日光米白 (Solarized), 云紫奶白 (Catppuccin Latte), 德古拉暗紫 (Dracula) and 复古焦糖 (Gruvbox). The choice is saved server-side and cached in `localStorage` for the next load.
+
+## Requirements
+
+- MiniMax Code **3.1.2 or later** (the manifest declares `surface.window`, accepted from 3.1.2). Tested with 3.1.30.266 — see [Tested environment](#tested-environment).
+- An SSH server reachable from the machine running MiniMax Code. Only password authentication is supported (including `keyboard-interactive` servers that ask for a password); private keys are not supported.
+- CPU and memory cards need a Linux remote host with `/proc`; other hosts connect normally without the numbers.
+- Nothing else is required on the client: the SSH client (`ssh2`) and the terminal (`xterm.js`) are bundled; no `ssh` binary or external process is used.
+
+## Install and open
+
+1. Install the plugin package in MiniMax Code (plugin marketplace or local install), then open **Minimax SSH** from the plugin list or ask the Agent (for example "打开 Minimax SSH，连接我保存的服务器"). The interface is Simplified Chinese only.
+2. Click **添加服务器**, fill in name (optional), IP or hostname, port (default 22), username and password, then choose **仅保存** or **保存并连接**.
+3. Start a connection from a sidebar server card, a QUICK CONNECT card, a recent-connection entry, or **连接最近使用** on the welcome screen.
+4. Type in the terminal or in the command bar; click **断开** to end the session. Connecting to another server switches to it and disconnects the current session first.
+5. Pick a palette from the gallery or the top-right menu to switch page and terminal colours together.
+
+The package ships the built runtime files under `miniapp/`; installing and running needs no build step.
+
+## Tested environment
+
+Tested by the author on:
+
+- **MiniMax Code 3.1.30.266** on **Windows 10.0.26300** (x64): the package installs and opens, the 10 themes switch and persist, address masking and the eye toggles work in the sidebar, QUICK CONNECT, recent connections and the workspace terminal header, and a loopback SSH connection works against the synthetic fixture.
+- **SSH end to end**: a local `ssh2`-based test server on loopback (`127.0.0.1`) — password login, Chinese echo through a real PTY, `/proc/stat` and `/proc/meminfo` metric parsing, session close, host-key mismatch rejection and fingerprint reset (automated `tests/protocol.test.mjs`).
+
+Not verified:
+
+- macOS or Linux as the hosting operating system.
+- Real OpenSSH servers on remote machines; the end-to-end runs used the loopback test fixture only, and non-Linux hosts were not tested for the metrics card.
+- Private-key or certificate authentication (not supported), port forwarding and SFTP (not supported).
+
+## Data & access
+
+### Files read and written
+
+Everything lives in the plugin's own data directory (`context.dataDir`, managed by the Host). No file outside it is read or written, and its location is treated as opaque.
+
+| File | Contents |
+| --- | --- |
+| `ssh-terminal.sqlite` (plus `-wal` / `-shm` while WAL mode is active) | `servers`: name, host, port, username, AES-256-GCM encrypted password, host key fingerprint, timestamps. `connection_history`: name/host/port/username snapshot, connected time, ended time. `settings`: selected theme. |
+| `secret.key` | 32 random bytes used as the AES-256-GCM key, created with mode `0600` where supported. A failed `chmod` on Windows is ignored; there the Host's per-user data directory is the protection. |
+
+**The database has no master password and no lock state.** The key sits next to the ciphertext, so anyone who can read the data directory can decrypt the stored passwords. Encryption keeps secrets from being readable as plain text in the SQLite file, a backup or a sync folder; treat the data directory as sensitive. There is no export, import or backup feature.
+
+### Host identity
+
+The bundled `ssh2` client verifies the server host key through `hostVerifier`. When a host is reached for the first time, its SHA-256 fingerprint is stored on the server record once the connection succeeds; a later connection that presents a different fingerprint is refused, and the recorded fingerprint is kept. To accept a changed host key after a reinstall or rotation, open the server in edit mode, tick **清除已保存的主机指纹**, save and connect again. Editing the host or port also clears the stored fingerprint.
+
+### Network
+
+- The Node process opens an **outbound TCP connection** to the saved host and port of the server (default port 22). The SSH client uses a 15 s ready timeout, a keepalive every 15 s and at most 3 unanswered keepalives.
+- While connected, the only command the app runs on its own is the metrics probe `LC_ALL=C cat /proc/stat /proc/meminfo 2>/dev/null` (every 4 s, 5 s timeout, at most 32 KiB of output). Everything else on the connection is what you type.
+- The page only calls **same-origin** routes on the Mini App's own Node listener: `/api/*` JSON routes and the NDJSON stream `/api/sessions/:id/stream`. Scripts and styles are served locally from the package; no CDN or remote resources are loaded.
+- No telemetry, analytics, update checks or requests to any other host.
+- No child processes or external binaries are spawned; SSH (`ssh2`) and SQLite (Node's built-in `node:sqlite`) run in-process.
+
+### Agent, sessions, tools and devices
+
+- **Agent turns**: none. The manifest declares no `permissions` or `agentAccess`, and the app never calls `window.miniapp.agent`. The Agent opens the Mini App by name from the `exampleQueries` in `plugin.json`.
+- **Conversation reading**: none. Session access is not declared and no conversation is listed or read.
+- **Tools, Connectors and MCP**: none. `plugin.json` has empty `apps`, `mcpServers` and `skills`; `miniapp.json` has `mcpEndpoints: []`.
+- **Microphone, camera, notifications**: none; no `getUserMedia` and no `new Notification`.
+- **Current Host page**: not read; navigation access is not declared.
+- **File handlers**: none; the app claims no file extension.
+
+### Clipboard and browser storage
+
+- Clipboard: `Ctrl+Shift+C` in the terminal writes the current selection with `navigator.clipboard.writeText`; the app does not read from the clipboard.
+- `localStorage` key `ssh-terminal.theme`: the selected theme id, cached so the page paints in the right palette before settings load.
+- `sessionStorage` key `ssh-terminal.active-session`: `{ sessionId, serverId }` of the open session, so a page reload can restore the terminal while the Node process still holds the session. Neither key contains credentials.
+
+### Third-party components
+
+Bundled into the runtime payload (no `node_modules` is shipped):
+
+- **xterm.js 6.0.0** and **@xterm/addon-fit 0.11.0** — MIT.
+- **ssh2 2.0.0** — MIT (bundled into `miniapp/node/server.mjs`).
+
+### Limitations
+
+- **Password authentication only.** No private keys, certificate authentication, agent forwarding, port forwarding or SFTP.
+- **One visible session at a time.** The workspace shows one terminal; connecting to another server disconnects the current session first.
+- **CPU and memory are whole-host and Linux-only** (read from `/proc/stat` and `/proc/meminfo`), not per-container or per-process; they show "资源占用不可用" when unavailable.
+- **Host keys are trusted on first use without a prompt.** The first fingerprint is accepted automatically; verify the host yourself on first connection if that matters to you.
+- **Masking is cosmetic.** Server cards, QUICK CONNECT, history and the workspace terminal header hide the address in the UI, but the address is stored in full, each eye reveals what you ask it to show, and the revealed state resets on reload.
+- **No master password for the credential store** (see Data & access).
+- **The interface is Simplified Chinese only**; there is no language setting.
+- **Session lifetime is tied to the Node process.** The Host may stop an on-demand Mini App while it is not visible; a session still attached in the page is restored after a reload while the process keeps it, a detached session is closed after 10 minutes, and finished sessions are dropped after 30 seconds.
