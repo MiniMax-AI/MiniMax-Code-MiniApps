@@ -1,0 +1,83 @@
+{
+ "aweme_id": "7718459858815118703",
+ "desc": "纯静态图片集 fixture",
+ "author": {
+  "nickname": ":D"
+ },
+ "aweme_type": 68,
+ "media_type": 42,
+ "is_slides": true,
+ "is_multi_content": 1,
+ "duration": 0,
+ "video": {
+  "duration": 0,
+  "width": 840,
+  "height": 1120,
+  "play_addr": {
+   "uri": "https://sf11-cdn-tos.douyinstatic.com/obj/tos-cn-ve-2774/o0kDjIG4Li4JLvW9xzEmFCfafWnIMgOeAWXUGI",
+   "url_list": [
+    "https://sf11-cdn-tos.douyinstatic.com/obj/tos-cn-ve-2774/o0kDjIG4Li4JLvW9xzEmFCfafWnIMgOeAWXUGI"
+   ]
+  },
+  "bit_rate": []
+ },
+ "images": [
+  {
+   "width": 853,
+   "height": 994,
+   "clip_type": 2,
+   "uri": "tos-cn-i-0813c000-ce/o0z9knBcEiAsIyCj7AinAdAAE3rafePd1tjAwl",
+   "url_list": [
+    "https://p9-pc-sign.douyinpic.com/tos-cn-i-0813c000-ce/o0z9knBcEiAsIyCj7AinAdAAE3rafePd1tjAwl~tplv-dy-aweme-images:q75.webp?lk3s=138a59ce&x-expires=1800853200&x-signature=q6chDaq68tPx6z73a%2FDwmLndHF8%3D&from=327834062&s=PackSourceEnum_AWEME_DETAIL&se=false&sc=image&biz_tag=aweme_images&l=2026122613395056F2D58EB96B063302B3",
+    "https://p3-pc-sign.douyinpic.com/tos-cn-i-0813c000-ce/o0z9knBcEiAsIyCj7AinAdAAE3rafePd1tjAwl~tplv-dy-aweme-images:q75.webp?lk3s=138a59ce&x-expires=1800853200&x-signature=7ESyxLt%2FafSXNz2pIpAW3pfsNpw%3D&from=327834062&s=PackSourceEnum_AWEME_DETAIL&se=false&sc=image&biz_tag=aweme_images&l=2026122613395056F2D58EB96B063302B3",
+    "https://p9-pc-sign.douyinpic.com/tos-cn-i-0813c000-ce/o0z9knBcEiAsIyCj7AinAdAAE3rafePd1tjAwl~tplv-dy-aweme-images:q75.jpeg?lk3s=138a59ce&x-expires=1800853200&x-signature=peSxty7VpYeGilHJg9%2B1%2FdVgHR0%3D&from=327834062&s=PackSourceEnum_AWEME_DETAIL&se=false&sc=image&biz_tag=aweme_images&l=2026122613395056F2D58EB96B063302B3"
+   ],
+   "download_url_list": [
+    "https://p3-pc-sign.douyinpic.com/tos-cn-i-0813c000-ce/o0z9knBcEiAsIyCj7AinAdAAE3rafePd1tjAwl~tplv-dy-water-v2:5oqW6Z-z5Y-377yab25lcGllY2UyMzM=:853:994.webp?lk3s=138a59ce&x-expires=1800853200&x-signature=BiedQitFn1LGFDulqyUIZZshgBI%3D&sig=kYiN-7x-ww0mRRVj8lX_LBODp68%3D&from=327834062&s=PackSourceEnum_AWEME_DETAIL&se=false&sc=image&biz_tag=aweme_images&l=2026122613395056F2D58EB96B063302B3",
+    "https://p9-pc-sign.douyinpic.com/tos-cn-i-0813c000-ce/o0z9knBcEiAsIyCj7AinAdAAE3rafePd1tjAwl~tplv-dy-water-v2:5oqW6Z-z5Y-377yab25lcGllY2UyMzM=:853:994.webp?lk3s=138a59ce&x-expires=1800853200&x-signature=8SJatXF0uwFW2xQTgadmPkU%2BQT0%3D&sig=kYiN-7x-ww0mRRVj8lX_LBODp68%3D&from=327834062&s=PackSourceEnum_AWEME_DETAIL&se=false&sc=image&biz_tag=aweme_images&l=2026122613395056F2D58EB96B063302B3"
+   ],
+   "resolution_log_param": {
+    "image_source_height": 994,
+    "image_source_width": 853
+   }
+  },
+  {
+   "width": 897,
+   "height": 363,
+   "clip_type": 2,
+   "uri": "tos-cn-i-0813c000-ce/o0jA8frd9wneBVAIAP3iAcCndEjiEBBt1lszAA",
+   "url_list": [
+    "https://p3-pc-sign.douyinpic.com/tos-cn-i-0813c000-ce/o0jA8frd9wneBVAIAP3iAcCndEjiEBBt1lszAA~tplv-dy-aweme-images:q75.webp?lk3s=138a59ce&x-expires=1800853200&x-signature=I1lZaIcRcK%2Bu59GZIRF%2FvnKzeT0%3D&from=327834062&s=PackSourceEnum_AWEME_DETAIL&se=false&sc=image&biz_tag=aweme_images&l=2026122613395056F2D58EB96B063302B3",
+    "https://p9-pc-sign.douyinpic.com/tos-cn-i-0813c000-ce/o0jA8frd9wneBVAIAP3iAcCndEjiEBBt1lszAA~tplv-dy-aweme-images:q75.webp?lk3s=138a59ce&x-expires=1800853200&x-signature=fpKifqYWqv%2BYmxsc0UgEOCLERM4%3D&from=327834062&s=PackSourceEnum_AWEME_DETAIL&se=false&sc=image&biz_tag=aweme_images&l=2026122613395056F2D58EB96B063302B3",
+    "https://p3-pc-sign.douyinpic.com/tos-cn-i-0813c000-ce/o0jA8frd9wneBVAIAP3iAcCndEjiEBBt1lszAA~tplv-dy-aweme-images:q75.jpeg?lk3s=138a59ce&x-expires=1800853200&x-signature=tA5bPS7BMOYhvwoB5keYpIFfcPQ%3D&from=327834062&s=PackSourceEnum_AWEME_DETAIL&se=false&sc=image&biz_tag=aweme_images&l=2026122613395056F2D58EB96B063302B3"
+   ],
+   "download_url_list": [
+    "https://p3-pc-sign.douyinpic.com/tos-cn-i-0813c000-ce/o0jA8frd9wneBVAIAP3iAcCndEjiEBBt1lszAA~tplv-dy-water-v2:5oqW6Z-z5Y-377yab25lcGllY2UyMzM=:897:363.webp?lk3s=138a59ce&x-expires=1800853200&x-signature=ldoyVlrlxiV7mIOYNJvLCiRM%2B3I%3D&sig=rbMIOdN-85JUnFk7wV0nh7xgg4A%3D&from=327834062&s=PackSourceEnum_AWEME_DETAIL&se=false&sc=image&biz_tag=aweme_images&l=2026122613395056F2D58EB96B063302B3",
+    "https://p9-pc-sign.douyinpic.com/tos-cn-i-0813c000-ce/o0jA8frd9wneBVAIAP3iAcCndEjiEBBt1lszAA~tplv-dy-water-v2:5oqW6Z-z5Y-377yab25lcGllY2UyMzM=:897:363.webp?lk3s=138a59ce&x-expires=1800853200&x-signature=3%2FsVylJOjMcKHKkQLivdxO3Cld4%3D&sig=rbMIOdN-85JUnFk7wV0nh7xgg4A%3D&from=327834062&s=PackSourceEnum_AWEME_DETAIL&se=false&sc=image&biz_tag=aweme_images&l=2026122613395056F2D58EB96B063302B3"
+   ],
+   "resolution_log_param": {
+    "image_source_height": 363,
+    "image_source_width": 897
+   }
+  },
+  {
+   "width": 1680,
+   "height": 944,
+   "clip_type": 2,
+   "uri": "tos-cn-i-0813c000-ce/ooETmeC11jddsi9T39ABjwAAnlEfAczAPIAtir",
+   "url_list": [
+    "https://p3-pc-sign.douyinpic.com/tos-cn-i-0813c000-ce/ooETmeC11jddsi9T39ABjwAAnlEfAczAPIAtir~tplv-dy-aweme-images:q75.webp?lk3s=138a59ce&x-expires=1800853200&x-signature=%2Bbhcek1Q0nZ1NIBmLdDYMb6sxVA%3D&from=327834062&s=PackSourceEnum_AWEME_DETAIL&se=false&sc=image&biz_tag=aweme_images&l=2026122613395056F2D58EB96B063302B3",
+    "https://p9-pc-sign.douyinpic.com/tos-cn-i-0813c000-ce/ooETmeC11jddsi9T39ABjwAAnlEfAczAPIAtir~tplv-dy-aweme-images:q75.webp?lk3s=138a59ce&x-expires=1800853200&x-signature=%2FLO8g5MBWhtPS47Owo8dKG41bL4%3D&from=327834062&s=PackSourceEnum_AWEME_DETAIL&se=false&sc=image&biz_tag=aweme_images&l=2026122613395056F2D58EB96B063302B3",
+    "https://p3-pc-sign.douyinpic.com/tos-cn-i-0813c000-ce/ooETmeC11jddsi9T39ABjwAAnlEfAczAPIAtir~tplv-dy-aweme-images:q75.jpeg?lk3s=138a59ce&x-expires=1800853200&x-signature=AwKV%2FB%2B8wzWiQuwQWU475n34PUk%3D&from=327834062&s=PackSourceEnum_AWEME_DETAIL&se=false&sc=image&biz_tag=aweme_images&l=2026122613395056F2D58EB96B063302B3"
+   ],
+   "download_url_list": [
+    "https://p3-pc-sign.douyinpic.com/tos-cn-i-0813c000-ce/ooETmeC11jddsi9T39ABjwAAnlEfAczAPIAtir~tplv-dy-water-v2:5oqW6Z-z5Y-377yab25lcGllY2UyMzM=:1680:944.webp?lk3s=138a59ce&x-expires=1800853200&x-signature=UAWB%2BY8AP4lLBd20VrcW24CqMkM%3D&sig=jAGbkUEXgny9VJ_EB-emSTMzt84%3D&from=327834062&s=PackSourceEnum_AWEME_DETAIL&se=false&sc=image&biz_tag=aweme_images&l=2026122613395056F2D58EB96B063302B3",
+    "https://p9-pc-sign.douyinpic.com/tos-cn-i-0813c000-ce/ooETmeC11jddsi9T39ABjwAAnlEfAczAPIAtir~tplv-dy-water-v2:5oqW6Z-z5Y-377yab25lcGllY2UyMzM=:1680:944.webp?lk3s=138a59ce&x-expires=1800853200&x-signature=pyNQR42aLsQ8mRl%2BXvE0LBD2R1E%3D&sig=jAGbkUEXgny9VJ_EB-emSTMzt84%3D&from=327834062&s=PackSourceEnum_AWEME_DETAIL&se=false&sc=image&biz_tag=aweme_images&l=2026122613395056F2D58EB96B063302B3"
+   ],
+   "resolution_log_param": {
+    "image_source_height": 944,
+    "image_source_width": 1680
+   }
+  }
+ ]
+}

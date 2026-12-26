@@ -178,7 +178,7 @@
   <header class="page-head">
     <div>
       <h1>抖音原视频提取</h1>
-      <p class="subtitle">解析作品并下载平台侧最高画质的无水印视频。</p>
+      <p class="subtitle">自动识别作品类型：下载平台侧最高画质的无水印视频、图文原图与实况动态。</p>
     </div>
     <button id="refreshFiles" class="ghost" type="button">刷新文件列表</button>
   </header>
@@ -201,8 +201,13 @@
     <h2 id="h-result">作品信息</h2>
     <dl class="meta" id="metaBox"></dl>
 
-    <h3 style="font-size:14px;font-weight:500;margin:20px 0 10px;">可用清晰度</h3>
-    <div class="table-scroll">
+    <div id="snapshotBox" class="hidden" style="margin-top:16px;">
+      <h3 style="font-size:14px;font-weight:500;margin:0 0 8px;">字段快照（类型判定失败时的排查信息）</h3>
+      <pre id="snapshotText" class="mono" style="margin:0;padding:12px;background:var(--mcode-surface-muted);border:1px solid var(--mcode-border);border-radius:8px;font-size:12px;line-height:1.5;overflow:auto;max-height:320px;white-space:pre-wrap;"></pre>
+    </div>
+
+    <h3 style="font-size:14px;font-weight:500;margin:20px 0 10px;" id="qualityTitle">可用清晰度</h3>
+    <div class="table-scroll" id="qualityTable">
       <table>
         <thead>
           <tr>
@@ -217,8 +222,26 @@
       </table>
     </div>
 
+    <h3 style="font-size:14px;font-weight:500;margin:20px 0 10px;" id="imageTitle">原图列表</h3>
+
+    <div class="table-scroll hidden" id="imageTable">
+      <table>
+        <thead>
+          <tr>
+            <th class="col-pick">序号</th>
+            <th>原始分辨率</th>
+            <th>类型</th>
+            <th>实况时长</th>
+          </tr>
+        </thead>
+        <tbody id="imageRows"></tbody>
+      </table>
+    </div>
+
     <div class="row" style="margin-top:16px; align-items:center;">
       <button id="downloadBtn" class="primary" type="button">下载所选清晰度</button>
+      <button id="downloadImagesBtn" class="primary hidden" type="button">下载全部原图</button>
+      <button id="downloadAllBtn" class="primary hidden" type="button">按类型全部取件</button>
       <span id="downloadStatus" class="status" role="status" aria-live="polite"></span>
     </div>
     <div style="margin-top:12px;" id="progressWrap" class="hidden">
@@ -240,7 +263,9 @@
   'use strict';
 
   var $ = function (id) { return document.getElementById(id); };
-  var state = { token: '', qualities: [], selected: '' };
+  var state = {
+    token: '', kind: 'video', qualities: [], images: [], selected: '', label: ''
+  };
 
   function setStatus(el, text, tone) {
     el.textContent = text;
@@ -261,10 +286,35 @@
       body: JSON.stringify(body || {})
     }).then(function (r) {
       return r.json().then(function (data) {
-        if (!r.ok) { throw new Error((data && data.error) || ('请求失败 (' + r.status + ')')); }
+        if (!r.ok) {
+          var err = new Error((data && data.error) || ('请求失败 (' + r.status + ')'));
+          err.detail = data || null;
+          throw err;
+        }
         return data;
       });
     });
+  }
+
+  function kindLabel(kind, label) {
+    if (label) return label;
+    if (kind === 'images') return '图文作品（图片集 / 实况照片）';
+    if (kind === 'mixed') return '视频 + 图片混合作品';
+    if (kind === 'unknown') return '无法识别的作品类型';
+    return '视频作品';
+  }
+
+  function showSnapshot(snapshot, reason) {
+    var box = $('snapshotBox');
+    var text = $('snapshotText');
+    if (!snapshot) {
+      box.classList.add('hidden');
+      return;
+    }
+    var payload = { 判定失败原因: reason || snapshot.reason || '接口未给出可取件内容' };
+    payload['字段快照'] = snapshot;
+    text.textContent = JSON.stringify(payload, null, 2);
+    box.classList.remove('hidden');
   }
 
   $('parseForm').addEventListener('submit', function (event) {
@@ -276,13 +326,42 @@
     setStatus($('parseStatus'), '正在打开作品页并解析…', 'busy');
     postJson('/api/parse', { url: value }).then(function (data) {
       state.token = data.token;
+      state.kind = data.kind || 'video';
+      state.label = data.kindLabel || '';
       state.qualities = data.qualities || [];
+      state.images = data.images || [];
       state.selected = state.qualities.length ? state.qualities[0].id : '';
       renderResult(data);
-      setStatus($('parseStatus'), '解析完成，共 ' + state.qualities.length + ' 个清晰度', 'ok');
+      var summary;
+      if (state.kind === 'images') {
+        summary = '解析完成，共 ' + state.images.length + ' 张图片（图文作品）';
+      } else if (state.kind === 'mixed') {
+        summary = '解析完成，视频 ' + state.qualities.length + ' 档 + 图片 '
+          + state.images.length + ' 张（混合作品）';
+      } else {
+        summary = '解析完成，共 ' + state.qualities.length + ' 个清晰度';
+      }
+      setStatus($('parseStatus'), summary, 'ok');
     }).catch(function (error) {
-      setStatus($('parseStatus'), error.message || '解析失败', 'error');
-      $('resultCard').classList.add('hidden');
+      var detail = error.detail || null;
+      if (detail && detail.kind === 'unknown') {
+        state.kind = 'unknown';
+        state.qualities = [];
+        state.images = [];
+        state.token = '';
+        $('resultCard').classList.remove('hidden');
+        $('metaBox').innerHTML = '';
+        $('qualityTable').classList.add('hidden');
+        $('imageTable').classList.add('hidden');
+        $('downloadBtn').classList.add('hidden');
+        $('downloadImagesBtn').classList.add('hidden');
+        $('downloadAllBtn').classList.add('hidden');
+        showSnapshot(detail.snapshot, detail.error);
+        setStatus($('parseStatus'), error.message || '无法识别的作品类型', 'error');
+      } else {
+        setStatus($('parseStatus'), error.message || '解析失败', 'error');
+        $('resultCard').classList.add('hidden');
+      }
     }).finally(function () {
       $('parseBtn').disabled = false;
       $('parseBtn').textContent = '解析作品';
@@ -291,14 +370,29 @@
 
   function renderResult(data) {
     $('resultCard').classList.remove('hidden');
+    showSnapshot(null);
     var meta = $('metaBox');
     meta.innerHTML = '';
+    var kind = data.kind || 'video';
+    var liveCount = (data.images || []).filter(function (im) { return im.live; }).length;
     var items = [
       ['标题', data.title || '-'],
       ['作者', data.author || '-'],
-      ['时长', (data.duration || 0) + ' 秒'],
-      ['原始尺寸', (data.width || '?') + '×' + (data.height || '?')]
+      ['类型', kindLabel(kind, data.kindLabel)]
     ];
+    if (kind === 'video') {
+      items.push(['时长', (data.duration || 0) + ' 秒']);
+      items.push(['原始尺寸', (data.width || '?') + '×' + (data.height || '?')]);
+      items.push(['清晰度', String((data.qualities || []).length) + ' 档']);
+    } else if (kind === 'images') {
+      items.push(['图片数', String((data.images || []).length) + ' 张']);
+      items.push(['实况照片', liveCount + ' 张']);
+    } else {
+      items.push(['视频时长', (data.duration || 0) + ' 秒']);
+      items.push(['清晰度', String((data.qualities || []).length) + ' 档']);
+      items.push(['图片数', String((data.images || []).length) + ' 张']);
+      items.push(['实况照片', liveCount + ' 张']);
+    }
     items.forEach(function (pair) {
       var wrap = document.createElement('div');
       var dt = document.createElement('dt');
@@ -309,69 +403,137 @@
       meta.appendChild(wrap);
     });
 
-    var body = $('qualityRows');
-    body.innerHTML = '';
-    state.qualities.forEach(function (q, index) {
-      var tr = document.createElement('tr');
-      var tdPick = document.createElement('td');
-      var radio = document.createElement('input');
-      radio.type = 'radio';
-      radio.name = 'quality';
-      radio.value = q.id;
-      radio.checked = q.id === state.selected;
-      radio.setAttribute('aria-label', '选择 ' + q.label + ' 清晰度');
-      radio.addEventListener('change', function () { state.selected = q.id; });
-      tdPick.appendChild(radio);
+    var hasVideo = (data.qualities || []).length > 0;
+    var hasImages = (data.images || []).length > 0;
 
-      var tdRes = document.createElement('td');
-      var label = document.createElement('span');
-      label.className = 'mono';
-      label.textContent = q.label;
-      tdRes.appendChild(label);
-      if (index === 0) {
-        var badge = document.createElement('span');
-        badge.className = 'pill best';
-        badge.textContent = '最高';
-        badge.style.marginLeft = '8px';
-        tdRes.appendChild(badge);
-      }
+    // 视频区块
+    $('qualityTitle').textContent = kind === 'mixed' ? '视频部分 · 可用清晰度' : '可用清晰度';
+    $('qualityTable').classList.toggle('hidden', !hasVideo);
+    $('downloadBtn').classList.toggle('hidden', !hasVideo);
 
-      var tdBr = document.createElement('td');
-      tdBr.className = 'mono';
-      tdBr.textContent = q.br >= 1000000000 ? '—' : Math.round(q.br / 1000) + ' kbps';
-      var tdSize = document.createElement('td');
-      tdSize.className = 'mono';
-      tdSize.textContent = q.sizeText || fmtBytes(q.size);
-      var tdTag = document.createElement('td');
-      var pill = document.createElement('span');
-      pill.className = 'pill';
-      pill.textContent = q.tag;
-      tdTag.appendChild(pill);
+    // 图文区块
+    $('imageTitle').textContent = kind === 'mixed' ? '图片部分 · 原图列表' : '原图列表';
+    $('imageTable').classList.toggle('hidden', !hasImages);
+    $('downloadImagesBtn').classList.toggle('hidden', !hasImages);
 
-      tr.appendChild(tdPick); tr.appendChild(tdRes); tr.appendChild(tdBr);
-      tr.appendChild(tdSize); tr.appendChild(tdTag);
-      body.appendChild(tr);
-    });
+    $('downloadAllBtn').classList.remove('hidden');
+
+    if (hasVideo) {
+      var body = $('qualityRows');
+      body.innerHTML = '';
+      state.qualities.forEach(function (q, index) {
+        var tr = document.createElement('tr');
+        var tdPick = document.createElement('td');
+        var radio = document.createElement('input');
+        radio.type = 'radio';
+        radio.name = 'quality';
+        radio.value = q.id;
+        radio.checked = q.id === state.selected;
+        radio.setAttribute('aria-label', '选择 ' + q.label + ' 清晰度');
+        radio.addEventListener('change', function () { state.selected = q.id; });
+        tdPick.appendChild(radio);
+
+        var tdRes = document.createElement('td');
+        var label = document.createElement('span');
+        label.className = 'mono';
+        label.textContent = q.label;
+        tdRes.appendChild(label);
+        if (index === 0) {
+          var badge = document.createElement('span');
+          badge.className = 'pill best';
+          badge.textContent = '最高';
+          badge.style.marginLeft = '8px';
+          tdRes.appendChild(badge);
+        }
+
+        var tdBr = document.createElement('td');
+        tdBr.className = 'mono';
+        tdBr.textContent = q.br >= 1000000000 ? '—' : Math.round(q.br / 1000) + ' kbps';
+        var tdSize = document.createElement('td');
+        tdSize.className = 'mono';
+        tdSize.textContent = q.sizeText || fmtBytes(q.size);
+        var tdTag = document.createElement('td');
+        var pill = document.createElement('span');
+        pill.className = 'pill';
+        pill.textContent = q.tag;
+        tdTag.appendChild(pill);
+
+        tr.appendChild(tdPick); tr.appendChild(tdRes); tr.appendChild(tdBr);
+        tr.appendChild(tdSize); tr.appendChild(tdTag);
+        body.appendChild(tr);
+      });
+    }
+
+    if (hasImages) {
+      var imgBody = $('imageRows');
+      imgBody.innerHTML = '';
+      (data.images || []).forEach(function (im) {
+        var tr = document.createElement('tr');
+        var tdIdx = document.createElement('td');
+        tdIdx.className = 'mono';
+        tdIdx.textContent = String(im.index || '');
+        var tdRes = document.createElement('td');
+        var res = document.createElement('span');
+        res.className = 'mono';
+        res.textContent = (im.w || '?') + '×' + (im.h || '?');
+        tdRes.appendChild(res);
+        var tdKind = document.createElement('td');
+        var kindPill = document.createElement('span');
+        kindPill.className = 'pill';
+        kindPill.textContent = im.live ? '实况照片' : '静态图片';
+        tdKind.appendChild(kindPill);
+        var tdDur = document.createElement('td');
+        tdDur.className = 'mono';
+        tdDur.textContent = im.live && im.live.duration
+          ? (im.live.duration + 's 动态') : '-';
+        tr.appendChild(tdIdx); tr.appendChild(tdRes); tr.appendChild(tdKind);
+        tr.appendChild(tdDur);
+        imgBody.appendChild(tr);
+      });
+    }
   }
 
   var pollTimer = null;
 
-  $('downloadBtn').addEventListener('click', function () {
-    if (!state.token || !state.selected) {
+  function startDownload(endpoint, body, busyText) {
+    if (!state.token) {
       setStatus($('downloadStatus'), '请先解析作品', 'error');
       return;
     }
     $('downloadBtn').disabled = true;
-    setStatus($('downloadStatus'), '正在准备下载…', 'busy');
+    $('downloadImagesBtn').disabled = true;
+    $('downloadAllBtn').disabled = true;
+    setStatus($('downloadStatus'), busyText, 'busy');
     $('progressWrap').classList.remove('hidden');
     $('progressBar').style.width = '0%';
+    $('progressText').textContent = '';
 
-    postJson('/api/download', { token: state.token, qualityId: state.selected })
+    postJson(endpoint, body)
       .then(function (data) { pollJob(data.jobId); })
       .catch(function (error) {
         setStatus($('downloadStatus'), error.message || '下载失败', 'error');
         $('downloadBtn').disabled = false;
+        $('downloadImagesBtn').disabled = false;
+        $('downloadAllBtn').disabled = false;
       });
+  }
+
+  $('downloadImagesBtn').addEventListener('click', function () {
+    startDownload('/api/download-images', { token: state.token }, '正在准备下载原图…');
+  });
+
+  $('downloadBtn').addEventListener('click', function () {
+    if (!state.selected) {
+      setStatus($('downloadStatus'), '请先选择清晰度', 'error');
+      return;
+    }
+    startDownload('/api/download',
+      { token: state.token, qualityId: state.selected }, '正在准备下载…');
+  });
+
+  $('downloadAllBtn').addEventListener('click', function () {
+    startDownload('/api/download-all',
+      { token: state.token, qualityId: state.selected }, '正在按作品类型取件…');
   });
 
   function pollJob(jobId) {
@@ -383,9 +545,14 @@
           if (job.state === 'done') {
             var pct = job.total ? Math.min(100, Math.round(job.got * 100 / job.total)) : 100;
             $('progressBar').style.width = pct + '%';
-            $('progressText').textContent = '已完成 · ' + fmtBytes(job.got);
-            setStatus($('downloadStatus'), (job.message || '下载完成') + '：' + (job.path || ''), 'ok');
+            var paths = job.paths || (job.path ? [job.path] : []);
+            $('progressText').textContent = '已完成 · ' + paths.length + ' 个文件'
+              + (job.manifest ? '（清单: ' + job.manifest + '）' : '');
+            setStatus($('downloadStatus'), (job.message || '下载完成') + '：'
+              + (job.path || ''), 'ok');
             $('downloadBtn').disabled = false;
+            $('downloadImagesBtn').disabled = false;
+            $('downloadAllBtn').disabled = false;
             loadFiles();
             return;
           }
@@ -393,17 +560,23 @@
             $('progressText').textContent = job.message || '下载失败';
             setStatus($('downloadStatus'), job.message || '下载失败', 'error');
             $('downloadBtn').disabled = false;
+            $('downloadImagesBtn').disabled = false;
+            $('downloadAllBtn').disabled = false;
             return;
           }
           var pct = job.total ? Math.min(100, Math.round(job.got * 100 / job.total)) : 0;
           $('progressBar').style.width = pct + '%';
-          $('progressText').textContent =
-            fmtBytes(job.got) + (job.total ? ' / ' + fmtBytes(job.total) : '') + ' · ' + (job.message || '下载中');
+          $('progressText').textContent = job.unit === 'items'
+            ? (job.got + ' / ' + job.total + ' 项 · ' + (job.message || '下载中'))
+            : fmtBytes(job.got) + (job.total ? ' / ' + fmtBytes(job.total) : '')
+              + ' · ' + (job.message || '下载中');
           pollTimer = setTimeout(tick, 500);
         })
         .catch(function () {
           setStatus($('downloadStatus'), '无法获取下载进度', 'error');
           $('downloadBtn').disabled = false;
+          $('downloadImagesBtn').disabled = false;
+          $('downloadAllBtn').disabled = false;
         });
     };
     tick();

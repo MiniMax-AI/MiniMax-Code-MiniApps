@@ -1,0 +1,23 @@
+{
+ "aweme_id": "7718459858815118701",
+ "desc": "无法判定的作品 fixture",
+ "author": {
+  "nickname": "fixture-author"
+ },
+ "aweme_type": 0,
+ "media_type": 0,
+ "is_slides": false,
+ "is_multi_content": 0,
+ "duration": 0,
+ "video": {
+  "duration": 0,
+  "width": 0,
+  "height": 0,
+  "play_addr": {
+   "uri": "",
+   "url_list": []
+  },
+  "bit_rate": []
+ },
+ "images": []
+}
