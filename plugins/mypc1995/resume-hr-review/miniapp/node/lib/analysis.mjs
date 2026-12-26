@@ -119,6 +119,11 @@ export function parseModelJson(text) {
 }
 
 function clampScore(value) {
+  // A missing or empty score means "could not be verified", not zero. Turning
+  // it into 0 would silently mark the dimension as available and drag the
+  // weighted total down.
+  if (value === null || value === undefined || value === '') return null;
+  if (typeof value === 'boolean') return null;
   const number = Number(value);
   if (!Number.isFinite(number)) return null;
   return Math.max(0, Math.min(100, Math.round(number)));

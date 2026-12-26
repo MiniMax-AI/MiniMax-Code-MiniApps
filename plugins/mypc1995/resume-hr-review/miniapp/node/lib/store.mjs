@@ -2,7 +2,22 @@
 // Everything lives under the Host-owned dataDir and is written atomically.
 
 import { mkdir, readFile, readdir, rename, unlink, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve, sep } from 'node:path';
+
+const ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Resolve a stored item path. Ids arrive from request bodies, so they are
+ * validated against the UUID shape and the resolved path is kept inside `dir`:
+ * a value such as `../../outside` must never reach the filesystem.
+ */
+function itemPath(dir, id) {
+  if (typeof id !== 'string' || !ID_PATTERN.test(id)) return null;
+  const base = resolve(dir);
+  const target = resolve(join(base, `${id}.json`));
+  if (!target.startsWith(base + sep)) return null;
+  return target;
+}
 
 export function createStore(dataDir) {
   const documentsDir = join(dataDir, 'documents');
@@ -14,15 +29,18 @@ export function createStore(dataDir) {
   }
 
   async function writeJson(dir, id, payload) {
-    const target = join(dir, `${id}.json`);
-    const temp = join(dir, `${id}.json.tmp`);
+    const target = itemPath(dir, id);
+    if (!target) throw new Error('invalid_id');
+    const temp = `${target}.tmp`;
     await writeFile(temp, JSON.stringify(payload, null, 2), 'utf8');
     await rename(temp, target);
   }
 
   async function readJson(dir, id) {
+    const target = itemPath(dir, id);
+    if (!target) return null;
     try {
-      const raw = await readFile(join(dir, `${id}.json`), 'utf8');
+      const raw = await readFile(target, 'utf8');
       return JSON.parse(raw);
     } catch {
       return null;
@@ -59,8 +77,10 @@ export function createStore(dataDir) {
     },
     async deleteDocument(id) {
       await ensure();
+      const target = itemPath(documentsDir, id);
+      if (!target) return;
       try {
-        await unlink(join(documentsDir, `${id}.json`));
+        await unlink(target);
       } catch {
         /* already gone */
       }
@@ -80,8 +100,10 @@ export function createStore(dataDir) {
     },
     async deleteEvaluation(id) {
       await ensure();
+      const target = itemPath(evaluationsDir, id);
+      if (!target) return;
       try {
-        await unlink(join(evaluationsDir, `${id}.json`));
+        await unlink(target);
       } catch {
         /* already gone */
       }

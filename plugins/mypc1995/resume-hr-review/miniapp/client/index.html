@@ -505,8 +505,8 @@
               ${field.type === 'select'
                 ? `<select data-obj="${name}" data-index="${index}" data-field="${field.key}" aria-label="${escapeHtml(field.label)}">${field.options.map((option) => `<option value="${escapeHtml(option)}" ${item[field.key] === option ? 'selected' : ''}>${escapeHtml(option)}</option>`).join('')}</select>`
                 : field.type === 'textarea'
-                  ? `<textarea data-obj="${name}" data-index="${index}" data-field="${field.key}" aria-label="${escapeHtml(field.label)}">${escapeHtml(item[field.key])}</textarea>`
-                  : `<input type="text" data-obj="${name}" data-index="${index}" data-field="${field.key}" value="${escapeHtml(item[field.key])}" aria-label="${escapeHtml(field.label)}" />`}`).join('')}
+                  ? `<textarea data-obj="${name}" data-index="${index}" data-field="${field.key}" aria-label="${escapeHtml(field.label)}">${escapeHtml(item[field.key] ?? '')}</textarea>`
+                  : `<input type="text" data-obj="${name}" data-index="${index}" data-field="${field.key}" value="${escapeHtml(item[field.key] ?? '')}" aria-label="${escapeHtml(field.label)}" />`}`).join('')}
           </div>`).join('');
       }
 
@@ -880,7 +880,7 @@
           const headline = item.title || item.action || item.role || '';
           const rest = [item.detail, item.evidence, item.fix, item.note].filter(Boolean).join(' ');
           const gain = item.expectedGain ? `（${item.expectedGain}）` : '';
-          return `<li><b>${escape(headline)}${gain}</b> ${escape(rest)}</li>`;
+          return `<li><b>${escape(headline + gain)}</b> ${escape(rest)}</li>`;
         }).join('')}</ul>`;
         return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8" />
           <title>${escape(evaluation.jobTitle)} · 简历评估报告</title>
