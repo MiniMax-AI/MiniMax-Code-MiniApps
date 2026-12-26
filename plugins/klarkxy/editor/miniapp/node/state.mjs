@@ -5,8 +5,9 @@ import { buildLivePayload, composeMarkdown, createPersister, openDocument } from
 
 const OPEN_TIMEOUT = 8000;
 const HISTORY = 30;
+let openSeq = 0;
 
-export function createState({ dataDir, logger, page }) {
+export function createState({ dataDir, logger, page, workspaceKey }) {
   const s = {
     doc: null,
     blocks: [],
@@ -19,7 +20,6 @@ export function createState({ dataDir, logger, page }) {
     isComposing: false,
     selection: { blockId: null, text: '' },
     openPending: new Map(),
-    openSeq: 0,
     mirrored: false,
   };
 
@@ -29,6 +29,7 @@ export function createState({ dataDir, logger, page }) {
     getDoc: () => s.doc,
     getBlocks: () => s.blocks,
     getNextShortNum: () => s.nextShortNum,
+    workspaceKey,
   });
   function revision() {
     s.revHistory.set(s.rev, new Map(s.blocks.map((block) => [block.shortId, block.hash])));
@@ -106,6 +107,7 @@ export function createState({ dataDir, logger, page }) {
       status: 'OPENED',
       docPath: opened.docPath,
       docId: opened.docId,
+      workspaceDir: opened.workspaceDir,
       body: opened.body,
       frontmatter: opened.frontmatter,
       eol: opened.eol,
@@ -194,8 +196,8 @@ export function createState({ dataDir, logger, page }) {
   }
   async function openViaPage(payload) {
     if (!page.isConnected()) return { status: 'EDITOR_CLOSED' };
-    s.openSeq += 1;
-    const requestId = 'o' + s.openSeq;
+    openSeq += 1;
+    const requestId = 'o' + openSeq;
     const promise = new Promise((resolve) => {
       const timer = setTimeout(() => {
         s.openPending.delete(requestId);
@@ -221,6 +223,9 @@ export function createState({ dataDir, logger, page }) {
     entry.resolve(result);
     return true;
   }
+  function hasOpenRequest(requestId) {
+    return s.openPending.has(requestId);
+  }
   function seenRev() {
     s.lastAgentSeenRev = s.rev;
     return s.rev;
@@ -236,8 +241,8 @@ export function createState({ dataDir, logger, page }) {
   }
 
   return {
-    openDoc, mirror, current, livePayload, writeLive: () => persister.writeLive(livePayload()),
-    openViaPage, ackOpen, seenRev, flush, dispose,
+    openDoc, mirror, current, livePayload, writeLive: (force = false) => persister.writeLive(livePayload(), force),
+    openViaPage, ackOpen, hasOpenRequest, seenRev, flush, dispose,
     patchReplace: patcher.replace,
     patchInsert: (payload) => (!page.isConnected() ? { status: 'EDITOR_CLOSED' } : s.mirrored
       ? patcher.insert({ ...payload, docId: s.doc.docId, activeBlockId: s.activeBlockId })
@@ -245,6 +250,8 @@ export function createState({ dataDir, logger, page }) {
     patchEditText: patcher.editText,
     undo: patcher.undo,
     ack: patcher.ack,
+    hasPatch: patcher.hasPatch,
+    hasUndo: patcher.hasUndo,
     get doc() { return s.doc; },
     get rev() { return s.rev; },
     get blocks() { return s.blocks; },

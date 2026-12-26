@@ -22,8 +22,11 @@ type Patch = {
 export function createEditorBridge(editor: any, options: any) {
   let docId = '';
   let docPath = '';
+  let activeWorkspace = '';
+  let connectedWorkspace: string | null = null;
   let edited = false;
   let editSeq = 0;
+  let openReqSeq = 0;
   const markDirty = () => {
     edited = true;
     editSeq += 1;
@@ -38,8 +41,14 @@ export function createEditorBridge(editor: any, options: any) {
   const shortIds = new Map<string, string>();
   const media = createMarkdownMedia(editor, () => docId);
   const toEditor = media.toEditor;
-  const fromEditor = media.fromEditor;
   const markdownOf = media.markdownOf;
+
+  const setDocIdentity = (nextId: string, nextPath: string) => {
+    docId = nextId;
+    docPath = nextPath;
+    options.onDocIdChange?.(docId);
+  };
+
   const post = async (url: string, body: any) => {
     const response = await fetch(url, {
       method: 'POST',
@@ -49,6 +58,7 @@ export function createEditorBridge(editor: any, options: any) {
     if (!response.ok) throw new Error(url + ' ' + response.status);
     return response.json();
   };
+
   const blocks = () =>
     editor.document.map((block: any) => ({
       bnId: block.id,
@@ -57,13 +67,20 @@ export function createEditorBridge(editor: any, options: any) {
       markdown: markdownOf(block),
     }));
   const ids = () => editor.document.map((block: any) => block.id);
+
   const ack = async (patchId: string, status: string, extra: any = {}) => {
     try {
-      await post('/api/doc/patch-ack', { patchId, status, ...extra });
+      await post('/api/doc/patch-ack', {
+        patchId,
+        status,
+        workspaceDir: activeWorkspace || undefined,
+        ...extra,
+      });
     } catch {
       // the owning turn is gone
     }
   };
+
   const defer = (patch: Patch) => {
     if (composing) return true;
     const targets = patch.bnIds?.length ? patch.bnIds : patch.bnId ? [patch.bnId] : [];
@@ -72,6 +89,7 @@ export function createEditorBridge(editor: any, options: any) {
     if (active && targets.includes(active)) return true;
     return targets.some((id) => Date.now() - (lastTypedAt.get(id) ?? 0) < 1200);
   };
+
   const applier = createPatchApplier({ editor, toEditor, markdownOf });
   const applyNow = (patch: Patch) => applier.apply(patch);
   const apply = async (patch: Patch) => {
@@ -85,6 +103,7 @@ export function createEditorBridge(editor: any, options: any) {
     schedule();
     options.onPatched?.(patch, newBlockIds);
   };
+
   const handlePatch = async (patch: Patch) => {
     if (defer(patch)) {
       pending.set(patch.patchId, patch);
@@ -100,13 +119,15 @@ export function createEditorBridge(editor: any, options: any) {
         (message === 'VERSION_STALE' || message === 'BLOCK_MODIFIED_BY_USER') ? message : 'REJECTED');
     }
   };
+
   const mirror = async () => {
     if (!docId) return null;
     const dirty = edited;
     const seq = editSeq;
-    const payload = {
+    const payload: any = {
       clientId: 'page',
       docId,
+      workspaceDir: activeWorkspace || undefined,
       edited: dirty,
       activeBlockId: options.activeBlockId?.() ?? null,
       isComposing: composing,
@@ -117,6 +138,10 @@ export function createEditorBridge(editor: any, options: any) {
     if (foldedIds) payload.foldedBnIds = foldedIds;
     try {
       const result = await post('/api/doc/mirror', payload);
+      if (result?.ok !== true) {
+        options.onMirrorError?.(result?.error ?? 'MIRROR_FAILED');
+        return result;
+      }
       for (const block of result.blocks ?? []) shortIds.set(block.bnId, block.shortId);
       options.onMirrored?.(result);
       if (dirty && seq === editSeq) edited = false;
@@ -125,6 +150,7 @@ export function createEditorBridge(editor: any, options: any) {
       return null;
     }
   };
+
   const schedule = () => {
     if (mirrorTimer) clearTimeout(mirrorTimer);
     mirrorTimer = setTimeout(() => {
@@ -134,10 +160,23 @@ export function createEditorBridge(editor: any, options: any) {
   };
 
   let connected = false;
-  const connect = () => {
-    if (connected) return;
+  const connect = (workspaceDir?: string) => {
+    if (workspaceDir !== undefined) {
+      const next = String(workspaceDir ?? '').trim();
+      if (next !== activeWorkspace) openReqSeq += 1;
+      activeWorkspace = next;
+    }
+    if (connected && connectedWorkspace === activeWorkspace) return;
+    if (source) {
+      source.close();
+      source = null;
+    }
     connected = true;
-    source = new EventSource('/api/events');
+    connectedWorkspace = activeWorkspace;
+    const eventsUrl = activeWorkspace
+      ? '/api/events?workspaceDir=' + encodeURIComponent(activeWorkspace)
+      : '/api/events';
+    source = new EventSource(eventsUrl);
     source.addEventListener('patch', (event: any) => {
       void handlePatch(JSON.parse(event.data).patch);
     });
@@ -149,18 +188,36 @@ export function createEditorBridge(editor: any, options: any) {
       void mirror();
     }, 10000);
   };
+
+  const setWorkspace = (workspaceDir: string) => {
+    const next = String(workspaceDir ?? '').trim();
+    if (next === activeWorkspace && connected && connectedWorkspace === next) return;
+    if (next !== activeWorkspace) openReqSeq += 1;
+    activeWorkspace = next;
+    if (connected) {
+      connect(activeWorkspace);
+    }
+  };
+
   const start = (doc: { docId: string; docPath: string }) => {
-    docId = doc.docId;
-    docPath = doc.docPath;
+    setDocIdentity(doc.docId, doc.docPath);
     edited = false;
     connect();
     return mirror();
   };
-  const openDocument = async (filePath: string, createIfMissing = false) => {
-    const response = await post('/api/doc/open', { path: filePath, createIfMissing });
+
+  const openDocument = async (filePath: string, createIfMissing = false, workspaceDir?: string) => {
+    const reqSeq = ++openReqSeq;
+    const effectiveWorkspace = String(workspaceDir || activeWorkspace || '').trim();
+    const response = await post('/api/doc/open', {
+      path: filePath,
+      createIfMissing,
+      workspaceDir: effectiveWorkspace || undefined,
+    });
+    if (reqSeq !== openReqSeq) return null;
     if (response.status !== 'OPENED') throw new Error(response.status);
-    docId = response.docId;
-    docPath = response.docPath;
+    // Update docId synchronously BEFORE editor.replaceBlocks so BlockNote's resolveFileUrl reads the new docId.
+    setDocIdentity(response.docId, response.docPath);
     foldedIds = null;
     pending.clear();
     options.onPending?.([]);
@@ -171,6 +228,24 @@ export function createEditorBridge(editor: any, options: any) {
     });
     return response;
   };
+
+  const clearDocument = () => {
+    openReqSeq += 1;
+    if (mirrorTimer) {
+      clearTimeout(mirrorTimer);
+      mirrorTimer = null;
+    }
+    setDocIdentity('', '');
+    foldedIds = null;
+    pending.clear();
+    shortIds.clear();
+    edited = false;
+    options.onPending?.([]);
+    applier.suppress(() => {
+      editor.replaceBlocks(editor.document, [{ type: 'paragraph' }]);
+    });
+  };
+
   const applyPending = async (patchId: string) => {
     const patch = pending.get(patchId);
     if (!patch) return;
@@ -182,6 +257,7 @@ export function createEditorBridge(editor: any, options: any) {
       await ack(patchId, 'REJECTED');
     }
   };
+
   const dismiss = (patchId: string) => {
     pending.delete(patchId);
     options.onPending?.(Array.from(pending.values()));
@@ -194,17 +270,20 @@ export function createEditorBridge(editor: any, options: any) {
     mirrorTimer = null;
     heartbeat = null;
     connected = false;
+    connectedWorkspace = null;
     source?.close();
     source = null;
   };
 
   return {
     connect,
+    setWorkspace,
     start,
     dispose,
     schedule,
     mirror,
     openDocument,
+    clearDocument,
     applyPending,
     dismiss,
     markdownOf,
@@ -225,13 +304,19 @@ export function createEditorBridge(editor: any, options: any) {
     },
     shortIdOf: (bnId: string) => shortIds.get(bnId) ?? bnId,
     async undo(patchId: string) {
-      await post('/api/doc/undo-patch', { patchId }).catch(() => {});
+      await post('/api/doc/undo-patch', {
+        patchId,
+        workspaceDir: activeWorkspace || undefined,
+      }).catch(() => {});
     },
     get docId() {
       return docId;
     },
     get docPath() {
       return docPath;
+    },
+    get workspaceDir() {
+      return activeWorkspace;
     },
   };
 }

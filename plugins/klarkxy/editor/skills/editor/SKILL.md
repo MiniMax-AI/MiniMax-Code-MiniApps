@@ -9,6 +9,7 @@ description: 在侧边栏 Editor 协同编辑器中起草、续写、润色、�
 1. 若本轮消息中已注入 `<editor-live-context>`：直接使用其中的 `doc_id`、`rev`（传给写工具的 `baseRev`）、`cursor_block` 与增量块内容，**不要重复调用 `doc_status` 读取已知块**。
 2. 若未见 `<editor-live-context>`：先调用一次 `doc_status`（把当前工作目录作为 `workspaceDir` 传入）获取当前打开文档、`rev` 和大纲。
 3. 需要查看未展开的段落时，调用 `doc_read` 按短 ID（如 `["b4", "b5"]`）精确读取。
+4. 同时打开多个工作区时，在调用 `doc_read`、`doc_insert`、`doc_replace`、`doc_edit_text`、`doc_undo` 或 `doc_open` 时一并传入 `docId`（来自 `<editor-live-context>` 的 `doc_id` 或 `doc_status`）或 `workspaceDir`，确保精确路由到当前工作区的文稿。
 
 ## 2. 按任务选对唯一写工具
 严禁绕过 MCP 直接用文件工具硬改正在打开的 `.md`。

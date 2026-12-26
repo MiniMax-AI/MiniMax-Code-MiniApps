@@ -4,11 +4,13 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { detectEol, joinFrontmatter, restoreEol, sha256, splitFrontmatter, toLf } from './eol.mjs';
+import { workspaceKeyFromPath } from './fs-browser.mjs';
 
 const RETRY = new Set(['EPERM', 'EBUSY', 'EACCES']);
 const VERSION_KEEP = 50;
 const SAVE_DEBOUNCE = 1500;
 const LIVE_THROTTLE = 250;
+const recentQueues = new Map();
 
 export function composeMarkdown(blocks) {
   const body = (blocks ?? []).map((block) => block.markdown).join('\n\n');
@@ -85,10 +87,50 @@ export function liveSessionPath() {
   return path.join(os.homedir(), '.minimax-editor', 'live-session.json');
 }
 
-export async function writeLiveSession(data) {
-  const target = liveSessionPath();
-  await fs.mkdir(path.dirname(target), { recursive: true, mode: 0o700 }).catch(() => {});
-  await writeAtomic(target, JSON.stringify(data), 0o600);
+export function liveSessionsDir() {
+  return path.join(os.homedir(), '.minimax-editor', 'live-sessions');
+}
+
+export function liveSessionPathFor(workspaceKey) {
+  const key = workspaceKey || '__default__';
+  const digest = createHash('sha256').update(String(key), 'utf8').digest('hex').slice(0, 16);
+  return path.join(liveSessionsDir(), digest + '.json');
+}
+
+export async function writeLiveSession(data, workspaceKey) {
+  const key = workspaceKey || (data?.workspaceDir ? workspaceKeyFromPath(data.workspaceDir) : '__default__');
+  const serialized = JSON.stringify(data);
+  const perWorkspace = liveSessionPathFor(key);
+  await fs.mkdir(path.dirname(perWorkspace), { recursive: true, mode: 0o700 }).catch(() => {});
+  await writeAtomic(perWorkspace, serialized, 0o600);
+  const legacy = liveSessionPath();
+  await fs.mkdir(path.dirname(legacy), { recursive: true, mode: 0o700 }).catch(() => {});
+  await writeAtomic(legacy, serialized, 0o600);
+}
+
+export function workspaceRecentPath(dataDir) {
+  return path.join(dataDir, 'workspace-recent.json');
+}
+
+export async function readWorkspaceRecent(dataDir) {
+  try {
+    const parsed = JSON.parse(await fs.readFile(workspaceRecentPath(dataDir), 'utf8'));
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export function writeWorkspaceRecent(dataDir, workspaceKey, docPath) {
+  const target = workspaceRecentPath(dataDir);
+  const prev = recentQueues.get(target) ?? Promise.resolve();
+  const next = prev.then(async () => {
+    const all = await readWorkspaceRecent(dataDir);
+    all[workspaceKey] = { docPath, updatedAt: Date.now() };
+    await writeAtomic(target, JSON.stringify(all, null, 2) + '\n', 0o600);
+  });
+  recentQueues.set(target, next.catch(() => {}));
+  return next;
 }
 
 export async function openDocument({ dataDir, filePath, createIfMissing, initialMarkdown, title, workspaceDir }) {
@@ -143,7 +185,7 @@ export function buildLivePayload({ doc, blocks, rev, activeBlockId, isComposing,
   };
 }
 
-export function createPersister({ dataDir, logger, getDoc, getBlocks, getNextShortNum }) {
+export function createPersister({ dataDir, logger, getDoc, getBlocks, getNextShortNum, workspaceKey }) {
   let timer = null;
   let body = null;
   let lastHash = null;
@@ -202,11 +244,13 @@ export function createPersister({ dataDir, logger, getDoc, getBlocks, getNextSho
     }).catch(() => {});
   }
 
-  async function writeLive(payload) {
+  async function writeLive(payload, force = false) {
     const now = Date.now();
-    if (now - liveAt < LIVE_THROTTLE) return;
+    if (!force && now - liveAt < LIVE_THROTTLE) return;
     liveAt = now;
-    await writeLiveSession(payload).catch((error) => logger.warn('editor.live.failed', { message: String(error) }));
+    await writeLiveSession(payload, workspaceKey).catch((error) =>
+      logger.warn('editor.live.failed', { message: String(error) }),
+    );
   }
 
   async function flush() {

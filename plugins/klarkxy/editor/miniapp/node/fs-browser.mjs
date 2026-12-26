@@ -6,7 +6,34 @@ const MD = /\.(md|markdown)$/i;
 
 export function isInside(root, target) {
   const rel = path.relative(path.resolve(root), path.resolve(target));
-  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+  return rel === '' || (rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel));
+}
+
+export function workspaceKeyFromPath(resolvedPath) {
+  if (!resolvedPath) return '__default__';
+  const abs = path.resolve(String(resolvedPath));
+  const trimmed = abs.replace(/[\\/]+$/, '');
+  const normalized = trimmed || abs;
+  return process.platform === 'win32' ? normalized.toLowerCase() : normalized;
+}
+
+export async function resolveWorkspace(raw) {
+  const text = typeof raw === 'string' ? raw.trim() : '';
+  if (!text) return { key: '__default__', root: null };
+  const abs = path.resolve(text);
+  const root = await fs.realpath(abs).catch(() => abs);
+  return { key: workspaceKeyFromPath(root), root };
+}
+
+export async function sameTree(a, b) {
+  if (!a || !b) return false;
+  const { key: one } = await resolveWorkspace(a);
+  const { key: two } = await resolveWorkspace(b);
+  if (one === '__default__' || two === '__default__') return false;
+  const sep = path.sep;
+  const p1 = one === sep ? '' : one;
+  const p2 = two === sep ? '' : two;
+  return one === two || one.startsWith(p2 + sep) || two.startsWith(p1 + sep);
 }
 
 export async function listDirectory(requested) {

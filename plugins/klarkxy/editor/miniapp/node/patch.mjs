@@ -1,15 +1,15 @@
 const ACK_TIMEOUT = 5000;
 const LOG_LIMIT = 20;
+let patchSeq = 0;
 
 export function createPatcher({ page, findBlock, seenHash, adopt, getBlocks, getRev, getSeenRev, onApplied }) {
   const pending = new Map();
   const deferred = new Map();
   const log = new Map();
-  let seq = 0;
 
   function nextId() {
-    seq += 1;
-    return 'p' + seq;
+    patchSeq += 1;
+    return 'p' + patchSeq;
   }
 
   function wait(patchId) {
@@ -225,6 +225,14 @@ export function createPatcher({ page, findBlock, seenHash, adopt, getBlocks, get
     return true;
   }
 
+  function hasPatch(patchId) {
+    return pending.has(patchId) || deferred.has(patchId);
+  }
+
+  function hasUndo(patchId) {
+    return patchId ? log.has(patchId) : log.size > 0;
+  }
+
   function reset() {
     for (const [, entry] of pending) entry.resolve({ status: 'CANCELLED' });
     pending.clear();
@@ -236,5 +244,5 @@ export function createPatcher({ page, findBlock, seenHash, adopt, getBlocks, get
     reset();
   }
 
-  return { replace, insert, editText, undo, ack, reset, dispose };
+  return { replace, insert, editText, undo, ack, hasPatch, hasUndo, reset, dispose };
 }

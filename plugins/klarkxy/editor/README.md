@@ -5,6 +5,9 @@ A side-panel Notion-style Markdown editor for MiniMax Code. It edits a real `.md
 ## What it does
 
 - **Block editing in the side panel.** Headings, lists, quotes, code, tables, images, a slash menu and a drag handle.
+- **Doc-relative images and in-editor links.** Markdown `![]()` and HTML `<img>` paths resolve relative to the open document's directory (and leading `/` paths resolve against the workspace root), keeping saved Markdown paths clean. Same-document `#heading` links scroll in place, relative `.md`/`.markdown` links open inside the editor, external `http(s)`/`mailto` links open in a browser tab, and non-Markdown local links copy their resolved path instead of opening a blank tab.
+- **Per-workspace isolation.** Each workspace keeps its own editor state, SSE stream, recent document memory, and live hook snapshot so switching projects never leaks another workspace's document or edits.
+- **Collapsible workspace file tree.** The Open / New dialog displays the workspace's `.md` files as a collapsible directory tree with compact single-child folder paths, live path filtering, active-document highlighting, and a manual folder-browser fallback.
 - **Section folding without touching the file.** H1 to H3 sections fold through a view-layer decoration; the saved Markdown stays standard, and the folded set is stored per document in the shadow file.
 - **Eight flat MCP tools.** `doc_status`, `doc_find`, `doc_open`, `doc_read`, `doc_insert`, `doc_replace`, `doc_edit_text`, `doc_undo`.
 - **Live context before each turn.** A `UserPromptSubmit` hook injects blocks changed since the last turn, plus the cursor block and any selection.
@@ -39,19 +42,20 @@ Statuses: `APPLIED`, `APPLIED_DEFERRED` (the patch waits for the user), `BLOCK_M
 ## Data & access
 
 - **Reads and writes** the `.md` files you pick: UTF-8, original CRLF or LF line endings restored, YAML frontmatter kept outside the editor and put back on save. Writes are atomic (temporary file plus rename) and serialized per document. Opening or reading a document writes nothing; a save follows your edit or an applied Agent patch.
-- **The open dialog** browses folders on this machine and lists their `.md` files; paths arrive from that dialog or from the chat's project directory. `doc_find` reads the workspace's Markdown to search inside the files, and images inside the open document are served from its workspace directory. The only file written is the document you have open.
+- **The open dialog** browses folders on this machine and lists their `.md` files; paths arrive from that dialog or from the chat's project directory. `doc_find` reads the workspace's Markdown to search inside the files, and relative images (Markdown `![]()` and HTML `<img>`) inside the open document are resolved relative to the document's directory and served only when their real path stays inside the document's directory or workspace directory. Relative `.md` links open in the editor; external links open via the browser; non-Markdown local links copy the resolved path to the clipboard without spawning external viewers. The only file written is the document you have open.
 - **`context.dataDir/shadows/<docId>.json`** stores block ids, hashes, folded state, frontmatter and the line-ending style.
 - **`context.dataDir/versions/<docId>/`** keeps up to 50 snapshots, written before each save.
-- **`~/.minimax-editor/live-session.json`** is an editable mirror for the hook, rewritten while the page is open with mode `0600`.
-- **The hook** reads that mirror, keeps watermark files under the plugin data directory (falling back to `~/.minimax-editor/hook-watermarks`), and prints the delta to stdout.
-- **The MCP endpoint** `/mcp/editor` exposes the eight tools above and writes only the open document.
-- **The current project directory** comes from `session.read`: the page asks for the chat's workspace to list its Markdown files in the open dialog. It keeps only that directory path; message text, titles, and replies are not stored.
+- **`context.dataDir/workspace-recent.json`** records the last opened Markdown file per workspace so reopening a workspace restores its recent document without leaking across workspaces.
+- **`~/.minimax-editor/live-sessions/<hash>.json`** (and the legacy single-file fallback **`~/.minimax-editor/live-session.json`**) stores per-workspace read-only live mirrors for the hook, rewritten while the page is open with mode `0600`.
+- **The hook** scans `~/.minimax-editor/live-sessions/*.json` (falling back to `live-session.json`), matches the current conversation's working directory to the corresponding workspace mirror, keeps watermark files under the plugin data directory (falling back to `~/.minimax-editor/hook-watermarks`), and prints the delta to stdout.
+- **The MCP endpoint** `/mcp/editor` exposes the eight tools above (accepting optional `docId` and `workspaceDir` for multi-workspace routing) and writes only the open document.
+- **The current project directory** comes from `session.read`: the page asks for the chat's workspace to isolate editor state and list its Markdown files in the open dialog. It keeps only that directory path; message text, titles, and replies are not stored.
 - **No network requests.** The package runs no Agent turns, records no audio, calls no tools, and starts no child processes.
 
 ## Tested environment
 
-- MiniMax Code 3.1.6 on Windows 11, Node 26.10.
-- Installed from this package directory and opened in the side panel: the page renders, the eight MCP tools register, and `doc_open`, `doc_status` and `doc_find` answer against this workspace. The latest build went through `publish` and `open`; a screenshot pass over the newest UI is still pending.
+- MiniMax Code 3.1.30 on Windows 11, Node 22 / Node 26.
+- Verified against the package validator (`node scripts/validate.mjs`), Node unit and integration tests (`node --test sources/klarkxy/editor/tests/*.test.mjs`, covering doc-relative assets, multi-workspace isolation, hook matching, MCP routing, insert revision checks, and workspace file tree building/filtering), and live headless Chromium E2E checks for Markdown/HTML image rendering, link routing, workspace file tree navigation, and default/named workspace sync.
 
 ## Limitations
 
