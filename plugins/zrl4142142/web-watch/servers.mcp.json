@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "mcpServers": {
+    "web-watch": {
+      "type": "streamable-http",
+      "url": "http://127.0.0.1:9/mcp/web-watch",
+      "headers": {},
+      "description": "网页变更监控台的工具：列出监控目标、查询变更记录、查看前后快照与差异、总结今天哪些页面变了。",
+      "timeout": 30000
+    }
+  }
+}

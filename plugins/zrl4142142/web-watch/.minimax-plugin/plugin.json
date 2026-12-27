@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "name": "web-watch",
+  "displayName": "网页变更监控台",
+  "version": "1.0.1",
+  "description": "长期盯住价格页、库存页、公告页、竞品页和招聘页：内容一变就推送，并保留变更前后的完整快照；Agent 可以直接问「今天哪些变了」。",
+  "author": "ZRL4142142",
+  "icon": "icon.png",
+  "category": "Productivity",
+  "exampleQueries": [
+    "网页变更监控台今天盯到哪些变化？",
+    "价格页和竞品页最近改了什么？",
+    "把今天监控到的网页变更整理成一段摘要"
+  ],
+  "apps": [],
+  "mcpServers": [
+    "servers.mcp.json"
+  ],
+  "skills": [
+    "skills/web-watch/SKILL.md"
+  ]
+}

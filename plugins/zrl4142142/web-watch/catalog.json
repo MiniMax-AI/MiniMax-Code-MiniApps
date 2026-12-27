@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "Web Change Watch",
+    "description": "Keeps watching price, stock, announcement, competitor and job pages in the background: when a page changes it pushes the change and keeps the before and after snapshots, and the Agent can summarize what changed today.",
+    "credit": "[ZRL4142142](https://github.com/ZRL4142142)"
+  },
+  "zh-CN": {
+    "title": "网页变更监控台",
+    "description": "常驻盯住价格页、库存页、公告页、竞品页和招聘页：页面一变就推送，并保留变更前后的完整快照，Agent 还能直接总结「今天哪些变了」。",
+    "credit": "[ZRL4142142](https://github.com/ZRL4142142)",
+    "readme": "README.zh-CN.md"
+  }
+}
