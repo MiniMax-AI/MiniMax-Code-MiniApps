@@ -1,0 +1,1622 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>UI 动效模式库</title>
+<style>
+*,*::before,*::after{box-sizing:border-box}
+:root{
+  --mcode-bg:#ffffff;--mcode-bg-secondary:#f5f5f5;--mcode-surface:#ffffff;--mcode-surface-muted:#fafafa;
+  --mcode-text:#171717;--mcode-text-muted:#666666;--mcode-text-subtle:#adadad;
+  --mcode-border:#0a0a0a14;--mcode-border-strong:#0a0a0af2;
+  --mcode-accent:#0094fc;--mcode-success:#04b54b;--mcode-warning:#f56811;--mcode-danger:#f73646;
+  --mcode-primary-action-bg:#171717;--mcode-primary-action-text:#ffffff;
+  --mo-dur:320ms;--mo-ease:cubic-bezier(.22,.61,.36,1);
+  --radius-card:12px;--radius-control:8px;
+  --mono:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+html[data-theme="dark"]{
+  --mcode-bg:#171717;--mcode-bg-secondary:#1c1c1c;--mcode-surface:#262626;--mcode-surface-muted:#262626;
+  --mcode-text:#ededed;--mcode-text-muted:#949494;--mcode-text-subtle:#666666;
+  --mcode-border:#ffffff14;--mcode-border-strong:#fffffff2;
+  --mcode-accent:#0077d9;--mcode-success:#009c3d;--mcode-warning:#e25507;--mcode-danger:#e31937;
+  --mcode-primary-action-bg:#ffffff;--mcode-primary-action-text:#171717;
+}
+@media (prefers-color-scheme:dark){
+  html:not([data-theme]){
+    --mcode-bg:#171717;--mcode-bg-secondary:#1c1c1c;--mcode-surface:#262626;--mcode-surface-muted:#262626;
+    --mcode-text:#ededed;--mcode-text-muted:#949494;--mcode-text-subtle:#666666;
+    --mcode-border:#ffffff14;--mcode-border-strong:#fffffff2;
+    --mcode-accent:#0077d9;--mcode-success:#009c3d;--mcode-warning:#e25507;--mcode-danger:#e31937;
+    --mcode-primary-action-bg:#ffffff;--mcode-primary-action-text:#171717;
+  }
+}
+html,body{background:var(--mcode-bg);color:var(--mcode-text)}
+body{margin:0;font-family:ui-sans-serif,-apple-system,system-ui,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14px;line-height:1.55;-webkit-font-smoothing:antialiased}
+h1,h2,h3{margin:0;font-weight:600}
+p{margin:0}
+button{font:inherit;color:inherit}
+code,pre{font-family:var(--mono)}
+:focus-visible{outline:2px solid var(--mcode-accent);outline-offset:2px;border-radius:4px}
+.mono{font-family:var(--mono)}
+
+/* ---------- top bar ---------- */
+.topbar{display:flex;align-items:flex-start;justify-content:space-between;gap:24px;padding:18px 24px 12px;border-bottom:1px solid var(--mcode-border)}
+.topbar h1{font-size:18px;line-height:28px;letter-spacing:-.01em}
+.topbar .sub{font-size:13px;color:var(--mcode-text-muted);margin-top:2px}
+.facts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.fact{display:inline-flex;align-items:baseline;gap:6px;padding:3px 9px;border:1px solid var(--mcode-border);border-radius:999px;font-size:12px;color:var(--mcode-text-muted);background:var(--mcode-surface-muted)}
+.fact b{font-size:13px;color:var(--mcode-text);font-weight:600}
+
+/* ---------- buttons ---------- */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;padding:0 12px;border-radius:var(--radius-control);border:1px solid var(--mcode-border);background:var(--mcode-surface);color:var(--mcode-text);font-size:13px;cursor:pointer;transition:background .12s ease-out,border-color .12s ease-out,color .12s ease-out}
+.btn:hover{background:var(--mcode-surface-muted);border-color:var(--mcode-border-strong)}
+.btn:active{background:var(--mcode-bg-secondary)}
+.btn[aria-pressed="true"]{background:var(--mcode-primary-action-bg);color:var(--mcode-primary-action-text);border-color:transparent}
+.btn.primary{background:var(--mcode-primary-action-bg);color:var(--mcode-primary-action-text);border-color:transparent}
+.btn.primary:hover{opacity:.88;background:var(--mcode-primary-action-bg)}
+.btn.ghost{background:transparent}
+.btn.sm{height:26px;padding:0 9px;font-size:12px}
+
+/* ---------- toolbar ---------- */
+.toolbar{position:sticky;top:0;z-index:30;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:10px 24px;background:var(--mcode-bg);border-bottom:1px solid var(--mcode-border)}
+.tb-group{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.search{position:relative;display:flex;align-items:center}
+.search input{width:230px;height:32px;padding:0 10px 0 30px;border-radius:var(--radius-control);border:1px solid var(--mcode-border);background:var(--mcode-surface);font-size:13px;color:var(--mcode-text)}
+.search input::placeholder{color:var(--mcode-text-subtle)}
+.search svg{position:absolute;left:9px;width:14px;height:14px;stroke:var(--mcode-text-subtle);fill:none;stroke-width:2}
+.field-inline{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--mcode-text-muted)}
+.field-inline output{font-family:var(--mono);font-size:12px;color:var(--mcode-text);min-width:52px;text-align:right}
+input[type=range]{width:120px;accent-color:var(--mcode-accent)}
+
+/* ---------- curve panel ---------- */
+.curve-panel{position:absolute;right:24px;top:100%;z-index:40;width:296px;padding:14px;border-radius:var(--radius-card);background:var(--mcode-surface);border:1px solid var(--mcode-border);box-shadow:0 10px 30px rgb(10 10 10 / 12%)}
+.curve-panel[hidden]{display:none}
+.curve-panel h2{font-size:13px;font-weight:600}
+.curve-wrap{display:flex;gap:14px;margin-top:10px}
+.curve-svg{width:148px;height:148px;background:var(--mcode-surface-muted);border:1px solid var(--mcode-border);border-radius:var(--radius-control);touch-action:none;cursor:crosshair}
+.curve-side{display:flex;flex-direction:column;gap:8px;flex:1;min-width:0}
+.readout{font-family:var(--mono);font-size:11px;line-height:1.5;color:var(--mcode-text-muted);word-break:break-all}
+.readout b{color:var(--mcode-text);font-weight:600}
+.presets{display:flex;flex-wrap:wrap;gap:6px}
+.preset{padding:3px 8px;font-size:11px;border-radius:999px;border:1px solid var(--mcode-border);background:var(--mcode-surface-muted);cursor:pointer}
+.preset:hover{border-color:var(--mcode-border-strong)}
+.curve-panel .hint{font-size:11px;color:var(--mcode-text-subtle)}
+
+/* ---------- layout ---------- */
+.shell{display:grid;grid-template-columns:208px minmax(0,1fr);gap:24px;padding:20px 24px 56px;align-items:start}
+.rail{position:sticky;top:66px;display:flex;flex-direction:column;gap:18px}
+.rail h2{font-size:12px;font-weight:600;color:var(--mcode-text-subtle);text-transform:none;letter-spacing:.04em;margin-bottom:8px}
+.cat-list{display:flex;flex-direction:column;gap:2px}
+.cat{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 9px;border-radius:6px;border:1px solid transparent;background:none;font-size:13px;color:var(--mcode-text-muted);cursor:pointer;text-align:left;width:100%}
+.cat:hover{background:var(--mcode-surface-muted);color:var(--mcode-text)}
+.cat[aria-current="true"]{background:var(--mcode-surface-muted);border-color:var(--mcode-border);color:var(--mcode-text);font-weight:500}
+.cat .n{font-family:var(--mono);font-size:11px;color:var(--mcode-text-subtle)}
+.tip{font-size:12px;color:var(--mcode-text-muted);line-height:1.6}
+.tip b{color:var(--mcode-text);font-weight:500}
+
+/* ---------- sections & cards ---------- */
+.section{margin-bottom:36px;scroll-margin-top:76px}
+.section-head{display:flex;align-items:baseline;gap:10px;padding-bottom:10px;margin-bottom:14px;border-bottom:1px solid var(--mcode-border)}
+.section-head h2{font-size:16px;line-height:24px}
+.section-head .desc{font-size:12px;color:var(--mcode-text-muted)}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(392px,1fr));gap:16px}
+.card{display:flex;flex-direction:column;border:1px solid var(--mcode-border);border-radius:var(--radius-card);background:var(--mcode-surface);overflow:hidden;scroll-margin-top:76px}
+.card-head{display:flex;align-items:center;gap:8px;padding:12px 16px 0}
+.card-head .idx{font-family:var(--mono);font-size:11px;color:var(--mcode-text-subtle)}
+.card-head h3{font-size:14px;line-height:22px}
+.card-head .tag{margin-left:auto}
+.tag{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;font-size:11px;border:1px solid var(--mcode-border);color:var(--mcode-text-muted);background:var(--mcode-surface-muted);white-space:nowrap}
+.tag.global{color:var(--mcode-accent);border-color:color-mix(in srgb,var(--mcode-accent) 32%,transparent)}
+.tag.own{color:var(--mcode-text-subtle)}
+.lead{padding:4px 16px 0;font-size:13px;color:var(--mcode-text-muted)}
+.stage-host{padding:12px 16px 0}
+.meta{display:grid;gap:6px;padding:12px 16px 0;margin:0}
+.meta div{display:grid;grid-template-columns:52px 1fr;gap:8px}
+.meta dt{font-size:12px;color:var(--mcode-text-subtle)}
+.meta dd{margin:0;font-size:12px;color:var(--mcode-text-muted);line-height:1.55}
+.card-actions{display:flex;align-items:center;gap:8px;padding:12px 16px;margin-top:auto}
+.tabs{display:inline-flex;gap:2px;padding:2px;border-radius:var(--radius-control);background:var(--mcode-surface-muted);border:1px solid var(--mcode-border)}
+.tab{padding:3px 9px;font-size:12px;border:0;border-radius:6px;background:none;color:var(--mcode-text-muted);cursor:pointer}
+.tab[aria-selected="true"]{background:var(--mcode-surface);color:var(--mcode-text);font-weight:500;box-shadow:0 1px 2px rgb(10 10 10 / 8%)}
+.code{margin:0;padding:12px 16px;border-top:1px solid var(--mcode-border);background:var(--mcode-bg-secondary);font-size:12px;line-height:1.6;overflow:auto;max-height:300px;color:var(--mcode-text)}
+.code[hidden]{display:none}
+.code code{white-space:pre}
+
+/* ---------- guide ---------- */
+.guide{border:1px solid var(--mcode-border);border-radius:var(--radius-card);background:var(--mcode-surface);padding:18px 20px}
+.guide h2{font-size:16px;line-height:24px;margin-bottom:4px}
+.guide .lead{margin-bottom:14px}
+.guide-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.rule{border-left:2px solid var(--mcode-border-strong);padding-left:12px}
+.rule h3{font-size:13px;margin-bottom:4px}
+.rule p{font-size:12px;color:var(--mcode-text-muted);line-height:1.6}
+.empty{padding:40px 16px;text-align:center;color:var(--mcode-text-muted);font-size:13px;border:1px dashed var(--mcode-border);border-radius:var(--radius-card)}
+.foot{margin-top:28px;padding-top:14px;border-top:1px solid var(--mcode-border);font-size:12px;color:var(--mcode-text-subtle);display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+html[data-reduce="true"] *,html[data-reduce="true"] *::before,html[data-reduce="true"] *::after{animation-duration:.001ms !important;animation-iteration-count:1 !important;transition-duration:.001ms !important;scroll-behavior:auto !important}
+@media (max-width:900px){
+  .shell{grid-template-columns:1fr;padding:16px}
+  .rail{position:static;flex-direction:row;flex-wrap:wrap;gap:12px;align-items:center}
+  .cat-list{flex-direction:row;flex-wrap:wrap}
+  .cat{width:auto}
+  .cards{grid-template-columns:1fr}
+  .search input{width:180px}
+  .curve-panel{right:12px;left:12px;width:auto}
+}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div>
+    <h1>UI 动效模式库</h1>
+    <p class="sub">32 个真实界面里反复出现的交互模式：每个都有可运行的演示、可复制的代码，以及“什么时候该用它”的判断依据。</p>
+    <div class="facts">
+      <span class="fact">模式 <b id="statCount">32</b></span>
+      <span class="fact">分类 <b id="statCats">7</b></span>
+      <span class="fact">依赖 <b>0</b></span>
+      <span class="fact">原生 <b>CSS / JS</b></span>
+    </div>
+  </div>
+  <div class="tb-group">
+    <button id="themeBtn" class="btn ghost" aria-label="切换主题（跟随系统 / 浅色 / 深色）">主题：跟随系统</button>
+  </div>
+</header>
+
+<div class="toolbar">
+  <div class="tb-group">
+    <span class="search">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5 21 21"/></svg>
+      <input id="search" type="search" placeholder="搜索模式、场景或标签" aria-label="搜索模式" autocomplete="off" />
+    </span>
+    <button id="replayAll" class="btn">全部重播</button>
+  </div>
+  <div class="tb-group">
+    <label class="field-inline" for="dur">时长 <output id="durOut">320ms</output>
+      <input id="dur" type="range" min="80" max="800" step="20" value="320" aria-label="全局动效时长" />
+    </label>
+    <button id="curveBtn" class="btn" aria-expanded="false" aria-controls="curvePanel">缓动曲线</button>
+    <button id="motionBtn" class="btn" aria-pressed="false" aria-label="减少动效">减少动效</button>
+  </div>
+</div>
+
+<div id="curvePanel" class="curve-panel" hidden aria-label="缓动曲线编辑器">
+  <h2>缓动曲线</h2>
+  <div class="curve-wrap">
+    <svg id="curveSvg" class="curve-svg" viewBox="0 0 200 200" role="img" aria-label="三次贝塞尔缓动曲线编辑器，拖动控制点或用方向键调整">
+      <g stroke="var(--mcode-border)" stroke-width="1">
+        <line x1="0" y1="0" x2="200" y2="0"/><line x1="0" y1="50" x2="200" y2="50"/><line x1="0" y1="100" x2="200" y2="100"/><line x1="0" y1="150" x2="200" y2="150"/><line x1="0" y1="199" x2="200" y2="199"/>
+        <line x1="0" y1="0" x2="0" y2="199"/><line x1="50" y1="0" x2="50" y2="199"/><line x1="100" y1="0" x2="100" y2="199"/><line x1="150" y1="0" x2="150" y2="199"/><line x1="199" y1="0" x2="199" y2="199"/>
+      </g>
+      <line id="guide1" stroke="var(--mcode-text-subtle)" stroke-width="1" stroke-dasharray="3 3"/>
+      <line id="guide2" stroke="var(--mcode-text-subtle)" stroke-width="1" stroke-dasharray="3 3"/>
+      <path id="curvePath" fill="none" stroke="var(--mcode-accent)" stroke-width="2.5" stroke-linecap="round"/>
+      <circle id="h1" cx="44" cy="78" r="6" fill="var(--mcode-surface)" stroke="var(--mcode-accent)" stroke-width="2.5" tabindex="0" role="slider" aria-label="控制点 1" aria-valuemin="0" aria-valuemax="1" aria-valuenow="0.22"/>
+      <circle id="h2" cx="72" cy="122" r="6" fill="var(--mcode-surface)" stroke="var(--mcode-accent)" stroke-width="2.5" tabindex="0" role="slider" aria-label="控制点 2" aria-valuemin="0" aria-valuemax="1" aria-valuenow="0.36"/>
+    </svg>
+    <div class="curve-side">
+      <div class="readout" id="curveOut" aria-live="polite">cubic-bezier(<b>0.22</b>, <b>0.61</b>, <b>0.36</b>, 1)</div>
+      <div class="presets" id="presets"></div>
+      <div class="hint">拖动控制点，或聚焦后按方向键微调。曲线会实时套用到所有“跟随全局”的演示。</div>
+      <button id="curveReset" class="btn sm">恢复默认曲线</button>
+    </div>
+  </div>
+</div>
+
+<div class="shell">
+  <nav class="rail" aria-label="模式分类">
+    <div>
+      <h2 id="catTitle">分类</h2>
+      <div class="cat-list" id="catList"></div>
+    </div>
+    <div>
+      <h2>怎么用</h2>
+      <p class="tip"><b>先看演示</b>，再决定是否复制代码。每张卡片标注了它是否跟随顶部工具栏的时长与缓动曲线。</p>
+    </div>
+  </nav>
+  <main id="main">
+    <div id="sections"></div>
+    <section class="guide" aria-labelledby="guideTitle">
+      <h2 id="guideTitle">四条通用准则</h2>
+      <p class="lead">这些模式能成立的前提，是动效服务于状态变化，而不是装饰。</p>
+      <div class="guide-grid">
+        <div class="rule"><h3>只动 transform 与 opacity</h3><p>这两种属性走合成层，不触发布局与重绘。需要动高度时优先用 grid-template-rows: 0fr → 1fr。</p></div>
+        <div class="rule"><h3>时长分级</h3><p>微反馈 80–140ms，元素进出 200–320ms，页面级转场 400–600ms。超过 600ms 用户会开始等待。</p></div>
+        <div class="rule"><h3>位移与缩放要克制</h3><p>入场位移 8–16px、缩放 0.9–0.95 就足够表达“从哪来”。回弹超过 6% 会显得廉价。</p></div>
+        <div class="rule"><h3>尊重减少动效</h3><p>检测 prefers-reduced-motion，并把关键状态变化换成不透明度或即时切换，避免前庭不适。</p></div>
+      </div>
+    </section>
+    <p class="foot"><span>UI 动效模式库 · 原生 CSS / JavaScript，无构建、无依赖</span><span>共 32 个模式 · 7 个分类</span></p>
+  </main>
+</div>
+<script>
+const PATTERNS_A = [
+{
+  id:'a1', cat:'entrance', title:'淡入上浮', own:false, trigger:'replay',
+  lead:'元素出现时同时淡入并轻微上移，是最通用的入场模式。',
+  when:'列表、卡片、抽屉里的内容第一次出现。',
+  note:'位移控制在 8–16px；只动 opacity 与 transform，不触发布局。',
+  html:`<div class="mo-stage">
+  <div class="tile fade-rise">
+    <strong>新内容已同步</strong>
+    <span>淡入 + 上移 12px</span>
+  </div>
+</div>`,
+  css:`.fade-rise {
+  animation: fade-rise var(--mo-dur) var(--mo-ease) both;
+}
+@keyframes fade-rise {
+  from { opacity: 0; transform: translateY(12px); }
+  to   { opacity: 1; transform: none; }
+}`,
+  js:''
+},
+{
+  id:'a2', cat:'entrance', title:'缩放进入', own:true, ownEase:'cubic-bezier(.34,1.56,.64,1)', trigger:'replay',
+  lead:'元素从略小的尺寸弹到原位，用回弹表达“这是一个新主角”。',
+  when:'模态、浮层、首次出现的核心对象。',
+  note:'回弹幅度超过 6% 就会显得廉价；先淡入再缩放可避免边缘发虚。',
+  html:`<div class="mo-stage">
+  <div class="tile scale-in">
+    <strong>保存成功</strong>
+    <span>0.92 → 1，带轻微回弹</span>
+  </div>
+</div>`,
+  css:`.scale-in {
+  animation: scale-in 420ms cubic-bezier(.34, 1.56, .64, 1) both;
+}
+@keyframes scale-in {
+  from { opacity: 0; transform: scale(.92); }
+  to   { opacity: 1; transform: none; }
+}`,
+  js:''
+},
+{
+  id:'a3', cat:'entrance', title:'边缘滑入', own:false, trigger:'replay',
+  lead:'元素从一侧滑入并淡入，方向暗示了它的来源。',
+  when:'侧边栏、消息条、从抽屉里出来的内容。',
+  note:'滑入方向必须和元素真实的来处一致，否则会误导用户。',
+  html:`<div class="mo-stage">
+  <div class="tile slide-in">
+    <strong>来自筛选器</strong>
+    <span>向左滑入 24px</span>
+  </div>
+</div>`,
+  css:`.slide-in {
+  animation: slide-in var(--mo-dur) var(--mo-ease) both;
+}
+@keyframes slide-in {
+  from { opacity: 0; transform: translateX(-24px); }
+  to   { opacity: 1; transform: none; }
+}`,
+  js:''
+},
+{
+  id:'a4', cat:'entrance', title:'列表错峰', own:false, trigger:'replay',
+  lead:'一列元素按顺序依次进场，避免整块内容同时闪现。',
+  when:'搜索结果、通知列表、表格首屏。',
+  note:'每个元素间隔 40–80ms 足够；超过 120ms 会让用户等太久。',
+  html:`<div class="mo-stage mo-col">
+  <div class="row stagger-item" style="--i:0">第一条</div>
+  <div class="row stagger-item" style="--i:1">第二条</div>
+  <div class="row stagger-item" style="--i:2">第三条</div>
+  <div class="row stagger-item" style="--i:3">第四条</div>
+</div>`,
+  css:`.stagger-item {
+  animation: rise var(--mo-dur) var(--mo-ease) both;
+  animation-delay: calc(var(--i) * 70ms);
+}
+@keyframes rise {
+  from { opacity: 0; transform: translateY(10px); }
+  to   { opacity: 1; transform: none; }
+}`,
+  js:''
+},
+{
+  id:'a5', cat:'entrance', title:'模糊聚焦', own:false, trigger:'replay',
+  lead:'元素从失焦的模糊态收拢到清晰，像镜头对焦。',
+  when:'首屏主视觉、图片占位替换为真实图片。',
+  note:'filter 动画强制合成，元素多时明显掉帧，只用在少量关键元素上。',
+  html:`<div class="mo-stage">
+  <div class="tile blur-in">
+    <strong>对焦完成</strong>
+    <span>blur(10px) → 0</span>
+  </div>
+</div>`,
+  css:`.blur-in {
+  animation: blur-in 520ms var(--mo-ease) both;
+}
+@keyframes blur-in {
+  from { opacity: 0; filter: blur(10px); transform: scale(1.02); }
+  to   { opacity: 1; filter: blur(0);    transform: none; }
+}`,
+  js:''
+},
+{
+  id:'a6', cat:'entrance', title:'折叠展开', own:false, trigger:'click',
+  lead:'高度从 0 过渡到内容高度，不需要测量具体像素。',
+  when:'详情行、FAQ、手风琴面板。',
+  note:'依赖 grid-template-rows 过渡（Chrome 107+）；旧环境用 max-height 兜底。',
+  html:`<div class="mo-stage">
+  <div class="stack">
+    <button class="btn toggle" type="button">展开详情</button>
+    <div class="unfold"><div class="unfold-inner">
+      高度过渡用 grid-template-rows: 0fr → 1fr，内容改动时不需要重新计算高度。
+    </div></div>
+  </div>
+</div>`,
+  css:`.unfold {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--mo-dur) var(--mo-ease);
+}
+.unfold.open { grid-template-rows: 1fr; }
+.unfold-inner { overflow: hidden; font-size: 13px; color: #666; }`,
+  js:`document.querySelectorAll('.toggle').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const panel = btn.nextElementSibling;
+    const open = panel.classList.toggle('open');
+    btn.textContent = open ? '收起详情' : '展开详情';
+  });
+});`
+},
+{
+  id:'b1', cat:'hover', title:'抬升阴影', own:false, trigger:'hover',
+  lead:'悬停时元素抬起一点点并加深阴影，暗示可以被点击。',
+  when:'卡片、按钮、可点击的列表行。',
+  note:'位移 1–2px 就够；阴影只表达层级，不要加发光。',
+  html:`<div class="mo-stage">
+  <div class="tile lift">悬停我</div>
+</div>`,
+  css:`.lift {
+  transition:
+    transform var(--mo-dur) var(--mo-ease),
+    box-shadow var(--mo-dur) var(--mo-ease);
+}
+.lift:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 16px rgb(10 10 10 / 10%);
+}`,
+  js:''
+},
+{
+  id:'b2', cat:'hover', title:'按压缩放', own:true, ownEase:'ease-out 120ms', trigger:'press',
+  lead:'按下时略微缩小，给出“被按下”的即时物理反馈。',
+  when:'所有可点击按钮、图标按钮。',
+  note:'按压反馈要快：120ms 以内。慢了会让人以为没点上。',
+  html:`<div class="mo-stage">
+  <button class="btn press" type="button">按住我</button>
+</div>`,
+  css:`.press {
+  transition: transform 120ms ease-out;
+}
+.press:active { transform: scale(.97); }`,
+  js:''
+},
+{
+  id:'b3', cat:'hover', title:'下划线生长', own:false, trigger:'hover',
+  lead:'一条下划线从左向右生长出来，标记当前链接。',
+  when:'文字链接、导航项。',
+  note:'transform-origin 决定从哪侧生长；链接状态用颜色 + 形状双通道表达。',
+  html:`<div class="mo-stage">
+  <a class="ul" href="#">文档中心</a>
+</div>`,
+  css:`.ul {
+  position: relative;
+  display: inline-block;
+  padding-bottom: 2px;
+  color: #171717;
+  text-decoration: none;
+}
+.ul::after {
+  content: "";
+  position: absolute;
+  left: 0; bottom: 0;
+  width: 100%; height: 2px;
+  background: #0094fc;
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform var(--mo-dur) var(--mo-ease);
+}
+.ul:hover::after,
+.ul:focus-visible::after { transform: scaleX(1); }`,
+  js:''
+},
+{
+  id:'b4', cat:'hover', title:'磁吸按钮', own:false, trigger:'pointer',
+  lead:'按钮跟着鼠标轻微位移，制造被吸引的弹性感。',
+  when:'主行动按钮、落地页 CTA。',
+  note:'位移系数控制在 0.2–0.3；离开时立刻归零，不要拖尾。',
+  html:`<div class="mo-stage">
+  <button class="btn magnetic" type="button">靠过来</button>
+</div>`,
+  css:`.magnetic {
+  transition: transform 180ms var(--mo-ease);
+  will-change: transform;
+}`,
+  js:`const el = document.querySelector('.magnetic');
+el.addEventListener('pointermove', (event) => {
+  const rect = el.getBoundingClientRect();
+  const x = (event.clientX - rect.left - rect.width / 2) * 0.25;
+  const y = (event.clientY - rect.top - rect.height / 2) * 0.25;
+  el.style.transform = \`translate(\${x}px, \${y}px)\`;
+});
+el.addEventListener('pointerleave', () => { el.style.transform = ''; });`
+},
+{
+  id:'b5', cat:'hover', title:'三维倾斜', own:false, trigger:'pointer',
+  lead:'卡片随鼠标位置产生轻微透视倾斜，像一块可拿起的面板。',
+  when:'作品集、产品特性卡、数据看板。',
+  note:'倾斜角度控制在 10° 以内并加 perspective；动作幅度大就会晕。',
+  html:`<div class="mo-stage">
+  <div class="tile tilt">移动鼠标</div>
+</div>`,
+  css:`.tilt {
+  width: 168px; height: 88px;
+  display: grid; place-items: center;
+  border-radius: 10px;
+  background: #fff;
+  border: 1px solid rgb(10 10 10 / 8%);
+  transform-style: preserve-3d;
+  transition: transform 200ms var(--mo-ease);
+  will-change: transform;
+}`,
+  js:`const el = document.querySelector('.tilt');
+el.addEventListener('pointermove', (event) => {
+  const rect = el.getBoundingClientRect();
+  const px = (event.clientX - rect.left) / rect.width - 0.5;
+  const py = (event.clientY - rect.top) / rect.height - 0.5;
+  el.style.transform =
+    \`perspective(600px) rotateX(\${(-py * 10).toFixed(2)}deg) rotateY(\${(px * 12).toFixed(2)}deg)\`;
+});
+el.addEventListener('pointerleave', () => { el.style.transform = ''; });`
+},
+{
+  id:'c1', cat:'navigation', title:'标签指示器滑动', own:false, trigger:'click',
+  lead:'一条指示块滑到选中的标签下方，位置变化用位移表达。',
+  when:'标签页、分段控件、设置分组。',
+  note:'指示块用 transform 移动，不要动 left/width，否则会重排。',
+  html:`<div class="mo-stage">
+  <div class="tabs">
+    <span class="indicator"></span>
+    <button class="tab" type="button" aria-selected="true">概览</button>
+    <button class="tab" type="button" aria-selected="false">数据</button>
+    <button class="tab" type="button" aria-selected="false">设置</button>
+  </div>
+</div>`,
+  css:`.tabs {
+  position: relative;
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  background: #fafafa;
+  box-shadow: inset 0 0 0 1px rgb(10 10 10 / 8%);
+  border-radius: 8px;
+}
+.tab {
+  position: relative; z-index: 1;
+  padding: 6px 12px;
+  border: 0; background: none; border-radius: 6px;
+  color: #666; cursor: pointer;
+  transition: color var(--mo-dur) var(--mo-ease);
+}
+.tab[aria-selected="true"] { color: #171717; }
+.indicator {
+  position: absolute; top: 4px; bottom: 4px; left: 0; width: 0;
+  background: #fff; border-radius: 6px;
+  box-shadow: 0 1px 3px rgb(10 10 10 / 12%);
+  transition: transform var(--mo-dur) var(--mo-ease), width var(--mo-dur) var(--mo-ease);
+}`,
+  js:`const tabs = [...document.querySelectorAll('.tab')];
+const box = document.querySelector('.tabs');
+const indicator = document.querySelector('.indicator');
+const move = (tab) => {
+  const boxRect = box.getBoundingClientRect();
+  const rect = tab.getBoundingClientRect();
+  indicator.style.width = rect.width + 'px';
+  indicator.style.transform = \`translateX(\${rect.left - boxRect.left}px)\`;
+};
+tabs.forEach((tab) => {
+  tab.addEventListener('click', () => {
+    tabs.forEach((t) => t.setAttribute('aria-selected', String(t === tab)));
+    move(tab);
+  });
+});
+move(tabs[0]);`
+},
+{
+  id:'c2', cat:'navigation', title:'手风琴展开', own:false, trigger:'click',
+  lead:'点开一项，上一项收起，高度与箭头同时变化。',
+  when:'FAQ、多段落表单、设置页分组。',
+  note:'同时只展开一项时要做高度竞争：用 grid-template-rows 过渡比逐个设置高度稳。',
+  html:`<div class="mo-stage">
+  <div class="stack acc">
+    <div class="acc-item">
+      <button class="acc-head" type="button">配送方式<span class="chev">›</span></button>
+      <div class="unfold"><div class="unfold-inner">默认次日送达，偏远地区顺延。</div></div>
+    </div>
+    <div class="acc-item">
+      <button class="acc-head" type="button">发票信息<span class="chev">›</span></button>
+      <div class="unfold"><div class="unfold-inner">下单后可在订单详情补开电子发票。</div></div>
+    </div>
+  </div>
+</div>`,
+  css:`.acc { width: 260px; }
+.acc-item + .acc-item { margin-top: 6px; }
+.acc-head {
+  width: 100%;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 8px 10px;
+  border: 1px solid rgb(10 10 10 / 8%);
+  border-radius: 8px;
+  background: #fff;
+  font-size: 13px;
+  cursor: pointer;
+}
+.chev { transition: transform var(--mo-dur) var(--mo-ease); }
+.acc-item.open .chev { transform: rotate(90deg); }
+.unfold {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--mo-dur) var(--mo-ease);
+}
+.acc-item.open .unfold { grid-template-rows: 1fr; }
+.unfold-inner { overflow: hidden; font-size: 12px; color: #666; padding-top: 6px; }`,
+  js:`document.querySelectorAll('.acc-item').forEach((item) => {
+  item.querySelector('.acc-head').addEventListener('click', () => {
+    const open = item.classList.toggle('open');
+    item.querySelector('.unfold').classList.toggle('open', open);
+  });
+});`
+},
+{
+  id:'c3', cat:'navigation', title:'抽屉滑出', own:false, trigger:'click',
+  lead:'侧边抽屉从边缘滑入，同时遮罩淡入压暗背景。',
+  when:'详情面板、设置页、筛选条件。',
+  note:'遮罩出现时给背景加滚动锁定；抽屉里要能 Esc 关闭。',
+  html:`<div class="mo-stage">
+  <button class="btn open-drawer" type="button">打开抽屉</button>
+  <div class="scrim"></div>
+  <aside class="drawer"><strong>筛选</strong><p>抽屉从右侧滑入。</p></aside>
+</div>`,
+  css:`.scrim {
+  position: absolute; inset: 0;
+  background: rgb(10 10 10 / 32%);
+  opacity: 0; pointer-events: none;
+  transition: opacity var(--mo-dur) var(--mo-ease);
+}
+.drawer {
+  position: absolute; top: 0; right: 0; bottom: 0;
+  width: 190px;
+  padding: 14px;
+  background: #fff;
+  border-left: 1px solid rgb(10 10 10 / 8%);
+  transform: translateX(100%);
+  transition: transform var(--mo-dur) var(--mo-ease);
+}
+.drawer p { font-size: 12px; color: #666; margin-top: 6px; }
+.mo-stage.open .scrim { opacity: 1; pointer-events: auto; }
+.mo-stage.open .drawer { transform: none; }`,
+  js:`const stage = document.querySelector('.mo-stage');
+document.querySelector('.open-drawer').addEventListener('click', () => stage.classList.add('open'));
+document.querySelector('.scrim').addEventListener('click', () => stage.classList.remove('open'));`
+},
+{
+  id:'c4', cat:'navigation', title:'共享元素转场', own:false, trigger:'click',
+  lead:'缩略图点击后变成详情大图，位置与尺寸连续过渡（FLIP）。',
+  when:'图片墙、搜索结果、卡片展开。',
+  note:'先量旧位置，播放后用 transform 反向补偿，避免布局跳动。',
+  html:`<div class="mo-stage">
+  <div class="flip">
+    <div class="flip-thumb">封面</div>
+    <div class="flip-detail"><strong>封面</strong><span>已展开</span></div>
+  </div>
+</div>`,
+  css:`.flip { position: relative; width: 220px; height: 120px; }
+.flip-thumb, .flip-detail {
+  position: absolute; inset: 0;
+  display: grid; place-items: center; gap: 2px;
+  border-radius: 10px;
+  border: 1px solid rgb(10 10 10 / 8%);
+  background: #fff;
+  font-size: 13px;
+}
+.flip-detail { background: #0094fc; color: #fff; opacity: 0; transform: scale(.6); }
+.flip-detail span { font-size: 11px; opacity: .85; }
+.flip.open .flip-thumb { opacity: 0; transform: scale(.8); transition: opacity 180ms ease-out, transform 180ms ease-out; }
+.flip.open .flip-detail { opacity: 1; transform: none; transition: opacity 220ms ease-out 80ms, transform 220ms cubic-bezier(.22,.61,.36,1); }`,
+  js:`const flip = document.querySelector('.flip');
+flip.addEventListener('click', () => flip.classList.toggle('open'));`
+},
+{
+  id:'c5', cat:'navigation', title:'交叉淡入', own:false, trigger:'replay',
+  lead:'两段内容交接时前一淡出、后一淡入，中间重叠一瞬。',
+  when:'轮播、视图切换、两张图的替换。',
+  note:'交叉淡入比滑动更中性，适合内容之间没有方向关系的场景。',
+  html:`<div class="mo-stage mo-stack">
+  <div class="pane fade-a">旧内容</div>
+  <div class="pane fade-b">新内容</div>
+</div>`,
+  css:`.pane { padding: 12px 20px; border-radius: 8px; background: #fff; border: 1px solid rgb(10 10 10 / 8%); font-size: 13px; }
+.fade-a { animation: out var(--mo-dur) var(--mo-ease) both; }
+.fade-b { animation: in  var(--mo-dur) var(--mo-ease) both; animation-delay: calc(var(--mo-dur) / 2); }
+@keyframes out { to { opacity: 0; } }
+@keyframes in  { from { opacity: 0; } }`,
+  js:''
+}
+];
+const PATTERNS_B = [
+{
+  id:'d1', cat:'loading', title:'骨架屏微光', own:true, ownEase:'linear 1.4s infinite', trigger:'replay',
+  lead:'用灰色占位块加一道横扫的高光，预告即将出现的结构。',
+  when:'列表、图片区、任何结构已知的加载过程。',
+  note:'占位块的尺寸要贴近真实内容，否则数据到达时页面会跳。',
+  html:`<div class="mo-stage mo-col">
+  <div class="skeleton" style="width:200px"></div>
+  <div class="skeleton" style="width:150px"></div>
+  <div class="skeleton" style="width:120px;height:20px"></div>
+</div>`,
+  css:`.skeleton {
+  height: 12px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, #fafafa 25%, #e9edf2 37%, #fafafa 63%);
+  background-size: 400% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+@keyframes shimmer {
+  from { background-position: 100% 0; }
+  to   { background-position: 0 0; }
+}`,
+  js:''
+},
+{
+  id:'d2', cat:'loading', title:'点状加载', own:true, ownEase:'ease-in-out 1s infinite', trigger:'replay',
+  lead:'三个点依次放大缩小，用节奏表达“正在进行”。',
+  when:'按钮内的等待状态、轻量级请求。',
+  note:'超过 3 秒就换成进度或文案，光靠转圈用户会失去耐心。',
+  html:`<div class="mo-stage">
+  <div class="dots">
+    <span class="dot"></span><span class="dot"></span><span class="dot"></span>
+  </div>
+</div>`,
+  css:`.dots { display: inline-flex; gap: 6px; }
+.dot {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: #0094fc;
+  animation: bounce 1s ease-in-out infinite;
+}
+.dot:nth-child(2) { animation-delay: .15s; }
+.dot:nth-child(3) { animation-delay: .3s; }
+@keyframes bounce {
+  0%, 80%, 100% { transform: scale(.5); opacity: .4; }
+  40%           { transform: scale(1);  opacity: 1; }
+}`,
+  js:''
+},
+{
+  id:'d3', cat:'loading', title:'条纹进度', own:true, ownEase:'linear .8s infinite', trigger:'replay',
+  lead:'进度条内部条纹滚动，暗示还有更多内容。',
+  when:'下载、上传、分步任务。',
+  note:'已知总量时给百分比，未知总量时用不定长进度条。',
+  html:`<div class="mo-stage">
+  <div class="bar"><i></i></div>
+</div>`,
+  css:`.bar {
+  width: 220px; height: 10px;
+  border-radius: 999px;
+  background: #fafafa;
+  overflow: hidden;
+}
+.bar > i {
+  display: block; height: 100%; width: 64%;
+  border-radius: 999px;
+  background: repeating-linear-gradient(45deg, #0094fc 0 10px, rgb(0 148 252 / 55%) 10px 20px);
+  background-size: 28px 100%;
+  animation: stripes .8s linear infinite;
+}
+@keyframes stripes { to { background-position: 28px 0; } }`,
+  js:''
+},
+{
+  id:'d4', cat:'loading', title:'环形进度', own:false, trigger:'replay',
+  lead:'SVG 圆环用 stroke-dashoffset 画出确定进度。',
+  when:'上传、同步、完成度百分比。',
+  note:'圆环起点在 12 点方向，用 transform: rotate(-90deg) 校正。',
+  html:`<div class="mo-stage">
+  <svg class="ring" viewBox="0 0 80 80" width="76" height="76" aria-label="进度 72%">
+    <circle class="track" cx="40" cy="40" r="32"/>
+    <circle class="fill" cx="40" cy="40" r="32" transform="rotate(-90 40 40)"/>
+  </svg>
+</div>`,
+  css:`.ring circle { fill: none; stroke-width: 8; stroke-linecap: round; }
+.ring .track { stroke: #fafafa; }
+.ring .fill {
+  stroke: #0094fc;
+  stroke-dasharray: 201;
+  stroke-dashoffset: 201;
+  animation: fill var(--mo-dur) var(--mo-ease) forwards;
+}
+@keyframes fill { to { stroke-dashoffset: 56; } }`,
+  js:''
+},
+{
+  id:'d5', cat:'loading', title:'不定长进度', own:true, ownEase:'cubic-bezier(.4,0,.2,1) 1.4s infinite', trigger:'replay',
+  lead:'一段滑块在轨道里来回移动，表示无法估算的进度。',
+  when:'总量未知、耗时不确定的等待。',
+  note:'超过 10 秒要换成文字说明，让用户知道还要做什么。',
+  html:`<div class="mo-stage">
+  <div class="ind"></div>
+</div>`,
+  css:`.ind {
+  position: relative;
+  width: 220px; height: 6px;
+  border-radius: 999px;
+  background: #fafafa;
+  overflow: hidden;
+}
+.ind::after {
+  content: "";
+  position: absolute; top: 0; bottom: 0; left: 0;
+  width: 40%;
+  border-radius: 999px;
+  background: #0094fc;
+  animation: slide 1.4s cubic-bezier(.4, 0, .2, 1) infinite;
+}
+@keyframes slide {
+  from { transform: translateX(-100%); }
+  to   { transform: translateX(250%); }
+}`,
+  js:''
+},
+{
+  id:'e1', cat:'feedback', title:'吐司滑入', own:false, trigger:'click',
+  lead:'轻提示从角落滑入，停留后自动离开。',
+  when:'保存成功、操作完成、非阻断性反馈。',
+  note:'停留 2–4 秒；错误类提示要更久，并且不要自动消失。',
+  html:`<div class="mo-stage">
+  <button class="btn toast-btn" type="button">触发提示</button>
+</div>`,
+  css:`.toast {
+  position: absolute; right: 12px; bottom: 12px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: #171717; color: #fff;
+  font-size: 13px;
+  animation: toast-in var(--mo-dur) var(--mo-ease) both;
+}
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(12px) scale(.96); }
+  to   { opacity: 1; transform: none; }
+}`,
+  js:`const stage = document.querySelector('.mo-stage');
+document.querySelector('.toast-btn').addEventListener('click', () => {
+  const toast = document.createElement('div');
+  toast.className = 'toast';
+  toast.textContent = '已保存到草稿箱';
+  stage.appendChild(toast);
+  setTimeout(() => toast.remove(), 2400);
+});`
+},
+{
+  id:'e2', cat:'feedback', title:'徽标弹出', own:true, ownEase:'cubic-bezier(.34,1.56,.64,1) 380ms', trigger:'click',
+  lead:'数字变化时徽标弹一下，把注意力引到计数上。',
+  when:'购物车角标、通知数、待办计数。',
+  note:'动效只在数值变化时触发一次，页面加载时不要反复播放。',
+  html:`<div class="mo-stage">
+  <button class="btn add-btn" type="button">加一件</button>
+  <span class="badge">3</span>
+</div>`,
+  css:`.badge {
+  display: inline-grid; place-items: center;
+  min-width: 22px; height: 22px; padding: 0 6px;
+  border-radius: 999px;
+  background: #f73646; color: #fff;
+  font-size: 12px;
+}
+.badge.pop { animation: pop 380ms cubic-bezier(.34, 1.56, .64, 1); }
+@keyframes pop {
+  0%   { transform: scale(.4); }
+  60%  { transform: scale(1.15); }
+  100% { transform: scale(1); }
+}`,
+  js:`const badge = document.querySelector('.badge');
+document.querySelector('.add-btn').addEventListener('click', () => {
+  badge.textContent = String(Number(badge.textContent) + 1);
+  badge.classList.remove('pop');
+  void badge.offsetWidth;
+  badge.classList.add('pop');
+});`
+},
+{
+  id:'e3', cat:'feedback', title:'错误抖动', own:true, ownEase:'ease-in-out 400ms', trigger:'click',
+  lead:'校验失败时控件左右抖动，明确表示“刚才那次没通过”。',
+  when:'表单校验失败、提交被拒绝。',
+  note:'抖动只做一次，并且要同时给出文字说明，不能只靠动作。',
+  html:`<div class="mo-stage">
+  <input class="input shaker" value="12" aria-label="数量" />
+  <button class="btn bad-btn" type="button">提交</button>
+</div>`,
+  css:`.shake { animation: shake 400ms ease-in-out; }
+@keyframes shake {
+  10%, 90% { transform: translateX(-2px); }
+  20%, 80% { transform: translateX(3px); }
+  30%, 50%, 70% { transform: translateX(-5px); }
+  40%, 60% { transform: translateX(5px); }
+}`,
+  js:`const input = document.querySelector('.shaker');
+document.querySelector('.bad-btn').addEventListener('click', () => {
+  input.classList.remove('shake');
+  void input.offsetWidth;
+  input.classList.add('shake');
+});`
+},
+{
+  id:'e4', cat:'feedback', title:'点击水波纹', own:false, trigger:'click',
+  lead:'从点击位置扩散一圈涟漪，确认“这下点到了”。',
+  when:'Material 风格按钮、卡片点击反馈。',
+  note:'波纹颜色用半透明主色，避免喧宾夺主。',
+  html:`<div class="mo-stage">
+  <button class="btn ripple-btn" type="button">点我</button>
+</div>`,
+  css:`.ripple-btn { position: relative; overflow: hidden; }
+.wave {
+  position: absolute;
+  border-radius: 50%;
+  transform: translate(-50%, -50%) scale(0);
+  background: rgb(0 148 252 / 35%);
+  animation: wave 520ms var(--mo-ease) forwards;
+}
+@keyframes wave {
+  to { transform: translate(-50%, -50%) scale(1); opacity: 0; }
+}`,
+  js:`document.querySelector('.ripple-btn').addEventListener('click', (event) => {
+  const host = event.currentTarget;
+  const rect = host.getBoundingClientRect();
+  const wave = document.createElement('span');
+  wave.className = 'wave';
+  wave.style.left = (event.clientX - rect.left) + 'px';
+  wave.style.top = (event.clientY - rect.top) + 'px';
+  const size = Math.max(rect.width, rect.height) * 2;
+  wave.style.width = size + 'px';
+  wave.style.height = size + 'px';
+  host.appendChild(wave);
+  setTimeout(() => wave.remove(), 600);
+});`
+},
+{
+  id:'f1', cat:'data', title:'数字滚动', own:false, trigger:'replay',
+  lead:'数值从 0 缓动到目标值，让增长过程可被感知。',
+  when:'统计卡片、累计量、仪表盘。',
+  note:'用 requestAnimationFrame 或 CSS 计数器；超过 3 位数字要加千分位。',
+  html:`<div class="mo-stage">
+  <div class="count">0</div>
+</div>`,
+  css:`.count {
+  font-size: 28px; font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}`,
+  js:`const el = document.querySelector('.count');
+const target = 12840;
+const start = performance.now();
+const dur = 900;
+const step = (now) => {
+  const p = Math.min(1, (now - start) / dur);
+  const eased = 1 - Math.pow(1 - p, 3);
+  el.textContent = Math.round(target * eased).toLocaleString('en-US');
+  if (p < 1) requestAnimationFrame(step);
+};
+requestAnimationFrame(step);`
+},
+{
+  id:'f2', cat:'data', title:'图表生长', own:false, trigger:'replay',
+  lead:'折线从左端一点点画出来，数据是“长”出来的而不是突然出现。',
+  when:'趋势图、迷你图、指标卡。',
+  note:'用 stroke-dasharray + dashoffset 实现，长度按路径实际长度设置。',
+  html:`<div class="mo-stage">
+  <svg class="chart" viewBox="0 0 220 90" width="220" height="90" aria-label="折线图">
+    <path d="M4 74 L36 62 L68 66 L100 44 L132 50 L164 28 L196 34 L216 18"/>
+  </svg>
+</div>`,
+  css:`.chart path {
+  fill: none;
+  stroke: #0094fc;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-dasharray: 300;
+  stroke-dashoffset: 300;
+  animation: draw 900ms var(--mo-ease) forwards;
+}
+@keyframes draw { to { stroke-dashoffset: 0; } }`,
+  js:''
+},
+{
+  id:'f3', cat:'data', title:'表格行错峰', own:false, trigger:'replay',
+  lead:'表格行按顺序淡入，长列表不会一次性糊满屏幕。',
+  when:'数据表格、排行榜、日志列表。',
+  note:'超过 20 行时只给前几行做动画，其余直接显示。',
+  html:`<div class="mo-stage">
+  <table class="tbl">
+    <tbody>
+      <tr class="trow" style="--i:0"><td>INV-2043</td><td>已支付</td></tr>
+      <tr class="trow" style="--i:1"><td>INV-2044</td><td>处理中</td></tr>
+      <tr class="trow" style="--i:2"><td>INV-2045</td><td>已取消</td></tr>
+    </tbody>
+  </table>
+</div>`,
+  css:`.tbl { width: 220px; border-collapse: collapse; font-size: 12px; }
+.tbl td { padding: 6px 8px; border-bottom: 1px solid rgb(10 10 10 / 8%); }
+.trow { animation: rise var(--mo-dur) var(--mo-ease) both; animation-delay: calc(var(--i) * 60ms); }
+@keyframes rise {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: none; }
+}`,
+  js:''
+},
+{
+  id:'f4', cat:'data', title:'内联校验', own:false, trigger:'click',
+  lead:'输入失焦后即时给出错误说明，错误文案从下方滑出。',
+  when:'注册表单、设置项、地址校验。',
+  note:'失焦时再校验，不要边打字边报红；错误文案要说清怎么改。',
+  html:`<div class="mo-stage">
+  <div class="field">
+    <input class="input vinput" placeholder="6 位验证码" aria-label="验证码" />
+    <div class="verr"><span>请输入 6 位数字验证码</span></div>
+  </div>
+  <button class="btn check-btn" type="button">校验</button>
+</div>`,
+  css:`.field { display: grid; gap: 6px; width: 200px; }
+.input {
+  height: 36px; padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid rgb(10 10 10 / 12%);
+  background: #fff;
+  font-size: 13px;
+}
+.field.invalid .input { border-color: #f73646; }
+.verr {
+  display: grid; grid-template-rows: 0fr;
+  transition: grid-template-rows var(--mo-dur) var(--mo-ease);
+}
+.verr.show { grid-template-rows: 1fr; }
+.verr span { overflow: hidden; font-size: 12px; color: #f73646; }`,
+  js:`const input = document.querySelector('.vinput');
+const error = document.querySelector('.verr');
+const check = () => {
+  const bad = !/^\\d{6}$/.test(input.value.trim());
+  error.classList.toggle('show', bad);
+  input.parentElement.classList.toggle('invalid', bad);
+};
+document.querySelector('.check-btn').addEventListener('click', check);
+input.addEventListener('blur', check);`
+},
+{
+  id:'g1', cat:'signature', title:'滚动驱动揭示', own:true, ownEase:'linear（由滚动进度驱动）', trigger:'scroll',
+  lead:'元素进入视口时随滚动进度渐显，动画时间轴由滚动条接管。',
+  when:'长页面分节、长列表、叙事型落地页。',
+  note:'用 animation-timeline: view()，并用 animation-range 限定触发区间；不支持时降级为 IntersectionObserver。',
+  html:`<div class="mo-stage">
+  <div class="scroller">
+    <div class="pad"></div>
+    <div class="reveal">滚到这里 → 淡入</div>
+    <div class="pad"></div>
+  </div>
+</div>`,
+  css:`.scroller {
+  width: 240px; height: 116px;
+  overflow-y: auto;
+  border-radius: 8px;
+  border: 1px solid rgb(10 10 10 / 8%);
+  background: #fff;
+}
+.pad { height: 90px; }
+.reveal {
+  padding: 14px;
+  font-size: 13px;
+  text-align: center;
+  animation: reveal linear both;
+  animation-timeline: view();
+  animation-range: entry 0% cover 45%;
+}
+@keyframes reveal {
+  from { opacity: 0; transform: translateY(26px); }
+  to   { opacity: 1; transform: none; }
+}`,
+  js:`const reveal = document.querySelector('.reveal');
+if (!CSS.supports('animation-timeline', 'view()')) {
+  const io = new IntersectionObserver((entries) => {
+    entries.forEach((entry) => {
+      entry.target.style.opacity = entry.isIntersecting ? '1' : '0';
+      entry.target.style.transform = entry.isIntersecting ? 'none' : 'translateY(26px)';
+    });
+  }, { threshold: 0.4 });
+  io.observe(reveal);
+}`
+},
+{
+  id:'g2', cat:'signature', title:'字符扰动', own:false, trigger:'click',
+  lead:'文字逐字被随机字符替换再还原，形成“解码”质感。',
+  when:'标题入场、品牌字、终端风格界面。',
+  note:'只对短文本使用；长文本会拖慢阅读。',
+  html:`<div class="mo-stage">
+  <div class="scramble" data-text="MOTION">MOTION</div>
+</div>`,
+  css:`.scramble {
+  font-size: 22px; font-weight: 600;
+  letter-spacing: .12em;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}`,
+  js:`const el = document.querySelector('.scramble');
+const text = el.dataset.text;
+const pool = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#$%&@';
+let frame = 0;
+const tick = () => {
+  const out = [...text]
+    .map((char, index) => (index < frame ? char : pool[Math.floor(Math.random() * pool.length)]))
+    .join('');
+  el.textContent = out;
+  frame += 1;
+  if (frame <= text.length + 6) requestAnimationFrame(tick);
+  else el.textContent = text;
+};
+tick();`
+},
+{
+  id:'g3', cat:'signature', title:'流光描边', own:true, ownEase:'linear 2.4s infinite', trigger:'replay',
+  lead:'文字表面有一道光缓慢扫过，用背景裁切实现。',
+  when:'标题、徽标、活动标签。',
+  note:'用 background-clip: text 时要补上 color: transparent，否则文字会压住渐变。',
+  html:`<div class="mo-stage">
+  <div class="sheen">BUILD IT</div>
+</div>`,
+  css:`.sheen {
+  font-size: 26px; font-weight: 700;
+  letter-spacing: .04em;
+  background: linear-gradient(100deg, #0094fc 30%, #7cc7ff 50%, #0094fc 70%);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: sheen 2.4s linear infinite;
+}
+@keyframes sheen { to { background-position: -200% 0; } }`,
+  js:''
+}
+];
+const CATS = [
+  { id: 'entrance', name: '入场与出场', desc: '元素第一次出现或离开时的处理' },
+  { id: 'hover', name: '悬停与按压', desc: '指针接触时的即时反馈' },
+  { id: 'navigation', name: '导航与切换', desc: '视图、标签、面板之间的交接' },
+  { id: 'loading', name: '加载与进度', desc: '等待期间的占位与进度表达' },
+  { id: 'feedback', name: '反馈与通知', desc: '确认、报错、提醒' },
+  { id: 'data', name: '数据与表单', desc: '数值、图表与校验的呈现' },
+  { id: 'signature', name: '招牌手法', desc: '现代 CSS 与实验性交互' }
+];
+
+const PATTERNS = PATTERNS_A.concat(PATTERNS_B);
+
+const SHADOW_BASE = `
+:host { display: block; }
+.mo-stage {
+  position: relative;
+  display: grid; place-items: center; gap: 10px;
+  min-height: 136px; padding: 16px;
+  border-radius: 8px;
+  background: var(--mcode-surface-muted, #fafafa);
+  border: 1px solid var(--mcode-border, #0a0a0a14);
+  overflow: hidden;
+  font-family: inherit;
+}
+.mo-stage.mo-col { align-content: center; }
+.mo-stage.mo-stack > * { grid-area: 1 / 1; }
+.tile {
+  padding: 14px 20px; border-radius: 10px;
+  background: var(--mcode-surface, #fff);
+  border: 1px solid var(--mcode-border, #0a0a0a14);
+  text-align: center; font-size: 13px; color: var(--mcode-text, #171717);
+}
+.tile span { display: block; font-size: 11px; color: var(--mcode-text-muted, #666); margin-top: 3px; }
+.stack { display: grid; gap: 8px; justify-items: center; }
+.row {
+  padding: 6px 12px; border-radius: 6px;
+  background: var(--mcode-surface, #fff);
+  border: 1px solid var(--mcode-border, #0a0a0a14);
+  font-size: 12px;
+}
+.btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  height: 32px; padding: 0 12px;
+  border-radius: 8px; border: 1px solid var(--mcode-border, #0a0a0a14);
+  background: var(--mcode-surface, #fff); color: var(--mcode-text, #171717);
+  font-size: 13px; cursor: pointer;
+}
+.input {
+  height: 36px; padding: 0 10px;
+  border-radius: 8px; border: 1px solid rgb(10 10 10 / 12%);
+  background: var(--mcode-surface, #fff);
+  color: var(--mcode-text, #171717); font-size: 13px;
+}
+`;
+
+const STORE_KEY = 'ui-motion-library.v1';
+const state = { q: '', cat: 'all', dur: 320, ease: [0.22, 0.61, 0.36, 1], theme: 'system', motion: 'auto' };
+
+const $ = (sel) => document.querySelector(sel);
+const sectionsEl = $('#sections');
+const catListEl = $('#catList');
+const curvePanel = $('#curvePanel');
+const curveSvg = $('#curveSvg');
+const curvePath = $('#curvePath');
+const h1 = $('#h1');
+const h2 = $('#h2');
+const guide1 = $('#guide1');
+const guide2 = $('#guide2');
+const curveOut = $('#curveOut');
+const searchEl = $('#search');
+const durEl = $('#dur');
+const durOut = $('#durOut');
+const themeBtn = $('#themeBtn');
+const motionBtn = $('#motionBtn');
+const curveBtn = $('#curveBtn');
+
+const PRESETS = [
+  { label: '标准', value: [0.22, 0.61, 0.36, 1] },
+  { label: '缓入', value: [0.42, 0, 1, 1] },
+  { label: '缓出', value: [0, 0, 0.58, 1] },
+  { label: '对称', value: [0.65, 0, 0.35, 1] },
+  { label: '线性', value: [0, 0, 1, 1] }
+];
+
+function esc(text) {
+  return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function loadState() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORE_KEY) || '{}');
+    if (typeof saved.dur === 'number') state.dur = saved.dur;
+    if (Array.isArray(saved.ease) && saved.ease.length === 4) state.ease = saved.ease.map(Number);
+    if (saved.cat) state.cat = saved.cat;
+    if (saved.theme) state.theme = saved.theme;
+    if (saved.motion) state.motion = saved.motion;
+  } catch (error) { /* 忽略损坏的本地状态 */ }
+}
+
+function saveState() {
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify({
+      dur: state.dur, ease: state.ease, cat: state.cat, theme: state.theme, motion: state.motion
+    }));
+  } catch (error) { /* 隐私模式下忽略 */ }
+}
+
+const reduceQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+function isReduced() {
+  return state.motion === 'off' || (state.motion === 'auto' && reduceQuery.matches);
+}
+
+function applyTheme() {
+  if (state.theme === 'system') document.documentElement.removeAttribute('data-theme');
+  else document.documentElement.setAttribute('data-theme', state.theme);
+  themeBtn.textContent = '主题：' + (state.theme === 'system' ? '跟随系统' : state.theme === 'light' ? '浅色' : '深色');
+}
+
+function applyMotion() {
+  const reduced = isReduced();
+  document.documentElement.setAttribute('data-reduce', reduced ? 'true' : 'false');
+  motionBtn.setAttribute('aria-pressed', reduced ? 'true' : 'false');
+  motionBtn.textContent = '减少动效：' + (state.motion === 'off' ? '已关闭' : '跟随系统');
+}
+
+function applyEase() {
+  const [x1, y1, x2, y2] = state.ease;
+  document.documentElement.style.setProperty('--mo-ease', `cubic-bezier(${x1}, ${y1}, ${x2}, ${y2})`);
+  curvePath.setAttribute('d', `M 0 200 C ${x1 * 200} ${200 - y1 * 200} ${x2 * 200} ${200 - y2 * 200} 200 0`);
+  const p1 = { x: x1 * 200, y: 200 - y1 * 200 };
+  const p2 = { x: x2 * 200, y: 200 - y2 * 200 };
+  h1.setAttribute('cx', p1.x); h1.setAttribute('cy', p1.y);
+  h2.setAttribute('cx', p2.x); h2.setAttribute('cy', p2.y);
+  h1.setAttribute('aria-valuenow', x1.toFixed(2)); h1.setAttribute('aria-valuetext', `${x1.toFixed(2)}, ${y1.toFixed(2)}`);
+  h2.setAttribute('aria-valuenow', x2.toFixed(2)); h2.setAttribute('aria-valuetext', `${x2.toFixed(2)}, ${y2.toFixed(2)}`);
+  guide1.setAttribute('x1', p1.x); guide1.setAttribute('y1', p1.y);
+  guide1.setAttribute('x2', p1.x); guide1.setAttribute('y2', 200);
+  guide2.setAttribute('x1', p2.x); guide2.setAttribute('y2', p2.y);
+  guide2.setAttribute('x2', p2.x); guide2.setAttribute('y2', 0);
+  curveOut.innerHTML = `cubic-bezier(<b>${x1.toFixed(2)}</b>, <b>${y1.toFixed(2)}</b>, <b>${x2.toFixed(2)}</b>, <b>${y2.toFixed(2)}</b>)`;
+}
+
+function applyDuration() {
+  document.documentElement.style.setProperty('--mo-dur', state.dur + 'ms');
+  durEl.value = String(state.dur);
+  durOut.textContent = state.dur + 'ms';
+}
+
+/* ---------- shadow stage ---------- */
+function scopedDocument(shadow) {
+  return {
+    querySelector: (sel) => shadow.querySelector(sel),
+    querySelectorAll: (sel) => shadow.querySelectorAll(sel),
+    getElementById: (id) => shadow.getElementById(id),
+    createElement: (tag) => document.createElement(tag),
+    createTextNode: (text) => document.createTextNode(text),
+    body: shadow
+  };
+}
+
+function runPatternScript(shadow, source) {
+  if (!source) return;
+  try {
+    const fn = new Function('document', source);
+    fn(scopedDocument(shadow));
+  } catch (error) {
+    const script = document.createElement('script');
+    script.textContent = source.replace(/document\./g, 'document.currentScript.getRootNode().');
+    shadow.appendChild(script);
+  }
+}
+
+function buildStage(host, pattern) {
+  host.textContent = '';
+  const shadow = host.attachShadow({ mode: 'open' });
+  const style = document.createElement('style');
+  style.textContent = SHADOW_BASE + '\n' + pattern.css;
+  shadow.appendChild(style);
+  const holder = document.createElement('div');
+  holder.innerHTML = pattern.html;
+  shadow.appendChild(holder);
+  runPatternScript(shadow, pattern.js);
+}
+
+/* ---------- cards ---------- */
+const TRIGGER_LABEL = { replay: '可重播', click: '点击触发', hover: '悬停触发', press: '按住触发', pointer: '移动指针', scroll: '滚动触发' };
+
+function buildCard(pattern, index) {
+  const cat = CATS.find((c) => c.id === pattern.cat);
+  const card = document.createElement('article');
+  card.className = 'card';
+
+  const head = document.createElement('div');
+  head.className = 'card-head';
+  const idx = document.createElement('span');
+  idx.className = 'idx';
+  idx.textContent = cat.id.toUpperCase().slice(0, 1) + '-' + String(index).padStart(2, '0');
+  const title = document.createElement('h3');
+  title.textContent = pattern.title;
+  const tag = document.createElement('span');
+  tag.className = 'tag ' + (pattern.own ? 'own' : 'global');
+  tag.textContent = pattern.own ? '自带曲线' : '跟随全局';
+  tag.title = pattern.own ? (pattern.ownEase || '自带缓动') : '使用工具栏里的时长与缓动曲线';
+  head.append(idx, title, tag);
+
+  const lead = document.createElement('p');
+  lead.className = 'lead';
+  lead.textContent = pattern.lead;
+
+  const stageHost = document.createElement('div');
+  stageHost.className = 'stage-host';
+  stageHost.dataset.pid = 'p-' + pattern.id;
+
+  const meta = document.createElement('dl');
+  meta.className = 'meta';
+  [['何时用', pattern.when], ['注意', pattern.note]].forEach(([term, text]) => {
+    const row = document.createElement('div');
+    const dt = document.createElement('dt');
+    dt.textContent = term;
+    const dd = document.createElement('dd');
+    dd.textContent = text;
+    row.append(dt, dd);
+    meta.appendChild(row);
+  });
+
+  const actions = document.createElement('div');
+  actions.className = 'card-actions';
+
+  const replay = document.createElement('button');
+  replay.type = 'button';
+  replay.className = 'btn sm';
+  replay.textContent = '重播';
+  replay.setAttribute('aria-label', `重播 ${pattern.title} 的演示`);
+  replay.addEventListener('click', () => buildStage(stageHost, pattern));
+
+  const tabs = document.createElement('div');
+  tabs.className = 'tabs';
+  tabs.setAttribute('role', 'tablist');
+  tabs.setAttribute('aria-label', pattern.title + ' 的代码');
+  const code = document.createElement('pre');
+  code.className = 'code';
+  code.hidden = true;
+  const codeEl = document.createElement('code');
+  code.appendChild(codeEl);
+
+  const langs = [['HTML', pattern.html], ['CSS', pattern.css], ['JS', pattern.js]].filter(([, body]) => body && body.trim());
+  let active = 'CSS';
+  const buttons = {};
+  langs.forEach(([lang, body]) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'tab';
+    btn.setAttribute('role', 'tab');
+    btn.textContent = lang;
+    btn.addEventListener('click', () => selectLang(lang, true));
+    buttons[lang] = { btn, body };
+    tabs.appendChild(btn);
+  });
+  function selectLang(lang, open) {
+    active = lang;
+    Object.entries(buttons).forEach(([key, item]) => {
+      const on = key === lang;
+      item.btn.setAttribute('aria-selected', on ? 'true' : 'false');
+      item.btn.tabIndex = on ? 0 : -1;
+    });
+    codeEl.textContent = buttons[lang].body;
+    code.hidden = open !== true;
+  }
+
+  const copy = document.createElement('button');
+  copy.type = 'button';
+  copy.className = 'btn sm';
+  copy.textContent = '复制代码';
+  copy.style.marginLeft = 'auto';
+  copy.addEventListener('click', async () => {
+    const text = buttons[active].body;
+    const ok = await copyText(text);
+    flash(ok ? `已复制 ${active} 片段` : '复制失败，请手动选择代码');
+  });
+
+  actions.append(replay, tabs, copy);
+  card.append(head, lead, stageHost, meta, actions, code);
+  selectLang(active, false);
+  buildStage(stageHost, pattern);
+  return card;
+}
+
+/* ---------- toast ---------- */
+let toastTimer = null;
+function flash(message) {
+  let el = document.getElementById('appToast');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'appToast';
+    el.setAttribute('role', 'status');
+    el.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:60;padding:9px 14px;border-radius:8px;background:#171717;color:#fff;font-size:13px;box-shadow:0 8px 24px rgb(10 10 10 / 22%)';
+    document.body.appendChild(el);
+  }
+  el.textContent = message;
+  el.style.opacity = '1';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.style.opacity = '0'; }, 1800);
+}
+
+async function copyText(text) {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch (error) { /* 继续走降级方案 */ }
+  try {
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    const ok = document.execCommand('copy');
+    area.remove();
+    return ok;
+  } catch (error) {
+    return false;
+  }
+}
+
+/* ---------- render ---------- */
+function matches(pattern, query) {
+  if (!query) return true;
+  const cat = CATS.find((c) => c.id === pattern.cat);
+  const haystack = [pattern.title, pattern.lead, pattern.when, pattern.note, cat ? cat.name : '', cat ? cat.desc : ''].join(' ').toLowerCase();
+  return haystack.includes(query);
+}
+
+function render() {
+  const query = state.q.trim().toLowerCase();
+  const visible = PATTERNS.filter((p) => (state.cat === 'all' || p.cat === state.cat) && matches(p, query));
+
+  sectionsEl.textContent = '';
+  const groups = CATS.map((cat) => ({ cat, items: visible.filter((p) => p.cat === cat.id) })).filter((g) => g.items.length);
+
+  if (!groups.length) {
+    const empty = document.createElement('div');
+    empty.className = 'empty';
+    empty.innerHTML = '<p>没有匹配的模式。</p><p style="margin-top:8px"><button class="btn sm" id="clearFilter" type="button">清空筛选</button></p>';
+    sectionsEl.appendChild(empty);
+    empty.querySelector('#clearFilter').addEventListener('click', () => {
+      state.q = ''; state.cat = 'all';
+      searchEl.value = '';
+      renderCats();
+      render();
+      saveState();
+    });
+  }
+
+  groups.forEach((group) => {
+    const section = document.createElement('section');
+    section.className = 'section';
+    section.setAttribute('aria-labelledby', 'cat-' + group.cat.id);
+    const head = document.createElement('div');
+    head.className = 'section-head';
+    const h2 = document.createElement('h2');
+    h2.id = 'cat-' + group.cat.id;
+    h2.textContent = group.cat.name;
+    const desc = document.createElement('span');
+    desc.className = 'desc';
+    desc.textContent = group.cat.desc;
+    head.append(h2, desc);
+    const grid = document.createElement('div');
+    grid.className = 'cards';
+    group.items.forEach((pattern) => {
+      const index = PATTERNS.filter((p) => p.cat === pattern.cat).indexOf(pattern) + 1;
+      grid.appendChild(buildCard(pattern, index));
+    });
+    section.append(head, grid);
+    sectionsEl.appendChild(section);
+  });
+}
+
+function renderCats() {
+  catListEl.textContent = '';
+  const list = [{ id: 'all', name: '全部模式', desc: '所有分类' }].concat(CATS);
+  list.forEach((cat) => {
+    const count = cat.id === 'all' ? PATTERNS.length : PATTERNS.filter((p) => p.cat === cat.id).length;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'cat';
+    btn.setAttribute('aria-current', state.cat === cat.id ? 'true' : 'false');
+    const label = document.createElement('span');
+    label.textContent = cat.name;
+    const n = document.createElement('span');
+    n.className = 'n';
+    n.textContent = String(count);
+    btn.append(label, n);
+    btn.addEventListener('click', () => {
+      state.cat = cat.id;
+      renderCats();
+      render();
+      saveState();
+    });
+    catListEl.appendChild(btn);
+  });
+}
+
+/* ---------- controls ---------- */
+searchEl.addEventListener('input', () => { state.q = searchEl.value; render(); });
+
+durEl.addEventListener('input', () => {
+  state.dur = Number(durEl.value);
+  applyDuration();
+  saveState();
+});
+
+themeBtn.addEventListener('click', () => {
+  state.theme = state.theme === 'system' ? 'light' : state.theme === 'light' ? 'dark' : 'system';
+  applyTheme();
+  saveState();
+});
+
+motionBtn.addEventListener('click', () => {
+  state.motion = state.motion === 'off' ? 'auto' : 'off';
+  applyMotion();
+  saveState();
+});
+
+curveBtn.addEventListener('click', () => {
+  const open = curvePanel.hidden;
+  curvePanel.hidden = !open;
+  curveBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+});
+
+document.addEventListener('click', (event) => {
+  if (curvePanel.hidden) return;
+  if (curvePanel.contains(event.target) || curveBtn.contains(event.target)) return;
+  curvePanel.hidden = true;
+  curveBtn.setAttribute('aria-expanded', 'false');
+});
+
+$('#replayAll').addEventListener('click', () => {
+  sectionsEl.querySelectorAll('.stage-host').forEach((host) => {
+    const pattern = PATTERNS.find((p) => 'p-' + p.id === host.dataset.pid);
+    if (pattern) buildStage(host, pattern);
+  });
+});
+
+$('#curveReset').addEventListener('click', () => {
+  state.ease = [0.22, 0.61, 0.36, 1];
+  applyEase();
+  saveState();
+});
+
+const presetsEl = $('#presets');
+PRESETS.forEach((preset) => {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'preset';
+  btn.textContent = preset.label;
+  btn.addEventListener('click', () => {
+    state.ease = preset.value.slice();
+    applyEase();
+    saveState();
+  });
+  presetsEl.appendChild(btn);
+});
+
+function curvePointFromEvent(event) {
+  const rect = curveSvg.getBoundingClientRect();
+  const x = (event.clientX - rect.left) / rect.width;
+  const y = 1 - (event.clientY - rect.top) / rect.height;
+  return { x: Math.min(1, Math.max(0, x)), y: Math.min(1, Math.max(0, y)) };
+}
+
+let dragging = null;
+curveSvg.addEventListener('pointerdown', (event) => {
+  const point = curvePointFromEvent(event);
+  const d1 = Math.hypot(point.x - state.ease[0], point.y - state.ease[1]);
+  const d2 = Math.hypot(point.x - state.ease[2], point.y - state.ease[3]);
+  dragging = d1 <= d2 ? 0 : 1;
+  curveSvg.setPointerCapture(event.pointerId);
+  moveHandle(dragging, point);
+});
+curveSvg.addEventListener('pointermove', (event) => {
+  if (dragging === null) return;
+  moveHandle(dragging, curvePointFromEvent(event));
+});
+curveSvg.addEventListener('pointerup', (event) => {
+  if (dragging === null) return;
+  dragging = null;
+  try { curveSvg.releasePointerCapture(event.pointerId); } catch (error) { /* 已释放 */ }
+});
+
+function moveHandle(index, point) {
+  const next = state.ease.slice();
+  if (index === 0) { next[0] = point.x; next[1] = point.y; }
+  else { next[2] = point.x; next[3] = point.y; }
+  state.ease = next;
+  applyEase();
+  saveState();
+}
+
+function handleKey(index, event) {
+  const step = event.shiftKey ? 0.01 : 0.05;
+  const next = state.ease.slice();
+  const deltaX = event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0;
+  const deltaY = event.key === 'ArrowUp' ? step : event.key === 'ArrowDown' ? -step : 0;
+  if (!deltaX && !deltaY) return;
+  event.preventDefault();
+  if (index === 0) {
+    next[0] = Math.min(1, Math.max(0, next[0] + deltaX));
+    next[1] = Math.min(1, Math.max(0, next[1] + deltaY));
+  } else {
+    next[2] = Math.min(1, Math.max(0, next[2] + deltaX));
+    next[3] = Math.min(1, Math.max(0, next[3] + deltaY));
+  }
+  state.ease = next;
+  applyEase();
+  saveState();
+}
+h1.addEventListener('keydown', (event) => handleKey(0, event));
+h2.addEventListener('keydown', (event) => handleKey(1, event));
+
+reduceQuery.addEventListener('change', () => { if (state.motion === 'auto') applyMotion(); });
+
+/* ---------- boot ---------- */
+loadState();
+applyTheme();
+applyMotion();
+applyEase();
+applyDuration();
+renderCats();
+render();
+$('#statCount').textContent = String(PATTERNS.length);
+$('#statCats').textContent = String(CATS.length);
+</script>
+</body>
+</html>
