@@ -1,0 +1,1174 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>gh 环境检查器</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --mcode-bg: #ffffff;
+        --mcode-bg-secondary: #f5f5f5;
+        --mcode-surface: #ffffff;
+        --mcode-surface-muted: #fafafa;
+        --mcode-text: #171717;
+        --mcode-text-muted: #666666;
+        --mcode-text-subtle: #adadad;
+        --mcode-border: #0a0a0a14;
+        --mcode-border-strong: #0a0a0af2;
+        --mcode-accent: #0094fc;
+        --mcode-success: #04b54b;
+        --mcode-warning: #f56811;
+        --mcode-danger: #f73646;
+        --mcode-primary-action-bg: #171717;
+        --mcode-primary-action-text: #ffffff;
+        --mcode-radius-card: 12px;
+        --mcode-radius-control: 8px;
+        --mcode-shadow: 0 0 20px rgb(10 10 10 / 8%);
+        --mcode-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --mcode-bg: #171717;
+          --mcode-bg-secondary: #1c1c1c;
+          --mcode-surface: #262626;
+          --mcode-surface-muted: #262626;
+          --mcode-text: #ededed;
+          --mcode-text-muted: #949494;
+          --mcode-text-subtle: #666666;
+          --mcode-border: #ffffff14;
+          --mcode-border-strong: #fffffff2;
+          --mcode-accent: #0077d9;
+          --mcode-success: #009c3d;
+          --mcode-warning: #e25507;
+          --mcode-danger: #e31937;
+          --mcode-primary-action-bg: #ffffff;
+          --mcode-primary-action-text: #171717;
+          --mcode-shadow: 0 0 20px rgb(0 0 0 / 35%);
+        }
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+      }
+
+      body {
+        background: var(--mcode-bg);
+        color: var(--mcode-text);
+        font-family: ui-sans-serif, -apple-system, system-ui, 'Segoe UI', Helvetica, Arial, sans-serif;
+        font-size: 14px;
+        line-height: 1.6;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      [hidden] {
+        display: none !important;
+      }
+
+      .page {
+        max-width: 880px;
+        margin: 0 auto;
+        padding: 24px 24px 48px;
+      }
+
+      .page-header {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 16px;
+        margin-bottom: 24px;
+      }
+
+      .page-heading h1 {
+        margin: 0;
+        font-size: 18px;
+        line-height: 28px;
+        font-weight: 600;
+      }
+
+      .page-heading p {
+        margin: 4px 0 0;
+        color: var(--mcode-text-muted);
+        font-size: 13px;
+        max-width: 56ch;
+      }
+
+      main {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+
+      .card {
+        background: var(--mcode-surface);
+        border: 1px solid var(--mcode-border);
+        border-radius: var(--mcode-radius-card);
+        padding: 20px;
+      }
+
+      .card h2 {
+        margin: 0 0 4px;
+        font-size: 16px;
+        line-height: 24px;
+        font-weight: 500;
+      }
+
+      .card-note {
+        margin: 0 0 12px;
+        color: var(--mcode-text-muted);
+        font-size: 12px;
+      }
+
+      .field {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      .field label {
+        font-size: 13px;
+        font-weight: 500;
+      }
+
+      .field input {
+        height: 38px;
+        padding: 0 12px;
+        border: 1px solid var(--mcode-border);
+        border-radius: var(--mcode-radius-control);
+        background: var(--mcode-surface-muted);
+        color: var(--mcode-text);
+        font-family: var(--mcode-mono);
+        font-size: 13px;
+        transition: border-color 150ms ease-out;
+      }
+
+      .field input::placeholder {
+        color: var(--mcode-text-subtle);
+      }
+
+      .field input:focus-visible {
+        outline: 2px solid var(--mcode-accent);
+        outline-offset: 1px;
+        border-color: var(--mcode-accent);
+      }
+
+      .field-hint {
+        margin: 0;
+        color: var(--mcode-text-subtle);
+        font-size: 12px;
+      }
+
+      .btn {
+        height: 34px;
+        padding: 0 14px;
+        border-radius: var(--mcode-radius-control);
+        border: 1px solid var(--mcode-border);
+        background: var(--mcode-surface-muted);
+        color: var(--mcode-text);
+        font-family: inherit;
+        font-size: 13px;
+        cursor: pointer;
+        transition:
+          background-color 150ms ease-out,
+          border-color 150ms ease-out,
+          opacity 150ms ease-out;
+      }
+
+      .btn:hover:not(:disabled) {
+        border-color: var(--mcode-border-strong);
+      }
+
+      .btn:focus-visible {
+        outline: 2px solid var(--mcode-accent);
+        outline-offset: 1px;
+      }
+
+      .btn:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+
+      .btn-primary {
+        background: var(--mcode-primary-action-bg);
+        color: var(--mcode-primary-action-text);
+        border-color: transparent;
+        font-weight: 500;
+      }
+
+      .btn-link {
+        height: auto;
+        padding: 0;
+        border: none;
+        background: transparent;
+        color: var(--mcode-accent);
+        font-size: 13px;
+      }
+
+      .btn-danger {
+        color: var(--mcode-danger);
+      }
+
+      .btn-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+      }
+
+      .consent-list,
+      .check-list,
+      .history-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+      }
+
+      .consent-list > li,
+      .check-list > li,
+      .history-list > li {
+        padding: 12px 0;
+        border-top: 1px solid var(--mcode-border);
+      }
+
+      .consent-list > li:first-child,
+      .check-list > li:first-child,
+      .history-list > li:first-child {
+        border-top: none;
+        padding-top: 4px;
+      }
+
+      .consent-head,
+      .check-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      .consent-title,
+      .check-title {
+        font-size: 14px;
+        font-weight: 500;
+      }
+
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 22px;
+        padding: 0 10px;
+        border-radius: 999px;
+        border: 1px solid var(--mcode-border);
+        background: var(--mcode-surface-muted);
+        color: var(--mcode-text-muted);
+        font-size: 12px;
+        white-space: nowrap;
+      }
+
+      .pill-pass {
+        color: var(--mcode-success);
+        border-color: color-mix(in srgb, var(--mcode-success) 35%, transparent);
+      }
+
+      .pill-warn {
+        color: var(--mcode-warning);
+        border-color: color-mix(in srgb, var(--mcode-warning) 35%, transparent);
+      }
+
+      .pill-fail {
+        color: var(--mcode-danger);
+        border-color: color-mix(in srgb, var(--mcode-danger) 35%, transparent);
+      }
+
+      .pill-pending {
+        color: var(--mcode-accent);
+        border-color: color-mix(in srgb, var(--mcode-accent) 35%, transparent);
+      }
+
+      .detail {
+        margin: 6px 0 0;
+        color: var(--mcode-text-muted);
+        font-size: 13px;
+        word-break: break-word;
+      }
+
+      .detail code,
+      .mono {
+        font-family: var(--mcode-mono);
+        font-size: 12px;
+      }
+
+      .hint {
+        margin: 4px 0 0;
+        color: var(--mcode-text-subtle);
+        font-size: 12px;
+      }
+
+      .alert {
+        margin: 0 0 12px;
+        padding: 10px 12px;
+        border: 1px solid color-mix(in srgb, var(--mcode-danger) 35%, transparent);
+        border-radius: var(--mcode-radius-control);
+        background: color-mix(in srgb, var(--mcode-danger) 8%, transparent);
+        color: var(--mcode-text);
+        font-size: 13px;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      .notice {
+        margin: 0 0 12px;
+        padding: 10px 12px;
+        border: 1px solid var(--mcode-border);
+        border-radius: var(--mcode-radius-control);
+        background: var(--mcode-surface-muted);
+        font-size: 13px;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      .command {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin: 6px 0;
+        padding: 8px 10px;
+        border: 1px solid var(--mcode-border);
+        border-radius: var(--mcode-radius-control);
+        background: var(--mcode-surface-muted);
+      }
+
+      .command code {
+        font-family: var(--mcode-mono);
+        font-size: 12px;
+        word-break: break-all;
+      }
+
+      .step-list {
+        margin: 8px 0 0;
+        padding-left: 20px;
+        color: var(--mcode-text-muted);
+        font-size: 13px;
+      }
+
+      .step-list li {
+        margin: 4px 0;
+      }
+
+      .guide-block {
+        padding: 16px 0;
+        border-top: 1px solid var(--mcode-border);
+      }
+
+      .guide-block:first-of-type {
+        border-top: none;
+        padding-top: 4px;
+      }
+
+      .guide-block h3 {
+        margin: 0 0 4px;
+        font-size: 14px;
+        font-weight: 500;
+      }
+
+      .guide-block p {
+        margin: 0 0 8px;
+        color: var(--mcode-text-muted);
+        font-size: 13px;
+      }
+
+      .device-code {
+        display: inline-block;
+        margin: 8px 0;
+        padding: 8px 14px;
+        border: 1px dashed var(--mcode-border-strong);
+        border-radius: var(--mcode-radius-control);
+        font-family: var(--mcode-mono);
+        font-size: 18px;
+        letter-spacing: 1px;
+      }
+
+      .history-time {
+        color: var(--mcode-text-subtle);
+        font-size: 12px;
+        font-family: var(--mcode-mono);
+      }
+
+      .history-target {
+        font-family: var(--mcode-mono);
+        font-size: 12px;
+        color: var(--mcode-text-muted);
+        word-break: break-all;
+      }
+
+      a {
+        color: var(--mcode-accent);
+      }
+
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
+      }
+
+      @media (max-width: 720px) {
+        .page {
+          padding: 16px 16px 32px;
+        }
+
+        .card {
+          padding: 16px;
+        }
+
+        .page-header {
+          flex-direction: column;
+          align-items: stretch;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        * {
+          transition-duration: 1ms !important;
+          animation-duration: 1ms !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <header class="page-header">
+        <div class="page-heading">
+          <h1>gh 环境检查器</h1>
+          <p class="page-subtitle">
+            检查本机 GitHub CLI 是否安装、当前版本与登录状态，可指定要检查的仓库目录。
+          </p>
+        </div>
+        <div class="page-actions">
+          <button type="button" class="btn btn-primary" id="run-check">开始检查</button>
+        </div>
+      </header>
+
+      <main>
+        <section class="card" aria-labelledby="heading-target">
+          <h2 id="heading-target">检查目标</h2>
+          <p class="card-note">留空表示只检查本机环境，不读取任何仓库目录。</p>
+          <form class="field" id="target-form">
+            <label for="target-dir">仓库目录（可选）</label>
+            <input
+              id="target-dir"
+              name="target-dir"
+              type="text"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="例如 D:\work\my-repo"
+            />
+            <p class="field-hint">目录仅用于读取 git 远程地址与仓库信息，需要单独授权后才会访问。</p>
+          </form>
+        </section>
+
+        <section class="card" aria-labelledby="heading-consent">
+          <h2 id="heading-consent">访问权限</h2>
+          <p class="card-note">本机命令执行、浏览器登录、仓库目录读取都需要你逐项确认。</p>
+          <ul class="consent-list" id="consent-list"></ul>
+        </section>
+
+        <section class="card" aria-labelledby="heading-result">
+          <h2 id="heading-result">检查结果</h2>
+          <div id="app-alert" class="alert" role="alert" hidden></div>
+          <p class="detail" id="result-summary" role="status">尚未运行检查。</p>
+          <ul class="check-list" id="check-list"></ul>
+        </section>
+
+        <section class="card" id="guide-card" aria-labelledby="heading-guide" hidden>
+          <h2 id="heading-guide">操作指引</h2>
+          <div id="guide-body"></div>
+        </section>
+
+        <section class="card" aria-labelledby="heading-history">
+          <h2 id="heading-history">最近检查</h2>
+          <ul class="history-list" id="history-list"></ul>
+        </section>
+      </main>
+    </div>
+
+    <script>
+      (function () {
+        'use strict';
+
+        var STATUS_LABEL = {
+          pass: '正常',
+          warn: '需处理',
+          fail: '未通过',
+          pending: '待授权',
+          skipped: '已跳过',
+        };
+
+        var el = {
+          runCheck: document.getElementById('run-check'),
+          targetForm: document.getElementById('target-form'),
+          targetDir: document.getElementById('target-dir'),
+          consentList: document.getElementById('consent-list'),
+          checkList: document.getElementById('check-list'),
+          resultSummary: document.getElementById('result-summary'),
+          alertBox: document.getElementById('app-alert'),
+          guideCard: document.getElementById('guide-card'),
+          guideBody: document.getElementById('guide-body'),
+          historyList: document.getElementById('history-list'),
+        };
+
+        var appState = { consents: null, lastCheck: null, history: [] };
+        var loginTimer = null;
+        var busy = false;
+
+        /* ----------------------------- helpers ----------------------------- */
+
+        function api(path, options) {
+          return fetch(path, options).then(function (response) {
+            return response
+              .json()
+              .catch(function () {
+                return {};
+              })
+              .then(function (payload) {
+                if (!response.ok) {
+                  var error = new Error(payload.message || '请求失败（' + response.status + '）');
+                  error.code = payload.error || 'request_failed';
+                  throw error;
+                }
+                return payload;
+              });
+          });
+        }
+
+        function post(path, body) {
+          return api(path, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(body || {}),
+          });
+        }
+
+        function showAlert(message, action) {
+          el.alertBox.hidden = false;
+          el.alertBox.textContent = '';
+          var text = document.createElement('span');
+          text.textContent = message;
+          el.alertBox.appendChild(text);
+          if (action) {
+            el.alertBox.appendChild(action);
+          }
+        }
+
+        function clearAlert() {
+          el.alertBox.hidden = true;
+          el.alertBox.textContent = '';
+        }
+
+        function setBusy(next) {
+          busy = next;
+          el.runCheck.disabled = next;
+          el.runCheck.textContent = next ? '检查中…' : '开始检查';
+        }
+
+        function copyText(value) {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            return navigator.clipboard.writeText(value);
+          }
+          var area = document.createElement('textarea');
+          area.value = value;
+          area.setAttribute('readonly', 'readonly');
+          area.style.position = 'fixed';
+          area.style.opacity = '0';
+          document.body.appendChild(area);
+          area.select();
+          try {
+            document.execCommand('copy');
+          } catch (error) {
+            /* clipboard is unavailable; the text stays visible for manual copying */
+          }
+          document.body.removeChild(area);
+          return Promise.resolve();
+        }
+
+        function commandRow(command, label) {
+          var row = document.createElement('div');
+          row.className = 'command';
+          var code = document.createElement('code');
+          code.textContent = command;
+          var button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'btn';
+          button.textContent = '复制';
+          button.setAttribute('aria-label', (label || '复制命令') + '：' + command);
+          button.addEventListener('click', function () {
+            copyText(command).then(function () {
+              button.textContent = '已复制';
+              window.setTimeout(function () {
+                button.textContent = '复制';
+              }, 1600);
+            });
+          });
+          row.appendChild(code);
+          row.appendChild(button);
+          return row;
+        }
+
+        /* ----------------------------- rendering ----------------------------- */
+
+        function consentRow(config) {
+          var item = document.createElement('li');
+
+          var head = document.createElement('div');
+          head.className = 'consent-head';
+
+          var title = document.createElement('span');
+          title.className = 'consent-title';
+          title.textContent = config.title;
+
+          var pill = document.createElement('span');
+          pill.className = 'pill ' + (config.granted ? 'pill-pass' : '');
+          pill.textContent = config.granted ? '已授权' : '未授权';
+
+          head.appendChild(title);
+          head.appendChild(pill);
+          item.appendChild(head);
+
+          var detail = document.createElement('p');
+          detail.className = 'detail';
+          detail.textContent = config.detail;
+          item.appendChild(detail);
+
+          var actions = document.createElement('div');
+          actions.className = 'btn-row';
+          actions.style.marginTop = '8px';
+
+          var toggle = document.createElement('button');
+          toggle.type = 'button';
+          toggle.className = 'btn';
+          toggle.textContent = config.actionLabel || (config.granted ? '撤销授权' : '允许');
+          toggle.addEventListener('click', function () {
+            config.onToggle(!config.granted);
+          });
+          actions.appendChild(toggle);
+
+          if (config.extraAction) {
+            actions.appendChild(config.extraAction);
+          }
+
+          item.appendChild(actions);
+          return item;
+        }
+
+        function renderConsents() {
+          el.consentList.textContent = '';
+          var consents = (appState.consents && appState.consents.consents) || {};
+          var command = consents.command || { granted: false };
+          var browser = consents.browser || { granted: false };
+          var repo = consents.repo || { granted: false, path: null };
+
+          el.consentList.appendChild(
+            consentRow({
+              title: '本机命令执行',
+              granted: !!command.granted,
+              actionLabel: command.granted ? '撤销授权' : '允许',
+              detail: '允许在本机执行 gh、git 的只读检查命令（版本、登录状态、仓库远程地址）。不会读取或保存你的凭据内容。',
+              onToggle: function (next) {
+                setConsent('command', next, null);
+              },
+            }),
+          );
+
+          el.consentList.appendChild(
+            consentRow({
+              title: '浏览器登录',
+              granted: !!browser.granted,
+              actionLabel: browser.granted ? '撤销授权' : '允许',
+              detail: '允许在设备码登录时打开系统默认浏览器，由你在浏览器中选择 GitHub 账户并完成授权。',
+              onToggle: function (next) {
+                setConsent('browser', next, null);
+              },
+            }),
+          );
+
+          var revokeRepo = document.createElement('button');
+          revokeRepo.type = 'button';
+          revokeRepo.className = 'btn btn-danger';
+          revokeRepo.textContent = '撤销目录授权';
+          revokeRepo.addEventListener('click', function () {
+            setConsent('repo', false, null);
+          });
+
+          el.consentList.appendChild(
+            consentRow({
+              title: '仓库访问范围',
+              granted: !!repo.granted,
+              actionLabel: repo.granted ? '更换目录授权' : '授权当前目录',
+              detail: repo.granted && repo.path
+                ? '当前授权目录：' + repo.path
+                : '未授权任何目录。授权后才会读取该目录的 git 远程地址与仓库信息。',
+              onToggle: function (next) {
+                if (!next) {
+                  setConsent('repo', false, null);
+                  return;
+                }
+                var value = el.targetDir.value.trim();
+                if (!value) {
+                  showAlert('请先在「检查目标」中填写要检查的仓库目录。');
+                  el.targetDir.focus();
+                  return;
+                }
+                setConsent('repo', true, value);
+              },
+              extraAction: repo.granted ? revokeRepo : null,
+            }),
+          );
+        }
+
+        function renderCheck(check) {
+          el.checkList.textContent = '';
+          if (!check) {
+            el.resultSummary.textContent = '尚未运行检查。';
+            return;
+          }
+          el.resultSummary.textContent = check.summary.message +
+            (check.summary.detail ? '（' + check.summary.detail + '）' : '');
+
+          check.items.forEach(function (item) {
+            var li = document.createElement('li');
+
+            var head = document.createElement('div');
+            head.className = 'check-head';
+
+            var title = document.createElement('span');
+            title.className = 'check-title';
+            title.textContent = item.label;
+
+            var pill = document.createElement('span');
+            pill.className = 'pill pill-' + item.status;
+            pill.textContent = STATUS_LABEL[item.status] || item.status;
+
+            head.appendChild(title);
+            head.appendChild(pill);
+            li.appendChild(head);
+
+            var detail = document.createElement('p');
+            detail.className = 'detail';
+            detail.textContent = item.detail;
+            li.appendChild(detail);
+
+            if (item.hint) {
+              var hint = document.createElement('p');
+              hint.className = 'hint';
+              hint.textContent = item.hint;
+              li.appendChild(hint);
+            }
+
+            el.checkList.appendChild(li);
+          });
+        }
+
+        function renderHistory(history) {
+          el.historyList.textContent = '';
+          if (!history || !history.length) {
+            var empty = document.createElement('li');
+            empty.className = 'detail';
+            empty.textContent = '暂无检查记录。';
+            el.historyList.appendChild(empty);
+            return;
+          }
+          history.forEach(function (entry) {
+            var li = document.createElement('li');
+            var time = document.createElement('span');
+            time.className = 'history-time';
+            time.textContent = new Date(entry.at).toLocaleString('zh-CN');
+            li.appendChild(time);
+            var target = document.createElement('div');
+            target.className = 'history-target';
+            target.textContent = entry.directory || '本机环境（未指定目录）';
+            li.appendChild(target);
+            var summary = document.createElement('div');
+            summary.className = 'detail';
+            summary.textContent = entry.summary;
+            li.appendChild(summary);
+            el.historyList.appendChild(li);
+          });
+        }
+
+        function renderGuide(check) {
+          el.guideBody.textContent = '';
+          var blocks = [];
+
+          if (check && check.install) {
+            blocks.push(buildInstallBlock(check.install));
+          }
+          if (check && needsLogin(check)) {
+            blocks.push(buildLoginBlock());
+          }
+          if (!blocks.length) {
+            el.guideCard.hidden = true;
+            return;
+          }
+          blocks.forEach(function (block) {
+            el.guideBody.appendChild(block);
+          });
+          el.guideCard.hidden = false;
+        }
+
+        function needsLogin(check) {
+          if (!check) return false;
+          return check.items.some(function (item) {
+            return item.id === 'auth' && item.status === 'warn';
+          });
+        }
+
+        function buildInstallBlock(install) {
+          var block = document.createElement('div');
+          block.className = 'guide-block';
+
+          var title = document.createElement('h3');
+          title.textContent = install.title;
+          block.appendChild(title);
+
+          var intro = document.createElement('p');
+          intro.textContent = '在你自己的终端里执行下面任意一条命令来安装 GitHub CLI：';
+          block.appendChild(intro);
+
+          install.commands.forEach(function (command) {
+            block.appendChild(commandRow(command, '复制安装命令'));
+          });
+
+          var note = document.createElement('p');
+          note.className = 'hint';
+          note.textContent = install.note;
+          block.appendChild(note);
+
+          var link = document.createElement('p');
+          var anchor = document.createElement('a');
+          anchor.href = install.docsUrl;
+          anchor.textContent = '查看官方安装文档';
+          anchor.target = '_blank';
+          anchor.rel = 'noreferrer noopener';
+          link.appendChild(anchor);
+          block.appendChild(link);
+
+          return block;
+        }
+
+        function buildLoginBlock() {
+          var block = document.createElement('div');
+          block.className = 'guide-block';
+
+          var title = document.createElement('h3');
+          title.textContent = '登录 GitHub CLI';
+          block.appendChild(title);
+
+          var intro = document.createElement('p');
+          intro.textContent =
+            '下面的方式都由你自己选择 GitHub 账户和认证方式。本应用不会代填密码、不会接收或保存令牌。';
+          block.appendChild(intro);
+
+          /* 方式一：设备码登录 */
+          var device = document.createElement('div');
+          device.className = 'guide-block';
+          var deviceTitle = document.createElement('h3');
+          deviceTitle.textContent = '方式一：浏览器设备码登录';
+          device.appendChild(deviceTitle);
+          var deviceIntro = document.createElement('p');
+          deviceIntro.textContent =
+            '应用会启动 gh auth login --web 并取回一次性验证码，你在系统浏览器里输入验证码、选择 GitHub 账户并确认授权。';
+          device.appendChild(deviceIntro);
+
+          var deviceStatus = document.createElement('p');
+          deviceStatus.className = 'detail';
+          deviceStatus.setAttribute('role', 'status');
+          deviceStatus.textContent = '未开始。';
+          device.appendChild(deviceStatus);
+
+          var codeBox = document.createElement('div');
+          codeBox.className = 'device-code';
+          codeBox.hidden = true;
+          device.appendChild(codeBox);
+
+          var deviceActions = document.createElement('div');
+          deviceActions.className = 'btn-row';
+          deviceActions.style.marginTop = '8px';
+
+          var startButton = document.createElement('button');
+          startButton.type = 'button';
+          startButton.className = 'btn';
+          startButton.textContent = '开始获取验证码';
+          startButton.addEventListener('click', function () {
+            startDeviceLogin(deviceStatus, codeBox, startButton, deviceActions);
+          });
+
+          var browserButton = document.createElement('button');
+          browserButton.type = 'button';
+          browserButton.className = 'btn';
+          browserButton.textContent = '打开系统浏览器';
+          browserButton.hidden = true;
+          browserButton.addEventListener('click', function () {
+            post('/api/login/browser', {}).then(function (status) {
+              deviceStatus.textContent = status.message || '已请求打开浏览器。';
+            }).catch(function (error) {
+              deviceStatus.textContent = error.message;
+            });
+          });
+
+          var copyButton = document.createElement('button');
+          copyButton.type = 'button';
+          copyButton.className = 'btn';
+          copyButton.textContent = '复制验证码';
+          copyButton.hidden = true;
+          copyButton.addEventListener('click', function () {
+            var code = codeBox.textContent || '';
+            copyText(code).then(function () {
+              copyButton.textContent = '已复制';
+              window.setTimeout(function () {
+                copyButton.textContent = '复制验证码';
+              }, 1600);
+            });
+          });
+
+          var cancelButton = document.createElement('button');
+          cancelButton.type = 'button';
+          cancelButton.className = 'btn btn-danger';
+          cancelButton.textContent = '取消';
+          cancelButton.hidden = true;
+          cancelButton.addEventListener('click', function () {
+            post('/api/login/cancel', {}).then(function () {
+              deviceStatus.textContent = '已取消本次登录引导。';
+              codeBox.hidden = true;
+              browserButton.hidden = true;
+              copyButton.hidden = true;
+              cancelButton.hidden = true;
+              startButton.disabled = false;
+              startButton.textContent = '开始获取验证码';
+            }).catch(function (error) {
+              deviceStatus.textContent = error.message;
+            });
+          });
+
+          deviceActions.appendChild(startButton);
+          deviceActions.appendChild(browserButton);
+          deviceActions.appendChild(copyButton);
+          deviceActions.appendChild(cancelButton);
+          device.appendChild(deviceActions);
+
+          var deviceNote = document.createElement('p');
+          deviceNote.className = 'hint';
+          deviceNote.textContent = '需要先在「访问权限」中允许本机命令执行；打开浏览器还需要单独允许浏览器登录。';
+          device.appendChild(deviceNote);
+
+          block.appendChild(device);
+
+          /* 方式二：自己在终端运行 */
+          var terminal = document.createElement('div');
+          terminal.className = 'guide-block';
+          var terminalTitle = document.createElement('h3');
+          terminalTitle.textContent = '方式二：在你自己的终端运行 gh auth login';
+          terminal.appendChild(terminalTitle);
+          var terminalIntro = document.createElement('p');
+          terminalIntro.textContent = '交互式命令由你在终端里逐步选择，最贴近 gh 的原生体验：';
+          terminal.appendChild(terminalIntro);
+          terminal.appendChild(commandRow('gh auth login', '复制登录命令'));
+          var steps = document.createElement('ol');
+          steps.className = 'step-list';
+          [
+            '选择要登录的账户：GitHub.com（或你的 GitHub Enterprise 主机）。',
+            '选择 Git 操作协议：HTTPS 或 SSH。',
+            '选择认证方式：Login with a web browser，或 Paste an authentication token。',
+            '浏览器登录会打印一次性验证码，在浏览器中输入并授权；令牌方式请在你自己的终端内粘贴。',
+          ].forEach(function (text) {
+            var li = document.createElement('li');
+            li.textContent = text;
+            steps.appendChild(li);
+          });
+          terminal.appendChild(steps);
+          block.appendChild(terminal);
+
+          /* 方式三：令牌 */
+          var token = document.createElement('div');
+          token.className = 'guide-block';
+          var tokenTitle = document.createElement('h3');
+          tokenTitle.textContent = '方式三：个人访问令牌（PAT）';
+          token.appendChild(tokenTitle);
+          var tokenIntro = document.createElement('p');
+          tokenIntro.textContent =
+            '令牌只粘贴到你自己的终端，本应用既不接收也不保存任何令牌或密码：';
+          token.appendChild(tokenIntro);
+          token.appendChild(commandRow('gh auth login --with-token', '复制令牌登录命令'));
+          var tokenNote = document.createElement('p');
+          tokenNote.className = 'hint';
+          tokenNote.textContent =
+            '执行后终端会等待你粘贴令牌，粘贴后回车即可。若还没有 GitHub 账户，可先在 github.com/signup 注册；本应用不会替你创建账户。';
+          token.appendChild(tokenNote);
+          block.appendChild(token);
+
+          var done = document.createElement('div');
+          done.className = 'btn-row';
+          done.style.marginTop = '12px';
+          var recheck = document.createElement('button');
+          recheck.type = 'button';
+          recheck.className = 'btn';
+          recheck.textContent = '登录后重新检查';
+          recheck.addEventListener('click', function () {
+            runCheck();
+          });
+          done.appendChild(recheck);
+          block.appendChild(done);
+
+          return block;
+        }
+
+        function startDeviceLogin(statusNode, codeBox, startButton, actions) {
+          var consents = (appState.consents && appState.consents.consents) || {};
+          if (!consents.command || !consents.command.granted) {
+            statusNode.textContent = '请先在「访问权限」中允许本机命令执行。';
+            return;
+          }
+          startButton.disabled = true;
+          startButton.textContent = '申请中…';
+          post('/api/login/start', {})
+            .then(function (status) {
+              statusNode.textContent = status.message || '正在申请一次性验证码…';
+              pollLogin(statusNode, codeBox, startButton, browserButton, copyButton, cancelButton);
+            })
+            .catch(function (error) {
+              statusNode.textContent = error.message;
+              startButton.disabled = false;
+              startButton.textContent = '开始获取验证码';
+            });
+        }
+
+        function pollLogin(statusNode, codeBox, startButton, browserButton, copyButton, cancelButton) {
+          if (loginTimer) window.clearInterval(loginTimer);
+          loginTimer = window.setInterval(function () {
+            api('/api/login/status')
+              .then(function (status) {
+                statusNode.textContent = status.message || '';
+                if (status.code) {
+                  codeBox.hidden = false;
+                  codeBox.textContent = status.code;
+                  browserButton.hidden = false;
+                  copyButton.hidden = false;
+                }
+                cancelButton.hidden = false;
+                if (status.state === 'authenticated' || status.state === 'finished' || status.state === 'failed') {
+                  window.clearInterval(loginTimer);
+                  loginTimer = null;
+                  startButton.disabled = false;
+                  startButton.textContent = '重新获取验证码';
+                  if (status.state === 'authenticated') {
+                    runCheck();
+                  }
+                }
+              })
+              .catch(function () {
+                /* keep polling; a transient error should not stop the guide */
+              });
+          }, 2000);
+        }
+
+        /* ----------------------------- actions ----------------------------- */
+
+        function setConsent(scope, granted, path) {
+          return post('/api/consent', { scope: scope, granted: granted, path: path })
+            .then(function (state) {
+              appState.consents = state;
+              clearAlert();
+              renderConsents();
+              return state;
+            })
+            .catch(function (error) {
+              showAlert(error.message);
+              renderConsents();
+            });
+        }
+
+        function runCheck() {
+          if (busy) return;
+          var consents = (appState.consents && appState.consents.consents) || {};
+          if (!consents.command || !consents.command.granted) {
+            var allow = document.createElement('button');
+            allow.type = 'button';
+            allow.className = 'btn';
+            allow.textContent = '允许本机命令执行并检查';
+            allow.addEventListener('click', function () {
+              setConsent('command', true, null).then(function () {
+                runCheck();
+              });
+            });
+            showAlert('需要先允许本机命令执行，才能运行 gh 与 git 检查。', allow);
+            return;
+          }
+          clearAlert();
+          setBusy(true);
+          post('/api/check', { directory: el.targetDir.value.trim() })
+            .then(function (check) {
+              appState.lastCheck = check;
+              renderCheck(check);
+              renderGuide(check);
+              loadState();
+            })
+            .catch(function (error) {
+              showAlert(error.message);
+            })
+            .then(function () {
+              setBusy(false);
+            });
+        }
+
+        function loadState() {
+          return api('/api/state')
+            .then(function (state) {
+              appState.consents = state;
+              appState.lastCheck = state.lastCheck;
+              appState.history = state.history || [];
+              renderConsents();
+              renderCheck(state.lastCheck);
+              renderGuide(state.lastCheck);
+              renderHistory(state.history);
+              if (state.warning) {
+                showAlert(state.warning);
+              }
+            })
+            .catch(function (error) {
+              showAlert('无法读取应用状态：' + error.message);
+            });
+        }
+
+        el.runCheck.addEventListener('click', runCheck);
+        el.targetForm.addEventListener('submit', function (event) {
+          event.preventDefault();
+          runCheck();
+        });
+
+        loadState();
+      })();
+    </script>
+  </body>
+</html>

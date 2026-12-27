@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "gh Environment Doctor",
+    "description": "Checks whether the GitHub CLI is installed, its version and its login status, and guides you through installing or logging in.",
+    "credit": "[East196](https://github.com/East196)"
+  },
+  "zh-CN": {
+    "title": "gh 环境检查器",
+    "description": "检查本机 GitHub CLI 是否安装、当前版本与登录状态，并提供安装与登录引导。",
+    "credit": "[East196](https://github.com/East196)",
+    "readme": "README.zh-CN.md"
+  }
+}
