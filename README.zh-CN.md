@@ -120,7 +120,7 @@ MiniMax Code Agent 通过宿主 MCP 客户端与 MiniApp 协作。业务请求�
 | [茶米元旦英语闯关](plugins/charmmy2027/charmmy-word-quest-miniapp/README.zh-CN.md) | 手绘涂鸦风的元旦主题英语闯关游戏：看句子，砍倒举着正确单词的怪兽。 | [charmmy2027](https://github.com/charmmy2027) |
 | [世界时钟 / World Clock](plugins/chimyves/miniapp-d868fead-7427-4a03-97ae-67fb68b0b4c6/README.zh-CN.md) | 多城市世界时钟：内置 151 个城市、覆盖 114 个 IANA 时区，可自定义增删城市与时区，实时对照当地时间、时差和日期，自动适配夏令时；界面随 MiniMax Code 语言自动切换（默认英文，支持简体中文），并支持可拖动的无边框透明置顶悬浮小窗 | [chimyves](https://github.com/chimyves) |
 | [Vibe Learning](plugins/chriswangc/vibe-learning/README.zh-CN.md) | 问一句，AI 边讲边画一张图讲给你听；也能按路线图系统学一门技能，或上一门带幻灯片、动手实验和小测的课；完全跑在你自己这台电脑上 | [Chriswangc](https://github.com/Chriswangc) |
-| [抖音原视频提取](plugins/eijdmslpk/douyin-extractor/README.zh-CN.md) | 粘贴抖音作品链接或分享文案，列出平台实际提供的全部清晰度，下载最高画质的无水印原视频；无需账号、Cookie 或登录 | [eijdmslpk](https://github.com/eijdmslpk) |
+| [抖音原视频提取](plugins/eijdmslpk/douyin-extractor/README.zh-CN.md) | 粘贴抖音作品链接或分享文案，自动识别作品类型：视频作品下载最高画质的无水印原视频，图文作品取回全部无水印原图与实况动态段；无需账号、Cookie 或登录 | [eijdmslpk](https://github.com/eijdmslpk) |
 | [供应商尽调评估](plugins/fangbb-coder/miniapp-7ed729e1-1d05-4910-8b5e-7085dda1b556/README.zh-CN.md) | 录入候选供应商与合作场景，汇总工商、经营、司法与舆情风险要点，按统一固定口径给出风险等级和结构化合作建议，支持多家公司横向对比并按公司导出独立风险报告。已连接企查查时可通过企查查 Connector 拉取数据。需要 MiniMax Code 3.1.20 或更高版本 | [fangbb-coder](https://github.com/fangbb-coder) |
 | [Agent 额度看板](plugins/hhw247485038/agent-quota-dashboard/README.zh-CN.md) | 在可缩放的 Windows 桌面悬浮窗中查看 MiniMax M Plan、Codex、OpenCode 和 OpenDesign 的订阅额度，可缩成一组额度圆环。 | [hhw247485038](https://github.com/hhw247485038) |
 | [执行模型比较台](plugins/hjm886/miniapp-8f9e6317-7549-466c-886a-c9055decd318/README.zh-CN.md) | 在同一指导模型下比较候选执行模型，逐项加权打分并沉淀选择规则。 | [hjm886](https://github.com/hjm886) |
@@ -148,6 +148,7 @@ MiniMax Code Agent 通过宿主 MCP 客户端与 MiniApp 协作。业务请求�
 | [夜蹬之王](plugins/unclemoc/credit-cycler/README.zh-CN.md) | 盯着 5 小时窗口与周额度：额度恢复就续跑挂起任务；水位跌破阈值时给出刷卡建议，自动核销只能由你在面板上授权开启，Agent 的工具开不了；授权默认 8 小时、最长 24 小时，到点自动失效。需要 MiniMax Code 3.1.20 或更高版本。 | [UncleMoc (BGISMALL)](https://github.com/UncleMoc) |
 | [Rust 适用性判定器](plugins/weixingyu-wxy/rust-fit-judge/README.zh-CN.md) | 判断一个项目该不该用 Rust 写，给出理由、风险、下一步与替代方案。 | [weixingyu-wxy](https://github.com/weixingyu-wxy) |
 | [AI Infra 系统架构导读](plugins/yaolewu/miniapp-603b8457-05aa-47f7-8ffa-b4d5dd7c0f5b/README.zh-CN.md) | 结合 Mooncake、NIXL、NCCL 官方文档的 AI Infra 系统架构互动导读：7 个章节、4 张架构图、带笔记的 8 道闭卷自测，以及本地保存的学习进度。需要 MiniMax Code 3.1.20 或更高版本。 | [YaoleWu](https://github.com/YaoleWu) |
+| [VS Code Web 编辑器](plugins/zrl4142142/mcode-plugin-vscode/README.zh-CN.md) | 在对话侧边栏打开完整的 VS Code 网页版编辑器：直接打开当前会话的项目目录，扩展、终端和 Git 都能用，VS Code Server 由插件在本机安装和运行。 | [ZRL4142142](https://github.com/ZRL4142142) |
 | [iPhone 界面](plugins/zxcvbnm2002/miniapp-c7069059-7166-44a3-a655-6bc7619f133c/README.zh-CN.md) | 在 macOS 上查看已连接的 iPhone 或模拟器画面，USB 真机优先实时视频并自动回退截图；通过 iPhone Use 插件控制真机点击与滑动。需要 macOS（安装 Xcode 命令行工具）、MiniMax Code 3.1.20 或更高版本，触控控制需要 Phone Use | [zxcvbnm2002](https://github.com/zxcvbnm2002) |
 <!-- miniapps-catalog:end -->
 
