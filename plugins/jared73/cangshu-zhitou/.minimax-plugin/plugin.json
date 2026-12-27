@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "name": "cangshu-zhitou",
+  "displayName": "仓鼠智投",
+  "version": "1.0.0",
+  "description": "仓鼠智投 · 轻量行情看板：自选、A股/美股指数与榜单、暗盘、美基、个股与 ETF 搜索、分时与 K 线、资讯，并可用 MiniMax Code 内置模型做 AI 研判与今日简报。",
+  "author": "jared73",
+  "icon": "icon.png",
+  "category": "Business",
+  "exampleQueries": [
+    "打开仓鼠智投看看我的自选行情",
+    "用仓鼠智投查一下 A股和美股今天的指数与榜单"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}

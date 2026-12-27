@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "Cangshu Zhitou",
+    "description": "A lightweight market dashboard for watchlists, A-share and US indices and rankings, dark-market contracts, US funds, stock and ETF search, intraday and MA/MACD charts, news, plus AI analysis and a daily briefing through MiniMax Code's built-in model.",
+    "credit": "[jared73](https://github.com/jared73)"
+  },
+  "zh-CN": {
+    "title": "仓鼠智投",
+    "description": "轻量行情看板：自选、A 股/美股指数与榜单、暗盘合约、美基、个股与 ETF 搜索、分时与 MA/MACD K 线、资讯，并可用 MiniMax Code 内置模型做 AI 研判与今日简报。",
+    "credit": "[jared73](https://github.com/jared73)",
+    "readme": "README.zh-CN.md"
+  }
+}
