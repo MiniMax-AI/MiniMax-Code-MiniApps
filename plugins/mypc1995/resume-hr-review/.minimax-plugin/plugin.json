@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "resume-hr-review",
+  "displayName": "Resume HR Review Workbench",
+  "version": "1.0.0",
+  "description": "Upload a resume, interview notes and a report style sample, then get an HR-perspective score, role-match analysis, highlights and risks, with automatic cross-checks of the work timeline, quantitative claims and cross-document wording. The report is editable and exportable to PDF.",
+  "author": "mypc1995",
+  "icon": "icon.png",
+  "category": "Business",
+  "exampleQueries": [
+    "Review this operations-engineer resume from an HR perspective and score it",
+    "Check this resume for timeline conflicts and inconsistent metrics",
+    "Turn the review into a report I can hand to HR and export it as PDF"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}

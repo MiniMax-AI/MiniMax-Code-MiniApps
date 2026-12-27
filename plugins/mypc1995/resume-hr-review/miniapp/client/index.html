@@ -1,0 +1,1056 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Resume HR Review Workbench · 简历 HR 评估工作台</title>
+    <style>
+      :root,
+      [data-theme='light'] {
+        --mcode-bg: #ffffff;
+        --mcode-bg-secondary: #f5f5f5;
+        --mcode-surface: #ffffff;
+        --mcode-surface-muted: #fafafa;
+        --mcode-text: #171717;
+        --mcode-text-muted: #666666;
+        --mcode-text-subtle: #adadad;
+        --mcode-border: #0a0a0a14;
+        --mcode-border-strong: #0a0a0af2;
+        --mcode-accent: #0094fc;
+        --mcode-success: #04b54b;
+        --mcode-warning: #f56811;
+        --mcode-danger: #f73646;
+        --mcode-primary-action-bg: #171717;
+        --mcode-primary-action-text: #ffffff;
+      }
+      [data-theme='dark'] {
+        --mcode-bg: #171717;
+        --mcode-bg-secondary: #1c1c1c;
+        --mcode-surface: #262626;
+        --mcode-surface-muted: #262626;
+        --mcode-text: #ededed;
+        --mcode-text-muted: #949494;
+        --mcode-text-subtle: #666666;
+        --mcode-border: #ffffff14;
+        --mcode-border-strong: #fffffff2;
+        --mcode-accent: #0077d9;
+        --mcode-success: #009c3d;
+        --mcode-warning: #e25507;
+        --mcode-danger: #e31937;
+        --mcode-primary-action-bg: #ffffff;
+        --mcode-primary-action-text: #171717;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme='light']) {
+          --mcode-bg: #171717;
+          --mcode-bg-secondary: #1c1c1c;
+          --mcode-surface: #262626;
+          --mcode-surface-muted: #262626;
+          --mcode-text: #ededed;
+          --mcode-text-muted: #949494;
+          --mcode-text-subtle: #666666;
+          --mcode-border: #ffffff14;
+          --mcode-border-strong: #fffffff2;
+          --mcode-accent: #0077d9;
+          --mcode-success: #009c3d;
+          --mcode-warning: #e25507;
+          --mcode-danger: #e31937;
+          --mcode-primary-action-bg: #ffffff;
+          --mcode-primary-action-text: #171717;
+        }
+      }
+
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--mcode-bg-secondary);
+        color: var(--mcode-text);
+        font-family: ui-sans-serif, -apple-system, system-ui, 'Segoe UI', 'Microsoft YaHei', Helvetica, Arial, sans-serif;
+        font-size: 14px;
+        line-height: 1.6;
+      }
+      h1, h2, h3 { margin: 0; font-weight: 600; }
+      h1 { font-size: 18px; line-height: 28px; }
+      h2 { font-size: 16px; line-height: 24px; }
+      h3 { font-size: 14px; line-height: 22px; }
+      p { margin: 0; }
+      button, input, textarea, select { font: inherit; color: inherit; }
+      :focus-visible { outline: 2px solid var(--mcode-accent); outline-offset: 2px; }
+
+      .page { max-width: 1180px; margin: 0 auto; padding: 24px 24px 64px; }
+      .topbar {
+        display: flex; align-items: flex-start; justify-content: space-between; gap: 16px;
+        padding-bottom: 16px; margin-bottom: 20px; border-bottom: 1px solid var(--mcode-border);
+      }
+      .topbar p { color: var(--mcode-text-muted); font-size: 13px; margin-top: 4px; }
+      .topbar-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+      .btn {
+        height: 34px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--mcode-border);
+        background: var(--mcode-surface); cursor: pointer; transition: opacity 150ms ease-out;
+      }
+      .btn:hover { opacity: 0.85; }
+      .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+      .btn-primary { background: var(--mcode-primary-action-bg); color: var(--mcode-primary-action-text); border-color: transparent; }
+      .btn-secondary { background: var(--mcode-surface-muted); }
+      .btn-link { background: transparent; border-color: transparent; color: var(--mcode-accent); padding: 0 6px; height: 28px; }
+      .btn-danger { color: var(--mcode-danger); }
+
+      .card {
+        background: var(--mcode-surface); border: 1px solid var(--mcode-border); border-radius: 12px;
+        padding: 20px; margin-bottom: 16px;
+      }
+      .card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+      .card-head p { color: var(--mcode-text-muted); font-size: 12px; }
+
+      .upload-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+      .upload-slot { border: 1px dashed var(--mcode-border-strong); border-radius: 12px; padding: 14px; background: var(--mcode-surface-muted); }
+      .upload-slot h3 { margin-bottom: 6px; }
+      .upload-slot .hint { color: var(--mcode-text-subtle); font-size: 12px; margin-bottom: 10px; }
+      .upload-slot input[type='file'] { font-size: 12px; width: 100%; }
+      .doc-line { margin-top: 10px; font-size: 12px; color: var(--mcode-text-muted); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+      .doc-line strong { color: var(--mcode-text); font-weight: 500; }
+
+      .library { margin-top: 14px; border-top: 1px solid var(--mcode-border); padding-top: 14px; }
+      .library table { width: 100%; border-collapse: collapse; font-size: 13px; }
+      .library th, .library td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--mcode-border); }
+      .library th { color: var(--mcode-text-muted); font-weight: 400; font-size: 12px; }
+      .library select { height: 28px; border-radius: 8px; border: 1px solid var(--mcode-border); background: var(--mcode-surface); padding: 0 6px; }
+
+      .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+      .field label { font-size: 13px; color: var(--mcode-text-muted); }
+      .field input[type='text'], .field textarea {
+        border: 1px solid var(--mcode-border); border-radius: 8px; padding: 8px 10px;
+        background: var(--mcode-surface); min-height: 36px; resize: vertical;
+      }
+      .field textarea { min-height: 76px; font-family: inherit; }
+
+      .levels { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+      .chip {
+        display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px;
+        border: 1px solid var(--mcode-border); background: var(--mcode-surface-muted); font-size: 12px; color: var(--mcode-text-muted);
+      }
+      .chip b { color: var(--mcode-text); font-weight: 600; }
+      .chip.fail { border-color: var(--mcode-danger); color: var(--mcode-danger); }
+      .chip.note { border-color: var(--mcode-warning); color: var(--mcode-warning); }
+      .chip.unknown { border-color: var(--mcode-text-subtle); color: var(--mcode-text-muted); }
+      .chip.pass { border-color: var(--mcode-success); color: var(--mcode-success); }
+
+      .issue { border: 1px solid var(--mcode-border); border-left-width: 3px; border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; background: var(--mcode-surface-muted); }
+      .issue.fail { border-left-color: var(--mcode-danger); }
+      .issue.note { border-left-color: var(--mcode-warning); }
+      .issue.unknown { border-left-color: var(--mcode-text-subtle); }
+      .issue.pass { border-left-color: var(--mcode-success); }
+      .issue-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+      .issue-title { font-weight: 500; }
+      .issue-meta { font-size: 12px; color: var(--mcode-text-subtle); }
+      .issue-detail { font-size: 13px; color: var(--mcode-text-muted); margin-top: 2px; }
+      .issue-evidence { margin: 6px 0 0; padding-left: 16px; font-size: 12px; color: var(--mcode-text-subtle); }
+
+      table.data { width: 100%; border-collapse: collapse; font-size: 13px; }
+      table.data th, table.data td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--mcode-border); vertical-align: top; }
+      table.data th { color: var(--mcode-text-muted); font-weight: 400; font-size: 12px; }
+      .table-wrap { overflow-x: auto; }
+
+      .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-bottom: 16px; }
+      .kpi { border: 1px solid var(--mcode-border); border-radius: 12px; padding: 16px 18px; background: var(--mcode-surface-muted); }
+      .kpi .label { font-size: 12px; color: var(--mcode-text-muted); }
+      .kpi .value { font-size: 26px; line-height: 34px; font-weight: 600; margin: 4px 0 2px; }
+      .kpi .note { font-size: 12px; color: var(--mcode-text-subtle); }
+
+      .bar { height: 6px; border-radius: 999px; background: var(--mcode-bg-secondary); overflow: hidden; min-width: 90px; }
+      .bar > span { display: block; height: 100%; background: var(--mcode-accent); }
+      .score-cell { display: flex; align-items: center; gap: 8px; }
+
+      .list-plain { margin: 0; padding-left: 18px; font-size: 13px; }
+      .list-plain li { margin-bottom: 4px; }
+      .two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+      .subsection { margin-top: 18px; }
+      .subsection > h3 { margin-bottom: 8px; }
+
+      .edit-row { display: grid; gap: 6px; margin-bottom: 10px; }
+      .edit-row input, .edit-row textarea, .edit-row select {
+        border: 1px solid var(--mcode-border); border-radius: 8px; padding: 6px 8px; background: var(--mcode-surface);
+      }
+      .edit-row label { font-size: 12px; color: var(--mcode-text-subtle); }
+      .status-line { font-size: 13px; color: var(--mcode-text-muted); }
+      .muted { color: var(--mcode-text-muted); }
+      .empty { padding: 24px; text-align: center; color: var(--mcode-text-subtle); font-size: 13px; }
+      .toast {
+        position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
+        background: var(--mcode-text); color: var(--mcode-bg); padding: 8px 16px; border-radius: 8px; font-size: 13px;
+        opacity: 0; pointer-events: none; transition: opacity 200ms ease-out; z-index: 20;
+      }
+      .toast.show { opacity: 1; }
+      .loading { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--mcode-border-strong); border-top-color: var(--mcode-accent); border-radius: 50%; animation: spin 800ms linear infinite; vertical-align: -2px; margin-right: 6px; }
+      @keyframes spin { to { transform: rotate(360deg); } }
+      @media (prefers-reduced-motion: reduce) { .loading { animation: none; } .toast { transition: none; } }
+
+      @media print {
+        body { background: #ffffff; }
+        .no-print { display: none !important; }
+        .page { max-width: none; padding: 0; }
+        .card { break-inside: avoid; page-break-inside: avoid; border-color: #dddddd; }
+        .report-section { break-inside: avoid; page-break-inside: avoid; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <header class="topbar no-print">
+        <div>
+          <h1>简历 HR 评估工作台</h1>
+          <p>上传简历与面试备忘 → 机器逐项核对时间线、指标口径与前后表述 → 生成可修改的 HR 视角评估报告</p>
+        </div>
+        <div class="topbar-actions">
+          <button class="btn btn-secondary" id="btn-reanalyze" disabled>重新评估</button>
+          <button class="btn btn-secondary" id="btn-export-html" disabled>导出 HTML</button>
+          <button class="btn btn-primary" id="btn-export-pdf" disabled>导出 PDF</button>
+        </div>
+      </header>
+
+      <main>
+        <section class="card no-print" aria-labelledby="materials-title">
+          <div class="card-head">
+            <div>
+              <h2 id="materials-title">材料</h2>
+              <p>简历必填；面试备忘与期望报告样式可选。缺失的部分会在报告里标为「无法核对」，不会替你猜。</p>
+            </div>
+          </div>
+
+          <div class="upload-grid">
+            <div class="upload-slot">
+              <h3>简历</h3>
+              <p class="hint">PDF / DOCX / TXT / MD / HTML，≤ 20MB</p>
+              <input type="file" id="file-resume" accept=".pdf,.docx,.txt,.md,.html,.htm" aria-label="上传简历文件" />
+              <div class="doc-line" id="doc-resume"></div>
+            </div>
+            <div class="upload-slot">
+              <h3>面试备忘</h3>
+              <p class="hint">用于核对前后表述与口径是否自洽</p>
+              <input type="file" id="file-notes" accept=".pdf,.docx,.txt,.md,.html,.htm" aria-label="上传面试备忘文件" />
+              <div class="doc-line" id="doc-notes"></div>
+            </div>
+            <div class="upload-slot">
+              <h3>期望报告样式</h3>
+              <p class="hint">提供样例报告/样式稿，用于对齐章节结构</p>
+              <input type="file" id="file-style" accept=".pdf,.docx,.txt,.md,.html,.htm" aria-label="上传期望报告样式文件" />
+              <div class="doc-line" id="doc-style"></div>
+            </div>
+          </div>
+
+          <div class="library">
+            <div class="card-head">
+              <div>
+                <h3>本机简历目录</h3>
+                <p id="library-path">读取中…</p>
+              </div>
+            </div>
+            <div id="library-body"><div class="empty">读取中…</div></div>
+          </div>
+
+          <div class="two-col" style="margin-top: 16px;">
+            <div class="field">
+              <label for="job-title">目标岗位名称</label>
+              <input type="text" id="job-title" placeholder="例如：私有云 / 专有云运维工程师" />
+            </div>
+            <div class="field">
+              <label for="job-description">岗位 JD（可选）</label>
+              <textarea id="job-description" placeholder="粘贴岗位描述，用于岗位匹配度分析；留空则按通用技术运维岗评估"></textarea>
+            </div>
+          </div>
+
+          <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+            <button class="btn btn-primary" id="btn-analyze">开始评估</button>
+            <span class="status-line" id="analyze-status" role="status"></span>
+          </div>
+          <div id="agent-interaction"></div>
+        </section>
+
+        <section class="card no-print" aria-labelledby="checks-title">
+          <div class="card-head">
+            <div>
+              <h2 id="checks-title">机器核对结果</h2>
+              <p>规则引擎逐条核对，判定分四档：通过 / 注意 / 无法核对 / 不通过</p>
+            </div>
+          </div>
+          <div id="checks-body"><div class="empty">上传材料并开始评估后，这里会列出时间线冲突、指标不一致、表述矛盾与文件可访问性问题。</div></div>
+        </section>
+
+        <section class="card" aria-labelledby="report-title">
+          <div class="card-head">
+            <div>
+              <h2 id="report-title">评估报告</h2>
+              <p id="report-source">尚未生成报告</p>
+            </div>
+            <div class="topbar-actions no-print">
+              <button class="btn btn-secondary" id="btn-edit" disabled>编辑报告</button>
+              <button class="btn btn-primary" id="btn-save" disabled>保存修改</button>
+              <button class="btn btn-secondary" id="btn-cancel-edit" disabled>取消</button>
+            </div>
+          </div>
+          <div id="report-body"><div class="empty">报告将在这里生成：结论速览 → 评分维度 → 提分动作 → 总分拆解 → 30 秒加分项 → 扣分项 → 岗位对照 → 别再花时间的地方。</div></div>
+        </section>
+
+        <section class="card no-print" aria-labelledby="history-title">
+          <div class="card-head">
+            <div>
+              <h2 id="history-title">历史评估</h2>
+              <p>保存在应用数据目录，关掉重开仍在</p>
+            </div>
+          </div>
+          <div id="history-body"><div class="empty">暂无历史评估</div></div>
+        </section>
+      </main>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+    <script>
+      const state = {
+        documents: [],
+        library: [],
+        libraryRoot: '',
+        evaluation: null,
+        editing: false,
+        jobId: null,
+      };
+
+      const el = (id) => document.getElementById(id);
+      const toast = (message) => {
+        const node = el('toast');
+        node.textContent = message;
+        node.classList.add('show');
+        window.clearTimeout(toast.timer);
+        toast.timer = window.setTimeout(() => node.classList.remove('show'), 2600);
+      };
+
+      const api = async (path, options = {}) => {
+        const response = await fetch(path, options);
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload.error || `请求失败（${response.status}）`);
+        return payload;
+      };
+
+      const LEVEL_TEXT = { pass: '通过', note: '注意', unknown: '无法核对', fail: '不通过' };
+
+      function escapeHtml(value) {
+        return String(value ?? '').replace(/[&<>"']/g, (char) => ({
+          '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+        })[char]);
+      }
+
+      function documentFor(role) {
+        return state.documents.find((document) => document.role === role) ?? null;
+      }
+
+      function renderDocSlots() {
+        for (const role of ['resume', 'notes', 'style']) {
+          const target = el(`doc-${role}`);
+          const document = documentFor(role);
+          if (!document) {
+            target.innerHTML = '<span class="muted">未提供</span>';
+            continue;
+          }
+          const statusText = {
+            parsed: '已解析',
+            no_text_layer: '无文本层，无法读取正文',
+            failed: '解析失败',
+            unsupported: '格式不支持',
+            empty: '内容为空',
+          }[document.status] ?? document.status;
+          target.innerHTML = `
+            <strong>${escapeHtml(document.name)}</strong>
+            <span class="chip ${document.status === 'parsed' ? 'pass' : 'fail'}">${escapeHtml(statusText)}</span>
+            <span class="muted">${document.chars} 字${document.pages ? ` / ${document.pages} 页` : ''}</span>
+            <button class="btn btn-link" data-remove="${document.id}">移除</button>`;
+        }
+      }
+
+      function renderLibrary() {
+        el('library-path').textContent = state.libraryRoot
+          ? `${state.libraryRoot}（只读取该目录下的文件）`
+          : '未配置目录';
+        const body = el('library-body');
+        if (!state.library.length) {
+          body.innerHTML = '<div class="empty">该目录下没有可读取的文档</div>';
+          return;
+        }
+        body.innerHTML = `
+          <div class="table-wrap">
+            <table class="data">
+              <thead><tr><th>文件</th><th>大小</th><th>用途</th><th></th></tr></thead>
+              <tbody>
+                ${state.library.map((file) => `
+                  <tr>
+                    <td>${escapeHtml(file.name)}</td>
+                    <td class="muted">${(file.size / 1024).toFixed(0)} KB</td>
+                    <td>
+                      <select data-role-select="${escapeHtml(file.name)}" aria-label="为 ${escapeHtml(file.name)} 选择用途">
+                        <option value="resume">简历</option>
+                        <option value="notes">面试备忘</option>
+                        <option value="style">报告样式</option>
+                      </select>
+                    </td>
+                    <td><button class="btn btn-secondary" data-load="${escapeHtml(file.name)}">载入</button></td>
+                  </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>`;
+      }
+
+      function renderChecks(evaluation) {
+        const body = el('checks-body');
+        if (!evaluation) {
+          body.innerHTML = '<div class="empty">上传材料并开始评估后，这里会列出核对结果。</div>';
+          return;
+        }
+        const checks = evaluation.checks ?? { summary: {}, issues: [], timeline: { entries: [] } };
+        const summary = checks.summary ?? {};
+        const chips = ['fail', 'note', 'unknown', 'pass']
+          .map((level) => `<span class="chip ${level}">${LEVEL_TEXT[level]} <b>${summary[level] ?? 0}</b></span>`)
+          .join('');
+
+        const issues = (checks.issues ?? []).map((issue) => `
+          <div class="issue ${issue.level}">
+            <div class="issue-head">
+              <span class="chip ${issue.level}">${LEVEL_TEXT[issue.level]}</span>
+              <span class="issue-title">${escapeHtml(issue.title)}</span>
+              <span class="issue-meta">${escapeHtml(issue.category)}</span>
+            </div>
+            <div class="issue-detail">${escapeHtml(issue.detail)}</div>
+            ${issue.evidence?.length ? `<ul class="issue-evidence">${issue.evidence.slice(0, 4).map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul>` : ''}
+          </div>`).join('');
+
+        const entries = checks.timeline?.entries ?? [];
+        const sectionNames = { work: '工作经历', education: '教育背景', project: '项目经历', certificate: '证书', other: '其他' };
+        const timelineRows = entries.map((entry) => `
+          <tr>
+            <td>${escapeHtml(sectionNames[entry.section] ?? entry.section)}</td>
+            <td>${escapeHtml(entry.raw)}</td>
+            <td>${escapeHtml(entry.label)}</td>
+          </tr>`).join('');
+
+        const sourceRows = (evaluation.sources ?? []).map((source) => `
+          <tr>
+            <td>${escapeHtml(source.name)}</td>
+            <td>${escapeHtml({ resume: '简历', notes: '面试备忘', style: '报告样式' }[source.role] ?? source.role)}</td>
+            <td class="muted">${escapeHtml(source.status)}</td>
+            <td class="muted">${source.chars} 字</td>
+          </tr>`).join('');
+
+        body.innerHTML = `
+          <div class="levels">${chips}</div>
+          <div class="subsection">
+            <h3>材料可访问性</h3>
+            <div class="table-wrap">
+              <table class="data">
+                <thead><tr><th>文件</th><th>角色</th><th>解析状态</th><th>正文长度</th></tr></thead>
+                <tbody>${sourceRows || '<tr><td colspan="4" class="muted">无</td></tr>'}</tbody>
+              </table>
+            </div>
+          </div>
+          <div class="subsection">
+            <h3>经历时间线</h3>
+            <div class="table-wrap">
+              <table class="data">
+                <thead><tr><th>类别</th><th>期间</th><th>机构 / 角色</th></tr></thead>
+                <tbody>${timelineRows || '<tr><td colspan="3" class="muted">未识别到日期区间</td></tr>'}</tbody>
+              </table>
+            </div>
+          </div>
+          <div class="subsection">
+            <h3>核对项</h3>
+            ${issues || '<div class="empty">未发现异常</div>'}
+          </div>`;
+      }
+
+      function dimensionRows(analysis, editable) {
+        return analysis.score.dimensions.map((dimension) => `
+          <tr>
+            <td>${escapeHtml(dimension.name)}<div class="muted">权重 ${dimension.weight}%</div></td>
+            <td>
+              ${editable
+                ? `<input type="text" data-dim-score="${dimension.key}" value="${dimension.score ?? ''}" aria-label="${escapeHtml(dimension.name)} 得分" />`
+                : `<div class="score-cell"><b>${dimension.score ?? '无法核对'}</b><span class="bar"><span style="width:${dimension.score ?? 0}%"></span></span></div>`}
+            </td>
+            <td>${editable
+              ? `<textarea data-dim-basis="${dimension.key}" aria-label="${escapeHtml(dimension.name)} 判断依据">${escapeHtml(dimension.basis)}</textarea>`
+              : escapeHtml(dimension.basis)}</td>
+          </tr>`).join('');
+      }
+
+      function listItems(items, name, editable) {
+        if (!items?.length) return '<p class="muted">（无）</p>';
+        if (!editable) return `<ul class="list-plain">${items.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul>`;
+        return items.map((item, index) => `<input type="text" data-list="${name}" data-index="${index}" value="${escapeHtml(item)}" aria-label="${name} 第 ${index + 1} 项" />`).join('');
+      }
+
+      function objectItems(items, name, fields, editable) {
+        if (!items?.length) return '<p class="muted">（无）</p>';
+        if (!editable) {
+          return `<ul class="list-plain">${items.map((item) => {
+            const headline = item.title || item.action || item.role || '';
+            const rest = [item.detail, item.evidence, item.fix, item.note].filter(Boolean).join(' · ');
+            const extra = item.severity ? `[${item.severity}] ` : '';
+            const gain = item.expectedGain ? `（${item.expectedGain}）` : '';
+            const score = typeof item.score === 'number' ? `（${item.score} 分）` : '';
+            return `<li><b>${escapeHtml(extra + headline + gain + score)}</b> ${escapeHtml(rest)}</li>`;
+          }).join('')}</ul>`;
+        }
+        return items.map((item, index) => `
+          <div class="edit-row">
+            ${fields.map((field) => `
+              <label>${escapeHtml(field.label)}</label>
+              ${field.type === 'select'
+                ? `<select data-obj="${name}" data-index="${index}" data-field="${field.key}" aria-label="${escapeHtml(field.label)}">${field.options.map((option) => `<option value="${escapeHtml(option)}" ${item[field.key] === option ? 'selected' : ''}>${escapeHtml(option)}</option>`).join('')}</select>`
+                : field.type === 'textarea'
+                  ? `<textarea data-obj="${name}" data-index="${index}" data-field="${field.key}" aria-label="${escapeHtml(field.label)}">${escapeHtml(item[field.key] ?? '')}</textarea>`
+                  : `<input type="text" data-obj="${name}" data-index="${index}" data-field="${field.key}" value="${escapeHtml(item[field.key] ?? '')}" aria-label="${escapeHtml(field.label)}" />`}`).join('')}
+          </div>`).join('');
+      }
+
+      function renderReport(evaluation) {
+        const body = el('report-body');
+        if (!evaluation) {
+          body.innerHTML = '<div class="empty">报告将在这里生成：结论速览 → 评分维度 → 提分动作 → 总分拆解 → 30 秒加分项 → 扣分项 → 岗位对照 → 别再花时间的地方。</div>';
+          return;
+        }
+        const analysis = evaluation.analysis ?? {};
+        const editable = state.editing;
+        const rubricNote = (evaluation.rubric ?? []).map((item) => `${item.name} ${item.weight}%`).join(' · ');
+
+        body.innerHTML = `
+          <div class="kpi-grid">
+            <div class="kpi">
+              <div class="label">综合得分</div>
+              <div class="value">${analysis.score?.total ?? '—'} / 100</div>
+              <div class="note">七维加权；${escapeHtml(rubricNote)}</div>
+            </div>
+            <div class="kpi">
+              <div class="label">岗位匹配度</div>
+              <div class="value">${analysis.score?.match ?? '—'}</div>
+              <div class="note">${escapeHtml(analysis.score?.matchNote ?? '')}</div>
+            </div>
+            <div class="kpi">
+              <div class="label">建议</div>
+              <div class="value" style="font-size:18px;line-height:28px;">${escapeHtml(analysis.verdict?.decision ?? '—')}</div>
+              <div class="note">${escapeHtml(analysis.verdict?.headline ?? '')}</div>
+            </div>
+          </div>
+
+          <div class="report-section">
+            <h3>结论速览</h3>
+            ${editable
+              ? `<div class="edit-row"><label>结论</label><textarea data-verdict="headline">${escapeHtml(analysis.verdict?.headline)}</textarea></div>
+                 <div class="edit-row"><label>建议</label><input type="text" data-verdict="decision" value="${escapeHtml(analysis.verdict?.decision)}" /></div>
+                 <div class="edit-row"><label>提醒</label><textarea data-verdict="tone">${escapeHtml(analysis.verdict?.tone)}</textarea></div>`
+              : `<p>${escapeHtml(analysis.verdict?.headline ?? '')}</p><p class="muted">${escapeHtml(analysis.verdict?.tone ?? '')}</p>`}
+            ${(analysis.notes ?? []).length ? `<ul class="list-plain muted">${analysis.notes.map((note) => `<li>${escapeHtml(note)}</li>`).join('')}</ul>` : ''}
+          </div>
+
+          <div class="report-section subsection">
+            <h3>评分维度</h3>
+            <div class="table-wrap">
+              <table class="data">
+                <thead><tr><th>维度</th><th>得分</th><th>判断依据</th></tr></thead>
+                <tbody>${dimensionRows(analysis, editable)}</tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="report-section subsection">
+            <h3>提分动作</h3>
+            ${objectItems(analysis.improvements, 'improvements', [
+              { key: 'action', label: '动作' },
+              { key: 'expectedGain', label: '预期提分' },
+              { key: 'effort', label: '成本', type: 'select', options: ['高', '中', '低'] },
+              { key: 'detail', label: '说明', type: 'textarea' },
+            ], editable)}
+          </div>
+
+          <div class="report-section subsection">
+            <h3>30 秒加分项</h3>
+            ${listItems(analysis.quickWins, 'quickWins', editable)}
+          </div>
+
+          <div class="report-section subsection">
+            <h3>扣分项</h3>
+            ${objectItems(analysis.risks, 'risks', [
+              { key: 'title', label: '问题' },
+              { key: 'severity', label: '严重度', type: 'select', options: ['高', '中', '低'] },
+              { key: 'detail', label: '说明', type: 'textarea' },
+              { key: 'evidence', label: '证据', type: 'textarea' },
+              { key: 'fix', label: '怎么改', type: 'textarea' },
+            ], editable)}
+          </div>
+
+          <div class="report-section subsection">
+            <h3>岗位对照</h3>
+            ${objectItems(analysis.roleFit, 'roleFit', [
+              { key: 'role', label: '岗位' },
+              { key: 'score', label: '匹配度' },
+              { key: 'note', label: '说明', type: 'textarea' },
+            ], editable)}
+          </div>
+
+          <div class="report-section subsection">
+            <h3>别再花时间的地方</h3>
+            ${listItems(analysis.stopDoing, 'stopDoing', editable)}
+          </div>
+
+          <div class="report-section subsection">
+            <h3>亮点</h3>
+            ${objectItems(analysis.highlights, 'highlights', [
+              { key: 'title', label: '标题' },
+              { key: 'detail', label: '说明', type: 'textarea' },
+              { key: 'evidence', label: '证据', type: 'textarea' },
+            ], editable)}
+          </div>
+
+          <div class="report-section subsection">
+            <h3>面试官必问</h3>
+            ${listItems(analysis.interviewFocus, 'interviewFocus', editable)}
+          </div>
+
+          <div class="report-section subsection">
+            <h3>待补数据</h3>
+            ${listItems(analysis.dataGaps, 'dataGaps', editable)}
+          </div>`;
+      }
+
+      function renderHistory(evaluations) {
+        const body = el('history-body');
+        if (!evaluations.length) {
+          body.innerHTML = '<div class="empty">暂无历史评估</div>';
+          return;
+        }
+        body.innerHTML = `<div class="table-wrap"><table class="data">
+          <thead><tr><th>时间</th><th>岗位</th><th>综合分</th><th>匹配度</th><th>结论</th><th></th></tr></thead>
+          <tbody>${evaluations.map((item) => `
+            <tr>
+              <td class="muted">${escapeHtml(new Date(item.createdAt).toLocaleString('zh-CN'))}</td>
+              <td>${escapeHtml(item.jobTitle)}</td>
+              <td>${item.total ?? '—'}</td>
+              <td>${item.match ?? '—'}</td>
+              <td>${escapeHtml(item.headline)}</td>
+              <td>
+                <button class="btn btn-secondary" data-open="${item.id}">打开</button>
+                <button class="btn btn-link btn-danger" data-delete-eval="${item.id}">删除</button>
+              </td>
+            </tr>`).join('')}</tbody></table></div>`;
+      }
+
+      function setButtons() {
+        const hasEvaluation = Boolean(state.evaluation);
+        el('btn-export-pdf').disabled = !hasEvaluation;
+        el('btn-export-html').disabled = !hasEvaluation;
+        el('btn-reanalyze').disabled = !hasEvaluation;
+        el('btn-edit').disabled = !hasEvaluation || state.editing;
+        el('btn-save').disabled = !hasEvaluation || !state.editing;
+        el('btn-cancel-edit').disabled = !state.editing;
+      }
+
+      function collectDraft() {
+        const draft = JSON.parse(JSON.stringify(state.evaluation.analysis));
+        document.querySelectorAll('[data-verdict]').forEach((node) => {
+          draft.verdict[node.dataset.verdict] = node.value;
+        });
+        document.querySelectorAll('[data-dim-score]').forEach((node) => {
+          const dimension = draft.score.dimensions.find((item) => item.key === node.dataset.dimScore);
+          if (!dimension) return;
+          const value = node.value.trim();
+          dimension.score = value === '' ? null : Number(value);
+          dimension.available = dimension.score !== null;
+        });
+        document.querySelectorAll('[data-dim-basis]').forEach((node) => {
+          const dimension = draft.score.dimensions.find((item) => item.key === node.dataset.dimBasis);
+          if (dimension) dimension.basis = node.value;
+        });
+        document.querySelectorAll('[data-obj]').forEach((node) => {
+          const list = draft[node.dataset.obj];
+          if (!Array.isArray(list)) return;
+          const item = list[Number(node.dataset.index)];
+          if (!item) return;
+          const field = node.dataset.field;
+          item[field] = field === 'score' ? Number(node.value) || 0 : node.value;
+        });
+        document.querySelectorAll('[data-list]').forEach((node) => {
+          const list = draft[node.dataset.list];
+          if (!Array.isArray(list)) return;
+          list[Number(node.dataset.index)] = node.value;
+        });
+        const available = (draft.score.dimensions ?? []).filter((dimension) => typeof dimension.score === 'number' && dimension.score !== null);
+        const weightSum = available.reduce((total, dimension) => total + (dimension.weight ?? 0), 0);
+        draft.score.total = weightSum
+          ? Math.round(available.reduce((total, dimension) => total + dimension.score * dimension.weight, 0) / weightSum)
+          : 0;
+        return draft;
+      }
+
+      async function uploadFile(role, file) {
+        const form = new FormData();
+        form.append('role', role);
+        form.append('file', file, file.name);
+        const payload = await api('/api/upload', { method: 'POST', body: form });
+        const document = payload.document;
+        state.documents = state.documents.filter((item) => item.role !== role);
+        state.documents.push(document);
+        renderDocSlots();
+        setButtons();
+        toast(document.status === 'parsed' ? `${document.name} 已解析（${document.chars} 字）` : `${document.name} 读取失败`);
+      }
+
+      async function loadFromLibrary(name, role) {
+        const payload = await api('/api/library/read', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ name, role }),
+        });
+        const document = payload.document;
+        state.documents = state.documents.filter((item) => item.role !== role);
+        state.documents.push(document);
+        renderDocSlots();
+        setButtons();
+        toast(document.status === 'parsed' ? `${document.name} 已载入` : `${document.name} 读取失败`);
+      }
+
+      async function startAnalysis() {
+        const resume = documentFor('resume');
+        if (!resume) {
+          toast('请先上传简历');
+          return;
+        }
+        if (resume.status !== 'parsed') {
+          toast('简历没有可读文本层，无法评估');
+          return;
+        }
+        const button = el('btn-analyze');
+        button.disabled = true;
+        el('analyze-status').innerHTML = '<span class="loading"></span>正在评估，模型分析需要一点时间…';
+        try {
+          const notes = documentFor('notes');
+          const style = documentFor('style');
+          const payload = await api('/api/analyze', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              resumeId: resume.id,
+              notesId: notes?.id ?? null,
+              styleId: style?.id ?? null,
+              jobTitle: el('job-title').value.trim(),
+              jobDescription: el('job-description').value.trim(),
+            }),
+          });
+          state.jobId = payload.jobId;
+          await pollJob(payload.jobId);
+        } catch (error) {
+          el('analyze-status').textContent = '';
+          toast(error.message);
+        } finally {
+          button.disabled = false;
+        }
+      }
+
+      async function pollJob(jobId) {
+        for (let attempt = 0; attempt < 240; attempt += 1) {
+          await new Promise((resolve) => window.setTimeout(resolve, 2000));
+          const job = await api(`/api/jobs/${jobId}`);
+          renderAgentInteraction(job);
+          if (job.status === 'done') {
+            const payload = await api(`/api/evaluations/${job.evaluationId}`);
+            state.evaluation = payload.evaluation;
+            state.editing = false;
+            el('analyze-status').textContent = '评估完成';
+            el('report-source').textContent = `${payload.evaluation.jobTitle} · ${new Date(payload.evaluation.createdAt).toLocaleString('zh-CN')}`;
+            renderChecks(payload.evaluation);
+            renderReport(payload.evaluation);
+            setButtons();
+            await refreshHistory();
+            return;
+          }
+          if (job.status === 'error') {
+            throw new Error(job.error || '评估失败');
+          }
+        }
+        throw new Error('评估超时');
+      }
+
+      function renderAgentInteraction(job) {
+        const box = el('agent-interaction');
+        if (!job) {
+          box.innerHTML = '';
+          return;
+        }
+        if (job.pendingPermission) {
+          const pending = job.pendingPermission;
+          box.innerHTML = `
+            <div class="issue note" role="alert" style="margin-top:12px">
+              <div class="issue-head">
+                <span class="chip note">需要授权</span>
+                <span class="issue-title">模型请求使用 ${escapeHtml(pending.toolName)}</span>
+              </div>
+              <div class="issue-detail">${escapeHtml(pending.reason || '')}</div>
+              ${pending.toolInput ? `<div class="issue-evidence">${escapeHtml(String(pending.toolInput).slice(0, 300))}</div>` : ''}
+              <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
+                <button class="btn btn-primary" data-perm="allowOnce">允许一次</button>
+                <button class="btn btn-secondary" data-perm="deny">拒绝</button>
+              </div>
+            </div>`;
+          return;
+        }
+        if (job.pendingQuestion) {
+          const request = job.pendingQuestion.request ?? {};
+          const steps = request.steps ?? [];
+          box.innerHTML = `
+            <div class="issue unknown" role="alert" style="margin-top:12px">
+              <div class="issue-head">
+                <span class="chip unknown">需要补充</span>
+                <span class="issue-title">${escapeHtml(request.title ?? '模型需要你确认几件事')}</span>
+              </div>
+              ${steps.map((step) => `
+                <fieldset style="border:1px solid var(--mcode-border);border-radius:8px;margin:10px 0;padding:10px 12px">
+                  <legend style="font-size:13px">${escapeHtml(step.question ?? '')}</legend>
+                  ${(step.options ?? []).map((option) => `
+                    <label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;margin:4px 0">
+                      <input type="${step.selectionMode === 'multiple' ? 'checkbox' : 'radio'}" name="step-${escapeHtml(step.id)}" value="${escapeHtml(option.id)}" />
+                      <span>${escapeHtml(option.label)}</span>
+                    </label>`).join('')}
+                  <input type="text" data-other="${escapeHtml(step.id)}" placeholder="其他（可选）" style="width:100%;margin-top:6px;border:1px solid var(--mcode-border);border-radius:8px;padding:6px 8px;background:var(--mcode-surface)" />
+                </fieldset>`).join('')}
+              <button class="btn btn-primary" data-submit-answer>提交回答</button>
+            </div>`;
+          return;
+        }
+        box.innerHTML = '';
+      }
+
+      async function submitPermission(jobId, decision) {
+        const job = await api(`/api/jobs/${jobId}`);
+        const pending = job.pendingPermission;
+        if (!pending) return;
+        await api(`/api/jobs/${jobId}/permission`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            sessionId: pending.sessionId,
+            requestId: pending.requestId,
+            decision,
+          }),
+        });
+        el('agent-interaction').innerHTML = '';
+      }
+
+      async function submitAnswers(jobId) {
+        const job = await api(`/api/jobs/${jobId}`);
+        const pending = job.pendingQuestion;
+        if (!pending) return;
+        const steps = pending.request?.steps ?? [];
+        const answers = steps.map((step) => {
+          const selected = [...document.querySelectorAll(`input[name="step-${CSS.escape(step.id)}"]:checked`)].map((node) => node.value);
+          const otherInput = document.querySelector(`[data-other="${CSS.escape(step.id)}"]`);
+          const otherText = otherInput?.value.trim() ?? '';
+          return {
+            stepId: step.id,
+            selectedOptionIds: selected,
+            selectedOther: Boolean(otherText),
+            otherText: otherText || undefined,
+            skipped: selected.length === 0 && !otherText,
+          };
+        });
+        await api(`/api/jobs/${jobId}/answer`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            sessionId: pending.sessionId,
+            questionId: pending.requestId,
+            answers,
+          }),
+        });
+        el('agent-interaction').innerHTML = '';
+      }
+
+      function reportToHtml(evaluation) {
+        const analysis = evaluation.analysis ?? {};
+        const escape = escapeHtml;
+        const dimensionRowsHtml = (analysis.score?.dimensions ?? []).map((dimension) => `
+          <tr><td>${escape(dimension.name)}（${dimension.weight}%）</td><td>${dimension.score ?? '无法核对'}</td><td>${escape(dimension.basis)}</td></tr>`).join('');
+        const list = (items) => `<ul>${(items ?? []).map((item) => `<li>${escape(item)}</li>`).join('')}</ul>`;
+        const objects = (items) => `<ul>${(items ?? []).map((item) => {
+          const headline = item.title || item.action || item.role || '';
+          const rest = [item.detail, item.evidence, item.fix, item.note].filter(Boolean).join(' ');
+          const gain = item.expectedGain ? `（${item.expectedGain}）` : '';
+          return `<li><b>${escape(headline + gain)}</b> ${escape(rest)}</li>`;
+        }).join('')}</ul>`;
+        return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8" />
+          <title>${escape(evaluation.jobTitle)} · 简历评估报告</title>
+          <style>
+            body{font-family:ui-sans-serif,'Microsoft YaHei',sans-serif;color:#171717;max-width:900px;margin:32px auto;padding:0 24px;line-height:1.7}
+            h1{font-size:22px}h2{font-size:16px;margin-top:26px}h3{font-size:14px}
+            table{width:100%;border-collapse:collapse;margin-top:8px}th,td{border-bottom:1px solid #e5e5e5;padding:8px;text-align:left;font-size:13px;vertical-align:top}
+            th{color:#666;font-weight:400}ul{padding-left:18px;font-size:13px}.kpi{display:flex;gap:28px;margin:16px 0}
+            .kpi div span{display:block;font-size:12px;color:#666}.kpi div b{font-size:24px}.meta{color:#666;font-size:12px}
+          </style></head><body>
+          <h1>简历评估报告 · ${escape(evaluation.jobTitle)}</h1>
+          <p class="meta">生成时间：${escape(new Date(evaluation.createdAt).toLocaleString('zh-CN'))} · 来源：${escape((evaluation.sources ?? []).map((source) => source.name).join('、'))}</p>
+          <div class="kpi"><div><span>综合得分</span><b>${analysis.score?.total ?? '—'}</b></div>
+            <div><span>岗位匹配度</span><b>${analysis.score?.match ?? '—'}</b></div>
+            <div><span>建议</span><b style="font-size:16px">${escape(analysis.verdict?.decision ?? '')}</b></div></div>
+          <h2>结论速览</h2><p>${escape(analysis.verdict?.headline ?? '')}</p><p>${escape(analysis.verdict?.tone ?? '')}</p>
+          <h2>评分维度</h2><table><tr><th>维度</th><th>得分</th><th>判断依据</th></tr>${dimensionRowsHtml}</table>
+          <h2>提分动作</h2>${objects(analysis.improvements)}
+          <h2>30 秒加分项</h2>${list(analysis.quickWins)}
+          <h2>扣分项</h2>${objects(analysis.risks)}
+          <h2>岗位对照</h2>${objects(analysis.roleFit)}
+          <h2>别再花时间的地方</h2>${list(analysis.stopDoing)}
+          <h2>亮点</h2>${objects(analysis.highlights)}
+          <h2>面试官必问</h2>${list(analysis.interviewFocus)}
+          <h2>待补数据</h2>${list(analysis.dataGaps)}
+          <h2>机器核对</h2>${objects((evaluation.checks?.issues ?? []).map((issue) => ({ title: `${LEVEL_TEXT[issue.level]}｜${issue.title}`, detail: issue.detail, evidence: (issue.evidence ?? []).join('；') })))}
+          </body></html>`;
+      }
+
+      async function refreshHistory() {
+        const payload = await api('/api/evaluations');
+        renderHistory(payload.evaluations ?? []);
+      }
+
+      async function boot() {
+        const payload = await api('/api/state');
+        state.documents = payload.documents ?? [];
+        state.library = payload.library ?? [];
+        state.libraryRoot = payload.libraryRoot ?? '';
+        renderDocSlots();
+        renderLibrary();
+        await refreshHistory();
+        setButtons();
+      }
+
+      document.addEventListener('change', async (event) => {
+        const input = event.target;
+        try {
+          if (input.id === 'file-resume') await uploadFile('resume', input.files[0]);
+          if (input.id === 'file-notes') await uploadFile('notes', input.files[0]);
+          if (input.id === 'file-style') await uploadFile('style', input.files[0]);
+        } catch (error) {
+          toast(error.message);
+        }
+      });
+
+      document.addEventListener('click', async (event) => {
+        const target = event.target;
+        try {
+          if (target.dataset.perm) {
+            const jobId = state.jobId;
+            if (!jobId) return;
+            try {
+              await submitPermission(jobId, target.dataset.perm);
+              toast(target.dataset.perm === 'allowOnce' ? '已允许一次' : '已拒绝');
+            } catch (error) {
+              toast(error.message);
+            }
+            return;
+          }
+          if (target.dataset.submitAnswer !== undefined) {
+            const jobId = state.jobId;
+            if (!jobId) return;
+            try {
+              await submitAnswers(jobId);
+              toast('回答已提交');
+            } catch (error) {
+              toast(error.message);
+            }
+            return;
+          }
+          if (target.dataset.remove) {
+            const id = target.dataset.remove;
+            state.documents = state.documents.filter((document) => document.id !== id);
+            await api(`/api/documents/${id}`, { method: 'DELETE' }).catch(() => undefined);
+            renderDocSlots();
+            setButtons();
+            return;
+          }
+          if (target.dataset.load) {
+            const select = document.querySelector(`[data-role-select="${CSS.escape(target.dataset.load)}"]`);
+            await loadFromLibrary(target.dataset.load, select?.value ?? 'resume');
+            return;
+          }
+          if (target.dataset.open) {
+            const payload = await api(`/api/evaluations/${target.dataset.open}`);
+            state.evaluation = payload.evaluation;
+            state.editing = false;
+            el('report-source').textContent = `${payload.evaluation.jobTitle} · ${new Date(payload.evaluation.createdAt).toLocaleString('zh-CN')}`;
+            renderChecks(payload.evaluation);
+            renderReport(payload.evaluation);
+            setButtons();
+            return;
+          }
+          if (target.dataset.deleteEval) {
+            if (!window.confirm('删除这条评估记录？')) return;
+            await api(`/api/evaluations/${target.dataset.deleteEval}`, { method: 'DELETE' });
+            if (state.evaluation?.id === target.dataset.deleteEval) {
+              state.evaluation = null;
+              renderChecks(null);
+              renderReport(null);
+              setButtons();
+            }
+            await refreshHistory();
+          }
+        } catch (error) {
+          toast(error.message);
+        }
+      });
+
+      el('btn-analyze').addEventListener('click', () => {
+        void startAnalysis();
+      });
+      el('btn-reanalyze').addEventListener('click', () => {
+        void startAnalysis();
+      });
+      el('btn-edit').addEventListener('click', () => {
+        state.editing = true;
+        renderReport(state.evaluation);
+        setButtons();
+      });
+      el('btn-cancel-edit').addEventListener('click', () => {
+        state.editing = false;
+        renderReport(state.evaluation);
+        setButtons();
+      });
+      el('btn-save').addEventListener('click', async () => {
+        if (!state.evaluation) return;
+        try {
+          const draft = collectDraft();
+          const payload = await api(`/api/evaluations/${state.evaluation.id}`, {
+            method: 'PUT',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ analysis: draft }),
+          });
+          state.evaluation = payload.evaluation;
+          state.editing = false;
+          renderReport(state.evaluation);
+          setButtons();
+          toast('修改已保存');
+        } catch (error) {
+          toast(error.message);
+        }
+      });
+      el('btn-export-html').addEventListener('click', () => {
+        if (!state.evaluation) return;
+        const blob = new Blob([reportToHtml(state.evaluation)], { type: 'text/html;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement('a');
+        anchor.href = url;
+        anchor.download = `${state.evaluation.jobTitle}-简历评估报告.html`;
+        anchor.click();
+        URL.revokeObjectURL(url);
+      });
+      el('btn-export-pdf').addEventListener('click', () => {
+        if (!state.evaluation) return;
+        window.print();
+      });
+
+      void boot();
+    </script>
+  </body>
+</html>

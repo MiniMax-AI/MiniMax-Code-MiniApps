@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "Resume HR Review Workbench",
+    "description": "Score a resume from an HR perspective and cross-check its timeline, metrics and wording.",
+    "credit": "[mypc1995](https://github.com/mypc1995)"
+  },
+  "zh-CN": {
+    "title": "简历 HR 评估工作台",
+    "description": "以 HR 视角给简历打分，并逐项核对时间线、指标口径与前后表述。",
+    "credit": "[mypc1995](https://github.com/mypc1995)",
+    "readme": "README.zh-CN.md"
+  }
+}
