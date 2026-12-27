@@ -181,8 +181,17 @@ function buildPrompt(room, participant) {
 function isRetryable(error) {
   const code = String((error && error.code) || '');
   if (code === 'PERMISSION_DENIED' || code === 'PERMISSION_REQUIRED') return false;
+  if (code === 'BUSY' || code === 'AGENT_UNAVAILABLE') return true;
   const message = String((error && error.message) || error || '');
   return /unavailable|busy|timed out|timeout|ECONNRESET|ETIMEDOUT|EAI_AGAIN/i.test(message);
+}
+
+function approvalStateText(decision) {
+  if (decision === 'allowOnce') return '已允许';
+  if (decision === 'deny') return '已拒绝';
+  if (decision === 'expired') return '已过期';
+  if (decision === 'cancelled') return '已取消';
+  return '已处理';
 }
 
 function parseAgentOutput(text) {
@@ -221,9 +230,38 @@ class Runner {
     this.context = context;
     this.store = store;
     this.active = new Map();
+    this.controllers = new Map();
   }
 
   isRunning(roomId) { return this.active.get(roomId) === true; }
+
+  /** 记录房间里正在跑的回合，供「停止」和超时中断使用 */
+  setController(roomId, controller) {
+    if (controller) this.controllers.set(roomId, controller);
+    else this.controllers.delete(roomId);
+  }
+
+  /** 中止房间里正在跑的回合；返回是否真的中止了一个回合 */
+  abortRoom(roomId) {
+    const controller = this.controllers.get(roomId);
+    this.controllers.delete(roomId);
+    if (!controller) return false;
+    try { controller.abort(); } catch (error) { /* ignore */ }
+    return true;
+  }
+
+  /**
+   * 中止一个回合并等宿主确认它真的结束了。
+   * 只有等到底，宿主才会释放这个会话，连同挂起的授权请求一起结束，
+   * 下一回合才不会因为会话还占着而 BUSY。
+   */
+  async abortAndSettle(controller, runPromise, timeoutMs = 10000) {
+    try { controller.abort(); } catch (error) { /* ignore */ }
+    return Promise.race([
+      runPromise.then(() => true, () => true),
+      new Promise((resolve) => setTimeout(() => resolve(false), timeoutMs))
+    ]);
+  }
 
   async resolveAgentName(preferred) {
     if (!preferred) return undefined;
@@ -284,13 +322,17 @@ class Runner {
         }
       }
     } catch (error) {
-      room.status = 'error';
-      room.error = String(error && error.message ? error.message : error);
-      pushMessage(room, { kind: 'system', author: '系统', text: `协商出错：${room.error}` });
+      if (room.status !== 'stopped') {
+        room.status = 'error';
+        room.error = String(error && error.message ? error.message : error);
+        pushMessage(room, { kind: 'system', author: '系统', text: `协商出错：${room.error}` });
+      }
     } finally {
       this.active.delete(room.id);
+      this.abortRoom(room.id);
       for (const entry of room.approvals) {
-        if (entry.decision === 'pending') entry.decision = 'expired';
+        if (entry.decision !== 'pending') continue;
+        entry.decision = room.status === 'stopped' ? 'cancelled' : 'expired';
       }
       await this.store.save(room).catch(() => undefined);
     }
@@ -314,19 +356,24 @@ class Runner {
     ].join('\n');
     for (let attempt = 1; attempt <= 2; attempt += 1) {
       let timer = null;
+      const controller = new AbortController();
       try {
         const sessionId = await this.ensureSession(room, moderator);
-        const runPromise = this.context.agent.run({ text: prompt, sessionId }, { onEvent: () => {} });
+        this.setController(room.id, controller);
+        const runPromise = this.context.agent.run({ text: prompt, sessionId }, { signal: controller.signal, onEvent: () => {} });
         runPromise.catch(() => undefined);
         const timeoutPromise = new Promise((resolve) => {
           timer = setTimeout(() => resolve({ timedOut: true }), TURN_TIMEOUT_MS);
         });
         const result = await Promise.race([runPromise, timeoutPromise]);
         if (result && result.timedOut) {
+          const settled = await this.abortAndSettle(controller, runPromise);
+          if (!settled) moderator.sessionId = null;
           pushMessage(room, { kind: 'system', author: '系统', text: '总结超时，正在重试…' });
           await new Promise((resolve) => setTimeout(resolve, 1200));
           continue;
         }
+        if (room.status !== 'running') return;   // 房间已被停止：迟到的总结不再改状态
         const parsed = parseAgentOutput((result && result.text) || '');
         room.conclusion = parsed.say || (result && result.text) || '';
         room.progress = 1;
@@ -336,21 +383,33 @@ class Runner {
         pushMessage(room, { kind: 'system', author: '系统', text: '协商结束，主持人给出结论。' });
         return;
       } catch (error) {
+        const code = String((error && error.code) || '');
+        if (code === 'REQUEST_CANCELLED') {
+          if (room.status === 'running') {
+            pushMessage(room, { kind: 'system', author: '系统', text: '总结已中止。' });
+          }
+          break;
+        }
         if (attempt >= 2 || !isRetryable(error)) {
-          pushMessage(room, { kind: 'system', author: '系统', text: '总结失败：' + String((error && error.message) || error) });
+          if (room.status === 'running') {
+            pushMessage(room, { kind: 'system', author: '系统', text: '总结失败：' + String((error && error.message) || error) });
+          }
           break;
         }
         pushMessage(room, { kind: 'system', author: '系统', text: '总结时模型暂不可用，正在重试…' });
         await new Promise((resolve) => setTimeout(resolve, 1500));
       } finally {
         if (timer) clearTimeout(timer);
+        this.setController(room.id, null);
       }
     }
+    if (room.status !== 'running') return;
     this.fallbackConclusion(room, moderator);
   }
 
   fallbackConclusion(room, moderator) {
     if (room.conclusion) return;
+    if (room.status !== 'running') return;
     const last = room.messages
       .filter((m) => m.kind === 'agent' && m.authorId === moderator.id)
       .slice(-1)[0];
@@ -381,11 +440,14 @@ class Runner {
     let pending = null;
 
     let timer = null;
+    const controller = new AbortController();
     try {
       const sessionId = await this.ensureSession(room, participant);
+      this.setController(room.id, controller);
       const runPromise = this.context.agent.run(
         { text: prompt, sessionId },
         {
+          signal: controller.signal,
           onEvent: (event) => {
             if (!event || typeof event !== 'object') return;
             if (event.type === 'text.delta') {
@@ -420,12 +482,19 @@ class Runner {
       const result = await Promise.race([runPromise, timeoutPromise]);
 
       if (result && result.timedOut) {
+        // 中止这一回合：宿主会释放会话，连同挂起的授权请求一起结束。
+        // 等它真正结算，下一回合才不会因为会话还占着而 BUSY。
+        const settled = await this.abortAndSettle(controller, runPromise);
+        if (!settled) participant.sessionId = null;   // 宿主没确认中止：换一个会话
         for (const entry of room.approvals) {
           if (entry.participantId === participant.id && entry.decision === 'pending') entry.decision = 'expired';
         }
-        pushMessage(room, { kind: 'system', author: participant.name, text: '本轮超时（等待授权或模型响应过久），已跳过。' });
+        pushMessage(room, { kind: 'system', author: participant.name, text: '本轮超时（等待授权或模型响应过久），已中止并跳过。' });
         return;
       }
+
+      // 房间已经停了：迟到的回复不再改状态、不再落盘
+      if (room.status !== 'running') return;
 
       const text = (result && result.text) || streaming;
       const parsed = parseAgentOutput(text);
@@ -486,16 +555,26 @@ class Runner {
         pushMessage(room, { kind: 'system', author: '系统', text: '协商收敛，主持人给出结论。' });
       }
     } catch (error) {
+      const code = String((error && error.code) || '');
+      if (code === 'REQUEST_CANCELLED') {
+        if (room.status === 'running') {
+          pushMessage(room, { kind: 'system', author: participant.name, text: '本轮已中止。' });
+        }
+        return;
+      }
+      if (code === 'BUSY') participant.sessionId = null;   // 会话还占着：下一回合换一个新会话
       if (isRetryable(error)) throw error;
+      if (room.status !== 'running') return;
       const message = String(error && error.message ? error.message : error);
       room.error = message;
       pushMessage(room, { kind: 'system', author: participant.name, text: `发言失败：${message}` });
-      if (String(error && error.code) === 'PERMISSION_DENIED') {
+      if (code === 'PERMISSION_DENIED') {
         room.status = 'stopped';
         pushMessage(room, { kind: 'system', author: '系统', text: 'Agent 权限已被关闭，请在插件设置里重新开启后重试。' });
       }
     } finally {
       if (timer) clearTimeout(timer);
+      this.setController(room.id, null);
     }
   }
 }
@@ -618,7 +697,14 @@ export async function start(context) {
 
         if (request.method === 'POST' && action === 'stop') {
           room.status = 'stopped';
-          pushMessage(room, { kind: 'system', author: '系统', text: '已停止协商。' });
+          const aborted = runner.abortRoom(room.id);
+          for (const entry of room.approvals) {
+            if (entry.decision === 'pending') entry.decision = 'cancelled';
+          }
+          pushMessage(room, {
+            kind: 'system', author: '系统',
+            text: aborted ? '已停止协商，并中止了正在进行的回合。' : '已停止协商。'
+          });
           await store.save(room);
           send(response, 200, { room: publicRoom(room) });
           return;
@@ -628,16 +714,29 @@ export async function start(context) {
           const body = await readJson(request, {});
           const decision = body.decision === 'allowOnce' ? 'allowOnce' : 'deny';
           const entry = room.approvals.find((a) => a.requestId === body.requestId);
-          if (entry && entry.decision === 'pending') {
-            entry.decision = decision;
-            try {
-              await context.agent.reply({ sessionId: entry.sessionId, requestId: entry.requestId, decision });
-              pushMessage(room, { kind: 'system', author: '系统', text: `已${decision === 'allowOnce' ? '允许' : '拒绝'}这次授权请求。` });
-            } catch (error) {
-              pushMessage(room, { kind: 'system', author: '系统', text: `授权响应失败：${String(error && error.message || error)}` });
-            }
-            await store.save(room);
+          if (!entry) {
+            send(response, 404, { error: 'approval_not_found' });
+            return;
           }
+          if (entry.decision !== 'pending') {
+            // 已经结束（超时中止 / 房间停止 / 已答复）：如实回报，不假装成功
+            pushMessage(room, {
+              kind: 'system', author: '系统',
+              text: `这次授权请求已经结束（${approvalStateText(entry.decision)}），无需重复操作。`
+            });
+            await store.save(room);
+            send(response, 200, { room: publicRoom(room), alreadyDecided: true, decision: entry.decision });
+            return;
+          }
+          entry.decision = decision;
+          try {
+            await context.agent.reply({ sessionId: entry.sessionId, requestId: entry.requestId, decision });
+            pushMessage(room, { kind: 'system', author: '系统', text: `已${decision === 'allowOnce' ? '允许' : '拒绝'}这次授权请求。` });
+          } catch (error) {
+            entry.decision = 'expired';
+            pushMessage(room, { kind: 'system', author: '系统', text: `授权响应失败：${String((error && error.message) || error)}` });
+          }
+          await store.save(room);
           send(response, 200, { room: publicRoom(room) });
           return;
         }

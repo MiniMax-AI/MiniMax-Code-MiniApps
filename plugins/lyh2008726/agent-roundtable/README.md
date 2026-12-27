@@ -25,6 +25,9 @@ The interface is in Chinese; the Agents answer in the language of your goal.
   raises an authorization card inside the room. You answer allow-once or deny; the package never
   answers on your behalf.
 - **Rooms persist.** Every room is saved as JSON and comes back when you reopen the app.
+- **Stopping really stops.** The 停止 button aborts the turn that is running right now, and a turn
+  that runs out of time is aborted in the Host as well, so the session is released and the next
+  turn starts clean instead of failing with a busy session.
 
 ## How a run works
 
@@ -51,8 +54,11 @@ The interface is in Chinese; the Agents answer in the language of your goal.
    times out, the room falls back to the moderator's last message, so a room always ends with a
    conclusion instead of an empty state.
 
-Turns are bounded by a 90-second timeout. An Agent that waits for an authorization you never answer
-is skipped, and the room keeps going.
+Turns are bounded by a 90-second timeout. When a turn runs out, it is aborted in the Host: the
+session is released and the pending authorization request dies with it, so the next turn starts on a
+free session instead of failing with a busy one. An authorization nobody answered turns into an
+expired card in the room rather than a button that does nothing. The 停止 button aborts the running
+turn too, and a late reply can no longer change or save a stopped room.
 
 ## Install
 

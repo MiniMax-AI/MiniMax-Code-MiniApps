@@ -299,21 +299,30 @@ function renderMessages() {
     if (message.kind === 'approval') {
       const node = document.createElement('div');
       node.className = 'approval';
+      const entry = ((state.room && state.room.approvals) || []).find((a) => a.requestId === message.requestId);
+      const decision = entry ? entry.decision : 'pending';
       node.innerHTML = '<div class="t"><b>' + esc(message.author) + '</b> 需要一次授权才能继续执行。</div>';
-      const actions = document.createElement('div');
-      actions.className = 'row';
-      const allow = document.createElement('button');
-      allow.className = 'btn sm primary';
-      allow.type = 'button';
-      allow.textContent = '允许一次';
-      allow.addEventListener('click', () => respondApproval(message.requestId, 'allowOnce'));
-      const deny = document.createElement('button');
-      deny.className = 'btn sm';
-      deny.type = 'button';
-      deny.textContent = '拒绝';
-      deny.addEventListener('click', () => respondApproval(message.requestId, 'deny'));
-      actions.append(allow, deny);
-      node.appendChild(actions);
+      if (decision === 'pending') {
+        const actions = document.createElement('div');
+        actions.className = 'row';
+        const allow = document.createElement('button');
+        allow.className = 'btn sm primary';
+        allow.type = 'button';
+        allow.textContent = '允许一次';
+        allow.addEventListener('click', () => respondApproval(message.requestId, 'allowOnce'));
+        const deny = document.createElement('button');
+        deny.className = 'btn sm';
+        deny.type = 'button';
+        deny.textContent = '拒绝';
+        deny.addEventListener('click', () => respondApproval(message.requestId, 'deny'));
+        actions.append(allow, deny);
+        node.appendChild(actions);
+      } else {
+        const note = document.createElement('div');
+        note.className = 'm';
+        note.textContent = approvalStateText(decision);
+        node.appendChild(note);
+      }
       box.appendChild(node);
       continue;
     }
@@ -455,11 +464,23 @@ $('#addAgent').addEventListener('click', async () => {
   const result = await api('/api/rooms/' + state.room.id + '/participants', { method: 'POST', body: { agentName } });
   if (result.room) applyRoom(result.room);
 });
+function themeLabel(theme) {
+  return '主题：' + (theme === 'system' ? '跟随系统' : theme === 'light' ? '浅色' : '深色');
+}
+
+function approvalStateText(decision) {
+  if (decision === 'allowOnce') return '已允许';
+  if (decision === 'deny') return '已拒绝';
+  if (decision === 'expired') return '已超时失效';
+  if (decision === 'cancelled') return '已取消';
+  return '已处理';
+}
+
 $('#themeBtn').addEventListener('click', () => {
   state.theme = state.theme === 'system' ? 'light' : state.theme === 'light' ? 'dark' : 'system';
   if (state.theme === 'system') document.documentElement.removeAttribute('data-theme');
   else document.documentElement.setAttribute('data-theme', state.theme);
-  $('#themeBtn').textContent = '主题：' + (state.theme === 'system' ? '跟随系统' : state.theme === 'light' ? '浅色' : '深色');
+  $('#themeBtn').textContent = themeLabel(state.theme);
   try { localStorage.setItem('agent-roundtable.theme', state.theme); } catch (error) { /* 忽略 */ }
 });
 try {
@@ -467,7 +488,7 @@ try {
   if (saved) {
     state.theme = saved;
     if (saved !== 'system') document.documentElement.setAttribute('data-theme', saved);
-    $('#themeBtn').textContent = '主题：' + (saved === 'light' ? '浅色' : '深色');
+    $('#themeBtn').textContent = themeLabel(saved);
   }
 } catch (error) { /* 忽略 */ }
 
@@ -476,6 +497,7 @@ async function respondApproval(requestId, decision) {
   if (!room || !requestId) return;
   const entry = (room.approvals || []).find((a) => a.requestId === requestId);
   if (!entry) return;
+  if (entry.decision !== 'pending') return;   // 已经结束，不再重复提交
   const result = await api('/api/rooms/' + room.id + '/approvals', {
     method: 'POST',
     body: { requestId: entry.requestId, sessionId: entry.sessionId, decision }
