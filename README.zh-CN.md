@@ -144,9 +144,11 @@ MiniMax Code Agent 通过宿主 MCP 客户端与 MiniApp 协作。业务请求�
 | [Fiora 代码审计](plugins/ryze-t/fiora-audit/README.zh-CN.md) | 对本机代码仓库做证据优先的静态安全审计，支持可追溯的 AI 复核。 | [Ryze-T](https://github.com/Ryze-T) |
 | [DesignCraft 书籍](plugins/scopweb/designcraft-books/) | 通过 DesignCraft CLI 管理书籍，并把整本书导出为一个 PDF。 | [scopweb](https://github.com/scopweb) |
 | [声波值班室](plugins/selyio666/model-maids/README.zh-CN.md) | 三位桌宠跟着聊天模型换班，咨询顾问时以双人动画登场。 | SelYio666 |
+| [脑图秒成](plugins/shiyaling666/miniapp-3b61ffe8-758a-4326-8e4b-aa65681a3753/README.zh-CN.md) | 指向一个源码目录，生成职责思维脑图、跨文件调用链与新手阅读路线，并可写入老师视角的教学注释。 | [shiyaling666](https://github.com/shiyaling666) |
 | [Blender 直连](plugins/sixtysevenlf/mcode-blender-miniapp/) | 通过 6 个 Agent 工具驱动真实 Blender 会话与后台无头作业，随包附带 R54 建模技能。 | [sixtysevenlf](https://github.com/sixtysevenlf) |
 | [SnowCat QQ 控制台](plugins/snowsky-10/snowcat-qq-console-mcode/README.zh-CN.md) | 管理 SnowCat 便携 QQ 服务及其 OneBot/MCP 端点：启停、扫码登录与账号、联系人与允许/禁止名单、AI 自动回复设置。 | [Snowsky](https://github.com/Snowsky-10) |
 | [租个仓 · 找仓](plugins/sylvanxiao2/zugecang-find-warehouse/README.zh-CN.md) | 按城市、用途、面积与租金查找可租仓库，并用工程图纸风格的仓图展示每一条命中房源。 | [sylvanxiao2](https://github.com/sylvanxiao2) |
+| [Super Kanban · 个人工作台](plugins/topmindspace/super-kanban/README.zh-CN.md) | 把对话里的待办变成任务卡，跟进进展，核对交付。可选 AI 提炼。需要 MiniMax Code 3.1.20 或更高版本。 | [topmindspace](https://github.com/topmindspace) |
 | [AIHOT 全球模型版](plugins/unclekfckfc/aihot-models/README.zh-CN.md) | AIHOT「模型」分类看板：全球与国产大模型的发布、升级、能力变化，支持搜索、筛选和按需刷新。 | [unclekfckfc](https://github.com/unclekfckfc) |
 | [夜蹬之王](plugins/unclemoc/credit-cycler/README.zh-CN.md) | 盯着 5 小时窗口与周额度：额度恢复就续跑挂起任务；水位跌破阈值时给出刷卡建议，自动核销只能由你在面板上授权开启，Agent 的工具开不了；授权默认 8 小时、最长 24 小时，到点自动失效。需要 MiniMax Code 3.1.20 或更高版本。 | [UncleMoc (BGISMALL)](https://github.com/UncleMoc) |
 | [Rust 适用性判定器](plugins/weixingyu-wxy/rust-fit-judge/README.zh-CN.md) | 判断一个项目该不该用 Rust 写，给出理由、风险、下一步与替代方案。 | [weixingyu-wxy](https://github.com/weixingyu-wxy) |
