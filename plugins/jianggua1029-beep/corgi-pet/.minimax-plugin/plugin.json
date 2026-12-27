@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "corgi-pet",
+  "displayName": "柯基桌宠",
+  "version": "1.0.0",
+  "description": "Pixel corgi desk pet that reminds you to eat, drink, rest and stretch on a schedule you set, and reacts to your MiniMax Code tasks. 像素柯基桌宠：按你设定的时间提醒你吃饭、喝水、休息和活动，并跟随任务状态做出反应。",
+  "author": "Nicole",
+  "icon": "icon.png",
+  "category": "Other",
+  "exampleQueries": [
+    "打开柯基桌宠",
+    "Open Corgi Desk Pet",
+    "把我的柯基桌宠放到桌面上"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
