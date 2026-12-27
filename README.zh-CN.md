@@ -140,6 +140,7 @@ MiniMax Code Agent 通过宿主 MCP 客户端与 MiniApp 协作。业务请求�
 | [穿搭教练](plugins/roydevch/outfit-coach/README.zh-CN.md) | 按身高体重给成套穿搭推荐，每件单品带搜索关键词和购买入口。 | [RoyDevCh](https://github.com/RoyDevCh) |
 | [Docx Studio](plugins/ryze-t/docx-studio/README.zh-CN.md) | 本地 Word 编辑器：用类 Word 工具栏阅读和编辑 .docx，让 AI 助手通过对话或针对选中文字修改文档，并在版本时间线中回退。 | [Ryze-T](https://github.com/Ryze-T) |
 | [Fiora 代码审计](plugins/ryze-t/fiora-audit/README.zh-CN.md) | 对本机代码仓库做证据优先的静态安全审计，支持可追溯的 AI 复核。 | [Ryze-T](https://github.com/Ryze-T) |
+| [DesignCraft 书籍](plugins/scopweb/designcraft-books/) | 通过 DesignCraft CLI 管理书籍，并把整本书导出为一个 PDF。 | [scopweb](https://github.com/scopweb) |
 | [声波值班室](plugins/selyio666/model-maids/README.zh-CN.md) | 三位桌宠跟着聊天模型换班，咨询顾问时以双人动画登场。 | SelYio666 |
 | [Blender 直连](plugins/sixtysevenlf/mcode-blender-miniapp/) | 通过 6 个 Agent 工具驱动真实 Blender 会话与后台无头作业，随包附带 R54 建模技能。 | [sixtysevenlf](https://github.com/sixtysevenlf) |
 | [SnowCat QQ 控制台](plugins/snowsky-10/snowcat-qq-console-mcode/README.zh-CN.md) | 管理 SnowCat 便携 QQ 服务及其 OneBot/MCP 端点：启停、扫码登录与账号、联系人与允许/禁止名单、AI 自动回复设置。 | [Snowsky](https://github.com/Snowsky-10) |
@@ -149,6 +150,7 @@ MiniMax Code Agent 通过宿主 MCP 客户端与 MiniApp 协作。业务请求�
 | [Rust 适用性判定器](plugins/weixingyu-wxy/rust-fit-judge/README.zh-CN.md) | 判断一个项目该不该用 Rust 写，给出理由、风险、下一步与替代方案。 | [weixingyu-wxy](https://github.com/weixingyu-wxy) |
 | [AI Infra 系统架构导读](plugins/yaolewu/miniapp-603b8457-05aa-47f7-8ffa-b4d5dd7c0f5b/README.zh-CN.md) | 结合 Mooncake、NIXL、NCCL 官方文档的 AI Infra 系统架构互动导读：7 个章节、4 张架构图、带笔记的 8 道闭卷自测，以及本地保存的学习进度。需要 MiniMax Code 3.1.20 或更高版本。 | [YaoleWu](https://github.com/YaoleWu) |
 | [VS Code Web 编辑器](plugins/zrl4142142/mcode-plugin-vscode/README.zh-CN.md) | 在对话侧边栏打开完整的 VS Code 网页版编辑器：直接打开当前会话的项目目录，扩展、终端和 Git 都能用，VS Code Server 由插件在本机安装和运行。 | [ZRL4142142](https://github.com/ZRL4142142) |
+| [网页变更监控台](plugins/zrl4142142/web-watch/README.zh-CN.md) | 常驻盯住价格页、库存页、公告页、竞品页和招聘页：页面一变就推送，并保留变更前后的完整快照，Agent 还能直接总结「今天哪些变了」。 | [ZRL4142142](https://github.com/ZRL4142142) |
 | [iPhone 界面](plugins/zxcvbnm2002/miniapp-c7069059-7166-44a3-a655-6bc7619f133c/README.zh-CN.md) | 在 macOS 上查看已连接的 iPhone 或模拟器画面，USB 真机优先实时视频并自动回退截图；通过 iPhone Use 插件控制真机点击与滑动。需要 macOS（安装 Xcode 命令行工具）、MiniMax Code 3.1.20 或更高版本，触控控制需要 Phone Use | [zxcvbnm2002](https://github.com/zxcvbnm2002) |
 <!-- miniapps-catalog:end -->
 
