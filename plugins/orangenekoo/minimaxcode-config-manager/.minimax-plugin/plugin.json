@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "name": "minimaxcode-config-manager",
   "displayName": "MiniMax Code 配置管理器",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "导入、导出MiniMax Code中的模型、插件、设置等配置",
   "author": "OrangeNekoo",
-  "icon": "icon.jpeg",
+  "icon": "icon.png",
   "category": "Productivity",
   "exampleQueries": [
     "打开配置管理器，备份或恢复我的本机配置。"
