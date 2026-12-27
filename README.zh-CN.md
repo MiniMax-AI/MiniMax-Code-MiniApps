@@ -125,6 +125,7 @@ MiniMax Code Agent 通过宿主 MCP 客户端与 MiniApp 协作。业务请求�
 | [Agent 额度看板](plugins/hhw247485038/agent-quota-dashboard/README.zh-CN.md) | 在可缩放的 Windows 桌面悬浮窗中查看 MiniMax M Plan、Codex、OpenCode 和 OpenDesign 的订阅额度，可缩成一组额度圆环。 | [hhw247485038](https://github.com/hhw247485038) |
 | [执行模型比较台](plugins/hjm886/miniapp-8f9e6317-7549-466c-886a-c9055decd318/README.zh-CN.md) | 在同一指导模型下比较候选执行模型，逐项加权打分并沉淀选择规则。 | [hjm886](https://github.com/hjm886) |
 | [笔记内容创作台](plugins/huang-yi-dae/xhs-content-os/README.zh-CN.md) | 本地优先的笔记创作工作台：灵感素材、文章与视频脚本、3:4 图文卡片、发布前质检、SOP 草稿与 MCode 副驾驶。 | [huang-yi-dae](https://github.com/huang-yi-dae) |
+| [仓鼠智投](plugins/jared73/cangshu-zhitou/README.zh-CN.md) | 轻量行情看板：自选、A 股/美股指数与榜单、暗盘合约、美基、个股与 ETF 搜索、分时与 MA/MACD K 线、资讯，并可用 MiniMax Code 内置模型做 AI 研判与今日简报。 | [jared73](https://github.com/jared73) |
 | [Cursor 会话迁移](plugins/jude5201/cursor-session-migration/README.zh-CN.md) | 扫描本机 Cursor 的 Agent 会话，勾选并确认后迁入 MiniMax Code，迁完可在任务列表里打开并继续看原文 | [Jude5201](https://github.com/Jude5201) |
 | [广州琶洲—广州塔 3D 场景](plugins/juzicj/gz-pazhou-city/README.zh-CN.md) | 按公开地图数据生成的广州琶洲—广州塔一带第三人称 3D 场景：沿着真实街道走动，从琶洲大桥过珠江，看着车流、路灯、行道树与昼夜变化在身边发生。 | [juzicj](https://github.com/juzicj) |
 | [Editor 协同编辑器](plugins/klarkxy/editor/README.zh-CN.md) | 停在对话侧边的 Notion 风格 Markdown 编辑器：每次发送前自动同步最新改稿增量与光标位置，支持 Agent 并发续写、润色、校对与单补丁撤回，打字不撞车。 | [klarkxy](https://github.com/klarkxy) |
@@ -134,6 +135,7 @@ MiniMax Code Agent 通过宿主 MCP 客户端与 MiniApp 协作。业务请求�
 | [天气 · 行情挂件](plugins/lixiangroir-ideal/weather-news-float/README.zh-CN.md) | 一个常驻桌面的迷你挂件：当前天气、三天预报、一份短自选行情和几条要闻，从侧边栏弹成自己的置顶小窗 | [lixiangroir-Ideal](https://github.com/lixiangroir-Ideal) |
 | [Boldy 光照实验室](plugins/mixasko/boldy-lighting-laboratory/) | 基于 3D 人台的 Three.js 物理光照参考：13 个示意性光照预设，可调主光、环境光/补光、曝光、相机、头部与面部表情变形，并保存光照配方。人台 GLB 需自行提供。 | [Mixasko](https://github.com/Mixasko) |
 | [分析工作台](plugins/moonlightclarity/analysis-workbench/) | 和 Agent 一起解决难题：用证据检验每种解释，按页引用资料，用 581 种方法检验结论，并找出遗漏 | [MoonlightClarity](https://github.com/MoonlightClarity) |
+| [简历 HR 评估工作台](plugins/mypc1995/resume-hr-review/README.zh-CN.md) | 以 HR 视角给简历打分，并逐项核对时间线、指标口径与前后表述。 | [mypc1995](https://github.com/mypc1995) |
 | [MiniMax Code 配置管理器](plugins/orangenekoo/minimaxcode-config-manager/README.zh-CN.md) | 在本机选择、加密备份并预览恢复模型与供应商、默认模型偏好、用户 MCP 和个人规则；敏感项强制使用 AES-256-GCM 加密，导入前逐项展示差异并确认。 | [OrangeNekoo](https://github.com/OrangeNekoo) |
 | [会话 Token 花费面板](plugins/psypan826-glitch/session-cost-panel/README.zh-CN.md) | 按会话、轮次和单次调用查看 Token 消耗，并按你填写的单价估算费用。 | [seeu-panpan](https://github.com/psypan826-glitch) |
 | [手势吉他](plugins/renmiantaohua123/gesture-guitar/README.zh-CN.md) | 用摄像头捕捉手势弹吉他，内置曲目跟弹与实时判定；手部追踪与音频合成全部在本机完成。 | [yuancoder](https://github.com/renmiantaohua123) |
