@@ -1,0 +1,489 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>多 Agent 群聊室</title>
+<style>
+*,*::before,*::after{box-sizing:border-box}
+:root{
+  --mcode-bg:#ffffff;--mcode-bg-secondary:#f5f5f5;--mcode-surface:#ffffff;--mcode-surface-muted:#fafafa;
+  --mcode-text:#171717;--mcode-text-muted:#666666;--mcode-text-subtle:#adadad;
+  --mcode-border:#0a0a0a14;--mcode-border-strong:#0a0a0af2;
+  --mcode-accent:#0094fc;--mcode-success:#04b54b;--mcode-warning:#f56811;--mcode-danger:#f73646;
+  --mcode-primary-action-bg:#171717;--mcode-primary-action-text:#ffffff;
+  --mono:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+html[data-theme="dark"]{
+  --mcode-bg:#171717;--mcode-bg-secondary:#1c1c1c;--mcode-surface:#262626;--mcode-surface-muted:#262626;
+  --mcode-text:#ededed;--mcode-text-muted:#949494;--mcode-text-subtle:#666666;
+  --mcode-border:#ffffff14;--mcode-border-strong:#fffffff2;
+  --mcode-accent:#0077d9;--mcode-success:#009c3d;--mcode-warning:#e25507;--mcode-danger:#e31937;
+  --mcode-primary-action-bg:#ffffff;--mcode-primary-action-text:#171717;
+}
+@media (prefers-color-scheme:dark){
+  html:not([data-theme]){
+    --mcode-bg:#171717;--mcode-bg-secondary:#1c1c1c;--mcode-surface:#262626;--mcode-surface-muted:#262626;
+    --mcode-text:#ededed;--mcode-text-muted:#949494;--mcode-text-subtle:#666666;
+    --mcode-border:#ffffff14;--mcode-border-strong:#fffffff2;
+    --mcode-accent:#0077d9;--mcode-success:#009c3d;--mcode-warning:#e25507;--mcode-danger:#e31937;
+    --mcode-primary-action-bg:#ffffff;--mcode-primary-action-text:#171717;
+  }
+}
+html,body{background:var(--mcode-bg);color:var(--mcode-text)}
+body{margin:0;font-family:ui-sans-serif,-apple-system,system-ui,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14px;line-height:1.55;-webkit-font-smoothing:antialiased}
+h1,h2,h3{margin:0;font-weight:600}
+p{margin:0}
+button{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--mcode-accent);outline-offset:2px;border-radius:4px}
+.mono{font-family:var(--mono)}
+
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 20px;border-bottom:1px solid var(--mcode-border)}
+.topbar h1{font-size:18px;line-height:28px}
+.topbar .sub{font-size:12px;color:var(--mcode-text-muted)}
+.top-actions{display:flex;align-items:center;gap:8px}
+
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;padding:0 12px;border-radius:8px;border:1px solid var(--mcode-border);background:var(--mcode-surface);color:var(--mcode-text);font-size:13px;cursor:pointer;transition:background .12s ease-out,border-color .12s ease-out}
+.btn:hover{background:var(--mcode-surface-muted);border-color:var(--mcode-border-strong)}
+.btn.primary{background:var(--mcode-primary-action-bg);color:var(--mcode-primary-action-text);border-color:transparent}
+.btn.primary:hover{opacity:.88;background:var(--mcode-primary-action-bg)}
+.btn.danger{color:var(--mcode-danger);border-color:color-mix(in srgb,var(--mcode-danger) 40%,transparent)}
+.btn.sm{height:26px;padding:0 9px;font-size:12px}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+select,input[type=text]{height:32px;padding:0 9px;border-radius:8px;border:1px solid var(--mcode-border);background:var(--mcode-surface);color:var(--mcode-text);font-size:13px}
+
+.shell{display:grid;grid-template-columns:236px minmax(0,1fr) 296px;gap:16px;padding:16px 20px 32px;align-items:start}
+.panel{border:1px solid var(--mcode-border);border-radius:12px;background:var(--mcode-surface);overflow:hidden}
+.panel h2{font-size:13px;line-height:20px;padding:12px 14px 8px}
+.panel .body{padding:0 14px 14px}
+.sep{height:1px;background:var(--mcode-border);margin:4px 0 12px}
+.list{display:flex;flex-direction:column;gap:6px}
+.row{display:flex;align-items:center;gap:8px}
+.row.between{justify-content:space-between}
+.muted{color:var(--mcode-text-muted)}
+.subtle{color:var(--mcode-text-subtle)}
+.tiny{font-size:12px}
+.label{font-size:12px;color:var(--mcode-text-subtle);margin-bottom:6px}
+
+.avatar{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:12px;font-weight:600;flex:none}
+.chip{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;font-size:11px;border:1px solid var(--mcode-border);color:var(--mcode-text-muted);background:var(--mcode-surface-muted)}
+.chip.ok{color:var(--mcode-success);border-color:color-mix(in srgb,var(--mcode-success) 35%,transparent)}
+.chip.run{color:var(--mcode-accent);border-color:color-mix(in srgb,var(--mcode-accent) 35%,transparent)}
+.chip.stop{color:var(--mcode-danger);border-color:color-mix(in srgb,var(--mcode-danger) 35%,transparent)}
+
+.goal{border:1px solid var(--mcode-border);border-radius:12px;background:var(--mcode-surface);padding:14px;margin-bottom:12px}
+.goal textarea{width:100%;min-height:72px;resize:vertical;border-radius:8px;border:1px solid var(--mcode-border);background:var(--mcode-surface-muted);color:var(--mcode-text);font:inherit;font-size:13px;padding:9px 10px;line-height:1.6}
+.goal .actions{display:flex;align-items:center;gap:8px;margin-top:10px}
+
+.chat{border:1px solid var(--mcode-border);border-radius:12px;background:var(--mcode-surface);display:flex;flex-direction:column;min-height:520px;max-height:calc(100vh - 210px)}
+.chat-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;border-bottom:1px solid var(--mcode-border)}
+.chat-head h2{font-size:14px}
+.messages{flex:1;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:12px}
+.msg{display:flex;gap:9px;align-items:flex-start}
+.msg .bubble{min-width:0;flex:1}
+.msg .who{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--mcode-text-muted);margin-bottom:3px}
+.msg .who b{color:var(--mcode-text);font-weight:600}
+.msg .text{font-size:13px;line-height:1.65;white-space:pre-wrap;word-break:break-word}
+.msg.user .avatar{background:var(--mcode-primary-action-bg)}
+.msg.user .who b{color:var(--mcode-text)}
+.sys{align-self:center;max-width:92%;text-align:center;font-size:12px;color:var(--mcode-text-subtle);background:var(--mcode-surface-muted);border-radius:999px;padding:3px 12px}
+.approval{align-self:stretch;border:1px solid color-mix(in srgb,var(--mcode-warning) 40%,transparent);background:color-mix(in srgb,var(--mcode-warning) 8%,transparent);border-radius:10px;padding:10px 12px;display:flex;align-items:center;justify-content:space-between;gap:10px}
+.approval .t{font-size:13px}
+.bar{height:6px;border-radius:999px;background:var(--mcode-surface-muted);overflow:hidden}
+.bar > i{display:block;height:100%;background:var(--mcode-accent);border-radius:999px;transition:width .3s ease-out}
+.task{border:1px solid var(--mcode-border);border-radius:9px;padding:8px 10px;background:var(--mcode-surface-muted)}
+.task .t{font-size:13px}
+.task .tid{font-size:11px;color:var(--mcode-text-subtle);margin-right:4px;font-weight:600}
+.task .m{font-size:11px;color:var(--mcode-text-subtle);margin-top:3px}
+.conclusion{border:1px solid color-mix(in srgb,var(--mcode-success) 35%,transparent);background:color-mix(in srgb,var(--mcode-success) 7%,transparent);border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.65}
+.empty{padding:36px 16px;text-align:center;color:var(--mcode-text-subtle);font-size:13px}
+.warnbar{margin-bottom:12px;border:1px solid color-mix(in srgb,var(--mcode-danger) 40%,transparent);background:color-mix(in srgb,var(--mcode-danger) 7%,transparent);border-radius:10px;padding:10px 12px;font-size:13px}
+@media (max-width:1100px){.shell{grid-template-columns:1fr}.chat{max-height:none}}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div>
+    <h1>多 Agent 群聊室</h1>
+    <p class="sub">把多个 Agent 拉进同一个房间：轮流发言、互相分工，直到目标收敛。</p>
+  </div>
+  <div class="top-actions">
+    <select id="roomSelect" aria-label="选择房间"></select>
+    <button id="newRoom" class="btn" type="button">新建房间</button>
+    <button id="themeBtn" class="btn" type="button">主题：跟随系统</button>
+  </div>
+</header>
+
+<div class="shell">
+  <aside class="panel">
+    <h2>群聊成员</h2>
+    <div class="body">
+      <div id="participantList" class="list"></div>
+      <div class="sep" style="margin-top:14px"></div>
+      <div class="label">加入已安装的 Agent</div>
+      <div class="row">
+        <select id="agentSelect" style="flex:1;min-width:0" aria-label="选择已安装的 Agent"></select>
+        <button id="addAgent" class="btn sm" type="button">加入</button>
+      </div>
+      <p class="tiny subtle" id="agentHint" style="margin-top:8px"></p>
+    </div>
+  </aside>
+
+  <main>
+    <div id="warnbar" class="warnbar" hidden></div>
+    <div class="goal">
+      <div class="label">目标</div>
+      <textarea id="goalInput" placeholder="例如：给这个开源项目补一套端到端测试，并在 README 里写清怎么跑"></textarea>
+      <div class="actions">
+        <button id="startBtn" class="btn primary" type="button">开始协商</button>
+        <button id="stopBtn" class="btn danger" type="button" disabled>停止</button>
+        <span id="runState" class="tiny muted"></span>
+      </div>
+    </div>
+    <section class="chat" aria-label="群聊记录">
+      <div class="chat-head">
+        <h2 id="chatTitle">群聊记录</h2>
+        <span id="roundInfo" class="tiny muted"></span>
+      </div>
+      <div id="messages" class="messages"></div>
+    </section>
+  </main>
+
+  <aside class="panel">
+    <h2>分工与进度</h2>
+    <div class="body">
+      <div class="row between" style="margin-bottom:6px">
+        <span class="tiny muted">整体进度</span>
+        <span id="progressText" class="tiny mono">0%</span>
+      </div>
+      <div class="bar"><i id="progressBar" style="width:0%"></i></div>
+      <div class="sep" style="margin-top:14px"></div>
+      <div class="label">任务板</div>
+      <div id="taskList" class="list"></div>
+      <div class="sep" style="margin-top:14px"></div>
+      <div class="label">结论</div>
+      <div id="conclusion"></div>
+    </div>
+  </aside>
+</div>
+
+<script>
+const state = { room: null, rooms: [], agents: [], roles: [], theme: 'system', timer: null, lastMessageId: null };
+
+const $ = (sel) => document.querySelector(sel);
+
+async function api(path, options) {
+  const res = await fetch(path, {
+    headers: { 'content-type': 'application/json' },
+    ...options,
+    body: options && options.body ? JSON.stringify(options.body) : undefined
+  });
+  try { return await res.json(); } catch (error) { return { error: 'bad_response' }; }
+}
+
+function esc(text) {
+  return String(text == null ? '' : text)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function colorFor(name) {
+  const map = { '主持人': '#0094fc', '规划者': '#7c5cff', '执行者': '#04b54b', '审查者': '#f56811', '你': '#171717', '系统': '#8a8a8a' };
+  if (map[name]) return map[name];
+  let hash = 0;
+  for (const ch of String(name)) hash = (hash * 31 + ch.charCodeAt(0)) % 360;
+  return 'hsl(' + hash + ' 55% 45%)';
+}
+
+function statusChip(status) {
+  if (status === 'running') return '<span class="chip run">协商中</span>';
+  if (status === 'converged') return '<span class="chip ok">已收敛</span>';
+  if (status === 'stopped') return '<span class="chip stop">已停止</span>';
+  if (status === 'error') return '<span class="chip stop">出错</span>';
+  return '<span class="chip">待开始</span>';
+}
+
+async function bootstrap() {
+  const data = await api('/api/bootstrap');
+  state.agents = data.agents || [];
+  state.roles = data.roles || [];
+  state.rooms = data.rooms || [];
+  renderRoomSelect();
+  renderAgentSelect();
+  renderParticipants();
+  if (state.rooms.length) await selectRoom(state.rooms[0].id);
+  else await createRoom();
+  schedulePoll();
+}
+
+function renderRoomSelect() {
+  const select = $('#roomSelect');
+  select.innerHTML = '';
+  for (const room of state.rooms) {
+    const option = document.createElement('option');
+    option.value = room.id;
+    option.textContent = room.title + (room.status === 'running' ? ' · 协商中' : '');
+    if (state.room && state.room.id === room.id) option.selected = true;
+    select.appendChild(option);
+  }
+}
+
+function renderAgentSelect() {
+  const select = $('#agentSelect');
+  const joined = new Set((state.room ? state.room.participants : []).map((p) => p.agentName).filter(Boolean));
+  const available = state.agents.filter((a) => !joined.has(a.name));
+  select.innerHTML = '';
+  for (const agent of available) {
+    const option = document.createElement('option');
+    option.value = agent.name;
+    option.textContent = agent.displayName || agent.name;
+    select.appendChild(option);
+  }
+  $('#agentHint').textContent = available.length
+    ? '本机已安装 ' + available.length + ' 个可用 Agent。'
+    : '没有可加入的已装 Agent；内置四个角色已经可以协商。';
+  $('#addAgent').disabled = available.length === 0;
+}
+
+function renderParticipants() {
+  const list = $('#participantList');
+  list.innerHTML = '';
+  const participants = state.room ? state.room.participants : [];
+  for (const participant of participants) {
+    const row = document.createElement('div');
+    row.className = 'row between';
+    const left = document.createElement('div');
+    left.className = 'row';
+    const avatar = document.createElement('span');
+    avatar.className = 'avatar';
+    avatar.style.background = participant.color || colorFor(participant.name);
+    avatar.textContent = (participant.name || '?').slice(0, 1);
+    const name = document.createElement('div');
+    name.innerHTML = '<div style="font-size:13px">' + esc(participant.name) + '</div>' +
+      '<div class="tiny subtle">' + esc(participant.brief || '') + '</div>';
+    left.append(avatar, name);
+    row.appendChild(left);
+    if (participant.kind === 'agent') {
+      const remove = document.createElement('button');
+      remove.className = 'btn sm';
+      remove.type = 'button';
+      remove.textContent = '移出';
+      remove.addEventListener('click', async () => {
+        const result = await api('/api/rooms/' + state.room.id + '/participants?id=' + encodeURIComponent(participant.id), { method: 'DELETE' });
+        if (result.room) applyRoom(result.room);
+      });
+      row.appendChild(remove);
+    }
+    list.appendChild(row);
+  }
+}
+
+function renderMessages() {
+  const box = $('#messages');
+  const messages = state.room ? state.room.messages : [];
+  const lastId = messages.length ? messages[messages.length - 1].id : null;
+  if (lastId === state.lastMessageId && messages.length) return;
+  state.lastMessageId = lastId;
+  box.innerHTML = '';
+  if (!messages.length) {
+    box.innerHTML = '<div class="empty">还没有人发言。写下目标，点「开始协商」。</div>';
+    return;
+  }
+  for (const message of messages) {
+    if (message.kind === 'system') {
+      const node = document.createElement('div');
+      node.className = 'sys';
+      node.textContent = message.text;
+      box.appendChild(node);
+      continue;
+    }
+    if (message.kind === 'approval') {
+      const node = document.createElement('div');
+      node.className = 'approval';
+      node.innerHTML = '<div class="t"><b>' + esc(message.author) + '</b> 需要一次授权才能继续执行。</div>';
+      const actions = document.createElement('div');
+      actions.className = 'row';
+      const allow = document.createElement('button');
+      allow.className = 'btn sm primary';
+      allow.type = 'button';
+      allow.textContent = '允许一次';
+      allow.addEventListener('click', () => respondApproval(message.requestId, 'allowOnce'));
+      const deny = document.createElement('button');
+      deny.className = 'btn sm';
+      deny.type = 'button';
+      deny.textContent = '拒绝';
+      deny.addEventListener('click', () => respondApproval(message.requestId, 'deny'));
+      actions.append(allow, deny);
+      node.appendChild(actions);
+      box.appendChild(node);
+      continue;
+    }
+    const node = document.createElement('div');
+    node.className = 'msg' + (message.kind === 'user' ? ' user' : '');
+    const avatar = document.createElement('span');
+    avatar.className = 'avatar';
+    avatar.style.background = message.kind === 'user' ? 'var(--mcode-primary-action-bg)' : (message.color || colorFor(message.author));
+    avatar.textContent = (message.author || '?').slice(0, 1);
+    const bubble = document.createElement('div');
+    bubble.className = 'bubble';
+    const who = document.createElement('div');
+    who.className = 'who';
+    who.innerHTML = '<b>' + esc(message.author) + '</b>';
+    if (typeof message.progress === 'number') {
+      const chip = document.createElement('span');
+      chip.className = 'chip';
+      chip.textContent = '进度 ' + Math.round(message.progress * 100) + '%';
+      who.appendChild(chip);
+    }
+    const text = document.createElement('div');
+    text.className = 'text';
+    text.textContent = message.text;
+    bubble.append(who, text);
+    node.append(avatar, bubble);
+    box.appendChild(node);
+  }
+  box.scrollTop = box.scrollHeight;
+}
+
+function renderTasks() {
+  const list = $('#taskList');
+  list.innerHTML = '';
+  const tasks = state.room ? state.room.tasks : [];
+  if (!tasks.length) {
+    list.innerHTML = '<p class="tiny subtle">还没有子任务。Agent 发言时用 assign 字段分工，就会出现在这里。</p>';
+    return;
+  }
+  const statusText = { todo: '待办', doing: '进行中', done: '已完成' };
+  tasks.forEach((task, index) => {
+    const node = document.createElement('div');
+    node.className = 'task';
+    node.innerHTML = '<div class="t"><span class="tid">T' + (task.seq || index + 1) + '</span>' + esc(task.title) + '</div>' +
+      '<div class="m">' + esc(task.owner || '待认领') + ' · ' + esc(statusText[task.status] || task.status) + '</div>';
+    list.appendChild(node);
+  });
+}
+
+function renderMeta() {
+  const room = state.room;
+  const running = room && room.status === 'running';
+  $('#startBtn').disabled = !room || running;
+  $('#stopBtn').disabled = !running;
+  $('#runState').innerHTML = room ? statusChip(room.status) : '';
+  $('#chatTitle').textContent = room ? room.title : '群聊记录';
+  $('#roundInfo').textContent = room && room.round ? '第 ' + room.round + ' 轮' : '';
+  const progress = room ? Math.round((room.progress || 0) * 100) : 0;
+  $('#progressText').textContent = progress + '%';
+  $('#progressBar').style.width = progress + '%';
+  const conclusion = $('#conclusion');
+  if (room && room.conclusion) {
+    conclusion.innerHTML = '<div class="conclusion">' + esc(room.conclusion) + '</div>';
+  } else {
+    conclusion.innerHTML = '<p class="tiny subtle">' + (running ? '协商进行中…' : '还没有结论。') + '</p>';
+  }
+  const warn = $('#warnbar');
+  if (room && room.error) {
+    warn.hidden = false;
+    warn.textContent = '协商出错：' + room.error + '（若是权限被关闭，请在插件设置里重新开启 Agent 权限后重试）';
+  } else {
+    warn.hidden = true;
+  }
+}
+
+function applyRoom(room) {
+  state.room = room;
+  renderParticipants();
+  renderAgentSelect();
+  renderMessages();
+  renderTasks();
+  renderMeta();
+}
+
+async function selectRoom(id) {
+  const result = await api('/api/rooms/' + id);
+  if (result.room) applyRoom(result.room);
+}
+
+async function createRoom() {
+  const title = '群聊 ' + new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+  const result = await api('/api/rooms', { method: 'POST', body: { title } });
+  if (result.room) {
+    state.rooms.unshift({ id: result.room.id, title: result.room.title, status: result.room.status });
+    renderRoomSelect();
+    applyRoom(result.room);
+  }
+}
+
+function schedulePoll() {
+  if (state.timer) clearTimeout(state.timer);
+  const tick = async () => {
+    if (!state.room || document.visibilityState === 'hidden') {
+      state.timer = setTimeout(tick, state.room && state.room.status === 'running' ? 1200 : 4000);
+      return;
+    }
+    const result = await api('/api/rooms/' + state.room.id);
+    if (result.room) {
+      const wasRunning = state.room.status === 'running';
+      applyRoom(result.room);
+      if (wasRunning && result.room.status !== 'running') {
+        const data = await api('/api/rooms');
+        state.rooms = data.rooms || state.rooms;
+        renderRoomSelect();
+      }
+    }
+    state.timer = setTimeout(tick, state.room && state.room.status === 'running' ? 1200 : 4000);
+  };
+  state.timer = setTimeout(tick, 1200);
+}
+
+$('#newRoom').addEventListener('click', () => { void createRoom(); });
+$('#roomSelect').addEventListener('change', (event) => { void selectRoom(event.target.value); });
+$('#startBtn').addEventListener('click', async () => {
+  if (!state.room) return;
+  const goal = $('#goalInput').value.trim();
+  if (!goal) { $('#goalInput').focus(); return; }
+  const result = await api('/api/rooms/' + state.room.id + '/goal', { method: 'POST', body: { goal } });
+  if (result.room) applyRoom(result.room);
+});
+$('#stopBtn').addEventListener('click', async () => {
+  if (!state.room) return;
+  const result = await api('/api/rooms/' + state.room.id + '/stop', { method: 'POST', body: {} });
+  if (result.room) applyRoom(result.room);
+});
+$('#addAgent').addEventListener('click', async () => {
+  if (!state.room) return;
+  const agentName = $('#agentSelect').value;
+  if (!agentName) return;
+  const result = await api('/api/rooms/' + state.room.id + '/participants', { method: 'POST', body: { agentName } });
+  if (result.room) applyRoom(result.room);
+});
+$('#themeBtn').addEventListener('click', () => {
+  state.theme = state.theme === 'system' ? 'light' : state.theme === 'light' ? 'dark' : 'system';
+  if (state.theme === 'system') document.documentElement.removeAttribute('data-theme');
+  else document.documentElement.setAttribute('data-theme', state.theme);
+  $('#themeBtn').textContent = '主题：' + (state.theme === 'system' ? '跟随系统' : state.theme === 'light' ? '浅色' : '深色');
+  try { localStorage.setItem('agent-roundtable.theme', state.theme); } catch (error) { /* 忽略 */ }
+});
+try {
+  const saved = localStorage.getItem('agent-roundtable.theme');
+  if (saved) {
+    state.theme = saved;
+    if (saved !== 'system') document.documentElement.setAttribute('data-theme', saved);
+    $('#themeBtn').textContent = '主题：' + (saved === 'light' ? '浅色' : '深色');
+  }
+} catch (error) { /* 忽略 */ }
+
+async function respondApproval(requestId, decision) {
+  const room = state.room;
+  if (!room || !requestId) return;
+  const entry = (room.approvals || []).find((a) => a.requestId === requestId);
+  if (!entry) return;
+  const result = await api('/api/rooms/' + room.id + '/approvals', {
+    method: 'POST',
+    body: { requestId: entry.requestId, sessionId: entry.sessionId, decision }
+  });
+  if (result.room) applyRoom(result.room);
+}
+
+void bootstrap();
+</script>
+</body>
+</html>
