@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "Super Kanban",
+    "description": "Turn chat replies into tasks, track progress and review deliverables. AI is optional. Requires MiniMax Code 3.1.20 or later.",
+    "credit": "[topmindspace](https://github.com/topmindspace)"
+  },
+  "zh-CN": {
+    "title": "Super Kanban · 个人工作台",
+    "description": "把对话里的待办变成任务卡，跟进进展，核对交付。可选 AI 提炼。需要 MiniMax Code 3.1.20 或更高版本。",
+    "credit": "[topmindspace](https://github.com/topmindspace)",
+    "readme": "README.zh-CN.md"
+  }
+}
