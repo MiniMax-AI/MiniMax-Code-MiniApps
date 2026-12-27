@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>脑图秒成 · 工程职责脑图与新手阅读路线</title>
+<link rel="stylesheet" href="/app.css" />
+</head>
+<body>
+<header class="app-header">
+  <div class="brand">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="6" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/>
+      <path d="M7.2 11.2 10 7.4M7.2 12.8 10 13.4M14.2 12h2.6"/>
+    </svg>
+    <div>
+      <h1>脑图秒成</h1>
+      <p>读取源码工程 → 职责脑图、调用链与新手阅读路线</p>
+    </div>
+  </div>
+  <div class="header-actions">
+    <span id="status" class="status" role="status">就绪</span>
+    <button id="btn-export" class="btn" type="button">导出</button>
+    <button id="btn-analyze" class="btn primary" type="button">生成脑图</button>
+  </div>
+</header>
+<div class="layout">
+  <aside class="sidebar" aria-label="工程设置">
+    <section class="field">
+      <h2>工程目录</h2>
+      <input id="input-path" type="text" placeholder="C:\Users\...你的工程目录" aria-label="工程目录绝对路径" />
+      <div class="row" style="margin-top:8px">
+        <button id="btn-browse" class="btn small" type="button">浏览目录</button>
+        <button id="btn-preset" class="btn small" type="button">演示工程</button>
+      </div>
+      <div id="recent-box" style="margin-top:8px"></div>
+    </section>
+    <section class="field">
+      <h2>重点文件</h2>
+      <div id="focus-files" class="list-check"></div>
+      <p class="status" style="margin:6px 0 0">不选则分析全部文件</p>
+    </section>
+    <section class="field">
+      <h2>想理解的业务流程</h2>
+      <textarea id="input-flow" placeholder="例如：串口收包到解析出读数" aria-label="想理解的业务流程"></textarea>
+    </section>
+    <section class="field">
+      <h2>教学注释（写入源文件）</h2>
+      <p class="status" style="margin:0 0 8px">以老师视角给类 / 方法 / 关键字段加讲解注释。写入前先预览，写入时自动备份原文件，可一键回滚。</p>
+      <div id="teach-opts" class="chips" style="margin-bottom:8px"></div>
+      <div id="teach-write-box" class="notice"></div>
+      <button id="btn-teach-preview" class="btn block" type="button">预览教学注释</button>
+    </section>
+  </aside>
+  <main class="main">
+    <div class="toolbar">
+      <input id="input-search" class="search" type="search" placeholder="搜索类 / 方法" aria-label="搜索类或方法" />
+      <div class="chips" id="level-filter" role="group" aria-label="层级筛选"></div>
+      <div class="chips" id="layer-chips" role="group" aria-label="按职责层筛选"></div>
+      <select id="chain-select" style="width:230px" aria-label="切换调用链"></select>
+      <span class="spacer"></span>
+      <span id="map-stats" class="status"></span>
+    </div>
+    <nav class="tabs" id="tabs" role="tablist" aria-label="章节"></nav>
+    <div id="panels"></div>
+  </main>
+  <aside class="detail" id="detail" aria-label="节点详情" hidden></aside>
+</div>
+<script src="/app.js"></script>
+</body>
+</html>
