@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "VS Code Web",
+    "description": "Open a full VS Code Web editor beside the conversation: the current project folder, extensions, terminal and Git, served by a local VS Code Server the plugin installs and runs for you.",
+    "credit": "[ZRL4142142](https://github.com/ZRL4142142)"
+  },
+  "zh-CN": {
+    "title": "VS Code Web 编辑器",
+    "description": "在对话侧边栏打开完整的 VS Code 网页版编辑器：直接打开当前会话的项目目录，扩展、终端和 Git 都能用，VS Code Server 由插件在本机安装和运行。",
+    "credit": "[ZRL4142142](https://github.com/ZRL4142142)",
+    "readme": "README.zh-CN.md"
+  }
+}

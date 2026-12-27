@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "mcode-plugin-vscode",
+  "displayName": "VS Code Web",
+  "version": "1.0.0",
+  "description": "VS Code Web in the MiniMax Code side panel: installs and runs a local VS Code Server and opens the current conversation's project folder.",
+  "author": "ZRL4142142",
+  "icon": "icon.png",
+  "category": "Code",
+  "exampleQueries": [
+    "在侧边栏打开 VS Code，看看当前项目",
+    "打开 VS Code Web 编辑器",
+    "Open VS Code beside the conversation"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}

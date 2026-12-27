@@ -1,0 +1,16 @@
+{
+  "name": "mcode-plugin-vscode",
+  "version": "1.0.0",
+  "private": true,
+  "description": "VS Code Web in the MiniMax Code side panel; a Mini App that installs and manages a local VS Code Server.",
+  "license": "MIT",
+  "author": "ZRL4142142",
+  "type": "module",
+  "scripts": {
+    "test": "node --test \"tests/*.test.mjs\""
+  },
+  "mcode": {
+    "schemaVersion": 2,
+    "miniApp": "./miniapp/miniapp.json"
+  }
+}
