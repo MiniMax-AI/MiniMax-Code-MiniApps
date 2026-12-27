@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "name": "designcraft-books",
+  "displayName": "Libros DesignCraft",
+  "version": "1.2.1",
+  "description": "Gestiona los libros de DesignCraft y exporta el libro completo a un único PDF con el CLI.",
+  "author": "scopweb",
+  "icon": "icon.png",
+  "category": "Other",
+  "exampleQueries": [
+    "Abre mi libro de DesignCraft y exporta el libro completo a PDF."
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
