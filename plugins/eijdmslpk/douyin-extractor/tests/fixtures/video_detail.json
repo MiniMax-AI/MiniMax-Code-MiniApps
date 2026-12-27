@@ -1,0 +1,53 @@
+{
+ "aweme_id": "7710947366588779819",
+ "desc": "纯视频作品 fixture",
+ "author": {
+  "nickname": "fixture-author"
+ },
+ "aweme_type": 0,
+ "media_type": 4,
+ "is_slides": false,
+ "is_multi_content": 0,
+ "duration": 12000,
+ "video": {
+  "duration": 12000,
+  "width": 1920,
+  "height": 1080,
+  "play_addr": {
+   "uri": "v0300fg10000fixtureuri",
+   "url_list": [
+    "https://v26-web.douyinvod.com/fixture/video.mp4"
+   ]
+  },
+  "bit_rate": [
+   {
+    "gear_name": "normal_1080_0",
+    "bit_rate": 2500000,
+    "FPS": 30,
+    "play_addr": {
+     "data_size": 3145728,
+     "width": 1920,
+     "height": 1080,
+     "uri": "v0300fg10000fixtureuri1080",
+     "url_list": [
+      "https://v26-web.douyinvod.com/fixture/video_1080.mp4"
+     ]
+    }
+   },
+   {
+    "gear_name": "normal_720_0",
+    "bit_rate": 1200000,
+    "FPS": 30,
+    "play_addr": {
+     "data_size": 1572864,
+     "width": 1280,
+     "height": 720,
+     "uri": "v0300fg10000fixtureuri720",
+     "url_list": [
+      "https://v26-web.douyinvod.com/fixture/video_720.mp4"
+     ]
+    }
+   }
+  ]
+ }
+}

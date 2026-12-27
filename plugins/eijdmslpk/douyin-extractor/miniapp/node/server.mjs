@@ -155,10 +155,56 @@ async function handle(request, response, url, deps) {
     }
     const result = await runParse(link, sessionDir, context);
     if (!result.ok) {
-      respondJson(response, 502, { error: result.error || '解析失败' });
+      respondJson(response, 502, {
+        error: result.error || '解析失败',
+        kind: result.kind || 'unknown',
+        kindLabel: result.kindLabel,
+        snapshot: result.snapshot || null,
+      });
       return;
     }
     respondJson(response, 200, result);
+    return;
+  }
+
+  if (request.method === 'POST' && path === '/api/download-images') {
+    const body = await readJson(request);
+    const token = typeof body?.token === 'string' ? body.token : '';
+    const outDir = resolveOutDir(body?.outDir);
+    if (!TOKEN_RE.test(token)) {
+      respondJson(response, 400, { error: '下载参数无效，请重新解析' });
+      return;
+    }
+    const jobId = `j${++jobSeq}`;
+    const job = { id: jobId, state: 'running', got: 0, total: 0, message: '准备下载…' };
+    jobs.set(jobId, job);
+    startServiceJob(job, ['download-images', token, '--session-dir', sessionDir,
+      '--out', outDir], context, 'images');
+    respondJson(response, 202, { jobId });
+    return;
+  }
+
+  if (request.method === 'POST' && path === '/api/download-all') {
+    const body = await readJson(request);
+    const token = typeof body?.token === 'string' ? body.token : '';
+    const qualityId = typeof body?.qualityId === 'string' ? body.qualityId : '';
+    const outDir = resolveOutDir(body?.outDir);
+    if (!TOKEN_RE.test(token)) {
+      respondJson(response, 400, { error: '下载参数无效，请重新解析' });
+      return;
+    }
+    // qualityId 留空表示使用默认清晰度; 非空时必须匹配 QUALITY_RE,
+    // 非法值直接返回 400, 避免静默回退到默认清晰度。
+    if (qualityId && !QUALITY_RE.test(qualityId)) {
+      respondJson(response, 400, { error: '清晰度参数无效，请重新解析' });
+      return;
+    }
+    const jobId = `j${++jobSeq}`;
+    const job = { id: jobId, state: 'running', got: 0, total: 0, message: '准备下载…' };
+    jobs.set(jobId, job);
+    startServiceJob(job, ['download-all', token, ...(qualityId ? [qualityId] : []),
+      '--session-dir', sessionDir, '--out', outDir], context, 'all');
+    respondJson(response, 202, { jobId });
     return;
   }
 
@@ -174,7 +220,8 @@ async function handle(request, response, url, deps) {
     const jobId = `j${++jobSeq}`;
     const job = { id: jobId, state: 'running', got: 0, total: 0, message: '准备下载…' };
     jobs.set(jobId, job);
-    startDownload(job, token, qualityId, sessionDir, outDir, context);
+    startServiceJob(job, ['download', token, qualityId, '--session-dir', sessionDir,
+      '--out', outDir], context, 'video');
     respondJson(response, 202, { jobId });
     return;
   }
@@ -260,15 +307,30 @@ function runParse(link, sessionDir, context) {
         || (code === 0 ? '解析失败' : '解析失败，请确认链接有效')
         || '解析失败';
       if (err && !parsed) context.logger.warn('miniapp.parse.stderr');
-      resolve({ ok: false, error: message });
+      // 作品类型判定失败时, 把类型与字段快照一起回传, 页面据此展示排查信息
+      resolve({
+        ok: false,
+        error: message,
+        kind: parsed?.kind || 'unknown',
+        kindLabel: parsed?.kindLabel,
+        snapshot: parsed?.snapshot || null,
+      });
     });
   });
 }
 
-function startDownload(job, token, qualityId, sessionDir, outDir, context) {
+/**
+ * 统一的取件任务执行器: spawn douyin_service.py 并把 NDJSON 事件汇总成任务状态。
+ *
+ * mode:
+ *   'video'  视频档位下载 (字节进度)
+ *   'images' 图文原图 + 实况动态 (条目进度)
+ *   'all'    按作品类型自动分发 (mixed 时视频与图片两段进度)
+ */
+function startServiceJob(job, args, context, mode) {
   const child = spawn(
     PYTHON,
-    [SERVICE, 'download', token, qualityId, '--session-dir', sessionDir, '--out', outDir],
+    [SERVICE, ...args],
     {
       cwd: join(context.pluginRoot, 'miniapp/node'),
       windowsHide: true,
@@ -277,6 +339,8 @@ function startDownload(job, token, qualityId, sessionDir, outDir, context) {
   );
   children.add(child);
   job.child = child;
+  job.paths = [];
+  job.unit = mode === 'images' ? 'items' : 'bytes';
 
   let buffer = '';
   child.stdout.on('data', (chunk) => {
@@ -290,17 +354,35 @@ function startDownload(job, token, qualityId, sessionDir, outDir, context) {
       if (event.type === 'progress') {
         job.got = event.got ?? 0;
         job.total = event.total ?? 0;
-        job.message = '下载中…';
+        if (event.unit === 'items') {
+          job.unit = 'items';
+          job.message = `已下载 ${job.got}/${job.total} 项`;
+        } else {
+          job.unit = 'bytes';
+          job.message = '下载中…';
+        }
       } else if (event.type === 'done') {
-        job.state = 'done';
-        job.got = event.bytes ?? job.got;
-        job.total = event.total ?? job.got;
-        job.path = event.path;
-        job.label = event.label;
-        job.width = event.width;
-        job.height = event.height;
-        job.reused = event.reused === true;
-        job.message = job.reused ? '文件已存在，未重复下载' : '下载完成';
+        if (Array.isArray(event.paths)) {
+          job.paths = job.paths.concat(event.paths);
+          job.got = event.count ?? job.got;
+          job.total = event.total ?? job.got;
+          job.label = event.label;
+          job.manifest = event.manifest;
+          job.path = job.paths[0];
+          if (mode !== 'all') job.state = 'done';
+          job.message = `已保存 ${event.count ?? 0} 个文件`;
+        } else {
+          job.path = event.path;
+          if (event.path) job.paths = job.paths.concat([event.path]);
+          job.got = event.bytes ?? job.got;
+          job.total = event.total ?? job.got;
+          job.label = event.label;
+          job.width = event.width;
+          job.height = event.height;
+          job.reused = event.reused === true;
+          if (mode !== 'all') job.state = 'done';
+          job.message = job.reused ? '文件已存在，未重复下载' : '下载完成';
+        }
       } else if (event.type === 'error') {
         job.state = 'error';
         job.message = event.message || '下载失败';
@@ -309,7 +391,7 @@ function startDownload(job, token, qualityId, sessionDir, outDir, context) {
   });
 
   child.stderr.on('data', () => {
-    context.logger.warn('miniapp.download.stderr');
+    context.logger.warn(`miniapp.${mode}.stderr`);
   });
 
   child.on('error', () => {
@@ -324,7 +406,7 @@ function startDownload(job, token, qualityId, sessionDir, outDir, context) {
     if (job.state === 'running') {
       if (code === 0) {
         job.state = 'done';
-        job.message = '下载完成';
+        job.message = job.paths?.length ? `已保存 ${job.paths.length} 个文件` : '下载完成';
       } else {
         job.state = 'error';
         job.message = '下载未完成，可重试续传';
@@ -342,7 +424,10 @@ async function listFiles(dir) {
   }
   const result = [];
   for (const name of names) {
-    if (!name.toLowerCase().endsWith('.mp4')) continue;
+    const lower = name.toLowerCase();
+    if (!lower.endsWith('.mp4') && !lower.endsWith('.jpg') && !lower.endsWith('.jpeg')
+        && !lower.endsWith('.webp') && !lower.endsWith('.png')
+        && !lower.endsWith('.txt')) continue;   // .txt 是取件清单
     const full = join(dir, name);
     try {
       const info = await stat(full);
