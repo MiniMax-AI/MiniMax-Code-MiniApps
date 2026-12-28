@@ -323,6 +323,221 @@
         white-space: nowrap;
         border: 0;
       }
+      /* AI chat */
+      .chat-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      .chat-head-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+      .btn.small {
+        min-height: 30px;
+        padding: 0 10px;
+        border-radius: 8px;
+        font-size: 12px;
+        line-height: 16px;
+      }
+      .chat-feed {
+        margin-top: 12px;
+        min-height: 140px;
+        max-height: 420px;
+        overflow-y: auto;
+        padding: 12px;
+        border-radius: 10px;
+        border: 1px solid var(--mcode-border);
+        background: var(--mcode-bg-secondary);
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .chat-empty {
+        margin: auto;
+        padding: 24px 8px;
+        text-align: center;
+        font-size: 13px;
+        line-height: 20px;
+        color: var(--mcode-text-subtle);
+      }
+      .chat-msg { display: flex; flex-direction: column; max-width: 92%; min-width: 0; }
+      .chat-msg.user { align-self: flex-end; align-items: flex-end; }
+      .chat-msg.assistant { align-self: flex-start; align-items: flex-start; }
+      .chat-msg.tools, .chat-msg.card-item { align-self: stretch; max-width: 100%; }
+      .chat-who {
+        margin: 0 0 3px 4px;
+        font-size: 11px;
+        line-height: 14px;
+        font-weight: 500;
+        color: var(--mcode-text-muted);
+      }
+      .chat-bubble {
+        min-width: 0;
+        max-width: 100%;
+        padding: 9px 12px;
+        border-radius: 12px;
+        border: 1px solid var(--mcode-border);
+        background: var(--mcode-surface);
+        font-size: 13px;
+        line-height: 1.6;
+        overflow-wrap: anywhere;
+      }
+      .chat-msg.user .chat-bubble {
+        border-color: color-mix(in srgb, var(--mcode-accent) 24%, transparent);
+        background: color-mix(in srgb, var(--mcode-accent) 12%, var(--mcode-surface));
+      }
+      .chat-text { white-space: pre-wrap; }
+      .chat-text > :first-child { margin-top: 0; }
+      .chat-text > :last-child { margin-bottom: 0; }
+      .chat-text p { margin: 0 0 8px; }
+      .chat-text h3, .chat-text h4, .chat-text h5, .chat-text h6 { margin: 10px 0 6px; font-size: 14px; line-height: 20px; font-weight: 600; }
+      .chat-text ul, .chat-text ol { margin: 0 0 8px; padding-left: 20px; }
+      .chat-text li { margin: 2px 0; }
+      .chat-text blockquote { margin: 0 0 8px; padding: 2px 10px; border-left: 2px solid var(--mcode-border-strong); color: var(--mcode-text-muted); }
+      .chat-text hr { border: 0; border-top: 1px solid var(--mcode-border); margin: 10px 0; }
+      .chat-text code {
+        padding: 1px 5px;
+        border-radius: 5px;
+        background: var(--mcode-bg-secondary);
+        font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 12px;
+      }
+      .chat-text pre.chat-code {
+        margin: 0 0 8px;
+        padding: 8px 10px;
+        border-radius: 8px;
+        background: var(--mcode-bg-secondary);
+        overflow-x: auto;
+      }
+      .chat-text pre.chat-code code { padding: 0; background: transparent; white-space: pre; }
+      .chat-text a { color: var(--mcode-accent); text-decoration: underline; }
+      .chat-text .chat-table-wrap { overflow-x: auto; margin: 0 0 8px; }
+      .chat-text table { width: auto; min-width: 50%; font-size: 12px; }
+      .chat-text th, .chat-text td { padding: 4px 10px 4px 0; border-bottom: 1px solid var(--mcode-border); }
+      .chat-text .chat-task { color: var(--mcode-text-muted); }
+      .chat-note {
+        margin-top: 6px;
+        font-size: 12px;
+        line-height: 16px;
+        color: var(--mcode-text-muted);
+      }
+      .chat-note.error { color: var(--mcode-danger); }
+      .chat-typing::after {
+        content: '';
+        display: inline-block;
+        width: 2px;
+        height: 1em;
+        margin-left: 2px;
+        vertical-align: -2px;
+        background: var(--mcode-text-muted);
+        animation: chat-caret 1s steps(2, start) infinite;
+      }
+      @keyframes chat-caret { to { visibility: hidden; } }
+      .chat-tools {
+        align-self: flex-start;
+        padding: 2px 4px;
+        font-size: 12px;
+        line-height: 18px;
+        color: var(--mcode-text-muted);
+      }
+      .chat-card {
+        width: 100%;
+        padding: 12px;
+        border-radius: 10px;
+        border: 1px solid var(--mcode-border);
+        background: var(--mcode-surface);
+        font-size: 13px;
+        line-height: 1.55;
+      }
+      .chat-card-title { margin: 0 0 6px; font-weight: 600; overflow-wrap: anywhere; }
+      .chat-card-reason { margin: 0 0 8px; color: var(--mcode-text-muted); overflow-wrap: anywhere; }
+      .chat-card pre {
+        margin: 0 0 10px;
+        padding: 8px 10px;
+        max-height: 160px;
+        overflow: auto;
+        border-radius: 8px;
+        background: var(--mcode-bg-secondary);
+        font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 12px;
+        line-height: 1.5;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      .chat-card-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+      .chat-card-state { margin: 6px 0 0; font-size: 12px; color: var(--mcode-text-muted); }
+      .chat-card-state.error { color: var(--mcode-danger); }
+      .chat-card-plan { margin: 0 0 10px; }
+      .q-form { display: flex; flex-direction: column; gap: 10px; }
+      .q-step { margin: 0; padding: 0; border: 0; min-width: 0; }
+      .q-step legend { padding: 0; margin: 0 0 2px; font-weight: 500; overflow-wrap: anywhere; }
+      .q-desc { margin: 0 0 6px; font-size: 12px; color: var(--mcode-text-muted); }
+      .q-options { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; }
+      .q-opt {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        padding: 7px 10px;
+        border-radius: 8px;
+        border: 1px solid var(--mcode-border);
+        background: var(--mcode-surface-muted);
+        cursor: pointer;
+      }
+      .q-opt input { margin: 3px 0 0; flex: none; accent-color: var(--mcode-accent); }
+      .q-opt span { min-width: 0; overflow-wrap: anywhere; }
+      .q-opt small { display: block; margin-top: 2px; font-size: 12px; color: var(--mcode-text-muted); }
+      .q-other-input {
+        display: block;
+        width: 100%;
+        margin-top: 6px;
+        min-height: 32px;
+        padding: 5px 9px;
+        border-radius: 8px;
+        border: 1px solid var(--mcode-border);
+        background: var(--mcode-surface);
+        color: var(--mcode-text);
+        font: inherit;
+        font-size: 13px;
+      }
+      .q-other-input::placeholder { color: var(--mcode-text-subtle); }
+      .q-opt input:disabled, .q-other-input:disabled { opacity: 0.55; }
+      .q-summary { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+      .q-summary li { display: flex; flex-wrap: wrap; gap: 4px 8px; font-size: 12px; }
+      .q-sum-q { color: var(--mcode-text-muted); }
+      .q-sum-a { font-weight: 500; }
+      .chat-composer {
+        margin-top: 10px;
+        border: 1px solid var(--mcode-border);
+        border-radius: 10px;
+        background: var(--mcode-surface);
+        transition: border-color 150ms ease-out;
+      }
+      .chat-composer:focus-within { border-color: var(--mcode-accent); }
+      #chatText {
+        display: block;
+        width: 100%;
+        min-height: 42px;
+        max-height: 140px;
+        padding: 10px 12px 4px;
+        border: 0;
+        background: transparent;
+        color: var(--mcode-text);
+        font: inherit;
+        line-height: 22px;
+        resize: none;
+        overflow-y: hidden;
+      }
+      #chatText:focus-visible { outline: none; }
+      #chatText::placeholder { color: var(--mcode-text-subtle); }
+      .chat-compose-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 6px 8px 8px 12px;
+      }
+      .chat-compose-hint { font-size: 12px; line-height: 16px; color: var(--mcode-text-subtle); }
+      .chat-compose-actions { display: flex; gap: 8px; }
       @media (max-width: 720px) {
         .page { padding: 16px; gap: 16px; }
         .status-grid { grid-template-columns: 1fr; }
@@ -330,6 +545,7 @@
         .head .btn.primary { width: 100%; }
       }
       @media (prefers-reduced-motion: reduce) {
+        .chat-feed { scroll-behavior: auto; }
         *, *::before, *::after {
           transition: none !important;
           animation: none !important;
@@ -342,7 +558,7 @@
       <header class="head">
         <div>
           <h1>Skydive 电脑操作</h1>
-          <p id="subVersion" class="sub">v2.2.2 · 轻应用控制台</p>
+          <p id="subVersion" class="sub">v2.3.0 · 轻应用控制台</p>
         </div>
         <button id="primaryToggle" class="btn primary" type="button" disabled>读取中…</button>
       </header>
@@ -378,15 +594,40 @@
         <p id="capsuleFeedback" class="feedback" role="status" aria-live="polite">测试 AI 光标会在屏幕中央闪现一次，不影响你的鼠标。</p>
       </section>
 
-      <section class="card" aria-labelledby="askTitle">
-        <h2 id="askTitle">让 AI 操作</h2>
-        <label class="sr-only" for="askText">指令内容</label>
-        <textarea id="askText" rows="3" maxlength="4000" placeholder="例如：看看我的屏幕上现在是什么" spellcheck="false"></textarea>
-        <div class="chips" aria-label="常用指令">
-          <button class="chip" type="button" data-prompt="看看我的屏幕上现在是什么">看看屏幕上现在是什么</button>
-          <button class="chip" type="button" data-prompt="帮我打开计算器，算一下 12+34">打开计算器算 12+34</button>
-          <button class="chip" type="button" data-prompt="用 skydive-cu 看看当前最前面的应用是什么，读一下屏幕上的文字">读取最前面的应用和屏幕文字</button>
+      <section class="card" aria-labelledby="chatTitle">
+        <div class="chat-head">
+          <h2 id="chatTitle">和 AI 对话</h2>
+          <div class="chat-head-actions">
+            <button id="btnChatOpen" class="btn small" type="button" disabled>在侧栏打开</button>
+            <button id="btnChatNew" class="btn small" type="button" disabled>新对话</button>
+          </div>
         </div>
+        <div id="chatFeed" class="chat-feed" role="log" aria-label="AI 对话记录" tabindex="0">
+          <p class="chat-empty">正在读取对话记录…</p>
+        </div>
+        <div class="chips" aria-label="常用对话">
+          <button class="chip" type="button" data-chat-prompt="看看我的屏幕上现在是什么">看看屏幕上现在是什么</button>
+          <button class="chip" type="button" data-chat-prompt="帮我打开计算器，算一下 12+34">打开计算器算 12+34</button>
+          <button class="chip" type="button" data-chat-prompt="用 skydive-cu 看看当前最前面的应用是什么，读一下屏幕上的文字">读取最前面的应用和屏幕文字</button>
+        </div>
+        <form id="chatForm" class="chat-composer" novalidate>
+          <label class="sr-only" for="chatText">发送给 AI 的消息</label>
+          <textarea id="chatText" rows="1" maxlength="4000" placeholder="和 AI 说点什么，例如：看看我的屏幕上现在是什么" spellcheck="false" disabled></textarea>
+          <div class="chat-compose-bar">
+            <span class="chat-compose-hint">Enter 发送 · Shift+Enter 换行</span>
+            <div class="chat-compose-actions">
+              <button id="btnChatStop" class="btn small" type="button" hidden>停止</button>
+              <button id="btnChatSend" class="btn primary small" type="submit" disabled>发送</button>
+            </div>
+          </div>
+        </form>
+        <p id="chatFeedback" class="feedback" role="status" aria-live="polite"></p>
+      </section>
+
+      <section class="card" aria-labelledby="askTitle">
+        <h2 id="askTitle">填入主对话</h2>
+        <label class="sr-only" for="askText">指令内容</label>
+        <textarea id="askText" rows="3" maxlength="4000" placeholder="写一句要让 AI 做的事" spellcheck="false"></textarea>
         <div class="ask-actions">
           <button id="btnAppend" class="btn" type="button">填入对话输入框</button>
           <span class="muted">填入后检查内容，再按发送</span>
@@ -718,6 +959,1315 @@
           }
         }
 
+
+        // ---------------------------------------------------------------- AI chat
+
+        var CHAT_DRAFT_KEY = 'skydive-cu.chat.draft';
+        var CHAT_MAX_MESSAGES = 80;
+        var NOT_SENT_CODES = [
+          'CANCELLED', 'RUNTIME_UNAVAILABLE', 'PERMISSION_DENIED', 'NOT_PERMITTED',
+          'BUSY', 'INVALID_ARGUMENTS', 'TEXT_TOO_LARGE', 'APPROVAL_REQUIRED'
+        ];
+
+        var chatFeed = $('chatFeed');
+        var chatText = $('chatText');
+        var chatForm = $('chatForm');
+        var chatFeedback = $('chatFeedback');
+        var btnChatSend = $('btnChatSend');
+        var btnChatStop = $('btnChatStop');
+        var btnChatNew = $('btnChatNew');
+        var btnChatOpen = $('btnChatOpen');
+
+        var chat = {
+          sessionId: '',
+          items: [],
+          busy: false,
+          activeRequestId: '',
+          stopping: false,
+          pendingQuestion: null,
+          loaded: false,
+          agentAvailable: true,
+          opening: false,
+          stick: true,
+          persistTimer: 0,
+          persisting: false,
+          persistAgain: false
+        };
+        var activeStreamId = '';
+        var streamFrame = 0;
+        var streamEl = null;
+        var itemSeq = 0;
+
+        function nextItemId() {
+          itemSeq += 1;
+          return 'it' + Date.now().toString(36) + '-' + itemSeq;
+        }
+
+        function newRequestId() {
+          try {
+            if (window.crypto && typeof window.crypto.randomUUID === 'function') return window.crypto.randomUUID();
+          } catch (e) { /* fall through */ }
+          return 'req-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+        }
+
+        function getAgent() {
+          var api = window.miniapp && window.miniapp.agent;
+          return api && typeof api.run === 'function' ? api : null;
+        }
+
+        function errCode(error) {
+          if (!error) return '';
+          if (typeof error === 'object') {
+            if (typeof error.code === 'string' && error.code) return error.code.toUpperCase();
+            if (typeof error.message === 'string' && error.message) return error.message.toUpperCase();
+          }
+          return String(error).toUpperCase();
+        }
+
+        function chatErrorText(code) {
+          switch (code) {
+            case 'PERMISSION_DENIED': return 'AI 对话权限已关闭，请在插件详情里重新打开。';
+            case 'NOT_PERMITTED': return '当前环境不允许 AI 对话，请在对话中打开本轻应用后再试。';
+            case 'APPROVAL_REQUIRED': return '授权确认没有完成，请再试一次。';
+            case 'BUSY': return 'AI 正忙，请稍后再试。';
+            case 'RUNTIME_UNAVAILABLE': return 'AI 运行时暂时不可用，请稍后重试。';
+            case 'CANCELLED': return '已取消，消息没有发出。';
+            case 'RESULT_UNKNOWN': return '结果未知：消息可能已经发出，请先查看对话，再决定是否重发。';
+            case 'REQUEST_NOT_FOUND': return '这次请求或问卷已经失效。';
+            case 'SESSION_NOT_FOUND': return '原来的对话已不存在，下一条消息会开始新对话。';
+            case 'INVALID_ARGUMENTS': return '请求参数不正确，请重试。';
+            case 'TEXT_TOO_LARGE': return '消息太长了，请缩短后再发送。';
+            default: return 'AI 调用失败，请稍后重试。';
+          }
+        }
+
+        function setChatFeedback(text, tone) {
+          setFeedback(chatFeedback, text || '', tone || '');
+        }
+
+        function updateChatControls() {
+          var hasAgent = !!getAgent();
+          chat.agentAvailable = hasAgent;
+          var locked = !hasAgent || !chat.loaded;
+          chatText.disabled = locked;
+          btnChatSend.disabled = locked || chat.busy || !!chat.pendingQuestion || !chatText.value.trim();
+          btnChatStop.hidden = !chat.busy;
+          btnChatStop.disabled = !chat.busy || !chat.activeRequestId || chat.stopping;
+          btnChatNew.disabled = locked || chat.busy || (!chat.items.length && !chat.sessionId);
+          btnChatOpen.disabled = locked || !chat.sessionId || chat.opening;
+        }
+
+        function loadChatDraft() {
+          try { return localStorage.getItem(CHAT_DRAFT_KEY) || ''; } catch (e) { return ''; }
+        }
+
+        function saveChatDraft() {
+          try {
+            var v = chatText.value;
+            if (v) localStorage.setItem(CHAT_DRAFT_KEY, v);
+            else localStorage.removeItem(CHAT_DRAFT_KEY);
+          } catch (e) { /* storage unavailable */ }
+        }
+
+        function autoGrowChat() {
+          chatText.style.height = 'auto';
+          var max = 140;
+          var h = Math.min(max, Math.max(42, chatText.scrollHeight || 42));
+          chatText.style.height = h + 'px';
+          chatText.style.overflowY = (chatText.scrollHeight || 0) > max ? 'auto' : 'hidden';
+        }
+
+        // ------------------------------------------------------------ safe Markdown
+
+        function escapeHtml(s) {
+          return String(s)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+        }
+
+        function safeUrl(raw) {
+          var s = String(raw || '').trim();
+          if (!/^(https?:|mailto:)/i.test(s)) return '';
+          try {
+            var u = new URL(s, window.location.href);
+            if (u.protocol === 'http:' || u.protocol === 'https:' || u.protocol === 'mailto:') return u.href;
+          } catch (e) { /* invalid URL */ }
+          return '';
+        }
+
+        function renderInline(src) {
+          var tokens = [];
+          var stash = function (html) {
+            tokens.push(html);
+            return '\u0000' + (tokens.length - 1) + '\u0001';
+          };
+          var text = String(src == null ? '' : src);
+          text = text.replace(/`([^`\n]+)`/g, function (_, code) {
+            return stash('<code>' + escapeHtml(code) + '</code>');
+          });
+          text = text.replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/g, function (m, label, url) {
+            var safe = safeUrl(url);
+            if (!safe) return m;
+            return stash('<a href="' + escapeHtml(safe) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(label) + '</a>');
+          });
+          text = text.replace(/\bhttps?:\/\/[^\s<>()\u0000\u0001]+/g, function (m) {
+            var trail = '';
+            while (/[.,;:!?，。；：！？）)]$/.test(m)) { trail = m.slice(-1) + trail; m = m.slice(0, -1); }
+            var safe = safeUrl(m);
+            if (!safe) return m + trail;
+            return stash('<a href="' + escapeHtml(safe) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(m) + '</a>') + trail;
+          });
+          text = escapeHtml(text);
+          text = text.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+          text = text.replace(/__([^_\n]+)__/g, '<strong>$1</strong>');
+          text = text.replace(/~~([^~\n]+)~~/g, '<del>$1</del>');
+          text = text.replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, '$1<em>$2</em>');
+          text = text.replace(/\u0000(\d+)\u0001/g, function (_, i) { return tokens[Number(i)] || ''; });
+          return text;
+        }
+
+        function splitTableRow(line) {
+          var s = String(line).trim();
+          if (s.charAt(0) === '|') s = s.slice(1);
+          if (s.charAt(s.length - 1) === '|') s = s.slice(0, -1);
+          return s.split('|').map(function (c) { return c.trim(); });
+        }
+
+        function isTableSep(line) {
+          return /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$/.test(String(line));
+        }
+
+        function renderMarkdown(src) {
+          var text = String(src == null ? '' : src).replace(/\r\n?/g, '\n');
+          var lines = text.split('\n');
+          var out = [];
+          var i = 0;
+          while (i < lines.length) {
+            var line = lines[i];
+            if (/^\s*```/.test(line)) {
+              var lang = line.replace(/^\s*```/, '').trim().slice(0, 24);
+              var buf = [];
+              i++;
+              while (i < lines.length && !/^\s*```/.test(lines[i])) { buf.push(lines[i]); i++; }
+              if (i < lines.length) i++;
+              out.push('<pre class="chat-code"' + (lang ? ' data-lang="' + escapeHtml(lang) + '"' : '') + '><code>' + escapeHtml(buf.join('\n')) + '</code></pre>');
+              continue;
+            }
+            if (!line.trim()) { i++; continue; }
+            var hm = /^(#{1,4})\s+(.+?)\s*#*\s*$/.exec(line);
+            if (hm) {
+              var lv = Math.min(hm[1].length + 2, 6);
+              out.push('<h' + lv + '>' + renderInline(hm[2]) + '</h' + lv + '>');
+              i++;
+              continue;
+            }
+            if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) { out.push('<hr>'); i++; continue; }
+            if (/^\s*>\s?/.test(line)) {
+              var qb = [];
+              while (i < lines.length && /^\s*>\s?/.test(lines[i])) { qb.push(lines[i].replace(/^\s*>\s?/, '')); i++; }
+              out.push('<blockquote>' + renderMarkdown(qb.join('\n')) + '</blockquote>');
+              continue;
+            }
+            if (line.indexOf('|') !== -1 && i + 1 < lines.length && isTableSep(lines[i + 1])) {
+              var header = splitTableRow(line);
+              var aligns = splitTableRow(lines[i + 1]).map(function (c) {
+                if (/^:.*:$/.test(c)) return 'center';
+                if (/:$/.test(c)) return 'right';
+                return '';
+              });
+              i += 2;
+              var rows = [];
+              while (i < lines.length && lines[i].trim() && lines[i].indexOf('|') !== -1) { rows.push(splitTableRow(lines[i])); i++; }
+              var tbl = '<div class="chat-table-wrap"><table><thead><tr>';
+              for (var hc = 0; hc < header.length; hc++) {
+                tbl += '<th' + (aligns[hc] ? ' style="text-align:' + aligns[hc] + '"' : '') + '>' + renderInline(header[hc]) + '</th>';
+              }
+              tbl += '</tr></thead><tbody>';
+              for (var rr = 0; rr < rows.length; rr++) {
+                tbl += '<tr>';
+                for (var cc = 0; cc < header.length; cc++) {
+                  tbl += '<td' + (aligns[cc] ? ' style="text-align:' + aligns[cc] + '"' : '') + '>' + renderInline(rows[rr][cc] || '') + '</td>';
+                }
+                tbl += '</tr>';
+              }
+              tbl += '</tbody></table></div>';
+              out.push(tbl);
+              continue;
+            }
+            var ulm = /^(\s*)([-*+])\s+(.*)$/.exec(line);
+            var olm = /^(\s*)(\d+)[.)]\s+(.*)$/.exec(line);
+            if (ulm || olm) {
+              var ordered = !!olm;
+              var tag = ordered ? 'ol' : 'ul';
+              var listItems = [];
+              while (i < lines.length) {
+                var lm = ordered ? /^(\s*)(\d+)[.)]\s+(.*)$/.exec(lines[i]) : /^(\s*)([-*+])\s+(.*)$/.exec(lines[i]);
+                if (!lm) {
+                  if (lines[i].trim() && /^\s{2,}/.test(lines[i]) && listItems.length) {
+                    listItems[listItems.length - 1] += ' ' + lines[i].trim();
+                    i++;
+                    continue;
+                  }
+                  break;
+                }
+                listItems.push(lm[3]);
+                i++;
+              }
+              var lhtml = '<' + tag + '>';
+              for (var li = 0; li < listItems.length; li++) {
+                var task = /^\[([ xX])\]\s+(.*)$/.exec(listItems[li]);
+                var body;
+                if (task) {
+                  body = '<span class="chat-task">' + (task[1].toLowerCase() === 'x' ? '☑' : '☐') + '</span> ' + renderInline(task[2]);
+                } else {
+                  body = renderInline(listItems[li]);
+                }
+                lhtml += '<li>' + body + '</li>';
+              }
+              lhtml += '</' + tag + '>';
+              out.push(lhtml);
+              continue;
+            }
+            var para = [line];
+            i++;
+            while (
+              i < lines.length && lines[i].trim() &&
+              !/^\s*```/.test(lines[i]) &&
+              !/^(#{1,4})\s+/.test(lines[i]) &&
+              !/^\s*>\s?/.test(lines[i]) &&
+              !/^(\s*)([-*+])\s+/.test(lines[i]) &&
+              !/^(\s*)(\d+)[.)]\s+/.test(lines[i]) &&
+              !(lines[i].indexOf('|') !== -1 && i + 1 < lines.length && isTableSep(lines[i + 1]))
+            ) {
+              para.push(lines[i]);
+              i++;
+            }
+            out.push('<p>' + para.map(renderInline).join('<br>') + '</p>');
+          }
+          return out.join('');
+        }
+
+        // ------------------------------------------------------------ chat rendering
+
+        function emptyNode(text) {
+          var p = document.createElement('p');
+          p.className = 'chat-empty';
+          p.textContent = text;
+          return p;
+        }
+
+        function feedNearBottom() {
+          return chatFeed.scrollHeight - chatFeed.scrollTop - chatFeed.clientHeight < 48;
+        }
+
+        function assistantNote(item) {
+          if (item.status === 'aborted') return '已停止';
+          if (item.status === 'interrupted') return '回复已中断';
+          if (item.status === 'error') return item.error ? 'AI 出错：' + item.error : 'AI 出错';
+          return '';
+        }
+
+        function questionTitle(item) {
+          var req = item.request || {};
+          if (req.title) return String(req.title);
+          if (item.mode === 'plan') return '计划审阅';
+          if (item.mode === 'feature-enable') return '需要你的确认';
+          return 'AI 需要你回答';
+        }
+
+        function planMarkdownOf(item) {
+          var req = item.request || {};
+          var mp = req.modePayload;
+          if (!mp || typeof mp !== 'object') return '';
+          if (mp.planReview && typeof mp.planReview.markdown === 'string') return mp.planReview.markdown;
+          if (typeof mp.markdown === 'string') return mp.markdown;
+          return '';
+        }
+
+        function captureQuestionDrafts() {
+          var drafts = {};
+          var forms = chatFeed.querySelectorAll('form.q-form');
+          for (var i = 0; i < forms.length; i++) {
+            var f = forms[i];
+            var id = f.getAttribute('data-id') || '';
+            if (!id) continue;
+            var state = { others: {}, checked: {} };
+            var fieldsets = f.querySelectorAll('fieldset[data-step]');
+            for (var k = 0; k < fieldsets.length; k++) {
+              var sid = fieldsets[k].getAttribute('data-step') || '';
+              var other = fieldsets[k].querySelector('.q-other-input');
+              if (other && other.value) state.others[sid] = other.value;
+              var ins = fieldsets[k].querySelectorAll('input[type="radio"], input[type="checkbox"]');
+              for (var c = 0; c < ins.length; c++) {
+                if (ins[c].checked) state.checked[sid + '\u0000' + ins[c].value] = true;
+              }
+            }
+            drafts[id] = state;
+          }
+          return drafts;
+        }
+
+        function applyQuestionDraft(form, draft) {
+          if (!draft) return;
+          var fieldsets = form.querySelectorAll('fieldset[data-step]');
+          for (var k = 0; k < fieldsets.length; k++) {
+            var sid = fieldsets[k].getAttribute('data-step') || '';
+            var other = fieldsets[k].querySelector('.q-other-input');
+            if (other && draft.others[sid]) other.value = draft.others[sid];
+            var mode = fieldsets[k].getAttribute('data-mode');
+            var inputs = fieldsets[k].querySelectorAll('input[type="radio"], input[type="checkbox"]');
+            for (var c = 0; c < inputs.length; c++) {
+              if (draft.checked[sid + '\u0000' + inputs[c].value]) inputs[c].checked = true;
+            }
+            if (mode === 'single' && other && other.value.trim()) {
+              for (var r = 0; r < inputs.length; r++) inputs[r].checked = false;
+            }
+          }
+        }
+
+        function summarizeAnswerRows(request, answers) {
+          var steps = Array.isArray(request && request.steps) ? request.steps : [];
+          var rows = [];
+          var byStep = {};
+          var list = Array.isArray(answers) ? answers : [];
+          for (var i = 0; i < list.length; i++) {
+            if (list[i] && list[i].stepId) byStep[list[i].stepId] = list[i];
+          }
+          for (var s = 0; s < steps.length; s++) {
+            var step = steps[s] || {};
+            var id = String(step.id == null ? '' : step.id);
+            var a = byStep[id];
+            if (!a) continue;
+            var labels = [];
+            var ids = Array.isArray(a.selectedOptionIds) ? a.selectedOptionIds : [];
+            var options = Array.isArray(step.options) ? step.options : [];
+            for (var k = 0; k < ids.length; k++) {
+              var opt = null;
+              for (var o = 0; o < options.length; o++) {
+                if (String(options[o].id) === String(ids[k])) { opt = options[o]; break; }
+              }
+              labels.push(opt ? String(opt.label) : String(ids[k]));
+            }
+            if (a.selectedOther && a.otherText) labels.push(String(a.otherText));
+            rows.push({ q: String(step.question || step.header || id), a: labels.length ? labels.join('、') : '已跳过' });
+          }
+          if (!rows.length && list.length) {
+            for (var x = 0; x < list.length; x++) {
+              var item = list[x] || {};
+              var parts = [];
+              var sids = Array.isArray(item.selectedOptionIds) ? item.selectedOptionIds : [];
+              for (var y = 0; y < sids.length; y++) parts.push(String(sids[y]));
+              if (item.selectedOther && item.otherText) parts.push(String(item.otherText));
+              rows.push({ q: String(item.stepId || '回答'), a: parts.length ? parts.join('、') : '已跳过' });
+            }
+          }
+          return rows;
+        }
+
+        function collectAnswers(form, request) {
+          var steps = Array.isArray(request && request.steps) ? request.steps : [];
+          var answers = [];
+          for (var i = 0; i < steps.length; i++) {
+            var step = steps[i] || {};
+            var stepId = String(step.id == null ? '' : step.id);
+            var fs = null;
+            var fieldsets = form.querySelectorAll('fieldset[data-step]');
+            for (var k = 0; k < fieldsets.length; k++) {
+              if (fieldsets[k].getAttribute('data-step') === stepId) { fs = fieldsets[k]; break; }
+            }
+            if (!fs) continue;
+            var otherInput = fs.querySelector('.q-other-input');
+            var otherText = otherInput ? otherInput.value.trim() : '';
+            var single = fs.getAttribute('data-mode') !== 'multiple';
+            var selected = [];
+            if (!(single && otherText)) {
+              var checked = fs.querySelectorAll('input[type="radio"]:checked, input[type="checkbox"]:checked');
+              for (var c = 0; c < checked.length; c++) selected.push(checked[c].value);
+            }
+            if (!selected.length && !otherText) {
+              return {
+                answers: answers,
+                missing: String(step.question || step.header || ('第 ' + (i + 1) + ' 题')),
+                missingIndex: i + 1,
+                missingStepId: stepId
+              };
+            }
+            var ans = { stepId: stepId, selectedOptionIds: selected, selectedOther: !!otherText };
+            if (otherText) ans.otherText = otherText;
+            answers.push(ans);
+          }
+          return { answers: answers, missing: '' };
+        }
+
+        function focusQuestionStep(form, stepId) {
+          var fieldsets = form.querySelectorAll('fieldset[data-step]');
+          for (var k = 0; k < fieldsets.length; k++) {
+            if (fieldsets[k].getAttribute('data-step') !== stepId) continue;
+            var target = fieldsets[k].querySelector('input:not([disabled])') || fieldsets[k].querySelector('.q-other-input');
+            if (target && typeof target.focus === 'function') target.focus();
+            if (typeof fieldsets[k].scrollIntoView === 'function') fieldsets[k].scrollIntoView({ block: 'nearest' });
+            break;
+          }
+        }
+
+        function renderPermissionItem(item) {
+          var old = chatFeed.querySelector('[data-id="' + item.id + '"]');
+          var fresh = renderItemNode(item);
+          if (old && old.parentNode === chatFeed) chatFeed.replaceChild(fresh, old);
+          else renderChat({});
+        }
+
+        function renderQuestionNode(item, qwrap, draft) {
+          var qcard = document.createElement('div');
+          qcard.className = 'chat-card';
+          var qtitle = document.createElement('p');
+          qtitle.className = 'chat-card-title';
+          qtitle.textContent = questionTitle(item);
+          qcard.appendChild(qtitle);
+
+          var req = item.request || {};
+          var planMd = planMarkdownOf(item);
+          if (item.mode === 'plan' && planMd) {
+            var plan = document.createElement('div');
+            plan.className = 'chat-text chat-card-plan';
+            plan.innerHTML = renderMarkdown(planMd);
+            qcard.appendChild(plan);
+          }
+
+          if (item.state === 'answered' || item.state === 'expired') {
+            if (item.state === 'answered') {
+              var rows = summarizeAnswerRows(item.request, item.answers || []);
+              if (rows.length) {
+                var sum = document.createElement('ul');
+                sum.className = 'q-summary';
+                for (var r = 0; r < rows.length; r++) {
+                  var li = document.createElement('li');
+                  var qEl = document.createElement('span');
+                  qEl.className = 'q-sum-q';
+                  qEl.textContent = rows[r].q + '：';
+                  var aEl = document.createElement('span');
+                  aEl.className = 'q-sum-a';
+                  aEl.textContent = rows[r].a;
+                  li.appendChild(qEl);
+                  li.appendChild(aEl);
+                  sum.appendChild(li);
+                }
+                qcard.appendChild(sum);
+              }
+            } else {
+              var ex = document.createElement('p');
+              ex.className = 'chat-card-state';
+              ex.textContent = '这个问题已经失效。';
+              qcard.appendChild(ex);
+            }
+            if (item.error) {
+              var stateErr = document.createElement('p');
+              stateErr.className = 'chat-card-state error';
+              stateErr.textContent = item.error;
+              qcard.appendChild(stateErr);
+            }
+            qwrap.appendChild(qcard);
+            return qwrap;
+          }
+
+          var form = document.createElement('form');
+          form.className = 'q-form';
+          form.setAttribute('data-id', item.id);
+          form.noValidate = true;
+          var steps = Array.isArray(req.steps) ? req.steps : [];
+          var disabledAll = item.state === 'submitting';
+
+          for (var s = 0; s < steps.length; s++) {
+            var step = steps[s] || {};
+            var stepId = String(step.id == null ? '' : step.id);
+            var fs = document.createElement('fieldset');
+            fs.className = 'q-step';
+            fs.setAttribute('data-step', stepId);
+            fs.setAttribute('data-mode', step.selectionMode === 'multiple' ? 'multiple' : 'single');
+            var legend = document.createElement('legend');
+            legend.textContent = String(step.question || step.header || ('第 ' + (s + 1) + ' 题'));
+            fs.appendChild(legend);
+            if (step.description) {
+              var desc = document.createElement('p');
+              desc.className = 'q-desc';
+              desc.textContent = String(step.description);
+              fs.appendChild(desc);
+            }
+            var options = Array.isArray(step.options) ? step.options : [];
+            var inputType = step.selectionMode === 'multiple' ? 'checkbox' : 'radio';
+            if (options.length) {
+              var optsWrap = document.createElement('div');
+              optsWrap.className = 'q-options';
+              for (var o = 0; o < options.length; o++) {
+                var opt = options[o] || {};
+                var label = document.createElement('label');
+                label.className = 'q-opt';
+                var input = document.createElement('input');
+                input.type = inputType;
+                input.name = 'q-' + item.id + '-' + stepId;
+                input.value = String(opt.id == null ? '' : opt.id);
+                input.disabled = disabledAll;
+                var span = document.createElement('span');
+                span.textContent = String(opt.label == null ? '' : opt.label);
+                if (opt.description) {
+                  var small = document.createElement('small');
+                  small.textContent = String(opt.description);
+                  span.appendChild(small);
+                }
+                label.appendChild(input);
+                label.appendChild(span);
+                optsWrap.appendChild(label);
+              }
+              fs.appendChild(optsWrap);
+              if (inputType === 'radio') {
+                optsWrap.addEventListener('change', function (ev) {
+                  if (!ev.target || ev.target.type !== 'radio' || !ev.target.checked) return;
+                  var box = ev.currentTarget.parentNode;
+                  var other = box ? box.querySelector('.q-other-input') : null;
+                  if (other) other.value = '';
+                });
+              }
+            }
+            var otherInput = document.createElement('input');
+            otherInput.type = 'text';
+            otherInput.className = 'q-other-input';
+            otherInput.name = 'other-' + stepId;
+            otherInput.maxLength = 500;
+            otherInput.placeholder = '其他（请填写）';
+            otherInput.setAttribute('aria-label', '其他回答：' + legend.textContent);
+            otherInput.disabled = disabledAll;
+            if (inputType === 'radio') {
+              otherInput.addEventListener('input', function (ev) {
+                if (!ev.target.value.trim()) return;
+                var box = ev.target.parentNode;
+                if (!box) return;
+                var radios = box.querySelectorAll('input[type="radio"]');
+                for (var ri = 0; ri < radios.length; ri++) radios[ri].checked = false;
+              });
+            }
+            fs.appendChild(otherInput);
+            form.appendChild(fs);
+          }
+
+          var errEl = document.createElement('p');
+          errEl.className = 'chat-card-state error';
+          errEl.hidden = !item.error;
+          errEl.textContent = item.error || '';
+          form.appendChild(errEl);
+
+          var row = document.createElement('div');
+          row.className = 'chat-card-actions';
+          var submit = document.createElement('button');
+          submit.type = 'submit';
+          submit.className = 'btn primary small';
+          submit.textContent = disabledAll ? '正在提交…' : (steps.length ? '提交回答' : '继续');
+          submit.disabled = disabledAll;
+          row.appendChild(submit);
+          form.appendChild(row);
+
+          form.addEventListener('submit', function (ev) {
+            ev.preventDefault();
+            if (item.state !== 'pending' || chat.busy) return;
+            var collected = collectAnswers(form, item.request);
+            if (collected.missing) {
+              item.error = '请选择一个选项，或填写其他内容。';
+              errEl.textContent = item.error;
+              errEl.hidden = false;
+              setChatFeedback('请完成第 ' + collected.missingIndex + ' 题：' + collected.missing.slice(0, 60), 'error');
+              focusQuestionStep(form, collected.missingStepId);
+              return;
+            }
+            item.error = '';
+            submitAnswer(item, collected.answers);
+          });
+
+          applyQuestionDraft(form, draft);
+          qcard.appendChild(form);
+          qwrap.appendChild(qcard);
+          return qwrap;
+        }
+
+        function renderItemNode(item, draft) {
+          if (item.role === 'user') {
+            var u = document.createElement('div');
+            u.className = 'chat-msg user';
+            u.setAttribute('data-id', item.id);
+            var ub = document.createElement('div');
+            ub.className = 'chat-bubble';
+            var ut = document.createElement('div');
+            ut.className = 'chat-text';
+            ut.textContent = item.text;
+            ub.appendChild(ut);
+            u.appendChild(ub);
+            return u;
+          }
+          if (item.role === 'assistant') {
+            var a = document.createElement('div');
+            a.className = 'chat-msg assistant';
+            a.setAttribute('data-id', item.id);
+            var who = document.createElement('span');
+            who.className = 'chat-who';
+            who.textContent = 'AI';
+            var ab = document.createElement('div');
+            ab.className = 'chat-bubble';
+            var at = document.createElement('div');
+            at.className = 'chat-text' + (item.status === 'streaming' ? ' chat-typing' : '');
+            if (item.status === 'streaming') {
+              at.textContent = item.text || '';
+              streamEl = at;
+            } else if (item.text) {
+              at.innerHTML = renderMarkdown(item.text);
+            } else {
+              at.hidden = true;
+            }
+            ab.appendChild(at);
+            var note = assistantNote(item);
+            if (note) {
+              var n = document.createElement('div');
+              n.className = 'chat-note' + (item.status === 'error' ? ' error' : '');
+              n.textContent = note;
+              ab.appendChild(n);
+            }
+            a.appendChild(who);
+            a.appendChild(ab);
+            return a;
+          }
+          if (item.role === 'tools') {
+            var t = document.createElement('div');
+            t.className = 'chat-msg tools';
+            t.setAttribute('data-id', item.id);
+            var tt = document.createElement('div');
+            tt.className = 'chat-tools';
+            tt.textContent = '调用工具：' + (item.names || []).join('、');
+            t.appendChild(tt);
+            return t;
+          }
+          if (item.role === 'permission') {
+            var wrap = document.createElement('div');
+            wrap.className = 'chat-msg card-item';
+            wrap.setAttribute('data-id', item.id);
+            var card = document.createElement('div');
+            card.className = 'chat-card';
+            card.setAttribute('role', 'group');
+            card.setAttribute('aria-label', '工具授权：' + item.toolName);
+            var title = document.createElement('p');
+            title.className = 'chat-card-title';
+            title.textContent = '需要授权：' + item.toolName;
+            card.appendChild(title);
+            if (item.reason) {
+              var reason = document.createElement('p');
+              reason.className = 'chat-card-reason';
+              reason.textContent = item.reason;
+              card.appendChild(reason);
+            }
+            if (item.toolInput) {
+              var pre = document.createElement('pre');
+              pre.textContent = item.toolInput;
+              card.appendChild(pre);
+            }
+            if (item.state === 'pending') {
+              var actions = document.createElement('div');
+              actions.className = 'chat-card-actions';
+              var allow = document.createElement('button');
+              allow.type = 'button';
+              allow.className = 'btn primary small';
+              allow.textContent = item.replying ? '正在提交…' : '允许一次';
+              allow.disabled = !!item.replying;
+              allow.addEventListener('click', function () { decidePermission(item, 'allowOnce'); });
+              var deny = document.createElement('button');
+              deny.type = 'button';
+              deny.className = 'btn small';
+              deny.textContent = '拒绝';
+              deny.disabled = !!item.replying;
+              deny.addEventListener('click', function () { decidePermission(item, 'deny'); });
+              actions.appendChild(allow);
+              actions.appendChild(deny);
+              card.appendChild(actions);
+            } else {
+              var st = document.createElement('p');
+              st.className = 'chat-card-state' + (item.state === 'failed' ? ' error' : '');
+              st.textContent = item.state === 'allowed'
+                ? '已允许本次调用'
+                : item.state === 'denied'
+                  ? '已拒绝本次调用'
+                  : item.state === 'expired'
+                    ? '请求已失效'
+                    : '已处理';
+              card.appendChild(st);
+            }
+            wrap.appendChild(card);
+            return wrap;
+          }
+          if (item.role === 'question') {
+            var qwrap = document.createElement('div');
+            qwrap.className = 'chat-msg card-item';
+            qwrap.setAttribute('data-id', item.id);
+            return renderQuestionNode(item, qwrap, draft);
+          }
+          return emptyNode('');
+        }
+
+        function renderChat(opts) {
+          opts = opts || {};
+          var drafts = captureQuestionDrafts();
+          if (opts.follow) chat.stick = true;
+          var stick = !!opts.follow || chat.stick;
+          streamEl = null;
+          var nodes = [];
+          if (!chat.loaded) {
+            nodes.push(emptyNode('正在读取对话记录…'));
+          } else if (!chat.agentAvailable) {
+            nodes.push(emptyNode('当前环境不支持在轻应用里对话。'));
+          } else if (!chat.items.length) {
+            nodes.push(emptyNode('还没有对话。问问 AI，让它看屏幕、读文字或操作电脑。'));
+          } else {
+            for (var i = 0; i < chat.items.length; i++) {
+              var it = chat.items[i];
+              nodes.push(renderItemNode(it, drafts[it.id]));
+            }
+          }
+          chatFeed.replaceChildren.apply(chatFeed, nodes);
+          if (stick) chatFeed.scrollTop = chatFeed.scrollHeight;
+        }
+
+        // ------------------------------------------------------------ persistence
+
+        function serializableMessages() {
+          var out = [];
+          for (var i = 0; i < chat.items.length; i++) {
+            var it = chat.items[i];
+            if (!it) continue;
+            if (it.role === 'user' && typeof it.text === 'string' && it.text.trim()) {
+              out.push({ role: 'user', text: it.text });
+            } else if (it.role === 'assistant') {
+              var text = typeof it.text === 'string' ? it.text : '';
+              if (!text.trim()) continue;
+              var status = it.status === 'streaming' ? 'interrupted' : it.status;
+              if (status !== 'error' && status !== 'aborted' && status !== 'interrupted') status = 'done';
+              out.push({ role: 'assistant', text: text, status: status });
+            } else if (it.role === 'tools' && Array.isArray(it.names) && it.names.length) {
+              out.push({ role: 'tools', names: it.names.slice(0, 20) });
+            }
+          }
+          return out.length > CHAT_MAX_MESSAGES ? out.slice(out.length - CHAT_MAX_MESSAGES) : out;
+        }
+
+        async function persistChatNow() {
+          if (!chat.loaded) return;
+          if (chat.persisting) { chat.persistAgain = true; return; }
+          chat.persisting = true;
+          try {
+            await postJson('/api/chat', { sessionId: chat.sessionId, messages: serializableMessages() });
+          } catch (e) { /* local server unavailable; the page keeps working */ }
+          chat.persisting = false;
+          if (chat.persistAgain) {
+            chat.persistAgain = false;
+            persistChatNow();
+          }
+        }
+
+        function schedulePersist(immediate) {
+          if (!chat.loaded) return;
+          if (chat.persistTimer) {
+            clearTimeout(chat.persistTimer);
+            chat.persistTimer = 0;
+          }
+          if (immediate) { persistChatNow(); return; }
+          chat.persistTimer = setTimeout(function () {
+            chat.persistTimer = 0;
+            persistChatNow();
+          }, 260);
+        }
+
+        async function loadChat() {
+          var data = null;
+          try {
+            var res = await fetch('/api/chat', { cache: 'no-store' });
+            if (res.ok) {
+              var j = await res.json();
+              if (j && j.ok === true) data = j;
+            }
+          } catch (e) { data = null; }
+          if (data) {
+            chat.sessionId = typeof data.sessionId === 'string' ? data.sessionId : '';
+            var raw = Array.isArray(data.messages) ? data.messages : [];
+            chat.items = [];
+            for (var i = 0; i < raw.length && chat.items.length < CHAT_MAX_MESSAGES; i++) {
+              var m = raw[i];
+              if (!m || typeof m !== 'object') continue;
+              if (m.role === 'user' && typeof m.text === 'string' && m.text.trim()) {
+                chat.items.push({ id: nextItemId(), role: 'user', text: m.text });
+              } else if (m.role === 'assistant' && typeof m.text === 'string' && m.text.trim()) {
+                var st = m.status === 'error' || m.status === 'aborted' || m.status === 'interrupted' ? m.status : 'done';
+                chat.items.push({ id: nextItemId(), role: 'assistant', text: m.text, status: st, error: '' });
+              } else if (m.role === 'tools' && Array.isArray(m.names)) {
+                var names = [];
+                for (var k = 0; k < m.names.length && names.length < 20; k++) {
+                  var nm = typeof m.names[k] === 'string' ? m.names[k].trim().slice(0, 80) : '';
+                  if (nm && names.indexOf(nm) === -1) names.push(nm);
+                }
+                if (names.length) chat.items.push({ id: nextItemId(), role: 'tools', names: names, status: 'done' });
+              }
+            }
+          } else {
+            setChatFeedback('读取对话记录失败，仍可继续对话。', 'error');
+          }
+          chat.loaded = true;
+          updateChatControls();
+          renderChat({ follow: true });
+        }
+
+        // ------------------------------------------------------------ agent calls
+
+        function findItem(id) {
+          for (var i = 0; i < chat.items.length; i++) {
+            if (chat.items[i].id === id) return chat.items[i];
+          }
+          return null;
+        }
+
+        function lastAssistantSame(text) {
+          for (var i = chat.items.length - 1; i >= 0; i--) {
+            var it = chat.items[i];
+            if (it.role === 'tools' || it.role === 'permission' || it.role === 'question') continue;
+            return it.role === 'assistant' && it.status === 'done' && it.text === text;
+          }
+          return false;
+        }
+
+        function scheduleStreamPaint() {
+          if (streamFrame) return;
+          streamFrame = requestAnimationFrame(function () {
+            streamFrame = 0;
+            var item = findItem(activeStreamId);
+            if (!item || item.role !== 'assistant') return;
+            if (streamEl && streamEl.isConnected) {
+              streamEl.textContent = item.text || '';
+              if (chat.stick) chatFeed.scrollTop = chatFeed.scrollHeight;
+            } else {
+              renderChat({});
+            }
+          });
+        }
+
+        function onAgentEvent(ev) {
+          if (!ev || typeof ev !== 'object') return;
+          switch (ev.type) {
+            case 'turn.started':
+              if (typeof ev.sessionId === 'string' && ev.sessionId) {
+                chat.sessionId = ev.sessionId;
+                updateChatControls();
+              }
+              break;
+            case 'run.queued':
+              if (typeof ev.position === 'number' && ev.position > 0) {
+                setChatFeedback('排队中，第 ' + ev.position + ' 位…', '');
+              }
+              break;
+            case 'text.delta': {
+              if (typeof ev.text !== 'string' || !ev.text) break;
+              var item = activeStreamId ? findItem(activeStreamId) : null;
+              if (!item) {
+                item = { id: nextItemId(), role: 'assistant', text: '', status: 'streaming' };
+                chat.items.push(item);
+                activeStreamId = item.id;
+                renderChat({});
+              }
+              item.text += ev.text;
+              scheduleStreamPaint();
+              break;
+            }
+            case 'message.committed': {
+              var text = typeof ev.text === 'string' ? ev.text : '';
+              var streamItem = activeStreamId ? findItem(activeStreamId) : null;
+              if (streamItem) {
+                if (text) streamItem.text = text;
+                streamItem.status = 'done';
+              } else if (text && text.trim() && !lastAssistantSame(text)) {
+                chat.items.push({ id: nextItemId(), role: 'assistant', text: text, status: 'done' });
+              }
+              activeStreamId = '';
+              schedulePersist(false);
+              renderChat({});
+              break;
+            }
+            case 'tool.started': {
+              var name = typeof ev.name === 'string' ? ev.name.trim().slice(0, 80) : '';
+              if (!name) break;
+              var last = chat.items[chat.items.length - 1];
+              if (last && last.role === 'tools' && last.status === 'running') {
+                if (last.names.indexOf(name) === -1) last.names.push(name);
+              } else {
+                chat.items.push({ id: nextItemId(), role: 'tools', names: [name], status: 'running' });
+              }
+              renderChat({});
+              break;
+            }
+            case 'permission.requested': {
+              if (typeof ev.requestId !== 'string' || !ev.requestId || typeof ev.sessionId !== 'string' || !ev.sessionId) break;
+              var exists = false;
+              for (var pi = 0; pi < chat.items.length; pi++) {
+                if (chat.items[pi].role === 'permission' && chat.items[pi].requestId === ev.requestId) { exists = true; break; }
+              }
+              if (exists) break;
+              chat.items.push({
+                id: nextItemId(),
+                role: 'permission',
+                requestId: ev.requestId,
+                sessionId: ev.sessionId,
+                toolName: typeof ev.toolName === 'string' && ev.toolName ? ev.toolName : '工具',
+                reason: typeof ev.reason === 'string' ? ev.reason : '',
+                toolInput: typeof ev.toolInput === 'string' ? ev.toolInput : '',
+                state: 'pending',
+                replying: false
+              });
+              renderChat({ follow: true });
+              setChatFeedback('AI 请求使用工具，请选择允许一次或拒绝。', '');
+              break;
+            }
+            default:
+              break;
+          }
+        }
+
+        function finishToolGroups() {
+          for (var i = 0; i < chat.items.length; i++) {
+            var it = chat.items[i];
+            if (it.role === 'tools' && it.status === 'running') it.status = 'done';
+          }
+        }
+
+        function failStream(code) {
+          var item = activeStreamId ? findItem(activeStreamId) : null;
+          activeStreamId = '';
+          if (!item) return;
+          if (item.text && item.text.trim()) {
+            item.status = 'error';
+            item.error = chatErrorText(code);
+          } else {
+            chat.items = chat.items.filter(function (x) { return x !== item; });
+          }
+        }
+
+        function applyRunResult(result) {
+          if (!result || typeof result !== 'object') return;
+          if (typeof result.sessionId === 'string' && result.sessionId) chat.sessionId = result.sessionId;
+          var finalText = typeof result.text === 'string' ? result.text : '';
+          var status = result.status || 'finished';
+          var item = activeStreamId ? findItem(activeStreamId) : null;
+          activeStreamId = '';
+
+          if (status === 'finished') {
+            if (item) {
+              if (finalText) item.text = finalText;
+              if (item.text && item.text.trim()) {
+                item.status = 'done';
+              } else {
+                chat.items = chat.items.filter(function (x) { return x !== item; });
+              }
+            } else if (finalText.trim() && !lastAssistantSame(finalText)) {
+              chat.items.push({ id: nextItemId(), role: 'assistant', text: finalText, status: 'done' });
+            }
+          } else if (status === 'aborted') {
+            if (item) {
+              if (finalText) item.text = finalText;
+              item.status = 'aborted';
+            } else if (finalText.trim() && !lastAssistantSame(finalText)) {
+              chat.items.push({ id: nextItemId(), role: 'assistant', text: finalText, status: 'aborted' });
+            }
+            setChatFeedback('已停止。', '');
+          } else if (status === 'error') {
+            var detail = result.error && typeof result.error === 'object'
+              ? String(result.error.message || result.error.code || '').slice(0, 200)
+              : '';
+            if (item) {
+              if (finalText) item.text = finalText;
+              if (item.text && item.text.trim()) {
+                item.status = 'error';
+                item.error = detail || '本轮没有完成';
+              } else {
+                chat.items = chat.items.filter(function (x) { return x !== item; });
+                chat.items.push({ id: nextItemId(), role: 'assistant', text: '', status: 'error', error: detail || '本轮没有完成' });
+              }
+            } else if (finalText.trim() && !lastAssistantSame(finalText)) {
+              chat.items.push({ id: nextItemId(), role: 'assistant', text: finalText, status: 'error', error: detail || '本轮没有完成' });
+            } else {
+              chat.items.push({ id: nextItemId(), role: 'assistant', text: '', status: 'error', error: detail || '本轮没有完成' });
+            }
+            setChatFeedback('AI 出错：' + (detail || '本轮没有完成'), 'error');
+          }
+          finishToolGroups();
+
+          if (result.pendingQuestion && typeof result.pendingQuestion === 'object') {
+            var pq = result.pendingQuestion;
+            var request = pq.request && typeof pq.request === 'object' ? pq.request : { schemaVersion: 2, id: '', steps: [] };
+            if (typeof pq.requestId === 'string' && pq.requestId) {
+              var qItem = {
+                id: nextItemId(),
+                role: 'question',
+                questionId: pq.requestId,
+                sessionId: chat.sessionId,
+                mode: typeof pq.mode === 'string' ? pq.mode : (request.mode || 'questionnaire'),
+                request: request,
+                state: 'pending',
+                answers: null,
+                error: ''
+              };
+              chat.items.push(qItem);
+              chat.pendingQuestion = { itemId: qItem.id, questionId: qItem.questionId, sessionId: qItem.sessionId };
+              setChatFeedback('AI 需要你回答下面的问题。', '');
+            } else {
+              chat.pendingQuestion = null;
+            }
+          } else {
+            chat.pendingQuestion = null;
+          }
+          updateChatControls();
+          renderChat({ follow: !!result.pendingQuestion });
+          schedulePersist(true);
+        }
+
+        async function sendChat() {
+          if (!chat.loaded) return;
+          if (chat.busy) { setChatFeedback('AI 正在回复，请稍候；可以点“停止”中止。', ''); return; }
+          if (chat.pendingQuestion) {
+            setChatFeedback('请先回答上面的问题，再发送新消息。', '');
+            var pendingItem = findItem(chat.pendingQuestion.itemId);
+            if (pendingItem) {
+              var pel = chatFeed.querySelector('[data-id="' + pendingItem.id + '"]');
+              if (pel && typeof pel.scrollIntoView === 'function') pel.scrollIntoView({ block: 'nearest' });
+            }
+            return;
+          }
+          var text = chatText.value.trim();
+          if (!text) { setChatFeedback('先写一句想对 AI 说的话。', 'error'); chatText.focus(); return; }
+          var agent = getAgent();
+          if (!agent) { updateChatControls(); setChatFeedback('当前环境不支持 AI 对话。', 'error'); return; }
+
+          var userItem = { id: nextItemId(), role: 'user', text: text };
+          chat.items.push(userItem);
+          chatText.value = '';
+          autoGrowChat();
+          saveChatDraft();
+          setChatFeedback('', '');
+          chat.busy = true;
+          chat.stopping = false;
+          chat.activeRequestId = newRequestId();
+          activeStreamId = '';
+          chat.stick = true;
+          updateChatControls();
+          renderChat({ follow: true });
+          schedulePersist(true);
+          try {
+            var input = chat.sessionId
+              ? { text: text, sessionId: chat.sessionId, requestId: chat.activeRequestId }
+              : { text: text, requestId: chat.activeRequestId };
+            var result = await agent.run(input, { onEvent: onAgentEvent });
+            applyRunResult(result);
+          } catch (err) {
+            var code = errCode(err);
+            if (code === 'SESSION_NOT_FOUND') chat.sessionId = '';
+            if (NOT_SENT_CODES.indexOf(code) !== -1) {
+              chat.items = chat.items.filter(function (x) { return x !== userItem; });
+              if (!chatText.value.trim()) {
+                chatText.value = text;
+                autoGrowChat();
+                saveChatDraft();
+              }
+            }
+            failStream(code);
+            setChatFeedback(chatErrorText(code), 'error');
+          } finally {
+            chat.busy = false;
+            chat.stopping = false;
+            chat.activeRequestId = '';
+            activeStreamId = '';
+            finishToolGroups();
+            updateChatControls();
+            renderChat({});
+            schedulePersist(true);
+          }
+        }
+
+        async function submitAnswer(item, answers) {
+          if (chat.busy || !item || item.state !== 'pending') return;
+          var agent = getAgent();
+          if (!agent) { setChatFeedback('当前环境不支持 AI 对话。', 'error'); return; }
+          var rid = newRequestId();
+          item.state = 'submitting';
+          item.error = '';
+          item.pendingAnswers = answers;
+          setChatFeedback('', '');
+          chat.busy = true;
+          chat.stopping = false;
+          chat.activeRequestId = rid;
+          activeStreamId = '';
+          updateChatControls();
+          renderChat({});
+          try {
+            var result = await agent.answer({
+              sessionId: item.sessionId,
+              questionId: item.questionId,
+              answers: answers,
+              requestId: rid
+            }, { onEvent: onAgentEvent });
+            item.state = 'answered';
+            item.answers = answers;
+            item.error = '';
+            applyRunResult(result);
+          } catch (err) {
+            var code = errCode(err);
+            if (code === 'REQUEST_NOT_FOUND') {
+              item.state = 'expired';
+              chat.pendingQuestion = null;
+              setChatFeedback('这个问题已经失效。', 'error');
+            } else if (code === 'CANCELLED') {
+              item.state = 'pending';
+              setChatFeedback('已取消，回答没有提交。', '');
+            } else if (code === 'RESULT_UNKNOWN') {
+              item.state = 'answered';
+              item.answers = answers;
+              item.error = '回答可能已提交，但后续回复未能确认。';
+              chat.pendingQuestion = null;
+              setChatFeedback('回答可能已提交，但后续回复未能确认，请先查看对话再决定是否继续。', 'error');
+            } else {
+              item.state = 'pending';
+              item.error = chatErrorText(code);
+              setChatFeedback(chatErrorText(code), 'error');
+            }
+            failStream(code);
+          } finally {
+            chat.busy = false;
+            chat.stopping = false;
+            chat.activeRequestId = '';
+            activeStreamId = '';
+            finishToolGroups();
+            updateChatControls();
+            renderChat({});
+            schedulePersist(true);
+          }
+        }
+
+        async function decidePermission(item, decision) {
+          if (!item || item.state !== 'pending' || item.replying) return;
+          if (typeof item.sessionId !== 'string' || !item.sessionId || typeof item.requestId !== 'string' || !item.requestId) return;
+          var agent = getAgent();
+          if (!agent || typeof agent.reply !== 'function') {
+            setChatFeedback('当前环境不支持处理工具授权。', 'error');
+            return;
+          }
+          item.replying = true;
+          renderPermissionItem(item);
+          try {
+            await agent.reply({ sessionId: item.sessionId, requestId: item.requestId, decision: decision });
+            item.state = decision === 'allowOnce' ? 'allowed' : 'denied';
+            item.replying = false;
+            setChatFeedback(item.state === 'allowed' ? '已允许本次工具调用。' : '已拒绝本次工具调用。', '');
+          } catch (err) {
+            item.replying = false;
+            var code = errCode(err);
+            if (code === 'REQUEST_NOT_FOUND') {
+              item.state = 'expired';
+              setChatFeedback('这次授权请求已失效。', '');
+            } else {
+              setChatFeedback(chatErrorText(code), 'error');
+            }
+          }
+          renderPermissionItem(item);
+        }
+
+        function stopChat() {
+          if (!chat.busy || !chat.activeRequestId) return;
+          var agent = getAgent();
+          if (!agent || typeof agent.cancel !== 'function') return;
+          chat.stopping = true;
+          updateChatControls();
+          setChatFeedback('正在停止…', '');
+          try { agent.cancel(chat.activeRequestId); } catch (e) { /* cancel never throws for unknown ids */ }
+        }
+
+        function startNewChat() {
+          if (chat.busy || !chat.loaded) return;
+          chat.sessionId = '';
+          chat.items = [];
+          chat.pendingQuestion = null;
+          activeStreamId = '';
+          chat.stick = true;
+          setChatFeedback('已开始新对话。', 'ok');
+          updateChatControls();
+          renderChat({});
+          schedulePersist(true);
+          if (!chatText.disabled) chatText.focus();
+        }
+
+        async function openChatSidePanel() {
+          if (chat.busy || chat.opening || !chat.sessionId) return;
+          var agent = getAgent();
+          if (!agent || typeof agent.open !== 'function') {
+            setChatFeedback('当前环境不支持在侧栏打开对话。', 'error');
+            return;
+          }
+          chat.opening = true;
+          updateChatControls();
+          setChatFeedback('正在侧栏打开…', '');
+          try {
+            await agent.open(chat.sessionId);
+            setChatFeedback('已在侧栏打开对话。', 'ok');
+          } catch (err) {
+            var code = errCode(err);
+            if (code === 'SESSION_NOT_FOUND') setChatFeedback('这个对话已不存在。', 'error');
+            else if (code === 'NOT_PERMITTED') setChatFeedback('请在对话中打开本轻应用后再试。', 'error');
+            else if (code === 'RUNTIME_UNAVAILABLE') setChatFeedback('AI 运行时暂时不可用，请稍后重试。', 'error');
+            else setChatFeedback('打开失败，请稍后重试。', 'error');
+          } finally {
+            chat.opening = false;
+            updateChatControls();
+          }
+        }
+
+        function initChat() {
+          chatForm.addEventListener('submit', function (ev) {
+            ev.preventDefault();
+            sendChat();
+          });
+          chatText.addEventListener('input', function () {
+            autoGrowChat();
+            saveChatDraft();
+            updateChatControls();
+          });
+          chatText.addEventListener('keydown', function (ev) {
+            if (ev.key !== 'Enter' || ev.shiftKey || ev.isComposing || ev.keyCode === 229) return;
+            ev.preventDefault();
+            sendChat();
+          });
+          btnChatStop.addEventListener('click', stopChat);
+          btnChatNew.addEventListener('click', startNewChat);
+          btnChatOpen.addEventListener('click', openChatSidePanel);
+          chatFeed.addEventListener('scroll', function () {
+            chat.stick = feedNearBottom();
+          });
+          var chatChips = document.querySelectorAll('[data-chat-prompt]');
+          for (var i = 0; i < chatChips.length; i++) {
+            chatChips[i].addEventListener('click', function (ev) {
+              var prompt = ev.currentTarget.getAttribute('data-chat-prompt') || '';
+              chatText.value = prompt;
+              autoGrowChat();
+              saveChatDraft();
+              setChatFeedback('', '');
+              updateChatControls();
+              if (!chatText.disabled) chatText.focus();
+            });
+          }
+          chatText.value = loadChatDraft();
+          autoGrowChat();
+          updateChatControls();
+          renderChat({});
+          loadChat();
+        }
+
         function startPolling() {
           stopPolling();
           pollTimer = setInterval(function () {
@@ -744,24 +2294,14 @@
         $('btnCursor').addEventListener('click', cursorTest);
         $('btnAppend').addEventListener('click', appendToComposer);
 
-        var chips = document.querySelectorAll('[data-prompt]');
-        for (var i = 0; i < chips.length; i++) {
-          chips[i].addEventListener('click', function (ev) {
-            var prompt = ev.currentTarget.getAttribute('data-prompt') || '';
-            askText.value = prompt;
-            saveDraft();
-            setFeedback(askFeedback, '', '');
-            resetCapsuleFeedback();
-            askText.focus();
-          });
-        }
-
         askText.addEventListener('input', saveDraft);
 
         document.addEventListener('visibilitychange', function () {
           if (document.hidden) {
             stopPolling();
             saveDraft();
+            saveChatDraft();
+            if (chat.loaded) schedulePersist(true);
           } else {
             refreshState(false);
             startPolling();
@@ -769,6 +2309,7 @@
         });
 
         askText.value = loadDraft();
+        initChat();
         refreshState(true);
         startPolling();
       })();

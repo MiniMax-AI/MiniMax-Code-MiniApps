@@ -15,6 +15,7 @@ const TARGET_FILE = join(CACHE_ROOT, 'agent-target.json');
 const CHAT_PID_FILE = join(CACHE_ROOT, 'chat.pid');
 const LEASE_FILE = join(SERVER_DIR, String(process.pid));
 const MAX_BODY = 8192;
+const MAX_CHAT_BODY = 500000;
 
 function readJsonSync(file) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }
@@ -169,6 +170,71 @@ export async function start(context) {
     return writeChain;
   }
 
+  // Saved AI chat transcript in the Host-provided dataDir (chat.json).
+  const chatFile = join(context.dataDir, 'chat.json');
+  const MAX_CHAT_MESSAGES = 80;
+  const MAX_CHAT_TEXT = 20000;
+  const chatState = { sessionId: '', messages: [] };
+
+  function sanitizeSessionId(value) {
+    return typeof value === 'string' ? value.trim().replace(/[^A-Za-z0-9_.:-]/g, '').slice(0, 128) : '';
+  }
+
+  /** @param {unknown} input */
+  function sanitizeChatMessages(input) {
+    if (!Array.isArray(input)) return [];
+    /** @type {Array<Record<string, unknown>>} */
+    const out = [];
+    for (const raw of input) {
+      if (!raw || typeof raw !== 'object') continue;
+      const item = /** @type {Record<string, unknown>} */ (raw);
+      const role = item.role;
+      if (role === 'user' || role === 'assistant') {
+        if (typeof item.text !== 'string') continue;
+        const text = item.text.slice(0, MAX_CHAT_TEXT);
+        if (!text.trim()) continue;
+        if (role === 'user') { out.push({ role: 'user', text }); continue; }
+        let status = typeof item.status === 'string' ? item.status : 'done';
+        if (status === 'streaming') status = 'interrupted';
+        if (status !== 'error' && status !== 'aborted' && status !== 'interrupted' && status !== 'done') status = 'done';
+        out.push({ role: 'assistant', text, status });
+      } else if (role === 'tools') {
+        if (!Array.isArray(item.names)) continue;
+        /** @type {string[]} */
+        const names = [];
+        for (const n of item.names) {
+          if (typeof n !== 'string') continue;
+          const name = n.trim().slice(0, 80);
+          if (name && !names.includes(name)) names.push(name);
+          if (names.length >= 20) break;
+        }
+        if (names.length) out.push({ role: 'tools', names });
+      }
+    }
+    return out.length > MAX_CHAT_MESSAGES ? out.slice(out.length - MAX_CHAT_MESSAGES) : out;
+  }
+
+  try {
+    const saved = JSON.parse(await readFile(chatFile, 'utf8'));
+    if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
+      chatState.sessionId = sanitizeSessionId(saved.sessionId);
+      chatState.messages = sanitizeChatMessages(saved.messages);
+    }
+  } catch {}
+
+  let chatChain = Promise.resolve();
+  function saveChat(sessionId, messages) {
+    chatState.sessionId = sessionId;
+    chatState.messages = messages;
+    const snapshot = JSON.stringify({ sessionId: chatState.sessionId, messages: chatState.messages });
+    chatChain = chatChain.then(async () => {
+      const tmp = `${chatFile}.${process.pid}.tmp`;
+      await writeFile(tmp, snapshot);
+      await rename(tmp, chatFile);
+    }).catch(() => undefined);
+    return chatChain;
+  }
+
   async function collectState() {
     const [doc, chat] = await Promise.all([
       runHelper('doctor', [], 12000).catch(() => null),
@@ -259,16 +325,18 @@ export async function start(context) {
     res.end(JSON.stringify(obj));
   }
 
-  function readBody(req) {
+  function readBody(req, limit = MAX_BODY) {
     return new Promise((resolve, reject) => {
       let size = 0;
+      let tooLarge = false;
       const chunks = [];
       req.on('data', (c) => {
         size += c.length;
-        if (size > MAX_BODY) { reject(new Error('body too large')); req.destroy(); return; }
-        chunks.push(c);
+        if (size > limit) { tooLarge = true; chunks.length = 0; return; }
+        if (!tooLarge) chunks.push(c);
       });
       req.on('end', () => {
+        if (tooLarge) { reject(new Error('body too large')); return; }
         try {
           const text = Buffer.concat(chunks).toString('utf8');
           resolve(text ? JSON.parse(text) : {});
@@ -320,6 +388,20 @@ export async function start(context) {
           await logAction('cursor-test', '测试 AI 光标', false, '操作失败');
           sendJson(res, 200, { ok: false, error: 'action_failed', message: '测试失败：请确认原生引擎可用' });
         }
+        return;
+      }
+      if (req.method === 'GET' && url.pathname === '/api/chat') {
+        sendJson(res, 200, { ok: true, sessionId: chatState.sessionId, messages: chatState.messages });
+        return;
+      }
+      if (req.method === 'POST' && url.pathname === '/api/chat') {
+        let body = null;
+        try { body = await readBody(req, MAX_CHAT_BODY); } catch { sendJson(res, 400, { ok: false, error: 'bad_request' }); return; }
+        if (!body || typeof body !== 'object' || Array.isArray(body)) { sendJson(res, 400, { ok: false, error: 'bad_request' }); return; }
+        const sessionId = sanitizeSessionId(body.sessionId);
+        const messages = sanitizeChatMessages(body.messages);
+        await saveChat(sessionId, messages);
+        sendJson(res, 200, { ok: true, saved: messages.length });
         return;
       }
       sendJson(res, 404, { ok: false, error: 'not_found' });

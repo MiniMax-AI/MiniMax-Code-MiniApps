@@ -1,12 +1,12 @@
 {
   "en": {
     "title": "Skydive Computer Use",
-    "description": "A macOS console for the Skydive floating capsule and independent AI cursor: inspect the helper, permissions and frontmost app, start, collapse or restart the overlay (⌥⌘S), test the AI cursor, and append preset instructions to the chat composer draft. Requires MiniMax Code 3.1.20 or later",
+    "description": "A macOS console for the Skydive floating capsule and independent AI cursor: inspect the helper, permissions and frontmost app, start, collapse or restart the overlay (⌥⌘S), test the AI cursor, chat with the Agent in the page, and append preset instructions to the chat composer draft. Requires MiniMax Code 3.1.20 or later",
     "credit": "[awsl-wuxi](https://github.com/awsl-wuxi)"
   },
   "zh-CN": {
     "title": "Skydive 电脑操作",
-    "description": "macOS 上的 Skydive 浮窗与独立 AI 光标控制台：查看原生引擎、系统权限与前台应用，启动、收起或重启顶部浮窗（⌥⌘S），测试 AI 光标，并把常用指令填入对话输入框。需要 MiniMax Code 3.1.20 或更高版本",
+    "description": "macOS 上的 Skydive 浮窗与独立 AI 光标控制台：查看原生引擎、系统权限与前台应用，启动、收起或重启顶部浮窗（⌥⌘S），测试 AI 光标，在页面里直接和 AI 对话，并把常用指令填入对话输入框。需要 MiniMax Code 3.1.20 或更高版本",
     "credit": "[awsl-wuxi](https://github.com/awsl-wuxi)",
     "readme": "README.zh-CN.md"
   }
