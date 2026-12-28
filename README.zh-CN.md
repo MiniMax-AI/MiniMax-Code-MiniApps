@@ -89,7 +89,7 @@ MiniMax Code Agent 通过宿主 MCP 客户端与 MiniApp 协作。业务请求�
 | [协作 · MoMo](plugins/amszuidas/momo-collab/README.zh-CN.md) | 项目管家 MoMo：把随手的想法、截图和链接攒成想法，写清后变成任务，派 Agent 会话带着完整背景去执行，按验收标准核对结果后交你审核，进展在看板上一眼可见。需要 MiniMax Code 3.1.2 或更高版本 | [amszuidas](https://github.com/amszuidas) |
 | [多 Agent 群聊室](plugins/lyh2008726/agent-roundtable/README.zh-CN.md) | 把多个 Agent 拉进同一个房间：轮流发言、在共享任务板上分工，主持人判定目标是否收敛。 | [lyh2008726](https://github.com/lyh2008726) |
 | [工作群](plugins/liuhaolin07/miniapp-af37075b-6a0d-41c1-bc4e-8817be9656b8/README.zh-CN.md) | 聊天式工作群：多个 MiniMax Code Agent 在同一个群里回复、互相 @ 接力，工具审批和提问以卡片形式在页面里完成 | [liuhaolin07](https://github.com/liuhaolin07) |
-| [技能检查器（Skill Inspector）](plugins/apageoflove/skill-inspector/README.zh-CN.md) | 装 Skill 或插件前，先看看里面写了哪些命令、域名和包外路径。可以扫本地目录、ZIP 或公开的 GitHub 仓库，更新后还能对比两次扫描的结果。 | [apageoflove](https://github.com/apageoflove) |
+| [技能检查器](plugins/apageoflove/skill-inspector/README.zh-CN.md) | 装 Skill 或插件前，先看看里面写了哪些命令、域名和包外路径。可以扫本地目录、ZIP 或公开的 GitHub 仓库，更新后还能对比两次扫描的结果。 | [apageoflove](https://github.com/apageoflove) |
 | [提示词增强器](plugins/skypata/prompt-enhancer/) | 把一句话改写成可以直接交给编码助手的完整提示词，模型清单与推理等级取自 MiniMax Code 自己的配置，改写走你已登录的账号 | [skypata](https://github.com/skypata) |
 | [插件上架材料工作台](plugins/zhuyankarl/submission-workbench/README.zh-CN.md) | 填写插件清单与上架信息，逐项核对必填字段与内容一致性，生成可审核的上架材料包并标出缺失项；内置 Skill 让 Agent 拿到同一套检查清单 | [zhuyankarl](https://github.com/zhuyankarl) |
 
@@ -289,7 +289,7 @@ MiniMax Code Agent 通过宿主 MCP 客户端与 MiniApp 协作。业务请求�
 | [急件 · 视频投递](plugins/andre-1998/express-media/README.zh-CN.md) | 把视频压到各平台能收的体积，并如实告诉你发不发得出去；内置上限表标明每个数字的来源 | [Andre-1998](https://github.com/Andre-1998) |
 | [手势吉他](plugins/renmiantaohua123/gesture-guitar/README.zh-CN.md) | 用摄像头捕捉手势弹吉他，内置曲目跟弹与实时判定；手部追踪与音频合成全部在本机完成。 | [yuancoder](https://github.com/renmiantaohua123) |
 | [执行模型比较台](plugins/hjm886/miniapp-8f9e6317-7549-466c-886a-c9055decd318/README.zh-CN.md) | 在同一指导模型下比较候选执行模型，逐项加权打分并沉淀选择规则。 | [hjm886](https://github.com/hjm886) |
-| [技能检查器（Skill Inspector）](plugins/apageoflove/skill-inspector/README.zh-CN.md) | 装 Skill 或插件前，先看看里面写了哪些命令、域名和包外路径。可以扫本地目录、ZIP 或公开的 GitHub 仓库，更新后还能对比两次扫描的结果。 | [apageoflove](https://github.com/apageoflove) |
+| [技能检查器](plugins/apageoflove/skill-inspector/README.zh-CN.md) | 装 Skill 或插件前，先看看里面写了哪些命令、域名和包外路径。可以扫本地目录、ZIP 或公开的 GitHub 仓库，更新后还能对比两次扫描的结果。 | [apageoflove](https://github.com/apageoflove) |
 | [抖音原视频提取](plugins/eijdmslpk/douyin-extractor/README.zh-CN.md) | 粘贴抖音作品链接或分享文案，自动识别作品类型：视频作品下载最高画质的无水印原视频，图文作品取回全部无水印原图与实况动态段；无需账号、Cookie 或登录 | [eijdmslpk](https://github.com/eijdmslpk) |
 | [抖音直播控制台](plugins/charlesnty612/douyin-live-tool/README.zh-CN.md) | 抖音直播中控台助手：扫码授权后自动商品讲解弹窗、定时发言、评论监听与 AI 回复、商品批量上车、一键发红包，开播下播自动启停；仅支持 Windows | [charlesnty612](https://github.com/charlesnty612) |
 | [提示词增强器](plugins/skypata/prompt-enhancer/) | 把一句话改写成可以直接交给编码助手的完整提示词，模型清单与推理等级取自 MiniMax Code 自己的配置，改写走你已登录的账号 | [skypata](https://github.com/skypata) |
