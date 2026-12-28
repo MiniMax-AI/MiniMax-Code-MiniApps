@@ -1,0 +1,1316 @@
+{
+  "packageVersion": "1.0.3",
+  "sample": {
+    "files": 484,
+    "analyzed": 311,
+    "findings": 59,
+    "watch": 3,
+    "notes": 56,
+    "skipped": 174,
+    "xsd": 117,
+    "binary": 56,
+    "commands": 22,
+    "network": 10,
+    "outsidePaths": 11
+  },
+  "screenshots": [
+    "overview-wide-light-empty.png",
+    "overview-wide-light-findings.png",
+    "overview-wide-light-finding-open.png",
+    "overview-wide-light-default.png",
+    "overview-wide-light-coverage.png",
+    "overview-wide-light-coverage-files.png",
+    "overview-wide-light-list-expanded.png",
+    "overview-wide-light-intro.png",
+    "overview-wide-light-input-error.png",
+    "overview-panel-light-findings.png",
+    "overview-panel-light-default.png",
+    "overview-panel-light-coverage.png",
+    "overview-panel-light-intro.png",
+    "overview-mobile-light-findings.png",
+    "overview-mobile-light-default.png",
+    "overview-mobile-light-coverage.png",
+    "overview-mobile-light-intro.png",
+    "overview-wide-dark-findings.png",
+    "overview-wide-dark-finding-open.png",
+    "overview-wide-dark-default.png",
+    "overview-panel-dark-findings.png",
+    "overview-panel-dark-default.png",
+    "overview-mobile-dark-findings.png",
+    "overview-mobile-dark-default.png"
+  ],
+  "emptyStates": {
+    "wide-light": {
+      "barBottom": 900,
+      "innerHeight": 900,
+      "bodyHeight": 900,
+      "text": "请先填本地路径、.zip 或 GitHub 仓库地址",
+      "viewport": {
+        "width": 1280,
+        "height": 900
+      },
+      "bodyChildren": [
+        "main.app",
+        "div.status-bar is-empty"
+      ]
+    },
+    "panel-light": {
+      "barBottom": 900,
+      "innerHeight": 900,
+      "bodyHeight": 900,
+      "text": "请先填本地路径、.zip 或 GitHub 仓库地址",
+      "viewport": {
+        "width": 620,
+        "height": 900
+      },
+      "bodyChildren": [
+        "main.app",
+        "div.status-bar is-empty"
+      ]
+    },
+    "mobile-light": {
+      "barBottom": 844,
+      "innerHeight": 844,
+      "bodyHeight": 844,
+      "text": "请先填本地路径、.zip 或 GitHub 仓库地址",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "bodyChildren": [
+        "main.app",
+        "div.status-bar is-empty"
+      ]
+    },
+    "wide-dark": {
+      "barBottom": 900,
+      "innerHeight": 900,
+      "bodyHeight": 900,
+      "text": "请先填本地路径、.zip 或 GitHub 仓库地址",
+      "viewport": {
+        "width": 1280,
+        "height": 900
+      },
+      "bodyChildren": [
+        "main.app",
+        "div.status-bar is-empty"
+      ]
+    },
+    "panel-dark": {
+      "barBottom": 900,
+      "innerHeight": 900,
+      "bodyHeight": 900,
+      "text": "请先填本地路径、.zip 或 GitHub 仓库地址",
+      "viewport": {
+        "width": 620,
+        "height": 900
+      },
+      "bodyChildren": [
+        "main.app",
+        "div.status-bar is-empty"
+      ]
+    },
+    "mobile-dark": {
+      "barBottom": 844,
+      "innerHeight": 844,
+      "bodyHeight": 844,
+      "text": "请先填本地路径、.zip 或 GitHub 仓库地址",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "bodyChildren": [
+        "main.app",
+        "div.status-bar is-empty"
+      ]
+    }
+  },
+  "wide-lightFindings": {
+    "audit": {
+      "checked": 67,
+      "colourOffenders": [],
+      "colourOffenderCount": 0,
+      "hueOffenders": [],
+      "hueOffenderCount": 0,
+      "fontSizes": [
+        "13px",
+        "14px",
+        "24px"
+      ],
+      "fontOffenders": [],
+      "fontOffenderCount": 0,
+      "controlCount": 14,
+      "controlHeights": [
+        36
+      ],
+      "controlOffenders": [],
+      "tabs": {
+        "position": "sticky",
+        "top": "0px",
+        "backgroundColor": "#ffffff"
+      },
+      "statusBar": {
+        "position": "sticky",
+        "bottom": "0px"
+      },
+      "status": {
+        "text": "已打开历史报告",
+        "height": 21,
+        "role": "status",
+        "live": "polite"
+      },
+      "bodyLineHeight": "21px",
+      "bodyFontSize": "14px",
+      "scrollWidth": 1280,
+      "clientWidth": 1280
+    },
+    "groups": [
+      {
+        "level": "需关注",
+        "levelColor": "rgb(127, 96, 0)",
+        "rule": "secret-env",
+        "expanded": "true",
+        "text": "需关注 读取密钥环境变量 2 条",
+        "rows": 2
+      },
+      {
+        "level": "需关注",
+        "levelColor": "rgb(127, 96, 0)",
+        "rule": "install-pipe-shell",
+        "expanded": "true",
+        "text": "需关注 指令文件把远端脚本直接交给 shell 1 条",
+        "rows": 1
+      },
+      {
+        "level": "提示",
+        "levelColor": "rgb(92, 92, 92)",
+        "rule": "skipped-binary",
+        "expanded": "false",
+        "text": "提示 二进制文件已跳过 56 条",
+        "rows": 0
+      }
+    ],
+    "headers": [
+      {
+        "level": [
+          85,
+          124
+        ],
+        "title": [
+          132,
+          1200
+        ],
+        "count": [
+          1208,
+          1231
+        ],
+        "innerWidth": 1280
+      },
+      {
+        "level": [
+          85,
+          124
+        ],
+        "title": [
+          132,
+          1200
+        ],
+        "count": [
+          1208,
+          1231
+        ],
+        "innerWidth": 1280
+      },
+      {
+        "level": [
+          85,
+          111
+        ],
+        "title": [
+          119,
+          1193
+        ],
+        "count": [
+          1201,
+          1231
+        ],
+        "innerWidth": 1280
+      }
+    ],
+    "fonts": [
+      {
+        "selector": ".finding-loc",
+        "family": "ui-monospace, SFMono-Regular, \"Cascadia Mono\", \"Segoe UI Mono\", Menlo, Consolas, \"Liberation Mono\", monospace",
+        "size": "13px"
+      },
+      {
+        "selector": ".finding-match",
+        "family": "ui-monospace, SFMono-Regular, \"Cascadia Mono\", \"Segoe UI Mono\", Menlo, Consolas, \"Liberation Mono\", monospace",
+        "size": "13px"
+      }
+    ],
+    "height": 900,
+    "contentHeight": 447,
+    "tabsWhenScrolled": {
+      "scrollY": 600,
+      "top": 0
+    }
+  },
+  "skipRowsBeforeExpand": "none",
+  "wide-lightOverview": {
+    "audit": {
+      "checked": 148,
+      "colourOffenders": [],
+      "colourOffenderCount": 0,
+      "hueOffenders": [],
+      "hueOffenderCount": 0,
+      "fontSizes": [
+        "13px",
+        "14px",
+        "24px"
+      ],
+      "fontOffenders": [],
+      "fontOffenderCount": 0,
+      "controlCount": 25,
+      "controlHeights": [
+        36
+      ],
+      "controlOffenders": [],
+      "tabs": {
+        "position": "sticky",
+        "top": "0px",
+        "backgroundColor": "#ffffff"
+      },
+      "statusBar": {
+        "position": "sticky",
+        "bottom": "0px"
+      },
+      "status": {
+        "text": "已打开历史报告",
+        "height": 21,
+        "role": "status",
+        "live": "polite"
+      },
+      "bodyLineHeight": "21px",
+      "bodyFontSize": "14px",
+      "scrollWidth": 1280,
+      "clientWidth": 1280
+    },
+    "height": 900,
+    "contentHeight": 746,
+    "viewport": {
+      "width": 1280,
+      "height": 900
+    },
+    "tabsWhenScrolled": {
+      "scrollY": 0,
+      "top": 127.5
+    },
+    "coverageKeys": [
+      "skipped:扩展名 .xsd 不按文本分析。",
+      "skipped:内容里有 NUL 字节，按二进制处理，没有逐行分析。",
+      "skipped:版本控制目录，没有扫描。"
+    ]
+  },
+  "wide-lightFirstScreen": {
+    "formInFirstScreen": true,
+    "viewport": {
+      "width": 1280,
+      "height": 900
+    }
+  },
+  "emptyState": {
+    "barBottom": 900,
+    "innerHeight": 900,
+    "bodyHeight": 900,
+    "text": "请先填本地路径、.zip 或 GitHub 仓库地址",
+    "viewport": {
+      "width": 620,
+      "height": 900
+    },
+    "bodyChildren": [
+      "main.app",
+      "div.status-bar is-empty"
+    ]
+  },
+  "findingsHeight": 900,
+  "findingsContentHeight": 447,
+  "panel-lightFindings": {
+    "audit": {
+      "checked": 67,
+      "colourOffenders": [],
+      "colourOffenderCount": 0,
+      "hueOffenders": [],
+      "hueOffenderCount": 0,
+      "fontSizes": [
+        "13px",
+        "14px",
+        "24px"
+      ],
+      "fontOffenders": [],
+      "fontOffenderCount": 0,
+      "controlCount": 14,
+      "controlHeights": [
+        36
+      ],
+      "controlOffenders": [],
+      "tabs": {
+        "position": "sticky",
+        "top": "0px",
+        "backgroundColor": "#ffffff"
+      },
+      "statusBar": {
+        "position": "sticky",
+        "bottom": "0px"
+      },
+      "status": {
+        "text": "已打开历史报告",
+        "height": 21,
+        "role": "status",
+        "live": "polite"
+      },
+      "bodyLineHeight": "21px",
+      "bodyFontSize": "14px",
+      "scrollWidth": 620,
+      "clientWidth": 620
+    },
+    "groups": [
+      {
+        "level": "需关注",
+        "levelColor": "rgb(127, 96, 0)",
+        "rule": "secret-env",
+        "expanded": "true",
+        "text": "需关注 读取密钥环境变量 2 条",
+        "rows": 2
+      },
+      {
+        "level": "需关注",
+        "levelColor": "rgb(127, 96, 0)",
+        "rule": "install-pipe-shell",
+        "expanded": "true",
+        "text": "需关注 指令文件把远端脚本直接交给 shell 1 条",
+        "rows": 1
+      },
+      {
+        "level": "提示",
+        "levelColor": "rgb(92, 92, 92)",
+        "rule": "skipped-binary",
+        "expanded": "false",
+        "text": "提示 二进制文件已跳过 56 条",
+        "rows": 0
+      }
+    ],
+    "headers": [
+      {
+        "level": [
+          61,
+          100
+        ],
+        "title": [
+          108,
+          564
+        ],
+        "count": [
+          572,
+          595
+        ],
+        "innerWidth": 620
+      },
+      {
+        "level": [
+          61,
+          100
+        ],
+        "title": [
+          108,
+          564
+        ],
+        "count": [
+          572,
+          595
+        ],
+        "innerWidth": 620
+      },
+      {
+        "level": [
+          61,
+          87
+        ],
+        "title": [
+          95,
+          557
+        ],
+        "count": [
+          565,
+          595
+        ],
+        "innerWidth": 620
+      }
+    ],
+    "fonts": [
+      {
+        "selector": ".finding-loc",
+        "family": "ui-monospace, SFMono-Regular, \"Cascadia Mono\", \"Segoe UI Mono\", Menlo, Consolas, \"Liberation Mono\", monospace",
+        "size": "13px"
+      },
+      {
+        "selector": ".finding-match",
+        "family": "ui-monospace, SFMono-Regular, \"Cascadia Mono\", \"Segoe UI Mono\", Menlo, Consolas, \"Liberation Mono\", monospace",
+        "size": "13px"
+      }
+    ],
+    "height": 900,
+    "contentHeight": 447,
+    "tabsWhenScrolled": {
+      "scrollY": 600,
+      "top": 0
+    }
+  },
+  "panel-lightOverview": {
+    "audit": {
+      "checked": 148,
+      "colourOffenders": [],
+      "colourOffenderCount": 0,
+      "hueOffenders": [],
+      "hueOffenderCount": 0,
+      "fontSizes": [
+        "13px",
+        "14px",
+        "24px"
+      ],
+      "fontOffenders": [],
+      "fontOffenderCount": 0,
+      "controlCount": 25,
+      "controlHeights": [
+        36
+      ],
+      "controlOffenders": [],
+      "tabs": {
+        "position": "sticky",
+        "top": "0px",
+        "backgroundColor": "#ffffff"
+      },
+      "statusBar": {
+        "position": "sticky",
+        "bottom": "0px"
+      },
+      "status": {
+        "text": "已打开历史报告",
+        "height": 21,
+        "role": "status",
+        "live": "polite"
+      },
+      "bodyLineHeight": "21px",
+      "bodyFontSize": "14px",
+      "scrollWidth": 620,
+      "clientWidth": 620
+    },
+    "height": 1243,
+    "contentHeight": 1182,
+    "viewport": {
+      "width": 620,
+      "height": 900
+    },
+    "tabsWhenScrolled": {
+      "scrollY": 343,
+      "top": 0
+    },
+    "coverageKeys": [
+      "skipped:扩展名 .xsd 不按文本分析。",
+      "skipped:内容里有 NUL 字节，按二进制处理，没有逐行分析。",
+      "skipped:版本控制目录，没有扫描。"
+    ]
+  },
+  "overviewHeight": 1243,
+  "overviewContentHeight": 1182,
+  "panel-lightFirstScreen": {
+    "formInFirstScreen": true,
+    "viewport": {
+      "width": 620,
+      "height": 900
+    }
+  },
+  "mobile-lightFindings": {
+    "audit": {
+      "checked": 67,
+      "colourOffenders": [],
+      "colourOffenderCount": 0,
+      "hueOffenders": [],
+      "hueOffenderCount": 0,
+      "fontSizes": [
+        "13px",
+        "14px",
+        "24px"
+      ],
+      "fontOffenders": [],
+      "fontOffenderCount": 0,
+      "controlCount": 14,
+      "controlHeights": [
+        36
+      ],
+      "controlOffenders": [],
+      "tabs": {
+        "position": "sticky",
+        "top": "0px",
+        "backgroundColor": "#ffffff"
+      },
+      "statusBar": {
+        "position": "sticky",
+        "bottom": "0px"
+      },
+      "status": {
+        "text": "已打开历史报告",
+        "height": 21,
+        "role": "status",
+        "live": "polite"
+      },
+      "bodyLineHeight": "21px",
+      "bodyFontSize": "14px",
+      "scrollWidth": 390,
+      "clientWidth": 390
+    },
+    "groups": [
+      {
+        "level": "需关注",
+        "levelColor": "rgb(127, 96, 0)",
+        "rule": "secret-env",
+        "expanded": "true",
+        "text": "需关注 读取密钥环境变量 2 条",
+        "rows": 2
+      },
+      {
+        "level": "需关注",
+        "levelColor": "rgb(127, 96, 0)",
+        "rule": "install-pipe-shell",
+        "expanded": "true",
+        "text": "需关注 指令文件把远端脚本直接交给 shell 1 条",
+        "rows": 1
+      },
+      {
+        "level": "提示",
+        "levelColor": "rgb(92, 92, 92)",
+        "rule": "skipped-binary",
+        "expanded": "false",
+        "text": "提示 二进制文件已跳过 56 条",
+        "rows": 0
+      }
+    ],
+    "headers": [
+      {
+        "level": [
+          61,
+          100
+        ],
+        "title": [
+          108,
+          334
+        ],
+        "count": [
+          342,
+          365
+        ],
+        "innerWidth": 390
+      },
+      {
+        "level": [
+          61,
+          100
+        ],
+        "title": [
+          108,
+          334
+        ],
+        "count": [
+          342,
+          365
+        ],
+        "innerWidth": 390
+      },
+      {
+        "level": [
+          61,
+          87
+        ],
+        "title": [
+          95,
+          327
+        ],
+        "count": [
+          335,
+          365
+        ],
+        "innerWidth": 390
+      }
+    ],
+    "fonts": [
+      {
+        "selector": ".finding-loc",
+        "family": "ui-monospace, SFMono-Regular, \"Cascadia Mono\", \"Segoe UI Mono\", Menlo, Consolas, \"Liberation Mono\", monospace",
+        "size": "13px"
+      },
+      {
+        "selector": ".finding-match",
+        "family": "ui-monospace, SFMono-Regular, \"Cascadia Mono\", \"Segoe UI Mono\", Menlo, Consolas, \"Liberation Mono\", monospace",
+        "size": "13px"
+      }
+    ],
+    "height": 844,
+    "contentHeight": 562,
+    "tabsWhenScrolled": {
+      "scrollY": 600,
+      "top": 0
+    }
+  },
+  "mobile-lightOverview": {
+    "audit": {
+      "checked": 148,
+      "colourOffenders": [],
+      "colourOffenderCount": 0,
+      "hueOffenders": [],
+      "hueOffenderCount": 0,
+      "fontSizes": [
+        "13px",
+        "14px",
+        "24px"
+      ],
+      "fontOffenders": [],
+      "fontOffenderCount": 0,
+      "controlCount": 25,
+      "controlHeights": [
+        36
+      ],
+      "controlOffenders": [],
+      "tabs": {
+        "position": "sticky",
+        "top": "0px",
+        "backgroundColor": "#ffffff"
+      },
+      "statusBar": {
+        "position": "sticky",
+        "bottom": "0px"
+      },
+      "status": {
+        "text": "已打开历史报告",
+        "height": 21,
+        "role": "status",
+        "live": "polite"
+      },
+      "bodyLineHeight": "21px",
+      "bodyFontSize": "14px",
+      "scrollWidth": 390,
+      "clientWidth": 390
+    },
+    "height": 1316,
+    "contentHeight": 1255,
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "tabsWhenScrolled": {
+      "scrollY": 472,
+      "top": 0
+    },
+    "coverageKeys": [
+      "skipped:扩展名 .xsd 不按文本分析。",
+      "skipped:内容里有 NUL 字节，按二进制处理，没有逐行分析。",
+      "skipped:版本控制目录，没有扫描。"
+    ]
+  },
+  "mobile-lightFirstScreen": {
+    "formInFirstScreen": true,
+    "viewport": {
+      "width": 390,
+      "height": 844
+    }
+  },
+  "wide-darkFindings": {
+    "audit": {
+      "checked": 67,
+      "colourOffenders": [],
+      "colourOffenderCount": 0,
+      "hueOffenders": [],
+      "hueOffenderCount": 0,
+      "fontSizes": [
+        "13px",
+        "14px",
+        "24px"
+      ],
+      "fontOffenders": [],
+      "fontOffenderCount": 0,
+      "controlCount": 14,
+      "controlHeights": [
+        36
+      ],
+      "controlOffenders": [],
+      "tabs": {
+        "position": "sticky",
+        "top": "0px",
+        "backgroundColor": "#1a1a1a"
+      },
+      "statusBar": {
+        "position": "sticky",
+        "bottom": "0px"
+      },
+      "status": {
+        "text": "已打开历史报告",
+        "height": 21,
+        "role": "status",
+        "live": "polite"
+      },
+      "bodyLineHeight": "21px",
+      "bodyFontSize": "14px",
+      "scrollWidth": 1280,
+      "clientWidth": 1280
+    },
+    "groups": [
+      {
+        "level": "需关注",
+        "levelColor": "rgb(212, 167, 44)",
+        "rule": "secret-env",
+        "expanded": "true",
+        "text": "需关注 读取密钥环境变量 2 条",
+        "rows": 2
+      },
+      {
+        "level": "需关注",
+        "levelColor": "rgb(212, 167, 44)",
+        "rule": "install-pipe-shell",
+        "expanded": "true",
+        "text": "需关注 指令文件把远端脚本直接交给 shell 1 条",
+        "rows": 1
+      },
+      {
+        "level": "提示",
+        "levelColor": "rgb(168, 168, 168)",
+        "rule": "skipped-binary",
+        "expanded": "false",
+        "text": "提示 二进制文件已跳过 56 条",
+        "rows": 0
+      }
+    ],
+    "headers": [
+      {
+        "level": [
+          85,
+          124
+        ],
+        "title": [
+          132,
+          1200
+        ],
+        "count": [
+          1208,
+          1231
+        ],
+        "innerWidth": 1280
+      },
+      {
+        "level": [
+          85,
+          124
+        ],
+        "title": [
+          132,
+          1200
+        ],
+        "count": [
+          1208,
+          1231
+        ],
+        "innerWidth": 1280
+      },
+      {
+        "level": [
+          85,
+          111
+        ],
+        "title": [
+          119,
+          1193
+        ],
+        "count": [
+          1201,
+          1231
+        ],
+        "innerWidth": 1280
+      }
+    ],
+    "fonts": [
+      {
+        "selector": ".finding-loc",
+        "family": "ui-monospace, SFMono-Regular, \"Cascadia Mono\", \"Segoe UI Mono\", Menlo, Consolas, \"Liberation Mono\", monospace",
+        "size": "13px"
+      },
+      {
+        "selector": ".finding-match",
+        "family": "ui-monospace, SFMono-Regular, \"Cascadia Mono\", \"Segoe UI Mono\", Menlo, Consolas, \"Liberation Mono\", monospace",
+        "size": "13px"
+      }
+    ],
+    "height": 900,
+    "contentHeight": 447,
+    "tabsWhenScrolled": {
+      "scrollY": 600,
+      "top": 0
+    }
+  },
+  "wide-darkOverview": {
+    "audit": {
+      "checked": 148,
+      "colourOffenders": [],
+      "colourOffenderCount": 0,
+      "hueOffenders": [],
+      "hueOffenderCount": 0,
+      "fontSizes": [
+        "13px",
+        "14px",
+        "24px"
+      ],
+      "fontOffenders": [],
+      "fontOffenderCount": 0,
+      "controlCount": 25,
+      "controlHeights": [
+        36
+      ],
+      "controlOffenders": [],
+      "tabs": {
+        "position": "sticky",
+        "top": "0px",
+        "backgroundColor": "#1a1a1a"
+      },
+      "statusBar": {
+        "position": "sticky",
+        "bottom": "0px"
+      },
+      "status": {
+        "text": "已打开历史报告",
+        "height": 21,
+        "role": "status",
+        "live": "polite"
+      },
+      "bodyLineHeight": "21px",
+      "bodyFontSize": "14px",
+      "scrollWidth": 1280,
+      "clientWidth": 1280
+    },
+    "height": 900,
+    "contentHeight": 746,
+    "viewport": {
+      "width": 1280,
+      "height": 900
+    },
+    "tabsWhenScrolled": {
+      "scrollY": 0,
+      "top": 127.5
+    }
+  },
+  "wide-darkFirstScreen": {
+    "formInFirstScreen": true,
+    "viewport": {
+      "width": 1280,
+      "height": 900
+    }
+  },
+  "panel-darkFindings": {
+    "audit": {
+      "checked": 67,
+      "colourOffenders": [],
+      "colourOffenderCount": 0,
+      "hueOffenders": [],
+      "hueOffenderCount": 0,
+      "fontSizes": [
+        "13px",
+        "14px",
+        "24px"
+      ],
+      "fontOffenders": [],
+      "fontOffenderCount": 0,
+      "controlCount": 14,
+      "controlHeights": [
+        36
+      ],
+      "controlOffenders": [],
+      "tabs": {
+        "position": "sticky",
+        "top": "0px",
+        "backgroundColor": "#1a1a1a"
+      },
+      "statusBar": {
+        "position": "sticky",
+        "bottom": "0px"
+      },
+      "status": {
+        "text": "已打开历史报告",
+        "height": 21,
+        "role": "status",
+        "live": "polite"
+      },
+      "bodyLineHeight": "21px",
+      "bodyFontSize": "14px",
+      "scrollWidth": 620,
+      "clientWidth": 620
+    },
+    "groups": [
+      {
+        "level": "需关注",
+        "levelColor": "rgb(212, 167, 44)",
+        "rule": "secret-env",
+        "expanded": "true",
+        "text": "需关注 读取密钥环境变量 2 条",
+        "rows": 2
+      },
+      {
+        "level": "需关注",
+        "levelColor": "rgb(212, 167, 44)",
+        "rule": "install-pipe-shell",
+        "expanded": "true",
+        "text": "需关注 指令文件把远端脚本直接交给 shell 1 条",
+        "rows": 1
+      },
+      {
+        "level": "提示",
+        "levelColor": "rgb(168, 168, 168)",
+        "rule": "skipped-binary",
+        "expanded": "false",
+        "text": "提示 二进制文件已跳过 56 条",
+        "rows": 0
+      }
+    ],
+    "headers": [
+      {
+        "level": [
+          61,
+          100
+        ],
+        "title": [
+          108,
+          564
+        ],
+        "count": [
+          572,
+          595
+        ],
+        "innerWidth": 620
+      },
+      {
+        "level": [
+          61,
+          100
+        ],
+        "title": [
+          108,
+          564
+        ],
+        "count": [
+          572,
+          595
+        ],
+        "innerWidth": 620
+      },
+      {
+        "level": [
+          61,
+          87
+        ],
+        "title": [
+          95,
+          557
+        ],
+        "count": [
+          565,
+          595
+        ],
+        "innerWidth": 620
+      }
+    ],
+    "fonts": [
+      {
+        "selector": ".finding-loc",
+        "family": "ui-monospace, SFMono-Regular, \"Cascadia Mono\", \"Segoe UI Mono\", Menlo, Consolas, \"Liberation Mono\", monospace",
+        "size": "13px"
+      },
+      {
+        "selector": ".finding-match",
+        "family": "ui-monospace, SFMono-Regular, \"Cascadia Mono\", \"Segoe UI Mono\", Menlo, Consolas, \"Liberation Mono\", monospace",
+        "size": "13px"
+      }
+    ],
+    "height": 900,
+    "contentHeight": 447,
+    "tabsWhenScrolled": {
+      "scrollY": 600,
+      "top": 0
+    }
+  },
+  "panel-darkOverview": {
+    "audit": {
+      "checked": 148,
+      "colourOffenders": [],
+      "colourOffenderCount": 0,
+      "hueOffenders": [],
+      "hueOffenderCount": 0,
+      "fontSizes": [
+        "13px",
+        "14px",
+        "24px"
+      ],
+      "fontOffenders": [],
+      "fontOffenderCount": 0,
+      "controlCount": 25,
+      "controlHeights": [
+        36
+      ],
+      "controlOffenders": [],
+      "tabs": {
+        "position": "sticky",
+        "top": "0px",
+        "backgroundColor": "#1a1a1a"
+      },
+      "statusBar": {
+        "position": "sticky",
+        "bottom": "0px"
+      },
+      "status": {
+        "text": "已打开历史报告",
+        "height": 21,
+        "role": "status",
+        "live": "polite"
+      },
+      "bodyLineHeight": "21px",
+      "bodyFontSize": "14px",
+      "scrollWidth": 620,
+      "clientWidth": 620
+    },
+    "height": 1243,
+    "contentHeight": 1182,
+    "viewport": {
+      "width": 620,
+      "height": 900
+    },
+    "tabsWhenScrolled": {
+      "scrollY": 343,
+      "top": 0
+    }
+  },
+  "panel-darkFirstScreen": {
+    "formInFirstScreen": true,
+    "viewport": {
+      "width": 620,
+      "height": 900
+    }
+  },
+  "mobile-darkFindings": {
+    "audit": {
+      "checked": 67,
+      "colourOffenders": [],
+      "colourOffenderCount": 0,
+      "hueOffenders": [],
+      "hueOffenderCount": 0,
+      "fontSizes": [
+        "13px",
+        "14px",
+        "24px"
+      ],
+      "fontOffenders": [],
+      "fontOffenderCount": 0,
+      "controlCount": 14,
+      "controlHeights": [
+        36
+      ],
+      "controlOffenders": [],
+      "tabs": {
+        "position": "sticky",
+        "top": "0px",
+        "backgroundColor": "#1a1a1a"
+      },
+      "statusBar": {
+        "position": "sticky",
+        "bottom": "0px"
+      },
+      "status": {
+        "text": "已打开历史报告",
+        "height": 21,
+        "role": "status",
+        "live": "polite"
+      },
+      "bodyLineHeight": "21px",
+      "bodyFontSize": "14px",
+      "scrollWidth": 390,
+      "clientWidth": 390
+    },
+    "groups": [
+      {
+        "level": "需关注",
+        "levelColor": "rgb(212, 167, 44)",
+        "rule": "secret-env",
+        "expanded": "true",
+        "text": "需关注 读取密钥环境变量 2 条",
+        "rows": 2
+      },
+      {
+        "level": "需关注",
+        "levelColor": "rgb(212, 167, 44)",
+        "rule": "install-pipe-shell",
+        "expanded": "true",
+        "text": "需关注 指令文件把远端脚本直接交给 shell 1 条",
+        "rows": 1
+      },
+      {
+        "level": "提示",
+        "levelColor": "rgb(168, 168, 168)",
+        "rule": "skipped-binary",
+        "expanded": "false",
+        "text": "提示 二进制文件已跳过 56 条",
+        "rows": 0
+      }
+    ],
+    "headers": [
+      {
+        "level": [
+          61,
+          100
+        ],
+        "title": [
+          108,
+          334
+        ],
+        "count": [
+          342,
+          365
+        ],
+        "innerWidth": 390
+      },
+      {
+        "level": [
+          61,
+          100
+        ],
+        "title": [
+          108,
+          334
+        ],
+        "count": [
+          342,
+          365
+        ],
+        "innerWidth": 390
+      },
+      {
+        "level": [
+          61,
+          87
+        ],
+        "title": [
+          95,
+          327
+        ],
+        "count": [
+          335,
+          365
+        ],
+        "innerWidth": 390
+      }
+    ],
+    "fonts": [
+      {
+        "selector": ".finding-loc",
+        "family": "ui-monospace, SFMono-Regular, \"Cascadia Mono\", \"Segoe UI Mono\", Menlo, Consolas, \"Liberation Mono\", monospace",
+        "size": "13px"
+      },
+      {
+        "selector": ".finding-match",
+        "family": "ui-monospace, SFMono-Regular, \"Cascadia Mono\", \"Segoe UI Mono\", Menlo, Consolas, \"Liberation Mono\", monospace",
+        "size": "13px"
+      }
+    ],
+    "height": 844,
+    "contentHeight": 562,
+    "tabsWhenScrolled": {
+      "scrollY": 600,
+      "top": 0
+    }
+  },
+  "mobile-darkOverview": {
+    "audit": {
+      "checked": 148,
+      "colourOffenders": [],
+      "colourOffenderCount": 0,
+      "hueOffenders": [],
+      "hueOffenderCount": 0,
+      "fontSizes": [
+        "13px",
+        "14px",
+        "24px"
+      ],
+      "fontOffenders": [],
+      "fontOffenderCount": 0,
+      "controlCount": 25,
+      "controlHeights": [
+        36
+      ],
+      "controlOffenders": [],
+      "tabs": {
+        "position": "sticky",
+        "top": "0px",
+        "backgroundColor": "#1a1a1a"
+      },
+      "statusBar": {
+        "position": "sticky",
+        "bottom": "0px"
+      },
+      "status": {
+        "text": "已打开历史报告",
+        "height": 21,
+        "role": "status",
+        "live": "polite"
+      },
+      "bodyLineHeight": "21px",
+      "bodyFontSize": "14px",
+      "scrollWidth": 390,
+      "clientWidth": 390
+    },
+    "height": 1316,
+    "contentHeight": 1255,
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "tabsWhenScrolled": {
+      "scrollY": 472,
+      "top": 0
+    }
+  },
+  "mobile-darkFirstScreen": {
+    "formInFirstScreen": true,
+    "viewport": {
+      "width": 390,
+      "height": 844
+    }
+  },
+  "hostNotes": {
+    "full": {
+      "text": "",
+      "shown": false,
+      "height": 0,
+      "subscribed": true
+    },
+    "no-composer": {
+      "text": "这个宿主不能把文字加进聊天输入框，交给 Agent 不可用",
+      "shown": true,
+      "height": 19.5,
+      "subscribed": false
+    },
+    "no-files": {
+      "text": "这个宿主不支持文件打开事件，需要手动填路径",
+      "shown": true,
+      "height": 19.5,
+      "subscribed": false
+    },
+    "none": {
+      "text": "不在 MiniMax Code 里打开，不会随文件打开自动扫描",
+      "shown": true,
+      "height": 19.5,
+      "subscribed": false
+    }
+  }
+}

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title id="title">检查技能包内部</title>
+  <desc id="desc">放大镜观察一份被拆开的文档，内部结构可见，镜片中的一个点表示待人工复核的发现。</desc>
+  <rect width="512" height="512" rx="112" fill="#262626"/>
+  <g fill="none" stroke="#ECECEC" stroke-width="16" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M124 108H266L300 142V344A20 20 0 0 1 280 364H124A20 20 0 0 1 104 344V128A20 20 0 0 1 124 108Z"/>
+    <path d="M266 108V142H300"/>
+    <path d="M140 190H220M140 226H194M140 262H226"/>
+  </g>
+  <path d="M340 340L396 396" fill="none" stroke="#ECECEC" stroke-width="30" stroke-linecap="round"/>
+  <circle cx="280" cy="280" r="86" fill="#262626" stroke="#ECECEC" stroke-width="22"/>
+  <g fill="none" stroke="#ECECEC" stroke-width="12" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M240 244L256 254L240 264M274 254H316M274 286H300"/>
+  </g>
+  <circle cx="316" cy="254" r="12" fill="#F85149"/>
+</svg>

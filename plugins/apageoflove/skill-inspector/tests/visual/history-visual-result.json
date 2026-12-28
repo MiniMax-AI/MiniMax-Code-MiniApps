@@ -1,0 +1,246 @@
+{
+  "packageVersion": "1.0.3",
+  "records": [
+    {
+      "name": "wide",
+      "viewport": {
+        "width": 1280,
+        "height": 900
+      },
+      "colorScheme": "light",
+      "flows": [
+        "paging",
+        "search",
+        "source",
+        "date-filter",
+        "favorite",
+        "select-all",
+        "quick-delete",
+        "undo",
+        "bulk-delete",
+        "clear",
+        "retention"
+      ],
+      "screenshots": [
+        "history-wide-first.png",
+        "history-wide-second.png",
+        "history-wide-date-filter.png",
+        "history-wide-date-error.png",
+        "history-wide-favourites.png",
+        "history-wide-selected.png",
+        "history-wide-selected-scrolled.png",
+        "history-wide-undo.png",
+        "history-wide-bulk-delete-undo.png",
+        "history-wide-clear-confirm.png",
+        "history-wide-retention-confirm.png"
+      ],
+      "maxMetadataOffset": 0,
+      "rejectedDate": {
+        "page": "2 / 2 页",
+        "sameRows": true,
+        "rows": 4
+      },
+      "undoExpiry": {
+        "text": "",
+        "height": 0,
+        "barEmpty": true
+      },
+      "overflow": {
+        "first": [],
+        "end": []
+      }
+    },
+    {
+      "name": "panel",
+      "viewport": {
+        "width": 620,
+        "height": 900
+      },
+      "colorScheme": "light",
+      "flows": [
+        "paging",
+        "search",
+        "source",
+        "date-filter",
+        "favorite",
+        "select-all",
+        "quick-delete",
+        "undo",
+        "bulk-delete",
+        "clear",
+        "retention"
+      ],
+      "screenshots": [
+        "history-panel-first.png",
+        "history-panel-second.png",
+        "history-panel-date-filter.png",
+        "history-panel-date-error.png",
+        "history-panel-favourites.png",
+        "history-panel-selected.png",
+        "history-panel-selected-scrolled.png",
+        "history-panel-undo.png",
+        "history-panel-bulk-delete-undo.png",
+        "history-panel-clear-confirm.png",
+        "history-panel-retention-confirm.png"
+      ],
+      "maxMetadataOffset": 0,
+      "rejectedDate": {
+        "page": "2 / 2 页",
+        "sameRows": true,
+        "rows": 4
+      },
+      "overflow": {
+        "first": [],
+        "end": []
+      }
+    },
+    {
+      "name": "mobile",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "colorScheme": "light",
+      "flows": [
+        "paging",
+        "search",
+        "source",
+        "date-filter",
+        "favorite",
+        "select-all",
+        "quick-delete",
+        "undo",
+        "bulk-delete",
+        "clear",
+        "retention"
+      ],
+      "screenshots": [
+        "history-mobile-first.png",
+        "history-mobile-second.png",
+        "history-mobile-date-filter.png",
+        "history-mobile-date-error.png",
+        "history-mobile-favourites.png",
+        "history-mobile-selected.png",
+        "history-mobile-selected-scrolled.png",
+        "history-mobile-undo.png",
+        "history-mobile-bulk-delete-undo.png",
+        "history-mobile-clear-confirm.png",
+        "history-mobile-retention-confirm.png"
+      ],
+      "maxMetadataOffset": 0,
+      "rejectedDate": {
+        "page": "2 / 2 页",
+        "sameRows": true,
+        "rows": 4
+      },
+      "overflow": {
+        "first": [],
+        "end": []
+      }
+    },
+    {
+      "name": "panel-dark",
+      "viewport": {
+        "width": 620,
+        "height": 900
+      },
+      "colorScheme": "dark",
+      "flows": [
+        "paging",
+        "search",
+        "source",
+        "date-filter",
+        "favorite",
+        "select-all",
+        "quick-delete",
+        "undo",
+        "bulk-delete",
+        "clear",
+        "retention"
+      ],
+      "screenshots": [
+        "history-panel-dark-first.png",
+        "history-panel-dark-second.png",
+        "history-panel-dark-date-filter.png",
+        "history-panel-dark-date-error.png",
+        "history-panel-dark-favourites.png",
+        "history-panel-dark-selected.png",
+        "history-panel-dark-selected-scrolled.png",
+        "history-panel-dark-undo.png",
+        "history-panel-dark-bulk-delete-undo.png",
+        "history-panel-dark-clear-confirm.png",
+        "history-panel-dark-retention-confirm.png"
+      ],
+      "maxMetadataOffset": 0,
+      "rejectedDate": {
+        "page": "2 / 2 页",
+        "sameRows": true,
+        "rows": 4
+      },
+      "overflow": {
+        "first": [],
+        "end": []
+      }
+    }
+  ],
+  "screenshots": [
+    "history-wide-first.png",
+    "history-wide-second.png",
+    "history-wide-date-filter.png",
+    "history-wide-date-error.png",
+    "history-wide-favourites.png",
+    "history-wide-selected.png",
+    "history-wide-selected-scrolled.png",
+    "history-wide-undo.png",
+    "history-wide-bulk-delete-undo.png",
+    "history-wide-clear-confirm.png",
+    "history-wide-retention-confirm.png",
+    "history-panel-first.png",
+    "history-panel-second.png",
+    "history-panel-date-filter.png",
+    "history-panel-date-error.png",
+    "history-panel-favourites.png",
+    "history-panel-selected.png",
+    "history-panel-selected-scrolled.png",
+    "history-panel-undo.png",
+    "history-panel-bulk-delete-undo.png",
+    "history-panel-clear-confirm.png",
+    "history-panel-retention-confirm.png",
+    "history-mobile-first.png",
+    "history-mobile-second.png",
+    "history-mobile-date-filter.png",
+    "history-mobile-date-error.png",
+    "history-mobile-favourites.png",
+    "history-mobile-selected.png",
+    "history-mobile-selected-scrolled.png",
+    "history-mobile-undo.png",
+    "history-mobile-bulk-delete-undo.png",
+    "history-mobile-clear-confirm.png",
+    "history-mobile-retention-confirm.png",
+    "history-panel-dark-first.png",
+    "history-panel-dark-second.png",
+    "history-panel-dark-date-filter.png",
+    "history-panel-dark-date-error.png",
+    "history-panel-dark-favourites.png",
+    "history-panel-dark-selected.png",
+    "history-panel-dark-selected-scrolled.png",
+    "history-panel-dark-undo.png",
+    "history-panel-dark-bulk-delete-undo.png",
+    "history-panel-dark-clear-confirm.png",
+    "history-panel-dark-retention-confirm.png"
+  ],
+  "searchSelection": {
+    "debounce": {
+      "disabled": true,
+      "hidden": true,
+      "checked": 0
+    },
+    "pending": {
+      "disabled": true,
+      "hidden": true,
+      "checked": 0
+    },
+    "matchingWrites": 2,
+    "previousMatchesKept": 14
+  }
+}

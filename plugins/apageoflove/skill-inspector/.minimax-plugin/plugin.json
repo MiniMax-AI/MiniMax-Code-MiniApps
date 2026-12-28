@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "name": "skill-inspector",
+  "displayName": "Skill Inspector",
+  "version": "1.0.3",
+  "description": "Inspect a skill or plugin before installing it. Scan a local folder, ZIP or public GitHub repository for commands, external domains, file paths and instructions to the Agent, without running the package.",
+  "author": "apageoflove",
+  "icon": "icon.png",
+  "darkIcon": "icon-dark.png",
+  "category": "Code",
+  "exampleQueries": [
+    "Open the skill inspector.",
+    "Check the plugin in this folder before I install it.",
+    "Diff two scans of the same skill folder."
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}

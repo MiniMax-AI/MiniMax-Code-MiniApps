@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "artifacts": {
+    "client": ["./miniapp/client"],
+    "node": ["./miniapp/node"]
+  },
+  "runtime": {
+    "kind": "process",
+    "entry": "./miniapp/node/server.mjs",
+    "lifecycle": "on-demand"
+  },
+  "surface": {
+    "path": "/inspector"
+  },
+  "mcpEndpoints": [],
+  "fileHandlers": [
+    {
+      "id": "zip-package",
+      "path": "/inspector",
+      "extensions": [".zip"]
+    }
+  ],
+  "engines": {
+    "mcode": ">=3.1.20"
+  }
+}
