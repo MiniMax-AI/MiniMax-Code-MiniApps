@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "artifacts": {
+    "client": [
+      "./miniapp/client"
+    ],
+    "node": [
+      "./miniapp/node"
+    ]
+  },
+  "runtime": {
+    "kind": "process",
+    "entry": "./miniapp/node/server.mjs",
+    "lifecycle": "on-demand"
+  },
+  "surface": {
+    "path": "/",
+    "window": {
+      "width": 980,
+      "height": 720,
+      "minWidth": 480,
+      "minHeight": 360,
+      "resizable": true,
+      "frame": true,
+      "transparent": false,
+      "alwaysOnTop": true,
+      "skipTaskbar": false,
+      "clickThrough": false
+    }
+  },
+  "mcpEndpoints": []
+}
