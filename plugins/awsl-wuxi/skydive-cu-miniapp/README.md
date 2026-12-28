@@ -5,9 +5,10 @@ English | [简体中文](README.zh-CN.md)
 A macOS console for the Skydive floating capsule and its independent AI cursor. It shows whether
 the floating overlay, native helper, system permissions and frontmost app are ready, lets you
 start, collapse, expand or restart the overlay (also `⌥⌘S`), previews the AI cursor once, chats
-with the Mini App's own AI in the page (streaming replies, stop, new chat, tool-approval and
-questionnaire cards, open in the Host side panel), and puts a draft instruction into the chat
-composer for you to review before sending. The interface is in Chinese.
+with the Mini App's own AI in the page (multiple projects, a model and thinking effort per project,
+streaming replies, stop, tool-approval and questionnaire cards, open in the Host side panel), and
+puts a draft instruction into the chat composer for you to review before sending. The interface is
+in Chinese.
 
 ## What you can do
 
@@ -20,13 +21,19 @@ composer for you to review before sending. The interface is in Chinese.
 - **AI cursor test**: briefly shows the blue AI cursor and click ripple once at the center of the
   main display without moving your own mouse pointer.
 - **AI chat**: write a message and send it with Enter (Shift+Enter for a new line) or a preset
-  chip, then read the Agent's reply as it streams. Stop a running turn, start a new conversation,
-  open the current conversation in the Host side panel, and answer the Agent's tool-approval and
-  questionnaire cards in the page: allow once / deny, single or multiple choice with free-text
-  "other", and Plan review Markdown. The conversation id and history (up to the last 80 user,
-  assistant and tool-name entries) are saved in `dataDir/chat.json`; pending approval and question
-  cards are temporary and are not restored after a reload. The composer draft is kept in
-  `localStorage`.
+  chip, then read the Agent's reply as it streams. Stop a running turn, open the current
+  conversation in the Host side panel, and answer the Agent's tool-approval and questionnaire
+  cards in the page: allow once / deny, single or multiple choice with free-text "other", and
+  Plan review Markdown. Create and switch between multiple projects (up to 20): each project
+  keeps its own session id, history (up to the last 80 user, assistant and tool-name entries),
+  title (default "新项目", auto-named from the first message after the first send) and model /
+  thinking-effort choice. Use the "项目" dropdown to switch projects and the "新项目" button to
+  create and switch to a new one. Each project can pick "默认（跟随当前对话）" or any model the
+  Host offers in the "模型" dropdown; when the chosen model supports thinking effort, a "思考"
+  dropdown appears (低 / 中 / 高 / 很高 / 最高 / 默认 / 关闭思考). Projects, model choices and
+  history are saved in `dataDir/projects.json` (the first start migrates a conversation from the
+  old `dataDir/chat.json` into one project); pending approval and question cards are temporary
+  and are not restored after a reload. The composer draft is kept in `localStorage`.
 - **Send to main chat**: edit an instruction, then click "填入对话输入框". MiniMax Code shows its
   own confirmation dialog and only appends the text to the chat draft after you confirm; it never
   sends the message. The draft is saved locally and restored after a reload.
@@ -41,39 +48,60 @@ To install it, copy this directory (including the hidden `.minimax-plugin/`) int
 Code plugins directory as `skydive-cu-miniapp/` (`~/.minimax/plugins/skydive-cu-miniapp/` by
 default), restart MiniMax Code, then open "Skydive 电脑操作" from the Mini App entry or ask the
 Agent to open it. The companion `skydive-cu` plugin is not required: this package compiles and
-reuses the same cached helper on its own. The AI chat runs its turns with the Agent (and model) of
-the chat this Mini App is open in, or the primary Agent outside a chat, in the Mini App's own
-hidden sessions.
+reuses the same cached helper on its own. The AI chat runs its turns in the Mini App's own hidden
+sessions with the Agent of the chat this Mini App is open in (or the primary Agent outside a chat);
+each project can choose its own model and thinking effort in the page, and follows the current
+chat by default.
 
 ## Tested environment
 
 - MiniMax Code 3.1.30 on macOS 27.2.1 (arm64), Swift 6.4.4. Installed through the Host
   `miniapp publish` flow, opened in the side panel, and exercised in the in-app Browser
   (549 × 754 viewport).
-- Exercised: initial page load (status cards, floating overlay, helper v2.2.2, both permissions
-  granted, frontmost app, version v2.3.0); the AI chat card with an empty state; chat draft saved
-  across a reload; preset chip filling the composer; a real Agent turn that streamed and ended
-  with the reply "你好" (the stop button was visible and enabled, send and new-chat disabled during
-  the run, and the transcript was saved to `dataDir/chat.json`); a follow-up turn in the same
-  session that remembered the earlier reply; a reload that restored the conversation history; a
-  Markdown reply rendered as a heading, list and inline code with raw `<img onerror>` text
-  escaped as plain text (no `img` or `script` element created, no dialog or console error);
-  stopping a long reply while it streamed (partial text kept with the note "已停止" and feedback
-  "已停止。"); a real `ask_user` questionnaire rendered as a single-choice card, its required
-  validation when submitted empty, the mutual exclusion between a radio option and "other" text,
-  and the answered summary "你更喜欢哪一个？：甲" followed by the Agent reply "甲"; two chained
-  questionnaires (single choice "红", then multiple choice "苹果" plus "other" text "橙子",
-  summary "水果？：苹果、橙子") and the final Agent reply; "在侧栏打开" showing
+- v2.4.0 exercised: the first screen reported version v2.4.0; the project dropdown held one
+  default "新项目" and `dataDir/projects.json` was created; the model dropdown listed
+  "默认（跟随当前对话）" plus the 11 models returned by the Host; choosing M4 for the project made
+  the "思考" dropdown appear (低 / 中 / 高 / 很高 / 最高 / 默认 / 关闭思考), and choosing "中"
+  updated the feedback and saved `{ providerId: "minimax", modelId: "MiniMax-M4", variant:
+  "thinking", thinking: { effort: "medium" } }` for the project in `projects.json`; clicking
+  "新项目" created and switched to "新项目 2" (empty feed, model back to default, effort dropdown
+  hidden); choosing M3.1-Flash and "高" for the new project and sending the harmless prompt
+  "只回复两个字：好的。不要调用任何工具，也不要操作电脑。" streamed the reply "好的", auto-named
+  the project from the first 24 characters of the prompt plus an ellipsis in the dropdown, and
+  saved the session id, model and 2 messages to `projects.json`; switching back to the first
+  project showed an empty feed with M4 · 中, and switching again restored the original messages
+  with M3.1-Flash · 高; after a reload both projects, the active project, the model/effort choices
+  and the messages were restored; changing effort to "低" in project 2 and asking the follow-up
+  "上次你回复了哪两个字？只回答那两个字，不要调用工具。" in the same session returned "好的"
+  with the same session id and 4 messages; sending a short prompt in project 1 with M4 · 中
+  returned "可以" and created a separate session id while project 2 kept its own records and
+  settings; at 549 px the "项目 / 模型 / 思考" dropdowns fit in one row with no horizontal overflow.
+- v2.3.0 exercised (features kept since then): chat draft saved across a reload; preset chip
+  filling the composer; a real Agent turn that streamed and ended with the reply "你好" (the stop
+  button was visible and enabled, send and the new-project button disabled during the run); a
+  follow-up turn in the same session that remembered the earlier reply; a Markdown reply rendered
+  as a heading, list and inline code with raw `<img onerror>` text escaped as plain text (no
+  `img` or `script` element created, no dialog or console error); stopping a long reply while it
+  streamed (partial text kept with the note "已停止" and feedback "已停止。"); a real `ask_user`
+  questionnaire rendered as a single-choice card, its required validation when submitted empty,
+  the mutual exclusion between a radio option and "other" text, and the answered summary followed
+  by the Agent reply "甲"; two chained questionnaires (single choice "红", then multiple choice
+  "苹果" plus "other" text "橙子") and the final Agent reply; "在侧栏打开" showing
   "已在侧栏打开对话。" with the session tab visible in the Host side panel; a reload that kept
   the 15 persisted entries while dropping the temporary question cards; the "填入对话输入框"
-  Host confirmation dialog opened and cancelled ("已取消，没有填入任何内容。"); "新对话"
-  clearing the feed, showing "已开始新对话。", saving an empty `chat.json` and staying empty
-  after a reload.
-- Server smoke (`node` against the package entry with a temporary `dataDir`): `GET /api/chat`
-  empty state, `POST /api/chat` sanitizing roles, statuses and tool names, truncating text to
-  20,000 characters and keeping the newest 80 entries, 400 responses for malformed JSON,
-  non-object bodies and oversized bodies, persisted data reloaded by a fresh server instance, and
-  `/console`, `/api/capsule` and 404 behaviour unchanged.
+  Host confirmation dialog opened and cancelled ("已取消，没有填入任何内容。").
+- Server smoke (`node` against the package entry with a temporary `dataDir`, all 31 checks
+  passed): `GET /api/chat` empty state; `POST /api/chat` sanitizing project titles, ids,
+  session ids, models (`providerId`/`modelId`/`variant`/`thinking.effort`, extra fields
+  dropped), message roles, statuses and tool names with long text truncated, de-duplicating
+  project ids and fixing an invalid active id; 400 responses for the old `{ sessionId, messages }`
+  body, malformed JSON, array bodies, a missing `projects` array and bodies over 4,000,000 bytes;
+  persisted data reloaded by a fresh server instance; a legacy `chat.json` (with a session or
+  messages) migrated once into one project, while an empty `chat.json` creates no project and is
+  left in place; more than 20 projects reduced to the active one plus the 19 most recently
+  updated; each project keeping only the newest 80 messages; storage over 3,000,000 characters
+  trimmed from the oldest messages of the oldest project first; `/api/state` and 404 behaviour
+  unchanged.
 - No console messages at warn/error level and no failed, 4xx or 5xx requests were recorded during
   the Browser checks.
 - Not verified: the tool-approval card's "允许一次" / "拒绝" buttons against a real Host
@@ -81,7 +109,11 @@ hidden sessions.
   so only the card rendering code and the `agent.reply` call path are reviewed, not exercised
   end-to-end); questionnaire expiry and `result_unknown` recovery paths; confirming the
   composer-append dialog and checking that the text lands in the draft (only the cancel path was
-  exercised); a first-run `swiftc` compile from an empty helper cache (the helper was already
+  exercised); actually sending after choosing "关闭思考" (`variant: ""`); actually sending after
+  switching models across providers in an existing session (continuing a session was only
+  exercised with an effort change on the same model); the page notice at the 20-project limit;
+  the fallback display when the model list fails to load or a saved model is unavailable (code
+  review only); a first-run `swiftc` compile from an empty helper cache (the helper was already
   compiled in this cache by the companion plugin); dark-theme rendering; a wider window than the
   549 px side panel; Intel Macs or other macOS versions.
 
@@ -90,12 +122,21 @@ hidden sessions.
 - **State in `context.dataDir`**:
   - `actions.json`: the last 20 capsule and cursor operation records (`ts`, `action`, `label`,
     `ok`, `detail`), written atomically as each operation completes.
-  - `chat.json`: the AI chat transcript — `{ sessionId, messages }`. `sessionId` is the
-    Mini App's own session id (trimmed to safe characters, at most 128 characters). `messages`
-    holds at most the last 80 entries, each either `{ role: "user" | "assistant", text, status? }`
-    (text truncated to 20,000 characters; assistant status `done`, `error`, `aborted` or
-    `interrupted`) or `{ role: "tools", names }` (up to 20 tool names, 80 characters each).
-    Permission and questionnaire cards are not saved. Writes are atomic (temp file + rename).
+  - `projects.json`: saved projects and their AI chats — `{ activeId, projects }`. There are at
+    most 20 projects, each `{ id, title, sessionId, model, createdAt, updatedAt, messages }`:
+    `id` keeps safe characters only (at most 64 characters); `title` collapses whitespace and is
+    truncated to 80 characters; `sessionId` is the Mini App's own session id (safe characters,
+    at most 128); `model` is `null` or `{ providerId, modelId, variant?, thinking?: { effort } }`;
+    `messages` holds at most the last 80 entries, each either `{ role: "user" | "assistant",
+    text, status? }` (text truncated to 20,000 characters; assistant status `done`, `error`,
+    `aborted` or `interrupted`) or `{ role: "tools", names }` (up to 20 tool names, 80 characters
+    each). Permission and questionnaire cards are not saved. Beyond 20 projects the active one
+    and the 19 most recently updated are kept; when the whole file exceeds 3,000,000 characters,
+    the oldest messages of the oldest project are dropped first, then the oldest inactive
+    projects. Writes are atomic (temp file + rename).
+  - `chat.json`: the 2.3.x single-conversation record (`{ sessionId, messages }`). It is read
+    once only when `projects.json` does not exist; if it holds a session id or messages it is
+    migrated into one project in `projects.json`. The file is left in place and no longer written.
 - **Shared cache outside `dataDir`** (`~/Library/Caches/mcode-skydive-cu/`): this package shares a
   cache directory with the companion `skydive-cu` plugin so both use one helper binary and one
   floating overlay. This path is application-defined, not a MiniMax Code Host API.
@@ -124,16 +165,19 @@ hidden sessions.
   same-origin routes `/console`, `/api/state`, `/api/capsule`, `/api/cursor-test` and
   `/api/chat`.
 - **Agent access**: the manifest declares `permissions.agent: ["run"]`. The page uses
-  `window.miniapp.agent` — `run`, `answer`, `reply`, `cancel` and `open` — to run turns in this
-  Mini App's own hidden sessions, which have the Agent's full capabilities (files, shell, Skills
-  and MCP servers such as `skydive-cu`); message text is sent to the Agent and model through the
-  Host like a normal chat turn. The page renders permission and questionnaire cards itself and can
-  show the session tab in the Host side panel with "在侧栏打开". It does not read or list the
-  user's conversations, does not call `session.*`, does not call tools or Connectors directly, and
-  does not use Host navigation. Inside a hidden session the Agent cannot control Mini Apps and
-  `@`-mentions do not cold-start other apps. `window.miniapp.host.composer.append` uses the Host's
-  own confirmation dialog to append text to the current chat draft; this page does not send
-  messages through it.
+  `window.miniapp.agent` — `models`, `run`, `answer`, `reply`, `cancel` and `open`:
+  `models()` reads the model list plus the current and default models from the Host, only to fill
+  the model dropdown; `run` and `answer` may carry the model chosen for the current project
+  (`providerId`, `modelId`, `variant` and `thinking.effort`) to select the session's model and
+  thinking effort; the rest run turns in this Mini App's own hidden sessions, which have the
+  Agent's full capabilities (files, shell, Skills and MCP servers such as `skydive-cu`); message
+  text is sent to the Agent and model through the Host like a normal chat turn. The page renders
+  permission and questionnaire cards itself and can show the session tab in the Host side panel
+  with "在侧栏打开". It does not read or list the user's conversations, does not call `session.*`,
+  does not call tools or Connectors directly, and does not use Host navigation. Inside a hidden
+  session the Agent cannot control Mini Apps and `@`-mentions do not cold-start other apps.
+  `window.miniapp.host.composer.append` uses the Host's own confirmation dialog to append text to
+  the current chat draft; this page does not send messages through it.
 
 ## Files
 
@@ -142,7 +186,7 @@ hidden sessions.
 package.json                      Mini App declaration
 miniapp/miniapp.json              Payload roots, Node entry, page route, permissions, engines bound
 miniapp/client/index.html         Console page served at /console
-miniapp/node/server.mjs           Node entry: HTTP routes, native helper bridge, action log, chat store
+miniapp/node/server.mjs           Node entry: HTTP routes, native helper bridge, action log, project & chat store
 miniapp/node/native/cu.swift      Bundled Swift source for the floating overlay and AI cursor
 miniapp/node/assets/octopus-sprite.webp  Overlay mascot artwork
 icon.png                          Plugin icon

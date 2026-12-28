@@ -538,6 +538,47 @@
       }
       .chat-compose-hint { font-size: 12px; line-height: 16px; color: var(--mcode-text-subtle); }
       .chat-compose-actions { display: flex; gap: 8px; }
+      .chat-config {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 10px;
+      }
+      .chat-field {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+        flex: 1 1 140px;
+      }
+      .chat-field > span {
+        flex: none;
+        font-size: 12px;
+        line-height: 16px;
+        color: var(--mcode-text-muted);
+        white-space: nowrap;
+      }
+      .chat-select {
+        min-width: 0;
+        width: 100%;
+        height: 32px;
+        padding: 0 6px;
+        border-radius: 8px;
+        border: 1px solid var(--mcode-border);
+        background: var(--mcode-surface);
+        color: var(--mcode-text);
+        font: inherit;
+        font-size: 12px;
+        line-height: 16px;
+        text-overflow: ellipsis;
+        cursor: pointer;
+      }
+      .chat-select:disabled { opacity: 0.55; cursor: not-allowed; }
+      .chat-select:focus-visible {
+        outline: 2px solid var(--mcode-accent);
+        outline-offset: 2px;
+        border-color: var(--mcode-border-strong);
+      }
       @media (max-width: 720px) {
         .page { padding: 16px; gap: 16px; }
         .status-grid { grid-template-columns: 1fr; }
@@ -558,7 +599,7 @@
       <header class="head">
         <div>
           <h1>Skydive 电脑操作</h1>
-          <p id="subVersion" class="sub">v2.3.0 · 轻应用控制台</p>
+          <p id="subVersion" class="sub">v2.4.0 · 轻应用控制台</p>
         </div>
         <button id="primaryToggle" class="btn primary" type="button" disabled>读取中…</button>
       </header>
@@ -599,8 +640,22 @@
           <h2 id="chatTitle">和 AI 对话</h2>
           <div class="chat-head-actions">
             <button id="btnChatOpen" class="btn small" type="button" disabled>在侧栏打开</button>
-            <button id="btnChatNew" class="btn small" type="button" disabled>新对话</button>
+            <button id="btnChatNew" class="btn small" type="button" disabled>新项目</button>
           </div>
+        </div>
+        <div class="chat-config">
+          <label class="chat-field" for="projectSelect">
+            <span>项目</span>
+            <select id="projectSelect" class="chat-select" disabled></select>
+          </label>
+          <label class="chat-field" for="modelSelect">
+            <span>模型</span>
+            <select id="modelSelect" class="chat-select" disabled></select>
+          </label>
+          <label class="chat-field" id="effortField" for="effortSelect" hidden>
+            <span>思考</span>
+            <select id="effortSelect" class="chat-select" disabled></select>
+          </label>
         </div>
         <div id="chatFeed" class="chat-feed" role="log" aria-label="AI 对话记录" tabindex="0">
           <p class="chat-empty">正在读取对话记录…</p>
@@ -964,6 +1019,7 @@
 
         var CHAT_DRAFT_KEY = 'skydive-cu.chat.draft';
         var CHAT_MAX_MESSAGES = 80;
+        var MAX_PROJECTS = 20;
         var NOT_SENT_CODES = [
           'CANCELLED', 'RUNTIME_UNAVAILABLE', 'PERMISSION_DENIED', 'NOT_PERMITTED',
           'BUSY', 'INVALID_ARGUMENTS', 'TEXT_TOO_LARGE', 'APPROVAL_REQUIRED'
@@ -977,8 +1033,19 @@
         var btnChatStop = $('btnChatStop');
         var btnChatNew = $('btnChatNew');
         var btnChatOpen = $('btnChatOpen');
+        var projectSelect = $('projectSelect');
+        var modelSelect = $('modelSelect');
+        var effortField = $('effortField');
+        var effortSelect = $('effortSelect');
 
+        var modelCatalog = null;
+        var modelError = '';
         var chat = {
+          projects: [],
+          activeId: '',
+          title: '',
+          model: null,
+          updatedAt: 0,
           sessionId: '',
           items: [],
           busy: false,
@@ -1053,8 +1120,11 @@
           btnChatSend.disabled = locked || chat.busy || !!chat.pendingQuestion || !chatText.value.trim();
           btnChatStop.hidden = !chat.busy;
           btnChatStop.disabled = !chat.busy || !chat.activeRequestId || chat.stopping;
-          btnChatNew.disabled = locked || chat.busy || (!chat.items.length && !chat.sessionId);
+          btnChatNew.disabled = locked || chat.busy;
           btnChatOpen.disabled = locked || !chat.sessionId || chat.opening;
+          projectSelect.disabled = locked || chat.busy || chat.projects.length === 0;
+          modelSelect.disabled = locked || chat.busy || !modelCatalog;
+          effortSelect.disabled = locked || chat.busy;
         }
 
         function loadChatDraft() {
@@ -1733,6 +1803,379 @@
           if (stick) chatFeed.scrollTop = chatFeed.scrollHeight;
         }
 
+        // ------------------------------------------------------------ projects & models
+
+        function cloneModel(m) {
+          if (!m || typeof m !== 'object') return null;
+          var out = { providerId: String(m.providerId || ''), modelId: String(m.modelId || '') };
+          if (!out.providerId || !out.modelId) return null;
+          if (typeof m.variant === 'string') out.variant = m.variant;
+          if (m.thinking && typeof m.thinking === 'object' && typeof m.thinking.effort === 'string' && m.thinking.effort) {
+            out.thinking = { effort: m.thinking.effort };
+          }
+          return out;
+        }
+
+        function modelKeyOf(m) {
+          return m ? String(m.providerId) + '|' + String(m.modelId) : '';
+        }
+
+        function findModelEntry(providerId, modelId) {
+          if (!modelCatalog || !Array.isArray(modelCatalog.models)) return null;
+          for (var i = 0; i < modelCatalog.models.length; i++) {
+            var m = modelCatalog.models[i];
+            if (m && m.providerId === providerId && m.modelId === modelId) return m;
+          }
+          return null;
+        }
+
+        function effortOptions(entry) {
+          var levels = [];
+          if (entry && entry.thinking && Array.isArray(entry.thinking.efforts)) {
+            levels = entry.thinking.efforts.filter(function (e) { return typeof e === 'string'; });
+          }
+          if (entry && Array.isArray(entry.variants) && entry.variants.indexOf('') !== -1) levels = levels.concat(['off']);
+          return levels;
+        }
+
+        function effortOf(model) {
+          if (!model) return '';
+          if (model.variant === '') return 'off';
+          return model.thinking && typeof model.thinking.effort === 'string' ? model.thinking.effort : '';
+        }
+
+        function effortLabel(effort) {
+          var labels = { 'default': '默认', 'none': '不思考', 'minimal': '最低', 'low': '低', 'medium': '中', 'high': '高', 'xhigh': '很高', 'max': '最高', 'off': '关闭思考' };
+          return labels[effort] || String(effort);
+        }
+
+        function selectionForEntry(entry) {
+          var sel = { providerId: entry.providerId, modelId: entry.modelId };
+          if (Array.isArray(entry.variants) && entry.variants.indexOf('thinking') !== -1) sel.variant = 'thinking';
+          if (entry.thinking && typeof entry.thinking.default === 'string' && entry.thinking.default) {
+            sel.thinking = { effort: entry.thinking.default };
+          }
+          return sel;
+        }
+
+        function withEffort(entry, effort) {
+          if (!entry || effortOptions(entry).indexOf(effort) === -1) return null;
+          if (effort === 'off') return { providerId: entry.providerId, modelId: entry.modelId, variant: '' };
+          var sel = { providerId: entry.providerId, modelId: entry.modelId };
+          if (Array.isArray(entry.variants) && entry.variants.indexOf('thinking') !== -1) sel.variant = 'thinking';
+          sel.thinking = { effort: effort };
+          return sel;
+        }
+
+        function modelLabel(m) {
+          if (!m) return '默认';
+          var entry = findModelEntry(m.providerId, m.modelId);
+          var name = entry && entry.displayName ? entry.displayName : m.modelId;
+          var eff = effortOf(m);
+          return eff ? name + ' · ' + effortLabel(eff) : name;
+        }
+
+        function resolvedRunModel() {
+          if (chat.model) return cloneModel(chat.model);
+          if (chat.sessionId && modelCatalog) {
+            var fallback = cloneModel(modelCatalog.host) || cloneModel(modelCatalog.default);
+            if (fallback) return fallback;
+          }
+          return null;
+        }
+
+        async function loadModels() {
+          var agent = getAgent();
+          if (!agent || typeof agent.models !== 'function') {
+            modelCatalog = null;
+            modelError = '当前环境不支持选择模型';
+            renderModelControls();
+            return;
+          }
+          try {
+            var res = await agent.models();
+            var list = [];
+            if (res && Array.isArray(res.models)) {
+              for (var i = 0; i < res.models.length; i++) {
+                var m = res.models[i];
+                if (m && typeof m.providerId === 'string' && m.providerId && typeof m.modelId === 'string' && m.modelId) list.push(m);
+              }
+            }
+            modelCatalog = {
+              models: list,
+              default: cloneModel(res && res.default),
+              host: cloneModel(res && res.host)
+            };
+            modelError = '';
+          } catch (e) {
+            modelCatalog = null;
+            var code = errCode(e);
+            modelError = code === 'PERMISSION_DENIED' ? 'AI 对话权限已关闭，无法读取模型列表' : '无法读取模型列表';
+          }
+          renderModelControls();
+        }
+
+        function renderModelControls() {
+          modelSelect.replaceChildren();
+          var defOpt = document.createElement('option');
+          defOpt.value = '';
+          defOpt.textContent = modelCatalog ? '默认（跟随当前对话）' : (modelError || '默认');
+          modelSelect.appendChild(defOpt);
+          if (modelCatalog) {
+            for (var i = 0; i < modelCatalog.models.length; i++) {
+              var m = modelCatalog.models[i];
+              var opt = document.createElement('option');
+              opt.value = m.providerId + '|' + m.modelId;
+              opt.textContent = m.displayName || m.modelId;
+              modelSelect.appendChild(opt);
+            }
+          }
+          var key = modelKeyOf(chat.model);
+          var found = false;
+          for (var k = 0; k < modelSelect.options.length; k++) {
+            if (modelSelect.options[k].value === key) { found = true; break; }
+          }
+          if (key && !found) {
+            var extra = document.createElement('option');
+            extra.value = key;
+            extra.textContent = (chat.model.modelId || '当前模型') + '（不可用）';
+            modelSelect.appendChild(extra);
+          }
+          modelSelect.value = key;
+          if (modelError) modelSelect.title = modelError;
+          else modelSelect.removeAttribute('title');
+
+          var entry = chat.model ? findModelEntry(chat.model.providerId, chat.model.modelId) : null;
+          var efforts = entry ? effortOptions(entry) : [];
+          effortSelect.replaceChildren();
+          if (efforts.length) {
+            for (var e = 0; e < efforts.length; e++) {
+              var eo = document.createElement('option');
+              eo.value = efforts[e];
+              eo.textContent = effortLabel(efforts[e]);
+              effortSelect.appendChild(eo);
+            }
+            var cur = effortOf(chat.model);
+            effortSelect.value = cur && efforts.indexOf(cur) !== -1 ? cur : efforts[0];
+            effortField.hidden = false;
+          } else {
+            effortField.hidden = true;
+          }
+          updateChatControls();
+        }
+
+        function onModelChange() {
+          if (chat.busy || !chat.loaded) return;
+          var val = modelSelect.value;
+          var next = null;
+          if (val) {
+            var cut = val.indexOf('|');
+            var pid = cut === -1 ? '' : val.slice(0, cut);
+            var mid = cut === -1 ? val : val.slice(cut + 1);
+            var entry = findModelEntry(pid, mid);
+            next = entry ? selectionForEntry(entry) : cloneModel({ providerId: pid, modelId: mid });
+          }
+          chat.model = next;
+          chat.updatedAt = Date.now();
+          syncActiveProjectMeta();
+          renderModelControls();
+          schedulePersist(true);
+          setChatFeedback(next ? '模型已设为 ' + modelLabel(next) + '，下一条消息生效。' : '模型已设为默认（跟随当前对话），下一条消息生效。', 'ok');
+        }
+
+        function onEffortChange() {
+          if (chat.busy || !chat.model) return;
+          var entry = findModelEntry(chat.model.providerId, chat.model.modelId);
+          if (!entry) return;
+          var next = withEffort(entry, effortSelect.value);
+          if (!next) return;
+          chat.model = next;
+          chat.updatedAt = Date.now();
+          syncActiveProjectMeta();
+          renderModelControls();
+          schedulePersist(true);
+          setChatFeedback('思考强度已设为' + effortLabel(effortSelect.value) + '，下一条消息生效。', 'ok');
+        }
+
+        function findProject(id) {
+          for (var i = 0; i < chat.projects.length; i++) {
+            if (chat.projects[i].id === id) return chat.projects[i];
+          }
+          return null;
+        }
+
+        function newProjectId() {
+          return 'p_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
+        }
+
+        function nextProjectTitle() {
+          var base = '新项目';
+          var used = {};
+          for (var i = 0; i < chat.projects.length; i++) used[chat.projects[i].title] = true;
+          if (!used[base]) return base;
+          for (var n = 2; n < 1000; n++) {
+            if (!used[base + ' ' + n]) return base + ' ' + n;
+          }
+          return base + ' ' + Date.now().toString(36);
+        }
+
+        function autoTitleFromText(text) {
+          var line = String(text || '').split('\n')[0].replace(/\s+/g, ' ').trim();
+          if (!line) return '新项目';
+          return line.length > 24 ? line.slice(0, 24) + '…' : line;
+        }
+
+        function normalizeStoredMessages(raw) {
+          var out = [];
+          if (!Array.isArray(raw)) return out;
+          for (var i = 0; i < raw.length && out.length < CHAT_MAX_MESSAGES; i++) {
+            var m = raw[i];
+            if (!m || typeof m !== 'object') continue;
+            if (m.role === 'user' && typeof m.text === 'string' && m.text.trim()) {
+              out.push({ role: 'user', text: m.text });
+            } else if (m.role === 'assistant' && typeof m.text === 'string' && m.text.trim()) {
+              var st = m.status === 'error' || m.status === 'aborted' || m.status === 'interrupted' ? m.status : 'done';
+              out.push({ role: 'assistant', text: m.text, status: st });
+            } else if (m.role === 'tools' && Array.isArray(m.names)) {
+              var names = [];
+              for (var k = 0; k < m.names.length && names.length < 20; k++) {
+                var nm = typeof m.names[k] === 'string' ? m.names[k].trim().slice(0, 80) : '';
+                if (nm && names.indexOf(nm) === -1) names.push(nm);
+              }
+              if (names.length) out.push({ role: 'tools', names: names });
+            }
+          }
+          return out;
+        }
+
+        function itemsFromStoredMessages(stored) {
+          var items = [];
+          for (var i = 0; i < stored.length; i++) {
+            var m = stored[i];
+            if (m.role === 'user') {
+              items.push({ id: nextItemId(), role: 'user', text: m.text });
+            } else if (m.role === 'assistant') {
+              items.push({ id: nextItemId(), role: 'assistant', text: m.text, status: m.status || 'done', error: '' });
+            } else if (m.role === 'tools') {
+              items.push({ id: nextItemId(), role: 'tools', names: m.names.slice(0, 20), status: 'done' });
+            }
+          }
+          return items;
+        }
+
+        function normalizeProject(raw) {
+          if (!raw || typeof raw !== 'object') return null;
+          var id = typeof raw.id === 'string' ? raw.id.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64) : '';
+          if (!id) return null;
+          var title = typeof raw.title === 'string' ? raw.title.replace(/\s+/g, ' ').trim().slice(0, 80) : '';
+          var created = Number(raw.createdAt);
+          var updated = Number(raw.updatedAt);
+          var now = Date.now();
+          return {
+            id: id,
+            title: title || '未命名项目',
+            sessionId: typeof raw.sessionId === 'string' ? raw.sessionId : '',
+            model: cloneModel(raw.model),
+            createdAt: isFinite(created) && created > 0 ? created : now,
+            updatedAt: isFinite(updated) && updated > 0 ? updated : now,
+            messages: normalizeStoredMessages(raw.messages)
+          };
+        }
+
+        function syncActiveProjectMeta() {
+          var p = findProject(chat.activeId);
+          if (!p) return;
+          p.title = chat.title || p.title || '新项目';
+          p.sessionId = chat.sessionId;
+          p.model = cloneModel(chat.model);
+          p.updatedAt = chat.updatedAt || p.updatedAt;
+          p.messages = serializableMessages();
+        }
+
+        function renderProjectControls() {
+          projectSelect.replaceChildren();
+          for (var i = 0; i < chat.projects.length; i++) {
+            var p = chat.projects[i];
+            var opt = document.createElement('option');
+            opt.value = p.id;
+            opt.textContent = p.title || '未命名项目';
+            projectSelect.appendChild(opt);
+          }
+          projectSelect.value = chat.activeId;
+          updateChatControls();
+        }
+
+        function loadProjectIntoState(project) {
+          chat.activeId = project.id;
+          chat.title = project.title;
+          chat.sessionId = project.sessionId || '';
+          chat.model = cloneModel(project.model);
+          chat.updatedAt = project.updatedAt;
+          chat.items = itemsFromStoredMessages(project.messages || []);
+          chat.pendingQuestion = null;
+          activeStreamId = '';
+          chat.stick = true;
+        }
+
+        function switchProject(id) {
+          if (chat.busy || !chat.loaded || !id || id === chat.activeId) return;
+          var target = findProject(id);
+          if (!target) return;
+          syncActiveProjectMeta();
+          loadProjectIntoState(target);
+          setChatFeedback('已切换到项目「' + (target.title || '未命名项目') + '」。', '');
+          renderProjectControls();
+          renderModelControls();
+          renderChat({ follow: true });
+          schedulePersist(true);
+          if (!chatText.disabled) chatText.focus();
+        }
+
+        function createProject() {
+          if (chat.busy || !chat.loaded) return;
+          if (chat.projects.length >= MAX_PROJECTS) {
+            setChatFeedback('最多保存 ' + MAX_PROJECTS + ' 个项目，请继续使用现有项目。', 'error');
+            return;
+          }
+          syncActiveProjectMeta();
+          var now = Date.now();
+          var project = {
+            id: newProjectId(),
+            title: nextProjectTitle(),
+            sessionId: '',
+            model: null,
+            createdAt: now,
+            updatedAt: now,
+            messages: []
+          };
+          chat.projects.unshift(project);
+          loadProjectIntoState(project);
+          setChatFeedback('已新建项目「' + project.title + '」。', 'ok');
+          renderProjectControls();
+          renderModelControls();
+          renderChat({});
+          schedulePersist(true);
+          if (!chatText.disabled) chatText.focus();
+        }
+
+        function buildProjectsPayload() {
+          syncActiveProjectMeta();
+          var out = [];
+          for (var i = 0; i < chat.projects.length; i++) {
+            var p = chat.projects[i];
+            out.push({
+              id: p.id,
+              title: p.title,
+              sessionId: p.sessionId || '',
+              model: cloneModel(p.model),
+              createdAt: p.createdAt,
+              updatedAt: p.updatedAt,
+              messages: p.messages || []
+            });
+          }
+          return out;
+        }
+
         // ------------------------------------------------------------ persistence
 
         function serializableMessages() {
@@ -1760,7 +2203,7 @@
           if (chat.persisting) { chat.persistAgain = true; return; }
           chat.persisting = true;
           try {
-            await postJson('/api/chat', { sessionId: chat.sessionId, messages: serializableMessages() });
+            await postJson('/api/chat', { activeId: chat.activeId, projects: buildProjectsPayload() });
           } catch (e) { /* local server unavailable; the page keeps working */ }
           chat.persisting = false;
           if (chat.persistAgain) {
@@ -1791,33 +2234,50 @@
               if (j && j.ok === true) data = j;
             }
           } catch (e) { data = null; }
-          if (data) {
-            chat.sessionId = typeof data.sessionId === 'string' ? data.sessionId : '';
-            var raw = Array.isArray(data.messages) ? data.messages : [];
-            chat.items = [];
-            for (var i = 0; i < raw.length && chat.items.length < CHAT_MAX_MESSAGES; i++) {
-              var m = raw[i];
-              if (!m || typeof m !== 'object') continue;
-              if (m.role === 'user' && typeof m.text === 'string' && m.text.trim()) {
-                chat.items.push({ id: nextItemId(), role: 'user', text: m.text });
-              } else if (m.role === 'assistant' && typeof m.text === 'string' && m.text.trim()) {
-                var st = m.status === 'error' || m.status === 'aborted' || m.status === 'interrupted' ? m.status : 'done';
-                chat.items.push({ id: nextItemId(), role: 'assistant', text: m.text, status: st, error: '' });
-              } else if (m.role === 'tools' && Array.isArray(m.names)) {
-                var names = [];
-                for (var k = 0; k < m.names.length && names.length < 20; k++) {
-                  var nm = typeof m.names[k] === 'string' ? m.names[k].trim().slice(0, 80) : '';
-                  if (nm && names.indexOf(nm) === -1) names.push(nm);
-                }
-                if (names.length) chat.items.push({ id: nextItemId(), role: 'tools', names: names, status: 'done' });
+          var list = [];
+          var activeId = '';
+          if (data && Array.isArray(data.projects)) {
+            for (var i = 0; i < data.projects.length && list.length < MAX_PROJECTS; i++) {
+              var p = normalizeProject(data.projects[i]);
+              if (!p) continue;
+              var dup = false;
+              for (var d = 0; d < list.length; d++) {
+                if (list[d].id === p.id) { dup = true; break; }
               }
+              if (!dup) list.push(p);
             }
+            activeId = typeof data.activeId === 'string' ? data.activeId : '';
           } else {
-            setChatFeedback('读取对话记录失败，仍可继续对话。', 'error');
+            setChatFeedback('读取项目记录失败，仍可继续对话。', 'error');
           }
+          chat.projects = list;
+          var active = null;
+          for (var k = 0; k < list.length; k++) {
+            if (list[k].id === activeId) { active = list[k]; break; }
+          }
+          if (!active) active = list[0] || null;
+          var createdDefault = false;
+          if (!active) {
+            var now = Date.now();
+            active = {
+              id: newProjectId(),
+              title: '新项目',
+              sessionId: '',
+              model: null,
+              createdAt: now,
+              updatedAt: now,
+              messages: []
+            };
+            chat.projects.push(active);
+            createdDefault = true;
+          }
+          loadProjectIntoState(active);
           chat.loaded = true;
+          renderProjectControls();
+          renderModelControls();
           updateChatControls();
           renderChat({ follow: true });
+          if (createdDefault) schedulePersist(true);
         }
 
         // ------------------------------------------------------------ agent calls
@@ -1955,6 +2415,7 @@
         function applyRunResult(result) {
           if (!result || typeof result !== 'object') return;
           if (typeof result.sessionId === 'string' && result.sessionId) chat.sessionId = result.sessionId;
+          chat.updatedAt = Date.now();
           var finalText = typeof result.text === 'string' ? result.text : '';
           var status = result.status || 'finished';
           var item = activeStreamId ? findItem(activeStreamId) : null;
@@ -2049,6 +2510,15 @@
 
           var userItem = { id: nextItemId(), role: 'user', text: text };
           chat.items.push(userItem);
+          chat.updatedAt = Date.now();
+          if (/^新项目(\s+\d+)?$/.test(chat.title || '')) {
+            var autoTitle = autoTitleFromText(text);
+            if (autoTitle && autoTitle !== chat.title) {
+              chat.title = autoTitle;
+              syncActiveProjectMeta();
+              renderProjectControls();
+            }
+          }
           chatText.value = '';
           autoGrowChat();
           saveChatDraft();
@@ -2062,9 +2532,10 @@
           renderChat({ follow: true });
           schedulePersist(true);
           try {
-            var input = chat.sessionId
-              ? { text: text, sessionId: chat.sessionId, requestId: chat.activeRequestId }
-              : { text: text, requestId: chat.activeRequestId };
+            var input = { text: text, requestId: chat.activeRequestId };
+            if (chat.sessionId) input.sessionId = chat.sessionId;
+            var runModel = resolvedRunModel();
+            if (runModel) input.model = runModel;
             var result = await agent.run(input, { onEvent: onAgentEvent });
             applyRunResult(result);
           } catch (err) {
@@ -2108,12 +2579,15 @@
           updateChatControls();
           renderChat({});
           try {
-            var result = await agent.answer({
+            var answerInput = {
               sessionId: item.sessionId,
               questionId: item.questionId,
               answers: answers,
               requestId: rid
-            }, { onEvent: onAgentEvent });
+            };
+            var answerModel = resolvedRunModel();
+            if (answerModel) answerInput.model = answerModel;
+            var result = await agent.answer(answerInput, { onEvent: onAgentEvent });
             item.state = 'answered';
             item.answers = answers;
             item.error = '';
@@ -2189,20 +2663,6 @@
           try { agent.cancel(chat.activeRequestId); } catch (e) { /* cancel never throws for unknown ids */ }
         }
 
-        function startNewChat() {
-          if (chat.busy || !chat.loaded) return;
-          chat.sessionId = '';
-          chat.items = [];
-          chat.pendingQuestion = null;
-          activeStreamId = '';
-          chat.stick = true;
-          setChatFeedback('已开始新对话。', 'ok');
-          updateChatControls();
-          renderChat({});
-          schedulePersist(true);
-          if (!chatText.disabled) chatText.focus();
-        }
-
         async function openChatSidePanel() {
           if (chat.busy || chat.opening || !chat.sessionId) return;
           var agent = getAgent();
@@ -2244,8 +2704,11 @@
             sendChat();
           });
           btnChatStop.addEventListener('click', stopChat);
-          btnChatNew.addEventListener('click', startNewChat);
+          btnChatNew.addEventListener('click', createProject);
           btnChatOpen.addEventListener('click', openChatSidePanel);
+          projectSelect.addEventListener('change', function () { switchProject(projectSelect.value); });
+          modelSelect.addEventListener('change', onModelChange);
+          effortSelect.addEventListener('change', onEffortChange);
           chatFeed.addEventListener('scroll', function () {
             chat.stick = feedNearBottom();
           });
@@ -2266,6 +2729,7 @@
           updateChatControls();
           renderChat({});
           loadChat();
+          loadModels();
         }
 
         function startPolling() {

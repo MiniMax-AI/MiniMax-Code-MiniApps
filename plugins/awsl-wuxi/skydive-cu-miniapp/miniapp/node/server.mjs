@@ -15,7 +15,7 @@ const TARGET_FILE = join(CACHE_ROOT, 'agent-target.json');
 const CHAT_PID_FILE = join(CACHE_ROOT, 'chat.pid');
 const LEASE_FILE = join(SERVER_DIR, String(process.pid));
 const MAX_BODY = 8192;
-const MAX_CHAT_BODY = 500000;
+const MAX_CHAT_BODY = 4000000;
 
 function readJsonSync(file) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }
@@ -170,14 +170,41 @@ export async function start(context) {
     return writeChain;
   }
 
-  // Saved AI chat transcript in the Host-provided dataDir (chat.json).
-  const chatFile = join(context.dataDir, 'chat.json');
+  // Saved projects and their AI chat transcripts in the Host-provided dataDir (projects.json).
+  const legacyChatFile = join(context.dataDir, 'chat.json');
+  const projectsFile = join(context.dataDir, 'projects.json');
   const MAX_CHAT_MESSAGES = 80;
   const MAX_CHAT_TEXT = 20000;
-  const chatState = { sessionId: '', messages: [] };
+  const MAX_PROJECTS = 20;
+  const MAX_PROJECT_TITLE = 80;
+  const MAX_STORED_CHARS = 3000000;
+  /** @type {{ activeId: string, projects: Array<any> }} */
+  let projectsState = { activeId: '', projects: [] };
+
+  function sanitizeProjectId(value) {
+    return typeof value === 'string' ? value.trim().replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64) : '';
+  }
 
   function sanitizeSessionId(value) {
     return typeof value === 'string' ? value.trim().replace(/[^A-Za-z0-9_.:-]/g, '').slice(0, 128) : '';
+  }
+
+  /** @param {unknown} value */
+  function sanitizeModel(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+    const raw = /** @type {Record<string, unknown>} */ (value);
+    const providerId = typeof raw.providerId === 'string' ? raw.providerId.trim().slice(0, 120) : '';
+    const modelId = typeof raw.modelId === 'string' ? raw.modelId.trim().slice(0, 120) : '';
+    if (!providerId || !modelId) return null;
+    /** @type {Record<string, unknown>} */
+    const out = { providerId, modelId };
+    if (typeof raw.variant === 'string') out.variant = raw.variant.slice(0, 40);
+    const thinking = raw.thinking;
+    if (thinking && typeof thinking === 'object' && !Array.isArray(thinking)) {
+      const effort = /** @type {Record<string, unknown>} */ (thinking).effort;
+      if (typeof effort === 'string' && effort.trim()) out.thinking = { effort: effort.trim().slice(0, 40) };
+    }
+    return out;
   }
 
   /** @param {unknown} input */
@@ -214,25 +241,120 @@ export async function start(context) {
     return out.length > MAX_CHAT_MESSAGES ? out.slice(out.length - MAX_CHAT_MESSAGES) : out;
   }
 
-  try {
-    const saved = JSON.parse(await readFile(chatFile, 'utf8'));
-    if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
-      chatState.sessionId = sanitizeSessionId(saved.sessionId);
-      chatState.messages = sanitizeChatMessages(saved.messages);
+  /**
+   * @param {unknown} raw
+   * @param {number} fallbackNow
+   */
+  function sanitizeProject(raw, fallbackNow) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const item = /** @type {Record<string, unknown>} */ (raw);
+    const id = sanitizeProjectId(item.id);
+    if (!id) return null;
+    let title = typeof item.title === 'string' ? item.title.replace(/\s+/g, ' ').trim().slice(0, MAX_PROJECT_TITLE) : '';
+    if (!title) title = '未命名项目';
+    const created = Number(item.createdAt);
+    const updated = Number(item.updatedAt);
+    const createdAt = Number.isFinite(created) && created > 0 ? created : fallbackNow;
+    const updatedAt = Number.isFinite(updated) && updated > 0 ? updated : createdAt;
+    return {
+      id,
+      title,
+      sessionId: sanitizeSessionId(item.sessionId),
+      model: sanitizeModel(item.model),
+      createdAt,
+      updatedAt,
+      messages: sanitizeChatMessages(item.messages),
+    };
+  }
+
+  /** @param {unknown} input */
+  function sanitizeProjectsState(input) {
+    const now = Date.now();
+    const src = input && typeof input === 'object' && !Array.isArray(input) ? /** @type {Record<string, unknown>} */ (input) : {};
+    const seen = new Set();
+    /** @type {Array<any>} */
+    let list = [];
+    if (Array.isArray(src.projects)) {
+      for (const raw of src.projects) {
+        const project = sanitizeProject(raw, now);
+        if (!project || seen.has(project.id)) continue;
+        seen.add(project.id);
+        list.push(project);
+      }
     }
-  } catch {}
+    let activeId = sanitizeProjectId(src.activeId);
+    if (list.length > MAX_PROJECTS) {
+      const active = list.find((p) => p.id === activeId);
+      const others = list
+        .filter((p) => p !== active)
+        .sort((a, b) => b.updatedAt - a.updatedAt)
+        .slice(0, MAX_PROJECTS - (active ? 1 : 0));
+      const keep = new Set(others.map((p) => p.id));
+      if (active) keep.add(active.id);
+      list = list.filter((p) => keep.has(p.id));
+    }
+    if (!list.some((p) => p.id === activeId)) activeId = list.length ? list[0].id : '';
+    // Keep the stored document bounded: trim the oldest messages first, then the oldest inactive projects.
+    let guard = 0;
+    while (JSON.stringify({ activeId, projects: list }).length > MAX_STORED_CHARS && guard < 20000) {
+      guard += 1;
+      let target = null;
+      for (const p of list) {
+        if (!p.messages.length) continue;
+        if (!target || p.updatedAt < target.updatedAt) target = p;
+      }
+      if (target) { target.messages.shift(); continue; }
+      const inactive = list.filter((p) => p.id !== activeId).sort((a, b) => a.updatedAt - b.updatedAt)[0];
+      if (inactive) { list = list.filter((p) => p !== inactive); continue; }
+      break;
+    }
+    return { activeId, projects: list };
+  }
 
   let chatChain = Promise.resolve();
-  function saveChat(sessionId, messages) {
-    chatState.sessionId = sessionId;
-    chatState.messages = messages;
-    const snapshot = JSON.stringify({ sessionId: chatState.sessionId, messages: chatState.messages });
+  /** @param {{ activeId: string, projects: Array<any> }} next */
+  function saveProjects(next) {
+    projectsState = next;
+    const snapshot = JSON.stringify(projectsState);
     chatChain = chatChain.then(async () => {
-      const tmp = `${chatFile}.${process.pid}.tmp`;
+      const tmp = `${projectsFile}.${process.pid}.tmp`;
       await writeFile(tmp, snapshot);
-      await rename(tmp, chatFile);
+      await rename(tmp, projectsFile);
     }).catch(() => undefined);
     return chatChain;
+  }
+
+  let needMigration = false;
+  try {
+    const saved = JSON.parse(await readFile(projectsFile, 'utf8'));
+    if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
+      projectsState = sanitizeProjectsState(saved);
+    } else {
+      needMigration = true;
+    }
+  } catch {
+    needMigration = true;
+  }
+  if (needMigration) {
+    // First run after 2.3.x: import the old single-chat file once if it holds a conversation.
+    try {
+      const legacy = JSON.parse(await readFile(legacyChatFile, 'utf8'));
+      if (legacy && typeof legacy === 'object' && !Array.isArray(legacy)) {
+        const sessionId = sanitizeSessionId(legacy.sessionId);
+        const messages = sanitizeChatMessages(legacy.messages);
+        if (sessionId || messages.length) {
+          const stamp = Date.now();
+          const id = 'p_' + stamp.toString(36);
+          const firstUser = messages.find((m) => m.role === 'user');
+          const title = firstUser ? String(firstUser.text).replace(/\s+/g, ' ').trim().slice(0, 24) || '项目' : '项目';
+          const project = sanitizeProject({ id, title, sessionId, model: null, createdAt: stamp, updatedAt: stamp, messages }, stamp);
+          if (project) {
+            projectsState = sanitizeProjectsState({ activeId: id, projects: [project] });
+            await saveProjects(projectsState);
+          }
+        }
+      }
+    } catch {}
   }
 
   async function collectState() {
@@ -391,17 +513,19 @@ export async function start(context) {
         return;
       }
       if (req.method === 'GET' && url.pathname === '/api/chat') {
-        sendJson(res, 200, { ok: true, sessionId: chatState.sessionId, messages: chatState.messages });
+        sendJson(res, 200, { ok: true, activeId: projectsState.activeId, projects: projectsState.projects });
         return;
       }
       if (req.method === 'POST' && url.pathname === '/api/chat') {
         let body = null;
         try { body = await readBody(req, MAX_CHAT_BODY); } catch { sendJson(res, 400, { ok: false, error: 'bad_request' }); return; }
-        if (!body || typeof body !== 'object' || Array.isArray(body)) { sendJson(res, 400, { ok: false, error: 'bad_request' }); return; }
-        const sessionId = sanitizeSessionId(body.sessionId);
-        const messages = sanitizeChatMessages(body.messages);
-        await saveChat(sessionId, messages);
-        sendJson(res, 200, { ok: true, saved: messages.length });
+        if (!body || typeof body !== 'object' || Array.isArray(body) || !Array.isArray(body.projects)) {
+          sendJson(res, 400, { ok: false, error: 'bad_request' });
+          return;
+        }
+        const next = sanitizeProjectsState(body);
+        await saveProjects(next);
+        sendJson(res, 200, { ok: true, activeId: next.activeId, saved: next.projects.length });
         return;
       }
       sendJson(res, 404, { ok: false, error: 'not_found' });

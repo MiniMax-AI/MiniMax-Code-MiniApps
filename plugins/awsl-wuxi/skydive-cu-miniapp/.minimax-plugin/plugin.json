@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "name": "skydive-cu-miniapp",
   "displayName": "Skydive 电脑操作",
-  "version": "2.3.0",
-  "description": "Skydive 电脑操作轻应用控制台（macOS）：查看浮窗与原生引擎状态、展开/收起/重启顶部小窗、测试 AI 独立光标，还能在页面里直接和 AI 对话（流式回复、停止、新对话、在侧栏打开、工具授权与问卷），并把常用指令填入对话输入框（全局快捷键 ⌥⌘S，胶囊与 AI 光标恒置顶）。",
+  "version": "2.4.0",
+  "description": "Skydive 电脑操作轻应用控制台（macOS）：查看浮窗与原生引擎状态、展开/收起/重启顶部小窗、测试 AI 独立光标，还能在页面里直接和 AI 对话（多项目新建/切换/自动保存、每个项目独立选择模型与思考强度、流式回复、停止、在侧栏打开、工具授权与问卷），并把常用指令填入对话输入框（全局快捷键 ⌥⌘S，胶囊与 AI 光标恒置顶）。",
   "author": "awsl-wuxi",
   "icon": "icon.png",
   "category": "Productivity",
@@ -11,7 +11,8 @@
     "打开 Skydive 电脑操作轻应用",
     "看看浮窗和 AI 光标现在怎么样",
     "帮我测试一下 AI 独立鼠标的光标",
-    "在 Skydive 电脑操作里和 AI 对话"
+    "在 Skydive 电脑操作里和 AI 对话",
+    "新建一个项目并换一个模型对话"
   ],
   "apps": [],
   "mcpServers": [],
