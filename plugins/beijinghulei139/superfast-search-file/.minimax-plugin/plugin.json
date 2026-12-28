@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "name": "superfast-search-file",
+  "displayName": "SuperFastSearchFile 全盘文件检索",
+  "version": "1.0.0",
+  "description": "调用本机 sfsf-daemon 引擎（Windows x64，需另行下载）并行扫描硬盘、按通配符和关键词筛选文件，预览文件，并将选中文件移动到目标目录（可撤销）或删除到回收站。",
+  "author": "北京胡磊",
+  "icon": "icon.png",
+  "category": "Productivity",
+  "exampleQueries": [
+    "打开 SuperFastSearchFile，扫描硬盘上的 *.log 文件",
+    "用全盘文件检索找出大文件并移动到整理目录"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
