@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>短剧视频超分工作台</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 5.5h16v13H4z" /><path d="M4 9h16" /><path d="M10 12.5v3l3-1.5z" /><path d="M7.5 7.2h.01M9.8 7.2h.01" />
+      </svg>
+      <div class="brand-text">
+        <h1>短剧视频超分工作台</h1>
+        <p>批量放大 · 同帧对比 · 方案留档</p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <span class="chip" id="engineChip" role="status">引擎检测中…</span>
+      <button class="btn" id="btnScan" type="button">重新扫描素材</button>
+      <button class="btn btn-primary" id="btnStart" type="button" disabled>开始批处理</button>
+    </div>
+  </header>
+
+  <div class="shell">
+    <aside class="sidebar" aria-label="素材库">
+      <div class="side-head">
+        <h2>素材库</h2>
+        <span class="muted small" id="scanState">未扫描</span>
+      </div>
+      <input id="searchInput" class="input" type="search" placeholder="搜索文件名或路径" aria-label="搜索素材" />
+      <div class="side-roots" id="rootList" role="group" aria-label="素材根目录"></div>
+      <div class="tree" id="fileTree" role="tree" aria-label="视频素材树"></div>
+      <div class="side-foot">
+        <span class="muted small" id="selCount">已选 0 个</span>
+        <button class="btn btn-ghost btn-sm" id="btnClear" type="button">清空选择</button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <div class="tabs" role="tablist" aria-label="工作区">
+        <button class="tab" role="tab" id="tab-plan" aria-selected="true" aria-controls="panel-plan" data-tab="plan">处理方案</button>
+        <button class="tab" role="tab" id="tab-compare" aria-selected="false" aria-controls="panel-compare" data-tab="compare">画质对比</button>
+        <button class="tab" role="tab" id="tab-jobs" aria-selected="false" aria-controls="panel-jobs" data-tab="jobs">任务队列</button>
+        <button class="tab" role="tab" id="tab-history" aria-selected="false" aria-controls="panel-history" data-tab="history">处理记录</button>
+      </div>
+
+      <!-- ------------------------------------------------ 处理方案 -->
+      <section class="panel" id="panel-plan" role="tabpanel" aria-labelledby="tab-plan">
+        <div class="card">
+          <div class="card-head">
+            <h2>超分方案</h2>
+            <div class="row-actions">
+              <button class="btn btn-sm" id="btnProfileNew" type="button">新建</button>
+              <button class="btn btn-sm" id="btnProfileDup" type="button">复制</button>
+              <button class="btn btn-sm btn-danger-ghost" id="btnProfileDel" type="button">删除</button>
+              <button class="btn btn-sm btn-primary" id="btnProfileSave" type="button">保存方案</button>
+            </div>
+          </div>
+          <div class="grid-2">
+            <label class="field">
+              <span class="label">当前方案</span>
+              <select id="profileSelect" class="input"></select>
+            </label>
+            <label class="field">
+              <span class="label">方案名称</span>
+              <input id="profileName" class="input" type="text" placeholder="例如：短剧第 1 季 1080p 统一方案" />
+            </label>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h2>目标与通道</h2></div>
+          <div class="grid-2">
+            <div class="field">
+              <span class="label">目标清晰度</span>
+              <div class="segmented" id="targetSeg" role="radiogroup" aria-label="目标清晰度">
+                <button type="button" role="radio" data-value="720p">720p</button>
+                <button type="button" role="radio" data-value="1080p">1080p</button>
+                <button type="button" role="radio" data-value="1440p">1440p</button>
+                <button type="button" role="radio" data-value="2160p">4K</button>
+              </div>
+              <p class="hint">按画面短边对齐，保持原始比例与横竖方向；竖屏素材会得到 1080×1920 这类尺寸。</p>
+            </div>
+            <div class="field">
+              <span class="label">处理通道</span>
+              <select id="channel" class="input">
+                <option value="both">AI 超分 + 传统锐化（双通道对比）</option>
+                <option value="ai">仅 AI 超分</option>
+                <option value="fast">仅传统放大锐化</option>
+              </select>
+              <p class="hint">双通道会输出两个文件，便于判断 AI 细节是否值得。</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h2>AI 超分参数</h2><span class="muted small" id="aiEngineHint"></span></div>
+          <div class="grid-2">
+            <label class="field">
+              <span class="label">超分模型</span>
+              <select id="aiModel" class="input"></select>
+            </label>
+            <label class="field">
+              <span class="label">模型倍率</span>
+              <select id="aiScale" class="input">
+                <option value="auto">自动（取能达到目标的最小时长）</option>
+                <option value="2">2x</option>
+                <option value="3">3x</option>
+                <option value="4">4x</option>
+              </select>
+            </label>
+          </div>
+          <label class="check">
+            <input type="checkbox" id="autoFallback" />
+            <span>AI 输出未通过完整性校验时自动回退到传统通道</span>
+          </label>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h2>传统通道参数</h2></div>
+          <div class="grid-3">
+            <label class="field">
+              <span class="label">缩放算法</span>
+              <select id="fastAlgo" class="input">
+                <option value="lanczos">lanczos（默认）</option>
+                <option value="bicubic">bicubic</option>
+                <option value="spline">spline</option>
+                <option value="epx">epx</option>
+                <option value="neighbor">neighbor（不插值）</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="label">锐化半径</span>
+              <input id="sharpenRadius" class="input" type="number" min="0" max="13" step="1" />
+            </label>
+            <label class="field">
+              <span class="label">锐化强度</span>
+              <input id="sharpenAmount" class="input" type="number" min="0" max="3" step="0.05" />
+            </label>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h2>输出设置</h2></div>
+          <div class="grid-3">
+            <label class="field">
+              <span class="label">容器</span>
+              <select id="container" class="input">
+                <option value="mp4">MP4</option>
+                <option value="mkv">MKV</option>
+                <option value="mov">MOV</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="label">视频编码</span>
+              <select id="videoCodec" class="input">
+                <option value="libx264">H.264 / libx264</option>
+                <option value="libx265">H.265 / libx265</option>
+                <option value="libvpx-vp9">VP9 / libvpx-vp9</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="label">编码预设</span>
+              <select id="preset" class="input">
+                <option value="veryfast">veryfast</option>
+                <option value="fast">fast</option>
+                <option value="medium">medium</option>
+                <option value="slow">slow</option>
+              </select>
+            </label>
+          </div>
+          <div class="grid-2">
+            <label class="field">
+              <span class="label">质量 CRF<span class="muted small" id="crfValue"></span></span>
+              <input id="crf" class="range" type="range" min="14" max="30" step="1" />
+            </label>
+            <label class="field">
+              <span class="label">输出目录</span>
+              <input id="outputRoot" class="input" type="text" placeholder="D:/超分输出" />
+              <p class="hint">源文件只读，绝不移动或删除；输出按源目录层级镜像存放。</p>
+            </label>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h2>AI 引擎</h2></div>
+          <div class="grid-2">
+            <label class="field">
+              <span class="label">外部引擎目录</span>
+              <input id="externalEngineDir" class="input" type="text" placeholder="留空 = 随应用内置的 animevideov3 模型" />
+              <p class="hint">需要写实重建（x4plus）时，填入解压 Real-ESRGAN ncnn-vulkan 后的目录：该目录里要有
+                <code>realesrgan-ncnn-vulkan.exe</code> 与 <code>models/</code>，应用会改用它而不再用内置引擎。</p>
+            </label>
+            <label class="field">
+              <span class="label">当前引擎</span>
+              <p class="hint" id="engineDirHint">检测中…</p>
+              <button class="btn btn-sm" id="btnApplyEngine" type="button">应用该目录</button>
+            </label>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h2>保留参数</h2></div>
+          <div class="checks">
+            <label class="check"><input type="checkbox" id="keepFps" checked disabled /><span>帧率与时基不变<span class="muted small">（已锁定，避免字幕与音画不同步）</span></span></label>
+            <label class="check"><input type="checkbox" id="keepAudio" checked /><span>音轨保留并转 AAC 192k</span></label>
+            <label class="check"><input type="checkbox" id="keepMetadata" checked /><span>旋转 / 色彩元数据</span></label>
+            <label class="check"><input type="checkbox" id="keepSubtitles" /><span>软字幕轨一并搬运</span></label>
+          </div>
+          <p class="hint">烧录在画面里的字幕属于像素内容，会跟随整帧一起放大；如需单独保护字幕区域，可在「画质对比」中框选字幕带查看伪影。</p>
+        </div>
+      </section>
+
+      <!-- ------------------------------------------------ 画质对比 -->
+      <section class="panel hidden" id="panel-compare" role="tabpanel" aria-labelledby="tab-compare">
+        <div class="card">
+          <div class="card-head">
+            <h2>同帧放大对比</h2>
+            <div class="row-actions">
+              <select id="cmpFile" class="input input-sm" aria-label="选择对比视频"></select>
+              <label class="inline"><span class="muted small">时间</span><input id="cmpTime" class="input input-sm" type="number" min="0" step="0.1" value="1" /><span class="muted small">秒</span></label>
+              <button class="btn btn-sm btn-primary" id="btnCompare" type="button">生成对比</button>
+            </div>
+          </div>
+          <div class="row-actions cmp-tools">
+            <label class="inline"><span class="muted small">缩放</span><input id="cmpZoom" class="range range-sm" type="range" min="1" max="16" step="0.1" value="1" /><span class="muted small" id="cmpZoomValue">1.0×</span></label>
+            <button class="btn btn-sm" id="btnZoomOut" type="button" aria-label="缩小">−</button>
+            <button class="btn btn-sm" id="btnZoomIn" type="button" aria-label="放大">＋</button>
+            <button class="btn btn-sm" id="btnZoomFit" type="button">适应</button>
+            <button class="btn btn-sm" id="btnRoi" type="button" aria-pressed="false">框选区域</button>
+            <button class="btn btn-sm" id="btnRoiReset" type="button">整幅</button>
+            <span class="muted small">滚轮缩放 · 拖动平移 · 三栏同步</span>
+          </div>
+          <p class="hint" id="cmpStatus">选择已勾选的视频后点「生成对比」。三栏分别是原始插值参考、单纯锐化、AI 超分，尺寸完全一致，可逐像素对齐查看。</p>
+        </div>
+
+        <div class="cmp-grid">
+          <figure class="cmp-cell">
+            <figcaption><span class="tag">原始（插值参考）</span><span class="muted small" id="cmpRefMeta">—</span></figcaption>
+            <div class="canvas-wrap" data-variant="reference"><canvas id="cv-reference"></canvas><div class="canvas-empty">尚未生成</div></div>
+          </figure>
+          <figure class="cmp-cell">
+            <figcaption><span class="tag">单纯锐化</span><span class="muted small" id="cmpSharpMeta">—</span></figcaption>
+            <div class="canvas-wrap" data-variant="sharp"><canvas id="cv-sharp"></canvas><div class="canvas-empty">尚未生成</div></div>
+          </figure>
+          <figure class="cmp-cell">
+            <figcaption><span class="tag tag-accent">AI 超分</span><span class="muted small" id="cmpAiMeta">—</span></figcaption>
+            <div class="canvas-wrap" data-variant="ai"><canvas id="cv-ai"></canvas><div class="canvas-empty">尚未生成</div></div>
+          </figure>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>区域量化指标</h2>
+            <span class="muted small" id="roiHint">整幅画面</span>
+          </div>
+          <div class="table-wrap">
+            <table class="table" id="metricTable">
+              <thead>
+                <tr><th scope="col">指标</th><th scope="col">原始（插值）</th><th scope="col">单纯锐化</th><th scope="col">AI 超分</th><th scope="col">含义</th></tr>
+              </thead>
+              <tbody id="metricBody"></tbody>
+            </table>
+          </div>
+          <p class="hint" id="verifyHint"></p>
+        </div>
+      </section>
+
+      <!-- ------------------------------------------------ 任务队列 -->
+      <section class="panel hidden" id="panel-jobs" role="tabpanel" aria-labelledby="tab-jobs">
+        <div class="card">
+          <div class="card-head"><h2>任务队列</h2><span class="muted small">GPU 单设备，任务按顺序执行</span></div>
+          <div id="jobList" class="job-list"><p class="empty">还没有任务。在左侧勾选素材后点右上角「开始批处理」。</p></div>
+        </div>
+      </section>
+
+      <!-- ------------------------------------------------ 处理记录 -->
+      <section class="panel hidden" id="panel-history" role="tabpanel" aria-labelledby="tab-history">
+        <div class="card">
+          <div class="card-head">
+            <h2>处理记录</h2>
+            <div class="row-actions"><button class="btn btn-sm" id="btnExport" type="button">导出 JSON</button></div>
+          </div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead>
+                <tr><th scope="col">时间</th><th scope="col">方案</th><th scope="col">目标</th><th scope="col">通道</th><th scope="col">引擎 / 模型</th><th scope="col">数量</th><th scope="col">状态</th></tr>
+              </thead>
+              <tbody id="historyBody"></tbody>
+            </table>
+          </div>
+          <p class="hint" id="historyEmpty" hidden>暂无记录。完成一次批处理后，方案与全部参数会完整留档。</p>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+<div class="toast-host" id="toastHost" role="status" aria-live="polite"></div>
+<script src="/app.js"></script>
+</body>
+</html>
