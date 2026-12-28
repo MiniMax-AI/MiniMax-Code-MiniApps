@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "Short-Drama Video Super-Resolution Workbench",
+    "description": "Batch-upscale local short-drama videos with neural super-resolution, and compare real detail against plain sharpening on the very same frame.",
+    "credit": "[moyuyanyao](https://github.com/moyuyanyao)"
+  },
+  "zh-CN": {
+    "title": "短剧视频超分工作台",
+    "description": "批量放大本地短剧视频，用同帧放大对比区分 AI 超分细节与单纯锐化，并留档每次处理的方案与参数。",
+    "credit": "[moyuyanyao](https://github.com/moyuyanyao)",
+    "readme": "README.zh-CN.md"
+  }
+}

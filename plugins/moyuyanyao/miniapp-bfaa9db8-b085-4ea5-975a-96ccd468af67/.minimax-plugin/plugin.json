@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "miniapp-bfaa9db8-b085-4ea5-975a-96ccd468af67",
+  "displayName": "短剧视频超分工作台",
+  "version": "1.0.0",
+  "description": "批量放大本地短剧视频，用同帧放大对比区分 AI 超分与单纯锐化，并留档每次处理的方案与参数。",
+  "author": "moyuyanyao",
+  "icon": "icon.png",
+  "category": "Other",
+  "exampleQueries": [
+    "打开短剧视频超分工作台",
+    "批量把桌面上的短剧视频放大到 1080p",
+    "对比同一帧的原始、锐化和 AI 超分效果"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
