@@ -1,4 +1,5 @@
 {
+  "section": "usage",
   "en": {
     "title": "Agent Quota Dashboard",
     "description": "Track subscription limits for MiniMax M Plan, Codex, OpenCode, and OpenDesign in a resizable Windows desktop window with compact quota rings.",

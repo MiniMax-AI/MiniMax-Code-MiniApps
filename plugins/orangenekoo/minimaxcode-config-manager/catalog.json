@@ -1,4 +1,5 @@
 {
+  "section": "usage",
   "en": {
     "title": "MiniMax Code Config Manager",
     "description": "Back up and selectively restore local user-level MiniMax Code configuration: model providers and models, default model preferences, user MCP servers, and personal AGENTS.md rules. Sensitive items are always encrypted with AES-256-GCM, and imports show a per-item diff before you apply them.",

@@ -1,5 +1,5 @@
 {
-  "legacyOrder": 5,
+  "section": "agents",
   "en": {
     "title": "Prompt Enhancer",
     "description": "Rewrite a one-line request into a complete prompt for a coding assistant; the model list and reasoning levels come from MiniMax Code's own configuration, and the rewrite runs on your signed-in account",

@@ -1,5 +1,5 @@
 {
-  "legacyOrder": 45,
+  "section": "media",
   "en": {
     "title": "Express Media",
     "description": "Compress a video to the size each platform accepts and report whether it fits; the bundled limits table shows where every number comes from",

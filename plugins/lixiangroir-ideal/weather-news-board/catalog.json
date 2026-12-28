@@ -1,7 +1,7 @@
 {
-  "legacyOrder": 8,
+  "section": "life",
   "en": {
-    "title": "天气 · 新闻看板",
+    "title": "Weather & News Board",
     "description": "One dashboard page for live weather, A-share and gold, silver, crude oil and Bitcoin quotes, and seven switchable columns, one of them a swipeable Douyin video feed, with precious metals always shown in CNY per gram",
     "credit": "[lixiangroir-Ideal](https://github.com/lixiangroir-Ideal)"
   },

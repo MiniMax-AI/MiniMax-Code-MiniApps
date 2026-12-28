@@ -1,6 +1,7 @@
 {
+  "section": "media",
   "en": {
-    "title": "抖音原视频提取 · Douyin Extractor",
+    "title": "Douyin Extractor",
     "description": "Paste a Douyin share link and the post type is detected automatically: it lists every rendition the platform really serves and downloads the highest-resolution watermark-free MP4, or fetches every original image plus the live-photo clips of an image post; no account, no cookie, no login",
     "credit": "[eijdmslpk](https://github.com/eijdmslpk)"
   },

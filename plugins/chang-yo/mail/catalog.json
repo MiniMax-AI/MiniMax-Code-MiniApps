@@ -1,4 +1,5 @@
 {
+  "section": "office",
   "en": {
     "title": "Mail",
     "description": "Connect an IMAP / SMTP mailbox, read and compose email, and let an Agent search mail and prepare drafts for review.",

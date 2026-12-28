@@ -1,5 +1,5 @@
 {
-  "legacyOrder": 32,
+  "section": "code",
   "en": {
     "title": "Disk Insight",
     "description": "See where disk space went on macOS and Windows with a sunburst space map, find junk files sorted into three safety tiers, large and duplicate files, and how much code repositories and Git worktrees take; ask an Agent about any item, and permanently delete what you select after a confirmation that lists every item. Requires MiniMax Code 3.1.2 or later",

@@ -1,5 +1,5 @@
 {
-  "legacyOrder": 6,
+  "section": "code",
   "en": {
     "title": "Postman Lite",
     "description": "A lightweight local API request tool: build requests, send them through a local proxy that sidesteps browser CORS limits, and inspect responses, with collections kept as plain JSON",

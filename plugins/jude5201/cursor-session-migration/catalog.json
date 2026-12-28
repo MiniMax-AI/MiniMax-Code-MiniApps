@@ -1,4 +1,5 @@
 {
+  "section": "agents",
   "en": {
     "title": "Cursor Session Migration",
     "description": "Scan the Cursor agent transcripts on this machine, choose the ones you want, and migrate them into MiniMax Code as native sessions you can open from the task list",

@@ -1,4 +1,5 @@
 {
+  "section": "code",
   "en": {
     "title": "Fiora Code Audit",
     "description": "Run local, evidence-first static security audits on source repositories with traceable AI review.",

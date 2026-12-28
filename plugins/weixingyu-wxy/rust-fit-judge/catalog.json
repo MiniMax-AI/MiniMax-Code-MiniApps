@@ -1,4 +1,5 @@
 {
+  "section": "code",
   "en": {
     "title": "Rust Fit Judge",
     "description": "Decide whether a project should be written in Rust, and get the reasoning, the risks, the next step, and the alternatives.",

@@ -1,4 +1,5 @@
 {
+  "section": "agents",
   "en": {
     "title": "Skill Inspector",
     "description": "Inspect a skill or plugin before installing it. Scan a folder, ZIP or public GitHub repository for commands, external domains and paths outside the package. Compare two scans to see what changed.",

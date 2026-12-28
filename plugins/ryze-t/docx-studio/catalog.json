@@ -1,4 +1,5 @@
 {
+  "section": "office",
   "en": {
     "title": "Docx Studio",
     "description": "A local Word editor: read and edit .docx with a Word-style ribbon, let an AI assistant change the document by chat or on a selection, and roll back through a version timeline.",

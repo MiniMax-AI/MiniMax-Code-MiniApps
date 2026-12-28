@@ -1,4 +1,5 @@
 {
+  "section": "agents",
   "en": {
     "title": "MiniApp Market",
     "description": "Browse community MiniApps, review permissions, and install, update, uninstall or roll back MiniApps on macOS and Windows.",

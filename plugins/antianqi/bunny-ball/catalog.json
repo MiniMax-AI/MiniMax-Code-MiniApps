@@ -1,4 +1,5 @@
 {
+  "section": "agents",
   "en": {
     "title": "Bunny Ball",
     "description": "An extended form of Bunny, and the single entry point to it, openable anytime, anywhere — a desktop floating ball that mirrors your current Bunny session: drag it anywhere, click to open a chat window whose messages sync both ways with that session.",

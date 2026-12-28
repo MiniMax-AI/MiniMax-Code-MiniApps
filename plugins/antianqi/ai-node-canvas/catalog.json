@@ -1,5 +1,6 @@
 {
-  "legacyOrder": 34,
+  "section": "media",
+  "featured": 6,
   "en": {
     "title": "AI Node Canvas",
     "description": "An infinite-canvas node graph for MiniMax Code: wire text, image, video and audio runs into a graph, let each result flow downstream, cut a clip on a timeline, split a soundtrack off a video, and run media tools on any result",

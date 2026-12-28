@@ -1,5 +1,5 @@
 {
-  "legacyOrder": 4,
+  "section": "agents",
   "en": {
     "title": "Work Group",
     "description": "A chat-style work group where several MiniMax Code Agents reply in one thread, mention each other to hand work over, and ask you for tool approvals and answers as cards in the page",

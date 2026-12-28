@@ -1,4 +1,5 @@
 {
+  "section": "agents",
   "en": {
     "title": "Bunny Space Station",
     "description": "A read-only command deck for a local agent's task and session records: four status buckets, memory-style search, deliverables you can preview or reveal in place",

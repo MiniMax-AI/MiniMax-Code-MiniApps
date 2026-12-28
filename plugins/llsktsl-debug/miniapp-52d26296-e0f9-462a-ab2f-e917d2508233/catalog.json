@@ -1,5 +1,5 @@
 {
-  "legacyOrder": 50,
+  "section": "life",
   "en": {
     "title": "Daily News Briefing",
     "description": "A daily briefing page: news from overseas and independent outlets with Chinese-mainland official media filtered out, plus on-this-day history, people of the day and a picture of the day from Chinese Wikipedia; it refreshes every hour and marks what is new. Requires MiniMax Code 3.1.20 or later",
