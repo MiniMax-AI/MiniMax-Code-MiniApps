@@ -119,6 +119,7 @@ MiniMax Code Agent 通过宿主 MCP 客户端与 MiniApp 协作。业务请求�
 | [Live Stream Recorder](plugins/charlesnty612/live-stream-recorder/README.zh-CN.md) | 多平台直播录制、弹幕分析与高能切片原生工作台；录制引擎在你同意后按需下载 | [charlesnty612](https://github.com/charlesnty612) |
 | [MiniApp 市场](plugins/charlesnty612/miniapp-market/README.zh-CN.md) | 浏览社区轻应用，查看权限声明，支持在 macOS 和 Windows 上安装、更新、卸载和回滚轻应用。 | [charlesnty612](https://github.com/charlesnty612) · dazhi |
 | [茶米元旦英语闯关](plugins/charmmy2027/charmmy-word-quest-miniapp/README.zh-CN.md) | 手绘涂鸦风的元旦主题英语闯关游戏：看句子，砍倒举着正确单词的怪兽。 | [charmmy2027](https://github.com/charmmy2027) |
+| [MJ 宇宙校园 提示词工坊](plugins/chenbx-cn/mj-prompt-studio/README.zh-CN.md) | 为「MJ 宇宙校园」风格 AI 短剧拼装可直接复制的出图提示词，锁定风格尾缀、负向提示词、图生视频动作提示词与配音建议一并附上。 | [chenbx-cn](https://github.com/chenbx-cn) |
 | [世界时钟 / World Clock](plugins/chimyves/miniapp-d868fead-7427-4a03-97ae-67fb68b0b4c6/README.zh-CN.md) | 多城市世界时钟：内置 151 个城市、覆盖 114 个 IANA 时区，可自定义增删城市与时区，实时对照当地时间、时差和日期，自动适配夏令时；界面随 MiniMax Code 语言自动切换（默认英文，支持简体中文），并支持可拖动的无边框透明置顶悬浮小窗 | [chimyves](https://github.com/chimyves) |
 | [Vibe Learning](plugins/chriswangc/vibe-learning/README.zh-CN.md) | 问一句，AI 边讲边画一张图讲给你听；也能按路线图系统学一门技能，或上一门带幻灯片、动手实验和小测的课；完全跑在你自己这台电脑上 | [Chriswangc](https://github.com/Chriswangc) |
 | [抖音原视频提取](plugins/eijdmslpk/douyin-extractor/README.zh-CN.md) | 粘贴抖音作品链接或分享文案，自动识别作品类型：视频作品下载最高画质的无水印原视频，图文作品取回全部无水印原图与实况动态段；无需账号、Cookie 或登录 | [eijdmslpk](https://github.com/eijdmslpk) |
@@ -134,6 +135,7 @@ MiniMax Code Agent 通过宿主 MCP 客户端与 MiniApp 协作。业务请求�
 | [任务看板](plugins/levavav/task-board/README.zh-CN.md) | 支持搜索、状态与优先级筛选、排序和完整增删改查的任务列表，数据保存在本地磁盘；Agent 通过 MCP 工具读取并管理同一份任务，可以执行任务并把过程写进卡片上的日志，还可以用文件夹把同一个项目的任务聚给一个 Agent。 | [Lev](https://github.com/Levavav) |
 | [模型 Token 用量看板 / Model Token Usage Board](plugins/lingluo720/miniapp-7c1bae52-5602-4765-b74e-bc914e56001d/README.zh-CN.md) | 按模型与计费渠道统计 zcode 历史用量与 MiniMax Code 会话中的 token 用量，含套餐与官方 API Key 构成、DeepSeek 用量拆分、用量趋势与明细，以及可选的 MiniMax 订阅套餐额度（默认关闭，含 5 小时窗口、周额度与重置时间） | [lingluo720](https://github.com/lingluo720) |
 | [天气 · 行情挂件](plugins/lixiangroir-ideal/weather-news-float/README.zh-CN.md) | 一个常驻桌面的迷你挂件：当前天气、三天预报、一份短自选行情和几条要闻，从侧边栏弹成自己的置顶小窗 | [lixiangroir-Ideal](https://github.com/lixiangroir-Ideal) |
+| [多 Agent 群聊室](plugins/lyh2008726/agent-roundtable/README.zh-CN.md) | 把多个 Agent 拉进同一个房间：轮流发言、在共享任务板上分工，主持人判定目标是否收敛。 | [lyh2008726](https://github.com/lyh2008726) |
 | [UI 动效模式库](plugins/lyh2008726/ui-motion-library/README.zh-CN.md) | 32 个可运行的 UI 交互与动效模式，带可复制代码与全局缓动曲线编辑器。 | [lyh2008726](https://github.com/lyh2008726) |
 | [Boldy 光照实验室](plugins/mixasko/boldy-lighting-laboratory/) | 基于 3D 人台的 Three.js 物理光照参考：13 个示意性光照预设，可调主光、环境光/补光、曝光、相机、头部与面部表情变形，并保存光照配方。人台 GLB 需自行提供。 | [Mixasko](https://github.com/Mixasko) |
 | [分析工作台](plugins/moonlightclarity/analysis-workbench/) | 和 Agent 一起解决难题：用证据检验每种解释，按页引用资料，用 581 种方法检验结论，并找出遗漏 | [MoonlightClarity](https://github.com/MoonlightClarity) |
