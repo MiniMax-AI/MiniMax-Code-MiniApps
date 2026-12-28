@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "skydive-cu-miniapp",
+  "displayName": "Skydive 电脑操作",
+  "version": "2.2.2",
+  "description": "Skydive 电脑操作轻应用控制台（macOS）：查看浮窗与原生引擎状态、展开/收起/重启顶部小窗、测试 AI 独立光标，并把常用指令填入对话输入框（全局快捷键 ⌥⌘S，胶囊与 AI 光标恒置顶）。",
+  "author": "awsl-wuxi",
+  "icon": "icon.png",
+  "category": "Productivity",
+  "exampleQueries": [
+    "打开 Skydive 电脑操作轻应用",
+    "看看浮窗和 AI 光标现在怎么样",
+    "帮我测试一下 AI 独立鼠标的光标"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}

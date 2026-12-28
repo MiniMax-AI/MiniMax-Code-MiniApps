@@ -1,0 +1,777 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Skydive 电脑操作</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --mcode-bg: #ffffff;
+        --mcode-bg-secondary: #f5f5f5;
+        --mcode-surface: #ffffff;
+        --mcode-surface-muted: #fafafa;
+        --mcode-text: #171717;
+        --mcode-text-muted: #666666;
+        --mcode-text-subtle: #adadad;
+        --mcode-border: #0a0a0a14;
+        --mcode-border-strong: #0a0a0af2;
+        --mcode-accent: #0094fc;
+        --mcode-success: #04b54b;
+        --mcode-warning: #f56811;
+        --mcode-danger: #f73646;
+        --mcode-primary-action-bg: #171717;
+        --mcode-primary-action-text: #ffffff;
+        --mcode-shadow: 0 0 20px rgb(10 10 10 / 8%);
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --mcode-bg: #171717;
+          --mcode-bg-secondary: #1c1c1c;
+          --mcode-surface: #262626;
+          --mcode-surface-muted: #262626;
+          --mcode-text: #ededed;
+          --mcode-text-muted: #949494;
+          --mcode-text-subtle: #666666;
+          --mcode-border: #ffffff14;
+          --mcode-border-strong: #fffffff2;
+          --mcode-accent: #0077d9;
+          --mcode-success: #009c3d;
+          --mcode-warning: #e25507;
+          --mcode-danger: #e31937;
+          --mcode-primary-action-bg: #ffffff;
+          --mcode-primary-action-text: #171717;
+          --mcode-shadow: 0 0 20px rgb(0 0 0 / 32%);
+        }
+      }
+      * { box-sizing: border-box; }
+      [hidden] { display: none !important; }
+      html, body { margin: 0; padding: 0; }
+      body {
+        background: var(--mcode-bg);
+        color: var(--mcode-text);
+        font-family: ui-sans-serif, -apple-system, system-ui, 'Segoe UI', Helvetica, Arial, sans-serif;
+        font-size: 14px;
+        line-height: 1.55;
+        -webkit-font-smoothing: antialiased;
+      }
+      .page {
+        max-width: 920px;
+        margin: 0 auto;
+        padding: 24px;
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+      }
+      .head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 16px;
+        flex-wrap: wrap;
+      }
+      .head h1 {
+        margin: 0;
+        font-size: 20px;
+        line-height: 28px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+      }
+      .sub {
+        margin: 4px 0 0;
+        font-size: 12px;
+        line-height: 16px;
+        color: var(--mcode-text-muted);
+      }
+      .note {
+        margin: 0;
+        padding: 10px 12px;
+        border-radius: 8px;
+        border: 1px solid color-mix(in srgb, var(--mcode-danger) 30%, transparent);
+        background: color-mix(in srgb, var(--mcode-danger) 8%, transparent);
+        color: var(--mcode-danger);
+        font-size: 13px;
+        line-height: 20px;
+      }
+      .status-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 12px;
+      }
+      .card {
+        background: var(--mcode-surface);
+        border: 1px solid var(--mcode-border);
+        border-radius: 12px;
+        padding: 18px 20px;
+      }
+      .status .label {
+        margin: 0 0 10px;
+        font-size: 12px;
+        line-height: 16px;
+        font-weight: 500;
+        color: var(--mcode-text-muted);
+      }
+      .value-row {
+        min-height: 32px;
+        display: flex;
+        align-items: center;
+      }
+      .value {
+        font-size: 22px;
+        line-height: 30px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+      }
+      .value.text {
+        font-size: 18px;
+        line-height: 30px;
+        font-weight: 500;
+      }
+      .value.ok { color: var(--mcode-success); }
+      .value.warn { color: var(--mcode-warning); }
+      .value.error { color: var(--mcode-danger); }
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 28px;
+        padding: 0 12px;
+        border-radius: 999px;
+        border: 1px solid var(--mcode-border);
+        background: var(--mcode-surface-muted);
+        color: var(--mcode-text-muted);
+        font-size: 13px;
+        font-weight: 500;
+        white-space: nowrap;
+      }
+      .pill::before {
+        content: '';
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: currentColor;
+      }
+      .pill.ok {
+        color: var(--mcode-success);
+        border-color: color-mix(in srgb, var(--mcode-success) 32%, transparent);
+        background: color-mix(in srgb, var(--mcode-success) 10%, transparent);
+      }
+      .pill.warn {
+        color: var(--mcode-warning);
+        border-color: color-mix(in srgb, var(--mcode-warning) 32%, transparent);
+        background: color-mix(in srgb, var(--mcode-warning) 10%, transparent);
+      }
+      .pill.off { color: var(--mcode-text-muted); }
+      .hint {
+        margin: 8px 0 0;
+        font-size: 12px;
+        line-height: 16px;
+        color: var(--mcode-text-muted);
+      }
+      .card h2 {
+        margin: 0;
+        font-size: 16px;
+        line-height: 24px;
+        font-weight: 500;
+      }
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 12px;
+      }
+      .btn {
+        appearance: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 36px;
+        padding: 0 14px;
+        border-radius: 8px;
+        border: 1px solid var(--mcode-border);
+        background: var(--mcode-surface);
+        color: var(--mcode-text);
+        font: inherit;
+        font-weight: 500;
+        white-space: nowrap;
+        cursor: pointer;
+        transition: background-color 150ms ease-out, border-color 150ms ease-out, opacity 150ms ease-out;
+      }
+      .btn:hover:not(:disabled) { background: var(--mcode-surface-muted); }
+      .btn:active:not(:disabled) { opacity: 0.85; }
+      .btn.primary {
+        background: var(--mcode-primary-action-bg);
+        color: var(--mcode-primary-action-text);
+        border-color: transparent;
+      }
+      .btn.primary:hover:not(:disabled) { background: var(--mcode-primary-action-bg); opacity: 0.88; }
+      .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+      .btn:focus-visible,
+      .chip:focus-visible,
+      #askText:focus-visible {
+        outline: 2px solid var(--mcode-accent);
+        outline-offset: 2px;
+        border-color: var(--mcode-border-strong);
+      }
+      .feedback {
+        margin: 12px 0 0;
+        min-height: 20px;
+        font-size: 13px;
+        line-height: 20px;
+        color: var(--mcode-text-muted);
+      }
+      .feedback.ok { color: var(--mcode-success); }
+      .feedback.error { color: var(--mcode-danger); }
+      #askText {
+        display: block;
+        width: 100%;
+        min-height: 92px;
+        margin-top: 12px;
+        padding: 10px 12px;
+        border-radius: 8px;
+        border: 1px solid var(--mcode-border);
+        background: var(--mcode-surface);
+        color: var(--mcode-text);
+        font: inherit;
+        line-height: 1.55;
+        resize: vertical;
+        transition: border-color 150ms ease-out;
+      }
+      #askText::placeholder { color: var(--mcode-text-subtle); }
+      .chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 10px;
+      }
+      .chip {
+        appearance: none;
+        height: 30px;
+        padding: 0 10px;
+        border-radius: 8px;
+        border: 1px solid var(--mcode-border);
+        background: transparent;
+        color: var(--mcode-text-muted);
+        font: inherit;
+        font-size: 12px;
+        line-height: 16px;
+        white-space: nowrap;
+        cursor: pointer;
+        transition: background-color 150ms ease-out, color 150ms ease-out;
+      }
+      .chip:hover { background: var(--mcode-surface-muted); color: var(--mcode-text); }
+      .ask-actions {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 12px;
+        margin-top: 12px;
+      }
+      .muted { font-size: 12px; color: var(--mcode-text-muted); }
+      .empty {
+        margin: 0;
+        font-size: 13px;
+        color: var(--mcode-text-subtle);
+      }
+      .table-wrap { overflow-x: auto; margin-top: 12px; }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13px;
+      }
+      th {
+        padding: 0 12px 8px 0;
+        text-align: left;
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--mcode-text-muted);
+        border-bottom: 1px solid var(--mcode-border);
+        white-space: nowrap;
+      }
+      td {
+        padding: 10px 12px 10px 0;
+        vertical-align: top;
+        border-bottom: 1px solid var(--mcode-border);
+        overflow-wrap: anywhere;
+      }
+      tr:last-child td { border-bottom: 0; padding-bottom: 0; }
+      td.time {
+        width: 1%;
+        white-space: nowrap;
+        font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 12px;
+        color: var(--mcode-text-muted);
+      }
+      td.label { white-space: nowrap; }
+      td.result.error { color: var(--mcode-danger); }
+      .foot {
+        padding-bottom: 4px;
+        text-align: center;
+        font-size: 12px;
+        line-height: 18px;
+        color: var(--mcode-text-subtle);
+      }
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
+      }
+      @media (max-width: 720px) {
+        .page { padding: 16px; gap: 16px; }
+        .status-grid { grid-template-columns: 1fr; }
+        .card { padding: 16px; }
+        .head .btn.primary { width: 100%; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *, *::before, *::after {
+          transition: none !important;
+          animation: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="page">
+      <header class="head">
+        <div>
+          <h1>Skydive 电脑操作</h1>
+          <p id="subVersion" class="sub">v2.2.2 · 轻应用控制台</p>
+        </div>
+        <button id="primaryToggle" class="btn primary" type="button" disabled>读取中…</button>
+      </header>
+
+      <p id="connectionNote" class="note" role="alert" hidden>暂时连不上本地服务，稍后自动重试。</p>
+
+      <section class="status-grid" aria-label="当前状态">
+        <article class="card status">
+          <h2 class="label">浮窗</h2>
+          <div class="value-row"><span id="capsulePill" class="pill">读取中…</span></div>
+          <p id="capsuleHint" class="hint">快捷键 ⌥⌘S · 恒置顶</p>
+        </article>
+        <article class="card status">
+          <h2 class="label">原生引擎</h2>
+          <div class="value-row"><span id="engineValue" class="value">—</span></div>
+          <p id="engineHint" class="hint">正在读取…</p>
+        </article>
+        <article class="card status">
+          <h2 class="label">系统权限</h2>
+          <div class="value-row"><span id="permValue" class="value text">—</span></div>
+          <p id="frontHint" class="hint">正在读取…</p>
+        </article>
+      </section>
+
+      <section class="card" aria-labelledby="ctrlTitle">
+        <h2 id="ctrlTitle">小窗控制</h2>
+        <div class="actions">
+          <button id="btnExpand" class="btn" type="button" disabled>展开小窗</button>
+          <button id="btnCollapse" class="btn" type="button" disabled>收起小窗</button>
+          <button id="btnRestart" class="btn" type="button" disabled>重启浮窗</button>
+          <button id="btnCursor" class="btn" type="button" disabled>测试 AI 光标</button>
+        </div>
+        <p id="capsuleFeedback" class="feedback" role="status" aria-live="polite">测试 AI 光标会在屏幕中央闪现一次，不影响你的鼠标。</p>
+      </section>
+
+      <section class="card" aria-labelledby="askTitle">
+        <h2 id="askTitle">让 AI 操作</h2>
+        <label class="sr-only" for="askText">指令内容</label>
+        <textarea id="askText" rows="3" maxlength="4000" placeholder="例如：看看我的屏幕上现在是什么" spellcheck="false"></textarea>
+        <div class="chips" aria-label="常用指令">
+          <button class="chip" type="button" data-prompt="看看我的屏幕上现在是什么">看看屏幕上现在是什么</button>
+          <button class="chip" type="button" data-prompt="帮我打开计算器，算一下 12+34">打开计算器算 12+34</button>
+          <button class="chip" type="button" data-prompt="用 skydive-cu 看看当前最前面的应用是什么，读一下屏幕上的文字">读取最前面的应用和屏幕文字</button>
+        </div>
+        <div class="ask-actions">
+          <button id="btnAppend" class="btn" type="button">填入对话输入框</button>
+          <span class="muted">填入后检查内容，再按发送</span>
+        </div>
+        <p id="askFeedback" class="feedback" role="status" aria-live="polite"></p>
+      </section>
+
+      <section class="card" aria-labelledby="recentTitle">
+        <h2 id="recentTitle">最近操作</h2>
+        <p id="recentEmpty" class="empty">还没有操作记录。上面的小窗操作会记录在这里。</p>
+        <div class="table-wrap">
+          <table id="recentTable" hidden>
+            <caption class="sr-only">最近操作记录</caption>
+            <thead>
+              <tr>
+                <th scope="col">时间</th>
+                <th scope="col">操作</th>
+                <th scope="col">结果</th>
+              </tr>
+            </thead>
+            <tbody id="recentBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <footer class="foot">AI 独立鼠标后台投递输入，不移动你的鼠标 · 浮窗恒置顶 · AI 光标层级 2147483631</footer>
+    </main>
+
+    <script>
+      (function () {
+        'use strict';
+
+        var $ = function (id) { return document.getElementById(id); };
+        var DRAFT_KEY = 'skydive-cu.draft';
+        var DEFAULT_CAPSULE_FEEDBACK = '测试 AI 光标会在屏幕中央闪现一次，不影响你的鼠标。';
+        var PENDING_TEXT = {
+          expand: '正在展开小窗…',
+          collapse: '正在收起小窗…',
+          restart: '正在重启浮窗…',
+          cursor: '正在闪现 AI 光标…'
+        };
+        var KIND_TEXT = { click: '点击', move: '移动', drag: '拖动', scroll: '滚动', type: '输入', key: '按键' };
+
+        var askText = $('askText');
+        var capsuleFeedback = $('capsuleFeedback');
+        var askFeedback = $('askFeedback');
+        var state = null;
+        var busy = false;
+        var stateBusy = false;
+        var pendingRefresh = false;
+        var pollTimer = 0;
+
+        function setFeedback(el, text, tone) {
+          el.textContent = text;
+          el.classList.remove('ok', 'error');
+          if (tone) el.classList.add(tone);
+        }
+
+        function fmtTime(ts) {
+          var d = new Date(Number(ts));
+          if (isNaN(d.getTime())) return '—';
+          var p = function (n) { return String(n).padStart(2, '0'); };
+          return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+        }
+
+        function timeAgo(ms) {
+          var s = Math.max(0, Math.round(Number(ms) / 1000));
+          if (!isFinite(s) || s < 1) return '刚刚';
+          if (s < 60) return s + ' 秒前';
+          var m = Math.floor(s / 60);
+          if (m < 60) return m + ' 分钟前';
+          var h = Math.floor(m / 60);
+          if (h < 24) return h + ' 小时前';
+          return Math.floor(h / 24) + ' 天前';
+        }
+
+        function cursorSummary(c) {
+          if (!c) return '暂无 AI 动作';
+          var kind = KIND_TEXT[c.kind] || c.kind || '动作';
+          var x = Math.round(Number(c.x) || 0);
+          var y = Math.round(Number(c.y) || 0);
+          var ms = Number.isFinite(Number(c.ts))
+            ? Math.max(0, Date.now() - Number(c.ts) * 1000)
+            : Number(c.ageMs) || 0;
+          return '最近 AI 动作：' + kind + ' (' + x + ', ' + y + ') · ' + timeAgo(ms);
+        }
+
+        function render(s) {
+          state = s;
+          var capsule = (s && s.capsule) || { running: false, collapsed: false };
+          var engine = s && s.engine;
+
+          var pill = $('capsulePill');
+          pill.className = 'pill';
+          if (capsule.running && capsule.collapsed) {
+            pill.textContent = '已收起';
+            pill.classList.add('warn');
+          } else if (capsule.running) {
+            pill.textContent = '已展开';
+            pill.classList.add('ok');
+          } else {
+            pill.textContent = '未运行';
+            pill.classList.add('off');
+          }
+
+          var primary = $('primaryToggle');
+          primary.textContent = !capsule.running
+            ? '启动小窗'
+            : capsule.collapsed ? '展开小窗' : '收起小窗';
+
+          var ev = $('engineValue');
+          ev.className = 'value';
+          if (engine) {
+            ev.textContent = engine.version ? 'v' + engine.version : '已连接';
+            $('engineHint').textContent = cursorSummary(s.cursor);
+            var a = !!engine.accessibility;
+            var r = !!engine.screenRecording;
+            var pv = $('permValue');
+            pv.className = 'value text';
+            if (a && r) {
+              pv.textContent = '均已授权';
+              pv.classList.add('ok');
+            } else if (!a && !r) {
+              pv.textContent = '两项均未授权';
+              pv.classList.add('error');
+            } else if (!a) {
+              pv.textContent = '辅助功能未授权';
+              pv.classList.add('warn');
+            } else {
+              pv.textContent = '屏幕录制未授权';
+              pv.classList.add('warn');
+            }
+            $('frontHint').textContent = s.frontmost && s.frontmost.name
+              ? '当前前台：' + s.frontmost.name
+              : '未读取到前台应用';
+          } else {
+            ev.textContent = '不可用';
+            ev.classList.add('error');
+            $('engineHint').textContent = '原生引擎未响应';
+            var pv2 = $('permValue');
+            pv2.className = 'value text';
+            pv2.textContent = '未知';
+            $('frontHint').textContent = '未读取到前台应用';
+          }
+
+          $('primaryToggle').disabled = busy;
+          $('btnExpand').disabled = busy || !capsule.running || !capsule.collapsed;
+          $('btnCollapse').disabled = busy || !capsule.running || capsule.collapsed;
+          $('btnRestart').disabled = busy;
+          $('btnCursor').disabled = busy;
+
+          var tbody = $('recentBody');
+          tbody.replaceChildren();
+          var actions = Array.isArray(s.actions) ? s.actions : [];
+          for (var i = 0; i < actions.length && i < 20; i++) {
+            var a = actions[i] || {};
+            var tr = document.createElement('tr');
+            var tdTime = document.createElement('td');
+            tdTime.className = 'time';
+            tdTime.textContent = fmtTime(a.ts);
+            var tdLabel = document.createElement('td');
+            tdLabel.className = 'label';
+            tdLabel.textContent = String(a.label || a.action || '操作');
+            var tdResult = document.createElement('td');
+            tdResult.className = 'result' + (a.ok ? '' : ' error');
+            tdResult.textContent = a.ok
+              ? String(a.detail || '成功')
+              : '失败：' + String(a.detail || '未知错误');
+            tr.append(tdTime, tdLabel, tdResult);
+            tbody.appendChild(tr);
+          }
+          var hasActions = actions.length > 0;
+          $('recentTable').hidden = !hasActions;
+          $('recentEmpty').hidden = hasActions;
+        }
+
+        function renderOffline() {
+          if (state) return;
+          var pill = $('capsulePill');
+          pill.className = 'pill off';
+          pill.textContent = '无法连接';
+          var ev = $('engineValue');
+          ev.className = 'value';
+          ev.textContent = '—';
+          $('engineHint').textContent = '暂未连接到本地服务';
+          var pv = $('permValue');
+          pv.className = 'value text';
+          pv.textContent = '—';
+          $('frontHint').textContent = '暂未连接到本地服务';
+          var ids = ['primaryToggle', 'btnExpand', 'btnCollapse', 'btnRestart', 'btnCursor'];
+          for (var i = 0; i < ids.length; i++) $(ids[i]).disabled = true;
+        }
+
+        function setConnectionNote(offline) {
+          $('connectionNote').hidden = !offline;
+        }
+
+        async function apiState(refresh) {
+          var res = await fetch('/api/state' + (refresh ? '?refresh=1' : ''), { cache: 'no-store' });
+          if (!res.ok) throw new Error('state ' + res.status);
+          var data = await res.json();
+          if (!data || data.ok !== true) throw new Error('bad state');
+          return data;
+        }
+
+        async function postJson(path, body) {
+          var res = await fetch(path, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(body || {})
+          });
+          var data = await res.json().catch(function () { return null; });
+          if (!res.ok || !data) throw new Error('request failed');
+          return data;
+        }
+
+        async function refreshState(force) {
+          if (stateBusy) {
+            if (force) pendingRefresh = true;
+            return;
+          }
+          stateBusy = true;
+          try {
+            var data = await apiState(!!force);
+            setConnectionNote(false);
+            render(data);
+          } catch (e) {
+            renderOffline();
+            setConnectionNote(true);
+          } finally {
+            stateBusy = false;
+            if (pendingRefresh) {
+              pendingRefresh = false;
+              refreshState(true);
+            }
+          }
+        }
+
+        async function capsuleAction(action) {
+          if (busy) return;
+          busy = true;
+          if (state) render(state);
+          setFeedback(capsuleFeedback, PENDING_TEXT[action] || '正在处理…', '');
+          try {
+            var r = await postJson('/api/capsule', { action: action });
+            if (r.ok) setFeedback(capsuleFeedback, r.message || '操作完成', 'ok');
+            else setFeedback(capsuleFeedback, r.message || '操作失败，请稍后重试', 'error');
+          } catch (e) {
+            setFeedback(capsuleFeedback, '操作失败：连不上本地服务，请稍后重试。', 'error');
+          } finally {
+            busy = false;
+            if (state) render(state);
+            refreshState(true);
+          }
+        }
+
+        async function cursorTest() {
+          if (busy) return;
+          busy = true;
+          if (state) render(state);
+          setFeedback(capsuleFeedback, PENDING_TEXT.cursor, '');
+          try {
+            var r = await postJson('/api/cursor-test', {});
+            if (r.ok) setFeedback(capsuleFeedback, r.message || '已闪现 AI 光标', 'ok');
+            else setFeedback(capsuleFeedback, r.message || '测试失败：请确认原生引擎可用', 'error');
+          } catch (e) {
+            setFeedback(capsuleFeedback, '测试失败：连不上本地服务，请稍后重试。', 'error');
+          } finally {
+            busy = false;
+            if (state) render(state);
+            refreshState(true);
+          }
+        }
+
+        function resetCapsuleFeedback() {
+          setFeedback(capsuleFeedback, DEFAULT_CAPSULE_FEEDBACK, '');
+        }
+
+        function loadDraft() {
+          try { return localStorage.getItem(DRAFT_KEY) || ''; } catch (e) { return ''; }
+        }
+
+        function saveDraft() {
+          try {
+            var v = askText.value;
+            if (v) localStorage.setItem(DRAFT_KEY, v);
+            else localStorage.removeItem(DRAFT_KEY);
+          } catch (e) { /* storage unavailable */ }
+        }
+
+        async function appendToComposer() {
+          var text = askText.value.trim();
+          if (!text) {
+            setFeedback(askFeedback, '先写一句要让 AI 做的事。', 'error');
+            askText.focus();
+            return;
+          }
+          var bridge = window.miniapp && window.miniapp.host && window.miniapp.host.composer;
+          if (!bridge || typeof bridge.append !== 'function') {
+            setFeedback(askFeedback, '当前环境不支持填入对话输入框，请在对话中打开本轻应用后重试。', 'error');
+            return;
+          }
+          var btn = $('btnAppend');
+          if (btn.disabled) return;
+          btn.disabled = true;
+          setFeedback(askFeedback, '等待确认…', '');
+          try {
+            await bridge.append(text);
+            setFeedback(askFeedback, '已填入对话输入框，请检查后按发送。', 'ok');
+          } catch (error) {
+            var code = error && typeof error === 'object' && 'code' in error ? String(error.code || '') : '';
+            var message = error && typeof error === 'object' && 'message' in error ? String(error.message || '') : '';
+            var norm = (code || message).toLowerCase();
+            if (norm === 'user_cancelled' || norm === 'cancelled') {
+              setFeedback(askFeedback, '已取消，没有填入任何内容。', '');
+            } else if (norm === 'result_unknown') {
+              setFeedback(askFeedback, '结果未知，请先检查对话输入框，避免重复填入。', 'error');
+            } else if (norm === 'not_permitted' || norm === 'permission_denied') {
+              setFeedback(askFeedback, '当前不允许填入对话输入框。', 'error');
+            } else if (norm === 'target_unavailable') {
+              setFeedback(askFeedback, '没有可填入的对话，请在对话中打开本轻应用后再试。', 'error');
+            } else if (norm === 'inline_mode') {
+              setFeedback(askFeedback, '请把轻应用切到侧边面板或独立窗口后再试。', 'error');
+            } else {
+              setFeedback(askFeedback, '填入失败，请检查对话输入框后重试。', 'error');
+            }
+          } finally {
+            btn.disabled = false;
+          }
+        }
+
+        function startPolling() {
+          stopPolling();
+          pollTimer = setInterval(function () {
+            if (!document.hidden) refreshState(false);
+          }, 2500);
+        }
+
+        function stopPolling() {
+          if (pollTimer) {
+            clearInterval(pollTimer);
+            pollTimer = 0;
+          }
+        }
+
+        $('primaryToggle').addEventListener('click', function () {
+          var capsule = state && state.capsule;
+          if (!capsule) return;
+          if (capsule.running && !capsule.collapsed) capsuleAction('collapse');
+          else capsuleAction('expand');
+        });
+        $('btnExpand').addEventListener('click', function () { capsuleAction('expand'); });
+        $('btnCollapse').addEventListener('click', function () { capsuleAction('collapse'); });
+        $('btnRestart').addEventListener('click', function () { capsuleAction('restart'); });
+        $('btnCursor').addEventListener('click', cursorTest);
+        $('btnAppend').addEventListener('click', appendToComposer);
+
+        var chips = document.querySelectorAll('[data-prompt]');
+        for (var i = 0; i < chips.length; i++) {
+          chips[i].addEventListener('click', function (ev) {
+            var prompt = ev.currentTarget.getAttribute('data-prompt') || '';
+            askText.value = prompt;
+            saveDraft();
+            setFeedback(askFeedback, '', '');
+            resetCapsuleFeedback();
+            askText.focus();
+          });
+        }
+
+        askText.addEventListener('input', saveDraft);
+
+        document.addEventListener('visibilitychange', function () {
+          if (document.hidden) {
+            stopPolling();
+            saveDraft();
+          } else {
+            refreshState(false);
+            startPolling();
+          }
+        });
+
+        askText.value = loadDraft();
+        refreshState(true);
+        startPolling();
+      })();
+    </script>
+  </body>
+</html>
