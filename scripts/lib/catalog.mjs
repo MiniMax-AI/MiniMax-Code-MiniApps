@@ -57,11 +57,20 @@ const isEnglishPhrase = (value) => value.length >= 2 && isPrintableAscii(value) 
 const isBilingualPair = (a, b) => (isEnglishPhrase(a) && HAN_RE.test(b)) || (HAN_RE.test(a) && isEnglishPhrase(b));
 
 function splitSpacedSeparator(title, sep) {
-  const first = title.indexOf(sep);
-  if (first <= 0 || first + sep.length >= title.length || title.lastIndexOf(sep) !== first) return null;
-  if (title.charCodeAt(first - 1) > 0x20 || title.charCodeAt(first + sep.length) > 0x20) return null;
-  const left = title.slice(0, first).trim();
-  const right = title.slice(first + sep.length).trim();
+  let matchIdx = -1;
+  let from = 1;
+  while (from + sep.length < title.length) {
+    const idx = title.indexOf(sep, from);
+    if (idx < 0 || idx + sep.length >= title.length) break;
+    if (title.charCodeAt(idx - 1) <= 0x20 && title.charCodeAt(idx + sep.length) <= 0x20) {
+      if (matchIdx >= 0) return null;
+      matchIdx = idx;
+    }
+    from = idx + sep.length;
+  }
+  if (matchIdx < 0) return null;
+  const left = title.slice(0, matchIdx).trim();
+  const right = title.slice(matchIdx + sep.length).trim();
   return left && right ? [left, right] : null;
 }
 

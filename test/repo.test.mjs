@@ -226,6 +226,7 @@ test('catalog: warns on bilingual-concatenated titles while allowing single-lang
   const root = await makeTmpRoot();
   const cases = [
     ['bilingual-slash', 'World Clock / 世界时钟', '世界时钟 / World Clock', true],
+    ['bilingual-embedded-slash', 'A/时差保安 / Timezone Guard', 'A/时差保安', true],
     ['bilingual-zh-only-slash', 'World Clock', '世界时钟 / World Clock', true],
     ['bilingual-dot', '抖音原视频提取 · Douyin Extractor', '抖音原视频提取', true],
     ['bilingual-zh-only-dot', 'Expiry Guardian', '蹬王之王 · Expiry Guardian', true],
