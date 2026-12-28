@@ -43,36 +43,59 @@ const isPositiveInt = (value) => Number.isSafeInteger(value) && value >= 1;
 const ordered = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 const encodePath = (relPath) => relPath.split('/').map(encodeURIComponent).join('/');
 const HAN_RE = /\p{Script=Han}/u;
-const ASCII_TITLE_RE = /^[\x20-\x7e]+$/;
-const TWO_LETTERS_RE = /[A-Za-z].*[A-Za-z]/;
+const LOWER_ASCII_RE = /[a-z]/;
+
+function isPrintableAscii(value) {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code < 0x20 || code > 0x7e) return false;
+  }
+  return true;
+}
+
+const isEnglishPhrase = (value) => value.length >= 2 && isPrintableAscii(value) && LOWER_ASCII_RE.test(value);
+const isBilingualPair = (a, b) => (isEnglishPhrase(a) && HAN_RE.test(b)) || (HAN_RE.test(a) && isEnglishPhrase(b));
+
+function splitSpacedSeparator(title, sep) {
+  const first = title.indexOf(sep);
+  if (first <= 0 || first + sep.length >= title.length || title.lastIndexOf(sep) !== first) return null;
+  if (title.charCodeAt(first - 1) > 0x20 || title.charCodeAt(first + sep.length) > 0x20) return null;
+  const left = title.slice(0, first).trim();
+  const right = title.slice(first + sep.length).trim();
+  return left && right ? [left, right] : null;
+}
+
+function splitTrailingParen(title) {
+  let openChar;
+  if (title.endsWith(')')) openChar = '(';
+  else if (title.endsWith('）')) openChar = '（';
+  else return null;
+  const openIdx = title.lastIndexOf(openChar);
+  if (openIdx <= 0) return null;
+  const outer = title.slice(0, openIdx).trim();
+  const inner = title.slice(openIdx + 1, -1).trim();
+  if (!outer || !inner || /[()（）]/.test(inner)) return null;
+  return [outer, inner];
+}
 
 export function hasBilingualConcatenatedTitle(enTitle, zhTitle) {
+  for (const sep of ['/', '|']) {
+    for (const title of [enTitle, zhTitle]) {
+      const pair = splitSpacedSeparator(title, sep);
+      if (pair && isBilingualPair(pair[0], pair[1])) return true;
+    }
+  }
   if (enTitle !== zhTitle) {
-    if (HAN_RE.test(enTitle)) return true;
-    const enLower = enTitle.toLowerCase();
-    const zhLower = zhTitle.toLowerCase();
-    if (
-      zhLower.includes(`（${enLower}）`)
-      || zhLower.includes(`(${enLower})`)
-      || enLower.includes(`（${zhLower}）`)
-      || enLower.includes(`(${zhLower})`)
-    ) {
+    const enDot = splitSpacedSeparator(enTitle, '·');
+    if (enDot && isBilingualPair(enDot[0], enDot[1])) return true;
+    const zhDot = splitSpacedSeparator(zhTitle, '·');
+    if (zhDot && HAN_RE.test(zhDot[0]) && zhDot[1].toLowerCase() === enTitle.toLowerCase() && isEnglishPhrase(zhDot[1])) {
       return true;
     }
   }
-  const parts = enTitle.split(/\s+(?:\/|·|\|)\s+/);
-  if (parts.length === 2) {
-    const [a, b] = parts;
-    const aLatin = ASCII_TITLE_RE.test(a) && TWO_LETTERS_RE.test(a);
-    const bLatin = ASCII_TITLE_RE.test(b) && TWO_LETTERS_RE.test(b);
-    if ((aLatin && HAN_RE.test(b)) || (HAN_RE.test(a) && bLatin)) return true;
-  }
-  const parenMatch = /^(.+?)\s*[（(]([^（）()]+)[）)]$/u.exec(enTitle);
-  if (parenMatch) {
-    const [, outer, inner] = parenMatch;
-    const outerLatin = ASCII_TITLE_RE.test(outer) && TWO_LETTERS_RE.test(outer);
-    const innerLatin = ASCII_TITLE_RE.test(inner) && TWO_LETTERS_RE.test(inner);
-    if ((outerLatin && HAN_RE.test(inner)) || (HAN_RE.test(outer) && innerLatin)) return true;
+  for (const title of [enTitle, zhTitle]) {
+    const pair = splitTrailingParen(title);
+    if (pair && isBilingualPair(pair[0], pair[1])) return true;
   }
   return false;
 }

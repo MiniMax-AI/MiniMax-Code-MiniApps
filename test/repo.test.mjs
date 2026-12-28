@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { cp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { discoverPackages, inspectCatalog, validateRepository } from '../scripts/lib/repo.mjs';
-import { githubSlug, refreshCatalog, renderCatalog, renderShowcase } from '../scripts/lib/catalog.mjs';
+import { githubSlug, hasBilingualConcatenatedTitle, refreshCatalog, renderCatalog, renderShowcase } from '../scripts/lib/catalog.mjs';
 import { mergeBilingualCatalog, parseCatalogTable } from '../plugins/charlesnty612/miniapp-market/miniapp/node/catalog-service.mjs';
 import { REPO_ROOT, codes, copyExample, editJson, makeTmpRoot } from './helpers.mjs';
 
@@ -226,13 +226,18 @@ test('catalog: warns on bilingual-concatenated titles while allowing single-lang
   const root = await makeTmpRoot();
   const cases = [
     ['bilingual-slash', 'World Clock / 世界时钟', '世界时钟 / World Clock', true],
+    ['bilingual-zh-only-slash', 'World Clock', '世界时钟 / World Clock', true],
     ['bilingual-dot', '抖音原视频提取 · Douyin Extractor', '抖音原视频提取', true],
+    ['bilingual-zh-only-dot', 'Expiry Guardian', '蹬王之王 · Expiry Guardian', true],
     ['bilingual-paren', 'Skill Inspector', '技能检查器（Skill Inspector）', true],
     ['bilingual-same-slash', 'World Clock / 世界时钟', 'World Clock / 世界时钟', true],
     ['bilingual-same-paren', '世界时钟（World Clock）', '世界时钟（World Clock）', true],
     ['single-en', 'Cutline', 'Cutline', false],
     ['single-zh', '天气 · 新闻看板', '天气 · 新闻看板', false],
+    ['diff-zh-only', '天气看板', '天气 · 新闻看板', false],
     ['brand-in-zh', 'Super Kanban', 'Super Kanban · 个人工作台', false],
+    ['same-mixed-brand', 'Super Kanban · 个人工作台', 'Super Kanban · 个人工作台', false],
+    ['same-acronym-paren', '天气（API）', '天气（API）', false],
     ['proper-noun-zh', 'Timezone Guard', 'A/时差保安', false],
   ];
   for (const [id, enTitle, zhTitle] of cases) {
@@ -252,6 +257,14 @@ test('catalog: warns on bilingual-concatenated titles while allowing single-lang
     warnedPaths,
     cases.filter(([, , , warn]) => warn).map(([id]) => `plugins/alice/${id}/catalog.json`).sort(),
   );
+
+  // Linear-time bound on pathological internal whitespace runs.
+  const longSpaces = 'Alpha' + ' '.repeat(8000) + 'Beta';
+  const start = performance.now();
+  for (let i = 0; i < 50; i += 1) {
+    assert.equal(hasBilingualConcatenatedTitle(longSpaces, longSpaces), false);
+  }
+  assert.ok(performance.now() - start < 50);
 });
 
 test('catalog: root READMEs remain parseable by MiniApp Market without blocking unrefreshed contributor PRs', async () => {
