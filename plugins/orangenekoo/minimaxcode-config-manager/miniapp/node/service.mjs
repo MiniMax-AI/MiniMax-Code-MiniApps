@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { FILES, MAX, Invalid, need, scan, items, select, pack, unpack, envelope, parse, readfile } from './core.mjs';
-import { WritePreference, Vault, createPlatformProtector, atomic, preview as buildPreview, merge, commit } from './storage.mjs';
+import { WritePreference, Vault, createPlatformProtector, atomic, preview as buildPreview, target, merge, commit } from './storage.mjs';
 
 const has = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
 export const LANGUAGES = new Set(['auto', 'zh-Hans', 'zh-Hant', 'en']);
@@ -131,7 +131,7 @@ export class Service {
       const s = await scan(this.root);
       const enabled = await this.writesEnabled();
       const pending = await this.vault.pending();
-      const notices = s.notices.map(n => ({ ...n }));
+      const notices = s.notices.filter(n => action === 'scan' || n.key !== 'notice.missing');
       if (pending) notices.push({ key: enabled ? 'notice.pendingRollback' : 'notice.pendingRollbackOff' });
       if (action === 'scan') {
         const token = this.keep(session, { revision: s.revision, data: null });
@@ -157,6 +157,10 @@ export class Service {
       this.checkRevision(s, check.revision);
       const listing = buildPreview(s, data);
       if (pending) for (const item of listing) item.status = 'unavailable';
+      const newFiles = new Set(listing.filter(i => i.status === 'new').map(i => target(i.group)));
+      for (const name of newFiles) {
+        if (!has(s.raw, name)) notices.push({ key: 'notice.willCreate', args: [name] });
+      }
       notices.push({ key: 'notice.trustBackup' });
       const token = this.keep(session, { revision: s.revision, data });
       return {

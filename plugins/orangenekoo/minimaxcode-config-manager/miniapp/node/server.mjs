@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { dirname, join, resolve, isAbsolute } from 'node:path';
+import path, { join } from 'node:path';
 import { MAX, Invalid } from './core.mjs';
 import { Service } from './service.mjs';
 
@@ -8,18 +8,20 @@ const fail = (code, args = []) => ({ ok: false, code, args });
 const ACTIONS = new Set(['scan', 'preview', 'export', 'apply-preview', 'apply', 'cancel', 'write-preference', 'rollback', 'set-language']);
 const PREVIEW_LIMIT = Math.ceil((MAX * 5 * 4) / 3) + 4096;
 
-function profileFor(ctx) {
+export function profileFor(ctx, env = process.env, paths = path) {
+  // Use the host's active profile, never a guessed home directory or a path from the backup.
   for (const anchor of [ctx.dataDir, ctx.pluginRoot]) {
-    if (!anchor) continue;
-    let path = resolve(anchor);
-    while (dirname(path) !== path) {
-      if (/^\.minimax(?:-[a-z\d_.-]+)?$/i.test(path.slice(dirname(path).length + 1))) return path;
-      path = dirname(path);
+    if (!anchor || !paths.isAbsolute(anchor)) continue;
+    let dir = paths.resolve(anchor);
+    while (paths.dirname(dir) !== dir) {
+      if (/^\.minimax(?:-[a-z\d_.-]+)?$/i.test(paths.basename(dir))) return dir;
+      dir = paths.dirname(dir);
     }
   }
-  const explicit = process.env.MINIMAX_DATA_DIR || process.env.MAVIS_DATA_DIR;
-  if (explicit && isAbsolute(explicit)) return resolve(explicit);
-  return null;
+  const explicit = env.MINIMAX_DATA_DIR || env.MAVIS_DATA_DIR;
+  if (!explicit || !paths.isAbsolute(explicit)) return null;
+  const dir = paths.resolve(explicit);
+  return paths.dirname(dir) === dir ? null : dir;
 }
 
 async function readBody(req, limit) {

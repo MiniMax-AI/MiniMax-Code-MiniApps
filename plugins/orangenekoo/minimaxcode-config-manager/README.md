@@ -14,9 +14,9 @@ A Mini App for MiniMax Code that selects, encrypts, backs up, previews, and rest
 
 ## Install and open
 
-The directory `miniapps/minimaxcode-config-manager/` in this repository is a complete MiniMax Plugin package.
+The directory `plugins/orangenekoo/minimaxcode-config-manager/` in this repository is a complete MiniMax Plugin package.
 
-1. Install it in MiniMax Code: open the plugin marketplace → Create → Mini App → Import from Git repository, enter this plugin directory link (`https://github.com/OrangeNekoo/MiniMax-Code-MiniApps/tree/main/plugins/orangenekoo/minimaxcode-config-manager`), preview, and import. Alternatively copy the whole directory to `<dataDir>/plugins/minimaxcode-config-manager/`.
+1. Install it in MiniMax Code: open the plugin marketplace → Create → Mini App → Import from Git repository, enter this plugin directory link (`https://github.com/MiniMax-AI/MiniMax-Code-MiniApps/tree/main/plugins/orangenekoo/minimaxcode-config-manager`), preview, and import. Alternatively copy the whole directory to `<dataDir>/plugins/minimaxcode-config-manager/`.
 2. Make sure the plugin is enabled, then open the **MiniMax Code 配置管理器** Mini App page from the plugin.
 3. The page starts on the "导出配置" (Export) tab. Use the tabs at the top to switch between export and import.
 4. The language selector at the top right defaults to **Follow app**: a Simplified Chinese app shows Simplified Chinese, an English app shows English, and future Traditional Chinese language codes are recognized. You can also switch manually between 简体中文, 繁體中文, and English.
@@ -72,7 +72,7 @@ Never read or exported: plugins, scheduled tasks, chat history, memory, sessions
 1. Switch to the **导入配置** (Import) tab. **Allow changes to local configuration** is off by default. Turn it on only when you intend to restore; enabling opens an in-page confirmation dialog. When off, you can still select/decrypt and preview backups, but cannot apply items or roll back. Export is unaffected.
 2. With the switch on, click **选择文件并预览** (Choose file and preview), then select a `.mcodebackup` file in the page's file picker. Encrypted backups ask for the recovery key in a masked in-page input; a wrong key or damaged file stops without changing anything.
 3. Review the preview: each item shows **新增** (new), **冲突** (conflict), **不变** (unchanged), or **不可用** (unavailable). Only new and conflicting items can be selected; conflicts are unchecked by default.
-4. Click **应用配置** (Apply) and confirm. The backend re-checks the files for concurrent changes, keeps an encrypted local rollback copy while writing, replaces files atomically, and cleans up temporary material on success.
+4. Click **应用配置** (Apply) and confirm. The backend re-checks the files for concurrent changes, keeps an encrypted local rollback copy while writing, replaces files atomically, and cleans up temporary material on success. If the active profile directory or configuration files are missing, confirmation creates only the directory and files needed for the selected items. Previewing alone does not create them.
 5. Changes take effect in new conversations. Restored MCP servers stay disabled until you enable them in Settings.
 
 ## Security notes
@@ -93,7 +93,8 @@ Never read or exported: plugins, scheduled tasks, chat history, memory, sessions
 
 - Windows 11 x64; MiniMax Code desktop 3.1.26.252; Node.js v24.22.2.
 - Version 1.1.2: 9 isolated Node test groups pass (`node --test tests/test_core.mjs`), covering strict YAML/JSON parsing (including YAML anchors and aliases), sensitive-item redaction and encryption, export/import round-trips, the default-off write gate, rollback, absolute-path MCP rejection, default model validation, language preference persistence, and same-origin HTTP routes.
-- Not verified in this session: language coupling with `window.miniapp.host.ui` inside the real MiniMax Code window, platform credential services and export/import round-trips on macOS/Linux, and browser download behavior.
+- Version 1.1.3: all 15 isolated tests passed on macOS 27.2.1 (arm64) with Node.js v24.23.0, including fresh-profile imports, selective file creation, rollback, and Windows and POSIX path handling.
+- Not tested for 1.1.3: native Windows and Linux environments, system credential services, or the desktop UI. Tests used isolated directories and an in-memory credential protector.
 
 ## Data & access
 

@@ -457,6 +457,8 @@ export async function commit(root, s, changes, vault, { writesEnabled = false } 
     throw new Invalid('err.credentialService');
   }
   try {
+    // A fresh profile may not have a directory yet. Scans and previews stay read-only.
+    await mkdir(root, { recursive: true, mode: 0o700 });
     for (const [n, raw] of Object.entries(changes)) {
       const path = join(root, n);
       let current = null;
