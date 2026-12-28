@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "Agent Roundtable",
+    "description": "Seat several Agents in one room: they take turns, split the work on a shared task board, and a moderator closes the goal.",
+    "credit": "[lyh2008726](https://github.com/lyh2008726)"
+  },
+  "zh-CN": {
+    "title": "多 Agent 群聊室",
+    "description": "把多个 Agent 拉进同一个房间：轮流发言、在共享任务板上分工，主持人判定目标是否收敛。",
+    "credit": "[lyh2008726](https://github.com/lyh2008726)",
+    "readme": "README.zh-CN.md"
+  }
+}

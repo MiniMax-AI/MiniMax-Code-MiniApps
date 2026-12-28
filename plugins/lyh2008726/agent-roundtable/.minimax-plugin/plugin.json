@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "name": "agent-roundtable",
+  "displayName": "Agent Roundtable",
+  "version": "1.0.1",
+  "description": "Put several Agents in one room: they take turns, split the work on a shared task board, and the moderator decides when the goal is met.",
+  "author": "lyh2008726",
+  "icon": "icon.png",
+  "category": "Other",
+  "exampleQueries": [
+    "Open the Agent Roundtable",
+    "Let several Agents work on this goal together"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
