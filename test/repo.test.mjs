@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cp, readFile, writeFile } from 'node:fs/promises';
+import { cp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { discoverPackages, inspectCatalog, validateRepository } from '../scripts/lib/repo.mjs';
-import { refreshCatalog } from '../scripts/lib/catalog.mjs';
-import { codes, copyExample, editJson, makeTmpRoot } from './helpers.mjs';
+import { githubSlug, refreshCatalog, renderCatalog, renderShowcase } from '../scripts/lib/catalog.mjs';
+import { mergeBilingualCatalog, parseCatalogTable } from '../plugins/charlesnty612/miniapp-market/miniapp/node/catalog-service.mjs';
+import { REPO_ROOT, codes, copyExample, editJson, makeTmpRoot } from './helpers.mjs';
 
 const preview = '\n<details><summary>Curated preview</summary>Keep me.</details>\n';
 const empty = '# Repo\n\n<!-- miniapps-catalog:start -->\nOld table\n<!-- miniapps-catalog:end -->\n' + preview;
@@ -13,7 +14,8 @@ const rootReadmes = ['README.md', 'README.zh-CN.md'];
 async function addCatalog(dir, title, options = {}) {
   const en = { title, description: options.description ?? 'A plugin', credit: '[Alice](https://github.com/alice)' };
   const zh = { title: '插件 ' + title, description: '一个插件', credit: 'Alice' };
-  await writeFile(path.join(dir, 'catalog.json'), JSON.stringify({ en, 'zh-CN': zh, ...options.entry }));
+  const base = options.omitSection ? { en, 'zh-CN': zh } : { section: 'life', en, 'zh-CN': zh };
+  await writeFile(path.join(dir, 'catalog.json'), JSON.stringify({ ...base, ...options.entry }));
 }
 
 test('repo: discoverPackages lists plugins by author and examples, sorted', async () => {
@@ -89,4 +91,170 @@ test('catalog: a malformed marker pair leaves both root files unchanged', async 
   await writeFile(path.join(root, 'README.zh-CN.md'), 'no markers');
   await assert.rejects(refreshCatalog(root, []), /one generated catalog marker pair/);
   assert.equal(await readFile(path.join(root, 'README.md'), 'utf8'), empty);
+
+  await writeFile(path.join(root, 'README.zh-CN.md'), '<!-- miniapps-showcase:start -->\n' + empty);
+  await assert.rejects(refreshCatalog(root, []), /one generated showcase marker pair/);
+  assert.equal(await readFile(path.join(root, 'README.md'), 'utf8'), empty);
+});
+
+test('repo: catalog validates section and featured fields and rejects duplicate featured ranks', async () => {
+  const root = await makeTmpRoot();
+  const a = await copyExample(root, { author: 'alice', dirName: 'alpha' });
+  const b = await copyExample(root, { author: 'bob', dirName: 'beta' });
+  await editJson(path.join(a.dir, '.minimax-plugin', 'plugin.json'), (m) => ({ ...m, name: 'alpha' }));
+  await editJson(path.join(b.dir, '.minimax-plugin', 'plugin.json'), (m) => ({ ...m, name: 'beta' }));
+
+  await addCatalog(a.dir, 'Alpha', { entry: { section: 'unknown' } });
+  await addCatalog(b.dir, 'Beta');
+  let { diagnostics } = await inspectCatalog(await discoverPackages(root));
+  assert.deepEqual(codes(diagnostics), ['REPO_CATALOG_ENTRY_INVALID']);
+  assert.match(diagnostics[0].message, /section/);
+
+  await addCatalog(a.dir, 'Alpha', { entry: { section: 'code', featured: 0 } });
+  ({ diagnostics } = await inspectCatalog(await discoverPackages(root)));
+  assert.deepEqual(codes(diagnostics), ['REPO_CATALOG_ENTRY_INVALID']);
+  assert.match(diagnostics[0].message, /featured/);
+
+  await addCatalog(a.dir, 'Alpha', { entry: { section: 'code', featured: 1 } });
+  await addCatalog(b.dir, 'Beta', { entry: { section: 'agents', featured: 1 } });
+  ({ diagnostics } = await inspectCatalog(await discoverPackages(root)));
+  assert.deepEqual(codes(diagnostics), ['REPO_CATALOG_ENTRY_INVALID']);
+  assert.match(diagnostics[0].message, /duplicate featured/);
+
+  await addCatalog(b.dir, 'Beta', { entry: { section: 'agents', featured: 2, legacyOrder: 1 } });
+  ({ diagnostics } = await inspectCatalog(await discoverPackages(root)));
+  assert.deepEqual(diagnostics, []);
+});
+
+test('catalog: omitting section emits a warning without errors, falls back to plugin.json category, and tolerates missing plugin.json', async () => {
+  const root = await makeTmpRoot();
+  const coded = await copyExample(root, { author: 'alice', dirName: 'coded' });
+  const broken = await copyExample(root, { author: 'bob', dirName: 'broken' });
+  await editJson(path.join(coded.dir, '.minimax-plugin', 'plugin.json'), (m) => ({ ...m, name: 'coded', category: 'Code' }));
+  await rm(path.join(broken.dir, '.minimax-plugin', 'plugin.json'));
+  await addCatalog(coded.dir, 'Coded', { omitSection: true });
+  await addCatalog(broken.dir, 'Broken', { omitSection: true });
+
+  const { entries, diagnostics } = await inspectCatalog(await discoverPackages(root));
+  assert.deepEqual(codes(diagnostics, 'error'), []);
+  assert.deepEqual(codes(diagnostics, 'warning'), ['REPO_CATALOG_SECTION_MISSING', 'REPO_CATALOG_SECTION_MISSING']);
+  const byLabel = new Map(entries.map((e) => [e.label, e]));
+  assert.equal(byLabel.get('plugins/alice/coded').section, 'code');
+  assert.equal(byLabel.get('plugins/bob/broken').section, 'life');
+});
+
+test('catalog: renders featured showcase with regular-file icons, jump bar slugs, and deterministic sections', async () => {
+  const root = await makeTmpRoot();
+  const dualMarkers = '# Repo\n\n<!-- miniapps-showcase:start -->\nOld showcase\n<!-- miniapps-showcase:end -->\n\n<details>\n<summary>All</summary>\n\n<!-- miniapps-catalog:start -->\nOld table\n<!-- miniapps-catalog:end -->\n\n</details>\n' + preview;
+  for (const name of rootReadmes) await writeFile(path.join(root, name), dualMarkers);
+  const zeta = await copyExample(root, { author: 'zoe', dirName: 'zeta' });
+  const beta = await copyExample(root, { author: 'bob', dirName: 'beta' });
+  const alpha = await copyExample(root, { author: 'alice', dirName: 'alpha' });
+  await editJson(path.join(zeta.dir, '.minimax-plugin', 'plugin.json'), (m) => ({ ...m, name: 'zeta' }));
+  await editJson(path.join(beta.dir, '.minimax-plugin', 'plugin.json'), (m) => ({ ...m, name: 'beta' }));
+  await editJson(path.join(alpha.dir, '.minimax-plugin', 'plugin.json'), (m) => ({ ...m, name: 'alpha' }));
+
+  // Replace beta's icon with a symlink so featured row omits <img> instead of trusting symlinks.
+  await rm(path.join(beta.dir, 'icon.png'));
+  await symlink(path.join(alpha.dir, 'icon.png'), path.join(beta.dir, 'icon.png'));
+
+  await addCatalog(zeta.dir, 'alpha tool', { entry: { section: 'code' } });
+  await addCatalog(beta.dir, 'Beta Flow', { entry: { section: 'agents', featured: 2 } });
+  await addCatalog(alpha.dir, 'Zeta Inspect', { entry: { section: 'code', featured: 1 } });
+
+  const { entries, diagnostics } = await inspectCatalog(await discoverPackages(root));
+  assert.deepEqual(diagnostics, []);
+  await refreshCatalog(root, entries);
+
+  const en = await readFile(path.join(root, 'README.md'), 'utf8');
+  const zh = await readFile(path.join(root, 'README.zh-CN.md'), 'utf8');
+
+  assert.ok(en.includes('**3 MiniApps** — [Official & Featured](#official--featured) · [Agent Collaboration & Workflows](#agent-collaboration--workflows) (1) · [Code, Git & DevOps](#code-git--devops) (2)'));
+  assert.ok(zh.includes('**共收录 3 款 MiniApp** — [官方与精选](#官方与精选) · [Agent 协作与工作流](#agent-协作与工作流)（1） · [开发、Git 与终端运维](#开发git-与终端运维)（2）'));
+
+  // Every jump-bar anchor matches a rendered ### heading's GitHub slug.
+  for (const doc of [en, zh]) {
+    const headings = new Set([...doc.matchAll(/^### (.+)$/gm)].map((m) => githubSlug(m[1])));
+    const targets = [...doc.matchAll(/\]\(#([^)]+)\)/g)].map((m) => m[1]);
+    assert.equal(targets.length, 3);
+    for (const t of targets) assert.ok(headings.has(t), `missing heading for #${t}`);
+  }
+
+  // Featured ordering: featured 1 (Zeta Inspect, with icon) before featured 2 (Beta Flow, symlink icon omitted).
+  const featuredBlock = en.split('### Agent Collaboration & Workflows')[0];
+  assert.match(featuredBlock, /<img src="plugins\/alice\/alpha\/icon\.png" width="20" height="20" alt="" align="absmiddle"> \[Zeta Inspect\]/);
+  assert.doesNotMatch(featuredBlock, /plugins\/bob\/beta\/icon\.png/);
+  assert.ok(featuredBlock.indexOf('Zeta Inspect') < featuredBlock.indexOf('Beta Flow'));
+
+  // Code section sorts case-insensitively ('alpha tool' before 'Zeta Inspect') and omits <img>.
+  const codeBlock = en.split('### Code, Git & DevOps')[1].split('<!-- miniapps-showcase:end -->')[0];
+  assert.doesNotMatch(codeBlock, /<img /);
+  assert.ok(codeBlock.indexOf('alpha tool') < codeBlock.indexOf('Zeta Inspect'));
+
+  // And MiniApp Market still parses all 3 unique entries from the compatibility catalog markers,
+  // with featured items (featured 1: alpha, featured 2: beta) leading before unfeatured zeta.
+  assert.equal(parseCatalogTable(en).length, 3);
+  assert.equal(parseCatalogTable(zh).length, 3);
+  assert.deepEqual(mergeBilingualCatalog(zh, en).map((m) => m.pluginId), ['alpha', 'beta', 'zeta']);
+});
+
+test('catalog: empty entries render a bare header table without headings or jump bar', () => {
+  assert.equal(renderCatalog('en', []), '| MiniApp | What it does | Author |\n| --- | --- | --- |');
+  assert.equal(renderShowcase('en', []), '| MiniApp | What it does | Author |\n| --- | --- | --- |');
+});
+
+test('catalog: inherited Object.prototype category names fall back cleanly to life and invalid locales throw', async () => {
+  const root = await makeTmpRoot();
+  for (const [author, id, rawCat] of [['alice', 'ctor', 'constructor'], ['bob', 'tostr', 'toString'], ['carol', 'proto', '__proto__']]) {
+    const pkg = await copyExample(root, { author, dirName: id });
+    const manifestPath = path.join(pkg.dir, '.minimax-plugin', 'plugin.json');
+    const raw = await readFile(manifestPath, 'utf8');
+    await writeFile(manifestPath, raw.replace('"hello-miniapp"', `"${id}"`).replace('"Other"', `"${rawCat}"`));
+    await addCatalog(pkg.dir, id, { omitSection: true });
+  }
+  const { entries, diagnostics } = await inspectCatalog(await discoverPackages(root));
+  assert.deepEqual(codes(diagnostics, 'error'), []);
+  assert.equal(codes(diagnostics, 'warning').length, 3);
+  for (const entry of entries) {
+    assert.equal(entry.section, 'life', `${entry.label} got non-life section`);
+  }
+  assert.throws(() => renderCatalog('__proto__', []), /unknown locale/);
+  assert.throws(() => renderShowcase('constructor', []), /unknown locale/);
+});
+
+test('catalog: root READMEs remain parseable by MiniApp Market without blocking unrefreshed contributor PRs', async () => {
+  // Committed root READMEs must always be parseable by MiniApp Market, even before main's refresh job runs.
+  const committedEn = await readFile(path.join(REPO_ROOT, 'README.md'), 'utf8');
+  const committedZh = await readFile(path.join(REPO_ROOT, 'README.zh-CN.md'), 'utf8');
+  const committedEnRows = parseCatalogTable(committedEn);
+  const committedZhRows = parseCatalogTable(committedZh);
+  const committedMerged = mergeBilingualCatalog(committedZh, committedEn);
+  assert.ok(committedMerged.length > 0);
+  assert.equal(committedEnRows.length, committedMerged.length);
+  assert.equal(committedZhRows.length, committedMerged.length);
+
+  // Refreshing into a temp copy with all discovered plugins + an unrefreshed PR plugin (even without section) must yield every entry.
+  const tmp = await makeTmpRoot();
+  await writeFile(path.join(tmp, 'README.md'), committedEn);
+  await writeFile(path.join(tmp, 'README.zh-CN.md'), committedZh);
+  const prPkg = await copyExample(tmp, { author: 'newcontributor', dirName: 'pr-only-miniapp' });
+  await editJson(path.join(prPkg.dir, '.minimax-plugin', 'plugin.json'), (m) => ({ ...m, name: 'pr-only-miniapp' }));
+  await addCatalog(prPkg.dir, 'PR Only MiniApp', { omitSection: true });
+
+  const repoPlugins = (await discoverPackages(REPO_ROOT)).filter((p) => p.kind === 'plugin');
+  const prPlugins = (await discoverPackages(tmp)).filter((p) => p.kind === 'plugin');
+  const allPlugins = [...repoPlugins, ...prPlugins];
+  const { entries, diagnostics } = await inspectCatalog(allPlugins);
+  assert.deepEqual(codes(diagnostics, 'error'), []);
+
+  await refreshCatalog(tmp, entries);
+  const en = await readFile(path.join(tmp, 'README.md'), 'utf8');
+  const zh = await readFile(path.join(tmp, 'README.zh-CN.md'), 'utf8');
+  const enRows = parseCatalogTable(en);
+  const zhRows = parseCatalogTable(zh);
+  const merged = mergeBilingualCatalog(zh, en);
+  assert.equal(enRows.length, allPlugins.length);
+  assert.equal(zhRows.length, allPlugins.length);
+  assert.equal(merged.length, allPlugins.length);
+  assert.deepEqual(merged.map((m) => m.repoPath).sort(), allPlugins.map((p) => p.label).sort());
 });

@@ -5,6 +5,7 @@ The tables in the two root READMEs are generated from each plugin's `catalog.jso
 
 ```json
 {
+  "section": "office",
   "en": {
     "title": "Reading Notes",
     "description": "Keep local notes about the books you read.",
@@ -19,9 +20,13 @@ The tables in the two root READMEs are generated from each plugin's `catalog.jso
 }
 ```
 
-Both languages are required. Use one line for each field. Set `readme` only to link to a README file in the package; omit it to link to the package directory. The optional `legacyOrder` preserves the original catalog order during the migration. Do not add it to new entries. New entries are ordered by package path, not by display name.
+Both languages are required (`en` uses an English title; `zh-CN` uses a Chinese title). Use one line for each field. Set `readme` only to link to a README file in the package; omit it to link to the package directory.
 
-两种语言都要填写，每个字段占一行。`readme` 可省略（链接到插件目录），或填写同一插件目录里的 README 文件名。已有条目的 `legacyOrder` 用来保留迁移前的顺序，新条目不填，按插件路径排序。
+两种语言都要填写（`en` 用英文标题，`zh-CN` 用中文标题），每个字段占一行。`readme` 可省略（链接到插件目录），或填写同一插件目录里的 README 文件名。
+
+The `section` field places the app into one of the six README directory sections (`agents`, `code`, `media`, `office`, `usage`, `life`). Include it in new entries; omitting `section` reports a `REPO_CATALOG_SECTION_MISSING` warning (so in-flight PRs still pass CI) and falls back automatically from `category` in `.minimax-plugin/plugin.json`. Within each section, entries are sorted by title (case-insensitively) and then package path. The optional `featured` rank is maintained by repository maintainers for the top **Official & Featured** showcase; do not add `featured` or the retired migration field `legacyOrder` in contributor PRs.
+
+`section` 字段指定作品在根 README 目录中的分组（`agents`、`code`、`media`、`office`、`usage`、`life`）。新条目请填写；省略时只报 `REPO_CATALOG_SECTION_MISSING` 警告（不阻塞在途 PR 的 CI）并自动根据 `.minimax-plugin/plugin.json` 的 `category` 归组。同一分组内按标题（不区分大小写）和插件路径排序。可选的 `featured` 序号由维护者用于顶部的「官方与精选」展示区；贡献 PR 中请勿添加 `featured` 或已退役的迁移字段 `legacyOrder`。
 
 ## Refresh after merge / 合入后刷新
 
@@ -29,8 +34,10 @@ The **Refresh MiniApps catalog** workflow runs after changes land on `main`. It 
 
 改动合入 `main` 后，**Refresh MiniApps catalog** 自动读取最新的 `main` 并重新生成目录。只有目录变化时才提交两份根 README；没有变化时不会提交。插件 PR 的 CI 仍只检查插件自己的目录元数据，不要求更新根表格。
 
-If the refresh fails, rerun it from the Actions tab on `main`. As a manual fallback, run `npm run catalog` from latest `main` and submit only the generated changes. Use `npm run catalog -- --check` to check freshness without writing. The generator rewrites only the marked catalog sections and leaves curated previews alone.
+If the refresh fails, rerun it from the Actions tab on `main`. As a manual fallback, run `npm run catalog` from latest `main` and submit only the generated changes. Use `npm run catalog -- --check` to check freshness without writing. The generator updates both `<!-- miniapps-showcase:start/end -->` (the grouped showcase) and `<!-- miniapps-catalog:start/end -->` (the collapsed single-table A–Z index parsed by installed MiniApp Market clients), leaving curated previews alone.
 
-如果刷新失败，可在 Actions 页面选择 `main` 重新运行；也可以从最新的 `main` 手动运行 `npm run catalog`，只提交生成的改动。`npm run catalog -- --check` 只检查、不写文件。生成命令只更新标记范围，保留手工维护的预览。
+如果刷新失败，可在 Actions 页面选择 `main` 重新运行；也可以从最新的 `main` 手动运行 `npm run catalog`，只提交生成的改动。`npm run catalog -- --check` 只检查、不写文件。生成命令同时更新 `<!-- miniapps-showcase:start/end -->`（分组精选目录）与 `<!-- miniapps-catalog:start/end -->`（折叠的单表 A–Z 索引，供已安装的 MiniApp 市场客户端解析），保留手工维护的预览。
 
-During migration, existing contribution PRs can drop their proposed root table rows if they include package-local metadata. This catalog is only for the repository README files; it does not publish to the marketplace or change any mcode manifest or runtime behavior.
+This catalog is only for the repository README files; it does not publish to the marketplace or change any mcode manifest or runtime behavior.
+
+该目录仅用于生成本仓库两份根 README，不会发布到插件市场，也不会改变任何 mcode 清单或运行时行为。

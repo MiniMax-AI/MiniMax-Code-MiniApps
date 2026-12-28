@@ -1,17 +1,81 @@
-import { lstat, readFile, writeFile } from 'node:fs/promises';
+import { lstat, readFile, realpath, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { ICON_PATH } from './contract.mjs';
 
-const BEGIN = '<!-- miniapps-catalog:start -->';
-const END = '<!-- miniapps-catalog:end -->';
+const CATALOG_BEGIN = '<!-- miniapps-catalog:start -->';
+const CATALOG_END = '<!-- miniapps-catalog:end -->';
+const SHOWCASE_BEGIN = '<!-- miniapps-showcase:start -->';
+const SHOWCASE_END = '<!-- miniapps-showcase:end -->';
 const LOCALES = {
-  en: ['README.md', '| MiniApp | What it does | Author |'],
-  'zh-CN': ['README.zh-CN.md', '| MiniApp | 功能 | 作者 |'],
+  en: ['README.md', '| MiniApp | What it does | Author |', 'Official & Featured'],
+  'zh-CN': ['README.zh-CN.md', '| MiniApp | 功能 | 作者 |', '官方与精选'],
 };
+
+export const SECTIONS = Object.freeze([
+  Object.freeze({ id: 'agents', en: 'Agent Collaboration & Workflows', 'zh-CN': 'Agent 协作与工作流' }),
+  Object.freeze({ id: 'code', en: 'Code, Git & DevOps', 'zh-CN': '开发、Git 与终端运维' }),
+  Object.freeze({ id: 'media', en: 'Creative Studio, Video & 3D', 'zh-CN': '影像、3D 与创作工坊' }),
+  Object.freeze({ id: 'office', en: 'Writing, Productivity & Business', 'zh-CN': '写作、办公与业务运营' }),
+  Object.freeze({ id: 'usage', en: 'Models, Quota & Config', 'zh-CN': '模型、Token 用量与配置' }),
+  Object.freeze({ id: 'life', en: 'Desktop Companions, Learning & Lifestyle', 'zh-CN': '桌面陪伴、学习与生活娱乐' }),
+]);
+
+const SECTION_IDS = new Set(SECTIONS.map((s) => s.id));
+const CATEGORY_SECTION = new Map([
+  ['Code', 'code'],
+  ['Studio', 'media'],
+  ['Design & Sites', 'media'],
+  ['Office', 'office'],
+  ['Business', 'office'],
+  ['Sales', 'office'],
+  ['Productivity', 'office'],
+  ['Science & Healthcare', 'office'],
+  ['Education', 'life'],
+  ['Other', 'life'],
+]);
+
+const ALLOWED_KEYS = new Set([...Object.keys(LOCALES), 'section', 'featured', 'legacyOrder']);
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const isLine = (value) => typeof value === 'string' && value.trim() === value && value.length > 0
   && !/[\x00-\x1f\x7f]/u.test(value);
+const isPositiveInt = (value) => Number.isSafeInteger(value) && value >= 1;
 const ordered = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+const encodePath = (relPath) => relPath.split('/').map(encodeURIComponent).join('/');
+
+function assertLocale(locale) {
+  if (typeof locale !== 'string' || !Object.hasOwn(LOCALES, locale)) {
+    throw new Error('unknown locale: ' + String(locale));
+  }
+}
+
+export function githubSlug(heading) {
+  return heading.toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, '').replace(/ /g, '-');
+}
+
+async function readManifestDefaults(pkgDir) {
+  let manifest;
+  try {
+    manifest = JSON.parse(await readFile(path.join(pkgDir, '.minimax-plugin', 'plugin.json'), 'utf8'));
+  } catch {
+    return {};
+  }
+  if (!isObject(manifest)) return {};
+  const section = typeof manifest.category === 'string' ? CATEGORY_SECTION.get(manifest.category) : undefined;
+  let icon;
+  if (typeof manifest.icon === 'string' && ICON_PATH.test(manifest.icon)) {
+    try {
+      const iconFile = path.join(pkgDir, manifest.icon);
+      if ((await lstat(iconFile)).isFile()) {
+        const rel = path.relative(await realpath(pkgDir), await realpath(iconFile)).split(path.sep).join('/');
+        if (rel === manifest.icon) icon = manifest.icon;
+      }
+    } catch {
+      icon = undefined;
+    }
+  }
+  return { section, icon };
+}
 
 // Catalog entries are repository metadata, not part of the Mini App manifest.
 export async function readCatalogEntry(pkg) {
@@ -24,10 +88,16 @@ export async function readCatalogEntry(pkg) {
     if (error.code === 'ENOENT') throw new Error('add a catalog.json with an English and Chinese listing');
     throw new Error('cannot read catalog.json: ' + error.message);
   }
-  if (!isObject(entry) || Object.keys(entry).some((key) => !(Object.hasOwn(LOCALES, key) || key === 'legacyOrder'))) {
-    throw new Error('expected en and zh-CN objects, with optional migration-only legacyOrder');
+  if (!isObject(entry) || Object.keys(entry).some((key) => !ALLOWED_KEYS.has(key))) {
+    throw new Error('expected en and zh-CN objects, with optional section and featured');
   }
-  if (entry.legacyOrder !== undefined && (!Number.isSafeInteger(entry.legacyOrder) || entry.legacyOrder < 1)) {
+  if (entry.section !== undefined && (typeof entry.section !== 'string' || !SECTION_IDS.has(entry.section))) {
+    throw new Error('section must be one of: ' + [...SECTION_IDS].join(', '));
+  }
+  if (entry.featured !== undefined && !isPositiveInt(entry.featured)) {
+    throw new Error('featured must be a positive integer');
+  }
+  if (entry.legacyOrder !== undefined && !isPositiveInt(entry.legacyOrder)) {
     throw new Error('legacyOrder must be a positive integer');
   }
 
@@ -51,32 +121,102 @@ export async function readCatalogEntry(pkg) {
       if (!file?.isFile()) throw new Error(locale + ': README is not a regular file: ' + item.readme);
     }
   }
-  return { ...entry, label: pkg.label };
+  const defaults = await readManifestDefaults(pkg.dir);
+  const sectionExplicit = entry.section !== undefined;
+  const section = entry.section ?? defaults.section ?? 'life';
+  return {
+    ...entry,
+    label: pkg.label,
+    section,
+    sectionExplicit,
+    ...(defaults.icon ? { icon: defaults.icon } : {}),
+  };
 }
 
 const cell = (value) => value.replace(/(?<!\\)\|/g, '\\|');
 const linkText = (value) => cell(value.replace(/(?<!\\)[\[\]]/g, '\\$&'));
+const sortByLocaleTitle = (locale) => (a, b) =>
+  ordered(a[locale].title.toLowerCase(), b[locale].title.toLowerCase()) || ordered(a.label, b.label);
 
-export function renderCatalog(locale, entries) {
+function renderTable(locale, items, { showIcons = false } = {}) {
   const [, header] = LOCALES[locale];
-  const sorted = [...entries].sort((a, b) =>
-    (a.legacyOrder ?? Infinity) - (b.legacyOrder ?? Infinity) || ordered(a.label, b.label));
-  const rows = sorted.map((entry) => {
+  const rows = items.map((entry) => {
     const item = entry[locale];
-    const target = entry.label.split('/').map(encodeURIComponent).join('/') + '/' + (item.readme ?? '');
-    return '| [' + linkText(item.title) + '](' + target + ') | ' + cell(item.description) + ' | ' + cell(item.credit) + ' |';
+    const pkgPath = encodePath(entry.label);
+    const target = pkgPath + '/' + (item.readme ? encodeURIComponent(item.readme) : '');
+    const iconPrefix = showIcons && entry.icon
+      ? `<img src="${pkgPath}/${encodePath(entry.icon)}" width="20" height="20" alt="" align="absmiddle"> `
+      : '';
+    return '| ' + iconPrefix + '[' + linkText(item.title) + '](' + target + ') | ' + cell(item.description) + ' | ' + cell(item.credit) + ' |';
   });
   return [header, '| --- | --- | --- |', ...rows].join('\n');
 }
 
-function replaceRegion(text, table, file) {
-  const lines = text.split('\n');
-  const first = lines.indexOf(BEGIN);
-  const last = lines.indexOf(END);
-  if (first < 0 || last <= first || lines.lastIndexOf(BEGIN) !== first || lines.lastIndexOf(END) !== last) {
-    throw new Error(file + ': expected one generated catalog marker pair');
+// Single uninterrupted Markdown table kept under miniapps-catalog markers for MiniApp Market clients.
+// Featured entries lead in rank order so MiniApp Market's Discover tab surfaces them first.
+export function renderCatalog(locale, entries) {
+  assertLocale(locale);
+  const sorted = [...entries].sort((a, b) =>
+    (a.featured ?? Infinity) - (b.featured ?? Infinity) || sortByLocaleTitle(locale)(a, b));
+  return renderTable(locale, sorted);
+}
+
+// Visible grouped showcase with jump bar, Official & Featured icons, and six balanced sections.
+export function renderShowcase(locale, entries) {
+  assertLocale(locale);
+  if (entries.length === 0) return renderTable(locale, []);
+  const [, , featuredHeading] = LOCALES[locale];
+  const featuredEntries = entries
+    .filter((entry) => entry.featured !== undefined)
+    .sort((a, b) => a.featured - b.featured || ordered(a.label, b.label));
+
+  const activeSections = SECTIONS.map((sec) => {
+    const items = entries
+      .filter((entry) => (SECTION_IDS.has(entry.section) ? entry.section : 'life') === sec.id)
+      .sort(sortByLocaleTitle(locale));
+    return { sec, items };
+  }).filter(({ items }) => items.length > 0);
+
+  if (featuredEntries.length === 0 && activeSections.length === 1) {
+    return renderTable(locale, activeSections[0].items);
   }
-  return [...lines.slice(0, first + 1), table, ...lines.slice(last)].join('\n');
+
+  const jumpLinks = [];
+  if (featuredEntries.length > 0) {
+    jumpLinks.push(`[${featuredHeading}](#${githubSlug(featuredHeading)})`);
+  }
+  for (const { sec, items } of activeSections) {
+    const title = sec[locale];
+    const count = locale === 'en' ? ` (${items.length})` : `（${items.length}）`;
+    jumpLinks.push(`[${title}](#${githubSlug(title)})${count}`);
+  }
+  const summaryPrefix = locale === 'en'
+    ? `**${entries.length} MiniApps** — `
+    : `**共收录 ${entries.length} 款 MiniApp** — `;
+
+  const blocks = [summaryPrefix + jumpLinks.join(' · ')];
+  if (featuredEntries.length > 0) {
+    blocks.push(`### ${featuredHeading}\n\n${renderTable(locale, featuredEntries, { showIcons: true })}`);
+  }
+  for (const { sec, items } of activeSections) {
+    blocks.push(`### ${sec[locale]}\n\n${renderTable(locale, items)}`);
+  }
+  return blocks.join('\n\n');
+}
+
+function replaceRegion(text, begin, end, content, file, label) {
+  const lines = text.split('\n');
+  const first = lines.indexOf(begin);
+  const last = lines.indexOf(end);
+  if (first < 0 || last <= first || lines.lastIndexOf(begin) !== first || lines.lastIndexOf(end) !== last) {
+    throw new Error(`${file}: expected one generated ${label} marker pair`);
+  }
+  return [...lines.slice(0, first + 1), content, ...lines.slice(last)].join('\n');
+}
+
+function hasShowcaseMarkers(text) {
+  const lines = text.split('\n');
+  return lines.includes(SHOWCASE_BEGIN) || lines.includes(SHOWCASE_END);
 }
 
 export async function refreshCatalog(root, entries, { check = false } = {}) {
@@ -84,7 +224,11 @@ export async function refreshCatalog(root, entries, { check = false } = {}) {
   const outputs = await Promise.all(Object.entries(LOCALES).map(async ([locale, [name]]) => {
     const file = path.join(root, name);
     const before = await readFile(file, 'utf8');
-    const after = replaceRegion(before, renderCatalog(locale, entries), name);
+    let after = before;
+    if (hasShowcaseMarkers(after)) {
+      after = replaceRegion(after, SHOWCASE_BEGIN, SHOWCASE_END, renderShowcase(locale, entries), name, 'showcase');
+    }
+    after = replaceRegion(after, CATALOG_BEGIN, CATALOG_END, renderCatalog(locale, entries), name, 'catalog');
     return { file, name, before, after };
   }));
   const changed = outputs.filter(({ before, after }) => before !== after);

@@ -1,7 +1,7 @@
 import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 
-import { readCatalogEntry } from './catalog.mjs';
+import { SECTIONS, readCatalogEntry } from './catalog.mjs';
 import { readPackageName } from './package.mjs';
 import { createReport } from './report.mjs';
 
@@ -39,15 +39,28 @@ export async function inspectCatalog(packages) {
   const report = createReport();
   const entries = [];
   const order = new Map();
+  const featured = new Map();
   for (const pkg of packages) {
     if (pkg.kind !== 'plugin') continue;
     const filename = pkg.label + '/catalog.json';
     try {
       const entry = await readCatalogEntry(pkg);
+      if (entry.featured !== undefined) {
+        const previous = featured.get(entry.featured);
+        if (previous) throw new Error('duplicate featured; first used by ' + previous);
+        featured.set(entry.featured, pkg.label);
+      }
       if (entry.legacyOrder !== undefined) {
         const previous = order.get(entry.legacyOrder);
         if (previous) throw new Error('duplicate legacyOrder; first used by ' + previous);
         order.set(entry.legacyOrder, pkg.label);
+      }
+      if (!entry.sectionExplicit) {
+        report.warning(
+          'REPO_CATALOG_SECTION_MISSING',
+          `add "section" (${SECTIONS.map((s) => s.id).join(', ')}) to catalog.json; falling back to "${entry.section}"`,
+          filename,
+        );
       }
       entries.push(entry);
     } catch (error) {
