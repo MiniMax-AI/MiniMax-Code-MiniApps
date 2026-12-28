@@ -222,6 +222,38 @@ test('catalog: inherited Object.prototype category names fall back cleanly to li
   assert.throws(() => renderShowcase('constructor', []), /unknown locale/);
 });
 
+test('catalog: warns on bilingual-concatenated titles while allowing single-language and proper-noun titles', async () => {
+  const root = await makeTmpRoot();
+  const cases = [
+    ['bilingual-slash', 'World Clock / 世界时钟', '世界时钟 / World Clock', true],
+    ['bilingual-dot', '抖音原视频提取 · Douyin Extractor', '抖音原视频提取', true],
+    ['bilingual-paren', 'Skill Inspector', '技能检查器（Skill Inspector）', true],
+    ['bilingual-same-slash', 'World Clock / 世界时钟', 'World Clock / 世界时钟', true],
+    ['bilingual-same-paren', '世界时钟（World Clock）', '世界时钟（World Clock）', true],
+    ['single-en', 'Cutline', 'Cutline', false],
+    ['single-zh', '天气 · 新闻看板', '天气 · 新闻看板', false],
+    ['brand-in-zh', 'Super Kanban', 'Super Kanban · 个人工作台', false],
+    ['proper-noun-zh', 'Timezone Guard', 'A/时差保安', false],
+  ];
+  for (const [id, enTitle, zhTitle] of cases) {
+    const pkg = await copyExample(root, { author: 'alice', dirName: id });
+    await editJson(path.join(pkg.dir, '.minimax-plugin', 'plugin.json'), (m) => ({ ...m, name: id }));
+    await addCatalog(pkg.dir, enTitle, {
+      entry: { 'zh-CN': { title: zhTitle, description: '一个插件', credit: 'Alice' } },
+    });
+  }
+  const { diagnostics } = await inspectCatalog(await discoverPackages(root));
+  assert.deepEqual(codes(diagnostics, 'error'), []);
+  const warnedPaths = diagnostics
+    .filter((d) => d.code === 'REPO_CATALOG_BILINGUAL_TITLE')
+    .map((d) => d.path)
+    .sort();
+  assert.deepEqual(
+    warnedPaths,
+    cases.filter(([, , , warn]) => warn).map(([id]) => `plugins/alice/${id}/catalog.json`).sort(),
+  );
+});
+
 test('catalog: root READMEs remain parseable by MiniApp Market without blocking unrefreshed contributor PRs', async () => {
   // Committed root READMEs must always be parseable by MiniApp Market, even before main's refresh job runs.
   const committedEn = await readFile(path.join(REPO_ROOT, 'README.md'), 'utf8');

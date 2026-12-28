@@ -1,7 +1,7 @@
 import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 
-import { SECTIONS, readCatalogEntry } from './catalog.mjs';
+import { SECTIONS, hasBilingualConcatenatedTitle, readCatalogEntry } from './catalog.mjs';
 import { readPackageName } from './package.mjs';
 import { createReport } from './report.mjs';
 
@@ -59,6 +59,13 @@ export async function inspectCatalog(packages) {
         report.warning(
           'REPO_CATALOG_SECTION_MISSING',
           `add "section" (${SECTIONS.map((s) => s.id).join(', ')}) to catalog.json; falling back to "${entry.section}"`,
+          filename,
+        );
+      }
+      if (hasBilingualConcatenatedTitle(entry.en.title, entry['zh-CN'].title)) {
+        report.warning(
+          'REPO_CATALOG_BILINGUAL_TITLE',
+          'put the English title in en.title and the Chinese title in zh-CN.title instead of concatenating both (use the same title in both fields if the app has only one name)',
           filename,
         );
       }

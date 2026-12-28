@@ -42,6 +42,40 @@ const isLine = (value) => typeof value === 'string' && value.trim() === value &&
 const isPositiveInt = (value) => Number.isSafeInteger(value) && value >= 1;
 const ordered = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 const encodePath = (relPath) => relPath.split('/').map(encodeURIComponent).join('/');
+const HAN_RE = /\p{Script=Han}/u;
+const ASCII_TITLE_RE = /^[\x20-\x7e]+$/;
+const TWO_LETTERS_RE = /[A-Za-z].*[A-Za-z]/;
+
+export function hasBilingualConcatenatedTitle(enTitle, zhTitle) {
+  if (enTitle !== zhTitle) {
+    if (HAN_RE.test(enTitle)) return true;
+    const enLower = enTitle.toLowerCase();
+    const zhLower = zhTitle.toLowerCase();
+    if (
+      zhLower.includes(`（${enLower}）`)
+      || zhLower.includes(`(${enLower})`)
+      || enLower.includes(`（${zhLower}）`)
+      || enLower.includes(`(${zhLower})`)
+    ) {
+      return true;
+    }
+  }
+  const parts = enTitle.split(/\s+(?:\/|·|\|)\s+/);
+  if (parts.length === 2) {
+    const [a, b] = parts;
+    const aLatin = ASCII_TITLE_RE.test(a) && TWO_LETTERS_RE.test(a);
+    const bLatin = ASCII_TITLE_RE.test(b) && TWO_LETTERS_RE.test(b);
+    if ((aLatin && HAN_RE.test(b)) || (HAN_RE.test(a) && bLatin)) return true;
+  }
+  const parenMatch = /^(.+?)\s*[（(]([^（）()]+)[）)]$/u.exec(enTitle);
+  if (parenMatch) {
+    const [, outer, inner] = parenMatch;
+    const outerLatin = ASCII_TITLE_RE.test(outer) && TWO_LETTERS_RE.test(outer);
+    const innerLatin = ASCII_TITLE_RE.test(inner) && TWO_LETTERS_RE.test(inner);
+    if ((outerLatin && HAN_RE.test(inner)) || (HAN_RE.test(outer) && innerLatin)) return true;
+  }
+  return false;
+}
 
 function assertLocale(locale) {
   if (typeof locale !== 'string' || !Object.hasOwn(LOCALES, locale)) {

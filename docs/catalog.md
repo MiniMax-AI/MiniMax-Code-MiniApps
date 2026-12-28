@@ -20,9 +20,9 @@ The tables in the two root READMEs are generated from each plugin's `catalog.jso
 }
 ```
 
-Both languages are required (`en` uses an English title; `zh-CN` uses a Chinese title). Use one line for each field. Set `readme` only to link to a README file in the package; omit it to link to the package directory.
+Both languages are required. Put the English name in `en.title` and the Chinese name in `zh-CN.title` without concatenating both into one field; if the app only has a single-language name, repeat that same name in both `en.title` and `zh-CN.title`. Use one line for each field. Set `readme` only to link to a README file in the package; omit it to link to the package directory.
 
-两种语言都要填写（`en` 用英文标题，`zh-CN` 用中文标题），每个字段占一行。`readme` 可省略（链接到插件目录），或填写同一插件目录里的 README 文件名。
+两种语言都要填写。有双语名称的作品请分别在 `en.title` 填英文名、`zh-CN.title` 填中文名，不要把两种语言拼在同一个 `title` 里；只有单一语言名称的作品在两个字段填同一个名称即可。每个字段占一行。`readme` 可省略（链接到插件目录），或填写同一插件目录里的 README 文件名。
 
 The `section` field places the app into one of the six README directory sections (`agents`, `code`, `media`, `office`, `usage`, `life`). Include it in new entries; omitting `section` reports a `REPO_CATALOG_SECTION_MISSING` warning (so in-flight PRs still pass CI) and falls back automatically from `category` in `.minimax-plugin/plugin.json`. Within each section, entries are sorted by title (case-insensitively) and then package path. The optional `featured` rank is maintained by repository maintainers for the top **Official & Featured** showcase; do not add `featured` or the retired migration field `legacyOrder` in contributor PRs.
 
