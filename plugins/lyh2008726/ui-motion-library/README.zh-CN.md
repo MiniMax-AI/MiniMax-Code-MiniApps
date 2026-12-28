@@ -12,7 +12,8 @@ JavaScript**，以及两条判断依据：何时用、注意什么。
 - 每个模式的 **HTML / CSS / JS** 一键复制
 - **分类过滤、关键词搜索、全部重播**
 - **浅色 / 深色主题**跟随系统，可手动覆盖
-- **尊重 `prefers-reduced-motion`**，工具栏里另配手动开关
+- **尊重 `prefers-reduced-motion`**：规则会穿透到每个演示的 Shadow DOM，`requestAnimationFrame`
+  驱动的演示直接落到最终状态；工具栏里另配手动开关
 
 每个演示运行在独立的 Shadow DOM 中，样式互不污染；复制出去的代码可直接用于你自己的项目。
 
@@ -41,7 +42,7 @@ Install 一节）。重启 MiniMax Code，然后让 Agent「打开 UI 动效模�
 - 麦克风、摄像头、通知：均不使用。
 - 宿主导航读取：不使用。
 - 处理的文件扩展名：无。
-- 状态：页面仅在浏览器 `localStorage` 的 `ui-motion-library.v1` 下保存视图偏好（时长、缓动曲线、主题、当前分类、搜索词）。本包不保留服务端状态，也不写入 `context.dataDir`。
+- 状态：页面仅在浏览器 `localStorage` 的 `ui-motion-library.v1` 下保存视图偏好（时长、缓动曲线、主题、当前分类、搜索词、减少动效偏好）。本包不保留服务端状态，也不写入 `context.dataDir`。
 - 权限：`miniapp/miniapp.json` 未声明任何权限项，因为本包不调用任何宿主 API。
 
 ## 文件清单

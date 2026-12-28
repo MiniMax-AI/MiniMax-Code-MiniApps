@@ -17,7 +17,9 @@ out for.
 - **One click to copy** the HTML, CSS, or JavaScript of any pattern.
 - **Category filter, keyword search, and replay-all.**
 - **Light and dark themes** that follow the system setting, with a manual override.
-- **Respects `prefers-reduced-motion`**, with a manual switch in the toolbar.
+- **Respects `prefers-reduced-motion`** — the rule reaches into every demo's shadow root, and
+  the `requestAnimationFrame` demos settle on their final value instead of animating — with a
+  manual switch in the toolbar.
 
 Every demo runs inside its own Shadow DOM, so the library's styles never leak into each other and
 the copied code works as-is in your own project.
@@ -59,8 +61,9 @@ to "Open the UI Motion Library".
 - Host navigation read: not used.
 - File extensions handled: none.
 - State: the page stores view preferences only (duration, easing curve, theme, selected category,
-  and the search text) in the browser's `localStorage` under `ui-motion-library.v1`. The package
-  keeps no server-side state and never writes to `context.dataDir`.
+  search text, and the reduced-motion preference) in the browser's `localStorage` under
+  `ui-motion-library.v1`. The package keeps no server-side state and never writes to
+  `context.dataDir`.
 - Permissions: `miniapp/miniapp.json` declares no grant because the package calls no Host API.
 
 ## Files

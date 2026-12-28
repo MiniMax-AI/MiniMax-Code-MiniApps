@@ -899,15 +899,21 @@ document.querySelector('.bad-btn').addEventListener('click', () => {
 }`,
   js:`const el = document.querySelector('.count');
 const target = 12840;
-const start = performance.now();
-const dur = 900;
-const step = (now) => {
-  const p = Math.min(1, (now - start) / dur);
-  const eased = 1 - Math.pow(1 - p, 3);
-  el.textContent = Math.round(target * eased).toLocaleString('en-US');
-  if (p < 1) requestAnimationFrame(step);
-};
-requestAnimationFrame(step);`
+// 尊重「减少动效」：系统设置或页面上的开关命中时直接显示结果
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches || window.__moReduced === true;
+if (reduced) {
+  el.textContent = target.toLocaleString('en-US');
+} else {
+  const start = performance.now();
+  const dur = 900;
+  const step = (now) => {
+    const p = Math.min(1, (now - start) / dur);
+    const eased = 1 - Math.pow(1 - p, 3);
+    el.textContent = Math.round(target * eased).toLocaleString('en-US');
+    if (p < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}`
 },
 {
   id:'f2', cat:'data', title:'图表生长', own:false, trigger:'replay',
@@ -1049,18 +1055,24 @@ if (!CSS.supports('animation-timeline', 'view()')) {
 }`,
   js:`const el = document.querySelector('.scramble');
 const text = el.dataset.text;
-const pool = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#$%&@';
-let frame = 0;
-const tick = () => {
-  const out = [...text]
-    .map((char, index) => (index < frame ? char : pool[Math.floor(Math.random() * pool.length)]))
-    .join('');
-  el.textContent = out;
-  frame += 1;
-  if (frame <= text.length + 6) requestAnimationFrame(tick);
-  else el.textContent = text;
-};
-tick();`
+// 尊重「减少动效」：系统设置或页面上的开关命中时直接显示最终文本
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches || window.__moReduced === true;
+if (reduced) {
+  el.textContent = text;
+} else {
+  const pool = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#$%&@';
+  let frame = 0;
+  const tick = () => {
+    const out = [...text]
+      .map((char, index) => (index < frame ? char : pool[Math.floor(Math.random() * pool.length)]))
+      .join('');
+    el.textContent = out;
+    frame += 1;
+    if (frame <= text.length + 6) requestAnimationFrame(tick);
+    else el.textContent = text;
+  };
+  tick();
+}`
 },
 {
   id:'g3', cat:'signature', title:'流光描边', own:true, ownEase:'linear 2.4s infinite', trigger:'replay',
@@ -1098,6 +1110,8 @@ const PATTERNS = PATTERNS_A.concat(PATTERNS_B);
 
 const SHADOW_BASE = `
 :host { display: block; }
+:host([data-reduce="true"]) *,:host([data-reduce="true"]) *::before,:host([data-reduce="true"]) *::after{animation-duration:.001ms !important;animation-iteration-count:1 !important;transition-duration:.001ms !important;scroll-behavior:auto !important}
+@media (prefers-reduced-motion: reduce){*,*::before,*::after{animation-duration:.001ms !important;animation-iteration-count:1 !important;transition-duration:.001ms !important;scroll-behavior:auto !important}}
 .mo-stage {
   position: relative;
   display: grid; place-items: center; gap: 10px;
@@ -1180,13 +1194,14 @@ function loadState() {
     if (saved.cat) state.cat = saved.cat;
     if (saved.theme) state.theme = saved.theme;
     if (saved.motion) state.motion = saved.motion;
+    if (typeof saved.q === 'string') state.q = saved.q;
   } catch (error) { /* 忽略损坏的本地状态 */ }
 }
 
 function saveState() {
   try {
     localStorage.setItem(STORE_KEY, JSON.stringify({
-      dur: state.dur, ease: state.ease, cat: state.cat, theme: state.theme, motion: state.motion
+      dur: state.dur, ease: state.ease, cat: state.cat, theme: state.theme, motion: state.motion, q: state.q
     }));
   } catch (error) { /* 隐私模式下忽略 */ }
 }
@@ -1202,11 +1217,20 @@ function applyTheme() {
   themeBtn.textContent = '主题：' + (state.theme === 'system' ? '跟随系统' : state.theme === 'light' ? '浅色' : '深色');
 }
 
+let lastReduced = null;
+
 function applyMotion() {
   const reduced = isReduced();
+  const changed = lastReduced !== null && lastReduced !== reduced;
+  lastReduced = reduced;
   document.documentElement.setAttribute('data-reduce', reduced ? 'true' : 'false');
+  window.__moReduced = reduced;                       // 供 requestAnimationFrame 演示读取
+  for (const host of document.querySelectorAll('.stage-host')) {
+    host.setAttribute('data-reduce', reduced ? 'true' : 'false');
+  }
   motionBtn.setAttribute('aria-pressed', reduced ? 'true' : 'false');
-  motionBtn.textContent = '减少动效：' + (state.motion === 'off' ? '已关闭' : '跟随系统');
+  motionBtn.textContent = '减少动效：' + (reduced ? '已开启' : '跟随系统');
+  if (changed) refreshStages();                       // 切换后重建演示，让 JS 动画也立刻停下
 }
 
 function applyEase() {
@@ -1244,6 +1268,13 @@ function scopedDocument(shadow) {
   };
 }
 
+function refreshStages() {
+  for (const host of document.querySelectorAll('.stage-host')) {
+    const pattern = PATTERNS.find((p) => 'p-' + p.id === host.dataset.pid);
+    if (pattern) buildStage(host, pattern);
+  }
+}
+
 function runPatternScript(shadow, source) {
   if (!source) return;
   try {
@@ -1258,7 +1289,9 @@ function runPatternScript(shadow, source) {
 
 function buildStage(host, pattern) {
   host.textContent = '';
-  const shadow = host.attachShadow({ mode: 'open' });
+  // 重播时复用已有的 shadow root：同一个 host 不能二次 attachShadow
+  const shadow = host.shadowRoot || host.attachShadow({ mode: 'open' });
+  shadow.textContent = '';
   const style = document.createElement('style');
   style.textContent = SHADOW_BASE + '\n' + pattern.css;
   shadow.appendChild(style);
@@ -1296,6 +1329,7 @@ function buildCard(pattern, index) {
   const stageHost = document.createElement('div');
   stageHost.className = 'stage-host';
   stageHost.dataset.pid = 'p-' + pattern.id;
+  stageHost.setAttribute('data-reduce', isReduced() ? 'true' : 'false');
 
   const meta = document.createElement('dl');
   meta.className = 'meta';
@@ -1489,7 +1523,7 @@ function renderCats() {
 }
 
 /* ---------- controls ---------- */
-searchEl.addEventListener('input', () => { state.q = searchEl.value; render(); });
+searchEl.addEventListener('input', () => { state.q = searchEl.value; render(); saveState(); });
 
 durEl.addEventListener('input', () => {
   state.dur = Number(durEl.value);
@@ -1609,6 +1643,7 @@ reduceQuery.addEventListener('change', () => { if (state.motion === 'auto') appl
 
 /* ---------- boot ---------- */
 loadState();
+searchEl.value = state.q;
 applyTheme();
 applyMotion();
 applyEase();
