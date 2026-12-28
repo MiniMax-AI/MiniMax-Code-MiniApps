@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "gh-doctor",
+  "displayName": "gh 环境检查器",
+  "version": "1.0.0",
+  "description": "Checks whether the GitHub CLI is installed on this machine, its version and its authentication status, and guides you through installing or logging in.",
+  "author": "East196",
+  "icon": "icon.png",
+  "category": "Code",
+  "exampleQueries": [
+    "Check whether gh is available on this machine",
+    "Check the gh version and login status",
+    "Check gh for a repository directory"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
