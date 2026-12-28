@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "UI Motion Library",
+    "description": "Browse 32 runnable UI interaction and motion patterns with copy-ready code and a global easing-curve editor.",
+    "credit": "[lyh2008726](https://github.com/lyh2008726)"
+  },
+  "zh-CN": {
+    "title": "UI 动效模式库",
+    "description": "32 个可运行的 UI 交互与动效模式，带可复制代码与全局缓动曲线编辑器。",
+    "credit": "[lyh2008726](https://github.com/lyh2008726)",
+    "readme": "README.zh-CN.md"
+  }
+}
