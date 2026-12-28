@@ -144,6 +144,14 @@ function renderAiModels() {
   } else {
     hint.textContent = 'AI 引擎不可用，仅传统通道可执行';
   }
+  const dirHint = $('engineDirHint');
+  if (dirHint) {
+    const source = state.engine?.source === 'external' ? '外部引擎目录' : '随应用内置';
+    const models = (state.engine?.models || []).join('、') || '无';
+    dirHint.textContent = state.engine?.available
+      ? source + ' · 可用模型：' + models
+      : 'AI 引擎不可用，仅传统通道可执行';
+  }
 }
 
 // ------------------------------------------------------------ file tree
@@ -807,6 +815,8 @@ async function loadBootstrap() {
   state.jobs = data.jobs || [];
   state.engine = data.engine;
   state.settings = data.settings || {};
+  const engineDirInput = $('externalEngineDir');
+  if (engineDirInput) engineDirInput.value = state.settings.externalEngineDir || '';
   if (!state.activeProfileId && state.profiles.length) state.activeProfileId = state.profiles[0].id;
   renderRoots();
   renderProfileSelect();
@@ -866,6 +876,26 @@ function bind() {
       button.disabled = false;
       button.textContent = '重新扫描素材';
       if ($('scanState').textContent === '扫描中…') $('scanState').textContent = '未扫描';
+    }
+  });
+
+  $('btnApplyEngine').addEventListener('click', async () => {
+    const button = $('btnApplyEngine');
+    button.disabled = true;
+    try {
+      const dir = $('externalEngineDir').value.trim();
+      const data = await api('/api/settings', { method: 'POST', body: { externalEngineDir: dir } });
+      state.engine = data.engine;
+      state.settings = data.settings || state.settings;
+      updateEngineChip();
+      const models = (data.engine?.models || []).join('、');
+      toast(data.engine?.available
+        ? '已应用：' + models
+        : '该目录不可用，继续使用内置引擎', data.engine?.available ? '' : 'err');
+    } catch (error) {
+      toast('应用失败：' + error.message, 'err');
+    } finally {
+      button.disabled = false;
     }
   });
 

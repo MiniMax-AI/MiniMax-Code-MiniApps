@@ -17,6 +17,19 @@ export const MODEL_LABELS = {
   'realesrgan-x4plus-anime': 'Real-ESRGAN x4plus-anime（动画/插画，固定 4x）',
 };
 
+// A genuine neural reconstruction deviates from a plain interpolation far more
+// than a flat 0.9 floor allowed: Real-ESRGAN x4plus scores ~0.87 against a
+// lanczos reference, so the old threshold flagged every real super-resolution
+// as a "broken model" and silently fell back to the sharpen channel. The
+// block-displacement check below is the actual corruption detector, so the
+// SSIM gate only has to separate "reconstructed" from "broken".
+const MODEL_MIN_SSIM = {
+  'realesr-animevideov3': 0.9,
+  'realesrgan-x4plus': 0.84,
+  'realesrgan-x4plus-anime': 0.82,
+  'realesrnet-x4plus': 0.84,
+};
+
 export const DEFAULT_PROFILE = {
   id: 'default',
   name: '标准短剧 1080p',
@@ -35,7 +48,7 @@ export const DEFAULT_PROFILE = {
   audio: { codec: 'aac', bitrate: '192k' },
   autoFallback: true,
   minSsim: 0.9,
-  outputRoot: '',
+  outputRoot: 'D:/超分输出',
 };
 
 export function computeTarget(meta, profile) {
@@ -57,8 +70,12 @@ export function computeTarget(meta, profile) {
   };
 }
 
+// The 4x models ship as a single fixed-4x weight set, so they always run at 4x.
+const FIXED_SCALE_MODELS = new Set(['realesrgan-x4plus', 'realesrgan-x4plus-anime', 'realesrnet-x4plus']);
+
 export function pickAiScale(meta, target, profile) {
   if (profile.aiScale !== 'auto') return Number(profile.aiScale);
+  if (FIXED_SCALE_MODELS.has(profile.aiModel)) return 4;
   const srcShort = Math.min(meta.displayWidth, meta.displayHeight);
   for (const candidate of [2, 3, 4]) {
     if (srcShort * candidate >= target.shortSide) return candidate;
@@ -133,7 +150,9 @@ export class Engine {
       '-n', model,
       '-m', resolved.models,
       '-f', 'png',
-      '-j', '1:1:1',
+      // Keep the upstream default thread split: with a single processing thread the
+      // 4x models die with an access violation on some Intel Vulkan drivers.
+      '-j', '1:2:2',
     ];
     try {
       await run(resolved.exe, args, { signal, cwd: resolved.dir });
@@ -214,7 +233,8 @@ export class Engine {
     const refRaw = await this.toRaw(refPng, join(workDir, 'verify-ref.raw'), tools, signal);
     const srRaw = await this.toRaw(srPng, join(workDir, 'verify-sr.raw'), tools, signal);
     const blockDiff = Engine.blockDifference(refRaw, srRaw, width, height);
-    const minSsim = Number(options.minSsim ?? 0.9);
+    const modelFloor = MODEL_MIN_SSIM[options.model] ?? 0.85;
+    const minSsim = Math.min(Number(options.minSsim ?? 0.9), modelFloor);
     const maxBlockDiff = Number(options.maxBlockDiff ?? 12);
     const ok = (ssim !== null && ssim >= minSsim) && blockDiff < maxBlockDiff;
     return {

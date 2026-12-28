@@ -180,8 +180,25 @@
             </label>
             <label class="field">
               <span class="label">输出目录</span>
-              <input id="outputRoot" class="input" type="text" placeholder="留空则用数据目录的 outputs/" />
-              <p class="hint">源文件只读，绝不移动或删除；输出按源目录层级镜像存放。留空则写入 Mini App 数据目录的 outputs/ 子目录。</p>
+              <input id="outputRoot" class="input" type="text" placeholder="D:/超分输出" />
+              <p class="hint">源文件只读，绝不移动或删除；输出按源目录层级镜像存放。</p>
+            </label>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h2>AI 引擎</h2></div>
+          <div class="grid-2">
+            <label class="field">
+              <span class="label">外部引擎目录</span>
+              <input id="externalEngineDir" class="input" type="text" placeholder="留空 = 随应用内置的 animevideov3 模型" />
+              <p class="hint">需要写实重建（x4plus）时，填入解压 Real-ESRGAN ncnn-vulkan 后的目录：该目录里要有
+                <code>realesrgan-ncnn-vulkan.exe</code> 与 <code>models/</code>，应用会改用它而不再用内置引擎。</p>
+            </label>
+            <label class="field">
+              <span class="label">当前引擎</span>
+              <p class="hint" id="engineDirHint">检测中…</p>
+              <button class="btn btn-sm" id="btnApplyEngine" type="button">应用该目录</button>
             </label>
           </div>
         </div>

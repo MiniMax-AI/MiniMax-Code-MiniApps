@@ -96,7 +96,7 @@ export async function runAiChannel({
         if (!verification) {
           verification = await engine.verifySuperFrame(
             join(framesDir, frame), join(srDir, frame), workDir, tools, signal,
-            { minSsim: profile.minSsim },
+            { minSsim: profile.minSsim, model },
           );
           if (!verification.ok) {
             const error = new Error(

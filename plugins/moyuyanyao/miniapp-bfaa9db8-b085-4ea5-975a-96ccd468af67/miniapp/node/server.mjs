@@ -198,7 +198,7 @@ async function handleApi(path, method, url, body, ctx) {
       defaults: {
         targets: TARGETS,
         profile: DEFAULT_PROFILE,
-        defaultOutputRoot: settings.outputRoot || join(store.dir, 'outputs'),
+        defaultOutputRoot: settings.outputRoot || DEFAULT_PROFILE.outputRoot,
       },
     };
   }
@@ -341,6 +341,7 @@ async function buildCompare(body, ctx) {
     await register('ai', aiPng);
     verification = await engine.verifySuperFrame(nativePng, srPng, workDir, tools, undefined, {
       minSsim: profile.minSsim,
+      model: profile.aiModel,
     });
     ssim.ai = await measureConsistency(refPng, aiPng, tools);
     aiModel = profile.aiModel;

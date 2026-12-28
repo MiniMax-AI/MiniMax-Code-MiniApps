@@ -23,8 +23,11 @@ parameters so a whole season stays consistent.
   *and* creates halo lobes around contours and subtitles; neural super-resolution raises detail
   without them. The numbers make that difference auditable instead of a matter of taste.
 - **Output integrity check.** Every AI batch verifies the first super-resolved frame against an
-  interpolated reference. A model that produces corrupted output is stopped instead of being
-  written to the deliverable, and the run can fall back to the fast channel automatically.
+  interpolated reference: a block-displacement detector catches a model that writes shifted
+  blocks, and a per-model SSIM floor catches a model that collapsed. The floor is per model on
+  purpose — a real reconstruction deviates from plain interpolation far more than a sharpening
+  pass does, so a single global threshold would reject every genuine super-resolution and fall
+  back to the fast channel.
 - **Schemes and history.** A scheme stores the target resolution, model, scale, container, codec,
   CRF, preset and retention flags. Each finished run is archived with the full parameter snapshot
   and can be exported as JSON.
@@ -49,11 +52,31 @@ The `realesrgan-ncnn-vulkan` binary and the `realesr-animevideov3` weights are b
 `miniapp/node/engine/realesrgan/` (about 9.6 MB). Their licenses and attribution are in
 [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md).
 
+### Adding the write-accurate models
+
+The bundled `realesr-animevideov3` weights are the fast video model. For a *photographic*
+reconstruction — the `realesrgan-x4plus` family, fixed 4x — run the helper script, which
+downloads the official upstream release and unpacks it outside the package:
+
+```bash
+node scripts/install-realesrgan-models.mjs --dest "D:/Real-ESRGAN"
+```
+
+The weights are deliberately not committed: `realesrgan-x4plus.bin` alone is 31.9 MB, larger
+than the 16 MiB per-file ceiling a package may contain. The script is a helper you run yourself;
+the app never downloads anything.
+
+Then open the app, go to **Schemes → AI engine → External engine directory**, paste the target
+directory and press **Apply**. The model list then shows `realesrgan-x4plus` and
+`realesrgan-x4plus-anime` next to the bundled model, and the app uses that directory instead
+of the bundled engine for every subsequent run.
+
 ## Use
 
 1. Open the app and add a material root (the default roots are the user's Desktop and Documents).
 2. Tick the files you want, then pick a scheme in **Schemes** and set the target resolution,
-   the channel and the retention flags.
+   the channel and the retention flags. If you installed the write-accurate models, point
+   **External engine directory** at them first.
 3. Press **生成对比** on a file in **Comparison** to see the same frame through all three
    channels, then drag a rectangle over a subtitle or a textured area to compare the metrics
    for that region only.
@@ -66,27 +89,41 @@ The `realesrgan-ncnn-vulkan` binary and the `realesr-animevideov3` weights are b
   Agent, and exercised through the in-app browser: library scan, metadata probing, three-way
   frame comparison, region selection and metric recomputation, zoom controls, scheme saving,
   a queued batch of two files through the fast channel, and the run history.
-- Super-resolution itself was exercised on an Intel Arc 140T GPU through Vulkan with the
-  bundled `realesr-animevideov3` model: 2x upscaling of a 720x1280 frame in about 1.6 s per
-  frame, verified output at 1080x1920 with the source frame rate and audio track preserved.
+- **480p → 1080p with a real reconstruction.** A 480x854 @ 60 fps episode was upscaled to
+  1080x1922 through the AI channel on an Intel Arc 140T GPU over Vulkan, using the
+  `realesrgan-x4plus` model at its fixed 4x: every frame is reconstructed at 1920x3416 and
+  then scaled to the target size with Lanczos. Frame rate, audio track and metadata are preserved.
+- **Sharpening and reconstruction are measurably different.** On the same frame, SSIM against the
+  interpolated reference is **0.985** for the sharpening pass and **0.894** for the x4plus
+  reconstruction — the neural pass rebuilds the image instead of sharpening it. Region metrics
+  separate them as well: the sharpening pass roughly triples the halo ratio (0.002 → 0.126),
+  while the reconstruction raises structured detail without the halo (0.048).
+- **Throughput.** The 4x reconstruction of one 480x854 frame takes about 15.6 s on that GPU;
+  the bundled `realesr-animevideov3` model upscales a 720x1280 frame 2x in about 1.6 s.
+  A full episode therefore takes hours at 4x and minutes at 2x/3x.
+- **Thread split.** The engine keeps the upstream default thread split (`-j 1:2:2`). With a
+  single processing thread (`-j 1:1:1`) the 4x models die with an access violation on the
+  tested Intel driver, so that setting must not be hardened into the code.
 - `surface.window` is declared, which requires MiniMax Code 3.1.2 or newer.
 
 ### Not verified
 
-- The `realesrgan-x4plus` and `realesrgan-x4plus-anime` models produced corrupted output
-  (displaced blocks) on the tested Intel GPU driver. They are therefore **not** bundled. The app
-  detects this class of failure and refuses the output; the general models can still be supplied
-  through an external engine directory.
-- 4K targets and long episodes were not timed end to end.
+- The package ships only the `realesr-animevideov3` weights; the `realesrgan-x4plus`
+  models are installed through the helper script and were exercised from an external engine
+  directory, not from inside the package payload.
+- A full-length episode was not processed end to end at 4x; the batch run covered a 2 s excerpt
+  of a 480p source (120 frames).
+- 4K targets were not timed end to end.
 - The soft-subtitle track carry-over path was not exercised, because the test material carried
   no soft subtitle streams.
 - The cloud-compute path is not implemented; both channels run locally.
 
 ## Data & access
 
-- **Files read:** video files inside the material roots the user selects, plus the bundled
-  `miniapp/client/` and `miniapp/node/` payloads. Source videos are opened read-only and are
-  never moved, renamed or deleted.
+- **Files read:** video files inside the material roots the user selects, the bundled
+  `miniapp/client/` and `miniapp/node/` payloads, and — only when the user configures
+  one — the external engine directory with the Real-ESRGAN executable and model weights.
+  Source videos are opened read-only and are never moved, renamed or deleted.
 - **Files written:** the output directory (default: an `outputs/` folder inside the Mini App
   data directory, or a directory the user chooses), one file per processed video, suffixed
   `.SR-fast.` or `.SR-ai.` with the container extension. Nothing is written next to the source
@@ -94,9 +131,14 @@ The `realesrgan-ncnn-vulkan` binary and the `realesr-animevideov3` weights are b
 - **State:** schemes, the material index and the run history are stored in the Mini App data
   directory (`context.dataDir`), written atomically. Temporary frame folders are created there
   and removed when a run ends.
-- **Network:** none. The app makes no HTTP requests and contacts no remote service.
-- **Processes:** `ffmpeg`, `ffprobe` and the bundled `realesrgan-ncnn-vulkan` are spawned as
-  child processes with argument arrays, for the duration of the requested work.
+- **Network:** the app itself makes no HTTP request and contacts no remote service. The optional
+  helper script `scripts/install-realesrgan-models.mjs` is run by the user, not by the app,
+  and downloads the official release from
+  `https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/` when it is not given
+  a local archive.
+- **Processes:** `ffmpeg`, `ffprobe` and the `realesrgan-ncnn-vulkan` binary (bundled or
+  from the external engine directory) are spawned as child processes with argument arrays, for
+  the duration of the requested work.
 - **Agent turns, conversations, tools, Connectors:** none. The app declares no permissions and
   reads no user conversation, runs no Agent turn, and calls no tool or Connector.
 - **Microphone, camera, notifications:** not used.

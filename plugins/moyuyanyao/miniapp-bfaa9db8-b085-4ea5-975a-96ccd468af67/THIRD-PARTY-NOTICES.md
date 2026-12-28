@@ -58,10 +58,14 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-## Real-ESRGAN model weights (`realesr-animevideov3`)
+## Real-ESRGAN model weights (`realesr-animevideov3`, plus `realesrgan-x4plus` and `realesrgan-x4plus-anime` when the optional helper script installs them)
 
 - Upstream: https://github.com/xinntao/Real-ESRGAN
 - License: BSD 3-Clause
+
+The same BSD 3-Clause terms cover the `realesrgan-x4plus` and `realesrgan-x4plus-anime`
+weights that `scripts/install-realesrgan-models.mjs` unpacks from the official upstream
+release; they are not committed to this repository.
 
 BSD 3-Clause License
 
