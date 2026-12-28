@@ -223,6 +223,76 @@
       }
       .feedback.ok { color: var(--mcode-success); }
       .feedback.error { color: var(--mcode-danger); }
+      .feedback:empty { display: none; }
+      .card.more-card { padding: 0; }
+      .more-summary {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 14px 20px;
+        border-radius: 12px;
+        list-style: none;
+        font-size: 14px;
+        line-height: 20px;
+        font-weight: 500;
+        color: var(--mcode-text-muted);
+        cursor: pointer;
+        user-select: none;
+      }
+      .more-summary::-webkit-details-marker { display: none; }
+      .more-summary::after {
+        content: '';
+        flex: none;
+        width: 8px;
+        height: 8px;
+        margin-right: 4px;
+        border-right: 1.5px solid currentColor;
+        border-bottom: 1.5px solid currentColor;
+        transform: rotate(45deg);
+        transition: transform 150ms ease-out;
+      }
+      .more-panel[open] .more-summary::after { transform: rotate(-135deg); }
+      .more-summary:hover { color: var(--mcode-text); }
+      .more-summary:focus-visible {
+        outline: 2px solid var(--mcode-accent);
+        outline-offset: -2px;
+      }
+      .more-body {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+        padding: 0 20px 20px;
+      }
+      .more-group {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        min-width: 0;
+      }
+      .more-title {
+        margin: 0;
+        font-size: 12px;
+        line-height: 16px;
+        font-weight: 500;
+        color: var(--mcode-text-muted);
+      }
+      .more-group .chips { margin-top: 0; }
+      .more-group #askText { margin-top: 0; }
+      .more-group .ask-actions { margin-top: 0; }
+      .more-group .table-wrap { margin-top: 0; }
+      .more-group .hint { margin: 0; }
+      .more-group .feedback { margin-top: 0; }
+      .more-foot {
+        margin: 0;
+        padding-top: 12px;
+        border-top: 1px solid var(--mcode-border);
+        font-size: 12px;
+        line-height: 18px;
+        color: var(--mcode-text-subtle);
+        overflow-wrap: anywhere;
+      }
+      .more-foot span { display: block; margin-bottom: 4px; }
       #askText {
         display: block;
         width: 100%;
@@ -532,12 +602,11 @@
       .chat-compose-bar {
         display: flex;
         align-items: center;
-        justify-content: space-between;
+        justify-content: flex-end;
         flex-wrap: wrap;
         gap: 8px;
-        padding: 6px 8px 8px 12px;
+        padding: 4px 8px 8px;
       }
-      .chat-compose-hint { font-size: 12px; line-height: 16px; color: var(--mcode-text-subtle); }
       .chat-compose-actions { display: flex; gap: 8px; }
       .chat-layout {
         display: grid;
@@ -681,6 +750,9 @@
         .page { padding: 16px; gap: 16px; }
         .status-grid { grid-template-columns: 1fr; }
         .card { padding: 16px; }
+        .card.more-card { padding: 0; }
+        .more-summary { padding: 12px 16px; }
+        .more-body { padding: 0 16px 16px; }
         .head .btn.primary { width: 100%; }
       }
       @media (max-width: 480px) {
@@ -699,10 +771,7 @@
   <body>
     <main class="page">
       <header class="head">
-        <div>
-          <h1>Skydive 电脑操作</h1>
-          <p id="subVersion" class="sub">v2.5.0 · 轻应用控制台</p>
-        </div>
+        <h1>Skydive 电脑操作</h1>
         <button id="primaryToggle" class="btn primary" type="button" disabled>读取中…</button>
       </header>
 
@@ -712,17 +781,14 @@
         <article class="card status">
           <h2 class="label">浮窗</h2>
           <div class="value-row"><span id="capsulePill" class="pill">读取中…</span></div>
-          <p id="capsuleHint" class="hint">快捷键 ⌥⌘S · 恒置顶</p>
         </article>
         <article class="card status">
           <h2 class="label">原生引擎</h2>
           <div class="value-row"><span id="engineValue" class="value">—</span></div>
-          <p id="engineHint" class="hint">正在读取…</p>
         </article>
         <article class="card status">
           <h2 class="label">系统权限</h2>
           <div class="value-row"><span id="permValue" class="value text">—</span></div>
-          <p id="frontHint" class="hint">正在读取…</p>
         </article>
       </section>
 
@@ -734,7 +800,7 @@
           <button id="btnRestart" class="btn" type="button" disabled>重启浮窗</button>
           <button id="btnCursor" class="btn" type="button" disabled>测试 AI 光标</button>
         </div>
-        <p id="capsuleFeedback" class="feedback" role="status" aria-live="polite">测试 AI 光标会在屏幕中央闪现一次，不影响你的鼠标。</p>
+        <p id="capsuleFeedback" class="feedback" role="status" aria-live="polite"></p>
       </section>
 
       <section class="card" aria-labelledby="chatTitle">
@@ -765,18 +831,12 @@
               </label>
             </div>
             <div id="chatFeed" class="chat-feed" role="log" aria-label="AI 对话记录" tabindex="0">
-              <p class="chat-empty">正在读取对话记录…</p>
-            </div>
-            <div class="chips" aria-label="常用对话">
-              <button class="chip" type="button" data-chat-prompt="看看我的屏幕上现在是什么">看看屏幕上现在是什么</button>
-              <button class="chip" type="button" data-chat-prompt="帮我打开计算器，算一下 12+34">打开计算器算 12+34</button>
-              <button class="chip" type="button" data-chat-prompt="用 skydive-cu 看看当前最前面的应用是什么，读一下屏幕上的文字">读取最前面的应用和屏幕文字</button>
+              <p class="chat-empty">正在读取…</p>
             </div>
             <form id="chatForm" class="chat-composer" novalidate>
               <label class="sr-only" for="chatText">发送给 AI 的消息</label>
-              <textarea id="chatText" rows="1" maxlength="4000" placeholder="和 AI 说点什么，例如：看看我的屏幕上现在是什么" spellcheck="false" disabled></textarea>
+              <textarea id="chatText" rows="1" maxlength="4000" placeholder="和 AI 说点什么" spellcheck="false" disabled></textarea>
               <div class="chat-compose-bar">
-                <span class="chat-compose-hint">Enter 发送 · Shift+Enter 换行</span>
                 <div class="chat-compose-actions">
                   <button id="btnChatStop" class="btn small" type="button" hidden>停止</button>
                   <button id="btnChatSend" class="btn primary small" type="submit" disabled>发送</button>
@@ -788,36 +848,56 @@
         </div>
       </section>
 
-      <section class="card" aria-labelledby="askTitle">
-        <h2 id="askTitle">填入主对话</h2>
-        <label class="sr-only" for="askText">指令内容</label>
-        <textarea id="askText" rows="3" maxlength="4000" placeholder="写一句要让 AI 做的事" spellcheck="false"></textarea>
-        <div class="ask-actions">
-          <button id="btnAppend" class="btn" type="button">填入对话输入框</button>
-          <span class="muted">填入后检查内容，再按发送</span>
-        </div>
-        <p id="askFeedback" class="feedback" role="status" aria-live="polite"></p>
+      <section class="card more-card" aria-labelledby="moreSummary">
+        <details id="morePanel" class="more-panel">
+          <summary id="moreSummary" class="more-summary">更多</summary>
+          <div class="more-body">
+            <div class="more-group" aria-labelledby="chipsTitle">
+              <h3 id="chipsTitle" class="more-title">常用指令</h3>
+              <div class="chips">
+                <button class="chip" type="button" data-chat-prompt="看看我的屏幕上现在是什么">看看屏幕上现在是什么</button>
+                <button class="chip" type="button" data-chat-prompt="帮我打开计算器，算一下 12+34">打开计算器算 12+34</button>
+                <button class="chip" type="button" data-chat-prompt="用 skydive-cu 看看当前最前面的应用是什么，读一下屏幕上的文字">读取最前面的应用和屏幕文字</button>
+              </div>
+            </div>
+            <div class="more-group" aria-labelledby="askTitle">
+              <h3 id="askTitle" class="more-title">填入主对话</h3>
+              <label class="sr-only" for="askText">指令内容</label>
+              <textarea id="askText" rows="3" maxlength="4000" placeholder="写一句要让 AI 做的事" spellcheck="false"></textarea>
+              <div class="ask-actions">
+                <button id="btnAppend" class="btn" type="button">填入对话输入框</button>
+              </div>
+              <p id="askFeedback" class="feedback" role="status" aria-live="polite"></p>
+            </div>
+            <div class="more-group" aria-labelledby="recentTitle">
+              <h3 id="recentTitle" class="more-title">最近操作</h3>
+              <p id="recentEmpty" class="empty">还没有操作记录。</p>
+              <div class="table-wrap">
+                <table id="recentTable" hidden>
+                  <caption class="sr-only">最近操作记录</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">时间</th>
+                      <th scope="col">操作</th>
+                      <th scope="col">结果</th>
+                    </tr>
+                  </thead>
+                  <tbody id="recentBody"></tbody>
+                </table>
+              </div>
+            </div>
+            <div class="more-group" aria-label="状态详情">
+              <p id="capsuleHint" class="hint">快捷键 ⌥⌘S · 恒置顶</p>
+              <p id="engineHint" class="hint">正在读取…</p>
+              <p id="frontHint" class="hint">正在读取…</p>
+            </div>
+            <p class="more-foot">
+              <span id="subVersion">v2.6.0 · 轻应用控制台</span>
+              AI 独立鼠标后台投递输入，不移动你的鼠标 · 浮窗恒置顶 · AI 光标层级 2147483631
+            </p>
+          </div>
+        </details>
       </section>
-
-      <section class="card" aria-labelledby="recentTitle">
-        <h2 id="recentTitle">最近操作</h2>
-        <p id="recentEmpty" class="empty">还没有操作记录。上面的小窗操作会记录在这里。</p>
-        <div class="table-wrap">
-          <table id="recentTable" hidden>
-            <caption class="sr-only">最近操作记录</caption>
-            <thead>
-              <tr>
-                <th scope="col">时间</th>
-                <th scope="col">操作</th>
-                <th scope="col">结果</th>
-              </tr>
-            </thead>
-            <tbody id="recentBody"></tbody>
-          </table>
-        </div>
-      </section>
-
-      <footer class="foot">AI 独立鼠标后台投递输入，不移动你的鼠标 · 浮窗恒置顶 · AI 光标层级 2147483631</footer>
     </main>
 
     <script>
@@ -826,7 +906,6 @@
 
         var $ = function (id) { return document.getElementById(id); };
         var DRAFT_KEY = 'skydive-cu.draft';
-        var DEFAULT_CAPSULE_FEEDBACK = '测试 AI 光标会在屏幕中央闪现一次，不影响你的鼠标。';
         var PENDING_TEXT = {
           expand: '正在展开小窗…',
           collapse: '正在收起小窗…',
@@ -1064,10 +1143,6 @@
             if (state) render(state);
             refreshState(true);
           }
-        }
-
-        function resetCapsuleFeedback() {
-          setFeedback(capsuleFeedback, DEFAULT_CAPSULE_FEEDBACK, '');
         }
 
         function loadDraft() {
@@ -1899,11 +1974,11 @@
           streamEl = null;
           var nodes = [];
           if (!chat.loaded) {
-            nodes.push(emptyNode('正在读取对话记录…'));
+            nodes.push(emptyNode('正在读取…'));
           } else if (!chat.agentAvailable) {
             nodes.push(emptyNode('当前环境不支持在轻应用里对话。'));
           } else if (!chat.items.length) {
-            nodes.push(emptyNode('还没有对话。问问 AI，让它看屏幕、读文字或操作电脑。'));
+            nodes.push(emptyNode('还没有对话'));
           } else {
             for (var i = 0; i < chat.items.length; i++) {
               var it = chat.items[i];
@@ -2092,7 +2167,7 @@
           renderProjectControls();
           renderModelControls();
           schedulePersist(true);
-          setChatFeedback(next ? '模型已设为 ' + modelLabel(next) + '，下一条消息生效。' : '模型已设为默认（跟随当前对话），下一条消息生效。', 'ok');
+          setChatFeedback('', '');
         }
 
         function onEffortChange() {
@@ -2107,7 +2182,7 @@
           renderProjectControls();
           renderModelControls();
           schedulePersist(true);
-          setChatFeedback('思考强度已设为' + effortLabel(effortSelect.value) + '，下一条消息生效。', 'ok');
+          setChatFeedback('', '');
         }
 
         function findProject(id) {
@@ -2255,7 +2330,7 @@
           if (!target) return;
           syncActiveProjectMeta();
           loadProjectIntoState(target);
-          setChatFeedback('已切换到项目「' + (target.title || '未命名项目') + '」。', '');
+          setChatFeedback('', '');
           renderProjectControls();
           renderModelControls();
           renderChat({ follow: true });
@@ -2283,7 +2358,7 @@
           };
           chat.projects.unshift(project);
           loadProjectIntoState(project);
-          setChatFeedback('已新建项目「' + project.title + '」。', 'ok');
+          setChatFeedback('', '');
           renderProjectControls();
           renderModelControls();
           renderChat({});
@@ -2853,6 +2928,8 @@
           for (var i = 0; i < chatChips.length; i++) {
             chatChips[i].addEventListener('click', function (ev) {
               var prompt = ev.currentTarget.getAttribute('data-chat-prompt') || '';
+              var more = $('morePanel');
+              if (more) more.open = false;
               chatText.value = prompt;
               autoGrowChat();
               saveChatDraft();

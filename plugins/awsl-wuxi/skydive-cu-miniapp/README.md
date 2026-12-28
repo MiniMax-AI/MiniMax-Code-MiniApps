@@ -2,27 +2,28 @@
 
 English | [简体中文](README.zh-CN.md)
 
-A macOS console for the Skydive floating capsule and its independent AI cursor. It shows whether
-the floating overlay, native helper, system permissions and frontmost app are ready, lets you
-start, collapse, expand or restart the overlay (also `⌥⌘S`), previews the AI cursor once, chats
-with the Mini App's own AI in the page (a project list on the left to create, switch and auto-save
+A macOS console for the Skydive floating capsule and its independent AI cursor. The first screen
+stays compact: status cards (floating overlay, native helper, system permissions), capsule
+controls, and the in-page AI chat (a project list on the left to create, switch and auto-save
 multiple projects, a model and thinking effort per project, streaming replies, stop, tool-approval
-and questionnaire cards, open in the Host side panel), and puts a draft instruction into the chat
-composer for you to review before sending. The interface is
-in Chinese.
+and questionnaire cards, open in the Host side panel). Secondary items live in one collapsed
+"更多" (More) section at the bottom: preset instructions, a draft instruction to append to the
+Host chat composer, recent actions, state details (shortcut `⌥⌘S`, last AI cursor action,
+frontmost app), and the version/footer note. The interface is in Chinese.
 
 ## What you can do
 
 - **Status cards**: floating capsule state (expanded / collapsed / not running), native helper
-  version and last AI cursor action, Accessibility and Screen Recording permission state, and the
-  current frontmost application.
+  version, and Accessibility and Screen Recording permission state. The last AI cursor action and
+  the current frontmost application are under "更多" → "状态详情".
 - **Capsule controls**: start the overlay when it is not running, collapse it to the small top
   orb or expand it again, restart the overlay process, and read the result of each action in the
   page and in the recent-actions table.
 - **AI cursor test**: briefly shows the blue AI cursor and click ripple once at the center of the
   main display without moving your own mouse pointer.
-- **AI chat**: write a message and send it with Enter (Shift+Enter for a new line) or a preset
-  chip, then read the Agent's reply as it streams. Stop a running turn, open the current
+- **AI chat**: write a message and send it with Enter (Shift+Enter for a new line), then read the
+  Agent's reply as it streams; preset instructions under "更多" → "常用指令" fill the composer and
+  close "更多". Stop a running turn, open the current
   conversation in the Host side panel, and answer the Agent's tool-approval and questionnaire
   cards in the page: allow once / deny, single or multiple choice with free-text "other", and
   Plan review Markdown. Create and switch between multiple projects (up to 20): each project
@@ -37,10 +38,15 @@ in Chinese.
   history are saved in `dataDir/projects.json` (the first start migrates a conversation from the
   old `dataDir/chat.json` into one project); pending approval and question cards are temporary
   and are not restored after a reload. The composer draft is kept in `localStorage`.
-- **Send to main chat**: edit an instruction, then click "填入对话输入框". MiniMax Code shows its
-  own confirmation dialog and only appends the text to the chat draft after you confirm; it never
-  sends the message. The draft is saved locally and restored after a reload.
-- **Recent actions**: the last 20 capsule and cursor operations with time, label and result.
+- **More ("更多")**: one collapsible section at the bottom of the page, closed on load, holding
+  "常用指令" (the three preset instructions), "填入主对话", "最近操作", "状态详情" (the `⌥⌘S`
+  shortcut, the last AI cursor action and the current frontmost application) and the version/footer
+  note ("v2.6.0 · 轻应用控制台"). A status line only takes space when it has something to say.
+- **Send to main chat** (under "更多"): edit an instruction, then click "填入对话输入框". MiniMax
+  Code shows its own confirmation dialog and only appends the text to the chat draft after you
+  confirm; it never sends the message. The draft is saved locally and restored after a reload.
+- **Recent actions** (under "更多"): the last 20 capsule and cursor operations with time, label
+  and result.
 
 ## Install
 
@@ -60,8 +66,29 @@ chat by default.
 
 - MiniMax Code 3.1.30 on macOS 27.2.1 (arm64), Swift 6.4.4. Installed through the Host
   `miniapp publish` flow, opened in the side panel, and exercised in the in-app Browser
-  (549 × 754 viewport).
-- v2.5.0 exercised: the first screen reported version v2.5.0; the "项目" list on the left of the
+  (549 × 754 viewport for interactions; a fresh 1280 × 720 render was captured when the page opened
+  outside the panel).
+- v2.6.0 exercised: the first screen showed only the title, the "展开小窗" button, the three
+  status cards (label and value), the capsule-control card and the "和 AI 对话" card (project list,
+  model/effort dropdowns, feed, composer) plus the collapsed "更多" summary; the version
+  "v2.6.0 · 轻应用控制台", the three preset instruction buttons, the "填入主对话" card, the
+  "最近操作" table, the state details (shortcut "快捷键 ⌥⌘S · 恒置顶", last AI cursor action,
+  frontmost app) and the footer note were all inside the closed `#morePanel` `<details>`; the
+  default capsule hint and the composer hint were gone (`#capsuleFeedback` and `#chatFeedback`
+  had no text and took zero height); at 549 × 754 the "更多" summary toggled the panel open with
+  Enter and closed it with Space while keeping keyboard focus, and a click opened it again; inside
+  it, clicking the first preset instruction filled the composer with "看看我的屏幕上现在是什么",
+  closed "更多" and moved focus to the textarea; choosing M4 and then effort "低" updated the
+  project row to "M4 · 低" with no feedback text, and the choice survived a reload; clicking
+  "新项目" added "新项目 2" (focus in the composer, no feedback text), and clicking the "M4 · 低"
+  row switched back with focus on that row and restored M4 / 低; sending "只回复两个字：好的。
+  不要调用任何工具，也不要操作电脑。" in that project showed the stop button and disabled both
+  project rows and "新项目" while running, returned "好的", auto-named the row from the prompt and
+  left the feedback empty; there was no horizontal overflow at 549 × 754 (`scrollWidth` 549); the
+  clean first screen after a fresh `publish` rendered at 1280 × 720 with the three status cards in
+  one row, the two-column chat card and no overflow (one "新项目" / "默认模型" row, empty feed
+  "还没有对话"); test project data was removed afterwards so the page starts clean.
+- v2.5.0 exercised (features kept): the first screen reported version v2.5.0; the "项目" list on the left of the
   "和 AI 对话" card showed one highlighted "新项目" row with the summary "默认模型", and only the
   "模型" and "思考" dropdowns on the right; choosing M4 and "中" for project 1 changed the row
   summary to "M4 · 中" and saved it to `projects.json`; clicking "新项目" added and highlighted
@@ -82,7 +109,7 @@ chat by default.
   default "新项目" and `dataDir/projects.json` was created; the model dropdown listed
   "默认（跟随当前对话）" plus the 11 models returned by the Host; choosing M4 for the project made
   the "思考" dropdown appear (低 / 中 / 高 / 很高 / 最高 / 默认 / 关闭思考), and choosing "中"
-  updated the feedback and saved `{ providerId: "minimax", modelId: "MiniMax-M4", variant:
+  updated the feedback (that success line was removed in v2.6.0) and saved `{ providerId: "minimax", modelId: "MiniMax-M4", variant:
   "thinking", thinking: { effort: "medium" } }` for the project in `projects.json`; clicking
   "新项目" created and switched to "新项目 2" (empty feed, model back to default, effort dropdown
   hidden); choosing M3.1-Flash and "高" for the new project and sending the harmless prompt
@@ -134,9 +161,11 @@ chat by default.
   exercised with an effort change on the same model); the page notice at the 20-project limit;
   the fallback display when the model list fails to load or a saved model is unavailable (code
   review only); a first-run `swiftc` compile from an empty helper cache (the helper was already
-  compiled in this cache by the companion plugin); the new project list in the light theme (the
-  v2.5.0 checks ran in the dark theme; the light theme reuses the same `--mcode-*` variables);
-  windows wider than 1280 px; Intel Macs or other macOS versions.
+  compiled in this cache by the companion plugin); the v2.6.0 layout in the light theme (the
+  v2.5.0 and v2.6.0 checks ran in the dark theme; the light theme reuses the same `--mcode-*`
+  variables); the expanded "更多" panel and its interactions at 1280 px (the 1280 × 720 check was a
+  fresh-load render; keyboard, click and chat checks ran at 549 × 754); windows wider than 1280 px;
+  Intel Macs or other macOS versions.
 
 ## Data & access
 
