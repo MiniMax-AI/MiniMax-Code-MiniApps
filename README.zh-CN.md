@@ -134,6 +134,7 @@ MiniMax Code Agent 通过宿主 MCP 客户端与 MiniApp 协作。业务请求�
 | [任务看板](plugins/levavav/task-board/README.zh-CN.md) | 支持搜索、状态与优先级筛选、排序和完整增删改查的任务列表，数据保存在本地磁盘；Agent 通过 MCP 工具读取并管理同一份任务，可以执行任务并把过程写进卡片上的日志，还可以用文件夹把同一个项目的任务聚给一个 Agent。 | [Lev](https://github.com/Levavav) |
 | [模型 Token 用量看板 / Model Token Usage Board](plugins/lingluo720/miniapp-7c1bae52-5602-4765-b74e-bc914e56001d/README.zh-CN.md) | 按模型与计费渠道统计 zcode 历史用量与 MiniMax Code 会话中的 token 用量，含套餐与官方 API Key 构成、DeepSeek 用量拆分、用量趋势与明细，以及可选的 MiniMax 订阅套餐额度（默认关闭，含 5 小时窗口、周额度与重置时间） | [lingluo720](https://github.com/lingluo720) |
 | [天气 · 行情挂件](plugins/lixiangroir-ideal/weather-news-float/README.zh-CN.md) | 一个常驻桌面的迷你挂件：当前天气、三天预报、一份短自选行情和几条要闻，从侧边栏弹成自己的置顶小窗 | [lixiangroir-Ideal](https://github.com/lixiangroir-Ideal) |
+| [UI 动效模式库](plugins/lyh2008726/ui-motion-library/README.zh-CN.md) | 32 个可运行的 UI 交互与动效模式，带可复制代码与全局缓动曲线编辑器。 | [lyh2008726](https://github.com/lyh2008726) |
 | [Boldy 光照实验室](plugins/mixasko/boldy-lighting-laboratory/) | 基于 3D 人台的 Three.js 物理光照参考：13 个示意性光照预设，可调主光、环境光/补光、曝光、相机、头部与面部表情变形，并保存光照配方。人台 GLB 需自行提供。 | [Mixasko](https://github.com/Mixasko) |
 | [分析工作台](plugins/moonlightclarity/analysis-workbench/) | 和 Agent 一起解决难题：用证据检验每种解释，按页引用资料，用 581 种方法检验结论，并找出遗漏 | [MoonlightClarity](https://github.com/MoonlightClarity) |
 | [简历 HR 评估工作台](plugins/mypc1995/resume-hr-review/README.zh-CN.md) | 以 HR 视角给简历打分，并逐项核对时间线、指标口径与前后表述。 | [mypc1995](https://github.com/mypc1995) |
