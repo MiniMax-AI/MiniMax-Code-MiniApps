@@ -5,9 +5,10 @@ English | [简体中文](README.zh-CN.md)
 A macOS console for the Skydive floating capsule and its independent AI cursor. It shows whether
 the floating overlay, native helper, system permissions and frontmost app are ready, lets you
 start, collapse, expand or restart the overlay (also `⌥⌘S`), previews the AI cursor once, chats
-with the Mini App's own AI in the page (multiple projects, a model and thinking effort per project,
-streaming replies, stop, tool-approval and questionnaire cards, open in the Host side panel), and
-puts a draft instruction into the chat composer for you to review before sending. The interface is
+with the Mini App's own AI in the page (a project list on the left to create, switch and auto-save
+multiple projects, a model and thinking effort per project, streaming replies, stop, tool-approval
+and questionnaire cards, open in the Host side panel), and puts a draft instruction into the chat
+composer for you to review before sending. The interface is
 in Chinese.
 
 ## What you can do
@@ -27,10 +28,12 @@ in Chinese.
   Plan review Markdown. Create and switch between multiple projects (up to 20): each project
   keeps its own session id, history (up to the last 80 user, assistant and tool-name entries),
   title (default "新项目", auto-named from the first message after the first send) and model /
-  thinking-effort choice. Use the "项目" dropdown to switch projects and the "新项目" button to
-  create and switch to a new one. Each project can pick "默认（跟随当前对话）" or any model the
-  Host offers in the "模型" dropdown; when the chosen model supports thinking effort, a "思考"
-  dropdown appears (低 / 中 / 高 / 很高 / 最高 / 默认 / 关闭思考). Projects, model choices and
+  thinking-effort choice. A "项目" list on the left side of the card shows every project with its
+  title and current model summary, highlights the current one, and switches on click (disabled
+  while a turn runs); the "新项目" button at the top of the list creates and switches to a new
+  project, and the list scrolls when it is long. On the right, the "模型" dropdown offers
+  "默认（跟随当前对话）" or any model the Host offers; when the chosen model supports thinking
+  effort, a "思考" dropdown appears (低 / 中 / 高 / 很高 / 最高 / 默认 / 关闭思考). Projects, model choices and
   history are saved in `dataDir/projects.json` (the first start migrates a conversation from the
   old `dataDir/chat.json` into one project); pending approval and question cards are temporary
   and are not restored after a reload. The composer draft is kept in `localStorage`.
@@ -58,7 +61,24 @@ chat by default.
 - MiniMax Code 3.1.30 on macOS 27.2.1 (arm64), Swift 6.4.4. Installed through the Host
   `miniapp publish` flow, opened in the side panel, and exercised in the in-app Browser
   (549 × 754 viewport).
-- v2.4.0 exercised: the first screen reported version v2.4.0; the project dropdown held one
+- v2.5.0 exercised: the first screen reported version v2.5.0; the "项目" list on the left of the
+  "和 AI 对话" card showed one highlighted "新项目" row with the summary "默认模型", and only the
+  "模型" and "思考" dropdowns on the right; choosing M4 and "中" for project 1 changed the row
+  summary to "M4 · 中" and saved it to `projects.json`; clicking "新项目" added and highlighted
+  "新项目 2" (summary "默认模型", the old row keeping "M4 · 中"); choosing M3.1-Flash and "高" for
+  project 2 changed its summary to "M3.1-Flash · 高"; clicking the list rows switched between the
+  two projects, keeping the highlighted row, the model/effort controls (M4 · 中 / M3.1-Flash · 高)
+  and focus in sync; sending "只回复两个字：好的。不要调用任何工具，也不要操作电脑。" in
+  project 2 streamed the reply "好的", renamed the row to the first 24 characters of the prompt
+  plus an ellipsis, and saved the session and 2 messages to `projects.json`; while the turn ran
+  (stop button visible) the project rows and the "新项目" button were disabled, then re-enabled;
+  the follow-up "只回复一个字：好。不要调用任何工具，也不要操作电脑。" in the same session
+  returned "好" with the same session id and 4 messages; after a reload the two list rows, the
+  active project, the model/effort choices and the messages were restored, and clicking between
+  rows kept each project's conversation, model summary and "在侧栏打开" state separate; at
+  549 × 754 the list was 168 px wide and the main column 303 px with no horizontal page overflow;
+  the two-column layout also rendered correctly at 1280 × 720.
+- v2.4.0 exercised (features kept): the first screen reported version v2.4.0; the project dropdown held one
   default "新项目" and `dataDir/projects.json` was created; the model dropdown listed
   "默认（跟随当前对话）" plus the 11 models returned by the Host; choosing M4 for the project made
   the "思考" dropdown appear (低 / 中 / 高 / 很高 / 最高 / 默认 / 关闭思考), and choosing "中"
@@ -114,8 +134,9 @@ chat by default.
   exercised with an effort change on the same model); the page notice at the 20-project limit;
   the fallback display when the model list fails to load or a saved model is unavailable (code
   review only); a first-run `swiftc` compile from an empty helper cache (the helper was already
-  compiled in this cache by the companion plugin); dark-theme rendering; a wider window than the
-  549 px side panel; Intel Macs or other macOS versions.
+  compiled in this cache by the companion plugin); the new project list in the light theme (the
+  v2.5.0 checks ran in the dark theme; the light theme reuses the same `--mcode-*` variables);
+  windows wider than 1280 px; Intel Macs or other macOS versions.
 
 ## Data & access
 

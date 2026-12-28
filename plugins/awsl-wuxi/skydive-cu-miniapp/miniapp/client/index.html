@@ -533,16 +533,114 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
+        flex-wrap: wrap;
         gap: 8px;
         padding: 6px 8px 8px 12px;
       }
       .chat-compose-hint { font-size: 12px; line-height: 16px; color: var(--mcode-text-subtle); }
       .chat-compose-actions { display: flex; gap: 8px; }
+      .chat-layout {
+        display: grid;
+        grid-template-columns: 168px minmax(0, 1fr);
+        gap: 12px;
+        margin-top: 12px;
+        align-items: start;
+      }
+      .chat-side {
+        min-width: 0;
+        padding: 8px 6px 6px;
+        border-radius: 10px;
+        border: 1px solid var(--mcode-border);
+        background: var(--mcode-bg-secondary);
+      }
+      .chat-side-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        padding: 0 2px 6px 6px;
+      }
+      .chat-side-title {
+        margin: 0;
+        font-size: 12px;
+        line-height: 18px;
+        font-weight: 500;
+        color: var(--mcode-text-muted);
+      }
+      .btn.chat-new {
+        min-height: 26px;
+        padding: 0 8px;
+      }
+      .project-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        max-height: 360px;
+        overflow-y: auto;
+      }
+      .project-item {
+        appearance: none;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 1px;
+        width: 100%;
+        min-width: 0;
+        padding: 6px 8px;
+        border: 0;
+        border-radius: 8px;
+        background: transparent;
+        color: var(--mcode-text);
+        font: inherit;
+        font-size: 13px;
+        line-height: 18px;
+        text-align: left;
+        cursor: pointer;
+        transition: background-color 150ms ease-out;
+      }
+      .project-item:hover:not(:disabled) { background: var(--mcode-surface-muted); }
+      .project-item[aria-current="true"] {
+        background: color-mix(in srgb, var(--mcode-accent) 14%, transparent);
+        font-weight: 500;
+      }
+      .project-item:disabled { opacity: 0.55; cursor: not-allowed; }
+      .project-item:focus-visible {
+        outline: 2px solid var(--mcode-accent);
+        outline-offset: -2px;
+      }
+      .project-item-title {
+        display: block;
+        width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .project-item-meta {
+        display: block;
+        width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 11px;
+        line-height: 14px;
+        font-weight: 400;
+        color: var(--mcode-text-muted);
+      }
+      .project-empty {
+        margin: 4px 6px 2px;
+        font-size: 12px;
+        line-height: 16px;
+        color: var(--mcode-text-subtle);
+      }
+      .chat-main { min-width: 0; }
       .chat-config {
         display: flex;
         flex-wrap: wrap;
         gap: 8px;
-        margin-top: 10px;
+        margin-top: 0;
       }
       .chat-field {
         display: flex;
@@ -585,6 +683,10 @@
         .card { padding: 16px; }
         .head .btn.primary { width: 100%; }
       }
+      @media (max-width: 480px) {
+        .chat-layout { grid-template-columns: 1fr; }
+        .project-list { max-height: 180px; }
+      }
       @media (prefers-reduced-motion: reduce) {
         .chat-feed { scroll-behavior: auto; }
         *, *::before, *::after {
@@ -599,7 +701,7 @@
       <header class="head">
         <div>
           <h1>Skydive 电脑操作</h1>
-          <p id="subVersion" class="sub">v2.4.0 · 轻应用控制台</p>
+          <p id="subVersion" class="sub">v2.5.0 · 轻应用控制台</p>
         </div>
         <button id="primaryToggle" class="btn primary" type="button" disabled>读取中…</button>
       </header>
@@ -640,43 +742,50 @@
           <h2 id="chatTitle">和 AI 对话</h2>
           <div class="chat-head-actions">
             <button id="btnChatOpen" class="btn small" type="button" disabled>在侧栏打开</button>
-            <button id="btnChatNew" class="btn small" type="button" disabled>新项目</button>
           </div>
         </div>
-        <div class="chat-config">
-          <label class="chat-field" for="projectSelect">
-            <span>项目</span>
-            <select id="projectSelect" class="chat-select" disabled></select>
-          </label>
-          <label class="chat-field" for="modelSelect">
-            <span>模型</span>
-            <select id="modelSelect" class="chat-select" disabled></select>
-          </label>
-          <label class="chat-field" id="effortField" for="effortSelect" hidden>
-            <span>思考</span>
-            <select id="effortSelect" class="chat-select" disabled></select>
-          </label>
-        </div>
-        <div id="chatFeed" class="chat-feed" role="log" aria-label="AI 对话记录" tabindex="0">
-          <p class="chat-empty">正在读取对话记录…</p>
-        </div>
-        <div class="chips" aria-label="常用对话">
-          <button class="chip" type="button" data-chat-prompt="看看我的屏幕上现在是什么">看看屏幕上现在是什么</button>
-          <button class="chip" type="button" data-chat-prompt="帮我打开计算器，算一下 12+34">打开计算器算 12+34</button>
-          <button class="chip" type="button" data-chat-prompt="用 skydive-cu 看看当前最前面的应用是什么，读一下屏幕上的文字">读取最前面的应用和屏幕文字</button>
-        </div>
-        <form id="chatForm" class="chat-composer" novalidate>
-          <label class="sr-only" for="chatText">发送给 AI 的消息</label>
-          <textarea id="chatText" rows="1" maxlength="4000" placeholder="和 AI 说点什么，例如：看看我的屏幕上现在是什么" spellcheck="false" disabled></textarea>
-          <div class="chat-compose-bar">
-            <span class="chat-compose-hint">Enter 发送 · Shift+Enter 换行</span>
-            <div class="chat-compose-actions">
-              <button id="btnChatStop" class="btn small" type="button" hidden>停止</button>
-              <button id="btnChatSend" class="btn primary small" type="submit" disabled>发送</button>
+        <div class="chat-layout">
+          <aside class="chat-side" aria-labelledby="projectListTitle">
+            <div class="chat-side-head">
+              <h3 id="projectListTitle" class="chat-side-title">项目</h3>
+              <button id="btnChatNew" class="btn small chat-new" type="button" disabled>新项目</button>
             </div>
+            <ul id="projectList" class="project-list" aria-labelledby="projectListTitle"></ul>
+            <p id="projectListEmpty" class="project-empty" hidden>还没有项目</p>
+          </aside>
+          <div class="chat-main">
+            <div class="chat-config">
+              <label class="chat-field" for="modelSelect">
+                <span>模型</span>
+                <select id="modelSelect" class="chat-select" disabled></select>
+              </label>
+              <label class="chat-field" id="effortField" for="effortSelect" hidden>
+                <span>思考</span>
+                <select id="effortSelect" class="chat-select" disabled></select>
+              </label>
+            </div>
+            <div id="chatFeed" class="chat-feed" role="log" aria-label="AI 对话记录" tabindex="0">
+              <p class="chat-empty">正在读取对话记录…</p>
+            </div>
+            <div class="chips" aria-label="常用对话">
+              <button class="chip" type="button" data-chat-prompt="看看我的屏幕上现在是什么">看看屏幕上现在是什么</button>
+              <button class="chip" type="button" data-chat-prompt="帮我打开计算器，算一下 12+34">打开计算器算 12+34</button>
+              <button class="chip" type="button" data-chat-prompt="用 skydive-cu 看看当前最前面的应用是什么，读一下屏幕上的文字">读取最前面的应用和屏幕文字</button>
+            </div>
+            <form id="chatForm" class="chat-composer" novalidate>
+              <label class="sr-only" for="chatText">发送给 AI 的消息</label>
+              <textarea id="chatText" rows="1" maxlength="4000" placeholder="和 AI 说点什么，例如：看看我的屏幕上现在是什么" spellcheck="false" disabled></textarea>
+              <div class="chat-compose-bar">
+                <span class="chat-compose-hint">Enter 发送 · Shift+Enter 换行</span>
+                <div class="chat-compose-actions">
+                  <button id="btnChatStop" class="btn small" type="button" hidden>停止</button>
+                  <button id="btnChatSend" class="btn primary small" type="submit" disabled>发送</button>
+                </div>
+              </div>
+            </form>
+            <p id="chatFeedback" class="feedback" role="status" aria-live="polite"></p>
           </div>
-        </form>
-        <p id="chatFeedback" class="feedback" role="status" aria-live="polite"></p>
+        </div>
       </section>
 
       <section class="card" aria-labelledby="askTitle">
@@ -1033,7 +1142,8 @@
         var btnChatStop = $('btnChatStop');
         var btnChatNew = $('btnChatNew');
         var btnChatOpen = $('btnChatOpen');
-        var projectSelect = $('projectSelect');
+        var projectList = $('projectList');
+        var projectListEmpty = $('projectListEmpty');
         var modelSelect = $('modelSelect');
         var effortField = $('effortField');
         var effortSelect = $('effortSelect');
@@ -1122,7 +1232,8 @@
           btnChatStop.disabled = !chat.busy || !chat.activeRequestId || chat.stopping;
           btnChatNew.disabled = locked || chat.busy;
           btnChatOpen.disabled = locked || !chat.sessionId || chat.opening;
-          projectSelect.disabled = locked || chat.busy || chat.projects.length === 0;
+          var projectBtns = projectList.querySelectorAll('.project-item');
+          for (var pi = 0; pi < projectBtns.length; pi++) projectBtns[pi].disabled = locked || chat.busy;
           modelSelect.disabled = locked || chat.busy || !modelCatalog;
           effortSelect.disabled = locked || chat.busy;
         }
@@ -1978,6 +2089,7 @@
           chat.model = next;
           chat.updatedAt = Date.now();
           syncActiveProjectMeta();
+          renderProjectControls();
           renderModelControls();
           schedulePersist(true);
           setChatFeedback(next ? '模型已设为 ' + modelLabel(next) + '，下一条消息生效。' : '模型已设为默认（跟随当前对话），下一条消息生效。', 'ok');
@@ -1992,6 +2104,7 @@
           chat.model = next;
           chat.updatedAt = Date.now();
           syncActiveProjectMeta();
+          renderProjectControls();
           renderModelControls();
           schedulePersist(true);
           setChatFeedback('思考强度已设为' + effortLabel(effortSelect.value) + '，下一条消息生效。', 'ok');
@@ -2092,16 +2205,35 @@
           p.messages = serializableMessages();
         }
 
+        function projectMetaLabel(project) {
+          if (project && project.model) return modelLabel(project.model);
+          return '默认模型';
+        }
+
         function renderProjectControls() {
-          projectSelect.replaceChildren();
+          var nodes = [];
           for (var i = 0; i < chat.projects.length; i++) {
             var p = chat.projects[i];
-            var opt = document.createElement('option');
-            opt.value = p.id;
-            opt.textContent = p.title || '未命名项目';
-            projectSelect.appendChild(opt);
+            var li = document.createElement('li');
+            var btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'project-item';
+            btn.setAttribute('data-project-id', p.id);
+            if (p.id === chat.activeId) btn.setAttribute('aria-current', 'true');
+            btn.title = p.title || '未命名项目';
+            var titleEl = document.createElement('span');
+            titleEl.className = 'project-item-title';
+            titleEl.textContent = p.title || '未命名项目';
+            var metaEl = document.createElement('span');
+            metaEl.className = 'project-item-meta';
+            metaEl.textContent = projectMetaLabel(p);
+            btn.appendChild(titleEl);
+            btn.appendChild(metaEl);
+            li.appendChild(btn);
+            nodes.push(li);
           }
-          projectSelect.value = chat.activeId;
+          projectList.replaceChildren.apply(projectList, nodes);
+          projectListEmpty.hidden = chat.projects.length > 0;
           updateChatControls();
         }
 
@@ -2128,7 +2260,8 @@
           renderModelControls();
           renderChat({ follow: true });
           schedulePersist(true);
-          if (!chatText.disabled) chatText.focus();
+          var activeBtn = projectList.querySelector('.project-item[aria-current="true"]');
+          if (activeBtn) { try { activeBtn.focus({ preventScroll: true }); } catch (e) { /* older engines */ } }
         }
 
         function createProject() {
@@ -2706,7 +2839,11 @@
           btnChatStop.addEventListener('click', stopChat);
           btnChatNew.addEventListener('click', createProject);
           btnChatOpen.addEventListener('click', openChatSidePanel);
-          projectSelect.addEventListener('change', function () { switchProject(projectSelect.value); });
+          projectList.addEventListener('click', function (ev) {
+            var btn = ev.target && typeof ev.target.closest === 'function' ? ev.target.closest('.project-item') : null;
+            if (!btn || btn.disabled) return;
+            switchProject(btn.getAttribute('data-project-id') || '');
+          });
           modelSelect.addEventListener('change', onModelChange);
           effortSelect.addEventListener('change', onEffortChange);
           chatFeed.addEventListener('scroll', function () {
