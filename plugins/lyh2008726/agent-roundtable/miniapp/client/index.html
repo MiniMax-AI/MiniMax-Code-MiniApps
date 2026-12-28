@@ -416,8 +416,8 @@ async function createRoom() {
   const result = await api('/api/rooms', { method: 'POST', body: { title } });
   if (result.room) {
     state.rooms.unshift({ id: result.room.id, title: result.room.title, status: result.room.status });
-    renderRoomSelect();
     applyRoom(result.room);
+    renderRoomSelect();
   }
 }
 
