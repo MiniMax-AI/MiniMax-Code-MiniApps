@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Perm demo</title>
+  </head>
+  <body>
+    <h1>Perm demo</h1>
+    <script>
+      async function showOwnSession() {
+        // Reading the Mini App's own session needs one of the two grants.
+        return window.miniapp.session.get();
+      }
+      void showOwnSession;
+    </script>
+  </body>
+</html>

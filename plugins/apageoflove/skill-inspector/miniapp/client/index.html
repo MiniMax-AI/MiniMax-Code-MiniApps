@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Skill Inspector</title>
+    <link rel="stylesheet" href="/assets/styles.css" />
+    <script type="module" src="/assets/app.js"></script>
+  </head>
+  <body>
+    <main class="app">
+      <header class="topbar">
+        <div class="title-row">
+          <h1>Skill Inspector</h1>
+          <button type="button" id="intro-button" class="intro-button" aria-label="简介" title="简介" aria-expanded="false" aria-controls="intro-panel"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 7.4v3.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="8" cy="5" r="0.9" fill="currentColor"/></svg></button>
+        </div>
+        <dl id="intro-panel" class="intro-panel" hidden>
+          <div class="intro-row">
+            <dt>做什么</dt>
+            <dd>安装前读一遍技能包、插件包、.zip 或 GitHub 仓库，列出会执行的命令、会连的域名、会读的包外路径和要求对用户隐瞒内容的文字，每条带文件和行号</dd>
+          </div>
+          <div class="intro-row">
+            <dt>分析方式</dt>
+            <dd>本地静态规则，不调用模型，不运行被检查的包；只有 GitHub 链接会联网下载公开仓库</dd>
+          </div>
+          <div class="intro-row">
+            <dt>报告</dt>
+            <dd>只存在本机</dd>
+          </div>
+          <div class="intro-row">
+            <dt>版本</dt>
+            <dd>1.0.3</dd>
+          </div>
+        </dl>
+        <form id="scan-form" class="scan-form" autocomplete="off">
+          <label class="visually-hidden" for="path-input">本地路径、.zip 或 GitHub 仓库地址</label>
+          <input
+            id="path-input"
+            name="path"
+            type="text"
+            placeholder="本地路径、.zip 或 GitHub 仓库地址"
+            spellcheck="false"
+          />
+          <button type="submit" id="scan-button">扫描</button>
+        </form>
+        <p id="host-note" class="host-note"></p>
+      </header>
+
+      <nav class="tabs" role="tablist" aria-label="视图">
+        <button type="button" role="tab" data-tab="overview" aria-selected="true">概览</button>
+        <button type="button" role="tab" data-tab="findings" aria-selected="false">发现列表</button>
+        <button type="button" role="tab" data-tab="history" aria-selected="false">差异与历史</button>
+      </nav>
+
+      <section id="view-overview" class="view" role="tabpanel" aria-label="概览">
+        <div id="level-tiles" class="tiles"></div>
+        <p class="empty overview-empty">还没有扫描</p>
+        <div class="report-body" hidden>
+          <p class="report-line"><code class="report-path"></code><span class="report-meta"></span></p>
+          <div class="coverage-line">
+            <span class="coverage-text"></span>
+            <button type="button" id="coverage-toggle" class="link-toggle" aria-expanded="false" aria-controls="coverage-detail">覆盖明细<svg class="chevron" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M5 2.5 9.5 6 5 9.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          </div>
+          <div id="coverage-detail" class="coverage-detail" hidden></div>
+          <div class="columns">
+            <section class="list-panel">
+              <h2>命令执行 <span class="count" data-count="commands"></span></h2>
+              <ul id="commands-list" class="plain-list"></ul>
+              <button type="button" class="row-more" data-more="commands" aria-expanded="false" hidden></button>
+            </section>
+            <section class="list-panel">
+              <h2>外部域名 <span class="count" data-count="network"></span></h2>
+              <ul id="network-list" class="plain-list"></ul>
+              <button type="button" class="row-more" data-more="network" aria-expanded="false" hidden></button>
+            </section>
+            <section class="list-panel">
+              <h2>包外路径 <span class="count" data-count="outside"></span></h2>
+              <ul id="outside-list" class="plain-list"></ul>
+              <button type="button" class="row-more" data-more="outside" aria-expanded="false" hidden></button>
+            </section>
+          </div>
+          <section class="panel">
+            <h2>权限</h2>
+            <p id="permissions-line"></p>
+          </section>
+        </div>
+        <div class="button-row actions" hidden>
+          <button type="button" id="export-markdown">导出 Markdown</button>
+          <button type="button" id="export-json">导出 JSON</button>
+          <button type="button" id="hand-off">交给 Agent</button>
+        </div>
+      </section>
+
+      <section id="view-findings" class="view" role="tabpanel" aria-label="发现列表" hidden>
+        <div class="filters" hidden>
+          <label for="level-filter">级别</label>
+          <select id="level-filter"></select>
+          <label for="rule-filter">规则</label>
+          <select id="rule-filter"></select>
+          <span id="findings-count" class="count"></span>
+        </div>
+        <div id="findings-list" class="finding-list"></div>
+      </section>
+
+      <section id="view-history" class="view" role="tabpanel" aria-label="差异与历史" hidden>
+        <section class="panel diff-section">
+          <h2>两次扫描的差异</h2>
+          <div class="diff-pickers">
+            <div class="diff-field">
+              <label for="diff-base">旧报告</label>
+              <select id="diff-base"></select>
+            </div>
+            <div class="diff-field">
+              <label for="diff-head">新报告</label>
+              <select id="diff-head"></select>
+            </div>
+            <button type="button" id="diff-button">对比</button>
+          </div>
+          <p id="diff-summary" class="summary-line" role="status" aria-live="polite"></p>
+          <div id="diff-list" class="finding-list"></div>
+        </section>
+        <section class="panel history-panel">
+          <h2>历史报告</h2>
+          <div id="history-toolbar" class="history-toolbar" aria-busy="false">
+            <div class="toolbar-field search-field">
+              <label for="history-search">搜索</label>
+              <input id="history-search" type="search" placeholder="输入路径或 URL" spellcheck="false" />
+            </div>
+            <div class="toolbar-field date-field" role="group" aria-label="日期">
+              <span class="field-label">日期</span>
+              <div class="date-inputs">
+                <input id="history-from" type="date" aria-label="起始日期" />
+                <input id="history-to" type="date" aria-label="结束日期" />
+                <button type="button" id="history-date-clear" disabled>清除日期</button>
+              </div>
+            </div>
+            <div class="toolbar-field source-field">
+              <label for="history-source">来源</label>
+              <select id="history-source">
+                <option value="all">全部来源</option>
+                <option value="directory">目录</option>
+                <option value="zip">zip</option>
+                <option value="github">GitHub</option>
+              </select>
+            </div>
+            <label class="check-field" for="history-favorite"><input id="history-favorite" type="checkbox" />只看收藏</label>
+            <label class="check-field" for="history-select-all"><input id="history-select-all" type="checkbox" />全选</label>
+            <div class="toolbar-field retention-field">
+              <label for="history-retention">保留</label>
+              <select id="history-retention">
+                <option value="10">10 份</option>
+                <option value="30">30 份</option>
+                <option value="100">100 份</option>
+              </select>
+            </div>
+          </div>
+          <div id="history-actions-bar" class="actions-bar" aria-busy="false" hidden>
+            <span id="history-selected-count" class="selected-count"></span>
+            <button type="button" id="history-bulk-favorite">收藏</button>
+            <button type="button" id="history-bulk-delete">删除</button>
+            <button type="button" id="history-selection-clear">取消选择</button>
+          </div>
+          <ul id="history-list" class="history-list"></ul>
+          <div class="history-status">
+            <span id="history-count" class="count" role="status" aria-live="polite"></span>
+            <button type="button" id="history-clear">清空全部</button>
+            <div class="history-pagination">
+              <button type="button" id="history-prev">上一页</button>
+              <span id="history-page" role="status" aria-live="polite">1 / 1 页</span>
+              <button type="button" id="history-next">下一页</button>
+            </div>
+          </div>
+          <p id="history-empty" class="empty" hidden>还没有历史</p>
+          <div id="history-confirm" class="history-confirm" role="alertdialog" aria-modal="false" aria-labelledby="history-confirm-text" hidden>
+            <p id="history-confirm-text"></p>
+            <div class="history-confirm-actions">
+              <button type="button" id="history-confirm-ok">确认删除</button>
+              <button type="button" id="history-confirm-cancel">取消</button>
+            </div>
+          </div>
+        </section>
+      </section>
+    </main>
+
+    <div class="status-bar is-empty">
+      <div class="status-inner">
+        <p id="status" class="status" role="status" aria-live="polite"></p>
+        <button type="button" id="status-action" class="status-action" hidden>撤销</button>
+      </div>
+    </div>
+  </body>
+</html>
