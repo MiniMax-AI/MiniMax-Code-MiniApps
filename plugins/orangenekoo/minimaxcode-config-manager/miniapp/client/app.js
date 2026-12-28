@@ -571,8 +571,10 @@ async function previewFile(file) {
       try {
         const result = await request('preview', { data: base64, key, ...(pendingChoice ? { pendingChoice } : {}) });
         populate(result);
-        setFeedback(items.some(selectable) ? 'feedback.previewReady' : 'feedback.previewNone', [],
-          items.some(selectable) ? 'success' : '');
+        // The write switch controls selection, not whether the backup contains changes.
+        if (!writesEnabled) setFeedback('');
+        else if (items.some(selectable)) setFeedback('feedback.previewReady', [], 'success');
+        else setFeedback('feedback.previewNone');
         return;
       } catch (error) {
         if (error?.code === 'err.keyRequired') {

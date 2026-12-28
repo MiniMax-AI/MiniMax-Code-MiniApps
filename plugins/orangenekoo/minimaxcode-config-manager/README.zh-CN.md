@@ -14,9 +14,9 @@ MiniMax Code 的 Mini App，用于在本机选择、加密备份、预览并恢�
 
 ## 安装与打开
 
-本仓库的 `miniapps/minimaxcode-config-manager/` 目录就是完整的 MiniMax Plugin 包。
+本仓库的 `plugins/orangenekoo/minimaxcode-config-manager/` 目录就是完整的 MiniMax Plugin 包。
 
-1. 在 MiniMax Code 中安装：打开插件市场 →「创建」→「轻应用」→「从 Git 仓库导入」，填入本仓库插件目录链接（`https://github.com/OrangeNekoo/MiniMax-Code-MiniApps/tree/main/plugins/orangenekoo/minimaxcode-config-manager`），预览后导入；也可以把整个目录复制到 `<dataDir>/plugins/minimaxcode-config-manager/`。
+1. 在 MiniMax Code 中安装：打开插件市场 →「创建」→「轻应用」→「从 Git 仓库导入」，填入本仓库插件目录链接（`https://github.com/MiniMax-AI/MiniMax-Code-MiniApps/tree/main/plugins/orangenekoo/minimaxcode-config-manager`），预览后导入；也可以把整个目录复制到 `<dataDir>/plugins/minimaxcode-config-manager/`。
 2. 确认插件已启用，然后在插件中打开「MiniMax Code 配置管理器」Mini App 页面。
 3. 页面默认进入「导出配置」页签，可通过顶部页签在导出与导入之间切换。
 4. 右上角语言选择默认「跟随应用」：简体中文界面显示简体中文，英文界面显示 English，并兼容未来的繁体中文语言代码；也可手动切换为简体中文、繁體中文或 English。
@@ -72,7 +72,7 @@ flowchart TD
 1. 切换到「导入配置」。**允许修改本机配置**开关默认关闭；仅在确实要恢复时打开，启用前会出现页面内确认。关闭时仍可选择文件、解密和预览，但不能应用配置或执行回滚；导出不受影响。
 2. 开启后点击「选择文件并预览」，在页面内文件选择框中选择 `.mcodebackup` 文件。加密备份会要求在页面内的掩码输入框中输入恢复密钥；密钥错误或文件损坏会停止，不修改任何配置。
 3. 查看差异预览：每项显示「新增」「冲突」「不变」或「不可用」，只有新增和冲突项可以勾选，冲突项默认不覆盖。
-4. 点击「应用配置」并再次确认。后台会复核文件是否被其他程序修改，写入期间保留本机加密回滚副本，原子替换文件并在成功后清理临时材料。
+4. 点击「应用配置」并再次确认。后台会复核文件是否被其他程序修改，写入期间保留本机加密回滚副本，原子替换文件并在成功后清理临时材料。如果当前档案目录或配置文件不存在，确认后会自动创建所需目录和勾选项对应的文件。仅预览不会创建这些文件。
 5. 完成后新配置在新对话中生效；恢复的 MCP 服务默认禁用，需要到设置中手动启用。
 
 ## 安全说明
@@ -93,7 +93,8 @@ flowchart TD
 
 - Windows 11 x64；MiniMax Code 桌面端 3.1.26.252；Node.js v24.22.2。
 - 1.1.2 版本：9 组 Node 隔离测试通过（`node --test tests/test_core.mjs`），覆盖严格 YAML/JSON 解析（含 YAML 锚点与别名）、敏感项脱敏与加密、导出导入往返、默认关闭写入门禁、回滚、绝对路径 MCP 拦截、默认模型校验、语言偏好持久化和 HTTP 服务同源接口。
-- 本次未验证：真实 MiniMax Code 桌面端窗口内与 `window.miniapp.host.ui` 的语言联动、macOS/Linux 上的系统凭据服务与加密导出导入往返，以及浏览器下载行为。
+- 1.1.3 版本：在 macOS 27.2.1（arm64）、Node.js v24.23.0 上通过全部 15 项隔离测试，包括新档案导入、按需创建文件、回滚以及 Windows 和 POSIX 路径解析。
+- 1.1.3 未实测：Windows 和 Linux 实机、系统凭据服务及桌面端界面操作。测试使用隔离目录和内存凭据。
 
 ## 数据与访问
 

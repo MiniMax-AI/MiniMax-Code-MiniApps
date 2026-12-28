@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, posix, win32 } from 'node:path';
+import { profileFor } from '../miniapp/node/server.mjs';
 import { fileURLToPath } from 'node:url';
 import * as core from '../miniapp/node/core.mjs';
 import * as storage from '../miniapp/node/storage.mjs';
@@ -196,6 +197,134 @@ test('full export/import flow with write gate and confirmation', async () => {
     const finalScan = await f.service.run({ action: 'scan', session });
     const cfg = await core.scan(f.root);
     assert.equal(cfg.data.providers.demo.options.apiKey, f.secret);
+  } finally { await f.cleanup(); }
+});
+
+test('profile paths: use the active host profile across POSIX, Windows drives and UNC shares', () => {
+  for (const [paths, root] of [
+    [posix, '/Users/A B/.minimax-work'], [posix, '/home/user/.minimax'], [posix, '/.minimax'],
+    [win32, 'C:\\Users\\张三\\.minimax'], [win32, 'D:\\.minimax-test'], [win32, '\\\\host\\share\\.minimax'],
+  ]) {
+    const dataDir = paths.join(root, 'plugins', 'app', 'data');
+    assert.equal(profileFor({ dataDir }, {}, paths), root);
+    assert.equal(profileFor({ pluginRoot: paths.join(root, 'plugins', 'app') }, {}, paths), root);
+  }
+  assert.equal(profileFor({}, { MINIMAX_DATA_DIR: 'D:\\Custom Profile' }, win32), 'D:\\Custom Profile');
+  assert.equal(profileFor({}, { MAVIS_DATA_DIR: '/custom/profile' }, posix), '/custom/profile');
+  assert.equal(profileFor({ dataDir: 'relative/.minimax/data' }, {}, posix), null);
+  assert.equal(profileFor({}, { MINIMAX_DATA_DIR: '/' }, posix), null);
+});
+
+test('a target that appears after preview is not overwritten', async () => {
+  const f = await fixture();
+  try {
+    const root = join(f.base, '.minimax');
+    await mkdir(root);
+    const { target, fields } = await importFixture(f, root);
+    await target.run({ action: 'write-preference', session: fields.session, enabled: true, confirmed: true });
+    await writeFile(join(root, 'AGENTS.md'), 'local');
+    await assert.rejects(target.run({ ...fields, action: 'apply', confirmed: true }), { code: 'err.configChanged' });
+    assert.equal(await readFile(join(root, 'AGENTS.md'), 'utf8'), 'local');
+    await assert.rejects(readFile(join(root, 'mcp.json')), { code: 'ENOENT' });
+  } finally { await f.cleanup(); }
+});
+
+async function importFixture(f, root) {
+  const session = 'd'.repeat(32);
+  const scan = await f.service.run({ action: 'scan', session });
+  const ids = scan.items.filter(i => ['servers', 'rules'].includes(i.group)).map(i => i.id);
+  const backup = await f.service.run({ action: 'export', session, revision: scan.revision, ids, encrypted: true });
+  const target = new Service(root, join(f.base, 'target-data'), memoryProtector);
+  const preview = await target.run({ action: 'preview', session, data: backup.data, key: backup.key });
+  return { target, preview, fields: { session, revision: preview.revision, ids } };
+}
+
+test('fresh profile: create missing directory and selected files only on confirmed apply', async () => {
+  const f = await fixture();
+  try {
+    const root = join(f.base, 'new user', '.minimax-work');
+    const { target, preview, fields } = await importFixture(f, root);
+    assert.deepEqual(preview.items.map(i => i.status), ['new', 'new']);
+    assert.equal(preview.writes_enabled, false);
+    await assert.rejects(target.run({ ...fields, action: 'apply', confirmed: true }), { code: 'err.writesDisabled' });
+    await target.run({ action: 'write-preference', session: fields.session, enabled: true, confirmed: true });
+    const plan = await target.run({ ...fields, action: 'apply-preview' });
+    assert.deepEqual(plan.files, ['mcp.json', 'AGENTS.md']);
+    await assert.rejects(target.run({ ...fields, action: 'apply' }), { code: 'err.confirmRequired' });
+    await assert.rejects(readFile(root), { code: 'ENOENT' });
+    await target.run({ ...fields, action: 'apply', confirmed: true });
+    const restored = await core.scan(root);
+    assert.equal(restored.data.rules, '规则');
+    assert.equal(restored.data.servers.one.command, 'node');
+    assert.equal(restored.data.servers.one.enabled, false);
+    await assert.rejects(readFile(join(root, 'config.yaml')), { code: 'ENOENT' });
+    assert.equal(await target.vault.pending(), false);
+  } finally { await f.cleanup(); }
+});
+
+test('config-only installation: import both missing files and recover their original absence on rollback', async () => {
+  const f = await fixture();
+  try {
+    const root = join(f.base, '.minimax');
+    await mkdir(root);
+    const config = join(root, 'config.yaml');
+    const original = '# local settings\nlogLevel: info\n';
+    await writeFile(config, original);
+    const { target, fields } = await importFixture(f, root);
+    const before = await core.scan(root);
+    assert.deepEqual(Object.keys(before.raw), ['config.yaml']);
+    await target.run({ action: 'write-preference', session: fields.session, enabled: true, confirmed: true });
+    await target.run({ ...fields, action: 'apply', confirmed: true });
+    const after = await core.scan(root);
+    assert.equal(after.data.servers.one.enabled, false);
+    assert.equal(after.data.rules, '规则');
+    assert.equal(await readFile(config, 'utf8'), original);
+
+    // Simulate interruption after both writes but before the journal is cleared.
+    await target.vault.save(root, before, { 'mcp.json': after.raw['mcp.json'], 'AGENTS.md': after.raw['AGENTS.md'] });
+    await target.run({ action: 'rollback', session: fields.session });
+    for (const file of ['mcp.json', 'AGENTS.md']) await assert.rejects(readFile(join(root, file)), { code: 'ENOENT' });
+    assert.equal(await readFile(config, 'utf8'), original);
+  } finally { await f.cleanup(); }
+});
+
+test('missing targets: preview announces creation only for importable files; partial restore leaves others absent', async () => {
+  const f = await fixture();
+  try {
+    const root = join(f.base, '.minimax');
+    await mkdir(root);
+    const { target, preview, fields } = await importFixture(f, root);
+    assert.ok(!preview.notices.some(n => n.key === 'notice.missing'));
+    assert.deepEqual(preview.notices.filter(n => n.key === 'notice.willCreate').map(n => n.args[0]), ['mcp.json', 'AGENTS.md']);
+    await target.run({ action: 'write-preference', session: fields.session, enabled: true, confirmed: true });
+    const ids = [preview.items.find(i => i.group === 'rules').id];
+    await target.run({ ...fields, ids, action: 'apply', confirmed: true });
+    assert.equal(await readFile(join(root, 'AGENTS.md'), 'utf8'), '规则');
+    await assert.rejects(readFile(join(root, 'mcp.json')), { code: 'ENOENT' });
+  } finally { await f.cleanup(); }
+});
+
+test('MCP container: initialize a missing mcpServers map but never replace malformed data', async () => {
+  const f = await fixture();
+  try {
+    const root = join(f.base, '.minimax');
+    await mkdir(root);
+    const path = join(root, 'mcp.json');
+    await writeFile(path, '{"other":42}');
+    const { target, fields, preview } = await importFixture(f, root);
+    assert.equal(preview.items.find(i => i.group === 'servers').status, 'new');
+    await target.run({ action: 'write-preference', session: fields.session, enabled: true, confirmed: true });
+    await target.run({ ...fields, action: 'apply', confirmed: true });
+    const doc = JSON.parse(await readFile(path, 'utf8'));
+    assert.equal(doc.other, 42);
+    assert.equal(doc.mcpServers.one.enabled, false);
+    for (const bad of ['{', '{"mcpServers":null}', '{"mcpServers":[]}']) {
+      await writeFile(path, bad);
+      const retry = await importFixture(f, root);
+      assert.equal(retry.preview.items.find(i => i.group === 'servers').status, 'unavailable');
+      await assert.rejects(retry.target.run({ ...retry.fields, action: 'apply', confirmed: true }), { code: 'err.notApplicable' });
+      assert.equal(await readFile(path, 'utf8'), bad);
+    }
   } finally { await f.cleanup(); }
 });
 

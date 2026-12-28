@@ -360,7 +360,7 @@ export async function scan(root) {
       const raw = await readfile(join(root, name));
       digest.update(createHash('sha256').update(raw).digest());
       const doc = parse(raw, name);
-      if (name === FILES[1]) need(isPlain(doc.mcpServers));
+      if (name === FILES[1] && has(doc, 'mcpServers')) need(isPlain(doc.mcpServers));
       if (name === FILES[0]) need(isPlain(doc.custom_provider ?? {}));
       s.raw[name] = raw;
       s.docs[name] = doc;
