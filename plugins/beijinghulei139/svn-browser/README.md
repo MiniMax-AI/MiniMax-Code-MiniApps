@@ -4,6 +4,14 @@ A read-only Subversion browser that runs inside MiniMax Code: enter a repository
 
 English | [简体中文](README.zh-CN.md)
 
+![Eye-care themes demo: switching through the eight themes on the workspace — 深空黑, 云白, 星灰, 同温层蓝, 极光绿, 曙光金, 霞光橙 and 银河紫](docs/demo-themes.gif)
+
+| Connection page with a saved repository | The 护眼模式 · 配色 menu |
+| --- | --- |
+| ![Connection page in the 云白 theme with a saved repository card and the connection form](docs/preview.png) | ![护眼模式 · 配色 menu open over the 银河紫 theme, showing eight color swatches](docs/themes.png) |
+
+![Workspace in the 曙光金 theme: directory listing, BUILDING file preview and recent commit history](docs/workspace.png)
+
 ## What it does
 
 - **Connection form** — enter the repository URL, username and password, with an optional **Ignore HTTPS certificate errors** checkbox for intranet servers with self-signed certificates. Public repositories can leave the username and password empty. `http`, `https`, `svn`, `svn+ssh` and `file` URLs are accepted.
@@ -54,4 +62,5 @@ The package ships ready-to-run files under `miniapp/`; installing and running ne
 - `miniapp/miniapp.json` — payload roots, Node entry, page route `/dashboard`.
 - `miniapp/node/server.mjs` — Node entry: page routes, the SVN read operations (`/api/test`, `/api/list`, `/api/file`, `/api/log`) and the saved-repository routes (`GET /api/connections`, `POST /api/connections/delete`), plus the encrypted connection store.
 - `miniapp/client/index.html`, `app.css`, `app.js` — the page.
+- `docs/preview.png`, `docs/workspace.png`, `docs/themes.png`, `docs/demo-themes.gif` — screenshots and theme-switching demo used in this README (captured with a public test repository).
 - `catalog.json` — community catalog entry.

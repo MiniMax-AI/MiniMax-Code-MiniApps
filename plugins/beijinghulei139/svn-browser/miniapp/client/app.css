@@ -652,7 +652,7 @@ h1 {
   color: var(--mcode-text-subtle);
 }
 
-.saved-delete {
+.icon-btn.saved-delete {
   position: static;
   transform: none;
   flex: none;
@@ -664,12 +664,12 @@ h1 {
   color: var(--mcode-text-muted);
 }
 
-.saved-delete:hover {
+.icon-btn.saved-delete:hover {
   color: var(--mcode-danger);
   background: color-mix(in srgb, var(--mcode-danger) 10%, transparent);
 }
 
-.saved-delete.is-confirming {
+.icon-btn.saved-delete.is-confirming {
   color: var(--mcode-danger);
   background: color-mix(in srgb, var(--mcode-danger) 14%, transparent);
 }

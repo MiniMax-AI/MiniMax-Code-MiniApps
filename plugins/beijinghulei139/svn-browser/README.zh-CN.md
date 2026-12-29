@@ -4,6 +4,14 @@
 
 [English](README.md) | 简体中文
 
+![护眼模式演示：在工作区依次切换 8 种主题——深空黑、云白、星灰、同温层蓝、极光绿、曙光金、霞光橙、银河紫](docs/demo-themes.gif)
+
+| 连接页与已保存的仓库 | 「护眼模式 · 配色」菜单 |
+| --- | --- |
+| ![云白主题下的连接页：已保存的仓库卡片与连接表单](docs/preview.png) | ![银河紫主题下的「护眼模式 · 配色」菜单，展示 8 种配色选项](docs/themes.png) |
+
+![曙光金主题下的工作区：目录列表、BUILDING 文件预览与最近提交](docs/workspace.png)
+
 ## 功能
 
 - **连接表单** — 填写仓库地址、用户名和密码，内网自签名 HTTPS 服务器可勾选「忽略 HTTPS 证书错误」。公开仓库可留空用户名和密码。支持 `http`、`https`、`svn`、`svn+ssh` 和 `file` 地址。
@@ -54,4 +62,5 @@
 - `miniapp/miniapp.json` — 负载目录、Node 入口、页面路由 `/dashboard`。
 - `miniapp/node/server.mjs` — Node 入口：页面路由、SVN 只读操作（`/api/test`、`/api/list`、`/api/file`、`/api/log`）、已保存仓库路由（`GET /api/connections`、`POST /api/connections/delete`）以及加密的连接存储。
 - `miniapp/client/index.html`、`app.css`、`app.js` — 页面。
+- `docs/preview.png`、`docs/workspace.png`、`docs/themes.png`、`docs/demo-themes.gif` — 本 README 使用的截图与主题切换演示（使用公开测试仓库截取）。
 - `catalog.json` — 社区目录条目。
