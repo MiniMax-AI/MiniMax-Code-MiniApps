@@ -220,11 +220,26 @@ function scanCodeSpans(text) {
   for (let i = 0; i < text.length;) {
     const idx = text.indexOf('`', i);
     if (idx < 0) break;
+    if (isBackslashEscaped(text, idx)) {
+      // Outside a code span, a backslash escapes only the single backtick immediately following it.
+      // Record it as a 1-char escaped run so it can still close an already-open 1-backtick span if needed,
+      // while letting any remaining adjacent backticks at idx + 1 form their own unescaped run.
+      const runIndex = runs.length;
+      runs.push({ start: idx, end: idx + 1, len: 1, escapedOpen: true });
+      let list = byLen.get(1);
+      if (!list) {
+        list = [];
+        byLen.set(1, list);
+      }
+      list.push(runIndex);
+      i = idx + 1;
+      continue;
+    }
     let end = idx + 1;
     while (end < text.length && text.charCodeAt(end) === 0x60) end += 1;
     const len = end - idx;
     const runIndex = runs.length;
-    runs.push({ start: idx, end, len, escapedOpen: isBackslashEscaped(text, idx) });
+    runs.push({ start: idx, end, len, escapedOpen: false });
     let list = byLen.get(len);
     if (!list) {
       list = [];
@@ -260,9 +275,11 @@ function scanCodeSpans(text) {
   return { spans, firstUnclosed };
 }
 
+const AMBIGUOUS_CODE_CONTEXT_RE = /\\|\]\(|\]\[|\]:/;
 const escapeAngles = (segment) => segment.replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 function escapeHtmlOutsideCode(value) {
+  if (AMBIGUOUS_CODE_CONTEXT_RE.test(value)) return escapeAngles(value);
   const { spans } = scanCodeSpans(value);
   if (spans.length === 0) return escapeAngles(value);
   let out = '';
@@ -292,8 +309,9 @@ function stripRequirementSuffix(text, locale) {
       let p = idx - 1;
       while (p >= 0 && text.charCodeAt(p) <= 0x20) p -= 1;
       if (p >= 40 && (text[p] === '.' || text[p] === ';')) {
-        while (p > 40 && text[p] === ';' && text.charCodeAt(p - 1) <= 0x20) p -= 1;
-        return text.slice(0, p);
+        let cut = p;
+        while (cut > 0 && text.charCodeAt(cut - 1) <= 0x20) cut -= 1;
+        if (cut >= 40) return text.slice(0, cut);
       }
       from = after;
     }
@@ -311,7 +329,8 @@ function stripRequirementSuffix(text, locale) {
       while (p >= 0 && text.charCodeAt(p) <= 0x20) p -= 1;
       const hasPunct = p >= 0 && (text[p] === '。' || text[p] === '；');
       const sepBefore = p < idx - 1 || hasPunct;
-      const cutAt = hasPunct ? p : p + 1;
+      let cutAt = hasPunct ? p : p + 1;
+      while (cutAt > 0 && text.charCodeAt(cutAt - 1) <= 0x20) cutAt -= 1;
       if (sepBefore && cutAt >= 18) return text.slice(0, cutAt);
     }
     from = idx + 2;
