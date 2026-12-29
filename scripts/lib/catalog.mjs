@@ -204,65 +204,238 @@ const linkText = (value) => cell(value.replace(/(?<!\\)[\[\]]/g, '\\$&'));
 const sortByLocaleTitle = (locale) => (a, b) =>
   ordered(a[locale].title.toLowerCase(), b[locale].title.toLowerCase()) || ordered(a.label, b.label);
 
-function findMatchingBackticks(text, from, runLen) {
-  let i = from;
-  while (i < text.length) {
+const ASCII_TOKEN_CHAR = /[A-Za-z0-9._/-]/;
+const TRAILING_PUNCT = new Set([...'，、；：,;:—–-']);
+
+function isBackslashEscaped(text, idx) {
+  let slashes = 0;
+  for (let p = idx - 1; p >= 0 && text.charCodeAt(p) === 0x5c; p -= 1) slashes += 1;
+  return slashes % 2 === 1;
+}
+
+// Single-pass CommonMark code-span scanner: O(n) even on repeated unmatched backtick runs.
+function scanCodeSpans(text) {
+  const runs = [];
+  const byLen = new Map();
+  for (let i = 0; i < text.length;) {
     const idx = text.indexOf('`', i);
-    if (idx < 0) return -1;
+    if (idx < 0) break;
     let end = idx + 1;
     while (end < text.length && text.charCodeAt(end) === 0x60) end += 1;
-    if (end - idx === runLen) return idx;
+    const len = end - idx;
+    const runIndex = runs.length;
+    runs.push({ start: idx, end, len, escapedOpen: isBackslashEscaped(text, idx) });
+    let list = byLen.get(len);
+    if (!list) {
+      list = [];
+      byLen.set(len, list);
+    }
+    list.push(runIndex);
     i = end;
   }
-  return -1;
+
+  const spans = [];
+  let firstUnclosed = -1;
+  const cursors = new Map();
+  for (let r = 0; r < runs.length;) {
+    const open = runs[r];
+    if (open.escapedOpen) {
+      r += 1;
+      continue;
+    }
+    const list = byLen.get(open.len);
+    let c = cursors.get(open.len) ?? 0;
+    while (c < list.length && list[c] <= r) c += 1;
+    if (c >= list.length) {
+      cursors.set(open.len, c);
+      if (firstUnclosed < 0) firstUnclosed = open.start;
+      r += 1;
+      continue;
+    }
+    const closeRunIdx = list[c];
+    cursors.set(open.len, c + 1);
+    spans.push([open.start, runs[closeRunIdx].end]);
+    r = closeRunIdx + 1;
+  }
+  return { spans, firstUnclosed };
 }
 
 const escapeAngles = (segment) => segment.replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 function escapeHtmlOutsideCode(value) {
+  const { spans } = scanCodeSpans(value);
+  if (spans.length === 0) return escapeAngles(value);
   let out = '';
-  let i = 0;
-  while (i < value.length) {
-    const tick = value.indexOf('`', i);
-    if (tick < 0) {
-      out += escapeAngles(value.slice(i));
-      break;
-    }
-    out += escapeAngles(value.slice(i, tick));
-    let tickEnd = tick + 1;
-    while (tickEnd < value.length && value.charCodeAt(tickEnd) === 0x60) tickEnd += 1;
-    const runLen = tickEnd - tick;
-    const close = findMatchingBackticks(value, tickEnd, runLen);
-    if (close < 0) {
-      out += value.slice(tick, tickEnd);
-      i = tickEnd;
-    } else {
-      out += value.slice(tick, close + runLen);
-      i = close + runLen;
-    }
+  let pos = 0;
+  for (const [start, end] of spans) {
+    out += escapeAngles(value.slice(pos, start));
+    out += value.slice(start, end);
+    pos = end;
   }
+  out += escapeAngles(value.slice(pos));
   return out;
 }
 
+function stripRequirementSuffix(text, locale) {
+  const lower = text.toLowerCase();
+  if (locale === 'en') {
+    const needle = 'requires minimax code';
+    let from = 40;
+    while (from < lower.length) {
+      const idx = lower.indexOf(needle, from);
+      if (idx < 0) return text;
+      const after = idx + needle.length;
+      if (after < lower.length && /[a-z0-9]/i.test(lower[after])) {
+        from = after;
+        continue;
+      }
+      let p = idx - 1;
+      while (p >= 0 && text.charCodeAt(p) <= 0x20) p -= 1;
+      if (p >= 40 && (text[p] === '.' || text[p] === ';')) {
+        while (p > 40 && text[p] === ';' && text.charCodeAt(p - 1) <= 0x20) p -= 1;
+        return text.slice(0, p);
+      }
+      from = after;
+    }
+    return text;
+  }
+
+  let from = 18;
+  while (from < text.length) {
+    const idx = text.indexOf('需要', from);
+    if (idx < 0) return text;
+    let q = idx + 2;
+    while (q < text.length && text.charCodeAt(q) <= 0x20) q += 1;
+    if (lower.startsWith('minimax code', q)) {
+      let p = idx - 1;
+      while (p >= 0 && text.charCodeAt(p) <= 0x20) p -= 1;
+      const hasPunct = p >= 0 && (text[p] === '。' || text[p] === '；');
+      const sepBefore = p < idx - 1 || hasPunct;
+      const cutAt = hasPunct ? p : p + 1;
+      if (sepBefore && cutAt >= 18) return text.slice(0, cutAt);
+    }
+    from = idx + 2;
+  }
+  return text;
+}
+
+function trimDanglingSurrogate(value) {
+  if (value.length === 0) return value;
+  const last = value.charCodeAt(value.length - 1);
+  return last >= 0xd800 && last <= 0xdbff ? value.slice(0, -1) : value;
+}
+
+function trimTrailingPunctuation(value) {
+  let end = value.length;
+  while (end > 0 && (value.charCodeAt(end - 1) <= 0x20 || TRAILING_PUNCT.has(value[end - 1]))) {
+    end -= 1;
+  }
+  return value.slice(0, end);
+}
+
+function findCodeSpanEnd(spans, spanCursor, index) {
+  let c = spanCursor;
+  while (c < spans.length && spans[c][1] <= index) c += 1;
+  return { cursor: c, end: c < spans.length && spans[c][0] <= index ? spans[c][1] : -1 };
+}
+
 function cleanTruncatedFragment(fragment) {
-  let s = fragment;
-  if ((s.match(/`/g) || []).length % 2 === 1) s = s.slice(0, s.lastIndexOf('`')).trimEnd();
-  if ((s.match(/\*\*/g) || []).length % 2 === 1) s = s.slice(0, s.lastIndexOf('**')).trimEnd();
-  if (s.lastIndexOf('[') > s.lastIndexOf(')')) s = s.slice(0, s.lastIndexOf('[')).trimEnd();
-  while ((s.match(/\(/g) || []).length > (s.match(/\)/g) || []).length) {
-    s = s.slice(0, s.lastIndexOf('(')).trimEnd();
+  let s = trimDanglingSurrogate(fragment);
+  let { spans, firstUnclosed } = scanCodeSpans(s);
+  if (firstUnclosed >= 0) {
+    s = trimDanglingSurrogate(s.slice(0, firstUnclosed));
+    ({ spans } = scanCodeSpans(s));
   }
-  while ((s.match(/（/g) || []).length > (s.match(/）/g) || []).length) {
-    s = s.slice(0, s.lastIndexOf('（')).trimEnd();
+
+  let cutAt = s.length;
+  let spanCursor = 0;
+  const boldStarts = [];
+  const asciiParens = [];
+  const cjkParens = [];
+
+  for (let i = 0; i < s.length;) {
+    const span = findCodeSpanEnd(spans, spanCursor, i);
+    spanCursor = span.cursor;
+    if (span.end >= 0) {
+      i = span.end;
+      continue;
+    }
+    const ch = s[i];
+    if (ch === '\\' && i + 1 < s.length) {
+      i += 2;
+      continue;
+    }
+    if (ch === '[') {
+      let j = i + 1;
+      let closeBracket = -1;
+      let localCursor = spanCursor;
+      while (j < s.length) {
+        const innerSpan = findCodeSpanEnd(spans, localCursor, j);
+        localCursor = innerSpan.cursor;
+        if (innerSpan.end >= 0) {
+          j = innerSpan.end;
+          continue;
+        }
+        if (s[j] === '\\' && j + 1 < s.length) {
+          j += 2;
+          continue;
+        }
+        if (s[j] === ']') {
+          closeBracket = j;
+          break;
+        }
+        j += 1;
+      }
+      if (closeBracket < 0) {
+        cutAt = Math.min(cutAt, i);
+        break;
+      }
+      if (closeBracket + 1 < s.length && s[closeBracket + 1] === '(') {
+        let depth = 1;
+        let k = closeBracket + 2;
+        while (k < s.length && depth > 0) {
+          if (s[k] === '\\' && k + 1 < s.length) {
+            k += 2;
+            continue;
+          }
+          if (s[k] === '(') depth += 1;
+          else if (s[k] === ')') depth -= 1;
+          k += 1;
+        }
+        if (depth > 0) {
+          cutAt = Math.min(cutAt, i);
+          break;
+        }
+        i = k;
+        continue;
+      }
+      i = closeBracket + 1;
+      continue;
+    }
+    if (ch === '*' && s[i + 1] === '*') {
+      boldStarts.push(i);
+      i += 2;
+      continue;
+    }
+    if (ch === '(') asciiParens.push(i);
+    else if (ch === ')' && asciiParens.length > 0) asciiParens.pop();
+    else if (ch === '（') cjkParens.push(i);
+    else if (ch === '）' && cjkParens.length > 0) cjkParens.pop();
+    i += 1;
   }
-  return s.replace(/[，、；：,;:—–\-\s]+$/u, '');
+
+  if (asciiParens.length > 0) cutAt = Math.min(cutAt, asciiParens[0]);
+  if (cjkParens.length > 0) cutAt = Math.min(cutAt, cjkParens[0]);
+  const keptBolds = boldStarts.filter((pos) => pos < cutAt);
+  if (keptBolds.length % 2 === 1) cutAt = Math.min(cutAt, keptBolds[keptBolds.length - 1]);
+
+  if (cutAt < s.length) s = trimDanglingSurrogate(s.slice(0, cutAt));
+  return trimTrailingPunctuation(s);
 }
 
 export function summarizeDescription(text, locale) {
   assertLocale(locale);
-  const stripped = locale === 'en'
-    ? text.replace(/(?:\.\s+|\s*;\s*)Requires\s+MiniMax\s+Code\b.*$/i, (m, off) => (off >= 40 ? '' : m))
-    : text.replace(/(?:[。；]\s*|\s+)需要\s*MiniMax\s*Code\b.*$/i, (m, off) => (off >= 18 ? '' : m));
+  const stripped = stripRequirementSuffix(text, locale);
 
   const max = locale === 'en' ? 135 : 62;
   const slack = locale === 'en' ? 15 : 8;
@@ -302,8 +475,15 @@ export function summarizeDescription(text, locale) {
   if (clauseIdx >= 0) return cleanTruncatedFragment(stripped.slice(0, clauseIdx)) + '…';
 
   let idx = max;
-  while (idx > 25 && /[A-Za-z0-9._/-]/.test(stripped[idx - 1]) && /[A-Za-z0-9._/-]/.test(stripped[idx])) {
+  if (idx > 0 && stripped.charCodeAt(idx - 1) >= 0xd800 && stripped.charCodeAt(idx - 1) <= 0xdbff) {
     idx -= 1;
+  }
+  if (idx < stripped.length && ASCII_TOKEN_CHAR.test(stripped[idx - 1]) && ASCII_TOKEN_CHAR.test(stripped[idx])) {
+    let tokenStart = idx - 1;
+    while (tokenStart > 0 && ASCII_TOKEN_CHAR.test(stripped[tokenStart - 1])) {
+      tokenStart -= 1;
+    }
+    if (tokenStart > 0) idx = tokenStart;
   }
   return cleanTruncatedFragment(stripped.slice(0, idx)) + '…';
 }

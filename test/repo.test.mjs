@@ -245,6 +245,45 @@ test('catalog: showcase grid summarizes long descriptions cleanly, escapes raw H
   };
   assert.ok(renderCatalog('en', [fullEntry]).includes(longEn));
   assert.ok(!renderShowcase('en', [fullEntry]).includes('Requires MiniMax Code'));
+
+  // 1. Escaped opening backtick (\`...`) is not a CommonMark code span and must not bypass HTML escaping.
+  const escapedTickEntry = {
+    label: 'plugins/alice/escaped-tick',
+    section: 'code',
+    en: { title: 'Escaped', description: String.raw`Use \`</td></tr></table>` + '` here.', credit: 'Alice' },
+    'zh-CN': { title: '转义', description: '安全', credit: 'Alice' },
+  };
+  const escapedGrid = renderShowcase('en', [escapedTickEntry]);
+  assert.ok(!escapedGrid.includes('</td></tr></table>'), `raw closing tags leaked: ${escapedGrid}`);
+  assert.ok(escapedGrid.includes('&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;'));
+
+  // 2. Multi-backtick unclosed code spans and nested-paren unclosed links are cleanly stripped on truncation.
+  const unclosedMultiTick = 'Run the command ``echo hello ' + 'world '.repeat(30);
+  assert.ok(!summarizeDescription(unclosedMultiTick, 'en').includes('``'));
+  const unclosedNestedLink = 'Read the manual ' + 'carefully '.repeat(11) + 'at [Docs](https://example.com/a_(b)_and_more_text_beyond_limit)';
+  const nestedShort = summarizeDescription(unclosedNestedLink, 'en');
+  assert.ok(!nestedShort.includes('[Docs]'), `dangling link left in: ${nestedShort}`);
+
+  // 3. Chinese fallback never splits an ASCII identifier starting before index 25 or a UTF-16 surrogate pair.
+  const earlyIdentZh = '请检查' + 'LongIdentifier'.repeat(8);
+  assert.equal(summarizeDescription(earlyIdentZh, 'zh-CN'), '请检查…');
+  const emojiBoundaryZh = '甲'.repeat(61) + '🐙' + '乙'.repeat(20);
+  const emojiShort = summarizeDescription(emojiBoundaryZh, 'zh-CN');
+  assert.equal(emojiShort.isWellFormed(), true, 'unpaired surrogate left in truncated zh-CN summary');
+
+  // 4. Linear-time behavior on long internal whitespace and repeated unmatched backtick runs.
+  const pathological = 'Start' + ' '.repeat(16000) + Array.from({ length: 80 }, (_, i) => '`'.repeat((i % 7) + 1) + 'x').join(' ');
+  const t0 = performance.now();
+  for (let i = 0; i < 20; i += 1) {
+    summarizeDescription(pathological, 'en');
+    renderShowcase('en', [{
+      label: 'plugins/alice/perf',
+      section: 'code',
+      en: { title: 'Perf', description: pathological, credit: 'Alice' },
+      'zh-CN': { title: '性能', description: '测试', credit: 'Alice' },
+    }]);
+  }
+  assert.ok(performance.now() - t0 < 100, 'pathological whitespace/backticks exceeded linear-time budget');
 });
 
 test('catalog: inherited Object.prototype category names fall back cleanly to life and invalid locales throw', async () => {
