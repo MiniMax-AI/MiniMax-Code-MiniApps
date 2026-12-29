@@ -1,7 +1,7 @@
 {
-  "legacyOrder": 23,
+  "section": "life",
   "en": {
-    "title": "灵签易占 / Chinese Divination",
+    "title": "Chinese Divination",
     "description": "Cast hexagrams with the Plum Blossom method (time, number, three-coin, or daily), read the result through the classical body/use rules, and browse all sixty-four hexagrams with a ganzhi almanac",
     "credit": "[weekbin](https://github.com/weekbin)"
   },

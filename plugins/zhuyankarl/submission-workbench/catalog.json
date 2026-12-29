@@ -1,5 +1,5 @@
 {
-  "legacyOrder": 48,
+  "section": "agents",
   "en": {
     "title": "Plugin Listing Workbench",
     "description": "Prepare a plugin submission: fill in the manifest and listing fields, check every required field and cross-file consistency, then download a reviewable listing package that names what is missing; a bundled Skill gives the Agent the same checklist",

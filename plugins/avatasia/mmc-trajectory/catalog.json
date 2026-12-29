@@ -1,5 +1,5 @@
 {
-  "legacyOrder": 24,
+  "section": "agents",
   "en": {
     "title": "Session Trajectory",
     "description": "Browse a conversation's model trajectory: messages, reasoning, tool calls and results, Token usage, and per-turn timing",

@@ -1,5 +1,5 @@
 {
-  "legacyOrder": 16,
+  "section": "life",
   "en": {
     "title": "AI Office",
     "description": "Manage five model-powered employees in a pixel office: client tasks, chats, breaks, meetings and quota-aware offline states; uses your own API keys",

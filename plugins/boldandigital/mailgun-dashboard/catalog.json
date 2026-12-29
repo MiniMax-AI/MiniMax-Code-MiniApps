@@ -1,4 +1,5 @@
 {
+  "section": "code",
   "en": {
     "title": "Mailgun Dashboard",
     "description": "Delivery stats, DNS health and recent events for your Mailgun sending domains.",

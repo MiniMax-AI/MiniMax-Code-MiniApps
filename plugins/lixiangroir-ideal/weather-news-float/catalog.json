@@ -1,4 +1,5 @@
 {
+  "section": "life",
   "en": {
     "title": "天气 · 行情挂件",
     "description": "A small always-on-top desktop widget with the current weather, a three-day outlook, a short watchlist of A-share quotes and a few news headlines, popped out of the side panel into its own window",

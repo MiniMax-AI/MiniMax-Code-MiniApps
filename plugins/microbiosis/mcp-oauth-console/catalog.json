@@ -1,5 +1,5 @@
 {
-  "legacyOrder": 39,
+  "section": "code",
   "en": {
     "title": "MCP OAuth Console",
     "description": "Sign in to MCP servers that require OAuth: device-code or authorization-code + PKCE flow, the `Authorization` header written into the MCP configuration, and an opt-in refresh before expiry",

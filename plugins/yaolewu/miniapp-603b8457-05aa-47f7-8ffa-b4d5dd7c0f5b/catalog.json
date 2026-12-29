@@ -1,4 +1,5 @@
 {
+  "section": "life",
   "en": {
     "title": "AI Infra Architecture Guide",
     "description": "An interactive guide to AI inference infrastructure architecture: Mooncake, NIXL and NCCL official docs in 7 chapters with 4 inline diagrams, 8 self-test questions with notes, and locally saved reading progress. Requires MiniMax Code 3.1.20 or later.",

@@ -1,4 +1,5 @@
 {
+  "section": "agents",
   "en": {
     "title": "Skill Inspector",
     "description": "Inspect a skill or plugin before installing it. Scan a folder, ZIP or public GitHub repository for commands, external domains and paths outside the package. Compare two scans to see what changed.",
@@ -6,7 +7,7 @@
     "credit": "[apageoflove](https://github.com/apageoflove)"
   },
   "zh-CN": {
-    "title": "技能检查器（Skill Inspector）",
+    "title": "技能检查器",
     "description": "装 Skill 或插件前，先看看里面写了哪些命令、域名和包外路径。可以扫本地目录、ZIP 或公开的 GitHub 仓库，更新后还能对比两次扫描的结果。",
     "readme": "README.zh-CN.md",
     "credit": "[apageoflove](https://github.com/apageoflove)"

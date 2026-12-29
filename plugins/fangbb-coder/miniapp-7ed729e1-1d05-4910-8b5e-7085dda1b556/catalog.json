@@ -1,4 +1,5 @@
 {
+  "section": "office",
   "en": {
     "title": "Vendor Due Diligence Assessment",
     "description": "Record candidate suppliers and cooperation scenarios, review business registration, operational, judicial and public-sentiment risk points, get a risk level and a structured cooperation recommendation under one fixed rubric, compare companies side by side, and export one report per company. Fetches data through the Qichacha Connector when connected. Requires MiniMax Code 3.1.20 or later",

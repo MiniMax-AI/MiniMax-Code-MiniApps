@@ -1,5 +1,5 @@
 {
-  "legacyOrder": 22,
+  "section": "life",
   "en": {
     "title": "Pomodoro Sit Reminder",
     "description": "A Pomodoro timer that only counts: an in-page sit reminder and sound when a segment ends, with no timer lock and no enforced rest length; reminders from a single file or a folder in sequence or shuffled, with single-track loop and loudness matching",

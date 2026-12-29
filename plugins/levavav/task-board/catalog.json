@@ -1,4 +1,5 @@
 {
+  "section": "office",
   "en": {
     "title": "Task Board",
     "description": "Task list with search, status and priority filters, sorting and full CRUD, stored on disk; the Agent reads and manages the same tasks through MCP tools, runs a task with its worklog on the card, and folders group the tasks of one project for a single Agent.",

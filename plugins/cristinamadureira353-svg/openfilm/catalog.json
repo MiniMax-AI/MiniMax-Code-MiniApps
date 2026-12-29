@@ -1,5 +1,5 @@
 {
-  "legacyOrder": 10,
+  "section": "media",
   "en": {
     "title": "OpenFilm",
     "description": "Run OpenFilm inside MiniMax Code with the desktop interface: Studio editor, chat column and local agents, with a web-Studio fallback",

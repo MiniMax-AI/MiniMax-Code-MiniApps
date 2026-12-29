@@ -1,5 +1,5 @@
 {
-  "legacyOrder": 28,
+  "section": "agents",
   "en": {
     "title": "MoMo Collab",
     "description": "A project steward that turns stray thoughts, screenshots, and links into ideas, writes clear ideas up as tasks, runs each task in its own Agent session with a full handoff, checks the result against your done criteria, and tracks everything on a board. Requires MiniMax Code 3.1.2 or later",

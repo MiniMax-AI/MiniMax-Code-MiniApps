@@ -1,5 +1,5 @@
 {
-  "legacyOrder": 42,
+  "section": "code",
   "en": {
     "title": "Site QA",
     "description": "Check local HTML/robots/sitemap for SEO and accessibility gaps, then ask the agent to fix them (Mini App + skill/CLI). Requires MiniMax Code 3.1.6 or later",

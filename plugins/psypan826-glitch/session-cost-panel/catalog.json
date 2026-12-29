@@ -1,4 +1,5 @@
 {
+  "section": "usage",
   "en": {
     "title": "Session Cost Panel",
     "description": "View each conversation's token usage by turn and model call, and estimate its cost from unit prices you enter.",

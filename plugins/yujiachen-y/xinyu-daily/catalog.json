@@ -1,7 +1,7 @@
 {
-  "legacyOrder": 27,
+  "section": "life",
   "en": {
-    "title": "心屿 / Xinyu Island",
+    "title": "Xinyu Island",
     "description": "A cozy daily-mood island that plays like an indie game: an inspiration card shaped by your answers, mood stickers, a joy jar, a decision slot machine, a Book of Answers, and 20 hidden secrets guarded by a grumpy crab. Optionally, Xiaoyu writes you a daily letter and chats with you using your model. Requires MiniMax Code 3.1.2 or later",
     "credit": "[yujiachen-y](https://github.com/yujiachen-y)"
   },

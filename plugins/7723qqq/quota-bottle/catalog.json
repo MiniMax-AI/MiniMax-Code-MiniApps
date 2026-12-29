@@ -1,5 +1,5 @@
 {
-  "legacyOrder": 41,
+  "section": "usage",
   "en": {
     "title": "Quota Bottle",
     "description": "An octopus-shaped glass bottle that floats on your desktop and shows the remaining Token Plan quota from a login you configure yourself, with the liquid level and opacity following the remaining share, and a device-code login plus an opt-in local token-usage estimate as fallbacks",

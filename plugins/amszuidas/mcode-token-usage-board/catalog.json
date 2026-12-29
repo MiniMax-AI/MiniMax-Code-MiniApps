@@ -1,5 +1,5 @@
 {
-  "legacyOrder": 17,
+  "section": "usage",
   "en": {
     "title": "Token Usage Board",
     "description": "Explore local Token usage by date, model, and session, including input, output, and cache usage",

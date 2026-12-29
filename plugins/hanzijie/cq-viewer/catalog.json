@@ -1,5 +1,6 @@
 {
-  "legacyOrder": 25,
+  "section": "media",
+  "featured": 4,
   "en": {
     "title": "CadQuery Viewer",
     "description": "Opened in a conversation, lists the STL / STEP models in that conversation's folder (STEP keeps assembly part names, colours, and real CAD edges) and orbits around whatever point you press on; watch models pushed from CadQuery scripts, and mark positions on the model to send to the conversation in one click; one more click has a background Agent render the current view's white model into a finished product image with MiniMax image generation, following your own description; MCP tools let the AI add model folders and open models, and a CadQuery parametric-design skill is bundled",

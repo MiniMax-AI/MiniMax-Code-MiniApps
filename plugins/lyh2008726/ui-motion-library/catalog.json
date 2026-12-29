@@ -1,4 +1,5 @@
 {
+  "section": "media",
   "en": {
     "title": "UI Motion Library",
     "description": "Browse 32 runnable UI interaction and motion patterns with copy-ready code and a global easing-curve editor.",

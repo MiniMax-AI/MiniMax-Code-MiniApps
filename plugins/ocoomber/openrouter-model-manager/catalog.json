@@ -1,5 +1,5 @@
 {
-  "legacyOrder": 19,
+  "section": "usage",
   "en": {
     "title": "Model Manager",
     "description": "Browse, search, and enable/disable models in your `~/.minimax/config.yaml` with instant save, bulk actions, one-click undo, and automatic backups",

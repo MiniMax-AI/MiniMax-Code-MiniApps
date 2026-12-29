@@ -1,4 +1,5 @@
 {
+  "section": "code",
   "en": {
     "title": "MiniMax-ide-tree",
     "description": "A lightweight code workbench for MiniMax Code: project tree, syntax-highlighted viewer, global search, symbol outline and import jump, image, read-only PDF/DOCX and sandboxed HTML preview, read-only Git diffs, SQL ER diagrams and a project-wide code call hierarchy graph (file/method/focus granularity, drill-down and chain highlighting), eight read-only MCP tools for the host Agent, AI explain/review and one-click Chinese comments, Markdown export to PDF/Word, and ▶️ one-click project run; whole-workbench zoom with ⌘+/⌘- (Ctrl+/Ctrl- on Windows/Linux) and ⌘0/Ctrl0 reset, persisted at 60%–200%; file writes, export document saving, script execution, and opening arbitrary directories are off by default and can be enabled per feature in Access settings. Includes the ide-tree-guide Skill for Agent guidance.",

@@ -1,4 +1,5 @@
 {
+  "section": "office",
   "en": {
     "title": "Cangshu Zhitou",
     "description": "A lightweight market dashboard for watchlists, A-share and US indices and rankings, dark-market contracts, US funds, stock and ETF search, intraday and MA/MACD charts, news, plus AI analysis and a daily briefing through MiniMax Code's built-in model.",

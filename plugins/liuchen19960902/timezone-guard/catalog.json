@@ -1,7 +1,7 @@
 {
-  "legacyOrder": 33,
+  "section": "life",
   "en": {
-    "title": "A/时差保安 / Timezone Guard",
+    "title": "Timezone Guard",
     "description": "Check the other side's local time before you message: the target city's clock turns into a green \"now is fine\", yellow \"keep it short\", or red \"go to sleep\" verdict. Requires MiniMax Code 3.1.2 or later",
     "credit": "[FineCat](https://github.com/LiuChen19960902)"
   },

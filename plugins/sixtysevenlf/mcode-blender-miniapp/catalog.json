@@ -1,4 +1,5 @@
 {
+  "section": "media",
   "en": {
     "title": "Blender Direct",
     "description": "Drive a live Blender session and background headless jobs through six Agent tools, with the bundled R54 modeling skill.",

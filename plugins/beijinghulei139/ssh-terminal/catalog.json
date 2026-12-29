@@ -1,4 +1,5 @@
 {
+  "section": "code",
   "en": {
     "title": "Minimax SSH",
     "description": "Keep SSH servers in one local list and open an interactive terminal inside MiniMax Code, with encrypted password storage, masked addresses, live CPU and memory for connected Linux hosts, Chinese input and 10 eye-care themes",
