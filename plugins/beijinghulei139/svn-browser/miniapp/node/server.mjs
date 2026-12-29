@@ -2,11 +2,12 @@
 // 通过本机 svn 命令行读取远程仓库的目录列表、文件内容、仓库信息与提交历史。
 // 仅使用 Node.js 内置模块，无第三方依赖。
 
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
+import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from 'node:crypto';
 
 const ALLOWED_PROTOCOLS = new Set(['http:', 'https:', 'svn:', 'svn+ssh:', 'file:']);
 const MAX_BODY_BYTES = 1024 * 1024;
@@ -165,6 +166,179 @@ function normalizeConnection(input) {
   if (username.length > 256) throw new ApiError(400, 'INVALID_INPUT', '用户名过长');
   if (password.length > 512) throw new ApiError(400, 'INVALID_INPUT', '密码过长');
   return { url: base, username, password, trustCert: body.trustCert === true };
+}
+
+/* ---------- 已保存的仓库：dataDir/connections.json（密码经 AES-256-GCM 加密） ---------- */
+
+function deriveConnectionName(url) {
+  try {
+    const parsed = new URL(url);
+    const segments = parsed.pathname.split('/').filter(Boolean);
+    if (segments.length) return decodeURIComponent(segments[segments.length - 1]);
+    return parsed.hostname || 'SVN 仓库';
+  } catch {
+    return 'SVN 仓库';
+  }
+}
+
+function createConnectionStore(dataDir) {
+  const dir = typeof dataDir === 'string' && dataDir ? dataDir : '';
+  const file = dir ? join(dir, 'connections.json') : '';
+  const keyFile = dir ? join(dir, 'secret.key') : '';
+  let connections = [];
+  let key = null;
+  let writeQueue = Promise.resolve();
+
+  async function load() {
+    if (!dir) return;
+    try {
+      await mkdir(dir, { recursive: true });
+      const parsed = JSON.parse(await readFile(file, 'utf8'));
+      connections = Array.isArray(parsed && parsed.connections)
+        ? parsed.connections.filter((item) => item && typeof item.id === 'string' && typeof item.url === 'string')
+        : [];
+    } catch {
+      connections = [];
+    }
+  }
+
+  async function getKey() {
+    if (key) return key;
+    if (dir) {
+      try {
+        const hex = (await readFile(keyFile, 'utf8')).trim();
+        if (/^[0-9a-f]{64}$/.test(hex)) {
+          key = Buffer.from(hex, 'hex');
+          return key;
+        }
+      } catch {
+        /* 首次运行：生成新密钥 */
+      }
+    }
+    key = randomBytes(32);
+    if (dir) {
+      try {
+        await writeFile(keyFile, `${key.toString('hex')}\n`, { mode: 0o600 });
+      } catch {
+        /* 密钥无法落盘时本次运行仍可使用 */
+      }
+    }
+    return key;
+  }
+
+  function encrypt(plain) {
+    const iv = randomBytes(12);
+    const cipher = createCipheriv('aes-256-gcm', key, iv);
+    const data = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
+    const tag = cipher.getAuthTag();
+    return { v: 1, iv: iv.toString('base64'), tag: tag.toString('base64'), data: data.toString('base64') };
+  }
+
+  function decrypt(secret) {
+    if (!secret || typeof secret !== 'object' || !key) return '';
+    try {
+      const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(secret.iv, 'base64'));
+      decipher.setAuthTag(Buffer.from(secret.tag, 'base64'));
+      return Buffer.concat([decipher.update(Buffer.from(secret.data, 'base64')), decipher.final()]).toString('utf8');
+    } catch {
+      return '';
+    }
+  }
+
+  function persist() {
+    if (!dir) return Promise.resolve();
+    const snapshot = `${JSON.stringify({ version: 1, connections }, null, 2)}\n`;
+    writeQueue = writeQueue.then(async () => {
+      const tmp = `${file}.${process.pid}.tmp`;
+      try {
+        await writeFile(tmp, snapshot, { mode: 0o600 });
+        await rename(tmp, file);
+      } catch {
+        /* 写入失败时不影响当前会话 */
+      }
+    });
+    return writeQueue;
+  }
+
+  function publicView(record) {
+    return {
+      id: record.id,
+      name: record.name,
+      url: record.url,
+      username: record.username,
+      trustCert: record.trustCert === true,
+      hasPassword: Boolean(record.secret),
+      updatedAt: record.updatedAt,
+    };
+  }
+
+  return {
+    async load() {
+      await load();
+    },
+    async list() {
+      return connections
+        .map(publicView)
+        .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+    },
+    async upsert({ url, username, password, trustCert }) {
+      const now = new Date().toISOString();
+      const hasPassword = typeof password === 'string' && password.length > 0;
+      let secret = null;
+      if (hasPassword) {
+        await getKey();
+        secret = encrypt(password);
+      }
+      let record = connections.find((c) => c.url === url && c.username === username);
+      if (record) {
+        record.trustCert = trustCert === true;
+        record.secret = secret;
+        record.updatedAt = now;
+      } else {
+        record = {
+          id: randomUUID(),
+          name: deriveConnectionName(url),
+          url,
+          username,
+          trustCert: trustCert === true,
+          secret,
+          createdAt: now,
+          updatedAt: now,
+        };
+        connections.push(record);
+      }
+      await persist();
+      return publicView(record);
+    },
+    async resolve(id) {
+      const record = connections.find((c) => c.id === id);
+      if (!record) return null;
+      if (record.secret) await getKey();
+      return {
+        url: record.url,
+        username: record.username,
+        password: decrypt(record.secret),
+        trustCert: record.trustCert === true,
+      };
+    },
+    async remove(id) {
+      const before = connections.length;
+      connections = connections.filter((c) => c.id !== id);
+      if (connections.length === before) return false;
+      await persist();
+      return true;
+    },
+  };
+}
+
+async function resolveConnection(store, body) {
+  const profileId = body && typeof body.profileId === 'string' ? body.profileId : '';
+  if (profileId) {
+    const resolved = await store.resolve(profileId);
+    if (!resolved) throw new ApiError(404, 'PROFILE_NOT_FOUND', '该已保存的仓库不存在，请重新选择');
+    return resolved;
+  }
+  return normalizeConnection(body);
 }
 
 function normalizeRepoPath(input) {
@@ -432,6 +606,8 @@ function sendJson(response, status, payload) {
 export async function start(context) {
   const clientDir = join(context.pluginRoot, 'miniapp/client');
   const activeChildren = new Set();
+  const store = createConnectionStore(context.dataDir);
+  await store.load();
 
   const server = createServer(async (request, response) => {
     const url = new URL(request.url ?? '/', 'http://miniapp.local');
@@ -461,12 +637,28 @@ export async function start(context) {
         return;
       }
 
+      if (method === 'GET' && url.pathname === '/api/connections') {
+        sendJson(response, 200, { ok: true, connections: await store.list() });
+        return;
+      }
+
+      if (method === 'POST' && url.pathname === '/api/connections/delete') {
+        const body = await readBody(request);
+        const id = typeof body.id === 'string' ? body.id : '';
+        if (!id) throw new ApiError(400, 'INVALID_INPUT', '缺少仓库标识');
+        const removed = await store.remove(id);
+        sendJson(response, 200, { ok: true, removed });
+        return;
+      }
+
       if (method === 'POST' && url.pathname === '/api/test') {
         const body = await readBody(request);
-        const conn = normalizeConnection(body);
+        const conn = await resolveConnection(store, body);
         const info = await svnInfo(conn, activeChildren);
+        const saved = await store.upsert(conn);
         sendJson(response, 200, {
           ok: true,
+          profileId: saved.id,
           repo: {
             url: conn.url,
             root: info.root,
@@ -481,7 +673,7 @@ export async function start(context) {
 
       if (method === 'POST' && url.pathname === '/api/list') {
         const body = await readBody(request);
-        const conn = normalizeConnection(body);
+        const conn = await resolveConnection(store, body);
         const parts = normalizeRepoPath(body.path);
         const revision = normalizeRevision(body.revision);
         const entries = await svnList(conn, parts, revision, activeChildren);
@@ -491,7 +683,7 @@ export async function start(context) {
 
       if (method === 'POST' && url.pathname === '/api/file') {
         const body = await readBody(request);
-        const conn = normalizeConnection(body);
+        const conn = await resolveConnection(store, body);
         const parts = normalizeRepoPath(body.path);
         if (!parts.length) throw new ApiError(400, 'INVALID_PATH', '请指定要读取的文件路径');
         const revision = normalizeRevision(body.revision);
@@ -502,7 +694,7 @@ export async function start(context) {
 
       if (method === 'POST' && url.pathname === '/api/log') {
         const body = await readBody(request);
-        const conn = normalizeConnection(body);
+        const conn = await resolveConnection(store, body);
         const parts = normalizeRepoPath(body.path);
         const limitRaw = Number(body.limit);
         const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(Math.floor(limitRaw), 100) : 20;

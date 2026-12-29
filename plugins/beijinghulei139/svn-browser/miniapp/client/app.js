@@ -16,6 +16,10 @@
     connectStatus: $('connectStatus'),
     connectError: $('connectError'),
     connectSection: $('connectSection'),
+    savedList: $('savedList'),
+    savedEmpty: $('savedEmpty'),
+    savedCount: $('savedCount'),
+    savedError: $('savedError'),
     connStatus: $('connStatus'),
     disconnectBtn: $('disconnectBtn'),
     workspace: $('workspace'),
@@ -25,6 +29,8 @@
     refreshBtn: $('refreshBtn'),
     upBtn: $('upBtn'),
     breadcrumb: $('breadcrumb'),
+    dirFullUrl: $('dirFullUrl'),
+    copyDirUrlBtn: $('copyDirUrlBtn'),
     fileTableBody: $('fileTableBody'),
     tableWrap: $('tableWrap'),
     listLoading: $('listLoading'),
@@ -57,6 +63,9 @@
   let previewSeq = 0;
   let logSeq = 0;
   let toastTimer = null;
+  let savedConnections = [];
+  let pendingDeleteId = null;
+  let pendingDeleteTimer = null;
 
   const ICONS = {
     folder:
@@ -65,6 +74,10 @@
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z"/><path d="M14 3v5h5"/></svg>',
     image:
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="m21 16-5-5-9 9"/></svg>',
+    lock:
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
+    trash:
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>',
   };
 
   function iconSvg(name) {
@@ -150,6 +163,183 @@
     return data;
   }
 
+  async function apiGet(path) {
+    let res;
+    try {
+      res = await fetch(path, { cache: 'no-store' });
+    } catch {
+      throw { code: 'NETWORK', message: '无法连接本地服务，请刷新页面后重试' };
+    }
+    let data = null;
+    try {
+      data = await res.json();
+    } catch {
+      data = null;
+    }
+    if (!res.ok || !data || data.ok !== true) {
+      const error = (data && data.error) || { code: 'UNKNOWN', message: `请求失败（HTTP ${res.status}）` };
+      throw error;
+    }
+    return data;
+  }
+
+  /* ---------- 已保存的仓库 ---------- */
+
+  function resetPendingDelete() {
+    pendingDeleteId = null;
+    if (pendingDeleteTimer) {
+      clearTimeout(pendingDeleteTimer);
+      pendingDeleteTimer = null;
+    }
+  }
+
+  async function loadConnections() {
+    clearError(els.savedError);
+    try {
+      const data = await apiGet('/api/connections');
+      savedConnections = Array.isArray(data.connections) ? data.connections : [];
+      renderSaved();
+    } catch (error) {
+      savedConnections = [];
+      renderSaved();
+      showError(els.savedError, `已保存的仓库读取失败：${(error && error.message) || '未知错误'}`);
+    }
+  }
+
+  function renderSaved() {
+    els.savedList.textContent = '';
+    const count = savedConnections.length;
+    els.savedCount.textContent = count ? `${count} 个` : '';
+    els.savedEmpty.hidden = count > 0;
+    els.savedList.hidden = count === 0;
+
+    for (const item of savedConnections) {
+      const li = document.createElement('li');
+      li.className = 'saved-item';
+
+      const connectBtn = document.createElement('button');
+      connectBtn.type = 'button';
+      connectBtn.className = 'saved-connect';
+      connectBtn.setAttribute('aria-label', `连接已保存的仓库 ${item.name}（${item.url}）`);
+      connectBtn.disabled = Boolean(conn);
+
+      const nameRow = document.createElement('span');
+      nameRow.className = 'saved-name';
+      const label = document.createElement('span');
+      label.className = 'saved-label';
+      label.textContent = item.name;
+      label.title = item.name;
+      nameRow.appendChild(label);
+      if (item.hasPassword) {
+        const lock = document.createElement('span');
+        lock.className = 'saved-lock';
+        lock.title = '已保存密码（加密存储），点击即可直接连接';
+        lock.appendChild(iconSvg('lock'));
+        const lockText = document.createElement('span');
+        lockText.textContent = '已保存密码';
+        lock.appendChild(lockText);
+        nameRow.appendChild(lock);
+      }
+      connectBtn.appendChild(nameRow);
+
+      const meta = document.createElement('span');
+      meta.className = 'saved-meta';
+      meta.textContent = item.url;
+      meta.title = item.url;
+      connectBtn.appendChild(meta);
+
+      const sub = document.createElement('span');
+      sub.className = 'saved-sub';
+      sub.textContent = item.username ? `用户名：${item.username}` : '未填写用户名（匿名访问）';
+      connectBtn.appendChild(sub);
+
+      connectBtn.addEventListener('click', () => {
+        void connectSaved(item, connectBtn);
+      });
+      li.appendChild(connectBtn);
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'icon-btn saved-delete';
+      delBtn.appendChild(iconSvg('trash'));
+      const confirming = pendingDeleteId === item.id;
+      if (confirming) delBtn.classList.add('is-confirming');
+      delBtn.setAttribute('aria-label', confirming ? `再次点击确认删除 ${item.name}` : `删除已保存的仓库 ${item.name}`);
+      delBtn.title = confirming ? '再次点击确认删除' : '删除';
+      delBtn.addEventListener('click', () => {
+        void requestDelete(item, delBtn);
+      });
+      li.appendChild(delBtn);
+
+      els.savedList.appendChild(li);
+    }
+  }
+
+  async function connectSaved(item, button) {
+    if (conn) return;
+    clearError(els.connectError);
+    clearError(els.savedError);
+    resetPendingDelete();
+    button.disabled = true;
+    setStatus('busy', '连接中');
+    try {
+      const data = await api('/api/test', { profileId: item.id });
+      conn = {
+        profileId: item.id,
+        url: item.url,
+        username: item.username || '',
+        trustCert: item.trustCert === true,
+      };
+      repo = data.repo;
+      currentPath = [];
+      selectedName = null;
+      entries = [];
+      showWorkspace();
+      renderRepoBar();
+      clearPreview();
+      renderBreadcrumb();
+      els.urlInput.value = item.url;
+      els.userInput.value = item.username || '';
+      els.trustCertInput.checked = item.trustCert === true;
+      saveView();
+      await Promise.all([loadList(), loadLog()]);
+      setStatus('ok', '已连接');
+      showToast('已连接已保存的仓库');
+    } catch (error) {
+      button.disabled = false;
+      setStatus('error', '连接失败');
+      const message = (error && error.message) || '连接失败，请检查地址和凭据';
+      showError(els.connectError, message);
+      if (error && error.code === 'PROFILE_NOT_FOUND') {
+        void loadConnections();
+      }
+    }
+  }
+
+  async function requestDelete(item, button) {
+    if (pendingDeleteId !== item.id) {
+      resetPendingDelete();
+      pendingDeleteId = item.id;
+      button.classList.add('is-confirming');
+      button.setAttribute('aria-label', `再次点击确认删除 ${item.name}`);
+      button.title = '再次点击确认删除';
+      showToast(`再次点击确认删除「${item.name}」`);
+      pendingDeleteTimer = setTimeout(() => {
+        resetPendingDelete();
+        renderSaved();
+      }, 3000);
+      return;
+    }
+    resetPendingDelete();
+    try {
+      await api('/api/connections/delete', { id: item.id });
+      showToast(`已删除「${item.name}」`);
+      await loadConnections();
+    } catch (error) {
+      showError(els.savedError, `删除失败：${(error && error.message) || '未知错误'}`);
+    }
+  }
+
   /* ---------- 视图状态持久化（仅地址、用户名、证书选项） ---------- */
 
   function saveView() {
@@ -209,7 +399,16 @@
     setConnecting(true, '正在验证地址与凭据…');
     try {
       const data = await api('/api/test', candidate);
-      conn = candidate;
+      // 连接成功后服务端已加密保存该仓库，后续请求只带 profileId，页面不再保留密码
+      conn =
+        typeof data.profileId === 'string' && data.profileId
+          ? {
+              profileId: data.profileId,
+              url: candidate.url,
+              username: candidate.username,
+              trustCert: candidate.trustCert,
+            }
+          : candidate;
       repo = data.repo;
       currentPath = [];
       selectedName = null;
@@ -220,9 +419,10 @@
       clearPreview();
       renderBreadcrumb();
       saveView();
+      void loadConnections();
       await Promise.all([loadList(), loadLog()]);
       setStatus('ok', '已连接');
-      showToast('已连接到仓库');
+      showToast('已连接，仓库信息已保存');
     } catch (error) {
       setConnecting(false, '');
       setStatus('error', '连接失败');
@@ -245,6 +445,7 @@
     listSeq += 1;
     previewSeq += 1;
     logSeq += 1;
+    resetPendingDelete();
     els.workspace.hidden = true;
     els.connectSection.hidden = false;
     els.disconnectBtn.hidden = true;
@@ -256,6 +457,7 @@
     clearError(els.connectError);
     els.connectStatus.textContent = '';
     saveView();
+    void loadConnections();
     (els.passInput.value ? els.passInput : els.urlInput).focus();
   }
 
@@ -282,7 +484,23 @@
     }
   }
 
+  function fullDirUrl() {
+    if (!conn) return '';
+    const base = conn.url.replace(/\/+$/, '');
+    if (!currentPath.length) return base;
+    return `${base}/${currentPath.join('/')}`;
+  }
+
+  function renderDirUrl() {
+    const text = fullDirUrl();
+    els.dirFullUrl.textContent = text;
+    els.dirFullUrl.title = text;
+    // 地址较长时默认滚动到末尾，保证当前这一级目录可见
+    els.dirFullUrl.scrollLeft = els.dirFullUrl.scrollWidth;
+  }
+
   function renderBreadcrumb() {
+    renderDirUrl();
     els.breadcrumb.textContent = '';
     const crumbs = [{ label: rootLabel(), parts: [] }];
     currentPath.forEach((segment, index) => {
@@ -566,7 +784,69 @@
     }
   }
 
+  /* ---------- 复制当前目录地址 ---------- */
+
+  const COPY_ICON =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>';
+  const COPIED_ICON =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
+  let copyResetTimer = null;
+
+  async function copyToClipboard(text) {
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch {
+      /* 剪贴板接口不可用时回退到 execCommand */
+    }
+    try {
+      const area = document.createElement('textarea');
+      area.value = text;
+      area.setAttribute('readonly', '');
+      area.style.position = 'fixed';
+      area.style.opacity = '0';
+      document.body.appendChild(area);
+      area.select();
+      const ok = document.execCommand('copy');
+      area.remove();
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+
+  function flashCopied(copied) {
+    if (copyResetTimer) clearTimeout(copyResetTimer);
+    if (copied) {
+      els.copyDirUrlBtn.classList.add('is-copied');
+      els.copyDirUrlBtn.innerHTML = COPIED_ICON;
+      els.copyDirUrlBtn.setAttribute('aria-label', '已复制当前目录地址');
+      els.copyDirUrlBtn.title = '已复制';
+      copyResetTimer = setTimeout(() => {
+        els.copyDirUrlBtn.classList.remove('is-copied');
+        els.copyDirUrlBtn.innerHTML = COPY_ICON;
+        els.copyDirUrlBtn.setAttribute('aria-label', '复制当前目录地址');
+        els.copyDirUrlBtn.title = '复制当前目录地址';
+        copyResetTimer = null;
+      }, 1500);
+    }
+  }
+
   /* ---------- 事件绑定 ---------- */
+
+  els.copyDirUrlBtn.addEventListener('click', async () => {
+    const text = fullDirUrl();
+    if (!text) return;
+    const ok = await copyToClipboard(text);
+    if (ok) {
+      flashCopied(true);
+      showToast('已复制目录地址');
+    } else {
+      showToast('复制失败，请手动选中地址复制');
+    }
+  });
 
   els.connectForm.addEventListener('submit', (event) => {
     event.preventDefault();
@@ -603,6 +883,7 @@
   });
 
   restoreView();
+  void loadConnections();
   if (els.urlInput.value && !els.userInput.value) {
     els.urlInput.focus();
   } else if (els.urlInput.value) {

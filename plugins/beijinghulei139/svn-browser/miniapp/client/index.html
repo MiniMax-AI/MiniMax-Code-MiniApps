@@ -34,8 +34,20 @@
         <section id="connectSection" class="card connect-card" aria-labelledby="connectHeading">
           <div class="section-head">
             <h2 id="connectHeading">连接 SVN 仓库</h2>
-            <p class="hint">凭据只保存在当前页面的内存中，不写入磁盘，也不会回显在日志里。</p>
+            <p class="hint">连接成功的仓库会自动保存到本机插件数据目录（密码加密存储），下次打开点一下即可继续使用。</p>
           </div>
+
+          <section class="saved-block" aria-labelledby="savedHeading">
+            <div class="saved-head">
+              <h3 id="savedHeading">已保存的仓库</h3>
+              <span id="savedCount" class="hint"></span>
+            </div>
+            <ul id="savedList" class="saved-list" aria-label="已保存的 SVN 仓库"></ul>
+            <p id="savedEmpty" class="hint saved-empty">还没有保存的仓库。在下方填写地址、用户名和密码并连接成功后，会自动出现在这里。</p>
+            <p id="savedError" class="error-text" role="alert" hidden></p>
+          </section>
+
+          <h3 class="form-title">添加新仓库</h3>
           <form id="connectForm" novalidate>
             <div class="field">
               <label for="urlInput">仓库地址</label>
@@ -119,6 +131,15 @@
               <div class="pane-head">
                 <h2 id="listHeading">目录内容</h2>
                 <span id="listCount" class="hint"></span>
+              </div>
+              <div class="dir-path-row">
+                <code id="dirFullUrl" class="dir-path-url" title=""></code>
+                <button id="copyDirUrlBtn" type="button" class="icon-btn copy-url-btn" aria-label="复制当前目录地址" title="复制当前目录地址">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="9" y="9" width="11" height="11" rx="2" />
+                    <path d="M5 15V6a2 2 0 0 1 2-2h9" />
+                  </svg>
+                </button>
               </div>
               <div class="table-wrap" id="tableWrap">
                 <table class="file-table">
