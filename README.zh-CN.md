@@ -38,14 +38,14 @@
 
 MiniApp 本质上是运行在 MiniMax Code 桌面宿主中的完整 MiniMax Plugin，由四层协同工作：
 
-- **宿主桥接与权限控制：** 宿主统一管理 Electron 页面承载、按需启停的 Node 进程生命周期、本地回环鉴权、凭证隔离与分组 `permissions` 逐项开关，并挂载同包声明的 `skills`、子代理 `agents`、`hooks` 与 `mcpServers`。
+- **宿主桥接与权限控制：** 宿主统一管理 Electron 页面承载、按需启停的 Node 进程生命周期、本地回环鉴权、凭证隔离与分组 `permissions` 逐项开关，并向 Agent 提供同包声明的 `skills`、子代理 `agents`、`hooks` 与 `mcpServers`。
 - **展示层（Chromium 多形态页面）：** 使用 HTML、CSS 和 JavaScript 渲染在对话侧边栏（`surface.path`）、独立/置顶桌面窗口（`surface.window`）或文件扩展名关联视图（`fileHandlers`）中。宿主凭证不进入页面；页面在授权范围内通过 `window.miniapp`（`agent.*`、`session.*`、`tool.request`、`host.*`、`files.subscribe`、`speech.transcribe`）与宿主双向协作。
 - **应用层（Node.js 运行时）：** `start(context)` 注册本地回环 `node:http` 路由并在监听就绪后返回；请求处理函数负责领域逻辑与 `context.dataDir` 私有目录持久化，按需调用 `context.agent` / `context.session` 调度回合或监听会话，并可向宿主 MCP 客户端暴露受管理的 `mcpEndpoints`。
-- **工具网关与本地/外部接入：** 插件通过已落地的 `context.tool` 与 `context.connector` 统一网关在用户授权下调用已安装的 MCP 工具与连接器（无需接触原始密钥），同时可按需自管本地 CLI 子进程与外部 HTTPS 请求。
+- **已安装 MCP、连接器与本地/外部接入：** Node 请求处理函数可通过 `context.tool`（受用户全局权限规则与授权弹窗约束）调用已安装的 MCP 与连接器工具，或通过 `context.connector` 调用安装时授予的指定连接器（均无需接触原始密钥）；同时可按需自管本地文件读写、`child_process` 子进程与外部 HTTPS 请求。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/architecture/miniapp-technical-architecture-dark.png">
-  <img alt="MiniApp 技术架构图：MiniMax Code 桌面宿主、多形态展示层、Node.js 应用运行时、宿主权限桥接、Agent 与会话、统一工具与连接器网关，以及本机与外部服务" src="docs/architecture/miniapp-technical-architecture.png">
+  <img alt="MiniApp 技术架构图：MiniMax Code 桌面宿主、多形态展示层、Node.js 应用运行时、同包插件扩展能力、宿主桥接与权限控制、Agent 与宿主会话、已安装 MCP 与连接器网关，以及本机环境与外部服务" src="docs/architecture/miniapp-technical-architecture.png">
 </picture>
 
 ## MiniApps

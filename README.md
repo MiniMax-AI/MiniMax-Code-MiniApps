@@ -38,14 +38,14 @@ Instead, they would ask AI to research background, organize material, prepare a 
 
 A MiniApp is a MiniMax Plugin running inside the MiniMax Code desktop host across four cooperating layers:
 
-- **Host bridge & permissions:** The Host manages Electron surfaces, on-demand Node process lifecycle, loopback authentication, credentials, and per-grant `permissions` switches, while mounting bundled plugin assets (`skills`, `agents`, `hooks`, and `mcpServers`).
+- **Host bridge & permissions:** The Host manages Electron surfaces, on-demand Node process lifecycle, loopback authentication, credentials, and per-grant `permissions` switches, while registering bundled plugin assets (`skills`, `agents`, `hooks`, and `mcpServers`) for the Agent.
 - **Presentation surfaces (Chromium):** HTML, CSS, and JavaScript render in the side panel (`surface.path`), standalone or floating desktop windows (`surface.window`), or file-extension views (`fileHandlers`). Host credentials stay out of the page; authorized pages interact with the Host through `window.miniapp` (`agent.*`, `session.*`, `tool.request`, `host.*`, `files.subscribe`, `speech.transcribe`).
 - **Application runtime (Node.js):** `start(context)` registers loopback `node:http` routes and resolves once listening; request handlers own domain logic and private persistence under `context.dataDir`, coordinate Agent turns or session observation via `context.agent` / `context.session`, and can expose managed `mcpEndpoints` to the Host MCP client.
-- **Tool, Connector & local access:** Through the unified `context.tool` and `context.connector` gateway, plugins call user-authorized MCP tools and connected providers without handling raw credentials, alongside plugin-managed local CLI subprocesses and outbound HTTPS requests.
+- **Installed MCP, Connectors & local access:** Node handlers call installed MCP and Connector tools through `context.tool` (judged by the user's global permission rules and prompts) or install-granted providers through `context.connector` without handling raw credentials, alongside plugin-managed local file I/O, `child_process` CLIs, and outbound HTTPS requests.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/architecture/miniapp-technical-architecture-en-dark.png">
-  <img alt="MiniApp technical architecture: MiniMax Code Desktop Host, presentation surfaces, Node.js runtime, Host bridge, Agent/conversations, tool/connector gateway, and local/external services" src="docs/architecture/miniapp-technical-architecture-en.png">
+  <img alt="MiniApp technical architecture: MiniMax Code Desktop Host, presentation surfaces, Node.js runtime, bundled plugin assets, Host bridge and permissions, Agent and conversations, installed MCP and Connectors, and local OS and external services" src="docs/architecture/miniapp-technical-architecture-en.png">
 </picture>
 
 ## MiniApps
