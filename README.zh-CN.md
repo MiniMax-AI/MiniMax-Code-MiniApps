@@ -18,10 +18,6 @@
 
 与此同时，各行各业的真实生产力依然扎根于高度专业化的工作环境中。单纯的“对话式交互（Chat UI）”无法替代专业工具的精准控制与复杂视图。未来的专业工作流，不应是让用户离开工作台去迁就 AI，而是让专业工作环境与 AI 深度共生——将 AI 内化为像水电、计算、存储一样可随时调用的底层原子能力。通过构建生长在 Agent OS 之上的专业级 MiniApps，我们致力于连接垂直领域的专业交互界面与底层的 AI 原生算力，重塑各行各业的工作方式。
 
-> *CadQuery Viewer 案例：一句话让 Agent 生成 MiniMax 小章鱼的 3D 模型，想改哪里就直接在模型上指出来。* Agent 先查官方形象作参考，再编写 CadQuery 参数化脚本、自己运行并修正问题，构建结果直接显示在右侧的 Viewer 里。要改的时候，在模型上点一下标出位置（比如嘴巴），写一句“嘴巴染成红色”发回对话——Agent 拿到准确的零件和坐标，改完后 Viewer 自动换成新版本。
-
-![CadQuery Viewer 案例：Agent 生成 MiniMax 小章鱼模型，用户在模型上标注嘴巴并让 Agent 改成红色](plugins/hanzijie/cq-viewer/docs/case-study.gif)
-
 **MiniApp 的产品立场：让人始终参与协作与决策（Human-in-the-Loop）。**
 
 我们尊重每一个行业、每一种职业，也尊重每个人长期积累的专业能力。AI 应该成为你最聪明的执行者，放大你的能力，而不是替你假装拥有专业能力。MiniApp 想做的，就是把从打磨到交付这一被切碎的过程重新接起来。
@@ -40,23 +36,22 @@
 
 ## 架构
 
-MiniApp 运行在 MiniMax Code 桌面宿主中，由四个相互配合的层组成：
+MiniApp 本质上是运行在 MiniMax Code 桌面宿主中的完整 MiniMax Plugin，由四层协同工作：
 
-- **宿主管理层：** 宿主提供 Electron 页面承载、运行时服务、插件安装与发布、Node 进程生命周期、就绪与实例管理，以及权限与凭证管理。宿主控制贯穿各层，但业务逻辑仍由插件负责。
-- **展示层（Chromium / Chrome 引擎）：** MiniApp 页面使用 HTML、CSS 和 JavaScript 实现筛选、表格、图表与交互式渲染；宿主凭证不会交给页面。
-- **应用层（Node.js）：** Node 进程负责数据聚合、转换与深度加工、业务规则和持久化。页面接口与 Agent 工具复用同一套业务服务；Node 还可以为宿主 MCP 客户端提供受管理的 MCP 服务。
-- **能力与数据接入层：** 插件可以使用现有的 Host Connector 能力、可选的插件子进程 CLI，以及统一工具入口，在获得授权后访问 Connector 或 MCP，连接外部业务服务、MCP 服务、本地工具与本地数据。
+- **宿主桥接与权限控制：** 宿主统一管理 Electron 页面承载、按需启停的 Node 进程生命周期、本地回环鉴权、凭证隔离与分组 `permissions` 逐项开关，并挂载同包声明的 `skills`、子代理 `agents`、`hooks` 与 `mcpServers`。
+- **展示层（Chromium 多形态页面）：** 使用 HTML、CSS 和 JavaScript 渲染在对话侧边栏（`surface.path`）、独立/置顶桌面窗口（`surface.window`）或文件扩展名关联视图（`fileHandlers`）中。宿主凭证不进入页面；页面在授权范围内通过 `window.miniapp`（`agent.*`、`session.*`、`tool.request`、`host.*`、`files.subscribe`、`speech.transcribe`）与宿主双向协作。
+- **应用层（Node.js 运行时）：** `start(context)` 注册本地回环 `node:http` 路由并在监听就绪后返回；请求处理函数负责领域逻辑与 `context.dataDir` 私有目录持久化，按需调用 `context.agent` / `context.session` 调度回合或监听会话，并可向宿主 MCP 客户端暴露受管理的 `mcpEndpoints`。
+- **工具网关与本地/外部接入：** 插件通过已落地的 `context.tool` 与 `context.connector` 统一网关在用户授权下调用已安装的 MCP 工具与连接器（无需接触原始密钥），同时可按需自管本地 CLI 子进程与外部 HTTPS 请求。
 
-MiniMax Code Agent 通过宿主 MCP 客户端与 MiniApp 协作。业务请求与页面数据在展示层和应用层之间流转，Agent 的调用与结果由宿主进行中介和管理。这样既能让凭证与控制权留在宿主，也能让领域逻辑与持久化留在插件中。
-
-![MiniApp 技术架构图](docs/architecture/miniapp-technical-architecture.png)
-
-*中文版架构图：MiniMax Code 桌面宿主、展示层、应用层，以及能力与数据接入层。*
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/architecture/miniapp-technical-architecture-dark.png">
+  <img alt="MiniApp 技术架构图：MiniMax Code 桌面宿主、多形态展示层、Node.js 应用运行时、宿主权限桥接、Agent 与会话、统一工具与连接器网关，以及本机与外部服务" src="docs/architecture/miniapp-technical-architecture.png">
+</picture>
 
 ## MiniApps
 
 <!-- miniapps-showcase:start -->
-**共收录 103 款 MiniApp** — [官方与精选](#官方与精选) · [Agent 协作与工作流](#agent-协作与工作流)（17） · [开发、Git 与终端运维](#开发git-与终端运维)（17） · [影像、3D 与创作工坊](#影像3d-与创作工坊)（15） · [写作、办公与业务运营](#写作办公与业务运营)（21） · [模型、Token 用量与配置](#模型token-用量与配置)（13） · [桌面陪伴、学习与生活娱乐](#桌面陪伴学习与生活娱乐)（20）
+**共收录 103 款 MiniApp** — [官方与精选](#官方与精选) · [Agent 协作与工作流](#agent-协作与工作流)（17） · [开发、Git 与终端运维](#开发git-与终端运维)（17） · [影像、3D 与创作工坊](#影像3d-与创作工坊)（16） · [写作、办公与业务运营](#写作办公与业务运营)（21） · [模型、Token 用量与配置](#模型token-用量与配置)（13） · [桌面陪伴、学习与生活娱乐](#桌面陪伴学习与生活娱乐)（19）
 
 ### 官方与精选
 
@@ -189,12 +184,12 @@ MiniMax Code Agent 通过宿主 MCP 客户端与 MiniApp 协作。业务请求�
 <td width="50%" valign="top"><a href="plugins/lyh2008726/ui-motion-library/README.zh-CN.md"><img src="plugins/lyh2008726/ui-motion-library/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/lyh2008726/ui-motion-library/README.zh-CN.md"><strong>UI 动效模式库</strong></a> · <sub><a href="https://github.com/lyh2008726">lyh2008726</a></sub><br>32 个可运行的 UI 交互与动效模式，带可复制代码与全局缓动曲线编辑器。</td>
 </tr>
 <tr>
+<td width="50%" valign="top"><a href="plugins/truckerjjjj-hash/xiaochai-studio/README.zh-CN.md"><img src="plugins/truckerjjjj-hash/xiaochai-studio/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/truckerjjjj-hash/xiaochai-studio/README.zh-CN.md"><strong>小柴生图</strong></a> · <sub><a href="https://github.com/truckerjjjj-hash">truckerjjjj-hash</a></sub><br>用小柴生图 API 生成图片和视频：实时模型与价格、参考图改图、异步视频任务、本地记录与下载。</td>
 <td width="50%" valign="top"><a href="plugins/juzicj/gz-pazhou-city/README.zh-CN.md"><img src="plugins/juzicj/gz-pazhou-city/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/juzicj/gz-pazhou-city/README.zh-CN.md"><strong>广州琶洲—广州塔 3D 场景</strong></a> · <sub><a href="https://github.com/juzicj">juzicj</a></sub><br>按公开地图数据生成的广州琶洲—广州塔一带第三人称 3D 场景：沿着真实街道走动，从琶洲大桥过珠江，看着车流、路灯…</td>
-<td width="50%" valign="top"><a href="plugins/andre-1998/express-media/README.zh-CN.md"><img src="plugins/andre-1998/express-media/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/andre-1998/express-media/README.zh-CN.md"><strong>急件 · 视频投递</strong></a> · <sub><a href="https://github.com/Andre-1998">Andre-1998</a></sub><br>把视频压到各平台能收的体积，并如实告诉你发不发得出去；内置上限表标明每个数字的来源</td>
 </tr>
 <tr>
+<td width="50%" valign="top"><a href="plugins/andre-1998/express-media/README.zh-CN.md"><img src="plugins/andre-1998/express-media/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/andre-1998/express-media/README.zh-CN.md"><strong>急件 · 视频投递</strong></a> · <sub><a href="https://github.com/Andre-1998">Andre-1998</a></sub><br>把视频压到各平台能收的体积，并如实告诉你发不发得出去；内置上限表标明每个数字的来源</td>
 <td width="50%" valign="top"><a href="plugins/eijdmslpk/douyin-extractor/README.zh-CN.md"><img src="plugins/eijdmslpk/douyin-extractor/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/eijdmslpk/douyin-extractor/README.zh-CN.md"><strong>抖音原视频提取</strong></a> · <sub><a href="https://github.com/eijdmslpk">eijdmslpk</a></sub><br>粘贴抖音作品链接或分享文案，自动识别作品类型：视频作品下载最高画质的无水印原视频，图文作品取回全部无水印原图与实况动态段…</td>
-<td width="50%" valign="top"></td>
 </tr>
 </table>
 
@@ -305,29 +300,96 @@ MiniMax Code Agent 通过宿主 MCP 客户端与 MiniApp 协作。业务请求�
 </tr>
 <tr>
 <td width="50%" valign="top"><a href="plugins/meisijiya/learn-workbench/README.zh-CN.md"><img src="plugins/meisijiya/learn-workbench/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/meisijiya/learn-workbench/README.zh-CN.md"><strong>学习工作台</strong></a> · <sub><a href="https://github.com/meisijiya">meisijiya</a></sub><br>按 teach 方法管理学习目录：使命、课纲、每课独立分支会话、划词批注与笔记提炼；课程里的文件链接会在应用内打开对应行</td>
-<td width="50%" valign="top"><a href="plugins/truckerjjjj-hash/xiaochai-studio/README.zh-CN.md"><img src="plugins/truckerjjjj-hash/xiaochai-studio/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/truckerjjjj-hash/xiaochai-studio/README.zh-CN.md"><strong>小柴生图</strong></a> · <sub><a href="https://github.com/truckerjjjj-hash">truckerjjjj-hash</a></sub><br>用小柴生图 API 生成图片和视频：实时模型与价格、参考图改图、异步视频任务、本地记录与下载。</td>
-</tr>
-<tr>
 <td width="50%" valign="top"><a href="plugins/yujiachen-y/xinyu-daily/README.zh-CN.md"><img src="plugins/yujiachen-y/xinyu-daily/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/yujiachen-y/xinyu-daily/README.zh-CN.md"><strong>心屿</strong></a> · <sub><a href="https://github.com/yujiachen-y">yujiachen-y</a></sub><br>像独立小游戏的每日心情小岛：由你的回答决定的今日灵感卡、心情贴纸、小确幸罐子、纠结老虎机、答案之书…</td>
+</tr>
+<tr>
 <td width="50%" valign="top"><a href="plugins/renmiantaohua123/gesture-guitar/README.zh-CN.md"><img src="plugins/renmiantaohua123/gesture-guitar/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/renmiantaohua123/gesture-guitar/README.zh-CN.md"><strong>手势吉他</strong></a> · <sub><a href="https://github.com/renmiantaohua123">yuancoder</a></sub><br>用摄像头捕捉手势弹吉他，内置曲目跟弹与实时判定；手部追踪与音频合成全部在本机完成。</td>
-</tr>
-<tr>
 <td width="50%" valign="top"><a href="plugins/llsktsl-debug/miniapp-52d26296-e0f9-462a-ab2f-e917d2508233/README.zh-CN.md"><img src="plugins/llsktsl-debug/miniapp-52d26296-e0f9-462a-ab2f-e917d2508233/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/llsktsl-debug/miniapp-52d26296-e0f9-462a-ab2f-e917d2508233/README.zh-CN.md"><strong>每日新闻简报</strong></a> · <sub><a href="https://github.com/llsktsl-debug">llsktsl-debug</a></sub><br>每日简报页：汇总境外与独立媒体报道并排除中国大陆官方媒体，另附中文维基百科的历史上的今天、每日人物与每日一图；每小时自动刷新并标出新条目</td>
+</tr>
+<tr>
 <td width="50%" valign="top"><a href="plugins/weekbin/chinese-divination/README.zh-CN.md"><img src="plugins/weekbin/chinese-divination/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/weekbin/chinese-divination/README.zh-CN.md"><strong>灵签易占</strong></a> · <sub><a href="https://github.com/weekbin">weekbin</a></sub><br>梅花易数起卦与解卦：时间、数字、铜钱摇卦、每日一卦四法起卦，按体用生克断吉凶，另备六十四卦全文与干支历法</td>
-</tr>
-<tr>
 <td width="50%" valign="top"><a href="plugins/1602winxp/pomodoro-sit-timer/README.zh-CN.md"><img src="plugins/1602winxp/pomodoro-sit-timer/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/1602winxp/pomodoro-sit-timer/README.zh-CN.md"><strong>番茄钟 · 久坐提醒</strong></a> · <sub><a href="https://github.com/1602WinXP">1602WinXP</a></sub><br>只计时的番茄钟：工作段结束在页面内弹出久坐提醒并响铃，不锁状态、不限制休息时长；提醒音支持单文件或文件夹、顺序/随机播放、单曲循环与响度匹配</td>
-<td width="50%" valign="top"><a href="plugins/roydevch/outfit-coach/README.zh-CN.md"><img src="plugins/roydevch/outfit-coach/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/roydevch/outfit-coach/README.zh-CN.md"><strong>穿搭教练</strong></a> · <sub><a href="https://github.com/RoyDevCh">RoyDevCh</a></sub><br>按身高体重给成套穿搭推荐，每件单品带搜索关键词和购买入口。</td>
 </tr>
 <tr>
+<td width="50%" valign="top"><a href="plugins/roydevch/outfit-coach/README.zh-CN.md"><img src="plugins/roydevch/outfit-coach/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/roydevch/outfit-coach/README.zh-CN.md"><strong>穿搭教练</strong></a> · <sub><a href="https://github.com/RoyDevCh">RoyDevCh</a></sub><br>按身高体重给成套穿搭推荐，每件单品带搜索关键词和购买入口。</td>
 <td width="50%" valign="top"><a href="plugins/hanzijie/self-drive-route-planner/README.zh-CN.md"><img src="plugins/hanzijie/self-drive-route-planner/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/hanzijie/self-drive-route-planner/README.zh-CN.md"><strong>自驾规划</strong></a> · <sub><a href="https://github.com/HanZijie">HanZijie</a></sub><br>【官方插件】规划自驾路线、地点搜索、候选算路与小红书 3:4 行程图；支持演示模式</td>
+</tr>
+<tr>
 <td width="50%" valign="top"><a href="plugins/charmmy2027/charmmy-word-quest-miniapp/README.zh-CN.md"><img src="plugins/charmmy2027/charmmy-word-quest-miniapp/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/charmmy2027/charmmy-word-quest-miniapp/README.zh-CN.md"><strong>茶米元旦英语闯关</strong></a> · <sub><a href="https://github.com/charmmy2027">charmmy2027</a></sub><br>手绘涂鸦风的元旦主题英语闯关游戏：看句子，砍倒举着正确单词的怪兽。</td>
+<td width="50%" valign="top"></td>
 </tr>
 </table>
 <!-- miniapps-showcase:end -->
 
+## 开始使用
+
+### 使用要求
+
+需要支持 MiniApp 的 MiniMax Code 桌面端版本。各作品的 README 会说明已验证的客户端版本、操作系统、所需配置和已知限制，兼容性以具体作品为准。使用较新能力的作品需要较新的客户端，旧版本无法安装：运行 Agent 任务、在独立窗口中打开需要 MiniMax Code 3.1.2 或更高版本；读取你的会话、调用你已安装的工具或使用麦克风需要 3.1.6 或更高版本；使用摄像头或发送系统通知需要 3.1.9 或更高版本；读取你当前所在的 MiniMax Code 页面需要 3.1.11 或更高版本；声明 `surface.widget` 元数据需要 3.1.15 或更高版本；按文件扩展名打开文件需要 3.1.18 或更高版本；使用分组 `permissions` 清单或 `window.miniapp` 接口的作品需要 3.1.20 或更高版本。从 3.1.6 起，你可以在每个作品的插件详情里逐项关闭它声明的权限。
+
+### 1. 下载
+
+点击仓库页面的 **Code → Download ZIP** 并解压，或 clone 仓库：
+
+```sh
+git clone https://github.com/MiniMax-AI/MiniMax-Code-MiniApps.git
+```
+
+在 `plugins/<github-username>/` 下找到想用的作品，阅读其 README，了解它会访问哪些本地文件或网络服务。
+
+### 2. 安装
+
+将**完整插件目录**复制到 `<dataDir>/plugins/`，保留 `.minimax-plugin` 隐藏目录。
+
+`<dataDir>` 默认为用户主目录下的 `.minimax`，即 `~/.minimax`，因此默认安装目录为 `~/.minimax/plugins/`。如果你配置了其他数据目录，请使用实际配置的路径。
+
+以 Token 用量看板为例：
+
+```text
+仓库中：plugins/amszuidas/mcode-token-usage-board/
+安装到：<dataDir>/plugins/mcode-token-usage-board/
+```
+
+安装后的插件清单应位于：
+
+```text
+<dataDir>/plugins/mcode-token-usage-board/.minimax-plugin/plugin.json
+```
+
+作者目录（`amszuidas/`）只用于仓库归类。复制到客户端时，将插件目录直接放入 `plugins/`，不要多套一层作者目录。
+
+从 MiniMax Code 3.1.11 起，也可以不复制文件、直接导入：在插件页点击 **创建**，在 Mini App 下选择 **从 Git 仓库导入**，粘贴插件目录的链接，例如 `https://github.com/MiniMax-AI/MiniMax-Code-MiniApps/tree/main/plugins/amszuidas/mcode-token-usage-board`。客户端会下载整个仓库（超过 200 MiB），5 分钟内没下完就会放弃，网络较慢时请改用手动安装。更早的版本无法从本仓库导入，因为仓库已超过它们 128 MiB 的上限。
+
+### 3. 打开
+
+重新启动 MiniMax Code，确认插件已被识别并启用，再按作品 README 打开 MiniApp。例如，你可以请 Agent 打开“Token 用量看板”。
+
+更新时先关闭 MiniApp 并退出客户端，再替换完整插件目录。备份放在 `plugins/` 之外，数据保留方式按作品说明处理。卸载时同样先关闭应用并退出客户端，再移除对应插件目录；单独保存的应用数据可能仍会保留。
+
+## 贡献作品
+
+欢迎分享工具、游戏、可视化应用和小实验。提交作品只需：
+
+1. Fork 仓库，把 `examples/hello-miniapp/` 复制到 `plugins/<你的-github-username>/<plugin-id>/`，在此基础上开发。插件包规则见 [`docs/`](docs/package-contract.md)（英文）；AI 编码助手会自动读取 [`AGENTS.md`](AGENTS.md)。
+2. 附上 README、许可证和运行所需文件，说明配置方式、数据访问范围与验证情况。
+3. 在插件目录内填写双语 [`catalog.json`](docs/catalog.md)，不改根目录 README 中的生成表格。运行 `npm run check` 后提交 Pull Request。
+
+作者目录使用小写 GitHub username。插件目录名必须与 `.minimax-plugin/plugin.json` 中的 `name` 一致，且**插件 ID 在整个仓库中唯一**，因为安装路径不包含作者目录。
+
+完整说明见[贡献指南](CONTRIBUTING.zh-CN.md)。
+
+## 问题与建议
+
+欢迎通过 [GitHub Issues](https://github.com/MiniMax-AI/MiniMax-Code-MiniApps/issues) 反馈问题、分享作品想法或提出改进建议。反馈插件问题时，请提供插件 ID 和版本、MiniMax Code 版本、操作系统、复现步骤，以及预期和实际结果。日志和截图请移除凭据及私人会话内容。
+
+如果你希望 MiniApp 获得目前还不具备的运行时能力（例如新的 `context` API 或窗口行为），请直接在置顶的[能力愿望单](https://github.com/MiniMax-AI/MiniMax-Code-MiniApps/issues/9)下评论，不必另开 issue。
+
+## 许可证
+
+本仓库采用 [MIT License](LICENSE)。各 MiniApp 以其目录中附带的许可证为准。
+
 <details>
-<summary>全部作品单表索引</summary>
+<summary><sub>机器可读目录索引（供 MiniApp 市场客户端解析）</sub></summary>
 
 <!-- miniapps-catalog:start -->
 | MiniApp | 功能 | 作者 |
@@ -438,117 +500,3 @@ MiniMax Code Agent 通过宿主 MCP 客户端与 MiniApp 协作。业务请求�
 <!-- miniapps-catalog:end -->
 
 </details>
-
-<details>
-<summary>预览：Cutline</summary>
-
-![Cutline 编辑器，使用合成素材展示标题与多轨时间线](plugins/klarkxy/cutline/docs/editor-zh-CN.png)
-
-![Cutline 导出面板，展示范围、预设、视频与音频设置](plugins/klarkxy/cutline/docs/export-zh-CN.png)
-
-预览使用合成工程。安装、剪辑、导出和数据访问说明见 [Cutline README](plugins/klarkxy/cutline/README.zh-CN.md)。
-
-</details>
-
-<details>
-<summary>预览：AI 节点画布</summary>
-
-![AI 节点画布，展示无限画布上的三节点「参考图 → 反推提示词 → 复刻」工作流](plugins/antianqi/ai-node-canvas/docs/preview.png)
-
-预览展示内置的三节点模板。安装、能力范围与数据访问说明见作品 [README](plugins/antianqi/ai-node-canvas/README.zh-CN.md)。
-
-</details>
-
-<details>
-<summary>预览：仓库透视</summary>
-
-![仓库透视，使用合成仓库数据展示代码地图与负责人分布](plugins/yujiachen-y/repo-xray/docs/preview.jpg)
-
-预览使用合成仓库数据，界面支持中英双语切换。Git 历史分析口径、数据访问与兼容性说明见作品 [README](plugins/yujiachen-y/repo-xray/README.zh-CN.md)。
-
-</details>
-
-<details>
-<summary>预览：磁盘透视</summary>
-
-![磁盘透视，使用合成数据展示旭日图空间地图与目录占用明细](plugins/zch0227/disk-insight/docs/preview-map.png)
-
-预览使用合成数据。安全分级、删除确认机制与兼容性说明见作品 [README](plugins/zch0227/disk-insight/README.zh-CN.md)。
-
-</details>
-
-<details>
-<summary>预览：Token 用量看板</summary>
-
-![Token 用量看板，使用合成数据展示用量趋势](plugins/amszuidas/mcode-token-usage-board/docs/preview.png)
-
-预览使用合成数据，应用界面目前为中文。数据访问范围、统计口径和兼容性说明见作品 [README](plugins/amszuidas/mcode-token-usage-board/README.zh-CN.md)。
-
-</details>
-
-## 开始使用
-
-### 使用要求
-
-需要支持 MiniApp 的 MiniMax Code 桌面端版本。各作品的 README 会说明已验证的客户端版本、操作系统、所需配置和已知限制，兼容性以具体作品为准。使用较新能力的作品需要较新的客户端，旧版本无法安装：运行 Agent 任务、在独立窗口中打开需要 MiniMax Code 3.1.2 或更高版本；读取你的会话、调用你已安装的工具或使用麦克风需要 3.1.6 或更高版本；使用摄像头或发送系统通知需要 3.1.9 或更高版本；读取你当前所在的 MiniMax Code 页面需要 3.1.11 或更高版本；以桌面小组件形态展示需要 3.1.15 或更高版本；按文件扩展名打开文件需要 3.1.18 或更高版本；使用分组 `permissions` 清单或 `window.miniapp` 接口的作品需要 3.1.20 或更高版本。从 3.1.6 起，你可以在每个作品的插件详情里逐项关闭它声明的权限。
-
-### 1. 下载
-
-点击仓库页面的 **Code → Download ZIP** 并解压，或 clone 仓库：
-
-```sh
-git clone https://github.com/MiniMax-AI/MiniMax-Code-MiniApps.git
-```
-
-在 `plugins/<github-username>/` 下找到想用的作品，阅读其 README，了解它会访问哪些本地文件或网络服务。
-
-### 2. 安装
-
-将**完整插件目录**复制到 `<dataDir>/plugins/`，保留 `.minimax-plugin` 隐藏目录。
-
-`<dataDir>` 默认为用户主目录下的 `.minimax`，即 `~/.minimax`，因此默认安装目录为 `~/.minimax/plugins/`。如果你配置了其他数据目录，请使用实际配置的路径。
-
-以 Token 用量看板为例：
-
-```text
-仓库中：plugins/amszuidas/mcode-token-usage-board/
-安装到：<dataDir>/plugins/mcode-token-usage-board/
-```
-
-安装后的插件清单应位于：
-
-```text
-<dataDir>/plugins/mcode-token-usage-board/.minimax-plugin/plugin.json
-```
-
-作者目录（`amszuidas/`）只用于仓库归类。复制到客户端时，将插件目录直接放入 `plugins/`，不要多套一层作者目录。
-
-从 MiniMax Code 3.1.11 起，也可以不复制文件、直接导入：在插件页点击 **创建**，在 Mini App 下选择 **从 Git 仓库导入**，粘贴插件目录的链接，例如 `https://github.com/MiniMax-AI/MiniMax-Code-MiniApps/tree/main/plugins/amszuidas/mcode-token-usage-board`。客户端会下载整个仓库（超过 200 MiB），5 分钟内没下完就会放弃，网络较慢时请改用手动安装。更早的版本无法从本仓库导入，因为仓库已超过它们 128 MiB 的上限。
-
-### 3. 打开
-
-重新启动 MiniMax Code，确认插件已被识别并启用，再按作品 README 打开 MiniApp。例如，你可以请 Agent 打开“Token 用量看板”。
-
-更新时先关闭 MiniApp 并退出客户端，再替换完整插件目录。备份放在 `plugins/` 之外，数据保留方式按作品说明处理。卸载时同样先关闭应用并退出客户端，再移除对应插件目录；单独保存的应用数据可能仍会保留。
-
-## 贡献作品
-
-欢迎分享工具、游戏、可视化应用和小实验。提交作品只需：
-
-1. Fork 仓库，把 `examples/hello-miniapp/` 复制到 `plugins/<你的-github-username>/<plugin-id>/`，在此基础上开发。插件包规则见 [`docs/`](docs/package-contract.md)（英文）；AI 编码助手会自动读取 [`AGENTS.md`](AGENTS.md)。
-2. 附上 README、许可证和运行所需文件，说明配置方式、数据访问范围与验证情况。
-3. 在插件目录内填写双语 [`catalog.json`](docs/catalog.md)，不改根目录 README 中的生成表格。运行 `npm run check` 后提交 Pull Request。
-
-作者目录使用小写 GitHub username。插件目录名必须与 `.minimax-plugin/plugin.json` 中的 `name` 一致，且**插件 ID 在整个仓库中唯一**，因为安装路径不包含作者目录。
-
-完整说明见[贡献指南](CONTRIBUTING.zh-CN.md)。
-
-## 问题与建议
-
-欢迎通过 [GitHub Issues](https://github.com/MiniMax-AI/MiniMax-Code-MiniApps/issues) 反馈问题、分享作品想法或提出改进建议。反馈插件问题时，请提供插件 ID 和版本、MiniMax Code 版本、操作系统、复现步骤，以及预期和实际结果。日志和截图请移除凭据及私人会话内容。
-
-如果你希望 MiniApp 获得目前还不具备的运行时能力（例如新的 `context` API 或窗口行为），请直接在置顶的[能力愿望单](https://github.com/MiniMax-AI/MiniMax-Code-MiniApps/issues/9)下评论，不必另开 issue。
-
-## 许可证
-
-本仓库采用 [MIT License](LICENSE)。各 MiniApp 以其目录中附带的许可证为准。
