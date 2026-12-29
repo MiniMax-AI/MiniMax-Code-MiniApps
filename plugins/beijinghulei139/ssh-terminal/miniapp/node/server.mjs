@@ -20222,8 +20222,10 @@ var AppError = class extends Error {
 // src/server/ssh.mjs
 var import_ssh2 = __toESM(require_lib2(), 1);
 import { createHash, randomUUID } from "node:crypto";
+import { posix as posix2 } from "node:path";
 
 // src/server/validation.mjs
+import { posix } from "node:path";
 var CONTROL_RE = /[\u0000-\u001f\u007f]/;
 var HOST_RE = /^[^\s/\\@]+$/u;
 function invalid(message) {
@@ -20317,6 +20319,22 @@ function normalizeHistoryLimit(value) {
   if (!Number.isInteger(n) || n < 1) return 20;
   return Math.min(50, n);
 }
+function normalizeUploadName(value) {
+  if (typeof value !== "string" || !value) throw invalid("\u8BF7\u63D0\u4F9B\u8981\u4E0A\u4F20\u7684\u6587\u4EF6\u540D");
+  if (value === "." || value === "..") throw invalid("\u6587\u4EF6\u540D\u4E0D\u5408\u6CD5");
+  if (value.includes("/") || value.includes("\\")) throw invalid("\u6587\u4EF6\u540D\u4E0D\u80FD\u5305\u542B\u8DEF\u5F84\u5206\u9694\u7B26");
+  if (CONTROL_RE.test(value)) throw invalid("\u6587\u4EF6\u540D\u5305\u542B\u4E0D\u652F\u6301\u7684\u63A7\u5236\u5B57\u7B26");
+  if (Buffer.byteLength(value, "utf8") > 255) throw invalid("\u6587\u4EF6\u540D\u8FC7\u957F");
+  return value;
+}
+function normalizeRemoteDir(value) {
+  if (typeof value !== "string" || !value) throw invalid("\u8BF7\u63D0\u4F9B\u670D\u52A1\u5668\u76EE\u5F55\u8DEF\u5F84");
+  if (value.includes("\0") || /[\r\n]/.test(value)) throw invalid("\u670D\u52A1\u5668\u76EE\u5F55\u8DEF\u5F84\u683C\u5F0F\u4E0D\u6B63\u786E");
+  if (!value.startsWith("/")) throw invalid("\u670D\u52A1\u5668\u76EE\u5F55\u5FC5\u987B\u662F\u4EE5 / \u5F00\u5934\u7684\u7EDD\u5BF9\u8DEF\u5F84");
+  if (Buffer.byteLength(value, "utf8") > 4096) throw invalid("\u670D\u52A1\u5668\u76EE\u5F55\u8DEF\u5F84\u8FC7\u957F");
+  const normalized = posix.normalize(value).replace(/\/+$/, "");
+  return normalized || "/";
+}
 function normalizeThemeId(value, allowedIds, fallback) {
   if (value === void 0) return fallback;
   if (typeof value !== "string" || !allowedIds.includes(value)) {
@@ -20338,6 +20356,85 @@ var METRICS_FIRST_DELAY_MS = 1200;
 var METRICS_INTERVAL_MS = 4e3;
 var METRICS_TIMEOUT_MS = 5e3;
 var METRICS_OUTPUT_LIMIT = 32 * 1024;
+var CWD_PROBE_TIMEOUT_MS = 2500;
+var CWD_PROBE_OUTPUT_LIMIT = 4096;
+var MAX_UPLOAD_BYTES = 512 * 1024 * 1024;
+var MAX_CONCURRENT_UPLOADS = 3;
+var CWD_PROBE_COMMAND = [
+  "ppid=$PPID;",
+  "for d in /proc/[0-9]*; do",
+  'p=${d##*/}; [ "$p" = "$$" ] && continue;',
+  'pp=""; while IFS= read -r l; do case "$l" in PPid:*) set -- $l; pp=$2; break;; esac; done < "$d/status" 2>/dev/null;',
+  '[ "$pp" = "$ppid" ] || continue;',
+  'c=$(cat "$d/comm" 2>/dev/null); case "$c" in bash|sh|zsh|dash|ash|ksh|fish|mksh) ;; *) continue;; esac;',
+  `m=$(tr '\\0' ' ' < "$d/cmdline" 2>/dev/null); case "$m" in *" -c "*) continue;; esac;`,
+  'readlink "$d/cwd" 2>/dev/null && exit 0;',
+  "done; exit 1 # mcssh-cwd-probe"
+].join(" ");
+function normalizeRemoteDirPath(value) {
+  if (typeof value !== "string") return null;
+  const line = value.split(/\r?\n/, 1)[0].replace(/\r$/, "");
+  if (!line || !line.startsWith("/") || line.includes("\0")) return null;
+  if (Buffer.byteLength(line, "utf8") > 4096) return null;
+  return line;
+}
+function joinRemotePath(dir, name) {
+  return dir === "/" ? `/${name}` : `${dir.replace(/\/+$/, "")}/${name}`;
+}
+function stripLeadingCdOptions(raw) {
+  let arg = raw.trim();
+  while (true) {
+    if (arg.startsWith("-- ") || arg === "--") {
+      arg = arg.slice(2).trim();
+      continue;
+    }
+    if (/^-[LP](?:\s+|$)/.test(arg)) {
+      arg = arg.slice(2).trim();
+      continue;
+    }
+    break;
+  }
+  return arg;
+}
+function parseCdArgument(raw) {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  const quote = trimmed[0];
+  if (quote === "'" || quote === '"') {
+    let out2 = "";
+    for (let i = 1; i < trimmed.length; i += 1) {
+      const ch = trimmed[i];
+      if (quote === '"' && ch === "\\" && i + 1 < trimmed.length) {
+        i += 1;
+        out2 += trimmed[i];
+        continue;
+      }
+      if (ch === quote) return out2;
+      out2 += ch;
+    }
+    return out2;
+  }
+  let out = "";
+  for (let i = 0; i < trimmed.length; i += 1) {
+    const ch = trimmed[i];
+    if (ch === "\\" && i + 1 < trimmed.length) {
+      i += 1;
+      out += trimmed[i];
+      continue;
+    }
+    if (/\s/.test(ch)) break;
+    out += ch;
+  }
+  return out;
+}
+function describeSftpError(error, dir) {
+  const code = error && error.code;
+  if (code === 2) return `\u76EE\u6807\u76EE\u5F55\u4E0D\u5B58\u5728\uFF1A${dir}`;
+  if (code === 3) return `\u6CA1\u6709\u5199\u5165\u6743\u9650\uFF1A${dir}`;
+  if (code === 4) return "SFTP \u670D\u52A1\u5668\u8FD4\u56DE\u9519\u8BEF";
+  const text = error && typeof error.message === "string" ? error.message : "";
+  return text ? text.slice(0, 160) : "\u672A\u77E5\u9519\u8BEF";
+}
 function clampPercent(value) {
   if (!Number.isFinite(value)) return null;
   return Math.max(0, Math.min(100, Math.round(value)));
@@ -20467,6 +20564,18 @@ var TerminalSession = class {
     this.metricsInFlight = false;
     this.metricsUnavailable = false;
     this.metricsTimer = null;
+    this.cwd = null;
+    this.prevCwd = null;
+    this.homeDir = null;
+    this.homePromise = null;
+    this.cwdQueue = Promise.resolve();
+    this.sftp = null;
+    this.sftpPromise = null;
+    this.uploads = 0;
+    this.pendingUploadRejects = /* @__PURE__ */ new Set();
+    this.inputLine = [];
+    this.inputUnreliable = false;
+    this.inputEscState = 0;
   }
   start() {
     const password = this.password;
@@ -20559,8 +20668,9 @@ var TerminalSession = class {
       }
     }
     this.manager.logger.info("ssh.session.connected", { sessionId: this.id });
-    this.broadcast({ type: "status", state: "connected", connectedAt: this.connectedAt });
+    this.broadcast({ type: "status", state: "connected", connectedAt: this.connectedAt, cwd: this.cwd });
     this.startMetrics();
+    void this.getHomeDir().catch(() => void 0);
     stream.on("data", (chunk) => {
       if (this.finished) return;
       this.appendOutput(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
@@ -20625,7 +20735,8 @@ var TerminalSession = class {
       cols: this.cols,
       rows: this.rows,
       error: this.error,
-      metrics: this.metrics
+      metrics: this.metrics,
+      cwd: this.cwd
     });
     for (const chunk of this.scrollback) {
       this.sendTo(subscriber, { type: "data", data: chunk.toString("base64") });
@@ -20675,6 +20786,376 @@ var TerminalSession = class {
       this.stream.write(Buffer.from(text, "utf8"));
     } catch {
       throw new AppError("SESSION_NOT_CONNECTED", "\u53D1\u9001\u5931\u8D25\uFF1A\u8FDE\u63A5\u5DF2\u65AD\u5F00", 409);
+    }
+    this.trackInput(text);
+  }
+  /* ---------- Current directory ---------- */
+  trackInput(text) {
+    for (const ch of text) {
+      const code = ch.codePointAt(0);
+      if (this.inputEscState === 1) {
+        if (ch === "[" || ch === "]" || ch === "O") this.inputEscState = 2;
+        else this.inputEscState = 0;
+        continue;
+      }
+      if (this.inputEscState === 2) {
+        if (code >= 64 && code <= 126) this.inputEscState = 0;
+        continue;
+      }
+      if (ch === "\x1B") {
+        this.inputEscState = 1;
+        this.inputUnreliable = true;
+        continue;
+      }
+      if (ch === "\r" || ch === "\n") {
+        if (!this.inputUnreliable) this.submitInputLine();
+        this.inputLine = [];
+        this.inputUnreliable = false;
+        continue;
+      }
+      if (ch === "\x7F" || ch === "\b") {
+        this.inputLine.pop();
+        continue;
+      }
+      if (ch === "" || ch === "") {
+        this.inputLine = [];
+        this.inputUnreliable = false;
+        continue;
+      }
+      if (ch === "") {
+        while (this.inputLine.length && /\s/.test(this.inputLine[this.inputLine.length - 1])) {
+          this.inputLine.pop();
+        }
+        while (this.inputLine.length && !/\s/.test(this.inputLine[this.inputLine.length - 1])) {
+          this.inputLine.pop();
+        }
+        continue;
+      }
+      if (ch === "	") {
+        this.inputUnreliable = true;
+        continue;
+      }
+      if (code < 32) continue;
+      if (this.inputLine.length < 4096) this.inputLine.push(ch);
+    }
+  }
+  submitInputLine() {
+    const line = this.inputLine.join("");
+    this.inputLine = [];
+    const trimmed = line.trim();
+    if (!trimmed) return;
+    const firstSegment = trimmed.split(/\s*(?:&&|\|\||;|\|)\s*/)[0].trim();
+    const match = /^cd(?:\s+([\s\S]*))?$/.exec(firstSegment);
+    if (!match) return;
+    const arg = parseCdArgument(stripLeadingCdOptions(match[1] || ""));
+    if (!arg) {
+      if (this.homeDir) this.queueCwdChange(this.homeDir);
+      else void this.getHomeDir().then((home) => this.queueCwdChange(home)).catch(() => void 0);
+      return;
+    }
+    if (arg === "-") {
+      if (this.prevCwd) this.queueCwdChange(this.prevCwd);
+      return;
+    }
+    if (arg === "~" || arg.startsWith("~/")) {
+      const suffix = arg.slice(1);
+      if (this.homeDir) this.queueCwdChange(this.homeDir + suffix);
+      else {
+        void this.getHomeDir().then((home) => this.queueCwdChange(home + suffix)).catch(() => void 0);
+      }
+      return;
+    }
+    if (arg.startsWith("~")) return;
+    if (arg.startsWith("/")) {
+      this.queueCwdChange(arg);
+      return;
+    }
+    if (this.cwd) this.queueCwdChange(posix2.join(this.cwd, arg));
+  }
+  queueCwdChange(target) {
+    this.cwdQueue = this.cwdQueue.then(async () => {
+      if (this.finished || this.state !== "connected") return;
+      let resolved;
+      try {
+        resolved = await this.sftpRealpath(target);
+      } catch {
+        return;
+      }
+      const cwd = normalizeRemoteDirPath(resolved);
+      if (!cwd || cwd === this.cwd) return;
+      this.prevCwd = this.cwd;
+      this.cwd = cwd;
+      this.broadcast({ type: "cwd", cwd });
+    }).catch(() => void 0);
+  }
+  getSftp() {
+    if (this.sftp) return Promise.resolve(this.sftp);
+    if (this.sftpPromise) return this.sftpPromise;
+    let promise;
+    promise = new Promise((resolve, reject) => {
+      if (this.finished || this.state !== "connected") {
+        reject(new AppError("SESSION_NOT_CONNECTED", "\u5F53\u524D\u8FDE\u63A5\u4E0D\u53EF\u7528\uFF0C\u8BF7\u91CD\u65B0\u8FDE\u63A5\u540E\u518D\u4E0A\u4F20\u6587\u4EF6", 409));
+        return;
+      }
+      try {
+        this.conn.sftp((error, sftp) => {
+          if (this.sftpPromise === promise) this.sftpPromise = null;
+          if (error || !sftp) {
+            reject(error || new Error("SFTP channel unavailable"));
+            return;
+          }
+          if (this.finished) {
+            try {
+              sftp.end();
+            } catch {
+            }
+            reject(new AppError("SESSION_NOT_CONNECTED", "\u5F53\u524D\u8FDE\u63A5\u4E0D\u53EF\u7528\uFF0C\u8BF7\u91CD\u65B0\u8FDE\u63A5\u540E\u518D\u4E0A\u4F20\u6587\u4EF6", 409));
+            return;
+          }
+          this.sftp = sftp;
+          sftp.on("error", (sftpError) => {
+            this.manager.logger.warn("ssh.sftp.error", {
+              sessionId: this.id,
+              code: sftpError && sftpError.code ? String(sftpError.code) : "UNKNOWN"
+            });
+            this.dropSftp(sftp);
+          });
+          sftp.on("close", () => this.dropSftp(sftp));
+          resolve(sftp);
+        });
+      } catch (error) {
+        reject(error);
+      }
+    });
+    this.sftpPromise = promise;
+    promise.catch(() => {
+      if (this.sftpPromise === promise) this.sftpPromise = null;
+    });
+    return promise;
+  }
+  dropSftp(sftp) {
+    if (this.sftp === sftp) this.sftp = null;
+    this.sftpPromise = null;
+  }
+  sftpRealpath(remotePath) {
+    return this.getSftp().then(
+      (sftp) => new Promise((resolve, reject) => {
+        sftp.realpath(remotePath, (error, absolute) => {
+          if (error) reject(error);
+          else resolve(absolute);
+        });
+      })
+    );
+  }
+  getHomeDir() {
+    if (this.homeDir) return Promise.resolve(this.homeDir);
+    if (!this.homePromise) {
+      this.homePromise = this.sftpRealpath(".").then((dir) => {
+        const home = normalizeRemoteDirPath(dir);
+        if (!home) throw new Error("invalid home directory");
+        this.homeDir = home;
+        if (!this.cwd) {
+          this.cwd = home;
+          this.broadcast({ type: "cwd", cwd: home });
+        }
+        return home;
+      }).catch((error) => {
+        this.homePromise = null;
+        throw error;
+      });
+    }
+    return this.homePromise;
+  }
+  probeCwdViaProc() {
+    if (this.finished || this.state !== "connected") return Promise.resolve(null);
+    return new Promise((resolve) => {
+      let settled = false;
+      let channel = null;
+      let timer = null;
+      const done = (value) => {
+        if (settled) return;
+        settled = true;
+        if (timer) clearTimeout(timer);
+        resolve(value);
+      };
+      timer = setTimeout(() => {
+        try {
+          channel?.end();
+        } catch {
+        }
+        done(null);
+      }, CWD_PROBE_TIMEOUT_MS);
+      timer.unref?.();
+      try {
+        this.conn.exec(CWD_PROBE_COMMAND, (error, stream) => {
+          if (settled) {
+            try {
+              stream?.end();
+            } catch {
+            }
+            return;
+          }
+          if (error || !stream) {
+            done(null);
+            return;
+          }
+          channel = stream;
+          let output = "";
+          stream.on("data", (chunk) => {
+            if (settled) return;
+            output += Buffer.isBuffer(chunk) ? chunk.toString("utf8") : String(chunk);
+            if (output.length > CWD_PROBE_OUTPUT_LIMIT) {
+              try {
+                stream.end();
+              } catch {
+              }
+              done(null);
+            }
+          });
+          stream.on("error", () => done(null));
+          stream.on("close", (code) => {
+            if (typeof code === "number" && code !== 0) {
+              done(null);
+              return;
+            }
+            done(normalizeRemoteDirPath(output));
+          });
+        });
+      } catch {
+        done(null);
+      }
+    });
+  }
+  async resolveCwd() {
+    if (this.finished || this.state !== "connected") return { cwd: null, source: "unknown" };
+    const probed = await this.probeCwdViaProc();
+    if (probed) return { cwd: probed, source: "proc" };
+    if (this.cwd) return { cwd: this.cwd, source: "tracked" };
+    try {
+      const home = await this.getHomeDir();
+      if (home) return { cwd: home, source: "home" };
+    } catch {
+    }
+    return { cwd: null, source: "unknown" };
+  }
+  /* ---------- Upload ---------- */
+  async upload({ name, dir, overwrite = false, req }) {
+    if (this.finished || this.state !== "connected") {
+      throw new AppError("SESSION_NOT_CONNECTED", "\u5F53\u524D\u8FDE\u63A5\u4E0D\u53EF\u7528\uFF0C\u8BF7\u91CD\u65B0\u8FDE\u63A5\u540E\u518D\u4E0A\u4F20\u6587\u4EF6", 409);
+    }
+    if (this.uploads >= MAX_CONCURRENT_UPLOADS) {
+      throw new AppError("TOO_MANY_UPLOADS", "\u540C\u65F6\u4E0A\u4F20\u7684\u6587\u4EF6\u8FC7\u591A\uFF0C\u8BF7\u7A0D\u540E\u518D\u8BD5", 429);
+    }
+    this.uploads += 1;
+    try {
+      let targetDir = dir || null;
+      if (!targetDir) {
+        const resolved = await this.resolveCwd();
+        targetDir = resolved.cwd;
+        if (!targetDir) {
+          throw new AppError(
+            "CWD_UNKNOWN",
+            "\u65E0\u6CD5\u786E\u5B9A\u670D\u52A1\u5668\u5F53\u524D\u76EE\u5F55\uFF0C\u8BF7\u786E\u8BA4\u7EC8\u7AEF\u5DF2\u767B\u5F55\u4E14\u670D\u52A1\u5668\u652F\u6301 SFTP",
+            409
+          );
+        }
+      }
+      let sftp;
+      try {
+        sftp = await this.getSftp();
+      } catch (error) {
+        if (error instanceof AppError) throw error;
+        throw new AppError("SFTP_UNAVAILABLE", "\u65E0\u6CD5\u6253\u5F00 SFTP \u901A\u9053\uFF1A\u670D\u52A1\u5668\u53EF\u80FD\u7981\u7528\u4E86 SFTP \u5B50\u7CFB\u7EDF\uFF0C\u6216\u8FDE\u63A5\u5DF2\u65AD\u5F00", 502);
+      }
+      const remotePath = joinRemotePath(targetDir, name);
+      const existing = await new Promise((resolve, reject) => {
+        sftp.stat(remotePath, (error, stats) => {
+          if (error) {
+            if (error.code === 2) {
+              resolve(null);
+              return;
+            }
+            reject(error);
+            return;
+          }
+          resolve(stats || null);
+        });
+      }).catch((error) => {
+        throw new AppError("UPLOAD_FAILED", `\u65E0\u6CD5\u68C0\u67E5\u76EE\u6807\u6587\u4EF6\uFF1A${describeSftpError(error, targetDir)}`, 500);
+      });
+      if (existing) {
+        const isDirectory = typeof existing.isDirectory === "function" ? existing.isDirectory() : Boolean(existing.mode && (existing.mode & 61440) === 16384);
+        if (isDirectory) throw new AppError("TARGET_IS_DIRECTORY", `\u76EE\u6807\u8DEF\u5F84\u5DF2\u5B58\u5728\u540C\u540D\u76EE\u5F55\uFF1A${name}`, 409);
+        if (!overwrite) throw new AppError("FILE_EXISTS", `\u6587\u4EF6\u300C${name}\u300D\u5DF2\u5B58\u5728`, 409);
+      }
+      const size = await new Promise((resolve, reject) => {
+        let settled = false;
+        let received = 0;
+        let ws = null;
+        const fail = (error, { cleanup = true } = {}) => {
+          if (settled) return;
+          settled = true;
+          this.pendingUploadRejects.delete(cancel);
+          if (ws) {
+            try {
+              ws.destroy();
+            } catch {
+            }
+            if (cleanup) sftp.unlink(remotePath, () => void 0);
+          }
+          try {
+            if (!req.readableEnded) req.resume();
+          } catch {
+          }
+          reject(error);
+        };
+        const cancel = (error) => fail(error);
+        this.pendingUploadRejects.add(cancel);
+        try {
+          ws = sftp.createWriteStream(remotePath, { flags: "w" });
+        } catch (error) {
+          fail(new AppError("UPLOAD_FAILED", `\u4E0A\u4F20\u5931\u8D25\uFF1A${describeSftpError(error, targetDir)}`, 500), {
+            cleanup: false
+          });
+          return;
+        }
+        ws.on("error", (error) => {
+          fail(new AppError("UPLOAD_FAILED", `\u4E0A\u4F20\u5931\u8D25\uFF1A${describeSftpError(error, targetDir)}`, 500));
+        });
+        ws.on("close", () => {
+          if (settled) return;
+          settled = true;
+          this.pendingUploadRejects.delete(cancel);
+          resolve(received);
+        });
+        req.on("data", (chunk) => {
+          if (settled) return;
+          received += chunk.length;
+          if (received > MAX_UPLOAD_BYTES) {
+            req.resume();
+            fail(new AppError("FILE_TOO_LARGE", "\u6587\u4EF6\u8FC7\u5927\uFF0C\u5355\u4E2A\u6587\u4EF6\u6700\u5927\u652F\u6301 512 MB", 413));
+            return;
+          }
+          if (!ws.write(chunk)) {
+            req.pause();
+            ws.once("drain", () => {
+              if (!settled) req.resume();
+            });
+          }
+        });
+        req.on("end", () => {
+          if (settled) return;
+          try {
+            ws.end();
+          } catch {
+          }
+        });
+        req.on("aborted", () => fail(new AppError("REQUEST_ABORTED", "\u4E0A\u4F20\u5DF2\u4E2D\u65AD", 400)));
+        req.on("error", () => fail(new AppError("REQUEST_ABORTED", "\u4E0A\u4F20\u5DF2\u4E2D\u65AD", 400)));
+      });
+      return { name, path: remotePath, size };
+    } finally {
+      this.uploads -= 1;
     }
   }
   resize(body) {
@@ -20802,6 +21283,19 @@ var TerminalSession = class {
       clearTimeout(this.metricsTimer);
       this.metricsTimer = null;
     }
+    for (const cancel of [...this.pendingUploadRejects]) {
+      try {
+        cancel(new AppError("SESSION_NOT_CONNECTED", "\u8FDE\u63A5\u5DF2\u65AD\u5F00\uFF0C\u4E0A\u4F20\u5DF2\u4E2D\u6B62", 409));
+      } catch {
+      }
+    }
+    this.pendingUploadRejects.clear();
+    try {
+      this.sftp?.end();
+    } catch {
+    }
+    this.sftp = null;
+    this.sftpPromise = null;
     this.error = state === "error" && code ? { code, message } : null;
     this.endMessage = message || null;
     if (this.error) this.broadcast({ type: "error", ...this.error });
@@ -20859,7 +21353,8 @@ var TerminalSession = class {
       rows: this.rows,
       connectedAt: this.connectedAt,
       error: this.error,
-      metrics: this.metrics
+      metrics: this.metrics,
+      cwd: this.cwd
     };
   }
 };
@@ -21752,7 +22247,7 @@ var Store = class {
 };
 
 // src/server/index.mjs
-var APP_VERSION = "1.1.8";
+var APP_VERSION = "1.1.9";
 var BODY_LIMIT_BYTES = 256 * 1024;
 var HTML_CSP = [
   "default-src 'self'",
@@ -21979,6 +22474,39 @@ async function start(context) {
       session.subscribe(req, res);
       return void 0;
     }
+    const cwdMatch = /^\/api\/sessions\/([^/]+)\/cwd$/.exec(pathname);
+    if (cwdMatch) {
+      if (method !== "GET") return methodNotAllowed(res, ["GET"]);
+      const session = manager.get(safeDecode(cwdMatch[1]));
+      if (!session) throw new AppError("SESSION_NOT_FOUND", "\u4F1A\u8BDD\u4E0D\u5B58\u5728\u6216\u5DF2\u7ED3\u675F", 404);
+      const resolved = await session.resolveCwd();
+      if (!resolved.cwd) {
+        throw new AppError("CWD_UNKNOWN", "\u65E0\u6CD5\u786E\u5B9A\u670D\u52A1\u5668\u5F53\u524D\u76EE\u5F55\uFF0C\u8BF7\u786E\u8BA4\u7EC8\u7AEF\u5DF2\u767B\u5F55\u4E14\u670D\u52A1\u5668\u652F\u6301 SFTP", 409);
+      }
+      return sendJson(res, 200, { cwd: resolved.cwd, source: resolved.source });
+    }
+    const uploadMatch = /^\/api\/sessions\/([^/]+)\/upload$/.exec(pathname);
+    if (uploadMatch) {
+      if (method !== "POST") return methodNotAllowed(res, ["POST"]);
+      const session = manager.get(safeDecode(uploadMatch[1]));
+      if (!session) throw new AppError("SESSION_NOT_FOUND", "\u4F1A\u8BDD\u4E0D\u5B58\u5728\u6216\u5DF2\u7ED3\u675F", 404);
+      const name = normalizeUploadName(url.searchParams.get("name"));
+      const dirParam = url.searchParams.get("dir");
+      const dir = dirParam ? normalizeRemoteDir(dirParam) : void 0;
+      const overwrite = url.searchParams.get("overwrite") === "1";
+      let file;
+      try {
+        file = await session.upload({ name, dir, overwrite, req });
+      } catch (error) {
+        try {
+          if (!req.readableEnded && !req.destroyed) req.resume();
+        } catch {
+        }
+        throw error;
+      }
+      logger.info("ssh.upload.completed", { sessionId: session.id, size: file.size });
+      return sendJson(res, 200, { file });
+    }
     const inputMatch = /^\/api\/sessions\/([^/]+)\/(input|resize|disconnect)$/.exec(pathname);
     if (inputMatch) {
       if (method !== "POST") return methodNotAllowed(res, ["POST"]);
@@ -22023,6 +22551,7 @@ async function start(context) {
       });
     });
   });
+  server.requestTimeout = 30 * 60 * 1e3;
   server.on("clientError", (_error, socket) => {
     if (socket.writable) socket.end("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
   });
