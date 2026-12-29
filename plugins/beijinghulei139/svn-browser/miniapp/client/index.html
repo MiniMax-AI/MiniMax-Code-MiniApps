@@ -25,6 +25,36 @@
           </div>
         </div>
         <div class="header-actions">
+          <div id="themePicker" class="theme-picker">
+            <button
+              id="themeBtn"
+              type="button"
+              class="btn btn-secondary theme-btn"
+              aria-haspopup="listbox"
+              aria-expanded="false"
+              aria-controls="themeMenu"
+              aria-label="切换护眼模式"
+              title="切换护眼模式"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3a9 9 0 1 0 0 18 2.5 2.5 0 0 0 0-5 2.5 2.5 0 0 1 0-5h3.5A4.5 4.5 0 0 0 20 6.5 9 9 0 0 0 12 3Z" />
+                <circle cx="7.5" cy="10.5" r="1" fill="currentColor" stroke="none" />
+                <circle cx="10.5" cy="7" r="1" fill="currentColor" stroke="none" />
+                <circle cx="15" cy="7" r="1" fill="currentColor" stroke="none" />
+              </svg>
+              <span id="themeLabel">跟随系统</span>
+              <svg class="theme-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="m6 9 6 6 6-6" />
+              </svg>
+            </button>
+            <div id="themeMenu" class="theme-menu" hidden>
+              <div class="theme-menu-head">
+                <span class="theme-menu-title">护眼模式 · 蔚来配色</span>
+                <span class="theme-menu-note">色值按蔚来车漆名称设计，非官方色值</span>
+              </div>
+              <div id="themeOptions" class="theme-options" role="listbox" aria-label="护眼模式"></div>
+            </div>
+          </div>
           <span id="connStatus" class="status-pill" data-state="idle" role="status">未连接</span>
           <button id="disconnectBtn" type="button" class="btn btn-secondary" hidden>切换仓库</button>
         </div>

@@ -3,7 +3,21 @@
   'use strict';
 
   const VIEW_KEY = 'svn-browser:view.v1';
+  const THEME_KEY = 'svn-browser:theme.v1';
   const $ = (id) => document.getElementById(id);
+
+  // 护眼模式：配色名称取自蔚来车漆颜色（色值按名称设计，非官方色值）。
+  const THEMES = [
+    { id: '', name: '跟随系统', desc: '随系统浅色 / 深色自动切换', swatch: null },
+    { id: 'nio-black', name: '深空黑', desc: '深色护眼 · 柔和炭黑', swatch: ['#3a3f4a', '#101216'] },
+    { id: 'nio-cloud', name: '云白', desc: '浅色护眼 · 柔白暖调', swatch: ['#ffffff', '#e4dfd2'] },
+    { id: 'nio-star', name: '星灰', desc: '浅色护眼 · 中性灰调', swatch: ['#c3c8cd', '#787e86'] },
+    { id: 'nio-blue', name: '同温层蓝', desc: '浅色护眼 · 静谧蓝调', swatch: ['#a9cfee', '#4b89c3'] },
+    { id: 'nio-green', name: '极光绿', desc: '浅色护眼 · 清新绿调', swatch: ['#a6dcc0', '#38976c'] },
+    { id: 'nio-gold', name: '曙光金', desc: '浅色护眼 · 暖金纸感', swatch: ['#e8d19c', '#b0863a'] },
+    { id: 'nio-orange', name: '霞光橙', desc: '浅色护眼 · 杏橙暖调', swatch: ['#f6c29d', '#d4783a'] },
+    { id: 'nio-purple', name: '银河紫', desc: '浅色护眼 · 柔紫淡调', swatch: ['#cab7e8', '#7a5cb0'] },
+  ];
 
   const els = {
     urlInput: $('urlInput'),
@@ -22,6 +36,11 @@
     savedError: $('savedError'),
     connStatus: $('connStatus'),
     disconnectBtn: $('disconnectBtn'),
+    themePicker: $('themePicker'),
+    themeBtn: $('themeBtn'),
+    themeLabel: $('themeLabel'),
+    themeMenu: $('themeMenu'),
+    themeOptions: $('themeOptions'),
     workspace: $('workspace'),
     repoRoot: $('repoRoot'),
     repoUrl: $('repoUrl'),
@@ -78,6 +97,8 @@
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
     trash:
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>',
+    check:
+      '<svg class="theme-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>',
   };
 
   function iconSvg(name) {
@@ -137,6 +158,111 @@
       els.toast.hidden = true;
       toastTimer = null;
     }, 2400);
+  }
+
+  /* ---------- 护眼模式 ---------- */
+
+  function themeById(id) {
+    return THEMES.find((theme) => theme.id === id) || THEMES[0];
+  }
+
+  function readTheme() {
+    try {
+      const saved = localStorage.getItem(THEME_KEY);
+      if (saved && THEMES.some((theme) => theme.id === saved)) return saved;
+    } catch {
+      /* localStorage 不可用时回退到跟随系统 */
+    }
+    return '';
+  }
+
+  function applyTheme(id, persist) {
+    const theme = themeById(id);
+    if (theme.id) {
+      document.documentElement.dataset.theme = theme.id;
+    } else {
+      delete document.documentElement.dataset.theme;
+    }
+    els.themeLabel.textContent = theme.name;
+    els.themeBtn.title = theme.id ? `护眼模式：${theme.name}` : '切换护眼模式';
+    els.themeBtn.setAttribute(
+      'aria-label',
+      theme.id ? `护眼模式：${theme.name}，点击切换` : '切换护眼模式',
+    );
+    for (const option of els.themeOptions.querySelectorAll('.theme-option')) {
+      option.setAttribute('aria-selected', String(option.dataset.themeId === theme.id));
+    }
+    if (!persist) return;
+    try {
+      if (theme.id) localStorage.setItem(THEME_KEY, theme.id);
+      else localStorage.removeItem(THEME_KEY);
+    } catch {
+      /* localStorage 不可用时忽略 */
+    }
+  }
+
+  function renderThemeOptions() {
+    els.themeOptions.textContent = '';
+    THEMES.forEach((theme, index) => {
+      if (index === 1) {
+        const divider = document.createElement('div');
+        divider.className = 'theme-divider';
+        divider.setAttribute('role', 'presentation');
+        els.themeOptions.appendChild(divider);
+      }
+      const option = document.createElement('button');
+      option.type = 'button';
+      option.className = 'theme-option';
+      option.dataset.themeId = theme.id;
+      option.setAttribute('role', 'option');
+      option.setAttribute('aria-selected', 'false');
+
+      const swatch = document.createElement('span');
+      swatch.className = theme.swatch ? 'theme-swatch' : 'theme-swatch theme-swatch-auto';
+      swatch.setAttribute('aria-hidden', 'true');
+      if (theme.swatch) {
+        swatch.style.setProperty('--swatch-a', theme.swatch[0]);
+        swatch.style.setProperty('--swatch-b', theme.swatch[1]);
+      }
+
+      const text = document.createElement('span');
+      text.className = 'theme-option-text';
+      const name = document.createElement('span');
+      name.className = 'theme-option-name';
+      name.textContent = theme.name;
+      const desc = document.createElement('span');
+      desc.className = 'theme-option-desc';
+      desc.textContent = theme.desc;
+      text.append(name, desc);
+
+      option.append(swatch, text, iconSvg('check'));
+      option.addEventListener('click', () => {
+        applyTheme(theme.id, true);
+        closeThemeMenu(true);
+        showToast(theme.id ? `已切换到「${theme.name}」护眼模式` : '已切换为跟随系统');
+      });
+      els.themeOptions.appendChild(option);
+    });
+  }
+
+  function isThemeMenuOpen() {
+    return !els.themeMenu.hidden;
+  }
+
+  function openThemeMenu() {
+    els.themeMenu.hidden = false;
+    els.themeBtn.setAttribute('aria-expanded', 'true');
+    const selected =
+      els.themeOptions.querySelector('.theme-option[aria-selected="true"]') ||
+      els.themeOptions.querySelector('.theme-option');
+    if (selected) selected.focus();
+  }
+
+  function closeThemeMenu(focusButton) {
+    if (!isThemeMenuOpen()) return;
+    els.themeMenu.hidden = true;
+    els.themeBtn.setAttribute('aria-expanded', 'false');
+    if (focusButton) els.themeBtn.focus();
   }
 
   async function api(path, payload) {
@@ -862,6 +988,43 @@
 
   els.disconnectBtn.addEventListener('click', disconnect);
 
+  els.themeBtn.addEventListener('click', () => {
+    if (isThemeMenuOpen()) closeThemeMenu(true);
+    else openThemeMenu();
+  });
+
+  els.themeBtn.addEventListener('keydown', (event) => {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      openThemeMenu();
+    }
+  });
+
+  els.themeMenu.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeThemeMenu(true);
+      return;
+    }
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    const options = [...els.themeOptions.querySelectorAll('.theme-option')];
+    const current = options.indexOf(document.activeElement);
+    if (current === -1) return;
+    let next = current;
+    if (event.key === 'ArrowDown') next = (current + 1) % options.length;
+    else if (event.key === 'ArrowUp') next = (current - 1 + options.length) % options.length;
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = options.length - 1;
+    event.preventDefault();
+    options[next].focus();
+  });
+
+  document.addEventListener('click', (event) => {
+    if (!isThemeMenuOpen()) return;
+    if (event.target instanceof Node && els.themePicker.contains(event.target)) return;
+    closeThemeMenu(false);
+  });
+
   els.refreshBtn.addEventListener('click', () => {
     if (!conn) return;
     void loadList();
@@ -882,6 +1045,8 @@
     if (document.visibilityState === 'hidden') saveView();
   });
 
+  renderThemeOptions();
+  applyTheme(readTheme(), false);
   restoreView();
   void loadConnections();
   if (els.urlInput.value && !els.userInput.value) {
