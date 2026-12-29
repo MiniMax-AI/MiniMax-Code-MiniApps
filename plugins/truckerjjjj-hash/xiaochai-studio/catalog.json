@@ -1,4 +1,5 @@
 {
+  "section": "media",
   "en": {
     "title": "Xiaochai Studio",
     "description": "Generate images and videos with the Xiaochai Image API: live model catalog with prices, reference-image edits, async video jobs, local history and downloads.",

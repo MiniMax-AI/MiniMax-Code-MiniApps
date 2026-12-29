@@ -18,10 +18,6 @@ We believe the Agent is evolving into the next-generation operating system (OS).
 
 At the same time, real productivity in every industry remains rooted in highly specialized work environments. A conversational interface (Chat UI) alone cannot replace the precise control and rich views of professional tools. Professional workflows of the future should not ask users to leave their workbench to accommodate AI. Instead, professional environments and AI should evolve in deep symbiosis, with AI internalized as a foundational, atomic capability available on demand—like power and water, compute, and storage. By building professional-grade MiniApps that grow on top of the Agent OS, we aim to connect the specialized interfaces of vertical domains with the AI-native compute beneath them, and to reshape how every industry works.
 
-> *CadQuery Viewer case: one prompt asks the Agent for a 3D model of the MiniMax octopus, and you point at what to change right on the model.* The Agent looks up the official mascot for reference, writes a parametric CadQuery script, runs and fixes it, and the build appears in the Viewer on the right. To change something, click the spot on the model (here, the mouth), type "make the mouth red", and send it to the conversation—the Agent gets the exact part and coordinates, and the Viewer switches to the new version once it is done.
-
-![CadQuery Viewer case study: the Agent builds a MiniMax octopus model, then recolours the mouth the user marked on the model](plugins/hanzijie/cq-viewer/docs/case-study.gif)
-
 **MiniApp's product stance: keep people involved in collaboration and decisions (Human-in-the-Loop).**
 
 We respect every industry, every profession, and the expertise people build over time. AI should be your smartest executor—amplifying your capabilities rather than pretending to have professional judgment on your behalf. MiniApps reconnect the part of the process that is too often split apart: turning work from something that can be refined into something that can be delivered.
@@ -40,23 +36,22 @@ Instead, they would ask AI to research background, organize material, prepare a 
 
 ## Architecture
 
-MiniApps run inside the MiniMax Code desktop host through four cooperating layers:
+A MiniApp is a MiniMax Plugin running inside the MiniMax Code desktop host across four cooperating layers:
 
-- **Host management:** The host provides Electron page hosting, runtime services, plugin installation and publishing, Node process lifecycle, readiness and instance management, and permissions and credentials. It provides control across the stack while business logic remains owned by each plugin.
-- **Presentation layer (Chromium / Chrome engine):** The MiniApp page renders HTML, CSS, and JavaScript for filters, tables, charts, and interactive views. Host credentials stay out of the page.
-- **Application layer (Node.js):** The Node process owns data aggregation, transformation and processing, business rules, and persistence. Page APIs and Agent tools reuse the same business services. Node can also provide a managed MCP service for the host MCP client.
-- **Capabilities and data access:** Plugins can use available Host Connector access, optional plugin-spawned CLI child processes, and the unified tool entry for authorized Connector or MCP access to external services, MCP services, local tools, and local data.
+- **Host bridge & permissions:** The Host manages Electron surfaces, on-demand Node process lifecycle, loopback authentication, credentials, and per-grant `permissions` switches, while registering bundled plugin assets (`skills`, `agents`, `hooks`, and `mcpServers`) for the Agent.
+- **Presentation surfaces (Chromium):** HTML, CSS, and JavaScript render in the side panel (`surface.path`), standalone or floating desktop windows (`surface.window`), or file-extension views (`fileHandlers`). Host credentials stay out of the page; authorized pages interact with the Host through `window.miniapp` (`agent.*`, `session.*`, `tool.request`, `host.*`, `files.subscribe`, `speech.transcribe`).
+- **Application runtime (Node.js):** `start(context)` registers loopback `node:http` routes and resolves once listening; request handlers own domain logic and private persistence under `context.dataDir`, coordinate Agent turns or session observation via `context.agent` / `context.session`, and can expose managed `mcpEndpoints` to the Host MCP client.
+- **Installed MCP, Connectors & local access:** Node handlers call installed MCP and Connector tools through `context.tool` (judged by the user's global permission rules and prompts) or install-granted providers through `context.connector` without handling raw credentials, alongside plugin-managed local file I/O, `child_process` CLIs, and outbound HTTPS requests.
 
-The MiniMax Code Agent communicates through the host MCP client. Business requests and page data move between the presentation and application layers, while Agent calls and results are mediated by the host. This keeps credentials and control in the host, and keeps domain logic and persistence in the plugin.
-
-![MiniApp technical architecture](docs/architecture/miniapp-technical-architecture-en.png)
-
-*English architecture diagram: MiniMax Code Desktop Host, presentation, application, and capabilities/data access layers.*
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/architecture/miniapp-technical-architecture-en-dark.png">
+  <img alt="MiniApp technical architecture: MiniMax Code Desktop Host, presentation surfaces, Node.js runtime, bundled plugin assets, Host bridge and permissions, Agent and conversations, installed MCP and Connectors, and local OS and external services" src="docs/architecture/miniapp-technical-architecture-en.png">
+</picture>
 
 ## MiniApps
 
 <!-- miniapps-showcase:start -->
-**103 MiniApps** — [Official & Featured](#official--featured) · [Agent Collaboration & Workflows](#agent-collaboration--workflows) (17) · [Code, Git & DevOps](#code-git--devops) (17) · [Creative Studio, Video & 3D](#creative-studio-video--3d) (15) · [Writing, Productivity & Business](#writing-productivity--business) (21) · [Models, Quota & Config](#models-quota--config) (13) · [Desktop Companions, Learning & Lifestyle](#desktop-companions-learning--lifestyle) (20)
+**103 MiniApps** — [Official & Featured](#official--featured) · [Agent Collaboration & Workflows](#agent-collaboration--workflows) (17) · [Code, Git & DevOps](#code-git--devops) (17) · [Creative Studio, Video & 3D](#creative-studio-video--3d) (16) · [Writing, Productivity & Business](#writing-productivity--business) (21) · [Models, Quota & Config](#models-quota--config) (13) · [Desktop Companions, Learning & Lifestyle](#desktop-companions-learning--lifestyle) (19)
 
 ### Official & Featured
 
@@ -194,7 +189,7 @@ The MiniMax Code Agent communicates through the host MCP client. Business reques
 </tr>
 <tr>
 <td width="50%" valign="top"><a href="plugins/lyh2008726/ui-motion-library/"><img src="plugins/lyh2008726/ui-motion-library/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/lyh2008726/ui-motion-library/"><strong>UI Motion Library</strong></a> · <sub><a href="https://github.com/lyh2008726">lyh2008726</a></sub><br>Browse 32 runnable UI interaction and motion patterns with copy-ready code and a global easing-curve editor.</td>
-<td width="50%" valign="top"></td>
+<td width="50%" valign="top"><a href="plugins/truckerjjjj-hash/xiaochai-studio/"><img src="plugins/truckerjjjj-hash/xiaochai-studio/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/truckerjjjj-hash/xiaochai-studio/"><strong>Xiaochai Studio</strong></a> · <sub><a href="https://github.com/truckerjjjj-hash">truckerjjjj-hash</a></sub><br>Generate images and videos with the Xiaochai Image API: live model catalog with prices, reference-image edits, async video jobs…</td>
 </tr>
 </table>
 
@@ -316,18 +311,85 @@ The MiniMax Code Agent communicates through the host MCP client. Business reques
 <td width="50%" valign="top"><a href="plugins/chimyves/miniapp-d868fead-7427-4a03-97ae-67fb68b0b4c6/"><img src="plugins/chimyves/miniapp-d868fead-7427-4a03-97ae-67fb68b0b4c6/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/chimyves/miniapp-d868fead-7427-4a03-97ae-67fb68b0b4c6/"><strong>World Clock</strong></a> · <sub><a href="https://github.com/chimyves">chimyves</a></sub><br>A multi-city world clock with a 151-city catalog across 114 IANA time zones, live 12/24-hour clocks, automatic daylight saving…</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><a href="plugins/truckerjjjj-hash/xiaochai-studio/"><img src="plugins/truckerjjjj-hash/xiaochai-studio/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/truckerjjjj-hash/xiaochai-studio/"><strong>Xiaochai Studio</strong></a> · <sub><a href="https://github.com/truckerjjjj-hash">truckerjjjj-hash</a></sub><br>Generate images and videos with the Xiaochai Image API: live model catalog with prices, reference-image edits, async video jobs…</td>
 <td width="50%" valign="top"><a href="plugins/yujiachen-y/xinyu-daily/"><img src="plugins/yujiachen-y/xinyu-daily/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/yujiachen-y/xinyu-daily/"><strong>Xinyu Island</strong></a> · <sub><a href="https://github.com/yujiachen-y">yujiachen-y</a></sub><br>A cozy daily-mood island that plays like an indie game: an inspiration card shaped by your answers, mood stickers, a joy jar…</td>
+<td width="50%" valign="top"><a href="plugins/lixiangroir-ideal/weather-news-board/"><img src="plugins/lixiangroir-ideal/weather-news-board/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/lixiangroir-ideal/weather-news-board/"><strong>天气 · 新闻看板</strong></a> · <sub><a href="https://github.com/lixiangroir-Ideal">lixiangroir-Ideal</a></sub><br>One dashboard page for live weather, A-share and gold, silver, crude oil and Bitcoin quotes, and seven switchable columns…</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><a href="plugins/lixiangroir-ideal/weather-news-board/"><img src="plugins/lixiangroir-ideal/weather-news-board/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/lixiangroir-ideal/weather-news-board/"><strong>天气 · 新闻看板</strong></a> · <sub><a href="https://github.com/lixiangroir-Ideal">lixiangroir-Ideal</a></sub><br>One dashboard page for live weather, A-share and gold, silver, crude oil and Bitcoin quotes, and seven switchable columns…</td>
 <td width="50%" valign="top"><a href="plugins/lixiangroir-ideal/weather-news-float/"><img src="plugins/lixiangroir-ideal/weather-news-float/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/lixiangroir-ideal/weather-news-float/"><strong>天气 · 行情挂件</strong></a> · <sub><a href="https://github.com/lixiangroir-Ideal">lixiangroir-Ideal</a></sub><br>A small always-on-top desktop widget with the current weather, a three-day outlook…</td>
+<td width="50%" valign="top"></td>
 </tr>
 </table>
 <!-- miniapps-showcase:end -->
 
+## Getting started
+
+### Requirements
+
+Use a MiniMax Code desktop version that supports MiniApps. Check the app's README for tested client versions, operating systems, configuration, and known limitations. Compatibility is documented per app. Apps that use newer capabilities need a newer client, and older versions cannot install them: running Agent tasks or opening in their own window needs MiniMax Code 3.1.2 or later; reading your conversations, calling your installed tools, or using the microphone needs 3.1.6 or later; using the camera or showing system notifications needs 3.1.9 or later; following which MiniMax Code page you are on needs 3.1.11 or later; declaring `surface.widget` metadata needs 3.1.15 or later; opening files by extension needs 3.1.18 or later; and apps written against the grouped `permissions` manifest or `window.miniapp` APIs need 3.1.20 or later. From 3.1.6 you can switch off each permission an app declares, one by one, in its plugin details.
+
+### 1. Download
+
+Select **Code → Download ZIP** on this repository and extract the archive, or clone it:
+
+```sh
+git clone https://github.com/MiniMax-AI/MiniMax-Code-MiniApps.git
+```
+
+Find the app you want under `plugins/<github-username>/` and read its README, including which local files or network services it accesses.
+
+### 2. Install
+
+Copy the **entire plugin directory**, including the hidden `.minimax-plugin` directory, into `<dataDir>/plugins/`.
+
+By default, `<dataDir>` is the `.minimax` directory in your home folder (`~/.minimax`), so plugins go in `~/.minimax/plugins/`. If you have configured a different data directory, use that directory instead.
+
+For Token Usage Board:
+
+```text
+Repository: plugins/amszuidas/mcode-token-usage-board/
+Install to: <dataDir>/plugins/mcode-token-usage-board/
+```
+
+The installed manifest must be at:
+
+```text
+<dataDir>/plugins/mcode-token-usage-board/.minimax-plugin/plugin.json
+```
+
+The author directory (`amszuidas/`) only groups contributions in the repository. Copy the plugin directory directly into the client's `plugins/` directory, without that extra author level.
+
+From MiniMax Code 3.1.11 you can import an app instead of copying it: on the Plugins page, choose **Create**, then **Import from a Git repository** under Mini App, and paste the URL of the plugin directory, for example `https://github.com/MiniMax-AI/MiniMax-Code-MiniApps/tree/main/plugins/amszuidas/mcode-token-usage-board`. The client downloads the whole repository (over 200 MiB) and gives up after five minutes, so on a slow connection install manually instead. Earlier clients cannot import from this repository because it is larger than their 128 MiB limit.
+
+### 3. Open
+
+Restart MiniMax Code, confirm that the plugin is recognized and enabled, and open the MiniApp following its README. For Token Usage Board, ask the Agent to open “Token 用量看板”.
+
+To update an app, close it and exit MiniMax Code, then replace its complete plugin directory. Keep any backup outside `plugins/` and follow the app's instructions for preserving its data. To uninstall, close the app and exit the client before removing its plugin directory; separately stored app data may remain.
+
+## Contributing
+
+Tools, games, visualizations, and small experiments are all welcome. To share a MiniApp:
+
+1. Fork the repository, copy `examples/hello-miniapp/` to `plugins/<your-github-username>/<plugin-id>/`, and build your app there. The package rules are in [`docs/`](docs/package-contract.md); AI coding agents read [`AGENTS.md`](AGENTS.md) automatically.
+2. Include a README, a license, and any required runtime files. Document setup, data access, and what you have tested.
+3. Add the plugin's bilingual [`catalog.json`](docs/catalog.md) without editing the generated README tables, run `npm run check`, and open a pull request.
+
+Use a lowercase GitHub username for the author directory. The plugin directory name must match `.minimax-plugin/plugin.json` → `name`, and **plugin IDs must be unique across the repository**, since the author directory is not part of the installed path.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the full contribution guide.
+
+## Questions and feedback
+
+Use [GitHub Issues](https://github.com/MiniMax-AI/MiniMax-Code-MiniApps/issues) to report a problem or suggest an app or improvement. For an app issue, include its ID and version, your MiniMax Code version, operating system, steps to reproduce, and the expected and actual behavior. Remove credentials and private session content from logs and screenshots.
+
+To ask for a runtime capability that MiniApps do not have yet, such as a new `context` API or window behaviour, comment on the pinned [capability wishlist](https://github.com/MiniMax-AI/MiniMax-Code-MiniApps/issues/9) instead of opening a new issue.
+
+## License
+
+This repository is licensed under the [MIT License](LICENSE). Individual MiniApps are governed by the licenses included in their own directories.
+
 <details>
-<summary>All MiniApps (single table)</summary>
+<summary><sub>Machine-readable catalog index (for MiniApp Market)</sub></summary>
 
 <!-- miniapps-catalog:start -->
 | MiniApp | What it does | Author |
@@ -438,117 +500,3 @@ The MiniMax Code Agent communicates through the host MCP client. Business reques
 <!-- miniapps-catalog:end -->
 
 </details>
-
-<details>
-<summary>Preview: Cutline</summary>
-
-![Cutline editor with synthetic media, titles and a multi-track timeline](plugins/klarkxy/cutline/docs/editor-en.png)
-
-![Cutline export dialog with range, preset, video and audio settings](plugins/klarkxy/cutline/docs/export-en.png)
-
-The preview uses a synthetic project. See the [Cutline README](plugins/klarkxy/cutline/README.md) for installation, editing, export and data-access details.
-
-</details>
-
-<details>
-<summary>Preview: AI Node Canvas</summary>
-
-![AI Node Canvas showing a three-node image-to-prompt-to-image graph on an infinite canvas](plugins/antianqi/ai-node-canvas/docs/preview.png)
-
-The preview shows a built-in three-node template. The app interface is currently in Chinese. See its [README](plugins/antianqi/ai-node-canvas/README.md) for installation, capabilities, and data-access notes.
-
-</details>
-
-<details>
-<summary>Preview: Repo X-Ray</summary>
-
-![Repo X-Ray showing a codebase treemap and contributor breakdown on synthetic repository data](plugins/yujiachen-y/repo-xray/docs/preview.jpg)
-
-The preview uses synthetic repository data. The app interface is available in Chinese and English. See its [README](plugins/yujiachen-y/repo-xray/README.md) for Git history analysis, data access, and compatibility notes.
-
-</details>
-
-<details>
-<summary>Preview: Disk Insight</summary>
-
-![Disk Insight showing a sunburst disk-space map and top-level directory breakdown with synthetic data](plugins/zch0227/disk-insight/docs/preview-map.png)
-
-The preview uses synthetic data. The app interface is currently in Chinese. See its [README](plugins/zch0227/disk-insight/README.md) for safety tiers, deletion confirmation, and compatibility notes.
-
-</details>
-
-<details>
-<summary>Preview: Token Usage Board</summary>
-
-![Token Usage Board showing usage trends with synthetic data](plugins/amszuidas/mcode-token-usage-board/docs/preview.png)
-
-The preview uses synthetic data. The app interface is currently in Chinese. See its [README](plugins/amszuidas/mcode-token-usage-board/README.md) for data access, counting rules, and compatibility notes.
-
-</details>
-
-## Getting started
-
-### Requirements
-
-Use a MiniMax Code desktop version that supports MiniApps. Check the app's README for tested client versions, operating systems, configuration, and known limitations. Compatibility is documented per app. Apps that use newer capabilities need a newer client, and older versions cannot install them: running Agent tasks or opening in their own window needs MiniMax Code 3.1.2 or later; reading your conversations, calling your installed tools, or using the microphone needs 3.1.6 or later; using the camera or showing system notifications needs 3.1.9 or later; following which MiniMax Code page you are on needs 3.1.11 or later; rendering as a desktop widget needs 3.1.15 or later; opening files by extension needs 3.1.18 or later; and apps written against the grouped `permissions` manifest or `window.miniapp` APIs need 3.1.20 or later. From 3.1.6 you can switch off each permission an app declares, one by one, in its plugin details.
-
-### 1. Download
-
-Select **Code → Download ZIP** on this repository and extract the archive, or clone it:
-
-```sh
-git clone https://github.com/MiniMax-AI/MiniMax-Code-MiniApps.git
-```
-
-Find the app you want under `plugins/<github-username>/` and read its README, including which local files or network services it accesses.
-
-### 2. Install
-
-Copy the **entire plugin directory**, including the hidden `.minimax-plugin` directory, into `<dataDir>/plugins/`.
-
-By default, `<dataDir>` is the `.minimax` directory in your home folder (`~/.minimax`), so plugins go in `~/.minimax/plugins/`. If you have configured a different data directory, use that directory instead.
-
-For Token Usage Board:
-
-```text
-Repository: plugins/amszuidas/mcode-token-usage-board/
-Install to: <dataDir>/plugins/mcode-token-usage-board/
-```
-
-The installed manifest must be at:
-
-```text
-<dataDir>/plugins/mcode-token-usage-board/.minimax-plugin/plugin.json
-```
-
-The author directory (`amszuidas/`) only groups contributions in the repository. Copy the plugin directory directly into the client's `plugins/` directory, without that extra author level.
-
-From MiniMax Code 3.1.11 you can import an app instead of copying it: on the Plugins page, choose **Create**, then **Import from a Git repository** under Mini App, and paste the URL of the plugin directory, for example `https://github.com/MiniMax-AI/MiniMax-Code-MiniApps/tree/main/plugins/amszuidas/mcode-token-usage-board`. The client downloads the whole repository (over 200 MiB) and gives up after five minutes, so on a slow connection install manually instead. Earlier clients cannot import from this repository because it is larger than their 128 MiB limit.
-
-### 3. Open
-
-Restart MiniMax Code, confirm that the plugin is recognized and enabled, and open the MiniApp following its README. For Token Usage Board, ask the Agent to open “Token 用量看板”.
-
-To update an app, close it and exit MiniMax Code, then replace its complete plugin directory. Keep any backup outside `plugins/` and follow the app's instructions for preserving its data. To uninstall, close the app and exit the client before removing its plugin directory; separately stored app data may remain.
-
-## Contributing
-
-Tools, games, visualizations, and small experiments are all welcome. To share a MiniApp:
-
-1. Fork the repository, copy `examples/hello-miniapp/` to `plugins/<your-github-username>/<plugin-id>/`, and build your app there. The package rules are in [`docs/`](docs/package-contract.md); AI coding agents read [`AGENTS.md`](AGENTS.md) automatically.
-2. Include a README, a license, and any required runtime files. Document setup, data access, and what you have tested.
-3. Add the plugin's bilingual [`catalog.json`](docs/catalog.md) without editing the generated README tables, run `npm run check`, and open a pull request.
-
-Use a lowercase GitHub username for the author directory. The plugin directory name must match `.minimax-plugin/plugin.json` → `name`, and **plugin IDs must be unique across the repository**, since the author directory is not part of the installed path.
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the full contribution guide.
-
-## Questions and feedback
-
-Use [GitHub Issues](https://github.com/MiniMax-AI/MiniMax-Code-MiniApps/issues) to report a problem or suggest an app or improvement. For an app issue, include its ID and version, your MiniMax Code version, operating system, steps to reproduce, and the expected and actual behavior. Remove credentials and private session content from logs and screenshots.
-
-To ask for a runtime capability that MiniApps do not have yet, such as a new `context` API or window behaviour, comment on the pinned [capability wishlist](https://github.com/MiniMax-AI/MiniMax-Code-MiniApps/issues/9) instead of opening a new issue.
-
-## License
-
-This repository is licensed under the [MIT License](LICENSE). Individual MiniApps are governed by the licenses included in their own directories.
