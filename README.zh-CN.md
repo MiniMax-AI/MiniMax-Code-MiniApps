@@ -56,7 +56,7 @@ MiniMax Code Agent 通过宿主 MCP 客户端与 MiniApp 协作。业务请求�
 ## MiniApps
 
 <!-- miniapps-showcase:start -->
-**共收录 102 款 MiniApp** — [官方与精选](#官方与精选) · [Agent 协作与工作流](#agent-协作与工作流)（17） · [开发、Git 与终端运维](#开发git-与终端运维)（17） · [影像、3D 与创作工坊](#影像3d-与创作工坊)（15） · [写作、办公与业务运营](#写作办公与业务运营)（21） · [模型、Token 用量与配置](#模型token-用量与配置)（13） · [桌面陪伴、学习与生活娱乐](#桌面陪伴学习与生活娱乐)（19）
+**共收录 103 款 MiniApp** — [官方与精选](#官方与精选) · [Agent 协作与工作流](#agent-协作与工作流)（17） · [开发、Git 与终端运维](#开发git-与终端运维)（17） · [影像、3D 与创作工坊](#影像3d-与创作工坊)（15） · [写作、办公与业务运营](#写作办公与业务运营)（21） · [模型、Token 用量与配置](#模型token-用量与配置)（13） · [桌面陪伴、学习与生活娱乐](#桌面陪伴学习与生活娱乐)（20）
 
 ### 官方与精选
 
@@ -305,23 +305,23 @@ MiniMax Code Agent 通过宿主 MCP 客户端与 MiniApp 协作。业务请求�
 </tr>
 <tr>
 <td width="50%" valign="top"><a href="plugins/meisijiya/learn-workbench/README.zh-CN.md"><img src="plugins/meisijiya/learn-workbench/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/meisijiya/learn-workbench/README.zh-CN.md"><strong>学习工作台</strong></a> · <sub><a href="https://github.com/meisijiya">meisijiya</a></sub><br>按 teach 方法管理学习目录：使命、课纲、每课独立分支会话、划词批注与笔记提炼；课程里的文件链接会在应用内打开对应行</td>
+<td width="50%" valign="top"><a href="plugins/truckerjjjj-hash/xiaochai-studio/README.zh-CN.md"><img src="plugins/truckerjjjj-hash/xiaochai-studio/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/truckerjjjj-hash/xiaochai-studio/README.zh-CN.md"><strong>小柴生图</strong></a> · <sub><a href="https://github.com/truckerjjjj-hash">truckerjjjj-hash</a></sub><br>用小柴生图 API 生成图片和视频：实时模型与价格、参考图改图、异步视频任务、本地记录与下载。</td>
+</tr>
+<tr>
 <td width="50%" valign="top"><a href="plugins/yujiachen-y/xinyu-daily/README.zh-CN.md"><img src="plugins/yujiachen-y/xinyu-daily/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/yujiachen-y/xinyu-daily/README.zh-CN.md"><strong>心屿</strong></a> · <sub><a href="https://github.com/yujiachen-y">yujiachen-y</a></sub><br>像独立小游戏的每日心情小岛：由你的回答决定的今日灵感卡、心情贴纸、小确幸罐子、纠结老虎机、答案之书…</td>
-</tr>
-<tr>
 <td width="50%" valign="top"><a href="plugins/renmiantaohua123/gesture-guitar/README.zh-CN.md"><img src="plugins/renmiantaohua123/gesture-guitar/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/renmiantaohua123/gesture-guitar/README.zh-CN.md"><strong>手势吉他</strong></a> · <sub><a href="https://github.com/renmiantaohua123">yuancoder</a></sub><br>用摄像头捕捉手势弹吉他，内置曲目跟弹与实时判定；手部追踪与音频合成全部在本机完成。</td>
+</tr>
+<tr>
 <td width="50%" valign="top"><a href="plugins/llsktsl-debug/miniapp-52d26296-e0f9-462a-ab2f-e917d2508233/README.zh-CN.md"><img src="plugins/llsktsl-debug/miniapp-52d26296-e0f9-462a-ab2f-e917d2508233/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/llsktsl-debug/miniapp-52d26296-e0f9-462a-ab2f-e917d2508233/README.zh-CN.md"><strong>每日新闻简报</strong></a> · <sub><a href="https://github.com/llsktsl-debug">llsktsl-debug</a></sub><br>每日简报页：汇总境外与独立媒体报道并排除中国大陆官方媒体，另附中文维基百科的历史上的今天、每日人物与每日一图；每小时自动刷新并标出新条目</td>
-</tr>
-<tr>
 <td width="50%" valign="top"><a href="plugins/weekbin/chinese-divination/README.zh-CN.md"><img src="plugins/weekbin/chinese-divination/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/weekbin/chinese-divination/README.zh-CN.md"><strong>灵签易占</strong></a> · <sub><a href="https://github.com/weekbin">weekbin</a></sub><br>梅花易数起卦与解卦：时间、数字、铜钱摇卦、每日一卦四法起卦，按体用生克断吉凶，另备六十四卦全文与干支历法</td>
+</tr>
+<tr>
 <td width="50%" valign="top"><a href="plugins/1602winxp/pomodoro-sit-timer/README.zh-CN.md"><img src="plugins/1602winxp/pomodoro-sit-timer/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/1602winxp/pomodoro-sit-timer/README.zh-CN.md"><strong>番茄钟 · 久坐提醒</strong></a> · <sub><a href="https://github.com/1602WinXP">1602WinXP</a></sub><br>只计时的番茄钟：工作段结束在页面内弹出久坐提醒并响铃，不锁状态、不限制休息时长；提醒音支持单文件或文件夹、顺序/随机播放、单曲循环与响度匹配</td>
-</tr>
-<tr>
 <td width="50%" valign="top"><a href="plugins/roydevch/outfit-coach/README.zh-CN.md"><img src="plugins/roydevch/outfit-coach/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/roydevch/outfit-coach/README.zh-CN.md"><strong>穿搭教练</strong></a> · <sub><a href="https://github.com/RoyDevCh">RoyDevCh</a></sub><br>按身高体重给成套穿搭推荐，每件单品带搜索关键词和购买入口。</td>
-<td width="50%" valign="top"><a href="plugins/hanzijie/self-drive-route-planner/README.zh-CN.md"><img src="plugins/hanzijie/self-drive-route-planner/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/hanzijie/self-drive-route-planner/README.zh-CN.md"><strong>自驾规划</strong></a> · <sub><a href="https://github.com/HanZijie">HanZijie</a></sub><br>【官方插件】规划自驾路线、地点搜索、候选算路与小红书 3:4 行程图；支持演示模式</td>
 </tr>
 <tr>
+<td width="50%" valign="top"><a href="plugins/hanzijie/self-drive-route-planner/README.zh-CN.md"><img src="plugins/hanzijie/self-drive-route-planner/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/hanzijie/self-drive-route-planner/README.zh-CN.md"><strong>自驾规划</strong></a> · <sub><a href="https://github.com/HanZijie">HanZijie</a></sub><br>【官方插件】规划自驾路线、地点搜索、候选算路与小红书 3:4 行程图；支持演示模式</td>
 <td width="50%" valign="top"><a href="plugins/charmmy2027/charmmy-word-quest-miniapp/README.zh-CN.md"><img src="plugins/charmmy2027/charmmy-word-quest-miniapp/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/charmmy2027/charmmy-word-quest-miniapp/README.zh-CN.md"><strong>茶米元旦英语闯关</strong></a> · <sub><a href="https://github.com/charmmy2027">charmmy2027</a></sub><br>手绘涂鸦风的元旦主题英语闯关游戏：看句子，砍倒举着正确单词的怪兽。</td>
-<td width="50%" valign="top"></td>
 </tr>
 </table>
 <!-- miniapps-showcase:end -->
@@ -404,6 +404,7 @@ MiniMax Code Agent 通过宿主 MCP 客户端与 MiniApp 协作。业务请求�
 | [天气 · 新闻看板](plugins/lixiangroir-ideal/weather-news-board/) | 一个看板页同时看实时天气、A 股与黄金白银原油比特币行情、七个可切换的栏目（其中一个是能上下滑的抖音短视频流），贵金属统一按人民币每克显示 | [lixiangroir-Ideal](https://github.com/lixiangroir-Ideal) |
 | [天气 · 行情挂件](plugins/lixiangroir-ideal/weather-news-float/README.zh-CN.md) | 一个常驻桌面的迷你挂件：当前天气、三天预报、一份短自选行情和几条要闻，从侧边栏弹成自己的置顶小窗 | [lixiangroir-Ideal](https://github.com/lixiangroir-Ideal) |
 | [学习工作台](plugins/meisijiya/learn-workbench/README.zh-CN.md) | 按 teach 方法管理学习目录：使命、课纲、每课独立分支会话、划词批注与笔记提炼；课程里的文件链接会在应用内打开对应行 | [meisijiya](https://github.com/meisijiya) |
+| [小柴生图](plugins/truckerjjjj-hash/xiaochai-studio/README.zh-CN.md) | 用小柴生图 API 生成图片和视频：实时模型与价格、参考图改图、异步视频任务、本地记录与下载。 | [truckerjjjj-hash](https://github.com/truckerjjjj-hash) |
 | [工作群](plugins/liuhaolin07/miniapp-af37075b-6a0d-41c1-bc4e-8817be9656b8/README.zh-CN.md) | 聊天式工作群：多个 MiniMax Code Agent 在同一个群里回复、互相 @ 接力，工具审批和提问以卡片形式在页面里完成 | [liuhaolin07](https://github.com/liuhaolin07) |
 | [广州琶洲—广州塔 3D 场景](plugins/juzicj/gz-pazhou-city/README.zh-CN.md) | 按公开地图数据生成的广州琶洲—广州塔一带第三人称 3D 场景：沿着真实街道走动，从琶洲大桥过珠江，看着车流、路灯、行道树与昼夜变化在身边发生。 | [juzicj](https://github.com/juzicj) |
 | [心屿](plugins/yujiachen-y/xinyu-daily/README.zh-CN.md) | 像独立小游戏的每日心情小岛：由你的回答决定的今日灵感卡、心情贴纸、小确幸罐子、纠结老虎机、答案之书，还有坏脾气螃蟹藏起来的 20 个秘密；可选开启小屿陪伴，借用你的模型每天写信、陪你聊天。需要 MiniMax Code 3.1.2 或更高版本 | [yujiachen-y](https://github.com/yujiachen-y) |
