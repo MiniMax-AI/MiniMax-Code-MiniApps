@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "SVN Repository Browser",
+    "description": "Connect to a remote SVN repository with a URL, username and password, then browse directories, read text and image files, and view recent commits",
+    "credit": "[beijinghulei139](https://github.com/beijinghulei139)"
+  },
+  "zh-CN": {
+    "title": "SVN 仓库浏览器",
+    "description": "输入 SVN 地址、用户名和密码连接远程仓库，在线浏览目录结构、查看文本与图片文件内容以及最近提交历史",
+    "credit": "[beijinghulei139](https://github.com/beijinghulei139)",
+    "readme": "README.zh-CN.md"
+  }
+}

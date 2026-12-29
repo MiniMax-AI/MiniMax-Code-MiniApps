@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "svn-browser",
+  "displayName": "SVN 仓库浏览器",
+  "version": "1.0.0",
+  "description": "连接远程 SVN 仓库并在线浏览：输入仓库地址、用户名和密码后，查看目录结构、文件内容（文本与图片）、仓库信息和最近提交历史。",
+  "author": "hulei",
+  "icon": "icon.png",
+  "category": "Code",
+  "exampleQueries": [
+    "打开 SVN 仓库浏览器，连接我的 SVN 仓库查看目录",
+    "用 SVN 仓库浏览器看看这个仓库里的 readme 文件内容",
+    "在 SVN 仓库浏览器里查看最近提交记录"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
