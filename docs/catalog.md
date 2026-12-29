@@ -34,9 +34,9 @@ The **Refresh MiniApps catalog** workflow runs after changes land on `main`. It 
 
 改动合入 `main` 后，**Refresh MiniApps catalog** 自动读取最新的 `main` 并重新生成目录。只有目录变化时才提交两份根 README；没有变化时不会提交。插件 PR 的 CI 仍只检查插件自己的目录元数据，不要求更新根表格。
 
-If the refresh fails, rerun it from the Actions tab on `main`. As a manual fallback, run `npm run catalog` from latest `main` and submit only the generated changes. Use `npm run catalog -- --check` to check freshness without writing. The generator updates both `<!-- miniapps-showcase:start/end -->` (the grouped showcase) and `<!-- miniapps-catalog:start/end -->` (the collapsed single-table A–Z index parsed by installed MiniApp Market clients), leaving curated previews alone.
+If the refresh fails, rerun it from the Actions tab on `main`. As a manual fallback, run `npm run catalog` from latest `main` and submit only the generated changes. Use `npm run catalog -- --check` to check freshness without writing. The generator updates both `<!-- miniapps-showcase:start/end -->` (the two-column grouped card showcase, which automatically summarizes long descriptions) and `<!-- miniapps-catalog:start/end -->` (the collapsed single-table full-description index parsed by installed MiniApp Market clients), leaving curated previews alone.
 
-如果刷新失败，可在 Actions 页面选择 `main` 重新运行；也可以从最新的 `main` 手动运行 `npm run catalog`，只提交生成的改动。`npm run catalog -- --check` 只检查、不写文件。生成命令同时更新 `<!-- miniapps-showcase:start/end -->`（分组精选目录）与 `<!-- miniapps-catalog:start/end -->`（折叠的单表 A–Z 索引，供已安装的 MiniApp 市场客户端解析），保留手工维护的预览。
+如果刷新失败，可在 Actions 页面选择 `main` 重新运行；也可以从最新的 `main` 手动运行 `npm run catalog`，只提交生成的改动。`npm run catalog -- --check` 只检查、不写文件。生成命令同时更新 `<!-- miniapps-showcase:start/end -->`（双列分组卡片展示区，过长描述自动截取摘要）与 `<!-- miniapps-catalog:start/end -->`（折叠的单表完整描述索引，供已安装的 MiniApp 市场客户端解析），保留手工维护的预览。
 
 This catalog is only for the repository README files; it does not publish to the marketplace or change any mcode manifest or runtime behavior.
 

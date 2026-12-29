@@ -204,18 +204,145 @@ const linkText = (value) => cell(value.replace(/(?<!\\)[\[\]]/g, '\\$&'));
 const sortByLocaleTitle = (locale) => (a, b) =>
   ordered(a[locale].title.toLowerCase(), b[locale].title.toLowerCase()) || ordered(a.label, b.label);
 
-function renderTable(locale, items, { showIcons = false } = {}) {
+function findMatchingBackticks(text, from, runLen) {
+  let i = from;
+  while (i < text.length) {
+    const idx = text.indexOf('`', i);
+    if (idx < 0) return -1;
+    let end = idx + 1;
+    while (end < text.length && text.charCodeAt(end) === 0x60) end += 1;
+    if (end - idx === runLen) return idx;
+    i = end;
+  }
+  return -1;
+}
+
+const escapeAngles = (segment) => segment.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+function escapeHtmlOutsideCode(value) {
+  let out = '';
+  let i = 0;
+  while (i < value.length) {
+    const tick = value.indexOf('`', i);
+    if (tick < 0) {
+      out += escapeAngles(value.slice(i));
+      break;
+    }
+    out += escapeAngles(value.slice(i, tick));
+    let tickEnd = tick + 1;
+    while (tickEnd < value.length && value.charCodeAt(tickEnd) === 0x60) tickEnd += 1;
+    const runLen = tickEnd - tick;
+    const close = findMatchingBackticks(value, tickEnd, runLen);
+    if (close < 0) {
+      out += value.slice(tick, tickEnd);
+      i = tickEnd;
+    } else {
+      out += value.slice(tick, close + runLen);
+      i = close + runLen;
+    }
+  }
+  return out;
+}
+
+function cleanTruncatedFragment(fragment) {
+  let s = fragment;
+  if ((s.match(/`/g) || []).length % 2 === 1) s = s.slice(0, s.lastIndexOf('`')).trimEnd();
+  if ((s.match(/\*\*/g) || []).length % 2 === 1) s = s.slice(0, s.lastIndexOf('**')).trimEnd();
+  if (s.lastIndexOf('[') > s.lastIndexOf(')')) s = s.slice(0, s.lastIndexOf('[')).trimEnd();
+  while ((s.match(/\(/g) || []).length > (s.match(/\)/g) || []).length) {
+    s = s.slice(0, s.lastIndexOf('(')).trimEnd();
+  }
+  while ((s.match(/（/g) || []).length > (s.match(/）/g) || []).length) {
+    s = s.slice(0, s.lastIndexOf('（')).trimEnd();
+  }
+  return s.replace(/[，、；：,;:—–\-\s]+$/u, '');
+}
+
+export function summarizeDescription(text, locale) {
+  assertLocale(locale);
+  const stripped = locale === 'en'
+    ? text.replace(/(?:\.\s+|\s*;\s*)Requires\s+MiniMax\s+Code\b.*$/i, (m, off) => (off >= 40 ? '' : m))
+    : text.replace(/(?:[。；]\s*|\s+)需要\s*MiniMax\s*Code\b.*$/i, (m, off) => (off >= 18 ? '' : m));
+
+  const max = locale === 'en' ? 135 : 62;
+  const slack = locale === 'en' ? 15 : 8;
+  if (stripped.length <= max + slack) return stripped;
+
+  if (locale === 'en') {
+    const head = stripped.slice(0, max + 1);
+    let sentenceIdx = -1;
+    for (const m of head.matchAll(/\.\s+(?=[A-Z0-9*])/g)) {
+      if (m.index >= 45 && m.index <= max) sentenceIdx = m.index;
+    }
+    if (sentenceIdx >= 0) return cleanTruncatedFragment(stripped.slice(0, sentenceIdx)) + '.';
+
+    let clauseIdx = -1;
+    for (const m of head.matchAll(/(?:;|,|\s—)\s+/g)) {
+      if (m.index >= 75 && m.index <= max) clauseIdx = m.index;
+    }
+    let cut = clauseIdx >= 0 ? stripped.slice(0, clauseIdx) : stripped.slice(0, max);
+    if (clauseIdx < 0) {
+      const space = cut.lastIndexOf(' ');
+      if (space >= 65) cut = cut.slice(0, space);
+    }
+    return cleanTruncatedFragment(cut) + '…';
+  }
+
+  const head = stripped.slice(0, max + 1);
+  let sentenceIdx = -1;
+  for (const m of head.matchAll(/。/g)) {
+    if (m.index >= 20 && m.index < max) sentenceIdx = m.index;
+  }
+  if (sentenceIdx >= 0) return cleanTruncatedFragment(stripped.slice(0, sentenceIdx)) + '。';
+
+  let clauseIdx = -1;
+  for (const m of head.matchAll(/[；，、]/g)) {
+    if (m.index >= 28 && m.index <= max) clauseIdx = m.index;
+  }
+  if (clauseIdx >= 0) return cleanTruncatedFragment(stripped.slice(0, clauseIdx)) + '…';
+
+  let idx = max;
+  while (idx > 25 && /[A-Za-z0-9._/-]/.test(stripped[idx - 1]) && /[A-Za-z0-9._/-]/.test(stripped[idx])) {
+    idx -= 1;
+  }
+  return cleanTruncatedFragment(stripped.slice(0, idx)) + '…';
+}
+
+function renderTable(locale, items) {
   const [, header] = LOCALES[locale];
   const rows = items.map((entry) => {
     const item = entry[locale];
     const pkgPath = encodePath(entry.label);
     const target = pkgPath + '/' + (item.readme ? encodeURIComponent(item.readme) : '');
-    const iconPrefix = showIcons && entry.icon
-      ? `<img src="${pkgPath}/${encodePath(entry.icon)}" width="20" height="20" alt="" align="absmiddle"> `
-      : '';
-    return '| ' + iconPrefix + '[' + linkText(item.title) + '](' + target + ') | ' + cell(item.description) + ' | ' + cell(item.credit) + ' |';
+    return '| [' + linkText(item.title) + '](' + target + ') | ' + cell(item.description) + ' | ' + cell(item.credit) + ' |';
   });
   return [header, '| --- | --- | --- |', ...rows].join('\n');
+}
+
+const gridTitle = (value) => escapeHtmlOutsideCode(value.replace(/(?<!\\)[\[\]]/g, '\\$&'));
+
+function renderGridCell(locale, entry, { showIcons = false } = {}) {
+  const item = entry[locale];
+  const pkgPath = encodePath(entry.label);
+  const target = pkgPath + '/' + (item.readme ? encodeURIComponent(item.readme) : '');
+  const iconPrefix = showIcons && entry.icon
+    ? `[<img src="${pkgPath}/${encodePath(entry.icon)}" width="20" height="20" alt="" align="absmiddle">](${target}) `
+    : '';
+  const summary = escapeHtmlOutsideCode(summarizeDescription(item.description, locale));
+  const credit = escapeHtmlOutsideCode(item.credit);
+  return `<td width="50%" valign="top">\n\n${iconPrefix}**[${gridTitle(item.title)}](${target})** · <sub>${credit}</sub><br>${summary}\n\n</td>`;
+}
+
+function renderGrid(locale, items, options = {}) {
+  const rows = [];
+  for (let i = 0; i < items.length; i += 2) {
+    const left = renderGridCell(locale, items[i], options);
+    const right = i + 1 < items.length
+      ? renderGridCell(locale, items[i + 1], options)
+      : '<td width="50%" valign="top"></td>';
+    rows.push(`<tr>\n${left}\n${right}\n</tr>`);
+  }
+  return `<table width="100%">\n${rows.join('\n')}\n</table>`;
 }
 
 // Single uninterrupted Markdown table kept under miniapps-catalog markers for MiniApp Market clients.
@@ -227,10 +354,10 @@ export function renderCatalog(locale, entries) {
   return renderTable(locale, sorted);
 }
 
-// Visible grouped showcase with jump bar, Official & Featured icons, and six balanced sections.
+// Visible two-column card showcase with jump bar, Official & Featured icons, and six balanced sections.
 export function renderShowcase(locale, entries) {
   assertLocale(locale);
-  if (entries.length === 0) return renderTable(locale, []);
+  if (entries.length === 0) return '';
   const [, , featuredHeading] = LOCALES[locale];
   const featuredEntries = entries
     .filter((entry) => entry.featured !== undefined)
@@ -244,7 +371,7 @@ export function renderShowcase(locale, entries) {
   }).filter(({ items }) => items.length > 0);
 
   if (featuredEntries.length === 0 && activeSections.length === 1) {
-    return renderTable(locale, activeSections[0].items);
+    return renderGrid(locale, activeSections[0].items);
   }
 
   const jumpLinks = [];
@@ -262,10 +389,10 @@ export function renderShowcase(locale, entries) {
 
   const blocks = [summaryPrefix + jumpLinks.join(' · ')];
   if (featuredEntries.length > 0) {
-    blocks.push(`### ${featuredHeading}\n\n${renderTable(locale, featuredEntries, { showIcons: true })}`);
+    blocks.push(`### ${featuredHeading}\n\n${renderGrid(locale, featuredEntries, { showIcons: true })}`);
   }
   for (const { sec, items } of activeSections) {
-    blocks.push(`### ${sec[locale]}\n\n${renderTable(locale, items)}`);
+    blocks.push(`### ${sec[locale]}\n\n${renderGrid(locale, items)}`);
   }
   return blocks.join('\n\n');
 }

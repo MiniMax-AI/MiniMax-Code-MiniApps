@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { cp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { discoverPackages, inspectCatalog, validateRepository } from '../scripts/lib/repo.mjs';
-import { githubSlug, hasBilingualConcatenatedTitle, refreshCatalog, renderCatalog, renderShowcase } from '../scripts/lib/catalog.mjs';
+import { githubSlug, hasBilingualConcatenatedTitle, refreshCatalog, renderCatalog, renderShowcase, summarizeDescription } from '../scripts/lib/catalog.mjs';
 import { mergeBilingualCatalog, parseCatalogTable } from '../plugins/charlesnty612/miniapp-market/miniapp/node/catalog-service.mjs';
 import { REPO_ROOT, codes, copyExample, editJson, makeTmpRoot } from './helpers.mjs';
 
@@ -180,14 +180,20 @@ test('catalog: renders featured showcase with regular-file icons, jump bar slugs
     for (const t of targets) assert.ok(headings.has(t), `missing heading for #${t}`);
   }
 
-  // Featured ordering: featured 1 (Zeta Inspect, with icon) before featured 2 (Beta Flow, symlink icon omitted).
+  // Featured ordering: featured 1 (Zeta Inspect, with linked icon) before featured 2 (Beta Flow, symlink icon omitted) in one 2-col row.
   const featuredBlock = en.split('### Agent Collaboration & Workflows')[0];
-  assert.match(featuredBlock, /<img src="plugins\/alice\/alpha\/icon\.png" width="20" height="20" alt="" align="absmiddle"> \[Zeta Inspect\]/);
+  assert.match(featuredBlock, /<table width="100%">/);
+  assert.match(featuredBlock, /\[<img src="plugins\/alice\/alpha\/icon\.png" width="20" height="20" alt="" align="absmiddle">\]\(plugins\/alice\/alpha\/\) \*\*\[Zeta Inspect\]\(plugins\/alice\/alpha\/\)\*\* · <sub>\[Alice\]\(https:\/\/github\.com\/alice\)<\/sub><br>/);
   assert.doesNotMatch(featuredBlock, /plugins\/bob\/beta\/icon\.png/);
   assert.ok(featuredBlock.indexOf('Zeta Inspect') < featuredBlock.indexOf('Beta Flow'));
 
-  // Code section sorts case-insensitively ('alpha tool' before 'Zeta Inspect') and omits <img>.
+  // Odd-count section (1 item in Agent Collaboration) emits a trailing empty <td width="50%" valign="top"></td>.
+  const agentBlock = en.split('### Agent Collaboration & Workflows')[1].split('### Code, Git & DevOps')[0];
+  assert.match(agentBlock, /<td width="50%" valign="top"><\/td>/);
+
+  // Code section sorts case-insensitively ('alpha tool' before 'Zeta Inspect') in a 2-col grid and omits <img>.
   const codeBlock = en.split('### Code, Git & DevOps')[1].split('<!-- miniapps-showcase:end -->')[0];
+  assert.match(codeBlock, /<table width="100%">/);
   assert.doesNotMatch(codeBlock, /<img /);
   assert.ok(codeBlock.indexOf('alpha tool') < codeBlock.indexOf('Zeta Inspect'));
 
@@ -198,9 +204,47 @@ test('catalog: renders featured showcase with regular-file icons, jump bar slugs
   assert.deepEqual(mergeBilingualCatalog(zh, en).map((m) => m.pluginId), ['alpha', 'beta', 'zeta']);
 });
 
-test('catalog: empty entries render a bare header table without headings or jump bar', () => {
+test('catalog: empty entries render a bare header table for catalog and an empty showcase', () => {
   assert.equal(renderCatalog('en', []), '| MiniApp | What it does | Author |\n| --- | --- | --- |');
-  assert.equal(renderShowcase('en', []), '| MiniApp | What it does | Author |\n| --- | --- | --- |');
+  assert.equal(renderShowcase('en', []), '');
+});
+
+test('catalog: showcase grid summarizes long descriptions cleanly, escapes raw HTML outside code spans, and keeps full text in Market table', () => {
+  const longEn = 'Opened in a conversation, lists the STL / STEP models in that conversation folder (STEP keeps assembly part names, colours, and real CAD edges and way more detail than fits on a two-line card). Requires MiniMax Code 3.1.6 or later';
+  const longZh = '从 Git 历史看懂一个代码仓库：可逐层下钻的代码地图、热点与 Bug 磁铁、高风险文件、负责人与知识流失、提交节奏与救火记录、技术栈；全部在本机分析。需要 MiniMax Code 3.1.2 或更高版本';
+  const enShort = summarizeDescription(longEn, 'en');
+  const zhShort = summarizeDescription(longZh, 'zh-CN');
+  assert.ok(enShort.length <= 150, `enShort too long: ${enShort.length}`);
+  assert.ok(zhShort.length <= 70, `zhShort too long: ${zhShort.length}`);
+  assert.equal((enShort.match(/\(/g) || []).length, (enShort.match(/\)/g) || []).length, 'unbalanced parens in enShort');
+  assert.doesNotMatch(enShort, /Requires MiniMax Code/);
+
+  const trickyEntry = {
+    label: 'plugins/alice/tricky',
+    section: 'code',
+    en: {
+      title: 'Tricky <App> [v1]',
+      description: '- Keeps `<dataDir>` safe from </td></table> and unmatched `<td> tags.',
+      credit: '</td>[Alice](https://github.com/alice)',
+    },
+    'zh-CN': {
+      title: '安全测试',
+      description: '保护 `<dataDir>` 与 </table> 标签。',
+      credit: 'Alice',
+    },
+  };
+  const grid = renderShowcase('en', [trickyEntry]);
+  assert.ok(grid.includes('**[Tricky &lt;App&gt; \\[v1\\]](plugins/alice/tricky/)**'));
+  assert.ok(grid.includes('<sub>&lt;/td&gt;[Alice](https://github.com/alice)</sub><br>- Keeps `<dataDir>` safe from &lt;/td&gt;&lt;/table&gt; and unmatched `&lt;td&gt; tags.'));
+  // Meanwhile the Market table keeps the full untruncated description.
+  const fullEntry = {
+    label: 'plugins/alice/full',
+    section: 'code',
+    en: { title: 'Full', description: longEn, credit: 'Alice' },
+    'zh-CN': { title: '完整', description: longZh, credit: 'Alice' },
+  };
+  assert.ok(renderCatalog('en', [fullEntry]).includes(longEn));
+  assert.ok(!renderShowcase('en', [fullEntry]).includes('Requires MiniMax Code'));
 });
 
 test('catalog: inherited Object.prototype category names fall back cleanly to life and invalid locales throw', async () => {
