@@ -183,7 +183,10 @@ test('catalog: renders featured showcase with regular-file icons, jump bar slugs
   // Featured ordering: featured 1 (Zeta Inspect, with linked icon) before featured 2 (Beta Flow, symlink icon omitted) in one 2-col row.
   const featuredBlock = en.split('### Agent Collaboration & Workflows')[0];
   assert.match(featuredBlock, /<table width="100%">/);
-  assert.match(featuredBlock, /\[<img src="plugins\/alice\/alpha\/icon\.png" width="20" height="20" alt="" align="absmiddle">\]\(plugins\/alice\/alpha\/\) \*\*\[Zeta Inspect\]\(plugins\/alice\/alpha\/\)\*\* · <sub>\[Alice\]\(https:\/\/github\.com\/alice\)<\/sub><br>/);
+  assert.match(
+    featuredBlock,
+    /<a href="plugins\/alice\/alpha\/"><img src="plugins\/alice\/alpha\/icon\.png" width="20" height="20" alt="" align="absmiddle"><\/a> <a href="plugins\/alice\/alpha\/"><strong>Zeta Inspect<\/strong><\/a> · <sub><a href="https:\/\/github\.com\/alice">Alice<\/a><\/sub><br>A plugin/,
+  );
   assert.doesNotMatch(featuredBlock, /plugins\/bob\/beta\/icon\.png/);
   assert.ok(featuredBlock.indexOf('Zeta Inspect') < featuredBlock.indexOf('Beta Flow'));
 
@@ -224,7 +227,7 @@ test('catalog: showcase grid summarizes long descriptions cleanly, escapes raw H
     section: 'code',
     en: {
       title: 'Tricky <App> [v1]',
-      description: '- Keeps `<dataDir>` safe from </td></table> and unmatched `<td> tags.',
+      description: '- **Official** keeps `<dataDir>` safe from </td></table> and unmatched `<td> tags.',
       credit: '</td>[Alice](https://github.com/alice)',
     },
     'zh-CN': {
@@ -234,8 +237,8 @@ test('catalog: showcase grid summarizes long descriptions cleanly, escapes raw H
     },
   };
   const grid = renderShowcase('en', [trickyEntry]);
-  assert.ok(grid.includes('**[Tricky &lt;App&gt; \\[v1\\]](plugins/alice/tricky/)**'));
-  assert.ok(grid.includes('<sub>&lt;/td&gt;[Alice](https://github.com/alice)</sub><br>- Keeps `<dataDir>` safe from &lt;/td&gt;&lt;/table&gt; and unmatched `&lt;td&gt; tags.'));
+  assert.ok(grid.includes('<a href="plugins/alice/tricky/"><strong>Tricky &lt;App&gt; [v1]</strong></a>'));
+  assert.ok(grid.includes('<sub>&lt;/td&gt;<a href="https://github.com/alice">Alice</a></sub><br>- <strong>Official</strong> keeps <code>&lt;dataDir&gt;</code> safe from &lt;/td&gt;&lt;/table&gt; and unmatched `&lt;td&gt; tags.'));
   // Meanwhile the Market table keeps the full untruncated description.
   const fullEntry = {
     label: 'plugins/alice/full',
@@ -246,20 +249,23 @@ test('catalog: showcase grid summarizes long descriptions cleanly, escapes raw H
   assert.ok(renderCatalog('en', [fullEntry]).includes(longEn));
   assert.ok(!renderShowcase('en', [fullEntry]).includes('Requires MiniMax Code'));
 
-  // 1. Escaped backticks (\`...`, \``code`...) and backticks inside link destinations ([docs](abc`))
-  // must never bypass HTML escaping to expose raw closing table tags.
-  for (const [slug, attack] of [
-    ['escaped-single', String.raw`Use \`</td></tr></table>` + '` here.'],
-    ['escaped-double', String.raw`Use \`` + '`code`</td></tr></table>` here.'],
-    ['link-dest-tick', 'Read [docs](abc`) then </td></tr></table>` fine.'],
+  // 1. Escaped backticks, backticks inside link destinations, and cross-field unmatched backticks (credit -> description)
+  // can never expose raw closing table tags because card cells emit pure escaped HTML with no CommonMark re-parsing.
+  for (const [slug, credit, attack] of [
+    ['escaped-single', 'Alice', String.raw`Use \`</td></tr></table>` + '` here.'],
+    ['escaped-double', 'Alice', String.raw`Use \`` + '`code`</td></tr></table>` here.'],
+    ['link-dest-tick', 'Alice', 'Read [docs](abc`) then </td></tr></table>` fine.'],
+    ['cross-field-tick', 'Alice `', 'Use `</td></tr></table>` here.'],
   ]) {
     const attackGrid = renderShowcase('en', [{
       label: `plugins/alice/${slug}`,
       section: 'code',
-      en: { title: 'Attack', description: attack, credit: 'Alice' },
+      en: { title: 'Attack', description: attack, credit },
       'zh-CN': { title: '攻击', description: '安全', credit: 'Alice' },
     }]);
-    assert.ok(!attackGrid.includes('</td></tr></table>'), `raw closing tags leaked for ${slug}: ${attackGrid}`);
+    assert.equal((attackGrid.match(/<\/td>/g) || []).length, 2, `unexpected </td> count for ${slug}: ${attackGrid}`);
+    assert.equal((attackGrid.match(/<\/tr>/g) || []).length, 1, `unexpected </tr> count for ${slug}: ${attackGrid}`);
+    assert.equal((attackGrid.match(/<\/table>/g) || []).length, 1, `unexpected </table> count for ${slug}: ${attackGrid}`);
     assert.ok(attackGrid.includes('&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;'));
   }
 

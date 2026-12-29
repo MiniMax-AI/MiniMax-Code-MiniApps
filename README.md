@@ -62,52 +62,20 @@ The MiniMax Code Agent communicates through the host MCP client. Business reques
 
 <table width="100%">
 <tr>
-<td width="50%" valign="top">
-
-[<img src="plugins/minimax-ai/minimax-bot/icon.png" width="20" height="20" alt="" align="absmiddle">](plugins/minimax-ai/minimax-bot/) **[MiniMax Bot](plugins/minimax-ai/minimax-bot/)** · <sub>[MiniMax-AI](https://github.com/MiniMax-AI)</sub><br>**Official plugin** that turns MiniMax Code into an always-on team of Bots: a Chief Bot builds the team…
-
-</td>
-<td width="50%" valign="top">
-
-[<img src="plugins/minimax-ai/minimax-pet/icon.png" width="20" height="20" alt="" align="absmiddle">](plugins/minimax-ai/minimax-pet/) **[MiniMax Pet](plugins/minimax-ai/minimax-pet/)** · <sub>[MiniMax](https://github.com/MiniMax-AI)</sub><br>Desktop chats, stacked task reminders, MiniMax subscription quota, Windows delivery previews and new Chao Yin animations
-
-</td>
+<td width="50%" valign="top"><a href="plugins/minimax-ai/minimax-bot/"><img src="plugins/minimax-ai/minimax-bot/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/minimax-ai/minimax-bot/"><strong>MiniMax Bot</strong></a> · <sub><a href="https://github.com/MiniMax-AI">MiniMax-AI</a></sub><br><strong>Official plugin</strong> that turns MiniMax Code into an always-on team of Bots: a Chief Bot builds the team…</td>
+<td width="50%" valign="top"><a href="plugins/minimax-ai/minimax-pet/"><img src="plugins/minimax-ai/minimax-pet/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/minimax-ai/minimax-pet/"><strong>MiniMax Pet</strong></a> · <sub><a href="https://github.com/MiniMax-AI">MiniMax</a></sub><br>Desktop chats, stacked task reminders, MiniMax subscription quota, Windows delivery previews and new Chao Yin animations</td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-[<img src="plugins/hanzijie/self-drive-route-planner/icon.png" width="20" height="20" alt="" align="absmiddle">](plugins/hanzijie/self-drive-route-planner/) **[Self-drive Route Planner](plugins/hanzijie/self-drive-route-planner/)** · <sub>[HanZijie](https://github.com/HanZijie)</sub><br>**Official plugin** for planning driving routes with place search, route alternatives, demo mode, and Xiaohongshu 3:4 itinerary cards
-
-</td>
-<td width="50%" valign="top">
-
-[<img src="plugins/hanzijie/cq-viewer/icon.png" width="20" height="20" alt="" align="absmiddle">](plugins/hanzijie/cq-viewer/) **[CadQuery Viewer](plugins/hanzijie/cq-viewer/)** · <sub>[HanZijie](https://github.com/HanZijie) · [flowful-ai](https://github.com/flowful-ai)</sub><br>Opened in a conversation, lists the STL / STEP models in that conversation's folder…
-
-</td>
+<td width="50%" valign="top"><a href="plugins/hanzijie/self-drive-route-planner/"><img src="plugins/hanzijie/self-drive-route-planner/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/hanzijie/self-drive-route-planner/"><strong>Self-drive Route Planner</strong></a> · <sub><a href="https://github.com/HanZijie">HanZijie</a></sub><br><strong>Official plugin</strong> for planning driving routes with place search, route alternatives, demo mode, and Xiaohongshu 3:4 itinerary cards</td>
+<td width="50%" valign="top"><a href="plugins/hanzijie/cq-viewer/"><img src="plugins/hanzijie/cq-viewer/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/hanzijie/cq-viewer/"><strong>CadQuery Viewer</strong></a> · <sub><a href="https://github.com/HanZijie">HanZijie</a> · <a href="https://github.com/flowful-ai">flowful-ai</a></sub><br>Opened in a conversation, lists the STL / STEP models in that conversation's folder…</td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-[<img src="plugins/klarkxy/cutline/icon.png" width="20" height="20" alt="" align="absmiddle">](plugins/klarkxy/cutline/) **[Cutline](plugins/klarkxy/cutline/)** · <sub>[klarkxy](https://github.com/klarkxy)</sub><br>Browser-based video editor: timeline cuts, captions, motion graphics, grading and export, cut from chat by the Agent
-
-</td>
-<td width="50%" valign="top">
-
-[<img src="plugins/antianqi/ai-node-canvas/icon.png" width="20" height="20" alt="" align="absmiddle">](plugins/antianqi/ai-node-canvas/) **[AI Node Canvas](plugins/antianqi/ai-node-canvas/)** · <sub>[antianqi](https://github.com/antianqi)</sub><br>An infinite-canvas node graph for MiniMax Code: wire text, image, video and audio runs into a graph, let each result flow downstream…
-
-</td>
+<td width="50%" valign="top"><a href="plugins/klarkxy/cutline/"><img src="plugins/klarkxy/cutline/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/klarkxy/cutline/"><strong>Cutline</strong></a> · <sub><a href="https://github.com/klarkxy">klarkxy</a></sub><br>Browser-based video editor: timeline cuts, captions, motion graphics, grading and export, cut from chat by the Agent</td>
+<td width="50%" valign="top"><a href="plugins/antianqi/ai-node-canvas/"><img src="plugins/antianqi/ai-node-canvas/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/antianqi/ai-node-canvas/"><strong>AI Node Canvas</strong></a> · <sub><a href="https://github.com/antianqi">antianqi</a></sub><br>An infinite-canvas node graph for MiniMax Code: wire text, image, video and audio runs into a graph, let each result flow downstream…</td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-[<img src="plugins/klarkxy/editor/icon.png" width="20" height="20" alt="" align="absmiddle">](plugins/klarkxy/editor/) **[Editor](plugins/klarkxy/editor/)** · <sub>[klarkxy](https://github.com/klarkxy)</sub><br>A side-panel Notion-style Markdown editor that syncs live edits and cursor position before each chat turn, letting the Agent continue…
-
-</td>
-<td width="50%" valign="top">
-
-[<img src="plugins/yujiachen-y/repo-xray/icon.png" width="20" height="20" alt="" align="absmiddle">](plugins/yujiachen-y/repo-xray/) **[Repo X-Ray](plugins/yujiachen-y/repo-xray/)** · <sub>[yujiachen-y](https://github.com/yujiachen-y)</sub><br>Understand a codebase from its Git history: a code map you can drill into, hotspots and bug magnets, high-risk files…
-
-</td>
+<td width="50%" valign="top"><a href="plugins/klarkxy/editor/"><img src="plugins/klarkxy/editor/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/klarkxy/editor/"><strong>Editor</strong></a> · <sub><a href="https://github.com/klarkxy">klarkxy</a></sub><br>A side-panel Notion-style Markdown editor that syncs live edits and cursor position before each chat turn, letting the Agent continue…</td>
+<td width="50%" valign="top"><a href="plugins/yujiachen-y/repo-xray/"><img src="plugins/yujiachen-y/repo-xray/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/yujiachen-y/repo-xray/"><strong>Repo X-Ray</strong></a> · <sub><a href="https://github.com/yujiachen-y">yujiachen-y</a></sub><br>Understand a codebase from its Git history: a code map you can drill into, hotspots and bug magnets, high-risk files…</td>
 </tr>
 </table>
 
@@ -115,107 +83,39 @@ The MiniMax Code Agent communicates through the host MCP client. Business reques
 
 <table width="100%">
 <tr>
-<td width="50%" valign="top">
-
-**[Agent Flow](plugins/huixin615/agent-flow/)** · <sub>[Huixin615](https://github.com/Huixin615)</sub><br>Import this plugin's Hook event file to inspect native task calls and sub-agent lifecycles…
-
-</td>
-<td width="50%" valign="top">
-
-**[Agent Roundtable](plugins/lyh2008726/agent-roundtable/)** · <sub>[lyh2008726](https://github.com/lyh2008726)</sub><br>Seat several Agents in one room: they take turns, split the work on a shared task board, and a moderator closes the goal.
-
-</td>
+<td width="50%" valign="top"><a href="plugins/huixin615/agent-flow/"><strong>Agent Flow</strong></a> · <sub><a href="https://github.com/Huixin615">Huixin615</a></sub><br>Import this plugin's Hook event file to inspect native task calls and sub-agent lifecycles…</td>
+<td width="50%" valign="top"><a href="plugins/lyh2008726/agent-roundtable/"><strong>Agent Roundtable</strong></a> · <sub><a href="https://github.com/lyh2008726">lyh2008726</a></sub><br>Seat several Agents in one room: they take turns, split the work on a shared task board, and a moderator closes the goal.</td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**[An-bot-team](plugins/antianqi/an-bot-team/)** · <sub>[antianqi](https://github.com/antianqi)</sub><br>Today's bot is one person wearing several masks, taking turns with you.
-
-</td>
-<td width="50%" valign="top">
-
-**[Bunny Ball](plugins/antianqi/bunny-ball/)** · <sub>[antianqi](https://github.com/antianqi)</sub><br>An extended form of Bunny, and the single entry point to it, openable anytime, anywhere…
-
-</td>
+<td width="50%" valign="top"><a href="plugins/antianqi/an-bot-team/"><strong>An-bot-team</strong></a> · <sub><a href="https://github.com/antianqi">antianqi</a></sub><br>Today's bot is one person wearing several masks, taking turns with you.</td>
+<td width="50%" valign="top"><a href="plugins/antianqi/bunny-ball/"><strong>Bunny Ball</strong></a> · <sub><a href="https://github.com/antianqi">antianqi</a></sub><br>An extended form of Bunny, and the single entry point to it, openable anytime, anywhere…</td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**[Bunny Space Station](plugins/andre-1998/bunny-space-station/)** · <sub>[Andre-1998](https://github.com/Andre-1998)</sub><br>A read-only command deck for a local agent's task and session records: four status buckets, memory-style search…
-
-</td>
-<td width="50%" valign="top">
-
-**[Cursor Session Migration](plugins/jude5201/cursor-session-migration/)** · <sub>[Jude5201](https://github.com/Jude5201)</sub><br>Scan the Cursor agent transcripts on this machine, choose the ones you want…
-
-</td>
+<td width="50%" valign="top"><a href="plugins/andre-1998/bunny-space-station/"><strong>Bunny Space Station</strong></a> · <sub><a href="https://github.com/Andre-1998">Andre-1998</a></sub><br>A read-only command deck for a local agent's task and session records: four status buckets, memory-style search…</td>
+<td width="50%" valign="top"><a href="plugins/jude5201/cursor-session-migration/"><strong>Cursor Session Migration</strong></a> · <sub><a href="https://github.com/Jude5201">Jude5201</a></sub><br>Scan the Cursor agent transcripts on this machine, choose the ones you want…</td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**[DeepSeek Chat Migration](plugins/danielwalnut/deepseek-chat-migration/)** · <sub>[DanielWalnut](https://github.com/DanielWalnut)</sub><br>Preview official DeepSeek web exports locally, restore branches and attachments…
-
-</td>
-<td width="50%" valign="top">
-
-**[Dynamic Workflow Console](plugins/stevenjj33/workflow-console/)** · <sub>[stevenjj33](https://github.com/stevenjj33)</sub><br>Run and supervise MiniMax Code dynamic workflows from one page: live status, a stage-and-dependency flow graph, per-node output…
-
-</td>
+<td width="50%" valign="top"><a href="plugins/danielwalnut/deepseek-chat-migration/"><strong>DeepSeek Chat Migration</strong></a> · <sub><a href="https://github.com/DanielWalnut">DanielWalnut</a></sub><br>Preview official DeepSeek web exports locally, restore branches and attachments…</td>
+<td width="50%" valign="top"><a href="plugins/stevenjj33/workflow-console/"><strong>Dynamic Workflow Console</strong></a> · <sub><a href="https://github.com/stevenjj33">stevenjj33</a></sub><br>Run and supervise MiniMax Code dynamic workflows from one page: live status, a stage-and-dependency flow graph, per-node output…</td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**[MiniApp Market](plugins/charlesnty612/miniapp-market/)** · <sub>[charlesnty612](https://github.com/charlesnty612) · dazhi</sub><br>Browse community MiniApps, review permissions, and install, update, uninstall or roll back MiniApps on macOS and Windows.
-
-</td>
-<td width="50%" valign="top">
-
-**[MiniMax Bot](plugins/minimax-ai/minimax-bot/)** · <sub>[MiniMax-AI](https://github.com/MiniMax-AI)</sub><br>**Official plugin** that turns MiniMax Code into an always-on team of Bots: a Chief Bot builds the team…
-
-</td>
+<td width="50%" valign="top"><a href="plugins/charlesnty612/miniapp-market/"><strong>MiniApp Market</strong></a> · <sub><a href="https://github.com/charlesnty612">charlesnty612</a> · dazhi</sub><br>Browse community MiniApps, review permissions, and install, update, uninstall or roll back MiniApps on macOS and Windows.</td>
+<td width="50%" valign="top"><a href="plugins/minimax-ai/minimax-bot/"><strong>MiniMax Bot</strong></a> · <sub><a href="https://github.com/MiniMax-AI">MiniMax-AI</a></sub><br><strong>Official plugin</strong> that turns MiniMax Code into an always-on team of Bots: a Chief Bot builds the team…</td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**[MoMo Collab](plugins/amszuidas/momo-collab/)** · <sub>[amszuidas](https://github.com/amszuidas)</sub><br>A project steward that turns stray thoughts, screenshots, and links into ideas, writes clear ideas up as tasks…
-
-</td>
-<td width="50%" valign="top">
-
-**[OpenViking Mini Studio](plugins/openviking/mini-studio/)** · <sub>OpenViking</sub><br>Browse and search your OpenViking context read-only, preview it, and add selected URIs or content to the chat
-
-</td>
+<td width="50%" valign="top"><a href="plugins/amszuidas/momo-collab/"><strong>MoMo Collab</strong></a> · <sub><a href="https://github.com/amszuidas">amszuidas</a></sub><br>A project steward that turns stray thoughts, screenshots, and links into ideas, writes clear ideas up as tasks…</td>
+<td width="50%" valign="top"><a href="plugins/openviking/mini-studio/"><strong>OpenViking Mini Studio</strong></a> · <sub>OpenViking</sub><br>Browse and search your OpenViking context read-only, preview it, and add selected URIs or content to the chat</td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**[Plugin Listing Workbench](plugins/zhuyankarl/submission-workbench/)** · <sub>[zhuyankarl](https://github.com/zhuyankarl)</sub><br>Prepare a plugin submission: fill in the manifest and listing fields, check every required field and cross-file consistency…
-
-</td>
-<td width="50%" valign="top">
-
-**[Prompt Enhancer](plugins/skypata/prompt-enhancer/)** · <sub>[skypata](https://github.com/skypata)</sub><br>Rewrite a one-line request into a complete prompt for a coding assistant; the model list and reasoning levels come from MiniMax Code's…
-
-</td>
+<td width="50%" valign="top"><a href="plugins/zhuyankarl/submission-workbench/"><strong>Plugin Listing Workbench</strong></a> · <sub><a href="https://github.com/zhuyankarl">zhuyankarl</a></sub><br>Prepare a plugin submission: fill in the manifest and listing fields, check every required field and cross-file consistency…</td>
+<td width="50%" valign="top"><a href="plugins/skypata/prompt-enhancer/"><strong>Prompt Enhancer</strong></a> · <sub><a href="https://github.com/skypata">skypata</a></sub><br>Rewrite a one-line request into a complete prompt for a coding assistant; the model list and reasoning levels come from MiniMax Code's…</td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**[Session Trajectory](plugins/avatasia/mmc-trajectory/)** · <sub>[avatasia](https://github.com/avatasia)</sub><br>Browse a conversation's model trajectory: messages, reasoning, tool calls and results, Token usage, and per-turn timing
-
-</td>
-<td width="50%" valign="top">
-
-**[Skill Inspector](plugins/apageoflove/skill-inspector/README.md)** · <sub>[apageoflove](https://github.com/apageoflove)</sub><br>Inspect a skill or plugin before installing it.
-
-</td>
+<td width="50%" valign="top"><a href="plugins/avatasia/mmc-trajectory/"><strong>Session Trajectory</strong></a> · <sub><a href="https://github.com/avatasia">avatasia</a></sub><br>Browse a conversation's model trajectory: messages, reasoning, tool calls and results, Token usage, and per-turn timing</td>
+<td width="50%" valign="top"><a href="plugins/apageoflove/skill-inspector/README.md"><strong>Skill Inspector</strong></a> · <sub><a href="https://github.com/apageoflove">apageoflove</a></sub><br>Inspect a skill or plugin before installing it.</td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**[Work Group](plugins/liuhaolin07/miniapp-af37075b-6a0d-41c1-bc4e-8817be9656b8/)** · <sub>[liuhaolin07](https://github.com/liuhaolin07)</sub><br>A chat-style work group where several MiniMax Code Agents reply in one thread, mention each other to hand work over…
-
-</td>
+<td width="50%" valign="top"><a href="plugins/liuhaolin07/miniapp-af37075b-6a0d-41c1-bc4e-8817be9656b8/"><strong>Work Group</strong></a> · <sub><a href="https://github.com/liuhaolin07">liuhaolin07</a></sub><br>A chat-style work group where several MiniMax Code Agents reply in one thread, mention each other to hand work over…</td>
 <td width="50%" valign="top"></td>
 </tr>
 </table>
@@ -224,107 +124,39 @@ The MiniMax Code Agent communicates through the host MCP client. Business reques
 
 <table width="100%">
 <tr>
-<td width="50%" valign="top">
-
-**[AirTerm](plugins/leorand-dev/airterm/)** · <sub>[Leorand-dev](https://github.com/Leorand-dev)</sub><br>Keep SSH, RDP and VNC hosts in one list and connect from inside MiniMax Code: a full terminal…
-
-</td>
-<td width="50%" valign="top">
-
-**[Disk Insight](plugins/zch0227/disk-insight/)** · <sub>[zch0227](https://github.com/zch0227)</sub><br>See where disk space went on macOS and Windows with a sunburst space map, find junk files sorted into three safety tiers…
-
-</td>
+<td width="50%" valign="top"><a href="plugins/leorand-dev/airterm/"><strong>AirTerm</strong></a> · <sub><a href="https://github.com/Leorand-dev">Leorand-dev</a></sub><br>Keep SSH, RDP and VNC hosts in one list and connect from inside MiniMax Code: a full terminal…</td>
+<td width="50%" valign="top"><a href="plugins/zch0227/disk-insight/"><strong>Disk Insight</strong></a> · <sub><a href="https://github.com/zch0227">zch0227</a></sub><br>See where disk space went on macOS and Windows with a sunburst space map, find junk files sorted into three safety tiers…</td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**[Fiora Code Audit](plugins/ryze-t/fiora-audit/)** · <sub>[Ryze-T](https://github.com/Ryze-T)</sub><br>Run local, evidence-first static security audits on source repositories with traceable AI review.
-
-</td>
-<td width="50%" valign="top">
-
-**[Git Commit Tree](plugins/microbiosis/git-tree/)** · <sub>[Microbiosis](https://github.com/Microbiosis)</sub><br>Inspect a local Git repo's commit history with a swim-lane graph, branches/tags, commit detail, and per-file change stats…
-
-</td>
+<td width="50%" valign="top"><a href="plugins/ryze-t/fiora-audit/"><strong>Fiora Code Audit</strong></a> · <sub><a href="https://github.com/Ryze-T">Ryze-T</a></sub><br>Run local, evidence-first static security audits on source repositories with traceable AI review.</td>
+<td width="50%" valign="top"><a href="plugins/microbiosis/git-tree/"><strong>Git Commit Tree</strong></a> · <sub><a href="https://github.com/Microbiosis">Microbiosis</a></sub><br>Inspect a local Git repo's commit history with a swim-lane graph, branches/tags, commit detail, and per-file change stats…</td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**[GitHub Star Shelf](plugins/start3208/github-star-shelf/)** · <sub>[start3208](https://github.com/start3208)</sub><br>Turn your GitHub stars into collections you can search and ask the AI to explain in plain language: from the README alone…
-
-</td>
-<td width="50%" valign="top">
-
-**[iPhone Interface](plugins/zxcvbnm2002/miniapp-c7069059-7166-44a3-a655-6bc7619f133c/)** · <sub>[zxcvbnm2002](https://github.com/zxcvbnm2002)</sub><br>View a connected iPhone or simulator on macOS with live USB video when available and automatic screenshot fallback…
-
-</td>
+<td width="50%" valign="top"><a href="plugins/start3208/github-star-shelf/"><strong>GitHub Star Shelf</strong></a> · <sub><a href="https://github.com/start3208">start3208</a></sub><br>Turn your GitHub stars into collections you can search and ask the AI to explain in plain language: from the README alone…</td>
+<td width="50%" valign="top"><a href="plugins/zxcvbnm2002/miniapp-c7069059-7166-44a3-a655-6bc7619f133c/"><strong>iPhone Interface</strong></a> · <sub><a href="https://github.com/zxcvbnm2002">zxcvbnm2002</a></sub><br>View a connected iPhone or simulator on macOS with live USB video when available and automatic screenshot fallback…</td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**[Local Market Board](plugins/jzlikewei/kurumi-monitor/)** · <sub>[jzlikewei](https://github.com/jzlikewei)</sub><br>Watch your own machine as a stock terminal: CPU, GPU, temperature, memory, disk…
-
-</td>
-<td width="50%" valign="top">
-
-**[Mailgun Dashboard](plugins/boldandigital/mailgun-dashboard/)** · <sub>[boldandigital](https://github.com/boldandigital)</sub><br>Delivery stats, DNS health and recent events for your Mailgun sending domains.
-
-</td>
+<td width="50%" valign="top"><a href="plugins/jzlikewei/kurumi-monitor/"><strong>Local Market Board</strong></a> · <sub><a href="https://github.com/jzlikewei">jzlikewei</a></sub><br>Watch your own machine as a stock terminal: CPU, GPU, temperature, memory, disk…</td>
+<td width="50%" valign="top"><a href="plugins/boldandigital/mailgun-dashboard/"><strong>Mailgun Dashboard</strong></a> · <sub><a href="https://github.com/boldandigital">boldandigital</a></sub><br>Delivery stats, DNS health and recent events for your Mailgun sending domains.</td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**[MCP OAuth Console](plugins/microbiosis/mcp-oauth-console/)** · <sub>[Microbiosis](https://github.com/Microbiosis)</sub><br>Sign in to MCP servers that require OAuth: device-code or authorization-code + PKCE flow…
-
-</td>
-<td width="50%" valign="top">
-
-**[Mind Map in Seconds](plugins/shiyaling666/miniapp-3b61ffe8-758a-4326-8e4b-aa65681a3753/)** · <sub>[shiyaling666](https://github.com/shiyaling666)</sub><br>Point it at a source folder and get a responsibility mind map, a cross-file call graph, a newcomer reading route and teacher-style teaching comments.
-
-</td>
+<td width="50%" valign="top"><a href="plugins/microbiosis/mcp-oauth-console/"><strong>MCP OAuth Console</strong></a> · <sub><a href="https://github.com/Microbiosis">Microbiosis</a></sub><br>Sign in to MCP servers that require OAuth: device-code or authorization-code + PKCE flow…</td>
+<td width="50%" valign="top"><a href="plugins/shiyaling666/miniapp-3b61ffe8-758a-4326-8e4b-aa65681a3753/"><strong>Mind Map in Seconds</strong></a> · <sub><a href="https://github.com/shiyaling666">shiyaling666</a></sub><br>Point it at a source folder and get a responsibility mind map, a cross-file call graph, a newcomer reading route and teacher-style teaching comments.</td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**[Minimax SSH](plugins/beijinghulei139/ssh-terminal/)** · <sub>[beijinghulei139](https://github.com/beijinghulei139)</sub><br>Keep SSH servers in one local list and open an interactive terminal inside MiniMax Code, with encrypted password storage…
-
-</td>
-<td width="50%" valign="top">
-
-**[MiniMax-ide-tree](plugins/beijinghulei139/minimax-ide-tree/)** · <sub>[beijinghulei139](https://github.com/beijinghulei139)</sub><br>A lightweight code workbench for MiniMax Code: project tree, syntax-highlighted viewer, global search, symbol outline and import jump…
-
-</td>
+<td width="50%" valign="top"><a href="plugins/beijinghulei139/ssh-terminal/"><strong>Minimax SSH</strong></a> · <sub><a href="https://github.com/beijinghulei139">beijinghulei139</a></sub><br>Keep SSH servers in one local list and open an interactive terminal inside MiniMax Code, with encrypted password storage…</td>
+<td width="50%" valign="top"><a href="plugins/beijinghulei139/minimax-ide-tree/"><strong>MiniMax-ide-tree</strong></a> · <sub><a href="https://github.com/beijinghulei139">beijinghulei139</a></sub><br>A lightweight code workbench for MiniMax Code: project tree, syntax-highlighted viewer, global search, symbol outline and import jump…</td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**[Postman Lite](plugins/ssugarr/postman-lite/)** · <sub>[ssugarr](https://github.com/ssugarr)</sub><br>A lightweight local API request tool: build requests, send them through a local proxy that sidesteps browser CORS limits…
-
-</td>
-<td width="50%" valign="top">
-
-**[Repo X-Ray](plugins/yujiachen-y/repo-xray/)** · <sub>[yujiachen-y](https://github.com/yujiachen-y)</sub><br>Understand a codebase from its Git history: a code map you can drill into, hotspots and bug magnets, high-risk files…
-
-</td>
+<td width="50%" valign="top"><a href="plugins/ssugarr/postman-lite/"><strong>Postman Lite</strong></a> · <sub><a href="https://github.com/ssugarr">ssugarr</a></sub><br>A lightweight local API request tool: build requests, send them through a local proxy that sidesteps browser CORS limits…</td>
+<td width="50%" valign="top"><a href="plugins/yujiachen-y/repo-xray/"><strong>Repo X-Ray</strong></a> · <sub><a href="https://github.com/yujiachen-y">yujiachen-y</a></sub><br>Understand a codebase from its Git history: a code map you can drill into, hotspots and bug magnets, high-risk files…</td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**[Rust Fit Judge](plugins/weixingyu-wxy/rust-fit-judge/)** · <sub>[weixingyu-wxy](https://github.com/weixingyu-wxy)</sub><br>Decide whether a project should be written in Rust, and get the reasoning, the risks, the next step, and the alternatives.
-
-</td>
-<td width="50%" valign="top">
-
-**[Site QA](plugins/lonelyguy-se1/site-qa/)** · <sub>[LonelyGuySE1](https://github.com/LonelyGuy-SE1)</sub><br>Check local HTML/robots/sitemap for SEO and accessibility gaps, then ask the agent to fix them (Mini App + skill/CLI)
-
-</td>
+<td width="50%" valign="top"><a href="plugins/weixingyu-wxy/rust-fit-judge/"><strong>Rust Fit Judge</strong></a> · <sub><a href="https://github.com/weixingyu-wxy">weixingyu-wxy</a></sub><br>Decide whether a project should be written in Rust, and get the reasoning, the risks, the next step, and the alternatives.</td>
+<td width="50%" valign="top"><a href="plugins/lonelyguy-se1/site-qa/"><strong>Site QA</strong></a> · <sub><a href="https://github.com/LonelyGuy-SE1">LonelyGuySE1</a></sub><br>Check local HTML/robots/sitemap for SEO and accessibility gaps, then ask the agent to fix them (Mini App + skill/CLI)</td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**[VS Code Web](plugins/zrl4142142/mcode-plugin-vscode/)** · <sub>[ZRL4142142](https://github.com/ZRL4142142)</sub><br>Open a full VS Code Web editor beside the conversation: the current project folder, extensions, terminal and Git…
-
-</td>
+<td width="50%" valign="top"><a href="plugins/zrl4142142/mcode-plugin-vscode/"><strong>VS Code Web</strong></a> · <sub><a href="https://github.com/ZRL4142142">ZRL4142142</a></sub><br>Open a full VS Code Web editor beside the conversation: the current project folder, extensions, terminal and Git…</td>
 <td width="50%" valign="top"></td>
 </tr>
 </table>
@@ -333,95 +165,35 @@ The MiniMax Code Agent communicates through the host MCP client. Business reques
 
 <table width="100%">
 <tr>
-<td width="50%" valign="top">
-
-**[AI Node Canvas](plugins/antianqi/ai-node-canvas/)** · <sub>[antianqi](https://github.com/antianqi)</sub><br>An infinite-canvas node graph for MiniMax Code: wire text, image, video and audio runs into a graph, let each result flow downstream…
-
-</td>
-<td width="50%" valign="top">
-
-**[Anatomy Gallery](plugins/zch0227/anatomy-gallery/)** · <sub>[zch0227](https://github.com/zch0227)</sub><br>A gallery for interactive isometric figures made with the anatomy skill: hang them in rooms you organize…
-
-</td>
+<td width="50%" valign="top"><a href="plugins/antianqi/ai-node-canvas/"><strong>AI Node Canvas</strong></a> · <sub><a href="https://github.com/antianqi">antianqi</a></sub><br>An infinite-canvas node graph for MiniMax Code: wire text, image, video and audio runs into a graph, let each result flow downstream…</td>
+<td width="50%" valign="top"><a href="plugins/zch0227/anatomy-gallery/"><strong>Anatomy Gallery</strong></a> · <sub><a href="https://github.com/zch0227">zch0227</a></sub><br>A gallery for interactive isometric figures made with the anatomy skill: hang them in rooms you organize…</td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**[Blender Direct](plugins/sixtysevenlf/mcode-blender-miniapp/)** · <sub>[sixtysevenlf](https://github.com/sixtysevenlf)</sub><br>Drive a live Blender session and background headless jobs through six Agent tools, with the bundled R54 modeling skill.
-
-</td>
-<td width="50%" valign="top">
-
-**[Boldy Lighting Laboratory](plugins/mixasko/boldy-lighting-laboratory/)** · <sub>[Mixasko](https://github.com/Mixasko)</sub><br>A Three.js physical-lighting reference on a 3D mannequin: 13 illustrative lighting presets with key-light, ambient/fill, exposure…
-
-</td>
+<td width="50%" valign="top"><a href="plugins/sixtysevenlf/mcode-blender-miniapp/"><strong>Blender Direct</strong></a> · <sub><a href="https://github.com/sixtysevenlf">sixtysevenlf</a></sub><br>Drive a live Blender session and background headless jobs through six Agent tools, with the bundled R54 modeling skill.</td>
+<td width="50%" valign="top"><a href="plugins/mixasko/boldy-lighting-laboratory/"><strong>Boldy Lighting Laboratory</strong></a> · <sub><a href="https://github.com/Mixasko">Mixasko</a></sub><br>A Three.js physical-lighting reference on a 3D mannequin: 13 illustrative lighting presets with key-light, ambient/fill, exposure…</td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**[CadQuery Viewer](plugins/hanzijie/cq-viewer/)** · <sub>[HanZijie](https://github.com/HanZijie) · [flowful-ai](https://github.com/flowful-ai)</sub><br>Opened in a conversation, lists the STL / STEP models in that conversation's folder…
-
-</td>
-<td width="50%" valign="top">
-
-**[Cutline](plugins/klarkxy/cutline/)** · <sub>[klarkxy](https://github.com/klarkxy)</sub><br>Browser-based video editor: timeline cuts, captions, motion graphics, grading and export, cut from chat by the Agent
-
-</td>
+<td width="50%" valign="top"><a href="plugins/hanzijie/cq-viewer/"><strong>CadQuery Viewer</strong></a> · <sub><a href="https://github.com/HanZijie">HanZijie</a> · <a href="https://github.com/flowful-ai">flowful-ai</a></sub><br>Opened in a conversation, lists the STL / STEP models in that conversation's folder…</td>
+<td width="50%" valign="top"><a href="plugins/klarkxy/cutline/"><strong>Cutline</strong></a> · <sub><a href="https://github.com/klarkxy">klarkxy</a></sub><br>Browser-based video editor: timeline cuts, captions, motion graphics, grading and export, cut from chat by the Agent</td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**[Douyin Extractor](plugins/eijdmslpk/douyin-extractor/)** · <sub>[eijdmslpk](https://github.com/eijdmslpk)</sub><br>Paste a Douyin share link and the post type is detected automatically: it lists every rendition the platform really serves and…
-
-</td>
-<td width="50%" valign="top">
-
-**[Express Media](plugins/andre-1998/express-media/)** · <sub>[Andre-1998](https://github.com/Andre-1998)</sub><br>Compress a video to the size each platform accepts and report whether it fits; the bundled limits table shows where every number comes from
-
-</td>
+<td width="50%" valign="top"><a href="plugins/eijdmslpk/douyin-extractor/"><strong>Douyin Extractor</strong></a> · <sub><a href="https://github.com/eijdmslpk">eijdmslpk</a></sub><br>Paste a Douyin share link and the post type is detected automatically: it lists every rendition the platform really serves and…</td>
+<td width="50%" valign="top"><a href="plugins/andre-1998/express-media/"><strong>Express Media</strong></a> · <sub><a href="https://github.com/Andre-1998">Andre-1998</a></sub><br>Compress a video to the size each platform accepts and report whether it fits; the bundled limits table shows where every number comes from</td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**[Guangzhou Pazhou-Canton Tower 3D Scene](plugins/juzicj/gz-pazhou-city/)** · <sub>[juzicj](https://github.com/juzicj)</sub><br>A third-person 3D walk through Guangzhou's Pazhou-Canton Tower waterfront built from OpenStreetMap data, with day/night lighting…
-
-</td>
-<td width="50%" valign="top">
-
-**[H3-Image-Executor](plugins/liddalidd/h3-image-executor/)** · <sub>[liddalidd](https://github.com/liddalidd)</sub><br>Turn one sentence into verified 4K images: it plans the shot list, searches for reference images, generates…
-
-</td>
+<td width="50%" valign="top"><a href="plugins/juzicj/gz-pazhou-city/"><strong>Guangzhou Pazhou-Canton Tower 3D Scene</strong></a> · <sub><a href="https://github.com/juzicj">juzicj</a></sub><br>A third-person 3D walk through Guangzhou's Pazhou-Canton Tower waterfront built from OpenStreetMap data, with day/night lighting…</td>
+<td width="50%" valign="top"><a href="plugins/liddalidd/h3-image-executor/"><strong>H3-Image-Executor</strong></a> · <sub><a href="https://github.com/liddalidd">liddalidd</a></sub><br>Turn one sentence into verified 4K images: it plans the shot list, searches for reference images, generates…</td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**[MiniMax Photo](plugins/webguhui/minimax-photo/)** · <sub>[WebGuHui](https://github.com/WebGuHui)</sub><br>Layered image editing with an in-app AI assistant, local recovery and programmatic editing tools
-
-</td>
-<td width="50%" valign="top">
-
-**[MiniMax Video](plugins/webguhui/minimax-video/)** · <sub>[WebGuHui](https://github.com/WebGuHui)</sub><br>Local video editing with captions, a host Agent assistant, reviewable timeline edits, and MP4/MP3 export
-
-</td>
+<td width="50%" valign="top"><a href="plugins/webguhui/minimax-photo/"><strong>MiniMax Photo</strong></a> · <sub><a href="https://github.com/WebGuHui">WebGuHui</a></sub><br>Layered image editing with an in-app AI assistant, local recovery and programmatic editing tools</td>
+<td width="50%" valign="top"><a href="plugins/webguhui/minimax-video/"><strong>MiniMax Video</strong></a> · <sub><a href="https://github.com/WebGuHui">WebGuHui</a></sub><br>Local video editing with captions, a host Agent assistant, reviewable timeline edits, and MP4/MP3 export</td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**[MJ Universe Prompt Studio](plugins/chenbx-cn/mj-prompt-studio/)** · <sub>[chenbx-cn](https://github.com/chenbx-cn)</sub><br>Assemble ready-to-copy image prompts for MJ Universe Campus style AI short drama, with the locked style suffix, negative prompt…
-
-</td>
-<td width="50%" valign="top">
-
-**[OpenFilm](plugins/cristinamadureira353-svg/openfilm/)** · <sub>[最爱双皮奶](https://github.com/cristinamadureira353-svg)</sub><br>Run OpenFilm inside MiniMax Code with the desktop interface: Studio editor, chat column and local agents, with a web-Studio fallback
-
-</td>
+<td width="50%" valign="top"><a href="plugins/chenbx-cn/mj-prompt-studio/"><strong>MJ Universe Prompt Studio</strong></a> · <sub><a href="https://github.com/chenbx-cn">chenbx-cn</a></sub><br>Assemble ready-to-copy image prompts for MJ Universe Campus style AI short drama, with the locked style suffix, negative prompt…</td>
+<td width="50%" valign="top"><a href="plugins/cristinamadureira353-svg/openfilm/"><strong>OpenFilm</strong></a> · <sub><a href="https://github.com/cristinamadureira353-svg">最爱双皮奶</a></sub><br>Run OpenFilm inside MiniMax Code with the desktop interface: Studio editor, chat column and local agents, with a web-Studio fallback</td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**[UI Motion Library](plugins/lyh2008726/ui-motion-library/)** · <sub>[lyh2008726](https://github.com/lyh2008726)</sub><br>Browse 32 runnable UI interaction and motion patterns with copy-ready code and a global easing-curve editor.
-
-</td>
+<td width="50%" valign="top"><a href="plugins/lyh2008726/ui-motion-library/"><strong>UI Motion Library</strong></a> · <sub><a href="https://github.com/lyh2008726">lyh2008726</a></sub><br>Browse 32 runnable UI interaction and motion patterns with copy-ready code and a global easing-curve editor.</td>
 <td width="50%" valign="top"></td>
 </tr>
 </table>
@@ -430,131 +202,47 @@ The MiniMax Code Agent communicates through the host MCP client. Business reques
 
 <table width="100%">
 <tr>
-<td width="50%" valign="top">
-
-**[Analysis Workbench](plugins/moonlightclarity/analysis-workbench/)** · <sub>[MoonlightClarity](https://github.com/MoonlightClarity)</sub><br>Work through a hard question with your Agent: set evidence against every explanation, quote sources by page…
-
-</td>
-<td width="50%" valign="top">
-
-**[Cangshu Zhitou](plugins/jared73/cangshu-zhitou/)** · <sub>[jared73](https://github.com/jared73)</sub><br>A lightweight market dashboard for watchlists, A-share and US indices and rankings, dark-market contracts, US funds…
-
-</td>
+<td width="50%" valign="top"><a href="plugins/moonlightclarity/analysis-workbench/"><strong>Analysis Workbench</strong></a> · <sub><a href="https://github.com/MoonlightClarity">MoonlightClarity</a></sub><br>Work through a hard question with your Agent: set evidence against every explanation, quote sources by page…</td>
+<td width="50%" valign="top"><a href="plugins/jared73/cangshu-zhitou/"><strong>Cangshu Zhitou</strong></a> · <sub><a href="https://github.com/jared73">jared73</a></sub><br>A lightweight market dashboard for watchlists, A-share and US indices and rankings, dark-market contracts, US funds…</td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**[DesignCraft Books](plugins/scopweb/designcraft-books/)** · <sub>[scopweb](https://github.com/scopweb)</sub><br>Manage DesignCraft books and export a whole book to a single PDF through the DesignCraft CLI.
-
-</td>
-<td width="50%" valign="top">
-
-**[Docx Studio](plugins/ryze-t/docx-studio/)** · <sub>[Ryze-T](https://github.com/Ryze-T)</sub><br>A local Word editor: read and edit .docx with a Word-style ribbon, let an AI assistant change the document by chat or on a selection…
-
-</td>
+<td width="50%" valign="top"><a href="plugins/scopweb/designcraft-books/"><strong>DesignCraft Books</strong></a> · <sub><a href="https://github.com/scopweb">scopweb</a></sub><br>Manage DesignCraft books and export a whole book to a single PDF through the DesignCraft CLI.</td>
+<td width="50%" valign="top"><a href="plugins/ryze-t/docx-studio/"><strong>Docx Studio</strong></a> · <sub><a href="https://github.com/Ryze-T">Ryze-T</a></sub><br>A local Word editor: read and edit .docx with a Word-style ribbon, let an AI assistant change the document by chat or on a selection…</td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**[Douyin Live Control](plugins/charlesnty612/douyin-live-tool/)** · <sub>[charlesnty612](https://github.com/charlesnty612)</sub><br>A Douyin live-room control desk: QR sign-in, product explainer pop-ups, timed chat messages, comment listening with AI replies…
-
-</td>
-<td width="50%" valign="top">
-
-**[Editor](plugins/klarkxy/editor/)** · <sub>[klarkxy](https://github.com/klarkxy)</sub><br>A side-panel Notion-style Markdown editor that syncs live edits and cursor position before each chat turn, letting the Agent continue…
-
-</td>
+<td width="50%" valign="top"><a href="plugins/charlesnty612/douyin-live-tool/"><strong>Douyin Live Control</strong></a> · <sub><a href="https://github.com/charlesnty612">charlesnty612</a></sub><br>A Douyin live-room control desk: QR sign-in, product explainer pop-ups, timed chat messages, comment listening with AI replies…</td>
+<td width="50%" valign="top"><a href="plugins/klarkxy/editor/"><strong>Editor</strong></a> · <sub><a href="https://github.com/klarkxy">klarkxy</a></sub><br>A side-panel Notion-style Markdown editor that syncs live edits and cursor position before each chat turn, letting the Agent continue…</td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**[FactScribe Paper Workbench](plugins/unclemoc/factscribe/)** · <sub>[UncleMoc (BGISMALL)](https://github.com/UncleMoc)</sub><br>A local workbench for writing papers: open your manuscript projects, read the check report, the fact ledger and the knowledge base…
-
-</td>
-<td width="50%" valign="top">
-
-**[Kuaishou Live Assistant](plugins/charlesnty612/kuaishou-live-tool/)** · <sub>[charlesnty612](https://github.com/charlesnty612)</sub><br>A desktop-style control panel for Kuaishou livestream sellers: account authorization, product sourcing, auto add/rotate…
-
-</td>
+<td width="50%" valign="top"><a href="plugins/unclemoc/factscribe/"><strong>FactScribe Paper Workbench</strong></a> · <sub><a href="https://github.com/UncleMoc">UncleMoc (BGISMALL)</a></sub><br>A local workbench for writing papers: open your manuscript projects, read the check report, the fact ledger and the knowledge base…</td>
+<td width="50%" valign="top"><a href="plugins/charlesnty612/kuaishou-live-tool/"><strong>Kuaishou Live Assistant</strong></a> · <sub><a href="https://github.com/charlesnty612">charlesnty612</a></sub><br>A desktop-style control panel for Kuaishou livestream sellers: account authorization, product sourcing, auto add/rotate…</td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**[Live Stream Recorder](plugins/charlesnty612/live-stream-recorder/)** · <sub>[charlesnty612](https://github.com/charlesnty612)</sub><br>A native workbench for multi-platform livestream recording, danmaku analysis and highlight clipping…
-
-</td>
-<td width="50%" valign="top">
-
-**[Mail](plugins/chang-yo/mail/)** · <sub>[Dela Agent Project](https://github.com/Dela-Agent-Project) · [Chang-Yo](https://github.com/Chang-Yo)</sub><br>Connect an IMAP / SMTP mailbox, read and compose email, and let an Agent search mail and prepare drafts for review.
-
-</td>
+<td width="50%" valign="top"><a href="plugins/charlesnty612/live-stream-recorder/"><strong>Live Stream Recorder</strong></a> · <sub><a href="https://github.com/charlesnty612">charlesnty612</a></sub><br>A native workbench for multi-platform livestream recording, danmaku analysis and highlight clipping…</td>
+<td width="50%" valign="top"><a href="plugins/chang-yo/mail/"><strong>Mail</strong></a> · <sub><a href="https://github.com/Dela-Agent-Project">Dela Agent Project</a> · <a href="https://github.com/Chang-Yo">Chang-Yo</a></sub><br>Connect an IMAP / SMTP mailbox, read and compose email, and let an Agent search mail and prepare drafts for review.</td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**[Note Content Workbench](plugins/huang-yi-dae/xhs-content-os/)** · <sub>[huang-yi-dae](https://github.com/huang-yi-dae)</sub><br>Local-first workspace for notes, article and video scripts, 3:4 card layouts, pre-publication checks, SOP drafting, and an MCode copilot.
-
-</td>
-<td width="50%" valign="top">
-
-**[Requirement Inbox](plugins/brianchankobe/requirement-inbox/)** · <sub>[brianchankobe](https://github.com/brianchankobe)</sub><br>A personal parking lot for ideas, requirements and desires: capture one in seconds and keep it parked so it stops interrupting you…
-
-</td>
+<td width="50%" valign="top"><a href="plugins/huang-yi-dae/xhs-content-os/"><strong>Note Content Workbench</strong></a> · <sub><a href="https://github.com/huang-yi-dae">huang-yi-dae</a></sub><br>Local-first workspace for notes, article and video scripts, 3:4 card layouts, pre-publication checks, SOP drafting, and an MCode copilot.</td>
+<td width="50%" valign="top"><a href="plugins/brianchankobe/requirement-inbox/"><strong>Requirement Inbox</strong></a> · <sub><a href="https://github.com/brianchankobe">brianchankobe</a></sub><br>A personal parking lot for ideas, requirements and desires: capture one in seconds and keep it parked so it stops interrupting you…</td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**[Resume HR Review Workbench](plugins/mypc1995/resume-hr-review/)** · <sub>[mypc1995](https://github.com/mypc1995)</sub><br>Score a resume from an HR perspective and cross-check its timeline, metrics and wording.
-
-</td>
-<td width="50%" valign="top">
-
-**[SnowCat QQ Console](plugins/snowsky-10/snowcat-qq-console-mcode/)** · <sub>[Snowsky](https://github.com/Snowsky-10)</sub><br>Control a SnowCat portable QQ service and its OneBot/MCP endpoint: start/stop, QR login and accounts, contacts and allow/deny lists…
-
-</td>
+<td width="50%" valign="top"><a href="plugins/mypc1995/resume-hr-review/"><strong>Resume HR Review Workbench</strong></a> · <sub><a href="https://github.com/mypc1995">mypc1995</a></sub><br>Score a resume from an HR perspective and cross-check its timeline, metrics and wording.</td>
+<td width="50%" valign="top"><a href="plugins/snowsky-10/snowcat-qq-console-mcode/"><strong>SnowCat QQ Console</strong></a> · <sub><a href="https://github.com/Snowsky-10">Snowsky</a></sub><br>Control a SnowCat portable QQ service and its OneBot/MCP endpoint: start/stop, QR login and accounts, contacts and allow/deny lists…</td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**[Super Kanban](plugins/topmindspace/super-kanban/)** · <sub>[topmindspace](https://github.com/topmindspace)</sub><br>Turn chat replies into tasks, track progress and review deliverables. AI is optional
-
-</td>
-<td width="50%" valign="top">
-
-**[Task Board](plugins/levavav/task-board/README.md)** · <sub>[Lev](https://github.com/Levavav)</sub><br>Task list with search, status and priority filters, sorting and full CRUD, stored on disk…
-
-</td>
+<td width="50%" valign="top"><a href="plugins/topmindspace/super-kanban/"><strong>Super Kanban</strong></a> · <sub><a href="https://github.com/topmindspace">topmindspace</a></sub><br>Turn chat replies into tasks, track progress and review deliverables. AI is optional</td>
+<td width="50%" valign="top"><a href="plugins/levavav/task-board/README.md"><strong>Task Board</strong></a> · <sub><a href="https://github.com/Levavav">Lev</a></sub><br>Task list with search, status and priority filters, sorting and full CRUD, stored on disk…</td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**[Vendor Due Diligence Assessment](plugins/fangbb-coder/miniapp-7ed729e1-1d05-4910-8b5e-7085dda1b556/)** · <sub>[fangbb-coder](https://github.com/fangbb-coder)</sub><br>Record candidate suppliers and cooperation scenarios, review business registration, operational…
-
-</td>
-<td width="50%" valign="top">
-
-**[Web Change Watch](plugins/zrl4142142/web-watch/)** · <sub>[ZRL4142142](https://github.com/ZRL4142142)</sub><br>Keeps watching price, stock, announcement, competitor and job pages in the background: when a page changes it pushes the change and…
-
-</td>
+<td width="50%" valign="top"><a href="plugins/fangbb-coder/miniapp-7ed729e1-1d05-4910-8b5e-7085dda1b556/"><strong>Vendor Due Diligence Assessment</strong></a> · <sub><a href="https://github.com/fangbb-coder">fangbb-coder</a></sub><br>Record candidate suppliers and cooperation scenarios, review business registration, operational…</td>
+<td width="50%" valign="top"><a href="plugins/zrl4142142/web-watch/"><strong>Web Change Watch</strong></a> · <sub><a href="https://github.com/ZRL4142142">ZRL4142142</a></sub><br>Keeps watching price, stock, announcement, competitor and job pages in the background: when a page changes it pushes the change and…</td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**[WeChat Article Studio](plugins/xiaobinger/wechat-mp-article-studio/)** · <sub>[xiaobinger](https://github.com/xiaobinger)</sub><br>Plan a WeChat Official Account article: cover and illustration slots rendered as real images…
-
-</td>
-<td width="50%" valign="top">
-
-**[Weekly Planner](plugins/alanhean/weekly-planner/)** · <sub>[Alanhean](https://github.com/Alanhean)</sub><br>A local weekly planner: add tasks with a date and a priority, review them day by day, tick them off, and track the week's completion rate
-
-</td>
+<td width="50%" valign="top"><a href="plugins/xiaobinger/wechat-mp-article-studio/"><strong>WeChat Article Studio</strong></a> · <sub><a href="https://github.com/xiaobinger">xiaobinger</a></sub><br>Plan a WeChat Official Account article: cover and illustration slots rendered as real images…</td>
+<td width="50%" valign="top"><a href="plugins/alanhean/weekly-planner/"><strong>Weekly Planner</strong></a> · <sub><a href="https://github.com/Alanhean">Alanhean</a></sub><br>A local weekly planner: add tasks with a date and a priority, review them day by day, tick them off, and track the week's completion rate</td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**[Zugecang Warehouse Finder](plugins/sylvanxiao2/zugecang-find-warehouse/)** · <sub>[sylvanxiao2](https://github.com/sylvanxiao2)</sub><br>Search rental warehouses by city, use, area and rent, with an engineering-drawing map of every match.
-
-</td>
+<td width="50%" valign="top"><a href="plugins/sylvanxiao2/zugecang-find-warehouse/"><strong>Zugecang Warehouse Finder</strong></a> · <sub><a href="https://github.com/sylvanxiao2">sylvanxiao2</a></sub><br>Search rental warehouses by city, use, area and rent, with an engineering-drawing map of every match.</td>
 <td width="50%" valign="top"></td>
 </tr>
 </table>
@@ -563,83 +251,31 @@ The MiniMax Code Agent communicates through the host MCP client. Business reques
 
 <table width="100%">
 <tr>
-<td width="50%" valign="top">
-
-**[Agent Quota Dashboard](plugins/hhw247485038/agent-quota-dashboard/)** · <sub>[hhw247485038](https://github.com/hhw247485038)</sub><br>Track subscription limits for MiniMax M Plan, Codex, OpenCode, and OpenDesign in a resizable Windows desktop window with compact quota rings.
-
-</td>
-<td width="50%" valign="top">
-
-**[AIHOT Global Models](plugins/unclekfckfc/aihot-models/)** · <sub>[unclekfckfc](https://github.com/unclekfckfc)</sub><br>Dashboard of global and Chinese model releases, upgrades, and capability changes from AIHOT's public feed, with search, filters…
-
-</td>
+<td width="50%" valign="top"><a href="plugins/hhw247485038/agent-quota-dashboard/"><strong>Agent Quota Dashboard</strong></a> · <sub><a href="https://github.com/hhw247485038">hhw247485038</a></sub><br>Track subscription limits for MiniMax M Plan, Codex, OpenCode, and OpenDesign in a resizable Windows desktop window with compact quota rings.</td>
+<td width="50%" valign="top"><a href="plugins/unclekfckfc/aihot-models/"><strong>AIHOT Global Models</strong></a> · <sub><a href="https://github.com/unclekfckfc">unclekfckfc</a></sub><br>Dashboard of global and Chinese model releases, upgrades, and capability changes from AIHOT's public feed, with search, filters…</td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**[Execution Model Comparison Board](plugins/hjm886/miniapp-8f9e6317-7549-466c-886a-c9055decd318/README.md)** · <sub>[hjm886](https://github.com/hjm886)</sub><br>Compare candidate execution models under one guidance model with weighted scoring, then keep the resulting selection rules.
-
-</td>
-<td width="50%" valign="top">
-
-**[Expiry Guardian](plugins/hylouis233/expiry-guardian/)** · <sub>[Hylouis](https://github.com/Hylouis233)</sub><br>Track credit and reset-card expiry from a local ledger you maintain, and get a "spend the card or let the credits burn first"…
-
-</td>
+<td width="50%" valign="top"><a href="plugins/hjm886/miniapp-8f9e6317-7549-466c-886a-c9055decd318/README.md"><strong>Execution Model Comparison Board</strong></a> · <sub><a href="https://github.com/hjm886">hjm886</a></sub><br>Compare candidate execution models under one guidance model with weighted scoring, then keep the resulting selection rules.</td>
+<td width="50%" valign="top"><a href="plugins/hylouis233/expiry-guardian/"><strong>Expiry Guardian</strong></a> · <sub><a href="https://github.com/Hylouis233">Hylouis</a></sub><br>Track credit and reset-card expiry from a local ledger you maintain, and get a &quot;spend the card or let the credits burn first&quot;…</td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**[King Of The Night Cycle](plugins/unclemoc/credit-cycler/)** · <sub>[UncleMoc (BGISMALL)](https://github.com/UncleMoc)</sub><br>Watches the 5-hour window and the weekly quota: it resumes the tasks that stopped when the quota ran out, and…
-
-</td>
-<td width="50%" valign="top">
-
-**[MiniMax Code Config Manager](plugins/orangenekoo/minimaxcode-config-manager/)** · <sub>[OrangeNekoo](https://github.com/OrangeNekoo)</sub><br>Back up and selectively restore local user-level MiniMax Code configuration: model providers and models, default model preferences…
-
-</td>
+<td width="50%" valign="top"><a href="plugins/unclemoc/credit-cycler/"><strong>King Of The Night Cycle</strong></a> · <sub><a href="https://github.com/UncleMoc">UncleMoc (BGISMALL)</a></sub><br>Watches the 5-hour window and the weekly quota: it resumes the tasks that stopped when the quota ran out, and…</td>
+<td width="50%" valign="top"><a href="plugins/orangenekoo/minimaxcode-config-manager/"><strong>MiniMax Code Config Manager</strong></a> · <sub><a href="https://github.com/OrangeNekoo">OrangeNekoo</a></sub><br>Back up and selectively restore local user-level MiniMax Code configuration: model providers and models, default model preferences…</td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**[Model Manager](plugins/ocoomber/openrouter-model-manager/)** · <sub>[ocoomber](https://github.com/ocoomber)</sub><br>Browse, search, and enable/disable models in your `~/.minimax/config.yaml` with instant save, bulk actions, one-click undo, and automatic backups
-
-</td>
-<td width="50%" valign="top">
-
-**[Model Token Usage Board](plugins/lingluo720/miniapp-7c1bae52-5602-4765-b74e-bc914e56001d/)** · <sub>[lingluo720](https://github.com/lingluo720)</sub><br>Dashboard of token usage by model and billing channel from the zcode history database and MiniMax Code sessions…
-
-</td>
+<td width="50%" valign="top"><a href="plugins/ocoomber/openrouter-model-manager/"><strong>Model Manager</strong></a> · <sub><a href="https://github.com/ocoomber">ocoomber</a></sub><br>Browse, search, and enable/disable models in your <code>~/.minimax/config.yaml</code> with instant save, bulk actions, one-click undo, and automatic backups</td>
+<td width="50%" valign="top"><a href="plugins/lingluo720/miniapp-7c1bae52-5602-4765-b74e-bc914e56001d/"><strong>Model Token Usage Board</strong></a> · <sub><a href="https://github.com/lingluo720">lingluo720</a></sub><br>Dashboard of token usage by model and billing channel from the zcode history database and MiniMax Code sessions…</td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**[Quota Bottle](plugins/7723qqq/quota-bottle/)** · <sub>[7723qqq](https://github.com/7723qqq)</sub><br>An octopus-shaped glass bottle that floats on your desktop and shows the remaining Token Plan quota from a login you configure…
-
-</td>
-<td width="50%" valign="top">
-
-**[Session Cost Panel](plugins/psypan826-glitch/session-cost-panel/)** · <sub>[seeu-panpan](https://github.com/psypan826-glitch)</sub><br>View each conversation's token usage by turn and model call, and estimate its cost from unit prices you enter.
-
-</td>
+<td width="50%" valign="top"><a href="plugins/7723qqq/quota-bottle/"><strong>Quota Bottle</strong></a> · <sub><a href="https://github.com/7723qqq">7723qqq</a></sub><br>An octopus-shaped glass bottle that floats on your desktop and shows the remaining Token Plan quota from a login you configure…</td>
+<td width="50%" valign="top"><a href="plugins/psypan826-glitch/session-cost-panel/"><strong>Session Cost Panel</strong></a> · <sub><a href="https://github.com/psypan826-glitch">seeu-panpan</a></sub><br>View each conversation's token usage by turn and model call, and estimate its cost from unit prices you enter.</td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**[Token Usage Board](plugins/amszuidas/mcode-token-usage-board/)** · <sub>[amszuidas](https://github.com/amszuidas)</sub><br>Explore local Token usage by date, model, and session, including input, output, and cache usage
-
-</td>
-<td width="50%" valign="top">
-
-**[Token Usage Board](plugins/yanhy2000/mcode-usage-monitor/)** · <sub>[yanhy2000](https://github.com/yanhy2000)</sub><br>Watch local Token usage, output speed, and cache hit rate in near real time; filter by time range, model, and session
-
-</td>
+<td width="50%" valign="top"><a href="plugins/amszuidas/mcode-token-usage-board/"><strong>Token Usage Board</strong></a> · <sub><a href="https://github.com/amszuidas">amszuidas</a></sub><br>Explore local Token usage by date, model, and session, including input, output, and cache usage</td>
+<td width="50%" valign="top"><a href="plugins/yanhy2000/mcode-usage-monitor/"><strong>Token Usage Board</strong></a> · <sub><a href="https://github.com/yanhy2000">yanhy2000</a></sub><br>Watch local Token usage, output speed, and cache hit rate in near real time; filter by time range, model, and session</td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**[Token Usage Widget](plugins/nahyuw/token-usage-widget/)** · <sub>[nahyuw](https://github.com/nahyuw)</sub><br>A floating dial for your MiniMax account's Token quota, consumption rate and recent usage…
-
-</td>
+<td width="50%" valign="top"><a href="plugins/nahyuw/token-usage-widget/"><strong>Token Usage Widget</strong></a> · <sub><a href="https://github.com/nahyuw">nahyuw</a></sub><br>A floating dial for your MiniMax account's Token quota, consumption rate and recent usage…</td>
 <td width="50%" valign="top"></td>
 </tr>
 </table>
@@ -648,119 +284,43 @@ The MiniMax Code Agent communicates through the host MCP client. Business reques
 
 <table width="100%">
 <tr>
-<td width="50%" valign="top">
-
-**[AI Infra Architecture Guide](plugins/yaolewu/miniapp-603b8457-05aa-47f7-8ffa-b4d5dd7c0f5b/)** · <sub>[YaoleWu](https://github.com/YaoleWu)</sub><br>An interactive guide to AI inference infrastructure architecture: Mooncake, NIXL and NCCL official docs in 7 chapters with 4 inline…
-
-</td>
-<td width="50%" valign="top">
-
-**[AI Office](plugins/cristinamadureira353-svg/ai-office/)** · <sub>[最爱双皮奶](https://github.com/cristinamadureira353-svg)</sub><br>Manage five model-powered employees in a pixel office: client tasks, chats, breaks, meetings and quota-aware offline states; uses your own API keys
-
-</td>
+<td width="50%" valign="top"><a href="plugins/yaolewu/miniapp-603b8457-05aa-47f7-8ffa-b4d5dd7c0f5b/"><strong>AI Infra Architecture Guide</strong></a> · <sub><a href="https://github.com/YaoleWu">YaoleWu</a></sub><br>An interactive guide to AI inference infrastructure architecture: Mooncake, NIXL and NCCL official docs in 7 chapters with 4 inline…</td>
+<td width="50%" valign="top"><a href="plugins/cristinamadureira353-svg/ai-office/"><strong>AI Office</strong></a> · <sub><a href="https://github.com/cristinamadureira353-svg">最爱双皮奶</a></sub><br>Manage five model-powered employees in a pixel office: client tasks, chats, breaks, meetings and quota-aware offline states; uses your own API keys</td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**[Charmmy's New Year English Quest](plugins/charmmy2027/charmmy-word-quest-miniapp/)** · <sub>[charmmy2027](https://github.com/charmmy2027)</sub><br>A hand-drawn New Year English game: read the sentence, then knock down the monster holding the word that fits the blank.
-
-</td>
-<td width="50%" valign="top">
-
-**[Chinese Divination](plugins/weekbin/chinese-divination/)** · <sub>[weekbin](https://github.com/weekbin)</sub><br>Cast hexagrams with the Plum Blossom method (time, number, three-coin, or daily), read the result through the classical body/use rules…
-
-</td>
+<td width="50%" valign="top"><a href="plugins/charmmy2027/charmmy-word-quest-miniapp/"><strong>Charmmy's New Year English Quest</strong></a> · <sub><a href="https://github.com/charmmy2027">charmmy2027</a></sub><br>A hand-drawn New Year English game: read the sentence, then knock down the monster holding the word that fits the blank.</td>
+<td width="50%" valign="top"><a href="plugins/weekbin/chinese-divination/"><strong>Chinese Divination</strong></a> · <sub><a href="https://github.com/weekbin">weekbin</a></sub><br>Cast hexagrams with the Plum Blossom method (time, number, three-coin, or daily), read the result through the classical body/use rules…</td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**[Daily News Briefing](plugins/llsktsl-debug/miniapp-52d26296-e0f9-462a-ab2f-e917d2508233/)** · <sub>[llsktsl-debug](https://github.com/llsktsl-debug)</sub><br>A daily briefing page: news from overseas and independent outlets with Chinese-mainland official media filtered out…
-
-</td>
-<td width="50%" valign="top">
-
-**[Gesture Guitar](plugins/renmiantaohua123/gesture-guitar/)** · <sub>[yuancoder](https://github.com/renmiantaohua123)</sub><br>Play guitar with hand gestures through the camera, with built-in songs and real-time scoring…
-
-</td>
+<td width="50%" valign="top"><a href="plugins/llsktsl-debug/miniapp-52d26296-e0f9-462a-ab2f-e917d2508233/"><strong>Daily News Briefing</strong></a> · <sub><a href="https://github.com/llsktsl-debug">llsktsl-debug</a></sub><br>A daily briefing page: news from overseas and independent outlets with Chinese-mainland official media filtered out…</td>
+<td width="50%" valign="top"><a href="plugins/renmiantaohua123/gesture-guitar/"><strong>Gesture Guitar</strong></a> · <sub><a href="https://github.com/renmiantaohua123">yuancoder</a></sub><br>Play guitar with hand gestures through the camera, with built-in songs and real-time scoring…</td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**[Learn Workbench](plugins/meisijiya/learn-workbench/)** · <sub>[meisijiya](https://github.com/meisijiya)</sub><br>A teach-method learning workbench: mission, curriculum, per-lesson branch sessions, annotations, notes and a code-link panel…
-
-</td>
-<td width="50%" valign="top">
-
-**[MiniMax Pet](plugins/minimax-ai/minimax-pet/)** · <sub>[MiniMax](https://github.com/MiniMax-AI)</sub><br>Desktop chats, stacked task reminders, MiniMax subscription quota, Windows delivery previews and new Chao Yin animations
-
-</td>
+<td width="50%" valign="top"><a href="plugins/meisijiya/learn-workbench/"><strong>Learn Workbench</strong></a> · <sub><a href="https://github.com/meisijiya">meisijiya</a></sub><br>A teach-method learning workbench: mission, curriculum, per-lesson branch sessions, annotations, notes and a code-link panel…</td>
+<td width="50%" valign="top"><a href="plugins/minimax-ai/minimax-pet/"><strong>MiniMax Pet</strong></a> · <sub><a href="https://github.com/MiniMax-AI">MiniMax</a></sub><br>Desktop chats, stacked task reminders, MiniMax subscription quota, Windows delivery previews and new Chao Yin animations</td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**[MMX Octopus](plugins/antianqi/mmx-octopus/)** · <sub>[antianqi](https://github.com/antianqi)</sub><br>A desktop companion that mirrors what your Agent is doing, chats with you in her own session, and can be driven by the Agent through four MCP tools
-
-</td>
-<td width="50%" valign="top">
-
-**[Outfit Coach](plugins/roydevch/outfit-coach/)** · <sub>[RoyDevCh](https://github.com/RoyDevCh)</sub><br>Complete outfits by occasion for your height and weight, with a search keyword and shopping entries for every item.
-
-</td>
+<td width="50%" valign="top"><a href="plugins/antianqi/mmx-octopus/"><strong>MMX Octopus</strong></a> · <sub><a href="https://github.com/antianqi">antianqi</a></sub><br>A desktop companion that mirrors what your Agent is doing, chats with you in her own session, and can be driven by the Agent through four MCP tools</td>
+<td width="50%" valign="top"><a href="plugins/roydevch/outfit-coach/"><strong>Outfit Coach</strong></a> · <sub><a href="https://github.com/RoyDevCh">RoyDevCh</a></sub><br>Complete outfits by occasion for your height and weight, with a search keyword and shopping entries for every item.</td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**[Pomodoro Sit Reminder](plugins/1602winxp/pomodoro-sit-timer/)** · <sub>[1602WinXP](https://github.com/1602WinXP)</sub><br>A Pomodoro timer that only counts: an in-page sit reminder and sound when a segment ends…
-
-</td>
-<td width="50%" valign="top">
-
-**[Self-drive Route Planner](plugins/hanzijie/self-drive-route-planner/)** · <sub>[HanZijie](https://github.com/HanZijie)</sub><br>**Official plugin** for planning driving routes with place search, route alternatives, demo mode, and Xiaohongshu 3:4 itinerary cards
-
-</td>
+<td width="50%" valign="top"><a href="plugins/1602winxp/pomodoro-sit-timer/"><strong>Pomodoro Sit Reminder</strong></a> · <sub><a href="https://github.com/1602WinXP">1602WinXP</a></sub><br>A Pomodoro timer that only counts: an in-page sit reminder and sound when a segment ends…</td>
+<td width="50%" valign="top"><a href="plugins/hanzijie/self-drive-route-planner/"><strong>Self-drive Route Planner</strong></a> · <sub><a href="https://github.com/HanZijie">HanZijie</a></sub><br><strong>Official plugin</strong> for planning driving routes with place search, route alternatives, demo mode, and Xiaohongshu 3:4 itinerary cards</td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**[Signal Shift](plugins/selyio666/model-maids/)** · <sub>SelYio666</sub><br>Three illustrated companions change shifts with the chat model and pair up during advisor calls.
-
-</td>
-<td width="50%" valign="top">
-
-**[Timezone Guard](plugins/liuchen19960902/timezone-guard/)** · <sub>[FineCat](https://github.com/LiuChen19960902)</sub><br>Check the other side's local time before you message: the target city's clock turns into a green "now is fine", yellow "keep it short"…
-
-</td>
+<td width="50%" valign="top"><a href="plugins/selyio666/model-maids/"><strong>Signal Shift</strong></a> · <sub>SelYio666</sub><br>Three illustrated companions change shifts with the chat model and pair up during advisor calls.</td>
+<td width="50%" valign="top"><a href="plugins/liuchen19960902/timezone-guard/"><strong>Timezone Guard</strong></a> · <sub><a href="https://github.com/LiuChen19960902">FineCat</a></sub><br>Check the other side's local time before you message: the target city's clock turns into a green &quot;now is fine&quot;, yellow &quot;keep it short&quot;…</td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**[Vibe Learning](plugins/chriswangc/vibe-learning/)** · <sub>[Chriswangc](https://github.com/Chriswangc)</sub><br>Ask one question and the AI explains it while drawing a diagram for you; or learn a skill as a roadmap, or take a course with slides…
-
-</td>
-<td width="50%" valign="top">
-
-**[World Clock](plugins/chimyves/miniapp-d868fead-7427-4a03-97ae-67fb68b0b4c6/)** · <sub>[chimyves](https://github.com/chimyves)</sub><br>A multi-city world clock with a 151-city catalog across 114 IANA time zones, live 12/24-hour clocks, automatic daylight saving…
-
-</td>
+<td width="50%" valign="top"><a href="plugins/chriswangc/vibe-learning/"><strong>Vibe Learning</strong></a> · <sub><a href="https://github.com/Chriswangc">Chriswangc</a></sub><br>Ask one question and the AI explains it while drawing a diagram for you; or learn a skill as a roadmap, or take a course with slides…</td>
+<td width="50%" valign="top"><a href="plugins/chimyves/miniapp-d868fead-7427-4a03-97ae-67fb68b0b4c6/"><strong>World Clock</strong></a> · <sub><a href="https://github.com/chimyves">chimyves</a></sub><br>A multi-city world clock with a 151-city catalog across 114 IANA time zones, live 12/24-hour clocks, automatic daylight saving…</td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**[Xinyu Island](plugins/yujiachen-y/xinyu-daily/)** · <sub>[yujiachen-y](https://github.com/yujiachen-y)</sub><br>A cozy daily-mood island that plays like an indie game: an inspiration card shaped by your answers, mood stickers, a joy jar…
-
-</td>
-<td width="50%" valign="top">
-
-**[天气 · 新闻看板](plugins/lixiangroir-ideal/weather-news-board/)** · <sub>[lixiangroir-Ideal](https://github.com/lixiangroir-Ideal)</sub><br>One dashboard page for live weather, A-share and gold, silver, crude oil and Bitcoin quotes, and seven switchable columns…
-
-</td>
+<td width="50%" valign="top"><a href="plugins/yujiachen-y/xinyu-daily/"><strong>Xinyu Island</strong></a> · <sub><a href="https://github.com/yujiachen-y">yujiachen-y</a></sub><br>A cozy daily-mood island that plays like an indie game: an inspiration card shaped by your answers, mood stickers, a joy jar…</td>
+<td width="50%" valign="top"><a href="plugins/lixiangroir-ideal/weather-news-board/"><strong>天气 · 新闻看板</strong></a> · <sub><a href="https://github.com/lixiangroir-Ideal">lixiangroir-Ideal</a></sub><br>One dashboard page for live weather, A-share and gold, silver, crude oil and Bitcoin quotes, and seven switchable columns…</td>
 </tr>
 <tr>
-<td width="50%" valign="top">
-
-**[天气 · 行情挂件](plugins/lixiangroir-ideal/weather-news-float/)** · <sub>[lixiangroir-Ideal](https://github.com/lixiangroir-Ideal)</sub><br>A small always-on-top desktop widget with the current weather, a three-day outlook…
-
-</td>
+<td width="50%" valign="top"><a href="plugins/lixiangroir-ideal/weather-news-float/"><strong>天气 · 行情挂件</strong></a> · <sub><a href="https://github.com/lixiangroir-Ideal">lixiangroir-Ideal</a></sub><br>A small always-on-top desktop widget with the current weather, a three-day outlook…</td>
 <td width="50%" valign="top"></td>
 </tr>
 </table>

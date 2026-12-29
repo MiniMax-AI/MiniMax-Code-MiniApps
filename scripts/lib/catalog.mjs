@@ -275,21 +275,124 @@ function scanCodeSpans(text) {
   return { spans, firstUnclosed };
 }
 
-const AMBIGUOUS_CODE_CONTEXT_RE = /\\|\]\(|\]\[|\]:/;
-const escapeAngles = (segment) => segment.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const ASCII_PUNCT_RE = /^[!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~]$/;
+const SAFE_HTTP_URL_RE = /^https?:\/\/[^\s"'<>()]+$/i;
+const escapeHtml = (value) => value
+  .replace(/&/g, '&amp;')
+  .replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;');
 
-function escapeHtmlOutsideCode(value) {
-  if (AMBIGUOUS_CODE_CONTEXT_RE.test(value)) return escapeAngles(value);
+function renderPlainOrBoldHtml(segment) {
+  let out = '';
+  let noMoreBold = false;
+  for (let i = 0; i < segment.length;) {
+    if (segment[i] === '\\' && i + 1 < segment.length && ASCII_PUNCT_RE.test(segment[i + 1])) {
+      out += escapeHtml(segment[i + 1]);
+      i += 2;
+      continue;
+    }
+    if (!noMoreBold && segment[i] === '*' && segment[i + 1] === '*') {
+      let close = -1;
+      for (let j = i + 2; j + 1 < segment.length; j += 1) {
+        if (segment[j] === '\\' && j + 1 < segment.length) {
+          j += 1;
+          continue;
+        }
+        if (segment[j] === '*' && segment[j + 1] === '*') {
+          close = j;
+          break;
+        }
+      }
+      if (close < 0) {
+        noMoreBold = true;
+      } else if (close > i + 2) {
+        let inner = '';
+        for (let k = i + 2; k < close; k += 1) {
+          if (segment[k] === '\\' && k + 1 < close && ASCII_PUNCT_RE.test(segment[k + 1])) k += 1;
+          inner += escapeHtml(segment[k]);
+        }
+        out += `<strong>${inner}</strong>`;
+        i = close + 2;
+        continue;
+      }
+    }
+    out += escapeHtml(segment[i]);
+    i += 1;
+  }
+  return out;
+}
+
+function renderTextSegmentHtml(segment, { allowLinks = false } = {}) {
+  if (!allowLinks) return renderPlainOrBoldHtml(segment);
+  let out = '';
+  let plainStart = 0;
+  for (let i = 0; i < segment.length;) {
+    if (segment[i] === '\\' && i + 1 < segment.length) {
+      i += 2;
+      continue;
+    }
+    if (segment[i] === '[') {
+      let openBracket = i;
+      let closeBracket = -1;
+      for (let j = i + 1; j < segment.length; j += 1) {
+        if (segment[j] === '\\' && j + 1 < segment.length) {
+          j += 1;
+          continue;
+        }
+        if (segment[j] === '[') {
+          openBracket = j;
+          continue;
+        }
+        if (segment[j] === ']') {
+          closeBracket = j;
+          break;
+        }
+      }
+      if (closeBracket < 0) break;
+      if (closeBracket > openBracket + 1 && segment[closeBracket + 1] === '(') {
+        let k = closeBracket + 2;
+        while (k < segment.length && segment.charCodeAt(k) > 0x20 && !'()"\'<>'.includes(segment[k])) {
+          k += 1;
+        }
+        if (k > closeBracket + 2 && segment[k] === ')') {
+          const url = segment.slice(closeBracket + 2, k);
+          if (SAFE_HTTP_URL_RE.test(url)) {
+            out += renderPlainOrBoldHtml(segment.slice(plainStart, openBracket));
+            const label = renderPlainOrBoldHtml(segment.slice(openBracket + 1, closeBracket));
+            out += `<a href="${escapeHtml(url)}">${label}</a>`;
+            i = k + 1;
+            plainStart = i;
+            continue;
+          }
+        }
+      }
+      i = closeBracket + 1;
+      continue;
+    }
+    i += 1;
+  }
+  out += renderPlainOrBoldHtml(segment.slice(plainStart));
+  return out;
+}
+
+function renderInlineHtml(value, options = {}) {
   const { spans } = scanCodeSpans(value);
-  if (spans.length === 0) return escapeAngles(value);
+  if (spans.length === 0) return renderTextSegmentHtml(value, options);
   let out = '';
   let pos = 0;
   for (const [start, end] of spans) {
-    out += escapeAngles(value.slice(pos, start));
-    out += value.slice(start, end);
+    out += renderTextSegmentHtml(value.slice(pos, start), options);
+    let tickLen = 0;
+    while (start + tickLen < end && value.charCodeAt(start + tickLen) === 0x60) tickLen += 1;
+    let inner = value.slice(start + tickLen, end - tickLen);
+    if (inner.length >= 2 && inner.startsWith(' ') && inner.endsWith(' ') && inner.trim().length > 0) {
+      inner = inner.slice(1, -1);
+    }
+    out += `<code>${escapeHtml(inner)}</code>`;
     pos = end;
   }
-  out += escapeAngles(value.slice(pos));
+  out += renderTextSegmentHtml(value.slice(pos), options);
   return out;
 }
 
@@ -518,18 +621,17 @@ function renderTable(locale, items) {
   return [header, '| --- | --- | --- |', ...rows].join('\n');
 }
 
-const gridTitle = (value) => escapeHtmlOutsideCode(value.replace(/(?<!\\)[\[\]]/g, '\\$&'));
-
 function renderGridCell(locale, entry, { showIcons = false } = {}) {
   const item = entry[locale];
   const pkgPath = encodePath(entry.label);
   const target = pkgPath + '/' + (item.readme ? encodeURIComponent(item.readme) : '');
   const iconPrefix = showIcons && entry.icon
-    ? `[<img src="${pkgPath}/${encodePath(entry.icon)}" width="20" height="20" alt="" align="absmiddle">](${target}) `
+    ? `<a href="${target}"><img src="${pkgPath}/${encodePath(entry.icon)}" width="20" height="20" alt="" align="absmiddle"></a> `
     : '';
-  const summary = escapeHtmlOutsideCode(summarizeDescription(item.description, locale));
-  const credit = escapeHtmlOutsideCode(item.credit);
-  return `<td width="50%" valign="top">\n\n${iconPrefix}**[${gridTitle(item.title)}](${target})** · <sub>${credit}</sub><br>${summary}\n\n</td>`;
+  const titleHtml = `<a href="${target}"><strong>${escapeHtml(item.title)}</strong></a>`;
+  const creditHtml = renderInlineHtml(item.credit, { allowLinks: true });
+  const summaryHtml = renderInlineHtml(summarizeDescription(item.description, locale), { allowLinks: true });
+  return `<td width="50%" valign="top">${iconPrefix}${titleHtml} · <sub>${creditHtml}</sub><br>${summaryHtml}</td>`;
 }
 
 function renderGrid(locale, items, options = {}) {
