@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "name": "xiaochai-studio",
+  "displayName": "小柴生图",
+  "version": "1.0.0",
+  "description": "Generate images and videos with the Xiaochai Image API: live model catalog and prices, reference-image edits, async task tracking and local history.",
+  "author": "truckerjjjj-hash",
+  "icon": "icon.png",
+  "category": "Other",
+  "exampleQueries": [
+    "打开小柴生图，看看有哪些图片和视频模型。",
+    "用小柴生图生成一张赛博朋克风格的柴犬头像。"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
