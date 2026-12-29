@@ -621,11 +621,11 @@ function renderTable(locale, items) {
   return [header, '| --- | --- | --- |', ...rows].join('\n');
 }
 
-function renderGridCell(locale, entry, { showIcons = false } = {}) {
+function renderGridCell(locale, entry) {
   const item = entry[locale];
   const pkgPath = encodePath(entry.label);
   const target = pkgPath + '/' + (item.readme ? encodeURIComponent(item.readme) : '');
-  const iconPrefix = showIcons && entry.icon
+  const iconPrefix = entry.icon
     ? `<a href="${target}"><img src="${pkgPath}/${encodePath(entry.icon)}" width="20" height="20" alt="" align="absmiddle"></a> `
     : '';
   const titleHtml = `<a href="${target}"><strong>${escapeHtml(item.title)}</strong></a>`;
@@ -634,12 +634,12 @@ function renderGridCell(locale, entry, { showIcons = false } = {}) {
   return `<td width="50%" valign="top">${iconPrefix}${titleHtml} · <sub>${creditHtml}</sub><br>${summaryHtml}</td>`;
 }
 
-function renderGrid(locale, items, options = {}) {
+function renderGrid(locale, items) {
   const rows = [];
   for (let i = 0; i < items.length; i += 2) {
-    const left = renderGridCell(locale, items[i], options);
+    const left = renderGridCell(locale, items[i]);
     const right = i + 1 < items.length
-      ? renderGridCell(locale, items[i + 1], options)
+      ? renderGridCell(locale, items[i + 1])
       : '<td width="50%" valign="top"></td>';
     rows.push(`<tr>\n${left}\n${right}\n</tr>`);
   }
@@ -690,7 +690,7 @@ export function renderShowcase(locale, entries) {
 
   const blocks = [summaryPrefix + jumpLinks.join(' · ')];
   if (featuredEntries.length > 0) {
-    blocks.push(`### ${featuredHeading}\n\n${renderGrid(locale, featuredEntries, { showIcons: true })}`);
+    blocks.push(`### ${featuredHeading}\n\n${renderGrid(locale, featuredEntries)}`);
   }
   for (const { sec, items } of activeSections) {
     blocks.push(`### ${sec[locale]}\n\n${renderGrid(locale, items)}`);

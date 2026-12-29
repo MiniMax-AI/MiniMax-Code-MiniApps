@@ -194,11 +194,15 @@ test('catalog: renders featured showcase with regular-file icons, jump bar slugs
   const agentBlock = en.split('### Agent Collaboration & Workflows')[1].split('### Code, Git & DevOps')[0];
   assert.match(agentBlock, /<td width="50%" valign="top"><\/td>/);
 
-  // Code section sorts case-insensitively ('alpha tool' before 'Zeta Inspect') in a 2-col grid and omits <img>.
+  // Code section sorts case-insensitively ('alpha tool' before 'Zeta Inspect') in a 2-col grid and shows regular-file icons too.
   const codeBlock = en.split('### Code, Git & DevOps')[1].split('<!-- miniapps-showcase:end -->')[0];
   assert.match(codeBlock, /<table width="100%">/);
-  assert.doesNotMatch(codeBlock, /<img /);
+  assert.match(codeBlock, /<img src="plugins\/zoe\/zeta\/icon\.png" width="20" height="20" alt="" align="absmiddle">/);
+  assert.match(codeBlock, /<img src="plugins\/alice\/alpha\/icon\.png" width="20" height="20" alt="" align="absmiddle">/);
   assert.ok(codeBlock.indexOf('alpha tool') < codeBlock.indexOf('Zeta Inspect'));
+
+  // Agent section contains beta (whose icon.png is a symlink), so <img> is still omitted there.
+  assert.doesNotMatch(agentBlock, /<img /);
 
   // And MiniApp Market still parses all 3 unique entries from the compatibility catalog markers,
   // with featured items (featured 1: alpha, featured 2: beta) leading before unfeatured zeta.
