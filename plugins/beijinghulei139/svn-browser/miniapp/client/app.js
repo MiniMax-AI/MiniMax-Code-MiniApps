@@ -6,7 +6,7 @@
   const THEME_KEY = 'svn-browser:theme.v1';
   const $ = (id) => document.getElementById(id);
 
-  // 护眼模式：配色名称取自蔚来车漆颜色（色值按名称设计，非官方色值）。
+  // 护眼模式：8 套配色（名称取自车漆颜色，色值按名称设计，非官方色值）。
   const THEMES = [
     { id: '', name: '跟随系统', desc: '随系统浅色 / 深色自动切换', swatch: null },
     { id: 'nio-black', name: '深空黑', desc: '深色护眼 · 柔和炭黑', swatch: ['#3a3f4a', '#101216'] },
