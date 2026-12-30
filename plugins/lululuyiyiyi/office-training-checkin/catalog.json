@@ -1,0 +1,14 @@
+{
+  "section": "life",
+  "en": {
+    "title": "Office Training Check-in",
+    "description": "Daily mobility routine for desk workers with check-in: 13 base exercises, 9 extras, follow-along player, streak, calendar and CSV export.",
+    "credit": "[lululuyiyiyi](https://github.com/lululuyiyiyi)"
+  },
+  "zh-CN": {
+    "title": "办公室训练打卡",
+    "description": "久坐上班族的每日训练打卡：基础 13 项 + 加强组 9 项，带跟练播放器、连续天数、打卡日历和 CSV 导出。",
+    "credit": "[lululuyiyiyi](https://github.com/lululuyiyiyi)",
+    "readme": "README.zh-CN.md"
+  }
+}
