@@ -24,7 +24,14 @@ function findBrowser(env = process.env) {
   if (env.FABLECUT_CHROME) return fs.existsSync(env.FABLECUT_CHROME) ? env.FABLECUT_CHROME : null;
   const candidates = [];
   if (process.platform === "win32") {
-    const roots = [env.PROGRAMFILES, env["PROGRAMFILES(X86)"], env.LOCALAPPDATA].filter(Boolean);
+    // The desktop Host can omit ProgramFiles from the worker's environment.
+    // Restrict fallback probes to standard install locations on the system drive.
+    const drive = path.parse(env.SystemRoot || env.SYSTEMROOT || env.WINDIR || "").root ||
+      (/^[A-Z]:$/i.test(env.SystemDrive || "") ? env.SystemDrive + "\\" : "C:\\");
+    const roots = [...new Set([env.PROGRAMFILES, env.ProgramFiles, env.ProgramW6432,
+      env["PROGRAMFILES(X86)"], env["ProgramFiles(x86)"], env.LOCALAPPDATA,
+      path.join(drive, "Program Files"), path.join(drive, "Program Files (x86)"),
+      path.join(os.homedir(), "AppData", "Local")].filter(r => r && path.isAbsolute(r)))];
     for (const r of roots) {
       candidates.push(path.join(r, "Google", "Chrome", "Application", "chrome.exe"));
       candidates.push(path.join(r, "Microsoft", "Edge", "Application", "msedge.exe"));

@@ -9,6 +9,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import browserJobs from '../miniapp/node/vendor/fablecut/export-jobs.js';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -21,6 +23,17 @@ const app = await startApp();
 
 test.after(async () => {
   await app.dispose();
+});
+
+test('Windows renderer finds Chromium when the Host omits installation variables', { skip: process.platform !== 'win32' }, t => {
+  let browser = 'D:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
+  t.mock.method(fs, 'statSync', file => ({ isFile: () => file === browser }));
+  assert.equal(browserJobs.findBrowser({ SystemRoot: 'D:\\Windows' }), browser);
+  browser = 'E:\\Apps\\Microsoft\\Edge\\Application\\msedge.exe';
+  assert.equal(browserJobs.findBrowser({ ProgramFiles: 'E:\\Apps' }), browser);
+  browser = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
+  assert.equal(browserJobs.findBrowser({}), browser);
+  assert.equal(browserJobs.findBrowser({ FABLECUT_CHROME: 'Z:\\missing-browser.exe' }), null);
 });
 
 const UPSTREAM_TOOLS = [

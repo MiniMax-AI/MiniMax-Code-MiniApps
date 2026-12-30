@@ -74,7 +74,7 @@ Ask for the shot under the playhead, a sheet of cuts, a short mixed preview, or 
 
 - Cutline 0.3.0 targets MiniMax Code 3.1.20 or later. The local server and real English speech transcription with Whisper tiny were tested on Windows 11 with Node.js 26.10 and FFmpeg 8.
 - Chromium opened a synthetic video via the simulated file bridge. Local Whisper produced timed words, the editor placed two captions and the standalone runner exported a 640×360 H.264/AAC file. FFmpeg decoded the entire output.
-- Host bridge tests used a simulated Host. Installation in MiniMax Code, native file dispatch, notifications and window restoration remain unverified in the actual Host for this release. macOS and sustained high-resolution workloads remain untested.
+- On Windows 11, the installed Mini App reopened an existing project unchanged. Host MCP checks covered live selection, version comparison, a composited contact sheet, a three-second MP4 preview, isolated WAV audio and rendered loudness. The renderer also checks standard Windows browser locations when the Host omits ProgramFiles. Native file dispatch, notifications, window restoration, macOS and sustained high-resolution workloads remain unverified.
 
 Run `npm test --prefix plugins/klarkxy/cutline` from the repository root for plugin tests, and `npm run check` for repository validation.
 

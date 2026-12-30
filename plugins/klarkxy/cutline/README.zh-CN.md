@@ -74,7 +74,7 @@ Cutline 0.3.0 使用新版宿主接口和权限格式，最低要求提高到 **
 
 - Cutline 0.3.0 要求 MiniMax Code 3.1.20 或更高版本。已在 Windows 11、Node.js 26.10、FFmpeg 8 环境下运行本地服务器，用 Whisper tiny 实测英文语音转录。
 - Chromium 通过模拟文件接口打开合成视频，经本地 Whisper 转录生成两条字幕，独立渲染器导出 640×360 的 H.264/AAC 文件，FFmpeg 全片解码通过。
-- 宿主桥接使用模拟接口测试。本版尚未在 MiniMax Code 内实际安装，原生文件打开、系统通知与窗口恢复仍待宿主实测。macOS 及持续高分辨率负载也待验证。
+- 已在 Windows 11 的 MiniMax Code 内安装并打开旧工程，工程文件保持一致。通过宿主 MCP 实测选区、版本对比、合成联系表、3 秒 MP4 预览、单轨 WAV 和渲染响度。宿主缺少 ProgramFiles 变量时，渲染器会检查 Windows 标准浏览器安装目录。原生文件打开、系统通知、窗口恢复、macOS 及持续高分辨率负载仍待验证。
 
 在仓库根目录运行 `npm test --prefix plugins/klarkxy/cutline` 执行插件测试，运行 `npm run check` 执行仓库校验。
 

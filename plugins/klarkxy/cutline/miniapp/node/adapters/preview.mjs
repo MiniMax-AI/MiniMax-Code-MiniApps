@@ -282,7 +282,12 @@ function terminateWorker(child) {
     child.kill('SIGKILL');
     return;
   }
-  const taskkill = path.join(process.env.SystemRoot, 'System32', 'taskkill.exe');
+  const root = process.env.SystemRoot || process.env.WINDIR;
+  if (!root || !path.isAbsolute(root)) {
+    child.kill('SIGKILL');
+    return;
+  }
+  const taskkill = path.join(root, 'System32', 'taskkill.exe');
   execFile(taskkill, ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, timeout: 400, env: childEnvironment() }, error => {
     if (error && child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
   });
