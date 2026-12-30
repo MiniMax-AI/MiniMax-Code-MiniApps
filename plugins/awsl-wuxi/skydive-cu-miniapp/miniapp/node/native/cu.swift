@@ -2674,7 +2674,7 @@ func cmdChat(_ a: Args) {
         pidOut = Int(p)
     }
     let state = (try? String(contentsOfFile: chatCacheDir() + "/chat.state", encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "open"
-    emit(["ok": true, "running": running, "collapsed": running && state == "collapsed", "pid": pidOut, "session": newestSessionMessagesPath() ?? "", "follow": chatManualFollowPath() ?? ""])
+    emit(["ok": true, "running": running, "collapsed": running && state == "collapsed", "pid": pidOut, "session": chatTargetMessagesPath() ?? "", "follow": chatManualFollowPath() ?? ""])
 }
 
 // MARK: - Voice recognition helper (runs inside SkydiveVoice.app, own TCC identity)

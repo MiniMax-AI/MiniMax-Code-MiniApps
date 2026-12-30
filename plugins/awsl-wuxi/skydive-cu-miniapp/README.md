@@ -99,7 +99,7 @@ chat by default.
   (549 × 754 viewport for interactions; a fresh 1280 × 720 render was captured when the page opened
   outside the panel).
 - v2.8.0 exercised: after publish the bundled `cu.swift` compiled to a new helper
-  (`cu-153fcf2337b8`); after starting `chat --daemon` from that helper, a desktop screenshot showed
+  (`cu-153fcf2337b8`; after the `chat --status.session` fix the final source compiled to `cu-2d0906df710c`); after starting `chat --daemon` from that helper, a desktop screenshot showed
   the new conversation-icon button on the right side of the capsule; clicking it opened a native
   menu with "跟随最新会话" first (checked) and, below a separator, the 11 sessions that had used
   skydive-cu (the current session "开发类似 skydive 的 computer use 插件", 搜集 GitHub 论文阅读项目,
@@ -107,8 +107,10 @@ chat by default.
   开题报告文笔润色, 美化 MiniMax 用量监测插件并发布, 科技写作课科研计划书初稿,
   寻找开源线上客厅远程共玩工具 Piik, 开题报告初稿（按师兄结构）, 用 skydive 启动 Steam 试玩小丑牌),
   ordered like the local session update times; clicking "开题报告 Zotero 引用替换" wrote its
-  `messages.jsonl` path to `chat.follow`, turned the button blue, switched the bubbles to that
-  session and moved the check mark there; choosing "开题报告初稿（按师兄结构）" and the 376 MB
+  `messages.jsonl` path to `chat.follow` and turned the button blue, but no bubbles appeared (the
+  capsule stayed at its pill-only height and the process sat at about 99.8% CPU for roughly a
+  minute); after fixing `chatInitialLoad` and restarting the helper, the same selection loaded
+  its bubbles and reopening the menu showed the check mark on that item; choosing "开题报告初稿（按师兄结构）" and the 376 MB
   "用 skydive 启动 Steam 试玩小丑牌" session each switched and showed their last bubbles within
   about 1 second; clicking "跟随最新会话" removed `chat.follow`, cleared the bubbles (the capsule
   returned to its pill-only height) and restored the dark icon; after terminating and restarting
@@ -117,7 +119,12 @@ chat by default.
   512 KB block when loading a 33 MB session, blocking the main thread for about a minute with no
   bubbles; it now reads the last 8 MB once and parses from the end, after which loading that 33 MB
   session on restart and switching to the 376 MB session were immediate; `chat --status` now also
-  returns a `follow` field (empty means follow newest). The same picker and tail-read fix were
+  returns a `follow` field (empty means follow newest) and, after a follow-up fix, reports the
+  followed transcript in `session` instead of the newest one; with the final source hash
+  `cu-2d0906df710c` republished and the overlay restarted from the page's restart button, choosing
+  "开题报告文笔润色" returned that transcript in both `session` and `follow` with its bubbles
+  shown, and choosing "跟随最新会话" made `follow` empty and restored the newest transcript in
+  `session`. The same picker and tail-read fix were
   applied to the installed companion plugin's `~/.minimax/plugins/skydive-cu/native/cu.swift`
   (`swiftc -O` succeeds and its output includes the `follow` field); the companion plugin server
   does not reload its source, so its new helper will compile when that server next starts, and an
