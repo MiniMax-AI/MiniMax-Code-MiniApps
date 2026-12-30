@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "name": "cleanshare",
+  "displayName": "CleanShare",
+  "version": "1.1.0",
+  "description": "Redact text, logs and screenshots before sharing. Review local OCR suggestions, cover extra regions and download only the copies you confirm.",
+  "author": "apageoflove",
+  "icon": "icon.png",
+  "darkIcon": "icon-dark.png",
+  "category": "Productivity",
+  "exampleQueries": ["打开 CleanShare", "Open CleanShare", "给准备分享的日志脱敏"],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}

@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="zh-CN" translate="no">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0f1012" media="(prefers-color-scheme: dark)" />
+    <title>CleanShare</title>
+    <link rel="icon" type="image/svg+xml" href="/assets/mark.svg" />
+    <link rel="stylesheet" href="/assets/styles.css" />
+    <link rel="stylesheet" href="/assets/history.css" />
+    <script type="module" src="/assets/app.js"></script>
+  </head>
+  <body>
+    <svg class="symbols" aria-hidden="true" width="0" height="0">
+      <symbol id="icon-text" viewBox="0 0 16 16">
+        <path d="M9.5 1.5h-6a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-8zM9.5 1.5v4h4M5.5 8.5h5M5.5 11h3" />
+      </symbol>
+      <symbol id="icon-image" viewBox="0 0 16 16">
+        <rect x="1.5" y="2" width="13" height="12" rx="2" />
+        <path d="m2 12 3.5-3.5 2 2 3.5-4 3.5 4" />
+        <circle cx="5.5" cy="5.5" r="1" stroke="none" fill="currentColor" />
+      </symbol>
+      <symbol id="icon-eye" viewBox="0 0 16 16">
+        <path d="M1 8s2.4-4.5 7-4.5S15 8 15 8s-2.4 4.5-7 4.5S1 8 1 8Z" />
+        <circle cx="8" cy="8" r="1.8" />
+      </symbol>
+      <symbol id="icon-plus" viewBox="0 0 16 16"><path d="M8 2.5v11M2.5 8h11" /></symbol>
+    </svg>
+    <template id="entry-template">
+      <div class="queue-row">
+        <button class="entry" aria-label="切换条目">
+          <svg aria-hidden="true"><use /></svg>
+          <span class="entry-name"></span>
+          <span class="entry-state">待确认</span>
+        </button>
+        <button class="more quiet icon" aria-label="更多" aria-haspopup="dialog" title="重命名、置顶或删除">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h.1M8 8h.1M13 8h.1" stroke-width="2.8"/></svg>
+        </button>
+      </div>
+    </template>
+
+    <main id="app" class="empty">
+      <header class="topbar">
+        <h1><img src="/assets/mark.svg" alt="" width="24" height="24" draggable="false" />CleanShare</h1>
+        <button id="info" class="icon quiet" aria-label="简介" title="简介" aria-haspopup="dialog">
+          <svg aria-hidden="true" viewBox="0 0 16 16">
+            <circle cx="8" cy="8" r="6.5" />
+            <path d="M8 7.5v3.4M8 5v.1" stroke-width="1.7" />
+          </svg>
+        </button>
+        <input id="files" type="file" multiple hidden accept=".txt,.log,.json,.md,.csv,.png,.jpg,.jpeg,.webp" />
+        <button id="history" class="quiet push" aria-label="历史" title="历史" aria-haspopup="dialog">
+          <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M1.5 2v4h4M2 6a6.3 6.3 0 1 1 .2 5M8 4.5V8l2.5 1.5"/></svg>
+          <span>历史</span>
+        </button>
+        <button id="add-files" aria-label="添加文件"><svg aria-hidden="true"><use href="#icon-plus" /></svg><span>添加<span class="file-label">文件</span></span></button>
+        <button id="clear" class="quiet" aria-label="清空" title="清空" aria-haspopup="dialog" disabled>
+          <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M1.8 4h12.4M6 4V2h4v2M3.4 4l.7 9a1 1 0 0 0 1 1h5.8a1 1 0 0 0 1-1l.7-9M6.6 7v4M9.4 7v4" /></svg>
+          <span>清空</span>
+        </button>
+      </header>
+
+      <div id="workspace">
+        <aside id="queue" aria-label="文件队列">
+          <div class="bar">
+            <h2>队列 <span id="queue-count"></span></h2>
+            <button class="quiet icon push mobile" id="close-queue" aria-label="关闭队列">
+              <svg aria-hidden="true" viewBox="0 0 16 16"><path d="m3.5 3.5 9 9m-9 0 9-9" /></svg>
+            </button>
+          </div>
+          <div id="entries"></div>
+          <div class="queue-footer">
+            <button id="new-text"><svg aria-hidden="true"><use href="#icon-plus" /></svg>新建文本</button>
+          </div>
+        </aside>
+
+        <section id="editor" aria-label="脱敏编辑器">
+          <div class="bar" id="item-bar" hidden>
+            <button id="open-queue" class="mobile quiet" aria-haspopup="dialog" aria-controls="drawer">
+              <svg aria-hidden="true" viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" /><path d="M6 3v10" /></svg>
+              <span id="queue-label">队列</span>
+            </button>
+            <h2 id="item-name"></h2>
+            <button id="terms" class="quiet push" aria-haspopup="dialog"><svg aria-hidden="true" viewBox="0 0 16 16"><path d="M2 3.5A1.5 1.5 0 0 1 3.5 2H9l5.1 5.1a1.4 1.4 0 0 1 0 2L9 14.2a1.4 1.4 0 0 1-2 0l-5-5Z" /><circle cx="5.5" cy="5.5" r="1" fill="currentColor" stroke="none" /></svg><span id="terms-label">自定义词</span></button>
+          </div>
+
+          <div id="text-controls" class="bar" hidden>
+            <label>替换为
+              <select id="text-mode" aria-label="文本脱敏方式">
+                <option value="mask">星号 ***</option>
+                <option value="label">类型标签</option>
+              </select>
+            </label>
+            <button id="mask-selection" class="quiet push" title="选中原文，添加为自定义词并遮住所有同名内容">选词遮挡</button>
+          </div>
+          <div id="text-editor">
+            <div id="text-tabs">
+              <button id="show-source" aria-controls="source-pane"><svg aria-hidden="true"><use href="#icon-text" /></svg>原文</button>
+              <button id="show-preview" aria-controls="preview-pane"><svg aria-hidden="true"><use href="#icon-eye" /></svg>脱敏预览</button>
+            </div>
+            <section id="source-pane" class="pane">
+              <h2><svg aria-hidden="true"><use href="#icon-text" /></svg>原文</h2>
+              <textarea id="source" aria-label="原文" placeholder="粘贴文字或截图，也可以拖入文件" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea>
+              <div class="paste-guide" aria-hidden="true">
+                <span class="corners"></span>
+                <svg class="clipboard" viewBox="0 0 44 44">
+                  <path d="M15 7H10a3 3 0 0 0-3 3v26a3 3 0 0 0 3 3h24a3 3 0 0 0 3-3V10a3 3 0 0 0-3-3h-5" />
+                  <path d="M18 5a4.3 4.3 0 0 1 8 0h2a1.5 1.5 0 0 1 1.5 1.5V10h-15V6.5A1.5 1.5 0 0 1 16 5Z" />
+                  <path d="M14 17h11M14 31h8" />
+                  <rect x="13" y="21.5" width="18" height="5" rx="1" fill="currentColor" stroke="none" />
+                </svg>
+                <strong>粘贴文字或截图</strong>
+                <span class="shortcut"><kbd id="paste-key">Ctrl</kbd>+<kbd>V</kbd><span>也可拖入文件</span></span>
+                <span class="corners"></span>
+              </div>
+            </section>
+            <section id="preview-pane" class="pane" hidden>
+              <h2><svg aria-hidden="true"><use href="#icon-eye" /></svg>脱敏预览</h2>
+              <pre id="preview" aria-label="脱敏预览" tabindex="0"></pre>
+            </section>
+          </div>
+
+          <div id="image-editor" hidden>
+            <div class="bar" id="image-tools" role="group" aria-label="图片工具">
+              <select id="mask-style" aria-label="下一个遮挡框的样式" title="选择接下来使用的遮挡样式">
+                <option value="mosaic">马赛克</option>
+                <option value="black">纯黑</option>
+                <option value="white">纯白</option>
+              </select>
+              <button id="manual" class="quiet">
+                <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M1.5 5V2.5H4m3 0h2m3 0h2.5V5m0 3v1m0 2v2.5H12m-3 0H7m-3 0H1.5V11m0-3v.5" /><rect x="4.5" y="6" width="7" height="4" rx=".6" stroke="none" fill="currentColor" /></svg>
+                手动画框
+              </button>
+              <button id="undo" class="quiet" disabled>
+                <svg aria-hidden="true" viewBox="0 0 16 16"><path d="m5.5 2-4 4 4 4M2 6h8a4 4 0 0 1 0 8H7" /></svg>
+                撤销
+              </button>
+              <button id="image-preview" class="push"><svg aria-hidden="true"><use href="#icon-eye" /></svg><span id="preview-label">预览</span></button>
+            </div>
+            <div class="bar" id="auto-tools" role="group" aria-label="识别和遮挡">
+              <button id="ocr" class="quiet">
+                <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M1.5 5V2.5a1 1 0 0 1 1-1H5m6 0h2.5a1 1 0 0 1 1 1V5m0 6v2.5a1 1 0 0 1-1 1H11m-6 0H2.5a1 1 0 0 1-1-1V11M5 6V5h6v1M8 5v6m-1.5 0h3" /></svg>
+                <span id="ocr-label">重新识别</span>
+              </button>
+              <button id="select-lines" class="quiet" aria-pressed="false">按行遮挡</button>
+              <button id="accept-all" class="push">全部采纳</button>
+            </div>
+            <p id="ocr-status" class="hint" role="status" hidden></p>
+            <div id="image-stage">
+              <div id="frame">
+                <canvas id="picture" width="0" height="0" aria-label="图片编辑区"></canvas>
+                <div id="guides"></div>
+                <div id="rubberband" hidden></div>
+              </div>
+            </div>
+          </div>
+
+          <footer id="actions" hidden>
+            <button id="confirm" disabled>
+              <svg aria-hidden="true" viewBox="0 0 16 16"><path d="m2.5 8.5 3.5 3.6 7.5-8" stroke-width="1.8" /></svg>
+              <span id="confirm-label">确认预览</span>
+            </button>
+            <button id="download" disabled>
+              <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M8 1.5v9M4.5 7l3.5 3.5L11.5 7M2 10.5v2a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-2" /></svg>
+              下载
+            </button>
+            <p id="review-hint" class="hint" hidden></p>
+            <button id="batch" class="quiet push" disabled>
+              <svg aria-hidden="true" viewBox="0 0 16 16"><rect x="1.5" y="2" width="13" height="3.5" rx="1" /><path d="M3 5.5v7.2A1.3 1.3 0 0 0 4.3 14h7.4a1.3 1.3 0 0 0 1.3-1.3V5.5M6.5 8.5h3" /></svg>
+              <span id="batch-label">批量导出 0</span>
+            </button>
+          </footer>
+          <div id="drop-hint" hidden>松开以添加文件</div>
+        </section>
+      </div>
+    </main>
+
+    <div id="notices" role="status" aria-live="polite"></div>
+    <dialog id="drawer" aria-label="队列"></dialog>
+    <dialog id="manage" aria-labelledby="manage-title">
+      <h2 id="manage-title">管理条目</h2>
+      <form id="rename-form" autocomplete="off">
+        <input id="alias" aria-label="条目名称" maxlength="60" placeholder="临时名称" autocomplete="off" spellcheck="false" />
+        <button id="rename" type="submit">重命名</button>
+      </form>
+      <p id="alias-guide">名称只在当前队列显示，不会写入下载或历史。</p>
+      <div class="dialog-actions">
+        <button id="pin" type="button">置顶</button>
+        <button id="remove" type="button">删除</button>
+        <button class="quiet push" data-close autofocus>关闭</button>
+      </div>
+    </dialog>
+    <dialog id="intro" aria-labelledby="intro-title">
+      <h2 id="intro-title">CleanShare 简介</h2>
+      <dl>
+        <dt>导入</dt><dd>粘贴文字或截图，也可以拖入文件。支持 UTF-8 文本（TXT、LOG、JSON、MD、CSV）和 PNG、JPG、WebP 图片。</dd>
+        <dt>文字</dt><dd>可替换成星号或类型标签。在原文中选词后点“选词遮挡”，所有同名内容都会加入自定义词匹配。</dd>
+        <dt>图片</dt><dd>自动在本机识别中英文。点虚线框、全部采纳、按行选择或手动画框。未采纳的内容仍然可见。马赛克使用不取原图颜色的不透明色块。</dd>
+        <dt>导出</dt><dd>识别可能出错，请逐项核对。下载的是 TXT 或 PNG 副本，批量导出只包含已确认项。</dd>
+        <dt>隐私</dt><dd>不上传，不调用在线模型。刷新清空队列和自定义词。历史在本机明文保留最近 30 份已确认的脱敏副本（合计最多 256 MiB），可单删或清空。</dd>
+      </dl>
+      <div class="dialog-actions"><button class="primary" data-close>知道了</button></div>
+    </dialog>
+    <dialog id="terms-dialog" aria-labelledby="terms-title">
+      <h2 id="terms-title">自定义词</h2>
+      <form id="term-form" autocomplete="off">
+        <input id="term" type="text" aria-label="自定义词" aria-describedby="term-guide" placeholder="输入要遮挡的词" autofocus autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
+        <button class="primary" type="submit">添加</button>
+      </form>
+      <p id="term-guide">按字面匹配所有文本和已识别的图片，区分大小写。最多 30 个词，每个不超过 80 个字符。</p>
+      <p id="term-error" role="alert" hidden></p>
+      <ul id="term-list"></ul>
+      <div class="dialog-actions"><button data-close>完成</button></div>
+    </dialog>
+    <dialog id="clear-dialog" aria-labelledby="clear-title" aria-describedby="clear-effect">
+      <h2 id="clear-title">清空当前队列？</h2>
+      <p id="clear-effect" data-required-copy>队列、编辑记录和自定义词都将清空，无法撤销。历史副本、下载和原文件不受影响。</p>
+      <div class="dialog-actions">
+        <button data-close autofocus>取消</button>
+        <button class="primary" id="clear-all">确认清空</button>
+      </div>
+    </dialog>
+  </body>
+</html>
