@@ -25,6 +25,7 @@ import { createRequire } from 'node:module';
 
 import {
   collectRenderClips,
+  renderFonts,
   describeJob,
   isTerminal,
   jobDir,
@@ -173,9 +174,10 @@ function copyFile(from, to) {
  *
  * @param {string} from
  * @param {string} to
+ * @param {(name: string) => boolean} [includeRootEntry]
  * @returns {{ files: number, skipped: string[] }}
  */
-function copyTree(from, to) {
+function copyTree(from, to, includeRootEntry = () => true) {
   /** @type {string[]} */
   const skipped = [];
   let count = 0;
@@ -218,6 +220,7 @@ function copyTree(from, to) {
         return;
       }
       for (const entry of entries) {
+        if (!depth && !includeRootEntry(entry.name)) continue;
         walk(path.join(src, entry.name), path.join(dest, entry.name), depth + 1);
       }
       return;
@@ -327,9 +330,10 @@ export function createExportJobs({ dataDir, pluginRoot, logger }) {
    * Copy the current project, its media and the runtime into a new job.
    *
    * @param {Record<string, any>} args
+   * @param {{ doc: Record<string, any>, dir: string }} [preview] Internal snapshot, separate from tool arguments.
    * @returns {Record<string, any>} the job descriptor the Agent needs
    */
-  function prepare(args = {}) {
+  function prepare(args = {}, preview) {
     const range = args.range === undefined || args.range === null ? null : String(args.range);
     if (range !== null && range !== 'entire' && range !== 'in-out') {
       throw new Error('range must be "entire" or "in-out"');
@@ -347,7 +351,7 @@ export function createExportJobs({ dataDir, pluginRoot, logger }) {
     const wanted = new Set(
       [preset, delivery?.preset].filter((value) => typeof value === 'string' && value),
     );
-    if (wanted.size) {
+    if (wanted.size && !preview) {
       const known = knownDeliveryPresets();
       for (const id of wanted) {
         if (!known.ids.includes(id)) {
@@ -363,7 +367,7 @@ export function createExportJobs({ dataDir, pluginRoot, logger }) {
 
     let raw;
     try {
-      raw = fs.readFileSync(projectFile, 'utf8').replace(/^\uFEFF/u, '');
+      raw = preview ? JSON.stringify(preview.doc) : fs.readFileSync(projectFile, 'utf8').replace(/^\uFEFF/u, '');
     } catch {
       throw new Error('there is no saved project to export yet');
     }
@@ -467,7 +471,7 @@ export function createExportJobs({ dataDir, pluginRoot, logger }) {
     }
 
     const id = newJobId();
-    const dir = jobDir(dataDir, id);
+    const dir = preview?.dir ?? jobDir(dataDir, id);
     fs.mkdirSync(dir, { recursive: true });
 
     try {
@@ -504,16 +508,30 @@ export function createExportJobs({ dataDir, pluginRoot, logger }) {
         copyFile(found.real, dest);
       }
 
-      // 3. the user's library settings and fonts
-      for (const name of LIBRARY_SETTING_DIRS) {
-        const copiedTree = copyTree(path.join(libraryRoot, name), path.join(dir, 'library', name));
-        skipped.push(...copiedTree.skipped);
+      // Previews have a fixed delivery. Only referenced fonts must accompany
+      // the selected clips, including font-cut families in nested compositions.
+      if (preview) {
+        const fonts = new Set(renderFonts(renderClips).map(f => f.toLowerCase()));
+        const include = (/** @type {string} */ name) => {
+          if (!/\.(ttf|otf|woff2?)$/i.test(name)) return false;
+          const family = path.parse(name).name.toLowerCase();
+          return fonts.has(family) || fonts.has(family.replaceAll('-', ' '));
+        };
+        if (fonts.size) {
+          copyTree(path.join(vendorDir, 'library', 'fonts'), path.join(dir, 'library', 'fonts'), include);
+          copyTree(path.join(libraryRoot, 'fonts'), path.join(dir, 'library', 'fonts'), include);
+        }
+      } else {
+        for (const name of LIBRARY_SETTING_DIRS) {
+          const copiedTree = copyTree(path.join(libraryRoot, name), path.join(dir, 'library', name));
+          skipped.push(...copiedTree.skipped);
+        }
       }
 
       // 4. the renderer: the editor's client payload, the FableCut runtime and
       //    the standalone runner
       copyTree(clientDir, path.join(dir, 'client'));
-      copyTree(vendorDir, path.join(dir, 'runtime'));
+      copyTree(vendorDir, path.join(dir, 'runtime'), name => !preview || name !== 'library');
       // The copied runtime is CommonJS, and it says so itself. Without this
       // file the nearest package.json above the job folder decides how the
       // runtime's .js files are read, and an ancestor that says "type":

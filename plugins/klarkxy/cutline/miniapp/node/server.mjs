@@ -118,7 +118,9 @@ export async function start(context) {
     tool: EXPORT_TOOL,
     handleTool: createExportToolHandler(exportJobs),
   });
-  const handleMcp = createMcpHttpHandler({ handleMessage });
+  const { agentTools } = await import('./adapters/agent-tools.mjs');
+  const tools = agentTools({ context, upstream, handleMessage });
+  const handleMcp = createMcpHttpHandler({ handleMessage: tools.dispatch });
   /**
    * The editor page is served on the surface route; the upstream handler
    * serves files from the static root and treats "/" as index.html.
@@ -138,6 +140,10 @@ export async function start(context) {
   const server = createServer((request, response) => {
     response.setHeader('X-Content-Type-Options', 'nosniff');
     const pathname = (request.url ?? '/').split('?')[0];
+    if (request.url === '/api/cutline/view') {
+      void tools.receive(request, response);
+      return;
+    }
     if (request.url === '/api/cutline/open' || request.url === '/api/cutline/transcribe') {
       void handleFile(request, response);
       return;
@@ -190,7 +196,7 @@ export async function start(context) {
   }).catch(async (error) => {
     // A port collision must not leave upstream resources behind.
     upstream.shutdown();
-    await processes.shutdown();
+    await Promise.all([tools.dispose(), processes.shutdown()]);
     mcp.setTransport(null);
     throw error;
   });
@@ -198,29 +204,28 @@ export async function start(context) {
   context.logger.info('cutline.listening', {
     surface: SURFACE_PATH,
     mcp: MCP_PATH,
-    tools: mcp.TOOLS.length + 1,
+    tools: mcp.TOOLS.length + 1 + tools.count,
     client: existsSync(path.join(CLIENT_DIR, 'index.html')) ? 'ok' : 'missing',
   });
 
-  let disposed = false;
-  /** @type {() => void} */
+  /** @type {Promise<void> | undefined} */
+  let stopping;
+  const dispose = () => stopping ??= shutdown();
   const onAbort = () => {
-    void dispose();
+    void dispose().catch(() => context.logger.error('cutline.shutdown_failed'));
   };
 
-  const dispose = async () => {
-    if (disposed) return;
-    disposed = true;
+  async function shutdown() {
     context.signal.removeEventListener('abort', onAbort);
     // Closes the timers, the directory watchers, the export sessions and the
     // live-reload clients the upstream server started.
+    const stoppedProcesses = Promise.all([tools.dispose(), processes.shutdown()]);
     upstream.shutdown();
-    const stoppedProcesses = processes.shutdown();
     const closed = new Promise((done) => server.close(() => done(undefined)));
     server.closeAllConnections?.();
-    await Promise.all([closed, stoppedProcesses]);
-    mcp.setTransport(null);
-  };
+    try { await Promise.all([closed, stoppedProcesses]); }
+    finally { mcp.setTransport(null); }
+  }
 
   context.signal.addEventListener('abort', onAbort, { once: true });
   if (context.signal.aborted) await dispose();

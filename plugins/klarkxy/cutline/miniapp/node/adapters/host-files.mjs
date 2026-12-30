@@ -70,7 +70,8 @@ export function hostFiles(context, mcp) {
     };
     const asr = req.url === '/api/cutline/transcribe';
     try {
-      if (req.method !== 'POST' || req.headers['content-type'] !== 'application/json' ||
+      const type = String(req.headers['content-type'] || '').split(';', 1)[0].trim().toLowerCase();
+      if (req.method !== 'POST' || type !== 'application/json' ||
           (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin')) return reply(403, {});
       const chunks = [];
       let size = 0;

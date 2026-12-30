@@ -28,7 +28,8 @@ export function withExportTool({ handleMessage, tool, handleTool }) {
       const reply = await handleMessage(message);
       const tools = reply?.result?.tools;
       if (Array.isArray(tools) && !tools.some((entry) => entry?.name === tool.name)) {
-        tools.push(tool);
+        // The upstream array is shared with the workflow validator.
+        reply.result.tools = [...tools, tool];
       }
       return reply;
     }

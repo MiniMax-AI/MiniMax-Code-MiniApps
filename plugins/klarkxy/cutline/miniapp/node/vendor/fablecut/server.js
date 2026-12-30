@@ -1718,6 +1718,10 @@ function shutdown() {
 
 module.exports = {
   handleRequest,
+  resolveMediaSrc,
+  transcripts,
+  broadcast,
+  hasEditors: () => sseClients.size > 0,
   shutdown,
   projects,
   history,

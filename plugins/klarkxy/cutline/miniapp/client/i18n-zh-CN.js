@@ -480,7 +480,7 @@
     "Ducking module missing — reload the editor": "缺少闪避模块 — 请重新加载编辑器",
     "Import from URL needs the editor server": "从网址导入需要编辑器服务器",
     "Caption destination changed. Please import again.": "字幕目标已改变，请重新导入。",
-    "Import stopped: another project was opened. The uploaded files are in media/":  "导入已停止：打开了另一个项目。已上传的文件在 media/ 中",
+    "Import stopped: another project was opened. The uploaded files are in media/": "导入已停止：打开了另一个项目。已上传的文件在 media/ 中",
     "IN must be before OUT": "入点必须早于出点",
     "OUT must be after IN": "出点必须晚于入点",
     "Its media is no longer in the project": "其媒体已不在项目中",

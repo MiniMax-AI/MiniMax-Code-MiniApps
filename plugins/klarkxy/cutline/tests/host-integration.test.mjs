@@ -67,6 +67,11 @@ test('host file routing limits extension, body, and origin and imports subtitles
   assert.equal((await open(path.join(PACKAGE_ROOT, 'package.json'))).status, 400);
   assert.equal((await open('x'.repeat(70000))).status, 413);
   assert.deepEqual(await (await open(file)).json(), { text: sample });
+  for (const type of ['Application/JSON', 'application/json; charset=utf-8', 'text/plain; charset=utf-8']) {
+    const response = await fetch(app.base + '/api/cutline/open', { method: 'POST',
+      headers: { 'Content-Type': type, 'sec-fetch-site': 'same-origin' }, body: JSON.stringify({ path: file }) });
+    assert.equal(response.status, type.startsWith('text/') ? 403 : 200);
+  }
   await t.test('replayed file and host preferences reach the real page', async t => {
     const executablePath = require('../miniapp/node/vendor/fablecut/export-jobs.js').findBrowser();
     if (!executablePath) return t.skip('Chromium unavailable');

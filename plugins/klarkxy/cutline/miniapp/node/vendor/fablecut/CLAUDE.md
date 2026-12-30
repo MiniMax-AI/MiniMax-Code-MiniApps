@@ -39,8 +39,8 @@ where the two differ.
   separate render path in this package is its own `cutline_export` tool.
 - **The tool names are the upstream ones; the transport is not.** The tools are
   called through the Host's MCP endpoint (`/mcp/cutline`), and the server
-  registers as `cutline`. There are 28 tools including 26 upstream tools, the
-  project-folder import `fablecut_import_project`, and `cutline_export`.
+  registers as `cutline`. The 32 tools include 26 upstream tools, the
+  project-folder import `fablecut_import_project`, `cutline_export` and four review tools.
 - **A local path is the user's own file.** A tool that takes a `path` reads
   that absolute path with the user's own permissions: any file the user can
   read, not only files inside the data directory. An import copies the file
@@ -49,6 +49,16 @@ where the two differ.
 
 The package's own documentation is `README.md`, `PATCHES.md` and the `cutline`
 Skill; they describe this installation, not upstream's.
+
+## Review tools
+
+Use timeline seconds. Inspect, preview and audit leave the editable timeline and playback position alone. Review notes are versioned separately. Keep the project ID and revision with each result. After an edit, repeat the affected queries.
+
+- `cutline_inspect {}` summarizes the open sequence. `mode:"time"` uses the playhead or explicit `time`, with `before` and `after` margins. `range` uses `[from,to)`. Other modes include `state`, `selection`, `shots`, `clips`, `media`, `audio`, `markers`, `keyframes`, `transitions`, `dialogue`, `asr`, `captions` and `semantic`. Use `fields`, `limit`, `offset` and `format:"json"` to control detail. A live view needs a visible, saved editor. Check selection truncation. Legacy subtitles are inferred from track names, layout and timing. To export confirmed plain text, use `fablecut_captions {export:"vtt",legacyTracks:["V2"]}`. This leaves clip types intact.
+- `cutline_preview {mode:"sheet",strategy:"cuts",count:12,vision:true}` returns JPEG cells with times, clip IDs and transition information. Strategies include `shots`, `uniform`, `cuts`, `captions`, `markers`, `changes` (give `fromVersion`) and `custom` (give `times`). Up to 24 samples. Narrow the time span for denser coverage. `frame` takes a single `time`. Vision measurements flag possible motion, composition changes and text over people. See the picture to judge meaning.
+- `cutline_preview {mode:"video",from:2,to:6,width:768}` returns a local MP4 path. For WAV use `mode:"audio"`. The default interval is 10 seconds, maximum 60. Use `tracks:["A1"]` to solo a track, `captions:false` to hide subtitles, `mix:false` for silent video or `mix:{A1:-6}` to set a temporary fader. `version` selects a saved snapshot. One preview at a time. For longer renders start with `action:"prepare"` and pass the returned `jobId` to `status` or `cancel`.
+- `cutline_audit {from:2,to:6}` checks timeline structure, cached words and source signals. `cutline_audit {previewJob:"<jobId>"}` measures a rendered preview on the current revision. Render a new preview after changing the timeline. Inspect `basis`, `coverage`, `notes` and `findings`. Pass each `next` object unchanged as arguments until null. Source levels omit automation and effects. Only a rendered mix measures the actual output. Technical flags are review candidates.
+- `cutline_review {action:"compare",fromVersion:1,toVersion:"current"}` reports changed fields and conservatively affected picture and audio intervals. Use the suggested `previews` for each side. `list` and `history` read notes. For long results follow `nextOffset` as `offset`. Read oversized records with `nextDetailOffset` as `detailOffset` at the same row offset. For `annotate` or `update`, send `projectId`, `baseRevision` from `revision` and `baseReviewRevision` from `reviewRevision`. On conflict, read again. An annotation uses `scope` (project, media, clip, track, caption, marker or range), `target` where applicable, `text`, optional `role`, `tags` and `status`. A range needs `from` and `to`. Update by `id` to resolve or reopen an issue. For translated captions, annotate the caption ID with `role:"spoken"`, the actual source-language phrase as `text`, and optionally `tags:["voice:<audio clip ID>"]`. Audit compares a unique nearby cached phrase and reports ambiguous or missing matches. Negative `startDelta` means the caption appears early.
 
 ## MCP connection (preferred — works from any session, any directory)
 

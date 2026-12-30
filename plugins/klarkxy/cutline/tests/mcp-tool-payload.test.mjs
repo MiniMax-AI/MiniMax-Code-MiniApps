@@ -19,7 +19,8 @@ import { EXPORT_TOOL } from '../miniapp/node/export/export-mcp.mjs';
 /** Keep the original cap and budget the seven additional tools separately. */
 const NEW_TOOLS = new Set(['beats', 'reframe', 'highlights', 'clips', 'transcribe', 'captions', 'workflows'].map(name => `fablecut_${name}`));
 const UPSTREAM_TOOL_COUNT = 26;
-const EXPECTED_TOOL_COUNT = 28;
+const REVIEW_TOOLS = new Set(['cutline_inspect', 'cutline_preview', 'cutline_audit', 'cutline_review']);
+const EXPECTED_TOOL_COUNT = 28 + REVIEW_TOOLS.size;
 
 const app = await startApp();
 
@@ -49,8 +50,12 @@ test('the injected tool list stays inside its byte budget', async () => {
   const tools = await listTools();
   assert.equal(tools.length, EXPECTED_TOOL_COUNT);
 
+  const review = tools.filter(tool => REVIEW_TOOLS.has(tool.name));
+  assert.equal(review.length, REVIEW_TOOLS.size);
+  const reviewBytes = Buffer.byteLength(JSON.stringify(review));
+  assert.ok(reviewBytes <= 6000, `Review tools use ${reviewBytes} bytes, budget 6000.`);
   for (const [added, budget] of /** @type {const} */ ([[false, 16_000], [true, 5_000]])) {
-    const group = tools.filter(tool => NEW_TOOLS.has(tool.name) === added);
+    const group = tools.filter(tool => !REVIEW_TOOLS.has(tool.name) && NEW_TOOLS.has(tool.name) === added);
     const bytes = Buffer.byteLength(JSON.stringify(group), 'utf8');
     assert.ok(bytes <= budget, `${added ? 'Added' : 'Original'} tools use ${bytes} bytes, budget ${budget}.`);
   }

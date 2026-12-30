@@ -37,6 +37,10 @@ const EXPECTED_TOOLS = [
   'fablecut_track',
   'fablecut_import_project',
   'cutline_export',
+  'cutline_inspect',
+  'cutline_preview',
+  'cutline_audit',
+  'cutline_review',
 ];
 
 test('initialize answers with the cutline identity and a session id', async () => {

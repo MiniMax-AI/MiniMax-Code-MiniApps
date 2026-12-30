@@ -477,11 +477,13 @@ file in the package refers to it.
 
 ## Tool-payload and public documentation follow-up
 
-The Host receives 28 tools, including 26 adapted upstream tools,
-`fablecut_import_project` and `cutline_export`. The seven additions are
+The Host receives 32 tools. The four review tools are registered by `adapters/agent-tools.mjs` on the existing MCP endpoint. Editor state is requested over SSE, scoped to a matching project and revision. Review notes use a separate revision ledger. Local previews run the existing compositor and mixer in an isolated job. The audit uses managed local files and validates preview IDs before decoding.
+
+The remaining 28 tools include 26 adapted upstream tools,
+`fablecut_import_project` and `cutline_export`. The seven upstream additions are
 `fablecut_beats`, `fablecut_reframe`, `fablecut_highlights`, `fablecut_clips`,
 `fablecut_transcribe`, `fablecut_captions` and `fablecut_workflows`.
 `tests/mcp-tool-payload.test.mjs` checks a 16,000-byte budget for the original
-set and 5,000 bytes for the additions. Preserve `baseRevision` conflict guidance,
+set, 5,000 bytes for the upstream additions and 6,000 bytes for the review tools. Preserve `baseRevision` conflict guidance,
 editor-tab rendering, conditional IN/OUT export range, absolute-path frame reads,
 remote-SVG rejection and profile combinations when refreshing schemas.

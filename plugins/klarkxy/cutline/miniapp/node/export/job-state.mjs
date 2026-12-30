@@ -118,7 +118,18 @@ export function writeJob(dir, job) {
   const target = path.join(dir, 'job.json');
   const temp = path.join(dir, `.job.json.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`);
   fs.writeFileSync(temp, `${JSON.stringify(job, null, 2)}\n`);
-  fs.renameSync(temp, target);
+  // Windows readers can briefly hold job.json across a status replacement.
+  // Keep the previous snapshot intact and bound all retries to 120 ms total.
+  for (let delay = 8; ; delay *= 2) {
+    try { fs.renameSync(temp, target); return; }
+    catch (error) {
+      if (process.platform !== 'win32' || delay > 64 || !['EPERM', 'EBUSY', 'EACCES'].includes(error.code)) {
+        try { fs.unlinkSync(temp); } catch { /* Preserve the original error. */ }
+        throw error;
+      }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delay);
+    }
+  }
 }
 
 /**
@@ -182,6 +193,20 @@ export function collectRenderClips(doc) {
   }
 
   return out;
+}
+
+/** @param {any[]} clips */
+export function renderFonts(clips) {
+  const families = new Set();
+  for (const clip of clips) {
+    if (clip?.kind !== 'text' || clip.disabled) continue;
+    const props = clip.props ?? {};
+    families.add(typeof props.font === 'string' && props.font ? props.font : 'Segoe UI');
+    if (props.textAnim === 'font-cut' && Array.isArray(props.fontCutSet)) {
+      for (const family of props.fontCutSet) if (typeof family === 'string' && family) families.add(family);
+    }
+  }
+  return [...families];
 }
 
 /**

@@ -438,6 +438,7 @@ const TOOLS = [
         track: { type: "string" },
         replace: { type: "boolean" },
         export: { type: "string", enum: ["srt", "vtt"] },
+        legacyTracks: { type: "array", items: { type: "string" }, description: "Export only: include plain text on these subtitle tracks." },
         import: { type: "string", description: "SRT/VTT text or authorized absolute .srt/.vtt file" },
         remove: { type: "boolean" },
         force: { type: "boolean" },
@@ -1194,10 +1195,18 @@ async function captionsTool(args) {
   const C = require("./captions.js");
   const st = C.style(args.style);
   const ownLocks = (proj, c) => c.locked === true || (Array.isArray(proj.lockedTracks) && proj.lockedTracks.includes(c.track));
+  if (args.legacyTracks != null && !args.export) throw new Error("legacyTracks is only supported for export");
   if (args.export != null) {
     if (args.export !== "srt" && args.export !== "vtt") throw new Error("export must be srt or vtt");
-    const proj = readProject(), list = C.fromClips(proj.clips, proj.disabledTracks);
-    if (!list.length) throw new Error("there are no captions on the timeline to export — make them first (fablecut_captions {})");
+    const proj = readProject(), tracks = args.legacyTracks ?? [];
+    if (!Array.isArray(tracks) || tracks.some(t => typeof t !== "string" || !proj.clips.some(c => c.track === t && c.kind === "text"))) {
+      throw new Error("legacyTracks must list existing text tracks");
+    }
+    // Read-only projection. Ordinary titles are never reclassified in the saved timeline.
+    const clips = proj.clips.map(c => c.kind === "text" && tracks.includes(c.track)
+      ? { ...c, props: { ...c.props, caption: true } } : c);
+    const list = C.fromClips(clips, proj.disabledTracks);
+    if (!list.length) throw new Error("No marked captions. Check cutline_inspect for legacy tracks and export with legacyTracks, e.g. ['V5'].");
     fs.mkdirSync(EXPORTS_DIR, { recursive: true });
     const base = String(proj.name || "captions").replace(/[^\w\- ]+/g, "_").trim().slice(0, 80) || "captions";
     let file = path.join(EXPORTS_DIR, `${base}.${args.export}`);
@@ -1206,14 +1215,25 @@ async function captionsTool(args) {
     fs.writeFileSync(file, args.export === "srt" ? C.toSRT(list) : C.toVTT(list), { flag: "wx" });
     return `Wrote ${list.length} caption${list.length === 1 ? "" : "s"} to ${file} (${args.export === "srt" ? "SubRip" : "WebVTT"}, ${fmtClock(list[0].start)} → ${fmtClock(list[list.length - 1].end)}).`;
   }
+  const captionProject = activeProject();
+  function saveCaptions(proj, readRev, ops, reason) {
+    checkProjectId(captionProject);
+    // Snapshot the untouched document on disk. Abort if it cannot be saved.
+    require('./server.js').history.beforeAgent(reason);
+    ProjectOps.applyPatch(proj, ops, { savedItems });
+    checkProjectId(captionProject);
+    const diskRev = readProject().revision || 0;
+    if (diskRev !== readRev) throw projectChanged(`Caption target changed (revision ${readRev} → ${diskRev})`);
+    proj.revision = readRev + 1;
+    writeProject(proj);
+  }
   if (args.remove === true) {
-    const proj = readProject(), caps = proj.clips.filter(C.isCaption);
+    const proj = readProject(), readRev = proj.revision || 0, caps = proj.clips.filter(C.isCaption);
     if (!caps.length) return "There are no captions on the timeline.";
     const locked = caps.filter((c) => ownLocks(proj, c));
     if (locked.length && args.force !== true) throw new Error(`${locked.length} caption(s) are locked — nothing removed (pass force:true only if the user asked)`);
-    ProjectOps.applyPatch(proj, caps.map((c) => ({ op: "removeClip", id: c.id, ...(args.force === true ? { force: true } : {}) })), { savedItems });
-    proj.revision = (proj.revision || 0) + 1;
-    writeProject(proj);
+    const removals = caps.map((c) => ({ op: "removeClip", id: c.id, ...(args.force === true ? { force: true } : {}) }));
+    saveCaptions(proj, readRev, removals, "Before removing captions");
     return `Removed ${caps.length} caption${caps.length === 1 ? "" : "s"} (revision ${proj.revision}). UI hot-reloaded.`;
   }
   let list, note = "", currentTimeline;
@@ -1257,9 +1277,7 @@ async function captionsTool(args) {
     ...old.map((c) => ({ op: "removeClip", id: c.id, ...(args.force === true ? { force: true } : {}) })),
     ...list.map((cue) => ({ op: "addClip", clip: C.clip(cue, { style: st, width: proj.width, height: proj.height, track: lane.track, scale: args.size }), ...(args.force === true ? { force: true } : {}) })),
   ];
-  ProjectOps.applyPatch(proj, ops, { savedItems });
-  proj.revision = readRev + 1;
-  writeProject(proj);
+  saveCaptions(proj, readRev, ops, old.length ? "Before replacing captions" : "Before adding captions");
   const sample = list.slice(0, 3).map((c) => `  [${fmtClock(c.start)}] ${c.text.replace(/\n/g, " / ")}`);
   return note + `Added ${list.length} caption${list.length === 1 ? "" : "s"} (${C.STYLES[st].label}, ${m.fontSize} px) on ${lane.track}${lane.add ? " (a new lane)" : ""}, ${fmtClock(from)} → ${fmtClock(to)}` +
     (old.length ? `, replacing ${old.length}` : "") + ` (revision ${proj.revision}). UI hot-reloaded.\n` + sample.join("\n") +

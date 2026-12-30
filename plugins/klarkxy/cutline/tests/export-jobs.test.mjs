@@ -85,7 +85,9 @@ test('the standalone export tool joins all editor tools without changing them', 
   const names = (reply.json?.result?.tools ?? []).map((/** @type {any} */ tool) => tool.name);
   for (const name of UPSTREAM_TOOLS) assert.ok(names.includes(name), `${name} is still offered`);
   assert.ok(names.includes('cutline_export'), 'the export tool is offered');
-  assert.equal(names.length, UPSTREAM_TOOLS.length + 1);
+  const extensions = ['cutline_export', 'cutline_inspect', 'cutline_preview', 'cutline_audit', 'cutline_review'];
+  assert.deepEqual(names.filter(name => name.startsWith('cutline_')).sort(), extensions.sort());
+  assert.equal(names.length, UPSTREAM_TOOLS.length + extensions.length);
   assert.equal(new Set(names).size, names.length, 'no tool is offered twice');
 });
 

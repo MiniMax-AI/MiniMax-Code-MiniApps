@@ -93,10 +93,13 @@ async function recognition(tool, args, switchProject = false) {
     assert.equal(ticket.kind, 'transcribe');
     assert.deepEqual(ticket.transcribe.srcs, [src]);
     assert.equal(ticket.transcribe.language, 'en');
+    // Claim first: a switch while the ticket is pending may cancel it before
+    // the editor can start recognition. This test exercises a running job.
+    const claim = await fetch(`${app.base}/api/export/job/claim?id=${ticket.id}`, { method: 'POST' });
+    assert.equal(claim.status, 200, await claim.text());
     if (switchProject) switchToCopy();
     const before = read();
     const routes = [
-      [`/api/export/job/claim?id=${ticket.id}`, {}],
       [`/api/transcript?src=${encodeURIComponent(src)}`, { words: [['received', 0, 1]] }],
       [`/api/export/job/report?id=${ticket.id}`, { status: 'done', result: { done: [src] } }],
     ];
@@ -127,7 +130,7 @@ test('a duplicate opened during recognition receives neither word cuts nor capti
   await recognition('captions', {}, true);
 });
 
-test('switching projects during a batch export cancels the running job and skips the next clip', async () => {
+test('switching projects during a batch export cancels the running job and skips the next clip', { skip: FFMPEG_SKIP }, async () => {
   await seed();
   const events = await fetch(`${app.base}/api/events`, { signal: AbortSignal.timeout(5000) });
   assert.ok(events.body);

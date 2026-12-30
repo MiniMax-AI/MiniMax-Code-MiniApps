@@ -2175,6 +2175,14 @@ function listenSSE() {
   const es = new EventSource("/api/events");
   // Named events: "change" = project/media/library; "profiles" = encoding-profiles.json only
   es.addEventListener("change", () => { noteActivity(); syncFromServer(); scheduleOfflineCheck(); });
+  es.addEventListener("cutline-view", ({ data: id }) => {
+    if (document.hidden || state.exporting || !runtime.projectId || runtime.saveTimer || runtime.saveFailed || runtime.saveLine) return;
+    const root = seqRoot();
+    const view = { id, projectId: runtime.projectId, revision: root.revision || 0,
+      time: state.time, sequence: SeqLib.activeId(root), compPath: state.compCtx?.path || [],
+      selected: [...state.selIds].slice(0, 256), selectedTotal: state.selIds.size, focused: document.hasFocus() };
+    fetch("/api/cutline/view", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(view) }).catch(() => {});
+  });
   es.addEventListener("proxy", (e) => onProxyEvent(e.data));
   es.addEventListener("transcript", (e) => onTranscriptEvent(e.data));
   es.addEventListener("versions", (e) => {
