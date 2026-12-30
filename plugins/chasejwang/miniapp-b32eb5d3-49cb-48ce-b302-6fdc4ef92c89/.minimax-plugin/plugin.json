@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "name": "miniapp-b32eb5d3-49cb-48ce-b302-6fdc4ef92c89",
+  "displayName": "定时任务指挥台",
+  "version": "1.0.0",
+  "description": "管理 MiniMax Code 定时任务：启停、新建与编辑任务，查看每次运行的产出、遇到的问题和接下来的运行排期。",
+  "author": "chasejwang",
+  "icon": "icon.png",
+  "category": "Productivity",
+  "exampleQueries": [
+    "打开定时任务指挥台，查看我的定时任务、产出和排期。",
+    "在定时任务指挥台里暂停或恢复一个定时任务。"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
