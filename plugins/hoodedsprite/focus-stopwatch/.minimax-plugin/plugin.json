@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "focus-stopwatch",
+  "displayName": "Focus Stopwatch",
+  "version": "1.0.0",
+  "description": "A timed work block that logs itself to your spreadsheet, names the task, and closes MiniMax Code when the block ends.",
+  "author": "hoodedsprite",
+  "icon": "icon.png",
+  "category": "Productivity",
+  "exampleQueries": [
+    "Open my Focus Stopwatch.",
+    "Start a 25-minute focus block.",
+    "How many minutes have I logged today?"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}

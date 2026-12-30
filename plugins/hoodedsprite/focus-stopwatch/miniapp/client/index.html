@@ -1,0 +1,437 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Focus Stopwatch</title>
+    <style>
+      :root,
+      [data-theme='light'] {
+        --mcode-bg: #ffffff;
+        --mcode-bg-secondary: #f5f5f5;
+        --mcode-surface: #ffffff;
+        --mcode-surface-muted: #fafafa;
+        --mcode-text: #171717;
+        --mcode-text-muted: #666666;
+        --mcode-text-subtle: #adadad;
+        --mcode-border: #0a0a0a14;
+        --mcode-border-strong: #0a0a0af2;
+        --mcode-accent: #0094fc;
+        --mcode-success: #04b54b;
+        --mcode-warning: #f56811;
+        --mcode-danger: #f73646;
+        --mcode-primary-action-bg: #171717;
+        --mcode-primary-action-text: #ffffff;
+      }
+      [data-theme='dark'] {
+        --mcode-bg: #171717;
+        --mcode-bg-secondary: #1c1c1c;
+        --mcode-surface: #262626;
+        --mcode-surface-muted: #262626;
+        --mcode-text: #ededed;
+        --mcode-text-muted: #949494;
+        --mcode-text-subtle: #666666;
+        --mcode-border: #ffffff14;
+        --mcode-border-strong: #fffffff2;
+        --mcode-accent: #0077d9;
+        --mcode-success: #009c3d;
+        --mcode-warning: #e25507;
+        --mcode-danger: #e31937;
+        --mcode-primary-action-bg: #ffffff;
+        --mcode-primary-action-text: #171717;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme='light']) {
+          --mcode-bg: #171717;
+          --mcode-bg-secondary: #1c1c1c;
+          --mcode-surface: #262626;
+          --mcode-surface-muted: #262626;
+          --mcode-text: #ededed;
+          --mcode-text-muted: #949494;
+          --mcode-text-subtle: #666666;
+          --mcode-border: #ffffff14;
+          --mcode-border-strong: #fffffff2;
+          --mcode-accent: #0077d9;
+          --mcode-success: #009c3d;
+          --mcode-warning: #e25507;
+          --mcode-danger: #e31937;
+          --mcode-primary-action-bg: #ffffff;
+          --mcode-primary-action-text: #171717;
+        }
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--mcode-bg);
+        color: var(--mcode-text);
+        font-family: ui-sans-serif, -apple-system, system-ui, 'Segoe UI', Helvetica, Arial, sans-serif;
+        font-size: 14px;
+        line-height: 1.55;
+        -webkit-font-smoothing: antialiased;
+      }
+      .page { max-width: 720px; margin: 0 auto; padding: 22px 22px 44px; }
+      h1 { font-size: 18px; line-height: 28px; font-weight: 600; margin: 0; }
+      .sub { margin: 2px 0 0; color: var(--mcode-text-muted); font-size: 13px; }
+      h2 { font-size: 13px; font-weight: 600; margin: 0 0 10px; letter-spacing: 0.02em; text-transform: uppercase; color: var(--mcode-text-muted); }
+      .card {
+        margin-top: 16px; padding: 18px; border-radius: 12px;
+        border: 1px solid var(--mcode-border); background: var(--mcode-surface-muted);
+      }
+      .timer {
+        font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 58px; line-height: 1.05; font-weight: 600; letter-spacing: -0.02em;
+        font-variant-numeric: tabular-nums;
+      }
+      .timer.running { color: var(--mcode-accent); }
+      .timer.idle { color: var(--mcode-text-subtle); }
+      .state { font-size: 13px; color: var(--mcode-text-muted); margin-top: 2px; }
+      .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 14px; }
+      .btn {
+        font: inherit; font-size: 13px; padding: 9px 16px; border-radius: 9px; cursor: pointer;
+        border: 1px solid var(--mcode-border-strong); background: var(--mcode-surface-muted); color: var(--mcode-text);
+      }
+      .btn:hover { border-color: var(--mcode-accent); }
+      .btn:focus-visible { outline: 2px solid var(--mcode-accent); outline-offset: 2px; }
+      .btn:disabled { opacity: 0.5; cursor: default; }
+      .btn-primary { background: var(--mcode-primary-action-bg); color: var(--mcode-primary-action-text); border-color: transparent; font-weight: 600; }
+      .btn-primary.big { font-size: 15px; padding: 13px 26px; }
+      .btn-ghost { background: transparent; border-color: var(--mcode-border); }
+      .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+      .grid label.field { margin-top: 0; }
+      @media (max-width: 560px) { .grid { grid-template-columns: 1fr; } }
+      label.field { display: block; margin-top: 14px; font-size: 12px; color: var(--mcode-text-muted); }
+      label.field input, label.field select {
+        font: inherit; font-size: 13px; margin-top: 4px; width: 100%; padding: 8px 10px;
+        border-radius: 8px; border: 1px solid var(--mcode-border-strong);
+        background: var(--mcode-surface); color: var(--mcode-text);
+      }
+      label.check { display: flex; gap: 8px; align-items: center; margin-top: 14px; font-size: 13px; color: var(--mcode-text); }
+      .steps { margin: 0; padding-left: 18px; color: var(--mcode-text-muted); font-size: 13px; }
+      .steps li { margin-bottom: 4px; }
+      .steps b { color: var(--mcode-text); font-weight: 600; }
+      .bar { height: 8px; border-radius: 99px; background: var(--mcode-border); overflow: hidden; margin: 10px 0 6px; }
+      .bar > span { display: block; height: 100%; background: var(--mcode-accent); border-radius: 99px; transition: width 0.3s ease; }
+      .bar.over > span { background: var(--mcode-danger); }
+      .bar.near > span { background: var(--mcode-warning); }
+      .metric { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 13px; }
+      .metric strong { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 15px; }
+      .metric .label { color: var(--mcode-text-muted); }
+      .log { margin: 0; padding: 0; list-style: none; font-size: 13px; max-height: 210px; overflow-y: auto; }
+      .log li { padding: 5px 0; border-bottom: 1px solid var(--mcode-border); color: var(--mcode-text-muted); }
+      .log li:last-child { border-bottom: 0; }
+      .log .t { color: var(--mcode-text-subtle); font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; margin-right: 8px; font-size: 12px; }
+      .log .out { white-space: pre-wrap; color: var(--mcode-text); }
+      .ok { color: var(--mcode-success); }
+      .bad { color: var(--mcode-danger); }
+      .pill { font-size: 12px; padding: 2px 8px; border-radius: 99px; border: 1px solid var(--mcode-border-strong); color: var(--mcode-text-muted); }
+      .ask { border-color: var(--mcode-warning); }
+      .ask p { margin: 6px 0 10px; font-size: 13px; }
+    </style>
+  </head>
+  <body>
+    <main class="page">
+      <header>
+        <h1>Focus Stopwatch</h1>
+        <p class="sub">A timed work block that logs itself, describes the task and ends the session.</p>
+      </header>
+
+      <section class="card" aria-labelledby="block-heading">
+        <h2 id="block-heading">Block</h2>
+        <div class="timer idle" id="timer" role="timer">25:00</div>
+        <p class="state" id="state-line">Ready. Press start when the work begins.</p>
+
+        <div class="row">
+          <button class="btn btn-primary big" id="start" type="button">Start block</button>
+          <button class="btn" id="stop" type="button" disabled>Stop and log</button>
+          <button class="btn btn-ghost" id="reset" type="button">Reset</button>
+          <span class="pill" id="today-pill">Today 0 min</span>
+        </div>
+
+        <div class="grid">
+          <label class="field" for="duration">Block length
+            <select id="duration">
+              <option value="25" selected>25 minutes</option>
+              <option value="15">15 minutes</option>
+              <option value="45">45 minutes</option>
+              <option value="50">50 minutes</option>
+            </select>
+          </label>
+          <label class="field" for="budget">Daily budget, in minutes
+            <input id="budget" type="number" min="1" max="1440" step="5" value="120" />
+          </label>
+          <label class="field" for="area">Area
+            <input id="area" type="text" maxlength="120" placeholder="Development" />
+          </label>
+          <label class="field" for="project">Project
+            <input id="project" type="text" maxlength="120" placeholder="Focus" />
+          </label>
+        </div>
+
+        <label class="field" for="segment">What are you working on? (the Segment description)
+          <input id="segment" type="text" maxlength="400" placeholder="One line naming the task" />
+        </label>
+
+        <label class="field" for="sheet-url">Spreadsheet to log into (optional)
+          <input id="sheet-url" type="text" maxlength="500" placeholder="https://docs.google.com/spreadsheets/d/.../edit" />
+        </label>
+
+        <label class="check"><input id="close-on-end" type="checkbox" checked /> Close MiniMax Code when the block ends</label>
+
+        <div class="row">
+          <button class="btn" id="save" type="button">Save settings</button>
+          <button class="btn btn-ghost" id="check" type="button">Check the spreadsheet</button>
+          <button class="btn btn-ghost" id="retry" type="button" disabled>Retry the sheet write</button>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="today-heading">
+        <h2 id="today-heading">Today</h2>
+        <div class="metric">
+          <span class="label">Blocks logged today, against the budget</span>
+          <strong id="budget-line">0 / 120</strong>
+        </div>
+        <div class="bar" id="budget-bar"><span style="width: 0%"></span></div>
+        <p class="state" id="budget-note">The budget is a cap you set, to keep a line of work inside a number that matters to you.</p>
+      </section>
+
+      <section class="card" aria-labelledby="steps-heading">
+        <h2 id="steps-heading">When the block ends</h2>
+        <ol class="steps">
+          <li>The time is written into the spreadsheet as <b>Date | Area | Project | Segment | Time (Minutes)</b>, matched to the columns the sheet already uses.</li>
+          <li>The <b>Segment</b> cell gets one line naming the task.</li>
+          <li><b>MiniMax Code closes</b>, if you left that on, so the next task gets the attention.</li>
+        </ol>
+        <div class="card ask" id="ask" hidden style="margin-top:14px">
+          <h2>Permission needed</h2>
+          <p id="ask-text">The agent wants to run a tool.</p>
+          <div class="row">
+            <button class="btn btn-primary" id="ask-allow" type="button">Allow once</button>
+            <button class="btn" id="ask-deny" type="button">Deny</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="log-heading">
+        <h2 id="log-heading">Log</h2>
+        <ul class="log" id="log" role="status" aria-live="polite"></ul>
+      </section>
+    </main>
+
+    <script type="module">
+      const $ = (id) => document.getElementById(id);
+      let askRequest = null;
+
+      const api = async (path, options) => (await fetch(path, options)).json();
+      const post = (path, payload) =>
+        api(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload || {}) });
+
+      const clock = (seconds) => {
+        const total = Math.max(0, Math.round(seconds));
+        return String(Math.floor(total / 60)).padStart(2, '0') + ':' + String(total % 60).padStart(2, '0');
+      };
+      const timeLabel = (ms) => {
+        const d = new Date(ms);
+        return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+      };
+      const focused = (id) => document.activeElement === $(id);
+
+      function render(state) {
+        const timer = $('timer');
+        const line = $('state-line');
+        const config = state.config || {};
+
+        if (state.status === 'running') {
+          timer.textContent = clock(state.remainingSeconds);
+          timer.className = 'timer running';
+          line.textContent = 'Running. Started ' + timeLabel(state.startedAt) + ', ends at ' +
+            timeLabel(state.startedAt + state.durationMinutes * 60000) + '.';
+          $('start').disabled = true;
+          $('stop').disabled = false;
+          $('retry').disabled = true;
+        } else if (state.status === 'fired') {
+          const fire = state.fire || {};
+          timer.textContent = clock((fire.minutes || 0) * 60);
+          timer.className = 'timer idle';
+          line.innerHTML = 'Logged <b>' + fire.minutes + ' minutes</b> at ' + timeLabel(fire.endedAt) +
+            '. The spreadsheet write is ' + (fire.sheet || 'pending') + '.';
+          $('start').disabled = false;
+          $('stop').disabled = true;
+          $('retry').disabled = !fire.sheetUrl;
+        } else {
+          timer.textContent = clock(state.durationMinutes * 60);
+          timer.className = 'timer idle';
+          line.textContent = 'Ready. Press start when the work begins.';
+          $('start').disabled = false;
+          $('stop').disabled = true;
+          $('retry').disabled = true;
+        }
+
+        if (!focused('duration')) $('duration').value = String(state.durationMinutes);
+        if (!focused('budget')) $('budget').value = String(config.budgetMinutes || 120);
+        if (!focused('area')) $('area').value = config.area || '';
+        if (!focused('project')) $('project').value = config.project || '';
+        if (!focused('segment')) $('segment').value = config.segment || '';
+        if (!focused('sheet-url')) $('sheet-url').value = config.sheetUrl || '';
+        $('close-on-end').checked = config.closeOnEnd !== false;
+
+        const today = state.today || {};
+        const minutes = Number(today.minutes || 0);
+        const budget = Number(today.budgetMinutes || 120);
+        $('budget-line').textContent = minutes + ' / ' + budget;
+        $('today-pill').textContent = 'Today ' + minutes + ' min';
+        const bar = $('budget-bar');
+        bar.querySelector('span').style.width = Math.min(100, (minutes / budget) * 100) + '%';
+        bar.className = 'bar' + (minutes > budget ? ' over' : minutes >= budget * 0.75 ? ' near' : '');
+        $('budget-note').textContent = minutes > budget
+          ? minutes + ' minutes today, ' + (minutes - budget) + ' over the budget.'
+          : (budget - minutes) + ' minutes left in today\'s budget.';
+
+        const log = $('log');
+        log.innerHTML = '';
+        for (const entry of state.log || []) {
+          const li = document.createElement('li');
+          const t = document.createElement('span');
+          t.className = 't';
+          t.textContent = timeLabel(entry.at);
+          const m = document.createElement('span');
+          m.textContent = entry.message;
+          li.appendChild(t);
+          li.appendChild(m);
+          log.appendChild(li);
+        }
+      }
+
+      async function poll() {
+        try {
+          render(await api('/api/state'));
+        } catch (error) {
+          $('state-line').textContent = 'The stopwatch service is not answering: ' + error.message;
+        }
+      }
+
+      async function saveSettings() {
+        await post('/api/config', {
+          durationMinutes: Number($('duration').value),
+          budgetMinutes: Number($('budget').value),
+          area: $('area').value,
+          project: $('project').value,
+          segment: $('segment').value,
+          sheetUrl: $('sheet-url').value,
+          closeOnEnd: $('close-on-end').checked
+        });
+        await poll();
+      }
+
+      $('save').addEventListener('click', saveSettings);
+      $('start').addEventListener('click', async () => {
+        await saveSettings();
+        await post('/api/start', {});
+        await poll();
+      });
+      $('stop').addEventListener('click', async () => {
+        await post('/api/stop', {});
+        await poll();
+      });
+      $('reset').addEventListener('click', async () => {
+        await post('/api/reset', {});
+        await poll();
+      });
+      $('retry').addEventListener('click', async () => {
+        await post('/api/retry', {});
+        await poll();
+      });
+
+      $('check').addEventListener('click', async () => {
+        const agent = window.miniapp && window.miniapp.agent;
+        if (!agent) {
+          $('state-line').textContent = 'This host does not expose the agent API, so the check cannot run.';
+          return;
+        }
+        const url = $('sheet-url').value.trim();
+        if (!url) {
+          $('state-line').textContent = 'Put a spreadsheet URL in the field first.';
+          return;
+        }
+        const brief = [
+          'Read-only check. Do not write, edit or delete anything anywhere.',
+          '1. Open ' + url + ' and report the tab names and the exact header row of the tab that holds logged minutes.',
+          '2. Report whether this session is signed in to that spreadsheet, and which browser tool reached it.',
+          '3. Report the exact command to close MiniMax Code from this session, without running it.',
+          'Keep the reply under 12 lines.'
+        ].join('\n');
+        const li = document.createElement('li');
+        const box = document.createElement('span');
+        box.className = 'out';
+        box.textContent = 'Checking the spreadsheet...';
+        li.appendChild(box);
+        $('log').prepend(li);
+        try {
+          await agent.run({ text: brief }, {
+            onEvent: (event) => {
+              if (event.type === 'text.delta') box.textContent += event.text;
+              if (event.type === 'permission.requested') {
+                askRequest = { requestId: event.requestId, sessionId: event.sessionId, toolName: event.toolName, reason: event.reason };
+                $('ask-text').textContent = 'The agent wants to run "' + event.toolName + '". ' + (event.reason || '');
+                $('ask').hidden = false;
+              }
+              if (event.type === 'turn.finished') {
+                box.textContent += (box.textContent ? '\n' : '') + 'Finished: ' + event.status;
+                if (event.status !== 'finished') box.className = 'out bad';
+              }
+            }
+          });
+        } catch (error) {
+          box.textContent = 'The check failed: ' + error.message;
+          box.className = 'out bad';
+        }
+      });
+
+      $('ask-allow').addEventListener('click', async () => {
+        if (!askRequest) return;
+        const agent = window.miniapp && window.miniapp.agent;
+        await agent.reply({ sessionId: askRequest.sessionId, requestId: askRequest.requestId, decision: 'allowOnce' });
+        $('ask').hidden = true;
+        askRequest = null;
+      });
+      $('ask-deny').addEventListener('click', async () => {
+        if (!askRequest) return;
+        const agent = window.miniapp && window.miniapp.agent;
+        await agent.reply({ sessionId: askRequest.sessionId, requestId: askRequest.requestId, decision: 'deny' });
+        $('ask').hidden = true;
+        askRequest = null;
+      });
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') {
+          window.sessionStorage.setItem('focus-stopwatch-settings', JSON.stringify({
+            durationMinutes: $('duration').value,
+            budgetMinutes: $('budget').value,
+            area: $('area').value,
+            project: $('project').value,
+            segment: $('segment').value,
+            sheetUrl: $('sheet-url').value,
+            closeOnEnd: $('close-on-end').checked
+          }));
+        }
+      });
+
+      window.addEventListener('DOMContentLoaded', async () => {
+        const saved = window.sessionStorage.getItem('focus-stopwatch-settings');
+        if (saved) {
+          try {
+            const values = JSON.parse(saved);
+            $('duration').value = values.durationMinutes;
+            $('budget').value = values.budgetMinutes;
+            $('area').value = values.area;
+            $('project').value = values.project;
+            $('segment').value = values.segment;
+            $('sheet-url').value = values.sheetUrl;
+            $('close-on-end').checked = values.closeOnEnd;
+          } catch (error) { /* ignore a corrupt draft */ }
+        }
+        await poll();
+        setInterval(poll, 1500);
+      });
+    </script>
+  </body>
+</html>
