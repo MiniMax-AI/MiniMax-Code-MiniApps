@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "name": "mcode-plugin-vscode",
   "displayName": "VS Code Web",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "VS Code Web in the MiniMax Code side panel: installs and runs a local VS Code Server and opens the current conversation's project folder.",
   "author": "ZRL4142142",
   "icon": "icon.png",
@@ -14,5 +14,7 @@
   ],
   "apps": [],
   "mcpServers": [],
-  "skills": []
+  "skills": [
+    "skills/mcode-plugin-vscode/SKILL.md"
+  ]
 }
