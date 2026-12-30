@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFile, readFile } from 'node:fs/promises';
+import { writeFile, readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { startApp, fixtureDir, PACKAGE_ROOT } from './helpers.mjs';
 import captions from '../miniapp/client/captions.js';
@@ -43,7 +43,14 @@ test('timed captions preserve Chinese text, word timing and escaped WebVTT', asy
   const [cue] = captions.cues(words);
   assert.equal(cue.text, '你好世界');
   assert.deepEqual(captions.wordTimes(cue), [[0,.2],[.2,.4],[.5,.85],[.85,1.2]]);
-  for (const file of ['captions.js', 'transcribe.js', 'edit-ops.js', 'templates.js', 'delivery.js']) {
+});
+
+test('the editor and Node use identical shared algorithms', async () => {
+  const client = await readdir(path.join(PACKAGE_ROOT, 'miniapp/client'));
+  const vendor = await readdir(path.join(PACKAGE_ROOT, 'miniapp/node/vendor/fablecut'));
+  const shared = client.filter(file => file.endsWith('.js') && vendor.includes(file));
+  assert.ok(shared.includes('clips.js') && shared.includes('captions.js'));
+  for (const file of shared) {
     assert.deepEqual(await readFile(path.join(PACKAGE_ROOT, 'miniapp/client', file)), await readFile(path.join(PACKAGE_ROOT, 'miniapp/node/vendor/fablecut', file)));
   }
 });

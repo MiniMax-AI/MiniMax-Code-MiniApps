@@ -338,11 +338,20 @@ async function audit(args, env) {
     try { offset = JSON.parse(args.cursor).at(-1); } catch { throw new Error('Invalid audit cursor'); }
     if (!Number.isInteger(offset) || offset < 0 || cursorFor(offset) !== args.cursor) throw new Error('Stale or invalid audit cursor');
   }
-  const add = (code, fields) => { if (findings.length < 100) findings.push({ code, ...fields }); else notes.add('Findings capped at 100'); };
-  const plan = timeline(env,from,Math.min(to,from+60),add,notes);
+  const structural = [];
+  const collect = list => (code, fields) => { if (list.length < 100) list.push({ code, ...fields }); else notes.add('Findings capped at 100'); };
+  const add = collect(findings), report = offset ? () => {} : collect(structural);
+  const horizon = Math.min(to,from+60);
+  let plan = timeline(env,from,horizon,report,notes);
   // Never allow one fast clip to exceed a fresh page's source budget.
   const fastest = plan.sources.reduce((max,s) => s.at < from+60 ? Math.max(max,s.speed) : max,1);
   const stop = Math.min(to,from+Math.floor(60/fastest));
+  if (stop < horizon) {
+    // Discard lookahead diagnostics and recompute gaps and overlaps for this window only.
+    structural.length = 0;
+    notes.clear();
+    plan = timeline(env,from,stop,report,notes);
+  }
   const speechSpans = new Map();
   if (!length) notes.add('Empty timeline');
   if (stop < to) notes.add('Media window limited to 60 source seconds per input. Follow next until null.');
@@ -417,7 +426,7 @@ async function audit(args, env) {
     try { await inspect(s,preview && index === 0); }
     catch (e) {
       check();
-      if (timeout.aborted) { attempted.pop(); break; }
+      if (timeout.aborted) { attempted.pop(); remaining += duration; break; }
       if (preview && index === 0) incompletePreview = true;
       else incompleteSources.add(s.c.id);
       failed.push(s.c.id);
@@ -452,12 +461,21 @@ async function audit(args, env) {
   check();
   if (tracks.size !== audio.tracks.length || (!preview && tracks.size && !audio.mix)) coverage.sourceComplete = false;
   coverage.partialSourceMix = !coverage.sourceComplete;
-  if (preview) {
-    coverage.previewComplete = !incompletePreview && offset === 0 && !!audio.mix && !!renderedLoudness && audio.mix.seconds >= stop-from-.05 &&
+  const previewPage = preview && offset === 0;
+  if (preview && offset) notes.add('Preview measurements are on the first input page of this window. This page covers sources only.');
+  if (previewPage) {
+    coverage.previewComplete = !incompletePreview && !!audio.mix && !!renderedLoudness && audio.mix.seconds >= stop-from-.05 &&
       (audioOnly || (video.length === 1 && !video[0].partial));
   }
   coverage.partialMix = preview ? !coverage.previewComplete : coverage.partialSourceMix;
   if (timeout.aborted) notes.add('45 s deadline reached. Retry incomplete analysis over a shorter time range.');
-  const structured = { projectId:env.projectId, revision:doc.revision, from,to,mediaTo:stop, coverage,next, basis:preview ? 'preview' : 'source_estimate', alignment,video,audio,findings,notes:[...notes] };
+  // Reserve half the page for media and alignment, sharing unused slots in either direction.
+  if (structural.length + findings.length > 100) {
+    notes.add('Findings capped at 100');
+    structural.length = Math.min(structural.length,Math.max(50,100-findings.length));
+    findings.length = 100-structural.length;
+  }
+  findings.unshift(...structural);
+  const structured = { projectId:env.projectId, revision:doc.revision, from,to,mediaTo:stop, coverage,next, basis:previewPage ? 'preview' : 'source_estimate', alignment,video,audio,findings,notes:[...notes] };
   return { text:JSON.stringify(structured), structured };
 }

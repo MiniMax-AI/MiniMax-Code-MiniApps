@@ -5,6 +5,9 @@ import path from 'node:path';
 import { writeFileSync } from 'node:fs';
 import { fixtureDir, FFMPEG_SKIP } from './helpers.mjs';
 import { run, tool } from '../miniapp/node/adapters/audit.mjs';
+import speech from '../miniapp/node/vendor/fablecut/transcribe.js';
+import clientSpeech from '../miniapp/client/transcribe.js';
+import edit from '../miniapp/node/vendor/fablecut/edit-ops.js';
 
 const dataDir = fixtureDir('audit');
 const file = path.join(dataDir,'fixture.mkv');
@@ -245,6 +248,49 @@ test('invalid managed media stays unmeasured, cancellation stops decoding and pa
   const bad = await run({}, {...ctx,doc:{...ctx.doc,clips:[{...clip,in:'invalid'}]}});
   assert.equal(bad.structured.findings[0].code,'invalid_clip_time');
   await assert.rejects(run({cursor:'garbage'},ctx),/cursor/);
+});
+
+test('client and server transcript times follow the editor speed limits', () => {
+  for (const speed of [-2,0,.01,.1,2,8,20]) {
+    const c = {...clip,props:{speed}};
+    const words = [['word',edit.mediaTimeAt(c,2.5),edit.mediaTimeAt(c,3)]];
+    for (const api of [speech,clientSpeech]) assert.deepEqual(api.clipWords(c,words).map(w=>[w.s,w.e]),[[2.5,3]]);
+  }
+});
+
+test('timed out input is neither charged nor advanced', {skip}, async t => {
+  const target = path.join(dataDir,'timeout.wav');
+  writeFileSync(target,'invalid');
+  const controller = new AbortController();
+  t.mock.method(AbortSignal,'timeout',() => controller.signal);
+  queueMicrotask(() => controller.abort());
+  const {structured:r} = await run({}, {...env,mediaFile:()=>target});
+  assert.deepEqual(r.coverage.attempted,[]);
+  assert.equal(r.coverage.sourceSeconds,0);
+  assert.equal(JSON.parse(r.next.cursor).at(-1),0);
+});
+
+test('structural findings belong to one window and leave room for media on dense preview pages', {skip}, async () => {
+  const target = path.join(dataDir,'dense.wav');
+  const made = spawnSync('ffmpeg',['-v','error','-y','-f','lavfi','-i','anullsrc=r=16000:cl=mono:d=1',target]);
+  assert.equal(made.status,0,String(made.stderr));
+  const voices = Array.from({length:24},(_,i)=>({...clip,id:`voice${i}`,kind:'audio',track:'A1',start:0,duration:.25,props:{speed:8}}));
+  const broken = Array.from({length:110},(_,i)=>({...clip,id:`missing${i}`,mediaId:'absent',start:0}));
+  const clips = [...voices,...broken,{...broken[0],id:'later',start:8}];
+  const ctx = {...env,doc:{...env.doc,clips},mediaFile:()=>target,resolvePreview:()=>({path:target,from:0,to:10,revision:4,mode:'audio'})};
+  const {structured:a} = await run({previewJob:'dense'},ctx);
+  assert.equal(a.mediaTo,7);
+  assert.equal(a.findings.length,100);
+  assert.ok(a.findings.some(f=>f.code==='short_media'));
+  assert.ok(!a.coverage.skipped.includes('later'));
+  const {structured:b} = await run(a.next,ctx);
+  assert.equal(b.basis,'source_estimate');
+  assert.equal(b.coverage.previewComplete,null);
+  assert.ok(b.findings.some(f=>f.code==='short_media'));
+  assert.ok(!b.findings.some(f=>['missing_media','track_overlap','picture_gap'].includes(f.code)));
+  const {structured:c} = await run(b.next,ctx);
+  assert.equal(c.basis,'preview');
+  assert.ok(c.findings.some(f=>f.clip==='later'));
 });
 
 test('budget cursor drains dense pages before advancing time and rejects a changed revision', {skip}, async () => {

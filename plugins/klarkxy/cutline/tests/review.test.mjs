@@ -229,14 +229,19 @@ test('a single large script or field diff remains readable within the page budge
   assert.equal(entry.truncated, true);
   doc.clips[1].props.text = text;
   for (const args of [{ action: 'list' }, { action: 'history' }, { action: 'compare', fromVersion: 1 }]) {
-    let detailOffset = 0, json = '';
+    let detailOffset = 0, json = '', first;
     do {
       const data = await call({ ...args, detailOffset });
+      first ??= data;
       assert.ok(Buffer.byteLength(JSON.stringify(data)) <= 24000);
       json += data.detail;
       detailOffset = data.nextDetailOffset;
     } while (detailOffset !== undefined);
     const row = JSON.parse(json);
+    if (args.action === 'compare') {
+      assert.ok(row.impact.ranges.length);
+      for (const key of ['impact', 'acceptance', 'tracks', 'mediaIds', 'previews']) assert.deepEqual(first[key], row[key]);
+    }
     assert.equal(row.entries?.[0].text ?? row.edits[0].fields[0].after, text);
   }
 });

@@ -140,7 +140,7 @@ export async function run(args = {}, env) {
   }
   if (mode === 'state') return respond({ ...meta, available: !!view }, view ? [view] : [], args);
   const usesView = mode === 'selection' || (mode === 'time' && args.time === undefined);
-  if (usesView && !view) throw new Error('Editor state unavailable. Open the editor or provide time or clipIds.');
+  if (usesView && !view) throw new Error('Editor state unavailable. Focus the saved editor or use mode:"time" with time in seconds, or mode:"clips" with clipIds.');
   const comp = usesView && view.compPath?.at(-1);
   const timeline = comp ? doc.comps?.find(x => x.id === comp) : doc;
   if (usesView) {

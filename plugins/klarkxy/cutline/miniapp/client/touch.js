@@ -68,7 +68,11 @@
     if (state.playing) pause();
     if (target === els.ruler) onRulerPointerDown(press(target, x, y, extra));
     else timelinePointerDown(press(target, x, y, extra));
-    if (!state.gesture) { g = { kind: "done" }; return; }   // locked, or the press was all there was to it
+    if (!state.gesture) {   // locked, or the press was all there was to it
+      if (g.div) g.div.classList.remove("m-held");
+      g.kind = "done";
+      return;
+    }
     runAt = performance.now();
     run = requestAnimationFrame(runAlong);
   }

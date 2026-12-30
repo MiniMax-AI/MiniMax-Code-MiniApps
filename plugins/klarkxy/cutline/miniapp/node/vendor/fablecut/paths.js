@@ -123,6 +123,16 @@ function writeSaved(kind, id, data) {
   const dir = path.join(LIBRARY_DIR, kind);
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, String(id).replace(/[^a-z0-9-]+/gi, "-").slice(0, 60) + ".json");
+  // Listings skip unreadable entries and legacy filenames need not match their ids.
+  if (kind === "workflows" && fs.lstatSync(file, { throwIfNoEntry: false })) {
+    let existing;
+    try {
+      const raw = fs.readFileSync(file, "utf8").replace(/^\uFEFF/, "");
+      existing = require("./workflows").normalizeWorkflow(JSON.parse(raw));
+    } catch { /* refuse to overwrite an unreadable file */ }
+    if (!existing || existing.id !== id)
+      throw new Error(`workflow: ${path.basename(file)} contains another workflow or cannot be read. Choose a different id.`);
+  }
   // tmp + rename, like the project file: a crash mid-write never leaves half a preset
   const tmp = `${file}.${crypto.randomUUID()}.tmp`;   // unique: the editor and the MCP server may save at once
   fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + "\n");

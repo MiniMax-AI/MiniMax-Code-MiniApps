@@ -156,8 +156,12 @@ function page(args, meta, total, slice) {
     const row = rows.entries?.[0] ?? rows.edits?.[0];
     const summary = { id: row?.id?.slice(0, 256), scope: row?.scope, status: row?.status,
       missingTarget: row?.missingTarget, action: row?.action, truncated: true };
-    return response({ ...header, ...slice(offset, offset), [rows.entries ? 'entries' : 'edits']: [summary],
-      detailOffset, detail, ...(cursor < json.length && { nextDetailOffset: cursor }), ...(next < total && { nextOffset: next }) });
+    const key = rows.entries ? 'entries' : 'edits';
+    const chunk = { ...header, [key]: row ? [summary] : [], detailOffset, detail,
+      ...(cursor < json.length && { nextDetailOffset: cursor }), ...(next < total && { nextOffset: next }) };
+    const withPeers = response({ ...rows, ...chunk });
+    if (Buffer.byteLength(withPeers.text) <= 24000) return withPeers;
+    return response({ ...chunk, fieldsInDetail: Object.keys(rows).filter(k => k !== key) });
   }
 }
 

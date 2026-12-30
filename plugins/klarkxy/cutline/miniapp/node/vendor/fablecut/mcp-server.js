@@ -801,13 +801,27 @@ async function beatsTool(args) {
   if (Bt.ramped(clip)) throw new Error(`clip ${clip.id} has a speed ramp — beats follow music playing at a steady speed`);
   const sp = Math.min(8, Math.max(0.1, +clip.props?.speed || 1));
   if (clip.duration * sp > BEATS_MAX_SECS) throw new Error(`clip ${clip.id} is longer than ${BEATS_MAX_SECS / 60} minutes of music — split it, or find the beat on a part of it`);
-  const parts = [];
-  const nCh = await streamClipAudio(doc, clip, () => true, (chs) => parts.push(Bt.mono(chs)));
+  // Match beats.resample's box averages across chunk boundaries. Keep only the
+  // analysis PCM, allowing a second for decoder padding at the end of the clip.
+  const pcm = new Float32Array(Math.ceil((clip.duration * sp + 1) * Bt.SR));
+  const ratio = NORM_SR / Bt.SR;
+  let input = 0, output = 0, start = 0, end = Math.floor(ratio), sum = 0;
+  const nCh = await streamClipAudio(doc, clip, () => true, (chs) => {
+    const mono = Bt.mono(chs);
+    for (let i = 0; i < mono.length; i++) {
+      sum += mono[i];
+      if (++input === end) {
+        pcm[output++] = sum / (end - start);
+        start = end;
+        end = Math.floor((output + 1) * ratio);
+        sum = 0;
+      }
+    }
+  });
   if (!nCh) throw new Error(`clip ${clip.id} has no audio stream — nothing to listen to`);
-  const len = parts.reduce((n, p) => n + p.length, 0), all = new Float32Array(len);
-  let at = 0;
-  for (const p of parts) { all.set(p, at); at += p.length; }
-  const a = Bt.analyze(Bt.resample(all, NORM_SR));
+  const count = Math.floor(input * Bt.SR / NORM_SR);
+  if (count > pcm.length) throw new Error(`clip ${clip.id}: decoded audio exceeds its source window`);
+  const a = Bt.analyze(pcm.subarray(0, count));
   const src0 = clip.in || 0;
   const abs = { beats: a.beats.map((t) => t + src0), bpm: a.bpm, drop: a.drop != null ? a.drop + src0 : null };
   const acts = { markers: args.markers === true, snap: args.snap || false, retime: args.retime || false, every: args.every, force: args.force === true };
@@ -834,11 +848,20 @@ async function beatsTool(args) {
 const REFRAME_MAX_SECS = 15 * 60;
 async function sampleFrames(file, c, w, h) {
   const R = require("./reframe.js");
-  const sp = Math.min(8, Math.max(0.1, +c.props?.speed || 1));
-  const len = Math.max(0.1, Math.min(REFRAME_MAX_SECS, c.duration * sp));
+  const len = Math.max(0.1, clipSourceLen(c));
+  if (c.kind !== "image" && len > REFRAME_MAX_SECS)
+    throw new Error(`source window exceeds ${REFRAME_MAX_SECS} seconds. Split the clip or use follow:false.`);
   const tracker = R.tracker(w, h);
   await streamPicture(file, +c.in || 0, len, w, h, tracker.push, c.kind === "image" ? 0 : R.SAMPLE_FPS);
   return tracker.samples;
+}
+function samplingFailed(currentTimeline, skip, id, error) {
+  try { currentTimeline(); }
+  catch (conflict) {
+    conflict.message += ` Sampling ${id} failed: ${error.message}`;
+    throw conflict;
+  }
+  skip.push({ id, why: error.message });
 }
 async function reframeTool(args) {
   const R = require("./reframe.js");
@@ -881,8 +904,8 @@ async function reframeTool(args) {
     if (args.follow !== false && Math.max(cover.maxX, cover.maxY) > 0.5) {   // no room to pan: nothing to look at
       const w = R.SAMPLE_W, h = Math.min(256, Math.max(8, Math.round(w * src.height / src.width / 2) * 2));
       try { samples = await sampleFrames(file, c, w, h); }
-      catch (e) { skip.push({ id: c.id, why: e.message }); continue; }
-      finally { currentTimeline(); }
+      catch (e) { samplingFailed(currentTimeline, skip, c.id, e); continue; }
+      currentTimeline();
     }
     const p = R.clipPlan(c, samples, src, canvas, { smooth, fps: work.fps || 30, follow: args.follow !== false });
     ops.push({ op: "updateClip", id: c.id, set: p.set, ...(args.force === true ? { force: true } : {}) });
@@ -970,8 +993,8 @@ async function highlightsTool(args) {
     const w = H.SAMPLE_W, h = Math.min(256, Math.max(8, Math.round((w * (mw > 0 && mh > 0 ? mh / mw : 9 / 16)) / 2) * 2));
     const len = clipSourceLen(s.clip), pic = H.picture(w, h);
     try { await streamPicture(file, s.clip.in || 0, len, w, h, (f) => pic.push(f)); }
-    catch (e) { skip.push({ id: s.id, why: e.message }); continue; }
-    finally { currentTimeline(); }
+    catch (e) { samplingFailed(currentTimeline, skip, s.id, e); continue; }
+    currentTimeline();
     if (pic.motion.length < 2) { skip.push({ id: s.id, why: "too short to look at" }); continue; }
     let aud = H.sound(NORM_SR);
     try { if (!(await streamClipAudio(doc, s.clip, () => true, (chs) => aud.push(Bt.mono(chs))))) aud = null; }
@@ -1191,6 +1214,10 @@ async function transcribeTool(args) {
     (verWarn || " The project as it was is kept as a version (fablecut_versions lists it; restore undoes the cut).")].join("\n");
 }
 /* fablecut_captions: caption clips from the transcripts (captions.js), subtitle files out and in. */
+function limitCaptions(list) {
+  if (list.length > 10000) throw new Error("Use at most 10000 captions at a time. Split the subtitles or select a shorter range.");
+  return list;
+}
 async function captionsTool(args) {
   const C = require("./captions.js");
   const st = C.style(args.style);
@@ -1251,7 +1278,7 @@ async function captionsTool(args) {
       if (!stat.isFile() || stat.size > 8 * 1024 * 1024) throw new Error("Use a subtitle file up to 8 MiB");
       text = fs.readFileSync(file, "utf8");
     }
-    list = C.fit(C.parse(text), m.chars, m.lines);
+    list = C.fit(limitCaptions(C.parse(text)), m.chars, m.lines);
     currentTimeline = () => first;   // subtitle parsing is synchronous
     note = `Read ${list.length} caption${list.length === 1 ? "" : "s"} from the ${/^\s*WEBVTT(?:[ \t\r\n]|$)/.test(text) ? "WebVTT" : "SubRip"} file.\n`;
   } else {
@@ -1259,7 +1286,7 @@ async function captionsTool(args) {
     const lo = Number.isFinite(args.from) ? args.from : -Infinity, hi = Number.isFinite(args.to) ? args.to : Infinity;
     const words = r.words.filter((w) => w.s >= lo && w.e <= hi);
     if (!words.length) throw new Error("no words to caption" + (r.without.length ? ` — no transcript for ${r.without.join(", ")}` : " in that stretch"));
-    list = C.cues(words, { chars: m.chars, lines: m.lines, words: m.words, maxDur: m.maxDur, fps: r.doc.fps });
+    list = limitCaptions(C.cues(words, { chars: m.chars, lines: m.lines, words: m.words, maxDur: m.maxDur, fps: r.doc.fps }));
     currentTimeline = r.currentTimeline;
     note = r.note;
   }

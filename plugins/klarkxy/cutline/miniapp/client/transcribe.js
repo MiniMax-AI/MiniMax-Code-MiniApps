@@ -149,7 +149,7 @@
 
   /** A clip whose speed follows keyframes: its words can't be placed on the timeline from one speed. */
   const ramped = (c) => !!(c && c.keyframes && Array.isArray(c.keyframes.speed) && c.keyframes.speed.length);
-  const clipSpeed = (c) => { const v = +(c && c.props && c.props.speed); return v > 0 ? v : 1; };
+  const clipSpeed = (c) => c.kind === "comp" ? 1 : Math.min(8, Math.max(0.1, +c.props?.speed || 1));
 
   /** The words a clip plays, on the timeline: [{w, s, e, clip, r:[clipStart, clipEnd]}]. A word
    *  counts when its middle is inside the clip's window of the file. Empty for a speed ramp. */

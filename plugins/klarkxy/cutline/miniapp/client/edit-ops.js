@@ -689,6 +689,8 @@
         return "No targeted track for this media — click a track name to target it (and unlock it)";
       at = Math.max(0, at);
       const t1 = at + duration;
+      // The second split must clear the first cut before we punch any track.
+      if (!(t1 > at + MIN_DUR)) return `Overwrite requires a source range longer than ${MIN_DUR}s`;
       for (const tid of sourceReplacePunchTracks(m, at, t1, stems)) punchTrackRange(tid, at, t1);
       relinkClips(); // re-pair head/tail pieces across tracks after punch splits
       return { clip: placeSourceWindowClips(m, inn, duration, at, stems), at };
