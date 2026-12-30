@@ -89,20 +89,27 @@ chat by default.
   right of the composer (enabled once the page loaded, `aria-pressed="false"`), and `GET
   /api/voice` returned `{ ok: true, active: false }` with no warn/error console messages and no
   failed requests; after filling the draft "测试草稿" and clicking "语音" the page entered the
-  "停止语音" state and the server launched the voice bundle via `open -n SkydiveVoice.app --args
-  voice --out .../miniapp-voice-events.jsonl --lang zh-CN --max 25`; after the `authorizing` and
-  `speech_denied` events it showed "语音识别失败：语音识别权限未允许：请在 系统设置 → 隐私与安全性 →
-  语音识别 中打开「Skydive 语音」", returned the button to "语音" (`aria-pressed="false"`) and kept
-  the draft and send button working (the screen was locked during the test, so macOS could not
-  show the permission prompt and denied the request; `tccutil reset SpeechRecognition
-  com.awsl.skydive-cu.voice` restored the undecided state so the next click after unlocking asks
-  again); after publish `cu-bb507a34b315 halo --daemon --owner <server pid>` stayed running and
-  wrote `halo.pid`, the window list showed the halo panel (bounds X=611 Y=0, 248 × 68, level
-  2147483630, non-activating and ignoring the mouse), `POST /api/activity { hold: 8 }` returned `{
-  ok: true }` and wrote `ai-activity.json` (second-resolution `ts`); while the screen was locked
-  `cu_doctor` reported `LOCKED` and the halo stayed hidden by design (`onscreen=false`); rendering
-  the same drawing code offscreen produced a blue double-stroke rounded glow ring; the halo
-  daemon exited on its own after the Mini App was stopped.
+  "停止语音" state with the hint "请在系统弹窗中允许语音识别和麦克风。"; on the unlocked screen
+  macOS showed the Speech Recognition and then the Microphone permission prompts for
+  "SkydiveVoice", and after allowing both the session started listening ("正在听… 说完自动填入",
+  button "停止语音", `aria-pressed="true"`); the cached `SkydiveVoice.app` had been signed before
+  its Info.plist was written (`codesign --verify` reported invalid Info.plist), so macOS refused
+  the request without a prompt; `buildVoiceApp` now verifies the bundle signature and re-signs
+  (ad-hoc) whenever the plist changes or the signature is invalid; writing recognition events
+  into the voice events file while listening made the composer update live from "测试草稿" to
+  "测试草稿 你好世界" and then "测试草稿 你好世界现在是语音输入", and a `final` event left
+  "测试草稿 你好世界，测试完成。" in the composer with the button back to "语音"
+  (`aria-pressed="false"`), the feedback cleared and send enabled; partial events "临时内容" then
+  "停止语音" cancelled the session by stop word and restored the draft saved before it, and the
+  voice process exited; an idle session cancelled itself after about 9 s (`cancelled no_speech`)
+  and restored the draft; playing Chinese speech with `say` through the speakers was not picked
+  up (real microphone speech is not verified); the backend `POST /api/activity { hold: 8 }`
+  returned `{ ok: true }` and wrote `ai-activity.json`, on the unlocked screen the blue rounded
+  ring was visible around the notch in a desktop screenshot (a real `cu` tool click writing
+  `agent-cursor.json` also lit it), and after the hold expired the halo faded and the window was
+  off screen (`NO_WINDOWS_ONSCREEN`); the halo daemon exited and removed `halo.pid` after
+  `miniapp stop` and came back after the next `publish`; the test draft was cleared and the page
+  returned to its clean initial state.
 - v2.6.0 exercised: the first screen showed only the title, the "展开小窗" button, the three
   status cards (label and value), the capsule-control card and the "和 AI 对话" card (project list,
   model/effort dropdowns, feed, composer) plus the collapsed "更多" summary; the version
@@ -197,15 +204,13 @@ chat by default.
   exercised with an effort change on the same model); the page notice at the 20-project limit;
   the fallback display when the model list fails to load or a saved model is unavailable (code
   review only); a first-run `swiftc` compile from an empty helper cache (v2.7.0 did compile a new
-  helper from the changed `cu.swift` hash, but the cache directory was not empty); the v2.7.0
-  instant voice transcription itself (live partial fill, final text kept in the composer and
-  stop-word cancellation): the screen was locked during the test, so the Speech Recognition
-  permission prompt could not appear and the helper reported `speech_denied`; only launch, event
-  reading, error display and button/draft restore were exercised, while partial/final and stop
-  words are code-reviewed; the live notch halo on an unlocked screen (hidden while locked; only
-  the daemon, its `--owner` exit, the panel bounds/level, the activity beacon file and the
-  offscreen render were checked); the real AI tool-call path that sends the activity beacon on
-  `tool.started`; the v2.6.0 layout in the light theme (the
+  helper from the changed `cu.swift` hash, but the cache directory was not empty); real
+  microphone speech recognition for v2.7.0 (live partial fill, final retention and stop-word
+  cancellation were verified by writing recognition events into the voice events file, and the
+  macOS Speech Recognition and Microphone prompts were shown and allowed; playing Chinese speech
+  with `say` through the speakers was not picked up, so real human speech was not verified); the
+  real AI tool-call path that sends the activity beacon on `tool.started` (a `cu` tool click
+  writing `agent-cursor.json` did light the halo); the v2.6.0 layout in the light theme (the
   v2.5.0 and v2.6.0 checks ran in the dark theme; the light theme reuses the same `--mcode-*`
   variables); the expanded "更多" panel and its interactions at 1280 px (the 1280 × 720 check was a
   fresh-load render; keyboard, click and chat checks ran at 549 × 754); windows wider than 1280 px;
@@ -239,10 +244,11 @@ chat by default.
   - `octopus-sprite.webp`: copied from `miniapp/node/assets/` for the overlay artwork.
   - `servers/<pid>`: an empty lease file created for this Node process while it runs and removed
     on exit, so the overlay stays alive while the Mini App is running.
-  - `SkydiveVoice.app`: the voice bundle (bundle id `com.awsl.skydive-cu.voice`), reused when it
-    already exists (keeping system permission) and built ad-hoc signed by this package when
-    missing; it starts only from the "语音" button and is terminated with SIGTERM on cancel or
-    finish.
+  - `SkydiveVoice.app`: the voice bundle (bundle id `com.awsl.skydive-cu.voice`), built by this
+    package when missing and reused when present; before launch its signature is checked with
+    `codesign --verify --strict` and re-signed (ad-hoc) if the signature is invalid or the
+    Info.plist changed; it starts only from the "语音" button and is terminated with SIGTERM on
+    cancel or finish.
   - `miniapp-voice-events.jsonl`: events of the current voice session (`authorizing` /
     `listening` / `partial` / `final` / `error` / `cancelled`), read by the server while the page
     polls, removed at session end or server exit.

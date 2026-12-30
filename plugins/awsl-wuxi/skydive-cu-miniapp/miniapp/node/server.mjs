@@ -503,12 +503,14 @@ export async function start(context) {
 
   function buildVoiceApp(bin) {
     try {
-      const exeDst = join(VOICE_APP, 'Contents', 'MacOS', 'SkydiveVoice');
-      const plistPath = join(VOICE_APP, 'Contents', 'Info.plist');
-      if (fs.existsSync(exeDst) && fs.existsSync(plistPath)) return true;
-      fs.mkdirSync(join(VOICE_APP, 'Contents', 'MacOS'), { recursive: true });
-      fs.copyFileSync(bin, exeDst);
-      try { fs.chmodSync(exeDst, 0o755); } catch {}
+      const contents = join(VOICE_APP, 'Contents');
+      const exeDst = join(contents, 'MacOS', 'SkydiveVoice');
+      const plistPath = join(contents, 'Info.plist');
+      if (!fs.existsSync(exeDst)) {
+        fs.mkdirSync(join(contents, 'MacOS'), { recursive: true });
+        fs.copyFileSync(bin, exeDst);
+        try { fs.chmodSync(exeDst, 0o755); } catch {}
+      }
       const plist = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -529,9 +531,17 @@ export async function start(context) {
 </dict>
 </plist>
 `;
-      fs.writeFileSync(plistPath, plist);
-      try { if (!fs.existsSync(join(VOICE_APP, 'Contents', 'PkgInfo'))) fs.writeFileSync(join(VOICE_APP, 'Contents', 'PkgInfo'), 'APPL????'); } catch {}
-      try { execFileSync('/usr/bin/codesign', ['--force', '--sign', '-', '--identifier', VOICE_BUNDLE_ID, VOICE_APP], { stdio: 'ignore', timeout: 20000 }); } catch {}
+      let oldPlist = '';
+      try { oldPlist = fs.readFileSync(plistPath, 'utf8'); } catch {}
+      const changed = oldPlist !== plist;
+      if (changed) fs.writeFileSync(plistPath, plist);
+      try { if (!fs.existsSync(join(contents, 'PkgInfo'))) fs.writeFileSync(join(contents, 'PkgInfo'), 'APPL????'); } catch {}
+      // Ad-hoc signatures must bind the final Info.plist (usage descriptions) or macOS refuses TCC prompts.
+      let valid = false;
+      try { execFileSync('/usr/bin/codesign', ['--verify', '--strict', VOICE_APP], { stdio: 'ignore', timeout: 10000 }); valid = true; } catch {}
+      if (!valid || changed) {
+        execFileSync('/usr/bin/codesign', ['--force', '--sign', '-', '--identifier', VOICE_BUNDLE_ID, VOICE_APP], { stdio: 'ignore', timeout: 20000 });
+      }
       return fs.existsSync(exeDst);
     } catch {
       return false;
