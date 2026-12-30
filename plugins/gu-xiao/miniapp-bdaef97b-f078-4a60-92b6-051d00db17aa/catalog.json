@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "Project Update Board",
+    "description": "Track updates across local projects on a merged timeline, per-project timelines, and a calendar heatmap, with manual records and read-only CHANGELOG import",
+    "credit": "[Gu-Xiao](https://github.com/Gu-Xiao)"
+  },
+  "zh-CN": {
+    "title": "项目更新看板",
+    "description": "把多个项目的更新记录放到总时间线、项目时间线和日历热力图中，支持手动记录与只读导入本地 CHANGELOG",
+    "credit": "[Gu-Xiao](https://github.com/Gu-Xiao)",
+    "readme": "README.zh-CN.md"
+  }
+}
