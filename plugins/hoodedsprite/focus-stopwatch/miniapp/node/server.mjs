@@ -70,11 +70,13 @@ function buildBrief(block, options) {
   lines.push('   - Write the date in the format the sheet already uses, and keep the Area and Project values spelled the way the existing rows spell them.');
   lines.push('   - If the spreadsheet has several tabs, use the one whose header row has a Date column and a minutes column.');
   lines.push('   - Use the browser for the sheet. Never invent the column layout, and never add a second copy of the row.');
+  lines.push('   - A spreadsheet grid is a canvas, and keyboard.type() is swallowed by it, so the text never lands. Type one character at a time instead: fill the name box (the small input above the grid, id t-name-box) with the cell reference and press Enter, then press every character on its own with keyboard.press (use "Space" for a space; single characters like / and . can be pressed directly), then press Tab to step to the next cell and repeat for every column.');
+  lines.push('   - Find the target row from A1 with Meta+ArrowDown, which jumps to the last row that has data, then ArrowDown once for the first empty row below it.');
   lines.push('');
   lines.push('2. <segment> is one short line naming the nature of the task worked on during the block. Use the note the user typed; when it is empty, describe the block as a focus block on ' + block.project + '.');
   lines.push('');
   if (options.closeApp) {
-    lines.push('3. Close MiniMax Code, and only after the row is written: on macOS run "nohup osascript -e \'delay 8; quit app \\\"MiniMax Code\\\"\' >/dev/null 2>&1 &"; on Windows run "taskkill /IM \\\"MiniMax Code.exe\\\"". Do this last.');
+    lines.push('3. Do not close the app yourself. The app closes MiniMax Code by itself as soon as your reply lands, so a manual quit would cut the reply short.');
     lines.push('');
     lines.push('4. Reply with one line: what was written where, and anything that failed.');
   } else {
@@ -86,20 +88,34 @@ function buildBrief(block, options) {
 /* --------------------------------------------------------------- close ---- */
 
 function scheduleClose() {
-  let command = null;
   if (process.platform === 'darwin') {
-    command = { file: 'osascript', args: ['-e', 'delay 5; quit app "MiniMax Code"'] };
-  } else if (process.platform === 'win32') {
-    command = { file: 'taskkill', args: ['/IM', 'MiniMax Code.exe'] };
+    // A quit Apple Event is not enough: the app can answer it with a confirmation prompt and stay open.
+    // Read the app's own pid from lsappinfo and kill that process, then sweep the bundle's helpers.
+    const script = [
+      'sleep 1',
+      'PID=$(/usr/bin/lsappinfo info -only pid com.minimax.agent 2>/dev/null | tr -dc "0-9")',
+      'if [ -n "$PID" ]; then kill -9 "$PID" 2>/dev/null; fi',
+      'A="Contents/MacOS/"; B="MiniMax"',
+      '/usr/bin/pkill -KILL -f "$A$B" 2>/dev/null'
+    ].join('; ');
+    try {
+      const child = spawn('/bin/sh', ['-c', script], { detached: true, stdio: 'ignore' });
+      child.unref();
+      return true;
+    } catch {
+      return false;
+    }
   }
-  if (!command) return false;
-  try {
-    const child = spawn(command.file, command.args, { detached: true, stdio: 'ignore' });
-    child.unref();
-    return true;
-  } catch {
-    return false;
+  if (process.platform === 'win32') {
+    try {
+      const child = spawn('taskkill', ['/IM', 'MiniMax Code.exe'], { detached: true, stdio: 'ignore' });
+      child.unref();
+      return true;
+    } catch {
+      return false;
+    }
   }
+  return false;
 }
 
 /* ------------------------------------------------------------ dispatch ---- */
@@ -183,6 +199,11 @@ export async function start(context) {
         state.fire.sheet = result.status === 'finished' ? 'done' : result.status === 'failed' ? 'failed' : 'unknown';
         logLine(state, 'Agent turn: ' + result.status + (result.error ? ' (' + result.error + ')' : ''));
         await writeJson(stateFile, state);
+        if (block.closeApp) {
+          const closed = scheduleClose();
+          logLine(state, closed ? 'Row written, so MiniMax Code closes now.' : 'Closing MiniMax Code is only wired for macOS and Windows.');
+          await writeJson(stateFile, state);
+        }
       });
     } else {
       block.sheet = 'no sheet configured';

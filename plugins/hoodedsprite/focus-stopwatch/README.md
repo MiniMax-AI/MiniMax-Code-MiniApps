@@ -16,7 +16,8 @@ It is for people who log their work in a sheet and lose the thread when a sessio
   existing rows.
 - **Segment** is one short line naming the task, taken from the note you typed when the block
   started.
-- **Close MiniMax Code** runs last, after the row is written, when the switch is on.
+- **Close MiniMax Code** runs last, after the row is written, when the switch is on. It closes
+  the app by killing its own process, so a quit confirmation cannot hold it open.
 - **Today** shows the minutes this app logged today against a budget you set, so a line of work
   that runs long is visible while it runs.
 - **Stop and log** ends a block early. The minutes used are logged and the app does not close.
@@ -36,8 +37,9 @@ Settings and the block history live in the Mini App's own data directory and sur
 
 - MiniMax Code 3.1.30 on macOS 26.5.2 (Darwin 25.5.0), Apple silicon.
 - The manifest declares `permissions.agent`, so the package needs MiniMax Code 3.1.20 or later.
-- The browser turn that writes the row was not exercised as a live end-to-end run before
-  submission. The pull request says exactly what was tested and what was not.
+- The row write and the close were both exercised live on macOS: a five-minute block wrote its
+  row into a Google Sheet and read it back cell by cell, and the close terminated MiniMax Code's
+  own process. The pull request says exactly what was tested and what was not.
 
 ## Data & access
 
@@ -47,11 +49,12 @@ Settings and the block history live in the Mini App's own data directory and sur
   else on disk.
 - **Network hosts**: the spreadsheet URL you type in the settings, opened by the Agent turn in a
   browser. The app itself contacts no host.
-- **Spawned processes**: `osascript` on macOS and `taskkill` on Windows, detached, and only when
-  the close switch is on and no spreadsheet is configured.
+- **Spawned processes**: on macOS a detached `/bin/sh` that reads the app's own process id with
+  `lsappinfo` and kills that process, and `taskkill` on Windows, detached, and only when the close
+  switch is on.
 - **Agent turns**: one turn in the Mini App's own session when a block ends and a spreadsheet URL is
-  set, and one turn when you press **Check the spreadsheet**. The end-of-block turn writes the row
-  and, when the switch is on, closes MiniMax Code.
+  set, and one turn when you press **Check the spreadsheet**. The end-of-block turn writes the row;
+  the app closes MiniMax Code itself once that turn reports back, when the switch is on.
 - **Conversations read**: none. The turn runs in the Mini App's own session and does not read your
   chats.
 - **Tools and Connectors called**: none by the app. The Agent turn uses the host browser to open the
