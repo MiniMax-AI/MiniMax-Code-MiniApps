@@ -51,7 +51,7 @@ MiniApp 本质上是运行在 MiniMax Code 桌面宿主中的完整 MiniMax Plug
 ## MiniApps
 
 <!-- miniapps-showcase:start -->
-**共收录 103 款 MiniApp** — [官方与精选](#官方与精选) · [Agent 协作与工作流](#agent-协作与工作流)（17） · [开发、Git 与终端运维](#开发git-与终端运维)（17） · [影像、3D 与创作工坊](#影像3d-与创作工坊)（16） · [写作、办公与业务运营](#写作办公与业务运营)（21） · [模型、Token 用量与配置](#模型token-用量与配置)（13） · [桌面陪伴、学习与生活娱乐](#桌面陪伴学习与生活娱乐)（19）
+**共收录 104 款 MiniApp** — [官方与精选](#官方与精选) · [Agent 协作与工作流](#agent-协作与工作流)（17） · [开发、Git 与终端运维](#开发git-与终端运维)（17） · [影像、3D 与创作工坊](#影像3d-与创作工坊)（16） · [写作、办公与业务运营](#写作办公与业务运营)（22） · [模型、Token 用量与配置](#模型token-用量与配置)（13） · [桌面陪伴、学习与生活娱乐](#桌面陪伴学习与生活娱乐)（19）
 
 ### 官方与精选
 
@@ -225,20 +225,20 @@ MiniApp 本质上是运行在 MiniMax Code 桌面宿主中的完整 MiniMax Plug
 <td width="50%" valign="top"><a href="plugins/charlesnty612/kuaishou-live-tool/README.zh-CN.md"><img src="plugins/charlesnty612/kuaishou-live-tool/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/charlesnty612/kuaishou-live-tool/README.zh-CN.md"><strong>快手直播助手</strong></a> · <sub><a href="https://github.com/charlesnty612">charlesnty612</a></sub><br>快手直播卖家的桌面式中控面板：账号授权、选品、自动添加商品与自动更换商品、跟播助手与本地运行日志</td>
 </tr>
 <tr>
+<td width="50%" valign="top"><a href="plugins/apageoflove/cleanshare/README.zh-CN.md"><img src="plugins/apageoflove/cleanshare/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/apageoflove/cleanshare/README.zh-CN.md"><strong>截图与日志脱敏</strong></a> · <sub><a href="https://github.com/apageoflove">apageoflove</a></sub><br>发截图和日志前，先遮住邮箱、路径和疑似密钥。截图在本机自动识别中英文，也能按行打码或手动画马赛克。确认过的脱敏副本可以从本机历史找回。</td>
 <td width="50%" valign="top"><a href="plugins/charlesnty612/douyin-live-tool/README.zh-CN.md"><img src="plugins/charlesnty612/douyin-live-tool/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/charlesnty612/douyin-live-tool/README.zh-CN.md"><strong>抖音直播控制台</strong></a> · <sub><a href="https://github.com/charlesnty612">charlesnty612</a></sub><br>抖音直播中控台助手：扫码授权后自动商品讲解弹窗、定时发言、评论监听与 AI 回复、商品批量上车、一键发红包，开播下播自动启停…</td>
+</tr>
+<tr>
 <td width="50%" valign="top"><a href="plugins/sylvanxiao2/zugecang-find-warehouse/README.zh-CN.md"><img src="plugins/sylvanxiao2/zugecang-find-warehouse/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/sylvanxiao2/zugecang-find-warehouse/README.zh-CN.md"><strong>租个仓 · 找仓</strong></a> · <sub><a href="https://github.com/sylvanxiao2">sylvanxiao2</a></sub><br>按城市、用途、面积与租金查找可租仓库，并用工程图纸风格的仓图展示每一条命中房源。</td>
-</tr>
-<tr>
 <td width="50%" valign="top"><a href="plugins/huang-yi-dae/xhs-content-os/README.zh-CN.md"><img src="plugins/huang-yi-dae/xhs-content-os/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/huang-yi-dae/xhs-content-os/README.zh-CN.md"><strong>笔记内容创作台</strong></a> · <sub><a href="https://github.com/huang-yi-dae">huang-yi-dae</a></sub><br>本地优先的笔记创作工作台：灵感素材、文章与视频脚本、3:4 图文卡片、发布前质检、SOP 草稿与 MCode 副驾驶。</td>
+</tr>
+<tr>
 <td width="50%" valign="top"><a href="plugins/mypc1995/resume-hr-review/README.zh-CN.md"><img src="plugins/mypc1995/resume-hr-review/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/mypc1995/resume-hr-review/README.zh-CN.md"><strong>简历 HR 评估工作台</strong></a> · <sub><a href="https://github.com/mypc1995">mypc1995</a></sub><br>以 HR 视角给简历打分，并逐项核对时间线、指标口径与前后表述。</td>
-</tr>
-<tr>
 <td width="50%" valign="top"><a href="plugins/zrl4142142/web-watch/README.zh-CN.md"><img src="plugins/zrl4142142/web-watch/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/zrl4142142/web-watch/README.zh-CN.md"><strong>网页变更监控台</strong></a> · <sub><a href="https://github.com/ZRL4142142">ZRL4142142</a></sub><br>常驻盯住价格页、库存页、公告页、竞品页和招聘页：页面一变就推送，并保留变更前后的完整快照，Agent 还能直接总结「今天哪些变了」。</td>
-<td width="50%" valign="top"><a href="plugins/chang-yo/mail/README.zh-CN.md"><img src="plugins/chang-yo/mail/icon-f8af29e6e6dc.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/chang-yo/mail/README.zh-CN.md"><strong>邮箱</strong></a> · <sub><a href="https://github.com/Dela-Agent-Project">Dela Agent Project</a> · <a href="https://github.com/Chang-Yo">Chang-Yo</a></sub><br>自填 IMAP / SMTP 设置，收信、阅读和写信，让 Agent 查信并准备待审核的草稿。</td>
 </tr>
 <tr>
+<td width="50%" valign="top"><a href="plugins/chang-yo/mail/README.zh-CN.md"><img src="plugins/chang-yo/mail/icon-f8af29e6e6dc.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/chang-yo/mail/README.zh-CN.md"><strong>邮箱</strong></a> · <sub><a href="https://github.com/Dela-Agent-Project">Dela Agent Project</a> · <a href="https://github.com/Chang-Yo">Chang-Yo</a></sub><br>自填 IMAP / SMTP 设置，收信、阅读和写信，让 Agent 查信并准备待审核的草稿。</td>
 <td width="50%" valign="top"><a href="plugins/brianchankobe/requirement-inbox/README.zh-CN.md"><img src="plugins/brianchankobe/requirement-inbox/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/brianchankobe/requirement-inbox/README.zh-CN.md"><strong>需求管理面板</strong></a> · <sub><a href="https://github.com/brianchankobe">brianchankobe</a></sub><br>个人使用的想法与需求停放池：30 秒记下一条并停放，让它别当场打断手头的事；定期回顾时挑一件真正要推进的，一次只推进一件事。</td>
-<td width="50%" valign="top"></td>
 </tr>
 </table>
 
@@ -472,6 +472,7 @@ git clone https://github.com/MiniMax-AI/MiniMax-Code-MiniApps.git
 | [心屿](plugins/yujiachen-y/xinyu-daily/README.zh-CN.md) | 像独立小游戏的每日心情小岛：由你的回答决定的今日灵感卡、心情贴纸、小确幸罐子、纠结老虎机、答案之书，还有坏脾气螃蟹藏起来的 20 个秘密；可选开启小屿陪伴，借用你的模型每天写信、陪你聊天。需要 MiniMax Code 3.1.2 或更高版本 | [yujiachen-y](https://github.com/yujiachen-y) |
 | [快手直播助手](plugins/charlesnty612/kuaishou-live-tool/README.zh-CN.md) | 快手直播卖家的桌面式中控面板：账号授权、选品、自动添加商品与自动更换商品、跟播助手与本地运行日志 | [charlesnty612](https://github.com/charlesnty612) |
 | [急件 · 视频投递](plugins/andre-1998/express-media/README.zh-CN.md) | 把视频压到各平台能收的体积，并如实告诉你发不发得出去；内置上限表标明每个数字的来源 | [Andre-1998](https://github.com/Andre-1998) |
+| [截图与日志脱敏](plugins/apageoflove/cleanshare/README.zh-CN.md) | 发截图和日志前，先遮住邮箱、路径和疑似密钥。截图在本机自动识别中英文，也能按行打码或手动画马赛克。确认过的脱敏副本可以从本机历史找回。 | [apageoflove](https://github.com/apageoflove) |
 | [手势吉他](plugins/renmiantaohua123/gesture-guitar/README.zh-CN.md) | 用摄像头捕捉手势弹吉他，内置曲目跟弹与实时判定；手部追踪与音频合成全部在本机完成。 | [yuancoder](https://github.com/renmiantaohua123) |
 | [执行模型比较台](plugins/hjm886/miniapp-8f9e6317-7549-466c-886a-c9055decd318/README.zh-CN.md) | 在同一指导模型下比较候选执行模型，逐项加权打分并沉淀选择规则。 | [hjm886](https://github.com/hjm886) |
 | [技能检查器](plugins/apageoflove/skill-inspector/README.zh-CN.md) | 装 Skill 或插件前，先看看里面写了哪些命令、域名和包外路径。可以扫本地目录、ZIP 或公开的 GitHub 仓库，更新后还能对比两次扫描的结果。 | [apageoflove](https://github.com/apageoflove) |
