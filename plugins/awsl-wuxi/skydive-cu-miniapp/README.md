@@ -97,7 +97,7 @@ chat by default.
   the request without a prompt; `buildVoiceApp` now verifies the bundle signature and re-signs
   (ad-hoc) whenever the plist changes or the signature is invalid; writing recognition events
   into the voice events file while listening made the composer update live from "测试草稿" to
-  "测试草稿 你好世界" and then "测试草稿 你好世界现在是语音输入", and a `final` event left
+  "测试草稿 你好世界", and a `final` event left
   "测试草稿 你好世界，测试完成。" in the composer with the button back to "语音"
   (`aria-pressed="false"`), the feedback cleared and send enabled; partial events "临时内容" then
   "停止语音" cancelled the session by stop word and restored the draft saved before it, and the
