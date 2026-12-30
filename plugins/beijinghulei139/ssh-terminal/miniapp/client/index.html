@@ -244,7 +244,7 @@
               <button type="submit" id="commandSendBtn" class="btn btn-primary btn-small" disabled>发送</button>
             </form>
           </div>
-          <p class="workspace-hint">提示：点击终端可直接输入，中文输入法候选完成后自动发送；点标题栏的上传或上传文件夹按钮，或把文件、文件夹拖进终端，即可上传到服务器当前目录（同名文件会先询问是否覆盖）。</p>
+          <p class="workspace-hint">提示：点击终端可直接输入，中文输入法候选完成后自动发送；点标题栏的上传或上传文件夹按钮，或把文件、文件夹拖进终端，即可上传到服务器当前目录（同名文件会先询问是否覆盖，可勾选“后续不再询问”自动覆盖）。</p>
         </section>
 
         <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
@@ -328,7 +328,13 @@
         <p class="confirm-message" id="confirmMessage"></p>
         <footer class="modal-foot">
           <button type="button" id="confirmCancelBtn" class="btn">取消</button>
-          <button type="button" id="confirmOkBtn" class="btn btn-danger">删除</button>
+          <div class="confirm-actions">
+            <label class="confirm-skip" id="confirmOverwriteSkipRow" hidden>
+              <input type="checkbox" id="confirmOverwriteSkip" />
+              <span>后续不再询问</span>
+            </label>
+            <button type="button" id="confirmOkBtn" class="btn btn-danger">删除</button>
+          </div>
         </footer>
       </form>
     </dialog>

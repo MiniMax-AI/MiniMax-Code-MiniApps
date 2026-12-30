@@ -2144,6 +2144,33 @@ button:disabled {
   margin-left: auto;
 }
 
+.confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-left: auto;
+}
+
+.confirm-skip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--mcode-text-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  user-select: none;
+}
+
+.confirm-skip input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--mcode-accent);
+}
+
 .confirm-message {
   margin: 0 0 4px;
   color: var(--mcode-text-muted);
@@ -2310,6 +2337,12 @@ button:disabled {
   .modal-foot-primary {
     flex: 1 1 100%;
     margin-left: 0;
+  }
+
+  .confirm-actions {
+    flex: 1 1 100%;
+    margin-left: 0;
+    justify-content: space-between;
   }
 
   .modal-foot-primary .btn {
