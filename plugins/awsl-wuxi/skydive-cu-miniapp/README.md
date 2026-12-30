@@ -9,7 +9,10 @@ multiple projects, a model and thinking effort per project, streaming replies, s
 and questionnaire cards, open in the Host side panel). Secondary items live in one collapsed
 "更多" (More) section at the bottom: preset instructions, a draft instruction to append to the
 Host chat composer, recent actions, state details (shortcut `⌥⌘S`, last AI cursor action,
-frontmost app), and the version/footer note. The interface is in Chinese.
+frontmost app), and the version/footer note. Inside the Mini App page there is also instant
+voice input (offered only in this Mini App; the companion plugin in ordinary chats never
+activates it), and while the Mini App runs a blue glow pulses around the notch whenever the AI is
+operating the computer. The interface is in Chinese.
 
 ## What you can do
 
@@ -21,6 +24,19 @@ frontmost app), and the version/footer note. The interface is in Chinese.
   page and in the recent-actions table.
 - **AI cursor test**: briefly shows the blue AI cursor and click ripple once at the center of the
   main display without moving your own mouse pointer.
+- **Instant voice input (Mini App only)**: the "语音" button to the right of the composer starts
+  dictation; recognized text fills the composer live (kept after any existing draft, separated by
+  a space) and the final text stays in the composer for editing or sending without being sent
+  automatically. Clicking "停止语音" again or saying a stop word ("停止语音", "取消", "stop" and
+  similar) cancels and restores the saved draft; switching project or sending cancels it too. On
+  first use it asks for Speech Recognition and Microphone permission (System Settings → Privacy &
+  Security → Speech Recognition / Microphone → "Skydive 语音"). Ordinary chats with the
+  companion plugin never show or start this voice input.
+- **Notch halo**: while the Mini App is running and the AI is operating the computer (AI cursor
+  move/click, a target-window change, or a tool call starting in the page), a blue ring pulses
+  around the notch (top center on notch-less displays), fades about 1.7 s after the last action,
+  hides while the screen is locked, and exits when the Mini App server stops. It is active only
+  while this Mini App runs; ordinary chats do not install or start it.
 - **AI chat**: write a message and send it with Enter (Shift+Enter for a new line), then read the
   Agent's reply as it streams; preset instructions under "更多" → "常用指令" fill the composer and
   close "更多". Stop a running turn, open the current
@@ -41,7 +57,7 @@ frontmost app), and the version/footer note. The interface is in Chinese.
 - **More ("更多")**: one collapsible section at the bottom of the page, closed on load, holding
   "常用指令" (the three preset instructions), "填入主对话", "最近操作", "状态详情" (the `⌥⌘S`
   shortcut, the last AI cursor action and the current frontmost application) and the version/footer
-  note ("v2.6.0 · 轻应用控制台"). A status line only takes space when it has something to say.
+  note ("v2.7.0 · 轻应用控制台"). A status line only takes space when it has something to say.
 - **Send to main chat** (under "更多"): edit an instruction, then click "填入对话输入框". MiniMax
   Code shows its own confirmation dialog and only appends the text to the chat draft after you
   confirm; it never sends the message. The draft is saved locally and restored after a reload.
@@ -68,6 +84,25 @@ chat by default.
   `miniapp publish` flow, opened in the side panel, and exercised in the in-app Browser
   (549 × 754 viewport for interactions; a fresh 1280 × 720 render was captured when the page opened
   outside the panel).
+- v2.7.0 exercised: after publish the bundled `cu.swift` compiled to a new helper
+  (`cu-bb507a34b315`); the loaded page showed "v2.7.0 · 轻应用控制台", the "语音" button to the
+  right of the composer (enabled once the page loaded, `aria-pressed="false"`), and `GET
+  /api/voice` returned `{ ok: true, active: false }` with no warn/error console messages and no
+  failed requests; after filling the draft "测试草稿" and clicking "语音" the page entered the
+  "停止语音" state and the server launched the voice bundle via `open -n SkydiveVoice.app --args
+  voice --out .../miniapp-voice-events.jsonl --lang zh-CN --max 25`; after the `authorizing` and
+  `speech_denied` events it showed "语音识别失败：语音识别权限未允许：请在 系统设置 → 隐私与安全性 →
+  语音识别 中打开「Skydive 语音」", returned the button to "语音" (`aria-pressed="false"`) and kept
+  the draft and send button working (the screen was locked during the test, so macOS could not
+  show the permission prompt and denied the request; `tccutil reset SpeechRecognition
+  com.awsl.skydive-cu.voice` restored the undecided state so the next click after unlocking asks
+  again); after publish `cu-bb507a34b315 halo --daemon --owner <server pid>` stayed running and
+  wrote `halo.pid`, the window list showed the halo panel (bounds X=611 Y=0, 248 × 68, level
+  2147483630, non-activating and ignoring the mouse), `POST /api/activity { hold: 8 }` returned `{
+  ok: true }` and wrote `ai-activity.json` (second-resolution `ts`); while the screen was locked
+  `cu_doctor` reported `LOCKED` and the halo stayed hidden by design (`onscreen=false`); rendering
+  the same drawing code offscreen produced a blue double-stroke rounded glow ring; the halo
+  daemon exited on its own after the Mini App was stopped.
 - v2.6.0 exercised: the first screen showed only the title, the "展开小窗" button, the three
   status cards (label and value), the capsule-control card and the "和 AI 对话" card (project list,
   model/effort dropdowns, feed, composer) plus the collapsed "更多" summary; the version
@@ -138,7 +173,8 @@ chat by default.
   the 15 persisted entries while dropping the temporary question cards; the "填入对话输入框"
   Host confirmation dialog opened and cancelled ("已取消，没有填入任何内容。").
 - Server smoke (`node` against the package entry with a temporary `dataDir`, all 31 checks
-  passed): `GET /api/chat` empty state; `POST /api/chat` sanitizing project titles, ids,
+  passed in v2.6.0; the server now adds `/api/voice` and `/api/activity`, checked in the Browser
+  against the published runtime above): `GET /api/chat` empty state; `POST /api/chat` sanitizing project titles, ids,
   session ids, models (`providerId`/`modelId`/`variant`/`thinking.effort`, extra fields
   dropped), message roles, statuses and tool names with long text truncated, de-duplicating
   project ids and fixing an invalid active id; 400 responses for the old `{ sessionId, messages }`
@@ -160,8 +196,16 @@ chat by default.
   switching models across providers in an existing session (continuing a session was only
   exercised with an effort change on the same model); the page notice at the 20-project limit;
   the fallback display when the model list fails to load or a saved model is unavailable (code
-  review only); a first-run `swiftc` compile from an empty helper cache (the helper was already
-  compiled in this cache by the companion plugin); the v2.6.0 layout in the light theme (the
+  review only); a first-run `swiftc` compile from an empty helper cache (v2.7.0 did compile a new
+  helper from the changed `cu.swift` hash, but the cache directory was not empty); the v2.7.0
+  instant voice transcription itself (live partial fill, final text kept in the composer and
+  stop-word cancellation): the screen was locked during the test, so the Speech Recognition
+  permission prompt could not appear and the helper reported `speech_denied`; only launch, event
+  reading, error display and button/draft restore were exercised, while partial/final and stop
+  words are code-reviewed; the live notch halo on an unlocked screen (hidden while locked; only
+  the daemon, its `--owner` exit, the panel bounds/level, the activity beacon file and the
+  offscreen render were checked); the real AI tool-call path that sends the activity beacon on
+  `tool.started`; the v2.6.0 layout in the light theme (the
   v2.5.0 and v2.6.0 checks ran in the dark theme; the light theme reuses the same `--mcode-*`
   variables); the expanded "更多" panel and its interactions at 1280 px (the 1280 × 720 check was a
   fresh-load render; keyboard, click and chat checks ran at 549 × 754); windows wider than 1280 px;
@@ -195,6 +239,16 @@ chat by default.
   - `octopus-sprite.webp`: copied from `miniapp/node/assets/` for the overlay artwork.
   - `servers/<pid>`: an empty lease file created for this Node process while it runs and removed
     on exit, so the overlay stays alive while the Mini App is running.
+  - `SkydiveVoice.app`: the voice bundle (bundle id `com.awsl.skydive-cu.voice`), reused when it
+    already exists (keeping system permission) and built ad-hoc signed by this package when
+    missing; it starts only from the "语音" button and is terminated with SIGTERM on cancel or
+    finish.
+  - `miniapp-voice-events.jsonl`: events of the current voice session (`authorizing` /
+    `listening` / `partial` / `final` / `error` / `cancelled`), read by the server while the page
+    polls, removed at session end or server exit.
+  - `ai-activity.json`: the page's AI tool-activity beacon (`{ ts, hold }`) used by the notch halo.
+  - `halo.pid`: PID of the notch halo daemon; `cu-<hash> halo --daemon --owner <server pid>`
+    starts with the Mini App server, exits when that server exits, and removes the file.
   - Reads `chat.pid`, `agent-cursor.json` and `agent-target.json`; writes `agent-cursor.json` when
     the AI cursor test runs. The helper writes `chat.pid`, `chat.state`, `chat.expand` /
     `chat.collapse` flags and removes its PID file when it exits. These files hold only process
@@ -205,15 +259,18 @@ chat by default.
 - **Processes**: on first use runs `swiftc -O` to compile the bundled Swift source; runs
   `cu-<hash>` with `doctor` and `chat --status` / `chat --expand` / `chat --close`; starts a
   detached `cu-<hash> chat --daemon` overlay process that exits about 3 seconds after the last
-  lease file disappears. Arguments are passed as arrays, never through a shell, and no user input
-  is placed on a command line.
-- **Native helper scope**: this Mini App only invokes the `doctor` and `chat` commands above. The
-  bundled Swift source also contains screenshot, input, and voice commands used by the companion
-  command-line tool; this Mini App never invokes them and never requests microphone, camera or
-  notification access.
+  lease file disappears; starts a detached `cu-<hash> halo --daemon --owner <server pid>` halo
+  process that exits within about 3 seconds after that server exits; launches `SkydiveVoice.app`
+  in `voice` mode via `open -n` only when "语音" is clicked. Arguments are passed as arrays,
+  never through a shell, and no user input is placed on a command line.
+- **Native helper scope**: this Mini App invokes `doctor`, `chat ...` and `halo --daemon` (plus
+  `halo --status` / `halo --stop`); the "语音" button launches the `voice` mode of the same
+  bundled Swift source as `SkydiveVoice.app` only when the user clicks it, and only then asks
+  for Speech Recognition and Microphone permission. It still never invokes screenshot or input
+  commands and never requests camera or notification access.
 - **Network**: none. The Node process makes no outbound requests; the page calls only its own
-  same-origin routes `/console`, `/api/state`, `/api/capsule`, `/api/cursor-test` and
-  `/api/chat`.
+  same-origin routes `/console`, `/api/state`, `/api/capsule`, `/api/cursor-test`, `/api/chat`,
+  `/api/voice` and `/api/activity`.
 - **Agent access**: the manifest declares `permissions.agent: ["run"]`. The page uses
   `window.miniapp.agent` — `models`, `run`, `answer`, `reply`, `cancel` and `open`:
   `models()` reads the model list plus the current and default models from the Host, only to fill
@@ -236,8 +293,8 @@ chat by default.
 package.json                      Mini App declaration
 miniapp/miniapp.json              Payload roots, Node entry, page route, permissions, engines bound
 miniapp/client/index.html         Console page served at /console
-miniapp/node/server.mjs           Node entry: HTTP routes, native helper bridge, action log, project & chat store
-miniapp/node/native/cu.swift      Bundled Swift source for the floating overlay and AI cursor
+miniapp/node/server.mjs           Node entry: HTTP routes, native helper bridge, action log, project & chat store, voice session and activity beacon
+miniapp/node/native/cu.swift      Bundled Swift source for the floating overlay, AI cursor and notch halo (voice mode included)
 miniapp/node/assets/octopus-sprite.webp  Overlay mascot artwork
 icon.png                          Plugin icon
 README.md / README.zh-CN.md       Documentation

@@ -1,7 +1,7 @@
 // @ts-check
 
 import { createServer } from 'node:http';
-import { execFile, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import { readFile, mkdir, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
@@ -13,6 +13,11 @@ const SERVER_DIR = join(CACHE_ROOT, 'servers');
 const CURSOR_FILE = join(CACHE_ROOT, 'agent-cursor.json');
 const TARGET_FILE = join(CACHE_ROOT, 'agent-target.json');
 const CHAT_PID_FILE = join(CACHE_ROOT, 'chat.pid');
+const VOICE_APP = join(CACHE_ROOT, 'SkydiveVoice.app');
+const VOICE_BUNDLE_ID = 'com.awsl.skydive-cu.voice';
+const VOICE_EVENTS = join(CACHE_ROOT, 'miniapp-voice-events.jsonl');
+const HALO_PID_FILE = join(CACHE_ROOT, 'halo.pid');
+const ACTIVITY_FILE = join(CACHE_ROOT, 'ai-activity.json');
 const LEASE_FILE = join(SERVER_DIR, String(process.pid));
 const MAX_BODY = 8192;
 const MAX_CHAT_BODY = 4000000;
@@ -89,8 +94,39 @@ export async function start(context) {
     return pending;
   }
 
+  function readPidFile(file) {
+    try {
+      const pid = Number(fs.readFileSync(file, 'utf8').trim());
+      if (!Number.isInteger(pid) || pid <= 0) return 0;
+      try { process.kill(pid, 0); return pid; } catch { return 0; }
+    } catch { return 0; }
+  }
+
+  async function startHaloDaemon(bin) {
+    try {
+      const old = readPidFile(HALO_PID_FILE);
+      if (old && old !== process.pid) {
+        try { process.kill(old, 'SIGTERM'); } catch {}
+        // Wait for the previous daemon to release halo.pid before spawning the new one.
+        for (let i = 0; i < 15; i++) {
+          await sleep(80);
+          try { process.kill(old, 0); } catch { break; }
+          if (i === 14) { try { process.kill(old, 'SIGKILL'); await sleep(80); } catch {} }
+        }
+      }
+    } catch {}
+    try {
+      const child = spawn(bin, ['halo', '--daemon', '--owner', String(process.pid)], { detached: true, stdio: 'ignore', env: process.env });
+      child.on('error', () => {});
+      child.unref();
+    } catch {}
+  }
+
+  try { fs.mkdirSync(CACHE_ROOT, { recursive: true }); fs.rmSync(VOICE_EVENTS, { force: true }); fs.rmSync(ACTIVITY_FILE, { force: true }); } catch {}
+
   // Warm up the cached helper in the background so the first page request stays fast.
-  if (process.platform === 'darwin') ensureHelper().catch(() => undefined);
+  // The notch halo layer is part of this Mini App runtime only; the companion plugin is untouched.
+  if (process.platform === 'darwin') ensureHelper().then((bin) => startHaloDaemon(bin)).catch(() => undefined);
 
   /**
    * @param {string} cmd
@@ -442,6 +478,170 @@ export async function start(context) {
     return { ok: true, message: `已在屏幕 (${Math.round(x)}, ${Math.round(y)}) 闪现 AI 光标` };
   }
 
+  // ---------- instant voice input (Mini App page only; never auto-started, plugin chats never use it) ----------
+  let voice = { active: false, listening: false, stage: '', text: '', final: false, cancelled: false, error: '', authWhat: '', startedAt: 0, lastPollAt: 0 };
+  let voiceWatchTimer = 0;
+
+  function voiceState() {
+    return {
+      ok: true,
+      active: voice.active,
+      listening: voice.listening,
+      stage: voice.stage,
+      authWhat: voice.authWhat,
+      text: voice.text,
+      final: voice.final,
+      cancelled: voice.cancelled,
+      error: voice.error,
+    };
+  }
+
+  function voiceReset() {
+    if (voiceWatchTimer) { clearInterval(voiceWatchTimer); voiceWatchTimer = 0; }
+    voice = { active: false, listening: false, stage: '', text: '', final: false, cancelled: false, error: '', authWhat: '', startedAt: 0, lastPollAt: 0 };
+  }
+
+  function buildVoiceApp(bin) {
+    try {
+      const exeDst = join(VOICE_APP, 'Contents', 'MacOS', 'SkydiveVoice');
+      const plistPath = join(VOICE_APP, 'Contents', 'Info.plist');
+      if (fs.existsSync(exeDst) && fs.existsSync(plistPath)) return true;
+      fs.mkdirSync(join(VOICE_APP, 'Contents', 'MacOS'), { recursive: true });
+      fs.copyFileSync(bin, exeDst);
+      try { fs.chmodSync(exeDst, 0o755); } catch {}
+      const plist = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
+  <key>CFBundleExecutable</key><string>SkydiveVoice</string>
+  <key>CFBundleIdentifier</key><string>${VOICE_BUNDLE_ID}</string>
+  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>CFBundleName</key><string>Skydive 语音</string>
+  <key>CFBundleDisplayName</key><string>Skydive 语音</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>2.7.0</string>
+  <key>CFBundleVersion</key><string>1</string>
+  <key>LSUIElement</key><true/>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSMicrophoneUsageDescription</key><string>用于在轻应用里即时语音输入，把你说的话转成文字填入输入框。</string>
+  <key>NSSpeechRecognitionUsageDescription</key><string>用于把你说的话识别成文字填入轻应用的对话框。</string>
+</dict>
+</plist>
+`;
+      fs.writeFileSync(plistPath, plist);
+      try { if (!fs.existsSync(join(VOICE_APP, 'Contents', 'PkgInfo'))) fs.writeFileSync(join(VOICE_APP, 'Contents', 'PkgInfo'), 'APPL????'); } catch {}
+      try { execFileSync('/usr/bin/codesign', ['--force', '--sign', '-', '--identifier', VOICE_BUNDLE_ID, VOICE_APP], { stdio: 'ignore', timeout: 20000 }); } catch {}
+      return fs.existsSync(exeDst);
+    } catch {
+      return false;
+    }
+  }
+
+  function voicePids() {
+    try {
+      const out = execFileSync('/usr/bin/pgrep', ['-f', VOICE_EVENTS], { encoding: 'utf8', timeout: 3000 });
+      return out.split(/\s+/).map((s) => parseInt(s, 10)).filter((n) => Number.isInteger(n) && n > 0);
+    } catch {
+      return [];
+    }
+  }
+
+  function killVoice() {
+    for (const pid of voicePids()) { try { process.kill(pid, 'SIGTERM'); } catch {} }
+    try { fs.rmSync(VOICE_EVENTS, { force: true }); } catch {}
+  }
+
+  function readVoiceEvents() {
+    let raw = '';
+    try { raw = fs.readFileSync(VOICE_EVENTS, 'utf8'); } catch { return; }
+    for (const line of raw.split('\n')) {
+      if (!line.trim()) continue;
+      let ev = null;
+      try { ev = JSON.parse(line); } catch { continue; }
+      if (!ev || typeof ev !== 'object') continue;
+      if (ev.type === 'authorizing') {
+        voice.stage = 'authorizing';
+        voice.authWhat = typeof ev.what === 'string' ? ev.what : '';
+      } else if (ev.type === 'listening') {
+        voice.listening = true;
+        voice.stage = 'listening';
+      } else if (ev.type === 'partial') {
+        voice.text = typeof ev.text === 'string' ? ev.text : '';
+      } else if (ev.type === 'final') {
+        voice.text = typeof ev.text === 'string' ? ev.text : voice.text;
+        voice.final = true;
+        voice.active = false;
+        voice.listening = false;
+        voice.stage = 'final';
+      } else if (ev.type === 'error') {
+        voice.error = typeof ev.message === 'string' && ev.message ? ev.message : '语音识别失败';
+        voice.active = false;
+        voice.listening = false;
+        voice.stage = 'error';
+      } else if (ev.type === 'cancelled') {
+        voice.cancelled = true;
+        voice.active = false;
+        voice.listening = false;
+        voice.stage = 'cancelled';
+      }
+    }
+  }
+
+  function refreshVoice() {
+    if (!voice.startedAt) return;
+    readVoiceEvents();
+    if (voice.active && Date.now() - voice.startedAt > 90000) {
+      killVoice();
+      voice.active = false;
+      voice.listening = false;
+      voice.stage = 'error';
+      voice.error = '语音输入超时，请重试';
+    }
+  }
+
+  async function startVoiceSession() {
+    voiceReset();
+    killVoice();
+    const bin = await ensureHelper();
+    if (!buildVoiceApp(bin)) return { ok: false, message: '语音组件不可用，请确认已安装 Xcode 命令行工具' };
+    try { fs.rmSync(VOICE_EVENTS, { force: true }); } catch {}
+    voice = { active: true, listening: false, stage: 'starting', text: '', final: false, cancelled: false, error: '', authWhat: '', startedAt: Date.now(), lastPollAt: Date.now() };
+    try {
+      const child = spawn('/usr/bin/open', ['-n', VOICE_APP, '--args', 'voice', '--out', VOICE_EVENTS, '--lang', 'zh-CN', '--max', '25'], { stdio: 'ignore' });
+      child.on('error', () => {});
+      child.unref();
+    } catch {
+      voice.active = false;
+      voice.error = '无法启动语音组件';
+    }
+    if (voiceWatchTimer) clearInterval(voiceWatchTimer);
+    voiceWatchTimer = setInterval(() => {
+      if (!voice.active) return;
+      refreshVoice();
+      if (voice.active && Date.now() - voice.lastPollAt > 8000) {
+        killVoice();
+        voice.active = false;
+        voice.listening = false;
+        voice.stage = 'cancelled';
+        voice.cancelled = true;
+      }
+    }, 1000);
+    return { ok: true };
+  }
+
+  function cancelVoiceSession() {
+    killVoice();
+    if (voice.active) {
+      voice.active = false;
+      voice.listening = false;
+      voice.stage = 'cancelled';
+      voice.cancelled = true;
+    }
+    if (voiceWatchTimer) { clearInterval(voiceWatchTimer); voiceWatchTimer = 0; }
+    return { ok: true };
+  }
+
   function sendJson(res, code, obj) {
     res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
     res.end(JSON.stringify(obj));
@@ -528,6 +728,45 @@ export async function start(context) {
         sendJson(res, 200, { ok: true, activeId: next.activeId, saved: next.projects.length });
         return;
       }
+      if (req.method === 'GET' && url.pathname === '/api/voice') {
+        if (voice.active) voice.lastPollAt = Date.now();
+        refreshVoice();
+        sendJson(res, 200, voiceState());
+        return;
+      }
+      if (req.method === 'POST' && url.pathname === '/api/voice') {
+        let body = {};
+        try { body = await readBody(req); } catch { sendJson(res, 400, { ok: false, error: 'bad_request' }); return; }
+        const action = body && typeof body.action === 'string' ? body.action : '';
+        if (action === 'start') {
+          try {
+            const r = await startVoiceSession();
+            if (!r.ok) { sendJson(res, 200, r); return; }
+            sendJson(res, 200, Object.assign({ ok: true }, voiceState()));
+          } catch {
+            sendJson(res, 200, { ok: false, message: '语音服务启动失败，请稍后重试' });
+          }
+          return;
+        }
+        if (action === 'cancel') {
+          cancelVoiceSession();
+          sendJson(res, 200, Object.assign({ ok: true }, voiceState()));
+          return;
+        }
+        sendJson(res, 400, { ok: false, error: 'invalid_action' });
+        return;
+      }
+      if (req.method === 'POST' && url.pathname === '/api/activity') {
+        let body = {};
+        try { body = await readBody(req); } catch { sendJson(res, 400, { ok: false, error: 'bad_request' }); return; }
+        const hold = Math.max(0.8, Math.min(15, Number(body && body.hold) || 4));
+        try {
+          fs.mkdirSync(CACHE_ROOT, { recursive: true });
+          writeJsonAtomicSync(ACTIVITY_FILE, { ts: Date.now() / 1000, hold });
+        } catch {}
+        sendJson(res, 200, { ok: true });
+        return;
+      }
       sendJson(res, 404, { ok: false, error: 'not_found' });
     } catch {
       sendJson(res, 500, { ok: false, error: 'internal_error' });
@@ -551,6 +790,8 @@ export async function start(context) {
     context.signal.removeEventListener('abort', onAbort);
     disposal = (async () => {
       try { fs.unlinkSync(LEASE_FILE); } catch {}
+      try { cancelVoiceSession(); voiceReset(); } catch {}
+      try { fs.rmSync(VOICE_EVENTS, { force: true }); fs.rmSync(ACTIVITY_FILE, { force: true }); } catch {}
       for (const s of sockets) { try { s.destroy(); } catch {} }
       sockets.clear();
       await new Promise((resolve) => server.close(() => resolve(undefined)));

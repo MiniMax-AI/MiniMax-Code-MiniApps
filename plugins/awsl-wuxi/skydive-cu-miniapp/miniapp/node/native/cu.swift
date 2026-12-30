@@ -1448,6 +1448,227 @@ final class AgentCursorView: NSView {
     }
 }
 
+func haloPidPath() -> String { chatCacheDir() + "/halo.pid" }
+
+/// Region occupied by the camera notch (or the menu-bar centre on notch-less screens), in screen coordinates.
+func notchHaloRect(for screen: NSScreen) -> NSRect {
+    let f = screen.frame
+    let top = screen.safeAreaInsets.top
+    if top > 0, let l = screen.auxiliaryTopLeftArea, let r = screen.auxiliaryTopRightArea, r.minX > l.maxX + 8 {
+        let h = max(top, l.height)
+        return NSRect(x: l.maxX, y: f.maxY - h, width: r.minX - l.maxX, height: h)
+    }
+    return NSRect(x: f.midX - 89, y: f.maxY - 30, width: 178, height: 30)
+}
+
+/// A pulsing blue glow ring around the notch; click-through and never key.
+final class NotchHaloView: NSView {
+    var intensity: CGFloat = 0 {
+        didSet { if abs(intensity - oldValue) > 0.004 { needsDisplay = true } }
+    }
+    override var isOpaque: Bool { false }
+    override func draw(_ dirtyRect: NSRect) {
+        guard intensity > 0.01, let ctx = NSGraphicsContext.current?.cgContext else { return }
+        let ring = NSRect(x: 12, y: 16, width: bounds.width - 24, height: bounds.height - 16)
+        guard ring.width > 8, ring.height > 8 else { return }
+        let radius = min(ring.height / 2, 26)
+        let path = CGPath(roundedRect: ring, cornerWidth: radius, cornerHeight: radius, transform: nil)
+        let i = max(0, min(1, intensity))
+        ctx.saveGState()
+        ctx.setShadow(offset: .zero, blur: 15, color: CGColor(srgbRed: 0.18, green: 0.65, blue: 1.0, alpha: 0.9 * i))
+        ctx.addPath(path)
+        ctx.setStrokeColor(CGColor(srgbRed: 0.18, green: 0.65, blue: 1.0, alpha: 0.45 * i))
+        ctx.setLineWidth(7)
+        ctx.setLineCap(.round)
+        ctx.strokePath()
+        ctx.restoreGState()
+        ctx.saveGState()
+        ctx.addPath(path)
+        ctx.setStrokeColor(CGColor(srgbRed: 0.18, green: 0.65, blue: 1.0, alpha: 0.95 * i))
+        ctx.setLineWidth(2.2)
+        ctx.setLineCap(.round)
+        ctx.strokePath()
+        ctx.restoreGState()
+    }
+}
+
+/// Lightweight background app that draws the notch halo while AI desktop operations are happening.
+final class HaloController: NSObject, NSApplicationDelegate {
+    var panel: NSPanel!
+    var view: NotchHaloView!
+    var timer: Timer?
+    var leaseTimer: Timer?
+    var signalSource: DispatchSourceSignal?
+    var lastCursorTs: Double = 0
+    var lastTargetTs: Double = 0
+    var lastBeaconTs: Double = 0
+    var activityUntil: TimeInterval = 0
+    var intensity: CGFloat = 0
+    var noServerSince: Date?
+    var ownerPid: Int32 = 0
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        let screen = NSScreen.main ?? NSScreen.screens.first
+        let notch = screen.map { notchHaloRect(for: $0) } ?? NSRect(x: 0, y: 0, width: 178, height: 30)
+        let padX: CGFloat = 34
+        let padBottom: CGFloat = 36
+        let w = notch.width + padX * 2
+        let h = notch.height + padBottom
+        let rect = NSRect(x: notch.midX - w / 2, y: notch.maxY - h, width: w, height: h)
+        let p = NSPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        p.level = NSWindow.Level(rawValue: Int(CGShieldingWindowLevel()) + 2)
+        p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        p.hidesOnDeactivate = false
+        p.isOpaque = false
+        p.backgroundColor = .clear
+        p.hasShadow = false
+        p.ignoresMouseEvents = true
+        let v = NotchHaloView(frame: NSRect(x: 0, y: 0, width: w, height: h))
+        v.wantsLayer = true
+        v.layer?.backgroundColor = NSColor.clear.cgColor
+        p.contentView = v
+        panel = p
+        view = v
+
+        let t = Timer(timeInterval: 1.0 / 40.0, repeats: true) { [weak self] _ in self?.tick() }
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+        leaseTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.checkServerLease() }
+
+        signal(SIGTERM, SIG_IGN)
+        let src = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        src.setEventHandler { NSApp.terminate(nil) }
+        src.resume()
+        signalSource = src
+    }
+
+    func checkServerLease() {
+        var alive = false
+        if ownerPid > 0 {
+            // Tied to the Mini App server process that launched this daemon.
+            if kill(ownerPid, 0) == 0 || errno == EPERM { alive = true }
+        } else {
+            let dir = chatCacheDir() + "/servers"
+            let fm = FileManager.default
+            let items = (try? fm.contentsOfDirectory(atPath: dir)) ?? []
+            for name in items {
+                guard let p = Int32(name) else { continue }
+                if kill(p, 0) == 0 || errno == EPERM {
+                    alive = true
+                } else {
+                    try? fm.removeItem(atPath: dir + "/" + name)
+                }
+            }
+        }
+        if alive {
+            noServerSince = nil
+        } else {
+            let now = Date()
+            if let since = noServerSince {
+                if now.timeIntervalSince(since) > 3.0 { NSApp.terminate(nil) }
+            } else {
+                noServerSince = now
+            }
+        }
+    }
+
+    func tick() {
+        let now = Date().timeIntervalSince1970
+        if isScreenLocked() {
+            if panel.isVisible { panel.orderOut(nil) }
+            intensity = 0
+            view.intensity = 0
+            return
+        }
+        let dir = chatCacheDir()
+        if let d = try? Data(contentsOf: URL(fileURLWithPath: dir + "/agent-cursor.json")),
+           let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+           let ts = o["ts"] as? Double, ts > lastCursorTs {
+            lastCursorTs = ts
+            if now - ts < 4.0 { activityUntil = max(activityUntil, now + 1.7) }
+        }
+        if let d = try? Data(contentsOf: URL(fileURLWithPath: dir + "/agent-target.json")),
+           let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+           let ts = o["ts"] as? Double, ts > lastTargetTs {
+            lastTargetTs = ts
+            if now - ts < 5.0 { activityUntil = max(activityUntil, now + 1.7) }
+        }
+        if let d = try? Data(contentsOf: URL(fileURLWithPath: dir + "/ai-activity.json")),
+           let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+           let ts = o["ts"] as? Double, ts > lastBeaconTs {
+            lastBeaconTs = ts
+            let hold = max(0.8, min(15.0, (o["hold"] as? Double) ?? 4.0))
+            if now - ts < 30.0 { activityUntil = max(activityUntil, ts + hold) }
+        }
+        if now < activityUntil {
+            let pulse = 0.45 + 0.45 * (0.5 + 0.5 * CGFloat(sin(now * 2.0 * Double.pi / 1.05)))
+            intensity = pulse
+            view.intensity = pulse
+            if !panel.isVisible { panel.orderFrontRegardless() }
+        } else if intensity > 0.01 {
+            intensity = max(0, intensity - 0.07)
+            view.intensity = intensity
+        } else if panel.isVisible {
+            panel.orderOut(nil)
+        }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        timer?.invalidate()
+        leaseTimer?.invalidate()
+        signalSource?.cancel()
+        if let p = try? String(contentsOfFile: haloPidPath(), encoding: .utf8),
+           let pid = Int32(p.trimmingCharacters(in: .whitespacesAndNewlines)), pid == getpid() {
+            try? FileManager.default.removeItem(atPath: haloPidPath())
+        }
+    }
+}
+
+var haloControllerRef: HaloController? = nil
+
+func cmdHalo(_ a: Args) {
+    let pidPath = haloPidPath()
+    if a.bool("stop") {
+        if let pidS = try? String(contentsOfFile: pidPath), let pid = Int32(pidS.trimmingCharacters(in: .whitespacesAndNewlines)), kill(pid, SIGTERM) == 0 {
+            emit(["ok": true, "stopped": Int(pid)])
+        } else {
+            emit(["ok": true, "stopped": 0])
+        }
+        return
+    }
+    if a.bool("daemon") {
+        if let pidS = try? String(contentsOfFile: pidPath), let pid = Int32(pidS.trimmingCharacters(in: .whitespacesAndNewlines)), pid != getpid(), kill(pid, 0) == 0 {
+            // Take over from a previous instance: ask it to quit and wait briefly before giving up.
+            _ = kill(pid, SIGTERM)
+            var stopped = false
+            for _ in 0..<12 {
+                usleep(50_000)
+                if kill(pid, 0) != 0 { stopped = true; break }
+            }
+            if !stopped {
+                emit(["ok": true, "alreadyRunning": true, "pid": Int(pid)])
+                return
+            }
+        }
+        try? "\(getpid())".write(toFile: pidPath, atomically: true, encoding: .utf8)
+        let app = NSApplication.shared
+        let controller = HaloController()
+        controller.ownerPid = Int32(a.int("owner") ?? 0)
+        haloControllerRef = controller
+        app.delegate = controller
+        app.setActivationPolicy(.accessory)
+        app.run()
+        return
+    }
+    var running = false
+    var pidOut = 0
+    if let pidS = try? String(contentsOfFile: pidPath), let p = Int32(pidS.trimmingCharacters(in: .whitespacesAndNewlines)), kill(p, 0) == 0 {
+        running = true
+        pidOut = Int(p)
+    }
+    emit(["ok": true, "running": running, "pid": pidOut])
+}
+
 final class ChatController: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSWindowDelegate {
     var panel: ChatPanel!
     var rootView: ChatRootView!
@@ -4023,6 +4244,8 @@ case "chat":
     cmdChat(a)
 case "voice":
     cmdVoice(a)
+case "halo":
+    cmdHalo(a)
 case "engine":
     cmdEngine(a)
 default:

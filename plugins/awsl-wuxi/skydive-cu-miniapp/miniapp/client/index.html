@@ -607,7 +607,12 @@
         gap: 8px;
         padding: 4px 8px 8px;
       }
-      .chat-compose-actions { display: flex; gap: 8px; }
+      .chat-compose-actions { display: flex; gap: 8px; align-items: center; }
+      #btnChatVoice[aria-pressed="true"] {
+        border-color: var(--mcode-accent);
+        color: var(--mcode-accent);
+        background: color-mix(in srgb, var(--mcode-accent) 12%, var(--mcode-surface));
+      }
       .chat-layout {
         display: grid;
         grid-template-columns: 168px minmax(0, 1fr);
@@ -838,6 +843,7 @@
               <textarea id="chatText" rows="1" maxlength="4000" placeholder="和 AI 说点什么" spellcheck="false" disabled></textarea>
               <div class="chat-compose-bar">
                 <div class="chat-compose-actions">
+                  <button id="btnChatVoice" class="btn small" type="button" disabled aria-pressed="false" aria-label="即时语音输入">语音</button>
                   <button id="btnChatStop" class="btn small" type="button" hidden>停止</button>
                   <button id="btnChatSend" class="btn primary small" type="submit" disabled>发送</button>
                 </div>
@@ -892,7 +898,7 @@
               <p id="frontHint" class="hint">正在读取…</p>
             </div>
             <p class="more-foot">
-              <span id="subVersion">v2.6.0 · 轻应用控制台</span>
+              <span id="subVersion">v2.7.0 · 轻应用控制台</span>
               AI 独立鼠标后台投递输入，不移动你的鼠标 · 浮窗恒置顶 · AI 光标层级 2147483631
             </p>
           </div>
@@ -1214,6 +1220,7 @@
         var chatForm = $('chatForm');
         var chatFeedback = $('chatFeedback');
         var btnChatSend = $('btnChatSend');
+        var btnChatVoice = $('btnChatVoice');
         var btnChatStop = $('btnChatStop');
         var btnChatNew = $('btnChatNew');
         var btnChatOpen = $('btnChatOpen');
@@ -1249,6 +1256,8 @@
         var streamFrame = 0;
         var streamEl = null;
         var itemSeq = 0;
+        var voice = { active: false, pending: false, saved: '', base: '', text: '', dirty: false, projectId: '', pollTimer: 0, generation: 0 };
+        var VOICE_STOP_RE = /^(stop listening|stop|停止语音|停止倾听|别说了|取消语音|取消|停一下)[。.!！?？]*$/i;
 
         function nextItemId() {
           itemSeq += 1;
@@ -1302,7 +1311,10 @@
           chat.agentAvailable = hasAgent;
           var locked = !hasAgent || !chat.loaded;
           chatText.disabled = locked;
-          btnChatSend.disabled = locked || chat.busy || !!chat.pendingQuestion || !chatText.value.trim();
+          btnChatVoice.disabled = locked || voice.pending;
+          btnChatVoice.textContent = voice.active ? '停止语音' : '语音';
+          btnChatVoice.setAttribute('aria-pressed', voice.active ? 'true' : 'false');
+          btnChatSend.disabled = locked || chat.busy || !!chat.pendingQuestion || !chatText.value.trim() || voice.active || voice.pending;
           btnChatStop.hidden = !chat.busy;
           btnChatStop.disabled = !chat.busy || !chat.activeRequestId || chat.stopping;
           btnChatNew.disabled = locked || chat.busy;
@@ -1331,6 +1343,149 @@
           var h = Math.min(max, Math.max(42, chatText.scrollHeight || 42));
           chatText.style.height = h + 'px';
           chatText.style.overflowY = (chatText.scrollHeight || 0) > max ? 'auto' : 'hidden';
+        }
+
+        // ------------------------------------------------------------ instant voice input (page only)
+        function reportAiActivity() {
+          try {
+            fetch('/api/activity', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ hold: 4 })
+            }).catch(function () {});
+          } catch (e) { /* activity beacon only */ }
+        }
+
+        function voiceClearTimer() {
+          if (voice.pollTimer) { clearTimeout(voice.pollTimer); voice.pollTimer = 0; }
+        }
+
+        function voiceCompose(part) {
+          var t = String(part || '').replace(/^\s+/, '');
+          if (!t) return voice.base || '';
+          return voice.base ? voice.base + ' ' + t : t;
+        }
+
+        function voiceApply(text) {
+          chatText.value = text;
+          voice.dirty = true;
+          autoGrowChat();
+          saveChatDraft();
+          updateChatControls();
+        }
+
+        function voiceRestore() {
+          if (!voice.dirty) return;
+          chatText.value = voice.saved || '';
+          voice.dirty = false;
+          autoGrowChat();
+          saveChatDraft();
+          updateChatControls();
+        }
+
+        function voiceIdle() {
+          voiceClearTimer();
+          voice.active = false;
+          voice.pending = false;
+          voice.text = '';
+          updateChatControls();
+        }
+
+        async function voicePost(action) {
+          var res = await fetch('/api/voice', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ action: action })
+          });
+          var data = null;
+          try { data = await res.json(); } catch (e) { data = null; }
+          if (!res.ok || !data || !data.ok) throw new Error((data && data.message) || '语音服务暂时不可用');
+          return data;
+        }
+
+        function cancelVoice(silent) {
+          var wasActive = voice.active || voice.pending;
+          voice.generation += 1;
+          voiceIdle();
+          voiceRestore();
+          if (wasActive) voicePost('cancel').catch(function () {});
+          if (!silent) setChatFeedback('', '');
+        }
+
+        function voicePoll(gen) {
+          if (gen !== voice.generation || !voice.active) return;
+          if (chat.activeId !== voice.projectId) { cancelVoice(true); return; }
+          fetch('/api/voice', { cache: 'no-store' }).then(function (res) { return res.json(); }).then(function (st) {
+            if (gen !== voice.generation || !voice.active || !st || !st.ok) return;
+            if (st.error) {
+              voiceIdle();
+              voiceRestore();
+              setChatFeedback('语音识别失败：' + st.error, 'error');
+              return;
+            }
+            if (st.stage === 'authorizing') setChatFeedback('请在系统弹窗中允许语音识别和麦克风。', '');
+            var t = typeof st.text === 'string' ? st.text : '';
+            if (t && VOICE_STOP_RE.test(t.trim())) { cancelVoice(false); return; }
+            if (st.active) {
+              if (st.listening || st.stage === 'listening') setChatFeedback('正在听… 说完自动填入', '');
+              if (t !== voice.text) { voice.text = t; voiceApply(voiceCompose(t)); }
+              voiceClearTimer();
+              voice.pollTimer = setTimeout(function () { voicePoll(gen); }, 150);
+              return;
+            }
+            if (st.final && t.trim()) {
+              var finalText = voiceCompose(t);
+              voiceIdle();
+              chatText.value = finalText;
+              voice.dirty = true;
+              autoGrowChat();
+              saveChatDraft();
+              updateChatControls();
+              setChatFeedback('', '');
+              if (!chatText.disabled) chatText.focus();
+              return;
+            }
+            voiceIdle();
+            voiceRestore();
+            setChatFeedback('', '');
+          }).catch(function () {
+            if (gen !== voice.generation || !voice.active) return;
+            voiceIdle();
+            voiceRestore();
+            setChatFeedback('语音服务没有响应，请稍后重试。', 'error');
+          });
+        }
+
+        function startVoice() {
+          if (voice.pending || voice.active || !chat.loaded || chatText.disabled) return;
+          voice.saved = chatText.value;
+          voice.base = voice.saved.replace(/\s+$/, '');
+          voice.text = '';
+          voice.dirty = false;
+          voice.projectId = chat.activeId;
+          voice.pending = true;
+          var gen = ++voice.generation;
+          updateChatControls();
+          voicePost('start').then(function () {
+            if (gen !== voice.generation) { voicePost('cancel').catch(function () {}); return; }
+            voice.pending = false;
+            voice.active = true;
+            setChatFeedback('正在听… 说完自动填入', '');
+            updateChatControls();
+            voicePoll(gen);
+          }).catch(function (err) {
+            if (gen !== voice.generation) return;
+            voice.pending = false;
+            voice.active = false;
+            updateChatControls();
+            setChatFeedback('语音启动失败：' + (err && err.message ? err.message : '请稍后重试'), 'error');
+          });
+        }
+
+        function onVoiceClick() {
+          if (voice.pending) return;
+          if (voice.active) cancelVoice(false);
+          else startVoice();
         }
 
         // ------------------------------------------------------------ safe Markdown
@@ -2326,6 +2481,7 @@
 
         function switchProject(id) {
           if (chat.busy || !chat.loaded || !id || id === chat.activeId) return;
+          if (voice.active || voice.pending) cancelVoice(true);
           var target = findProject(id);
           if (!target) return;
           syncActiveProjectMeta();
@@ -2341,6 +2497,7 @@
 
         function createProject() {
           if (chat.busy || !chat.loaded) return;
+          if (voice.active || voice.pending) cancelVoice(true);
           if (chat.projects.length >= MAX_PROJECTS) {
             setChatFeedback('最多保存 ' + MAX_PROJECTS + ' 个项目，请继续使用现有项目。', 'error');
             return;
@@ -2572,6 +2729,7 @@
                 chat.items.push({ id: nextItemId(), role: 'tools', names: [name], status: 'running' });
               }
               renderChat({});
+              reportAiActivity();
               break;
             }
             case 'permission.requested': {
@@ -2701,6 +2859,7 @@
 
         async function sendChat() {
           if (!chat.loaded) return;
+          if (voice.active || voice.pending) { setChatFeedback('语音输入还没结束，请先点“停止语音”或等它说完。', ''); return; }
           if (chat.busy) { setChatFeedback('AI 正在回复，请稍候；可以点“停止”中止。', ''); return; }
           if (chat.pendingQuestion) {
             setChatFeedback('请先回答上面的问题，再发送新消息。', '');
@@ -2912,6 +3071,7 @@
             sendChat();
           });
           btnChatStop.addEventListener('click', stopChat);
+          btnChatVoice.addEventListener('click', onVoiceClick);
           btnChatNew.addEventListener('click', createProject);
           btnChatOpen.addEventListener('click', openChatSidePanel);
           projectList.addEventListener('click', function (ev) {

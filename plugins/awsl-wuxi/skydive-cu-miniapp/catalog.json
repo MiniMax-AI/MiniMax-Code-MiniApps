@@ -1,12 +1,12 @@
 {
   "en": {
     "title": "Skydive Computer Use",
-    "description": "A macOS console for the Skydive floating capsule and independent AI cursor: check the helper and permissions, start, collapse or restart the overlay, test the AI cursor, and chat with the Agent in the page with multiple saved projects and a model and thinking effort per project; preset instructions, append-to-chat, recent actions and state details live in one collapsible section (⌥⌘S). Requires MiniMax Code 3.1.20 or later",
+    "description": "A macOS console for the Skydive floating capsule and independent AI cursor: check the helper and permissions, start, collapse or restart the overlay, test the AI cursor, and chat with the Agent in the page with multiple saved projects and a model and thinking effort per project, with instant voice input offered only in this Mini App and a blue glow around the notch while the AI operates the computer; preset instructions, append-to-chat, recent actions and state details live in one collapsible section (⌥⌘S). Requires MiniMax Code 3.1.20 or later",
     "credit": "[awsl-wuxi](https://github.com/awsl-wuxi)"
   },
   "zh-CN": {
     "title": "Skydive 电脑操作",
-    "description": "macOS 上的 Skydive 浮窗与独立 AI 光标控制台：查看原生引擎与系统权限，启动、收起或重启顶部浮窗，测试 AI 光标，在页面里直接和 AI 对话（可新建和保存多个项目、每个项目选择模型与思考强度）；首屏保持精简，常用指令、填入主对话、最近操作和状态详情收在「更多」里（⌥⌘S）。需要 MiniMax Code 3.1.20 或更高版本",
+    "description": "macOS 上的 Skydive 浮窗与独立 AI 光标控制台：查看原生引擎与系统权限，启动、收起或重启顶部浮窗，测试 AI 光标，在页面里直接和 AI 对话（可新建和保存多个项目、每个项目选择模型与思考强度），并提供仅限轻应用的即时语音输入，以及 AI 操作电脑时刘海周围的蓝色光晕；首屏保持精简，常用指令、填入主对话、最近操作和状态详情收在「更多」里（⌥⌘S）。需要 MiniMax Code 3.1.20 或更高版本",
     "credit": "[awsl-wuxi](https://github.com/awsl-wuxi)",
     "readme": "README.zh-CN.md"
   }
