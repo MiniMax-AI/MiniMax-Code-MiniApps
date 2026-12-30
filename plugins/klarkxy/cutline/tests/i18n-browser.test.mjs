@@ -187,6 +187,37 @@ test('the editor loads and the interface follows the chosen language', { skip: !
   assert.deepEqual(errors, [], 'the page logged errors');
 });
 
+test('command search, transcript, layout choices and export settings use the selected language', { skip: !executablePath || !hasPuppeteer }, async (t) => {
+  const { app, page, errors, pageErrors } = await openEditor(t);
+  t.after(async () => { await app.dispose(); });
+  await page.setViewport({ width: 1280, height: 900 });
+  await switchLanguage(page, 'zh-CN');
+  await page.click('#btnSearch');
+  await page.waitForSelector('#cmdkOverlay:not(.hidden)');
+  assert.match(await page.$eval('#cmdkInput', (input) => input.placeholder), /搜索/);
+  await page.keyboard.press('Escape');
+  await page.click('[data-side="transcript"]');
+  await page.waitForSelector('#transcriptPage [data-tr-go]');
+  const labels = await page.evaluate(() => ({
+    transcript: document.querySelector('[data-side="transcript"]').textContent.trim(),
+    go: document.querySelector('[data-tr-go]').textContent.trim(),
+    captions: document.querySelector('[data-tr-cap-add]').textContent.trim(),
+    layout: [...document.querySelectorAll('#setLayout option')].map((o) => [o.value, o.textContent]),
+    name: document.querySelector('[for="exportName"]').textContent.trim(),
+    ask: document.querySelector('#exportSkipAsk').closest('label').textContent.trim(),
+  }));
+  assert.equal(labels.transcript, '转录');
+  assert.equal(labels.go, '转录语音');
+  assert.equal(labels.captions, '添加字幕');
+  assert.deepEqual(labels.layout, [['', '自动'], ['phone', '手机'], ['tablet', '平板'], ['desktop', '桌面']]);
+  assert.equal(labels.name, '另存为');
+  assert.equal(labels.ask, '下次直接导出');
+  await switchLanguage(page, 'en');
+  assert.equal(await page.$eval('[data-side="transcript"]', (tab) => tab.textContent.trim()), 'Transcript');
+  assert.deepEqual(pageErrors, []);
+  assert.deepEqual(errors, []);
+});
+
 test('the export button says so when the timeline is empty', { skip: !executablePath || !hasPuppeteer ? 'no Chromium-based browser on this machine' : false }, async (t) => {
   const { app, page, errors, nativeDialogs } = await openEditor(t);
   t.after(async () => { await app.dispose(); });

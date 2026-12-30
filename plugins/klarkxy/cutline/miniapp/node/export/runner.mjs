@@ -74,6 +74,7 @@ const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
+  '.wasm': 'application/wasm',
   '.json': 'application/json',
   '.map': 'application/json',
   '.svg': 'image/svg+xml',
@@ -1328,6 +1329,9 @@ async function main() {
     }
 
     const page = await browser.newPage();
+    await page.evaluateOnNewDocument(() => {
+      Object.defineProperty(window, '__CUTLINE_RENDER_ONLY__', { value: true });
+    });
     await page.setViewport({ width: 1600, height: 900 });
     page.on('pageerror', (error) => log(`page error: ${error.message}`));
     page.on('console', (message) => {

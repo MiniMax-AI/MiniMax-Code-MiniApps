@@ -1,0 +1,12 @@
+MediaPipe Selfie Segmentation
+Copyright The MediaPipe Authors
+
+Cutline bundles runtime assets from @mediapipe/selfie_segmentation 0.1.1675465747.
+Cutline removed the unused Browser.getUserMedia helper and Module.getUserMedia
+export from selfie_segmentation_solution_simd_wasm_bin.js and
+selfie_segmentation_solution_wasm_bin.js. The editor supplies decoded frames.
+The main script, WebAssembly binaries, graph, models and data file are unchanged.
+Source package https://registry.npmjs.org/@mediapipe/selfie_segmentation/-/selfie_segmentation-0.1.1675465747.tgz
+
+The JavaScript includes code copyrighted by The Closure Library Authors.
+Licensed under the Apache License, Version 2.0 (see LICENSE).

@@ -24,6 +24,8 @@ test.after(async () => {
 });
 
 const UPSTREAM_TOOLS = [
+  'fablecut_beats', 'fablecut_reframe', 'fablecut_highlights', 'fablecut_clips',
+  'fablecut_transcribe', 'fablecut_captions', 'fablecut_workflows',
   'fablecut_status',
   'fablecut_docs',
   'fablecut_get_project',
@@ -73,7 +75,7 @@ function seedDataDir(project = {}, root = fixtureDir('export-jobs')) {
   return { dataDir, mediaFile };
 }
 
-test('the export tool joins the twenty upstream tools without changing them', async () => {
+test('the standalone export tool joins all editor tools without changing them', async () => {
   const session = await mcpSession(app.base);
   const reply = await mcpRaw(
     app.base,

@@ -33,6 +33,13 @@ const TRACK_SIZE_PRESETS = {
   m: { thumbs: true, hVideo: 44, hAudio: 32 },
   l: { thumbs: true, hVideo: 58, hAudio: 42 },
 };
+/* a finger needs taller lanes; empty ones shrink to a line (fitTrackHeights) */
+const TRACK_SIZE_PHONE = {
+  s: { hVideo: 36, hAudio: 32 },
+  m: { hVideo: 46, hAudio: 40 },
+  l: { hVideo: 58, hAudio: 50 },
+};
+const TRACK_H_EMPTY = 12;
 const TRACK_SIZE_KEY = "fablecut-track-size";
 const LAST_TRANS_KEY = { in: "fablecut-last-trans-in", out: "fablecut-last-trans-out" };
 const DEFAULT_LAST_TRANS = { type: "fade", duration: 1 };
@@ -73,8 +80,10 @@ const DEFAULT_PROPS = {
   bold: true, italic: false, weight: 0, align: "center",
   letterSpacing: 0, lineHeight: 1.2, uppercase: false, textShadow: 12,
   glow: 0, glowColor: "",                      // neon glow (glowColor defaults to fill)
-  textAnim: "none", wordRate: 0.15, direction: "auto",
+  textAnim: "none", wordRate: 0.15, direction: "auto", highlightColor: "#ffd166",
+  count: 0, countDecimals: 0, countSeparator: "",   // the number {count} prints in the text; keyframe it to roll
   strokeWidth: 0, strokeColor: "#000000", bgColor: "#000000", bgOpacity: 0,
+  bgShape: "lines",                            // lines = a pill per line · box = one box (the text box, else the block)
   boxW: 0, boxH: 0,                            // text box (px); 0 = hug content. Resize handles edit these.
   boxFit: false,                               // false = wrap at fixed fontSize; true = scale font to fit box
   vAlign: "middle",                            // top | middle | bottom — vertical align of the text block in the box
@@ -82,11 +91,18 @@ const DEFAULT_PROPS = {
 const ANIMATABLE = ["x", "y", "scale", "rotation", "opacity", "volume", "pan", "duck", "speed",
   "brightness", "contrast", "saturation", "hue", "blur", "grayscale", "sepia", "invert",
   "temperature", "tint", "vignette", "cornerRadius", "shake", "rgbSplit", "grain",
-  "fontSize", "letterSpacing", "glow", "anchorX", "anchorY", "trimStart", "trimEnd", "trimOffset", "pathOffset"];
+  "fontSize", "letterSpacing", "glow", "anchorX", "anchorY", "trimStart", "trimEnd", "trimOffset", "pathOffset", "count"];
 const TRANSITIONS = ["none", "fade", "slide-left", "slide-right", "slide-up", "slide-down",
   "zoom", "wipe", "wipe-right", "wipe-up", "wipe-down", "iris", "spin", "blur", "whip",
-  "glitch", "pop"];
-const TEXT_ANIMS = ["none", "typewriter", "word-pop", "word-slide", "karaoke",
+  "glitch", "pop",
+  "dip-black", "dip-white", "flash", "cross-zoom", "zoom-spin", "whip-up", "whip-down", "drop",
+  "flip-x", "flip-y", "squeeze", "rotate", "shake",
+  "wipe-diagonal", "wipe-diagonal-reverse", "barn-door", "barn-door-vertical", "clock",
+  "blinds", "blinds-vertical", "heart", "star", "diamond"];
+/* Transitions that cut the picture to a shape (clipTransitionShape draws them) */
+const SHAPE_TRANSITIONS = new Set(["wipe-diagonal", "wipe-diagonal-reverse", "barn-door", "barn-door-vertical", "clock",
+  "blinds", "blinds-vertical", "heart", "star", "diamond"]);
+const TEXT_ANIMS = ["none", "typewriter", "word-appear", "word-pop", "word-slide", "karaoke", "highlight",
   "letter-pop", "wave", "bounce", "shake",
   "clip-reveal", "zoom-in", "font-cut", "rise-mask"];
 const BLEND_MODES = self.FableCutMask.BLENDS;   // the canvas composite set, shared with the agent (mask.js)
@@ -107,12 +123,42 @@ const FILTER_PRESETS = {
   cyberpunk: { saturation: 140, hue: 12, contrast: 118, temperature: -15, vignette: 25 },
   sunset: { temperature: 24, tint: 6, brightness: 105, saturation: 116, contrast: 104, vignette: 20 },
   midnight: { temperature: -24, brightness: 88, contrast: 122, saturation: 94, vignette: 38 },
+  // everyday
+  fresh: { brightness: 104, saturation: 112, contrast: 104, temperature: -4 },
+  "soft-skin": { brightness: 105, contrast: 92, saturation: 96, temperature: 6, blur: 0.3 },
+  "bright-day": { brightness: 110, contrast: 106, saturation: 110 },
+  clean: { contrast: 108, saturation: 102, brightness: 102 },
+  // food
+  tasty: { saturation: 126, contrast: 108, temperature: 12, brightness: 103 },
+  golden: { temperature: 34, tint: 4, saturation: 112, brightness: 104, vignette: 12 },
+  crisp: { contrast: 122, saturation: 108, brightness: 101 },
+  // places
+  "vivid-sky": { saturation: 128, temperature: -14, contrast: 110 },
+  "lush-green": { saturation: 122, tint: 14, hue: 6, contrast: 104 },
+  desert: { temperature: 30, saturation: 92, contrast: 106, sepia: 10 },
+  ocean: { temperature: -22, tint: -6, saturation: 118, hue: -4 },
+  // retro
+  "70s": { sepia: 28, saturation: 112, temperature: 18, contrast: 94, vignette: 24 },
+  "80s": { saturation: 136, hue: -10, contrast: 112, tint: -8 },
+  "90s-cam": { saturation: 88, contrast: 90, brightness: 106, temperature: 8, blur: 0.4, vignette: 18 },
+  polaroid: { contrast: 88, brightness: 108, saturation: 90, temperature: 10, tint: -4, sepia: 12 },
+  "sepia-tone": { sepia: 80, contrast: 104, brightness: 102 },
+  // mood
+  moody: { brightness: 90, contrast: 118, saturation: 82, temperature: -8, vignette: 34 },
+  dusk: { temperature: 16, tint: 10, brightness: 94, saturation: 108, vignette: 28 },
+  rainy: { temperature: -18, saturation: 78, contrast: 94, brightness: 96 },
+  "neon-night": { saturation: 150, contrast: 120, hue: 18, temperature: -20, brightness: 94 },
+  pastel: { saturation: 74, brightness: 112, contrast: 86, tint: -4 },
+  matte: { contrast: 82, brightness: 106, saturation: 92 },
+  // black and white, and toned
+  "bw-high": { grayscale: 100, contrast: 145 },
+  "bw-film": { grayscale: 100, contrast: 116, sepia: 8, vignette: 26 },
+  silver: { grayscale: 100, contrast: 100, brightness: 112 },
+  cyanotype: { saturation: 30, temperature: -90, tint: 8, contrast: 112, brightness: 104 },   // blue print: a cold shift, mostly desaturated
+  "faded-film": { contrast: 84, saturation: 80, brightness: 108, sepia: 14, vignette: 20 },
 };
 const SYSTEM_FONTS = ["Segoe UI", "Arial", "Georgia", "Impact", "Courier New",
   "Trebuchet MS", "Verdana", "Times New Roman", "Comic Sans MS", "Consolas"];
-const GOOGLE_FONTS = ["Anton", "Archivo Black", "Abril Fatface", "Barlow", "Bebas Neue",
-  "Caveat", "Inter", "Lobster", "Montserrat", "Oswald", "Pacifico", "Permanent Marker",
-  "Playfair Display", "Poppins", "Roboto", "Roboto Condensed", "Teko"];
 
 /* ── Title styles: cohesive one-tap looks. Each bundles a DIFFERENT font,
    placement and animation, so titles vary instead of all looking basic.
@@ -121,7 +167,7 @@ const FONT_CUT_DEFAULT = ["Anton", "Bebas Neue", "Archivo Black", "Oswald", "Imp
 const STYLE_RESET = {   // decorative props a style owns; reset before applying
   color2: "", glow: 0, glowColor: "", strokeWidth: 0, bgColor: "#000000", bgOpacity: 0,
   rotation: 0, letterSpacing: 0, uppercase: false, italic: false, textShadow: 12,
-  fontCutSet: undefined, align: "center",
+  fontCutSet: undefined, align: "center", weight: 0, strokeColor: "#000000", highlightColor: "#ffd166", bgShape: "lines",
 };
 const TITLE_STYLES = {
   plain: { label: "Plain", place: "center", props: { font: "Segoe UI", fontSize: 72, bold: true, color: "#ffffff", textAnim: "none" } },
@@ -134,8 +180,37 @@ const TITLE_STYLES = {
   subtitle: { label: "Subtitle", place: "lower", props: { font: "Roboto", fontSize: 52, bold: false, color: "#ffffff", bgColor: "#000000", bgOpacity: 0.5, textAnim: "karaoke" } },
   boldRise: { label: "Bold rise", place: "lower", props: { font: "Archivo Black", fontSize: 92, bold: false, uppercase: true, color: "#ffffff", textAnim: "rise-mask" } },
   luxury: { label: "Luxury", place: "center", props: { font: "Cinzel", fontSize: 88, bold: false, uppercase: true, color: "#faf0dc", color2: "#c9a227", letterSpacing: 6, textAnim: "clip-reveal" } },
+  popOutline: { label: "Pop outline", place: "center", props: { font: "Montserrat", fontSize: 100, bold: false, weight: 900, uppercase: true, color: "#ffd166", strokeWidth: 6, strokeColor: "#111111", textShadow: 0, textAnim: "letter-pop" } },
+  boxed: { label: "Boxed", place: "lower", props: { font: "Inter", fontSize: 60, bold: false, weight: 800, color: "#111111", bgColor: "#ffffff", bgOpacity: 0.95, textShadow: 0, textAnim: "word-slide" } },
+  headline: { label: "Headline", place: "center", props: { font: "Montserrat", fontSize: 92, bold: false, weight: 900, uppercase: true, color: "#ffffff", highlightColor: "#ff4d6d", strokeWidth: 4, strokeColor: "#000000", textShadow: 0, textAnim: "highlight" } },
+  comic: { label: "Comic", place: "center", props: { font: "Bangers", fontSize: 112, bold: false, color: "#ffe14d", strokeWidth: 8, strokeColor: "#1a1a1a", rotation: -3, letterSpacing: 2, textShadow: 0, textAnim: "bounce" } },
+  typewriter: { label: "Typewriter", place: "lower-left", props: { font: "Special Elite", fontSize: 64, bold: false, color: "#f5f0e6", textShadow: 6, textAnim: "typewriter" } },
+  minimal: { label: "Minimal", place: "center", props: { font: "Inter", fontSize: 60, bold: false, weight: 300, uppercase: true, color: "#ffffff", letterSpacing: 12, textShadow: 0, textAnim: "rise-mask" } },
+  script: { label: "Script", place: "center", props: { font: "Great Vibes", fontSize: 120, bold: false, color: "#ffffff", color2: "#f9c5d1", textShadow: 10, textAnim: "clip-reveal" } },
+  retro: { label: "Retro", place: "center", props: { font: "Monoton", fontSize: 96, bold: false, uppercase: true, color: "#ff6ec7", glow: 40, glowColor: "#ff6ec7", textAnim: "letter-pop" } },
+  sticker: { label: "Sticker", place: "lower", props: { font: "Fredoka", fontSize: 80, bold: false, weight: 700, color: "#ffffff", bgColor: "#7b6cff", bgOpacity: 1, rotation: -2, textShadow: 0, textAnim: "word-pop" } },
+  glitch: { label: "Glitch", place: "center", props: { font: "Russo One", fontSize: 100, bold: false, uppercase: true, color: "#e8f9ff", glow: 30, glowColor: "#ff2e63", letterSpacing: 2, textAnim: "shake" } },
+  cinematic: { label: "Cinematic", place: "center", props: { font: "Cormorant Garamond", fontSize: 84, bold: false, weight: 500, uppercase: true, color: "#f2efe9", letterSpacing: 14, textShadow: 8, textAnim: "rise-mask" } },
+  stencil: { label: "Stencil", place: "center", props: { font: "Saira Stencil One", fontSize: 104, bold: false, uppercase: true, color: "#f2c94c", letterSpacing: 4, textShadow: 10, textAnim: "clip-reveal" } },
+  gradientPop: { label: "Gradient pop", place: "center", props: { font: "Poppins", fontSize: 104, bold: false, weight: 800, color: "#ff6ec7", color2: "#7b6cff", textShadow: 14, textAnim: "word-pop" } },
+  chalk: { label: "Chalk", place: "center", props: { font: "Cabin Sketch", fontSize: 104, bold: false, color: "#f5f5f0", textShadow: 4, textAnim: "letter-pop" } },
+  marker: { label: "Marker", place: "lower-left", props: { font: "Permanent Marker", fontSize: 88, bold: false, color: "#ffffff", rotation: -2, textShadow: 12, textAnim: "word-slide" } },
+  newspaper: { label: "Newspaper", place: "lower", props: { font: "Playfair Display", fontSize: 64, bold: false, weight: 900, color: "#111111", bgColor: "#f4f1ea", bgOpacity: 1, bgShape: "box", textShadow: 0, textAnim: "clip-reveal" } },
+  tech: { label: "Tech", place: "center", props: { font: "Orbitron", fontSize: 84, bold: false, weight: 700, uppercase: true, color: "#e6fdff", glow: 25, glowColor: "#00e5ff", letterSpacing: 6, textAnim: "typewriter" } },
+  softGlow: { label: "Soft glow", place: "center", props: { font: "Quicksand", fontSize: 92, bold: false, weight: 600, color: "#fff7e6", glow: 35, glowColor: "#ffcf8a", textAnim: "zoom-in" } },
+  slab: { label: "Slab", place: "lower", props: { font: "Alfa Slab One", fontSize: 92, bold: false, color: "#ffffff", strokeWidth: 4, strokeColor: "#222222", textShadow: 16, textAnim: "rise-mask" } },
+  editorial: { label: "Editorial", place: "lower-left", props: { font: "DM Serif Display", fontSize: 88, bold: false, italic: true, color: "#ffffff", textShadow: 10, textAnim: "clip-reveal" } },
+  bubble: { label: "Bubble", place: "center", props: { font: "Baloo 2", fontSize: 104, bold: false, weight: 800, color: "#ffffff", strokeWidth: 10, strokeColor: "#ff5fa2", textShadow: 0, textAnim: "bounce" } },
+  retroGame: { label: "Retro game", place: "center", props: { font: "Press Start 2P", fontSize: 56, bold: false, color: "#ffe66d", strokeWidth: 4, strokeColor: "#1b1b3a", textShadow: 0, textAnim: "typewriter" } },
+  signature: { label: "Signature", place: "lower-left", props: { font: "Allura", fontSize: 120, bold: false, color: "#ffffff", textShadow: 8, textAnim: "clip-reveal" } },
+  rounded: { label: "Rounded tag", place: "lower", props: { font: "Nunito", fontSize: 68, bold: false, weight: 900, color: "#111111", bgColor: "#ffd166", bgOpacity: 1, textShadow: 0, textAnim: "word-pop" } },
+  bigCaps: { label: "Big caps", place: "center", props: { font: "Oswald", fontSize: 140, bold: false, weight: 700, uppercase: true, color: "#ffffff", letterSpacing: 1, textShadow: 20, textAnim: "zoom-in" } },
+  sunsetGradient: { label: "Sunset gradient", place: "center", props: { font: "Archivo Black", fontSize: 100, bold: false, uppercase: true, color: "#ffd166", color2: "#ff4d6d", textShadow: 14, textAnim: "word-slide" } },
+  lowerBar: { label: "Lower bar", place: "lower-left", props: { font: "Lato", fontSize: 60, bold: false, weight: 700, color: "#ffffff", bgColor: "#e63946", bgOpacity: 1, bgShape: "box", textShadow: 0, textAnim: "rise-mask" } },
 };
-const STYLE_CYCLE = ["impact", "elegant", "kinetic", "neon", "handwritten", "serifDrop", "boldRise", "luxury"];
+const STYLE_CYCLE = ["impact", "elegant", "kinetic", "neon", "handwritten", "serifDrop", "boldRise", "luxury",
+  "popOutline", "boxed", "comic", "typewriter", "script", "sticker", "cinematic",
+  "slab", "editorial", "bigCaps", "softGlow", "marker", "gradientPop", "lowerBar"];
 const AUDIO_EXT = /\.(mp3|wav|ogg|m4a|aac|flac|mpeg)$/i;
 const VIDEO_EXT = /\.(mp4|webm|mov|mkv|m4v)$/i;
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|avif)$/i;
@@ -412,7 +487,7 @@ function showTrackCtxMenu(clientX, clientY, track) {
    until the user presses Send. ── */
 const ChatRef = self.FableCutChat;
 function chatAppendApi() {
-  const message = window.mcode?.miniapp?.message;
+  const message = window.miniapp?.host?.composer;
   return message && typeof message.append === "function" ? message : null;
 }
 /** Why the menu item is disabled, or null when the chat input can take text. */
@@ -443,10 +518,10 @@ async function sendToChat(text) {
     await message.append(text);
     toast(T("Added to the chat input — add your request and press Send"));
   } catch (err) {
-    const code = err && err.message;
-    if (code === "user_cancelled") toast(T("Not added to the chat"));
-    else if (code === "target_unavailable") toast(T("No conversation to add to — open Cutline from a chat"));
-    else if (code === "result_unknown") toast(T("It may already be in the chat input — check there before trying again"));
+    const code = err?.code;
+    if (code === "USER_CANCELLED") toast(T("Not added to the chat"));
+    else if (code === "TARGET_UNAVAILABLE") toast(T("No conversation to add to — open Cutline from a chat"));
+    else if (code === "RESULT_UNKNOWN") toast(T("It may already be in the chat input — check there before trying again"));
     else toast(T("Could not add to the chat ({code})", { code: code || "error" }));
   } finally {
     chatSending = false;
@@ -553,6 +628,9 @@ const DEFAULT_SETTINGS = {
   // Which side panels are open: true / false, or null = follow the window.
   mediaPanel: null,
   inspectorPanel: null,
+  exportAsk: true, // Export opens its dialog (name + settings) first; false = render straight away
+  exportEngine: null, // "fast" | "second" — what the last export used ("Don't ask again" reuses it)
+  exportChoice: null, // the Export dialog's preset / profile last used ("d:<preset>" | "p:<profile>"), reused with it
 };
 let settings = { ...DEFAULT_SETTINGS };
 function loadSettings() {
@@ -630,6 +708,8 @@ const state = {
   selIds: new Set(),     // full multi-selection (includes selId)
   silence: null,         // silences found (Inspector → Silence): {ids, spans, sig}, shown on the timeline until cut or cleared
   silenceBusy: false,    // a Find is listening (the Inspector offers Cancel)
+  beats: null,           // the beat Find beats heard (Inspector → Beats): {clipId, sig, a, grid, bpm, drop}, ticks on the timeline
+  beatsBusy: false,      // Find beats is listening
   trackSize: "l",        // s | m | l — timeline track density preset
   connected: false, exporting: false,
   rendering: false,      // fast (server/ffmpeg) export in progress
@@ -820,7 +900,6 @@ const runtime = {
   library: {},          // dir -> [{name, rel, src, size}] cached /api/library results
   customFonts: [],      // family names loaded from /library/fonts
   libraryFontReq: new Set(), // library families claimed by a load pass
-  googleLoaded: new Set(),   // loaded from Google Fonts (the font picker lists them)
   fontReq: new Map(),   // font name -> Promise<boolean> (ensureFont)
   undo: [], redo: [],
   seqUndo: new Map(),   // sequence id -> {undo, redo, time, sel}: each sequence keeps its own undo history this session
@@ -844,7 +923,7 @@ const runtime = {
 const $ = (id) => document.getElementById(id);
 const els = {
   binList: $("binList"), binEmpty: $("binEmpty"), fileInput: $("fileInput"),
-  binTabs: $("binTabs"), libList: $("libList"), toast: $("toast"),
+  binTabs: $("binTabs"), binSubTabs: $("binSubTabs"), libList: $("libList"), toast: $("toast"),
   binTools: $("binTools"), binSearch: $("binSearch"), binFilter: $("binFilter"), binSort: $("binSort"),
   binSortDir: $("binSortDir"), binViewBtn: $("binViewBtn"), btnProxy: $("btnProxy"),
   preview: $("preview"), tcCurrent: $("tcCurrent"), tcTotal: $("tcTotal"),
@@ -878,7 +957,7 @@ const els = {
   inspectorPanel: $("inspectorPanel"), inspectorRail: $("inspectorRail"),
   btnCollapseInspector: $("btnCollapseInspector"),
   sideTabs: $("sideTabs"),
-  mixer: $("mixer"), colorPage: $("colorPage"),
+  mixer: $("mixer"), colorPage: $("colorPage"), transcriptPage: $("transcriptPage"),
   exportSetup: $("exportSetup"), engineFast: $("engineFast"), engineRealtime: $("engineRealtime"),
   exportProfileRow: $("exportProfileRow"),
   exportProfileSel: $("exportProfileSel"), exportProfileNote: $("exportProfileNote"),
@@ -1054,6 +1133,8 @@ function repaintForLocale() {
     renderInspector();
     renderMixer();
     renderColorPage(true);
+    trState.built = false;
+    renderTranscript(true);
     renderQueue();
     /* The timeline's own tooltips (a transition's duration handle, a fade
        grip) are built with the language in force, so the clips are drawn
@@ -1453,9 +1534,15 @@ function localTimeForMedia(c, mediaTarget) {
   return (i - 1 + frac) * step;
 }
 let toastTimer = null;
+/* A symbol that phones draw as a colour emoji. Desktop shows the character; the
+   compact layouts show the icon compact.css has under the same name. */
+const GLYPHS = { play: "▶", pause: "⏸", folder: "📁", browse: "📂", audio: "🎵", svg: "✨", image: "🖼", video: "🎞", sfx: "🔊", piece: "🧩", warn: "⚠", get: "⬇" };
+const glyph = (name) => `<span class="gx gx-${name}">${GLYPHS[name]}</span>`;
+/** On a phone or tablet the same hint in touch words ("tap" for "click"; compact.js has the list). */
+const touchWords = (s) => (self.FableCutCompact && monCompact() ? FableCutCompact.words(s) : s);
 function toast(msg) {
   if (!els.toast) return;
-  els.toast.textContent = msg;
+  els.toast.textContent = touchWords(msg);
   els.toast.classList.add("show");
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => els.toast.classList.remove("show"), 3200);
@@ -1480,6 +1567,7 @@ async function connectServer() {
     if (!res.ok) throw 0;
     const data = await res.json();
     applyProject(data);
+    noteSaved();
     state.connected = true;
     syncProjectNameStatus();
     runtime.projectId = res.headers.get("X-FableCut-Project");
@@ -1732,7 +1820,7 @@ function syncExportFrameSel() {
     return `<option value="${j}" ${sel ? "selected" : ""}>${T(a.label)}</option>`;
   }).join("");
   if (ef && i < 0)
-    html += `<option value="custom" selected>Custom · ${ef.w}×${ef.h}</option>`;
+    html += `<option value="custom" selected>Custom · ${escapeHtml(ef.w)}×${escapeHtml(ef.h)}</option>`;
   els.exportFrameSel.innerHTML = html;
 }
 /* ── Canvas settings popover ──
@@ -1808,6 +1896,7 @@ function openCanvasSettings() {
   pop.querySelector(".canvas-pop-row:not(.hidden) select")?.focus();
 }
 function applyProject(data, opts = {}) {
+  FableCutGuard.clean(data);   // a project can come from anywhere (doc-guard.js)
   if (state.compCtx && !opts.ctx && SeqLib.activeId(data) !== SeqLib.activeId(state.compCtx.root)) {
     // another sequence was opened (an agent, another tab): the comp was opened from the old one
     state.compCtx = null;
@@ -1933,28 +2022,79 @@ function scheduleSave() {
   clearTimeout(runtime.saveTimer);
   runtime.saveTimer = setTimeout(() => { runtime.saveTimer = null; runtime.saving = saveNow(); }, 400);
 }
-async function saveNow() {
-  project.revision++;
-  const body = JSON.stringify(projectJSON(), null, 2);
+/** What the disk holds, as this tab would write it: what differs from it later is the user's own unsaved edit. */
+function noteSaved(json = JSON.stringify(projectJSON()), rev = project.revision) { runtime.savedDoc = json; runtime.savedRev = rev; }
+/** The document as it is now when it holds an edit the disk doesn't have, else null. */
+function unsavedEdit() {
+  if (!runtime.savedDoc) return null;
+  const now = JSON.parse(projectText());
+  if (runtime.saveTimer || runtime.saveFailed) return now;
+  const was = JSON.parse(runtime.savedDoc);
+  was.revision = now.revision;
+  return FableCutMerge.same(JSON.parse(JSON.stringify(now)), was) ? null : now;
+}
+const SAVE_WAIT = 20000;
+/** project.json as it would be written now (a title style only previewed under the pointer left out). */
+function projectText(space) {
+  const f = () => JSON.stringify(projectJSON(), null, space);
+  return runtime.styleMenu && runtime.styleMenu.around ? runtime.styleMenu.around(f) : f();
+}
+/** Wait at most SAVE_WAIT for a request to the editor server. */
+function inTime(p) {
+  let wait;
+  return Promise.race([p, new Promise((_, no) => { wait = setTimeout(() => no(new Error("no answer")), SAVE_WAIT); })]).finally(() => clearTimeout(wait));
+}
+/** PUT project.json. Not answered in SAVE_WAIT counts as refused: the save queue goes on. Had the server taken it after
+ *  all, the next save carries the same revision, is refused, and merges with it. */
+function putProject(headers, body) { return inTime(fetch("/api/project", { method: "PUT", headers, body })); }
+/* One save at a time: a second one sent before the first is answered carries a higher revision, and would replace an
+   outside change the first was about to be refused for. A save not answered in 20 s counts as not saved (saveOnce). */
+function saveNow() { return inSaveLine(() => saveOnce()); }
+/** Run a write of project.json after the ones before it are answered (a job's save too). */
+function inSaveLine(fn) {
+  const before = runtime.saveLine;
+  const p = before ? before.then(fn, fn) : fn();
+  runtime.saveLine = p;
+  p.catch(() => { }).then(() => {
+    if (runtime.saveLine !== p) return;
+    runtime.saveLine = null;
+    if (runtime.pendingSync) syncFromServer();   // an outside change waited for the answer
+  });
+  return p;
+}
+async function saveOnce(tries = 0) {
+  runtime.saves = (runtime.saves || 0) + 1;
+  const rev = ++project.revision, behind = () => { if (project.revision === rev) project.revision--; };
+  const body = projectText(2), pid = runtime.projectId;
   try {
     const headers = { "Content-Type": "application/json" };
     if (runtime.projectId) headers["X-FableCut-Project"] = runtime.projectId;   // the project this edit belongs to
-    const res = await fetch("/api/project", { method: "PUT", headers, body });
+    const res = await putProject(headers, body);
     if (res.status === 409) {
-      // an external tool saved a newer revision while this change was pending
-      const loaded = await syncFromServer(true);
-      toast(T("Project was updated externally — your last change may need redoing."));
+      // an external tool saved a newer revision while this change was pending: both are kept, and saved together
+      runtime.saveFailed = true;
+      const loaded = await syncFromServer(true, { saving: true });
+      if (loaded === true && runtime.saveTimer) {
+        if (tries < 4) { clearTimeout(runtime.saveTimer); runtime.saveTimer = null; return await saveOnce(tries + 1); }
+        runtime.saveFailed = true;   // still refused: what was merged isn't on disk yet
+        return false;
+      }
+      if (loaded !== true) behind();   // still behind the disk: a higher number would let the next save replace what is there
       runtime.saveFailed = loaded !== true;
       return loaded === true;   // the newer document on disk is now what this tab shows
     }
     runtime.saveFailed = !res.ok;
+    if (!res.ok) behind();
+    else if (pid === runtime.projectId) noteSaved(body, rev);
     return res.ok;
-  } catch { runtime.saveFailed = true; return false; }
+  } catch { behind(); runtime.saveFailed = true; return false; }
 }
 /** Write a pending edit now (and wait for one in flight), e.g. before switching projects.
  *  False when that save did not land. */
 async function flushSave() {
   try { await runtime.saving; } catch { }
+  // and any write still in line (a job's save): each ends within SAVE_WAIT
+  for (let i = 0; i < 5 && runtime.saveLine; i++) { try { await runtime.saveLine; } catch { } }
   // a pending edit, or one whose last save did not land: send it (again) now
   if (runtime.saveTimer || runtime.saveFailed) { clearTimeout(runtime.saveTimer); runtime.saveTimer = null; runtime.saving = saveNow(); }
   try { return (await runtime.saving) !== false; } catch { return false; }
@@ -2000,6 +2140,7 @@ function projectJSONHere() {
       if (m.favorite === true) mo.favorite = true;
       if (m.tags && m.tags.length) mo.tags = m.tags.slice();
       if (derivedFrom) { mo.derivedFrom = derivedFrom; if (denoise) mo.denoise = denoise; }
+      if (m.license) mo.license = { ...m.license };
       return mo;
     }),
     clips: clips.map(serializeClip),
@@ -2035,6 +2176,7 @@ function listenSSE() {
   // Named events: "change" = project/media/library; "profiles" = encoding-profiles.json only
   es.addEventListener("change", () => { noteActivity(); syncFromServer(); scheduleOfflineCheck(); });
   es.addEventListener("proxy", (e) => onProxyEvent(e.data));
+  es.addEventListener("transcript", (e) => onTranscriptEvent(e.data));
   es.addEventListener("versions", (e) => {
     let d = {};
     try { d = JSON.parse(e.data); } catch { }
@@ -2079,28 +2221,55 @@ function listenSSE() {
    they compare equal and are skipped without any timing heuristics. Deferred
    during gestures/exports and re-run when they end (runtime.pendingSync). */
 /** True when the server's document was loaded (a later caller may rely on it). */
-async function syncFromServer(force) {
-  if (state.gesture || state.exporting) { runtime.pendingSync = true; return false; }
+/* An outside change also waits while a finger or mouse button is down and for a moment after a key in a text field:
+   it rebuilds what the user is holding. One that is held down without moving holds nothing up for long. */
+let pressedAt = 0, typedAt = -1e9, syncRetry = 0;
+window.addEventListener("pointerdown", () => { pressedAt = performance.now(); }, true);
+for (const ev of ["pointerup", "pointercancel", "blur"]) window.addEventListener(ev, () => { pressedAt = 0; }, true);
+window.addEventListener("input", (e) => { if (isTypingTarget(e.target)) typedAt = performance.now(); }, true);
+function handsOn() {
+  const now = performance.now();
+  return !!canvasDrag || !!runtime.styleMenu || (pressedAt > 0 && now - Math.max(pressedAt, lastActivity) < 4000) || now - typedAt < 700;
+}
+function holdSync(force) {
+  runtime.pendingSync = true;
+  if (force) runtime.pendingForce = true;
+  clearTimeout(syncRetry);
+  syncRetry = setTimeout(() => { if (runtime.pendingSync) syncFromServer(); }, 200);
+  return false;
+}
+async function syncFromServer(force, opts = {}) {
+  if (state.gesture || state.exporting) { runtime.pendingSync = true; if (force) runtime.pendingForce = true; return false; }
+  if (runtime.saveLine && !opts.saving) return holdSync(force);   // the answer to that save says what the disk holds
+  if (runtime.pendingForce) { force = true; runtime.pendingForce = false; }
   runtime.pendingSync = false;
   if (state.binTab === "templates") fetchSaved("templates").then(() => { if (state.binTab === "templates") renderTemplatesTab(); });
   else if (state.binTab !== "project" && state.binTab !== "shapes") fetchLibrary(state.binTab).then(renderLibrary);
   fetchSaved("presets");
   loadLibraryFonts();
   fetchEncodeProfiles();
-  const seq = runtime.syncSeq = (runtime.syncSeq || 0) + 1;
+  const seq = runtime.syncSeq = (runtime.syncSeq || 0) + 1, saves = runtime.saves;
   try {
-    const res = await fetch("/api/project", { cache: "no-store" });
-    if (!res.ok) return;
-    const data = await res.json();
+    let res, data;
+    try {
+      res = await inTime(fetch("/api/project", { cache: "no-store" }));
+      if (!res.ok) return retrySync(force);
+      data = await inTime(res.json());
+    } catch { return retrySync(force); }
+    if (!opts.saving && saves !== runtime.saves) return holdSync(force);   // a save went out meanwhile: this answer may be from before it
     if (seq !== runtime.syncSeq) return;   // a newer reload is on its way: this answer may be older than it
     if (!data || !Array.isArray(data.clips)) return;
     // another project was opened (the dashboard, another tab, an agent)
     const pid = res.headers.get("X-FableCut-Project");
     const switched = !!(pid && runtime.projectId && pid !== runtime.projectId);
+    if (!switched && (state.gesture || (!opts.now && handsOn()))) return holdSync(force);   // started while the answer was on its way, too
+    if (switched && runtime.jobHold) { runtime.pendingSync = true; return false; }   // an agent's job is rendering this project
+    if (pid && pid !== runtime.projectId && cmdk.pid && cmdkOpen()) closeCmdk(false);   // its results were for the other project
     if (pid) runtime.projectId = pid;
     if (switched) {
       onProjectSwitched();
       applyProject(data);
+      noteSaved();
       { // decoded audio is by file: keep what this project uses, free the rest
         const srcs = new Set(project.media.map((m) => m.src));
         for (const src of [...runtime.audioBufs.keys()]) if (!srcs.has(src)) runtime.audioBufs.delete(src);
@@ -2109,25 +2278,77 @@ async function syncFromServer(force) {
       syncCompCrumb();
       if (!pj.selfSwitch) toast(`Switched to “${project.name}”`);
       if (projectsOpen()) pjLoad();
-      await probeMissingMeta();
+      if (opts.saving) probeMissingMeta(); else await probeMissingMeta();   // a save waiting on this reload doesn't wait for files to load
       return true;
     }
     if (!force && (data.revision || 0) === (project.revision || 0)) return; // our own save
-    if (runtime.saveTimer) { // unsaved local edit vs. external write: external wins, tell the user
-      clearTimeout(runtime.saveTimer); runtime.saveTimer = null;
-      // the undo steps describe the discarded edit; replaying one would re-save over the external write
-      runtime.undo.length = 0; runtime.redo.length = 0;
-      toast(T("Project was updated externally — your last change may need redoing."));
-    }
+    // An edit from outside (an agent, another tab) on the open timeline becomes an undo step of its own,
+    // so Ctrl+Z takes it back first instead of replaying an older step over it.
+    // an edit that isn't saved yet and the outside change: both are kept (doc-merge.js)
+    if (runtime.styleMenu) runtime.styleMenu.close();   // (a reload that can't wait: the style picker's preview goes, not the change)
+    const field = fieldInUse();   // where the cursor is, before committing a field redraws the panel
+    commitField();                // (its own undo step; the outside one below starts after it)
+    const before = !state.compCtx && SeqLib.activeId(data) === SeqLib.activeId(project) ? undoSnapshot() : null;
+    const mediaBefore = project.media;
+    const mine = unsavedEdit();
+    if (runtime.saveTimer) { clearTimeout(runtime.saveTimer); runtime.saveTimer = null; }
+    const sel = [...state.selIds], primary = state.selId;
     applyProject(data);
+    const base = mine && JSON.parse(runtime.savedDoc);
+    noteSaved();
+    let clashes = 0;
+    if (mine) {
+      const theirs = JSON.parse(runtime.savedDoc), both = FableCutMerge.merge(base, JSON.parse(JSON.stringify(mine)), theirs);
+      clashes = both.clashes;
+      if (!FableCutMerge.same(both.doc, theirs)) {
+        applyProject(both.doc);
+        setSelection(sel.filter((id) => getClip(id)), getClip(primary) ? primary : undefined);
+        scheduleSave();
+      }
+    }
+    if (field) field();
+    runtime.saveFailed = false;
+    const step = before && outsideEditStep(before, undoSnapshot(), mediaBefore, project.media);
+    if (step) pushUndo(step);
+    if (clashes) toast("You and someone outside this tab changed the same thing. Yours was kept" + (step ? "; Ctrl+Z takes back the rest of their change." : "."));
     syncCompCrumb();   // the top bar shows the project's name
     // "Compare with now" was against the document before this change
     // (always: a comparison still on its way was made against the old document too)
     if (pj.verOf === runtime.projectId) { const had = pj.verDiff.size; pjDropDiffs(); if (had && projectsOpen()) renderProjectGrid(); }
-    await probeMissingMeta();
+    if (opts.saving) probeMissingMeta(); else await probeMissingMeta();   // a save waiting on this reload doesn't wait for files to load
     return true;
   } catch { }
   return false;
+}
+/* The read failed (server busy or restarting): the change still waits, and is read again shortly. */
+function retrySync(force) {
+  runtime.pendingSync = true;
+  if (force) runtime.pendingForce = true;
+  clearTimeout(syncRetry);
+  syncRetry = setTimeout(() => { if (runtime.pendingSync) syncFromServer(); }, 2000);
+  return false;
+}
+/** A field in the Inspector typed into but not committed (some take a value only on change): committed now, so a
+ *  merge counts it as the user's edit instead of redrawing it away. */
+function commitField() {
+  const el = document.activeElement;
+  if (el && isTypingTarget(el) && els.inspector.contains(el) && "defaultValue" in el && el.value !== el.defaultValue)
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+}
+/** The Inspector's field with the cursor in it: what puts it back there after the panel was redrawn. Without it the
+ *  next letter typed would be a shortcut. */
+function fieldInUse() {
+  const el = document.activeElement, id = state.selId, all = () => [...els.inspector.querySelectorAll("input, textarea, select")];
+  const at = el && isTypingTarget(el) ? all().indexOf(el) : -1;
+  if (at < 0) return null;
+  let from = null, to = null;
+  try { from = el.selectionStart; to = el.selectionEnd; } catch { }
+  return () => {
+    const next = all()[at];
+    if (state.selId !== id || !next || next.tagName !== el.tagName || next.dataset.k !== el.dataset.k || next.id !== el.id) return;
+    next.focus({ preventScroll: true });
+    try { if (from != null) next.setSelectionRange(from, to); } catch { }
+  };
 }
 /** Populate a media entry's duration/dimensions (and cache preview assets) by
  * dispatching on kind: svg loads its markup, image loads for width/height,
@@ -2149,6 +2370,9 @@ async function loadMediaMetadata(m) {
 /* Fill in duration/size for media entries added externally without metadata */
 async function probeMissingMeta() {
   let changed = false;
+  /* Waveforms only for files the edit places (any sequence or comp); the rest get one when placed. */
+  let used = null;
+  try { used = MediaLib.usageCounts(usageDoc()); } catch { }
   for (const m of project.media) {
     if (m.kind === "svg") {
       if (!runtime.mediaAux.get(m.id)?.svgText) { try { await loadMediaMetadata(m); changed = true; } catch { } }
@@ -2163,7 +2387,7 @@ async function probeMissingMeta() {
     if (m.kind === "video" && !runtime.mediaAux.get(m.id)?.thumb) {
       grabThumb(m).catch(() => { });
     }
-    ensureWave(m);
+    if (!used || used.get(m.id)) ensureWave(m);
   }
   if (changed) { renderBin(); scheduleSave(); }
   state.dirtyTimeline = true;
@@ -2193,8 +2417,74 @@ function loadImage(src) {
     i.src = src;
   });
 }
+/* Does the editor server render frames and peaks (ffmpeg on its PATH)? Asked once.
+   A static host (the docs demo, or a 404) answers no, and the editor does the work in the tab.
+   A request that failed is no answer: false for now, and the next caller asks again. */
+let serverMediaToolsP = null;
+function serverMediaTools() {
+  return serverMediaToolsP || (serverMediaToolsP = fetch("/api/export/ffmpeg", { cache: "no-store" })
+    .then((r) => {
+      if (r.ok) return r.json();
+      if (r.status === 404) return null;
+      throw new Error("HTTP " + r.status);
+    }).then((j) => !!(j && j.available)).catch(() => { serverMediaToolsP = null; return false; }));
+}
+/* A thumbnail is the server's cached 160 px frame (an <img> URL, so the browser
+   caches it and a reload costs a 304), not the whole file pulled into a <video>
+   in the tab on every load. */
+const thumbVersion = new Map();   // src → times its file was reloaded in this tab: a new URL, or the browser reuses the old picture
+/* Is a picture made for `src` no longer wanted? Another project opened (its media can share ids), or the
+   entry points at another file now. Undo and sync replace the entry's object, so look it up by id. */
+const thumbStale = (m, src, gen) => gen !== runtime.projectGen || (getMedia(m.id) || m).src !== src;
 async function grabThumb(m) {
-  const gen = runtime.projectGen;
+  if (window.__CUTLINE_RENDER_ONLY__) return;
+  const gen = runtime.projectGen, file = m.src;
+  const server = m.src && m.src.startsWith("/") && !isCrossOriginSrc(m.src) && await serverMediaTools();
+  /* Length unknown: read it from the file's header, so the frame is the one the tab would pick. */
+  const dur = !server || m.duration > 0 ? m.duration : (await probeAV(m.src, m.kind).catch(() => ({}))).duration;
+  if (thumbStale(m, file, gen)) return;   // while we waited
+  if (server) {
+    const t = dur > 0 ? Math.min(0.5, dur / 2) : 0;
+    /* encodeURIComponent leaves ' alone, and the timeline puts this URL inside url('…') */
+    const src = encodeURIComponent(m.src).replace(/'/g, "%27");
+    const v = thumbVersion.get(m.src);
+    const url = `/api/frame?src=${src}&t=${+t.toFixed(3)}&w=160&q=6${v ? "&v=" + v : ""}`;   // q: ffmpeg -q:v, 1 (best) – 31
+    if (runtime.mediaAux.get(m.id)?.thumb === url) return;
+    if (runtime.mediaAux.get(m.id)?.thumbFailed === url) return grabThumbInTab(m);
+    runtime.mediaAux.set(m.id, { ...(runtime.mediaAux.get(m.id) || {}), thumb: url });
+    scheduleThumbRender();
+    return;
+  }
+  return grabThumbInTab(m);
+}
+/* Load a server thumbnail when it is first shown (never before: that would undo the lazy bin).
+   Resolves true once it is there. If the server can't make it, forget the URL and grab the frame
+   in the tab, which may decode what the server's ffmpeg could not. One request per URL and project. */
+const thumbLoads = new Map();
+function loadServerThumb(m, url) {
+  const gen = runtime.projectGen, key = gen + " " + url;   // per project: a failure is handled for the one that asked
+  let p = thumbLoads.get(key);
+  if (p) return p;
+  p = loadImage(url).then(() => true, () => {
+    thumbLoads.delete(key);
+    const aux = runtime.mediaAux.get(m.id);
+    if (gen !== runtime.projectGen || aux?.thumb !== url) return false;   // another project or file by now
+    runtime.mediaAux.set(m.id, { ...aux, thumb: undefined, thumbFailed: url });
+    scheduleThumbRender();   // the kind icon, until (or unless) the tab has a frame
+    grabThumbInTab(m).catch(() => { });
+    return false;
+  });
+  thumbLoads.set(key, p);
+  return p;
+}
+let thumbRenderQueued = false;
+function scheduleThumbRender() {
+  if (thumbRenderQueued) return;
+  thumbRenderQueued = true;
+  requestAnimationFrame(() => { thumbRenderQueued = false; renderBin(); state.dirtyTimeline = true; });
+}
+async function grabThumbInTab(m) {
+  const gen = runtime.projectGen, src = m.src;
   const v = document.createElement("video");
   v.muted = true; v.preload = "auto";
   if (isCrossOriginSrc(m.src)) v.crossOrigin = "anonymous";
@@ -2205,7 +2495,7 @@ async function grabThumb(m) {
   const c = document.createElement("canvas");
   c.width = 160; c.height = 90;
   c.getContext("2d").drawImage(v, 0, 0, 160, 90);
-  if (gen !== runtime.projectGen) { v.src = ""; return; }
+  if (thumbStale(m, src, gen)) { v.src = ""; return; }
   runtime.mediaAux.set(m.id, { ...(runtime.mediaAux.get(m.id) || {}), thumb: c.toDataURL("image/jpeg", 0.6) });
   v.src = "";
   renderBin(); state.dirtyTimeline = true;
@@ -2223,43 +2513,112 @@ function getAudioBuffer(m) {
     p = fetch(src).then((r) => r.arrayBuffer())
       .then((ab) => getDecodeCtx().decodeAudioData(ab));
     runtime.audioBufs.set(src, p);
-    p.catch(() => runtime.audioBufs.delete(src));
+    p.catch(() => { if (runtime.audioBufs.get(src) === p) runtime.audioBufs.delete(src); });
   }
   return p;
 }
 function ensureWave(m) {
+  if (window.__CUTLINE_RENDER_ONLY__) return;
   // Also decode peaks from video files when their audio is placed on an A track
   if (m.kind !== "audio" && m.kind !== "video") return;
+  if (m.audioChannels === 0) return;   // probed: the file has no sound
   const have = runtime.wavePeaks.get(m.id), src = m.src;
-  if (have && (have instanceof Float32Array || have.src === src)) return;
-  runtime.wavePeaks.set(m.id, { src, pending: true });
-  getAudioBuffer(m).then((buf) => {
-    if (runtime.wavePeaks.get(m.id)?.src !== src) return;   // the entry points at another file now (relink, another project)
-    const n = Math.max(1, Math.ceil(buf.duration * WAVE_PEAKS_PER_SEC));
-    const step = buf.length / n;
-    const channels = [];
-    for (let ch = 0; ch < buf.numberOfChannels; ch++) {
-      const data = buf.getChannelData(ch);
-      const peaks = new Float32Array(n);
-      for (let i = 0; i < n; i++) {
-        let mx = 0;
-        const i0 = Math.floor(i * step), i1 = Math.min(data.length, Math.floor((i + 1) * step));
-        for (let j = i0; j < i1; j += 8) { const a = Math.abs(data[j]); if (a > mx) mx = a; }
-        peaks[i] = mx;
-      }
-      channels.push(peaks);
+  if (have && (have instanceof Float32Array || (have.src === src && !waveRetryDue(have)))) return;
+  runtime.wavePeaks.set(m.id, { src, pending: true, tries: have?.src === src ? have.tries : 0 });
+  waveQueue.push(() => loadWave(m, src));
+  pumpWaves();
+}
+/* A failed load (network, decode) may be retried, backing off 30 s, 1 min, 2 min … up to 10 min,
+   so a file that never decodes is not fetched again on every timeline redraw. */
+function waveRetryDue(w) {
+  return !!w.failedAt && Date.now() - w.failedAt >= Math.min(600e3, 30e3 * 2 ** Math.max(0, (w.tries || 1) - 1));
+}
+/* A few at a time: a project opening with hundreds of sounds must not start hundreds of requests at once. */
+const WAVE_PARALLEL = 4;
+const waveQueue = [];
+let waveActive = 0;
+function pumpWaves() {
+  while (waveActive < WAVE_PARALLEL && waveQueue.length) {
+    const job = waveQueue.shift();
+    waveActive++;
+    job().finally(() => { waveActive--; pumpWaves(); });
+  }
+}
+async function loadWave(m, src) {
+  const mine = runtime.wavePeaks.get(m.id);
+  if (mine?.src !== src) return;
+  const stale = () => runtime.wavePeaks.get(m.id) !== mine;   // another file now (relink, another project), or this one was reloaded and asked again
+  try {
+    let w = await fetchServerPeaks(src);
+    if (w === undefined) {
+      /* No server peaks (static host, no ffmpeg, a blob: file): decode in the tab, as before,
+         but let the decoded audio go afterwards — it is many times the file's size in memory. */
+      const held = runtime.audioBufs.has(src), decoding = getAudioBuffer(m);
+      const buf = await decoding;
+      w = peaksFromBuffer(buf);
+      /* Only a real decode says how many channels the file has: the server's peaks are mixed to
+         two when its ffprobe can't tell, and linked stems are added and removed by this count. */
+      if (!stale() && m.channels == null) m.channels = buf.numberOfChannels;
+      if (!held && runtime.audioBufs.get(src) === decoding) runtime.audioBufs.delete(src);
     }
-    // Combined max envelope for clips that play full stereo
-    const max = new Float32Array(n);
+    if (stale()) return;
+    if (!w) { runtime.wavePeaks.set(m.id, { src, none: true }); return; }   // no sound to draw
+    runtime.wavePeaks.set(m.id, { src, channels: w.channels, max: w.max });
+    if (m.channels == null && w.srcChannels > 0) m.channels = w.srcChannels;
+    state.dirtyTimeline = true;
+  } catch {   // transient or not, try again later (see waveRetryDue); `none` is only for a file confirmed silent
+    if (!stale()) runtime.wavePeaks.set(m.id, { src, failedAt: Date.now(), tries: (runtime.wavePeaks.get(m.id)?.tries || 0) + 1 });
+  }
+}
+let serverPeaksOff = false;
+/** The server's peaks for a file: {channels, max, srcChannels} · null (it has no sound) · undefined (ask the tab). */
+async function fetchServerPeaks(src) {
+  if (serverPeaksOff || !src || !src.startsWith("/") || isCrossOriginSrc(src)) return undefined;
+  if (!await serverMediaTools()) return undefined;
+  try {
+    const r = await fetch("/api/peaks?src=" + encodeURIComponent(src));
+    if (r.status === 422) return null;
+    if (!r.ok) { if (r.status === 400) serverPeaksOff = true; return undefined; }
+    const buf = await r.arrayBuffer();
+    const hl = new DataView(buf).getUint32(0, true);
+    const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, hl)));
+    const n = head.n, base = 4 + hl;
+    const channels = [];
+    for (let ch = 0; ch < head.channels; ch++) {
+      const u = new Uint16Array(buf, base + ch * n * 2, n);
+      const f = new Float32Array(n);
+      for (let i = 0; i < n; i++) f[i] = u[i] / 65535;
+      channels.push(f);
+    }
+    return { channels, max: maxEnvelope(channels, n), srcChannels: head.srcChannels };
+  } catch { return undefined; }   // the request or its body failed: decode in the tab instead
+}
+function maxEnvelope(channels, n) {
+  // Combined max envelope for clips that play full stereo
+  const max = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    let mx = 0;
+    for (const p of channels) if (p[i] > mx) mx = p[i];
+    max[i] = mx;
+  }
+  return max;
+}
+function peaksFromBuffer(buf) {
+  const n = Math.max(1, Math.ceil(buf.duration * WAVE_PEAKS_PER_SEC));
+  const step = buf.length / n;
+  const channels = [];
+  for (let ch = 0; ch < buf.numberOfChannels; ch++) {
+    const data = buf.getChannelData(ch);
+    const peaks = new Float32Array(n);
     for (let i = 0; i < n; i++) {
       let mx = 0;
-      for (const p of channels) if (p[i] > mx) mx = p[i];
-      max[i] = mx;
+      const i0 = Math.floor(i * step), i1 = Math.min(data.length, Math.floor((i + 1) * step));
+      for (let j = i0; j < i1; j += 8) { const a = Math.abs(data[j]); if (a > mx) mx = a; }
+      peaks[i] = mx;
     }
-    runtime.wavePeaks.set(m.id, { src, channels, max });
-    if (m.channels == null) m.channels = buf.numberOfChannels;
-    state.dirtyTimeline = true;
-  }).catch(() => { if (runtime.wavePeaks.get(m.id)?.src === src) runtime.wavePeaks.delete(m.id); });
+    channels.push(peaks);
+  }
+  return { channels, max: maxEnvelope(channels, n) };
 }
 function wavePeaksFor(c) {
   const w = runtime.wavePeaks.get(c.mediaId);
@@ -2287,6 +2646,14 @@ function mediaKindFromFile(file) {
   if (["png", "jpg", "jpeg", "gif", "webp", "bmp", "avif"].includes(ext)) return "image";
   return null;
 }
+/** Why a file can't be used here, in words a person can act on. */
+function importWhy(file, kind) {
+  const ext = (/\.([a-z0-9]+)$/i.exec(file.name) || [])[1] || "";
+  if (/^hei[cf]$/i.test(ext) || /hei[cf]/i.test(file.type || "")) return "a HEIC photo, which this browser can't read. Save or share it as JPEG, or set the camera to JPEG";
+  if (!kind) return `the editor doesn't know this type${ext ? ` (.${ext.toLowerCase()})` : ""}`;
+  if (kind === "video") return "this browser can't play it. Camera clips are often HEVC (H.265): set the camera to H.264 (“Most compatible”), or convert this one";
+  return "the file can't be read";
+}
 async function importFiles(fileList) {
   const files = [...fileList];
   if (!files.length) return [];
@@ -2294,14 +2661,20 @@ async function importFiles(fileList) {
     ? runtime.importFolderId : null;
   runtime.importFolderId = null;
   let added = 0, skipped = 0;
-  const addedMedia = [], gen = runtime.projectGen;
+  const addedMedia = [], gen = runtime.projectGen, notes = [];   // notes: what to know about a file (left out, or no picture)
+  const tell = (i, name) => window.dispatchEvent(new CustomEvent("fablecut:importing", { detail: { i, n: files.length, name, notes: i < files.length ? [] : notes } }));
   for (const file of files) {
+    tell(files.indexOf(file), file.name);
     const kind = mediaKindFromFile(file);
-    if (!kind) { skipped++; continue; }
+    if (!kind) { skipped++; notes.push({ name: file.name, why: importWhy(file, null) }); continue; }
     let src, transient = false;
     if (state.connected) {
       try {
         const res = await fetch("/api/upload?name=" + encodeURIComponent(file.name), { method: "POST", body: file });
+        if (res.status === 507) {   // no room for it: a clip that lives only in this tab would be lost with it
+          notes.push({ name: file.name, why: (await res.json().catch(() => ({}))).error || "there is no room left to store it" });
+          skipped++; continue;
+        }
         if (!res.ok) throw new Error("upload " + res.status);
         src = (await res.json()).src;
       } catch { src = URL.createObjectURL(file); transient = true; }
@@ -2313,7 +2686,8 @@ async function importFiles(fileList) {
       await loadMediaMetadata(m);
       if (kind === "video") grabThumb(m).catch(() => { });
       ensureWave(m);
-    } catch { skipped++; continue; }
+    } catch { skipped++; notes.push({ name: file.name, why: importWhy(file, kind) }); continue; }
+    if (kind === "video" && !m.width && m.duration > 0) notes.push({ name: file.name, why: "only its sound can be used: " + importWhy(file, kind) });
     if (gen !== runtime.projectGen) { toast(T("Import stopped: another project was opened. The uploaded files are in media/")); break; }
     project.media.push(m);
     addedMedia.push(m);
@@ -2325,6 +2699,8 @@ async function importFiles(fileList) {
     toast(T("Couldn't import — unsupported or unreadable file type"));
   else if (skipped)
     toast(`Imported ${added}, skipped ${skipped}`);
+  tell(files.length, "");
+  if (added) window.dispatchEvent(new CustomEvent("fablecut:imported", { detail: { media: addedMedia, gen } }));
   return addedMedia;
 }
 
@@ -2400,7 +2776,25 @@ async function importFromUrl(url) {
   }
 }
 
+/* Bin thumbnails load when they scroll into view, so a bin of hundreds of files
+   asks only for the few on screen. */
+let thumbObserver = null;
+function lazyThumb(el, url, m) {
+  if (window.__CUTLINE_RENDER_ONLY__) return;
+  const css = `url(${JSON.stringify(url)})`;
+  if (!url.startsWith("/api/") || typeof IntersectionObserver !== "function") { el.style.backgroundImage = css; return; }
+  el._loadThumb = () => loadServerThumb(m, url).then((ok) => { if (ok) el.style.backgroundImage = css; });
+  thumbObserver = thumbObserver || new IntersectionObserver((entries) => {
+    for (const e of entries) {
+      if (!e.isIntersecting) continue;
+      e.target._loadThumb();
+      thumbObserver.unobserve(e.target);
+    }
+  }, { rootMargin: "200px" });
+  thumbObserver.observe(el);
+}
 function renderBin() {
+  if (thumbObserver) thumbObserver.disconnect();   // the items it watched are about to be replaced
   els.binList.querySelectorAll(".bin-item, .bin-folder, .bin-drop-root, .comp-item, .bin-filterbar, .bin-colhead, .bin-noresult").forEach((n) => n.remove());
   syncBinTools();
   const comps = project.comps || [];
@@ -2413,7 +2807,7 @@ function renderBin() {
   if (mediaOffline.size && binView.filter !== "offline") {
     const warn = document.createElement("div");
     warn.className = "bin-filterbar bin-offline-bar";
-    warn.innerHTML = `<span>⚠ ${mediaOffline.size} file${mediaOffline.size === 1 ? " is" : "s are"} offline</span>
+    warn.innerHTML = `<span>${glyph("warn")} ${mediaOffline.size} file${mediaOffline.size === 1 ? " is" : "s are"} offline</span>
       <button type="button" class="btn tiny" data-show>${T("Show")}</button><button type="button" class="btn tiny accent" data-relink>${T("Relink…")}</button>`;
     warn.querySelector("[data-show]").addEventListener("click", () => setBinFilter("offline"));
     warn.querySelector("[data-relink]").addEventListener("click", () => openRelinkDialog());
@@ -2481,7 +2875,7 @@ function renderBin() {
     item.dataset.mediaId = m.id;
     item.style.setProperty("--bin-depth", flat ? 0 : depth);
     const aux = runtime.mediaAux.get(m.id) || {};
-    const icon = mediaKindIcon(m.kind, "🎞");
+    const icon = mediaKindIcon(m.kind, "video");
     const thumbSrc = aux.thumb || (m.kind === "image" || m.kind === "svg" ? m.src : null);
     const uses = ctx.usage.get(m.id) || 0;
     const folder = flat && m.folderId ? getFolder(m.folderId) : null;
@@ -2506,12 +2900,13 @@ function renderBin() {
           <div class="bin-sub">${offline ? `<span class="bin-offline" title="${T("The file is missing — right-click → Relink…")}">OFFLINE</span> ` : ""}${escapeHtml(sub)}</div>
           ${m.tags && m.tags.length ? `<div class="bin-tags">${m.tags.map((t) => `<span class="bin-tag">#${escapeHtml(t)}</span>`).join("")}</div>` : ""}
         </div>
+        <button type="button" class="btn tiny bin-add" title="Add at the playhead" aria-label="Add at the playhead">＋</button>
         <div class="bin-side">${favHtml}${usesHtml}${proxyBadgeHtml(m)}</div>
         <span class="bin-del" title="${T("Remove (and its clips)")}">✕</span>`;
     }
     const thumbEl = item.querySelector(".bin-thumb");
-    if (thumbSrc) thumbEl.style.backgroundImage = `url(${JSON.stringify(thumbSrc)})`;
-    else thumbEl.textContent = icon;
+    if (thumbSrc) lazyThumb(thumbEl, thumbSrc, m);
+    else thumbEl.innerHTML = icon;
     const nameEl = item.querySelector(".bin-name");
     nameEl.textContent = m.name;
     item.title = [m.name, offline ? "⚠ Offline: " + decodeURIComponent(String(m.src).split("?")[0]) + " is missing — right-click → Relink…" : "", MediaLib.describe(m), m.tags && m.tags.length ? m.tags.map((t) => "#" + t).join(" ") : ""].filter(Boolean).join("\n");
@@ -2546,6 +2941,7 @@ function renderBin() {
       if (getSetting("linkSelect")) flashMonitorAttention();
     });
     item.addEventListener("contextmenu", (e) => { e.preventDefault(); e.stopPropagation(); showMediaMenu(e.clientX, e.clientY, m); });
+    item.querySelector(".bin-add")?.addEventListener("click", (e) => { e.stopPropagation(); addClipFromMedia(m); });
     item.querySelector(".bin-fav").addEventListener("click", (e) => { e.stopPropagation(); setMediaFavorite([m.id], !m.favorite); });
     item.querySelector(".bin-uses").addEventListener("click", (e) => {
       e.stopPropagation();
@@ -2569,7 +2965,7 @@ function renderBin() {
       const count = mediaInFolder(f.id).length + folderChildren(f.id).length;
       row.innerHTML = `
         <button type="button" class="bin-folder-twist" title="${f.open ? "Collapse" : "Expand"}" aria-expanded="${f.open}">${f.open ? "▼" : "▶"}</button>
-        <span class="bin-folder-icon">📁</span>
+        <span class="bin-folder-icon">${glyph("folder")}</span>
         <span class="bin-folder-name"></span>
         <span class="bin-folder-count">${count}</span>
         <button type="button" class="bin-folder-add" title="${T("New subfolder")}">+</button>
@@ -2811,6 +3207,7 @@ function removeMediaFromBin(m) {
   if (elsewhere) { toast(`It's used in the sequence “${elsewhere.name}” — remove its clips there first`); return; }
   pushUndo(JSON.stringify({ clips: project.clips, markers: project.markers || [], comps: project.comps || [], media: project.media }));   // undo brings the media back too
   project.media = project.media.filter((x) => x.id !== m.id);
+  for (const c of project.clips) if (c.mediaId === m.id) releaseClipEl(c.id);   // its players (and a sound still playing late) go too, as a deleted clip's do
   project.clips = project.clips.filter((c) => c.mediaId !== m.id);
   // and its clips inside comps (and on the main timeline while a comp is open)
   project.comps = (project.comps || []).map((cp) => ({ ...cp, clips: (cp.clips || []).filter((c) => c.mediaId !== m.id) }));
@@ -2907,6 +3304,7 @@ function showMediaMenu(x, y, m) {
     toast(T("Added {name} to the collection “{col}”", { name: m.name, col: col.name }));
   }, { placeholder: T("Selects, Interviews…"), ok: T("Create") }));
   sep();
+  if (monCompact() && project.folders.length) item("Move to folder…", () => FableCutCompact.moveToFolder(x, y, m.folderId || null, (id) => moveMediaToFolder(m.id, id)));
   item(T("Remove from project"), () => removeMediaFromBin(m));
   document.body.appendChild(menu);
   menu.id = "trackCtxMenu";
@@ -2987,6 +3385,7 @@ function goToPlacement(p) {
 /* Reveal in project: show a clip's media (or comp) in the Project bin. */
 function revealInProject(c) {
   const id = c.kind === "comp" ? null : c.mediaId;
+  if (self.FableCutCompact && monCompact()) FableCutCompact.openSheet("media");
   if (state.binTab !== "project") setBinTab("project");
   let sel;
   if (id) {
@@ -3057,7 +3456,9 @@ function reloadMediaSource(m, oldSrc) {
   for (const [id, el] of runtime.clipEls)
     if (el._fcSrc === m.src || (oldSrc && el._fcSrc === oldSrc) || (proxySrc && el._fcSrc === proxySrc)) releaseClipEl(id);
   runtime.mediaAux.delete(m.id);
+  thumbVersion.set(m.src, (thumbVersion.get(m.src) || 0) + 1);
   runtime.wavePeaks.delete(m.id);
+  runtime.audioBufs.delete(m.src);   // the export mix reads it: it must hear the new file too
   if (state.source.mediaId === m.id) { const sm = m; clearSource(); loadSourceFromMedia(sm); }
   seekMediaWhilePaused();   // fresh players start at 0 — park them on the playhead
   loadMediaMetadata(m).then(() => {
@@ -3078,6 +3479,14 @@ async function setMediaSource(m, src, mode, name) {
   if (mode === "replace") {
     m.name = name || MediaLib.srcName(src);
     delete m.duration; delete m.width; delete m.height;
+    // another file: the old track's licence doesn't apply (a relink keeps it); the new file's
+    // does, when another entry imported it with one (Music / SFX tab). The same file keeps its
+    // licence. A replaced copy is no longer derived from its old original.
+    if (src !== oldSrc) {
+      const same = project.media.find((x) => x !== m && x.license && x.src === src);
+      if (same) m.license = { ...same.license }; else delete m.license;
+      delete m.derivedFrom; delete m.denoise;
+    }
   }
   mediaOffline.delete(m.id);
   reloadMediaSource(m, oldSrc);
@@ -3307,6 +3716,7 @@ function releaseOriginalPlayers() {
   seekMediaWhilePaused();
 }
 async function refreshProxyStatus() {
+  if (window.__CUTLINE_RENDER_ONLY__) return;
   if (!state.connected) return;
   const vids = project.media.filter((m) => m.kind === "video" && !m.transient && isLocalSrc(m.src));
   if (!vids.length) { if (proxyStatus.size) { proxyStatus.clear(); renderBin(); } return; }
@@ -3456,12 +3866,12 @@ function libKind(name) {
   if (IMAGE_EXT.test(name)) return "image";
   return null;
 }
-/** Emoji shown for a bin/library item without a thumbnail preview. `other` is
+/** Symbol (markup) shown for a bin/library item without a thumbnail preview. `other` is
  * the fallback for kinds not explicitly mapped here (image/svg items always
  * render a real thumbnail in both callers, so their icon is never actually
  * shown). Shared by renderBin and renderLibrary. */
 function mediaKindIcon(kind, other) {
-  return kind === "audio" ? "🎵" : kind === "svg" ? "✨" : kind === "image" ? "🖼" : kind === "video" ? "🎞" : other;
+  return glyph(["audio", "svg", "image", "video"].includes(kind) ? kind : other);
 }
 /* Find-or-create the project media entry for a library file (dedup by src). */
 function mediaForLibraryItem(f) {
@@ -3495,26 +3905,27 @@ function toggleSfxPreview(f, btn) {
   const cur = runtime.sfxPreview;
   if (cur && cur.dataset.src === f.src && !cur.paused) {
     cur.pause();
-    btn.textContent = "▶";
+    btn.innerHTML = glyph("play");
     return;
   }
   if (cur) { cur.pause(); }
-  els.libList.querySelectorAll(".lib-play").forEach((b) => (b.textContent = "▶"));
+  els.libList.querySelectorAll(".lib-play").forEach((b) => (b.innerHTML = glyph("play")));
   const a = new Audio(f.src);
   a.dataset.src = f.src;
-  a.onended = () => { btn.textContent = "▶"; };
+  a.onended = () => { btn.innerHTML = glyph("play"); };
   a.play().catch(() => toast(T("Couldn't play ") + f.name));
-  btn.textContent = "⏸";
+  btn.innerHTML = glyph("pause");
   runtime.sfxPreview = a;
 }
 function renderLibrary() {
   const dir = state.binTab;
-  if (dir === "project") return;
+  // a library listing that arrives after the user moved to a tab drawn elsewhere must not replace it
+  if (dir === "project" || dir === "shapes" || dir === "templates") return;
   const files = runtime.library[dir] || [];
   els.libList.innerHTML = "";
   if (!files.length) {
     els.libList.innerHTML = `<div class="bin-empty">
-      <div class="bin-empty-icon"><svg class="ico" viewBox="0 0 16 16" width="28" height="28" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round" d="M8 1.6 14.4 5 8 8.4 1.6 5z"/><path fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round" d="m2.6 8 5.4 3 5.4-3M2.6 11l5.4 3 5.4-3"/></svg></div>
+      <div class="bin-empty-icon">${glyph(dir === "sfx" ? "sfx" : dir === "svg" ? "svg" : "piece")}</div>
       <p>${T("No assets yet.")}</p>
       <p class="hint">${T("Drop files into")}<br><b>library/${dir}/</b><br>${T("— this list live-updates.")}</p></div>`;
     return;
@@ -3525,18 +3936,18 @@ function renderLibrary() {
     item.className = "bin-item lib-item";
     item.draggable = true;
     const visual = kind === "image" || kind === "svg";
-    const icon = mediaKindIcon(kind, "🧩");
+    const icon = mediaKindIcon(kind, "piece");
     item.innerHTML = `
       <div class="bin-thumb${kind === "svg" ? " svg" : ""}"></div>
       <div class="bin-meta">
         <div class="bin-name"></div>
         <div class="bin-sub">${(f.size / 1024).toFixed(0)} KB</div>
       </div>
-      ${dir === "sfx" ? `<button class="btn tiny lib-play" title="Preview">▶</button>` : ""}
+      ${dir === "sfx" ? `<button class="btn tiny lib-play" title="Preview">${glyph("play")}</button>` : ""}
       <button class="btn tiny accent lib-add" title="${T("Add at playhead")}">＋</button>`;
     const thumbEl = item.querySelector(".bin-thumb");
     if (visual) thumbEl.style.backgroundImage = `url(${JSON.stringify(f.src)})`;
-    else thumbEl.textContent = icon;
+    else thumbEl.innerHTML = icon;
     const nameEl = item.querySelector(".bin-name");
     nameEl.textContent = f.name;
     nameEl.title = f.rel || f.name;
@@ -3553,10 +3964,24 @@ function renderLibrary() {
     els.libList.appendChild(item);
   }
 }
+/* The bin's tabs: Project, Audio (SFX) and Graphics (Elements, SVG,
+   Shapes, Templates); a group shows its own row of tabs and reopens the one
+   last used in it. */
+const binGroupTab = { graphics: "elements" };
 function setBinTab(tab) {
   state.binTab = tab;
-  for (const b of els.binTabs.querySelectorAll("[data-tab]"))
-    b.classList.toggle("on", b.dataset.tab === tab);
+  const sub = els.binSubTabs && els.binSubTabs.querySelector(`[data-tab="${tab}"]`);
+  const group = sub ? sub.dataset.group : null;
+  if (group) binGroupTab[group] = tab;
+  for (const b of els.binTabs.querySelectorAll("[data-tab], [data-group]"))
+    b.classList.toggle("on", b.dataset.tab ? b.dataset.tab === tab : b.dataset.group === group);
+  if (els.binSubTabs) {
+    els.binSubTabs.classList.toggle("hidden", !group);
+    for (const b of els.binSubTabs.querySelectorAll("[data-tab]")) {
+      b.classList.toggle("hidden", b.dataset.group !== group);
+      b.classList.toggle("on", b.dataset.tab === tab);
+    }
+  }
   const isProj = tab === "project";
   els.binList.classList.toggle("hidden", !isProj);
   els.libList.classList.toggle("hidden", isProj);
@@ -3623,8 +4048,8 @@ async function pjLoad() {
     const res = await fetch("/api/projects?archived=" + (pj.view === "archived" ? "only" : "exclude"), { cache: "no-store" });
     if (!res.ok) throw new Error();
     const data = await res.json();
-    pj.list = data.projects || [];
-    pj.templates = data.templates || [];
+    pj.list = FableCutGuard.clean(data.projects || []);
+    pj.templates = FableCutGuard.clean(data.templates || []);
     // syncFromServer owns runtime.projectId: it resets undo, comp and Source on a switch.
     // On first use the list has just given the shown project.json its id: adopt it, if
     // project.json is still the document this tab shows.
@@ -3672,7 +4097,7 @@ function pjVisible() {
 function pjThumbHtml(p, big) {
   const ar = p.width > 0 && p.height > 0 ? `${p.width} / ${p.height}` : "16 / 9";
   const inner = p.thumb
-    ? `<img src="/api/projects/thumb?id=${encodeURIComponent(p.id)}&v=${p.thumb}" alt="" loading="lazy" draggable="false">`
+    ? `<img src="/api/projects/thumb?id=${encodeURIComponent(p.id)}&v=${encodeURIComponent(p.thumb)}" alt="" loading="lazy" draggable="false">`
     : `<span>${p.width ? `${p.width}×${p.height}` : "?"}</span>`;
   return `<div class="pj-thumb${big ? " big" : ""}"><div class="pj-frame" style="aspect-ratio:${ar}">${inner}</div></div>`;
 }
@@ -3767,7 +4192,7 @@ function pjNewHtml() {
 async function pjOpenProject(id) {
   const p = pj.list.find((x) => x.id === id);
   if (!p || p.active || pj.busy) return;
-  if (state.exporting) { toast(T("Wait for the export to finish before switching projects")); return; }
+  if (exportBusy()) { toast(T("Wait for the export to finish before switching projects")); return; }
   pj.busy = true;
   try {
     if (!(await flushSaveBeforeSwitch())) return;
@@ -3789,7 +4214,7 @@ async function pjAction(act, btn) {
   if (act === "new-cancel") { pj.mode = "detail"; renderProjects(); return; }
   if (act === "new-create") {
     if (pj.busy) return;
-    if (state.exporting) { toast(T("Wait for the export to finish before switching projects")); return; }
+    if (exportBusy()) { toast(T("Wait for the export to finish before switching projects")); return; }
     const name = ($("pjNewName")?.value || "").trim() || "Untitled Project";
     const fps = $("pjNewFps")?.value;
     pj.busy = true;
@@ -3875,7 +4300,7 @@ async function pjLoadVersions() {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error);
     if (!current()) return;
-    pj.versions = data.versions || [];
+    pj.versions = FableCutGuard.clean(data.versions || []);
   } catch (e) {
     if (!current()) return;
     pj.versions = []; toast(T("Versions: {error}", { error: e.message || T("couldn't read them") }));
@@ -3966,7 +4391,7 @@ async function pjVersionRun(act, btn) {
       setTimeout(() => { if (btn.isConnected) { btn.dataset.armed = ""; btn.textContent = T("Restore…"); } }, 3000);
       return;
     }
-    if (p.active && state.exporting) { toast(T("Wait for the export to finish before restoring")); return; }
+    if (p.active && exportBusy()) { toast(T("Wait for the export to finish before restoring")); return; }
     if (p.active && !(await flushSaveForVersion("nothing was restored"))) return;
     const out = await post({ action: "restore", version: v });
     if (!out) return;
@@ -4207,6 +4632,18 @@ function counterSnapshot(snap) {
   return JSON.stringify({ clips: project.clips, markers: project.markers || [], comps: project.comps || [], media: project.media,
     ...(hasSeqClips(snap) ? { seqClips: otherSequenceClips() } : {}) });
 }
+/** The undo step for an edit made outside this tab (an agent, another tab): the timeline as it was
+ *  (`before`), marked so undo can say what it took back — or null when the open timeline didn't change.
+ *  When the edit removed media, the step carries the media list as it was too, so the clips it puts
+ *  back find their files (and redo, whose counter-snapshot then carries media, takes them out again). */
+function outsideEditStep(before, after, mediaBefore = null, mediaAfter = null) {
+  if (before === after) return null;
+  const now = new Set((mediaAfter || []).map((m) => m.id));
+  const lost = (mediaBefore || []).some((m) => !now.has(m.id));
+  const snap = lost ? before.slice(0, -1) + ',"media":' + JSON.stringify(mediaBefore) + "}" : before;
+  return '{"outside":true,' + snap.slice(1);
+}
+const isOutsideStep = (snap) => typeof snap === "string" && snap.startsWith('{"outside":true,');
 function undo() {
   if (!runtime.undo.length) return;
   const snap = runtime.undo.pop();
@@ -4214,6 +4651,7 @@ function undo() {
   restoreSnapshot(snap);
   pruneSelection();
   scheduleSave(); renderInspector();
+  if (isOutsideStep(snap)) toast("Undid a change made outside this tab (an agent or another tab)");
 }
 function redo() {
   if (!runtime.redo.length) return;
@@ -4392,7 +4830,8 @@ function addClipFromMedia(m, trackId, at) {
   // plant a stereo placeholder now (so the drop isn't picture-only, and so the
   // next pushUndo snapshot includes the AV link); reconcileAudioChannels upgrades
   // or trims once decodeAudioData reports the real count.
-  if (kind === "video") {
+  // A file known to have no audio stream (a screen recording, a time-lapse) gets none.
+  if (kind === "video" && m.audioChannels !== 0) {
     c.props.volume = 0;
     c.linkGroup = "lg_" + uid();
     const nCh = m.channels > 0 ? m.channels : 2;
@@ -4448,7 +4887,7 @@ function insertSourceAtPlayhead() {
   if (state.playing) pause();
   if (state.source.playing) pauseSource();
   pushUndo();
-  const { clip: c, at } = EDIT.insertAt(m, inn, duration, state.time);
+  const { clip: c, at } = EDIT.insertAt(m, inn, duration, state.time, m.audioChannels === 0 ? 0 : undefined);
   if (c) selectClip(c.id);
   state.time = +(at + duration).toFixed(4);
   state.dirtyTimeline = true;
@@ -4475,7 +4914,7 @@ function replaceSourceAtPlayhead() {
   if (state.playing) pause();
   if (state.source.playing) pauseSource();
   pushUndo();
-  const { clip: c, at } = EDIT.overwriteAt(m, inn, duration, state.time);
+  const { clip: c, at } = EDIT.overwriteAt(m, inn, duration, state.time, m.audioChannels === 0 ? 0 : undefined);
   pruneSelection();
   if (c) selectClip(c.id);
   state.time = +(at + duration).toFixed(4);
@@ -4529,16 +4968,31 @@ function applySourceWindowToClip(c, win) {
   ensurePlayheadVisible();
   renderInspector();
 }
-/* Resolve (and cache) a media's real channel count via Web Audio decode —
-   <video>/<audio> metadata (probeAV) doesn't expose it, only decodeAudioData
-   does. Shares the getAudioBuffer() cache, so this never decodes twice. */
+/* Resolve (and cache) a media's real channel count: from the server's ffprobe,
+   else via Web Audio decode — <video>/<audio> metadata (probeAV) doesn't expose
+   it, only decodeAudioData does. Shares the getAudioBuffer() cache, so this
+   never decodes twice. The saved m.audioChannels isn't used: the file may have
+   been replaced since it was probed, and linked stems follow this count. */
 async function detectChannelCount(m) {
+  if (m.channels != null) return m.channels;
+  const src = m.src, n = await probedChannels(src);
+  if (m.channels == null && n > 0 && m.src === src) m.channels = n;
   if (m.channels != null) return m.channels;
   try {
     const buf = await getAudioBuffer(m);
     if (m.channels == null) m.channels = buf.numberOfChannels;
   } catch { if (m.channels == null) m.channels = 2; }
   return m.channels;
+}
+/** The channel count ffprobe gives for the file as it is now, 0 if the server can't tell. */
+async function probedChannels(src) {
+  if (!state.connected) return 0;
+  try {
+    const r = await fetch("/api/media-info", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ srcs: [src] }),
+    });
+    return (r.ok && (await r.json()).info?.[src]?.audioChannels) || 0;
+  } catch { return 0; }
 }
 /* Keep a video clip's linked per-channel audio clips in sync with its
    media's actual channel count. Channels 0/1 (A1/A2) are created
@@ -4671,7 +5125,14 @@ function openStylePicker(anchor, c) {
   menu.style.left = Math.round(Math.min(r.left, innerWidth - 220)) + "px";
   menu.style.top = Math.round(Math.min(r.bottom + 4, innerHeight - 340)) + "px";
   document.body.appendChild(menu);
-  runtime.styleMenu = { close };
+  // what is saved or merged meanwhile is the clip as it was: a style under the pointer isn't an edit until it is clicked
+  const around = (fn) => {
+    if (committed) return fn();
+    const p = c.props, s = c.styleName;
+    c.props = snap.props; c.styleName = snap.styleName;
+    try { return fn(); } finally { c.props = p; c.styleName = s; }
+  };
+  runtime.styleMenu = { close, around };
 }
 function closeStylePicker() { if (runtime.styleMenu) runtime.styleMenu.close(); }
 /* Swap a clip's source media in place: position, trim, keyframes, transitions,
@@ -4906,6 +5367,7 @@ function gapSearchRange() {
   return { t0: 0, t1: Math.max(projDur(), 0) };
 }
 function ensurePlayheadVisible() {
+  if (tlCentred()) return;   // it always is
   const px = state.time * state.pps, sc = els.timelineScroll;
   if (!sc) return;
   if (px < sc.scrollLeft || px > sc.scrollLeft + sc.clientWidth - 40) {
@@ -5208,7 +5670,28 @@ els.timelineScroll.addEventListener("scroll", () => {
   const inner = $("trackHeadInner");
   if (inner) inner.style.transform = `translateY(${-els.timelineScroll.scrollTop}px)`;
 });
+/* On a phone scrolling the timeline is scrubbing it: a finger hides what it
+   points at, so the playhead never has to be grabbed. 0:00 sits at the left edge
+   (TL_LEFT clears the track letters); as time goes on the playhead drifts to the
+   middle (tlHeadX) and stays there, so there is no empty half screen before the
+   first clip and the clips always follow the finger. Every conversion between
+   clientX and a time goes through tlX(); elsewhere that is plain scrollLeft. */
+const TL_LEFT = 46, TL_DRIFT = 1 / 3;   // px on screen per px of timeline until the middle is reached
+const TL_LEFT_TABLET = 24;              // room for the left trim grip of a clip at 0:00
+const tlCentred = () => typeof FableCutLayout !== "undefined" && FableCutLayout.mode === "phone";
+const tlPad = () => (tlCentred() ? TL_LEFT : typeof FableCutLayout !== "undefined" && FableCutLayout.mode === "tablet" ? TL_LEFT_TABLET : 0);
+const tlX = () => els.timelineScroll.scrollLeft - tlPad();
+const tlHeadX = (u) => Math.min(els.timelineScroll.clientWidth / 2, TL_LEFT + u * TL_DRIFT);   // u = time × pps
+/** A finger moved the clips dx px to the left: the time that puts the playhead at. */
+function scrubTimeline(dx) {
+  const u = state.time * state.pps, mid = els.timelineScroll.clientWidth / 2, left = u - tlHeadX(u) + dx;
+  let next = (left + TL_LEFT) / (1 - TL_DRIFT);
+  if (TL_LEFT + next * TL_DRIFT > mid) next = left + mid;
+  setTime(next / state.pps);
+  followCentre();
+}
 function contentWidth() {
+  if (tlCentred()) return projDur() * state.pps + els.timelineScroll.clientWidth / 2;   // the last frame can reach the middle
   const minSec = (els.timelineScroll.clientWidth || 800) / state.pps;
   return Math.max(projDur() + TIMELINE_PAD_SEC, minSec) * state.pps;
 }
@@ -5288,7 +5771,7 @@ function clipKeyframesHtml(c) {
   for (const { t, keys } of groups) {
     if (t < -1e-6 || t > c.duration + 1e-6) continue;
     const pct = Math.max(0, Math.min(100, (t / c.duration) * 100));
-    const label = keys.join(", ") + " @ " + fmt(c.start + t);
+    const label = escapeHtml(keys.join(", ") + " @ " + fmt(c.start + t));
     const badge = keys.length > 1 ? `<span class="clip-kf-n">${keys.length}</span>` : "";
     const multi = keys.length > 1 ? " multi" : "";
     html += `<div class="clip-kf${multi}" style="left:${pct}%" data-t="${t}" title="${label}">${badge}</div>`;
@@ -5296,8 +5779,10 @@ function clipKeyframesHtml(c) {
   return html + `</div>`;
 }
 function rebuildClips() {
-  const w = contentWidth();
+  fitTrackHeights();
+  const w = contentWidth(), pad = tlPad();
   els.tracksContent.style.width = w + "px";
+  els.tracksContent.style.marginLeft = pad ? pad + "px" : "";
   els.ruler.style.width = els.timelineScroll.clientWidth + "px";
   for (const row of els.tracks.children) row.innerHTML = "";
   const matted = project.clips.map((x) => [x, clipMatte(x)]).filter(([, m]) => m);
@@ -5318,8 +5803,10 @@ function rebuildClips() {
     let body = "";
     if (c.kind === "video" && trackSizeShowsThumbs()) {
       const thumb = runtime.mediaAux.get(c.mediaId)?.thumb;
+      if (thumb && thumb.startsWith("/api/")) { const tm = getMedia(c.mediaId); if (tm) loadServerThumb(tm, thumb); }
       if (thumb) body += `<div class="thumbs" style="background-image:url('${thumb}')"></div>`;
     }
+    if (c.kind === "audio" && c.mediaId && (!runtime.wavePeaks.has(c.mediaId) || runtime.wavePeaks.get(c.mediaId).failedAt)) { const wm = getMedia(c.mediaId); if (wm) ensureWave(wm); }
     const hasWave = c.kind === "audio" && !!wavePeaksFor(c);
     if (hasWave) body += `<canvas class="wave"></canvas>`;
     const badge = (isMediaOffline(c.mediaId) ? "⚠ Offline · " : "") + (c.keyframes && Object.keys(c.keyframes).length ? "◆ " : "") +
@@ -5356,6 +5843,7 @@ function rebuildClips() {
   }
   paintAudioOverlaps();
   paintSilences();
+  paintBeats();
   state.dirtyTimeline = false;
   updateWorkArea();
 }
@@ -5374,6 +5862,38 @@ function paintSilences() {
       el.style.left = (sp.from * state.pps) + "px";
       el.style.width = Math.max(2, (sp.to - sp.from) * state.pps) + "px";
       el.title = `Silence ${fmt(sp.from)} → ${fmt(sp.to)} (${(sp.to - sp.from).toFixed(2)} s) · Inspector → Silence → Cut`;
+      row.appendChild(el);
+    }
+  }
+}
+/* The beat Find beats heard: a tick on the music's lane and every video lane. */
+function paintBeats() {
+  const s = state.beats;
+  if (!s) return;
+  if (s.sig !== beatsSig(getClip(s.clipId))) { state.beats = null; return; }
+  const lanes = new Set([getClip(s.clipId).track, ...TRACKS.filter((t) => t.kind === "video").map((t) => t.id)]);
+  const g = s.grid, n = g.length;
+  if (!n) return;
+  // a steady grid is one striped band per lane, however long the song; onsets without a tempo are ticks
+  const per = n > 1 ? (g[n - 1] - g[0]) / (n - 1) : 0;
+  const steady = n > 2 && per > 0 && g.every((t, i) => !i || Math.abs(t - g[i - 1] - per) < 0.004);
+  for (const id of lanes) {
+    const row = els.tracks.querySelector(`[data-track="${id}"]`);
+    if (!row) continue;
+    if (steady) {
+      const el = document.createElement("div");
+      el.className = "beat-band";
+      const step = per * state.pps;
+      el.style.left = (g[0] * state.pps - 0.5) + "px";
+      el.style.width = ((g[n - 1] - g[0]) * state.pps + 1) + "px";
+      el.style.backgroundImage = `repeating-linear-gradient(to right, var(--beat-tick) 0 1px, transparent 1px ${step}px)`;
+      row.appendChild(el);
+      continue;
+    }
+    for (const t of g.slice(0, 600)) {
+      const el = document.createElement("div");
+      el.className = "beat-tick";
+      el.style.left = (t * state.pps) + "px";
       row.appendChild(el);
     }
   }
@@ -5659,7 +6179,8 @@ function startFadeGripGesture(e, c, side) {
     window.removeEventListener("pointerup", onUp);
     hideTrimReadout();
     state.gesture = false;
-    if (moved) scheduleSave();
+    if (moved) scheduleSave();   // the save, once answered, runs a change that waited
+    else if (runtime.pendingSync) syncFromServer();   // nothing to save: run it now
     renderInspector();
   };
   window.addEventListener("pointermove", onMove);
@@ -5713,7 +6234,7 @@ function drawRuler() {
   if (rulerWorker) {
     rulerWorker.postMessage({
       type: "draw", w, h, dpr,
-      sl: els.timelineScroll.scrollLeft, pps: state.pps,
+      sl: tlX(), pps: state.pps,
       markers: project.markers, markerColors: MARKER_COLORS,
       inPoint: project.inPoint, outPoint: project.outPoint,
       time: state.time, fps: projectFps(),
@@ -5730,7 +6251,7 @@ function drawRulerMainThread(w, h, dpr) {
   const g = cv.getContext("2d");
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.clearRect(0, 0, w, h);
-  const sl = els.timelineScroll.scrollLeft, pps = state.pps;
+  const sl = tlX(), pps = state.pps;
   const steps = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300];
   const step = steps.find((s) => s * pps >= 70) || 600;
   const minor = step / 5;
@@ -5906,7 +6427,7 @@ function openSnapMenu(anchor) {
 /* ── Pointer interactions on timeline ── */
 function timeAtEvent(e) {
   const rect = els.timelineScroll.getBoundingClientRect();
-  return clamp((e.clientX - rect.left + els.timelineScroll.scrollLeft) / state.pps, 0, 1e6);
+  return clamp((e.clientX - rect.left + tlX()) / state.pps, 0, 1e6);
 }
 function trackAtEvent(e) {
   for (const row of els.tracks.children) {
@@ -5947,8 +6468,9 @@ function showTrimReadout(ev, text) {
     document.body.appendChild(el);
   }
   el.textContent = text;
-  el.style.left = ev.clientX + 14 + "px";
-  el.style.top = ev.clientY + 18 + "px";
+  const finger = ev.pointerType === "touch";
+  el.style.left = ev.clientX + (finger ? -40 : 14) + "px";
+  el.style.top = ev.clientY + (finger ? -74 : 18) + "px";
   el.hidden = false;
 }
 function hideTrimReadout() { if (runtime.trimReadout) runtime.trimReadout.hidden = true; }
@@ -6052,7 +6574,8 @@ els.tracksContent.addEventListener("contextmenu", (e) => {
   e.preventDefault();
   showClipCtxMenu(e.clientX, e.clientY, c, at);
 });
-els.tracksContent.addEventListener("pointerdown", (e) => {
+/* (named: touch.js calls it once a finger's gesture is known to be an edit) */
+function timelinePointerDown(e) {
   if (e.button !== 0) return;
   // Clicking the timeline should release inspector text fields so shortcuts (z, s, …) work
   if (isTypingTarget(document.activeElement) && els.inspector.contains(document.activeElement))
@@ -6112,7 +6635,8 @@ els.tracksContent.addEventListener("pointerdown", (e) => {
   const mode = onHandle ? (edge === "l" ? "trim-l" : "trim-r") : "move";
   // a plain click (no drag) on a multi-selection collapses it to that clip on release
   startClipGesture(e, c, mode, !additive && state.selIds.size > 1);
-});
+}
+els.tracksContent.addEventListener("pointerdown", timelinePointerDown);
 
 els.tracksContent.addEventListener("dblclick", (e) => {
   const clipDiv = e.target.closest(".clip");
@@ -6351,9 +6875,10 @@ function startScrub(e) {
 /* Marker under a ruler pointer event: the diamond row at the bottom, ±6 px. */
 function markerAtRulerEvent(e) {
   const r = els.ruler.getBoundingClientRect();
-  if (e.clientY - r.top < RULER_H - 13) return null;
-  const x = e.clientX - els.timelineScroll.getBoundingClientRect().left + els.timelineScroll.scrollLeft;
-  let best = null, bd = 6;
+  const finger = e.pointerType === "touch";
+  if (!finger && e.clientY - r.top < RULER_H - 13) return null;
+  const x = e.clientX - els.timelineScroll.getBoundingClientRect().left + tlX();
+  let best = null, bd = finger ? 16 : 6;
   for (const m of project.markers || []) {
     const d = Math.abs(m.t * state.pps - x);
     if (d <= bd) { bd = d; best = m; }
@@ -6423,6 +6948,7 @@ els.ruler.addEventListener("pointermove", (e) => {
 
 function setTime(t) {
   state.time = clamp(t, 0, Math.max(projDur(), 0));
+  stopLateVoices();   // a seek ends sounds playing late (see syncMedia): they belong to where the playhead was
   seekMediaWhilePaused();
   if (state.audioHold) scheduleAudioHoldRefresh();
 }
@@ -6550,6 +7076,7 @@ function seekToMarker(m) {
 }
 /* Scroll the timeline so time t is on screen (no-op when it already is). */
 function revealTime(t) {
+  if (tlCentred()) return;   // the view follows the playhead
   const sc = els.timelineScroll, px = t * state.pps;
   if (px < sc.scrollLeft || px > sc.scrollLeft + sc.clientWidth - 40)
     sc.scrollLeft = Math.max(0, px - sc.clientWidth / 3);
@@ -6582,6 +7109,21 @@ function openMarkerEditor(mk, clientX, clientY) {
     `<button type="button" class="ctx-item marker-del"><span>${T("Delete marker")}</span></button>`;
   const input = menu.querySelector(".marker-name");
   input.value = mk.label || "";
+  // a change from outside replaces the marker objects: keep editing the one at this marker's time,
+  // in the same project, sequence and composition, and only while no other marker shares that time
+  const t0 = mk.t;
+  const where = () => [runtime.projectId, project.sequence, (state.compCtx?.path || []).join("/")].join("|");
+  const where0 = where();
+  const cur = () => {
+    if (where() !== where0) return null;   // another project, sequence or composition is open now
+    const list = project.markers || [];
+    if (list.includes(mk)) return mk;
+    const at = list.filter((x) => Math.abs(x.t - t0) < 1e-6);
+    if (at.length !== 1) return null;   // gone, or which one it was can't be told
+    mk = at[0];
+    named = false;   // the change from outside is its own undo step: what is typed next starts a new one
+    return mk;
+  };
   const syncSwatches = () => {
     for (const b of menu.querySelectorAll(".marker-swatch"))
       b.classList.toggle("on", b.dataset.color === (mk.color || "gold"));
@@ -6589,22 +7131,26 @@ function openMarkerEditor(mk, clientX, clientY) {
   syncSwatches();
   let named = false;
   input.addEventListener("input", () => {
+    const m = cur();
+    if (!m) { hideTrackCtxMenu(); return; }   // it was removed meanwhile
     if (!named) { pushUndo(); named = true; }
     const label = input.value.trim().slice(0, 80);
-    if (label) mk.label = label; else delete mk.label;
+    if (label) m.label = label; else delete m.label;
     scheduleSave();
   });
   input.addEventListener("keydown", (e) => { if (e.key === "Enter") hideTrackCtxMenu(); });
   menu.querySelector(".marker-swatches").addEventListener("click", (e) => {
     const b = e.target.closest("[data-color]");
     if (!b) return;
+    const m = cur();
+    if (!m) { hideTrackCtxMenu(); return; }
     pushUndo();
-    if (b.dataset.color === "gold") delete mk.color; else mk.color = b.dataset.color;
+    if (b.dataset.color === "gold") delete m.color; else m.color = b.dataset.color;
     syncSwatches();
     scheduleSave();
   });
   menu.querySelector(".marker-del").addEventListener("click", () => {
-    const i = (project.markers || []).indexOf(mk);
+    const i = cur() ? project.markers.indexOf(mk) : -1;
     if (i >= 0) { pushUndo(); project.markers.splice(i, 1); scheduleSave(); }
     hideTrackCtxMenu();
   });
@@ -6762,18 +7308,20 @@ function setZoom(pps, anchorClientX) {
   const scroller = els.timelineScroll;
   const rect = scroller.getBoundingClientRect();
   const ax = anchorClientX != null ? anchorClientX - rect.left : rect.width / 2;
-  const tAtAnchor = (scroller.scrollLeft + ax) / state.pps;
+  const tAtAnchor = (tlX() + ax) / state.pps;
   state.pps = clamp(pps, ZOOM_MIN, ZOOM_MAX);
   els.zoomSlider.value = state.pps;
   state.dirtyTimeline = true;
   rebuildClips();
-  scroller.scrollLeft = Math.max(0, tAtAnchor * state.pps - ax);
+  if (tlCentred()) { followCentre(); return; }   // zooms around the playhead
+  scroller.scrollLeft = Math.max(0, tAtAnchor * state.pps - ax + tlPad());
 }
 /* Fit clip content into 95% of the viewport, then scroll to the start.
    TIMELINE_PAD_SEC is scroll room added by contentWidth(), not part of the fit. */
 function zoomToFit() {
-  const w = els.timelineScroll.clientWidth || 800;
+  const w = (els.timelineScroll.clientWidth || 800) - tlPad();
   const span = Math.max(projDur(), 1);
+  if (tlCentred()) setTime(0);   // the view follows the playhead: all of it shows from the start
   setZoom((TIMELINE_FIT_FILL * w) / span);
   els.timelineScroll.scrollLeft = 0;
 }
@@ -6803,8 +7351,9 @@ function zoomToRange(t0, t1) {
   els.zoomSlider.value = pps;
   rebuildClips();
   const center = (t0 + t1) / 2;
-  const maxScroll = Math.max(0, contentWidth() - w);
-  els.timelineScroll.scrollLeft = clamp(center * pps - w / 2, 0, maxScroll);
+  if (tlCentred()) { setTime(center); followCentre(); return; }
+  const maxScroll = Math.max(0, contentWidth() + tlPad() - w);
+  els.timelineScroll.scrollLeft = clamp(center * pps + tlPad() - w / 2, 0, maxScroll);
 }
 els.zoomSlider.addEventListener("input", () => setZoom(+els.zoomSlider.value));
 $("btnZoomFit").addEventListener("click", zoomToFit);
@@ -6900,6 +7449,7 @@ function clipStatusBar(c) {
     `</div>`;
 }
 function renderInspector(lite) {
+  if (!lite) window.dispatchEvent(new Event("fablecut:selection"));   // the compact tool bar follows it
   if (colorState.open && !lite) renderColorPage();
   const c = getClip(state.selId);
   if (!c) {
@@ -6954,19 +7504,19 @@ function renderInspector(lite) {
   };
   let html = (state.selIds.size > 1
     ? `<div class="insp-multi">${state.selIds.size} clips selected — drag moves them together, Del deletes all. Fields below edit the primary (white-outlined) clip.</div>`
-    : "") + clipStatusBar(c) + `<div class="insp-section"><h3>${T("Clip — {kind}", { kind: enumLabel("kind", c.kind) })}</h3>
+    : "") + clipStatusBar(c) + `<div class="insp-section"><h3>${T("Clip — {kind}", { kind: escapeHtml(enumLabel("kind", c.kind)) })}</h3>
     ${row(T("Name"), `<input type="text" data-k="name" value="${escapeHtml(c.name || "")}">`)}
     ${c.mediaId ? row(T("Source media"), `<button type="button" class="btn tiny style-picker-btn" data-media-open title="${T("Replace this clip's media — keeps position, trim, keyframes and effects")}"><span class="picker-name">${escapeHtml((getMedia(c.mediaId) || {}).name || T("Missing media"))}</span> ▾</button>`) : ""}
     ${row(T("Start (s)"), `<input type="number" data-k="start" step="0.01" value="${c.start.toFixed(2)}">`)}
     ${row(T("Length (s)"), `<input type="number" data-k="duration" step="0.01" value="${c.duration.toFixed(2)}">`)}
   </div>`;
   const sel = (label, k, opts, cur, group) => row(label,
-    `<select data-k="${k}">${opts.map((o) => `<option value="${o}" ${String(o) === String(cur) ? "selected" : ""}>${group ? enumLabel(group, o) : o}</option>`).join("")}</select>`, k);
+    `<select data-k="${k}">${opts.map((o) => `<option value="${escapeHtml(o)}" ${String(o) === String(cur) ? "selected" : ""}>${escapeHtml(group ? enumLabel(group, o) : o)}</option>`).join("")}</select>`, k);
   const check = (label, k, on) => row(label, `<input type="checkbox" data-k="${k}" ${on ? "checked" : ""}>`, k);
   // track matte: the mode, and the track it comes from (auto = the video track above)
   const matteRows = () => {
     const others = videoTrackIds().filter((id) => id !== c.track), auto = Mask.matteTrackFor({ ...c, props: { matte: "alpha" } }, videoTrackIds());
-    const opts = (cur) => [`<option value="" ${!cur ? "selected" : ""}>Above (${auto || "none"})</option>`, ...others.map((id) => `<option value="${id}" ${cur === id ? "selected" : ""}>${id}</option>`)].join("");
+    const opts = (cur) => [`<option value="" ${!cur ? "selected" : ""}>Above (${escapeHtml(auto || "none")})</option>`, ...others.map((id) => `<option value="${escapeHtml(id)}" ${cur === id ? "selected" : ""}>${escapeHtml(id)}</option>`)].join("");
     return row(T("Track matte"), `<select data-k="matte">${["none", ...Mask.MATTES].map((o) => `<option value="${o}" ${(p.matte || "none") === o ? "selected" : ""}>${enumLabel("matte", o)}</option>`).join("")}</select>`, "matte")
       + (p.matte ? row(T("Matte track"), `<select data-k="matteTrack">${opts(p.matteTrack)}</select>`, "matteTrack")
         + (clipMatte(c) ? "" : `<div class="insp-note">${T("No video track above to take the matte from — pick one.")}</div>`) : "");
@@ -7004,14 +7554,31 @@ function renderInspector(lite) {
   if (c.kind === "video" || c.kind === "image" || c.kind === "svg" || c.kind === "comp") {
     html += `<div class="insp-section"><h3>${T("Layout")}</h3>
       ${sel(T("Fit"), "fit", ["contain", "cover", "stretch", "none"], p.fit, "fit")}
-      ${row(T("Crop L/R %"), `<input type="number" data-k="cropL" min="0" max="95" value="${p.cropL}" style="max-width:58px">
-                           <input type="number" data-k="cropR" min="0" max="95" value="${p.cropR}" style="max-width:58px">`, "", "cropL,cropR")}
-      ${row(T("Crop T/B %"), `<input type="number" data-k="cropT" min="0" max="95" value="${p.cropT}" style="max-width:58px">
-                           <input type="number" data-k="cropB" min="0" max="95" value="${p.cropB}" style="max-width:58px">`, "", "cropT,cropB")}
+      ${row(T("Crop L/R %"), `<input type="number" data-k="cropL" min="0" max="95" value="${escapeHtml(p.cropL)}" style="max-width:58px">
+                           <input type="number" data-k="cropR" min="0" max="95" value="${escapeHtml(p.cropR)}" style="max-width:58px">`, "", "cropL,cropR")}
+      ${row(T("Crop T/B %"), `<input type="number" data-k="cropT" min="0" max="95" value="${escapeHtml(p.cropT)}" style="max-width:58px">
+                           <input type="number" data-k="cropB" min="0" max="95" value="${escapeHtml(p.cropB)}" style="max-width:58px">`, "", "cropT,cropB")}
       ${slider("cornerRadius", 0, 300, 1, p.cornerRadius, "px")}
       ${check(T("Flip H"), "flipH", p.flipH)}
       ${check(T("Flip V"), "flipV", p.flipV)}
     </div>`;
+  }
+  if ((c.kind === "video" || c.kind === "image") && typeof Reframe !== "undefined") {
+    const m = getMedia(c.mediaId);
+    const shape = m && m.width > 0 && m.height > 0 && Math.abs(m.width / m.height - project.width / project.height) > 0.01;
+    if (shape || p.reframe) {
+      const note = p.reframe === "follow" ? `Follows the subject${c.keyframes?.x?.length || c.keyframes?.y?.length ? ` (${(c.keyframes.x || c.keyframes.y).length} keys)` : " (one steady position)"}`
+        : p.reframe === "centre" ? "Fitted and centred" : "This picture is another shape than the canvas.";
+      html += `<div class="insp-section"><h3>Reframe</h3>
+        <div class="insp-note">${note}</div>
+        ${reframeRun.busy
+          ? row("", `<span class="insp-ctrls"><span style="opacity:.75">Looking at the footage… ${reframeRun.done + 1}/${reframeRun.of}${reframeRun.frac ? ` · ${Math.round(reframeRun.frac * 100)}%` : ""}</span>
+            <button type="button" class="btn tiny" data-rf-cancel>Cancel</button></span>`)
+          : row("", `<span class="insp-ctrls"><button type="button" class="btn tiny" data-rf-follow title="Fit it to cover the canvas and key its position to keep the subject in view (the selected clips; one undo step)">Follow subject</button>
+            <button type="button" class="btn tiny" data-rf-centre title="Fit it to cover the canvas, centred">Centre</button>
+            <select data-rf-smooth title="How the virtual camera moves" style="width:auto;min-width:6.5em"><option value="0.2">Lively</option><option value="0.5" selected>Balanced</option><option value="0.85">Steady</option></select></span>`)}
+      </div>`;
+    }
   }
   if (c.kind === "video" || c.kind === "image" || c.kind === "svg" || c.kind === "adjust" || c.kind === "comp") {
     html += `<div class="insp-section"><h3>${T("Filter / Color")}</h3>
@@ -7037,7 +7604,7 @@ function renderInspector(lite) {
   }
   if (c.kind === "video" || c.kind === "image") {
     html += `<div class="insp-section"><h3>${T("Keying / Cut-out")}</h3>
-      ${row(T("Key color"), `<input type="color" data-k="chromaKey" value="${p.chromaKey || "#00ff00"}">
+      ${row(T("Key color"), `<input type="color" data-k="chromaKey" value="${escapeHtml(p.chromaKey || "#00ff00")}">
         <button class="btn tiny${p.chromaKey ? "" : " toggle on"}" data-action="keyoff" title="${T("Disable chroma key")}">off</button>`, "", "chromaKey")}
       ${slider("chromaTolerance", 0, 100, 1, p.chromaTolerance)}
       ${slider("chromaSoftness", 0, 100, 1, p.chromaSoftness)}
@@ -7081,6 +7648,24 @@ function renderInspector(lite) {
       ${found ? `<div class="insp-note">${found.spans.length} silence${found.spans.length === 1 ? "" : "s"}, ${FableCutSilence.total(found.spans).toFixed(1)} s, marked on the timeline. Cut extracts them on the targeted tracks — lock the music bed first to keep it running.</div>` : ""}
     </div>`;
   }
+  if ((c.kind === "video" || c.kind === "audio") && typeof FableCutBeats !== "undefined") {
+    const bt = state.beats && state.beats.clipId === c.id ? state.beats : null, bs = beatsSettings();
+    const lanes = TRACKS.filter((t) => t.kind === "video" && project.clips.some((x) => x.track === t.id)).map((t) => t.id)
+      .sort((x, y) => (+x.slice(1) || 0) - (+y.slice(1) || 0));
+    html += `<div class="insp-section"><h3>Beats</h3>
+      ${row("", state.beatsBusy
+        ? `<span class="insp-ctrls"><span style="opacity:.75">Listening…</span>
+        <button type="button" class="btn tiny" data-beat-clear title="Stop listening">Cancel</button></span>`
+        : `<span class="insp-ctrls"><button type="button" class="btn tiny" data-beat-find title="Listen to this clip's music and show its beat on the timeline">Find beats</button>
+        ${bt ? `<button type="button" class="btn tiny" data-beat-clear title="Hide the beat">Clear</button>` : ""}</span>`)}
+      ${bt ? `<div class="insp-note">${bt.bpm != null ? bt.bpm + " BPM · " : ""}${bt.grid.length} beats, ${fmt(bt.grid[0])} → ${fmt(bt.grid[bt.grid.length - 1])}${bt.drop != null ? ` · the drop at ${fmt(bt.drop)}` : ""}</div>
+      ${row("", `<span class="insp-ctrls"><button type="button" class="btn tiny" data-beat-mark title="A cyan marker on every beat (other markers stay)">Mark</button>
+        <button type="button" class="btn tiny" data-beat-snap title="Roll each cut on the targeted video tracks to the nearest beat — nothing else moves">Snap cuts</button></span>`)}
+      ${lanes.length ? row("Re-cut", `<span class="insp-ctrls"><select data-beat-track title="The track whose clips go on the beat" style="width:auto;min-width:4.2em">${lanes.map((id) => `<option>${id}</option>`).join("")}</select>
+        every <select data-beat-every title="Beats per shot" style="width:auto;min-width:3.6em">${FableCutBeats.EVERY.map((n) => `<option value="${n}" ${n === bs.every ? "selected" : ""}>${n}</option>`).join("")}</select> beats</span>`) +
+        row("", `<span class="insp-ctrls"><button type="button" class="btn tiny" data-beat-retime title="Lay that track's clips back to back on the beat, from the music's start (one undo step)">Re-cut</button></span>`) : ""}` : ""}
+    </div>`;
+  }
   if (c.kind === "audio" && typeof FableCutFx !== "undefined") {
     html += `<div class="insp-section" data-fx-section><h3>${T("Audio effects")}</h3>${fxEditorHtml(c.fx, playheadOverClip(c) ? state.time - c.start : null)}</div>`;
   }
@@ -7089,7 +7674,7 @@ function renderInspector(lite) {
     const lanes = audioTrackIds().filter((id) => id !== c.track);
     html += `<div class="insp-section"><h3>${T("Auto-duck")}</h3>
       ${row(T("Under"), `<select data-duck-under title="${T("Lower this clip wherever there is sound on these tracks (dialogue / VO)")}">
-        <option value="">${T("All other audio tracks")}</option>${lanes.map((id) => `<option value="${id}">${id}</option>`).join("")}</select>`)}
+        <option value="">${T("All other audio tracks")}</option>${lanes.map((id) => `<option value="${escapeHtml(id)}">${escapeHtml(id)}</option>`).join("")}</select>`)}
       ${row(T("Amount"), `<span class="insp-ctrls"><input type="number" data-duck-amount min="-40" max="-1" step="1" value="${duckAmount()}" title="${T("How far to dip, dB")}" style="max-width:64px"> dB
         <button type="button" class="btn tiny" data-duck-run title="${T("Write duck keyframes on the selected clips")}">${T("Apply")}</button>
         ${duckN ? `<button type="button" class="btn tiny" data-duck-clear title="${T("Remove the ducking")}">${T("Clear")}</button>` : ""}</span>`)}
@@ -7100,7 +7685,7 @@ function renderInspector(lite) {
     const active = state.transFocus === (key === "transIn" ? "in" : "out");
     return `<div class="insp-row${active ? " trans-active" : ""}"><label class="insp-reset" data-reset="${key}" title="${T("Ctrl-click: reset · Shift-click: reset")}">${label}</label>
       <span class="insp-ctrls"><select data-k="${key}">${TRANSITIONS.map((x) => `<option value="${x}" ${x === (tr?.type || "none") ? "selected" : ""}>${enumLabel("transition", x)}</option>`).join("")}</select>
-       <input type="number" class="insp-dur" data-k="${key}Dur" step="0.1" min="0.1" value="${tr?.duration ?? 1}"></span></div>`;
+       <input type="number" class="insp-dur" data-k="${key}Dur" step="0.1" min="0.1" value="${escapeHtml(tr?.duration ?? 1)}"></span></div>`;
   };
   const curveSel = (label, k, tr) => tr?.type === "fade" && c.kind === "audio"
     ? row(label, `<select data-k="${k}" title="${T("Fade shape (audio)")}">${[["", T("Smooth (eased)")], ...Object.entries(AUDIO_FADE_CURVES).map(([v, l]) => [v, T(l)])].map(([v, l]) =>
@@ -7117,34 +7702,37 @@ function renderInspector(lite) {
   </div>`;
   if (c.kind === "text") {
     const fontGroup = (label, fonts) => fonts.length
-      ? `<optgroup label="${label}">${fonts.map((f) => `<option ${f === p.font ? "selected" : ""}>${f}</option>`).join("")}</optgroup>` : "";
-    const known = [...SYSTEM_FONTS, ...runtime.customFonts, ...GOOGLE_FONTS, ...runtime.googleLoaded];
+      ? `<optgroup label="${label}">${fonts.map((f) => `<option ${f === p.font ? "selected" : ""}>${escapeHtml(f)}</option>`).join("")}</optgroup>` : "";
+    const known = [...SYSTEM_FONTS, ...runtime.customFonts];
     html += `<div class="insp-section"><h3>${T("Text")}</h3>
-      ${row(T("Content"), `<textarea data-k="text">${p.text}</textarea>`, "", "text")}
+      ${row(T("Content"), `<textarea data-k="text">${escapeHtml(p.text)}</textarea>`, "", "text")}
+      <div data-count-add ${hasCount(p) ? "hidden" : ""}>${row("Number", `<button type="button" class="btn tiny" data-action="count-add" title="Add a number to the text that rolls from one value to another">Add a counting number</button>`)}</div>
+      <div data-count-rows ${hasCount(p) ? "" : "hidden"}>
+        ${row("Count", `<input type="number" data-k="count" step="${countStep(p)}" value="${fmtInspNum(p.count, countStep(p))}" title="The number shown where the text says ${COUNT_TOKEN} — keyframe it to roll">`, "count")}
+        ${row("Decimals", `<select data-k="countDecimals">${[0, 1, 2, 3, 4].map((d) => `<option ${d === (+p.countDecimals || 0) ? "selected" : ""}>${d}</option>`).join("")}</select>`, "", "countDecimals")}
+        ${row("Thousands", `<select data-k="countSeparator">${[["", "1000"], [",", "1,000"], [".", "1.000"]].map(([v, l]) => `<option value="${v}" ${v === (p.countSeparator || "") ? "selected" : ""}>${l}</option>`).join("")}</select>`, "", "countSeparator")}
+      </div>
       ${row(hasTextBox(p) && p.boxFit ? T("Max size") : T("Font size"),
         `<input type="range" data-k="fontSize" min="12" max="300" step="1" value="${fmtInspNum(p.fontSize, 1)}" title="${T("Ctrl/Cmd-click: reset to default")}">
          <span class="val" data-val="fontSize" data-unit="px">${fmtInspNum(p.fontSize, 1)}px</span>`, "fontSize")}
       ${row(T("Box W/H"), `<span class="insp-ctrls">
-        <input type="number" data-k="boxW" min="0" step="1" value="${p.boxW || 0}" title="${T("Width in px (0 = no box — hug content)")}" style="max-width:64px">
-        <input type="number" data-k="boxH" min="0" step="1" value="${p.boxH || 0}" title="${T("Height in px (0 = no box — hug content)")}" style="max-width:64px">
+        <input type="number" data-k="boxW" min="0" step="1" value="${escapeHtml(p.boxW || 0)}" title="${T("Width in px (0 = no box — hug content)")}" style="max-width:64px">
+        <input type="number" data-k="boxH" min="0" step="1" value="${escapeHtml(p.boxH || 0)}" title="${T("Height in px (0 = no box — hug content)")}" style="max-width:64px">
       </span>`, "", "boxW,boxH")}
       ${hasTextBox(p) ? check(T("Scale to fit"), "boxFit", !!p.boxFit) : ""}
-      ${row(T("Color"), `<span class="insp-ctrls"><input type="color" data-k="color" value="${p.color}">
-                      <input type="color" data-k="color2" value="${p.color2 || p.color}" title="${T("Gradient bottom color")}">
+      ${row(T("Color"), `<span class="insp-ctrls"><input type="color" data-k="color" value="${escapeHtml(p.color)}">
+                      <input type="color" data-k="color2" value="${escapeHtml(p.color2 || p.color)}" title="${T("Gradient bottom color")}">
                       <button class="btn tiny${p.color2 ? "" : " toggle on"}" data-action="grad-off" title="${T("Disable gradient")}">flat</button></span>`, "", "color,color2")}
       ${sel(T("Align"), "align", ["left", "center", "right", "justify"], p.align, "align")}
       ${hasTextBox(p) ? sel(T("V-align"), "vAlign", ["top", "middle", "bottom"], p.vAlign || "middle", "vAlign") : ""}
       ${sel(T("Direction"), "direction", ["auto", "ltr", "rtl"], p.direction || "auto", "direction")}
     </div>
     <div class="insp-section"><h3>${T("Font")}</h3>
-      ${row("Family", `<select data-k="font">
-        ${fontGroup("System", SYSTEM_FONTS)}
-        ${fontGroup("Library fonts", runtime.customFonts)}
-        ${fontGroup("Google fonts", [...new Set([...GOOGLE_FONTS, ...runtime.googleLoaded])])}
-        ${known.includes(p.font) ? "" : `<option selected>${p.font}</option>`}
+      ${row(T("Family"), `<select data-k="font">
+        ${fontGroup(T("System"), SYSTEM_FONTS)}
+        ${fontGroup(T("Library fonts"), runtime.customFonts)}
+        ${known.includes(p.font) ? "" : `<option selected>${escapeHtml(p.font)}</option>`}
       </select>`, "", "font")}
-      ${row(T("Google font"), `<input type="text" data-gfont placeholder="${T("Type any Google Font name…")}">
-        <button class="btn tiny" data-action="gfont-load">${T("Load")}</button>`)}
       ${sel(T("Weight"), "weight", [0, 300, 400, 500, 600, 700, 800, 900], p.weight)}
       ${check(T("Bold"), "bold", p.bold)}
       ${check(T("Italic"), "italic", p.italic)}
@@ -7154,19 +7742,24 @@ function renderInspector(lite) {
     </div>
     <div class="insp-section"><h3>${T("Text style")}</h3>
       ${slider("strokeWidth", 0, 20, 0.5, p.strokeWidth, "px")}
-      ${row(T("Stroke col."), `<input type="color" data-k="strokeColor" value="${p.strokeColor}">`, "", "strokeColor")}
-      ${row(T("Bg color"), `<input type="color" data-k="bgColor" value="${p.bgColor}">`, "", "bgColor")}
+      ${row(T("Stroke col."), `<input type="color" data-k="strokeColor" value="${escapeHtml(p.strokeColor)}">`, "", "strokeColor")}
+      ${row(T("Bg color"), `<input type="color" data-k="bgColor" value="${escapeHtml(p.bgColor)}">`, "", "bgColor")}
       ${slider("bgOpacity", 0, 1, 0.05, p.bgOpacity)}
+      ${sel("Bg shape", "bgShape", ["lines", "box"], p.bgShape === "box" ? "box" : "lines")}
       ${slider("textShadow", 0, 40, 1, p.textShadow)}
       ${slider("glow", 0, 100, 1, p.glow)}
-      ${row(T("Glow color"), `<input type="color" data-k="glowColor" value="${p.glowColor || p.color}">
+      ${row(T("Glow color"), `<input type="color" data-k="glowColor" value="${escapeHtml(p.glowColor || p.color)}">
         <button class="btn tiny${p.glowColor ? "" : " toggle on"}" data-action="glow-auto" title="${T("Glow uses the text color")}">auto</button>`, "", "glowColor")}
     </div>
     <div class="insp-section"><h3>${T("Title & caption")}</h3>
       ${row(T("Title style"), `<button type="button" class="btn tiny style-picker-btn" data-style-open title="${T("Pick a style — hover to preview it live")}"><span class="picker-name">${(TITLE_STYLES[c.styleName] || {}).label || "Choose…"}</span> ▾</button>
         <button class="btn tiny" data-action="title-shuffle" title="${T("Random style")}">${T("Shuffle")}</button>`)}
       ${row(T("Animation"), `<select data-k="textAnim">${TEXT_ANIMS.map((a) => `<option value="${a}" ${a === p.textAnim ? "selected" : ""}>${enumLabel("textAnim", a)}</option>`).join("")}</select>`, "", "textAnim")}
-      ${slider("wordRate", 0.05, 0.6, 0.01, p.wordRate, "s")}
+      ${p.textAnim === "highlight" ? row(T("Highlight"), `<input type="color" data-k="highlightColor" value="${escapeHtml(p.highlightColor || "#ffd166")}" title="The colour of the word being said">`, "", "highlightColor") : ""}
+      ${Array.isArray(p.wordTimes) && p.wordTimes.length ? `<div class="insp-note">${p.caption ? "Caption: its" : "Its"} ${p.wordTimes.length} words follow the speech${
+        FableCutCaptions.tokens(String(p.text || "")).length === p.wordTimes.length ? ", so Word rate doesn't apply"
+          : " — the text now has another number of words, so they are spread over the clip; Add captions again to re-time them"}.</div>`
+        : slider("wordRate", 0.05, 0.6, 0.01, p.wordRate, "s")}
     </div>`;
   }
   els.inspector.innerHTML = html;
@@ -7183,13 +7776,17 @@ function renderInspector(lite) {
   });
   els.inspector.querySelectorAll("[data-k]").forEach((input) => {
     const k = input.dataset.k;
+    let armed = null;   // the project as it was when a field / slider got focus; recorded on its first edit
     input.addEventListener("input", (e) => {
       if (!input.isConnected) return;
+      // a dropdown pick is a whole edit: one undo step each; a field or slider takes one per focus that edits
+      if (input.tagName === "SELECT") pushUndo();
+      else if (armed) { pushUndo(armed); armed = null; }
       if (input.type === "range" && (e.ctrlKey || e.metaKey)) return;
       let v = input.type === "checkbox" ? input.checked
         : input.type === "range" || input.type === "number" ? parseFloat(input.value)
           : input.value;
-      if (k === "weight") v = +v || 0;
+      if (k === "weight" || k === "countDecimals") v = +v || 0;
       if (k === "font") ensureFont(String(v));
       if (k === "name") { c.name = String(v); state.dirtyTimeline = true; }
       else if (k === "start") { c.start = Math.max(0, +v || 0); state.dirtyTimeline = true; inspPropGen++; }
@@ -7232,16 +7829,17 @@ function renderInspector(lite) {
         state.dirtyTimeline = true; inspPropGen++;
         if (k === "matte") renderInspector();
       }
-      else { c.props[k] = v; if (k === "text") state.dirtyTimeline = true; }
+      else { c.props[k] = v; if (k === "text") { state.dirtyTimeline = true; syncCountRows(c); } }
+      if (k === "countDecimals") renderInspector();   // the Count field steps by its last decimal
       const valEl = els.inspector.querySelector(`[data-val="${k}"]`);
       if (valEl) valEl.textContent = input.value + (valEl.dataset.unit || "");
       scheduleSave();
       if (ANIMATABLE.includes(k)) syncInspectorPlayhead();
     });
     input.addEventListener("focus", () => {
-      pushUndo();
+      if (input.tagName !== "SELECT") armed = undoSnapshot();
       if (ANIMATABLE.includes(k) && state.playing) pause();
-    }, { once: true });
+    });
   });
   els.inspector.querySelectorAll("[data-action]").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -7250,13 +7848,7 @@ function renderInspector(lite) {
       if (a === "keyoff") c.props.chromaKey = "";
       else if (a === "grad-off") c.props.color2 = "";
       else if (a === "glow-auto") c.props.glowColor = "";
-      else if (a === "gfont-load") {
-        const name = els.inspector.querySelector("[data-gfont]")?.value.trim();
-        if (!name) return;
-        ensureFont(name).then((ok) => { if (!ok) toast(`Couldn't load "${name}" from Google Fonts`); });
-        c.props.font = name;
-        toast(`Loading Google font "${name}"…`);
-      }
+      else if (a === "count-add") addCountingNumber(c);
       else if (a === "title-shuffle") {
         const keys = Object.keys(TITLE_STYLES).filter((k) => k !== "plain" && k !== c.styleName);
         applyTitleStyle(c, keys[Math.floor(Math.random() * keys.length)], { keepTransform: true });
@@ -7303,6 +7895,21 @@ function renderInspector(lite) {
     findSilences(sel.length ? sel : [c]);
   });
   els.inspector.querySelector("[data-sil-cut]")?.addEventListener("click", cutSilences);
+  els.inspector.querySelector("[data-beat-find]")?.addEventListener("click", () => findBeats(c));
+  els.inspector.querySelector("[data-beat-clear]")?.addEventListener("click", clearBeats);
+  els.inspector.querySelector("[data-beat-mark]")?.addEventListener("click", () => beatsAction({ markers: true }));
+  els.inspector.querySelector("[data-beat-snap]")?.addEventListener("click", () => beatsAction({ snap: true }));
+  els.inspector.querySelector("[data-beat-every]")?.addEventListener("change", (e) => {
+    try { localStorage.setItem(BEATS_KEY, JSON.stringify({ every: +e.target.value })); } catch { }
+  });
+  els.inspector.querySelector("[data-beat-retime]")?.addEventListener("click", () => beatsAction({ retime: {
+    track: els.inspector.querySelector("[data-beat-track]")?.value,
+    every: +(els.inspector.querySelector("[data-beat-every]")?.value || 2) } }));
+  const rfTargets = () => { const sel = selectedClips().filter((x) => x.kind === "video" || x.kind === "image"); return sel.length ? sel : [c]; };
+  els.inspector.querySelector("[data-rf-follow]")?.addEventListener("click", () =>
+    reframeClips(rfTargets(), { follow: true, smooth: +(els.inspector.querySelector("[data-rf-smooth]")?.value || 0.5) }));
+  els.inspector.querySelector("[data-rf-centre]")?.addEventListener("click", () => reframeClips(rfTargets(), { follow: false }));
+  els.inspector.querySelector("[data-rf-cancel]")?.addEventListener("click", () => { reframeRun.cancel = true; });
   els.inspector.querySelector("[data-sil-clear]")?.addEventListener("click", clearSilences);
   els.inspector.querySelector("[data-norm-target]")?.addEventListener("change", (e) => {
     try { localStorage.setItem(NORMALIZE_KEY, e.target.value); } catch { }
@@ -7448,7 +8055,7 @@ function syncInspectorPlayhead() {
     if (active === input) continue;
     const v = p[k];
     if (typeof v !== "number" || isNaN(v)) continue;
-    const next = fmtInspNum(v, input.type === "range" ? input.step : undefined);
+    const next = fmtInspNum(v, input.type === "range" || k === "count" ? input.step : undefined);   // Count: the decimals its title shows
     if (input.type === "range") {
       // Thumb saturates at the slider's ends; the label keeps the true value,
       // so an out-of-range keyframe doesn't churn the input every frame.
@@ -7477,6 +8084,26 @@ function syncInspectorPlayhead() {
   syncInspectorOffClip(c); // after the class pass, so ◆ titles read the fresh "on" state
 }
 
+/** The Count field's step: one unit of its last decimal. */
+const countStep = (p) => +(10 ** -clamp(Math.round(+p.countDecimals || 0), 0, 4)).toFixed(4);
+/** Typing {count} in the text brings up its fields (and taking it out, the button again). */
+function syncCountRows(c) {
+  const on = hasCount(c.props), add = els.inspector.querySelector("[data-count-add]"), rows = els.inspector.querySelector("[data-count-rows]");
+  if (add) add.hidden = on;
+  if (rows) rows.hidden = !on;
+}
+/** Put {count} in a title and roll it: 0 → its value (100 if none) over the clip's first 1.5 s. */
+function addCountingNumber(c) {
+  const text = String(c.props.text || "");
+  if (!hasCount(c.props)) c.props.text = text + (!text || /\s$/.test(text) ? "" : " ") + COUNT_TOKEN;
+  if (!c.keyframes?.count?.length) {
+    const to = +c.props.count || 100;
+    (c.keyframes ||= {}).count = [{ t: 0, v: 0 }, { t: +Math.min(1.5, c.duration).toFixed(3), v: to, ease: "ease-out" }];
+  }
+  inspPropGen++;
+  state.dirtyTimeline = true;
+}
+
 /* ── Keyframe graphs (program-monitor left gutter) ── */
 const KF_GRAPH_LABEL = {
   x: "Pos X", y: "Pos Y", scale: "Scale", rotation: "Rotation", opacity: "Opacity",
@@ -7485,7 +8112,7 @@ const KF_GRAPH_LABEL = {
   invert: "Invert", temperature: "Temp", tint: "Tint", vignette: "Vignette",
   cornerRadius: "Radius", shake: "Shake", rgbSplit: "RGB", grain: "Grain",
   fontSize: "Size", letterSpacing: "Track", glow: "Glow",
-  anchorX: "Anchor X", anchorY: "Anchor Y", trimStart: "Trim start", trimEnd: "Trim end", trimOffset: "Trim offset", pathOffset: "Path offset",
+  anchorX: "Anchor X", anchorY: "Anchor Y", trimStart: "Trim start", trimEnd: "Trim end", trimOffset: "Trim offset", pathOffset: "Path offset", count: "Count",
 };
 function toggleKfGraph(key) {
   if (!ANIMATABLE.includes(key)) return;
@@ -7739,8 +8366,8 @@ function setMonitorMode(mode) {
   if (mode === "program") {
     pauseSource();
   } else {
-    // Leaving Program for Source — stop sequence playback
-    if (state.playing) pause();
+    // Leaving Program for Source — stop sequence playback, and a sound still finishing after its end
+    if (state.playing) pause(); else stopLateVoices();
   }
   state.monitorMode = mode;
   syncMonitorModeUI();
@@ -7864,7 +8491,7 @@ function updateSourceScrub() {
 }
 function syncPlayButton() {
   const on = isSourceMode() ? state.source.playing : state.playing;
-  els.btnPlay.textContent = on ? "⏸" : "▶";
+  els.btnPlay.innerHTML = glyph(on ? "pause" : "play");
   els.btnPlay.classList.toggle("on", on);
 }
 /** Brief white border flash over the canvas (Project → Source feedback). */
@@ -7965,7 +8592,7 @@ async function playSource() {
     toast(T("Double-click a clip in Project or the timeline to load Source"));
     return;
   }
-  if (state.playing) pause();
+  if (state.playing) pause(); else stopLateVoices();   // the timeline's sound, also one finishing after its end
   if (state.audioHold) setAudioHold(false);
   const dur = sourceDur();
   const end = state.source.out != null ? Math.min(state.source.out, dur) : dur;
@@ -7984,7 +8611,9 @@ async function playSource() {
   audio.ctx.resume();
   state.source.playing = true;
   syncPlayButton();
-  noteActivity();
+  noteActivity();   // may wake the loop, which clears the frame clock
+  lastTs = performance.now();   // the clock starts here, with the media
+  syncSourceMedia();   // start the media with the clock, without waiting a frame
 }
 function toggleTransportPlay() {
   // Space always resumes forward — drop a reverse / crawl rate left by J or K+L
@@ -8149,6 +8778,7 @@ function beginTcEntry(el, kind, initial) {
   input.spellcheck = false;
   input.autocomplete = "off";
   input.title = T("Enter to go · Esc to cancel (see ? for formats)");
+  if (window.matchMedia?.("(pointer: coarse)").matches) input.inputMode = "decimal";
   input.value = initial ?? fmt(base);
   // Sit exactly over the readout it replaces: same font, a hair of padding
   // for relative "+30" entries, no taller than the line (IN/OUT rows stack).
@@ -8372,6 +9002,8 @@ function getClipEl(c) {
   return el;
 }
 function releaseClipEl(id) {
+  bgSeg.masks.delete(id);
+  stopLateVoice(id);   // a sound it was still playing late goes with it
   const el = runtime.clipEls.get(id);
   if (el) { try { el.pause(); el.src = ""; } catch { } runtime.clipEls.delete(id); }
   const chain = runtime.clipGain.get(id);
@@ -8492,6 +9124,12 @@ function loadFxWorklet(ctx) {
   return p;
 }
 const FX_WORKLET_TYPES = { limiter: "fablecut-limiter", gate: "fablecut-gate", pitch: "fablecut-pitch" };
+/** Does the open sequence's mix use an effect from fx-worklet.js (on a clip, track, bus or the master)? */
+function mixUsesFxWorklet() {
+  const uses = (list) => Array.isArray(list) && list.some((e) => e && e.on !== false && FX_WORKLET_TYPES[e.type]);
+  return uses(project.master?.fx) || (project.tracks || []).some((t) => uses(t.fx)) || (project.buses || []).some((x) => uses(x.fx)) ||
+    mediaClips().some((c) => uses(c.fx));
+}
 function normFx(list) {
   if (!Array.isArray(list) || !list.length) return undefined;
   const out = typeof FableCutFx !== "undefined" ? FableCutFx.normalizeFx(list) : list;
@@ -8981,6 +9619,8 @@ async function denoiseClips(clips, level) {
     toast(`Reducing noise (${level})…`);
     for (const id of bases) {
       const base = getMedia(id);
+      // the licence of the file being cleaned, read now: the entry may point at another file by the time it's done
+      const lic = base && base.license ? { ...base.license } : null;   // base: gone if removed meanwhile (caught below)
       try {
         const r = await fetch("/api/denoise", { method: "POST", body: JSON.stringify({ src: base.src, amount: level }) })
           .then(async (x) => { const j = await x.json(); if (!x.ok) throw new Error(j.error || x.status); return j; });
@@ -8988,9 +9628,10 @@ async function denoiseClips(clips, level) {
         if (!m) {
           m = { id: "m_" + uid(), name: r.name, kind: "audio", src: r.src, duration: r.duration, folderId: base.folderId || null,
             derivedFrom: base.id, denoise: level };
+          if (lic) m.license = lic;   // the credit stays with the sound
           if (r.channels) m.channels = r.channels;
           project.media.push(m);
-        }
+        } else if (lic && !m.license) m.license = lic;   // a copy made before the file had a licence
         swap.set(id, m.id);
       } catch (err) {
         toast(`Noise reduction failed: ${err.message || err}`);
@@ -9146,12 +9787,700 @@ function cutSilences() {
   renderInspector();
   toast(`Cut ${cut} silence${cut === 1 ? "" : "s"} · ${secs.toFixed(1)} s shorter`);
 }
+
+/* ── Transcripts: local whisper-cli, kept per file by the server.
+   The Transcript tab shows the timeline's words: click one to go there, select
+   some and press Delete (or Cut) to extract them, find a phrase and cut every
+   time it is said — the same spans and extract ops as fablecut_transcribe. ── */
+const TRANSCRIBE_KEY = "fablecut-transcribe";
+const trState = { open: false, built: false, busy: null, sig: "", words: [], sel: null, anchor: null, drag: false, query: "", hits: [], now: -1 };
+const transcriptCache = new Map();   // src → validated transcript | false (none) | Promise while asking the server
+const transcriptHeld = new Map();    // src → the last transcript (or false) shown, kept while a refresh is pending
+const transcriptStale = new Set();   // srcs whose shown transcript the server hasn't confirmed (a failed read or save)
+let transcriptGen = 0;               // bumps whenever a transcript arrives or changes: the tab redraws
+function transcribeSettings() {
+  let o = {};
+  try { o = JSON.parse(localStorage.getItem(TRANSCRIBE_KEY) || "{}"); } catch { }
+  let model = FableCutTranscribe.DEFAULT_MODEL, language = null, captionStyle = null;
+  try { model = FableCutTranscribe.model(o.model); } catch { }
+  try { language = FableCutTranscribe.language(o.language); } catch { }
+  try { captionStyle = typeof FableCutCaptions !== "undefined" && o.captionStyle ? FableCutCaptions.style(o.captionStyle) : null; } catch { }
+  return { model, language, captionStyle };
+}
+function saveTranscribeSettings(patch) {
+  try { localStorage.setItem(TRANSCRIBE_KEY, JSON.stringify({ ...transcribeSettings(), ...patch })); } catch { }
+}
+/** The transcript of a file, if it is here already. */
+function transcriptOf(src) {
+  const d = transcriptCache.get(src);
+  return d && !(d instanceof Promise) ? d : null;
+}
+/** Ask the server for a file's transcript (once; `force` asks again). Resolves to it, or false. */
+function loadTranscript(src, force = false) {
+  const have = transcriptCache.get(src);
+  if (!force && have !== undefined) return have instanceof Promise ? have : Promise.resolve(have);
+  return readTranscript(src).then((r) => r.doc);
+}
+/** One read from the server → {doc, ok}: ok only when this read answered (a transcript, or that
+   there is none) and no later read has replaced it. A read that fails (a server error, no network,
+   a document that doesn't validate) keeps what was shown, marked unconfirmed. */
+function readTranscript(src) {
+  let p = null;
+  const read = fetch("/api/transcript?src=" + encodeURIComponent(src))
+    .then((r) => (r.ok ? r.json() : r.status === 404 ? { transcript: null } : Promise.reject(new Error("HTTP " + r.status))))
+    .then((j) => {
+      const d = j && j.transcript ? FableCutTranscribe.validate(j.transcript) : false;
+      const latest = transcriptCache.get(src) === p;
+      if (latest) { setTranscript(src, d); transcriptStale.delete(src); }
+      return { doc: d, ok: latest };
+    })
+    .catch(() => {
+      const d = transcriptHeld.get(src) || false;
+      if (transcriptCache.get(src) === p) { setTranscript(src, d); transcriptStale.add(src); }
+      return { doc: d, ok: false };
+    });
+  p = read.then((r) => r.doc);
+  transcriptCache.set(src, p);
+  return read;
+}
+function setTranscript(src, d) {
+  transcriptCache.set(src, d);
+  transcriptHeld.set(src, d);
+  transcriptGen++;
+}
+function onTranscriptEvent(data) {
+  let src = null;
+  try { src = JSON.parse(data).src; } catch { }
+  if (!src) return;
+  loadTranscript(src, true).then(() => renderTranscript(true));
+}
+
+/** The local bridge returns source seconds. Validate before writing the shared transcript. */
+async function transcribeFile(src, { model, language, onProgress, signal }) {
+  if (!window.cutlineTranscribe) throw new Error("Local whisper-cli transcription is unavailable");
+  const duration = project.media.find((x) => x.src === src)?.duration || null;
+  signal.throwIfAborted();
+  const result = await window.cutlineTranscribe({ src, language, model, duration, signal });
+  signal.throwIfAborted();
+  const words = result.words.map(({ w, s, e }) => [w, s, e]);
+  const doc = FableCutTranscribe.validate({ src, model: "whisper-cli", language: language || "auto", duration, created: new Date().toISOString(), words });
+  onProgress(1);
+  const response = await fetch("/api/transcript?src=" + encodeURIComponent(src), {
+    method: "POST", body: JSON.stringify({ ...doc, sourceVersion: result.sourceVersion }), signal,
+  }).catch(() => null);
+  signal.throwIfAborted();
+  if (response?.status === 409) throw new Error(uiLocale() === "zh-CN" ? "源文件已更改，请重新转录" : "Source file changed. Transcribe it again.");
+  const saved = response?.ok === true;
+  setTranscript(src, doc);
+  if (saved) transcriptStale.delete(src); else transcriptStale.add(src);
+  return { doc, saved };
+}
+/** Transcribe files one after another. `beat(fraction)` hears about progress (an agent's job). */
+async function transcribeSrcs(srcs, opts = transcribeSettings(), beat = null) {
+  if (trState.busy) throw new Error("this tab is already transcribing — wait for it, or cancel it");
+  const busy = trState.busy = { srcs, i: 0, frac: 0, cancel: false, controller: new AbortController(), beat: () => beat?.((busy.i + busy.frac) / srcs.length) };
+  const out = { done: [], failed: [], cancelled: false };
+  renderTranscript(true);
+  try {
+    for (let i = 0; i < srcs.length; i++) {
+      busy.i = i; busy.frac = 0;
+      paintTranscribeBusy();
+      busy.beat();
+      try {
+        const r = await transcribeFile(srcs[i], {
+          ...opts, signal: busy.controller.signal,
+          onProgress: (f) => { busy.frac = f; paintTranscribeBusy(); busy.beat(); },
+        });
+        out.done.push({ src: srcs[i], words: r.doc.words.length, language: r.doc.language, saved: r.saved });
+      } catch (e) {
+        if (busy.cancel) { out.cancelled = true; break; }
+        out.failed.push({ src: srcs[i], error: String((e && e.message) || e) });
+      }
+    }
+  } finally {
+    trState.busy = null;
+    renderTranscript(true);
+    if (!out.cancelled && !out.failed.length && out.done.some(d => d.saved)) window.cutlineHost?.notify('Transcription complete');
+  }
+  return out;
+}
+function cancelTranscribe() {
+  if (!trState.busy) return;
+  trState.busy.cancel = true;
+  trState.busy.controller.abort();
+}
+
+/** Each linked group that sounds (its audio stems, else the clip), as on the timeline. */
+function transcriptGroups() {
+  return speechGroups(project.clips).map((g) => g.filter(clipRenders)).filter((g) => {
+    const m = g.length && getMedia(g[0].mediaId);
+    // a picture with its sound turned off, or a file with no audio stream, has nothing to say
+    return m && m.audioChannels !== 0 && !(g.length === 1 && g[0].kind === "video" && +(g[0].props?.volume ?? 1) === 0);
+  });
+}
+/** The timeline's words, every transcribed clip, in time order (transcribe.js layout). */
+function transcriptWords() {
+  const entries = [];
+  for (const g of transcriptGroups()) {
+    const d = transcriptOf(getMedia(g[0].mediaId).src);
+    if (d) entries.push({ clip: g[0], words: d.words });
+  }
+  return FableCutTranscribe.layout(entries);
+}
+/** What Transcribe works on: the selected clips' files, else every file on the timeline without a transcript. */
+function transcribeTargets() {
+  const groups = transcriptGroups();
+  // a selected clip picks the file its speech group is heard from (a picture's sound may come
+  // from denoised stems, another file): the group counts when it or a clip linked to it is selected
+  const picked = new Set();
+  for (const g of groups) {
+    const ids = new Set(withLinked(g).map((c) => c.id));
+    if ([...ids].some((id) => state.selIds.has(id))) picked.add(getMedia(g[0].mediaId).src);
+  }
+  const srcs = [...new Set(groups.map((g) => getMedia(g[0].mediaId).src))];
+  const sel = srcs.filter((s) => picked.has(s));
+  if (sel.length) return { srcs: sel, selected: true };
+  // a selection with no speech in it (a title) never turns into a timeline-wide action
+  if (state.selIds.size) return { srcs: [], selected: false, none: true };
+  const missing = srcs.filter((s) => transcriptCache.get(s) === false);
+  // every file has a transcript already (an agent may have made them): the button offers them all again
+  if (!missing.length && srcs.length && srcs.every((s) => transcriptCache.get(s) && !(transcriptCache.get(s) instanceof Promise)))
+    return { srcs, selected: false, again: true };
+  return { srcs: missing, selected: false };
+}
+/** What the words' places depend on: the timeline and the transcripts. */
+function transcriptWordsSig() {
+  return silenceSig() + "|" + transcriptGen;
+}
+/** What the tab shows: that, and the clip selection (the Transcribe button follows it). */
+function transcriptSig() {
+  return transcriptWordsSig() + "|" + [...state.selIds].join(",");
+}
+
+function buildTranscriptPage() {
+  const Tr = FableCutTranscribe, root = els.transcriptPage, set = transcribeSettings();
+  root.innerHTML = `<div class="tr-head">
+      <div class="tr-row">
+        <button type="button" class="btn primary" data-tr-go></button>
+        <span class="tr-lbl">whisper-cli</span>
+        <select data-tr-lang title="${T("The language spoken. Auto-detect works for most; pick it when a clip is short or mixes languages")}">
+          <option value="auto">${T("Auto-detect")}</option>${Object.entries(Tr.LANGUAGES).sort((a, b) => a[1].localeCompare(b[1])).map(([k, n]) =>
+            `<option value="${k}" ${k === set.language ? "selected" : ""}>${n}</option>`).join("")}</select>
+      </div>
+      <div class="tr-busy hidden" data-tr-busy><span data-tr-busy-text></span><span class="tr-bar"><i data-tr-bar></i></span>
+        <button type="button" class="btn tiny" data-tr-cancel title="${T("Stop transcribing (what is done is kept)")}">${T("Cancel")}</button></div>
+      <div class="tr-row">
+        <input type="search" data-tr-find placeholder="${T("Find words…")}" spellcheck="false" title="${T("A word or phrase; case and punctuation don't matter. Enter goes to the next one")}">
+        <span class="tr-count" data-tr-count></span>
+        <button type="button" class="btn tiny" data-tr-cut-found disabled title="${T("Extract every place it is said, on the targeted tracks (one undo step)")}">${T("Cut all")}</button>
+        <button type="button" class="btn tiny" data-tr-copy title="${T("Copy the transcript as text, with timecodes")}">${T("Copy")}</button>
+      </div>
+      <div class="tr-row">
+        <span class="tr-lbl">${T("Captions")}</span>
+        <select data-tr-cap-style title="${T("The captions' look: subtitle, karaoke (words light up as said), highlight (the word being said in colour), word pop, boxed, neon, minimal, comic, typed or bold yellow")}">${Object.entries(FableCutCaptions.STYLES).map(([k, st]) =>
+          `<option value="${k}" ${k === (set.captionStyle || FableCutCaptions.DEFAULT_STYLE) ? "selected" : ""}>${escapeHtml(T(st.label))}</option>`).join("")}</select>
+        <button type="button" class="btn tiny" data-tr-cap-add title="${T("Make captions from these words, timed word by word, on a video lane above the edit (replaces the captions there; one undo step)")}">${T("Add captions")}</button>
+        <button type="button" class="btn tiny" data-tr-cap-file="srt" title="${T("Download the timeline's captions as a SubRip file")}">SRT</button>
+        <button type="button" class="btn tiny" data-tr-cap-file="vtt" title="${T("Download the timeline's captions as a WebVTT file")}">VTT</button>
+        <button type="button" class="btn tiny" data-tr-cap-import title="${T("Place the captions of an SRT or WebVTT file")}">${T("Import…")}</button>
+        <input type="file" accept=".srt,.vtt,text/vtt,application/x-subrip" data-tr-cap-input hidden>
+      </div>
+      <div class="tr-note">${T("Caption last: a cut through a caption doesn't re-time its words, so add captions again after changing the edit.")}</div>
+    </div>
+    <div class="tr-body" data-tr-body tabindex="0"></div>
+    <div class="tr-foot hidden" data-tr-foot><span data-tr-sel></span>
+      <button type="button" class="btn tiny" data-tr-cut-sel title="${T("Extract the selected words and the pause after them, on the targeted tracks (Delete)")}">${T("Cut")}</button></div>`;
+  const q = (s) => root.querySelector(s);
+  trState.el = { go: q("[data-tr-go]"), busy: q("[data-tr-busy]"), busyText: q("[data-tr-busy-text]"), bar: q("[data-tr-bar]"),
+    find: q("[data-tr-find]"), count: q("[data-tr-count]"), cutFound: q("[data-tr-cut-found]"), body: q("[data-tr-body]"),
+    foot: q("[data-tr-foot]"), selText: q("[data-tr-sel]") };
+  const E = trState.el;
+  E.find.value = trState.query;
+  E.go.addEventListener("click", transcribeFromTab);
+  q("[data-tr-cancel]").addEventListener("click", cancelTranscribe);
+  q("[data-tr-lang]").addEventListener("change", (e) => saveTranscribeSettings({ language: e.target.value === "auto" ? null : e.target.value }));
+  E.find.addEventListener("input", () => { trState.query = E.find.value; findTranscript(); });
+  E.find.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); nextTranscriptHit(e.shiftKey ? -1 : 1); }
+    if (e.key === "Escape" && E.find.value) { e.stopPropagation(); E.find.value = ""; trState.query = ""; findTranscript(); }
+  });
+  E.cutFound.addEventListener("click", () => {
+    const n = trState.hits.length;
+    if (n) cutTranscriptRuns(trState.hits, `${n} × "${trState.query.trim()}"`);
+  });
+  q("[data-tr-copy]").addEventListener("click", copyTranscript);
+  q("[data-tr-cap-style]").addEventListener("change", (e) => saveTranscribeSettings({ captionStyle: e.target.value }));
+  q("[data-tr-cap-add]").addEventListener("click", () => addCaptionsFromTranscript(q("[data-tr-cap-style]").value));
+  root.querySelectorAll("[data-tr-cap-file]").forEach((b) => b.addEventListener("click", () => downloadCaptions(b.dataset.trCapFile)));
+  const capInput = q("[data-tr-cap-input]");
+  q("[data-tr-cap-import]").addEventListener("click", () => capInput.click());
+  capInput.addEventListener("change", async () => {
+    const f = capInput.files && capInput.files[0];
+    capInput.value = "";
+    if (!f) return;
+    let list;
+    const st = q("[data-tr-cap-style]").value;
+    try { list = FableCutCaptions.parse(await f.text()); } catch (e) { toast(e.message); return; }
+    const m = FableCutCaptions.metrics(st, project.width, project.height);
+    placeCaptions(FableCutCaptions.fit(list, m.chars, m.lines), st, `from ${f.name}`);
+  });
+  q("[data-tr-cut-sel]").addEventListener("click", cutTranscriptSelection);
+  E.body.addEventListener("mousedown", (e) => {
+    const tc = e.target.closest(".tr-tc");
+    if (tc) { goToTranscriptTime(+tc.dataset.t); return; }
+    const w = e.target.closest(".tw");
+    if (!w || e.button !== 0) return;
+    e.preventDefault();
+    E.body.focus({ preventScroll: true });
+    const k = +w.dataset.k;
+    if (e.shiftKey && trState.anchor != null) trState.sel = { i: Math.min(trState.anchor, k), j: Math.max(trState.anchor, k) };
+    else { trState.anchor = k; trState.sel = { i: k, j: k }; goToTranscriptTime(trState.words[k].s); }
+    trState.drag = true;
+    paintTranscriptMarks();
+  });
+  E.body.addEventListener("mouseover", (e) => {
+    if (!trState.drag) return;
+    const w = e.target.closest(".tw");
+    if (!w || trState.anchor == null) return;
+    const k = +w.dataset.k;
+    trState.sel = { i: Math.min(trState.anchor, k), j: Math.max(trState.anchor, k) };
+    paintTranscriptMarks();
+  });
+  window.addEventListener("mouseup", () => { trState.drag = false; });
+  // Delete anywhere in this tab means the words, never the timeline's clips: with none selected it does
+  // nothing; in the Find box it edits the text
+  root.addEventListener("keydown", (e) => {
+    if ((e.key === "Delete" || e.key === "Backspace") && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.stopPropagation();
+      if (isTypingTarget(e.target)) return;
+      e.preventDefault();
+      if (trState.sel) cutTranscriptSelection();
+    } else if (e.key === "Escape" && trState.sel && !isTypingTarget(e.target)) {
+      e.preventDefault(); e.stopPropagation();
+      trState.sel = null; trState.anchor = null;
+      paintTranscriptMarks();
+    }
+  });
+  trState.built = true;
+}
+function renderTranscript(force = false) {
+  if (!trState.open || !els.transcriptPage) return;
+  if (typeof FableCutTranscribe === "undefined") { els.transcriptPage.innerHTML = `<div class="tr-empty">${T("Transcript module missing — reload the editor.")}</div>`; return; }
+  if (!trState.built) buildTranscriptPage();
+  const groups = transcriptGroups();
+  for (const g of groups) {
+    const src = getMedia(g[0].mediaId).src;
+    if (!transcriptCache.has(src)) loadTranscript(src).then(() => renderTranscript(true));
+  }
+  paintTranscribeBusy();
+  const sig = transcriptSig();
+  if (!force && sig === trState.sig) return;
+  trState.sig = sig;
+  const Tr = FableCutTranscribe, E = trState.el;
+  const words = trState.words = transcriptWords();
+  trState.wsig = transcriptWordsSig();
+  const tgt = transcribeTargets();
+  const count = tgt.srcs.length;
+  E.go.textContent = tgt.selected ? T("Transcribe selected ({count})", { count })
+    : tgt.again ? T("Transcribe again ({count})", { count })
+    : count === 1 ? T("Transcribe {count} file", { count })
+    : count ? T("Transcribe {count} files", { count }) : T("Transcribe");
+  E.go.disabled = !!trState.busy || !count;
+  E.go.title = tgt.again ? T("Transcribe all files again in the selected language, or select clips to redo just those.")
+    : count ? T("Transcribe with local whisper-cli. Select clips to transcribe just those, or again")
+    : tgt.none ? T("Select clips with speech, or clear the selection to transcribe the timeline.")
+    : T("Put clips with speech on the timeline first");
+  const missing = [...new Set(groups.map((g) => getMedia(g[0].mediaId)).filter((m) => transcriptCache.get(m.src) === false).map((m) => m.name || m.src))];
+  let html = "";
+  if (!groups.length) html = `<div class="tr-empty">${T("For timed words, install whisper-cli and set CUTLINE_WHISPER_MODEL to a local model file, or import an SRT or VTT subtitle file.")}</div>`;
+  else {
+    if (missing.length) {
+      const files = missing.slice(0, 6).join(", ");
+      const more = missing.length > 6 ? " · " + T("and {count} more", { count: missing.length - 6 }) : "";
+      html += `<div class="tr-note">${escapeHtml(T("No transcript yet for {files}", { files }) + more)}</div>`;
+    }
+    // which model and language made these words, so wrong words point at the fix
+    const docs = groups.map((g) => transcriptCache.get(getMedia(g[0].mediaId).src)).filter((d) => d && d.words);
+    const made = new Map();
+    for (const d of docs) made.set(JSON.stringify([d.model ?? null, d.language ?? null]), d);
+    if (made.size) {
+      const said = [...made.values()].map((d) => {
+        const model = d.model == null ? T("Unknown model") : Tr.MODELS[d.model]?.label || d.model;
+        const lang = d.language == null ? T("Unknown language") : d.language === "" || d.language === "auto" ? T("Auto-detect") : Tr.LANGUAGES[d.language] || d.language;
+        return `${escapeHtml(model)}, ${escapeHtml(lang)}`;
+      });
+      html += `<div class="tr-note tr-made">${said.join("; ")}</div>`;
+    }
+    if (!words.length && !missing.length) html += `<div class="tr-empty">${[...transcriptCache.values()].some((v) => v instanceof Promise) ? T("Loading…") : T("No words in these clips.")}</div>`;
+    for (const s of Tr.segments(words)) {
+      let p = "";
+      for (let k = s.i; k <= s.j; k++) p += (k > s.i ? " " : "") + `<span class="tw" data-k="${k}">${escapeHtml(words[k].w)}</span>`;
+      html += `<p class="tr-seg"><span class="tr-tc" data-t="${s.from}" title="Go to ${fmt(s.from)}">${fmt(s.from)}</span>${p}</p>`;
+    }
+  }
+  E.body.innerHTML = html;
+  trState.now = -1;
+  // the selection stands only while the words are the same ones
+  const key = words.map((x) => x.s + x.w).join("|");
+  if (key !== trState.wordsKey) { trState.sel = null; trState.anchor = null; }
+  trState.wordsKey = key;
+  findTranscript(true);
+}
+/** Go to a time from the transcript: the Program monitor shows it, as markers and placements do. */
+function goToTranscriptTime(t) {
+  if (isSourceMode()) setMonitorMode("program");
+  setTime(t);
+}
+function paintTranscribeBusy() {
+  const E = trState.el, b = trState.busy;
+  if (!E) return;
+  E.busy.classList.toggle("hidden", !b);
+  if (!b) return;
+  const name = (project.media.find((m) => m.src === b.srcs[b.i])?.name) || b.srcs[b.i].split("/").pop();
+  const frac = (b.i + b.frac) / b.srcs.length;
+  E.busyText.textContent = `${T("Transcribing…")} ${name} (${b.i + 1}/${b.srcs.length}) · ${Math.round(100 * frac)}%`;
+  E.bar.style.width = `${Math.round(100 * frac)}%`;
+}
+function findTranscript(keepSel = false) {
+  const E = trState.el;
+  if (!E) return;
+  const q = trState.query.trim();
+  trState.hits = q ? FableCutTranscribe.find(trState.words, q) : [];
+  const count = trState.hits.length;
+  E.count.textContent = q ? T("{count} found", { count }) : "";
+  E.cutFound.disabled = !count;
+  E.cutFound.textContent = count ? T("Cut {count}", { count }) : T("Cut all");
+  if (!keepSel) trState.hitAt = -1;
+  paintTranscriptMarks();
+}
+function nextTranscriptHit(dir) {
+  const h = trState.hits;
+  if (!h.length) return;
+  trState.hitAt = ((trState.hitAt ?? -1) + dir + h.length) % h.length;
+  const run = h[trState.hitAt];
+  trState.sel = { i: run.i, j: run.j };
+  trState.anchor = run.i;
+  goToTranscriptTime(trState.words[run.i].s);
+  paintTranscriptMarks();
+  trState.el.body.querySelector(`.tw[data-k="${run.i}"]`)?.scrollIntoView({ block: "center" });
+}
+function paintTranscriptMarks() {
+  const E = trState.el;
+  if (!E) return;
+  const hit = new Set();
+  for (const r of trState.hits) for (let k = r.i; k <= r.j; k++) hit.add(k);
+  const s = trState.sel;
+  for (const el of E.body.querySelectorAll(".tw")) {
+    const k = +el.dataset.k;
+    el.classList.toggle("hit", hit.has(k));
+    el.classList.toggle("sel", !!s && k >= s.i && k <= s.j);
+  }
+  E.foot.classList.toggle("hidden", !s);
+  if (s) {
+    const w = trState.words;
+    const txt = FableCutTranscribe.text(w, s.i, s.j);
+    const count = s.j - s.i + 1;
+    E.selText.textContent = `${count === 1 ? T("{count} word", { count }) : T("{count} words", { count })} · ${(w[s.j].e - w[s.i].s).toFixed(1)} s · “${txt.length > 60 ? txt.slice(0, 57) + "…" : txt}”`;
+  }
+}
+function cutTranscriptSelection() {
+  const s = trState.sel;
+  if (!s) return;
+  cutTranscriptRuns([s], `${s.j - s.i + 1} word${s.j === s.i ? "" : "s"}`);
+}
+/** Extract the words of each run (and the pause after them) on the targeted tracks: one undo step. */
+function cutTranscriptRuns(runs, label) {
+  // the words were placed on the timeline as it was at the last redraw: it may have moved since
+  if (transcriptWordsSig() !== trState.wsig) { renderTranscript(true); toast("The timeline changed — find or select the words again"); return; }
+  const spans = FableCutTranscribe.cutSpans(trState.words, runs, { fps: projectFps() });
+  if (!spans.length) { toast("Too short to cut"); return; }
+  const snap = undoSnapshot();
+  let cut = 0, secs = 0;
+  for (const sp of spans.slice().sort((a, b) => b.from - a.from)) {
+    if (!EDIT.liftRange(sp.from, sp.to, true)) { cut++; secs += sp.to - sp.from; }
+  }
+  if (!cut) { state.dirtyTimeline = true; toast("Nothing was cut — target the clip's tracks first (or unlock them)"); return; }
+  pushUndo(snap);
+  pruneSelection();
+  state.dirtyTimeline = true;
+  scheduleSave();
+  trState.sel = null; trState.anchor = null;
+  renderTranscript(true);
+  toast(`Cut ${label} · ${secs.toFixed(1)} s shorter`);
+}
+function copyTranscript() {
+  const lines = FableCutTranscribe.segments(trState.words).map((s) => `[${fmt(s.from)}] ${s.text}`);
+  if (!lines.length) { toast("Nothing to copy yet"); return; }
+  navigator.clipboard.writeText(lines.join("\n")).then(() => toast(`Copied ${lines.length} line${lines.length === 1 ? "" : "s"}`), () => toast("Couldn't copy — the browser refused"));
+}
+async function transcribeFromTab() {
+  // what the click meant is taken now (its files, its model and language); a selection already names its files
+  let tgt = transcribeTargets();
+  const opts = transcribeSettings();
+  if (!tgt.selected && !tgt.none) {
+    // transcripts being re-read (another tab saved one) decide which files are left: wait for
+    // those of this timeline's files (a few seconds at most), then take the targets again,
+    // unless the timeline or the selection changed meanwhile
+    const at = silenceSig() + "|" + [...state.selIds].join(",");
+    const srcs = new Set(transcriptGroups().map((g) => getMedia(g[0].mediaId).src));
+    const loading = [...transcriptCache].filter(([s, v]) => srcs.has(s) && v instanceof Promise).map(([, v]) => v);
+    if (loading.length) {
+      await Promise.race([Promise.allSettled(loading), new Promise((r) => setTimeout(r, 5000))]);
+      if (silenceSig() + "|" + [...state.selIds].join(",") !== at) { renderTranscript(true); toast("The timeline changed — check the button and click again"); return; }
+      // the same action as clicked: "Transcribe N files" drops files whose transcript just arrived
+      // (it never turns into a rerun of everything); "Transcribe again" stays a rerun
+      if (!tgt.srcs.length) tgt = transcribeTargets();   // the button hadn't caught up: what it offers now
+      else if (!tgt.again) {
+        tgt = { ...tgt, srcs: tgt.srcs.filter((s) => transcriptCache.get(s) === false) };
+        if (!tgt.srcs.length) { renderTranscript(true); toast("Those files have transcripts now"); return; }
+      }
+    }
+  }
+  const { srcs } = tgt;
+  if (!srcs.length) { toast(tgt.none ? "The selected clips have no speech — select clips with speech, or clear the selection" : "Put a clip with speech on the timeline first"); return; }
+  let out;
+  try { out = await transcribeSrcs(srcs, opts); } catch (e) { toast(e.message); return; }
+  const unsaved = out.done.filter((d) => !d.saved).length;
+  const words = out.done.reduce((n, d) => n + d.words, 0);
+  toast(out.cancelled ? `Stopped — ${out.done.length} file${out.done.length === 1 ? "" : "s"} transcribed`
+    : out.failed.length && !out.done.length ? `Couldn't transcribe: ${out.failed[0].error}`
+    : `Transcribed ${out.done.length} file${out.done.length === 1 ? "" : "s"}, ${words} words` +
+      (out.failed.length ? ` · ${out.failed.length} failed (${out.failed[0].error})` : "") +
+      (unsaved ? " · kept for this session only (the server didn't save it)" : ""));
+}
+/** The word under the playhead, lit (and kept in view while playing); a redraw when the timeline changes. */
+let trTickAt = 0;
+function transcriptTick() {
+  const now = performance.now();
+  if (now - trTickAt > 300) { trTickAt = now; renderTranscript(); }
+  const w = trState.words;
+  let lo = 0, hi = w.length - 1, k = -1;
+  while (lo <= hi) { const m = (lo + hi) >> 1; if (w[m].s <= state.time + 1e-4) { k = m; lo = m + 1; } else hi = m - 1; }
+  if (k >= 0 && state.time > w[k].e + 0.25) k = -1;
+  if (k === trState.now || !trState.el) return;
+  trState.el.body.querySelector(".tw.now")?.classList.remove("now");
+  const el = k >= 0 ? trState.el.body.querySelector(`.tw[data-k="${k}"]`) : null;
+  el?.classList.add("now");
+  if (el && state.playing) el.scrollIntoView({ block: "nearest" });
+  trState.now = k;
+}
+
+/* ── Captions (captions.js): the transcript's words become caption clips — text
+   clips with wordTimes, so karaoke / highlight / word pop follow the speech —
+   on a video lane above the edit; subtitle files out and in. The same clips as
+   fablecut_captions. ── */
+function addCaptionsFromTranscript(styleKey) {
+  const C = FableCutCaptions;
+  if (transcriptWordsSig() !== trState.wsig) renderTranscript(true);
+  const words = trState.words;
+  if (!words.length) { toast("Transcribe the clips first — captions are made from their words"); return; }
+  const m = C.metrics(styleKey, project.width, project.height);
+  placeCaptions(C.cues(words, { chars: m.chars, lines: m.lines, words: m.words, maxDur: m.maxDur, fps: projectFps() }), styleKey, "");
+}
+/** Put caption cues on the timeline (replacing the captions there), as one undo step. */
+function placeCaptions(list, styleKey, from) {
+  const C = FableCutCaptions;
+  if (!list.length) { toast("No captions to add"); return; }
+  const old = project.clips.filter(C.isCaption);
+  if (old.some(isGroupLocked)) { toastLocked(); return; }
+  const span = [list[0].start, list[list.length - 1].end];
+  const lane = C.trackFor(old.length ? project : { ...project, clips: project.clips.filter((c) => !C.isCaption(c)), tracks: serializeTracks() }, span[0], span[1]);
+  if (state.lockedTracks?.has?.(lane.track) || (project.lockedTracks || []).includes(lane.track)) { toast(`${lane.track} is locked — unlock it for the captions`); return; }
+  const snap = undoSnapshot();
+  let track = lane.track;
+  if (lane.add) {
+    const t = addTimelineTrack("video");
+    if (!t) return;
+    track = t.id;
+  }
+  const oldIds = new Set(old.map((c) => c.id));
+  project.clips = project.clips.filter((c) => !oldIds.has(c.id));
+  for (const id of oldIds) state.selIds.delete(id);
+  if (oldIds.has(state.selId)) state.selId = null;
+  const placed = list.map((cue) => ({ ...C.clip(cue, { style: styleKey, width: project.width, height: project.height, track }), id: "c_" + uid() }));
+  for (const pc of placed) project.clips.push(pc);   // not push(...placed): a long import must not become an argument limit
+  for (const fam of new Set(placed.map((c) => c.props && c.props.font).filter(Boolean))) ensureFont(String(fam));   // the preview needs the style's face now, not after the next reload
+  pushUndo(snap);
+  pruneSelection();
+  state.dirtyTimeline = true;
+  scheduleSave();
+  renderInspector();
+  toast(`${list.length} caption${list.length === 1 ? "" : "s"} on ${track}${from ? " " + from : ""}${old.length ? ` · replaced ${old.length}` : ""}`);
+}
+/** A cut, split or trim that shortens a caption leaves its words timed to the old cut: say so, for a moment. */
+const capWatch = { durs: null, at: 0, said: 0 };
+function watchCaptions(now) {
+  if (now - capWatch.at < 500 || typeof FableCutCaptions === "undefined") return;
+  capWatch.at = now;
+  const durs = new Map();
+  for (const c of project.clips) if (FableCutCaptions.isCaption(c)) durs.set(c.id, c.duration);
+  const prev = capWatch.durs;
+  capWatch.durs = durs;
+  if (!prev || now - capWatch.said < 5000) return;
+  for (const [id, d] of durs) {
+    if (prev.has(id) && d < prev.get(id) - 1e-4) {
+      capWatch.said = now;
+      toast("Captions don't re-time when cut — add them again in the Transcript tab once the edit is done");
+      return;
+    }
+  }
+}
+function downloadCaptions(kind) {
+  const C = FableCutCaptions, list = C.fromClips(project.clips, [...state.disabledTracks]);
+  if (!list.length) { toast("No captions on the timeline yet — Add captions first"); return; }
+  const blob = new Blob([kind === "vtt" ? C.toVTT(list) : C.toSRT(list)], { type: kind === "vtt" ? "text/vtt" : "application/x-subrip" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `${String(project.name || "captions").replace(/[^\w\- ]+/g, "_").trim() || "captions"}.${kind}`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  toast(`Saved ${list.length} caption${list.length === 1 ? "" : "s"} as ${a.download}`);
+}
+/* fablecut_transcribe: transcribe the job's files in this tab, save them, report. */
+async function runTranscribeJob(ticket, fail) {
+  const spec = ticket.transcribe || {};
+  if (typeof FableCutTranscribe === "undefined") return fail("the transcript module is missing — reload the editor");
+  if (trState.busy) return fail("this editor tab is already transcribing — wait for it, or cancel it there");
+  const srcs = [], skipped = [];
+  for (const src of spec.srcs || []) {
+    // a transcript only counts as there when the server just confirmed it (a failed read is no proof)
+    if (!spec.again) {
+      const r = await readTranscript(src);
+      if (r.ok && r.doc) { skipped.push(src); continue; }
+    }
+    srcs.push(src);
+  }
+  const report = (body) => fetch("/api/export/job/report?id=" + encodeURIComponent(ticket.id), { method: "POST", body: JSON.stringify(body) })
+    .then((r) => r.json()).then((r) => { if (r?.cancel && trState.busy?.srcs === srcs) cancelTranscribe(); }).catch(() => { });
+  if (!srcs.length) return report({ status: "done", result: { done: [], skipped, failed: [] } });
+  let last = -Infinity, progress = 0, out;
+  // A local model can spend minutes on a single file without reporting progress.
+  const heartbeat = setInterval(() => report({ progress }), 15000);
+  try {
+    out = await transcribeSrcs(srcs, { model: FableCutTranscribe.model(spec.model), language: spec.language || null }, (f) => {
+      progress = f;
+      const t = performance.now();
+      if (t - last > 1000) { last = t; report({ progress }); }
+    }).catch((e) => ({ done: [], failed: srcs.map((src) => ({ src, error: e.message })) }));
+  } finally {
+    clearInterval(heartbeat);
+  }
+  for (const d of out.done) if (!d.saved) out.failed.push({ src: d.src, error: "transcribed, but the server didn't save it" });
+  out.done = out.done.filter((d) => d.saved);
+  if (out.cancelled) return report({ status: "failed", error: "cancelled" });
+  if (!out.done.length && out.failed.length) return fail(out.failed.map((f) => `${f.src}: ${f.error}`).join(" · "));
+  return report({ status: "done", result: { done: out.done, skipped, failed: out.failed } });
+}
 function clearSilences() {
   silenceGen++;   // a Find still listening doesn't bring the marks back
   state.silence = null;
   state.silenceBusy = false;
   state.dirtyTimeline = true;
   renderInspector();
+}
+
+/* ── Beats (beats.js): the music's tempo and beat grid, ticks on the timeline, and
+   edits on it — mark, snap the cuts, re-cut a track. The same plan and ops as
+   fablecut_beats; here each action is one undo step. ── */
+const BEATS_KEY = "fablecut-beats";
+function beatsSettings() {
+  let o = {};
+  try { o = JSON.parse(localStorage.getItem(BEATS_KEY) || "{}"); } catch { }
+  return { every: FableCutBeats.EVERY.includes(+o.every) ? +o.every : 2 };
+}
+/** What a found beat stands on: the clip's place, window, file and speed, and the frame rate. */
+function beatsSig(c) {
+  if (!c) return "";
+  // the open project and sequence too: a duplicate with the same clip ids must not inherit this beat
+  return JSON.stringify([runtime.projectId ?? null, SeqLib.activeId(seqRoot()), !!state.compCtx, project.fps, c.id, c.start, c.in, c.duration,
+    getMedia(c.mediaId)?.src ?? null, c.props?.speed ?? 1, c.keyframes?.speed ?? null]);
+}
+/** The project as beats.js reads it: the timeline plus the track switches. */
+function beatsDoc() {
+  return { ...project, tracks: TRACKS, lockedTracks: [...state.lockedTracks], untargetedTracks: [...state.untargetedTracks] };
+}
+let beatsGen = 0;
+async function findBeats(c) {
+  if (typeof FableCutBeats === "undefined") { toast("Beats module missing — reload the editor"); return; }
+  if (!c || (c.kind !== "audio" && c.kind !== "video")) { toast("Select the music clip to find its beat"); return; }
+  if (FableCutBeats.ramped(c)) { toast("This clip has a speed ramp — beats follow music playing at a steady speed"); return; }
+  const m = getMedia(c.mediaId);
+  if (!m) return;
+  const gen = ++beatsGen, sig = beatsSig(c);
+  state.beats = null; state.beatsBusy = true; state.dirtyTimeline = true;
+  renderInspector();
+  toast("Listening for the beat…");
+  try {
+    const buf = await getAudioBuffer(m);
+    await new Promise((res) => setTimeout(res, 0));   // let "Listening…" paint and Cancel land before the analysis runs
+    if (gen !== beatsGen) return;
+    const a0 = clamp(Math.floor((c.in || 0) * buf.sampleRate), 0, buf.length);
+    const a1 = clamp(Math.ceil(mediaTimeAt(c, clipEnd(c)) * buf.sampleRate), a0, buf.length);
+    const chs = [];
+    for (let ch = 0; ch < buf.numberOfChannels; ch++) chs.push(buf.getChannelData(ch).subarray(a0, a1));
+    const a = FableCutBeats.analyze(FableCutBeats.resample(FableCutBeats.mono(chs), buf.sampleRate));
+    const abs = { beats: a.beats.map((t) => t + (c.in || 0)), bpm: a.bpm, drop: a.drop != null ? a.drop + (c.in || 0) : null };
+    if (beatsSig(getClip(c.id)) !== sig) { toast("The clip changed while listening — find the beat again"); return; }
+    const r = FableCutBeats.plan(beatsDoc(), getClip(c.id), abs, {});
+    state.beats = r.grid.length ? { clipId: c.id, sig, a: abs, grid: r.grid, bpm: r.bpm, drop: r.drop } : null;
+    toast(r.grid.length ? `${r.bpm} BPM · ${r.grid.length} beats marked on the timeline` + (r.drop != null ? ` · the drop at ${fmt(r.drop)}` : "")
+      : "No steady beat found in this clip");
+  } catch (e) {
+    toast("Couldn't read this clip's audio: " + (e?.message || e));
+  } finally {
+    if (gen === beatsGen) { state.beatsBusy = false; state.dirtyTimeline = true; renderInspector(); }
+  }
+}
+function clearBeats() {
+  beatsGen++;
+  state.beats = null; state.beatsBusy = false; state.dirtyTimeline = true;
+  renderInspector();
+}
+/** markers / snap / retime on the found beat: beats.js plans, the editor's own edits apply it. One undo step. */
+function beatsAction(acts) {
+  const s = state.beats, c = s && getClip(s.clipId);
+  if (!s || !c || s.sig !== beatsSig(c)) { state.beats = null; renderInspector(); toast("The music clip changed — find the beat again"); return; }
+  let r;
+  try { r = FableCutBeats.plan(beatsDoc(), c, s.a, acts); }
+  catch (e) { toast(e.message); return; }
+  if (!r.ops.length) { toast(r.done.join(" · ") || "Nothing to change"); return; }
+  const snap = undoSnapshot();
+  let rolls = 0, rolled = 0;
+  for (const op of r.ops) {
+    if (op.op === "setProject") project.markers = normalizeMarkers(op.set.markers);
+    else if (op.op === "roll") {
+      const x = getClip(op.id);
+      rolls++;
+      // what the roll really moved (a refusal is a string, a clamp a smaller number)
+      if (!x) continue;
+      // what this roll can touch: the clips on either side of the cut and their linked partners
+      const end = x.start + x.duration;
+      const next = project.clips.find((c) => c !== x && c.track === x.track && Math.abs(c.start - end) < 1e-3);
+      const touched = withLinked(next ? [x, next] : [x]);
+      const before = new Map(touched.map((c) => [c.id, JSON.stringify(c)]));
+      const d = EDIT.rollEdit(x, op.side, op.delta);
+      if (typeof d === "number" && Math.abs(d - op.delta) < 1e-3) rolled++;
+      // a roll that couldn't reach the beat (clamped, refused) is undone exactly: the cut stays where it was
+      else project.clips = project.clips.map((c) => (before.has(c.id) ? JSON.parse(before.get(c.id)) : c));
+    } else if (op.op === "updateClip") {
+      const x = getClip(op.id);
+      if (x) for (const [k, v] of Object.entries(op.set)) { if (v === null) delete x[k]; else x[k] = v; }
+    }
+  }
+  if (undoSnapshot() === snap) {
+    state.dirtyTimeline = true; renderInspector();
+    toast(acts.markers ? "No new beats to mark: every beat already has a marker" : "Nothing could move: those cuts have no spare footage to reach the beat");
+    return;
+  }
+  pushUndo(snap);
+  pruneSelection();
+  state.dirtyTimeline = true;
+  scheduleSave();
+  renderInspector();
+  const done = r.done.map((d) => (rolls && rolled < rolls && /^snapped /.test(d) ? d.replace(/^snapped \d+/, "snapped " + rolled) : d));
+  toast(done.map((d) => d[0].toUpperCase() + d.slice(1)).join(" · "));
 }
 async function autoDuckClips(clips, { under = null, amount = duckAmount(), threshold = -40 } = {}) {
   if (typeof FableCutDucking === "undefined") { toast(T("Ducking module missing — reload the editor")); return; }
@@ -9238,17 +10567,20 @@ function parseDbInput(s) {
   return Number.isFinite(v) ? clampFaderDb(v) : null;
 }
 function setSideTab(tab) {
-  const mixer = tab === "mixer", color = tab === "color";
+  const mixer = tab === "mixer", color = tab === "color", transcript = tab === "transcript";
   mixerState.open = mixer;
   colorState.open = color;
+  trState.open = transcript;
   for (const b of els.sideTabs.querySelectorAll("[data-side]"))
     b.classList.toggle("on", b.dataset.side === tab);
-  els.inspector.classList.toggle("hidden", mixer || color);
+  els.inspector.classList.toggle("hidden", mixer || color || transcript);
   els.mixer.classList.toggle("hidden", !mixer);
   els.colorPage.classList.toggle("hidden", !color);
+  els.transcriptPage.classList.toggle("hidden", !transcript);
   try { localStorage.setItem(SIDE_TAB_KEY, tab); } catch { }
   if (mixer) renderMixer();
   else if (color) renderColorPage(true);
+  else if (transcript) renderTranscript(true);
   else renderInspector();
 }
 /** Write a track's fader / pan, push it into the live graph, persist. */
@@ -9329,7 +10661,7 @@ function renderMixer() {
     s.innerHTML = `
       <div class="mix-name" title="${isMaster ? "Master bus — everything you hear and export" : isBus ? `Submix bus ${id} — double-click to rename` : `Track ${id}`}">${escapeHtml(label)}</div>
       ${!isMaster && !isBus ? `<select class="mix-out" title="${T("Where this track goes: the master, or a submix bus")}"><option value="">${T("→ Master")}</option>${buses.map((b) =>
-        `<option value="${b.id}">→ ${escapeHtml(busLabel(b))}</option>`).join("")}</select>` : ""}
+        `<option value="${escapeHtml(b.id)}">→ ${escapeHtml(busLabel(b))}</option>`).join("")}</select>` : ""}
       ${isMaster ? `<div class="mix-pan-row mix-lufs" title="${T("Momentary loudness of the mix (post-fader)")}">${T("— LUFS")}</div>`
         : `<div class="mix-pan-row"><input type="range" class="mix-pan" min="-1" max="1" step="0.01" title="${T("Track pan — double-click: center")}"><span class="mix-pan-val"></span></div>`}
       <div class="mix-body">
@@ -10200,15 +11532,19 @@ function play() {
     state.time = 0;
   }
   state.playing = true;
+  stopLateVoices();   // a sound still finishing after the last play stopped at the end
   syncPlayButton();
-  noteActivity();
+  noteActivity();   // may wake the loop, which clears the frame clock
+  lastTs = performance.now();   // the clock starts here, with the media (loop takes a negative first step as 0)
   syncMedia(); // start active seeks + cut lookahead without waiting a RAF
 }
-function pause() {
+/** `keepLate`: playback ran into the end; sounds playing late (see syncMedia) finish their turn instead of stopping. */
+function pause({ keepLate = false } = {}) {
   if (state.audioHold) setAudioHold(false);
   state.playing = false;
+  if (keepLate) keepLateVoices(); else stopLateVoices();
   syncPlayButton();
-  for (const el of runtime.clipEls.values()) { if (!el.paused) el.pause(); }
+  for (const [id, el] of runtime.clipEls) { if (!el.paused && !lateVoices.has(id)) el.pause(); }
   if (state.exporting) finishExport(false);
 }
 
@@ -10338,6 +11674,7 @@ function setAudioHold(on) {
     if (state.playing || state.source.playing) {
       // Pause without going through pause() (that would clear hold).
       state.playing = false;
+      stopLateVoices();
       pauseSource();
       syncPlayButton();
       for (const el of runtime.clipEls.values()) { if (!el.paused) el.pause(); }
@@ -10390,7 +11727,32 @@ function activeAt(c, t) { return t >= c.start && t < clipEnd(c); }
    stale frame) until `seeked`. Frame-step hides it because pause seeks settle. */
 const VIDEO_PREFETCH_SEC = 0.85;
 
-function syncMedia() {
+/* Audio clips a long frame jumped right over (a short sound effect that began and ended between two frames):
+   clip id → {from, until, rate}: when its late play began and ends (performance.now()), and the preview rate it
+   plays at. They play late rather than not at all. `tail`: playback stopped at the end meanwhile, and a timer
+   ends the sound on time. */
+const lateVoices = new Map();
+function stopLateVoice(id) {
+  const late = lateVoices.get(id);
+  if (!late) return;
+  clearTimeout(late.timer);
+  lateVoices.delete(id);
+  const el = runtime.clipEls.get(id);
+  if (el && !el.paused) el.pause();
+  muteClipChain(runtime.clipGain.get(id));
+}
+function stopLateVoices() { for (const id of [...lateVoices.keys()]) stopLateVoice(id); }
+function keepLateVoices() {
+  const now = performance.now();
+  for (const [id, late] of lateVoices) {
+    late.tail = true;
+    clearTimeout(late.timer);
+    late.timer = setTimeout(() => { if (lateVoices.get(id) === late) stopLateVoice(id); }, Math.max(0, late.until - now));
+  }
+}
+function syncMedia() { syncMediaFrom(null); }
+/** During playback, include sounds skipped since the previous frame. */
+function syncMediaFrom(from) {
   const t = state.time;
   const rate = playRate();
   if (runtime.audio) animateMixFx(runtime.audio, t);
@@ -10433,6 +11795,37 @@ function syncMedia() {
       } else el.volume = clamp(clipAudioGain(p), 0, 1);
       if (el.paused) el.play().catch(() => {});
     } else {
+      if (state.playing && !reversing && enabled && c.kind === "audio" && from != null &&
+          c.start > from && c.start <= t && !lateVoices.has(c.id)) {
+        // This frame's step went from before the clip's start to past its end: start it now, from its In
+        const p = evalProps(c, c.start);
+        const eff = clamp(clamp(+p.speed || 1, 0.1, 8) * rate, 0.0625, 16);
+        try { el.playbackRate = eff; el.currentTime = mediaTimeAt(c, c.start); } catch {}
+        el.play().catch(() => {});
+        const chain = runtime.clipGain.get(c.id);
+        if (chain?.vol) driveClipChain(chain, c, p, c.start);
+        else el.volume = clamp(clipAudioGain(p), 0, 1);
+        const now = performance.now(), r = Math.max(rate, 0.0625);
+        lateVoices.set(c.id, { from: now, until: now + c.duration * 1000 / r, rate: r });
+        continue;
+      }
+      const late = lateVoices.get(c.id);
+      if (late) {
+        const now = performance.now();
+        // still playing its late turn (also after playback stopped at the end, on the frame that jumped it)
+        if ((late.tail || (state.playing && !reversing)) && enabled && now < late.until) {
+          // its fades and keyframes follow the time it has played, at its own rate, not the timeline (which is past it)
+          const tt = Math.min(c.start + (now - late.from) / 1000 * late.rate, clipEnd(c) - 1e-3);
+          const p = evalProps(c, tt), chain = runtime.clipGain.get(c.id);
+          const eff = clamp(clamp(+p.speed || 1, 0.1, 8) * late.rate, 0.0625, 16);   // a speed ramp keeps ramping
+          if (el.playbackRate !== eff) { try { el.playbackRate = eff; } catch {} }
+          if (chain?.vol) driveClipChain(chain, c, p, tt);
+          else el.volume = clamp(clipAudioGain(p), 0, 1);
+          continue;
+        }
+        clearTimeout(late.timer);
+        lateVoices.delete(c.id);
+      }
       if (!el.paused) el.pause();
       muteClipChain(runtime.clipGain.get(c.id));
       // Paused preview: keep decode head on the frame under the playhead.
@@ -10577,7 +11970,83 @@ function applyTransition(p, type, k, W, H, dir, audioG = null) {
       p.scale = (+p.scale || 1) * Math.max(0.001, backOut(1 - k));
       p.opacity *= Math.min(1, (1 - k) * 2.5);
       break;
+    case "dip-black": // the picture goes to black (not transparent), so it dips through black over whatever is under it
+      p.brightness = (p.brightness == null || isNaN(+p.brightness) ? 100 : +p.brightness) * (1 - k); p.volume *= audioG ?? 1 - k; break;
+    case "dip-white": // the picture goes to white: buildFilter mixes it toward white (a brightness gain can't lift black)
+      p._whiteMix = Math.min(1, (p._whiteMix || 0) + k);
+      p.volume *= audioG ?? 1 - k; break;
+    case "flash":
+      p.brightness = (p.brightness == null || isNaN(+p.brightness) ? 100 : +p.brightness) * (1 + 3 * k); p.opacity *= 1 - k * k; break;
+    case "cross-zoom":
+      p.scale = (+p.scale || 1) * (1 + 1.5 * k); p.blur = (+p.blur || 0) + k * 20;
+      p.opacity *= 1 - k * k; p.volume *= audioG ?? 1 - k; break;
+    case "zoom-spin":
+      p.scale = (+p.scale || 1) * (1 + 1.2 * k); p.rotation = (+p.rotation || 0) + dir * k * 90; p.opacity *= 1 - k; break;
+    case "whip-up":
+      p.y = (+p.y || 0) - dir * EASE["ease-in"](k) * H * 1.4; p.blur = (+p.blur || 0) + k * 16; break;
+    case "whip-down":
+      p.y = (+p.y || 0) + dir * EASE["ease-in"](k) * H * 1.4; p.blur = (+p.blur || 0) + k * 16; break;
+    case "drop": // falls out of the bottom (in: drops in from the top)
+      p.y = (+p.y || 0) + dir * EASE["ease-in"](k) * H; p.opacity *= 1 - k * k; break;
+    case "flip-x": p._sx = (p._sx ?? 1) * Math.cos(k * Math.PI / 2); break;   // turns edge-on, like a card (an entrance and an exit overlapping multiply)
+    case "flip-y": p._sy = (p._sy ?? 1) * Math.cos(k * Math.PI / 2); break;
+    case "squeeze": p._sx = (p._sx ?? 1) * (1 - k); p.opacity *= 1 - k * k; break;
+    case "rotate":
+      p.rotation = (+p.rotation || 0) + dir * k * 45; p.scale = (+p.scale || 1) * (1 - 0.2 * k); p.opacity *= 1 - k; break;
+    case "shake": // deterministic jitter that grows as it goes
+      p.x = (+p.x || 0) + Math.sin(k * 90) * k * W * 0.03;
+      p.y = (+p.y || 0) + Math.cos(k * 70) * k * H * 0.02;
+      p.opacity *= 1 - k * k; break;
+    default:
+      if (SHAPE_TRANSITIONS.has(type)) (p._shapes || (p._shapes = [])).push([type, k]);   // an entrance and an exit overlapping both cut
   }
+}
+/* The part of the canvas a clip still shows during a shape transition at k (0 = all of it, 1 = none):
+   a clip path set on ctx2d, in canvas space, before the clip's own transform (like wipe and iris). */
+function clipTransitionShape(type, k, W, H) {
+  const c = ctx2d, cx = W / 2, cy = H / 2;
+  c.beginPath();
+  if (type === "wipe-diagonal" || type === "wipe-diagonal-reverse") {
+    // keep where u + v >= 2k, u and v the position across and down (0…1); reverse runs from the top right
+    const d = 2 * k, X = (u) => (type === "wipe-diagonal-reverse" ? 1 - u : u) * W, Y = (v) => v * H;
+    const pts = d <= 1 ? [[d, 0], [1, 0], [1, 1], [0, 1], [0, d]] : [[1, d - 1], [1, 1], [d - 1, 1]];
+    pts.forEach(([u, v], i) => (i ? c.lineTo(X(u), Y(v)) : c.moveTo(X(u), Y(v))));
+    c.closePath();
+  } else if (type === "barn-door") {
+    const w = (W / 2) * (1 - k);
+    c.rect(0, 0, w, H); c.rect(W - w, 0, w, H);
+  } else if (type === "barn-door-vertical") {
+    const h = (H / 2) * (1 - k);
+    c.rect(0, 0, W, h); c.rect(0, H - h, W, h);
+  } else if (type === "clock") {
+    if (k < 1) { c.moveTo(cx, cy); c.arc(cx, cy, Math.hypot(W, H), -Math.PI / 2 + k * Math.PI * 2, Math.PI * 1.5); c.closePath(); }
+  } else if (type === "blinds" || type === "blinds-vertical") {
+    const n = 8;
+    for (let i = 0; i < n; i++) {
+      if (type === "blinds") { const h = H / n; c.rect(0, i * h + k * h, W, h * (1 - k)); }
+      else { const w = W / n; c.rect(i * w + k * w, 0, w * (1 - k), H); }
+    }
+  } else {   // heart, star, diamond: an iris in that shape, closing on the centre
+    // the heart's notch dips 5/17 of r below its top: open, it must still clear the frame's top edge, or the
+    // top centre pops in when the shape is removed at k = 0
+    const open = type === "heart" ? Math.max(Math.hypot(W, H) * 0.7, 3.6 * cy) : Math.hypot(W, H) * (type === "star" ? 1.05 : 0.75);
+    const r = (k >= 1 ? 0 : Math.max(0.01, 1 - k)) * open;   // closed all the way at k = 1: nothing of the picture shows
+    if (type === "diamond") {
+      c.moveTo(cx, cy - r); c.lineTo(cx + r, cy); c.lineTo(cx, cy + r); c.lineTo(cx - r, cy);
+    } else if (type === "star") {
+      for (let i = 0; i < 10; i++) {
+        const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * 0.45 : r;
+        i ? c.lineTo(cx + rr * Math.cos(a), cy + rr * Math.sin(a)) : c.moveTo(cx + rr * Math.cos(a), cy + rr * Math.sin(a));
+      }
+    } else {   // the classic heart curve, 64 points
+      for (let i = 0; i < 64; i++) {
+        const t = i / 64 * Math.PI * 2, x = 16 * Math.sin(t) ** 3, y = -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t));
+        i ? c.lineTo(cx + x * r / 17, cy + y * r / 17) : c.moveTo(cx + x * r / 17, cy + y * r / 17);
+      }
+    }
+    c.closePath();
+  }
+  c.clip();
 }
 /* Translation the in/out transition envelopes add on top of the keyframed
    props at timeline time t — probed through applyTransition itself, so it can
@@ -10701,55 +12170,47 @@ async function prepareSvgFrame(c, t) {
   } catch { }
 }
 
-/* ═════════════ AI BACKGROUND REMOVAL (MediaPipe selfie segmentation) ════════
-   Loaded lazily from CDN the first time a clip sets props.bgRemove. Produces a
-   per-clip person mask consumed by the pixel pipeline below. Degrades politely
-   when offline. */
-const bgSeg = { seg: null, loading: null, failed: false, queue: Promise.resolve(), masks: new Map() };
-function loadScript(src) {
-  return new Promise((res, rej) => {
-    const s = document.createElement("script");
-    s.src = src; s.onload = res; s.onerror = () => rej(new Error("script load failed: " + src));
-    document.head.appendChild(s);
-  });
-}
+/* MediaPipe 0.1.1675465747. Load the bundled graph, model and WASM only on first use. */
+const bgSeg = { loading: null, queue: Promise.resolve(), masks: new Map(), pending: new Set(), failed: false };
 function ensureBgSeg() {
-  if (bgSeg.seg || bgSeg.failed) return bgSeg.loading || Promise.resolve();
-  if (!bgSeg.loading) {
-    const base = "https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation";
-    bgSeg.loading = loadScript(`${base}/selfie_segmentation.js`).then(() => {
-      const seg = new SelfieSegmentation({ locateFile: (f) => `${base}/${f}` });
-      seg.setOptions({ modelSelection: 1 });
-      seg.onResults((r) => {
-        if (!bgSeg.currentClip) return;
-        let cv = bgSeg.masks.get(bgSeg.currentClip);
-        if (!cv) { cv = document.createElement("canvas"); bgSeg.masks.set(bgSeg.currentClip, cv); }
-        cv.width = r.segmentationMask.width; cv.height = r.segmentationMask.height;
-        cv.getContext("2d").drawImage(r.segmentationMask, 0, 0);
-      });
-      bgSeg.seg = seg;
-    }).catch(() => {
-      bgSeg.failed = true;
-      toast(T("Background removal unavailable — couldn't load MediaPipe (offline?). Using chroma key still works."));
+  if (!bgSeg.loading) bgSeg.loading = new Promise((resolve, reject) => {
+    const base = "/vendor/mediapipe/";
+    const script = document.createElement("script");
+    script.src = base + "selfie_segmentation.js";
+    script.onerror = () => reject(new Error("Could not load bundled MediaPipe"));
+    script.onload = resolve;
+    document.head.appendChild(script);
+  }).then(() => {
+    const seg = new SelfieSegmentation({ locateFile: (file) => "/vendor/mediapipe/" + file });
+    seg.setOptions({ modelSelection: 1 });
+    seg.onResults(({ segmentationMask }) => {
+      const cv = bgSeg.masks.get(bgSeg.currentClip) || document.createElement("canvas");
+      cv.width = segmentationMask.width;
+      cv.height = segmentationMask.height;
+      cv.getContext("2d").drawImage(segmentationMask, 0, 0);
+      bgSeg.masks.set(bgSeg.currentClip, cv);
     });
-  }
+    return seg;
+  });
   return bgSeg.loading;
 }
-/* Serialize sends; returns a promise that resolves once the mask is refreshed.
-   Preview calls are dropped while one is in flight (masks lag a frame at most);
-   the exporter passes force=true and awaits the exact mask. */
-bgSeg.pending = 0;
+/* Serialize sends. A preview keeps one pending frame per clip. Export waits
+   for its exact frame, including the very first one after a cold start. */
 function requestMask(clipId, el, force = false) {
-  ensureBgSeg();
-  if (!bgSeg.seg) return bgSeg.loading || Promise.resolve();
-  if (!force && bgSeg.pending > 0) return Promise.resolve();
-  bgSeg.pending++;
-  bgSeg.queue = bgSeg.queue.then(async () => {
-    if ((el.videoWidth || el.naturalWidth || 0) === 0) return;
+  if (!force && (bgSeg.failed || bgSeg.pending.has(clipId))) return;
+  if (!force) bgSeg.pending.add(clipId);
+  const work = bgSeg.queue.then(async () => {
+    if (!(el.videoWidth || el.naturalWidth)) return;
+    const seg = await ensureBgSeg();
     bgSeg.currentClip = clipId;
-    try { await bgSeg.seg.send({ image: el }); } catch { }
-  }).finally(() => { bgSeg.pending--; });
-  return bgSeg.queue;
+    await seg.send({ image: el });
+    if (!force) noteActivity();
+  }).finally(() => { if (!force) bgSeg.pending.delete(clipId); });
+  bgSeg.queue = work.catch(() => {
+    if (!bgSeg.failed) toast(T("Local MediaPipe background removal failed. Check WebGL support."));
+    bgSeg.failed = true;
+  });
+  return force ? work : bgSeg.queue;
 }
 
 /* ═══════════ PIXEL PIPELINE (chroma key · temperature · tint · mask) ═══════
@@ -10830,8 +12291,7 @@ function drawAdjust(c, W, H, t) {
   return p;
 }
 function needsPixelPass(p, c) {
-  return !!(p.chromaKey || p.temperature || p.tint || p.rgbSplit > 0 ||
-    (p.bgRemove && bgSeg.masks.get(c.id)));
+  return !!(p.chromaKey || p.temperature || p.tint || p.rgbSplit > 0 || (p.bgRemove && bgSeg.masks.has(c.id)));
 }
 function hexToRgb(hex) {
   const n = parseInt(String(hex).replace("#", ""), 16) || 0;
@@ -11258,6 +12718,7 @@ function buildFilter(p) {
   if (p.grayscale) parts.push(`grayscale(${p.grayscale}%)`);
   if (p.sepia) parts.push(`sepia(${p.sepia}%)`);
   if (p.invert) parts.push(`invert(${p.invert}%)`);
+  if (p._whiteMix > 0) parts.push("invert(100%)", `brightness(${Math.max(0, 1 - p._whiteMix) * 100}%)`, "invert(100%)");   // c → 1 − (1 − c)(1 − k): toward white, alpha kept
   return parts.length ? parts.join(" ") : "none";
 }
 /** Active, enabled clips across enabled video tracks at time `t`, in compositing order
@@ -11317,8 +12778,8 @@ function anchorScreenPt(c, p, W, H, t = state.time) {
    handle to rotate. Maps gestures straight onto props.x/y/scale/rotation. */
 function clipBounds(c, p, W, H, t = state.time) {
   const box = layerBox(c, p, W, H, t), m = layerScreenMatrix(c, p, W, H, t);
-  const o = m.transformPoint(new DOMPoint(box.ox, box.oy)), k = Math.hypot(m.a, m.b) || 1;
-  return { cx: o.x, cy: o.y, hw: box.hw * k, hh: box.hh * k, rot: Math.atan2(m.b, m.a) };
+  const o = m.transformPoint(new DOMPoint(box.ox, box.oy)), k = Math.hypot(m.a, m.b) || 1, kh = Math.hypot(m.c, m.d) || 1;   // a flip / squeeze scales one axis only
+  return { cx: o.x, cy: o.y, hw: box.hw * k, hh: box.hh * kh, rot: Math.atan2(m.b, m.a) };
 }
 /** The picture's box in its drawn space (content scale applied): centre offset and half size. */
 const NULL_HALF = 40;
@@ -11360,7 +12821,10 @@ function parentScreenMatrix(c, W, H, t) {
 /** Canvas px of the clip's drawn space, before its content scale (shake left out). */
 function layerScreenMatrix(c, p, W, H, t) {
   const as = Motion.contentScale(c, p);
-  return parentScreenMatrix(c, W, H, t).translate(+p.x || 0, +p.y || 0).rotate(+p.rotation || 0)
+  const m = parentScreenMatrix(c, W, H, t).translate(+p.x || 0, +p.y || 0).rotate(+p.rotation || 0);
+  // a flip / squeeze transition scales the drawn clip, so its handles and drags must follow
+  if (p._sx != null || p._sy != null) m.scaleSelf(Math.max(0.001, p._sx ?? 1), Math.max(0.001, p._sy ?? 1));
+  return m
     .translate(-(+p.anchorX || 0) * as, -(+p.anchorY || 0) * as);
 }
 /** How much the clip's parents scale it (1 without a parent). */
@@ -11536,7 +13000,7 @@ function seqUndoPrint(d, withOthers) {
 }
 /** Open sequence `id` in the editor. False when it can't be opened now. */
 function openSequence(id) {
-  if (state.exporting) { toast(T("Wait for the export to finish before opening another sequence")); return false; }
+  if (exportBusy()) { toast(T("Wait for the export to finish before opening another sequence")); return false; }
   if (state.gesture) return false;
   if (state.compCtx) exitComp(state.compCtx.path.length);
   if (SeqLib.activeId(project) === id) return true;
@@ -11554,15 +13018,17 @@ function openSequence(id) {
   return true;
 }
 /** Add a sequence ({name?, from?, width?, height?}) and open it. */
-function newSequence(opts) {
-  if (state.exporting) { toast(T("Wait for the export to finish")); return; }
+function newSequence(opts, clips = null) {
+  if (exportBusy()) { toast(T("Wait for the export to finish")); return; }
   if (state.compCtx) exitComp(state.compCtx.path.length);
   const doc = projectJSONHere();
   let s;
   try { s = SeqLib.add(doc, opts); } catch (e) { toast(e.message); return; }
+  if (clips) s.clips = clips;   // an empty sequence that starts with these (Highlights)
   project.sequences = doc.sequences; project.sequence = doc.sequence;
-  if (openSequence(s.id)) toast(T("New sequence “{name}” · {size}", { name: s.name, size: `${s.width}×${s.height}` }));
-  else { scheduleSave(); syncCompCrumb(); toast(T("New sequence “{name}” added — open it from the sequence menu", { name: s.name })); }
+  if (openSequence(s.id)) { toast(T("New sequence “{name}” · {size}", { name: s.name, size: `${s.width}×${s.height}` })); return true; }
+  scheduleSave(); syncCompCrumb(); toast(T("New sequence “{name}” added — open it from the sequence menu", { name: s.name }));
+  return false;
 }
 function renameSequence(id, name) {
   const r = seqRoot();
@@ -11574,7 +13040,7 @@ function renameSequence(id, name) {
 async function deleteSequence(id) {
   const r = seqRoot(), s = SeqLib.find(r, id);
   if (!s || SeqLib.entries(r).length < 2) return;
-  if (state.exporting) { toast(T("Wait for the export to finish")); return; }
+  if (exportBusy()) { toast(T("Wait for the export to finish")); return; }
   if (state.compCtx) exitComp(state.compCtx.path.length);
   let kept = null;
   if (state.connected) {
@@ -11589,7 +13055,7 @@ async function deleteSequence(id) {
     if (!kept) { toast(T("Couldn't keep a version of the project, so “{name}” was not deleted. Try again in a moment.", { name: s.name })); return; }
   }
   // the editor may have moved on while the version was saved
-  if (state.exporting) { toast(T("Wait for the export to finish")); return; }
+  if (exportBusy()) { toast(T("Wait for the export to finish")); return; }
   if (state.compCtx) exitComp(state.compCtx.path.length);
   if (!SeqLib.find(project, id) || SeqLib.entries(project).length < 2) return;   // deleted or changed meanwhile (another tab, an agent)
   const wasOpen = SeqLib.activeId(project) === id;
@@ -11643,13 +13109,15 @@ function showSequenceMenu(x, y) {
   }
   sep();
   item(`<span>${T("New sequence…")}</span>`, () => promptNewSequence(x, y));
+  item(`<span>Highlights…</span>`, () => promptHighlights(x, y),
+    state.compCtx ? "Close the composition first" : !project.clips.some((c) => c.kind === "video") ? "Put video on the timeline first" : null);
   /* The name is the user's own text: it is interpolated into the translated
      wording and the whole label is escaped once, so the name keeps its bytes
      and cannot inject markup. */
   item(`<span>${escapeHtml(T("Duplicate “{name}”", { name: open.name }))}</span>`, () => newSequence({ from: "open" }));
   item(`<span>${escapeHtml(T("Rename “{name}”…", { name: open.name }))}</span>`, () => promptBinText(x, y, T("Sequence name"), open.name, (v) => renameSequence(openId, v), { max: 120, ok: T("Rename") }));
   item(`<span>${escapeHtml(T("Delete “{name}”…", { name: open.name }))}</span>`, (b) => {
-    if (b.dataset.armed !== "1") { b.dataset.armed = "1"; b.querySelector("span").textContent = T("Click again to delete it"); return; }
+    if (b.dataset.armed !== "1") { b.dataset.armed = "1"; b.querySelector("span").textContent = touchWords(T("Click again to delete it")); return; }
     hideTrackCtxMenu();
     deleteSequence(openId);
   }, rows.length < 2 ? T("A project keeps at least one sequence") : null, true);
@@ -11663,21 +13131,35 @@ function promptNewSequence(x, y) {
   /* The first entry names the open sequence, which the user may have renamed:
      the whole label is escaped once, so the name keeps its bytes and cannot
      inject markup. */
-  const sizes = [{ label: escapeHtml(T("Same as “{name}” · {size}", { name: openSequenceName(), size: `${project.width}×${project.height}` })), w: 0, h: 0 }, ...ASPECT_PRESETS];
+  const sizes = [{ label: escapeHtml(T("Same as “{name}” · {size}", { name: openSequenceName(), size: `${seqRoot().width}×${seqRoot().height}` })), w: 0, h: 0 }, ...ASPECT_PRESETS];
   pop.innerHTML = `<label class="bin-pop-label" for="seqNewName">${T("New sequence")}</label>
     <input type="text" class="bin-pop-input" id="seqNewName" maxlength="120" spellcheck="false">
     <label class="bin-pop-label" for="seqNewSize">${T("Canvas")}</label>
     <select id="seqNewSize" class="bin-pop-input">${sizes.map((s, i) => `<option value="${i}">${i === 0 ? s.label : escapeHtml(T(s.label))}</option>`).join("")}</select>
     <label class="seq-new-copy"><input type="checkbox" id="seqNewCopy"> ${T("Start from a copy of")} “${escapeHtml(openSequenceName())}”</label>
+    <label class="seq-new-copy" title="Each full-frame shot is fitted to the new shape and keyed to keep what matters in it in view (Inspector → Reframe)"><input type="checkbox" id="seqNewFollow" checked> Follow the subject in each shot</label>
     <div class="bin-pop-hint">${T("Media and compositions are shared by every sequence. Each has its own timeline, canvas, frame rate, mix and delivery settings.")}</div>
     <div class="bin-pop-btns"><button type="button" class="btn tiny" data-cancel>${T("Cancel")}</button><button type="button" class="btn tiny accent" data-ok>${T("Create")}</button></div>`;
   pop.querySelector("#seqNewName").value = `Sequence ${n}`;
+  const syncFollow = () => {
+    const size = sizes[+pop.querySelector("#seqNewSize").value] || sizes[0];
+    const root = seqRoot();   // a composition may be open: the copy is of the sequence around it
+    const on = pop.querySelector("#seqNewCopy").checked && size.w && size.w * root.height !== size.h * root.width;
+    pop.querySelector("#seqNewFollow").closest("label").hidden = !on;
+  };
+  pop.querySelector("#seqNewSize").addEventListener("change", syncFollow);
+  pop.querySelector("#seqNewCopy").addEventListener("change", syncFollow);
+  syncFollow();
   const ok = () => {
     const name = pop.querySelector("#seqNewName").value.trim();
     const size = sizes[+pop.querySelector("#seqNewSize").value] || sizes[0];
     const copy = pop.querySelector("#seqNewCopy").checked;
+    const follow = pop.querySelector("#seqNewFollow").checked;
+    const root = seqRoot();
+    const reshaped = size.w && size.w * root.height !== size.h * root.width;
     hideTrackCtxMenu();
-    newSequence({ name: name || undefined, from: copy ? "open" : "empty", ...(size.w ? { width: size.w, height: size.h } : {}) });
+    const opened = newSequence({ name: name || undefined, from: copy ? "open" : "empty", ...(size.w ? { width: size.w, height: size.h } : {}) });
+    if (opened && copy && reshaped && follow) reframeClips(null, { follow: true });
   };
   pop.querySelector("[data-ok]").addEventListener("click", ok);
   pop.querySelector("[data-cancel]").addEventListener("click", () => hideTrackCtxMenu());
@@ -11689,6 +13171,49 @@ function promptNewSequence(x, y) {
   showPopover(pop, x, y);
   const input = pop.querySelector("#seqNewName");
   input.focus(); input.select();
+}
+/** Highlights: the best moments of this timeline's video (or the selected clips), cut into a new sequence. */
+function promptHighlights(x, y) {
+  const sel = selectedClips().filter((c) => c.kind === "video");
+  const from = sel.length ? sel : null;
+  const n = Highlights.sourcesOf({ clips: project.clips, disabledTracks: [...state.disabledTracks] }, from && from.map((c) => c.id)).take.length;
+  const sizes = [{ label: `Same as “${openSequenceName()}” · ${project.width}×${project.height}`, w: 0, h: 0 }, ...ASPECT_PRESETS];
+  const pop = document.createElement("div");
+  pop.className = "ctx-menu bin-pop seq-new";
+  pop.innerHTML = `<label class="bin-pop-label" for="hlLen">Highlights</label>
+    <select id="hlLen" class="bin-pop-input">${[15, 30, 60, 90].map((s) => `<option value="${s}" ${s === 30 ? "selected" : ""}>${s} s</option>`).join("")}</select>
+    <label class="bin-pop-label" for="hlSize">Canvas</label>
+    <select id="hlSize" class="bin-pop-input">${sizes.map((s, i) => `<option value="${i}">${escapeHtml(s.label)}</option>`).join("")}</select>
+    <label class="seq-new-copy" title="Each shot is fitted to the new shape and keyed to keep what matters in it in view (Inspector → Reframe)"><input type="checkbox" id="hlFollow" checked> Follow the subject in each shot</label>
+    <div class="bin-pop-hint" data-hl-status>From ${from ? `the ${n} selected video clip${n === 1 ? "" : "s"}` : `every video clip on this timeline (${n})`}: the moments with the most movement and sound, in story order, never across a cut. They go into a new sequence; this one stays as it is.</div>
+    <div class="bin-pop-btns"><button type="button" class="btn tiny" data-cancel>Cancel</button><button type="button" class="btn tiny accent" data-ok ${n ? "" : "disabled"}>Make</button></div>`;
+  const size = () => sizes[+pop.querySelector("#hlSize").value] || sizes[0];
+  const reshaped = () => { const s = size(); return !!(s.w && s.w * project.height !== s.h * project.width); };
+  const syncFollow = () => { pop.querySelector("#hlFollow").closest("label").hidden = !reshaped(); };
+  pop.querySelector("#hlSize").addEventListener("change", syncFollow);
+  syncFollow();
+  const status = pop.querySelector("[data-hl-status]");
+  const ok = async () => {
+    if (highlightRun.busy) return;
+    const okBtn = pop.querySelector("[data-ok]");
+    okBtn.disabled = true;
+    pop.querySelectorAll("select, input").forEach((el) => { el.disabled = true; });
+    const duration = +pop.querySelector("#hlLen").value, s = size();
+    const made = await makeHighlights(from, { duration, size: s.w ? { width: s.w, height: s.h } : null, follow: reshaped() && pop.querySelector("#hlFollow").checked,
+      progress: (f) => { status.textContent = `Looking at the footage… ${Math.round(f * 100)}%`; }, cancelled: () => !pop.isConnected });
+    if (pop.isConnected) hideTrackCtxMenu();
+    return made;
+  };
+  pop.querySelector("[data-ok]").addEventListener("click", ok);
+  // closing the dialog stops a run that has started
+  pop.querySelector("[data-cancel]").addEventListener("click", () => { highlightRun.cancel = true; hideTrackCtxMenu(); });
+  pop.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && e.target.tagName !== "SELECT") { e.preventDefault(); ok(); }
+    else if (e.key === "Escape") { e.preventDefault(); highlightRun.cancel = true; hideTrackCtxMenu(); }
+    e.stopPropagation();
+  });
+  showPopover(pop, x, y);
+  pop.querySelector("#hlLen").focus();
 }
 function initSequencesUi() {
   const b = $("btnSequences");
@@ -11745,7 +13270,7 @@ function makeCompItem(comp) {
   item.draggable = true;
   const used = CompLib.usages(state.compCtx ? state.compCtx.root : project, comp.id).length;
   item.innerHTML = `<div class="bin-thumb comp-thumb">▣</div>
-    <div class="bin-meta"><div class="bin-name"></div><div class="bin-sub">Composition · ${comp.width}×${comp.height} · ${comp.duration}s${used ? ` · used ${used}×` : ""}</div></div>
+    <div class="bin-meta"><div class="bin-name"></div><div class="bin-sub">Composition · ${escapeHtml(`${comp.width}×${comp.height} · ${comp.duration}`)}s${used ? ` · used ${used}×` : ""}</div></div>
     <button class="btn tiny accent lib-add" title="${T("Add at the playhead")}">＋</button>`;
   item.querySelector(".bin-name").textContent = comp.name;
   item.title = T("Drag onto the timeline · double-click to open and edit");
@@ -11789,9 +13314,9 @@ function compSectionHtml(c, row) {
   if (!comp) return `<div class="insp-section"><h3>${T("Composition")}</h3><p class="cl-note">${T("Its composition ({id}) is missing.", { id: escapeHtml(c.compId || "?") })}</p></div>`;
   return `<div class="insp-section" data-comp-section><h3>${T("Composition")}</h3>
     ${row(T("Comp"), `<span class="insp-ctrls"><input type="text" data-comp-name value="${escapeHtml(comp.name)}" maxlength="80" title="${T("The composition's name (every clip using it shows it)")}"> <button type="button" class="btn tiny" data-comp-open title="${T("Open it on the timeline (or double-click the clip)")}">${T("Open")}</button></span>`)}
-    ${row(T("Size"), `<span class="insp-ctrls"><input type="number" data-comp-w min="16" max="8192" value="${comp.width}" style="max-width:72px"> × <input type="number" data-comp-h min="16" max="8192" value="${comp.height}" style="max-width:72px"></span>`)}
-    ${row(T("Length (s)"), `<input type="number" data-comp-dur min="0.05" step="0.01" value="${comp.duration}">`)}
-    ${row(T("Background"), `<span class="insp-ctrls"><input type="color" data-comp-bg value="${comp.background || "#000000"}"><button type="button" class="btn tiny${comp.background ? "" : " toggle on"}" data-comp-bgoff title="${T("Transparent: what is under the comp clip shows through")}">${T("None")}</button></span>`)}
+    ${row(T("Size"), `<span class="insp-ctrls"><input type="number" data-comp-w min="16" max="8192" value="${escapeHtml(comp.width)}" style="max-width:72px"> × <input type="number" data-comp-h min="16" max="8192" value="${escapeHtml(comp.height)}" style="max-width:72px"></span>`)}
+    ${row(T("Length (s)"), `<input type="number" data-comp-dur min="0.05" step="0.01" value="${escapeHtml(comp.duration)}">`)}
+    ${row(T("Background"), `<span class="insp-ctrls"><input type="color" data-comp-bg value="${escapeHtml(comp.background || "#000000")}"><button type="button" class="btn tiny${comp.background ? "" : " toggle on"}" data-comp-bgoff title="${T("Transparent: what is under the comp clip shows through")}">${T("None")}</button></span>`)}
     <p class="cl-note">${T("The clip shows the comp from its In point ({s} s). Every clip using this comp changes when you edit it.", { s: (+c.in || 0).toFixed(2) })}</p>
   </div>`;
 }
@@ -11853,7 +13378,7 @@ function animPresetLabel(p) {
   return isBuiltInAnimPreset(p) ? T(p.name) : String(p?.name ?? "");
 }
 async function fetchSaved(kind) {
-  try { const r = await fetch("/api/" + kind, { cache: "no-store" }); savedLib[kind] = r.ok ? await r.json() : []; }
+  try { const r = await fetch("/api/" + kind, { cache: "no-store" }); savedLib[kind] = r.ok ? FableCutGuard.clean(await r.json()) : []; }
   catch { savedLib[kind] = []; }
   return savedLib[kind];
 }
@@ -11862,9 +13387,11 @@ const TEMPLATE_ICONS = {
   "Lower thirds": '<rect x="2" y="13" width="14" height="5" rx="1" fill="#ffd166"/><rect x="2" y="13" width="2" height="5" fill="#fff"/><rect x="6" y="15" width="7" height="1.4" rx=".7" fill="#111"/>',
   "Logo animations": '<circle cx="12" cy="11" r="7" fill="none" stroke="#7b6cff" stroke-width="2.2"/><rect x="9" y="8" width="6" height="6" rx="1.5" fill="#ff7ac8"/>',
   Social: '<rect x="7" y="2.5" width="10" height="19" rx="2" fill="none" stroke="#22d3ee" stroke-width="2"/><rect x="9" y="8" width="6" height="2" rx="1" fill="#fff"/><rect x="9" y="12" width="4" height="1.5" rx=".7" fill="#fff"/>',
+  Titles: '<rect x="3" y="6" width="18" height="12" rx="2" fill="none" stroke="#ffd166" stroke-width="2"/><rect x="6" y="10" width="12" height="2.4" rx="1.2" fill="#fff"/><rect x="8.5" y="13.6" width="7" height="1.4" rx=".7" fill="#ffd166"/>',
+  Callouts: '<ellipse cx="14" cy="10" rx="7" ry="5" fill="none" stroke="#ff4d6d" stroke-width="2"/><path d="M3 20c3-1 5-3 6-6" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/>',
   Saved: '<path d="M6 3h12v18l-6-4-6 4z" fill="#ffd166"/>',
 };
-/* The bin's Templates tab: lower thirds, logo animations and social layouts, then the user's own. */
+/* The bin's Templates tab: lower thirds, titles, logo animations, social layouts and callouts, then the user's own. */
 function renderTemplatesTab() {
   els.libList.innerHTML = "";
   let group = null;
@@ -11942,7 +13469,7 @@ function templateSectionHtml(c, row) {
     const v = Tpl.fieldValue(comp, f), label = escapeHtml(templateFieldLabel(tpl, f));
     if (f.type === "text") return row(label, `<textarea data-tf="${escapeHtml(f.key)}" rows="${String(v || "").length > 28 ? 2 : 1}" maxlength="2000">${escapeHtml(v || "")}</textarea>`);
     if (f.type === "color") return row(label, `<input type="color" data-tf="${escapeHtml(f.key)}" value="${/^#[0-9a-f]{6}/i.test(v || "") ? v.slice(0, 7) : "#ffffff"}">`);
-    return row(label, `<select data-tf="${escapeHtml(f.key)}" title="${T("Import your picture (or drop it in the bin), then pick it here")}">${pics.map((m) => `<option value="${m.id}" ${m.id === v ? "selected" : ""}>${escapeHtml(m.name)}</option>`).join("")}</select>`);
+    return row(label, `<select data-tf="${escapeHtml(f.key)}" title="${T("Import your picture (or drop it in the bin), then pick it here")}">${pics.map((m) => `<option value="${escapeHtml(m.id)}" ${m.id === v ? "selected" : ""}>${escapeHtml(m.name)}</option>`).join("")}</select>`);
   }).join("");
   const sameShape = Math.abs(comp.width / comp.height - project.width / project.height) < 0.01;
   return `<div class="insp-section" data-tpl-section><h3>${T("Template")}</h3>
@@ -12068,10 +13595,18 @@ function isVisualClip(c) { return c && c.kind !== "adjust" && c.kind !== "audio"
    clamped into the visible canvas (inset by its own size) so it stays visible
    and grabbable when the clip's box extends past the frame. Drawing and
    hit-testing both use these, so they can never disagree. */
+/* Sizes of the editing handles, in canvas px. A finger needs a fixed size on the
+   screen however small the preview is shown. Only the editing overlay and its hit
+   tests use these: nothing that is exported does. */
+const monScale = () => els.preview.width / Math.max(1, els.preview.getBoundingClientRect().width);
+const monCompact = () => typeof FableCutLayout !== "undefined" && FableCutLayout.mode !== "desktop";
+const monMark = (base) => (monCompact() ? Math.max(base, 5.5 * monScale()) : base);
+const monGap = (base) => (monCompact() ? Math.max(base, 38 * monScale()) : base);   // knob to edge: two fingertips apart
+const monGrab = (base, e) => (monCompact() || (e && e.pointerType === "touch") ? Math.max(base, 20 * monScale()) : base);
 function overlayHandles(b, W, H) {
   const cs = Math.cos(b.rot), sn = Math.sin(b.rot);
   const toScreen = (lx, ly) => ({ x: b.cx + lx * cs - ly * sn, y: b.cy + lx * sn + ly * cs });
-  const hs = Math.max(6, W / 150), gap = Math.max(24, W / 34), m = hs * 1.4;
+  const hs = monMark(Math.max(6, W / 150)), gap = monGap(Math.max(24, W / 34)), m = hs * 1.4;
   const cl = (p) => ({ x: clamp(p.x, m, W - m), y: clamp(p.y, m, H - m) });
   return {
     hs,
@@ -12170,7 +13705,7 @@ els.preview.addEventListener("pointerdown", (e) => {
   canvasDrag = null;
   if (isVisualClip(cur) && activeAt(cur, state.time)) {
     const b = clipBounds(cur, evalProps(cur, state.time), W, H), lp = toLocal(pt, b);
-    const hd = overlayHandles(b, W, H), grab = hd.hs * 1.8;
+    const hd = overlayHandles(b, W, H), grab = monGrab(hd.hs * 1.8, e);
     if (runtime.anchorTool) {   // Anchor tool: the anchor point follows the pointer, the picture stays put
       const p0 = propsAtPlayhead(cur);
       canvasDrag = { mode: "anchor", id: cur.id, p0, m: layerScreenMatrix(cur, p0, W, H, state.time).scale(Motion.contentScale(cur, p0)).inverse() };
@@ -12180,7 +13715,7 @@ els.preview.addEventListener("pointerdown", (e) => {
     } else if (hd.corners.some((h) => Math.abs(pt.x - h.x) <= grab && Math.abs(pt.y - h.y) <= grab)) {
       if (cur.kind === "text" && !cur.props.textPath) {   // a title on a path scales; its box is the path's
         canvasDrag = {
-          ...beginTextBoxDrag(cur, pt, W, H),
+          ...beginTextBoxDrag(cur, pt, W, H, hd.corners.findIndex((h) => Math.abs(pt.x - h.x) <= grab && Math.abs(pt.y - h.y) <= grab)),
           seedBox: !hasTextBox(cur.props),
           startClient: { x: e.clientX, y: e.clientY },
         };
@@ -12231,7 +13766,7 @@ function updateCanvasCursor(e) {
   if (runtime.anchorTool && isVisualClip(cur) && activeAt(cur, state.time) && !state.playing && !state.exporting) cursor = "crosshair";
   else if (isVisualClip(cur) && activeAt(cur, state.time) && !state.playing && !state.exporting) {
     const b = clipBounds(cur, evalProps(cur, state.time), W, H);
-    const hd = overlayHandles(b, W, H), grab = hd.hs * 1.8;
+    const hd = overlayHandles(b, W, H), grab = monGrab(hd.hs * 1.8, e);
     const corner = hd.corners.find((h) => Math.abs(pt.x - h.x) <= grab && Math.abs(pt.y - h.y) <= grab);
     const lp = toLocal(pt, b);
     if (Math.hypot(pt.x - hd.rotate.x, pt.y - hd.rotate.y) <= grab) cursor = ROTATE_CURSOR;
@@ -12256,7 +13791,7 @@ els.preview.addEventListener("pointermove", (e) => {
     canvasDidMove = true;
     if (canvasDrag.seedBox) {
       ensureTextBox(c);
-      Object.assign(canvasDrag, beginTextBoxDrag(c, pt, W, H), { seedBox: false });
+      Object.assign(canvasDrag, beginTextBoxDrag(c, pt, W, H, canvasDrag.corner), { seedBox: false });
     }
   }
   if (canvasDrag.mode === "move") {
@@ -12462,6 +13997,7 @@ function drawClipPicture(c, W, H, t, layered) {
     else ctx2d.rect(0, 0, W * (1 - k), H);
     ctx2d.clip();
   }
+  if (p._shapes) for (const [type, k] of p._shapes) clipTransitionShape(type, k, W, H);   // each clip() intersects with the last
   if (p._iris != null) {
     ctx2d.beginPath();
     ctx2d.arc(W / 2, H / 2, Math.max(0.01, (1 - p._iris)) * Math.hypot(W, H) * 0.55, 0, Math.PI * 2);
@@ -12476,6 +14012,7 @@ function drawClipPicture(c, W, H, t, layered) {
   if (pm) ctx2d.transform(pm[0], pm[1], pm[2], pm[3], pm[4], pm[5]);
   ctx2d.translate(+p.x || 0, +p.y || 0);
   ctx2d.rotate((p.rotation || 0) * Math.PI / 180);
+  if (p._sx != null || p._sy != null) ctx2d.scale(Math.max(0.001, p._sx ?? 1), Math.max(0.001, p._sy ?? 1));   // flip / squeeze transitions
   if (p.shake > 0) { // deterministic multi-sine handheld/impact shake
     const a = +p.shake, tt = t * clamp(+p.shakeSpeed || 8, 0.5, 40) * Math.PI * 2;
     ctx2d.translate(
@@ -12542,13 +14079,12 @@ function drawClipPicture(c, W, H, t, layered) {
       ctx2d.roundRect(-dw / 2, -dh / 2, dw, dh, Math.min(+p.cornerRadius, dw / 2, dh / 2));
       ctx2d.clip();
     }
-    if (p.bgRemove && c.kind === "video") requestMask(c.id, src); // refresh person mask
-    if (p.bgRemove && c.kind === "image" && !bgSeg.masks.get(c.id)) requestMask(c.id, src);
     ctx2d.filter = buildFilter(p);
     const grade = activeGrade(c, p, t), matte = gradeMatte(c);
     let graded = null;
     noteGradeGeom(c, ctx2d.getTransform(), dw, dh, -dw / 2, -dh / 2);
     geom = noteMaskGeom(c, ctx2d.getTransform(), -dw / 2, -dh / 2, dw, dh);
+    if (!state.rendering && p.bgRemove && (c.kind === "video" || (c.kind === "image" && !bgSeg.masks.has(c.id)))) requestMask(c.id, src);
     if (needsPixelPass(p, c)) { // key / cut-out first, so the grade never shifts the key colour
       let processed = pixelPass(c, p, src, sx, sy, cw, ch, dw, dh);
       if (runtime.gradeCapture) { // pixelPass reuses its canvas — keep a copy
@@ -12853,6 +14389,216 @@ function seekFrame(el, t) {
     el.currentTime = t;
   });
 }
+/* ── Reframe (reframe.js): fit each full-frame shot to the canvas and key its position to keep
+   the subject in view. The frames come from a private <video>, small, 5 a second — the same
+   samples, plan and keys as fablecut_reframe. One undo step. ── */
+const Reframe = self.FableCutReframe;
+const reframeRun = { busy: false, cancel: false, done: 0, of: 0 };
+/** RGB frames of clip c (SAMPLE_FPS across its window; one for a still), w×h each. With `onRgb`,
+ *  each frame goes to it as it is read and nothing is kept (a long shot needn't sit in memory). */
+async function sampleClipFrames(c, w, h, onFrame, onRgb, { fps = Reframe.SAMPLE_FPS, cancelled = () => reframeRun.cancel } = {}) {
+  const m = getMedia(c.mediaId);
+  const cv = document.createElement("canvas"); cv.width = w; cv.height = h;
+  const x = cv.getContext("2d", { willReadFrequently: true });
+  const rgb = () => {
+    const d = x.getImageData(0, 0, w, h).data, out = new Uint8Array(w * h * 3);
+    for (let i = 0, j = 0; i < d.length; i += 4, j += 3) { out[j] = d[i]; out[j + 1] = d[i + 1]; out[j + 2] = d[i + 2]; }
+    return out;
+  };
+  if (c.kind === "image") {
+    const img = new Image();
+    if (isCrossOriginSrc(m.src)) img.crossOrigin = "anonymous";   // else the canvas can't be read back
+    await new Promise((res, rej) => { img.onload = res; img.onerror = () => rej(new Error("the picture could not be read")); img.src = m.src; });
+    x.drawImage(img, 0, 0, w, h);
+    if (onRgb) { onRgb(rgb()); return []; }
+    return [rgb()];
+  }
+  const el = document.createElement("video");
+  if (isCrossOriginSrc(m.src)) el.crossOrigin = "anonymous";
+  el.muted = true; el.preload = "auto"; el.playsInline = true; el.src = m.src;
+  try {
+    await new Promise((res, rej) => {
+      const tm = setTimeout(() => rej(new Error("the video did not load")), 15000);
+      el.addEventListener("loadeddata", () => { clearTimeout(tm); res(); }, { once: true });
+      el.addEventListener("error", () => { clearTimeout(tm); rej(new Error("the video could not be read")); }, { once: true });
+    });
+    const n = Math.max(1, Math.floor(c.duration * clipSpeed(c) * fps + 1e-6));
+    const frames = [];
+    for (let i = 0; i < n; i++) {
+      if (cancelled()) break;
+      await seekFrame(el, Math.max(0, (c.in || 0) + i / fps) + 0.001);
+      x.drawImage(el, 0, 0, w, h);
+      if (onRgb) onRgb(rgb()); else frames.push(rgb());
+      if (onFrame) onFrame(i + 1, n);
+    }
+    return frames;
+  } finally { el.removeAttribute("src"); el.load(); }
+}
+/** The picture size of clip c's media (probed, else read from the file). */
+async function pictureSize(c) {
+  const m = getMedia(c.mediaId);
+  if (m && m.width > 0 && m.height > 0) return { width: m.width, height: m.height };
+  // a file that never answers mustn't hold Reframe busy for good
+  const wait = (el, ok, what) => new Promise((res, rej) => {
+    const tm = setTimeout(() => rej(new Error(`the ${what} did not load`)), 15000);
+    el.addEventListener(ok, () => { clearTimeout(tm); res(); }, { once: true });
+    el.addEventListener("error", () => { clearTimeout(tm); rej(new Error(`the ${what} could not be read`)); }, { once: true });
+  });
+  if (c.kind === "image") {
+    const img = new Image();
+    if (isCrossOriginSrc(m.src)) img.crossOrigin = "anonymous";
+    const p = wait(img, "load", "picture"); img.src = m.src; await p;
+    return { width: img.naturalWidth, height: img.naturalHeight };
+  }
+  const el = document.createElement("video");
+  el.preload = "metadata";
+  try {
+    const p = wait(el, "loadedmetadata", "video"); el.src = m.src; await p;
+    return { width: el.videoWidth, height: el.videoHeight };
+  } finally { el.removeAttribute("src"); el.load(); }
+}
+/** Reframe `clips` (default: every full-frame shot on the timeline) for this canvas. Returns the plan lines. */
+async function reframeClips(clips, { follow = true, smooth = 0.5 } = {}) {
+  if (!Reframe) { toast("Reframe module missing — reload the editor"); return null; }
+  if (reframeRun.busy) { toast("Already reframing — wait for it, or Cancel"); return null; }
+  // every clip, so a linked partner's lock counts; `clips` (the selection) picks which ones
+  const doc = { clips: project.clips, lockedTracks: [...state.lockedTracks] };
+  const { take, skip } = Reframe.targets(doc, { ids: clips ? clips.map((c) => c.id) : null });
+  if (!take.length) { toast(skip.length ? `Nothing to reframe: ${skip[0].id} is ${skip[0].why}` : "Select a video or picture clip to reframe"); return null; }
+  Object.assign(reframeRun, { busy: true, cancel: false, done: 0, of: take.length, frac: 0 });
+  renderInspector();
+  const canvas = { width: project.width, height: project.height }, fps = projectFps() || 30;
+  // what the plans were made for: if any of it changes while the footage is read, nothing is applied
+  const gen = runtime.projectGen, seqId = SeqLib.activeId(seqRoot()), lanes = JSON.stringify([...state.lockedTracks]);
+  const stamp = (c) => { const m = getMedia(c.mediaId) || {}; return JSON.stringify([c.mediaId, m.src, m.width, m.height, c.track, c.start, c.in, c.duration, !!c.locked, c.props || {}, c.keyframes || {}]); };
+  const stamps = new Map(take.map((c) => [c.id, stamp(c)]));
+  const plans = [];
+  try {
+    for (const c of take) {
+      if (reframeRun.cancel) break;
+      reframeRun.frac = 0;
+      const src = await pictureSize(c);
+      let samples = null;
+      const cover = Reframe.coverRect(src.width, src.height, canvas.width, canvas.height, 1);
+      if (follow && Math.max(cover.maxX, cover.maxY) > 0.5) {   // no room to pan: nothing to look at
+        const w = Reframe.SAMPLE_W, h = Math.max(8, Math.round(w * src.height / src.width / 2) * 2);
+        // each frame is looked at as it is read, between seeks, so Cancel answers and nothing piles up
+        const tr = Reframe.tracker(w, h);
+        await sampleClipFrames(c, w, h, (i, n) => { reframeRun.frac = i / n; if (i % 10 === 0) renderInspector(); }, (f) => tr.push(f));
+        if (reframeRun.cancel) break;
+        samples = tr.samples;
+      }
+      plans.push({ id: c.id, ...Reframe.clipPlan(c, samples, src, canvas, { smooth, fps, follow }) });
+      reframeRun.done++;
+      renderInspector();
+    }
+  } catch (e) {
+    plans.length = 0;   // all or nothing, as with Cancel
+    toast("Couldn't look at the footage: " + (e?.message || e) + " — nothing changed");
+  } finally {
+    reframeRun.busy = false;
+  }
+  if (reframeRun.cancel || !plans.length) { reframeRun.cancel = false; renderInspector(); if (plans.length) toast("Reframe stopped — nothing changed"); return null; }
+  if (gen !== runtime.projectGen || seqId !== SeqLib.activeId(seqRoot()) || project.width !== canvas.width || project.height !== canvas.height ||
+      (projectFps() || 30) !== fps || JSON.stringify([...state.lockedTracks]) !== lanes ||
+      plans.some((p) => { const c = getClip(p.id); return !c || stamp(c) !== stamps.get(p.id); })) {
+    renderInspector();
+    toast("The project changed while reframing — nothing was applied; run it again");
+    return null;
+  }
+  pushUndo();
+  for (const p of plans) {
+    const c = getClip(p.id);
+    if (!c) continue;
+    for (const [k, v] of Object.entries(p.set.props || {})) {
+      if (v !== null) c.props[k] = v;
+      else if (Object.hasOwn(DEFAULT_PROPS, k)) c.props[k] = DEFAULT_PROPS[k];
+      else delete c.props[k];
+    }
+    if ("keyframes" in p.set) { if (p.set.keyframes === null) delete c.keyframes; else c.keyframes = p.set.keyframes; }
+  }
+  state.dirtyTimeline = true;
+  scheduleSave();
+  renderInspector();
+  const moving = plans.filter((p) => p.keys).length;
+  toast(`Reframed ${plans.length} shot${plans.length === 1 ? "" : "s"} for ${canvas.width}×${canvas.height}` +
+    (follow ? ` · ${moving} follow${moving === 1 ? "s" : ""} the subject` : "") + (skip.length ? ` · ${skip.length} left as placed` : ""));
+  return plans;
+}
+/* ── Highlights: the best moments of the timeline's video, cut into a new sequence. The frames
+   come from a private <video> (2 a second, small), the sound from the decoded file — the same
+   reading, scores and picks as fablecut_highlights. ── */
+const Highlights = self.FableCutHighlights;
+const highlightRun = { busy: false, cancel: false };
+const HL_AUDIO_MAX_SECS = 30 * 60;
+async function readHighlightSource(c, cancelled, onFrame) {
+  const src = await pictureSize(c);
+  const w = Highlights.SAMPLE_W, h = Math.max(8, Math.round(w * src.height / src.width / 2) * 2);
+  const pic = Highlights.picture(w, h), sp = clipSpeed(c);
+  await sampleClipFrames(c, w, h, onFrame, (f) => pic.push(f), { fps: Highlights.PIC_FPS, cancelled });
+  let aud = null;
+  const media = getMedia(c.mediaId);
+  // stopped: the caller drops it; no audio stream: nothing to decode (a failed decode would fetch the file again next time);
+  // a file longer than HL_AUDIO_MAX_SECS isn't decoded whole in a browser tab: its picture decides
+  const done = () => ({ id: c.id, len: c.duration * sp, pic, aud, speed: sp });
+  if (cancelled() || !media || media.audioChannels === 0 || +media.duration > HL_AUDIO_MAX_SECS) return done();
+  try {
+    const buf = await getAudioBuffer(media);
+    const a0 = Math.max(0, Math.floor((c.in || 0) * buf.sampleRate));
+    const a1 = Math.min(buf.length, Math.ceil(((c.in || 0) + c.duration * sp) * buf.sampleRate));
+    if (a1 > a0) {
+      const chs = [];
+      for (let k = 0; k < buf.numberOfChannels; k++) chs.push(buf.getChannelData(k).subarray(a0, a1));
+      aud = Highlights.sound(buf.sampleRate);
+      aud.push(FableCutBeats.mono(chs));
+    }
+  } catch { aud = null; }   // no sound to read: the picture alone decides
+  return done();
+}
+/** Read `clips` (default: every video clip on this timeline), pick the moments, and open them as a
+ *  new sequence. Nothing changes if it is cancelled or the timeline changes meanwhile. */
+async function makeHighlights(clips, { duration = 30, shot, size = null, follow = false, progress, cancelled: stop } = {}) {
+  if (!Highlights) { toast("Highlights module missing — reload the editor"); return null; }
+  if (highlightRun.busy) { toast("Already making highlights — wait for it, or Cancel"); return null; }
+  if (exportBusy()) { toast(T("Wait for the export to finish")); return null; }
+  const { take, skip } = Highlights.sourcesOf({ clips: project.clips, disabledTracks: [...state.disabledTracks] }, clips && clips.map((c) => c.id));
+  if (!take.length) { toast(skip.length ? `Nothing to look at: ${skip[0].id} is ${skip[0].why}` : "Put video on the timeline first"); return null; }
+  Object.assign(highlightRun, { busy: true, cancel: false });
+  const gen = runtime.projectGen, seqId = SeqLib.activeId(seqRoot());
+  const cancelled = () => highlightRun.cancel || gen !== runtime.projectGen || (stop && stop());
+  const stamp = (c) => { const m = getMedia(c.mediaId) || {}; return JSON.stringify([c.mediaId, m.src, c.track, c.start, c.in, c.duration, c.props?.speed ?? 1, c.linkGroup || null]); };
+  const stamps = new Map(take.map((c) => [c.id, stamp(c)]));
+  const sources = [];
+  let failed = 0;
+  try {
+    for (let i = 0; i < take.length && !cancelled(); i++) {
+      try { sources.push(await readHighlightSource(take[i], cancelled, (k, n) => progress && progress((i + k / n) / take.length))); }
+      catch { failed++; }
+    }
+  } finally { highlightRun.busy = false; }
+  if (cancelled()) { highlightRun.cancel = false; toast("Highlights stopped — nothing changed"); return null; }
+  if (!sources.length) { toast("Couldn't read the footage"); return null; }
+  let picks;
+  try { picks = Highlights.pick(sources, { duration, shot }); } catch (e) { toast(e.message); return null; }
+  if (!picks.length) { toast("No moments long enough to use"); return null; }
+  // the picks name clips by id and read their in points: the timeline must be as it was read
+  // (and no video was added or taken away: the clips it would read now are the ones it read)
+  const now = Highlights.sourcesOf({ clips: project.clips, disabledTracks: [...state.disabledTracks] }, clips && clips.map((c) => c.id)).take;
+  if (seqId !== SeqLib.activeId(seqRoot()) || JSON.stringify(now.map((c) => c.id)) !== JSON.stringify(take.map((c) => c.id)) ||
+      take.some((c) => { const cur = getClip(c.id); return !cur || stamp(cur) !== stamps.get(c.id); })) {
+    toast("The timeline changed while reading — nothing was made; run it again");
+    return null;
+  }
+  const name = `Highlights ${duration} s`;
+  const ops = Highlights.ops(projectJSONHere(), picks, { name, ...(size || {}) });
+  const opened = newSequence({ name, from: "empty", ...(size || {}) }, ops.slice(1).map((o) => o.clip));
+  if (opened === undefined) return null;   // nothing was made: newSequence said why
+  if (opened && follow) reframeClips(null, { follow: true });
+  const total = picks.reduce((n, p) => n + p.len, 0);
+  toast(`Highlights: ${picks.length} moments, ${total.toFixed(1)} s` + (failed ? ` · ${failed} clip${failed === 1 ? "" : "s"} couldn't be read` : "") +
+    (total < duration - 0.5 ? " — the footage has no more distinct moments" : ""));
+  return picks;
+}
 /**
  * Follow `box` (picture fractions {x, y, w, h}) through clip c from clip-local
  * `from` towards `to` (dir ±1), one sample per project frame. Returns
@@ -13019,7 +14765,7 @@ async function trackWithUi(c, label, job, after) {
   try {
     const r = await runTrack(c, { ...job, run, onProgress: (f) => {
       run.pct = f;
-      for (const el of els.inspector.querySelectorAll("[data-track-progress]")) el.textContent = `${label}: ${Math.round(f * 100)}% — Esc stops`;
+      for (const el of els.inspector.querySelectorAll("[data-track-progress]")) el.textContent = touchWords(`${label}: ${Math.round(f * 100)}% — Esc stops`);
     } });
     if (r.samples.length < 2) { toast(r.lostAt != null ? T("Lost the region on the next frame — try a spot with more detail, or a bigger region") : T("Nothing to track there")); return r; }
     if (getClip(c.id) !== c || trackStamp(c) !== stamp || (maskStamp != null && JSON.stringify(maskList(c)[job.mask] ?? null) !== maskStamp)) {
@@ -13083,7 +14829,7 @@ function trackSectionHtml(c) {
     html += `<div class="cl-row"><button type="button" class="btn tiny" data-tact="back" ${run ? "disabled" : ""} title="${T("Track from the playhead back to the clip's start")}">${T("◀ Track back")}</button>
         <button type="button" class="btn tiny" data-tact="fwd" ${run ? "disabled" : ""} title="${T("Track from the playhead to the clip's end")}">${T("Track on ▶")}</button>
         <button type="button" class="btn tiny" data-tact="del" title="${T("Delete this track (what follows it keeps its keys)")}">${T("Delete")}</button></div>
-      <div class="insp-row"><label title="${T("A clip to pin to this track")}">${T("Attach")}</label><select data-tattach title="${T("A clip to pin to this track")}"><option value="">${T("Pick a clip…")}</option>${others.map((x) => `<option value="${x.id}">${escapeHtml(x.track + " · " + (x.kind === "text" ? (x.props.text || "").split("\n")[0] : x.name || x.kind))}</option>`).join("")}</select></div>
+      <div class="insp-row"><label title="${T("A clip to pin to this track")}">${T("Attach")}</label><select data-tattach title="${T("A clip to pin to this track")}"><option value="">${T("Pick a clip…")}</option>${others.map((x) => `<option value="${escapeHtml(x.id)}">${escapeHtml(x.track + " · " + (x.kind === "text" ? (x.props.text || "").split("\n")[0] : x.name || x.kind))}</option>`).join("")}</select></div>
       <div class="cl-row"><button type="button" class="btn tiny" data-tact="attach" ${others.length ? "" : "disabled"} title="${T("Key the clip's position (and scale / rotation when those are on) so it rides on the track, keeping where it is at the playhead")}">${T("Attach to the track")}</button></div>
       <p class="cl-note">${S.length} samples, ${S[0][0].toFixed(2)}–${S[S.length - 1][0].toFixed(2)} s of the clip. Attaching writes keyframes — edit them like any others.</p>`;
   }
@@ -13162,6 +14908,7 @@ els.preview.addEventListener("pointerdown", (e) => {
 }, true);
 window.addEventListener("keydown", (e) => {
   if (e.key !== "Escape" || (!trackUi.run && trackUi.tool !== "point")) return;
+  if (!$("cmdkOverlay").classList.contains("hidden")) return;   // Esc belongs to Search while it is open
   e.preventDefault(); e.stopImmediatePropagation();
   if (trackUi.run) trackUi.run.cancel = true;
   else { trackUi.tool = null; renderInspector(); }
@@ -13343,7 +15090,7 @@ function clipMaskHandles(c) {
   const A = Mask.anchors(m, B.bw, B.bh).map((a) => ({ a: B.toCanvas(a.x, a.y), i: B.toCanvas(a.ix, a.iy), o: B.toCanvas(a.ox, a.oy) }));
   const top = m.shape === "bezier" ? Math.min(...m.points.map((p) => p[1])) : -m.h / 2;
   const base = at(0, top), up = at(0, top - 0.01), d = Math.hypot(up.x - base.x, up.y - base.y) || 1;
-  const W = els.preview.width, H = els.preview.height, gap = Math.max(24, W / 34), inset = Math.max(8, W / 110);
+  const W = els.preview.width, H = els.preview.height, gap = monGap(Math.max(24, W / 34)), inset = Math.max(8, W / 110);
   const knob = { x: clamp(base.x + (up.x - base.x) / d * gap, inset, W - inset), y: clamp(base.y + (up.y - base.y) / d * gap, inset, H - inset) };
   const edges = m.shape === "bezier" ? [] : [["w", m.w / 2, 0], ["w", -m.w / 2, 0], ["h", 0, m.h / 2], ["h", 0, -m.h / 2]].map(([k, x, y]) => ({ k, ...at(x, y) }));
   return { m, B, A, centre: at(0, 0), knob, knobBase: base, edges };
@@ -13358,7 +15105,7 @@ function strokeOutline(ctx, pts, closed) {
 function drawClipMaskOverlay(c, W) {
   const B = maskBox(c);
   if (!B) return false;
-  const lw = Math.max(1.5, W / 800), hs = Math.max(5, W / 170);
+  const lw = Math.max(1.5, W / 800), hs = monMark(Math.max(5, W / 170));
   ctx2d.save();
   ctx2d.setTransform(1, 0, 0, 1, 0, 0);
   ctx2d.lineJoin = "round";
@@ -13455,7 +15202,7 @@ els.preview.addEventListener("pointerdown", (e) => {
   if (e.button !== 0 || isSourceMode()) return;
   const c = getClip(state.selId);
   if (!maskEditActive(c)) return;
-  const B = maskBox(c), pt = canvasPt(e), bp = B.toBox(pt), W = els.preview.width, grab = Math.max(8, W / 110);
+  const B = maskBox(c), pt = canvasPt(e), bp = B.toBox(pt), W = els.preview.width, grab = monGrab(Math.max(8, W / 110), e);
   const near = (p) => Math.hypot(p.x - pt.x, p.y - pt.y) <= grab;
   if (maskUi.tool) {
     e.preventDefault(); e.stopImmediatePropagation();
@@ -13572,7 +15319,7 @@ els.preview.addEventListener("pointercancel", endClipMaskDrag, true);
 els.preview.addEventListener("dblclick", (e) => {
   const c = getClip(state.selId);
   if (!maskEditActive(c) || maskUi.tool) return;
-  const h = clipMaskHandles(c), pt = canvasPt(e), grab = Math.max(8, els.preview.width / 110);
+  const h = clipMaskHandles(c), pt = canvasPt(e), grab = monGrab(Math.max(8, els.preview.width / 110), e);
   if (!h || h.m.shape !== "bezier") return;
   const i = h.A.findIndex((p) => Math.hypot(p.a.x - pt.x, p.a.y - pt.y) <= grab);
   if (i < 0) return;
@@ -13584,12 +15331,14 @@ els.preview.addEventListener("dblclick", (e) => {
   maskUi.pt = -1; scheduleSave(); renderInspector();
 }, true);
 window.addEventListener("keydown", (e) => {
+  if (!$("cmdkOverlay").classList.contains("hidden")) return;   // keys belong to Search while it is open
   if (e.key === "Escape" && colorState.maskDraw) {   // the Color tab's Draw
     e.preventDefault(); e.stopImmediatePropagation();
     colorState.maskDraw = false; colorState.maskStroke = null; state.dirtyTimeline = true; renderColorPage(true);
     return;
   }
   if (!maskUi.clip || (maskUi.sel < 0 && !maskUi.tool)) return;
+  if (els.transcriptPage?.contains(e.target)) return;   // keys typed in the Transcript tab are its own
   const tg = e.target;
   if (tg && (tg.tagName === "INPUT" || tg.tagName === "TEXTAREA" || tg.tagName === "SELECT" || tg.isContentEditable)) return;
   const c = getClip(state.selId);
@@ -13734,7 +15483,7 @@ function parentCandidates(c) {
 const clipShortLabel = (x) => x.track + " · " + (x.kind === "text" ? (x.props.text || "").split("\n")[0] : x.name || x.kind);
 function parentRowHtml(c) {
   const cands = parentCandidates(c), cur = c.parent && getClip(c.parent);
-  const opts = [`<option value="">${T("None")}</option>`, ...cands.map((x) => `<option value="${x.id}" ${x.id === c.parent ? "selected" : ""}>${escapeHtml(clipShortLabel(x))}${x.kind === "null" ? " (null)" : ""}</option>`)];
+  const opts = [`<option value="">${T("None")}</option>`, ...cands.map((x) => `<option value="${escapeHtml(x.id)}" ${x.id === c.parent ? "selected" : ""}>${escapeHtml(clipShortLabel(x))}${x.kind === "null" ? " (null)" : ""}</option>`)];
   if (c.parent && !cur) opts.push(`<option value="${escapeHtml(c.parent)}" selected>${T("Missing clip")}</option>`);
   return `<div class="insp-row"><label title="${T("Move, turn and scale with another clip (its opacity and effects are not inherited)")}">${T("Parent")}</label><select data-parent>${opts.join("")}</select></div>`;
 }
@@ -14046,14 +15795,14 @@ function shapeHandles(c, W, H) {
   const at = (x, y) => { const q = I.transformPoint(new DOMPoint(x, y)); return { x: q.x, y: q.y }; };
   const corners = [[b.x0, b.y0], [b.x1, b.y0], [b.x1, b.y1], [b.x0, b.y1]].map(([x, y]) => ({ ...at(x, y), lx: x, ly: y }));
   const topMid = at((b.x0 + b.x1) / 2, b.y0), up = at((b.x0 + b.x1) / 2, b.y0 - 1), d = Math.hypot(up.x - topMid.x, up.y - topMid.y) || 1;
-  const gap = Math.max(24, W / 34), inset = Math.max(8, W / 110);
+  const gap = monGap(Math.max(24, W / 34)), inset = Math.max(8, W / 110);
   const knob = { x: clamp(topMid.x + (up.x - topMid.x) / d * gap, inset, W - inset), y: clamp(topMid.y + (up.y - topMid.y) / d * gap, inset, H - inset) };
   const ol = it.type === "group" ? null : Motion.outline(it);
   const A = ol ? ol.A.map((a) => ({ a: at(a.x, a.y), i: at(a.ix, a.iy), o: at(a.ox, a.oy) })) : [];
   return { it, F, I, corners, topMid, knob, centre: at(0, 0), outline: ol, A, editable: it.type === "line" || it.type === "path" };
 }
 function drawShapeOverlay(c, W, H) {
-  const lw = Math.max(1.5, W / 800), hs = Math.max(5, W / 170);
+  const lw = Math.max(1.5, W / 800), hs = monMark(Math.max(5, W / 170));
   const L = shapeLayerMatrix(c, W, H);
   ctx2d.save();
   ctx2d.setTransform(1, 0, 0, 1, 0, 0);
@@ -14137,7 +15886,7 @@ els.preview.addEventListener("pointerdown", (e) => {
   if (e.button !== 0 || isSourceMode()) return;
   const c = getClip(state.selId);
   if (!shapeEditActive(c)) return;
-  const W = els.preview.width, H = els.preview.height, pt = canvasPt(e), grab = Math.max(8, W / 110);
+  const W = els.preview.width, H = els.preview.height, pt = canvasPt(e), grab = monGrab(Math.max(8, W / 110), e);
   const near = (p) => Math.hypot(p.x - pt.x, p.y - pt.y) <= grab;
   if (shapeUi.tool === "pen") {
     e.preventDefault(); e.stopImmediatePropagation();
@@ -14250,7 +15999,7 @@ els.preview.addEventListener("pointercancel", endShapeDrag, true);
 els.preview.addEventListener("dblclick", (e) => {
   const c = getClip(state.selId);
   if (!shapeEditActive(c) || shapeUi.tool) return;
-  const h = shapeHandles(c, els.preview.width, els.preview.height), pt = canvasPt(e), grab = Math.max(8, els.preview.width / 110);
+  const h = shapeHandles(c, els.preview.width, els.preview.height), pt = canvasPt(e), grab = monGrab(Math.max(8, els.preview.width / 110), e);
   if (!h || h.it.type !== "path") return;
   const i = h.A.findIndex((p) => Math.hypot(p.a.x - pt.x, p.a.y - pt.y) <= grab);
   if (i < 0) return;
@@ -14262,6 +16011,7 @@ els.preview.addEventListener("dblclick", (e) => {
   shapeUi.pt = -1; scheduleSave(); renderInspector();
 }, true);
 window.addEventListener("keydown", (e) => {
+  if (els.transcriptPage?.contains(e.target)) return;   // keys typed in the Transcript tab are its own
   if (e.key === "Escape" && runtime.anchorTool && !shapeUi.sel && !shapeUi.tool) {
     const tg0 = e.target;
     if (!(tg0 && (tg0.tagName === "INPUT" || tg0.tagName === "TEXTAREA" || tg0.tagName === "SELECT"))) {
@@ -14377,16 +16127,18 @@ function drawTextOnPath(c, p, local) {
     const base = (+p.pathOffset || 0) / 100 * track(line).length;
     let d = p.pathAlign === "center" ? base - total / 2 : p.pathAlign === "end" ? base - total : base;
     lineRuns.push({ from: d, to: d + total });
-    let inWord = false;
+    const runs = timedTextRuns(ln);
+    let pos = 0, token = 0;
     gs.forEach((g, j) => {
       const space = !g.trim();
-      if (!space && !inWord) { inWord = true; } else if (space && inWord) { inWord = false; wi++; }
-      glyphs.push({ g, w: ws[j], d: d + ws[j] / 2, line, word: wi, ci: space ? -1 : ci, gi, space });
+      while (token + 1 < runs.length && runs[token + 1].start <= pos) token++;
+      pos += g.length;
+      glyphs.push({ g, w: ws[j], d: d + ws[j] / 2, line, word: wi + token, ci: space ? -1 : ci, gi, space });
       if (!space) ci++;
       gi++;
       d += ws[j] + ls;
     });
-    if (inWord) wi++;
+    wi += runs.length;
   });
   // group centres (for word-pop / zoom-in, which scale a word or a line about its middle)
   const centre = (key) => {
@@ -14395,19 +16147,22 @@ function drawTextOnPath(c, p, local) {
     return out;
   };
   const words = anim === "word-pop" ? centre("word") : null, lineBox = anim === "zoom-in" ? centre("line") : null;
+  const clk = wordClock(c, p, wi, rate);
   const shown = anim === "typewriter" ? Math.floor(local / (rate / 4)) : Infinity;
   const ease = EASE["ease-out"];
   for (const q of glyphs) {
     if (q.space || q.gi >= shown) continue;
-    let d = q.d, scale = 1, alpha = 1, dx = 0, dy = 0, clipL = null, clipR = null, rise = null;
-    const uw = clamp((local - q.word * rate) / 0.25, 0, 1);         // per word
+    let d = q.d, scale = 1, alpha = 1, dx = 0, dy = 0, clipL = null, clipR = null, rise = null, lit = false;
+    const uw = clamp((local - clk(q.word)[0]) / 0.25, 0, 1);         // per word
     const ul = (dur) => clamp((local - q.line * rate) / dur, 0, 1);  // per line
     if (anim === "letter-pop") {
       const u = clamp((local - q.ci * rate / 3) / 0.18, 0, 1);
       if (u <= 0) continue;
       scale = Math.max(0.001, backOut(u)); alpha = Math.min(1, u * 2.5);
     } else if (anim === "wave") dy += Math.sin(local * 4 + q.ci * 0.55) * size * 0.12;
-    else if (anim === "word-pop") {
+    else if (anim === "word-appear") {
+      if (!wordHasStarted(clk, q.word, local)) continue;
+    } else if (anim === "word-pop") {
       if (uw <= 0) continue;
       scale = Math.max(0.001, backOut(uw)); alpha = Math.min(1, uw * 2.5);
       const o = words.get(q.word), mid = (o.a + o.b) / 2;
@@ -14418,6 +16173,7 @@ function drawTextOnPath(c, p, local) {
     } else if (anim === "bounce") dy -= Math.abs(Math.sin(local * 3.2 + q.word * 0.9)) * size * 0.18;
     else if (anim === "shake") { dx += Math.sin(local * 31 + q.word * 7.3) * size * 0.035; dy += Math.cos(local * 27 + q.word * 3.1) * size * 0.035; }
     else if (anim === "karaoke") alpha = uw >= 1 ? 1 : 0.3 + uw * 0.7;
+    else if (anim === "highlight") lit = wordIsCurrent(clk, q.word, wi, local);
     else if (anim === "clip-reveal") {   // a wipe runs along each line in reading order
       const u = ul(0.5);
       if (u <= 0) continue;
@@ -14456,7 +16212,7 @@ function drawTextOnPath(c, p, local) {
     }
     if (p.glow > 0) { ctx2d.shadowColor = p.glowColor || p.color || "#fff"; ctx2d.shadowBlur = (+p.glow) * size / 40; }
     else if (shadowBlur > 0) { ctx2d.shadowColor = "rgba(0,0,0,.7)"; ctx2d.shadowBlur = shadowBlur; ctx2d.shadowOffsetY = shadowBlur / 3; }
-    ctx2d.fillStyle = fill();
+    ctx2d.fillStyle = lit ? p.highlightColor || "#ffd166" : fill();
     ctx2d.fillText(q.g, 0, 0);
     if (p.glow > 0) ctx2d.fillText(q.g, 0, 0);
     ctx2d.globalAlpha = keep;
@@ -14531,7 +16287,7 @@ function motionPathGeom(c, W, H, t) {
 function drawMotionPathOverlay(c, W, H, t) {
   if (!motionPathActive(c)) return;
   if (pathUi.clip !== c.id) Object.assign(pathUi, { clip: c.id, key: -1, drag: null });
-  const g = motionPathGeom(c, W, H, t), lw = Math.max(1.5, W / 800), hs = Math.max(5, W / 170);
+  const g = motionPathGeom(c, W, H, t), lw = Math.max(1.5, W / 800), hs = monMark(Math.max(5, W / 170));
   ctx2d.save();
   ctx2d.setTransform(1, 0, 0, 1, 0, 0);
   ctx2d.globalAlpha = 1; ctx2d.globalCompositeOperation = "source-over"; ctx2d.filter = "none";
@@ -14573,7 +16329,7 @@ els.preview.addEventListener("pointerdown", (e) => {
   if (e.button !== 0 || isSourceMode()) return;
   const c = getClip(state.selId);
   if (!motionPathActive(c) || maskEditActive(c) || shapeEditActive(c)) return;
-  const W = els.preview.width, H = els.preview.height, pt = canvasPt(e), grab = Math.max(8, W / 110);
+  const W = els.preview.width, H = els.preview.height, pt = canvasPt(e), grab = monGrab(Math.max(8, W / 110), e);
   const g = motionPathGeom(c, W, H, state.time);
   const near = (q) => Math.hypot(q.x - pt.x, q.y - pt.y) <= grab;
   let drag = null;
@@ -14639,7 +16395,7 @@ els.preview.addEventListener("pointercancel", endPathDrag, true);
 els.preview.addEventListener("dblclick", (e) => {
   const c = getClip(state.selId);
   if (!motionPathActive(c) || maskEditActive(c) || shapeEditActive(c)) return;
-  const W = els.preview.width, H = els.preview.height, pt = canvasPt(e), grab = Math.max(8, W / 110);
+  const W = els.preview.width, H = els.preview.height, pt = canvasPt(e), grab = monGrab(Math.max(8, W / 110), e);
   const g = motionPathGeom(c, W, H, state.time), j = g.keys.findIndex((k) => Math.hypot(k.a.x - pt.x, k.a.y - pt.y) <= grab);
   if (j < 0) return;
   e.preventDefault(); e.stopImmediatePropagation();
@@ -14761,7 +16517,27 @@ function letterAnimSegments(line) {
 
 /* ── Text rendering: styling (stroke / background pill) + kinetic animations.
    `local` is clip-local time in seconds. Word timing: word i enters at
-   i * wordRate; each entrance animation lasts ~0.25 s. ── */
+   i * wordRate — or, on a caption timed to speech, at its wordTimes start;
+   each entrance animation lasts ~0.25 s. ── */
+/** Word i's [start, end], seconds from the clip's start: props.wordTimes (a caption timed to speech)
+ *  when it has one pair per word; if the text was edited to another word count, spread over the clip;
+ *  else one every wordRate seconds. */
+function wordClock(c, p, n, rate) {
+  const wt = p.wordTimes;
+  if (Array.isArray(wt) && wt.length === n && n) return (i) => [+wt[i]?.[0] || 0, +wt[i]?.[1] || 0];
+  if (Array.isArray(wt) && n) { const step = Math.max(0.05, (+c?.duration || n * rate) / n); return (i) => [i * step, (i + 1) * step]; }
+  return (i) => [i * rate, (i + 1) * rate];
+}
+/** Is word i the one being said? From its start to its end (a tenth of a second more, so the
+ *  highlight doesn't flicker between words), and never past the next word's start. */
+function wordIsCurrent(clk, i, n, local) {
+  const [a, b] = clk(i);
+  const until = Math.max(b, a + 0.05) + 0.1;
+  return local >= a && local < (i + 1 < n ? Math.min(clk(i + 1)[0], until) : until);
+}
+/** Has word i come in yet? Starts are often rounded to the millisecond, so a frame that lands
+ *  a hair before one counts — else the word would come in a frame late. */
+const wordHasStarted = (clk, i, local) => local >= clk(i)[0] - 0.001;
 const backOut = (u) => { const c1 = 1.70158, c3 = c1 + 1; const v = u - 1; return 1 + c3 * v * v * v + c1 * v * v; };
 function hexToRgba(hex, a) {
   const n = parseInt(String(hex).replace("#", ""), 16) || 0;
@@ -14798,10 +16574,32 @@ function setTextFont(ctx, p, size) {
   ctx.font = `${p.italic ? "italic " : ""}${weight} ${size}px "${p.font || "Segoe UI"}", sans-serif`;
   try { ctx.letterSpacing = `${+p.letterSpacing || 0}px`; } catch { }
 }
+const COUNT_TOKEN = "{count}";
+const hasCount = (p) => String(p?.text || "").includes(COUNT_TOKEN);
+/** The rolling number as text: rounded to countDecimals, thousands grouped by countSeparator
+ *  ("," or "."; with "." the decimal mark is a comma). */
+function formatCount(p) {
+  const n = +p.count || 0, dec = clamp(Math.round(+p.countDecimals || 0), 0, 4);
+  const sep = p.countSeparator === "," || p.countSeparator === "." ? p.countSeparator : "";
+  const [whole, frac] = Math.abs(n).toFixed(dec).split(".");
+  const out = (sep ? whole.replace(/\B(?=(\d{3})+$)/g, sep) : whole) + (frac ? (sep === "." ? "," : ".") + frac : "");
+  return (n < 0 && /[1-9]/.test(out) ? "-" : "") + out;   // no "-0" on the way through zero
+}
 function textSourceString(p) {
   let t = String(p.text || "");
+  if (hasCount(p)) t = t.split(COUNT_TOKEN).join(formatCount(p));
   if (p.uppercase) t = t.split("\n").map((l) => l.toUpperCase()).join("\n");
   return t;
+}
+// Token boundaries drive the clock. Only whitespace in the source advances the gap.
+function timedTextRuns(line) {
+  let pos = 0;
+  return FableCutCaptions.tokens(line).map((word) => {
+    const start = line.indexOf(word, pos);
+    const gap = line.slice(pos, start);
+    pos = start + word.length;
+    return { word, gap, start };
+  });
 }
 /* Word-wrap paragraphs to maxW (hard newlines preserved as paragraph breaks). */
 function wrapTextToWidth(ctx, text, maxW) {
@@ -14809,13 +16607,11 @@ function wrapTextToWidth(ctx, text, maxW) {
   const width = Math.max(1, maxW);
   for (const para of String(text).split("\n")) {
     if (!para) { out.push(""); continue; }
-    const words = para.split(/\s+/).filter(Boolean);
-    if (!words.length) { out.push(""); continue; }
-    let line = words[0];
-    for (let i = 1; i < words.length; i++) {
-      const trial = line + " " + words[i];
-      if (ctx.measureText(trial).width <= width) line = trial;
-      else { out.push(line); line = words[i]; }
+    let line = "";
+    for (const { gap, word } of timedTextRuns(para)) {
+      const trial = line + gap + word;
+      if (!line || ctx.measureText(trial).width <= width) line = trial;
+      else { out.push(line); line = word; }
     }
     out.push(line);
   }
@@ -14870,17 +16666,17 @@ function ensureTextBox(c) {
   c.props.boxH = Math.max(24, +(half.hh * 2).toFixed(1));
 }
 /* Pin the opposite corner for a boxed-text resize (call after any seed). */
-function beginTextBoxDrag(c, pt, W, H) {
+function beginTextBoxDrag(c, pt, W, H, corner = -1) {   // corner: the one already taken, if any
   const b2 = clipBounds(c, evalProps(c, state.time), W, H);
   const hd2 = overlayHandles(b2, W, H);
   const grab = hd2.hs * 1.8;
-  const ci = hd2.corners.findIndex((h) => Math.abs(pt.x - h.x) <= grab && Math.abs(pt.y - h.y) <= grab);
+  const ci = corner >= 0 ? corner : hd2.corners.findIndex((h) => Math.abs(pt.x - h.x) <= grab && Math.abs(pt.y - h.y) <= grab);
   const signs = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
   const [dsx, dsy] = signs[ci >= 0 ? ci : 0];
   const cs = Math.cos(b2.rot), sn = Math.sin(b2.rot);
   const ox = -dsx * b2.hw, oy = -dsy * b2.hh;
   return {
-    mode: "box", id: c.id, rot: b2.rot, dragSX: dsx, dragSY: dsy,
+    mode: "box", id: c.id, corner: ci, rot: b2.rot, dragSX: dsx, dragSY: dsy,
     fix: { x: b2.cx + ox * cs - oy * sn, y: b2.cy + ox * sn + oy * cs },
     aspect: Math.max(0.05, (b2.hw * 2) / Math.max(1e-6, b2.hh * 2)),
   };
@@ -14934,18 +16730,38 @@ function drawText(c, p, local) {
   }
   const shadowBlur = (p.textShadow === 0 ? 0 : (+p.textShadow || 12)) * size / 100;
 
-  // background pill per line (static — anchors the animated words)
+  // text background (static — anchors the animated words)
   if (p.bgOpacity > 0) {
     ctx2d.fillStyle = hexToRgba(p.bgColor || "#000", clamp(p.bgOpacity, 0, 1));
     const padX = size * 0.4, padY = size * 0.18, r = size * 0.28;
-    rawLines.forEach((ln, i) => {
-      if (!ln.trim()) return;
-      const w = lineWidths[i];
-      const y = y0 + i * lh;
-      ctx2d.beginPath();
-      ctx2d.roundRect(lineCx(i) - w / 2 - padX, y - lh / 2 - padY + lh * 0.08, w + padX * 2, lh + padY * 2 - lh * 0.16, r);
-      ctx2d.fill();
-    });
+    const half = (lh + padY * 2 - lh * 0.16) / 2; // a lone pill's half height
+    ctx2d.beginPath();
+    if (p.bgShape === "box") {
+      // one box: the text box when there is one, else the whole block plus padding
+      if (useBox) ctx2d.roundRect(-boxW / 2, -boxH / 2, boxW, boxH, Math.min(r, boxW / 2, boxH / 2));
+      else ctx2d.roundRect(-blockW / 2 - padX, y0 - half, blockW + padX * 2, (nLines - 1) * lh + half * 2, r);
+    } else {
+      // a pill per line; where neighbours would overlap they meet halfway instead,
+      // and the whole shape is filled once, so no strip is painted twice
+      const pills = rawLines.map((ln, i) => {
+        if (!ln.trim()) return null;
+        const w = lineWidths[i];
+        return { l: lineCx(i) - w / 2 - padX, r: lineCx(i) + w / 2 + padX, y: y0 + i * lh };
+      });
+      const meet = half * 2 >= lh;
+      pills.forEach((q, i) => {
+        if (!q) return;
+        const up = meet ? pills[i - 1] : null, down = meet ? pills[i + 1] : null;
+        const top = up ? q.y - lh / 2 : q.y - half;
+        const bot = down ? q.y + lh / 2 : q.y + half;
+        // a corner a neighbour covers is square, so stacked pills read as one shape
+        const tl = up && up.l <= q.l + 1 ? 0 : r, tr = up && up.r >= q.r - 1 ? 0 : r;
+        const bl = down && down.l <= q.l + 1 ? 0 : r, br = down && down.r >= q.r - 1 ? 0 : r;
+        const rr = (v) => Math.min(v, (bot - top) / 2, (q.r - q.l) / 2);
+        ctx2d.roundRect(q.l, top, q.r - q.l, bot - top, [rr(tl), rr(tr), rr(br), rr(bl)]);
+      });
+    }
+    ctx2d.fill();
   }
 
   const fillFor = (y) => {
@@ -14955,7 +16771,7 @@ function drawText(c, p, local) {
     g.addColorStop(1, p.color2);
     return g;
   };
-  const paint = (str, x, y, alpha = 1, rtl = false) => {
+  const paint = (str, x, y, alpha = 1, rtl = false, fill = null) => {
     if (alpha <= 0) return;
     const keep = ctx2d.globalAlpha;
     const prevDir = ctx2d.direction;
@@ -14972,15 +16788,15 @@ function drawText(c, p, local) {
     if (p.glow > 0) { // neon: colored halo, double-fill for intensity
       ctx2d.shadowColor = p.glowColor || p.color || "#fff";
       ctx2d.shadowBlur = (+p.glow) * size / 40;
-      ctx2d.fillStyle = fillFor(y);
+      ctx2d.fillStyle = fill || fillFor(y);
       ctx2d.fillText(str, x, y);
       ctx2d.fillText(str, x, y);
     } else if (shadowBlur > 0) {
       ctx2d.shadowColor = "rgba(0,0,0,.7)"; ctx2d.shadowBlur = shadowBlur; ctx2d.shadowOffsetY = shadowBlur / 3;
-      ctx2d.fillStyle = fillFor(y);
+      ctx2d.fillStyle = fill || fillFor(y);
       ctx2d.fillText(str, x, y);
     } else {
-      ctx2d.fillStyle = fillFor(y);
+      ctx2d.fillStyle = fill || fillFor(y);
       ctx2d.fillText(str, x, y);
     }
     ctx2d.shadowColor = "transparent"; ctx2d.shadowBlur = 0; ctx2d.shadowOffsetY = 0;
@@ -15108,26 +16924,30 @@ function drawText(c, p, local) {
     return;
   }
   // word-based animations: lay words out manually, per-line, honoring alignment + direction
-  const spaceW = ctx2d.measureText(" ").width;
+  const runs = rawLines.map(timedTextRuns);
+  const nWords = runs.reduce((n, line) => n + line.length, 0);
+  const clk = wordClock(c, p, nWords, rate);
   let wi = 0;
   rawLines.forEach((ln, i) => {
     const y = y0 + i * lh;
     const rtl = lineDirs[i] === "rtl";
-    const words = ln.split(/\s+/).filter(Boolean);
-    const widths = words.map((w) => ctx2d.measureText(w).width);
-    const wordsW = widths.reduce((a, b) => a + b, 0);
-    const gapN = Math.max(0, words.length - 1);
-    // After justify, ln already has expanded spaces — recreate that gap so word anims stay spread
-    const total = justify && gapN
-      ? lineWidths[i]
-      : wordsW + spaceW * gapN;
-    const gap = gapN ? (total - wordsW) / gapN : spaceW;
-    let x = runOrigin(lineCx(i), total, rtl);
-    words.forEach((word, j) => {
-      const w = widths[j];
+    let x = runOrigin(lineCx(i), lineWidths[i], rtl);
+    runs[i].forEach(({ word, gap }) => {
+      if (gap) x += (rtl ? -1 : 1) * ctx2d.measureText(gap).width;
+      const w = ctx2d.measureText(word).width;
       const cx = rtl ? x - w / 2 : x + w / 2;
-      const u = clamp((local - wi * rate) / 0.25, 0, 1);
-      if (anim === "word-pop") {
+      const u = clamp((local - clk(wi)[0]) / 0.25, 0, 1);
+      if (anim === "highlight") { // every word shown; the one being said lit and lifted a little
+        const on = wordIsCurrent(clk, wi, nWords, local);
+        const s = on ? 1 + 0.03 * backOut(clamp((local - clk(wi)[0]) / 0.15, 0, 1)) : 1;
+        ctx2d.save();
+        ctx2d.translate(cx, y);
+        if (s !== 1) ctx2d.scale(s, s);
+        paint(word, 0, 0, 1, rtl, on ? p.highlightColor || "#ffd166" : null);
+        ctx2d.restore();
+      } else if (anim === "word-appear") { // a clean cut: the word is there, in place, from its start
+        if (wordHasStarted(clk, wi, local)) paint(word, cx, y, 1, rtl);
+      } else if (anim === "word-pop") {
         if (u > 0) {
           ctx2d.save();
           ctx2d.translate(cx, y);
@@ -15146,7 +16966,7 @@ function drawText(c, p, local) {
       } else { // karaoke: everything visible dim, spoken words at full strength
         paint(word, cx, y, u >= 1 ? 1 : 0.3 + u * 0.7, rtl);
       }
-      x += rtl ? -(w + gap) : (w + gap);
+      x += rtl ? -w : w;
       wi++;
     });
   });
@@ -15154,7 +16974,7 @@ function drawText(c, p, local) {
 
 /* ═══════════════════════════ FONTS ═══════════════════════════ */
 /* Custom fonts: any .ttf/.otf/.woff/.woff2 in ./library/fonts is registered
-   under its file name (sans extension). Google fonts load on demand by name. */
+   under its file name (sans extension). */
 /* The shipped fonts carry portable file names in this package (a Mini App
    package path may not contain a space), but the family name stays the one
    the templates and the text presets ask for. */
@@ -15223,10 +17043,6 @@ function fontIsVariable(buf) {
   } catch { }
   return false;
 }
-/* Every weight, upright and italic, in one request: the API leaves out the
-   styles a family doesn't have, and answers 400 for a name it doesn't know. */
-const GOOGLE_FONT_STYLES = "ital,wght@" + [0, 1].flatMap((i) =>
-  [100, 200, 300, 400, 500, 600, 700, 800, 900].map((w) => `${i},${w}`)).join(";");
 const FONT_READY = Promise.resolve(true);
 let fontProbe = null;
 /* Installed on this machine? A known face measures differently from the
@@ -15245,32 +17061,14 @@ function fontRegistered(name) {
   for (const f of document.fonts) if (f.family.replace(/^["']|["']$/g, "") === name) return true;
   return false;
 }
-/* Make `name` drawable: system and library fonts already are, anything else
-   comes from Google Fonts. Resolves false when there is no such font. Cheap
-   to call every frame (font-cut does): one request per name, ever. */
+/* Use only packaged, library and installed fonts. */
 function ensureFont(name) {
   if (!name || SYSTEM_FONTS.includes(name)) return FONT_READY;
   let req = runtime.fontReq.get(name);
   if (req) return req;
   req = (async () => {
     await (libraryFontsReady || loadLibraryFonts());
-    if (runtime.customFonts.includes(name) || fontRegistered(name) || fontInstalled(name)) return true;
-    const ok = await new Promise((resolve) => {
-      const link = document.createElement("link");
-      link.rel = "stylesheet";
-      // CORS mode so @font-face files stay origin-clean when fillText hits the canvas.
-      link.crossOrigin = "anonymous";
-      link.href = "https://fonts.googleapis.com/css2?family=" +
-        encodeURIComponent(name).replace(/%20/g, "+") + ":" + GOOGLE_FONT_STYLES + "&display=swap";
-      link.onload = () => resolve(true);
-      link.onerror = () => { link.remove(); resolve(false); };
-      document.head.appendChild(link);
-    });
-    if (!ok) return false;
-    runtime.googleLoaded.add(name);
-    // fetch the usual faces now instead of on the first frame that draws them
-    await Promise.all(["400", "700"].map((w) => document.fonts.load(`${w} 64px "${name}"`).catch(() => { })));
-    return true;
+    return runtime.customFonts.includes(name) || fontRegistered(name) || fontInstalled(name);
   })();
   runtime.fontReq.set(name, req);
   return req;
@@ -15295,6 +17093,11 @@ async function loadProjectFonts() {
   try { await document.fonts.ready; } catch { }
 }
 
+/* Phone: the scroll position follows from the playhead's time. */
+function followCentre() {
+  const sc = els.timelineScroll, u = state.time * state.pps, x = Math.max(0, u + TL_LEFT - tlHeadX(u));
+  if (Math.abs(sc.scrollLeft - x) > 0.6) sc.scrollLeft = x;
+}
 /* ── Main loop ── */
 let lastTs = null;
 let exportWindow = null;
@@ -15317,8 +17120,9 @@ function noteActivity() {
   if (loopSleep) { clearTimeout(loopSleep); loopSleep = 0; lastTs = null; requestAnimationFrame(loop); }
 }
 function loopBusy(now) {
+  // lateVoices: a sound the last frame jumped over still plays after the end, and its fades follow it frame by frame
   return state.playing || state.source.playing || state.exporting || state.rendering || state.audioHold ||
-    state.gesture || state.dirtyTimeline || now - lastActivity < ACTIVE_MS;
+    state.gesture || state.dirtyTimeline || lateVoices.size > 0 || now - lastActivity < ACTIVE_MS;
 }
 /* The audio graph (fx worklets, meter, convolvers) renders silence for as long
    as its context runs, which costs a realtime thread a quarter of a core.
@@ -15347,7 +17151,13 @@ function frameDue(now) {
 }
 function loop(ts) {
   if (lastTs == null) lastTs = ts;
-  const dt = Math.min(0.1, (ts - lastTs) / 1000);
+  const frame = Math.max(0, (ts - lastTs) / 1000);
+  const dt = Math.min(0.1, frame);   // meters and other animation: a stall doesn't jump them
+  // The playhead follows the wall clock, however long the frame took. Capped like dt, a slow
+  // frame (heavy footage, a busy page) held it back while the music played on, and syncMedia
+  // then seeked the music back to it about once a second: the preview crackled, the export didn't.
+  const step = frame;
+  let playFrom = null;   // the playhead before this frame's step, while playing (syncMedia catches what it jumped over)
   lastTs = ts;
   // projDur() is an O(clips) scan — compute it once per tick and reuse below
   // instead of the 2-4 independent recomputations this loop used to trigger.
@@ -15359,42 +17169,46 @@ function loop(ts) {
     if (rate < 0) { // reverse: stop at Source In (if the head is past it) or 0
       const inn = state.source.in;
       const floor = inn != null && state.source.time >= inn - 1e-4 ? inn : 0;
-      state.source.time += dt * rate;
+      state.source.time += step * rate;
       if (state.source.time <= floor) {
+        pauseSource();   // first: pausing adopts the player's own time, and the boundary must win
         state.source.time = floor;
-        pauseSource();
       }
     } else {
-      state.source.time += dt * rate;
+      state.source.time += step * rate;
       const end = sourceStopAt();
       if (state.source.time >= end) {
-        state.source.time = end;
         pauseSource();
+        state.source.time = end;
       }
     }
   } else if (state.playing) {
     const rate = playRate();
+    playFrom = state.time;
     if (rate < 0) { // reverse: stop at IN under Limit (if the playhead is past it) or 0
       const floor = playLimited() && project.inPoint != null && state.time >= project.inPoint - 1e-4
         ? project.inPoint : 0;
-      state.time += dt * rate;
+      state.time += step * rate;
       if (state.time <= floor) {
         state.time = floor;
         pause();
       }
     } else {
-      state.time += dt * rate;
+      state.time += step * rate;
       let end = playStopAt(dur);
       if (state.exporting && !state.rendering && exportWindow) end = exportWindow.end;
       if (state.time >= end) {
         state.time = end;
         if (state.exporting) finishExport(true);
-        else pause();
+        else {
+          if (!state.rendering && !isSourceMode()) syncMediaFrom(playFrom);   // sounds this last frame jumped over start…
+          pause({ keepLate: true });   // …and finish after playback stops
+        }
       }
     }
     // keep playhead visible
     const px = state.time * state.pps, sc = els.timelineScroll;
-    if (px < sc.scrollLeft || px > sc.scrollLeft + sc.clientWidth - 40)
+    if (!tlCentred() && (px < sc.scrollLeft || px > sc.scrollLeft + sc.clientWidth - 40))
       sc.scrollLeft = Math.max(0, px - 60);
   }
   const draw = frameDue(ts);
@@ -15403,11 +17217,14 @@ function loop(ts) {
       syncSourceMedia();
       if (draw) drawSourceFrame();
     } else {
-      syncMedia();
+      syncMediaFrom(playFrom);
       if (draw) drawFrame();
     }
   }
   if (state.dirtyTimeline) rebuildClips();
+  if (trState.open) transcriptTick();
+  watchCaptions(ts);
+  if (tlCentred()) followCentre();
   const phX = Math.round(state.time * state.pps);
   if (phX !== playheadPx) {
     playheadPx = phX;
@@ -15794,6 +17611,7 @@ function refreshDeliveryNotes() {
   $("dlvSummary").textContent = translateParts(Delivery.describe(sp, { width: fr.outW, height: fr.outH, fps })) +
     (size ? ` · ${T("about {size}", { size: Delivery.fmtBytes(size) })}` : "");
   $("dlvFilePreview").textContent = T("→ exports/") + deliveryFileName(sp, fps) + Delivery.CONTAINERS[sp.container].ext;
+  syncExportName();
   const cv = deliveryCanvas();
   const warn = [...dlvNotes.map((n) => { const s = T(n); return s[0].toUpperCase() + s.slice(1); }),
     ...Delivery.checks(sp, { duration: range.dur, fps, canvasW: cv.w, canvasH: cv.h, region: cv.region }).map((n) => T(n))];
@@ -15872,6 +17690,60 @@ function webCodecsBitrate(w, h, fps) {
   // ~0.1 bit/pixel/frame, clamped — same heuristic as before
   return Math.min(20_000_000, Math.max(2_000_000, Math.round(w * h * fps * 0.1)));
 }
+/* The Export dialog's "Save as" name. The field shows the name the export would get;
+   once typed in, that name is used for this export (cleared = the default, shown greyed). */
+let exportNameTyped = false;
+let exportNameShown = "";   // the default the Save as field shows (a {time} in it is the time it was filled in)
+/** The engine the dialog's choices lead to, as startChosenExport picks it. */
+function chosenExportEngine() {
+  if (els.engineFast.checked && !els.engineFast.disabled) return "fast";
+  if (!els.engineRealtime.checked || els.engineRealtime.disabled) return null;
+  return state.connected && state.ffmpeg && state.webCodecs && !getExportFrame() ? "webcodecs" : "recorder";
+}
+function defaultExportName() {
+  const c = selectedExportChoice();
+  if (chosenExportEngine() === "fast" && c.kind === "delivery" && dlvSpec) return deliveryFileName(dlvSpec);
+  return project.name.replace(/[^\w\- ]+/g, "").trim() || "export";
+}
+function exportNameExt() {
+  const engine = chosenExportEngine(), c = selectedExportChoice();
+  if (engine === "fast" && c.kind === "delivery" && dlvSpec) return Delivery.CONTAINERS[dlvSpec.container].ext;
+  if (engine === "recorder") return (pickMime() || "").startsWith("video/mp4") ? ".mp4" : ".webm";
+  if (engine === "fast" && c.kind === "profile") return encodeProfiles.profiles[c.id]?.extension || ".mp4";
+  return ".mp4";
+}
+function syncExportName() {
+  const el = $("exportName");
+  if (!el) return;
+  const def = exportNameShown = defaultExportName();
+  el.placeholder = def;
+  if (!exportNameTyped) el.value = def;
+  const note = $("exportNameNote");
+  if (!note) return;
+  const file = (exportName() || def) + exportNameExt();
+  note.textContent = chosenExportEngine() === "recorder"
+    ? T("→ the browser downloads {file}", { file })
+    : T("→ exports/{file} · a number is added if that name is taken", { file });
+  // (the browser download names its own copies when the name is taken)
+}
+/** The typed name (file-safe), or null for the default. */
+function exportName() {
+  const v = exportNameTyped ? ($("exportName")?.value || "").trim() : "";
+  const ext = exportNameExt().toLowerCase();
+  const base = ext && v.toLowerCase().endsWith(ext) ? v.slice(0, -ext.length) : v;
+  const safe = base.replace(/\.(mp4|mov|m4v|mkv|webm|mxf)$/i, "").replace(/[^\w\- ()\[\].]+/g, "_").replace(/^[.\s]+/, "").slice(0, 120);
+  return safe || null;
+}
+let exportSetupOpening = false;   // one Export click at a time, while the dialog's lists load
+/* An export getting ready (its players, fonts, encoder check) holds the canvas before
+   state.exporting is set: every engine, the queue and agent jobs wait for both. */
+let exportStarting = false;
+async function notifyExportComplete() {
+  try { await window.cutlineHost?.notify("Export complete"); } catch { /* Optional notifications cannot fail an export. */ }
+}
+function exportBusy() { return state.exporting || exportStarting; }
+/** Which timeline an Export click was for: a project or sequence opened meanwhile isn't it. */
+function exportContext() { return (runtime.projectId || "") + "|" + (project.sequence || "") + "|" + (state.compCtx ? state.compCtx.path.join("/") : ""); }
 /**
  * The export dialog's engine choice: which radios are available, what each
  * one says and what the realtime radio is called.
@@ -15926,16 +17798,24 @@ function syncExportEngineUi() {
   }
 }
 async function openExportSetup() {
-  if (state.exporting) return;
-  // An in-app toast, not a native alert: a Host webview may swallow a modal
-  // dialog, and then the click looks like it did nothing at all.
+  if (exportBusy() || exportSetupOpening) return;
+  const ctx = exportContext();
+  // the dialog already open is being refreshed (a setting changed): keep what was typed in it
+  const fresh = els.exportSetup.classList.contains("hidden");
   if (!project.clips.length) { toast(T("Timeline is empty — add some clips first.")); return; }
-  // Show the dialog straight away. The engine detection and the profile list
-  // take a moment, and a dialog that only appears seconds later reads as
-  // broken.
-  els.exportSetup.classList.remove("hidden");
-  if (!els.exportSetup.contains(document.activeElement)) $("exportRangeSel")?.focus();
-  await detectWebCodecs();
+  exportSetupOpening = true;
+  if (fresh) {
+    exportNameTyped = false;
+    const skip = $("exportSkipAsk");
+    if (skip) skip.checked = false;
+    syncExportName();
+  }
+  const showNow = !fresh || getSetting("exportAsk");
+  if (showNow) {
+    els.exportSetup.classList.remove("hidden");
+    if (fresh) $("exportRangeSel")?.focus();
+  }
+  try { await detectWebCodecs(); } catch { }
   syncExportEngineUi();
   fillExportWcOpts();
   syncExportWcOpts();
@@ -15967,11 +17847,64 @@ async function openExportSetup() {
   syncExportRangeUi();
   syncExportProfileVisibility();
   Promise.all([fetchEncodeProfiles(), fetchDeliveryInfo()]).then(() => {
+    if (showNow && els.exportSetup.classList.contains("hidden")) return;
+    if (exportContext() !== ctx) { toast("Another timeline opened — click Export again"); return; }
     populateExportProfileSelect();
     syncExportProfileVisibility();
     renderBatchList();
     renderQueue();
-  });
+    syncExportName();
+    if (fresh && !getSetting("exportAsk")) {
+      // "Don't ask again": render with the last engine and settings under the default name;
+      // if that engine can't run now, ask after all rather than switch engines silently
+      const last = getSetting("exportEngine");
+      // (older settings say "second" for either real-time encoder)
+      const radio = last === "fast" ? els.engineFast : last === "second" || last === "webcodecs" || last === "recorder" ? els.engineRealtime : null;
+      // ...and the last preset or profile picked, when it is still in the list
+      const choice = getSetting("exportChoice");
+      // (a raw profile has to still be on the server: a deleted one can linger in the list as a placeholder)
+      const choiceOk = !choice || (choice.startsWith("p:") ? Object.hasOwn(encodeProfiles.profiles, choice.slice(2))
+        : [...els.exportProfileSel.options].some((o) => o.value === choice));
+      if (choiceOk && choice) {
+        if (els.exportProfileSel.value !== choice) {
+          els.exportProfileSel.value = choice;
+          els.exportProfileSel.dispatchEvent(new Event("change"));
+        }
+        // the delivery as last exported (its size, codec…), even when the project pins the same preset
+        const lastDlv = getSetting("delivery");
+        if (choice.startsWith("d:") && lastDlv?.preset === choice.slice(2)) {
+          dlvSpec = normalizeDelivery(lastDlv).spec;
+          fillDeliveryControls();   // the dialog, if it opens, shows what Render will write
+          refreshDeliveryNotes();
+        }
+      }
+      if (radio) {
+        els.engineFast.checked = radio === els.engineFast && !radio.disabled; els.engineRealtime.checked = radio === els.engineRealtime && !radio.disabled;
+        // the dialog, if it opens, shows the engine's own controls
+        syncExportProfileVisibility(); syncExportWcOpts();
+      }
+      // the range counted in frames of what will be written (a delivery may have its own frame rate)
+      const outFps = chosenExportEngine() === "fast" && selectedExportChoice().kind === "delivery" && dlvSpec?.fps || projectFps();
+      const engineOk = !radio || (!radio.disabled && (last === "second" || last === "fast" || chosenExportEngine() === last));
+      if (engineOk && choiceOk && exportRange(outFps).frames >= 1) {
+        syncExportName();
+        toast(`Exporting “${defaultExportName()}” — Settings → Ask before exporting brings the dialog back`);
+        startChosenExport();
+        return;
+      }
+      toast(exportRange(outFps).frames < 1 ? "The export range is empty — pick one"
+        : !choiceOk ? "The last export's preset isn't there any more — pick one" : "The last export's engine isn't available — pick one");
+    }
+    els.exportSetup.classList.remove("hidden");
+    // aria-modal hides what is behind — focus has to come inside
+    if (!els.exportSetup.contains(document.activeElement)) $("exportRangeSel")?.focus();
+  }).finally(() => { exportSetupOpening = false; });
+}
+/* The progress overlay takes focus: left on the Export button, Space would
+   play the timeline under a running export (focus.js) instead of pressing Cancel. */
+function showExportOverlay() {
+  els.exportOverlay.classList.remove("hidden");
+  $("btnCancelExport")?.focus();
 }
 function closeExportSetup() {
   els.exportSetup.classList.add("hidden");
@@ -15994,17 +17927,22 @@ function startChosenExport() {
     toast(T("Export range is empty — IN/OUT is at or past the end of the timeline. Choose Entire timeline, or move the markers."));
     return;
   }
+  // the name shown now (a default with {time} must not tick over while the audio mixes)
+  const name = exportName() || exportNameShown || defaultExportName();
+  if ($("exportSkipAsk")?.checked) setSetting("exportAsk", false);
+  setSetting("exportEngine", chosenExportEngine());
+  setSetting("exportChoice", els.exportProfileSel?.value || null);
   closeExportSetup();
   if (useFast) {
     const c = selectedExportChoice();
     setSetting("exportKind", c.kind);
     if (c.kind === "delivery") {
       setSetting("delivery", dlvSpec);
-      fastExport({ delivery: dlvSpec });
-    } else fastExport({ profile: c.id });
+      fastExport({ delivery: dlvSpec, name });
+    } else fastExport({ profile: c.id, name });
   }
-  else if (useSecond && state.connected && state.ffmpeg && state.webCodecs && !getExportFrame()) webCodecsExport();
-  else startExport();
+  else if (useSecond && state.connected && state.ffmpeg && state.webCodecs && !getExportFrame()) webCodecsExport(name);
+  else startExport(name);
 }
 
 /* Keep Range's IN–OUT option in sync with marker presence without clobbering
@@ -16091,31 +18029,16 @@ function snapshotExportFrame() {
     return { kind: "rgba", data: img.data, w: src.width, h: src.height };
   } catch (e) { throw canvasTaintError(e); }
 }
-let exportRgbaOff = null, exportRgbaCtx = null;
-/** Raw RGBA of the frame, for outputs that keep more than JPEG's 4:2:0 8-bit
- *  (ProRes, DNxHR, FFV1, 10-bit, 4:2:2 / 4:4:4). */
-function snapshotExportRgba() {
-  const src = exportSourceCanvas();
-  try {
-    if (!exportRgbaOff || exportRgbaOff.width !== src.width || exportRgbaOff.height !== src.height) {
-      exportRgbaOff = typeof OffscreenCanvas === "function" ? new OffscreenCanvas(src.width, src.height)
-        : Object.assign(document.createElement("canvas"), { width: src.width, height: src.height });
-      exportRgbaCtx = exportRgbaOff.getContext("2d", { alpha: false, willReadFrequently: true });
-    }
-    exportRgbaCtx.drawImage(src, 0, 0);
-    const img = exportRgbaCtx.getImageData(0, 0, src.width, src.height);
-    return new Uint8Array(img.data.buffer, img.data.byteOffset, img.data.byteLength);
-  } catch (e) { throw canvasTaintError(e); }
-}
 const JPEG_WORKER_SRC = `"use strict";
+self.postMessage({ ready: true });
 self.onmessage = async (e) => {
-  const { id, bmp, quality } = e.data;
+  const { id, bmp, quality, type } = e.data;
   try {
     const c = new OffscreenCanvas(bmp.width, bmp.height);
     const ctx = c.getContext("2d", { alpha: false });
     ctx.drawImage(bmp, 0, 0);
     bmp.close();
-    const blob = await c.convertToBlob({ type: "image/jpeg", quality: quality || 0.92 });
+    const blob = await c.convertToBlob(type === "image/png" ? { type } : { type: "image/jpeg", quality: quality || 0.92 });
     const buf = await blob.arrayBuffer();
     self.postMessage({ id, buf }, [buf]);
   } catch (err) {
@@ -16124,50 +18047,67 @@ self.onmessage = async (e) => {
   }
 };
 `;
-function createJpegWorkers(n) {
+/* Frame encoders off the main thread. A worker gets frames only once it has
+   said it is running: one that never starts (its script didn't load, or a
+   debugger attached to the tab holds new workers at their first line) would
+   keep every frame sent to it, and the export, which takes the frames back in
+   order, would wait on it for good. Until a worker is ready, and when none is
+   left, frames are encoded here. A worker that fails, or keeps a frame past
+   answerMs, is dropped, and the frames it held fail the export with a reason. */
+const JPEG_ANSWER_MS = 60000;
+function createJpegWorkers(n, { answerMs = JPEG_ANSWER_MS } = {}) {
   if (typeof Worker !== "function" || typeof OffscreenCanvas !== "function") return null;
   let url;
   try { url = URL.createObjectURL(new Blob([JPEG_WORKER_SRC], { type: "text/javascript" })); }
   catch { return null; }
-  const workers = [];
+  const pool = [];
   try {
-    for (let i = 0; i < n; i++) workers.push(new Worker(url));
+    for (let i = 0; i < n; i++) pool.push({ w: new Worker(url), ready: false, dead: false, jobs: new Map() });
   } catch {
-    for (const w of workers) try { w.terminate(); } catch { }
+    for (const x of pool) try { x.w.terminate(); } catch { }
     URL.revokeObjectURL(url);
     return null;
   }
   URL.revokeObjectURL(url);
-  const pending = new Map();
   let nextId = 0, rr = 0;
-  for (const w of workers) {
-    w.onmessage = (e) => {
-      const rec = pending.get(e.data.id);
-      if (!rec) return;
-      pending.delete(e.data.id);
-      if (e.data.error) rec.reject(new Error(e.data.error));
-      else rec.resolve(e.data.buf);
+  const drop = (x, why) => {
+    if (x.dead) return;
+    x.dead = true;
+    try { x.w.terminate(); } catch { }
+    for (const job of x.jobs.values()) { clearTimeout(job.timer); job.reject(new Error(why)); }
+    x.jobs.clear();
+  };
+  for (const x of pool) {
+    x.w.onmessage = (e) => {
+      const d = e.data || {};
+      if (d.ready) { x.ready = true; return; }
+      const job = x.jobs.get(d.id);
+      if (!job) return;
+      x.jobs.delete(d.id);
+      clearTimeout(job.timer);
+      if (d.error) job.reject(new Error(d.error));
+      else job.resolve(d.buf);
     };
-    w.onerror = () => {};
+    x.w.onerror = (e) => drop(x, "a frame encoder stopped" + (e && e.message ? ": " + e.message : ""));
   }
   return {
-    encode(bmp, quality) {
-      const id = nextId++;
-      const w = workers[rr++ % workers.length];
+    encode(bmp, quality, type) {
+      const live = pool.filter((x) => x.ready && !x.dead);
+      if (!live.length) return jpegFromBitmap(bmp, quality, type);
+      const x = live[rr++ % live.length], id = nextId++;
       return new Promise((resolve, reject) => {
-        pending.set(id, { resolve, reject });
-        try { w.postMessage({ id, bmp, quality }, [bmp]); }
-        catch (e) { pending.delete(id); reject(e); }
+        const timer = setTimeout(() => drop(x, `a frame encoder didn't answer in ${Math.round(answerMs / 1000)} s`), answerMs);
+        x.jobs.set(id, { resolve, reject, timer });
+        try { x.w.postMessage({ id, bmp, quality, type }, [bmp]); }
+        catch (e) { x.jobs.delete(id); clearTimeout(timer); reject(e); }
       });
     },
     terminate() {
-      for (const rec of pending.values()) rec.reject(new Error("cancelled"));
-      pending.clear();
-      for (const w of workers) try { w.terminate(); } catch { }
+      for (const x of pool) drop(x, "cancelled");
     },
   };
 }
-function jpegFromBitmap(bmp, quality) {
+function jpegFromBitmap(bmp, quality, type = "image/jpeg") {
   const c = document.createElement("canvas");
   c.width = bmp.width; c.height = bmp.height;
   c.getContext("2d", { alpha: false }).drawImage(bmp, 0, 0);
@@ -16177,7 +18117,7 @@ function jpegFromBitmap(bmp, quality) {
       c.toBlob((b) => {
         if (!b) return rej(new Error("frame encode failed"));
         b.arrayBuffer().then(res, rej);
-      }, "image/jpeg", quality);
+      }, type, quality);
     } catch (e) { rej(canvasTaintError(e)); }
   });
 }
@@ -16247,11 +18187,70 @@ async function armExportCors() {
   if (missing.length)
     toast(T("No CORS on ") + missing.join(", ") + T(" — blank in the export. Import into the project or add Access-Control-Allow-Origin."));
 }
+/* One frame upload. XMLHttpRequest, not fetch: in Chromium each fetch body leaves
+   about twice its size of native memory behind for the life of the tab, an
+   XHR body about half that, and a long export runs the renderer out of memory
+   (#165). */
+function postFrames(url, body, signal) {
+  return new Promise((ok, bad) => {
+    if (signal && signal.aborted) return bad(new Error("cancelled"));
+    const xhr = new XMLHttpRequest();
+    const onAbort = () => xhr.abort();
+    const done = (fn) => { if (signal) signal.removeEventListener("abort", onAbort); fn(); };
+    xhr.open("POST", url, true);
+    xhr.onload = () => done(() => {
+      if (xhr.status >= 200 && xhr.status < 300) return ok();
+      let msg = "frame upload failed";
+      try { msg = JSON.parse(xhr.responseText).error || msg; } catch { }
+      bad(new Error(msg));
+    });
+    xhr.onerror = () => done(() => bad(new Error("frame upload failed")));
+    xhr.onabort = () => done(() => bad(new Error("cancelled")));
+    if (signal) signal.addEventListener("abort", onAbort, { once: true });
+    xhr.send(body);
+  });
+}
+/* An export's stall watchdog. A step that never finishes (a decoder, a frame
+   encoder, or the encoder behind the uploads that stopped answering) fails the
+   export with a reason instead of holding it where it is for good. Each step
+   that moves the export on calls moved(); guard(p) races p against the stall,
+   and p finishing counts as moving on. The limit grows with the export's
+   length, since a single step can scale with it: an in-browser encoder
+   encodes the whole sound track at the first upload. In a hidden tab it is
+   at least hiddenMs: after a few minutes there
+   the browser runs the export's timers about once a minute, so a healthy
+   export can go that long without moving. onStall(err) runs first, so
+   polling waits see the error too. */
+function exportWatchdog(seconds, onStall, { minMs = 60000, msPerSecond = 100, hiddenMs = 300000 } = {}) {
+  const limit = Math.max(minMs, seconds * msPerSecond);
+  let movedAt = performance.now(), fail = null;
+  const stalled = new Promise((_, rej) => { fail = rej; });
+  stalled.catch(() => { });
+  let timer = setInterval(() => {
+    const lim = typeof document !== "undefined" && document.hidden ? Math.max(limit, hiddenMs) : limit;
+    if (performance.now() - movedAt < lim) return;
+    clearInterval(timer); timer = 0;
+    const err = new Error(`the export stalled: nothing moved on for ${Math.round(lim / 1000)} s (a decoder or encoder stopped answering) — try it again`);
+    if (onStall) onStall(err);
+    fail(err);
+  }, Math.min(1000, limit / 4));
+  const moved = () => { movedAt = performance.now(); };
+  // a phone stops a tab in the background, timers and all: coming back, the export gets its whole limit again
+  const back = () => { if (!document.hidden) moved(); };
+  const page = typeof document !== "undefined" && document.addEventListener ? document : null;
+  if (page) for (const ev of ["visibilitychange", "resume"]) page.addEventListener(ev, back);
+  return {
+    moved,
+    guard(p) { return Promise.race([Promise.resolve(p).then((v) => { moved(); return v; }), stalled]); },
+    stop() { if (timer) clearInterval(timer); timer = 0; if (page) for (const ev of ["visibilitychange", "resume"]) page.removeEventListener(ev, back); },
+  };
+}
 /* Sequential /frame POSTs, batched. Concurrent bodies can still race on ffmpeg
    stdin if they complete out of order, so the client starts each fetch only
    after the previous one settles; rendering runs ahead under backpressure.
-   JPEG Fast and WebCodecs Annex-B both concatenate on this path. */
-function createExportUploader(sessId, { batchItems, batchBytes, signal, getError, setError }) {
+   JPEG Fast and WebCodecs Annex-B both concatenate on this path.
+   onSent() runs after each POST the server took (the stall watchdog's moved). */
+function createExportUploader(sessId, { batchItems, batchBytes, signal, getError, setError, onSent }) {
   let batch = [];
   let packed = 0;
   let sentFirst = false;
@@ -16274,10 +18273,8 @@ function createExportUploader(sessId, { batchItems, batchBytes, signal, getError
       if (cancelled()) throw new Error("cancelled");
       const err = getError();
       if (err) throw err;
-      const r = await fetch("/api/export/frame?id=" + sessId, {
-        method: "POST", body, signal,
-      });
-      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "frame upload failed");
+      await postFrames("/api/export/frame?id=" + sessId, body, signal);
+      if (onSent) onSent();
     });
     uploadTail = p.catch((err) => {
       if (!getError()) setError(err);
@@ -16424,25 +18421,44 @@ function sameSourceFrame(el, mt, shown) {
   return el.readyState >= 2 && !el.seeking && Math.abs(el.currentTime - mt) < 0.002 &&
     mt >= shown - 1e-4 && mt < shown + dur - 1e-4;
 }
-function hardSeekVideo(el, mt, attempt = 0, shown = el._fcPresentedTime) {
+/** A hidden tab renders nothing, so it presents no frames and runs no frame callbacks. */
+function tabHidden() { return typeof document !== "undefined" && document.hidden === true; }
+/** The running export's cancel signal, if any. */
+function exportSignal() { return typeof exportAbort !== "undefined" && exportAbort ? exportAbort.signal : null; }
+function hardSeekVideo(el, mt, attempt = 0, shown = el._fcPresentedTime, signal = exportSignal()) {
   const hasRvfc = typeof el.requestVideoFrameCallback === "function";
   const maxAttempts = 3;
+  // an export's Cancel stops a seek that is still waiting (a hidden tab waits up to 10 s);
+  // retries keep the signal of the export that started them, even once it is cleared
+  if (signal && signal.aborted) return Promise.reject(new Error("cancelled"));
   return new Promise((res, rej) => {
     // a busy frame (grades, masks, blur) can present late: each retry waits longer
-    const after = () => waitForPresentedFrame(el, [80, 250, 600][attempt] || 600)
-      .then(res)
-      .catch((err) => {
-        // Slow motion lands several output frames on one source frame: seeking within the
-        // frame already on screen presents nothing new, so no frame callback ever comes.
-        // The seek finished on mt and the frame shown just before is within one source frame
-        // of it (≥ 20 fps footage): that frame is the right picture.
-        if (sameSourceFrame(el, mt, shown)) { notePresented(el, shown); res(); return; }
-        if (attempt + 1 < maxAttempts) { hardSeekVideo(el, mt, attempt + 1, shown).then(res, rej); return; }
-        // Last try: the seek finished on mt with the frame's data loaded, so the element holds
-        // that frame even though no callback reported it. Better than failing the whole export.
-        if (el.readyState >= 2 && !el.seeking && Math.abs(el.currentTime - mt) < 0.002) { notePresented(el, mt); res(); return; }
-        rej(err);
-      });
+    const after = () => {
+      if (signal && signal.aborted) { rej(new Error("cancelled")); return; }
+      // a hidden tab renders nothing, so no frame callback comes: a seek that finished on mt
+      // is the signal. It is no presented frame, so it teaches nothing about frame durations.
+      if (tabHidden() && el.readyState >= 2 && !el.seeking && Math.abs(el.currentTime - mt) < 0.002) {
+        el._fcPresentedTime = el.currentTime;
+        el._fcLastShown = null;
+        res();
+        return;
+      }
+      waitForPresentedFrame(el, [80, 250, 600][attempt] || 600)
+        .then(res)
+        .catch((err) => {
+          // Slow motion lands several output frames on one source frame: seeking within the
+          // frame already on screen presents nothing new, so no frame callback ever comes.
+          // The seek finished on mt and the frame shown just before is within one source frame
+          // of it (≥ 20 fps footage): that frame is the right picture.
+          if (sameSourceFrame(el, mt, shown)) { notePresented(el, shown); res(); return; }
+          if (signal && signal.aborted) { rej(new Error("cancelled")); return; }
+          if (attempt + 1 < maxAttempts) { hardSeekVideo(el, mt, attempt + 1, shown, signal).then(res, rej); return; }
+          // Last try: the seek finished on mt with the frame's data loaded, so the element holds
+          // that frame even though no callback reported it. Better than failing the whole export.
+          if (el.readyState >= 2 && !el.seeking && Math.abs(el.currentTime - mt) < 0.002) { notePresented(el, mt); res(); return; }
+          rej(err);
+        });
+    };
     if (presentedClose(el, mt, 0.002) && el.readyState >= 2) {
       res();
       return;
@@ -16458,10 +18474,14 @@ function hardSeekVideo(el, mt, attempt = 0, shown = el._fcPresentedTime) {
     const done = () => {
       clearTimeout(tm);
       el.removeEventListener("seeked", done);
+      if (signal) signal.removeEventListener("abort", done);
       after();
     };
-    const tm = setTimeout(done, 1500);
+    // Chrome slows a hidden tab's decoding: re-seeking on a short timeout would restart a seek
+    // that is still on its way, so wait longer for it there
+    const tm = setTimeout(done, tabHidden() ? 10000 : 1500);
     el.addEventListener("seeked", done);
+    if (signal) signal.addEventListener("abort", done);
     try {
       if (!el.paused) el.pause();
       // Same currentTime does not fire seeked — nudge so the decoder must present mt.
@@ -16474,8 +18494,10 @@ function hardSeekVideo(el, mt, attempt = 0, shown = el._fcPresentedTime) {
   });
 }
 /** Play forward until a *presented* frame reaches mt. Pause afterwards unless
-    keepPlaying — a free-running element overruns while JPEG encode/HTTP stalls. */
-function playAdvanceVideo(el, mt, eps, rate, { keepPlaying } = {}) {
+    keepPlaying — a free-running element overruns while JPEG encode/HTTP stalls.
+    signal: the export's, kept for its callbacks: once that export has ended they
+    neither pause nor seek the player, which may be the next export's by then. */
+function playAdvanceVideo(el, mt, eps, rate, { keepPlaying } = {}, signal = exportSignal()) {
   return new Promise((res, rej) => {
     let settled = false;
     let rvfcId = null;
@@ -16483,6 +18505,7 @@ function playAdvanceVideo(el, mt, eps, rate, { keepPlaying } = {}) {
     if (el._fcPrevMuted == null) el._fcPrevMuted = el.muted;
     const wasPlaying = !el.paused;
     const slop = Math.min(eps, 0.002);
+    const ended = () => !!(signal && signal.aborted);
     const cleanup = () => {
       clearTimeout(tm);
       if (poll) { clearInterval(poll); poll = null; }
@@ -16490,9 +18513,13 @@ function playAdvanceVideo(el, mt, eps, rate, { keepPlaying } = {}) {
         try { el.cancelVideoFrameCallback(rvfcId); } catch { }
         rvfcId = null;
       }
-      if (!keepPlaying) {
+      if (!keepPlaying && !ended()) {
         try { el.pause(); } catch { }
       }
+    };
+    const reseek = () => {
+      if (ended()) rej(new Error("cancelled"));
+      else hardSeekVideo(el, mt, 0, undefined, signal).then(res, rej);
     };
     const finish = (presented) => {
       if (settled) return;
@@ -16507,7 +18534,7 @@ function playAdvanceVideo(el, mt, eps, rate, { keepPlaying } = {}) {
       const pictureOvershoot = presented > mt;
       if (pictureOvershoot
         || (pictureShort && Math.abs(el.currentTime - mt) > Math.max(eps * 2, 0.008)))
-        hardSeekVideo(el, mt).then(res, rej);
+        reseek();
       else res();
     };
     if (presentedClose(el, mt, slop) && el.readyState >= 2) {
@@ -16520,7 +18547,7 @@ function playAdvanceVideo(el, mt, eps, rate, { keepPlaying } = {}) {
       if (settled) return;
       settled = true;
       cleanup();
-      hardSeekVideo(el, mt).then(res, rej);
+      reseek();
     }, Math.min(3000, 400 + (remain * 1000) / Math.max(0.1, rate) * 2.5));
     const check = (mediaTime) => {
       // Presented frame only — currentTime finishes half a frame early and
@@ -16547,7 +18574,7 @@ function playAdvanceVideo(el, mt, eps, rate, { keepPlaying } = {}) {
         if (settled) return;
         settled = true;
         cleanup();
-        hardSeekVideo(el, mt).then(res, rej);
+        reseek();
       });
     }
   });
@@ -16691,13 +18718,19 @@ async function exportDecodeFrame(c, t) {
     if (!m || !m.src) { d.sources.set(c.id, null); return false; }
     if (!d.opening.has(c.id)) d.opening.set(c.id, ExportFrameSource.open(m.src));
     src = await d.opening.get(c.id);
+    // the export may have ended while this opened (its watchdog gave up, a cancel): the source is
+    // nobody's then, and the frame map may be the next export's
+    if (runtime.exportDecode !== d) { src?.close(); return false; }
     d.sources.set(c.id, src);
   }
   if (!src) return false;
   try {
-    runtime.exportFrames.set(c.id, await src.frameAt(mediaTimeAt(c, t)));
+    const frame = await src.frameAt(mediaTimeAt(c, t));
+    if (runtime.exportDecode !== d) return false;   // ended meanwhile; its end closed this source
+    runtime.exportFrames.set(c.id, frame);
     return true;
   } catch (e) {   // a decode error: this clip falls back to its element for the rest of the export
+    if (runtime.exportDecode !== d) return false;
     console.warn("[FableCut] export decode failed, using the video element:", e && e.message);
     src.close(); d.sources.set(c.id, null); runtime.exportFrames.delete(c.id);
     return false;
@@ -16716,6 +18749,9 @@ async function seekVideosTo(t, { queueBusy } = {}) {
   const restoreGain = [];
   const decoded = new Set();
   const dec = runtime.exportDecode;
+  // the export this seek is for: it can end while the seek waits (its watchdog gave up), and the
+  // players may be the next export's by then, so a stale seek stops instead of moving them
+  const win = exportWindow;
   if (dec) {
     const jobs = [];
     for (const c of mediaClips()) {
@@ -16729,6 +18765,7 @@ async function seekVideosTo(t, { queueBusy } = {}) {
       jobs.push(exportDecodeFrame(c, t).then((ok) => { if (ok) decoded.add(c.id); }));
     }
     await Promise.all(jobs);
+    if (exportWindow !== win) return;
   }
   for (const c of mediaClips()) {
     if (c.kind !== "video") continue;
@@ -16782,6 +18819,7 @@ async function seekVideosTo(t, { queueBusy } = {}) {
     }
   }
   await Promise.all(waits);
+  if (exportWindow !== win) return;
   for (const c of restoreGain) {
     const chain = runtime.clipGain.get(c.id);
     if (chain?.vol) driveClipChain(chain, c, evalProps(c, t), t);
@@ -16824,7 +18862,16 @@ async function renderAudioMix(t0, t1) {
   if (dur <= 0) return null;
   const sr = 48000;
   const off = new OfflineAudioContext(2, Math.ceil(dur * sr) + 1, sr);
-  await loadFxWorklet(off); // gate / limiter render in the export too
+  // A step that never finishes would hold the export at 0% for good (a debugger attached to the tab
+  // can hold a worklet's thread at its start, for one): the effects' module and the render race a
+  // deadline that fails the mix with a reason instead.
+  let timer = null;
+  const stalled = new Promise((_, rej) => {
+    timer = setTimeout(() => rej(new Error("the audio mix didn't finish (the browser's audio renderer stalled) — try the export again")), Math.max(60, dur * 2) * 1000);
+  });
+  stalled.catch(() => { });
+  // gate / limiter / pitch render in the export too; their worklet loads only when the mix uses one
+  if (mixUsesFxWorklet()) await Promise.race([loadFxWorklet(off), stalled]);
   const mix = buildMixBuses(off, audioTrackIds(), busIdsNow());
   applyMixLevels(mix);
   mix.masterOut.connect(off.destination);
@@ -16870,7 +18917,7 @@ async function renderAudioMix(t0, t1) {
     }
     scheduled = true;
   }
-  if (!scheduled) return null;
+  if (!scheduled) { clearTimeout(timer); return null; }
   // Effect automation: step the offline render and glide each keyed
   // parameter, the same way preview drives it every frame.
   const animated = [];
@@ -16889,17 +18936,17 @@ async function renderAudioMix(t0, t1) {
       off.suspend(when).then(() => { for (const run of animated) run(t0 + when); off.resume(); });
     }
   }
-  return encodeWAV(await off.startRendering());
+  const rendered = await Promise.race([off.startRendering(), stalled]).finally(() => clearTimeout(timer));
+  return encodeWAV(rendered);
 }
-/* Frame-exact asset prep for the fast exporter: rasterize the SVG frame for
-   this exact time, and refresh AI person masks synchronously. */
+/* Rasterize SVGs and refresh person masks at the exact export time. */
 async function prepareFrameAssets(t) {
   for (const c of mediaClips()) {
     if (!activeAt(c, t) || !clipRenders(c)) continue;
     if (c.kind === "svg") await prepareSvgFrame(c, t);
     if (c.props?.bgRemove && (c.kind === "video" || c.kind === "image")) {
       const el = c.kind === "video" ? getClipEl(c) : runtime.mediaAux.get(c.mediaId)?.img;
-      if (el) { try { await requestMask(c.id, el, true); } catch { } }
+      if (el) await requestMask(c.id, el, true);
     }
   }
 }
@@ -16911,17 +18958,17 @@ async function prepareFrameAssets(t) {
  *  opts.silent: no overlay, alert or download (the export queue shows it);
  *  opts.onProgress(0…1). Resolves {outputs:[{file, ok, src?, error?}]} or {error, cancelled}. */
 async function fastExport(opts = {}) {
-  if (state.exporting) return { error: "an export is already running" };
+  if (exportBusy()) return { error: "an export is already running in this tab", busy: true };
   const job = opts.job || null;
   pause();
   state.exporting = true; state.rendering = true; renderCancelled = false;
   exportAbort = new AbortController();
   const signal = exportAbort.signal;
-  if (!opts.silent) els.exportOverlay.classList.remove("hidden");
+  if (!opts.silent) showExportOverlay();
   els.exportProgress.style.width = "0%";
-  els.exportNote.textContent = T("Rendering frames → ffmpeg. You can switch tabs; export continues.");
+  els.exportNote.textContent = touchWords(T("Rendering frames → ffmpeg. You can switch tabs; export continues."));
   restoreExportVideoState();
-  const deliveries = opts.deliveries || (opts.delivery ? [{ delivery: opts.delivery }] : null);
+  const deliveries = opts.deliveries || (opts.delivery ? [{ delivery: opts.delivery, name: opts.name || undefined }] : null);
   const delivery = deliveries ? deliveries[0].delivery : null;
   const fps = (delivery && delivery.fps) || projectFps();
   let result = null;
@@ -16929,13 +18976,15 @@ async function fastExport(opts = {}) {
   let sessId = null;
   let uploadError = null;
   const setError = (err) => { if (!uploadError) uploadError = err; };
+  let watch = null;
   try {
     els.exportTitle.textContent = T("Mixing audio…");
     const wav = await renderAudioMix(t0, t1);
     if (renderCancelled) throw new Error("cancelled");
+    watch = exportWatchdog(frames / fps, setError);
     const profileId = opts.profile || effectiveEncodeProfileId();
     const cv = deliveryCanvas();
-    const begin = await fetch("/api/export/begin", {
+    const begin = await watch.guard(fetch("/api/export/begin", {
       method: "POST",
       body: JSON.stringify(delivery ? {
         fps, duration: frames / fps,
@@ -16943,31 +18992,33 @@ async function fastExport(opts = {}) {
         canvasW: cv.w, canvasH: cv.h, region: cv.region, hasAudio: !!wav,
       } : {
         fps,
-        name: project.name.replace(/[^\w\- ]+/g, "") || "export",
+        name: opts.name || project.name.replace(/[^\w\- ]+/g, "") || "export",
         profile: profileId,
         hasAudio: !!wav,
       }),
       signal,
-    }).then((r) => r.json());
+    }).then((r) => r.json()));
     if (!begin.id) throw new Error(begin.error || "export begin failed");
     sessId = begin.id;
     const jpegQ = delivery ? begin.jpegQuality ?? 0.95 : exportProfileMeta(profileId).jpegQuality ?? 0.95;
-    const rgba = begin.input === "rgba";
+    // lossless PNG frames for outputs that keep more than JPEG's 4:2:0: the canvas is 8-bit RGB,
+    // so PNG carries exactly its pixels, at about a tenth of raw RGBA's upload (#165)
+    const frameType = begin.input === "png" ? "image/png" : "image/jpeg";
     exportFullCanvas = !!delivery;
     if (wav) {
-      const r = await fetch("/api/export/audio?id=" + sessId, { method: "POST", body: wav, signal });
+      const r = await watch.guard(fetch("/api/export/audio?id=" + sessId, { method: "POST", body: wav, signal }));
       if (!r.ok) throw new Error("audio upload failed");
     }
-    await loadProjectFonts();
+    await watch.guard(loadProjectFonts());
     resetExportCanvases();
-    await armExportCors();
-    await useOriginalPlayers();   // proxies are for editing — export reads the originals
+    await watch.guard(armExportCors());
+    await watch.guard(useOriginalPlayers());   // proxies are for editing — export reads the originals
     exportDecodeBegin();
     // JPEG off the compositor thread: snapshot is sync, encode/upload run ahead
     // under backpressure. Awaiting toBlob every frame was slower than ffmpeg.
     const up = createExportUploader(sessId, {
       batchItems: 8, batchBytes: 512 * 1024, signal,
-      getError: () => uploadError, setError,
+      getError: () => uploadError, setError, onSent: watch.moved,
     });
     const workers = createJpegWorkers(Math.min(3, Math.max(1, (navigator.hardwareConcurrency || 2) - 1)));
     let pixelChain = Promise.resolve();
@@ -16989,19 +19040,19 @@ async function fastExport(opts = {}) {
       // enough that play-ahead would overrun during the wait (not on every blip).
       const queueBusy = pixelsInflight > 6 || up.inFlight() > 4;
       if (pixelsInflight > 4) pauseExportVideos();
-      await waitPixels(6);
+      await waitPixels(6);   // the polling waits see the watchdog's error themselves
       await up.waitBackpressure(4);
       const t = t0 + f / fps;
       state.time = t;
-      await seekVideosTo(t, { queueBusy });
-      await prepareFrameAssets(t);
+      await watch.guard(seekVideosTo(t, { queueBusy }));
+      await watch.guard(prepareFrameAssets(t));
       drawFrame(t);
-      const snap = rgba ? { kind: "raw", px: snapshotExportRgba() } : snapshotExportFrame();
+      const snap = snapshotExportFrame();
+      watch.moved();
       pixelsInflight++;
       let jpegP;
-      if (snap.kind === "raw") jpegP = Promise.resolve(snap.px);
-      else if (snap.kind === "bmp") {
-        jpegP = workers ? workers.encode(snap.bmp, jpegQ) : jpegFromBitmap(snap.bmp, jpegQ);
+      if (snap.kind === "bmp") {
+        jpegP = workers ? workers.encode(snap.bmp, jpegQ, frameType) : jpegFromBitmap(snap.bmp, jpegQ, frameType);
       } else {
         const c = document.createElement("canvas");
         c.width = snap.w; c.height = snap.h;
@@ -17011,7 +19062,7 @@ async function fastExport(opts = {}) {
             c.toBlob((b) => {
               if (!b) return rej(new Error("frame encode failed"));
               b.arrayBuffer().then(res, rej);
-            }, "image/jpeg", jpegQ);
+            }, frameType, jpegQ);
           } catch (e) { rej(canvasTaintError(e)); }
         });
       }
@@ -17021,6 +19072,7 @@ async function fastExport(opts = {}) {
         const buf = await jpegP;
         if (!buf || !(buf.byteLength || buf.size || buf.length)) throw new Error("frame encode failed");
         up.push(buf instanceof ArrayBuffer ? new Uint8Array(buf) : buf);
+        watch.moved();
       }).catch((err) => { setError(err); throw err; }).finally(() => { pixelsInflight--; });
       const pct = ((f + 1) / frames) * 100;
       els.exportProgress.style.width = pct.toFixed(1) + "%";
@@ -17028,14 +19080,15 @@ async function fastExport(opts = {}) {
       if (opts.onProgress) opts.onProgress(0.97 * (f + 1) / frames);
       if (job) reportExportJob(job, { progress: 0.97 * (f + 1) / frames });
     }
-    await pixelChain;
+    await watch.guard(pixelChain);
     if (uploadError) throw uploadError;
     els.exportTitle.textContent = "Encoding…";
-    await up.done();
+    await watch.guard(up.done());
     if (uploadError) throw uploadError;
     } finally {
       try { workers?.terminate(); } catch { }
     }
+    watch.stop();   // finishing (the encoder's last frames, the checks) can take a while on its own
     const end = await fetch("/api/export/end?id=" + sessId, { method: "POST", signal }).then((r) => r.json());
     if (!end.src) throw new Error(end.error || "encode failed");
     const outs = end.outputs || [{ file: decodeURIComponent(end.src.split("/").pop()), ok: true, src: end.src }];
@@ -17063,6 +19116,7 @@ async function fastExport(opts = {}) {
       a.download = decodeURIComponent(end.src.split("/").pop());
       a.click();
     }
+    if (outs.every((o) => o.ok !== false)) notifyExportComplete();
   } catch (e) {
     if (sessId) fetch("/api/export/end?id=" + sessId + "&discard=1", { method: "POST" }).catch(() => { });
     const msg = e?.name === "AbortError" ? "cancelled" : String(e.message || e);
@@ -17070,6 +19124,9 @@ async function fastExport(opts = {}) {
     if (job) await reportExportJob(job, { status: "failed", error: msg }, true);
     else if (msg !== "cancelled" && !opts.silent) toast(T("Export failed: ") + msg);
   } finally {
+    watch?.stop();
+    // over, however it ended: steps still waiting on this export (a seek, an upload) stop too
+    try { exportAbort?.abort(); } catch { }
     exportAbort = null;
     exportFullCanvas = false;
     exportDecodeEnd();
@@ -17159,7 +19216,7 @@ function renderQueueProgress() {
   }
 }
 async function runQueue() {
-  if (queueRunning || state.exporting) return;
+  if (queueRunning || exportBusy()) return;
   if (!(state.connected && state.ffmpeg)) { toast(T("The export queue needs the server and ffmpeg (Fast export).")); return; }
   queueRunning = true; queueStop = false;
   renderQueue();
@@ -17279,16 +19336,44 @@ async function reportExportJob(id, body, force = false) {
     if (r?.cancel) { renderCancelled = true; exportAbort?.abort(); }
   } catch { }
 }
+let skippedTicket = null, skippedTimer = 0;
 async function runExportJob(ticket) {
-  if (!ticket?.id || state.exporting) return; // a busy tab leaves it for another
+  if (!ticket?.id) return;
+  if (exportBusy()) {
+    // a busy tab leaves it for another, but tries again when it is free (the server's claim
+    // decides: a ticket another tab took, or one the agent cancelled, is refused)
+    skippedTicket = ticket;
+    clearInterval(skippedTimer);
+    const until = Date.now() + 30000;
+    skippedTimer = setInterval(() => {
+      if (exportBusy() && Date.now() < until) return;
+      clearInterval(skippedTimer);
+      const t = skippedTicket; skippedTicket = null;
+      if (t && !exportBusy()) runExportJob(t);
+    }, 500);
+    return;
+  }
   const claimed = await fetch("/api/export/job/claim?id=" + encodeURIComponent(ticket.id), { method: "POST" })
     .then((r) => r.ok).catch(() => false);
   if (!claimed) return;
   const fail = (error) => reportExportJob(ticket.id, { status: "failed", error }, true);
-  // The agent's last edit may still be on its way here over SSE.
-  for (let i = 0; i < 150 && ticket.revision != null && (project.revision || 0) < ticket.revision; i++)
-    await new Promise((r) => setTimeout(r, 100));
-  if (ticket.revision != null && (project.revision || 0) < ticket.revision) await syncFromServer();
+  // The agent's last edit may still be on its way here over SSE (what this tab has seen on disk, not a save of its own still out)
+  const behind = () => ticket.revision != null && (state.connected ? runtime.savedRev || 0 : project.revision || 0) < ticket.revision;
+  for (let i = 0; i < 150 && behind(); i++) await new Promise((r) => setTimeout(r, 100));
+  for (let i = 0; i < 50 && behind(); i++) { await syncFromServer(false, { now: true }); if (behind()) await new Promise((r) => setTimeout(r, 200)); }
+  if (behind()) return fail("the project's last change hadn't reached the editor yet (a drag or a save was in the way) — nothing was rendered; run it again");
+  // a ticket that waited here while the tab switched projects must not render the other one
+  if (ticket.project && runtime.projectId && ticket.project !== runtime.projectId && ticket.kind !== "transcribe")
+    return fail("another project was opened before this job could start — open the project again and retry");
+  if (ticket.kind === "transcribe") return runTranscribeJob(ticket, fail);
+  // from here until the job ends, a project opened elsewhere waits: the job renders the one it was asked for
+  runtime.jobHold = (runtime.jobHold || 0) + 1;
+  try { return await runHeldJob(ticket, fail); } finally {
+    runtime.jobHold--;
+    if (!runtime.jobHold && runtime.pendingSync) syncFromServer();
+  }
+}
+async function runHeldJob(ticket, fail) {
   if (ticket.kind === "scopes") return runScopesJob(ticket, fail);
   if (ticket.kind === "track") return runTrackJob(ticket, fail);
   if (!state.ffmpeg) {
@@ -17313,7 +19398,7 @@ async function runExportJob(ticket) {
       const specs = ticket.deliveries.map((d) => normalizeDelivery(d).spec);
       const groups = new Map();
       for (const sp of specs) { const k = sp.fps || projectFps(); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(sp); }
-      if (groups.size === 1) await fastExport({ job: ticket.id, deliveries: specs.map((delivery) => ({ delivery })) });
+      if (groups.size === 1) { const res = await fastExport({ job: ticket.id, deliveries: specs.map((delivery) => ({ delivery })) }); if (res?.busy) return fail(res.error); }
       else {
         const all = [];
         let i = 0;
@@ -17321,6 +19406,7 @@ async function runExportJob(ticket) {
           const res = await fastExport({ deliveries: group.map((delivery) => ({ delivery })), silent: true,
             onProgress: (f) => reportExportJob(ticket.id, { progress: (i + f) / groups.size }) });
           i++;
+          if (res?.busy) return fail(res.error);
           if (res && res.cancelled) return reportExportJob(ticket.id, { status: "failed", error: "cancelled" }, true);
           if (res && res.outputs) all.push(...res.outputs);
           else all.push(...group.map((sp) => ({ file: deliveryFileName(sp), ok: false, error: (res && res.error) || "export failed" })));
@@ -17329,7 +19415,11 @@ async function runExportJob(ticket) {
         if (!ok) return fail(all.map((o) => o.error).join(" · "));
         await reportExportJob(ticket.id, { status: "done", src: ok.src, result: { outputs: all } }, true);
       }
-    } else await fastExport(want ? { job: ticket.id, delivery: normalizeDelivery(want).spec } : { job: ticket.id, profile: ticket.profile });
+    } else {
+      const res = await fastExport(want ? { job: ticket.id, delivery: normalizeDelivery(want).spec, name: ticket.name || null } : { job: ticket.id, profile: ticket.profile, name: ticket.name || null });
+      // another export took the tab while this job was getting ready: say so rather than leave it running
+      if (res?.busy) return fail(res.error);
+    }
   } finally {
     exportRangeForced = null;
   }
@@ -17408,19 +19498,32 @@ async function runTrackJob(ticket, fail) {
     }
     state.dirtyTimeline = true;
     if (state.connected) {
+      const pending = !!runtime.saveTimer, jobClips = [c.id, other && other.id].filter(Boolean), done = new Map(jobClips.map((id) => [id, JSON.stringify(getClip(id))]));
       clearTimeout(runtime.saveTimer); runtime.saveTimer = null;
-      project.revision++;
-      const res = await fetch("/api/project", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(projectJSON(), null, 2) });
-      if (!res.ok) {
-        project.revision--;
-        // put back only the clips this job changed (edits elsewhere since stay), and drop its undo step
+      // in line with the editor's own saves; the project this job tracked in: a project opened elsewhere meanwhile refuses it (409)
+      const res = await inSaveLine(async () => {
+        runtime.saves = (runtime.saves || 0) + 1;   // a reload already on its way is from before this write
+        const rev = ++project.revision, headers = { "Content-Type": "application/json" };
+        if (runtime.projectId) headers["X-FableCut-Project"] = runtime.projectId;
+        const body = projectText(2), r = await putProject(headers, body).catch(() => ({ ok: false, status: 0 }));
+        if (r.ok) noteSaved(body, rev);
+        else if (project.revision === rev) project.revision--;
+        return r;
+      });
+      if (!res.ok && !res.status) {
+        // no answer: the result stays and is saved again now (one the server took after all is merged then); the job is done only when it is
+        runtime.saveFailed = true;
+        if (!(await flushSave())) return fail("the editor server didn't answer the save — the result may not be in project.json; check it, and run tracking again if it isn't there");
+      } else if (!res.ok) {
+        // put back only the clips this job changed and nobody has changed since (edits elsewhere stay), and drop its undo step
         const was = JSON.parse(beforeJob), wasClips = Array.isArray(was) ? was : was.clips;
-        for (const id of [c.id, other && other.id].filter(Boolean)) {
+        for (const id of jobClips) {
           const i = project.clips.findIndex((x) => x.id === id), old = wasClips.find((x) => x.id === id);
-          if (i >= 0 && old) project.clips[i] = old;
+          if (i >= 0 && old && JSON.stringify(project.clips[i]) === done.get(id)) project.clips[i] = old;
         }
         const u = runtime.undo.lastIndexOf(beforeJob);
         if (u >= 0) runtime.undo.splice(u, 1);
+        if (pending) scheduleSave();   // edits that were waiting to be saved still are
         pruneSelection(); renderInspector(); drawFrame();
         return fail(res.status === 409 ? "the project changed while tracking — nothing was saved; run it again" : `could not save the project (${res.status}) — nothing was kept`);
       }
@@ -17606,17 +19709,20 @@ function waitEncodeQueue(encoder, max = 2, { signal, getError } = {}) {
     tick();
   });
 }
-async function webCodecsExport() {
+async function webCodecsExport(name) {
+  if (exportBusy()) return;
+  exportStarting = true;
+  try { await detectWebCodecs(); } finally { exportStarting = false; }
   if (state.exporting) return;
-  await detectWebCodecs();
-  if (!state.webCodecs) { startExport(); return; }
+  // no encoder: the recorder takes over at once, so nothing slips in between
+  if (!state.webCodecs) { startExport(name); return; }
   pause();
   state.exporting = true; state.rendering = true; renderCancelled = false;
   exportAbort = new AbortController();
   const signal = exportAbort.signal;
-  els.exportOverlay.classList.remove("hidden");
+  showExportOverlay();
   els.exportProgress.style.width = "0%";
-  els.exportNote.textContent = T("Encoding with WebCodecs → ffmpeg mux. You can switch tabs; export continues.");
+  els.exportNote.textContent = touchWords(T("Encoding with WebCodecs → ffmpeg mux. You can switch tabs; export continues."));
   restoreExportVideoState();
   const { start: t0, end: t1, frames } = beginExportWindow();
   const fps = projectFps();
@@ -17625,31 +19731,32 @@ async function webCodecsExport() {
   let encoder = null;
   let uploadError = null;
   const setError = (err) => { if (!uploadError) uploadError = err; };
-  let up = null;
+  let up = null, watch = null;
   try {
     els.exportTitle.textContent = T("Mixing audio…");
     const wav = await renderAudioMix(t0, t1);
     if (renderCancelled) throw new Error("cancelled");
+    watch = exportWatchdog(frames / fps, setError);
 
-    const begin = await fetch("/api/export/begin", {
+    const begin = await watch.guard(fetch("/api/export/begin", {
       method: "POST",
       body: JSON.stringify({
         fps,
-        name: project.name.replace(/[^\w\- ]+/g, "") || "export",
+        name: name || project.name.replace(/[^\w\- ]+/g, "") || "export",
         mode: "annexb",
         hasAudio: !!wav,
       }),
       signal,
-    }).then((r) => r.json());
+    }).then((r) => r.json()));
     if (!begin.id) throw new Error(begin.error || "export begin failed");
     sessId = begin.id;
     if (wav) {
-      const r = await fetch("/api/export/audio?id=" + sessId, { method: "POST", body: wav, signal });
+      const r = await watch.guard(fetch("/api/export/audio?id=" + sessId, { method: "POST", body: wav, signal }));
       if (!r.ok) throw new Error("audio upload failed");
     }
     up = createExportUploader(sessId, {
       batchItems: 12, batchBytes: 128 * 1024, signal,
-      getError: () => uploadError, setError,
+      getError: () => uploadError, setError, onSent: watch.moved,
     });
 
     // Always encode at project/frame resolution (not display CSS size).
@@ -17676,10 +19783,10 @@ async function webCodecsExport() {
       avc: { format: "annexb" },
       latencyMode: "quality",
     });
-    await loadProjectFonts();
+    await watch.guard(loadProjectFonts());
     resetExportCanvases();
-    await armExportCors();
-    await useOriginalPlayers();   // proxies are for editing — export reads the originals
+    await watch.guard(armExportCors());
+    await watch.guard(useOriginalPlayers());   // proxies are for editing — export reads the originals
     exportDecodeBegin();
 
     for (let f = 0; f < frames; f++) {
@@ -17687,12 +19794,12 @@ async function webCodecsExport() {
       if (uploadError) throw uploadError;
       const queueBusy = up.inFlight() > 4 || encoder.encodeQueueSize > 4;
       if (up.inFlight() > 3 || encoder.encodeQueueSize > 3) pauseExportVideos();
-      await up.waitBackpressure(4);
+      await up.waitBackpressure(4);   // the polling waits see the watchdog's error themselves
       await waitEncodeQueue(encoder, 4, { signal, getError: () => uploadError });
       const t = t0 + f / fps;
       state.time = t;
-      await seekVideosTo(t, { queueBusy });
-      await prepareFrameAssets(t);
+      await watch.guard(seekVideosTo(t, { queueBusy }));
+      await watch.guard(prepareFrameAssets(t));
       drawFrame(t);
       // Absolute µs timestamps; duration = delta so average rate stays exact
       // (constant Math.round(1e6/fps) drifts, e.g. 33333µs → avg 1000000/33333).
@@ -17713,14 +19820,16 @@ async function webCodecsExport() {
       } finally {
         frame.close();
       }
+      watch.moved();
       const pct = ((f + 1) / frames) * 100;
       els.exportProgress.style.width = pct.toFixed(1) + "%";
       els.exportTitle.textContent = `Encoding… ${pct.toFixed(0)}%`;
     }
     els.exportTitle.textContent = "Finishing…";
-    await encoder.flush();
-    await up.done();
+    await watch.guard(encoder.flush());
+    await watch.guard(up.done());
     if (uploadError) throw uploadError;
+    watch.stop();
     encoder.close();
     encoder = null;
     const end = await fetch("/api/export/end?id=" + sessId, { method: "POST", signal }).then((r) => r.json());
@@ -17729,12 +19838,15 @@ async function webCodecsExport() {
     a.href = end.src;
     a.download = decodeURIComponent(end.src.split("/").pop());
     a.click();
+    notifyExportComplete();
   } catch (e) {
     try { encoder?.close(); } catch { }
     if (sessId) fetch("/api/export/end?id=" + sessId + "&discard=1", { method: "POST" }).catch(() => { });
     const msg = e?.name === "AbortError" ? "cancelled" : String(e.message || e);
     if (msg !== "cancelled") toast(T("Export failed: ") + msg);
   } finally {
+    watch?.stop();
+    try { exportAbort?.abort(); } catch { }   // over: steps still waiting on this export stop too
     exportAbort = null;
     exportDecodeEnd();
     restoreExportVideoState();
@@ -17756,24 +19868,38 @@ function pickMime() {
   ];
   return cands.find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || "";
 }
-async function startExport() {
-  if (state.exporting) return;
+async function startExport(name) {
+  if (exportBusy()) return;
   if (!project.clips.length) { toast(T("Timeline is empty — add some clips first.")); return; }
   const mime = pickMime();
   if (!mime) { toast(T("MediaRecorder is not supported in this browser.")); return; }
-  ensureAudio();
-  await runtime.audio.ctx.resume();
-  pause();
-  const { start } = beginExportWindow();
-  state.time = start;
-  await useOriginalPlayers();   // proxies are for editing — export reads the originals
-  seekMediaWhilePaused();
-  await new Promise((r) => setTimeout(r, 350)); // let first frames decode
-  await loadProjectFonts();
-  const stream = els.preview.captureStream(projectFps());
-  for (const tr of runtime.audio.recDest.stream.getAudioTracks()) stream.addTrack(tr);
+  exportStarting = true;
+  let stream = null;
+  try {
+    ensureAudio();
+    await runtime.audio.ctx.resume();
+    pause();
+    const { start } = beginExportWindow();
+    state.time = start;
+    await useOriginalPlayers();   // proxies are for editing — export reads the originals
+    seekMediaWhilePaused();
+    await new Promise((r) => setTimeout(r, 350)); // let first frames decode
+    await loadProjectFonts();
+    stream = els.preview.captureStream(projectFps());
+    for (const tr of runtime.audio.recDest.stream.getAudioTracks()) stream.addTrack(tr);
+    recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 10_000_000 });
+  } catch (e) {
+    exportStarting = false;
+    // the canvas track was made for this attempt; the audio track is shared, so it stays
+    for (const tr of stream?.getVideoTracks() || []) tr.stop();
+    recorder = null;
+    releaseOriginalPlayers();
+    endExportWindow();
+    toast("Export couldn't start: " + (e.message || e));
+    return;
+  }
+  exportStarting = false;
   recChunks = []; recDiscard = false;
-  recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 10_000_000 });
   recorder.ondataavailable = (e) => { if (e.data.size) recChunks.push(e.data); };
   recorder.onstop = () => {
     els.exportOverlay.classList.add("hidden");
@@ -17782,18 +19908,32 @@ async function startExport() {
     const blob = new Blob(recChunks, { type: mime.split(";")[0] });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = (project.name.replace(/[^\w\- ]+/g, "") || "export") + "." + ext;
+    a.download = (name || project.name.replace(/[^\w\- ]+/g, "") || "export") + "." + ext;
     a.click();
+    notifyExportComplete();
     setTimeout(() => URL.revokeObjectURL(a.href), 30_000);
   };
-  els.exportOverlay.classList.remove("hidden");
+  showExportOverlay();
   els.exportProgress.style.width = "0%";
   state.exporting = true;
-  recorder.start(250);
+  try { recorder.start(250); }
+  catch (e) {
+    state.exporting = false;
+    for (const tr of stream.getVideoTracks()) tr.stop();
+    els.exportOverlay.classList.add("hidden");
+    releaseOriginalPlayers();
+    endExportWindow();
+    toast("Export couldn't start: " + (e.message || e));
+    return;
+  }
   pauseSource();
   setMonitorMode("program");
   state.playing = true;
+  stopLateVoices();   // a sound still finishing after the last play stopped at the end
   syncPlayButton();
+  noteActivity();   // may wake the loop, which clears the frame clock
+  lastTs = performance.now();   // the clock starts here, with the recording
+  syncMedia();   // start what plays at the export's first frame now, as play() does
 }
 function finishExport(keep) {
   if (!state.exporting) return;
@@ -17841,6 +19981,12 @@ $("btnRippleDelete").addEventListener("click", () => {
 });
 $("btnExport").addEventListener("click", openExportSetup);
 $("btnStartExport").addEventListener("click", startChosenExport);
+$("exportName")?.addEventListener("input", () => { exportNameTyped = true; syncExportName(); });
+$("exportName")?.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.isComposing && !$("btnStartExport").disabled) { e.preventDefault(); startChosenExport(); }
+});
+els.engineFast?.addEventListener("change", syncExportName);
+els.engineRealtime?.addEventListener("change", syncExportName);
 els.exportSetup?.addEventListener("change", (e) => {
   if (e.target.name === "engine") {
     syncExportProfileVisibility();
@@ -17853,6 +19999,7 @@ els.exportProfileSel?.addEventListener("change", () => {
   if (c.kind === "profile" && !project.encodeProfile)
     setSetting("encodeProfile", c.id === encodeProfiles.default ? null : c.id);
   syncExportChoiceUi("preset");
+  syncExportName();
 });
 $("dlvBody")?.addEventListener("change", onDeliveryControl);
 $("dlvBody")?.addEventListener("input", onDeliveryControl);
@@ -17984,7 +20131,9 @@ $("btnHelp").addEventListener("click", () => {
 });
 $("btnCloseHelp").addEventListener("click", () => $("helpOverlay").classList.add("hidden"));
 /** Keyboard shortcuts filter: keeps the rows (and whole sections, by heading) that match every typed word. */
-function filterHelp() {
+/** `only` (a row of the list) shows just that one: what Search opened. */
+function filterHelp(only) {
+  const row = only instanceof HTMLElement ? only : null;
   const words = $("helpFilter").value.toLowerCase().split(/\s+/).filter(Boolean);
   let any = false;
   for (const sec of $("helpKeys").querySelectorAll(".keys-sec")) {
@@ -17992,7 +20141,7 @@ function filterHelp() {
     let shown = 0;
     for (const tr of sec.querySelectorAll("tr")) {
       const text = head + " " + tr.textContent.toLowerCase();
-      const hit = words.every((w) => text.includes(w));
+      const hit = row ? tr === row : words.every((w) => text.includes(w));
       tr.classList.toggle("hidden", !hit);
       if (hit) shown++;
     }
@@ -18009,6 +20158,227 @@ $("helpFilter").addEventListener("keydown", (e) => {
   if ($("helpFilter").value) { $("helpFilter").value = ""; filterHelp(); }
   else $("helpOverlay").classList.add("hidden");
 });
+/* ── Command search (Ctrl/Cmd+K) ──
+   One box that finds what the editor can do: toolbar actions, panels and
+   tabs, Settings, the selected clip's Inspector sections, media in the bin,
+   clips on the timeline and the keyboard shortcuts. The items are read from
+   the page each time it opens, so a new button or setting turns up without a
+   list to keep; command-search.js ranks them. */
+const cmdk = { items: [], shown: [], active: 0, back: null };
+/** A control's name: its aria-label, else the start of its title, else its text. */
+function cmdkName(el) {
+  const text = (el.textContent || "").replace(/\s+/g, " ").trim();
+  const title = (el.getAttribute("aria-label") || el.title || "").replace(/\s+/g, " ").trim();
+  const short = title.split(/ — |: |\. | \(/)[0];
+  // icons and single symbols (▶ ⊡ ?) say little; a title does
+  return /[a-z]{3}/i.test(text) && text.length <= 32 ? text.replace(/^[^\w(]+/, "") : short || text;
+}
+const cmdkShown = (el) => !el.disabled && !el.closest(".hidden") && el.getClientRects().length > 0;
+function cmdkFlash(el) {
+  if (!el) return;
+  el.scrollIntoView({ block: "nearest" });
+  el.classList.remove("cmdk-flash");
+  void el.offsetWidth;
+  el.classList.add("cmdk-flash");
+}
+function cmdkCollect() {
+  const items = [], seen = new Set();
+  const add = (it) => {
+    const key = it.key || it.group + "|" + it.label;   // media and clips by id: two of one name both show
+    if (!it.label || seen.has(key)) return;
+    seen.add(key);
+    items.push(it);
+  };
+  // panels and tabs
+  // (the Color workspace and the Color side tab share a name: where each lives tells them apart)
+  const panelWhere = { sideTabs: T("Side panel"), binTabs: T("Bin"), binSubTabs: T("Bin"), wsSwitch: T("Workspace") };
+  for (const b of document.querySelectorAll("#sideTabs [data-side], #binTabs [data-tab], #binSubTabs [data-tab], #wsSwitch [data-ws]")) {
+    const where = panelWhere[b.parentElement.id] || "", title = (b.title || "").split(/ — |: /)[0] === cmdkName(b) ? "" : b.title;
+    add({ key: "Panel|" + b.parentElement.id + "|" + cmdkName(b), label: cmdkName(b), group: "Panel", hint: [where, title].filter(Boolean).join(" · "),
+      keywords: ["tab", "show", "open", where], run: () => { if (b.closest("#binTabs, #binSubTabs")) cmdkShowBin(); b.click(); } });
+  }
+  // toolbar actions: every named button outside dialogs, menus and the Inspector (and the timeline's edit tools)
+  const actions = [];
+  for (const b of document.querySelectorAll("button[id], button[data-edit-tool]")) {
+    if (b.closest(".overlay, .ctx-menu, .style-menu, #inspector, #sideTabs, #binTabs, #binSubTabs, #wsSwitch") || b.id === "btnSearch") continue;
+    if (!cmdkShown(b)) continue;
+    actions.push(b);
+  }
+  // two buttons of one name (the monitor's Fit and the timeline's) go by their titles instead
+  const named = new Map();
+  for (const b of actions) named.set(cmdkName(b), (named.get(cmdkName(b)) || 0) + 1);
+  for (const b of actions) {
+    const title = (b.title || "").replace(/\s+/g, " ").trim(), short = title.split(/ — |: |\. | \(/)[0];
+    const label = named.get(cmdkName(b)) > 1 && short ? short : cmdkName(b);
+    add({ key: "a:" + (b.id || "tool-" + b.dataset.editTool), label, group: "Action", hint: title && title !== label ? title : "", run: () => b.click() });
+  }
+  // the selected clip's Inspector sections
+  for (const h of document.querySelectorAll("#inspector .insp-section > h3")) {
+    const name = h.textContent.replace(/\s+/g, " ").trim();
+    add({ label: name, group: "Inspector", keywords: ["inspector", "section", "clip"], run: () => {
+      if (self.FableCutCompact && monCompact()) { FableCutCompact.openSheet("inspector", { section: name }); return; }
+      setSideTab("inspector");
+      // the tab rebuilds the Inspector: find the section in the new one
+      const live = [...document.querySelectorAll("#inspector .insp-section > h3")].find((x) => x.textContent.replace(/\s+/g, " ").trim() === name);
+      if (live) cmdkFlash(live.closest(".insp-section"));
+    } });
+  }
+  // Settings
+  for (const row of document.querySelectorAll("#settingsDialog .settings-row")) {
+    const name = row.querySelector(".settings-label")?.textContent.trim();
+    const hint = row.querySelector(".settings-hint")?.textContent.trim() || "";
+    add({ label: name, group: "Setting", hint, keywords: ["settings", "preference", "option"], run: () => { openSettings(); const inp = row.querySelector("input, select"); inp?.focus(); cmdkFlash(row); } });
+  }
+  // media in the bin, clips on the timeline
+  for (const m of project.media || []) {
+    // the bin folder it sits in tells two files of one name apart
+    const folders = [];
+    for (let f = m.folderId && getFolder(m.folderId), n = 0; f && n < 16; f = f.parentId && getFolder(f.parentId), n++) folders.unshift(f.name);
+    add({ key: "m:" + m.id, label: m.name, group: "Media", hint: folders.length ? `${m.kind} · ${folders.join(" / ")}` : m.kind, keywords: [m.kind, ...(m.tags || [])], run: () => { cmdkShowBin(); revealInProject({ kind: m.kind, mediaId: m.id }); } });
+  }
+  for (const c of project.clips || []) {
+    const name = c.kind === "text" ? (c.props?.text || "Title").split("\n")[0].slice(0, 60) : c.name || getMedia(c.mediaId)?.name || c.kind;
+    add({ key: "c:" + c.id, label: name, group: "Clip", hint: `${c.track} · ${fmt(c.start)}`, keywords: [c.kind, c.track], run: () => {
+      // where the clip is now (an edit may have arrived while Search was open)
+      const cur = project.clips.find((x) => x.id === c.id);
+      if (!cur) { toast("That clip isn't on the timeline any more"); return; }
+      if (isSourceMode()) setMonitorMode("program");
+      selectClip(cur.id);
+      setTime(cur.start);
+      revealTime(cur.start);
+    } });
+  }
+  // keyboard shortcuts: Enter opens the list, filtered to that one
+  for (const tr of document.querySelectorAll("#helpKeys tr")) {
+    const cells = tr.querySelectorAll("td");
+    if (cells.length < 2) continue;
+    const keys = cells[0].textContent.replace(/\s+/g, " ").trim(), what = cells[1].textContent.replace(/\s+/g, " ").trim();
+    const label = what.split(/ — |; |\. /)[0].slice(0, 70);
+    const section = tr.closest(".keys-sec")?.querySelector("h3")?.textContent || "";
+    add({ label, group: "Shortcut", hint: keys, keys: [keys], keywords: [section, keys, what], run: () => {
+      $("helpOverlay").classList.remove("hidden");
+      // the row itself, not every row its first words also start
+      $("helpFilter").value = label;
+      filterHelp(tr);
+      $("helpFilter").focus();
+    } });
+  }
+  return items;
+}
+function cmdkRender() {
+  const list = $("cmdkList");
+  cmdk.shown = FableCutSearch.rank($("cmdkInput").value, cmdk.items, 60);
+  cmdk.active = Math.min(cmdk.active, Math.max(0, cmdk.shown.length - 1));
+  list.innerHTML = cmdk.shown.length
+    ? cmdk.shown.map((it, i) => `<li class="cmdk-item${i === cmdk.active ? " active" : ""}" role="option" id="cmdk-${i}" data-i="${i}" aria-selected="${i === cmdk.active}">` +
+      `<span class="cmdk-label">${escapeHtml(it.label)}</span>${it.hint ? `<span class="cmdk-hint">${escapeHtml(it.hint)}</span>` : ""}` +
+      `<span class="cmdk-group">${escapeHtml(T(({ Action: "Actions", Panel: "Panels", Shortcut: "Shortcuts", Setting: "Settings" })[it.group] || it.group))}</span></li>`).join("")
+    : `<li class="cmdk-empty">${T("Nothing matches — try another word.")}</li>`;
+  $("cmdkInput").setAttribute("aria-activedescendant", cmdk.shown.length ? "cmdk-" + cmdk.active : "");
+  list.querySelector(".cmdk-item.active")?.scrollIntoView({ block: "nearest" });
+}
+function openCmdk() {
+  if (state.exporting) return;
+  cmdk.pid = runtime.projectId;   // results belong to this project
+  cmdk.back = document.activeElement;
+  cmdk.items = cmdkCollect();
+  cmdk.active = 0;
+  $("cmdkInput").value = "";
+  $("cmdkOverlay").classList.remove("hidden");
+  cmdkRender();
+  $("cmdkInput").focus();
+}
+/** Another dialog is open over the editor (Export setup finishing its load, …). */
+const cmdkOtherOverlay = () => [...document.querySelectorAll(".overlay")].some((o) => o.id !== "cmdkOverlay" && !o.classList.contains("hidden"));
+/** The Color workspace hides the bin: a result that shows the bin goes back to Edit first. */
+function cmdkShowBin() {
+  if (colorState.ws === "color") setWorkspace("edit");
+}
+function closeCmdk(refocus = true) {
+  $("cmdkOverlay").classList.add("hidden");
+  if (refocus && cmdk.back && document.contains(cmdk.back)) cmdk.back.focus();
+  cmdk.back = null;
+}
+function runCmdk(i) {
+  const it = cmdk.shown[i];
+  if (!it) return;
+  const back = cmdk.back, pid = cmdk.pid;
+  closeCmdk(false);
+  if (pid !== runtime.projectId) { toast("Another project opened — search again"); return; }
+  // after the box has gone, so the action sees the editor as it was
+  setTimeout(() => {
+    // an export (an agent's too) may have taken the timeline meanwhile
+    if (state.exporting) { toast(T("Wait for the export to finish")); return; }
+    if (pid !== runtime.projectId) { toast("Another project opened — search again"); return; }
+    if (cmdkOtherOverlay()) return;   // a dialog that opened meanwhile keeps the screen
+    try { it.run(); } catch (e) { toast(String(e.message || e)); }
+    // an action that puts focus nowhere hands it back to where it was before Search
+    const a = document.activeElement;
+    if ((!a || a === document.body || a === $("cmdkInput")) && back && document.contains(back)) back.focus();
+  }, 0);
+}
+const cmdkOpen = () => !$("cmdkOverlay").classList.contains("hidden");
+$("btnSearch")?.addEventListener("click", openCmdk);
+$("cmdkInput").addEventListener("input", () => { cmdk.active = 0; cmdkRender(); });
+$("cmdkInput").addEventListener("keydown", (e) => {
+  if (e.isComposing || e.keyCode === 229) return;   // the IME is choosing a word
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    const n = cmdk.shown.length;
+    if (n) cmdk.active = (cmdk.active + (e.key === "ArrowDown" ? 1 : n - 1)) % n;
+    cmdkRender();
+  } else if (e.key === "Enter") {
+    e.preventDefault();
+    runCmdk(cmdk.active);
+  } else if (e.key === "Escape") {
+    e.preventDefault();
+    e.stopPropagation();
+    if ($("cmdkInput").value) { $("cmdkInput").value = ""; cmdk.active = 0; cmdkRender(); }
+    else closeCmdk();
+  } else if (e.key === "Tab") e.preventDefault();   // the box is the dialog's only control
+});
+$("cmdkList").addEventListener("mousemove", (e) => {
+  const li = e.target.closest(".cmdk-item");
+  if (!li || +li.dataset.i === cmdk.active) return;
+  cmdk.active = +li.dataset.i;
+  cmdkRender();
+});
+$("cmdkList").addEventListener("click", (e) => {
+  const li = e.target.closest(".cmdk-item");
+  if (li) runCmdk(+li.dataset.i);
+});
+$("cmdkOverlay").addEventListener("mousedown", (e) => {
+  if (e.target === $("cmdkOverlay")) closeCmdk();
+  else if (e.target !== $("cmdkInput")) e.preventDefault();   // a click on the list or footer keeps the focus in the box
+});
+/* Ctrl/Cmd+K, before any field's own key handling (the bin's search stops its keys): one
+   toggle per press. While Search is open, the editor's other shortcuts wait; the box keeps
+   its own keys. */
+window.addEventListener("keydown", (e) => {
+  const k = e.key;
+  // e.code: the K key on any layout (a Cyrillic one reports "л")
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (k === "k" || k === "K" || e.code === "KeyK")) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (e.repeat) return;
+    // (focus stays with a dialog that opened over Search)
+    if (cmdkOpen()) closeCmdk(!cmdkOtherOverlay());
+    // another dialog keeps the keyboard until it closes
+    else if (!cmdkOtherOverlay()) openCmdk();
+    return;
+  }
+  if (!cmdkOpen()) return;
+  // a dialog that opened meanwhile (Export setup finishing its load) takes the keyboard over
+  if (cmdkOtherOverlay()) { closeCmdk(false); return; }
+  if (e.target !== $("cmdkInput")) { e.stopImmediatePropagation(); return; }
+  // Esc is Search's (before any picker or tool listening for it): clear the box, then close
+  if (k === "Escape" && !e.isComposing) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if ($("cmdkInput").value) { $("cmdkInput").value = ""; cmdk.active = 0; cmdkRender(); }
+    else closeCmdk();
+  }
+}, true);
 function settingsFocusables() {
   const root = $("settingsDialog");
   if (!root) return [];
@@ -18029,8 +20399,11 @@ function onSettingsTabTrap(e) {
   }
 }
 function openSettings() {
+  if ($("setLayout") && typeof FableCutLayout !== "undefined") $("setLayout").value = FableCutLayout.override || "";
   const cb = $("setLinkSelect");
   if (cb) cb.checked = !!getSetting("linkSelect");
+  const ask = $("setExportAsk");
+  if (ask) ask.checked = getSetting("exportAsk") !== false;
   const overlay = $("settingsOverlay");
   overlay.classList.remove("hidden");
   overlay.addEventListener("keydown", onSettingsTabTrap);
@@ -18048,6 +20421,8 @@ $("btnCloseSettings").addEventListener("click", closeSettings);
 $("settingsOverlay").addEventListener("click", (e) => {
   if (e.target === $("settingsOverlay")) closeSettings();
 });
+$("setLayout")?.addEventListener("change", (e) => FableCutLayout.set(e.target.value || null));
+$("setExportAsk")?.addEventListener("change", (e) => setSetting("exportAsk", !!e.target.checked));
 $("setLinkSelect").addEventListener("change", (e) => {
   setSetting("linkSelect", !!e.target.checked);
   if (!getSetting("linkSelect")) {
@@ -18087,6 +20462,10 @@ $("trackSizeGroup").addEventListener("click", (e) => {
   if (b) setTrackSize(b.dataset.trackSize);
 });
 els.binTabs.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-tab], [data-group]");
+  if (b) setBinTab(b.dataset.tab || binGroupTab[b.dataset.group]);
+});
+els.binSubTabs?.addEventListener("click", (e) => {
   const b = e.target.closest("[data-tab]");
   if (b) setBinTab(b.dataset.tab);
 });
@@ -18152,7 +20531,7 @@ function syncAspectSel() {
   const i = ASPECT_PRESETS.findIndex((a) => a.w === project.width && a.h === project.height);
   els.aspectSel.innerHTML =
     ASPECT_PRESETS.map((a, j) => `<option value="${j}" ${j === i ? "selected" : ""}>${T(a.label)}</option>`).join("") +
-    (i < 0 ? `<option value="custom" selected>Custom · ${project.width}×${project.height}</option>` : "");
+    (i < 0 ? `<option value="custom" selected>Custom · ${escapeHtml(project.width)}×${escapeHtml(project.height)}</option>` : "");
 }
 function syncFpsSel() {
   if (!els.fpsSel) return;
@@ -18564,6 +20943,7 @@ els.exportFrameOverlay?.querySelector(".ef-handle")?.addEventListener("keydown",
 
 window.addEventListener("keydown", (e) => {
   const k = e.key;
+  if (!$("cmdkOverlay").classList.contains("hidden")) return;   // Search has the keyboard (its box handles its own keys)
   if ((k === "Delete" || k === "Backspace") && !e.ctrlKey && !e.metaKey && !e.altKey) {
     if (!isTypingTarget(document.activeElement) && clearFocusedTransition()) {
       e.preventDefault();
@@ -18576,6 +20956,7 @@ window.addEventListener("keydown", (e) => {
     if (!e.repeat && $("btnProjectsDash") && !$("btnProjectsDash").classList.contains("hidden")) saveVersionNow();   // holding the keys makes one
     return;
   }
+  // (Ctrl/Cmd+K, the command search, is handled before this, by its own listener)
   // Ctrl/Cmd+O: the Projects dashboard (where the editor server has projects)
   if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (k === "o" || k === "O") && $("btnProjectsDash") && !$("btnProjectsDash").classList.contains("hidden")) {
     e.preventDefault();
@@ -18587,8 +20968,26 @@ window.addEventListener("keydown", (e) => {
     closeImportUrl();
     return;
   }
+  // Space on a button / select / slider still focused from a mouse click plays
+  // instead of pressing that control again (focus.js)
+  if (k === " " && !e.ctrlKey && !e.metaKey && !e.altKey && typeof FableCutFocus !== "undefined") {
+    const el = document.activeElement;
+    if (FableCutFocus.spaceShouldPlay(el)) {
+      e.preventDefault();
+      FableCutFocus.release(el);
+      if (!e.repeat) toggleTransportPlay();
+      return;
+    }
+    // mid-drag, playing would move the slider's value under the pointer
+    if (FableCutFocus.isDragging(el)) { e.preventDefault(); return; }
+    // reached with Tab, or in a dialog / popover: Space presses the control as usual.
+    // A slider has nothing for Space to press, so outside dialogs it still plays.
+    const slider = el && el.tagName === "INPUT" && el.type === "range";
+    if (FableCutFocus.isClickControl(el) && !(slider && !FableCutFocus.inKeyboardScope(el))) return;
+  }
   if (isTypingTarget(document.activeElement)) return;
-  if (k === " ") { e.preventDefault(); toggleTransportPlay(); }
+  // holding Space plays or pauses once, not on every key repeat
+  if (k === " ") { e.preventDefault(); if (!e.repeat) toggleTransportPlay(); }
   // JKL shuttle — bare keys only, so Cmd/Ctrl+J/K/L stay with the browser.
   // K stops; hold K and tap J / L to step a frame, hold both to crawl.
   else if ((k === "k" || k === "K") && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -18748,6 +21147,8 @@ function upperMinHeight() {
   return Math.max(220, Math.round((app.height || 0) * 0.38));
 }
 function availableTimelineMax() {
+  // a tablet always keeps more than half for the preview and its panel
+  if (typeof FableCutLayout !== "undefined" && FableCutLayout.mode === "tablet") return Math.floor(window.innerHeight * 0.46);
   const app = $("app").getBoundingClientRect();
   const topbar = document.querySelector(".topbar")?.getBoundingClientRect();
   const topbarH = topbar ? topbar.height : 46;
@@ -18767,6 +21168,7 @@ window.addEventListener("keyup", (e) => {
 });
 window.addEventListener("blur", () => { runtime.kHeld = false; });
 function setTimelineHeight(px) {
+  if (tlCentred()) return px;
   const h = clamp(Math.round(px), TL_H_MIN, Math.max(TL_H_MIN, availableTimelineMax()));
   $("app").style.setProperty("--timeline-h", h + "px");
   state.dirtyTimeline = true;
@@ -18798,9 +21200,24 @@ function syncTrackSizeButtons() {
   document.body.classList.toggle("track-size-l", state.trackSize === "l");
 }
 function applyTrackHeights() {
-  const preset = TRACK_SIZE_PRESETS[state.trackSize] || TRACK_SIZE_PRESETS.l;
+  const phone = tlCentred(), low = phone && FableCutLayout.landscape;   // a phone on its side has room for small rows only
+  const preset = (phone ? TRACK_SIZE_PHONE : TRACK_SIZE_PRESETS)[low ? "s" : state.trackSize] || TRACK_SIZE_PRESETS.l;
+  const used = phone ? new Set(project.clips.map((c) => c.track)) : null;
   for (const t of TRACKS) {
     t.h = t.kind === "audio" ? preset.hAudio : preset.hVideo;
+    if (phone && !used.has(t.id) && !runtime.showEmptyTracks && !runtime.keepEmptyTracks) t.h = TRACK_H_EMPTY;
+  }
+}
+/* Phones show an empty track as a thin line; it opens up when a clip lands on
+   it or while one is being carried. Sizes the rows in place. */
+function fitTrackHeights() {
+  if (!tlCentred()) return;
+  applyTrackHeights();
+  for (const t of TRACKS) {
+    const row = els.tracks.querySelector(`[data-track="${t.id}"]`), head = els.trackHeaders.querySelector(`.track-head[data-track="${t.id}"]`);
+    if (!row) continue;
+    if (head) { head.style.height = t.h + "px"; head.classList.toggle("thin", t.h === TRACK_H_EMPTY); }
+    row.style.height = t.h + "px";
   }
 }
 /* Switch S/M/L track density, rebuild the timeline, and grow/shrink the pane
@@ -18923,7 +21340,7 @@ const WHEEL_RIM = { lift: 0.25, gamma: 0.5, gain: 0.5, offset: 0.25 };    // Cb/
 const WHEEL_MASTER = { lift: 0.5, gamma: 1, gain: 1, offset: 0.5 };       // master slider range ±
 const colorState = { open: false, ws: "edit", pick: false, sig: "", drag: null, clipboard: null, disc: null,
   curveTab: "curves", curveCh: "y", curvePick: false, curveMark: null, cdrag: null,
-  layer: -1, layerClip: null, qualPick: false, mdrag: false };
+  layer: -1, layerClip: null, qualPick: false, mdrag: false, look: null, lookStrength: 100, lookSig: "" };
 const scopes = { slots: ["waveform", "vectorscope"], last: 0, built: false, els: [], vecColor: null,
   src: document.createElement("canvas"), tmp: document.createElement("canvas") };
 scopes.srcCtx = scopes.src.getContext("2d", { willReadFrequently: true });
@@ -18973,6 +21390,9 @@ function renderColorPage(force = false) {
     if (runtime.matte) setMatte(null, false);
     if (colorState.qualPick) setQualPick(false);
   }
+  // the Look menu shows a look only while this clip's grade is still the one it made: another clip, an edit, an
+  // undo or a reset makes it an ordinary grade, which the strength slider must not overwrite
+  if (colorState.look && (!c || colorState.lookSig !== `${c.id}|${JSON.stringify(c.props.grade || null)}`)) colorState.look = null;
   if (colorState.layer >= gradeLayers(c).length) colorState.layer = gradeLayers(c).length - 1;
   const sig = colorPageSig(c);
   if (!force && sig === colorState.sig) return;
@@ -18999,6 +21419,14 @@ function renderColorPage(force = false) {
       <button type="button" class="btn tiny" data-gact="copy" title="${T("Copy this clip's grade")}">${T("Copy")}</button>
       <button type="button" class="btn tiny" data-gact="paste" ${colorState.clipboard ? "" : "disabled"} title="${T("Paste the copied grade onto the selected clips")}">Paste${nSel > 1 ? ` → ${nSel}` : ""}</button>
       <button type="button" class="btn tiny" data-gact="reset" title="${T("Reset the whole grade, layers included")}">${T("Reset all")}</button>
+    </div>
+    <div class="cp-head cp-tools cp-looks">
+      <select data-look title="A look: a ready-made primary grade (your layers stay). Fine-tune it afterwards like any grade.">
+        <option value="">Look…</option>${Object.entries(Color.LOOKS).map(([k, L]) =>
+          `<option value="${k}" ${k === colorState.look ? "selected" : ""}>${escapeHtml(L.label)}</option>`).join("")}
+      </select>
+      <input type="range" data-look-strength min="0" max="100" step="1" value="${colorState.lookStrength}" ${colorState.look ? "" : "disabled"} title="How strong the look is">
+      <span class="cp-look-pct" data-look-pct>${colorState.lookStrength}%</span>
     </div>
     ${layersStripHtml(c)}
     ${layerSectionsHtml(c)}
@@ -19122,7 +21550,7 @@ function bindColorPage(c) {
     cv.addEventListener("pointermove", (e) => {
       const d = colorState.drag;
       if (!d || d.w !== w) return;
-      const k = WHEEL_RIM[w] / Math.max(20, d.R) * (e.shiftKey ? 0.2 : 1);
+      const k = WHEEL_RIM[w] / Math.max(20, d.R) * (e.shiftKey || runtime.fineWheels ? 0.2 : 1);
       let cb = d.cb + (e.clientX - d.x) * k, cr = d.cr - (e.clientY - d.y) * k;
       const r = Math.hypot(cb, cr) / WHEEL_RIM[w];
       if (r > 1) { cb /= r; cr /= r; }
@@ -19138,6 +21566,42 @@ function bindColorPage(c) {
       const vals = [0, 0, 0, cur[3]];
       pushUndo(); writeGrade(c, { [w]: vals }); drawWheel(w, vals);
     });
+  }
+  /* Looks: the chosen look at the strength set replaces the primary grade; layers stay */
+  const applyLook = () => {
+    if (!colorState.look) return;
+    const g = Color.lookGrade(colorState.look, colorState.lookStrength / 100), layers = c.props.grade && c.props.grade.layers;
+    const next = Color.normalizeGrade({ ...(g || {}), ...(layers ? { layers } : {}) });
+    if (next) c.props.grade = next; else delete c.props.grade;
+    colorState.layer = -1;   // the primary: a layer's matte or colour pick no longer applies
+    if (runtime.matte) setMatte(null, false);
+    if (colorState.qualPick) setQualPick(false);
+    colorState.lookSig = `${c.id}|${JSON.stringify(c.props.grade || null)}`;
+    colorState.sig = colorPageSig(c);
+    scheduleSave();
+  };
+  const lookSel = root.querySelector("[data-look]"), lookStr = root.querySelector("[data-look-strength]");
+  if (lookSel) lookSel.addEventListener("change", () => {
+    if (!guard()) { renderColorPage(true); return; }
+    colorState.look = lookSel.value || null;
+    if (colorState.look) { pushUndo(); applyLook(); }
+    renderColorPage(true);
+  });
+  if (lookStr) {
+    let undone = false;   // one undo step per drag or per key press, never two
+    lookStr.addEventListener("pointerdown", () => { if (colorState.look && guard()) { pushUndo(); undone = true; } });
+    // the slider's own keys adjust it; they must not reach the window's playhead shortcuts
+    lookStr.addEventListener("keydown", (e) => { if (/^(Arrow(Left|Right|Up|Down)|Home|End|PageUp|PageDown)$/.test(e.key)) e.stopPropagation(); });
+    lookStr.addEventListener("input", () => {
+      if (isGroupLocked(c)) return;
+      // a manual grade edit since the look was applied makes it an ordinary grade: the slider must not overwrite it
+      if (colorState.look && colorState.lookSig !== `${c.id}|${JSON.stringify(c.props.grade || null)}`) { colorState.look = null; renderColorPage(true); return; }
+      if (!undone) { pushUndo(); undone = true; }
+      colorState.lookStrength = +lookStr.value;
+      root.querySelector("[data-look-pct]").textContent = lookStr.value + "%";
+      applyLook();
+    });
+    lookStr.addEventListener("change", () => { undone = false; renderColorPage(true); });
   }
   for (const b of root.querySelectorAll("[data-gact]")) b.addEventListener("click", () => {
     const a = b.dataset.gact;
@@ -19349,7 +21813,8 @@ function bindCurveEditor(c, guard) {
     drawCurveEditor(c); // fresh hit map: the panel may have resized, or no frame has drawn it yet
     const r = cv.getBoundingClientRect(), m = cv._map, px = e.clientX - r.left, py = e.clientY - r.top;
     const pts = curvePoints(c, colorState.curveTab, colorState.curveCh);
-    const i = pts.findIndex(([x, v]) => Math.hypot(m.X(x) / m.dpr - px, m.Y(v) / m.dpr - py) < 8);
+    const off = pts.map(([x, v]) => Math.hypot(m.X(x) / m.dpr - px, m.Y(v) / m.dpr - py)), near = Math.min(...off);
+    const i = near < (monCompact() ? 22 : 8) ? off.indexOf(near) : -1;
     return { pts, i, data: m.toData(px, py), px };
   };
   cv.addEventListener("pointerdown", (e) => {
@@ -19769,7 +22234,7 @@ function maskEditing(c) {
 function drawMaskOverlay(c, W) {
   const h = maskHandles(c);
   if (!h) return false;
-  const lw = Math.max(1.5, W / 800), hs = Math.max(5, W / 170);
+  const lw = Math.max(1.5, W / 800), hs = monMark(Math.max(5, W / 170));
   ctx2d.save();
   ctx2d.setTransform(1, 0, 0, 1, 0, 0);
   const pts = maskOutline(c, h);
@@ -19817,7 +22282,7 @@ els.preview.addEventListener("pointerdown", (e) => {
   if (!maskEditing(c)) return;
   const h = maskHandles(c);
   if (!h) return;
-  const pt = canvasPt(e), W = els.preview.width, grab = Math.max(8, W / 110);
+  const pt = canvasPt(e), W = els.preview.width, grab = monGrab(Math.max(8, W / 110), e);
   const near = (p) => Math.hypot(p.x - pt.x, p.y - pt.y) <= grab;
   const { m, sp } = h, a = sp.aspect, uv = sp.toUv(pt);
   let drag = null;
@@ -19901,7 +22366,7 @@ els.preview.addEventListener("pointercancel", endMaskDrag, true);
 els.preview.addEventListener("dblclick", (e) => {
   const c = getClip(state.selId);
   if (!maskEditing(c)) return;
-  const h = maskHandles(c), pt = canvasPt(e), grab = Math.max(8, els.preview.width / 110);
+  const h = maskHandles(c), pt = canvasPt(e), grab = monGrab(Math.max(8, els.preview.width / 110), e);
   const i = h ? h.points.findIndex((p) => Math.hypot(p.x - pt.x, p.y - pt.y) <= grab) : -1;
   if (i < 0) return;
   e.preventDefault(); e.stopImmediatePropagation();
@@ -20068,6 +22533,17 @@ for (const b of document.querySelectorAll("#wsSwitch [data-ws]"))
 initPanelSplit();
 applyPanelLayout();
 syncMonitorEmptyLabel();
+/* Another layout (a rotation, a resized window, the setting): rows and the
+   split get that layout's sizes; selection, playhead, undo and whatever is
+   open are untouched. */
+window.addEventListener("fablecut:layout", () => {
+  applyTrackHeights();
+  buildTrackDOM();
+  if (!tlCentred()) setTimelineHeight(parseFloat(localStorage.getItem(TL_H_KEY)) || defaultTimelineHeight());
+  rebuildClips();
+  if (tlCentred()) followCentre(); else ensurePlayheadVisible();
+  noteActivity();
+});
 buildTrackDOM();
 rebuildClips();
 renderBin();
@@ -20078,8 +22554,8 @@ for (const b of els.sideTabs.querySelectorAll("[data-side]"))
   b.addEventListener("click", () => setSideTab(b.dataset.side));
 try {
   const side = localStorage.getItem(SIDE_TAB_KEY);
-  if (side === "mixer" || side === "color") setSideTab(side);
+  if (side === "mixer" || side === "color" || side === "transcript") setSideTab(side);
   if (localStorage.getItem(WS_KEY) === "color") setWorkspace("color");
 } catch { }
-connectServer().then(() => { loadLibraryFonts(); runExportJobFromUrl(); });
+connectServer().then(() => { loadLibraryFonts(); runExportJobFromUrl(); window.cutlineHost?.start(); });
 requestAnimationFrame(loop);

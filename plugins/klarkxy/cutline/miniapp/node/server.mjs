@@ -4,9 +4,7 @@
 // Serves two things on the one port the Host assigns:
 //
 //   /editor          the upstream FableCut web editor and its REST API
-//   /mcp/cutline the 20 fablecut_* MCP tools (19 upstream plus the
-//                    project-folder import this package added) and this
-//                    package's own cutline_export, over Streamable HTTP
+//   /mcp/cutline     the editor tools and cutline_export over Streamable HTTP
 //
 // Both run in this process. The tools never open a socket to the editor: they
 // call the editor's own request handler in-process, so no credential, no port
@@ -26,6 +24,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { hostFiles } from './adapters/host-files.mjs';
 import { createLocalApi } from './adapters/local-api.mjs';
 import { createMcpHttpHandler } from './adapters/mcp-http.mjs';
 import { withExportTool } from './adapters/export-tool.mjs';
@@ -135,9 +134,14 @@ export async function start(context) {
     request.url = `/index.html${search}`;
   };
 
+  const handleFile = hostFiles(context, mcp);
   const server = createServer((request, response) => {
     response.setHeader('X-Content-Type-Options', 'nosniff');
     const pathname = (request.url ?? '/').split('?')[0];
+    if (request.url === '/api/cutline/open' || request.url === '/api/cutline/transcribe') {
+      void handleFile(request, response);
+      return;
+    }
     if (pathname === MCP_PATH) {
       handleMcp(request, response).catch((error) => {
         context.logger.error('cutline.mcp_failed', {

@@ -38,7 +38,7 @@ const FRAMES_DIR = path.join(ANALYSIS_DIR, "frames");
    A regenerable cache too, so also inside analysis/. */
 const PROXIES_DIR = path.join(ANALYSIS_DIR, "proxies");
 const PROJECT_FILE = path.join(DATA_DIR, "project.json");
-const LIBRARY_SUBDIRS = ["sfx", "elements", "svg", "fonts", "presets", "templates"];
+const LIBRARY_SUBDIRS = ["sfx", "elements", "svg", "fonts", "presets", "templates", "workflows"];
 
 /* The asset library ships with the repo but users also drop their own files in
    (library/sfx is gitignored precisely for that). When the data dir is split
@@ -63,8 +63,10 @@ function seedLibrary() {
 /* Shipped files that a later release replaced. Seeding never overwrites, so
    an old copy has to be recognised to be swapped out: one still byte-identical
    to what we shipped (sha256, first 16 hex) was never edited by the user.
-   The fonts in 1.0-1.9.0 were the wrong Unicode subset, with no basic Latin. */
+   The fonts in 1.0-1.9.0 were the wrong Unicode subset, with no basic Latin; the sfx README said to bring
+   your own sounds, from before the starter set shipped. */
 const SUPERSEDED = {
+  "sfx/README.md": "a3d0a7503e660bdd",
   "fonts/Abril-Fatface.woff2": "c7cc6ab22643e87e",
   "fonts/Anton.woff2": "82cc85bd416dc825",
   "fonts/Archivo-Black.woff2": "a69dfe4ff8ea7fd2",
@@ -104,8 +106,9 @@ function ensureDirs() {
   seedLibrary();
 }
 
-/* Saved animation presets and templates: one JSON file each in library/presets/
-   and library/templates/ (templates.js validates them). Unreadable files are skipped. */
+/* Saved animation presets, templates and workflows: one JSON file each in library/presets/,
+   library/templates/ and library/workflows/ (templates.js / workflows.js validate them).
+   Unreadable files are skipped. */
 function readSaved(kind) {
   const dir = path.join(LIBRARY_DIR, kind);
   let names = [];
