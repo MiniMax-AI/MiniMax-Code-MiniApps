@@ -1,6 +1,6 @@
-# Office Training Check-in (`office-training-checkin`)
+# Office Break Workout (`office-training-checkin`)
 
-A daily mobility routine for desk workers, with check-in. Thirteen base exercises and nine optional
+An office break workout for desk workers, with check-in. Thirteen base exercises and nine optional
 extras for rounded shoulders and anterior pelvic tilt, all standing or seated, no equipment. Every
 exercise has an animated figure, step-by-step instructions and a follow-along player with rep
 counting and timers. The page tracks today's progress, the streak, a four-week calendar, neck and
@@ -14,7 +14,7 @@ lower-back comfort trends, a 45-minute sit reminder and CSV export.
 
 Copy this directory, including the hidden `.minimax-plugin/`, into the MiniMax Code plugins
 directory as `office-training-checkin/` (`~/.minimax/plugins/office-training-checkin/` by default).
-Restart MiniMax Code and ask the Agent to "Open Office Training Check-in".
+Restart MiniMax Code and ask the Agent to "Open Office Break Workout".
 
 ## Use
 

@@ -83,7 +83,7 @@ export async function start(context) {
           sendJson(response, request.method, 200, store.snapshot());
           return;
         }
-        const name = '办公室训练打卡记录.csv';
+        const name = '办公摸鱼锻炼记录.csv';
         send(
           response,
           request.method,

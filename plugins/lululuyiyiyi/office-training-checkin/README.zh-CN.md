@@ -1,6 +1,6 @@
-# 办公室训练打卡（`office-training-checkin`）
+# 办公摸鱼锻炼（`office-training-checkin`）
 
-给久坐上班族用的每日训练打卡。基础 13 项 + 加强组 9 项（圆肩驼背 / 骨盆前倾），全部站姿或坐姿，
+上班摸鱼时间也能练的久坐自救打卡。基础 13 项 + 加强组 9 项（圆肩驼背 / 骨盆前倾），全部站姿或坐姿，
 不用器械。每个动作都有动画示意、分步做法和跟练播放器（计数或计时）。页面记录今日进度、连续
 天数、近 4 周日历、颈椎与腰背感受趋势、45 分钟久坐提醒，并支持导出 CSV。
 
@@ -12,7 +12,7 @@
 
 把整个目录（含隐藏的 `.minimax-plugin/`）复制到 MiniMax Code 的插件目录，命名为
 `office-training-checkin/`（默认是 `~/.minimax/plugins/office-training-checkin/`）。重启
-MiniMax Code 后，让 Agent「打开办公室训练打卡」。
+MiniMax Code 后，让 Agent「打开办公摸鱼锻炼」。
 
 ## 使用
 
