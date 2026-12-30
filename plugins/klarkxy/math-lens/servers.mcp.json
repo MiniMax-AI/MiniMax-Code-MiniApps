@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "mcpServers": {
+    "math-lens": {
+      "type": "streamable-http",
+      "url": "http://127.0.0.1:9/mcp/math-lens",
+      "headers": {},
+      "description": "Read templates and draw editable math and science exam figures in 数理透镜.",
+      "timeout": 30000
+    }
+  }
+}

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>数理透镜 · 配图画板</title>
+  <link rel="stylesheet" href="/app.css">
+  <script src="/d3.min.js" defer></script>
+  <script type="module" src="/app.mjs"></script>
+</head>
+<body>
+<header>
+  <div class="picker"><svg viewBox="0 0 24 24"><path d="M3 4h18v12H3zM6 20h12M7 12l4-5 5 5"/></svg><select id="list" aria-label="定位配图"><option>配图画板</option></select></div>
+  <button id="undo" title="撤销 Ctrl+Z" aria-label="撤销" disabled><svg viewBox="0 0 24 24"><path d="M9 5 3 11l6 6M4 11h10q7 0 7 8"/></svg></button>
+  <button id="redo" title="重做 Ctrl+Y" aria-label="重做" disabled><svg viewBox="0 0 24 24"><path d="m15 5 6 6-6 6M20 11H10q-7 0-7 8"/></svg></button>
+  <i></i><button id="add" aria-label="新建配图" title="新建配图"><svg viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></svg></button>
+  <button id="gallery" aria-haspopup="dialog">图例</button>
+  <button id="edit" disabled>编辑</button><button id="export" class="primary" disabled>导出</button>
+</header>
+<main id="board" aria-label="数学与科学配图画板" tabindex="0">
+  <div id="world"></div>
+  <section id="empty" hidden>
+    <svg viewBox="0 0 168 110" aria-hidden="true"><path class="guide" d="M14 82H154M58 100V10M151 79l4 3-4 3M55 13l3-4 3 4M108 39V82M58 39H108"/><path d="M29 20Q71 164 119 16"/><path class="accent" d="M58 82 108 39 132 82Z"/><circle cx="108" cy="39" r="3"/><circle cx="58" cy="82" r="3"/><circle cx="132" cy="82" r="3"/></svg>
+    <h1>把题干或扫描图发到当前对话</h1>
+    <p>请我画到数理透镜，配图就会出现在这里。</p>
+    <button id="start">手动画图</button>
+  </section>
+</main>
+<div id="message" role="status"></div>
+<footer>
+  <div class="tools">
+    <button id="select" aria-label="选择与微调" title="选择与微调 V" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="m5 3 15 10-7 1-4 7Z"/></svg></button>
+    <button id="pan" aria-label="平移画板" title="平移 H 或按住空格"><svg viewBox="0 0 24 24"><path d="M8 11V5a1.5 1.5 0 0 1 3 0v5-7a1.5 1.5 0 0 1 3 0v7-5a1.5 1.5 0 0 1 3 0v6-3a1.5 1.5 0 0 1 3 0v7c0 8-9 9-13 4l-5-7q0-3 3-1l3 3Z"/></svg></button>
+    <i></i><button id="minus" aria-label="缩小">−</button><button id="zoom" title="还原为 100%">100%</button><button id="plus" aria-label="放大">+</button>
+    <button id="fit" aria-label="显示全部" title="显示全部 F"><svg viewBox="0 0 24 24"><path d="M3 9V4h5m8 0h5v5m0 6v5h-5m-8 0H3v-5M8 9h8v6H8Z"/></svg></button>
+  </div>
+  <span id="status" role="status">正在打开</span>
+</footer>
+<dialog id="library" aria-labelledby="libraryTitle">
+  <div class="row"><h2 id="libraryTitle">学科图例</h2><button id="exitLibrary" aria-label="关闭图例">×</button></div>
+  <input id="search" type="search" placeholder="搜索所有学科的图名或知识点" aria-label="搜索图例">
+  <div id="subjects" class="row" aria-label="选择学科"></div>
+  <div id="templates"></div>
+  <div class="row"><label><input id="omit" type="checkbox"> 隐去文字标注</label><span id="count" role="status"></span></div>
+</dialog>
+<dialog id="editor">
+  <form id="form">
+    <div class="row"><h2 id="heading">编辑配图</h2><button type="button" id="close" aria-label="关闭">×</button></div>
+    <div class="fields">
+      <label>图名<input id="name" required maxlength="80"></label>
+      <div class="row checks"><label><input type="checkbox" id="axes">坐标轴</label><label><input type="checkbox" id="ticks">刻度</label><label><input type="checkbox" id="grid">网格</label></div>
+      <div id="bounds"></div><div id="curves"></div><div id="points"></div>
+      <details id="raw"><summary>图形数据 · 粘贴或编辑 JSON</summary><textarea id="json" spellcheck="false" aria-label="图形数据"></textarea></details>
+      <div id="error" role="alert"></div>
+    </div>
+    <div class="row"><button type="button" id="remove">删除配图</button><button type="button" id="cancel">取消</button><button class="primary">保存</button></div>
+  </form>
+</dialog>
+<dialog id="formats"><div class="row"><h2>导出选中配图</h2><button id="dismiss" aria-label="关闭">×</button></div><canvas id="preview" width="1920" height="1440" aria-label="导出预览"></canvas><button id="svg">SVG 矢量图</button><button id="png">PNG 白底 · 1920 × 1440</button></dialog>
+</body>
+</html>
