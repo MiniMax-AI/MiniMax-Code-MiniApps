@@ -10,6 +10,7 @@ import ScreenCaptureKit
 import Vision
 import Foundation
 import Carbon
+import SQLite3
 
 let CU_VERSION = "2.2.2"
 
@@ -872,6 +873,109 @@ func chatCacheDir() -> String {
 
 func chatPidPath() -> String { chatCacheDir() + "/chat.pid" }
 
+func chatFollowFilePath() -> String { chatCacheDir() + "/chat.follow" }
+
+/// The user-picked session transcript path; nil means "follow the newest session".
+func chatManualFollowPath() -> String? {
+    guard let s = try? String(contentsOfFile: chatFollowFilePath(), encoding: .utf8) else { return nil }
+    let p = s.trimmingCharacters(in: .whitespacesAndNewlines)
+    if p.isEmpty { return nil }
+    if FileManager.default.fileExists(atPath: p) { return p }
+    try? FileManager.default.removeItem(atPath: chatFollowFilePath())
+    return nil
+}
+
+func chatSetManualFollowPath(_ path: String?) {
+    let f = chatFollowFilePath()
+    if let path = path, !path.isEmpty {
+        try? path.write(toFile: f, atomically: true, encoding: .utf8)
+    } else {
+        try? FileManager.default.removeItem(atPath: f)
+    }
+}
+
+func chatTargetMessagesPath() -> String? {
+    if let manual = chatManualFollowPath() { return manual }
+    return newestSessionMessagesPath()
+}
+
+struct ChatSessionOption {
+    let sessionId: String
+    let title: String
+    let path: String
+    let updatedMs: Double
+}
+
+/// Lists MiniMax Code sessions that actually invoked skydive-cu tools.
+/// Reads the local runtime state database read-only; plain mentions of "skydive" in chat text are ignored.
+enum ChatSessionScanner {
+    static func text(_ stmt: OpaquePointer?, _ col: Int32) -> String {
+        guard let c = sqlite3_column_text(stmt, col) else { return "" }
+        return String(cString: c)
+    }
+
+    static func scan() -> [ChatSessionOption] {
+        let dbPath = NSHomeDirectory() + "/.minimax/v2/sqlite/runtime-state.sqlite"
+        var db: OpaquePointer?
+        guard sqlite3_open_v2(dbPath, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX, nil) == SQLITE_OK, let handle = db else {
+            if let db = db { sqlite3_close(db) }
+            return []
+        }
+        defer { sqlite3_close(handle) }
+        sqlite3_busy_timeout(handle, 800)
+
+        // Only assistant tool calls count: a plain mention of "skydive" in chat text must not add a session.
+        let usageSQL = """
+        SELECT r.session_id, MAX(r.created_at_ms)
+        FROM local_runtime_message_rows r, json_each(r.data_json, '$.tool_calls') tc
+        WHERE r.role = 'assistant' AND r.data_json LIKE '%skydive%'
+          AND (
+            (instr(json_extract(tc.value, '$.tool_name'), 'mcp__skydive') > 0
+              AND instr(json_extract(tc.value, '$.tool_name'), '__cu_') > 0)
+            OR instr(json_extract(tc.value, '$.tool_call_args'), 'tools.mcp__skydive_cu__cu_') > 0
+            OR instr(json_extract(tc.value, '$.tool_call_args'), 'tools.mcp__skydive-cu__cu_') > 0
+            OR instr(json_extract(tc.value, '$.tool_call_args'), 'tools["mcp__skydive_cu__cu_') > 0
+            OR instr(json_extract(tc.value, '$.tool_call_args'), 'tools["mcp__skydive-cu__cu_') > 0
+            OR instr(json_extract(tc.value, '$.tool_call_args'), 'skydive-cu:skydive-cu') > 0
+          )
+        GROUP BY r.session_id
+        """
+        var used: [String: Double] = [:]
+        var stmt: OpaquePointer?
+        if sqlite3_prepare_v2(handle, usageSQL, -1, &stmt, nil) == SQLITE_OK {
+            while sqlite3_step(stmt) == SQLITE_ROW {
+                let sid = text(stmt, 0)
+                let ms = sqlite3_column_double(stmt, 1)
+                if !sid.isEmpty { used[sid] = ms }
+            }
+        }
+        sqlite3_finalize(stmt)
+        if used.isEmpty { return [] }
+
+        let metaSQL = "SELECT session_id, COALESCE(title,''), COALESCE(history_relative_dir,''), COALESCE(updated_at_ms,0) FROM local_runtime_sessions"
+        var out: [ChatSessionOption] = []
+        let fm = FileManager.default
+        let root = NSHomeDirectory() + "/.minimax/v2/sessions/"
+        stmt = nil
+        if sqlite3_prepare_v2(handle, metaSQL, -1, &stmt, nil) == SQLITE_OK {
+            while sqlite3_step(stmt) == SQLITE_ROW {
+                let sid = text(stmt, 0)
+                guard let usedMs = used[sid] else { continue }
+                let rawTitle = text(stmt, 1).trimmingCharacters(in: .whitespacesAndNewlines)
+                let rel = text(stmt, 2).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+                let updated = sqlite3_column_double(stmt, 3)
+                if rel.isEmpty { continue }
+                let path = root + rel + "/messages.jsonl"
+                if !fm.fileExists(atPath: path) { continue }
+                let title = rawTitle.isEmpty ? "未命名会话" : rawTitle
+                out.append(ChatSessionOption(sessionId: sid, title: title, path: path, updatedMs: updated > 0 ? updated : usedMs))
+            }
+        }
+        sqlite3_finalize(stmt)
+        return out.sorted { $0.updatedMs > $1.updatedMs }
+    }
+}
+
 func newestSessionMessagesPath() -> String? {
     let fm = FileManager.default
     let base = NSHomeDirectory() + "/.minimax/v2/sessions"
@@ -949,29 +1053,31 @@ func chatInitialLoad(_ path: String, want: Int = 16) -> (entries: [ChatEntry], o
     guard let fh = try? FileHandle(forReadingFrom: URL(fileURLWithPath: path)) else { return ([], 0) }
     defer { try? fh.close() }
     guard let size = try? fh.seekToEnd() else { return ([], 0) }
-    let block: UInt64 = 512 * 1024
-    let maxScan: UInt64 = 32 * 1024 * 1024
-    var start = size
-    var buf = Data()
-    var entries: [ChatEntry] = []
-    while start > 0 {
-        let from = start > block ? start - block : 0
-        guard (try? fh.seek(toOffset: from)) != nil else { break }
-        guard let d = try? fh.read(upToCount: Int(start - from)), !d.isEmpty else { break }
-        buf = d + buf
-        start = from
-        let text = String(decoding: buf, as: UTF8.self)
-        var parsed = chatParseEntries(text, skipPartialFirst: start > 0)
-        if parsed.count > want { parsed = Array(parsed.suffix(want)) }
-        entries = parsed
-        if entries.count >= want || (size - start) >= maxScan { break }
+    // Single pass over the tail: old transcripts can be hundreds of MB, and re-decoding a growing buffer
+    // for every 512 KB block pegged the main thread for a minute when switching to a large session.
+    let maxScan: UInt64 = 8 * 1024 * 1024
+    let from = size > maxScan ? size - maxScan : 0
+    guard (try? fh.seek(toOffset: from)) != nil,
+          let data = try? fh.read(upToCount: Int(size - from)), !data.isEmpty else { return ([], size) }
+    var text = String(decoding: data, as: UTF8.self)
+    if from > 0 {
+        guard let nl = text.firstIndex(of: "\n") else { return ([], size) }
+        text = String(text[text.index(after: nl)...])
     }
+    var entries: [ChatEntry] = []
+    for line in text.split(separator: "\n", omittingEmptySubsequences: true).reversed() {
+        if let e = chatExtractEntry(String(line)) {
+            entries.append(e)
+            if entries.count >= want { break }
+        }
+    }
+    entries.reverse()
     return (entries, size)
 }
 
 func chatRefreshFromDisk() -> Bool {
     let store = ChatStore.shared
-    guard let path = newestSessionMessagesPath() else { return false }
+    guard let path = chatTargetMessagesPath() else { return false }
     let attrs = try? FileManager.default.attributesOfItem(atPath: path)
     guard let attrs = attrs, let size = (attrs[.size] as? NSNumber)?.uint64Value else { return false }
     if store.currentPath != path {
@@ -1678,6 +1784,13 @@ final class ChatController: NSObject, NSApplicationDelegate, NSTextFieldDelegate
     var dotsView: ActivityDotsView!
     var bubblesView: ChatBubblesView!
     var inputField: FirstMouseField!
+    var sessionButton: FirstMouseButton!
+    var sessionOptions: [ChatSessionOption] = []
+    var sessionScannedAt = Date.distantPast
+    var sessionScanning = false
+    var sessionTimer: Timer?
+    var shownFollowPath: String?
+    var shownFollowInit = false
     var closeButton: FirstMouseButton!
     var collapseButton: FirstMouseButton!
     var collapsed = false
@@ -1803,7 +1916,7 @@ final class ChatController: NSObject, NSApplicationDelegate, NSTextFieldDelegate
         }
         pillContent = content
 
-        inputField = FirstMouseField(frame: NSRect(x: 34, y: 12, width: pillWidth - 34 - 72 - 12, height: 22))
+        inputField = FirstMouseField(frame: NSRect(x: 34, y: 12, width: pillWidth - 34 - 114, height: 22))
         inputField.isBordered = false
         inputField.drawsBackground = false
         inputField.focusRingType = .none
@@ -1829,6 +1942,15 @@ final class ChatController: NSObject, NSApplicationDelegate, NSTextFieldDelegate
         micButton.frame = NSRect(x: pillWidth - 40, y: 6, width: 34, height: 34)
         setMicIdle()
         content.addSubview(micButton)
+
+        sessionButton = FirstMouseButton(title: "", target: self, action: #selector(sessionTapped))
+        sessionButton.isBordered = false
+        sessionButton.image = NSImage(systemSymbolName: "bubble.left.and.bubble.right", accessibilityDescription: "选择会话")?.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 12, weight: .semibold))
+        sessionButton.imagePosition = .imageOnly
+        sessionButton.contentTintColor = NSColor(srgbRed: 0.07, green: 0.14, blue: 0.23, alpha: 0.62)
+        sessionButton.toolTip = "跟随最新会话（点击选择）"
+        sessionButton.frame = NSRect(x: pillWidth - 108, y: 9, width: 28, height: 28)
+        content.addSubview(sessionButton)
 
         closeButton = FirstMouseButton(title: "", target: self, action: #selector(closeTapped))
         closeButton.isBordered = false
@@ -1887,6 +2009,11 @@ final class ChatController: NSObject, NSApplicationDelegate, NSTextFieldDelegate
 
         _ = chatRefreshFromDisk()
         rebuild(force: true)
+        updateSessionButton()
+        refreshSessionOptions()
+        sessionTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
+            self?.refreshSessionOptions()
+        }
 
         timer = Timer.scheduledTimer(withTimeInterval: 0.6, repeats: true) { [weak self] _ in
             self?.poll()
@@ -2073,6 +2200,7 @@ final class ChatController: NSObject, NSApplicationDelegate, NSTextFieldDelegate
             if !collapsed { setCollapsed(true) }
         }
         if chatRefreshFromDisk() && !collapsed { rebuild(force: false) }
+        syncSessionButton()
     }
 
     func wireKey() -> String {
@@ -2197,6 +2325,112 @@ final class ChatController: NSObject, NSApplicationDelegate, NSTextFieldDelegate
         if !voiceActive && panel.isKeyWindow { panel.makeFirstResponder(inputField) }
         _ = chatRefreshFromDisk()
         rebuild(force: true)
+    }
+
+    // MARK: session picker
+
+    func updateSessionButton() {
+        guard sessionButton != nil else { return }
+        if let manual = chatManualFollowPath() {
+            let title = sessionOptions.first(where: { $0.path == manual })?.title ?? "已选会话"
+            sessionButton.contentTintColor = NSColor(srgbRed: 0.145, green: 0.39, blue: 0.92, alpha: 1.0)
+            sessionButton.toolTip = "正在跟随：\(title)（点击切换）"
+        } else {
+            sessionButton.contentTintColor = NSColor(srgbRed: 0.07, green: 0.14, blue: 0.23, alpha: 0.62)
+            sessionButton.toolTip = "跟随最新会话（点击选择）"
+        }
+        sessionButton.needsDisplay = true
+    }
+
+    func syncSessionButton() {
+        let manual = chatManualFollowPath()
+        if !shownFollowInit || manual != shownFollowPath {
+            shownFollowInit = true
+            shownFollowPath = manual
+            updateSessionButton()
+        }
+    }
+
+    func refreshSessionOptions(completion: (() -> Void)? = nil) {
+        if sessionScanning { completion?(); return }
+        sessionScanning = true
+        DispatchQueue.global(qos: .utility).async {
+            let list = ChatSessionScanner.scan()
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self else { return }
+                self.sessionScanning = false
+                if !list.isEmpty { self.sessionOptions = list }
+                self.sessionScannedAt = Date()
+                self.updateSessionButton()
+                completion?()
+            }
+        }
+    }
+
+    func sessionMenuTitle(_ raw: String) -> String {
+        let t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let s = t.isEmpty ? "未命名会话" : t
+        if s.count > 30 { return String(s.prefix(29)) + "…" }
+        return s
+    }
+
+    @objc func sessionTapped() {
+        // Wait for the first scan instead of popping an empty menu; afterwards show the cached list at once.
+        if sessionOptions.isEmpty && Date().timeIntervalSince(sessionScannedAt) > 2 {
+            refreshSessionOptions { [weak self] in self?.showSessionMenu() }
+            return
+        }
+        showSessionMenu()
+        if Date().timeIntervalSince(sessionScannedAt) > 10 { refreshSessionOptions() }
+    }
+
+    func showSessionMenu() {
+        let menu = NSMenu(title: "跟随会话")
+        menu.autoenablesItems = false
+        let manual = chatManualFollowPath()
+        let latest = NSMenuItem(title: "跟随最新会话", action: #selector(followLatestTapped), keyEquivalent: "")
+        latest.target = self
+        latest.state = manual == nil ? .on : .off
+        menu.addItem(latest)
+        menu.addItem(NSMenuItem.separator())
+        if sessionOptions.isEmpty {
+            let empty = NSMenuItem(title: "暂未找到使用过插件的会话", action: nil, keyEquivalent: "")
+            empty.isEnabled = false
+            menu.addItem(empty)
+        } else {
+            for opt in sessionOptions {
+                let item = NSMenuItem(title: sessionMenuTitle(opt.title), action: #selector(sessionMenuItemTapped(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = opt.path
+                item.state = manual == opt.path ? .on : .off
+                item.toolTip = opt.title
+                menu.addItem(item)
+            }
+        }
+        if let btn = sessionButton {
+            menu.popUp(positioning: nil, at: NSPoint(x: 0, y: btn.bounds.height + 4), in: btn)
+        }
+    }
+
+    @objc func followLatestTapped() {
+        chatSetManualFollowPath(nil)
+        applyFollowChange()
+    }
+
+    @objc func sessionMenuItemTapped(_ sender: NSMenuItem) {
+        guard let p = sender.representedObject as? String else { return }
+        chatSetManualFollowPath(p)
+        applyFollowChange()
+    }
+
+    func applyFollowChange() {
+        ChatStore.shared.currentPath = ""
+        ChatStore.shared.offset = 0
+        ChatStore.shared.entries = []
+        _ = chatRefreshFromDisk()
+        renderedKey = ""
+        rebuild(force: true)
+        syncSessionButton()
     }
 
     // MARK: voice input
@@ -2440,7 +2674,7 @@ func cmdChat(_ a: Args) {
         pidOut = Int(p)
     }
     let state = (try? String(contentsOfFile: chatCacheDir() + "/chat.state", encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "open"
-    emit(["ok": true, "running": running, "collapsed": running && state == "collapsed", "pid": pidOut, "session": newestSessionMessagesPath() ?? ""])
+    emit(["ok": true, "running": running, "collapsed": running && state == "collapsed", "pid": pidOut, "session": newestSessionMessagesPath() ?? "", "follow": chatManualFollowPath() ?? ""])
 }
 
 // MARK: - Voice recognition helper (runs inside SkydiveVoice.app, own TCC identity)

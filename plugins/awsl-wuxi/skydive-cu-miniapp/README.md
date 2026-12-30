@@ -11,8 +11,10 @@ and questionnaire cards, open in the Host side panel). Secondary items live in o
 Host chat composer, recent actions, state details (shortcut `⌥⌘S`, last AI cursor action,
 frontmost app), and the version/footer note. Inside the Mini App page there is also instant
 voice input (offered only in this Mini App; the companion plugin in ordinary chats never
-activates it), and while the Mini App runs a blue glow pulses around the notch whenever the AI is
-operating the computer. The interface is in Chinese.
+activates it), a blue glow that pulses around the notch whenever the AI is operating the computer
+while the Mini App runs, and a session button on the right side of the top capsule that switches
+the bubbles below to another session that has used this plugin (typing and voice still go to the
+frontmost MiniMax Code window). The interface is in Chinese.
 
 ## What you can do
 
@@ -37,6 +39,18 @@ operating the computer. The interface is in Chinese.
   around the notch (top center on notch-less displays), fades about 1.7 s after the last action,
   hides while the screen is locked, and exits when the Mini App server stops. It is active only
   while this Mini App runs; ordinary chats do not install or start it.
+- **Capsule session picker**: the conversation-icon button on the right side of the capsule
+  (its tooltip shows what is followed; it turns blue for a manually chosen session) opens a native
+  menu with "跟随最新会话" first, then sessions that have used skydive-cu tools sorted by recent
+  activity with their titles and a check mark on the current item. The helper builds the list from
+  a read-only query of `~/.minimax/v2/sqlite/runtime-state.sqlite`, counting only assistant tool
+  calls that actually invoked skydive-cu (`mcp__skydive-cu__cu_*`,
+  `tools.mcp__skydive_cu__cu_*` or the `skydive-cu:skydive-cu` skill); plain mentions in chat
+  text do not count. Choosing a session switches the bubbles below the capsule to that session and
+  keeps following it; "跟随最新会话" returns to following the newest session. The composer and
+  microphone still send only to the frontmost MiniMax Code window. The choice is stored in the
+  shared cache file `chat.follow` and survives an overlay restart; if the chosen transcript
+  disappears it falls back to following the newest session.
 - **AI chat**: write a message and send it with Enter (Shift+Enter for a new line), then read the
   Agent's reply as it streams; preset instructions under "更多" → "常用指令" fill the composer and
   close "更多". Stop a running turn, open the current
@@ -57,7 +71,7 @@ operating the computer. The interface is in Chinese.
 - **More ("更多")**: one collapsible section at the bottom of the page, closed on load, holding
   "常用指令" (the three preset instructions), "填入主对话", "最近操作", "状态详情" (the `⌥⌘S`
   shortcut, the last AI cursor action and the current frontmost application) and the version/footer
-  note ("v2.7.0 · 轻应用控制台"). A status line only takes space when it has something to say.
+  note ("v2.8.0 · 轻应用控制台"). A status line only takes space when it has something to say.
 - **Send to main chat** (under "更多"): edit an instruction, then click "填入对话输入框". MiniMax
   Code shows its own confirmation dialog and only appends the text to the chat draft after you
   confirm; it never sends the message. The draft is saved locally and restored after a reload.
@@ -84,6 +98,30 @@ chat by default.
   `miniapp publish` flow, opened in the side panel, and exercised in the in-app Browser
   (549 × 754 viewport for interactions; a fresh 1280 × 720 render was captured when the page opened
   outside the panel).
+- v2.8.0 exercised: after publish the bundled `cu.swift` compiled to a new helper
+  (`cu-153fcf2337b8`); after starting `chat --daemon` from that helper, a desktop screenshot showed
+  the new conversation-icon button on the right side of the capsule; clicking it opened a native
+  menu with "跟随最新会话" first (checked) and, below a separator, the 11 sessions that had used
+  skydive-cu (the current session "开发类似 skydive 的 computer use 插件", 搜集 GitHub 论文阅读项目,
+  开题报告 Zotero 引用替换, 安装 LibreOffice 并配置 Zotero 插件, 安装 Zotero 并配置 Word 插件,
+  开题报告文笔润色, 美化 MiniMax 用量监测插件并发布, 科技写作课科研计划书初稿,
+  寻找开源线上客厅远程共玩工具 Piik, 开题报告初稿（按师兄结构）, 用 skydive 启动 Steam 试玩小丑牌),
+  ordered like the local session update times; clicking "开题报告 Zotero 引用替换" wrote its
+  `messages.jsonl` path to `chat.follow`, turned the button blue, switched the bubbles to that
+  session and moved the check mark there; choosing "开题报告初稿（按师兄结构）" and the 376 MB
+  "用 skydive 启动 Steam 试玩小丑牌" session each switched and showed their last bubbles within
+  about 1 second; clicking "跟随最新会话" removed `chat.follow`, cleared the bubbles (the capsule
+  returned to its pill-only height) and restored the dark icon; after terminating and restarting
+  the helper it still followed "开题报告 Zotero 引用替换" from `chat.follow` and loaded its bubbles.
+  Verification found that the existing `chatInitialLoad` re-decoded a growing buffer for every
+  512 KB block when loading a 33 MB session, blocking the main thread for about a minute with no
+  bubbles; it now reads the last 8 MB once and parses from the end, after which loading that 33 MB
+  session on restart and switching to the 376 MB session were immediate; `chat --status` now also
+  returns a `follow` field (empty means follow newest). The same picker and tail-read fix were
+  applied to the installed companion plugin's `~/.minimax/plugins/skydive-cu/native/cu.swift`
+  (`swiftc -O` succeeds and its output includes the `follow` field); the companion plugin server
+  does not reload its source, so its new helper will compile when that server next starts, and an
+  overlay started independently by the companion plugin was not observed on screen yet.
 - v2.7.0 exercised: after publish the bundled `cu.swift` compiled to a new helper
   (`cu-bb507a34b315`); the loaded page showed "v2.7.0 · 轻应用控制台", the "语音" button to the
   right of the composer (enabled once the page loaded, `aria-pressed="false"`), and `GET
@@ -194,7 +232,11 @@ chat by default.
   unchanged.
 - No console messages at warn/error level and no failed, 4xx or 5xx requests were recorded during
   the Browser checks.
-- Not verified: the tool-approval card's "允许一次" / "拒绝" buttons against a real Host
+- Not verified: the v2.8.0 picker on an overlay started independently by the companion plugin
+  server (the source was synced and compiled, but the running overlay was started by the Mini App
+  helper); sending text or microphone voice from the overlay after picking a manual session (no
+  message or voice was sent in this round and the send path was not changed); the menu's look in
+  the light theme (the check ran in the dark theme); the tool-approval card's "允许一次" / "拒绝" buttons against a real Host
   `permission.requested` event (every tool call in the test session was allowed without a prompt,
   so only the card rendering code and the `agent.reply` call path are reviewed, not exercised
   end-to-end); questionnaire expiry and `result_unknown` recovery paths; confirming the
@@ -255,6 +297,16 @@ chat by default.
   - `ai-activity.json`: the page's AI tool-activity beacon (`{ ts, hold }`) used by the notch halo.
   - `halo.pid`: PID of the notch halo daemon; `cu-<hash> halo --daemon --owner <server pid>`
     starts with the Mini App server, exits when that server exits, and removes the file.
+  - `chat.follow`: absolute path of the `messages.jsonl` the user chose to follow in the
+    overlay; removed when "跟随最新会话" is chosen or the file no longer exists; older helpers do
+    not read it.
+  - Session data (read-only): the helper's `chat --daemon` opens
+    `~/.minimax/v2/sqlite/runtime-state.sqlite` read-only (the title, update time and
+    `history_relative_dir` from `local_runtime_sessions`, and the assistant `tool_calls`
+    arguments in `local_runtime_message_rows`) to find sessions that actually invoked skydive-cu
+    tools; bubble text comes from the matching session's `messages.jsonl` (the newest session, or
+    the one in `chat.follow`), reading only visible user/assistant text within the last 8 MB.
+    Nothing is written to the database or session files.
   - Reads `chat.pid`, `agent-cursor.json` and `agent-target.json`; writes `agent-cursor.json` when
     the AI cursor test runs. The helper writes `chat.pid`, `chat.state`, `chat.expand` /
     `chat.collapse` flags and removes its PID file when it exits. These files hold only process
@@ -273,7 +325,8 @@ chat by default.
   `halo --status` / `halo --stop`); the "语音" button launches the `voice` mode of the same
   bundled Swift source as `SkydiveVoice.app` only when the user clicks it, and only then asks
   for Speech Recognition and Microphone permission. It still never invokes screenshot or input
-  commands and never requests camera or notification access.
+  commands and never requests camera or notification access; the capsule session picker only reads
+  the local session state database and transcript files (see above).
 - **Network**: none. The Node process makes no outbound requests; the page calls only its own
   same-origin routes `/console`, `/api/state`, `/api/capsule`, `/api/cursor-test`, `/api/chat`,
   `/api/voice` and `/api/activity`.
