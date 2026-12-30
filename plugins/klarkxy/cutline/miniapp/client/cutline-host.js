@@ -51,6 +51,7 @@
   async function accept(file, pid) {
     if (!await flushSaveBeforeSwitch()) return;
     if (pid !== runtime.projectId) throw new Error('Project changed');
+    const stillCurrent = captureCaptionTarget();
     const data = await post('open', { path: file.path, project: pid });
     if (pid !== runtime.projectId) throw new Error('Project changed');
     if (typeof data.text === 'string') {
@@ -58,11 +59,9 @@
       const { chars, lines } = C.metrics(style, project.width, project.height);
       const list = C.parse(data.text);
       if (!list.length || list.length > 10000) throw new Error('Expected 1–10000 subtitle cues');
-      if (project.clips.some(C.isCaption)) {
-        const target = project, revision = project.revision;
-        if (!await confirmReplacement(file.name)) return;
-        if (project !== target || revision !== project.revision || pid !== runtime.projectId) throw new Error('Project changed');
-      }
+      if (!stillCurrent()) throw new Error(T('Caption destination changed. Please import again.'));
+      if (project.clips.some(C.isCaption) && !await confirmReplacement(file.name)) return;
+      if (!stillCurrent()) throw new Error(T('Caption destination changed. Please import again.'));
       placeCaptions(C.fit(list, chars, lines), style, file.name);
     } else if (data.imported) {
       await syncFromServer(false, { now: true });

@@ -10020,7 +10020,9 @@ function buildTranscriptPage() {
     if (!f) return;
     let list;
     const st = q("[data-tr-cap-style]").value;
+    const stillCurrent = captureCaptionTarget();
     try { list = FableCutCaptions.parse(await f.text()); } catch (e) { toast(e.message); return; }
+    if (!stillCurrent()) { toast(T("Caption destination changed. Please import again.")); return; }
     const m = FableCutCaptions.metrics(st, project.width, project.height);
     placeCaptions(FableCutCaptions.fit(list, m.chars, m.lines), st, `from ${f.name}`);
   });
@@ -10276,6 +10278,12 @@ function addCaptionsFromTranscript(styleKey) {
   if (!words.length) { toast("Transcribe the clips first — captions are made from their words"); return; }
   const m = C.metrics(styleKey, project.width, project.height);
   placeCaptions(C.cues(words, { chars: m.chars, lines: m.lines, words: m.words, maxDur: m.maxDur, fps: projectFps() }), styleKey, "");
+}
+/** Recheck the destination after asynchronous file reads, before replacing captions. */
+function captureCaptionTarget() {
+  const identity = () => JSON.stringify([runtime.projectId, runtime.projectGen, SeqLib.activeId(seqRoot()), state.compCtx?.path]);
+  const target = project, key = identity(), previous = JSON.stringify(project.clips.filter(FableCutCaptions.isCaption));
+  return () => target === project && key === identity() && previous === JSON.stringify(project.clips.filter(FableCutCaptions.isCaption));
 }
 /** Put caption cues on the timeline (replacing the captions there), as one undo step. */
 function placeCaptions(list, styleKey, from) {

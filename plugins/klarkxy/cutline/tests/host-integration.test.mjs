@@ -90,6 +90,21 @@ test('host file routing limits extension, body, and origin and imports subtitles
     assert.equal(await page.evaluate(() => flushSave()), true);
     const saved = await (await fetch(app.base + '/api/project')).json();
     assert.ok(saved.clips.some(c => c.props?.text === 'A & B < C'));
+    // Resolve the real file-input callback after a different timeline has become active.
+    const beforeAndAfter = await page.evaluate(async () => {
+      setSideTab('transcript');
+      const input = document.querySelector('[data-tr-cap-input]');
+      let finish;
+      const deferred = new Promise(resolve => { finish = resolve; });
+      Object.defineProperty(input, 'files', { value: [{ name: 'late.srt', text: () => deferred }] });
+      input.dispatchEvent(new Event('change'));
+      const before = JSON.stringify(project.clips);
+      runtime.projectId = 'p_other';
+      finish('1\n00:00:00,000 --> 00:00:02,000\nlate import\n');
+      await new Promise(resolve => setTimeout(resolve, 50));
+      return [before, JSON.stringify(project.clips)];
+    });
+    assert.equal(beforeAndAfter[1], beforeAndAfter[0]);
     assert.deepEqual(errors, []);
   });
 });

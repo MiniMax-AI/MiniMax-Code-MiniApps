@@ -453,6 +453,7 @@
     "Double-click a clip in Project or the timeline to load Source": "Double-click a clip in Project or the timeline to load Source",
     "Ducking module missing — reload the editor": "Ducking module missing — reload the editor",
     "Import from URL needs the editor server": "Import from URL needs the editor server",
+    "Caption destination changed. Please import again.": "Caption destination changed. Please import again.",
     "Import stopped: another project was opened. The uploaded files are in media/": "Import stopped: another project was opened. The uploaded files are in media/",
     "IN must be before OUT": "IN must be before OUT",
     "OUT must be after IN": "OUT must be after IN",
