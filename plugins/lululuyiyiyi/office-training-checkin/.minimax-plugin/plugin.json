@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "name": "office-training-checkin",
+  "displayName": "办公摸鱼锻炼",
+  "version": "1.0.0",
+  "description": "办公摸鱼锻炼：基础 13 项 + 加强组 9 项（圆肩驼背 / 骨盆前倾），带跟练播放器、感受趋势与打卡日历，记录保存在本机。",
+  "author": "lululuyiyiyi",
+  "icon": "icon.png",
+  "category": "Other",
+  "exampleQueries": [
+    "打开办公摸鱼锻炼，看今天还差几项。"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
