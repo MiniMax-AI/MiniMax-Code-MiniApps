@@ -1,0 +1,65 @@
+#history-dialog {
+  --control: 40px;
+  width: min(560px, calc(100% - 24px));
+  max-width: calc(100% - 24px);
+  max-height: min(640px, calc(100dvh - 24px));
+  padding: 0;
+  overflow: auto;
+}
+#history-dialog[open] { display: flex; flex-direction: column; }
+#history-dialog > header, #history-dialog > footer {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 6px var(--inset);
+}
+#history-dialog > header { border-bottom: 1px solid var(--line); }
+#history-title { font-size: 16px; }
+#history-dialog > footer { border-top: 1px solid var(--line); }
+#history-close, #history-clear { margin-inline-end: -4px; }
+#history-back, #history-delete { margin-inline-start: -4px; }
+#history-download, #history-confirm { padding-inline: 18px; }
+#history-status { margin: 0; padding: 24px var(--inset); text-align: center; text-wrap: balance; }
+#history-status:empty, #history-list:empty { display: none; }
+
+#history-list, #history-preview {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--paper);
+}
+#history-list { padding: 4px var(--inset); }
+.history-entry {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  gap: 8px;
+  width: 100%;
+  min-height: 48px;
+  height: auto;
+  padding: 8px;
+  border: none;
+  outline-offset: -2px;
+  text-align: start;
+}
+.history-entry + .history-entry { box-shadow: inset 0 1px var(--line); }
+.history-entry span:first-child { font: 600 13px var(--mono); }
+.history-entry time { white-space: normal; overflow-wrap: anywhere; font-weight: 400; }
+.history-entry span:last-child { color: var(--subtle); font-size: 12px; font-weight: 400; }
+
+#history-preview { padding: 16px var(--inset); }
+#history-preview:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+#history-preview pre {
+  font: 14px/22px var(--mono);
+  tab-size: 4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  unicode-bidi: plaintext;
+}
+#history-preview img { display: block; max-width: 100%; height: auto; margin-inline: auto; }
+
+@media (max-width: 419px) {
+  .history-entry { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; }
+  .history-entry time { grid-column: 1; grid-row: 2; color: var(--subtle); font-size: 12px; }
+  .history-entry span:last-child { grid-column: 2; grid-row: 1 / 3; }
+}

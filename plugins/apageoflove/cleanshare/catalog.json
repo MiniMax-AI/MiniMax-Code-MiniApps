@@ -1,0 +1,15 @@
+{
+  "section": "office",
+  "en": {
+    "title": "CleanShare",
+    "description": "Redact logs or screenshots with local OCR. Pick suggested regions or mask whole lines, and reopen confirmed redacted copies from local history.",
+    "readme": "README.md",
+    "credit": "[apageoflove](https://github.com/apageoflove)"
+  },
+  "zh-CN": {
+    "title": "截图与日志脱敏",
+    "description": "发截图和日志前，先遮住邮箱、路径和疑似密钥。截图在本机自动识别中英文，也能按行打码或手动画马赛克。确认过的脱敏副本可以从本机历史找回。",
+    "readme": "README.zh-CN.md",
+    "credit": "[apageoflove](https://github.com/apageoflove)"
+  }
+}
