@@ -1,0 +1,15 @@
+{
+  "section": "office",
+  "en": {
+    "title": "Scheduled Tasks Console",
+    "description": "Manage MiniMax Code scheduled tasks: pause, resume, create, edit and delete tasks, read each run's output and failure reason, and forecast the upcoming runs from the cron expression and timezone.",
+    "credit": "[chasejwang](https://github.com/chasejwang)",
+    "readme": "README.md"
+  },
+  "zh-CN": {
+    "title": "定时任务指挥台",
+    "description": "管理 MiniMax Code 的定时任务：启停、新建、编辑与删除任务，查看每次运行的产出和失败原因，并按 cron 表达式与时区预测接下来的运行时间。",
+    "credit": "[chasejwang](https://github.com/chasejwang)",
+    "readme": "README.zh-CN.md"
+  }
+}
