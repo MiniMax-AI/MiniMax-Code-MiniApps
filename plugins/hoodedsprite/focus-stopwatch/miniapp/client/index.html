@@ -234,6 +234,7 @@
         return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
       };
       const focused = (id) => document.activeElement === $(id);
+      const dirty = new Set();
 
       function render(state) {
         const timer = $('timer');
@@ -258,7 +259,7 @@
           $('stop').disabled = true;
           $('retry').disabled = !fire.sheetUrl;
         } else {
-          timer.textContent = clock(state.durationMinutes * 60);
+          timer.textContent = clock((dirty.has('duration') ? Number($('duration').value) : state.durationMinutes) * 60);
           timer.className = 'timer idle';
           line.textContent = 'Ready. Press start when the work begins.';
           $('start').disabled = false;
@@ -266,13 +267,13 @@
           $('retry').disabled = true;
         }
 
-        if (!focused('duration')) $('duration').value = String(state.durationMinutes);
-        if (!focused('budget')) $('budget').value = String(config.budgetMinutes || 120);
-        if (!focused('area')) $('area').value = config.area || '';
-        if (!focused('project')) $('project').value = config.project || '';
-        if (!focused('segment')) $('segment').value = config.segment || '';
-        if (!focused('sheet-url')) $('sheet-url').value = config.sheetUrl || '';
-        $('close-on-end').checked = config.closeOnEnd !== false;
+        if (!dirty.has('duration') && !focused('duration')) $('duration').value = String(state.durationMinutes);
+        if (!dirty.has('budget') && !focused('budget')) $('budget').value = String(config.budgetMinutes || 120);
+        if (!dirty.has('area') && !focused('area')) $('area').value = config.area || '';
+        if (!dirty.has('project') && !focused('project')) $('project').value = config.project || '';
+        if (!dirty.has('segment') && !focused('segment')) $('segment').value = config.segment || '';
+        if (!dirty.has('sheet-url') && !focused('sheet-url')) $('sheet-url').value = config.sheetUrl || '';
+        if (!dirty.has('close-on-end')) $('close-on-end').checked = config.closeOnEnd !== false;
 
         const today = state.today || {};
         const minutes = Number(today.minutes || 0);
@@ -309,6 +310,11 @@
         }
       }
 
+      for (const id of ['duration', 'budget', 'area', 'project', 'segment', 'sheet-url', 'close-on-end']) {
+        $(id).addEventListener('input', () => dirty.add(id));
+        $(id).addEventListener('change', () => dirty.add(id));
+      }
+
       async function saveSettings() {
         await post('/api/config', {
           durationMinutes: Number($('duration').value),
@@ -319,6 +325,7 @@
           sheetUrl: $('sheet-url').value,
           closeOnEnd: $('close-on-end').checked
         });
+        dirty.clear();
         await poll();
       }
 

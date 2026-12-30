@@ -4,7 +4,7 @@
   "displayName": "Focus Stopwatch",
   "version": "1.0.0",
   "description": "A timed work block that logs itself to your spreadsheet, names the task, and closes MiniMax Code when the block ends.",
-  "author": "hoodedsprite",
+  "author": "GITHUB_USER_PLACEHOLDER",
   "icon": "icon.png",
   "category": "Productivity",
   "exampleQueries": [
