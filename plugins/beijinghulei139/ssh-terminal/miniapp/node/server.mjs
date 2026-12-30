@@ -20327,6 +20327,18 @@ function normalizeUploadName(value) {
   if (Buffer.byteLength(value, "utf8") > 255) throw invalid("\u6587\u4EF6\u540D\u8FC7\u957F");
   return value;
 }
+function normalizeUploadPath(value) {
+  if (typeof value !== "string" || !value) throw invalid("\u8BF7\u63D0\u4F9B\u8981\u4E0A\u4F20\u7684\u6587\u4EF6\u8DEF\u5F84");
+  if (value.startsWith("/") || value.includes("\\")) throw invalid("\u4E0A\u4F20\u8DEF\u5F84\u5FC5\u987B\u662F\u4E0D\u542B\u53CD\u659C\u6760\u7684\u76F8\u5BF9\u8DEF\u5F84");
+  if (CONTROL_RE.test(value)) throw invalid("\u4E0A\u4F20\u8DEF\u5F84\u5305\u542B\u4E0D\u652F\u6301\u7684\u63A7\u5236\u5B57\u7B26");
+  if (Buffer.byteLength(value, "utf8") > 4096) throw invalid("\u4E0A\u4F20\u8DEF\u5F84\u8FC7\u957F");
+  const segments = value.split("/");
+  for (const segment of segments) {
+    if (!segment || segment === "." || segment === "..") throw invalid("\u4E0A\u4F20\u8DEF\u5F84\u4E0D\u5408\u6CD5");
+    if (Buffer.byteLength(segment, "utf8") > 255) throw invalid("\u6587\u4EF6\u540D\u8FC7\u957F");
+  }
+  return segments.join("/");
+}
 function normalizeRemoteDir(value) {
   if (typeof value !== "string" || !value) throw invalid("\u8BF7\u63D0\u4F9B\u670D\u52A1\u5668\u76EE\u5F55\u8DEF\u5F84");
   if (value.includes("\0") || /[\r\n]/.test(value)) throw invalid("\u670D\u52A1\u5668\u76EE\u5F55\u8DEF\u5F84\u683C\u5F0F\u4E0D\u6B63\u786E");
@@ -20380,6 +20392,43 @@ function normalizeRemoteDirPath(value) {
 }
 function joinRemotePath(dir, name) {
   return dir === "/" ? `/${name}` : `${dir.replace(/\/+$/, "")}/${name}`;
+}
+function isDirectoryStats(stats) {
+  if (!stats) return false;
+  if (typeof stats.isDirectory === "function") return stats.isDirectory();
+  return Boolean(stats.mode && (stats.mode & 61440) === 16384);
+}
+function sftpStatPath(sftp, remotePath) {
+  return new Promise((resolve, reject) => {
+    sftp.stat(remotePath, (error, stats) => {
+      if (error) {
+        if (error.code === 2) resolve(null);
+        else reject(error);
+        return;
+      }
+      resolve(stats || null);
+    });
+  });
+}
+async function ensureRemoteDirectory(sftp, remoteDir) {
+  try {
+    await new Promise((resolve, reject) => {
+      sftp.mkdir(remoteDir, (error) => error ? reject(error) : resolve());
+    });
+    return;
+  } catch (mkdirError) {
+    let stats = null;
+    try {
+      stats = await sftpStatPath(sftp, remoteDir);
+    } catch {
+      throw mkdirError;
+    }
+    if (isDirectoryStats(stats)) return;
+    if (stats) {
+      throw new AppError("PARENT_IS_FILE", `\u8DEF\u5F84\u5DF2\u88AB\u540C\u540D\u6587\u4EF6\u5360\u7528\uFF0C\u65E0\u6CD5\u521B\u5EFA\u76EE\u5F55\uFF1A${remoteDir}`, 409);
+    }
+    throw mkdirError;
+  }
 }
 function stripLeadingCdOptions(raw) {
   let arg = raw.trim();
@@ -21067,25 +21116,24 @@ var TerminalSession = class {
         if (error instanceof AppError) throw error;
         throw new AppError("SFTP_UNAVAILABLE", "\u65E0\u6CD5\u6253\u5F00 SFTP \u901A\u9053\uFF1A\u670D\u52A1\u5668\u53EF\u80FD\u7981\u7528\u4E86 SFTP \u5B50\u7CFB\u7EDF\uFF0C\u6216\u8FDE\u63A5\u5DF2\u65AD\u5F00", 502);
       }
-      const remotePath = joinRemotePath(targetDir, name);
-      const existing = await new Promise((resolve, reject) => {
-        sftp.stat(remotePath, (error, stats) => {
-          if (error) {
-            if (error.code === 2) {
-              resolve(null);
-              return;
-            }
-            reject(error);
-            return;
-          }
-          resolve(stats || null);
-        });
-      }).catch((error) => {
+      const segments = name.split("/");
+      const fileName = segments[segments.length - 1];
+      let remoteDir = targetDir;
+      try {
+        for (const segment of segments.slice(0, -1)) {
+          remoteDir = joinRemotePath(remoteDir, segment);
+          await ensureRemoteDirectory(sftp, remoteDir);
+        }
+      } catch (error) {
+        if (error instanceof AppError) throw error;
+        throw new AppError("UPLOAD_FAILED", `\u65E0\u6CD5\u521B\u5EFA\u76EE\u5F55\uFF1A${describeSftpError(error, targetDir)}`, 500);
+      }
+      const remotePath = joinRemotePath(remoteDir, fileName);
+      const existing = await sftpStatPath(sftp, remotePath).catch((error) => {
         throw new AppError("UPLOAD_FAILED", `\u65E0\u6CD5\u68C0\u67E5\u76EE\u6807\u6587\u4EF6\uFF1A${describeSftpError(error, targetDir)}`, 500);
       });
       if (existing) {
-        const isDirectory = typeof existing.isDirectory === "function" ? existing.isDirectory() : Boolean(existing.mode && (existing.mode & 61440) === 16384);
-        if (isDirectory) throw new AppError("TARGET_IS_DIRECTORY", `\u76EE\u6807\u8DEF\u5F84\u5DF2\u5B58\u5728\u540C\u540D\u76EE\u5F55\uFF1A${name}`, 409);
+        if (isDirectoryStats(existing)) throw new AppError("TARGET_IS_DIRECTORY", `\u76EE\u6807\u8DEF\u5F84\u5DF2\u5B58\u5728\u540C\u540D\u76EE\u5F55\uFF1A${name}`, 409);
         if (!overwrite) throw new AppError("FILE_EXISTS", `\u6587\u4EF6\u300C${name}\u300D\u5DF2\u5B58\u5728`, 409);
       }
       const size = await new Promise((resolve, reject) => {
@@ -22247,7 +22295,7 @@ var Store = class {
 };
 
 // src/server/index.mjs
-var APP_VERSION = "1.1.9";
+var APP_VERSION = "1.1.10";
 var BODY_LIMIT_BYTES = 256 * 1024;
 var HTML_CSP = [
   "default-src 'self'",
@@ -22490,7 +22538,8 @@ async function start(context) {
       if (method !== "POST") return methodNotAllowed(res, ["POST"]);
       const session = manager.get(safeDecode(uploadMatch[1]));
       if (!session) throw new AppError("SESSION_NOT_FOUND", "\u4F1A\u8BDD\u4E0D\u5B58\u5728\u6216\u5DF2\u7ED3\u675F", 404);
-      const name = normalizeUploadName(url.searchParams.get("name"));
+      const pathParam = url.searchParams.get("path");
+      const name = pathParam !== null ? normalizeUploadPath(pathParam) : normalizeUploadName(url.searchParams.get("name"));
       const dirParam = url.searchParams.get("dir");
       const dir = dirParam ? normalizeRemoteDir(dirParam) : void 0;
       const overwrite = url.searchParams.get("overwrite") === "1";
