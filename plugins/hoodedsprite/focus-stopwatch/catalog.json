@@ -1,0 +1,14 @@
+{
+  "section": "usage",
+  "en": {
+    "title": "Focus Stopwatch",
+    "description": "A timed work block that logs itself to your spreadsheet, names the task, and closes MiniMax Code when the block ends.",
+    "credit": "[GITHUB_USER_PLACEHOLDER](https://github.com/GITHUB_USER_PLACEHOLDER)"
+  },
+  "zh-CN": {
+    "title": "Focus Stopwatch",
+    "description": "计时工作块：到点自动把用时写入你的表格、写一行任务说明，并关闭 MiniMax Code。",
+    "credit": "[GITHUB_USER_PLACEHOLDER](https://github.com/GITHUB_USER_PLACEHOLDER)",
+    "readme": "README.zh-CN.md"
+  }
+}
