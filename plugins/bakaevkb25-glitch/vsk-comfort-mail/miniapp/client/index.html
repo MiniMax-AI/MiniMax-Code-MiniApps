@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="ru" data-theme="system">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ВСК Комфорт — корпоративная почта</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="app" id="app">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand__mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32" width="28" height="28" role="presentation">
+              <rect x="2" y="6" width="28" height="20" rx="4" fill="currentColor" opacity="0.14" />
+              <path d="M4 9l12 9L28 9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+              <rect x="2" y="6" width="28" height="20" rx="4" fill="none" stroke="currentColor" stroke-width="2.2" />
+            </svg>
+          </span>
+          <span class="brand__text">
+            <strong>ВСК Комфорт</strong>
+            <small id="brand-domain">vskcomfort.ru</small>
+          </span>
+        </div>
+
+        <label class="search" for="search-input">
+          <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+            <circle cx="9" cy="9" r="6" fill="none" stroke="currentColor" stroke-width="1.8" />
+            <path d="M13.5 13.5L17 17" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+          </svg>
+          <input id="search-input" type="search" placeholder="Поиск по почте" autocomplete="off" aria-label="Поиск по почте" />
+        </label>
+
+        <div class="topbar__actions">
+          <button class="icon-button" id="theme-button" type="button" aria-label="Сменить тему" title="Сменить тему">
+            <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+              <circle cx="10" cy="10" r="4" fill="none" stroke="currentColor" stroke-width="1.8" />
+              <path d="M10 1v2M10 17v2M1 10h2M17 10h2M3.6 3.6l1.4 1.4M15 15l1.4 1.4M16.4 3.6L15 5M5 15l-1.4 1.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+            </svg>
+          </button>
+          <button class="icon-button" id="settings-button" type="button" aria-label="Настройки ящика" title="Настройки ящика">
+            <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+              <circle cx="10" cy="10" r="3" fill="none" stroke="currentColor" stroke-width="1.8" />
+              <path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+            </svg>
+          </button>
+          <button class="primary-button" id="compose-button" type="button">
+            <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+              <path d="M3.5 14.8L4.4 11l8-8a1.7 1.7 0 0 1 2.4 2.4l-8 8-3.3.4z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" />
+            </svg>
+            Написать
+          </button>
+        </div>
+      </header>
+
+      <div class="layout">
+        <nav class="sidebar" aria-label="Почтовые ящики и папки">
+          <section class="sidebar__section">
+            <h2 class="sidebar__title">Ящики</h2>
+            <ul class="account-list" id="account-list"></ul>
+          </section>
+
+          <section class="sidebar__section">
+            <h2 class="sidebar__title">Папки</h2>
+            <ul class="folder-list" id="folder-list"></ul>
+          </section>
+
+          <p class="sidebar__note">
+            Демонстрационная почта. Реальная переписка компании не подключена, письма между ящиками
+            <span class="mono">@vskcomfort.ru</span> доставляются внутри приложения.
+          </p>
+        </nav>
+
+        <main class="content" id="content">
+          <section class="list-pane" aria-label="Список писем">
+            <div class="list-pane__head">
+              <h1 class="list-pane__title" id="list-title">Входящие</h1>
+              <p class="list-pane__meta" id="list-meta">Загрузка…</p>
+            </div>
+            <div class="list-pane__scroll" id="message-list" role="list" aria-live="polite"></div>
+          </section>
+
+          <section class="reader" id="reader" aria-label="Письмо" aria-live="polite"></section>
+        </main>
+      </div>
+    </div>
+
+    <div class="modal" id="compose-modal" hidden>
+      <div class="modal__backdrop" data-close-modal></div>
+      <div class="modal__panel modal__panel--wide" role="dialog" aria-modal="true" aria-labelledby="compose-title">
+        <header class="modal__head">
+          <h2 id="compose-title">Новое письмо</h2>
+          <button class="icon-button" type="button" data-close-modal aria-label="Закрыть окно">
+            <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+              <path d="M5 5l10 10M15 5L5 15" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
+            </svg>
+          </button>
+        </header>
+        <form class="compose" id="compose-form" novalidate>
+          <div class="compose__scroll">
+          <div class="field">
+            <label for="compose-to">Кому</label>
+            <input id="compose-to" name="to" type="text" autocomplete="off" placeholder="info@vskcomfort.ru" />
+          </div>
+          <div class="field field--optional">
+            <label for="compose-cc">Копия</label>
+            <input id="compose-cc" name="cc" type="text" autocomplete="off" placeholder="необязательно" />
+          </div>
+          <div class="field field--optional">
+            <label for="compose-bcc">Скрытая копия</label>
+            <input id="compose-bcc" name="bcc" type="text" autocomplete="off" placeholder="необязательно" />
+          </div>
+          <div class="field">
+            <label for="compose-subject">Тема</label>
+            <input id="compose-subject" name="subject" type="text" autocomplete="off" placeholder="Тема письма" />
+          </div>
+          <div class="field field--body">
+            <label class="visually-hidden" for="compose-body">Текст письма</label>
+            <textarea id="compose-body" name="body" rows="12" placeholder="Текст письма"></textarea>
+          </div>
+          <div class="compose__attachments">
+            <input id="compose-files" type="file" multiple class="visually-hidden" />
+            <label class="ghost-button" for="compose-files">
+              <svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true">
+                <path d="M10 14V4M6.5 7.5L10 4l3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M4 14v1.5A1.5 1.5 0 0 0 5.5 17h9a1.5 1.5 0 0 0 1.5-1.5V14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+              </svg>
+              Прикрепить файл
+            </label>
+            <ul class="attachment-chips" id="compose-attachment-list"></ul>
+          </div>
+          <p class="form-error" id="compose-error" role="alert" hidden></p>
+          </div>
+          <footer class="modal__foot">
+            <span class="modal__hint" id="compose-hint"></span>
+            <div class="modal__foot-actions">
+              <button class="ghost-button" type="button" id="compose-draft">Сохранить черновик</button>
+              <button class="primary-button" type="submit" id="compose-send">Отправить</button>
+            </div>
+          </footer>
+        </form>
+      </div>
+    </div>
+
+    <div class="modal" id="settings-modal" hidden>
+      <div class="modal__backdrop" data-close-modal></div>
+      <div class="modal__panel" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+        <header class="modal__head">
+          <h2 id="settings-title">Настройки ящика</h2>
+          <button class="icon-button" type="button" data-close-modal aria-label="Закрыть окно">
+            <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+              <path d="M5 5l10 10M15 5L5 15" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
+            </svg>
+          </button>
+        </header>
+        <form class="compose" id="settings-form">
+          <div class="compose__scroll">
+          <div class="field">
+            <label for="settings-signature">Подпись</label>
+            <textarea id="settings-signature" rows="6" placeholder="Подпись, которая добавляется к письмам"></textarea>
+          </div>
+          <div class="field">
+            <label for="settings-density">Плотность списка</label>
+            <select id="settings-density">
+              <option value="comfortable">Обычная</option>
+              <option value="compact">Компактная</option>
+            </select>
+          </div>
+          <p class="form-error" id="settings-error" role="alert" hidden></p>
+          </div>
+          <footer class="modal__foot">
+            <span class="modal__hint">Подпись хранится в ящике и добавляется при отправке.</span>
+            <div class="modal__foot-actions">
+              <button class="primary-button" type="submit">Сохранить</button>
+            </div>
+          </footer>
+        </form>
+      </div>
+    </div>
+
+    <div class="toast-region" id="toast-region" role="status" aria-live="polite"></div>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

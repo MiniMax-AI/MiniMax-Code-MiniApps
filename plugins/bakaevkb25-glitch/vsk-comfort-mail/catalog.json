@@ -1,0 +1,12 @@
+{
+  "en": {
+    "title": "ВСК Комфорт — почта",
+    "description": "Корпоративный веб-клиент почты: три ролевых ящика, папки, поиск, черновики и отправка между своими ящиками.",
+    "credit": "[bakaevkb25-glitch](https://github.com/bakaevkb25-glitch)"
+  },
+  "zh-CN": {
+    "title": "ВСК Комфорт — 邮件",
+    "description": "企业网页邮件客户端：三个角色邮箱、文件夹、搜索、草稿，以及公司内部邮箱之间的投递。",
+    "credit": "[bakaevkb25-glitch](https://github.com/bakaevkb25-glitch)"
+  }
+}
