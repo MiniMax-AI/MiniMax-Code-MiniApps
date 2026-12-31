@@ -472,5 +472,28 @@
         </footer>
       </div>
     </dialog>
+
+    <dialog id="renameCategoryDialog" class="modal category-dialog" aria-labelledby="renameCategoryTitle">
+      <form id="renameCategoryForm" class="modal-card modal-card-small" novalidate>
+        <header class="modal-head">
+          <div>
+            <p class="eyebrow">RENAME CATEGORY</p>
+            <h2 id="renameCategoryTitle">修改分类名称</h2>
+          </div>
+          <button type="button" id="renameCategoryClose" class="icon-btn" aria-label="关闭对话框">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+          </button>
+        </header>
+        <div class="field">
+          <label for="renameCategoryInput">分类名称</label>
+          <input id="renameCategoryInput" type="text" maxlength="40" autocomplete="off" spellcheck="false" placeholder="输入新的分类名称" />
+        </div>
+        <div class="form-error" id="renameCategoryMessage" role="alert" hidden></div>
+        <footer class="modal-foot">
+          <button type="button" id="renameCategoryCancel" class="btn">取消</button>
+          <button type="submit" id="renameCategorySubmit" class="btn btn-primary">保存名称</button>
+        </footer>
+      </form>
+    </dialog>
   </body>
 </html>

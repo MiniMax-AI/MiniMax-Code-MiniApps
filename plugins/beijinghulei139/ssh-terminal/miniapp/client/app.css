@@ -2968,3 +2968,86 @@ button:disabled {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
+
+/* category rename icon on cards and back rows */
+
+.category-name-row,
+.recent-name-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.category-name-row .category-name,
+.recent-name-row .recent-name {
+  min-width: 0;
+}
+
+.category-edit-btn {
+  position: relative;
+  z-index: 2;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--mcode-text-subtle);
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.category-edit-btn:hover {
+  background: var(--mcode-surface-muted);
+  color: var(--mcode-text);
+}
+
+.category-edit-btn svg {
+  width: 12.5px;
+  height: 12.5px;
+}
+
+.recent-category-edit-btn {
+  position: relative;
+  z-index: 2;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--mcode-text-subtle);
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.recent-category-edit-btn:hover {
+  background: var(--mcode-surface-muted);
+  color: var(--mcode-text);
+}
+
+.recent-category-edit-btn svg {
+  width: 13px;
+  height: 13px;
+}
+
+.category-back-edit {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 5px;
+}
+
+.category-back-edit svg {
+  width: 13px;
+  height: 13px;
+}
