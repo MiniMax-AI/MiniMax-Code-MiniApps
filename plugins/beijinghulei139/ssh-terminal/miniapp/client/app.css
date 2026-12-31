@@ -2885,3 +2885,86 @@ button:disabled {
     display: none;
   }
 }
+
+/* ---------- Welcome layout: full-width quick connect grid, theme panel at the bottom ---------- */
+
+.welcome-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.welcome-theme {
+  width: 100%;
+  max-width: 1120px;
+  margin: 16px auto 0;
+}
+
+.welcome-theme .theme-gallery {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+@media (max-width: 1320px) {
+  .welcome-theme .theme-gallery {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1020px) {
+  .welcome-theme .theme-gallery {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 620px) {
+  .welcome-theme .theme-gallery {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.recent-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  align-items: stretch;
+}
+
+.recent-list > .recent-item {
+  min-width: 0;
+  gap: 8px;
+  padding: 8px 9px;
+}
+
+.recent-list .recent-glyph {
+  width: 28px;
+  height: 28px;
+}
+
+.recent-list .recent-glyph svg {
+  width: 15px;
+  height: 15px;
+}
+
+.recent-list .recent-go {
+  display: none;
+}
+
+.recent-list .recent-move-btn {
+  width: 26px;
+  height: 26px;
+}
+
+.recent-list .recent-back-row,
+.recent-list .recent-category-empty {
+  grid-column: 1 / -1;
+}
+
+@media (min-width: 1140px) {
+  .recent-list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1380px) {
+  .recent-list {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}

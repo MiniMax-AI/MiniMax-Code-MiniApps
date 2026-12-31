@@ -22711,7 +22711,7 @@ var Store = class {
 };
 
 // src/server/index.mjs
-var APP_VERSION = "1.1.14";
+var APP_VERSION = "1.1.15";
 var BODY_LIMIT_BYTES = 256 * 1024;
 var HTML_CSP = [
   "default-src 'self'",

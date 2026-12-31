@@ -10,7 +10,7 @@
 
 ![欢迎页：服务器卡片、默认掩码的 QUICK CONNECT 常用服务器、最近连接与配色图库](docs/screenshots/01-welcome.png)
 
-*欢迎页：左侧为已保存服务器，中间是 QUICK CONNECT 常用服务器与 10 套护眼配色图库；地址默认隐藏。*
+*欢迎页：左侧为服务器与分类卡片，中间是 QUICK CONNECT 常用服务器（分类卡片或服务器卡片按窗口宽度每行显示 2、3 或 4 个），10 套护眼配色图库位于页面最下方；地址默认隐藏。*
 
 ![点击某一条 QUICK CONNECT 卡片上的小眼睛，只显示该条 IP 与端口，其余卡片仍保持掩码](docs/screenshots/02-masking.png)
 

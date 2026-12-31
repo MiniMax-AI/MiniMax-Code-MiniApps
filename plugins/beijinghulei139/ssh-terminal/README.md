@@ -10,7 +10,7 @@ All screenshots and the GIF use synthetic data: servers are named as demo enviro
 
 ![Welcome screen: saved server cards, QUICK CONNECT with masked endpoints, recent connections and the theme gallery](docs/screenshots/01-welcome.png)
 
-*The welcome screen: saved servers on the left, QUICK CONNECT and the 10-theme gallery in the centre. Addresses are masked by default.*
+*The welcome screen: saved servers and category cards on the left, QUICK CONNECT category or server cards laid out two, three or four per row depending on window width, and the 10-theme gallery at the bottom. Addresses are masked by default.*
 
 ![Clicking the eye icon on one QUICK CONNECT card reveals its IP and port while the other cards stay masked](docs/screenshots/02-masking.png)
 
