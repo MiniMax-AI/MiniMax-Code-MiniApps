@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>2FA 验证器</title>
+    <link rel="stylesheet" href="/totp/styles.css" />
+  </head>
+  <body>
+    <div class="page">
+      <header class="page-header">
+        <span class="title-icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3 5 6v6c0 4.4 3 8 7 9 4-1 7-4.6 7-9V6l-7-3Z" />
+            <path d="m9 12 2 2 4-4" />
+          </svg>
+        </span>
+        <div>
+          <h1>2FA 验证器</h1>
+          <p class="subtitle">输入两步验证密钥，生成当前 6 位验证码，再回填到 GitHub 等网站完成验证。</p>
+        </div>
+      </header>
+
+      <main class="layout">
+        <section class="card" aria-labelledby="input-title">
+          <h2 id="input-title" class="section-title">输入密钥</h2>
+          <form id="code-form" novalidate>
+            <div class="field">
+              <label for="secret-input" class="field-label">2FA 密钥或 otpauth:// 链接</label>
+              <textarea
+                id="secret-input"
+                name="secret"
+                rows="2"
+                spellcheck="false"
+                autocomplete="off"
+                autocapitalize="characters"
+                placeholder="例如 GitHub 的 Setup key：JBSWY3DPEHPK3PXP…"
+                aria-describedby="input-help"
+              ></textarea>
+              <p id="input-help" class="help">
+                在 GitHub 的 Settings → Password and authentication → Two-factor authentication 中选择
+                <strong>Setup key</strong> 可以看到这串字符；扫描二维码得到的 otpauth:// 链接也可以直接粘贴。
+              </p>
+            </div>
+            <div class="form-actions">
+              <button type="submit" id="generate-btn" class="btn btn-primary">生成验证码</button>
+              <button type="button" id="clear-btn" class="btn btn-ghost">清空</button>
+            </div>
+          </form>
+        </section>
+
+        <section class="card result-card" aria-labelledby="result-title">
+          <div class="card-head">
+            <h2 id="result-title" class="section-title">当前验证码</h2>
+            <span id="result-source" class="pill" hidden></span>
+          </div>
+
+          <p id="result-empty" class="state-block">
+            输入密钥并点击“生成验证码”后，这里会显示当前验证码和有效时间。
+          </p>
+
+          <div id="result-loading" class="state-block" role="status" hidden>
+            <span class="spinner" aria-hidden="true"></span>
+            <span>正在生成验证码…</span>
+          </div>
+
+          <p id="result-error" class="state-block state-error" role="alert" hidden></p>
+
+          <div id="result-code" hidden>
+            <p class="code" id="code-value">------</p>
+            <div class="countdown">
+              <progress id="code-progress" max="30" value="0" aria-hidden="true"></progress>
+              <p class="countdown-text" id="countdown-text" aria-live="off">剩余 -- 秒</p>
+            </div>
+            <p class="code-meta" id="code-meta"></p>
+            <div class="result-actions">
+              <button type="button" id="copy-btn" class="btn btn-primary">复制验证码</button>
+              <button type="button" id="save-btn" class="btn btn-secondary">保存到本机</button>
+              <span id="copy-status" class="copy-status" role="status" aria-live="polite"></span>
+            </div>
+
+            <form id="save-form" class="save-form" hidden>
+              <label for="save-name" class="field-label">账户名称</label>
+              <div class="save-row">
+                <input id="save-name" type="text" maxlength="40" autocomplete="off" placeholder="例如 GitHub" />
+                <button type="submit" id="save-submit" class="btn btn-primary">保存</button>
+                <button type="button" id="save-cancel" class="btn btn-ghost">取消</button>
+              </div>
+              <p id="save-error" class="field-error" role="alert" hidden></p>
+            </form>
+          </div>
+        </section>
+
+        <section class="card" aria-labelledby="accounts-title">
+          <div class="card-head">
+            <h2 id="accounts-title" class="section-title">已保存的账户</h2>
+            <span id="accounts-count" class="pill" aria-label="已保存账户数量">0</span>
+          </div>
+          <p id="accounts-empty" class="state-block">
+            还没有保存的账户。生成验证码后点击“保存到本机”，下次打开就可以直接查看。
+          </p>
+          <ul id="accounts-list" class="accounts-list" hidden></ul>
+          <p id="accounts-error" class="field-error" role="alert" hidden></p>
+        </section>
+      </main>
+
+      <footer class="page-footer">
+        <p>
+          验证码按账户设置自动更新（GitHub 为每 30 秒一次）。密钥只在本机由 Python 计算并保存，不会上传到网络；如果网站提示验证码无效，请先检查电脑的系统时间是否准确。
+        </p>
+      </footer>
+    </div>
+    <script src="/totp/app.js" defer></script>
+  </body>
+</html>
