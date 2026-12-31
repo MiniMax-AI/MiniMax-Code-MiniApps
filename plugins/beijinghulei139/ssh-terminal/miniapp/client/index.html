@@ -46,9 +46,16 @@
           <section class="side-section" aria-labelledby="serversHeading">
             <div class="section-head">
               <h2 id="serversHeading">服务器</h2>
-              <span class="count-badge" id="serverCount" aria-label="服务器数量">0</span>
+              <div class="section-head-actions">
+                <button type="button" id="manageCategoriesBtn" class="link-btn category-manage-btn" aria-haspopup="dialog" title="管理分类：新增、重命名或删除服务器分类">分类管理</button>
+                <span class="count-badge" id="serverCount" aria-label="服务器数量">0</span>
+              </div>
             </div>
             <ul id="serverList" class="server-list" aria-label="已保存的服务器"></ul>
+            <div id="categoryEmpty" class="side-empty side-empty-compact" hidden>
+              <p><strong>这个分类还没有服务器</strong></p>
+              <p>点服务器卡片上的移动按钮，可以把服务器移到这个分类。</p>
+            </div>
             <div id="serverEmpty" class="side-empty" hidden>
               <p><strong>还没有服务器</strong></p>
               <p>添加 IP、端口、账号和密码，下次打开直接连接。</p>
@@ -91,6 +98,10 @@
             <span class="crumb-current" id="topbarCurrent">尚未连接</span>
           </div>
           <div class="topbar-actions">
+            <button type="button" id="backupBtn" class="theme-btn backup-btn" aria-haspopup="dialog" title="加密备份与恢复：导出加密备份文件，或从备份文件恢复服务器列表">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18.5a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 17.7 8.3 4.1 4.1 0 0 1 17 18.5" /><path d="M12 12.5v6" /><path d="m9.5 15 2.5-2.5 2.5 2.5" /></svg>
+              <span>备份</span>
+            </button>
             <div class="theme-picker" id="themePicker">
               <button type="button" id="themeBtn" class="btn btn-ghost theme-btn" aria-haspopup="true" aria-expanded="false" aria-controls="themeMenu">
                 <span class="swatch-dot" id="themeSwatchDot" aria-hidden="true"></span>
@@ -337,6 +348,129 @@
           </div>
         </footer>
       </form>
+    </dialog>
+
+    <dialog id="backupDialog" class="modal backup-dialog" aria-labelledby="backupDialogTitle">
+      <div class="modal-card">
+        <header class="modal-head">
+          <div>
+            <p class="eyebrow">ENCRYPTED BACKUP</p>
+            <h2 id="backupDialogTitle">加密备份与恢复</h2>
+          </div>
+          <button type="button" id="backupDialogClose" class="icon-btn" aria-label="关闭对话框">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+          </button>
+        </header>
+
+        <section class="backup-section" aria-labelledby="backupExportTitle">
+          <h3 id="backupExportTitle">导出加密备份</h3>
+          <p class="field-hint">把当前服务器列表（名称、地址、端口、账号、密码和主机指纹）加密成一个备份文件。设置主密码后点击导出，可把文件上传到 MiniMax Code 的资料空间，在另一台电脑下载后导入。</p>
+          <div class="backup-fields backup-fields-2">
+            <div class="field">
+              <label for="backupExportPassphrase">主密码 <span class="req" aria-hidden="true">*</span></label>
+              <input id="backupExportPassphrase" type="password" maxlength="1024" autocomplete="new-password" spellcheck="false" placeholder="至少 8 个字符，不会保存或上传" />
+            </div>
+            <div class="field">
+              <label for="backupExportConfirm">确认主密码 <span class="req" aria-hidden="true">*</span></label>
+              <input id="backupExportConfirm" type="password" maxlength="1024" autocomplete="new-password" spellcheck="false" placeholder="再输入一次主密码" />
+            </div>
+          </div>
+          <div class="form-error" id="backupExportMessage" role="alert" hidden></div>
+          <div class="backup-actions">
+            <button type="button" id="backupExportBtn" class="btn btn-primary">导出加密备份</button>
+          </div>
+        </section>
+
+        <section class="backup-section" aria-labelledby="backupImportTitle">
+          <h3 id="backupImportTitle">导入并恢复服务器</h3>
+          <p class="field-hint">选择从另一台电脑导出的备份文件，输入当时设置的主密码即可解密恢复。</p>
+          <div class="backup-fields">
+            <div class="field">
+              <label for="backupImportFile">备份文件（.json） <span class="req" aria-hidden="true">*</span></label>
+              <input id="backupImportFile" class="backup-file" type="file" accept=".json,application/json" />
+            </div>
+            <div class="field">
+              <label for="backupImportPassphrase">主密码 <span class="req" aria-hidden="true">*</span></label>
+              <input id="backupImportPassphrase" type="password" maxlength="1024" autocomplete="off" spellcheck="false" placeholder="导出该备份时使用的主密码" />
+            </div>
+            <div class="backup-mode-group" role="radiogroup" aria-label="导入方式">
+              <label class="checkbox-row">
+                <input type="radio" name="backupImportMode" value="merge" checked />
+                <span>
+                  <strong>合并导入</strong>
+                  <small>按条目合并：备份里与本机同一条目的服务器使用备份内容覆盖，本机其余服务器保留。</small>
+                </span>
+              </label>
+              <label class="checkbox-row">
+                <input type="radio" name="backupImportMode" value="replace" />
+                <span>
+                  <strong>替换当前列表</strong>
+                  <small>先清空本机已保存的服务器，只保留备份文件里的服务器。</small>
+                </span>
+              </label>
+              <label class="checkbox-row backup-replace-confirm" id="backupReplaceConfirmRow" hidden>
+                <input type="checkbox" id="backupReplaceConfirm" />
+                <span>
+                  <strong>确认替换当前列表</strong>
+                  <small>我确认导入前清空本机已保存的服务器（此操作不可撤销）。</small>
+                </span>
+              </label>
+            </div>
+          </div>
+          <div class="form-error" id="backupImportMessage" role="alert" hidden></div>
+          <div class="backup-actions">
+            <button type="button" id="backupImportBtn" class="btn btn-primary">解密并导入</button>
+          </div>
+        </section>
+
+        <p class="field-hint backup-footnote">备份文件使用主密码经 scrypt 派生密钥并以 AES-256-GCM 加密，主密码不会保存、也不会写入日志或随文件上传。请牢记主密码，忘记后无法恢复备份；正在连接或已被替换的服务器在导入后会断开连接。</p>
+      </div>
+    </dialog>
+
+    <dialog id="moveCategoryDialog" class="modal category-dialog" aria-labelledby="moveCategoryTitle">
+      <form id="moveCategoryForm" class="modal-card modal-card-small" novalidate>
+        <header class="modal-head">
+          <div>
+            <p class="eyebrow">MOVE SERVER</p>
+            <h2 id="moveCategoryTitle">移动到分类</h2>
+          </div>
+          <button type="button" id="moveCategoryClose" class="icon-btn" aria-label="关闭对话框">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+          </button>
+        </header>
+        <p class="category-dialog-desc" id="moveCategoryDesc">选择服务器要移入的分类。</p>
+        <div class="category-choice-list" id="moveCategoryList" role="radiogroup" aria-label="选择分类"></div>
+        <div class="form-error" id="moveCategoryMessage" role="alert" hidden></div>
+        <footer class="modal-foot">
+          <button type="button" id="moveCategoryCancel" class="btn">取消</button>
+          <button type="submit" id="moveCategorySubmit" class="btn btn-primary">移动到分类</button>
+        </footer>
+      </form>
+    </dialog>
+
+    <dialog id="categoryDialog" class="modal category-dialog" aria-labelledby="categoryDialogTitle">
+      <div class="modal-card">
+        <header class="modal-head">
+          <div>
+            <p class="eyebrow">SERVER CATEGORIES</p>
+            <h2 id="categoryDialogTitle">分类管理</h2>
+          </div>
+          <button type="button" id="categoryDialogClose" class="icon-btn" aria-label="关闭对话框">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+          </button>
+        </header>
+        <div class="category-add-row">
+          <label class="sr-only" for="categoryNewName">新分类名称</label>
+          <input id="categoryNewName" type="text" maxlength="40" autocomplete="off" spellcheck="false" placeholder="输入新分类名称，例如：生产环境" />
+          <button type="button" id="categoryAddBtn" class="btn btn-primary">添加分类</button>
+        </div>
+        <div class="form-error" id="categoryMessage" role="alert" hidden></div>
+        <ul id="categoryManageList" class="category-manage-list" aria-label="已有分类"></ul>
+        <p class="field-hint category-dialog-hint">分类名称保存在本机，并会随加密备份一起导出与恢复。删除分类时，该分类下的服务器会自动移到「未分类」；「未分类」本身不能删除，但可以改名。</p>
+        <footer class="modal-foot">
+          <button type="button" id="categoryDialogDone" class="btn">完成</button>
+        </footer>
+      </div>
     </dialog>
   </body>
 </html>

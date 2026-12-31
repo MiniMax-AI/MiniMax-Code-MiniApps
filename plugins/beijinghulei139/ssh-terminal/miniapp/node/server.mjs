@@ -20228,6 +20228,10 @@ import { posix as posix2 } from "node:path";
 import { posix } from "node:path";
 var CONTROL_RE = /[\u0000-\u001f\u007f]/;
 var HOST_RE = /^[^\s/\\@]+$/u;
+var DEFAULT_CATEGORY_ID = "uncategorized";
+var DEFAULT_CATEGORY_NAME = "未分类";
+var MAX_CATEGORIES = 50;
+var MAX_CATEGORY_NAME_LENGTH = 40;
 function invalid(message) {
   return new AppError("VALIDATION_ERROR", message, 400);
 }
@@ -20312,6 +20316,17 @@ function normalizeServerId(value) {
     throw new AppError("NOT_FOUND", "\u627E\u4E0D\u5230\u5BF9\u5E94\u7684\u670D\u52A1\u5668", 404);
   }
   return value;
+}
+function normalizeCategoryId(value) {
+  if (typeof value !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(value)) {
+    throw new AppError("CATEGORY_NOT_FOUND", "找不到对应的分类", 404);
+  }
+  return value;
+}
+function normalizeCategoryName(value) {
+  const name = cleanSingleLine(value, "分类名称", MAX_CATEGORY_NAME_LENGTH);
+  if (name === "." || name === "..") throw invalid("分类名称不合法");
+  return name;
 }
 function normalizeHistoryLimit(value) {
   if (value === null || value === "") return 20;
@@ -21485,9 +21500,10 @@ var SessionManager = class {
 
 // src/server/store.mjs
 import { DatabaseSync } from "node:sqlite";
-import { createCipheriv, createDecipheriv, randomBytes, randomUUID as randomUUID2 } from "node:crypto";
+import { createCipheriv, createDecipheriv, randomBytes, randomUUID as randomUUID2, scrypt as scryptCallback } from "node:crypto";
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { promisify } from "node:util";
 
 // src/shared/themes.mjs
 var THEMES = Object.freeze([
@@ -22060,6 +22076,156 @@ function decryptPassword(key, payload) {
     );
   }
 }
+var VAULT_FORMAT = "minimax-ssh-vault";
+var VAULT_VERSION = 1;
+var VAULT_PAYLOAD_FORMAT = "minimax-ssh-vault-payload";
+var VAULT_PAYLOAD_VERSION = 1;
+var VAULT_AAD = Buffer.from("mcode-ssh-terminal:vault:v1", "utf8");
+var VAULT_KDF = Object.freeze({ name: "scrypt", N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 });
+var VAULT_MIN_PASSPHRASE_LENGTH = 8;
+var VAULT_MAX_PASSPHRASE_BYTES = 1024;
+var VAULT_MAX_BACKUP_BYTES = 4 * 1024 * 1024;
+var scryptAsync = promisify(scryptCallback);
+function vaultInvalid() {
+  return new AppError("BACKUP_FORMAT_INVALID", "这不是有效的 Minimax SSH 加密备份文件，或文件已损坏", 400);
+}
+function normalizeVaultPassphrase(value) {
+  if (typeof value !== "string" || !value) throw new AppError("BACKUP_PASSPHRASE_REQUIRED", "请输入备份主密码", 400);
+  if (value.length < VAULT_MIN_PASSPHRASE_LENGTH) {
+    throw new AppError("BACKUP_PASSPHRASE_WEAK", `主密码至少需要 ${VAULT_MIN_PASSPHRASE_LENGTH} 个字符`, 400);
+  }
+  if (Buffer.byteLength(value, "utf8") > VAULT_MAX_PASSPHRASE_BYTES) throw new AppError("BACKUP_PASSPHRASE_INVALID", "主密码过长", 400);
+  return value;
+}
+function decodeVaultField(value, { minBytes, maxBytes }) {
+  if (typeof value !== "string" || value.length === 0 || value.length > Math.ceil(maxBytes / 3) * 4 + 4 || value.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(value)) {
+    throw vaultInvalid();
+  }
+  const buffer = Buffer.from(value, "base64");
+  if (buffer.length < minBytes || buffer.length > maxBytes) throw vaultInvalid();
+  return buffer;
+}
+async function deriveVaultKey(passphrase, salt) {
+  return scryptAsync(passphrase, salt, 32, { N: VAULT_KDF.N, r: VAULT_KDF.r, p: VAULT_KDF.p, maxmem: VAULT_KDF.maxmem });
+}
+async function createVaultBackup(servers, passphrase, appVersion) {
+  const salt = randomBytes(16);
+  const iv = randomBytes(12);
+  const key = await deriveVaultKey(passphrase, salt);
+  const createdAt = (/* @__PURE__ */ new Date()).toISOString();
+  const payload = JSON.stringify({
+    format: VAULT_PAYLOAD_FORMAT,
+    version: VAULT_PAYLOAD_VERSION,
+    exportedAt: createdAt,
+    app: "ssh-terminal",
+    appVersion,
+    servers
+  });
+  const cipher = createCipheriv(CIPHER, key, iv);
+  cipher.setAAD(VAULT_AAD);
+  const data = Buffer.concat([cipher.update(payload, "utf8"), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return {
+    format: VAULT_FORMAT,
+    version: VAULT_VERSION,
+    app: "ssh-terminal",
+    appVersion,
+    createdAt,
+    kdf: { name: VAULT_KDF.name, N: VAULT_KDF.N, r: VAULT_KDF.r, p: VAULT_KDF.p, salt: salt.toString("base64") },
+    cipher: { name: "aes-256-gcm", iv: iv.toString("base64"), tag: tag.toString("base64"), data: data.toString("base64") }
+  };
+}
+function parseVaultEnvelope(backup) {
+  if (!backup || typeof backup !== "object" || Array.isArray(backup)) throw vaultInvalid();
+  if (backup.format !== VAULT_FORMAT) throw vaultInvalid();
+  if (backup.version !== VAULT_VERSION) {
+    throw new AppError("BACKUP_VERSION_UNSUPPORTED", "备份文件版本不受支持，请用更新版本的 Minimax SSH 导入", 400);
+  }
+  const kdf = backup.kdf;
+  if (!kdf || typeof kdf !== "object" || Array.isArray(kdf)) throw vaultInvalid();
+  if (kdf.name !== VAULT_KDF.name || kdf.N !== VAULT_KDF.N || kdf.r !== VAULT_KDF.r || kdf.p !== VAULT_KDF.p) throw vaultInvalid();
+  const salt = decodeVaultField(kdf.salt, { minBytes: 16, maxBytes: 64 });
+  const cipher = backup.cipher;
+  if (!cipher || typeof cipher !== "object" || Array.isArray(cipher) || cipher.name !== "aes-256-gcm") throw vaultInvalid();
+  const iv = decodeVaultField(cipher.iv, { minBytes: 12, maxBytes: 12 });
+  const tag = decodeVaultField(cipher.tag, { minBytes: 16, maxBytes: 16 });
+  const data = decodeVaultField(cipher.data, { minBytes: 2, maxBytes: VAULT_MAX_BACKUP_BYTES });
+  return { salt, iv, tag, data };
+}
+function normalizeVaultRecord(item, index) {
+  const label = `备份文件中的第 ${index + 1} 台服务器记录`;
+  if (!item || typeof item !== "object" || Array.isArray(item)) {
+    throw new AppError("BACKUP_FORMAT_INVALID", `${label}格式不正确`, 400);
+  }
+  let input;
+  try {
+    input = normalizeServerInput(item);
+  } catch (error) {
+    const detail = error instanceof AppError ? error.message : "字段格式不正确";
+    throw new AppError("BACKUP_FORMAT_INVALID", `${label}格式不正确：${detail}`, 400);
+  }
+  const id = typeof item.id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(item.id) ? item.id : null;
+  let hostFingerprint = null;
+  if (item.hostFingerprint !== void 0 && item.hostFingerprint !== null && item.hostFingerprint !== "") {
+    if (typeof item.hostFingerprint !== "string" || !/^sha256:[0-9a-f]{64}$/.test(item.hostFingerprint)) {
+      throw new AppError("BACKUP_FORMAT_INVALID", `${label}的主机指纹格式不正确`, 400);
+    }
+    hostFingerprint = item.hostFingerprint;
+  }
+  let categoryName = null;
+  if (typeof item.categoryName === "string" && item.categoryName.trim()) {
+    try {
+      categoryName = normalizeCategoryName(item.categoryName);
+    } catch {
+      throw new AppError("BACKUP_FORMAT_INVALID", `${label}的分类名称格式不正确`, 400);
+    }
+  }
+  const normalizeTime = (value) => {
+    if (typeof value !== "string" || value.length > 40) return null;
+    const time = Date.parse(value);
+    if (Number.isNaN(time)) return null;
+    return new Date(time).toISOString();
+  };
+  return {
+    id,
+    name: input.name,
+    host: input.host,
+    port: input.port,
+    username: input.username,
+    password: input.password,
+    hostFingerprint,
+    categoryName,
+    createdAt: normalizeTime(item.createdAt),
+    updatedAt: normalizeTime(item.updatedAt),
+    lastConnectedAt: normalizeTime(item.lastConnectedAt)
+  };
+}
+async function openVaultBackup(backup, passphrase) {
+  const { salt, iv, tag, data } = parseVaultEnvelope(backup);
+  const key = await deriveVaultKey(passphrase, salt);
+  let plainText;
+  try {
+    const decipher = createDecipheriv(CIPHER, key, iv);
+    decipher.setAAD(VAULT_AAD);
+    decipher.setAuthTag(tag);
+    plainText = Buffer.concat([decipher.update(data), decipher.final()]).toString("utf8");
+  } catch {
+    throw new AppError("BACKUP_DECRYPT_FAILED", "无法解密备份：主密码错误，或备份文件已损坏", 400);
+  }
+  let payload;
+  try {
+    payload = JSON.parse(plainText);
+  } catch {
+    throw vaultInvalid();
+  }
+  if (!payload || typeof payload !== "object" || Array.isArray(payload) || payload.format !== VAULT_PAYLOAD_FORMAT || payload.version !== VAULT_PAYLOAD_VERSION || !Array.isArray(payload.servers)) {
+    throw vaultInvalid();
+  }
+  if (payload.servers.length > MAX_SERVERS) {
+    throw new AppError("BACKUP_TOO_MANY_SERVERS", `备份文件最多包含 ${MAX_SERVERS} 台服务器`, 400);
+  }
+  return payload.servers.map((item, index) => normalizeVaultRecord(item, index));
+}
 function serverFromRow(row) {
   if (!row) return null;
   return {
@@ -22068,6 +22234,7 @@ function serverFromRow(row) {
     host: row.host,
     port: Number(row.port),
     username: row.username,
+    categoryId: row.category_id || DEFAULT_CATEGORY_ID,
     hasPassword: Boolean(row.password_enc),
     hasFingerprint: Boolean(row.host_fingerprint),
     createdAt: row.created_at,
@@ -22102,9 +22269,16 @@ var Store = class {
         username TEXT NOT NULL,
         password_enc TEXT NOT NULL,
         host_fingerprint TEXT,
+        category_id TEXT NOT NULL DEFAULT 'uncategorized',
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
         last_connected_at TEXT
+      );
+      CREATE TABLE IF NOT EXISTS categories (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
       );
       CREATE TABLE IF NOT EXISTS connection_history (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -22125,6 +22299,126 @@ var Store = class {
       );
     `);
     this.db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)").run("theme", DEFAULT_THEME_ID);
+    const serverColumns = this.db.prepare("PRAGMA table_info(servers)").all();
+    if (!serverColumns.some((column) => column.name === "category_id")) {
+      this.db.exec("ALTER TABLE servers ADD COLUMN category_id TEXT");
+    }
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    this.db.prepare(
+      "INSERT OR IGNORE INTO categories (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)"
+    ).run(DEFAULT_CATEGORY_ID, DEFAULT_CATEGORY_NAME, now, now);
+    this.db.prepare(
+      "UPDATE servers SET category_id = ? WHERE category_id IS NULL OR category_id = '' OR category_id NOT IN (SELECT id FROM categories)"
+    ).run(DEFAULT_CATEGORY_ID);
+  }
+  listCategories() {
+    this.assertOpen();
+    const rows = this.db.prepare(
+      `SELECT c.id, c.name, c.created_at, c.updated_at,
+              (SELECT COUNT(*) FROM servers s WHERE s.category_id = c.id) AS server_count
+         FROM categories c
+        ORDER BY CASE WHEN c.id = ? THEN 0 ELSE 1 END, c.created_at ASC, c.id ASC`
+    ).all(DEFAULT_CATEGORY_ID);
+    return rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      serverCount: Number(row.server_count) || 0,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at
+    }));
+  }
+  getCategoryRow(id) {
+    this.assertOpen();
+    return this.db.prepare(
+      `SELECT c.id, c.name, c.created_at, c.updated_at,
+              (SELECT COUNT(*) FROM servers s WHERE s.category_id = c.id) AS server_count
+         FROM categories c WHERE c.id = ?`
+    ).get(normalizeCategoryId(id));
+  }
+  categoryFromRow(row) {
+    if (!row) return null;
+    return {
+      id: row.id,
+      name: row.name,
+      serverCount: Number(row.server_count) || 0,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at
+    };
+  }
+  assertUniqueCategoryName(name, excludeId = null) {
+    const row = this.db.prepare("SELECT id FROM categories WHERE name = ? COLLATE NOCASE AND id != ?").get(name, excludeId || "");
+    if (row) throw new AppError("CATEGORY_NAME_EXISTS", `分类名称「${name}」已存在，请换一个名称`, 409);
+  }
+  createCategory(body) {
+    this.assertOpen();
+    const input = body && typeof body === "object" && !Array.isArray(body) ? body : {};
+    const name = normalizeCategoryName(input.name);
+    const count = Number(this.db.prepare("SELECT COUNT(*) AS count FROM categories").get().count);
+    if (count >= MAX_CATEGORIES) {
+      throw new AppError("CATEGORY_LIMIT", `最多保存 ${MAX_CATEGORIES} 个分类，请先删除不再使用的分类`, 409);
+    }
+    this.assertUniqueCategoryName(name);
+    const id = randomUUID2();
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    this.db.prepare("INSERT INTO categories (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)").run(id, name, now, now);
+    return this.categoryFromRow(this.getCategoryRow(id));
+  }
+  updateCategory(id, body) {
+    this.assertOpen();
+    const categoryId = normalizeCategoryId(id);
+    const existing = this.getCategoryRow(categoryId);
+    if (!existing) throw new AppError("CATEGORY_NOT_FOUND", "找不到对应的分类", 404);
+    const input = body && typeof body === "object" && !Array.isArray(body) ? body : {};
+    const name = normalizeCategoryName(input.name);
+    this.assertUniqueCategoryName(name, categoryId);
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    this.db.prepare("UPDATE categories SET name = ?, updated_at = ? WHERE id = ?").run(name, now, categoryId);
+    return this.categoryFromRow(this.getCategoryRow(categoryId));
+  }
+  deleteCategory(id) {
+    this.assertOpen();
+    const categoryId = normalizeCategoryId(id);
+    if (categoryId === DEFAULT_CATEGORY_ID) {
+      throw new AppError("CATEGORY_PROTECTED", `默认分类「${DEFAULT_CATEGORY_NAME}」不能删除，可以重命名`, 409);
+    }
+    const existing = this.getCategoryRow(categoryId);
+    if (!existing) throw new AppError("CATEGORY_NOT_FOUND", "找不到对应的分类", 404);
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    this.db.exec("BEGIN IMMEDIATE;");
+    try {
+      const moved = this.db.prepare(
+        "UPDATE servers SET category_id = ?, updated_at = ? WHERE category_id = ?"
+      ).run(DEFAULT_CATEGORY_ID, now, categoryId);
+      this.db.prepare("DELETE FROM categories WHERE id = ?").run(categoryId);
+      this.db.exec("COMMIT;");
+      return { id: categoryId, moved: Number(moved.changes) || 0 };
+    } catch (error) {
+      try {
+        this.db.exec("ROLLBACK;");
+      } catch {
+      }
+      throw error;
+    }
+  }
+  setServerCategory(serverId, body) {
+    this.assertOpen();
+    const id = normalizeServerId(serverId);
+    const existing = this.db.prepare("SELECT id FROM servers WHERE id = ?").get(id);
+    if (!existing) throw new AppError("NOT_FOUND", "\u627E\u4E0D\u5230\u5BF9\u5E94\u7684\u670D\u52A1\u5668\uFF0C\u53EF\u80FD\u5DF2\u88AB\u5220\u9664", 404);
+    const input = body && typeof body === "object" && !Array.isArray(body) ? body : {};
+    const categoryId = normalizeCategoryId(input.categoryId);
+    const category = this.db.prepare("SELECT id FROM categories WHERE id = ?").get(categoryId);
+    if (!category) throw new AppError("CATEGORY_NOT_FOUND", "找不到对应的分类", 404);
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    this.db.prepare("UPDATE servers SET category_id = ?, updated_at = ? WHERE id = ?").run(categoryId, now, id);
+    return this.getServer(id);
+  }
+  resolveCategoryForCreate(value) {
+    if (value === void 0 || value === null || value === "") return DEFAULT_CATEGORY_ID;
+    const categoryId = normalizeCategoryId(value);
+    const category = this.db.prepare("SELECT id FROM categories WHERE id = ?").get(categoryId);
+    if (!category) throw new AppError("CATEGORY_NOT_FOUND", "找不到对应的分类", 404);
+    return categoryId;
   }
   assertOpen() {
     if (this.closed) throw new AppError("STORE_CLOSED", "\u672C\u5730\u6570\u636E\u5B58\u50A8\u5DF2\u5173\u95ED", 503);
@@ -22132,7 +22426,7 @@ var Store = class {
   listServers() {
     this.assertOpen();
     const rows = this.db.prepare(
-      `SELECT id, name, host, port, username, password_enc, host_fingerprint,
+      `SELECT id, name, host, port, username, password_enc, host_fingerprint, category_id,
                 created_at, updated_at, last_connected_at
            FROM servers
           ORDER BY COALESCE(last_connected_at, created_at) DESC, created_at DESC`
@@ -22142,7 +22436,7 @@ var Store = class {
   getServer(id) {
     this.assertOpen();
     const row = this.db.prepare(
-      `SELECT id, name, host, port, username, password_enc, host_fingerprint,
+      `SELECT id, name, host, port, username, password_enc, host_fingerprint, category_id,
                 created_at, updated_at, last_connected_at
            FROM servers WHERE id = ?`
     ).get(normalizeServerId(id));
@@ -22172,13 +22466,14 @@ var Store = class {
     if (count >= MAX_SERVERS) {
       throw new AppError("SERVER_LIMIT", `\u6700\u591A\u4FDD\u5B58 ${MAX_SERVERS} \u53F0\u670D\u52A1\u5668\uFF0C\u8BF7\u5148\u5220\u9664\u4E0D\u518D\u4F7F\u7528\u7684\u6761\u76EE`, 409);
     }
+    const categoryId = this.resolveCategoryForCreate(body && body.categoryId);
     const id = randomUUID2();
     const now = (/* @__PURE__ */ new Date()).toISOString();
     this.db.prepare(
       `INSERT INTO servers
-           (id, name, host, port, username, password_enc, host_fingerprint, created_at, updated_at, last_connected_at)
-         VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, NULL)`
-    ).run(id, input.name, input.host, input.port, input.username, encryptPassword(this.key, input.password), now, now);
+           (id, name, host, port, username, password_enc, host_fingerprint, category_id, created_at, updated_at, last_connected_at)
+         VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, NULL)`
+    ).run(id, input.name, input.host, input.port, input.username, encryptPassword(this.key, input.password), categoryId, now, now);
     return this.getServer(id);
   }
   updateServer(id, body) {
@@ -22284,6 +22579,127 @@ var Store = class {
     ).run(theme);
     return { theme };
   }
+  exportServers() {
+    this.assertOpen();
+    const rows = this.db.prepare(
+      `SELECT s.id, s.name, s.host, s.port, s.username, s.password_enc, s.host_fingerprint,
+              s.created_at, s.updated_at, s.last_connected_at,
+              COALESCE(c.name, ?) AS category_name
+         FROM servers s
+         LEFT JOIN categories c ON c.id = s.category_id
+        ORDER BY s.created_at ASC, s.id ASC`
+    ).all(DEFAULT_CATEGORY_NAME);
+    return rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      host: row.host,
+      port: Number(row.port),
+      username: row.username,
+      password: decryptPassword(this.key, row.password_enc),
+      hostFingerprint: row.host_fingerprint || null,
+      categoryName: row.category_name || DEFAULT_CATEGORY_NAME,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+      lastConnectedAt: row.last_connected_at || null
+    }));
+  }
+  importServers(records, { mode = "merge" } = {}) {
+    this.assertOpen();
+    if (mode !== "merge" && mode !== "replace") throw invalid("导入方式不正确");
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const existingIds = new Set(this.db.prepare("SELECT id FROM servers").all().map((row) => row.id));
+    const seenIds = /* @__PURE__ */ new Set();
+    const planned = records.map((record) => {
+      let id = record.id;
+      if (!id || seenIds.has(id)) id = randomUUID2();
+      seenIds.add(id);
+      return { ...record, id };
+    });
+    const plannedIds = new Set(planned.map((record) => record.id));
+    const added = planned.filter((record) => !existingIds.has(record.id)).length;
+    const updatedIds = planned.filter((record) => existingIds.has(record.id)).map((record) => record.id);
+    const removedIds = mode === "replace" ? [...existingIds].filter((id) => !plannedIds.has(id)) : [];
+    const finalCount = mode === "replace" ? planned.length : existingIds.size + added;
+    if (finalCount > MAX_SERVERS) {
+      throw new AppError("SERVER_LIMIT", `\u6700\u591A\u4FDD\u5B58 ${MAX_SERVERS} \u53F0\u670D\u52A1\u5668\uFF0C\u8BF7\u5148\u5220\u9664\u4E0D\u518D\u4F7F\u7528\u7684\u6761\u76EE`, 409);
+    }
+    const upsert = this.db.prepare(
+      `INSERT INTO servers
+           (id, name, host, port, username, password_enc, host_fingerprint, category_id, created_at, updated_at, last_connected_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           name = excluded.name,
+           host = excluded.host,
+           port = excluded.port,
+           username = excluded.username,
+           password_enc = excluded.password_enc,
+           host_fingerprint = excluded.host_fingerprint,
+           category_id = excluded.category_id,
+           updated_at = excluded.updated_at,
+           last_connected_at = excluded.last_connected_at`
+    );
+    const findCategory = this.db.prepare("SELECT id FROM categories WHERE name = ? COLLATE NOCASE");
+    const insertCategory = this.db.prepare(
+      "INSERT INTO categories (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)"
+    );
+    const categoryIdsByName = /* @__PURE__ */ new Map();
+    this.db.exec("BEGIN IMMEDIATE;");
+    try {
+      if (mode === "replace") this.db.exec("DELETE FROM servers;");
+      for (const record of planned) {
+        let categoryId = DEFAULT_CATEGORY_ID;
+        const categoryName = typeof record.categoryName === "string" ? record.categoryName.trim() : "";
+        if (categoryName && categoryName !== DEFAULT_CATEGORY_NAME) {
+          const key = categoryName.toLowerCase();
+          if (categoryIdsByName.has(key)) {
+            categoryId = categoryIdsByName.get(key);
+          } else {
+            const existingCategory = findCategory.get(categoryName);
+            if (existingCategory) {
+              categoryId = existingCategory.id;
+            } else {
+              const categoryCount = Number(this.db.prepare("SELECT COUNT(*) AS count FROM categories").get().count);
+              if (categoryCount >= MAX_CATEGORIES) {
+                throw new AppError("CATEGORY_LIMIT", `备份中的分类数量超过上限 ${MAX_CATEGORIES} 个，无法导入`, 409);
+              }
+              categoryId = randomUUID2();
+              insertCategory.run(categoryId, categoryName, now, now);
+            }
+            categoryIdsByName.set(key, categoryId);
+          }
+        }
+        const createdAt = record.createdAt || now;
+        upsert.run(
+          record.id,
+          record.name,
+          record.host,
+          record.port,
+          record.username,
+          encryptPassword(this.key, record.password),
+          record.hostFingerprint || null,
+          categoryId,
+          createdAt,
+          record.updatedAt || createdAt,
+          record.lastConnectedAt || null
+        );
+      }
+      this.db.exec("COMMIT;");
+    } catch (error) {
+      try {
+        this.db.exec("ROLLBACK;");
+      } catch {
+      }
+      throw error;
+    }
+    return {
+      total: planned.length,
+      added,
+      updated: updatedIds.length,
+      removed: removedIds.length,
+      updatedIds,
+      removedIds
+    };
+  }
   close() {
     if (this.closed) return;
     this.closed = true;
@@ -22295,7 +22711,7 @@ var Store = class {
 };
 
 // src/server/index.mjs
-var APP_VERSION = "1.1.11";
+var APP_VERSION = "1.1.13";
 var BODY_LIMIT_BYTES = 256 * 1024;
 var HTML_CSP = [
   "default-src 'self'",
@@ -22359,7 +22775,7 @@ function methodNotAllowed(res, allowed) {
     })
   );
 }
-function readJsonBody(req) {
+function readJsonBody(req, maxBytes = BODY_LIMIT_BYTES) {
   return new Promise((resolve, reject) => {
     let settled = false;
     let size = 0;
@@ -22372,7 +22788,7 @@ function readJsonBody(req) {
     req.on("data", (chunk) => {
       if (settled) return;
       size += chunk.length;
-      if (size > BODY_LIMIT_BYTES) {
+      if (size > maxBytes) {
         finish(reject, new AppError("BODY_TOO_LARGE", "\u8BF7\u6C42\u5185\u5BB9\u8FC7\u5927", 413));
         req.resume();
         return;
@@ -22456,6 +22872,41 @@ async function start(context) {
         sqlite: true
       });
     }
+    if (pathname === "/api/categories") {
+      if (method === "GET") return sendJson(res, 200, { categories: store.listCategories() });
+      if (method === "POST") {
+        const body = await readJsonBody(req);
+        const category = store.createCategory(body);
+        logger.info("ssh.category.created", { categoryId: category.id });
+        return sendJson(res, 201, { category });
+      }
+      return methodNotAllowed(res, ["GET", "POST"]);
+    }
+    const categoryMatch = /^\/api\/categories\/([^/]+)$/.exec(pathname);
+    if (categoryMatch) {
+      const categoryId = normalizeCategoryId(safeDecode(categoryMatch[1]));
+      if (method === "PUT") {
+        const body = await readJsonBody(req);
+        const category = store.updateCategory(categoryId, body);
+        logger.info("ssh.category.updated", { categoryId: category.id });
+        return sendJson(res, 200, { category });
+      }
+      if (method === "DELETE") {
+        const result = store.deleteCategory(categoryId);
+        logger.info("ssh.category.deleted", { categoryId });
+        return sendJson(res, 200, { deleted: result });
+      }
+      return methodNotAllowed(res, ["PUT", "DELETE"]);
+    }
+    const serverCategoryMatch = /^\/api\/servers\/([^/]+)\/category$/.exec(pathname);
+    if (serverCategoryMatch) {
+      if (method !== "PUT") return methodNotAllowed(res, ["PUT"]);
+      const serverId = normalizeServerId(safeDecode(serverCategoryMatch[1]));
+      const body = await readJsonBody(req);
+      const server2 = store.setServerCategory(serverId, body);
+      logger.info("ssh.server.category_changed", { serverId: server2.id, categoryId: server2.categoryId });
+      return sendJson(res, 200, { server: server2 });
+    }
     if (pathname === "/api/servers") {
       if (method === "GET") return sendJson(res, 200, { servers: store.listServers() });
       if (method === "POST") {
@@ -22513,6 +22964,35 @@ async function start(context) {
         return sendJson(res, 200, { settings: store.setTheme(theme) });
       }
       return methodNotAllowed(res, ["GET", "PUT"]);
+    }
+    if (pathname === "/api/backup/export") {
+      if (method !== "POST") return methodNotAllowed(res, ["POST"]);
+      const body = await readJsonBody(req);
+      const passphrase = normalizeVaultPassphrase(body.passphrase);
+      const servers = store.exportServers();
+      const backup = await createVaultBackup(servers, passphrase, APP_VERSION);
+      logger.info("ssh.backup.exported", { serverCount: servers.length });
+      return sendJson(res, 200, { backup, serverCount: servers.length });
+    }
+    if (pathname === "/api/backup/import") {
+      if (method !== "POST") return methodNotAllowed(res, ["POST"]);
+      const body = await readJsonBody(req, VAULT_MAX_BACKUP_BYTES + 2 * 1024 * 1024);
+      const passphrase = normalizeVaultPassphrase(body.passphrase);
+      const mode = body.mode === void 0 ? "merge" : body.mode;
+      if (mode !== "merge" && mode !== "replace") throw invalid("导入方式不正确");
+      const records = await openVaultBackup(body.backup, passphrase);
+      const result = store.importServers(records, { mode });
+      for (const serverId of [...result.updatedIds, ...result.removedIds]) manager.closeForServer(serverId);
+      logger.info("ssh.backup.imported", {
+        mode,
+        total: result.total,
+        added: result.added,
+        updated: result.updated,
+        removed: result.removed
+      });
+      return sendJson(res, 200, {
+        result: { mode, total: result.total, added: result.added, updated: result.updated, removed: result.removed }
+      });
     }
     const streamMatch = /^\/api\/sessions\/([^/]+)\/stream$/.exec(pathname);
     if (streamMatch) {
