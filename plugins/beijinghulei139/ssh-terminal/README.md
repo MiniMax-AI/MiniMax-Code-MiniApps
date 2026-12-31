@@ -16,7 +16,7 @@ All screenshots and the GIF use synthetic data: servers are named as demo enviro
 
 *The eye button on a QUICK CONNECT card reveals that one address; the other cards and the history list stay masked.*
 
-![Connected terminal in the dark "豆沙暖棕" theme, with live CPU and memory usage in the sidebar](docs/screenshots/03-terminal-dark.png)
+![Connected terminal in a dark theme, with live CPU and memory usage in the sidebar](docs/screenshots/03-terminal-dark.png)
 
 *Connected session: the active server card shows live CPU and memory usage; the terminal header address is masked by default too.*
 
@@ -24,7 +24,7 @@ All screenshots and the GIF use synthetic data: servers are named as demo enviro
 
 *The eye button in the terminal header reveals that header's address only; the sidebar, QUICK CONNECT and history stay masked.*
 
-![The same connected terminal in the light "日光米白" (Solarized) theme](docs/screenshots/04-terminal-light.png)
+![The same connected terminal in a light theme](docs/screenshots/04-terminal-light.png)
 
 *The same session in a light theme — page and terminal colours switch together and the header stays masked.*
 
@@ -52,7 +52,7 @@ All screenshots and the GIF use synthetic data: servers are named as demo enviro
 - **Encrypted backup and restore** — the **备份** button in the top bar opens a dialog that exports all saved servers (id, name, host, port, username, password, host key fingerprint, timestamps) into one JSON file encrypted in the Node process with AES-256-GCM, using a 256-bit key derived from a master password you enter with scrypt (N=32768, r=8, p=1, random 16-byte salt; the derived key and passphrase are never stored or logged). Keep the exported file anywhere you like — for example upload it to the MiniMax Code 资料空间 (Space) — and on another computer choose that file in the same dialog, enter the same master password, and import: **合并导入** merges by server id (same-id entries are overwritten from the backup, other local servers stay) and **替换当前列表** clears the local list first. Decryption, payload parsing and validation of every record finish before any database write in a single transaction, so a wrong master password or damaged file leaves the local list unchanged and reports an error; imported passwords are re-encrypted with the local key. SSH sessions of replaced or removed servers are closed. There is no automatic cloud sync: uploading and downloading the file is manual, and forgetting the master password makes a backup unrecoverable.
 - **Host key pinning (trust on first use)** — the SSH host key fingerprint (SHA-256) is recorded when the first connection succeeds. A later connection presenting a different fingerprint is refused before authentication. After a legitimate reinstall or key rotation, edit the server, tick **清除已保存的主机指纹** and connect again to trust the new key.
 - **Recent connections** — the last 20 connections (name, endpoint snapshot, time) appear in the sidebar; entries for deleted servers remain marked "已删除". **清空记录** clears the history.
-- **Themes** — 10 palettes applied to both the page and the terminal: 森林墨绿, 暖纸米黄, 豆沙暖棕, 雾蓝浅灰, 暗夜靛蓝, 琥珀炭黑, 日光米白 (Solarized), 云紫奶白 (Catppuccin Latte), 德古拉暗紫 (Dracula) and 复古焦糖 (Gruvbox). The choice is saved server-side and cached in `localStorage` for the next load.
+- **Themes** — 10 eye-care palettes applied to both the page and the terminal: 极光绿 (dark aurora green), 云白 (light cloud white), 霞光橙 (dark warm orange), 同温层蓝 (light stratosphere blue), 南极星蓝 (deep antarctic blue), 星灰 (dark graphite gray), 曙光金 (light dawn gold), 云初黄 (light morning yellow), 银河紫 (dark galaxy purple) and 深空黑 (deep-space black). Each palette carries its own background, surface, text, accent and full 16-colour terminal set. The choice is saved server-side and cached in `localStorage` for the next load.
 
 ## Requirements
 
