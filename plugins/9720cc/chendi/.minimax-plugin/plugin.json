@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "name": "chendi",
+  "displayName": "沉底",
+  "version": "1.0.0",
+  "description": "把一团浆糊的想法追问到只剩一句，并把棘手的对话先练一遍。语音进，文字出。",
+  "author": "9720cc",
+  "icon": "icon.png",
+  "category": "Other",
+  "exampleQueries": [
+    "打开沉底，帮我把一件说不清的事理清楚",
+    "我要跟老板提涨薪，先帮我预演一下怎么开口"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}

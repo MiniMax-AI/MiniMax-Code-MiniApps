@@ -1,0 +1,1366 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>沉底</title>
+    <style>
+      :root,
+      [data-theme='light'] {
+        --mcode-bg: #ffffff;
+        --mcode-bg-secondary: #f5f5f5;
+        --mcode-surface: #ffffff;
+        --mcode-surface-muted: #fafafa;
+        --mcode-text: #171717;
+        --mcode-text-muted: #666666;
+        --mcode-text-subtle: #adadad;
+        --mcode-border: #0a0a0a14;
+        --mcode-border-strong: #0a0a0af2;
+        --mcode-accent: #0094fc;
+        --mcode-success: #04b54b;
+        --mcode-warning: #f56811;
+        --mcode-danger: #f73646;
+        --mcode-primary-action-bg: #171717;
+        --mcode-primary-action-text: #ffffff;
+      }
+      [data-theme='dark'] {
+        --mcode-bg: #171717;
+        --mcode-bg-secondary: #212121;
+        --mcode-surface: #262626;
+        --mcode-surface-muted: #232323;
+        --mcode-text: #ededed;
+        --mcode-text-muted: #949494;
+        --mcode-text-subtle: #666666;
+        --mcode-border: #ffffff14;
+        --mcode-border-strong: #fffffff2;
+        --mcode-accent: #0077d9;
+        --mcode-success: #009c3d;
+        --mcode-warning: #e25507;
+        --mcode-danger: #e31937;
+        --mcode-primary-action-bg: #ffffff;
+        --mcode-primary-action-text: #171717;
+      }
+      :root {
+        --content-w: 880px;
+        --radius-card: 12px;
+        --radius-control: 8px;
+        --accent-soft: color-mix(in srgb, var(--mcode-accent) 12%, transparent);
+        --hairline: 1px solid var(--mcode-border);
+      }
+
+      * { box-sizing: border-box; }
+      html, body { height: 100%; margin: 0; }
+      body {
+        background: var(--mcode-bg);
+        color: var(--mcode-text);
+        font-family: ui-sans-serif, -apple-system, system-ui, 'Segoe UI', Helvetica, Arial,
+          'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+        font-size: 14px;
+        line-height: 1.62;
+        -webkit-font-smoothing: antialiased;
+      }
+      .app { min-height: 100%; display: flex; flex-direction: column; }
+      .main { flex: 1; width: 100%; }
+
+      /* ---------- app bar ---------- */
+      .appbar {
+        position: sticky; top: 0; z-index: 20;
+        background: var(--mcode-bg);
+        border-bottom: var(--hairline);
+      }
+      .appbar-inner {
+        max-width: var(--content-w); margin: 0 auto; padding: 0 24px;
+        height: 56px; display: flex; align-items: center; gap: 18px;
+      }
+      .brand { display: flex; align-items: center; gap: 9px; min-width: 0; }
+      .brand-mark {
+        flex: none; width: 28px; height: 28px; border-radius: 9px;
+        display: inline-flex; align-items: center; justify-content: center;
+        background: var(--mcode-primary-action-bg); color: var(--mcode-primary-action-text);
+      }
+      .brand-name { font-size: 15px; font-weight: 600; letter-spacing: .02em; }
+      .brand-sep { width: 1px; height: 13px; background: var(--mcode-border-strong); opacity: .3; }
+      .brand-tag {
+        font-size: 12px; color: var(--mcode-text-subtle);
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      }
+      .tabs { display: flex; gap: 2px; margin-left: 4px; }
+      .tab {
+        position: relative; appearance: none; border: 0; background: transparent;
+        font: inherit; font-size: 13px; color: var(--mcode-text-muted);
+        padding: 0 11px; height: 56px; cursor: pointer;
+        transition: color 150ms ease-out;
+      }
+      .tab:hover { color: var(--mcode-text); }
+      .tab.is-active { color: var(--mcode-text); font-weight: 500; }
+      .tab.is-active::after {
+        content: ''; position: absolute; left: 11px; right: 11px; bottom: -1px;
+        height: 2px; border-radius: 2px 2px 0 0; background: var(--mcode-text);
+      }
+      .tab-count { margin-left: 6px; font-size: 11px; color: var(--mcode-text-subtle); }
+      .icon-btn {
+        margin-left: auto; appearance: none; width: 32px; height: 32px;
+        border-radius: var(--radius-control); cursor: pointer;
+        border: var(--hairline); background: var(--mcode-surface);
+        color: var(--mcode-text-muted);
+        display: inline-flex; align-items: center; justify-content: center;
+        transition: background 150ms ease-out, color 150ms ease-out;
+      }
+      .icon-btn:hover { background: var(--mcode-surface-muted); color: var(--mcode-text); }
+      [data-theme='dark'] .icon-sun { display: none; }
+      [data-theme='light'] .icon-moon { display: none; }
+
+      /* ---------- page head ---------- */
+      .pagehead { background: var(--mcode-bg-secondary); border-bottom: var(--hairline); }
+      .pagehead-inner { max-width: var(--content-w); margin: 0 auto; padding: 28px 24px 24px; }
+      .head-row { display: flex; align-items: center; gap: 12px; margin-bottom: 11px; }
+      .head-row:empty { display: none; }
+      .head-actions { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+      .eyebrow {
+        display: flex; align-items: center; gap: 7px; margin: 0;
+        font-size: 12px; color: var(--mcode-text-subtle);
+      }
+      .eyebrow svg { flex: none; }
+      .pagehead-title {
+        margin: 0; font-size: 22px; line-height: 1.44; font-weight: 600;
+        letter-spacing: -.01em; max-width: 22em; overflow-wrap: anywhere;
+      }
+      .lede { margin: 9px 0 0; font-size: 14px; color: var(--mcode-text-muted); max-width: 38em; }
+
+      /* ---------- settle meter ---------- */
+      .settle-row { display: flex; align-items: center; gap: 10px; margin-top: 15px; }
+      .settle-label { font-size: 12px; color: var(--mcode-text-muted); }
+      .settle { display: inline-flex; gap: 4px; }
+      .settle-seg {
+        width: 26px; height: 4px; border-radius: 2px;
+        background: var(--mcode-border-strong); opacity: .18;
+        transition: background 200ms ease-out, opacity 200ms ease-out;
+      }
+      .settle-seg.is-done { background: var(--mcode-text); opacity: .78; }
+      .settle-seg.is-current { background: var(--mcode-accent); opacity: 1; }
+
+      /* ---------- page body ---------- */
+      .pagebody { max-width: var(--content-w); margin: 0 auto; padding: 24px 24px 84px; }
+      .stack { display: flex; flex-direction: column; gap: 18px; }
+      .section + .section { margin-top: 4px; padding-top: 22px; border-top: var(--hairline); }
+      .section-label {
+        display: flex; align-items: center; gap: 8px;
+        margin: 0 0 11px; font-size: 12.5px; color: var(--mcode-text-muted);
+      }
+      .hint { font-size: 12px; color: var(--mcode-text-subtle); }
+      .foot-note { margin: 0; font-size: 12.5px; color: var(--mcode-text-subtle); }
+
+      /* ---------- composer ---------- */
+      .composer {
+        background: var(--mcode-surface);
+        border: var(--hairline);
+        border-radius: var(--radius-card);
+        overflow: hidden;
+        transition: border-color 150ms ease-out, box-shadow 150ms ease-out;
+      }
+      .composer:focus-within {
+        border-color: var(--mcode-accent);
+        box-shadow: 0 0 0 3px var(--accent-soft);
+      }
+      .composer-main { padding: 15px 18px 14px; }
+      .composer-label {
+        display: block; margin-bottom: 7px;
+        font-size: 12px; color: var(--mcode-text-muted);
+      }
+      .composer textarea {
+        display: block; width: 100%; border: 0; background: transparent; padding: 0;
+        font: inherit; font-size: 15px; line-height: 1.72; color: var(--mcode-text);
+        resize: vertical; min-height: 104px;
+      }
+      .composer textarea:focus { outline: none; }
+      .composer textarea::placeholder { color: var(--mcode-text-subtle); }
+      .composer-foot {
+        display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+        padding: 9px 14px 9px 18px;
+        border-top: var(--hairline);
+        background: var(--mcode-surface-muted);
+      }
+      .push-right { margin-left: auto; }
+      .rec-status { font-size: 12px; color: var(--mcode-accent); }
+      .rec-status.is-error { color: var(--mcode-danger); }
+
+      /* ---------- buttons ---------- */
+      .btn {
+        appearance: none; font: inherit; font-size: 13px; font-weight: 500; line-height: 1;
+        border-radius: var(--radius-control); cursor: pointer;
+        height: 36px; padding: 0 14px;
+        display: inline-flex; align-items: center; gap: 7px; white-space: nowrap;
+        border: var(--hairline); background: var(--mcode-surface); color: var(--mcode-text);
+        transition: background 150ms ease-out, border-color 150ms ease-out,
+          color 150ms ease-out, opacity 150ms ease-out;
+      }
+      .btn:hover { background: var(--mcode-surface-muted); }
+      .btn:focus-visible { outline: 2px solid var(--mcode-accent); outline-offset: 2px; }
+      .btn[disabled] { opacity: .45; cursor: not-allowed; }
+      .btn-primary {
+        background: var(--mcode-primary-action-bg);
+        color: var(--mcode-primary-action-text); border-color: transparent;
+      }
+      .btn-primary:hover { background: var(--mcode-primary-action-bg); opacity: .86; }
+      .btn-ghost { background: transparent; }
+      .btn-ghost:hover { background: var(--mcode-surface-muted); }
+      .btn-text {
+        background: transparent; border-color: transparent; color: var(--mcode-accent);
+        height: 32px; padding: 0 8px; font-weight: 400;
+      }
+      .btn-text:hover { background: var(--mcode-surface-muted); }
+      .btn-danger { color: var(--mcode-danger); }
+      .btn-danger:hover { background: color-mix(in srgb, var(--mcode-danger) 8%, transparent); }
+      .btn-confirm {
+        color: var(--mcode-danger);
+        border-color: color-mix(in srgb, var(--mcode-danger) 45%, transparent);
+        background: color-mix(in srgb, var(--mcode-danger) 9%, transparent);
+      }
+      .btn-confirm:hover {
+        background: color-mix(in srgb, var(--mcode-danger) 14%, transparent);
+      }
+      .btn.is-recording {
+        border-color: var(--mcode-danger); color: var(--mcode-danger);
+        background: color-mix(in srgb, var(--mcode-danger) 8%, transparent);
+      }
+      .btn.is-recording svg { animation: micPulse 1.2s ease-in-out infinite; }
+      @keyframes micPulse { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
+      .actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+      /* ---------- transcript ---------- */
+      .transcript { list-style: none; margin: 0; padding: 0; }
+      .transcript li { padding: 13px 0; border-top: var(--hairline); }
+      .transcript li:first-child { border-top: 0; padding-top: 0; }
+      .tq { display: flex; align-items: baseline; gap: 9px; }
+      .tq-axis {
+        flex: none; font-size: 11.5px; color: var(--mcode-text-subtle);
+        min-width: 46px;
+      }
+      .tq p { margin: 0; font-size: 14px; color: var(--mcode-text-muted); }
+      .tanswer {
+        margin: 8px 0 0 55px; padding-left: 12px;
+        border-left: 2px solid var(--mcode-accent);
+        font-size: 14.5px; line-height: 1.6;
+      }
+
+      /* ---------- options ---------- */
+      .opt-list { display: flex; flex-direction: column; gap: 8px; }
+      .opt, .opt-card {
+        appearance: none; font: inherit; color: var(--mcode-text);
+        border: var(--hairline); background: var(--mcode-surface);
+        border-radius: 10px; cursor: pointer; text-align: left;
+        transition: border-color 150ms ease-out, background 150ms ease-out,
+          box-shadow 150ms ease-out;
+      }
+      .opt:hover, .opt-card:hover {
+        border-color: var(--mcode-border-strong);
+        background: var(--mcode-surface-muted);
+      }
+      .opt:focus-visible, .opt-card:focus-visible {
+        outline: 2px solid var(--mcode-accent); outline-offset: 2px;
+      }
+      .opt {
+        display: flex; align-items: flex-start; gap: 12px; width: 100%;
+        padding: 13px 15px; font-size: 14.5px; line-height: 1.6;
+      }
+      .opt-mark {
+        flex: none; width: 16px; height: 16px; margin-top: 3px; border-radius: 50%;
+        border: 1.5px solid var(--mcode-text-subtle);
+        transition: border-color 150ms ease-out, background 150ms ease-out;
+      }
+      .opt:hover .opt-mark { border-color: var(--mcode-accent); }
+      .opt-text { flex: 1; }
+      .opt-note { display: block; margin-top: 3px; font-size: 12px; color: var(--mcode-text-subtle); }
+      .opt-card { display: block; width: 100%; padding: 14px 16px; }
+      .opt-card-top { display: flex; align-items: center; gap: 10px; margin-bottom: 9px; }
+      .opt-card .tone {
+        display: inline-flex; align-items: center; font-size: 11.5px; line-height: 1;
+        padding: 4px 9px; border-radius: 999px;
+        background: var(--mcode-surface-muted); color: var(--mcode-text-muted);
+        border: var(--hairline);
+      }
+      .opt-card p { margin: 0; font-size: 14.5px; line-height: 1.62; }
+      .opt-card.is-picked { border-color: var(--mcode-accent); box-shadow: 0 0 0 1px var(--mcode-accent); }
+
+      .free { display: flex; gap: 8px; }
+      .free input {
+        flex: 1; height: 38px; font: inherit; font-size: 14px; padding: 0 12px;
+        border-radius: var(--radius-control); border: var(--hairline);
+        background: var(--mcode-surface-muted); color: var(--mcode-text);
+        transition: border-color 150ms ease-out, box-shadow 150ms ease-out;
+      }
+      .free input:focus {
+        outline: none; border-color: var(--mcode-accent);
+        box-shadow: 0 0 0 3px var(--accent-soft);
+      }
+      .free input::placeholder { color: var(--mcode-text-subtle); }
+
+      /* ---------- scene / chosen ---------- */
+      .scene, .restate {
+        display: flex; align-items: baseline; gap: 12px;
+        padding: 12px 15px; border-radius: 10px;
+        background: var(--mcode-surface-muted); border: var(--hairline);
+      }
+      .scene-label, .restate-label {
+        flex: none; font-size: 11.5px; color: var(--mcode-text-subtle);
+      }
+      .scene p, .restate p { margin: 0; font-size: 13.5px; color: var(--mcode-text-muted); }
+      .chosen {
+        border: 1px solid var(--mcode-accent); border-radius: var(--radius-card);
+        padding: 14px 16px; background: var(--mcode-surface);
+      }
+      .chosen-label {
+        display: block; margin-bottom: 5px;
+        font-size: 11.5px; color: var(--mcode-text-subtle);
+      }
+      .chosen p { margin: 0; font-size: 15px; line-height: 1.62; }
+
+      /* ---------- exchanges ---------- */
+      .exchange-log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+      .exchange {
+        border: var(--hairline); border-radius: var(--radius-card);
+        padding: 14px 16px; background: var(--mcode-surface);
+      }
+      .exchange-tag { font-size: 11.5px; color: var(--mcode-text-subtle); }
+      .exchange-theirs { margin: 4px 0 13px; font-size: 14px; color: var(--mcode-text-muted); }
+      .exchange-yours { margin: 4px 0 0; font-size: 14.5px; line-height: 1.6; }
+      .exchange-pitfall {
+        display: flex; align-items: flex-start; gap: 6px;
+        margin: 11px 0 0; font-size: 12.5px; color: var(--mcode-warning);
+      }
+      .exchange-pitfall svg { flex: none; margin-top: 2px; }
+
+      /* ---------- result ---------- */
+      .proposition-card {
+        border: var(--hairline); border-left: 3px solid var(--mcode-accent);
+        border-radius: var(--radius-card); background: var(--mcode-surface);
+        padding: 17px 20px;
+      }
+      .proposition {
+        display: block; width: 100%; border: 0; background: transparent; padding: 0;
+        font: inherit; font-size: 18px; line-height: 1.62; font-weight: 500;
+        color: var(--mcode-text); resize: none;
+      }
+      .proposition:focus { outline: none; }
+      .proposition-card .hint { margin: 10px 0 0; }
+      .deflist { margin: 0; display: flex; flex-direction: column; }
+      .deflist > div {
+        display: flex; gap: 16px; padding: 13px 0; border-top: var(--hairline);
+      }
+      .deflist > div:first-child { border-top: 0; }
+      .deflist dt { flex: 0 0 92px; font-size: 12.5px; color: var(--mcode-text-subtle); }
+      .deflist dd { margin: 0; flex: 1; font-size: 14.5px; line-height: 1.6; }
+      .deflist-sm > div { padding: 9px 0; }
+      .deflist-sm dt { flex: 0 0 76px; font-size: 12px; }
+      .deflist-sm dd { font-size: 13.5px; color: var(--mcode-text-muted); }
+
+      .script { list-style: none; margin: 0; padding: 0; }
+      .script li { display: flex; gap: 15px; padding: 16px 0; border-top: var(--hairline); }
+      .script li:first-child { border-top: 0; padding-top: 0; }
+      .script-num {
+        flex: none; width: 26px; padding-top: 2px;
+        font-size: 13px; font-weight: 600; color: var(--mcode-text-subtle);
+        font-variant-numeric: tabular-nums;
+      }
+      .script-body { flex: 1; }
+      .script-label { display: block; margin-bottom: 5px; font-size: 12px; color: var(--mcode-text-subtle); }
+      .script p { margin: 0; font-size: 15.5px; line-height: 1.66; }
+      .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+      .panel {
+        border: var(--hairline); border-radius: var(--radius-card);
+        padding: 15px 17px; background: var(--mcode-surface);
+      }
+      .panel h3 {
+        margin: 0 0 10px; font-size: 13px; font-weight: 600;
+        display: flex; align-items: center; gap: 7px;
+      }
+      .panel ul { margin: 0; padding-left: 17px; font-size: 13.5px; color: var(--mcode-text-muted); }
+      .panel li { margin-bottom: 6px; }
+      .panel li:last-child { margin-bottom: 0; }
+      .panel li::marker { color: var(--mcode-text-subtle); }
+
+      /* ---------- library ---------- */
+      .card-list { display: flex; flex-direction: column; gap: 14px; }
+      .card-item {
+        border: var(--hairline); border-radius: var(--radius-card);
+        padding: 16px 18px; background: var(--mcode-surface);
+      }
+      .card-item-head { display: flex; align-items: center; gap: 9px; margin-bottom: 10px; }
+      .tag {
+        display: inline-flex; align-items: center; font-size: 11.5px; line-height: 1;
+        padding: 4px 9px; border-radius: 999px;
+        background: var(--mcode-surface-muted); color: var(--mcode-text-muted);
+        border: var(--hairline);
+      }
+      .card-item-head time { margin-left: auto; font-size: 11.5px; color: var(--mcode-text-subtle); }
+      .card-prop { margin: 0 0 12px; font-size: 15.5px; font-weight: 500; line-height: 1.56; }
+
+      /* ---------- states ---------- */
+      .empty {
+        border: var(--hairline); border-radius: var(--radius-card);
+        padding: 40px 24px; text-align: center; background: var(--mcode-surface);
+      }
+      .empty-icon {
+        display: inline-flex; align-items: center; justify-content: center;
+        width: 38px; height: 38px; border-radius: 11px; margin-bottom: 12px;
+        background: var(--mcode-surface-muted); color: var(--mcode-text-subtle);
+        border: var(--hairline);
+      }
+      .empty h3 { margin: 0 0 5px; font-size: 14px; font-weight: 600; }
+      .empty p { margin: 0; font-size: 13px; color: var(--mcode-text-muted); }
+      .alert {
+        border: 1px solid color-mix(in srgb, var(--mcode-danger) 38%, transparent);
+        background: color-mix(in srgb, var(--mcode-danger) 7%, transparent);
+        color: var(--mcode-danger); border-radius: var(--radius-control);
+        padding: 11px 14px; font-size: 13px;
+      }
+      .notice {
+        display: flex; align-items: flex-start; gap: 8px;
+        border: var(--hairline); background: var(--mcode-surface-muted);
+        color: var(--mcode-text-muted); border-radius: var(--radius-control);
+        padding: 10px 13px; font-size: 12.5px;
+      }
+      .notice svg { flex: none; margin-top: 2px; }
+      .loading {
+        display: flex; flex-direction: column; align-items: center;
+        text-align: center; padding: 60px 24px;
+      }
+      .spinner {
+        width: 20px; height: 20px; border-radius: 50%;
+        border: 2px solid var(--mcode-border-strong); border-top-color: var(--mcode-accent);
+        opacity: .75; animation: spin 800ms linear infinite;
+      }
+      @keyframes spin { to { transform: rotate(360deg); } }
+      .loading p { margin: 16px 0 0; font-size: 13.5px; color: var(--mcode-text-muted); }
+      .skeleton { margin-top: 28px; width: min(420px, 100%); display: flex; flex-direction: column; gap: 10px; }
+      .skeleton span {
+        height: 9px; border-radius: 5px; background: var(--mcode-surface-muted);
+        animation: breathe 1.5s ease-in-out infinite;
+      }
+      .skeleton span:nth-child(2) { width: 76%; animation-delay: .16s; }
+      .skeleton span:nth-child(3) { width: 52%; animation-delay: .32s; }
+      @keyframes breathe { 0%, 100% { opacity: .45; } 50% { opacity: 1; } }
+
+      @media (prefers-reduced-motion: reduce) {
+        *, *::before, *::after {
+          animation-duration: .01ms !important;
+          animation-iteration-count: 1 !important;
+          transition-duration: .01ms !important;
+        }
+        .spinner { animation: none !important; border-top-color: var(--mcode-accent); }
+        .btn.is-recording svg { animation: none !important; }
+      }
+      @media (max-width: 720px) {
+        .appbar-inner { padding: 0 16px; gap: 12px; }
+        .brand-tag, .brand-sep { display: none; }
+        .pagehead-inner { padding: 22px 16px 20px; }
+        .pagebody { padding: 18px 16px 64px; }
+        .two-col { grid-template-columns: 1fr; }
+        .tanswer { margin-left: 0; }
+        .pagehead-title { font-size: 19px; }
+      }
+      @media (max-width: 460px) {
+        .tabs { margin-left: 0; }
+        .tab { padding: 0 8px; }
+        .brand-mark { display: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="app">
+      <header class="appbar">
+        <div class="appbar-inner">
+          <div class="brand">
+            <span class="brand-mark" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+                <circle cx="12" cy="5" r="2.5" fill="currentColor" />
+                <path d="M12 8.8v6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+                <path d="M7.8 15.2 12 19.6l4.2-4.4" stroke="currentColor" stroke-width="1.7"
+                  stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </span>
+            <span class="brand-name">沉底</span>
+            <span class="brand-sep" aria-hidden="true"></span>
+            <span class="brand-tag">把想不清楚的事，说到只剩一句</span>
+          </div>
+          <nav class="tabs" aria-label="主要视图">
+            <button type="button" class="tab is-active" data-view="clarify">澄清</button>
+            <button type="button" class="tab" data-view="rehearse">预演</button>
+            <button type="button" class="tab" data-view="library">
+              观点库<span class="tab-count" id="library-count"></span>
+            </button>
+          </nav>
+          <button type="button" class="icon-btn" id="theme-toggle" aria-label="切换到深色主题">
+            <svg class="icon-sun" width="15" height="15" viewBox="0 0 24 24" fill="none"
+              stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"
+              aria-hidden="true">
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2.4v2.2M12 19.4v2.2M2.4 12h2.2M19.4 12h2.2M5.2 5.2l1.6 1.6M17.2 17.2l1.6 1.6M18.8 5.2l-1.6 1.6M6.8 17.2l-1.6 1.6" />
+            </svg>
+            <svg class="icon-moon" width="15" height="15" viewBox="0 0 24 24" fill="none"
+              stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"
+              aria-hidden="true">
+              <path d="M20.4 13.1A8.6 8.6 0 1 1 10.9 3.6a6.9 6.9 0 0 0 9.5 9.5Z" />
+            </svg>
+          </button>
+        </div>
+      </header>
+      <main class="main" id="main"></main>
+    </div>
+
+    <script>
+      (function () {
+        'use strict';
+
+        var SPEECH_AUDIO_FORMAT = { sampleRate: 16000, channelCount: 1, sampleFormat: 's16' };
+        var main = document.getElementById('main');
+        var state = { view: 'clarify', draft: null, cards: [], busy: false, error: '', hint: '' };
+
+        var HINTS = [
+          '正在找最含糊的那一处…',
+          '正在用你说过的话拼候选答案…',
+          '正在把几个念头收到一个点上…',
+          '正在把结论压成一句话…'
+        ];
+
+        // ------------------------------------------------------------ icons
+        var ICONS = {
+          layers: '<path d="M12 3.6 20.4 8 12 12.4 3.6 8 12 3.6Z"/><path d="M3.6 12.3 12 16.7l8.4-4.4"/><path d="M3.6 16.5 12 20.9l8.4-4.4"/>',
+          mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.4a6.5 6.5 0 0 0 13 0"/><path d="M12 17.9V21"/>',
+          arrow: '<path d="M4.8 12h13.4"/><path d="M13.2 6.8 18.4 12l-5.2 5.2"/>',
+          check: '<path d="M4.8 12.4 9.6 17.2 19.2 6.8"/>',
+          info: '<circle cx="12" cy="12" r="8.6"/><path d="M12 11.2v5.4"/><path d="M12 7.9v.2"/>',
+          talk: '<path d="M20.4 12.2c0 3.9-3.8 7-8.4 7a10 10 0 0 1-2.6-.34L4 20.4l1.5-3.7A6.6 6.6 0 0 1 3.6 12.2c0-3.9 3.8-7 8.4-7s8.4 3.1 8.4 7Z"/>',
+          folder: '<path d="M3.6 6.6A1.6 1.6 0 0 1 5.2 5h3.6l2 2.4h8a1.6 1.6 0 0 1 1.6 1.6v8.4a1.6 1.6 0 0 1-1.6 1.6H5.2a1.6 1.6 0 0 1-1.6-1.6Z"/>',
+          warn: '<path d="M12 4.6 21 19.4H3Z"/><path d="M12 10v4"/><path d="M12 16.8v.2"/>'
+        };
+
+        function icon(name, size) {
+          var s = size || 16;
+          return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none"' +
+            ' stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"' +
+            ' aria-hidden="true">' + ICONS[name] + '</svg>';
+        }
+
+        // ------------------------------------------------------------ utils
+        function esc(value) {
+          return String(value == null ? '' : value)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+        }
+        function $(id) { return document.getElementById(id); }
+        function qs(sel, root) { return (root || document).querySelector(sel); }
+        function qsa(sel, root) {
+          return Array.prototype.slice.call((root || document).querySelectorAll(sel));
+        }
+        function on(node, event, handler) {
+          if (node) node.addEventListener(event, handler);
+        }
+
+        async function api(path, body, method) {
+          var options = {
+            method: method || (body ? 'POST' : 'GET'),
+            headers: { 'content-type': 'application/json' }
+          };
+          if (body) options.body = JSON.stringify(body);
+          var response = await fetch(path, options);
+          var payload = null;
+          try { payload = await response.json(); } catch (error) { payload = null; }
+          if (!response.ok) {
+            throw new Error((payload && payload.message) || '没能处理这个请求');
+          }
+          return payload;
+        }
+
+        // ------------------------------------------------------- view pieces
+        function pageHead(opts) {
+          var row = '';
+          if (opts.eyebrow || opts.actions) {
+            row = '<div class="head-row">' +
+              (opts.eyebrow ? '<p class="eyebrow">' + opts.eyebrow + '</p>' : '') +
+              (opts.actions ? '<div class="head-actions">' + opts.actions + '</div>' : '') +
+              '</div>';
+          }
+          return '<header class="pagehead"><div class="pagehead-inner">' + row +
+            '<h1 class="pagehead-title">' + esc(opts.title) + '</h1>' +
+            (opts.meter || '') +
+            (opts.lede ? '<p class="lede">' + esc(opts.lede) + '</p>' : '') +
+            '</div></header>';
+        }
+
+        function settleMeter(total, current, label) {
+          var segs = '';
+          for (var i = 0; i < total; i += 1) {
+            var cls = i < current ? ' is-done' : (i === current ? ' is-current' : '');
+            segs += '<span class="settle-seg' + cls + '"></span>';
+          }
+          return '<div class="settle-row"><span class="settle-label">' + esc(label) + '</span>' +
+            '<span class="settle" aria-hidden="true">' + segs + '</span></div>';
+        }
+
+        function composer(opts) {
+          return '<div class="composer"><div class="composer-main">' +
+            '<label class="composer-label" for="' + opts.inputId + '">' + esc(opts.label) + '</label>' +
+            '<textarea id="' + opts.inputId + '" rows="' + opts.rows + '" placeholder="' +
+            esc(opts.placeholder) + '"></textarea>' +
+            '</div><div class="composer-foot">' +
+            '<button type="button" class="btn btn-ghost" id="' + opts.micId + '" aria-describedby="' +
+            opts.hintId + '">' + icon('mic', 15) + '按住说话</button>' +
+            '<span class="hint" id="' + opts.hintId + '">' + esc(opts.hint) + '</span>' +
+            '<span class="rec-status" id="' + opts.statusId + '" role="status" aria-live="polite"></span>' +
+            '<button type="button" class="btn btn-primary push-right" id="' + opts.actionId + '">' +
+            esc(opts.actionLabel) + icon('arrow', 15) + '</button>' +
+            '</div></div>';
+        }
+
+        function errorBlock() {
+          if (!state.error) return '';
+          return '<div class="alert" role="alert">' + esc(state.error) + '</div>';
+        }
+
+        function noticeBlock() {
+          if (!state.draft || !state.draft.notice) return '';
+          return '<div class="notice">' + icon('info', 14) + '<span>' + esc(state.draft.notice) + '</span></div>';
+        }
+
+        // ------------------------------------------------------- speech input
+        function toInt16(samples) {
+          var out = new Int16Array(samples.length);
+          for (var i = 0; i < samples.length; i += 1) {
+            var s = Math.max(-1, Math.min(1, samples[i] || 0));
+            out[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+          }
+          return out;
+        }
+
+        function startSpeechCapture() {
+          return navigator.mediaDevices
+            .getUserMedia({
+              audio: {
+                channelCount: 1,
+                echoCancellation: true,
+                autoGainControl: true,
+                noiseSuppression: true
+              }
+            })
+            .then(function (stream) {
+              var audioContext = new AudioContext({ sampleRate: SPEECH_AUDIO_FORMAT.sampleRate });
+              var source = audioContext.createMediaStreamSource(stream);
+              var processor = audioContext.createScriptProcessor(4096, 1, 1);
+              var chunks = [];
+              var level = 0;
+              processor.onaudioprocess = function (event) {
+                var input = event.inputBuffer.getChannelData(0);
+                chunks.push(toInt16(input));
+                var sum = 0;
+                for (var i = 0; i < input.length; i += 1) {
+                  sum += (input[i] || 0) * (input[i] || 0);
+                }
+                level = Math.min(1, Math.sqrt(sum / input.length) / 0.15);
+              };
+              source.connect(processor);
+              processor.connect(audioContext.destination);
+
+              function teardown() {
+                try { processor.disconnect(); source.disconnect(); } catch (error) { /* noop */ }
+                stream.getTracks().forEach(function (track) { track.stop(); });
+                audioContext.close().catch(function () { /* noop */ });
+              }
+
+              return {
+                get level() { return level; },
+                stop: function () {
+                  teardown();
+                  var total = chunks.reduce(function (sum, chunk) { return sum + chunk.length; }, 0);
+                  var pcm = new Int16Array(total);
+                  var offset = 0;
+                  for (var k = 0; k < chunks.length; k += 1) {
+                    pcm.set(chunks[k], offset);
+                    offset += chunks[k].length;
+                  }
+                  return pcm;
+                },
+                cancel: teardown
+              };
+            });
+        }
+
+        function wireMic(button, statusEl, targetEl) {
+          if (!button) return;
+          var starting = null;
+
+          function setStatus(text, isError) {
+            if (!statusEl) return;
+            statusEl.textContent = text || '';
+            statusEl.className = 'rec-status' + (isError ? ' is-error' : '');
+          }
+
+          function begin() {
+            if (starting) return;
+            var speech = window.miniapp && window.miniapp.speech;
+            if (!speech) {
+              setStatus('这个环境不支持语音识别，打字也一样。', true);
+              return;
+            }
+            button.classList.add('is-recording');
+            setStatus('录音中…');
+            starting = startSpeechCapture().catch(function (error) {
+              starting = null;
+              button.classList.remove('is-recording');
+              var denied = error && error.name === 'NotAllowedError';
+              setStatus(
+                denied
+                  ? '插件详情里打开「使用麦克风」才能录音。'
+                  : '麦克风打不开，用打字也行。',
+                true
+              );
+              return null;
+            });
+          }
+
+          async function end() {
+            var pending = starting;
+            starting = null;
+            button.classList.remove('is-recording');
+            var capture = pending ? await pending : null;
+            if (!capture) { setStatus(''); return; }
+            var audio = capture.stop();
+            if (!audio.length) {
+              setStatus('没听到声音，再来一次。', true);
+              return;
+            }
+            setStatus('转写中…');
+            try {
+              var result = await window.miniapp.speech.transcribe({
+                audio: audio,
+                format: SPEECH_AUDIO_FORMAT
+              });
+              targetEl.value = (result && result.text) || '';
+              setStatus('');
+              targetEl.focus();
+            } catch (error) {
+              var code = error && error.code ? error.code : 'failed';
+              var denied = code === 'PERMISSION_DENIED';
+              setStatus(denied ? '麦克风权限被关掉了。' : '转写没成功，用打字也行。', true);
+            }
+          }
+
+          on(button, 'pointerdown', function (event) {
+            try { button.setPointerCapture(event.pointerId); } catch (error) { /* noop */ }
+            begin();
+          });
+          on(button, 'lostpointercapture', function () { void end(); });
+          on(button, 'keydown', function (event) {
+            if (event.key === ' ' || event.key === 'Enter') {
+              event.preventDefault();
+              begin();
+            }
+          });
+          on(button, 'keyup', function (event) {
+            if (event.key === ' ' || event.key === 'Enter') {
+              event.preventDefault();
+              void end();
+            }
+          });
+        }
+
+        // ------------------------------------------------------------ render
+        function render() {
+          if (state.busy) {
+            main.innerHTML =
+              '<div class="pagebody"><section class="loading" role="status" aria-live="polite">' +
+              '<div class="spinner"></div>' +
+              '<p>' + esc(state.hint || '正在沉底…') + '</p>' +
+              '<div class="skeleton" aria-hidden="true"><span></span><span></span><span></span></div>' +
+              '</section></div>';
+            return;
+          }
+          if (state.view === 'clarify') renderClarify();
+          else if (state.view === 'rehearse') renderRehearse();
+          else renderLibrary();
+          updateCount();
+        }
+
+        function updateCount() {
+          var badge = $('library-count');
+          if (badge) badge.textContent = state.cards.length ? String(state.cards.length) : '';
+        }
+
+        function renderClarify() {
+          var draft = state.draft;
+          if (!draft) {
+            main.innerHTML =
+              pageHead({
+                eyebrow: icon('layers', 14) + '<span>澄清 · 第 1 步</span>',
+                title: '现在，什么在你脑子里搅成一团？',
+                lede: '说出来就行，不用组织语言。越乱越好——乱的地方才是要沉底的地方。'
+              }) +
+              '<div class="pagebody"><div class="stack">' +
+              errorBlock() +
+              composer({
+                inputId: 'raw-input',
+                rows: 5,
+                label: '把那句话放这儿',
+                placeholder: '比如：跟老板提涨薪这事，我拖了两个月，每次想说都咽回去，不知道怎么开口。',
+                micId: 'mic-btn',
+                hintId: 'mic-hint',
+                hint: '按住不放，说完松手',
+                statusId: 'rec-status',
+                actionId: 'start-btn',
+                actionLabel: '开始澄清'
+              }) +
+              '<p class="foot-note">追问最多 4 轮，每轮只问一个变量。中途随时可以说「够了」。</p>' +
+              '</div></div>';
+            wireMic($('mic-btn'), $('rec-status'), $('raw-input'));
+            on($('start-btn'), 'click', function () {
+              var text = $('raw-input').value.trim();
+              if (!text) { state.error = '先说点什么，哪怕只有一句。'; render(); return; }
+              startClarify(text);
+            });
+            return;
+          }
+
+          if (draft.status === 'done') { renderClarifyResult(); return; }
+
+          var question = draft.question || {};
+          var round = draft.history.length + 1;
+
+          var transcript = '';
+          draft.history.forEach(function (item) {
+            transcript += '<li>' +
+              '<div class="tq"><span class="tq-axis">' + esc(item.axis || '') + '</span>' +
+              '<p>' + esc(item.question) + '</p></div>' +
+              '<p class="tanswer">' + esc(item.answer) + '</p>' +
+              '</li>';
+          });
+
+          var options = '';
+          (question.options || []).forEach(function (option) {
+            options += '<button type="button" class="opt" data-answer="' + esc(option.text) + '">' +
+              '<span class="opt-mark" aria-hidden="true"></span>' +
+              '<span class="opt-text">' + esc(option.text) +
+              (option.note ? '<span class="opt-note">' + esc(option.note) + '</span>' : '') +
+              '</span></button>';
+          });
+
+          main.innerHTML =
+            pageHead({
+              eyebrow: icon('layers', 14) + '<span>澄清中</span>',
+              title: question.question || '',
+              meter: settleMeter(4, draft.history.length, '第 ' + Math.min(round, 4) + ' 问 / 共 4 问'),
+              lede: '选一个最接近的，或者自己写一句',
+              actions: '<button type="button" class="btn btn-text" id="skip-btn">够了，直接给结论</button>'
+            }) +
+            '<div class="pagebody"><div class="stack">' +
+            noticeBlock() +
+            errorBlock() +
+            (question.restatement
+              ? '<div class="restate"><span class="restate-label">你说的</span><p>' +
+                esc(question.restatement) + '</p></div>'
+              : '') +
+            (transcript
+              ? '<section class="section"><p class="section-label">前面问过的</p>' +
+                '<ul class="transcript">' + transcript + '</ul></section>'
+              : '') +
+            '<section class="section"><p class="section-label">选一个，或者自己写</p>' +
+            '<div class="opt-list" id="opt-list">' + options + '</div>' +
+            '<form class="free" id="free-form" style="margin-top:10px">' +
+            '<input type="text" id="free-input" placeholder="都不对，我自己说" autocomplete="off" />' +
+            '<button type="submit" class="btn btn-secondary">说</button>' +
+            '</form></section>' +
+            '<div class="actions">' +
+            '<button type="button" class="btn btn-text btn-danger" id="reset-btn">重新开始</button>' +
+            '</div>' +
+            '</div></div>';
+
+          qsa('#opt-list .opt').forEach(function (button) {
+            on(button, 'click', function () {
+              void answerClarify(button.getAttribute('data-answer'));
+            });
+          });
+          on($('free-form'), 'submit', function (event) {
+            event.preventDefault();
+            var input = $('free-input');
+            var value = input.value.trim();
+            if (!value) return;
+            void answerClarify(value);
+          });
+          on($('skip-btn'), 'click', function () {
+            void actClarify('skip');
+          });
+          on($('reset-btn'), 'click', function () {
+            resetDraft();
+          });
+        }
+
+        function renderClarifyResult() {
+          var draft = state.draft;
+          var result = draft.result || {};
+          main.innerHTML =
+            pageHead({
+              eyebrow: icon('check', 14) + '<span>澄清完成</span>',
+              title: '你其实在说'
+            }) +
+            '<div class="pagebody"><div class="stack">' +
+            noticeBlock() +
+            errorBlock() +
+            '<div class="proposition-card">' +
+            '<textarea id="prop-input" class="proposition" rows="2" aria-label="一句话命题"></textarea>' +
+            '<p class="hint">点一下可以改成你能直接对别人复述的样子</p>' +
+            '</div>' +
+            '<dl class="deflist">' +
+            '<div><dt>卡在哪</dt><dd>' + esc(result.core || '—') + '</dd></div>' +
+            '<div><dt>下一步</dt><dd>' + esc(result.nextMove || '—') + '</dd></div>' +
+            '<div><dt>第一句话</dt><dd>' + esc(result.opening || '—') + '</dd></div>' +
+            '<div><dt>如果被反问</dt><dd>' + esc(result.counterLine || '—') + '</dd></div>' +
+            '</dl>' +
+            '<div class="actions">' +
+            '<button type="button" class="btn btn-primary" id="save-btn">存进观点库' + icon('arrow', 15) + '</button>' +
+            '<button type="button" class="btn btn-secondary" id="new-btn">再来一件</button>' +
+            '</div>' +
+            '</div></div>';
+          $('prop-input').value = result.proposition || '';
+          on($('save-btn'), 'click', function () { void saveDraft(); });
+          on($('new-btn'), 'click', function () { resetDraft(); });
+        }
+
+        function renderRehearse() {
+          var draft = state.draft;
+          if (!draft) {
+            main.innerHTML =
+              pageHead({
+                eyebrow: icon('talk', 14) + '<span>预演 · 第 1 步</span>',
+                title: '你等下要面对什么？',
+                lede: '谁、什么场合、你要拿到什么。越具体，台词就越像你平时说的话。'
+              }) +
+              '<div class="pagebody"><div class="stack">' +
+              errorBlock() +
+              composer({
+                inputId: 'scene-input',
+                rows: 4,
+                label: '把场面说清楚',
+                placeholder: '比如：下周要跟老板提涨薪，一对一，他很忙，只有十分钟。',
+                micId: 'scene-mic',
+                hintId: 'scene-hint',
+                hint: '按住不放，说完松手',
+                statusId: 'scene-rec',
+                actionId: 'go-btn',
+                actionLabel: '开始预演'
+              }) +
+              '<p class="foot-note">会给三个开口版本，再练三种对方的反应。</p>' +
+              '</div></div>';
+            wireMic($('scene-mic'), $('scene-rec'), $('scene-input'));
+            on($('go-btn'), 'click', function () {
+              var text = $('scene-input').value.trim();
+              if (!text) { state.error = '先说说是什么场面。'; render(); return; }
+              startRehearse(text);
+            });
+            return;
+          }
+
+          if (draft.status === 'done') { renderRehearseResult(); return; }
+
+          if (draft.status === 'pick-opening') {
+            var cards = '';
+            (draft.openings || []).forEach(function (item, index) {
+              cards += '<button type="button" class="opt-card" data-index="' + index + '">' +
+                '<span class="opt-card-top"><span class="tone">' + esc(item.tone) + '</span></span>' +
+                '<p>' + esc(item.text) + '</p></button>';
+            });
+            main.innerHTML =
+              pageHead({
+                eyebrow: icon('talk', 14) + '<span>预演 · 开场白</span>',
+                title: '选一句开口的',
+                lede: '三个版本，挑最像你会说的那个',
+                meter: settleMeter(3, 0, '第 1 轮 / 共 3 轮')
+              }) +
+              '<div class="pagebody"><div class="stack">' +
+              noticeBlock() +
+              errorBlock() +
+              '<div class="scene"><span class="scene-label">场面</span><p>' + esc(draft.scene) + '</p></div>' +
+              '<section class="section"><p class="section-label">三个开口版本</p>' +
+              '<div class="opt-list">' + cards + '</div></section>' +
+              '</div></div>';
+            qsa('.opt-card').forEach(function (button) {
+              on(button, 'click', function () {
+                void actRehearse('opening', button.getAttribute('data-index'));
+              });
+            });
+            return;
+          }
+
+          var log = '';
+          (draft.exchanges || []).forEach(function (item) {
+            log += '<li class="exchange">' +
+              '<span class="exchange-tag">对方 · ' + esc(item.reaction) + '</span>' +
+              '<p class="exchange-theirs">' + esc(item.theirLine) + '</p>' +
+              '<span class="exchange-tag">你</span>' +
+              '<p class="exchange-yours">' + esc(item.yourReply) + '</p>' +
+              (item.pitfall
+                ? '<p class="exchange-pitfall">' + icon('warn', 13) + '<span>注意：' +
+                  esc(item.pitfall) + '</span></p>'
+                : '') +
+              '</li>';
+          });
+
+          var reactions = '';
+          (draft.reactions || []).forEach(function (item, index) {
+            reactions += '<button type="button" class="opt-card" data-index="' + index + '">' +
+              '<span class="opt-card-top"><span class="tone">' + esc(item.tone) + '</span></span>' +
+              '<p>' + esc(item.text) + '</p></button>';
+          });
+
+          var round = (draft.exchanges || []).length + 1;
+          main.innerHTML =
+            pageHead({
+              eyebrow: icon('talk', 14) + '<span>预演中</span>',
+              title: '对方最可能这样接',
+              meter: settleMeter(3, draft.exchanges ? draft.exchanges.length : 0,
+                '第 ' + Math.min(round, 3) + ' 轮 / 共 3 轮'),
+              lede: '挑一个最可能发生的，让对方接话',
+              actions: '<button type="button" class="btn btn-text" id="finish-btn">不用练了，收尾</button>'
+            }) +
+            '<div class="pagebody"><div class="stack">' +
+            noticeBlock() +
+            errorBlock() +
+            '<div class="scene"><span class="scene-label">场面</span><p>' + esc(draft.scene) + '</p></div>' +
+            '<div class="chosen"><span class="chosen-label">你选的开场白</span><p>' +
+            esc(draft.opening) + '</p></div>' +
+            (log
+              ? '<section class="section"><p class="section-label">已经练过的</p>' +
+                '<ul class="exchange-log">' + log + '</ul></section>'
+              : '') +
+            '<section class="section"><p class="section-label">对方的三种反应</p>' +
+            '<div class="opt-list">' + reactions + '</div></section>' +
+            '<div class="actions">' +
+            '<button type="button" class="btn btn-text btn-danger" id="reset-btn">重新开始</button>' +
+            '</div>' +
+            '</div></div>';
+
+          qsa('.opt-card').forEach(function (button) {
+            on(button, 'click', function () {
+              void actRehearse('reaction', button.getAttribute('data-index'));
+            });
+          });
+          on($('finish-btn'), 'click', function () { void actRehearse('finish'); });
+          on($('reset-btn'), 'click', function () {
+            resetDraft();
+          });
+        }
+
+        function renderRehearseResult() {
+          var draft = state.draft;
+          var result = draft.result || {};
+          var pitfalls = (result.pitfalls || []).map(function (item) {
+            return '<li>' + esc(item) + '</li>';
+          }).join('');
+          var checklist = (result.checklist || []).map(function (item) {
+            return '<li>' + esc(item) + '</li>';
+          }).join('');
+          main.innerHTML =
+            pageHead({
+              eyebrow: icon('check', 14) + '<span>预演完成</span>',
+              title: '上场用这三句'
+            }) +
+            '<div class="pagebody"><div class="stack">' +
+            noticeBlock() +
+            errorBlock() +
+            '<ol class="script">' +
+            '<li><span class="script-num">01</span><div class="script-body">' +
+            '<span class="script-label">第一句 · 开口</span><p>' +
+            esc(result.line1 || draft.opening || '—') + '</p></div></li>' +
+            '<li><span class="script-num">02</span><div class="script-body">' +
+            '<span class="script-label">第二句 · 被追问时</span><p>' +
+            esc(result.line2 || '—') + '</p></div></li>' +
+            '<li><span class="script-num">03</span><div class="script-body">' +
+            '<span class="script-label">第三句 · 收尾</span><p>' +
+            esc(result.line3 || '—') + '</p></div></li>' +
+            '</ol>' +
+            '<div class="two-col">' +
+            '<div class="panel"><h3>' + icon('warn', 14) + '避坑</h3><ul>' +
+            (pitfalls || '<li>—</li>') + '</ul></div>' +
+            '<div class="panel"><h3>' + icon('check', 14) + '上场前确认</h3><ul>' +
+            (checklist || '<li>—</li>') + '</ul></div>' +
+            '</div>' +
+            '<div class="actions">' +
+            '<button type="button" class="btn btn-primary" id="save-btn">存进观点库' + icon('arrow', 15) + '</button>' +
+            '<button type="button" class="btn btn-secondary" id="new-btn">换一个场面</button>' +
+            '</div>' +
+            '</div></div>';
+          on($('save-btn'), 'click', function () { void saveDraft(); });
+          on($('new-btn'), 'click', function () { resetDraft(); });
+        }
+
+        function renderLibrary() {
+          if (!state.cards.length) {
+            main.innerHTML =
+              pageHead({
+                eyebrow: icon('folder', 14) + '<span>观点库</span>',
+                title: '观点库',
+                lede: '存下来的都是你自己说过的话。下次卡壳的时候，先来这里看看。'
+              }) +
+              '<div class="pagebody"><div class="stack">' +
+              errorBlock() +
+              '<section class="empty">' +
+              '<span class="empty-icon">' + icon('layers', 19) + '</span>' +
+              '<h3>还是空的</h3>' +
+              '<p>澄清完或者预演完，存一条下来。</p>' +
+              '</section>' +
+              '</div></div>';
+            return;
+          }
+          var items = state.cards.map(function (card) {
+            var tag = card.mode === 'rehearse' ? '预演' : '澄清';
+            var detail = '';
+            if (card.mode === 'rehearse') {
+              detail = '<dl class="deflist deflist-sm">' +
+                '<div><dt>场面</dt><dd>' + esc(card.scene || '—') + '</dd></div>' +
+                '<div><dt>第一句</dt><dd>' + esc(card.opening || '—') + '</dd></div>' +
+                '<div><dt>第二句</dt><dd>' + esc(card.line2 || '—') + '</dd></div>' +
+                '<div><dt>第三句</dt><dd>' + esc(card.line3 || '—') + '</dd></div>' +
+                '</dl>';
+            } else {
+              detail = '<dl class="deflist deflist-sm">' +
+                '<div><dt>卡在哪</dt><dd>' + esc(card.core || '—') + '</dd></div>' +
+                '<div><dt>下一步</dt><dd>' + esc(card.nextMove || '—') + '</dd></div>' +
+                '<div><dt>第一句话</dt><dd>' + esc(card.opening || '—') + '</dd></div>' +
+                '<div><dt>如果被反问</dt><dd>' + esc(card.counterLine || '—') + '</dd></div>' +
+                '</dl>';
+            }
+            var time = String(card.createdAt || '').slice(0, 10);
+            return '<article class="card-item">' +
+              '<div class="card-item-head"><span class="tag">' + tag + '</span>' +
+              '<time>' + esc(time) + '</time></div>' +
+              '<p class="card-prop">' + esc(card.proposition || card.scene || card.title) + '</p>' +
+              detail +
+              '<div class="actions" style="margin-top:12px">' +
+              '<button type="button" class="btn btn-text btn-danger" data-delete="' +
+              esc(card.id) + '">删掉</button></div>' +
+              '</article>';
+          }).join('');
+          main.innerHTML =
+            pageHead({
+              eyebrow: icon('folder', 14) + '<span>观点库 · ' + state.cards.length + ' 条</span>',
+              title: '观点库',
+              lede: '存下来的都是你自己说过的话。下次卡壳的时候，先来这里看看。'
+            }) +
+            '<div class="pagebody"><div class="stack">' +
+            errorBlock() +
+            '<section class="card-list">' + items + '</section>' +
+            '</div></div>';
+          qsa('[data-delete]').forEach(function (button) {
+            on(button, 'click', function () {
+              if (button.getAttribute('data-armed') === '1') {
+                void removeCard(button.getAttribute('data-delete'));
+                return;
+              }
+              button.setAttribute('data-armed', '1');
+              button.textContent = '确认删除？';
+              button.classList.add('btn-confirm');
+              window.setTimeout(function () {
+                if (!button.isConnected) return;
+                button.removeAttribute('data-armed');
+                button.textContent = '删掉';
+                button.classList.remove('btn-confirm');
+              }, 4000);
+            });
+          });
+        }
+
+        // ------------------------------------------------------------ actions
+        function withBusy(label, task) {
+          state.busy = true;
+          state.error = '';
+          state.hint = label;
+          render();
+          var timer = setInterval(function () {
+            state.hint = HINTS[Math.floor(Math.random() * HINTS.length)];
+            var hint = qs('.loading p');
+            if (hint) hint.textContent = state.hint;
+          }, 3200);
+          task()
+            .catch(function (error) {
+              state.error = error && error.message ? error.message : '出了点问题，再试一次。';
+            })
+            .then(function () {
+              clearInterval(timer);
+              state.busy = false;
+              render();
+            });
+        }
+
+        function startClarify(text) {
+          withBusy('正在沉底…', function () {
+            return api('/api/draft/start', { mode: 'clarify', text: text }).then(function (payload) {
+              state.draft = payload.draft;
+              state.view = 'clarify';
+              syncTabs();
+            });
+          });
+        }
+
+        function startRehearse(text) {
+          withBusy('正在排台词…', function () {
+            return api('/api/draft/start', { mode: 'rehearse', text: text }).then(function (payload) {
+              state.draft = payload.draft;
+              state.view = 'rehearse';
+              syncTabs();
+            });
+          });
+        }
+
+        function answerClarify(answer) {
+          actClarify('answer', answer);
+        }
+
+        function actClarify(action, value) {
+          withBusy(action === 'skip' ? '正在给结论…' : '正在沉底…', function () {
+            return api('/api/draft/act', {
+              draftId: state.draft.id,
+              action: action,
+              value: value
+            }).then(function (payload) {
+              state.draft = payload.draft;
+            });
+          });
+        }
+
+        function actRehearse(action, value) {
+          withBusy(action === 'reaction' ? '正在想怎么接…' : '正在收尾…', function () {
+            return api('/api/draft/act', {
+              draftId: state.draft.id,
+              action: action,
+              value: value
+            }).then(function (payload) {
+              state.draft = payload.draft;
+            });
+          });
+        }
+
+        function saveDraft() {
+          var proposition = $('prop-input') ? $('prop-input').value : '';
+          withBusy('正在收好…', function () {
+            return api('/api/draft/save', {
+              draftId: state.draft.id,
+              proposition: proposition
+            }).then(function (payload) {
+              state.cards.unshift(payload.card);
+              state.draft = null;
+              state.view = 'library';
+              syncTabs();
+            });
+          });
+        }
+
+        function removeCard(id) {
+          withBusy('正在删…', function () {
+            return api('/api/card/' + encodeURIComponent(id), null, 'DELETE').then(function () {
+              state.cards = state.cards.filter(function (card) { return card.id !== id; });
+            });
+          });
+        }
+
+        function resetDraft() {
+          var id = state.draft ? state.draft.id : '';
+          state.draft = null;
+          state.error = '';
+          render();
+          if (id) {
+            void api('/api/draft/discard', { draftId: id }).catch(function () { /* noop */ });
+          }
+        }
+
+        function restoreDraft() {
+          return api('/api/draft/active').then(function (payload) {
+            if (payload && payload.draft) {
+              state.draft = payload.draft;
+              state.view = payload.draft.mode === 'rehearse' ? 'rehearse' : 'clarify';
+              syncTabs();
+            }
+          });
+        }
+
+        function refreshLibrary() {
+          return api('/api/library').then(function (payload) {
+            state.cards = payload.cards || [];
+          });
+        }
+
+        // -------------------------------------------------------------- theme
+        function applyTheme(theme) {
+          var dark = theme === 'dark';
+          document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+          var toggle = $('theme-toggle');
+          if (toggle) toggle.setAttribute('aria-label', dark ? '切换到浅色主题' : '切换到深色主题');
+        }
+        function currentTheme() {
+          return document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+        }
+        function initTheme() {
+          var host = window.miniapp && window.miniapp.host && window.miniapp.host.ui;
+          if (host && host.getState) {
+            host.getState().then(function (info) {
+              applyTheme(info && info.theme ? info.theme : 'light');
+            }).catch(function () { /* keep default */ });
+          } else if (window.matchMedia) {
+            applyTheme(window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+          }
+        }
+
+        function syncTabs() {
+          qsa('.tab').forEach(function (tab) {
+            var active = tab.getAttribute('data-view') === state.view;
+            tab.classList.toggle('is-active', active);
+            if (active) tab.setAttribute('aria-current', 'page');
+            else tab.removeAttribute('aria-current');
+          });
+        }
+
+        // --------------------------------------------------------------- boot
+        qsa('.tab').forEach(function (tab) {
+          on(tab, 'click', function () {
+            state.view = tab.getAttribute('data-view');
+            state.error = '';
+            if (state.view === 'library') {
+              withBusy('正在取…', function () { return refreshLibrary(); });
+              return;
+            }
+            syncTabs();
+            render();
+          });
+        });
+
+        on($('theme-toggle'), 'click', function () {
+          applyTheme(currentTheme() === 'dark' ? 'light' : 'dark');
+        });
+
+        on(document, 'visibilitychange', function () {
+          if (document.visibilityState === 'hidden') {
+            try {
+              localStorage.setItem('chendi.view', state.view);
+            } catch (error) { /* noop */ }
+          }
+        });
+
+        (function boot() {
+          try {
+            var saved = localStorage.getItem('chendi.view');
+            if (saved === 'rehearse' || saved === 'library' || saved === 'clarify') state.view = saved;
+          } catch (error) { /* noop */ }
+          initTheme();
+          syncTabs();
+          restoreDraft()
+            .catch(function () { /* noop */ })
+            .then(function () {
+              if (state.view === 'library') return refreshLibrary();
+              return null;
+            })
+            .then(render)
+            .catch(function () { render(); });
+        })();
+      })();
+    </script>
+  </body>
+</html>
