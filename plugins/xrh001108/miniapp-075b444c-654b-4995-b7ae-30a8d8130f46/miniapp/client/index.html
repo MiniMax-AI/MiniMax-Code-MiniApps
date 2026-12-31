@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light" data-mode="inline" data-overlay="off">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>透明画板</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23171717' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z'/%3E%3Cpath d='m15 5 4 4'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="/assets/app.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" /><path d="m15 5 4 4" /></svg>
+          </span>
+          <div class="brand-text">
+            <h1>透明画板</h1>
+            <p>透明背景画布 · 鼠标随手画 · 可叠加到任意界面</p>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <button class="btn" type="button" data-action="notes" title="把当前页面和画的线条一起保存成图片">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" /><circle cx="8.5" cy="10" r="1.5" fill="currentColor" stroke="none" /><path d="m21 15-4.5-4.5L9 18" /></svg>
+            <span>存笔记图</span>
+          </button>
+          <button class="btn" type="button" data-action="ai" title="把草稿提交 H3 图像模型生成成图">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.7 4.6L18.3 9.3l-4.6 1.7L12 15.6l-1.7-4.6L5.7 9.3l4.6-1.7L12 3Z" /><path d="M19 14.5l.9 2.4 2.4.9-2.4.9-.9 2.4-.9-2.4-2.4-.9 2.4-.9.9-2.4Z" /><path d="M5 15.5l.6 1.6 1.6.6-1.6.6L5 20l-.6-1.7L2.8 17.7l1.6-.6L5 15.5Z" /></svg>
+            <span>H3 生图</span>
+          </button>
+          <button class="btn" type="button" data-action="export">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12" /><path d="m7 10 5 5 5-5" /><path d="M5 21h14" /></svg>
+            <span>导出 PNG</span>
+          </button>
+          <button class="btn primary" type="button" id="btn-overlay">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 2 9 5-9 5-9-5 9-5Z" /><path d="m3 12 9 5 9-5" /><path d="m3 17 9 5 9-5" /></svg>
+            <span>叠加到桌面</span>
+          </button>
+        </div>
+      </header>
+
+      <main class="stage">
+        <section class="paper" id="paper" aria-label="透明画布区域">
+          <canvas id="board" aria-label="透明画布：按住鼠标拖动即可绘制"></canvas>
+          <div class="hint" id="hint" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" /><path d="m15 5 4 4" /></svg>
+            <p>按住鼠标，在透明画布上随手画</p>
+          </div>
+          <div class="fatal" id="fatal" role="alert" hidden>
+            <div class="fatal-card">
+              <h2>画板数据暂时读不到</h2>
+              <p id="fatal-text">无法连接到画板服务。</p>
+              <button class="btn primary" type="button" id="btn-retry">重试</button>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <div class="dock" id="dock" role="toolbar" aria-label="绘图工具">
+      <div class="dock-inner">
+        <button class="tb grip win-only" type="button" id="drag-grip" aria-label="按住拖动窗口" title="按住拖动窗口">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.5" /><circle cx="15" cy="6" r="1.5" /><circle cx="9" cy="12" r="1.5" /><circle cx="15" cy="12" r="1.5" /><circle cx="9" cy="18" r="1.5" /><circle cx="15" cy="18" r="1.5" /></svg>
+        </button>
+
+        <div class="group" role="group" aria-label="绘制工具">
+          <button class="tb" type="button" data-tool="pen" aria-label="画笔 (B)" title="画笔 (B)" aria-pressed="false">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" /><path d="m15 5 4 4" /></svg>
+          </button>
+          <button class="tb" type="button" data-tool="line" aria-label="直线 (L)" title="直线 (L)" aria-pressed="false">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19 19 5" /><circle cx="5" cy="19" r="1.5" fill="currentColor" stroke="none" /><circle cx="19" cy="5" r="1.5" fill="currentColor" stroke="none" /></svg>
+          </button>
+          <button class="tb" type="button" data-tool="arrow" aria-label="箭头 (A)" title="箭头 (A)" aria-pressed="false">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19 19 5" /><path d="M10 5h9v9" /></svg>
+          </button>
+          <button class="tb" type="button" data-tool="rect" aria-label="矩形 (R)" title="矩形 (R)" aria-pressed="false">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="6.5" width="16" height="11" rx="1.6" /></svg>
+          </button>
+          <button class="tb" type="button" data-tool="ellipse" aria-label="椭圆 (O)" title="椭圆 (O)" aria-pressed="false">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="12" rx="8.5" ry="6.5" /></svg>
+          </button>
+          <button class="tb" type="button" data-tool="eraser" aria-label="橡皮擦 (E)" title="橡皮擦 (E)" aria-pressed="false">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 21-4.3-4.3a1.98 1.98 0 0 1 0-2.8l9.6-9.6a1.98 1.98 0 0 1 2.8 0l5.6 5.6a1.98 1.98 0 0 1 0 2.8L13 21" /><path d="M22 21H7" /><path d="m5.5 12.5 6 6" /></svg>
+          </button>
+        </div>
+
+        <div class="group" role="group" aria-label="矫正">
+          <button class="tb" type="button" id="btn-correct" aria-label="矫正模式 (C)" title="矫正模式 (C)：手绘线条自动修成直线或平滑曲线，交叉处多余线头自动修剪" aria-pressed="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72" /><path d="m14 7 3 3" /><path d="M5 6v4" /><path d="M19 14v4" /><path d="M10 2v2" /><path d="M7 8H3" /><path d="M21 16h-4" /><path d="M11 3H9" /></svg>
+          </button>
+        </div>
+
+        <span class="sep" aria-hidden="true"></span>
+
+        <div class="group colors" role="group" aria-label="颜色">
+          <button class="swatch" type="button" data-color="#111111" style="--sw: #111111" aria-label="黑色" title="黑色" aria-pressed="false"></button>
+          <button class="swatch" type="button" data-color="#ffffff" style="--sw: #ffffff" aria-label="白色" title="白色" aria-pressed="false"></button>
+          <button class="swatch" type="button" data-color="#ef4444" style="--sw: #ef4444" aria-label="红色" title="红色" aria-pressed="false"></button>
+          <button class="swatch" type="button" data-color="#f97316" style="--sw: #f97316" aria-label="橙色" title="橙色" aria-pressed="false"></button>
+          <button class="swatch" type="button" data-color="#eab308" style="--sw: #eab308" aria-label="黄色" title="黄色" aria-pressed="false"></button>
+          <button class="swatch" type="button" data-color="#22c55e" style="--sw: #22c55e" aria-label="绿色" title="绿色" aria-pressed="false"></button>
+          <button class="swatch" type="button" data-color="#2563eb" style="--sw: #2563eb" aria-label="蓝色" title="蓝色" aria-pressed="false"></button>
+          <button class="swatch" type="button" data-color="#a855f7" style="--sw: #a855f7" aria-label="紫色" title="紫色" aria-pressed="false"></button>
+          <label class="swatch custom" title="自定义颜色" aria-label="自定义颜色">
+            <input type="color" id="color-custom" value="#ef4444" aria-label="自定义颜色" />
+            <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+          </label>
+        </div>
+
+        <span class="sep" aria-hidden="true"></span>
+
+        <div class="group size" role="group" aria-label="画笔粗细">
+          <input type="range" id="size-range" min="1" max="24" step="1" value="4" aria-label="画笔粗细" />
+          <span class="size-dot" aria-hidden="true"><i id="size-dot-inner"></i></span>
+        </div>
+
+        <span class="sep" aria-hidden="true"></span>
+
+        <div class="group" role="group" aria-label="编辑">
+          <button class="tb" type="button" id="btn-undo" aria-label="撤销 (Ctrl+Z)" title="撤销 (Ctrl+Z)">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /></svg>
+          </button>
+          <button class="tb" type="button" id="btn-redo" aria-label="重做 (Ctrl+Y)" title="重做 (Ctrl+Y)">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5" /><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" /></svg>
+          </button>
+          <button class="tb danger" type="button" id="btn-clear" aria-label="清空画布" title="清空画布">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18" /><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6" /><path d="M14 11v6" /></svg>
+          </button>
+        </div>
+
+        <span class="sep win-sep" aria-hidden="true"></span>
+
+        <div class="group win-only" role="group" aria-label="窗口">
+          <button class="tb" type="button" data-action="notes" aria-label="存笔记图" title="存笔记图：把当前页面和画的线条一起保存成图片">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" /><circle cx="8.5" cy="10" r="1.5" fill="currentColor" stroke="none" /><path d="m21 15-4.5-4.5L9 18" /></svg>
+          </button>
+          <button class="tb" type="button" data-action="ai" aria-label="H3 生图" title="H3 生图：把草稿变成成图">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.7 4.6L18.3 9.3l-4.6 1.7L12 15.6l-1.7-4.6L5.7 9.3l4.6-1.7L12 3Z" /><path d="M19 14.5l.9 2.4 2.4.9-2.4.9-.9 2.4-.9-2.4-2.4-.9 2.4-.9.9-2.4Z" /><path d="M5 15.5l.6 1.6 1.6.6-1.6.6L5 20l-.6-1.7L2.8 17.7l1.6-.6L5 15.5Z" /></svg>
+          </button>
+          <button class="tb" type="button" data-action="export" aria-label="导出 PNG" title="导出 PNG">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12" /><path d="m7 10 5 5 5-5" /><path d="M5 21h14" /></svg>
+          </button>
+          <button class="tb" type="button" id="btn-fit" aria-label="铺满屏幕" title="铺满屏幕">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3" /><path d="M21 8V5a2 2 0 0 0-2-2h-3" /><path d="M3 16v3a2 2 0 0 0 2 2h3" /><path d="M16 21h3a2 2 0 0 0 2-2v-3" /></svg>
+          </button>
+          <button class="tb" type="button" id="btn-pin" aria-label="窗口置顶" title="窗口置顶" aria-pressed="false">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5" /><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" /></svg>
+          </button>
+          <button class="tb" type="button" id="btn-transparent" aria-label="透明叠加" title="透明叠加" aria-pressed="false">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 2 9 5-9 5-9-5 9-5Z" /><path d="m3 12 9 5 9-5" /><path d="m3 17 9 5 9-5" /></svg>
+          </button>
+          <button class="tb" type="button" id="btn-collapse" aria-label="收回面板" title="收回面板">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="ai-modal" id="ai-modal" role="dialog" aria-modal="true" aria-labelledby="ai-title" hidden>
+      <div class="ai-panel">
+        <div class="ai-head">
+          <div class="ai-head-text">
+            <h2 id="ai-title">H3 生图</h2>
+            <p>把画布上的草稿交给 H3 图像模型，生成完成度更高的成图</p>
+          </div>
+          <button class="tb ai-close" type="button" id="ai-close" aria-label="关闭" title="关闭 (Esc)">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+          </button>
+        </div>
+        <div class="ai-body">
+          <figure class="ai-preview">
+            <img id="ai-thumb" alt="当前草稿预览" />
+            <figcaption>当前草稿</figcaption>
+          </figure>
+          <div class="ai-form">
+            <div class="ai-field">
+              <span class="ai-label" id="ai-style-label">画面风格</span>
+              <div class="ai-styles" id="ai-styles" role="group" aria-labelledby="ai-style-label"></div>
+            </div>
+            <label class="ai-field">
+              <span class="ai-label">自己写点提示词（选填）</span>
+              <textarea id="ai-prompt" rows="3" maxlength="600" placeholder="补充你想要的画面，例如：长发变成银白色，穿黑色校服，坐在教室窗边，午后阳光"></textarea>
+            </label>
+            <div class="ai-actions">
+              <button class="btn primary" type="button" id="ai-go">开始生成</button>
+              <span class="ai-status" id="ai-status" role="status" aria-live="polite"></span>
+            </div>
+          </div>
+        </div>
+        <div class="ai-result" id="ai-result" hidden>
+          <img id="ai-result-img" alt="生成结果" />
+          <div class="ai-result-meta">
+            <p class="ai-result-name" id="ai-result-name"></p>
+            <button class="btn" type="button" id="ai-result-save">复制文件路径</button>
+          </div>
+        </div>
+        <div class="ai-gallery" id="ai-gallery" hidden aria-label="最近生成"></div>
+      </div>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite" hidden>
+      <div class="toast-text">
+        <p class="toast-title" id="toast-title"></p>
+        <p class="toast-detail" id="toast-detail" hidden></p>
+      </div>
+      <button class="toast-action" type="button" id="toast-action" hidden></button>
+    </div>
+
+    <div class="tip" id="tip" role="status" aria-live="polite" hidden></div>
+
+    <script src="/assets/app.js" defer></script>
+  </body>
+</html>
