@@ -51,7 +51,7 @@ MiniApp 本质上是运行在 MiniMax Code 桌面宿主中的完整 MiniMax Plug
 ## MiniApps
 
 <!-- miniapps-showcase:start -->
-**共收录 104 款 MiniApp** — [官方与精选](#官方与精选) · [Agent 协作与工作流](#agent-协作与工作流)（17） · [开发、Git 与终端运维](#开发git-与终端运维)（17） · [影像、3D 与创作工坊](#影像3d-与创作工坊)（16） · [写作、办公与业务运营](#写作办公与业务运营)（22） · [模型、Token 用量与配置](#模型token-用量与配置)（13） · [桌面陪伴、学习与生活娱乐](#桌面陪伴学习与生活娱乐)（19）
+**共收录 106 款 MiniApp** — [官方与精选](#官方与精选) · [Agent 协作与工作流](#agent-协作与工作流)（17） · [开发、Git 与终端运维](#开发git-与终端运维)（17） · [影像、3D 与创作工坊](#影像3d-与创作工坊)（16） · [写作、办公与业务运营](#写作办公与业务运营)（22） · [模型、Token 用量与配置](#模型token-用量与配置)（13） · [桌面陪伴、学习与生活娱乐](#桌面陪伴学习与生活娱乐)（21）
 
 ### 官方与精选
 
@@ -279,31 +279,35 @@ MiniApp 本质上是运行在 MiniMax Code 桌面宿主中的完整 MiniMax Plug
 
 <table width="100%">
 <tr>
+<td width="50%" valign="top"><a href="plugins/jeff1933/miniapp-def027df-a79f-4912-b6f1-7fa8fcf9b901/README.zh-CN.md"><img src="plugins/jeff1933/miniapp-def027df-a79f-4912-b6f1-7fa8fcf9b901/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/jeff1933/miniapp-def027df-a79f-4912-b6f1-7fa8fcf9b901/README.zh-CN.md"><strong>2FA 验证器</strong></a> · <sub><a href="https://github.com/Jeff1933">Jeff1933</a></sub><br>输入 Base32 密钥或 otpauth 链接，在本机生成 TOTP 验证码，带倒计时与已保存账户。</td>
 <td width="50%" valign="top"><a href="plugins/liuchen19960902/timezone-guard/README.zh-CN.md"><img src="plugins/liuchen19960902/timezone-guard/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/liuchen19960902/timezone-guard/README.zh-CN.md"><strong>A/时差保安</strong></a> · <sub><a href="https://github.com/LiuChen19960902">FineCat</a></sub><br>发消息前先看对方那边几点：按对方城市当地时间给出「现在可以聊 / 短聊就好 / 先睡，别发」三档判定</td>
+</tr>
+<tr>
 <td width="50%" valign="top"><a href="plugins/yaolewu/miniapp-603b8457-05aa-47f7-8ffa-b4d5dd7c0f5b/README.zh-CN.md"><img src="plugins/yaolewu/miniapp-603b8457-05aa-47f7-8ffa-b4d5dd7c0f5b/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/yaolewu/miniapp-603b8457-05aa-47f7-8ffa-b4d5dd7c0f5b/README.zh-CN.md"><strong>AI Infra 系统架构导读</strong></a> · <sub><a href="https://github.com/YaoleWu">YaoleWu</a></sub><br>结合 Mooncake、NIXL、NCCL 官方文档的 AI Infra 系统架构互动导读：7 个章节、4 张架构图…</td>
-</tr>
-<tr>
 <td width="50%" valign="top"><a href="plugins/cristinamadureira353-svg/ai-office/README.zh-CN.md"><img src="plugins/cristinamadureira353-svg/ai-office/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/cristinamadureira353-svg/ai-office/README.zh-CN.md"><strong>AI 事务所</strong></a> · <sub><a href="https://github.com/cristinamadureira353-svg">最爱双皮奶</a></sub><br>五位真实模型员工的像素事务所：接单、聊天、休息和开会，额度耗尽时角色暂停；使用玩家自己的 API Key</td>
+</tr>
+<tr>
 <td width="50%" valign="top"><a href="plugins/minimax-ai/minimax-pet/README.zh-CN.md"><img src="plugins/minimax-ai/minimax-pet/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/minimax-ai/minimax-pet/README.zh-CN.md"><strong>MiniMax Pet</strong></a> · <sub><a href="https://github.com/MiniMax-AI">MiniMax</a></sub><br>桌面会话、叠放任务提醒、MiniMax 订阅额度、Windows 交付物预览和新版潮音动画</td>
-</tr>
-<tr>
 <td width="50%" valign="top"><a href="plugins/antianqi/mmx-octopus/"><img src="plugins/antianqi/mmx-octopus/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/antianqi/mmx-octopus/"><strong>MMX 章鱼娘</strong></a> · <sub><a href="https://github.com/antianqi">antianqi</a></sub><br>桌面上的小章鱼：跟着 Agent 的状态换表情、用自己的会话跟你聊天，也能被 Agent 用 4 个 MCP 工具指挥</td>
+</tr>
+<tr>
 <td width="50%" valign="top"><a href="plugins/chriswangc/vibe-learning/README.zh-CN.md"><img src="plugins/chriswangc/vibe-learning/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/chriswangc/vibe-learning/README.zh-CN.md"><strong>Vibe Learning</strong></a> · <sub><a href="https://github.com/Chriswangc">Chriswangc</a></sub><br>问一句，AI 边讲边画一张图讲给你听；也能按路线图系统学一门技能，或上一门带幻灯片、动手实验和小测的课；完全跑在你自己这台电脑上</td>
-</tr>
-<tr>
 <td width="50%" valign="top"><a href="plugins/chimyves/miniapp-d868fead-7427-4a03-97ae-67fb68b0b4c6/README.zh-CN.md"><img src="plugins/chimyves/miniapp-d868fead-7427-4a03-97ae-67fb68b0b4c6/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/chimyves/miniapp-d868fead-7427-4a03-97ae-67fb68b0b4c6/README.zh-CN.md"><strong>世界时钟</strong></a> · <sub><a href="https://github.com/chimyves">chimyves</a></sub><br>多城市世界时钟：内置 151 个城市、覆盖 114 个 IANA 时区，可自定义增删城市与时区，实时对照当地时间、时差和日期…</td>
+</tr>
+<tr>
 <td width="50%" valign="top"><a href="plugins/selyio666/model-maids/README.zh-CN.md"><img src="plugins/selyio666/model-maids/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/selyio666/model-maids/README.zh-CN.md"><strong>声波值班室</strong></a> · <sub>SelYio666</sub><br>三位桌宠跟着聊天模型换班，咨询顾问时以双人动画登场。</td>
-</tr>
-<tr>
 <td width="50%" valign="top"><a href="plugins/lixiangroir-ideal/weather-news-board/"><img src="plugins/lixiangroir-ideal/weather-news-board/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/lixiangroir-ideal/weather-news-board/"><strong>天气 · 新闻看板</strong></a> · <sub><a href="https://github.com/lixiangroir-Ideal">lixiangroir-Ideal</a></sub><br>一个看板页同时看实时天气、A 股与黄金白银原油比特币行情、七个可切换的栏目（其中一个是能上下滑的抖音短视频流），贵金属统一按人民币每克显示</td>
+</tr>
+<tr>
 <td width="50%" valign="top"><a href="plugins/lixiangroir-ideal/weather-news-float/README.zh-CN.md"><img src="plugins/lixiangroir-ideal/weather-news-float/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/lixiangroir-ideal/weather-news-float/README.zh-CN.md"><strong>天气 · 行情挂件</strong></a> · <sub><a href="https://github.com/lixiangroir-Ideal">lixiangroir-Ideal</a></sub><br>一个常驻桌面的迷你挂件：当前天气、三天预报、一份短自选行情和几条要闻，从侧边栏弹成自己的置顶小窗</td>
-</tr>
-<tr>
 <td width="50%" valign="top"><a href="plugins/meisijiya/learn-workbench/README.zh-CN.md"><img src="plugins/meisijiya/learn-workbench/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/meisijiya/learn-workbench/README.zh-CN.md"><strong>学习工作台</strong></a> · <sub><a href="https://github.com/meisijiya">meisijiya</a></sub><br>按 teach 方法管理学习目录：使命、课纲、每课独立分支会话、划词批注与笔记提炼；课程里的文件链接会在应用内打开对应行</td>
-<td width="50%" valign="top"><a href="plugins/yujiachen-y/xinyu-daily/README.zh-CN.md"><img src="plugins/yujiachen-y/xinyu-daily/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/yujiachen-y/xinyu-daily/README.zh-CN.md"><strong>心屿</strong></a> · <sub><a href="https://github.com/yujiachen-y">yujiachen-y</a></sub><br>像独立小游戏的每日心情小岛：由你的回答决定的今日灵感卡、心情贴纸、小确幸罐子、纠结老虎机、答案之书…</td>
 </tr>
 <tr>
+<td width="50%" valign="top"><a href="plugins/yujiachen-y/xinyu-daily/README.zh-CN.md"><img src="plugins/yujiachen-y/xinyu-daily/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/yujiachen-y/xinyu-daily/README.zh-CN.md"><strong>心屿</strong></a> · <sub><a href="https://github.com/yujiachen-y">yujiachen-y</a></sub><br>像独立小游戏的每日心情小岛：由你的回答决定的今日灵感卡、心情贴纸、小确幸罐子、纠结老虎机、答案之书…</td>
 <td width="50%" valign="top"><a href="plugins/renmiantaohua123/gesture-guitar/README.zh-CN.md"><img src="plugins/renmiantaohua123/gesture-guitar/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/renmiantaohua123/gesture-guitar/README.zh-CN.md"><strong>手势吉他</strong></a> · <sub><a href="https://github.com/renmiantaohua123">yuancoder</a></sub><br>用摄像头捕捉手势弹吉他，内置曲目跟弹与实时判定；手部追踪与音频合成全部在本机完成。</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="plugins/klarkxy/math-lens/"><img src="plugins/klarkxy/math-lens/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/klarkxy/math-lens/"><strong>数理透镜</strong></a> · <sub><a href="https://github.com/klarkxy">klarkxy</a></sub><br>从题干、扫描图或学科图例绘制数学、物理、化学、生物和地理配图，调整标注后导出 SVG 或 PNG。</td>
 <td width="50%" valign="top"><a href="plugins/llsktsl-debug/miniapp-52d26296-e0f9-462a-ab2f-e917d2508233/README.zh-CN.md"><img src="plugins/llsktsl-debug/miniapp-52d26296-e0f9-462a-ab2f-e917d2508233/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/llsktsl-debug/miniapp-52d26296-e0f9-462a-ab2f-e917d2508233/README.zh-CN.md"><strong>每日新闻简报</strong></a> · <sub><a href="https://github.com/llsktsl-debug">llsktsl-debug</a></sub><br>每日简报页：汇总境外与独立媒体报道并排除中国大陆官方媒体，另附中文维基百科的历史上的今天、每日人物与每日一图；每小时自动刷新并标出新条目</td>
 </tr>
 <tr>
@@ -402,6 +406,7 @@ git clone https://github.com/MiniMax-AI/MiniMax-Code-MiniApps.git
 | [AI 节点画布](plugins/antianqi/ai-node-canvas/README.zh-CN.md) | MiniMax Code 里的无限画布节点图：把文本、图片、视频、音频的生成接成一张图，结果顺着连线往下传；能在时间轴上剪片段、把视频里的声音分离出来，任何一张结果都能直接做二次处理 | [antianqi](https://github.com/antianqi) |
 | [Editor 协同编辑器](plugins/klarkxy/editor/README.zh-CN.md) | 停在对话侧边的 Notion 风格 Markdown 编辑器：每次发送前自动同步最新改稿增量与光标位置，支持 Agent 并发续写、润色、校对与单补丁撤回，打字不撞车。 | [klarkxy](https://github.com/klarkxy) |
 | [仓库透视](plugins/yujiachen-y/repo-xray/README.zh-CN.md) | 从 Git 历史看懂一个代码仓库：可逐层下钻的代码地图、热点与 Bug 磁铁、高风险文件、负责人与知识流失、提交节奏与救火记录、技术栈；支持 GitHub、GitLab 和本机仓库，全部在本机分析。界面提供中文和英文，可在侧边栏切换 | [yujiachen-y](https://github.com/yujiachen-y) |
+| [2FA 验证器](plugins/jeff1933/miniapp-def027df-a79f-4912-b6f1-7fa8fcf9b901/README.zh-CN.md) | 输入 Base32 密钥或 otpauth 链接，在本机生成 TOTP 验证码，带倒计时与已保存账户。 | [Jeff1933](https://github.com/Jeff1933) |
 | [A/时差保安](plugins/liuchen19960902/timezone-guard/README.zh-CN.md) | 发消息前先看对方那边几点：按对方城市当地时间给出「现在可以聊 / 短聊就好 / 先睡，别发」三档判定。需要 MiniMax Code 3.1.2 或更高版本 | [FineCat](https://github.com/LiuChen19960902) |
 | [Agent 协作透视](plugins/huixin615/agent-flow/README.zh-CN.md) | 手动导入插件 Hook 记录，查看原生 task 调用与子 Agent 运行区间；有明确 ID 时关联父子任务。可选择记录会话或一键查看最近导入的记录，不读取宿主会话文件。需要 MiniMax Code 3.1.4 或更高版本 | [Huixin615](https://github.com/Huixin615) |
 | [Agent 额度看板](plugins/hhw247485038/agent-quota-dashboard/README.zh-CN.md) | 在可缩放的 Windows 桌面悬浮窗中查看 MiniMax M Plan、Codex、OpenCode 和 OpenDesign 的订阅额度，可缩成一组额度圆环。 | [hhw247485038](https://github.com/hhw247485038) |
@@ -480,6 +485,7 @@ git clone https://github.com/MiniMax-AI/MiniMax-Code-MiniApps.git
 | [抖音直播控制台](plugins/charlesnty612/douyin-live-tool/README.zh-CN.md) | 抖音直播中控台助手：扫码授权后自动商品讲解弹窗、定时发言、评论监听与 AI 回复、商品批量上车、一键发红包，开播下播自动启停；仅支持 Windows | [charlesnty612](https://github.com/charlesnty612) |
 | [提示词增强器](plugins/skypata/prompt-enhancer/) | 把一句话改写成可以直接交给编码助手的完整提示词，模型清单与推理等级取自 MiniMax Code 自己的配置，改写走你已登录的账号 | [skypata](https://github.com/skypata) |
 | [插件上架材料工作台](plugins/zhuyankarl/submission-workbench/README.zh-CN.md) | 填写插件清单与上架信息，逐项核对必填字段与内容一致性，生成可审核的上架材料包并标出缺失项；内置 Skill 让 Agent 拿到同一套检查清单 | [zhuyankarl](https://github.com/zhuyankarl) |
+| [数理透镜](plugins/klarkxy/math-lens/) | 从题干、扫描图或学科图例绘制数学、物理、化学、生物和地理配图，调整标注后导出 SVG 或 PNG。 | [klarkxy](https://github.com/klarkxy) |
 | [本机大盘](plugins/jzlikewei/kurumi-monitor/README.zh-CN.md) | 把本机当成行情终端来看：CPU、GPU、温度、内存、磁盘、网络与每个运行中的进程都是一只个股，实时 K 线、均线、自选行情、主力动向与逐笔成交，支持 macOS 与 Windows。需要 minimax Code 3.1.2 或更高版本 | [jzlikewei](https://github.com/jzlikewei) |
 | [模型 Token 用量看板](plugins/lingluo720/miniapp-7c1bae52-5602-4765-b74e-bc914e56001d/README.zh-CN.md) | 按模型与计费渠道统计 zcode 历史用量与 MiniMax Code 会话中的 token 用量，含套餐与官方 API Key 构成、DeepSeek 用量拆分、用量趋势与明细，以及可选的 MiniMax 订阅套餐额度（默认关闭，含 5 小时窗口、周额度与重置时间） | [lingluo720](https://github.com/lingluo720) |
 | [模型管理器](plugins/ocoomber/openrouter-model-manager/README.zh-CN.md) | 浏览、搜索并启用/停用 `~/.minimax/config.yaml` 中的模型，支持即时保存、批量操作、一键撤销和自动备份 | [ocoomber](https://github.com/ocoomber) |
