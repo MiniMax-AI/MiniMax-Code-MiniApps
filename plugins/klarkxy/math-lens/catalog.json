@@ -1,0 +1,13 @@
+{
+  "section": "life",
+  "en": {
+    "title": "Math & Science Lens",
+    "description": "Draw editable math and science figures from chat or classroom templates, then export SVG or PNG.",
+    "credit": "[klarkxy](https://github.com/klarkxy)"
+  },
+  "zh-CN": {
+    "title": "数理透镜",
+    "description": "从题干、扫描图或学科图例绘制数学、物理、化学、生物和地理配图，调整标注后导出 SVG 或 PNG。",
+    "credit": "[klarkxy](https://github.com/klarkxy)"
+  }
+}

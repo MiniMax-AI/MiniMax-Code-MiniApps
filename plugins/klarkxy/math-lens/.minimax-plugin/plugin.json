@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "name": "math-lens",
+  "displayName": "数理透镜",
+  "version": "2.0.0",
+  "description": "绘制数学、物理、化学、生物和地理试卷配图。可从题干、扫描图或内置图例开始，在画板上调整图形与标注，导出 SVG 或 PNG。",
+  "author": "klarkxy",
+  "icon": "icon.png",
+  "category": "Education",
+  "exampleQueries": ["打开数理透镜", "把这道题的图画到数理透镜，只画题设", "从物理图例中找一张受力图，去掉文字后加到画板", "Redraw this scan on Math & Science Lens"],
+  "apps": [],
+  "mcpServers": ["servers.mcp.json"],
+  "skills": []
+}
