@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "name": "moss-image-studio",
+  "displayName": "MOSS-Image 轻应用",
+  "version": "1.0.0",
+  "description": "输入提示词，调用本机 Kano 中的 MOSS-Image（ComfyUI）生成图片，并保留生成记录。",
+  "author": "skuarayae",
+  "icon": "icon.png",
+  "category": "Other",
+  "exampleQueries": [
+    "用 MOSS-Image 画一张图",
+    "打开 MOSS-Image 轻应用"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
