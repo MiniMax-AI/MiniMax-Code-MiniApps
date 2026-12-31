@@ -1,0 +1,14 @@
+{
+  "section": "media",
+  "en": {
+    "title": "MOSS-Image Studio",
+    "description": "A local text-to-image Mini App for MOSS-Image running on your own ComfyUI: prompt and negative prompt, aspect ratio, size, steps and seed, optional prompt expansion with local Qwen, result view and on-disk history",
+    "credit": "[skuarayae](https://github.com/skuarayae)"
+  },
+  "zh-CN": {
+    "title": "MOSS-Image 轻应用",
+    "description": "为本机 ComfyUI 里的 MOSS-Image 模型做的文生图 Mini App：提示词与反向提示词、画面比例、尺寸、步数与种子，可选用本地 Qwen 润色提示词，带结果预览与本机历史记录",
+    "credit": "[skuarayae](https://github.com/skuarayae)",
+    "readme": "README.zh-CN.md"
+  }
+}
