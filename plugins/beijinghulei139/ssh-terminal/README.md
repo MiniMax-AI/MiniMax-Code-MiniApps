@@ -6,7 +6,7 @@ English | [简体中文](README.zh-CN.md)
 
 ## Screenshots
 
-All screenshots and the GIF use synthetic data: servers are named as demo environments, hosts sit on RFC 5737 documentation ranges (`203.0.113.10`, `198.51.100.24`) or a loopback test fixture (`127.0.0.1`), and no real host, account or credential appears in any of them.
+All screenshots and the GIF use synthetic data: servers are named as demo environments, hosts sit on RFC 5737 documentation ranges (`203.0.113.x`, `198.51.100.x`) or a loopback test fixture (`127.0.0.1`), and no real host, account or credential appears in any of them.
 
 ![Welcome screen: saved server cards, QUICK CONNECT with masked endpoints, recent connections and the theme gallery](docs/screenshots/01-welcome.png)
 
@@ -16,25 +16,25 @@ All screenshots and the GIF use synthetic data: servers are named as demo enviro
 
 *The eye button on a QUICK CONNECT card reveals that one address; the other cards and the history list stay masked.*
 
-![Connected terminal in a dark theme, with live CPU and memory usage in the sidebar](docs/screenshots/03-terminal-dark.png)
+![Connected terminal in the 极光绿 dark theme, with live CPU and memory usage in the sidebar](docs/screenshots/03-terminal-dark.png)
 
-*Connected session: the active server card shows live CPU and memory usage; the terminal header address is masked by default too.*
+*Connected session in the 极光绿 dark palette: the open 演示环境 category card shows the active server with live CPU and memory usage; the terminal header address is masked by default too.*
 
-![The eye button in the workspace terminal header reveals the address while the sidebar and history stay masked](docs/screenshots/06-workspace-masking.png)
+![The eye button in the workspace terminal header reveals the address while the sidebar, category card and history stay masked](docs/screenshots/06-workspace-masking.png)
 
 *The eye button in the terminal header reveals that header's address only; the sidebar, QUICK CONNECT and history stay masked.*
 
-![The same connected terminal in a light theme](docs/screenshots/04-terminal-light.png)
+![The same connected terminal in the 云白 light theme](docs/screenshots/04-terminal-light.png)
 
-*The same session in a light theme — page and terminal colours switch together and the header stays masked.*
+*The same session in the 云白 light palette — page and terminal colours switch together and the header stays masked.*
 
 ![Theme menu open, listing all 10 eye-care palettes](docs/screenshots/05-themes.png)
 
 *All 10 built-in eye-care palettes.*
 
-![Animated demo: switching through six colour palettes while the terminal stays connected](docs/screenshots/demo-themes.gif)
+![Animated demo: switching through all 10 colour palettes while the terminal stays connected](docs/screenshots/demo-themes.gif)
 
-*Switching themes on a live session.*
+*Switching through all 10 eye-care palettes on a live session.*
 
 ![Encrypted backup and restore dialog with master-password fields, a backup file picker and merge or replace import options](docs/screenshots/07-backup.png)
 
