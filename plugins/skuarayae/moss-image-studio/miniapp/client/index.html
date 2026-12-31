@@ -1,0 +1,692 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MOSS-Image 轻应用</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; }
+    :root, [data-theme='light'] {
+      --mcode-bg: #ffffff;
+      --mcode-bg-secondary: #f5f5f5;
+      --mcode-surface: #ffffff;
+      --mcode-surface-muted: #fafafa;
+      --mcode-text: #171717;
+      --mcode-text-muted: #666666;
+      --mcode-text-subtle: #adadad;
+      --mcode-border: #0a0a0a14;
+      --mcode-border-strong: #0a0a0af2;
+      --mcode-accent: #0094fc;
+      --mcode-success: #04b54b;
+      --mcode-warning: #f56811;
+      --mcode-danger: #f73646;
+      --mcode-primary-action-bg: #171717;
+      --mcode-primary-action-text: #ffffff;
+    }
+    [data-theme='dark'] {
+      --mcode-bg: #171717;
+      --mcode-bg-secondary: #1c1c1c;
+      --mcode-surface: #262626;
+      --mcode-surface-muted: #262626;
+      --mcode-text: #ededed;
+      --mcode-text-muted: #949494;
+      --mcode-text-subtle: #666666;
+      --mcode-border: #ffffff14;
+      --mcode-border-strong: #fffffff2;
+      --mcode-accent: #0077d9;
+      --mcode-success: #009c3d;
+      --mcode-warning: #e25507;
+      --mcode-danger: #e31937;
+      --mcode-primary-action-bg: #ffffff;
+      --mcode-primary-action-text: #171717;
+    }
+    body {
+      background: var(--mcode-bg);
+      color: var(--mcode-text);
+      font-family: ui-sans-serif, -apple-system, system-ui, 'Segoe UI', Helvetica, Arial, sans-serif;
+      font-size: 14px;
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+    [hidden] { display: none !important; }
+    .page { max-width: 1120px; margin: 0 auto; padding: 24px; }
+    .page-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin-bottom: 20px; }
+    h1 { font-size: 18px; line-height: 28px; font-weight: 600; margin: 0 0 4px; }
+    .sub { margin: 0; color: var(--mcode-text-muted); font-size: 13px; }
+    .conn { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px;
+      border-radius: 999px; border: 1px solid var(--mcode-border); background: var(--mcode-surface);
+      font-size: 12px; color: var(--mcode-text-muted); white-space: nowrap;
+    }
+    .pill .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--mcode-text-subtle); flex: none; }
+    .pill[data-state='ok'] { color: var(--mcode-text); }
+    .pill[data-state='ok'] .dot { background: var(--mcode-success); }
+    .pill[data-state='off'] { color: var(--mcode-text); }
+    .pill[data-state='off'] .dot { background: var(--mcode-warning); }
+    .link-btn { background: none; border: none; padding: 4px 6px; font: inherit; font-size: 12px; color: var(--mcode-accent); cursor: pointer; border-radius: 6px; }
+    .link-btn:hover { text-decoration: underline; }
+    .link-btn:focus-visible, .primary:focus-visible, .ghost:focus-visible, .history-item:focus-visible, summary:focus-visible {
+      outline: 2px solid var(--mcode-accent); outline-offset: 2px;
+    }
+    .layout { display: grid; grid-template-columns: minmax(320px, 400px) minmax(0, 1fr); gap: 20px; align-items: start; }
+    @media (max-width: 860px) {
+      .layout { grid-template-columns: 1fr; }
+      .page { padding: 16px; }
+    }
+    .card { background: var(--mcode-surface); border: 1px solid var(--mcode-border); border-radius: 12px; padding: 20px; }
+    h2 { font-size: 16px; line-height: 24px; font-weight: 500; margin: 0 0 14px; }
+    .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+    label { font-size: 13px; font-weight: 500; color: var(--mcode-text); }
+    textarea, input[type='number'], select {
+      width: 100%; height: 38px; padding: 8px 10px; font: inherit; color: var(--mcode-text);
+      background: var(--mcode-surface-muted); border: 1px solid var(--mcode-border); border-radius: 8px; outline: none;
+    }
+    textarea { height: auto; min-height: 96px; resize: vertical; line-height: 1.55; }
+    textarea::placeholder, input::placeholder { color: var(--mcode-text-subtle); }
+    textarea:focus, input:focus, select:focus { border-color: var(--mcode-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--mcode-accent) 22%, transparent); }
+    .hint-row { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--mcode-text-muted); margin: -8px 0 14px; }
+    .hint { font-size: 12px; color: var(--mcode-text-muted); margin: 0; }
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .grid2 .field { margin-bottom: 0; }
+    .check-row { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; font-weight: 400; margin: 4px 0 14px; cursor: pointer; line-height: 1.45; }
+    .check-row input { margin: 2px 0 0; width: 15px; height: 15px; flex: none; accent-color: var(--mcode-accent); }
+    details.advanced { border: 1px solid var(--mcode-border); border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; background: var(--mcode-surface-muted); }
+    details.advanced summary { cursor: pointer; font-size: 13px; color: var(--mcode-text); list-style-position: inside; }
+    details.advanced[open] summary { margin-bottom: 12px; }
+    details.advanced .field:last-child { margin-bottom: 0; }
+    .primary {
+      width: 100%; height: 40px; border: none; border-radius: 8px; background: var(--mcode-primary-action-bg);
+      color: var(--mcode-primary-action-text); font: inherit; font-size: 14px; font-weight: 500; cursor: pointer;
+      transition: opacity 150ms ease-out;
+    }
+    .primary:hover:not(:disabled) { opacity: 0.88; }
+    .primary:disabled { opacity: 0.45; cursor: not-allowed; }
+    .error, .alert {
+      margin: 0 0 12px; padding: 8px 10px; border-radius: 8px;
+      border: 1px solid color-mix(in srgb, var(--mcode-danger) 40%, transparent);
+      background: color-mix(in srgb, var(--mcode-danger) 8%, transparent);
+      color: var(--mcode-danger); font-size: 13px; word-break: break-word;
+    }
+    .progress { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 13px; color: var(--mcode-text-muted); }
+    .spinner {
+      width: 14px; height: 14px; flex: none; border-radius: 50%;
+      border: 2px solid var(--mcode-border); border-top-color: var(--mcode-accent);
+      animation: spin 900ms linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .disconnected-hint { margin: 12px 0 0; font-size: 12px; color: var(--mcode-text-muted); }
+    .results { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+    .card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+    .card-head h2 { margin: 0; }
+    .ghost {
+      height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--mcode-border);
+      background: transparent; color: var(--mcode-text); font: inherit; font-size: 13px; cursor: pointer;
+    }
+    .ghost:hover { background: var(--mcode-surface-muted); }
+    .empty { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 36px 16px; color: var(--mcode-text-muted); }
+    .empty svg { color: var(--mcode-text-subtle); margin-bottom: 10px; }
+    .empty-title { margin: 0 0 4px; color: var(--mcode-text); font-size: 14px; font-weight: 500; }
+    .empty-desc { margin: 0; font-size: 13px; max-width: 340px; }
+    figure { margin: 0; }
+    #resultImg {
+      display: block; max-width: 100%; max-height: 560px; margin: 0 auto; border-radius: 8px;
+      border: 1px solid var(--mcode-border); background: var(--mcode-bg-secondary);
+    }
+    figcaption { margin-top: 12px; }
+    .result-prompt { margin: 0 0 10px; font-size: 13px; color: var(--mcode-text); word-break: break-word; white-space: pre-wrap; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip {
+      display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 999px;
+      background: var(--mcode-surface-muted); border: 1px solid var(--mcode-border); font-size: 12px; color: var(--mcode-text-muted);
+    }
+    .history .count { font-size: 12px; color: var(--mcode-text-muted); }
+    .history-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 420px; overflow: auto; }
+    .history-item {
+      display: flex; gap: 10px; width: 100%; padding: 8px; border-radius: 8px; border: 1px solid transparent;
+      background: transparent; text-align: left; font: inherit; color: inherit; cursor: pointer;
+      transition: background 150ms ease-out;
+    }
+    .history-item:hover { background: var(--mcode-surface-muted); }
+    .history-item[aria-current='true'] { background: var(--mcode-surface-muted); border-color: var(--mcode-border-strong); }
+    .history-thumb {
+      width: 56px; height: 56px; flex: none; border-radius: 6px; object-fit: cover;
+      background: var(--mcode-bg-secondary); border: 1px solid var(--mcode-border);
+    }
+    .history-body { min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 2px; }
+    .history-prompt {
+      font-size: 13px; color: var(--mcode-text); overflow: hidden; text-overflow: ellipsis;
+      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-word;
+    }
+    .history-meta { font-size: 12px; color: var(--mcode-text-muted); }
+    @media (prefers-reduced-motion: reduce) {
+      .spinner { animation: none; }
+      .primary, .history-item { transition: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <header class="page-head">
+      <div>
+        <h1>MOSS-Image 轻应用</h1>
+        <p class="sub">用本机 Kano 中的 MOSS-Image 模型生成图片，记录自动保存在本机。</p>
+      </div>
+      <div class="conn">
+        <span class="pill" id="connPill" data-state="checking" role="status" aria-live="polite"><span class="dot" aria-hidden="true"></span><span id="connText">正在检测服务…</span></span>
+        <button type="button" class="link-btn" id="recheckBtn">重新检测</button>
+      </div>
+    </header>
+
+    <main class="layout">
+      <section class="card" aria-labelledby="formTitle">
+        <h2 id="formTitle">生成设置</h2>
+        <form id="genForm" novalidate>
+          <div class="field">
+            <label for="prompt">提示词</label>
+            <textarea id="prompt" name="prompt" rows="4" maxlength="2000" required placeholder="描述你想要的画面，例如：雨夜霓虹街道上，一只橘猫蹲在纸箱上，电影感灯光"></textarea>
+          </div>
+          <div class="hint-row"><span class="hint">中文短句也行；开启“提示词润色”时会先由本地 Qwen 扩写。</span><span id="promptCount">0/2000</span></div>
+
+          <div class="grid2" style="margin-bottom: 14px;">
+            <div class="field">
+              <label for="aspect">画面比例</label>
+              <select id="aspect">
+                <option value="1:1 (Square)" selected>1:1 方形</option>
+                <option value="3:2 (Photo)">3:2 横图</option>
+                <option value="2:3 (Portrait Photo)">2:3 竖图</option>
+                <option value="4:3 (Standard)">4:3 标准横图</option>
+                <option value="3:4 (Portrait Standard)">3:4 标准竖图</option>
+                <option value="16:9 (Widescreen)">16:9 宽屏</option>
+                <option value="9:16 (Portrait Widescreen)">9:16 竖屏</option>
+                <option value="21:9 (Ultrawide)">21:9 超宽</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="megapixels">画面尺寸</label>
+              <select id="megapixels">
+                <option value="0.5">0.5 MP（更快）</option>
+                <option value="1" selected>1.0 MP（标准）</option>
+                <option value="1.5">1.5 MP（更大）</option>
+              </select>
+            </div>
+          </div>
+
+          <label class="check-row" for="enhance"><input type="checkbox" id="enhance" checked /><span>提示词润色（本地 Qwen 扩写，约多花 20–30 秒）</span></label>
+
+          <details class="advanced">
+            <summary>高级设置</summary>
+            <div class="field">
+              <label for="negative">反向提示词</label>
+              <textarea id="negative" rows="2" maxlength="600">nsfw, worst quality, bad anatomy, watermark, jpeg artifact</textarea>
+            </div>
+            <div class="grid2">
+              <div class="field">
+                <label for="steps">采样步数</label>
+                <input id="steps" type="number" min="4" max="50" step="1" value="25" inputmode="numeric" />
+              </div>
+              <div class="field">
+                <label for="seed">随机种子（留空随机）</label>
+                <input id="seed" type="number" min="0" step="1" placeholder="随机" inputmode="numeric" />
+              </div>
+            </div>
+          </details>
+
+          <div class="error" id="formError" role="alert" hidden></div>
+          <button type="submit" class="primary" id="genBtn" disabled>生成图片</button>
+          <div class="progress" id="progress" role="status" aria-live="polite" hidden><span class="spinner" aria-hidden="true"></span><span id="progressText"></span></div>
+          <p class="disconnected-hint" id="disconnHint" hidden>生成服务未连接：请先在 Kano 中启动 ComfyUI 整合包，然后点击“重新检测”。</p>
+        </form>
+      </section>
+
+      <div class="results">
+        <section class="card" aria-labelledby="resultTitle">
+          <div class="card-head">
+            <h2 id="resultTitle">生成结果</h2>
+            <button type="button" class="ghost" id="reuseBtn" hidden>沿用这组参数</button>
+          </div>
+          <div id="resultFailed" class="alert" role="alert" hidden></div>
+          <div id="resultEmpty" class="empty">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"></rect><circle cx="9" cy="10" r="1.6"></circle><path d="M21 16l-5-5-6 6-2.5-2.5L3 19"></path></svg>
+            <p class="empty-title" id="emptyTitle">还没有生成结果</p>
+            <p class="empty-desc" id="emptyDesc">在左侧填写提示词，点击“生成图片”。首次生成需要加载模型。</p>
+          </div>
+          <figure id="resultView" hidden>
+            <img id="resultImg" alt="" />
+            <figcaption>
+              <p id="resultPrompt" class="result-prompt"></p>
+              <div class="chips" id="resultMeta"></div>
+            </figcaption>
+          </figure>
+        </section>
+
+        <section class="card history" aria-labelledby="histTitle">
+          <div class="card-head">
+            <h2 id="histTitle">最近生成</h2>
+            <span class="count" id="histCount"></span>
+          </div>
+          <p class="hint" id="storageWarning" role="alert" hidden></p>
+          <ul id="historyList" class="history-list"></ul>
+          <p id="histEmpty" class="hint">生成过的图片会按时间出现在这里，并保存在本机。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <script>
+  (function () {
+    'use strict';
+
+    var $ = function (id) { return document.getElementById(id); };
+    var form = $('genForm');
+    var promptEl = $('prompt');
+    var promptCount = $('promptCount');
+    var aspectEl = $('aspect');
+    var megapixelsEl = $('megapixels');
+    var enhanceEl = $('enhance');
+    var negativeEl = $('negative');
+    var stepsEl = $('steps');
+    var seedEl = $('seed');
+    var formError = $('formError');
+    var genBtn = $('genBtn');
+    var progress = $('progress');
+    var progressText = $('progressText');
+    var disconnHint = $('disconnHint');
+    var connPill = $('connPill');
+    var connText = $('connText');
+    var recheckBtn = $('recheckBtn');
+    var resultEmpty = $('resultEmpty');
+    var emptyTitle = $('emptyTitle');
+    var emptyDesc = $('emptyDesc');
+    var resultView = $('resultView');
+    var resultImg = $('resultImg');
+    var resultPrompt = $('resultPrompt');
+    var resultMeta = $('resultMeta');
+    var resultFailed = $('resultFailed');
+    var reuseBtn = $('reuseBtn');
+    var historyList = $('historyList');
+    var histEmpty = $('histEmpty');
+    var histCount = $('histCount');
+    var storageWarning = $('storageWarning');
+
+    var LS_DRAFT = 'moss.draft.v1';
+    var LS_SELECTED = 'moss.selectedJob.v1';
+
+    function lsGet(key, fallback) {
+      try {
+        var raw = window.localStorage.getItem(key);
+        return raw === null ? fallback : JSON.parse(raw);
+      } catch (e) { return fallback; }
+    }
+    function lsSet(key, value) {
+      try { window.localStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* ignore storage errors */ }
+    }
+
+    function applyTheme() {
+      var dark = false;
+      try { dark = window.matchMedia('(prefers-color-scheme: dark)').matches; } catch (e) { dark = false; }
+      document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+    }
+    applyTheme();
+    try {
+      var mq = window.matchMedia('(prefers-color-scheme: dark)');
+      if (mq.addEventListener) mq.addEventListener('change', applyTheme);
+    } catch (e) { /* ignore */ }
+
+    var app = {
+      data: null,
+      selectedJobId: lsGet(LS_SELECTED, null),
+      submitting: false,
+      timer: null,
+      histSig: '',
+      viewJobId: null
+    };
+
+    function saveDraft() {
+      lsSet(LS_DRAFT, {
+        prompt: promptEl.value,
+        negative: negativeEl.value,
+        aspect: aspectEl.value,
+        megapixels: megapixelsEl.value,
+        enhance: enhanceEl.checked,
+        steps: stepsEl.value,
+        seed: seedEl.value
+      });
+    }
+    function restoreDraft() {
+      var d = lsGet(LS_DRAFT, null);
+      if (!d || typeof d !== 'object') return;
+      if (typeof d.prompt === 'string') promptEl.value = d.prompt.slice(0, 2000);
+      if (typeof d.negative === 'string') negativeEl.value = d.negative.slice(0, 600);
+      if (typeof d.aspect === 'string' && aspectEl.querySelector('option[value="' + d.aspect.replace(/"/g, '') + '"]')) aspectEl.value = d.aspect;
+      if (d.megapixels !== undefined && megapixelsEl.querySelector('option[value="' + String(d.megapixels).replace(/"/g, '') + '"]')) megapixelsEl.value = String(d.megapixels);
+      if (typeof d.enhance === 'boolean') enhanceEl.checked = d.enhance;
+      if (typeof d.steps === 'string' || typeof d.steps === 'number') stepsEl.value = String(d.steps);
+      if (typeof d.seed === 'string' || typeof d.seed === 'number') seedEl.value = String(d.seed);
+    }
+    restoreDraft();
+
+    function updateCount() { promptCount.textContent = promptEl.value.length + '/2000'; }
+    updateCount();
+
+    function fmtTime(ms) {
+      try {
+        var d = new Date(ms);
+        var now = new Date();
+        var hm = d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
+        if (d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate()) return hm;
+        return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + hm;
+      } catch (e) { return ''; }
+    }
+
+    function aspectShort(aspect) {
+      return String(aspect || '1:1 (Square)').split(' ')[0];
+    }
+
+    function showFormError(msg) {
+      formError.textContent = msg || '';
+      formError.hidden = !msg;
+    }
+
+    function tickProgress() {
+      var d = app.data;
+      var active = d && d.active;
+      if (!active) return;
+      if (!d.connected) { progressText.textContent = '生成服务已断开，正在等待 ComfyUI 恢复…'; return; }
+      var sec = Math.max(0, Math.floor((Date.now() - (active.createdAtMs || Date.now())) / 1000));
+      var base = active.status === 'queued' ? '已提交，等待开始…' : '正在生成…';
+      var hint = active.enhance ? '（含提示词润色，通常约 40–70 秒）' : '（通常约 15–30 秒）';
+      progressText.textContent = base + '已用时 ' + sec + ' 秒' + hint;
+    }
+    window.setInterval(function () { tickProgress(); }, 1000);
+
+    function render() {
+      var d = app.data;
+      var connected = !!(d && d.connected);
+      var unreachable = !!(d && d.unreachable);
+      var jobs = d && Array.isArray(d.jobs) ? d.jobs : [];
+      var active = d && d.active ? d.active : null;
+      var comfy = d && d.comfy ? d.comfy : null;
+      var externalBusy = !!(connected && !active && comfy && ((comfy.queueRunning || 0) + (comfy.queuePending || 0) > 0));
+
+      // Connection status
+      if (unreachable) {
+        connPill.setAttribute('data-state', 'off');
+        connText.textContent = '本机服务不可用';
+      } else if (!d) {
+        connPill.setAttribute('data-state', 'checking');
+        connText.textContent = '正在检测服务…';
+      } else if (connected) {
+        connPill.setAttribute('data-state', 'ok');
+        connText.textContent = '已连接' + (comfy && comfy.version ? ' · ComfyUI ' + comfy.version : '');
+      } else {
+        connPill.setAttribute('data-state', 'off');
+        connText.textContent = '未连接生成服务';
+      }
+      disconnHint.hidden = !(d && !unreachable && !connected);
+
+      // Progress
+      var showProgress = !!(active || externalBusy || app.submitting);
+      progress.hidden = !showProgress;
+      if (active) {
+        tickProgress();
+      } else if (externalBusy) {
+        progressText.textContent = 'ComfyUI 正在处理其它任务，请稍候…';
+      } else if (app.submitting) {
+        progressText.textContent = '正在提交任务…';
+      }
+
+      // Generate button
+      var busy = !!(active || externalBusy || app.submitting);
+      genBtn.disabled = !connected || busy;
+      genBtn.textContent = app.submitting ? '正在提交…' : active ? '生成中…' : externalBusy ? '生成服务忙碌中…' : '生成图片';
+
+      // Result view
+      var viewJob = null;
+      if (app.selectedJobId) {
+        viewJob = jobs.find(function (j) { return j.id === app.selectedJobId && j.status === 'succeeded' && j.images && j.images.length; }) || null;
+      }
+      if (!viewJob) {
+        viewJob = jobs.find(function (j) { return j.status === 'succeeded' && j.images && j.images.length; }) || null;
+      }
+      app.viewJobId = viewJob ? viewJob.id : null;
+      if (viewJob && app.selectedJobId !== viewJob.id) {
+        app.selectedJobId = viewJob.id;
+        lsSet(LS_SELECTED, viewJob.id);
+      }
+
+      var latest = jobs.length ? jobs[0] : null;
+      if (latest && latest.status === 'failed' && !active) {
+        resultFailed.hidden = false;
+        resultFailed.textContent = '上次生成失败：' + (latest.error || '未知原因');
+      } else {
+        resultFailed.hidden = true;
+      }
+
+      if (viewJob) {
+        resultEmpty.hidden = true;
+        resultView.hidden = false;
+        reuseBtn.hidden = false;
+        var src = 'api/image/' + encodeURIComponent(viewJob.id) + '/0';
+        if (resultImg.getAttribute('data-src') !== src) {
+          resultImg.setAttribute('data-src', src);
+          resultImg.src = src;
+        }
+        resultImg.alt = 'MOSS-Image 生成结果：' + viewJob.prompt.slice(0, 60);
+        resultPrompt.textContent = viewJob.prompt;
+        var chips = [];
+        chips.push(aspectShort(viewJob.aspect));
+        if (viewJob.megapixels) chips.push(String(Number(viewJob.megapixels)) + ' MP');
+        chips.push(viewJob.steps + ' 步');
+        chips.push('种子 ' + viewJob.seed);
+        chips.push(viewJob.enhance ? '已润色' : '直接生成');
+        if (viewJob.createdAtMs && viewJob.finishedAtMs) chips.push('用时 ' + ((viewJob.finishedAtMs - viewJob.createdAtMs) / 1000).toFixed(1) + ' 秒');
+        resultMeta.textContent = '';
+        for (var i = 0; i < chips.length; i++) {
+          var chip = document.createElement('span');
+          chip.className = 'chip';
+          chip.textContent = chips[i];
+          resultMeta.appendChild(chip);
+        }
+      } else {
+        resultView.hidden = true;
+        resultEmpty.hidden = false;
+        reuseBtn.hidden = true;
+        if (active) {
+          emptyTitle.textContent = '正在生成图片…';
+          emptyDesc.textContent = '首次运行需要加载模型，请稍候，完成后结果会显示在这里。';
+        } else {
+          emptyTitle.textContent = '还没有生成结果';
+          emptyDesc.textContent = '在左侧填写提示词，点击“生成图片”。首次生成需要加载模型。';
+        }
+      }
+
+      // History list
+      var okJobs = jobs.filter(function (j) { return j.status === 'succeeded' && j.images && j.images.length; });
+      histCount.textContent = okJobs.length ? okJobs.length + ' 张' : '';
+      histEmpty.hidden = okJobs.length > 0;
+      storageWarning.hidden = !(d && d.warning);
+      storageWarning.textContent = d && d.warning ? d.warning : '';
+      var sig = okJobs.map(function (j) { return j.id; }).join(',') + '|' + app.viewJobId;
+      if (sig !== app.histSig) {
+        app.histSig = sig;
+        historyList.textContent = '';
+        okJobs.forEach(function (j) {
+          var li = document.createElement('li');
+          var b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'history-item';
+          b.setAttribute('aria-current', j.id === app.viewJobId ? 'true' : 'false');
+          b.setAttribute('aria-label', '查看生成结果：' + j.prompt.slice(0, 40));
+          var img = document.createElement('img');
+          img.className = 'history-thumb';
+          img.loading = 'lazy';
+          img.alt = '';
+          img.src = 'api/image/' + encodeURIComponent(j.id) + '/0';
+          var body = document.createElement('span');
+          body.className = 'history-body';
+          var p = document.createElement('span');
+          p.className = 'history-prompt';
+          p.textContent = j.prompt;
+          var m = document.createElement('span');
+          m.className = 'history-meta';
+          m.textContent = fmtTime(j.createdAtMs) + ' · ' + aspectShort(j.aspect) + ' · ' + j.steps + ' 步';
+          body.appendChild(p);
+          body.appendChild(m);
+          b.appendChild(img);
+          b.appendChild(body);
+          b.addEventListener('click', function () {
+            app.selectedJobId = j.id;
+            lsSet(LS_SELECTED, j.id);
+            render();
+          });
+          li.appendChild(b);
+          historyList.appendChild(li);
+        });
+      }
+    }
+
+    function schedule() {
+      window.clearTimeout(app.timer);
+      var delay = app.data && app.data.active ? 1200 : 15000;
+      app.timer = window.setTimeout(refreshState, delay);
+    }
+
+    function refreshState() {
+      window.clearTimeout(app.timer);
+      fetch('api/state', { headers: { accept: 'application/json' }, cache: 'no-store' })
+        .then(function (r) {
+          if (!r.ok) throw new Error('http ' + r.status);
+          return r.json();
+        })
+        .then(function (data) {
+          app.data = data;
+          render();
+          schedule();
+        })
+        .catch(function () {
+          var prev = app.data || {};
+          app.data = {
+            connected: false, comfy: null, active: null, jobs: Array.isArray(prev.jobs) ? prev.jobs : [],
+            unreachable: true, warning: prev.warning || null
+          };
+          render();
+          schedule();
+        });
+    }
+
+    function collectPayload() {
+      var prompt = promptEl.value.trim();
+      if (!prompt) return { error: '请填写提示词。', focus: promptEl };
+      if (prompt.length > 2000) return { error: '提示词过长（最多 2000 字）。', focus: promptEl };
+      var negative = negativeEl.value.trim();
+      if (negative.length > 600) return { error: '反向提示词过长（最多 600 字）。', focus: negativeEl };
+      var stepsNum = Number(stepsEl.value);
+      if (!Number.isInteger(stepsNum) || stepsNum < 4 || stepsNum > 50) return { error: '采样步数需为 4–50 的整数。', focus: stepsEl };
+      var seed = null;
+      if (String(seedEl.value).trim() !== '') {
+        var n = Number(seedEl.value);
+        if (!Number.isInteger(n) || n < 0 || n > 281474976710655) return { error: '随机种子需为不小于 0 的整数，或留空随机。', focus: seedEl };
+        seed = n;
+      }
+      var megapixels = Number(megapixelsEl.value);
+      return {
+        payload: {
+          prompt: prompt,
+          negative: negative,
+          aspect: aspectEl.value,
+          megapixels: megapixels,
+          steps: stepsNum,
+          seed: seed,
+          enhance: enhanceEl.checked
+        }
+      };
+    }
+
+    form.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      if (app.submitting) return;
+      showFormError('');
+      var checked = collectPayload();
+      if (checked.error) {
+        showFormError(checked.error);
+        if (checked.focus) checked.focus.focus();
+        return;
+      }
+      app.submitting = true;
+      render();
+      fetch('api/generate', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify(checked.payload)
+      })
+        .then(function (r) {
+          return r.json().catch(function () { return null; }).then(function (data) { return { ok: r.ok, data: data }; });
+        })
+        .then(function (res) {
+          app.submitting = false;
+          if (!res.ok || !res.data || !res.data.job) {
+            var msg = res.data && res.data.message ? res.data.message : '提交失败，请稍后重试。';
+            showFormError(msg);
+            render();
+            refreshState();
+            return;
+          }
+          app.selectedJobId = res.data.job.id;
+          lsSet(LS_SELECTED, res.data.job.id);
+          refreshState();
+        })
+        .catch(function () {
+          app.submitting = false;
+          showFormError('提交失败：无法连接本机服务。');
+          render();
+        });
+    });
+
+    promptEl.addEventListener('input', function () { updateCount(); saveDraft(); });
+    [aspectEl, megapixelsEl, enhanceEl, negativeEl, stepsEl, seedEl].forEach(function (el) {
+      el.addEventListener('change', saveDraft);
+      el.addEventListener('input', saveDraft);
+    });
+
+    recheckBtn.addEventListener('click', function () {
+      if (app.data && !app.data.unreachable) {
+        connPill.setAttribute('data-state', 'checking');
+        connText.textContent = '正在检测服务…';
+      }
+      refreshState();
+    });
+
+    reuseBtn.addEventListener('click', function () {
+      var jobs = app.data && Array.isArray(app.data.jobs) ? app.data.jobs : [];
+      var job = jobs.find(function (j) { return j.id === app.viewJobId; });
+      if (!job) return;
+      promptEl.value = job.prompt;
+      negativeEl.value = job.negative || '';
+      if (aspectEl.querySelector('option[value="' + String(job.aspect).replace(/"/g, '') + '"]')) aspectEl.value = job.aspect;
+      if (megapixelsEl.querySelector('option[value="' + String(job.megapixels) + '"]')) megapixelsEl.value = String(job.megapixels);
+      enhanceEl.checked = !!job.enhance;
+      stepsEl.value = String(job.steps);
+      seedEl.value = String(job.seed);
+      updateCount();
+      saveDraft();
+      showFormError('');
+      promptEl.focus();
+    });
+
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'hidden') {
+        saveDraft();
+        if (app.selectedJobId) lsSet(LS_SELECTED, app.selectedJobId);
+      } else if (document.visibilityState === 'visible') {
+        refreshState();
+      }
+    });
+
+    render();
+    refreshState();
+  })();
+  </script>
+</body>
+</html>
