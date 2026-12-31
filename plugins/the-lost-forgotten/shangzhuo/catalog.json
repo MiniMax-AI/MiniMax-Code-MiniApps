@@ -1,0 +1,14 @@
+{
+  "section": "usage",
+  "en": {
+    "title": "Up-Table Desk",
+    "description": "Post one line to a local JSONL group-chat log and get a receipt with the record number, physical line number and generated id.",
+    "credit": "[the-lost-forgotten](https://github.com/the-lost-forgotten)"
+  },
+  "zh-CN": {
+    "title": "上桌台",
+    "description": "给本地 JSONL 群聊日志写一行字，按一下上桌，回执告诉你记录序号、物理行号和生成的 id。",
+    "credit": "[the-lost-forgotten](https://github.com/the-lost-forgotten)",
+    "readme": "README.zh-CN.md"
+  }
+}
