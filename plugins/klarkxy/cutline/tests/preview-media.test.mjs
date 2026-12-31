@@ -139,6 +139,57 @@ test('dispose reports cleanup failure and cancel retries transient filesystem lo
   assert.equal(fs.existsSync(work), false);
 });
 
+test('a browser stuck before the DevTools handshake cannot recreate work after disposal', {
+  skip: process.platform === 'win32' ? 'requires a POSIX executable script' : false, timeout: 30000,
+}, async t => {
+  const dataDir = fs.mkdtempSync(path.join(fixtureDir('preview'), 'handshake-'));
+  const executable = path.join(dataDir, 'browser.cjs');
+  const previous = process.env.FABLECUT_CHROME;
+  t.after(async () => {
+    if (previous === undefined) delete process.env.FABLECUT_CHROME;
+    else process.env.FABLECUT_CHROME = previous;
+    await disposePreviews(dataDir);
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+  // Keep writing a profile like a slow browser, but never answer the pipe.
+  fs.writeFileSync(executable, `#!${process.execPath}
+    const fs = require('node:fs');
+    const profile = process.argv.find(a => a.startsWith('--user-data-dir=')).slice(16);
+    setInterval(() => {
+      if (!fs.existsSync(__filename)) process.exit(0);
+      fs.mkdirSync(profile, {recursive:true});
+      if (!fs.existsSync(profile + '/started')) {
+        fs.writeFileSync(profile + '/pid', String(process.pid));
+        fs.renameSync(profile + '/pid', profile + '/started');
+      }
+    }, 20);
+    setTimeout(() => process.exit(0), 8000);
+  `, { mode: 0o700 });
+  process.env.FABLECUT_CHROME = executable;
+  const doc = { name: 'slow launch', fps: 24, width: 320, height: 180, media: [],
+    clips: [{ id: 'title', kind: 'text', track: 'V1', start: 0, duration: 1, props: { text: 'test' } }] };
+  const env = { doc, dataDir, pluginRoot: PACKAGE_ROOT, projectId: 'fixture', assertCurrent() {}, captionTracks: () => [] };
+  const { structured: { jobId } } = await run({ action: 'prepare', mode: 'frame' }, env);
+  const work = path.join(dataDir, 'previews', jobId, 'work');
+  const started = path.join(work, 'browser-profile', 'started');
+  const startupDeadline = Date.now() + 20000;
+  while (!fs.existsSync(started) && Date.now() < startupDeadline) {
+    const { structured } = await run({ action: 'status', jobId }, env);
+    assert.equal(structured.status, 'running', structured.error);
+    await sleep(50);
+  }
+  assert.ok(fs.existsSync(started), 'browser reached the handshake');
+  const pid = Number(fs.readFileSync(started, 'utf8'));
+  assert.ok(Number.isSafeInteger(pid) && pid > 0);
+  const start = Date.now();
+  await disposePreviews(dataDir);
+  assert.ok(Date.now() - start < 2000);
+  assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' }, 'browser exited before disposal returned');
+  assert.equal(fs.existsSync(work), false);
+  await sleep(120);
+  assert.equal(fs.existsSync(work), false, 'browser recreated the profile after disposal');
+});
+
 function fixture(dataDir) {
   const doc = { name: 'Preview fixture', revision: 7, fps: 20, width: 320, height: 180, panSchema: 1,
     markers: [{ t: 0.25, label: 'cue' }], tracks: [], media: [], clips: [] };

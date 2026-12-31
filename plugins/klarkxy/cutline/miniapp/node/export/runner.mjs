@@ -28,6 +28,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
+import { channel } from 'node:diagnostics_channel';
 
 import { isTerminal, newAttemptId, readJob, writeJob, collectRenderClips, renderFonts } from './job-state.mjs';
 
@@ -938,6 +939,29 @@ export async function main(sample) {
   /** The launch that is on its way, when the browser is not up yet. */
   /** @type {Promise<any> | null} */
   let launching = null;
+  // Puppeteer exposes Browser.process() only after the DevTools handshake.
+  // A preview can lose IPC before then, while Chrome already owns the profile.
+  const startup = new AbortController();
+  function watchLaunch(executable, profileDir) {
+    const children = channel('child_process');
+    const observe = ({ process: child }) => {
+      child.once('spawn', () => {
+        if (child.spawnfile !== executable || !child.spawnargs.includes(`--user-data-dir=${profileDir}`)) return;
+        const stopChild = () => {
+          if (child.exitCode !== null || child.signalCode !== null) return;
+          // On POSIX this launch owns a separate process group, including renderers.
+          if (process.platform !== 'win32') {
+            try { process.kill(-child.pid, 'SIGKILL'); return; } catch { /* already exiting or ungrouped */ }
+          }
+          child.kill('SIGKILL');
+        };
+        if (startup.signal.aborted) stopChild();
+        else startup.signal.addEventListener('abort', stopChild, { once: true });
+      });
+    };
+    children.subscribe(observe);
+    return () => children.unsubscribe(observe);
+  }
   /** Whether the browser has been closed already. */
   let browserClosed = false;
   /** @type {any} */
@@ -1039,6 +1063,7 @@ export async function main(sample) {
         // The browser: the one that is up, and one that is still starting.
         // Either way it is closed here, so no browser outlives the runner.
         const pending = launching;
+        if (previewWorker && pending) startup.abort();
         launching = null;
         const target = browser ?? (pending ? await waitForBrowser(pending) : null);
         browser = null;
@@ -1293,7 +1318,10 @@ export async function main(sample) {
     // The launch is kept, so a runner that is stopped while the browser is
     // booting still owns that browser: the teardown closes it as soon as it
     // is there.
+    if (finished) return await cleanup();
+    const unwatch = previewWorker ? watchLaunch(executable, profileDir) : undefined;
     launching = puppeteer.launch({
+      ...(previewWorker ? { detached: process.platform !== 'win32' } : {}),
       executablePath: executable,
       headless: true,
       // A pipe instead of a WebSocket: the browser opens no debugging port
@@ -1313,8 +1341,12 @@ export async function main(sample) {
         '--window-size=1600,900',
       ],
     });
-    browser = await launching;
-    launching = null;
+    try {
+      browser = await launching;
+    } finally {
+      unwatch?.();
+      launching = null;
+    }
     if (finished) {
       // During preview shutdown the cleanup owner is already awaiting this
       // launch. Do not race it by marking the browser closed before close settles.
