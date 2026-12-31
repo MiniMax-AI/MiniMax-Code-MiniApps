@@ -466,7 +466,7 @@
         </div>
         <div class="form-error" id="categoryMessage" role="alert" hidden></div>
         <ul id="categoryManageList" class="category-manage-list" aria-label="已有分类"></ul>
-        <p class="field-hint category-dialog-hint">分类名称保存在本机，并会随加密备份一起导出与恢复。删除分类时，该分类下的服务器会自动移到「未分类」；「未分类」本身不能删除，但可以改名。</p>
+        <p class="field-hint category-dialog-hint">分类名称保存在本机，并会随加密备份一起导出与恢复。只有空分类（名下没有服务器）可以删除；分类下还有服务器时不显示删除按钮，请先把服务器移到其他分类。「未分类」是默认分类，不能删除但可以改名。</p>
         <footer class="modal-foot">
           <button type="button" id="categoryDialogDone" class="btn">完成</button>
         </footer>

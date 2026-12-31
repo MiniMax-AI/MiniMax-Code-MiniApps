@@ -451,14 +451,14 @@ function Pc(){if(!c.historyList)return;let e=d.history;c.historyList.replaceChil
         }
       });
 
-      const deleteBtn = document.createElement("button");
-      deleteBtn.type = "button";
-      deleteBtn.className = "btn btn-small category-delete-btn";
-      deleteBtn.textContent = "删除";
-      if (cat.id === DEFAULT_CATEGORY_ID) {
-        deleteBtn.disabled = true;
-        deleteBtn.title = "默认分类不能删除，但可以改名";
-      } else {
+      /* Only empty custom categories can be deleted; the default category never can. */
+      let deleteBtn = null;
+      if (cat.id !== DEFAULT_CATEGORY_ID && cat.serverCount === 0) {
+        deleteBtn = document.createElement("button");
+        deleteBtn.type = "button";
+        deleteBtn.className = "btn btn-small category-delete-btn";
+        deleteBtn.textContent = "删除";
+        deleteBtn.title = "删除这个空分类";
         deleteBtn.addEventListener("click", async () => {
           if (deleteBtn.dataset.confirm !== "1") {
             deleteBtn.dataset.confirm = "1";
@@ -476,12 +476,10 @@ function Pc(){if(!c.historyList)return;let e=d.history;c.historyList.replaceChil
           deleteBtn.disabled = true;
           showMessage(categoryMessage, "", "error");
           try {
-            const result = await requestJson(`/api/categories/${encodeURIComponent(cat.id)}`, "DELETE");
-            const deleted = result && result.deleted ? result.deleted : result;
-            const moved = deleted && typeof deleted.moved === "number" ? deleted.moved : 0;
+            await requestJson(`/api/categories/${encodeURIComponent(cat.id)}`, "DELETE");
             await refresh();
             renderManageList();
-            toast(moved > 0 ? `已删除分类，${moved} 台服务器已移到「未分类」` : `已删除分类「${cat.name}」`);
+            toast(`已删除分类「${cat.name}」`);
           } catch (error) {
             deleteBtn.disabled = false;
             deleteBtn.dataset.confirm = "";
@@ -493,7 +491,8 @@ function Pc(){if(!c.historyList)return;let e=d.history;c.historyList.replaceChil
       }
 
       syncSave();
-      row.append(nameInput, meta, saveBtn, deleteBtn);
+      row.append(nameInput, meta, saveBtn);
+      if (deleteBtn) row.append(deleteBtn);
       manageList.append(row);
     }
   }
