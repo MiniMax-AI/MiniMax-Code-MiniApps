@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "artex-hellominds-admin",
+  "displayName": "Artex",
+  "version": "1.0.0",
+  "description": "Super-admin workspace for a self-hosted HelloMinds platform: inspect and administer Minds, chat with them, and analyse samples on an offline reverse-engineering bench.",
+  "author": "j-dhl",
+  "icon": "icon.png",
+  "category": "Code",
+  "exampleQueries": [
+    "Open Artex and show the platform overview.",
+    "Find a Mind in Artex and grant it cognition credits.",
+    "Analyse a hex sample in the Artex bench."
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}

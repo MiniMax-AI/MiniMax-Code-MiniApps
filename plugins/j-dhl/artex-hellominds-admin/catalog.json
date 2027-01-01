@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "Artex",
+    "description": "Super-admin workspace for a self-hosted HelloMinds platform: inspect and administer Minds, chat with them, and analyse samples on an offline reverse-engineering bench",
+    "credit": "[j-dhl](https://github.com/j-dhl)"
+  },
+  "zh-CN": {
+    "title": "Artex",
+    "description": "自托管 HelloMinds 平台的管理台：查看并管理 Mind、与 Mind 对话，并用离线逆向工作台分析样本",
+    "credit": "[j-dhl](https://github.com/j-dhl)",
+    "readme": "README.zh-CN.md"
+  }
+}

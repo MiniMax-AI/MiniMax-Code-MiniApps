@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Artex</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="shell">
+      <nav class="sidebar" aria-label="Artex sections">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 17.5 9 11l3.5 3.5L20 6" />
+              <path d="M4 21h16" />
+              <circle cx="12" cy="6" r="2" />
+            </svg>
+          </span>
+          <span class="brand-text">
+            <strong>Artex</strong>
+            <small>HelloMinds super-admin</small>
+          </span>
+        </div>
+        <ul class="nav-list" id="nav-list"></ul>
+        <div class="side-foot">
+          <p class="side-foot-title">Transport</p>
+          <p class="side-foot-body" id="transport-state">checking…</p>
+        </div>
+      </nav>
+
+      <main class="main" id="main">
+        <header class="page-head">
+          <div class="page-head-text">
+            <h1 id="view-title">Dashboard</h1>
+            <p id="view-desc"></p>
+          </div>
+          <div class="page-actions" id="page-actions"></div>
+        </header>
+        <div class="page-body" id="view"></div>
+      </main>
+    </div>
+
+    <div class="toast-stack" id="toasts" role="status" aria-live="polite"></div>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
