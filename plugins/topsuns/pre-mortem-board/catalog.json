@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "Pre-Mortem Decision Board",
+    "description": "Run a pending decision through 17 pre-flight gates, four of them on cost and stage — where the work stands, what it has already cost, whether you can walk away, and whether stopping would be cheaper — then fill in the real outcome and check how well each gate actually predicted failure",
+    "credit": "[topsuns](https://github.com/topsuns)"
+  },
+  "zh-CN": {
+    "title": "预判工作台",
+    "description": "把待决定的事先过 17 道闸门，其中四道专门算成本与阶段——走到哪一步、已经花掉多少、走得掉吗、停下来是不是更便宜；事后回填结果，反查每道闸门到底准不准",
+    "credit": "[topsuns](https://github.com/topsuns)",
+    "readme": "README.zh-CN.md"
+  }
+}
