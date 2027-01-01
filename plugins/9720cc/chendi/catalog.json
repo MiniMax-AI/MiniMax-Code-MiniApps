@@ -1,0 +1,14 @@
+{
+  "section": "office",
+  "en": {
+    "title": "Chendi",
+    "description": "Clarify a thought that has turned to mush, then rehearse the conversation you are dreading. Voice in, text out.",
+    "credit": "[9720cc](https://github.com/9720cc)"
+  },
+  "zh-CN": {
+    "title": "沉底",
+    "description": "把一团浆糊的想法追问到只剩一句，再把棘手的对话先练一遍。语音进，文字出。",
+    "credit": "[9720cc](https://github.com/9720cc)",
+    "readme": "README.zh-CN.md"
+  }
+}
