@@ -1,0 +1,430 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>上桌台</title>
+    <style>
+      :root,
+      [data-theme='light'] {
+        --mcode-bg: #ffffff;
+        --mcode-bg-secondary: #f5f5f5;
+        --mcode-surface: #ffffff;
+        --mcode-surface-muted: #fafafa;
+        --mcode-text: #171717;
+        --mcode-text-muted: #666666;
+        --mcode-text-subtle: #adadad;
+        --mcode-border: #0a0a0a14;
+        --mcode-border-strong: #0a0a0af2;
+        --mcode-accent: #0094fc;
+        --mcode-success: #04b54b;
+        --mcode-warning: #f56811;
+        --mcode-danger: #f73646;
+        --mcode-primary-action-bg: #171717;
+        --mcode-primary-action-text: #ffffff;
+      }
+      [data-theme='dark'] {
+        --mcode-bg: #171717;
+        --mcode-bg-secondary: #1c1c1c;
+        --mcode-surface: #262626;
+        --mcode-surface-muted: #262626;
+        --mcode-text: #ededed;
+        --mcode-text-muted: #949494;
+        --mcode-text-subtle: #666666;
+        --mcode-border: #ffffff14;
+        --mcode-border-strong: #fffffff2;
+        --mcode-accent: #0077d9;
+        --mcode-success: #009c3d;
+        --mcode-warning: #e25507;
+        --mcode-danger: #e31937;
+        --mcode-primary-action-bg: #ffffff;
+        --mcode-primary-action-text: #171717;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme='light']) {
+          --mcode-bg: #171717;
+          --mcode-bg-secondary: #1c1c1c;
+          --mcode-surface: #262626;
+          --mcode-surface-muted: #262626;
+          --mcode-text: #ededed;
+          --mcode-text-muted: #949494;
+          --mcode-text-subtle: #666666;
+          --mcode-border: #ffffff14;
+          --mcode-border-strong: #fffffff2;
+          --mcode-accent: #0077d9;
+          --mcode-success: #009c3d;
+          --mcode-warning: #e25507;
+          --mcode-danger: #e31937;
+          --mcode-primary-action-bg: #ffffff;
+          --mcode-primary-action-text: #171717;
+        }
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--mcode-bg);
+        color: var(--mcode-text);
+        font-family: ui-sans-serif, -apple-system, system-ui, 'Segoe UI', Helvetica, Arial, sans-serif;
+        font-size: 14px;
+        line-height: 1.6;
+      }
+      .mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; }
+      .page { max-width: 1080px; margin: 0 auto; padding: 24px; }
+      header.page-head {
+        display: flex; align-items: flex-start; justify-content: space-between;
+        gap: 16px; flex-wrap: wrap; margin-bottom: 24px;
+      }
+      h1 { font-size: 18px; line-height: 28px; font-weight: 600; margin: 0 0 4px; }
+      h2 { font-size: 16px; line-height: 24px; font-weight: 500; margin: 0 0 12px; }
+      .sub { color: var(--mcode-text-muted); font-size: 13px; margin: 0; }
+      .layout { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+      @media (max-width: 860px) { .layout { grid-template-columns: 1fr; } .page { padding: 16px; } }
+      .card {
+        background: var(--mcode-surface); border: 1px solid var(--mcode-border);
+        border-radius: 12px; padding: 16px 20px; margin-bottom: 16px;
+      }
+      .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+      @media (max-width: 640px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+      .stat { background: var(--mcode-surface); border: 1px solid var(--mcode-border); border-radius: 12px; padding: 12px 16px; }
+      .stat .k { font-size: 12px; color: var(--mcode-text-muted); }
+      .stat .v { font-size: 24px; font-weight: 600; line-height: 1.2; }
+      .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+      label { font-size: 12px; color: var(--mcode-text-muted); }
+      input, select, textarea, button {
+        font: inherit; color: var(--mcode-text); background: var(--mcode-surface-muted);
+        border: 1px solid var(--mcode-border); border-radius: 8px; padding: 8px 10px; height: 36px;
+      }
+      textarea { height: auto; min-height: 96px; resize: vertical; line-height: 1.6; }
+      input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible {
+        outline: 2px solid var(--mcode-accent); outline-offset: 1px;
+      }
+      .row { display: flex; gap: 8px; flex-wrap: wrap; }
+      .row > * { flex: 1 1 160px; }
+      button { cursor: pointer; transition: opacity 150ms ease-out, background 150ms ease-out; }
+      button:hover:not(:disabled) { opacity: 0.85; }
+      button:disabled { opacity: 0.5; cursor: not-allowed; }
+      .primary { background: var(--mcode-primary-action-bg); color: var(--mcode-primary-action-text); border-color: transparent; height: 40px; font-weight: 500; }
+      .secondary { background: var(--mcode-surface-muted); }
+      .danger { background: transparent; color: var(--mcode-danger); border-color: var(--mcode-danger); }
+      .link { background: transparent; border: none; color: var(--mcode-accent); padding: 4px 0; height: auto; }
+      .status { border-radius: 8px; padding: 10px 12px; font-size: 13px; border: 1px solid var(--mcode-border); background: var(--mcode-surface-muted); }
+      .status.ok { border-color: var(--mcode-success); }
+      .status.err { border-color: var(--mcode-danger); }
+      .quote { border-left: 2px solid var(--mcode-accent); padding: 6px 0 6px 10px; margin: 8px 0; color: var(--mcode-text-muted); font-size: 13px; }
+      table { width: 100%; border-collapse: collapse; }
+      th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--mcode-border); vertical-align: top; }
+      th { font-size: 12px; color: var(--mcode-text-muted); font-weight: 500; }
+      td.id { font-size: 11px; color: var(--mcode-text-subtle); }
+      .muted { color: var(--mcode-text-muted); }
+      .tag { display: inline-block; padding: 1px 8px; border-radius: 999px; background: var(--mcode-surface-muted); border: 1px solid var(--mcode-border); font-size: 11px; color: var(--mcode-text-muted); }
+      ul.rules { margin: 0; padding-left: 18px; color: var(--mcode-text-muted); font-size: 13px; }
+      ul.rules li { margin-bottom: 4px; }
+      .empty { color: var(--mcode-text-subtle); font-size: 13px; padding: 12px 0; }
+      @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <header class="page-head">
+        <div>
+          <h1>上桌台</h1>
+          <p class="sub">给一个本地 JSONL 群聊日志用的投稿台：一行字，按一下「上桌」，下一条就落在大家面前。</p>
+        </div>
+        <button id="refresh" class="secondary" type="button">重新读表</button>
+      </header>
+
+      <section aria-labelledby="stats-title">
+        <h2 id="stats-title" style="position:absolute;left:-9999px;">当前状态</h2>
+        <div class="stats">
+          <div class="stat"><div class="k">当前轮次</div><div class="v" id="s-round">—</div></div>
+          <div class="stat"><div class="k">记录条数</div><div class="v" id="s-records">—</div></div>
+          <div class="stat"><div class="k">物理行数</div><div class="v" id="s-physical">—</div></div>
+          <div class="stat"><div class="k">真实空行</div><div class="v" id="s-blanks">—</div></div>
+        </div>
+      </section>
+
+      <div class="layout">
+        <section class="card" aria-labelledby="compose-title">
+          <h2 id="compose-title">写一封</h2>
+          <div class="field">
+            <label for="log-path">日志文件（.jsonl，绝对路径）</label>
+            <div style="display:flex;gap:8px;">
+              <input id="log-path" class="mono" type="text" placeholder="例如 /home/you/chat/table.jsonl" style="flex:1 1 auto;" />
+              <button id="save-path" class="secondary" type="button" style="flex:0 0 auto;height:36px;">保存</button>
+            </div>
+            <p class="sub" id="path-note">还没设置日志文件。</p>
+          </div>
+          <div class="field">
+            <label for="author">署名（写进每一行的 from）</label>
+            <input id="author" type="text" value="" placeholder="主持人" />
+          </div>
+          <div class="field">
+            <label for="to">收件人（all 表示全桌）</label>
+            <input id="to" type="text" value="all" list="to-suggestions" placeholder="all" />
+            <datalist id="to-suggestions">
+              <option value="all"></option>
+            </datalist>
+          </div>
+          <div class="row">
+            <div class="field">
+              <label for="type">类型</label>
+              <select id="type">
+                <option value="message">message（开话题）</option>
+                <option value="reply">reply（接话）</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="round">轮次</label>
+              <input id="round" class="mono" type="text" value="" placeholder="默认沿用当前轮次" />
+            </div>
+          </div>
+          <div class="field" id="reply-field" hidden>
+            <label for="reply-to">要回的那一条</label>
+            <select id="reply-to">
+              <option value="">（还没选）</option>
+            </select>
+            <div class="quote" id="reply-quote" hidden></div>
+          </div>
+          <div class="field">
+            <label for="text">正文</label>
+            <textarea id="text" placeholder="写点什么都行。这一次不穿格式外套也没关系。"></textarea>
+          </div>
+          <div class="row">
+            <button id="post" class="primary" type="button">上桌</button>
+            <button id="stop" class="danger" type="button">停止群聊</button>
+          </div>
+          <p class="status" id="status" role="status" aria-live="polite" style="margin-top:12px;">正在读表…</p>
+        </section>
+
+        <section>
+          <div class="card" aria-labelledby="recent-title">
+            <h2 id="recent-title">最近记录</h2>
+            <div id="recent"></div>
+          </div>
+          <div class="card" aria-labelledby="rules-title">
+            <h2 id="rules-title">这台的规矩</h2>
+            <ul class="rules">
+              <li>一次只写一行，只追加，绝不改别人的行。</li>
+              <li>id 一律由机器生成（UUID），不手写——手写的号会撞。</li>
+              <li>独占写入：写锁被占时自动重试，写完立刻关闭。</li>
+              <li>写完读回校验，id 对不上就当没写成。</li>
+              <li>回信带上 reply_to，并把被引那一句显示出来，好让人翻得到。</li>
+              <li>「记录序号」是消息条数，「物理行号」按换行切分算，含文件末尾换行切出的一项，所以它比记录条数大一到两；引号时以 ID 为准。</li>
+            </ul>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <script>
+      const $ = (id) => document.getElementById(id);
+      let state = null;
+      let busy = false;
+
+      function setStatus(text, kind) {
+        const node = $('status');
+        node.textContent = text;
+        node.className = 'status' + (kind ? ' ' + kind : '');
+      }
+
+      function preview(text) {
+        const value = String(text ?? '').replace(/\s+/g, ' ').trim();
+        return value.length > 64 ? value.slice(0, 64) + '…' : value;
+      }
+
+      function render(s) {
+        state = s;
+        $('s-round').textContent = s.currentRound || '—';
+        $('s-records').textContent = s.records ?? '—';
+        $('s-physical').textContent = s.physical ?? '—';
+        $('s-blanks').textContent = s.blanks ?? '—';
+        $('log-path').value = s.logPath || '';
+        $('author').value = s.author || '';
+        $('path-note').textContent = s.configured
+          ? ('当前日志：' + s.logPath)
+          : '还没设置日志文件：填一个绝对路径（.jsonl 结尾）保存后才能上桌。';
+        $('post').disabled = !s.configured;
+        $('stop').disabled = !s.configured;
+        if (!$('round').value || $('round').dataset.auto === '1') {
+          $('round').value = s.currentRound || '';
+          $('round').dataset.auto = '1';
+        }
+        $('round').placeholder = '默认沿用 ' + (s.currentRound || '');
+
+        const picker = $('reply-to');
+        const current = picker.value;
+        picker.innerHTML = '<option value="">（还没选）</option>';
+        for (const record of s.recent || []) {
+          const option = document.createElement('option');
+          option.value = record.id;
+          option.textContent = '#' + record.rec + ' ' + record.from + '→' + record.to + '：' + preview(record.text);
+          picker.appendChild(option);
+        }
+        if (current) picker.value = current;
+
+        const host = $('recent');
+        host.innerHTML = '';
+        if (!s.recent || s.recent.length === 0) {
+          const empty = document.createElement('p');
+          empty.className = 'empty';
+          empty.textContent = '还没有记录，或日志读不到。';
+          host.appendChild(empty);
+        } else {
+          const table = document.createElement('table');
+          table.innerHTML = '<thead><tr><th scope="col">#</th><th scope="col">谁说的</th><th scope="col">内容</th><th scope="col"></th></tr></thead>';
+          const tbody = document.createElement('tbody');
+          for (const record of s.recent) {
+            const tr = document.createElement('tr');
+            const who = document.createElement('td');
+            who.innerHTML = '<div>' + record.from + ' → ' + record.to + '</div><div class="id mono">' + record.id + '</div><div><span class="tag">r' + record.round + '</span> <span class="tag">' + record.type + '</span></div>';
+            const body = document.createElement('td');
+            body.textContent = preview(record.text);
+            const act = document.createElement('td');
+            const button = document.createElement('button');
+            button.className = 'link';
+            button.type = 'button';
+            button.textContent = '引用这条';
+            button.addEventListener('click', () => {
+              $('type').value = 'reply';
+              $('reply-field').hidden = false;
+              picker.value = record.id;
+              updateQuote();
+              $('text').focus();
+            });
+            act.appendChild(button);
+            tr.append(who, body, act);
+            tbody.appendChild(tr);
+          }
+          table.appendChild(tbody);
+          host.appendChild(table);
+        }
+        if (s.lastStop) {
+          const note = document.createElement('p');
+          note.className = 'sub';
+          note.textContent = '最近一次停止信号：记录 #' + s.lastStop.rec + '（r' + s.lastStop.round + '）';
+          host.appendChild(note);
+        }
+        if (s.parseFailures) {
+          const note = document.createElement('p');
+          note.className = 'sub';
+          note.textContent = '有 ' + s.parseFailures + ' 行物理行不是合法 JSON（粘行），已按对象边界拆开读。';
+          host.appendChild(note);
+        }
+      }
+
+      function updateQuote() {
+        const id = $('reply-to').value;
+        const quote = $('reply-quote');
+        if (!id) { quote.hidden = true; quote.textContent = ''; return; }
+        const record = (state && state.recent || []).find((item) => item.id === id);
+        quote.hidden = false;
+        quote.textContent = record ? ('被引：' + record.from + '：' + preview(record.text)) : '被引：' + id;
+      }
+
+      async function load() {
+        try {
+          const response = await fetch('/api/state');
+          const data = await response.json();
+          render(data);
+          if (!busy) setStatus(data.configured ? '读表完毕。写一句，按「上桌」。' : '先填上面的日志文件路径并保存。');
+        } catch (error) {
+          setStatus('读不到日志：' + error.message, 'err');
+        }
+      }
+
+      async function post() {
+        if (busy) return;
+        const text = $('text').value.trim();
+        if (!text) { setStatus('正文不能为空。', 'err'); $('text').focus(); return; }
+        const type = $('type').value;
+        const replyTo = $('reply-to').value;
+        if (type === 'reply' && !replyTo) { setStatus('接话要先选一条要回的消息。', 'err'); return; }
+        busy = true;
+        $('post').disabled = true;
+        setStatus('正在上桌…');
+        try {
+          const response = await fetch('/api/post', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              text,
+              to: $('to').value,
+              type,
+              round: $('round').value.trim(),
+              reply_to: replyTo || null,
+            }),
+          });
+          const data = await response.json();
+          if (!data.ok) { setStatus(data.error || '没写成，再试一次。', 'err'); return; }
+          $('text').value = '';
+          if (type === 'reply') { $('type').value = 'message'; $('reply-field').hidden = true; $('reply-to').value = ''; updateQuote(); }
+          render(data.state);
+          setStatus('第 ' + data.records + ' 封，已经放上桌啦。记录 #' + data.rec + '，物理行 ' + data.physical + '，id ' + data.id, 'ok');
+        } catch (error) {
+          setStatus('上桌失败：' + error.message, 'err');
+        } finally {
+          busy = false;
+          $('post').disabled = false;
+        }
+      }
+
+      async function savePath() {
+        const logPath = $('log-path').value.trim();
+        if (!logPath) { setStatus('先填一个日志文件的绝对路径。', 'err'); return; }
+        busy = true;
+        $('save-path').disabled = true;
+        setStatus('正在保存路径…');
+        try {
+          const response = await fetch('/api/settings', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ logPath, author: $('author').value.trim() }),
+          });
+          const data = await response.json();
+          if (!data.ok) { setStatus(data.error || '路径没保存成。', 'err'); return; }
+          render(data.state);
+          setStatus('路径已保存：' + data.logPath, 'ok');
+        } catch (error) {
+          setStatus('保存失败：' + error.message, 'err');
+        } finally {
+          busy = false;
+          $('save-path').disabled = false;
+        }
+      }
+
+      async function stop() {
+        if (busy) return;
+        if (!window.confirm('停止群聊会往日志里写一条 stop，全桌看到就收工。确定？')) return;
+        busy = true;
+        setStatus('正在写停止信号…');
+        try {
+          const response = await fetch('/api/stop', { method: 'POST' });
+          const data = await response.json();
+          if (!data.ok) { setStatus(data.error || '没写成，再试一次。', 'err'); return; }
+          render(data.state);
+          setStatus('停止信号已上桌，记录 #' + data.records + '。', 'ok');
+        } catch (error) {
+          setStatus('写停止信号失败：' + error.message, 'err');
+        } finally {
+          busy = false;
+        }
+      }
+
+      $('post').addEventListener('click', post);
+      $('save-path').addEventListener('click', savePath);
+      $('stop').addEventListener('click', stop);
+      $('refresh').addEventListener('click', load);
+      $('reply-to').addEventListener('change', updateQuote);
+      $('type').addEventListener('change', (event) => {
+        $('reply-field').hidden = event.target.value !== 'reply';
+        if (event.target.value === 'reply') updateQuote();
+      });
+      $('round').addEventListener('input', (event) => { event.target.dataset.auto = '0'; });
+      $('text').addEventListener('keydown', (event) => {
+        if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') { event.preventDefault(); post(); }
+      });
+
+      load();
+    </script>
+  </body>
+</html>

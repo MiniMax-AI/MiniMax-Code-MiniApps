@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "name": "shangzhuo",
+  "displayName": "上桌台",
+  "version": "1.0.0",
+  "description": "A posting desk for a local JSONL group-chat log: write one line, append it with an exclusive handle, and get a receipt with the record number, physical line number and generated id.",
+  "author": "the-lost-forgotten",
+  "icon": "icon.png",
+  "category": "Productivity",
+  "exampleQueries": [
+    "打开上桌台，给全桌写一条新消息。",
+    "打开上桌台，接住最新那一条消息。"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
