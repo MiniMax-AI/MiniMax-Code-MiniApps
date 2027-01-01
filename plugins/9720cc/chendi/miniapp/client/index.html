@@ -515,6 +515,7 @@
         var SPEECH_AUDIO_FORMAT = { sampleRate: 16000, channelCount: 1, sampleFormat: 's16' };
         var main = document.getElementById('main');
         var state = { view: 'clarify', draft: null, cards: [], busy: false, error: '', hint: '' };
+        var userPickedView = false;
 
         var HINTS = [
           '正在找最含糊的那一处…',
@@ -1276,6 +1277,7 @@
           return api('/api/draft/active').then(function (payload) {
             if (payload && payload.draft) {
               state.draft = payload.draft;
+              if (userPickedView) return;
               state.view = payload.draft.mode === 'rehearse' ? 'rehearse' : 'clarify';
               syncTabs();
             }
@@ -1321,13 +1323,14 @@
         // --------------------------------------------------------------- boot
         qsa('.tab').forEach(function (tab) {
           on(tab, 'click', function () {
+            userPickedView = true;
             state.view = tab.getAttribute('data-view');
             state.error = '';
+            syncTabs();
             if (state.view === 'library') {
               withBusy('正在取…', function () { return refreshLibrary(); });
               return;
             }
-            syncTabs();
             render();
           });
         });
