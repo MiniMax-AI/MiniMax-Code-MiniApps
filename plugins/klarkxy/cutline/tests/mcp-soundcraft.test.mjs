@@ -77,6 +77,9 @@ test('indexed updates preserve neighbors, duplicate types and automation, stale 
   assert.deepEqual(keys, [{ index: 1, curves: { mix: points } }]);
   assert.match(await patch(rev, [edit], true), /CONFLICT/);
   assert.match(await patch(undefined, [edit], true), /baseRevision/);
+  assert.match(await patch(undefined, [automate], true), /baseRevision/);
+  assert.match(await patch(rev, [automate], true), /CONFLICT/);
+  assert.deepEqual(await read(), saved);
   for (const bad of [{ ...edit, index: -1 }, { ...edit, type: 'scLimiter' }, { ...edit, set: { mix: 2 } },
     { ...edit, set: { on: 'false' } }, { ...edit, set: { typo: 1 } }, { ...automate, keys: undefined },
     { ...automate, keys: [{ t: 1, v: -1 }] }, { ...automate, param: 'constructor' }, { ...automate, index: undefined },
@@ -95,7 +98,7 @@ test('linked partial edits accept implicit defaults and reordered objects but pr
   const keys = { release: [{ t: 0, v: 90 }, { t: 1, v: 150 }] };
   const left = { ...clip, linkGroup: 'pair', fx: [{ type: 'scLimiter', keys }, future] };
   const right = { ...left, id: 'right', fx: [{ release: 100, on: true, type: 'scLimiter', ceiling: -1,
-    keys: { release: [...keys.release].reverse() } },
+    keys: { release: keys.release.map(point => ({ ...point, ease: 'ease-in-out' })).reverse() } },
     { settings: { b: 2, a: 1 }, type: 'futureFx' }] };
   const edit = { op: 'setFx', target: 'clip', id: 'vo', index: 0, set: { ceiling: -3 } };
   const rev = await seed([left, right]);
@@ -105,6 +108,8 @@ test('linked partial edits accept implicit defaults and reordered objects but pr
     assert.equal(stem.fx[0].ceiling, -3);
     assert.deepEqual(stem.fx[1], future);
   }
+  const linear = { ...right, fx: [{ ...right.fx[0], keys: { release: [keys.release[0], { ...keys.release[1], ease: 'linear' }] } }, future] };
+  assert.match(await patch(await seed([left, linear]), [edit], true), /different effects/);
   const other = { ...right, fx: [right.fx[0], { ...future, settings: { a: 3, b: 2 } }] };
   assert.match(await patch(await seed([left, other]), [edit], true), /different effects/);
   const extended = { ...right, fx: [{ ...right.fx[0], extra: 1 }, future] };

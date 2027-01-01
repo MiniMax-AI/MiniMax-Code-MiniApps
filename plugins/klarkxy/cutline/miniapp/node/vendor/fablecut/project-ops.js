@@ -179,6 +179,11 @@
         points.length !== (normalized.keys?.[param]?.length ?? 0) ||
         points.some(p => !p || Object.keys(p).some(k => !["t", "v", "ease"].includes(k)) ||
           (p.ease != null && !FX.EASES.includes(p.ease))));
+      // keyValue uses ease-in-out for an omitted destination easing. Only
+      // canonicalize the comparison copy, leaving stored curves untouched.
+      if (!opaque) for (const points of Object.values(normalized.keys || {})) {
+        for (const point of points) point.ease ??= "ease-in-out";
+      }
       return { ...e, ...normalized, on: normalized.on !== false, keys: opaque ? e.keys : normalized.keys };
     });
     return JSON.stringify(entries, (_, value) => value && typeof value === "object" && !Array.isArray(value)
@@ -596,6 +601,8 @@
         }
         case "setFxKeys": {
           // {op:"setFxKeys", target, id?, index?|type?, param, keys:[{t, v, ease?}] | null}
+          if (Object.hasOwn(op, "index") && ctx?.baseRevision == null)
+            throw new Error("Indexed setFxKeys requires baseRevision from cutline_inspect mode mix");
           const t = fxTarget(op, "setFxKeys");
           const list = [...(t.read() || [])];
           if (op.index === undefined && op.type != null && list.filter(e => e.type === op.type).length > 1)
