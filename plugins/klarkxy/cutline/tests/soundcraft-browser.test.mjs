@@ -91,6 +91,7 @@ test('SoundCraft runs in the live graph and in the exported PCM, including bypas
       document.head.prepend(base);
     });
     await assert.rejects(page.evaluate(() => renderAudioMix(0, 1)), /SoundCraft/);
+    assert.equal(await page.evaluate(() => window.scStatus.state), 'ready', 'offline failure must not change live status');
     const bypassed = await page.evaluate(async () => {
       project.master.fx[0].on = false;
       return (await renderAudioMix(0, 1)).size;

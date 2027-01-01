@@ -4,7 +4,9 @@ const CutlineSoundCraft = (() => {
   const contexts = new WeakMap();
   let compiled, monitor, monitoring = false;
   const emit = (name, detail) => document.dispatchEvent(new CustomEvent(`soundcraft-${name}`, { detail }));
-  const status = (state, message = '') => emit('status', { state, message });
+  function status(ctx, state, message = '') {
+    if (ctx === runtime.audio?.ctx) emit('status', { state, message });
+  }
 
   // Slots survive a transient load failure. A later play or monitor request
   // reconnects all still-live inserts, including tracks whose settings haven't changed.
@@ -21,7 +23,7 @@ const CutlineSoundCraft = (() => {
     if (contexts.has(ctx)) return contexts.get(ctx).promise;
     const record = {};
     contexts.set(ctx, record);
-    status('loading');
+    status(ctx, 'loading');
     record.promise = (async () => {
       if (!ctx.audioWorklet) throw new Error('AudioWorklet unavailable');
       compiled ??= fetch('soundcraft/dsp.wasm').then(response => {
@@ -31,11 +33,11 @@ const CutlineSoundCraft = (() => {
       const [module] = await Promise.all([compiled, ctx.audioWorklet.addModule('soundcraft-worklet.js')]);
       record.module = module;
       for (const reconnect of waiting.get(ctx) || []) reconnect();
-      status('ready');
+      status(ctx, 'ready');
     })().catch(error => {
       contexts.delete(ctx);
       record.error = new Error(`SoundCraft: ${error.message}`);
-      status('error', record.error.message);
+      status(ctx, 'error', record.error.message);
       throw record.error;
     });
     return record.promise;
@@ -49,7 +51,7 @@ const CutlineSoundCraft = (() => {
     });
     processor.onprocessorerror = () => {
       record.error = new Error('SoundCraft: audio processor failed');
-      status('error', record.error.message);
+      status(ctx, 'error', record.error.message);
     };
     return processor;
   }
@@ -92,7 +94,7 @@ const CutlineSoundCraft = (() => {
       source.connect(tap);
       tap.connect(audio.ctx.destination);
       monitor = { source, tap };
-    }).catch(error => status('error', error.message));
+    }).catch(error => status(audio.ctx, 'error', error.message));
   }
 
   document.addEventListener('soundcraft-monitor', ({ detail }) => {

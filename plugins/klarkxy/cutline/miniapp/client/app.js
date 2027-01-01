@@ -10920,7 +10920,7 @@ function syncFxEditors() {
   fxEditorsAt = state.time;
   for (const ed of fxEditors) { if (ed.root.isConnected) ed.sync(); else fxEditors.delete(ed); }
 }
-function bindFxEditor(root, get, set, onStructure, timeOf = () => null) {
+function bindFxEditor(root, get, set, onStructure, timeOf = () => null, binding = null) {
   const F = FableCutFx;
   const list = () => (get() || []).map((e) => ({ ...e }));
   const restructure = (next) => { if (set(next.length ? next : undefined) !== false) onStructure(); };
@@ -10934,7 +10934,7 @@ function bindFxEditor(root, get, set, onStructure, timeOf = () => null) {
   };
   updateSoundCraftStatus();
   for (const ed of fxEditors) if (!ed.root.isConnected) fxEditors.delete(ed);
-  fxEditors.add({ root, sync() {
+  fxEditors.add({ root, binding, sync(all = false) {
     const at = timeOf(), cur = get() || [];
     for (const card of root.querySelectorAll(".fx-card")) {
       const e = cur[+card.dataset.fxI];
@@ -10942,7 +10942,7 @@ function bindFxEditor(root, get, set, onStructure, timeOf = () => null) {
       const ev = at != null ? F.evalEffect(e, at) : e;
       for (const inp of card.querySelectorAll("[data-fx-p]")) {
         const k = inp.dataset.fxP, d = F.FX_DEFS[e.type].params[k];
-        if (!e.keys?.[k] || document.activeElement === inp) continue;
+        if (!all && (!e.keys?.[k] || document.activeElement === inp)) continue;
         inp.value = fxToSlider(ev[k], d);
         inp.nextElementSibling.textContent = fxFmt(ev[k], d);
       }
@@ -11005,7 +11005,15 @@ function bindFxEditor(root, get, set, onStructure, timeOf = () => null) {
           if (at == null) return;
           e.keys = withKey(e, k, at, v);
         } else e[k] = v;
+        const previous = binding?.current;
         if (set(next) === false) return;
+        // Slider edits keep both clip editors mounted. Advance only peers that
+        // were bound to this exact clip and chain before the successful write.
+        if (binding) for (const ed of fxEditors) {
+          if (ed.root === root || !ed.root.isConnected || ed.binding?.clip !== binding.clip || ed.binding.current !== previous) continue;
+          ed.binding.current = binding.current;
+          ed.sync(true);
+        }
         inp.nextElementSibling.textContent = fxFmt(v, d);
         const b = card.querySelector(`[data-fx-kf="${k}"]`);
         if (b && e.keys?.[k]) { b.classList.add("has", "on"); b.textContent = "◆" + e.keys[k].length; }
@@ -11028,9 +11036,10 @@ function bindClipFx(root, c) {
     return volGroup(c).filter((x) => x !== c && JSON.stringify(x.fx || []) === chain);
   };
   const partners = new Set(shared());
-  let undone = false, current = c.fx;
+  let undone = false;
+  const binding = { clip: c, current: c.fx };
   bindFxEditor(root, () => c.fx, (fx) => {
-    if (!root.isConnected || getClip(state.selId) !== c || c.fx !== current) return false;
+    if (!root.isConnected || getClip(state.selId) !== c || c.fx !== binding.current) return false;
     if (isGroupLocked(c)) { toastLocked(); renderInspector(); return false; }
     if (!undone) { pushUndo(); undone = true; }
     for (const x of shared()) {
@@ -11038,10 +11047,10 @@ function bindClipFx(root, c) {
       if (fx?.length) x.fx = fx.map((e) => ({ ...e })); else delete x.fx;
     }
     if (fx?.length) c.fx = fx; else delete c.fx;
-    current = c.fx;
+    binding.current = c.fx;
     scheduleSave();
     refreshAudioHold();
-  }, () => renderInspector(), () => playheadOverClip(c) ? state.time - c.start : null);
+  }, () => renderInspector(), () => playheadOverClip(c) ? state.time - c.start : null, binding);
 }
 function renderAudioRack() {
   const rack = els.mixer.querySelector(".audio-rack");
@@ -21542,8 +21551,12 @@ function setWorkspace(ws) {
     if (audio) {
       if (!wasAudio) mixerState.previousTab = els.sideTabs.querySelector(".on")?.dataset.side;
       openAudioMixer();
-    } else if (wasAudio) setSideTab(mixerState.previousTab || "inspector");
-    else if (colorState.open) setSideTab("inspector");
+    } else if (wasAudio) {
+      // A phone treats an open Mixer sheet as explicit Audio navigation. Close
+      // it before restoring the saved tab, leaving any newly opened sheet alone.
+      if (FableCutLayout.mode === "phone" && window.FableCutCompact?.sheet === "mixer") FableCutCompact.closeSheet();
+      setSideTab(mixerState.previousTab || "inspector");
+    } else if (colorState.open) setSideTab("inspector");
   }
   scopes.last = 0;
 }

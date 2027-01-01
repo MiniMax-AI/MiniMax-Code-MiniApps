@@ -16,7 +16,7 @@ Cutline is a community-maintained adaptation of [FableCut](https://github.com/ro
 2. Open Cutline from the Mini App launcher, or ask the Agent to open it. The Host manages the service.
 3. Install `ffmpeg` and `ffprobe` separately for media analysis, audio processing and video encoding, add them to the system PATH, then restart the app.
 
-Cutline 0.3.0 raises the minimum to **MiniMax Code 3.1.20** for the current Host APIs and permission format. Upgrade older clients before installing. The editor follows the Host language until you choose English or Simplified Chinese under **Settings → Appearance → Language**.
+Cutline 0.4.0 requires **MiniMax Code 3.1.20** or later for the current Host APIs and permission format. Upgrade older clients before installing. The editor follows the Host language until you choose English or Simplified Chinese under **Settings → Appearance → Language**.
 
 ### Open files and caption speech
 

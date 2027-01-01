@@ -16,7 +16,7 @@ Cutline 是基于 [FableCut](https://github.com/ronak-create/FableCut) 的社区
 2. 从 Mini App 入口打开 Cutline，或让 Agent 打开。Host 会管理服务。
 3. 媒体分析、音频处理和视频编码需要单独安装 `ffmpeg`、`ffprobe`，加入系统 PATH 后重启应用。
 
-Cutline 0.3.0 使用新版宿主接口和权限格式，最低要求提高到 **MiniMax Code 3.1.20**。旧版客户端请先升级。界面默认跟随宿主语言，也可以在 **设置 → 外观 → 语言** 中手动选择英文或简体中文。
+Cutline 0.4.0 使用新版宿主接口和权限格式，要求 **MiniMax Code 3.1.20** 或更高版本。旧版客户端请先升级。界面默认跟随宿主语言，也可以在 **设置 → 外观 → 语言** 中手动选择英文或简体中文。
 
 ### 打开文件与语音转录
 

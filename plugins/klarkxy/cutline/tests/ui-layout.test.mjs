@@ -473,6 +473,66 @@ test('Audio keeps the master pinned, scopes inserts to each channel and stops mo
   assert.deepEqual(errors, []);
 });
 
+test('Phone Audio exits a restored Mixer sheet without restarting monitoring', { skip }, async (t) => {
+  const { app, page, errors } = await openEditor(t, 420, 850);
+  t.after(async () => { await app.dispose(); });
+  await page.evaluate(() => {
+    localStorage.setItem('fablecut-workspace', 'audio');
+    localStorage.setItem('fablecut-side-tab', 'mixer');
+  });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('.ws-audio[data-sheet="mixer"] .audio-bank', { visible: true });
+  const result = await page.evaluate(async () => {
+    const events = [];
+    document.addEventListener('soundcraft-monitor', event => events.push(event.detail));
+    const snapshot = () => [colorState.ws, FableCutCompact.sheet, localStorage.getItem('fablecut-workspace'), events.length];
+    cmdkShowBin();
+    await Promise.resolve();
+    const bin = snapshot();
+    FableCutCompact.openSheet('mixer');
+    const reopened = snapshot();
+    setWorkspace('edit');
+    const edit = snapshot();
+    FableCutCompact.openSheet('mixer');
+    FableCutCompact.openSheet('media');
+    await Promise.resolve();
+    return { bin, reopened, edit, media: snapshot(), events };
+  });
+  assert.deepEqual(result, {
+    bin: ['edit', null, 'edit', 1], reopened: ['audio', 'mixer', 'audio', 2], edit: ['edit', null, 'edit', 3],
+    media: ['edit', 'media', 'edit', 5], events: [false, true, false, true, false],
+  });
+  assert.deepEqual(errors, []);
+});
+
+test('Clip FX sliders synchronize between the Inspector and Audio rack without a rebuild', { skip }, async (t) => {
+  const { app, page, errors } = await openEditor(t, 1440, 960);
+  t.after(async () => { await app.dispose(); });
+  await page.waitForFunction(() => state.connected);
+  await page.evaluate(() => {
+    project.clips = [{ id: 'stem', track: 'A1', kind: 'audio', name: 'Stem', start: 0, duration: 5, in: 0,
+      props: { ...DEFAULT_PROPS }, fx: [FableCutFx.normalizeEffect({ type: 'scCompressor' })] }];
+    selectClip('stem');
+  });
+  await page.click('[data-ws="audio"]');
+  await page.click('[data-clip-fx]');
+  const values = await page.evaluate(() => {
+    const slider = panel => document.querySelector(`${panel} [data-fx-p="threshold"]`);
+    const rack = slider('.audio-rack'), inspector = slider('[data-fx-section]');
+    const change = (target, value) => {
+      target.value = String(value);
+      target.dispatchEvent(new Event('input', { bubbles: true }));
+      return [getClip('stem').fx[0].threshold, ...[rack, inspector].flatMap(input =>
+        [Number(input.value), input.nextElementSibling.textContent])];
+    };
+    return [change(rack, -24), change(inspector, -12), change(rack, -20)];
+  });
+  assert.deepEqual(values, [-24, -12, -20].map(v => [v, v, `${v}.0 dB`, v, `${v}.0 dB`]));
+  await page.click('[data-ws="edit"]');
+  assert.equal(await page.$eval('[data-fx-section] [data-fx-p="threshold"]', input => input.value), '-20');
+  assert.deepEqual(errors, []);
+});
+
 test('Clip FX respects locks, divergent linked inserts and stale project references', { skip }, async (t) => {
   const { app, page, errors } = await openEditor(t, 1440, 960);
   t.after(async () => { await app.dispose(); });

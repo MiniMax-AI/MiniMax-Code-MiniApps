@@ -5,6 +5,9 @@ The packaged `miniapp/client/soundcraft/dsp.wasm` links the unmodified
 crate. Copyright (c) 2026 ArtCraft Team and the SoundCraft contributors.
 Distributed under the [MIT license](../../miniapp/client/soundcraft/LICENSE-MIT).
 `Cargo.toml` pins the release commit and `Cargo.lock` pins dependencies.
+To verify the upstream tag, compare the revision returned by
+`git ls-remote https://github.com/storytold/soundcraft.git refs/tags/v0.21.0`
+with the `rev` field in `Cargo.toml`.
 
 ## Rebuild
 
