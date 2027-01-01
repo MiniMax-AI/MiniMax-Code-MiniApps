@@ -24,6 +24,8 @@ export function dueCycleDayCap(unit) {
   return Object.prototype.hasOwnProperty.call(DUE_CYCLE_DAY_CAPS, unit) ? DUE_CYCLE_DAY_CAPS[unit] : null;
 }
 export const WEEKDAY_NAMES = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+// 批次 C35：MCP 英文兜底用的英文星期名（0 = Sunday … 6 = Saturday，与 WEEKDAY_NAMES 同序）
+export const WEEKDAY_NAMES_EN = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 export function pad2(n) {
   return String(n).padStart(2, '0');
@@ -545,6 +547,8 @@ function pointAfterDueWarning(ruleIndex, pointDate, dueDate, originalDueDate) {
   return {
     code: POINT_AFTER_DUE_CODE,
     message: `提醒点 ${pointDate} 晚于避让后的到期日 ${dueDate}，这条提醒会在到期之后才提醒你。原因是：到期日因节假日/周末避让提前了，而提醒点没有跟着避让。建议二选一：①把「提醒点也避让」改成「提前」；②把提前天数调小，让提醒点落在到期日之前。`,
+    // 批次 C35：MCP 英文兜底用（中文 message 保持原样，Web UI / 飞书通知仍用中文）
+    messageEn: `Reminder point ${pointDate} falls after the adjusted due date ${dueDate}, so this reminder will arrive after the due date. Cause: the due date was moved earlier because of a holiday/weekend, but the reminder point was not adjusted with it. Suggestions (pick one): (1) set "adjust reminder point too" to "advance"; (2) reduce the days before so the reminder point falls on or before the due date.`,
     ruleIndex,
     pointDate,
     dueDate,
@@ -876,11 +880,14 @@ export function buildWeeklySummaryInstances(settings, reminders, checkins, today
   const elapsedDays = mondayOffset + 1; // 从周一起到今天（含今天）
   const items = participants.map((r) => {
     const p = computeProgress(r, records, 'week', today);
-    const name = p.name || r.name || '（未命名）';
+    const rawName = p.name || r.name || '';
+    const name = rawName || '（未命名）';
+    // 批次 C35：英文版周报用（中文行仍用 name）
+    const nameEn = rawName || '(unnamed)';
     const done = Math.max(0, Number(p.done) || 0);
     const target = Math.max(1, Number(p.target) || 1);
     const streak = Math.max(0, Math.trunc(Number(p.streak) || 0));
-    return { name, done, target, streak, met: done >= target, gap: Math.max(0, target - done) };
+    return { name, nameEn, done, target, streak, met: done >= target, gap: Math.max(0, target - done) };
   });
   const metCount = items.filter((it) => it.met).length;
   const unmet = items.filter((it) => !it.met);
@@ -904,6 +911,29 @@ export function buildWeeklySummaryInstances(settings, reminders, checkins, today
   } else {
     lines.push('✅ 本周全部达标，继续保持。');
   }
+  // 批次 C35：英文版周报正文（MCP list_due_reminders 用；中文 summaryText 保持逐字不变）
+  const linesEn = [];
+  linesEn.push(`Weekly health check-in summary (${monday} ~ ${sunday})`);
+  linesEn.push(
+    `On target: ${metCount}/${items.length} (today is ${WEEKDAY_NAMES_EN[wd]}, ${elapsedDays} day${elapsedDays === 1 ? '' : 's'} into the week)`,
+  );
+  linesEn.push('');
+  for (const it of items) {
+    if (it.met) {
+      linesEn.push(`✅ ${it.nameEn}: ${it.done}/${it.target} this week — on target, ${it.streak}-day streak`);
+    } else {
+      linesEn.push(`❌ ${it.nameEn}: ${it.done}/${it.target} this week — ${it.gap} more needed, ${it.streak}-day streak`);
+    }
+  }
+  linesEn.push('');
+  if (unmet.length) {
+    linesEn.push('⚠️ Not on target yet:');
+    for (const it of unmet) {
+      linesEn.push(`- ${it.nameEn}: ${it.done}/${it.target} this week, ${it.gap} more needed`);
+    }
+  } else {
+    linesEn.push('✅ All on target this week — keep it up!');
+  }
   const weekKey = healthPeriodKey('week', today);
   return [
     {
@@ -916,6 +946,7 @@ export function buildWeeklySummaryInstances(settings, reminders, checkins, today
       adjusted: false,
       missingHolidayYear: null,
       summaryText: lines.join('\n'),
+      summaryTextEn: linesEn.join('\n'),
     },
   ];
 }
@@ -948,8 +979,25 @@ export function isInstanceDue(inst, now, catchupDays = 0) {
   return false;
 }
 
-export function describeHit(hit, inst) {
-  const labelOf = (n) => (n === 0 ? '到期日当天' : `提前 ${n} 天`);
+// 批次 C35：describeHit / describeInstance 的英文兜底 —— 避让原因（fromDesc）中文转英文
+function fromDescEn(desc) {
+  const s = String(desc || '');
+  if (!s) return 'a non-working day';
+  if (s === '周末') return 'a weekend';
+  if (s.endsWith('假期')) return `the ${s.slice(0, -2)} holiday`;
+  return s;
+}
+
+export function describeHit(hit, inst, lang = 'zh') {
+  const en = lang === 'en';
+  const labelOf = (n) =>
+    en
+      ? n === 0
+        ? 'on the due date'
+        : `${n} day${n === 1 ? '' : 's'} before`
+      : n === 0
+        ? '到期日当天'
+        : `提前 ${n} 天`;
   const label = labelOf(hit.daysBefore);
   let text;
   if (hit.clamped) {
@@ -957,63 +1005,112 @@ export function describeHit(hit, inst) {
     const orig =
       hit.origDaysBefore === null || hit.origDaysBefore === undefined ? hit.daysBefore : hit.origDaysBefore;
     const outer = hit.daysBefore === 0 ? label : labelOf(orig);
-    text = `${outer}（本周期最多提前 ${maxDays} 天，已截为${label}）`;
+    text = en
+      ? `${outer} (max ${maxDays} day${maxDays === 1 ? '' : 's'} before the due date per cycle; clamped to ${label})`
+      : `${outer}（本周期最多提前 ${maxDays} 天，已截为${label}）`;
   } else {
     text = label;
   }
   let out;
   if (hit.adjusted) {
-    const verb = hit.direction === 'advance' ? '提前' : '顺延';
-    out = `${text}（原定 ${hit.baseDate} 遇${hit.fromDesc || '非工作日'}，${verb}至 ${inst.finalDate}）`;
+    if (en) {
+      out = `${text} (originally ${hit.baseDate}, ${fromDescEn(hit.fromDesc)}; moved ${hit.direction === 'advance' ? 'earlier' : 'later'} to ${inst.finalDate})`;
+    } else {
+      const verb = hit.direction === 'advance' ? '提前' : '顺延';
+      out = `${text}（原定 ${hit.baseDate} 遇${hit.fromDesc || '非工作日'}，${verb}至 ${inst.finalDate}）`;
+    }
   } else if (hit.missingYear) {
-    out = `${text}（${hit.missingYear} 年节假日未录入，暂未避让）`;
+    out = en
+      ? `${text} (holidays for ${hit.missingYear} not entered yet; no adjustment applied)`
+      : `${text}（${hit.missingYear} 年节假日未录入，暂未避让）`;
   } else {
     out = text;
   }
   // 记录 #9：提醒点最终日期晚于避让后的到期日 → 描述末尾追加告警
   if (inst && inst.adjustedDueDate && inst.finalDate && inst.finalDate > inst.adjustedDueDate) {
-    out += `（⚠️ 晚于避让后到期日 ${inst.adjustedDueDate}）`;
+    out += en ? ` (⚠️ after the adjusted due date ${inst.adjustedDueDate})` : `（⚠️ 晚于避让后到期日 ${inst.adjustedDueDate}）`;
   }
   return out;
 }
 
-export function describeInstance(inst) {
+export function describeInstance(inst, lang = 'zh') {
   if (!inst) return '';
-  if (inst.kind === 'annual') return `请填写 ${inst.targetYear} 年节假日安排`;
-  if (inst.kind === 'healthSummary') return '本周健康执行情况汇总';
+  const en = lang === 'en';
+  if (inst.kind === 'annual') {
+    return en ? `Please provide the ${inst.targetYear} holiday schedule` : `请填写 ${inst.targetYear} 年节假日安排`;
+  }
+  if (inst.kind === 'healthSummary') return en ? 'Weekly health summary' : '本周健康执行情况汇总';
   if (inst.kind === 'health') {
     const cad = inst.cadence || {};
     const daysIn = Array.isArray(cad.weekDays)
       ? cad.weekDays.map((n) => Math.trunc(Number(n))).filter((n) => Number.isInteger(n) && n >= 0 && n <= 6)
       : [];
     const days = Array.from(new Set(daysIn)).sort((a, b) => a - b);
-    const dayLabel = !days.length || days.length === 7 ? '每天' : `每${days.map((d) => WEEKDAY_NAMES[d]).join('、')}`;
+    const dayLabel =
+      !days.length || days.length === 7
+        ? en
+          ? 'every day'
+          : '每天'
+        : en
+          ? `every ${days.map((d) => WEEKDAY_NAMES_EN[d]).join(', ')}`
+          : `每${days.map((d) => WEEKDAY_NAMES[d]).join('、')}`;
     const nowTime = inst.time || '';
     if (cad.mode === 'weeklyQuota') {
       const time = isValidTime(cad.time) ? cad.time : '09:00';
-      return `健康提醒：${dayLabel} ${time}（本次 ${nowTime}）`;
+      return en ? `Health reminder: ${dayLabel} ${time} (this time ${nowTime})` : `健康提醒：${dayLabel} ${time}（本次 ${nowTime}）`;
     }
     const startTime = isValidTime(cad.startTime) ? cad.startTime : '';
     const endTime = isValidTime(cad.endTime) ? cad.endTime : '';
     const step = Math.trunc(Number(cad.everyMinutes));
-    const range = startTime && endTime ? ` ${startTime}–${endTime} 每 ${Number.isFinite(step) && step > 0 ? step : 1} 分钟` : '';
-    return `健康提醒：${dayLabel}${range}（本次 ${nowTime}）`;
+    const range =
+      startTime && endTime
+        ? en
+          ? ` ${startTime}–${endTime} every ${Number.isFinite(step) && step > 0 ? step : 1} min`
+          : ` ${startTime}–${endTime} 每 ${Number.isFinite(step) && step > 0 ? step : 1} 分钟`
+        : '';
+    return en ? `Health reminder: ${dayLabel}${range} (this time ${nowTime})` : `健康提醒：${dayLabel}${range}（本次 ${nowTime}）`;
   }
   const texts = [];
   const adj = inst.dueAdjustment;
   if (adj && adj.adjusted && inst.adjustedDueDate && inst.adjustedDueDate !== inst.dueDate) {
-    const verb = adj.direction === 'advance' ? '提前' : '顺延';
-    if (adj.sameWeekday) {
-      const wdName = WEEKDAY_NAMES[Number(adj.weekday)] || '';
-      texts.push(`到期日 ${inst.dueDate} 遇${adj.fromDesc || '非工作日'}，${verb}至最近的${wdName} ${inst.adjustedDueDate}`);
+    if (en) {
+      const verbEn = adj.direction === 'advance' ? 'earlier' : 'later';
+      if (adj.sameWeekday) {
+        texts.push(
+          `Due date ${inst.dueDate} falls on ${fromDescEn(adj.fromDesc)}; moved ${verbEn} to the nearest ${WEEKDAY_NAMES_EN[Number(adj.weekday)] || ''} ${inst.adjustedDueDate}`,
+        );
+      } else {
+        texts.push(`Due date ${inst.dueDate} falls on ${fromDescEn(adj.fromDesc)}; moved ${verbEn} to ${inst.adjustedDueDate}`);
+      }
     } else {
-      texts.push(`到期日 ${inst.dueDate} 遇${adj.fromDesc || '非工作日'}，${verb}至 ${inst.adjustedDueDate}`);
+      const verb = adj.direction === 'advance' ? '提前' : '顺延';
+      if (adj.sameWeekday) {
+        const wdName = WEEKDAY_NAMES[Number(adj.weekday)] || '';
+        texts.push(`到期日 ${inst.dueDate} 遇${adj.fromDesc || '非工作日'}，${verb}至最近的${wdName} ${inst.adjustedDueDate}`);
+      } else {
+        texts.push(`到期日 ${inst.dueDate} 遇${adj.fromDesc || '非工作日'}，${verb}至 ${inst.adjustedDueDate}`);
+      }
     }
   } else if (adj && adj.missingYear && !adj.adjusted) {
-    texts.push(`到期日 ${inst.dueDate}（${adj.missingYear} 年节假日未录入，暂未避让）`);
+    texts.push(
+      en
+        ? `Due date ${inst.dueDate} (holidays for ${adj.missingYear} not entered yet; no adjustment applied)`
+        : `到期日 ${inst.dueDate}（${adj.missingYear} 年节假日未录入，暂未避让）`,
+    );
   }
-  for (const h of inst.hits || []) texts.push(describeHit(h, inst));
-  return Array.from(new Set(texts)).join('；');
+  for (const h of inst.hits || []) texts.push(describeHit(h, inst, lang));
+  return Array.from(new Set(texts)).join(en ? '; ' : '；');
+}
+
+// 批次 C35：把告警对象的 message 换成英文版（默认 en）；zh 原样返回
+export function localizeWarnings(warnings, lang = 'en') {
+  const list = Array.isArray(warnings) ? warnings : [];
+  if (lang !== 'en') return list;
+  return list.map((w) => {
+    if (!w || typeof w !== 'object') return w;
+    const { messageEn, ...rest } = w;
+    return { ...rest, message: messageEn || w.message };
+  });
 }
 
 export function ruleSummary(rule) {

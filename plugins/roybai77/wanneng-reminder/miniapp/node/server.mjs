@@ -28,6 +28,7 @@ import { exportPhotoToFile } from './photo.mjs';
 import { postWebhook, buildTestCard } from './feishu.mjs';
 import * as sched from './scheduler.mjs';
 import * as table from './table.mjs';
+import { translateServerErrorToEn } from './error-en.mjs';
 
 const MAX_JSON = 1024 * 1024;
 const MAX_UPLOAD_JSON = 24 * 1024 * 1024;
@@ -641,6 +642,13 @@ function validateWebhookUrl(raw) {
 }
 
 function enrichInstance(inst, reminder, today) {
+  // 批次 C35：MCP 英文兜底（中文 name / summary / text 保持原样，Web UI 仍用中文）
+  const nameEn =
+    inst.kind === 'annual'
+      ? `${inst.targetYear} holiday schedule`
+      : inst.kind === 'healthSummary'
+        ? 'Weekly health summary'
+        : reminder?.name || '(reminder deleted)';
   return {
     key: inst.key,
     kind: inst.kind,
@@ -651,6 +659,7 @@ function enrichInstance(inst, reminder, today) {
         : inst.kind === 'healthSummary'
           ? '本周健康执行情况汇总'
           : reminder?.name || '（提醒已删除）',
+    nameEn,
     type: reminder?.type || null,
     category: reminder?.category || null,
     finalDate: inst.finalDate,
@@ -662,8 +671,13 @@ function enrichInstance(inst, reminder, today) {
     daysLeft: inst.dueDate ? engine.diffDays(inst.dueDate, today) : null,
     adjusted: !!inst.adjusted,
     targetYear: inst.targetYear || null,
-    hits: (inst.hits || []).map((h) => ({ ...h, text: engine.describeHit(h, inst) })),
+    hits: (inst.hits || []).map((h) => ({
+      ...h,
+      text: engine.describeHit(h, inst),
+      textEn: engine.describeHit(h, inst, 'en'),
+    })),
     summary: engine.describeInstance(inst),
+    summaryEn: engine.describeInstance(inst, 'en'),
     missingHolidayYear: inst.missingHolidayYear || null,
     // 记录 #9：提醒点晚于避让后到期日的告警（结构化字段，不写入提醒正文）
     warnings: Array.isArray(inst.warnings) ? inst.warnings : [],
@@ -3174,6 +3188,27 @@ export async function start(context) {
   }
 
   // ---------- 托管 MCP：工具实现（业务初始化都在工具调用里，tools/list 不读数据） ----------
+  // 批次 C35：MCP 输出英文兜底 —— 提醒对象里的 engine 生成文案（warnings / nextInstances）换成英文版
+  function mcpEnglishInstance(it) {
+    if (!it || typeof it !== 'object') return it;
+    const { nameEn, summaryEn, ...rest } = it;
+    const out = { ...rest, name: nameEn || it.name, summary: summaryEn || it.summary };
+    if (Array.isArray(it.hits)) {
+      out.hits = it.hits.map((h) => {
+        if (!h || typeof h !== 'object') return h;
+        const { textEn, ...hr } = h;
+        return { ...hr, text: textEn || h.text };
+      });
+    }
+    return out;
+  }
+  function mcpEnglishReminder(rem) {
+    if (!rem || typeof rem !== 'object') return rem;
+    const { warnings, nextInstances, ...rest } = rem;
+    const out = { ...rest, warnings: engine.localizeWarnings(warnings) };
+    if (Array.isArray(nextInstances)) out.nextInstances = nextInstances.map(mcpEnglishInstance);
+    return out;
+  }
   async function mcpListReminders(args) {
     const st = await buildState();
     const validTypes = ['general', 'document', 'health', 'countdown'];
@@ -3196,45 +3231,53 @@ export async function start(context) {
         }
         return true;
       })
-      .map((r) => ({
-        id: r.id,
-        type: r.type,
-        name: r.name,
-        category: r.category,
-        status: r.status,
-        dueMode: r.dueMode,
-        dueCycle: r.dueCycle,
-        expiryDate: r.expiryDate,
-        longTerm: r.longTerm,
-        repeatYearly: r.repeatYearly,
-        dueDate: r.dueDate,
-        adjustedDueDate: r.adjustedDueDate,
-        dueAdjustment: r.dueAdjustment,
-        daysLeft: r.daysLeft,
-        expired: r.expired,
-        weekendPolicy: r.weekendPolicy,
-        holidayPolicy: r.holidayPolicy,
-        pointPolicy: r.pointPolicy,
-        // 记录 #9：提醒点晚于避让后到期日的告警（agent 扫列表即可发现）
-        warning: (r.warnings || []).length > 0,
-        warnings: r.warnings || [],
-        ...((r.warnings || []).length ? { warningText: r.warnings[0].message } : {}),
-        // 批次 C17：该提醒涉及的「节假日未录入/未确认」年份（升序；无缺失为 []）
-        missingHolidayYears: r.missingHolidayYears || [],
-        holidayMissing: (r.missingHolidayYears || []).length > 0,
-        rules: r.rules,
-        cadence: r.cadence,
-        quota: r.quota,
-        completion: r.completion,
-        weeklySummary: r.weeklySummary,
-        countdown: r.countdown,
-        note: r.note,
-        dataFile: r.dataFile,
-        dataStartRow: r.dataStartRow,
-        dataRowAnchor: r.dataRowAnchor,
-        photos: (r.photos || []).map((p) => ({ id: p.id, name: p.name, label: p.label, mime: p.mime, size: p.size })),
-        nextInstances: (r.nextInstances || []).map((it) => ({ finalDate: it.finalDate, time: it.time, summary: it.summary })),
-      }));
+      .map((r) => {
+        // 批次 C35：MCP 输出英文兜底（warnings / nextInstances 的 engine 文案）
+        const rWarnings = engine.localizeWarnings(r.warnings || []);
+        return {
+          id: r.id,
+          type: r.type,
+          name: r.name,
+          category: r.category,
+          status: r.status,
+          dueMode: r.dueMode,
+          dueCycle: r.dueCycle,
+          expiryDate: r.expiryDate,
+          longTerm: r.longTerm,
+          repeatYearly: r.repeatYearly,
+          dueDate: r.dueDate,
+          adjustedDueDate: r.adjustedDueDate,
+          dueAdjustment: r.dueAdjustment,
+          daysLeft: r.daysLeft,
+          expired: r.expired,
+          weekendPolicy: r.weekendPolicy,
+          holidayPolicy: r.holidayPolicy,
+          pointPolicy: r.pointPolicy,
+          // 记录 #9：提醒点晚于避让后到期日的告警（agent 扫列表即可发现）
+          warning: rWarnings.length > 0,
+          warnings: rWarnings,
+          ...(rWarnings.length ? { warningText: rWarnings[0].message } : {}),
+          // 批次 C17：该提醒涉及的「节假日未录入/未确认」年份（升序；无缺失为 []）
+          missingHolidayYears: r.missingHolidayYears || [],
+          holidayMissing: (r.missingHolidayYears || []).length > 0,
+          rules: r.rules,
+          cadence: r.cadence,
+          quota: r.quota,
+          completion: r.completion,
+          weeklySummary: r.weeklySummary,
+          countdown: r.countdown,
+          note: r.note,
+          dataFile: r.dataFile,
+          dataStartRow: r.dataStartRow,
+          dataRowAnchor: r.dataRowAnchor,
+          photos: (r.photos || []).map((p) => ({ id: p.id, name: p.name, label: p.label, mime: p.mime, size: p.size })),
+          nextInstances: (r.nextInstances || []).map((it) => ({
+            finalDate: it.finalDate,
+            time: it.time,
+            summary: it.summaryEn || it.summary,
+          })),
+        };
+      });
     return JSON.stringify({
       count: list.length,
       categories: { document: st.settings.docCategories, general: st.settings.genCategories, health: st.settings.healthCategories },
@@ -3248,7 +3291,7 @@ export async function start(context) {
     const st = await buildState();
     const rem = st.reminders.find((r) => r.id === id);
     if (!rem) throw new HttpError(404, `提醒不存在：${id}`);
-    return JSON.stringify(rem);
+    return JSON.stringify(mcpEnglishReminder(rem));
   }
 
   async function mcpCreateReminder(args) {
@@ -3274,7 +3317,8 @@ export async function start(context) {
     broadcast();
     const st = await buildState();
     const created = st.reminders.find((r) => r.id === reminder.id) || null;
-    return JSON.stringify({ ok: true, id: reminder.id, reminder: created, warnings: created?.warnings || [] });
+    const createdOut = mcpEnglishReminder(created);
+    return JSON.stringify({ ok: true, id: reminder.id, reminder: createdOut, warnings: createdOut?.warnings || [] });
   }
 
   const MCP_UPDATE_FIELDS = [
@@ -3317,7 +3361,8 @@ export async function start(context) {
     broadcast();
     const st = await buildState();
     const updated = st.reminders.find((r) => r.id === existing.id) || null;
-    return JSON.stringify({ ok: true, id: existing.id, reminder: updated, warnings: updated?.warnings || [] });
+    const updatedOut = mcpEnglishReminder(updated);
+    return JSON.stringify({ ok: true, id: existing.id, reminder: updatedOut, warnings: updatedOut?.warnings || [] });
   }
 
   // 读取提醒已导入的快照表格（解密 + 解析）；失败抛错，由调用方决定降级
@@ -3636,7 +3681,7 @@ export async function start(context) {
           kind: d.kind,
           reminderId: d.reminderId,
           title: 'Weekly health summary',
-          body: d.inst.summaryText || '',
+          body: d.inst.summaryTextEn || d.inst.summaryText || '',
           replyHint: 'Send this weekly health summary to the user as-is (translate system-generated text into the reply language per the language rules).',
         });
         continue;
@@ -3658,7 +3703,9 @@ export async function start(context) {
               : `Due date: ${d.inst.dueDate} (${-left} day${-left === 1 ? '' : 's'} ago)`,
         );
       }
-      if (d.description && !isAnnual) lines.push(`Reminder: ${d.description}`);
+      // 批次 C35：MCP 正文里的提醒说明用英文版（由 inst 现算，不依赖 collectDueReminders 的中文 description）
+      const descEn = !isAnnual ? engine.describeInstance(d.inst, 'en') : '';
+      if (descEn) lines.push(`Reminder: ${descEn}`);
       // 记录 #13/#14：备注按数据表格渲染（[列名] 占位符、{算式} 已算好；实时数据源读当前磁盘文件）
       const note = await renderNoteForInstance(reminder, d.inst);
       if (note) lines.push(`Note: ${note.length > 4000 ? note.slice(0, 4000) + '… (truncated)' : note}`);
@@ -3675,7 +3722,7 @@ export async function start(context) {
       const warnList = instWarnings.length ? instWarnings : Array.isArray(reminder?.warnings) ? reminder.warnings : [];
       if (warnList.length) {
         item.warning = true;
-        item.warnings = warnList;
+        item.warnings = engine.localizeWarnings(warnList);
       }
       items.push(item);
     }
@@ -3753,7 +3800,8 @@ export async function start(context) {
       const period = progress.period;
       const done = period === 'week' ? progress.week.done : progress.today.done;
       const target = period === 'week' ? progress.week.target : progress.today.target;
-      const label = period === 'week' ? '本周' : '今日';
+      // 批次 C35：MCP 输出英文兜底（撤销提示）
+      const periodEn = period === 'week' ? 'this week' : 'today';
       return JSON.stringify({
         ok: true,
         undo: true,
@@ -3766,7 +3814,7 @@ export async function start(context) {
           streak: progress.streak,
         },
         streak: progress.streak,
-        praiseText: `已撤销一次打卡（${label} ${done}/${target}）`,
+        praiseText: `Check-in undone (${periodEn} ${done}/${target})`,
       });
     }
     // 记录 #5：统计口径统一走 node/health.mjs（REST / UI / MCP 同一份）
@@ -3776,11 +3824,12 @@ export async function start(context) {
     const period = progress.period;
     const done = period === 'week' ? progress.week.done : progress.today.done;
     const target = period === 'week' ? progress.week.target : progress.today.target;
-    const label = period === 'week' ? '本周' : '今日';
+    // 批次 C35：MCP 输出英文兜底（healthReminder.name 是用户数据，原样保留）
+    const periodEn = period === 'week' ? 'this week' : 'today';
     const praise =
       done >= target
-        ? `🎉 ${healthReminder.name || '目标'} ${label}达标（${done}/${target}），继续保持！`
-        : `✅ ${healthReminder.name || '目标'} +${count}（${label} ${done}/${target}）`;
+        ? `🎉 ${healthReminder.name || 'Target'} reached its ${periodEn} target (${done}/${target}) — keep it up!`
+        : `✅ ${healthReminder.name || 'Target'} +${count} (${periodEn} ${done}/${target})`;
     return JSON.stringify({
       ok: true,
       checkin: record,
@@ -3943,13 +3992,13 @@ export async function start(context) {
     const created = [];
     const failed = [];
     for (const item of items) {
-      const name = String(item?.name || '').trim() || '(未命名)';
+      const name = String(item?.name || '').trim() || '(unnamed)';
       try {
         const out = await mcpCreateReminder(item);
         const parsed = JSON.parse(out);
         created.push({ name, id: parsed.id || parsed.reminderId });
       } catch (err) {
-        failed.push({ name, error: String(err?.message || err).slice(0, 200) });
+        failed.push({ name, error: translateServerErrorToEn(String(err?.message || err)).slice(0, 200) });
       }
     }
     return JSON.stringify({ ok: failed.length === 0, created, failed });
@@ -4182,8 +4231,9 @@ export async function start(context) {
         }
         return { content: [{ type: 'text', text: String(out) }], isError: false };
       } catch (err) {
-        const message = err instanceof HttpError ? err.message : `工具执行失败：${err?.message || err}`;
-        return { content: [{ type: 'text', text: message }], isError: true };
+        // 批次 C35：MCP 路径报错统一转英文（REST 路径文案保持中文不动）
+        const raw = err instanceof HttpError ? err.message : `工具执行失败：${err?.message || err}`;
+        return { content: [{ type: 'text', text: translateServerErrorToEn(raw) }], isError: true };
       }
     }
     throw new McpRpcError(-32601, `未知方法：${method}`);
@@ -4192,12 +4242,12 @@ export async function start(context) {
   // 处理单条 JSON-RPC 消息；无 id 的通知返回 null（不响应）
   async function handleMcpMessage(msg) {
     if (!msg || typeof msg !== 'object' || Array.isArray(msg)) {
-      return { jsonrpc: '2.0', id: null, error: { code: -32600, message: '无效请求' } };
+      return { jsonrpc: '2.0', id: null, error: { code: -32600, message: translateServerErrorToEn('无效请求') } };
     }
     if (!has(msg, 'id')) return null;
     const id = msg.id;
     if (typeof msg.method !== 'string' || !msg.method) {
-      return { jsonrpc: '2.0', id, error: { code: -32600, message: '无效请求：缺少 method' } };
+      return { jsonrpc: '2.0', id, error: { code: -32600, message: translateServerErrorToEn('无效请求：缺少 method') } };
     }
     const params = msg.params && typeof msg.params === 'object' && !Array.isArray(msg.params) ? msg.params : {};
     try {
@@ -4205,9 +4255,13 @@ export async function start(context) {
       return { jsonrpc: '2.0', id, result };
     } catch (err) {
       if (err instanceof McpRpcError) {
-        return { jsonrpc: '2.0', id, error: { code: err.code, message: err.message } };
+        return { jsonrpc: '2.0', id, error: { code: err.code, message: translateServerErrorToEn(err.message) } };
       }
-      return { jsonrpc: '2.0', id, error: { code: -32603, message: `内部错误：${err?.message || err}` } };
+      return {
+        jsonrpc: '2.0',
+        id,
+        error: { code: -32603, message: translateServerErrorToEn(`内部错误：${err?.message || err}`) },
+      };
     }
   }
 
