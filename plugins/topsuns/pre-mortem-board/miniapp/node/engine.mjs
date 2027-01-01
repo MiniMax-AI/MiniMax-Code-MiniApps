@@ -615,6 +615,324 @@ export const GATES = [
       return { level: 'amber', why: '还没确认反馈周期。', action: '写下：三个月后你会看到什么，才算这个决定对。' };
     },
   },
+  {
+    id: 'stage',
+    title: '阶段定位',
+    source: '成本维度 · 事件进展到哪一步',
+    question: '这件事现在走到哪一步了？',
+    fields: [
+      {
+        key: 'stage',
+        type: 'select',
+        label: '当前阶段',
+        options: [
+          { v: 'plan', l: '计划 / 预估（还没动手花钱）' },
+          { v: 'early', l: '执行初期' },
+          { v: 'mid', l: '中期' },
+          { v: 'late', l: '后期' },
+          { v: 'final', l: '最终决策阶段' },
+        ],
+      },
+      {
+        key: 'stageDiscipline',
+        type: 'select',
+        label: '这一阶段有没有事先定好的复核点和退出条件',
+        options: [
+          { v: 'yes', l: '两个都有' },
+          { v: 'partial', l: '有复核点，没有退出条件' },
+          { v: 'no', l: '都没有' },
+          { v: 'na', l: '还没进入执行' },
+        ],
+      },
+      {
+        key: 'lateBehaviour',
+        type: 'select',
+        label: '（后期适用）现在是在收尾，还是还在加注',
+        options: [
+          { v: 'wrap', l: '在收尾' },
+          { v: 'add', l: '还在加注' },
+          { v: 'na', l: '不适用' },
+        ],
+      },
+    ],
+    evaluate(inputs) {
+      const stage = val(inputs, 'stage');
+      const discipline = val(inputs, 'stageDiscipline');
+      const late = val(inputs, 'lateBehaviour');
+      const sunk = num(inputs, 'sunk');
+      if (stage === '') {
+        return { level: 'amber', why: '还没标阶段——不标阶段，成本就解读不出来。', action: '先选当前阶段，再往下看「沉没成本与剩余收益」。' };
+      }
+      if (stage === 'plan' && sunk !== null && sunk > 0) {
+        return {
+          level: 'red',
+          why: '还在计划 / 预估阶段就已经产生了沉没成本——本该零成本的阶段，你已经开始为它找理由。',
+          action: '退回计划阶段重新评估方向。已经花掉的算学费，不要算进下一次决策的账。',
+        };
+      }
+      if (stage === 'mid' && discipline === 'no') {
+        return {
+          level: 'red',
+          why: '到了中期还没有任何复核点或退出条件——最危险的位置就是没有 kill criteria 的中期。',
+          action: '现在定一个可查证的复核点和一个退出条件，哪怕它只是一个日期。',
+        };
+      }
+      if (stage === 'late' && late === 'add') {
+        return {
+          level: 'red',
+          why: '后期还在加注：沉没成本已经最大，这时候加注通常是在为已花的钱找理由，不是为结果。',
+          action: '停加注，只算「剩余还能拿到多少 vs 还要再花多少」。',
+        };
+      }
+      if (stage === 'final' && discipline !== 'yes') {
+        return {
+          level: 'amber',
+          why: '到了最终决策关口，事先定好的退出条件却不是明确的——现在的标准会跟着沉没成本走。',
+          action: '用当初定好的标准来判断；如果当初没定，现在先定一条，再决定。',
+        };
+      }
+      if (discipline === 'no' || discipline === 'partial') {
+        return {
+          level: 'amber',
+          why: '这一阶段没有完整的复核点与退出条件。',
+          action: '补一个可查证的复核点和一个退出条件。',
+        };
+      }
+      return { level: 'green', why: '阶段清楚，而且这一阶段该有的复核点与退出条件都在。', action: '' };
+    },
+  },
+  {
+    id: 'costReturn',
+    title: '沉没成本与剩余收益',
+    source: '成本维度 · 已经花掉的 vs 还能拿到的',
+    question: '已经花掉的，和还能拿到的，是什么关系？',
+    fields: [
+      {
+        key: 'costUnit',
+        type: 'text',
+        label: '成本单位（下面三个数用同一个单位即可）',
+        placeholder: '例：万元 / 人天 / 投入的小时',
+      },
+      { key: 'sunk', type: 'number', label: '已经投入的成本' },
+      { key: 'remainingReturn', type: 'number', label: '剩余还能争取到的收益' },
+      { key: 'furtherCost', type: 'number', label: '继续做完还需要投入' },
+    ],
+    evaluate(inputs) {
+      const sunk = num(inputs, 'sunk');
+      const remaining = num(inputs, 'remainingReturn');
+      const further = num(inputs, 'furtherCost');
+      if (sunk === null || remaining === null || further === null) {
+        return {
+          level: 'amber',
+          why: '还没算这笔账：三个数（已投入 / 还能争取 / 还需投入）先估出来。',
+          action: '用同一个单位把三个数填上。量级关系比绝对值重要。',
+        };
+      }
+      if (remaining < sunk) {
+        return {
+          level: 'red',
+          why: '还能拿到的已经小于已经花掉的——此时的坚持是在为沉没成本买单，不是在为结果。',
+          action: '把「还能拿到多少」和「还要再花多少」并排写出来；数字不利就止损，或把范围砍到还能赚回来的规模。',
+        };
+      }
+      if (further > remaining) {
+        return {
+          level: 'red',
+          why: '继续做完要花的，比能拿到的还多——做完也是亏的。',
+          action: '要么缩小范围让「还需投入」降下来，要么就此收手。',
+        };
+      }
+      if (remaining < sunk * 2) {
+        return {
+          level: 'amber',
+          why: '还能争取的不足已投入的两倍，风险敞口仍然偏向已经花掉的那部分。',
+          action: '确认「还能争取」是上限估计而不是乐观估计，并把最坏情形写下来。',
+        };
+      }
+      return { level: 'green', why: '投入和回报的量级还匹配，账是算得过来的。', action: '' };
+    },
+  },
+  {
+    id: 'lockIn',
+    title: '退出成本与锁死',
+    source: '成本维度 · 你走得掉吗',
+    question: '我走得掉吗？',
+    fields: [
+      { key: 'exitCost', type: 'number', label: '退出或转向要付出的代价（同一单位）' },
+      {
+        key: 'directionOk',
+        type: 'select',
+        label: '方向判断',
+        options: [
+          { v: 'yes', l: '还成立' },
+          { v: 'unsure', l: '已经存疑' },
+          { v: 'no', l: '明显不对' },
+        ],
+      },
+    ],
+    evaluate(inputs) {
+      const exit = num(inputs, 'exitCost');
+      const sunk = num(inputs, 'sunk');
+      const direction = val(inputs, 'directionOk');
+      if (exit === null || sunk === null) {
+        return {
+          level: 'amber',
+          why: '还没估退出代价——「走不掉」是成本里最贵的部分。',
+          action: '估一下退出或转向要付出多少：违约金、已排期投入、机会成本都可以算。',
+        };
+      }
+      if (direction === 'no' && exit >= sunk * 0.5) {
+        return {
+          level: 'red',
+          why: '方向明显不对，退出代价却接近已投入——这不叫坚持，这叫被绑架。',
+          action: '把退出代价摊到每一天：每天烧多少、还烧几天；再决定砍规模还是止损。',
+        };
+      }
+      if (direction !== 'yes' && exit >= sunk) {
+        return {
+          level: 'red',
+          why: '退出代价不低于已投入，方向存疑也走不掉——你已经被成本锁死了。',
+          action: '先解锁再判断：缩小范围、找人接手，或写出一个把损失封顶的退出方案。',
+        };
+      }
+      if (direction === 'no') {
+        return {
+          level: 'amber',
+          why: '方向已经明显不对，但退出代价还不高——现在止损是最便宜的时刻。',
+          action: '趁还走得动做减法：砍范围、砍时间、砍功能，保住核心结果。',
+        };
+      }
+      if (direction === 'unsure') {
+        return {
+          level: 'amber',
+          why: '方向存疑，退出代价还不至于锁死你——还有选择余地。',
+          action: '用可查证的信号定一个判断日期，别让「存疑」变成默认继续。',
+        };
+      }
+      if (exit < sunk * 0.5) {
+        return { level: 'green', why: '说走就能走：成本没有锁住你，所以「继续」是选择，不是惯性。', action: '' };
+      }
+      return { level: 'green', why: '方向还成立，退出代价也在可承受范围内。', action: '' };
+    },
+  },
+  {
+    id: 'pause',
+    title: '暂停、降速与休息',
+    source: '成本维度 · 停下来歇一歇',
+    question: '停下来歇一歇，会不会更好？',
+    fields: [
+      {
+        key: 'pauseOption',
+        type: 'select',
+        label: '有没有可执行的暂停选项（暂停 / 降速 / 缩小范围 / 延期 / 拆批次）',
+        options: [
+          { v: 'yes', l: '有' },
+          { v: 'hard', l: '勉强有' },
+          { v: 'no', l: '没有' },
+        ],
+      },
+      { key: 'pauseCost', type: 'number', label: '暂停的代价（同一单位）' },
+      { key: 'continueLoss', type: 'number', label: '按现在的方向继续，预期会额外损失多少' },
+      {
+        key: 'restValue',
+        type: 'select',
+        label: '休息能带来什么（判断力 / 新信息 / 新组合）',
+        options: [
+          { v: 'yes', l: '能' },
+          { v: 'unsure', l: '不确定' },
+          { v: 'no', l: '不能' },
+        ],
+      },
+    ],
+    evaluate(inputs) {
+      const option = val(inputs, 'pauseOption');
+      const pauseCost = num(inputs, 'pauseCost');
+      const loss = num(inputs, 'continueLoss');
+      const rest = val(inputs, 'restValue');
+      if (option === 'no') {
+        return {
+          level: 'red',
+          why: '现在的处境里「停」不是选项——只有全速继续或全盘放弃，这是最糟的位置。',
+          action: '人为造一个暂停点：把范围切小、分批交付，或约定一个复核日期，让「停」变成一个真实选项。',
+        };
+      }
+      if (pauseCost === null || loss === null) {
+        return {
+          level: 'amber',
+          why: '还没算「继续 vs 暂停」这笔账。',
+          action: '估两个数：停下来的代价，和继续下去预期会多亏多少。',
+        };
+      }
+      if (loss > pauseCost) {
+        return {
+          level: 'green',
+          why: '继续的预期损失已经大于暂停的代价——歇一歇是更便宜的选择，不是认输。',
+          action: '按暂停方案执行——歇一歇不是认输，是更便宜的选择；把停下来的日期写进台账。',
+        };
+      }
+      if (rest === 'yes') {
+        return {
+          level: 'green',
+          why: '停不划算，但休息能换回判断力或带来新组合——留白本身就是收益。',
+          action: '安排一段不排期的时间；不要用「高价值课程」把它填满。',
+        };
+      }
+      if (option === 'hard') {
+        return {
+          level: 'amber',
+          why: '暂停选项勉强存在，等于没有——真到要停的时候多半停不下来。',
+          action: '把暂停做成一个具体动作：谁做、什么时间、停哪一部分。',
+        };
+      }
+      return {
+        level: 'amber',
+        why: '休息带不来新东西，继续也不算更亏——那至少别把判断力耗光。',
+        action: '留一段不排期的时间，不安排任何有用的事。',
+      };
+    },
+  },
+];
+
+/**
+ * 阶段 × 成本 × 走向影响：给「阶段定位」和四道成本闸门做参照用的对照表。
+ * 它不参与判定，只负责把「走到哪一步」翻译成「这个阶段的成本会怎么推着事情走」。
+ */
+export const STAGE_COST_MAP = [
+  {
+    id: 'plan',
+    stage: '计划 / 预估',
+    cost: '现金成本低，时间与注意力成本高',
+    effect: '沉没成本还没形成，是唯一改方向不痛的时候',
+    watch: '方向是否还需要重新评估；别在计划阶段就开始花钱',
+  },
+  {
+    id: 'early',
+    stage: '执行初期',
+    cost: '现金开始发生，切换成本仍然低',
+    effect: '越早停越便宜，「再看看」是这个阶段最贵的选择',
+    watch: '第一批可查证信号有没有出现',
+  },
+  {
+    id: 'mid',
+    stage: '中期',
+    cost: '沉没成本开始主导判断，退出代价快速上升',
+    effect: '没有复核点的中期最危险：投入变大，判断却开始替投入说话',
+    watch: '当初定下的 kill criteria 是否仍然有效',
+  },
+  {
+    id: 'late',
+    stage: '后期',
+    cost: '沉没成本最大，退出代价最高',
+    effect: '后期加注几乎都是在为沉没成本找理由，而不是为结果',
+    watch: '剩余还能拿到多少 vs 还要再花多少',
+  },
+  {
+    id: 'final',
+    stage: '最终决策阶段',
+    cost: '成本几乎全是沉没的，账面只反映「已经花了多少」',
+    effect: '现在的判断标准会跟着沉没成本走，除非标准是事先定好的',
+    watch: '事先定好的退出条件是否已经触发',
+  },
 ];
 
 export const GATE_BY_ID = Object.fromEntries(GATES.map((g) => [g.id, g]));

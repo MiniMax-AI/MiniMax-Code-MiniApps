@@ -1,9 +1,10 @@
 // @ts-check
 
-import { readFile, writeFile, rename, mkdir } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
-import { evaluate, computeCalibration } from './engine.mjs';
+import { evaluate, computeCalibration, GATES } from './engine.mjs';
+import { createStore } from './store.mjs';
 
 /** @typedef {import('./miniapp-api.js').MiniAppContext} MiniAppContext */
 /** @typedef {import('./miniapp-api.js').MiniAppLifecycle} MiniAppLifecycle */
@@ -19,26 +20,7 @@ const MAX_BODY_BYTES = 1024 * 512;
 export async function start(context) {
   const clientDir = join(context.pluginRoot, 'miniapp/client');
   const enginePath = join(context.pluginRoot, 'miniapp/node/engine.mjs');
-  const storePath = join(context.dataDir, 'decisions.json');
-
-  await mkdir(context.dataDir, { recursive: true });
-
-  const readStore = async () => {
-    try {
-      const raw = await readFile(storePath, 'utf8');
-      const parsed = JSON.parse(raw);
-      if (parsed && Array.isArray(parsed.decisions)) return parsed;
-    } catch {
-      /* 首次运行或文件损坏：落到空台账 */
-    }
-    return { version: 1, decisions: [] };
-  };
-
-  const writeStore = async (store) => {
-    const tmp = `${storePath}.tmp`;
-    await writeFile(tmp, `${JSON.stringify(store, null, 2)}\n`, 'utf8');
-    await rename(tmp, storePath);
-  };
+  const store = createStore(context.dataDir);
 
   const readBody = (request) =>
     new Promise((resolve, reject) => {
@@ -81,6 +63,23 @@ export async function start(context) {
     response.end(body);
   };
 
+  const snapshotOf = (decision, inputs) => {
+    const result = evaluate(inputs);
+    return {
+      verdict: result.verdict,
+      counts: result.counts,
+      gates: result.gates.map((g) => ({
+        id: g.id,
+        title: g.title,
+        source: g.source,
+        level: g.level,
+        why: g.why,
+        action: g.action,
+      })),
+      computedAt: new Date().toISOString(),
+    };
+  };
+
   const server = createServer(async (request, response) => {
     try {
       const url = new URL(request.url ?? '/', 'http://miniapp.local');
@@ -100,14 +99,13 @@ export async function start(context) {
       }
 
       if (method === 'GET' && pathname === '/api/decisions') {
-        const store = await readStore();
-        sendJson(response, 200, { decisions: store.decisions });
+        const { decisions, trash } = await store.list();
+        sendJson(response, 200, { decisions, trash });
         return;
       }
 
       if (method === 'POST' && pathname === '/api/decisions') {
         const body = await readBody(request);
-        const store = await readStore();
         const now = new Date().toISOString();
         const decision = {
           id: `d_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
@@ -118,72 +116,86 @@ export async function start(context) {
           inputs: {},
           snapshot: {
             verdict: 'incomplete',
-            counts: { red: 0, amber: 0, green: 0, answered: 0, total: 13 },
+            counts: { red: 0, amber: 0, green: 0, answered: 0, total: GATES.length },
             gates: [],
             computedAt: now,
           },
           outcome: { result: '', notes: '', filledAt: '' },
         };
-        store.decisions.push(decision);
-        await writeStore(store);
+        await store.create(decision);
         sendJson(response, 201, { decision });
+        return;
+      }
+
+      const restoreMatch = pathname.match(/^\/api\/decisions\/([^/]+)\/restore$/);
+      if (method === 'POST' && restoreMatch) {
+        const id = decodeURIComponent(restoreMatch[1]);
+        const decision = await store.restore(id);
+        if (!decision) {
+          sendJson(response, 404, { error: 'not_found' });
+          return;
+        }
+        sendJson(response, 200, { decision });
+        return;
+      }
+
+      if (method === 'POST' && pathname === '/api/trash/purge') {
+        const removed = await store.purgeTrash();
+        sendJson(response, 200, { removed });
         return;
       }
 
       const itemMatch = pathname.match(/^\/api\/decisions\/([^/]+)$/);
       if (itemMatch) {
         const id = decodeURIComponent(itemMatch[1]);
-        const store = await readStore();
-        const index = store.decisions.findIndex((d) => d.id === id);
-        if (index === -1) {
-          sendJson(response, 404, { error: 'not_found' });
-          return;
-        }
         if (method === 'GET') {
-          sendJson(response, 200, { decision: store.decisions[index] });
+          const { decisions } = await store.list();
+          const decision = decisions.find((d) => d.id === id);
+          if (!decision) {
+            sendJson(response, 404, { error: 'not_found' });
+            return;
+          }
+          sendJson(response, 200, { decision });
           return;
         }
         if (method === 'PUT') {
           const body = await readBody(request);
-          const current = store.decisions[index];
+          const { decisions } = await store.list();
+          const current = decisions.find((d) => d.id === id);
+          if (!current) {
+            sendJson(response, 404, { error: 'not_found' });
+            return;
+          }
           const now = new Date().toISOString();
           const inputs = body.inputs && typeof body.inputs === 'object' ? body.inputs : current.inputs || {};
-          const result = evaluate(inputs);
-          const next = {
-            ...current,
+          const patch = {
             title: body.title !== undefined ? String(body.title).slice(0, 120) : current.title,
             category: body.category !== undefined ? String(body.category).slice(0, 40) : current.category,
             inputs,
-            snapshot: {
-              verdict: result.verdict,
-              counts: result.counts,
-              gates: result.gates.map((g) => ({
-                id: g.id,
-                title: g.title,
-                source: g.source,
-                level: g.level,
-                why: g.why,
-                action: g.action,
-              })),
-              computedAt: now,
-            },
+            snapshot: snapshotOf(current, inputs),
             updatedAt: now,
           };
           if (body.outcome && typeof body.outcome === 'object') {
-            next.outcome = {
+            patch.outcome = {
               result: String(body.outcome.result || ''),
               notes: String(body.outcome.notes || '').slice(0, 2000),
               filledAt: body.outcome.result ? now : '',
             };
           }
-          store.decisions[index] = next;
-          await writeStore(store);
-          sendJson(response, 200, { decision: next });
+          const decision = await store.update(id, patch);
+          if (!decision) {
+            sendJson(response, 404, { error: 'not_found' });
+            return;
+          }
+          sendJson(response, 200, { decision });
           return;
         }
         if (method === 'DELETE') {
-          const removed = store.decisions.splice(index, 1)[0];
-          await writeStore(store);
+          const removed = await store.remove(id);
+          if (!removed) {
+            sendJson(response, 404, { error: 'not_found' });
+            return;
+          }
           sendJson(response, 200, { decision: removed });
           return;
         }
@@ -192,14 +204,20 @@ export async function start(context) {
       }
 
       if (method === 'GET' && pathname === '/api/calibration') {
-        const store = await readStore();
-        sendJson(response, 200, computeCalibration(store.decisions));
+        const { decisions } = await store.list();
+        sendJson(response, 200, computeCalibration(decisions));
         return;
       }
 
       sendJson(response, 404, { error: 'not_found' });
     } catch (error) {
       const message = error && error.message ? error.message : 'internal_error';
+      const code = error && error.code ? error.code : '';
+      if (code === 'STORE_UNREADABLE') {
+        // 数据文件损坏且没有可用备份：明确报错，绝不用空台账覆盖它
+        sendJson(response, 500, { error: 'store_unreadable' });
+        return;
+      }
       const status = message === 'invalid_json' ? 400 : message === 'payload_too_large' ? 413 : 500;
       sendJson(response, status, { error: message });
     }

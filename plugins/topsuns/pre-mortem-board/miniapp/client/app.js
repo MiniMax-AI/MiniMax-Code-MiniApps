@@ -1,4 +1,4 @@
-import { GATES, VERDICTS, evaluate, buildReport, countAnswered } from '/engine.js';
+import { GATES, VERDICTS, evaluate, buildReport, countAnswered, STAGE_COST_MAP } from '/engine.js';
 
 const CATEGORIES = ['职业', '投资', '合作', '选型', '上马项目', '一次性大额', '其他'];
 const OUTCOMES = [
@@ -10,9 +10,11 @@ const OUTCOMES = [
 ];
 
 const VIEW_KEY = 'premortem.view.v1';
+const MIRROR_KEY = 'premortem.mirror.v1';
 
 const state = {
   decisions: [],
+  trash: [],
   selectedId: null,
   view: 'editor',
   draft: null,
@@ -20,6 +22,7 @@ const state = {
   savedAt: '',
   error: '',
   calibration: null,
+  recovery: null,
 };
 
 const dom = {
@@ -100,6 +103,9 @@ async function api(path, options = {}) {
 async function loadDecisions() {
   const data = await api('/api/decisions');
   state.decisions = data.decisions || [];
+  state.trash = data.trash || [];
+  detectRecovery();
+  saveMirror();
 }
 
 async function createDecision() {
@@ -111,6 +117,7 @@ async function createDecision() {
   state.selectedId = created.decision.id;
   state.draft = cloneDecision(created.decision);
   state.view = 'editor';
+  saveMirror();
   persistView();
   render();
 }
@@ -140,6 +147,42 @@ function restoreView() {
     }
   } catch {
     /* 忽略损坏的视图状态 */
+  }
+}
+
+/* ------------------------------ 本地镜像 ------------------------------
+ * 台账在服务端，本地再存一份快照：万一服务端数据被清空或损坏，
+ * 这里能看出「原本有多少条」，并把它们恢复回去。
+ */
+
+function saveMirror() {
+  try {
+    localStorage.setItem(MIRROR_KEY, JSON.stringify({ decisions: state.decisions, at: new Date().toISOString() }));
+  } catch {
+    /* 镜像写不进去不影响主流程 */
+  }
+}
+
+function readMirror() {
+  try {
+    const raw = localStorage.getItem(MIRROR_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || !Array.isArray(parsed.decisions)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+/** 服务端条目比镜像少时，说明发生过清空；把缺失的条目留在 state.recovery 里。 */
+function detectRecovery() {
+  const mirror = readMirror();
+  if (!mirror || mirror.decisions.length === 0) return;
+  const serverTitles = new Set(state.decisions.map((d) => `${d.title}||${d.category}`));
+  const missing = mirror.decisions.filter((d) => !serverTitles.has(`${d.title}||${d.category}`));
+  if (missing.length > 0) {
+    state.recovery = { missing, at: mirror.at };
   }
 }
 
@@ -184,7 +227,7 @@ function renderEditor() {
   if (!decision) {
     dom.main.innerHTML = `<section class="empty">
       <h2>还没有决策</h2>
-      <p class="muted">先写下你正在纠结的那个决定，然后逐条过闸门。13 道闸门覆盖：出局风险、可逆性、信息时序、知识半衰期、失败预演、证伪句、他人失败归因、错配配置、互惠预付、探索余量，以及三条防偏误闸门。</p>
+      <p class="muted">先写下你正在纠结的那个决定，然后逐条过闸门。${GATES.length} 道闸门覆盖：出局风险、可逆性、信息时序、知识半衰期、失败预演、证伪句、他人失败归因、错配配置、互惠预付、探索余量，以及三条防偏误闸门；最后四道专门算成本与阶段——走到哪一步、已经花掉多少、走得掉吗、要不要停下来歇一歇。</p>
       <button type="button" class="btn btn-primary" data-action="new">新建决策</button>
     </section>`;
     return;
@@ -236,6 +279,41 @@ function renderEditor() {
       </div>
     </section>
 
+    <section class="card" id="stage-reference">
+      <header>
+        <h2>阶段 × 成本 × 走向影响</h2>
+        <span class="muted">走到哪一步，决定了成本会怎么推着这件事走</span>
+      </header>
+      <details>
+        <summary>展开对照表</summary>
+        <div class="table-wrap">
+          <table>
+            <caption class="muted" style="caption-side:bottom;text-align:left;padding:8px 12px">
+              下面是四个成本闸门（阶段定位 / 沉没成本与剩余收益 / 退出成本与锁死 / 暂停、降速与休息）的参照依据。
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">阶段</th>
+                <th scope="col">典型成本形态</th>
+                <th scope="col">对走向的影响</th>
+                <th scope="col">这一阶段最该盯的</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${STAGE_COST_MAP.map(
+                (row) => `<tr>
+                  <td>${escapeHtml(row.stage)}</td>
+                  <td>${escapeHtml(row.cost)}</td>
+                  <td>${escapeHtml(row.effect)}</td>
+                  <td>${escapeHtml(row.watch)}</td>
+                </tr>`,
+              ).join('')}
+            </tbody>
+          </table>
+        </div>
+      </details>
+    </section>
+
     <section class="gates" id="gates" aria-label="闸门清单">
       ${GATES.map((gate, index) => renderGate(gate, index, decision.inputs || {})).join('')}
     </section>
@@ -259,7 +337,58 @@ function renderEditor() {
       </div>
       <p class="muted" style="margin-top:12px">选择结果并保存后，这里会进入「校准统计」：按闸门统计判红命中率和绿灯翻车率。样本少的时候不要过度解读。</p>
     </section>
+
+    ${renderRecovery()}
+    ${renderTrash()}
   `;
+}
+
+function renderRecovery() {
+  const recovery = state.recovery;
+  if (!recovery || recovery.missing.length === 0) return '';
+  return `<section class="card" id="recovery" style="border-color:var(--mcode-warning)">
+    <header>
+      <h2>台账似乎被清空过</h2>
+      <span class="muted">本地快照还留着 ${recovery.missing.length} 条</span>
+    </header>
+    <p class="muted" style="margin:0 0 12px">
+      本地快照（${escapeHtml(fmtDate(recovery.at))}）里有 ${recovery.missing.length} 条决策在服务端不见了：${escapeHtml(
+        recovery.missing.map((d) => d.title || '未命名决策').join('、'),
+      )}。可以把它们恢复回来。
+    </p>
+    <div class="row">
+      <button type="button" class="btn btn-primary" data-action="restore-missing">恢复这 ${recovery.missing.length} 条</button>
+      <button type="button" class="btn" data-action="dismiss-recovery">先不恢复</button>
+    </div>
+  </section>`;
+}
+
+function renderTrash() {
+  if (state.trash.length === 0) return '';
+  return `<section class="card" id="trash">
+    <header>
+      <h2>回收站</h2>
+      <span class="muted">删除不是消失，还可以拿回来</span>
+    </header>
+    <ul class="ledger" style="padding:0">
+      ${state.trash
+        .map(
+          (item) => `<li>
+        <div class="row" style="justify-content:space-between">
+          <span class="name">${escapeHtml(item.title || '未命名决策')}</span>
+          <span class="row">
+            <span class="meta">${escapeHtml(item.category || '其他')} · 删除于 ${escapeHtml(fmtDate(item.deletedAt))}</span>
+            <button type="button" class="btn btn-sm" data-action="restore-one" data-restore-id="${escapeHtml(item.id)}">恢复</button>
+          </span>
+        </div>
+      </li>`,
+        )
+        .join('')}
+    </ul>
+    <div class="row" style="margin-top:12px">
+      <button type="button" class="btn btn-danger btn-sm" data-action="purge-trash">清空回收站</button>
+    </div>
+  </section>`;
 }
 
 function renderActions(evaluation) {
@@ -453,7 +582,11 @@ async function persistDraft() {
     const updated = payload.decision;
     const index = state.decisions.findIndex((d) => d.id === updated.id);
     if (index !== -1) state.decisions[index] = updated;
-    state.draft = cloneDecision(updated);
+    // 只有当保存的仍是当前这条决策时才回写草稿：切换决策后旧保存完成，不能把选择拽回去
+    if (state.draft && state.draft.id === draft.id) {
+      state.draft = cloneDecision(updated);
+    }
+    saveMirror();
     setSaveState('saved');
     renderLedger();
     const node = document.getElementById('savestate');
@@ -630,17 +763,19 @@ function askDelete(decision) {
   pendingConfirm = async () => {
     await api(`/api/decisions/${encodeURIComponent(decision.id)}`, { method: 'DELETE' });
     state.decisions = state.decisions.filter((d) => d.id !== decision.id);
+    state.trash.unshift({ ...decision, deletedAt: new Date().toISOString() });
     state.draft = null;
     state.selectedId = state.decisions.length ? state.decisions[0].id : null;
     if (state.selectedId) {
       const next = state.decisions.find((d) => d.id === state.selectedId);
       state.draft = next ? cloneDecision(next) : null;
     }
+    saveMirror();
     persistView();
     render();
-    flash('决策已删除');
+    flash('已移到回收站，可以随时恢复');
   };
-  dom.dialogText.textContent = `「${decision.title || '未命名决策'}」及其闸门记录会被永久删除，这一步不可撤销。`;
+  dom.dialogText.textContent = `「${decision.title || '未命名决策'}」会移进回收站，条目和它的闸门记录都还在，随时可以恢复。`;
   dom.dialog.showModal();
 }
 
@@ -670,8 +805,79 @@ dom.main.addEventListener('click', (event) => {
   }
   if (action === 'delete' && state.draft) {
     askDelete(state.draft);
+    return;
+  }
+  if (action === 'restore-one') {
+    void restoreOne(target.dataset.restoreId);
+    return;
+  }
+  if (action === 'purge-trash') {
+    void purgeTrash();
+    return;
+  }
+  if (action === 'restore-missing') {
+    void restoreMissing();
+    return;
+  }
+  if (action === 'dismiss-recovery') {
+    state.recovery = null;
+    render();
   }
 });
+
+async function restoreOne(id) {
+  try {
+    const restored = await api(`/api/decisions/${encodeURIComponent(id)}/restore`, { method: 'POST' });
+    state.decisions.push(restored.decision);
+    state.trash = state.trash.filter((item) => item.id !== id);
+    saveMirror();
+    render();
+    flash('已恢复到台账');
+  } catch (error) {
+    flash(`恢复失败：${error.message}`);
+  }
+}
+
+async function purgeTrash() {
+  try {
+    await api('/api/trash/purge', { method: 'POST' });
+    state.trash = [];
+    render();
+    flash('回收站已清空');
+  } catch (error) {
+    flash(`清空失败：${error.message}`);
+  }
+}
+
+async function restoreMissing() {
+  const missing = state.recovery ? state.recovery.missing : [];
+  if (missing.length === 0) return;
+  let restored = 0;
+  for (const item of missing) {
+    try {
+      const created = await api('/api/decisions', {
+        method: 'POST',
+        body: { title: item.title, category: item.category },
+      });
+      if (item.inputs && Object.keys(item.inputs).length > 0) {
+        const updated = await api(`/api/decisions/${encodeURIComponent(created.decision.id)}`, {
+          method: 'PUT',
+          body: { title: item.title, category: item.category, inputs: item.inputs, outcome: item.outcome },
+        });
+        state.decisions.push(updated.decision);
+      } else {
+        state.decisions.push(created.decision);
+      }
+      restored += 1;
+    } catch {
+      /* 单条失败不阻断其余恢复 */
+    }
+  }
+  state.recovery = null;
+  saveMirror();
+  render();
+  flash(restored > 0 ? `已恢复 ${restored} 条决策` : '没有恢复成功');
+}
 
 dom.ledger.addEventListener('click', (event) => {
   const target = event.target;

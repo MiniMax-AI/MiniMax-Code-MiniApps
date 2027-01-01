@@ -588,6 +588,31 @@ td.num {
   font-variant-numeric: tabular-nums;
 }
 
+/* ---------- 阶段成本对照表 ---------- */
+
+details {
+  border: 1px solid var(--mcode-border);
+  border-radius: 8px;
+  padding: 8px 12px;
+  background: var(--mcode-surface-muted);
+}
+
+details > summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--mcode-text-muted);
+  list-style: revert;
+}
+
+details[open] > summary {
+  margin-bottom: 10px;
+  color: var(--mcode-text);
+}
+
+details .table-wrap {
+  background: var(--mcode-surface);
+}
+
 /* ---------- KPI ---------- */
 
 .kpis {
