@@ -24,7 +24,14 @@ function findBrowser(env = process.env) {
   if (env.FABLECUT_CHROME) return fs.existsSync(env.FABLECUT_CHROME) ? env.FABLECUT_CHROME : null;
   const candidates = [];
   if (process.platform === "win32") {
-    const roots = [env.PROGRAMFILES, env["PROGRAMFILES(X86)"], env.LOCALAPPDATA].filter(Boolean);
+    // The desktop Host can omit ProgramFiles from the worker's environment.
+    // Restrict fallback probes to standard install locations on the system drive.
+    const drive = path.parse(env.SystemRoot || env.SYSTEMROOT || env.WINDIR || "").root ||
+      (/^[A-Z]:$/i.test(env.SystemDrive || "") ? env.SystemDrive + "\\" : "C:\\");
+    const roots = [...new Set([env.PROGRAMFILES, env.ProgramFiles, env.ProgramW6432,
+      env["PROGRAMFILES(X86)"], env["ProgramFiles(x86)"], env.LOCALAPPDATA,
+      path.join(drive, "Program Files"), path.join(drive, "Program Files (x86)"),
+      path.join(os.homedir(), "AppData", "Local")].filter(r => r && path.isAbsolute(r)))];
     for (const r of roots) {
       candidates.push(path.join(r, "Google", "Chrome", "Application", "chrome.exe"));
       candidates.push(path.join(r, "Microsoft", "Edge", "Application", "msedge.exe"));
@@ -113,17 +120,18 @@ function createExportJobs(opts) {
   return {
     /** Queue an export. where: auto (open tab, else headless) · tab · headless.
      *  kind "scopes" measures one still at `time` instead (fablecut_scopes);
-     *  kind "track" follows a region of a clip and saves it (fablecut_track).
+     *  kind "track" follows a region of a clip and saves it (fablecut_track);
+     *  kind "transcribe" turns files' speech into words and saves them (fablecut_transcribe).
      *  A scopes job's `image` flag also returns that still as a JPEG data URL,
      *  which is how fablecut_frame shows an agent the composed program picture. */
-    request({ kind = "export", range, profile, delivery = null, deliveries = null, time, revision, where = "auto", matte = null, mask = null, track = null, image = false }) {
+    request({ kind = "export", range, profile, delivery = null, deliveries = null, name = null, time, revision, project = null, where = "auto", matte = null, mask = null, track = null, transcribe = null, image = false }) {
       if (!["auto", "tab", "headless"].includes(where)) throw Object.assign(new Error("where must be auto, tab or headless"), { code: 400 });
       if (!ALLOW_HEADLESS && where === "headless") throw Object.assign(new Error(HEADLESS_UNAVAILABLE), { code: 409 });
-      if (!["export", "scopes", "track"].includes(kind)) throw Object.assign(new Error("kind must be export, scopes or track"), { code: 400 });
+      if (!["export", "scopes", "track", "transcribe"].includes(kind)) throw Object.assign(new Error("kind must be export, scopes, track or transcribe"), { code: 400 });
       if (time != null && !(Number.isFinite(time) && time >= 0)) throw Object.assign(new Error("time must be seconds ≥ 0"), { code: 400 });
       if (range != null && range !== "entire" && range !== "in-out") throw Object.assign(new Error("range must be \"entire\" or \"in-out\""), { code: 400 });
       const busy = [...jobs.values()].find((j) => !isEnded(j));
-      if (busy) throw Object.assign(new Error(`${busy.kind === "scopes" ? "scope reading" : busy.kind === "track" ? "tracking job" : "export"} ${busy.id} is still ${busy.status} — wait for it, or cancel it`), { code: 409 });
+      if (busy) throw Object.assign(new Error(`${busy.kind === "scopes" ? "scope reading" : busy.kind === "track" ? "tracking job" : busy.kind === "transcribe" ? "transcription" : "export"} ${busy.id} is still ${busy.status} — wait for it, or cancel it`), { code: 409 });
       const tabs = opts.editors();
       if (where === "tab" && !tabs) throw Object.assign(new Error("no editor tab is open — open the editor in the Mini App panel first"), { code: 409 });
       if (where === "auto" && !tabs && !ALLOW_HEADLESS) throw Object.assign(new Error(HEADLESS_UNAVAILABLE), { code: 409 });
@@ -131,10 +139,13 @@ function createExportJobs(opts) {
       const j = {
         id: "x_" + Math.random().toString(36).slice(2, 10), kind, status: "pending", progress: 0,
         range: range || null, profile: profile || null, delivery: kind === "export" && delivery ? delivery : null,
+        name: kind === "export" && typeof name === "string" && name.trim() ? name.trim().slice(0, 120) : null,
         deliveries: kind === "export" && Array.isArray(deliveries) && deliveries.length ? deliveries : null, time: time ?? null, revision: Number.isFinite(revision) ? revision : null,
+        project: typeof project === "string" && project ? project : null,   // the project it was asked for
         matte: kind === "scopes" && matte ? { clip: String(matte.clip), layer: matte.layer } : null,
         mask: kind === "scopes" && mask ? { clip: String(mask.clip) } : null,
         track: kind === "track" && track ? track : null,
+        transcribe: kind === "transcribe" && transcribe ? transcribe : null,
         image: kind === "scopes" && !!image,
         via: ALLOW_HEADLESS && (where === "headless" || (where === "auto" && !tabs)) ? "headless" : "tab",
         created: now, updated: now,
@@ -147,7 +158,7 @@ function createExportJobs(opts) {
     },
     get(id) { const j = jobs.get(id); return j ? view(j) : null; },
     /** What a tab needs to run the job (headless pages fetch it by id). */
-    ticket(id) { const j = jobs.get(id); return j ? { id: j.id, kind: j.kind, range: j.range, profile: j.profile, delivery: j.delivery || null, deliveries: j.deliveries || null, time: j.time, revision: j.revision, matte: j.matte || null, mask: j.mask || null, track: j.track || null, image: !!j.image, status: j.status } : null; },
+    ticket(id) { const j = jobs.get(id); return j ? { id: j.id, kind: j.kind, range: j.range, profile: j.profile, delivery: j.delivery || null, deliveries: j.deliveries || null, name: j.name || null, time: j.time, revision: j.revision, project: j.project || null, matte: j.matte || null, mask: j.mask || null, track: j.track || null, transcribe: j.transcribe || null, image: !!j.image, status: j.status } : null; },
     /** First tab to claim a pending job runs it. */
     claim(id) {
       const j = jobs.get(id);

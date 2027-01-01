@@ -30,6 +30,9 @@ test('the abort signal closes the port', async () => {
   assert.equal(await isOpen(app.port), true);
 
   app.controller.abort();
+  const stopping = app.lifecycle.dispose();
+  assert.equal(stopping, app.lifecycle.dispose(), 'abort and dispose wait for the same cleanup');
+  await stopping;
 
   const deadline = Date.now() + 5000;
   while (Date.now() < deadline && (await isOpen(app.port))) {

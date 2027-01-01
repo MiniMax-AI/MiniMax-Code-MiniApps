@@ -16,6 +16,8 @@
    ═══════════════════════════════════════════════════════════════════════════ */
 "use strict";
 const http = require("http");
+const zlib = require("zlib");
+const { pipeline } = require("stream");
 const crypto = require("crypto");
 const fs = require("fs");
 const os = require("os");
@@ -36,6 +38,7 @@ const {
 const { downloadImportUrl, maybeFaststart } = require("./import-url");
 const { isMediaName, isDocumentName, refuseMessage } = require("./media-types");
 const { pruneCache } = require("./frame-cache");
+const { createPeaksCache } = require("./peaks");
 const { createExportJobs } = require("./export-jobs");
 const { denoiseFile, AMOUNT_IDS: DENOISE_AMOUNTS } = require("./denoise");
 
@@ -44,9 +47,11 @@ const {
   PROJECT_FILE, LIBRARY_SUBDIRS, FRAMES_DIR, PROXIES_DIR, ensureDirs, readSaved, writeSaved,
 } = require("./paths");
 const Templates = require("./templates");
+const Workflows = require("./workflows");
 const { probeFile } = require("./media-probe");
 const MediaLib = require("./media-lib");
 const { createProxies } = require("./proxy");
+const { createTranscripts } = require("./transcripts");
 const Delivery = require("./delivery");
 const { createProjects } = require("./projects");
 const { createHistory } = require("./history");
@@ -107,6 +112,7 @@ const MIME = {
   ".html": "text/html; charset=utf-8", ".htm": "text/html; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8",
+  ".wasm": "application/wasm",
   ".json": "application/json", ".xml": "application/xml",
   ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime",
   ".mkv": "video/x-matroska", ".m4v": "video/mp4", ".avi": "video/x-msvideo",
@@ -148,6 +154,14 @@ function broadcast(event = "change", data = event) {
   for (const res of sseClients) res.write(payload);
 }
 const proxies = createProxies({ dir: PROXIES_DIR, resolveSrc, probe: probeFile, broadcast: (ev, data) => broadcast(ev, data) });
+const peaksCache = createPeaksCache({ dir: path.join(ANALYSIS_DIR, "peaks"), probe: probeFile });
+// Only managed media can be decoded or associated with a transcript. The same
+// roots also contain workflow documents, presets and fonts.
+function resolveMediaSrc(src) {
+  const file = typeof src === "string" && resolveSrc(src);
+  return file && isMediaName(file) ? file : null;
+}
+const transcripts = createTranscripts({ dir: path.join(ANALYSIS_DIR, "transcripts"), resolveSrc: resolveMediaSrc });
 let debounce = null;
 let profilesDebounce = null;
 function onFsChange() {
@@ -194,7 +208,8 @@ function readBody(req) {
 /** Claim final + sibling `.part` paths with exclusive create (`wx`) so concurrent
  *  exports cannot pick the same free name before either file exists. */
 function reserveExportPaths(dir, baseName, ext) {
-  const base = baseName.replace(/\.(mp4|mov|m4v|mkv|webm)$/i, "");
+  // as the Export dialog does: no extension typed twice, no leading dot (a dotfile isn't served)
+  const base = baseName.replace(/\.(mp4|mov|m4v|mkv|webm|mxf)$/i, "").replace(/^[.\s]+/, "") || "export";
   let i = 0;
   for (;;) {
     const stem = i === 0 ? base : `${base}_${i}`;
@@ -226,7 +241,8 @@ function run(cmd, args) {
  *  Every src-accepting endpoint resolves through here: basename alone is not
  *  enough (library has subfolders) and a bare join is a traversal hole. */
 function resolveSrc(src) {
-  const p = decodeURIComponent(String(src || "").split("?")[0]);
+  let p;
+  try { p = decodeURIComponent(String(src || "").split("?")[0]); } catch { return null; }   // "%" etc.
   const [root, rel] = p.startsWith("/media/") ? [MEDIA_DIR, p.slice(7)]
     : p.startsWith("/library/") ? [LIBRARY_DIR, p.slice(9)] : [null, null];
   if (!root || !rel) return null;
@@ -313,7 +329,21 @@ function deliveryEncoders() {
   })();
   return deliveryEncodersP;
 }
-/** Saved delivery presets: library/delivery/<id>.json, each a spec plus a label. */
+/* Cutline exports the installed tools directly, without an upstream manifest. */
+function workflowToolNames() {
+  return require("./mcp-server").TOOLS.map((tool) => tool.name);
+}
+const savedWorkflows = () => Workflows.fromFiles(readSaved("workflows"));
+/** Validate and save a workflow; one with the same id keeps its created date. */
+function saveWorkflow(input, all) {
+  const w = Workflows.normalizeWorkflow(input, true, workflowToolNames(), all);
+  const prev = all.find((x) => x.id === w.id);
+  const now = new Date().toISOString();
+  const item = { ...w, created: prev && prev.created || now, updated: now };
+  writeSaved("workflows", item.id, item);
+  Workflows.removeStale(path.join(LIBRARY_DIR, "workflows"), all, item.id, fs, path);
+  return item;
+}
 function savedDeliveryPresets() { return Delivery.savedPresets(readSaved("delivery")); }
 /* One render, several files: `deliveries:[{delivery, name}, …]` (up to 8) or a
    single `delivery` + name. Every output gets its own ffmpeg, fed the same
@@ -338,7 +368,7 @@ async function beginDeliveryExport(rate, name, hasAudio, extra) {
   // one render has one frame rate: an output asking for another needs a render of its own
   const off = outs.map((o, i) => [o, i]).filter(([o]) => o.spec.fps != null && Math.abs(o.spec.fps - rate) > 0.01);
   if (off.length) throw new Error(off.map(([o, i]) => `output ${i + 1} asks for ${o.spec.fps} fps but this render is ${rate} fps`).join("; ") + " — render each frame rate separately");
-  const input = outs.some((o) => Delivery.frameInput(o.spec) === "rgba") ? "rgba" : "jpeg";
+  const input = outs.some((o) => Delivery.frameInput(o.spec) === "png") ? "png" : "jpeg";
   // check every output on a 0.1 s synthetic canvas before the browser renders anything
   const dryDir = fs.mkdtempSync(path.join(os.tmpdir(), "fablecut-dry-"));
   try {
@@ -541,17 +571,32 @@ function startAnnexbEncoder(sess) {
   attachProc(sess, spawn("ffmpeg", args, { stdio: ["pipe", "ignore", "pipe"] }));
   return sess.proc;
 }
+/** Stop an export's ffmpeg. An ffmpeg waiting on an input pipe that gets no more
+ *  bytes ignores SIGTERM until some arrive (#165), so close its stdin first:
+ *  that ends the input and it exits by itself. */
+function stopExportProc(proc) {
+  if (!proc) return;
+  try { proc.stdin?.destroy(); } catch {}
+  try { proc.kill(); } catch {}
+}
+/** Remove a path now, and again once `proc` has exited (Windows won't delete a file ffmpeg still holds open). */
+function removeAfter(proc, p, opts) {
+  if (!p) return;
+  const rm = () => { try { fs.rmSync(p, { force: true, ...opts }); } catch {} };
+  rm();
+  if (proc && proc.exitCode == null && proc.signalCode == null && fs.existsSync(p)) proc.once("exit", rm);
+}
 function cleanupExport(id) {
   const s = exportSessions.get(id);
   if (!s) return;
   exportSessions.delete(id);
-  try { s.proc?.kill(); } catch {}
+  stopExportProc(s.proc);
   for (const o of s.outputs || []) {
-    try { o.proc?.kill(); } catch {}
-    if (o.partPath) try { fs.rmSync(o.partPath, { force: true }); } catch {}
+    stopExportProc(o.proc);
+    removeAfter(o.proc, o.partPath);
   }
-  try { fs.rmSync(s.dir, { recursive: true, force: true }); } catch {}
-  if (s.partPath) try { fs.rmSync(s.partPath, { force: true }); } catch {}
+  removeAfter(s.proc || (s.outputs || []).find((o) => o.proc)?.proc, s.dir, { recursive: true });
+  removeAfter(s.proc, s.partPath);
 }
 function sweepIdleExports() {
   const now = Date.now();
@@ -580,39 +625,107 @@ const exportJobs = createExportJobs({
 });
 
 /* Static file with HTTP Range support (required for <video> seeking).
-   `managed` marks the user's own files (media, library, proxies, exports): a
-   document type among them is served sandboxed, so a file that was already
-   there before the upload boundary refused it cannot run on the editor's
-   origin. The editor's own static files are not sandboxed — the page has to
-   run. */
-function serveFile(req, res, filePath, opts) {
+
+   Every response carries a validator (ETag from size + mtime + ctime, and Last-Modified)
+   with Cache-Control: no-cache, so the browser keeps what it fetched and asks
+   again each time: an unchanged file costs a 304 and no body, a file that was
+   overwritten (a new take, noise reduction, a relink) is picked up at once.
+   Without validators every reload downloaded every clip again from scratch. */
+const GZIP_EXT = new Set([".js", ".mjs", ".css", ".html", ".json", ".svg", ".txt", ".md", ".map"]);
+const gzipCache = new Map();   // file -> {etag, buf}; app files only, so it stays small
+/* Size + mtime + ctime, unrounded: a replacement that keeps size and mtime still gets a new ctime. */
+const fileEtag = (st) => `"${st.size.toString(16)}-${st.mtimeMs.toString(16)}-${st.ctimeMs.toString(16)}"`;
+/** True when the request's conditional headers say the client's copy is current. */
+function notModified(req, etag, mtimeMs) {
+  const inm = req.headers["if-none-match"];
+  if (inm) {
+    if (inm.trim() === "*") return true;
+    const tags = inm.match(/"[^"]*"/g) || [];   // whole quoted tags (a comma may sit inside one); W/ is ignored: weak comparison
+    return tags.includes(etag.replace(/^W\//, ""));
+  }
+  const ims = req.headers["if-modified-since"];
+  if (ims) { const t = Date.parse(ims); return Number.isFinite(t) && Math.floor(mtimeMs / 1000) <= Math.floor(t / 1000); }
+  return false;
+}
+/* If-Range needs a strong match (RFC 9110 §13.1.5): a weak ETag (the app files', below) never
+   authorises a partial response. A media file's strong one does, or the Last-Modified date:
+   browsers send it to fetch the rest of a video they hold part of. */
+function ifRangeMatches(ifRange, etag, lastModified) {
+  ifRange = ifRange.trim();
+  if (ifRange.startsWith('"')) return !etag.startsWith("W/") && ifRange === etag;
+  if (ifRange.startsWith("W/")) return false;
+  return ifRange === lastModified;
+}
+/* Is gzip acceptable? Honours q-values: "gzip;q=0" (or "*;q=0" with no gzip entry) refuses it. */
+function acceptsGzip(header) {
+  let gzip = null, star = null;
+  for (const part of String(header || "").split(",")) {
+    const [coding, ...params] = part.toLowerCase().split(";").map((x) => x.trim());   // spaces may surround the ";"
+    const qp = params.find((x) => x.startsWith("q="));
+    const q = qp ? parseFloat(qp.slice(2)) : 1;
+    if (coding === "gzip" || coding === "x-gzip") gzip = Number.isFinite(q) ? q : 0;
+    else if (coding === "*") star = Number.isFinite(q) ? q : 0;
+  }
+  return gzip != null ? gzip > 0 : star != null && star > 0;
+}
+/* `gzip` is only for the app's own files (the static route): each compressed copy stays in
+   gzipCache, so media, library, proxies and exports are always sent as they are. */
+function serveFile(req, res, filePath, { gzip = false, managed = false } = {}) {
   fs.stat(filePath, (err, st) => {
     if (err || !st.isFile()) { res.writeHead(404); res.end("Not found"); return; }
     const ext = path.extname(filePath).toLowerCase();
     const type = MIME[ext] || "application/octet-stream";
-    // the browser takes the type we send as the type it is: never guess
-    const extra = { "X-Content-Type-Options": "nosniff" };
-    if (opts && opts.managed && isDocumentName(filePath))
+    const compressible = gzip && GZIP_EXT.has(ext) && st.size > 1024 && st.size < 16 << 20;
+    /* Weak only where one tag names two bodies (plain and gzipped). A weak tag on media would make
+       every seek after a reload download the whole file again, see ifRangeMatches. */
+    // A reload can close the response while the filesystem lookup is pending.
+    if (res.destroyed || res.writableEnded) return;
+    const etag = (compressible ? "W/" : "") + fileEtag(st);
+    const changed = Math.max(st.mtimeMs, st.ctimeMs);   // a file put in place with an old mtime is still new here
+    const extra = { "ETag": etag, "Last-Modified": new Date(changed).toUTCString(), "Cache-Control": "no-cache" };
+    if (ext === ".svg" || (managed && isDocumentName(filePath))) {
       extra["Content-Security-Policy"] = "sandbox; default-src 'none'; style-src 'unsafe-inline'";
-    const range = req.headers.range;
-    if (range) {
-      const m = /bytes=(\d*)-(\d*)/.exec(range);
-      let start = m && m[1] ? parseInt(m[1]) : 0;
-      let end = m && m[2] ? parseInt(m[2]) : st.size - 1;
-      start = Math.min(start, st.size - 1); end = Math.min(end, st.size - 1);
+      extra["X-Content-Type-Options"] = "nosniff";
+    }
+    if (compressible) extra["Vary"] = "Accept-Encoding";
+    if (notModified(req, etag, changed)) { res.writeHead(304, extra); res.end(); return; }
+    let range = req.headers.range;
+    /* If-Range: the client holds part of an older copy; a stale validator means send it all. */
+    const ifRange = req.headers["if-range"];
+    if (range && ifRange && !ifRangeMatches(ifRange, etag, extra["Last-Modified"])) range = null;
+    const m = range && /^bytes=(\d*)-(\d*)$/.exec(range.trim());
+    if (m && (m[1] || m[2]) && st.size > 0) {
+      let start, end;
+      if (!m[1]) { start = Math.max(0, st.size - parseInt(m[2])); end = st.size - 1; }   // bytes=-N: the last N
+      else { start = parseInt(m[1]); end = m[2] ? Math.min(parseInt(m[2]), st.size - 1) : st.size - 1; }
+      if (start >= st.size || start > end) {
+        res.writeHead(416, { "Content-Range": `bytes */${st.size}`, ...extra }); res.end(); return;
+      }
       res.writeHead(206, {
         "Content-Type": type, "Accept-Ranges": "bytes",
         "Content-Range": `bytes ${start}-${end}/${st.size}`,
         "Content-Length": end - start + 1, ...extra,
       });
-      fs.createReadStream(filePath, { start, end }).pipe(res);
-    } else {
-      res.writeHead(200, {
-        "Content-Type": type, "Content-Length": st.size,
-        "Accept-Ranges": "bytes", "Cache-Control": "no-cache", ...extra,
-      });
-      fs.createReadStream(filePath).pipe(res);
+      if (req.method === "HEAD") { res.end(); return; }
+      pipeline(fs.createReadStream(filePath, { start, end }), res, () => {});   // a file gone since the stat ends the response, not the server
+      return;
     }
+    if (compressible && acceptsGzip(req.headers["accept-encoding"])) {
+      let hit = gzipCache.get(filePath);
+      if (!hit || hit.etag !== etag) {
+        try { hit = { etag, buf: zlib.gzipSync(fs.readFileSync(filePath), { level: 6 }) }; }
+        catch { hit = null; }
+        if (hit) gzipCache.set(filePath, hit);
+      }
+      if (hit) {
+        res.writeHead(200, { "Content-Type": type, "Content-Encoding": "gzip", "Content-Length": hit.buf.length, ...extra });
+        res.end(req.method === "HEAD" ? undefined : hit.buf);
+        return;
+      }
+    }
+    res.writeHead(200, { "Content-Type": type, "Content-Length": st.size, "Accept-Ranges": "bytes", ...extra });
+    if (req.method === "HEAD") { res.end(); return; }
+    pipeline(fs.createReadStream(filePath), res, () => {});
   });
 }
 
@@ -631,7 +744,8 @@ async function handleRequest(req, res) {
     return;
   }
   const url = new URL(req.url, "http://localhost");
-  const p = decodeURIComponent(url.pathname);
+  let p;
+  try { p = decodeURIComponent(url.pathname); } catch { res.writeHead(400); res.end("Bad path"); return; }
   // never serve dotfiles/dot-directories (.git, .gitignore, …)
   if (p.split(/[\\/]/).some((seg) => seg.startsWith("."))) { res.writeHead(403); res.end(); return; }
 
@@ -731,7 +845,10 @@ async function handleRequest(req, res) {
   if (p === "/api/project" && req.method === "PUT") {
     try {
       const body = await readBody(req);
-      const data = JSON.parse(body.toString("utf8")); // validate JSON
+      const data = JSON.parse(body.toString("utf8"));
+      if (!data || !Array.isArray(data.clips) || !Array.isArray(data.media)) {
+        sendJSON(res, 400, { error: "a project needs clips and media arrays" }); return;
+      }
       /* Optimistic concurrency: a write whose revision isn't newer than what's
          on disk was based on a stale read (someone else — the UI or an external
          tool — saved in between). Reject it instead of clobbering their work.
@@ -815,7 +932,7 @@ async function handleRequest(req, res) {
         for (const e of list) {
           if (e.name.startsWith(".")) continue;
           const full = path.join(d, e.name);
-          if (e.isDirectory()) { if (depth < 6 && !(root === LIBRARY_DIR && /^(presets|templates|fonts)$/.test(e.name) && depth === 0)) walk(root, prefix, full, depth + 1); continue; }
+          if (e.isDirectory()) { if (depth < 6 && !(root === LIBRARY_DIR && /^(presets|templates|workflows|fonts)$/.test(e.name) && depth === 0)) walk(root, prefix, full, depth + 1); continue; }
           let size = 0;
           try { size = fs.statSync(full).size; } catch { continue; }
           const rel = path.relative(root, full).split(path.sep).map(encodeURIComponent).join("/");
@@ -835,6 +952,61 @@ async function handleRequest(req, res) {
     return;
   }
 
+  /* API: word transcripts (transcripts.js) — one per version of a file, times in file seconds.
+       GET  /api/transcript?src=          → {transcript} (null when there is none; 404 when the file is missing)
+       POST /api/transcript?src=  {doc}   → {src, words} — saved by the tab that transcribed it
+       POST /api/transcript/status {srcs} → {status:{src: {words, language, model, duration, created} | false | null}}
+       POST /api/transcript/delete {src}  → {deleted}
+     Saves and deletes also arrive as SSE event "transcript" ({src}). */
+  if (p === "/api/transcript" && req.method === "GET") {
+    const src = url.searchParams.get("src") || "";
+    const d = transcripts.get(src);
+    if (d === null) { sendJSON(res, 404, { error: "no such file: " + src }); return; }
+    if (d === false) { sendJSON(res, 200, { transcript: null }); return; }   // none yet: not an error
+    sendJSON(res, 200, { transcript: d });
+    return;
+  }
+  if ((p === "/api/transcript" || p === "/api/transcript/status" || p === "/api/transcript/delete") && req.method === "POST") {
+    try {
+      const body = JSON.parse((await readBody(req)).toString("utf8") || "{}");
+      if (p === "/api/transcript") {
+        const src = url.searchParams.get("src") || body.src || "";
+        const d = transcripts.put(src, body);
+        broadcast("transcript", JSON.stringify({ src }));
+        sendJSON(res, 200, { src, words: d.words.length });
+      } else if (p === "/api/transcript/delete") {
+        const deleted = transcripts.remove(String(body.src || ""));
+        if (deleted) broadcast("transcript", JSON.stringify({ src: String(body.src) }));
+        sendJSON(res, 200, { deleted });
+      } else {
+        const status = Object.create(null);
+        for (const src of (Array.isArray(body.srcs) ? body.srcs.slice(0, 2000).map(String) : [])) status[src] = transcripts.info(src);
+        sendJSON(res, 200, { status });
+      }
+    } catch (e) { sendJSON(res, e.code === 404 || e.code === 409 ? e.code : 400, { error: String(e.message || e) }); }
+    return;
+  }
+  /* API: transcribe files (fablecut_transcribe) — a "transcribe" job on the
+     export-job queue; the tab that runs it saves each transcript. */
+  if (p === "/api/transcribe/request" && req.method === "POST") {
+    try {
+      const opts = JSON.parse((await readBody(req)).toString("utf8") || "{}");
+      const t = opts.transcribe;
+      if (!t || typeof t !== "object" || !Array.isArray(t.srcs) || !t.srcs.length || t.srcs.length > 200 || !t.srcs.every((x) => typeof x === "string")) {
+        sendJSON(res, 400, { error: "transcribe must be {srcs: [\"/media/…\", …] (1–200), model?, language?, again?}" }); return;
+      }
+      const missing = t.srcs.find((x) => !resolveMediaSrc(x));
+      if (missing !== undefined) { sendJSON(res, 404, { error: "no such file: " + missing }); return; }
+      const TR = require("./transcribe.js");
+      let spec;
+      try { spec = { srcs: [...new Set(t.srcs)], model: TR.model(t.model), language: TR.language(t.language), again: t.again === true }; }
+      catch (e) { sendJSON(res, 400, { error: e.message }); return; }
+      sendJSON(res, 200, exportJobs.request({ kind: "transcribe", where: opts.where, transcribe: spec }));
+    } catch (e) {
+      sendJSON(res, e.code === 409 || e.code === 400 ? e.code : 500, { error: String(e.message || e) });
+    }
+    return;
+  }
   /* API: proxies (see proxy.js).
        POST /api/proxy {srcs:[…], height?:540|720|1080} → {status:{src: status}} — queue them
        POST /api/proxy/status {srcs:[…]} → {status:{src: status | null}}
@@ -900,6 +1072,38 @@ async function handleRequest(req, res) {
     return;
   }
 
+  /* API: saved workflows (library/workflows) — recipes an agent repeats on another project.
+       GET  /api/workflows            → [ …validated workflows… ] (bad files skipped)
+       GET  /api/workflows?id=        → one, or 404
+       POST /api/workflows {workflow} → saved as library/workflows/<id>.json (same id: updated)
+       POST /api/workflows/delete {id} */
+  if (p === "/api/workflows" || p === "/api/workflows/delete") {
+    try {
+      if (req.method === "GET" && p === "/api/workflows") {
+        const all = savedWorkflows();
+        const id = url.searchParams.get("id");
+        if (id == null) { sendJSON(res, 200, all); return; }
+        const w = Workflows.findWorkflow(all, id);
+        if (w) sendJSON(res, 200, w); else sendJSON(res, 404, { error: `no workflow "${id}"` });
+        return;
+      }
+      if (req.method !== "POST") { sendJSON(res, 405, { error: "GET or POST" }); return; }
+      const body = JSON.parse((await readBody(req)).toString("utf8") || "{}");
+      // read now, after the body: another save may have landed while it arrived
+      const all = savedWorkflows();
+      if (p === "/api/workflows/delete") {
+        const w = Workflows.findWorkflow(all, body.id);
+        if (!w) { sendJSON(res, 404, { error: `no workflow "${body.id}"` }); return; }
+        fs.rmSync(path.join(LIBRARY_DIR, "workflows", path.basename(w.file || w.id + ".json")), { force: true });
+        sendJSON(res, 200, { deleted: w.id });
+        return;
+      }
+      const item = saveWorkflow(body.workflow, all);
+      sendJSON(res, 200, item);
+    } catch (e) { sendJSON(res, 400, { error: String(e.message || e) }); }
+    return;
+  }
+
   /* API: upload → saved into ./media.
      Only media files are taken: the folder is served from the editor's own
      origin, so an HTML page or a script dropped in here would run there. */
@@ -923,7 +1127,8 @@ async function handleRequest(req, res) {
   }
 
   /* API: download an HTTPS URL into ./media (same-origin src after import).
-     Body {url}. Rejects http/file/local/private targets. Does not register
+     Body {url, name?} (name: the file name to save as; its extension follows
+     the download). Rejects http/file/local/private targets. Does not register
      project media — the client / MCP tool does that, matching /api/upload. */
   if (p === "/api/import-url" && req.method === "POST") {
     try {
@@ -935,6 +1140,7 @@ async function handleRequest(req, res) {
       res.on("close", () => { if (!res.writableEnded) ac.abort(); });
       const { target, name } = await downloadImportUrl(opts.url, MEDIA_DIR, {
         signal: ac.signal,
+        name: typeof opts.name === "string" && opts.name.trim() ? opts.name : undefined,
         // test/rest-api.test.js: HTTP to 127.0.0.1 only (loopback fixture).
         // Does not disable SSRF for LAN / metadata / other private ranges.
         allowLoopback: process.env.FABLECUT_TEST_IMPORT_ALLOW_PRIVATE === "1",
@@ -988,7 +1194,10 @@ async function handleRequest(req, res) {
       }
       let revision = null;
       try { revision = JSON.parse(fs.readFileSync(PROJECT_FILE, "utf8").replace(/^\uFEFF/, "")).revision ?? null; } catch {}
-      const job = exportJobs.request({ range: opts.range, profile: opts.profile, delivery: deliveries ? null : delivery, deliveries, where: opts.where, revision });
+      if (opts.name != null && typeof opts.name !== "string") { sendJSON(res, 400, { error: "name is a string" }); return; }
+      const name = opts.name?.trim() || null;   // blank = the default name
+      if (name && deliveries) { sendJSON(res, 400, { error: "name goes with one file, not with outputs (give each output its own filename)" }); return; }
+      const job = exportJobs.request({ range: opts.range, profile: opts.profile, delivery: deliveries ? null : delivery, deliveries, name, where: opts.where, revision, project: projects.peekActive() });
       sendJSON(res, 200, deliveries ? { ...job, delivery: `${deliveries.length} outputs from one render`, notes: outNotes }
         : delivery ? { ...job, delivery: Delivery.describe(delivery), notes } : job);
     } catch (e) {
@@ -1015,7 +1224,7 @@ async function handleRequest(req, res) {
       if (mk != null && (typeof mk !== "object" || typeof mk.clip !== "string")) {
         sendJSON(res, 400, { error: "mask must be {clip: \"<clip id>\"}" }); return;
       }
-      sendJSON(res, 200, exportJobs.request({ kind: "scopes", time, where: opts.where, revision, matte: m || null, mask: mk || null, image: opts.image === true }));
+      sendJSON(res, 200, exportJobs.request({ kind: "scopes", time, where: opts.where, revision, project: projects.peekActive(), matte: m || null, mask: mk || null, image: opts.image === true }));
     } catch (e) {
       sendJSON(res, e.code === 409 || e.code === 400 ? e.code : 500, { error: String(e.message || e) });
     }
@@ -1032,7 +1241,7 @@ async function handleRequest(req, res) {
       if (!t || typeof t !== "object" || Array.isArray(t) || typeof t.clip !== "string") { sendJSON(res, 400, { error: "track must be {clip: \"<clip id>\", …}" }); return; }
       const body = JSON.stringify(t);
       if (body.length > 8192) { sendJSON(res, 400, { error: "track spec too large" }); return; }
-      sendJSON(res, 200, exportJobs.request({ kind: "track", where: opts.where, revision, track: JSON.parse(body) }));
+      sendJSON(res, 200, exportJobs.request({ kind: "track", where: opts.where, revision, project: projects.peekActive(), track: JSON.parse(body) }));
     } catch (e) {
       sendJSON(res, e.code === 409 || e.code === 400 ? e.code : 500, { error: String(e.message || e) });
     }
@@ -1212,7 +1421,8 @@ async function handleRequest(req, res) {
      POST body {src:"/media/ref.mp4", threshold?, music?} runs the analysis
      (seconds to ~a minute — decode-bound); GET ?src= returns the cached result. */
   if (p === "/api/analyze" && req.method === "GET") {
-    const src = decodeURIComponent(url.searchParams.get("src") || "");
+    let src = "";
+    try { src = decodeURIComponent(url.searchParams.get("src") || ""); } catch { /* malformed: treated as missing */ }
     const f = path.join(ANALYSIS_DIR, path.basename(src, path.extname(src)) + ".json");
     if (!src || !fs.existsSync(f)) { sendJSON(res, 404, { error: "no cached analysis for that src — POST /api/analyze first" }); return; }
     try { sendJSON(res, 200, JSON.parse(fs.readFileSync(f, "utf8"))); }
@@ -1240,6 +1450,34 @@ async function handleRequest(req, res) {
     return;
   }
 
+  /* API: waveform peaks — GET /api/peaks?src=/media/… → the file's peak envelope
+     (see peaks.js for the format), computed once with ffmpeg and cached on disk.
+     The editor draws waveforms from this instead of downloading and decoding
+     every file in the tab. */
+  if (p === "/api/peaks" && (req.method === "GET" || req.method === "HEAD")) {
+    const src = url.searchParams.get("src") || "";
+    const file = resolveMediaSrc(src);
+    if (!file) { sendJSON(res, 404, { error: "src must name an existing file under /media/ or /library/" }); return; }
+    if (!HAS_FFMPEG) { sendJSON(res, 400, { error: "ffmpeg not found on PATH — waveform peaks need it" }); return; }
+    try {
+      const etag = await peaksCache.etagFor(file);
+      if (req.headers["if-none-match"] && notModified(req, etag, 0)) {
+        res.writeHead(304, { "ETag": etag, "Cache-Control": "no-cache" }); res.end(); return;
+      }
+      if (req.method === "HEAD") {   // the validator only: never worth a decode
+        res.writeHead(200, { "Content-Type": "application/octet-stream", "Cache-Control": "no-cache", "ETag": etag }); res.end(); return;
+      }
+      const r = await peaksCache.get(file);
+      res.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Length": r.buf.length,
+        "Cache-Control": "no-cache", "ETag": r.etag });
+      res.end(r.buf);
+    } catch (e) {
+      const msg = e && e.message ? e.message : String(e);
+      sendJSON(res, e && e.code === "NO_AUDIO" ? 422 : 500, { error: msg });
+    }
+    return;
+  }
+
   /* API: one frame of a source clip, or an N-up contact sheet across it —
      the "eyes" to go with /api/analyze's ears, so an agent can look at a
      moment instead of guessing from an energy number. JPEG in, JPEG out.
@@ -1264,7 +1502,7 @@ async function handleRequest(req, res) {
      Results are cached under analysis/frames/ by a hash of every argument, so
      polling the same timestamp costs nothing and the mtime/size of the cached
      file answers "did the source change underneath this?". The cache is capped
-     (500 files / 128 MB, oldest mtime first — see frame-cache.js), so no
+     (2000 files / 128 MB, oldest mtime first — see frame-cache.js), so no
      combination of arguments can fill the disk. */
   if (p === "/api/frame" && req.method === "GET") {
     const pathArg = url.searchParams.get("path");
@@ -1315,11 +1553,11 @@ async function handleRequest(req, res) {
       const opts = isSheet
         ? { frames: num("frames"), cols: num("cols", null), from: num("from", 0), to: num("to", undefined), width: num("w", 320), quality: url.searchParams.get("q") }
         : { t: num("t", 0), width: num("w", 768), quality: url.searchParams.get("q") };
-      // Key on the source's identity + size + mtime so an overwritten file
+      // Key on the source's identity + size + mtime + ctime so an overwritten file
       // never serves a stale grab.
       const st = fs.statSync(file);
       const key = crypto.createHash("sha1")
-        .update(JSON.stringify([file, st.size, Math.round(st.mtimeMs), opts])).digest("hex");
+        .update(JSON.stringify([file, st.size, st.mtimeMs, st.ctimeMs, opts])).digest("hex");
       const cache = path.join(FRAMES_DIR, key + ".jpg");
       let meta = null;
       try {
@@ -1355,10 +1593,17 @@ async function handleRequest(req, res) {
         });
         return;
       }
+      /* The key already names the source's size + mtime + ctime and the arguments: an
+         unchanged file asked the same way is a 304 (bin thumbnails on reload). */
+      const frameTag = `"fr-${key.slice(0, 20)}"`;
+      if (notModified(req, frameTag, 0) && req.headers["if-none-match"]) {
+        res.writeHead(304, { "ETag": frameTag, "Cache-Control": "no-cache" }); res.end(); return;
+      }
       res.writeHead(200, {
         "Content-Type": "image/jpeg",
         "Content-Length": fs.statSync(cache).size,
         "Cache-Control": "no-cache",
+        "ETag": frameTag,
         "X-FableCut-Frame-Times": (meta.times || []).join(","),
         "X-FableCut-Frame-Source": encodeURI(meta.source || src),
       });
@@ -1437,7 +1682,7 @@ async function handleRequest(req, res) {
   let file = p === "/" ? "/index.html" : p;
   file = path.normalize(path.join(STATIC_DIR, file));
   if (!file.startsWith(STATIC_DIR + path.sep)) { res.writeHead(403); res.end(); return; }
-  serveFile(req, res, file);
+  serveFile(req, res, file, { gzip: true });
 }
 
 /* Auto-save versions of the open project while it changes (every FABLECUT_AUTO_VERSION_MIN
@@ -1473,6 +1718,10 @@ function shutdown() {
 
 module.exports = {
   handleRequest,
+  resolveMediaSrc,
+  transcripts,
+  broadcast,
+  hasEditors: () => sseClients.size > 0,
   shutdown,
   projects,
   history,

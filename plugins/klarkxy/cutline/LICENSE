@@ -47,5 +47,25 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 The vendored sources live in miniapp/node/vendor/fablecut/ and
-miniapp/client/. Every change made to them is listed in PATCHES.md, and the
-upstream revision they came from is recorded in upstream.json.
+miniapp/client/. PATCHES.md describes the integration and upstream.json
+records the source revision.
+
+Bundled assets and dependencies
+
+FableCut overlay elements, SVG artwork and starter sound effects
+Copyright (c) 2026 ronak-create, MIT License as reproduced above.
+The starter effects were synthesized by FableCut's scripts/make-sfx.js.
+Upstream permits their use in commercial and non-commercial videos
+without a credit. See the source notes at
+https://github.com/ronak-create/FableCut/blob/76a514d725559428e2bd81e0423f58bf3e7d583c/library/sfx/README.md
+
+Bundled Google Fonts families retain their respective authors' copyrights
+under the SIL Open Font License 1.1. See the family notices and license
+texts in miniapp/node/vendor/fablecut/library/fonts/ and its LICENSES.md.
+
+MediaPipe Selfie Segmentation by Google is distributed under Apache-2.0.
+See miniapp/client/vendor/mediapipe/LICENSE for the license text.
+
+Puppeteer Core (Apache-2.0) and its bundled dependencies retain their
+respective licenses. See miniapp/node/vendor/puppeteer/PROVENANCE.md and
+miniapp/node/vendor/puppeteer/licenses/INVENTORY.md.

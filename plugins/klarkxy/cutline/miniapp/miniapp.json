@@ -1,5 +1,11 @@
 {
   "schemaVersion": 1,
+  "engines": { "mcode": ">=3.1.20" },
+  "permissions": { "device": ["notifications"] },
+  "fileHandlers": [
+    { "id": "cutline-media", "path": "/editor", "extensions": [".mp4", ".mov", ".webm", ".mkv", ".wav", ".mp3", ".m4a"] },
+    { "id": "cutline-subtitles", "path": "/editor", "extensions": [".srt", ".vtt"] }
+  ],
   "artifacts": {
     "client": [
       "./miniapp/client"

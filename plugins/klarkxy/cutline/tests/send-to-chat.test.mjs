@@ -3,7 +3,7 @@
 // track, the ruler, a marker or a media file, pick the item, and the text the
 // Host is asked to append names what was pointed at.
 //
-// The Host's `window.mcode.miniapp.message.append` is replaced by a recorder
+// The Host's `window.miniapp.host.composer.append` is replaced by a recorder
 // before the page loads, so the test sees exactly the text the editor hands
 // over. A second page with no bridge checks that the items stay visible but
 // disabled, with the reason as the tooltip.
@@ -94,13 +94,13 @@ async function openEditor(t, { bridge }) {
     /** @type {string[]} */
     const sent = [];
     Object.defineProperty(window, '__sent', { value: sent });
-    Object.defineProperty(window, 'mcode', {
+    Object.defineProperty(window, 'miniapp', {
       value: {
-        miniapp: {
-          message: {
+        host: {
+          composer: {
             append: async (/** @type {string} */ text) => {
               sent.push(text);
-              if (mode === 'cancel') throw new Error('user_cancelled');
+              if (mode === 'cancel') throw { code: 'USER_CANCELLED', message: 'user_cancelled' };
             },
           },
         },

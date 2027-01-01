@@ -99,6 +99,47 @@ async function switchLanguage(page, locale) {
 
 const skip = !executablePath || !hasPuppeteer ? 'no Chromium-based browser on this machine' : false;
 
+test('the host theme changes the editor chrome and leaves the picture and timeline dark', { skip }, async (t) => {
+  const { app, page, errors } = await openEditor(t, 1280, 900);
+  t.after(async () => { await app.dispose(); });
+  await switchLanguage(page, 'zh-CN');
+  await page.click('#btnSettings');
+  const palettes = await page.evaluate(() => ['dark', 'light', 'dark'].map((theme) => {
+    document.documentElement.dataset.theme = theme;
+    const style = (/** @type {string} */ id) => getComputedStyle(document.getElementById(id));
+    return {
+      bin: style('binPanel').backgroundColor,
+      settings: style('settingsDialog').backgroundColor,
+      text: style('settingsTitle').color,
+      monitor: style('monitorPanel').backgroundColor,
+      timeline: style('timelinePanel').backgroundColor,
+    };
+  }));
+  const [dark, light, restored] = palettes;
+  assert.deepEqual(restored, dark);
+  assert.notEqual(light.bin, dark.bin);
+  assert.notEqual(light.settings, dark.settings);
+  assert.notEqual(light.text, dark.text);
+  assert.equal(light.monitor, dark.monitor);
+  assert.equal(light.timeline, dark.timeline);
+  assert.deepEqual(errors, []);
+});
+
+test('tablet mode keeps the collapsed media rail usable in a narrow window', { skip }, async (t) => {
+  const { app, page, errors } = await openEditor(t, 720, 800);
+  t.after(async () => { await app.dispose(); });
+  await page.select('#setLayout', 'tablet');
+  await page.waitForSelector('#binRail', { visible: true });
+  await page.click('#binRail');
+  await page.waitForSelector('#binTabs', { visible: true });
+  await page.click('#btnCollapseBin');
+  await page.waitForSelector('#binRail', { visible: true });
+  assert.ok(await page.$eval('#monitorPanel', (el) => el.clientWidth > 500));
+  await page.select('#setLayout', 'desktop');
+  await page.waitForSelector('html[data-layout~="desktop"] #inspectorRail', { visible: true });
+  assert.deepEqual(errors, []);
+});
+
 test('the timeline toolbar fits the window at every size', { skip }, async (t) => {
   const { app, page, errors } = await openEditor(t, 1280, 900);
   t.after(async () => { await app.dispose(); });

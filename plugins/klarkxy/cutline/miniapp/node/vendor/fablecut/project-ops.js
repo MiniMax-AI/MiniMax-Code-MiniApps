@@ -53,8 +53,8 @@
     text: "Title", fontSize: 72, color: "#ffffff", color2: "", font: "Segoe UI",
     bold: true, weight: 0, italic: false, uppercase: false, align: "center",
     letterSpacing: 0, lineHeight: 1.2, textShadow: 12, glow: 0, glowColor: "",
-    strokeWidth: 0, strokeColor: "#000", bgColor: "#000", bgOpacity: 0,
-    textAnim: "none", wordRate: 0.15, direction: "auto", boxW: 0, boxH: 0, boxFit: false, vAlign: "middle",
+    strokeWidth: 0, strokeColor: "#000", bgColor: "#000", bgOpacity: 0, bgShape: "lines",
+    textAnim: "none", wordRate: 0.15, highlightColor: "#ffd166", direction: "auto", count: 0, countDecimals: 0, countSeparator: "", boxW: 0, boxH: 0, boxFit: false, vAlign: "middle",
     anchorX: 0, anchorY: 0, trimStart: 0, trimEnd: 100, trimOffset: 0,
     autoOrient: false, motionBlur: 0, motionBlurSamples: 8, pathOffset: 0, pathAlign: "start",
   };
@@ -279,6 +279,10 @@
       if (p.motionBlurSamples != null && !(Number.isInteger(p.motionBlurSamples) && p.motionBlurSamples >= 2 && p.motionBlurSamples <= 32)) throw new Error(`${label}: props.motionBlurSamples is a whole number 2…32`);
       if (p.autoOrient != null && typeof p.autoOrient !== "boolean") throw new Error(`${label}: props.autoOrient is true or false`);
       if (p.pathAlign != null && !["start", "center", "end"].includes(p.pathAlign)) throw new Error(`${label}: props.pathAlign is start | center | end`);
+      if (p.bgShape != null && !["lines", "box"].includes(p.bgShape)) throw new Error(`${label}: props.bgShape is lines | box`);
+      if (p.count != null && !(typeof p.count === "number" && Number.isFinite(p.count))) throw new Error(`${label}: props.count is a number (it prints where the text says {count})`);
+      if (p.countDecimals != null && !(Number.isInteger(p.countDecimals) && p.countDecimals >= 0 && p.countDecimals <= 4)) throw new Error(`${label}: props.countDecimals is a whole number 0…4`);
+      if (p.countSeparator != null && !["", ",", "."].includes(p.countSeparator)) throw new Error(`${label}: props.countSeparator is "" | "," | "."`);
       if (p.textPath != null) {
         if (c.kind !== "text") throw new Error(`${label}: textPath goes on text clips`);
         try { p.textPath = Motion.normalizeTextPath(p.textPath, true); } catch (err) { throw new Error(`${label}: props.${err.message}`); }
@@ -449,12 +453,20 @@
           const kindOf = MediaLib.kindFromName(src);
           if (kindOf && kindOf !== m.kind && !(m.kind === "audio" && kindOf === "video"))   // an audio entry may sit in a video container
             throw new Error(`${name}: ${src} is ${kindOf === "audio" || kindOf === "image" ? "an" : "a"} ${kindOf} file, but ${m.id} is ${m.kind}`);
-          const was = { duration: m.duration };
+          const was = { duration: m.duration }, sameFile = m.src === src;
           m.src = src;
           for (const k of MediaLib.INFO_KEYS) delete m[k];
           if (name === "replaceMedia") {
             m.name = op.name ? String(op.name).trim().slice(0, 200) : MediaLib.srcName(src);
             delete m.duration; delete m.width; delete m.height;
+            // another file: the old track's licence doesn't apply (relinkMedia keeps it); the new
+            // file's does, when another entry imported it with one. The same file
+            // keeps its licence. A replaced copy is no longer derived from its old original.
+            if (!sameFile) {
+              const same = proj.media.find((x) => x !== m && x.license && x.src === src);
+              if (same) m.license = { ...same.license }; else delete m.license;
+              delete m.derivedFrom; delete m.denoise;
+            }
           } else if (op.name) m.name = String(op.name).trim().slice(0, 200);
           if (info) {
             for (const k of MediaLib.INFO_KEYS) if (info[k] != null) m[k] = info[k];
@@ -531,10 +543,14 @@
           break;
         }
         case "setGrade": {
-          // {op:"setGrade", id | ids, grade:{…} | null, replace?:true}
+          // {op:"setGrade", id | ids, grade:{…} | null, replace?:true, look?:"warm-film", strength?:0…1}
           const ids = Array.isArray(op.ids) ? op.ids : op.id != null ? [op.id] : [];
           if (!ids.length) throw new Error("setGrade needs id or ids");
-          if (op.grade !== null && (typeof op.grade !== "object" || Array.isArray(op.grade)))
+          // a look replaces the primary grade (the clip keeps its layers); grade, if given too, merges on top
+          if (op.strength != null && (typeof op.strength !== "number" || !(op.strength >= 0 && op.strength <= 1))) throw new Error("setGrade strength must be a number from 0 to 1");
+          const look = op.look != null ? Color.lookGrade(String(op.look), op.strength ?? 1) : undefined;
+          if (op.grade === undefined && look === undefined) throw new Error("setGrade needs grade:{…}, grade:null or look");
+          if (op.grade != null && (typeof op.grade !== "object" || Array.isArray(op.grade)))
             throw new Error("setGrade needs grade:{…} (or grade:null to clear)");
           if (op.grade) Color.normalizeGrade(Object.fromEntries(Object.entries(op.grade).filter(([, v]) => v !== null)), true); // validate first
           for (const id of ids) {
@@ -542,7 +558,12 @@
             if (!c) throw new Error("setGrade: no clip " + id);
             if (!["video", "image", "svg", "adjust"].includes(c.kind)) throw new Error(`setGrade: ${id} is a ${c.kind} clip — grades go on video, image, svg or adjust clips`);
             refuseLocked("setGrade", lockReason(c), op);
-            const next = op.grade === null ? null : Color.mergeGrade(op.replace ? null : c.props?.grade, op.grade, true);
+            const cur = c.props?.grade;
+            let base = op.replace ? null : cur;
+            // a look replaces the primary grade only: the clip's layers stay even with replace:true
+            if (look !== undefined) base = { ...(look || {}), ...(cur && cur.layers ? { layers: cur.layers } : {}) };
+            const next = op.grade === null && look === undefined ? null
+              : op.grade ? Color.mergeGrade(base, op.grade, true) : Color.normalizeGrade(base, true);
             c.props = c.props || {};
             if (next) c.props.grade = next; else delete c.props.grade;
             notes.push(`~${id}.grade(${Color.summarizeGrade(next)})`);
@@ -1169,14 +1190,15 @@
           kept[k] = v;
           continue;
         }
-        if (k === "masks" || k === "tracks" || k === "shapes" || k === "textPath") continue;   // summarized below — point lists and samples are long
+        if (k === "masks" || k === "tracks" || k === "shapes" || k === "textPath" || k === "wordTimes") continue;   // summarized below — point lists and samples are long
         if (hex(PROP_DEFAULTS[k]) !== hex(v)) kept[k] = v;
       }
       const masks = Mask.describe(Mask.normalizeMasks(o.masks)), tracks = Tracker.describe(Tracker.normalizeTracks(o.tracks));
       const shapes = Motion.describe(Motion.normalizeShapes(o.shapes));
       const tp = o.textPath && Motion.normalizeTextPath(o.textPath);
       if (tp) kept.textPath = tp.type + (tp.points ? `(${tp.points.length})` : tp.w ? ` ${tp.w}×${tp.h}` : "");
-      return (Object.keys(kept).length ? " " + JSON.stringify(kept) : "") + (shapes ? ` [${shapes}]` : "") + (masks ? ` [${masks}]` : "") + (tracks ? ` [tracks: ${tracks}]` : "");
+      const timed = Array.isArray(o.wordTimes) && o.wordTimes.length ? ` [${o.wordTimes.length} words timed to speech]` : "";
+      return (Object.keys(kept).length ? " " + JSON.stringify(kept) : "") + (shapes ? ` [${shapes}]` : "") + (masks ? ` [${masks}]` : "") + (tracks ? ` [tracks: ${tracks}]` : "") + timed;
     };
     // Mixer: only off-default faders / pans, so a fresh project adds no line.
     const signed = (v) => (v > 0 ? "+" : "") + v;
@@ -1215,6 +1237,7 @@
             (opts.proxy && m.kind === "video" && opts.proxy(m) ? ` proxy:${opts.proxy(m)}p` : "") +
             (m.favorite ? " ★" : "") + (m.tags && m.tags.length ? " " + m.tags.map((t) => "#" + t.replace(/\s+/g, "_")).join(" ") : "") +
             (m.folderId ? ` folder:${m.folderId}` : "") + ` uses:${uses.get(m.id) || 0}` +
+            (m.license && m.license.label ? ` licence:"${m.license.label}"` : "") +
             (m.derivedFrom ? ` (${m.denoise ? "denoised " + m.denoise : "derived"} from ${m.derivedFrom})` : "");
         });
       })(),

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Cutline - Video Editor</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/icons/favicon-32.png" sizes="32x32" type="image/png">
@@ -30,6 +30,9 @@
           <button type="button" class="btn tiny" data-track-size="l" title="Large tracks" data-i18n-title="Large tracks">L</button>
         </span>
       </span>
+      <button class="btn ghost" id="btnSearch" title="Search actions, panels, settings, media and shortcuts (Ctrl/Cmd+K)" data-i18n-title="Search actions, panels, settings, media and shortcuts (Ctrl/Cmd+K)" aria-label="Search" data-i18n-aria-label="Search">
+        <svg class="ico" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10.4 10.4L14 14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      </button>
       <button class="btn ghost" id="btnSettings" title="Settings" data-i18n-title="Settings" aria-label="Settings" data-i18n-aria-label="Settings">
         <svg class="ico" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
           <path fill="currentColor" fill-rule="evenodd" d="M6.71 2.81L6.88.94L9.12.94L9.29 2.81L10.76 3.41L12.2 2.22L13.78 3.8L12.59 5.24L13.19 6.71L15.06 6.88L15.06 9.12L13.19 9.29L12.59 10.76L13.78 12.2L12.2 13.78L10.76 12.59L9.29 13.19L9.12 15.06L6.88 15.06L6.71 13.19L5.24 12.59L3.8 13.78L2.22 12.2L3.41 10.76L2.81 9.29L.94 9.12L.94 6.88L2.81 6.71L3.41 5.24L2.22 3.8L3.8 2.22L5.24 3.41Z M5.15 8a2.85 2.85 0 1 0 5.7 0a2.85 2.85 0 1 0-5.7 0"/>
@@ -57,11 +60,14 @@
       </div>
       <div class="bin-tabs" id="binTabs">
         <button type="button" data-tab="project" class="on" title="Media used by this project — right-click for New folder" data-i18n-title="Media used by this project — right-click for New folder"><span data-i18n="Project">Project</span></button>
-        <button type="button" data-tab="elements" title="Overlay art from library/elements" data-i18n-title="Overlay art from library/elements"><span data-i18n="Elements">Elements</span></button>
         <button type="button" data-tab="sfx" title="Sound effects from library/sfx" data-i18n-title="Sound effects from library/sfx"><span data-i18n="SFX">SFX</span></button>
-        <button type="button" data-tab="svg" title="Vector animations from library/svg" data-i18n-title="Vector animations from library/svg"><span data-i18n="SVG">SVG</span></button>
-        <button type="button" data-tab="shapes" title="Shape layers and null objects" data-i18n-title="Shape layers and null objects"><span data-i18n="Shapes">Shapes</span></button>
-        <button type="button" data-tab="templates" title="Lower thirds, logo animations and social layouts — with fields you edit in the Inspector" data-i18n-title="Lower thirds, logo animations and social layouts — with fields you edit in the Inspector"><span data-i18n="Templates">Templates</span></button>
+        <button type="button" data-group="graphics" title="Overlay art, vector animations, shapes and templates" data-i18n-title="Overlay art, vector animations, shapes and templates"><span data-i18n="Graphics">Graphics</span></button>
+      </div>
+      <div class="bin-subtabs hidden" id="binSubTabs">
+        <button type="button" data-group="graphics" data-tab="elements" title="Overlay art from library/elements" data-i18n-title="Overlay art from library/elements"><span data-i18n="Elements">Elements</span></button>
+        <button type="button" data-group="graphics" data-tab="svg" title="Vector animations from library/svg" data-i18n-title="Vector animations from library/svg"><span data-i18n="SVG">SVG</span></button>
+        <button type="button" data-group="graphics" data-tab="shapes" title="Shape layers and null objects" data-i18n-title="Shape layers and null objects"><span data-i18n="Shapes">Shapes</span></button>
+        <button type="button" data-group="graphics" data-tab="templates" title="Lower thirds, logo animations and social layouts — with fields you edit in the Inspector" data-i18n-title="Lower thirds, logo animations and social layouts — with fields you edit in the Inspector"><span data-i18n="Templates">Templates</span></button>
       </div>
       <div class="bin-tools" id="binTools">
         <input type="search" id="binSearch" class="bin-search" placeholder="Search name, #tag, codec, 4k…" data-i18n-placeholder="Search name, #tag, codec, 4k…" aria-label="Search the Project bin" data-i18n-aria-label="Search the Project bin" spellcheck="false" autocomplete="off">
@@ -201,6 +207,7 @@
           <button type="button" data-side="inspector" class="on" title="Selected clip: transform, effects &amp; audio"><span data-i18n="Inspector">Inspector</span></button>
           <button type="button" data-side="mixer" title="Track and master faders, pan, mute / solo, meters" data-i18n-title="Track and master faders, pan, mute / solo, meters"><span data-i18n="Mixer">Mixer</span></button>
           <button type="button" data-side="color" title="Grade the selected clip: wheels, exposure, white balance, tone" data-i18n-title="Grade the selected clip: wheels, exposure, white balance, tone"><span data-i18n="Color">Color</span></button>
+        <button type="button" data-side="transcript" title="The words spoken on the timeline: transcribe, find, and cut by text" data-i18n-title="The words spoken on the timeline: transcribe, find, and cut by text"><span data-i18n="Transcript">Transcript</span></button>
         </div>
         <button type="button" class="btn tiny panel-collapse" id="btnCollapseInspector" aria-controls="inspectorPanel" aria-expanded="true" title="Hide the inspector" data-i18n-title="Hide the inspector">‹</button>
       </div>
@@ -209,6 +216,7 @@
       </div>
       <div class="mixer hidden" id="mixer"></div>
       <div class="color-page hidden" id="colorPage"></div>
+      <div class="tr-page hidden" id="transcriptPage"></div>
     </aside>
   </div>
 
@@ -314,6 +322,11 @@
   <div class="dialog export-dialog" role="dialog" aria-modal="true" aria-labelledby="exportSetupTitle">
     <h2 id="exportSetupTitle"><span data-i18n="Export">Export</span></h2>
     <div class="export-body">
+    <div class="export-profile-row" id="exportNameRow">
+      <label class="export-profile-label" for="exportName"><span data-i18n="Save as">Save as</span></label>
+      <input type="text" class="export-name" id="exportName" maxlength="120" spellcheck="false" aria-describedby="exportNameNote">
+      <p class="dim export-profile-note" id="exportNameNote"></p>
+    </div>
     <div class="export-profile-row" id="exportRangeRow">
       <label class="export-profile-label" for="exportRangeSel"><span data-i18n="Range">Range</span></label>
       <select class="export-profile-sel" id="exportRangeSel" aria-describedby="exportRangeNote">
@@ -454,6 +467,7 @@
     <div class="export-track-warn hidden" id="exportTrackWarn" role="status"></div>
     </div>
     <div class="dialog-actions">
+      <label class="export-skip" title="The Export button then renders straight away with these settings. Settings brings this dialog back." data-i18n-title="The Export button then renders straight away with these settings. Settings brings this dialog back."><input type="checkbox" id="exportSkipAsk"> <span data-i18n="Don't ask again">Don't ask again</span></label>
       <button class="btn dlv-queue-open" id="btnOpenQueue" title="Show the export queue" data-i18n-title="Show the export queue"><span data-i18n="Queue">Queue</span></button>
       <button class="btn" id="btnCancelSetup"><span data-i18n="Cancel">Cancel</span></button>
       <button class="btn" id="btnBatchExport" title="Queue every checked batch output and start" data-i18n-title="Queue every checked batch output and start"><span data-i18n="Export checked">Export checked</span></button>
@@ -515,7 +529,40 @@
         </select>
       </label>
     </div>
+    <div class="settings-section">
+      <h3><span data-i18n="Screen">Screen</span></h3>
+      <label class="settings-row settings-pick">
+        <span>
+          <span class="settings-label"><span data-i18n="Layout">Layout</span></span>
+          <span class="settings-hint"><span data-i18n="Automatic picks by window size and whether you use a finger or a mouse. Remembered in this browser.">Automatic picks by window size and whether you use a finger or a mouse. Remembered in this browser.</span></span>
+        </span>
+        <select id="setLayout" aria-label="Layout" data-i18n-aria-label="Layout">
+          <option value="" data-i18n="Automatic">Automatic</option><option value="phone" data-i18n="Phone">Phone</option>
+          <option value="tablet" data-i18n="Tablet">Tablet</option><option value="desktop" data-i18n="Desktop">Desktop</option>
+        </select>
+      </label>
+    </div>
+    <div class="settings-section">
+      <h3><span data-i18n="Export">Export</span></h3>
+      <label class="settings-row">
+        <input type="checkbox" id="setExportAsk">
+        <span>
+          <span class="settings-label"><span data-i18n="Ask before exporting">Ask before exporting</span></span>
+          <span class="settings-hint"><span data-i18n="Export opens a dialog to name the file and check the settings before it renders. Off: Export renders straight away with the last settings. On by default.">Export opens a dialog to name the file and check the settings before it renders. Off: Export renders straight away with the last settings. On by default.</span></span>
+        </span>
+      </label>
+    </div>
     <div class="dialog-actions"><button class="btn primary" id="btnCloseSettings"><span data-i18n="Close">Close</span></button></div>
+  </div>
+</div>
+
+<!-- ══════════ COMMAND SEARCH (Ctrl/Cmd+K) ══════════ -->
+<div class="overlay hidden" id="cmdkOverlay">
+  <div class="cmdk" role="dialog" aria-modal="true" aria-label="Search" data-i18n-aria-label="Search">
+    <input type="text" id="cmdkInput" class="cmdk-input" placeholder="Search actions, panels, settings, media, shortcuts…" data-i18n-placeholder="Search actions, panels, settings, media, shortcuts…" autocomplete="off" spellcheck="false"
+      role="combobox" aria-label="Search" data-i18n-aria-label="Search" aria-expanded="true" aria-controls="cmdkList" aria-autocomplete="list">
+    <ul class="cmdk-list" id="cmdkList" role="listbox"></ul>
+    <div class="cmdk-foot dim"><kbd>↑</kbd> <kbd>↓</kbd> <span data-i18n="to move">to move</span> · <kbd>Enter</kbd> <span data-i18n="to run">to run</span> · <kbd>Esc</kbd> <span data-i18n="to close">to close</span></div>
   </div>
 </div>
 
@@ -530,6 +577,7 @@
       <section class="keys-sec">
         <h3><span data-i18n="Playback">Playback</span></h3>
         <table class="keys">
+          <tr><td><kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>K</kbd></td><td><span data-i18n="Search: actions, panels, settings, Inspector sections, media, clips and shortcuts">Search: actions, panels, settings, Inspector sections, media, clips and shortcuts</span></td></tr>
           <tr><td><kbd>Space</kbd></td><td><span data-i18n="Play / pause (Source or Program — whichever is active)">Play / pause (Source or Program — whichever is active)</span></td></tr>
           <tr><td><kbd>J</kbd> <kbd>K</kbd> <kbd>L</kbd></td><td><span data-i18n="Shuttle —">Shuttle —</span> <kbd>L</kbd> <span data-i18n="plays forward,">plays forward,</span> <kbd>J</kbd> <span data-i18n="in reverse (silent); tap again for 1.5× · 2× · 4×, the other key turns around;">in reverse (silent); tap again for 1.5× · 2× · 4×, the other key turns around;</span> <kbd>K</kbd> <span data-i18n="stops">stops</span></td></tr>
           <tr><td><kbd>K</kbd>+<kbd>J</kbd> / <kbd>K</kbd>+<kbd>L</kbd></td><td><span data-i18n="Hold">Hold</span> <kbd>K</kbd> <span data-i18n="and tap to step one frame; hold both to crawl at ¼ speed">and tap to step one frame; hold both to crawl at ¼ speed</span></td></tr>
@@ -680,6 +728,16 @@
           <tr><td><span data-i18n="Track point">Track point</span></td><td><span data-i18n="Click the spot to follow on the monitor — it tracks from the playhead to the clip's end ·">Click the spot to follow on the monitor — it tracks from the playhead to the clip's end ·</span> <kbd><span data-i18n="Esc">Esc</span></kbd> cancels the pick, <span data-i18n="or stops a running track (what was tracked so far is kept)">or stops a running track (what was tracked so far is kept)</span></td></tr>
         </table>
       </section>
+      <section class="keys-sec">
+        <h3><span data-i18n="Transcript">Transcript</span> <span data-i18n="Side panel → Transcript">Side panel → Transcript</span></h3>
+        <table class="keys">
+          <tr><td data-i18n="Transcribe">Transcribe</td><td data-i18n="For timed words, install whisper-cli and set CUTLINE_WHISPER_MODEL to a local model file, or import an SRT or VTT subtitle file.">For timed words, install whisper-cli and set CUTLINE_WHISPER_MODEL to a local model file, or import an SRT or VTT subtitle file.</td></tr>
+          <tr><td data-i18n="Click a word">Click a word</td><td data-i18n="Jump to the word. Shift-click or drag to select a range.">Jump to the word. Shift-click or drag to select a range.</td></tr>
+          <tr><td><kbd>Del</kbd></td><td data-i18n="Cut selected words and the following pause on targeted tracks. Esc clears the selection.">Cut selected words and the following pause on targeted tracks. Esc clears the selection.</td></tr>
+          <tr><td data-i18n="Find words">Find words</td><td data-i18n="Enter finds the next match. Shift+Enter finds the previous one. Cut removes every match.">Enter finds the next match. Shift+Enter finds the previous one. Cut removes every match.</td></tr>
+          <tr><td data-i18n="Captions">Captions</td><td data-i18n="Choose a style and add captions to replace existing ones in that range. Export as SRT or VTT.">Choose a style and add captions to replace existing ones in that range. Export as SRT or VTT.</td></tr>
+        </table>
+      </section>
       <p class="help-empty hidden" id="helpEmpty"><span data-i18n="No shortcut matches that.">No shortcut matches that.</span></p>
     </div>
     <div class="dialog-actions"><button class="btn primary" id="btnCloseHelp"><span data-i18n="Close">Close</span></button></div>
@@ -714,22 +772,37 @@
 <script src="i18n-en.js"></script>
 <script src="i18n-zh-CN.js"></script>
 
+<script src="layout.js"></script>
+<script src="doc-guard.js"></script>
 <script src="loudness.js"></script>
 <script src="ducking.js"></script>
 <script src="silence.js"></script>
+<script src="beats.js"></script>
+<script src="transcribe.js"></script>
+<script src="captions.js"></script>
 <script src="audio-fx.js"></script>
 <script src="mask.js"></script>
 <script src="tracker.js"></script>
+<script src="reframe.js"></script>
+<script src="clips.js"></script>
+<script src="highlights.js"></script>
 <script src="motion.js"></script>
 <script src="color.js"></script>
 <script src="edit-ops.js"></script>
 <script src="comp.js"></script>
 <script src="sequences.js"></script>
+<script src="doc-merge.js"></script>
 <script src="templates.js"></script>
 <script src="media-lib.js"></script>
+<script src="command-search.js"></script>
 <script src="delivery.js"></script>
 <script src="mp4-demux.js"></script>
+<script src="focus.js"></script>
+<script src="select-menu.js"></script>
 <script src="chat-context.js"></script>
+<script src="cutline-host.js"></script>
 <script src="app.js"></script>
+<script src="compact.js"></script>
+<script src="touch.js"></script>
 </body>
 </html>

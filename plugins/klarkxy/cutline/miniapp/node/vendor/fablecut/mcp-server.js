@@ -39,6 +39,7 @@ const Motion = require("./motion");
 const CompLib = require("./comp");
 const SeqLib = require("./sequences");
 const Templates = require("./templates");
+const Workflows = require("./workflows");
 const Delivery = require("./delivery");
 const { probeFile, infoForEntry } = require("./media-probe");
 const { findProxies } = require("./proxy");
@@ -51,8 +52,8 @@ const ROOT = APP_DIR;
 ensureDirs();
 const PORT = process.env.FABLECUT_PORT || 7777;
 const BASE = `http://localhost:${PORT}`;
-// Requests go to the address the server binds: on Node 18, "localhost" can
-// resolve to ::1 first and is not retried on 127.0.0.1.
+// Requests go to the address the server binds rather than "localhost", which
+// can resolve to ::1 first; this does not rely on a fallback to 127.0.0.1.
 const API = `http://${process.env.HOST === "::1" ? "[::1]" : "127.0.0.1"}:${PORT}`;
 
 /* Where the editor's page is, as the tools describe it.
@@ -83,6 +84,26 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function readProject() {
   const raw = fs.readFileSync(PROJECT_FILE, "utf8").replace(new RegExp("^\\uFEFF"), "");
   return JSON.parse(raw);
+}
+function projectChanged(reason) {
+  return Object.assign(new Error(`PROJECT_CHANGED: ${reason}. Stopped to protect the open edit.`), { code: "PROJECT_CHANGED" });
+}
+function activeProject() {
+  const projects = require("./server.js").projects;
+  // An older data folder may not have an id until the first dashboard or history write.
+  return projects.peekActive() || projects.activeId();
+}
+function checkProjectId(id) {
+  if (require("./server.js").projects.peekActive() !== id) throw projectChanged("The project changed");
+}
+function bindTimeline(doc) {
+  const project = activeProject(), sig = timelineSig(doc);
+  return () => {
+    checkProjectId(project);
+    const current = readProject();
+    if (timelineSig(current) !== sig) throw projectChanged("The sequence or timeline changed");
+    return current;
+  };
 }
 function writeProject(doc) {
   require("./processes.js").assertRunning();
@@ -314,6 +335,119 @@ const TOOLS = [
     },
   },
   {
+    name: "fablecut_beats",
+    description: "Find BPM, beats and drop for clipId. Optional markers, snap or retime edits. Force locked edits only on request.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        clipId: { type: "string" },
+        markers: { type: "boolean" },
+        snap: { description: "true or {tracks,maxShift}" },
+        retime: { description: "true or {track,every,from}" },
+        every: { type: "number" },
+        force: { type: "boolean" },
+      },
+      required: ["clipId"],
+    },
+  },
+  {
+    name: "fablecut_reframe",
+    description: "Fit full-frame shots and follow the subject. aspect opens a copy. Force locked edits only on request.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        aspect: { type: "string", enum: ["9:16", "1:1", "4:5", "16:9", "4:3", "2:3"] },
+        name: { type: "string" },
+        clipIds: { type: "array", items: { type: "string" } },
+        follow: { type: "boolean" },
+        smooth: { type: "number" },
+        force: { type: "boolean" },
+      },
+    },
+  },
+  {
+    name: "fablecut_highlights",
+    description: "Cut highlights from videos into a new sequence. duration and shot in seconds.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        duration: { type: "number" },
+        shot: { type: "number" },
+        clipIds: { type: "array", items: { type: "string" } },
+        mediaIds: { type: "array", items: { type: "string" } },
+        name: { type: "string" },
+        aspect: { type: "string", enum: ["9:16", "1:1", "4:5", "16:9", "4:3", "2:3"] },
+      },
+    },
+  },
+  {
+    name: "fablecut_clips",
+    description: "Make short sequences from timeline ranges in seconds. Defaults to 9:16 with pop captions. export takes a preset.",
+    inputSchema: {
+      type: "object",
+      required: ["clips"],
+      properties: {
+        clips: { type: "array", minItems: 1, maxItems: 10, items: { type: "object", required: ["from", "to"], properties: {
+          from: { type: "number" },
+          to: { type: "number" },
+          name: { type: "string" },
+          title: { type: "string" } } } },
+        aspect: { type: "string", enum: ["9:16", "1:1", "4:5", "16:9"] },
+        captions: { anyOf: [{ type: "string", enum: Object.keys(require("./captions.js").STYLES) }, { type: "boolean", enum: [false] }] },
+        reframe: { type: "boolean" },
+        title: { type: "boolean" },
+        export: { type: "string" },
+      },
+    },
+  },
+  {
+    name: "fablecut_transcribe",
+    description: "Read timed speech. Missing transcripts need the open editor tab. find locates phrases, cut removes matches. Force locked edits only on request.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        clipIds: { type: "array", items: { type: "string" } },
+        mediaIds: { type: "array", items: { type: "string" } },
+        language: { type: "string" },
+        again: { type: "boolean" },
+        find: { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }] },
+        from: { type: "number" },
+        to: { type: "number" },
+        cut: { type: "boolean" },
+        tracks: { type: "array", items: { type: "string" } },
+        force: { type: "boolean" },
+        where: { type: "string", enum: ["auto", "tab"] },
+        timeout: { type: "number" },
+        import: { type: "object", description: "With one mediaIds entry, save {words:[[text,start,end],…]} in file seconds. again:true replaces existing." },
+      },
+    },
+  },
+  {
+    name: "fablecut_captions",
+    description: "Create or replace captions from speech or SRT/VTT. replace:false keeps existing captions. Force locked edits only on request.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        style: { type: "string", enum: Object.keys(require("./captions.js").STYLES) },
+        clipIds: { type: "array", items: { type: "string" } },
+        from: { type: "number" },
+        to: { type: "number" },
+        lines: { type: "number" },
+        words: { type: "number" },
+        size: { type: "number" },
+        track: { type: "string" },
+        replace: { type: "boolean" },
+        export: { type: "string", enum: ["srt", "vtt"] },
+        legacyTracks: { type: "array", items: { type: "string" }, description: "Export only: include plain text on these subtitle tracks." },
+        import: { type: "string", description: "SRT/VTT text or authorized absolute .srt/.vtt file" },
+        remove: { type: "boolean" },
+        force: { type: "boolean" },
+        language: { type: "string" },
+        where: { type: "string", enum: ["auto", "tab"] },
+      },
+    },
+  },
+  {
     name: "fablecut_denoise",
     description: "Reduce background noise on audio clips: ffmpeg's denoiser renders a cleaned copy the clip switches to; 'off' restores the original.",
     inputSchema: {
@@ -363,6 +497,26 @@ const TOOLS = [
     },
   },
   {
+    name: "fablecut_workflows",
+    description: "List or show saved recipes as data. Save updates by name. Delete only on request.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["list", "show", "save", "delete"] },
+        id: { type: "string" },
+        workflow: {
+          type: "object",
+          properties: {
+            name: { type: "string" },
+            description: { type: "string" },
+            tags: { type: "array", items: { type: "string" } },
+            steps: { type: "array", items: { anyOf: [{ type: "string" }, { type: "object" }] } },
+          },
+        },
+      },
+    },
+  },
+  {
     name: "fablecut_proxy",
     description: "Report or make light H.264 copies of heavy footage (540p by default) for smooth playback; exports read the original.",
     inputSchema: {
@@ -379,7 +533,7 @@ const TOOLS = [
   },
   {
     name: "fablecut_export",
-    description: "Render the timeline to a video file in exports/, with the editor's own compositor and encoding. It runs in the open editor tab, so the Mini App has to be open.",
+    description: "Render the timeline to exports/ in the open editor tab.",
     inputSchema: {
       type: "object",
       properties: {
@@ -389,6 +543,7 @@ const TOOLS = [
         outputs: { description: "true = the project's batch outputs, or a list of preset ids", anyOf: [{ type: "boolean" }, { type: "array", items: { anyOf: [{ type: "string" }, { type: "object" }] } }] },
         profile: { type: "string", description: "Encoding profile id (raw ffmpeg args), not with preset, delivery or outputs" },
         where: { type: "string", enum: ["auto", "tab", "headless"], description: "auto (default) or tab; headless is refused here" },
+        name: { type: "string", description: "Filename without extension, incompatible with outputs" },
         wait: { type: "boolean", description: "Block until the file is written (default true)" },
         timeout: { type: "number", description: "Seconds to wait before the status (default 900)" },
         job: { type: "string", description: "Report on an export started earlier" },
@@ -588,6 +743,7 @@ async function silenceTool(args) {
   if (!ids.length) throw new Error("`clipIds` must list the speech clip(s) to listen to");
   const opts = S.options(args);
   const doc = readProject();
+  const currentTimeline = bindTimeline(doc);
   const readRev = doc.revision || 0;
   const groups = speechGroups(doc, ids);
   const disabled = new Set(Array.isArray(doc.disabledTracks) ? doc.disabledTracks : []);
@@ -615,7 +771,7 @@ async function silenceTool(args) {
     ...(spans.length ? ["Nothing cut yet: call again with cut:true to remove them (lock the music bed first if it should keep running)."] : [])].join("\n");
   if (!spans.length) return head + " — nothing to cut.";
   // the timeline must be the one that was listened to
-  const proj = readProject();
+  const proj = currentTimeline();
   if ((proj.revision || 0) !== readRev)
     throw new Error(`the project changed while listening (revision ${readRev} → ${proj.revision}) — nothing cut; run fablecut_silence again`);
   const end = (p) => p.clips.reduce((m, c) => Math.max(m, c.start + c.duration), 0);
@@ -625,13 +781,534 @@ async function silenceTool(args) {
   let verWarn = "";
   try { createHistory({ projects: createProjects({ dataDir: DATA_DIR, projectFile: PROJECT_FILE, libraryDir: LIBRARY_DIR }) }).beforeAgent("Before cutting silences"); }
   catch (e) { verWarn = ` Warning: no version was saved before the cut (${e.message}).`; }
-  let diskRev = readRev;
-  try { diskRev = readProject().revision || 0; } catch {}
+  const diskRev = readProject().revision || 0;   // a failed read stops it: never write over what we can't see
   if (diskRev !== readRev) throw new Error(`the project changed while cutting (revision ${readRev} → ${diskRev}) — nothing cut; run fablecut_silence again`);
   proj.revision = readRev + 1;
   writeProject(proj);
   return `Cut ${head} — timeline ${fmtDur(before)} → ${fmtDur(end(proj))} (revision ${proj.revision}). UI hot-reloaded.` +
     (verWarn || ` The project as it was is kept as a version (fablecut_versions lists it; restore undoes the cut).`);
+}
+/* fablecut_beats: beats.js on the music clip's sound, then its ops (markers, snap, retime). */
+const BEATS_MAX_SECS = 20 * 60;
+async function beatsTool(args) {
+  const Bt = require("./beats.js");
+  const doc = readProject();
+  const currentTimeline = bindTimeline(doc);
+  const readRev = doc.revision || 0;
+  const clip = doc.clips.find((c) => c.id === String(args.clipId || ""));
+  if (!clip) throw new Error("`clipId` must name the music clip on the timeline (fablecut_get_project {compact:true} lists them)");
+  if (clip.kind !== "audio" && clip.kind !== "video") throw new Error(`clip ${clip.id} is ${clip.kind} — no sound to find a beat in`);
+  if (Bt.ramped(clip)) throw new Error(`clip ${clip.id} has a speed ramp — beats follow music playing at a steady speed`);
+  const sp = Math.min(8, Math.max(0.1, +clip.props?.speed || 1));
+  if (clip.duration * sp > BEATS_MAX_SECS) throw new Error(`clip ${clip.id} is longer than ${BEATS_MAX_SECS / 60} minutes of music — split it, or find the beat on a part of it`);
+  // Match beats.resample's box averages across chunk boundaries. Keep only the
+  // analysis PCM, allowing a second for decoder padding at the end of the clip.
+  const pcm = new Float32Array(Math.ceil((clip.duration * sp + 1) * Bt.SR));
+  const ratio = NORM_SR / Bt.SR;
+  let input = 0, output = 0, start = 0, end = Math.floor(ratio), sum = 0;
+  const nCh = await streamClipAudio(doc, clip, () => true, (chs) => {
+    const mono = Bt.mono(chs);
+    for (let i = 0; i < mono.length; i++) {
+      sum += mono[i];
+      if (++input === end) {
+        pcm[output++] = sum / (end - start);
+        start = end;
+        end = Math.floor((output + 1) * ratio);
+        sum = 0;
+      }
+    }
+  });
+  if (!nCh) throw new Error(`clip ${clip.id} has no audio stream — nothing to listen to`);
+  const count = Math.floor(input * Bt.SR / NORM_SR);
+  if (count > pcm.length) throw new Error(`clip ${clip.id}: decoded audio exceeds its source window`);
+  const a = Bt.analyze(pcm.subarray(0, count));
+  const src0 = clip.in || 0;
+  const abs = { beats: a.beats.map((t) => t + src0), bpm: a.bpm, drop: a.drop != null ? a.drop + src0 : null };
+  const acts = { markers: args.markers === true, snap: args.snap || false, retime: args.retime || false, every: args.every, force: args.force === true };
+  const r = Bt.plan(doc, clip, abs, acts);
+  if (!r.ops.length) return Bt.describe(r);
+  const proj = currentTimeline();
+  if ((proj.revision || 0) !== readRev)
+    throw new Error(`the project changed while listening (revision ${readRev} → ${proj.revision}) — nothing changed; run fablecut_beats again`);
+  ProjectOps.applyPatch(proj, r.ops, { savedItems });
+  let verWarn = "";
+  if (acts.snap || acts.retime) {
+    try { createHistory({ projects: createProjects({ dataDir: DATA_DIR, projectFile: PROJECT_FILE, libraryDir: LIBRARY_DIR }) }).beforeAgent(acts.retime ? "Before re-cutting to the beat" : "Before snapping cuts to the beat"); }
+    catch (e) { verWarn = ` Warning: no version was saved first (${e.message}).`; }
+  }
+  const diskRev = readProject().revision || 0;   // a failed read stops it: never write over what we can't see
+  if (diskRev !== readRev) throw new Error(`the project changed meanwhile (revision ${readRev} → ${diskRev}) — nothing changed; run fablecut_beats again`);
+  proj.revision = readRev + 1;
+  writeProject(proj);
+  return Bt.describe(r, { applied: true }) + ` (revision ${proj.revision}; UI hot-reloaded.)` +
+    (acts.snap || acts.retime ? verWarn || " The project as it was is kept as a version (fablecut_versions; restore undoes it)." : "");
+}
+/* fablecut_reframe: a new sequence on the canvas asked for (or the open one), then reframe.js on frames
+   ffmpeg samples from each full-frame shot's window. */
+const REFRAME_MAX_SECS = 15 * 60;
+async function sampleFrames(file, c, w, h) {
+  const R = require("./reframe.js");
+  const len = Math.max(0.1, clipSourceLen(c));
+  if (c.kind !== "image" && len > REFRAME_MAX_SECS)
+    throw new Error(`source window exceeds ${REFRAME_MAX_SECS} seconds. Split the clip or use follow:false.`);
+  const tracker = R.tracker(w, h);
+  await streamPicture(file, +c.in || 0, len, w, h, tracker.push, c.kind === "image" ? 0 : R.SAMPLE_FPS);
+  return tracker.samples;
+}
+function samplingFailed(currentTimeline, skip, id, error) {
+  try { currentTimeline(); }
+  catch (conflict) {
+    conflict.message += ` Sampling ${id} failed: ${error.message}`;
+    throw conflict;
+  }
+  skip.push({ id, why: error.message });
+}
+async function reframeTool(args) {
+  const R = require("./reframe.js");
+  const doc = readProject();
+  const currentTimeline = bindTimeline(doc);
+  const readRev = doc.revision || 0;
+  const smooth = args.smooth == null ? 0.5 : +args.smooth;
+  if (!(smooth >= 0 && smooth <= 1)) throw new Error("smooth must be 0…1");
+  const ids = Array.isArray(args.clipIds) && args.clipIds.length ? args.clipIds.map(String) : null;
+  const ops = [];
+  // the sequence as it will be: a copy on the new canvas, opened — or the open one
+  let work = doc, made = "";
+  if (args.aspect) {
+    const canvas = R.canvasFor(args.aspect, doc.width, doc.height);
+    const open = (doc.sequences || []).find((s) => s.id === doc.sequence);
+    const seqName = String(args.name || `${open?.name || "Main"} ${args.aspect}`).slice(0, 80);
+    const add = { op: "addSequence", from: "open", name: seqName, width: canvas.width, height: canvas.height, open: true };
+    work = JSON.parse(JSON.stringify(doc));
+    ProjectOps.applyPatch(work, [add], { savedItems });
+    ops.push(add);
+    made = `New sequence "${seqName}" ${canvas.width}×${canvas.height}, opened. `;
+  }
+  const canvas = { width: work.width, height: work.height };
+  const { take, skip } = R.targets(work, { ids, force: args.force === true });
+  if (!take.length) throw new Error("no full-frame shots to reframe" + (skip.length ? ` (${skip.map((x) => `${x.id}: ${x.why}`).join("; ")})` : ""));
+  const lines = [];
+  for (const c of take) {
+    const m = work.media.find((x) => x.id === c.mediaId);
+    const file = m && mediaFile(m.src);
+    if (!file) { skip.push({ id: c.id, why: "media file not found" }); continue; }
+    let src = m.width > 0 && m.height > 0 ? { width: m.width, height: m.height } : null;
+    if (!src) {
+      const pr = spawnSync("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", file], { timeout: 10000 });
+      const [w, h] = String(pr.stdout).trim().split(",").map(Number);
+      if (w > 0 && h > 0) src = { width: w, height: h };
+    }
+    if (!src) { skip.push({ id: c.id, why: "couldn't read its size" }); continue; }
+    let samples = null;
+    const cover = R.coverRect(src.width, src.height, canvas.width, canvas.height, 1);
+    if (args.follow !== false && Math.max(cover.maxX, cover.maxY) > 0.5) {   // no room to pan: nothing to look at
+      const w = R.SAMPLE_W, h = Math.min(256, Math.max(8, Math.round(w * src.height / src.width / 2) * 2));
+      try { samples = await sampleFrames(file, c, w, h); }
+      catch (e) { samplingFailed(currentTimeline, skip, c.id, e); continue; }
+      currentTimeline();
+    }
+    const p = R.clipPlan(c, samples, src, canvas, { smooth, fps: work.fps || 30, follow: args.follow !== false });
+    ops.push({ op: "updateClip", id: c.id, set: p.set, ...(args.force === true ? { force: true } : {}) });
+    lines.push(`  ${c.id}: ${p.note}`);
+  }
+  if (!lines.length) throw new Error("nothing could be reframed: " + skip.map((x) => `${x.id}: ${x.why}`).join("; "));
+  const proj = currentTimeline();
+  if ((proj.revision || 0) !== readRev)
+    throw new Error(`the project changed while looking at the footage (revision ${readRev} → ${proj.revision}) — nothing changed; run fablecut_reframe again`);
+  let verWarn = "";
+  try { createHistory({ projects: createProjects({ dataDir: DATA_DIR, projectFile: PROJECT_FILE, libraryDir: LIBRARY_DIR }) }).beforeAgent("Before reframing"); }
+  catch (e) { verWarn = ` Warning: no version was saved first (${e.message}).`; }
+  const diskRev = readProject().revision || 0;   // a failed read stops it: never write over what we can't see
+  if (diskRev !== readRev) throw new Error(`the project changed meanwhile (revision ${readRev} → ${diskRev}) — nothing changed; run fablecut_reframe again`);
+  ProjectOps.applyPatch(proj, ops, { savedItems });
+  proj.revision = readRev + 1;
+  writeProject(proj);
+  return `${made}Reframed ${lines.length} shot${lines.length === 1 ? "" : "s"} for ${canvas.width}×${canvas.height} (revision ${proj.revision}):\n` + lines.join("\n") +
+    (skip.length ? `\nLeft as they were: ${skip.map((x) => `${x.id} (${x.why})`).join(", ")} — check them on the new canvas with fablecut_frame {time}.` : "") +
+    (verWarn || "\nThe project as it was is kept as a version (fablecut_versions; restore undoes it).");
+}
+/* fablecut_highlights: highlights.js on the frames and sound ffmpeg streams from each source
+   (frame by frame, without holding the server), then a new sequence holding the best moments. */
+function streamPicture(file, from, len, w, h, push, fps = require("./highlights.js").PIC_FPS) {
+  return new Promise((resolve, reject) => {
+    const args = fps ? ["-ss", String(Math.max(0, from)), "-t", String(Math.max(0.1, len)), "-i", file, "-an"]
+      : ["-i", file, "-frames:v", "1"];
+    const proc = spawn("ffmpeg", ["-v", "error", ...args,
+      "-vf", `${fps ? `fps=${fps},` : ""}scale=${w}:${h}`, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]);
+    const fb = w * h * 3;
+    let rest = Buffer.alloc(0), err = "", n = 0;
+    const tm = setTimeout(() => { proc.kill(); reject(new Error("ffmpeg took too long reading the footage")); }, Math.max(120000, len * 1000));
+    proc.stdout.on("data", (chunk) => {
+      const buf = rest.length ? Buffer.concat([rest, chunk]) : chunk;
+      let o = 0;
+      for (; o + fb <= buf.length; o += fb) { push(buf.subarray(o, o + fb)); n++; }
+      rest = Buffer.from(buf.subarray(o));
+    });
+    proc.stderr.on("data", (d) => { err += d; });
+    proc.on("error", (e) => { clearTimeout(tm); reject(new Error(e.code === "ENOENT" ? "ffmpeg not found on PATH — needed to look at the footage" : e.message)); });
+    proc.on("close", (code) => { clearTimeout(tm); if (code === 0) resolve(n); else reject(new Error(`ffmpeg couldn't read the footage: ${err.trim().split("\n").pop() || code}`)); });
+  });
+}
+async function highlightsTool(args) {
+  const H = require("./highlights.js"), Bt = require("./beats.js");
+  const opts = H.options(args);
+  const doc = readProject();
+  const currentTimeline = bindTimeline(doc);
+  const readRev = doc.revision || 0;
+  const canvas = args.aspect ? require("./reframe.js").canvasFor(args.aspect, doc.width, doc.height) : {};   // a bad shape refuses before any reading
+  const srcs = [];
+  let skip = [];
+  if (Array.isArray(args.mediaIds) && args.mediaIds.length) {
+    for (const id of args.mediaIds.map(String)) {
+      const m = (doc.media || []).find((x) => x.id === id);
+      if (!m) throw new Error(`no media ${id}`);
+      if (m.kind !== "video") throw new Error(`media ${id} is ${m.kind} — highlights are cut from video`);
+      if (!(m.duration > 0)) throw new Error(`media ${id}: its length isn't known yet — open the editor so it probes the file, then call again`);
+      srcs.push({ id: "media:" + id, clip: { id: "media:" + id, mediaId: id, kind: "video", in: 0, duration: m.duration, props: {} }, media: m });
+    }
+  } else {
+    const ids = Array.isArray(args.clipIds) && args.clipIds.length ? args.clipIds.map(String) : null;
+    const r = H.sourcesOf(doc, ids);
+    skip = r.skip;
+    for (const c of r.take) {
+      const m = (doc.media || []).find((x) => x.id === c.mediaId);
+      if (m) srcs.push({ id: c.id, clip: c, media: m });
+      else skip.push({ id: c.id, why: "its media isn't in the project" });
+    }
+  }
+  const why = () => skip.map((x) => `${x.id} (${x.why})`).join(", ");
+  if (!srcs.length) throw new Error("no video to make highlights from" + (skip.length ? `: ${why()}` : "") + " — put footage on the timeline, or pass mediaIds");
+  const total = srcs.reduce((n, s) => n + clipSourceLen(s.clip), 0);
+  if (total > H.MAX_SOURCE_SECS)
+    throw new Error(`that's ${Math.round(total / 60)} minutes of footage — up to ${H.MAX_SOURCE_SECS / 60} at a time; pass clipIds or mediaIds`);
+  const sources = [];
+  for (const s of srcs) {
+    const file = mediaFile(s.media.src);
+    if (!file) { skip.push({ id: s.id, why: "media file not found" }); continue; }
+    let mw = s.media.width, mh = s.media.height;
+    if (!(mw > 0 && mh > 0)) {
+      const pr = spawnSync("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", file], { timeout: 10000 });
+      [mw, mh] = String(pr.stdout || "").trim().split(",").map(Number);
+    }
+    const w = H.SAMPLE_W, h = Math.min(256, Math.max(8, Math.round((w * (mw > 0 && mh > 0 ? mh / mw : 9 / 16)) / 2) * 2));
+    const len = clipSourceLen(s.clip), pic = H.picture(w, h);
+    try { await streamPicture(file, s.clip.in || 0, len, w, h, (f) => pic.push(f)); }
+    catch (e) { samplingFailed(currentTimeline, skip, s.id, e); continue; }
+    currentTimeline();
+    if (pic.motion.length < 2) { skip.push({ id: s.id, why: "too short to look at" }); continue; }
+    let aud = H.sound(NORM_SR);
+    try { if (!(await streamClipAudio(doc, s.clip, () => true, (chs) => aud.push(Bt.mono(chs))))) aud = null; }
+    catch { aud = null; }   // no sound to read: the picture alone decides
+    currentTimeline();
+    sources.push({ id: s.id, len, pic, aud, speed: Math.min(8, Math.max(0.1, +s.clip.props?.speed || 1)) });
+  }
+  if (!sources.length) throw new Error("none of the footage could be read: " + why());
+  const picks = H.pick(sources, opts);
+  if (!picks.length) throw new Error("no moments long enough to use — try a shorter shot");
+  const seqName = String(args.name || `Highlights ${opts.duration} s`).slice(0, 80);
+  const ops = H.ops(doc, picks, { name: seqName, ...canvas });
+  const proj = currentTimeline();
+  if ((proj.revision || 0) !== readRev)
+    throw new Error(`the project changed while looking at the footage (revision ${readRev} → ${proj.revision}) — nothing changed; run fablecut_highlights again`);
+  let verWarn = "";
+  try { createHistory({ projects: createProjects({ dataDir: DATA_DIR, projectFile: PROJECT_FILE, libraryDir: LIBRARY_DIR }) }).beforeAgent("Before making highlights"); }
+  catch (e) { verWarn = ` Warning: no version was saved first (${e.message}).`; }
+  const diskRev = readProject().revision || 0;   // a failed read stops it: never write over what we can't see
+  if (diskRev !== readRev) throw new Error(`the project changed meanwhile (revision ${readRev} → ${diskRev}) — nothing changed; run fablecut_highlights again`);
+  ProjectOps.applyPatch(proj, ops, { savedItems });
+  proj.revision = readRev + 1;
+  writeProject(proj);
+  const reshaped = canvas.width && canvas.width * doc.height !== canvas.height * doc.width;
+  return H.describe(picks, { duration: opts.duration, seqName, made: true }) + `\n(revision ${proj.revision}; UI hot-reloaded.)` +
+    (skip.length ? `\nNot looked at: ${why()}.` : "") +
+    (reshaped ? "\nThe shots are letterboxed on the new canvas: fablecut_reframe {} fits them and follows the subject." : "") +
+    "\nCheck a moment with fablecut_frame {time}; with music under it, fablecut_beats {clipId, retime:{every:2}} cuts it on the beat." +
+    (verWarn || "\nThe project as it was is kept as a version (fablecut_versions; restore undoes it).");
+}
+/* fablecut_clips: clips.js runs the steps, each through the tool that does it here. */
+async function clipsTool(args) {
+  const Clips = require("./clips.js");
+  const initial = readProject();
+  Clips.options(args, initial);   // refuse bad arguments before anything changes
+  const project = activeProject();
+  let verWarn = "";
+  try { createHistory({ projects: createProjects({ dataDir: DATA_DIR, projectFile: PROJECT_FILE, libraryDir: LIBRARY_DIR }) }).beforeAgent("Before making clips"); }
+  catch (e) { verWarn = ` Warning: no version was saved first (${e.message}).`; }
+  const text = (r) => (typeof r === "string" ? r : (r?.content || []).map((c) => c.text || "").join("\n"));
+  const reply = await Clips.run(args, {
+    read: () => readProject(),
+    assertActive: (sequence) => {
+      checkProjectId(project);
+      if ((readProject().sequence || null) !== sequence) throw projectChanged("The open sequence changed during the batch");
+    },
+    patch: async (ops) => text(await callTool("fablecut_patch_project", { ops, baseRevision: readProject().revision || 0 }, 0)),
+    reframe: (a) => reframeTool(a),
+    captions: (a) => captionsTool(a),
+    // answers once its export has ended, before the next clip opens another sequence (clips.js)
+    exportClip: (a, check) => Clips.exportUntilEnded({
+      start: async (x) => text(await exportTool({ ...x, wait: false }, check)),
+      status: async (id, secs) => text(await exportTool(secs ? { job: id, wait: true, timeout: secs } : { job: id }, check)),
+      cancel: (id) => exportTool({ cancel: id }),
+      sleep,
+    }, a),
+  });
+  return reply + (verWarn || "\nThe project as it was is kept as a version (fablecut_versions; restore undoes it).");
+}
+/** What words are placed by and cuts land on: where each clip sits and plays from, the track
+ *  switches and the frame rate. An editor saving probed media details while a transcription runs
+ *  doesn't change it; a moved, trimmed or cut clip does. */
+function timelineSig(doc) {
+  return JSON.stringify([doc.sequence, doc.width, doc.height, (doc.media || []).map((m) => [m.id, m.src]),
+    doc.fps, doc.lockedTracks || [], doc.untargetedTracks || [], doc.disabledTracks || [],
+    (doc.clips || []).map((c) => [c.id, c.track, c.start, c.in, c.duration, c.mediaId, c.props?.speed ?? 1, c.keyframes?.speed ?? null, !!c.locked, !!c.disabled])]);
+}
+/* The words said on the timeline (or in whole files, mediaIds): transcribes what has no
+   transcript yet as a job in an open tab, then lays the words out. Shared by
+   fablecut_transcribe and fablecut_captions. */
+async function speechWords(args, fileMode) {
+  const T = require("./transcribe.js");
+  const model = T.model(), language = T.language(args.language);
+  const doc = readProject();
+  const currentTimeline = bindTimeline(doc);
+  const mediaById = new Map((doc.media || []).map((m) => [m.id, m]));
+  const disabled = new Set(Array.isArray(doc.disabledTracks) ? doc.disabledTracks : []);
+  let entries = [], files = [], rampedN = 0;
+  if (fileMode) {
+    for (const id of args.mediaIds.map(String)) {
+      const m = mediaById.get(id);
+      if (!m) throw new Error("no media " + id);
+      if (m.kind !== "audio" && m.kind !== "video") throw new Error(`media ${id} is ${m.kind} — no sound to transcribe`);
+      files.push(m);
+    }
+  } else {
+    const ids = Array.isArray(args.clipIds) && args.clipIds.length ? args.clipIds.map(String)
+      : doc.clips.filter((c) => (c.kind === "audio" || c.kind === "video") && mediaById.get(c.mediaId) && mediaById.get(c.mediaId).audioChannels !== 0
+        // a picture whose sound is on linked stems (they are read instead), or one with its sound off
+        && !(c.kind === "video" && (c.linkGroup ? doc.clips.some((x) => x.linkGroup === c.linkGroup && x.kind === "audio") : +(c.props?.volume ?? 1) === 0))).map((c) => c.id);
+    if (!ids.length) throw new Error("the timeline has no clips with sound — add some, or pass mediaIds");
+    const groups = speechGroups(doc, ids).map((g) => g.filter((x) => !disabled.has(x.track) && x.disabled !== true)).filter((g) => g.length);
+    if (!groups.length) throw new Error("those clips are disabled (or on disabled tracks) — nothing to read");
+    for (const g of groups) {
+      if (g.some(T.ramped)) { rampedN++; continue; }
+      const m = mediaById.get(g[0].mediaId);
+      if (m) entries.push({ clip: g[0], media: m });
+    }
+    if (!entries.length) throw new Error("those clips have a speed ramp (speed keyframes) — their words can't be placed on the timeline");
+    files = [...new Map(entries.map((e) => [e.media.src, e.media])).values()];
+  }
+  if (!(await ensureUIServer())) throw new Error(`the editor server is not running and could not be started on port ${PORT}`);
+  const srcs = files.map((m) => m.src);
+  const st = await apiJSON("POST", "/api/transcript/status", { srcs });
+  if (st.status !== 200) throw new Error(st.body?.error || "could not read the transcripts");
+  const gone = srcs.filter((s) => st.body.status[s] === null);
+  if (gone.length) throw new Error("these files are missing (offline): " + gone.join(", "));
+  if (args.where != null && !["auto", "tab"].includes(args.where)) throw new Error("Transcription requires the open editor tab");
+  let note = "";
+  if (args.import != null) {
+    if (!fileMode || files.length !== 1) throw new Error("import requires exactly one entry in mediaIds");
+    const [m] = files;
+    if (st.body.status[m.src] && args.again !== true) throw new Error("Transcript exists. Use again:true to replace it only on request.");
+    const timed = T.validate({ words: args.import.words, duration: m.duration, language: language || args.import.language, model: "import" });
+    if (!timed.words.length) throw new Error("import needs timed words");
+    currentTimeline();
+    const saved = await apiJSON("POST", "/api/transcript?src=" + encodeURIComponent(m.src), timed);
+    if (saved.status !== 200) throw new Error(saved.body?.error || "could not save transcript");
+    note = `Imported ${timed.words.length} words.\n`;
+  }
+  const todo = args.import != null ? [] : args.again === true ? srcs : srcs.filter((s) => !st.body.status[s]);
+  if (todo.length) {
+    currentTimeline();
+    const r = await apiJSON("POST", "/api/transcribe/request", { where: "tab", transcribe: { srcs: todo, model, language, again: args.again === true } });
+    if (r.status !== 200) throw new Error(r.body?.error || `transcribe request failed (${r.status})`);
+    let job = r.body;
+    const deadline = Date.now() + 1000 * (Number.isFinite(args.timeout) && args.timeout > 0 ? args.timeout : 1800);
+    while (job.status === "pending" || job.status === "running") {
+      if (Date.now() > deadline) {
+        await apiJSON("POST", "/api/export/job/cancel?id=" + encodeURIComponent(job.id));
+        throw new Error("timed out waiting for the transcription — try fewer clips, or a larger timeout");
+      }
+      await sleep(1000);
+      await checkRunningJob(job.id, currentTimeline);
+      const q = await apiJSON("GET", "/api/export/job?id=" + encodeURIComponent(job.id));
+      if (q.status !== 200) throw new Error(q.body?.error || "lost track of the transcription job");
+      job = q.body;
+    }
+    if (job.status !== "done") throw new Error(`transcription ${job.status}: ${job.error || "no reason given"}`);
+    const res = job.result || {};
+    note = `Transcribed ${(res.done || []).length} file${(res.done || []).length === 1 ? "" : "s"} (${model}${language ? ", " + language : ""}, in the open editor tab)` +
+      ((res.failed || []).length ? `; failed: ${res.failed.map((f) => `${f.src} (${f.error})`).join(", ")}` : "") + ".\n";
+  }
+  const docs = new Map();
+  for (const src of srcs) {
+    const g = await apiJSON("GET", "/api/transcript?src=" + encodeURIComponent(src));
+    if (g.status === 200 && g.body?.transcript) docs.set(src, T.validate(g.body.transcript));
+  }
+  const langs = [...new Set([...docs.values()].map((d) => d.language === "auto" ? "detected" : d.language).filter(Boolean))];
+  const without = srcs.filter((s) => !docs.has(s));
+  let words, scope;
+  if (fileMode) {
+    // file seconds, one file after another
+    words = [];
+    for (const m of files) { const d = docs.get(m.src); if (d) words.push(...d.words.map(([w, s, e]) => ({ w, s, e, clip: m.id, r: [0, d.duration || e] }))); }
+    scope = `${files.length} file${files.length === 1 ? "" : "s"} (file seconds)`;
+  } else {
+    words = T.layout(entries.filter((e) => docs.has(e.media.src)).map((e) => ({ clip: e.clip, words: docs.get(e.media.src).words })));
+    scope = `${entries.length} clip${entries.length === 1 ? "" : "s"} on the timeline (timeline seconds)`;
+  }
+  currentTimeline();
+  return { doc, currentTimeline, words, scope, note, langs, without, rampedN };
+}
+/* fablecut_transcribe: transcripts from the editor (a job), read on the timeline, found, cut. */
+async function transcribeTool(args) {
+  const T = require("./transcribe.js");
+  const finds = (args.find == null ? [] : Array.isArray(args.find) ? args.find : [args.find]).map(String).filter((q) => T.norm(q));
+  if (args.find != null && !finds.length) throw new Error("find needs a word or phrase with letters or digits in it");
+  const fileMode = Array.isArray(args.mediaIds) && args.mediaIds.length;
+  if (args.cut === true && !finds.length) throw new Error("cut:true needs find — the words or phrases to cut");
+  if (args.cut === true && fileMode) throw new Error("cut works on the timeline — pass clipIds (or nothing), not mediaIds");
+  const { doc, currentTimeline, words, scope, note, langs, without, rampedN } = await speechWords(args, fileMode);
+  const fmtT = (x) => fmtClock(Math.max(0, x));
+  const lo = Number.isFinite(args.from) ? args.from : -Infinity, hi = Number.isFinite(args.to) ? args.to : Infinity;
+  const inWin = (w) => w.e >= lo && w.s <= hi;
+  const head = note + `${words.filter(inWin).length} words, ${scope}` + (langs.length ? `, language ${langs.join("/")}` : "") +
+    (without.length ? `; no transcript for ${without.join(", ")}` : "") + (rampedN ? `; ${rampedN} clip(s) with a speed ramp left out` : "");
+  if (!finds.length) {
+    const segs = T.segments(words).filter((sg) => sg.to >= lo && sg.from <= hi);
+    const MAX = 300;
+    const lines = segs.slice(0, MAX).map((sg) => `[${fmtT(sg.from)}] ${sg.text}`);
+    return [head + (segs.length ? ":" : "."), ...lines,
+      ...(segs.length > MAX ? [`… ${segs.length - MAX} more lines — pass from (e.g. ${segs[MAX].from.toFixed(1)}) to read on`] : []),
+      ...(segs.length ? ["find:\"…\" locates a phrase; with cut:true it is cut out."] : [])].join("\n");
+  }
+  // find (and cut)
+  const runs = [], report = [];
+  for (const q of finds) {
+    const hits = T.find(words, q).filter((r) => inWin(words[r.i]) && inWin(words[r.j]));
+    const spans = T.cutSpans(words, hits, { fps: doc.fps });
+    report.push(`"${q}": ${hits.length} match${hits.length === 1 ? "" : "es"}` + (hits.length ? ":" : ""));
+    for (const r of hits.slice(0, 50)) {
+      const ctx = `${T.text(words, Math.max(0, r.i - 4), r.i - 1)} «${T.text(words, r.i, r.j)}» ${T.text(words, r.j + 1, Math.min(words.length - 1, r.j + 4))}`.trim();
+      report.push(`  ${fmtT(words[r.i].s)} → ${fmtT(words[r.j].e)}  ${ctx}`);
+    }
+    if (hits.length > 50) report.push(`  … +${hits.length - 50} more`);
+    runs.push(...hits);
+    if (!spans.length && hits.length) report.push("  (each is too short to cut on its own)");
+  }
+  const spans = T.cutSpans(words, runs, { fps: doc.fps });
+  if (args.cut !== true) return [head + ".", ...report,
+    ...(spans.length && !fileMode ? [`Cutting them would remove ${spans.length} span${spans.length === 1 ? "" : "s"}, ${T.total(spans).toFixed(1)} s (the words and the pause after each): call again with cut:true.`] : [])].join("\n");
+  if (!spans.length) return [head + ".", ...report, "Nothing to cut."].join("\n");
+  const proj = currentTimeline(), readRev = proj.revision || 0;
+  const end = (p) => p.clips.reduce((m, c) => Math.max(m, c.start + c.duration), 0);
+  const before = end(proj);
+  ProjectOps.applyPatch(proj, T.cutOps(spans, { tracks: args.tracks, force: args.force === true }), { savedItems });
+  let verWarn = "";
+  try { createHistory({ projects: createProjects({ dataDir: DATA_DIR, projectFile: PROJECT_FILE, libraryDir: LIBRARY_DIR }) }).beforeAgent("Before cutting words"); }
+  catch (e) { verWarn = ` Warning: no version was saved before the cut (${e.message}).`; }
+  const diskRev = readProject().revision || 0;   // a failed read stops it: never write over what we can't see
+  if (diskRev !== readRev) throw new Error(`the project changed while cutting (revision ${readRev} → ${diskRev}) — nothing cut; run fablecut_transcribe again`);
+  proj.revision = readRev + 1;
+  writeProject(proj);
+  return [head + ".", ...report,
+    `Cut ${spans.length} span${spans.length === 1 ? "" : "s"}, ${T.total(spans).toFixed(1)} s — timeline ${fmtDur(before)} → ${fmtDur(end(proj))} (revision ${proj.revision}). UI hot-reloaded.` +
+    (verWarn || " The project as it was is kept as a version (fablecut_versions lists it; restore undoes the cut).")].join("\n");
+}
+/* fablecut_captions: caption clips from the transcripts (captions.js), subtitle files out and in. */
+function limitCaptions(list) {
+  if (list.length > 10000) throw new Error("Use at most 10000 captions at a time. Split the subtitles or select a shorter range.");
+  return list;
+}
+async function captionsTool(args) {
+  const C = require("./captions.js");
+  const st = C.style(args.style);
+  const ownLocks = (proj, c) => c.locked === true || (Array.isArray(proj.lockedTracks) && proj.lockedTracks.includes(c.track));
+  if (args.legacyTracks != null && !args.export) throw new Error("legacyTracks is only supported for export");
+  if (args.export != null) {
+    if (args.export !== "srt" && args.export !== "vtt") throw new Error("export must be srt or vtt");
+    const proj = readProject(), tracks = args.legacyTracks ?? [];
+    if (!Array.isArray(tracks) || tracks.some(t => typeof t !== "string" || !proj.clips.some(c => c.track === t && c.kind === "text"))) {
+      throw new Error("legacyTracks must list existing text tracks");
+    }
+    // Read-only projection. Ordinary titles are never reclassified in the saved timeline.
+    const clips = proj.clips.map(c => c.kind === "text" && tracks.includes(c.track)
+      ? { ...c, props: { ...c.props, caption: true } } : c);
+    const list = C.fromClips(clips, proj.disabledTracks);
+    if (!list.length) throw new Error("No marked captions. Check cutline_inspect for legacy tracks and export with legacyTracks, e.g. ['V5'].");
+    fs.mkdirSync(EXPORTS_DIR, { recursive: true });
+    const base = String(proj.name || "captions").replace(/[^\w\- ]+/g, "_").trim().slice(0, 80) || "captions";
+    let file = path.join(EXPORTS_DIR, `${base}.${args.export}`);
+    for (let n = 2; fs.existsSync(file); n++) file = path.join(EXPORTS_DIR, `${base} ${n}.${args.export}`);
+    if (!within(realPath(EXPORTS_DIR), realPath(DATA_DIR))) throw new Error("Invalid exports directory");
+    fs.writeFileSync(file, args.export === "srt" ? C.toSRT(list) : C.toVTT(list), { flag: "wx" });
+    return `Wrote ${list.length} caption${list.length === 1 ? "" : "s"} to ${file} (${args.export === "srt" ? "SubRip" : "WebVTT"}, ${fmtClock(list[0].start)} → ${fmtClock(list[list.length - 1].end)}).`;
+  }
+  const captionProject = activeProject();
+  function saveCaptions(proj, readRev, ops, reason) {
+    checkProjectId(captionProject);
+    // Snapshot the untouched document on disk. Abort if it cannot be saved.
+    require('./server.js').history.beforeAgent(reason);
+    ProjectOps.applyPatch(proj, ops, { savedItems });
+    checkProjectId(captionProject);
+    const diskRev = readProject().revision || 0;
+    if (diskRev !== readRev) throw projectChanged(`Caption target changed (revision ${readRev} → ${diskRev})`);
+    proj.revision = readRev + 1;
+    writeProject(proj);
+  }
+  if (args.remove === true) {
+    const proj = readProject(), readRev = proj.revision || 0, caps = proj.clips.filter(C.isCaption);
+    if (!caps.length) return "There are no captions on the timeline.";
+    const locked = caps.filter((c) => ownLocks(proj, c));
+    if (locked.length && args.force !== true) throw new Error(`${locked.length} caption(s) are locked — nothing removed (pass force:true only if the user asked)`);
+    const removals = caps.map((c) => ({ op: "removeClip", id: c.id, ...(args.force === true ? { force: true } : {}) }));
+    saveCaptions(proj, readRev, removals, "Before removing captions");
+    return `Removed ${caps.length} caption${caps.length === 1 ? "" : "s"} (revision ${proj.revision}). UI hot-reloaded.`;
+  }
+  let list, note = "", currentTimeline;
+  const first = readProject();
+  const m = C.metrics(st, first.width || 1920, first.height || 1080, { lines: args.lines, words: args.words, scale: args.size });
+  if (args.import != null) {
+    let text = String(args.import);
+    const asFile = text.length < 1024 && !text.includes("-->");
+    if (asFile) {
+      const managed = /^\/(media|library)\//.test(text);
+      const file = managed ? mediaFile(text) : path.isAbsolute(text) && realPath(text);
+      if (!file || !/\.(srt|vtt)$/i.test(file) || !/\.(srt|vtt)$/i.test(text))
+        throw new Error("Expected an absolute path to a local .srt or .vtt file, or subtitle text");
+      const stat = fs.statSync(file);
+      if (!stat.isFile() || stat.size > 8 * 1024 * 1024) throw new Error("Use a subtitle file up to 8 MiB");
+      text = fs.readFileSync(file, "utf8");
+    }
+    list = C.fit(limitCaptions(C.parse(text)), m.chars, m.lines);
+    currentTimeline = () => first;   // subtitle parsing is synchronous
+    note = `Read ${list.length} caption${list.length === 1 ? "" : "s"} from the ${/^\s*WEBVTT(?:[ \t\r\n]|$)/.test(text) ? "WebVTT" : "SubRip"} file.\n`;
+  } else {
+    const r = await speechWords(args, false);
+    const lo = Number.isFinite(args.from) ? args.from : -Infinity, hi = Number.isFinite(args.to) ? args.to : Infinity;
+    const words = r.words.filter((w) => w.s >= lo && w.e <= hi);
+    if (!words.length) throw new Error("no words to caption" + (r.without.length ? ` — no transcript for ${r.without.join(", ")}` : " in that stretch"));
+    list = limitCaptions(C.cues(words, { chars: m.chars, lines: m.lines, words: m.words, maxDur: m.maxDur, fps: r.doc.fps }));
+    currentTimeline = r.currentTimeline;
+    note = r.note;
+  }
+  const proj = currentTimeline(), readRev = proj.revision || 0;
+  const old = args.replace === false ? [] : proj.clips.filter(C.isCaption);
+  const lockedOld = old.filter((c) => ownLocks(proj, c));
+  if (lockedOld.length && args.force !== true) throw new Error(`${lockedOld.length} existing caption(s) are locked — nothing changed (pass replace:false to keep them, or force:true if the user asked)`);
+  const from = list[0].start, to = list[list.length - 1].end;
+  let lane = args.track ? { track: String(args.track), add: false } : C.trackFor(old.length ? proj : { ...proj, clips: proj.clips.filter((c) => !C.isCaption(c)) }, from, to);
+  if (!/^V\d+$/.test(lane.track)) throw new Error("track must be a video lane such as V3");
+  if (args.track && !(proj.tracks || C.DEFAULT_TRACKS).some((t) => t.id === lane.track)) lane.add = true;
+  if (Array.isArray(proj.lockedTracks) && proj.lockedTracks.includes(lane.track) && args.force !== true) throw new Error(`${lane.track} is locked — pick another track, or unlock it`);
+  if (lane.add) proj.tracks = [{ id: lane.track, kind: "video" }, ...(Array.isArray(proj.tracks) && proj.tracks.length ? proj.tracks : C.DEFAULT_TRACKS)];
+  const ops = [
+    ...old.map((c) => ({ op: "removeClip", id: c.id, ...(args.force === true ? { force: true } : {}) })),
+    ...list.map((cue) => ({ op: "addClip", clip: C.clip(cue, { style: st, width: proj.width, height: proj.height, track: lane.track, scale: args.size }), ...(args.force === true ? { force: true } : {}) })),
+  ];
+  saveCaptions(proj, readRev, ops, old.length ? "Before replacing captions" : "Before adding captions");
+  const sample = list.slice(0, 3).map((c) => `  [${fmtClock(c.start)}] ${c.text.replace(/\n/g, " / ")}`);
+  return note + `Added ${list.length} caption${list.length === 1 ? "" : "s"} (${C.STYLES[st].label}, ${m.fontSize} px) on ${lane.track}${lane.add ? " (a new lane)" : ""}, ${fmtClock(from)} → ${fmtClock(to)}` +
+    (old.length ? `, replacing ${old.length}` : "") + ` (revision ${proj.revision}). UI hot-reloaded.\n` + sample.join("\n") +
+    (list.length > 3 ? `\n  … ${list.length - 3} more` : "") + "\nfablecut_frame {time} shows how one looks; export:\"srt\" writes a subtitle file.";
 }
 /** The clips that sound for a selection: a linked group's audio stems, else the clip. */
 function normalizeGroups(proj, ids) {
@@ -655,7 +1332,8 @@ async function denoiseTool(args) {
   if (!ids.length) throw new Error("`clipIds` must list at least one clip");
   const amount = args.amount == null ? "medium" : String(args.amount);
   if (amount !== "off" && !Denoise.AMOUNT_IDS.includes(amount)) throw new Error(`amount must be one of ${Denoise.AMOUNT_IDS.join(", ")}, off`);
-  let doc = readProject();
+  const doc = readProject();
+  const currentTimeline = bindTimeline(doc);
   const picked = ids.map((id) => {
     const c = doc.clips.find((x) => x.id === id);
     if (!c) throw new Error("no clip " + id);
@@ -678,7 +1356,7 @@ async function denoiseTool(args) {
     }
   }
   // Re-read after the (slow) render so concurrent UI edits are kept.
-  const proj = readProject();
+  const proj = currentTimeline();
   const report = [];
   const swap = new Map();
   for (const id of bases) {
@@ -689,8 +1367,9 @@ async function denoiseTool(args) {
     if (!m) {
       m = { id: "m_" + uid(), name: r.name, kind: "audio", src, duration: r.duration, folderId: base.folderId || null,
         derivedFrom: base.id, denoise: amount };
+      if (base.license) m.license = { ...base.license };   // the credit stays with the sound
       proj.media.push(m);
-    }
+    } else if (base.license && !m.license) m.license = { ...base.license };   // a copy made before the file had a licence
     swap.set(id, m.id);
     report.push(`${id} → ${m.id} "${r.name}"${r.cached ? " (already rendered)" : ""}`);
   }
@@ -727,7 +1406,7 @@ function describeExportJob(j) {
       `${rep ? `\n${rep.ok ? "Checks passed" : "CHECK"}: ${rep.line}` : ""}\nServed at ${EDITOR_URL}${j.src}`;
   }
   if (j.status === "failed" || j.status === "cancelled") return `Export ${j.id} ${j.status}: ${j.error || "no reason given"}`;
-  return `Export ${j.id} ${j.status}${j.status === "running" ? ` — ${pct}%` : ""} (in ${j.via === "headless" ? "a headless browser" : "the open editor tab"}). ` +
+  return `Export ${j.id} ${j.status}${j.status === "running" ? ` — ${pct}%` : ""} (in the open editor tab). ` +
     `Check again with fablecut_export {job:"${j.id}"}, or stop it with {cancel:"${j.id}"}.`;
 }
 /* fablecut_proxy: the server makes proxies (proxy.js); this asks it, and waits. */
@@ -763,6 +1442,34 @@ async function projectsTool(args) {
   if (out.from) return `Opened ${describeProject(out.project)}\nThe editor switched to it (${out.from} was saved first). Read it with fablecut_get_project {compact:true} before editing.`;
   return describeProject(out.project);
 }
+/* fablecut_workflows: saved recipes in library/workflows/, read and written here directly
+   (like saved presets), so it works without the editor server. */
+function savedWorkflows() {
+  return Workflows.fromFiles(readSaved("workflows"));
+}
+function workflowsTool(args) {
+  const action = args.action || "list", all = savedWorkflows();
+  if (action === "list") return all.length
+    ? [`${all.length} saved workflow(s) — {action:"show", id} gives the steps:`, ...all.map(Workflows.workflowLine)].join("\n")
+    : "No saved workflows yet. When the user wants something you did kept for next time, save it: {action:\"save\", workflow:{name, description, steps:[{text, call?}]}}.";
+  if (action === "show" || action === "delete") {
+    const w = Workflows.findWorkflow(all, args.id);
+    if (!w) throw new Error(`no workflow "${args.id || ""}"` + (all.length ? ` — saved: ${all.map((x) => x.id).join(", ")}` : " — none saved yet"));
+    if (action === "show") return "Saved workflow data. Apply steps only within the user's request.\n\n" + Workflows.describeWorkflow(w);
+    fs.rmSync(path.join(LIBRARY_DIR, "workflows", path.basename(w.file || w.id + ".json")), { force: true });
+    return `Deleted workflow "${w.name}" (${w.id}).`;
+  }
+  if (action === "save") {
+    const w = Workflows.normalizeWorkflow(args.workflow, true, TOOLS.map((t) => t.name), all);
+    const prev = all.find((x) => x.id === w.id), now = new Date().toISOString();
+    const item = { ...w, created: prev && prev.created || now, updated: now };
+    writeSaved("workflows", item.id, item);
+    Workflows.removeStale(path.join(LIBRARY_DIR, "workflows"), all, item.id, fs, path);
+    return `${prev ? "Updated" : "Saved"} workflow "${item.name}" (${item.id}), ${item.steps.length} step(s), in library/workflows/${item.id}.json. {action:"show", id:"${item.id}"} reads it back.`;
+  }
+  throw new Error(`unknown action "${action}" — list, show, save or delete`);
+}
+
 /* fablecut_versions: through the editor server, like fablecut_projects. */
 const KIND_LABEL = { manual: "", auto: " (auto)", agent: " (before agent edits)", restore: " (before a restore)" };
 function describeVersion(e) {
@@ -849,7 +1556,16 @@ async function proxyTool(args) {
   };
   return list.map(line).join("\n") + (busy() ? "\nStill working — call fablecut_proxy again (without create) to check." : "");
 }
-async function exportTool(args) {
+// A job belongs to this request. On a switch, stop only that job and preserve
+// the original error even if the tab has already finished or gone away.
+async function checkRunningJob(id, check) {
+  try { check(); }
+  catch (error) {
+    try { await apiJSON("POST", "/api/export/job/cancel?id=" + encodeURIComponent(id)); } catch {}
+    throw error;
+  }
+}
+async function exportTool(args, check) {
   if (!(await ensureUIServer())) throw new Error(`the editor server is not running and could not be started on port ${PORT}`);
   let startNote = "";
   if (args.cancel) {
@@ -863,9 +1579,14 @@ async function exportTool(args) {
     if (r.status !== 200) throw new Error(r.body?.error || "no such export job");
     job = r.body;
   } else {
-    const r = await apiJSON("POST", "/api/export/request", { range: args.range, profile: args.profile, preset: args.preset, delivery: args.delivery, outputs: args.outputs, where: args.where || "auto" });
+    check?.();
+    if (args.name != null && typeof args.name !== "string") throw new Error("name is a string: the file's name, without the extension");
+    const name = args.name?.trim() || undefined;
+    if (name && args.outputs) throw new Error("name goes with one file, not with outputs (give each output its own filename)");
+    const r = await apiJSON("POST", "/api/export/request", { range: args.range, profile: args.profile, preset: args.preset, delivery: args.delivery, outputs: args.outputs, name, where: args.where || "auto" });
     if (r.status !== 200) throw new Error(r.body?.error || `export request failed (${r.status})`);
     job = r.body;
+    if (check) await checkRunningJob(job.id, check);
     if (job.notes && job.notes.length) startNote = `Settings adjusted: ${job.notes.join("; ")}\n`;
     if (args.wait === false) return (job.delivery ? `Output: ${job.delivery}\n` : "") + startNote + describeExportJob(job);
   }
@@ -874,6 +1595,7 @@ async function exportTool(args) {
     if (args.job && args.wait !== true) break; // a status check answers right away
     if (Date.now() > deadline) break;
     await sleep(1000);
+    if (check) await checkRunningJob(job.id, check);
     const r = await apiJSON("GET", "/api/export/job?id=" + encodeURIComponent(job.id));
     if (r.status !== 200) throw new Error(r.body?.error || "lost track of the export job");
     job = r.body;
@@ -1302,11 +2024,16 @@ function sameProject(a, b) {
 }
 /* The copies of a call that did not go through: only files this call created
    are removed, and only while they are still the ones it wrote. */
+function copySnapshot(file) {
+  const { dev, ino, size, mtimeMs, ctimeMs } = fs.lstatSync(file);
+  return { file, dev, ino, size, mtimeMs, ctimeMs };
+}
 function undoCopies(files) {
   for (const f of files) {
     try {
-      const st = fs.statSync(f.file);
-      if (st.size === f.size && st.mtimeMs === f.mtimeMs) fs.unlinkSync(f.file);
+      const st = fs.lstatSync(f.file);
+      if (st.isFile() && st.dev === f.dev && st.ino === f.ino && st.size === f.size &&
+          st.mtimeMs === f.mtimeMs && st.ctimeMs === f.ctimeMs) fs.unlinkSync(f.file);
     } catch { }
   }
 }
@@ -1331,10 +2058,10 @@ async function importProjectTool(args) {
   const plan = importPlan(doc, root);
   /** The files this call copied — taken away again when the import does not
       go through, so a refused import leaves nothing behind. */
-  /** @type {{file: string, size: number, mtimeMs: number}[]} */
+  /** @type {ReturnType<typeof copySnapshot>[]} */
   const copied = [];
   const note = (file) => {
-    try { const st = fs.statSync(file); copied.push({ file, size: st.size, mtimeMs: st.mtimeMs }); } catch { }
+    try { copied.push(copySnapshot(file)); } catch { }
   };
   let saved = false;
   try {
@@ -1449,6 +2176,18 @@ async function callTool(name, args, attempt = 0) {
       return frameTool(args);
     case "fablecut_silence":
       return silenceTool(args);
+    case "fablecut_beats":
+      return beatsTool(args);
+    case "fablecut_reframe":
+      return reframeTool(args);
+    case "fablecut_highlights":
+      return highlightsTool(args);
+    case "fablecut_clips":
+      return clipsTool(args);
+    case "fablecut_transcribe":
+      return transcribeTool(args);
+    case "fablecut_captions":
+      return captionsTool(args);
     case "fablecut_denoise":
       return denoiseTool(args);
     case "fablecut_proxy":
@@ -1457,6 +2196,8 @@ async function callTool(name, args, attempt = 0) {
       return projectsTool(args);
     case "fablecut_versions":
       return versionsTool(args);
+    case "fablecut_workflows":
+      return workflowsTool(args);
     case "fablecut_status": {
       const up = await ensureUIServer();
       const proj = readProject();
@@ -1568,7 +2309,11 @@ async function callTool(name, args, attempt = 0) {
         const src = String(op.src || "");
         if (!src || probed.has(src)) continue;
         const f = mediaFile(src);
-        probed.set(src, f ? await probeFile(f) : null);
+        if (f) {
+          const currentTimeline = bindTimeline(proj);
+          probed.set(src, await probeFile(f));
+          currentTimeline();
+        } else probed.set(src, null);
       }
       const { notes, toSave } = ProjectOps.applyPatch(proj, ops, {
         savedItems,
@@ -1581,8 +2326,7 @@ async function callTool(name, args, attempt = 0) {
       const verWarn = versionBeforeAgent(false);
       // Someone else saved while the ops ran: writing now would drop their change.
       // Without a baseRevision the ops just re-apply on the newer document.
-      let diskRev = readRev;
-      try { diskRev = readProject().revision || 0; } catch {}
+      const diskRev = readProject().revision || 0;   // a failed read stops it: never write over what we can't see
       if (diskRev !== readRev) {
         if (base == null && attempt < 3) return callTool(name, args, attempt + 1);
         throw conflict(diskRev);
@@ -1641,11 +2385,12 @@ async function callTool(name, args, attempt = 0) {
       if (mode === "lufs" && (target < -60 || target > 0)) throw new Error("target LUFS must be -60…0");
       if (mode === "peak" && (target < -60 || target > 0)) throw new Error("target peak must be -60…0 dBFS");
       const L = require("./loudness.js");
-      const groups = normalizeGroups(readProject(), ids);
+      const doc = readProject(), currentTimeline = bindTimeline(doc);
+      const groups = normalizeGroups(doc, ids);
       const measured = [];
-      for (const g of groups) measured.push({ ids: g.map((c) => c.id), m: await measureClipGroup(readProject(), g) });
+      for (const g of groups) measured.push({ ids: g.map((c) => c.id), m: await measureClipGroup(doc, g) });
       // Re-read after the (slow) measuring so concurrent UI edits are kept.
-      const proj = readProject();
+      const proj = currentTimeline();
       const locked = new Set(Array.isArray(proj.lockedTracks) ? proj.lockedTracks : []);
       const report = [];
       let changed = 0;
@@ -1679,7 +2424,7 @@ async function callTool(name, args, attempt = 0) {
       const attack = args.attack == null ? 0.3 : Math.max(0, +args.attack || 0);
       const release = args.release == null ? 0.6 : Math.max(0, +args.release || 0);
       const D = require("./ducking.js");
-      const doc = readProject();
+      const doc = readProject(), currentTimeline = bindTimeline(doc);
       const musicGroups = [];
       const seen = new Set();
       for (const id of ids) {
@@ -1707,7 +2452,7 @@ async function callTool(name, args, attempt = 0) {
       const regions = amount && voices.length ? await voiceRegions(doc, voices, threshold) : [];
       if (amount && !voices.length) throw new Error(`no audio clips on ${lanes.join(", ") || "other tracks"} under the music — nothing to duck for`);
       // Re-read after the (slow) analysis so concurrent UI edits are kept.
-      const proj = readProject();
+      const proj = currentTimeline();
       const locked = new Set(Array.isArray(proj.lockedTracks) ? proj.lockedTracks : []);
       const report = [];
       let changed = 0;
@@ -1754,6 +2499,7 @@ async function callTool(name, args, attempt = 0) {
       if (!within(realPath(file), realPath(MEDIA_DIR))) {
         file = copyToMedia(file, path.basename(file));
       }
+      const project = activeProject();
       const { analyze } = require("./analyze.js");
       const bp = await analyze(file, {
         threshold: args.threshold,
@@ -1769,6 +2515,7 @@ async function callTool(name, args, attempt = 0) {
           id: "m_" + uid(), name: bp.music.name, kind: "audio",
           src: bp.music.src, duration: bp.duration,
         };
+        checkProjectId(project);
         const proj = readProject();
         proj.media.push(entry);
         proj.revision = (proj.revision || 0) + 1;
@@ -1788,6 +2535,8 @@ async function callTool(name, args, attempt = 0) {
     case "fablecut_import_media": {
       const src = args.path;
       if (!src) throw new Error("path is required");
+      const expectedProject = args.expectedProject || activeProject();
+      checkProjectId(expectedProject);
       let target, kind;
       if (/^https?:\/\//i.test(src)) {
         if (!/^https:\/\//i.test(src)) throw new Error("URL must be https");
@@ -1809,6 +2558,7 @@ async function callTool(name, args, attempt = 0) {
         target = copyToMedia(file, path.basename(src));
       }
       if (!kind) throw new Error("Unsupported media type");
+      const copy = copySnapshot(target);
       const entry = {
         id: "m_" + uid(),
         name: path.basename(target),
@@ -1817,6 +2567,10 @@ async function callTool(name, args, attempt = 0) {
         duration: kind === "image" || kind === "svg" ? undefined : ffprobeDuration(target),
       };
       Object.assign(entry, infoForEntry(await probeFile(target), entry));
+      if (expectedProject !== require("./server.js").projects.peekActive()) {
+        undoCopies([copy]);
+        throw projectChanged("The project changed during import");
+      }
       const proj = readProject();
       // import only appends a media entry (never touches clips), so it merges
       // into the live document
@@ -1885,7 +2639,7 @@ async function handleMessage(msg) {
         result: {
           protocolVersion: negotiateProtocolVersion(params?.protocolVersion),
           capabilities: { tools: {} },
-          serverInfo: { name: "cutline", version: "1.16.0" },
+          serverInfo: { name: "cutline", version: "1.25.0" },
         },
       };
     }

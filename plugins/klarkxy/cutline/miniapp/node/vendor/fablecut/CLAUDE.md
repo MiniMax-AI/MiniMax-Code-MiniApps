@@ -39,8 +39,8 @@ where the two differ.
   separate render path in this package is its own `cutline_export` tool.
 - **The tool names are the upstream ones; the transport is not.** The tools are
   called through the Host's MCP endpoint (`/mcp/cutline`), and the server
-  registers as `cutline`. There are 21 of them: the 19 upstream tools, the
-  project-folder import `fablecut_import_project`, and `cutline_export`.
+  registers as `cutline`. The 32 tools include 26 upstream tools, the
+  project-folder import `fablecut_import_project`, `cutline_export` and four review tools.
 - **A local path is the user's own file.** A tool that takes a `path` reads
   that absolute path with the user's own permissions: any file the user can
   read, not only files inside the data directory. An import copies the file
@@ -49,6 +49,16 @@ where the two differ.
 
 The package's own documentation is `README.md`, `PATCHES.md` and the `cutline`
 Skill; they describe this installation, not upstream's.
+
+## Review tools
+
+Use timeline seconds. Inspect, preview and audit leave the editable timeline and playback position alone. Review notes are versioned separately. Keep the project ID and revision with each result. After an edit, repeat the affected queries.
+
+- `cutline_inspect {}` summarizes the open sequence. `mode:"time"` uses the playhead or explicit `time`, with `before` and `after` margins. `range` uses `[from,to)`. Other modes include `state`, `selection`, `shots`, `clips`, `media`, `audio`, `markers`, `keyframes`, `transitions`, `dialogue`, `asr`, `captions` and `semantic`. Use `fields`, `limit`, `offset` and `format:"json"` to control detail. A live view needs a visible, saved editor. Check selection truncation. Legacy subtitles are inferred from track names, layout and timing. To export confirmed plain text, use `fablecut_captions {export:"vtt",legacyTracks:["V2"]}`. This leaves clip types intact.
+- `cutline_preview {mode:"sheet",strategy:"cuts",count:12,vision:true}` returns JPEG cells with times, clip IDs and transition information. Strategies include `shots`, `uniform`, `cuts`, `captions`, `markers`, `changes` (give `fromVersion`) and `custom` (give `times`). Up to 24 samples. Narrow the time span for denser coverage. `frame` takes a single `time`. Vision measurements flag possible motion, composition changes and text over people. See the picture to judge meaning.
+- `cutline_preview {mode:"video",from:2,to:6,width:768}` returns a local MP4 path. For WAV use `mode:"audio"`. The default interval is 10 seconds, maximum 60. Use `tracks:["A1"]` to solo a track, `captions:false` to hide subtitles, `mix:false` for silent video or `mix:{A1:-6}` to set a temporary fader. `version` selects a saved snapshot. One preview at a time. For longer renders start with `action:"prepare"` and pass the returned `jobId` to `status` or `cancel`.
+- `cutline_audit {from:2,to:6}` checks timeline structure, cached words and source signals. `cutline_audit {previewJob:"<jobId>"}` measures a rendered preview on the current revision. Render a new preview after changing the timeline. Inspect `basis`, `coverage`, `notes` and `findings`. Pass each `next` object unchanged as arguments until null. Source levels omit automation and effects. Only a rendered mix measures the actual output. Technical flags are review candidates.
+- `cutline_review {action:"compare",fromVersion:1,toVersion:"current"}` reports changed fields and conservatively affected picture and audio intervals. Use the suggested `previews` for each side. `list` and `history` read notes. For long results follow `nextOffset` as `offset`. Read oversized records with `nextDetailOffset` as `detailOffset` at the same row offset. For `annotate` or `update`, send `projectId`, `baseRevision` from `revision` and `baseReviewRevision` from `reviewRevision`. On conflict, read again. An annotation uses `scope` (project, media, clip, track, caption, marker or range), `target` where applicable, `text`, optional `role`, `tags` and `status`. A range needs `from` and `to`. Update by `id` to resolve or reopen an issue. For translated captions, annotate the caption ID with `role:"spoken"`, the actual source-language phrase as `text`, and optionally `tags:["voice:<audio clip ID>"]`. Audit compares a unique nearby cached phrase and reports ambiguous or missing matches. Negative `startDelta` means the caption appears early.
 
 ## MCP connection (preferred — works from any session, any directory)
 
@@ -95,8 +105,22 @@ Every Claude Code session then has these tools:
   file and switches the clip's stems to it). See "Audio mix" below.
 - `fablecut_silence` — find the pauses in speech and, with `cut:true`, cut them out
   (extract on the targeted tracks, stems in step). See "Audio mix" below.
+- `fablecut_beats` — find a music clip's tempo, beat and drop; mark the beats, snap the
+  cuts to them, or re-cut a track's clips on the beat. See "Audio mix" below.
+- `fablecut_reframe` — reframe for another shape (9:16, 1:1, 4:5): a copy of the sequence
+  on that canvas whose shots follow the subject. See "Sequences" below.
+- `fablecut_highlights` — the best moments of long footage cut into a short edit, in a new
+  sequence. See "Sequences" below.
+- `fablecut_clips` — a long video (podcast, interview, talk, stream) into short clips in one
+  call: each part you pick becomes its own 9:16 sequence, framed on the subject, with a hook
+  title and captions, and can be exported. See "Sequences" below.
+- `fablecut_transcribe` — turn speech into words with times (local `whisper-cli`),
+  read them on the timeline, find a phrase and cut it out. See "Transcripts and
+  text-based editing" below.
+- `fablecut_captions` — caption clips from the transcript, timed word by word (subtitle,
+  karaoke, highlight, word pop and six more styles); export or import SRT / WebVTT. See "Captions" below.
 - `fablecut_export` — render the timeline to a file in `exports/` with the editor's own
-  Fast export (open tab, or headless Chrome / Edge). See "Export" below.
+  Fast export in the open editor tab. See "Export" below.
 - `fablecut_scopes` — measure the graded picture at a moment (levels, clipping, colour
   cast), as the editor's scopes see it; also what a grade layer or a clip's masks
   select. See "Color" and "Masks" below.
@@ -110,6 +134,9 @@ Every Claude Code session then has these tools:
   always the open one. See "Projects" below.
 - `fablecut_versions` — a project's saved versions: save one before big edits, compare
   a version with now, restore one (never destructive), mark the final cut. See "Versions" below.
+- `fablecut_workflows` — saved workflows: recipes of steps (and the tool calls that did
+  them) the user wants repeated on other projects. Save one, list them, show one and follow
+  it. See "Workflows" below.
 
 ### Token-efficient editing (important for agents)
 
@@ -237,53 +264,119 @@ Files: `index.html` + `style.css` + `app.js` (editor UI), `server.js` (API + hos
 `project.json` (the timeline — THE file to edit), `media/` (project footage),
 `library/` (default asset library, see below).
 
+### On a phone or tablet
+
+The same editor runs on a phone or tablet browser and arranges itself: `layout.js`
+picks **phone**, **tablet** or **desktop** from the window size and the pointer,
+and Settings → Screen → Layout overrides it for that browser. Nothing about the
+project depends on it: `project.json`, the preview's pixels and every export are
+the same on each, so an edit works whatever the user is holding.
+
+- What differs is where things are. On a phone the panels are sheets opened from
+  the tool bar at the bottom: **Media**, **Edit** (the Inspector, with a chip per
+  section), **Color**, **Mixer**, **Captions** (the Transcript). The ⋯ at the top
+  holds what the desktop top bar holds.
+- Say "tap" and "hold" instead of click and right-click when you guide someone
+  there. **⋯ → Gestures and shortcuts** lists every gesture.
+- The server answers only its own computer. To open it from a phone on the same
+  Wi-Fi, start it with `HOST=0.0.0.0 FABLECUT_ALLOWED_HOSTS=<the computer's IP> node server.js`
+  and open `http://<that IP>:7777` on the phone. Anyone on that network can then open
+  and change the project, so do it only on a network you trust.
+
 ## How Claude Code edits a video
 
-1. Ensure the server is running (background: `node server.js`, or `fablecut_status`).
-2. Put source files in `./media/` (copy them in, import via the UI / **+ URL**,
-   or `fablecut_import_media` with a local path or HTTPS URL).
-3. Read `project.json`, modify `media` / `clips`, **increment `revision`**, write it back.
-   (That is for a *direct file write*. `fablecut_set_project` does it for you:
-   send the document and the `baseRevision` it was read at, and leave the
-   revision alone.)
-4. The browser UI (if open) reloads instantly. The user previews/exports from the UI.
+1. Call `fablecut_status` to check the editor and open project.
+2. Use `fablecut_import_media` for a user-authorized local file or HTTPS media URL.
+3. Read `fablecut_get_project` and pass the returned revision as `baseRevision` to
+   `fablecut_patch_project` or `fablecut_set_project`. The server advances the revision.
+4. The open editor reloads the changes for preview and export.
 
-Rules:
-- **Prefer `fablecut_set_project`** over direct file writes — it detects conflicts
-  automatically (see the MCP section above). If you do write `project.json`
-  directly, read it **immediately** before writing (never write from a stale read:
-  if the user tweaked something in the UI between your read and write, that write
-  destroys their changes). The UI detects external changes by revision comparison,
-  so a write that does not bump `revision` is invisible to it.
-- Make each edit a single atomic write (read → modify → write once), and bump
-  `revision` (integer). Partial multi-step edits can be picked up half-finished.
 - New media entries may omit `duration` — the browser probes it and writes it back.
   If you need the duration yourself, re-read `project.json` after a second or two,
   or probe with ffprobe.
-- Don't edit `project.json` while the UI may be mid-drag — the UI defers external
-  reloads during gestures, then picks up the next change.
 - Only media files belong in `media/`: an upload or an import of an HTML page,
   a script, a font or any other non-media file is refused, because the folder
   is served from the editor's own origin. The asset *library* is the one place
   a font may live (`library/fonts/`) — a font is not media.
+- The user may be editing while you write: see "Editing at the same time" below.
+
+### Editing at the same time
+
+The user and an agent can edit one timeline at once; nothing is locked while
+either works. What happens when their changes meet:
+
+- **In the editor**, an edit the user hasn't saved yet (a drag in progress, a
+  title being typed, anything from the last moment) is merged with your change,
+  property by property. A clip's place in time (its track, start, duration and
+  in) counts as one value, since half of one move and half of another would be a
+  move nobody made. Where you both changed the same thing, the user's is kept.
+  Markers have no id, so they are matched by their time: a marker the user moved
+  while you changed it counts as removed and added, so their moved marker stays
+  and your change to it is lost; if you both moved it, both new markers stay.
+  While two markers share a time, the whole list counts as one value, so where
+  you both changed it the user's list is kept.
+- **While they drag, or keep typing**, your change waits until their hands are
+  free; a pause of about 0.7 s in their typing counts, and the cursor stays in
+  the field they were typing in.
+- **What of yours reaches the open timeline** (its clips, markers, compositions)
+  **is one undo step of its own** there: Ctrl+Z takes it back first, then their
+  own edits. Changes that land in the same sync share that step: several patches
+  sent while the user drags, or while they keep typing, land together when they
+  let go or pause, and one Ctrl+Z takes them all back. A typing pause of about
+  0.7 s lets a sync through while the field still has the cursor, so a patch
+  that arrives after they start typing again is a step of its own. Where the merge kept the user's value on one clip and yours landed on
+  another, the step holds what landed. There is no step while a composition is
+  open, when your change opened another sequence, or when it went to a sequence
+  that isn't open (`inSequence`); none for project settings (canvas, name,
+  background, the mix), which undo doesn't cover; and none when the open
+  timeline comes out of the merge unchanged (then Ctrl+Z goes straight to their
+  own edits).
+- **On your side**, `fablecut_patch_project` applies its ops to the latest
+  document, so the user's other changes stay. A property your patch sets
+  replaces what is there, including a value the user saved after you looked:
+  pass `baseRevision` when that matters, and the patch is refused as a CONFLICT
+  if the project moved past it. `fablecut_set_project` always requires the explicit
+  `baseRevision` of the submitted document. On a CONFLICT re-read and retry.
+  Pass `force` only when the user asks.
 
 ## The asset library (`./library/`) — default media
 
-Reusable assets, visible in the editor's left-panel tabs and never copied:
+Reusable assets, visible in the editor's left-panel tabs and never copied. The
+bin's tabs are **Project**, **Audio** (Music, SFX) and **Graphics** (Elements,
+SVG, Shapes, Templates); a group remembers the tab last open in it.
 
 | Folder      | Editor tab   | Purpose |
 | ----------- | ------------ | ------- |
-| `library/sfx/`      | **Sound FX** | whooshes, impacts, risers, UI clicks |
+| `library/sfx/`      | **SFX** | 30 sound effects in `starter/` that ship with FableCut, plus the user's own (the tab also searches sound effects online — see "Music") |
 | `library/elements/` | **Elements** | overlay art: alpha PNGs, light leaks, textures, stickers |
 | `library/svg/`      | **SVG**      | animated vector graphics **you author** (convention below) |
 | `library/fonts/`    | font editor  | `.ttf/.otf/.woff/.woff2`, auto-registered, family name = file name; a variable font draws every `weight` |
 | `library/presets/`  | Inspector → Motion → Presets | saved animation presets, one `.json` each (see "Presets and templates") |
 | `library/templates/`| **Templates** | saved templates, one `.json` each, listed after the built-in ones |
+| `library/workflows/`| — | saved workflows, one `.json` each (see "Workflows") |
 
-- List via `GET /api/library?dir=sfx|elements|svg|fonts|presets|templates` (recursive; subfolders OK).
+- List via `GET /api/library?dir=sfx|elements|svg|fonts|presets|templates|workflows` (recursive; subfolders OK).
 - To use one in the timeline, add a media entry whose `src` is its library path,
-  e.g. `{ "id":"m_x", "name":"whoosh.mp3", "kind":"audio", "src":"/library/sfx/whoosh.mp3" }`
+  e.g. `{ "id":"m_x", "name":"whoosh-short.mp3", "kind":"audio", "src":"/library/sfx/starter/whoosh-short.mp3" }`
   — then reference it from clips like any other media.
+
+**Sound effects that ship** (`library/sfx/starter/`, all mp3, peaking at about −1 dBFS (−1.4 … −0.95), free to use
+in any video with no credit — made from scratch by `scripts/make-sfx.js`):
+
+| file | length | use |
+|---|---|---|
+| `whoosh-short` · `whoosh-long` · `whoosh-low` · `whoosh-high` · `whoosh-double` | 0.45 · 1.2 · 0.8 · 0.5 · 0.57 s | a cut, a slide, text flying in; loudest in the middle, so start it about half its length before the cut |
+| `swoosh-fast` · `swoosh-airy` · `swipe` | 0.25 · 0.6 · 0.22 s | quick, light passes: UI moves, fast transitions |
+| `impact-boom` · `impact-hit` · `impact-punch` · `impact-thud` | 2 · 1.25 · 0.35 · 0.5 s | hits; they start at once, so put the start on the hit |
+| `riser-short` · `riser-long` · `riser-tension` | 1.6 · 3.5 · 2.5 s | build-ups; end it on the drop or reveal |
+| `downlifter` · `downlifter-boom` | 2 · 2.5 s | the fall after a drop; the boom lands 1.1 s in |
+| `pop-low` · `pop-mid` · `pop-high` | 0.16 s | stickers, captions, words popping in |
+| `click-soft` · `click-tick` · `click-button` | 0.07 · 0.05 · 0.14 s | UI clicks and taps (a cursor click in a screen recording) |
+| `ding` · `chime-two-tone` | 1.4 · 1.56 s | a bell; a two-note notification |
+| `camera-shutter` · `typewriter` · `glitch-short` · `glitch-stutter` · `heartbeat` | 0.12 · 0.69 · 0.4 · 0.7 · 1.32 s | a photo, typing on, a glitch cut, tension |
+
+Set each one's level with `volume` or `gain`: they are mastered loud, and under speech
+about −12 dB (`gain:-12`) usually sits right.
 - Dropping files into these folders live-refreshes the open UI.
 
 ## Authoring animated SVGs (the `svg` clip kind)
@@ -324,6 +417,24 @@ Skeleton:
 Examples in `library/svg/`: `sparkles.svg` (loop), `lower-third.svg`,
 `confetti-burst.svg`, `underline-swoosh.svg` (draw-on via stroke-dashoffset).
 
+**What ships.** `library/svg/` has 60 animated stickers: arrows and callouts
+(`curved-arrow`, `double-arrow`, `cursor-click`, `circle-around`, `scribble-circle`,
+`highlighter-swipe` — put it under a title —, `box-outline`, `number-marker`),
+badges (`sale-badge`, `top10-badge`, `4k-badge`, `best-badge`, `limited-badge`,
+`free-badge`), reactions (`react-laugh`, `react-wow`, `react-fire`, `react-100`,
+`react-thumbs-up`, `react-party`), social prompts without any platform's logo
+(`button-like`, `button-comment`, `button-share`, `button-follow`, `button-link`),
+accents (`twinkle-stars`, `underline-wave`, `brush-stroke`, `star-burst`,
+`doodle-stars`, `motion-lines`) and info (`timer-ring`, `quote-marks`, `checklist`,
+`route-line`), plus the earlier ones. `library/elements/` has full-canvas frames
+(`frame-polaroid`, `frame-film-strip`, `frame-rounded`, `frame-torn-paper`,
+`frame-phone`, `frame-laptop`, `frame-viewfinder`, `frame-vhs`, `frame-comic`,
+`frame-gradient`, `frame-tape`, `frame-postcard`), which go on a track above the
+footage with `fit:"stretch"`, and overlays (`overlay-dust`, `light-leak-pink`,
+`light-leak-gold`, `bokeh-warm`, `lens-flare` with `blend:"screen"`; `paper-texture`,
+`halftone` with `blend:"multiply"` at a lower `opacity`). The text on a sticker
+(`number-marker`'s digit, a badge's word) is plain SVG text: edit the file to change it.
+
 ## project.json schema
 
 ```jsonc
@@ -335,7 +446,7 @@ Examples in `library/svg/`: `sparkles.svg` (loop), `lower-third.svg`,
   // JPEGs to w×h. Clip x/y/scale stay relative to the composition center, not the frame.
   // Frame size is always even (yuv420p / libx264); 9:16 on 1280×720 → 404×720, not 405.
   "background": "#000000",                    // canvas color behind all clips (optional)
-  "revision": 7,                              // bump on every write!
+  "revision": 7,                              // assigned by the server
   "panSchema": 1,                             // 1 = pan-aware; omit only on pre-pan projects (UI migrates once)
   "markers": [ { "t": 2.5 }, { "t": 5.0, "label": "drop", "color": "red" } ],
   // ^ beat/cue markers: diamonds on the ruler (label shown beside them), snap
@@ -447,12 +558,13 @@ Examples in `library/svg/`: `sparkles.svg` (loop), `lower-third.svg`,
 | `fit` | "contain" | contain · cover (fill canvas, crop overflow) · stretch · none (native px) |
 | `cropL` `cropR` `cropT` `cropB` | 0 | % of the source trimmed off each edge |
 | `cornerRadius` | 0 | px, rounded corners — the PiP look |
+| `reframe` | — | set by Reframe (`"follow"` or `"centre"`): the clip's `fit` and position are Reframe's own, so running it again replaces them (see "Sequences") |
 | `flipH`, `flipV` | false | mirror |
 
 **Filter / color** (video/image/svg):
 | prop | default | notes |
 |---|---|---|
-| `filterPreset` | "none" | one of: cinematic · teal-orange · noir · vintage · faded · warm · cold · pop · dreamy · retro · bw-soft · cyberpunk · sunset · midnight. Combines non-destructively with the sliders below. |
+| `filterPreset` | "none" | one of: cinematic · teal-orange · noir · vintage · faded · warm · cold · pop · dreamy · retro · bw-soft · cyberpunk · sunset · midnight · fresh · soft-skin · bright-day · clean · tasty · golden · crisp · vivid-sky · lush-green · desert · ocean · 70s · 80s · 90s-cam · polaroid · sepia-tone · moody · dusk · rainy · neon-night · pastel · matte · bw-high · bw-film · silver · cyanotype · faded-film. Combines non-destructively with the sliders below. |
 | `brightness` `contrast` `saturation` | 100 | % (100 = neutral) |
 | `hue` | 0 | degrees |
 | `temperature` | 0 | −100 (cool blue) … +100 (warm orange) |
@@ -476,7 +588,7 @@ These are quick looks. For real grading use `props.grade` (see "Color" below).
 | `chromaKey` | "" | hex key color, e.g. `"#00ff00"` for green screen ("" = off) |
 | `chromaTolerance` | 26 | 0–100, how much color distance is keyed out |
 | `chromaSoftness` | 12 | 0–100, edge feather + spill suppression |
-| `bgRemove` | false | AI person cut-out (MediaPipe, loads from CDN on first use; needs internet once) |
+| `bgRemove` | false | AI person cut-out using MediaPipe |
 
 **Audio / time** (video/audio):
 | prop | default | notes |
@@ -495,11 +607,11 @@ These are quick looks. For real grading use `props.grade` (see "Color" below).
 | `fontSize` | 72 | px |
 | `color` | "#ffffff" | fill |
 | `color2` | "" | if set: vertical gradient fill color→color2 |
-| `font` | "Segoe UI" | system font, a `library/fonts` family, or ANY Google Font name — unknown names are fetched from Google Fonts automatically |
+| `font` | "Segoe UI" | system font or a family in `library/fonts/` |
 | `bold` / `weight` | true / 0 | `weight` (300–900) overrides `bold` when non-zero |
 | `italic` `uppercase` | false | |
 | `align` | "center" | left · center · right · **justify** (inserts spaces between words to fill the text box width, or ~85% of the canvas when no box) |
-| `boxW` `boxH` | 0 | px text box; **0 = hug content**. When both > 0, corner handles resize the box (not `scale`). Default: fixed `fontSize`, word-wrap inside the box. |
+| `boxW` `boxH` | 0 | px text box; **0 = hug content**. When both > 0, corner handles resize the box (not `scale`). Default: fixed `fontSize`, word-wrap inside the box. The background fills the box only with `bgShape:"box"`. |
 | `boxFit` | false | when a box is set: `false` = wrap at fixed font size; `true` = scale font down (up to `fontSize`) so the whole text fits |
 | `vAlign` | "middle" | top · middle · bottom — vertical alignment of the text block inside the box |
 | `direction` | "auto" | auto · ltr · rtl — `auto` detects per line (Hebrew/Arabic → RTL); all `textAnim` modes honor reading direction (wipe, typewriter reveal, word/letter layout) |
@@ -509,12 +621,18 @@ These are quick looks. For real grading use `props.grade` (see "Color" below).
 | `glow` | 0 | neon glow strength (0–100); replaces the drop shadow |
 | `glowColor` | "" | glow color ("" = use the text color) |
 | `strokeWidth` `strokeColor` | 0, "#000" | text outline |
-| `bgColor` `bgOpacity` | "#000", 0 | rounded pill behind each line |
-| `textAnim` | "none" | typewriter · word-pop · word-slide · karaoke · **letter-pop** (per-character entrance; Arabic/Indic auto-fallback to per-word clusters so joined letters shape correctly) · **wave** (looping per-character ride; same shaping fallback) · **bounce** (looping per-word hop) · **shake** (looping jitter) · **clip-reveal** (wipe-mask sweep, per line) · **zoom-in** (scale + opacity settle) · **font-cut** (rhythmically swaps typeface, then settles — see `fontCutSet`) · **rise-mask** (line rises from behind its baseline, lower-third reveal) |
+| `bgColor` `bgOpacity` | "#000", 0 | text background, drawn when `bgOpacity` > 0 (shape set by `bgShape`) |
+| `bgShape` | "lines" | **lines** = a rounded pill hugging each line; wrapped lines that would overlap meet halfway instead, as one shape · **box** = one rounded box: the `boxW`×`boxH` text box when the clip has one (a brand box or lower-third taller than its text), else the whole text block plus padding. The background *is* the box only in `box`; in `lines` the pills follow the lines, which a text box still shapes (`boxFit` sets the font size, `vAlign` moves them, the box clips them) |
+| `textAnim` | "none" | typewriter · **word-appear** (each word is simply there from its start: in place, no scale, slide or fade — the clean reveal for a line cut to a voice) · word-pop · word-slide · karaoke · **highlight** (every word shown; the one being said in `highlightColor`) · **letter-pop** (per-character entrance; Arabic/Indic auto-fallback to per-word clusters so joined letters shape correctly) · **wave** (looping per-character ride; same shaping fallback) · **bounce** (looping per-word hop) · **shake** (looping jitter) · **clip-reveal** (wipe-mask sweep, per line) · **zoom-in** (scale + opacity settle) · **font-cut** (rhythmically swaps typeface, then settles — see `fontCutSet`) · **rise-mask** (line rises from behind its baseline, lower-third reveal) |
 | `wordRate` | 0.15 | seconds per word (typewriter: /4, letter-pop: /3 per character); also staggers `clip-reveal`/`zoom-in`/`rise-mask` per line |
+| `wordTimes` | — | `[[start, end], …]`, one pair per word (seconds from the clip's start): word-appear, word-pop, word-slide, karaoke and highlight follow these instead of `wordRate` — a caption timed to speech. If the text is edited to another number of words they are spread over the clip. See "Captions" |
+| `highlightColor` | "#ffd166" | the colour of the word being said in `highlight` |
+| `count` | 0 | the number printed wherever `text` says `{count}` — **animatable**: keyframe it and the number rolls (a year, a price, a score). Everything around the token stays as typed: `"${count}M"`, `"{count}% faster"` |
+| `countDecimals` · `countSeparator` | 0 · "" | decimals shown (0…4) · thousands separator: "" (1896) · "," (1,896) · "." (1.896, with a decimal comma) |
+| `caption` · `captionStyle` | — | set on caption clips (see "Captions"): how they are found, replaced and exported |
 | `textPath` | — | set the title along a path: one shape item (`path`, `line`, `ellipse`, `rect`, `polygon`, `star`) whose outline is the baseline; more lines follow on parallel curves below it. See "Motion paths, motion blur and text on a path" |
 | `pathOffset` · `pathAlign` | 0 · "start" | where along the path the text sits (% of its length, keyframable, wraps on closed paths) · which end of the text sits there: start · center · end |
-| `fontCutSet` | (curated) | array of font family names cycled by `font-cut`, e.g. `["Anton","Bebas Neue","Archivo Black","Oswald"]`; each is auto-loaded |
+| `fontCutSet` | (curated) | array of font family names cycled by `font-cut`, e.g. `["Anton","Bebas Neue","Archivo Black","Oswald"]`; use locally available fonts |
 
 **Title styles (one-tap cohesive looks).** Text clips created in the UI now
 rotate through curated styles so titles vary instead of all looking basic (the
@@ -533,10 +651,43 @@ dropdown + Shuffle), or reproduce it from an agent by writing the same props:
 | `subtitle` | Roboto | small, bottom, bg pill, `karaoke` |
 | `boldRise` | Archivo Black | uppercase, lower third, `rise-mask` |
 | `luxury` | Cinzel | uppercase, cream→gold gradient, wide `letterSpacing`, `clip-reveal` |
+| `popOutline` | Montserrat 900 | uppercase, gold with a dark outline, `letter-pop` |
+| `boxed` | Inter 800 | dark text on a white box, lower third, `word-slide` |
+| `headline` | Montserrat 900 | uppercase, outlined, the word being said in pink (`highlight`) |
+| `comic` | Bangers | yellow with a thick outline, tilted −3°, `bounce` |
+| `typewriter` | Special Elite | cream, lower-left, `typewriter` |
+| `minimal` | Inter 300 | uppercase, very wide `letterSpacing`, no shadow, `rise-mask` |
+| `script` | Great Vibes | white→blush gradient, `clip-reveal` |
+| `retro` | Monoton | uppercase, pink `glow`, `letter-pop` |
+| `sticker` | Fredoka 700 | white on a violet box, tilted −2°, lower third, `word-pop` |
+| `glitch` | Russo One | uppercase, red `glow`, `shake` |
+| `cinematic` | Cormorant Garamond 500 | uppercase, wide `letterSpacing`, `rise-mask` |
+| `stencil` | Saira Stencil One | uppercase, gold, `clip-reveal` |
+| `gradientPop` | Poppins 800 | pink→violet gradient, `word-pop` |
+| `chalk` | Cabin Sketch | chalk white, `letter-pop` |
+| `marker` | Permanent Marker | tilted −2°, lower-left, `word-slide` |
+| `newspaper` | Playfair Display 900 | dark text on a paper box, lower third, `clip-reveal` |
+| `tech` | Orbitron 700 | uppercase, cyan `glow`, wide `letterSpacing`, `typewriter` |
+| `softGlow` | Quicksand 600 | warm soft `glow`, `zoom-in` |
+| `slab` | Alfa Slab One | outlined, lower third, `rise-mask` |
+| `editorial` | DM Serif Display | italic, lower-left, `clip-reveal` |
+| `bubble` | Baloo 2 800 | white with a thick pink outline, `bounce` |
+| `retroGame` | Press Start 2P | small pixel type, yellow, outlined, `typewriter` |
+| `signature` | Allura | large script, lower-left, `clip-reveal` |
+| `rounded` | Nunito 900 | dark text on a yellow pill, lower third, `word-pop` |
+| `bigCaps` | Oswald 700 | very large, uppercase, `zoom-in` |
+| `sunsetGradient` | Archivo Black | uppercase, gold→red gradient, `word-slide` |
+| `lowerBar` | Lato 700 | white on a red box, lower-left, `rise-mask` |
 
-**Rule for agents: vary the font per title — never reuse one font across a whole
-edit.** Any Google Font name auto-loads; the display faces above ship in
-`library/fonts/`. Placement props (`x`/`y`) are canvas-aware in the styles
+**Rule for agents: give an edit one look and keep it.** Pick one font family for
+all its titles (at most a second one for small labels), about three colours, and
+one idea per line of text. Get variety from size, weight, case, placement and
+timing, and from what the picture does on each line — a new font on every title
+reads as a template dump. Choose the font for the subject; don't default to the
+same one in every project, and never ship the plain `Segoe UI` default. The
+styles above are starting points: take one, then carry its font and colours
+through the rest of the edit. Choose a system font or one from `library/fonts/`.
+Placement props (`x`/`y`) are canvas-aware in the styles
 (lower third ≈ `y: height*0.30`).
 
 Switching the style on an **existing** title (inspector dropdown/Shuffle) only
@@ -568,11 +719,18 @@ plays and exports. See "Compositions (nested sequences)".
 **Animatable props** (usable in `keyframes`): x, y, scale, rotation, opacity, anchorX, anchorY, trimStart, trimEnd, trimOffset, pathOffset,
 volume, pan, duck, speed, brightness, contrast, saturation, hue, blur, grayscale, sepia,
 invert, temperature, tint, vignette, cornerRadius, shake, rgbSplit, grain,
-fontSize, letterSpacing, glow.
+fontSize, letterSpacing, glow, count.
 
 **Transition types**: fade · slide-left/right/up/down · zoom · wipe (=wipe-left)
 · wipe-right/up/down · iris (circular) · spin · blur · whip (whip-pan) ·
-glitch (RGB split + jitter) · pop (overshoot scale — stickers/captions).
+glitch (RGB split + jitter) · pop (overshoot scale — stickers/captions) ·
+dip-black / dip-white (through black or white, not transparency) · flash ·
+cross-zoom (zoom through with blur) · zoom-spin · whip-up / whip-down · drop
+(falls out the bottom; in: drops in from the top) · flip-x / flip-y (turns
+edge-on like a card) · squeeze · rotate · shake. Shape transitions cut the
+picture to a shape that closes (out) or opens (in): wipe-diagonal ·
+wipe-diagonal-reverse · barn-door · barn-door-vertical · clock (a sweep from
+twelve o'clock) · blinds · blinds-vertical · heart · star · diamond.
 
 ### Audio mix
 
@@ -699,6 +857,33 @@ edits the key under the playhead. Agents:
   as amber bands, **Cut N** extracts them (one undo step), **Clear** removes the
   marks. The marks drop when the timeline, a clip's file, speed or level, or the
   frame rate changes.
+- **Beats** — `fablecut_beats {clipId, markers?, snap?, retime?, every?, force?}`
+  listens to a music clip (an audio clip, or a video's sound) and finds its tempo
+  (BPM), a **steady beat grid** — the tempo's period, phased and fitted to the
+  hits, so it doesn't drift over a song — and the drop, all in timeline seconds
+  through the clip's in point and speed. On its own it only reports. Then, in one
+  revision: `markers:true` puts a cyan marker on every beat (other markers stay, and a
+  beat that already has one keeps it);
+  `snap:true` (or `{tracks, maxShift}`) rolls each cut on the targeted video tracks
+  to the nearest beat within half a beat — a roll, so nothing else moves and
+  linked stems follow; a cut whose clips have no spare footage to reach the beat
+  stays where it is, and the reply says how many; `retime:{track?, every?, from?}`
+  lays a track's clips (default the lowest video track with clips) back to back
+  on the beat, `every` beats each (1, 2, 4, 8 or 16; default 2), from the first
+  beat at or after `from` (default the music's start), in their order — a clip
+  whose footage runs out gets fewer beats, clips past the music keep their
+  length, and one with less than a beat of footage refuses the whole re-cut.
+  Locked clips are left alone by snap and refuse retime, unless `force:true`
+  (only when the user asked). A version is kept before snap or retime; if saving it
+  fails, the edit still goes ahead and the reply says so in a warning. A re-cut clip
+  that gets shorter loses the keyframes past its new end, and its transitions are
+  kept no longer than the clip, as with a trim. The music clip itself (and its linked
+  stems) is never re-cut, even when it sits on the track being re-cut. Cuts land
+  on whole frames. A clip with a speed ramp is refused: its music doesn't keep
+  time on the timeline. In the editor: the Inspector's **Beats** section on an
+  audio or video clip — **Find beats** shows the beat as ticks across the
+  timeline and the BPM and drop below; then **Mark**, **Snap cuts**, and
+  **Re-cut** a track every N beats (each one undo step).
 - In the editor, each audio clip shows its **volume line** (yellow; dashed =
   after ducking): drag it to change the level, Ctrl/Cmd-click to add a keyframe,
   drag a point to move it, Alt-click or double-click to remove one. The corner
@@ -707,6 +892,129 @@ edits the key under the playhead. Agents:
   shaping, **duck** for dipping under dialogue, the **track fader** to
   balance whole lanes (dialogue against the music bed), and a **bus** when
   several lanes need the same processing or one fader.
+
+### Transcripts and text-based editing
+
+FableCut turns the speech in a clip into **words with times**, so an edit can be
+read, searched and cut like text. Keep the editor tab open for recognition.
+Cutline uses the local `whisper-cli` executable and the single model configured
+with `CUTLINE_WHISPER_MODEL`. Use `language` to specify a Whisper language code
+such as `en`, `es` or `ja`, or leave it at automatic detection.
+
+**One transcript per file**, kept by the server in `analysis/transcripts/`:
+`{v, src, model, language, duration, created, words:[[text, start, end], …]}`,
+times in seconds of the file. Like a proxy it belongs to the file's size and
+modification time, so a replaced or re-rendered file has none until it is
+transcribed again. It is not stored in `project.json`, so it never bloats the
+timeline, and every clip and sequence that uses the file reads the same one.
+
+**On the timeline** a clip shows the words its window of the file holds, placed
+through its `in` point and `speed` (a word counts when its middle is inside the
+clip). A clip with a speed ramp is left out, and so are disabled clips and pictures
+whose sound is off.
+
+**Cutting words** extracts on the targeted tracks, from just before the first word
+to just before the word after the last one: the pause after the cut goes too, the
+pause before it stays. Cuts land on whole frames, never in a neighbouring word or
+past the clip. Several cuts go last first, as one undo step (one revision for an
+agent): later material moves up, linked stems stay in step, and locked clips stay
+put — **lock the music bed first** if it should keep running under the tightened
+edit. Find matches whole words and ignores case, accents, punctuation and spacing:
+"ai powered" finds "A.I.-powered", and "cat" doesn't find "category".
+
+In the editor, the **Transcript** tab beside the Inspector:
+
+- **Transcribe** works on the selected clips' files (a selection with no speech,
+  such as a title, transcribes nothing), else on every file on the timeline that
+  has no transcript yet; once every file has one (an agent may
+  have made them), it reads **Transcribe again** and redoes them all.
+- The timeline's words, in paragraphs with timecodes. Click a word to go there;
+  the word under the playhead is underlined and followed while playing. ⇧-click or
+  drag to select a run of words, then press **Delete** (or **Cut**) to extract it.
+- **Find words** marks every match, Enter steps through them, and **Cut N**
+  extracts them all. **Copy** copies the text with its timecodes.
+
+**Agents** use `fablecut_transcribe`. Speech recognition runs in the open editor tab.
+To use existing local timings, pass `{mediaIds:["m_1"], import:{language:"en",
+words:[["Hello",0.1,0.5],["there",0.6,1.0]]}}`. Each entry gives text, start and
+end in file seconds. This saves a transcript for that file and skips recognition.
+Use `again:true` to replace a saved transcript only when requested.
+
+- `{}` transcribes every clip with sound that has no transcript yet, then returns
+  the timeline's words as timed lines: `[0:12.08] Open the demo, nothing to install.`
+  `clipIds` limits it to some clips; `from` / `to` limit the time (the reply stops
+  at 300 lines); `mediaIds` reads whole files in file seconds instead.
+- `language:"es"` and `again:true` request a new transcription in Spanish.
+- `find:"phrase"` (or a list) reports each place it is said, with its span, the words
+  around it and how much cutting them would remove; `cut:true` extracts them
+  (`tracks` and `force` as for `fablecut_silence`). A version of the project is kept
+  before the cut.
+
+Whisper writes clean text: it often leaves out fillers ("um", "uh") and false
+starts, so find those by ear (`fablecut_silence` for the pauses), not by text. Word
+times are good to about a tenth of a second; listen to a cut that matters, or
+check it with `fablecut_frame`.
+
+### Captions
+
+Captions are made from a transcript (see "Transcripts and text-based editing"):
+the timeline's words are grouped into captions, and each caption is an ordinary
+**text clip** with `wordTimes` (each word's start and end), so its animation follows
+the speech word by word, and `caption: true`, so captions can be found, replaced
+and exported as a group. Because they are text clips they render the same way in
+preview and export (burned into the picture), and the Inspector restyles them like
+any title.
+
+| style | look |
+|---|---|
+| `subtitle` (default) | plain text on a dark bar, low on the frame, up to two lines |
+| `karaoke` | bold outlined text; each word lights up as it is said |
+| `highlight` | big uppercase outlined words, the one being said in a colour (`highlightColor`) — the short-video look; up to five words |
+| `pop` | one to three big words at a time, each popping in as it is said |
+| `boxed` | dark text on a white box, each word sliding in as it is said |
+| `neon` | uppercase with a cyan glow, words popping in |
+| `minimal` | small plain text, low on the frame, no animation |
+| `comic` | yellow comic lettering with a thick outline, up to five words |
+| `typed` | typewriter type on a dark bar, words sliding in |
+| `yellow` | bold yellow uppercase, the word being said in white |
+
+A new caption starts at a pause of 0.6 s or more, after a sentence, after a comma
+once it has three words, or when it would run too long (lines, words or seconds).
+Lines are as long as fit the canvas at the style's size: sizes follow the
+canvas's shorter side, so a 9:16 reel gets narrower captions than a 16:9 video.
+Each caption stays about a quarter of a second after its last word, never into
+the next one, and starts and ends on whole frames.
+
+They go on the video lane captions are already on; otherwise on the top video
+lane when nothing is there while they run, else on a new lane above it. Making
+captions again **replaces** the ones there. Make them **after the cutting is done**:
+a cut through a caption shortens it but doesn't re-time its words, so make them
+again after you change the edit. The editor says so for a moment whenever an edit shortens a caption.
+
+In the editor, the **Captions** row of the **Transcript** tab: pick a style, then
+**Add captions** (one undo step). **SRT** and **VTT** download the timeline's
+captions as a subtitle file; **Import…** places the captions of an SRT or WebVTT
+file instead, re-broken to the style's line length, with their words spread over
+each caption. Select a caption to restyle it in the Inspector: the **Highlight**
+colour sits under **Animation**, and a note says its words follow the speech.
+
+**Agents** use `fablecut_captions`:
+
+- `{}` or `{style:"highlight"}` makes captions from every clip with sound
+  (transcribing what has no transcript yet, as `fablecut_transcribe` does), and
+  answers with where they went and the first few. `clipIds`, `from` / `to` limit
+  it; `lines`, `words` and `size` (a scale on the style's size) adjust it;
+  `track` picks the lane; `replace:false` keeps the captions already there.
+- `{export:"srt"}` or `{export:"vtt"}` writes the captions that show (not disabled,
+  not on a disabled track) to `exports/<project name>.srt` or `.vtt`, adding a number
+  when that name is taken (`<project name> 2.srt`), and returns the path: use that one.
+- `import` accepts SRT or WebVTT text or an authorized absolute path to a `.srt` or `.vtt` file up to 8 MiB.
+- `{remove:true}` deletes every caption clip. Locked captions are left alone and
+  refuse the call unless `force:true`.
+- Check one with `fablecut_frame {time}` while a word is being said. Restyle them
+  all with `updateClip` (e.g. `props:{highlightColor:"#22d3ee", y:500}`) on each
+  caption id from the compact view, which lists a caption as
+  `[5 words timed to speech]` instead of its times.
 
 ### Color
 
@@ -834,7 +1142,7 @@ long way — ±0.02…0.05 on lift and offset, ±0.05…0.15 on gamma and gain.
   starts the layer from scratch (keeping its name), `remove:true` deletes it.
   `ids:[…]` works too.
 - `fablecut_scopes {time}` renders the graded frame at `time` (default: the
-  playhead) exactly as export would — an open editor tab, else headless — and
+  playhead) exactly as export would — the open editor tab — and
   returns numbers: luma min / 1st percentile / median / mean / 99th percentile /
   max (0–1), the % of pixels at pure black and pure white, mean R/G/B, average
   saturation, and the midtones' colour cast (hue name, hue angle, strength;
@@ -863,6 +1171,19 @@ A sky: `qualifier:{hue:[210, 50, 25], luma:[0.45, 1, 0.1]}` with `hueSat:[[210, 
 A vignette or a relight: a feathered ellipse `mask` with `invert:true` and
 `exposure:-0.5`, or without `invert` and `exposure:+0.3` on a face; give it
 `keys` to follow a move.
+
+**Looks.** A look is a ready-made primary grade: warm-film · cool-film ·
+bleach-bypass · cross-process · day-for-night · teal-orange · matte · golden-hour ·
+moody-green · pastel · high-key · low-key · print-70s · camcorder-90s · sepia ·
+selenium-bw · bw-contrast · bw-soft · cinematic-cool · blockbuster · drama · summer ·
+winter · night-city. Applying one replaces the clip's primary grade (its layers stay),
+at a strength from 0 to 100 %: every key is scaled from neutral, so 50 % is half the
+look. After that it is an ordinary grade: the wheels, sliders and curves show it and
+edit it. In the editor: the **Look…** menu under **Copy / Paste** on the Color tab,
+with the strength slider beside it (one undo step per change). Agents:
+`{op:"setGrade", id, look:"teal-orange", strength?:0.6}`; with `grade` as well, the
+grade merges on top of the look (`{look:"warm-film", grade:{exposure:0.2}}`).
+An unknown look refuses the patch.
 
 Workflow for matching shots: grade the hero shot, measure it, then grade every
 other shot of the scene until its median and cast land near the hero's. In the
@@ -1055,8 +1376,7 @@ In the editor:
   move. Progress shows in the Inspector, and **Esc** stops it and keeps what
   it has. Each finished track is one undo step.
 
-**Agents:** `fablecut_track` runs the tracker in the editor (an open tab, else
-headless Chrome / Edge) and saves the result:
+**Agents:** `fablecut_track` runs the tracker in the open editor tab and saves the result.
 
 - `{clip, point:{x:0.62, y:0.4}, at:12}` follows a spot from `at` to the
   clip's end. `region:{x, y, w, h}` gives the area instead, `size` sets a
@@ -1382,10 +1702,10 @@ stay, so an In, an Out and a loop on another channel live side by side.
 
 | group | presets |
 |---|---|
-| In | `fade-in` · `pop-in` · `slide-up-in` · `slide-down-in` · `slide-left-in` (from the right) · `slide-right-in` (from the left) · `drop-in` · `zoom-in` · `spin-in` · `whip-in` (with motion blur) · `rise-blur` · `draw-on` (shape layers) |
-| Out | `fade-out` · `pop-out` · `slide-up-out` · `slide-down-out` · `slide-left-out` · `slide-right-out` · `zoom-out` · `spin-out` · `whip-out` · `sink-blur` · `draw-off` |
-| At (emphasis) | `pulse` · `shake` · `wobble` · `bounce` · `flash` |
-| Loop | `float` · `breathe` · `sway` · `spin` · `wiggle` |
+| In | `fade-in` · `pop-in` · `slide-up-in` · `slide-down-in` · `slide-left-in` (from the right) · `slide-right-in` (from the left) · `drop-in` · `zoom-in` · `spin-in` · `whip-in` (with motion blur) · `rise-blur` · `draw-on` (shape layers) · `swing-in` · `elastic-in` · `focus-in` · `glitch-in` · `roll-in` · `track-in` (titles: the letters close in) |
+| Out | `fade-out` · `pop-out` · `slide-up-out` · `slide-down-out` · `slide-left-out` · `slide-right-out` · `zoom-out` · `spin-out` · `whip-out` · `sink-blur` · `draw-off` · `swing-out` · `elastic-out` · `focus-out` · `glitch-out` · `roll-out` · `track-out` |
+| At (emphasis) | `pulse` · `shake` · `wobble` · `bounce` · `flash` · `heartbeat` · `jello` · `rubber-band` · `tada` · `nod` |
+| Loop | `float` · `breathe` · `sway` · `spin` · `wiggle` · `pendulum` · `drift` · `glow-pulse` (titles) |
 
 Every In / Out / At preset is 0.35–1 s long; `length` stretches it (a clip
 shorter than the preset squeezes it in). A saved preset is a JSON file in
@@ -1401,7 +1721,7 @@ shorter than the preset squeezes it in). A saved preset is a JSON file in
 `t` is seconds into the preset (for a loop, 0…1 of the clip). Channels: `x y
 scale rotation opacity blur anchorX anchorY trimStart trimEnd trimOffset
 brightness saturation hue grayscale shake rgbSplit glow fontSize letterSpacing
-pathOffset`.
+pathOffset count`.
 
 **Templates.** Placing one adds its own comp (so two lower thirds can show two
 names) and a comp clip showing it with `fit:"contain"`; a template made for
@@ -1420,12 +1740,45 @@ what makes it a template:
 | `lower-third-bar` | Lower third — Bar | 1920×1080 | 5 s | `name` `title` `accent` `panel` |
 | `lower-third-underline` | Lower third — Underline | 1920×1080 | 5 s | `name` `title` `accent` |
 | `lower-third-boxes` | Lower third — Boxes | 1920×1080 | 5 s | `name` `title` `accent` `box` |
+| `lower-third-line` | Lower third — Minimal line | 1920×1080 | 5 s | `name` `title` `accent` |
+| `lower-third-gradient` | Lower third — Gradient tag | 1920×1080 | 5 s | `name` `title` `from` `to` `panel` |
+| `lower-third-split` | Lower third — Split box | 1920×1080 | 5 s | `name` `title` `accent` `box` |
+| `lower-third-pill` | Lower third — Rounded pill | 1920×1080 | 5 s | `name` `title` `accent` `pill` |
+| `lower-third-news` | Lower third — News, two lines | 1920×1080 | 6 s | `label` `headline` `subline` `accent` `bar` |
+| `title-intro` | Title — Big intro | 1920×1080 | 4 s | `kicker` `title` `accent` |
+| `title-chapter` | Title — Chapter card | 1920×1080 | 4 s | `number` `label` `title` `accent` `background` |
+| `title-countdown` | Title — 3, 2, 1 | 1920×1080 | 3 s | `accent` `numbers` `background` |
+| `title-location` | Title — Location card | 1920×1080 | 5 s | `place` `detail` `accent` |
+| `title-date` | Title — Date stamp | 1920×1080 | 5 s | `date` `time` `color` |
 | `logo-ring` | Logo — Ring reveal | 1920×1080 | 4 s | `logo` `brand` `accent` |
 | `logo-slam` | Logo — Slam | 1920×1080 | 3.5 s | `logo` `accent` |
 | `logo-lines` | Logo — Lines | 1920×1080 | 4 s | `logo` `tagline` `lines` |
+| `logo-glitch` | Logo — Glitch | 1920×1080 | 3.5 s | `logo` `brand` `color` |
+| `logo-sweep` | Logo — Light sweep | 1920×1080 | 4 s | `logo` `brand` `shine` |
 | `social-story` | Story — Headline (9:16) | 1080×1920 | 6 s | `headline` `subline` `button` `accent` `background` |
 | `social-quote` | Post — Quote (1:1) | 1080×1080 | 6 s | `quote` `author` `accent` `background` |
 | `social-end-card` | End card — Follow (16:9) | 1920×1080 | 6 s | `heading` `button` `accent` `background` |
+| `social-question` | Post — Question (1:1) | 1080×1080 | 6 s | `label` `question` `footer` `accent` `card` `background` |
+| `social-carousel` | Post — Carousel cover (4:5) | 1080×1350 | 6 s | `number` `headline` `swipe` `accent` `background` |
+| `social-end-two` | End screen — Two videos (16:9) | 1920×1080 | 10 s | `heading` `left` `right` `accent` `background` |
+| `social-link-bio` | Story — Link in bio (9:16) | 1080×1920 | 6 s | `title` `handle` `sub` `background` |
+| `social-price` | Post — Price tag (1:1) | 1080×1080 | 6 s | `product` `label` `price` `old` `accent` `background` |
+| `callout-arrow` | Callout — Arrow and label | 1920×1080 | 4 s | `label` `accent` `arrow` |
+| `callout-circle` | Callout — Circle highlight | 1920×1080 | 4 s | `label` `accent` |
+| `callout-steps` | Callout — Numbered steps | 1920×1080 | 6 s | `steps` `accent` `panel` |
+| `callout-before-after` | Callout — Before / after | 1920×1080 | 5 s | `before` `after` `accent` `divider` |
+
+Lower thirds, titles and callouts are transparent, to lay over footage, except
+`title-chapter` and `title-countdown`, which fill the frame with their own
+background (set `background` or place them between shots); the
+callouts are drawn round the centre of the frame, so move their clip (`x`, `y`)
+onto the thing they point at (`callout-arrow`'s arrowhead sits 250 px right of and
+64 px above its centre on a 1920×1080 canvas, so offset the clip by that). `callout-steps` lines its circles up with the first
+three lines of `steps`. `social-end-two` leaves two 16:9 frames, 720×405 at
+x ±400, y 40 of its 1920×1080: on a 1920×1080 canvas, put the next videos on
+them (a 1920×1080 clip at `scale: 0.375`), or a platform's end-screen elements.
+`callout-before-after` goes over two shots: the before on V1, the after on V2
+with a `rect` mask on its right half, and the template on V3.
 
 Field types: `text` (a string), `color` (`#rgb`, `#rrggbb` or `#rrggbbaa`) and
 `media` (a media id of a picture: image, svg or video; the clip's kind follows
@@ -1445,7 +1798,7 @@ preset or template whose name a built-in already has is saved as
 "<name> (saved)".
 
 In the editor: the bin's **Templates** tab lists them by group (Lower thirds,
-Logo animations, Social, then Saved); drag one onto the timeline or click ＋.
+Titles, Logo animations, Social, Callouts, then Saved); drag one onto the timeline or click ＋.
 The Inspector's **Template** section on its clip edits the fields, its
 **Length**, and offers **Use W×H canvas** when the template was made for
 another shape. Right-click a comp in the Project tab → **Save as template**
@@ -1477,6 +1830,9 @@ Recipes: **name every speaker** — `addTemplate lower-third-bar` once per
 speaker with `fields:{name, title}`; **branded intro** — `addTemplate logo-ring`
 with `fields:{logo:"<your logo's media id>", brand, accent}` at 0;
 **vertical teaser** — set the canvas to 1080×1920, `addTemplate social-story`;
+**point at something** — `addTemplate callout-arrow` with `fields:{label}`, then
+`updateClip` its comp clip's `props:{x, y}` so the arrowhead sits on the subject
+(the arrowhead is at +250, −64 from the clip's centre, so subtract that from the subject's position);
 **house style** — build a comp the way you like it, `saveTemplate`, then place
 it in every project; **titles that arrive and leave the same way** —
 `applyPreset` an In and an Out on every title in one patch.
@@ -1484,8 +1840,8 @@ it in every project; **titles that arrive and leave the same way** —
 ### Media management
 
 The Project bin knows each file's details and helps find, group and track
-footage. Everything here is organization: none of it changes what plays or
-exports.
+footage. The bin's organizing (details, favorites, tags, collections, search)
+keeps playback and export unchanged.
 
 **Metadata.** The editor reads every file in `media/` and `library/` with
 ffprobe (via `GET /api/media-info`) and writes what it finds onto the media
@@ -1685,7 +2041,10 @@ list short without deleting anything.
 
 ### Versions
 
-Every edit is saved as it happens, and undo covers the session. **Versions** are
+Every edit is saved as it happens, and undo covers the session. An edit that
+reaches the open editor from outside (an agent, another tab) is one undo step of
+its own there: Ctrl+Z takes it back first, then the user's own edits (not while a
+composition is open, or when the edit opened another sequence). **Versions** are
 what you come back to later: full copies of a project, kept beside it, that are
 never overwritten. Restoring one is not destructive either — what is there is
 saved as a version first, so a restore can be undone by restoring that.
@@ -1743,6 +2102,55 @@ Recipes: **try a bold alternative** — save a version, make the change, compare
 and restore if the user prefers the old one; **client rounds** — save "Round 1",
 "Round 2", … with the feedback in the note, mark the approved one final;
 **what did the agent do?** — `diff` against the "Before agent edits" version.
+
+### Workflows
+
+A **workflow** is a recipe the user wants repeated on other projects: "my podcast
+clean-up", "the weekly reel", "client delivery". It is a name, what it is for, and
+its steps in order. Each step says in plain words what to do, and may carry the
+tool call that did it last time. Workflows are shared by every project, one JSON
+file each in `library/workflows/<id>.json`:
+
+```jsonc
+{ "id": "podcast-clean-up", "name": "Podcast clean-up",
+  "description": "Voice level, no dead air, captions, a Shorts cut.", "tags": ["podcast"],
+  "steps": [
+    { "text": "Reduce the room noise on the voice clips.",
+      "call": { "tool": "fablecut_denoise", "args": { "clipIds": ["c_vo"], "amount": "medium" } } },
+    { "text": "Normalize the voice to -16 LUFS.",
+      "call": { "tool": "fablecut_normalize_audio", "args": { "clipIds": ["c_vo"], "target": -16 } } },
+    { "text": "Cut the pauses longer than half a second, keeping the music bed running." },
+    { "text": "Export for YouTube Shorts.", "call": { "tool": "fablecut_export", "args": { "preset": "youtube-shorts" } } } ],
+  "created": "…", "updated": "…" }
+```
+
+| key | does |
+|---|---|
+| `name` · `id` | up to 80 characters; the id is made from the name, and saving the same name again updates that workflow (it keeps its `created`) |
+| `description` · `tags` | what it is for (up to 600 characters) · up to 12 labels |
+| `steps` | 1–50, each `{text, call?}` (a plain string is a step with only text); `text` up to 1000 characters |
+| `call` | `{tool, args}`: a FableCut tool (not `fablecut_workflows`) and the arguments it was given, up to 20 000 characters |
+
+**Following one is a job for judgement, not a replay.** The new project has other
+clips, ids and times, so a step's call is a worked example: read what the step says,
+look at the project (`fablecut_get_project {compact:true}`, `fablecut_frame`), and
+make the call that does that here. A step with no call is one only the agent's
+judgement can do ("pick the three strongest shots").
+
+**Agents** use `fablecut_workflows` (or the REST endpoints below):
+
+- `{}` lists them (id, name, steps, tags, description); `{action:"show", id}` gives
+  the steps to follow (id or name).
+- `{action:"save", workflow:{name, description?, tags?, steps}}` keeps one. Save when
+  the user asks to keep or repeat what was just done: write each step the way you would
+  explain it to another editor, and attach the calls that worked. A call to a tool that
+  doesn't exist refuses the save.
+- `{action:"delete", id}` removes one: only when the user asks.
+
+Recipes: **"do what you did last week"** — `{}`, then `show` the one that matches and do
+its steps; **a house style for every episode** — after the first episode is right, save
+its loudness, captions, grade and export steps as one workflow; **hand a routine to another
+agent** — the file in `library/workflows/` is plain JSON any agent can read.
 
 ### Sequences
 
@@ -1813,14 +2221,119 @@ sequence.
   sequence's changes on its own, sequences added and removed, and which one
   was open.
 
-Recipes: **vertical cut of a finished edit** — `addSequence {name:"Reel 9:16",
+**Reframe** — `fablecut_reframe {aspect?:"9:16"|"1:1"|"4:5"|"16:9"|"4:3"|"2:3", name?, clipIds?, follow?, smooth?, force?}`
+makes a copy of the open sequence on that canvas shape and opens it (the
+project's shorter side kept: 1920×1080 → 1080×1920 for 9:16, 1080×1080 for
+1:1), so the original cut stays as it was; without `aspect` it reframes the
+open sequence on its own canvas. Each full-frame shot — a video or still that
+isn't moved, scaled, cropped or keyed by hand — gets `fit:"cover"` and an `x`
+(or `y`) that keeps its subject in view. Frames are sampled 5 times a second at
+96 px; the subject is where motion (against the shot's own movement, so a pan
+or a flicker doesn't count), detail and colour gather, pulled gently toward
+the centre. A virtual camera operator then holds still while the subject
+stays inside a dead zone and eases after it no faster than a pan speed, and
+the path becomes ordinary keyframes (thinned to within ~2 px), or one steady
+position. Shots with no clear subject are centred. Titles, picture-in-picture,
+clips placed or animated by hand and locked clips (unless `force:true`) are
+left alone and listed in the reply — check them on the new canvas with
+`fablecut_frame {time}`. `follow:false` only fits and centres; `smooth` 0…1
+(default 0.5) holds longer and pans slower as it rises. `props.reframe` marks
+what Reframe did, so running it again replaces its own keys. A version is kept
+first. In the editor: **New sequence…** with a copy of the open sequence on
+another shape has **Follow the subject in each shot**; the Inspector's
+**Reframe** section on a video or picture of another shape than the canvas
+has **Follow subject**, **Centre** and Lively / Balanced / Steady (the selected
+clips, one undo step, with Cancel).
+
+**Highlights** — `fablecut_highlights {duration?, shot?, clipIds?, mediaIds?, name?, aspect?}`
+finds the best moments of long footage and cuts them into a short edit: a new
+sequence (`Highlights 30 s`, or `name`), opened, so the timeline it came from
+stays as it was. It reads the video clips on the open timeline (`clipIds`
+limits them; `mediaIds` reads whole files instead), up to an hour of footage
+at a time: frames twice a second at 64 px, and the sound. Every half second is
+scored for movement, sound louder than the 20 s around it (a cheer, a laugh, a
+hit), its overall level, and a clear picture; black frames and flat colour
+count for little. Cuts already in the footage are found, and a moment never
+crosses one. It then takes the best moments of `shot` seconds (default
+`duration` / 8, kept within 1.5–4 s), apart in the same footage (by half a
+moment, at least a second) and spread over its shots, until the edit is `duration` seconds
+(default 30; 5…600), trims the last ones to fit exactly, and nudges each end up
+to 0.3 s to the quietest point near it, so no word or hit is cut through. The
+moments go back to back on V1 in story order, each a clip of its source with
+its props (a reframed clip's framing isn't carried over) and its linked sound
+clips beside it (their own tracks, linked again); their keyframes aren't
+carried over. A moment from a whole file (`mediaIds`) is one video clip that
+plays its own sound, with no separate audio clips. A clip played faster or
+slower counts by its length on the timeline: `duration` and `shot` are always
+seconds of the edit. In the editor (and Studio) the sound of a file longer than
+30 minutes isn't read, so as not to decode it whole in the browser; its picture
+decides. Disabled clips and clips with a speed ramp are not read. `aspect`
+makes the new sequence 9:16, 1:1 or 4:5: the shots are then letterboxed, and
+`fablecut_reframe {}` fits them and follows the subject. The reply lists each
+moment (its source, times, length, why it was picked and its score). A version
+is kept first. In the editor: the sequence menu's **Highlights…** (15, 30, 60 or
+90 s; a canvas, and **Follow the subject in each shot** on another shape)
+reads the selected video clips, else every video clip on the timeline, with
+progress and **Cancel**.
+
+**Clips** — `fablecut_clips {clips:[{from, to, name?, title?}], aspect?, captions?, reframe?, title?, export?}`
+turns a long video into short clips in one call: the clipper's job. The agent
+picks the parts (read the talk with `fablecut_transcribe` first: a tip, an
+answer, a story, each usually 20–60 s, starting and ending on a full sentence)
+as timeline seconds of the open sequence, up to 10 at a time, each 3–180 s.
+For each one, in order:
+
+1. a new sequence named after it, on the clip's canvas (`aspect`, default
+   `9:16`; the project's shorter side is kept, so 1920×1080 → 1080×1920),
+   holding only `from` → `to` of the open timeline: a copy of it with the rest
+   extracted on every lane, so linked sound stays in step and the source
+   sequence is left as it was;
+2. on another shape, each shot framed on the subject, as `fablecut_reframe {}`
+   does (`reframe:false` only letterboxes);
+3. when the clip has a `title`, a hook title for its first 3 s: big outlined
+   words in the top third that pop in word by word, on the top video lane
+   when it is free (else left out, and the reply says so; `title:false`
+   leaves every title out);
+4. captions timed to the words, as `fablecut_captions {style}` does (`captions`:
+   `pop` by default, any other caption style such as `highlight` or `boxed`, or `false`); the
+   speech is transcribed the first time, once per file;
+5. with `export:"tiktok"` (or any delivery preset), rendered to `exports/`,
+   named after the clip (`Tip 1` → `tip-1.mp4`).
+
+A step that fails is reported on its clip, and the rest go on. Each export
+gets 3 minutes, or 6 s per second of the clip if longer: one still running
+then is stopped and reported as not exported. A timeline with locked clips or
+lanes refuses the call (each clip is cut out of a copy, and locked material
+can't be cut): unlock them only if the user agrees. The reply
+lists each clip (its sequence id, length, what was done, the file); the first
+clip is opened. A version is kept first. Check a clip with
+`openSequence` and `fablecut_frame {time}`; its title and captions are
+ordinary text clips, restyled with `updateClip` inside `inSequence`.
+
+Recipes: **clips from a talk or podcast** — `fablecut_transcribe {}`, pick the
+3–5 parts that stand on their own, then `fablecut_clips {clips:[{from:43.2, to:88.0,
+name:"Tip 1 - comfort zone", title:"Start a little out of your comfort zone"}, …],
+export:"tiktok"}`; **vertical cut of a finished edit** — `fablecut_reframe {aspect:"9:16"}`,
+then check the titles with `fablecut_frame`; by hand, `addSequence {name:"Reel 9:16",
 from:"open", width:1080, height:1920}`, then `inSequence` ops to re-position
 or re-scale the shots and `setProject {delivery:"instagram-reels"}` in it;
-**cut-downs** — duplicate the edit as "30 s" and "15 s" and tighten each with
+**reel from a long video** — `fablecut_highlights {duration:30, aspect:"9:16"}`,
+then `fablecut_reframe {}`, music on an audio track and `fablecut_beats {clipId:<the music>, retime:{every:2}}`,
+then captions; **cut-downs** — duplicate the edit as "30 s" and "15 s" and tighten each with
 the trim ops inside `inSequence`; **selects reel** — an empty sequence the
 user drops favourite takes on, cut into the edit from the Source monitor.
 
 ### Semantics
+
+- **Values are checked on load.** Kinds, option names and other values that aren't written
+  text never need quotes, angle brackets or backticks: the editor takes those characters out
+  as it reads a project. A key written with one of them is dropped with its value, and so is
+  a colour that isn't written as one (`#` and hex digits, `rgb()` / `hsl()`, or a single
+  word). A `width`, `height` or `fps` given as text becomes the number it
+  starts with, or is dropped when it starts with none. In an id those characters (and `&`,
+  `\`) each become another character instead, in every reference to it too: keep ids to
+  letters, digits, `_` and `-` and they never change. Written text (names, titles, notes,
+  tags, credits, `src`) is kept as it is.
 
 - Rendering order: V1 is drawn first, then V2, V3, … on top. SVG/image/text clips
   go on any V track (higher V lanes are handy overlay lanes). Add lanes with the
@@ -1951,7 +2464,7 @@ Timeline mode answers "what did I actually build?" — the same picture the user
 sees and export renders, grades and transitions included.
 
 Needs ffmpeg on PATH for the source modes. Timeline mode runs in the open editor
-tab, else a headless browser, like `fablecut_export`.
+tab, like `fablecut_export`.
 
 ## Remake a reference video (analyze → blueprint → rebuild)
 
@@ -2059,6 +2572,9 @@ sandboxed: the page has to run.
 - `GET  /api/presets` · `GET /api/templates` — the saved presets / templates, validated (bad files skipped);
   `POST /api/presets {preset}` · `POST /api/templates {template}` — validate one and save it as
   `library/presets/<id>.json` / `library/templates/<id>.json`, returning `{id, name, file}`
+- `GET  /api/workflows[?id=]` — the saved workflows, validated (bad files skipped), or one by id or name (404 if none) ·
+  `POST /api/workflows {workflow}` — validate and save it as `library/workflows/<id>.json`, returning it with
+  `created` / `updated` · `POST /api/workflows/delete {id}` → `{deleted}`. See "Workflows".
 - `POST /api/upload?name=foo.mp4` — raw body saved into ./media, returns `{src}`.
   MP4/MOV/M4V uploads are auto-remuxed with `+faststart` (needs ffmpeg on PATH).
   Only media files are accepted (video, audio, image, SVG): the folder is served
@@ -2067,8 +2583,9 @@ sandboxed: the page has to run.
   either; fonts live in `library/fonts/`.
   Files copied straight into ./media by external tools skip this — remux big ones
   yourself (`ffmpeg -i in.mp4 -c copy -movflags +faststart out.mp4`) or playback stalls.
-- `POST /api/import-url` — body `{url:"https://…"}` downloads the file into
+- `POST /api/import-url` — body `{url:"https://…", name?}` downloads the file into
   `./media/` and returns `{src,name}` (same-origin `/media/…`, like upload).
+  `name` is the file name to save as (its extension follows the download).
   HTTPS only; rejects localhost, private/link-local/CGNAT addresses, and
   redirects to those. Remote SVG is refused (`/media/*.svg` is served
   same-origin as `image/svg+xml` — a scripted SVG opened as a document would
@@ -2078,12 +2595,29 @@ sandboxed: the page has to run.
   port) in `media.src`: canvas CORS would taint the compositor and Fast /
   WebCodecs export cannot JPEG-encode. Import into `./media` so `src` is
   `/media/…`, or serve the remote with `Access-Control-Allow-Origin`.
+- `GET  /api/transcript?src=/media/x.mp4` → `{transcript}` (`null` when the file has none yet; 404 when the
+  file is missing) · `POST /api/transcript?src=` (a transcript document) → `{src, words}` ·
+  `POST /api/transcript/status {srcs}` → `{status:{src: {words, language, model, duration, created} | false | null}}` ·
+  `POST /api/transcript/delete {src}` → `{deleted}`. SSE event `transcript` (`{src}`) after each save or delete.
+  `POST /api/transcribe/request {transcribe:{srcs, language?, again?}, where?}` queues a transcription
+  on the export-job queue (poll `GET /api/export/job?id=`); the tab saves each transcript, and the job's
+  `result` lists `done`, `skipped` and `failed`. See "Transcripts and text-based editing".
 - `POST /api/denoise` — body `{src:"/media/…", amount:"light"|"medium"|"strong"}`: writes a
   noise-reduced FLAC of the whole file into `./media/` (reused if it exists) and returns
   `{src, name, duration, channels}`. Does not touch `project.json` (see "Audio mix").
 - `POST /api/analyze` — body `{src:"/media/ref.mp4", threshold?, music?}`: analyze a
   reference video into an edit blueprint (see "Remake a reference video"); extracts
   its music into ./media. `GET /api/analyze?src=…` returns the cached blueprint.
+- `GET  /api/peaks?src=/media/x.wav` — the file's waveform: the loudest sample of every
+  1/50 s per channel, as 16-bit values (little-endian `u32` header length, a JSON header
+  `{v, channels, rate, duration, n, srcChannels}`, then `n` little-endian `u16` for each channel in turn, 65535 = full scale;
+  `srcChannels` is the file's own channel count, left out when ffprobe can't tell and the peaks are mixed to stereo). ffmpeg decodes
+  the file once; the result is cached in `analysis/peaks/` by path, size, mtime and ctime and sent
+  with an `ETag`. A file with no audio stream → 422 (a silent one is all zeros). The editor draws clip waveforms from this
+  rather than decoding whole files in the tab.
+- **Caching.** Every file under `/media/`, `/library/` and the app itself is sent with an
+  `ETag` and `Last-Modified` and `Cache-Control: no-cache`: an unchanged file costs a 304, a
+  changed one is fetched again. Range requests honour `If-Range` (the `ETag` or the `Last-Modified` date); app files are gzipped.
 - `GET  /api/frame?src=/media/x.mp4&t=3.2` — one JPEG still of a source clip, the
   "eyes" to go with `/api/analyze`'s ears (see "Look at the footage"). Optional
   `w` (pixel width, default 768) and `q` (ffmpeg `-q:v` 1–31, default 4).
@@ -2094,8 +2628,9 @@ sandboxed: the page has to run.
   any file on the machine but only with the `X-FableCut-Client: mcp` request
   header, which only the local MCP client sends — without it the request is
   refused (403) before the path is even resolved. Results are cached in
-  `analysis/frames/` keyed by source path, size and mtime; the cache is capped
-  (500 files / 128 MB, oldest first). The response carries
+  `analysis/frames/` keyed by source path, size, mtime and ctime; the cache is capped
+  (2000 JPEGs / 128 MB of them, oldest first; the editor's bin thumbnails are 160 px frames
+  from here). It sends an `ETag`, so asking again for the same frame of an unchanged file is a 304. The response carries
   `X-FableCut-Frame-Times` (comma-separated sample times, so a sheet's cells can
   be mapped back to timestamps) and `X-FableCut-Frame-Source`.
 - `POST /api/scopes/request` also takes `{"image":true}`, which makes the editor
@@ -2119,7 +2654,7 @@ sandboxed: the page has to run.
   · `POST /api/export/audio?id=` (WAV body — must be sent before the first frame)
   · `POST /api/export/end?id=[&discard=1]` → `{src}` under `/exports/`
 - Export jobs (what `fablecut_export` drives): `POST /api/export/request`
-  `{range?, profile?, where?:"auto"|"tab"|"headless"}` → `{id, status, via, …}`
+  `{range?, profile?, where?:"auto"|"tab"}` → `{id, status, via, …}`
   (409 if one is already running, or nothing can render it) · `GET /api/export/job?id=`
   → `{status: pending|running|done|failed|cancelled, progress 0–1, src, error}` ·
   `POST /api/export/job/cancel?id=`. The editor tab side: SSE event `export`
@@ -2179,11 +2714,32 @@ so all takes sit at one loudness, then keep the music on its own lane and pull
 that lane down: `{op:"setTrack", id:"A3", set:{gain:-14}}`. Then dip it under the
 voice: `fablecut_auto_duck {clipIds:[<music clip>], under:["A1"], amount:-10}`.
 
+**Cut a montage to the music**: put the shots on V1 in the order you want (rough
+lengths are fine) and the music on an audio lane, then
+`fablecut_beats {clipId:<the music>, retime:{every:2}}` — each shot gets two beats
+where its footage allows (fewer when it runs out; clips past the music keep their
+length; one with less than a beat of footage refuses the re-cut), the cuts land on the beat. `every:1` for a fast reel, `4` for a calm one;
+re-cut the part after the drop separately with `retime:{from:<the drop>, every:1}`.
+For an edit whose cuts are already chosen, `snap:true` just nudges each one onto
+the nearest beat (cuts on untargeted tracks, beside locked clips, or without spare
+footage to reach it stay where they are; the reply counts them). Check a cut with `fablecut_frame` before exporting.
+
 **Tighten a talking-head take**: lock the music lane (`setProject {lockedTracks:["A3"]}`),
 then `fablecut_silence {clipIds:[<the take>]}` to see the pauses (it does the
 listening; `fablecut_frame` only shows the picture, handy to check a cut won't land
 mid-gesture), and `fablecut_silence {clipIds:[<the take>], cut:true}`. Add
 `{op:"crossfade", ids:[…]}` on the new audio cuts if a breath clicks.
+
+**Cut an interview down by text**: lock the music lane, `fablecut_transcribe {clipIds:[<the interview>]}`
+to read what was said (name the speech clips, or the music bed is transcribed too), decide what stays, then
+`fablecut_transcribe {clipIds:[<the interview>], find:["the sentence to drop", "and this one"], cut:true}`.
+Then `fablecut_silence {clipIds:[…], cut:true}` for the pauses that are left.
+
+**Caption a talking-head reel**: finish the cut first, then
+`fablecut_captions {style:"highlight", clipIds:[<the talking-head clips>]}` (name the speech
+clips, or a music bed with vocals gets captioned too), `fablecut_frame {time:<mid-sentence>}` to
+check the size and placement, and `fablecut_captions {export:"srt"}` for the
+platform's own subtitle upload.
 
 **Center a mono stem**: linked or standalone audio clip with `props.pan: 0` (inspector **Pan** slider, −1…+1). Stereo video stems default to L `−1` / R `+1`; set A1 to `0` to center that channel in the mix.
 
@@ -2218,7 +2774,7 @@ Remember the source window is `duration × speed`.
 
 **Impact hit**: adjustment layer, 0.25–0.4 s at the hit:
 `{kind:"adjust", track:"V3", props:{shake:20, rgbSplit:8}}` + `impact-hit.mp3`
-from `library/sfx` on A2.
+from `library/sfx/starter/` on A2, starting on the hit.
 
 **VHS / glitch look**: `props: {rgbSplit:4, grain:35, saturation:120}` +
 `library/elements/vhs-scanlines.svg` on V3 with `blend:"soft-light", fit:"stretch"`.
@@ -2241,15 +2797,33 @@ font:"Bebas Neue", textAnim:"wave"}` on a dark shot.
 strokeWidth:6, bgColor:"#000000", bgOpacity:0.45, fontSize:88}`. `karaoke`
 dims words until "spoken"; `typewriter` for terminal vibes.
 
+**Words that land on the voice** (no bounce): `props: {text:"So when it jams, keep
+rolling.", textAnim:"word-appear", wordTimes:[[0,0.2],[0.2,0.42],…]}` — one clip
+for the line, each word there from the moment it is said. `wordTimes` counts from
+the clip's own start; `fablecut_captions` makes clips that have it, so caption the
+voice, then set `textAnim:"word-appear"` (and your font and colours) on those
+clips. Without `wordTimes` a word comes in every `wordRate` seconds, the first on
+the clip's first frame.
+
+**Rolling number** (a year, a price, a count-up): put `{count}` in the text and
+keyframe `count`:
+`{op:"addClip", clip:{kind:"text", track:"V2", start:2, duration:3,
+props:{text:"{count}", font:"Anton", fontSize:320, align:"left", boxW:700, boxH:380},
+keyframes:{count:[{t:0,v:2026},{t:1.2,v:1896,ease:"ease-out"}]}}}`.
+For money or views: `text:"${count}M", countDecimals:1`, or `countSeparator:","`
+for 12,500. Digits differ in width in most fonts, so centred text shifts a little
+as it rolls: a text box wide enough for the longest value with `align:"left"`
+holds it still. Land it on a sound (`click-tick`, `pop-mid`) and hold the final number long
+enough to read.
+
 **RTL / Hebrew / Arabic caption**: omit `direction` (defaults to `"auto"`) or set
-`direction:"rtl"` explicitly; pick a font with the script's glyphs (Google Fonts
-work). Animations wipe and stagger in reading order automatically. `letter-pop` /
+`direction:"rtl"` explicitly. Choose a local font with the script's glyphs.
+Animations follow the reading order automatically. `letter-pop` /
 `wave` animate whole words on Arabic/Indic lines (not isolated letters) so
 cursive joining stays correct.
 
 **Branded title**: `props: {font:"Bebas Neue", weight:700, letterSpacing:6,
-uppercase:true, color:"#ffffff", color2:"#7b6cff", textShadow:20}` — any Google
-Font name just works.
+uppercase:true, color:"#ffffff", color2:"#7b6cff", textShadow:20}`.
 
 **Kinetic font-cut title** (rhythmic typeface cuts on the beat, then settle):
 `props: {font:"Bebas Neue", fontSize:120, uppercase:true, color:"#ffd166",
@@ -2271,7 +2845,8 @@ register `{kind:"svg", src:"/library/svg/foo.svg"}`, clip on V2/V3. Scale/move/
 rotate with normal props & keyframes; the SVG's own CSS animation plays on top,
 frame-accurately.
 
-**Whoosh on a cut**: 0.4 s sfx clip from `library/sfx` on A2 aligned to the cut.
+**Whoosh on a cut**: `whoosh-short.mp3` (0.45 s) from `library/sfx/starter/` on A2, starting
+0.22 s before the cut so it peaks on it.
 
 **Ken Burns** (slow push on a photo):
 `keyframes: { scale:[{t:0,v:1},{t:D,v:1.2,ease:"linear"}], x:[{t:0,v:0},{t:D,v:-40,ease:"linear"}] }`.
@@ -2347,12 +2922,20 @@ cannot produce a one-frame black file.
 3. IN–OUT, OUT only → from the start to `outPoint`
 4. IN–OUT, both → the range between them
 
+**Save as** at the top of the dialog names the file. It starts as the name the
+export would get (the preset's filename pattern, `{project}_…`); type over it
+and that name is used for this export (blank goes back to the default). Fast and
+WebCodecs exports add a number when the name is taken in `exports/`; a Realtime
+export is a browser download, which the browser names. Enter renders. **Don't ask
+again** beside the buttons makes the Export button render straight away with the
+last engine and preset under the default name (the dialog opens instead when one
+of them is gone or the range is empty); **Settings → Ask before exporting** brings the
+dialog back (stored in this browser).
+
 **Agents export with `fablecut_export`** (or `POST /api/export/request`). It is
 the same Fast export as the button — same compositor, audio mix and encoding
 profile — so it needs ffmpeg on PATH. The job goes to an open editor tab (the
-user sees the progress bar), or, with none open, the server starts a headless
-Chrome / Edge on the editor and closes it when the file is written
-(`FABLECUT_CHROME` picks the browser). The tab first loads the revision the
+user sees the progress bar). The tab first loads the revision the
 agent last wrote, so an export right after a patch includes that patch.
 
 - `fablecut_export {}` — waits, then returns the file path under `exports/`.
@@ -2362,11 +2945,15 @@ agent last wrote, so an export right after a patch includes that patch.
   settings (`{preset:"youtube", delivery:{fps:60, video:{rate:"vbr", bitrate:16000}}}`).
   `profile:"hq"` picks a raw encoding profile instead. With neither, `project.delivery`
   is used when set, else `project.encodeProfile`, else the server's default profile.
+- `name:"salon-promo-15s"` names the file (no extension), the answer the Export dialog asks
+  the user for. Without it the preset's pattern starts with the project's name, so name the
+  file after what it is whenever the project holds more than this one video. Only the name
+  changes — the preset, delivery or encoding profile the export uses stays the same; not with
+  `outputs` (each output has its own `filename`).
 - `outputs:true` exports the project's checked batch outputs; `outputs:[{preset:"master"},
   {preset:"youtube"}, {preset:"instagram-reels"}, …]` exports a list. One render per
   frame rate; the reply lists every file (or why one failed).
-- `where:"headless"` renders in the background and leaves the user's tab alone;
-  `where:"tab"` refuses if no tab is open.
+- `where:"auto"` and `where:"tab"` both require an open editor tab.
 - Long edits: `wait:false` returns a job id at once; poll with `{job:"x_…"}`
   and stop one with `{cancel:"x_…"}`. One export runs at a time.
 
@@ -2427,7 +3014,8 @@ A spec (every key optional — what is left out comes from its `preset`):
   limit is passed, and estimates the file size where it can (bitrate and fixed-rate
   codecs; CRF cannot know).
 - Outputs that keep more than 4:2:0 8-bit (ProRes, DNxHR, FFV1, 10-bit, 4:2:2, 4:4:4)
-  get raw RGBA frames instead of JPEG, so no chroma is lost on the way. Slower to send.
+  get lossless PNG frames instead of JPEG, so no chroma is lost on the way: the canvas
+  is 8-bit RGB, so PNG carries exactly its pixels. Slower to encode than JPEG.
 - The audio is cut to exactly the frames' length.
 - **Loudness** (`audio.loudness`): the mix is measured and turned to the target with
   ffmpeg's two-pass `loudnorm` — one linear gain, and a true-peak limiter at `truePeak`.
@@ -2473,7 +3061,7 @@ ones and starts.
   the compositor draws each frame once and every output's ffmpeg encodes it (up to 8 per
   render). Four 1080p files take about as long as one. Outputs at another frame rate get
   their own render. When any output needs full chroma (ProRes, 10-bit, lossless) the
-  frames go as RGBA to all of them.
+  frames go as lossless PNG to all of them.
 - **The export frame** is the picture for outputs of its own shape (and for the
   picture's own size). An output of another shape reframes the whole canvas — a project
   framed for 9:16 still makes a proper 16:9 file.
@@ -2483,7 +3071,8 @@ ones and starts.
   empties it. One output that fails does not stop the others in its render.
 - REST: `POST /api/export/begin {deliveries:[{delivery, name}, …], canvasW, canvasH,
   region?, duration, fps, hasAudio}` → `{id, input, jpegQuality, outputs:[{file, spec,
-  summary, notes, size}]}`; frames and audio as for one output; `/api/export/end` →
+  summary, notes, size}]}` (`input` is `"jpeg"` or `"png"`: post frames in that format,
+  PNG for full-chroma outputs); frames and audio as for one output; `/api/export/end` →
   `{src, outputs:[{file, ok, src, report:{ok, checks:[{ok, text}], line}, mixLoudness?} | {file, ok:false, error}]}`.
 
 ### Encoding profiles (`encoding-profiles.json`)

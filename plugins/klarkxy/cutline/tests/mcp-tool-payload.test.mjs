@@ -3,7 +3,7 @@
 //
 // The Host puts the whole `tools/list` result into the model's context, so
 // the tool descriptions are a standing cost on every conversation. This test
-// measures the real list — nineteen upstream `fablecut_*` tools, the package's
+// measures the real list — 26 upstream `fablecut_*` tools, the package's
 // project-folder import tool, and its own `cutline_export` — and keeps it inside
 // a budget, so a description that grows back into a manual is caught here.
 //
@@ -16,12 +16,11 @@ import assert from 'node:assert/strict';
 import { mcpRaw, mcpSession, startApp } from './helpers.mjs';
 import { EXPORT_TOOL } from '../miniapp/node/export/export-mcp.mjs';
 
-/** The largest the injected tool list may be. */
-const BUDGET_BYTES = 16_000;
-
-/** Nineteen upstream tools, the local project import, and cutline_export. */
-const UPSTREAM_TOOL_COUNT = 19;
-const EXPECTED_TOOL_COUNT = 21;
+/** Keep the original cap and budget the seven additional tools separately. */
+const NEW_TOOLS = new Set(['beats', 'reframe', 'highlights', 'clips', 'transcribe', 'captions', 'workflows'].map(name => `fablecut_${name}`));
+const UPSTREAM_TOOL_COUNT = 26;
+const REVIEW_TOOLS = new Set(['cutline_inspect', 'cutline_preview', 'cutline_audit', 'cutline_review']);
+const EXPECTED_TOOL_COUNT = 28 + REVIEW_TOOLS.size;
 
 const app = await startApp();
 
@@ -51,11 +50,15 @@ test('the injected tool list stays inside its byte budget', async () => {
   const tools = await listTools();
   assert.equal(tools.length, EXPECTED_TOOL_COUNT);
 
-  const bytes = Buffer.byteLength(JSON.stringify(tools), 'utf8');
-  assert.ok(
-    bytes <= BUDGET_BYTES,
-    `the tool list is ${bytes} bytes; the budget is ${BUDGET_BYTES}. Trim the tool descriptions, not the schema.`,
-  );
+  const review = tools.filter(tool => REVIEW_TOOLS.has(tool.name));
+  assert.equal(review.length, REVIEW_TOOLS.size);
+  const reviewBytes = Buffer.byteLength(JSON.stringify(review));
+  assert.ok(reviewBytes <= 6000, `Review tools use ${reviewBytes} bytes, budget 6000.`);
+  for (const [added, budget] of /** @type {const} */ ([[false, 16_000], [true, 5_000]])) {
+    const group = tools.filter(tool => !REVIEW_TOOLS.has(tool.name) && NEW_TOOLS.has(tool.name) === added);
+    const bytes = Buffer.byteLength(JSON.stringify(group), 'utf8');
+    assert.ok(bytes <= budget, `${added ? 'Added' : 'Original'} tools use ${bytes} bytes, budget ${budget}.`);
+  }
 });
 
 test('the measured list is the upstream tools, project import and cutline_export', async () => {
@@ -126,6 +129,12 @@ test('the descriptions that stop a destructive mistake are still there', async (
   const importMedia = byName.get('fablecut_import_media');
   assert.ok(importMedia);
   assert.match(importMedia.description, /remote SVG is refused/);
+
+  for (const name of ['fablecut_transcribe', 'fablecut_captions']) {
+    const properties = byName.get(name).inputSchema.properties;
+    assert.equal(properties.model, undefined);
+    assert.deepEqual(properties.where.enum, ['auto', 'tab']);
+  }
 
   const range = exportTool.inputSchema.properties.range.description;
   assert.match(range, /when either marker is set, otherwise entire/);

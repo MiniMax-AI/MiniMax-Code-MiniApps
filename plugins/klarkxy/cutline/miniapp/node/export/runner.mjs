@@ -28,8 +28,9 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
+import { channel } from 'node:diagnostics_channel';
 
-import { isTerminal, newAttemptId, readJob, writeJob, collectRenderClips } from './job-state.mjs';
+import { isTerminal, newAttemptId, readJob, writeJob, collectRenderClips, renderFonts } from './job-state.mjs';
 
 const require = createRequire(import.meta.url);
 
@@ -74,6 +75,7 @@ const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
+  '.wasm': 'application/wasm',
   '.json': 'application/json',
   '.map': 'application/json',
   '.svg': 'image/svg+xml',
@@ -319,24 +321,13 @@ function childEnvironment() {
  * @returns {string[]}
  */
 function fontFamilies(jobDir) {
-  /** @type {Set<string>} */
-  const families = new Set();
   let doc = null;
   try {
     doc = JSON.parse(fs.readFileSync(path.join(jobDir, 'project.json'), 'utf8').replace(/^\uFEFF/u, ''));
   } catch {
     return [];
   }
-  for (const clip of collectRenderClips(doc)) {
-    if (!clip || clip.kind !== 'text' || clip.disabled) continue;
-    const props = clip.props && typeof clip.props === 'object' ? clip.props : {};
-    families.add(typeof props.font === 'string' && props.font ? props.font : 'Segoe UI');
-    if (props.textAnim === 'font-cut') {
-      const set = Array.isArray(props.fontCutSet) && props.fontCutSet.length ? props.fontCutSet : [];
-      for (const family of set) if (typeof family === 'string' && family) families.add(family);
-    }
-  }
-  return [...families];
+  return renderFonts(collectRenderClips(doc));
 }
 
 /**
@@ -745,7 +736,7 @@ function createGate({ upstream, secret, job, roots, authority, onReport, onClaim
  * @param {any} target the browser
  * @returns {Promise<'closed'|'failed'|'timeout'>} what the close did
  */
-async function closeBrowser(target) {
+async function closeBrowser(target, timeout = BROWSER_CLOSE_TIMEOUT_MS) {
   /** @type {'closed'|'failed'|'timeout'} */
   let outcome = 'timeout';
   /** @type {NodeJS.Timeout | null} */
@@ -765,7 +756,7 @@ async function closeBrowser(target) {
       new Promise((resolve) => {
         // The timer is not unref'd: the teardown is running, and the process
         // may not leave while it waits.
-        timer = setTimeout(resolve, BROWSER_CLOSE_TIMEOUT_MS);
+        timer = setTimeout(resolve, timeout);
       }),
     ]);
   } catch {
@@ -840,8 +831,10 @@ function writeRunning(jobDir, job) {
   );
 }
 
-async function main() {
+/** @param {((page: any) => Promise<void>) | undefined} [sample] Internal preview worker only. */
+export async function main(sample) {
   const args = parseArgs(process.argv.slice(2));
+  const previewWorker = process.connected === true;
   const here = path.dirname(fileURLToPath(import.meta.url));
   const jobDir = path.resolve(args.job ?? here);
   const timeoutSeconds = Number.isFinite(Number(args['timeout-seconds']))
@@ -946,6 +939,29 @@ async function main() {
   /** The launch that is on its way, when the browser is not up yet. */
   /** @type {Promise<any> | null} */
   let launching = null;
+  // Puppeteer exposes Browser.process() only after the DevTools handshake.
+  // A preview can lose IPC before then, while Chrome already owns the profile.
+  const startup = new AbortController();
+  function watchLaunch(executable, profileDir) {
+    const children = channel('child_process');
+    const observe = ({ process: child }) => {
+      child.once('spawn', () => {
+        if (child.spawnfile !== executable || !child.spawnargs.includes(`--user-data-dir=${profileDir}`)) return;
+        const stopChild = () => {
+          if (child.exitCode !== null || child.signalCode !== null) return;
+          // On POSIX this launch owns a separate process group, including renderers.
+          if (process.platform !== 'win32') {
+            try { process.kill(-child.pid, 'SIGKILL'); return; } catch { /* already exiting or ungrouped */ }
+          }
+          child.kill('SIGKILL');
+        };
+        if (startup.signal.aborted) stopChild();
+        else startup.signal.addEventListener('abort', stopChild, { once: true });
+      });
+    };
+    children.subscribe(observe);
+    return () => children.unsubscribe(observe);
+  }
   /** Whether the browser has been closed already. */
   let browserClosed = false;
   /** @type {any} */
@@ -1047,12 +1063,13 @@ async function main() {
         // The browser: the one that is up, and one that is still starting.
         // Either way it is closed here, so no browser outlives the runner.
         const pending = launching;
+        if (previewWorker && pending) startup.abort();
         launching = null;
         const target = browser ?? (pending ? await waitForBrowser(pending) : null);
         browser = null;
         if (target && !browserClosed) {
           browserClosed = true;
-          await closeBrowser(target);
+          await closeBrowser(target, previewWorker && cancelled ? 400 : BROWSER_CLOSE_TIMEOUT_MS);
         }
 
         try {
@@ -1125,6 +1142,8 @@ async function main() {
   process.on('SIGINT', () => onSignal('SIGINT'));
   process.on('SIGTERM', () => onSignal('SIGTERM'));
   process.on('SIGHUP', () => onSignal('SIGHUP'));
+  // A preview child loses IPC on cancellation or if the Host exits, including on Windows.
+  if (process.connected) process.once('disconnect', () => onSignal('disconnect'));
 
   const report = { done: false, src: null, result: null, error: null, progress: 0 };
   /** @type {(value: void) => void} */
@@ -1204,7 +1223,11 @@ async function main() {
         if (Number.isFinite(body.progress)) {
           report.progress = Math.max(0, Math.min(1, Number(body.progress)));
           try {
-            persist({ progress: report.progress });
+            if (process.connected && process.send) {
+              process.send({ progress: report.progress }, () => {});
+            } else {
+              persist({ progress: report.progress });
+            }
           } catch (error) {
             // The state file cannot be written any more, so the run cannot be
             // watched. It stops through the one teardown path.
@@ -1295,7 +1318,10 @@ async function main() {
     // The launch is kept, so a runner that is stopped while the browser is
     // booting still owns that browser: the teardown closes it as soon as it
     // is there.
+    if (finished) return await cleanup();
+    const unwatch = previewWorker ? watchLaunch(executable, profileDir) : undefined;
     launching = puppeteer.launch({
+      ...(previewWorker ? { detached: process.platform !== 'win32' } : {}),
       executablePath: executable,
       headless: true,
       // A pipe instead of a WebSocket: the browser opens no debugging port
@@ -1315,9 +1341,16 @@ async function main() {
         '--window-size=1600,900',
       ],
     });
-    browser = await launching;
-    launching = null;
+    try {
+      browser = await launching;
+    } finally {
+      unwatch?.();
+      launching = null;
+    }
     if (finished) {
+      // During preview shutdown the cleanup owner is already awaiting this
+      // launch. Do not race it by marking the browser closed before close settles.
+      if (previewWorker) return await cleanup();
       // The run was stopped while the browser was starting. The teardown
       // closed it; if it gave up waiting for it, it is closed here.
       if (browser && !browserClosed) {
@@ -1328,6 +1361,9 @@ async function main() {
     }
 
     const page = await browser.newPage();
+    await page.evaluateOnNewDocument(() => {
+      Object.defineProperty(window, '__CUTLINE_RENDER_ONLY__', { value: true });
+    });
     await page.setViewport({ width: 1600, height: 900 });
     page.on('pageerror', (error) => log(`page error: ${error.message}`));
     page.on('console', (message) => {
@@ -1410,6 +1446,14 @@ async function main() {
             'and the renderer cannot download fonts. Use a font from the library, a system font, or render it with fablecut_export in the editor.',
         );
       }
+    }
+
+    if (sample) {
+      await page.goto(`${origin}/`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+      await sample(page);
+      finish('succeeded');
+      await cleanup();
+      return;
     }
 
     log(`job ${job.id}: opening the editor`);

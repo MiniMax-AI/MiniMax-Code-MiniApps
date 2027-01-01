@@ -580,7 +580,7 @@
       const project = P();
       const eps = 1e-6;
       if (!(t1 > t0 + eps)) return;
-      const drop = (x) => { removed(x); project.clips = project.clips.filter((y) => y !== x); };
+      const drop = (x) => dropClips((y) => y === x);   // detaches anything parented to it
       const victims = withLinked(project.clips.filter((x) => x.track === trackId));
       for (const c of victims) {
         if (!project.clips.includes(c)) continue; // already removed this pass
@@ -618,20 +618,17 @@
           if (clipEnd(right) <= t1 + eps) {
             drop(right);
           } else {
-            const tail = splitClipAt(right, t1);
-            if (tail) {
-              drop(right);
-            } else {
-              right.duration = +(t1 - right.start).toFixed(4);
-              right.transitionOut = undefined;
-              right.keyframes = shiftKF(right.keyframes, 0, right.duration);
-            }
+            // `right` is the stretch being removed. When what follows t1 is too short
+            // to split off, that stub goes with it.
+            splitClipAt(right, t1);
+            drop(right);
           }
           continue;
         }
         // Head overhang: ends inside the window → trim Out to t0
         if (c.start < t0 - eps && end > t0 + eps) {
           const cut = t0 - c.start;
+          if (cut < MIN_DUR) { drop(c); continue; }   // nothing worth keeping before t0
           c.duration = +cut.toFixed(4);
           c.transitionOut = undefined;
           c.keyframes = shiftKF(c.keyframes, 0, c.duration);
@@ -639,6 +636,7 @@
         }
         // Tail overhang: starts inside the window → trim In to t1
         if (c.start < t1 - eps && end > t1 + eps) {
+          if (end - t1 < MIN_DUR) { drop(c); continue; }
           const oldStart = c.start;
           c.in = +(timeAt(c, t1)).toFixed(4);
           c.duration = +(end - t1).toFixed(4);
@@ -691,6 +689,8 @@
         return "No targeted track for this media — click a track name to target it (and unlock it)";
       at = Math.max(0, at);
       const t1 = at + duration;
+      // The second split must clear the first cut before we punch any track.
+      if (!(t1 > at + MIN_DUR)) return `Overwrite requires a source range longer than ${MIN_DUR}s`;
       for (const tid of sourceReplacePunchTracks(m, at, t1, stems)) punchTrackRange(tid, at, t1);
       relinkClips(); // re-pair head/tail pieces across tracks after punch splits
       return { clip: placeSourceWindowClips(m, inn, duration, at, stems), at };

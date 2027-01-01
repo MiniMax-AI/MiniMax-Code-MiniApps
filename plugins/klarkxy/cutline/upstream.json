@@ -1,18 +1,19 @@
 {
   "upstream": {
     "name": "FableCut",
-    "version": "1.16.0",
-    "commit": "fd2af081d73ec94464b88df8c21f640adcc78985",
+    "version": "1.25.0",
+    "commit": "76a514d725559428e2bd81e0423f58bf3e7d583c",
+    "revisionNote": "Includes the post-1.25.0 WebVTT import and export fix.",
     "repository": "https://github.com/ronak-create/FableCut",
     "homepage": "https://fablecut.space",
     "license": "MIT",
     "licenseHolder": "ronak-create",
-    "vendoredAt": "2026-10-23"
+    "vendoredAt": "2026-12-30"
   },
   "package": {
     "id": "cutline",
-    "version": "0.1.1",
-    "note": "The package version is this Mini App integration's own; it does not track the upstream version. upstream.version records the vendored revision."
+    "version": "0.3.0",
+    "note": "Cutline versions track the Mini App integration independently of FableCut."
   },
   "vendored": {
     "client": {
@@ -24,23 +25,37 @@
         "favicon.svg",
         "icons/favicon-32.png",
         "audio-fx.js",
+        "beats.js",
+        "captions.js",
+        "clips.js",
         "color.js",
+        "command-search.js",
+        "compact.js",
         "comp.js",
         "delivery.js",
+        "doc-guard.js",
+        "doc-merge.js",
         "ducking.js",
         "edit-ops.js",
+        "focus.js",
         "fx-worklet.js",
+        "highlights.js",
+        "layout.js",
         "loudness.js",
         "mask.js",
         "media-lib.js",
         "meter-worklet.js",
         "motion.js",
         "mp4-demux.js",
+        "reframe.js",
         "ruler-worker.js",
+        "select-menu.js",
         "sequences.js",
         "silence.js",
         "templates.js",
-        "tracker.js"
+        "touch.js",
+        "tracker.js",
+        "transcribe.js"
       ]
     },
     "node": {
@@ -48,10 +63,15 @@
       "files": [
         "analyze.js",
         "audio-fx.js",
+        "beats.js",
+        "captions.js",
+        "clips.js",
         "color.js",
         "comp.js",
         "delivery.js",
         "denoise.js",
+        "doc-guard.js",
+        "doc-merge.js",
         "ducking.js",
         "edit-ops.js",
         "encode-profiles.js",
@@ -59,6 +79,7 @@
         "export-jobs.js",
         "frame-cache.js",
         "frame-stats.js",
+        "highlights.js",
         "history.js",
         "import-url.js",
         "loudness.js",
@@ -68,29 +89,38 @@
         "media-probe.js",
         "motion.js",
         "paths.js",
+        "peaks.js",
         "project-ops.js",
         "projects.js",
         "proxy.js",
+        "reframe.js",
         "sequences.js",
         "server.js",
         "silence.js",
         "templates.js",
         "tracker.js",
+        "transcribe.js",
+        "transcripts.js",
+        "workflows.js",
         "CLAUDE.md"
       ],
-      "library": "library/ (elements, fonts, sfx, svg) — copied into the data directory on first start, exactly as upstream seeds it"
+      "library": "library/ (elements, fonts, sfx/starter, svg) seeds the private data directory. See LICENSE for asset credits."
     },
     "notVendored": [
-      "cli.js — the npm command line entry; a Mini App has no command line",
-      "docs/ — the project's website; the agent manual (CLAUDE.md) is vendored instead",
-      "examples/, test/, skills/ — upstream's own development files",
-      "package.json — the package manifest here is this Mini App's"
+      "cli.js — the Host runs the service",
+      "music.js — online music search is excluded",
+      "transcribe-worker.js — local whisper-cli handles speech recognition",
+      "docs/ — the agent manual (CLAUDE.md) is vendored instead",
+      "examples/, test/, skills/ — upstream development files",
+      "package.json — Cutline supplies its own manifest"
     ]
   },
   "changes": [
-    "PATCHES.md lists every change made to the vendored files.",
-    "miniapp/node/server.mjs and miniapp/node/adapters/ are this package's own code; they are not upstream.",
-    "miniapp/node/export/ is this package's own code: the standalone export runner and the job it works on.",
-    "miniapp/node/vendor/puppeteer/ is a bundled build of Puppeteer Core (Apache-2.0) and the 55 runtime packages it pulls in; see its PROVENANCE.md and licenses/INVENTORY.md."
+    "PATCHES.md documents the integration and local modifications.",
+    "miniapp/client/cutline-host.js, chat-context.js and i18n*.js implement the Host bridge, chat references and localization.",
+    "miniapp/client/vendor/mediapipe/ bundles MediaPipe Selfie Segmentation separately from FableCut. See its LICENSE.",
+    "miniapp/node/server.mjs and miniapp/node/adapters/ implement the Host lifecycle, file handling, transcription and MCP transport.",
+    "miniapp/node/export/ contains the standalone export runner and job management.",
+    "miniapp/node/vendor/puppeteer/ bundles Puppeteer Core (Apache-2.0) and dependencies. See its PROVENANCE.md and licenses/INVENTORY.md."
   ]
 }

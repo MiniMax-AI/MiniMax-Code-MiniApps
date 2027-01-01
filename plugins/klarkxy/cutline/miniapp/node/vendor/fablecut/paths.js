@@ -38,7 +38,7 @@ const FRAMES_DIR = path.join(ANALYSIS_DIR, "frames");
    A regenerable cache too, so also inside analysis/. */
 const PROXIES_DIR = path.join(ANALYSIS_DIR, "proxies");
 const PROJECT_FILE = path.join(DATA_DIR, "project.json");
-const LIBRARY_SUBDIRS = ["sfx", "elements", "svg", "fonts", "presets", "templates"];
+const LIBRARY_SUBDIRS = ["sfx", "elements", "svg", "fonts", "presets", "templates", "workflows"];
 
 /* The asset library ships with the repo but users also drop their own files in
    (library/sfx is gitignored precisely for that). When the data dir is split
@@ -63,8 +63,10 @@ function seedLibrary() {
 /* Shipped files that a later release replaced. Seeding never overwrites, so
    an old copy has to be recognised to be swapped out: one still byte-identical
    to what we shipped (sha256, first 16 hex) was never edited by the user.
-   The fonts in 1.0-1.9.0 were the wrong Unicode subset, with no basic Latin. */
+   The fonts in 1.0-1.9.0 were the wrong Unicode subset, with no basic Latin; the sfx README said to bring
+   your own sounds, from before the starter set shipped. */
 const SUPERSEDED = {
+  "sfx/README.md": "a3d0a7503e660bdd",
   "fonts/Abril-Fatface.woff2": "c7cc6ab22643e87e",
   "fonts/Anton.woff2": "82cc85bd416dc825",
   "fonts/Archivo-Black.woff2": "a69dfe4ff8ea7fd2",
@@ -104,8 +106,9 @@ function ensureDirs() {
   seedLibrary();
 }
 
-/* Saved animation presets and templates: one JSON file each in library/presets/
-   and library/templates/ (templates.js validates them). Unreadable files are skipped. */
+/* Saved animation presets, templates and workflows: one JSON file each in library/presets/,
+   library/templates/ and library/workflows/ (templates.js / workflows.js validate them).
+   Unreadable files are skipped. */
 function readSaved(kind) {
   const dir = path.join(LIBRARY_DIR, kind);
   let names = [];
@@ -120,6 +123,16 @@ function writeSaved(kind, id, data) {
   const dir = path.join(LIBRARY_DIR, kind);
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, String(id).replace(/[^a-z0-9-]+/gi, "-").slice(0, 60) + ".json");
+  // Listings skip unreadable entries and legacy filenames need not match their ids.
+  if (kind === "workflows" && fs.lstatSync(file, { throwIfNoEntry: false })) {
+    let existing;
+    try {
+      const raw = fs.readFileSync(file, "utf8").replace(/^\uFEFF/, "");
+      existing = require("./workflows").normalizeWorkflow(JSON.parse(raw));
+    } catch { /* refuse to overwrite an unreadable file */ }
+    if (!existing || existing.id !== id)
+      throw new Error(`workflow: ${path.basename(file)} contains another workflow or cannot be read. Choose a different id.`);
+  }
   // tmp + rename, like the project file: a crash mid-write never leaves half a preset
   const tmp = `${file}.${crypto.randomUUID()}.tmp`;   // unique: the editor and the MCP server may save at once
   fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + "\n");

@@ -1,8 +1,17 @@
 # Patches to the vendored FableCut source
 
+## Cutline 0.3.0
+
+The baseline is [FableCut 1.25.0 plus the WebVTT fix](https://github.com/ronak-create/FableCut/commit/76a514d725559428e2bd81e0423f58bf3e7d583c) (MIT, © 2026 ronak-create). The fix preserves literal ampersands and angle brackets, decodes character references and tolerates leading blank lines. Keep the paired client and server modules in `upstream.json` synchronized. This update includes caption and transcript editing, beat detection, highlight and short sequences, reframing, workflows, expanded templates and grades, rolling title numbers, `word-appear`, server waveform caching and lazy thumbnails.
+
+- MiniMax Code 3.1.20 is the new minimum. `miniapp/client/cutline-host.js` subscribes to Host theme/language and file opens, flushes pending edits on hide and restores playhead and zoom from session storage by project and sequence. Only `device.notifications` is requested. Hidden editor completion notices can focus the window. They do not extend the runtime lifetime.
+- `miniapp/node/adapters/host-files.mjs` handles the nine declared extensions. It imports media via `fablecut_import_media` and reads UTF-8 SRT/VTT up to 2 MiB for caption placement. The page path route is limited to supported local files. Keep it separate from the MCP-only `path=` capability below.
+- New speech recognition runs through the open editor and `/api/cutline/transcribe`. The adapter accepts managed media, runs `ffmpeg` and `whisper-cli` with the absolute model file from `CUTLINE_WHISPER_MODEL`, then removes its temporary directory under `context.dataDir`. The transcript modules retain timing and validation logic. Omit upstream browser model loading, online music search and their network dependencies.
+- Preserve the [asset notices](LICENSE), including the upstream synthesized starter effects, overlay art and SVGs, family-specific font licenses and bundled Puppeteer licenses.
+
 ## Send to chat
 
-Right-click menus can hand the conversation a plain-text reference to what the user points at. The clip menu ends with **Send to chat** (the selection plus the right-clicked moment); an empty spot on a track and the ruler offer **Send this moment to chat**; the media menu offers **Send to chat** after Open in Source. A right-click on a marker now opens a two-item menu, **Edit marker…** and **Send marker to chat**; double-click still opens the editor directly. The new `miniapp/client/chat-context.js` (global `FableCutChat`, loaded before `app.js`) builds the text from pure functions: ids, track ids and timeline seconds as the MCP tools address them, timecode in the editor's own `MM:SS:FF`, frame numbers, the open sequence, the composition path and the project revision. User text is reduced to one bounded line, lists are capped and the whole reference stays under 8,000 characters. Labels go through `T()`; ids, seconds and user text do not. The page calls `window.mcode.miniapp.message.append`, which needs no manifest declaration and shows the Host's own confirmation; the items stay visible and disabled with a tooltip when the bridge is missing, and each rejection code gets its own toast. Thirty dictionary keys were added to both languages. `tests/chat-context.test.mjs` covers the text, frame snapping at seven frame rates, hostile names and the size budget; `tests/send-to-chat.test.mjs` drives every menu in Chromium with the bridge stubbed, a cancelled confirmation, Chinese labels and a client without the bridge.
+Right-click menus can hand the conversation a plain-text reference to what the user points at. The clip menu ends with **Send to chat** (the selection plus the right-clicked moment); an empty spot on a track and the ruler offer **Send this moment to chat**; the media menu offers **Send to chat** after Open in Source. A right-click on a marker now opens a two-item menu, **Edit marker…** and **Send marker to chat**; double-click still opens the editor directly. The new `miniapp/client/chat-context.js` (global `FableCutChat`, loaded before `app.js`) builds the text from pure functions: ids, track ids and timeline seconds as the MCP tools address them, timecode in the editor's own `MM:SS:FF`, frame numbers, the open sequence, the composition path and the project revision. User text is reduced to one bounded line, lists are capped and the whole reference stays under 8,000 characters. Labels go through `T()`; ids, seconds and user text do not. The page calls `window.miniapp.host.composer.append`, which needs no manifest declaration and shows the Host's own confirmation; the items stay visible and disabled with a tooltip when the bridge is missing, and each rejection code gets its own toast. Thirty dictionary keys were added to both languages. `tests/chat-context.test.mjs` covers the text, frame snapping at seven frame rates, hostile names and the size budget; `tests/send-to-chat.test.mjs` drives every menu in Chromium with the bridge stubbed, a cancelled confirmation, Chinese labels and a client without the bridge.
 
 ## Compact monitor and localized menus
 
@@ -16,13 +25,9 @@ Thirteen media and timeline actions use inline SVG icons with localized accessib
 
 The client toolbar now has primary and secondary rows with wrapping controls and a non-wrapping zoom group. Media and inspector panels have accessible collapse/restore rails with browser-local preferences and responsive defaults. The monitor meter occupies a separate gutter outside the picture; monitor fitting uses the remaining picture area without changing canvas resolution. Chinese monitor and range-edit terminology was revised. Six browser tests cover English/Chinese layouts at 1280x900, 923x899 and 720x800, panel restoration, meter separation and monitor zoom. Host checks covered the empty workspace and a synthetic timeline; the test project is retained separately.
 
-Everything under `miniapp/node/vendor/fablecut/` and `miniapp/client/` is
-vendored from [FableCut](https://github.com/ronak-create/FableCut) 1.16.0,
-commit `fd2af081d73ec94464b88df8c21f640adcc78985` (MIT, © 2026 ronak-create).
-The upstream revision is recorded in `upstream.json`.
+## Runtime layout
 
-The changes below are the whole difference. Each one says what it is for, so
-the upstream files can be re-vendored later and the patches re-applied.
+Use `upstream.json` for the source inventory. Retain the Cutline client integrations above and the following runtime additions when refreshing the upstream files.
 
 Files this package adds that are not upstream:
 
@@ -94,11 +99,9 @@ Locale repainting covers the export batch list and timeline transition/fade tool
    carries the symbol `Symbol.for("fablecut.localRequest")`, which only the
    in-process transport sets and which cannot be forged from a page.
 
-   The split is the upstream one, with the page on the outside of it: the page
-   cannot name a file outside `media/` and `library/` at all, while the local
-   MCP client — which the user asked for, and which can read any file the user
-   can — still can. The editor page itself never uses `path=`; it reads served
-   `src=` paths only.
+   The editor uses managed `src=` paths for these endpoints. The separate
+   `/api/cutline/open` adapter accepts local paths for declared file types
+   and checks the extension, file type and resolved path before import.
 
 ## `miniapp/node/vendor/fablecut/mcp-server.js`
 
@@ -255,7 +258,7 @@ Three files are new:
 - `miniapp/client/i18n-zh-CN.js` — the Simplified Chinese dictionary.
 
 The key is the English source phrase. Both dictionaries hold exactly the same
-key set — 1799 keys — which `tests/i18n.test.mjs` checks. A plain key's English
+key set, which `tests/i18n.test.mjs` checks. A plain key's English
 value is that same phrase, so English is the fallback locale and the source of
 truth for the key set. Labels that would collide across contexts are grouped
 with a prefix (`kf.`, `fx.`, `anim.`, `delivery.`, `fit.`, `blend.`, `preset.`,
@@ -332,7 +335,7 @@ the client payload uses it. `tests/i18n-browser.test.mjs` (9 tests) drives a
 real headless Chrome against a real Mini App instance and skips itself when
 the machine has no Chromium-based browser.
 
-## `miniapp/client/library/fonts/*` and `miniapp/node/vendor/fablecut/library/fonts/*`
+## `miniapp/node/vendor/fablecut/library/fonts/*`
 
 The five font files whose names contain a space were renamed to their
 hyphenated form (`Abril Fatface.woff2` → `Abril-Fatface.woff2`, and so on):
@@ -408,8 +411,8 @@ be applied without renaming anything.
 Changed in the vendored files:
 
 1. **`miniapp/node/vendor/fablecut/mcp-server.js` — the MCP server identity.**
-   `serverInfo.name` answers `cutline` instead of `fablecut`. The version
-   stays `1.16.0`: that is the upstream revision this server implements.
+   `serverInfo.name` answers `cutline`. The server reports the upstream
+   version `1.25.0`. The Plugin manifest reports Cutline `0.3.0`.
 
 2. **`miniapp/node/vendor/fablecut/mcp-server.js` — the product name in the
    tool descriptions and in two error messages.** "the FableCut project" reads
@@ -421,7 +424,7 @@ Changed in the vendored files:
 
 Deliberately unchanged:
 
-- **Every existing tool name.** The 19 upstream tools and the project-folder
+- **Every existing tool name.** The 26 included upstream tools and the project-folder
   import tool keep their existing `fablecut_*` names, in the definitions, the dispatch switch, the descriptions,
   the served manual and the tests. Renaming them would break every saved
   prompt, recipe and `mcode-tools` call that uses the upstream names, and would
@@ -461,11 +464,9 @@ In the package's own files:
    App (read this first)", states that nothing is to be installed or started,
    that there is no `localhost:7777`, that the data lives in the Host's
    `context.dataDir` and that `FABLECUT_DATA_DIR` must not be set by hand;
-   it also states the tool count (21), that headless rendering is unavailable,
-   and that a tool with a `path` reads any file the user can read. Short notes
-   mark the places the upstream text still describes the old install: the
-   "MCP connection" section, its Claude Desktop snippet, its "Where the files
-   are" subsection and the "Run" section. Nothing else in the file changed.
+   it also states the tool count (28), the editor-tab requirement for
+   `fablecut_export` and the local file access boundary. Prefer the actual
+   tool schemas and Cutline scope note over standalone installation recipes.
 
 Not vendored changes, but part of the same rename: the plugin directory, the
 plugin id, the package name, the Skill directory and id, the MCP endpoint
@@ -476,17 +477,13 @@ file in the package refers to it.
 
 ## Tool-payload and public documentation follow-up
 
-This follow-up keeps the tool surface at 21 entries while shortening the
-standing MCP descriptions: nineteen upstream `fablecut_*` tools, the local
-`fablecut_import_project` tool and the package's `cutline_export` tool. Tool
-names, schema shape and dispatch behavior stay unchanged. Safety-critical
-conditions remain in the descriptions, including explicit `baseRevision`
-conflict handling,
-editor-tab rendering, conditional IN/OUT export range, absolute-path frame
-reads, remote-SVG rejection and profile combinations.
+The Host receives 32 tools. The four review tools are registered by `adapters/agent-tools.mjs` on the existing MCP endpoint. Editor state is requested over SSE, scoped to a matching project and revision. Review notes use a separate revision ledger. Local previews run the existing compositor and mixer in an isolated job. The audit uses managed local files and validates preview IDs before decoding.
 
-The package and root READMEs now show synthetic English and Simplified Chinese
-editor/export previews, describe the standalone export path, and disclose the
-absolute-path frame-read boundary and shared-project behavior. The new
-`tests/mcp-tool-payload.test.mjs` checks the 16,000-byte serialized tool-list budget,
-tool provenance/count, retained safety guidance and schema shape.
+The remaining 28 tools include 26 adapted upstream tools,
+`fablecut_import_project` and `cutline_export`. The seven upstream additions are
+`fablecut_beats`, `fablecut_reframe`, `fablecut_highlights`, `fablecut_clips`,
+`fablecut_transcribe`, `fablecut_captions` and `fablecut_workflows`.
+`tests/mcp-tool-payload.test.mjs` checks a 16,000-byte budget for the original
+set, 5,000 bytes for the upstream additions and 6,000 bytes for the review tools. Preserve `baseRevision` conflict guidance,
+editor-tab rendering, conditional IN/OUT export range, absolute-path frame reads,
+remote-SVG rejection and profile combinations when refreshing schemas.

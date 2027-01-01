@@ -21,15 +21,26 @@ const EXPECTED_TOOLS = [
   'fablecut_normalize_audio',
   'fablecut_auto_duck',
   'fablecut_silence',
+  'fablecut_beats',
+  'fablecut_reframe',
+  'fablecut_highlights',
+  'fablecut_clips',
+  'fablecut_transcribe',
+  'fablecut_captions',
   'fablecut_denoise',
   'fablecut_projects',
   'fablecut_versions',
+  'fablecut_workflows',
   'fablecut_proxy',
   'fablecut_export',
   'fablecut_scopes',
   'fablecut_track',
   'fablecut_import_project',
   'cutline_export',
+  'cutline_inspect',
+  'cutline_preview',
+  'cutline_audit',
+  'cutline_review',
 ];
 
 test('initialize answers with the cutline identity and a session id', async () => {
@@ -44,7 +55,7 @@ test('initialize answers with the cutline identity and a session id', async () =
   assert.equal(reply.json.jsonrpc, '2.0');
   assert.equal(reply.json.id, 1);
   assert.equal(reply.json.result.serverInfo.name, 'cutline');
-  assert.equal(reply.json.result.serverInfo.version, '1.16.0');
+  assert.equal(reply.json.result.serverInfo.version, '1.25.0');
   assert.equal(reply.json.result.protocolVersion, '2025-06-18');
   assert.ok(reply.json.result.capabilities.tools, 'the server offers tools');
   assert.ok(reply.headers.get('mcp-session-id'), 'a session id is returned');
@@ -86,7 +97,7 @@ test('tools/list returns the upstream tools and the project import', async () =>
   );
   assert.equal(reply.status, 200);
   const tools = reply.json.result.tools;
-  assert.equal(tools.length, 21);
+  assert.equal(tools.length, EXPECTED_TOOLS.length);
   assert.deepEqual(
     tools.map((/** @type {any} */ tool) => tool.name),
     EXPECTED_TOOLS,
