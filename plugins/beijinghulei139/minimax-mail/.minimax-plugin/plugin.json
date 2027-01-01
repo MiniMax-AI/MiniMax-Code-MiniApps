@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "name": "minimax-mail",
+  "displayName": "MiniMax Mail",
+  "version": "1.0.0",
+  "description": "本地优先的多账户 AI 邮件客户端：支持 IMAP/POP3 收信、SMTP 发信、全文检索，并可在正文右键调用 AI 总结与翻译邮件。",
+  "author": "hulei",
+  "icon": "icon.png",
+  "category": "Productivity",
+  "exampleQueries": [
+    "打开 MiniMax Mail 查看我的邮件",
+    "搜索最近一周未读的邮件",
+    "用 AI 总结我收件箱里的重要邮件"
+  ],
+  "apps": [],
+  "mcpServers": [
+    "servers.mcp.json"
+  ],
+  "skills": []
+}

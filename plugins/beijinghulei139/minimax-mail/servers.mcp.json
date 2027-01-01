@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "mcpServers": {
+    "minimax-mail": {
+      "type": "streamable-http",
+      "url": "http://127.0.0.1:9/mcp/mail",
+      "headers": {},
+      "description": "MiniMax Mail 本地邮件与 AI 工具",
+      "timeout": 120000
+    }
+  }
+}

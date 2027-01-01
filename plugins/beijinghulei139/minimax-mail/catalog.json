@@ -1,0 +1,14 @@
+{
+  "section": "office",
+  "en": {
+    "title": "MiniMax Mail",
+    "description": "Local-first multi-account AI email client: IMAP/POP3/SMTP accounts with encrypted local storage, full-text search, sentence-aligned right-click AI translation and summaries, AI search, and MCP mail tools",
+    "credit": "[beijinghulei139](https://github.com/beijinghulei139)"
+  },
+  "zh-CN": {
+    "title": "MiniMax Mail",
+    "description": "本地优先的多账户 AI 邮件客户端：支持 IMAP/POP3/SMTP 与本地加密存储、全文检索、正文右键 AI 逐句对照翻译与总结、AI 检索，以及 MCP 邮件工具",
+    "credit": "[beijinghulei139](https://github.com/beijinghulei139)",
+    "readme": "README.zh-CN.md"
+  }
+}
