@@ -1,3 +1,4 @@
+/* Multi-window: embedded windows must not touch the parent's saved active session. */(()=>{try{const key="ssh-terminal.active-session";if(!/[?&]embed=1(?:&|$)/.test(location.search))return;const g=Storage.prototype.getItem,s=Storage.prototype.setItem,r=Storage.prototype.removeItem;Storage.prototype.getItem=function(k){if(this===window.sessionStorage&&k===key)return null;return g.call(this,k)};Storage.prototype.setItem=function(k,v){if(this===window.sessionStorage&&k===key)return;return s.call(this,k,v)};Storage.prototype.removeItem=function(k){if(this===window.sessionStorage&&k===key)return;return r.call(this,k)}}catch{}})();
 (()=>{var hn=Object.defineProperty,Wo=Object.getOwnPropertyDescriptor,zo=(e,t)=>{for(var i in t)hn(e,i,{get:t[i],enumerable:!0})},G=(e,t,i,s)=>{for(var r=s>1?void 0:s?Wo(t,i):t,n=e.length-1,o;n>=0;n--)(o=e[n])&&(r=(s?o(t,i,r):o(r))||r);return s&&r&&hn(t,i,r),r},x=(e,t)=>(i,s)=>t(i,s,e),nr="Terminal input",es={get:()=>nr,set:e=>nr=e},or="Too much output to announce, navigate to rows manually to read",ts={get:()=>or,set:e=>or=e};function $o(e){return e.replace(/\r?\n/g,"\r")}function Uo(e,t){return t?"\x1B[200~"+e+"\x1B[201~":e}function Ko(e,t){e.clipboardData&&e.clipboardData.setData("text/plain",t.selectionText),e.preventDefault()}function qo(e,t,i,s){if(e.stopPropagation(),e.clipboardData){let r=e.clipboardData.getData("text/plain");cn(r,t,i,s)}}function cn(e,t,i,s){e=$o(e),e=Uo(e,i.decPrivateModes.bracketedPasteMode&&s.rawOptions.ignoreBracketedPasteMode!==!0),i.triggerDataEvent(e,!0),t.value=""}function dn(e,t,i){let s=i.getBoundingClientRect(),r=e.clientX-s.left-10,n=e.clientY-s.top-10;t.style.width="20px",t.style.height="20px",t.style.left=`${r}px`,t.style.top=`${n}px`,t.style.zIndex="1000",t.focus()}function ar(e,t,i,s,r){dn(e,t,i),r&&s.rightClickSelect(e),t.value=s.selectionText,t.select()}function Je(e){return e>65535?(e-=65536,String.fromCharCode((e>>10)+55296)+String.fromCharCode(e%1024+56320)):String.fromCharCode(e)}function ki(e,t=0,i=e.length){let s="";for(let r=t;r<i;++r){let n=e[r];n>65535?(n-=65536,s+=String.fromCharCode((n>>10)+55296)+String.fromCharCode(n%1024+56320)):s+=String.fromCharCode(n)}return s}var Vo=class{constructor(){this._interim=0}clear(){this._interim=0}decode(e,t){let i=e.length;if(!i)return 0;let s=0,r=0;if(this._interim){let n=e.charCodeAt(r++);56320<=n&&n<=57343?t[s++]=(this._interim-55296)*1024+n-56320+65536:(t[s++]=this._interim,t[s++]=n),this._interim=0}for(let n=r;n<i;++n){let o=e.charCodeAt(n);if(55296<=o&&o<=56319){if(++n>=i)return this._interim=o,s;let l=e.charCodeAt(n);56320<=l&&l<=57343?t[s++]=(o-55296)*1024+l-56320+65536:(t[s++]=o,t[s++]=l);continue}o!==65279&&(t[s++]=o)}return s}},Yo=class{constructor(){this.interim=new Uint8Array(3)}clear(){this.interim.fill(0)}decode(e,t){let i=e.length;if(!i)return 0;let s=0,r,n,o,l,h=0,a=0;if(this.interim[0]){let f=!1,g=this.interim[0];g&=(g&224)===192?31:(g&240)===224?15:7;let p=0,m;for(;(m=this.interim[++p]&63)&&p<4;)g<<=6,g|=m;let k=(this.interim[0]&224)===192?2:(this.interim[0]&240)===224?3:4,B=k-p;for(;a<B;){if(a>=i)return 0;if(m=e[a++],(m&192)!==128){a--,f=!0;break}else this.interim[p++]=m,g<<=6,g|=m&63}f||(k===2?g<128?a--:t[s++]=g:k===3?g<2048||g>=55296&&g<=57343||g===65279||(t[s++]=g):g<65536||g>1114111||(t[s++]=g)),this.interim.fill(0)}let _=i-4,u=a;for(;u<i;){for(;u<_&&!((r=e[u])&128)&&!((n=e[u+1])&128)&&!((o=e[u+2])&128)&&!((l=e[u+3])&128);)t[s++]=r,t[s++]=n,t[s++]=o,t[s++]=l,u+=4;if(r=e[u++],r<128)t[s++]=r;else if((r&224)===192){if(u>=i)return this.interim[0]=r,s;if(n=e[u++],(n&192)!==128){u--;continue}if(h=(r&31)<<6|n&63,h<128){u--;continue}t[s++]=h}else if((r&240)===224){if(u>=i)return this.interim[0]=r,s;if(n=e[u++],(n&192)!==128){u--;continue}if(u>=i)return this.interim[0]=r,this.interim[1]=n,s;if(o=e[u++],(o&192)!==128){u--;continue}if(h=(r&15)<<12|(n&63)<<6|o&63,h<2048||h>=55296&&h<=57343||h===65279)continue;t[s++]=h}else if((r&248)===240){if(u>=i)return this.interim[0]=r,s;if(n=e[u++],(n&192)!==128){u--;continue}if(u>=i)return this.interim[0]=r,this.interim[1]=n,s;if(o=e[u++],(o&192)!==128){u--;continue}if(u>=i)return this.interim[0]=r,this.interim[1]=n,this.interim[2]=o,s;if(l=e[u++],(l&192)!==128){u--;continue}if(h=(r&7)<<18|(n&63)<<12|(o&63)<<6|l&63,h<65536||h>1114111)continue;t[s++]=h}}return s}},un="",Ze=" ",$t=class _n{constructor(){this.fg=0,this.bg=0,this.extended=new pi}static toColorRGB(t){return[t>>>16&255,t>>>8&255,t&255]}static fromColorRGB(t){return(t[0]&255)<<16|(t[1]&255)<<8|t[2]&255}clone(){let t=new _n;return t.fg=this.fg,t.bg=this.bg,t.extended=this.extended.clone(),t}isInverse(){return this.fg&67108864}isBold(){return this.fg&134217728}isUnderline(){return this.hasExtendedAttrs()&&this.extended.underlineStyle!==0?1:this.fg&268435456}isBlink(){return this.fg&536870912}isInvisible(){return this.fg&1073741824}isItalic(){return this.bg&67108864}isDim(){return this.bg&134217728}isStrikethrough(){return this.fg&2147483648}isProtected(){return this.bg&536870912}isOverline(){return this.bg&1073741824}getFgColorMode(){return this.fg&50331648}getBgColorMode(){return this.bg&50331648}isFgRGB(){return(this.fg&50331648)===50331648}isBgRGB(){return(this.bg&50331648)===50331648}isFgPalette(){return(this.fg&50331648)===16777216||(this.fg&50331648)===33554432}isBgPalette(){return(this.bg&50331648)===16777216||(this.bg&50331648)===33554432}isFgDefault(){return(this.fg&50331648)===0}isBgDefault(){return(this.bg&50331648)===0}isAttributeDefault(){return this.fg===0&&this.bg===0}getFgColor(){switch(this.fg&50331648){case 16777216:case 33554432:return this.fg&255;case 50331648:return this.fg&16777215;default:return-1}}getBgColor(){switch(this.bg&50331648){case 16777216:case 33554432:return this.bg&255;case 50331648:return this.bg&16777215;default:return-1}}hasExtendedAttrs(){return this.bg&268435456}updateExtended(){this.extended.isEmpty()?this.bg&=-268435457:this.bg|=268435456}getUnderlineColor(){if(this.bg&268435456&&~this.extended.underlineColor)switch(this.extended.underlineColor&50331648){case 16777216:case 33554432:return this.extended.underlineColor&255;case 50331648:return this.extended.underlineColor&16777215;default:return this.getFgColor()}return this.getFgColor()}getUnderlineColorMode(){return this.bg&268435456&&~this.extended.underlineColor?this.extended.underlineColor&50331648:this.getFgColorMode()}isUnderlineColorRGB(){return this.bg&268435456&&~this.extended.underlineColor?(this.extended.underlineColor&50331648)===50331648:this.isFgRGB()}isUnderlineColorPalette(){return this.bg&268435456&&~this.extended.underlineColor?(this.extended.underlineColor&50331648)===16777216||(this.extended.underlineColor&50331648)===33554432:this.isFgPalette()}isUnderlineColorDefault(){return this.bg&268435456&&~this.extended.underlineColor?(this.extended.underlineColor&50331648)===0:this.isFgDefault()}getUnderlineStyle(){return this.fg&268435456?this.bg&268435456?this.extended.underlineStyle:1:0}getUnderlineVariantOffset(){return this.extended.underlineVariantOffset}},pi=class fn{constructor(t=0,i=0){this._ext=0,this._urlId=0,this._ext=t,this._urlId=i}get ext(){return this._urlId?this._ext&-469762049|this.underlineStyle<<26:this._ext}set ext(t){this._ext=t}get underlineStyle(){return this._urlId?5:(this._ext&469762048)>>26}set underlineStyle(t){this._ext&=-469762049,this._ext|=t<<26&469762048}get underlineColor(){return this._ext&67108863}set underlineColor(t){this._ext&=-67108864,this._ext|=t&67108863}get urlId(){return this._urlId}set urlId(t){this._urlId=t}get underlineVariantOffset(){let t=(this._ext&3758096384)>>29;return t<0?t^4294967288:t}set underlineVariantOffset(t){this._ext&=536870911,this._ext|=t<<29&3758096384}clone(){return new fn(this._ext,this._urlId)}isEmpty(){return this.underlineStyle===0&&this._urlId===0}},xe=class pn extends $t{constructor(){super(...arguments),this.content=0,this.fg=0,this.bg=0,this.extended=new pi,this.combinedData=""}static fromCharData(t){let i=new pn;return i.setFromCharData(t),i}isCombined(){return this.content&2097152}getWidth(){return this.content>>22}getChars(){return this.content&2097152?this.combinedData:this.content&2097151?Je(this.content&2097151):""}getCode(){return this.isCombined()?this.combinedData.charCodeAt(this.combinedData.length-1):this.content&2097151}setFromCharData(t){this.fg=t[0],this.bg=0;let i=!1;if(t[1].length>2)i=!0;else if(t[1].length===2){let s=t[1].charCodeAt(0);if(55296<=s&&s<=56319){let r=t[1].charCodeAt(1);56320<=r&&r<=57343?this.content=(s-55296)*1024+r-56320+65536|t[2]<<22:i=!0}else i=!0}else this.content=t[1].charCodeAt(0)|t[2]<<22;i&&(this.combinedData=t[1],this.content=2097152|t[2]<<22)}getAsCharData(){return[this.fg,this.getChars(),this.getWidth(),this.getCode()]}},lr="di$target",is="di$dependencies",Hi=new Map;function jo(e){return e[is]||[]}function le(e){if(Hi.has(e))return Hi.get(e);let t=function(i,s,r){if(arguments.length!==3)throw new Error("@IServiceName-decorator can only be used to decorate a parameter");Go(t,i,r)};return t._id=e,Hi.set(e,t),t}function Go(e,t,i){t[lr]===t?t[is].push({id:e,index:i}):(t[is]=[{id:e,index:i}],t[lr]=t)}var pe=le("BufferService"),gn=le("CoreMouseService"),ht=le("CoreService"),Xo=le("CharsetService"),Hs=le("InstantiationService"),mn=le("LogService"),ge=le("OptionsService"),vn=le("OscLinkService"),Jo=le("UnicodeService"),Ut=le("DecorationService"),ss=class{constructor(e,t,i){this._bufferService=e,this._optionsService=t,this._oscLinkService=i}provideLinks(e,t){let i=this._bufferService.buffer.lines.get(e-1);if(!i){t(void 0);return}let s=[],r=this._optionsService.rawOptions.linkHandler,n=new xe,o=i.getTrimmedLength(),l=-1,h=-1,a=!1;for(let _=0;_<o;_++)if(!(h===-1&&!i.hasContent(_))){if(i.loadCell(_,n),n.hasExtendedAttrs()&&n.extended.urlId)if(h===-1){h=_,l=n.extended.urlId;continue}else a=n.extended.urlId!==l;else h!==-1&&(a=!0);if(a||h!==-1&&_===o-1){let u=this._oscLinkService.getLinkData(l)?.uri;if(u){let f={start:{x:h+1,y:e},end:{x:_+(!a&&_===o-1?1:0),y:e}},g=!1;if(!r?.allowNonHttpProtocols)try{let p=new URL(u);["http:","https:"].includes(p.protocol)||(g=!0)}catch{g=!0}g||s.push({text:u,range:f,activate:(p,m)=>r?r.activate(p,m,f):Zo(p,m),hover:(p,m)=>r?.hover?.(p,m,f),leave:(p,m)=>r?.leave?.(p,m,f)})}a=!1,n.hasExtendedAttrs()&&n.extended.urlId?(h=_,l=n.extended.urlId):(h=-1,l=-1)}}t(s)}};ss=G([x(0,pe),x(1,ge),x(2,vn)],ss);function Zo(e,t){if(confirm(`Do you want to navigate to ${t}?
 
 WARNING: This link could potentially be dangerous`)){let i=window.open();if(i){try{i.opener=null}catch{}i.location.href=t}else console.warn("Opening link blocked as opener could not be cleared")}}var xi=le("CharSizeService"),ze=le("CoreBrowserService"),Fs=le("MouseService"),$e=le("RenderService"),Qo=le("SelectionService"),Sn=le("CharacterJoinerService"),ft=le("ThemeService"),bn=le("LinkProviderService"),ea=class{constructor(){this.listeners=[],this.unexpectedErrorHandler=function(e){setTimeout(()=>{throw e.stack?hr.isErrorNoTelemetry(e)?new hr(e.message+`
@@ -37,7 +38,7 @@ ${_.join(`
 function Eo(){return d.servers.length?d.servers.find(e=>e.lastConnectedAt)||d.servers[0]:null}function Bo(){if(!c.recentList)return;let searching=d.search.trim().length>0,activeCategory=!searching&&d.activeCategoryId?d.categories.find(x=>x.id===d.activeCategoryId):null;c.recentList.replaceChildren();c.recentTitle&&(c.recentTitle.textContent=searching?"\u641C\u7D22\u7ED3\u679C":activeCategory?activeCategory.name:"\u5E38\u7528\u670D\u52A1\u5668");let t=Eo();if(c.welcomeQuickBtn){c.welcomeQuickBtn.hidden=!t,t&&(c.welcomeQuickBtn.textContent="\u8FDE\u63A5\u6700\u8FD1\u4F7F\u7528",c.welcomeQuickBtn.title=`\u8FDE\u63A5\u5230 ${t.name}`,c.welcomeQuickBtn.setAttribute("aria-label",`\u8FDE\u63A5\u6700\u8FD1\u4F7F\u7528\u7684\u670D\u52A1\u5668\uFF1A${t.name}`))}if(searching||activeCategory){let e=ko();c.recentEmpty.hidden=!0;c.recentList.hidden=!1;c.recentMeta.textContent=searching?`\u641C\u7D22\u5230 ${e.length} \u53F0`:`${e.length} \u53F0\u670D\u52A1\u5668`;if(activeCategory){let backLi=R("li","recent-back-row"),backBtn=R("button","link-btn category-back-btn","\u2190 \u5168\u90E8\u5206\u7C7B");backBtn.type="button",backBtn.addEventListener("click",()=>{d.activeCategoryId=null,Ai()});let label=R("span","category-back-name",activeCategory.name),backEdit=R("button","link-btn category-back-edit");backEdit.type="button",backEdit.setAttribute("aria-label",`\u4FEE\u6539\u5206\u7C7B\u540D\u79F0\uFF1A${activeCategory.name}`),backEdit.title="\u4FEE\u6539\u5206\u7C7B\u540D\u79F0",backEdit.append(Ee("edit")),backEdit.addEventListener("click",()=>{document.dispatchEvent(new CustomEvent("ssh:rename-category",{detail:{categoryId:activeCategory.id,trigger:backEdit}}))}),backLi.append(backBtn,label,backEdit),c.recentList.append(backLi)}if(e.length===0&&!searching){c.recentList.append(R("li","recent-category-empty","\u8FD9\u4E2A\u5206\u7C7B\u8FD8\u6CA1\u6709\u670D\u52A1\u5668\uFF0C\u53EF\u4EE5\u70B9\u5DE6\u4FA7\u7684\u300C\u5206\u7C7B\u7BA1\u7406\u300D\u6216\u670D\u52A1\u5668\u5361\u7247\u4E0A\u7684\u79FB\u52A8\u6309\u94AE\u628A\u670D\u52A1\u5668\u79FB\u5165\u8FD9\u4E2A\u5206\u7C7B\u3002"))}for(let i of e){let s=R("li","recent-item"),r=R("span","recent-glyph");r.setAttribute("aria-hidden","true"),r.append(Ee("server"));let n=R("span","recent-text"),o=R("span","recent-name",i.name),l=R("span","recent-endpoint-row"),h=R("span","recent-endpoint",et(i,d.revealedQuickIds.has(i.id))),a=R("button","endpoint-toggle recent-toggle");a.type="button";let _=R("button","recent-hit");_.type="button";let u=()=>{let g=d.revealedQuickIds.has(i.id);h.textContent=et(i,g),a.setAttribute("aria-pressed",String(g));let p=g?"\u9690\u85CF IP \u5730\u5740":"\u663E\u793A IP \u5730\u5740";a.setAttribute("aria-label",`${p}\uFF1A${i.name}`),a.title=p,a.replaceChildren(Ee(g?"eyeOff":"eye")),_.setAttribute("aria-label",`\u8FDE\u63A5\u5230 ${i.name}\uFF0C${et(i,g)}`)};u(),a.addEventListener("click",()=>{d.revealedQuickIds.has(i.id)?d.revealedQuickIds.delete(i.id):d.revealedQuickIds.add(i.id),u()}),l.append(h,a),n.append(o,l);let f=Ee("arrowRight","recent-go");f.setAttribute("aria-hidden","true"),_.addEventListener("click",()=>{bt(i.id)});let mv=R("button","recent-move-btn");mv.type="button",mv.setAttribute("aria-label",`\u79FB\u52A8\u670D\u52A1\u5668\uFF1A${i.name}`),mv.title="\u79FB\u52A8\u5230\u5206\u7C7B",mv.append(Ee("move")),mv.addEventListener("click",(ev)=>{ev.stopPropagation(),document.dispatchEvent(new CustomEvent("ssh:move-server",{detail:{serverId:i.id,trigger:mv}}))}),s.append(r,n,mv,f,_),c.recentList.append(s)}return}if(d.servers.length===0){c.recentEmpty.hidden=!1,c.recentList.hidden=!0,c.recentMeta.textContent="";return}c.recentEmpty.hidden=!0,c.recentList.hidden=!1,c.recentMeta.textContent=`\u5171 ${d.categories.length} \u4E2A\u5206\u7C7B`;for(let cat of d.categories){let s=R("li","recent-item category-row");s.dataset.categoryId=cat.id;let hit=R("button","recent-hit");hit.type="button",hit.setAttribute("aria-label",`\u6253\u5F00\u5206\u7C7B\uFF1A${cat.name}\uFF0C${cat.serverCount} \u53F0\u670D\u52A1\u5668`),hit.addEventListener("click",()=>{d.activeCategoryId=cat.id,Ai()});let r=R("span","recent-glyph category-folder");r.setAttribute("aria-hidden","true"),r.append(Ee("folder"));let n=R("span","recent-text"),nameRow=R("span","recent-name-row"),o=R("span","recent-name",cat.name);nameRow.append(o);let catEdit=R("button","recent-category-edit-btn");catEdit.type="button",catEdit.setAttribute("aria-label",`\u4FEE\u6539\u5206\u7C7B\u540D\u79F0\uFF1A${cat.name}`),catEdit.title="\u4FEE\u6539\u5206\u7C7B\u540D\u79F0",catEdit.append(Ee("edit")),catEdit.addEventListener("click",(ev)=>{ev.stopPropagation(),document.dispatchEvent(new CustomEvent("ssh:rename-category",{detail:{categoryId:cat.id,trigger:catEdit}}))}),nameRow.append(catEdit);let g=R("span","recent-endpoint",`${cat.serverCount} \u53F0\u670D\u52A1\u5668`);n.append(nameRow,g);let f=Ee("arrowRight","recent-go");f.setAttribute("aria-hidden","true"),s.append(r,n,f,hit),c.recentList.append(s)}let addLi=R("li","recent-item category-row category-add-row"),addBtn=R("button","recent-add-btn","\uFF0B \u65B0\u5EFA\u5206\u7C7B");addBtn.type="button",addBtn.addEventListener("click",()=>document.dispatchEvent(new CustomEvent("ssh:open-categories"))),addLi.append(addBtn),c.recentList.append(addLi)}
 function Pc(){if(!c.historyList)return;let e=d.history;c.historyList.replaceChildren(),c.historyList.hidden=e.length===0,c.historyEmpty.hidden=e.length>0,c.clearHistoryBtn.hidden=e.length===0,c.clearHistoryBtn.disabled=e.length===0;for(let t of e){let i=R("li",`history-item${t.serverAvailable?"":" is-unavailable"}`),s=Ee("clock","history-icon"),r=R("span","history-body"),n=R("span","history-title");n.append(R("span","history-name",t.serverName)),t.serverAvailable||n.append(R("span","history-gone","\u5DF2\u5220\u9664"));let o=R("span","history-sub-row"),l=R("span","history-sub",et(t,d.revealedHistoryIds.has(t.id))),h=R("button","endpoint-toggle history-toggle");h.type="button";let a=()=>{let f=d.revealedHistoryIds.has(t.id);l.textContent=et(t,f),h.setAttribute("aria-pressed",String(f));let g=f?"\u9690\u85CF IP \u5730\u5740":"\u663E\u793A IP \u5730\u5740";h.setAttribute("aria-label",`${g}\uFF1A${t.serverName}\uFF0C${Ri(t.connectedAt)}`),h.title=g,h.replaceChildren(Ee(f?"eyeOff":"eye"))};a(),h.addEventListener("click",()=>{d.revealedHistoryIds.has(t.id)?d.revealedHistoryIds.delete(t.id):d.revealedHistoryIds.add(t.id),a()}),o.append(l,h),r.append(n,o);let _=R("time","history-time",yo(t.connectedAt));_.dateTime=t.connectedAt,_.title=`\u8FDE\u63A5\u65F6\u95F4\uFF1A${Ri(t.connectedAt)}`;let u=R("button","history-hit");u.type="button",u.disabled=!t.serverAvailable,u.title=t.serverAvailable?`\u8FDE\u63A5\u5230 ${t.serverName}`:"\u5BF9\u5E94\u7684\u670D\u52A1\u5668\u5DF2\u5220\u9664\uFF0C\u65E0\u6CD5\u76F4\u63A5\u8FDE\u63A5",u.setAttribute("aria-label",t.serverAvailable?`\u8FDE\u63A5\u5230 ${t.serverName}\uFF0C\u4E0A\u6B21\u8FDE\u63A5 ${Ri(t.connectedAt)}`:`${t.serverName}\uFF0C\u670D\u52A1\u5668\u5DF2\u5220\u9664`),u.addEventListener("click",()=>{t.serverAvailable&&t.serverId&&bt(t.serverId)}),i.append(s,r,_,u),c.historyList.append(i)}}function Ai(){Ue(),Bo(),Pc()}async function Pi(){let[e,t,k]=await Promise.all([Q("/api/servers"),Q("/api/history?limit=20"),Q("/api/categories").catch(()=>({categories:d.categories||[]}))]);if(d.servers=e.servers,d.history=t.history,d.categories=Array.isArray(k.categories)?k.categories:d.categories||[],d.activeCategoryId&&!d.categories.some(s=>s.id===d.activeCategoryId)&&(d.activeCategoryId=null),Ai(),d.active){let i=d.servers.find(s=>s.id===d.active.serverId);i&&(d.active.serverName=i.name,d.active.endpoint=Gt(i)),i&&d.view==="workspace"&&(c.termServerName.textContent=i.name,tr(i),c.topbarCurrent.textContent=i.name)}}function Ic(){clearTimeout(d.metaRefreshTimer),d.metaRefreshTimer=setTimeout(()=>{Pi().catch(()=>{})},280)}async function Oc(){try{let[e,t,i,s,x]=await Promise.all([Q("/api/servers"),Q("/api/history?limit=20"),Q("/api/settings"),Q("/api/meta"),Q("/api/categories")]);d.servers=e.servers,d.history=t.history,d.categories=x&&x.categories||[],d.meta=s,d.booted=!0,i.settings&&i.settings.theme&&sr(i.settings.theme,{persist:!1}),Ai(),await Kc()}catch(e){d.booted=!0,Ai(),c.serverEmpty.hidden=!1,c.serverEmpty.replaceChildren(R("p","","\u672C\u5730\u670D\u52A1\u6682\u65F6\u4E0D\u53EF\u7528"),R("p","",e.message)),H(e.message,{duration:6500})}}function Nc(e,t){try{sessionStorage.setItem(er,JSON.stringify({sessionId:e,serverId:t}))}catch{}}function Hc(){try{let e=sessionStorage.getItem(er);if(!e)return null;let t=JSON.parse(e);if(t&&typeof t.sessionId=="string"&&typeof t.serverId=="string")return t}catch{}return null}function ct(){try{sessionStorage.removeItem(er)}catch{}}function Do(){if(d.term)return;let e=new lo({cursorBlink:!0,cursorStyle:"bar",cursorWidth:1,fontFamily:"'JetBrains Mono', 'Cascadia Mono', 'Cascadia Code', 'SFMono-Regular', Consolas, 'Microsoft YaHei Mono', monospace",fontSize:13.5,lineHeight:1.25,letterSpacing:0,scrollback:6e3,convertEol:!1,allowTransparency:!1,rightClickSelectsWord:!0,theme:{...Gs(d.settings.theme).term}}),t=new ho;e.loadAddon(t),e.open(c.terminal),e.onData(i=>Lo(i)),e.onResize(({cols:i,rows:s})=>{d.active&&d.active.status==="connected"&&Fc(i,s)}),e.attachCustomKeyEventHandler(i=>{if(i.type==="keydown"&&i.ctrlKey&&i.shiftKey&&(i.key==="C"||i.key==="c")){let s=e.getSelection();if(s)return navigator.clipboard&&navigator.clipboard.writeText&&navigator.clipboard.writeText(s).then(()=>H("\u5DF2\u590D\u5236\u7EC8\u7AEF\u9009\u533A")).catch(()=>H("\u590D\u5236\u5931\u8D25\uFF0C\u8BF7\u4F7F\u7528\u53F3\u952E\u6216 Ctrl+C\uFF08\u65E0\u9009\u533A\u65F6\uFF09")),!1}return!0}),d.term=e,d.fitAddon=t}function Yt(){if(!d.term||!c.termStage||c.workspaceView.hidden)return;let e=c.termStage.clientWidth,t=c.termStage.clientHeight;if(!(e<40||t<40))try{d.fitAddon.fit()}catch{}}function Xt(){d.inputBuffer=""}function Lo(e){!d.active||d.active.status!=="connected"||!e||(d.inputBuffer+=e,d.inputBuffer.length>64*1024&&(d.inputBuffer=d.inputBuffer.slice(-64*1024)),Ro())}async function Ro(){if(!d.inputFlushing){d.inputFlushing=!0;try{for(;d.inputBuffer&&d.active&&d.active.status==="connected";){let e=d.active.sessionId;if(!e)break;let t=d.inputBuffer;if(d.inputBuffer="",t.length>32*1024){let i=t.slice(32768);t=t.slice(0,32*1024),d.inputBuffer=i+d.inputBuffer}try{await Q(`/api/sessions/${encodeURIComponent(e)}/input`,{method:"POST",body:{text:t}})}catch(i){if(!d.active||d.active.sessionId!==e)break;d.inputBuffer="",i.code==="SESSION_NOT_CONNECTED"||i.status===404?Mi(i.message||"\u8FDE\u63A5\u5DF2\u65AD\u5F00\uFF0C\u8BF7\u91CD\u65B0\u8FDE\u63A5\u3002"):H(`\u8F93\u5165\u53D1\u9001\u5931\u8D25\uFF1A${i.message}`,{duration:4200});break}}}finally{d.inputFlushing=!1,d.inputBuffer&&d.active&&d.active.status==="connected"&&Ro()}}}function Fc(e,t){clearTimeout(d.resizeTimer),d.resizeTimer=setTimeout(()=>{Mo(e,t,!1)},90)}async function Mo(e,t,i){if(!d.active||d.active.status!=="connected"||!d.active.sessionId||!Number.isInteger(e)||!Number.isInteger(t)||e<2||t<1)return;let s=d.active.sessionId;if(!(!i&&d.lastSize.sessionId===s&&d.lastSize.cols===e&&d.lastSize.rows===t)){d.lastSize={sessionId:s,cols:e,rows:t};try{await Q(`/api/sessions/${encodeURIComponent(s)}/resize`,{method:"POST",body:{cols:e,rows:t}})}catch{}}}function Wc(e){let t=atob(e),i=new Uint8Array(t.length);for(let s=0;s<t.length;s+=1)i[s]=t.charCodeAt(s);return i}function zc(e){if(!(!d.term||typeof e!="string"))try{d.term.write(Wc(e))}catch{}}function Jt(){if(d.stream){let e=d.stream;d.stream=null;try{e.controller.abort()}catch{}}}function $c(){c.connectOverlay.hidden=!1,c.overlaySpinner.hidden=!1,c.overlayIcon.hidden=!0,c.overlayActions.hidden=!0,c.overlayTitle.textContent="\u6B63\u5728\u5EFA\u7ACB\u8FDE\u63A5",c.overlayMessage.textContent="\u6B63\u5728\u4E0E\u670D\u52A1\u5668\u63E1\u624B\u5E76\u9A8C\u8BC1\u8EAB\u4EFD\uFF0C\u8BF7\u7A0D\u5019\u2026"}function Uc(e,t){c.connectOverlay.hidden=!1,c.overlaySpinner.hidden=!0,c.overlayIcon.hidden=!1,c.overlayActions.hidden=!1,c.overlayTitle.textContent=e,c.overlayMessage.textContent=t;let i=!!(d.active&&d.servers.some(s=>s.id===d.active.serverId));c.overlayRetryBtn.hidden=!i}function jt(e,{title:t="",message:i=""}={}){c.termStatusDot.dataset.state=e,c.termStatusPill.dataset.state=e,c.termStatusPill.textContent=Ec[e]||e;let s=e==="connected",r=e==="connecting";c.commandInput.disabled=!s,c.commandSendBtn.disabled=!s,c.disconnectBtn.hidden=!(s||r),c.disconnectBtn.disabled=!1,c.reconnectBtn.hidden=!0,c.clearTermBtn.disabled=!(s||r),c.uploadBtn.disabled=!s||d.uploading,!s&&c.dropOverlay&&(c.dropOverlay.hidden=!0),s?c.connectOverlay.hidden=!0:r?$c():Uc(t||"\u8FDE\u63A5\u5DF2\u65AD\u5F00",i||"\u8FDC\u7A0B\u7EC8\u7AEF\u5DF2\u5173\u95ED\u3002")}function To(e){c.welcomeView.hidden=!0,c.workspaceView.hidden=!1,d.view="workspace",d.revealedWorkspace=!1,c.topbarCurrent.textContent=e.name,c.termServerName.textContent=e.name,tr(e),Vt(!1),mt(!1)}function rr(){c.workspaceView.hidden=!0,c.welcomeView.hidden=!1,d.view="welcome",c.topbarCurrent.textContent="\u5C1A\u672A\u8FDE\u63A5",Ai()}async function Kc(){let e=Hc();if(e)try{let i=(await Q(`/api/sessions/${encodeURIComponent(e.sessionId)}`)).session,s=d.servers.find(r=>r.id===i.serverId);if((i.state==="connecting"||i.state==="connected")&&s){To(s),d.active={sessionId:i.sessionId,serverId:s.id,status:i.state,serverName:s.name,endpoint:Gt(s),everConnected:i.state==="connected",lastError:null,metrics:i.metrics||null,cwd:i.cwd||null},jt(i.state),Ue(),Do(),requestAnimationFrame(()=>Yt()),Po(i.sessionId);return}ct()}catch(t){ct(),t.status!==404?H(t.message,{duration:4500}):H("\u4E0A\u6B21\u7684\u7EC8\u7AEF\u4F1A\u8BDD\u5DF2\u7ED3\u675F\uFF0C\u670D\u52A1\u5668\u4E0E\u8FDE\u63A5\u8BB0\u5F55\u4ECD\u5DF2\u4FDD\u7559\u3002",{duration:4200})}}function fo(e){if(!(!e||typeof e!="object"||!d.active)){if(e.type==="status"){e.metrics!==void 0&&(d.active.metrics=e.metrics),e.state==="connected"&&d.active.status!=="connected"?qc(e):e.state==="connected"&&_o();return}if(e.type==="metrics"){d.active.metrics=e.metrics||null,_o();return}if(e.type==="cwd"){d.active.cwd=typeof e.cwd=="string"?e.cwd:null;return}if(e.type==="data"){zc(e.data);return}if(e.type==="error"){d.active.lastError={code:e.code,message:e.message};return}e.type==="end"&&Ao(e)}}function qc(e){d.active&&(d.active.status="connected",d.active.everConnected=!0,d.active.connectedAt=e.connectedAt||new Date().toISOString(),d.active.lastError=null,e.metrics!==void 0&&(d.active.metrics=e.metrics),e.cwd!==void 0&&(d.active.cwd=e.cwd),jt("connected"),Yt(),d.term&&(d.term.focus(),Mo(d.term.cols,d.term.rows,!0)),Ue(),Ic())}function Ao(e){if(!d.active)return;let t=d.active,i=e.state==="error";t.status=i?"error":"closed",t.sessionId=null,t.metrics=null,ct(),clearTimeout(d.resizeTimer);let s=e.message||t.lastError&&t.lastError.message||(i?"\u8FDE\u63A5\u51FA\u73B0\u95EE\u9898\uFF0C\u8BF7\u91CD\u8BD5\u3002":"\u8FDC\u7A0B\u7EC8\u7AEF\u5DF2\u5173\u95ED\u3002"),r=i&&!t.everConnected?"\u8FDE\u63A5\u5931\u8D25":"\u8FDE\u63A5\u5DF2\u65AD\u5F00";jt(t.status,{title:r,message:s}),Ue()}function Mi(e){if(!d.active||d.pageLeaving||d.active.status!=="connecting"&&d.active.status!=="connected")return;let t=d.active.sessionId;d.active.lastError={code:"STREAM_DROPPED",message:e},Ao({state:"error",message:e,reason:"stream_lost"}),t&&Q(`/api/sessions/${encodeURIComponent(t)}/disconnect`,{method:"POST"}).catch(()=>{})}function Po(e){Jt();let t=new AbortController,i={controller:t,sessionId:e};d.stream=i,(async()=>{let s=!1;try{let r=await fetch(`/api/sessions/${encodeURIComponent(e)}/stream`,{method:"GET",cache:"no-store",headers:{Accept:"application/x-ndjson"},signal:t.signal});if(!r.ok){let a=null;try{a=await r.json()}catch{a=null}throw ir(r.status,a)}if(!r.body)throw new Error("\u5F53\u524D\u73AF\u5883\u4E0D\u652F\u6301\u8BFB\u53D6\u7EC8\u7AEF\u8F93\u51FA\u6D41");let n=r.body.getReader(),o=new TextDecoder("utf-8"),l="";for(;;){let{value:a,done:_}=await n.read();if(_)break;if(d.stream!==i)return;l+=o.decode(a,{stream:!0});let u=l.indexOf(`
 `);for(;u>=0;){let f=l.slice(0,u).trim();if(l=l.slice(u+1),f){let g=null;try{g=JSON.parse(f)}catch{g=null}g&&d.stream===i&&(g.type==="end"&&(s=!0),fo(g))}u=l.indexOf(`
-`)}}if(d.stream!==i)return;let h=(l+o.decode()).trim();if(h)try{let a=JSON.parse(h);a.type==="end"&&(s=!0),fo(a)}catch{}d.stream===i&&!s&&Mi("\u7EC8\u7AEF\u8F93\u51FA\u6D41\u610F\u5916\u7ED3\u675F\uFF0C\u8BF7\u91CD\u65B0\u8FDE\u63A5\u3002")}catch(r){if(r&&r.name==="AbortError"||d.stream!==i)return;r&&r.status===404?Mi("\u4F1A\u8BDD\u5DF2\u7ED3\u675F\uFF0C\u8BF7\u91CD\u65B0\u8FDE\u63A5\u3002"):Mi(r&&r.message||"\u65E0\u6CD5\u8BFB\u53D6\u7EC8\u7AEF\u8F93\u51FA\u6D41\uFF0C\u8BF7\u91CD\u65B0\u8FDE\u63A5\u3002")}finally{d.stream===i&&(d.stream=null)}})()}async function Vc(){let e=d.active;if(Xt(),clearTimeout(d.resizeTimer),Jt(),e&&e.sessionId&&(e.status==="connecting"||e.status==="connected"))try{await Q(`/api/sessions/${encodeURIComponent(e.sessionId)}/disconnect`,{method:"POST"})}catch{}d.active=null,ct()}async function bt(e){let t=d.servers.find(r=>r.id===e);if(!t){H("\u627E\u4E0D\u5230\u8FD9\u53F0\u670D\u52A1\u5668\uFF0C\u53EF\u80FD\u5DF2\u88AB\u5220\u9664\u3002",{duration:4200});return}await Vc(),Xt(),d.lastSize={sessionId:null,cols:0,rows:0},To(t),d.active={sessionId:null,serverId:t.id,status:"connecting",serverName:t.name,endpoint:Gt(t),everConnected:!1,lastError:null,metrics:null,cwd:null},jt("connecting"),Ue(),Do(),d.term&&d.term.reset(),await new Promise(r=>requestAnimationFrame(()=>r())),Yt();let i=d.term?d.term.cols:100,s=d.term?d.term.rows:30;try{let r=await Q(`/api/servers/${encodeURIComponent(t.id)}/connect`,{method:"POST",body:{cols:i,rows:s}}),n=r.session&&r.session.sessionId;if(!n)throw new Error("\u672C\u5730\u670D\u52A1\u6CA1\u6709\u8FD4\u56DE\u4F1A\u8BDD\u7F16\u53F7");if(!d.active||d.active.serverId!==t.id||d.active.status!=="connecting"){Q(`/api/sessions/${encodeURIComponent(n)}/disconnect`,{method:"POST"}).catch(()=>{});return}d.active.sessionId=n,Nc(n,t.id),Po(n)}catch(r){if(!d.active||d.active.serverId!==t.id)return;d.active.sessionId=null,d.active.status="error",d.active.lastError={code:r.code,message:r.message},jt("error",{title:"\u8FDE\u63A5\u5931\u8D25",message:r.message}),Ue()}}async function Yc(){let e=d.active;if(!e)return;let t=e.status==="connecting"||e.status==="connected",i=e.sessionId,s=e.serverName;c.disconnectBtn.disabled=!0,Xt(),clearTimeout(d.resizeTimer),Jt();let r=!0;if(t&&i)try{await Q(`/api/sessions/${encodeURIComponent(i)}/disconnect`,{method:"POST"})}catch(n){n.status!==404&&(r=!1)}d.active=null,ct(),rr(),r?H(t?`\u5DF2\u65AD\u5F00\u4E0E\u300C${s}\u300D\u7684\u8FDE\u63A5`:"\u5DF2\u5173\u95ED\u4F1A\u8BDD"):H("\u65AD\u5F00\u8BF7\u6C42\u672A\u9001\u8FBE\uFF0C\u8FDC\u7A0B\u4F1A\u8BDD\u7A0D\u540E\u4F1A\u81EA\u52A8\u5173\u95ED\u3002",{duration:4200})}function Io(){Jt(),Xt(),d.active=null,ct(),rr()}function jc(){let e=d.active&&d.active.serverId;if(!e){Io();return}bt(e)}function Gc(e){if(e.preventDefault(),!d.active||d.active.status!=="connected"){H("\u8BF7\u5148\u7B49\u5F85 SSH \u8FDE\u63A5\u5EFA\u7ACB\u5B8C\u6210\u3002");return}let t=c.commandInput.value;if(!t){c.commandInput.focus();return}Lo(`${t}\r`),c.commandInput.value="",c.commandInput.focus()}function po(){let e=!!(d.active&&d.active.status==="connected"&&d.active.sessionId);c.uploadBtn.disabled=!e||d.uploading,c.fileInput.disabled=!e||d.uploading,c.folderBtn&&(c.folderBtn.disabled=!e||d.uploading),c.folderInput&&(c.folderInput.disabled=!e||d.uploading),c.uploadBtn.setAttribute("aria-busy",String(d.uploading)),!e&&c.dropOverlay&&(c.dropOverlay.hidden=!0)}function Qs(e){return(e&&typeof e.webkitRelativePath=="string"&&e.webkitRelativePath?e.webkitRelativePath:e&&e.name?e.name:"").replace(/\\/g,"/").replace(/^\/+/,"")}function go(e){return{file:e,path:Qs(e)}}function Xc(e){return new Promise((t,i)=>{let s=[],r=()=>{e.readEntries(n=>{if(!n||!n.length){t(s);return}s.push(...n),r()},i)};r()})}async function Oo(e,t,i,s){if(!e)return;let r=e.name||"",n=t?`${t}/${r}`:r;if(e.isFile){try{let o=await new Promise((l,h)=>e.file(l,h));i.push({file:o,path:n})}catch{s.push(n)}return}if(e.isDirectory)try{let o=await Xc(e.createReader());for(let l of o)await Oo(l,n,i,s)}catch{s.push(n)}}async function Jc(e){let t=[],i=[];for(let s of e)await Oo(s,"",t,i);return{items:t,unreadable:i}}function Zc(e,t,i,s,r){return new Promise((n,o)=>{let l=new URLSearchParams;l.set("path",t.path),l.set("dir",i),s&&l.set("overwrite","1");let h=new XMLHttpRequest;h.open("POST",`/api/sessions/${encodeURIComponent(e)}/upload?${l.toString()}`),h.responseType="json",h.setRequestHeader("Content-Type","application/octet-stream"),h.upload.onprogress=a=>{a.lengthComputable&&r(a.loaded,a.total)},h.onload=()=>{let a=h.response&&typeof h.response=="object"?h.response:null;if(h.status>=200&&h.status<300){n(a||{});return}o(ir(h.status,a))},h.onerror=()=>{let a=new Error("\u65E0\u6CD5\u8FDE\u63A5\u672C\u5730 SSH \u670D\u52A1\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u8FD9\u4E2A Mini App");a.code="NETWORK_ERROR",o(a)},h.onabort=()=>{let a=new Error("\u4E0A\u4F20\u5DF2\u53D6\u6D88");a.code="ABORTED",o(a)},h.send(t.file)})}async function Xs(e,t=[]){let i=Array.from(e||[]).filter(a=>a&&a.file);if(!i.length){H("\u6CA1\u6709\u53EF\u4E0A\u4F20\u7684\u6587\u4EF6\u3002");return}if(!d.active||d.active.status!=="connected"||!d.active.sessionId){H("\u8BF7\u5148\u8FDE\u63A5\u670D\u52A1\u5668\u540E\u518D\u4E0A\u4F20\u6587\u4EF6\u3002");return}if(d.uploading){H("\u6B63\u5728\u4E0A\u4F20\uFF0C\u8BF7\u7A0D\u5019\u2026");return}let s=d.active.sessionId;d.uploading=!0,po();let r=i.length,n=0,o=0,l=Array.from(t||[]),h="";try{try{let a=await Q(`/api/sessions/${encodeURIComponent(s)}/cwd`);h=typeof a.cwd=="string"?a.cwd:""}catch(a){H(`\u65E0\u6CD5\u786E\u5B9A\u670D\u52A1\u5668\u5F53\u524D\u76EE\u5F55\uFF1A${a.message}`,{duration:5e3});return}for(let a=0;a<r;a+=1){let _=d.active;if(!_||_.sessionId!==s||_.status!=="connected"){H("\u8FDE\u63A5\u5DF2\u65AD\u5F00\uFF0C\u4E0A\u4F20\u5DF2\u4E2D\u6B62\u3002",{duration:4500});return}let u=i[a],f=u.path||u.file.name,g=`\u6B63\u5728\u4E0A\u4F20\uFF08${a+1}/${r}\uFF09${f}`;H(`${g} 0%`,{duration:6e4});try{let p=m=>Zc(s,u,h,m,(k,B)=>{let I=B>0?Math.min(100,Math.round(k/B*100)):0;H(`${g} ${I}%`,{duration:6e4})});if(d.overwriteNoAsk)await p(!0);else try{await p(!1)}catch(m){if(m.code!=="FILE_EXISTS")throw m;if(!await od(f)){o+=1;continue}H(`${g} 0%`,{duration:6e4}),await p(!0)}n+=1}catch(p){l.push(`${f}\uFF1A${p.message}`)}}}finally{d.uploading=!1,po()}if(l.length===0)n>0?H(`\u5DF2\u4E0A\u4F20 ${n} \u4E2A\u6587\u4EF6\u5230 ${h}`,{duration:4200}):o>0&&H("\u5DF2\u53D6\u6D88\u4E0A\u4F20\uFF0C\u672A\u8986\u76D6\u5DF2\u6709\u6587\u4EF6");else{let a=l.slice(0,2).join("\uFF1B");H(`\u4E0A\u4F20\u5B8C\u6210 ${n}/${r}\uFF1B\u5931\u8D25\uFF1A${a}`,{duration:7e3})}}var St={host:["fieldHost","fieldHostError"],port:["fieldPort","fieldPortError"],username:["fieldUsername","fieldUsernameError"],password:["fieldPassword","fieldPasswordError"]};function Ii(e,t){let i=St[e];if(!i)return;let[s,r]=i,n=c[s],o=c[r];t?(n.setAttribute("aria-invalid","true"),o.textContent=t,o.hidden=!1):(n.removeAttribute("aria-invalid"),o.textContent="",o.hidden=!0)}function Qc(){c.serverFormError.hidden=!0,c.serverFormError.textContent="";for(let e of Object.keys(St))Ii(e,"")}function ed(e){c.serverFormError.textContent=e,c.serverFormError.hidden=!1}function No(e){c.fieldPassword.type=e?"text":"password",c.togglePasswordBtn.setAttribute("aria-pressed",String(e)),c.togglePasswordBtn.setAttribute("aria-label",e?"\u9690\u85CF\u5BC6\u7801":"\u663E\u793A\u5BC6\u7801")}function vt(e){d.formBusy=e,c.serverSaveOnlyBtn.disabled=e,c.serverSaveConnectBtn.disabled=e,c.serverDialogCancel.disabled=e,c.serverDialogClose.disabled=e,c.serverSaveConnectBtn.textContent=e?"\u4FDD\u5B58\u4E2D\u2026":"\u4FDD\u5B58\u5E76\u8FDE\u63A5",c.serverSaveOnlyBtn.textContent=e?"\u4FDD\u5B58\u4E2D\u2026":"\u4EC5\u4FDD\u5B58"}function Ho(){c.serverForm.reset(),c.fieldPort.value="22",c.fieldClearFingerprint.checked=!1,No(!1),Qc()}function Js(e){c.serverDialog.open||(d.editingId=null,d.formReturnFocus=e||document.activeElement,Ho(),c.serverDialogTitle.textContent="\u6DFB\u52A0\u670D\u52A1\u5668",c.serverDialogEyebrow.textContent="NEW CONNECTION",c.fieldPassword.required=!0,c.fieldPassword.placeholder="\u8F93\u5165\u767B\u5F55\u5BC6\u7801",c.passwordRequiredMark.hidden=!1,c.passwordOptionalHint.hidden=!0,c.fingerprintField.hidden=!0,vt(!1),c.serverDialog.showModal(),setTimeout(()=>c.fieldHost.focus(),30))}function td(e,t){let i=d.servers.find(s=>s.id===e);if(!i){H("\u627E\u4E0D\u5230\u8FD9\u53F0\u670D\u52A1\u5668\uFF0C\u53EF\u80FD\u5DF2\u88AB\u5220\u9664\u3002");return}c.serverDialog.open||(d.editingId=i.id,d.formReturnFocus=t||document.activeElement,Ho(),c.fieldName.value=i.name,c.fieldHost.value=i.host,c.fieldPort.value=String(i.port),c.fieldUsername.value=i.username,c.fieldPassword.value="",c.fieldPassword.required=!1,c.fieldPassword.placeholder="\u7559\u7A7A\u5219\u4FDD\u6301\u539F\u5BC6\u7801",c.passwordRequiredMark.hidden=!0,c.passwordOptionalHint.hidden=!1,c.fingerprintField.hidden=!i.hasFingerprint,c.serverDialogTitle.textContent="\u7F16\u8F91\u670D\u52A1\u5668",c.serverDialogEyebrow.textContent="EDIT CONNECTION",c.serverSaveConnectBtn.textContent="\u4FDD\u5B58\u5E76\u8FDE\u63A5",vt(!1),c.serverDialog.showModal(),setTimeout(()=>{c.fieldName.focus(),c.fieldName.select()},30))}function mo(){c.serverDialog.open&&c.serverDialog.close()}function id({requirePassword:e}){for(let h of Object.keys(St))Ii(h,"");let t=null,i=(h,a)=>{Ii(h,a),t||(t=c[St[h][0]])},s=c.fieldHost.value.trim().replace(/^\[|\]$/g,"");s?/[\s/\\@]/.test(s)?i("host","\u670D\u52A1\u5668\u5730\u5740\u4E0D\u80FD\u5305\u542B\u7A7A\u683C\u3001\u659C\u6760\u6216 @ \u7B26\u53F7"):s.length>255&&i("host","\u670D\u52A1\u5668\u5730\u5740\u8FC7\u957F"):i("host","\u8BF7\u586B\u5199\u670D\u52A1\u5668 IP \u5730\u5740\u6216\u4E3B\u673A\u540D");let r=c.fieldPort.value.trim(),n=Number(r);(!/^\d{1,5}$/.test(r)||!Number.isInteger(n)||n<1||n>65535)&&i("port","\u7AEF\u53E3\u5FC5\u987B\u662F 1\u201365535 \u4E4B\u95F4\u7684\u6574\u6570");let o=c.fieldUsername.value.trim();o?/\s/.test(o)?i("username","\u8D26\u53F7\u4E0D\u80FD\u5305\u542B\u7A7A\u683C"):o.length>128&&i("username","\u8D26\u53F7\u8FC7\u957F"):i("username","\u8BF7\u586B\u5199\u767B\u5F55\u8D26\u53F7");let l=c.fieldPassword.value;return e&&!l?i("password","\u8BF7\u586B\u5199\u767B\u5F55\u5BC6\u7801"):l.includes("\0")?i("password","\u5BC6\u7801\u4E0D\u80FD\u5305\u542B\u7A7A\u5B57\u7B26"):new TextEncoder().encode(l).length>4096&&i("password","\u5BC6\u7801\u8FC7\u957F"),{firstInvalid:t,host:s,port:n,username:o,password:l}}async function sd(e){if(e.preventDefault(),d.formBusy)return;let t=d.editingId,i=e.submitter&&e.submitter.value==="connect"?"connect":"save";c.serverFormError.hidden=!0;let s=id({requirePassword:!t});if(s.firstInvalid){s.firstInvalid.focus();return}let r={name:c.fieldName.value.trim(),host:s.host,port:s.port,username:s.username};(!t||s.password)&&(r.password=s.password),t&&c.fieldClearFingerprint.checked&&(r.clearFingerprint=!0),vt(!0);let n;try{t?n=(await Q(`/api/servers/${encodeURIComponent(t)}`,{method:"PUT",body:r})).server:n=(await Q("/api/servers",{method:"POST",body:r})).server}catch(o){ed(o.message),vt(!1);return}d.editingId=null,c.serverDialog.open&&c.serverDialog.close(),vt(!1);try{await Pi()}catch{}H(t?"\u670D\u52A1\u5668\u4FE1\u606F\u5DF2\u66F4\u65B0":"\u670D\u52A1\u5668\u5DF2\u4FDD\u5B58\u5230\u672C\u673A"),i==="connect"?await bt(n.id):d.view==="welcome"&&Bo()}function Fo({mode:e,server:t,title:i,message:s,okLabel:r,trigger:n}){d.confirm={mode:e,serverId:t?t.id:null,returnFocus:n||document.activeElement},c.confirmTitle.textContent=i,c.confirmMessage.replaceChildren(...s),c.confirmOkBtn.textContent=r,c.confirmOkBtn.disabled=!1,c.confirmOverwriteSkipRow.hidden=!0,c.confirmOverwriteSkip.checked=!1,c.confirmDialog.showModal(),setTimeout(()=>c.confirmCancelBtn.focus(),30)}function rd(e,t){let i=R("strong","",`\u300C${e.name}\u300D`),s=[document.createTextNode("\u5C06\u5220\u9664\u670D\u52A1\u5668 "),i,document.createTextNode(`\uFF08${Gt(e)}\uFF09\u3002\u4FDD\u5B58\u7684\u5BC6\u7801\u4E0E\u4E3B\u673A\u6307\u7EB9\u4F1A\u4E00\u5E76\u79FB\u9664\uFF1B\u6700\u8FD1\u8FDE\u63A5\u8BB0\u5F55\u4F1A\u4FDD\u7559\uFF0C\u4F46\u65E0\u6CD5\u518D\u76F4\u63A5\u8FDE\u63A5\u3002`)];Fo({mode:"delete-server",server:e,title:"\u5220\u9664\u670D\u52A1\u5668\uFF1F",message:s,okLabel:"\u5220\u9664",trigger:t})}function nd(e){let t=d.history.length;Fo({mode:"clear-history",server:null,title:"\u6E05\u7A7A\u8FDE\u63A5\u8BB0\u5F55\uFF1F",message:[document.createTextNode(`\u5C06\u6E05\u7A7A ${t} \u6761\u6700\u8FD1\u8FDE\u63A5\u8BB0\u5F55\uFF0C\u5DF2\u4FDD\u5B58\u7684\u670D\u52A1\u5668\u4E0D\u53D7\u5F71\u54CD\u3002`)],okLabel:"\u6E05\u7A7A\u8BB0\u5F55",trigger:e})}function od(e){return new Promise(t=>{if(!c.confirmDialog){t(!1);return}if(c.confirmDialog.open){t(!1);return}d.confirm={mode:"overwrite",serverId:null,returnFocus:document.activeElement,resolve:t},c.confirmTitle.textContent="\u8986\u76D6\u5DF2\u5B58\u5728\u7684\u6587\u4EF6\uFF1F",c.confirmMessage.replaceChildren(document.createTextNode("\u670D\u52A1\u5668\u5F53\u524D\u76EE\u5F55\u4E0B\u5DF2\u5B58\u5728\u540C\u540D\u6587\u4EF6 "),R("strong","",`\u300C${e}\u300D`),document.createTextNode("\uFF0C\u8986\u76D6\u540E\u539F\u6587\u4EF6\u5185\u5BB9\u4F1A\u88AB\u66FF\u6362\u3002")),c.confirmOkBtn.textContent="\u8986\u76D6",c.confirmOkBtn.disabled=!1,c.confirmOverwriteSkipRow.hidden=!1,c.confirmOverwriteSkip.checked=!1,c.confirmDialog.showModal(),setTimeout(()=>c.confirmCancelBtn.focus(),30)})}function vo(){c.confirmDialog.open&&c.confirmDialog.close()}async function ad(){let e=d.confirm;if(e){if(e.mode==="overwrite"){c.confirmOverwriteSkip.checked&&(d.overwriteNoAsk=!0),d.confirm=null,c.confirmDialog.open&&c.confirmDialog.close(),e.resolve(!0);return}if(c.confirmOkBtn.disabled=!0,c.confirmOkBtn.textContent=e.mode==="delete-server"?"\u5220\u9664\u4E2D\u2026":"\u6E05\u7A7A\u4E2D\u2026",e.mode==="delete-server"){let t=e.serverId,i=!!(d.active&&d.active.serverId===t);try{await Q(`/api/servers/${encodeURIComponent(t)}`,{method:"DELETE"})}catch(s){if(s.status!==404){H(`\u5220\u9664\u5931\u8D25\uFF1A${s.message}`,{duration:4500}),c.confirmOkBtn.disabled=!1,c.confirmOkBtn.textContent="\u5220\u9664";return}}d.confirm=null,c.confirmDialog.open&&c.confirmDialog.close(),i&&(Jt(),Xt(),d.active=null,ct(),rr());try{await Pi()}catch{}H("\u670D\u52A1\u5668\u5DF2\u5220\u9664");return}if(e.mode==="clear-history"){try{await Q("/api/history",{method:"DELETE"})}catch(t){H(`\u6E05\u7A7A\u5931\u8D25\uFF1A${t.message}`,{duration:4500}),c.confirmOkBtn.disabled=!1,c.confirmOkBtn.textContent="\u6E05\u7A7A\u8BB0\u5F55";return}d.confirm=null,c.confirmDialog.open&&c.confirmDialog.close();try{await Pi()}catch{}H("\u8FDE\u63A5\u8BB0\u5F55\u5DF2\u6E05\u7A7A")}}}function Vt(e){d.sidebarOpen!==e&&(d.sidebarOpen=e,c.appShell.classList.toggle("sidebar-open",e),c.sidebarScrim.hidden=!e,c.menuBtn.setAttribute("aria-expanded",String(e)),e?setTimeout(()=>c.sidebarCloseBtn.focus(),60):c.menuBtn.offsetParent!==null&&c.menuBtn.focus())}function ld(){c.addServerBtn.addEventListener("click",()=>Js(c.addServerBtn)),c.welcomeAddBtn.addEventListener("click",()=>Js(c.welcomeAddBtn)),c.recentAddBtn.addEventListener("click",()=>Js(c.recentAddBtn)),c.serverSearch.addEventListener("input",()=>{d.search=c.serverSearch.value,Ue(),Bo()}),c.clearSearchBtn.addEventListener("click",()=>{c.serverSearch.value="",d.search="",Ue(),Bo(),c.serverSearch.focus()}),c.welcomeQuickBtn.addEventListener("click",()=>{let i=Eo();i&&bt(i.id)}),c.clearHistoryBtn.addEventListener("click",()=>nd(c.clearHistoryBtn)),c.menuBtn.addEventListener("click",()=>Vt(!0)),c.sidebarCloseBtn.addEventListener("click",()=>Vt(!1)),c.sidebarScrim.addEventListener("click",()=>Vt(!1)),c.themeBtn.addEventListener("click",()=>mt(!d.themeMenuOpen,{focusButton:!1})),c.themeMenuList.addEventListener("click",i=>{let s=i.target instanceof Element?i.target.closest("[data-theme-id]"):null;s&&co(s.dataset.themeId,{closeMenu:!0})}),c.themeGallery.addEventListener("click",i=>{let s=i.target instanceof Element?i.target.closest("[data-theme-id]"):null;s&&co(s.dataset.themeId,{closeMenu:!1})}),document.addEventListener("pointerdown",i=>{d.themeMenuOpen&&!c.themePicker.contains(i.target)&&mt(!1)},!0),c.clearTermBtn.addEventListener("click",()=>{d.term&&(d.term.clear(),d.term.focus())}),c.disconnectBtn.addEventListener("click",()=>{Yc()}),c.termEndpointToggle.addEventListener("click",()=>{let i=d.active&&d.servers.find(s=>s.id===d.active.serverId);i&&(d.revealedWorkspace=!d.revealedWorkspace,tr(i))}),c.overlayRetryBtn.addEventListener("click",jc),c.overlayBackBtn.addEventListener("click",Io),c.commandForm.addEventListener("submit",Gc),c.uploadBtn.addEventListener("click",()=>{!d.active||d.active.status!=="connected"||d.uploading||(c.fileInput.value="",c.fileInput.click())}),c.fileInput.addEventListener("change",()=>{let i=c.fileInput.files?Array.from(c.fileInput.files):[];c.fileInput.value="",i.length&&Xs(i.map(go))}),c.folderBtn.addEventListener("click",()=>{!d.active||d.active.status!=="connected"||d.uploading||(c.folderInput.value="",c.folderInput.click())}),c.folderInput.addEventListener("change",()=>{let i=c.folderInput.files?Array.from(c.folderInput.files):[];c.folderInput.value="",i.length?Xs(i.map(go)):H("\u6240\u9009\u6587\u4EF6\u5939\u4E3A\u7A7A\uFF0C\u6CA1\u6709\u53EF\u4E0A\u4F20\u7684\u6587\u4EF6\u3002",{duration:4500})});let e=i=>{let s=i.dataTransfer&&i.dataTransfer.types;if(!s)return!1;for(let r of Array.from(s))if(r==="Files")return!0;return!1},t=()=>!!(d.active&&d.active.status==="connected"&&d.active.sessionId&&!d.uploading);c.termFrame.addEventListener("dragenter",i=>{!e(i)||!t()||(i.preventDefault(),c.dropOverlay.hidden=!1)}),c.termFrame.addEventListener("dragover",i=>{!e(i)||!t()||(i.preventDefault(),i.dataTransfer.dropEffect="copy",c.dropOverlay.hidden=!1)}),c.termFrame.addEventListener("dragleave",i=>{c.dropOverlay.hidden||i.relatedTarget&&c.termFrame.contains(i.relatedTarget)||(c.dropOverlay.hidden=!0)}),c.termFrame.addEventListener("drop",i=>{if(c.dropOverlay.hidden=!0,!e(i))return;if(i.preventDefault(),i.stopPropagation(),!d.active||d.active.status!=="connected"||!d.active.sessionId){H("\u8BF7\u5148\u8FDE\u63A5\u670D\u52A1\u5668\u540E\u518D\u4E0A\u4F20\u6587\u4EF6\u3002");return}if(d.uploading){H("\u6B63\u5728\u4E0A\u4F20\uFF0C\u8BF7\u7A0D\u5019\u2026");return}let s=i.dataTransfer,r=[],n=[];if(s){if(s.items&&s.items.length)for(let o of Array.from(s.items)){if(o.kind!=="file")continue;let l=typeof o.webkitGetAsEntry=="function"?o.webkitGetAsEntry():null;if(l){r.push(l);continue}let h=typeof o.getAsFile=="function"?o.getAsFile():null;h&&n.push({file:h,path:Qs(h)})}if(!r.length&&!n.length&&s.files)for(let o of Array.from(s.files))n.push({file:o,path:Qs(o)})}!r.length&&!n.length||(async()=>{let{items:o,unreadable:l}=r.length?await Jc(r):{items:[],unreadable:[]},h=r.length?o:n,a=l.map(_=>`\u65E0\u6CD5\u8BFB\u53D6\u300C${_}\u300D`);if(!h.length){H(a.length?`\u6587\u4EF6\u5939\u65E0\u6CD5\u8BFB\u53D6\uFF1A${a[0]}`:"\u6240\u9009\u6587\u4EF6\u5939\u4E3A\u7A7A\uFF0C\u6CA1\u6709\u53EF\u4E0A\u4F20\u7684\u6587\u4EF6\u3002",{duration:5e3});return}await Xs(h,a)})()}),c.serverDialogClose.addEventListener("click",mo),c.serverDialogCancel.addEventListener("click",mo),c.serverForm.addEventListener("submit",i=>{sd(i)}),c.serverDialog.addEventListener("cancel",i=>{d.formBusy&&i.preventDefault()}),c.serverDialog.addEventListener("close",()=>{d.editingId=null,vt(!1);let i=d.formReturnFocus;d.formReturnFocus=null,i&&typeof i.focus=="function"&&document.contains(i)&&!i.disabled&&i.focus()}),c.togglePasswordBtn.addEventListener("click",()=>{No(c.fieldPassword.type==="password"),c.fieldPassword.focus()});for(let i of Object.keys(St))c[St[i][0]].addEventListener("input",()=>Ii(i,""));c.confirmCloseBtn.addEventListener("click",vo),c.confirmCancelBtn.addEventListener("click",vo),c.confirmOkBtn.addEventListener("click",()=>{ad()}),c.confirmDialog.addEventListener("close",()=>{let i=d.confirm;d.confirm=null,i&&i.mode==="overwrite"&&typeof i.resolve=="function"&&i.resolve(!1);let s=i&&i.returnFocus;s&&typeof s.focus=="function"&&document.contains(s)&&!s.disabled&&s.focus()}),document.addEventListener("keydown",i=>{if(i.key==="Escape"){if(d.themeMenuOpen){i.preventDefault(),mt(!1,{focusButton:!0});return}d.sidebarOpen&&!c.serverDialog.open&&!c.confirmDialog.open&&Vt(!1)}}),window.addEventListener("resize",()=>{Yt()}),window.addEventListener("beforeunload",()=>{d.pageLeaving=!0}),window.addEventListener("pagehide",()=>{d.pageLeaving=!0}),window.addEventListener("pageshow",()=>{d.pageLeaving=!1}),typeof ResizeObserver=="function"&&c.termStage&&new ResizeObserver(()=>{Yt()}).observe(c.termStage)}window.__sshTerminalApp={state:d,refresh:Pi,render:Ai,toast:H};function So(){Bc(),sr(Rc(),{persist:!1}),Mc(),ld(),Oc()}document.readyState==="loading"?document.addEventListener("DOMContentLoaded",So,{once:!0}):So();})();
+`)}}if(d.stream!==i)return;let h=(l+o.decode()).trim();if(h)try{let a=JSON.parse(h);a.type==="end"&&(s=!0),fo(a)}catch{}d.stream===i&&!s&&Mi("\u7EC8\u7AEF\u8F93\u51FA\u6D41\u610F\u5916\u7ED3\u675F\uFF0C\u8BF7\u91CD\u65B0\u8FDE\u63A5\u3002")}catch(r){if(r&&r.name==="AbortError"||d.stream!==i)return;r&&r.status===404?Mi("\u4F1A\u8BDD\u5DF2\u7ED3\u675F\uFF0C\u8BF7\u91CD\u65B0\u8FDE\u63A5\u3002"):Mi(r&&r.message||"\u65E0\u6CD5\u8BFB\u53D6\u7EC8\u7AEF\u8F93\u51FA\u6D41\uFF0C\u8BF7\u91CD\u65B0\u8FDE\u63A5\u3002")}finally{d.stream===i&&(d.stream=null)}})()}async function Vc(){let e=d.active;if(Xt(),clearTimeout(d.resizeTimer),Jt(),e&&e.sessionId&&(e.status==="connecting"||e.status==="connected"))try{await Q(`/api/sessions/${encodeURIComponent(e.sessionId)}/disconnect`,{method:"POST"})}catch{}d.active=null,ct()}async function bt(e){let t=d.servers.find(r=>r.id===e);if(!t){H("\u627E\u4E0D\u5230\u8FD9\u53F0\u670D\u52A1\u5668\uFF0C\u53EF\u80FD\u5DF2\u88AB\u5220\u9664\u3002",{duration:4200});return}await Vc(),Xt(),d.lastSize={sessionId:null,cols:0,rows:0},To(t),d.active={sessionId:null,serverId:t.id,status:"connecting",serverName:t.name,endpoint:Gt(t),everConnected:!1,lastError:null,metrics:null,cwd:null},jt("connecting"),Ue(),Do(),d.term&&d.term.reset(),await new Promise(r=>requestAnimationFrame(()=>r())),Yt();let i=d.term?d.term.cols:100,s=d.term?d.term.rows:30;try{let r=await Q(`/api/servers/${encodeURIComponent(t.id)}/connect`,{method:"POST",body:{cols:i,rows:s}}),n=r.session&&r.session.sessionId;if(!n)throw new Error("\u672C\u5730\u670D\u52A1\u6CA1\u6709\u8FD4\u56DE\u4F1A\u8BDD\u7F16\u53F7");if(!d.active||d.active.serverId!==t.id||d.active.status!=="connecting"){Q(`/api/sessions/${encodeURIComponent(n)}/disconnect`,{method:"POST"}).catch(()=>{});return}d.active.sessionId=n,Nc(n,t.id),Po(n)}catch(r){if(!d.active||d.active.serverId!==t.id)return;d.active.sessionId=null,d.active.status="error",d.active.lastError={code:r.code,message:r.message},jt("error",{title:"\u8FDE\u63A5\u5931\u8D25",message:r.message}),Ue()}}async function Yc(){let e=d.active;if(!e)return;let t=e.status==="connecting"||e.status==="connected",i=e.sessionId,s=e.serverName;c.disconnectBtn.disabled=!0,Xt(),clearTimeout(d.resizeTimer),Jt();let r=!0;if(t&&i)try{await Q(`/api/sessions/${encodeURIComponent(i)}/disconnect`,{method:"POST"})}catch(n){n.status!==404&&(r=!1)}d.active=null,ct(),rr(),r?H(t?`\u5DF2\u65AD\u5F00\u4E0E\u300C${s}\u300D\u7684\u8FDE\u63A5`:"\u5DF2\u5173\u95ED\u4F1A\u8BDD"):H("\u65AD\u5F00\u8BF7\u6C42\u672A\u9001\u8FBE\uFF0C\u8FDC\u7A0B\u4F1A\u8BDD\u7A0D\u540E\u4F1A\u81EA\u52A8\u5173\u95ED\u3002",{duration:4200})}function Io(){Jt(),Xt(),d.active=null,ct(),rr()}function jc(){let e=d.active&&d.active.serverId;if(!e){Io();return}bt(e)}function Gc(e){if(e.preventDefault(),!d.active||d.active.status!=="connected"){H("\u8BF7\u5148\u7B49\u5F85 SSH \u8FDE\u63A5\u5EFA\u7ACB\u5B8C\u6210\u3002");return}let t=c.commandInput.value;if(!t){c.commandInput.focus();return}Lo(`${t}\r`),c.commandInput.value="",c.commandInput.focus()}function po(){let e=!!(d.active&&d.active.status==="connected"&&d.active.sessionId);c.uploadBtn.disabled=!e||d.uploading,c.fileInput.disabled=!e||d.uploading,c.folderBtn&&(c.folderBtn.disabled=!e||d.uploading),c.folderInput&&(c.folderInput.disabled=!e||d.uploading),c.uploadBtn.setAttribute("aria-busy",String(d.uploading)),!e&&c.dropOverlay&&(c.dropOverlay.hidden=!0)}function Qs(e){return(e&&typeof e.webkitRelativePath=="string"&&e.webkitRelativePath?e.webkitRelativePath:e&&e.name?e.name:"").replace(/\\/g,"/").replace(/^\/+/,"")}function go(e){return{file:e,path:Qs(e)}}function Xc(e){return new Promise((t,i)=>{let s=[],r=()=>{e.readEntries(n=>{if(!n||!n.length){t(s);return}s.push(...n),r()},i)};r()})}async function Oo(e,t,i,s){if(!e)return;let r=e.name||"",n=t?`${t}/${r}`:r;if(e.isFile){try{let o=await new Promise((l,h)=>e.file(l,h));i.push({file:o,path:n})}catch{s.push(n)}return}if(e.isDirectory)try{let o=await Xc(e.createReader());for(let l of o)await Oo(l,n,i,s)}catch{s.push(n)}}async function Jc(e){let t=[],i=[];for(let s of e)await Oo(s,"",t,i);return{items:t,unreadable:i}}function Zc(e,t,i,s,r){return new Promise((n,o)=>{let l=new URLSearchParams;l.set("path",t.path),l.set("dir",i),s&&l.set("overwrite","1");let h=new XMLHttpRequest;h.open("POST",`/api/sessions/${encodeURIComponent(e)}/upload?${l.toString()}`),h.responseType="json",h.setRequestHeader("Content-Type","application/octet-stream"),h.upload.onprogress=a=>{a.lengthComputable&&r(a.loaded,a.total)},h.onload=()=>{let a=h.response&&typeof h.response=="object"?h.response:null;if(h.status>=200&&h.status<300){n(a||{});return}o(ir(h.status,a))},h.onerror=()=>{let a=new Error("\u65E0\u6CD5\u8FDE\u63A5\u672C\u5730 SSH \u670D\u52A1\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u8FD9\u4E2A Mini App");a.code="NETWORK_ERROR",o(a)},h.onabort=()=>{let a=new Error("\u4E0A\u4F20\u5DF2\u53D6\u6D88");a.code="ABORTED",o(a)},h.send(t.file)})}async function Xs(e,t=[]){let i=Array.from(e||[]).filter(a=>a&&a.file);if(!i.length){H("\u6CA1\u6709\u53EF\u4E0A\u4F20\u7684\u6587\u4EF6\u3002");return}if(!d.active||d.active.status!=="connected"||!d.active.sessionId){H("\u8BF7\u5148\u8FDE\u63A5\u670D\u52A1\u5668\u540E\u518D\u4E0A\u4F20\u6587\u4EF6\u3002");return}if(d.uploading){H("\u6B63\u5728\u4E0A\u4F20\uFF0C\u8BF7\u7A0D\u5019\u2026");return}let s=d.active.sessionId;d.uploading=!0,po();let r=i.length,n=0,o=0,l=Array.from(t||[]),h="";try{try{let a=await Q(`/api/sessions/${encodeURIComponent(s)}/cwd`);h=typeof a.cwd=="string"?a.cwd:""}catch(a){H(`\u65E0\u6CD5\u786E\u5B9A\u670D\u52A1\u5668\u5F53\u524D\u76EE\u5F55\uFF1A${a.message}`,{duration:5e3});return}for(let a=0;a<r;a+=1){let _=d.active;if(!_||_.sessionId!==s||_.status!=="connected"){H("\u8FDE\u63A5\u5DF2\u65AD\u5F00\uFF0C\u4E0A\u4F20\u5DF2\u4E2D\u6B62\u3002",{duration:4500});return}let u=i[a],f=u.path||u.file.name,g=`\u6B63\u5728\u4E0A\u4F20\uFF08${a+1}/${r}\uFF09${f}`;H(`${g} 0%`,{duration:6e4});try{let p=m=>Zc(s,u,h,m,(k,B)=>{let I=B>0?Math.min(100,Math.round(k/B*100)):0;H(`${g} ${I}%`,{duration:6e4})});if(d.overwriteNoAsk)await p(!0);else try{await p(!1)}catch(m){if(m.code!=="FILE_EXISTS")throw m;if(!await od(f)){o+=1;continue}H(`${g} 0%`,{duration:6e4}),await p(!0)}n+=1}catch(p){l.push(`${f}\uFF1A${p.message}`)}}}finally{d.uploading=!1,po()}if(l.length===0)n>0?H(`\u5DF2\u4E0A\u4F20 ${n} \u4E2A\u6587\u4EF6\u5230 ${h}`,{duration:4200}):o>0&&H("\u5DF2\u53D6\u6D88\u4E0A\u4F20\uFF0C\u672A\u8986\u76D6\u5DF2\u6709\u6587\u4EF6");else{let a=l.slice(0,2).join("\uFF1B");H(`\u4E0A\u4F20\u5B8C\u6210 ${n}/${r}\uFF1B\u5931\u8D25\uFF1A${a}`,{duration:7e3})}}var St={host:["fieldHost","fieldHostError"],port:["fieldPort","fieldPortError"],username:["fieldUsername","fieldUsernameError"],password:["fieldPassword","fieldPasswordError"]};function Ii(e,t){let i=St[e];if(!i)return;let[s,r]=i,n=c[s],o=c[r];t?(n.setAttribute("aria-invalid","true"),o.textContent=t,o.hidden=!1):(n.removeAttribute("aria-invalid"),o.textContent="",o.hidden=!0)}function Qc(){c.serverFormError.hidden=!0,c.serverFormError.textContent="";for(let e of Object.keys(St))Ii(e,"")}function ed(e){c.serverFormError.textContent=e,c.serverFormError.hidden=!1}function No(e){c.fieldPassword.type=e?"text":"password",c.togglePasswordBtn.setAttribute("aria-pressed",String(e)),c.togglePasswordBtn.setAttribute("aria-label",e?"\u9690\u85CF\u5BC6\u7801":"\u663E\u793A\u5BC6\u7801")}function vt(e){d.formBusy=e,c.serverSaveOnlyBtn.disabled=e,c.serverSaveConnectBtn.disabled=e,c.serverDialogCancel.disabled=e,c.serverDialogClose.disabled=e,c.serverSaveConnectBtn.textContent=e?"\u4FDD\u5B58\u4E2D\u2026":"\u4FDD\u5B58\u5E76\u8FDE\u63A5",c.serverSaveOnlyBtn.textContent=e?"\u4FDD\u5B58\u4E2D\u2026":"\u4EC5\u4FDD\u5B58"}function Ho(){c.serverForm.reset(),c.fieldPort.value="22",c.fieldClearFingerprint.checked=!1,No(!1),Qc()}function Js(e){c.serverDialog.open||(d.editingId=null,d.formReturnFocus=e||document.activeElement,Ho(),c.serverDialogTitle.textContent="\u6DFB\u52A0\u670D\u52A1\u5668",c.serverDialogEyebrow.textContent="NEW CONNECTION",c.fieldPassword.required=!0,c.fieldPassword.placeholder="\u8F93\u5165\u767B\u5F55\u5BC6\u7801",c.passwordRequiredMark.hidden=!1,c.passwordOptionalHint.hidden=!0,c.fingerprintField.hidden=!0,vt(!1),c.serverDialog.showModal(),setTimeout(()=>c.fieldHost.focus(),30))}function td(e,t){let i=d.servers.find(s=>s.id===e);if(!i){H("\u627E\u4E0D\u5230\u8FD9\u53F0\u670D\u52A1\u5668\uFF0C\u53EF\u80FD\u5DF2\u88AB\u5220\u9664\u3002");return}c.serverDialog.open||(d.editingId=i.id,d.formReturnFocus=t||document.activeElement,Ho(),c.fieldName.value=i.name,c.fieldHost.value=i.host,c.fieldPort.value=String(i.port),c.fieldUsername.value=i.username,c.fieldPassword.value="",c.fieldPassword.required=!1,c.fieldPassword.placeholder="\u7559\u7A7A\u5219\u4FDD\u6301\u539F\u5BC6\u7801",c.passwordRequiredMark.hidden=!0,c.passwordOptionalHint.hidden=!1,c.fingerprintField.hidden=!i.hasFingerprint,c.serverDialogTitle.textContent="\u7F16\u8F91\u670D\u52A1\u5668",c.serverDialogEyebrow.textContent="EDIT CONNECTION",c.serverSaveConnectBtn.textContent="\u4FDD\u5B58\u5E76\u8FDE\u63A5",vt(!1),c.serverDialog.showModal(),setTimeout(()=>{c.fieldName.focus(),c.fieldName.select()},30))}function mo(){c.serverDialog.open&&c.serverDialog.close()}function id({requirePassword:e}){for(let h of Object.keys(St))Ii(h,"");let t=null,i=(h,a)=>{Ii(h,a),t||(t=c[St[h][0]])},s=c.fieldHost.value.trim().replace(/^\[|\]$/g,"");s?/[\s/\\@]/.test(s)?i("host","\u670D\u52A1\u5668\u5730\u5740\u4E0D\u80FD\u5305\u542B\u7A7A\u683C\u3001\u659C\u6760\u6216 @ \u7B26\u53F7"):s.length>255&&i("host","\u670D\u52A1\u5668\u5730\u5740\u8FC7\u957F"):i("host","\u8BF7\u586B\u5199\u670D\u52A1\u5668 IP \u5730\u5740\u6216\u4E3B\u673A\u540D");let r=c.fieldPort.value.trim(),n=Number(r);(!/^\d{1,5}$/.test(r)||!Number.isInteger(n)||n<1||n>65535)&&i("port","\u7AEF\u53E3\u5FC5\u987B\u662F 1\u201365535 \u4E4B\u95F4\u7684\u6574\u6570");let o=c.fieldUsername.value.trim();o?/\s/.test(o)?i("username","\u8D26\u53F7\u4E0D\u80FD\u5305\u542B\u7A7A\u683C"):o.length>128&&i("username","\u8D26\u53F7\u8FC7\u957F"):i("username","\u8BF7\u586B\u5199\u767B\u5F55\u8D26\u53F7");let l=c.fieldPassword.value;return e&&!l?i("password","\u8BF7\u586B\u5199\u767B\u5F55\u5BC6\u7801"):l.includes("\0")?i("password","\u5BC6\u7801\u4E0D\u80FD\u5305\u542B\u7A7A\u5B57\u7B26"):new TextEncoder().encode(l).length>4096&&i("password","\u5BC6\u7801\u8FC7\u957F"),{firstInvalid:t,host:s,port:n,username:o,password:l}}async function sd(e){if(e.preventDefault(),d.formBusy)return;let t=d.editingId,i=e.submitter&&e.submitter.value==="connect"?"connect":"save";c.serverFormError.hidden=!0;let s=id({requirePassword:!t});if(s.firstInvalid){s.firstInvalid.focus();return}let r={name:c.fieldName.value.trim(),host:s.host,port:s.port,username:s.username};(!t||s.password)&&(r.password=s.password),t&&c.fieldClearFingerprint.checked&&(r.clearFingerprint=!0),vt(!0);let n;try{t?n=(await Q(`/api/servers/${encodeURIComponent(t)}`,{method:"PUT",body:r})).server:n=(await Q("/api/servers",{method:"POST",body:r})).server}catch(o){ed(o.message),vt(!1);return}d.editingId=null,c.serverDialog.open&&c.serverDialog.close(),vt(!1);try{await Pi()}catch{}H(t?"\u670D\u52A1\u5668\u4FE1\u606F\u5DF2\u66F4\u65B0":"\u670D\u52A1\u5668\u5DF2\u4FDD\u5B58\u5230\u672C\u673A"),i==="connect"?await bt(n.id):d.view==="welcome"&&Bo()}function Fo({mode:e,server:t,title:i,message:s,okLabel:r,trigger:n}){d.confirm={mode:e,serverId:t?t.id:null,returnFocus:n||document.activeElement},c.confirmTitle.textContent=i,c.confirmMessage.replaceChildren(...s),c.confirmOkBtn.textContent=r,c.confirmOkBtn.disabled=!1,c.confirmOverwriteSkipRow.hidden=!0,c.confirmOverwriteSkip.checked=!1,c.confirmDialog.showModal(),setTimeout(()=>c.confirmCancelBtn.focus(),30)}function rd(e,t){let i=R("strong","",`\u300C${e.name}\u300D`),s=[document.createTextNode("\u5C06\u5220\u9664\u670D\u52A1\u5668 "),i,document.createTextNode(`\uFF08${Gt(e)}\uFF09\u3002\u4FDD\u5B58\u7684\u5BC6\u7801\u4E0E\u4E3B\u673A\u6307\u7EB9\u4F1A\u4E00\u5E76\u79FB\u9664\uFF1B\u6700\u8FD1\u8FDE\u63A5\u8BB0\u5F55\u4F1A\u4FDD\u7559\uFF0C\u4F46\u65E0\u6CD5\u518D\u76F4\u63A5\u8FDE\u63A5\u3002`)];Fo({mode:"delete-server",server:e,title:"\u5220\u9664\u670D\u52A1\u5668\uFF1F",message:s,okLabel:"\u5220\u9664",trigger:t})}function nd(e){let t=d.history.length;Fo({mode:"clear-history",server:null,title:"\u6E05\u7A7A\u8FDE\u63A5\u8BB0\u5F55\uFF1F",message:[document.createTextNode(`\u5C06\u6E05\u7A7A ${t} \u6761\u6700\u8FD1\u8FDE\u63A5\u8BB0\u5F55\uFF0C\u5DF2\u4FDD\u5B58\u7684\u670D\u52A1\u5668\u4E0D\u53D7\u5F71\u54CD\u3002`)],okLabel:"\u6E05\u7A7A\u8BB0\u5F55",trigger:e})}function od(e){return new Promise(t=>{if(!c.confirmDialog){t(!1);return}if(c.confirmDialog.open){t(!1);return}d.confirm={mode:"overwrite",serverId:null,returnFocus:document.activeElement,resolve:t},c.confirmTitle.textContent="\u8986\u76D6\u5DF2\u5B58\u5728\u7684\u6587\u4EF6\uFF1F",c.confirmMessage.replaceChildren(document.createTextNode("\u670D\u52A1\u5668\u5F53\u524D\u76EE\u5F55\u4E0B\u5DF2\u5B58\u5728\u540C\u540D\u6587\u4EF6 "),R("strong","",`\u300C${e}\u300D`),document.createTextNode("\uFF0C\u8986\u76D6\u540E\u539F\u6587\u4EF6\u5185\u5BB9\u4F1A\u88AB\u66FF\u6362\u3002")),c.confirmOkBtn.textContent="\u8986\u76D6",c.confirmOkBtn.disabled=!1,c.confirmOverwriteSkipRow.hidden=!1,c.confirmOverwriteSkip.checked=!1,c.confirmDialog.showModal(),setTimeout(()=>c.confirmCancelBtn.focus(),30)})}function vo(){c.confirmDialog.open&&c.confirmDialog.close()}async function ad(){let e=d.confirm;if(e){if(e.mode==="overwrite"){c.confirmOverwriteSkip.checked&&(d.overwriteNoAsk=!0),d.confirm=null,c.confirmDialog.open&&c.confirmDialog.close(),e.resolve(!0);return}if(c.confirmOkBtn.disabled=!0,c.confirmOkBtn.textContent=e.mode==="delete-server"?"\u5220\u9664\u4E2D\u2026":"\u6E05\u7A7A\u4E2D\u2026",e.mode==="delete-server"){let t=e.serverId,i=!!(d.active&&d.active.serverId===t);try{await Q(`/api/servers/${encodeURIComponent(t)}`,{method:"DELETE"})}catch(s){if(s.status!==404){H(`\u5220\u9664\u5931\u8D25\uFF1A${s.message}`,{duration:4500}),c.confirmOkBtn.disabled=!1,c.confirmOkBtn.textContent="\u5220\u9664";return}}d.confirm=null,c.confirmDialog.open&&c.confirmDialog.close(),i&&(Jt(),Xt(),d.active=null,ct(),rr());try{await Pi()}catch{}H("\u670D\u52A1\u5668\u5DF2\u5220\u9664");return}if(e.mode==="clear-history"){try{await Q("/api/history",{method:"DELETE"})}catch(t){H(`\u6E05\u7A7A\u5931\u8D25\uFF1A${t.message}`,{duration:4500}),c.confirmOkBtn.disabled=!1,c.confirmOkBtn.textContent="\u6E05\u7A7A\u8BB0\u5F55";return}d.confirm=null,c.confirmDialog.open&&c.confirmDialog.close();try{await Pi()}catch{}H("\u8FDE\u63A5\u8BB0\u5F55\u5DF2\u6E05\u7A7A")}}}function Vt(e){d.sidebarOpen!==e&&(d.sidebarOpen=e,c.appShell.classList.toggle("sidebar-open",e),c.sidebarScrim.hidden=!e,c.menuBtn.setAttribute("aria-expanded",String(e)),e?setTimeout(()=>c.sidebarCloseBtn.focus(),60):c.menuBtn.offsetParent!==null&&c.menuBtn.focus())}function ld(){c.addServerBtn.addEventListener("click",()=>Js(c.addServerBtn)),c.welcomeAddBtn.addEventListener("click",()=>Js(c.welcomeAddBtn)),c.recentAddBtn.addEventListener("click",()=>Js(c.recentAddBtn)),c.serverSearch.addEventListener("input",()=>{d.search=c.serverSearch.value,Ue(),Bo()}),c.clearSearchBtn.addEventListener("click",()=>{c.serverSearch.value="",d.search="",Ue(),Bo(),c.serverSearch.focus()}),c.welcomeQuickBtn.addEventListener("click",()=>{let i=Eo();i&&bt(i.id)}),c.clearHistoryBtn.addEventListener("click",()=>nd(c.clearHistoryBtn)),c.menuBtn.addEventListener("click",()=>Vt(!0)),c.sidebarCloseBtn.addEventListener("click",()=>Vt(!1)),c.sidebarScrim.addEventListener("click",()=>Vt(!1)),c.themeBtn.addEventListener("click",()=>mt(!d.themeMenuOpen,{focusButton:!1})),c.themeMenuList.addEventListener("click",i=>{let s=i.target instanceof Element?i.target.closest("[data-theme-id]"):null;s&&co(s.dataset.themeId,{closeMenu:!0})}),c.themeGallery.addEventListener("click",i=>{let s=i.target instanceof Element?i.target.closest("[data-theme-id]"):null;s&&co(s.dataset.themeId,{closeMenu:!1})}),document.addEventListener("pointerdown",i=>{d.themeMenuOpen&&!c.themePicker.contains(i.target)&&mt(!1)},!0),c.clearTermBtn.addEventListener("click",()=>{d.term&&(d.term.clear(),d.term.focus())}),c.disconnectBtn.addEventListener("click",()=>{Yc()}),c.termEndpointToggle.addEventListener("click",()=>{let i=d.active&&d.servers.find(s=>s.id===d.active.serverId);i&&(d.revealedWorkspace=!d.revealedWorkspace,tr(i))}),c.overlayRetryBtn.addEventListener("click",jc),c.overlayBackBtn.addEventListener("click",Io),c.commandForm.addEventListener("submit",Gc),c.uploadBtn.addEventListener("click",()=>{!d.active||d.active.status!=="connected"||d.uploading||(c.fileInput.value="",c.fileInput.click())}),c.fileInput.addEventListener("change",()=>{let i=c.fileInput.files?Array.from(c.fileInput.files):[];c.fileInput.value="",i.length&&Xs(i.map(go))}),c.folderBtn.addEventListener("click",()=>{!d.active||d.active.status!=="connected"||d.uploading||(c.folderInput.value="",c.folderInput.click())}),c.folderInput.addEventListener("change",()=>{let i=c.folderInput.files?Array.from(c.folderInput.files):[];c.folderInput.value="",i.length?Xs(i.map(go)):H("\u6240\u9009\u6587\u4EF6\u5939\u4E3A\u7A7A\uFF0C\u6CA1\u6709\u53EF\u4E0A\u4F20\u7684\u6587\u4EF6\u3002",{duration:4500})});let e=i=>{let s=i.dataTransfer&&i.dataTransfer.types;if(!s)return!1;for(let r of Array.from(s))if(r==="Files")return!0;return!1},t=()=>!!(d.active&&d.active.status==="connected"&&d.active.sessionId&&!d.uploading);c.termFrame.addEventListener("dragenter",i=>{!e(i)||!t()||(i.preventDefault(),c.dropOverlay.hidden=!1)}),c.termFrame.addEventListener("dragover",i=>{!e(i)||!t()||(i.preventDefault(),i.dataTransfer.dropEffect="copy",c.dropOverlay.hidden=!1)}),c.termFrame.addEventListener("dragleave",i=>{c.dropOverlay.hidden||i.relatedTarget&&c.termFrame.contains(i.relatedTarget)||(c.dropOverlay.hidden=!0)}),c.termFrame.addEventListener("drop",i=>{if(c.dropOverlay.hidden=!0,!e(i))return;if(i.preventDefault(),i.stopPropagation(),!d.active||d.active.status!=="connected"||!d.active.sessionId){H("\u8BF7\u5148\u8FDE\u63A5\u670D\u52A1\u5668\u540E\u518D\u4E0A\u4F20\u6587\u4EF6\u3002");return}if(d.uploading){H("\u6B63\u5728\u4E0A\u4F20\uFF0C\u8BF7\u7A0D\u5019\u2026");return}let s=i.dataTransfer,r=[],n=[];if(s){if(s.items&&s.items.length)for(let o of Array.from(s.items)){if(o.kind!=="file")continue;let l=typeof o.webkitGetAsEntry=="function"?o.webkitGetAsEntry():null;if(l){r.push(l);continue}let h=typeof o.getAsFile=="function"?o.getAsFile():null;h&&n.push({file:h,path:Qs(h)})}if(!r.length&&!n.length&&s.files)for(let o of Array.from(s.files))n.push({file:o,path:Qs(o)})}!r.length&&!n.length||(async()=>{let{items:o,unreadable:l}=r.length?await Jc(r):{items:[],unreadable:[]},h=r.length?o:n,a=l.map(_=>`\u65E0\u6CD5\u8BFB\u53D6\u300C${_}\u300D`);if(!h.length){H(a.length?`\u6587\u4EF6\u5939\u65E0\u6CD5\u8BFB\u53D6\uFF1A${a[0]}`:"\u6240\u9009\u6587\u4EF6\u5939\u4E3A\u7A7A\uFF0C\u6CA1\u6709\u53EF\u4E0A\u4F20\u7684\u6587\u4EF6\u3002",{duration:5e3});return}await Xs(h,a)})()}),c.serverDialogClose.addEventListener("click",mo),c.serverDialogCancel.addEventListener("click",mo),c.serverForm.addEventListener("submit",i=>{sd(i)}),c.serverDialog.addEventListener("cancel",i=>{d.formBusy&&i.preventDefault()}),c.serverDialog.addEventListener("close",()=>{d.editingId=null,vt(!1);let i=d.formReturnFocus;d.formReturnFocus=null,i&&typeof i.focus=="function"&&document.contains(i)&&!i.disabled&&i.focus()}),c.togglePasswordBtn.addEventListener("click",()=>{No(c.fieldPassword.type==="password"),c.fieldPassword.focus()});for(let i of Object.keys(St))c[St[i][0]].addEventListener("input",()=>Ii(i,""));c.confirmCloseBtn.addEventListener("click",vo),c.confirmCancelBtn.addEventListener("click",vo),c.confirmOkBtn.addEventListener("click",()=>{ad()}),c.confirmDialog.addEventListener("close",()=>{let i=d.confirm;d.confirm=null,i&&i.mode==="overwrite"&&typeof i.resolve=="function"&&i.resolve(!1);let s=i&&i.returnFocus;s&&typeof s.focus=="function"&&document.contains(s)&&!s.disabled&&s.focus()}),document.addEventListener("keydown",i=>{if(i.key==="Escape"){if(d.themeMenuOpen){i.preventDefault(),mt(!1,{focusButton:!0});return}d.sidebarOpen&&!c.serverDialog.open&&!c.confirmDialog.open&&Vt(!1)}}),window.addEventListener("resize",()=>{Yt()}),window.addEventListener("beforeunload",()=>{d.pageLeaving=!0}),window.addEventListener("pagehide",()=>{d.pageLeaving=!0}),window.addEventListener("pageshow",()=>{d.pageLeaving=!1}),typeof ResizeObserver=="function"&&c.termStage&&new ResizeObserver(()=>{Yt()}).observe(c.termStage)}window.__sshTerminalApp={state:d,refresh:Pi,render:Ai,toast:H,connect:bt,showWorkspace:To,showWelcome:rr,fit:Yt,closeActive:Vc};function So(){Bc(),sr(Rc(),{persist:!1}),Mc(),ld(),Oc()}document.readyState==="loading"?document.addEventListener("DOMContentLoaded",So,{once:!0}):So();})();
 
 /* Encrypted backup and restore */
 (() => {
@@ -642,5 +643,406 @@ function Pc(){if(!c.historyList)return;let e=d.history;c.historyList.replaceChil
   document.addEventListener("ssh:rename-category", (event) => {
     const detail = event && event.detail ? event.detail : {};
     if (detail.categoryId) openDialog(detail.categoryId, detail.trigger);
+  });
+})();
+
+/* Multi-window tabs: the parent page keeps every window alive and switches between them. */
+(() => {
+  const bridge = window.__sshTerminalApp;
+  if (!bridge) return;
+  const params = new URLSearchParams(location.search);
+  const embedded = params.get("embed") === "1";
+  const byId = (id) => document.getElementById(id);
+
+  if (embedded) {
+    document.body.classList.add("embed-window");
+    const serverId = params.get("server");
+    const windowId = params.get("window") || "main";
+    const newBtn = byId("newWindowBtn");
+    if (newBtn) {
+      newBtn.addEventListener("click", () => {
+        try {
+          if (window.parent && window.parent !== window && window.parent.__sshTerminalTabs) {
+            window.parent.__sshTerminalTabs.openFrom(windowId);
+          }
+        } catch {
+        }
+      });
+    }
+    const backBtn = byId("overlayBackBtn");
+    if (backBtn) backBtn.hidden = true;
+    const state = bridge.state;
+    let started = false;
+    const timer = setInterval(() => {
+      if (started) return;
+      if (!state.booted) return;
+      if (!Array.isArray(state.servers) || !state.servers.some((item) => item.id === serverId)) return;
+      started = true;
+      clearInterval(timer);
+      if (!state.active) {
+        try {
+          const result = bridge.connect(serverId);
+          if (result && typeof result.catch === "function") result.catch(() => undefined);
+        } catch {
+        }
+      }
+    }, 80);
+    return;
+  }
+
+  const workspace = byId("workspaceView");
+  const welcome = byId("welcomeView");
+  const tabBar = byId("termTabs");
+  const tabList = byId("termTabList");
+  const mainFrame = byId("termFrame");
+  const newWindowBtn = byId("newWindowBtn");
+  const topbarCurrent = byId("topbarCurrent");
+  if (!workspace || !welcome || !tabBar || !tabList || !mainFrame || !newWindowBtn) return;
+  const hint = workspace.querySelector(".workspace-hint");
+
+  const MAX_WINDOWS = 6;
+  const tabs = [];
+  let activeId = null;
+  let seq = 0;
+  let renderedSig = "";
+  let appliedKey = "";
+
+  function childBridge(tab) {
+    try {
+      if (!tab.frame || !tab.frame.contentWindow) return null;
+      return tab.frame.contentWindow.__sshTerminalApp || null;
+    } catch {
+      return null;
+    }
+  }
+
+  function activeOf(tab) {
+    if (!tab) return null;
+    if (tab.kind === "main") return bridge.state.active || null;
+    const child = childBridge(tab);
+    return child && child.state ? child.state.active || null : null;
+  }
+
+  function statusOf(tab) {
+    const active = activeOf(tab);
+    if (!active) return "closed";
+    return active.status || "connecting";
+  }
+
+  function serverNameOf(tab) {
+    const active = activeOf(tab);
+    if (active && active.serverName) return active.serverName;
+    if (tab && tab.serverName) return tab.serverName;
+    const servers = bridge.state.servers || [];
+    const server = servers.find((item) => item.id === (tab && tab.serverId));
+    return server ? server.name : "服务器";
+  }
+
+  function renderTabs() {
+    tabBar.hidden = tabs.length === 0;
+    const sig = tabs.map((tab) => tab.id).join("|");
+    if (sig !== renderedSig) {
+      renderedSig = sig;
+      tabList.replaceChildren();
+      for (const tab of tabs) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "term-tab";
+        button.setAttribute("role", "tab");
+        button.dataset.tabId = tab.id;
+        const dot = document.createElement("span");
+        dot.className = "term-tab-dot status-dot";
+        dot.setAttribute("aria-hidden", "true");
+        const label = document.createElement("span");
+        label.className = "term-tab-label";
+        button.append(dot, label);
+        button.addEventListener("click", () => selectTab(tab.id));
+        tabList.append(button);
+        tab.button = button;
+        tab.dot = dot;
+        tab.label = label;
+      }
+    }
+    tabs.forEach((tab, index) => {
+      const text = `窗口 ${index + 1} · ${serverNameOf(tab)}`;
+      if (tab.label && tab.label.textContent !== text) tab.label.textContent = text;
+      if (tab.button) {
+        tab.button.title = text;
+        tab.button.setAttribute("aria-selected", tab.id === activeId ? "true" : "false");
+        tab.button.setAttribute("aria-label", `${text}，点击切换`);
+      }
+      if (tab.dot) tab.dot.dataset.state = statusOf(tab);
+    });
+  }
+
+  function applyActive(force) {
+    if (tabs.length === 0) {
+      appliedKey = "";
+      activeId = null;
+      if (bridge.state.view === "workspace") bridge.showWelcome();
+      return;
+    }
+    const key = activeId + "|" + tabs.map((tab) => tab.id).join(",") + "|" + (workspace.hidden ? "h" : "v");
+    if (!force && key === appliedKey) return;
+    appliedKey = key;
+    if (workspace.hidden) {
+      workspace.hidden = false;
+      welcome.hidden = true;
+      bridge.state.view = "workspace";
+    }
+    if (!tabs.some((tab) => tab.id === activeId)) activeId = tabs[tabs.length - 1].id;
+    const current = tabs.find((tab) => tab.id === activeId);
+    if (!tabs.some((tab) => tab.kind === "main")) mainFrame.hidden = true;
+    for (const tab of tabs) {
+      const visible = tab.id === activeId;
+      if (tab.kind === "main") mainFrame.hidden = !visible;
+      else if (tab.frame) tab.frame.hidden = !visible;
+    }
+    if (current) {
+      const name = serverNameOf(current);
+      if (topbarCurrent) topbarCurrent.textContent = name;
+      if (current.kind === "iframe") {
+        const frame = current.frame;
+        requestAnimationFrame(() => {
+          try {
+            const child = childBridge(current);
+            if (child && typeof child.fit === "function") child.fit();
+            const childWindow = frame.contentWindow;
+            if (childWindow) {
+              childWindow.dispatchEvent(new childWindow.Event("resize"));
+              const area = childWindow.document.querySelector(".xterm-helper-textarea");
+              if (area && typeof area.focus === "function") area.focus({ preventScroll: true });
+            }
+          } catch {
+          }
+        });
+      } else {
+        requestAnimationFrame(() => {
+          try {
+            if (typeof bridge.fit === "function") bridge.fit();
+          } catch {
+          }
+        });
+      }
+    }
+  }
+
+  function selectTab(id) {
+    if (!tabs.some((tab) => tab.id === id)) return;
+    activeId = id;
+    applyActive(true);
+    renderTabs();
+  }
+
+  function removeTab(tab) {
+    const index = tabs.indexOf(tab);
+    if (index < 0) return;
+    const wasActive = tab.id === activeId;
+    if (tab.kind === "iframe") {
+      try {
+        const child = childBridge(tab);
+        const active = child && child.state ? child.state.active : null;
+        if (active && active.sessionId && (active.status === "connecting" || active.status === "connected")) {
+          void fetch(`/api/sessions/${encodeURIComponent(active.sessionId)}/disconnect`, { method: "POST" }).catch(() => undefined);
+        }
+      } catch {
+      }
+      try {
+        tab.frame.remove();
+      } catch {
+      }
+    }
+    tabs.splice(index, 1);
+    if (wasActive) {
+      const next = tabs[Math.min(index, tabs.length - 1)];
+      activeId = next ? next.id : null;
+    }
+    if (tabs.length === 0) activeId = null;
+    applyActive(true);
+    renderTabs();
+  }
+
+  function openNewWindow(windowId) {
+    const sourceTab = windowId ? tabs.find((tab) => tab.id === windowId) : tabs.find((tab) => tab.id === activeId) || null;
+    let serverId = sourceTab ? sourceTab.serverId : null;
+    let serverName = sourceTab ? serverNameOf(sourceTab) : "";
+    const sourceActive = sourceTab ? activeOf(sourceTab) : bridge.state.active;
+    if (sourceActive && sourceActive.serverId) {
+      serverId = sourceActive.serverId;
+      serverName = sourceActive.serverName || serverName;
+    }
+    if (!serverId) {
+      const mainActive = bridge.state.active;
+      if (mainActive && mainActive.serverId) {
+        serverId = mainActive.serverId;
+        serverName = mainActive.serverName || serverName;
+      }
+    }
+    if (!serverId) {
+      bridge.toast("请先连接服务器，再开新窗。");
+      return null;
+    }
+    if (tabs.length >= MAX_WINDOWS) {
+      bridge.toast(`同时最多保持 ${MAX_WINDOWS} 个窗口，请先断开其他窗口。`, { duration: 4200 });
+      return null;
+    }
+    const id = `w${++seq}`;
+    const frame = document.createElement("iframe");
+    frame.className = "window-frame";
+    frame.id = `windowFrame-${id}`;
+    frame.title = `${serverName || "服务器"} · 新窗口`;
+    frame.dataset.windowId = id;
+    frame.hidden = true;
+    frame.style.visibility = "hidden";
+    const query = new URLSearchParams({ embed: "1", window: id, server: serverId });
+    frame.src = `/dashboard?${query.toString()}`;
+    if (hint && hint.parentNode === workspace) workspace.insertBefore(frame, hint);
+    else workspace.appendChild(frame);
+    const tab = {
+      id,
+      kind: "iframe",
+      frame,
+      serverId,
+      serverName,
+      createdAt: Date.now(),
+      started: false,
+      connectedOnce: false,
+      revealed: false
+    };
+    frame.addEventListener("load", () => {
+      setTimeout(() => {
+        if (tabs.includes(tab) && !tab.revealed) {
+          tab.revealed = true;
+          frame.style.visibility = "";
+        }
+      }, 1200);
+    });
+    tabs.push(tab);
+    activeId = id;
+    renderTabs();
+    applyActive(true);
+    return tab;
+  }
+
+  function addMainTab(active) {
+    const tab = {
+      id: "main",
+      kind: "main",
+      frame: mainFrame,
+      serverId: active.serverId,
+      serverName: active.serverName,
+      activeRef: active
+    };
+    tabs.unshift(tab);
+    activeId = "main";
+    return tab;
+  }
+
+  function sync() {
+    const mainActive = bridge.state.active || null;
+    let mainTab = tabs.find((tab) => tab.kind === "main");
+    if (mainActive && !mainTab) {
+      addMainTab(mainActive);
+    } else if (!mainActive && mainTab) {
+      tabs.splice(tabs.indexOf(mainTab), 1);
+      if (activeId === "main") {
+        const next = tabs[0];
+        activeId = next ? next.id : null;
+      }
+      applyActive(true);
+    } else if (mainTab) {
+      if (mainTab.activeRef !== mainActive) {
+        mainTab.activeRef = mainActive;
+        mainTab.serverId = mainActive.serverId;
+        mainTab.serverName = mainActive.serverName || mainTab.serverName;
+        activeId = "main";
+        applyActive(true);
+      }
+    }
+
+    for (const tab of tabs.slice()) {
+      if (tab.kind !== "iframe") continue;
+      const child = childBridge(tab);
+      if (!child || !child.state) continue;
+      const childState = child.state;
+      if (!tab.started) {
+        if (!childState.booted) continue;
+        const servers = childState.servers || [];
+        if (!servers.some((item) => item.id === tab.serverId)) {
+          if (Date.now() - tab.createdAt > 8000) removeTab(tab);
+          continue;
+        }
+        tab.started = true;
+        try {
+          const result = child.connect(tab.serverId);
+          if (result && typeof result.catch === "function") result.catch(() => undefined);
+        } catch {
+        }
+        continue;
+      }
+      const childActive = childState.active || null;
+      if (childActive) {
+        tab.connectedOnce = true;
+        tab.serverId = childActive.serverId || tab.serverId;
+        tab.serverName = childActive.serverName || tab.serverName;
+        if (!tab.revealed) {
+          tab.revealed = true;
+          try {
+            tab.frame.style.visibility = "";
+          } catch {
+          }
+        }
+      } else if (tab.connectedOnce) {
+        removeTab(tab);
+      }
+    }
+
+    renderTabs();
+    applyActive(false);
+  }
+
+  window.__sshTerminalTabs = {
+    openFrom(windowId) {
+      openNewWindow(windowId);
+    }
+  };
+  newWindowBtn.addEventListener("click", () => openNewWindow());
+  window.addEventListener("resize", () => {
+    renderTabs();
+  });
+  setInterval(sync, 250);
+  sync();
+})();
+
+/* Version badge: always read the version reported by the running server. */
+(() => {
+  const badge = document.getElementById("brandVersion");
+  if (!badge) return;
+  let shown = "";
+  const apply = (version) => {
+    if (typeof version !== "string" || !version) return;
+    if (version === shown) return;
+    shown = version;
+    badge.textContent = `v${version}`;
+    badge.hidden = false;
+    badge.title = `当前版本 ${version}`;
+  };
+  const fromState = () => {
+    const state = window.__sshTerminalApp && window.__sshTerminalApp.state;
+    if (state && state.meta && state.meta.version) apply(state.meta.version);
+  };
+  const load = () => {
+    fromState();
+    fetch("/api/meta", { headers: { Accept: "application/json" }, cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((meta) => {
+        if (meta && meta.version) apply(meta.version);
+      })
+      .catch(() => undefined);
+  };
+  load();
+  setInterval(load, 30000);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) load();
   });
 })();

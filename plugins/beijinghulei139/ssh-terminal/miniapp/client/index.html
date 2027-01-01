@@ -21,7 +21,10 @@
           </div>
           <div class="brand-text">
             <span class="brand-kicker">LOCAL SSH WORKBENCH</span>
-            <h1>Minimax SSH</h1>
+            <div class="brand-title-row">
+              <h1>Minimax SSH</h1>
+              <span class="brand-version" id="brandVersion" hidden></span>
+            </div>
           </div>
           <button type="button" id="sidebarCloseBtn" class="icon-btn sidebar-close" aria-label="关闭服务器列表">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
@@ -192,6 +195,9 @@
         </section>
 
         <section class="workspace" id="workspaceView" aria-label="SSH 终端工作区" hidden>
+          <div class="term-tabs" id="termTabs" role="tablist" aria-label="终端窗口" hidden>
+            <div class="term-tab-list" id="termTabList"></div>
+          </div>
           <div class="term-frame" id="termFrame">
             <div class="term-bar">
               <div class="term-identity">
@@ -220,6 +226,10 @@
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2" /><path d="M8 21h8M12 17v4" /></svg>
                 </button>
                 <button type="button" id="reconnectBtn" class="btn btn-small" hidden>重连</button>
+                <button type="button" id="newWindowBtn" class="upload-btn new-window-btn" aria-label="打开同一服务器的新窗口" title="打开同一服务器的新窗口，与当前窗口以标签页形式切换">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="14" height="14" rx="2.5" /><path d="M12 9.5v5M9.5 12h5" /><path d="M17 8.5h1.5A2.5 2.5 0 0 1 21 11v6.5a2.5 2.5 0 0 1-2.5 2.5H12" /></svg>
+                  <span>开新窗</span>
+                </button>
                 <button type="button" id="disconnectBtn" class="btn btn-small btn-ghost-danger">断开</button>
               </div>
             </div>

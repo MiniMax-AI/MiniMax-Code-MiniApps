@@ -182,6 +182,28 @@ button:disabled {
   letter-spacing: 0.01em;
 }
 
+.brand-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.brand-version {
+  flex: none;
+  padding: 2px 6px;
+  border: 1px solid var(--mcode-border);
+  border-radius: 999px;
+  background: var(--mcode-surface-muted);
+  color: var(--mcode-text-muted);
+  font-family: var(--mcode-font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+
 .sidebar-close {
   display: none;
   margin-left: auto;
@@ -3050,4 +3072,132 @@ button:disabled {
 .category-back-edit svg {
   width: 13px;
   height: 13px;
+}
+
+/* ---------- Multi-window tabs ---------- */
+
+.term-tabs {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 32px;
+}
+
+.term-tab-list {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.term-tab-list::-webkit-scrollbar {
+  display: none;
+}
+
+.term-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 240px;
+  padding: 7px 12px;
+  border: 1px solid var(--mcode-border);
+  border-radius: 9px;
+  background: var(--mcode-surface-muted);
+  color: var(--mcode-text-muted);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.term-tab:hover {
+  border-color: var(--mcode-border-strong);
+  color: var(--mcode-text);
+}
+
+.term-tab[aria-selected='true'] {
+  border-color: var(--mcode-border-strong);
+  background: var(--mcode-accent-soft);
+  color: var(--mcode-text);
+  box-shadow: inset 0 0 0 1px var(--mcode-border-strong);
+}
+
+.term-tab:focus-visible {
+  outline: 2px solid var(--mcode-accent);
+  outline-offset: 2px;
+}
+
+.term-tab-dot.status-dot {
+  width: 7px;
+  height: 7px;
+  box-shadow: none;
+}
+
+.term-tab-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.window-frame {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  display: block;
+  border: 1px solid var(--mcode-border-strong);
+  border-radius: 12px;
+  background: var(--mcode-term-bg);
+  box-shadow: 0 0 20px rgba(10, 10, 10, 0.08);
+}
+
+.window-frame[hidden] {
+  display: none;
+}
+
+.new-window-btn {
+  color: var(--mcode-text);
+}
+
+/* ---------- Embedded window (runs inside a tab iframe) ---------- */
+
+body.embed-window {
+  overflow: hidden;
+}
+
+body.embed-window .skip-link,
+body.embed-window .sidebar,
+body.embed-window .scrim,
+body.embed-window .topbar,
+body.embed-window .welcome,
+body.embed-window .workspace-hint,
+body.embed-window .term-tabs {
+  display: none !important;
+}
+
+body.embed-window .app-shell,
+body.embed-window .main,
+body.embed-window .workspace {
+  height: 100vh;
+  height: 100dvh;
+}
+
+body.embed-window .app-shell {
+  display: block;
+}
+
+body.embed-window .workspace {
+  padding: 0;
+  gap: 0;
+}
+
+body.embed-window .term-frame {
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
 }
