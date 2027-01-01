@@ -18,9 +18,10 @@
     <button type="button" class="btn tiny hidden" id="btnProjectsDash" title="Projects (Ctrl/Cmd+O): open, create, duplicate, archive" data-i18n-title="Projects (Ctrl/Cmd+O): open, create, duplicate, archive"><span data-i18n="Projects">Projects</span></button>
     <div class="topbar-center" id="projectName">Untitled Project</div>
     <div class="topbar-right">
-      <span class="btn-group ws-switch" id="wsSwitch" role="tablist" title="Workspace" data-i18n-title="Workspace">
-        <button type="button" class="btn tiny on" data-ws="edit" title="Edit workspace: media bin, inspector, mixer" data-i18n-title="Edit workspace: media bin, inspector, mixer"><span data-i18n="Edit">Edit</span></button>
-        <button type="button" class="btn tiny" data-ws="color" title="Color workspace: scopes, wheels and the grade of the selected clip" data-i18n-title="Color workspace: scopes, wheels and the grade of the selected clip"><span data-i18n="Color">Color</span></button>
+      <span class="btn-group ws-switch" id="wsSwitch" role="group" aria-label="Workspace" data-i18n-aria-label="Workspace" title="Workspace" data-i18n-title="Workspace">
+        <button type="button" class="btn tiny on" data-ws="edit" aria-pressed="true" title="Edit workspace: media bin, inspector, mixer" data-i18n-title="Edit workspace: media bin, inspector, mixer"><span data-i18n="Edit">Edit</span></button>
+        <button type="button" class="btn tiny" data-ws="audio" aria-pressed="false" title="Audio workspace: mixer, SoundCraft effects and master meters" data-i18n-title="Audio workspace: mixer, SoundCraft effects and master meters"><span data-i18n="Audio">Audio</span></button>
+        <button type="button" class="btn tiny" data-ws="color" aria-pressed="false" title="Color workspace: scopes, wheels and the grade of the selected clip" data-i18n-title="Color workspace: scopes, wheels and the grade of the selected clip"><span data-i18n="Color">Color</span></button>
       </span>
       <span class="layout-tools">
         <button type="button" class="btn tiny" id="btnLayoutReset" title="Restore the default layout: side panels, track height, timeline size" data-i18n-title="Restore the default layout: side panels, track height, timeline size">⊡ <span data-i18n="Layout">Layout</span></button>
@@ -214,6 +215,20 @@
       <div class="inspector-body" id="inspector">
         <div class="inspector-empty"><span data-i18n="Select a clip">Select a clip</span></div>
       </div>
+      <section class="audio-monitor" id="audioMonitor">
+        <div class="audio-monitor-head">
+          <strong>SoundCraft</strong>
+          <span data-i18n="Master since reset · Monitoring only">Master since reset · Monitoring only</span>
+          <button type="button" class="btn tiny" id="resetAudioMeter" data-i18n="Reset">Reset</button>
+        </div>
+        <div class="audio-readings">
+          <span><span data-i18n="Integrated">Integrated</span><b data-reading="integrated">—</b> LUFS</span>
+          <span><span data-i18n="Momentary">Momentary</span><b data-reading="momentary">—</b> LUFS</span>
+          <span><span data-i18n="Short-term">Short-term</span><b data-reading="shortTerm">—</b> LUFS</span>
+          <span><span data-i18n="True peak">True peak</span><b data-reading="truePeak">—</b> dBTP</span>
+        </div>
+        <div data-sc-status role="status"></div>
+      </section>
       <div class="mixer hidden" id="mixer"></div>
       <div class="color-page hidden" id="colorPage"></div>
       <div class="tr-page hidden" id="transcriptPage"></div>
@@ -781,6 +796,7 @@
 <script src="transcribe.js"></script>
 <script src="captions.js"></script>
 <script src="audio-fx.js"></script>
+<script src="soundcraft.js"></script>
 <script src="mask.js"></script>
 <script src="tracker.js"></script>
 <script src="reframe.js"></script>

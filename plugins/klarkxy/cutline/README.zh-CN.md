@@ -16,7 +16,7 @@ Cutline 是基于 [FableCut](https://github.com/ronak-create/FableCut) 的社区
 2. 从 Mini App 入口打开 Cutline，或让 Agent 打开。Host 会管理服务。
 3. 媒体分析、音频处理和视频编码需要单独安装 `ffmpeg`、`ffprobe`，加入系统 PATH 后重启应用。
 
-Cutline 0.3.0 使用新版宿主接口和权限格式，最低要求提高到 **MiniMax Code 3.1.20**。旧版客户端请先升级。界面默认跟随宿主语言，也可以在 **设置 → 外观 → 语言** 中手动选择英文或简体中文。
+Cutline 0.4.0 使用新版宿主接口和权限格式，要求 **MiniMax Code 3.1.20** 或更高版本。旧版客户端请先升级。界面默认跟随宿主语言，也可以在 **设置 → 外观 → 语言** 中手动选择英文或简体中文。
 
 ### 打开文件与语音转录
 
@@ -38,6 +38,16 @@ Cutline 0.3.0 使用新版宿主接口和权限格式，最低要求提高到 **
 - “把音乐压低一点，导出竖屏版和高清母版。”
 
 手动编辑和 Agent 编辑使用同一个工程，你可以随时接管。
+
+### 使用 SoundCraft 混音
+
+![音频工作区中的视频监视器、音轨和总线推子、主输出表与效果器](docs/audio-workspace.png)
+
+打开「音频」工作区，在音轨、编组总线或主输出上选择 **FX**，加入 SoundCraft 压缩器、房间混响或限制器。单个片段的效果在检查器里调整。点击参数旁的菱形可以写入关键帧，关闭效果可以对比处理前后的声音并保留参数。所有修改都保存在当前序列中。
+
+试听前先重置主输出表，读数从重置时开始累计。需要精确复查某一段时，让 Agent 渲染该区间，再读取 `cutline_audit` 的 `audio.soundcraftLoudness`。Agent 可以查看混音参数、按修订号修改单个效果并回读。期间如果有人改动工程，Agent 需要重新读取最新修订。
+
+Cutline 将 [SoundCraft DSP 0.21.0](https://github.com/storytold/soundcraft/tree/v0.21.0/crates/dsp) 编译为本地 WebAssembly，试听和离线混音共用同一套处理器。限制器控制采样峰值，在 48 kHz 下引入 71 个采样帧的延迟。交付时请单独核对真峰值，导出区间内为混响尾音留出时间。[构建说明](tools/soundcraft/README.md) 列出了嵌入模块和许可。本次集成范围限于音频处理和测量，桌面工作站、原生插件宿主和独立 SoundCraft 工程未嵌入。无需额外安装、联网或授权。
 
 ### 给 Agent 指一个位置
 
@@ -71,6 +81,8 @@ Cutline 0.3.0 使用新版宿主接口和权限格式，最低要求提高到 **
 - `cutline_review` 对比工程版本，记录问题、角色、创作意图和验收状态。批注有独立的修订号，按受影响的音画区间复核后再沿用上次结论。
 
 ## Tested environment
+
+- Cutline 0.4.0 延续 MiniMax Code 3.1.20 的最低版本要求。在 Windows 11、Node.js 26.10、无头 Chromium 和 FFmpeg 8 环境下，已验证手动添加效果后由 MCP 接手修改、实时测量、关键帧自动化、压缩后的 WAV 预览和处理器加载失败后的恢复。新版音频工作区尚未在已安装的宿主和 macOS 中实测。
 
 - Cutline 0.3.0 要求 MiniMax Code 3.1.20 或更高版本。已在 Windows 11、Node.js 26.10、FFmpeg 8 环境下运行本地服务器，用 Whisper tiny 实测英文语音转录。
 - Chromium 通过模拟文件接口打开合成视频，经本地 Whisper 转录生成两条字幕，独立渲染器导出 640×360 的 H.264/AAC 文件，FFmpeg 全片解码通过。

@@ -246,6 +246,11 @@ test('headless composited cuts, version still, mixed MP4, isolated WAV and cance
   assert.ok(rgb[2 * 3 + 2] > 170 && rgb[7 * 3] > 170 && rgb[12 * 3 + 2] > 170, 'blue overlay, underlying red, then second blue clip');
   const audio = await preview({ mode: 'audio', from: 0.5, to: 1, tracks: ['A2'], mix: { A2: -6 } });
   assert.ok(tone(audio.structured.path, 880) > 100 && tone(audio.structured.path, 440) < 1);
+  const processed = structuredClone(doc);
+  processed.master = { fx: [{ type: 'scCompressor', threshold: -50, ratio: 10, attack: 1 }] };
+  const compressed = await run({ mode: 'audio', from: 0.5, to: 1, tracks: ['A2'], mix: { A2: -6 } }, { ...env, doc: processed });
+  const wet = tone(compressed.structured.path, 880);
+  assert.ok(wet > 1 && wet < tone(audio.structured.path, 880) / 2, `expected audible SoundCraft compression, got ${wet}`);
   assert.equal(JSON.stringify(doc), saved);
   assert.equal(fs.readFileSync(project, 'utf8'), saved);
 });

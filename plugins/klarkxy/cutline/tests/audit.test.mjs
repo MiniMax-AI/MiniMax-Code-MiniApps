@@ -5,6 +5,7 @@ import path from 'node:path';
 import { writeFileSync } from 'node:fs';
 import { fixtureDir, FFMPEG_SKIP } from './helpers.mjs';
 import { run, tool } from '../miniapp/node/adapters/audit.mjs';
+import { measurePreview } from '../miniapp/node/adapters/audit-soundcraft.mjs';
 import speech from '../miniapp/node/vendor/fablecut/transcribe.js';
 import clientSpeech from '../miniapp/client/transcribe.js';
 import edit from '../miniapp/node/vendor/fablecut/edit-ops.js';
@@ -228,8 +229,49 @@ test('native EBU true peak survives a frequency above the PCM downsample cutoff 
   assert.ok(ebu.maxShortTermLUFS > -10);
   assert.deepEqual(ebu.shortTermLUFS.map(p=>p.at),[5,6]);
   assert.ok(r.audio.mix.rmsDbFS < -35);
+  const meter = r.audio.soundcraftLoudness;
+  assert.equal(meter.seconds,4);
+  assert.equal(meter.sampleRate,48000);
+  assert.ok(Number.isFinite(meter.integratedLUFS) && meter.integratedLUFS > -10,JSON.stringify(meter));
+  assert.ok(Number.isFinite(meter.shortTermLUFS) && meter.shortTermLUFS > -10);
+  assert.ok(meter.truePeakDbTP > -7 && meter.truePeakDbTP < 0);
   assert.ok(r.video[0].intervals.every(b => b.motion === 'moving' && b.updatesPerSecond >= 10));
   assert.equal(r.next,null);
+});
+
+test('SoundCraft reads the final partial block, reports null for silence and uses the last 3 seconds', async () => {
+  const pcm = new Float32Array(48000 * 4 * 2);
+  const silent = await measurePreview(Buffer.from(pcm.buffer));
+  assert.deepEqual([silent.integratedLUFS,silent.shortTermLUFS,silent.truePeakDbTP],[null,null,null]);
+  for (let i=0; i<pcm.length/2; i++) pcm[2*i+1] = (i < 48000 ? .5 : .05) * Math.sin(2*Math.PI*1000*i/48000);
+  const measured = await measurePreview(Buffer.from(pcm.buffer));
+  assert.ok(Math.abs(measured.integratedLUFS + 10) < 2,JSON.stringify(measured));
+  assert.ok(Math.abs(measured.shortTermLUFS + 29) < .2);
+  const tail = new Float32Array(129*2);
+  tail[257] = .5;
+  const short = await measurePreview(Buffer.from(tail.buffer));
+  assert.equal(short.seconds,129/48000);
+  assert.equal(short.integratedLUFS,null);
+  assert.equal(short.shortTermLUFS,null);
+  assert.ok(Math.abs(short.truePeakDbTP + 6) < .1);
+});
+
+test('a SoundCraft failure leaves the native preview and mix available and can be retried', {skip}, async t => {
+  const target = path.join(dataDir,'retry.wav');
+  const made = spawnSync('ffmpeg',['-v','error','-y','-f','lavfi','-i','sine=frequency=440:sample_rate=48000:duration=1',target]);
+  assert.equal(made.status,0,String(made.stderr));
+  const ctx = {...env,doc:{...env.doc,clips:[{...clip,kind:'shape'}]}};
+  const mock = t.mock.method(WebAssembly,'instantiate',() => { throw new Error('private path'); });
+  const {structured:r,text} = await run({previewJob:target},ctx);
+  mock.mock.restore();
+  assert.equal(r.audio.soundcraftLoudness.error,'soundcraft_measurement_failed');
+  assert.ok(r.findings.some(f=>f.code==='soundcraft_loudness_unavailable'));
+  assert.ok(!text.includes('private path'));
+  assert.ok(r.audio.mix && r.audio.renderedLoudness);
+  const {structured:retry} = await run({previewJob:target},ctx);
+  assert.equal(retry.audio.soundcraftLoudness.seconds,1);
+  assert.equal(retry.audio.soundcraftLoudness.shortTermLUFS,null);
+  assert.deepEqual(retry.audio.renderedLoudness,r.audio.renderedLoudness);
 });
 
 test('invalid managed media stays unmeasured, cancellation stops decoding and paths stay private', {skip}, async () => {

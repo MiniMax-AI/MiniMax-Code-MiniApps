@@ -72,6 +72,23 @@
       label: "Stereo width",
       params: { width: P(1.5, 0, 2, 0.01, "×", "Width") },
     },
+    scCompressor: {
+      label: "SoundCraft Compressor",
+      params: {
+        threshold: P(-18, -60, 0, 0.5, "dB", "Threshold"), ratio: P(4, 1, 20, 0.1, ":1", "Ratio"),
+        attack: P(10, 1, 100, 1, "ms", "Attack"), release: P(150, 10, 1000, 5, "ms", "Release"),
+      },
+    },
+    scReverb: {
+      label: "SoundCraft Reverb",
+      params: {
+        mix: P(0.2, 0, 1, 0.01, "", "Mix"), room: P(0.5, 0, 1, 0.01, "", "Room"), damping: P(0.5, 0, 1, 0.01, "", "Damping"),
+      },
+    },
+    scLimiter: {
+      label: "SoundCraft Limiter",
+      params: { ceiling: P(-1, -12, 0, 0.1, "dB", "Ceiling"), release: P(100, 10, 1000, 5, "ms", "Release") },
+    },
     pitch: {
       label: "Pitch shift",
       params: { semitones: P(0, -12, 12, 0.5, "st", "Pitch"), mix: P(1, 0, 1, 0.01, "", "Mix") },

@@ -10,9 +10,17 @@
     "licenseHolder": "ronak-create",
     "vendoredAt": "2026-12-30"
   },
+  "soundcraft": {
+    "repository": "https://github.com/storytold/soundcraft",
+    "version": "0.21.0",
+    "commit": "8e700934fd37f74377b21d8625329ac517012e54",
+    "crate": "soundcraft-dsp",
+    "license": "MIT",
+    "build": "tools/soundcraft/README.md"
+  },
   "package": {
     "id": "cutline",
-    "version": "0.3.0",
+    "version": "0.4.0",
     "note": "Cutline versions track the Mini App integration independently of FableCut."
   },
   "vendored": {

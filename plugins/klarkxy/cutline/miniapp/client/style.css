@@ -1906,6 +1906,89 @@ label.btn:focus-within {
   padding-right: 2px;
 }
 
+/* Audio keeps the monitor and timeline mounted. The rack shares the mixer
+   panel, so a compact sheet can switch between the two at its own width. */
+.audio-monitor, .ws-audio .side-head, .ws-audio .sc-inserts [data-sc-status] { display: none; }
+:root:not([data-layout~="phone"], [data-layout~="tablet"]) .ws-audio .panel.bin { display: none; }
+:root:not([data-layout~="phone"], [data-layout~="tablet"]) .ws-audio .upper {
+  grid-template-columns: minmax(0, 34fr) minmax(0, 66fr);
+}
+.ws-audio .panel.inspector { container: audio / inline-size; }
+.ws-audio .audio-monitor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  align-items: center;
+  padding: 8px 12px;
+  background: var(--panel-head);
+  color: var(--text);
+  font-size: 11px;
+}
+.audio-monitor-head { display: flex; align-items: center; gap: 8px; }
+.audio-monitor-head strong, .sc-inserts strong { color: var(--active-text); font-size: 13px; }
+.audio-monitor-head button { margin-left: auto; }
+.audio-readings { display: grid; grid-template-columns: repeat(4, 1fr); text-align: center; }
+.audio-readings > span { padding: 0 8px; white-space: nowrap; font-size: 10px; }
+.audio-readings > span + span { border-left: 1px solid var(--panel-2); }
+.audio-readings span span { display: block; font-size: 11px; }
+.audio-readings b { font: 600 15px/1.3 Consolas, monospace; font-variant-numeric: tabular-nums; }
+.audio-readings .over, [data-sc-status][data-state="error"] { color: color-mix(in srgb, var(--danger) 60%, var(--text)); }
+[data-sc-status] { grid-column: 1 / -1; overflow-wrap: anywhere; font-size: 11px; }
+[data-sc-status]:empty { display: none; }
+.audio-monitor [data-sc-status]:not([data-state="error"]) { grid-row: 2; grid-column: 1; color: var(--active-text); }
+.ws-audio .mixer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(288px, 33cqw, 364px);
+  grid-template-rows: minmax(0, 1fr);
+  overflow: hidden;
+  padding: 0;
+}
+.audio-bank { overflow: auto; padding: 8px; scroll-padding-right: 116px; }
+.audio-bank .mixer-strips { width: auto; min-height: 306px; gap: 4px; }
+.audio-bank .mix-strip {
+  flex: 1 0 84px;
+  max-width: 136px;
+  padding: 8px 6px;
+  background: var(--panel-sub);
+  border-radius: 4px;
+}
+.audio-bank .mix-strip.master { flex-basis: 96px; background: var(--panel-head); }
+.audio-bank .mix-strip.selected { outline: 1px solid var(--accent); outline-offset: -1px; }
+.audio-bank .mix-strip.selected .mix-fx, [data-clip-fx][aria-pressed="true"] { color: var(--active-text); background: color-mix(in srgb, var(--accent) 22%, var(--panel)); }
+.audio-bank .mix-name, .audio-bank .mix-db { font-size: 13px; }
+.audio-bank .mix-out, .audio-bank .mix-btns button, .audio-bank .mix-fx { min-height: 24px; font-size: 11px; }
+.audio-bank .mix-strip:is(.bus, .master) .mix-pan-row { margin-top: 30px; }
+.audio-bank .master .mix-fx { margin-bottom: 30px; }
+.audio-bank .mix-meter { width: 12px; }
+.audio-bank .master .mix-meter { width: 24px; }
+.mix-scale { display: flex; flex-direction: column; justify-content: space-between; text-align: right; padding-block: 3px; font: 10px/1 Consolas, monospace; color: var(--dim); }
+.audio-rack { padding: 12px 8px; border-left: 1px solid var(--border); min-width: 0; }
+.audio-rack [data-fx-back] { display: none; }
+.audio-rack .mixer-fx-head > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.audio-rack [data-clip-fx] { margin-left: auto; flex: none; }
+.audio-rack .fx-param { min-height: 24px; color: var(--text); }
+.audio-rack .fx-card { background: var(--panel-sub); }
+.sc-inserts { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 8px; }
+.sc-inserts :is(strong, [data-sc-status]) { flex-basis: 100%; }
+.sc-inserts .btn { flex: auto; min-height: 28px; color: var(--active-text); }
+@container audio (max-width: 735px) {
+  .ws-audio .audio-monitor { grid-template-columns: 1fr; padding: 6px 8px; }
+  .audio-monitor [data-sc-status]:not([data-state="error"]) { grid-row: auto; }
+  .audio-readings > span { padding: 0 2px; }
+  .audio-readings b { font-size: 12px; }
+  .ws-audio .mixer { grid-template-columns: minmax(0, 1fr); }
+  .audio-rack [data-fx-back] { display: inline-flex; flex: none; }
+  .mixer:not(.show-rack) .audio-rack, .mixer.show-rack .audio-bank { display: none; }
+  .ws-audio .audio-bank .mix-strip { flex-basis: 110px; }
+  .audio-bank .mix-body { gap: 4px; }
+  .audio-bank .mix-name, .audio-bank .mix-rename { order: -2; }
+  .audio-bank .mix-fx { order: -1; }
+  .audio-bank .master .mix-fx { margin-bottom: 0; }
+  .audio-bank .master .mix-db { margin-bottom: 45px; }
+  .audio-bank .mix-strip:is(.bus, .master) .mix-pan-row { margin-top: 43px; }
+  .audio-bank .mixer-strips { min-height: 380px; }
+}
+
 /* ── Effect chains (inspector + mixer) ── */
 .fx-tools-row {
   display: flex;

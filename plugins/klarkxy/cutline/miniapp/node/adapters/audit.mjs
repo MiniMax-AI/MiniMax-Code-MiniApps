@@ -360,7 +360,7 @@ async function audit(args, env) {
   notes.add('Source tracks use constant speed and volume only. Effects, automation, pan and transitions omitted. Caption boxes estimated.');
   const size = Math.round((stop-from)*rate)*2;
   const mix = new Float32Array(size);
-  let remaining = 180, previewAudio = false, renderedLoudness = null;
+  let remaining = 180, previewAudio = false, renderedLoudness = null, soundcraftLoudness = null;
   const incompleteSources = new Set();
   let incompletePreview = false;
   async function inspect(s, rendered) {
@@ -388,11 +388,18 @@ async function audit(args, env) {
     if (!a || !(gain > 0)) return;
     if (rendered) {
       try {
-        const native = await decode(file,seek,duration,'ebu',signal);
+        const { native, soundcraft } = await decode(file,seek,duration,'ebu',signal);
+        soundcraftLoudness = soundcraft;
+        if (soundcraft.error) add('soundcraft_loudness_unavailable',{ ...meta, reason:soundcraft.error });
+        else notes.add('soundcraftLoudness measures decoded 48 kHz stereo preview audio. Short-term LUFS covers the last 3 s. Integrated LUFS requires 400 ms.');
         renderedLoudness = { basis:'preview_ebur128', sampleRate:+a.sample_rate, channels:a.channels, ...native,
           shortTermLUFS:native.shortTermLUFS.map(p => ({ at:round(at+p.at), value:p.value })) };
         notes.add('renderedLoudness uses native preview audio and true peak. Short-term LUFS uses complete 3 s windows ending at the listed timeline times. Mix and tracks use 16 kHz PCM estimates.');
-      } catch { check(); add('native_loudness_unavailable',meta); }
+      } catch {
+        check();
+        add('native_loudness_unavailable',meta);
+        soundcraftLoudness = { error:'preview_ebu_pass_failed' };
+      }
     }
     const pcm = await decode(file,seek,duration*speed,'audio',signal);
     if (!pcm.length) { incomplete('empty_pcm'); return; }
@@ -447,7 +454,7 @@ async function audit(args, env) {
     transcriptComplete:!plan.truncated && !plan.skipped.length && !alignment.clipsWithoutTranscript && alignment.words < 20000,
     previewComplete:null, partialMix:sourcePartial };
   if (split) notes.add('Transcript counts, dialogue handoffs and spoken phrase matches are page-local. Compare all pages before inferring a unique speaker.');
-  const audio = { renderedLoudness, tracks:[], mix:null, maskingCandidates:masking(tracks,speechSpans,from) };
+  const audio = { renderedLoudness, soundcraftLoudness, tracks:[], mix:null, maskingCandidates:masking(tracks,speechSpans,from) };
   if (audio.maskingCandidates.length) notes.add('Masking candidates are source tracks within 6 dB of or louder than a transcript-bearing track during speech.');
   for (const [lane,pcm] of tracks) {
     if (!preview) for (let i=0;i<size;i++) mix[i] += pcm[i];

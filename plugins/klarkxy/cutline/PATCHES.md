@@ -1,5 +1,10 @@
 # Patches to the vendored FableCut source
 
+## Cutline 0.4.0
+
+- Audio joins Edit and Color. The worklet and audit adapter use the same [SoundCraft DSP build](tools/soundcraft/README.md). Keep the Wasm module and license with the client when preparing standalone exports.
+- Keep both `audio-fx.js` copies identical. `cutline_inspect` exposes `mix` and `fx`, and indexed `setFx` patches preserve adjacent inserts. Run the SoundCraft browser, MCP, audit and DSP tests after refreshing either upstream.
+
 ## Cutline 0.3.0
 
 The baseline is [FableCut 1.25.0 plus the WebVTT fix](https://github.com/ronak-create/FableCut/commit/76a514d725559428e2bd81e0423f58bf3e7d583c) (MIT, © 2026 ronak-create). The fix preserves literal ampersands and angle brackets, decodes character references and tolerates leading blank lines. Keep the paired client and server modules in `upstream.json` synchronized. This update includes caption and transcript editing, beat detection, highlight and short sequences, reframing, workflows, expanded templates and grades, rolling title numbers, `word-appear`, server waveform caching and lazy thumbnails.
@@ -412,7 +417,7 @@ Changed in the vendored files:
 
 1. **`miniapp/node/vendor/fablecut/mcp-server.js` — the MCP server identity.**
    `serverInfo.name` answers `cutline`. The server reports the upstream
-   version `1.25.0`. The Plugin manifest reports Cutline `0.3.0`.
+   version `1.25.0`. The Plugin manifest reports Cutline `0.4.0`.
 
 2. **`miniapp/node/vendor/fablecut/mcp-server.js` — the product name in the
    tool descriptions and in two error messages.** "the FableCut project" reads
