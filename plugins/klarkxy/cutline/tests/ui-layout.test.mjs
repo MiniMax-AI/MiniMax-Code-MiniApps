@@ -414,6 +414,116 @@ test('the monitor still zooms, and the picture keeps its resolution', { skip }, 
   assert.deepEqual(errors, [], 'the page logged errors');
 });
 
+test('Audio keeps the master pinned, scopes inserts to each channel and stops monitoring on exit', { skip }, async (t) => {
+  const { app, page, errors } = await openEditor(t, 1440, 960);
+  t.after(async () => { await app.dispose(); });
+  await switchLanguage(page, 'en');
+  await page.evaluate(() => {
+    const events = [];
+    document.addEventListener('soundcraft-monitor', (event) => events.push(event.detail));
+    document.addEventListener('soundcraft-reset', () => events.push('reset'));
+    window.audioEvents = events;
+  });
+  await page.click('[data-ws="audio"]');
+  await page.waitForSelector('.audio-rack [data-sc-add]', { visible: true });
+  const readings = await page.evaluate(() => {
+    document.dispatchEvent(new CustomEvent('soundcraft-meter', { detail: { integrated: -18, momentary: null, shortTerm: -15.5, truePeak: 0 } }));
+    return Array.from(document.querySelectorAll('[data-reading]'), el => el.textContent);
+  });
+  assert.deepEqual(readings, ['-18.0', '—', '-15.5', '0.0']);
+  await page.click('#resetAudioMeter');
+  await page.click('.audio-rack [data-sc-add="scLimiter"]');
+  await page.evaluate(() => {
+    const fader = document.querySelector('.master .mix-fader');
+    fader.value = '0.5';
+    fader.dispatchEvent(new Event('input'));
+  });
+  await page.click('[data-strip="A1"] .mix-fx');
+  await page.click('.audio-rack [data-sc-add="scCompressor"]');
+  await page.click('.mix-add');
+  await page.evaluate(() => document.querySelector('.mix-strip.bus .mix-fx').click());
+  await page.click('.audio-rack [data-sc-add="scReverb"]');
+  await switchLanguage(page, 'zh-CN');
+  assert.match(await page.$eval('.audio-rack .fx-card', el => el.textContent), /混响/);
+  await page.click('.master .mix-fx');
+  assert.match(await page.$eval('.audio-rack .fx-card', el => el.textContent), /限制器/);
+  await page.setViewport({ width: 760, height: 850 });
+  await page.waitForSelector('.audio-bank', { visible: true });
+  const dimensions = await page.evaluate(() => {
+    const bank = document.querySelector('.audio-bank');
+    const right = () => bank.querySelector('.master').getBoundingClientRect().right;
+    const before = right();
+    bank.scrollLeft = bank.scrollWidth;
+    return [before, right(), bank.scrollLeft, document.querySelector('#monitorPanel').clientWidth, document.querySelector('#timelinePanel').clientHeight];
+  });
+  assert.ok(Math.abs(dimensions[0] - dimensions[1]) <= 1 && dimensions.slice(2).every(n => n > 0), String(dimensions));
+  await page.click('.master .mix-fx');
+  await page.waitForSelector('.audio-rack [data-fx-back]', { visible: true });
+  assert.match(await page.evaluate(() => {
+    document.dispatchEvent(new CustomEvent('soundcraft-status', { detail: { state: 'error', message: '<DSP failure>' } }));
+    return document.querySelector('#audioMonitor [data-sc-status]').textContent;
+  }), /<DSP failure>/);
+  await page.click('.audio-rack [data-fx-back]');
+  await page.setViewport({ width: 1440, height: 960 });
+  await page.click('[data-ws="edit"]');
+  assert.deepEqual(await page.evaluate(() => window.audioEvents), [true, 'reset', false]);
+  await page.click('[data-side="mixer"]');
+  await page.click('[data-strip="A1"] .mix-fx');
+  assert.match(await page.$eval('.mixer .fx-card', el => el.textContent), /压缩器/);
+  assert.deepEqual(errors, []);
+});
+
+test('Clip FX respects locks, divergent linked inserts and stale project references', { skip }, async (t) => {
+  const { app, page, errors } = await openEditor(t, 1440, 960);
+  t.after(async () => { await app.dispose(); });
+  await page.waitForFunction(() => state.connected);
+  await page.click('[data-ws="audio"]');
+  const result = await page.evaluate(() => {
+    const stem = (id, type) => ({ id, track: id, kind: 'audio', name: id, linkGroup: 'pair',
+      start: 0, duration: 5, in: 0, props: { ...DEFAULT_PROPS }, fx: [FableCutFx.normalizeEffect({ type })] });
+    const a = stem('A1', 'scCompressor'), b = stem('A2', 'scReverb');
+    project.clips = [a, b];
+    const target = () => document.querySelector('[data-clip-fx]');
+    const insert = () => document.querySelector('.audio-rack [data-sc-add="scLimiter"]');
+    const readOnly = () => ['.audio-rack .mixer-fx-body', '[data-fx-section]'].every(selector => {
+      const controls = document.querySelectorAll(`${selector} :is(input, select, button)`);
+      return controls.length > 0 && [...controls].every(control => control.disabled);
+    });
+    a.locked = true;
+    selectClip(a.id);
+    const locked = target().disabled;
+    delete a.locked;
+    renderInspector();
+    target().click();
+    const undo = runtime.undo.length;
+    // A lock can arrive between a render and an input event.
+    b.locked = true;
+    insert().click();
+    const linked = target().disabled && readOnly() && a.fx.length === 1 && runtime.undo.length === undo;
+    delete b.locked;
+    toggleTrackLocked('A2');
+    const track = target().disabled && readOnly();
+    toggleTrackLocked('A2');
+    const before = JSON.stringify(b.fx);
+    insert().click();
+    const divergent = a.fx[1]?.type === 'scLimiter' && JSON.stringify(b.fx) === before;
+    b.fx = structuredClone(a.fx);
+    renderInspector();
+    document.querySelector('[data-fx-section] [data-fx-clear]').click();
+    const shared = !a.fx && !b.fx;
+    const oldButton = insert();
+    project.clips = [stem('A1', 'scReverb'), stem('A2', 'scReverb')];
+    const snapshot = JSON.stringify(project.clips), undoBefore = runtime.undo.length;
+    oldButton.click();
+    renderInspector();
+    oldButton.click();
+    const stale = JSON.stringify(project.clips) === snapshot && !a.fx && runtime.undo.length === undoBefore;
+    return { locked, linked, track, divergent, shared, stale };
+  });
+  assert.deepEqual(result, { locked: true, linked: true, track: true, divergent: true, shared: true, stale: true });
+  assert.deepEqual(errors, []);
+});
+
 test('the Chinese wording is right and the stored ids stay raw', { skip }, async (t) => {
   const { app, page, errors } = await openEditor(t, 1280, 900);
   t.after(async () => { await app.dispose(); });

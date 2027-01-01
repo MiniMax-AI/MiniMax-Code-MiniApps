@@ -202,7 +202,7 @@ const TOOLS = [
   },
   {
     name: "fablecut_patch_project",
-    description: "Apply edit ops in one revision bump. Op shapes: `fablecut_docs` ({section:\"MCP connection\"}, {section:\"schema\"}). `baseRevision` turns a UI change into a CONFLICT.",
+    description: "Atomic edit ops. See fablecut_docs sections MCP connection, schema, SoundCraft. Pass baseRevision for CONFLICT on stale edits (required for indexed setFx).",
     inputSchema: {
       type: "object",
       properties: {
@@ -2316,7 +2316,7 @@ async function callTool(name, args, attempt = 0) {
         } else probed.set(src, null);
       }
       const { notes, toSave } = ProjectOps.applyPatch(proj, ops, {
-        savedItems,
+        savedItems, baseRevision: base,
         audioChannels: (m) => { const f = mediaFile(m.src); return f ? probeChannels(f) || 0 : null; },
         checkProfile: resolveProfile,
         deliveryPresets: savedDeliveryPresets(),

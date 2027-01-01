@@ -1,6 +1,7 @@
 import { statSync } from 'node:fs';
 import path from 'node:path';
 import processes from '../vendor/fablecut/processes.js';
+import { measurePreview, meterRate } from './audit-soundcraft.mjs';
 
 export const rate = 16000;
 export const round = n => Math.round(n * 1000) / 1000;
@@ -21,10 +22,12 @@ export async function decode(file, seek, duration, type, signal) {
   const args = probe ? ['-v', 'error', ...input, '-show_entries', 'stream=codec_type,channels,sample_rate,width,height,duration,avg_frame_rate:format=duration', '-of', 'json', file] :
     ['-hide_banner', '-nostdin', '-nostats', '-xerror', '-v', video || native ? 'info' : 'error', '-threads', '2', ...input, '-ss', String(seek), '-t', String(duration), '-i', file, '-map_metadata', '-1',
       ...(video ? ['-map', '0:v:0', '-vf', 'scale=64:36:flags=area,format=gray,showinfo', '-vsync', '0', '-frames:v', '7200', '-f', 'rawvideo'] :
-        native ? ['-map', '0:a:0', '-af', 'asetpts=PTS-STARTPTS,ebur128=peak=true:framelog=info', '-f', 'null'] :
+        native ? ['-map', '0:a:0', '-af', 'asetpts=PTS-STARTPTS,ebur128=peak=true:framelog=info', '-ar', String(meterRate), '-ac', '2', '-f', 'f32le'] :
         ['-map', '0:a:0', '-ar', String(rate), '-ac', '2', '-f', 'f32le']), 'pipe:1'];
   const { data, log } = await command(probe ? 'ffprobe' : 'ffmpeg', args, signal, probe ? 65536 : 24 * 1024 * 1024);
-  const value = probe ? JSON.parse(data) : video ? frames(data, log) : native ? loudness(log) : new Float32Array(data.buffer, data.byteOffset, data.length / 4);
+  const value = probe ? JSON.parse(data) : video ? frames(data, log) : native ?
+    { native:loudness(log), soundcraft:await measurePreview(data,signal) } : new Float32Array(data.buffer, data.byteOffset, data.length / 4);
+  if (native && value.soundcraft.error) return value;
   if (!probe && !video && !native && !value.every(Number.isFinite)) throw new Error('Non-finite PCM');
   const size = video ? 256 * 1024 : native ? 65536 : data.length;
   while (cache.size && (cache.size >= 48 || bytes + size > 24 * 1024 * 1024)) {

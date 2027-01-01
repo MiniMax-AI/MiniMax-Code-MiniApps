@@ -2,14 +2,15 @@ import Captions from '../vendor/fablecut/captions.js';
 import Speech from '../vendor/fablecut/transcribe.js';
 import Comp from '../vendor/fablecut/comp.js';
 import Edit from '../vendor/fablecut/edit-ops.js';
+import FX from '../vendor/fablecut/audio-fx.js';
 
-const modes = ['overview', 'time', 'range', 'captions', 'dialogue', 'asr', 'audio', 'shots', 'media', 'clips', 'selection', 'state', 'markers', 'transitions', 'keyframes', 'semantic'];
+const modes = ['overview', 'time', 'range', 'captions', 'dialogue', 'asr', 'audio', 'mix', 'fx', 'shots', 'media', 'clips', 'selection', 'state', 'markers', 'transitions', 'keyframes', 'semantic'];
 const seconds = { type: 'number', minimum: 0 };
 const string = { type: 'string', minLength: 1, maxLength: 256 };
 const list = { type: 'array', items: string, maxItems: 100 };
 export const tool = {
   name: 'cutline_inspect',
-  description: 'Read timeline seconds, selection or review notes. time uses playhead ±2s by default. dialogue interleaves captions, cached ASR, sound and picture. shots uses clipId or time. fields projects item keys.',
+  description: 'Timeline in seconds. time defaults to playhead ±2s. dialogue combines captions, ASR, sound and picture. shots takes clipId or time. mix lists chains. fx lists SoundCraft and other FX ranges. fields selects keys.',
   inputSchema: { type: 'object', additionalProperties: false, properties: {
     mode: { type: 'string', enum: modes }, time: seconds, before: seconds, after: seconds, from: seconds, to: seconds,
     clipId: string, clipIds: list, mediaId: string, track: string, query: string, role: string, fields: list,
@@ -128,12 +129,55 @@ function respond(meta, rows, args) {
   return { text: args.format === 'json' ? JSON.stringify(structured) : [header, ...items].map(line).join('\n'), structured };
 }
 
+function mixRows(doc, args) {
+  const rows = [], disabled = new Set(doc.disabledTracks), locked = new Set(doc.lockedTracks);
+  const lockedGroups = new Set();
+  const directlyLocked = c => c.locked === true || locked.has(c.track);
+  for (const c of doc.clips || []) if (c.linkGroup && directlyLocked(c)) lockedGroups.add(c.linkGroup);
+  const ids = new Set([...(args.clipIds || []), ...(args.clipId ? [args.clipId] : [])]);
+  function add(target, obj, details) {
+    const fx = [], keys = [];
+    for (const [index, effect] of (obj.fx || []).entries()) {
+      const normalized = FX.normalizeFx([effect])[0];
+      if (!normalized) { fx.push({ index, type: effect?.type, unsupported: true }); continue; }
+      const { type, on = true, keys: curves, ...params } = normalized;
+      const automation = curves && Object.fromEntries(Object.entries(curves).map(([k, points]) => [k, points.length]));
+      fx.push({ index, type, on, params, automation });
+      if (curves) keys.push({ index, curves });
+    }
+    rows.push({ target, id: obj.id, name: short(obj.name), gain: obj.gain ?? 0, ...details, fx, keys: args.fields?.includes('keys') ? keys : undefined });
+  }
+  if (!ids.size) {
+    if (!args.track || args.track === 'master') add('master', doc.master || {}, {});
+    for (const b of doc.buses || []) if (!args.track || args.track === b.id) add('bus', b, { pan: b.pan ?? 0, mute: !!b.mute });
+    const tracks = new Map((doc.tracks || []).map(t => [t.id, t]));
+    for (const c of doc.clips || []) if (!tracks.has(c.track)) tracks.set(c.track, { id: c.track });
+    for (const t of tracks.values()) if (/^A\d+$/.test(t.id) && (!args.track || args.track === t.id)) {
+      add('track', t, { pan: t.pan ?? 0, out: t.out || 'master', mute: disabled.has(t.id), locked: locked.has(t.id) });
+    }
+  }
+  for (const c of doc.clips || []) {
+    if (c.kind !== 'audio' || (ids.size && !ids.has(c.id)) || (args.track && args.track !== c.track)) continue;
+    if (end(c) <= (args.from ?? 0) || c.start >= (args.to ?? Infinity)) continue;
+    add('clip', c, { track: c.track, start: c.start, end: end(c), linkGroup: c.linkGroup, locked: directlyLocked(c) || lockedGroups.has(c.linkGroup),
+      mute: !!c.disabled || disabled.has(c.track), gain: c.props?.gain ?? 0, volume: c.props?.volume ?? 1, pan: c.props?.pan ?? 0 });
+  }
+  return rows;
+}
+
 export async function run(args = {}, env) {
   validate(args);
   env.signal?.throwIfAborted();
   const { doc, projectId, view = null, annotations = [] } = env;
   const mode = args.mode ?? 'overview';
   const meta = { mode, projectId, revision: doc.revision ?? 0, sequence: doc.sequence ?? null };
+  if (mode === 'mix') return respond(meta, mixRows(doc, args), args);
+  if (mode === 'fx') {
+    const query = args.query?.toLowerCase();
+    const rows = Object.entries(FX.FX_DEFS).filter(([type, def]) => !query || `${type} ${def.label}`.toLowerCase().includes(query))
+      .map(([type, { label, params }]) => ({ type, label, params }));
+    return respond({ ...meta, eases: FX.EASES }, rows, args);
+  }
   if (view && (mode === 'state' || mode === 'selection')) {
     meta.selectedTotal = view.selectedTotal ?? view.selected.length;
     meta.selectionTruncated = meta.selectedTotal > view.selected.length;

@@ -168,6 +168,43 @@
   }
 
 
+  // Compare effective settings without dropping future effects or extension fields.
+  // Keep effect order. Normalize supported curves by time, retaining opaque data verbatim.
+  function fxSignature(chain) {
+    const entries = chain.map(e => {
+      if (!FX.FX_TYPES.includes(e?.type)) return e;
+      const normalized = FX.normalizeEffect(e);
+      const opaque = Object.entries(e.keys ?? {}).some(([param, points]) =>
+        !Object.hasOwn(FX.FX_DEFS[e.type].params, param) || !Array.isArray(points) ||
+        points.length !== (normalized.keys?.[param]?.length ?? 0) ||
+        points.some(p => !p || Object.keys(p).some(k => !["t", "v", "ease"].includes(k)) ||
+          (p.ease != null && !FX.EASES.includes(p.ease))));
+      return { ...e, ...normalized, on: normalized.on !== false, keys: opaque ? e.keys : normalized.keys };
+    });
+    return JSON.stringify(entries, (_, value) => value && typeof value === "object" && !Array.isArray(value)
+      ? Object.fromEntries(Object.keys(value).sort().map(k => [k, value[k]])) : value);
+  }
+
+  function checkFxValues(type, values) {
+    const params = FX.FX_DEFS[type].params;
+    for (const [key, value] of Object.entries(values)) {
+      if (key === "on" && typeof value === "boolean") continue;
+      if (!Object.hasOwn(params, key)) throw new Error(`${type}: expected a known parameter or boolean on, got ${key}`);
+      const { min, max } = params[key];
+      if (!Number.isFinite(value) || value < min || value > max) throw new Error(`${type}.${key} must be a number in ${min}…${max}`);
+    }
+  }
+
+  function checkFxKeys(type, param, keys) {
+    if (!Object.hasOwn(FX.FX_DEFS[type].params, param)) throw new Error(`${type}: unknown parameter ${param}`);
+    if (keys === null) return;
+    if (!Array.isArray(keys)) throw new Error(`${type}.${param}: expected keys array or null`);
+    for (const key of keys) {
+      if (!Number.isFinite(key?.t) || key.t < 0) throw new Error(`${type}.${param}: expected key time in seconds ≥ 0`);
+      checkFxValues(type, { [param]: key.v });
+    }
+  }
+
   function applyPatch(proj, ops, ctx) {
     const savedItems = (ctx && ctx.savedItems) || (() => []);
     const notes = [];
@@ -199,6 +236,11 @@
         if (c.kind !== "audio") throw new Error(`${name}: clip ${op.id} is ${c.kind} — effects go on audio clips (a video's sound is on its linked A-track clips)`);
         refuseLocked(name, lockReason(c), op);
         const group = c.linkGroup ? proj.clips.filter((x) => x.linkGroup === c.linkGroup && x.kind === "audio") : [c];
+        if (group.length > 1 && (op.append || name === "setFxKeys" || Object.hasOwn(op, "index"))) {
+          const signature = fxSignature(c.fx ?? []);
+          if (group.some(x => x !== c && fxSignature(x.fx ?? []) !== signature))
+            throw new Error(`${name}: linked audio clips have different effects. Inspect the linked stems first.`);
+        }
         return { label: group.map((x) => x.id).join("+"), read: () => c.fx, write(next) {
           for (const x of group) { if (next.length) x.fx = next.map((e) => JSON.parse(JSON.stringify(e))); else delete x.fx; }
         } };
@@ -518,22 +560,53 @@
         case "setFx": {
           // {op:"setFx", target:"clip"|"track"|"bus"|"master", id?, fx?:[…] | preset?:"podcast", append?:true}
           const t = fxTarget(op, "setFx");
+          if (Object.hasOwn(op, "index") || Object.hasOwn(op, "set")) {
+            if (ctx?.baseRevision == null) throw new Error("Indexed setFx requires baseRevision from cutline_inspect mode mix");
+            if (!Number.isSafeInteger(op.index) || op.index < 0 || op.fx !== undefined || op.preset !== undefined || op.append !== undefined)
+              throw new Error("setFx: use index and set alone for a single effect");
+            const list = [...(t.read() || [])], e = list[op.index];
+            if (!e || !FX.FX_TYPES.includes(e.type) || (op.type !== undefined && op.type !== e.type))
+              throw new Error(`setFx: check effect index and type on ${t.label}`);
+            if (op.set === null) list.splice(op.index, 1);
+            else {
+              if (!op.set || typeof op.set !== "object" || Array.isArray(op.set) || !Object.keys(op.set).length)
+                throw new Error("setFx: expected set:{parameter:value, on?:boolean} or set:null to remove");
+              checkFxValues(e.type, op.set);
+              list[op.index] = { ...e, ...op.set };
+            }
+            t.write(list);
+            notes.push(`~${t.label}.fx[${op.index}]`);
+            break;
+          }
+          if ((op.preset != null) === (op.fx !== undefined) || (op.append !== undefined && typeof op.append !== "boolean"))
+            throw new Error("setFx: supply fx or preset and optional boolean append");
           let chain;
           if (op.preset != null) chain = FX.presetChain(String(op.preset));
           else if (op.fx === null) chain = [];
-          else chain = FX.normalizeFx(op.fx, true);
-          t.write(op.append ? [...FX.normalizeFx(t.read()), ...chain] : chain);
+          else {
+            chain = FX.normalizeFx(op.fx, true);
+            for (const { type, keys, ...values } of op.fx) if (type.startsWith("sc")) {
+              checkFxValues(type, values);
+              for (const [param, points] of Object.entries(keys || {})) checkFxKeys(type, param, points);
+            }
+          }
+          t.write(op.append ? [...(t.read() || []), ...chain] : chain);
           notes.push("~" + t.label + ".fx");
           break;
         }
         case "setFxKeys": {
           // {op:"setFxKeys", target, id?, index?|type?, param, keys:[{t, v, ease?}] | null}
           const t = fxTarget(op, "setFxKeys");
-          const list = FX.normalizeFx(t.read()).map((e) => ({ ...e }));
-          let i = Number.isInteger(op.index) ? op.index : op.type != null ? list.findIndex((e) => e.type === op.type) : list.length === 1 ? 0 : -1;
-          if (!list[i]) throw new Error(`setFxKeys: pick the effect with index (0…${list.length - 1}) or type — ${t.label} has ${FX.summarizeFx(list) || "no effects"}`);
-          const e = list[i];
-          if (!FX.FX_DEFS[e.type].params[op.param]) throw new Error(`setFxKeys: ${e.type} has no parameter ${JSON.stringify(op.param)} (has: ${Object.keys(FX.FX_DEFS[e.type].params).join(", ")})`);
+          const list = [...(t.read() || [])];
+          if (op.index === undefined && op.type != null && list.filter(e => e.type === op.type).length > 1)
+            throw new Error(`setFxKeys: ${op.type} occurs more than once on ${t.label}. Supply index from cutline_inspect mode mix.`);
+          const i = op.index !== undefined ? op.index : op.type != null ? list.findIndex(e => e.type === op.type) : list.length === 1 ? 0 : -1;
+          if (!Number.isSafeInteger(i) || !list[i] || !FX.FX_TYPES.includes(list[i].type) || (op.type !== undefined && list[i].type !== op.type))
+            throw new Error(`setFxKeys: check effect index and type on ${t.label}`);
+          const e = list[i] = { ...list[i] };
+          if (typeof op.param !== "string" || !Object.hasOwn(FX.FX_DEFS[e.type].params, op.param)) throw new Error(`setFxKeys: ${e.type} has no parameter ${JSON.stringify(op.param)} (has: ${Object.keys(FX.FX_DEFS[e.type].params).join(", ")})`);
+          if (op.keys === undefined) throw new Error("setFxKeys: supply keys or keys:null to clear");
+          if (e.type.startsWith("sc")) checkFxKeys(e.type, op.param, op.keys);
           const keys = { ...(e.keys || {}) };
           if (op.keys == null || (Array.isArray(op.keys) && !op.keys.length)) delete keys[op.param];
           else Object.assign(keys, FX.normalizeKeys(e.type, { [op.param]: op.keys }, true) || {});

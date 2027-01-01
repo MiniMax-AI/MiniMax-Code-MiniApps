@@ -1,6 +1,6 @@
 {
   "name": "cutline",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "commonjs",
   "description": "Cutline video editor with collaborative timeline editing, timed captions, managed MCP tools and standalone export.",

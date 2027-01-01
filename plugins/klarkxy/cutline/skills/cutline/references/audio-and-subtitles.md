@@ -25,6 +25,11 @@ a clip the user has locked unless you pass `force` for a change the user asked f
 
 ## Mixing
 
+1. Discover SoundCraft compressor, reverb and limiter settings with `cutline_inspect {mode:"fx",query:"SoundCraft"}`. Use `fablecut_docs {section:"SoundCraft"}` for patch examples.
+2. Read `cutline_inspect {mode:"mix"}` for the revision, clip, track, bus and master chains. Check routing and bypass states. Include `fields:["id","target","fx","keys"]` for automation curves.
+3. Use one `fablecut_patch_project` with the inspected `baseRevision`. Add effects with `setFx` and `append:true`. For one existing effect send its `index`, `type` and `set` containing only changed parameters. Use `setFxKeys` for automation. On `CONFLICT`, inspect again and recheck the target and effect order.
+4. Recheck the mix and listen to a short `cutline_preview {mode:"audio",from:0,to:5}`. Measure the rendered result with `cutline_audit {previewJob:"<jobId>"}` on that revision. Follow `next` until null and report any gaps in coverage.
+
 - Keep speech and music on their own audio tracks, separate from the video clip. That is what lets
   the faders, the buses and the ducking work on them independently.
 - Faders, pans, buses and effects are patch ops on tracks, buses and clips. Reach for them when the

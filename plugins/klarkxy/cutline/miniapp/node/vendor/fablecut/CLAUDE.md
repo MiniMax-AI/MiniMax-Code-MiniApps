@@ -60,6 +60,25 @@ Use timeline seconds. Inspect, preview and audit leave the editable timeline and
 - `cutline_audit {from:2,to:6}` checks timeline structure, cached words and source signals. `cutline_audit {previewJob:"<jobId>"}` measures a rendered preview on the current revision. Render a new preview after changing the timeline. Inspect `basis`, `coverage`, `notes` and `findings`. Pass each `next` object unchanged as arguments until null. Source levels omit automation and effects. Only a rendered mix measures the actual output. Technical flags are review candidates.
 - `cutline_review {action:"compare",fromVersion:1,toVersion:"current"}` reports changed fields and conservatively affected picture and audio intervals. Use the suggested `previews` for each side. `list` and `history` read notes. For long results follow `nextOffset` as `offset`. Read oversized records with `nextDetailOffset` as `detailOffset` at the same row offset. For `annotate` or `update`, send `projectId`, `baseRevision` from `revision` and `baseReviewRevision` from `reviewRevision`. On conflict, read again. An annotation uses `scope` (project, media, clip, track, caption, marker or range), `target` where applicable, `text`, optional `role`, `tags` and `status`. A range needs `from` and `to`. Update by `id` to resolve or reopen an issue. For translated captions, annotate the caption ID with `role:"spoken"`, the actual source-language phrase as `text`, and optionally `tags:["voice:<audio clip ID>"]`. Audit compares a unique nearby cached phrase and reports ambiguous or missing matches. Negative `startDelta` means the caption appears early.
 
+## SoundCraft audio mix
+
+1. Call `cutline_inspect {mode:"fx",query:"SoundCraft"}` for available types, parameter names, defaults (`def`), ranges, units and easing names. Omit `query` for all effects. The SoundCraft types are `scCompressor` (threshold in dB, ratio, attack and release in ms), `scReverb` (mix, room and damping from 0 to 1), and `scLimiter` (ceiling in dB and release in ms).
+2. Read `cutline_inspect {mode:"mix",format:"json"}` for the open sequence. Keep `projectId`, `revision` and each target's zero-based `fx[].index`. Each row includes static levels, ordered effects, `on`, `params` and automation point counts. Filter with `track:"master"`, `track:"B1"`, `track:"A1"` (includes its clips) or `clipId:"vo"`. `from` and `to` narrow clip rows. Follow `nextOffset` as `offset`. Request `fields:["target","id","fx","keys"]` for curves. Inspect linked audio stems together.
+3. Send one `fablecut_patch_project` with `baseRevision` from inspection and ordered `ops`. For example, append a compressor to an existing voice bus and a limiter to the master using these ops.
+
+```json
+[
+  {"op":"setFx","target":"bus","id":"B1","append":true,"fx":[{"type":"scCompressor","threshold":-20,"ratio":3}]},
+  {"op":"setFx","target":"master","append":true,"fx":[{"type":"scLimiter","ceiling":-1}]}
+]
+```
+
+Use `target:"clip"` for audio clips or `target:"track"` for A-tracks. `setFx` with `fx` alone replaces the chain. `fx:null` clears it. To change only the second effect after confirming its type, use `{op:"setFx",target:"bus",id:"B1",index:1,type:"scCompressor",set:{threshold:-16,on:true}}`. Indexed edits require `baseRevision`. `set:{on:false}` bypasses that effect and `set:null` removes it. Linked stems share edits. Different chains on linked stems block partial edits. On `CONFLICT`, inspect again and recheck indexes before retrying.
+
+For automation, use `{op:"setFxKeys",target:"clip",id:"vo",index:0,type:"scReverb",param:"mix",keys:[{t:0,v:0.1},{t:2,v:0.3,ease:"linear"}]}`. Keys replace that parameter's curve and override its static value until cleared with `keys:null`. Use clip-relative seconds on clips and timeline seconds elsewhere. SoundCraft patch values must be numeric and within the listed ranges.
+
+4. Inspect again. Render a representative interval with `cutline_preview {mode:"audio",from:3,to:8}` and listen to the WAV. Run `cutline_audit {previewJob:"<returned jobId>"}` on the same revision. Follow `next` until null and report partial coverage. Source measurements omit the effect chain. Repeat the same interval after each adjustment.
+
 ## MCP connection (preferred — works from any session, any directory)
 
 > **In the Cutline Mini App the install steps in this section do not apply.**
@@ -747,8 +766,7 @@ master. In the UI these are the strips in the **Mixer** tab beside the
 Inspector (its **FX** button edits that track's or the master's effects);
 mute / solo are the existing track switches (`disabledTracks`).
 
-**Effects** (`fx` — an array processed in order; every parameter optional, out-of-range
-values are clamped; `on:false` bypasses one without losing its settings):
+**Effects** (`fx` is processed in order, defaults fill omitted parameters and `on:false` bypasses one while preserving its settings). For SoundCraft parameters, indexed edits and the preview workflow, request `fablecut_docs {section:"SoundCraft"}`.
 
 | type | parameters (default) |
 |---|---|

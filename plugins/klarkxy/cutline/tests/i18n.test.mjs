@@ -517,7 +517,11 @@ test('a language switch redraws the header, the export frame list and the batch 
 
 test('the editor never runs a blanket text replacement', () => {
   const src = read('app.js');
-  assert.doesNotMatch(src, /MutationObserver/, 'a MutationObserver would rewrite the whole page');
+  // The audio workspace watches just the compact panel attribute to stop metering.
+  for (const match of src.matchAll(/new MutationObserver\([\s\S]*?\.observe\((.*?)\);/g)) {
+    assert.equal(match[1], '$("app"), { attributes: true, attributeFilter: ["data-sheet"] }');
+  }
+  assert.doesNotMatch(src, /characterData:\s*true|childList:\s*true/, 'a text observer would rewrite the whole page');
   assert.doesNotMatch(src, /\bTreeWalker\b/, 'a tree walker would rewrite the whole page');
   assert.doesNotMatch(src, /document\.body\.innerText\s*=/, 'a bulk text replacement would rewrite user text');
 });

@@ -1,0 +1,18 @@
+[package]
+name = "cutline-dsp"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+soundcraft-dsp = { git = "https://github.com/storytold/soundcraft.git", rev = "8e700934fd37f74377b21d8625329ac517012e54" }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

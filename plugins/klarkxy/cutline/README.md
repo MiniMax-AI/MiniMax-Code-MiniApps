@@ -39,6 +39,16 @@ You can also ask in chat:
 
 Manual and Agent-driven edits operate on the same project, so you can take over at any point.
 
+### Mix with SoundCraft
+
+![Audio workspace with a video monitor, track and bus faders, master meters and an insert rack](docs/audio-workspace.png)
+
+Open **Audio**, choose **FX** on a track, bus or the master and insert a SoundCraft compressor, room reverb or limiter. Clip effects live in the inspector. Use the diamond next to a control to automate it. Switch an insert off to compare the dry signal while keeping its settings. Changes stay in the current Cutline sequence.
+
+Reset the master meter before playing a passage. It measures the monitored output since reset. For a repeatable measurement, ask the Agent to render the passage and check `audio.soundcraftLoudness` in `cutline_audit`. The Agent can inspect the mix, edit a single insert against the current revision and read it back. An edit made in the meantime requires a fresh inspection.
+
+Cutline bundles [SoundCraft DSP 0.21.0](https://github.com/storytold/soundcraft/tree/v0.21.0/crates/dsp) as local WebAssembly. Preview and offline mixdown share the processors. The limiter controls sample peaks and adds 71 frames at 48 kHz. Check true peaks separately and leave space for reverb tails inside the export range. The [build notes](tools/soundcraft/README.md) cover the embedded subset and its license. The desktop DAW, native plugin hosts and separate SoundCraft sessions are outside this integration. No additional installation, network connection or permissions are needed.
+
 ### Point the Agent at a spot
 
 Right-click a clip, an empty spot on a track, the ruler, a marker or a file in the Project bin and choose **Send to chat**. MiniMax Code asks you to confirm, then adds a short reference to the chat input: clip and media ids, tracks, timeline seconds and frame, the open sequence and composition, and the project revision. Type what you want changed after it and press Send. A clip reference also carries the moment you right-clicked, so "split here" or "the caption at this point" lands where you meant. The text stays in the draft until you send it, and you can edit it first.
@@ -71,6 +81,8 @@ Ask for the shot under the playhead, a sheet of cuts, a short mixed preview, or 
 - `cutline_review` compares versions and tracks issues, decisions, roles and acceptance history separately from the timeline. Compare the suggested ranges before reusing earlier checks. Review history uses its own revision counter.
 
 ## Tested environment
+
+- Cutline 0.4.0 retains the MiniMax Code 3.1.20 minimum. On Windows 11 with Node.js 26.10, headless Chromium and FFmpeg 8, tests covered a manual insert followed by a live MCP change, metering, automation, compressed WAV preview and recovery from missing worklet code. This release's Audio workspace still needs verification in the installed Host and on macOS.
 
 - Cutline 0.3.0 targets MiniMax Code 3.1.20 or later. The local server and real English speech transcription with Whisper tiny were tested on Windows 11 with Node.js 26.10 and FFmpeg 8.
 - Chromium opened a synthetic video via the simulated file bridge. Local Whisper produced timed words, the editor placed two captions and the standalone runner exported a 640×360 H.264/AAC file. FFmpeg decoded the entire output.

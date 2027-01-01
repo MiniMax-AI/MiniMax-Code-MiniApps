@@ -7865,19 +7865,7 @@ function renderInspector(lite) {
     });
   });
   const fxSection = els.inspector.querySelector("[data-fx-section]");
-  if (fxSection) {
-    let undone = false;
-    bindFxEditor(fxSection, () => c.fx, (fx) => {
-      if (!undone) { pushUndo(); undone = true; } // one undo step per edit burst
-      for (const x of volGroup(c)) { // a stereo pair shares one chain
-        if (fx?.length) x.fx = fx.map((e) => ({ ...e })); else delete x.fx;
-      }
-      c.fx = fx; // keep c's array identity = what was just set
-      if (!fx?.length) delete c.fx;
-      scheduleSave();
-      refreshAudioHold();
-    }, () => renderInspector(), () => playheadOverClip(c) ? state.time - c.start : null);
-  }
+  if (fxSection) bindClipFx(fxSection, c);
   els.inspector.querySelector("[data-duck-amount]")?.addEventListener("change", (e) => {
     try { localStorage.setItem(DUCK_KEY, String(clamp(+e.target.value || -12, -40, -1))); } catch { }
   });
@@ -9132,9 +9120,9 @@ function loadFxWorklet(ctx) {
   return p;
 }
 const FX_WORKLET_TYPES = { limiter: "fablecut-limiter", gate: "fablecut-gate", pitch: "fablecut-pitch" };
-/** Does the open sequence's mix use an effect from fx-worklet.js (on a clip, track, bus or the master)? */
-function mixUsesFxWorklet() {
-  const uses = (list) => Array.isArray(list) && list.some((e) => e && e.on !== false && FX_WORKLET_TYPES[e.type]);
+/** Check enabled inserts on clips (including comps), tracks, buses and master. */
+function mixUsesFxWorklet(matches = type => FX_WORKLET_TYPES[type]) {
+  const uses = (list) => Array.isArray(list) && list.some((e) => e && e.on !== false && matches(e.type));
   return uses(project.master?.fx) || (project.tracks || []).some((t) => uses(t.fx)) || (project.buses || []).some((x) => uses(x.fx)) ||
     mediaClips().some((c) => uses(c.fx));
 }
@@ -9211,6 +9199,8 @@ function makeFxUnit(ctx, e) {
         sv(mk.gain, dbToGain(p.makeup));
       } });
     }
+    case "scCompressor": case "scReverb": case "scLimiter":
+      return unit(CutlineSoundCraft.insert(ctx, e, sv));
     case "limiter": case "gate": case "pitch": {
       if (!fxWorkletReady.has(ctx)) { const pass = g(); return unit({ input: pass, output: pass, nodes: [pass], pending: true, set() { } }); }
       const w = new AudioWorkletNode(ctx, FX_WORKLET_TYPES[e.type]);
@@ -9272,7 +9262,11 @@ function buildFxChain(ctx, fx) {
 }
 function disposeFxChain(chain) {
   if (!chain) return;
-  for (const u of chain.units) for (const n of u.nodes) { try { n.disconnect(); } catch { } }
+  chain.cancel?.();
+  for (const u of chain.units) {
+    if (u.dispose) u.dispose();
+    else for (const n of u.nodes) { try { n.disconnect(); } catch { } }
+  }
 }
 /** An fx insert between `from` and `to`; `from` must feed nothing else. */
 function makeFxSlot(ctx, from, to) {
@@ -9286,6 +9280,7 @@ function syncFxSlot(slot, list) {
   slot.ref = list;
   const fx = (list || []).filter((e) => e && e.on !== false);
   const shape = fx.map((e) => e.type).join(",");
+  if (slot.chain?.waiting && !slot.chain.pending && shape === slot.shape) return;
   if (slot.chain && shape === slot.shape && !slot.chain.pending) {
     fx.forEach((e, i) => slot.chain.units[i].set(e));
     return;
@@ -9295,6 +9290,18 @@ function syncFxSlot(slot, list) {
   slot.chain = null;
   slot.shape = shape;
   if (!fx.length) { slot.from.connect(slot.to); return; }
+  if (fx.some(e => CutlineSoundCraft.isEffect(e.type)) && !CutlineSoundCraft.ready(slot.ctx)) {
+    // Never let an unprocessed signal through a pending limiter. Offline
+    // rendering preloads the module before building any chains.
+    if (slot.ctx.startRendering) throw new Error("SoundCraft DSP unavailable");
+    const waiting = slot.chain = { units: [], waiting: true };
+    waiting.cancel = CutlineSoundCraft.whenReady(slot.ctx, () => {
+      if (slot.chain !== waiting) return;
+      waiting.pending = true;
+      syncFxSlot(slot, slot.ref);
+    });
+    return;
+  }
   slot.chain = buildFxChain(slot.ctx, fx);
   slot.from.connect(slot.chain.input);
   slot.chain.output.connect(slot.to);
@@ -10552,7 +10559,37 @@ function fmtDb(db) {
    project.master.gain; meters read the same ballistics as the monitor VU. ── */
 const SIDE_TAB_KEY = "fablecut-side-tab";
 const MIXER_MASTER = "master";
-const mixerState = { open: false, strips: {} };
+const mixerState = { open: false, strips: {}, channel: MIXER_MASTER, clip: false, detail: false };
+const audioReadings = $("audioMonitor").querySelectorAll("[data-reading]");
+function showAudioReadings(values) {
+  for (const el of audioReadings) {
+    const value = values?.[el.dataset.reading];
+    el.textContent = Number.isFinite(value) ? value.toFixed(1) : "—";
+    el.classList.toggle("over", el.dataset.reading === "truePeak" && value != null && value >= 0);
+  }
+}
+document.addEventListener("soundcraft-meter", (event) => {
+  if (colorState.ws === "audio") showAudioReadings(event.detail);
+});
+$("resetAudioMeter").addEventListener("click", () => {
+  showAudioReadings();
+  document.dispatchEvent(new CustomEvent("soundcraft-reset"));
+});
+function updateSoundCraftStatus() {
+  const { state, message } = mixerState.status || {};
+  const text = state === "error" ? T("SoundCraft unavailable") : state === "loading" ? T("SoundCraft loading…") : T("SoundCraft ready");
+  for (const el of document.querySelectorAll("[data-sc-status]")) {
+    el.dataset.state = state || "";
+    el.textContent = !state ? "" : state === "error" && message ? `${text} · ${message}` : text;
+  }
+}
+document.addEventListener("soundcraft-status", ({ detail }) => {
+  mixerState.status = detail;
+  updateSoundCraftStatus();
+});
+if (typeof ResizeObserver !== "undefined") new ResizeObserver(() => {
+  if (mixerState.open) sizeMixerMeters();
+}).observe(els.mixer);
 /* Console-style taper: unity sits at 3/4 of the throw, the bottom is −∞. */
 const FADER_TAPER = [[0, FADER_DB_MIN], [0.25, -30], [0.5, -12], [0.75, 0], [1, FADER_DB_MAX]];
 function faderPosToDb(pos) {
@@ -10583,6 +10620,9 @@ function parseDbInput(s) {
   return Number.isFinite(v) ? clampFaderDb(v) : null;
 }
 function setSideTab(tab) {
+  if (colorState.ws === "audio" && tab !== "mixer") setWorkspace("edit");
+  // Phones use their Mixer tool in place of the desktop workspace switch.
+  if (tab === "mixer" && colorState.ws !== "audio" && window.FableCutCompact && FableCutLayout.mode === "phone" && $("app").dataset.sheet === "mixer") return setWorkspace("audio");
   const mixer = tab === "mixer", color = tab === "color", transcript = tab === "transcript";
   mixerState.open = mixer;
   colorState.open = color;
@@ -10593,7 +10633,7 @@ function setSideTab(tab) {
   els.mixer.classList.toggle("hidden", !mixer);
   els.colorPage.classList.toggle("hidden", !color);
   els.transcriptPage.classList.toggle("hidden", !transcript);
-  try { localStorage.setItem(SIDE_TAB_KEY, tab); } catch { }
+  if (colorState.ws !== "audio") try { localStorage.setItem(SIDE_TAB_KEY, tab); } catch { }
   if (mixer) renderMixer();
   else if (color) renderColorPage(true);
   else if (transcript) renderTranscript(true);
@@ -10611,7 +10651,7 @@ function setTrackMix(id, { gain, pan } = {}) {
   syncMixerStrip(id);
 }
 function setMasterGain(db) {
-  project.master = normalizeMaster({ gain: Math.round(clampFaderDb(db) * 10) / 10 });
+  project.master = normalizeMaster({ ...project.master, gain: Math.round(clampFaderDb(db) * 10) / 10 });
   if (runtime.audio) applyMixLevels(runtime.audio, true);
   scheduleSave();
   syncMixerStrip(MIXER_MASTER);
@@ -10663,9 +10703,13 @@ function setTrackOut(id, out) {
 function renderMixer() {
   if (!mixerState.open || !els.mixer) return;
   const root = els.mixer;
+  const scrollLeft = root.querySelector(".audio-bank")?.scrollLeft || 0;
   root.innerHTML = "";
   mixerState.strips = {};
-  if (mixerState.fxTarget) { renderMixerFx(root, mixerState.fxTarget); return; }
+  const audio = colorState.ws === "audio";
+  if (!audio && mixerState.fxTarget) { renderMixerFx(root, mixerState.fxTarget); return; }
+  const bank = document.createElement("div");
+  bank.className = "audio-bank";
   const row = document.createElement("div");
   row.className = "mixer-strips";
   const buses = project.buses || [];
@@ -10682,13 +10726,23 @@ function renderMixer() {
         : `<div class="mix-pan-row"><input type="range" class="mix-pan" min="-1" max="1" step="0.01" title="${T("Track pan — double-click: center")}"><span class="mix-pan-val"></span></div>`}
       <div class="mix-body">
         <canvas class="mix-meter"></canvas>
+        ${audio ? `<div class="mix-scale" aria-hidden="true"><span>+12</span><span>0</span><span>−12</span><span>−30</span><span>−∞</span></div>` : ""}
         <input type="range" class="mix-fader" min="0" max="1" step="0.001" title="${isMaster ? "Master" : "Track"} fader — double-click: 0 dB">
       </div>
       <input type="text" class="mix-db" spellcheck="false" title="${T("Type a level in dB (e.g. -6, +2, -inf)")}">
       <button type="button" class="mix-fx" title="${isMaster ? "Master" : isBus ? `Bus ${id}` : `Track ${id}`} effects">FX</button>
       ${isMaster ? "" : isBus ? `<div class="mix-btns"><button type="button" class="mix-m" title="${T("Mute the bus")}">M</button><button type="button" class="mix-x" title="${T("Remove the bus — its tracks go back to the master")}">✕</button></div>`
         : `<div class="mix-btns"><button type="button" class="mix-m" title="${T("Mute (track output on/off)")}">M</button><button type="button" class="mix-s" title="${T("Solo")}">S</button></div>`}`;
-    s.querySelector(".mix-fx").addEventListener("click", () => { mixerState.fxTarget = id; renderMixer(); });
+    const fxButton = s.querySelector(".mix-fx");
+    fxButton.title = `${label} · ${T("Audio effects")}`;
+    fxButton.setAttribute("aria-label", fxButton.title);
+    fxButton.addEventListener("click", () => {
+      if (!audio) { mixerState.fxTarget = id; renderMixer(); return; }
+      mixerState.channel = id;
+      mixerState.clip = false;
+      mixerState.detail = true;
+      renderAudioRack();
+    });
     const fader = s.querySelector(".mix-fader");
     const dbIn = s.querySelector(".mix-db");
     const setDb = (db) => isMaster ? setMasterGain(db) : isBus ? setBusMix(id, { gain: db }) : setTrackMix(id, { gain: db });
@@ -10742,8 +10796,15 @@ function renderMixer() {
     add.addEventListener("click", addBus);
     row.appendChild(add);
   }
-  strip(MIXER_MASTER, "Master", null, true);
-  root.appendChild(row);
+  strip(MIXER_MASTER, T("Master"), null, true);
+  if (audio) {
+    bank.appendChild(row);
+    const rack = document.createElement("div");
+    rack.className = "audio-rack";
+    root.append(bank, rack);
+    bank.scrollLeft = scrollLeft;
+    renderAudioRack();
+  } else root.appendChild(row);
   for (const id of Object.keys(mixerState.strips)) syncMixerStrip(id);
   sizeMixerMeters();
 }
@@ -10818,7 +10879,11 @@ function fxEditorHtml(list, at = null) {
   const F = FableCutFx;
   const groups = {};
   for (const [id, p] of Object.entries(F.PRESETS)) (groups[p.group] = groups[p.group] || []).push([id, T(p.label)]);
-  let html = `<div class="fx-tools-row">
+  const inserts = [["scCompressor", T("Compressor")], ["scReverb", T("Reverb")], ["scLimiter", T("Limiter")]];
+  let html = `<div class="sc-inserts"><strong>SoundCraft</strong>
+    ${inserts.map(([type, label]) => `<button type="button" class="btn tiny" data-sc-add="${type}" title="${T(F.FX_DEFS[type].label)}">+ ${label}</button>`).join("")}
+    <div data-sc-status role="status"></div></div>
+    <div class="fx-tools-row">
     <select data-fx-preset title="${T("Replace the chain with a preset — tweak it afterwards")}"><option value="">${T("Preset…")}</option>${Object.entries(groups).map(([g, items]) =>
       `<optgroup label="${T("fx." + g)}">${items.map(([id, label]) => `<option value="${id}">${label}</option>`).join("")}</optgroup>`).join("")}</select>
     <select data-fx-add title="${T("Add an effect to the end of the chain")}"><option value="">${T("+ Add effect…")}</option>${F.FX_TYPES.map((t) =>
@@ -10858,7 +10923,7 @@ function syncFxEditors() {
 function bindFxEditor(root, get, set, onStructure, timeOf = () => null) {
   const F = FableCutFx;
   const list = () => (get() || []).map((e) => ({ ...e }));
-  const restructure = (next) => { set(next.length ? next : undefined); onStructure(); };
+  const restructure = (next) => { if (set(next.length ? next : undefined) !== false) onStructure(); };
   const near = (x, at) => Math.abs(x.t - at) < kfTimeEps();
   /** Put v at time `at` on parameter k of effect i (replacing a key there). */
   const withKey = (e, k, at, v) => {
@@ -10867,6 +10932,8 @@ function bindFxEditor(root, get, set, onStructure, timeOf = () => null) {
     arr.sort((a, b) => a.t - b.t);
     return { ...(e.keys || {}), [k]: arr };
   };
+  updateSoundCraftStatus();
+  for (const ed of fxEditors) if (!ed.root.isConnected) fxEditors.delete(ed);
   fxEditors.add({ root, sync() {
     const at = timeOf(), cur = get() || [];
     for (const card of root.querySelectorAll(".fx-card")) {
@@ -10893,8 +10960,11 @@ function bindFxEditor(root, get, set, onStructure, timeOf = () => null) {
   root.querySelector("[data-fx-preset]")?.addEventListener("change", (ev) => {
     if (ev.target.value) restructure(F.presetChain(ev.target.value));
   });
+  const append = (type) => restructure([...list(), F.normalizeEffect({ type })]);
+  for (const button of root.querySelectorAll("[data-sc-add]"))
+    button.addEventListener("click", () => append(button.dataset.scAdd));
   root.querySelector("[data-fx-add]")?.addEventListener("change", (ev) => {
-    if (ev.target.value) restructure([...list(), F.normalizeEffect({ type: ev.target.value })]);
+    if (ev.target.value) append(ev.target.value);
   });
   root.querySelector("[data-fx-clear]")?.addEventListener("click", () => restructure([]));
   for (const card of root.querySelectorAll(".fx-card")) {
@@ -10935,7 +11005,7 @@ function bindFxEditor(root, get, set, onStructure, timeOf = () => null) {
           if (at == null) return;
           e.keys = withKey(e, k, at, v);
         } else e[k] = v;
-        set(next);
+        if (set(next) === false) return;
         inp.nextElementSibling.textContent = fxFmt(v, d);
         const b = card.querySelector(`[data-fx-kf="${k}"]`);
         if (b && e.keys?.[k]) { b.classList.add("has", "on"); b.textContent = "◆" + e.keys[k].length; }
@@ -10945,39 +11015,98 @@ function bindFxEditor(root, get, set, onStructure, timeOf = () => null) {
     }
   }
 }
-/** Mixer: the effects of one track (or the master), replacing the strips. */
+function bindClipFx(root, c) {
+  if (isGroupLocked(c)) {
+    for (const control of root.querySelectorAll("button, input, select")) control.disabled = true;
+    root.insertAdjacentHTML("afterbegin", `<div class="insp-note">${T("Locked — unlock the clip or its track to edit")}</div>`);
+    return;
+  }
+  // Only mirror a shared chain. A slider passing through a sibling's value
+  // during a drag must not turn two independent chains into a linked pair.
+  const shared = () => {
+    const chain = JSON.stringify(c.fx || []);
+    return volGroup(c).filter((x) => x !== c && JSON.stringify(x.fx || []) === chain);
+  };
+  const partners = new Set(shared());
+  let undone = false, current = c.fx;
+  bindFxEditor(root, () => c.fx, (fx) => {
+    if (!root.isConnected || getClip(state.selId) !== c || c.fx !== current) return false;
+    if (isGroupLocked(c)) { toastLocked(); renderInspector(); return false; }
+    if (!undone) { pushUndo(); undone = true; }
+    for (const x of shared()) {
+      if (!partners.has(x)) continue;
+      if (fx?.length) x.fx = fx.map((e) => ({ ...e })); else delete x.fx;
+    }
+    if (fx?.length) c.fx = fx; else delete c.fx;
+    current = c.fx;
+    scheduleSave();
+    refreshAudioHold();
+  }, () => renderInspector(), () => playheadOverClip(c) ? state.time - c.start : null);
+}
+function renderAudioRack() {
+  const rack = els.mixer.querySelector(".audio-rack");
+  if (!rack) return;
+  if (!mixerState.strips[mixerState.channel]) mixerState.channel = MIXER_MASTER;
+  const c = getClip(state.selId);
+  if (c?.kind !== "audio") mixerState.clip = false;
+  for (const [id, st] of Object.entries(mixerState.strips)) {
+    const active = !mixerState.clip && mixerState.channel === id;
+    st.el.classList.toggle("selected", active);
+    st.el.querySelector(".mix-fx").setAttribute("aria-pressed", String(active));
+  }
+  els.mixer.classList.toggle("show-rack", mixerState.detail);
+  renderMixerFx(rack, mixerState.channel);
+}
+window.addEventListener("fablecut:selection", () => {
+  if (colorState.ws === "audio") renderAudioRack();
+});
+/** Edit replaces its strips with the chain. Audio docks the same editor beside them. */
 function renderMixerFx(root, id) {
+  const audio = colorState.ws === "audio";
   const isMaster = id === MIXER_MASTER;
   const bus = busById(id);
-  if (bus) return renderBusFx(root, bus);
-  const t = TRACKS.find((x) => x.id === id);
-  if (!isMaster && !t) { mixerState.fxTarget = null; renderMixer(); return; }
+  const t = TRACKS.find((x) => x.id === id && x.kind === "audio");
+  if (!isMaster && !bus && !t) { mixerState.fxTarget = null; renderMixer(); return; }
+  const selected = getClip(state.selId);
+  const clip = audio && mixerState.clip ? selected : null;
+  const clipHint = selected?.kind !== "audio" ? T("Select an audio clip")
+    : isGroupLocked(selected) ? T("Locked — unlock the clip or its track to edit") : "";
+  const name = clip ? `${clip.track} · ${T("Clip")}` : isMaster ? T("Master") : bus ? busLabel(bus) : id;
+  const get = () => isMaster ? masterFx() : bus ? busById(id)?.fx : t.fx;
+  const at = clip ? (playheadOverClip(clip) ? state.time - clip.start : null) : state.time;
   root.innerHTML = `<div class="mixer-fx">
     <div class="mixer-fx-head"><button type="button" class="btn tiny" data-fx-back>${T("← Mixer")}</button>
-      <span>${isMaster ? "Master" : id} effects</span></div>
-    <div class="mixer-fx-body">${fxEditorHtml(isMaster ? masterFx() : t.fx, state.time)}</div></div>`;
-  root.querySelector("[data-fx-back]").addEventListener("click", () => { mixerState.fxTarget = null; renderMixer(); });
-  bindFxEditor(root, () => isMaster ? masterFx() : t.fx, (fx) => {
-    if (isMaster) project.master = normalizeMaster({ ...(project.master || {}), fx });
-    else { if (fx?.length) t.fx = fx; else delete t.fx; project.tracks = serializeTracks(); }
+      <span>${escapeHtml(name)} · ${T("Audio effects")}</span>
+      ${audio ? `<button type="button" class="btn tiny" data-clip-fx aria-pressed="${!!clip}" ${clipHint ? `disabled title="${clipHint}"` : ""}>${T("Clip FX")}</button>` : ""}</div>
+    <div class="mixer-fx-body">${fxEditorHtml(clip ? clip.fx : get(), at)}</div></div>`;
+  root.querySelector("[data-fx-back]").addEventListener("click", () => {
+    if (!audio) { mixerState.fxTarget = null; renderMixer(); return; }
+    mixerState.detail = false;
+    els.mixer.classList.remove("show-rack");
+    sizeMixerMeters();
+  });
+  root.querySelector("[data-clip-fx]")?.addEventListener("click", () => {
+    mixerState.clip = !mixerState.clip;
+    renderAudioRack();
+  });
+  const body = root.querySelector(".mixer-fx-body");
+  if (clip) return bindClipFx(body, clip);
+  bindFxEditor(body, get, (fx) => {
+    if (!body.isConnected) return false;
+    if (isMaster) project.master = normalizeMaster({ ...project.master, fx });
+    else {
+      const owner = bus ? busById(id) : t;
+      if (!owner) return;
+      if (fx?.length) owner.fx = fx; else delete owner.fx;
+      if (!bus) project.tracks = serializeTracks();
+    }
     if (runtime.audio) applyMixLevels(runtime.audio, true);
     scheduleSave();
-  }, () => renderMixer(), () => state.time);
-}
-function renderBusFx(root, bus) {
-  const id = bus.id;
-  root.innerHTML = `<div class="mixer-fx">
-    <div class="mixer-fx-head"><button type="button" class="btn tiny" data-fx-back>${T("← Mixer")}</button>
-      <span>${escapeHtml(busLabel(bus))} effects</span></div>
-    <div class="mixer-fx-body">${fxEditorHtml(bus.fx, state.time)}</div></div>`;
-  root.querySelector("[data-fx-back]").addEventListener("click", () => { mixerState.fxTarget = null; renderMixer(); });
-  bindFxEditor(root, () => busById(id)?.fx, (fx) => {
-    const b = busById(id);
-    if (!b) return;
-    if (fx?.length) b.fx = fx; else delete b.fx;
-    if (runtime.audio) applyMixLevels(runtime.audio, true);
-    scheduleSave();
-  }, () => renderMixer(), () => state.time);
+  }, () => {
+    if (!audio) return renderMixer();
+    syncMixerStrip(id);
+    renderAudioRack();
+  }, () => state.time);
 }
 function paintMixerBar(ctx, x, w, h, db, holdDb) {
   const frac = (v) => clamp((v - METER_DB_MIN) / (METER_DB_MAX - METER_DB_MIN), 0, 1);
@@ -11091,7 +11220,7 @@ function teardownMeterNode(audio) {
     try { audio.meter.port.onmessage = null; } catch {}
     try { audio.meter.disconnect(); } catch {}
   }
-  try { audio.masterOut.disconnect(); } catch {}
+  if (audio.meter) { try { audio.masterOut.disconnect(audio.meter); } catch {} }
   try { audio.masterOut.connect(audio.ctx.destination); } catch {}
   try { audio.masterOut.connect(audio.recDest); } catch {}
 }
@@ -11294,7 +11423,7 @@ async function installMeterWorklet(audio) {
       try { busOut(bus).disconnect(); } catch {}
       try { busOut(bus).connect(audio.master); } catch {}
     }
-    try { audio.masterOut.disconnect(); } catch {}
+    if (audio.meter) { try { audio.masterOut.disconnect(audio.meter); } catch {} }
     try { audio.masterOut.connect(audio.ctx.destination); } catch {}
     try { audio.masterOut.connect(audio.recDest); } catch {}
   } finally {
@@ -11530,13 +11659,27 @@ function updateMeterUI(dt) {
   if (mixerState.open) paintMixerMeters();
 }
 
+let loadingPlayback = null;
 function play() {
+  if (loadingPlayback) { loadingPlayback = null; return; }
   if (state.audioHold) setAudioHold(false);
   if (state.playing) return;
   pauseSource();
   if (isSourceMode()) setMonitorMode("program");
   ensureAudio();
   runtime.audio.ctx.resume();
+  CutlineSoundCraft.monitorMaster(runtime.audio);
+  if (!CutlineSoundCraft.ready(runtime.audio.ctx) && mixUsesFxWorklet(CutlineSoundCraft.isEffect)) {
+    const request = loadingPlayback = {};
+    CutlineSoundCraft.load(runtime.audio.ctx).then(() => {
+      if (loadingPlayback !== request) return;
+      loadingPlayback = null;
+      if (!exportBusy() && !isSourceMode()) play();
+    }).catch(error => {
+      if (loadingPlayback === request) { loadingPlayback = null; toast(error.message); }
+    });
+    return;
+  }
   if (playRate() < 0) {
     // reverse from where the playhead is — no wrap
   } else if (playLimited()) {
@@ -11556,6 +11699,7 @@ function play() {
 }
 /** `keepLate`: playback ran into the end; sounds playing late (see syncMedia) finish their turn instead of stopping. */
 function pause({ keepLate = false } = {}) {
+  loadingPlayback = null;
   if (state.audioHold) setAudioHold(false);
   state.playing = false;
   if (keepLate) keepLateVoices(); else stopLateVoices();
@@ -18887,7 +19031,10 @@ async function renderAudioMix(t0, t1) {
   });
   stalled.catch(() => { });
   // gate / limiter / pitch render in the export too; their worklet loads only when the mix uses one
-  if (mixUsesFxWorklet()) await Promise.race([loadFxWorklet(off), stalled]);
+  try {
+    if (mixUsesFxWorklet()) await Promise.race([loadFxWorklet(off), stalled]);
+    if (mixUsesFxWorklet(CutlineSoundCraft.isEffect)) await Promise.race([CutlineSoundCraft.load(off), stalled]);
+  } catch (error) { clearTimeout(timer); throw error; }
   const mix = buildMixBuses(off, audioTrackIds(), busIdsNow());
   applyMixLevels(mix);
   mix.masterOut.connect(off.destination);
@@ -18953,6 +19100,7 @@ async function renderAudioMix(t0, t1) {
     }
   }
   const rendered = await Promise.race([off.startRendering(), stalled]).finally(() => clearTimeout(timer));
+  CutlineSoundCraft.check(off);
   return encodeWAV(rendered);
 }
 /* Rasterize SVGs and refresh person masks at the exact export time. */
@@ -19895,6 +20043,10 @@ async function startExport(name) {
     ensureAudio();
     await runtime.audio.ctx.resume();
     pause();
+    if (mixUsesFxWorklet(CutlineSoundCraft.isEffect)) {
+      await CutlineSoundCraft.load(runtime.audio.ctx);
+      CutlineSoundCraft.check(runtime.audio.ctx);
+    }
     const { start } = beginExportWindow();
     state.time = start;
     await useOriginalPlayers();   // proxies are for editing — export reads the originals
@@ -20308,7 +20460,7 @@ function openCmdk() {
 const cmdkOtherOverlay = () => [...document.querySelectorAll(".overlay")].some((o) => o.id !== "cmdkOverlay" && !o.classList.contains("hidden"));
 /** The Color workspace hides the bin: a result that shows the bin goes back to Edit first. */
 function cmdkShowBin() {
-  if (colorState.ws === "color") setWorkspace("edit");
+  if (colorState.ws !== "edit") setWorkspace("edit");
 }
 function closeCmdk(refocus = true) {
   $("cmdkOverlay").classList.add("hidden");
@@ -21281,7 +21433,7 @@ function applyPanelLayout() {
   const app = $("app");
   if (!app) return;
   const media = panelIsOpen("media");
-  const inspector = panelIsOpen("inspector");
+  const inspector = colorState.ws === "audio" || panelIsOpen("inspector");
   app.classList.toggle("panel-no-media", !media);
   app.classList.toggle("panel-no-inspector", !inspector);
   els.binPanel?.classList.toggle("collapsed", !media);
@@ -21368,18 +21520,50 @@ try {
 
 function isGradable(c) { return !!c && (c.kind === "video" || c.kind === "image" || c.kind === "svg" || c.kind === "adjust" || c.kind === "comp"); }
 function setWorkspace(ws) {
-  colorState.ws = ws === "color" ? "color" : "edit";
+  const wasAudio = colorState.ws === "audio", audio = ws === "audio";
+  colorState.ws = audio || ws === "color" ? ws : "edit";
   $("app").classList.toggle("ws-color", colorState.ws === "color");
-  for (const b of document.querySelectorAll("#wsSwitch [data-ws]")) b.classList.toggle("on", b.dataset.ws === colorState.ws);
+  $("app").classList.toggle("ws-audio", audio);
+  for (const b of document.querySelectorAll("#wsSwitch [data-ws]")) {
+    b.classList.toggle("on", b.dataset.ws === colorState.ws);
+    b.setAttribute("aria-pressed", String(b.dataset.ws === colorState.ws));
+  }
+  if (audio !== wasAudio) {
+    mixerState.detail = mixerState.clip = false;
+    showAudioReadings();
+    applyPanelLayout();
+    document.dispatchEvent(new CustomEvent("soundcraft-monitor", { detail: audio }));
+  }
   try { localStorage.setItem(WS_KEY, colorState.ws); } catch { }
   if (colorState.ws === "color") { buildScopeSlots(); setSideTab("color"); }
   else {
     if (runtime.matte) setMatte(null, false);
     if (colorState.qualPick) setQualPick(false);
-    if (colorState.open) setSideTab("inspector");
+    if (audio) {
+      if (!wasAudio) mixerState.previousTab = els.sideTabs.querySelector(".on")?.dataset.side;
+      openAudioMixer();
+    } else if (wasAudio) setSideTab(mixerState.previousTab || "inspector");
+    else if (colorState.open) setSideTab("inspector");
   }
   scopes.last = 0;
 }
+function openAudioMixer() {
+  if (window.FableCutCompact && FableCutLayout.mode !== "desktop") window.FableCutCompact.openSheet("mixer");
+  else setSideTab("mixer");
+}
+// Compact layouts mount a single panel at a time. Closing it also stops monitoring.
+new MutationObserver(() => {
+  if (colorState.ws === "audio" && FableCutLayout.mode !== "desktop" && $("app").dataset.sheet !== "mixer") setWorkspace("edit");
+}).observe($("app"), { attributes: true, attributeFilter: ["data-sheet"] });
+window.addEventListener("fablecut:layout", () => {
+  if (colorState.ws === "audio") {
+    mixerState.detail = false;
+    openAudioMixer();
+  }
+});
+window.addEventListener("DOMContentLoaded", () => {
+  if (localStorage.getItem(WS_KEY) === "audio") setWorkspace("audio");
+});
 /** Write grade keys (null resets a key) on what the Color tab edits: the
  *  primary grade or the selected layer. */
 function writeGrade(c, set) {
