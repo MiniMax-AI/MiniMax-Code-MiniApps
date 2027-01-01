@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "artifacts": {
+    "client": [
+      "./miniapp/client"
+    ],
+    "node": [
+      "./miniapp/node"
+    ]
+  },
+  "runtime": {
+    "kind": "process",
+    "entry": "./miniapp/node/server.mjs",
+    "lifecycle": "on-demand"
+  },
+  "surface": {
+    "path": "/dashboard",
+    "window": {
+      "width": 1280,
+      "height": 820,
+      "minWidth": 960,
+      "minHeight": 620,
+      "resizable": true,
+      "frame": true,
+      "transparent": false,
+      "alwaysOnTop": false,
+      "skipTaskbar": false,
+      "clickThrough": false
+    }
+  },
+  "mcpEndpoints": [
+    {
+      "server": "minimax-mail",
+      "path": "/mcp/mail"
+    }
+  ],
+  "permissions": {
+    "agent": ["run"]
+  },
+  "engines": {
+    "mcode": ">=3.1.20"
+  }
+}
