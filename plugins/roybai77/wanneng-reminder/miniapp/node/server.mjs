@@ -819,6 +819,18 @@ const MCP_PATH = '/mcp/wanneng-reminder';
 const MCP_SERVER_NAME = 'wanneng-reminder';
 const MCP_SERVER_VERSION = '1.1.0';
 
+// 批次 C34：MCP 语言规则（对 22 个工具描述统一追加 + initialize instructions 返回）
+const MCP_LANGUAGE_RULE =
+  '\n\n[Language rule] Reply to the user in the language of their latest message (if the user explicitly asks for a language, use that one). System-generated text in this tool\'s output follows the reply language; when it cannot be determined, fall back to English. User-entered data (reminder names, notes, photo labels/names, custom holidays, custom categories, etc.) is stored and returned verbatim — keep it in its original language and never translate it. Built-in labels and enum display names (e.g. default categories, reminder types) are shown in the reply language while stored values stay unchanged. uiLang only controls the Web UI language and the batch-template language (create_reminders_batch); it never decides the reply language.';
+const MCP_INSTRUCTIONS = [
+  'Language rules:',
+  '1. Reply in the language of the user\'s latest message. If the user explicitly asks for a language, follow the user\'s choice.',
+  '2. System-generated text (reminder body drafts, replyHint, warnings, error messages, built-in labels such as default categories) follows the reply language; when the reply language cannot be determined, fall back to English.',
+  '3. User-entered data (reminder names, notes, photo names/labels, custom holidays, custom categories, etc.) is stored and returned verbatim: keep it in its original language and never translate or rewrite it.',
+  '4. Built-in enum display names (default categories, reminder types, etc.) are rendered in the reply language while their stored values stay unchanged.',
+  '5. uiLang (settings.uiLang, default "en") only decides the Web UI language and the language of the batch-creation templates used by create_reminders_batch. It does NOT decide the language of your reply or of MCP tool output.',
+].join('\n');
+
 const MCP_RULE_ITEM_SCHEMA = {
   type: 'object',
   properties: {
@@ -1090,7 +1102,7 @@ const MCP_TOOL_DEFINITIONS = [
   {
     name: 'list_due_reminders',
     description:
-      '取当前到点、且在本通道尚未发送的提醒，返回可直接发送的成稿正文 body 与回复约定 replyHint。agent 应把 body 原样送达用户，不要改写或重新生成文案。取到的每一项在送达后必须调用 ack_delivery 确认。body 里的备注已按提醒的数据表格渲染（[列名] 占位符与 {算式} 都已算好；设了「按路径实时读取」的提醒读的是当前磁盘文件，读取失败会带提示并回退快照）。includeHealth=false 时不返回单条健康提醒到点项；每周日的「本周健康执行情况汇总」是全局汇总，不受 includeHealth 影响。到点的常规提醒若提醒点晚于避让后的到期日，该项会带 warning: true 与 warnings（结构化告警，不写入正文 body），送达时请一并向用户提示。',
+      '取当前到点、且在本通道尚未发送的提醒，返回可直接发送的成稿正文 body 与回复约定 replyHint。agent 按语言规则用回复语言转述给用户：body 里的系统生成文案已按英文兜底，可按用户语言翻译；提醒名、备注、照片名等用户录入的内容必须保持原文，不要翻译；不要凭空增删或改写事实内容。取到的每一项在送达后必须调用 ack_delivery 确认。body 里的备注已按提醒的数据表格渲染（[列名] 占位符与 {算式} 都已算好；设了「按路径实时读取」的提醒读的是当前磁盘文件，读取失败会带提示并回退快照）。includeHealth=false 时不返回单条健康提醒到点项；每周日的「本周健康执行情况汇总」是全局汇总，不受 includeHealth 影响。到点的常规提醒若提醒点晚于避让后的到期日，该项会带 warning: true 与 warnings（结构化告警，不写入正文 body），送达时请一并向用户提示。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1304,7 +1316,7 @@ const MCP_TOOL_DEFINITIONS = [
   {
     name: 'get_ui_launch_info',
     description:
-      '取回打开「万能提醒」界面（UI）所需的连接信息：本机直连与云端 SSH 隧道两套模式各自的可选方案、实际监听端口、本地端口、隧道所需的主机/用户/端口，以及访问令牌该从哪里读取。返回值含 modes[].platforms.windows / macos / linux 的分平台启动命令模板（一行式 command、多行脚本 script 和注意事项 notes），agent 按用户所在系统直接取对应平台模板；顶层 platformSupport 说明 iOS 暂不支持及原因（iPhone 无法起本地 SSH 隧道，且手机上的 127.0.0.1 指向手机自己）。当用户想打开万能提醒界面或要生成一个启动脚本（.bat / .sh）时调用。本工具只读配置、不写任何文件、不启动隧道，只返回信息与步骤，启动脚本由 agent 用本地文件能力根据返回的 modes/platforms/steps 生成；调用前后无任何副作用。返回值含 uiLang（用户界面语言：en 英文界面 / zh 中文界面），用于决定给中文还是英文批量模板：批量创建提醒（create_reminders_batch）先看它，英文界面给英文模板、中文界面给中文模板。令牌不要写死在脚本里：按返回的 tokenSource 在运行时读取环境变量（bat 写 set "T=%WANNENG_API_TOKEN%"、PowerShell 写 $env:WANNENG_API_TOKEN、shell 写 ${WANNENG_API_TOKEN}）。',
+      '取回打开「万能提醒」界面（UI）所需的连接信息：本机直连与云端 SSH 隧道两套模式各自的可选方案、实际监听端口、本地端口、隧道所需的主机/用户/端口，以及访问令牌该从哪里读取。返回值含 modes[].platforms.windows / macos / linux 的分平台启动命令模板（一行式 command、多行脚本 script 和注意事项 notes），agent 按用户所在系统直接取对应平台模板；顶层 platformSupport 说明 iOS 暂不支持及原因（iPhone 无法起本地 SSH 隧道，且手机上的 127.0.0.1 指向手机自己）。当用户想打开万能提醒界面或要生成一个启动脚本（.bat / .sh）时调用。本工具只读配置、不写任何文件、不启动隧道，只返回信息与步骤，启动脚本由 agent 用本地文件能力根据返回的 modes/platforms/steps 生成；调用前后无任何副作用。返回值含 uiLang（用户界面语言：en 英文界面 / zh 中文界面），用于决定给中文还是英文批量模板：批量创建提醒（create_reminders_batch）先看它，英文界面给英文模板、中文界面给中文模板。令牌不要写死在脚本里：按返回的 tokenSource 在运行时读取环境变量（bat 写 set "T=%WANNENG_API_TOKEN%"、PowerShell 写 $env:WANNENG_API_TOKEN、shell 写 ${WANNENG_API_TOKEN}）。注意：uiLang 只决定 Web 界面语言与批量模板语言，不用于决定 MCP 回答/输出语言（回答语言按用户最近一条消息的语言判断，见工具语言规则）。',
     inputSchema: { type: 'object', properties: {}, required: [] },
   },
   {
@@ -3623,40 +3635,40 @@ export async function start(context) {
           key: d.key,
           kind: d.kind,
           reminderId: d.reminderId,
-          title: '本周健康执行情况汇总',
+          title: 'Weekly health summary',
           body: d.inst.summaryText || '',
-          replyHint: '请把这条一周健康执行情况汇总原样发送给用户。',
+          replyHint: 'Send this weekly health summary to the user as-is (translate system-generated text into the reply language per the language rules).',
         });
         continue;
       }
       const isAnnual = d.kind === 'annual';
       // 批次 C17：年度节假日提醒的回复引导 —— 引导 agent 主动询问用户是否要联网搜索官方公告并代为录入
       const annualReplyHint = isAnnual
-        ? `${d.inst && d.inst.targetYear ? `请提醒用户填写 ${d.inst.targetYear} 年节假日安排` : '请提醒用户填写下一年节假日安排'}；可先询问用户居住地（居住的国家/地区；若用户已说明则不必重复问），再询问是否需要你联网搜索该国家/地区官方公布的该年节假日安排（中国大陆为国务院办公厅公布的公告）并代为录入（用户同意后再搜、再录入，不要猜测填写）。`
+        ? `${d.inst && d.inst.targetYear ? `Ask the user to fill in the ${d.inst.targetYear} holiday schedule` : "Ask the user to fill in next year's holiday schedule"}; you may first ask where the user lives (country/region; skip if the user already said), then ask whether you should search online for the official holiday schedule published for that country/region${d.inst && d.inst.targetYear ? ` for ${d.inst.targetYear}` : ''} (for mainland China, the notice published by the General Office of the State Council) and enter it for the user (search and enter only after the user agrees; never guess or fill in dates on your own).`
         : '';
-      const title = reminder?.name || (isAnnual ? `请填写 ${d.inst.targetYear} 年节假日安排` : d.reminderId);
+      const title = reminder?.name || (isAnnual ? `Please provide the ${d.inst.targetYear} holiday schedule` : d.reminderId);
       const lines = [`**${title}**`];
       if (!isAnnual && d.inst.dueDate) {
         const left = engine.diffDays(d.inst.dueDate, today);
         lines.push(
           left === 0
-            ? '到期日：今天'
+            ? 'Due date: today'
             : left > 0
-              ? `到期日：${d.inst.dueDate}（还有 ${left} 天）`
-              : `到期日：${d.inst.dueDate}（已过 ${-left} 天）`,
+              ? `Due date: ${d.inst.dueDate} (in ${left} day${left === 1 ? '' : 's'})`
+              : `Due date: ${d.inst.dueDate} (${-left} day${-left === 1 ? '' : 's'} ago)`,
         );
       }
-      if (d.description && !isAnnual) lines.push(`本次提醒：${d.description}`);
+      if (d.description && !isAnnual) lines.push(`Reminder: ${d.description}`);
       // 记录 #13/#14：备注按数据表格渲染（[列名] 占位符、{算式} 已算好；实时数据源读当前磁盘文件）
       const note = await renderNoteForInstance(reminder, d.inst);
-      if (note) lines.push(`备注：${note.length > 4000 ? note.slice(0, 4000) + '…（已截断）' : note}`);
+      if (note) lines.push(`Note: ${note.length > 4000 ? note.slice(0, 4000) + '… (truncated)' : note}`);
       const item = {
         key: d.key,
         kind: d.kind,
         reminderId: d.reminderId,
         title,
         body: lines.join('\n'),
-        replyHint: isAnnual ? annualReplyHint : '回复『已完成』或『未完成』来确认这条提醒的处理结果。',
+        replyHint: isAnnual ? annualReplyHint : 'Reply "Done" or "Not done" to confirm the result of this reminder.',
       };
       // 记录 #9：提醒点晚于避让后到期日 → 结构化告警字段（不污染正文 body）
       const instWarnings = Array.isArray(d.inst?.warnings) ? d.inst.warnings : [];
@@ -4146,10 +4158,17 @@ export async function start(context) {
         protocolVersion,
         capabilities: { tools: {} },
         serverInfo: { name: MCP_SERVER_NAME, version: MCP_SERVER_VERSION },
+        instructions: MCP_INSTRUCTIONS,
       };
     }
     if (method === 'ping') return {};
-    if (method === 'tools/list') return { tools: MCP_TOOL_DEFINITIONS };
+    if (method === 'tools/list')
+      return {
+        tools: MCP_TOOL_DEFINITIONS.map((t) => ({
+          ...t,
+          description: `${t.description || ''}${MCP_LANGUAGE_RULE}`,
+        })),
+      };
     if (method === 'tools/call') {
       const name = typeof params.name === 'string' ? params.name : '';
       const handler = has(mcpToolHandlers, name) ? mcpToolHandlers[name] : null;
