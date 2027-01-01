@@ -51,7 +51,7 @@ A MiniApp is a MiniMax Plugin running inside the MiniMax Code desktop host acros
 ## MiniApps
 
 <!-- miniapps-showcase:start -->
-**106 MiniApps** — [Official & Featured](#official--featured) · [Agent Collaboration & Workflows](#agent-collaboration--workflows) (17) · [Code, Git & DevOps](#code-git--devops) (17) · [Creative Studio, Video & 3D](#creative-studio-video--3d) (16) · [Writing, Productivity & Business](#writing-productivity--business) (22) · [Models, Quota & Config](#models-quota--config) (13) · [Desktop Companions, Learning & Lifestyle](#desktop-companions-learning--lifestyle) (21)
+**107 MiniApps** — [Official & Featured](#official--featured) · [Agent Collaboration & Workflows](#agent-collaboration--workflows) (17) · [Code, Git & DevOps](#code-git--devops) (17) · [Creative Studio, Video & 3D](#creative-studio-video--3d) (16) · [Writing, Productivity & Business](#writing-productivity--business) (23) · [Models, Quota & Config](#models-quota--config) (13) · [Desktop Companions, Learning & Lifestyle](#desktop-companions-learning--lifestyle) (21)
 
 ### Official & Featured
 
@@ -201,44 +201,48 @@ A MiniApp is a MiniMax Plugin running inside the MiniMax Code desktop host acros
 <td width="50%" valign="top"><a href="plugins/jared73/cangshu-zhitou/"><img src="plugins/jared73/cangshu-zhitou/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/jared73/cangshu-zhitou/"><strong>Cangshu Zhitou</strong></a> · <sub><a href="https://github.com/jared73">jared73</a></sub><br>A lightweight market dashboard for watchlists, A-share and US indices and rankings, dark-market contracts, US funds…</td>
 </tr>
 <tr>
+<td width="50%" valign="top"><a href="plugins/9720cc/chendi/"><img src="plugins/9720cc/chendi/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/9720cc/chendi/"><strong>Chendi</strong></a> · <sub><a href="https://github.com/9720cc">9720cc</a></sub><br>Clarify a thought that has turned to mush, then rehearse the conversation you are dreading. Voice in, text out.</td>
 <td width="50%" valign="top"><a href="plugins/apageoflove/cleanshare/README.md"><img src="plugins/apageoflove/cleanshare/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/apageoflove/cleanshare/README.md"><strong>CleanShare</strong></a> · <sub><a href="https://github.com/apageoflove">apageoflove</a></sub><br>Redact logs or screenshots with local OCR. Pick suggested regions or mask whole lines, and reopen confirmed redacted copies from local history.</td>
+</tr>
+<tr>
 <td width="50%" valign="top"><a href="plugins/scopweb/designcraft-books/"><img src="plugins/scopweb/designcraft-books/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/scopweb/designcraft-books/"><strong>DesignCraft Books</strong></a> · <sub><a href="https://github.com/scopweb">scopweb</a></sub><br>Manage DesignCraft books and export a whole book to a single PDF through the DesignCraft CLI.</td>
-</tr>
-<tr>
 <td width="50%" valign="top"><a href="plugins/ryze-t/docx-studio/"><img src="plugins/ryze-t/docx-studio/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/ryze-t/docx-studio/"><strong>Docx Studio</strong></a> · <sub><a href="https://github.com/Ryze-T">Ryze-T</a></sub><br>A local Word editor: read and edit .docx with a Word-style ribbon, let an AI assistant change the document by chat or on a selection…</td>
+</tr>
+<tr>
 <td width="50%" valign="top"><a href="plugins/charlesnty612/douyin-live-tool/"><img src="plugins/charlesnty612/douyin-live-tool/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/charlesnty612/douyin-live-tool/"><strong>Douyin Live Control</strong></a> · <sub><a href="https://github.com/charlesnty612">charlesnty612</a></sub><br>A Douyin live-room control desk: QR sign-in, product explainer pop-ups, timed chat messages, comment listening with AI replies…</td>
-</tr>
-<tr>
 <td width="50%" valign="top"><a href="plugins/klarkxy/editor/"><img src="plugins/klarkxy/editor/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/klarkxy/editor/"><strong>Editor</strong></a> · <sub><a href="https://github.com/klarkxy">klarkxy</a></sub><br>A side-panel Notion-style Markdown editor that syncs live edits and cursor position before each chat turn, letting the Agent continue…</td>
+</tr>
+<tr>
 <td width="50%" valign="top"><a href="plugins/unclemoc/factscribe/"><img src="plugins/unclemoc/factscribe/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/unclemoc/factscribe/"><strong>FactScribe Paper Workbench</strong></a> · <sub><a href="https://github.com/UncleMoc">UncleMoc (BGISMALL)</a></sub><br>A local workbench for writing papers: open your manuscript projects, read the check report, the fact ledger and the knowledge base…</td>
-</tr>
-<tr>
 <td width="50%" valign="top"><a href="plugins/charlesnty612/kuaishou-live-tool/"><img src="plugins/charlesnty612/kuaishou-live-tool/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/charlesnty612/kuaishou-live-tool/"><strong>Kuaishou Live Assistant</strong></a> · <sub><a href="https://github.com/charlesnty612">charlesnty612</a></sub><br>A desktop-style control panel for Kuaishou livestream sellers: account authorization, product sourcing, auto add/rotate…</td>
+</tr>
+<tr>
 <td width="50%" valign="top"><a href="plugins/charlesnty612/live-stream-recorder/"><img src="plugins/charlesnty612/live-stream-recorder/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/charlesnty612/live-stream-recorder/"><strong>Live Stream Recorder</strong></a> · <sub><a href="https://github.com/charlesnty612">charlesnty612</a></sub><br>A native workbench for multi-platform livestream recording, danmaku analysis and highlight clipping…</td>
-</tr>
-<tr>
 <td width="50%" valign="top"><a href="plugins/chang-yo/mail/"><img src="plugins/chang-yo/mail/icon-f8af29e6e6dc.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/chang-yo/mail/"><strong>Mail</strong></a> · <sub><a href="https://github.com/Dela-Agent-Project">Dela Agent Project</a> · <a href="https://github.com/Chang-Yo">Chang-Yo</a></sub><br>Connect an IMAP / SMTP mailbox, read and compose email, and let an Agent search mail and prepare drafts for review.</td>
+</tr>
+<tr>
 <td width="50%" valign="top"><a href="plugins/huang-yi-dae/xhs-content-os/"><img src="plugins/huang-yi-dae/xhs-content-os/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/huang-yi-dae/xhs-content-os/"><strong>Note Content Workbench</strong></a> · <sub><a href="https://github.com/huang-yi-dae">huang-yi-dae</a></sub><br>Local-first workspace for notes, article and video scripts, 3:4 card layouts, pre-publication checks, SOP drafting, and an MCode copilot.</td>
-</tr>
-<tr>
 <td width="50%" valign="top"><a href="plugins/brianchankobe/requirement-inbox/"><img src="plugins/brianchankobe/requirement-inbox/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/brianchankobe/requirement-inbox/"><strong>Requirement Inbox</strong></a> · <sub><a href="https://github.com/brianchankobe">brianchankobe</a></sub><br>A personal parking lot for ideas, requirements and desires: capture one in seconds and keep it parked so it stops interrupting you…</td>
+</tr>
+<tr>
 <td width="50%" valign="top"><a href="plugins/mypc1995/resume-hr-review/"><img src="plugins/mypc1995/resume-hr-review/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/mypc1995/resume-hr-review/"><strong>Resume HR Review Workbench</strong></a> · <sub><a href="https://github.com/mypc1995">mypc1995</a></sub><br>Score a resume from an HR perspective and cross-check its timeline, metrics and wording.</td>
-</tr>
-<tr>
 <td width="50%" valign="top"><a href="plugins/snowsky-10/snowcat-qq-console-mcode/"><img src="plugins/snowsky-10/snowcat-qq-console-mcode/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/snowsky-10/snowcat-qq-console-mcode/"><strong>SnowCat QQ Console</strong></a> · <sub><a href="https://github.com/Snowsky-10">Snowsky</a></sub><br>Control a SnowCat portable QQ service and its OneBot/MCP endpoint: start/stop, QR login and accounts, contacts and allow/deny lists…</td>
+</tr>
+<tr>
 <td width="50%" valign="top"><a href="plugins/topmindspace/super-kanban/"><img src="plugins/topmindspace/super-kanban/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/topmindspace/super-kanban/"><strong>Super Kanban</strong></a> · <sub><a href="https://github.com/topmindspace">topmindspace</a></sub><br>Turn chat replies into tasks, track progress and review deliverables. AI is optional</td>
-</tr>
-<tr>
 <td width="50%" valign="top"><a href="plugins/levavav/task-board/README.md"><img src="plugins/levavav/task-board/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/levavav/task-board/README.md"><strong>Task Board</strong></a> · <sub><a href="https://github.com/Levavav">Lev</a></sub><br>Task list with search, status and priority filters, sorting and full CRUD, stored on disk…</td>
+</tr>
+<tr>
 <td width="50%" valign="top"><a href="plugins/fangbb-coder/miniapp-7ed729e1-1d05-4910-8b5e-7085dda1b556/"><img src="plugins/fangbb-coder/miniapp-7ed729e1-1d05-4910-8b5e-7085dda1b556/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/fangbb-coder/miniapp-7ed729e1-1d05-4910-8b5e-7085dda1b556/"><strong>Vendor Due Diligence Assessment</strong></a> · <sub><a href="https://github.com/fangbb-coder">fangbb-coder</a></sub><br>Record candidate suppliers and cooperation scenarios, review business registration, operational…</td>
-</tr>
-<tr>
 <td width="50%" valign="top"><a href="plugins/zrl4142142/web-watch/"><img src="plugins/zrl4142142/web-watch/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/zrl4142142/web-watch/"><strong>Web Change Watch</strong></a> · <sub><a href="https://github.com/ZRL4142142">ZRL4142142</a></sub><br>Keeps watching price, stock, announcement, competitor and job pages in the background: when a page changes it pushes the change and…</td>
-<td width="50%" valign="top"><a href="plugins/xiaobinger/wechat-mp-article-studio/"><img src="plugins/xiaobinger/wechat-mp-article-studio/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/xiaobinger/wechat-mp-article-studio/"><strong>WeChat Article Studio</strong></a> · <sub><a href="https://github.com/xiaobinger">xiaobinger</a></sub><br>Plan a WeChat Official Account article: cover and illustration slots rendered as real images…</td>
 </tr>
 <tr>
+<td width="50%" valign="top"><a href="plugins/xiaobinger/wechat-mp-article-studio/"><img src="plugins/xiaobinger/wechat-mp-article-studio/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/xiaobinger/wechat-mp-article-studio/"><strong>WeChat Article Studio</strong></a> · <sub><a href="https://github.com/xiaobinger">xiaobinger</a></sub><br>Plan a WeChat Official Account article: cover and illustration slots rendered as real images…</td>
 <td width="50%" valign="top"><a href="plugins/alanhean/weekly-planner/"><img src="plugins/alanhean/weekly-planner/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/alanhean/weekly-planner/"><strong>Weekly Planner</strong></a> · <sub><a href="https://github.com/Alanhean">Alanhean</a></sub><br>A local weekly planner: add tasks with a date and a priority, review them day by day, tick them off, and track the week's completion rate</td>
+</tr>
+<tr>
 <td width="50%" valign="top"><a href="plugins/sylvanxiao2/zugecang-find-warehouse/"><img src="plugins/sylvanxiao2/zugecang-find-warehouse/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/sylvanxiao2/zugecang-find-warehouse/"><strong>Zugecang Warehouse Finder</strong></a> · <sub><a href="https://github.com/sylvanxiao2">sylvanxiao2</a></sub><br>Search rental warehouses by city, use, area and rent, with an engineering-drawing map of every match.</td>
+<td width="50%" valign="top"></td>
 </tr>
 </table>
 
@@ -423,6 +427,7 @@ This repository is licensed under the [MIT License](LICENSE). Individual MiniApp
 | [Bunny Space Station](plugins/andre-1998/bunny-space-station/) | A read-only command deck for a local agent's task and session records: four status buckets, memory-style search, deliverables you can preview or reveal in place | [Andre-1998](https://github.com/Andre-1998) |
 | [Cangshu Zhitou](plugins/jared73/cangshu-zhitou/) | A lightweight market dashboard for watchlists, A-share and US indices and rankings, dark-market contracts, US funds, stock and ETF search, intraday and MA/MACD charts, news, plus AI analysis and a daily briefing through MiniMax Code's built-in model. | [jared73](https://github.com/jared73) |
 | [Charmmy's New Year English Quest](plugins/charmmy2027/charmmy-word-quest-miniapp/) | A hand-drawn New Year English game: read the sentence, then knock down the monster holding the word that fits the blank. | [charmmy2027](https://github.com/charmmy2027) |
+| [Chendi](plugins/9720cc/chendi/) | Clarify a thought that has turned to mush, then rehearse the conversation you are dreading. Voice in, text out. | [9720cc](https://github.com/9720cc) |
 | [Chinese Divination](plugins/weekbin/chinese-divination/) | Cast hexagrams with the Plum Blossom method (time, number, three-coin, or daily), read the result through the classical body/use rules, and browse all sixty-four hexagrams with a ganzhi almanac | [weekbin](https://github.com/weekbin) |
 | [CleanShare](plugins/apageoflove/cleanshare/README.md) | Redact logs or screenshots with local OCR. Pick suggested regions or mask whole lines, and reopen confirmed redacted copies from local history. | [apageoflove](https://github.com/apageoflove) |
 | [Cursor Session Migration](plugins/jude5201/cursor-session-migration/) | Scan the Cursor agent transcripts on this machine, choose the ones you want, and migrate them into MiniMax Code as native sessions you can open from the task list | [Jude5201](https://github.com/Jude5201) |

@@ -51,7 +51,7 @@ MiniApp 本质上是运行在 MiniMax Code 桌面宿主中的完整 MiniMax Plug
 ## MiniApps
 
 <!-- miniapps-showcase:start -->
-**共收录 106 款 MiniApp** — [官方与精选](#官方与精选) · [Agent 协作与工作流](#agent-协作与工作流)（17） · [开发、Git 与终端运维](#开发git-与终端运维)（17） · [影像、3D 与创作工坊](#影像3d-与创作工坊)（16） · [写作、办公与业务运营](#写作办公与业务运营)（22） · [模型、Token 用量与配置](#模型token-用量与配置)（13） · [桌面陪伴、学习与生活娱乐](#桌面陪伴学习与生活娱乐)（21）
+**共收录 107 款 MiniApp** — [官方与精选](#官方与精选) · [Agent 协作与工作流](#agent-协作与工作流)（17） · [开发、Git 与终端运维](#开发git-与终端运维)（17） · [影像、3D 与创作工坊](#影像3d-与创作工坊)（16） · [写作、办公与业务运营](#写作办公与业务运营)（23） · [模型、Token 用量与配置](#模型token-用量与配置)（13） · [桌面陪伴、学习与生活娱乐](#桌面陪伴学习与生活娱乐)（21）
 
 ### 官方与精选
 
@@ -229,16 +229,20 @@ MiniApp 本质上是运行在 MiniMax Code 桌面宿主中的完整 MiniMax Plug
 <td width="50%" valign="top"><a href="plugins/charlesnty612/douyin-live-tool/README.zh-CN.md"><img src="plugins/charlesnty612/douyin-live-tool/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/charlesnty612/douyin-live-tool/README.zh-CN.md"><strong>抖音直播控制台</strong></a> · <sub><a href="https://github.com/charlesnty612">charlesnty612</a></sub><br>抖音直播中控台助手：扫码授权后自动商品讲解弹窗、定时发言、评论监听与 AI 回复、商品批量上车、一键发红包，开播下播自动启停…</td>
 </tr>
 <tr>
+<td width="50%" valign="top"><a href="plugins/9720cc/chendi/README.zh-CN.md"><img src="plugins/9720cc/chendi/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/9720cc/chendi/README.zh-CN.md"><strong>沉底</strong></a> · <sub><a href="https://github.com/9720cc">9720cc</a></sub><br>把一团浆糊的想法追问到只剩一句，再把棘手的对话先练一遍。语音进，文字出。</td>
 <td width="50%" valign="top"><a href="plugins/sylvanxiao2/zugecang-find-warehouse/README.zh-CN.md"><img src="plugins/sylvanxiao2/zugecang-find-warehouse/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/sylvanxiao2/zugecang-find-warehouse/README.zh-CN.md"><strong>租个仓 · 找仓</strong></a> · <sub><a href="https://github.com/sylvanxiao2">sylvanxiao2</a></sub><br>按城市、用途、面积与租金查找可租仓库，并用工程图纸风格的仓图展示每一条命中房源。</td>
+</tr>
+<tr>
 <td width="50%" valign="top"><a href="plugins/huang-yi-dae/xhs-content-os/README.zh-CN.md"><img src="plugins/huang-yi-dae/xhs-content-os/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/huang-yi-dae/xhs-content-os/README.zh-CN.md"><strong>笔记内容创作台</strong></a> · <sub><a href="https://github.com/huang-yi-dae">huang-yi-dae</a></sub><br>本地优先的笔记创作工作台：灵感素材、文章与视频脚本、3:4 图文卡片、发布前质检、SOP 草稿与 MCode 副驾驶。</td>
-</tr>
-<tr>
 <td width="50%" valign="top"><a href="plugins/mypc1995/resume-hr-review/README.zh-CN.md"><img src="plugins/mypc1995/resume-hr-review/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/mypc1995/resume-hr-review/README.zh-CN.md"><strong>简历 HR 评估工作台</strong></a> · <sub><a href="https://github.com/mypc1995">mypc1995</a></sub><br>以 HR 视角给简历打分，并逐项核对时间线、指标口径与前后表述。</td>
-<td width="50%" valign="top"><a href="plugins/zrl4142142/web-watch/README.zh-CN.md"><img src="plugins/zrl4142142/web-watch/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/zrl4142142/web-watch/README.zh-CN.md"><strong>网页变更监控台</strong></a> · <sub><a href="https://github.com/ZRL4142142">ZRL4142142</a></sub><br>常驻盯住价格页、库存页、公告页、竞品页和招聘页：页面一变就推送，并保留变更前后的完整快照，Agent 还能直接总结「今天哪些变了」。</td>
 </tr>
 <tr>
+<td width="50%" valign="top"><a href="plugins/zrl4142142/web-watch/README.zh-CN.md"><img src="plugins/zrl4142142/web-watch/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/zrl4142142/web-watch/README.zh-CN.md"><strong>网页变更监控台</strong></a> · <sub><a href="https://github.com/ZRL4142142">ZRL4142142</a></sub><br>常驻盯住价格页、库存页、公告页、竞品页和招聘页：页面一变就推送，并保留变更前后的完整快照，Agent 还能直接总结「今天哪些变了」。</td>
 <td width="50%" valign="top"><a href="plugins/chang-yo/mail/README.zh-CN.md"><img src="plugins/chang-yo/mail/icon-f8af29e6e6dc.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/chang-yo/mail/README.zh-CN.md"><strong>邮箱</strong></a> · <sub><a href="https://github.com/Dela-Agent-Project">Dela Agent Project</a> · <a href="https://github.com/Chang-Yo">Chang-Yo</a></sub><br>自填 IMAP / SMTP 设置，收信、阅读和写信，让 Agent 查信并准备待审核的草稿。</td>
+</tr>
+<tr>
 <td width="50%" valign="top"><a href="plugins/brianchankobe/requirement-inbox/README.zh-CN.md"><img src="plugins/brianchankobe/requirement-inbox/icon.png" width="20" height="20" alt="" align="absmiddle"></a> <a href="plugins/brianchankobe/requirement-inbox/README.zh-CN.md"><strong>需求管理面板</strong></a> · <sub><a href="https://github.com/brianchankobe">brianchankobe</a></sub><br>个人使用的想法与需求停放池：30 秒记下一条并停放，让它别当场打断手头的事；定期回顾时挑一件真正要推进的，一次只推进一件事。</td>
+<td width="50%" valign="top"></td>
 </tr>
 </table>
 
@@ -490,6 +494,7 @@ git clone https://github.com/MiniMax-AI/MiniMax-Code-MiniApps.git
 | [模型 Token 用量看板](plugins/lingluo720/miniapp-7c1bae52-5602-4765-b74e-bc914e56001d/README.zh-CN.md) | 按模型与计费渠道统计 zcode 历史用量与 MiniMax Code 会话中的 token 用量，含套餐与官方 API Key 构成、DeepSeek 用量拆分、用量趋势与明细，以及可选的 MiniMax 订阅套餐额度（默认关闭，含 5 小时窗口、周额度与重置时间） | [lingluo720](https://github.com/lingluo720) |
 | [模型管理器](plugins/ocoomber/openrouter-model-manager/README.zh-CN.md) | 浏览、搜索并启用/停用 `~/.minimax/config.yaml` 中的模型，支持即时保存、批量操作、一键撤销和自动备份 | [ocoomber](https://github.com/ocoomber) |
 | [每日新闻简报](plugins/llsktsl-debug/miniapp-52d26296-e0f9-462a-ab2f-e917d2508233/README.zh-CN.md) | 每日简报页：汇总境外与独立媒体报道并排除中国大陆官方媒体，另附中文维基百科的历史上的今天、每日人物与每日一图；每小时自动刷新并标出新条目。需要 MiniMax Code 3.1.20 或更高版本 | [llsktsl-debug](https://github.com/llsktsl-debug) |
+| [沉底](plugins/9720cc/chendi/README.zh-CN.md) | 把一团浆糊的想法追问到只剩一句，再把棘手的对话先练一遍。语音进，文字出。 | [9720cc](https://github.com/9720cc) |
 | [灵签易占](plugins/weekbin/chinese-divination/README.zh-CN.md) | 梅花易数起卦与解卦：时间、数字、铜钱摇卦、每日一卦四法起卦，按体用生克断吉凶，另备六十四卦全文与干支历法 | [weekbin](https://github.com/weekbin) |
 | [番茄钟 · 久坐提醒](plugins/1602winxp/pomodoro-sit-timer/README.zh-CN.md) | 只计时的番茄钟：工作段结束在页面内弹出久坐提醒并响铃，不锁状态、不限制休息时长；提醒音支持单文件或文件夹、顺序/随机播放、单曲循环与响度匹配 | [1602WinXP](https://github.com/1602WinXP) |
 | [磁盘透视](plugins/zch0227/disk-insight/README.zh-CN.md) | 查看 macOS 和 Windows 的磁盘空间去向：旭日图空间地图，按三档风险分类的垃圾文件，大文件和重复文件，代码仓库和 Git worktree 的占用；任何条目都可以问 Agent，选中的条目在确认框里逐一列出，确认后直接永久删除。需要 MiniMax Code 3.1.2 或更高版本 | [zch0227](https://github.com/zch0227) |
