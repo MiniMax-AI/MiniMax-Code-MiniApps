@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "name": "wanneng-reminder",
+  "displayName": "万能提醒",
+  "version": "1.2.0",
+  "description": "本地加密的证件、常规事项、健康打卡与倒计时提醒，支持周末与法定节假日避让、内置四地区节假日配置库、照片加密存储、中英双语界面，并提供取件、打卡、完成确认与批量创建等 22 个 MCP 工具。",
+  "author": "roybai77",
+  "icon": "icon.png",
+  "category": "Other",
+  "exampleQueries": [
+    "打开万能提醒，看看最近有什么要到期",
+    "帮我记一下护照的到期日和提前提醒时间"
+  ],
+  "apps": [],
+  "mcpServers": ["servers.mcp.json"],
+  "skills": []
+}

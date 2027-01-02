@@ -1,0 +1,180 @@
+{
+  "version": 1,
+  "updatedAt": "2027-01-01",
+  "presets": [
+    {
+      "id": "cn-mainland",
+      "country": "中国大陆",
+      "countryEn": "Chinese Mainland",
+      "aliases": ["中国大陆", "中国", "中华人民共和国", "中国内地", "CN", "CHN", "China", "PRC"],
+      "note": "依据国务院办公厅公布的年度节假日安排整理，含调休上班日。",
+      "years": {
+        "2026": {
+          "sourceUrl": "",
+          "holidays": [
+            { "name": "元旦", "nameEn": "New Year's Day", "start": "2026-01-01", "end": "2026-01-03" },
+            { "name": "春节", "nameEn": "Spring Festival", "start": "2026-02-15", "end": "2026-02-23" },
+            { "name": "清明节", "nameEn": "Qingming Festival", "start": "2026-04-04", "end": "2026-04-06" },
+            { "name": "劳动节", "nameEn": "Labour Day", "start": "2026-05-01", "end": "2026-05-05" },
+            { "name": "端午节", "nameEn": "Dragon Boat Festival", "start": "2026-06-19", "end": "2026-06-21" },
+            { "name": "中秋节", "nameEn": "Mid-Autumn Festival", "start": "2026-09-25", "end": "2026-09-27" },
+            { "name": "国庆节", "nameEn": "National Day", "start": "2026-10-01", "end": "2026-10-07" }
+          ],
+          "workdays": ["2026-01-04", "2026-02-14", "2026-02-28", "2026-05-09", "2026-09-20", "2026-10-10"]
+        },
+        "2027": {
+          "sourceUrl": "https://www.gov.cn/zhengce/content/202611/content_7085101.htm",
+          "holidays": [
+            { "name": "元旦", "nameEn": "New Year's Day", "start": "2027-01-01", "end": "2027-01-03" },
+            { "name": "春节", "nameEn": "Spring Festival", "start": "2027-02-05", "end": "2027-02-13" },
+            { "name": "清明节", "nameEn": "Qingming Festival", "start": "2027-04-03", "end": "2027-04-05" },
+            { "name": "劳动节", "nameEn": "Labour Day", "start": "2027-05-01", "end": "2027-05-05" },
+            { "name": "端午节", "nameEn": "Dragon Boat Festival", "start": "2027-06-09", "end": "2027-06-09" },
+            { "name": "中秋节", "nameEn": "Mid-Autumn Festival", "start": "2027-09-15", "end": "2027-09-15" },
+            { "name": "国庆节", "nameEn": "National Day", "start": "2027-10-01", "end": "2027-10-07" }
+          ],
+          "workdays": ["2027-01-31", "2027-02-14", "2027-05-08", "2027-09-26", "2027-10-09"]
+        }
+      }
+    },
+    {
+      "id": "hk",
+      "country": "中国香港",
+      "countryEn": "Hong Kong SAR, China",
+      "aliases": ["中国香港", "香港", "香港特别行政区", "HK", "Hong Kong", "Hong Kong SAR"],
+      "note": "依据香港政府宪报公布的公众假期整理。",
+      "years": {
+        "2026": {
+          "sourceUrl": "https://www.gov.hk/sc/about/abouthk/holiday/2026.htm",
+          "holidays": [
+            { "name": "一月一日", "nameEn": "The first day of January", "start": "2026-01-01", "end": "2026-01-01" },
+            { "name": "农历年初一", "nameEn": "Lunar New Year's Day", "start": "2026-02-17", "end": "2026-02-17" },
+            { "name": "农历年初二", "nameEn": "The second day of Lunar New Year", "start": "2026-02-18", "end": "2026-02-18" },
+            { "name": "农历年初三", "nameEn": "The third day of Lunar New Year", "start": "2026-02-19", "end": "2026-02-19" },
+            { "name": "耶稣受难节", "nameEn": "Good Friday", "start": "2026-04-03", "end": "2026-04-03" },
+            { "name": "耶稣受难节翌日", "nameEn": "The day following Good Friday", "start": "2026-04-04", "end": "2026-04-04" },
+            { "name": "清明节翌日", "nameEn": "The day following Ching Ming Festival", "start": "2026-04-06", "end": "2026-04-06" },
+            { "name": "复活节星期一翌日", "nameEn": "The day following Easter Monday", "start": "2026-04-07", "end": "2026-04-07" },
+            { "name": "劳动节", "nameEn": "Labour Day", "start": "2026-05-01", "end": "2026-05-01" },
+            { "name": "佛诞翌日", "nameEn": "The day following the Birthday of the Buddha", "start": "2026-05-25", "end": "2026-05-25" },
+            { "name": "端午节", "nameEn": "Tuen Ng Festival", "start": "2026-06-19", "end": "2026-06-19" },
+            { "name": "香港特别行政区成立纪念日", "nameEn": "Hong Kong Special Administrative Region Establishment Day", "start": "2026-07-01", "end": "2026-07-01" },
+            { "name": "中秋节翌日", "nameEn": "The day following the Chinese Mid-Autumn Festival", "start": "2026-09-26", "end": "2026-09-26" },
+            { "name": "国庆日", "nameEn": "National Day", "start": "2026-10-01", "end": "2026-10-01" },
+            { "name": "重阳节翌日", "nameEn": "The day following Chung Yeung Festival", "start": "2026-10-19", "end": "2026-10-19" },
+            { "name": "圣诞节", "nameEn": "Christmas Day", "start": "2026-12-25", "end": "2026-12-25" },
+            { "name": "圣诞节后第一个周日", "nameEn": "The first weekday after Christmas Day", "start": "2026-12-26", "end": "2026-12-26" }
+          ],
+          "workdays": []
+        },
+        "2027": {
+          "sourceUrl": "https://www.gov.hk/sc/about/abouthk/holiday/2027.htm",
+          "holidays": [
+            { "name": "一月一日", "nameEn": "The first day of January", "start": "2027-01-01", "end": "2027-01-01" },
+            { "name": "农历年初一", "nameEn": "Lunar New Year's Day", "start": "2027-02-06", "end": "2027-02-06" },
+            { "name": "农历年初三", "nameEn": "The third day of Lunar New Year", "start": "2027-02-08", "end": "2027-02-08" },
+            { "name": "农历年初四", "nameEn": "The fourth day of Lunar New Year", "start": "2027-02-09", "end": "2027-02-09" },
+            { "name": "耶稣受难节", "nameEn": "Good Friday", "start": "2027-03-26", "end": "2027-03-26" },
+            { "name": "耶稣受难节翌日", "nameEn": "The day following Good Friday", "start": "2027-03-27", "end": "2027-03-27" },
+            { "name": "复活节星期一", "nameEn": "Easter Monday", "start": "2027-03-29", "end": "2027-03-29" },
+            { "name": "清明节", "nameEn": "Ching Ming Festival", "start": "2027-04-05", "end": "2027-04-05" },
+            { "name": "劳动节", "nameEn": "Labour Day", "start": "2027-05-01", "end": "2027-05-01" },
+            { "name": "佛诞", "nameEn": "The Birthday of the Buddha", "start": "2027-05-13", "end": "2027-05-13" },
+            { "name": "端午节", "nameEn": "Tuen Ng Festival", "start": "2027-06-09", "end": "2027-06-09" },
+            { "name": "香港特别行政区成立纪念日", "nameEn": "Hong Kong Special Administrative Region Establishment Day", "start": "2027-07-01", "end": "2027-07-01" },
+            { "name": "中秋节翌日", "nameEn": "The day following the Chinese Mid-Autumn Festival", "start": "2027-09-16", "end": "2027-09-16" },
+            { "name": "国庆日", "nameEn": "National Day", "start": "2027-10-01", "end": "2027-10-01" },
+            { "name": "重阳节", "nameEn": "Chung Yeung Festival", "start": "2027-10-08", "end": "2027-10-08" },
+            { "name": "圣诞节", "nameEn": "Christmas Day", "start": "2027-12-25", "end": "2027-12-25" },
+            { "name": "圣诞节后第一个周日", "nameEn": "The first weekday after Christmas Day", "start": "2027-12-27", "end": "2027-12-27" }
+          ],
+          "workdays": []
+        }
+      }
+    },
+    {
+      "id": "tw",
+      "country": "中国台湾",
+      "countryEn": "Taiwan, China",
+      "aliases": ["中国台湾", "台湾", "台湾地区", "TW", "Taiwan"],
+      "note": "依据行政院人事行政总处公布的政府行政机关办公日历表整理（连假含补假日）；台湾自 2025 年起无弹性补班。",
+      "years": {
+        "2026": {
+          "sourceUrl": "https://www.dgpa.gov.tw/information?pid=12574&uid=83",
+          "holidays": [
+            { "name": "开国纪念日", "nameEn": "Republic Day (New Year's Day)", "start": "2026-01-01", "end": "2026-01-01" },
+            { "name": "春节", "nameEn": "Lunar New Year", "start": "2026-02-14", "end": "2026-02-22" },
+            { "name": "和平纪念日", "nameEn": "Peace Memorial Day", "start": "2026-02-27", "end": "2026-03-01" },
+            { "name": "儿童节及清明节", "nameEn": "Children's Day and Tomb Sweeping Day", "start": "2026-04-03", "end": "2026-04-06" },
+            { "name": "劳动节", "nameEn": "Labour Day", "start": "2026-05-01", "end": "2026-05-03" },
+            { "name": "端午节", "nameEn": "Dragon Boat Festival", "start": "2026-06-19", "end": "2026-06-21" },
+            { "name": "中秋节及教师节", "nameEn": "Mid-Autumn Festival and Teachers' Day", "start": "2026-09-25", "end": "2026-09-28" },
+            { "name": "国庆日", "nameEn": "National Day", "start": "2026-10-09", "end": "2026-10-11" },
+            { "name": "台湾光复节", "nameEn": "Taiwan Restoration Day", "start": "2026-10-24", "end": "2026-10-26" },
+            { "name": "行宪纪念日", "nameEn": "Constitution Day", "start": "2026-12-25", "end": "2026-12-27" }
+          ],
+          "workdays": []
+        },
+        "2027": {
+          "sourceUrl": "https://www.dgpa.gov.tw/information?pid=12983&uid=41",
+          "holidays": [
+            { "name": "开国纪念日", "nameEn": "Republic Day (New Year's Day)", "start": "2027-01-01", "end": "2027-01-03" },
+            { "name": "春节", "nameEn": "Lunar New Year", "start": "2027-02-04", "end": "2027-02-10" },
+            { "name": "和平纪念日", "nameEn": "Peace Memorial Day", "start": "2027-02-27", "end": "2027-03-01" },
+            { "name": "儿童节及清明节", "nameEn": "Children's Day and Tomb Sweeping Day", "start": "2027-04-03", "end": "2027-04-06" },
+            { "name": "劳动节", "nameEn": "Labour Day", "start": "2027-04-30", "end": "2027-05-02" },
+            { "name": "端午节", "nameEn": "Dragon Boat Festival", "start": "2027-06-09", "end": "2027-06-09" },
+            { "name": "中秋节", "nameEn": "Mid-Autumn Festival", "start": "2027-09-15", "end": "2027-09-15" },
+            { "name": "教师节", "nameEn": "Teachers' Day", "start": "2027-09-28", "end": "2027-09-28" },
+            { "name": "国庆日", "nameEn": "National Day", "start": "2027-10-09", "end": "2027-10-11" },
+            { "name": "台湾光复节", "nameEn": "Taiwan Restoration Day", "start": "2027-10-23", "end": "2027-10-25" },
+            { "name": "行宪纪念日", "nameEn": "Constitution Day", "start": "2027-12-24", "end": "2027-12-26" },
+            { "name": "开国纪念日补假", "nameEn": "Republic Day (in lieu)", "start": "2027-12-31", "end": "2027-12-31" }
+          ],
+          "workdays": []
+        }
+      }
+    },
+    {
+      "id": "sg",
+      "country": "新加坡",
+      "countryEn": "Singapore",
+      "aliases": ["新加坡", "SG", "SGP", "Singapore"],
+      "note": "依据新加坡人力部（MOM）公布的公定假日整理；落在周日的节日已把次日补假（in lieu）并入同一条。",
+      "years": {
+        "2026": {
+          "sourceUrl": "https://www.mom.gov.sg/newsroom/press-releases/2025/0616-public-holidays-for-2026",
+          "holidays": [
+            { "name": "New Year's Day", "nameEn": "New Year's Day", "start": "2026-01-01", "end": "2026-01-01" },
+            { "name": "Chinese New Year", "nameEn": "Chinese New Year", "start": "2026-02-17", "end": "2026-02-18" },
+            { "name": "Hari Raya Puasa", "nameEn": "Hari Raya Puasa", "start": "2026-03-21", "end": "2026-03-21" },
+            { "name": "Good Friday", "nameEn": "Good Friday", "start": "2026-04-03", "end": "2026-04-03" },
+            { "name": "Labour Day", "nameEn": "Labour Day", "start": "2026-05-01", "end": "2026-05-01" },
+            { "name": "Hari Raya Haji", "nameEn": "Hari Raya Haji", "start": "2026-05-27", "end": "2026-05-27" },
+            { "name": "Vesak Day", "nameEn": "Vesak Day", "start": "2026-05-31", "end": "2026-06-01" },
+            { "name": "National Day", "nameEn": "National Day", "start": "2026-08-09", "end": "2026-08-10" },
+            { "name": "Deepavali", "nameEn": "Deepavali", "start": "2026-11-08", "end": "2026-11-09" },
+            { "name": "Christmas Day", "nameEn": "Christmas Day", "start": "2026-12-25", "end": "2026-12-25" }
+          ],
+          "workdays": []
+        },
+        "2027": {
+          "sourceUrl": "https://www.mom.gov.sg/newsroom/press-releases/2026/0618-public-holidays-for-2027",
+          "holidays": [
+            { "name": "New Year's Day", "nameEn": "New Year's Day", "start": "2027-01-01", "end": "2027-01-01" },
+            { "name": "Chinese New Year", "nameEn": "Chinese New Year", "start": "2027-02-06", "end": "2027-02-08" },
+            { "name": "Hari Raya Puasa", "nameEn": "Hari Raya Puasa", "start": "2027-03-10", "end": "2027-03-10" },
+            { "name": "Good Friday", "nameEn": "Good Friday", "start": "2027-03-26", "end": "2027-03-26" },
+            { "name": "Labour Day", "nameEn": "Labour Day", "start": "2027-05-01", "end": "2027-05-01" },
+            { "name": "Hari Raya Haji", "nameEn": "Hari Raya Haji", "start": "2027-05-17", "end": "2027-05-17" },
+            { "name": "Vesak Day", "nameEn": "Vesak Day", "start": "2027-05-20", "end": "2027-05-20" },
+            { "name": "National Day", "nameEn": "National Day", "start": "2027-08-09", "end": "2027-08-09" },
+            { "name": "Deepavali", "nameEn": "Deepavali", "start": "2027-10-28", "end": "2027-10-28" },
+            { "name": "Christmas Day", "nameEn": "Christmas Day", "start": "2027-12-25", "end": "2027-12-25" }
+          ],
+          "workdays": []
+        }
+      }
+    }
+  ]
+}

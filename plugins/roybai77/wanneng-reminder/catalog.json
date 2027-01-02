@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "Wanneng Reminder",
+    "description": "Local encrypted reminders for documents, general tasks, health check-ins and countdowns, with weekend and public-holiday avoidance, a four-region holiday preset library, encrypted photo storage, a bilingual (English / Chinese) interface, and 22 MCP tools for due items, check-ins, completion and batch creation.",
+    "credit": "[Roy Bai](https://github.com/roybai77)"
+  },
+  "zh-CN": {
+    "title": "万能提醒",
+    "description": "本地加密的证件、常规事项、健康打卡与倒计时提醒，支持周末与法定节假日避让、内置四地区节假日配置库、照片加密存储、中英双语界面，并提供取件、打卡、完成确认与批量创建等 22 个 MCP 工具。",
+    "credit": "[Roy Bai](https://github.com/roybai77)",
+    "readme": "README.zh-CN.md"
+  }
+}

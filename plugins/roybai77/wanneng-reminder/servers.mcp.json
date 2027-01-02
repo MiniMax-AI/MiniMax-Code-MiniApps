@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "mcpServers": {
+    "wanneng-reminder": {
+      "type": "streamable-http",
+      "url": "http://127.0.0.1:9/mcp/wanneng-reminder",
+      "headers": {},
+      "description": "万能提醒：列出、创建、修改、批量创建本地提醒；读写提醒照片；预览备注模板与导入数据表格；取件确认、健康打卡、完成确认与未完成项查询。",
+      "timeout": 30000
+    }
+  }
+}
