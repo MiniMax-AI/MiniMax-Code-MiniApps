@@ -1,0 +1,14 @@
+{
+  "section": "life",
+  "en": {
+    "title": "Surveying Engineering A · Exam Sprint Board",
+    "description": "One-page final-exam review for Surveying Engineering A: 26 review questions with answer cards, 14 chapters of close-read notes, an exam-scope outline and a numbers-and-formulas quick-reference table, all searchable, with per-question progress that survives a restart",
+    "credit": "[Lucascr647](https://github.com/Lucascr647)"
+  },
+  "zh-CN": {
+    "title": "工程测量学A · 期末冲刺台",
+    "description": "《工程测量学A》期末复习一体化页面：26 道复习题答题要点卡、14 章课件精读笔记、考试范围总表与核心数字速查表，全站可搜，题目掌握进度跨重启保留",
+    "credit": "[Lucascr647](https://github.com/Lucascr647)",
+    "readme": "README.zh-CN.md"
+  }
+}

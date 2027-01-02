@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "survey-exam-review",
+  "displayName": "工程测量学A · 期末冲刺台",
+  "version": "1.0.0",
+  "description": "《工程测量学A》期末复习一体化台：26 道复习题考点卡、14 章课件精读笔记、核心数字速查表与逐题考点清单，支持全站检索与掌握进度记录。",
+  "author": "lucascr647",
+  "icon": "icon.png",
+  "category": "Education",
+  "exampleQueries": [
+    "打开工程测量学期末冲刺台",
+    "工程测量学复习题有哪些",
+    "查一下 CPⅢ 网形的考点"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}

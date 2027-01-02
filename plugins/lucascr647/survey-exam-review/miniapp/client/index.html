@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>工程测量学A · 期末冲刺台</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main">跳到主要内容</a>
+
+    <header class="topbar">
+      <div class="topbar-lead">
+        <h1 id="app-title">工程测量学A · 期末冲刺台</h1>
+        <p class="topbar-sub" id="app-sub">课件精读笔记 + 26 道复习题 + 速查表</p>
+      </div>
+
+      <div class="topbar-tools">
+        <div class="searchbox" role="search">
+          <svg class="search-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+            <circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.5" />
+            <path d="M10.5 10.5 L14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+          </svg>
+          <input
+            id="search"
+            type="search"
+            placeholder="搜索全站：题号、知识点…"
+            autocomplete="off"
+            aria-label="搜索全站内容"
+          />
+          <button id="search-clear" class="search-clear" type="button" aria-label="清空搜索" hidden>
+            <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+              <path d="M4 4 L12 12 M12 4 L4 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+            </svg>
+          </button>
+        </div>
+
+        <button id="theme-toggle" class="icon-button" type="button" aria-label="切换深浅主题">
+          <svg class="icon-sun" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+            <circle cx="10" cy="10" r="4" fill="none" stroke="currentColor" stroke-width="1.6" />
+            <path d="M10 1.5v2M10 16.5v2M1.5 10h2M16.5 10h2M4 4l1.4 1.4M14.6 14.6L16 16M16 4l-1.4 1.4M5.4 14.6L4 16" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+          </svg>
+          <svg class="icon-moon" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+            <path d="M16 12.3A6.8 6.8 0 0 1 7.7 4a6.8 6.8 0 1 0 8.3 8.3z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="shell">
+      <nav class="sidebar" aria-label="主导航">
+        <ul class="nav-list" id="nav-list">
+          <li><button type="button" class="nav-item is-active" data-view="overview">总览</button></li>
+          <li><button type="button" class="nav-item" data-view="questions">复习题<span class="nav-count" id="count-questions">–</span></button></li>
+          <li><button type="button" class="nav-item" data-view="notes">课件笔记<span class="nav-count" id="count-notes">–</span></button></li>
+          <li><button type="button" class="nav-item" data-view="quickref">速查表</button></li>
+        </ul>
+
+        <div class="sidebar-section">
+          <p class="sidebar-label">章节速览</p>
+          <ul class="chapter-list" id="chapter-list"></ul>
+        </div>
+
+        <div class="sidebar-foot">
+          <div class="progress-box">
+            <div class="progress-head">
+              <span>复习进度</span>
+              <span class="progress-num" id="progress-num">0 / 26</span>
+            </div>
+            <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="26" aria-valuenow="0" id="progress-bar">
+              <div class="progress-fill" id="progress-fill"></div>
+            </div>
+            <p class="progress-hint" id="progress-hint">勾选题目上的「已掌握」来记录进度。</p>
+          </div>
+        </div>
+      </nav>
+
+      <main class="content" id="main" tabindex="-1">
+        <div id="view-root">
+          <p class="loading" role="status">正在载入内容…</p>
+        </div>
+      </main>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+    <script src="/app.js"></script>
+  </body>
+</html>
