@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "svn-browser",
+  "displayName": "SVN 仓库浏览器",
+  "version": "1.3.2",
+  "description": "连接远程 SVN 仓库并在线浏览：输入仓库地址、用户名和密码后，查看目录结构、文件内容（文本与图片）、仓库信息和最近提交历史；连接成功的仓库自动加密保存，下次打开可直接继续使用；内置 8 种配色护眼模式（深空黑、云白、星灰、同温层蓝、极光绿、曙光金、霞光橙、银河紫）。",
+  "author": "hulei",
+  "icon": "icon.png",
+  "category": "Code",
+  "exampleQueries": [
+    "打开 SVN 仓库浏览器，连接我的 SVN 仓库查看目录",
+    "用 SVN 仓库浏览器看看这个仓库里的 readme 文件内容",
+    "在 SVN 仓库浏览器里查看最近提交记录"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}

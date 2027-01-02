@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <title>SVN 仓库浏览器</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/assets/app.css" />
+    <script src="/assets/app.js" defer></script>
+  </head>
+  <body>
+    <div class="app">
+      <header class="app-header">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7Z" />
+              <path d="M9 12h6M9 15h4" />
+            </svg>
+          </span>
+          <div>
+            <h1>SVN 仓库浏览器</h1>
+            <p class="subtitle">输入 SVN 地址、用户名和密码，浏览远程仓库的目录与文件内容</p>
+          </div>
+        </div>
+        <div class="header-actions">
+          <div id="themePicker" class="theme-picker">
+            <button
+              id="themeBtn"
+              type="button"
+              class="btn btn-secondary theme-btn"
+              aria-haspopup="listbox"
+              aria-expanded="false"
+              aria-controls="themeMenu"
+              aria-label="切换护眼模式"
+              title="切换护眼模式"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3a9 9 0 1 0 0 18 2.5 2.5 0 0 0 0-5 2.5 2.5 0 0 1 0-5h3.5A4.5 4.5 0 0 0 20 6.5 9 9 0 0 0 12 3Z" />
+                <circle cx="7.5" cy="10.5" r="1" fill="currentColor" stroke="none" />
+                <circle cx="10.5" cy="7" r="1" fill="currentColor" stroke="none" />
+                <circle cx="15" cy="7" r="1" fill="currentColor" stroke="none" />
+              </svg>
+              <span id="themeLabel">跟随系统</span>
+              <svg class="theme-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="m6 9 6 6 6-6" />
+              </svg>
+            </button>
+            <div id="themeMenu" class="theme-menu" hidden>
+              <div class="theme-menu-head">
+                <span class="theme-menu-title">护眼模式 · 配色</span>
+                <span class="theme-menu-note">色值按配色名称设计，非官方色值</span>
+              </div>
+              <div id="themeOptions" class="theme-options" role="listbox" aria-label="护眼模式"></div>
+            </div>
+          </div>
+          <span id="connStatus" class="status-pill" data-state="idle" role="status">未连接</span>
+          <button id="disconnectBtn" type="button" class="btn btn-secondary" hidden>切换仓库</button>
+        </div>
+      </header>
+
+      <main>
+        <section id="connectSection" class="card connect-card" aria-labelledby="connectHeading">
+          <div class="section-head">
+            <h2 id="connectHeading">连接 SVN 仓库</h2>
+            <p class="hint">连接成功的仓库会自动保存到本机插件数据目录（密码加密存储），下次打开点一下即可继续使用。</p>
+          </div>
+
+          <section class="saved-block" aria-labelledby="savedHeading">
+            <div class="saved-head">
+              <h3 id="savedHeading">已保存的仓库</h3>
+              <span id="savedCount" class="hint"></span>
+            </div>
+            <ul id="savedList" class="saved-list" aria-label="已保存的 SVN 仓库"></ul>
+            <p id="savedEmpty" class="hint saved-empty">还没有保存的仓库。在下方填写地址、用户名和密码并连接成功后，会自动出现在这里。</p>
+            <p id="savedError" class="error-text" role="alert" hidden></p>
+          </section>
+
+          <h3 class="form-title">添加新仓库</h3>
+          <form id="connectForm" novalidate>
+            <div class="field">
+              <label for="urlInput">仓库地址</label>
+              <input
+                id="urlInput"
+                name="url"
+                type="text"
+                inputmode="url"
+                placeholder="https://svn.example.com/repos/project"
+                autocomplete="off"
+                spellcheck="false"
+                required
+              />
+            </div>
+            <div class="field-row">
+              <div class="field">
+                <label for="userInput">用户名</label>
+                <input id="userInput" name="username" type="text" autocomplete="username" placeholder="公开仓库可留空" spellcheck="false" />
+              </div>
+              <div class="field">
+                <label for="passInput">密码</label>
+                <div class="input-with-action">
+                  <input id="passInput" name="password" type="password" autocomplete="current-password" placeholder="公开仓库可留空" />
+                  <button id="togglePassBtn" type="button" class="icon-btn" aria-label="显示密码" aria-pressed="false">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" />
+                      <circle cx="12" cy="12" r="3" />
+                    </svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+            <label class="checkbox">
+              <input id="trustCertInput" type="checkbox" />
+              <span>忽略 HTTPS 证书错误（仅用于自签名证书的内网服务器）</span>
+            </label>
+            <div class="form-actions">
+              <button id="connectBtn" type="submit" class="btn btn-primary">连接仓库</button>
+              <span id="connectStatus" class="hint" role="status"></span>
+            </div>
+            <p id="connectError" class="error-text" role="alert" hidden></p>
+          </form>
+        </section>
+
+        <section id="workspace" class="workspace" hidden aria-label="仓库浏览">
+          <section class="card repo-bar" aria-label="仓库信息">
+            <div class="repo-meta">
+              <div class="repo-line">
+                <span class="repo-label">仓库根</span>
+                <code id="repoRoot" class="mono"></code>
+              </div>
+              <div class="repo-line">
+                <span class="repo-label">连接地址</span>
+                <code id="repoUrl" class="mono"></code>
+              </div>
+            </div>
+            <div class="repo-side">
+              <span id="repoRevision" class="pill" title="当前最新版本">HEAD</span>
+              <button id="refreshBtn" type="button" class="btn btn-secondary">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M20 11a8 8 0 1 0-2.3 6.1" />
+                  <path d="M20 4v7h-7" />
+                </svg>
+                刷新
+              </button>
+            </div>
+          </section>
+
+          <div class="toolbar">
+            <button id="upBtn" type="button" class="btn btn-secondary" aria-label="返回上一级目录" disabled>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 19V5M6 11l6-6 6 6" />
+              </svg>
+              上一级
+            </button>
+            <nav id="breadcrumb" class="breadcrumb" aria-label="当前路径"></nav>
+          </div>
+
+          <div class="panes">
+            <section class="pane card" aria-labelledby="listHeading">
+              <div class="pane-head">
+                <h2 id="listHeading">目录内容</h2>
+                <span id="listCount" class="hint"></span>
+              </div>
+              <div class="dir-path-row">
+                <code id="dirFullUrl" class="dir-path-url" title=""></code>
+                <button id="copyDirUrlBtn" type="button" class="icon-btn copy-url-btn" aria-label="复制当前目录地址" title="复制当前目录地址">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="9" y="9" width="11" height="11" rx="2" />
+                    <path d="M5 15V6a2 2 0 0 1 2-2h9" />
+                  </svg>
+                </button>
+              </div>
+              <div class="table-wrap" id="tableWrap">
+                <table class="file-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">名称</th>
+                      <th scope="col">大小</th>
+                      <th scope="col">修改时间</th>
+                      <th scope="col" class="col-author">作者</th>
+                    </tr>
+                  </thead>
+                  <tbody id="fileTableBody"></tbody>
+                </table>
+              </div>
+              <div id="listLoading" class="state-box" role="status" hidden>正在读取目录…</div>
+              <div id="listEmpty" class="empty-box" hidden>
+                <p class="empty-title">这是一个空目录</p>
+                <p class="hint">当前路径下没有文件或子目录。</p>
+              </div>
+              <p id="listError" class="error-text" role="alert" hidden></p>
+            </section>
+
+            <section class="pane card preview-pane" aria-labelledby="previewHeading">
+              <div class="pane-head">
+                <h2 id="previewHeading">文件预览</h2>
+                <span id="previewMeta" class="hint"></span>
+              </div>
+              <div id="previewEmpty" class="empty-box">
+                <p class="empty-title">尚未选择文件</p>
+                <p class="hint">点击左侧列表里的文件即可查看内容。</p>
+              </div>
+              <div id="previewLoading" class="state-box" role="status" hidden>正在读取文件…</div>
+              <p id="previewError" class="error-text" role="alert" hidden></p>
+              <div id="previewBody" class="preview-body" hidden>
+                <img id="previewImage" class="preview-image" alt="" hidden />
+                <pre id="previewText" class="code-view" tabindex="0" hidden></pre>
+                <div id="previewBinary" class="empty-box" hidden>
+                  <p class="empty-title">二进制文件</p>
+                  <p class="hint" id="previewBinaryHint"></p>
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <section class="pane card log-pane" aria-labelledby="logHeading">
+            <div class="pane-head">
+              <h2 id="logHeading">最近提交</h2>
+              <span id="logCount" class="hint"></span>
+            </div>
+            <p id="logError" class="error-text" role="alert" hidden></p>
+            <ol id="logList" class="log-list"></ol>
+            <p id="logEmpty" class="hint" hidden>该路径暂无提交记录。</p>
+          </section>
+        </section>
+      </main>
+    </div>
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  </body>
+</html>
