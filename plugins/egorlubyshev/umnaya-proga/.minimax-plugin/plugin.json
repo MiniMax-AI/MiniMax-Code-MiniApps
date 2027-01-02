@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "name": "umnaya-proga",
+  "displayName": "Умная прога",
+  "version": "1.0.0",
+  "description": "A 16-week strength training program Mini App: working weights for every week are calculated from your test-week results.",
+  "author": "EgorLubyshev",
+  "icon": "icon.png",
+  "category": "Other",
+  "exampleQueries": [
+    "Открой Умную прогу.",
+    "Покажи сетку рабочих весов по неделям."
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
