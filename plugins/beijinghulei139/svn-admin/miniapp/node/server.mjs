@@ -5,7 +5,10 @@ import {
   initStore,
   readConfig,
   saveConfig,
+  readDraft,
+  saveDraft,
   publicConnection,
+  publicDraft,
   encryptPassword,
   decryptPassword,
   appendHistorySample,
@@ -98,16 +101,28 @@ async function probeIdentity(connection, password, command) {
 async function handleConnectionSave(body) {
   const { host, port, username } = validateConnectionFields(body);
   const existing = readConfig();
+  const draft = readDraft();
   const sameTarget = existing && existing.host === host && existing.port === port && existing.username === username;
+  const sameDraft = Boolean(draft && draft.passwordEnc) && draft.host === host && draft.port === port && draft.username === username;
 
   let password;
   if (typeof body.password === 'string' && body.password.length > 0) {
     if (body.password.length > 512) throw appError(400, 'INVALID_PASSWORD', '密码过长');
     password = body.password;
+  } else if (sameDraft) {
+    password = decryptPassword(draft.passwordEnc);
   } else if (sameTarget) {
     password = decryptPassword(existing.passwordEnc);
   } else {
     throw appError(400, 'PASSWORD_REQUIRED', '请填写登录密码');
+  }
+
+  // Keep the latest submitted input encrypted so a failed or interrupted attempt
+  // can be prefilled next time without re-entering the password.
+  try {
+    saveDraft({ host, port, username, passwordEnc: encryptPassword(password) });
+  } catch {
+    /* draft persistence must not block connecting */
   }
 
   const trustFingerprint =
@@ -209,7 +224,12 @@ export async function start(context) {
 
     if (method === 'GET' && pathname === '/api/state') {
       const config = readConfig();
-      sendJson(response, 200, { ok: true, configured: Boolean(config), connection: publicConnection(config) });
+      sendJson(response, 200, {
+        ok: true,
+        configured: Boolean(config),
+        connection: publicConnection(config),
+        draft: publicDraft(readDraft()),
+      });
       return true;
     }
 

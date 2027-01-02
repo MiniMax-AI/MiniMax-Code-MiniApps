@@ -26,11 +26,11 @@ Copy this directory, including the hidden `.minimax-plugin/`, into the MiniMax C
 ## Data & access
 
 - Files read: its own `miniapp/client/index.html`, `app.css`, `app.js`, and the vendored Node modules under `miniapp/node/`.
-- Files written: only inside `context.dataDir`: `config.json` (host, port, username, SSH host-key fingerprint, AES-256-GCM encrypted password), `secret.key` (locally generated 256-bit key), and `capacity-history.json` (up to 180 capacity samples). The page stores view preferences (theme, range, repository filter, search text) in `localStorage`.
+- Files written: only inside `context.dataDir`: `config.json` (host, port, username, SSH host-key fingerprint, AES-256-GCM encrypted password), `draft.json` (the most recently submitted host, port, username, and AES-256-GCM encrypted password, saved even when the connection attempt fails, so the form can be prefilled and the password reused next time), `secret.key` (locally generated 256-bit key), and `capacity-history.json` (up to 180 capacity samples). The page stores view preferences (theme, range, repository filter, search text) in `localStorage`.
 - Network: outbound SSH to the user-entered host and port. Over SSH the Node runtime runs only read-only commands: `svnlook youngest/date/author`, `svn log --xml` on `file:///data/svncode/<repo>`, `du -sb`, `df -Pk`, `ps -ef`, and `ss`/`netstat`. Its own HTTP server binds only `context.listen`. No other network hosts are contacted; there are no CDN, remote font, or remote image requests.
 - Processes: none spawned. SSH runs in-process through vendored `ssh2` 2.0.0 (MIT) with its dependencies `asn1`, `bcrypt-pbkdf`, `safer-buffer`, and `tweetnacl` bundled under `miniapp/node/vendor/`; their license files are preserved.
 - Agent turns: none. Conversations read: none. Tools or Connectors called: none. Microphone, camera, notifications: none. Host navigation read: none. File extensions handled: none.
-- Secrets: the password and encryption key never reach the page, logs, or API responses; only `hasPassword` is exposed.
+- Secrets: the password and encryption key never reach the page, logs, or API responses; only `hasPassword` is exposed. The saved host, port, and username are prefilled in the connection form on the next visit; the password field shows a masked placeholder (`••••••••`) when a password is saved and is reused when left empty.
 
 ## Security notes
 

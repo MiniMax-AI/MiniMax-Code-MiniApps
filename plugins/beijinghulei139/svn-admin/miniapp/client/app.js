@@ -28,6 +28,7 @@
     theme: 'deep-black',
     configured: false,
     connection: null,
+    draft: null,
     overview: null,
     capacity: null,
     activity: null,
@@ -262,13 +263,13 @@
     show($('form-error'), false);
     show($('trust-box'), false);
     state.trustFingerprint = null;
-    const conn = state.connection;
-    if (conn) {
-      $('conn-host').value = conn.host || '';
-      $('conn-port').value = conn.port || '';
-      $('conn-user').value = conn.username || '';
+    const saved = state.draft || state.connection;
+    if (saved) {
+      $('conn-host').value = saved.host || '';
+      $('conn-port').value = saved.port || '';
+      $('conn-user').value = saved.username || '';
       $('conn-password').value = '';
-      $('conn-password').placeholder = '留空则沿用已保存的密码';
+      $('conn-password').placeholder = saved.hasPassword ? '••••••••（已保存，留空沿用）' : '输入 SSH 登录密码';
     } else {
       if (!$('conn-port').value) $('conn-port').value = '22';
     }
@@ -300,13 +301,13 @@
     if (!Number.isInteger(payload.port) || payload.port < 1 || payload.port > 65535) return '端口需为 1–65535 的整数';
     if (!payload.username) return '请填写用户名';
     if (!payload.password) {
-      const sameTarget =
-        state.configured &&
-        state.connection &&
-        state.connection.host === payload.host &&
-        state.connection.port === payload.port &&
-        state.connection.username === payload.username;
-      if (!sameTarget) return '请填写登录密码';
+      const matchesSaved = (saved) =>
+        Boolean(saved) &&
+        saved.hasPassword &&
+        saved.host === payload.host &&
+        saved.port === payload.port &&
+        saved.username === payload.username;
+      if (!matchesSaved(state.connection) && !matchesSaved(state.draft)) return '请填写登录密码';
     }
     return null;
   }
@@ -315,6 +316,24 @@
     const node = $('form-error');
     node.textContent = message || '';
     node.hidden = !message;
+  }
+
+  function showTrustPrompt(fingerprint) {
+    if (!fingerprint) {
+      setFormError('服务器未返回主机指纹，连接已中止');
+      return;
+    }
+    state.trustFingerprint = fingerprint;
+    $('trust-fingerprint').textContent = fingerprint;
+    show($('trust-box'), true);
+    const trustBtn = $('trust-confirm');
+    trustBtn.disabled = false;
+    trustBtn.focus();
+  }
+
+  function hostKeyMismatchMessage(error) {
+    const message = error.message || '服务器返回的主机指纹与已保存的不一致，连接已中止';
+    return `${message}${error.fingerprint ? `（服务器指纹：${error.fingerprint}）` : ''}。如果不是你更换了服务器，请先核对服务器身份。`;
   }
 
   async function submitConnection(trustFingerprint) {
@@ -336,31 +355,23 @@
       const body = { ...payload };
       if (trustFingerprint) body.trustFingerprint = trustFingerprint;
       const result = await api('/api/connection', { method: 'POST', body });
-      if (result.ok) {
-        state.connection = result.connection;
-        state.configured = true;
-        state.trustFingerprint = null;
-        $('conn-password').value = '';
-        showStatus('连接已保存，正在读取仓库数据…', 'ok');
-        showDashboard();
-        await loadAll(false);
-        return;
-      }
-      if (result.code === 'HOST_KEY_UNKNOWN') {
-        state.trustFingerprint = result.fingerprint;
-        $('trust-fingerprint').textContent = result.fingerprint || '';
-        show($('trust-box'), true);
-        trustBtn.focus();
-        return;
-      }
-      if (result.code === 'HOST_KEY_MISMATCH') {
-        setFormError(
-          `${result.message}${result.fingerprint ? `（服务器指纹：${result.fingerprint}）` : ''}。如果不是你更换了服务器，请先核对服务器身份。`,
-        );
-        return;
-      }
-      setFormError(result.message || '连接失败');
+      state.connection = result.connection;
+      state.draft = result.connection;
+      state.configured = true;
+      state.trustFingerprint = null;
+      $('conn-password').value = '';
+      showStatus('连接已保存，正在读取仓库数据…', 'ok');
+      showDashboard();
+      await loadAll(false);
     } catch (error) {
+      if (error.code === 'HOST_KEY_UNKNOWN') {
+        showTrustPrompt(error.fingerprint);
+        return;
+      }
+      if (error.code === 'HOST_KEY_MISMATCH') {
+        setFormError(hostKeyMismatchMessage(error));
+        return;
+      }
       setFormError(error.message || '连接失败');
     } finally {
       saveBtn.disabled = false;
@@ -966,6 +977,7 @@
     try {
       const info = await api('/api/state');
       state.connection = info.connection;
+      state.draft = info.draft || null;
       state.configured = Boolean(info.configured);
     } catch (error) {
       state.configured = false;

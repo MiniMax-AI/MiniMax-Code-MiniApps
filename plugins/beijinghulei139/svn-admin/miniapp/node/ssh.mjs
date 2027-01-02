@@ -140,7 +140,8 @@ export function runRemote(connection, password, command, options = {}) {
         password,
         hostHash: 'sha256',
         hostVerifier: (hex) => {
-          presented = `sha256:${hex}`;
+          // Match `ssh-keygen -lf` output: SHA256:<base64 without padding>.
+          presented = `SHA256:${Buffer.from(hex, 'hex').toString('base64').replace(/=+$/, '')}`;
           // Without a known fingerprint, refuse the handshake so the password is
           // never sent to an unverified host; the caller confirms and retries.
           if (!expected) return false;

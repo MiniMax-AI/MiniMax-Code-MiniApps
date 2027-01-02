@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
   "name": "svn-admin",
-  "displayName": "SVN 仓库看板",
+  "displayName": "Minimax-code-SVN仓库远程管理面板",
   "version": "1.0.0",
   "description": "通过 SSH 只读查看 SVN 仓库总览、容量分布与提交活跃情况，内置 14 套护眼主题。",
   "author": "beijinghulei139",
   "icon": "icon.png",
   "category": "Other",
   "exampleQueries": [
-    "打开 SVN 仓库看板"
+    "打开 Minimax-code-SVN仓库远程管理面板"
   ],
   "apps": [],
   "mcpServers": [],

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const CONFIG_FILE = 'config.json';
+const DRAFT_FILE = 'draft.json';
 const SECRET_FILE = 'secret.key';
 const HISTORY_FILE = 'capacity-history.json';
 const PASSWORD_AAD = Buffer.from('svn-admin:password:v1', 'utf8');
@@ -123,6 +124,45 @@ export function publicConnection(config) {
     username: config.username,
     hasPassword: true,
     hostKeyFingerprint: config.hostKeyFingerprint,
+  };
+}
+
+export function saveDraft(draft) {
+  atomicWriteJson(dataPath(DRAFT_FILE), {
+    version: 1,
+    host: draft.host,
+    port: draft.port,
+    username: draft.username,
+    passwordEnc: draft.passwordEnc || null,
+    updatedAt: new Date().toISOString(),
+  });
+}
+
+export function readDraft() {
+  let parsed;
+  try {
+    parsed = JSON.parse(fs.readFileSync(dataPath(DRAFT_FILE), 'utf8'));
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== 'object') return null;
+  return {
+    host: typeof parsed.host === 'string' ? parsed.host : '',
+    port: Number.isInteger(parsed.port) ? parsed.port : null,
+    username: typeof parsed.username === 'string' ? parsed.username : '',
+    passwordEnc: typeof parsed.passwordEnc === 'string' ? parsed.passwordEnc : null,
+    updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : null,
+  };
+}
+
+export function publicDraft(draft) {
+  if (!draft) return null;
+  return {
+    host: draft.host,
+    port: draft.port,
+    username: draft.username,
+    hasPassword: Boolean(draft.passwordEnc),
+    updatedAt: draft.updatedAt,
   };
 }
 

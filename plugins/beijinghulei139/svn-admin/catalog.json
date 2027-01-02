@@ -6,7 +6,7 @@
     "credit": "[beijinghulei139](https://github.com/beijinghulei139)"
   },
   "zh-CN": {
-    "title": "SVN 仓库看板",
+    "title": "Minimax-code-SVN仓库远程管理面板",
     "description": "通过 SSH 只读查看 svnserve 服务器：仓库总览、容量分布与历史、按时间和仓库统计的提交活跃度，内置 14 套护眼主题",
     "credit": "[beijinghulei139](https://github.com/beijinghulei139)",
     "readme": "README.zh-CN.md"
