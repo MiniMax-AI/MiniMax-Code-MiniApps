@@ -20378,7 +20378,7 @@ var MAX_ACTIVE_SESSIONS = 6;
 var MAX_SUBSCRIBERS_PER_SESSION = 8;
 var HEARTBEAT_MS = 15 * 1e3;
 var READY_TIMEOUT_MS = 15 * 1e3;
-var METRICS_COMMAND = "LC_ALL=C cat /proc/stat /proc/meminfo 2>/dev/null";
+var METRICS_COMMAND = "LC_ALL=C sh -c 'cat /proc/stat /proc/meminfo 2>/dev/null; echo __SSH_DISK__; df -Pk / 2>/dev/null'";
 var METRICS_FIRST_DELAY_MS = 1200;
 var METRICS_INTERVAL_MS = 4e3;
 var METRICS_TIMEOUT_MS = 5e3;
@@ -20506,10 +20506,42 @@ function clampPercent(value) {
 function parseMetricsSample(text) {
   if (typeof text !== "string" || !text) return null;
   let cpu = null;
+  let inDisk = false;
+  let disk = null;
   const mem = {};
   for (const rawLine of text.split("\n")) {
     const line = rawLine.trim();
     if (!line) continue;
+    if (line === "__SSH_DISK__") {
+      inDisk = true;
+      continue;
+    }
+    if (inDisk) {
+      if (disk) continue;
+      const parts = line.split(/\s+/);
+      if (parts.length >= 6 && parts[0] !== "Filesystem") {
+        const totalKiB = Number(parts[1]);
+        const usedKiB = Number(parts[2]);
+        const freeKiB = Number(parts[3]);
+        if (
+          Number.isFinite(totalKiB) &&
+          totalKiB > 0 &&
+          Number.isFinite(usedKiB) &&
+          usedKiB >= 0 &&
+          Number.isFinite(freeKiB) &&
+          freeKiB >= 0 &&
+          usedKiB + freeKiB > 0
+        ) {
+          disk = {
+            diskPercent: clampPercent(usedKiB / (usedKiB + freeKiB) * 100),
+            diskUsedKiB: usedKiB,
+            diskTotalKiB: totalKiB,
+            diskFreeKiB: freeKiB
+          };
+        }
+      }
+      continue;
+    }
     if (!cpu && line.startsWith("cpu")) {
       const parts = line.split(/\s+/);
       if (parts[0] === "cpu" && parts.length >= 5) {
@@ -20539,7 +20571,18 @@ function parseMetricsSample(text) {
     memUsedKiB = totalKiB - Math.max(0, Math.min(availableKiB, totalKiB));
     memPercent = clampPercent(memUsedKiB / totalKiB * 100);
   }
-  return { cpuTotal: cpu.total, cpuIdle: cpu.idle, memPercent, memUsedKiB, memTotalKiB: totalKiB };
+  return {
+    cpuTotal: cpu.total,
+    cpuIdle: cpu.idle,
+    memPercent,
+    memUsedKiB,
+    memTotalKiB: totalKiB,
+    memFreeKiB: availableKiB,
+    diskPercent: disk ? disk.diskPercent : null,
+    diskUsedKiB: disk ? disk.diskUsedKiB : null,
+    diskTotalKiB: disk ? disk.diskTotalKiB : null,
+    diskFreeKiB: disk ? disk.diskFreeKiB : null
+  };
 }
 function computeCpuPercent(previous, sample) {
   if (!previous || !sample) return null;
@@ -21251,7 +21294,19 @@ var TerminalSession = class {
       clearTimeout(this.metricsTimer);
       this.metricsTimer = null;
     }
-    this.metrics = { available: false, cpuPercent: null, memPercent: null, at: (/* @__PURE__ */ new Date()).toISOString() };
+    this.metrics = {
+      available: false,
+      cpuPercent: null,
+      memPercent: null,
+      memUsedKiB: null,
+      memTotalKiB: null,
+      memFreeKiB: null,
+      diskPercent: null,
+      diskUsedKiB: null,
+      diskTotalKiB: null,
+      diskFreeKiB: null,
+      at: (/* @__PURE__ */ new Date()).toISOString()
+    };
     this.broadcast({ type: "metrics", metrics: this.metrics });
   }
   pollMetrics() {
@@ -21286,6 +21341,11 @@ var TerminalSession = class {
         memPercent: sample.memPercent,
         memUsedKiB: sample.memUsedKiB,
         memTotalKiB: sample.memTotalKiB,
+        memFreeKiB: sample.memFreeKiB,
+        diskPercent: sample.diskPercent,
+        diskUsedKiB: sample.diskUsedKiB,
+        diskTotalKiB: sample.diskTotalKiB,
+        diskFreeKiB: sample.diskFreeKiB,
         at: (/* @__PURE__ */ new Date()).toISOString()
       };
       this.broadcast({ type: "metrics", metrics: this.metrics });
@@ -22711,7 +22771,7 @@ var Store = class {
 };
 
 // src/server/index.mjs
-var APP_VERSION = "1.1.20";
+var APP_VERSION = "1.1.22";
 var BODY_LIMIT_BYTES = 256 * 1024;
 var HTML_CSP = [
   "default-src 'self'",

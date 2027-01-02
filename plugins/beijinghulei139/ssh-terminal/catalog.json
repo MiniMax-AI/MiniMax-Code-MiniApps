@@ -2,12 +2,12 @@
   "section": "code",
   "en": {
     "title": "Minimax SSH",
-    "description": "Keep SSH servers in one local list and open an interactive terminal inside MiniMax Code, with encrypted password storage, masked addresses, custom server categories (category cards open to show that category's servers and any server can be moved between categories), live CPU and memory for connected Linux hosts, SFTP file and folder upload to the current directory (overwrite prompts can be set to stop asking), master-password encrypted backup export and restore for moving servers between computers, multiple tabbed windows for the same server (open a new window, switch tabs without losing content, a tab closes when disconnected), Chinese input and 10 eye-care themes",
+    "description": "Keep SSH servers in one local list and open an interactive terminal inside MiniMax Code, with encrypted password storage, masked addresses, rounded server cards, custom server categories (category cards open to show that category's servers and any server can be moved between categories), live status bars on every connected server card showing CPU usage, memory usage with total and free memory, and disk usage with total and free space, SFTP file and folder upload to the current directory (overwrite prompts can be set to stop asking), master-password encrypted backup export and restore for moving servers between computers, multiple tabbed windows for the same server (open a new window, switch tabs without losing content, a tab closes when disconnected), version shown in the top-left brand area, Chinese input and 10 eye-care themes",
     "credit": "[beijinghulei139](https://github.com/beijinghulei139)"
   },
   "zh-CN": {
     "title": "Minimax SSH",
-    "description": "在 MiniMax Code 内管理 SSH 服务器并打开交互式终端：本地加密保存密码、地址默认掩码可点开、自定义服务器分类（分类卡片进入后查看该分类下的服务器，服务器可移动到任意分类）、已连接服务器的 CPU 与内存占用、通过 SFTP 上传文件或文件夹（保留目录结构）到当前目录并可选后续同名文件不再询问、用主密码导出/导入加密备份文件以便跨电脑恢复服务器列表、同一服务器可点「开新窗」打开独立窗口并以标签页切换且断开后自动关闭、中文输入与 10 套护眼配色",
+    "description": "在 MiniMax Code 内管理 SSH 服务器并打开交互式终端：本地加密保存密码、地址默认掩码可点开、圆角卡片式服务器列表、自定义服务器分类（分类卡片进入后查看该分类下的服务器，服务器可移动到任意分类）、已连接服务器卡片以状态条显示 CPU 使用率、内存使用率与总量和空闲内存、磁盘使用率与总空间和空闲空间、通过 SFTP 上传文件或文件夹（保留目录结构）到当前目录并可选后续同名文件不再询问、用主密码导出/导入加密备份文件以便跨电脑恢复服务器列表、同一服务器可点「开新窗」打开独立窗口并以标签页切换且断开后自动关闭、左上角显示当前版本号、中文输入与 10 套护眼配色",
     "credit": "[beijinghulei139](https://github.com/beijinghulei139)",
     "readme": "README.zh-CN.md"
   }
