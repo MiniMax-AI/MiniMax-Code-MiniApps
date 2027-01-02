@@ -13,7 +13,7 @@ import {
   decryptPassword,
   appendHistorySample,
 } from './store.mjs';
-import { runRemote, SshError } from './ssh.mjs';
+import { runRemote, SshError, closeActiveConnections } from './ssh.mjs';
 import { collectOverview, collectActivity } from './collect.mjs';
 
 const CLIENT_DIR = 'miniapp/client';
@@ -236,7 +236,10 @@ export async function start(context) {
     if (method === 'POST' && pathname === '/api/connection') {
       const body = await readJsonBody(request);
       const result = await handleConnectionSave(body);
-      if (result.ok) overviewCache = null;
+      if (result.ok) {
+        overviewCache = null;
+        activityCache.clear();
+      }
       sendJson(response, 200, result);
       return true;
     }
@@ -387,7 +390,11 @@ export async function start(context) {
     if (disposed) return;
     disposed = true;
     context.signal.removeEventListener('abort', onAbort);
-    await new Promise((resolve) => server.close(() => resolve()));
+    closeActiveConnections();
+    await new Promise((resolve) => {
+      server.close(() => resolve());
+      server.closeAllConnections?.();
+    });
   };
   const onAbort = () => {
     void dispose();

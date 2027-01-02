@@ -4,6 +4,18 @@ const require = createRequire(import.meta.url);
 const { Client } = require('./vendor/ssh2');
 
 const MAX_OUTPUT_BYTES = 6 * 1024 * 1024;
+const activeClients = new Set();
+
+export function closeActiveConnections() {
+  for (const active of activeClients) {
+    try {
+      active.destroy();
+    } catch {
+      /* ignore */
+    }
+  }
+  activeClients.clear();
+}
 
 export class SshError extends Error {
   constructor(code, message, extra = {}) {
@@ -34,6 +46,7 @@ export function runRemote(connection, password, command, options = {}) {
 
   return new Promise((resolve, reject) => {
     const client = new Client();
+    activeClients.add(client);
     let settled = false;
     let presented = null;
     let stdout = '';
@@ -44,6 +57,7 @@ export function runRemote(connection, password, command, options = {}) {
     const finish = (error, value) => {
       if (settled) return;
       settled = true;
+      activeClients.delete(client);
       if (timer) clearTimeout(timer);
       try {
         client.end();

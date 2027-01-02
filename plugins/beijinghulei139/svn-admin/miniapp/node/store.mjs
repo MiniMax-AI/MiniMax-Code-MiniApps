@@ -22,7 +22,7 @@ function dataPath(name) {
 
 function atomicWriteJson(file, value) {
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(value, null, 2), 'utf8');
+  fs.writeFileSync(tmp, JSON.stringify(value, null, 2), { encoding: 'utf8', mode: 0o600 });
   fs.renameSync(tmp, file);
 }
 

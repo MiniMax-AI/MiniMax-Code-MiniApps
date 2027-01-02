@@ -15,13 +15,14 @@ Copy this directory, including the hidden `.minimax-plugin/`, into the MiniMax C
 ## Tested environment
 
 - MiniMax Code 0.8.8 desktop on Windows 10 (10.0.26300 x64).
+- MiniMax Code 3.1.31 desktop on macOS 27.3.1 with Node 24.15.0: the renamed plugin/UI, the first-connect host-key fingerprint prompt (`SHA256:<base64>` format, matching `ssh-keygen -lf`), connection form draft prefill and password reuse, and the 16px card spacing were verified in the Browser against a local mock SSH server, and `npm run check` passed.
 - Published with `miniapp publish`, checked with `miniapp inspect`, and opened with `miniapp open`. The Browser acceptance exercise covered:
   - live SSH read from a CentOS 7 / Subversion 1.7.14 server with 11 repositories under `/data/svncode`: repository counts, revisions, per-repository sizes, disk usage, and running `svnserve` state rendered;
   - 30-day and 90-day commit activity, repository selection, and the empty state for a repository with no commits in range;
   - repository name filter (matching rows and the no-match empty state);
   - switching between a dark theme and a light theme, theme/view persistence after reload, and the recent-commit list expansion (15 to 40 rows);
   - no console errors and all page API requests returned 200.
-- Not verified: submitting the connection form and confirming a new host-key fingerprint through the Browser page (the server-side save and host-key trust flow was exercised over local HTTP); SSH servers other than CentOS 7 / Subversion 1.7.14; write operations (not part of this read-only release).
+- Not verified: SSH servers other than CentOS 7 / Subversion 1.7.14; write operations (not part of this read-only release).
 
 ## Data & access
 

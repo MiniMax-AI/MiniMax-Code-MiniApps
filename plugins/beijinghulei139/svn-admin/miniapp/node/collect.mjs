@@ -1,4 +1,4 @@
-﻿import { runRemote } from './ssh.mjs';
+import { runRemote } from './ssh.mjs';
 
 export const SVN_ROOT = '/data/svncode';
 
