@@ -1,0 +1,14 @@
+{
+  "section": "life",
+  "en": {
+    "title": "Remote Sensing Digital Image Processing · Exam Sprint Board",
+    "description": "One-page final-exam review for Remote Sensing Digital Image Processing: 22 review questions with answer cards, 7 chapters of close-read notes, an exam-scope outline with calculation templates and essay frameworks, and a numbers-and-formulas quick-reference table, all searchable, with per-question progress that survives a restart",
+    "credit": "[Lucascr647](https://github.com/Lucascr647)"
+  },
+  "zh-CN": {
+    "title": "遥感数字图像处理 · 期末冲刺台",
+    "description": "《遥感数字图像处理》期末复习一体化页面：22 道复习题答题卡、7 章课件精读笔记、考试范围总表与计算题模板、核心公式速查表，全站可搜，题目掌握进度跨重启保留",
+    "credit": "[Lucascr647](https://github.com/Lucascr647)",
+    "readme": "README.zh-CN.md"
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "rs-exam-sprint",
+  "displayName": "遥感数字图像处理 · 期末冲刺台",
+  "version": "1.0.0",
+  "description": "《遥感数字图像处理》期末复习一体化台：22 道押题逐题答题卡、7 章课件精读笔记、考点清单、简答背诵清单、计算题模板与核心公式速查表，支持全站检索与掌握进度记录。",
+  "author": "lucascr647",
+  "icon": "icon.png",
+  "category": "Education",
+  "exampleQueries": [
+    "打开遥感数字图像处理期末冲刺台",
+    "遥感数字图像处理有哪些必考点",
+    "查一下 K-T 变换的三个视面"
+  ],
+  "apps": [],
+  "mcpServers": [],
+  "skills": []
+}
