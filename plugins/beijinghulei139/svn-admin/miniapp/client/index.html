@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="deep-black">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Minimax-code-SVN仓库远程管理面板</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23101214'/%3E%3Cpath d='M9 9h14v5H14v4h9v5H9z' fill='%239aa7b4'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="/app.css" />
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">跳到主要内容</a>
+
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z" />
+              <path d="M8 12h8M8 16h5" />
+            </svg>
+          </span>
+          <div class="brand-text">
+            <h1>Minimax-code-SVN仓库远程管理面板</h1>
+            <p id="subtitle" class="subtitle">只读监控 · 正在读取连接配置</p>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <span id="conn-pill" class="pill" hidden></span>
+          <button id="settings-btn" class="btn secondary" type="button" hidden>连接设置</button>
+          <button
+            id="theme-btn"
+            class="btn secondary"
+            type="button"
+            aria-expanded="false"
+            aria-controls="theme-panel"
+          >
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="8" />
+              <path d="M12 4v16" />
+              <path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor" stroke="none" />
+            </svg>
+            <span>主题</span>
+          </button>
+          <button id="refresh-btn" class="btn primary" type="button" hidden>
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M20 12a8 8 0 1 1-2.34-5.66" />
+              <path d="M20 4v5h-5" />
+            </svg>
+            <span>刷新</span>
+          </button>
+        </div>
+      </div>
+
+      <section id="theme-panel" class="theme-panel" aria-label="界面主题" hidden>
+        <div class="theme-panel-head">
+          <div>
+            <h2>护眼主题</h2>
+            <p class="muted small">14 套配色，选择会立即生效并记住。</p>
+          </div>
+          <button id="theme-close" class="btn ghost" type="button" aria-label="关闭主题面板">关闭</button>
+        </div>
+        <div id="theme-grid" class="theme-grid" role="group" aria-label="选择主题"></div>
+      </section>
+    </header>
+
+    <main id="main" class="page" tabindex="-1">
+      <p id="global-status" class="status-line" role="status" aria-live="polite" hidden></p>
+
+      <section id="setup-view" class="panel setup" aria-labelledby="setup-title" hidden>
+        <div class="section-head">
+          <div>
+            <h2 id="setup-title">连接 SVN 服务器</h2>
+            <p class="muted">
+              M1 只读看板通过 SSH 读取服务器上的仓库信息。登录密码只以加密形式保存在本机，不会出现在页面或日志中。
+            </p>
+          </div>
+        </div>
+
+        <form id="connection-form" class="form" novalidate>
+          <div class="form-grid">
+            <div class="field">
+              <label for="conn-host">主机地址</label>
+              <input id="conn-host" name="host" type="text" autocomplete="off" spellcheck="false" placeholder="例如 192.168.1.10 或 svn.example.com" required />
+              <p class="hint" id="hint-host">服务器 IP 或域名</p>
+            </div>
+            <div class="field">
+              <label for="conn-port">SSH 端口</label>
+              <input id="conn-port" name="port" type="number" inputmode="numeric" min="1" max="65535" placeholder="22" required />
+              <p class="hint" id="hint-port">sshd 监听端口，默认 22</p>
+            </div>
+            <div class="field">
+              <label for="conn-user">用户名</label>
+              <input id="conn-user" name="username" type="text" autocomplete="off" spellcheck="false" placeholder="例如 root" required />
+              <p class="hint" id="hint-user">需要能读取 /data/svncode 的登录账号</p>
+            </div>
+            <div class="field">
+              <label for="conn-password">登录密码</label>
+              <input id="conn-password" name="password" type="password" autocomplete="current-password" placeholder="输入 SSH 登录密码" />
+              <p class="hint" id="hint-password">密码以加密形式保存在本机，留空即沿用已保存的密码</p>
+            </div>
+          </div>
+
+          <div id="form-error" class="form-error" role="alert" hidden></div>
+
+          <div id="trust-box" class="trust-box" hidden>
+            <h3>确认服务器主机指纹</h3>
+            <p class="muted">
+              这是第一次连接该主机。请先与服务器管理员核对下面的指纹；确认后才会发送登录凭据。
+            </p>
+            <code id="trust-fingerprint" class="fingerprint"></code>
+            <div class="form-actions">
+              <button id="trust-cancel" class="btn secondary" type="button">取消</button>
+              <button id="trust-confirm" class="btn primary" type="button">信任并连接</button>
+            </div>
+          </div>
+
+          <div class="form-actions">
+            <button id="setup-cancel" class="btn secondary" type="button" hidden>返回看板</button>
+            <button id="save-connection" class="btn primary" type="submit">测试并保存连接</button>
+          </div>
+        </form>
+      </section>
+
+      <div id="dashboard-view" hidden>
+        <section class="kpi-grid" aria-labelledby="kpi-title">
+          <h2 id="kpi-title" class="sr-only">关键指标</h2>
+          <article class="kpi">
+            <p class="kpi-label">仓库数量</p>
+            <p class="kpi-value" id="kpi-repos">—</p>
+            <p class="kpi-sub" id="kpi-repos-sub">等待加载</p>
+          </article>
+          <article class="kpi">
+            <p class="kpi-label" id="kpi-commits-label">近 90 天提交</p>
+            <p class="kpi-value" id="kpi-commits">—</p>
+            <p class="kpi-sub" id="kpi-commits-sub">等待加载</p>
+          </article>
+          <article class="kpi">
+            <p class="kpi-label">仓库占用</p>
+            <p class="kpi-value" id="kpi-size">—</p>
+            <p class="kpi-sub" id="kpi-size-sub">等待加载</p>
+          </article>
+          <article class="kpi">
+            <p class="kpi-label">磁盘剩余</p>
+            <p class="kpi-value" id="kpi-disk">—</p>
+            <p class="kpi-sub" id="kpi-disk-sub">等待加载</p>
+          </article>
+        </section>
+
+        <section class="panel service-panel" aria-labelledby="service-title">
+          <div class="service-head">
+            <div class="service-title-wrap">
+              <h2 id="service-title">svnserve 服务</h2>
+              <span id="service-state" class="pill">加载中</span>
+            </div>
+            <p class="muted small" id="service-meta">正在读取服务状态…</p>
+          </div>
+          <dl class="service-grid">
+            <div>
+              <dt>监听端口</dt>
+              <dd id="service-port">—</dd>
+            </div>
+            <div>
+              <dt>进程号</dt>
+              <dd id="service-pid">—</dd>
+            </div>
+            <div>
+              <dt>SSH 连接</dt>
+              <dd id="service-conn">—</dd>
+            </div>
+            <div class="wide">
+              <dt>启动命令</dt>
+              <dd id="service-cmd" class="mono">—</dd>
+            </div>
+          </dl>
+        </section>
+
+        <section class="panel" aria-labelledby="repos-title">
+          <div class="section-head">
+            <div>
+              <h2 id="repos-title">仓库总览</h2>
+              <p class="muted small">共 <span id="repos-count">0</span> 个仓库，按最近提交时间排序。</p>
+            </div>
+            <div class="toolbar">
+              <label class="sr-only" for="repo-search">筛选仓库</label>
+              <input id="repo-search" class="search-input" type="search" placeholder="筛选仓库名" autocomplete="off" />
+            </div>
+          </div>
+          <div id="repos-error" class="state-block error" role="alert" hidden></div>
+          <div id="repos-loading" class="state-block loading" role="status">正在读取仓库信息…</div>
+          <div id="repos-empty" class="state-block empty" hidden>没有匹配的仓库</div>
+          <div class="table-wrap" id="repos-table-wrap" hidden>
+            <table class="data-table" aria-labelledby="repos-title">
+              <thead>
+                <tr>
+                  <th scope="col">仓库</th>
+                  <th scope="col">svn:// 地址</th>
+                  <th scope="col" class="num">最新版本</th>
+                  <th scope="col">最近提交</th>
+                  <th scope="col" class="num">占用空间</th>
+                  <th scope="col">操作</th>
+                </tr>
+              </thead>
+              <tbody id="repos-body"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="panel" aria-labelledby="capacity-title">
+          <div class="section-head">
+            <div>
+              <h2 id="capacity-title">容量分布</h2>
+              <p class="muted small">数据目录 /data/svncode 与所在磁盘的使用情况。</p>
+            </div>
+          </div>
+          <div id="capacity-error" class="state-block error" role="alert" hidden></div>
+          <div id="capacity-loading" class="state-block loading" role="status">正在统计容量…</div>
+          <div id="capacity-content" hidden>
+            <div class="disk-block">
+              <div class="disk-top">
+                <span>磁盘使用</span>
+                <span id="disk-text" class="muted small">—</span>
+              </div>
+              <div
+                class="meter"
+                id="disk-meter"
+                role="progressbar"
+                aria-label="磁盘使用率"
+                aria-valuemin="0"
+                aria-valuemax="100"
+                aria-valuenow="0"
+              >
+                <span id="disk-meter-fill"></span>
+              </div>
+              <p id="disk-detail" class="muted small">—</p>
+            </div>
+            <h3 class="subhead">各仓库占用</h3>
+            <div id="size-bars" class="bars" aria-label="各仓库占用空间"></div>
+            <p id="capacity-history" class="muted small history-note"></p>
+          </div>
+        </section>
+
+        <section class="panel" aria-labelledby="activity-title">
+          <div class="section-head">
+            <div>
+              <h2 id="activity-title">提交活跃</h2>
+              <p class="muted small">按提交记录统计（北京时间），数据来自 svn log 作者与时间。</p>
+            </div>
+            <div class="toolbar wrap">
+              <div class="segmented" id="range-group" role="group" aria-label="时间范围">
+                <button type="button" class="seg-btn" data-days="30" aria-pressed="false">30 天</button>
+                <button type="button" class="seg-btn" data-days="90" aria-pressed="true">90 天</button>
+                <button type="button" class="seg-btn" data-days="365" aria-pressed="false">1 年</button>
+                <button type="button" class="seg-btn" data-days="all" aria-pressed="false">全部</button>
+              </div>
+              <label class="sr-only" for="activity-repo">仓库筛选</label>
+              <select id="activity-repo" class="select-input">
+                <option value="all">全部仓库</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="activity-error" class="state-block error" role="alert" hidden></div>
+          <div id="activity-loading" class="state-block loading" role="status">正在读取提交记录…</div>
+          <div id="activity-empty" class="state-block empty" hidden>所选范围内没有提交记录</div>
+          <div id="activity-content" hidden>
+            <div class="activity-summary">
+              <div class="stat">
+                <span class="stat-label">提交总数</span>
+                <span class="stat-value" id="activity-total">0</span>
+              </div>
+              <div class="stat">
+                <span class="stat-label">活跃仓库</span>
+                <span class="stat-value" id="activity-repos">0</span>
+              </div>
+              <div class="stat">
+                <span class="stat-label">参与作者</span>
+                <span class="stat-value" id="activity-authors">0</span>
+              </div>
+            </div>
+
+            <div class="chart-grid">
+              <div class="chart-card">
+                <div class="chart-head">
+                  <h3>提交趋势</h3>
+                  <span class="muted small" id="chart-range-label"></span>
+                </div>
+                <div id="commit-chart" class="column-chart" role="img" aria-label="提交趋势柱状图"></div>
+                <div id="chart-axis" class="chart-axis" aria-hidden="true"></div>
+                <p class="muted small" id="chart-peak"></p>
+                <details class="chart-details">
+                  <summary>查看每日数据</summary>
+                  <div id="daily-table" class="daily-table-wrap"></div>
+                </details>
+              </div>
+              <div class="chart-card">
+                <div class="chart-head">
+                  <h3>作者分布</h3>
+                  <span class="muted small">提交次数</span>
+                </div>
+                <div id="author-bars" class="bars" aria-label="作者提交次数"></div>
+              </div>
+            </div>
+
+            <div class="section-subhead">
+              <h3>最近提交</h3>
+              <button id="recent-toggle" class="btn ghost" type="button" hidden>显示全部</button>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table" aria-label="最近提交记录">
+                <thead>
+                  <tr>
+                    <th scope="col">时间</th>
+                    <th scope="col">仓库</th>
+                    <th scope="col" class="num">版本</th>
+                    <th scope="col">作者</th>
+                    <th scope="col">提交说明</th>
+                  </tr>
+                </thead>
+                <tbody id="recent-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <footer class="page-foot muted small">
+          <span id="generated-at">—</span>
+          <span>· 只读模式（M1），不修改服务器上的任何配置或仓库。</span>
+        </footer>
+      </div>
+    </main>
+  </body>
+</html>
