@@ -1,4 +1,5 @@
 {
+  "section": "code",
   "en": {
     "title": "SVN Repository Browser",
     "description": "Connect to a remote SVN repository with a URL, username and password, browse directories, read text and image files, view recent commits and copy the current directory URL; saved repositories are kept encrypted locally for one-click reconnect; includes 8 eye-care themes",
