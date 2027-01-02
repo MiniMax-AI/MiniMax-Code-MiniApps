@@ -1,0 +1,14 @@
+{
+  "section": "media",
+  "en": {
+    "title": "Transparent Drawing Board",
+    "description": "A transparent canvas for sketching over any window: correction mode turns shaky strokes into straight lines, smooth curves or corner-keeping polylines and trims crossings, saves the page plus strokes as a note image, and turns sketches into finished images with the H3 image model",
+    "credit": "[xrh001108](https://github.com/xrh001108)"
+  },
+  "zh-CN": {
+    "title": "透明画板",
+    "description": "在透明画布上用鼠标随手绘图：矫正模式把歪扭手绘线修成直线、平滑曲线或保留折角的折线并修剪交叉处线头；支持把当前页面与笔画合并保存为笔记图，也可把草稿提交 H3 图像模型生成成图",
+    "credit": "[xrh001108](https://github.com/xrh001108)",
+    "readme": "README.zh-CN.md"
+  }
+}
