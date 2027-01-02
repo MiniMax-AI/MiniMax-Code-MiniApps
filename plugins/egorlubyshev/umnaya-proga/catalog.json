@@ -1,0 +1,13 @@
+{
+  "section": "life",
+  "en": {
+    "title": "Умная прога",
+    "description": "A 16-week strength training program Mini App: working weights for every week are calculated from your test-week results.",
+    "credit": "[EgorLubyshev](https://github.com/EgorLubyshev)"
+  },
+  "zh-CN": {
+    "title": "Умная прога",
+    "description": "16 周力量训练计划应用：根据测试周成绩自动计算后面各周的训练重量。",
+    "credit": "[EgorLubyshev](https://github.com/EgorLubyshev)"
+  }
+}
