@@ -1,5 +1,5 @@
 {
-  "legacyOrder": 9,
+  "section": "agents",
   "en": {
     "title": "DeepSeek Chat Migration",
     "description": "Preview official DeepSeek web exports locally, restore branches and attachments, and import selected conversations as native MiniMax Code sessions with a bundled importer",

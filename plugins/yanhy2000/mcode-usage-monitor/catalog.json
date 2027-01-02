@@ -1,5 +1,5 @@
 {
-  "legacyOrder": 18,
+  "section": "usage",
   "en": {
     "title": "Token Usage Board",
     "description": "Watch local Token usage, output speed, and cache hit rate in near real time; filter by time range, model, and session",

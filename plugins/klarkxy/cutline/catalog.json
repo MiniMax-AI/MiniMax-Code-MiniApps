@@ -1,5 +1,6 @@
 {
-  "legacyOrder": 14,
+  "section": "media",
+  "featured": 5,
   "en": {
     "title": "Cutline",
     "description": "Browser-based video editor: timeline cuts, captions, motion graphics, grading and export, cut from chat by the Agent",

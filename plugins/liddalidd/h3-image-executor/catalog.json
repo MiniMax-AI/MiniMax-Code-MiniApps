@@ -1,5 +1,5 @@
 {
-  "legacyOrder": 44,
+  "section": "media",
   "en": {
     "title": "H3-Image-Executor",
     "description": "Turn one sentence into verified 4K images: it plans the shot list, searches for reference images, generates, reviews each image by looking at it, corrects colour cast, runs a bounded fix loop and delivers the result with an acceptance report; multi-image runs generate a character sheet first so the same subject stays the same subject. Needs an H3-Image endpoint and key you configure yourself. Requires MiniMax Code 3.1.6 or later",

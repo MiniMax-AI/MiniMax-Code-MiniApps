@@ -1,5 +1,5 @@
 {
-  "legacyOrder": 31,
+  "section": "agents",
   "en": {
     "title": "OpenViking Mini Studio",
     "description": "Browse and search your OpenViking context read-only, preview it, and add selected URIs or content to the chat",

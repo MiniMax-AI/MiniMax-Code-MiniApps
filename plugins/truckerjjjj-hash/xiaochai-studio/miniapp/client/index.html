@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>小柴生图</title>
+    <link rel="stylesheet" href="/assets/styles.css" />
+  </head>
+  <body>
+    <div class="page">
+      <header class="page-header">
+        <div class="header-text">
+          <h1>小柴生图</h1>
+          <p class="subtitle">用小柴账号的 API Key 生成图片和视频，按张或按秒计费，失败自动退款。</p>
+        </div>
+        <div class="header-actions">
+          <span id="balancePill" class="pill" role="status">
+            <span class="dot" aria-hidden="true"></span>
+            <span id="balanceText">检查中…</span>
+          </span>
+          <button id="openSettingsBtn" class="btn secondary" type="button">API 设置</button>
+        </div>
+      </header>
+
+      <section id="keyBanner" class="banner" aria-label="API Key 提示" hidden>
+        <div class="banner-text">
+          <strong>还没有配置小柴 API Key。</strong>
+          <span>先到小柴生图 API 控制台充值并创建密钥，再点右侧按钮保存到本机。</span>
+        </div>
+        <button id="bannerKeyBtn" class="btn primary" type="button">配置 API Key</button>
+      </section>
+
+      <div class="tabs" role="tablist" aria-label="工作区">
+        <button class="tab" role="tab" id="tab-image" aria-controls="panel-image" aria-selected="true" type="button">图片</button>
+        <button class="tab" role="tab" id="tab-video" aria-controls="panel-video" aria-selected="false" tabindex="-1" type="button">视频</button>
+        <button class="tab" role="tab" id="tab-tasks" aria-controls="panel-tasks" aria-selected="false" tabindex="-1" type="button">记录 <span id="taskCount" class="tab-count">0</span></button>
+      </div>
+
+      <main>
+        <section id="panel-image" class="panel" role="tabpanel" aria-labelledby="tab-image">
+          <div class="workspace">
+            <form id="imageForm" class="card form-card" novalidate>
+              <h2>生成图片</h2>
+              <div class="field">
+                <label for="imageModel">模型</label>
+                <select id="imageModel"></select>
+                <p id="imageModelMeta" class="hint">正在加载模型…</p>
+                <button id="imageModelsRetry" class="btn link" type="button" hidden>重新加载模型</button>
+              </div>
+              <div class="field">
+                <label for="imagePrompt">提示词</label>
+                <textarea id="imagePrompt" rows="5" maxlength="8000" placeholder="描述画面主体、风格、光线和构图，例如：月光下的海港，印象派油画"></textarea>
+              </div>
+              <div class="row2">
+                <div class="field">
+                  <label for="imageSize">尺寸</label>
+                  <input id="imageSize" type="text" list="sizeList" value="1024x1024" placeholder="宽x高" autocomplete="off" />
+                  <datalist id="sizeList">
+                    <option value="1024x1024"></option>
+                    <option value="1024x1536"></option>
+                    <option value="1536x1024"></option>
+                    <option value="2048x2048"></option>
+                    <option value="2048x1152"></option>
+                    <option value="1152x2048"></option>
+                    <option value="3840x2160"></option>
+                    <option value="2160x3840"></option>
+                    <option value="2880x2880"></option>
+                  </datalist>
+                </div>
+                <div class="field">
+                  <label for="imageN">数量</label>
+                  <select id="imageN">
+                    <option value="1">1 张</option>
+                    <option value="2">2 张</option>
+                    <option value="3">3 张</option>
+                    <option value="4">4 张</option>
+                  </select>
+                </div>
+              </div>
+              <p class="hint">GPT Image 系列可填任意宽x高（16 的倍数，最长边 ≤ 3840）；其他模型请用常用尺寸。</p>
+              <div class="field">
+                <label for="imageRefs">参考图（可选，用于改图，最多 4 张）</label>
+                <input id="imageRefs" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple />
+                <div id="imageRefsPreview" class="refs" aria-live="polite"></div>
+              </div>
+              <p id="imageError" class="form-error" role="alert" hidden></p>
+              <div class="form-footer">
+                <span id="imageCost" class="hint"></span>
+                <button id="imageSubmit" class="btn primary" type="submit">生成图片</button>
+              </div>
+            </form>
+
+            <aside class="card recent-card" aria-labelledby="imageRecentTitle">
+              <h2 id="imageRecentTitle">最近图片</h2>
+              <div id="imageRecent" class="media-list"></div>
+            </aside>
+          </div>
+        </section>
+
+        <section id="panel-video" class="panel" role="tabpanel" aria-labelledby="tab-video" hidden>
+          <div class="workspace">
+            <form id="videoForm" class="card form-card" novalidate>
+              <h2>生成视频</h2>
+              <div class="field">
+                <label for="videoModel">模型</label>
+                <select id="videoModel"></select>
+                <p id="videoModelMeta" class="hint">正在加载模型…</p>
+                <button id="videoModelsRetry" class="btn link" type="button" hidden>重新加载模型</button>
+              </div>
+              <div class="field">
+                <label for="videoPrompt">提示词</label>
+                <textarea id="videoPrompt" rows="5" maxlength="8000" placeholder="描述画面、镜头运动、对白或环境音，例如：黄昏的海边，一只柴犬追着浪花奔跑，镜头缓慢跟随"></textarea>
+              </div>
+              <div class="row3">
+                <div class="field">
+                  <label for="videoSeconds">时长</label>
+                  <select id="videoSeconds"></select>
+                </div>
+                <div class="field">
+                  <label for="videoAspect">画幅</label>
+                  <select id="videoAspect"></select>
+                </div>
+                <div class="field">
+                  <label for="videoResolution">清晰度</label>
+                  <select id="videoResolution"></select>
+                </div>
+              </div>
+              <p class="hint">时长、画幅和清晰度来自所选模型的支持范围。视频是异步任务，通常 2–10 分钟完成。</p>
+              <div class="field">
+                <label for="videoRefs">参考图（可选，最多 4 张）</label>
+                <input id="videoRefs" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple />
+                <div id="videoRefsPreview" class="refs" aria-live="polite"></div>
+              </div>
+              <p id="videoError" class="form-error" role="alert" hidden></p>
+              <div class="form-footer">
+                <span id="videoCost" class="hint"></span>
+                <button id="videoSubmit" class="btn primary" type="submit">生成视频</button>
+              </div>
+            </form>
+
+            <aside class="card recent-card" aria-labelledby="videoRecentTitle">
+              <h2 id="videoRecentTitle">最近视频</h2>
+              <div id="videoRecent" class="media-list"></div>
+            </aside>
+          </div>
+        </section>
+
+        <section id="panel-tasks" class="panel" role="tabpanel" aria-labelledby="tab-tasks" hidden>
+          <div class="tasks-toolbar">
+            <h2>全部记录</h2>
+            <button id="refreshTasksBtn" class="btn secondary" type="button">刷新</button>
+          </div>
+          <p id="tasksError" class="form-error" role="alert" hidden></p>
+          <div id="taskList" class="task-list" aria-live="polite"></div>
+        </section>
+      </main>
+    </div>
+
+    <dialog id="settingsDialog" class="dialog" aria-labelledby="settingsTitle">
+      <div class="dialog-head">
+        <h2 id="settingsTitle">API 设置</h2>
+        <button id="settingsCloseBtn" class="icon-btn" type="button" aria-label="关闭设置">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <path d="M6 6l12 12M18 6L6 18" />
+          </svg>
+        </button>
+      </div>
+      <form id="keyForm" novalidate>
+        <p class="hint">
+          在 <a href="https://rainbowchaii.com/open/#start" target="_blank" rel="noopener noreferrer">小柴生图 API 控制台</a> 充值并创建 API Key（sk-xc-…）。密钥只保存在本机这个 Mini App 的数据目录，不会回显到页面或日志。
+        </p>
+        <div class="field">
+          <label for="apiKeyInput">API Key</label>
+          <input id="apiKeyInput" type="password" autocomplete="off" spellcheck="false" placeholder="sk-xc-…" />
+        </div>
+        <p id="keyError" class="form-error" role="alert" hidden></p>
+        <div class="dialog-actions">
+          <button id="keyCancelBtn" class="btn secondary" type="button" data-close>关闭</button>
+          <button id="keySaveBtn" class="btn primary" type="submit">保存并验证</button>
+        </div>
+      </form>
+      <section id="keyInfo" hidden>
+        <dl class="key-facts">
+          <div><dt>已保存密钥</dt><dd id="keyHintText">—</dd></div>
+          <div><dt>账户余额</dt><dd id="balanceValue">—</dd></div>
+          <div><dt>当前可用</dt><dd id="availableValue">—</dd></div>
+          <div id="quotaRow" hidden><dt>密钥额度</dt><dd id="quotaValue">—</dd></div>
+          <div id="dgxRow" hidden><dt>仅限自有算力</dt><dd id="dgxValue">—</dd></div>
+        </dl>
+        <p id="keyStatusNote" class="hint" role="status"></p>
+        <p id="keyError2" class="form-error" role="alert" hidden></p>
+        <div class="dialog-actions">
+          <button id="keyRemoveBtn" class="btn danger" type="button">移除密钥</button>
+          <button id="keyCloseBtn" class="btn primary" type="button" data-close>完成</button>
+        </div>
+      </section>
+    </dialog>
+
+    <dialog id="confirmDialog" class="dialog" aria-labelledby="confirmTitle">
+      <h2 id="confirmTitle">确认操作</h2>
+      <p id="confirmMessage" class="confirm-text"></p>
+      <div class="dialog-actions">
+        <button id="confirmCancelBtn" class="btn secondary" type="button">取消</button>
+        <button id="confirmOkBtn" class="btn danger-solid" type="button">确认</button>
+      </div>
+    </dialog>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+    <script src="/assets/app.js"></script>
+  </body>
+</html>

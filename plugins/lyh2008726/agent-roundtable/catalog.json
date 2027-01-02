@@ -1,4 +1,5 @@
 {
+  "section": "agents",
   "en": {
     "title": "Agent Roundtable",
     "description": "Seat several Agents in one room: they take turns, split the work on a shared task board, and a moderator closes the goal.",

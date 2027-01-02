@@ -1,5 +1,5 @@
 {
-  "legacyOrder": 46,
+  "section": "office",
   "en": {
     "title": "FactScribe Paper Workbench",
     "description": "A local workbench for writing papers: open your manuscript projects, read the check report, the fact ledger and the knowledge base, and let the assistant propose edits you approve before anything reaches the file. 17 MCP tools, read-mostly by design; every write is gated by your confirmation. Requires MiniMax Code 3.1.2 or later",

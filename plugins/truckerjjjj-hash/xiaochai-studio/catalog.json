@@ -1,0 +1,14 @@
+{
+  "section": "media",
+  "en": {
+    "title": "Xiaochai Studio",
+    "description": "Generate images and videos with the Xiaochai Image API: live model catalog with prices, reference-image edits, async video jobs, local history and downloads.",
+    "credit": "[truckerjjjj-hash](https://github.com/truckerjjjj-hash)"
+  },
+  "zh-CN": {
+    "title": "小柴生图",
+    "description": "用小柴生图 API 生成图片和视频：实时模型与价格、参考图改图、异步视频任务、本地记录与下载。",
+    "credit": "[truckerjjjj-hash](https://github.com/truckerjjjj-hash)",
+    "readme": "README.zh-CN.md"
+  }
+}

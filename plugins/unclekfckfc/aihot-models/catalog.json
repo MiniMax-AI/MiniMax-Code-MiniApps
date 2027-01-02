@@ -1,4 +1,5 @@
 {
+  "section": "usage",
   "en": {
     "title": "AIHOT Global Models",
     "description": "Dashboard of global and Chinese model releases, upgrades, and capability changes from AIHOT's public feed, with search, filters, and on-demand refresh.",

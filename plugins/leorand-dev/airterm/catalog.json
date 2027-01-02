@@ -1,4 +1,5 @@
 {
+  "section": "code",
   "en": {
     "title": "AirTerm",
     "description": "Keep SSH, RDP and VNC hosts in one list and connect from inside MiniMax Code: a full terminal, an in-page WASM RDP engine with a guacd fallback, VNC, and an Ask Agent button that explains what went wrong",

@@ -1,4 +1,5 @@
 {
+  "section": "code",
   "en": {
     "title": "VS Code Web",
     "description": "Open a full VS Code Web editor beside the conversation: the current project folder, extensions, terminal and Git, served by a local VS Code Server the plugin installs and runs for you.",

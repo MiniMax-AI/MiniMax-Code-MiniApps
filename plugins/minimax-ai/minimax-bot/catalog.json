@@ -1,5 +1,6 @@
 {
-  "legacyOrder": 26,
+  "section": "agents",
+  "featured": 1,
   "en": {
     "title": "MiniMax Bot",
     "description": "**Official plugin** that turns MiniMax Code into an always-on team of Bots: a Chief Bot builds the team, group chats hand work between members with `@` mentions, and every Bot has its own memory, scheduled tasks, and usage stats. Requires MiniMax Code 3.1.2 or later",

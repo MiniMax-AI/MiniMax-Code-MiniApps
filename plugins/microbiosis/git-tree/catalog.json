@@ -1,5 +1,5 @@
 {
-  "legacyOrder": 21,
+  "section": "code",
   "en": {
     "title": "Git Commit Tree",
     "description": "Inspect a local Git repo's commit history with a swim-lane graph, branches/tags, commit detail, and per-file change stats; persisted filter preferences and optional auto-refresh",

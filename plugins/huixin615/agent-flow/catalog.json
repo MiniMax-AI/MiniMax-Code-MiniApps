@@ -1,5 +1,5 @@
 {
-  "legacyOrder": 36,
+  "section": "agents",
   "en": {
     "title": "Agent Flow",
     "description": "Import this plugin's Hook event file to inspect native task calls and sub-agent lifecycles, with exact task-to-child links when IDs are available. Choose a recorded chat or the latest imported record; no Host session files are opened. Requires MiniMax Code 3.1.4 or later",

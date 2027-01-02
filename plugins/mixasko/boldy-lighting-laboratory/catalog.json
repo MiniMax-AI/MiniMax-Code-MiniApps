@@ -1,4 +1,5 @@
 {
+  "section": "media",
   "en": {
     "title": "Boldy Lighting Laboratory",
     "description": "A Three.js physical-lighting reference on a 3D mannequin: 13 illustrative lighting presets with key-light, ambient/fill, exposure, camera, head and facial-morph controls, and saved lighting recipes. Bring your own mannequin GLB.",

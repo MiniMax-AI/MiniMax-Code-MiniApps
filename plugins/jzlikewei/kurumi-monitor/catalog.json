@@ -1,7 +1,7 @@
 {
-  "legacyOrder": 40,
+  "section": "code",
   "en": {
-    "title": "本机大盘 · Local Market Board",
+    "title": "Local Market Board",
     "description": "Watch your own machine as a stock terminal: CPU, GPU, temperature, memory, disk, network and every running process become listed stocks with live candlesticks, moving averages, a watchlist, a leaderboard and a trade tape, on macOS and Windows. Requires minimax Code 3.1.2 or later",
     "credit": "[jzlikewei](https://github.com/jzlikewei)"
   },

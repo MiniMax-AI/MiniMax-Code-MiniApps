@@ -1,5 +1,5 @@
 {
-  "legacyOrder": 3,
+  "section": "office",
   "en": {
     "title": "Kuaishou Live Assistant",
     "description": "A desktop-style control panel for Kuaishou livestream sellers: account authorization, product sourcing, auto add/rotate, follow assistant and local run logs",

@@ -1,4 +1,5 @@
 {
+  "section": "usage",
   "en": {
     "title": "Execution Model Comparison Board",
     "description": "Compare candidate execution models under one guidance model with weighted scoring, then keep the resulting selection rules.",

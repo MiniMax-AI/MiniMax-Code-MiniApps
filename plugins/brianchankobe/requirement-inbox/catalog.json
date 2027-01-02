@@ -1,4 +1,5 @@
 {
+  "section": "office",
   "en": {
     "title": "Requirement Inbox",
     "description": "A personal parking lot for ideas, requirements and desires: capture one in seconds and keep it parked so it stops interrupting you, then push exactly one thing at a time. Filter by status and type, sort by priority or creation time, export the whole board as JSON or Markdown, and import a JSON backup that merges by id.",

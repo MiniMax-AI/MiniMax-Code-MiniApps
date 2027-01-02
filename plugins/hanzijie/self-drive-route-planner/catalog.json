@@ -1,5 +1,6 @@
 {
-  "legacyOrder": 20,
+  "section": "life",
+  "featured": 3,
   "en": {
     "title": "Self-drive Route Planner",
     "description": "**Official plugin** for planning driving routes with place search, route alternatives, demo mode, and Xiaohongshu 3:4 itinerary cards",
