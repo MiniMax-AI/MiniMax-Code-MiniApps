@@ -1740,6 +1740,8 @@ export async function start(context) {
         keyFile: store.keyFile,
         settingsFile: store.settingsFile,
         scheduler: getScheduler(),
+        platform: process.platform,
+        schedulerSupported: process.platform === 'win32',
         nodePath: sched.resolveNodePath(),
         toolSyncError: store.toolSyncError,
         holidays: {

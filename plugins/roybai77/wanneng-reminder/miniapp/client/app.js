@@ -1012,9 +1012,18 @@
     </div>`;
   }
 
+  // 批次 C36：运行在非 Windows（如云端服务器）时，系统计划任务不可用、数据目录也不适合在远程界面里改
+  function isRemoteManaged() {
+    const m = state.data && state.data.meta;
+    if (!m) return false;
+    if (m.schedulerSupported === false) return true;
+    return typeof m.platform === 'string' && m.platform !== 'win32';
+  }
+
   function overviewAlerts() {
     const d = state.data;
     const h = d.meta.holidays;
+    const remoteManaged = isRemoteManaged();
     const alerts = [];
     if (!h.nextConfirmed) {
       alerts.push(`<div class="alert alert-warning" role="status">${ICONS.calendar}<span class="alert-text">${T(`${h.nextYear} 年节假日尚未录入，该年的提醒无法避开节假日。`, `Holidays for ${h.nextYear} have not been entered yet, so reminders in that year cannot avoid holidays.`)}</span><button type="button" class="btn btn-sm" data-action="go-holidays" data-year="${h.nextYear}">${T('去填写', 'Fill in')}</button></div>`);
@@ -1023,12 +1032,12 @@
       alerts.push(`<div class="alert alert-warning" role="status">${ICONS.calendar}<span class="alert-text">${T(`${h.currentYear} 年节假日尚未录入，今年余下日期的提醒无法避开节假日。`, `Holidays for ${h.currentYear} have not been entered yet, so reminders on the remaining days of this year cannot avoid holidays.`)}</span><button type="button" class="btn btn-sm" data-action="go-holidays" data-year="${h.currentYear}">${T('去填写', 'Fill in')}</button></div>`);
     }
     if (!d.meta.scheduler.installed) {
-      alerts.push(`<div class="alert alert-accent" role="status">${ICONS.alert}<span class="alert-text">${T('后台发送器未安装：关闭本页后不会定时发送提醒。', 'The background sender is not installed: reminders will not be sent on schedule once you close this page.')}</span><button type="button" class="btn btn-sm" data-action="go-settings">${T('去安装', 'Install')}</button></div>`);
+      alerts.push(`<div class="alert alert-accent" role="status">${ICONS.alert}<span class="alert-text">${T('后台发送器未安装：关闭本页后不会定时发送提醒。', 'The background sender is not installed: reminders will not be sent on schedule once you close this page.')}${remoteManaged ? T('如已使用 AI Agent 建立定时提醒的发送，请忽略此提示。', ' If you already set up scheduled delivery through an AI Agent, you can ignore this notice.') : ''}</span>${remoteManaged ? '' : `<button type="button" class="btn btn-sm" data-action="go-settings">${T('去安装', 'Install')}</button>`}</div>`);
     }
     // 批次 C14：数据默认位置的轻提示（仅默认位置且可编辑、未点「不再提示」时显示）
     const ddi = state.datadirInfo;
     if (ddi && ddi.editable && ddi.source === 'default' && !state.datadirHintDismissed) {
-      alerts.push(`<div class="alert alert-accent" role="status">${ICONS.info}<span class="alert-text">${T(`数据默认保存在 文档\\万能提醒（${esc(ddi.current)}），可在设置里更改。`, `Data is saved in Documents\\Wanneng Reminder by default (${esc(ddi.current)}). You can change this in Settings.`)}</span><button type="button" class="btn btn-sm" data-action="go-settings-tab">${T('去设置', 'Open Settings')}</button><button type="button" class="btn btn-sm btn-ghost" data-action="dismiss-datadir-hint">${T('不再提示', 'Do not show again')}</button></div>`);
+      alerts.push(`<div class="alert alert-accent" role="status">${ICONS.info}<span class="alert-text">${T(`数据默认保存在 文档\\万能提醒（${esc(ddi.current)}），可在设置里更改。`, `Data is saved in Documents\\Wanneng Reminder by default (${esc(ddi.current)}). You can change this in Settings.`)}${remoteManaged ? T('如本页面是通过 AI Agent 远程连接打开的，用户需要通过 AI Agent 来更改，请忽略此提示。', ' If you opened this page through an AI Agent remote connection, ask the AI Agent to change it and ignore this notice.') : ''}</span>${remoteManaged ? '' : `<button type="button" class="btn btn-sm" data-action="go-settings-tab">${T('去设置', 'Open Settings')}</button>`}<button type="button" class="btn btn-sm btn-ghost" data-action="dismiss-datadir-hint">${T('不再提示', 'Do not show again')}</button></div>`);
     }
     return alerts.length ? `<div class="alerts">${alerts.join('')}</div>` : '';
   }
@@ -1687,6 +1696,7 @@
     const d = state.data;
     const s = d.settings;
     const meta = d.meta;
+    const remoteManaged = isRemoteManaged();
     const installed = !!(meta.scheduler && meta.scheduler.installed);
     const deliveries = d.deliveries || [];
     const deliveryRows = deliveries.length
@@ -1753,7 +1763,7 @@
         : ddSource === 'env' || ddSource === 'runtime'
           ? T('由环境变量/运行环境指定', 'Set by environment variable / runtime')
           : T('默认位置', 'Default location');
-    const ddEditable = ddi ? ddi.editable !== false && !ddi.envControlled : false;
+    const ddEditable = ddi ? ddi.editable !== false && !ddi.envControlled && !remoteManaged : false;
     const ddPending = (ddi && ddi.pendingDir) || ddCurrent;
     const ddPendingRestart = !!(ddi && (ddi.pendingRestart || ddi.restartRequired));
     const ddInputValue = ddPending || ddCurrent;
@@ -1789,6 +1799,7 @@
 
       <section class="settings-card" aria-labelledby="set-remote">
         <div class="card-head"><h2 id="set-remote">${T('云端连接', 'Cloud connection')}</h2></div>
+        <p class="hint">${T('此处配置的云端主机 / SSH 用户用于生成打开界面的 SSH 隧道命令（get_ui_launch_info）；若界面已在云端运行，这里通常由 AI Agent 写入，无需手动改。', 'The cloud host / SSH user configured here is used to build the SSH tunnel command for opening the UI (get_ui_launch_info). If the UI is already running in the cloud, this is normally written by the AI Agent — no need to edit it manually.')}</p>
         <div class="settings-grid">
           <div class="field"><label for="set-deploy-mode">${T('打开界面方式', 'How to open the UI')}</label><select id="set-deploy-mode" class="input"><option value="cloud"${deployMode === 'cloud' ? ' selected' : ''}>${T('云端（需要 SSH 隧道）', 'Cloud (needs an SSH tunnel)')}</option><option value="local"${deployMode === 'local' ? ' selected' : ''}>${T('本机直接打开', 'Open directly on this computer')}</option></select></div>
           <div class="field"><label for="set-remote-host">${T('云端主机', 'Cloud host')}</label><input id="set-remote-host" class="input" type="text" value="${esc(remoteHost)}" placeholder="${T('云端主机地址', 'Cloud host address')}" spellcheck="false" autocomplete="off" /></div>
@@ -1804,6 +1815,7 @@
 
       <section class="settings-card" aria-labelledby="set-scheduler">
         <div class="card-head"><h2 id="set-scheduler">${T('后台发送器', 'Background sender')}</h2><span class="badge ${installed ? 'badge-success' : 'badge-warning'}">${installed ? T('已安装', 'Installed') : T('未安装', 'Not installed')}</span></div>
+        ${remoteManaged ? `<div class="alert alert-accent" role="status">${ICONS.alert}<span class="alert-text">${T('当前运行环境不是 Windows（如云端服务器），不支持系统计划任务，因此无法在这里安装 / 卸载后台发送器。如已使用 AI Agent 建立定时提醒的发送，请忽略此项。', 'This environment is not Windows (e.g. a cloud server), so system scheduled tasks are not supported and the background sender cannot be installed or removed here. If you already set up scheduled delivery through an AI Agent, you can ignore this notice.')}</span></div>` : ''}
         <dl class="kv">
           <dt>${T('任务名称', 'Task name')}</dt><dd>${esc((meta.scheduler && meta.scheduler.taskName) || T('万能提醒-后台发送器', 'Wanneng Reminder Background Sender'))}</dd>
           <dt>${T('运行方式', 'How it runs')}</dt><dd>${T('登录后 1 分钟启动，此后每 10 分钟检查一次；隐藏窗口运行，结果写入发送记录。', 'Starts 1 minute after sign-in, then checks every 10 minutes; it runs in a hidden window and writes results to the delivery log.')}</dd>
@@ -1811,9 +1823,9 @@
           <dt>${T('Node 运行时', 'Node runtime')}</dt><dd class="mono">${esc(meta.nodePath || T('未找到', 'Not found'))}</dd>
         </dl>
         <div class="inline-actions">
-          <button type="button" class="btn ${installed ? '' : 'btn-primary'}" data-action="install-scheduler">${installed ? T('修复 / 更新定时任务', 'Repair / update scheduled task') : T('安装定时任务', 'Install scheduled task')}</button>
-          <button type="button" class="btn" data-action="run-notifier">${ICONS.play}<span>${T('立即检查并发送', 'Check and send now')}</span></button>
-          <button type="button" class="btn btn-danger-text" data-action="uninstall-scheduler" ${installed ? '' : 'disabled'}>${T('卸载定时任务', 'Uninstall scheduled task')}</button>
+          <button type="button" class="btn ${installed ? '' : 'btn-primary'}" data-action="install-scheduler"${remoteManaged ? ' disabled' : ''}>${installed ? T('修复 / 更新定时任务', 'Repair / update scheduled task') : T('安装定时任务', 'Install scheduled task')}</button>
+          <button type="button" class="btn" data-action="run-notifier"${remoteManaged ? ' disabled' : ''}>${ICONS.play}<span>${T('立即检查并发送', 'Check and send now')}</span></button>
+          <button type="button" class="btn btn-danger-text" data-action="uninstall-scheduler" ${installed && !remoteManaged ? '' : 'disabled'}>${T('卸载定时任务', 'Uninstall scheduled task')}</button>
         </div>
         <p class="form-status" id="scheduler-status" role="status"></p>
       </section>
@@ -1838,6 +1850,7 @@
 
       <section class="settings-card" aria-labelledby="set-datadir">
         <div class="card-head"><h2 id="set-datadir">${T('数据存储位置', 'Data storage location')}</h2></div>
+        ${remoteManaged ? `<div class="alert alert-accent" role="status">${ICONS.alert}<span class="alert-text">${T('本页面运行在远程 / 云端环境，数据目录由服务器上的配置决定；如需更改，请通过 AI Agent 或服务器终端修改，并在服务器上重启万能提醒后生效。下方控件已禁用。', 'This page is running in a remote / cloud environment: the data folder is determined by the configuration on the server. To change it, ask the AI Agent or edit it from a server terminal, then restart Wanneng Reminder on the server for it to take effect. The controls below are disabled.')}</span></div>` : ''}
         <dl class="kv">
           <dt>${T('当前数据目录', 'Current data folder')}</dt><dd class="mono">${esc(ddCurrent)}</dd>
           <dt>${T('默认目录', 'Default folder')}</dt><dd class="mono">${esc(ddDefault || T('（暂未获取）', '(not available yet)'))}</dd>
@@ -1859,6 +1872,8 @@
             <button type="button" class="btn btn-primary" data-action="change-datadir">${T('保存目录', 'Save folder')}</button>
             <button type="button" class="btn" data-action="reset-datadir">${T('恢复默认', 'Restore default')}</button>
           </div>`
+            : remoteManaged
+            ? `<p class="hint">${T('当前页面运行在远程 / 云端环境，数据目录由服务器上的配置决定，无法在界面修改；请通过 AI Agent 或服务器终端处理。', 'This page is running in a remote / cloud environment: the data folder is determined by the server configuration and cannot be changed here. Use the AI Agent or a server terminal instead.')}</p>`
             : `<p class="hint">${T(`当前由环境变量或运行环境指定，界面无法修改（${esc(ddCurrent)}）。如需更改，请修改环境变量 WANNENG_DATA_DIR 或移除该环境变量后再试。`, `Currently set by an environment variable or the runtime and cannot be changed here (${esc(ddCurrent)}). To change it, edit or remove the WANNENG_DATA_DIR environment variable and try again.`)}</p>`
         }
         <p class="hint">${T('更改后需要重启万能提醒（关闭后重新打开）才生效。提醒内容、备注等文本在数据目录内是明文（照片、数据表格、证件号加密），如放在同步盘/共享盘请注意。', 'A change takes effect after restarting Wanneng Reminder (close and reopen it). Text such as reminder content and notes is stored in plain text in the data folder (photos, data tables and document numbers are encrypted), so be careful if you keep it on a synced or shared drive.')}</p>
