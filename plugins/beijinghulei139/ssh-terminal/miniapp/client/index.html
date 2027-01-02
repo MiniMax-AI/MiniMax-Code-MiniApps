@@ -21,7 +21,10 @@
           </div>
           <div class="brand-text">
             <span class="brand-kicker">LOCAL SSH WORKBENCH</span>
-            <h1>Minimax SSH</h1>
+            <div class="brand-title-row">
+              <h1>Minimax SSH</h1>
+              <span class="brand-version" id="brandVersion" hidden></span>
+            </div>
           </div>
           <button type="button" id="sidebarCloseBtn" class="icon-btn sidebar-close" aria-label="关闭服务器列表">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
@@ -46,9 +49,16 @@
           <section class="side-section" aria-labelledby="serversHeading">
             <div class="section-head">
               <h2 id="serversHeading">服务器</h2>
-              <span class="count-badge" id="serverCount" aria-label="服务器数量">0</span>
+              <div class="section-head-actions">
+                <button type="button" id="manageCategoriesBtn" class="link-btn category-manage-btn" aria-haspopup="dialog" title="管理分类：新增、重命名或删除服务器分类">分类管理</button>
+                <span class="count-badge" id="serverCount" aria-label="服务器数量">0</span>
+              </div>
             </div>
             <ul id="serverList" class="server-list" aria-label="已保存的服务器"></ul>
+            <div id="categoryEmpty" class="side-empty side-empty-compact" hidden>
+              <p><strong>这个分类还没有服务器</strong></p>
+              <p>点服务器卡片上的移动按钮，可以把服务器移到这个分类。</p>
+            </div>
             <div id="serverEmpty" class="side-empty" hidden>
               <p><strong>还没有服务器</strong></p>
               <p>添加 IP、端口、账号和密码，下次打开直接连接。</p>
@@ -91,10 +101,14 @@
             <span class="crumb-current" id="topbarCurrent">尚未连接</span>
           </div>
           <div class="topbar-actions">
+            <button type="button" id="backupBtn" class="theme-btn backup-btn" aria-haspopup="dialog" title="加密备份与恢复：导出加密备份文件，或从备份文件恢复服务器列表">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18.5a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 17.7 8.3 4.1 4.1 0 0 1 17 18.5" /><path d="M12 12.5v6" /><path d="m9.5 15 2.5-2.5 2.5 2.5" /></svg>
+              <span>备份</span>
+            </button>
             <div class="theme-picker" id="themePicker">
               <button type="button" id="themeBtn" class="btn btn-ghost theme-btn" aria-haspopup="true" aria-expanded="false" aria-controls="themeMenu">
                 <span class="swatch-dot" id="themeSwatchDot" aria-hidden="true"></span>
-                <span id="themeBtnLabel">森林墨绿</span>
+                <span id="themeBtnLabel">极光绿</span>
                 <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
               </button>
               <div class="popover theme-menu" id="themeMenu" role="menu" aria-label="护眼配色" hidden>
@@ -141,18 +155,6 @@
                 <button type="button" id="recentAddBtn" class="btn btn-small">添加第一台服务器</button>
               </div>
             </section>
-
-            <section class="panel theme-panel" aria-labelledby="themeTitle">
-              <div class="panel-head">
-                <div>
-                  <p class="eyebrow">EYE-CARE PALETTES</p>
-                  <h3 id="themeTitle">护眼配色</h3>
-                </div>
-                <span class="panel-meta">10 套</span>
-              </div>
-              <p class="panel-desc">点选即可切换页面与终端的配色，选择会自动保存。</p>
-              <div id="themeGallery" class="theme-gallery" role="group" aria-label="护眼配色方案"></div>
-            </section>
           </div>
 
           <div class="tips-row" aria-label="使用提示">
@@ -178,10 +180,25 @@
               </div>
             </div>
           </div>
+
+          <section class="panel theme-panel welcome-theme" aria-labelledby="themeTitle">
+            <div class="panel-head">
+              <div>
+                <p class="eyebrow">EYE-CARE PALETTES</p>
+                <h3 id="themeTitle">护眼配色</h3>
+              </div>
+              <span class="panel-meta">10 套</span>
+            </div>
+            <p class="panel-desc">点选即可切换页面与终端的配色，选择会自动保存。</p>
+            <div id="themeGallery" class="theme-gallery" role="group" aria-label="护眼配色方案"></div>
+          </section>
         </section>
 
         <section class="workspace" id="workspaceView" aria-label="SSH 终端工作区" hidden>
-          <div class="term-frame">
+          <div class="term-tabs" id="termTabs" role="tablist" aria-label="终端窗口" hidden>
+            <div class="term-tab-list" id="termTabList"></div>
+          </div>
+          <div class="term-frame" id="termFrame">
             <div class="term-bar">
               <div class="term-identity">
                 <span class="status-dot" id="termStatusDot" data-state="connecting" aria-hidden="true"></span>
@@ -197,16 +214,31 @@
               </div>
               <div class="term-actions">
                 <span class="status-pill" id="termStatusPill" data-state="connecting" role="status">连接中</span>
+                <button type="button" id="uploadBtn" class="upload-btn" aria-label="上传文件到当前目录" title="上传文件到当前目录（也可以把文件拖进终端）" disabled>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V5" /><path d="m7.5 9.5 4.5-4.5 4.5 4.5" /><path d="M4.5 15.5v3A1.5 1.5 0 0 0 6 20h12a1.5 1.5 0 0 0 1.5-1.5v-3" /></svg>
+                  <span>上传</span>
+                </button>
+                <button type="button" id="folderBtn" class="upload-btn" aria-label="上传文件夹到当前目录" title="上传文件夹到当前目录（保留目录结构，也可以把文件夹拖进终端）" disabled>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 7.5A1.5 1.5 0 0 1 5 6h4l2 2h8a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 19 18H5a1.5 1.5 0 0 1-1.5-1.5v-9Z" /><path d="M12 15v-4M10 13l2-2 2 2" /></svg>
+                  <span>上传文件夹</span>
+                </button>
                 <button type="button" id="clearTermBtn" class="icon-btn" aria-label="清空本地屏幕" title="清空本地屏幕">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2" /><path d="M8 21h8M12 17v4" /></svg>
                 </button>
                 <button type="button" id="reconnectBtn" class="btn btn-small" hidden>重连</button>
+                <button type="button" id="newWindowBtn" class="upload-btn new-window-btn" aria-label="打开同一服务器的新窗口" title="打开同一服务器的新窗口，与当前窗口以标签页形式切换">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="14" height="14" rx="2.5" /><path d="M12 9.5v5M9.5 12h5" /><path d="M17 8.5h1.5A2.5 2.5 0 0 1 21 11v6.5a2.5 2.5 0 0 1-2.5 2.5H12" /></svg>
+                  <span>开新窗</span>
+                </button>
                 <button type="button" id="disconnectBtn" class="btn btn-small btn-ghost-danger">断开</button>
               </div>
             </div>
 
             <div class="term-stage" id="termStage">
               <div id="terminal" class="terminal" aria-label="SSH 交互式终端"></div>
+              <div id="dropOverlay" class="drop-overlay" hidden aria-hidden="true">
+                <div class="drop-card">松开鼠标，上传到服务器当前目录（支持文件夹）</div>
+              </div>
               <div id="connectOverlay" class="connect-overlay" hidden>
                 <div class="overlay-card" role="alert" aria-live="assertive">
                   <div class="overlay-spinner" id="overlaySpinner" aria-hidden="true"></div>
@@ -223,6 +255,9 @@
               </div>
             </div>
 
+            <input type="file" id="fileInput" multiple hidden />
+            <input type="file" id="folderInput" webkitdirectory multiple hidden />
+
             <form class="command-bar" id="commandForm" autocomplete="off" novalidate>
               <label class="sr-only" for="commandInput">输入要发送到远程终端的命令</label>
               <span class="command-prompt mono" aria-hidden="true">$</span>
@@ -230,7 +265,7 @@
               <button type="submit" id="commandSendBtn" class="btn btn-primary btn-small" disabled>发送</button>
             </form>
           </div>
-          <p class="workspace-hint">提示：点击终端可直接输入，中文输入法候选完成后自动发送；命令栏适合整行发送。</p>
+          <p class="workspace-hint">提示：点击终端可直接输入，中文输入法候选完成后自动发送；点标题栏的上传或上传文件夹按钮，或把文件、文件夹拖进终端，即可上传到服务器当前目录（同名文件会先询问是否覆盖，可勾选“后续不再询问”自动覆盖）。</p>
         </section>
 
         <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
@@ -314,7 +349,159 @@
         <p class="confirm-message" id="confirmMessage"></p>
         <footer class="modal-foot">
           <button type="button" id="confirmCancelBtn" class="btn">取消</button>
-          <button type="button" id="confirmOkBtn" class="btn btn-danger">删除</button>
+          <div class="confirm-actions">
+            <label class="confirm-skip" id="confirmOverwriteSkipRow" hidden>
+              <input type="checkbox" id="confirmOverwriteSkip" />
+              <span>后续不再询问</span>
+            </label>
+            <button type="button" id="confirmOkBtn" class="btn btn-danger">删除</button>
+          </div>
+        </footer>
+      </form>
+    </dialog>
+
+    <dialog id="backupDialog" class="modal backup-dialog" aria-labelledby="backupDialogTitle">
+      <div class="modal-card">
+        <header class="modal-head">
+          <div>
+            <p class="eyebrow">ENCRYPTED BACKUP</p>
+            <h2 id="backupDialogTitle">加密备份与恢复</h2>
+          </div>
+          <button type="button" id="backupDialogClose" class="icon-btn" aria-label="关闭对话框">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+          </button>
+        </header>
+
+        <section class="backup-section" aria-labelledby="backupExportTitle">
+          <h3 id="backupExportTitle">导出加密备份</h3>
+          <p class="field-hint">把当前服务器列表（名称、地址、端口、账号、密码和主机指纹）加密成一个备份文件。设置主密码后点击导出，可把文件上传到 MiniMax Code 的资料空间，在另一台电脑下载后导入。</p>
+          <div class="backup-fields backup-fields-2">
+            <div class="field">
+              <label for="backupExportPassphrase">主密码 <span class="req" aria-hidden="true">*</span></label>
+              <input id="backupExportPassphrase" type="password" maxlength="1024" autocomplete="new-password" spellcheck="false" placeholder="至少 8 个字符，不会保存或上传" />
+            </div>
+            <div class="field">
+              <label for="backupExportConfirm">确认主密码 <span class="req" aria-hidden="true">*</span></label>
+              <input id="backupExportConfirm" type="password" maxlength="1024" autocomplete="new-password" spellcheck="false" placeholder="再输入一次主密码" />
+            </div>
+          </div>
+          <div class="form-error" id="backupExportMessage" role="alert" hidden></div>
+          <div class="backup-actions">
+            <button type="button" id="backupExportBtn" class="btn btn-primary">导出加密备份</button>
+          </div>
+        </section>
+
+        <section class="backup-section" aria-labelledby="backupImportTitle">
+          <h3 id="backupImportTitle">导入并恢复服务器</h3>
+          <p class="field-hint">选择从另一台电脑导出的备份文件，输入当时设置的主密码即可解密恢复。</p>
+          <div class="backup-fields">
+            <div class="field">
+              <label for="backupImportFile">备份文件（.json） <span class="req" aria-hidden="true">*</span></label>
+              <input id="backupImportFile" class="backup-file" type="file" accept=".json,application/json" />
+            </div>
+            <div class="field">
+              <label for="backupImportPassphrase">主密码 <span class="req" aria-hidden="true">*</span></label>
+              <input id="backupImportPassphrase" type="password" maxlength="1024" autocomplete="off" spellcheck="false" placeholder="导出该备份时使用的主密码" />
+            </div>
+            <div class="backup-mode-group" role="radiogroup" aria-label="导入方式">
+              <label class="checkbox-row">
+                <input type="radio" name="backupImportMode" value="merge" checked />
+                <span>
+                  <strong>合并导入</strong>
+                  <small>按条目合并：备份里与本机同一条目的服务器使用备份内容覆盖，本机其余服务器保留。</small>
+                </span>
+              </label>
+              <label class="checkbox-row">
+                <input type="radio" name="backupImportMode" value="replace" />
+                <span>
+                  <strong>替换当前列表</strong>
+                  <small>先清空本机已保存的服务器，只保留备份文件里的服务器。</small>
+                </span>
+              </label>
+              <label class="checkbox-row backup-replace-confirm" id="backupReplaceConfirmRow" hidden>
+                <input type="checkbox" id="backupReplaceConfirm" />
+                <span>
+                  <strong>确认替换当前列表</strong>
+                  <small>我确认导入前清空本机已保存的服务器（此操作不可撤销）。</small>
+                </span>
+              </label>
+            </div>
+          </div>
+          <div class="form-error" id="backupImportMessage" role="alert" hidden></div>
+          <div class="backup-actions">
+            <button type="button" id="backupImportBtn" class="btn btn-primary">解密并导入</button>
+          </div>
+        </section>
+
+        <p class="field-hint backup-footnote">备份文件使用主密码经 scrypt 派生密钥并以 AES-256-GCM 加密，主密码不会保存、也不会写入日志或随文件上传。请牢记主密码，忘记后无法恢复备份；正在连接或已被替换的服务器在导入后会断开连接。</p>
+      </div>
+    </dialog>
+
+    <dialog id="moveCategoryDialog" class="modal category-dialog" aria-labelledby="moveCategoryTitle">
+      <form id="moveCategoryForm" class="modal-card modal-card-small" novalidate>
+        <header class="modal-head">
+          <div>
+            <p class="eyebrow">MOVE SERVER</p>
+            <h2 id="moveCategoryTitle">移动到分类</h2>
+          </div>
+          <button type="button" id="moveCategoryClose" class="icon-btn" aria-label="关闭对话框">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+          </button>
+        </header>
+        <p class="category-dialog-desc" id="moveCategoryDesc">选择服务器要移入的分类。</p>
+        <div class="category-choice-list" id="moveCategoryList" role="radiogroup" aria-label="选择分类"></div>
+        <div class="form-error" id="moveCategoryMessage" role="alert" hidden></div>
+        <footer class="modal-foot">
+          <button type="button" id="moveCategoryCancel" class="btn">取消</button>
+          <button type="submit" id="moveCategorySubmit" class="btn btn-primary">移动到分类</button>
+        </footer>
+      </form>
+    </dialog>
+
+    <dialog id="categoryDialog" class="modal category-dialog" aria-labelledby="categoryDialogTitle">
+      <div class="modal-card">
+        <header class="modal-head">
+          <div>
+            <p class="eyebrow">SERVER CATEGORIES</p>
+            <h2 id="categoryDialogTitle">分类管理</h2>
+          </div>
+          <button type="button" id="categoryDialogClose" class="icon-btn" aria-label="关闭对话框">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+          </button>
+        </header>
+        <div class="category-add-row">
+          <label class="sr-only" for="categoryNewName">新分类名称</label>
+          <input id="categoryNewName" type="text" maxlength="40" autocomplete="off" spellcheck="false" placeholder="输入新分类名称，例如：生产环境" />
+          <button type="button" id="categoryAddBtn" class="btn btn-primary">添加分类</button>
+        </div>
+        <div class="form-error" id="categoryMessage" role="alert" hidden></div>
+        <ul id="categoryManageList" class="category-manage-list" aria-label="已有分类"></ul>
+        <p class="field-hint category-dialog-hint">分类名称保存在本机，并会随加密备份一起导出与恢复。只有空分类（名下没有服务器）可以删除；分类下还有服务器时不显示删除按钮，请先把服务器移到其他分类。「未分类」是默认分类，不能删除但可以改名。</p>
+        <footer class="modal-foot">
+          <button type="button" id="categoryDialogDone" class="btn">完成</button>
+        </footer>
+      </div>
+    </dialog>
+
+    <dialog id="renameCategoryDialog" class="modal category-dialog" aria-labelledby="renameCategoryTitle">
+      <form id="renameCategoryForm" class="modal-card modal-card-small" novalidate>
+        <header class="modal-head">
+          <div>
+            <p class="eyebrow">RENAME CATEGORY</p>
+            <h2 id="renameCategoryTitle">修改分类名称</h2>
+          </div>
+          <button type="button" id="renameCategoryClose" class="icon-btn" aria-label="关闭对话框">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+          </button>
+        </header>
+        <div class="field">
+          <label for="renameCategoryInput">分类名称</label>
+          <input id="renameCategoryInput" type="text" maxlength="40" autocomplete="off" spellcheck="false" placeholder="输入新的分类名称" />
+        </div>
+        <div class="form-error" id="renameCategoryMessage" role="alert" hidden></div>
+        <footer class="modal-foot">
+          <button type="button" id="renameCategoryCancel" class="btn">取消</button>
+          <button type="submit" id="renameCategorySubmit" class="btn btn-primary">保存名称</button>
         </footer>
       </form>
     </dialog>
