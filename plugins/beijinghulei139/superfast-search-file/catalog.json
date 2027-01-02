@@ -1,0 +1,13 @@
+{
+  "en": {
+    "title": "SuperFastSearchFile",
+    "description": "Scan local drives at high speed with wildcard patterns, narrow results with keyword and attribute filters, preview files, move selections with undo, export CSV/JSON/TXT, and delete to the Windows Recycle Bin",
+    "credit": "[beijinghulei139](https://github.com/beijinghulei139)"
+  },
+  "zh-CN": {
+    "title": "超级快速检索文件",
+    "description": "微秒级全盘文件检索：并行扫描硬盘、通配符与关键词筛选、高级筛选、文件预览、移动与撤销、导出 CSV/JSON/TXT、删除到回收站；需另行准备本机 sfsf-daemon 引擎（Windows x64）",
+    "credit": "[beijinghulei139](https://github.com/beijinghulei139)",
+    "readme": "README.zh-CN.md"
+  }
+}

@@ -1,0 +1,756 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SuperFastSearchFile — 超级快速检索文件——微秒级文件检索工具【建议最大化窗口使用】</title>
+    <link rel="icon" href="/favicon.ico" />
+    <link rel="stylesheet" href="/assets/app.css" />
+  </head>
+  <body>
+    <div id="app" class="app-shell">
+      <header class="app-header">
+        <div class="brand">
+          <img class="brand-icon" src="/icon.png" alt="" width="24" height="24" />
+          <div class="brand-text">
+            <h1 class="page-title">SuperFastSearchFile</h1>
+            <p class="page-subtitle">超级快速检索文件——微秒级文件检索工具【建议最大化窗口使用】</p>
+          </div>
+        </div>
+        <div class="header-actions">
+          <span id="engineBadge" class="status-pill status-pill--muted" role="status">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span id="engineBadgeText">正在连接引擎…</span>
+          </span>
+          <button id="engineSettingsBtn" class="btn btn-secondary btn-sm" type="button" disabled>引擎设置</button>
+        </div>
+      </header>
+
+      <section class="search-panel" aria-label="检索条件">
+        <form id="scanForm" class="scan-form" novalidate>
+          <div class="field-row field-row--pattern">
+            <label class="field-label" for="patternInput">通配符</label>
+            <input
+              id="patternInput"
+              class="input input-mono"
+              type="text"
+              autocomplete="off"
+              spellcheck="false"
+              disabled
+              placeholder="多个用 ; 或空格分隔。例：*.log; report*.txt；含 / 的按相对路径匹配"
+            />
+            <button id="startScanBtn" class="btn btn-primary" type="submit" disabled>
+              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                <path d="M4 2.5v11l9-5.5-9-5.5z" fill="currentColor" />
+              </svg>
+              <span id="startScanLabel">开始扫描</span>
+            </button>
+            <button id="stopScanBtn" class="btn btn-secondary" type="button" disabled>
+              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                <rect x="3.5" y="3.5" width="9" height="9" rx="1.5" fill="currentColor" />
+              </svg>
+              <span>停止</span>
+            </button>
+          </div>
+          <div class="field-row field-row--keyword">
+            <label class="field-label" for="keywordInput">关键词</label>
+            <input
+              id="keywordInput"
+              class="input"
+              type="text"
+              autocomplete="off"
+              spellcheck="false"
+              disabled
+              placeholder="在检索结果中二次筛选（空格分隔 = 任一命中）。例：2024 backup"
+            />
+            <span id="keywordCount" class="counter" aria-live="polite">0 / 0</span>
+          </div>
+        </form>
+
+        <div class="scan-status" aria-live="polite">
+          <div class="status-row">
+            <div id="scanStatusMain" class="status-main">就绪</div>
+            <div id="scanStatusSide" class="status-side"></div>
+          </div>
+          <div id="marqueeWrap" class="marquee" hidden aria-hidden="true"><div class="marquee-bar"></div></div>
+        </div>
+      </section>
+
+      <div class="workspace">
+        <aside class="sidebar" aria-label="扫描设置">
+          <section class="side-section" aria-labelledby="profilesHeading">
+            <div class="side-heading-row">
+              <h2 id="profilesHeading" class="side-heading">搜索方案</h2>
+              <button id="saveProfileToggleBtn" class="btn btn-secondary btn-xs" type="button" disabled>保存当前</button>
+            </div>
+            <form id="saveProfileForm" class="profile-form" hidden novalidate>
+              <label class="sr-only" for="profileNameInput">方案名称</label>
+              <input
+                id="profileNameInput"
+                class="input input-sm"
+                type="text"
+                maxlength="60"
+                autocomplete="off"
+                placeholder="方案名称（如：日志文件）"
+                disabled
+              />
+              <div class="profile-form-actions">
+                <button id="saveProfileSubmitBtn" class="btn btn-primary btn-xs" type="submit">保存</button>
+                <button id="saveProfileCancelBtn" class="btn btn-secondary btn-xs" type="button">取消</button>
+              </div>
+            </form>
+            <p id="profileStatus" class="hint-text profile-status" role="status" hidden></p>
+            <ul id="profileList" class="profile-list" aria-label="已保存的搜索方案"></ul>
+            <p id="profileEmpty" class="hint-text">还没有保存的方案。设好通配符、关键词、盘符与选项后点「保存当前」。</p>
+            <details id="historyDetails" class="history-details">
+              <summary id="historySummary" class="side-heading-summary history-summary">最近搜索（0）</summary>
+              <div class="history-body">
+                <ul id="historyList" class="profile-list" aria-label="最近搜索历史"></ul>
+                <p id="historyEmpty" class="hint-text">开始扫描后会自动记录最近的检索条件。</p>
+                <button id="clearHistoryBtn" class="btn btn-secondary btn-xs" type="button" disabled>清空历史</button>
+              </div>
+            </details>
+          </section>
+
+          <section class="side-section" aria-labelledby="drivesHeading">
+            <div class="side-heading-row">
+              <h2 id="drivesHeading" class="side-heading">硬盘</h2>
+              <button id="refreshDrivesBtn" class="icon-btn" type="button" aria-label="刷新硬盘列表" title="刷新硬盘列表" disabled>
+                <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9" />
+                  <path d="M13.5 2.5v3h-3" />
+                </svg>
+              </button>
+            </div>
+            <div class="drive-tools">
+              <button id="selectAllDrivesBtn" class="btn btn-secondary btn-xs" type="button" disabled>全选</button>
+              <button id="selectNoDrivesBtn" class="btn btn-secondary btn-xs" type="button" disabled>全不选</button>
+              <span id="driveSelectedCount" class="muted-text">已选 0</span>
+            </div>
+            <ul id="driveList" class="drive-list" aria-label="盘符列表"></ul>
+          </section>
+
+          <section class="side-section" aria-labelledby="optionsHeading">
+            <details id="optionsDetails" class="options-details" open>
+              <summary class="side-heading-summary">
+                <h2 id="optionsHeading" class="side-heading">选项</h2>
+              </summary>
+              <div class="options-body">
+                <label class="check-row">
+                  <input id="includeHiddenChk" type="checkbox" disabled />
+                  <span>包含隐藏文件/目录</span>
+                </label>
+                <label class="check-row">
+                  <input id="fetchSizeChk" type="checkbox" disabled />
+                  <span>读取文件大小（关闭可提速）</span>
+                </label>
+                <label class="check-row" title="开启后结果行加高，并显示图片缩略图（按 64px 解码）">
+                  <input id="imagePreviewChk" type="checkbox" />
+                  <span>图片预览显示</span>
+                </label>
+                <div class="inline-field">
+                  <label for="maxDepthInput">扫描深度</label>
+                  <input id="maxDepthInput" class="input input-sm" type="text" inputmode="numeric" autocomplete="off" placeholder="不限" disabled />
+                </div>
+                <div class="inline-field">
+                  <label for="maxResultsInput">结果上限</label>
+                  <input id="maxResultsInput" class="input input-sm" type="text" inputmode="numeric" autocomplete="off" placeholder="300000" disabled />
+                </div>
+                <div class="stack-field">
+                  <label for="excludeInput">排除目录（逗号分隔）</label>
+                  <input
+                    id="excludeInput"
+                    class="input input-sm"
+                    type="text"
+                    autocomplete="off"
+                    spellcheck="false"
+                    placeholder="node_modules, .git, ..."
+                    disabled
+                  />
+                  <p id="excludeHint" class="hint-text"></p>
+                </div>
+                <p id="patternHint" class="hint-text"></p>
+                <details id="advancedFilterDetails" class="advanced-details">
+                  <summary id="advancedFilterSummary" class="side-heading-summary advanced-summary">高级筛选（0）</summary>
+                  <div class="advanced-body">
+                    <div class="filter-grid">
+                      <div class="inline-field">
+                        <label for="minSizeInput">最小大小 (MB)</label>
+                        <input id="minSizeInput" class="input input-sm" type="text" inputmode="decimal" autocomplete="off" placeholder="不限" disabled />
+                      </div>
+                      <div class="inline-field">
+                        <label for="maxSizeInput">最大大小 (MB)</label>
+                        <input id="maxSizeInput" class="input input-sm" type="text" inputmode="decimal" autocomplete="off" placeholder="不限" disabled />
+                      </div>
+                      <div class="inline-field">
+                        <label for="mtimeAfterInput">修改时间起</label>
+                        <input id="mtimeAfterInput" class="input input-sm" type="date" autocomplete="off" disabled />
+                      </div>
+                      <div class="inline-field">
+                        <label for="mtimeBeforeInput">修改时间止</label>
+                        <input id="mtimeBeforeInput" class="input input-sm" type="date" autocomplete="off" disabled />
+                      </div>
+                    </div>
+                    <div class="stack-field">
+                      <label for="extIncludeInput">仅含扩展名（逗号分隔）</label>
+                      <input id="extIncludeInput" class="input input-sm input-mono" type="text" autocomplete="off" spellcheck="false" placeholder="jpg, png, log" disabled />
+                    </div>
+                    <div class="stack-field">
+                      <label for="extExcludeInput">排除扩展名（逗号分隔）</label>
+                      <input id="extExcludeInput" class="input input-sm input-mono" type="text" autocomplete="off" spellcheck="false" placeholder="tmp, bak" disabled />
+                    </div>
+                    <div class="stack-field">
+                      <label for="pathIncludeInput">路径包含（逗号分隔，任一命中）</label>
+                      <input id="pathIncludeInput" class="input input-sm input-mono" type="text" autocomplete="off" spellcheck="false" placeholder="backup, 2024" disabled />
+                    </div>
+                    <div class="stack-field">
+                      <label for="pathExcludeInput">路径排除（逗号分隔，命中即剔除）</label>
+                      <input id="pathExcludeInput" class="input input-sm input-mono" type="text" autocomplete="off" spellcheck="false" placeholder="temp, cache" disabled />
+                    </div>
+                    <p id="advancedFilterHint" class="hint-text"></p>
+                    <button id="clearAdvancedFilterBtn" class="btn btn-secondary btn-xs" type="button" disabled>清空高级筛选</button>
+                  </div>
+                </details>
+              </div>
+            </details>
+          </section>
+
+          <section class="side-section" aria-labelledby="opsHistoryHeading">
+            <details id="opsHistoryDetails" class="history-details">
+              <summary id="opsHistorySummary" class="side-heading-summary history-summary">操作历史（0）</summary>
+              <div class="history-body">
+                <ul id="opsHistoryList" class="ops-history-list" aria-label="操作历史"></ul>
+                <p id="opsHistoryEmpty" class="hint-text">移动、撤销和删除完成后会记录在这里（保留最近 30 条）。</p>
+                <button id="clearOpsHistoryBtn" class="btn btn-secondary btn-xs" type="button" disabled>清空操作历史</button>
+              </div>
+            </details>
+          </section>
+
+          <section class="side-section side-section--log" aria-labelledby="logHeading">
+            <div class="side-heading-row">
+              <h2 id="logHeading" class="side-heading">运行日志</h2>
+              <label class="check-row check-row--inline">
+                <input id="showLogChk" type="checkbox" />
+                <span>展开</span>
+              </label>
+              <button id="clearLogBtn" class="btn btn-secondary btn-xs" type="button" disabled>清空</button>
+            </div>
+            <div id="logPanel" class="log-panel" hidden>
+              <p id="logTruncated" class="hint-text" hidden>日志过长，较早内容已截断。</p>
+              <pre id="logPre" class="log-pre" tabindex="0" aria-label="运行日志"></pre>
+            </div>
+          </section>
+        </aside>
+
+        <main class="results-panel" aria-label="搜索结果">
+          <div id="tableWrap" class="table-wrap">
+            <div id="tableScroll" class="table-scroll" role="grid" aria-rowcount="1" aria-label="文件结果列表" tabindex="0">
+              <div id="tableHeader" class="table-header table-grid" role="row">
+                <div class="cell-check" role="columnheader" aria-label="选择"></div>
+                <div class="cell-thumb" role="columnheader" aria-label="缩略图"></div>
+                <div class="th-cell" role="columnheader" data-sort-cell="name">
+                  <button class="th-btn" type="button" data-sort="name" id="sortName">
+                    <span class="th-label">文件名</span><span class="sort-arrow" aria-hidden="true"></span>
+                  </button>
+                </div>
+                <div class="th-cell" role="columnheader" data-sort-cell="size">
+                  <button class="th-btn" type="button" data-sort="size" id="sortSize">
+                    <span class="th-label">大小</span><span class="sort-arrow" aria-hidden="true"></span>
+                  </button>
+                </div>
+                <div class="th-cell" role="columnheader" data-sort-cell="time">
+                  <button class="th-btn" type="button" data-sort="time" id="sortTime">
+                    <span class="th-label">修改时间</span><span class="sort-arrow" aria-hidden="true"></span>
+                  </button>
+                </div>
+                <div class="th-cell" role="columnheader" data-sort-cell="path">
+                  <button class="th-btn" type="button" data-sort="path" id="sortPath">
+                    <span class="th-label">完整路径</span><span class="sort-arrow" aria-hidden="true"></span>
+                  </button>
+                </div>
+                <div class="th-cell" role="columnheader" data-sort-cell="elapsed">
+                  <button class="th-btn" type="button" data-sort="elapsed" id="sortElapsed">
+                    <span class="th-label">耗时</span><span class="sort-arrow" aria-hidden="true"></span>
+                  </button>
+                </div>
+              </div>
+              <div id="rowsLayer" class="rows-layer" role="rowgroup"></div>
+            </div>
+            <div id="tableEmpty" class="empty-state" hidden></div>
+          </div>
+
+          <div id="engineSetup" class="engine-setup" hidden>
+            <div class="engine-card">
+              <div class="engine-card-head">
+                <span class="engine-card-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M9 3v5M15 3v5" />
+                    <path d="M6 8h12v4a6 6 0 0 1-12 0V8z" />
+                    <path d="M12 18v3" />
+                  </svg>
+                </span>
+                <div>
+                  <h2 class="engine-card-title">需要连接本机引擎</h2>
+                  <p class="engine-card-desc">
+                    扫描、排序、移动与删除由本机 sfsf-daemon 执行。请先在本机准备好 sfsf-daemon 可执行文件，然后填写它的完整路径。
+                  </p>
+                </div>
+              </div>
+              <p id="setupError" class="error-text" role="alert" hidden></p>
+              <form id="setupForm" class="engine-form" novalidate>
+                <label for="setupPathInput">sfsf-daemon 可执行文件路径</label>
+                <div class="engine-input-row">
+                  <input
+                    id="setupPathInput"
+                    class="input input-mono"
+                    type="text"
+                    autocomplete="off"
+                    spellcheck="false"
+                    placeholder="例如 C:\Users\...\SuperFastSearchFile\sfsf-daemon.exe"
+                  />
+                  <button id="setupConnectBtn" class="btn btn-primary" type="submit">连接引擎</button>
+                  <button id="setupRedetectBtn" class="btn btn-secondary" type="button">重新探测</button>
+                </div>
+              </form>
+              <div class="engine-default">
+                <span class="muted-text">默认安装位置：</span>
+                <code id="setupDefaultPath" class="mono"></code>
+              </div>
+              <div class="engine-candidates">
+                <h3 class="engine-candidates-title">自动探测结果</h3>
+                <ul id="setupCandidates" class="candidate-list"></ul>
+              </div>
+            </div>
+          </div>
+
+          <div id="hoverPathBar" class="hover-path" hidden></div>
+        </main>
+      </div>
+
+      <footer class="status-bar">
+        <div class="status-bar-row">
+          <div id="themePicker" class="theme-picker">
+            <button id="themeToggle" class="btn btn-ghost btn-sm" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="themeMenu" aria-label="切换主题配色">
+              <span id="themeIcon" class="theme-icon" aria-hidden="true"></span>
+              <span id="themeLabel">夜晚护眼</span>
+              <svg class="theme-caret" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 6l4 4 4-4" />
+              </svg>
+            </button>
+            <div id="themeMenu" class="theme-menu" role="menu" aria-label="主题配色" hidden>
+              <p class="theme-menu-title">主题配色（护眼低饱和）</p>
+              <div class="theme-menu-grid" role="none">
+                <button type="button" class="theme-option-btn" role="menuitemradio" aria-checked="false" data-theme-id="auto">
+                  <span class="theme-swatch theme-swatch--auto" aria-hidden="true"></span>
+                  <span>跟随系统</span>
+                </button>
+                <button type="button" class="theme-option-btn" role="menuitemradio" aria-checked="false" data-theme-id="light">
+                  <span class="theme-swatch" style="--swatch-bg: #f0f0f0; --swatch-surface: #ffffff; --swatch-accent: #0094fc" aria-hidden="true"></span>
+                  <span>白天模式</span>
+                </button>
+                <button type="button" class="theme-option-btn" role="menuitemradio" aria-checked="false" data-theme-id="dark">
+                  <span class="theme-swatch theme-swatch--dark" style="--swatch-bg: #171717; --swatch-surface: #262626; --swatch-accent: #0077d9" aria-hidden="true"></span>
+                  <span>夜晚护眼</span>
+                </button>
+                <button type="button" class="theme-option-btn" role="menuitemradio" aria-checked="false" data-theme-id="green">
+                  <span class="theme-swatch" style="--swatch-bg: #e9f0e4; --swatch-surface: #f5f8f1; --swatch-accent: #35795a" aria-hidden="true"></span>
+                  <span>豆沙绿</span>
+                </button>
+                <button type="button" class="theme-option-btn" role="menuitemradio" aria-checked="false" data-theme-id="cream">
+                  <span class="theme-swatch" style="--swatch-bg: #f5efe1; --swatch-surface: #fbf7ed; --swatch-accent: #995f27" aria-hidden="true"></span>
+                  <span>暖阳米</span>
+                </button>
+                <button type="button" class="theme-option-btn" role="menuitemradio" aria-checked="false" data-theme-id="blue">
+                  <span class="theme-swatch" style="--swatch-bg: #e8eff5; --swatch-surface: #f4f8fc; --swatch-accent: #2c6c9d" aria-hidden="true"></span>
+                  <span>静海蓝</span>
+                </button>
+                <button type="button" class="theme-option-btn" role="menuitemradio" aria-checked="false" data-theme-id="purple">
+                  <span class="theme-swatch" style="--swatch-bg: #efecf5; --swatch-surface: #f8f6fc; --swatch-accent: #65549a" aria-hidden="true"></span>
+                  <span>暮云紫</span>
+                </button>
+                <button type="button" class="theme-option-btn" role="menuitemradio" aria-checked="false" data-theme-id="pink">
+                  <span class="theme-swatch" style="--swatch-bg: #f7ecef; --swatch-surface: #fdf7f9; --swatch-accent: #99506a" aria-hidden="true"></span>
+                  <span>晨雾粉</span>
+                </button>
+              </div>
+            </div>
+          </div>
+          <span class="divider" aria-hidden="true"></span>
+          <div id="selectionSummary" class="selection-summary">共 0 个结果 · 未选择</div>
+          <div class="status-actions">
+            <button id="selectAllBtn" class="btn btn-secondary btn-sm" type="button" disabled>全选结果</button>
+            <button id="invertBtn" class="btn btn-secondary btn-sm" type="button" disabled>反选</button>
+            <button id="clearSelBtn" class="btn btn-secondary btn-sm" type="button" disabled>清空选择</button>
+            <button id="copyPathsBtn" class="btn btn-secondary btn-sm" type="button" disabled title="复制选中文件的完整路径列表（每行一个）">复制路径</button>
+            <button id="exportBtn" class="btn btn-secondary btn-sm" type="button" disabled title="把选中文件或当前结果导出为 CSV / JSON / TXT">导出...</button>
+            <button id="undoBtn" class="btn btn-secondary btn-sm" type="button" disabled title="把上一次成功移动的文件还原到原位置">撤销移动</button>
+            <button id="deleteBtn" class="btn btn-danger-outline btn-sm" type="button" disabled title="把选中的文件删除到回收站（可从回收站恢复）">
+              删除选中
+            </button>
+            <button id="moveBtn" class="btn btn-primary btn-sm" type="button" disabled>移动到...</button>
+          </div>
+        </div>
+        <p class="shortcut-hint">
+          双击定位 · Enter 打开 · 空格勾选 · 方向键移动光标 · Del 删除 · Ctrl+C 复制路径 · Ctrl+A 全选 · 右键菜单 · ESC 关弹窗
+        </p>
+      </footer>
+    </div>
+
+    <div id="deleteConfirmModal" class="modal-backdrop" hidden>
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="deleteConfirmTitle">
+        <div class="modal-head">
+          <h2 id="deleteConfirmTitle" class="modal-title">确认删除文件</h2>
+          <button id="deleteConfirmCloseBtn" class="icon-btn" type="button" aria-label="关闭删除确认">
+            <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+              <path d="M4 4l8 8M12 4l-8 8" />
+            </svg>
+          </button>
+        </div>
+        <p id="deleteConfirmSummary" class="modal-lead">将把 0 个文件删除到回收站，合计 -</p>
+        <p class="warning-callout">
+          <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M8 2.2l6.2 11H1.8L8 2.2z" />
+            <path d="M8 6.2v3.6M8 11.7v.1" />
+          </svg>
+          <span>文件将移入系统回收站（可从回收站恢复），不是永久删除。请确认列表无误后再执行。</span>
+        </p>
+        <div class="preview-block">
+          <p class="preview-label">将删除的文件预览：</p>
+          <ul id="deletePreviewList" class="preview-list"></ul>
+        </div>
+        <p id="deleteConfirmError" class="error-text" role="alert" hidden></p>
+        <div class="modal-actions modal-actions--end">
+          <button id="deleteCancelBtn" class="btn btn-secondary" type="button">取消</button>
+          <button id="deleteConfirmBtn" class="btn btn-danger" type="button">确认删除</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="moveConfirmModal" class="modal-backdrop" hidden>
+      <div class="modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="moveConfirmTitle">
+        <div class="modal-head">
+          <h2 id="moveConfirmTitle" class="modal-title">确认移动文件</h2>
+          <button id="moveConfirmCloseBtn" class="icon-btn" type="button" aria-label="关闭移动确认">
+            <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+              <path d="M4 4l8 8M12 4l-8 8" />
+            </svg>
+          </button>
+        </div>
+        <p id="moveConfirmSummary" class="modal-lead">将移动 0 个文件，合计 -</p>
+        <p class="warning-callout">
+          <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M8 2.2l6.2 11H1.8L8 2.2z" />
+            <path d="M8 6.2v3.6M8 11.7v.1" />
+          </svg>
+          <span>这是「移动」操作：完成后原位置的文件将不复存在（不是复制）。</span>
+        </p>
+        <div class="stack-field">
+          <label for="moveTargetInput">目标目录</label>
+          <div class="input-row">
+            <input id="moveTargetInput" class="input input-mono" type="text" autocomplete="off" spellcheck="false" placeholder="点右侧「浏览…」选择" />
+            <button id="moveBrowseBtn" class="btn btn-secondary" type="button">浏览…</button>
+          </div>
+        </div>
+        <fieldset class="policy-fieldset">
+          <legend>同名冲突</legend>
+          <div class="segmented" role="radiogroup" aria-label="同名冲突处理方式">
+            <label class="segment">
+              <input type="radio" name="movePolicy" value="rename" />
+              <span>自动重命名</span>
+            </label>
+            <label class="segment">
+              <input type="radio" name="movePolicy" value="skip" />
+              <span>跳过</span>
+            </label>
+            <label class="segment">
+              <input type="radio" name="movePolicy" value="overwrite" />
+              <span>覆盖</span>
+            </label>
+          </div>
+          <p id="movePolicyHint" class="hint-text"></p>
+        </fieldset>
+        <div class="preview-block">
+          <p class="preview-label">前若干个文件预览：</p>
+          <ul id="movePreviewList" class="preview-list"></ul>
+        </div>
+        <p id="moveConfirmError" class="error-text" role="alert" hidden></p>
+        <div class="modal-actions modal-actions--split">
+          <button id="moveOpenFolderBtn" class="btn btn-link" type="button">打开目标目录</button>
+          <div class="modal-actions-right">
+            <button id="moveCancelBtn" class="btn btn-secondary" type="button">取消</button>
+            <button id="moveConfirmBtn" class="btn btn-primary" type="button">确认移动</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="pickerModal" class="modal-backdrop modal-backdrop--top" hidden>
+      <div class="modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="pickerTitle">
+        <div class="modal-head">
+          <h2 id="pickerTitle" class="modal-title">选择目标目录</h2>
+          <button id="pickerCloseBtn" class="icon-btn" type="button" aria-label="关闭目录选择">
+            <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+              <path d="M4 4l8 8M12 4l-8 8" />
+            </svg>
+          </button>
+        </div>
+        <div class="picker-toolbar">
+          <button id="pickerUpBtn" class="btn btn-secondary btn-sm" type="button" disabled>上一级</button>
+          <div id="pickerRoots" class="picker-roots"></div>
+        </div>
+        <form id="pickerGoForm" class="picker-go" novalidate>
+          <label class="sr-only" for="pickerPathInput">目录路径</label>
+          <input id="pickerPathInput" class="input input-mono input-sm" type="text" autocomplete="off" spellcheck="false" placeholder="输入目录路径后回车" />
+          <button class="btn btn-secondary btn-sm" type="submit">前往</button>
+        </form>
+        <p id="pickerCurrent" class="picker-current mono"></p>
+        <p id="pickerError" class="error-text" role="alert" hidden></p>
+        <div id="pickerList" class="picker-list" tabindex="0" aria-label="子目录列表"></div>
+        <div class="modal-actions modal-actions--split">
+          <span id="pickerHint" class="hint-text"></span>
+          <div class="modal-actions-right">
+            <button id="pickerCancelBtn" class="btn btn-secondary" type="button">取消</button>
+            <button id="pickerChooseBtn" class="btn btn-primary" type="button" disabled>选择当前目录</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="engineModal" class="modal-backdrop" hidden>
+      <div class="modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="engineModalTitle">
+        <div class="modal-head">
+          <h2 id="engineModalTitle" class="modal-title">引擎设置</h2>
+          <button id="engineModalCloseBtn" class="icon-btn" type="button" aria-label="关闭引擎设置">
+            <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+              <path d="M4 4l8 8M12 4l-8 8" />
+            </svg>
+          </button>
+        </div>
+        <p class="modal-text">扫描、排序、移动和删除由本机 sfsf-daemon 执行。请先在本机准备好可执行文件，再填写它的完整路径。</p>
+        <div id="modalEngineInfo" class="engine-info"></div>
+        <p id="modalEngineError" class="error-text" role="alert" hidden></p>
+        <form id="modalEngineForm" class="engine-form" novalidate>
+          <label for="modalEnginePathInput">sfsf-daemon 可执行文件路径</label>
+          <div class="engine-input-row">
+            <input
+              id="modalEnginePathInput"
+              class="input input-mono"
+              type="text"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="例如 C:\Users\...\SuperFastSearchFile\sfsf-daemon.exe"
+            />
+            <button id="modalEngineConnectBtn" class="btn btn-primary" type="submit">连接引擎</button>
+            <button id="modalEngineRedetectBtn" class="btn btn-secondary" type="button">重新探测</button>
+          </div>
+        </form>
+        <div class="engine-default">
+          <span class="muted-text">默认安装位置：</span>
+          <code id="modalEngineDefaultPath" class="mono"></code>
+        </div>
+        <div class="engine-candidates">
+          <h3 class="engine-candidates-title">自动探测结果</h3>
+          <ul id="modalEngineCandidates" class="candidate-list"></ul>
+        </div>
+      </div>
+    </div>
+
+    <div id="moveProgressModal" class="modal-backdrop" hidden>
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="moveProgressTitle">
+        <h2 id="moveProgressTitle" class="modal-title">正在移动文件</h2>
+        <div id="moveProgressBar" class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <div id="moveProgressFill" class="progress-fill"></div>
+        </div>
+        <p id="moveProgressCount" class="move-progress-count">0/0 已完成</p>
+        <p id="moveProgressCurrent" class="move-progress-current mono"></p>
+        <p id="moveProgressHint" class="hint-text">跨盘移动会先复制再删除源文件，请勿中途关机。</p>
+        <div class="modal-actions modal-actions--end">
+          <button id="moveStopBtn" class="btn btn-danger-outline" type="button">停止（已完成的不会回滚）</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="undoConfirmModal" class="modal-backdrop" hidden>
+      <div class="modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="undoConfirmTitle">
+        <div class="modal-head">
+          <h2 id="undoConfirmTitle" class="modal-title">撤销上一次移动</h2>
+          <button id="undoConfirmCloseBtn" class="icon-btn" type="button" aria-label="关闭撤销确认">
+            <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+              <path d="M4 4l8 8M12 4l-8 8" />
+            </svg>
+          </button>
+        </div>
+        <p id="undoConfirmSummary" class="modal-lead">把上一次移动的文件还原到原位置</p>
+        <p id="undoOverwriteWarning" class="warning-callout" hidden>
+          <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M8 2.2l6.2 11H1.8L8 2.2z" />
+            <path d="M8 6.2v3.6M8 11.7v.1" />
+          </svg>
+          <span>上一次移动使用了「覆盖」冲突策略：被覆盖的原目标文件无法通过撤销恢复。</span>
+        </p>
+        <fieldset class="policy-fieldset">
+          <legend>原位置已有同名文件时</legend>
+          <div class="segmented" role="radiogroup" aria-label="撤销时的冲突处理方式">
+            <label class="segment">
+              <input type="radio" name="undoPolicy" value="skip" />
+              <span>跳过</span>
+            </label>
+            <label class="segment">
+              <input type="radio" name="undoPolicy" value="rename" />
+              <span>自动重命名</span>
+            </label>
+            <label class="segment">
+              <input type="radio" name="undoPolicy" value="overwrite" />
+              <span>覆盖</span>
+            </label>
+          </div>
+          <p id="undoPolicyHint" class="hint-text"></p>
+        </fieldset>
+        <div class="preview-block">
+          <p class="preview-label">将要还原的文件（原位置路径）：</p>
+          <ul id="undoPreviewList" class="preview-list"></ul>
+        </div>
+        <p id="undoConfirmError" class="error-text" role="alert" hidden></p>
+        <div class="modal-actions modal-actions--end">
+          <button id="undoCancelBtn" class="btn btn-secondary" type="button">取消</button>
+          <button id="undoConfirmBtn" class="btn btn-primary" type="button">确认撤销</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="exportModal" class="modal-backdrop" hidden>
+      <div class="modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="exportTitle">
+        <div class="modal-head">
+          <h2 id="exportTitle" class="modal-title">导出结果</h2>
+          <button id="exportCloseBtn" class="icon-btn" type="button" aria-label="关闭导出">
+            <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+              <path d="M4 4l8 8M12 4l-8 8" />
+            </svg>
+          </button>
+        </div>
+        <div class="export-grid">
+          <fieldset class="policy-fieldset">
+            <legend>导出范围</legend>
+            <div class="segmented" role="radiogroup" aria-label="导出范围">
+              <label class="segment">
+                <input type="radio" name="exportScope" value="selected" />
+                <span id="exportScopeSelectedLabel">选中文件（0）</span>
+              </label>
+              <label class="segment">
+                <input type="radio" name="exportScope" value="view" />
+                <span id="exportScopeViewLabel">当前结果（0）</span>
+              </label>
+            </div>
+          </fieldset>
+          <fieldset class="policy-fieldset">
+            <legend>导出格式</legend>
+            <div class="segmented" role="radiogroup" aria-label="导出格式">
+              <label class="segment">
+                <input type="radio" name="exportFormat" value="csv" />
+                <span>CSV 表格</span>
+              </label>
+              <label class="segment">
+                <input type="radio" name="exportFormat" value="txt" />
+                <span>TXT 路径</span>
+              </label>
+              <label class="segment">
+                <input type="radio" name="exportFormat" value="json" />
+                <span>JSON</span>
+              </label>
+            </div>
+          </fieldset>
+        </div>
+        <div class="stack-field">
+          <label for="exportDirInput">导出目录</label>
+          <div class="input-row">
+            <input id="exportDirInput" class="input input-mono" type="text" autocomplete="off" spellcheck="false" placeholder="点右侧「浏览…」选择目录" />
+            <button id="exportBrowseBtn" class="btn btn-secondary" type="button">浏览…</button>
+          </div>
+          <p class="hint-text">CSV 含中文表头（UTF-8 BOM，Excel 可直接打开）；TXT 每行一个完整路径；JSON 含完整元数据。</p>
+        </div>
+        <p id="exportError" class="error-text" role="alert" hidden></p>
+        <div id="exportResult" class="export-result" hidden>
+          <p id="exportResultText" class="modal-text"></p>
+          <div>
+            <button id="exportOpenFolderBtn" class="btn btn-secondary btn-sm" type="button">打开导出目录</button>
+          </div>
+        </div>
+        <div class="modal-actions modal-actions--end">
+          <button id="exportCancelBtn" class="btn btn-secondary" type="button">关闭</button>
+          <button id="exportConfirmBtn" class="btn btn-primary" type="button">开始导出</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="propsModal" class="modal-backdrop" hidden>
+      <div class="modal modal-sm" role="dialog" aria-modal="true" aria-labelledby="propsTitle">
+        <div class="modal-head">
+          <h2 id="propsTitle" class="modal-title">文件属性</h2>
+          <button id="propsCloseBtn" class="icon-btn" type="button" aria-label="关闭属性">
+            <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+              <path d="M4 4l8 8M12 4l-8 8" />
+            </svg>
+          </button>
+        </div>
+        <dl id="propsList" class="props-list"></dl>
+        <div class="modal-actions modal-actions--split">
+          <button id="propsCopyPathBtn" class="btn btn-link" type="button">复制完整路径</button>
+          <button id="propsRevealBtn" class="btn btn-secondary" type="button">在资源管理器中选中</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="previewModal" class="modal-backdrop" hidden>
+      <div class="modal modal-lg preview-modal" role="dialog" aria-modal="true" aria-labelledby="previewTitle">
+        <div class="modal-head">
+          <h2 id="previewTitle" class="modal-title">文件预览</h2>
+          <button id="previewCloseIconBtn" class="icon-btn" type="button" aria-label="关闭预览">
+            <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+              <path d="M4 4l8 8M12 4l-8 8" />
+            </svg>
+          </button>
+        </div>
+        <p id="previewMeta" class="preview-meta mono"></p>
+        <div id="previewBody" class="preview-body"></div>
+        <p id="previewError" class="error-text" role="alert" hidden></p>
+        <div class="modal-actions modal-actions--split">
+          <button id="previewPropsBtn" class="btn btn-link" type="button">文件属性</button>
+          <div class="modal-actions-right">
+            <button id="previewOpenBtn" class="btn btn-secondary" type="button">用默认程序打开</button>
+            <button id="previewCloseBtn" class="btn btn-primary" type="button">关闭</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+    <div id="noticeModal" class="modal-backdrop modal-backdrop--top" hidden>
+      <div class="modal modal-sm" role="dialog" aria-modal="true" aria-labelledby="noticeTitle">
+        <h2 id="noticeTitle" class="modal-title">提示</h2>
+        <p id="noticeText" class="modal-text"></p>
+        <div class="modal-actions modal-actions--end">
+          <button id="noticeOkBtn" class="btn btn-primary" type="button">知道了</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="contextMenu" class="context-menu" role="menu" aria-label="文件操作" hidden>
+      <button id="ctxPreviewBtn" class="menu-item" type="button" role="menuitem">预览</button>
+      <button id="ctxOpenBtn" class="menu-item" type="button" role="menuitem">打开文件（默认程序）</button>
+      <button id="ctxOpenFolderBtn" class="menu-item" type="button" role="menuitem">打开所在文件夹</button>
+      <button id="ctxRevealBtn" class="menu-item" type="button" role="menuitem">在资源管理器中选中</button>
+      <div class="menu-divider" role="separator"></div>
+      <button id="ctxCopyPathBtn" class="menu-item" type="button" role="menuitem">复制完整路径</button>
+      <button id="ctxCopyNameBtn" class="menu-item" type="button" role="menuitem">复制文件名</button>
+      <button id="ctxCopySelectedBtn" class="menu-item" type="button" role="menuitem">复制选中路径列表</button>
+      <div class="menu-divider" role="separator"></div>
+      <button id="ctxMoveBtn" class="menu-item" type="button" role="menuitem">移动到...</button>
+      <button id="ctxDeleteBtn" class="menu-item menu-item--danger" type="button" role="menuitem">删除选中</button>
+      <div class="menu-divider" role="separator"></div>
+      <button id="ctxPropsBtn" class="menu-item" type="button" role="menuitem">属性</button>
+    </div>
+
+    <script src="/assets/app.js"></script>
+  </body>
+</html>
